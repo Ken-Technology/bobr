@@ -1,0 +1,76 @@
+// Copyright 2026 The bobr Authors
+// SPDX-License-Identifier: Apache-2.0
+
+package catalog
+
+import (
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/url"
+	"strconv"
+	"text/tabwriter"
+	"time"
+
+	"github.com/Ken-Technology/bobr/internal/core"
+)
+
+func init() {
+	register(Command{
+		Path:    []string{"calls", "list"},
+		Summary: "List ledger rows, one per vendor attempt, newest first",
+		Args: []Arg{
+			{Name: "op", Kind: ArgString, Help: "only calls of this operation"},
+			{Name: "group", Kind: ArgString, Help: "only calls of this group"},
+			{Name: "model", Kind: ArgString, Help: "only calls of this model"},
+			{Name: "vendor", Kind: ArgString, Help: "only calls to this vendor"},
+			{Name: "status", Kind: ArgString, Help: "only rows with this status: ok, error or refused"},
+			{Name: "tenant", Kind: ArgString, Help: "only calls for this tenant"},
+			{Name: "since", Kind: ArgString, Help: "only calls started at or after this time (RFC 3339)"},
+			{Name: "until", Kind: ArgString, Help: "only calls started before this time (RFC 3339)"},
+			{Name: "limit", Kind: ArgInt, Help: "rows per page, 1 to 500 (default 50)"},
+			{Name: "cursor", Kind: ArgString, Help: "the next cursor a previous page printed"},
+		},
+		Build: func(v Values) (Request, error) {
+			q := url.Values{}
+			if op := v.String("op"); op != "" {
+				q.Set("operation", op)
+			}
+			for _, k := range []string{"group", "model", "vendor", "status", "tenant", "since", "until", "cursor"} {
+				if s := v.String(k); s != "" {
+					q.Set(k, s)
+				}
+			}
+			if v.Has("limit") {
+				q.Set("limit", strconv.Itoa(v.Int("limit")))
+			}
+			return Request{Method: "GET", Path: "/admin/v1/calls", Query: q}, nil
+		},
+		Print: printCalls,
+	})
+}
+
+// printCalls prints one line per row, then the next cursor when there is one.
+func printCalls(w io.Writer, body []byte) error {
+	var ans struct {
+		Calls      []core.CallRow `json:"calls"`
+		NextCursor string         `json:"next_cursor"`
+	}
+	if err := json.Unmarshal(body, &ans); err != nil {
+		return err
+	}
+	tw := tabwriter.NewWriter(w, 0, 0, 2, ' ', 0)
+	fmt.Fprintln(tw, "STARTED\tOPERATION\tMODEL\tVENDOR\tSTATUS\tIN\tOUT\tCOST")
+	for _, c := range ans.Calls {
+		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t%d\t%d\t%s\n", c.StartedAt.UTC().Format(time.RFC3339), c.Operation, c.Model,
+			c.Vendor, c.Status, c.Usage.InputTokens, c.Usage.OutputTokens, strconv.FormatFloat(c.CostUSD, 'f', -1, 64))
+	}
+	if err := tw.Flush(); err != nil {
+		return err
+	}
+	if ans.NextCursor != "" {
+		_, err := fmt.Fprintf(w, "next cursor: %s\n", ans.NextCursor)
+		return err
+	}
+	return nil
+}

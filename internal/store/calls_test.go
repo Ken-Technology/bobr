@@ -1,0 +1,150 @@
+// Copyright 2026 The bobr Authors
+// SPDX-License-Identifier: Apache-2.0
+
+package store_test
+
+import (
+	"context"
+	"errors"
+	"reflect"
+	"testing"
+	"time"
+
+	"github.com/Ken-Technology/bobr/internal/core"
+	"github.com/Ken-Technology/bobr/internal/testdb"
+)
+
+const ledgerProject = "ledger-test"
+
+// callRow is a full gateway row; every field is set so a round trip checks every column.
+func callRow(callID string, attempt int, op string, at time.Time) core.CallRow {
+	id := callID
+	if attempt > 1 {
+		id = core.NewID()
+	}
+	return core.CallRow{
+		ID: id, CallID: callID, Attempt: attempt, Project: ledgerProject, StartedAt: at, Operation: op,
+		Group: "support", Variant: "default", Type: core.TypeChat, Model: "small-1", ModelVersion: 2,
+		Vendor: "fake-a", VendorModel: "small-1-2026", Status: "ok", HTTPStatus: 200, FellBack: attempt > 1,
+		Usage:   core.Usage{InputTokens: 12, CacheReadTokens: 3, CacheWriteTokens: 4, ReasoningTokens: 6, OutputTokens: 5, Units: 1.5},
+		CostUSD: 0.000022, CostSource: core.CostPriceTable, LatencyMS: 120, TTFTMS: 30, CacheStatus: "off",
+		ThinkingAsked: core.ThinkingLow, ThinkingSent: core.ThinkingLow, PromptName: "reply", PromptVersion: 4,
+		Tenant: "t1", Entity: "e1", UnitKey: "u1", ConfigHash: "h1", Trusted: true, Source: "gateway",
+	}
+}
+
+func TestCallsLedger(t *testing.T) {
+	ctx := context.Background()
+	st := testdb.Store(t)
+	t0 := time.Date(2026, 11, 20, 10, 0, 0, 123456000, time.UTC)
+	callA, callB := core.NewID(), core.NewID()
+	a1 := callRow(callA, 1, "support.reply", t0)
+	a1.Status, a1.ErrorKind, a1.ErrorMessage, a1.HTTPStatus = "error", core.ErrServer, "fake vendor error 500", 500
+	a1.CostUSD, a1.CostSource = 0, core.CostNone
+	a2 := callRow(callA, 2, "support.reply", t0.Add(time.Second))
+	cost := 0.0001234
+	a2.Usage.VendorCostUSD = &cost
+	b1 := callRow(callB, 1, "support.other", t0.Add(2*time.Second))
+	b1.Sensitive, b1.HasCapture = true, true
+
+	n, err := st.InsertCalls(ctx, []core.CallRow{a1, a2, b1})
+	if err != nil || n != 3 {
+		t.Fatalf("insert: %d %v", n, err)
+	}
+	if n, err := st.InsertCalls(ctx, nil); err != nil || n != 0 {
+		t.Fatalf("insert nothing: %d %v", n, err)
+	}
+
+	rows, next, err := st.ListCalls(ctx, ledgerProject, core.CallFilter{Operation: "support.reply"})
+	if err != nil || next != "" || len(rows) != 2 || rows[0].ID != a2.ID || rows[1].ID != a1.ID {
+		t.Fatalf("by operation: %+v %q %v", rows, next, err)
+	}
+	// Every field round-trips.
+	for _, want := range []core.CallRow{a1, a2} {
+		got := rows[0]
+		if want.ID == a1.ID {
+			got = rows[1]
+		}
+		if !reflect.DeepEqual(got, want) {
+			t.Fatalf("round trip:\ngot  %+v\nwant %+v", got, want)
+		}
+	}
+
+	// Pages.
+	page, next, err := st.ListCalls(ctx, ledgerProject, core.CallFilter{Limit: 1})
+	if err != nil || len(page) != 1 || page[0].ID != b1.ID || next == "" {
+		t.Fatalf("page 1: %+v %q %v", page, next, err)
+	}
+	page, next, err = st.ListCalls(ctx, ledgerProject, core.CallFilter{Limit: 1, Cursor: next})
+	if err != nil || len(page) != 1 || page[0].ID != a2.ID || next == "" {
+		t.Fatalf("page 2: %+v %q %v", page, next, err)
+	}
+	page, next, err = st.ListCalls(ctx, ledgerProject, core.CallFilter{Limit: 2, Cursor: next})
+	if err != nil || len(page) != 1 || page[0].ID != a1.ID || next != "" {
+		t.Fatalf("page 3: %+v %q %v", page, next, err)
+	}
+
+	// Filters.
+	for name, c := range map[string]struct {
+		f    core.CallFilter
+		want []string
+	}{
+		"call id":     {core.CallFilter{CallID: callA}, []string{a2.ID, a1.ID}},
+		"status":      {core.CallFilter{Status: "error"}, []string{a1.ID}},
+		"since":       {core.CallFilter{Since: t0.Add(time.Second)}, []string{b1.ID, a2.ID}},
+		"until":       {core.CallFilter{Until: t0.Add(time.Second)}, []string{a1.ID}},
+		"group":       {core.CallFilter{Group: "support", Model: "small-1", Vendor: "fake-a", Tenant: "t1"}, []string{b1.ID, a2.ID, a1.ID}},
+		"no match":    {core.CallFilter{Tenant: "t2"}, []string{}},
+		"two filters": {core.CallFilter{CallID: callB, Operation: "support.reply"}, []string{}},
+	} {
+		rows, _, err := st.ListCalls(ctx, ledgerProject, c.f)
+		ids := []string{}
+		for _, r := range rows {
+			ids = append(ids, r.ID)
+		}
+		if err != nil || rows == nil || !reflect.DeepEqual(ids, c.want) {
+			t.Errorf("%s: %v %v, want %v", name, ids, err, c.want)
+		}
+	}
+	if rows, next, err := st.ListCalls(ctx, ledgerProject, core.CallFilter{CallID: "not-a-uuid"}); err != nil || rows == nil || len(rows) != 0 || next != "" {
+		t.Fatalf("non-UUID call id: %v %q %v", rows, next, err)
+	}
+	if rows, _, err := st.ListCalls(ctx, "someone-else", core.CallFilter{}); err != nil || len(rows) != 0 {
+		t.Fatalf("another project sees %d rows, %v", len(rows), err)
+	}
+	if _, _, err := st.ListCalls(ctx, ledgerProject, core.CallFilter{Cursor: "%%%"}); !errors.Is(err, core.ErrInvalid) {
+		t.Fatalf("bad cursor: %v", err)
+	}
+
+	// GetCall: a call id finds attempt 1; a row id finds its own row.
+	got, err := st.GetCall(ctx, ledgerProject, callA)
+	if err != nil || got.Attempt != 1 || got.ID != callA {
+		t.Fatalf("get by call id: %+v %v", got, err)
+	}
+	if got, err = st.GetCall(ctx, ledgerProject, a2.ID); err != nil || got.Attempt != 2 || got.Usage.VendorCostUSD == nil || *got.Usage.VendorCostUSD != cost {
+		t.Fatalf("get attempt 2: %+v %v", got, err)
+	}
+	for _, id := range []string{"not-a-uuid", core.NewID()} {
+		if _, err := st.GetCall(ctx, ledgerProject, id); !errors.Is(err, core.ErrNotFound) {
+			t.Fatalf("get %s: %v", id, err)
+		}
+	}
+	if _, err := st.GetCall(ctx, "someone-else", callA); !errors.Is(err, core.ErrNotFound) {
+		t.Fatalf("get from another project: %v", err)
+	}
+
+	// external_id: unique per project when set, NULL (and read back as "") when empty.
+	e1 := callRow(core.NewID(), 1, "support.ingest", t0)
+	e1.ExternalID, e1.Source, e1.Trusted = "ext-1", "ingest", false
+	if n, err := st.InsertCalls(ctx, []core.CallRow{e1}); err != nil || n != 1 {
+		t.Fatalf("insert ext-1: %d %v", n, err)
+	}
+	e2 := callRow(core.NewID(), 1, "support.ingest", t0)
+	e2.ExternalID = "ext-1"
+	if n, err := st.InsertCalls(ctx, []core.CallRow{e2}); err != nil || n != 0 {
+		t.Fatalf("insert ext-1 again: %d %v", n, err)
+	}
+	if got, err := st.GetCall(ctx, ledgerProject, e1.CallID); err != nil || got.ExternalID != "ext-1" || got.Trusted {
+		t.Fatalf("get ext-1: %+v %v", got, err)
+	}
+}

@@ -5,13 +5,16 @@ package server
 
 import (
 	"log/slog"
+	"net/http"
 	"time"
 
+	"github.com/Ken-Technology/bobr/internal/adapter/openai"
 	"github.com/Ken-Technology/bobr/internal/api"
 	"github.com/Ken-Technology/bobr/internal/config"
 	"github.com/Ken-Technology/bobr/internal/core"
 	"github.com/Ken-Technology/bobr/internal/registry"
 	"github.com/Ken-Technology/bobr/internal/secretbox"
+	"github.com/Ken-Technology/bobr/internal/simple"
 )
 
 // Wire builds every part of bobr. It is the only place that constructs a part:
@@ -26,8 +29,24 @@ func Wire(cfg config.Config, st core.Store, log *slog.Logger, version string) (a
 		p.SignIn = "oidc"
 	}
 	p.Registry = registry.New(st, 2*time.Second, log)
-	// The call path, one line per part: Resolver, Gate, Router, Thinking, Pricer, Ledger, Capturer, Adapters.
+	p.Resolver = simple.Resolver{}
+	p.Gate = simple.Gate{}
+	p.Router = simple.Router{Gate: p.Gate}
+	p.Thinking = simple.Thinking{}
+	p.Pricer = simple.Pricer{}
+	p.Ledger = simple.NewLedger(st, log)
+	p.Capturer = simple.Capturer{}
+	p.Adapters = map[string]core.Adapter{
+		"openai": openai.New(vendorHTTPClient()),
+	}
 	return p, nil
+}
+
+// vendorHTTPClient is the one HTTP client the adapters share. It has no overall timeout: each call's context holds its deadline.
+func vendorHTTPClient() *http.Client {
+	t := http.DefaultTransport.(*http.Transport).Clone()
+	t.MaxIdleConnsPerHost = 64
+	return &http.Client{Transport: t}
 }
 
 type systemClock struct{}

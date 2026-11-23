@@ -42,7 +42,7 @@ func TestAllIsSortedAndComplete(t *testing.T) {
 	for _, c := range All() {
 		got = append(got, strings.Join(c.Path, " "))
 	}
-	want := []string{"group add", "model add", "op add", "op show", "status", "vendor add", "vendor key set"}
+	want := []string{"calls list", "group add", "model add", "op add", "op show", "status", "vendor add", "vendor key set"}
 	if !slices.Equal(got, want) {
 		t.Fatalf("All = %q, want %q", got, want)
 	}

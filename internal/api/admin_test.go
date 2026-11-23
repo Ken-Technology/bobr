@@ -357,9 +357,9 @@ func TestNotBuiltRoutes(t *testing.T) {
 	srv := servertest.Start(t)
 	resp, body := srv.Do(t, "GET", "/admin/v1/changes", "")
 	wantError(t, resp, body, 404, "not_found", "GET /admin/v1/changes is not built yet")
-	resp, body = srv.Do(t, "POST", "/v1/chat/completions", "{}")
+	resp, body = srv.Do(t, "POST", "/v1/embeddings", "{}")
 	v := decode(t, body)
-	if resp.StatusCode != 404 || at(v, "error", "message") != "POST /v1/chat/completions is not built yet" ||
+	if resp.StatusCode != 404 || at(v, "error", "message") != "POST /v1/embeddings is not built yet" ||
 		at(v, "error", "type") != "invalid_request_error" {
 		t.Fatalf("openai route: %d %s", resp.StatusCode, body)
 	}
