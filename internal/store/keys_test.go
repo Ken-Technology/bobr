@@ -1,0 +1,169 @@
+// Copyright 2026 The bobr Authors
+// SPDX-License-Identifier: Apache-2.0
+
+package store_test
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"testing"
+
+	"github.com/Ken-Technology/bobr/internal/core"
+	"github.com/Ken-Technology/bobr/internal/testdb"
+)
+
+var audit = core.Audit{Reason: "test", Actor: "admin", ActorKind: "key", OnBehalfOf: "OPS-1"}
+
+func TestKeysAndSecretsWithAuditRows(t *testing.T) {
+	ctx := context.Background()
+	st := testdb.Store(t)
+	newProject(t, st, "demo")
+
+	// CreateKey and FindKey.
+	k1 := core.APIKey{ID: core.NewID(), Project: "demo", Name: "k1", Role: core.RoleRead, Prefix: "bobr_k1prefx"}
+	const k1Hash = "0f1e2d3c4b5a69788796a5b4c3d2e1f00f1e2d3c4b5a69788796a5b4c3d2e1f0"
+	ch, err := st.CreateKey(ctx, k1, k1Hash, audit)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ch.Kind != core.KindKey || ch.Name != "k1" || ch.Version != 1 || ch.Before != nil || ch.ID == 0 ||
+		ch.Reason != "test" || ch.Actor != "admin" || ch.ActorKind != "key" || ch.OnBehalfOf != "OPS-1" {
+		t.Fatalf("create key change: %+v", ch)
+	}
+	if !sameJSON(t, ch.After, `{"name":"k1","role":"read"}`) {
+		t.Fatalf("create key after: %s", ch.After)
+	}
+	got, err := st.FindKey(ctx, k1Hash)
+	if err != nil || got.ID != k1.ID || got.Project != "demo" || got.Name != "k1" || got.Role != core.RoleRead ||
+		got.Prefix != k1.Prefix || got.CreatedAt.IsZero() || got.RevokedAt != nil {
+		t.Fatalf("find key: %+v %v", got, err)
+	}
+	dup := k1
+	dup.ID = core.NewID()
+	if _, err := st.CreateKey(ctx, dup, "another-hash", audit); !errors.Is(err, core.ErrExists) {
+		t.Fatalf("taken key name: want ErrExists, got %v", err)
+	}
+	last, _ := st.LastChangeID(ctx, "demo")
+	k2 := core.APIKey{ID: core.NewID(), Project: "demo", Name: "k2", Role: core.RoleRead, Prefix: "bobr_k2prefx"}
+	for name, a := range map[string]core.Audit{
+		"no reason":  {Actor: "admin", ActorKind: "key"},
+		"no actor":   {Reason: "test", ActorKind: "key"},
+		"actor kind": {Reason: "test", Actor: "admin", ActorKind: "bootstrap"},
+	} {
+		if _, err := st.CreateKey(ctx, k2, "k2-hash", a); !errors.Is(err, core.ErrInvalid) {
+			t.Errorf("%s: want ErrInvalid, got %v", name, err)
+		}
+	}
+	for name, k := range map[string]core.APIKey{
+		"no name":  {ID: core.NewID(), Project: "demo", Role: core.RoleRead, Prefix: "p"},
+		"bad role": {ID: core.NewID(), Project: "demo", Name: "k3", Role: "owner", Prefix: "p"},
+	} {
+		if _, err := st.CreateKey(ctx, k, "k3-hash", audit); !errors.Is(err, core.ErrInvalid) {
+			t.Errorf("%s: want ErrInvalid, got %v", name, err)
+		}
+	}
+	if _, err := st.FindKey(ctx, "k2-hash"); !errors.Is(err, core.ErrNotFound) {
+		t.Fatalf("a refused key was stored: %v", err)
+	}
+	if now, _ := st.LastChangeID(ctx, "demo"); now != last {
+		t.Fatalf("refused key writes moved the last change from %d to %d", last, now)
+	}
+	if _, err := st.FindKey(ctx, "unknown"); !errors.Is(err, core.ErrNotFound) {
+		t.Fatalf("unknown hash: want ErrNotFound, got %v", err)
+	}
+	other := core.APIKey{ID: core.NewID(), Project: "nope", Name: "k1", Role: core.RoleRead, Prefix: "p"}
+	if _, err := st.CreateKey(ctx, other, "nope-hash", audit); !errors.Is(err, core.ErrNotFound) {
+		t.Fatalf("key of an unknown project: want ErrNotFound, got %v", err)
+	}
+
+	// RevokeKey.
+	revoked, ch, err := st.RevokeKey(ctx, "demo", k1.ID, audit)
+	if err != nil || revoked.RevokedAt == nil || revoked.Name != "k1" {
+		t.Fatalf("revoke: %+v %v", revoked, err)
+	}
+	if ch == nil || ch.Kind != core.KindKey || ch.Name != "k1" || ch.Version != 2 || ch.After != nil {
+		t.Fatalf("revoke change: %+v", ch)
+	}
+	if !sameJSON(t, ch.Before, `{"name":"k1","role":"read"}`) {
+		t.Fatalf("revoke before: %s", ch.Before)
+	}
+	last, _ = st.LastChangeID(ctx, "demo")
+	again, ch, err := st.RevokeKey(ctx, "demo", k1.ID, audit)
+	if err != nil || ch != nil || again.RevokedAt == nil || !again.RevokedAt.Equal(*revoked.RevokedAt) {
+		t.Fatalf("second revoke: %+v %+v %v", again, ch, err)
+	}
+	if now, _ := st.LastChangeID(ctx, "demo"); now != last {
+		t.Fatalf("second revoke wrote a change")
+	}
+	if _, _, err := st.RevokeKey(ctx, "demo", "no-such-id", audit); !errors.Is(err, core.ErrNotFound) {
+		t.Fatalf("unknown id: want ErrNotFound, got %v", err)
+	}
+	if _, _, err := st.RevokeKey(ctx, "other", k1.ID, audit); !errors.Is(err, core.ErrNotFound) {
+		t.Fatalf("key of another project: want ErrNotFound, got %v", err)
+	}
+	if _, _, err := st.RevokeKey(ctx, "demo", k1.ID, core.Audit{Actor: "admin", ActorKind: "key"}); !errors.Is(err, core.ErrInvalid) {
+		t.Fatalf("revoke with no reason: want ErrInvalid, got %v", err)
+	}
+	if found, _ := st.FindKey(ctx, k1Hash); found == nil || found.RevokedAt == nil {
+		t.Fatalf("FindKey of a revoked key: %+v", found)
+	}
+	keys, err := st.ListKeys(ctx, "demo")
+	if err != nil || len(keys) != 2 || keys[0].Name != "admin" || keys[1].Name != "k1" || keys[1].RevokedAt == nil {
+		t.Fatalf("list keys: %+v %v", keys, err)
+	}
+
+	// PutSecret and GetSecret.
+	c1, c2 := []byte("sealed-one"), []byte("sealed-two")
+	ch, err = st.PutSecret(ctx, "demo", "fake-a", c1, audit)
+	if err != nil || ch.Kind != core.KindSecret || ch.Name != "fake-a" || ch.Version != 1 || ch.Before != nil ||
+		ch.OnBehalfOf != "OPS-1" {
+		t.Fatalf("first secret: %+v %v", ch, err)
+	}
+	if !sameJSON(t, ch.After, `{"name":"fake-a"}`) {
+		t.Fatalf("first secret after: %s", ch.After)
+	}
+	ch, err = st.PutSecret(ctx, "demo", "fake-a", c2, audit)
+	if err != nil || ch.Version != 2 || !sameJSON(t, ch.Before, `{"name":"fake-a"}`) || !sameJSON(t, ch.After, `{"name":"fake-a"}`) {
+		t.Fatalf("second secret: %+v %v", ch, err)
+	}
+	stored, err := st.GetSecret(ctx, "demo", "fake-a")
+	if err != nil || !bytes.Equal(stored, c2) {
+		t.Fatalf("get secret: %q %v", stored, err)
+	}
+	if _, err := st.GetSecret(ctx, "demo", "fake-b"); !errors.Is(err, core.ErrNotFound) {
+		t.Fatalf("unknown secret: want ErrNotFound, got %v", err)
+	}
+	if _, err := st.PutSecret(ctx, "demo", "Bad Name", c1, audit); !errors.Is(err, core.ErrInvalid) {
+		t.Fatalf("bad secret name: want ErrInvalid, got %v", err)
+	}
+	if _, err := st.PutSecret(ctx, "demo", "fake-b", c1, core.Audit{Actor: "admin", ActorKind: "key"}); !errors.Is(err, core.ErrInvalid) {
+		t.Fatalf("secret with no reason: want ErrInvalid, got %v", err)
+	}
+	if _, err := st.PutSecret(ctx, "nope", "fake-a", c1, audit); !errors.Is(err, core.ErrNotFound) {
+		t.Fatalf("secret of an unknown project: want ErrNotFound, got %v", err)
+	}
+
+	// No change row holds a key, its hash, its prefix or a ciphertext.
+	changes, err := st.ListChanges(ctx, "demo", "", "", 0, 500)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range changes {
+		for _, field := range [][]byte{c.Before, c.After} {
+			for _, secret := range [][]byte{[]byte(k1Hash), []byte(k1.Prefix), c1, c2, []byte("hash-demo"), []byte("bobr_demo")} {
+				if bytes.Contains(field, secret) {
+					t.Errorf("change %d (%s %s) holds %q: %s", c.ID, c.Kind, c.Name, secret, field)
+				}
+			}
+		}
+	}
+	secrets, err := st.ListChanges(ctx, "demo", core.KindSecret, "fake-a", 0, 0)
+	if err != nil || len(secrets) != 2 {
+		t.Fatalf("secret changes: %+v %v", secrets, err)
+	}
+
+	if _, err := st.LoadSnapshot(ctx, "nope"); !errors.Is(err, core.ErrNotFound) {
+		t.Fatalf("snapshot of an unknown project: want ErrNotFound, got %v", err)
+	}
+}
