@@ -60,11 +60,13 @@ var (
 type Store interface {
 	// CreateProject creates a project and its first admin key in one
 	// transaction, with the key's change row (reason "project created", actor
-	// and actor kind "bootstrap"), and returns that change. With onlyIfFirst
-	// it returns ErrExists when any project already exists; the check and the
-	// inserts run under a lock held to the end of the transaction, so two
-	// servers that bootstrap at once cannot both create a first project. A
-	// taken name is ErrExists, an invalid one ErrInvalid.
+	// and actor kind "bootstrap"), and returns that change. admin.Role must be
+	// RoleAdmin and admin.Project must equal name, else ErrInvalid; an invalid
+	// name is ErrInvalid too. With onlyIfFirst, ErrExists means a project
+	// already exists: the check and the inserts run under a lock held to the
+	// end of the transaction, so two servers that bootstrap at once cannot
+	// both create a first project. Without it, ErrExists means the name is
+	// taken.
 	CreateProject(ctx context.Context, name string, admin APIKey, sha256Hex string, onlyIfFirst bool) (*Change, error)
 	ListProjects(ctx context.Context) ([]string, error)
 
@@ -76,8 +78,9 @@ type Store interface {
 	// whose spec equals the stored one is skipped, not an error. It returns the
 	// objects and changes written, in input order. DryRun must be the same on
 	// every put; with it, nothing is written and the results are what would be
-	// written, with change IDs 0. An error names the object it is about and
-	// wraps the error Put would return for it, such as ErrVersionConflict.
+	// written, with change IDs 0. A batch that mixes DryRun values is
+	// ErrInvalid. An error names the object it is about and wraps the error
+	// Put would return for it, such as ErrVersionConflict.
 	PutMany(ctx context.Context, puts []PutObject) ([]Object, []Change, error)
 	GetChange(ctx context.Context, project string, id int64) (*Change, error)
 	// ListChanges returns changes newest first. kind "" means every kind and
@@ -155,11 +158,13 @@ type Resolved struct {
 	Vendors map[string]VendorEndpoint `json:"vendors,omitempty"`
 }
 
-// VendorEndpoint is where a vendor's API is. It never holds the key reference
-// or the headers.
+// VendorEndpoint is where a vendor's API is and how to call it. It never holds
+// the key reference or the headers.
 type VendorEndpoint struct {
-	Adapter string `json:"adapter"` // "openai" | "anthropic"
-	BaseURL string `json:"base_url"`
+	Adapter        string `json:"adapter"` // "openai" | "anthropic"
+	BaseURL        string `json:"base_url"`
+	KeyHeader      string `json:"key_header,omitempty"`       // "" means the adapter's default: "Authorization: Bearer <key>" for openai, "x-api-key: <key>" for anthropic; set sends "<KeyHeader>: <key>"
+	MaxTokensField string `json:"max_tokens_field,omitempty"` // "" means "max_tokens"; the only other value is "max_completion_tokens"
 }
 
 // CaptureOn reports whether the call's texts may be captured: the operation is
@@ -181,7 +186,7 @@ type Target struct {
 	Adapter        string
 	BaseURL        string
 	APIKey         string
-	KeyHeader      string // from VendorSpec: "" sends "Authorization: Bearer <APIKey>"
+	KeyHeader      string // from VendorSpec: "" means the adapter's default: "Authorization: Bearer <key>" for openai, "x-api-key: <key>" for anthropic; set sends "<KeyHeader>: <key>"
 	Headers        map[string]string
 	MaxTokensField string // from VendorSpec: "" means "max_tokens"
 	VendorModel    string
@@ -243,8 +248,9 @@ type Attempt struct {
 // Send performs one attempt. The route engine calls it once per target it tries.
 // For a streamed call it returns only when the stream has ended, so the Attempt
 // holds the final usage and a failure in the middle of the stream; it sets
-// Committed once the first chunk has gone to the client.
-type Send func(ctx context.Context, t Target) (Attempt, error)
+// Committed once the first chunk has gone to the client. Everything a send can
+// report is in the Attempt: a failure is Attempt.Err.
+type Send func(ctx context.Context, t Target) Attempt
 
 // RouteHints is what the caller tells the route engine beyond the resolved config.
 type RouteHints struct {
@@ -254,18 +260,26 @@ type RouteHints struct {
 // Router runs a call across the tiers of its model's route.
 type Router interface {
 	// Do tries targets in route order until one succeeds or the rules say stop.
-	// It calls onAttempt after every attempt, including failed ones, and stops
-	// after an attempt with Committed set.
+	// Do calls Gate.Allow before each target. A refused target is reported to
+	// onAttempt as an Attempt with that Target and Err set to the refusal, with
+	// no send and no done. An allowed target gets send, then
+	// done(att.Usage, att.Err), then onAttempt(att). Do stops after an attempt
+	// with Committed set or with no error. It returns nil on success, the last
+	// attempt's *VendorError when every target failed or was refused, or an
+	// error wrapping ErrInvalid when the model has no route.
 	Do(ctx context.Context, snap *Snapshot, r *Resolved, h RouteHints, send Send, onAttempt func(Attempt)) error
 }
 
 // Gate decides whether a target may be tried now: circuit breaker and limits.
 type Gate interface {
-	// Allow returns ok=false with the reason (ErrCircuitOpen or ErrLimited) when the target must be skipped.
-	// When ok is true the caller must call done exactly once, when the attempt has
-	// ended (for a stream, when the stream has ended), with its usage and its error
-	// (nil on success). The usage counts toward the TPM limit.
-	Allow(t Target) (done func(u Usage, err *VendorError), ok bool, reason ErrorKind)
+	// Allow reports whether the target may be tried now. refused is nil when it
+	// may: the caller must then call done exactly once, when the attempt has
+	// ended (for a stream, when the stream has ended), with its usage and its
+	// error (nil on success). The usage counts toward the TPM limit. When the
+	// target must be skipped, done is nil, refused.Kind is ErrCircuitOpen or
+	// ErrLimited, and refused.RetryAfter is the time until the target may be
+	// tried again.
+	Allow(t Target) (done func(u Usage, err *VendorError), refused *VendorError)
 }
 
 // ThinkingMapper maps the thinking level a call asks for onto the levels a model accepts.
@@ -287,11 +301,14 @@ type Ledger interface {
 
 // Capturer stores the request and response text of calls.
 //
-// The pipeline sets row.HasCapture = r.CaptureOn() and calls Capture only when
-// it is true. Capture re-checks row.Sensitive and stores nothing when it is set.
+// The pipeline calls Capture only when r.CaptureOn(), before it records the
+// attempt row, and sets row.HasCapture to what Capture returned, so a row
+// never says has_capture: true for text that was not kept. Capture re-checks
+// row.Sensitive and stores nothing when it is set.
 type Capturer interface {
-	// Capture stores the texts under row.CallID.
-	Capture(ctx context.Context, row CallRow, request, response []byte)
+	// Capture stores the texts under row.CallID. It returns true when the
+	// capture was stored or accepted for storing.
+	Capture(ctx context.Context, row CallRow, request, response []byte) bool
 }
 
 // SecretBox encrypts secrets and captures at rest.

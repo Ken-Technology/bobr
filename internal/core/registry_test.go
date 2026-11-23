@@ -76,6 +76,11 @@ func TestDecodeSpec(t *testing.T) {
 		{"vendor key in headers", KindVendor, `{"adapter":"openai","base_url":"https://x.example","headers":{"authorization":"Bearer k"}}`, "carries the vendor key"},
 		{"vendor key_header in headers", KindVendor, `{"adapter":"openai","base_url":"https://x.example","key_header":"api-key","headers":{"Api-Key":"k"}}`, "carries the vendor key"},
 		{"vendor authorization header with key_header", KindVendor, `{"adapter":"openai","base_url":"https://x.example","key_header":"api-key","headers":{"Authorization":"Basic x"}}`, ""},
+		// The anthropic adapter's default key header is x-api-key, not Authorization.
+		{"vendor anthropic key in headers", KindVendor, `{"adapter":"anthropic","base_url":"https://x.example","headers":{"X-Api-Key":"k"}}`, "carries the vendor key"},
+		{"vendor anthropic authorization header", KindVendor, `{"adapter":"anthropic","base_url":"https://x.example","headers":{"Authorization":"Basic x"}}`, ""},
+		{"vendor anthropic key_header", KindVendor, `{"adapter":"anthropic","base_url":"https://x.example","key_header":"api-key","headers":{"x-api-key":"v"}}`, ""},
+		{"vendor openai x-api-key header", KindVendor, `{"adapter":"openai","base_url":"https://x.example","headers":{"x-api-key":"v"}}`, ""},
 		{"vendor max_completion_tokens", KindVendor, `{"adapter":"openai","base_url":"https://x.example","max_tokens_field":"max_completion_tokens"}`, ""},
 		{"vendor max_tokens_field spelled out", KindVendor, `{"adapter":"openai","base_url":"https://x.example","max_tokens_field":"max_tokens"}`, "max_tokens_field"},
 		{"vendor bad max_tokens_field", KindVendor, `{"adapter":"openai","base_url":"https://x.example","max_tokens_field":"max_output_tokens"}`, "max_tokens_field"},
@@ -132,6 +137,8 @@ func TestDecodeSpec(t *testing.T) {
 		{"settings prompt without name", KindGroup, `{"settings":{"prompt":{"label":"prod"}}}`, "prompt.name"},
 		{"settings negative cache ttl", KindGroup, `{"settings":{"cache":{"response":true,"ttl_seconds":-1}}}`, "ttl_seconds"},
 		{"settings bad webhook", KindSettings, `{"change_webhook_url":"not a url"}`, "change_webhook_url"},
+		{"settings webhook secret ok", KindSettings, `{"change_webhook_url":"https://example.com/hook","webhook_secret_ref":"hook.key"}`, ""},
+		{"settings bad webhook secret", KindSettings, `{"webhook_secret_ref":"Hook Key"}`, "webhook_secret_ref"},
 		{"settings negative capture_days", KindSettings, `{"capture_days":-1}`, "capture_days"},
 
 		// Settings members: a lowercase email or @domain, and a role of read, change or admin.

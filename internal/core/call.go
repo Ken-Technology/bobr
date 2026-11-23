@@ -35,7 +35,7 @@ type CallRow struct {
 	VendorModel   string        `json:"vendor_model"`
 	Status        string        `json:"status"` // "ok" | "error" | "refused"
 	ErrorKind     ErrorKind     `json:"error_kind,omitempty"`
-	ErrorMessage  string        `json:"error_message,omitempty"` // the vendor's message, cut to 500 characters; never the request text
+	ErrorMessage  string        `json:"error_message,omitempty"` // the vendor's message, cut to 500 characters (runes); never the request text, and empty when Sensitive
 	HTTPStatus    int           `json:"http_status,omitempty"`
 	FellBack      bool          `json:"fell_back,omitempty"` // true on an attempt that was not the first
 	Stream        bool          `json:"stream,omitempty"`
@@ -98,7 +98,7 @@ type SpendRow struct {
 	CacheWriteTokens int64   `json:"cache_write_tokens"`
 	ReasoningTokens  int64   `json:"reasoning_tokens"`
 	OutputTokens     int64   `json:"output_tokens"`
-	Errors           int64   `json:"errors"` // rows whose status is not "ok"
+	Errors           int64   `json:"errors"` // rows whose status is not "ok": failed attempts, not failed calls
 }
 
 // Capture is the stored request and response text of one call.

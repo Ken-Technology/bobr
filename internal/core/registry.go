@@ -51,9 +51,12 @@ type Object struct {
 }
 
 // Change is one audited write to a registry object, an API key or a secret.
-// For kinds key and secret, Before and After hold only {"name", "role"} for a
-// key and {"name"} for a secret, never the key or the secret value, and Version
-// counts the change rows of that kind and name, this one included.
+// For kinds key and secret, Name is the key's or the secret's name (key names
+// are never reused within a project), Before and After hold only
+// {"name", "role"} for a key and {"name"} for a secret, never the key or the
+// secret value, and Version counts the change rows of that kind and name, this
+// one included. The store computes that Version after writing the key or
+// secret row, so the row's lock orders two concurrent writes.
 type Change struct {
 	ID         int64           `json:"id"`
 	Project    string          `json:"project"`
@@ -107,7 +110,7 @@ type VendorSpec struct {
 	Adapter   string `json:"adapter"` // "openai" | "anthropic"
 	BaseURL   string `json:"base_url"`
 	KeyRef    string `json:"key_ref,omitempty"`    // name of the secret that holds the vendor key
-	KeyHeader string `json:"key_header,omitempty"` // "" sends "Authorization: Bearer <key>"; set sends "<KeyHeader>: <key>"
+	KeyHeader string `json:"key_header,omitempty"` // "" means the adapter's default: "Authorization: Bearer <key>" for openai, "x-api-key: <key>" for anthropic; set sends "<KeyHeader>: <key>"
 	// Headers are sent on every request. They are not secret: any read key can
 	// read them and export writes them, so a vendor key never goes here.
 	Headers        map[string]string `json:"headers,omitempty"`
@@ -257,7 +260,11 @@ type OverrideSpec struct {
 type SettingsSpec struct {
 	Defaults         Settings `json:"defaults,omitzero"`
 	ChangeWebhookURL string   `json:"change_webhook_url,omitempty"`
-	CaptureDays      int      `json:"capture_days,omitempty"` // 0 means 30
+	// WebhookSecretRef names the secret that signs change webhooks. When it is
+	// set, each webhook request carries X-Bobr-Signature: "sha256=" and the hex
+	// HMAC-SHA256 of the raw body, keyed with that secret.
+	WebhookSecretRef string `json:"webhook_secret_ref,omitempty"`
+	CaptureDays      int    `json:"capture_days,omitempty"` // 0 means 30
 	// Members gives people who sign in to the web app a role in this project.
 	// A key is a lowercase email ("ana@example.com") or "@" and a domain
 	// ("@example.com"); an email's own entry wins over its domain's entry. A
@@ -363,7 +370,11 @@ func (s *VendorSpec) validate(p *problems) {
 	if s.KeyRef != "" && !ValidName(s.KeyRef) {
 		p.add("key_ref", "must be a secret name, got %q", s.KeyRef)
 	}
+	// The header that carries the key: key_header, or the adapter's default.
 	keyHeader := "Authorization"
+	if s.Adapter == "anthropic" {
+		keyHeader = "x-api-key"
+	}
 	if s.KeyHeader != "" {
 		keyHeader = s.KeyHeader
 		if !validHeaderName(s.KeyHeader) {
@@ -511,6 +522,9 @@ func (s *SettingsSpec) validate(p *problems) {
 	s.Defaults.validate(p, "defaults")
 	if s.ChangeWebhookURL != "" && !validHTTPURL(s.ChangeWebhookURL) {
 		p.add("change_webhook_url", "must be an http or https URL, got %q", s.ChangeWebhookURL)
+	}
+	if s.WebhookSecretRef != "" && !ValidName(s.WebhookSecretRef) {
+		p.add("webhook_secret_ref", "must be a secret name, got %q", s.WebhookSecretRef)
 	}
 	if s.CaptureDays < 0 {
 		p.add("capture_days", "must be >= 0")

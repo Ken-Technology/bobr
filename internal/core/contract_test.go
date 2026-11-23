@@ -32,7 +32,7 @@ var (
 	part     = ContentPart{Type: PartText, Text: "hi", ImageURL: "https://example.com/a.png", ToolCallID: "tc1", Signature: "sig", Cache: &CacheHint{TTLSeconds: 300}, Raw: raw}
 	call     = ToolCall{ID: "tc1", Name: "lookup", Arguments: raw}
 	delta    = ToolCallDelta{Index: 1, ID: "tc1", Name: "lookup", Arguments: `{"lo`}
-	endpoint = VendorEndpoint{Adapter: "openai", BaseURL: "https://example.com/v1"}
+	endpoint = VendorEndpoint{Adapter: "openai", BaseURL: "https://example.com/v1", KeyHeader: "api-key", MaxTokensField: "max_completion_tokens"}
 	sett     = Settings{Model: "m1", Thinking: ThinkingLow, MaxTokens: 100, Temperature: f(0.5), Prompt: &PromptRef{Name: "p", Label: "prod"}, Cache: &CachePolicy{Response: true, TTLSeconds: 60}, Capture: &yes}
 	rv       = RouteVendor{Vendor: "v1", VendorModel: "vm1", Weight: 2, Limits: Limits{Concurrency: 1, RPM: 2, TPM: 3}, On: map[ErrorKind]Action{ErrTimeout: ActionRetry}, ServiceTier: "flex", Batch: true, Price: &price}
 	model    = ModelSpec{Family: "fam", Follow: "latest", Types: []OperationType{TypeChat}, Capabilities: Capabilities{ThinkingLevels: []ThinkingLevel{ThinkingLow}, Tools: true, JSONSchema: true, Streaming: true, PromptCache: true, MaxOutputTokens: 8192}, Price: price, Route: []Tier{{Vendors: []RouteVendor{rv}}}}
@@ -89,8 +89,9 @@ var contractCases = []contractCase{
 		keys:   "tenant entity operation group settings",
 		always: ""},
 	{name: "SettingsSpec",
-		value:  SettingsSpec{Defaults: sett, ChangeWebhookURL: "https://example.com/hook", CaptureDays: 7, Members: map[string]Role4Key{"@example.com": RoleRead}},
-		keys:   "defaults change_webhook_url capture_days members",
+		value: SettingsSpec{Defaults: sett, ChangeWebhookURL: "https://example.com/hook", WebhookSecretRef: "hook.key",
+			CaptureDays: 7, Members: map[string]Role4Key{"@example.com": RoleRead}},
+		keys:   "defaults change_webhook_url webhook_secret_ref capture_days members",
 		always: ""},
 	{name: "CacheHint", value: CacheHint{TTLSeconds: 300}, keys: "ttl_seconds", always: ""},
 	{name: "ContentPart", value: part,
@@ -159,7 +160,7 @@ var contractCases = []contractCase{
 			ModelName: "m1", ModelVersion: 3, Model: model, ConfigHash: "h", Vendors: map[string]VendorEndpoint{"v1": endpoint}},
 		keys:   "operation group variant type sensitive settings model_name model_version model config_hash vendors",
 		always: "operation group variant type sensitive settings model_name model_version model config_hash"},
-	{name: "VendorEndpoint", value: endpoint, keys: "adapter base_url", always: "adapter base_url"},
+	{name: "VendorEndpoint", value: endpoint, keys: "adapter base_url key_header max_tokens_field", always: "adapter base_url"},
 	{name: "Principal",
 		value:  Principal{Project: "p", Name: "ci", Kind: "key", Role: RoleRead},
 		keys:   "project name kind role",
