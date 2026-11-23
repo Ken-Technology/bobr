@@ -11,7 +11,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"maps"
 	"slices"
 	"strings"
 
@@ -241,44 +240,43 @@ func EncodeRequest(req *core.Request, t core.Target) ([]byte, error) {
 		msgs = append(msgs, message{Role: string(m.Role), Content: c})
 	}
 
-	var out obj
-	out.add("model", t.VendorModel)
-	out.add("messages", msgs)
+	// A map marshals with its keys sorted, so the body is the same for the same request.
+	out := map[string]any{"model": t.VendorModel, "messages": msgs}
 	if req.MaxTokens > 0 {
 		key := t.MaxTokensField
 		if key == "" {
 			key = "max_tokens"
 		}
-		out.add(key, req.MaxTokens)
+		out[key] = req.MaxTokens
 	}
 	if req.Temperature != nil {
-		out.add("temperature", *req.Temperature)
+		out["temperature"] = *req.Temperature
 	}
 	if req.TopP != nil {
-		out.add("top_p", *req.TopP)
+		out["top_p"] = *req.TopP
 	}
 	if len(req.Stop) > 0 {
-		out.add("stop", req.Stop)
+		out["stop"] = req.Stop
 	}
 	if req.Thinking != core.ThinkingUnset {
 		effort := string(req.Thinking)
 		if req.Thinking == core.ThinkingMax {
 			effort = "xhigh"
 		}
-		out.add("reasoning_effort", effort)
+		out["reasoning_effort"] = effort
 	}
 	if req.PromptCacheKey != "" {
-		out.add("prompt_cache_key", req.PromptCacheKey)
+		out["prompt_cache_key"] = req.PromptCacheKey
 	}
 	if t.ServiceTier != "" {
-		out.add("service_tier", t.ServiceTier)
+		out["service_tier"] = t.ServiceTier
 	}
-	for _, k := range slices.Sorted(maps.Keys(req.Extra)) {
-		if !out.has(k) && k != "stream" {
-			out.add(k, req.Extra[k])
+	for k, v := range req.Extra {
+		if _, written := out[k]; !written && k != "stream" {
+			out[k] = v
 		}
 	}
-	return out.bytes()
+	return json.Marshal(out)
 }
 
 // encodeContent is a message's content: a string for one plain text part, null for none, else an array.
@@ -304,35 +302,6 @@ func encodeContent(parts []core.ContentPart) (any, error) {
 		}
 	}
 	return out, nil
-}
-
-// obj builds a JSON object whose keys keep the order they were added in.
-type obj struct {
-	keys []string
-	vals []any
-}
-
-func (o *obj) add(k string, v any) { o.keys, o.vals = append(o.keys, k), append(o.vals, v) }
-func (o *obj) has(k string) bool   { return slices.Contains(o.keys, k) }
-
-func (o *obj) bytes() ([]byte, error) {
-	var b bytes.Buffer
-	b.WriteByte('{')
-	for i, k := range o.keys {
-		if i > 0 {
-			b.WriteByte(',')
-		}
-		kb, _ := json.Marshal(k)
-		vb, err := json.Marshal(o.vals[i])
-		if err != nil {
-			return nil, fmt.Errorf("%s: %w", k, err)
-		}
-		b.Write(kb)
-		b.WriteByte(':')
-		b.Write(vb)
-	}
-	b.WriteByte('}')
-	return b.Bytes(), nil
 }
 
 // completion is an OpenAI chat completion, as vendors send it and as bobr answers.
