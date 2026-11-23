@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/Ken-Technology/bobr/internal/core"
+	"github.com/Ken-Technology/bobr/internal/secretbox"
 )
 
 // The call pipeline: one fixed chain over the core interfaces. A later task
@@ -180,7 +181,7 @@ func (a *API) vendorKey(ctx context.Context, project, keyRef string) (string, er
 	if err != nil {
 		return "", err
 	}
-	plain, err := a.p.Box.Open(sealed)
+	plain, err := a.p.Box.Open(sealed, secretbox.SecretAAD(project, keyRef))
 	if err != nil {
 		return "", err
 	}

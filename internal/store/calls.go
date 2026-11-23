@@ -74,17 +74,24 @@ func (s *PG) InsertCalls(ctx context.Context, rows []core.CallRow) (int64, error
 	for _, r := range rows {
 		b.Queue(insertCall, callArgs(r)...)
 	}
-	br := s.pool.SendBatch(ctx, b)
 	var n int64
-	for range rows {
-		tag, err := br.Exec()
-		if err != nil {
-			_ = br.Close()
-			return n, err
+	// No project lock: ledger rows write no change row, so they never wait for a registry write.
+	err := s.writeTx(ctx, nil, func(tx pgx.Tx) error {
+		br := tx.SendBatch(ctx, b)
+		for range rows {
+			tag, err := br.Exec()
+			if err != nil {
+				_ = br.Close()
+				return err
+			}
+			n += tag.RowsAffected()
 		}
-		n += tag.RowsAffected()
+		return br.Close()
+	})
+	if err != nil {
+		return 0, err
 	}
-	return n, br.Close()
+	return n, nil
 }
 
 // GetCall returns the row whose id is id. A call id finds the call's first attempt.
