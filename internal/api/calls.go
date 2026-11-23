@@ -37,6 +37,14 @@ func (a *API) listCalls(w http.ResponseWriter, r *http.Request) {
 			*p.dst = t
 		}
 	}
+	if v := q.Get("tier"); v != "" {
+		n, err := strconv.Atoi(v)
+		if err != nil || n < 0 {
+			bad("tier must be a whole number, 0 or more")
+			return
+		}
+		f.Tier = &n
+	}
 	if v := q.Get("limit"); v != "" {
 		n, err := strconv.Atoi(v)
 		if err != nil || n < 1 || n > 500 {

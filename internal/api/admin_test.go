@@ -7,13 +7,17 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"log/slog"
 	"net/http"
+	"net/http/httptest"
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/Ken-Technology/bobr/internal/api"
 	"github.com/Ken-Technology/bobr/internal/core"
+	"github.com/Ken-Technology/bobr/internal/registry"
 	"github.com/Ken-Technology/bobr/internal/secretbox"
 	"github.com/Ken-Technology/bobr/internal/server/servertest"
 )
@@ -125,8 +129,38 @@ func TestKeyCheck(t *testing.T) {
 		core.Audit{Reason: "test", Actor: "admin", ActorKind: "key"}); err != nil {
 		t.Fatal(err)
 	}
+	// Keys are served from memory: the process that revokes refreshes, as the key routes do; others see it within the poll.
+	if err := srv.Parts.Registry.Refresh(context.Background(), "demo"); err != nil {
+		t.Fatal(err)
+	}
 	resp, body = srv.Do(t, "GET", "/admin/v1/status", "")
 	wantError(t, resp, body, 401, "unauthorized", "invalid API key")
+}
+
+// downStore is a store that cannot reach its database.
+type downStore struct{ core.Store }
+
+func (downStore) FindKey(context.Context, string) (*core.APIKey, error) {
+	return nil, errors.New("dial tcp 10.0.0.5:5432: connection refused")
+}
+
+// A database that does not answer is never "invalid API key": the caller must retry, never drop its key.
+func TestKeyCheckWhenTheDatabaseIsDown(t *testing.T) {
+	st := downStore{}
+	// A registry that has loaded nothing cannot tell whether the key exists, so the key check asks the store.
+	a := api.New(api.Parts{Store: st, Registry: registry.New(st, time.Hour, slog.New(slog.DiscardHandler)),
+		Log: slog.New(slog.DiscardHandler), Version: "test"})
+	for path, wantType := range map[string]string{"/admin/v1/status": "", "/v1/models": "server_error"} {
+		req := httptest.NewRequest("GET", path, nil)
+		req.Header.Set("Authorization", "Bearer "+core.KeyPrefix+strings.Repeat("x", 40))
+		rec := httptest.NewRecorder()
+		a.Handler().ServeHTTP(rec, req)
+		v := decode(t, rec.Body.Bytes())
+		if rec.Code != 503 || rec.Header().Get("Retry-After") != "1" || at(v, "error", "code") != "unavailable" ||
+			(wantType != "" && at(v, "error", "type") != wantType) || strings.Contains(rec.Body.String(), "10.0.0.5") {
+			t.Fatalf("%s: %d %v %s", path, rec.Code, rec.Header(), rec.Body)
+		}
+	}
 }
 
 func TestCreateProjectWithoutToken(t *testing.T) {
@@ -353,19 +387,13 @@ func mustSecret(t *testing.T, srv *servertest.Server, name string) []byte {
 	return b
 }
 
+// TestNotBuiltRoutes names no route a later task builds: the answer of a route that is not built yet is
+// tested on notBuilt itself, in notbuilt_test.go.
 func TestNotBuiltRoutes(t *testing.T) {
 	srv := servertest.Start(t)
-	resp, body := srv.Do(t, "GET", "/admin/v1/changes", "")
-	wantError(t, resp, body, 404, "not_found", "GET /admin/v1/changes is not built yet")
-	resp, body = srv.Do(t, "POST", "/v1/embeddings", "{}")
-	v := decode(t, body)
-	if resp.StatusCode != 404 || at(v, "error", "message") != "POST /v1/embeddings is not built yet" ||
-		at(v, "error", "type") != "invalid_request_error" {
-		t.Fatalf("openai route: %d %s", resp.StatusCode, body)
-	}
-	resp, body = srv.Do(t, "GET", "/nope", "")
+	resp, body := srv.Do(t, "GET", "/nope", "")
 	wantError(t, resp, body, 404, "not_found", "")
-	// Routes not built yet still need a key.
-	resp, body = srv.Do(t, "GET", "/admin/v1/changes", "", "Authorization", "")
+	// A route needs its key whatever it answers.
+	resp, body = srv.Do(t, "GET", "/admin/v1/status", "", "Authorization", "")
 	wantError(t, resp, body, 401, "unauthorized", "missing API key")
 }

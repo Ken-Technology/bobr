@@ -60,7 +60,9 @@ func (a *API) wrap(rt Route) http.Handler {
 			a.p.Log.Info("http", "method", r.Method, "route", rt.Pattern, "status", rec.code(),
 				"ms", time.Since(start).Milliseconds(), "project", p.Project, "key", p.Name)
 		}()
-		ctx := context.WithValue(r.Context(), routeKey{}, rt)
+		// Canceled when the handler returns, which is when readCallBody gives a body's share of the budget back.
+		ctx, cancel := context.WithCancel(context.WithValue(r.Context(), routeKey{}, rt))
+		defer cancel()
 		if rt.Role != RoleNone {
 			var ok bool
 			if p, ok = a.authenticate(rec, r, rt.Format); !ok {
@@ -73,6 +75,9 @@ func (a *API) wrap(rt Route) http.Handler {
 }
 
 // authenticate finds the request's key. It writes the 401 itself and returns false when there is no valid key.
+// The key comes from the registry's memory, which holds every live key once its first load is done; only until
+// then does a key it does not hold go to the database. A database that cannot answer is 503 unavailable with
+// Retry-After: 1, which a client treats as the gateway being down, never as a bad key.
 func (a *API) authenticate(w http.ResponseWriter, r *http.Request, f ErrorFormat) (core.Principal, bool) {
 	key := bearer(r)
 	if key == "" && f == FormatAnthropic {
@@ -82,13 +87,22 @@ func (a *API) authenticate(w http.ResponseWriter, r *http.Request, f ErrorFormat
 		writeError(w, f, http.StatusUnauthorized, "unauthorized", "missing API key")
 		return core.Principal{}, false
 	}
-	k, err := a.p.Store.FindKey(r.Context(), hashKey(key))
-	switch {
-	case errors.Is(err, core.ErrNotFound), err == nil && k.RevokedAt != nil:
+	hash := hashKey(key)
+	k, found, known := a.p.Registry.Key(hash)
+	if !known {
+		fromStore, err := a.p.Store.FindKey(r.Context(), hash)
+		switch {
+		case err == nil:
+			k, found = *fromStore, fromStore.RevokedAt == nil
+		case !errors.Is(err, core.ErrNotFound):
+			a.p.Log.Warn("key check: the database did not answer", "err", err)
+			w.Header().Set("Retry-After", "1")
+			writeError(w, f, http.StatusServiceUnavailable, "unavailable", "bobr cannot check keys right now; try again")
+			return core.Principal{}, false
+		}
+	}
+	if !found {
 		writeError(w, f, http.StatusUnauthorized, "unauthorized", "invalid API key")
-		return core.Principal{}, false
-	case err != nil:
-		a.writeStoreError(w, f, err)
 		return core.Principal{}, false
 	}
 	return core.Principal{Project: k.Project, Name: k.Name, Kind: "key", Role: k.Role}, true

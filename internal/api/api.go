@@ -8,6 +8,8 @@ import (
 	"log/slog"
 	"net/http"
 
+	"golang.org/x/sync/semaphore"
+
 	"github.com/Ken-Technology/bobr/internal/core"
 	"github.com/Ken-Technology/bobr/internal/registry"
 )
@@ -23,7 +25,7 @@ type Parts struct {
 	BootstrapToken string
 	SignIn         string // how the web app signs in, for GET /healthz: "oidc" when BOBR_OIDC_ISSUER is set, else "key"
 
-	// The call path. Nil in this task; the next task sets each in wire.go.
+	// The call path. wire.go sets each.
 	Resolver core.Resolver
 	Router   core.Router
 	Gate     core.Gate
@@ -36,12 +38,13 @@ type Parts struct {
 
 // API serves every route.
 type API struct {
-	p Parts
+	p      Parts
+	bodies *semaphore.Weighted // the bytes of call bodies being held; see readCallBody
 }
 
 // New returns the API on p.
 func New(p Parts) *API {
-	return &API{p: p}
+	return &API{p: p, bodies: semaphore.NewWeighted(bodyBudget)}
 }
 
 // Handler returns the mux with every route of Routes, each wrapped by wrap.

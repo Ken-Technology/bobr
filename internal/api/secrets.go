@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"strings"
 
 	"github.com/Ken-Technology/bobr/internal/core"
 	"github.com/Ken-Technology/bobr/internal/secretbox"
@@ -34,6 +35,11 @@ func (a *API) putSecret(w http.ResponseWriter, r *http.Request) {
 	}
 	if body.Value == "" {
 		writeError(w, FormatAdmin, http.StatusBadRequest, "invalid", "value is required")
+		return
+	}
+	// A key goes into a request header: a line break in it would let it add headers of its own.
+	if strings.ContainsFunc(body.Value, func(r rune) bool { return r < 0x20 || r == 0x7f }) {
+		writeError(w, FormatAdmin, http.StatusBadRequest, "invalid", "value must not hold control characters, such as a line break at its end")
 		return
 	}
 	p := principal(r)

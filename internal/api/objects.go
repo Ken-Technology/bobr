@@ -121,7 +121,7 @@ func (a *API) writeObject(w http.ResponseWriter, r *http.Request, in core.PutObj
 			Error   errorDetail  `json:"error"`
 			Changed bool         `json:"changed"`
 			Object  *core.Object `json:"object"`
-		}{errorDetail{"no_change", "the spec equals the stored one"}, false, obj})
+		}{errorDetail{Code: "no_change", Message: "the spec equals the stored one"}, false, obj})
 		return
 	}
 	if err != nil {

@@ -4,8 +4,6 @@
 package api
 
 import (
-	"errors"
-	"io"
 	"net/http"
 	"slices"
 	"strings"
@@ -13,32 +11,23 @@ import (
 	"github.com/Ken-Technology/bobr/internal/adapter/openai"
 )
 
-// maxCallBody is the largest request body a call route reads.
-const maxCallBody = 32 << 20
-
 // chatCompletions is POST /v1/chat/completions, not streamed: OpenAI's format in and out.
 func (a *API) chatCompletions(w http.ResponseWriter, r *http.Request) {
-	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxCallBody))
-	if err != nil {
-		var tooLarge *http.MaxBytesError
-		if errors.As(err, &tooLarge) {
-			writeError(w, FormatOpenAI, http.StatusRequestEntityTooLarge, "invalid", "the body is larger than 32 MiB")
-			return
-		}
-		writeError(w, FormatOpenAI, http.StatusBadRequest, "invalid", "the body could not be read")
-		return
-	}
-	req, model, err := openai.DecodeRequest(body)
-	if err != nil {
-		writeError(w, FormatOpenAI, http.StatusBadRequest, "invalid", err.Error())
-		return
-	}
-	if req.Stream {
-		writeError(w, FormatOpenAI, http.StatusBadRequest, "invalid", "streaming arrives in a later release")
+	body, ok := a.readCallBody(w, r, FormatOpenAI)
+	if !ok {
 		return
 	}
 	in := callInputFrom(r)
+	req, model, err := openai.DecodeRequest(body)
+	if err != nil {
+		a.refuse(w, FormatOpenAI, in, http.StatusBadRequest, "invalid", err.Error())
+		return
+	}
 	in.Request, in.Model = req, model
+	if req.Stream {
+		a.refuse(w, FormatOpenAI, in, http.StatusBadRequest, "invalid", "streaming arrives in a later release")
+		return
+	}
 	res := a.Call(r.Context(), in)
 	setCallHeaders(w, res)
 	if res.Err != nil {

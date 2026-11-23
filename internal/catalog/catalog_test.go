@@ -42,9 +42,17 @@ func TestAllIsSortedAndComplete(t *testing.T) {
 	for _, c := range All() {
 		got = append(got, strings.Join(c.Path, " "))
 	}
-	want := []string{"calls list", "group add", "model add", "op add", "op show", "status", "vendor add", "vendor key set"}
-	if !slices.Equal(got, want) {
-		t.Fatalf("All = %q, want %q", got, want)
+	// A property, not the list: a task that adds a command never edits this test.
+	if !slices.IsSorted(got) {
+		t.Fatalf("All is not sorted by path: %q", got)
+	}
+	if unique := slices.Compact(slices.Clone(got)); len(unique) != len(got) {
+		t.Fatalf("All repeats a path: %q", got)
+	}
+	for _, want := range []string{"calls list", "group add", "model add", "op add", "op show", "status", "vendor add", "vendor key set"} {
+		if !slices.Contains(got, want) {
+			t.Errorf("All has no %q: %q", want, got)
+		}
 	}
 	for _, c := range All() {
 		positional := 0

@@ -90,6 +90,7 @@ func (a *API) createProject(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	a.p.Log.Info("project created", "project", body.Name)
+	a.refresh(r, body.Name) // so this process knows the new key at once
 	writeJSON(w, http.StatusCreated, struct {
 		Project string `json:"project"`
 		Key     string `json:"key"`

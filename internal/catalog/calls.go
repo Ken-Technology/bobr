@@ -26,6 +26,7 @@ func init() {
 			{Name: "vendor", Kind: ArgString, Help: "only calls to this vendor"},
 			{Name: "status", Kind: ArgString, Help: "only rows with this status: ok, error or refused"},
 			{Name: "tenant", Kind: ArgString, Help: "only calls for this tenant"},
+			{Name: "tier", Kind: ArgInt, Help: "only attempts at this tier of the route (0 is the first)"},
 			{Name: "since", Kind: ArgString, Help: "only calls started at or after this time (RFC 3339)"},
 			{Name: "until", Kind: ArgString, Help: "only calls started before this time (RFC 3339)"},
 			{Name: "limit", Kind: ArgInt, Help: "rows per page, 1 to 500 (default 50)"},
@@ -41,8 +42,10 @@ func init() {
 					q.Set(k, s)
 				}
 			}
-			if v.Has("limit") {
-				q.Set("limit", strconv.Itoa(v.Int("limit")))
+			for _, k := range []string{"tier", "limit"} {
+				if v.Has(k) {
+					q.Set(k, strconv.Itoa(v.Int(k)))
+				}
 			}
 			return Request{Method: "GET", Path: "/admin/v1/calls", Query: q}, nil
 		},
