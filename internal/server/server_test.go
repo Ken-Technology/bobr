@@ -6,6 +6,7 @@ package server_test
 import (
 	"context"
 	"crypto/rand"
+	"encoding/json"
 	"io"
 	"log/slog"
 	"net"
@@ -17,6 +18,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/Ken-Technology/bobr/internal/config"
+	"github.com/Ken-Technology/bobr/internal/fakevendor"
 	"github.com/Ken-Technology/bobr/internal/server"
 	"github.com/Ken-Technology/bobr/internal/testdb"
 )
@@ -90,6 +92,172 @@ func TestServeMigratesServesAndStops(t *testing.T) {
 		}
 	case <-time.After(12 * time.Second):
 		t.Fatal("Serve did not return within 12 seconds of the cancel")
+	}
+}
+
+// serveSlice runs Serve on a fresh database with the slice registered against a fake vendor: project demo,
+// vendor fake-a with its key, model small-1, operation support.reply. It returns the server's address, the
+// admin key, the database URL, the function that stops the server (the SIGTERM of `bobr serve`) and the
+// channel Serve's result arrives on.
+func serveSlice(t *testing.T, fv *fakevendor.Vendor, shutdown time.Duration) (base, key, dbURL string, stop context.CancelFunc, done chan error) {
+	t.Helper()
+	dbURL = testdb.NewEmpty(t)
+	listen := freePort(t)
+	master := make([]byte, 32)
+	_, _ = rand.Read(master)
+	cfg := config.Config{DatabaseURL: dbURL, Listen: listen, MasterKey: master, LogLevel: "info", ShutdownTimeout: shutdown}
+	ctx, stop := context.WithCancel(context.Background())
+	t.Cleanup(stop)
+	done = make(chan error, 1)
+	go func() { done <- server.Serve(ctx, cfg, slog.New(slog.DiscardHandler), "test") }()
+	base = "http://" + listen
+
+	do := func(method, path, body string) (int, string) {
+		req, _ := http.NewRequest(method, base+path, strings.NewReader(body))
+		req.Header.Set("X-Bobr-Reason", "test")
+		if key != "" {
+			req.Header.Set("Authorization", "Bearer "+key)
+		}
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			return 0, err.Error()
+		}
+		defer resp.Body.Close()
+		b, _ := io.ReadAll(resp.Body)
+		return resp.StatusCode, string(b)
+	}
+	deadline := time.Now().Add(10 * time.Second)
+	for {
+		if status, _ := do("GET", "/healthz", ""); status == 200 {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("bobr did not come up within 10 seconds")
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	status, body := do("POST", "/admin/v1/projects", `{"name":"demo"}`)
+	var created struct {
+		Key string `json:"key"`
+	}
+	if err := json.Unmarshal([]byte(body), &created); err != nil || status != 201 {
+		t.Fatalf("create project: %d %s", status, body)
+	}
+	key = created.Key
+	for _, w := range [][3]string{
+		{"PUT", "/admin/v1/objects/vendor/fake-a", `{"spec":{"adapter":"openai","base_url":"` + fv.URL + `/v1","key_ref":"fake-a"}}`},
+		{"PUT", "/admin/v1/secrets/fake-a", `{"value":"sk-fake-a"}`},
+		{"PUT", "/admin/v1/objects/model/small-1", `{"spec":{"types":["chat"],"price":{"input":1,"output":2},"route":[{"vendors":[{"vendor":"fake-a","vendor_model":"small-1"}]}]}}`},
+		{"PUT", "/admin/v1/objects/group/support", `{"spec":{}}`},
+		{"PUT", "/admin/v1/objects/operation/support.reply", `{"spec":{"group":"support","type":"chat","settings":{"model":"small-1"}}}`},
+	} {
+		if status, body := do(w[0], w[1], w[2]); status != 200 && status != 204 {
+			t.Fatalf("%s %s: %d %s", w[0], w[1], status, body)
+		}
+	}
+	return base, key, dbURL, stop, done
+}
+
+// slowCall starts one chat call that the fake vendor answers after delay, and returns once the vendor has
+// the request, with the channel the call's HTTP status arrives on (0 when the connection was cut).
+func slowCall(t *testing.T, fv *fakevendor.Vendor, base, key string, delay time.Duration) chan int {
+	t.Helper()
+	fv.Script(fakevendor.Reply{Delay: delay})
+	status := make(chan int, 1)
+	go func() {
+		req, _ := http.NewRequest("POST", base+"/v1/chat/completions", strings.NewReader(`{"model":"small-1","messages":[{"role":"user","content":"Say hi"}]}`))
+		req.Header.Set("Authorization", "Bearer "+key)
+		req.Header.Set("X-Bobr-Operation", "support.reply")
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			status <- 0
+			return
+		}
+		resp.Body.Close()
+		status <- resp.StatusCode
+	}()
+	deadline := time.Now().Add(5 * time.Second)
+	for len(fv.Requests()) == 0 {
+		if time.Now().After(deadline) {
+			t.Fatal("the call did not reach the vendor within 5 seconds")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	return status
+}
+
+// ledgerRows returns status and error_kind of every row in the calls table.
+func ledgerRows(t *testing.T, dbURL string) []string {
+	t.Helper()
+	conn, err := pgx.Connect(context.Background(), dbURL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close(context.Background())
+	rows, _ := conn.Query(context.Background(), `SELECT status || ' ' || error_kind FROM calls ORDER BY started_at`)
+	out, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil {
+		t.Fatal(err)
+	}
+	return out
+}
+
+// A stop lets a call in flight finish: the caller gets its answer and the ledger its row.
+func TestStopLetsACallInFlightFinish(t *testing.T) {
+	fv := fakevendor.Start(t)
+	base, key, dbURL, stop, done := serveSlice(t, fv, 30*time.Second)
+	status := slowCall(t, fv, base, key, 1500*time.Millisecond)
+	stop()
+	select {
+	case got := <-status:
+		if got != 200 {
+			t.Fatalf("the call in flight answered %d, want 200", got)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("the call in flight got no answer")
+	}
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatalf("Serve returned %v", err)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("Serve did not return")
+	}
+	if rows := ledgerRows(t, dbURL); len(rows) != 1 || strings.TrimSpace(rows[0]) != "ok" {
+		t.Fatalf("ledger rows = %q", rows)
+	}
+	// A new call is not accepted once the stop has begun.
+	if _, err := http.Get(base + "/healthz"); err == nil {
+		t.Fatal("the stopped server still answers")
+	}
+}
+
+// A call that outlasts BOBR_SHUTDOWN_TIMEOUT is cut off, and its row is written all the same: the
+// ledger and the database close only after the handler has recorded it.
+func TestStopCutsACallOffButKeepsItsRow(t *testing.T) {
+	fv := fakevendor.Start(t)
+	base, key, dbURL, stop, done := serveSlice(t, fv, 200*time.Millisecond)
+	status := slowCall(t, fv, base, key, 20*time.Second)
+	stop()
+	select {
+	case got := <-status:
+		if got != 0 {
+			t.Fatalf("the cut call answered %d", got)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("the call was not cut off")
+	}
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatalf("Serve returned %v", err)
+		}
+	case <-time.After(15 * time.Second):
+		t.Fatal("Serve did not return")
+	}
+	if rows := ledgerRows(t, dbURL); len(rows) != 1 || rows[0] != "error canceled" {
+		t.Fatalf("ledger rows = %q", rows)
 	}
 }
 
