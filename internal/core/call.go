@@ -16,6 +16,9 @@ const (
 )
 
 // CallRow is one ledger row: one vendor attempt, or one refused call with no attempt.
+//
+// The first attempt's row ID equals its CallID, so the value of X-Bobr-Call-Id
+// is always a valid {id} for GET /admin/v1/calls/{id}.
 type CallRow struct {
 	ID            string        `json:"id"`      // UUIDv7, one per attempt
 	CallID        string        `json:"call_id"` // UUIDv7, shared by the attempts of one call
@@ -32,6 +35,7 @@ type CallRow struct {
 	VendorModel   string        `json:"vendor_model"`
 	Status        string        `json:"status"` // "ok" | "error" | "refused"
 	ErrorKind     ErrorKind     `json:"error_kind,omitempty"`
+	ErrorMessage  string        `json:"error_message,omitempty"` // the vendor's message, cut to 500 characters; never the request text
 	HTTPStatus    int           `json:"http_status,omitempty"`
 	FellBack      bool          `json:"fell_back,omitempty"` // true on an attempt that was not the first
 	Stream        bool          `json:"stream,omitempty"`
@@ -58,6 +62,7 @@ type CallRow struct {
 
 // CallFilter selects ledger rows. A zero field does not filter.
 type CallFilter struct {
+	CallID    string // the attempts of one call
 	Operation string
 	Group     string
 	Model     string
@@ -68,6 +73,32 @@ type CallFilter struct {
 	Until     time.Time
 	Limit     int    // 0 means 50, max 500
 	Cursor    string // opaque, from the previous page
+}
+
+// SpendFilter selects and groups ledger rows for a spend report. It mirrors
+// the query of GET /admin/v1/spend. A zero field does not filter.
+type SpendFilter struct {
+	By        string // "group" | "operation" | "model" | "vendor" | "day"; "" means "group"
+	Interval  string // "" | "day": "day" splits every row by UTC day and sets SpendRow.Day; not allowed with By "day"
+	Since     time.Time
+	Until     time.Time
+	Group     string
+	Operation string
+}
+
+// SpendRow is one line of a spend report: the sums of the ledger rows with one
+// value of the By dimension, and with Interval "day", on one UTC day.
+type SpendRow struct {
+	Key              string  `json:"key"`           // the value of the By dimension; for By "day" the UTC date as YYYY-MM-DD
+	Day              string  `json:"day,omitempty"` // the UTC date as YYYY-MM-DD, set when Interval is "day"
+	Calls            int64   `json:"calls"`         // distinct call ids
+	CostUSD          float64 `json:"cost_usd"`
+	InputTokens      int64   `json:"input_tokens"`
+	CacheReadTokens  int64   `json:"cache_read_tokens"`
+	CacheWriteTokens int64   `json:"cache_write_tokens"`
+	ReasoningTokens  int64   `json:"reasoning_tokens"`
+	OutputTokens     int64   `json:"output_tokens"`
+	Errors           int64   `json:"errors"` // rows whose status is not "ok"
 }
 
 // Capture is the stored request and response text of one call.

@@ -37,40 +37,85 @@ type PutObject struct {
 	OnBehalfOf      string
 	ExpectedVersion *int64 // nil means do not check
 	RevertOf        *int64
+	DryRun          bool // validate and compute the change, write nothing; the returned Change has ID 0
+}
+
+// Audit is who makes a key or secret write, and why. The store writes it on the change row.
+type Audit struct {
+	Reason     string // X-Bobr-Reason, required
+	Actor      string // key name or user email
+	ActorKind  string // "key" | "user"
+	OnBehalfOf string // X-Bobr-On-Behalf-Of, optional
 }
 
 var (
 	ErrNotFound        = errors.New("not found")
 	ErrVersionConflict = errors.New("version conflict")
-	ErrNoChange        = errors.New("no change") // the new spec equals the stored one
+	ErrNoChange        = errors.New("no change")      // the new spec equals the stored one
+	ErrExists          = errors.New("already exists") // a project or key name that is taken
+	ErrInvalid         = errors.New("invalid")        // a write the store refuses; wrap it with the reason: fmt.Errorf("%w: ...", ErrInvalid)
 )
 
 // Store is bobr's database.
 type Store interface {
-	CreateProject(ctx context.Context, name string) error
+	// CreateProject creates a project and its first admin key in one
+	// transaction, with the key's change row (reason "project created", actor
+	// and actor kind "bootstrap"), and returns that change. With onlyIfFirst
+	// it returns ErrExists when any project already exists; the check and the
+	// inserts run under a lock held to the end of the transaction, so two
+	// servers that bootstrap at once cannot both create a first project. A
+	// taken name is ErrExists, an invalid one ErrInvalid.
+	CreateProject(ctx context.Context, name string, admin APIKey, sha256Hex string, onlyIfFirst bool) (*Change, error)
 	ListProjects(ctx context.Context) ([]string, error)
 
 	GetObject(ctx context.Context, project string, kind Kind, name string) (*Object, error)
 	ListObjects(ctx context.Context, project string, kind Kind) ([]Object, error)
 	// Put writes the object and its change row in one transaction.
 	Put(ctx context.Context, in PutObject) (*Object, *Change, error)
+	// PutMany writes every put in one transaction: all of them or none. A put
+	// whose spec equals the stored one is skipped, not an error. It returns the
+	// objects and changes written, in input order. DryRun must be the same on
+	// every put; with it, nothing is written and the results are what would be
+	// written, with change IDs 0. An error names the object it is about and
+	// wraps the error Put would return for it, such as ErrVersionConflict.
+	PutMany(ctx context.Context, puts []PutObject) ([]Object, []Change, error)
 	GetChange(ctx context.Context, project string, id int64) (*Change, error)
-	ListChanges(ctx context.Context, project string, kind Kind, name string, limit int) ([]Change, error)
+	// ListChanges returns changes newest first. kind "" means every kind and
+	// name "" every name. beforeID 0 starts at the newest change; otherwise
+	// only changes with an ID below it are returned. limit 0 means 50, max 500.
+	ListChanges(ctx context.Context, project string, kind Kind, name string, beforeID int64, limit int) ([]Change, error)
 	LastChangeID(ctx context.Context, project string) (int64, error)
 	LoadSnapshot(ctx context.Context, project string) (*Snapshot, error)
 
-	CreateKey(ctx context.Context, key APIKey, sha256Hex string) error
+	// CreateKey, RevokeKey and PutSecret write their change row in the same
+	// transaction, with kind key or secret, and return it. Its Before and
+	// After never hold a key or a secret value.
+
+	// CreateKey stores a new key. A taken name is ErrExists.
+	CreateKey(ctx context.Context, key APIKey, sha256Hex string, a Audit) (*Change, error)
 	FindKey(ctx context.Context, sha256Hex string) (*APIKey, error)
 	ListKeys(ctx context.Context, project string) ([]APIKey, error)
-	RevokeKey(ctx context.Context, project, id string) error
+	// RevokeKey sets the key's RevokedAt and returns the revoked key. A key
+	// already revoked is returned as it is, with a nil Change; nothing is written.
+	RevokeKey(ctx context.Context, project, id string, a Audit) (*APIKey, *Change, error)
 
-	PutSecret(ctx context.Context, project, name string, ciphertext []byte) error
+	// PutSecret creates or replaces a secret.
+	PutSecret(ctx context.Context, project, name string, ciphertext []byte, a Audit) (*Change, error)
 	GetSecret(ctx context.Context, project, name string) ([]byte, error)
 
-	InsertCalls(ctx context.Context, rows []CallRow) error
+	// InsertCalls stores ledger rows and returns how many it stored. A row
+	// whose (project, external_id) already exists is skipped, not an error; an
+	// empty ExternalID is stored as NULL.
+	InsertCalls(ctx context.Context, rows []CallRow) (inserted int64, err error)
 	GetCall(ctx context.Context, project, id string) (*CallRow, error)
 	ListCalls(ctx context.Context, project string, f CallFilter) (rows []CallRow, nextCursor string, err error)
+	// Spend sums ledger rows for GET /admin/v1/spend, ordered by Day, then by
+	// Key. An unknown By or Interval, or Interval "day" with By "day", is ErrInvalid.
+	Spend(ctx context.Context, project string, f SpendFilter) ([]SpendRow, error)
 
+	// PutCapture stores c's CallID, Project, CreatedAt and ExpiresAt with the
+	// two sealed texts. It ignores c.Request and c.Response, the plaintext,
+	// and never writes them.
 	PutCapture(ctx context.Context, c Capture, ciphertextRequest, ciphertextResponse []byte) error
 	GetCapture(ctx context.Context, project, callID string) (ciphertextRequest, ciphertextResponse []byte, err error)
 	DeleteExpiredCaptures(ctx context.Context, now time.Time) (int64, error)
@@ -105,6 +150,22 @@ type Resolved struct {
 	ModelVersion int64         `json:"model_version"`
 	Model        ModelSpec     `json:"model"`
 	ConfigHash   string        `json:"config_hash"`
+	// Vendors holds every vendor the model's route names, so an SDK can call
+	// the first one directly when the gateway is down.
+	Vendors map[string]VendorEndpoint `json:"vendors,omitempty"`
+}
+
+// VendorEndpoint is where a vendor's API is. It never holds the key reference
+// or the headers.
+type VendorEndpoint struct {
+	Adapter string `json:"adapter"` // "openai" | "anthropic"
+	BaseURL string `json:"base_url"`
+}
+
+// CaptureOn reports whether the call's texts may be captured: the operation is
+// not sensitive, and the capture setting is unset or true.
+func (r *Resolved) CaptureOn() bool {
+	return !r.Sensitive && (r.Settings.Capture == nil || *r.Settings.Capture)
 }
 
 // Resolver turns a call's input and a snapshot into the config the call runs with.
@@ -114,15 +175,19 @@ type Resolver interface {
 
 // Target is one vendor a request can be sent to.
 type Target struct {
-	Vendor      string
-	Adapter     string
-	BaseURL     string
-	APIKey      string
-	Headers     map[string]string
-	VendorModel string
-	ServiceTier string
-	Route       RouteVendor
-	Tier        int // 0-based
+	Project        string // circuit breakers and limits are kept per project
+	Model          string // bobr's model name
+	Vendor         string
+	Adapter        string
+	BaseURL        string
+	APIKey         string
+	KeyHeader      string // from VendorSpec: "" sends "Authorization: Bearer <APIKey>"
+	Headers        map[string]string
+	MaxTokensField string // from VendorSpec: "" means "max_tokens"
+	VendorModel    string
+	ServiceTier    string
+	Route          RouteVendor
+	Tier           int // 0-based
 }
 
 // VendorError is the only error type an adapter returns for a vendor failure.
@@ -172,23 +237,35 @@ type Attempt struct {
 	Err        *VendorError // nil on success
 	Usage      Usage
 	HTTPStatus int
+	Committed  bool // a stream already sent its first chunk; the router stops after this attempt whatever Err says
 }
 
 // Send performs one attempt. The route engine calls it once per target it tries.
+// For a streamed call it returns only when the stream has ended, so the Attempt
+// holds the final usage and a failure in the middle of the stream; it sets
+// Committed once the first chunk has gone to the client.
 type Send func(ctx context.Context, t Target) (Attempt, error)
+
+// RouteHints is what the caller tells the route engine beyond the resolved config.
+type RouteHints struct {
+	SessionID string // X-Bobr-Session or Request.SessionID; "" means none
+}
 
 // Router runs a call across the tiers of its model's route.
 type Router interface {
 	// Do tries targets in route order until one succeeds or the rules say stop.
-	// It calls onAttempt after every attempt, including failed ones.
-	Do(ctx context.Context, snap *Snapshot, r *Resolved, send Send, onAttempt func(Attempt)) error
+	// It calls onAttempt after every attempt, including failed ones, and stops
+	// after an attempt with Committed set.
+	Do(ctx context.Context, snap *Snapshot, r *Resolved, h RouteHints, send Send, onAttempt func(Attempt)) error
 }
 
 // Gate decides whether a target may be tried now: circuit breaker and limits.
 type Gate interface {
 	// Allow returns ok=false with the reason (ErrCircuitOpen or ErrLimited) when the target must be skipped.
-	// When ok is true the caller must call done exactly once with the attempt's outcome.
-	Allow(t Target) (done func(err *VendorError), ok bool, reason ErrorKind)
+	// When ok is true the caller must call done exactly once, when the attempt has
+	// ended (for a stream, when the stream has ended), with its usage and its error
+	// (nil on success). The usage counts toward the TPM limit.
+	Allow(t Target) (done func(u Usage, err *VendorError), ok bool, reason ErrorKind)
 }
 
 // ThinkingMapper maps the thinking level a call asks for onto the levels a model accepts.
@@ -209,8 +286,11 @@ type Ledger interface {
 }
 
 // Capturer stores the request and response text of calls.
+//
+// The pipeline sets row.HasCapture = r.CaptureOn() and calls Capture only when
+// it is true. Capture re-checks row.Sensitive and stores nothing when it is set.
 type Capturer interface {
-	// Capture stores the texts unless sensitive is true or capture is off for the call.
+	// Capture stores the texts under row.CallID.
 	Capture(ctx context.Context, row CallRow, request, response []byte)
 }
 

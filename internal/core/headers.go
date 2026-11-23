@@ -12,6 +12,7 @@ const (
 	HeaderTenant    = "X-Bobr-Tenant"
 	HeaderEntity    = "X-Bobr-Entity"
 	HeaderUnit      = "X-Bobr-Unit"
+	HeaderSession   = "X-Bobr-Session"      // chat calls: the session the route engine pins to one vendor
 	HeaderReason    = "X-Bobr-Reason"       // admin writes: why
 	HeaderOnBehalf  = "X-Bobr-On-Behalf-Of" // admin writes: the issue or person an agent acts for
 

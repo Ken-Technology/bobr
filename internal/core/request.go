@@ -50,6 +50,17 @@ type ToolCall struct {
 	Arguments json.RawMessage `json:"arguments"`
 }
 
+// ToolCallDelta is one fragment of a streamed tool call. Index says which call
+// of the response it belongs to; ID and Name come on the first fragment of a
+// call only. Arguments is a plain string because a fragment of JSON is not
+// valid JSON: the fragments of one Index, joined in order, are the arguments.
+type ToolCallDelta struct {
+	Index     int    `json:"index"`
+	ID        string `json:"id,omitempty"`
+	Name      string `json:"name,omitempty"`
+	Arguments string `json:"arguments,omitempty"`
+}
+
 // Message is one turn of a conversation.
 type Message struct {
 	Role       Role          `json:"role"`
@@ -122,10 +133,12 @@ type Response struct {
 
 // Chunk is one piece of a streamed response.
 type Chunk struct {
-	Content      []ContentPart `json:"content,omitempty"`
-	ToolCalls    []ToolCall    `json:"tool_calls,omitempty"` // partial: arguments arrive as fragments
-	FinishReason string        `json:"finish_reason,omitempty"`
-	Usage        *Usage        `json:"usage,omitempty"` // set on the last chunk when the vendor reports it
+	ID           string          `json:"id,omitempty"`           // the response id, set on the first chunk at least
+	VendorModel  string          `json:"vendor_model,omitempty"` // set on the first chunk at least
+	Content      []ContentPart   `json:"content,omitempty"`
+	ToolCalls    []ToolCallDelta `json:"tool_calls,omitempty"`
+	FinishReason string          `json:"finish_reason,omitempty"`
+	Usage        *Usage          `json:"usage,omitempty"` // set on the last chunk when the vendor reports it
 }
 
 // EmbedRequest asks for one vector per input text.

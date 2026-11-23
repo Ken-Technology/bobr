@@ -50,7 +50,7 @@ var wantSchema = map[string][]string{
 		"started_at timestamp with time zone NO", "operation text NO", "grp text NO", "variant text NO",
 		"type text NO", "model text NO", "model_version bigint NO",
 		"vendor text NO", "vendor_model text NO", "status text NO",
-		"error_kind text NO", "http_status integer NO",
+		"error_kind text NO", "error_message text NO", "http_status integer NO",
 		"fell_back boolean NO", "stream boolean NO",
 		"input_tokens bigint NO", "cache_read_tokens bigint NO",
 		"cache_write_tokens bigint NO", "reasoning_tokens bigint NO",

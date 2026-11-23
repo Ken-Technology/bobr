@@ -37,7 +37,7 @@ CREATE TABLE calls (
   started_at timestamptz NOT NULL, operation text NOT NULL, grp text NOT NULL, variant text NOT NULL,
   type text NOT NULL, model text NOT NULL, model_version bigint NOT NULL DEFAULT 0,
   vendor text NOT NULL, vendor_model text NOT NULL, status text NOT NULL,
-  error_kind text NOT NULL DEFAULT '', http_status integer NOT NULL DEFAULT 0,
+  error_kind text NOT NULL DEFAULT '', error_message text NOT NULL DEFAULT '', http_status integer NOT NULL DEFAULT 0,
   fell_back boolean NOT NULL DEFAULT false, stream boolean NOT NULL DEFAULT false,
   input_tokens bigint NOT NULL DEFAULT 0, cache_read_tokens bigint NOT NULL DEFAULT 0,
   cache_write_tokens bigint NOT NULL DEFAULT 0, reasoning_tokens bigint NOT NULL DEFAULT 0,

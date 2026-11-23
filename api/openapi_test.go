@@ -64,19 +64,20 @@ var coreSchemas = map[string]any{
 	"CachePolicy": core.CachePolicy{}, "PromptRef": core.PromptRef{}, "Settings": core.Settings{},
 	"GroupSpec": core.GroupSpec{}, "Variant": core.Variant{}, "OperationSpec": core.OperationSpec{},
 	"OverrideSpec": core.OverrideSpec{}, "SettingsSpec": core.SettingsSpec{},
-	"CacheHint": core.CacheHint{}, "ContentPart": core.ContentPart{}, "ToolCall": core.ToolCall{},
+	"CacheHint": core.CacheHint{}, "ContentPart": core.ContentPart{}, "ToolCall": core.ToolCall{}, "ToolCallDelta": core.ToolCallDelta{},
 	"Message": core.Message{}, "Tool": core.Tool{}, "ToolChoice": core.ToolChoice{},
 	"ResponseFormat": core.ResponseFormat{}, "Request": core.Request{}, "Usage": core.Usage{},
 	"Response": core.Response{}, "Chunk": core.Chunk{}, "EmbedRequest": core.EmbedRequest{},
 	"EmbedResponse": core.EmbedResponse{}, "RerankRequest": core.RerankRequest{},
 	"RerankResult": core.RerankResult{}, "RerankResponse": core.RerankResponse{},
-	"CallRow": core.CallRow{}, "Capture": core.Capture{}, "APIKey": core.APIKey{},
-	"Resolved": core.Resolved{}, "Principal": core.Principal{},
+	"CallRow": core.CallRow{}, "SpendRow": core.SpendRow{}, "Capture": core.Capture{}, "APIKey": core.APIKey{},
+	"Resolved": core.Resolved{}, "VendorEndpoint": core.VendorEndpoint{}, "Principal": core.Principal{},
 }
 
 // coreEnums maps each component schema named after a core string type to its values.
 var coreEnums = map[string][]string{
-	"Kind": strs(core.AllKinds),
+	"Kind":       strs(append(slices.Clone(core.AllKinds), core.KindKey, core.KindSecret)),
+	"ObjectKind": strs(core.AllKinds), // the kinds of registry objects, a subset of Kind
 	"OperationType": strs([]core.OperationType{core.TypeChat, core.TypeEmbedding, core.TypeRerank,
 		core.TypeTranscription, core.TypeSpeech, core.TypeImage, core.TypeVideo, core.TypeOCR,
 		core.TypeEvaluation, core.TypeExternal}),
@@ -235,7 +236,7 @@ func TestOpenAPIHeadersMatchCore(t *testing.T) {
 		}
 	}
 	for _, h := range []string{core.HeaderOperation, core.HeaderTenant, core.HeaderEntity, core.HeaderUnit,
-		core.HeaderReason, core.HeaderOnBehalf} {
+		core.HeaderSession, core.HeaderReason, core.HeaderOnBehalf} {
 		if !requestHeaders[h] {
 			t.Errorf("request header %s is not a parameter in openapi.yaml", h)
 		}
@@ -245,6 +246,56 @@ func TestOpenAPIHeadersMatchCore(t *testing.T) {
 		if !responseHeaders[h] {
 			t.Errorf("response header %s is on no response in openapi.yaml", h)
 		}
+	}
+}
+
+// TestOpenAPIRouteHeaders checks the request headers each route must list:
+// the session on the three chat routes, and the audit headers on every write.
+func TestOpenAPIRouteHeaders(t *testing.T) {
+	doc := loadDoc(t)
+	want := map[string][]string{
+		"POST /v1/chat/completions":              {core.HeaderSession},
+		"POST /v1/messages":                      {core.HeaderSession},
+		"POST /v1/calls":                         {core.HeaderSession},
+		"PUT /admin/v1/objects/{kind}/{name}":    {core.HeaderReason, core.HeaderOnBehalf},
+		"DELETE /admin/v1/objects/{kind}/{name}": {core.HeaderReason, core.HeaderOnBehalf},
+		"POST /admin/v1/changes/{id}/revert":     {core.HeaderReason, core.HeaderOnBehalf},
+		"POST /admin/v1/apply":                   {core.HeaderReason, core.HeaderOnBehalf},
+		"POST /admin/v1/keys":                    {core.HeaderReason, core.HeaderOnBehalf},
+		"DELETE /admin/v1/keys/{id}":             {core.HeaderReason, core.HeaderOnBehalf},
+		"PUT /admin/v1/secrets/{name}":           {core.HeaderReason, core.HeaderOnBehalf},
+	}
+	for key, headers := range want {
+		method, path, _ := strings.Cut(key, " ")
+		item := doc.Paths.Value(path)
+		if item == nil || item.GetOperation(method) == nil {
+			t.Errorf("route %s is missing", key)
+			continue
+		}
+		got := map[string]*openapi3.Parameter{}
+		for _, p := range append(item.Parameters, item.GetOperation(method).Parameters...) {
+			if p.Value.In == openapi3.ParameterInHeader {
+				got[p.Value.Name] = p.Value
+			}
+		}
+		for _, h := range headers {
+			p, ok := got[h]
+			switch {
+			case !ok:
+				t.Errorf("route %s does not list header %s", key, h)
+			case h == core.HeaderReason && !p.Required:
+				t.Errorf("route %s does not require %s", key, h)
+			}
+		}
+	}
+}
+
+// TestOpenAPIVendorErrorRetryAfter checks that the vendor_error answer documents Retry-After.
+func TestOpenAPIVendorErrorRetryAfter(t *testing.T) {
+	doc := loadDoc(t)
+	resp := doc.Components.Responses["VendorFailed"]
+	if resp == nil || resp.Value == nil || resp.Value.Headers["Retry-After"] == nil {
+		t.Fatal("components/responses/VendorFailed has no Retry-After header")
 	}
 }
 

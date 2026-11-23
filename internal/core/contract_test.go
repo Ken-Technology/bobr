@@ -5,6 +5,7 @@ package core
 
 import (
 	"encoding/json"
+	"fmt"
 	"go/ast"
 	"go/parser"
 	"go/token"
@@ -20,20 +21,22 @@ import (
 // web app share. A renamed or dropped JSON tag must fail this test.
 
 var (
-	t0     = time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
-	t1     = time.Date(2026, 2, 3, 4, 5, 6, 0, time.UTC)
-	f      = func(v float64) *float64 { return &v }
-	yes    = true
-	id42   = int64(42)
-	raw    = json.RawMessage(`{"a":1}`)
-	price  = Price{Input: 1, CacheRead: 0.1, CacheWrite: 1.25, Reasoning: 4, Output: 4, PerUnit: 0.5, UnitKind: "second"}
-	usage  = Usage{InputTokens: 1, CacheReadTokens: 2, CacheWriteTokens: 3, ReasoningTokens: 4, OutputTokens: 5, Units: 6, VendorCostUSD: f(0.01)}
-	part   = ContentPart{Type: PartText, Text: "hi", ImageURL: "https://example.com/a.png", ToolCallID: "tc1", Signature: "sig", Cache: &CacheHint{TTLSeconds: 300}, Raw: raw}
-	call   = ToolCall{ID: "tc1", Name: "lookup", Arguments: raw}
-	sett   = Settings{Model: "m1", Thinking: ThinkingLow, MaxTokens: 100, Temperature: f(0.5), Prompt: &PromptRef{Name: "p", Label: "prod"}, Cache: &CachePolicy{Response: true, TTLSeconds: 60}, Capture: &yes}
-	rv     = RouteVendor{Vendor: "v1", VendorModel: "vm1", Weight: 2, Limits: Limits{Concurrency: 1, RPM: 2, TPM: 3}, On: map[ErrorKind]Action{ErrTimeout: ActionRetry}, ServiceTier: "flex", Batch: true, Price: &price}
-	model  = ModelSpec{Family: "fam", Follow: "latest", Types: []OperationType{TypeChat}, Capabilities: Capabilities{ThinkingLevels: []ThinkingLevel{ThinkingLow}, Tools: true, JSONSchema: true, Streaming: true, PromptCache: true, MaxOutputTokens: 8192}, Price: price, Route: []Tier{{Vendors: []RouteVendor{rv}}}}
-	reqVal = Request{System: []ContentPart{part}, Messages: []Message{{Role: RoleUser, Content: []ContentPart{part}}}, Tools: []Tool{{Name: "lookup"}}, ToolChoice: &ToolChoice{Mode: "auto"}, ResponseFormat: &ResponseFormat{Type: "text"}, MaxTokens: 10, Temperature: f(0.2), TopP: f(0.9), Stop: []string{"\n"}, Thinking: ThinkingHigh, Stream: true, PromptCacheKey: "k", SessionID: "s", Format: "native", Extra: map[string]json.RawMessage{"x": raw}}
+	t0       = time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
+	t1       = time.Date(2026, 2, 3, 4, 5, 6, 0, time.UTC)
+	f        = func(v float64) *float64 { return &v }
+	yes      = true
+	id42     = int64(42)
+	raw      = json.RawMessage(`{"a":1}`)
+	price    = Price{Input: 1, CacheRead: 0.1, CacheWrite: 1.25, Reasoning: 4, Output: 4, PerUnit: 0.5, UnitKind: "second"}
+	usage    = Usage{InputTokens: 1, CacheReadTokens: 2, CacheWriteTokens: 3, ReasoningTokens: 4, OutputTokens: 5, Units: 6, VendorCostUSD: f(0.01)}
+	part     = ContentPart{Type: PartText, Text: "hi", ImageURL: "https://example.com/a.png", ToolCallID: "tc1", Signature: "sig", Cache: &CacheHint{TTLSeconds: 300}, Raw: raw}
+	call     = ToolCall{ID: "tc1", Name: "lookup", Arguments: raw}
+	delta    = ToolCallDelta{Index: 1, ID: "tc1", Name: "lookup", Arguments: `{"lo`}
+	endpoint = VendorEndpoint{Adapter: "openai", BaseURL: "https://example.com/v1"}
+	sett     = Settings{Model: "m1", Thinking: ThinkingLow, MaxTokens: 100, Temperature: f(0.5), Prompt: &PromptRef{Name: "p", Label: "prod"}, Cache: &CachePolicy{Response: true, TTLSeconds: 60}, Capture: &yes}
+	rv       = RouteVendor{Vendor: "v1", VendorModel: "vm1", Weight: 2, Limits: Limits{Concurrency: 1, RPM: 2, TPM: 3}, On: map[ErrorKind]Action{ErrTimeout: ActionRetry}, ServiceTier: "flex", Batch: true, Price: &price}
+	model    = ModelSpec{Family: "fam", Follow: "latest", Types: []OperationType{TypeChat}, Capabilities: Capabilities{ThinkingLevels: []ThinkingLevel{ThinkingLow}, Tools: true, JSONSchema: true, Streaming: true, PromptCache: true, MaxOutputTokens: 8192}, Price: price, Route: []Tier{{Vendors: []RouteVendor{rv}}}}
+	reqVal   = Request{System: []ContentPart{part}, Messages: []Message{{Role: RoleUser, Content: []ContentPart{part}}}, Tools: []Tool{{Name: "lookup"}}, ToolChoice: &ToolChoice{Mode: "auto"}, ResponseFormat: &ResponseFormat{Type: "text"}, MaxTokens: 10, Temperature: f(0.2), TopP: f(0.9), Stop: []string{"\n"}, Thinking: ThinkingHigh, Stream: true, PromptCacheKey: "k", SessionID: "s", Format: "native", Extra: map[string]json.RawMessage{"x": raw}}
 )
 
 type contractCase struct {
@@ -53,8 +56,8 @@ var contractCases = []contractCase{
 		keys:   "id project kind name version before after reason actor actor_kind on_behalf_of revert_of created_at",
 		always: "id project kind name version reason actor actor_kind created_at"},
 	{name: "VendorSpec",
-		value:  VendorSpec{Adapter: "openai", BaseURL: "https://example.com/v1", KeyRef: "k", Headers: map[string]string{"h": "v"}},
-		keys:   "adapter base_url key_ref headers",
+		value:  VendorSpec{Adapter: "openai", BaseURL: "https://example.com/v1", KeyRef: "k", KeyHeader: "api-key", Headers: map[string]string{"h": "v"}, MaxTokensField: "max_completion_tokens"},
+		keys:   "adapter base_url key_ref key_header headers max_tokens_field",
 		always: "adapter base_url"},
 	{name: "Price", value: price,
 		keys:   "input cache_read cache_write reasoning output per_unit unit_kind",
@@ -65,35 +68,36 @@ var contractCases = []contractCase{
 	{name: "Limits", value: rv.Limits, keys: "concurrency rpm tpm", always: ""},
 	{name: "RouteVendor", value: rv,
 		keys:   "vendor vendor_model weight limits on service_tier batch price",
-		always: "vendor vendor_model limits"},
+		always: "vendor vendor_model"},
 	{name: "Tier", value: Tier{Vendors: []RouteVendor{rv}}, keys: "vendors", always: "vendors"},
 	{name: "ModelSpec", value: model,
 		keys:   "family follow types capabilities price route",
-		always: "types capabilities price route"},
+		always: "types route"},
 	{name: "CachePolicy", value: *sett.Cache, keys: "response ttl_seconds", always: ""},
 	{name: "PromptRef", value: *sett.Prompt, keys: "name label", always: "name"},
 	{name: "Settings", value: sett,
 		keys:   "model thinking max_tokens temperature prompt cache capture",
 		always: ""},
-	{name: "GroupSpec", value: GroupSpec{Settings: sett, Owners: []string{"o"}}, keys: "settings owners", always: "settings"},
-	{name: "Variant", value: Variant{Name: "a", Weight: 50, Settings: sett}, keys: "name weight settings", always: "name weight settings"},
+	{name: "GroupSpec", value: GroupSpec{Settings: sett, Owners: []string{"o"}}, keys: "settings owners", always: ""},
+	{name: "Variant", value: Variant{Name: "a", Weight: 50, Settings: sett}, keys: "name weight settings", always: "name weight"},
 	{name: "OperationSpec",
 		value:  OperationSpec{Group: "g", Type: TypeChat, Sensitive: true, Settings: sett, Variants: []Variant{{Name: "a", Weight: 1}}},
 		keys:   "group type sensitive settings variants",
-		always: "group type settings"},
+		always: "group type"},
 	{name: "OverrideSpec",
 		value:  OverrideSpec{Tenant: "t", Entity: "e", Operation: "o", Group: "g", Settings: sett},
 		keys:   "tenant entity operation group settings",
-		always: "settings"},
+		always: ""},
 	{name: "SettingsSpec",
-		value:  SettingsSpec{Defaults: sett, ChangeWebhookURL: "https://example.com/hook", CaptureDays: 7},
-		keys:   "defaults change_webhook_url capture_days",
-		always: "defaults"},
+		value:  SettingsSpec{Defaults: sett, ChangeWebhookURL: "https://example.com/hook", CaptureDays: 7, Members: map[string]Role4Key{"@example.com": RoleRead}},
+		keys:   "defaults change_webhook_url capture_days members",
+		always: ""},
 	{name: "CacheHint", value: CacheHint{TTLSeconds: 300}, keys: "ttl_seconds", always: ""},
 	{name: "ContentPart", value: part,
 		keys:   "type text image_url tool_call_id signature cache raw",
 		always: "type"},
 	{name: "ToolCall", value: call, keys: "id name arguments", always: "id name arguments"},
+	{name: "ToolCallDelta", value: delta, keys: "index id name arguments", always: "index"},
 	{name: "Message",
 		value:  Message{Role: RoleAssistant, Content: []ContentPart{part}, ToolCalls: []ToolCall{call}, ToolCallID: "tc1"},
 		keys:   "role content tool_calls tool_call_id",
@@ -118,8 +122,8 @@ var contractCases = []contractCase{
 		keys:   "id vendor_model content tool_calls finish_reason usage",
 		always: "id vendor_model finish_reason usage"},
 	{name: "Chunk",
-		value:  Chunk{Content: []ContentPart{part}, ToolCalls: []ToolCall{call}, FinishReason: "stop", Usage: &usage},
-		keys:   "content tool_calls finish_reason usage",
+		value:  Chunk{ID: "r1", VendorModel: "vm1", Content: []ContentPart{part}, ToolCalls: []ToolCallDelta{delta}, FinishReason: "stop", Usage: &usage},
+		keys:   "id vendor_model content tool_calls finish_reason usage",
 		always: ""},
 	{name: "EmbedRequest", value: EmbedRequest{Input: []string{"a"}, Dimensions: 8}, keys: "input dimensions", always: "input"},
 	{name: "EmbedResponse", value: EmbedResponse{Vectors: [][]float32{{0.5, 0.25}}, Usage: usage}, keys: "vectors usage", always: "vectors usage"},
@@ -129,14 +133,19 @@ var contractCases = []contractCase{
 	{name: "CallRow",
 		value: CallRow{ID: "id", CallID: "cid", Attempt: 2, Project: "p", StartedAt: t0, Operation: "o", Group: "g", Variant: "v",
 			Type: TypeChat, Model: "m", ModelVersion: 3, Vendor: "v1", VendorModel: "vm1", Status: "error", ErrorKind: ErrTimeout,
-			HTTPStatus: 504, FellBack: true, Stream: true, Usage: usage, CostUSD: 0.02, CostSource: CostPriceTable, LatencyMS: 900,
+			ErrorMessage: "upstream timed out", HTTPStatus: 504, FellBack: true, Stream: true, Usage: usage, CostUSD: 0.02, CostSource: CostPriceTable, LatencyMS: 900,
 			TTFTMS: 100, CacheStatus: "miss", ThinkingAsked: ThinkingHigh, ThinkingSent: ThinkingMedium, PromptName: "p", PromptVersion: 2,
 			Tenant: "t", Entity: "e", UnitKey: "u", ConfigHash: "h", Trusted: true, Source: "gateway", ExternalID: "x", Sensitive: true, HasCapture: true},
 		keys: "id call_id attempt project started_at operation group variant type model model_version vendor vendor_model status " +
-			"error_kind http_status fell_back stream usage cost_usd cost_source latency_ms ttft_ms cache_status thinking_asked thinking_sent " +
+			"error_kind error_message http_status fell_back stream usage cost_usd cost_source latency_ms ttft_ms cache_status thinking_asked thinking_sent " +
 			"prompt_name prompt_version tenant entity unit_key config_hash trusted source external_id sensitive has_capture",
 		always: "id call_id attempt project started_at operation group variant type model model_version vendor vendor_model status " +
 			"usage cost_usd cost_source latency_ms cache_status trusted source"},
+	{name: "SpendRow",
+		value: SpendRow{Key: "g", Day: "2026-01-02", Calls: 3, CostUSD: 0.5, InputTokens: 1, CacheReadTokens: 2, CacheWriteTokens: 3,
+			ReasoningTokens: 4, OutputTokens: 5, Errors: 1},
+		keys:   "key day calls cost_usd input_tokens cache_read_tokens cache_write_tokens reasoning_tokens output_tokens errors",
+		always: "key calls cost_usd input_tokens cache_read_tokens cache_write_tokens reasoning_tokens output_tokens errors"},
 	{name: "Capture",
 		value:  Capture{CallID: "c", Project: "p", CreatedAt: t0, ExpiresAt: t1, Request: []byte("req"), Response: []byte("resp")},
 		keys:   "call_id project created_at expires_at request response",
@@ -147,9 +156,10 @@ var contractCases = []contractCase{
 		always: "id project name role prefix created_at"},
 	{name: "Resolved",
 		value: Resolved{Operation: "o", Group: "g", Variant: "v", Type: TypeChat, Sensitive: true, Settings: sett,
-			ModelName: "m1", ModelVersion: 3, Model: model, ConfigHash: "h"},
-		keys:   "operation group variant type sensitive settings model_name model_version model config_hash",
+			ModelName: "m1", ModelVersion: 3, Model: model, ConfigHash: "h", Vendors: map[string]VendorEndpoint{"v1": endpoint}},
+		keys:   "operation group variant type sensitive settings model_name model_version model config_hash vendors",
 		always: "operation group variant type sensitive settings model_name model_version model config_hash"},
+	{name: "VendorEndpoint", value: endpoint, keys: "adapter base_url", always: "adapter base_url"},
 	{name: "Principal",
 		value:  Principal{Project: "p", Name: "ci", Kind: "key", Role: RoleRead},
 		keys:   "project name kind role",
@@ -239,6 +249,73 @@ func TestJSONContractCoversEveryTaggedType(t *testing.T) {
 		if !covered[name] {
 			t.Errorf("no contract case for %s", name)
 		}
+	}
+}
+
+// TestSpecsHaveNoEmptyBlocks checks that a spec with its struct-typed fields
+// unset marshals with no empty {} block inside, so stored specs and exports
+// carry none: the zero spec of each kind, and a small valid spec of each kind
+// after the DecodeSpec round trip the store makes.
+func TestSpecsHaveNoEmptyBlocks(t *testing.T) {
+	zero := map[Kind]any{
+		KindVendor: VendorSpec{}, KindModel: ModelSpec{}, KindGroup: GroupSpec{},
+		KindOperation: OperationSpec{}, KindOverride: OverrideSpec{}, KindSettings: SettingsSpec{},
+	}
+	small := map[Kind]string{
+		KindVendor:    `{"adapter":"openai","base_url":"https://api.example.com/v1"}`,
+		KindModel:     `{"types":["chat"],"capabilities":{},"price":{},"route":[{"vendors":[{"vendor":"v1","vendor_model":"x","limits":{}}]}]}`,
+		KindGroup:     `{"settings":{}}`,
+		KindOperation: `{"group":"g1","type":"chat","settings":{},"variants":[{"name":"a","weight":1,"settings":{}}]}`,
+		KindOverride:  `{"tenant":"t1","group":"g1","settings":{"max_tokens":5}}`,
+		KindSettings:  `{"defaults":{},"capture_days":7}`,
+	}
+	for _, kind := range AllKinds {
+		z, ok := zero[kind]
+		if !ok {
+			t.Fatalf("no zero spec for kind %s", kind)
+		}
+		data, err := json.Marshal(z)
+		if err != nil {
+			t.Fatal(err)
+		}
+		assertNoEmptyBlock(t, string(kind)+" zero", data)
+
+		spec, err := DecodeSpec(kind, json.RawMessage(small[kind]))
+		if err != nil {
+			t.Fatalf("%s: %v", kind, err)
+		}
+		if data, err = json.Marshal(spec); err != nil {
+			t.Fatal(err)
+		}
+		assertNoEmptyBlock(t, string(kind)+" small", data)
+	}
+}
+
+// assertNoEmptyBlock fails when any object below the top level of data is empty.
+func assertNoEmptyBlock(t *testing.T, label string, data []byte) {
+	t.Helper()
+	var top map[string]any
+	if err := json.Unmarshal(data, &top); err != nil {
+		t.Fatalf("%s: %v", label, err)
+	}
+	var walk func(path string, v any)
+	walk = func(path string, v any) {
+		switch v := v.(type) {
+		case map[string]any:
+			if len(v) == 0 {
+				t.Errorf("%s: empty {} at %s in %s", label, path, data)
+			}
+			for k, e := range v {
+				walk(path+"."+k, e)
+			}
+		case []any:
+			for i, e := range v {
+				walk(fmt.Sprintf("%s[%d]", path, i), e)
+			}
+		}
+	}
+	for k, v := range top {
+		walk(k, v)
 	}
 }
 

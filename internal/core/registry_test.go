@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"reflect"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -66,6 +67,20 @@ func TestDecodeSpec(t *testing.T) {
 		{"vendor ftp base_url", KindVendor, `{"adapter":"openai","base_url":"ftp://x.example"}`, "base_url"},
 		{"vendor relative base_url", KindVendor, `{"adapter":"openai","base_url":"/v1"}`, "base_url"},
 
+		// Vendor: key_ref is a secret name, key_header a header name, headers never carry the key, max_tokens_field.
+		{"vendor key_ref ok", KindVendor, `{"adapter":"openai","base_url":"https://x.example","key_ref":"openai.key-1"}`, ""},
+		{"vendor bad key_ref", KindVendor, `{"adapter":"openai","base_url":"https://x.example","key_ref":"Open AI"}`, "key_ref"},
+		{"vendor key_header ok", KindVendor, `{"adapter":"openai","base_url":"https://x.example","key_header":"api-key","headers":{"X-Region":"eu"}}`, ""},
+		{"vendor bad key_header", KindVendor, `{"adapter":"openai","base_url":"https://x.example","key_header":"api key"}`, "key_header"},
+		{"vendor bad header name", KindVendor, `{"adapter":"openai","base_url":"https://x.example","headers":{"a b":"v"}}`, "headers"},
+		{"vendor key in headers", KindVendor, `{"adapter":"openai","base_url":"https://x.example","headers":{"authorization":"Bearer k"}}`, "carries the vendor key"},
+		{"vendor key_header in headers", KindVendor, `{"adapter":"openai","base_url":"https://x.example","key_header":"api-key","headers":{"Api-Key":"k"}}`, "carries the vendor key"},
+		{"vendor authorization header with key_header", KindVendor, `{"adapter":"openai","base_url":"https://x.example","key_header":"api-key","headers":{"Authorization":"Basic x"}}`, ""},
+		{"vendor max_completion_tokens", KindVendor, `{"adapter":"openai","base_url":"https://x.example","max_tokens_field":"max_completion_tokens"}`, ""},
+		{"vendor max_tokens_field spelled out", KindVendor, `{"adapter":"openai","base_url":"https://x.example","max_tokens_field":"max_tokens"}`, "max_tokens_field"},
+		{"vendor bad max_tokens_field", KindVendor, `{"adapter":"openai","base_url":"https://x.example","max_tokens_field":"max_output_tokens"}`, "max_tokens_field"},
+		{"vendor anthropic max_completion_tokens", KindVendor, `{"adapter":"anthropic","base_url":"https://x.example","max_tokens_field":"max_completion_tokens"}`, "max_tokens_field"},
+
 		// Model: at least one type, at least one tier with one vendor, weights >= 0.
 		{"model no types", KindModel, `{"types":[],"route":[{"vendors":[{"vendor":"v1","vendor_model":"x"}]}]}`, "types"},
 		{"model unknown type", KindModel, `{"types":["poem"],"route":[{"vendors":[{"vendor":"v1","vendor_model":"x"}]}]}`, "unknown type"},
@@ -118,6 +133,16 @@ func TestDecodeSpec(t *testing.T) {
 		{"settings negative cache ttl", KindGroup, `{"settings":{"cache":{"response":true,"ttl_seconds":-1}}}`, "ttl_seconds"},
 		{"settings bad webhook", KindSettings, `{"change_webhook_url":"not a url"}`, "change_webhook_url"},
 		{"settings negative capture_days", KindSettings, `{"capture_days":-1}`, "capture_days"},
+
+		// Settings members: a lowercase email or @domain, and a role of read, change or admin.
+		{"members ok", KindSettings, `{"members":{"ana@example.com":"admin","@example.com":"read","bo.b+x@mail.example.org":"change"}}`, ""},
+		{"members uppercase email", KindSettings, `{"members":{"Ana@example.com":"read"}}`, "members"},
+		{"members no at", KindSettings, `{"members":{"example.com":"read"}}`, "members"},
+		{"members bad domain", KindSettings, `{"members":{"@localhost":"read"}}`, "members"},
+		{"members two ats", KindSettings, `{"members":{"a@b@example.com":"read"}}`, "members"},
+		{"members space", KindSettings, `{"members":{"a b@example.com":"read"}}`, "members"},
+		{"members call role", KindSettings, `{"members":{"@example.com":"call"}}`, "role"},
+		{"members unknown role", KindSettings, `{"members":{"@example.com":"owner"}}`, "role"},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -175,6 +200,38 @@ func TestDecodeSpecListsEveryProblem(t *testing.T) {
 	_, err := DecodeSpec(KindVendor, json.RawMessage(`{"adapter":"x","base_url":"y"}`))
 	if err == nil || !strings.Contains(err.Error(), "adapter") || !strings.Contains(err.Error(), "base_url") {
 		t.Fatalf("error %v should name adapter and base_url", err)
+	}
+}
+
+func TestAuditKindsAreNotObjectKinds(t *testing.T) {
+	for _, k := range []Kind{KindKey, KindSecret} {
+		if slices.Contains(AllKinds, k) {
+			t.Errorf("AllKinds holds %s; export and apply must skip it", k)
+		}
+		if _, err := DecodeSpec(k, json.RawMessage(`{}`)); err == nil {
+			t.Errorf("DecodeSpec(%s) succeeded; it is not an object kind", k)
+		}
+	}
+}
+
+func TestCaptureOn(t *testing.T) {
+	no := false
+	tests := []struct {
+		sensitive bool
+		capture   *bool
+		want      bool
+	}{
+		{false, nil, true},
+		{false, &yes, true},
+		{false, &no, false},
+		{true, nil, false},
+		{true, &yes, false},
+	}
+	for _, tc := range tests {
+		r := &Resolved{Sensitive: tc.sensitive, Settings: Settings{Capture: tc.capture}}
+		if got := r.CaptureOn(); got != tc.want {
+			t.Errorf("sensitive=%v capture=%v: CaptureOn() = %v, want %v", tc.sensitive, tc.capture, got, tc.want)
+		}
 	}
 }
 

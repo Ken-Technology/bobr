@@ -27,9 +27,15 @@ const (
 	KindOperation Kind = "operation"
 	KindOverride  Kind = "override"
 	KindSettings  Kind = "settings" // one object per project, named "project"
+
+	// Keys and secrets are not registry objects, but their writes are audited
+	// with change rows of these kinds. AllKinds leaves them out, so export and
+	// apply skip them, and DecodeSpec does not know them.
+	KindKey    Kind = "key"
+	KindSecret Kind = "secret"
 )
 
-// AllKinds lists every kind in the order export writes them.
+// AllKinds lists every kind of registry object in the order export writes them.
 var AllKinds = []Kind{KindSettings, KindVendor, KindModel, KindGroup, KindOperation, KindOverride}
 
 // Object is one versioned registry object: a kind, a name and a JSON spec.
@@ -44,7 +50,10 @@ type Object struct {
 	UpdatedBy string          `json:"updated_by"`
 }
 
-// Change is one audited write to a registry object.
+// Change is one audited write to a registry object, an API key or a secret.
+// For kinds key and secret, Before and After hold only {"name", "role"} for a
+// key and {"name"} for a secret, never the key or the secret value, and Version
+// counts the change rows of that kind and name, this one included.
 type Change struct {
 	ID         int64           `json:"id"`
 	Project    string          `json:"project"`
@@ -54,8 +63,8 @@ type Change struct {
 	Before     json.RawMessage `json:"before,omitempty"` // null on create
 	After      json.RawMessage `json:"after,omitempty"`  // null on delete
 	Reason     string          `json:"reason"`
-	Actor      string          `json:"actor"`      // key name or user email
-	ActorKind  string          `json:"actor_kind"` // "key" | "user"
+	Actor      string          `json:"actor"`      // key name, user email, or "bootstrap"
+	ActorKind  string          `json:"actor_kind"` // "key" | "user" | "bootstrap" (a project's first admin key)
 	OnBehalfOf string          `json:"on_behalf_of,omitempty"`
 	RevertOf   *int64          `json:"revert_of,omitempty"`
 	CreatedAt  time.Time       `json:"created_at"`
@@ -95,10 +104,14 @@ var ThinkingLadder = []ThinkingLevel{ThinkingNone, ThinkingMinimal, ThinkingLow,
 
 // VendorSpec is the spec of a vendor object: where and how to reach a vendor's API.
 type VendorSpec struct {
-	Adapter string            `json:"adapter"` // "openai" | "anthropic"
-	BaseURL string            `json:"base_url"`
-	KeyRef  string            `json:"key_ref,omitempty"` // name of a secret
-	Headers map[string]string `json:"headers,omitempty"`
+	Adapter   string `json:"adapter"` // "openai" | "anthropic"
+	BaseURL   string `json:"base_url"`
+	KeyRef    string `json:"key_ref,omitempty"`    // name of the secret that holds the vendor key
+	KeyHeader string `json:"key_header,omitempty"` // "" sends "Authorization: Bearer <key>"; set sends "<KeyHeader>: <key>"
+	// Headers are sent on every request. They are not secret: any read key can
+	// read them and export writes them, so a vendor key never goes here.
+	Headers        map[string]string `json:"headers,omitempty"`
+	MaxTokensField string            `json:"max_tokens_field,omitempty"` // "" means "max_tokens"; the only other value is "max_completion_tokens"
 }
 
 // Price is what a model costs.
@@ -164,7 +177,7 @@ type RouteVendor struct {
 	Vendor      string               `json:"vendor"`
 	VendorModel string               `json:"vendor_model"`     // the vendor's own id for this model
 	Weight      int                  `json:"weight,omitempty"` // 0 means 1
-	Limits      Limits               `json:"limits,omitempty"`
+	Limits      Limits               `json:"limits,omitzero"`
 	On          map[ErrorKind]Action `json:"on,omitempty"` // overrides DefaultActions
 	ServiceTier string               `json:"service_tier,omitempty"`
 	Batch       bool                 `json:"batch,omitempty"`
@@ -181,8 +194,8 @@ type ModelSpec struct {
 	Family       string          `json:"family,omitempty"`
 	Follow       string          `json:"follow,omitempty"` // "" | "latest"
 	Types        []OperationType `json:"types"`
-	Capabilities Capabilities    `json:"capabilities,omitempty"`
-	Price        Price           `json:"price,omitempty"`
+	Capabilities Capabilities    `json:"capabilities,omitzero"`
+	Price        Price           `json:"price,omitzero"`
 	Route        []Tier          `json:"route"`
 }
 
@@ -211,7 +224,7 @@ type Settings struct {
 
 // GroupSpec is the spec of a group object.
 type GroupSpec struct {
-	Settings Settings `json:"settings,omitempty"`
+	Settings Settings `json:"settings,omitzero"`
 	Owners   []string `json:"owners,omitempty"`
 }
 
@@ -219,7 +232,7 @@ type GroupSpec struct {
 type Variant struct {
 	Name     string   `json:"name"`
 	Weight   int      `json:"weight"`
-	Settings Settings `json:"settings,omitempty"`
+	Settings Settings `json:"settings,omitzero"`
 }
 
 // OperationSpec is the spec of an operation object: one named kind of AI call an app makes.
@@ -227,7 +240,7 @@ type OperationSpec struct {
 	Group     string        `json:"group"`
 	Type      OperationType `json:"type"`
 	Sensitive bool          `json:"sensitive,omitempty"`
-	Settings  Settings      `json:"settings,omitempty"`
+	Settings  Settings      `json:"settings,omitzero"`
 	Variants  []Variant     `json:"variants,omitempty"` // empty means one variant named "default" at 100
 }
 
@@ -237,14 +250,20 @@ type OverrideSpec struct {
 	Entity    string   `json:"entity,omitempty"`
 	Operation string   `json:"operation,omitempty"` // set exactly one of Operation and Group
 	Group     string   `json:"group,omitempty"`
-	Settings  Settings `json:"settings"`
+	Settings  Settings `json:"settings,omitzero"`
 }
 
 // SettingsSpec is the spec of the project's settings object.
 type SettingsSpec struct {
-	Defaults         Settings `json:"defaults,omitempty"`
+	Defaults         Settings `json:"defaults,omitzero"`
 	ChangeWebhookURL string   `json:"change_webhook_url,omitempty"`
 	CaptureDays      int      `json:"capture_days,omitempty"` // 0 means 30
+	// Members gives people who sign in to the web app a role in this project.
+	// A key is a lowercase email ("ana@example.com") or "@" and a domain
+	// ("@example.com"); an email's own entry wins over its domain's entry. A
+	// role is read, change or admin. Someone no entry matches cannot sign in
+	// to this project.
+	Members map[string]Role4Key `json:"members,omitempty"`
 }
 
 // DefaultActions is what the route engine does for a failure kind a RouteVendor does not override.
@@ -340,6 +359,32 @@ func (s *VendorSpec) validate(p *problems) {
 	}
 	if !validHTTPURL(s.BaseURL) {
 		p.add("base_url", "must be an http or https URL, got %q", s.BaseURL)
+	}
+	if s.KeyRef != "" && !ValidName(s.KeyRef) {
+		p.add("key_ref", "must be a secret name, got %q", s.KeyRef)
+	}
+	keyHeader := "Authorization"
+	if s.KeyHeader != "" {
+		keyHeader = s.KeyHeader
+		if !validHeaderName(s.KeyHeader) {
+			p.add("key_header", "must be an HTTP header name, got %q", s.KeyHeader)
+		}
+	}
+	for _, name := range sortedKeys(s.Headers) {
+		if !validHeaderName(name) {
+			p.add("headers", "%q is not an HTTP header name", name)
+		} else if strings.EqualFold(name, keyHeader) {
+			p.add("headers", "must not set %s, which carries the vendor key; store the key as a secret and name it in key_ref", name)
+		}
+	}
+	switch s.MaxTokensField {
+	case "":
+	case "max_completion_tokens":
+		if s.Adapter == "anthropic" {
+			p.add("max_tokens_field", "the anthropic adapter always sends max_tokens")
+		}
+	default:
+		p.add("max_tokens_field", "must be empty or max_completion_tokens, got %q", s.MaxTokensField)
 	}
 }
 
@@ -470,6 +515,16 @@ func (s *SettingsSpec) validate(p *problems) {
 	if s.CaptureDays < 0 {
 		p.add("capture_days", "must be >= 0")
 	}
+	for _, m := range sortedKeys(s.Members) {
+		if !validMember(m) {
+			p.add("members", "%q must be a lowercase email, or @ and a domain", m)
+		}
+		switch role := s.Members[m]; role {
+		case RoleRead, RoleChange, RoleAdmin:
+		default:
+			p.add("members."+m, "role must be read, change or admin, got %q", role)
+		}
+	}
 }
 
 func (s *Settings) validate(p *problems, field string) {
@@ -518,4 +573,54 @@ func sortedKeys[K ~string, V any](m map[K]V) []K {
 func validHTTPURL(s string) bool {
 	u, err := url.Parse(s)
 	return err == nil && (u.Scheme == "http" || u.Scheme == "https") && u.Host != ""
+}
+
+// validHeaderName reports whether s is an HTTP header name (an RFC 9110 token).
+func validHeaderName(s string) bool {
+	if s == "" {
+		return false
+	}
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		switch {
+		case c >= 'a' && c <= 'z', c >= 'A' && c <= 'Z', c >= '0' && c <= '9':
+		case strings.IndexByte("!#$%&'*+-.^_`|~", c) >= 0:
+		default:
+			return false
+		}
+	}
+	return true
+}
+
+// validMember reports whether s is a lowercase email address, or "@" and a domain.
+func validMember(s string) bool {
+	local, domain, ok := strings.Cut(s, "@")
+	if !ok || !validDomain(domain) {
+		return false
+	}
+	for i := 0; i < len(local); i++ {
+		if c := local[i]; c <= ' ' || c >= 0x7f || (c >= 'A' && c <= 'Z') {
+			return false
+		}
+	}
+	return true
+}
+
+// validDomain reports whether s is a lowercase domain name with at least two labels.
+func validDomain(s string) bool {
+	labels := strings.Split(s, ".")
+	if len(s) > 253 || len(labels) < 2 {
+		return false
+	}
+	for _, l := range labels {
+		if l == "" || len(l) > 63 || l[0] == '-' || l[len(l)-1] == '-' {
+			return false
+		}
+		for i := 0; i < len(l); i++ {
+			if c := l[i]; !(c >= 'a' && c <= 'z' || c >= '0' && c <= '9' || c == '-') {
+				return false
+			}
+		}
+	}
+	return true
 }

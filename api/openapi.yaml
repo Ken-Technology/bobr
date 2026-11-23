@@ -26,9 +26,10 @@ info:
     Anthropic-compatible routes answer errors in their own formats.
 
     Admin writes are audited: each one needs a reason in `X-Bobr-Reason`, and
-    an agent names who it acts for in `X-Bobr-On-Behalf-Of`. A write whose new
-    spec equals the stored one answers 200 with `"changed": false` and the
-    error code `no_change`.
+    an agent names who it acts for in `X-Bobr-On-Behalf-Of`. Key and secret
+    writes are audited too, with changes of kind `key` and `secret` that never
+    hold a key or a secret value. A write whose new spec equals the stored one
+    answers 200 with `"changed": false` and the error code `no_change`.
   license:
     name: Apache-2.0
     identifier: Apache-2.0
@@ -236,6 +237,9 @@ paths:
       operationId: listChanges
       tags: [admin]
       summary: List changes, newest first
+      description: |
+        Changes to registry objects, keys and secrets. Without `kind` and
+        `name`, every change of the project.
       x-bobr-role: read
       parameters:
         - name: kind
@@ -247,15 +251,18 @@ paths:
           schema:
             type: string
         - $ref: "#/components/parameters/Limit"
+        - name: cursor
+          in: query
+          description: Opaque, the `next_cursor` of the previous page.
+          schema:
+            type: string
       responses:
         "200":
-          description: The changes, newest first.
+          description: One page of changes, newest first.
           content:
             application/json:
               schema:
-                type: array
-                items:
-                  $ref: "#/components/schemas/Change"
+                $ref: "#/components/schemas/ChangeList"
         "400":
           $ref: "#/components/responses/Invalid"
         "401":
@@ -278,7 +285,8 @@ paths:
       description: |
         Writes the change's `before` as a new version, or deletes the object
         when `before` is null. The new change has `revert_of` set. Needs `admin`
-        when the object is a `vendor` or `settings` object. With `dry_run=true`,
+        when the object is a `vendor` or `settings` object. A change of kind
+        `key` or `secret` cannot be reverted (`invalid`). With `dry_run=true`,
         nothing is written.
       x-bobr-role: change
       parameters:
@@ -312,6 +320,7 @@ paths:
         One YAML document per object, each with `kind`, `name` and `spec` (see
         the ExportDocument schema). Objects come in the order of the kinds
         settings, vendor, model, group, operation, override, then by name.
+        Keys and secrets are not objects and are never exported.
         `POST /admin/v1/apply` takes the same format.
       x-bobr-role: read
       responses:
@@ -335,9 +344,11 @@ paths:
         The body is the format `GET /admin/v1/export` writes. Each object whose
         spec differs is written, one change per object. Objects absent from the
         body are left alone unless `prune=true`, which deletes them. Needs
-        `admin` when it touches a `vendor` or `settings` object. With
+        `admin` when it touches a `vendor` or `settings` object. Every write
+        runs in one transaction: when one fails, nothing is written, and an
+        object that changed while apply ran answers `conflict`. With
         `dry_run=true`, nothing is written and the answer lists the changes it
-        would make. All objects are validated before any is written.
+        would make, with `id` 0.
       x-bobr-role: change
       parameters:
         - $ref: "#/components/parameters/Reason"
@@ -369,6 +380,8 @@ paths:
           $ref: "#/components/responses/Unauthorized"
         "403":
           $ref: "#/components/responses/Forbidden"
+        "409":
+          $ref: "#/components/responses/Conflict"
 
   /admin/v1/keys:
     get:
@@ -393,7 +406,13 @@ paths:
       operationId: createKey
       tags: [admin]
       summary: Create an API key
+      description: |
+        Writes a change of kind `key` whose `after` holds only the key's name
+        and role.
       x-bobr-role: admin
+      parameters:
+        - $ref: "#/components/parameters/Reason"
+        - $ref: "#/components/parameters/OnBehalfOf"
       requestBody:
         required: true
         content:
@@ -427,10 +446,23 @@ paths:
       operationId: revokeKey
       tags: [admin]
       summary: Revoke an API key
+      description: |
+        Writes a change of kind `key` whose `before` holds only the key's name
+        and role. Revoking a revoked key writes nothing and answers the key as
+        it is.
       x-bobr-role: admin
+      parameters:
+        - $ref: "#/components/parameters/Reason"
+        - $ref: "#/components/parameters/OnBehalfOf"
       responses:
-        "204":
-          description: Revoked.
+        "200":
+          description: The revoked key, with `revoked_at` set.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/APIKey"
+        "400":
+          $ref: "#/components/responses/Invalid"
         "401":
           $ref: "#/components/responses/Unauthorized"
         "403":
@@ -447,8 +479,13 @@ paths:
       summary: Store a vendor key, encrypted
       description: |
         Creates or replaces the secret. A vendor's `key_ref` names it. A secret
-        is never readable back through the API.
+        is never readable back through the API. Writes a change of kind
+        `secret` whose `after` holds only the secret's name, and so does
+        `before` when it replaces one.
       x-bobr-role: admin
+      parameters:
+        - $ref: "#/components/parameters/Reason"
+        - $ref: "#/components/parameters/OnBehalfOf"
       requestBody:
         required: true
         content:
@@ -521,15 +558,15 @@ paths:
 
   /admin/v1/calls/{id}:
     parameters:
-      - $ref: "#/components/parameters/CallRowID"
+      - $ref: "#/components/parameters/CallID"
     get:
       operationId: getCall
       tags: [admin]
-      summary: Get one ledger row and every attempt of its call
+      summary: Get every attempt of one call
       x-bobr-role: read
       responses:
         "200":
-          description: The row, plus the rows that share its `call_id`.
+          description: Every ledger row of the call, in attempt order.
           content:
             application/json:
               schema:
@@ -543,7 +580,7 @@ paths:
 
   /admin/v1/calls/{id}/capture:
     parameters:
-      - $ref: "#/components/parameters/CallRowID"
+      - $ref: "#/components/parameters/CallID"
     get:
       operationId: getCapture
       tags: [admin]
@@ -568,6 +605,10 @@ paths:
       operationId: getSpend
       tags: [admin]
       summary: Calls, cost and tokens, summed by one dimension
+      description: |
+        Rows come ordered by `day`, then by `key`. With `interval=day`, each
+        row is one key on one UTC day, so one request shows spend by group
+        over time.
       x-bobr-role: read
       parameters:
         - name: by
@@ -577,6 +618,12 @@ paths:
             type: string
             enum: [group, operation, model, vendor, day]
             default: group
+        - name: interval
+          in: query
+          description: Split every row by UTC day and set its `day`. Not allowed with `by=day` (`invalid`).
+          schema:
+            type: string
+            enum: [day]
         - $ref: "#/components/parameters/Since"
         - $ref: "#/components/parameters/Until"
         - name: group
@@ -606,6 +653,10 @@ paths:
       operationId: resolve
       tags: [admin]
       summary: The config a call with these inputs would run with, for SDKs
+      description: |
+        `vendors` holds the adapter and base URL of every vendor on the model's
+        route, never a key reference or headers, so an SDK can call the first
+        vendor directly when the gateway is down.
       x-bobr-role: call
       parameters:
         - name: operation
@@ -661,8 +712,25 @@ paths:
       operationId: authLogin
       tags: [auth]
       summary: Start OpenID Connect sign-in
+      description: |
+        Sign-in is on when the server has `BOBR_OIDC_ISSUER`; otherwise this
+        answers 404. A signed-in person gets the role their email, or else its
+        `@domain`, has in the project settings' `members`; with
+        `BOBR_OIDC_ALLOWED_DOMAINS` set, only emails in those domains may sign
+        in. The redirect sets a short-lived sign-in state cookie that is
+        HttpOnly, Secure and SameSite=Lax: the identity provider's redirect
+        back to `/auth/callback` is a cross-site navigation, which carries no
+        SameSite=Strict cookie.
       x-bobr-role: none
       security: []
+      parameters:
+        - name: project
+          in: query
+          description: |
+            The project to sign in to. Without it, the first project by name
+            whose `members` give the person a role.
+          schema:
+            type: string
       responses:
         "302":
           description: Redirect to the identity provider.
@@ -670,6 +738,12 @@ paths:
             Location:
               schema:
                 type: string
+            Set-Cookie:
+              description: The sign-in state cookie (HttpOnly, Secure, SameSite=Lax).
+              schema:
+                type: string
+        "404":
+          $ref: "#/components/responses/NotFound"
 
   /auth/callback:
     get:
@@ -697,6 +771,7 @@ paths:
               schema:
                 type: string
             Set-Cookie:
+              description: The session cookie `bobr_session`, HttpOnly, Secure and SameSite=Strict.
               schema:
                 type: string
         "401":
@@ -731,6 +806,7 @@ paths:
         - $ref: "#/components/parameters/TenantHeader"
         - $ref: "#/components/parameters/EntityHeader"
         - $ref: "#/components/parameters/UnitHeader"
+        - $ref: "#/components/parameters/SessionHeader"
       requestBody:
         required: true
         content:
@@ -895,6 +971,7 @@ paths:
         - $ref: "#/components/parameters/TenantHeader"
         - $ref: "#/components/parameters/EntityHeader"
         - $ref: "#/components/parameters/UnitHeader"
+        - $ref: "#/components/parameters/SessionHeader"
         - name: anthropic-version
           in: header
           schema:
@@ -941,11 +1018,16 @@ paths:
       tags: [gateway]
       summary: Native call in bobr's canonical format
       description: |
-        The native route answers with one JSON body; it does not stream.
-        `deadline_ms` bounds the whole call, every attempt included.
+        The native route answers with one JSON body; it does not stream, and
+        `request.stream: true` answers 400 `invalid`. When the registry does
+        not know `operation`, the call runs on `model`. `deadline_ms` bounds the
+        whole call, every attempt included. The session is `X-Bobr-Session`,
+        or `request.session_id` when the header is absent.
       x-bobr-role: call
       security:
         - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/SessionHeader"
       requestBody:
         required: true
         content:
@@ -1092,7 +1174,10 @@ components:
       type: apiKey
       in: cookie
       name: bobr_session
-      description: The web app's session after OpenID Connect sign-in. Admin routes only.
+      description: |
+        The web app's session after OpenID Connect sign-in, set by
+        `/auth/callback` as HttpOnly, Secure and SameSite=Strict. Admin routes
+        only.
 
   parameters:
     Kind:
@@ -1100,7 +1185,7 @@ components:
       in: path
       required: true
       schema:
-        $ref: "#/components/schemas/Kind"
+        $ref: "#/components/schemas/ObjectKind"
     ObjectName:
       name: name
       in: path
@@ -1109,11 +1194,13 @@ components:
       schema:
         type: string
         pattern: "^[a-z0-9][a-z0-9._-]{0,127}$"
-    CallRowID:
+    CallID:
       name: id
       in: path
       required: true
-      description: The `id` of a ledger row.
+      description: |
+        A call's `call_id`: the value of `X-Bobr-Call-Id` and of `call_id` in a
+        native response. It is also the `id` of the call's first attempt row.
       schema:
         type: string
         format: uuid
@@ -1185,6 +1272,15 @@ components:
       description: A stable key for variant assignment, so one unit always gets the same variant.
       schema:
         type: string
+    SessionHeader:
+      name: X-Bobr-Session
+      in: header
+      description: |
+        A conversation or agent session. The route engine sends the calls of
+        one session to the same vendor while it stays healthy, so the vendor's
+        prompt cache stays warm.
+      schema:
+        type: string
 
   headers:
     CallId:
@@ -1218,6 +1314,11 @@ components:
       schema:
         type: string
         enum: ["true", "false"]
+    RetryAfter:
+      description: Seconds to wait before trying again. Set when `kind` is rate_limit, limited or circuit_open.
+      schema:
+        type: integer
+        minimum: 0
 
   responses:
     Unauthorized:
@@ -1251,7 +1352,13 @@ components:
           schema:
             $ref: "#/components/schemas/Error"
     VendorFailed:
-      description: Every attempt failed or was refused. Code `vendor_error`, with `kind` set.
+      description: |
+        Every attempt failed or was refused. Code `vendor_error`, with `kind`
+        set to the last attempt's error kind. `Retry-After` is set when `kind`
+        is rate_limit, limited or circuit_open.
+      headers:
+        Retry-After:
+          $ref: "#/components/headers/RetryAfter"
       content:
         application/json:
           schema:
@@ -1274,7 +1381,13 @@ components:
 
     Kind:
       type: string
-      description: The kind of a registry object.
+      description: |
+        The kind of a change: a registry object kind (ObjectKind), or `key` or
+        `secret` for the audited writes of API keys and secrets.
+      enum: [vendor, model, group, operation, override, settings, key, secret]
+    ObjectKind:
+      type: string
+      description: The kind of a registry object. Keys and secrets are not objects.
       enum: [vendor, model, group, operation, override, settings]
     OperationType:
       type: string
@@ -1319,7 +1432,7 @@ components:
         project:
           type: string
         kind:
-          $ref: "#/components/schemas/Kind"
+          $ref: "#/components/schemas/ObjectKind"
         name:
           type: string
         version:
@@ -1337,7 +1450,12 @@ components:
           type: string
     Change:
       type: object
-      description: One audited write to a registry object.
+      description: |
+        One audited write to a registry object, an API key or a secret. For
+        kinds `key` and `secret`, `before` and `after` hold only
+        `{"name", "role"}` for a key and `{"name"}` for a secret, never the key
+        or the secret value, and `version` counts the changes of that kind and
+        name, this one included.
       required: [id, project, kind, name, version, reason, actor, actor_kind, created_at]
       properties:
         id:
@@ -1362,10 +1480,11 @@ components:
           type: string
         actor:
           type: string
-          description: Key name or user email.
+          description: Key name, user email, or "bootstrap".
         actor_kind:
           type: string
-          enum: [key, user]
+          description: '"bootstrap" only on the change that creates a project''s first admin key.'
+          enum: [key, user, bootstrap]
         on_behalf_of:
           type: string
         revert_of:
@@ -1391,10 +1510,27 @@ components:
         key_ref:
           type: string
           description: The name of the secret that holds the vendor key.
+          pattern: "^[a-z0-9][a-z0-9._-]{0,127}$"
+        key_header:
+          type: string
+          description: |
+            The header that carries the vendor key. Absent sends
+            `Authorization: Bearer <key>`; set sends `<key_header>: <key>`.
         headers:
           type: object
+          description: |
+            Sent on every request. Not secret: any read key can read them and
+            export writes them. They may not set the header that carries the
+            vendor key.
           additionalProperties:
             type: string
+        max_tokens_field:
+          type: string
+          description: |
+            The request field for the output token limit. Absent means
+            `max_tokens`; the only other value is `max_completion_tokens`, for
+            the openai adapter only.
+          enum: [max_completion_tokens]
     Price:
       type: object
       description: |
@@ -1606,7 +1742,6 @@ components:
       type: object
       description: Settings for one tenant or entity. Set exactly one of operation and group, and at least one of tenant and entity.
       additionalProperties: false
-      required: [settings]
       properties:
         tenant:
           type: string
@@ -1632,6 +1767,18 @@ components:
           type: integer
           minimum: 0
           description: How long captures are kept. 0 means 30.
+        members:
+          type: object
+          description: |
+            The role each person who signs in to the web app has in this
+            project. A key is a lowercase email or "@" and a domain; an email's
+            own entry wins over its domain's entry. Someone no entry matches
+            cannot sign in to this project.
+          propertyNames:
+            pattern: "^[^@\\sA-Z]*@[a-z0-9-]+(\\.[a-z0-9-]+)+$"
+          additionalProperties:
+            type: string
+            enum: [read, change, admin]
 
     # ---- Canonical request (internal/core/request.go) ----
 
@@ -1672,6 +1819,25 @@ components:
           type: string
         arguments:
           description: The arguments as JSON.
+    ToolCallDelta:
+      type: object
+      description: |
+        One fragment of a streamed tool call. `index` says which call of the
+        response it belongs to; `id` and `name` come on the first fragment of a
+        call only. The `arguments` fragments of one index, joined in order, are
+        the call's arguments as JSON.
+      required: [index]
+      properties:
+        index:
+          type: integer
+          minimum: 0
+        id:
+          type: string
+        name:
+          type: string
+        arguments:
+          type: string
+          description: A fragment of the arguments' JSON text; not valid JSON on its own.
     Message:
       type: object
       required: [role]
@@ -1824,6 +1990,12 @@ components:
       type: object
       description: One piece of a streamed response. Tool call arguments arrive as fragments.
       properties:
+        id:
+          type: string
+          description: The response id; set on the first chunk at least.
+        vendor_model:
+          type: string
+          description: Set on the first chunk at least.
         content:
           type: array
           items:
@@ -1831,7 +2003,7 @@ components:
         tool_calls:
           type: array
           items:
-            $ref: "#/components/schemas/ToolCall"
+            $ref: "#/components/schemas/ToolCallDelta"
         finish_reason:
           type: string
         usage:
@@ -1899,7 +2071,8 @@ components:
       type: object
       description: |
         One ledger row - one vendor attempt, or one refused call with no attempt.
-        Rows the server writes always carry the fields without a default.
+        Rows the server writes always carry the fields without a default. The
+        first attempt's row `id` equals its `call_id`.
       properties:
         id:
           type: string
@@ -1941,6 +2114,10 @@ components:
           enum: [ok, error, refused]
         error_kind:
           $ref: "#/components/schemas/ErrorKind"
+        error_message:
+          type: string
+          maxLength: 500
+          description: The vendor's error message, cut to 500 characters. Never the request text.
         http_status:
           type: integer
         fell_back:
@@ -2067,6 +2244,22 @@ components:
           $ref: "#/components/schemas/ModelSpec"
         config_hash:
           type: string
+        vendors:
+          type: object
+          description: Every vendor the model's route names, by vendor name.
+          additionalProperties:
+            $ref: "#/components/schemas/VendorEndpoint"
+    VendorEndpoint:
+      type: object
+      description: Where a vendor's API is. Never the key reference or the headers.
+      required: [adapter, base_url]
+      properties:
+        adapter:
+          type: string
+          enum: [openai, anthropic]
+        base_url:
+          type: string
+          format: uri
     Principal:
       type: object
       description: Who is making the request.
@@ -2181,7 +2374,7 @@ components:
       required: [kind, name, spec]
       properties:
         kind:
-          $ref: "#/components/schemas/Kind"
+          $ref: "#/components/schemas/ObjectKind"
         name:
           type: string
         spec:
@@ -2222,16 +2415,30 @@ components:
           type: string
           description: Pass as `cursor` for the next page; empty on the last page.
     CallDetail:
-      description: One ledger row plus every attempt of its call, in attempt order.
-      allOf:
-        - $ref: "#/components/schemas/CallRow"
-        - type: object
-          required: [attempts]
-          properties:
-            attempts:
-              type: array
-              items:
-                $ref: "#/components/schemas/CallRow"
+      type: object
+      description: Every ledger row of one call.
+      required: [call_id, attempts]
+      properties:
+        call_id:
+          type: string
+          format: uuid
+        attempts:
+          type: array
+          description: The rows that share `call_id`, in attempt order.
+          minItems: 1
+          items:
+            $ref: "#/components/schemas/CallRow"
+    ChangeList:
+      type: object
+      required: [changes, next_cursor]
+      properties:
+        changes:
+          type: array
+          items:
+            $ref: "#/components/schemas/Change"
+        next_cursor:
+          type: string
+          description: Pass as `cursor` for the next page; empty on the last page.
     CaptureText:
       type: object
       required: [request, response]
@@ -2255,9 +2462,14 @@ components:
         key:
           type: string
           description: The value of the `by` dimension.
+        day:
+          type: string
+          format: date
+          description: The UTC date as YYYY-MM-DD, with `interval=day` only.
         calls:
           type: integer
           format: int64
+          description: Distinct calls (call ids).
         cost_usd:
           type: number
         input_tokens:
@@ -2278,12 +2490,16 @@ components:
         errors:
           type: integer
           format: int64
+          description: Rows whose status is not ok.
     NativeCallRequest:
       type: object
       required: [operation, request]
       properties:
         operation:
           type: string
+        model:
+          type: string
+          description: The model to run when the registry does not know `operation`.
         request:
           $ref: "#/components/schemas/Request"
         tenant:
