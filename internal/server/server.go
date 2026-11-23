@@ -91,11 +91,7 @@ func Serve(ctx context.Context, cfg config.Config, log *slog.Logger, version str
 	if err != nil {
 		return err
 	}
-	hs := &http.Server{
-		Handler:           srv.Handler,
-		ReadHeaderTimeout: 10 * time.Second,
-		ErrorLog:          slog.NewLogLogger(log.Handler(), slog.LevelWarn),
-	}
+	hs := httpServer(srv.Handler, log)
 	// The poll outlives ctx: it stops after the requests in flight have finished.
 	stop := srv.Background(context.WithoutCancel(ctx))
 	defer stop()
@@ -119,6 +115,20 @@ func Serve(ctx context.Context, cfg config.Config, log *slog.Logger, version str
 	stop()
 	log.Info("bobr stopped")
 	return nil
+}
+
+// httpServer is the HTTP server of Serve. An idle keep-alive connection is
+// closed after 2 minutes and a request's headers must arrive within 10
+// seconds, so idle or slow clients cannot hold every connection. There is no
+// write timeout and no whole-request read timeout: streamed answers and long
+// AI calls run as long as they need.
+func httpServer(h http.Handler, log *slog.Logger) *http.Server {
+	return &http.Server{
+		Handler:           h,
+		ReadHeaderTimeout: 10 * time.Second,
+		IdleTimeout:       2 * time.Minute,
+		ErrorLog:          slog.NewLogLogger(log.Handler(), slog.LevelWarn),
+	}
 }
 
 // openStore opens the database, retrying once a second for up to 30 seconds

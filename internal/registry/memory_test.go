@@ -8,6 +8,8 @@ import (
 	"encoding/json"
 	"errors"
 	"log/slog"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -108,5 +110,75 @@ func TestMemoryKeepsTheNewerSnapshot(t *testing.T) {
 	}
 	if snap, err := m.Snapshot("demo"); err != nil || snap.LastChangeID != 7 {
 		t.Fatalf("a failed reload dropped the held snapshot: %+v %v", snap, err)
+	}
+}
+
+// slowStore counts LoadSnapshot calls and holds each until release is closed.
+type slowStore struct {
+	core.Store
+	loads   atomic.Int32
+	started chan struct{} // gets one value per load
+	release chan struct{}
+	err     error
+}
+
+func (s *slowStore) LoadSnapshot(ctx context.Context, project string) (*core.Snapshot, error) {
+	s.loads.Add(1)
+	s.started <- struct{}{}
+	<-s.release
+	if s.err != nil {
+		return nil, s.err
+	}
+	return &core.Snapshot{Project: project, LastChangeID: 1}, nil
+}
+
+func TestMemoryFirstLoadsAreShared(t *testing.T) {
+	for _, fail := range []bool{false, true} {
+		st := &slowStore{started: make(chan struct{}, 100), release: make(chan struct{})}
+		if fail {
+			st.err = errors.New("database down")
+		}
+		m := registry.New(st, time.Hour, slog.New(slog.DiscardHandler))
+		type result struct {
+			snap *core.Snapshot
+			err  error
+		}
+		results := make(chan result, 50)
+		var wg sync.WaitGroup
+		for range 50 {
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				snap, err := m.Snapshot("demo")
+				results <- result{snap, err}
+			}()
+		}
+		<-st.started
+		time.Sleep(100 * time.Millisecond) // the other 49 callers arrive while the first load runs
+		close(st.release)
+		wg.Wait()
+		close(results)
+		if n := st.loads.Load(); n != 1 {
+			t.Fatalf("fail=%t: 50 first Snapshot calls ran %d loads, want 1", fail, n)
+		}
+		var first *core.Snapshot
+		for r := range results {
+			switch {
+			case fail && r.err == nil:
+				t.Fatal("a caller did not get the shared load's error")
+			case !fail && (r.err != nil || r.snap == nil):
+				t.Fatalf("a caller got %+v %v", r.snap, r.err)
+			case !fail && first != nil && r.snap != first:
+				t.Fatal("callers got different snapshots")
+			}
+			first = r.snap
+		}
+		if fail {
+			// A failed first load is not kept: the next call loads again.
+			st.err = nil
+			if snap, err := m.Snapshot("demo"); err != nil || snap == nil || st.loads.Load() != 2 {
+				t.Fatalf("after a failed first load: %+v %v, %d loads", snap, err, st.loads.Load())
+			}
+		}
 	}
 }
