@@ -6,6 +6,7 @@ package core
 import (
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"reflect"
 	"regexp"
 	"slices"
@@ -66,6 +67,27 @@ func TestDecodeSpec(t *testing.T) {
 		{"vendor no base_url", KindVendor, `{"adapter":"openai"}`, "base_url"},
 		{"vendor ftp base_url", KindVendor, `{"adapter":"openai","base_url":"ftp://x.example"}`, "base_url"},
 		{"vendor relative base_url", KindVendor, `{"adapter":"openai","base_url":"/v1"}`, "base_url"},
+		{"vendor base_url with user info", KindVendor, `{"adapter":"openai","base_url":"https://u:p@x.example/v1"}`, "base_url"},
+		{"vendor base_url with a query", KindVendor, `{"adapter":"openai","base_url":"https://x.example/v1?a=1"}`, "base_url"},
+		{"vendor base_url with an empty query", KindVendor, `{"adapter":"openai","base_url":"https://x.example/v1?"}`, "base_url"},
+		{"vendor base_url with a fragment", KindVendor, `{"adapter":"openai","base_url":"https://x.example/v1#"}`, "base_url"},
+		{"settings webhook with a fragment", KindSettings, `{"change_webhook_url":"https://example.com/hook#"}`, "change_webhook_url"},
+		{"settings webhook with user info", KindSettings, `{"change_webhook_url":"https://u@example.com/hook"}`, "change_webhook_url"},
+
+		// Settings.vendors: vendor names, each once. Whether the model routes to them is checked by the store and the resolver.
+		{"vendors ok", KindOperation, `{"group":"g1","type":"chat","settings":{"model":"m1","vendors":["v2","v1"]}}`, ""},
+		{"vendors bad name", KindGroup, `{"settings":{"vendors":["V 1"]}}`, "settings.vendors[0]"},
+		{"vendors twice", KindOverride, `{"tenant":"t1","group":"g1","settings":{"vendors":["v1","v1"]}}`, "listed twice"},
+		{"vendors on a variant", KindOperation, `{"group":"g1","type":"chat","variants":[{"name":"a","weight":1,"settings":{"vendors":[""]}}]}`, "variants[0].settings.vendors[0]"},
+
+		// Route vendor: its own capabilities and timeout. Price: the long cache write and the unit kind.
+		{"route vendor capabilities and timeout", KindModel, `{"types":["chat"],"route":[{"vendors":[{"vendor":"v1","vendor_model":"x","capabilities":{"thinking_levels":["low"]},"timeout_ms":30000}]}]}`, ""},
+		{"route vendor bad thinking level", KindModel, `{"types":["chat"],"route":[{"vendors":[{"vendor":"v1","vendor_model":"x","capabilities":{"thinking_levels":["huge"]}}]}]}`, "route[0].vendors[0].capabilities.thinking_levels[0]"},
+		{"route vendor negative timeout", KindModel, `{"types":["chat"],"route":[{"vendors":[{"vendor":"v1","vendor_model":"x","timeout_ms":-1}]}]}`, "timeout_ms"},
+		{"price unit kind ok", KindModel, `{"types":["rerank"],"price":{"per_unit":0.002,"unit_kind":"request","cache_write_long":2},"route":[{"vendors":[{"vendor":"v1","vendor_model":"x"}]}]}`, ""},
+		{"price unknown unit kind", KindModel, `{"types":["rerank"],"price":{"per_unit":1,"unit_kind":"minute"},"route":[{"vendors":[{"vendor":"v1","vendor_model":"x"}]}]}`, "price.unit_kind"},
+		{"price negative long cache write", KindModel, `{"types":["chat"],"price":{"cache_write_long":-1},"route":[{"vendors":[{"vendor":"v1","vendor_model":"x"}]}]}`, "prices must be >= 0"},
+		{"route vendor on a new kind", KindModel, `{"types":["chat"],"route":[{"vendors":[{"vendor":"v1","vendor_model":"x","on":{"context_length":"stop","unavailable":"next_tier"}}]}]}`, ""},
 
 		// Vendor: key_ref is a secret name, key_header a header name, headers never carry the key, max_tokens_field.
 		{"vendor key_ref ok", KindVendor, `{"adapter":"openai","base_url":"https://x.example","key_ref":"openai.key-1"}`, ""},
@@ -244,13 +266,93 @@ func TestCaptureOn(t *testing.T) {
 
 func TestDefaultActionsCoverEveryErrorKind(t *testing.T) {
 	kinds := []ErrorKind{ErrRateLimit, ErrServer, ErrTimeout, ErrEmptyOutput, ErrBadOutput, ErrBilling,
-		ErrRefused, ErrAuth, ErrBadRequest, ErrCanceled, ErrCircuitOpen, ErrLimited}
+		ErrRefused, ErrAuth, ErrBadRequest, ErrCanceled, ErrCircuitOpen, ErrLimited, ErrContextLength, ErrUnavailable}
 	if len(DefaultActions) != len(kinds) {
 		t.Errorf("DefaultActions has %d kinds, want %d", len(DefaultActions), len(kinds))
 	}
 	for _, k := range kinds {
 		if _, ok := DefaultActions[k]; !ok {
 			t.Errorf("DefaultActions has no action for %s", k)
+		}
+	}
+}
+
+func TestNewErrorKindsMoveOn(t *testing.T) {
+	if DefaultActions[ErrContextLength] != ActionNextVendor || DefaultActions[ErrUnavailable] != ActionNextVendor {
+		t.Fatalf("context_length %s, unavailable %s: both must try the next vendor", DefaultActions[ErrContextLength], DefaultActions[ErrUnavailable])
+	}
+}
+
+func TestKnownType(t *testing.T) {
+	if !KnownType(TypeChat) || !KnownType(TypeExternal) || KnownType("") || KnownType("embed") {
+		t.Fatal("KnownType is wrong for chat, external, the empty type or embed")
+	}
+}
+
+func TestErrorf(t *testing.T) {
+	err := Errorf(ErrInvalid, "model %s has no route", "m1")
+	if !errors.Is(err, ErrInvalid) || errors.Is(err, ErrNotFound) || err.Error() != "model m1 has no route" {
+		t.Fatalf("Errorf: %v", err)
+	}
+}
+
+func TestEffectiveRoute(t *testing.T) {
+	a := RouteVendor{Vendor: "a", VendorModel: "a-1", Weight: 3, TimeoutMS: 5}
+	b := RouteVendor{Vendor: "b", VendorModel: "b-1", Price: &Price{Input: 9}}
+	c := RouteVendor{Vendor: "c", VendorModel: "c-1"}
+	route := []Tier{{Vendors: []RouteVendor{a, b}}, {Vendors: []RouteVendor{c}}}
+
+	got, err := EffectiveRoute("m1", route, nil)
+	if err != nil || !reflect.DeepEqual(got, route) {
+		t.Fatalf("no vendors: %+v %v", got, err)
+	}
+	// The vendors in the order given, one per tier, each with its own route settings.
+	got, err = EffectiveRoute("m1", route, []string{"c", "a"})
+	want := []Tier{{Vendors: []RouteVendor{c}}, {Vendors: []RouteVendor{a}}}
+	if err != nil || !reflect.DeepEqual(got, want) {
+		t.Fatalf("c then a: %+v %v", got, err)
+	}
+	if !reflect.DeepEqual(route, []Tier{{Vendors: []RouteVendor{a, b}}, {Vendors: []RouteVendor{c}}}) {
+		t.Fatal("EffectiveRoute changed the model's route")
+	}
+	_, err = EffectiveRoute("m1", route, []string{"a", "nope"})
+	if !errors.Is(err, ErrInvalid) || err.Error() != "vendors names nope, which is not in the route of model m1" {
+		t.Fatalf("a vendor outside the route: %v", err)
+	}
+}
+
+func TestNeedsAdmin(t *testing.T) {
+	const op = `{"group":"g1","type":"chat","settings":{"model":"m1"}}`
+	tests := []struct {
+		name          string
+		kind          Kind
+		before, after string
+		want          bool
+	}{
+		{"vendor write", KindVendor, ``, `{"adapter":"openai","base_url":"https://x.example"}`, true},
+		{"settings write", KindSettings, `{}`, `{"capture_days":7}`, true},
+		{"key and secret writes", KindKey, ``, `{"name":"ci","role":"read"}`, true},
+		{"model write", KindModel, ``, `{"types":["chat"],"route":[]}`, false},
+		{"operation model switch", KindOperation, op, `{"group":"g1","type":"chat","settings":{"model":"m2","thinking":"low"}}`, false},
+		{"operation create, nothing about storing", KindOperation, `null`, op, false},
+		{"operation delete, nothing about storing", KindOperation, op, ``, false},
+		{"sensitive switched off", KindOperation, `{"group":"g1","type":"chat","sensitive":true}`, `{"group":"g1","type":"chat"}`, true},
+		{"sensitive switched on", KindOperation, op, `{"group":"g1","type":"chat","sensitive":true}`, true},
+		{"sensitive kept", KindOperation, `{"group":"g1","type":"chat","sensitive":true}`, `{"group":"g1","type":"chat","sensitive":true,"settings":{"model":"m2"}}`, false},
+		{"a sensitive operation deleted", KindOperation, `{"group":"g1","type":"chat","sensitive":true}`, `null`, true},
+		{"capture set on an operation", KindOperation, op, `{"group":"g1","type":"chat","settings":{"model":"m1","capture":true}}`, true},
+		{"capture set on a variant", KindOperation, op, `{"group":"g1","type":"chat","variants":[{"name":"a","weight":1,"settings":{"capture":false}}]}`, true},
+		{"capture kept on a variant", KindOperation,
+			`{"group":"g1","type":"chat","variants":[{"name":"a","weight":1,"settings":{"capture":false}},{"name":"b","weight":1}]}`,
+			`{"group":"g1","type":"chat","variants":[{"name":"b","weight":2},{"name":"a","weight":1,"settings":{"capture":false,"model":"m2"}}]}`, false},
+		{"capture set on a group", KindGroup, `{}`, `{"settings":{"capture":false}}`, true},
+		{"capture changed on an override", KindOverride, `{"tenant":"t1","group":"g1","settings":{"capture":false}}`, `{"tenant":"t1","group":"g1","settings":{"capture":true}}`, true},
+		{"override without capture", KindOverride, ``, `{"tenant":"t1","group":"g1","settings":{"model":"m2"}}`, false},
+		{"a spec that does not decode", KindOperation, op, `{"sensitive":"yes"}`, true},
+	}
+	for _, tc := range tests {
+		if got := NeedsAdmin(tc.kind, json.RawMessage(tc.before), json.RawMessage(tc.after)); got != tc.want {
+			t.Errorf("%s: NeedsAdmin = %v, want %v", tc.name, got, tc.want)
 		}
 	}
 }

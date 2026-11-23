@@ -37,7 +37,9 @@ type CallRow struct {
 	ErrorKind     ErrorKind     `json:"error_kind,omitempty"`
 	ErrorMessage  string        `json:"error_message,omitempty"` // the vendor's message, cut to 500 characters (runes); never the request text, and empty when Sensitive
 	HTTPStatus    int           `json:"http_status,omitempty"`
-	FellBack      bool          `json:"fell_back,omitempty"` // true on an attempt that was not the first
+	FinishReason  string        `json:"finish_reason,omitempty"` // stop, length, tool_calls, content_filter; "" when the attempt failed
+	Tier          int           `json:"tier"`                    // 0-based index of the route tier this attempt ran in
+	FellBack      bool          `json:"fell_back,omitempty"`     // true on an attempt that was not the first
 	Stream        bool          `json:"stream,omitempty"`
 	Usage         Usage         `json:"usage"`
 	CostUSD       float64       `json:"cost_usd"`
@@ -69,6 +71,7 @@ type CallFilter struct {
 	Vendor    string
 	Status    string
 	Tenant    string
+	Tier      *int // nil does not filter; 0 is the first tier
 	Since     time.Time
 	Until     time.Time
 	Limit     int    // 0 means 50, max 500
@@ -89,16 +92,17 @@ type SpendFilter struct {
 // SpendRow is one line of a spend report: the sums of the ledger rows with one
 // value of the By dimension, and with Interval "day", on one UTC day.
 type SpendRow struct {
-	Key              string  `json:"key"`           // the value of the By dimension; for By "day" the UTC date as YYYY-MM-DD
-	Day              string  `json:"day,omitempty"` // the UTC date as YYYY-MM-DD, set when Interval is "day"
-	Calls            int64   `json:"calls"`         // distinct call ids
-	CostUSD          float64 `json:"cost_usd"`
-	InputTokens      int64   `json:"input_tokens"`
-	CacheReadTokens  int64   `json:"cache_read_tokens"`
-	CacheWriteTokens int64   `json:"cache_write_tokens"`
-	ReasoningTokens  int64   `json:"reasoning_tokens"`
-	OutputTokens     int64   `json:"output_tokens"`
-	Errors           int64   `json:"errors"` // rows whose status is not "ok": failed attempts, not failed calls
+	Key                  string  `json:"key"`           // the value of the By dimension; for By "day" the UTC date as YYYY-MM-DD
+	Day                  string  `json:"day,omitempty"` // the UTC date as YYYY-MM-DD, set when Interval is "day"
+	Calls                int64   `json:"calls"`         // distinct call ids
+	CostUSD              float64 `json:"cost_usd"`
+	InputTokens          int64   `json:"input_tokens"`
+	CacheReadTokens      int64   `json:"cache_read_tokens"`
+	CacheWriteTokens     int64   `json:"cache_write_tokens"`
+	CacheWriteLongTokens int64   `json:"cache_write_long_tokens"`
+	ReasoningTokens      int64   `json:"reasoning_tokens"`
+	OutputTokens         int64   `json:"output_tokens"`
+	Errors               int64   `json:"errors"` // rows whose status is not "ok": failed attempts, not failed calls
 }
 
 // Capture is the stored request and response text of one call.

@@ -5,6 +5,7 @@ package store_test
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"reflect"
 	"testing"
@@ -26,7 +27,10 @@ func callRow(callID string, attempt int, op string, at time.Time) core.CallRow {
 		ID: id, CallID: callID, Attempt: attempt, Project: ledgerProject, StartedAt: at, Operation: op,
 		Group: "support", Variant: "default", Type: core.TypeChat, Model: "small-1", ModelVersion: 2,
 		Vendor: "fake-a", VendorModel: "small-1-2026", Status: "ok", HTTPStatus: 200, FellBack: attempt > 1,
-		Usage:   core.Usage{InputTokens: 12, CacheReadTokens: 3, CacheWriteTokens: 4, ReasoningTokens: 6, OutputTokens: 5, Units: 1.5},
+		FinishReason: "stop", Tier: attempt - 1,
+		// Raw is written the way Postgres prints jsonb, so the round trip compares equal.
+		Usage: core.Usage{InputTokens: 12, CacheReadTokens: 3, CacheWriteTokens: 4, CacheWriteLongTokens: 7, ReasoningTokens: 6,
+			OutputTokens: 5, Units: 1.5, Raw: json.RawMessage(`{"prompt_tokens": 25, "completion_tokens": 11}`)},
 		CostUSD: 0.000022, CostSource: core.CostPriceTable, LatencyMS: 120, TTFTMS: 30, CacheStatus: "off",
 		ThinkingAsked: core.ThinkingLow, ThinkingSent: core.ThinkingLow, PromptName: "reply", PromptVersion: 4,
 		Tenant: "t1", Entity: "e1", UnitKey: "u1", ConfigHash: "h1", Trusted: true, Source: "gateway",
@@ -40,7 +44,7 @@ func TestCallsLedger(t *testing.T) {
 	callA, callB := core.NewID(), core.NewID()
 	a1 := callRow(callA, 1, "support.reply", t0)
 	a1.Status, a1.ErrorKind, a1.ErrorMessage, a1.HTTPStatus = "error", core.ErrServer, "fake vendor error 500", 500
-	a1.CostUSD, a1.CostSource = 0, core.CostNone
+	a1.CostUSD, a1.CostSource, a1.FinishReason, a1.Usage.Raw = 0, core.CostNone, "", nil // no usage object kept: NULL, read back as nil
 	a2 := callRow(callA, 2, "support.reply", t0.Add(time.Second))
 	cost := 0.0001234
 	a2.Usage.VendorCostUSD = &cost
@@ -85,12 +89,15 @@ func TestCallsLedger(t *testing.T) {
 	}
 
 	// Filters.
+	tier0, tier1 := 0, 1
 	for name, c := range map[string]struct {
 		f    core.CallFilter
 		want []string
 	}{
 		"call id":     {core.CallFilter{CallID: callA}, []string{a2.ID, a1.ID}},
 		"status":      {core.CallFilter{Status: "error"}, []string{a1.ID}},
+		"tier 0":      {core.CallFilter{Tier: &tier0}, []string{b1.ID, a1.ID}},
+		"tier 1":      {core.CallFilter{Tier: &tier1}, []string{a2.ID}},
 		"since":       {core.CallFilter{Since: t0.Add(time.Second)}, []string{b1.ID, a2.ID}},
 		"until":       {core.CallFilter{Until: t0.Add(time.Second)}, []string{a1.ID}},
 		"group":       {core.CallFilter{Group: "support", Model: "small-1", Vendor: "fake-a", Tenant: "t1"}, []string{b1.ID, a2.ID, a1.ID}},

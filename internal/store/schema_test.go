@@ -51,10 +51,11 @@ var wantSchema = map[string][]string{
 		"type text NO", "model text NO", "model_version bigint NO",
 		"vendor text NO", "vendor_model text NO", "status text NO",
 		"error_kind text NO", "error_message text NO", "http_status integer NO",
+		"finish_reason text NO", "tier smallint NO",
 		"fell_back boolean NO", "stream boolean NO",
 		"input_tokens bigint NO", "cache_read_tokens bigint NO",
-		"cache_write_tokens bigint NO", "reasoning_tokens bigint NO",
-		"output_tokens bigint NO", "units double precision NO",
+		"cache_write_tokens bigint NO", "cache_write_long_tokens bigint NO", "reasoning_tokens bigint NO",
+		"output_tokens bigint NO", "units double precision NO", "usage_raw jsonb YES",
 		"vendor_cost_usd numeric YES", "cost_usd numeric NO", "cost_source text NO",
 		"latency_ms bigint NO", "ttft_ms bigint NO",
 		"cache_status text NO", "thinking_asked text NO", "thinking_sent text NO",
@@ -140,7 +141,8 @@ func TestInitSchema(t *testing.T) {
 }
 
 // TestCallsTableMatchesCallRow checks that every ledger field has a column:
-// "group" is stored as grp and the usage fields are flattened.
+// "group" is stored as grp and the usage fields are flattened, the vendor's
+// own usage object (raw) as usage_raw.
 func TestCallsTableMatchesCallRow(t *testing.T) {
 	var columns []string
 	for _, c := range wantSchema["calls"] {
@@ -152,7 +154,12 @@ func TestCallsTableMatchesCallRow(t *testing.T) {
 		case "group":
 			want = append(want, "grp")
 		case "usage":
-			want = append(want, jsonKeys(core.Usage{})...)
+			for _, u := range jsonKeys(core.Usage{}) {
+				if u == "raw" {
+					u = "usage_raw"
+				}
+				want = append(want, u)
+			}
 		default:
 			want = append(want, k)
 		}

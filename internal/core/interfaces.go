@@ -22,6 +22,13 @@ type Snapshot struct {
 	Groups       map[string]GroupSpec
 	Operations   map[string]OperationSpec
 	Overrides    []OverrideSpec
+	// Secrets holds the project's secrets, still sealed, by name. The call
+	// path opens a vendor's key from here, so a call reads no secret from the
+	// database.
+	Secrets map[string][]byte
+	// Keys holds the project's API keys that are not revoked, by the lowercase
+	// hex SHA-256 of the key. The key check reads them from memory.
+	Keys map[string]APIKey
 }
 
 // PutObject is one write to the registry: a create, an update or a delete.
@@ -33,7 +40,7 @@ type PutObject struct {
 	Delete          bool
 	Reason          string
 	Actor           string
-	ActorKind       string
+	ActorKind       string // "key" | "user" | "system"
 	OnBehalfOf      string
 	ExpectedVersion *int64 // nil means do not check
 	RevertOf        *int64
@@ -43,8 +50,8 @@ type PutObject struct {
 // Audit is who makes a key or secret write, and why. The store writes it on the change row.
 type Audit struct {
 	Reason     string // X-Bobr-Reason, required
-	Actor      string // key name or user email
-	ActorKind  string // "key" | "user"
+	Actor      string // key name, user email, or the part of bobr that writes, like "gateway"
+	ActorKind  string // "key" | "user" | "system"
 	OnBehalfOf string // X-Bobr-On-Behalf-Of, optional
 }
 
@@ -53,7 +60,7 @@ var (
 	ErrVersionConflict = errors.New("version conflict")
 	ErrNoChange        = errors.New("no change")      // the new spec equals the stored one
 	ErrExists          = errors.New("already exists") // a project or key name that is taken
-	ErrInvalid         = errors.New("invalid")        // a write the store refuses; wrap it with the reason: fmt.Errorf("%w: ...", ErrInvalid)
+	ErrInvalid         = errors.New("invalid")        // a write the store refuses, or a call bobr refuses; wrap it with the reason: Errorf(ErrInvalid, "...")
 )
 
 // Store is bobr's database.
@@ -124,11 +131,6 @@ type Store interface {
 	DeleteExpiredCaptures(ctx context.Context, now time.Time) (int64, error)
 }
 
-// Registry hands the call path the current snapshot of a project.
-type Registry interface {
-	Snapshot(project string) (*Snapshot, error)
-}
-
 // ResolveInput is what a call says about itself before resolution.
 type ResolveInput struct {
 	Project        string
@@ -151,9 +153,13 @@ type Resolved struct {
 	Settings     Settings      `json:"settings"`
 	ModelName    string        `json:"model_name"`
 	ModelVersion int64         `json:"model_version"`
-	Model        ModelSpec     `json:"model"`
-	ConfigHash   string        `json:"config_hash"`
-	// Vendors holds every vendor the model's route names, so an SDK can call
+	// Model is the model's spec, with Model.Route set to the effective route
+	// of this call: EffectiveRoute(ModelName, the model's route,
+	// Settings.Vendors). The resolver builds it and the router walks
+	// Model.Route as it is given, and never reads the route from the snapshot.
+	Model      ModelSpec `json:"model"`
+	ConfigHash string    `json:"config_hash"`
+	// Vendors holds every vendor the effective route names, so an SDK can call
 	// the first one directly when the gateway is down.
 	Vendors map[string]VendorEndpoint `json:"vendors,omitempty"`
 }
@@ -192,7 +198,7 @@ type Target struct {
 	VendorModel    string
 	ServiceTier    string
 	Route          RouteVendor
-	Tier           int // 0-based
+	Tier           int // 0-based index of the tier in the effective route
 }
 
 // VendorError is the only error type an adapter returns for a vendor failure.
@@ -222,6 +228,12 @@ type Stream interface {
 }
 
 // Adapter speaks one vendor API format over HTTP.
+//
+// A method returns a response, or an error that is a *VendorError for every
+// vendor failure. It may return both: when the vendor answered 200 and billed
+// the call but the adapter turns the answer into an error (ErrEmptyOutput,
+// ErrRefused), the response comes back with the error and carries the usage,
+// so the attempt's row records what the vendor charged.
 type Adapter interface {
 	Name() string // "openai" | "anthropic"
 	Chat(ctx context.Context, t Target, req *Request) (*Response, error)
@@ -240,9 +252,13 @@ type Attempt struct {
 	Latency    time.Duration
 	TTFT       time.Duration
 	Err        *VendorError // nil on success
-	Usage      Usage
+	Usage      Usage        // what the vendor billed; may be set with Err, when the vendor answered and bobr refused the answer
 	HTTPStatus int
-	Committed  bool // a stream already sent its first chunk; the router stops after this attempt whatever Err says
+	// ThinkingSent is the level sent to this target: ThinkingMapper.Map of the
+	// target's capabilities (Target.Route.Capabilities when set, else the
+	// model's) and the level asked. Empty when nothing was sent.
+	ThinkingSent ThinkingLevel
+	Committed    bool // a stream already sent its first chunk; the router stops after this attempt whatever Err says
 }
 
 // Send performs one attempt. The route engine calls it once per target it tries.
@@ -255,11 +271,18 @@ type Send func(ctx context.Context, t Target) Attempt
 // RouteHints is what the caller tells the route engine beyond the resolved config.
 type RouteHints struct {
 	SessionID string // X-Bobr-Session or Request.SessionID; "" means none
+	// CacheKey says which calls share a prompt-cache prefix, so the router can
+	// keep them on one vendor: Request.PromptCacheKey, else the hex SHA-256 of
+	// the tools, system and messages up to and including the last part with a
+	// cache hint; "" when nothing is marked.
+	CacheKey string
 }
 
 // Router runs a call across the tiers of its model's route.
 type Router interface {
-	// Do tries targets in route order until one succeeds or the rules say stop.
+	// Do tries targets in the order of r.Model.Route, the effective route the
+	// resolver built, until one succeeds or the rules say stop. It never reads
+	// the route from snap.
 	// Do calls Gate.Allow before each target. A refused target is reported to
 	// onAttempt as an Attempt with that Target and Err set to the refusal, with
 	// no send and no done. An allowed target gets send, then
@@ -288,7 +311,9 @@ type ThinkingMapper interface {
 	Map(caps Capabilities, asked ThinkingLevel) (sent ThinkingLevel)
 }
 
-// Pricer computes the cost of one attempt.
+// Pricer computes the cost of one attempt. The pipeline calls it for every
+// attempt whose usage is not zero, failed ones included, and records
+// CostNone itself for an attempt with no usage.
 type Pricer interface {
 	Cost(model ModelSpec, rv RouteVendor, u Usage) (usd float64, source CostSource)
 }

@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"math"
 	"reflect"
+	"slices"
 	"testing"
 	"time"
 
@@ -39,8 +40,11 @@ func snapshot() *core.Snapshot {
 			"support.reply": {Group: "support", Type: core.TypeChat, Settings: core.Settings{Thinking: core.ThinkingLow}},
 			"support.ab": {Group: "support", Type: core.TypeChat, Variants: []core.Variant{
 				{Name: "a", Weight: 50, Settings: core.Settings{MaxTokens: 300}}, {Name: "b", Weight: 50}}},
-			"loose.any":     {Group: "loose", Type: core.TypeChat},
-			"support.ghost": {Group: "support", Type: core.TypeChat, Settings: core.Settings{Model: "ghost"}},
+			"loose.any":       {Group: "loose", Type: core.TypeChat},
+			"support.ghost":   {Group: "support", Type: core.TypeChat, Settings: core.Settings{Model: "ghost"}},
+			"support.b-first": {Group: "support", Type: core.TypeChat, Settings: core.Settings{Vendors: []string{"fake-b", "fake-a"}}},
+			"support.stray":   {Group: "support", Type: core.TypeChat, Settings: core.Settings{Vendors: []string{"fake-c"}}},
+			"docs.embed":      {Group: "support", Type: core.TypeEmbedding},
 		},
 	}
 }
@@ -86,6 +90,45 @@ func TestResolve(t *testing.T) {
 	if _, err = resolve(t, "loose.any", ""); !errors.Is(err, core.ErrNotFound) {
 		t.Fatalf("no model at all: %v", err)
 	}
+	// The route's type must be the operation's.
+	if _, err = resolve(t, "docs.embed", ""); !errors.Is(err, core.ErrInvalid) || err.Error() != "operation docs.embed is an embedding operation, not chat" {
+		t.Fatalf("type mismatch: %v", err)
+	}
+}
+
+// The operation's vendor order becomes the route the call runs on: those vendors, one per tier, each with
+// the model's own entry. The router walks it without reading the snapshot's model.
+func TestResolveVendorOrder(t *testing.T) {
+	snap := snapshot()
+	r, err := simple.Resolver{}.Resolve(context.Background(), snap, core.ResolveInput{Operation: "support.b-first", Type: core.TypeChat})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []core.Tier{
+		{Vendors: []core.RouteVendor{{Vendor: "fake-b", VendorModel: "b-small"}}},
+		{Vendors: []core.RouteVendor{{Vendor: "fake-a"}}},
+	}
+	if !reflect.DeepEqual(r.Model.Route, want) {
+		t.Fatalf("effective route = %+v", r.Model.Route)
+	}
+	if got := snap.Models["small-1"].Route[0].Vendors[0].Vendor; got != "fake-a" {
+		t.Fatalf("the snapshot's own route changed: first vendor %s", got)
+	}
+	var sent []core.Target
+	err = simple.Router{Gate: simple.Gate{}}.Do(context.Background(), snap, r, core.RouteHints{},
+		func(_ context.Context, tg core.Target) core.Attempt {
+			sent = append(sent, tg)
+			return core.Attempt{Target: tg}
+		},
+		func(core.Attempt) {})
+	if err != nil || len(sent) != 1 || sent[0].Vendor != "fake-b" || sent[0].VendorModel != "b-small" || sent[0].Adapter != "anthropic" {
+		t.Fatalf("router sent %+v, err %v", sent, err)
+	}
+
+	_, err = simple.Resolver{}.Resolve(context.Background(), snap, core.ResolveInput{Operation: "support.stray", Type: core.TypeChat})
+	if !errors.Is(err, core.ErrInvalid) || err.Error() != "operation support.stray: vendors names fake-c, which is not in the route of model small-1" {
+		t.Fatalf("a vendor outside the route: %v", err)
+	}
 }
 
 func TestMerge(t *testing.T) {
@@ -93,6 +136,22 @@ func TestMerge(t *testing.T) {
 	got := simple.Merge(core.Settings{Model: "a", MaxTokens: 10, Temperature: &t1}, core.Settings{Thinking: core.ThinkingLow, Temperature: &t2, Capture: &off})
 	if got.Model != "a" || got.MaxTokens != 10 || *got.Temperature != 0.7 || got.Thinking != core.ThinkingLow || *got.Capture {
 		t.Fatalf("merged = %+v", got)
+	}
+	// Vendors: a level that sets them replaces them; a level that changes the model without setting them drops them.
+	base := core.Settings{Model: "a", Vendors: []string{"x", "y"}}
+	for _, c := range []struct {
+		over core.Settings
+		want []string
+	}{
+		{core.Settings{MaxTokens: 5}, []string{"x", "y"}},
+		{core.Settings{Model: "a"}, []string{"x", "y"}},
+		{core.Settings{Vendors: []string{"y"}}, []string{"y"}},
+		{core.Settings{Model: "b"}, nil},
+		{core.Settings{Model: "b", Vendors: []string{"z"}}, []string{"z"}},
+	} {
+		if got := simple.Merge(base, c.over).Vendors; !slices.Equal(got, c.want) {
+			t.Errorf("Merge(%+v).Vendors = %v, want %v", c.over, got, c.want)
+		}
 	}
 }
 
@@ -140,7 +199,7 @@ func TestRouter(t *testing.T) {
 	if len(sent) != 1 || !reflect.DeepEqual(sent[0], want) || len(reported) != 1 {
 		t.Fatalf("sent %+v, reported %d", sent, len(reported))
 	}
-	if len(g.done) != 1 || g.done[0] != usage || g.errs[0] != nil {
+	if len(g.done) != 1 || !reflect.DeepEqual(g.done[0], usage) || g.errs[0] != nil {
 		t.Fatalf("done calls = %+v %+v", g.done, g.errs)
 	}
 
@@ -189,6 +248,33 @@ func TestPricer(t *testing.T) {
 	reasoning := core.ModelSpec{Price: core.Price{Output: 2, Reasoning: 4}}
 	if usd, _ = (simple.Pricer{}).Cost(reasoning, core.RouteVendor{}, core.Usage{ReasoningTokens: 1_000_000}); usd != 4 {
 		t.Fatalf("reasoning price: %v", usd)
+	}
+}
+
+// A cache price of 0 is never free: reads and writes bill at the input price, long writes at the write
+// price, and the cost is then an estimate.
+func TestPricerCachePrices(t *testing.T) {
+	m := func(p core.Price) core.ModelSpec { return core.ModelSpec{Price: p} }
+	cases := []struct {
+		name  string
+		price core.Price
+		usage core.Usage
+		usd   float64
+		src   core.CostSource
+	}{
+		{"no cache prices", core.Price{Input: 1, Output: 2},
+			core.Usage{InputTokens: 1e6, CacheReadTokens: 1e6, CacheWriteTokens: 1e6, CacheWriteLongTokens: 1e6}, 4, core.CostEstimate},
+		{"every cache price", core.Price{Input: 1, CacheRead: 0.1, CacheWrite: 1.25, CacheWriteLong: 2, Output: 2},
+			core.Usage{InputTokens: 1e6, CacheReadTokens: 1e6, CacheWriteTokens: 1e6, CacheWriteLongTokens: 1e6}, 4.35, core.CostPriceTable},
+		{"long write falls to the write price", core.Price{Input: 1, CacheWrite: 1.25},
+			core.Usage{CacheWriteLongTokens: 1e6}, 1.25, core.CostEstimate},
+		{"no cached tokens, no estimate", core.Price{Input: 1, Output: 2}, core.Usage{InputTokens: 1e6, OutputTokens: 1e6}, 3, core.CostPriceTable},
+	}
+	for _, c := range cases {
+		usd, src := simple.Pricer{}.Cost(m(c.price), core.RouteVendor{}, c.usage)
+		if math.Abs(usd-c.usd) > 1e-9 || src != c.src {
+			t.Errorf("%s: %v %s, want %v %s", c.name, usd, src, c.usd, c.src)
+		}
 	}
 }
 

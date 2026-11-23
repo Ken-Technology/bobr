@@ -9,6 +9,7 @@ import (
 	"errors"
 	"net/url"
 	"strings"
+	"time"
 )
 
 // Config is the server config. Load trims spaces around every value.
@@ -19,6 +20,12 @@ type Config struct {
 	BootstrapToken string // BOBR_BOOTSTRAP_TOKEN, optional
 	LogLevel       string // BOBR_LOG_LEVEL, default "info"; one of debug, info, warn, error
 	PublicURL      string // BOBR_PUBLIC_URL, used for sign-in redirects; an http or https URL; required when BOBR_OIDC_ISSUER is set
+	// BOBR_SHUTDOWN_TIMEOUT, a Go duration such as "120s" or "5m", default 120s: how long a stopping
+	// `bobr serve` waits for the calls in flight before it cuts them off.
+	ShutdownTimeout time.Duration
+	// BOBR_OUTBOUND_PRIVATE, "allow" (the default) or "deny": whether vendor and webhook URLs may reach
+	// loopback and private addresses. Link-local and cloud metadata addresses are refused either way.
+	OutboundPrivate string
 
 	// OpenID Connect sign-in for the web app, all optional. With no issuer,
 	// sign-in is off. Setting the client id, the client secret or the domains
@@ -71,6 +78,23 @@ func Load(getenv func(string) string) (Config, error) {
 	case "debug", "info", "warn", "error":
 	default:
 		problems = append(problems, "BOBR_LOG_LEVEL must be one of debug, info, warn, error")
+	}
+
+	c.ShutdownTimeout = 120 * time.Second
+	if v := get("BOBR_SHUTDOWN_TIMEOUT"); v != "" {
+		d, err := time.ParseDuration(v)
+		if err != nil || d <= 0 {
+			problems = append(problems, "BOBR_SHUTDOWN_TIMEOUT must be a duration above 0, like 120s or 5m")
+		}
+		c.ShutdownTimeout = d
+	}
+
+	switch c.OutboundPrivate = get("BOBR_OUTBOUND_PRIVATE"); c.OutboundPrivate {
+	case "":
+		c.OutboundPrivate = "allow"
+	case "allow", "deny":
+	default:
+		problems = append(problems, "BOBR_OUTBOUND_PRIVATE must be allow or deny")
 	}
 
 	if c.PublicURL != "" && !httpURL(c.PublicURL) {

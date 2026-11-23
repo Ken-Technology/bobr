@@ -13,6 +13,7 @@ import (
 	"io"
 	"net/url"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -66,8 +67,8 @@ type Change struct {
 	Before     json.RawMessage `json:"before,omitempty"` // null on create
 	After      json.RawMessage `json:"after,omitempty"`  // null on delete
 	Reason     string          `json:"reason"`
-	Actor      string          `json:"actor"`      // key name, user email, or "bootstrap"
-	ActorKind  string          `json:"actor_kind"` // "key" | "user" | "bootstrap" (a project's first admin key)
+	Actor      string          `json:"actor"`      // key name, user email, "bootstrap", or the part of bobr that wrote it, like "gateway"
+	ActorKind  string          `json:"actor_kind"` // "key" | "user" | "bootstrap" (a project's first admin key) | "system" (a write bobr makes itself)
 	OnBehalfOf string          `json:"on_behalf_of,omitempty"`
 	RevertOf   *int64          `json:"revert_of,omitempty"`
 	CreatedAt  time.Time       `json:"created_at"`
@@ -118,13 +119,19 @@ type VendorSpec struct {
 }
 
 // Price is what a model costs.
+//
+// A cache price of 0 never makes cached tokens free: cache reads and cache
+// writes with no price of their own are billed at Input, long cache writes at
+// CacheWrite (and so at Input when that is 0 too), and the cost's source is
+// then estimate.
 type Price struct {
 	// USD per million tokens.
-	Input      float64 `json:"input,omitempty"`
-	CacheRead  float64 `json:"cache_read,omitempty"`
-	CacheWrite float64 `json:"cache_write,omitempty"`
-	Reasoning  float64 `json:"reasoning,omitempty"` // 0 means reasoning tokens bill as output
-	Output     float64 `json:"output,omitempty"`
+	Input          float64 `json:"input,omitempty"`
+	CacheRead      float64 `json:"cache_read,omitempty"`       // 0 means bill at Input, source estimate
+	CacheWrite     float64 `json:"cache_write,omitempty"`      // short or default lifetime; 0 means bill at Input, source estimate
+	CacheWriteLong float64 `json:"cache_write_long,omitempty"` // 0 means bill at CacheWrite, source estimate
+	Reasoning      float64 `json:"reasoning,omitempty"`        // 0 means reasoning tokens bill as output
+	Output         float64 `json:"output,omitempty"`
 	// For work not billed by token: USD per unit, and what the unit is.
 	PerUnit  float64 `json:"per_unit,omitempty"`
 	UnitKind string  `json:"unit_kind,omitempty"` // "second" | "character" | "image" | "page" | "request"
@@ -156,6 +163,9 @@ const (
 	ErrCanceled    ErrorKind = "canceled"
 	ErrCircuitOpen ErrorKind = "circuit_open"
 	ErrLimited     ErrorKind = "limited" // bobr's own concurrency or rate limit
+
+	ErrContextLength ErrorKind = "context_length" // the input is over this model's limit at this vendor
+	ErrUnavailable   ErrorKind = "unavailable"    // the vendor does not serve this model here: 404 model not found, deprecated, region blocked
 )
 
 // Action is what the route engine does after a failed attempt.
@@ -185,6 +195,12 @@ type RouteVendor struct {
 	ServiceTier string               `json:"service_tier,omitempty"`
 	Batch       bool                 `json:"batch,omitempty"`
 	Price       *Price               `json:"price,omitempty"` // overrides the model's price
+	// Capabilities replaces the model's Capabilities for this vendor when set.
+	// The pipeline maps the thinking level with it, once per target.
+	Capabilities *Capabilities `json:"capabilities,omitempty"`
+	// TimeoutMS bounds one attempt at this vendor; 0 means only the call's
+	// deadline. For a stream it runs up to the first chunk.
+	TimeoutMS int `json:"timeout_ms,omitempty"`
 }
 
 // Tier is one step of a route. The route engine tries the next tier when a tier fails.
@@ -215,8 +231,20 @@ type PromptRef struct {
 }
 
 // Settings is what every level of the registry can set. A zero field means "not set here".
+//
+// Levels merge from the widest to the narrowest (project defaults, group,
+// operation, variant, overrides), and a field a narrower level sets replaces
+// the wider one whole. Vendors follows one more rule: a level that sets a
+// different Model and no Vendors drops the list it inherited, because a vendor
+// order belongs to the model it was written for.
 type Settings struct {
-	Model       string        `json:"model,omitempty"`
+	Model string `json:"model,omitempty"`
+	// Vendors is the vendor order for the call: when the resolved settings
+	// carry it, the route is these vendors of the model's route, in this
+	// order, one per tier (EffectiveRoute). A name the model's route does not
+	// have is ErrInvalid: when the object is written, wherever the model it
+	// applies to is known then, and when a call resolves.
+	Vendors     []string      `json:"vendors,omitempty"`
 	Thinking    ThinkingLevel `json:"thinking,omitempty"`
 	MaxTokens   int           `json:"max_tokens,omitempty"`
 	Temperature *float64      `json:"temperature,omitempty"`
@@ -278,7 +306,9 @@ var DefaultActions = map[ErrorKind]Action{
 	ErrRateLimit: ActionNextVendor, ErrServer: ActionNextVendor, ErrTimeout: ActionNextVendor,
 	ErrEmptyOutput: ActionNextVendor, ErrBadOutput: ActionNextVendor, ErrBilling: ActionNextVendor,
 	ErrAuth: ActionNextVendor, ErrCircuitOpen: ActionNextVendor, ErrLimited: ActionNextVendor,
-	ErrRefused: ActionStop, ErrBadRequest: ActionStop, ErrCanceled: ActionStop,
+	ErrContextLength: ActionNextVendor, // another vendor may have a longer window
+	ErrUnavailable:   ActionNextVendor,
+	ErrRefused:       ActionStop, ErrBadRequest: ActionStop, ErrCanceled: ActionStop,
 }
 
 // UnsortedGroup is the group an operation gets when a call names one the registry has never seen.
@@ -364,8 +394,8 @@ func (s *VendorSpec) validate(p *problems) {
 	if s.Adapter != "openai" && s.Adapter != "anthropic" {
 		p.add("adapter", "must be openai or anthropic, got %q", s.Adapter)
 	}
-	if !validHTTPURL(s.BaseURL) {
-		p.add("base_url", "must be an http or https URL, got %q", s.BaseURL)
+	if !validOutboundURL(s.BaseURL) {
+		p.add("base_url", "must be an http or https URL with no user info, query or fragment, got %q", s.BaseURL)
 	}
 	if s.KeyRef != "" && !ValidName(s.KeyRef) {
 		p.add("key_ref", "must be a secret name, got %q", s.KeyRef)
@@ -407,18 +437,11 @@ func (s *ModelSpec) validate(p *problems) {
 		p.add("types", "needs at least one type")
 	}
 	for i, t := range s.Types {
-		if !knownType(t) {
+		if !KnownType(t) {
 			p.add(fmt.Sprintf("types[%d]", i), "unknown type %q", t)
 		}
 	}
-	for i, l := range s.Capabilities.ThinkingLevels {
-		if !onLadder(l) {
-			p.add(fmt.Sprintf("capabilities.thinking_levels[%d]", i), "unknown thinking level %q", l)
-		}
-	}
-	if s.Capabilities.MaxOutputTokens < 0 {
-		p.add("capabilities.max_output_tokens", "must be >= 0")
-	}
+	s.Capabilities.validate(p, "capabilities")
 	s.Price.validate(p, "price")
 	if len(s.Route) == 0 {
 		p.add("route", "needs at least one tier")
@@ -460,11 +483,33 @@ func (rv *RouteVendor) validate(p *problems, field string) {
 	if rv.Price != nil {
 		rv.Price.validate(p, field+".price")
 	}
+	if rv.Capabilities != nil {
+		rv.Capabilities.validate(p, field+".capabilities")
+	}
+	if rv.TimeoutMS < 0 {
+		p.add(field+".timeout_ms", "must be >= 0")
+	}
+}
+
+func (c *Capabilities) validate(p *problems, field string) {
+	for i, l := range c.ThinkingLevels {
+		if !onLadder(l) {
+			p.add(fmt.Sprintf("%s.thinking_levels[%d]", field, i), "unknown thinking level %q", l)
+		}
+	}
+	if c.MaxOutputTokens < 0 {
+		p.add(field+".max_output_tokens", "must be >= 0")
+	}
 }
 
 func (pr *Price) validate(p *problems, field string) {
-	if pr.Input < 0 || pr.CacheRead < 0 || pr.CacheWrite < 0 || pr.Reasoning < 0 || pr.Output < 0 || pr.PerUnit < 0 {
+	if pr.Input < 0 || pr.CacheRead < 0 || pr.CacheWrite < 0 || pr.CacheWriteLong < 0 || pr.Reasoning < 0 || pr.Output < 0 || pr.PerUnit < 0 {
 		p.add(field, "prices must be >= 0")
+	}
+	switch pr.UnitKind {
+	case "", "second", "character", "image", "page", "request":
+	default:
+		p.add(field+".unit_kind", "must be second, character, image, page or request, got %q", pr.UnitKind)
 	}
 }
 
@@ -476,7 +521,7 @@ func (s *OperationSpec) validate(p *problems) {
 	if !ValidName(s.Group) {
 		p.add("group", "must be a group name, got %q", s.Group)
 	}
-	if !knownType(s.Type) {
+	if !KnownType(s.Type) {
 		p.add("type", "unknown type %q", s.Type)
 	}
 	s.Settings.validate(p, "settings")
@@ -520,8 +565,8 @@ func (s *OverrideSpec) validate(p *problems) {
 
 func (s *SettingsSpec) validate(p *problems) {
 	s.Defaults.validate(p, "defaults")
-	if s.ChangeWebhookURL != "" && !validHTTPURL(s.ChangeWebhookURL) {
-		p.add("change_webhook_url", "must be an http or https URL, got %q", s.ChangeWebhookURL)
+	if s.ChangeWebhookURL != "" && !validOutboundURL(s.ChangeWebhookURL) {
+		p.add("change_webhook_url", "must be an http or https URL with no user info, query or fragment, got %q", s.ChangeWebhookURL)
 	}
 	if s.WebhookSecretRef != "" && !ValidName(s.WebhookSecretRef) {
 		p.add("webhook_secret_ref", "must be a secret name, got %q", s.WebhookSecretRef)
@@ -545,6 +590,13 @@ func (s *Settings) validate(p *problems, field string) {
 	if s.Model != "" && !ValidName(s.Model) {
 		p.add(field+".model", "must be a model name, got %q", s.Model)
 	}
+	for i, v := range s.Vendors {
+		if !ValidName(v) {
+			p.add(fmt.Sprintf("%s.vendors[%d]", field, i), "must be a vendor name, got %q", v)
+		} else if slices.Contains(s.Vendors[:i], v) {
+			p.add(fmt.Sprintf("%s.vendors[%d]", field, i), "vendor %s is listed twice", v)
+		}
+	}
 	if s.Thinking != ThinkingUnset && !onLadder(s.Thinking) {
 		p.add(field+".thinking", "unknown thinking level %q", s.Thinking)
 	}
@@ -562,7 +614,8 @@ func (s *Settings) validate(p *problems, field string) {
 	}
 }
 
-func knownType(t OperationType) bool {
+// KnownType reports whether t is one of the operation types.
+func KnownType(t OperationType) bool {
 	switch t {
 	case TypeChat, TypeEmbedding, TypeRerank, TypeTranscription, TypeSpeech,
 		TypeImage, TypeVideo, TypeOCR, TypeEvaluation, TypeExternal:
@@ -584,9 +637,106 @@ func sortedKeys[K ~string, V any](m map[K]V) []K {
 	return keys
 }
 
-func validHTTPURL(s string) bool {
+// validOutboundURL reports whether s is an http or https URL bobr may send
+// requests to: no user info, no query and no fragment. "?" and "#" are looked
+// for in the raw string, because url.Parse drops an empty query or fragment,
+// and a trailing "#" would cancel the path an adapter appends.
+func validOutboundURL(s string) bool {
 	u, err := url.Parse(s)
-	return err == nil && (u.Scheme == "http" || u.Scheme == "https") && u.Host != ""
+	return err == nil && (u.Scheme == "http" || u.Scheme == "https") && u.Host != "" &&
+		u.User == nil && !strings.ContainsAny(s, "?#")
+}
+
+// Errorf returns an error whose text is the formatted message and which
+// errors.Is finds as kind: Errorf(ErrInvalid, "model %s has no route", name).
+// The text is safe to show a caller, so it must never hold a key or request text.
+func Errorf(kind error, format string, args ...any) error {
+	return &kindError{kind: kind, msg: fmt.Sprintf(format, args...)}
+}
+
+type kindError struct {
+	kind error
+	msg  string
+}
+
+func (e *kindError) Error() string { return e.msg }
+func (e *kindError) Unwrap() error { return e.kind }
+
+// EffectiveRoute returns the route a call runs on. With no vendors it is the
+// model's route. With vendors (Settings.Vendors) it is those vendors in that
+// order, one per tier, each the model's own RouteVendor for that name (the
+// first in route order), so its vendor model, limits, price, on rules and
+// capabilities carry over. A name the model's route does not have is an error
+// wrapping ErrInvalid. The result shares nothing a caller may write to with route.
+func EffectiveRoute(model string, route []Tier, vendors []string) ([]Tier, error) {
+	if len(vendors) == 0 {
+		return route, nil
+	}
+	out := make([]Tier, 0, len(vendors))
+next:
+	for _, name := range vendors {
+		for _, tier := range route {
+			for _, rv := range tier.Vendors {
+				if rv.Vendor == name {
+					out = append(out, Tier{Vendors: []RouteVendor{rv}})
+					continue next
+				}
+			}
+		}
+		return nil, Errorf(ErrInvalid, "vendors names %s, which is not in the route of model %s", name, model)
+	}
+	return out, nil
+}
+
+// NeedsAdmin reports whether a registry write needs the admin role, whatever
+// the route's own role: every vendor, settings, key or secret write, and any
+// write that changes an operation's sensitive flag or a capture setting at any
+// level (a group's, an operation's, a variant's, an override's). before and
+// after are the object's spec before and after the write; null or empty means
+// the object does not exist on that side. A spec that does not decode needs admin.
+func NeedsAdmin(kind Kind, before, after json.RawMessage) bool {
+	if kind != KindModel && kind != KindGroup && kind != KindOperation && kind != KindOverride {
+		return true
+	}
+	b, okB := captureView(before)
+	a, okA := captureView(after)
+	return !okB || !okA || b != a
+}
+
+// captureView is the part of a spec that says what may be stored: the
+// sensitive flag and every capture setting, as one comparable string. A spec
+// that is null or empty has the view of one that sets none of them.
+func captureView(spec json.RawMessage) (string, bool) {
+	// Anonymous on purpose: only the shared JSON types of this package are named.
+	var v struct {
+		Sensitive bool `json:"sensitive"`
+		Settings  struct {
+			Capture *bool `json:"capture"`
+		} `json:"settings"`
+		Variants []struct {
+			Name     string `json:"name"`
+			Settings struct {
+				Capture *bool `json:"capture"`
+			} `json:"settings"`
+		} `json:"variants"`
+	}
+	if t := bytes.TrimSpace(spec); len(t) > 0 && json.Unmarshal(t, &v) != nil {
+		return "", false
+	}
+	show := func(c *bool) string {
+		if c == nil {
+			return "-"
+		}
+		return strconv.FormatBool(*c)
+	}
+	view := []string{strconv.FormatBool(v.Sensitive), show(v.Settings.Capture)}
+	for _, vr := range v.Variants {
+		if vr.Settings.Capture != nil {
+			view = append(view, vr.Name+"="+show(vr.Settings.Capture))
+		}
+	}
+	slices.Sort(view[2:])
+	return strings.Join(view, "\x00"), true
 }
 
 // validHeaderName reports whether s is an HTTP header name (an RFC 9110 token).

@@ -10,8 +10,8 @@ import (
 	"github.com/Ken-Technology/bobr/internal/core"
 )
 
-// Router sends to the first vendor of the first tier only: no fallback, no
-// retries. It ignores RouteHints.
+// Router sends to the first vendor of the first tier of the effective route
+// (res.Model.Route) only: no fallback, no retries. It ignores RouteHints.
 type Router struct{ Gate core.Gate }
 
 var _ core.Router = Router{}
@@ -19,19 +19,16 @@ var _ core.Router = Router{}
 // Do asks the gate, then sends once, in the order the core.Router contract gives.
 func (r Router) Do(ctx context.Context, snap *core.Snapshot, res *core.Resolved, h core.RouteHints, send core.Send, onAttempt func(core.Attempt)) error {
 	if len(res.Model.Route) == 0 || len(res.Model.Route[0].Vendors) == 0 {
-		return wrapf(core.ErrInvalid, "model %s has no route", res.ModelName)
+		return core.Errorf(core.ErrInvalid, "model %s has no route", res.ModelName)
 	}
 	t, err := TargetFor(snap, res.ModelName, 0, res.Model.Route[0].Vendors[0])
 	if err != nil {
 		return err
 	}
-	done := func(core.Usage, *core.VendorError) {}
-	if r.Gate != nil {
-		var refused *core.VendorError
-		if done, refused = r.Gate.Allow(t); refused != nil {
-			onAttempt(core.Attempt{Target: t, Err: refused})
-			return refused
-		}
+	done, refused := r.Gate.Allow(t)
+	if refused != nil {
+		onAttempt(core.Attempt{Target: t, Err: refused})
+		return refused
 	}
 	att := send(ctx, t)
 	done(att.Usage, att.Err)
@@ -48,7 +45,7 @@ func (r Router) Do(ctx context.Context, snap *core.Snapshot, res *core.Resolved,
 func TargetFor(snap *core.Snapshot, modelName string, tier int, rv core.RouteVendor) (core.Target, error) {
 	v, ok := snap.Vendors[rv.Vendor]
 	if !ok {
-		return core.Target{}, wrapf(core.ErrInvalid, "model %s routes to vendor %s, which is not registered", modelName, rv.Vendor)
+		return core.Target{}, core.Errorf(core.ErrInvalid, "model %s routes to vendor %s, which is not registered", modelName, rv.Vendor)
 	}
 	vm := rv.VendorModel
 	if vm == "" {

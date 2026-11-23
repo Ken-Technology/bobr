@@ -19,14 +19,15 @@ import (
 
 // callColumns is the column list of every ledger query, in the order of callArgs and scanCall.
 const callColumns = `id, call_id, attempt, project, started_at, operation, grp, variant, type, model, model_version,
-	vendor, vendor_model, status, error_kind, error_message, http_status, fell_back, stream,
-	input_tokens, cache_read_tokens, cache_write_tokens, reasoning_tokens, output_tokens, units,
+	vendor, vendor_model, status, error_kind, error_message, http_status, finish_reason, tier, fell_back, stream,
+	input_tokens, cache_read_tokens, cache_write_tokens, cache_write_long_tokens, reasoning_tokens, output_tokens, units, usage_raw,
 	vendor_cost_usd, cost_usd, cost_source, latency_ms, ttft_ms, cache_status, thinking_asked, thinking_sent,
 	prompt_name, prompt_version, tenant, entity, unit_key, config_hash, trusted, source, external_id, sensitive, has_capture`
 
 const insertCall = `INSERT INTO calls (` + callColumns + `) VALUES (
 	$1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22,
-	$23, $24, $25, $26, $27, $28, $29, $30, $31, $32, $33, $34, $35, $36, $37, $38, $39, $40, $41, $42, $43, $44)
+	$23, $24, $25, $26, $27, $28, $29, $30, $31, $32, $33, $34, $35, $36, $37, $38, $39, $40, $41, $42, $43, $44,
+	$45, $46, $47, $48)
 	ON CONFLICT DO NOTHING`
 
 func callArgs(r core.CallRow) []any {
@@ -38,9 +39,13 @@ func callArgs(r core.CallRow) []any {
 		externalID = r.ExternalID
 	}
 	u := r.Usage
+	var usageRaw any // SQL NULL unless the vendor's usage object was kept
+	if len(u.Raw) > 0 {
+		usageRaw = []byte(u.Raw)
+	}
 	return []any{r.ID, r.CallID, r.Attempt, r.Project, r.StartedAt, r.Operation, r.Group, r.Variant, string(r.Type), r.Model, r.ModelVersion,
-		r.Vendor, r.VendorModel, r.Status, string(r.ErrorKind), r.ErrorMessage, r.HTTPStatus, r.FellBack, r.Stream,
-		u.InputTokens, u.CacheReadTokens, u.CacheWriteTokens, u.ReasoningTokens, u.OutputTokens, u.Units,
+		r.Vendor, r.VendorModel, r.Status, string(r.ErrorKind), r.ErrorMessage, r.HTTPStatus, r.FinishReason, r.Tier, r.FellBack, r.Stream,
+		u.InputTokens, u.CacheReadTokens, u.CacheWriteTokens, u.CacheWriteLongTokens, u.ReasoningTokens, u.OutputTokens, u.Units, usageRaw,
 		vendorCost, r.CostUSD, string(r.CostSource), r.LatencyMS, r.TTFTMS, r.CacheStatus, string(r.ThinkingAsked), string(r.ThinkingSent),
 		r.PromptName, r.PromptVersion, r.Tenant, r.Entity, r.UnitKey, r.ConfigHash, r.Trusted, r.Source, externalID, r.Sensitive, r.HasCapture}
 }
@@ -49,15 +54,19 @@ func scanCall(row pgx.Row) (core.CallRow, error) {
 	var r core.CallRow
 	var typ, errorKind, costSource, asked, sent string
 	var externalID *string
+	var usageRaw []byte
 	u := &r.Usage
 	err := row.Scan(&r.ID, &r.CallID, &r.Attempt, &r.Project, &r.StartedAt, &r.Operation, &r.Group, &r.Variant, &typ, &r.Model, &r.ModelVersion,
-		&r.Vendor, &r.VendorModel, &r.Status, &errorKind, &r.ErrorMessage, &r.HTTPStatus, &r.FellBack, &r.Stream,
-		&u.InputTokens, &u.CacheReadTokens, &u.CacheWriteTokens, &u.ReasoningTokens, &u.OutputTokens, &u.Units,
+		&r.Vendor, &r.VendorModel, &r.Status, &errorKind, &r.ErrorMessage, &r.HTTPStatus, &r.FinishReason, &r.Tier, &r.FellBack, &r.Stream,
+		&u.InputTokens, &u.CacheReadTokens, &u.CacheWriteTokens, &u.CacheWriteLongTokens, &u.ReasoningTokens, &u.OutputTokens, &u.Units, &usageRaw,
 		&u.VendorCostUSD, &r.CostUSD, &costSource, &r.LatencyMS, &r.TTFTMS, &r.CacheStatus, &asked, &sent,
 		&r.PromptName, &r.PromptVersion, &r.Tenant, &r.Entity, &r.UnitKey, &r.ConfigHash, &r.Trusted, &r.Source, &externalID, &r.Sensitive, &r.HasCapture)
 	r.Type, r.ErrorKind, r.CostSource = core.OperationType(typ), core.ErrorKind(errorKind), core.CostSource(costSource)
 	r.ThinkingAsked, r.ThinkingSent = core.ThinkingLevel(asked), core.ThinkingLevel(sent)
 	r.StartedAt = r.StartedAt.UTC()
+	if len(usageRaw) > 0 {
+		u.Raw = usageRaw
+	}
 	if externalID != nil {
 		r.ExternalID = *externalID
 	}
@@ -97,7 +106,7 @@ func (s *PG) InsertCalls(ctx context.Context, rows []core.CallRow) (int64, error
 // GetCall returns the row whose id is id. A call id finds the call's first attempt.
 func (s *PG) GetCall(ctx context.Context, project, id string) (*core.CallRow, error) {
 	if !isUUID(id) {
-		return nil, wrapf(core.ErrNotFound, "call %s not found", id)
+		return nil, core.Errorf(core.ErrNotFound, "call %s not found", id)
 	}
 	r, err := scanCall(s.pool.QueryRow(ctx, `SELECT `+callColumns+` FROM calls WHERE project = $1 AND id = $2`, project, id))
 	if err != nil {
@@ -128,6 +137,9 @@ func (s *PG) ListCalls(ctx context.Context, project string, f core.CallFilter) (
 		if eq.v != "" {
 			cond(eq.col+" = $%d", eq.v)
 		}
+	}
+	if f.Tier != nil {
+		cond("tier = $%d", *f.Tier)
 	}
 	if !f.Since.IsZero() {
 		cond("started_at >= $%d", f.Since)
@@ -164,7 +176,7 @@ func (s *PG) ListCalls(ctx context.Context, project string, f core.CallFilter) (
 
 // decodeCursor reads a cursor ListCalls returned: base64url of "<started_at RFC 3339 with nanoseconds>|<id>".
 func decodeCursor(c string) (time.Time, string, error) {
-	bad := wrapf(core.ErrInvalid, "the cursor is not one this server returned")
+	bad := core.Errorf(core.ErrInvalid, "the cursor is not one this server returned")
 	b, err := base64.RawURLEncoding.DecodeString(c)
 	if err != nil {
 		return time.Time{}, "", bad

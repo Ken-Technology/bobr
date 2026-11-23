@@ -160,11 +160,11 @@ func (s *PG) CreateProject(ctx context.Context, name string, admin core.APIKey, 
 	case !core.ValidName(name):
 		return nil, invalidName("project", name)
 	case admin.Name == "":
-		return nil, wrapf(core.ErrInvalid, "the admin key needs a name")
+		return nil, core.Errorf(core.ErrInvalid, "the admin key needs a name")
 	case admin.Role != core.RoleAdmin:
-		return nil, wrapf(core.ErrInvalid, "a project's first key must have role admin, not %q", admin.Role)
+		return nil, core.Errorf(core.ErrInvalid, "a project's first key must have role admin, not %q", admin.Role)
 	case admin.Project != name:
-		return nil, wrapf(core.ErrInvalid, "the admin key belongs to project %q, not %q", admin.Project, name)
+		return nil, core.Errorf(core.ErrInvalid, "the admin key belongs to project %q, not %q", admin.Project, name)
 	}
 	var ch *core.Change
 	// writeTx takes the new project's change lock first and this bootstrap lock
@@ -180,7 +180,7 @@ func (s *PG) CreateProject(ctx context.Context, name string, admin core.APIKey, 
 				return err
 			}
 			if exists {
-				return wrapf(core.ErrExists, "a project already exists")
+				return core.Errorf(core.ErrExists, "a project already exists")
 			}
 		}
 		if _, err := tx.Exec(ctx, "INSERT INTO projects (name) VALUES ($1)", name); err != nil {
@@ -280,22 +280,8 @@ func jsonArg(b []byte) any {
 	return b
 }
 
-// coreError wraps a core error with a message that is safe to show a caller.
-type coreError struct {
-	kind error
-	msg  string
-}
-
-func (e *coreError) Error() string { return e.msg }
-func (e *coreError) Unwrap() error { return e.kind }
-
-// wrapf returns an error that errors.Is finds as kind, with the formatted message as its text.
-func wrapf(kind error, format string, args ...any) error {
-	return &coreError{kind: kind, msg: fmt.Sprintf(format, args...)}
-}
-
 func invalidName(what, name string) error {
-	return wrapf(core.ErrInvalid, "%s name %q must be 1-128 characters of a-z, 0-9, '.', '_' and '-', starting with a letter or digit", what, name)
+	return core.Errorf(core.ErrInvalid, "%s name %q must be 1-128 characters of a-z, 0-9, '.', '_' and '-', starting with a letter or digit", what, name)
 }
 
 // pgError maps a database error to a core error: no row is ErrNotFound with
@@ -309,14 +295,14 @@ func pgError(err error, notFound, exists string) error {
 		if notFound == "" {
 			notFound = "not found"
 		}
-		return wrapf(core.ErrNotFound, "%s", notFound)
+		return core.Errorf(core.ErrNotFound, "%s", notFound)
 	case errors.As(err, &pgErr) && pgErr.Code == "23503":
-		return wrapf(core.ErrNotFound, "the project does not exist")
+		return core.Errorf(core.ErrNotFound, "the project does not exist")
 	case errors.As(err, &pgErr) && pgErr.Code == "23505":
 		if exists == "" {
 			exists = "already exists"
 		}
-		return wrapf(core.ErrExists, "%s", exists)
+		return core.Errorf(core.ErrExists, "%s", exists)
 	}
 	return err
 }

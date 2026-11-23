@@ -49,13 +49,19 @@ func secretJSON(name string) []byte {
 func checkAudit(a core.Audit) error {
 	switch {
 	case a.Reason == "":
-		return wrapf(core.ErrInvalid, "a write needs a reason")
+		return core.Errorf(core.ErrInvalid, "a write needs a reason")
 	case a.Actor == "":
-		return wrapf(core.ErrInvalid, "a write needs an actor")
-	case a.ActorKind != "key" && a.ActorKind != "user":
-		return wrapf(core.ErrInvalid, "actor kind must be key or user, not %q", a.ActorKind)
+		return core.Errorf(core.ErrInvalid, "a write needs an actor")
+	case !validActorKind(a.ActorKind):
+		return core.Errorf(core.ErrInvalid, "actor kind must be key, user or system, not %q", a.ActorKind)
 	}
 	return nil
+}
+
+// validActorKind reports whether k may make a write: a key, a signed-in user, or bobr itself ("system").
+// "bootstrap" is written only by CreateProject.
+func validActorKind(k string) bool {
+	return k == "key" || k == "user" || k == "system"
 }
 
 func validRole(r core.Role4Key) bool {
@@ -93,10 +99,10 @@ func (s *PG) CreateKey(ctx context.Context, key core.APIKey, sha256Hex string, a
 		return nil, err
 	}
 	if key.Name == "" {
-		return nil, wrapf(core.ErrInvalid, "a key needs a name")
+		return nil, core.Errorf(core.ErrInvalid, "a key needs a name")
 	}
 	if !validRole(key.Role) {
-		return nil, wrapf(core.ErrInvalid, "role must be call, read, change or admin, not %q", key.Role)
+		return nil, core.Errorf(core.ErrInvalid, "role must be call, read, change or admin, not %q", key.Role)
 	}
 	var ch *core.Change
 	err := s.writeTx(ctx, []string{key.Project}, func(tx pgx.Tx) error {

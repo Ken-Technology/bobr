@@ -7,6 +7,7 @@ package registry
 import (
 	"context"
 	"log/slog"
+	"maps"
 	"sync"
 	"time"
 
@@ -16,6 +17,9 @@ import (
 // Memory holds one snapshot per project. It loads a project the first time it
 // is asked for it, and Run reloads every project whose last change id moved,
 // so a change any process makes is served within a few poll intervals.
+//
+// It also holds every live API key, indexed by the key's SHA-256, so the key
+// check reads no database once every project is loaded.
 type Memory struct {
 	st    core.Store
 	every time.Duration
@@ -23,7 +27,9 @@ type Memory struct {
 
 	mu    sync.RWMutex
 	snaps map[string]*core.Snapshot
-	first map[string]*firstLoad // the first load of each project not held yet, while it runs
+	keys  map[string]core.APIKey // the keys of every held snapshot, by SHA-256; rebuilt on each load
+	ready bool                   // a poll has loaded every project, so keys holds every live key
+	first map[string]*firstLoad  // the first load of each project not held yet, while it runs
 }
 
 // firstLoad is one first load of a project, which every caller that asks at the same time waits for.
@@ -33,11 +39,9 @@ type firstLoad struct {
 	err  error
 }
 
-var _ core.Registry = (*Memory)(nil)
-
 // New returns a registry on st that Run polls every interval.
 func New(st core.Store, every time.Duration, log *slog.Logger) *Memory {
-	return &Memory{st: st, every: every, log: log, snaps: map[string]*core.Snapshot{}, first: map[string]*firstLoad{}}
+	return &Memory{st: st, every: every, log: log, snaps: map[string]*core.Snapshot{}, keys: map[string]core.APIKey{}, first: map[string]*firstLoad{}}
 }
 
 // Snapshot returns the held snapshot, loading the project first if it is not held yet (with a 5-second timeout).
@@ -75,14 +79,28 @@ func (m *Memory) Snapshot(project string) (*core.Snapshot, error) {
 	return f.snap, f.err
 }
 
+// Key returns the live key with this SHA-256 (lowercase hex) from memory. known
+// says whether the answer is final: it is false until a poll has loaded every
+// project, and the caller must then ask the store, because the key may belong
+// to a project not loaded yet. A key written by another process is found, and
+// a revoked one forgotten, within the poll interval; the process that made the
+// write calls Refresh and sees it at once.
+func (m *Memory) Key(sha256Hex string) (key core.APIKey, found, known bool) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	key, found = m.keys[sha256Hex]
+	return key, found, found || m.ready
+}
+
 // Refresh reloads one project now.
 func (m *Memory) Refresh(ctx context.Context, project string) error {
 	_, err := m.load(ctx, project)
 	return err
 }
 
-// Run polls every interval until ctx is done.
+// Run polls at once, then every interval, until ctx is done.
 func (m *Memory) Run(ctx context.Context) {
+	m.poll(ctx)
 	t := time.NewTicker(m.every)
 	defer t.Stop()
 	for {
@@ -108,20 +126,30 @@ func (m *Memory) poll(ctx context.Context) {
 		}
 		return
 	}
+	all := true
 	for _, p := range projects {
 		last, err := m.st.LastChangeID(pctx, p)
 		if err != nil {
 			if ctx.Err() == nil {
 				m.log.Warn("registry: last change id", "project", p, "err", err)
 			}
+			all = all && m.held(p) != nil
 			continue
 		}
 		if snap := m.held(p); snap != nil && snap.LastChangeID == last {
 			continue
 		}
-		if _, err := m.load(pctx, p); err != nil && ctx.Err() == nil {
-			m.log.Warn("registry: reload failed; serving the snapshot held", "project", p, "err", err)
+		if _, err := m.load(pctx, p); err != nil {
+			if ctx.Err() == nil {
+				m.log.Warn("registry: reload failed; serving the snapshot held", "project", p, "err", err)
+			}
+			all = all && m.held(p) != nil
 		}
+	}
+	if all {
+		m.mu.Lock()
+		m.ready = true
+		m.mu.Unlock()
 	}
 }
 
@@ -144,5 +172,14 @@ func (m *Memory) load(ctx context.Context, project string) (*core.Snapshot, erro
 		return cur, nil
 	}
 	m.snaps[project] = snap
+	// A new map each time: readers hold the lock only for one lookup.
+	keys := make(map[string]core.APIKey, len(m.keys)+len(snap.Keys))
+	for hash, k := range m.keys {
+		if k.Project != project {
+			keys[hash] = k
+		}
+	}
+	maps.Copy(keys, snap.Keys)
+	m.keys = keys
 	return snap, nil
 }
