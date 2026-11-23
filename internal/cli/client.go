@@ -43,9 +43,12 @@ func configPath(getenv func(string) string) string {
 	return filepath.Join(home, ".config", "bobr", "config.json")
 }
 
-// connection reads BOBR_URL and BOBR_KEY, and fills whatever is unset from the config file.
+// connection reads BOBR_URL and BOBR_KEY, and fills whatever is unset from the
+// config file. The saved key goes only to the saved URL: it is used when the URL
+// also comes from the file, or BOBR_URL equals the file's URL. A BOBR_URL to
+// another server needs BOBR_KEY, and connection says so.
 func connection(getenv func(string) string) (conn, error) {
-	c := conn{url: strings.TrimSpace(getenv("BOBR_URL")), key: strings.TrimSpace(getenv("BOBR_KEY"))}
+	c := conn{url: trimURL(getenv("BOBR_URL")), key: strings.TrimSpace(getenv("BOBR_KEY"))}
 	if path := configPath(getenv); path != "" && (c.url == "" || c.key == "") {
 		raw, err := os.ReadFile(path)
 		switch {
@@ -57,20 +60,27 @@ func connection(getenv func(string) string) (conn, error) {
 			if err := json.Unmarshal(raw, &f); err != nil {
 				return conn{}, fmt.Errorf("%s: %v", path, err)
 			}
-			if c.url == "" {
-				c.url = f.URL
-			}
-			if c.key == "" {
+			saved := trimURL(f.URL)
+			if c.key == "" && f.Key != "" {
+				if c.url != "" && c.url != saved {
+					return conn{}, fmt.Errorf("BOBR_URL is %s, but the key in %s was saved for %s; "+
+						"set BOBR_KEY to a key for %s, so the saved key is not sent to another server", c.url, path, saved, c.url)
+				}
 				c.key = f.Key
+			}
+			if c.url == "" {
+				c.url = saved
 			}
 		}
 	}
 	if c.url == "" {
 		c.url = defaultURL
 	}
-	c.url = strings.TrimRight(c.url, "/")
 	return c, nil
 }
+
+// trimURL drops spaces and trailing slashes, so two spellings of one URL compare equal.
+func trimURL(u string) string { return strings.TrimRight(strings.TrimSpace(u), "/") }
 
 var client = &http.Client{Timeout: 60 * time.Second}
 

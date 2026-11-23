@@ -12,7 +12,6 @@ import (
 	"io"
 	"os"
 	"path/filepath"
-	"strings"
 
 	"github.com/Ken-Technology/bobr/internal/catalog"
 )
@@ -61,8 +60,9 @@ func runInit(ctx context.Context, env Env, args []string) int {
 	}
 	c, err := connection(env.Getenv)
 	if err != nil {
-		// Only an existing config file fails to read, and --force replaces it.
-		c = conn{url: strings.TrimRight(strings.TrimSpace(env.Getenv("BOBR_URL")), "/")}
+		// An existing config file that fails to read, or whose key is for
+		// another URL: init sends no key, and --force replaces the file.
+		c = conn{url: trimURL(env.Getenv("BOBR_URL"))}
 	}
 	if c.url == "" {
 		c.url = defaultURL

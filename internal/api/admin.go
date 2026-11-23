@@ -5,6 +5,7 @@ package api
 
 import (
 	"context"
+	"crypto/sha256"
 	"crypto/subtle"
 	"errors"
 	"net/http"
@@ -43,7 +44,9 @@ func (a *API) status(w http.ResponseWriter, r *http.Request) {
 func (a *API) createProject(w http.ResponseWriter, r *http.Request) {
 	withToken := false
 	if a.p.BootstrapToken != "" {
-		withToken = subtle.ConstantTimeCompare([]byte(bearer(r)), []byte(a.p.BootstrapToken)) == 1
+		// Digests of both sides have one length, so the compare does not leak the token's length.
+		got, want := sha256.Sum256([]byte(bearer(r))), sha256.Sum256([]byte(a.p.BootstrapToken))
+		withToken = subtle.ConstantTimeCompare(got[:], want[:]) == 1
 		if !withToken {
 			writeError(w, FormatAdmin, http.StatusUnauthorized, "unauthorized", "creating a project needs the bootstrap token")
 			return

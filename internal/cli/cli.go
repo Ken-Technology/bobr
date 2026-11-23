@@ -74,7 +74,9 @@ func usage(w io.Writer) {
 	b.WriteString(`
 Every command takes --json. Run "bobr <command> --help" for its flags.
 The CLI reaches bobr at BOBR_URL (default http://localhost:8080) with the key in
-BOBR_KEY; whatever is unset comes from $HOME/.config/bobr/config.json.
+BOBR_KEY; whatever is unset comes from $HOME/.config/bobr/config.json. The saved
+key is sent only to the saved URL: with BOBR_URL set to another server, set
+BOBR_KEY too.
 `)
 	fmt.Fprint(w, b.String())
 }

@@ -9,9 +9,12 @@ import (
 	"encoding/json"
 	"errors"
 	"net"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/Ken-Technology/bobr/internal/api"
@@ -105,6 +108,35 @@ func TestConnection(t *testing.T) {
 	_, stderr, code = run(map[string]string{"HOME": home, "BOBR_KEY": "bobr_wrong"}, "", "status")
 	if code != 1 || !strings.Contains(stderr, "invalid API key") {
 		t.Fatalf("status with a wrong BOBR_KEY: exit %d, %q", code, stderr)
+	}
+	// BOBR_URL equal to the file's URL takes the file's key.
+	stdout, stderr, code = run(map[string]string{"HOME": home, "BOBR_URL": srv.URL + "/"}, "", "status")
+	if code != 0 || !strings.Contains(stdout, "ready: true") {
+		t.Fatalf("status with BOBR_URL equal to the file's: exit %d, %q %q", code, stdout, stderr)
+	}
+
+	// The saved key never goes to another server: BOBR_URL to it needs BOBR_KEY.
+	var mu sync.Mutex
+	var sent []string
+	other := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		sent = append(sent, r.Header.Get("Authorization"))
+		mu.Unlock()
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"ready":true,"project":"other"}`))
+	}))
+	defer other.Close()
+	_, stderr, code = run(map[string]string{"HOME": home, "BOBR_URL": other.URL}, "", "status")
+	if code != 1 || !strings.Contains(stderr, "set BOBR_KEY") || strings.Contains(stderr, srv.AdminKey) {
+		t.Fatalf("status with BOBR_URL to another server: exit %d, %q", code, stderr)
+	}
+	if _, _, code = run(map[string]string{"HOME": home, "BOBR_URL": other.URL, "BOBR_KEY": "bobr_other"}, "", "status"); code != 0 {
+		t.Fatalf("status with BOBR_URL and BOBR_KEY for another server: exit %d", code)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if len(sent) != 1 || sent[0] != "Bearer bobr_other" {
+		t.Fatalf("the other server got Authorization %q, want only BOBR_KEY's", sent)
 	}
 
 	// Nothing listens: exit 1.

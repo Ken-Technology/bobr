@@ -12,7 +12,7 @@ import (
 func init() {
 	register(Command{
 		Path:    []string{"status"},
-		Summary: "Show whether bobr serves your project, and its last change",
+		Summary: "Show whether bobr serves your project, and its last change. Liveness probes use GET /healthz, which does not read the database",
 		Build: func(v Values) (Request, error) {
 			return Request{Method: "GET", Path: "/admin/v1/status"}, nil
 		},
