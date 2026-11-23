@@ -20,7 +20,9 @@ jobs:
     runs-on: ${{ fromJSON(vars.BOBR_CI_RUNNER || '"ubuntu-latest"') }}
     timeout-minutes: 20
     env:
-      # Set the repo variable BOBR_TEST_PG_PORT when 54329 is taken on the runner.
+      # The port make test-db creates bobr-test-pg on. Set the repo variable
+      # BOBR_TEST_PG_PORT when 54329 is taken on the runner; an existing
+      # container keeps its port, and make test reads it with docker port.
       BOBR_TEST_PG_PORT: ${{ vars.BOBR_TEST_PG_PORT || '54329' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

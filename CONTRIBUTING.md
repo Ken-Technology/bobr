@@ -28,9 +28,9 @@ It exports nothing. Tests read `BOBR_TEST_DATABASE_URL`, defaulting to:
 postgres://postgres:bobr@127.0.0.1:54329/postgres?sslmode=disable
 ```
 
-Each test run creates its own throwaway database on that server and drops it at the end, so parallel runs do not collide. Do not remove the container on a machine others share.
+`make test` sets `BOBR_TEST_DATABASE_URL` for you, unless you set it yourself: when `bobr-test-pg` exists, it reads the host port the container publishes with `docker port bobr-test-pg 5432/tcp` and uses that, so a container created on another port just works. `BOBR_TEST_PG_PORT` (default 54329) only picks the port when `make test-db` creates the container, for example `make test-db BOBR_TEST_PG_PORT=54339` when 54329 is taken. In CI, the repo variable `BOBR_TEST_PG_PORT` does the same.
 
-If port 54329 is taken on your machine, pick another and pass it to both targets, for example `make test-db test BOBR_TEST_PG_PORT=54339`; `make test` then sets `BOBR_TEST_DATABASE_URL` to match. When `bobr-test-pg` already exists on another port, `make test-db` says which one. In CI, the repo variable `BOBR_TEST_PG_PORT` does the same.
+Each test run creates its own throwaway database on that server and drops it at the end, so parallel runs do not collide. Do not remove the container on a machine others share.
 
 For local development outside tests, `deploy/compose.yaml` runs a Postgres 17 for `bobr serve`.
 
