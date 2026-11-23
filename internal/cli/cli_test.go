@@ -1,0 +1,225 @@
+// Copyright 2026 The bobr Authors
+// SPDX-License-Identifier: Apache-2.0
+
+package cli_test
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"net"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/Ken-Technology/bobr/internal/api"
+	"github.com/Ken-Technology/bobr/internal/cli"
+	"github.com/Ken-Technology/bobr/internal/core"
+	"github.com/Ken-Technology/bobr/internal/server/servertest"
+)
+
+// run runs bobr with the given environment and stdin.
+func run(env map[string]string, stdin string, args ...string) (stdout, stderr string, code int) {
+	var out, errOut bytes.Buffer
+	code = cli.Main(context.Background(), cli.Env{
+		Args:    args,
+		Getenv:  func(k string) string { return env[k] },
+		Stdin:   strings.NewReader(stdin),
+		Stdout:  &out,
+		Stderr:  &errOut,
+		Version: "1.2.3",
+	})
+	return out.String(), errOut.String(), code
+}
+
+func TestUsageAndLocalCommands(t *testing.T) {
+	env := map[string]string{"HOME": t.TempDir()}
+	for _, c := range []struct {
+		args       []string
+		code       int
+		stdout     string // a substring stdout must hold; "" means stdout must be empty
+		stderrHint string
+	}{
+		{nil, 2, "", "Usage: bobr"},
+		{[]string{"nope"}, 2, "", `unknown command "nope"`},
+		{[]string{"vendor"}, 2, "", "unknown command"},
+		{[]string{"help"}, 0, "vendor key set <vendor>", ""},
+		{[]string{"version"}, 0, "bobr 1.2.3", ""},
+		{[]string{"version", "--json"}, 0, `"version": "1.2.3"`, ""},
+		{[]string{"version", "extra"}, 2, "", "Usage: bobr version"},
+		{[]string{"vendor", "add", "--help"}, 0, "--base-url string", ""},
+		{[]string{"vendor", "add", "fake-a"}, 2, "", "--adapter is required"},
+		{[]string{"vendor", "add", "fake-a", "--adapter", "openai", "--base-url", "x", "extra"}, 2, "", "unexpected"},
+		{[]string{"vendor", "add", "fake-a", "--nope"}, 2, "", "nope"},
+		{[]string{"group", "add", "support", "--max-tokens", "many"}, 2, "", "max-tokens"},
+		{[]string{"op", "show"}, 2, "", "<name> is required"},
+		{[]string{"init"}, 2, "", "--project is required"},
+		{[]string{"serve", "now"}, 2, "", "unexpected"},
+		{[]string{"serve"}, 2, "", "BOBR_DATABASE_URL is required"},
+	} {
+		stdout, stderr, code := run(env, "", c.args...)
+		if code != c.code {
+			t.Errorf("bobr %q: exit %d, want %d\nstderr: %s", c.args, code, c.code, stderr)
+		}
+		if c.stdout == "" && stdout != "" || !strings.Contains(stdout, c.stdout) {
+			t.Errorf("bobr %q: stdout %q, want %q", c.args, stdout, c.stdout)
+		}
+		if !strings.Contains(stderr, c.stderrHint) {
+			t.Errorf("bobr %q: stderr %q, want %q", c.args, stderr, c.stderrHint)
+		}
+	}
+}
+
+func TestConnection(t *testing.T) {
+	srv := servertest.Start(t)
+
+	// No key and no config file: the server refuses.
+	env := map[string]string{"BOBR_URL": srv.URL, "HOME": t.TempDir()}
+	_, stderr, code := run(env, "", "status")
+	if code != 1 || !strings.HasPrefix(stderr, "error: unauthorized: missing API key") {
+		t.Fatalf("status with no key: exit %d, %q", code, stderr)
+	}
+	stdout, _, code := run(env, "", "status", "--json")
+	if code != 1 || !strings.Contains(stdout, `"unauthorized"`) {
+		t.Fatalf("status --json with no key: exit %d, %q", code, stdout)
+	}
+
+	// The config file fills what the environment leaves unset.
+	home := t.TempDir()
+	path := filepath.Join(home, ".config", "bobr", "config.json")
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	raw, _ := json.Marshal(map[string]string{"url": srv.URL, "key": srv.AdminKey})
+	if err := os.WriteFile(path, raw, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	stdout, stderr, code = run(map[string]string{"HOME": home}, "", "status")
+	if code != 0 || !strings.Contains(stdout, "ready: true") || !strings.Contains(stdout, "project: demo") {
+		t.Fatalf("status from the config file: exit %d, %q %q", code, stdout, stderr)
+	}
+	// BOBR_KEY wins over the file.
+	_, stderr, code = run(map[string]string{"HOME": home, "BOBR_KEY": "bobr_wrong"}, "", "status")
+	if code != 1 || !strings.Contains(stderr, "invalid API key") {
+		t.Fatalf("status with a wrong BOBR_KEY: exit %d, %q", code, stderr)
+	}
+
+	// Nothing listens: exit 1.
+	ln, _ := net.Listen("tcp", "127.0.0.1:0")
+	dead := "http://" + ln.Addr().String()
+	ln.Close()
+	_, stderr, code = run(map[string]string{"BOBR_URL": dead, "BOBR_KEY": "x"}, "", "status")
+	if code != 1 || !strings.Contains(stderr, "error: cannot reach bobr at "+dead) {
+		t.Fatalf("unreachable: exit %d, %q", code, stderr)
+	}
+}
+
+func TestWrites(t *testing.T) {
+	srv := servertest.Start(t)
+	ctx := context.Background()
+
+	out := srv.MustCLI(t, "group", "add", "support", "--dry-run")
+	if !strings.Contains(out, "dry run: group support would be version 1; nothing was written") {
+		t.Fatalf("dry run output: %q", out)
+	}
+	if _, err := srv.Store.GetObject(ctx, "demo", core.KindGroup, "support"); !errors.Is(err, core.ErrNotFound) {
+		t.Fatalf("a dry run wrote the group: %v", err)
+	}
+	out = srv.MustCLI(t, "group", "add", "support", "--reason", "new team", "--on-behalf-of", "OPS-7", "--owner", "a@example.com")
+	if !strings.HasPrefix(out, "group support is now version 1 (change ") {
+		t.Fatalf("group add output: %q", out)
+	}
+	changes, _ := srv.Store.ListChanges(ctx, "demo", core.KindGroup, "support", 0, 0)
+	if len(changes) != 1 || changes[0].Reason != "new team" || changes[0].OnBehalfOf != "OPS-7" {
+		t.Fatalf("group change: %+v", changes)
+	}
+	_, stderr, code := srv.CLI(t, "group", "add", "support")
+	if code != 1 || !strings.HasPrefix(stderr, "error: conflict: ") {
+		t.Fatalf("group add twice: exit %d, %q", code, stderr)
+	}
+
+	// vendor key set reads the key from stdin; its reason defaults to the command line.
+	if _, stderr, code := run(srv.Env, "  sk-from-stdin\n", "vendor", "key", "set", "fake-a", "--value", "-"); code != 0 {
+		t.Fatalf("vendor key set: exit %d, %q", code, stderr)
+	}
+	sealed, err := srv.Store.GetSecret(ctx, "demo", "fake-a")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if plain, err := srv.Parts.Box.Open(sealed); err != nil || string(plain) != "sk-from-stdin" {
+		t.Fatalf("stored key: %q %v", plain, err)
+	}
+	changes, _ = srv.Store.ListChanges(ctx, "demo", core.KindSecret, "fake-a", 0, 0)
+	if len(changes) != 1 || changes[0].Reason != "bobr vendor key set fake-a" {
+		t.Fatalf("secret change: %+v", changes)
+	}
+
+	out = srv.MustCLI(t, "vendor", "key", "set", "fake-a", "--value", "x", "--dry-run")
+	if out != "dry run: secret fake-a would be version 2; nothing was written\n" {
+		t.Fatalf("dry run output: %q", out)
+	}
+	sealed, _ = srv.Store.GetSecret(ctx, "demo", "fake-a")
+	if plain, _ := srv.Parts.Box.Open(sealed); string(plain) != "sk-from-stdin" {
+		t.Fatalf("a dry run replaced the key with %q", plain)
+	}
+	if out = srv.MustCLI(t, "vendor", "key", "set", "fake-a", "--value", "y", "--json"); strings.TrimSpace(out) != "{}" {
+		t.Fatalf("vendor key set --json: %q", out)
+	}
+
+	// The server's validation comes back as an invalid error.
+	_, stderr, code = srv.CLI(t, "vendor", "add", "fake-c", "--adapter", "openai", "--base-url", "http://127.0.0.1:9", "--header", "Authorization=x")
+	if code != 1 || !strings.HasPrefix(stderr, "error: invalid:") || !strings.Contains(stderr, "headers") {
+		t.Fatalf("vendor add with the key header: exit %d, %q", code, stderr)
+	}
+	srv.MustCLI(t, "vendor", "add", "fake-d", "--adapter", "openai", "--base-url", "http://127.0.0.1:9", "--key-header", "api-key",
+		"--header", "X-Team=support")
+	obj, err := srv.Store.GetObject(ctx, "demo", core.KindVendor, "fake-d")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var vendor core.VendorSpec
+	if err := json.Unmarshal(obj.Spec, &vendor); err != nil || vendor.KeyHeader != "api-key" || vendor.KeyRef != "fake-d" ||
+		vendor.Headers["X-Team"] != "support" {
+		t.Fatalf("vendor fake-d: %s %v", obj.Spec, err)
+	}
+
+	// op show prints the object and its spec.
+	srv.MustCLI(t, "op", "add", "support.reply", "--group", "support", "--temperature", "0.2", "--sensitive")
+	out = srv.MustCLI(t, "op", "show", "support.reply")
+	if !strings.HasPrefix(out, "operation support.reply, version 1, updated by admin at ") || !strings.Contains(out, `"temperature": 0.2`) ||
+		!strings.Contains(out, `"sensitive": true`) {
+		t.Fatalf("op show: %q", out)
+	}
+	_, stderr, code = srv.CLI(t, "op", "show", "nope")
+	if code != 1 || !strings.HasPrefix(stderr, "error: not_found: ") {
+		t.Fatalf("op show of a missing operation: exit %d, %q", code, stderr)
+	}
+}
+
+func TestInitWithBootstrapToken(t *testing.T) {
+	srv := servertest.StartEmpty(t, func(p *api.Parts) { p.BootstrapToken = "tok" })
+	_, stderr, code := srv.CLI(t, "init", "--project", "demo")
+	if code != 1 || !strings.Contains(stderr, "error: unauthorized: creating a project needs the bootstrap token") {
+		t.Fatalf("init without the token: exit %d, %q", code, stderr)
+	}
+	if _, err := os.Stat(filepath.Join(srv.Home, ".config", "bobr", "config.json")); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("a failed init wrote the config file: %v", err)
+	}
+	srv.Env["BOBR_BOOTSTRAP_TOKEN"] = "tok"
+	out := srv.MustCLI(t, "init", "--project", "demo")
+	if !strings.HasPrefix(out, "Created project demo.\nAdmin key (shown once, saved to ") || !strings.Contains(out, "\n"+core.KeyPrefix) {
+		t.Fatalf("init output: %q", out)
+	}
+	// --force replaces the file with a second project's key.
+	out = srv.MustCLI(t, "init", "--project", "other", "--force", "--json")
+	var created struct{ Project, Key string }
+	if err := json.Unmarshal([]byte(out), &created); err != nil || created.Project != "other" {
+		t.Fatalf("init --force: %q %v", out, err)
+	}
+	raw, _ := os.ReadFile(filepath.Join(srv.Home, ".config", "bobr", "config.json"))
+	if !strings.Contains(string(raw), created.Key) {
+		t.Fatalf("config file after --force: %s", raw)
+	}
+}
