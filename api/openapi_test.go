@@ -1,0 +1,274 @@
+// Copyright 2026 The bobr Authors
+// SPDX-License-Identifier: Apache-2.0
+
+// Package api holds the OpenAPI contract, api/openapi.yaml, and its tests.
+package api
+
+import (
+	"context"
+	"fmt"
+	"os"
+	"reflect"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/getkin/kin-openapi/openapi3"
+	"gopkg.in/yaml.v3"
+
+	"github.com/Ken-Technology/bobr/internal/core"
+)
+
+// routes is the route table of the foundation: method, path and the lowest role allowed.
+var routes = []struct{ method, path, role string }{
+	{"GET", "/healthz", "none"},
+	{"GET", "/admin/v1/status", "read"},
+	{"POST", "/admin/v1/projects", "bootstrap"},
+	{"GET", "/admin/v1/objects/{kind}", "read"},
+	{"GET", "/admin/v1/objects/{kind}/{name}", "read"},
+	{"PUT", "/admin/v1/objects/{kind}/{name}", "change"},
+	{"DELETE", "/admin/v1/objects/{kind}/{name}", "change"},
+	{"GET", "/admin/v1/changes", "read"},
+	{"POST", "/admin/v1/changes/{id}/revert", "change"},
+	{"GET", "/admin/v1/export", "read"},
+	{"POST", "/admin/v1/apply", "change"},
+	{"GET", "/admin/v1/keys", "admin"},
+	{"POST", "/admin/v1/keys", "admin"},
+	{"DELETE", "/admin/v1/keys/{id}", "admin"},
+	{"PUT", "/admin/v1/secrets/{name}", "admin"},
+	{"GET", "/admin/v1/calls", "read"},
+	{"GET", "/admin/v1/calls/{id}", "read"},
+	{"GET", "/admin/v1/calls/{id}/capture", "read"},
+	{"GET", "/admin/v1/spend", "read"},
+	{"GET", "/admin/v1/resolve", "call"},
+	{"GET", "/admin/v1/me", "read"},
+	{"GET", "/auth/login", "none"},
+	{"GET", "/auth/callback", "none"},
+	{"POST", "/auth/logout", "none"},
+	{"POST", "/v1/chat/completions", "call"},
+	{"POST", "/v1/embeddings", "call"},
+	{"POST", "/v1/rerank", "call"},
+	{"GET", "/v1/models", "call"},
+	{"POST", "/v1/messages", "call"},
+	{"POST", "/v1/calls", "call"},
+	{"POST", "/v1/ledger/calls", "call"},
+	{"POST", "/admin/v1/ledger/import", "admin"},
+	{"POST", "/mcp", "tool"},
+}
+
+// coreSchemas maps each component schema named after a core struct to that struct.
+var coreSchemas = map[string]any{
+	"Object": core.Object{}, "Change": core.Change{},
+	"VendorSpec": core.VendorSpec{}, "Price": core.Price{}, "Capabilities": core.Capabilities{},
+	"Limits": core.Limits{}, "RouteVendor": core.RouteVendor{}, "Tier": core.Tier{}, "ModelSpec": core.ModelSpec{},
+	"CachePolicy": core.CachePolicy{}, "PromptRef": core.PromptRef{}, "Settings": core.Settings{},
+	"GroupSpec": core.GroupSpec{}, "Variant": core.Variant{}, "OperationSpec": core.OperationSpec{},
+	"OverrideSpec": core.OverrideSpec{}, "SettingsSpec": core.SettingsSpec{},
+	"CacheHint": core.CacheHint{}, "ContentPart": core.ContentPart{}, "ToolCall": core.ToolCall{},
+	"Message": core.Message{}, "Tool": core.Tool{}, "ToolChoice": core.ToolChoice{},
+	"ResponseFormat": core.ResponseFormat{}, "Request": core.Request{}, "Usage": core.Usage{},
+	"Response": core.Response{}, "Chunk": core.Chunk{}, "EmbedRequest": core.EmbedRequest{},
+	"EmbedResponse": core.EmbedResponse{}, "RerankRequest": core.RerankRequest{},
+	"RerankResult": core.RerankResult{}, "RerankResponse": core.RerankResponse{},
+	"CallRow": core.CallRow{}, "Capture": core.Capture{}, "APIKey": core.APIKey{},
+	"Resolved": core.Resolved{}, "Principal": core.Principal{},
+}
+
+// coreEnums maps each component schema named after a core string type to its values.
+var coreEnums = map[string][]string{
+	"Kind": strs(core.AllKinds),
+	"OperationType": strs([]core.OperationType{core.TypeChat, core.TypeEmbedding, core.TypeRerank,
+		core.TypeTranscription, core.TypeSpeech, core.TypeImage, core.TypeVideo, core.TypeOCR,
+		core.TypeEvaluation, core.TypeExternal}),
+	"ThinkingLevel": strs(core.ThinkingLadder),
+	"ErrorKind":     strs(mapKeys(core.DefaultActions)),
+	"Action":        strs([]core.Action{core.ActionRetry, core.ActionNextVendor, core.ActionNextTier, core.ActionStop}),
+	"Role":          strs([]core.Role{core.RoleSystem, core.RoleUser, core.RoleAssistant, core.RoleTool}),
+	"PartType":      strs([]core.PartType{core.PartText, core.PartImage, core.PartToolResult, core.PartThinking}),
+	"CostSource":    strs([]core.CostSource{core.CostVendorReported, core.CostPriceTable, core.CostEstimate, core.CostNone}),
+	"Role4Key":      strs([]core.Role4Key{core.RoleCall, core.RoleRead, core.RoleChange, core.RoleAdmin}),
+}
+
+func loadDoc(t *testing.T) *openapi3.T {
+	t.Helper()
+	loader := openapi3.NewLoader()
+	doc, err := loader.LoadFromFile("openapi.yaml")
+	if err != nil {
+		t.Fatalf("load openapi.yaml: %v", err)
+	}
+	if err := doc.Validate(loader.Context); err != nil {
+		t.Fatalf("validate openapi.yaml: %v", err)
+	}
+	return doc
+}
+
+func TestOpenAPIIsValid31(t *testing.T) {
+	data, err := os.ReadFile("openapi.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// yaml.v3 rejects duplicate keys, which kin-openapi would silently merge.
+	var raw map[string]any
+	if err := yaml.Unmarshal(data, &raw); err != nil {
+		t.Fatalf("parse openapi.yaml: %v", err)
+	}
+	if v, _ := raw["openapi"].(string); !strings.HasPrefix(v, "3.1.") {
+		t.Errorf("openapi version %q, want 3.1.x", v)
+	}
+	doc := loadDoc(t)
+	if !doc.IsOpenAPI31OrLater() {
+		t.Error("kin-openapi does not read the file as OpenAPI 3.1")
+	}
+	if err := doc.Validate(context.Background(), openapi3.EnableSchemaPatternValidation()); err != nil {
+		t.Errorf("validate with patterns: %v", err)
+	}
+}
+
+func TestOpenAPIRoutes(t *testing.T) {
+	doc := loadDoc(t)
+	want := map[string]string{}
+	for _, r := range routes {
+		want[r.method+" "+r.path] = r.role
+	}
+	got := map[string]string{}
+	operationIDs := map[string]bool{}
+	for path, item := range doc.Paths.Map() {
+		for method, op := range item.Operations() {
+			key := method + " " + path
+			role, _ := op.Extensions["x-bobr-role"].(string)
+			got[key] = role
+			if op.OperationID == "" {
+				t.Errorf("%s has no operationId", key)
+			} else if operationIDs[op.OperationID] {
+				t.Errorf("%s repeats operationId %s", key, op.OperationID)
+			}
+			operationIDs[op.OperationID] = true
+		}
+	}
+	for key, role := range want {
+		gotRole, ok := got[key]
+		if !ok {
+			t.Errorf("route %s is missing", key)
+		} else if gotRole != role {
+			t.Errorf("route %s has x-bobr-role %q, want %q", key, gotRole, role)
+		}
+	}
+	for key := range got {
+		if _, ok := want[key]; !ok {
+			t.Errorf("route %s is not in the route table", key)
+		}
+	}
+}
+
+func TestOpenAPISchemasMatchCoreJSON(t *testing.T) {
+	doc := loadDoc(t)
+	for name, v := range coreSchemas {
+		ref := doc.Components.Schemas[name]
+		if ref == nil || ref.Value == nil {
+			t.Errorf("components/schemas has no %s", name)
+			continue
+		}
+		var got []string
+		for prop := range ref.Value.Properties {
+			got = append(got, prop)
+		}
+		want := jsonKeys(reflect.TypeOf(v))
+		slices.Sort(got)
+		slices.Sort(want)
+		if !slices.Equal(got, want) {
+			t.Errorf("schema %s properties:\n got  %v\n want %v (JSON tags of core.%s)", name, got, want, name)
+		}
+	}
+}
+
+func TestOpenAPIEnumsMatchCore(t *testing.T) {
+	doc := loadDoc(t)
+	for name, want := range coreEnums {
+		ref := doc.Components.Schemas[name]
+		if ref == nil || ref.Value == nil {
+			t.Errorf("components/schemas has no %s", name)
+			continue
+		}
+		var got []string
+		for _, e := range ref.Value.Enum {
+			got = append(got, fmt.Sprint(e))
+		}
+		slices.Sort(got)
+		want = slices.Clone(want)
+		slices.Sort(want)
+		if !slices.Equal(got, want) {
+			t.Errorf("enum %s:\n got  %v\n want %v", name, got, want)
+		}
+	}
+}
+
+func TestOpenAPIErrorCodes(t *testing.T) {
+	doc := loadDoc(t)
+	codes := doc.Components.Schemas["Error"].Value.Properties["error"].Value.Properties["code"].Value.Enum
+	var got []string
+	for _, c := range codes {
+		got = append(got, fmt.Sprint(c))
+	}
+	for _, want := range []string{"unauthorized", "forbidden", "not_found", "invalid", "conflict", "no_change", "internal"} {
+		if !slices.Contains(got, want) {
+			t.Errorf("error code %s is missing from %v", want, got)
+		}
+	}
+}
+
+func TestOpenAPIHeadersMatchCore(t *testing.T) {
+	doc := loadDoc(t)
+	requestHeaders := map[string]bool{}
+	for _, p := range doc.Components.Parameters {
+		if p.Value.In == openapi3.ParameterInHeader {
+			requestHeaders[p.Value.Name] = true
+		}
+	}
+	responseHeaders := map[string]bool{}
+	for _, item := range doc.Paths.Map() {
+		for _, op := range item.Operations() {
+			for _, resp := range op.Responses.Map() {
+				for name := range resp.Value.Headers {
+					responseHeaders[name] = true
+				}
+			}
+		}
+	}
+	for _, h := range []string{core.HeaderOperation, core.HeaderTenant, core.HeaderEntity, core.HeaderUnit,
+		core.HeaderReason, core.HeaderOnBehalf} {
+		if !requestHeaders[h] {
+			t.Errorf("request header %s is not a parameter in openapi.yaml", h)
+		}
+	}
+	for _, h := range []string{core.HeaderCallID, core.HeaderVendor, core.HeaderModel, core.HeaderVariant,
+		core.HeaderCache, core.HeaderCost, core.HeaderFellBack} {
+		if !responseHeaders[h] {
+			t.Errorf("response header %s is on no response in openapi.yaml", h)
+		}
+	}
+}
+
+func jsonKeys(typ reflect.Type) []string {
+	var keys []string
+	for i := 0; i < typ.NumField(); i++ {
+		name, _, _ := strings.Cut(typ.Field(i).Tag.Get("json"), ",")
+		keys = append(keys, name)
+	}
+	return keys
+}
+
+func strs[S ~string](values []S) []string {
+	out := make([]string, len(values))
+	for i, v := range values {
+		out[i] = string(v)
+	}
+	return out
+}
+
+func mapKeys[K comparable, V any](m map[K]V) []K {
+	keys := make([]K, 0, len(m))
+	for k := range m {
+		keys = append(keys, k)
+	}
+	return keys
+}
