@@ -9,7 +9,8 @@
 # Install folder: ${BOBR_GO_HOME:-$HOME/.local/share/bobr/go/<version>}
 #
 # To move to a new Go release, copy the version and the archive hashes from
-# https://go.dev/dl/?mode=json, and update the go and toolchain lines in go.mod.
+# https://go.dev/dl/?mode=json, and set the same version in the go line of
+# go.mod (it has no toolchain line: go mod tidy drops one equal to the go line).
 
 set -eu
 
