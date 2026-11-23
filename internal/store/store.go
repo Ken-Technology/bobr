@@ -139,7 +139,7 @@ func (s *PG) Migrate(ctx context.Context) error {
 		if err != nil {
 			return err
 		}
-		err = pgx.BeginFunc(ctx, conn, func(tx pgx.Tx) error {
+		err = pgx.BeginTxFunc(ctx, conn, pgx.TxOptions{IsoLevel: pgx.ReadCommitted}, func(tx pgx.Tx) error {
 			// No arguments: the simple protocol runs every statement of the file.
 			if _, err := tx.Exec(ctx, string(sql)); err != nil {
 				return err
@@ -167,7 +167,9 @@ func (s *PG) CreateProject(ctx context.Context, name string, admin core.APIKey, 
 		return nil, wrapf(core.ErrInvalid, "the admin key belongs to project %q, not %q", admin.Project, name)
 	}
 	var ch *core.Change
-	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+	// writeTx takes the new project's change lock first and this bootstrap lock
+	// second. No transaction takes them the other way round, so they cannot deadlock.
+	err := s.writeTx(ctx, []string{name}, func(tx pgx.Tx) error {
 		// Every bootstrap runs one at a time, across server processes too.
 		if _, err := tx.Exec(ctx, "SELECT pg_advisory_xact_lock($1)", bootstrapLock); err != nil {
 			return err
@@ -214,8 +216,47 @@ func (s *PG) ListProjects(ctx context.Context) ([]string, error) {
 	return names, nil
 }
 
+// errDryRun is what a writeTx function returns to roll back with no error: a dry run writes nothing.
+var errDryRun = errors.New("dry run")
+
+// writeTx runs fn in a write transaction and commits when fn returns nil.
+// Every write transaction on the pool goes through it, so none can miss either
+// rule (Migrate runs on its own connection and sets the same level itself):
+//   - The isolation level is READ COMMITTED, set and never taken from the
+//     server's default. The bootstrap guard and the version checks rely on it.
+//   - Its first statements take the change lock of each project in projects,
+//     sorted and once each (lockProjectWrites).
+func (s *PG) writeTx(ctx context.Context, projects []string, fn func(tx pgx.Tx) error) error {
+	tx, err := s.pool.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.ReadCommitted})
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	projects = slices.Clone(projects)
+	slices.Sort(projects)
+	for _, p := range slices.Compact(projects) {
+		if err := lockProjectWrites(ctx, tx, p); err != nil {
+			return err
+		}
+	}
+	if err := fn(tx); err != nil {
+		if errors.Is(err, errDryRun) {
+			return nil
+		}
+		return err
+	}
+	return tx.Commit(ctx)
+}
+
+// lockProjectWrites makes one project's change ids commit in order, so LastChangeID is a true high-water mark.
+// The lock is held until the transaction ends.
+func lockProjectWrites(ctx context.Context, tx pgx.Tx, project string) error {
+	_, err := tx.Exec(ctx, "SELECT pg_advisory_xact_lock(hashtext('bobr.changes'), hashtext($1))", project)
+	return err
+}
+
 // insertChange writes one change row in tx and returns c with its ID and CreatedAt.
-// Every write that changes something goes through it.
+// Every write that changes something goes through it, inside writeTx with c.Project locked.
 func insertChange(ctx context.Context, tx pgx.Tx, c core.Change) (*core.Change, error) {
 	err := tx.QueryRow(ctx, `
 		INSERT INTO registry_changes (project, kind, name, version, before, after, reason, actor, actor_kind, on_behalf_of, revert_of)

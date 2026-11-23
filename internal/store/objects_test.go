@@ -227,8 +227,13 @@ func TestPutManyAllOrNothing(t *testing.T) {
 		group("b", `{}`, createOnly),
 		group("a", `{}`, func(in *core.PutObject) { in.ExpectedVersion = &five }),
 	})
-	if !errors.Is(err, core.ErrVersionConflict) || !strings.Contains(err.Error(), "group a") {
-		t.Fatalf("conflict: want ErrVersionConflict naming group a, got %v", err)
+	if !errors.Is(err, core.ErrVersionConflict) || strings.Count(err.Error(), "group a") != 1 {
+		t.Fatalf("conflict: want ErrVersionConflict naming group a once, got %v", err)
+	}
+	// An error whose message does not name the object gets the name in front.
+	_, _, err = st.PutMany(ctx, []core.PutObject{group("b", `{}`), group("a", `{"nope":1}`)})
+	if !errors.Is(err, core.ErrInvalid) || !strings.HasPrefix(err.Error(), "group a: ") || strings.Count(err.Error(), "group a") != 1 {
+		t.Fatalf("bad spec: want ErrInvalid starting with group a, got %v", err)
 	}
 	if _, err := st.GetObject(ctx, "demo", core.KindGroup, "b"); !errors.Is(err, core.ErrNotFound) {
 		t.Fatalf("b after a failed batch: want ErrNotFound, got %v", err)

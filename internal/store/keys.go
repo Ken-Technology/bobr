@@ -99,7 +99,7 @@ func (s *PG) CreateKey(ctx context.Context, key core.APIKey, sha256Hex string, a
 		return nil, wrapf(core.ErrInvalid, "role must be call, read, change or admin, not %q", key.Role)
 	}
 	var ch *core.Change
-	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+	err := s.writeTx(ctx, []string{key.Project}, func(tx pgx.Tx) error {
 		if err := insertKey(ctx, tx, key, sha256Hex); err != nil {
 			return err
 		}
@@ -142,7 +142,7 @@ func (s *PG) RevokeKey(ctx context.Context, project, id string, a core.Audit) (*
 	}
 	var key core.APIKey
 	var ch *core.Change
-	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+	err := s.writeTx(ctx, []string{project}, func(tx pgx.Tx) error {
 		var err error
 		key, err = scanKey(tx.QueryRow(ctx, `UPDATE api_keys SET revoked_at = now()
 			WHERE project = $1 AND id = $2 AND revoked_at IS NULL RETURNING `+keyColumns, project, id))
@@ -171,7 +171,7 @@ func (s *PG) PutSecret(ctx context.Context, project, name string, ciphertext []b
 		return nil, err
 	}
 	var ch *core.Change
-	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+	err := s.writeTx(ctx, []string{project}, func(tx pgx.Tx) error {
 		var created bool
 		err := tx.QueryRow(ctx, `INSERT INTO secrets (project, name, ciphertext) VALUES ($1, $2, $3)
 			ON CONFLICT (project, name) DO UPDATE SET ciphertext = excluded.ciphertext, updated_at = now()

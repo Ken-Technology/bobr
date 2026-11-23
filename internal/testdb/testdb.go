@@ -60,7 +60,7 @@ func NewEmpty(t testing.TB) string {
 	b := make([]byte, 4)
 	_, _ = rand.Read(b)
 	name := fmt.Sprintf("bobr_t_%d_%s", time.Now().Unix(), hex.EncodeToString(b))
-	if _, err := conn.Exec(ctx, "CREATE DATABASE "+name); err != nil {
+	if _, err := conn.Exec(ctx, "CREATE DATABASE "+pgx.Identifier{name}.Sanitize()); err != nil {
 		t.Fatalf("testdb: create %s: %v", name, err)
 	}
 	t.Cleanup(func() {
@@ -70,7 +70,7 @@ func NewEmpty(t testing.TB) string {
 			return
 		}
 		defer c.Close(context.Background())
-		if _, err := c.Exec(context.Background(), "DROP DATABASE IF EXISTS "+name+" WITH (FORCE)"); err != nil {
+		if _, err := c.Exec(context.Background(), "DROP DATABASE IF EXISTS "+pgx.Identifier{name}.Sanitize()+" WITH (FORCE)"); err != nil {
 			t.Logf("testdb: drop %s: %v", name, err)
 		}
 	})
@@ -107,7 +107,7 @@ func sweep(ctx context.Context, conn *pgx.Conn) {
 			continue
 		}
 		if ts, err := strconv.ParseInt(parts[2], 10, 64); err == nil && ts < cutoff {
-			_, _ = conn.Exec(ctx, "DROP DATABASE IF EXISTS "+n)
+			_, _ = conn.Exec(ctx, "DROP DATABASE IF EXISTS "+pgx.Identifier{n}.Sanitize())
 		}
 	}
 }

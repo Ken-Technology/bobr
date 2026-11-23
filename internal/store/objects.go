@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"reflect"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -74,16 +75,20 @@ func (s *PG) ListObjects(ctx context.Context, project string, kind core.Kind) ([
 
 // Put writes one object and its change row in one transaction.
 func (s *PG) Put(ctx context.Context, in core.PutObject) (*core.Object, *core.Change, error) {
-	tx, err := s.pool.Begin(ctx)
-	if err != nil {
-		return nil, nil, err
-	}
-	defer func() { _ = tx.Rollback(ctx) }()
-	obj, ch, err := s.put(ctx, tx, in)
-	if err != nil || in.DryRun {
-		return obj, ch, err
-	}
-	if err := tx.Commit(ctx); err != nil {
+	var obj *core.Object
+	var ch *core.Change
+	err := s.writeTx(ctx, []string{in.Project}, func(tx pgx.Tx) error {
+		var err error
+		obj, ch, err = s.put(ctx, tx, in)
+		if err == nil && in.DryRun {
+			return errDryRun
+		}
+		return err
+	})
+	switch {
+	case errors.Is(err, core.ErrNoChange):
+		return obj, nil, err // the current object
+	case err != nil:
 		return nil, nil, err
 	}
 	return obj, ch, nil
@@ -114,39 +119,49 @@ func (s *PG) PutMany(ctx context.Context, puts []core.PutObject) ([]core.Object,
 		seen[k] = true
 	}
 
-	tx, err := s.pool.Begin(ctx)
+	projects := make([]string, len(puts))
+	for i, p := range puts {
+		projects[i] = p.Project
+	}
+	err := s.writeTx(ctx, projects, func(tx pgx.Tx) error {
+		// Each put is about its own object, so checking them all first sees what
+		// running them one after the other would see.
+		var plans []*planned
+		for _, p := range puts {
+			pl, err := s.check(ctx, tx, p)
+			if errors.Is(err, core.ErrNoChange) {
+				continue
+			}
+			if err != nil {
+				return named(p.Kind, p.Name, err)
+			}
+			plans = append(plans, pl)
+		}
+		for _, pl := range plans {
+			obj, ch, err := s.write(ctx, tx, pl)
+			if err != nil {
+				return named(pl.obj.Kind, pl.obj.Name, err)
+			}
+			objs = append(objs, *obj)
+			changes = append(changes, *ch)
+		}
+		if puts[0].DryRun {
+			return errDryRun
+		}
+		return nil
+	})
 	if err != nil {
 		return nil, nil, err
 	}
-	defer func() { _ = tx.Rollback(ctx) }()
-	// Each put is about its own object, so checking them all first sees what
-	// running them one after the other would see.
-	var plans []*planned
-	for _, p := range puts {
-		pl, err := s.check(ctx, tx, p)
-		if errors.Is(err, core.ErrNoChange) {
-			continue
-		}
-		if err != nil {
-			return nil, nil, fmt.Errorf("%s %s: %w", p.Kind, p.Name, err)
-		}
-		plans = append(plans, pl)
-	}
-	for _, pl := range plans {
-		obj, ch, err := s.write(ctx, tx, pl)
-		if err != nil {
-			return nil, nil, fmt.Errorf("%s %s: %w", pl.obj.Kind, pl.obj.Name, err)
-		}
-		objs = append(objs, *obj)
-		changes = append(changes, *ch)
-	}
-	if puts[0].DryRun {
-		return objs, changes, nil
-	}
-	if err := tx.Commit(ctx); err != nil {
-		return nil, nil, err
-	}
 	return objs, changes, nil
+}
+
+// named puts "<kind> <name>: " before an error of a batch, unless its message already starts with that object.
+func named(kind core.Kind, name string, err error) error {
+	if strings.HasPrefix(err.Error(), string(kind)+" "+name+" ") {
+		return err
+	}
+	return fmt.Errorf("%s %s: %w", kind, name, err)
 }
 
 // put is one registry write inside tx: check, then write.

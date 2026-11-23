@@ -30,6 +30,7 @@ CREATE TABLE registry_changes (
   actor text NOT NULL, actor_kind text NOT NULL, on_behalf_of text NOT NULL DEFAULT '',
   revert_of bigint REFERENCES registry_changes(id), created_at timestamptz NOT NULL DEFAULT now());
 CREATE INDEX registry_changes_object ON registry_changes (project, kind, name, id DESC);
+CREATE INDEX registry_changes_project_id ON registry_changes (project, id DESC);
 
 -- "group" is a reserved word in SQL, so the column is grp; the JSON field stays "group".
 CREATE TABLE calls (
