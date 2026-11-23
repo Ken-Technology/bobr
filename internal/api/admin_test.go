@@ -1,0 +1,370 @@
+// Copyright 2026 The bobr Authors
+// SPDX-License-Identifier: Apache-2.0
+
+package api_test
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"net/http"
+	"reflect"
+	"strings"
+	"testing"
+
+	"github.com/Ken-Technology/bobr/internal/api"
+	"github.com/Ken-Technology/bobr/internal/core"
+	"github.com/Ken-Technology/bobr/internal/server/servertest"
+)
+
+// decode unmarshals a response body into a generic JSON value.
+func decode(t *testing.T, body []byte) map[string]any {
+	t.Helper()
+	var v map[string]any
+	if err := json.Unmarshal(body, &v); err != nil {
+		t.Fatalf("not a JSON object: %v: %s", err, body)
+	}
+	return v
+}
+
+// at walks a decoded JSON value: at(v, "error", "code").
+func at(v any, path ...string) any {
+	for _, p := range path {
+		m, ok := v.(map[string]any)
+		if !ok {
+			return nil
+		}
+		v = m[p]
+	}
+	return v
+}
+
+// wantError checks a status and an admin-format error code, and the message when message is not "".
+func wantError(t *testing.T, resp *http.Response, body []byte, status int, code, message string) {
+	t.Helper()
+	if resp.StatusCode != status {
+		t.Fatalf("status %d, want %d: %s", resp.StatusCode, status, body)
+	}
+	v := decode(t, body)
+	if at(v, "error", "code") != code {
+		t.Fatalf("error code %v, want %s: %s", at(v, "error", "code"), code, body)
+	}
+	if message != "" && at(v, "error", "message") != message {
+		t.Fatalf("error message %q, want %q", at(v, "error", "message"), message)
+	}
+}
+
+func sameJSON(t *testing.T, got any, want string) bool {
+	t.Helper()
+	var w any
+	if err := json.Unmarshal([]byte(want), &w); err != nil {
+		t.Fatal(err)
+	}
+	return reflect.DeepEqual(got, w)
+}
+
+func TestHealthz(t *testing.T) {
+	srv := servertest.StartEmpty(t)
+	resp, body := srv.Do(t, "GET", "/healthz", "")
+	if resp.StatusCode != 200 || !sameJSON(t, decode(t, body), `{"ok":true,"sign_in":"key"}`) {
+		t.Fatalf("healthz: %d %s", resp.StatusCode, body)
+	}
+	oidc := servertest.StartEmpty(t, func(p *api.Parts) { p.SignIn = "oidc" })
+	resp, body = oidc.Do(t, "GET", "/healthz", "")
+	if resp.StatusCode != 200 || !sameJSON(t, decode(t, body), `{"ok":true,"sign_in":"oidc"}`) {
+		t.Fatalf("healthz with oidc: %d %s", resp.StatusCode, body)
+	}
+}
+
+func TestKeyCheck(t *testing.T) {
+	srv := servertest.Start(t)
+
+	resp, body := srv.Do(t, "GET", "/admin/v1/status", "", "Authorization", "")
+	wantError(t, resp, body, 401, "unauthorized", "missing API key")
+	resp, body = srv.Do(t, "GET", "/admin/v1/status", "", "Authorization", "Bearer "+core.KeyPrefix+strings.Repeat("x", 40))
+	wantError(t, resp, body, 401, "unauthorized", "invalid API key")
+
+	resp, body = srv.Do(t, "GET", "/admin/v1/status", "")
+	if resp.StatusCode != 200 {
+		t.Fatalf("status: %d %s", resp.StatusCode, body)
+	}
+	v := decode(t, body)
+	if v["ready"] != true || v["project"] != "demo" || v["version"] != "test" || v["last_change_id"] == nil {
+		t.Fatalf("status: %s", body)
+	}
+
+	// The OpenAI and Anthropic routes answer a key failure in their own formats.
+	resp, body = srv.Do(t, "GET", "/v1/models", "", "Authorization", "")
+	v = decode(t, body)
+	if resp.StatusCode != 401 || at(v, "error", "type") != "invalid_request_error" || at(v, "error", "code") != "unauthorized" {
+		t.Fatalf("openai format: %d %s", resp.StatusCode, body)
+	}
+	if _, ok := at(v, "error").(map[string]any)["param"]; !ok {
+		t.Fatalf("openai format has no param: %s", body)
+	}
+	resp, body = srv.Do(t, "POST", "/v1/messages", "{}", "Authorization", "", "x-api-key", "bobr_wrong")
+	v = decode(t, body)
+	if resp.StatusCode != 401 || v["type"] != "error" || at(v, "error", "type") != "authentication_error" {
+		t.Fatalf("anthropic format: %d %s", resp.StatusCode, body)
+	}
+	// x-api-key carries a valid key on the Anthropic route, and only there.
+	resp, body = srv.Do(t, "POST", "/v1/messages", "{}", "Authorization", "", "x-api-key", srv.AdminKey)
+	if resp.StatusCode != 404 || at(decode(t, body), "error", "type") != "not_found_error" {
+		t.Fatalf("anthropic route with x-api-key: %d %s", resp.StatusCode, body)
+	}
+	resp, body = srv.Do(t, "GET", "/admin/v1/status", "", "Authorization", "", "x-api-key", srv.AdminKey)
+	wantError(t, resp, body, 401, "unauthorized", "missing API key")
+
+	// A revoked key is refused.
+	keys, err := srv.Store.ListKeys(context.Background(), "demo")
+	if err != nil || len(keys) != 1 {
+		t.Fatalf("keys: %+v %v", keys, err)
+	}
+	if _, _, err := srv.Store.RevokeKey(context.Background(), "demo", keys[0].ID,
+		core.Audit{Reason: "test", Actor: "admin", ActorKind: "key"}); err != nil {
+		t.Fatal(err)
+	}
+	resp, body = srv.Do(t, "GET", "/admin/v1/status", "")
+	wantError(t, resp, body, 401, "unauthorized", "invalid API key")
+}
+
+func TestCreateProjectWithoutToken(t *testing.T) {
+	srv := servertest.StartEmpty(t)
+	resp, body := srv.Do(t, "POST", "/admin/v1/projects", `{"name":"demo"}`)
+	if resp.StatusCode != 201 {
+		t.Fatalf("first project: %d %s", resp.StatusCode, body)
+	}
+	v := decode(t, body)
+	key, _ := v["key"].(string)
+	if v["project"] != "demo" || len(key) != 45 || !strings.HasPrefix(key, core.KeyPrefix) {
+		t.Fatalf("first project: %s", body)
+	}
+	resp, body = srv.Do(t, "GET", "/admin/v1/status", "", "Authorization", "Bearer "+key)
+	if resp.StatusCode != 200 {
+		t.Fatalf("the new key does not work: %d %s", resp.StatusCode, body)
+	}
+	for _, b := range []string{`{"name":"second"}`, `{"name":"Bad Name"}`, `not json`} {
+		resp, body = srv.Do(t, "POST", "/admin/v1/projects", b)
+		wantError(t, resp, body, 401, "unauthorized", "a project exists; set BOBR_BOOTSTRAP_TOKEN on the server to create another")
+	}
+	// The project's change log starts with its admin key.
+	changes, err := srv.Store.ListChanges(context.Background(), "demo", "", "", 0, 0)
+	if err != nil || len(changes) != 1 || changes[0].Kind != core.KindKey || changes[0].ActorKind != "bootstrap" {
+		t.Fatalf("changes: %+v %v", changes, err)
+	}
+}
+
+func TestCreateProjectWithToken(t *testing.T) {
+	srv := servertest.StartEmpty(t, func(p *api.Parts) { p.BootstrapToken = "tok" })
+	ctx := context.Background()
+	for _, auth := range []string{"", "Bearer nope", "Bearer tok2", "tok"} {
+		resp, body := srv.Do(t, "POST", "/admin/v1/projects", `{"name":"demo"}`, "Authorization", auth)
+		wantError(t, resp, body, 401, "unauthorized", "creating a project needs the bootstrap token")
+		if projects, _ := srv.Store.ListProjects(ctx); len(projects) != 0 {
+			t.Fatalf("authorization %q created %v", auth, projects)
+		}
+	}
+	for _, name := range []string{"demo", "other"} {
+		resp, body := srv.Do(t, "POST", "/admin/v1/projects", `{"name":"`+name+`"}`, "Authorization", "Bearer tok")
+		if resp.StatusCode != 201 {
+			t.Fatalf("project %s: %d %s", name, resp.StatusCode, body)
+		}
+	}
+	resp, body := srv.Do(t, "POST", "/admin/v1/projects", `{"name":"Bad Name"}`, "Authorization", "Bearer tok")
+	wantError(t, resp, body, 400, "invalid", "")
+	resp, body = srv.Do(t, "POST", "/admin/v1/projects", `{"name":"demo"}`, "Authorization", "Bearer tok")
+	wantError(t, resp, body, 409, "conflict", "")
+	resp, body = srv.Do(t, "POST", "/admin/v1/projects", `{"name":"x","extra":1}`, "Authorization", "Bearer tok")
+	wantError(t, resp, body, 400, "invalid", "")
+	if projects, _ := srv.Store.ListProjects(ctx); !reflect.DeepEqual(projects, []string{"demo", "other"}) {
+		t.Fatalf("projects %v", projects)
+	}
+}
+
+func TestObjects(t *testing.T) {
+	srv := servertest.Start(t)
+	reason := []string{"X-Bobr-Reason", "set up support"}
+	path := "/admin/v1/objects/group/support"
+
+	resp, body := srv.Do(t, "GET", "/admin/v1/objects/group", "")
+	if resp.StatusCode != 200 || strings.TrimSpace(string(body)) != "[]" {
+		t.Fatalf("empty list: %d %s", resp.StatusCode, body)
+	}
+
+	resp, body = srv.Do(t, "PUT", path, `{"spec":{"owners":["a@example.com"]}}`)
+	wantError(t, resp, body, 400, "invalid", "X-Bobr-Reason is required")
+	resp, body = srv.Do(t, "PUT", path, `{"spec":{"owners":["a@example.com"]}}`, "X-Bobr-Reason", "  ")
+	wantError(t, resp, body, 400, "invalid", "X-Bobr-Reason is required")
+
+	resp, body = srv.Do(t, "PUT", path, `{"spec":{"owners":["a@example.com"]}}`, "X-Bobr-Reason", "set up support", "X-Bobr-On-Behalf-Of", "OPS-1")
+	if resp.StatusCode != 200 {
+		t.Fatalf("create: %d %s", resp.StatusCode, body)
+	}
+	v := decode(t, body)
+	if at(v, "object", "version") != 1.0 || at(v, "object", "kind") != "group" || at(v, "change", "reason") != "set up support" ||
+		at(v, "change", "on_behalf_of") != "OPS-1" || at(v, "change", "actor") != "admin" || at(v, "change", "actor_kind") != "key" {
+		t.Fatalf("create: %s", body)
+	}
+
+	// The process that made the change serves it at once.
+	snap, err := srv.Parts.Registry.Snapshot("demo")
+	if err != nil || len(snap.Groups) != 1 {
+		t.Fatalf("snapshot after the write: %+v %v", snap, err)
+	}
+
+	resp, body = srv.Do(t, "PUT", path, `{"spec":{"owners":["a@example.com"]}}`, reason...)
+	v = decode(t, body)
+	if resp.StatusCode != 200 || v["changed"] != false || at(v, "error", "code") != "no_change" || at(v, "object", "version") != 1.0 {
+		t.Fatalf("no change: %d %s", resp.StatusCode, body)
+	}
+
+	resp, body = srv.Do(t, "PUT", path+"?dry_run=true", `{"spec":{"owners":["b@example.com"]}}`, reason...)
+	v = decode(t, body)
+	if resp.StatusCode != 200 || at(v, "change", "id") != 0.0 || at(v, "object", "version") != 2.0 {
+		t.Fatalf("dry run: %d %s", resp.StatusCode, body)
+	}
+	resp, body = srv.Do(t, "GET", path, "")
+	if resp.StatusCode != 200 || at(decode(t, body), "version") != 1.0 {
+		t.Fatalf("after the dry run: %d %s", resp.StatusCode, body)
+	}
+	resp, body = srv.Do(t, "PUT", path+"?dry_run=maybe", `{"spec":{}}`, reason...)
+	wantError(t, resp, body, 400, "invalid", "dry_run must be true or false")
+
+	resp, body = srv.Do(t, "PUT", path, `{"spec":{},"expected_version":0}`, reason...)
+	wantError(t, resp, body, 409, "conflict", "")
+	resp, body = srv.Do(t, "PUT", path, `{"spec":{"nope":1}}`, reason...)
+	wantError(t, resp, body, 400, "invalid", "")
+	resp, body = srv.Do(t, "PUT", path, `{}`, reason...)
+	wantError(t, resp, body, 400, "invalid", "spec is required")
+	resp, body = srv.Do(t, "PUT", path, `{"spec":{},"extra":1}`, reason...)
+	wantError(t, resp, body, 400, "invalid", "")
+	for _, kind := range []string{"nope", "secret", "key"} {
+		resp, body = srv.Do(t, "PUT", "/admin/v1/objects/"+kind+"/support", `{"spec":{}}`, reason...)
+		wantError(t, resp, body, 404, "not_found", "")
+		resp, body = srv.Do(t, "GET", "/admin/v1/objects/"+kind+"/support", "")
+		wantError(t, resp, body, 404, "not_found", "")
+	}
+	resp, body = srv.Do(t, "GET", "/admin/v1/objects/nope", "")
+	wantError(t, resp, body, 400, "invalid", "")
+
+	resp, body = srv.Do(t, "GET", "/admin/v1/objects/group", "")
+	var list []core.Object
+	if err := json.Unmarshal(body, &list); err != nil || resp.StatusCode != 200 || len(list) != 1 || list[0].Name != "support" {
+		t.Fatalf("list: %d %s", resp.StatusCode, body)
+	}
+
+	// Delete: a dry run first, then the delete.
+	resp, body = srv.Do(t, "DELETE", path, "")
+	wantError(t, resp, body, 400, "invalid", "X-Bobr-Reason is required")
+	resp, body = srv.Do(t, "DELETE", path+"?dry_run=true", "", reason...)
+	if resp.StatusCode != 200 || at(decode(t, body), "change", "id") != 0.0 {
+		t.Fatalf("dry run delete: %d %s", resp.StatusCode, body)
+	}
+	if resp, _ = srv.Do(t, "GET", path, ""); resp.StatusCode != 200 {
+		t.Fatalf("a dry run delete deleted: %d", resp.StatusCode)
+	}
+	resp, body = srv.Do(t, "DELETE", path, "", reason...)
+	v = decode(t, body)
+	if resp.StatusCode != 200 || at(v, "object", "deleted") != true || at(v, "change", "after") != nil || at(v, "change", "before") == nil {
+		t.Fatalf("delete: %d %s", resp.StatusCode, body)
+	}
+	resp, body = srv.Do(t, "GET", path, "")
+	wantError(t, resp, body, 404, "not_found", "")
+	resp, body = srv.Do(t, "GET", "/admin/v1/objects/group", "")
+	if resp.StatusCode != 200 || strings.TrimSpace(string(body)) != "[]" {
+		t.Fatalf("list after delete: %s", body)
+	}
+	resp, body = srv.Do(t, "DELETE", path, "", reason...)
+	wantError(t, resp, body, 404, "not_found", "")
+}
+
+func TestSecrets(t *testing.T) {
+	srv := servertest.Start(t)
+	ctx := context.Background()
+
+	resp, body := srv.Do(t, "PUT", "/admin/v1/secrets/fake-a", `{"value":"sk-test"}`)
+	wantError(t, resp, body, 400, "invalid", "X-Bobr-Reason is required")
+	if _, err := srv.Store.GetSecret(ctx, "demo", "fake-a"); !errors.Is(err, core.ErrNotFound) {
+		t.Fatalf("a refused write stored the secret: %v", err)
+	}
+
+	resp, body = srv.Do(t, "PUT", "/admin/v1/secrets/fake-a", `{"value":"sk-test"}`,
+		"X-Bobr-Reason", "vendor key", "X-Bobr-On-Behalf-Of", "OPS-1")
+	if resp.StatusCode != 204 || len(body) != 0 {
+		t.Fatalf("put secret: %d %q", resp.StatusCode, body)
+	}
+	sealed, err := srv.Store.GetSecret(ctx, "demo", "fake-a")
+	if err != nil || strings.Contains(string(sealed), "sk-test") {
+		t.Fatalf("stored secret: %q %v", sealed, err)
+	}
+	if plain, err := srv.Parts.Box.Open(sealed); err != nil || string(plain) != "sk-test" {
+		t.Fatalf("open the stored secret: %q %v", plain, err)
+	}
+	changes, err := srv.Store.ListChanges(ctx, "demo", core.KindSecret, "", 0, 0)
+	if err != nil || len(changes) != 1 {
+		t.Fatalf("secret changes: %+v %v", changes, err)
+	}
+	ch := changes[0]
+	raw, _ := json.Marshal(ch)
+	if ch.Name != "fake-a" || ch.Reason != "vendor key" || ch.Actor != "admin" || ch.OnBehalfOf != "OPS-1" ||
+		!sameJSON(t, decode(t, ch.After), `{"name":"fake-a"}`) || strings.Contains(string(raw), "sk-test") {
+		t.Fatalf("secret change: %s", raw)
+	}
+
+	resp, body = srv.Do(t, "PUT", "/admin/v1/secrets/fake-a", `{"value":""}`, "X-Bobr-Reason", "x")
+	wantError(t, resp, body, 400, "invalid", "value is required")
+	resp, body = srv.Do(t, "PUT", "/admin/v1/secrets/Bad%20Name", `{"value":"x"}`, "X-Bobr-Reason", "x")
+	wantError(t, resp, body, 400, "invalid", "")
+	if resp, _ = srv.Do(t, "GET", "/admin/v1/secrets/fake-a", ""); resp.StatusCode != 404 && resp.StatusCode != 405 {
+		t.Fatalf("a secret is readable: %d", resp.StatusCode)
+	}
+
+	// Dry runs store nothing and answer the change the write would make.
+	resp, body = srv.Do(t, "PUT", "/admin/v1/secrets/fake-b?dry_run=true", `{"value":"sk-b"}`, "X-Bobr-Reason", "try")
+	v := decode(t, body)
+	if resp.StatusCode != 200 || at(v, "change", "id") != 0.0 || at(v, "change", "kind") != "secret" ||
+		at(v, "change", "version") != 1.0 || at(v, "change", "before") != nil ||
+		!sameJSON(t, at(v, "change", "after"), `{"name":"fake-b"}`) || at(v, "change", "reason") != "try" {
+		t.Fatalf("dry run of a new secret: %d %s", resp.StatusCode, body)
+	}
+	if _, err := srv.Store.GetSecret(ctx, "demo", "fake-b"); !errors.Is(err, core.ErrNotFound) {
+		t.Fatalf("a dry run stored the secret: %v", err)
+	}
+	if changes, _ := srv.Store.ListChanges(ctx, "demo", core.KindSecret, "", 0, 0); len(changes) != 1 {
+		t.Fatalf("a dry run wrote a change: %+v", changes)
+	}
+	resp, body = srv.Do(t, "PUT", "/admin/v1/secrets/fake-a?dry_run=true", `{"value":"sk-new"}`, "X-Bobr-Reason", "try")
+	v = decode(t, body)
+	if resp.StatusCode != 200 || at(v, "change", "version") != 2.0 || !sameJSON(t, at(v, "change", "before"), `{"name":"fake-a"}`) {
+		t.Fatalf("dry run of a replaced secret: %d %s", resp.StatusCode, body)
+	}
+	if plain, _ := srv.Parts.Box.Open(mustSecret(t, srv, "fake-a")); string(plain) != "sk-test" {
+		t.Fatalf("a dry run replaced the secret with %q", plain)
+	}
+}
+
+func mustSecret(t *testing.T, srv *servertest.Server, name string) []byte {
+	t.Helper()
+	b, err := srv.Store.GetSecret(context.Background(), "demo", name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return b
+}
+
+func TestNotBuiltRoutes(t *testing.T) {
+	srv := servertest.Start(t)
+	resp, body := srv.Do(t, "GET", "/admin/v1/changes", "")
+	wantError(t, resp, body, 404, "not_found", "GET /admin/v1/changes is not built yet")
+	resp, body = srv.Do(t, "POST", "/v1/chat/completions", "{}")
+	v := decode(t, body)
+	if resp.StatusCode != 404 || at(v, "error", "message") != "POST /v1/chat/completions is not built yet" ||
+		at(v, "error", "type") != "invalid_request_error" {
+		t.Fatalf("openai route: %d %s", resp.StatusCode, body)
+	}
+	resp, body = srv.Do(t, "GET", "/nope", "")
+	wantError(t, resp, body, 404, "not_found", "")
+	// Routes not built yet still need a key.
+	resp, body = srv.Do(t, "GET", "/admin/v1/changes", "", "Authorization", "")
+	wantError(t, resp, body, 401, "unauthorized", "missing API key")
+}

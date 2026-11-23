@@ -1,0 +1,170 @@
+// Copyright 2026 The bobr Authors
+// SPDX-License-Identifier: Apache-2.0
+
+package api
+
+import (
+	"context"
+	"crypto/rand"
+	"crypto/sha256"
+	"encoding/hex"
+	"errors"
+	"net/http"
+	"runtime/debug"
+	"strings"
+	"time"
+
+	"github.com/Ken-Technology/bobr/internal/core"
+)
+
+type principalKey struct{}
+
+type routeKey struct{}
+
+// PrincipalFrom returns the principal the key check put on ctx.
+func PrincipalFrom(ctx context.Context) (core.Principal, bool) {
+	p, ok := ctx.Value(principalKey{}).(core.Principal)
+	return p, ok
+}
+
+// principal is PrincipalFrom for a handler behind a key check; it returns the zero Principal when there is none.
+func principal(r *http.Request) core.Principal {
+	p, _ := PrincipalFrom(r.Context())
+	return p
+}
+
+// routeOf returns the route wrap is serving.
+func routeOf(r *http.Request) Route {
+	rt, _ := r.Context().Value(routeKey{}).(Route)
+	return rt
+}
+
+// wrap is the per-route chain: recover a panic (500 internal, logged), check the key unless rt.Role is RoleNone,
+// call rt.Handler, then log one line. The role check of a later task goes here.
+func (a *API) wrap(rt Route) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		start := time.Now()
+		rec := &recorder{ResponseWriter: w}
+		var p core.Principal
+		defer func() {
+			if v := recover(); v != nil {
+				if v == http.ErrAbortHandler {
+					panic(v)
+				}
+				a.p.Log.Error("panic", "route", rt.Pattern, "panic", v, "stack", string(debug.Stack()))
+				if rec.status == 0 {
+					writeError(rec, rt.Format, http.StatusInternalServerError, "internal", "internal error; the server log has the details")
+				}
+			}
+			// Never a query string, a header value or a body.
+			a.p.Log.Info("http", "method", r.Method, "route", rt.Pattern, "status", rec.code(),
+				"ms", time.Since(start).Milliseconds(), "project", p.Project, "key", p.Name)
+		}()
+		ctx := context.WithValue(r.Context(), routeKey{}, rt)
+		if rt.Role != RoleNone {
+			var ok bool
+			if p, ok = a.authenticate(rec, r, rt.Format); !ok {
+				return
+			}
+			ctx = context.WithValue(ctx, principalKey{}, p)
+		}
+		rt.Handler(rec, r.WithContext(ctx))
+	})
+}
+
+// authenticate finds the request's key. It writes the 401 itself and returns false when there is no valid key.
+func (a *API) authenticate(w http.ResponseWriter, r *http.Request, f ErrorFormat) (core.Principal, bool) {
+	key := bearer(r)
+	if key == "" && f == FormatAnthropic {
+		key = strings.TrimSpace(r.Header.Get("x-api-key"))
+	}
+	if key == "" {
+		writeError(w, f, http.StatusUnauthorized, "unauthorized", "missing API key")
+		return core.Principal{}, false
+	}
+	k, err := a.p.Store.FindKey(r.Context(), hashKey(key))
+	switch {
+	case errors.Is(err, core.ErrNotFound), err == nil && k.RevokedAt != nil:
+		writeError(w, f, http.StatusUnauthorized, "unauthorized", "invalid API key")
+		return core.Principal{}, false
+	case err != nil:
+		a.writeStoreError(w, f, err)
+		return core.Principal{}, false
+	}
+	return core.Principal{Project: k.Project, Name: k.Name, Kind: "key", Role: k.Role}, true
+}
+
+// bearer returns the token of "Authorization: Bearer <token>", or "".
+func bearer(r *http.Request) string {
+	scheme, token, ok := strings.Cut(r.Header.Get("Authorization"), " ")
+	if !ok || !strings.EqualFold(scheme, "Bearer") {
+		return ""
+	}
+	return strings.TrimSpace(token)
+}
+
+const base62 = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz"
+
+// newKey makes a key: plaintext "bobr_" + 40 base62 chars from crypto/rand (rejection sampling, no modulo bias),
+// prefix = plaintext[:12], sha256Hex = lowercase hex SHA-256 of the plaintext.
+func newKey() (plaintext, prefix, sha256Hex string, err error) {
+	out := make([]byte, 0, 40)
+	buf := make([]byte, 64)
+	for len(out) < 40 {
+		if _, err := rand.Read(buf); err != nil {
+			return "", "", "", err
+		}
+		for _, b := range buf {
+			// 248 is the largest multiple of 62 that fits in a byte: drop
+			// bytes at or above it so every character is equally likely.
+			if b >= 248 || len(out) == 40 {
+				continue
+			}
+			out = append(out, base62[b%62])
+		}
+	}
+	plaintext = core.KeyPrefix + string(out)
+	return plaintext, plaintext[:12], hashKey(plaintext), nil
+}
+
+func hashKey(plaintext string) string {
+	sum := sha256.Sum256([]byte(plaintext))
+	return hex.EncodeToString(sum[:])
+}
+
+// recorder remembers the status a handler wrote, for the log line.
+type recorder struct {
+	http.ResponseWriter
+	status int
+}
+
+func (r *recorder) WriteHeader(code int) {
+	if r.status == 0 {
+		r.status = code
+	}
+	r.ResponseWriter.WriteHeader(code)
+}
+
+func (r *recorder) Write(b []byte) (int, error) {
+	if r.status == 0 {
+		r.status = http.StatusOK
+	}
+	return r.ResponseWriter.Write(b)
+}
+
+func (r *recorder) code() int {
+	if r.status == 0 {
+		return http.StatusOK
+	}
+	return r.status
+}
+
+// Unwrap lets http.ResponseController reach the connection, for streamed answers.
+func (r *recorder) Unwrap() http.ResponseWriter { return r.ResponseWriter }
+
+// Flush sends buffered data now.
+func (r *recorder) Flush() {
+	if f, ok := r.ResponseWriter.(http.Flusher); ok {
+		f.Flush()
+	}
+}

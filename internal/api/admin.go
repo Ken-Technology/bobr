@@ -1,0 +1,110 @@
+// Copyright 2026 The bobr Authors
+// SPDX-License-Identifier: Apache-2.0
+
+package api
+
+import (
+	"context"
+	"crypto/subtle"
+	"errors"
+	"net/http"
+	"time"
+
+	"github.com/Ken-Technology/bobr/internal/core"
+)
+
+// healthz answers that the server is up and how the web app signs in.
+func (a *API) healthz(w http.ResponseWriter, r *http.Request) {
+	writeJSON(w, http.StatusOK, struct {
+		OK     bool   `json:"ok"`
+		SignIn string `json:"sign_in"`
+	}{true, a.p.SignIn})
+}
+
+// status reports whether the caller's project is served, and its registry position.
+func (a *API) status(w http.ResponseWriter, r *http.Request) {
+	p := principal(r)
+	last, err := a.p.Store.LastChangeID(r.Context(), p.Project)
+	if err == nil {
+		_, err = a.p.Registry.Snapshot(p.Project)
+	}
+	if err != nil {
+		a.p.Log.Warn("status: not ready", "project", p.Project, "err", err)
+	}
+	writeJSON(w, http.StatusOK, struct {
+		Ready        bool   `json:"ready"`
+		Version      string `json:"version"`
+		Project      string `json:"project"`
+		LastChangeID int64  `json:"last_change_id"`
+	}{err == nil, a.p.Version, p.Project, last})
+}
+
+// createProject creates a project and its first admin key, under the bootstrap rule.
+func (a *API) createProject(w http.ResponseWriter, r *http.Request) {
+	withToken := false
+	if a.p.BootstrapToken != "" {
+		withToken = subtle.ConstantTimeCompare([]byte(bearer(r)), []byte(a.p.BootstrapToken)) == 1
+		if !withToken {
+			writeError(w, FormatAdmin, http.StatusUnauthorized, "unauthorized", "creating a project needs the bootstrap token")
+			return
+		}
+	}
+	const projectExists = "a project exists; set BOBR_BOOTSTRAP_TOKEN on the server to create another"
+	if !withToken {
+		// Once a project exists every request is refused, a malformed one too.
+		// The store's onlyIfFirst check below is what makes this safe under races.
+		projects, err := a.p.Store.ListProjects(r.Context())
+		if err != nil {
+			a.writeStoreError(w, FormatAdmin, err)
+			return
+		}
+		if len(projects) > 0 {
+			writeError(w, FormatAdmin, http.StatusUnauthorized, "unauthorized", projectExists)
+			return
+		}
+	}
+	var body struct {
+		Name string `json:"name"`
+	}
+	if err := readJSON(w, r, 1<<10, &body); err != nil {
+		writeError(w, FormatAdmin, http.StatusBadRequest, "invalid", err.Error())
+		return
+	}
+	plaintext, prefix, sha256Hex, err := newKey()
+	if err != nil {
+		a.writeStoreError(w, FormatAdmin, err)
+		return
+	}
+	admin := core.APIKey{ID: core.NewID(), Project: body.Name, Name: "admin", Role: core.RoleAdmin, Prefix: prefix}
+	_, err = a.p.Store.CreateProject(r.Context(), body.Name, admin, sha256Hex, !withToken)
+	switch {
+	case err == nil:
+	case !withToken && errors.Is(err, core.ErrExists):
+		writeError(w, FormatAdmin, http.StatusUnauthorized, "unauthorized", projectExists)
+		return
+	default:
+		a.writeStoreError(w, FormatAdmin, err)
+		return
+	}
+	a.p.Log.Info("project created", "project", body.Name)
+	writeJSON(w, http.StatusCreated, struct {
+		Project string `json:"project"`
+		Key     string `json:"key"`
+	}{body.Name, plaintext})
+}
+
+// notBuilt answers a route whose task has not been built yet.
+func (a *API) notBuilt(w http.ResponseWriter, r *http.Request) {
+	rt := routeOf(r)
+	writeError(w, rt.Format, http.StatusNotFound, "not_found", rt.Pattern+" is not built yet")
+}
+
+// refresh reloads the project's snapshot after a write, so this process serves it at once.
+// It runs to the end even when the client has gone.
+func (a *API) refresh(r *http.Request, project string) {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), 5*time.Second)
+	defer cancel()
+	if err := a.p.Registry.Refresh(ctx, project); err != nil {
+		a.p.Log.Warn("registry refresh after a write failed; the poll will retry", "project", project, "err", err)
+	}
+}
