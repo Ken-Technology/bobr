@@ -100,11 +100,14 @@ paths:
       tags: [admin]
       summary: Create a project and its first admin key
       description: |
-        With no credentials, it creates the first project, and only while no
-        project exists: once any project exists, a request without a valid
-        bootstrap token answers 401 (a server with no `BOBR_BOOTSTRAP_TOKEN`
-        has no valid token). With `Authorization: Bearer <BOBR_BOOTSTRAP_TOKEN>`,
-        it creates any number of projects and answers 409 for a taken name. The
+        On a server with no `BOBR_BOOTSTRAP_TOKEN`, a request with no
+        credentials creates the first project, and only while no project
+        exists: once any project exists every request answers 401. On a server
+        with `BOBR_BOOTSTRAP_TOKEN` set, every request needs
+        `Authorization: Bearer <BOBR_BOOTSTRAP_TOKEN>`, the first project
+        included: without it, or with a wrong one, the answer is 401. With the
+        token it creates any number of projects and answers 409 for a taken
+        name. Set the token before a server is reachable from outside. The
         admin key is returned once. Creating a project is not a config change:
         it takes no `X-Bobr-Reason` and has no dry run.
       x-bobr-role: bootstrap
