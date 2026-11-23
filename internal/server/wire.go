@@ -17,7 +17,7 @@ import (
 // Wire builds every part of bobr. It is the only place that constructs a part:
 // a task that replaces a part changes that part's one line here.
 func Wire(cfg config.Config, st core.Store, log *slog.Logger, version string) (api.Parts, error) {
-	box, err := secretbox.New(cfg.MasterKey)
+	box, err := secretbox.New(cfg.MasterKey, secretbox.PurposeSecrets)
 	if err != nil {
 		return api.Parts{}, err
 	}

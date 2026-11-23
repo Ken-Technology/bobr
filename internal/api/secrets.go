@@ -9,6 +9,7 @@ import (
 	"net/http"
 
 	"github.com/Ken-Technology/bobr/internal/core"
+	"github.com/Ken-Technology/bobr/internal/secretbox"
 )
 
 // putSecret stores a vendor key, sealed. It is never readable back through the API.
@@ -50,7 +51,7 @@ func (a *API) putSecret(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	sealed, err := a.p.Box.Seal([]byte(body.Value))
+	sealed, err := a.p.Box.Seal([]byte(body.Value), secretbox.SecretAAD(p.Project, name))
 	if err != nil {
 		a.writeStoreError(w, FormatAdmin, err)
 		return

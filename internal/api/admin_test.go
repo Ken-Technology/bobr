@@ -14,6 +14,7 @@ import (
 
 	"github.com/Ken-Technology/bobr/internal/api"
 	"github.com/Ken-Technology/bobr/internal/core"
+	"github.com/Ken-Technology/bobr/internal/secretbox"
 	"github.com/Ken-Technology/bobr/internal/server/servertest"
 )
 
@@ -297,7 +298,7 @@ func TestSecrets(t *testing.T) {
 	if err != nil || strings.Contains(string(sealed), "sk-test") {
 		t.Fatalf("stored secret: %q %v", sealed, err)
 	}
-	if plain, err := srv.Parts.Box.Open(sealed); err != nil || string(plain) != "sk-test" {
+	if plain, err := srv.Parts.Box.Open(sealed, secretbox.SecretAAD("demo", "fake-a")); err != nil || string(plain) != "sk-test" {
 		t.Fatalf("open the stored secret: %q %v", plain, err)
 	}
 	changes, err := srv.Store.ListChanges(ctx, "demo", core.KindSecret, "", 0, 0)
@@ -338,7 +339,7 @@ func TestSecrets(t *testing.T) {
 	if resp.StatusCode != 200 || at(v, "change", "version") != 2.0 || !sameJSON(t, at(v, "change", "before"), `{"name":"fake-a"}`) {
 		t.Fatalf("dry run of a replaced secret: %d %s", resp.StatusCode, body)
 	}
-	if plain, _ := srv.Parts.Box.Open(mustSecret(t, srv, "fake-a")); string(plain) != "sk-test" {
+	if plain, _ := srv.Parts.Box.Open(mustSecret(t, srv, "fake-a"), secretbox.SecretAAD("demo", "fake-a")); string(plain) != "sk-test" {
 		t.Fatalf("a dry run replaced the secret with %q", plain)
 	}
 }

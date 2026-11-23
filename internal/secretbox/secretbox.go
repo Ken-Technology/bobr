@@ -2,32 +2,48 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // Package secretbox encrypts secrets and captures at rest with AES-256-GCM.
+// Each box seals with its own key, derived from the master key for one
+// purpose, and binds every sealed text to associated data its caller passes:
+// a sealed text opens only in a box of the same purpose, with the same data.
 package secretbox
 
 import (
 	"crypto/aes"
 	"crypto/cipher"
+	"crypto/hkdf"
 	"crypto/rand"
+	"crypto/sha256"
 	"errors"
 	"fmt"
 
 	"github.com/Ken-Technology/bobr/internal/core"
 )
 
-// version1 starts every sealed text: AES-256-GCM with a 12-byte random nonce.
+// version1 starts every sealed text: AES-256-GCM with a 12-byte random nonce,
+// keyed by HKDF-SHA256 of the master key with info "bobr secretbox v1 " + purpose.
 const version1 = 0x01
 
 const nonceSize = 12
 
-// Box seals and opens with one 32-byte key.
+// PurposeSecrets is the purpose of the box that seals vendor secrets.
+const PurposeSecrets = "secrets"
+
+// Box seals and opens with the key of one purpose.
 type Box struct{ aead cipher.AEAD }
 
 var _ core.SecretBox = (*Box)(nil)
 
-// New returns a box for a 32-byte key, or an error for any other length.
-func New(key []byte) (*Box, error) {
-	if len(key) != 32 {
-		return nil, fmt.Errorf("secretbox: the key must be 32 bytes, got %d", len(key))
+// New returns the box of one purpose. The master key must be 32 bytes and the purpose not empty.
+func New(master []byte, purpose string) (*Box, error) {
+	if len(master) != 32 {
+		return nil, fmt.Errorf("secretbox: the master key must be 32 bytes, got %d", len(master))
+	}
+	if purpose == "" {
+		return nil, errors.New("secretbox: a box needs a purpose")
+	}
+	key, err := hkdf.Key(sha256.New, master, nil, "bobr secretbox v1 "+purpose, 32)
+	if err != nil {
+		return nil, err
 	}
 	block, err := aes.NewCipher(key)
 	if err != nil {
@@ -40,27 +56,31 @@ func New(key []byte) (*Box, error) {
 	return &Box{aead: aead}, nil
 }
 
-// Seal encrypts plaintext. The result is the version byte 0x01, a 12-byte random nonce, then the ciphertext and tag.
-func (b *Box) Seal(plaintext []byte) ([]byte, error) {
+// SecretAAD is the associated data of a vendor secret: its project and name, so a
+// sealed value copied to another project or name does not open.
+func SecretAAD(project, name string) []byte { return []byte(project + "\x00" + name) }
+
+// Seal encrypts plaintext bound to aad. The result is the version byte 0x01, a 12-byte random nonce, then the ciphertext and tag.
+func (b *Box) Seal(plaintext, aad []byte) ([]byte, error) {
 	out := make([]byte, 1+nonceSize, 1+nonceSize+len(plaintext)+b.aead.Overhead())
 	out[0] = version1
 	if _, err := rand.Read(out[1:]); err != nil {
 		return nil, err
 	}
-	return b.aead.Seal(out, out[1:], plaintext, nil), nil
+	return b.aead.Seal(out, out[1:], plaintext, aad), nil
 }
 
-// Open decrypts what Seal returned. It refuses a short input, an unknown version and a failed tag check.
-func (b *Box) Open(sealed []byte) ([]byte, error) {
+// Open decrypts what Seal returned for the same aad. It refuses a short input, an unknown version and a failed tag check.
+func (b *Box) Open(sealed, aad []byte) ([]byte, error) {
 	if len(sealed) < 1+nonceSize+b.aead.Overhead() {
 		return nil, errors.New("secretbox: sealed text too short")
 	}
 	if sealed[0] != version1 {
 		return nil, fmt.Errorf("secretbox: unknown version %#x", sealed[0])
 	}
-	plain, err := b.aead.Open(nil, sealed[1:1+nonceSize], sealed[1+nonceSize:], nil)
+	plain, err := b.aead.Open(nil, sealed[1:1+nonceSize], sealed[1+nonceSize:], aad)
 	if err != nil {
-		return nil, errors.New("secretbox: the sealed text does not open with this key")
+		return nil, errors.New("secretbox: the sealed text does not open with this key and associated data")
 	}
 	return plain, nil
 }

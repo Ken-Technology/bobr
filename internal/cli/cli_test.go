@@ -17,6 +17,7 @@ import (
 	"github.com/Ken-Technology/bobr/internal/api"
 	"github.com/Ken-Technology/bobr/internal/cli"
 	"github.com/Ken-Technology/bobr/internal/core"
+	"github.com/Ken-Technology/bobr/internal/secretbox"
 	"github.com/Ken-Technology/bobr/internal/server/servertest"
 )
 
@@ -148,7 +149,7 @@ func TestWrites(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if plain, err := srv.Parts.Box.Open(sealed); err != nil || string(plain) != "sk-from-stdin" {
+	if plain, err := srv.Parts.Box.Open(sealed, secretbox.SecretAAD("demo", "fake-a")); err != nil || string(plain) != "sk-from-stdin" {
 		t.Fatalf("stored key: %q %v", plain, err)
 	}
 	changes, _ = srv.Store.ListChanges(ctx, "demo", core.KindSecret, "fake-a", 0, 0)
@@ -161,7 +162,7 @@ func TestWrites(t *testing.T) {
 		t.Fatalf("dry run output: %q", out)
 	}
 	sealed, _ = srv.Store.GetSecret(ctx, "demo", "fake-a")
-	if plain, _ := srv.Parts.Box.Open(sealed); string(plain) != "sk-from-stdin" {
+	if plain, _ := srv.Parts.Box.Open(sealed, secretbox.SecretAAD("demo", "fake-a")); string(plain) != "sk-from-stdin" {
 		t.Fatalf("a dry run replaced the key with %q", plain)
 	}
 	if out = srv.MustCLI(t, "vendor", "key", "set", "fake-a", "--value", "y", "--json"); strings.TrimSpace(out) != "{}" {

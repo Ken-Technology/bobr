@@ -311,10 +311,12 @@ type Capturer interface {
 	Capture(ctx context.Context, row CallRow, request, response []byte) bool
 }
 
-// SecretBox encrypts secrets and captures at rest.
+// SecretBox encrypts secrets and captures at rest. A box seals for one purpose
+// with its own key, and aad (associated data) binds a sealed text to what it
+// belongs to: Open succeeds only with the aad Seal was given.
 type SecretBox interface {
-	Seal(plaintext []byte) ([]byte, error)
-	Open(ciphertext []byte) ([]byte, error)
+	Seal(plaintext, aad []byte) ([]byte, error)
+	Open(sealed, aad []byte) ([]byte, error)
 }
 
 // Clock tells the time. Tests use a fake one.
