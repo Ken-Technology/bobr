@@ -1,0 +1,261 @@
+// Copyright 2026 The bobr Authors
+// SPDX-License-Identifier: Apache-2.0
+
+package core
+
+import (
+	"encoding/json"
+	"go/ast"
+	"go/parser"
+	"go/token"
+	"path/filepath"
+	"reflect"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+)
+
+// The JSON field names below are a contract that the API, the SDKs and the
+// web app share. A renamed or dropped JSON tag must fail this test.
+
+var (
+	t0     = time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
+	t1     = time.Date(2026, 2, 3, 4, 5, 6, 0, time.UTC)
+	f      = func(v float64) *float64 { return &v }
+	yes    = true
+	id42   = int64(42)
+	raw    = json.RawMessage(`{"a":1}`)
+	price  = Price{Input: 1, CacheRead: 0.1, CacheWrite: 1.25, Reasoning: 4, Output: 4, PerUnit: 0.5, UnitKind: "second"}
+	usage  = Usage{InputTokens: 1, CacheReadTokens: 2, CacheWriteTokens: 3, ReasoningTokens: 4, OutputTokens: 5, Units: 6, VendorCostUSD: f(0.01)}
+	part   = ContentPart{Type: PartText, Text: "hi", ImageURL: "https://example.com/a.png", ToolCallID: "tc1", Signature: "sig", Cache: &CacheHint{TTLSeconds: 300}, Raw: raw}
+	call   = ToolCall{ID: "tc1", Name: "lookup", Arguments: raw}
+	sett   = Settings{Model: "m1", Thinking: ThinkingLow, MaxTokens: 100, Temperature: f(0.5), Prompt: &PromptRef{Name: "p", Label: "prod"}, Cache: &CachePolicy{Response: true, TTLSeconds: 60}, Capture: &yes}
+	rv     = RouteVendor{Vendor: "v1", VendorModel: "vm1", Weight: 2, Limits: Limits{Concurrency: 1, RPM: 2, TPM: 3}, On: map[ErrorKind]Action{ErrTimeout: ActionRetry}, ServiceTier: "flex", Batch: true, Price: &price}
+	model  = ModelSpec{Family: "fam", Follow: "latest", Types: []OperationType{TypeChat}, Capabilities: Capabilities{ThinkingLevels: []ThinkingLevel{ThinkingLow}, Tools: true, JSONSchema: true, Streaming: true, PromptCache: true, MaxOutputTokens: 8192}, Price: price, Route: []Tier{{Vendors: []RouteVendor{rv}}}}
+	reqVal = Request{System: []ContentPart{part}, Messages: []Message{{Role: RoleUser, Content: []ContentPart{part}}}, Tools: []Tool{{Name: "lookup"}}, ToolChoice: &ToolChoice{Mode: "auto"}, ResponseFormat: &ResponseFormat{Type: "text"}, MaxTokens: 10, Temperature: f(0.2), TopP: f(0.9), Stop: []string{"\n"}, Thinking: ThinkingHigh, Stream: true, PromptCacheKey: "k", SessionID: "s", Format: "native", Extra: map[string]json.RawMessage{"x": raw}}
+)
+
+type contractCase struct {
+	name   string
+	value  any    // every top-level field set
+	keys   string // every JSON key, space separated
+	always string // the keys a zero value still writes (no omitempty)
+}
+
+var contractCases = []contractCase{
+	{name: "Object",
+		value:  Object{Project: "p", Kind: KindModel, Name: "m1", Version: 3, Spec: raw, Deleted: true, UpdatedAt: t0, UpdatedBy: "k"},
+		keys:   "project kind name version spec deleted updated_at updated_by",
+		always: "project kind name version spec updated_at updated_by"},
+	{name: "Change",
+		value:  Change{ID: 1, Project: "p", Kind: KindModel, Name: "m1", Version: 3, Before: raw, After: raw, Reason: "r", Actor: "a", ActorKind: "key", OnBehalfOf: "o", RevertOf: &id42, CreatedAt: t0},
+		keys:   "id project kind name version before after reason actor actor_kind on_behalf_of revert_of created_at",
+		always: "id project kind name version reason actor actor_kind created_at"},
+	{name: "VendorSpec",
+		value:  VendorSpec{Adapter: "openai", BaseURL: "https://example.com/v1", KeyRef: "k", Headers: map[string]string{"h": "v"}},
+		keys:   "adapter base_url key_ref headers",
+		always: "adapter base_url"},
+	{name: "Price", value: price,
+		keys:   "input cache_read cache_write reasoning output per_unit unit_kind",
+		always: ""},
+	{name: "Capabilities", value: model.Capabilities,
+		keys:   "thinking_levels tools json_schema streaming prompt_cache max_output_tokens",
+		always: ""},
+	{name: "Limits", value: rv.Limits, keys: "concurrency rpm tpm", always: ""},
+	{name: "RouteVendor", value: rv,
+		keys:   "vendor vendor_model weight limits on service_tier batch price",
+		always: "vendor vendor_model limits"},
+	{name: "Tier", value: Tier{Vendors: []RouteVendor{rv}}, keys: "vendors", always: "vendors"},
+	{name: "ModelSpec", value: model,
+		keys:   "family follow types capabilities price route",
+		always: "types capabilities price route"},
+	{name: "CachePolicy", value: *sett.Cache, keys: "response ttl_seconds", always: ""},
+	{name: "PromptRef", value: *sett.Prompt, keys: "name label", always: "name"},
+	{name: "Settings", value: sett,
+		keys:   "model thinking max_tokens temperature prompt cache capture",
+		always: ""},
+	{name: "GroupSpec", value: GroupSpec{Settings: sett, Owners: []string{"o"}}, keys: "settings owners", always: "settings"},
+	{name: "Variant", value: Variant{Name: "a", Weight: 50, Settings: sett}, keys: "name weight settings", always: "name weight settings"},
+	{name: "OperationSpec",
+		value:  OperationSpec{Group: "g", Type: TypeChat, Sensitive: true, Settings: sett, Variants: []Variant{{Name: "a", Weight: 1}}},
+		keys:   "group type sensitive settings variants",
+		always: "group type settings"},
+	{name: "OverrideSpec",
+		value:  OverrideSpec{Tenant: "t", Entity: "e", Operation: "o", Group: "g", Settings: sett},
+		keys:   "tenant entity operation group settings",
+		always: "settings"},
+	{name: "SettingsSpec",
+		value:  SettingsSpec{Defaults: sett, ChangeWebhookURL: "https://example.com/hook", CaptureDays: 7},
+		keys:   "defaults change_webhook_url capture_days",
+		always: "defaults"},
+	{name: "CacheHint", value: CacheHint{TTLSeconds: 300}, keys: "ttl_seconds", always: ""},
+	{name: "ContentPart", value: part,
+		keys:   "type text image_url tool_call_id signature cache raw",
+		always: "type"},
+	{name: "ToolCall", value: call, keys: "id name arguments", always: "id name arguments"},
+	{name: "Message",
+		value:  Message{Role: RoleAssistant, Content: []ContentPart{part}, ToolCalls: []ToolCall{call}, ToolCallID: "tc1"},
+		keys:   "role content tool_calls tool_call_id",
+		always: "role"},
+	{name: "Tool",
+		value:  Tool{Name: "lookup", Description: "d", Schema: raw, Cache: &CacheHint{TTLSeconds: 1}},
+		keys:   "name description schema cache",
+		always: "name"},
+	{name: "ToolChoice", value: ToolChoice{Mode: "tool", Name: "lookup"}, keys: "mode name", always: "mode"},
+	{name: "ResponseFormat",
+		value:  ResponseFormat{Type: "json_schema", Name: "n", Schema: raw, Strict: true},
+		keys:   "type name schema strict",
+		always: "type"},
+	{name: "Request", value: reqVal,
+		keys:   "system messages tools tool_choice response_format max_tokens temperature top_p stop thinking stream prompt_cache_key session_id format extra",
+		always: "messages"},
+	{name: "Usage", value: usage,
+		keys:   "input_tokens cache_read_tokens cache_write_tokens reasoning_tokens output_tokens units vendor_cost_usd",
+		always: "input_tokens cache_read_tokens cache_write_tokens reasoning_tokens output_tokens"},
+	{name: "Response",
+		value:  Response{ID: "r1", VendorModel: "vm1", Content: []ContentPart{part}, ToolCalls: []ToolCall{call}, FinishReason: "stop", Usage: usage},
+		keys:   "id vendor_model content tool_calls finish_reason usage",
+		always: "id vendor_model finish_reason usage"},
+	{name: "Chunk",
+		value:  Chunk{Content: []ContentPart{part}, ToolCalls: []ToolCall{call}, FinishReason: "stop", Usage: &usage},
+		keys:   "content tool_calls finish_reason usage",
+		always: ""},
+	{name: "EmbedRequest", value: EmbedRequest{Input: []string{"a"}, Dimensions: 8}, keys: "input dimensions", always: "input"},
+	{name: "EmbedResponse", value: EmbedResponse{Vectors: [][]float32{{0.5, 0.25}}, Usage: usage}, keys: "vectors usage", always: "vectors usage"},
+	{name: "RerankRequest", value: RerankRequest{Query: "q", Documents: []string{"d"}, TopN: 1}, keys: "query documents top_n", always: "query documents"},
+	{name: "RerankResult", value: RerankResult{Index: 1, Score: 0.5}, keys: "index score", always: "index score"},
+	{name: "RerankResponse", value: RerankResponse{Results: []RerankResult{{Index: 1, Score: 0.5}}, Usage: usage}, keys: "results usage", always: "results usage"},
+	{name: "CallRow",
+		value: CallRow{ID: "id", CallID: "cid", Attempt: 2, Project: "p", StartedAt: t0, Operation: "o", Group: "g", Variant: "v",
+			Type: TypeChat, Model: "m", ModelVersion: 3, Vendor: "v1", VendorModel: "vm1", Status: "error", ErrorKind: ErrTimeout,
+			HTTPStatus: 504, FellBack: true, Stream: true, Usage: usage, CostUSD: 0.02, CostSource: CostPriceTable, LatencyMS: 900,
+			TTFTMS: 100, CacheStatus: "miss", ThinkingAsked: ThinkingHigh, ThinkingSent: ThinkingMedium, PromptName: "p", PromptVersion: 2,
+			Tenant: "t", Entity: "e", UnitKey: "u", ConfigHash: "h", Trusted: true, Source: "gateway", ExternalID: "x", Sensitive: true, HasCapture: true},
+		keys: "id call_id attempt project started_at operation group variant type model model_version vendor vendor_model status " +
+			"error_kind http_status fell_back stream usage cost_usd cost_source latency_ms ttft_ms cache_status thinking_asked thinking_sent " +
+			"prompt_name prompt_version tenant entity unit_key config_hash trusted source external_id sensitive has_capture",
+		always: "id call_id attempt project started_at operation group variant type model model_version vendor vendor_model status " +
+			"usage cost_usd cost_source latency_ms cache_status trusted source"},
+	{name: "Capture",
+		value:  Capture{CallID: "c", Project: "p", CreatedAt: t0, ExpiresAt: t1, Request: []byte("req"), Response: []byte("resp")},
+		keys:   "call_id project created_at expires_at request response",
+		always: "call_id project created_at expires_at request response"},
+	{name: "APIKey",
+		value:  APIKey{ID: "k1", Project: "p", Name: "ci", Role: RoleChange, Prefix: "bobr_abcdefg", CreatedAt: t0, RevokedAt: &t1},
+		keys:   "id project name role prefix created_at revoked_at",
+		always: "id project name role prefix created_at"},
+	{name: "Resolved",
+		value: Resolved{Operation: "o", Group: "g", Variant: "v", Type: TypeChat, Sensitive: true, Settings: sett,
+			ModelName: "m1", ModelVersion: 3, Model: model, ConfigHash: "h"},
+		keys:   "operation group variant type sensitive settings model_name model_version model config_hash",
+		always: "operation group variant type sensitive settings model_name model_version model config_hash"},
+	{name: "Principal",
+		value:  Principal{Project: "p", Name: "ci", Kind: "key", Role: RoleRead},
+		keys:   "project name kind role",
+		always: "project name kind role"},
+}
+
+func TestJSONContract(t *testing.T) {
+	for _, tc := range contractCases {
+		t.Run(tc.name, func(t *testing.T) {
+			typ := reflect.TypeOf(tc.value)
+			if typ.Name() != tc.name {
+				t.Fatalf("case %s holds a %s", tc.name, typ.Name())
+			}
+			v := reflect.ValueOf(tc.value)
+			for i := 0; i < typ.NumField(); i++ {
+				if v.Field(i).IsZero() {
+					t.Errorf("field %s is not set in the test value; set every field", typ.Field(i).Name)
+				}
+			}
+
+			data, err := json.Marshal(tc.value)
+			if err != nil {
+				t.Fatal(err)
+			}
+			assertKeys(t, "filled", data, tc.keys)
+
+			back := reflect.New(typ)
+			if err := json.Unmarshal(data, back.Interface()); err != nil {
+				t.Fatal(err)
+			}
+			if !reflect.DeepEqual(back.Elem().Interface(), tc.value) {
+				t.Errorf("round trip changed the value:\n got  %+v\n want %+v", back.Elem().Interface(), tc.value)
+			}
+
+			zero, err := json.Marshal(reflect.Zero(typ).Interface())
+			if err != nil {
+				t.Fatal(err)
+			}
+			assertKeys(t, "zero", zero, tc.always)
+		})
+	}
+}
+
+// TestJSONContractCoversEveryTaggedType reads the package source and fails when
+// a struct with JSON tags has no contract case.
+func TestJSONContractCoversEveryTaggedType(t *testing.T) {
+	covered := map[string]bool{}
+	for _, tc := range contractCases {
+		covered[tc.name] = true
+	}
+	files, err := filepath.Glob("*.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	fset := token.NewFileSet()
+	var tagged []string
+	for _, name := range files {
+		if strings.HasSuffix(name, "_test.go") {
+			continue
+		}
+		file, err := parser.ParseFile(fset, name, nil, parser.SkipObjectResolution)
+		if err != nil {
+			t.Fatal(err)
+		}
+		ast.Inspect(file, func(n ast.Node) bool {
+			spec, ok := n.(*ast.TypeSpec)
+			if !ok {
+				return true
+			}
+			st, ok := spec.Type.(*ast.StructType)
+			if !ok {
+				return true
+			}
+			for _, field := range st.Fields.List {
+				if field.Tag != nil && strings.Contains(field.Tag.Value, `json:"`) {
+					tagged = append(tagged, spec.Name.Name)
+					break
+				}
+			}
+			return true
+		})
+	}
+	if len(tagged) < len(contractCases) {
+		t.Fatalf("found %d tagged structs, fewer than the %d contract cases", len(tagged), len(contractCases))
+	}
+	for _, name := range tagged {
+		if !covered[name] {
+			t.Errorf("no contract case for %s", name)
+		}
+	}
+}
+
+func assertKeys(t *testing.T, label string, data []byte, want string) {
+	t.Helper()
+	var m map[string]json.RawMessage
+	if err := json.Unmarshal(data, &m); err != nil {
+		t.Fatalf("%s: %v", label, err)
+	}
+	got := make([]string, 0, len(m))
+	for k := range m {
+		got = append(got, k)
+	}
+	wantKeys := strings.Fields(want)
+	slices.Sort(got)
+	slices.Sort(wantKeys)
+	if !slices.Equal(got, wantKeys) {
+		t.Errorf("%s JSON keys:\n got  %v\n want %v", label, got, wantKeys)
+	}
+}
