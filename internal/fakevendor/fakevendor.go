@@ -43,6 +43,10 @@ type Request struct {
 // Vendor is a running fake vendor.
 type Vendor struct {
 	URL string // root URL, "http://127.0.0.1:<port>". An OpenAI-compatible vendor's base URL is URL + "/v1"
+	// Key, when set, is the key every request must carry, as a real vendor demands: in Authorization
+	// ("Bearer <Key>") or in any header as the bare key. A request without it is answered 401 in the
+	// format's error shape and takes no reply from the queue. Set it before the first request.
+	Key string
 
 	mu    sync.Mutex
 	queue []Reply
@@ -109,8 +113,14 @@ func (v *Vendor) Requests() []Request {
 func (v *Vendor) serve(w http.ResponseWriter, r *http.Request) {
 	body, _ := io.ReadAll(r.Body)
 	req := Request{Method: r.Method, Path: r.URL.Path, Header: r.Header.Clone(), Body: body}
+	f, ok := formats[r.URL.Path]
 	v.mu.Lock()
 	v.reqs = append(v.reqs, req)
+	if ok && v.Key != "" && !carriesKey(r.Header, v.Key) {
+		v.mu.Unlock()
+		f.fail(w, http.StatusUnauthorized)
+		return
+	}
 	reply := v.def
 	if len(v.queue) > 0 {
 		reply, v.queue = v.queue[0], v.queue[1:]
@@ -139,7 +149,6 @@ func (v *Vendor) serve(w http.ResponseWriter, r *http.Request) {
 		_, _ = io.WriteString(w, reply.Body)
 		return
 	}
-	f, ok := formats[r.URL.Path]
 	if !ok {
 		http.NotFound(w, r)
 		return
@@ -149,4 +158,14 @@ func (v *Vendor) serve(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	f.answer(w, req, reply)
+}
+
+// carriesKey reports whether a header holds the key, bare or as a Bearer token.
+func carriesKey(h http.Header, key string) bool {
+	for _, values := range h {
+		if slices.Contains(values, key) || slices.Contains(values, "Bearer "+key) {
+			return true
+		}
+	}
+	return false
 }

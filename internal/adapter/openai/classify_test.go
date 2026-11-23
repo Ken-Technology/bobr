@@ -35,7 +35,13 @@ func TestClassifyTable(t *testing.T) {
 		{422, `{"error":{"message":"no","code":"content_filter"}}`, core.ErrRefused},
 		{418, filtered, core.ErrBadRequest},
 		{422, ``, core.ErrBadRequest},
-		{404, `{"error":"no such model"}`, core.ErrBadRequest},
+		{400, `{"error":{"message":"too long","code":"context_length_exceeded"}}`, core.ErrContextLength},
+		{404, `{"error":{"message":"The model x does not exist","code":"model_not_found"}}`, core.ErrUnavailable},
+		{404, ``, core.ErrUnavailable},
+		{400, `{"error":{"message":"The model x has been deprecated"}}`, core.ErrUnavailable},
+		{400, `{"error":{"message":"The model x does not exist or you do not have access to it."}}`, core.ErrUnavailable},
+		{403, `{"error":{"message":"model x does not exist"}}`, core.ErrAuth},
+		{500, `{"error":{"message":"x does not exist","code":"context_length_exceeded"}}`, core.ErrServer},
 		{500, ``, core.ErrServer},
 		{503, filtered, core.ErrServer},
 	}
@@ -45,8 +51,8 @@ func TestClassifyTable(t *testing.T) {
 			t.Errorf("%d %s: got %+v, want %s", c.status, c.body, ve, c.kind)
 		}
 	}
-	if ve := classify(404, http.Header{}, []byte(`{"error":"no such model"}`)); ve.Message != "no such model" {
-		t.Errorf("string error message = %q", ve.Message)
+	if ve := classify(400, http.Header{}, []byte(`{"error":{"message":"no such thing"}}`)); ve.Message != "no such thing" {
+		t.Errorf("error message = %q", ve.Message)
 	}
 	if ve := classify(500, http.Header{}, []byte(`<html>`)); ve.Message != "Internal Server Error" {
 		t.Errorf("no JSON message = %q", ve.Message)
@@ -74,6 +80,7 @@ func TestRetryAfter(t *testing.T) {
 		{h("Retry-After", "1.5"), 1500 * time.Millisecond},
 		{h("Retry-After", "-4"), 0},
 		{h("Retry-After", "soon"), 0},
+		{h("Retry-After", "NaN"), 0},
 		{h("retry-after-ms", "250", "Retry-After", "9"), 250 * time.Millisecond},
 		{h("Retry-After", time.Now().Add(-time.Hour).UTC().Format(http.TimeFormat)), 0},
 	}
@@ -91,10 +98,20 @@ func TestRetryAfter(t *testing.T) {
 func TestTransportError(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), -time.Second)
 	defer cancel()
-	if ve := transportError(ctx, context.DeadlineExceeded); ve.Kind != core.ErrTimeout || ve.HTTPStatus != 0 {
+	if ve := transportError(ctx, context.DeadlineExceeded, false); ve.Kind != core.ErrTimeout || ve.HTTPStatus != 0 || ve.Message != "timed out" {
 		t.Errorf("deadline: %+v", ve)
 	}
-	if ve := transportError(context.Background(), errors.New("connection reset by peer")); ve.Kind != core.ErrServer {
-		t.Errorf("reset: %+v", ve)
+	canceled, stop := context.WithCancel(context.Background())
+	stop()
+	if ve := transportError(canceled, context.Canceled, false); ve.Kind != core.ErrCanceled || ve.Message != "canceled" {
+		t.Errorf("canceled: %+v", ve)
+	}
+	// Go's error names the address bobr dialed; the message a caller sees never does.
+	dial := errors.New("dial tcp 10.1.2.3:8443: connect: connection refused")
+	if ve := transportError(context.Background(), dial, false); ve.Kind != core.ErrServer || ve.Message != "connection failed" {
+		t.Errorf("dial: %+v", ve)
+	}
+	if ve := transportError(context.Background(), errors.New("unexpected EOF"), true); ve.Kind != core.ErrServer || ve.Message != "the answer ended early" {
+		t.Errorf("cut answer: %+v", ve)
 	}
 }

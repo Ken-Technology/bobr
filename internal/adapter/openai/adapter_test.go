@@ -6,6 +6,7 @@ package openai_test
 import (
 	"context"
 	"errors"
+	"net"
 	"net/http"
 	"testing"
 	"time"
@@ -65,6 +66,8 @@ func TestChatFailureKinds(t *testing.T) {
 		{"quota", fakevendor.Reply{Status: 429, Body: `{"error":{"message":"quota","code":"insufficient_quota"}}`}, 0, core.ErrBilling, 429, 0},
 		{"auth", fakevendor.Reply{Status: 401}, 0, core.ErrAuth, 401, 0},
 		{"bad request", fakevendor.Reply{Status: 400}, 0, core.ErrBadRequest, 400, 0},
+		{"too long", fakevendor.Reply{Status: 400, Body: `{"error":{"message":"too long","code":"context_length_exceeded"}}`}, 0, core.ErrContextLength, 400, 0},
+		{"no such model", fakevendor.Reply{Status: 404, Body: `{"error":{"message":"The model m does not exist","code":"model_not_found"}}`}, 0, core.ErrUnavailable, 404, 0},
 		{"filtered", fakevendor.Reply{Status: 400, Body: `{"error":{"message":"no","code":"content_filter"}}`}, 0, core.ErrRefused, 400, 0},
 		{"server", fakevendor.Reply{Status: 503}, 0, core.ErrServer, 503, 0},
 		{"gateway timeout", fakevendor.Reply{Status: 504}, 0, core.ErrTimeout, 504, 0},
@@ -105,7 +108,44 @@ func TestCancelledAndUnreachable(t *testing.T) {
 	}
 	dead := core.Target{Vendor: "gone", Adapter: "openai", BaseURL: "http://127.0.0.1:9/v1", VendorModel: "m"}
 	_, err = openai.New(http.DefaultClient).Chat(context.Background(), dead, hello())
-	if !errors.As(err, &ve) || ve.Kind != core.ErrServer || ve.HTTPStatus != 0 {
+	if !errors.As(err, &ve) || ve.Kind != core.ErrServer || ve.HTTPStatus != 0 || ve.Message != "connection failed" {
 		t.Fatalf("unreachable: %v", err)
+	}
+}
+
+// A 200 answer with no text is an error the vendor still billed: the response comes back beside it.
+func TestChatBilledError(t *testing.T) {
+	fv := fakevendor.Start(t)
+	fv.Script(fakevendor.Reply{Body: `{"id":"x","model":"m","choices":[{"index":0,"message":{"role":"assistant","content":null,
+		"refusal":"I can't help with that."},"finish_reason":"stop"}],"usage":{"prompt_tokens":20,"completion_tokens":7}}`})
+	resp, err := openai.New(http.DefaultClient).Chat(context.Background(), target(fv), hello())
+	var ve *core.VendorError
+	if !errors.As(err, &ve) || ve.Kind != core.ErrRefused || resp == nil || resp.Usage.InputTokens != 20 || resp.Usage.OutputTokens != 7 {
+		t.Fatalf("refusal: %+v %v", resp, err)
+	}
+}
+
+// An answer that stops half way has fixed text, never Go's error with the vendor's address in it.
+func TestChatAnswerCutShort(t *testing.T) {
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ln.Close()
+	go func() {
+		conn, err := ln.Accept()
+		if err != nil {
+			return
+		}
+		buf := make([]byte, 4096)
+		_, _ = conn.Read(buf)
+		_, _ = conn.Write([]byte("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: 500\r\n\r\n{\"id\":"))
+		_ = conn.Close()
+	}()
+	tg := core.Target{Vendor: "cut", Adapter: "openai", BaseURL: "http://" + ln.Addr().String() + "/v1", VendorModel: "m"}
+	_, err = openai.New(http.DefaultClient).Chat(context.Background(), tg, hello())
+	var ve *core.VendorError
+	if !errors.As(err, &ve) || ve.Kind != core.ErrServer || ve.Message != "the answer ended early" {
+		t.Fatalf("cut answer: %v", err)
 	}
 }

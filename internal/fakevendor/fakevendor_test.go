@@ -160,3 +160,66 @@ func TestRequestsRecorded(t *testing.T) {
 		t.Fatalf("request = %+v", r)
 	}
 }
+
+// With a Key the fake is as strict as a real vendor: a request without it gets OpenAI's 401 and takes no
+// scripted reply; a request with it, as a Bearer token or bare in another header, is answered.
+func TestKeyIsDemanded(t *testing.T) {
+	v := fakevendor.Start(t)
+	v.Key = "sk-fake-a"
+	v.Script(fakevendor.Reply{Text: "scripted"})
+	send := func(header, value string) (*http.Response, []byte) {
+		req, _ := http.NewRequest("POST", v.URL+"/v1/chat/completions", strings.NewReader(chatBody))
+		if header != "" {
+			req.Header.Set(header, value)
+		}
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+		b, _ := io.ReadAll(resp.Body)
+		return resp, b
+	}
+	for _, c := range [][2]string{{"", ""}, {"Authorization", "Bearer sk-wrong"}, {"Authorization", "sk-fake"}} {
+		resp, body := send(c[0], c[1])
+		var e struct {
+			Error struct {
+				Message string `json:"message"`
+				Type    string `json:"type"`
+			} `json:"error"`
+		}
+		if resp.StatusCode != 401 || json.Unmarshal(body, &e) != nil || e.Error.Message == "" || e.Error.Type == "" {
+			t.Fatalf("%v: status %d, body %s", c, resp.StatusCode, body)
+		}
+	}
+	if resp, body := send("Authorization", "Bearer sk-fake-a"); resp.StatusCode != 200 || !strings.Contains(string(body), "scripted") {
+		t.Fatalf("with the key: status %d, body %s; a refused request must not take the scripted reply", resp.StatusCode, body)
+	}
+	if resp, _ := send("api-key", "sk-fake-a"); resp.StatusCode != 200 {
+		t.Fatalf("the bare key in api-key: status %d", resp.StatusCode)
+	}
+	if got := len(v.Requests()); got != 5 {
+		t.Fatalf("%d requests recorded, want 5: refused ones are recorded too", got)
+	}
+}
+
+// The built answer has the fields a real OpenAI answer has, so a client that reads them is tested too.
+func TestAnswerHasOpenAIFields(t *testing.T) {
+	v := fakevendor.Start(t)
+	_, body := post(t, http.DefaultClient, v.URL+"/v1/chat/completions", chatBody)
+	var out map[string]json.RawMessage
+	if err := json.Unmarshal(body, &out); err != nil {
+		t.Fatal(err)
+	}
+	var choices []struct {
+		Message map[string]json.RawMessage `json:"message"`
+	}
+	if err := json.Unmarshal(out["choices"], &choices); err != nil || len(choices) != 1 {
+		t.Fatalf("choices: %s", out["choices"])
+	}
+	msg := choices[0].Message
+	if string(out["system_fingerprint"]) != `"fp_fake"` || string(out["service_tier"]) != `"default"` ||
+		string(msg["refusal"]) != "null" || string(msg["annotations"]) != "[]" {
+		t.Fatalf("answer = %s", body)
+	}
+}

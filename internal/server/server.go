@@ -26,7 +26,9 @@ import (
 // Server is bobr's parts and the HTTP handler built on them.
 type Server struct {
 	Parts   api.Parts
-	Handler http.Handler
+	Handler http.Handler // counts the requests in flight, so stopping can wait for them
+
+	inFlight sync.WaitGroup
 }
 
 // Build wires the parts on st, applies each tweak to them in order, and builds the handler.
@@ -38,11 +40,20 @@ func Build(cfg config.Config, st core.Store, log *slog.Logger, version string, t
 	for _, tweak := range tweaks {
 		tweak(&p)
 	}
-	return &Server{Parts: p, Handler: api.New(p).Handler()}, nil
+	s := &Server{Parts: p}
+	h := api.New(p).Handler()
+	s.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		s.inFlight.Add(1)
+		defer s.inFlight.Done()
+		h.ServeHTTP(w, r)
+	})
+	return s, nil
 }
 
 // Background starts the work beside the HTTP server (the registry poll) and returns stop,
-// which ends that work, waits for it, then calls Parts.Ledger.Close (10-second timeout) when the Ledger is set.
+// which ends that work, waits for it, waits up to 10 seconds for the requests still in flight
+// (a request that was cut off records its row as it ends), then calls Parts.Ledger.Close
+// (10-second timeout) when the Ledger is set. Call stop after the HTTP server has stopped.
 func (s *Server) Background(ctx context.Context) (stop func()) {
 	ctx, cancel := context.WithCancel(ctx)
 	var wg sync.WaitGroup
@@ -58,6 +69,13 @@ func (s *Server) Background(ctx context.Context) (stop func()) {
 		once.Do(func() {
 			cancel()
 			wg.Wait()
+			idle := make(chan struct{})
+			go func() { s.inFlight.Wait(); close(idle) }()
+			select {
+			case <-idle:
+			case <-time.After(10 * time.Second):
+				s.Parts.Log.Warn("requests were still running when the ledger closed; their rows may be lost")
+			}
 			if s.Parts.Ledger != nil {
 				lctx, lcancel := context.WithTimeout(context.Background(), 10*time.Second)
 				defer lcancel()
@@ -72,8 +90,9 @@ func (s *Server) Background(ctx context.Context) (stop func()) {
 // Serve is `bobr serve`: it opens Postgres (retrying while it refuses
 // connections), applies the migrations and serves HTTP on cfg.Listen until ctx
 // is done. Then it stops accepting requests, lets the ones in flight finish for
-// up to 10 seconds, stops the background work, closes the database and
-// returns nil.
+// up to cfg.ShutdownTimeout, cuts off the rest (each still records its row),
+// stops the background work, closes the ledger and the database and returns
+// nil.
 func Serve(ctx context.Context, cfg config.Config, log *slog.Logger, version string) error {
 	st, err := openStore(ctx, cfg.DatabaseURL, log)
 	if err != nil {
@@ -106,10 +125,14 @@ func Serve(ctx context.Context, cfg config.Config, log *slog.Logger, version str
 	case <-ctx.Done():
 	}
 	log.Info("bobr is stopping")
-	sctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	timeout := cfg.ShutdownTimeout
+	if timeout <= 0 {
+		timeout = 120 * time.Second // a Config not built by config.Load
+	}
+	sctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
 	if err := hs.Shutdown(sctx); err != nil {
-		log.Warn("requests still running after 10 seconds were cut off", "err", err)
+		log.Warn("requests still running after BOBR_SHUTDOWN_TIMEOUT were cut off", "timeout", timeout.String(), "err", err)
 		_ = hs.Close()
 	}
 	stop()

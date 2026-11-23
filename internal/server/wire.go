@@ -5,13 +5,13 @@ package server
 
 import (
 	"log/slog"
-	"net/http"
 	"time"
 
 	"github.com/Ken-Technology/bobr/internal/adapter/openai"
 	"github.com/Ken-Technology/bobr/internal/api"
 	"github.com/Ken-Technology/bobr/internal/config"
 	"github.com/Ken-Technology/bobr/internal/core"
+	"github.com/Ken-Technology/bobr/internal/outbound"
 	"github.com/Ken-Technology/bobr/internal/registry"
 	"github.com/Ken-Technology/bobr/internal/secretbox"
 	"github.com/Ken-Technology/bobr/internal/simple"
@@ -28,25 +28,32 @@ func Wire(cfg config.Config, st core.Store, log *slog.Logger, version string) (a
 	if cfg.OIDCIssuer != "" {
 		p.SignIn = "oidc"
 	}
+	// A blank line parts the lines below, so two tasks that each change one part merge cleanly.
+
 	p.Registry = registry.New(st, 2*time.Second, log)
+
 	p.Resolver = simple.Resolver{}
+
 	p.Gate = simple.Gate{}
+
 	p.Router = simple.Router{Gate: p.Gate}
+
 	p.Thinking = simple.Thinking{}
+
 	p.Pricer = simple.Pricer{}
+
 	p.Ledger = simple.NewLedger(st, log)
+
 	p.Capturer = simple.Capturer{}
+
+	// The one HTTP client for every address the registry names: the adapters share it, and so does the change webhook.
+	client := outbound.NewClient(cfg.OutboundPrivate == "deny")
+
 	p.Adapters = map[string]core.Adapter{
-		"openai": openai.New(vendorHTTPClient()),
+
+		"openai": openai.New(client),
 	}
 	return p, nil
-}
-
-// vendorHTTPClient is the one HTTP client the adapters share. It has no overall timeout: each call's context holds its deadline.
-func vendorHTTPClient() *http.Client {
-	t := http.DefaultTransport.(*http.Transport).Clone()
-	t.MaxIdleConnsPerHost = 64
-	return &http.Client{Transport: t}
 }
 
 type systemClock struct{}

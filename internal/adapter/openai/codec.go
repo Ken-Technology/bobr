@@ -18,8 +18,10 @@ import (
 )
 
 var (
-	errTools = errors.New("tools arrive in a later release")
-	errJSON  = errors.New("JSON output arrives in a later release")
+	errTools    = errors.New("tools arrive in a later release")
+	errJSON     = errors.New("JSON output arrives in a later release")
+	errLogprobs = errors.New("logprobs arrive in a later release")
+	errAudio    = errors.New("audio output arrives in a later release")
 )
 
 // DecodeRequest reads an OpenAI chat completions body into the canonical request and returns the model it names.
@@ -85,6 +87,21 @@ func DecodeRequest(body []byte) (req *core.Request, model string, err error) {
 	if n != 1 {
 		return nil, "", errors.New("n above 1 is not supported")
 	}
+	// An answer field bobr would drop is refused, never computed, billed and lost.
+	var logprobs bool
+	if err := field(top, "logprobs", &logprobs); err != nil {
+		return nil, "", err
+	}
+	if logprobs || present(top["top_logprobs"]) {
+		return nil, "", errLogprobs
+	}
+	var modalities []string
+	if err := field(top, "modalities", &modalities); err != nil {
+		return nil, "", err
+	}
+	if present(top["audio"]) || slices.Contains(modalities, "audio") {
+		return nil, "", errAudio
+	}
 	if rf := top["response_format"]; present(rf) {
 		var f struct {
 			Type string `json:"type"`
@@ -104,11 +121,13 @@ func DecodeRequest(body []byte) (req *core.Request, model string, err error) {
 	return req, model, nil
 }
 
-// decoded is every top-level key DecodeRequest reads; any other goes to Extra.
+// decoded is every top-level key DecodeRequest reads; any other goes to Extra. modalities is read and
+// passed on. service_tier is read and dropped: only the route sets the tier a call is billed at.
 var decoded = map[string]bool{
 	"model": true, "messages": true, "max_tokens": true, "max_completion_tokens": true, "temperature": true,
 	"top_p": true, "stop": true, "stream": true, "reasoning_effort": true, "prompt_cache_key": true, "n": true,
 	"response_format": true, "tools": true, "tool_choice": true, "functions": true, "function_call": true,
+	"logprobs": true, "top_logprobs": true, "audio": true, "service_tier": true,
 }
 
 // present reports whether a key is there and not null.
@@ -191,7 +210,8 @@ func decodeContent(raw json.RawMessage) ([]core.ContentPart, error) {
 				URL string `json:"url"`
 			} `json:"image_url"`
 		}
-		if json.Unmarshal(item, &p) != nil || p.Type == "" {
+		var keys map[string]json.RawMessage
+		if json.Unmarshal(item, &p) != nil || p.Type == "" || json.Unmarshal(item, &keys) != nil {
 			return nil, errors.New("each content part must be an object with a type")
 		}
 		switch p.Type {
@@ -199,7 +219,11 @@ func decodeContent(raw json.RawMessage) ([]core.ContentPart, error) {
 			if p.Text == nil {
 				return nil, errors.New("a text part needs text")
 			}
-			parts = append(parts, core.ContentPart{Type: core.PartText, Text: *p.Text})
+			part := core.ContentPart{Type: core.PartText, Text: *p.Text}
+			if len(keys) > 2 { // a key besides type and text, such as cache_control, goes to the vendor as it came
+				part.Raw = item
+			}
+			parts = append(parts, part)
 		case "image_url":
 			parts = append(parts, core.ContentPart{Type: core.PartImage, ImageURL: p.ImageURL.URL, Raw: item})
 		default:
@@ -209,8 +233,11 @@ func decodeContent(raw json.RawMessage) ([]core.ContentPart, error) {
 	return parts, nil
 }
 
-// EncodeRequest writes req as an OpenAI chat completions body for t (t.VendorModel, t.ServiceTier, t.MaxTokensField). It never asks for a stream.
+// EncodeRequest writes req as an OpenAI chat completions body for t (t.VendorModel, t.ServiceTier, t.MaxTokensField).
+// It never asks for a stream. Extra and a part's Raw are written only when req.Format is "openai": what another
+// inbound format left there is not OpenAI's.
 func EncodeRequest(req *core.Request, t core.Target) ([]byte, error) {
+	same := req.Format == "openai"
 	if len(req.Tools) > 0 || req.ToolChoice != nil {
 		return nil, errTools
 	}
@@ -223,7 +250,7 @@ func EncodeRequest(req *core.Request, t core.Target) ([]byte, error) {
 	}
 	var msgs []message
 	if len(req.System) > 0 {
-		c, err := encodeContent(req.System)
+		c, err := encodeContent(req.System, same)
 		if err != nil {
 			return nil, err
 		}
@@ -233,7 +260,7 @@ func EncodeRequest(req *core.Request, t core.Target) ([]byte, error) {
 		if len(m.ToolCalls) > 0 || m.ToolCallID != "" || m.Role == core.RoleTool {
 			return nil, errTools
 		}
-		c, err := encodeContent(m.Content)
+		c, err := encodeContent(m.Content, same)
 		if err != nil {
 			return nil, err
 		}
@@ -271,27 +298,30 @@ func EncodeRequest(req *core.Request, t core.Target) ([]byte, error) {
 	if t.ServiceTier != "" {
 		out["service_tier"] = t.ServiceTier
 	}
-	for k, v := range req.Extra {
-		if _, written := out[k]; !written && k != "stream" {
-			out[k] = v
+	if same {
+		for k, v := range req.Extra {
+			if _, written := out[k]; !written && k != "stream" && k != "service_tier" {
+				out[k] = v
+			}
 		}
 	}
 	return json.Marshal(out)
 }
 
 // encodeContent is a message's content: a string for one plain text part, null for none, else an array.
-func encodeContent(parts []core.ContentPart) (any, error) {
+// A part's Raw is written only when raw is true.
+func encodeContent(parts []core.ContentPart, raw bool) (any, error) {
 	parts = slices.DeleteFunc(slices.Clone(parts), func(p core.ContentPart) bool { return p.Type == core.PartThinking })
 	if len(parts) == 0 {
 		return nil, nil
 	}
-	if len(parts) == 1 && parts[0].Type == core.PartText && len(parts[0].Raw) == 0 {
+	if len(parts) == 1 && parts[0].Type == core.PartText && (!raw || len(parts[0].Raw) == 0) {
 		return parts[0].Text, nil
 	}
 	out := make([]any, 0, len(parts))
 	for _, p := range parts {
 		switch {
-		case len(p.Raw) > 0:
+		case raw && len(p.Raw) > 0:
 			out = append(out, p.Raw)
 		case p.Type == core.PartText:
 			out = append(out, map[string]string{"type": "text", "text": p.Text})
@@ -306,12 +336,14 @@ func encodeContent(parts []core.ContentPart) (any, error) {
 
 // completion is an OpenAI chat completion, as vendors send it and as bobr answers.
 type completion struct {
-	ID      string   `json:"id"`
-	Object  string   `json:"object"`
-	Created int64    `json:"created"`
-	Model   string   `json:"model"`
-	Choices []choice `json:"choices"`
-	Usage   *usage   `json:"usage,omitempty"`
+	ID                string          `json:"id"`
+	Object            string          `json:"object"`
+	Created           int64           `json:"created"`
+	Model             string          `json:"model"`
+	Choices           []choice        `json:"choices"`
+	Usage             json.RawMessage `json:"usage,omitempty"`
+	ServiceTier       json.RawMessage `json:"service_tier,omitempty"`
+	SystemFingerprint json.RawMessage `json:"system_fingerprint,omitempty"`
 }
 
 type choice struct {
@@ -319,7 +351,7 @@ type choice struct {
 	Message struct {
 		Role      string          `json:"role"`
 		Content   json.RawMessage `json:"content"`
-		Refusal   *string         `json:"refusal,omitempty"`
+		Refusal   json.RawMessage `json:"refusal"`
 		ToolCalls []struct {
 			ID       string `json:"id"`
 			Function struct {
@@ -337,14 +369,20 @@ type usage struct {
 	CompletionTokens    int64 `json:"completion_tokens"`
 	TotalTokens         int64 `json:"total_tokens"`
 	PromptTokensDetails struct {
-		CachedTokens int64 `json:"cached_tokens"`
+		CachedTokens     int64 `json:"cached_tokens"`
+		CacheWriteTokens int64 `json:"cache_write_tokens,omitempty"`
 	} `json:"prompt_tokens_details"`
 	CompletionTokensDetails struct {
 		ReasoningTokens int64 `json:"reasoning_tokens"`
 	} `json:"completion_tokens_details"`
 }
 
-// DecodeResponse reads an OpenAI chat completion. Its error is always a *core.VendorError.
+// maxUsageRaw is the largest vendor usage object kept in Usage.Raw.
+const maxUsageRaw = 4 << 10
+
+// DecodeResponse reads an OpenAI chat completion. Its error is always a *core.VendorError. An answer with
+// no text and no tool call is an error (refused or empty_output) that comes with the response all the
+// same, because the vendor billed it: the response carries the usage.
 func DecodeResponse(body []byte) (*core.Response, error) {
 	bad := func(kind core.ErrorKind, msg string) error {
 		return &core.VendorError{Kind: kind, HTTPStatus: 200, Message: msg}
@@ -383,25 +421,43 @@ func DecodeResponse(body []byte) (*core.Response, error) {
 		}
 		out.ToolCalls = append(out.ToolCalls, core.ToolCall{ID: tc.ID, Name: tc.Function.Name, Arguments: args})
 	}
-	if u := c.Usage; u != nil {
-		cached, reasoning := u.PromptTokensDetails.CachedTokens, u.CompletionTokensDetails.ReasoningTokens
+	var u usage
+	if present(c.Usage) && json.Unmarshal(c.Usage, &u) == nil {
+		cached, written := max(0, u.PromptTokensDetails.CachedTokens), max(0, u.PromptTokensDetails.CacheWriteTokens)
+		reasoning := max(0, u.CompletionTokensDetails.ReasoningTokens)
 		out.Usage = core.Usage{
-			InputTokens:     max(0, u.PromptTokens-cached),
-			CacheReadTokens: max(0, cached),
-			ReasoningTokens: max(0, reasoning),
-			OutputTokens:    max(0, u.CompletionTokens-reasoning),
+			InputTokens:      max(0, u.PromptTokens-cached-written),
+			CacheReadTokens:  cached,
+			CacheWriteTokens: written,
+			ReasoningTokens:  reasoning,
+			OutputTokens:     max(0, u.CompletionTokens-reasoning),
+		}
+		// Postgres cannot store \u0000 in jsonb, and a row must never fail on what a vendor sent.
+		if len(c.Usage) <= maxUsageRaw && !bytes.Contains(c.Usage, []byte(`\u0000`)) {
+			out.Usage.Raw = c.Usage
+		}
+	}
+	for k, v := range map[string]json.RawMessage{"refusal": ch.Message.Refusal, "system_fingerprint": c.SystemFingerprint, "service_tier": c.ServiceTier} {
+		if present(v) {
+			if out.Extra == nil {
+				out.Extra = map[string]json.RawMessage{}
+			}
+			out.Extra[k] = v
 		}
 	}
 	if len(out.Content) == 0 && len(out.ToolCalls) == 0 {
-		if ch.FinishReason == "content_filter" || (ch.Message.Refusal != nil && *ch.Message.Refusal != "") {
-			return nil, bad(core.ErrRefused, "the vendor refused to answer")
+		var refusal string
+		_ = json.Unmarshal(ch.Message.Refusal, &refusal)
+		if ch.FinishReason == "content_filter" || refusal != "" {
+			return out, bad(core.ErrRefused, "the vendor refused to answer")
 		}
-		return nil, bad(core.ErrEmptyOutput, "the vendor's answer has no text")
+		return out, bad(core.ErrEmptyOutput, "the vendor's answer has no text")
 	}
 	return out, nil
 }
 
 // EncodeResponse writes resp as an OpenAI chat completion that names model and was created at the given Unix time.
+// refusal, system_fingerprint and service_tier are written when the vendor sent them (resp.Extra); refusal is null otherwise.
 func EncodeResponse(resp *core.Response, model string, created int64) ([]byte, error) {
 	var text strings.Builder
 	for _, p := range resp.Content {
@@ -417,12 +473,21 @@ func EncodeResponse(resp *core.Response, model string, created int64) ([]byte, e
 	if ch.FinishReason == "" {
 		ch.FinishReason = "stop"
 	}
-	ch.Message.Role, ch.Message.Content = "assistant", content
-	u := resp.Usage
+	ch.Message.Role, ch.Message.Content, ch.Message.Refusal = "assistant", content, json.RawMessage("null")
+	if present(resp.Extra["refusal"]) {
+		ch.Message.Refusal = resp.Extra["refusal"]
+	}
+	ru := resp.Usage
+	u := usage{PromptTokens: ru.InputTokens + ru.CacheReadTokens + ru.CacheWriteTokens + ru.CacheWriteLongTokens,
+		CompletionTokens: ru.OutputTokens + ru.ReasoningTokens}
+	u.TotalTokens = u.PromptTokens + u.CompletionTokens
+	u.PromptTokensDetails.CachedTokens = ru.CacheReadTokens
+	u.PromptTokensDetails.CacheWriteTokens = ru.CacheWriteTokens + ru.CacheWriteLongTokens
+	u.CompletionTokensDetails.ReasoningTokens = ru.ReasoningTokens
 	out := completion{ID: resp.ID, Object: "chat.completion", Created: created, Model: model, Choices: []choice{ch},
-		Usage: &usage{PromptTokens: u.InputTokens + u.CacheReadTokens + u.CacheWriteTokens, CompletionTokens: u.OutputTokens + u.ReasoningTokens}}
-	out.Usage.TotalTokens = out.Usage.PromptTokens + out.Usage.CompletionTokens
-	out.Usage.PromptTokensDetails.CachedTokens = u.CacheReadTokens
-	out.Usage.CompletionTokensDetails.ReasoningTokens = u.ReasoningTokens
+		ServiceTier: resp.Extra["service_tier"], SystemFingerprint: resp.Extra["system_fingerprint"]}
+	if out.Usage, err = json.Marshal(u); err != nil {
+		return nil, err
+	}
 	return json.Marshal(out)
 }

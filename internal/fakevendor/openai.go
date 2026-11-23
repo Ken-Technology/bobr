@@ -34,43 +34,19 @@ func openAIAnswer(w http.ResponseWriter, req Request, r Reply) {
 	if u == nil {
 		u = &Usage{Prompt: 12, Completion: 5}
 	}
-	type msg struct {
-		Role    string `json:"role"`
-		Content string `json:"content"`
-	}
-	type choice struct {
-		Index        int             `json:"index"`
-		Message      msg             `json:"message"`
-		FinishReason string          `json:"finish_reason"`
-		Logprobs     json.RawMessage `json:"logprobs"`
-	}
-	type cached struct {
-		CachedTokens int `json:"cached_tokens"`
-	}
-	type reasoning struct {
-		ReasoningTokens int `json:"reasoning_tokens"`
-	}
-	type usage struct {
-		Prompt     int       `json:"prompt_tokens"`
-		Completion int       `json:"completion_tokens"`
-		Total      int       `json:"total_tokens"`
-		PromptDet  cached    `json:"prompt_tokens_details"`
-		ComplDet   reasoning `json:"completion_tokens_details"`
-	}
-	out := struct {
-		ID      string   `json:"id"`
-		Object  string   `json:"object"`
-		Created int64    `json:"created"`
-		Model   string   `json:"model"`
-		Choices []choice `json:"choices"`
-		Usage   usage    `json:"usage"`
-	}{
-		ID: fmt.Sprintf("chatcmpl-fake-%d", openAISeq.Add(1)), Object: "chat.completion", Created: time.Now().Unix(), Model: in.Model,
-		Choices: []choice{{Message: msg{Role: "assistant", Content: text}, FinishReason: finish}},
-		Usage: usage{Prompt: u.Prompt, Completion: u.Completion, Total: u.Prompt + u.Completion,
-			PromptDet: cached{u.Cached}, ComplDet: reasoning{u.Reasoning}},
-	}
-	writeJSON(w, http.StatusOK, out)
+	writeJSON(w, http.StatusOK, map[string]any{
+		"id": fmt.Sprintf("chatcmpl-fake-%d", openAISeq.Add(1)), "object": "chat.completion", "created": time.Now().Unix(),
+		"model": in.Model, "system_fingerprint": "fp_fake", "service_tier": "default",
+		"choices": []any{map[string]any{
+			"index": 0, "finish_reason": finish, "logprobs": nil,
+			"message": map[string]any{"role": "assistant", "content": text, "refusal": nil, "annotations": []any{}},
+		}},
+		"usage": map[string]any{
+			"prompt_tokens": u.Prompt, "completion_tokens": u.Completion, "total_tokens": u.Prompt + u.Completion,
+			"prompt_tokens_details":     map[string]any{"cached_tokens": u.Cached},
+			"completion_tokens_details": map[string]any{"reasoning_tokens": u.Reasoning},
+		},
+	})
 }
 
 // openAIFail writes an OpenAI error answer.

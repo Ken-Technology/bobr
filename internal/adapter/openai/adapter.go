@@ -9,10 +9,8 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
-	"math"
 	"net"
 	"net/http"
-	"net/url"
 	"strconv"
 	"strings"
 	"time"
@@ -40,6 +38,8 @@ func New(hc *http.Client) *Adapter {
 func (a *Adapter) Name() string { return "openai" }
 
 // Chat posts to t.BaseURL (trailing "/" trimmed) + "/chat/completions". Every failure is a *core.VendorError.
+// A 200 answer the vendor billed but bobr refuses (no text, or a refusal) comes back as the response, which
+// carries the usage, together with the error.
 func (a *Adapter) Chat(ctx context.Context, t core.Target, req *core.Request) (*core.Response, error) {
 	body, err := EncodeRequest(req, t)
 	if err != nil {
@@ -63,12 +63,12 @@ func (a *Adapter) Chat(ctx context.Context, t core.Target, req *core.Request) (*
 	}
 	resp, err := a.hc.Do(hr)
 	if err != nil {
-		return nil, transportError(ctx, err)
+		return nil, transportError(ctx, err, false)
 	}
 	defer resp.Body.Close()
 	raw, err := io.ReadAll(io.LimitReader(resp.Body, maxAnswer+1))
 	if err != nil {
-		return nil, transportError(ctx, err)
+		return nil, transportError(ctx, err, true)
 	}
 	if len(raw) > maxAnswer {
 		return nil, &core.VendorError{Kind: core.ErrBadOutput, HTTPStatus: resp.StatusCode, Message: "the vendor's answer is larger than 32 MiB"}
@@ -77,30 +77,30 @@ func (a *Adapter) Chat(ctx context.Context, t core.Target, req *core.Request) (*
 		return nil, classify(resp.StatusCode, resp.Header, raw)
 	}
 	out, err := DecodeResponse(raw)
-	if err != nil {
-		return nil, err
+	if out == nil {
+		return nil, err // never a nil *core.Response beside a nil error
 	}
-	return out, nil
+	return out, err
 }
 
 // classify turns a vendor's error answer into a VendorError.
 func classify(status int, h http.Header, body []byte) *core.VendorError {
 	var e struct {
-		Error json.RawMessage `json:"error"`
+		Error struct {
+			Message string `json:"message"`
+			Code    any    `json:"code"`
+		} `json:"error"`
 	}
-	var detail struct {
-		Message string `json:"message"`
-		Code    any    `json:"code"`
+	_ = json.Unmarshal(body, &e)
+	msg, code := e.Error.Message, ""
+	if c, ok := e.Error.Code.(string); ok {
+		code = c
 	}
-	msg := ""
-	if json.Unmarshal(body, &e) == nil && json.Unmarshal(e.Error, &msg) != nil && json.Unmarshal(e.Error, &detail) == nil {
-		msg = detail.Message
-	}
-	code, _ := detail.Code.(string)
 	if msg == "" {
 		msg = http.StatusText(status)
 	}
 	ve := &core.VendorError{HTTPStatus: status, RetryAfter: retryAfter(h), Message: cut(msg, 300)}
+	lower := strings.ToLower(msg)
 	switch {
 	case status == 429 && code == "insufficient_quota", status == 402:
 		ve.Kind = core.ErrBilling
@@ -113,6 +113,13 @@ func classify(status int, h http.Header, body []byte) *core.VendorError {
 	case (code == "content_filter" || code == "content_policy_violation") &&
 		(status == 400 || status == 404 || status == 409 || status == 413 || status == 422):
 		ve.Kind = core.ErrRefused
+	case code == "context_length_exceeded" && status >= 400 && status < 500:
+		ve.Kind = core.ErrContextLength
+	// The vendor does not serve this model, or not any more: another vendor of the route may.
+	// The chat path is the model's path, so any 404 that got this far is one.
+	case status == 404,
+		status >= 400 && status < 500 && (code == "model_not_found" || strings.Contains(lower, "deprecated") || strings.Contains(lower, "does not exist")):
+		ve.Kind = core.ErrUnavailable
 	case status >= 400 && status < 500:
 		ve.Kind = core.ErrBadRequest
 	default:
@@ -121,25 +128,19 @@ func classify(status int, h http.Header, body []byte) *core.VendorError {
 	return ve
 }
 
-// transportError turns a request that got no answer into a VendorError.
-func transportError(ctx context.Context, err error) *core.VendorError {
-	ve := &core.VendorError{Kind: core.ErrServer}
+// transportError turns a request that got no answer, or lost it half way, into a VendorError. Its message is
+// fixed text: Go's own names the address bobr dialed, which a caller must never see.
+func transportError(ctx context.Context, err error, answered bool) *core.VendorError {
 	var ne net.Error
 	switch {
-	case errors.Is(ctx.Err(), context.DeadlineExceeded), errors.Is(err, context.DeadlineExceeded):
-		ve.Kind = core.ErrTimeout
+	case errors.Is(ctx.Err(), context.DeadlineExceeded), errors.Is(err, context.DeadlineExceeded), errors.As(err, &ne) && ne.Timeout():
+		return &core.VendorError{Kind: core.ErrTimeout, Message: "timed out"}
 	case errors.Is(ctx.Err(), context.Canceled), errors.Is(err, context.Canceled):
-		ve.Kind = core.ErrCanceled
-	case errors.As(err, &ne) && ne.Timeout():
-		ve.Kind = core.ErrTimeout
+		return &core.VendorError{Kind: core.ErrCanceled, Message: "canceled"}
+	case answered:
+		return &core.VendorError{Kind: core.ErrServer, Message: "the answer ended early"}
 	}
-	// The inner error of a *url.Error, which leaves out the URL.
-	var ue *url.Error
-	if errors.As(err, &ue) {
-		err = ue.Err
-	}
-	ve.Message = cut("no answer from the vendor: "+err.Error(), 300)
-	return ve
+	return &core.VendorError{Kind: core.ErrServer, Message: "connection failed"}
 }
 
 // retryAfter reads retry-after-ms (milliseconds), else Retry-After (seconds or an HTTP date). It is never below 0.
@@ -162,12 +163,12 @@ func retryAfter(h http.Header) time.Duration {
 	return 0
 }
 
-// duration turns seconds into a Duration: 0 for a value below 0 or not finite, at most a day.
+// duration turns seconds into a Duration, never below 0. The comparison is false for NaN, which gives 0 too.
 func duration(seconds float64) time.Duration {
-	if math.IsNaN(seconds) || math.IsInf(seconds, 0) || seconds <= 0 {
+	if !(seconds > 0) {
 		return 0
 	}
-	return time.Duration(min(seconds, 86400) * float64(time.Second))
+	return time.Duration(seconds * float64(time.Second))
 }
 
 // cut returns s cut to its first n runes.
