@@ -118,8 +118,10 @@ func TestLoadOIDC(t *testing.T) {
 		wantErr string // "" means valid
 	}{
 		{"all empty", nil, ""},
-		{"issuer and client id", map[string]string{"BOBR_OIDC_ISSUER": "https://id.example.com", "BOBR_OIDC_CLIENT_ID": "c"}, ""},
-		{"issuer without client id", map[string]string{"BOBR_OIDC_ISSUER": "https://id.example.com"}, "BOBR_OIDC_CLIENT_ID is required"},
+		{"issuer, client id and public url", map[string]string{"BOBR_OIDC_ISSUER": "https://id.example.com", "BOBR_OIDC_CLIENT_ID": "c", "BOBR_PUBLIC_URL": "https://bobr.example.com"}, ""},
+		{"public url without issuer", map[string]string{"BOBR_PUBLIC_URL": "https://bobr.example.com"}, ""},
+		{"issuer without client id", map[string]string{"BOBR_OIDC_ISSUER": "https://id.example.com", "BOBR_PUBLIC_URL": "https://bobr.example.com"}, "BOBR_OIDC_CLIENT_ID is required"},
+		{"issuer without public url", map[string]string{"BOBR_OIDC_ISSUER": "https://id.example.com", "BOBR_OIDC_CLIENT_ID": "c"}, "BOBR_PUBLIC_URL is required when BOBR_OIDC_ISSUER is set"},
 		{"issuer not a URL", map[string]string{"BOBR_OIDC_ISSUER": "id.example.com", "BOBR_OIDC_CLIENT_ID": "c"}, "BOBR_OIDC_ISSUER must be"},
 		{"client id without issuer", map[string]string{"BOBR_OIDC_CLIENT_ID": "c"}, "BOBR_OIDC_ISSUER is required"},
 		{"secret without issuer", map[string]string{"BOBR_OIDC_CLIENT_SECRET": "s"}, "BOBR_OIDC_ISSUER is required"},

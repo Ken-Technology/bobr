@@ -18,11 +18,12 @@ type Config struct {
 	MasterKey      []byte // BOBR_MASTER_KEY, base64 of 32 bytes; required by `bobr serve`
 	BootstrapToken string // BOBR_BOOTSTRAP_TOKEN, optional
 	LogLevel       string // BOBR_LOG_LEVEL, default "info"; one of debug, info, warn, error
-	PublicURL      string // BOBR_PUBLIC_URL, optional, used for sign-in redirects; an http or https URL
+	PublicURL      string // BOBR_PUBLIC_URL, used for sign-in redirects; an http or https URL; required when BOBR_OIDC_ISSUER is set
 
 	// OpenID Connect sign-in for the web app, all optional. With no issuer,
 	// sign-in is off. Setting the client id, the client secret or the domains
-	// without an issuer is an error, and so is an issuer without a client id.
+	// without an issuer is an error, and so is an issuer without a client id
+	// or without BOBR_PUBLIC_URL.
 	OIDCIssuer       string   // BOBR_OIDC_ISSUER, an http or https URL
 	OIDCClientID     string   // BOBR_OIDC_CLIENT_ID
 	OIDCClientSecret string   // BOBR_OIDC_CLIENT_SECRET
@@ -95,6 +96,9 @@ func Load(getenv func(string) string) (Config, error) {
 		}
 		if c.OIDCClientID == "" {
 			problems = append(problems, "BOBR_OIDC_CLIENT_ID is required when BOBR_OIDC_ISSUER is set")
+		}
+		if c.PublicURL == "" {
+			problems = append(problems, "BOBR_PUBLIC_URL is required when BOBR_OIDC_ISSUER is set")
 		}
 	case c.OIDCClientID != "" || c.OIDCClientSecret != "" || len(c.AllowedDomains) > 0:
 		problems = append(problems, "BOBR_OIDC_ISSUER is required when BOBR_OIDC_CLIENT_ID, BOBR_OIDC_CLIENT_SECRET or BOBR_OIDC_ALLOWED_DOMAINS is set")
