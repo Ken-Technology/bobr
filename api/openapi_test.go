@@ -6,9 +6,11 @@ package api
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"os"
 	"reflect"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -286,6 +288,122 @@ func TestOpenAPIRouteHeaders(t *testing.T) {
 			case h == core.HeaderReason && !p.Required:
 				t.Errorf("route %s does not require %s", key, h)
 			}
+		}
+	}
+}
+
+// TestOpenAPIDryRun checks that every audited write (a route that takes
+// X-Bobr-Reason) has a dry run, that no other route has one, and that the
+// writes that are not config changes take neither.
+func TestOpenAPIDryRun(t *testing.T) {
+	doc := loadDoc(t)
+	audited := 0
+	for path, item := range doc.Paths.Map() {
+		for method, op := range item.Operations() {
+			var reason, dryRun bool
+			for _, p := range append(item.Parameters, op.Parameters...) {
+				reason = reason || (p.Value.In == openapi3.ParameterInHeader && p.Value.Name == core.HeaderReason)
+				dryRun = dryRun || (p.Value.In == openapi3.ParameterInQuery && p.Value.Name == "dry_run")
+			}
+			if reason != dryRun {
+				t.Errorf("%s %s: takes %s %v but dry_run %v", method, path, core.HeaderReason, reason, dryRun)
+			}
+			if reason {
+				audited++
+			}
+		}
+	}
+	// Object put and delete, revert, apply, key create and revoke, secret put.
+	if audited != 7 {
+		t.Errorf("%d routes take %s, want 7", audited, core.HeaderReason)
+	}
+	for _, key := range []string{"POST /admin/v1/projects", "POST /v1/ledger/calls", "POST /admin/v1/ledger/import"} {
+		method, path, _ := strings.Cut(key, " ")
+		op := doc.Paths.Value(path).GetOperation(method)
+		if !strings.Contains(op.Description, "no dry run") {
+			t.Errorf("%s: the description does not say it has no dry run", key)
+		}
+	}
+}
+
+// TestOpenAPIResolveQueryMatchesResolveInput checks that GET /admin/v1/resolve
+// takes every field of core.ResolveInput but the project, which the key gives.
+func TestOpenAPIResolveQueryMatchesResolveInput(t *testing.T) {
+	doc := loadDoc(t)
+	byField := map[string]string{"Operation": "operation", "RequestedModel": "model", "Type": "type",
+		"Tenant": "tenant", "Entity": "entity", "UnitKey": "unit"}
+	var want []string
+	typ := reflect.TypeOf(core.ResolveInput{})
+	for i := 0; i < typ.NumField(); i++ {
+		name := typ.Field(i).Name
+		if name == "Project" {
+			continue
+		}
+		param, ok := byField[name]
+		if !ok {
+			t.Fatalf("core.ResolveInput.%s has no query parameter in this test; add it here and to openapi.yaml", name)
+		}
+		want = append(want, param)
+	}
+	var got []string
+	for _, p := range doc.Paths.Value("/admin/v1/resolve").Get.Parameters {
+		if p.Value.In == openapi3.ParameterInQuery {
+			got = append(got, p.Value.Name)
+		}
+	}
+	slices.Sort(got)
+	slices.Sort(want)
+	if !slices.Equal(got, want) {
+		t.Errorf("resolve query parameters:\n got  %v\n want %v", got, want)
+	}
+}
+
+// TestOpenAPIChangeWebhook checks the change webhook: a Change body and the signature header.
+func TestOpenAPIChangeWebhook(t *testing.T) {
+	doc := loadDoc(t)
+	item := doc.Webhooks["change"]
+	if item == nil || item.Post == nil {
+		t.Fatal("webhooks has no change POST")
+	}
+	op := item.Post
+	if op.RequestBody == nil || op.RequestBody.Value.Content["application/json"] == nil ||
+		op.RequestBody.Value.Content["application/json"].Schema.Ref != "#/components/schemas/Change" {
+		t.Error("the change webhook's body is not a Change")
+	}
+	var signed bool
+	for _, p := range op.Parameters {
+		signed = signed || (p.Value.In == openapi3.ParameterInHeader && p.Value.Name == core.HeaderSignature)
+	}
+	if !signed {
+		t.Errorf("the change webhook does not list %s", core.HeaderSignature)
+	}
+}
+
+// TestOpenAPIMembersPatternMatchesCore checks the members key pattern against
+// the Go check, which is authoritative, on keys at each edge of the rules.
+func TestOpenAPIMembersPatternMatchesCore(t *testing.T) {
+	doc := loadDoc(t)
+	pattern := doc.Components.Schemas["SettingsSpec"].Value.Properties["members"].Value.PropertyNames.Value.Pattern
+	re, err := regexp.Compile(pattern)
+	if err != nil {
+		t.Fatal(err)
+	}
+	label63 := strings.Repeat("a", 63)
+	for _, key := range []string{
+		"ana@example.com", "@example.com", "bo.b+x@mail.example.org", "a!#$%&'*+/=?^_`{|}~-@example.com",
+		"a@x-1.example.com", "a@1.2", "a@" + label63 + ".com", "[a]@example.com",
+		"Ana@example.com", "a b@example.com", "a\t@example.com", "a\x7f@example.com", "é@example.com",
+		"a@b@example.com", "example.com", "a@localhost", "a@-x.example.com", "a@x-.example.com",
+		"a@example..com", "a@.example.com", "a@example.com.", "a@Example.com", "a@exa_mple.com",
+		"a@" + label63 + "a.com", "a@é.com", "",
+	} {
+		spec, err := json.Marshal(map[string]any{"members": map[string]string{key: "read"}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, decodeErr := core.DecodeSpec(core.KindSettings, spec)
+		if goOK, schemaOK := decodeErr == nil, re.MatchString(key); goOK != schemaOK {
+			t.Errorf("members key %q: Go accepts %v, the OpenAPI pattern %v", key, goOK, schemaOK)
 		}
 	}
 }

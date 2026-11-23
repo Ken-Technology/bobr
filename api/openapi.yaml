@@ -11,10 +11,17 @@ info:
     This file is the API contract. A change to the API starts here.
 
     Authentication: every route takes `Authorization: Bearer <key>`. The
-    Anthropic-compatible route also accepts `x-api-key: <key>`. The web app
-    signs in with OpenID Connect (`/auth/*`) and then sends the session cookie
-    on admin routes. A key belongs to one project, so routes never name the
-    project.
+    Anthropic-compatible route also accepts `x-api-key: <key>`. A key belongs
+    to one project, so routes never name the project.
+
+    The web app is served at the app root, `/`. Its HTML and assets are
+    served with no session check. The app asks `GET /admin/v1/me` and shows
+    its sign-in screen when that answers 401. `GET /healthz` says how it
+    signs in. With `sign_in: oidc`, a person signs in with OpenID Connect
+    (`/auth/*`), and the app then sends the session cookie on admin routes.
+    With `sign_in: key`, the app asks for an API key and sends it as
+    `Authorization: Bearer <key>` on every admin request; no route exchanges
+    a key for a session.
 
     Roles, from lowest to highest: `call`, `read`, `change`, `admin`. Each
     operation names the lowest role it allows in `x-bobr-role`. `call` keys
@@ -56,7 +63,9 @@ paths:
     get:
       operationId: getHealth
       tags: [health]
-      summary: Liveness check
+      summary: Liveness check, and how the web app signs in
+      description: |
+        `sign_in` is `oidc` when the server has `BOBR_OIDC_ISSUER`, else `key`.
       x-bobr-role: none
       security: []
       responses:
@@ -91,9 +100,13 @@ paths:
       tags: [admin]
       summary: Create a project and its first admin key
       description: |
-        Allowed with no credentials only while no project exists. After that it
-        needs `Authorization: Bearer <BOBR_BOOTSTRAP_TOKEN>`, and is refused when
-        the server has no bootstrap token. The admin key is returned once.
+        With no credentials, it creates the first project, and only while no
+        project exists: once any project exists, a request without a valid
+        bootstrap token answers 401 (a server with no `BOBR_BOOTSTRAP_TOKEN`
+        has no valid token). With `Authorization: Bearer <BOBR_BOOTSTRAP_TOKEN>`,
+        it creates any number of projects and answers 409 for a taken name. The
+        admin key is returned once. Creating a project is not a config change:
+        it takes no `X-Bobr-Reason` and has no dry run.
       x-bobr-role: bootstrap
       security:
         - {}
@@ -408,11 +421,15 @@ paths:
       summary: Create an API key
       description: |
         Writes a change of kind `key` whose `after` holds only the key's name
-        and role.
+        and role. A key's name is never reused in the project, revoked keys
+        included: a taken name answers 409. With `dry_run=true`, the request is
+        checked the same way, no key is minted, nothing is stored, and the
+        answer is 200 with the change the write would make, with `id` 0.
       x-bobr-role: admin
       parameters:
         - $ref: "#/components/parameters/Reason"
         - $ref: "#/components/parameters/OnBehalfOf"
+        - $ref: "#/components/parameters/DryRun"
       requestBody:
         required: true
         content:
@@ -420,6 +437,12 @@ paths:
             schema:
               $ref: "#/components/schemas/CreateKeyRequest"
       responses:
+        "200":
+          description: A dry run. Nothing was stored.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DryRunResult"
         "201":
           description: The new key, shown this one time.
           content:
@@ -449,18 +472,23 @@ paths:
       description: |
         Writes a change of kind `key` whose `before` holds only the key's name
         and role. Revoking a revoked key writes nothing and answers the key as
-        it is.
+        it is, with or without `dry_run`. With `dry_run=true`, nothing is
+        written and the answer is the change the revoke would make, with `id`
+        0.
       x-bobr-role: admin
       parameters:
         - $ref: "#/components/parameters/Reason"
         - $ref: "#/components/parameters/OnBehalfOf"
+        - $ref: "#/components/parameters/DryRun"
       responses:
         "200":
-          description: The revoked key, with `revoked_at` set.
+          description: The revoked key, with `revoked_at` set; or, on a dry run, the change it would make.
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/APIKey"
+                anyOf:
+                  - $ref: "#/components/schemas/APIKey"
+                  - $ref: "#/components/schemas/DryRunResult"
         "400":
           $ref: "#/components/responses/Invalid"
         "401":
@@ -481,11 +509,14 @@ paths:
         Creates or replaces the secret. A vendor's `key_ref` names it. A secret
         is never readable back through the API. Writes a change of kind
         `secret` whose `after` holds only the secret's name, and so does
-        `before` when it replaces one.
+        `before` when it replaces one. With `dry_run=true`, the request is
+        checked the same way, nothing is stored, and the answer is 200 with the
+        change the write would make, with `id` 0.
       x-bobr-role: admin
       parameters:
         - $ref: "#/components/parameters/Reason"
         - $ref: "#/components/parameters/OnBehalfOf"
+        - $ref: "#/components/parameters/DryRun"
       requestBody:
         required: true
         content:
@@ -493,6 +524,12 @@ paths:
             schema:
               $ref: "#/components/schemas/PutSecretRequest"
       responses:
+        "200":
+          description: A dry run. Nothing was stored.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DryRunResult"
         "204":
           description: Stored.
         "400":
@@ -654,15 +691,26 @@ paths:
       tags: [admin]
       summary: The config a call with these inputs would run with, for SDKs
       description: |
-        `vendors` holds the adapter and base URL of every vendor on the model's
-        route, never a key reference or headers, so an SDK can call the first
-        vendor directly when the gateway is down.
+        The query holds what a call would say about itself (`ResolveInput`).
+        `vendors` holds the adapter, base URL, key header and max tokens field
+        of every vendor on the model's route, never a key reference or headers,
+        so an SDK can call the first vendor directly when the gateway is down.
       x-bobr-role: call
       parameters:
         - name: operation
           in: query
           schema:
             type: string
+        - name: model
+          in: query
+          description: The model in the request body, used when the registry does not know the operation.
+          schema:
+            type: string
+        - name: type
+          in: query
+          description: The kind of call, as the call's route would give it.
+          schema:
+            $ref: "#/components/schemas/OperationType"
         - name: tenant
           in: query
           schema:
@@ -694,6 +742,9 @@ paths:
       operationId: getMe
       tags: [admin]
       summary: Who the caller is
+      description: |
+        The web app asks this first and shows its sign-in screen when it
+        answers 401.
       x-bobr-role: read
       responses:
         "200":
@@ -717,10 +768,11 @@ paths:
         answers 404. A signed-in person gets the role their email, or else its
         `@domain`, has in the project settings' `members`; with
         `BOBR_OIDC_ALLOWED_DOMAINS` set, only emails in those domains may sign
-        in. The redirect sets a short-lived sign-in state cookie that is
-        HttpOnly, Secure and SameSite=Lax: the identity provider's redirect
-        back to `/auth/callback` is a cross-site navigation, which carries no
-        SameSite=Strict cookie.
+        in. The redirect URI it sends, which the identity provider must have
+        registered, is `BOBR_PUBLIC_URL` + `/auth/callback`. The redirect sets
+        a short-lived sign-in state cookie that is HttpOnly, Secure and
+        SameSite=Lax: the identity provider's redirect back to `/auth/callback`
+        is a cross-site navigation, which carries no SameSite=Strict cookie.
       x-bobr-role: none
       security: []
       parameters:
@@ -750,32 +802,41 @@ paths:
       operationId: authCallback
       tags: [auth]
       summary: Finish OpenID Connect sign-in
+      description: |
+        Always a redirect to the app root, `BOBR_PUBLIC_URL` + `/`, except the
+        404 when sign-in is off. On success it sets the session cookie. When it
+        refuses, it sets no session and the redirect carries `?error=<code>`:
+        `unauthorized` when the sign-in cannot be verified (a missing or wrong
+        `state` or `code`, an error from the identity provider, a failed code
+        exchange or token check), or `forbidden` when the person may not sign
+        in to the project (an email domain `BOBR_OIDC_ALLOWED_DOMAINS` does not
+        allow, or no `members` entry that gives them a role). The app shows its
+        sign-in screen with that error.
       x-bobr-role: none
       security: []
       parameters:
         - name: code
           in: query
-          required: true
+          description: Absent when the identity provider refused; the callback then redirects with `?error=unauthorized`.
           schema:
             type: string
         - name: state
           in: query
-          required: true
           schema:
             type: string
       responses:
         "302":
-          description: Signed in. Sets the session cookie and redirects to the web app.
+          description: To the app root, signed in, or with `?error=unauthorized` or `?error=forbidden`.
           headers:
             Location:
               schema:
                 type: string
             Set-Cookie:
-              description: The session cookie `bobr_session`, HttpOnly, Secure and SameSite=Strict.
+              description: On success, the session cookie `bobr_session`, HttpOnly, Secure and SameSite=Strict.
               schema:
                 type: string
-        "401":
-          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
 
   /auth/logout:
     post:
@@ -817,7 +878,9 @@ paths:
         "200":
           description: |
             The completion. With `"stream": true`, a `text/event-stream` of
-            `chat.completion.chunk` objects that ends with `data: [DONE]`.
+            `chat.completion.chunk` objects that ends with `data: [DONE]`, and
+            no `X-Bobr-Cost` header: a stream's headers go out before its cost
+            is known.
           headers:
             X-Bobr-Call-Id:
               $ref: "#/components/headers/CallId"
@@ -986,7 +1049,8 @@ paths:
         "200":
           description: |
             The message. With `"stream": true`, a `text/event-stream` of
-            Anthropic stream events.
+            Anthropic stream events, and no `X-Bobr-Cost` header: a stream's
+            headers go out before its cost is known.
           headers:
             X-Bobr-Call-Id:
               $ref: "#/components/headers/CallId"
@@ -1073,7 +1137,8 @@ paths:
       description: |
         Rows are stored with `trusted=false` and `source="ingest"`, whatever
         the body says, in the key's project. A row whose `external_id` already
-        exists in the project is skipped.
+        exists in the project is skipped. Ledger rows are not a config change:
+        this takes no `X-Bobr-Reason` and has no dry run.
       x-bobr-role: call
       security:
         - bearerAuth: []
@@ -1105,7 +1170,8 @@ paths:
       description: |
         One CallRow JSON object per line. Rows are stored with `trusted=true`
         and `source="import"` in the key's project. A row whose `external_id`
-        already exists in the project is skipped.
+        already exists in the project is skipped. Ledger rows are not a config
+        change: this takes no `X-Bobr-Reason` and has no dry run.
       x-bobr-role: admin
       requestBody:
         required: true
@@ -1159,6 +1225,37 @@ paths:
         "401":
           $ref: "#/components/responses/Unauthorized"
 
+webhooks:
+  change:
+    post:
+      operationId: changeWebhook
+      tags: [admin]
+      summary: One change, sent to the project settings' change_webhook_url
+      description: |
+        bobr POSTs each change it writes, of every kind, to the project
+        settings' `change_webhook_url`, with the change as the JSON body. A dry
+        run sends nothing. When the settings name a `webhook_secret_ref`, the
+        request carries `X-Bobr-Signature: sha256=<hex>`, the lowercase hex
+        HMAC-SHA256 of the raw body keyed with that secret's value, so the
+        receiver can check that bobr sent it.
+      security: []
+      parameters:
+        - name: X-Bobr-Signature
+          in: header
+          description: '"sha256=" and the hex HMAC-SHA256 of the raw body. Absent when the settings name no webhook_secret_ref.'
+          schema:
+            type: string
+            pattern: "^sha256=[0-9a-f]{64}$"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/Change"
+      responses:
+        "2XX":
+          description: Received.
+
 components:
   securitySchemes:
     bearerAuth:
@@ -1177,7 +1274,8 @@ components:
       description: |
         The web app's session after OpenID Connect sign-in, set by
         `/auth/callback` as HttpOnly, Secure and SameSite=Strict. Admin routes
-        only.
+        only. With sign-in `key`, the app sends an API key in `Authorization`
+        instead.
 
   parameters:
     Kind:
@@ -1306,7 +1404,9 @@ components:
         type: string
         enum: ["off", hit, miss]
     Cost:
-      description: The call's cost in USD, as a decimal.
+      description: |
+        The call's cost in USD, as a decimal. Absent on streamed answers,
+        whose headers go out before the cost is known.
       schema:
         type: string
     FellBack:
@@ -1315,7 +1415,11 @@ components:
         type: string
         enum: ["true", "false"]
     RetryAfter:
-      description: Seconds to wait before trying again. Set when `kind` is rate_limit, limited or circuit_open.
+      description: |
+        Seconds to wait before trying again. Set when `kind` is rate_limit,
+        limited or circuit_open: for rate_limit the vendor's wait, for limited
+        and circuit_open the time until the gate lets the target be tried
+        again.
       schema:
         type: integer
         minimum: 0
@@ -1452,10 +1556,13 @@ components:
       type: object
       description: |
         One audited write to a registry object, an API key or a secret. For
-        kinds `key` and `secret`, `before` and `after` hold only
-        `{"name", "role"}` for a key and `{"name"}` for a secret, never the key
-        or the secret value, and `version` counts the changes of that kind and
-        name, this one included.
+        kinds `key` and `secret`, `name` is the key's or the secret's name (key
+        names are never reused within a project), `before` and `after` hold
+        only `{"name", "role"}` for a key and `{"name"}` for a secret, never the
+        key or the secret value, and `version` counts the changes of that kind
+        and name, this one included. The store computes that `version` after
+        writing the key or secret row, so the row's lock orders two concurrent
+        writes.
       required: [id, project, kind, name, version, reason, actor, actor_kind, created_at]
       properties:
         id:
@@ -1514,14 +1621,16 @@ components:
         key_header:
           type: string
           description: |
-            The header that carries the vendor key. Absent sends
-            `Authorization: Bearer <key>`; set sends `<key_header>: <key>`.
+            The header that carries the vendor key. Absent means the adapter's
+            default: `Authorization: Bearer <key>` for openai,
+            `x-api-key: <key>` for anthropic. Set sends `<key_header>: <key>`.
         headers:
           type: object
           description: |
             Sent on every request. Not secret: any read key can read them and
             export writes them. They may not set the header that carries the
-            vendor key.
+            vendor key: `key_header`, or the adapter's default when it is
+            absent.
           additionalProperties:
             type: string
         max_tokens_field:
@@ -1763,6 +1872,14 @@ components:
         change_webhook_url:
           type: string
           format: uri
+          description: Where bobr POSTs each change, as the `change` webhook describes.
+        webhook_secret_ref:
+          type: string
+          description: |
+            The name of the secret that signs change webhooks. When set, each
+            webhook request carries `X-Bobr-Signature: sha256=<hex>`, the
+            HMAC-SHA256 of the raw body keyed with that secret.
+          pattern: "^[a-z0-9][a-z0-9._-]{0,127}$"
         capture_days:
           type: integer
           minimum: 0
@@ -1773,9 +1890,12 @@ components:
             The role each person who signs in to the web app has in this
             project. A key is a lowercase email or "@" and a domain; an email's
             own entry wins over its domain's entry. Someone no entry matches
-            cannot sign in to this project.
+            cannot sign in to this project. The part before "@" is printable
+            ASCII with no uppercase letter and no "@". The domain has at least
+            two labels of a-z, 0-9 and "-", each 1 to 63 characters that do not
+            start or end with "-", and is at most 253 characters long.
           propertyNames:
-            pattern: "^[^@\\sA-Z]*@[a-z0-9-]+(\\.[a-z0-9-]+)+$"
+            pattern: "^[\\x21-\\x3f\\x5b-\\x7e]*@[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)+$"
           additionalProperties:
             type: string
             enum: [read, change, admin]
@@ -2117,7 +2237,10 @@ components:
         error_message:
           type: string
           maxLength: 500
-          description: The vendor's error message, cut to 500 characters. Never the request text.
+          description: |
+            The vendor's error message, cut to 500 characters (Unicode code
+            points, not bytes). Never the request text, and empty when
+            `sensitive` is true.
         http_status:
           type: integer
         fell_back:
@@ -2251,7 +2374,7 @@ components:
             $ref: "#/components/schemas/VendorEndpoint"
     VendorEndpoint:
       type: object
-      description: Where a vendor's API is. Never the key reference or the headers.
+      description: Where a vendor's API is and how to call it. Never the key reference or the headers.
       required: [adapter, base_url]
       properties:
         adapter:
@@ -2260,6 +2383,19 @@ components:
         base_url:
           type: string
           format: uri
+        key_header:
+          type: string
+          description: |
+            The header that carries the vendor key. Absent means the adapter's
+            default: `Authorization: Bearer <key>` for openai,
+            `x-api-key: <key>` for anthropic. Set sends `<key_header>: <key>`.
+        max_tokens_field:
+          type: string
+          description: |
+            The request field for the output token limit. Absent means
+            `max_tokens`; the only other value is `max_completion_tokens`, for
+            the openai adapter only.
+          enum: [max_completion_tokens]
     Principal:
       type: object
       description: Who is making the request.
@@ -2299,10 +2435,17 @@ components:
               $ref: "#/components/schemas/ErrorKind"
     Health:
       type: object
-      required: [ok]
+      required: [ok, sign_in]
       properties:
         ok:
           type: boolean
+        sign_in:
+          type: string
+          description: |
+            How the web app signs in: `oidc` (OpenID Connect, `/auth/*`) when
+            the server has `BOBR_OIDC_ISSUER`, else `key` (an API key sent as
+            `Authorization: Bearer <key>`).
+          enum: [oidc, key]
     Status:
       type: object
       required: [ready, version, project, last_change_id]
@@ -2349,6 +2492,15 @@ components:
       properties:
         object:
           $ref: "#/components/schemas/Object"
+        change:
+          $ref: "#/components/schemas/Change"
+    DryRunResult:
+      type: object
+      description: |
+        The answer to a dry run of a key or secret write: the change the write
+        would make, with `id` 0. Nothing was written.
+      required: [change]
+      properties:
         change:
           $ref: "#/components/schemas/Change"
     NoChange:
@@ -2490,7 +2642,9 @@ components:
         errors:
           type: integer
           format: int64
-          description: Rows whose status is not ok.
+          description: |
+            Rows whose status is not ok: failed attempts, not failed calls, so
+            `errors` over `calls` is not an error rate.
     NativeCallRequest:
       type: object
       required: [operation, request]
