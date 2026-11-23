@@ -1,0 +1,31 @@
+# Postgres 17 for local development. Start it with:
+#
+#   docker compose -f deploy/compose.yaml up -d
+#
+# and point bobr at it with:
+#
+#   BOBR_DATABASE_URL=postgres://bobr:bobr@127.0.0.1:5432/bobr?sslmode=disable
+#
+# Tests use a separate container; see `make test-db` in CONTRIBUTING.md.
+
+name: bobr
+
+services:
+  postgres:
+    image: postgres:17
+    environment:
+      POSTGRES_USER: bobr
+      POSTGRES_PASSWORD: bobr
+      POSTGRES_DB: bobr
+    ports:
+      - "127.0.0.1:5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "bobr", "-d", "bobr"]
+      interval: 2s
+      timeout: 5s
+      retries: 30
+
+volumes:
+  pgdata:

@@ -1,0 +1,93 @@
+# Contributing to bobr
+
+## Build and test
+
+You need `make`, `curl` (or `wget`), a C compiler (the race detector needs cgo) and Docker for the test database. You do not need Go: `scripts/bootstrap-go.sh` downloads the pinned Go release into `${BOBR_GO_HOME:-$HOME/.local/share/bobr/go/<version>}`, checks its SHA-256, and every make target uses that `go`. Nothing is installed system-wide.
+
+| Command | What it does |
+| -- | -- |
+| `make build` | Builds `bin/bobr`. Set `VERSION=...` to stamp a version; the default is `dev`. |
+| `make test` | Runs every package's tests with `-race`, at most 4 packages at a time (`-p 4`). |
+| `make test PKG=./internal/core/...` | Runs the tests of one package. |
+| `make lint` | Fails when `gofmt -l` prints a file, when `go vet ./...` fails, or when a file lacks the license header. |
+| `make test-db` | Starts the shared test Postgres and waits until it is ready. |
+| `make clean` | Removes `bin/`. |
+
+### The test database
+
+Tests that need Postgres use one shared container, `bobr-test-pg` (Postgres 17). `make test-db` starts it, creates it on first use, and waits until `pg_isready` succeeds:
+
+```sh
+docker start bobr-test-pg  # or, when it does not exist:
+docker run -d --name bobr-test-pg -e POSTGRES_PASSWORD=bobr -p 127.0.0.1:54329:5432 postgres:17
+```
+
+It exports nothing. Tests read `BOBR_TEST_DATABASE_URL`, defaulting to:
+
+```
+postgres://postgres:bobr@127.0.0.1:54329/postgres?sslmode=disable
+```
+
+Each test run creates its own throwaway database on that server and drops it at the end, so parallel runs do not collide. Do not remove the container on a machine others share.
+
+If port 54329 is taken on your machine, pick another and pass it to both targets, for example `make test-db test BOBR_TEST_PG_PORT=54339`; `make test` then sets `BOBR_TEST_DATABASE_URL` to match. When `bobr-test-pg` already exists on another port, `make test-db` says which one. In CI, the repo variable `BOBR_TEST_PG_PORT` does the same.
+
+For local development outside tests, `deploy/compose.yaml` runs a Postgres 17 for `bobr serve`.
+
+### Moving to a new Go release
+
+Copy the version and the four archive hashes from `https://go.dev/dl/?mode=json` into `scripts/bootstrap-go.sh`, and set the same version in the `go` line of `go.mod`.
+
+## Layout
+
+The folder names are a contract: later work adds files inside them.
+
+| Path | What it holds |
+| -- | -- |
+| `cmd/bobr/main.go` | The entry point: prints usage and `bobr version`. |
+| `internal/core/` | Types and interfaces only, no logic beyond validation helpers. |
+| `internal/config/` | Server config from the environment. |
+| `internal/store/migrations/` | SQL migrations, embedded in the binary. |
+| `internal/server/` | The HTTP server and `wire.go`. |
+| `internal/api/` | HTTP handlers. |
+| `internal/registry/` | Snapshots and resolution. |
+| `internal/adapter/openai/` | The OpenAI-compatible vendor adapter. |
+| `internal/adapter/anthropic/` | The Anthropic vendor adapter. |
+| `internal/simple/` | The simple first version of each call-path part. |
+| `internal/catalog/` | The command catalog the CLI and the MCP server share. |
+| `internal/cli/` | The command line tool. |
+| `internal/fakevendor/` | The fake vendor tests use. |
+| `internal/testdb/` | The test helper that makes a throwaway database. |
+| `api/openapi.yaml` | The API contract. |
+| `sdk/testcases/` | Shared SDK test cases. |
+| `web/` | The React app. |
+| `deploy/compose.yaml` | Postgres 17 for local development. |
+| `scripts/bootstrap-go.sh` | Installs the pinned Go toolchain. |
+| `scripts/check-license-headers.sh` | Lists source files without the license header. |
+| `Makefile` | Build, test and lint targets. |
+| `.github/workflows/ci.yml` | CI: lint, build, test database, tests. |
+
+## Rules
+
+1. **No private data in the repo.** No operation names from a real product, no negotiated prices, no keys, no customer text. Examples use invented names.
+2. **The OpenAPI file is the contract.** A change to the API starts in `api/openapi.yaml`. Generated code is never edited by hand.
+3. **The call path adds no vendor SDKs.** Adapters speak HTTP directly, so the dependency list stays short. Every new dependency is named in the pull request with the reason.
+4. **Every change to config is audited and revertible.** No write path skips the audit row.
+5. **A call row is written for every attempt,** including refused and failed ones, and writing it never delays or fails the call.
+6. **Sensitive means never stored.** No capture, no response cache, no text in logs or spans, whatever else is configured.
+7. **Database changes are forward-only migrations** shipped inside the binary and applied at start. A migration never rewrites a released one.
+8. **Tests come with the change.** Each behavior a caller can see has a test. Vendor behavior is tested against a local fake vendor, never a paid call.
+9. **Every source file carries the Apache-2.0 header.** `.go`, `.sh` and `.sql` files start with:
+
+   ```
+   // Copyright 2026 The bobr Authors
+   // SPDX-License-Identifier: Apache-2.0
+   ```
+
+   with the comment marker of the language (`//`, `#` or `--`), after the `#!` line in scripts. YAML and Markdown files are exempt. `make lint` checks it.
+10. **Releases** are built in CI from a tag, with provenance, signed images and actions pinned by commit.
+11. **Writing:** docs and messages use plain words and simple dashes.
+
+## Dependencies
+
+Non-test code may use only `github.com/jackc/pgx/v5` and `gopkg.in/yaml.v3`. Tests may also use `github.com/getkin/kin-openapi`, to load and validate `api/openapi.yaml`. HTTP is the standard library: no web framework, no CLI framework, no vendor SDK.
