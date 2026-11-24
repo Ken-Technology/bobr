@@ -172,9 +172,8 @@ const fromText = (s: Source) => (s === 'operation' ? 'from the operation' : FROM
 
 // pickText is who may pick what: the operation's model, then each listed model.
 function pickText(model: string | undefined, policy: PickPolicy | undefined): string {
-  const listed = (policy?.models ?? []).filter((m) => m.model !== model);
   if (!policy?.models.length) return "No picks: calls run the operation's model";
-  const names = listed.map((m) => (m.own_key ? `${m.model} (own key only)` : m.model));
+  const names = policy.models.filter((m) => m.model !== model).map((m) => (m.own_key ? `${m.model} (own key only)` : m.model));
   return [...(model ? [`${model} (the operation's model)`] : []), ...names].join(', ');
 }
 
@@ -232,7 +231,7 @@ function TenancyCard({ v, onEdit }: { v: OpView; onEdit?: () => void }) {
           </div>
           <div className="rg-kvr">
             <dt>Callers may pick</dt>
-            <dd><span className={picks?.policy.models.length ? 'mono' : undefined}>{pickText(model, picks?.policy)}</span></dd>
+            <dd>{pickText(model, picks?.policy)}</dd>
             <dd className="d muted">{picks ? fromText(picks.source) : ''}</dd>
           </div>
           <div className="rg-kvr">
