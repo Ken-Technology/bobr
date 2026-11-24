@@ -187,7 +187,8 @@ paths:
       tags: [admin]
       summary: Create or update an object
       description: |
-        Needs the `change` role, or `admin` for kinds `vendor` and `settings`.
+        Needs the `change` role, or `admin` for any vendor or settings write and
+        any write that changes `sensitive` or a capture setting.
         The spec is validated for its kind; unknown fields are an error. With
         `expected_version`, the write fails with `conflict` unless the stored
         version matches (0 means the object must not exist yet). A create that
@@ -230,7 +231,8 @@ paths:
       tags: [admin]
       summary: Delete an object
       description: |
-        Needs the `change` role, or `admin` for kinds `vendor` and `settings`.
+        Needs the `change` role, or `admin` for any vendor or settings write and
+        any write that changes `sensitive` or a capture setting.
         The object is kept as a deleted version, so the delete can be reverted.
         With `dry_run=true`, nothing is written.
       x-bobr-role: change
@@ -343,7 +345,8 @@ paths:
         the ExportDocument schema). Objects come in the order of the kinds
         settings, vendor, model, group, operation, override, then by name.
         Keys and secrets are not objects and are never exported.
-        `POST /admin/v1/apply` takes the same format.
+        `POST /admin/v1/apply` takes the same format. With
+        `Accept: application/json`, the same documents come as a JSON array.
       x-bobr-role: read
       responses:
         "200":
@@ -352,6 +355,11 @@ paths:
             application/yaml:
               schema:
                 type: string
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/ExportDocument"
         "401":
           $ref: "#/components/responses/Unauthorized"
         "403":
@@ -365,12 +373,17 @@ paths:
       description: |
         The body is the format `GET /admin/v1/export` writes. Each object whose
         spec differs is written, one change per object. Objects absent from the
-        body are left alone unless `prune=true`, which deletes them. Needs
-        `admin` when it touches a `vendor` or `settings` object. Every write
-        runs in one transaction: when one fails, nothing is written, and an
-        object that changed while apply ran answers `conflict`. With
-        `dry_run=true`, nothing is written and the answer lists the changes it
-        would make, with `id` 0.
+        body are left alone unless `prune=true`, which deletes them. A body
+        sent as `application/json` is a JSON array of the same documents.
+        Needs `admin` when one of its changes is a vendor or settings write,
+        or changes `sensitive` or a capture setting. A file that leaves a name
+        pointing nowhere (an operation's group, a route's vendor, a model named
+        in settings, a vendor order naming a vendor outside its model's route)
+        is refused whole with `invalid`, dry run or not, and the message names
+        each one. Every write runs in one transaction: when one fails, nothing
+        is written, and an object that changed while apply ran answers
+        `conflict`. With `dry_run=true`, nothing is written and the answer
+        lists the changes it would make, with `id` 0.
       x-bobr-role: change
       parameters:
         - $ref: "#/components/parameters/Reason"
@@ -387,6 +400,11 @@ paths:
           application/yaml:
             schema:
               type: string
+          application/json:
+            schema:
+              type: array
+              items:
+                $ref: "#/components/schemas/ExportDocument"
       responses:
         "200":
           description: The changes made, or that would be made.
@@ -667,17 +685,19 @@ paths:
       tags: [admin]
       summary: Calls, cost and tokens, summed by one dimension
       description: |
-        Rows come ordered by `day`, then by `key`. With `interval=day`, each
-        row is one key on one UTC day, so one request shows spend by group
-        over time.
+        Rows come ordered by `day`, then by `key`, the others row last of its
+        day. With `interval=day`, each row is one key on one UTC day, so one
+        request shows spend by group over time. The `limit` keys that cost the
+        most over the whole range keep their own rows; every other key is
+        summed into one row per day with `others: true` and an empty `key`.
       x-bobr-role: read
       parameters:
         - name: by
           in: query
-          description: The dimension each row sums. For `day`, the key is the UTC date as YYYY-MM-DD.
+          description: The dimension each row sums. For `day`, the key is the UTC date as YYYY-MM-DD. For `tier`, the key is the tier number, 0 for the first tier.
           schema:
             type: string
-            enum: [group, operation, model, vendor, day]
+            enum: [group, operation, model, vendor, tier, status, day]
             default: group
         - name: interval
           in: query
@@ -695,6 +715,14 @@ paths:
           in: query
           schema:
             type: string
+        - name: limit
+          in: query
+          description: The keys kept, the costliest first; the rest is the others row. Not used with `by=day`.
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 1000
+            default: 10
       responses:
         "200":
           description: One row per key.
@@ -2868,7 +2896,7 @@ components:
             $ref: "#/components/schemas/SpendRow"
     SpendRow:
       type: object
-      required: [key, calls, cost_usd, input_tokens, cache_read_tokens, cache_write_tokens, cache_write_long_tokens, reasoning_tokens, output_tokens, errors]
+      required: [key, calls, cost_usd, wasted_cost_usd, unpriced_calls, input_tokens, cache_read_tokens, cache_write_tokens, cache_write_long_tokens, reasoning_tokens, output_tokens, errors]
       properties:
         key:
           type: string
@@ -2877,12 +2905,22 @@ components:
           type: string
           format: date
           description: The UTC date as YYYY-MM-DD, with `interval=day` only.
+        others:
+          type: boolean
+          description: True on the row that sums every key past `limit`; its `key` is empty.
         calls:
           type: integer
           format: int64
           description: Distinct calls (call ids).
         cost_usd:
           type: number
+        wasted_cost_usd:
+          type: number
+          description: The cost of the attempts whose status is not ok, billed failures and fallbacks included.
+        unpriced_calls:
+          type: integer
+          format: int64
+          description: Calls with an attempt that used tokens but had no price (cost source `none`), so it counts as 0 USD.
         input_tokens:
           type: integer
           format: int64
