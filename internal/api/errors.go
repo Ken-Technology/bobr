@@ -31,7 +31,7 @@ type adminError struct {
 type errorDetail struct {
 	Code    string         `json:"code"`
 	Message string         `json:"message"`
-	Kind    core.ErrorKind `json:"kind,omitempty"` // with code vendor_error: the last attempt's error kind
+	Kind    core.ErrorKind `json:"kind,omitempty"` // with code vendor_error, budget_exceeded or privacy_unmet: the last attempt's error kind
 }
 
 type openAIError struct {
@@ -64,7 +64,10 @@ func writeError(w http.ResponseWriter, f ErrorFormat, status int, code, message 
 	case FormatOpenAI:
 		var e openAIError
 		e.Error.Message, e.Error.Code, e.Error.Type = message, code, "invalid_request_error"
-		if status >= 500 {
+		switch {
+		case code == codeBudget:
+			e.Error.Type = "insufficient_quota" // what OpenAI answers for a spent quota
+		case status >= 500:
 			e.Error.Type = "server_error"
 		}
 		writeJSON(w, status, e)
@@ -76,6 +79,12 @@ func writeError(w http.ResponseWriter, f ErrorFormat, status int, code, message 
 		writeJSON(w, status, adminError{Error: errorDetail{Code: code, Message: message}})
 	}
 }
+
+// The codes of the call errors bobr's own hooks cause: a spent budget, and a privacy rule no vendor met.
+const (
+	codeBudget  = "budget_exceeded"
+	codePrivacy = "privacy_unmet"
+)
 
 // errHops is the error of a call that has passed through too many bobr gateways.
 var errHops = errors.New("the call passed through more than 2 bobr gateways; a vendor's base URL points back at bobr")
@@ -98,7 +107,11 @@ func callErrorStatus(err error) (status int, code string) {
 	switch ve.Kind {
 	case core.ErrRateLimit:
 		return http.StatusTooManyRequests, string(ve.Kind)
-	case core.ErrTimeout:
+	case core.ErrBudget:
+		return http.StatusTooManyRequests, codeBudget
+	case core.ErrPrivacy:
+		return http.StatusBadRequest, codePrivacy
+	case core.ErrTimeout, core.ErrExpired:
 		return http.StatusGatewayTimeout, string(ve.Kind)
 	case core.ErrCanceled:
 		return 499, string(ve.Kind)
@@ -116,13 +129,15 @@ func callErrorStatus(err error) (status int, code string) {
 // the error of a call that ran through it, after setCallHeaders, and writes no
 // error answer of its own. It sets x-should-retry on every answer ("true" only
 // for limited and circuit_open) and Retry-After (whole seconds, at least 1)
-// for rate_limit, limited and circuit_open.
+// for rate_limit, limited and circuit_open, and for budget when the refusal
+// says when to try again.
 //
 // The status is callErrorStatus's in every format, except that on the
 // Anthropic route unavailable answers 404, which its SDK never retries. The
 // OpenAI and Anthropic formats carry callErrorStatus's code; FormatAdmin (the
 // native and rerank routes) answers a vendor error with code vendor_error and
-// the kind in "kind".
+// the kind in "kind", except budget and privacy, which keep their own code
+// (budget_exceeded, privacy_unmet) beside the kind.
 //
 // The caller's message never holds an address or a key: an auth or billing
 // failure gets fixed text, and the vendor's own words stay on the ledger row.
@@ -143,14 +158,23 @@ func (a *API) writeCallError(w http.ResponseWriter, f ErrorFormat, res *CallResu
 			if ve.Kind != core.ErrRateLimit {
 				retry = "true"
 			}
+		case core.ErrBudget:
+			if ve.RetryAfter > 0 {
+				secs := max(1, int64(math.Ceil(ve.RetryAfter.Seconds())))
+				w.Header().Set("Retry-After", strconv.FormatInt(secs, 10))
+			}
 		}
 		msg = callErrorMessage(res)
 		if f == FormatAnthropic && ve.Kind == core.ErrUnavailable {
 			status = http.StatusNotFound
 		}
 		if f == FormatAdmin {
+			adminCode := "vendor_error"
+			if ve.Kind == core.ErrBudget || ve.Kind == core.ErrPrivacy {
+				adminCode = code
+			}
 			w.Header().Set(core.HeaderShouldRetry, retry)
-			writeJSON(w, status, adminError{Error: errorDetail{Code: "vendor_error", Message: msg, Kind: ve.Kind}})
+			writeJSON(w, status, adminError{Error: errorDetail{Code: adminCode, Message: msg, Kind: ve.Kind}})
 			return
 		}
 	}

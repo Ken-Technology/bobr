@@ -269,7 +269,8 @@ type Attempt struct {
 	// target's capabilities (Target.Route.Capabilities when set, else the
 	// model's) and the level asked. Empty when nothing was sent.
 	ThinkingSent ThinkingLevel
-	Committed    bool // a stream already sent its first chunk; the router stops after this attempt whatever Err says
+	Committed    bool        // a stream already sent its first chunk; the router stops after this attempt whatever Err says
+	Budget       *BudgetMark // how a budget acted on this attempt; nil for none. Set by an admitter or a router wrapper.
 }
 
 // Send performs one attempt. The route engine calls it once per target it tries.
@@ -285,8 +286,12 @@ type RouteHints struct {
 	// CacheKey says which calls share a prompt-cache prefix, so the router can
 	// keep them on one vendor: Request.PromptCacheKey, else the hex SHA-256 of
 	// the tools, system and messages up to and including the last part with a
-	// cache hint; "" when nothing is marked.
+	// cache hint; "" when nothing is marked. The pipeline computes it after the cache plan.
 	CacheKey string
+	// The call, for router wrappers (budgets, pools, session pinning).
+	CallID, Tenant, Entity, UnitKey string
+	InputTokens                     int // the bytes of the request's text parts / 4; 0 for a call that is not a chat
+	MaxTokens                       int // the max tokens sent; 0 when unset
 }
 
 // Router runs a call across the tiers of its model's route.
