@@ -53,11 +53,15 @@ type Server struct {
 	version string
 }
 
-// New returns a Server for cmds. version is bobr's version, sent as serverInfo. It panics when two
+// New returns a Server for cmds. version is bobr's version, sent as serverInfo. It skips a CLIOnly command:
+// it is neither listed nor served, and a call naming it is an unknown tool. It panics when two of the other
 // commands make the same tool name or a name is not valid.
 func New(cmds []catalog.Command, version string) *Server {
 	s := &Server{cmds: map[string]catalog.Command{}, version: version}
 	for _, c := range cmds {
+		if c.CLIOnly {
+			continue
+		}
 		t := newTool(c)
 		if !toolName.MatchString(t.Name) {
 			panic(fmt.Sprintf("mcp: bobr %s makes the tool name %q, which is not 1 to 128 of A-Z, a-z, 0-9, _, . and -",
