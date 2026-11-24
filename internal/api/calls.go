@@ -18,6 +18,10 @@ func (a *API) listCalls(w http.ResponseWriter, r *http.Request) {
 	f := core.CallFilter{Operation: q.Get("operation"), Group: q.Get("group"), Model: q.Get("model"),
 		Vendor: q.Get("vendor"), Status: q.Get("status"), Tenant: q.Get("tenant"), Cursor: q.Get("cursor")}
 	bad := func(msg string) { writeError(w, FormatAdmin, http.StatusBadRequest, "invalid", msg) }
+	if msg := textFilters(q, "operation", "group", "model", "vendor", "tenant"); msg != "" {
+		bad(msg)
+		return
+	}
 	switch f.Status {
 	case "", "ok", "error", "refused":
 	default:

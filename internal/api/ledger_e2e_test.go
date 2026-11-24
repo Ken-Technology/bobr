@@ -421,3 +421,100 @@ func TestIngestImportRefusesBadLine(t *testing.T) {
 		t.Fatalf("--batch 0: exit %d; want %d", code, cli.ExitUsage)
 	}
 }
+
+// TestImportKeepsCaller: an import keeps each row's caller, or sets the importing key's name when
+// the row has none; POST /v1/ledger/calls always sets the posting key's name.
+func TestImportKeepsCaller(t *testing.T) {
+	srv := servertest.Start(t)
+	line := func(ext, caller string) string {
+		row := map[string]any{"external_id": ext, "started_at": "2026-09-01T10:00:00Z", "operation": "support.reply", "status": "ok"}
+		if caller != "" {
+			row["caller"] = caller
+		}
+		b, err := json.Marshal(row)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(b) + "\n"
+	}
+	importBody := func(body string) (*http.Response, []byte) {
+		return srv.Do(t, "POST", "/admin/v1/ledger/import", body, "Content-Type", "application/x-ndjson")
+	}
+	resp, got := importBody(line("caller-kept", "batch-runner") + line("caller-none", ""))
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("import: %d %s", resp.StatusCode, got)
+	}
+	resp, got = srv.Do(t, "POST", "/v1/ledger/calls", ingestBody(t, ingestRow(map[string]any{"external_id": "caller-ingest", "caller": "someone"})))
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("ingest: %d %s", resp.StatusCode, got)
+	}
+	rows, _, err := srv.Store.ListCalls(context.Background(), srv.Project, core.CallFilter{})
+	if err != nil || len(rows) != 3 {
+		t.Fatalf("ListCalls: %d rows, %v", len(rows), err)
+	}
+	want := map[string]string{"caller-kept": "batch-runner", "caller-none": "admin", "caller-ingest": "admin"}
+	for _, r := range rows {
+		if r.Caller != want[r.ExternalID] {
+			t.Errorf("%s: caller %q, want %q", r.ExternalID, r.Caller, want[r.ExternalID])
+		}
+	}
+
+	resp, got = importBody(line("caller-long", strings.Repeat("c", 257)))
+	if e := ingestReadError(t, got); resp.StatusCode != http.StatusBadRequest || e.Error.Code != "invalid" ||
+		!strings.HasPrefix(e.Error.Message, "line 1: caller") {
+		t.Fatalf("a 257-byte caller: %d %s; want 400 invalid naming caller", resp.StatusCode, got)
+	}
+}
+
+// TestIngestSensitiveOperation: a row for an operation the registry marks sensitive is stored as
+// sensitive, with no error message, whatever the row says.
+func TestIngestSensitiveOperation(t *testing.T) {
+	srv := servertest.Start(t)
+	srv.RegisterSlice(t, fakevendor.Start(t), nil)
+	resp, got := srv.Do(t, "PATCH", "/admin/v1/objects/operation/support.reply", `{"patch":{"sensitive":true}}`, core.HeaderReason, "test")
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("mark sensitive: %d %s", resp.StatusCode, got)
+	}
+	resp, got = srv.Do(t, "POST", "/v1/ledger/calls", ingestBody(t, ingestRow(map[string]any{
+		"external_id": "ingest-sensitive", "status": "error", "sensitive": false, "error_message": "echoed request text",
+	})))
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("ingest: %d %s", resp.StatusCode, got)
+	}
+	rows, _, err := srv.Store.ListCalls(context.Background(), srv.Project, core.CallFilter{})
+	if err != nil || len(rows) != 1 {
+		t.Fatalf("ListCalls: %d rows, %v", len(rows), err)
+	}
+	if !rows[0].Sensitive || rows[0].ErrorMessage != "" {
+		t.Fatalf("stored row: sensitive %v, error_message %q; want true and empty", rows[0].Sensitive, rows[0].ErrorMessage)
+	}
+}
+
+// TestIngestImportLaterBatch: a bad row in a later batch is named by its line in the file, blank
+// lines counted, after the batches before it were stored.
+func TestIngestImportLaterBatch(t *testing.T) {
+	srv := servertest.Start(t)
+	var file strings.Builder
+	for i := 1; i <= 6; i++ {
+		if i == 3 {
+			file.WriteString("\n") // line 3 is blank
+		}
+		status := "ok"
+		if i == 5 {
+			status = "maybe" // the fifth row, on line 6
+		}
+		fmt.Fprintf(&file, `{"external_id":"later-%d","started_at":"2026-09-01T10:00:00Z","operation":"support.reply","status":%q}`+"\n", i, status)
+	}
+	path := filepath.Join(t.TempDir(), "later.ndjson")
+	if err := os.WriteFile(path, []byte(file.String()), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	_, stderr, code := srv.CLI(t, "ledger", "import", path, "--batch", "2")
+	if code == 0 || !strings.Contains(stderr, "lines 1-2: 2 inserted, 0 skipped") || !strings.Contains(stderr, "lines 4-5: 2 inserted, 0 skipped") ||
+		!strings.Contains(stderr, "line 6: status") || !strings.Contains(stderr, "4 rows were inserted before the error") {
+		t.Fatalf("import: exit %d, stderr %q", code, stderr)
+	}
+	if n := ingestCount(t, srv); n != 4 {
+		t.Fatalf("%d rows stored; want the 4 of the first two batches", n)
+	}
+}

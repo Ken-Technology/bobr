@@ -88,7 +88,6 @@ func TestProjectIsolation(t *testing.T) {
 	}
 
 	// Changes: a's writes are a's changes only, and a's status reports a's position.
-	// GET /admin/v1/changes is not built yet; it reads the same project-scoped store call.
 	if last, _ := srv.Store.LastChangeID(ctx, "b"); last != lastB {
 		t.Fatalf("a's writes moved b's last change from %d to %d", lastB, last)
 	}

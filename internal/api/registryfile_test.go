@@ -268,6 +268,20 @@ func TestApplyRoundTripAndPrune(t *testing.T) {
 	if resp, _ := srv.Do(t, "GET", "/admin/v1/objects/group/billing", ""); resp.StatusCode != http.StatusNotFound {
 		t.Fatalf("billing after prune: %d", resp.StatusCode)
 	}
+
+	// A Content-Type with parameters is still JSON, and a real apply refreshes the snapshot at once,
+	// well before the registry poll would.
+	file := registryfileEdit(t, registryfileExportJSON(t, srv), core.KindModel, "small-1", func(spec map[string]any) {
+		spec["price"].(map[string]any)["input"] = 7
+	})
+	if changes := registryfileApplyOK(t, srv, "application/json; charset=utf-8", "", file); len(changes) != 1 || changes[0].Name != "small-1" {
+		t.Fatalf("price change = %+v", changes)
+	}
+	resp, body := srv.Do(t, "GET", "/admin/v1/resolve?operation=support.reply", "")
+	var res core.Resolved
+	if resp.StatusCode != http.StatusOK || json.Unmarshal(body, &res) != nil || res.Model.Price.Input != 7 {
+		t.Fatalf("resolve right after the apply: %d %s; want input price 7", resp.StatusCode, body)
+	}
 }
 
 func TestApplyCrossReferences(t *testing.T) {
@@ -305,11 +319,17 @@ spec: {tenant: t1, operation: support.reply, settings: {model: small-9}}
 			t.Errorf("group unsorted was refused: %s", msg)
 		}
 	}
+	if got := registryfileCount(t, srv); got != before {
+		t.Fatalf("the refused applies wrote %d change rows", got-before)
+	}
 
 	// Pruned away: vendor fake-a, while small-1 still routes to it.
 	docs := registryfileExportJSON(t, srv)
 	resp, body := registryfileApply(t, srv, "application/json", "prune=true", registryfileEdit(t, docs, core.KindVendor, "fake-a", nil))
 	registryfileError(t, resp, body, http.StatusBadRequest, "invalid", "model small-1 routes to vendor fake-a, which does not exist")
+	if got := registryfileCount(t, srv); got != before {
+		t.Fatalf("the refused prune wrote %d change rows", got-before)
+	}
 
 	// A vendor order left dangling by a model the file changes.
 	pinned := `{"spec":{"group":"support","type":"chat","settings":{"model":"small-1","vendors":["fake-b"]}}}`
@@ -353,6 +373,19 @@ func TestApplyBadBodies(t *testing.T) {
 	registryfileError(t, resp, body, http.StatusBadRequest, "invalid", "prune must be true or false")
 	resp, body = registryfileApply(t, srv, "application/yaml", "", strings.Repeat("#", 8<<20+1))
 	registryfileError(t, resp, body, http.StatusBadRequest, "invalid", "the body is larger than 8 MiB")
+	// No documents with prune would delete every object; a JSON null is not an array.
+	objects := len(registryfileExportJSON(t, srv))
+	for _, c := range []struct{ contentType, body string }{
+		{"application/yaml", ""}, {"application/yaml", "# nothing here\n---\n"}, {"application/json", "[]"},
+	} {
+		resp, body = registryfileApply(t, srv, c.contentType, "prune=true", c.body)
+		registryfileError(t, resp, body, http.StatusBadRequest, "invalid", "the file holds no documents: with prune it would delete every object")
+	}
+	resp, body = registryfileApply(t, srv, "application/json", "", "null")
+	registryfileError(t, resp, body, http.StatusBadRequest, "invalid", "the body is not a JSON array of documents")
+	if got := len(registryfileExportJSON(t, srv)); got != objects {
+		t.Fatalf("%d objects after the refused applies, want %d", got, objects)
+	}
 	if got := registryfileCount(t, srv); got != before {
 		t.Fatalf("refused applies wrote %d change rows", got-before)
 	}
@@ -463,6 +496,20 @@ func TestApplyCLI(t *testing.T) {
 	var docs []registryfile.Document
 	if err := json.Unmarshal([]byte(srv.MustCLI(t, "export", "--json")), &docs); err != nil || len(docs) != 5 {
 		t.Fatalf("export --json: %v %v", docs, err)
+	}
+
+	// --prune with --dry-run lists the delete of an object the file leaves out, and deletes nothing.
+	file := filepath.Join(t.TempDir(), "registry.yaml")
+	if err := os.WriteFile(file, []byte(srv.MustCLI(t, "export")), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	srv.MustCLI(t, "group", "add", "billing")
+	if dry := srv.MustCLI(t, "apply", file, "--prune", "--dry-run"); !strings.Contains(dry, "would delete group billing\n") ||
+		!strings.Contains(dry, "dry run: nothing was written") {
+		t.Fatalf("apply --prune --dry-run printed:\n%s", dry)
+	}
+	if resp, _ := srv.Do(t, "GET", "/admin/v1/objects/group/billing", ""); resp.StatusCode != http.StatusOK {
+		t.Fatalf("billing after the prune dry run: %d", resp.StatusCode)
 	}
 }
 

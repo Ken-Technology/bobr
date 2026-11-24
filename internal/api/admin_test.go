@@ -419,9 +419,9 @@ func TestAuditHeadersAreBounded(t *testing.T) {
 	}
 }
 
-// TestNotBuiltRoutes names no route a later task builds: the answer of a route that is not built yet is
-// tested on notBuilt itself, by TestNotBuilt in internal_test.go.
-func TestNotBuiltRoutes(t *testing.T) {
+// TestUnknownRoutes: an unknown API path is the JSON 404, and a route needs its key. The 404 answer in
+// each error format is tested by TestNotFoundFormats in internal_test.go.
+func TestUnknownRoutes(t *testing.T) {
 	srv := servertest.Start(t)
 	// A path outside the API goes to the web app (TestWebApp); an unknown API path is the JSON 404.
 	resp, body := srv.Do(t, "GET", "/v1/nope", "")

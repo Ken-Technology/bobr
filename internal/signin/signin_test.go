@@ -350,6 +350,117 @@ func TestVerifyIDToken(t *testing.T) {
 	})
 }
 
+// keySetServer serves a key set of one RSA key under kid k1. Each fetch waits delay first; while fail is
+// set, it answers 500.
+type keySetServer struct {
+	*httptest.Server
+	key     *rsa.PrivateKey
+	delay   time.Duration
+	fail    atomic.Bool
+	fetches atomic.Int32
+}
+
+func startKeySet(t *testing.T, delay time.Duration) *keySetServer {
+	t.Helper()
+	k, err := rsa.GenerateKey(rand.Reader, 2048)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b64 := base64.RawURLEncoding.EncodeToString
+	body := `{"keys":[{"kty":"RSA","use":"sig","kid":"k1","n":"` + b64(k.N.Bytes()) + `","e":"` + b64(big.NewInt(int64(k.E)).Bytes()) + `"}]}`
+	ks := &keySetServer{key: k, delay: delay}
+	ks.Server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		ks.fetches.Add(1)
+		time.Sleep(ks.delay)
+		if ks.fail.Load() {
+			w.WriteHeader(http.StatusInternalServerError)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(body))
+	}))
+	t.Cleanup(ks.Close)
+	return ks
+}
+
+// keySetOIDC is sign-in on the key set ks, with the discovery document held so nothing else is fetched.
+func keySetOIDC(t *testing.T, ks *keySetServer, clock *fakeClock) *OIDC {
+	t.Helper()
+	o := newOIDC(t, "https://id.example.test", clock, masterKey())
+	o.disc, o.discAt = &discovery{Issuer: "https://id.example.test", JWKSURI: ks.URL + "/jwks"}, clock.Now()
+	return o
+}
+
+func TestKeySetFetch(t *testing.T) {
+	ctx := context.Background()
+	same := func(k *rsa.PublicKey, ks *keySetServer) bool { return k != nil && k.N.Cmp(ks.key.N) == 0 }
+
+	t.Run("two sign-ins at once", func(t *testing.T) {
+		ks := startKeySet(t, 200*time.Millisecond)
+		o := keySetOIDC(t, ks, newClock())
+		var wg sync.WaitGroup
+		errs := make([]error, 2)
+		keys := make([]*rsa.PublicKey, 2)
+		for i := range 2 {
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				keys[i], errs[i] = o.key(ctx, "k1")
+			}()
+		}
+		wg.Wait()
+		for i := range 2 {
+			if errs[i] != nil || !same(keys[i], ks) {
+				t.Fatalf("sign-in %d: %v", i, errs[i])
+			}
+		}
+		if n := ks.fetches.Load(); n != 1 {
+			t.Fatalf("%d key set fetches, want 1", n)
+		}
+	})
+
+	t.Run("a failed first fetch is tried again", func(t *testing.T) {
+		ks := startKeySet(t, 0)
+		o := keySetOIDC(t, ks, newClock())
+		ks.fail.Store(true)
+		if _, err := o.key(ctx, "k1"); err == nil {
+			t.Fatal("a key from a key set that answered 500")
+		}
+		ks.fail.Store(false)
+		if k, err := o.key(ctx, "k1"); err != nil || !same(k, ks) {
+			t.Fatalf("the next sign-in, at once: %v", err)
+		}
+		if n := ks.fetches.Load(); n != 2 {
+			t.Fatalf("%d key set fetches, want 2", n)
+		}
+	})
+
+	t.Run("a held key outlives a failed hourly refetch", func(t *testing.T) {
+		ks := startKeySet(t, 0)
+		clock := newClock()
+		o := keySetOIDC(t, ks, clock)
+		if _, err := o.key(ctx, "k1"); err != nil {
+			t.Fatal(err)
+		}
+		clock.Add(61 * time.Minute)
+		o.mu.Lock()
+		o.discAt = clock.Now() // keep the discovery document held
+		o.mu.Unlock()
+		ks.fail.Store(true)
+		for i := range 2 { // the second within the minute: no fetch, the held key
+			if k, err := o.key(ctx, "k1"); err != nil || !same(k, ks) {
+				t.Fatalf("sign-in %d while the refetch fails: %v", i, err)
+			}
+		}
+		if n := ks.fetches.Load(); n != 2 {
+			t.Fatalf("%d key set fetches, want 2", n)
+		}
+		if _, err := o.key(ctx, "k-other"); err == nil {
+			t.Fatal("a kid the held key set does not have verified")
+		}
+	})
+}
+
 func TestJWK(t *testing.T) {
 	k2048, _ := rsa.GenerateKey(rand.Reader, 2048)
 	k1024, _ := rsa.GenerateKey(rand.Reader, 1024)

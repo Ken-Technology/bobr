@@ -51,26 +51,27 @@ func (a *API) checkRole(w http.ResponseWriter, rt Route, p core.Principal) bool 
 
 // checkAdmin answers 403 and returns false when core.NeedsAdmin says the write in needs admin
 // (its before is the live object's spec) and the caller is below admin. It writes nothing,
-// dry run or not. A store error is answered too, and returns false.
-func (a *API) checkAdmin(w http.ResponseWriter, r *http.Request, in core.PutObject) bool {
+// dry run or not. A store error is answered too, and returns false. version is the version of
+// the object it read, 0 when there is none; an admin skips the read and gets 0.
+func (a *API) checkAdmin(w http.ResponseWriter, r *http.Request, in core.PutObject) (version int64, ok bool) {
 	if RoleAtLeast(principal(r).Role, core.RoleAdmin) {
-		return true // the rule cannot refuse an admin: skip the read
+		return 0, true // the rule cannot refuse an admin: skip the read
 	}
 	var before, after json.RawMessage
 	switch obj, err := a.p.Store.GetObject(r.Context(), in.Project, in.Kind, in.Name); {
 	case err == nil:
-		before = obj.Spec
+		before, version = obj.Spec, obj.Version
 	case !errors.Is(err, core.ErrNotFound):
 		a.writeStoreError(w, FormatAdmin, err)
-		return false
+		return 0, false
 	}
 	if !in.Delete {
 		after = in.Spec
 	}
 	if !core.NeedsAdmin(in.Kind, before, after) {
-		return true
+		return version, true
 	}
 	writeError(w, FormatAdmin, http.StatusForbidden, "forbidden",
 		fmt.Sprintf("this change to %s %s needs the admin role", in.Kind, in.Name))
-	return false
+	return 0, false
 }

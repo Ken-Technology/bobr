@@ -123,10 +123,16 @@ func (a *API) objectWrite(w http.ResponseWriter, r *http.Request) (core.PutObjec
 		Actor: p.Name, ActorKind: p.Kind, OnBehalfOf: onBehalfOf, DryRun: dryRun}, true
 }
 
-// writeObject runs one registry write and answers it.
+// writeObject runs one registry write and answers it. Below admin, a write with no expected
+// version is pinned to the version the role check read, so a write that lands in between
+// (an admin turning sensitive on, say) answers conflict instead of being undone.
 func (a *API) writeObject(w http.ResponseWriter, r *http.Request, in core.PutObject) {
-	if !a.checkAdmin(w, r, in) {
+	version, ok := a.checkAdmin(w, r, in)
+	if !ok {
 		return
+	}
+	if in.ExpectedVersion == nil && !RoleAtLeast(principal(r).Role, core.RoleAdmin) {
+		in.ExpectedVersion = &version
 	}
 	obj, ch, err := a.p.Store.Put(r.Context(), in)
 	if errors.Is(err, core.ErrNoChange) {

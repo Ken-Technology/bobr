@@ -25,6 +25,9 @@ func TestCallFilterChecks(t *testing.T) {
 		{"/admin/v1/calls?tagged=yes", tagged},
 		{"/admin/v1/calls?run=" + strings.Repeat("x", 257), "run must be at most 256 bytes of plain text"},
 		{"/admin/v1/calls?trace_id=a%0Ab", "trace_id must be at most 256 bytes of plain text"},
+		{"/admin/v1/calls?group=%ff", "group must be at most 256 bytes of plain text"},
+		{"/admin/v1/calls?operation=%00", "operation must be at most 256 bytes of plain text"},
+		{"/admin/v1/calls?tenant=%ff", "tenant must be at most 256 bytes of plain text"},
 		{"/admin/v1/spend?by=job", "by must be group, operation, model, vendor, tier, status, day, run, lane, experiment or source"},
 		{"/admin/v1/spend?source=web", source},
 		{"/admin/v1/spend?tagged=1", tagged},
@@ -64,10 +67,18 @@ func TestCallFilterReadsTheNewColumns(t *testing.T) {
 	if rows := list("?source=gateway&tagged=false&lane=sync"); len(rows) != 1 || rows[0].CallID != id {
 		t.Fatalf("untagged gateway sync rows: %+v, want call %s", rows, id)
 	}
-	for _, q := range []string{"?source=eval", "?tagged=true", "?run=r1"} {
+	for _, q := range []string{"?source=eval", "?tagged=true", "?run=r1", "?experiment=x1", "?job_id=j1", "?trace_id=" + strings.Repeat("b", 32)} {
 		if rows := list(q); len(rows) != 0 {
 			t.Errorf("GET /admin/v1/calls%s: %d rows, want none", q, len(rows))
 		}
+	}
+	for _, q := range []string{"?source=eval", "?tagged=true", "?run=r1"} {
+		if rows := spendGet(t, srv, q); len(rows) != 0 {
+			t.Errorf("GET /admin/v1/spend%s: %+v, want no rows", q, rows)
+		}
+	}
+	if rows := spendGet(t, srv, "?source=gateway&tagged=false"); len(rows) != 1 || rows[0].Calls != 1 {
+		t.Errorf("GET /admin/v1/spend?source=gateway&tagged=false: %+v, want one row of one call", rows)
 	}
 
 	if rows := spendGet(t, srv, "?by=source"); len(rows) != 1 || rows[0].Key != core.SourceGateway {

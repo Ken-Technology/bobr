@@ -16,6 +16,10 @@ func (a *API) getSpend(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	f := core.SpendFilter{By: q.Get("by"), Interval: q.Get("interval"), Group: q.Get("group"), Operation: q.Get("operation")}
 	bad := func(msg string) { writeError(w, FormatAdmin, http.StatusBadRequest, "invalid", msg) }
+	if msg := textFilters(q, "group", "operation"); msg != "" {
+		bad(msg)
+		return
+	}
 	switch f.By {
 	case "":
 		f.By = "group"
