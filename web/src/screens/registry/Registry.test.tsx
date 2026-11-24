@@ -12,7 +12,9 @@ const obj = (kind: string, name: string, spec: unknown, version = 1) => ({
   project: 'demo', kind, name, version, spec, updated_at: '2026-11-20T10:00:00Z', updated_by: 'ana@example.com',
 });
 
-const OBJECTS: Record<string, ReturnType<typeof obj>[]> = {
+type Objects = Record<string, ReturnType<typeof obj>[]>;
+
+const OBJECTS: Objects = {
   operation: [
     obj('operation', 'support.classify', { group: 'support', type: 'chat' }),
     obj('operation', 'support.reply', { group: 'support', type: 'chat', settings: { model: 'large-1', thinking: 'medium', max_tokens: 512 } }, 3),
@@ -34,16 +36,16 @@ const OBJECTS: Record<string, ReturnType<typeof obj>[]> = {
   settings: [],
 };
 
-function routes(writes: ApiRequest[]): FixtureRoute[] {
+function routes(writes: ApiRequest[], objects: Objects = OBJECTS): FixtureRoute[] {
   return [
-    { method: 'GET', path: /^\/admin\/v1\/objects\/([a-z]+)$/, reply: (_req, m) => ({ body: OBJECTS[m![1]] ?? [] }) },
+    { method: 'GET', path: /^\/admin\/v1\/objects\/([a-z]+)$/, reply: (_req, m) => ({ body: objects[m![1]] ?? [] }) },
     {
       method: 'PUT',
       path: /^\/admin\/v1\/objects\/([a-z]+)\/([a-z0-9._-]+)$/,
       reply: (req, m) => {
         writes.push(req);
         const body = JSON.parse(req.body!);
-        const current = OBJECTS[m![1]]?.find((o) => o.name === m![2]);
+        const current = objects[m![1]]?.find((o) => o.name === m![2]);
         if (body.expected_version !== (current?.version ?? 0)) {
           return { status: 409, body: { error: { code: 'conflict', message: 'the object changed' } } };
         }
@@ -70,6 +72,19 @@ describe('registry', () => {
     expect(screen.getAllByText('from group').length).toBeGreaterThan(0);
   });
 
+  it('shows what an only variant sets, since every call runs it', async () => {
+    const single: Objects = {
+      ...OBJECTS,
+      operation: [...OBJECTS.operation, obj('operation', 'support.single', {
+        group: 'support', type: 'chat', settings: { model: 'large-1' }, variants: [{ name: 'only', weight: 1, settings: { model: 'small-1' } }],
+      })],
+    };
+    renderWithApp({ routes: routes([], single), hash: '#/operations/support.single' });
+    const model = await screen.findByRole('link', { name: 'small-1' });
+    expect(model.parentElement?.textContent).toBe('small-1from variant');
+    expect(screen.queryByText('A/B test')).toBeNull();
+  });
+
   it('draws the route in the vendor order the operation sets, with timeouts and own capabilities', async () => {
     renderWithApp({ routes: routes([]), hash: '#/operations/support.draft/route' });
     expect(await screen.findByText('Vendor order from the operation: fake-c, fake-a')).toBeTruthy();
@@ -92,6 +107,169 @@ describe('registry', () => {
     expect(await screen.findByRole('link', { name: 'support.reply' })).toBeTruthy();
     expect(screen.queryByRole('link', { name: 'support.classify' })).toBeNull();
     expect(window.location.hash).toContain('q=reply');
+  });
+});
+
+// signedInAs answers /admin/v1/me with a person of role.
+const signedInAs = (role: 'read' | 'change' | 'admin'): FixtureRoute => ({
+  method: 'GET', path: '/admin/v1/me', reply: () => ({ body: { project: 'demo', name: 'bo@example.com', kind: 'user', role } }),
+});
+
+// rowOf is the list row that holds text.
+const rowOf = (text: string) => screen.getByText(text).closest('.rg-tr') as HTMLElement;
+
+// priceOf is what a model's price row says next to its label.
+const priceOf = (label: string) => screen.getByText(label, { selector: 'dt' }).nextElementSibling?.textContent;
+
+describe('registry: screens', () => {
+  const vendors: Objects = {
+    ...OBJECTS,
+    vendor: [
+      obj('vendor', 'fake-a', { adapter: 'openai', base_url: 'https://fake-a.example.com/v1', key_ref: 'fake-a-key', headers: { 'X-Region': 'one' } }),
+      obj('vendor', 'fake-b', { adapter: 'anthropic', base_url: 'https://fake-b.example.com' }),
+      obj('vendor', 'fake-c', { adapter: 'openai', base_url: 'https://fake-c.example.com/v1', key_ref: 'fake-c-key', headers: { 'X-A': '1', 'X-B': '2' } }),
+    ],
+  };
+
+  it('lists the vendors with the secret that holds each key and the count of extra headers', async () => {
+    renderWithApp({ routes: routes([], vendors), hash: '#/vendors' });
+    expect(await screen.findByText('fake-a')).toBeTruthy();
+    expect(rowOf('fake-a').textContent).toContain('Key from secret fake-a-key');
+    expect(rowOf('fake-a').textContent).toContain('1 extra header');
+    expect(rowOf('fake-b').textContent).toContain('No key');
+    expect(rowOf('fake-b').textContent).toContain('No extra headers');
+    expect(rowOf('fake-c').textContent).toContain('2 extra headers');
+    expect(screen.getByRole('button', { name: 'Edit vendor fake-a' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'New vendor' })).toBeTruthy();
+  });
+
+  it('shows no vendor edits below admin', async () => {
+    renderWithApp({ routes: [signedInAs('change'), ...routes([], vendors)], hash: '#/vendors' });
+    expect(await screen.findByText('fake-a')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /^Edit vendor/ })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'New vendor' })).toBeNull();
+  });
+
+  it('shows the project settings: the 30-day default, the webhook and the members', async () => {
+    const settings: Objects = {
+      ...OBJECTS,
+      settings: [obj('settings', 'project', {
+        defaults: { thinking: 'low' }, change_webhook_url: 'https://hooks.example.com/bobr', webhook_secret_ref: 'hook-secret',
+        members: { 'bo@example.com': 'read', 'ana@example.com': 'admin' },
+      })],
+    };
+    renderWithApp({ routes: routes([], settings), hash: '#/settings' });
+    expect(await screen.findByText('Captured text is kept for 30 days')).toBeTruthy();
+    expect(screen.getByText('https://hooks.example.com/bobr')).toBeTruthy();
+    expect(screen.getByText('hook-secret').parentElement?.textContent).toBe('Signed with secret hook-secret');
+    const members = [...document.querySelectorAll('.rg-member')].map((m) => m.textContent);
+    expect(members).toEqual(['ana@example.comadmin', 'bo@example.comread']);
+    expect(screen.queryByText('No one can sign in to this project yet.')).toBeNull();
+  });
+
+  it('says no one can sign in without members, and Edit creates the settings object when there is none', async () => {
+    const writes: ApiRequest[] = [];
+    const { user } = renderWithApp({ routes: routes(writes), hash: '#/settings' });
+    expect(await screen.findByText('No one can sign in to this project yet.')).toBeTruthy();
+    expect(screen.getByText('Captured text is kept for 30 days')).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: 'Edit' }));
+    expect(screen.getByText('New settings project', { selector: '.ph-t' })).toBeTruthy();
+    expect(screen.queryByLabelText('Name')).toBeNull();
+    await user.type(screen.getByLabelText('Reason'), 'first settings');
+    await user.click(screen.getByRole('button', { name: 'Check' }));
+    await waitFor(() => expect(writes).toHaveLength(1));
+    expect(writes[0].path).toBe('/admin/v1/objects/settings/project');
+    expect(JSON.parse(writes[0].body!)).toEqual({ spec: {}, expected_version: 0 });
+  });
+
+  it('says how a price of 0 is billed', async () => {
+    renderWithApp({ routes: routes([]), hash: '#/models/small-1' });
+    expect(await screen.findByText('USD per 1M tokens')).toBeTruthy();
+    expect(priceOf('Input')).toBe('$0.2000');
+    expect(priceOf('Cache read')).toBe('Billed at input');
+    expect(priceOf('Cache write, 5 minutes')).toBe('Billed at input');
+    expect(priceOf('Cache write, 1 hour')).toBe('Billed as a cache write');
+    expect(priceOf('Reasoning')).toBe('Billed as output');
+    expect(priceOf('Output')).toBe('$0.8000');
+  });
+
+  it('gives a per-unit price in its unit, not per 1M tokens', async () => {
+    const perUnit: Objects = {
+      ...OBJECTS,
+      model: [...OBJECTS.model, obj('model', 'voice-1', {
+        types: ['speech'], price: { per_unit: 0.006, unit_kind: 'second' }, route: [{ vendors: [{ vendor: 'fake-a', vendor_model: 'a-voice' }] }],
+      })],
+    };
+    renderWithApp({ routes: routes([], perUnit), hash: '#/models/voice-1' });
+    expect(await screen.findByText('USD per second')).toBeTruthy();
+    expect(screen.queryByText(/per 1M tokens/)).toBeNull();
+    expect(priceOf('Per second')).toBe('$0.0060');
+    expect(screen.queryByText('Cache read')).toBeNull();
+  });
+
+  it('greys the thinking levels the model does not accept', async () => {
+    renderWithApp({ routes: routes([]), hash: '#/operations/support.reply' });
+    expect(await screen.findByText('large-1')).toBeTruthy();
+    const faint = [...document.querySelectorAll('.lad-l span.x')].map((x) => x.textContent);
+    expect(faint).toEqual(['None', 'Minimal', 'Max']);
+    expect(document.querySelector('.lad-l span.on')?.textContent).toBe('Medium');
+    expect(screen.queryByText('This model has no thinking control.')).toBeNull();
+  });
+
+  it('says when the model has no thinking control', async () => {
+    renderWithApp({ routes: routes([]), hash: '#/operations/support.classify' });
+    expect(await screen.findByText('This model has no thinking control.')).toBeTruthy();
+    expect(document.querySelectorAll('.lad-l span.x')).toHaveLength(6);
+  });
+
+  it('lists the overrides of the operation and of its group', async () => {
+    const overrides: Objects = {
+      ...OBJECTS,
+      override: [
+        obj('override', 'tenant-7.support.reply', { tenant: 'tenant-7', operation: 'support.reply', settings: { thinking: 'low' } }),
+        obj('override', 'ticket-7.support', { entity: 'ticket-7', group: 'support', settings: { max_tokens: 256 } }),
+        obj('override', 'tenant-9.support.classify', { tenant: 'tenant-9', operation: 'support.classify', settings: { thinking: 'high' } }),
+      ],
+    };
+    renderWithApp({ routes: routes([], overrides), hash: '#/operations/support.reply' });
+    expect(await screen.findByText('Overrides')).toBeTruthy();
+    const rows = [...document.querySelectorAll('.rg-ov')].map((r) => r.textContent);
+    expect(rows).toEqual(['Tenant tenant-7thinking: "low"Edit', 'entity ticket-7 for group supportmax_tokens: 256Edit']);
+    expect(screen.getByRole('button', { name: 'Edit override tenant-7.support.reply' })).toBeTruthy();
+    expect(screen.queryByText('tenant-9')).toBeNull();
+    expect(screen.queryByText('No overrides.')).toBeNull();
+  });
+
+  it('shows a card for a group that has no group object, and a way to clear a filter that matches nothing', async () => {
+    const searchOps: Objects = {
+      ...OBJECTS,
+      operation: [...OBJECTS.operation, obj('operation', 'search.embed', { group: 'search', type: 'embedding', settings: { model: 'small-1' } })],
+    };
+    const { user } = renderWithApp({ routes: routes([], searchOps), hash: '#/operations' });
+    const card = (await screen.findByRole('link', { name: 'search.embed' })).closest('.card') as HTMLElement;
+    expect(within(card).getByText('No group object')).toBeTruthy();
+    const support = screen.getByRole('link', { name: 'support.reply' }).closest('.card') as HTMLElement;
+    expect(within(support).queryByText('No group object')).toBeNull();
+    await user.click(within(card).getByRole('button', { name: 'Edit group' }));
+    expect(screen.getByText('New group search', { selector: '.ph-t' })).toBeTruthy();
+    await user.keyboard('{Escape}');
+
+    window.location.hash = '#/operations?q=nothing';
+    expect(await screen.findByText('No operations match.')).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'Clear the filter' }).getAttribute('href')).toBe('#/operations');
+  });
+
+  it('warns in amber when a vendor of the order is not in the route, and names the group the order is from', async () => {
+    const order: Objects = {
+      ...OBJECTS,
+      group: [...OBJECTS.group, obj('group', 'agents', { settings: { model: 'large-1', vendors: ['fake-c', 'fake-x'] } })],
+      operation: [...OBJECTS.operation, obj('operation', 'agents.plan', { group: 'agents', type: 'chat' })],
+    };
+    renderWithApp({ routes: routes([], order), hash: '#/operations/agents.plan/route' });
+    expect(await screen.findByText('Vendor order from group: fake-c, fake-x')).toBeTruthy();
+    const warn = screen.getByText('Vendor fake-x is not in the route of model large-1.');
+    expect(warn.classList.contains('rg-warn')).toBe(true);
+    expect(screen.queryByText('Tier 1')).toBeNull();
   });
 });
 

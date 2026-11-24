@@ -196,7 +196,8 @@ export function Calls({ openId, query }: { openId?: string; query: URLSearchPara
     <div className="calls-page">
       <PageHeader icon="calls" title="Calls" actions={phone ? undefined : showControl} />
       <div className="calls-bar">
-        <FilterBar facets={CALL_FACETS} value={filters} onChange={onFilter} placeholder="Filter or call id" />
+        {/* Keyed by the open call: opening or closing one resets the field to the filters, so a typed call id does not stay. */}
+        <FilterBar key={openId ?? ''} facets={CALL_FACETS} value={filters} onChange={onFilter} placeholder="Filter or call id" />
         {phone && showControl}
       </div>
       {body}
