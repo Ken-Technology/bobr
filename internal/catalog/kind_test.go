@@ -69,7 +69,7 @@ func TestKindCommands(t *testing.T) {
 
 // TestKindCommandsRefuse checks the usage errors of the generic object commands: nothing is sent.
 func TestKindCommandsRefuse(t *testing.T) {
-	const kinds = "kind must be one of settings, vendor, model, group, operation, override"
+	kinds := "kind must be one of " + core.JoinKinds(core.AllKinds)
 	for _, c := range []struct {
 		words []string
 		v     Values
@@ -201,5 +201,29 @@ func TestCallsShow(t *testing.T) {
 		"id: c2\nattempt: 2\nvendor: fake-b\ntrusted: false\n"
 	if out.String() != want {
 		t.Errorf("printCall:\n got %q\nwant %q", out.String(), want)
+	}
+}
+
+// TestKindHelpNamesEveryKind checks that the kind argument's help and the unknown-kind error name every kind of
+// core.AllKinds, so a new kind shows up there with no edit.
+func TestKindHelpNamesEveryKind(t *testing.T) {
+	_, err := mustFind(t, "get").Prepare(Values{"kind": "vendors", "name": "x"})
+	if err == nil {
+		t.Fatal("get vendors: no error")
+	}
+	for _, words := range [][]string{{"get"}, {"list"}, {"set"}, {"delete"}, {"revert"}} {
+		for _, a := range mustFind(t, words...).Args {
+			if a.Name != "kind" {
+				continue
+			}
+			if want := "the object kind: " + core.JoinKinds(core.AllKinds); a.Help != want {
+				t.Errorf("bobr %s <kind> help: %q, want %q", words[0], a.Help, want)
+			}
+		}
+	}
+	for _, k := range core.AllKinds {
+		if !strings.Contains(kindArg.Help, string(k)) || !strings.Contains(err.Error(), string(k)) {
+			t.Errorf("kind %s: help %q, error %q; want both to name it", k, kindArg.Help, err)
+		}
 	}
 }

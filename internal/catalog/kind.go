@@ -12,7 +12,6 @@ import (
 	"net/url"
 	"slices"
 	"strconv"
-	"strings"
 	"text/tabwriter"
 	"time"
 
@@ -26,7 +25,7 @@ const settingsName = "project"
 
 var (
 	kindArg = Arg{Name: "kind", Kind: ArgString, Positional: true, Required: true,
-		Help: "the object kind: settings, vendor, model, group, operation or override"}
+		Help: "the object kind: " + core.JoinKinds(core.AllKinds)}
 	nameArg = Arg{Name: "name", Kind: ArgString, Positional: true,
 		Help: "the object name; for settings it is project, the default"}
 	expectedVersionArg = Arg{Name: "expected-version", Kind: ArgInt,
@@ -135,11 +134,7 @@ func objectKind(v Values) (core.Kind, error) {
 	if slices.Contains(core.AllKinds, k) {
 		return k, nil
 	}
-	names := make([]string, len(core.AllKinds))
-	for i, x := range core.AllKinds {
-		names[i] = string(x)
-	}
-	return "", fmt.Errorf("kind must be one of %s, not %q", strings.Join(names, ", "), k)
+	return "", fmt.Errorf("kind must be one of %s, not %q", core.JoinKinds(core.AllKinds), k)
 }
 
 // kindAndName reads the kind and name arguments of the command named word. name defaults to project for settings.

@@ -20,7 +20,7 @@ import (
 func objectKind(r *http.Request) (core.Kind, error) {
 	k := core.Kind(r.PathValue("kind"))
 	if !slices.Contains(core.AllKinds, k) {
-		return "", fmt.Errorf("unknown kind %q; an object kind is one of settings, vendor, model, group, operation, override", k)
+		return "", fmt.Errorf("unknown kind %q; an object kind is one of %s", k, core.JoinKinds(core.AllKinds))
 	}
 	return k, nil
 }

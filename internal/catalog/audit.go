@@ -20,7 +20,7 @@ func init() {
 		Path:    []string{"audit", "list"},
 		Summary: "List config changes, newest first, with who made them and why",
 		Args: []Arg{
-			{Name: "kind", Kind: ArgString, Help: "only changes of this kind: settings, vendor, model, group, operation, override, key or secret"},
+			{Name: "kind", Kind: ArgString, Help: "only changes of this kind: " + core.JoinKinds(core.AllKinds, core.ChangeOnlyKinds)},
 			{Name: "name", Kind: ArgString, Help: "only changes of this object; use it with --kind"},
 			{Name: "limit", Kind: ArgInt, Help: "changes per page, 1 to 500 (default 50)"},
 			{Name: "cursor", Kind: ArgString, Help: "the cursor a previous page printed, for the next page"},
