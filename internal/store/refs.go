@@ -59,6 +59,7 @@ var refRules = []refRule{
 	// budgets: a budget names what exists
 
 	// observability: an alert names channels that exist
+	channelRule,
 
 	// catalog: a family names models that exist
 }

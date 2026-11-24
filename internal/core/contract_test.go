@@ -56,8 +56,8 @@ var contractCases = []contractCase{
 		keys:   "id project kind name version before after reason actor actor_kind on_behalf_of revert_of created_at",
 		always: "id project kind name version reason actor actor_kind created_at"},
 	{name: "VendorSpec",
-		value:  VendorSpec{Adapter: "openai", BaseURL: "https://example.com/v1", KeyRef: "k", KeyHeader: "api-key", Headers: map[string]string{"h": "v"}, MaxTokensField: "max_completion_tokens"},
-		keys:   "adapter base_url key_ref key_header headers max_tokens_field",
+		value:  VendorSpec{Adapter: "openai", BaseURL: "https://example.com/v1", KeyRef: "k", KeyHeader: "api-key", Headers: map[string]string{"h": "v"}, MaxTokensField: "max_completion_tokens", OTelProvider: "aws.bedrock"},
+		keys:   "adapter base_url key_ref key_header headers max_tokens_field otel_provider",
 		always: "adapter base_url"},
 	{name: "Price", value: price,
 		keys:   "input cache_read cache_write cache_write_long reasoning output per_unit unit_kind source_url as_of",
@@ -90,8 +90,9 @@ var contractCases = []contractCase{
 		always: ""},
 	{name: "SettingsSpec",
 		value: SettingsSpec{Defaults: sett, ChangeWebhookURL: "https://example.com/hook", WebhookSecretRef: "hook.key",
-			CaptureDays: 7, Members: map[string]Role4Key{"@example.com": RoleRead}},
-		keys:   "defaults change_webhook_url webhook_secret_ref capture_days members",
+			CaptureDays: 7, Members: map[string]Role4Key{"@example.com": RoleRead},
+			Observability: &ObservabilitySettings{TraceURL: "https://traces.example.com/trace/{trace_id}"}},
+		keys:   "defaults change_webhook_url webhook_secret_ref capture_days members observability",
 		always: ""},
 	{name: "CacheHint", value: CacheHint{TTLSeconds: 300}, keys: "ttl_seconds", always: ""},
 	{name: "ContentPart", value: part,
@@ -286,6 +287,7 @@ func TestSpecsHaveNoEmptyBlocks(t *testing.T) {
 	zero := map[Kind]any{
 		KindVendor: VendorSpec{}, KindModel: ModelSpec{}, KindGroup: GroupSpec{},
 		KindOperation: OperationSpec{}, KindOverride: OverrideSpec{}, KindSettings: SettingsSpec{},
+		KindAlert: AlertSpec{},
 	}
 	small := map[Kind]string{
 		KindVendor:    `{"adapter":"openai","base_url":"https://api.example.com/v1"}`,
@@ -294,6 +296,7 @@ func TestSpecsHaveNoEmptyBlocks(t *testing.T) {
 		KindOperation: `{"group":"g1","type":"chat","settings":{},"variants":[{"name":"a","weight":1,"settings":{}}]}`,
 		KindOverride:  `{"tenant":"t1","group":"g1","settings":{"max_tokens":5}}`,
 		KindSettings:  `{"defaults":{},"capture_days":7}`,
+		KindAlert:     `{"measure":"calls","window":"5m","condition":{"op":">","value":0}}`,
 	}
 	for _, kind := range AllKinds {
 		z, ok := zero[kind]

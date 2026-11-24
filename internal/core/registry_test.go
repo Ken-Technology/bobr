@@ -242,6 +242,8 @@ func TestDecodeSpecTypes(t *testing.T) {
 		KindOperation: {`{"group":"g1","type":"embedding"}`, &OperationSpec{Group: "g1", Type: TypeEmbedding}},
 		KindOverride:  {`{"tenant":"t","group":"g1","settings":{"max_tokens":5}}`, &OverrideSpec{Tenant: "t", Group: "g1", Settings: Settings{MaxTokens: 5}}},
 		KindSettings:  {`{"capture_days":3}`, &SettingsSpec{CaptureDays: 3}},
+		KindAlert: {`{"measure":"calls","window":"1h","condition":{"op":"<","value":1}}`,
+			&AlertSpec{Measure: "calls", Window: "1h", Condition: Condition{Op: "<", Value: 1}}},
 	}
 	for _, kind := range AllKinds {
 		tc, ok := cases[kind]

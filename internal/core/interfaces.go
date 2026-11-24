@@ -204,6 +204,7 @@ type Store interface {
 	// adapters: the vendor adapters' store interface.
 
 	// observability: the spans' and the analytics feed's store interface.
+	ObservabilityStore
 
 	// tenancy: the tenants' store interface.
 

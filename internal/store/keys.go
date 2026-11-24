@@ -272,6 +272,7 @@ var secretUseRules = []secretUseRule{
 	// A kind whose objects name a secret adds a rule here, from its own file, so its secret is not deleted under it.
 
 	// observability: an exporter or a channel that names the secret
+	secretRefsRule,
 }
 
 // vendorKeyRefUse names each live vendor whose key_ref is the secret, by name.

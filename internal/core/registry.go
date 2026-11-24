@@ -62,6 +62,7 @@ var AllKinds = []Kind{
 	// budgets: budget
 
 	// observability: alert
+	KindAlert,
 
 	// catalog: catalog_source
 }
@@ -170,6 +171,8 @@ type VendorSpec struct {
 	// that starts with X-Bobr- (any case) is refused: bobr sets those itself.
 	Headers        map[string]string `json:"headers,omitempty"`
 	MaxTokensField string            `json:"max_tokens_field,omitempty"` // "" means "max_tokens"; the only other value is "max_completion_tokens"
+	// OTelProvider is the gen_ai.provider.name of this vendor's spans; "" means the adapter's name.
+	OTelProvider string `json:"otel_provider,omitempty"`
 }
 
 // Price is what a model costs.
@@ -375,6 +378,8 @@ type SettingsSpec struct {
 	// role is read, change or admin. Someone no entry matches cannot sign in
 	// to this project.
 	Members map[string]Role4Key `json:"members,omitempty"`
+	// Observability holds the exporters, channels, ingest settings, trace link and health channel.
+	Observability *ObservabilitySettings `json:"observability,omitempty"`
 }
 
 // DefaultActions is what the route engine does for a failure kind a RouteVendor does not override.
@@ -412,7 +417,7 @@ func ValidName(s string) bool {
 }
 
 // DecodeSpec unmarshals an object's spec into the struct for its kind and validates it.
-// It returns one of *VendorSpec, *ModelSpec, *GroupSpec, *OperationSpec, *OverrideSpec, *SettingsSpec.
+// It returns one of *VendorSpec, *ModelSpec, *GroupSpec, *OperationSpec, *OverrideSpec, *SettingsSpec, *AlertSpec.
 // Unknown JSON fields are an error.
 func DecodeSpec(kind Kind, spec json.RawMessage) (any, error) {
 	var v interface{ validate(*problems) }
@@ -443,6 +448,8 @@ func DecodeSpec(kind Kind, spec json.RawMessage) (any, error) {
 	// budgets: budget
 
 	// observability: alert
+	case KindAlert:
+		v = new(AlertSpec)
 
 	default:
 		return nil, fmt.Errorf("unknown kind %q", kind)
@@ -520,6 +527,9 @@ func (s *VendorSpec) validate(p *problems) {
 		}
 	default:
 		p.add("max_tokens_field", "must be empty or max_completion_tokens, got %q", s.MaxTokensField)
+	}
+	if s.OTelProvider != "" && !validOTelProvider(s.OTelProvider) {
+		p.add("otel_provider", "must be a lowercase name of a-z, 0-9, '.' and '_', like openai or aws.bedrock, got %q", s.OTelProvider)
 	}
 }
 
@@ -705,6 +715,9 @@ func (s *SettingsSpec) validate(p *problems) {
 			p.add("members."+m, "role must be read, change or admin, got %q", role)
 		}
 	}
+	if s.Observability != nil {
+		s.Observability.validate(p)
+	}
 }
 
 // ValidateSettings checks s the way an operation's settings are checked, each field under
@@ -883,6 +896,7 @@ var changeRoleKinds = map[Kind]bool{
 	// evals: rubric, judge, suite
 
 	// observability: alert
+	KindAlert: true,
 }
 
 // NeedsAdmin reports whether a registry write needs the admin role, whatever

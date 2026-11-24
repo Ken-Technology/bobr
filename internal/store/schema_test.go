@@ -85,10 +85,54 @@ var wantSchema = map[string][]string{
 		"project text NO", "change_id bigint NO", "tries integer NO",
 		"next_at timestamp with time zone NO", "updated_at timestamp with time zone NO",
 	},
+	// observability: 0900
+	"views": {
+		"project text NO", "owner text NO", "name text NO", "page text NO", "query jsonb NO",
+		"updated_at timestamp with time zone NO", "updated_by text NO",
+	},
+	"alert_states": {
+		"project text NO", "alert text NO", "series text NO", "state text NO",
+		"since timestamp with time zone NO", "value double precision NO", "calls bigint NO",
+		"last_notified_at timestamp with time zone YES",
+	},
+	"alert_events": {
+		"id bigint NO", "project text NO", "alert text NO", "series text NO", "from_state text NO", "to_state text NO",
+		"value double precision NO", "threshold double precision NO", "at timestamp with time zone NO", "channels jsonb NO",
+	},
+	"ingest_stats": {
+		"project text NO", "day date NO", "outcome text NO", "count bigint NO",
+	},
+	"export_health": {
+		"project text NO", "exporter text NO", "instance text NO",
+		"last_success_at timestamp with time zone YES", "last_error_at timestamp with time zone YES", "last_error text NO",
+		"sent bigint NO", "dropped bigint NO", "failed bigint NO", "updated_at timestamp with time zone NO",
+	},
+	"calls_hourly": {
+		"project text NO", "hour timestamp with time zone NO",
+		"operation text NO", "grp text NO", "variant text NO", "model text NO", "vendor text NO",
+		"vendor_model text NO", "tier smallint NO", "status text NO", "error_kind text NO",
+		"cache_status text NO", "caller text NO", "source text NO", "trusted boolean NO",
+		"tagged boolean NO", "payer text NO",
+		"attempts bigint NO", "ok_attempts bigint NO",
+		"cost_usd numeric NO", "wasted_cost_usd numeric NO",
+		"input_tokens bigint NO", "cache_read_tokens bigint NO",
+		"cache_write_tokens bigint NO", "cache_write_long_tokens bigint NO",
+		"reasoning_tokens bigint NO", "output_tokens bigint NO",
+		"units double precision NO",
+		"length_stops bigint NO", "unpriced_rows bigint NO", "unpriced_calls bigint NO",
+		"drift_cost_usd numeric NO", "drift_vendor_cost_usd numeric NO",
+		"first_attempts bigint NO", "last_ok bigint NO", "last_failed bigint NO",
+		"fell_back_calls bigint NO",
+		"latency_hist ARRAY NO", "ttft_hist ARRAY NO",
+	},
+	"calls_hourly_dirty": {
+		"project text NO", "hour timestamp with time zone NO",
+	},
 }
 
 var wantIndexes = []string{
-	"calls_call_id", "calls_experiment", "calls_external_id", "calls_job", "calls_project_operation_time",
+	"alert_events_alert",
+	"calls_call_id", "calls_experiment", "calls_external_id", "calls_hourly_project_hour", "calls_job", "calls_project_operation_time",
 	"calls_project_run", "calls_project_time", "calls_tenant_key", "calls_trace",
 	"captures_expires", "registry_changes_object", "registry_changes_project_id",
 }

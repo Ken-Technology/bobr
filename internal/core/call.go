@@ -150,6 +150,8 @@ type CallFilter struct {
 	JobID      string // only rows of this batch job
 	TraceID    string // only rows of this trace
 	Tagged     *bool  // nil does not filter; true: only rows with a run tag; false: only rows without one
+
+	Where []Filter // the parsed filter grammar, ANDed with the fields above; nil does not filter
 }
 
 // SpendFilter selects and groups ledger rows for a spend report. It mirrors
