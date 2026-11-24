@@ -76,7 +76,7 @@ func TestWritesRefuseMissingNames(t *testing.T) {
 	resp, body := srv.Do(t, "PUT", "/admin/v1/objects/operation/support.reply",
 		`{"spec":{"group":"support","type":"chat","settings":{"model":"small-1","prompt":{"name":"p1"}}}}`, core.HeaderReason, "test")
 	wantError(t, resp, body, http.StatusBadRequest, "invalid",
-		"this change names objects that do not exist: operation support.reply binds prompt p1, and this server has no prompt store")
+		"this change names objects that do not exist: operation support.reply binds prompt p1, which does not exist")
 	if got := refsLastChange(t, srv); got != last {
 		t.Fatalf("refused writes moved the newest change from %v to %v", last, got)
 	}

@@ -58,8 +58,8 @@ func TestRefProblems(t *testing.T) {
 		{"override names a missing group", core.KindOverride, "t1", `{"tenant":"t1","group":"nogroup","settings":{"max_tokens":10}}`,
 			"override t1 names group nogroup, which does not exist", key(core.KindOverride, "t1"), key(core.KindGroup, "nogroup")},
 		{"override on group unsorted", core.KindOverride, "t1", `{"tenant":"t1","group":"unsorted","settings":{"max_tokens":10}}`, "", store.ObjKey{}, store.ObjKey{}},
-		{"operation binds a prompt", core.KindOperation, "support.reply", `{"group":"support","type":"chat","settings":{"prompt":{"name":"p1"}}}`,
-			"operation support.reply binds prompt p1, and this server has no prompt store", key(core.KindOperation, "support.reply"), key("prompt", "p1")},
+		{"operation binds a missing prompt", core.KindOperation, "support.reply", `{"group":"support","type":"chat","settings":{"prompt":{"name":"p1"}}}`,
+			"operation support.reply binds prompt p1, which does not exist", key(core.KindOperation, "support.reply"), key(core.KindPrompt, "p1")},
 		{"vendor order outside the model's route", core.KindOperation, "support.reply", `{"group":"support","type":"chat","settings":{"vendors":["fake-b"]}}`,
 			"operation support.reply: vendors names fake-b, which is not in the route of model small-1", key(core.KindOperation, "support.reply"), key(core.KindModel, "small-1")},
 		{"an object that does not decode still exists", core.KindVendor, "fake-a", `{"adapter":"openai","base_url":"http://127.0.0.1:9/v1","unknown_field":"eu"}`,
@@ -143,7 +143,8 @@ func TestWriteRefusesMissingNames(t *testing.T) {
 	_, _, err = st.Put(ctx, dry)
 	refused("a dry run in a missing group", err, core.ErrInvalid, "operation x.y is in group nogroup, which does not exist")
 	_, _, err = st.Put(ctx, obj(core.KindOperation, "support.reply", `{"group":"support","type":"chat","settings":{"prompt":{"name":"p1"}}}`))
-	refused("a prompt binding", err, core.ErrInvalid, "operation support.reply binds prompt p1, and this server has no prompt store")
+	refused("a prompt binding", err, core.ErrInvalid,
+		"this change names objects that do not exist: operation support.reply binds prompt p1, which does not exist")
 	_, _, err = st.PutMany(ctx, []core.PutObject{obj(core.KindModel, "small-2", `{"types":["chat"],"route":[{"vendors":[{"vendor":"fake-z","vendor_model":"z-1"}]}]}`)})
 	refused("a model on a missing vendor", err, core.ErrInvalid, "model small-2 routes to vendor fake-z, which does not exist")
 	if got := last(); got != before {
