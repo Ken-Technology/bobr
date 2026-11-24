@@ -490,7 +490,8 @@ paths:
       description: |
         One YAML document per object, each with `kind`, `name` and `spec` (see
         the ExportDocument schema). Objects come in the order of the kinds
-        settings, vendor, model, group, operation, override, then by name.
+        settings, vendor, model, family, group, operation, override,
+        catalog_source, then by name.
         Keys and secrets are not objects and are never exported.
         `POST /admin/v1/apply` takes the same format. With
         `Accept: application/json`, the same documents come as a JSON array.
@@ -1926,6 +1927,856 @@ paths:
               schema:
                 $ref: "#/components/schemas/JSONRPCMessage"
 
+  # catalog: the model catalog's routes. Every one answers 404 `not_found`
+  # "<route> is not built yet" until the task that builds it has merged.
+
+  /admin/v1/catalog/status:
+    get:
+      operationId: catalogStatus
+      tags: [admin]
+      summary: Whether the catalog is ready, its size and each source's state
+      description: Needs the `read` role.
+      x-bobr-role: read
+      responses:
+        "200":
+          description: The catalog's status.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CatalogStatus"
+        "400":
+          $ref: "#/components/responses/Invalid"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /admin/v1/catalog/models:
+    get:
+      operationId: catalogModels
+      tags: [admin]
+      summary: Search the catalog's models
+      description: |
+        Needs the `read` role. The catalog is shared by every project. `q`
+        matches the identity and the name; the other filters match exactly.
+        A malformed filter or cursor answers `invalid`.
+      x-bobr-role: read
+      parameters:
+        - name: q
+          in: query
+          schema:
+            type: string
+            maxLength: 256
+        - name: lab
+          in: query
+          schema:
+            type: string
+        - name: family
+          in: query
+          description: A catalog family, `<lab>/<line>`.
+          schema:
+            type: string
+        - name: provider
+          in: query
+          description: Only models with an offer of this catalog provider.
+          schema:
+            type: string
+        - name: status
+          in: query
+          schema:
+            type: string
+            enum:
+              - ga
+              - preview
+              - deprecated
+              - retired
+        - $ref: "#/components/parameters/Limit"
+        - name: cursor
+          in: query
+          description: Opaque, the `next_cursor` of the previous page.
+          schema:
+            type: string
+      responses:
+        "200":
+          description: One page of models.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CatalogModelList"
+        "400":
+          $ref: "#/components/responses/Invalid"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /admin/v1/catalog/models/{lab}/{model}:
+    parameters:
+      - $ref: "#/components/parameters/CatalogLab"
+      - $ref: "#/components/parameters/CatalogModelName"
+    get:
+      operationId: catalogModel
+      tags: [admin]
+      summary: One catalog model, its offers, its family and the project's models that are it
+      description: Needs the `read` role. A model the catalog does not have answers `not_found`.
+      x-bobr-role: read
+      responses:
+        "200":
+          description: The model.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CatalogModelDetail"
+        "400":
+          $ref: "#/components/responses/Invalid"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /admin/v1/catalog/models/{lab}/{model}/import:
+    parameters:
+      - $ref: "#/components/parameters/CatalogLab"
+      - $ref: "#/components/parameters/CatalogModelName"
+    post:
+      operationId: importCatalogModel
+      tags: [admin]
+      summary: Add a catalog model to the project as a model object
+      description: |
+        Needs the `change` role. Writes one model object whose `catalog` is
+        the identity, routed to the named vendors of the project, tier by
+        tier, with the prices of their offers. A vendor the project does not
+        have, or one that serves no offer of the model, answers `invalid`; a
+        model name that is taken answers `conflict`. With `dry_run=true`,
+        nothing is written.
+      x-bobr-role: change
+      parameters:
+        - $ref: "#/components/parameters/Reason"
+        - $ref: "#/components/parameters/OnBehalfOf"
+        - $ref: "#/components/parameters/DryRun"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CatalogImport"
+      responses:
+        "200":
+          description: The written model and its change.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/WriteResult"
+        "400":
+          $ref: "#/components/responses/Invalid"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+
+  /admin/v1/catalog/families/{lab}/{line}:
+    parameters:
+      - $ref: "#/components/parameters/CatalogLab"
+      - name: line
+        in: path
+        required: true
+        description: The product line inside the lab, the part of `<lab>/<line>` after the slash.
+        schema:
+          type: string
+          pattern: "^[A-Za-z0-9._:+@-]{1,200}$"
+    get:
+      operationId: catalogFamily
+      tags: [admin]
+      summary: One catalog family and its members, oldest release first
+      description: Needs the `read` role. A family no catalog model has answers `not_found`.
+      x-bobr-role: read
+      responses:
+        "200":
+          description: The family.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CatalogFamily"
+        "400":
+          $ref: "#/components/responses/Invalid"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /admin/v1/catalog/sources:
+    get:
+      operationId: catalogSources
+      tags: [admin]
+      summary: The catalog's sources, their settings and their fetch state
+      description: |
+        Needs the `read` role. Lists the built-in sources and every source a
+        `catalog_source` object of the catalog admin project adds.
+      x-bobr-role: read
+      responses:
+        "200":
+          description: The sources.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CatalogSourceList"
+        "400":
+          $ref: "#/components/responses/Invalid"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /admin/v1/catalog/sources/{name}:
+    parameters:
+      - $ref: "#/components/parameters/ObjectName"
+    put:
+      operationId: putCatalogSource
+      tags: [admin]
+      summary: Change one source's settings
+      description: |
+        Needs the `admin` role in the catalog admin project (the project
+        `BOBR_CATALOG_ADMIN_PROJECT` names, else the oldest project): in any
+        other project it answers 403 `forbidden`. Merges the body into the
+        source's `catalog_source` object, creating it when it does not exist,
+        as an audited registry write. A field that fails validation answers
+        `invalid`. With `dry_run=true`, nothing is written.
+      x-bobr-role: admin
+      parameters:
+        - $ref: "#/components/parameters/Reason"
+        - $ref: "#/components/parameters/OnBehalfOf"
+        - $ref: "#/components/parameters/DryRun"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CatalogSourcePatch"
+      responses:
+        "200":
+          description: The written object and its change, or `no_change`.
+          content:
+            application/json:
+              schema:
+                anyOf:
+                  - $ref: "#/components/schemas/WriteResult"
+                  - $ref: "#/components/schemas/NoChange"
+        "400":
+          $ref: "#/components/responses/Invalid"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+
+  /admin/v1/catalog/sync:
+    post:
+      operationId: catalogSync
+      tags: [admin]
+      summary: Fetch the catalog's sources now
+      description: |
+        Needs the `change` role. Runs each named source, or every source
+        that is on, then the family moves the new data allows. A source that
+        ran less than a minute ago answers 429 `limited` with `Retry-After`.
+        A source another process is running is listed in `running`. Sync
+        makes no paid call. With `dry_run=true`, each source is fetched and
+        diffed, and nothing is written.
+      x-bobr-role: change
+      parameters:
+        - name: source
+          in: query
+          description: A source to run; repeat it for several. None means every source that is on.
+          style: form
+          explode: true
+          schema:
+            type: array
+            items:
+              type: string
+        - $ref: "#/components/parameters/Reason"
+        - $ref: "#/components/parameters/OnBehalfOf"
+        - $ref: "#/components/parameters/DryRun"
+      responses:
+        "200":
+          description: The runs, the moves and the notices the sync made.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CatalogSyncResult"
+        "400":
+          $ref: "#/components/responses/Invalid"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "429":
+          description: A source ran less than a minute ago. Code `limited`.
+          headers:
+            Retry-After:
+              description: Seconds until the source may run again.
+              schema:
+                type: integer
+                minimum: 1
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+
+  /admin/v1/catalog/runs:
+    get:
+      operationId: catalogRuns
+      tags: [admin]
+      summary: List the catalog's runs, newest first
+      description: Needs the `read` role. Lists the server's runs and the project's.
+      x-bobr-role: read
+      parameters:
+        - name: source
+          in: query
+          schema:
+            type: string
+        - $ref: "#/components/parameters/Limit"
+        - name: cursor
+          in: query
+          description: Opaque, the `next_cursor` of the previous page.
+          schema:
+            type: string
+      responses:
+        "200":
+          description: One page of runs, newest first.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CatalogRunList"
+        "400":
+          $ref: "#/components/responses/Invalid"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /admin/v1/catalog/runs/{id}:
+    parameters:
+      - $ref: "#/components/parameters/CatalogID"
+    get:
+      operationId: catalogRun
+      tags: [admin]
+      summary: One run and what it changed
+      description: Needs the `read` role. A run of another project answers `not_found`.
+      x-bobr-role: read
+      responses:
+        "200":
+          description: The run and its diff.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CatalogRunDetail"
+        "400":
+          $ref: "#/components/responses/Invalid"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /admin/v1/catalog/diff:
+    get:
+      operationId: catalogDiff
+      tags: [admin]
+      summary: Every catalog change since a time or a run
+      description: |
+        Needs the `read` role. Answers the changes, newest first. A `since`
+        that is neither an RFC 3339 time nor a run id answers `invalid`.
+      x-bobr-role: read
+      parameters:
+        - name: since
+          in: query
+          required: true
+          description: An RFC 3339 time, or a run id for the changes of the runs after it.
+          schema:
+            type: string
+        - $ref: "#/components/parameters/Limit"
+      responses:
+        "200":
+          description: The changes.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CatalogDiff"
+        "400":
+          $ref: "#/components/responses/Invalid"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /admin/v1/catalog/listings:
+    get:
+      operationId: catalogListings
+      tags: [admin]
+      summary: The ids the project's vendors list, and the catalog models they matched
+      description: Needs the `read` role.
+      x-bobr-role: read
+      parameters:
+        - name: vendor
+          in: query
+          schema:
+            type: string
+        - name: matched
+          in: query
+          description: true for matched ids only, false for unmatched ones only; absent for both.
+          schema:
+            type: boolean
+      responses:
+        "200":
+          description: The listings.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ListingList"
+        "400":
+          $ref: "#/components/responses/Invalid"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /admin/v1/catalog/review:
+    get:
+      operationId: catalogReview
+      tags: [admin]
+      summary: What bobr would not decide alone
+      description: Needs the `read` role. Lists the project's items and the server's.
+      x-bobr-role: read
+      parameters:
+        - name: status
+          in: query
+          description: Absent means open.
+          schema:
+            type: string
+            enum:
+              - open
+              - accepted
+              - rejected
+              - closed
+        - name: kind
+          in: query
+          schema:
+            type: string
+            enum:
+              - unmatched
+              - conflict
+              - tie
+              - hold
+              - probe
+              - guard
+      responses:
+        "200":
+          description: The items.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ReviewList"
+        "400":
+          $ref: "#/components/responses/Invalid"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /admin/v1/catalog/review/{id}/accept:
+    parameters:
+      - $ref: "#/components/parameters/CatalogID"
+    post:
+      operationId: acceptReview
+      tags: [admin]
+      summary: Accept a review item
+      description: |
+        Needs the `admin` role. Does what the item proposes, such as linking
+        an unmatched id to `identity`, as an audited write. An item that is
+        not open answers `conflict`. With `dry_run=true`, nothing is written.
+      x-bobr-role: admin
+      parameters:
+        - $ref: "#/components/parameters/Reason"
+        - $ref: "#/components/parameters/OnBehalfOf"
+        - $ref: "#/components/parameters/DryRun"
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ReviewAccept"
+      responses:
+        "200":
+          description: The item, and the change and run accepting it made.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ReviewResult"
+        "400":
+          $ref: "#/components/responses/Invalid"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+
+  /admin/v1/catalog/review/{id}/reject:
+    parameters:
+      - $ref: "#/components/parameters/CatalogID"
+    post:
+      operationId: rejectReview
+      tags: [admin]
+      summary: Reject a review item
+      description: |
+        Needs the `change` role. Closes the item and changes nothing else. An
+        item that is not open answers `conflict`. With `dry_run=true`,
+        nothing is written.
+      x-bobr-role: change
+      parameters:
+        - $ref: "#/components/parameters/Reason"
+        - $ref: "#/components/parameters/OnBehalfOf"
+        - $ref: "#/components/parameters/DryRun"
+      responses:
+        "200":
+          description: The item.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ReviewResult"
+        "400":
+          $ref: "#/components/responses/Invalid"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+
+  /admin/v1/catalog/retiring:
+    get:
+      operationId: catalogRetiring
+      tags: [admin]
+      summary: The project's models that retire soon, and what they cost
+      description: Needs the `read` role.
+      x-bobr-role: read
+      parameters:
+        - name: within_days
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 3650
+            default: 90
+      responses:
+        "200":
+          description: The retiring models, soonest first.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RetiringList"
+        "400":
+          $ref: "#/components/responses/Invalid"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /admin/v1/catalog/estimate:
+    get:
+      operationId: catalogEstimate
+      tags: [admin]
+      summary: The expected monthly change of moving calls from one model to another
+      description: |
+        Needs the `read` role. Reads token sums from the ledger, never call
+        text. A model the project does not have answers `invalid`.
+      x-bobr-role: read
+      parameters:
+        - name: from
+          in: query
+          required: true
+          description: A model of the project.
+          schema:
+            type: string
+        - name: to
+          in: query
+          required: true
+          description: A model of the project.
+          schema:
+            type: string
+        - name: family
+          in: query
+          description: Only calls whose family is this one.
+          schema:
+            type: string
+      responses:
+        "200":
+          description: The estimate.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Estimate"
+        "400":
+          $ref: "#/components/responses/Invalid"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /admin/v1/catalog/drift:
+    get:
+      operationId: catalogDrift
+      tags: [admin]
+      summary: Vendor-reported cost against the list price, by vendor and model
+      description: Needs the `read` role.
+      x-bobr-role: read
+      parameters:
+        - name: days
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 90
+            default: 7
+      responses:
+        "200":
+          description: The rows.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DriftList"
+        "400":
+          $ref: "#/components/responses/Invalid"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /admin/v1/families/{name}/status:
+    parameters:
+      - $ref: "#/components/parameters/ObjectName"
+    get:
+      operationId: familyStatus
+      tags: [admin]
+      summary: Where a family stands
+      description: Needs the `read` role. A family the project does not have answers `not_found`.
+      x-bobr-role: read
+      responses:
+        "200":
+          description: The family's status.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/FamilyStatus"
+        "400":
+          $ref: "#/components/responses/Invalid"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /admin/v1/families/{name}/moves:
+    parameters:
+      - $ref: "#/components/parameters/ObjectName"
+    get:
+      operationId: familyMoves
+      tags: [admin]
+      summary: A family's moves, newest first
+      description: Needs the `read` role.
+      x-bobr-role: read
+      responses:
+        "200":
+          description: The moves.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MoveList"
+        "400":
+          $ref: "#/components/responses/Invalid"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /admin/v1/families/{name}/move:
+    parameters:
+      - $ref: "#/components/parameters/ObjectName"
+    post:
+      operationId: moveFamily
+      tags: [admin]
+      summary: Move a family to another model
+      description: |
+        Needs the `change` role, or `admin` on a locked family. Writes the
+        family's `current` as an audited registry write, building the model
+        object first when `to` is an identity the project has no model for.
+        A target the family's catalog family does not have answers `invalid`;
+        a family that changed meanwhile answers `conflict`. With
+        `dry_run=true`, nothing is written.
+      x-bobr-role: change
+      parameters:
+        - $ref: "#/components/parameters/Reason"
+        - $ref: "#/components/parameters/OnBehalfOf"
+        - $ref: "#/components/parameters/DryRun"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/FamilyMoveBody"
+      responses:
+        "200":
+          description: The move, its change and its notice.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/FamilyMoveResult"
+        "400":
+          $ref: "#/components/responses/Invalid"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+
+  /admin/v1/families/{name}/revert:
+    parameters:
+      - $ref: "#/components/parameters/ObjectName"
+    post:
+      operationId: revertFamily
+      tags: [admin]
+      summary: Move a family back to the model it ran before its last move
+      description: |
+        Needs the `change` role, or `admin` on a locked family. A family with
+        no move to revert answers `conflict`. With `dry_run=true`, nothing is
+        written.
+      x-bobr-role: change
+      parameters:
+        - $ref: "#/components/parameters/Reason"
+        - $ref: "#/components/parameters/OnBehalfOf"
+        - $ref: "#/components/parameters/DryRun"
+      responses:
+        "200":
+          description: The reverted move, its change and its notice.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/FamilyMoveResult"
+        "400":
+          $ref: "#/components/responses/Invalid"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+
+  /admin/v1/notices:
+    get:
+      operationId: listNotices
+      tags: [admin]
+      summary: The project's notices, newest first
+      description: Needs the `read` role. A notice never holds call text.
+      x-bobr-role: read
+      parameters:
+        - name: type
+          in: query
+          schema:
+            type: string
+        - $ref: "#/components/parameters/Since"
+        - $ref: "#/components/parameters/Limit"
+        - name: cursor
+          in: query
+          description: Opaque, the `next_cursor` of the previous page.
+          schema:
+            type: string
+      responses:
+        "200":
+          description: One page of notices, newest first.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NoticeList"
+        "400":
+          $ref: "#/components/responses/Invalid"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /admin/v1/notices/{id}:
+    parameters:
+      - $ref: "#/components/parameters/CatalogID"
+    get:
+      operationId: getNotice
+      tags: [admin]
+      summary: One notice and its delivery
+      description: Needs the `read` role. A notice of another project answers `not_found`.
+      x-bobr-role: read
+      responses:
+        "200":
+          description: The notice.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Notice"
+        "400":
+          $ref: "#/components/responses/Invalid"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
 webhooks:
   change:
     post:
@@ -2200,6 +3051,30 @@ components:
         minimum: 1
         maximum: 600000
 
+    # catalog: the model catalog's path parameters.
+    CatalogLab:
+      name: lab
+      in: path
+      required: true
+      description: A lab, the part of a catalog identity before the slash.
+      schema:
+        type: string
+        pattern: "^[a-z0-9][a-z0-9._-]{0,127}$"
+    CatalogModelName:
+      name: model
+      in: path
+      required: true
+      description: A model inside its lab, the part of a catalog identity after the slash.
+      schema:
+        type: string
+        pattern: "^[A-Za-z0-9._:+@-]{1,200}$"
+    CatalogID:
+      name: id
+      in: path
+      required: true
+      schema:
+        type: integer
+        format: int64
   headers:
     CallId:
       description: The call's `call_id` in the ledger.
@@ -2463,6 +3338,8 @@ components:
         - settings
         - key
         - secret
+        - family
+        - catalog_source
     ObjectKind:
       type: string
       description: The kind of a registry object. Keys and secrets are not objects.
@@ -2473,6 +3350,8 @@ components:
         - operation
         - override
         - settings
+        - family
+        - catalog_source
     OperationType:
       type: string
       enum:
@@ -2716,6 +3595,8 @@ components:
             the openai adapter only.
           enum:
             - max_completion_tokens
+        catalog:
+          $ref: "#/components/schemas/VendorCatalog"
         auth:
           type: string
           description: |
@@ -2852,6 +3733,19 @@ components:
           type: string
           format: date
           description: The day the price was read, YYYY-MM-DD.
+        source:
+          type: string
+          description: |
+            Who set the price: absent or `manual` a person, `catalog` the
+            model catalog, `listing` a vendor's own list, `carried` copied
+            from the model a family moved from. The catalog never writes over
+            a price a person set.
+          enum:
+            - ""
+            - manual
+            - catalog
+            - listing
+            - carried
     Capabilities:
       type: object
       additionalProperties: false
@@ -2872,6 +3766,10 @@ components:
         max_output_tokens:
           type: integer
           minimum: 0
+        context_window:
+          type: integer
+          minimum: 0
+          description: Input plus output tokens the model takes. 0 or absent means unknown.
         thinking_budgets:
           type: object
           description: |
@@ -3149,6 +4047,8 @@ components:
               - read
               - change
               - admin
+        catalog:
+          $ref: "#/components/schemas/CatalogSettings"
         verdict_days:
           type: integer
           minimum: 0
@@ -4921,3 +5821,1048 @@ components:
               type: string
             message:
               type: string
+
+    # ---- The model catalog (internal/core/catalog.go, and its kinds in internal/core/registry.go) ----
+
+    FamilySpec:
+      type: object
+      description: |
+        A family object: operations whose settings name the family run its
+        current model. `current` must name a model object of the project, so
+        a model a family runs cannot be deleted (`conflict`). Writing a locked
+        family, or locking or unlocking one, needs `admin`.
+      additionalProperties: false
+      required: [catalog_family, current]
+      properties:
+        catalog_family:
+          type: string
+          maxLength: 256
+          description: The catalog family it follows, `<lab>/<line>`, such as `acme/swift`.
+        current:
+          type: string
+          pattern: "^[a-z0-9][a-z0-9._-]{0,127}$"
+          description: The model of this project it runs now.
+        follow:
+          type: string
+          description: "`latest` moves to each new release; absent or `off` never moves by itself."
+          enum:
+            - ""
+            - latest
+            - "off"
+        locked:
+          type: boolean
+          description: Only `admin` writes, moves or reverts a locked family.
+    CatalogSourceSpec:
+      type: object
+      description: |
+        A catalog_source object: one source's settings. Only the objects of
+        the catalog admin project (`BOBR_CATALOG_ADMIN_PROJECT`, else the
+        oldest project) count. Every write needs `admin`.
+      additionalProperties: false
+      required: [kind]
+      properties:
+        kind:
+          type: string
+          enum:
+            - seed
+            - modelsdev
+            - litellm
+            - openrouter
+            - vercel
+            - file
+            - vendors
+        location:
+          type: string
+          maxLength: 2048
+          description: |
+            For `file`, a relative path inside `BOBR_CATALOG_DIR` with no `..`
+            (required). For `modelsdev`, `litellm`, `openrouter` and `vercel`,
+            a mirror URL: http or https with no user info or fragment. Empty
+            for `seed` and `vendors`.
+        enabled:
+          type: boolean
+          description: Absent means the source's default.
+        every_seconds:
+          type: integer
+          description: How often it runs. 0 or absent means the source's default; else at least 60.
+    VendorCatalog:
+      type: object
+      description: How the catalog knows a vendor.
+      additionalProperties: false
+      properties:
+        provider:
+          type: string
+          pattern: "^[a-z0-9][a-z0-9._-]{0,127}$"
+          description: The catalog provider whose offers this vendor serves, such as `demo-a`.
+        list:
+          type: string
+          description: The lister. Absent means the one named like the adapter; `off` means none.
+        prices:
+          type: string
+          description: Absent or `catalog` lets prices come from the catalog; `manual` never writes them.
+          enum:
+            - ""
+            - catalog
+            - manual
+        templates:
+          type: array
+          description: Declared id rules, for vendors that serve lab ids verbatim or with a prefix.
+          items:
+            $ref: "#/components/schemas/IDTemplate"
+        map:
+          type: object
+          description: A listed id to its identity, set by a person; wins over every other rule. At most 1000 entries.
+          maxProperties: 1000
+          additionalProperties:
+            type: string
+    IDTemplate:
+      type: object
+      description: Renders an identity's model id into the id a vendor lists, for identities of the named labs.
+      additionalProperties: false
+      required: [labs, template]
+      properties:
+        labs:
+          type: array
+          minItems: 1
+          items:
+            type: string
+        template:
+          type: string
+          maxLength: 256
+          description: Holds `{model}` once and no other brace, such as `acme-{model}`.
+    CatalogSettings:
+      type: object
+      description: A project's catalog settings.
+      additionalProperties: false
+      properties:
+        probe:
+          type: boolean
+          description: Absent or true sends one probe call before a move; false sends none.
+        notify:
+          type: array
+          description: The channels notices go to. None means notices are only kept.
+          maxItems: 20
+          uniqueItems: true
+          items:
+            type: string
+        eval_monthly_cap_usd:
+          type: number
+          minimum: 0
+          maximum: 1000000
+          description: The most the project's move evals spend in one UTC calendar month. 0 or absent means 100.
+    CatalogModel:
+      type: object
+      description: One identity, a model as the public knows it, the same on every vendor.
+      required: [id, lab, name, status, source]
+      properties:
+        id:
+          type: string
+          description: "`<lab>/<name>`, such as `acme/swift-3`."
+        lab:
+          type: string
+        name:
+          type: string
+          description: The model id inside its lab.
+        family:
+          type: string
+          description: Its catalog family, `<lab>/<line>`.
+        release_date:
+          type: string
+          format: date
+        knowledge_cutoff:
+          type: string
+          description: YYYY-MM or YYYY-MM-DD.
+        status:
+          type: string
+          enum:
+            - ga
+            - preview
+            - deprecated
+            - retired
+        open_weights:
+          type: boolean
+        input_modalities:
+          type: array
+          items:
+            type: string
+        output_modalities:
+          type: array
+          items:
+            type: string
+        context_window:
+          type: integer
+        max_input:
+          type: integer
+        max_output:
+          type: integer
+        facts:
+          type: object
+          description: What a source said that has no field of its own.
+        source:
+          type: string
+          description: The source that created it.
+        first_seen_run:
+          type: integer
+          format: int64
+        last_seen_run:
+          type: integer
+          format: int64
+        updated_run:
+          type: integer
+          format: int64
+    Offer:
+      type: object
+      description: One provider's exact id for an identity.
+      required: [provider, provider_model, model_id, fetched_at]
+      properties:
+        provider:
+          type: string
+        provider_model:
+          type: string
+          description: The exact id that provider uses.
+        model_id:
+          type: string
+          description: The identity; empty when no source linked it.
+        linked_by:
+          type: string
+          description: person, file, modelsdev or vendor.
+        price:
+          $ref: "#/components/schemas/Price"
+        context_window:
+          type: integer
+        max_output:
+          type: integer
+        capabilities:
+          $ref: "#/components/schemas/Capabilities"
+        quantization:
+          type: string
+        status:
+          type: string
+        deprecated_at:
+          type: string
+          format: date
+        retires_at:
+          type: string
+          format: date
+        successor:
+          type: string
+          description: An identity.
+        source_url:
+          type: string
+        fetched_at:
+          type: string
+          format: date-time
+        first_seen_run:
+          type: integer
+          format: int64
+        last_seen_run:
+          type: integer
+          format: int64
+    CatalogFamily:
+      type: object
+      description: A catalog family and its members, oldest release first.
+      required: [id, lab, members]
+      properties:
+        id:
+          type: string
+          description: "`<lab>/<line>`."
+        lab:
+          type: string
+        members:
+          type: array
+          items:
+            $ref: "#/components/schemas/CatalogModel"
+    SourceState:
+      type: object
+      description: A source's fetch state.
+      required: [name, failures]
+      properties:
+        name:
+          type: string
+        etag:
+          type: string
+        last_modified:
+          type: string
+        last_run:
+          type: integer
+          format: int64
+        last_ok_run:
+          type: integer
+          format: int64
+        last_ok_at:
+          type: string
+          format: date-time
+        failures:
+          type: integer
+          description: Failed runs in a row.
+        last_error:
+          type: string
+    CatalogRun:
+      type: object
+      description: One fetch of one source.
+      required: [id, source, project, started_at, status]
+      properties:
+        id:
+          type: integer
+          format: int64
+        source:
+          type: string
+        project:
+          type: string
+          description: Empty for a server source.
+        started_at:
+          type: string
+          format: date-time
+        finished_at:
+          type: string
+          format: date-time
+        status:
+          type: string
+          enum:
+            - running
+            - ok
+            - failed
+            - guarded
+            - dry_run
+            - not_modified
+        payload_sha256:
+          type: string
+        counts:
+          type: object
+          description: |
+            models, offers, models_created, models_changed, offers_created,
+            offers_changed, missing, listings, matched, unmatched.
+          additionalProperties:
+            type: integer
+        error:
+          type: string
+    CatalogChange:
+      type: object
+      description: One field a run changed.
+      required: [run_id, subject, field, before, after]
+      properties:
+        run_id:
+          type: integer
+          format: int64
+        subject:
+          type: string
+          description: "`model:<identity>` or `offer:<provider>/<provider_model>`."
+        field:
+          type: string
+          description: A dotted path such as `price.input`; `*` for a row the run created.
+        before:
+          description: Any JSON value; null for a created row.
+        after:
+          description: Any JSON value.
+    CatalogDiff:
+      type: object
+      description: A set of catalog changes.
+      required: [changes]
+      properties:
+        changes:
+          type: array
+          items:
+            $ref: "#/components/schemas/CatalogChange"
+        missing:
+          type: array
+          description: Subjects the source's last good run had and this one lacks; kept, never deleted.
+          items:
+            type: string
+        conflicts:
+          type: array
+          description: Offers two sources link to two identities.
+          items:
+            $ref: "#/components/schemas/ReviewItem"
+    Listing:
+      type: object
+      description: One id a vendor of the project lists, and the identity it matched.
+      required: [project, vendor, vendor_model, model_id, first_seen, last_seen, missed]
+      properties:
+        project:
+          type: string
+        vendor:
+          type: string
+        vendor_model:
+          type: string
+        base_id:
+          type: string
+        model_id:
+          type: string
+          description: The identity; empty when unmatched.
+        matched_by:
+          type: string
+          description: person, offer or template.
+        facts:
+          type: object
+          description: The lister's lifecycle fields.
+        first_seen:
+          type: string
+          format: date-time
+        last_seen:
+          type: string
+          format: date-time
+        missed:
+          type: integer
+          description: Lists in a row that left it out.
+        gone_since:
+          type: string
+          format: date-time
+        gone_reason:
+          type: string
+          description: listing or ledger.
+    ReviewItem:
+      type: object
+      description: Something bobr would not decide alone. One open item per project, kind and subject.
+      required: [id, project, kind, subject, status, opened_at]
+      properties:
+        id:
+          type: integer
+          format: int64
+        project:
+          type: string
+          description: Empty for an item about shared catalog data.
+        kind:
+          type: string
+          enum:
+            - unmatched
+            - conflict
+            - tie
+            - hold
+            - probe
+            - guard
+        subject:
+          type: string
+        details:
+          type: object
+        status:
+          type: string
+          enum:
+            - open
+            - accepted
+            - rejected
+            - closed
+        opened_at:
+          type: string
+          format: date-time
+        resolved_at:
+          type: string
+          format: date-time
+        resolved_by:
+          type: string
+        reason:
+          type: string
+    Move:
+      type: object
+      description: One family switch.
+      required: [id, project, family, change_id, from_model, to_model, to_catalog, trigger, template_route, predicted, measured, measured_at, evals, status, created_at]
+      properties:
+        id:
+          type: integer
+          format: int64
+        project:
+          type: string
+        family:
+          type: string
+        change_id:
+          type: integer
+          format: int64
+          description: The family write's change.
+        from_model:
+          type: string
+        to_model:
+          type: string
+        to_catalog:
+          type: string
+          description: The identity moved to.
+        trigger:
+          type: string
+          enum:
+            - catalog
+            - person
+        template_route:
+          type: array
+          description: The old model's route.
+          items:
+            $ref: "#/components/schemas/Tier"
+        predicted:
+          $ref: "#/components/schemas/Estimate"
+        measured:
+          type: [object, "null"]
+          description: Null until the 7-day measure.
+        measured_at:
+          type: [string, "null"]
+          format: date-time
+        evals:
+          type: array
+          items:
+            $ref: "#/components/schemas/CompareResult"
+        status:
+          type: string
+          enum:
+            - moved
+            - reverted
+        created_at:
+          type: string
+          format: date-time
+    Notice:
+      type: object
+      description: One message to a person, with its delivery per channel. It never holds call text.
+      required: [id, project, type, subject, text, created_at, delivery]
+      properties:
+        id:
+          type: integer
+          format: int64
+        project:
+          type: string
+        type:
+          type: string
+          description: |
+            family.moved, family.reverted, family.waiting, family.held,
+            family.eval_reported, family.measured, price.changed, price.drift,
+            model.retiring, model.gone, catalog.guarded, catalog.stale or
+            review.opened in this release. A client must accept a value it
+            does not know.
+        subject:
+          type: string
+          description: "`<kind>:<name>`, such as `family:swift`."
+        text:
+          type: string
+        data:
+          type: object
+        created_at:
+          type: string
+          format: date-time
+        delivery:
+          type: string
+          description: off (no channel), pending, sent (every channel took it) or failed.
+          enum:
+            - "off"
+            - pending
+            - sent
+            - failed
+        deliveries:
+          type: object
+          additionalProperties:
+            $ref: "#/components/schemas/NoticeDelivery"
+        next_attempt_at:
+          type: string
+          format: date-time
+    NoticeDelivery:
+      type: object
+      description: A notice's delivery to one channel.
+      required: [state, attempts]
+      properties:
+        state:
+          type: string
+          enum:
+            - pending
+            - sent
+            - failed
+        attempts:
+          type: integer
+        last_error:
+          type: string
+        sent_at:
+          type: string
+          format: date-time
+    MoveMessage:
+      type: object
+      description: Everything the family.moved text shows; that notice's data.
+      required: [move_id, family, from, to, identity, trigger, served_by, prices, predicted, moved]
+      properties:
+        move_id:
+          type: integer
+          format: int64
+        family:
+          type: string
+        from:
+          type: string
+        to:
+          type: string
+        identity:
+          type: string
+        released:
+          type: string
+          format: date
+        trigger:
+          type: string
+          enum:
+            - catalog
+            - person
+        served_by:
+          type: array
+          items:
+            $ref: "#/components/schemas/VendorSince"
+        not_yet:
+          type: array
+          items:
+            type: string
+        prices:
+          type: array
+          items:
+            $ref: "#/components/schemas/PriceLine"
+        predicted:
+          $ref: "#/components/schemas/Estimate"
+        moved:
+          type: array
+          description: The operations that follow the family.
+          items:
+            type: string
+        pinned:
+          type: object
+          description: An operation to the family model it names.
+          additionalProperties:
+            type: string
+        evals:
+          type: array
+          items:
+            type: string
+    VendorSince:
+      type: object
+      description: A vendor and the time it first listed a model.
+      required: [vendor, since]
+      properties:
+        vendor:
+          type: string
+        since:
+          type: string
+          format: date-time
+    PriceLine:
+      type: object
+      description: One vendor's old and new price in a move.
+      required: [vendor, old, new]
+      properties:
+        vendor:
+          type: string
+        old:
+          $ref: "#/components/schemas/Price"
+        new:
+          $ref: "#/components/schemas/Price"
+        unknown:
+          type: boolean
+          description: The new price is carried from the old model, not known.
+    Estimate:
+      type: object
+      description: The expected monthly change of moving calls from one model to another, from the ledger.
+      required: [from, to, delta_monthly_usd, delta_percent, old_monthly_usd, new_monthly_usd, calls, days, operations, tenant_calls]
+      properties:
+        from:
+          type: string
+        to:
+          type: string
+        delta_monthly_usd:
+          type: [number, "null"]
+          description: Null when unknown.
+        delta_percent:
+          type: [number, "null"]
+          description: Null when unknown or the old cost is 0.
+        old_monthly_usd:
+          type: number
+        new_monthly_usd:
+          type: number
+        calls:
+          type: integer
+          format: int64
+          description: Operator-paid calls in the window.
+        days:
+          type: integer
+          description: The window, 1 to 30.
+        operations:
+          type: integer
+        tenant_calls:
+          type: integer
+          format: int64
+          description: Calls on a tenant's own key, left out.
+        basis:
+          type: string
+        unknown:
+          type: string
+          description: Why the change is unknown.
+        notes:
+          type: array
+          items:
+            type: string
+    FamilyStatus:
+      type: object
+      description: Where a family stands.
+      required: [name, catalog_family, follow, current, newest_served, waiting, skipped]
+      properties:
+        name:
+          type: string
+        catalog_family:
+          type: string
+        follow:
+          type: string
+        current:
+          type: string
+        newest_served:
+          type: string
+          description: The identity of the newest member a route vendor serves; empty when none.
+        waiting:
+          description: Null when nothing waits.
+          anyOf:
+            - $ref: "#/components/schemas/FamilyWait"
+            - type: "null"
+        skipped:
+          type: array
+          description: Identities the family moved to before, which it never moves to by itself.
+          items:
+            type: string
+    FamilyWait:
+      type: object
+      description: A newer member the family does not move to yet, and why.
+      required: [model, reason]
+      properties:
+        model:
+          type: string
+          description: An identity.
+        reason:
+          type: string
+    CompareResult:
+      type: object
+      description: A comparison's state, and its scores once it is done.
+      required: [id, operation, cases, cap_usd, done, from, to, spend_usd]
+      properties:
+        id:
+          type: string
+        operation:
+          type: string
+        cases:
+          type: integer
+        cap_usd:
+          type: number
+        done:
+          type: boolean
+        error:
+          type: string
+        from:
+          $ref: "#/components/schemas/CompareSide"
+        to:
+          $ref: "#/components/schemas/CompareSide"
+        spend_usd:
+          type: number
+        gate:
+          type: string
+          description: The evals gate's answer, when it gave one.
+    CompareSide:
+      type: object
+      description: One model's result in a comparison.
+      required: [model, score, score_low, score_high, cost_per_call_usd, p50_latency_ms]
+      properties:
+        model:
+          type: string
+        score:
+          type: number
+        score_low:
+          type: number
+        score_high:
+          type: number
+        cost_per_call_usd:
+          type: number
+        p50_latency_ms:
+          type: integer
+          format: int64
+    CatalogModelList:
+      type: object
+      required: [models, next_cursor]
+      properties:
+        models:
+          type: array
+          items:
+            $ref: "#/components/schemas/CatalogModel"
+        next_cursor:
+          type: string
+          description: Empty on the last page.
+    CatalogModelDetail:
+      type: object
+      required: [model, offers, members, registry_models]
+      properties:
+        model:
+          $ref: "#/components/schemas/CatalogModel"
+        offers:
+          type: array
+          items:
+            $ref: "#/components/schemas/Offer"
+        members:
+          type: array
+          description: Its family's members, oldest release first; empty with no family.
+          items:
+            $ref: "#/components/schemas/CatalogModel"
+        registry_models:
+          type: array
+          description: The project's models whose `catalog` is this identity.
+          items:
+            type: string
+    CatalogSourceInfo:
+      type: object
+      description: One source, its settings and its fetch state.
+      required: [name, kind, location, enabled, every_seconds, built_in, version, state, skipped]
+      properties:
+        name:
+          type: string
+        kind:
+          type: string
+        location:
+          type: string
+        enabled:
+          type: boolean
+        every_seconds:
+          type: integer
+        built_in:
+          type: boolean
+        version:
+          type: integer
+          format: int64
+          description: The catalog_source object's version; 0 with no object.
+        state:
+          $ref: "#/components/schemas/SourceState"
+        skipped:
+          type: string
+          description: Empty when it runs; else `offline`, `disabled`, or another reason it does not.
+    CatalogSourceList:
+      type: object
+      required: [sources]
+      properties:
+        sources:
+          type: array
+          items:
+            $ref: "#/components/schemas/CatalogSourceInfo"
+    CatalogSourcePatch:
+      type: object
+      description: The fields of a catalog_source object to set; every one is optional.
+      additionalProperties: false
+      properties:
+        kind:
+          type: string
+        location:
+          type: string
+        enabled:
+          type: boolean
+        every_seconds:
+          type: integer
+    CatalogSyncResult:
+      type: object
+      required: [runs, moves, notices, running]
+      properties:
+        runs:
+          type: array
+          items:
+            $ref: "#/components/schemas/CatalogRun"
+        moves:
+          type: array
+          items:
+            $ref: "#/components/schemas/Move"
+        notices:
+          type: array
+          items:
+            $ref: "#/components/schemas/Notice"
+        running:
+          type: array
+          description: Sources another process was running.
+          items:
+            type: string
+    CatalogRunList:
+      type: object
+      required: [runs, next_cursor]
+      properties:
+        runs:
+          type: array
+          items:
+            $ref: "#/components/schemas/CatalogRun"
+        next_cursor:
+          type: string
+          description: Empty on the last page.
+    CatalogRunDetail:
+      type: object
+      required: [run, diff]
+      properties:
+        run:
+          $ref: "#/components/schemas/CatalogRun"
+        diff:
+          $ref: "#/components/schemas/CatalogDiff"
+    ListingList:
+      type: object
+      required: [listings]
+      properties:
+        listings:
+          type: array
+          items:
+            $ref: "#/components/schemas/Listing"
+    ReviewList:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/ReviewItem"
+    ReviewAccept:
+      type: object
+      additionalProperties: false
+      properties:
+        identity:
+          type: string
+          description: The identity to link an unmatched id to, when the item's suggestion is not the one.
+    ReviewResult:
+      type: object
+      required: [item, change, run]
+      properties:
+        item:
+          $ref: "#/components/schemas/ReviewItem"
+        change:
+          description: The registry change accepting it made; null for none.
+          anyOf:
+            - $ref: "#/components/schemas/Change"
+            - type: "null"
+        run:
+          description: The run accepting it made; null for none.
+          anyOf:
+            - $ref: "#/components/schemas/CatalogRun"
+            - type: "null"
+    CatalogStatus:
+      type: object
+      required: [ready, models, offers, sources]
+      properties:
+        ready:
+          type: boolean
+        models:
+          type: integer
+        offers:
+          type: integer
+        sources:
+          type: array
+          items:
+            $ref: "#/components/schemas/CatalogSourceInfo"
+    RetiringList:
+      type: object
+      required: [models]
+      properties:
+        models:
+          type: array
+          items:
+            type: object
+            required: [model, catalog, retires_at, days_left, named_by, calls, spend_usd, successor]
+            properties:
+              model:
+                type: string
+              catalog:
+                type: string
+              retires_at:
+                type: string
+                format: date
+              days_left:
+                type: integer
+              named_by:
+                type: array
+                items:
+                  type: object
+                  required: [kind, name]
+                  properties:
+                    kind:
+                      type: string
+                    name:
+                      type: string
+              calls:
+                type: integer
+                format: int64
+              spend_usd:
+                type: number
+              successor:
+                anyOf:
+                  - type: object
+                    required: [identity, delta_monthly_usd]
+                    properties:
+                      identity:
+                        type: string
+                      delta_monthly_usd:
+                        type: [number, "null"]
+                  - type: "null"
+    DriftList:
+      type: object
+      required: [rows]
+      properties:
+        rows:
+          type: array
+          items:
+            type: object
+            required: [vendor, model, model_version, calls, reported_usd, list_usd, ratio]
+            properties:
+              vendor:
+                type: string
+              model:
+                type: string
+              model_version:
+                type: integer
+                format: int64
+              calls:
+                type: integer
+                format: int64
+              reported_usd:
+                type: number
+              list_usd:
+                type: number
+              ratio:
+                type: number
+        note:
+          type: string
+          description: Why there are no rows.
+    CatalogImport:
+      type: object
+      additionalProperties: false
+      properties:
+        name:
+          type: string
+          pattern: "^[a-z0-9][a-z0-9._-]{0,127}$"
+          description: The model object's name.
+        tiers:
+          type: array
+          description: The vendor names of each route tier, in order.
+          items:
+            type: array
+            items:
+              type: string
+    MoveList:
+      type: object
+      required: [moves]
+      properties:
+        moves:
+          type: array
+          description: Newest first.
+          items:
+            $ref: "#/components/schemas/Move"
+    FamilyMoveBody:
+      type: object
+      additionalProperties: false
+      required: [to]
+      properties:
+        to:
+          type: string
+          description: A model of the project, or a catalog identity.
+    FamilyMoveResult:
+      type: object
+      required: [move, change, notice, would_hold]
+      properties:
+        move:
+          $ref: "#/components/schemas/Move"
+        change:
+          $ref: "#/components/schemas/Change"
+        notice:
+          anyOf:
+            - $ref: "#/components/schemas/Notice"
+            - type: "null"
+        would_hold:
+          type: array
+          items:
+            type: string
+    NoticeList:
+      type: object
+      required: [notices, next_cursor]
+      properties:
+        notices:
+          type: array
+          description: Newest first.
+          items:
+            $ref: "#/components/schemas/Notice"
+        next_cursor:
+          type: string
+          description: Empty on the last page.

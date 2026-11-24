@@ -78,6 +78,30 @@ var routes = []struct{ method, path, role string }{
 	// ab:
 
 	// catalog:
+	{"POST", "/admin/v1/catalog/sync", "change"},
+	{"GET", "/admin/v1/catalog/sources", "read"},
+	{"PUT", "/admin/v1/catalog/sources/{name}", "admin"},
+	{"GET", "/admin/v1/catalog/models", "read"},
+	{"GET", "/admin/v1/catalog/models/{lab}/{model}", "read"},
+	{"GET", "/admin/v1/catalog/families/{lab}/{line}", "read"},
+	{"GET", "/admin/v1/catalog/listings", "read"},
+	{"GET", "/admin/v1/families/{name}/status", "read"},
+	{"GET", "/admin/v1/families/{name}/moves", "read"},
+	{"GET", "/admin/v1/catalog/estimate", "read"},
+	{"GET", "/admin/v1/notices", "read"},
+	{"GET", "/admin/v1/notices/{id}", "read"},
+	{"GET", "/admin/v1/catalog/review", "read"},
+	{"POST", "/admin/v1/catalog/review/{id}/accept", "admin"},
+	{"POST", "/admin/v1/catalog/review/{id}/reject", "change"},
+	{"GET", "/admin/v1/catalog/runs", "read"},
+	{"GET", "/admin/v1/catalog/status", "read"},
+	{"GET", "/admin/v1/catalog/runs/{id}", "read"},
+	{"GET", "/admin/v1/catalog/diff", "read"},
+	{"POST", "/admin/v1/families/{name}/move", "change"},
+	{"POST", "/admin/v1/families/{name}/revert", "change"},
+	{"GET", "/admin/v1/catalog/retiring", "read"},
+	{"GET", "/admin/v1/catalog/drift", "read"},
+	{"POST", "/admin/v1/catalog/models/{lab}/{model}/import", "change"},
 
 	// adapters:
 
@@ -122,6 +146,31 @@ var coreSchemas = map[string]any{
 	// ab:
 
 	// catalog:
+	"FamilySpec":        core.FamilySpec{},
+	"CatalogSourceSpec": core.CatalogSourceSpec{},
+	"VendorCatalog":     core.VendorCatalog{},
+	"IDTemplate":        core.IDTemplate{},
+	"CatalogSettings":   core.CatalogSettings{},
+	"CatalogModel":      core.CatalogModel{},
+	"Offer":             core.Offer{},
+	"CatalogFamily":     core.CatalogFamily{},
+	"SourceState":       core.SourceState{},
+	"CatalogRun":        core.CatalogRun{},
+	"CatalogChange":     core.CatalogChange{},
+	"CatalogDiff":       core.CatalogDiff{},
+	"Listing":           core.Listing{},
+	"ReviewItem":        core.ReviewItem{},
+	"Move":              core.Move{},
+	"Notice":            core.Notice{},
+	"NoticeDelivery":    core.NoticeDelivery{},
+	"MoveMessage":       core.MoveMessage{},
+	"VendorSince":       core.VendorSince{},
+	"PriceLine":         core.PriceLine{},
+	"Estimate":          core.Estimate{},
+	"FamilyStatus":      core.FamilyStatus{},
+	"FamilyWait":        core.FamilyWait{},
+	"CompareResult":     core.CompareResult{},
+	"CompareSide":       core.CompareSide{},
 
 	// adapters:
 	"Dialect": core.Dialect{}, "UnitRule": core.UnitRule{}, "Mapping": core.Mapping{}, "Sample": core.Sample{},
@@ -399,8 +448,9 @@ func TestOpenAPIDryRun(t *testing.T) {
 		}
 	}
 	// Object put, patch, delete and revert, change revert, apply, key create and revoke, secret put and delete.
-	if audited != 10 {
-		t.Errorf("%d routes take %s, want 10", audited, core.HeaderReason)
+	// The catalog's: sync, the source write, import, review accept and reject, family move and revert.
+	if audited != 17 {
+		t.Errorf("%d routes take %s, want 17", audited, core.HeaderReason)
 	}
 	for _, key := range []string{"POST /admin/v1/projects", "POST /v1/ledger/calls", "POST /admin/v1/ledger/import"} {
 		method, path, _ := strings.Cut(key, " ")

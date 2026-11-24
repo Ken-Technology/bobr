@@ -28,7 +28,7 @@ var (
 	yes   = true
 	id42  = int64(42)
 	raw   = json.RawMessage(`{"a":1}`)
-	price = Price{Input: 1, CacheRead: 0.1, CacheWrite: 1.25, CacheWriteLong: 2, Reasoning: 4, Output: 4, PerUnit: 0.5, UnitKind: "second", SourceURL: "https://example.com/p", AsOf: "2026-11-01",
+	price = Price{Input: 1, CacheRead: 0.1, CacheWrite: 1.25, CacheWriteLong: 2, Reasoning: 4, Output: 4, PerUnit: 0.5, UnitKind: "second", SourceURL: "https://example.com/p", AsOf: "2026-11-01", Source: "catalog",
 		AudioInput: 3, ImageInput: 2.5, AudioOutput: 8, ImageOutput: 30, UnitName: "credits", UnitRules: []UnitRule{unitRule}}
 	usage = Usage{InputTokens: 1, CacheReadTokens: 2, CacheWriteTokens: 3, CacheWriteLongTokens: 7, ReasoningTokens: 4, OutputTokens: 5, Units: 6, UnitKind: "second", VendorCostUSD: f(0.01), Raw: raw,
 		AudioInputTokens: 8, ImageInputTokens: 9, AudioOutputTokens: 10, ImageOutputTokens: 11, UnitsCounted: true, Facts: map[string]string{FactVoice: "alto"}}
@@ -40,13 +40,16 @@ var (
 	sett     = Settings{Model: "m1", Vendors: []string{"v1"}, Thinking: ThinkingLow, MaxTokens: 100, Temperature: f(0.5), Prompt: &PromptRef{Name: "p", Label: "prod"}, Cache: &CachePolicy{Response: true, TTLSeconds: 60}, Capture: &yes}
 	rv       = RouteVendor{Vendor: "v1", VendorModel: "vm1", Weight: 2, Limits: Limits{Concurrency: 1, RPM: 2, TPM: 3}, On: map[ErrorKind]Action{ErrTimeout: ActionRetry}, ServiceTier: "flex", Lane: LaneBatch, Price: &price, Capabilities: &Capabilities{ThinkingLevels: []ThinkingLevel{ThinkingHigh}}, TimeoutMS: 30000,
 		Dialect: &dialect, Via: TypeChat}
-	model = ModelSpec{Family: "fam", Catalog: "lab/m1", Types: []OperationType{TypeChat}, Capabilities: Capabilities{ThinkingLevels: []ThinkingLevel{ThinkingLow}, Tools: true, JSONSchema: true, Streaming: true, PromptCache: true, MaxOutputTokens: 8192,
+	model = ModelSpec{Family: "fam", Catalog: "lab/m1", Types: []OperationType{TypeChat}, Capabilities: Capabilities{ThinkingLevels: []ThinkingLevel{ThinkingLow}, Tools: true, JSONSchema: true, Streaming: true, PromptCache: true, MaxOutputTokens: 8192, ContextWindow: 128000,
 		ThinkingBudgets: map[ThinkingLevel]int{ThinkingLow: 1024}}, Price: price, Route: []Tier{{Vendors: []RouteVendor{rv}}}}
-	dialect  = Dialect{Thinking: DialectEnableThinking, StreamUsage: DialectAlways, CostField: DialectOpenRouter}
-	unitRule = UnitRule{When: map[string]string{FactSize: "1024x1024"}, PerUnit: 0.04}
-	mapping  = Mapping{Method: "POST", Path: "/v1/classify", Request: "{'input': req.input}", Response: "{'text': resp.body.text}", Usage: "{'units': 1.0}", Error: "'bad_request'"}
-	sample   = Sample{Type: TypeChat, Request: raw, Status: 200, Headers: map[string]string{"x-request-id": "r1"}, Response: raw}
-	reqVal   = Request{System: []ContentPart{part}, Messages: []Message{{Role: RoleUser, Content: []ContentPart{part}}}, Tools: []Tool{{Name: "lookup"}}, ToolChoice: &ToolChoice{Mode: "auto"}, ResponseFormat: &ResponseFormat{Type: "text"}, MaxTokens: 10, Temperature: f(0.2), TopP: f(0.9), Stop: []string{"\n"}, Thinking: ThinkingHigh, Stream: true, PromptCacheKey: "k", SessionID: "s", Format: "native", Extra: map[string]json.RawMessage{"x": raw}}
+	vcat        = VendorCatalog{Provider: "demo-a", List: "off", Prices: "manual", Templates: []IDTemplate{tmpl}, Map: map[string]string{"Swift-2": "acme/swift-2"}}
+	tmpl        = IDTemplate{Labs: []string{"acme"}, Template: "acme-{model}"}
+	catSettings = CatalogSettings{Probe: &yes, Notify: []string{"ops"}, EvalMonthlyCapUSD: 250}
+	dialect     = Dialect{Thinking: DialectEnableThinking, StreamUsage: DialectAlways, CostField: DialectOpenRouter}
+	unitRule    = UnitRule{When: map[string]string{FactSize: "1024x1024"}, PerUnit: 0.04}
+	mapping     = Mapping{Method: "POST", Path: "/v1/classify", Request: "{'input': req.input}", Response: "{'text': resp.body.text}", Usage: "{'units': 1.0}", Error: "'bad_request'"}
+	sample      = Sample{Type: TypeChat, Request: raw, Status: 200, Headers: map[string]string{"x-request-id": "r1"}, Response: raw}
+	reqVal      = Request{System: []ContentPart{part}, Messages: []Message{{Role: RoleUser, Content: []ContentPart{part}}}, Tools: []Tool{{Name: "lookup"}}, ToolChoice: &ToolChoice{Mode: "auto"}, ResponseFormat: &ResponseFormat{Type: "text"}, MaxTokens: 10, Temperature: f(0.2), TopP: f(0.9), Stop: []string{"\n"}, Thinking: ThinkingHigh, Stream: true, PromptCacheKey: "k", SessionID: "s", Format: "native", Extra: map[string]json.RawMessage{"x": raw}}
 )
 
 type contractCase struct {
@@ -66,16 +69,16 @@ var contractCases = []contractCase{
 		keys:   "id project kind name version before after reason actor actor_kind on_behalf_of revert_of created_at",
 		always: "id project kind name version reason actor actor_kind created_at"},
 	{name: "VendorSpec",
-		value: VendorSpec{Adapter: "openai", BaseURL: "https://example.com/v1", KeyRef: "k", KeyHeader: "api-key", Headers: map[string]string{"h": "v"}, MaxTokensField: "max_completion_tokens",
+		value: VendorSpec{Adapter: "openai", BaseURL: "https://example.com/v1", KeyRef: "k", KeyHeader: "api-key", Headers: map[string]string{"h": "v"}, MaxTokensField: "max_completion_tokens", Catalog: &vcat,
 			Auth: AuthSigV4, Region: "us-east-1", Service: "bedrock", Platform: "vertex", Project: "p1", Query: map[string]string{"api-version": "1"},
 			Dialect: &dialect, Mapping: map[OperationType]Mapping{TypeChat: mapping}, Samples: []Sample{sample}},
-		keys:   "adapter base_url key_ref key_header headers max_tokens_field auth region service platform project query dialect mapping samples",
+		keys:   "adapter base_url key_ref key_header headers max_tokens_field catalog auth region service platform project query dialect mapping samples",
 		always: "adapter base_url"},
 	{name: "Price", value: price,
-		keys:   "input cache_read cache_write cache_write_long reasoning output audio_input image_input audio_output image_output per_unit unit_kind unit_name unit_rules source_url as_of",
+		keys:   "input cache_read cache_write cache_write_long reasoning output audio_input image_input audio_output image_output per_unit unit_kind unit_name unit_rules source_url as_of source",
 		always: ""},
 	{name: "Capabilities", value: model.Capabilities,
-		keys:   "thinking_levels tools json_schema streaming prompt_cache max_output_tokens thinking_budgets",
+		keys:   "thinking_levels tools json_schema streaming prompt_cache max_output_tokens context_window thinking_budgets",
 		always: ""},
 	{name: "Limits", value: rv.Limits, keys: "concurrency rpm tpm", always: ""},
 	{name: "RouteVendor", value: rv,
@@ -102,8 +105,8 @@ var contractCases = []contractCase{
 		always: ""},
 	{name: "SettingsSpec",
 		value: SettingsSpec{Defaults: sett, ChangeWebhookURL: "https://example.com/hook", WebhookSecretRef: "hook.key",
-			CaptureDays: 7, Members: map[string]Role4Key{"@example.com": RoleRead}, VerdictDays: 60},
-		keys:   "defaults change_webhook_url webhook_secret_ref capture_days members verdict_days",
+			CaptureDays: 7, Members: map[string]Role4Key{"@example.com": RoleRead}, Catalog: catSettings, VerdictDays: 60},
+		keys:   "defaults change_webhook_url webhook_secret_ref capture_days members catalog verdict_days",
 		always: ""},
 	{name: "CacheHint", value: CacheHint{TTLSeconds: 300}, keys: "ttl_seconds", always: ""},
 	{name: "ContentPart", value: part,
@@ -197,6 +200,89 @@ var contractCases = []contractCase{
 		keys:   "kind title text severity at link data",
 		always: "kind title text severity at"},
 
+	// catalog: the model catalog's types.
+	{name: "FamilySpec",
+		value:  FamilySpec{CatalogFamily: "acme/swift", Current: "swift-2", Follow: "latest", Locked: true},
+		keys:   "catalog_family current follow locked",
+		always: "catalog_family current"},
+	{name: "CatalogSourceSpec",
+		value:  CatalogSourceSpec{Kind: "file", Location: "demo.yaml", Enabled: &yes, EverySeconds: 3600},
+		keys:   "kind location enabled every_seconds",
+		always: "kind"},
+	{name: "VendorCatalog", value: vcat, keys: "provider list prices templates map", always: ""},
+	{name: "IDTemplate", value: tmpl, keys: "labs template", always: "labs template"},
+	{name: "CatalogSettings", value: catSettings, keys: "probe notify eval_monthly_cap_usd", always: ""},
+	{name: "CatalogModel", value: catModel,
+		keys: "id lab name family release_date knowledge_cutoff status open_weights input_modalities output_modalities " +
+			"context_window max_input max_output facts source first_seen_run last_seen_run updated_run",
+		always: "id lab name status source"},
+	{name: "Offer", value: offer,
+		keys: "provider provider_model model_id linked_by price context_window max_output capabilities quantization status " +
+			"deprecated_at retires_at successor source_url fetched_at first_seen_run last_seen_run",
+		always: "provider provider_model model_id fetched_at"},
+	{name: "CatalogFamily",
+		value:  CatalogFamily{ID: "acme/swift", Lab: "acme", Members: []CatalogModel{catModel}},
+		keys:   "id lab members",
+		always: "id lab members"},
+	{name: "SourceState",
+		value:  SourceState{Name: "demo", ETag: `"e1"`, LastModified: "Mon, 02 Jan 2026 03:04:05 GMT", LastRun: 4, LastOKRun: 3, LastOKAt: t0, Failures: 1, LastError: "timeout"},
+		keys:   "name etag last_modified last_run last_ok_run last_ok_at failures last_error",
+		always: "name failures"},
+	{name: "CatalogRun", value: catRun,
+		keys:   "id source project started_at finished_at status payload_sha256 counts error",
+		always: "id source project started_at status"},
+	{name: "CatalogChange", value: catChange, keys: "run_id subject field before after", always: "run_id subject field before after"},
+	{name: "CatalogDiff",
+		value:  CatalogDiff{Changes: []CatalogChange{catChange}, Missing: []string{"offer:demo-a/swift-1"}, Conflicts: []ReviewItem{review}},
+		keys:   "changes missing conflicts",
+		always: "changes"},
+	{name: "Listing",
+		value: Listing{Project: "p", Vendor: "v1", VendorModel: "swift-2-0601", BaseID: "swift-2", ModelID: "acme/swift-2", MatchedBy: "offer",
+			Facts: raw, FirstSeen: t0, LastSeen: t1, Missed: 1, GoneSince: t1, GoneReason: "listing"},
+		keys:   "project vendor vendor_model base_id model_id matched_by facts first_seen last_seen missed gone_since gone_reason",
+		always: "project vendor vendor_model model_id first_seen last_seen missed"},
+	{name: "ReviewItem", value: review,
+		keys:   "id project kind subject details status opened_at resolved_at resolved_by reason",
+		always: "id project kind subject status opened_at"},
+	{name: "Move",
+		value: Move{ID: 1, Project: "p", Family: "swift", ChangeID: 9, FromModel: "swift-2", ToModel: "swift-3", ToCatalog: "acme/swift-3",
+			Trigger: "catalog", TemplateRoute: []Tier{{Vendors: []RouteVendor{rv}}}, Predicted: estimate, Measured: raw, MeasuredAt: &t1,
+			Evals: []CompareResult{compare}, Status: "moved", CreatedAt: t0},
+		keys: "id project family change_id from_model to_model to_catalog trigger template_route predicted measured measured_at " +
+			"evals status created_at",
+		always: "id project family change_id from_model to_model to_catalog trigger template_route predicted measured measured_at " +
+			"evals status created_at"},
+	{name: "Notice",
+		value: Notice{ID: 1, Project: "p", Type: "family.moved", Subject: "family:swift", Text: "swift moved", Data: raw, CreatedAt: t0,
+			Delivery: "pending", Deliveries: map[string]NoticeDelivery{"ops": delivery}, NextAttemptAt: t1},
+		keys:   "id project type subject text data created_at delivery deliveries next_attempt_at",
+		always: "id project type subject text created_at delivery"},
+	{name: "NoticeDelivery", value: delivery, keys: "state attempts last_error sent_at", always: "state attempts"},
+	{name: "MoveMessage",
+		value: MoveMessage{MoveID: 1, Family: "swift", From: "swift-2", To: "swift-3", Identity: "acme/swift-3", Released: "2026-11-20",
+			Trigger: "catalog", ServedBy: []VendorSince{since}, NotYet: []string{"v2"}, Prices: []PriceLine{priceLine}, Predicted: estimate,
+			Moved: []string{"support.reply"}, Pinned: map[string]string{"support.draft": "swift-2"}, Evals: []string{"support.reply: started"}},
+		keys:   "move_id family from to identity released trigger served_by not_yet prices predicted moved pinned evals",
+		always: "move_id family from to identity trigger served_by prices predicted moved"},
+	{name: "VendorSince", value: since, keys: "vendor since", always: "vendor since"},
+	{name: "PriceLine", value: priceLine, keys: "vendor old new unknown", always: "vendor old new"},
+	{name: "Estimate", value: estimate,
+		keys: "from to delta_monthly_usd delta_percent old_monthly_usd new_monthly_usd calls days operations tenant_calls " +
+			"basis unknown notes",
+		always: "from to delta_monthly_usd delta_percent old_monthly_usd new_monthly_usd calls days operations tenant_calls"},
+	{name: "FamilyStatus",
+		value: FamilyStatus{Name: "swift", CatalogFamily: "acme/swift", Follow: "latest", Current: "swift-2", NewestServed: "acme/swift-3",
+			Waiting: &FamilyWait{Model: "acme/swift-4", Reason: "no route vendor serves it yet"}, Skipped: []string{"acme/swift-1"}},
+		keys:   "name catalog_family follow current newest_served waiting skipped",
+		always: "name catalog_family follow current newest_served waiting skipped"},
+	{name: "FamilyWait", value: FamilyWait{Model: "acme/swift-4", Reason: "preview"}, keys: "model reason", always: "model reason"},
+	{name: "CompareResult", value: compare,
+		keys:   "id operation cases cap_usd done error from to spend_usd gate",
+		always: "id operation cases cap_usd done from to spend_usd"},
+	{name: "CompareSide", value: compare.From,
+		keys:   "model score score_low score_high cost_per_call_usd p50_latency_ms",
+		always: "model score score_low score_high cost_per_call_usd p50_latency_ms"},
+
 	// adapters:
 	{name: "Dialect", value: dialect, keys: "thinking stream_usage cost_field", always: ""},
 	{name: "UnitRule", value: unitRule, keys: "when per_unit", always: "when per_unit"},
@@ -215,6 +301,31 @@ var contractCases = []contractCase{
 			"abstained probability_source created_at expires_at",
 		always: "call_id project operation vendor vendor_model item_id question_id kind abstained probability_source created_at expires_at"},
 }
+
+// Values of the catalog's types the contract cases share.
+var (
+	catModel = CatalogModel{ID: "acme/swift-3", Lab: "acme", Name: "swift-3", Family: "acme/swift", ReleaseDate: "2026-11-20",
+		KnowledgeCutoff: "2026-06", Status: "ga", OpenWeights: true, InputModalities: []string{"text"}, OutputModalities: []string{"text"},
+		ContextWindow: 128000, MaxInput: 120000, MaxOutput: 8192, Facts: raw, Source: "file", FirstSeenRun: 1, LastSeenRun: 2, UpdatedRun: 2}
+	offer = Offer{Provider: "demo-a", ProviderModel: "swift-3", ModelID: "acme/swift-3", LinkedBy: "file", Price: price,
+		ContextWindow: 128000, MaxOutput: 8192, Capabilities: model.Capabilities, Quantization: "fp8", Status: "ga",
+		DeprecatedAt: "2026-12-01", RetiresAt: "2027-01-01", Successor: "acme/swift-4", SourceURL: "https://example.com/acme/catalog",
+		FetchedAt: t0, FirstSeenRun: 1, LastSeenRun: 2}
+	catRun = CatalogRun{ID: 41, Source: "demo", Project: "p", StartedAt: t0, FinishedAt: t1, Status: "ok", PayloadSHA256: "ab",
+		Counts: map[string]int{"models": 2}, Error: "x"}
+	catChange = CatalogChange{RunID: 41, Subject: "offer:demo-a/swift-3", Field: "price.input", Before: json.RawMessage(`3`), After: json.RawMessage(`2.4`)}
+	review    = ReviewItem{ID: 1, Project: "p", Kind: "unmatched", Subject: "vendor:v1/swift-x", Details: raw, Status: "accepted",
+		OpenedAt: t0, ResolvedAt: t1, ResolvedBy: "ana@example.com", Reason: "r"}
+	estimate = Estimate{From: "swift-2", To: "swift-3", DeltaMonthlyUSD: f(12.5), DeltaPercent: f(25), OldMonthlyUSD: 50, NewMonthlyUSD: 62.5,
+		Calls: 20, Days: 1, Operations: 1, TenantCalls: 3, Basis: "20 calls over 1 day on 1 operation", Unknown: "u", Notes: []string{"n"}}
+	compare = CompareResult{ID: "run-1", Operation: "support.reply", Cases: 10, CapUSD: 5, Done: true, Error: "e",
+		From:     CompareSide{Model: "swift-2", Score: 0.8, ScoreLow: 0.7, ScoreHigh: 0.9, CostPerCallUSD: 0.01, P50LatencyMS: 900},
+		To:       CompareSide{Model: "swift-3", Score: 0.85, ScoreLow: 0.75, ScoreHigh: 0.95, CostPerCallUSD: 0.012, P50LatencyMS: 800},
+		SpendUSD: 0.3, Gate: "pass"}
+	delivery  = NoticeDelivery{State: "failed", Attempts: 3, LastError: "x", SentAt: t1}
+	since     = VendorSince{Vendor: "v1", Since: t0}
+	priceLine = PriceLine{Vendor: "v1", Old: price, New: price, Unknown: true}
+)
 
 func TestJSONContract(t *testing.T) {
 	for _, tc := range contractCases {
@@ -317,6 +428,9 @@ func TestSpecsHaveNoEmptyBlocks(t *testing.T) {
 	zero := map[Kind]any{
 		KindVendor: VendorSpec{}, KindModel: ModelSpec{}, KindGroup: GroupSpec{},
 		KindOperation: OperationSpec{}, KindOverride: OverrideSpec{}, KindSettings: SettingsSpec{},
+
+		// catalog: family, catalog_source
+		KindFamily: FamilySpec{}, KindCatalogSource: CatalogSourceSpec{},
 	}
 	small := map[Kind]string{
 		KindVendor:    `{"adapter":"openai","base_url":"https://api.example.com/v1"}`,
@@ -325,6 +439,10 @@ func TestSpecsHaveNoEmptyBlocks(t *testing.T) {
 		KindOperation: `{"group":"g1","type":"chat","settings":{},"variants":[{"name":"a","weight":1,"settings":{}}]}`,
 		KindOverride:  `{"tenant":"t1","group":"g1","settings":{"max_tokens":5}}`,
 		KindSettings:  `{"defaults":{},"capture_days":7}`,
+
+		// catalog: family, catalog_source
+		KindFamily:        `{"catalog_family":"acme/swift","current":"m1"}`,
+		KindCatalogSource: `{"kind":"file","location":"demo.yaml"}`,
 	}
 	for _, kind := range AllKinds {
 		z, ok := zero[kind]
