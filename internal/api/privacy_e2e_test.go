@@ -189,6 +189,22 @@ func TestPrivacyRequestFieldsOnlyWhenNeeded(t *testing.T) {
 			t.Fatalf("fake-h %v: headers %v", c.header, last.Header)
 		}
 	}
+	// A vendor whose key goes in its own header: a request header of that name never replaces the key.
+	k := fakevendor.Start(t)
+	k.Key = "op-k"
+	s.srv.MustCLI(t, "vendor", "add", "fake-k", "--adapter", "openai", "--base-url", k.URL+"/v1", "--key-header", "api-key")
+	s.srv.MustCLI(t, "vendor", "key", "set", "fake-k", "--value", "op-k")
+	s.srv.MustCLI(t, "set", "vendor", "fake-k", "--patch",
+		`{"privacy":{"zdr":"request","request":{"headers":{"api-key":"not-the-key","X-Privacy-Mode":"zdr"}}}}`, "--reason", "test")
+	s.srv.MustCLI(t, "model", "add", "konly-1", "--tier", "fake-k")
+	s.srv.MustCLI(t, "op", "add", "support.konly", "--group", "support", "--model", "konly-1")
+	resp, body = s.call(t, "support.konly", "t1", core.HeaderPrivacy, "zdr")
+	if resp.StatusCode != http.StatusOK || resp.Header.Get(core.HeaderVendor) != "fake-k" {
+		t.Fatalf("fake-k zdr: %d %s", resp.StatusCode, body)
+	}
+	if reqs := k.Requests(); len(reqs) != 1 || reqs[0].Header.Get("api-key") != "op-k" || reqs[0].Header.Get("X-Privacy-Mode") != "zdr" {
+		t.Fatalf("fake-k got %+v, want one request with the key op-k in api-key", reqs)
+	}
 
 	// resolve shows the request fields only with a requirement.
 	stdout := s.srv.MustCLI(t, "resolve", "--op", "support.mixed", "--json")
@@ -298,6 +314,18 @@ func TestPrivacyNativeBody(t *testing.T) {
 	resp, body = native(`{"regions":["EU"]}`)
 	if resp.StatusCode != http.StatusBadRequest || at(decode(t, body), "error", "code") != "invalid" {
 		t.Fatalf("region EU: %d %s", resp.StatusCode, body)
+	}
+	// A comma inside a body label never becomes more header items: not another allowed region, not zdr.
+	seenA, seenZ := len(s.a.Requests()), len(s.z.Requests())
+	for _, privacy := range []string{`{"regions":["eu,region=us"]}`, `{"regions":["eu,zdr"]}`} {
+		resp, body = native(privacy)
+		if resp.StatusCode != http.StatusBadRequest || at(decode(t, body), "error", "code") != "invalid" ||
+			!strings.Contains(string(body), "privacy.regions") || resp.Header.Get(core.HeaderPrivacy) != "" {
+			t.Fatalf("privacy %s: %d %v %s", privacy, resp.StatusCode, resp.Header, body)
+		}
+	}
+	if len(s.a.Requests()) != seenA || len(s.z.Requests()) != seenZ {
+		t.Fatal("a vendor got a request for a body region holding a comma")
 	}
 }
 

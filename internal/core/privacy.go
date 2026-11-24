@@ -64,12 +64,12 @@ func ParsePrivacy(s string) (*PrivacyNeed, error) {
 	if strings.TrimSpace(s) == "" {
 		return nil, nil
 	}
-	items := strings.Split(s, ",")
-	if len(items) > MaxPrivacyItems {
-		return nil, Errorf(ErrInvalid, "%s: %d items; at most %d", HeaderPrivacy, len(items), MaxPrivacyItems)
+	// Count before splitting, so a long header with many commas is refused without building its items.
+	if items := strings.Count(s, ",") + 1; items > MaxPrivacyItems {
+		return nil, Errorf(ErrInvalid, "%s: %d items; at most %d", HeaderPrivacy, items, MaxPrivacyItems)
 	}
 	n := &PrivacyNeed{}
-	for _, item := range items {
+	for item := range strings.SplitSeq(s, ",") {
 		item = strings.TrimSpace(item)
 		label, isRegion := strings.CutPrefix(item, "region=")
 		switch {
@@ -249,6 +249,19 @@ func reservedRequestHeader(name string) bool {
 	return strings.HasPrefix(strings.ToLower(name), "x-bobr-")
 }
 
+// ValidatePrivacyNeed checks a requirement given as JSON, such as the native body's privacy, the way settings
+// check theirs, each problem under "privacy". The error wraps ErrInvalid.
+func ValidatePrivacyNeed(n *PrivacyNeed) error {
+	var p problems
+	if n != nil {
+		validatePrivacyNeed(&p, "privacy", n)
+	}
+	if len(p) > 0 {
+		return Errorf(ErrInvalid, "%s", strings.Join(p, "; "))
+	}
+	return nil
+}
+
 // validateRegions checks a list of region labels: at most MaxPrivacyRegions, each a label and not none.
 func validateRegions(p *problems, field string, regions []string) {
 	if len(regions) > MaxPrivacyRegions {
@@ -258,8 +271,10 @@ func validateRegions(p *problems, field string, regions []string) {
 		switch {
 		case !validRegion(r):
 			p.add(field, "%q is not a region: lowercase a-z, 0-9 and single dashes, at most %d bytes", cutBytes(r, 64), maxRegionLabel)
-		case r == regionNone:
-			p.add(field, "none is not a region: it is what two requirements with no region in common narrow to")
+		case r == regionNone || strings.HasPrefix(r, regionNone+"-"):
+			// none-1 would match the requirement none by the prefix rule, so it is refused too.
+			p.add(field, "%s is not a region: none is what two requirements with no region in common narrow to, "+
+				"and no label may start with none-", r)
 		}
 	}
 }

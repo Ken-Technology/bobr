@@ -111,7 +111,12 @@ func (a *API) nativeCall(w http.ResponseWriter, r *http.Request) {
 	in.Variant, in.Run = cmp.Or(bv, in.Variant), cmp.Or(br, in.Run)
 	if !body.Privacy.Empty() {
 		// tenancy: the body's requirement, in the header's form; the pipeline checks it as it checks the header. A bad
-		// header stays, so the pipeline refuses it.
+		// header stays, so the pipeline refuses it. The labels are checked first: a comma inside one would turn into
+		// more items in the header form, such as another allowed region.
+		if err := core.ValidatePrivacyNeed(body.Privacy); err != nil {
+			bad(http.StatusBadRequest, "invalid", err.Error())
+			return
+		}
 		want := body.Privacy.String()
 		if in.Privacy != "" {
 			if hn, err := core.ParsePrivacy(in.Privacy); err == nil && hn.String() != want {

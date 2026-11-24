@@ -211,6 +211,7 @@ func TestValidateVendorPrivacy(t *testing.T) {
 		`{"no_training":"yes"}`:                                            "privacy.no_training: must be empty, account or request",
 		`{"regions":[` + sixteen + `,"r17"]}`:                              "privacy.regions: at most 16 regions, got 17",
 		`{"regions":["none"]}`:                                             "privacy.regions: none is not a region",
+		`{"regions":["none-1"]}`:                                           "privacy.regions: none-1 is not a region",
 		`{"regions":["EU"]}`:                                               `privacy.regions: "EU" is not a region`,
 		`{"zdr":"request","request":{"headers":{"Authorization":"x"}}}`:    "must not set Authorization",
 		`{"zdr":"request","request":{"headers":{"X-API-KEY":"x"}}}`:        "must not set X-API-KEY",
@@ -268,7 +269,7 @@ func TestValidateVendorPrivacy(t *testing.T) {
 }
 
 func TestValidatePrivacyNeed(t *testing.T) {
-	for _, regions := range []string{`["EU"]`, `["none"]`, `["eu",""]`} {
+	for _, regions := range []string{`["EU"]`, `["none"]`, `["none-1"]`, `["eu",""]`} {
 		err := ValidateSettings(Settings{Privacy: &PrivacyNeed{}})
 		if err != nil {
 			t.Fatalf("privacy {}: %v", err)
@@ -291,6 +292,18 @@ func TestValidatePrivacyNeed(t *testing.T) {
 	}
 	if err := ValidateSettings(Settings{Privacy: &PrivacyNeed{ZDR: true, Regions: []string{"eu"}}}); err != nil {
 		t.Errorf("regions [eu]: %v", err)
+	}
+	// ValidatePrivacyNeed checks a requirement outside settings, such as the native body's, under "privacy": a
+	// label holding a comma would turn into more items in the header form.
+	for _, n := range []*PrivacyNeed{{Regions: []string{"eu,region=us"}}, {Regions: []string{"eu,zdr"}}, {Regions: []string{"none-1"}}} {
+		if err := ValidatePrivacyNeed(n); !errors.Is(err, ErrInvalid) || !strings.HasPrefix(err.Error(), "privacy.regions: ") {
+			t.Errorf("ValidatePrivacyNeed(%v): %v", n.Regions, err)
+		}
+	}
+	for _, n := range []*PrivacyNeed{nil, {}, {ZDR: true, Regions: []string{"eu", "us-east-1"}}} {
+		if err := ValidatePrivacyNeed(n); err != nil {
+			t.Errorf("ValidatePrivacyNeed(%+v): %v", n, err)
+		}
 	}
 	// The same check runs on an operation's settings, through DecodeSpec.
 	if _, err := DecodeSpec(KindOperation, json.RawMessage(`{"group":"g","settings":{"privacy":{"regions":["EU"]}}}`)); err == nil ||
