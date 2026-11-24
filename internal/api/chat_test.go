@@ -224,6 +224,21 @@ func TestChatRefusedBeforeAnyAttempt(t *testing.T) {
 	}
 }
 
+// A call refused before a model is found still carries the group resolution gives: unsorted for an
+// operation the gateway has not seen, and the operation's own group for one it holds.
+func TestChatRefusedRowGroup(t *testing.T) {
+	srv, _ := slice(t)
+	const body = `{"model":"small-9","messages":[{"role":"user","content":"Say hi"}]}`
+	srv.MustCLI(t, "op", "add", "support.bare", "--group", "support")
+	for op, group := range map[string]string{"brand.new": core.UnsortedGroup, "support.bare": "support"} {
+		resp, b := chat(t, srv, body, core.HeaderOperation, op)
+		wantOpenAIError(t, resp, b, 404, "not_found", "model small-9 is not registered")
+		if row := oneRow(t, srv, resp); row.Status != "refused" || row.Operation != op || row.Group != group {
+			t.Errorf("%s: row = %+v, want group %s", op, row, group)
+		}
+	}
+}
+
 // hintRouter records the session the pipeline hands the router.
 type hintRouter struct {
 	simple.Router
