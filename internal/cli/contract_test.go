@@ -38,6 +38,8 @@ var contractArgs = map[string][]string{
 	"set":    {"model", "small-1", "--patch", `{"price":{"input":2}}`, "--reason", "test"},
 	"delete": {"group", "billing", "--reason", "test"},
 	"revert": {"model", "small-1"},
+	// query needs a measure (or a view).
+	"query": {"--measure", "calls"},
 }
 
 // contractFile is a registry file TestCLIContract writes, which contractLine passes for a File argument
@@ -47,7 +49,9 @@ var contractFile string
 // contractNotAudited names each command that sends a request other than GET without being a Write
 // command (so it has no --dry-run), with the reason. Add one only for a request that changes no config,
 // like posting ledger rows.
-var contractNotAudited = map[string]string{}
+var contractNotAudited = map[string]string{
+	"query": "runs a read-only analytics query; changes nothing",
+}
 
 type contractRequest struct {
 	Method string
