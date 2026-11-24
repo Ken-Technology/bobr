@@ -13,7 +13,8 @@ import (
 // patchObject changes part of an object: PATCH /admin/v1/objects/{kind}/{name}
 // with {"patch": <JSON merge patch>, "expected_version": <optional>}. Without
 // expected_version the write expects the version it read, so a write that lands
-// in between answers conflict.
+// in between answers conflict. The settings object that was never written reads
+// as version 0 with the spec {} (readObject), so the first PATCH creates it.
 func (a *API) patchObject(w http.ResponseWriter, r *http.Request) {
 	in, ok := a.objectWrite(w, r)
 	if !ok {
@@ -31,7 +32,7 @@ func (a *API) patchObject(w http.ResponseWriter, r *http.Request) {
 		writeError(w, FormatAdmin, http.StatusBadRequest, "invalid", "patch must be a JSON object")
 		return
 	}
-	live, err := a.p.Store.GetObject(r.Context(), in.Project, in.Kind, in.Name)
+	live, err := a.readObject(r.Context(), in.Project, in.Kind, in.Name)
 	if err != nil {
 		a.writeStoreError(w, FormatAdmin, err)
 		return
