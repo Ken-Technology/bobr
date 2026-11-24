@@ -436,3 +436,37 @@ func TestPickMCPTools(t *testing.T) {
 		t.Fatalf("pick changes after the tool: %+v", changes)
 	}
 }
+
+// A call key bound to tenant acme sets, lists and deletes only acme's picks: a pick with no tenant becomes acme's,
+// another tenant is 403 forbidden on every picks route, and its list holds acme's picks only.
+func TestPickTenantBoundKey(t *testing.T) {
+	srv := newPickSlice(t)
+	mustPutPick(t, srv, `{"operation":"support.pickable","tenant":"beta","model":"alt-1"}`)
+	acme := tbNewKey(t, srv, `{"name":"acme-app","role":"call","tenant":"acme"}`)
+
+	resp, body := putPick(t, srv, "", `{"operation":"support.pickable","tenant":"acme","model":"alt-1"}`, rolesAs(acme)...)
+	if v := decode(t, body); resp.StatusCode != http.StatusOK || at(v, "pick", "tenant") != "acme" || at(v, "change", "actor") != "acme-app" {
+		t.Fatalf("acme's own pick: %d %s", resp.StatusCode, body)
+	}
+	resp, body = putPick(t, srv, "", `{"operation":"support.pickable","entity":"e1","model":"small-1"}`, rolesAs(acme)...)
+	if v := decode(t, body); resp.StatusCode != http.StatusOK || at(v, "pick", "tenant") != "acme" || at(v, "pick", "entity") != "e1" {
+		t.Fatalf("a pick with no tenant: %d %s", resp.StatusCode, body)
+	}
+	resp, body = putPick(t, srv, "", `{"operation":"support.pickable","tenant":"beta","model":"small-1"}`, rolesAs(acme)...)
+	wantError(t, resp, body, http.StatusForbidden, "forbidden", "")
+	resp, body = srv.Do(t, "DELETE", "/admin/v1/picks?operation=support.pickable&tenant=beta", "", rolesAs(acme, core.HeaderReason, "test")...)
+	wantError(t, resp, body, http.StatusForbidden, "forbidden", "")
+	resp, body = srv.Do(t, "GET", "/admin/v1/picks?tenant=beta", "", rolesAs(acme)...)
+	wantError(t, resp, body, http.StatusForbidden, "forbidden", "")
+
+	for _, q := range []string{"", "tenant=acme"} {
+		picks := listPicks(t, srv, q, rolesAs(acme)...)
+		if len(picks) != 2 || picks[0].Tenant != "acme" || picks[1].Tenant != "acme" {
+			t.Fatalf("acme's list %q: %+v", q, picks)
+		}
+	}
+	tbStatus(t, srv, http.StatusOK, "DELETE", "/admin/v1/picks?operation=support.pickable", "", rolesAs(acme, core.HeaderReason, "test")...)
+	if picks := listPicks(t, srv, "operation=support.pickable"); len(picks) != 2 || picks[0].Tenant != "acme" || picks[0].Entity != "e1" || picks[1].Tenant != "beta" {
+		t.Fatalf("after acme deleted its tenant pick: %+v", picks)
+	}
+}
