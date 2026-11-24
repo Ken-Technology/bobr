@@ -1,0 +1,204 @@
+// Copyright 2026 The bobr Authors
+// SPDX-License-Identifier: Apache-2.0
+
+package store_test
+
+import (
+	"context"
+	"errors"
+	"math"
+	"testing"
+	"time"
+
+	"github.com/Ken-Technology/bobr/internal/core"
+	"github.com/Ken-Technology/bobr/internal/testdb"
+)
+
+// spendRow is one ledger row for the spend tests.
+func spendRow(project, callID string, attempt int, at time.Time, op, group, vendor, status string, cost float64, u core.Usage) core.CallRow {
+	id := callID
+	if attempt > 1 {
+		id = core.NewID()
+	}
+	src := core.CostPriceTable
+	if cost == 0 {
+		src = core.CostNone
+	}
+	return core.CallRow{ID: id, CallID: callID, Attempt: attempt, Project: project, StartedAt: at, Operation: op, Group: group,
+		Variant: "default", Type: core.TypeChat, Model: "small-1", Vendor: vendor, VendorModel: "small-1", Status: status,
+		Usage: u, CostUSD: cost, CostSource: src, CacheStatus: "off", Trusted: true, Source: "gateway"}
+}
+
+func spendKeys(rows []core.SpendRow) []string {
+	var out []string
+	for _, r := range rows {
+		out = append(out, r.Day+"|"+r.Key)
+	}
+	return out
+}
+
+func TestSpendStore(t *testing.T) {
+	st := testdb.Store(t)
+	ctx := context.Background()
+	day1 := time.Date(2026, 10, 1, 9, 0, 0, 0, time.UTC)
+	day2 := time.Date(2026, 10, 2, 23, 30, 0, 0, time.UTC)
+	a, b, c := core.NewID(), core.NewID(), core.NewID()
+	rows := []core.CallRow{
+		// Call A on day 1: fails on fake-a, then succeeds on fake-b.
+		spendRow("spend-p1", a, 1, day1, "support.reply", "support", "fake-a", "error", 0, core.Usage{}),
+		spendRow("spend-p1", a, 2, day1.Add(time.Second), "support.reply", "support", "fake-b", "ok", 0.00001,
+			core.Usage{InputTokens: 10, CacheReadTokens: 2, CacheWriteTokens: 1, CacheWriteLongTokens: 6, ReasoningTokens: 3, OutputTokens: 4}),
+		// Call B on day 1, another group.
+		spendRow("spend-p1", b, 1, day1.Add(time.Hour), "billing.invoice", "billing", "fake-a", "ok", 0.00002, core.Usage{InputTokens: 20, OutputTokens: 8}),
+		// Call C on day 2.
+		spendRow("spend-p1", c, 1, day2, "support.reply", "support", "fake-a", "ok", 0.000005, core.Usage{InputTokens: 5, OutputTokens: 1}),
+		// Another project, never counted.
+		spendRow("spend-p2", core.NewID(), 1, day1, "support.reply", "support", "fake-a", "ok", 1, core.Usage{InputTokens: 1}),
+	}
+	if n, err := st.InsertCalls(ctx, rows); err != nil || n != 5 {
+		t.Fatalf("insert: %d, %v", n, err)
+	}
+	spend := func(project string, f core.SpendFilter) []core.SpendRow {
+		t.Helper()
+		got, err := st.Spend(ctx, project, f)
+		if err != nil {
+			t.Fatalf("Spend(%s, %+v): %v", project, f, err)
+		}
+		return got
+	}
+	near := func(a, b float64) bool { return math.Abs(a-b) < 1e-12 }
+
+	// By group, the default.
+	g := spend("spend-p1", core.SpendFilter{})
+	if len(g) != 2 || g[0].Key != "billing" || g[1].Key != "support" {
+		t.Fatalf("by group: %+v", g)
+	}
+	s := g[1]
+	if s.Calls != 2 || !near(s.CostUSD, 0.000015) || s.Errors != 1 || s.Day != "" || s.Others || s.UnpricedCalls != 0 ||
+		s.InputTokens != 15 || s.CacheReadTokens != 2 || s.CacheWriteTokens != 1 || s.CacheWriteLongTokens != 6 ||
+		s.ReasoningTokens != 3 || s.OutputTokens != 5 {
+		t.Fatalf("support: %+v", s)
+	}
+
+	// By vendor: call A counts once on each vendor it tried.
+	v := spend("spend-p1", core.SpendFilter{By: "vendor"})
+	if len(v) != 2 || v[0].Key != "fake-a" || v[0].Calls != 3 || !near(v[0].CostUSD, 0.000025) || v[0].Errors != 1 ||
+		v[1].Key != "fake-b" || v[1].Calls != 1 || !near(v[1].CostUSD, 0.00001) {
+		t.Fatalf("by vendor: %+v", v)
+	}
+
+	// By model, by operation.
+	if m := spend("spend-p1", core.SpendFilter{By: "model"}); len(m) != 1 || m[0].Key != "small-1" || m[0].Calls != 3 || !near(m[0].CostUSD, 0.000035) {
+		t.Fatalf("by model: %+v", m)
+	}
+	if o := spend("spend-p1", core.SpendFilter{By: "operation"}); len(o) != 2 || o[0].Key != "billing.invoice" || o[1].Key != "support.reply" {
+		t.Fatalf("by operation: %+v", o)
+	}
+
+	// By day, and by operation split by day: ordered by day, then key.
+	d := spend("spend-p1", core.SpendFilter{By: "day"})
+	if len(d) != 2 || d[0].Key != "2026-10-01" || d[0].Calls != 2 || !near(d[0].CostUSD, 0.00003) || d[1].Key != "2026-10-02" {
+		t.Fatalf("by day: %+v", d)
+	}
+	od := spend("spend-p1", core.SpendFilter{By: "operation", Interval: "day"})
+	want := []string{"2026-10-01|billing.invoice", "2026-10-01|support.reply", "2026-10-02|support.reply"}
+	if got := spendKeys(od); len(got) != 3 || got[0] != want[0] || got[1] != want[1] || got[2] != want[2] {
+		t.Fatalf("by operation per day: %v", got)
+	}
+
+	// Time range and filters.
+	if r := spend("spend-p1", core.SpendFilter{Since: time.Date(2026, 10, 2, 0, 0, 0, 0, time.UTC)}); len(r) != 1 || r[0].Calls != 1 || !near(r[0].CostUSD, 0.000005) {
+		t.Fatalf("since day 2: %+v", r)
+	}
+	if r := spend("spend-p1", core.SpendFilter{Until: time.Date(2026, 10, 2, 0, 0, 0, 0, time.UTC), By: "day"}); len(r) != 1 || r[0].Key != "2026-10-01" {
+		t.Fatalf("until day 2: %+v", r)
+	}
+	if r := spend("spend-p1", core.SpendFilter{By: "operation", Group: "billing"}); len(r) != 1 || r[0].Key != "billing.invoice" {
+		t.Fatalf("group filter: %+v", r)
+	}
+	if r := spend("spend-p1", core.SpendFilter{By: "vendor", Operation: "support.reply"}); len(r) != 2 || r[0].Calls != 2 {
+		t.Fatalf("operation filter: %+v", r)
+	}
+
+	// Limit: billing.invoice costs the most and keeps its row; support.reply falls into the others row, last.
+	l := spend("spend-p1", core.SpendFilter{By: "operation", Limit: 1})
+	if len(l) != 2 || l[0].Key != "billing.invoice" || l[0].Others || !l[1].Others || l[1].Key != "" ||
+		l[1].Calls != 2 || !near(l[1].CostUSD, 0.000015) || l[1].Errors != 1 {
+		t.Fatalf("limit 1: %+v", l)
+	}
+	ld := spend("spend-p1", core.SpendFilter{By: "operation", Interval: "day", Limit: 1})
+	want = []string{"2026-10-01|billing.invoice", "2026-10-01|", "2026-10-02|"}
+	if got := spendKeys(ld); len(got) != 3 || got[0] != want[0] || got[1] != want[1] || got[2] != want[2] || !ld[1].Others || !ld[2].Others {
+		t.Fatalf("limit 1 per day: %v", got)
+	}
+	if r := spend("spend-p1", core.SpendFilter{By: "day", Limit: 1}); len(r) != 2 || r[0].Others || r[1].Others {
+		t.Fatalf("by day ignores the limit: %+v", r)
+	}
+
+	// Wasted cost, unpriced calls, by status and by tier, in a third project.
+	dd, e, f := core.NewID(), core.NewID(), core.NewID()
+	more := []core.CallRow{
+		// Call D: a billed empty answer on tier 0, then an answer on tier 1.
+		spendRow("spend-p3", dd, 1, day1, "support.reply", "support", "fake-a", "error", 0.000004, core.Usage{InputTokens: 12}),
+		spendRow("spend-p3", dd, 2, day1.Add(time.Second), "support.reply", "support", "fake-b", "ok", 0.000022, core.Usage{InputTokens: 12, OutputTokens: 5}),
+		// Call E: answered by a model with no price.
+		spendRow("spend-p3", e, 1, day1.Add(time.Minute), "support.reply", "support", "fake-a", "ok", 0, core.Usage{InputTokens: 10, OutputTokens: 2}),
+		// Call F: failed and used nothing.
+		spendRow("spend-p3", f, 1, day1.Add(2*time.Minute), "support.reply", "support", "fake-a", "error", 0, core.Usage{}),
+	}
+	more[0].ErrorKind, more[3].ErrorKind = core.ErrEmptyOutput, core.ErrServer
+	more[1].Tier = 1
+	if n, err := st.InsertCalls(ctx, more); err != nil || n != 4 {
+		t.Fatalf("insert p3: %d, %v", n, err)
+	}
+	if r := spend("spend-p3", core.SpendFilter{}); len(r) != 1 || r[0].Calls != 3 || !near(r[0].CostUSD, 0.000026) ||
+		!near(r[0].WastedCostUSD, 0.000004) || r[0].UnpricedCalls != 1 || r[0].Errors != 2 {
+		t.Fatalf("p3 by group: %+v", r)
+	}
+	st3 := spend("spend-p3", core.SpendFilter{By: "status"})
+	if len(st3) != 2 || st3[0].Key != "error" || st3[0].Calls != 2 || !near(st3[0].WastedCostUSD, 0.000004) ||
+		st3[1].Key != "ok" || st3[1].Calls != 2 || !near(st3[1].CostUSD, 0.000022) || st3[1].WastedCostUSD != 0 || st3[1].UnpricedCalls != 1 {
+		t.Fatalf("p3 by status: %+v", st3)
+	}
+	tr := spend("spend-p3", core.SpendFilter{By: "tier"})
+	if len(tr) != 2 || tr[0].Key != "0" || tr[0].Calls != 3 || !near(tr[0].CostUSD, 0.000004) ||
+		tr[1].Key != "1" || tr[1].Calls != 1 || !near(tr[1].CostUSD, 0.000022) {
+		t.Fatalf("p3 by tier: %+v", tr)
+	}
+
+	// Keys compare as bytes, not by the database's collation, tiers as numbers, and a tie in cost
+	// picks the kept keys by key.
+	p4 := []core.CallRow{
+		spendRow("spend-p4", core.NewID(), 1, day1, "alpha.op", "alpha", "fake-a", "ok", 0.000001, core.Usage{InputTokens: 1}),
+		spendRow("spend-p4", core.NewID(), 1, day1, "Zeta.op", "Zeta", "fake-a", "ok", 0.000001, core.Usage{InputTokens: 1}),
+		spendRow("spend-p4", core.NewID(), 1, day1, "beta.op", "beta", "fake-a", "ok", 0.000001, core.Usage{InputTokens: 1}),
+	}
+	p4[0].Tier, p4[1].Tier, p4[2].Tier = 10, 2, 0
+	if n, err := st.InsertCalls(ctx, p4); err != nil || n != 3 {
+		t.Fatalf("insert p4: %d, %v", n, err)
+	}
+	want = []string{"|Zeta", "|alpha", "|beta"}
+	if got := spendKeys(spend("spend-p4", core.SpendFilter{})); len(got) != 3 || got[0] != want[0] || got[1] != want[1] || got[2] != want[2] {
+		t.Fatalf("p4 by group: %v", got)
+	}
+	want = []string{"|0", "|2", "|10"}
+	if got := spendKeys(spend("spend-p4", core.SpendFilter{By: "tier"})); len(got) != 3 || got[0] != want[0] || got[1] != want[1] || got[2] != want[2] {
+		t.Fatalf("p4 by tier: %v", got)
+	}
+	p4l := spend("spend-p4", core.SpendFilter{Limit: 2})
+	if got := spendKeys(p4l); len(got) != 3 || got[0] != "|Zeta" || got[1] != "|alpha" || got[2] != "|" || !p4l[2].Others || p4l[2].Calls != 1 {
+		t.Fatalf("p4 limit 2: %v", got)
+	}
+
+	// Nothing matches: an empty, non-nil slice.
+	if r, err := st.Spend(ctx, "spend-none", core.SpendFilter{}); err != nil || r == nil || len(r) != 0 {
+		t.Fatalf("empty project: %v, %v", r, err)
+	}
+
+	// Invalid filters.
+	for _, f := range []core.SpendFilter{{By: "tenant"}, {Interval: "week"}, {By: "day", Interval: "day"}, {Limit: -1}, {Limit: 1001}} {
+		if _, err := st.Spend(ctx, "spend-p1", f); !errors.Is(err, core.ErrInvalid) {
+			t.Errorf("Spend(%+v) = %v, want ErrInvalid", f, err)
+		}
+	}
+}
