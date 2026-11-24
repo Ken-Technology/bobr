@@ -61,17 +61,21 @@ func (a *API) nativeCall(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// A field the body sets replaces its header; the pipeline checks every value.
+	// A field the body sets replaces its header, trimmed as headers are; the pipeline checks every value.
 	in.Operation = strings.TrimSpace(body.Operation)
 	in.Model, in.Request = body.Model, body.Request
-	in.Tenant = cmp.Or(body.Tenant, in.Tenant)
-	in.Entity = cmp.Or(body.Entity, in.Entity)
-	in.Unit = cmp.Or(body.Unit, in.Unit)
+	in.Tenant = cmp.Or(strings.TrimSpace(body.Tenant), in.Tenant)
+	in.Entity = cmp.Or(strings.TrimSpace(body.Entity), in.Entity)
+	in.Unit = cmp.Or(strings.TrimSpace(body.Unit), in.Unit)
 	if msg := nativeRefusal(in.Operation, &body); msg != "" {
 		a.refuse(w, FormatAdmin, in, http.StatusBadRequest, "invalid", msg)
 		return
 	}
 	body.Request.Format = "native"
+	// With no X-Bobr-Session, request.session_id is the session: it goes on in.Session so the pipeline checks
+	// it. Trimmed in place, a blank one is no session and the pipeline's own fallback finds nothing unchecked.
+	body.Request.SessionID = strings.TrimSpace(body.Request.SessionID)
+	in.Session = cmp.Or(in.Session, body.Request.SessionID)
 
 	ctx := r.Context()
 	if body.DeadlineMS > 0 {
@@ -105,10 +109,15 @@ func nativeRefusal(op string, body *nativeCallRequest) string {
 		return "request is required"
 	case len(req.Messages) == 0:
 		return "request.messages needs at least one message"
+	case slices.ContainsFunc(req.Messages, func(m core.Message) bool { return !slices.Contains(nativeRoles, m.Role) }):
+		return "request.messages: unknown role" // the role is the caller's text
 	case req.Stream:
 		return "the native route does not stream; use /v1/chat/completions"
-	case nativeUnsupported(req) != "":
-		return nativeUnsupported(req)
+	}
+	if msg := nativeUnsupported(req); msg != "" {
+		return msg
+	}
+	switch {
 	case len(req.Extra) > 0:
 		// Extra holds fields of an inbound format bobr does not model; the native format is the model.
 		return "request.extra is not accepted on the native route"
@@ -120,11 +129,19 @@ func nativeRefusal(op string, body *nativeCallRequest) string {
 	return ""
 }
 
+// nativeRoles are the message roles of the Request schema.
+var nativeRoles = []core.Role{core.RoleSystem, core.RoleUser, core.RoleAssistant, core.RoleTool}
+
 // nativeUnsupported returns the 400 message for a request part the native route cannot carry yet, or "".
 // The tools task removes it.
 func nativeUnsupported(req *core.Request) string {
+	toolResult := func(p core.ContentPart) bool { return p.Type == core.PartToolResult }
+	toolTurn := func(m core.Message) bool {
+		return len(m.ToolCalls) > 0 || m.ToolCallID != "" || m.Role == core.RoleTool || slices.ContainsFunc(m.Content, toolResult)
+	}
 	switch {
-	case len(req.Tools) > 0 || req.ToolChoice != nil:
+	case len(req.Tools) > 0 || req.ToolChoice != nil || slices.ContainsFunc(req.Messages, toolTurn) ||
+		slices.ContainsFunc(req.System, toolResult):
 		return "tools arrive in a later release"
 	case req.ResponseFormat != nil && req.ResponseFormat.Type != "" && req.ResponseFormat.Type != "text":
 		return "JSON output arrives in a later release"

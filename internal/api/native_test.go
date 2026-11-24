@@ -39,6 +39,11 @@ func nativeBody(op, more, reqMore string) string {
 	return `{"operation":"` + op + `","request":{` + nativeMessages + reqMore + `}` + more + `}`
 }
 
+// nativeTurn is a native call to support.reply whose messages are a valid user message, then turn.
+func nativeTurn(turn string) string {
+	return `{"operation":"support.reply","request":{"messages":[{"role":"user","content":[{"type":"text","text":"hi"}]},` + turn + `]}}`
+}
+
 // nativeCallOK posts a native call and decodes its 200 answer, or fails the test.
 func nativeCallOK(t *testing.T, srv *servertest.Server, reqBody string, header ...string) nativeAnswer {
 	t.Helper()
@@ -95,6 +100,15 @@ func TestNativeRefusals(t *testing.T) {
 		{"stream", nativeBody(op, "", `,"stream":true`), "the native route does not stream; use /v1/chat/completions"},
 		{"tools", nativeBody(op, "", `,"tools":[{"name":"lookup"}]`), "tools arrive in a later release"},
 		{"tool choice", nativeBody(op, "", `,"tool_choice":{"mode":"none"}`), "tools arrive in a later release"},
+		{"tool message", nativeTurn(`{"role":"tool","content":[{"type":"text","text":"42"}]}`), "tools arrive in a later release"},
+		{"assistant tool call", nativeTurn(`{"role":"assistant","tool_calls":[{"id":"c1","name":"lookup","arguments":{}}]}`),
+			"tools arrive in a later release"},
+		{"message tool call id", nativeTurn(`{"role":"user","tool_call_id":"c1","content":[{"type":"text","text":"42"}]}`),
+			"tools arrive in a later release"},
+		{"tool result part", nativeTurn(`{"role":"user","content":[{"type":"tool_result","tool_call_id":"c1","text":"42"}]}`),
+			"tools arrive in a later release"},
+		{"unknown role", nativeTurn(`{"role":"banana","content":[{"type":"text","text":"hi"}]}`), "request.messages: unknown role"},
+		{"no role", nativeTurn(`{"content":[{"type":"text","text":"hi"}]}`), "request.messages: unknown role"},
 		{"json schema output", nativeBody(op, "", `,"response_format":{"type":"json_schema","name":"r","schema":{}}`),
 			"JSON output arrives in a later release"},
 		{"json object output", nativeBody(op, "", `,"response_format":{"type":"json_object"}`), "JSON output arrives in a later release"},
@@ -132,13 +146,16 @@ func TestNativeRefusals(t *testing.T) {
 // TestNativeInputLimits: the pipeline checks the values the body sets as it checks headers.
 func TestNativeInputLimits(t *testing.T) {
 	srv, fakeA := nativeStart(t)
-	for _, c := range []struct{ name, more string }{
-		{"tenant over 256 bytes", `,"tenant":"` + strings.Repeat("t", 300) + `"`},
-		{"entity with a control character", `,"entity":"a\u0001b"`},
-		{"model over 256 bytes", `,"model":"` + strings.Repeat("m", 300) + `"`},
+	for _, c := range []struct{ name, more, reqMore string }{
+		{"tenant over 256 bytes", `,"tenant":"` + strings.Repeat("t", 300) + `"`, ""},
+		{"entity with a control character", `,"entity":"a\u0001b"`, ""},
+		{"model over 256 bytes", `,"model":"` + strings.Repeat("m", 300) + `"`, ""},
+		// With no X-Bobr-Session header, request.session_id is the session, and it gets the same check.
+		{"session over 256 bytes", "", `,"session_id":"` + strings.Repeat("s", 300) + `"`},
+		{"session with a control character", "", `,"session_id":"a\u0001b"`},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			resp, body := srv.Do(t, "POST", "/v1/calls", nativeBody("support.reply", c.more, ""))
+			resp, body := srv.Do(t, "POST", "/v1/calls", nativeBody("support.reply", c.more, c.reqMore))
 			_, id := nativeFailed(t, resp, body, http.StatusBadRequest, "invalid", "")
 			// The refused row never stores the value it refused.
 			if row := nativeOneRow(t, srv, id, "refused"); row.Tenant != "" || row.Entity != "" || row.Model != "" {
@@ -196,6 +213,29 @@ func TestNativeBodyOverHeaders(t *testing.T) {
 	if row.Operation != "support.reply" || row.Tenant != "t1" || row.UnitKey != "u-h" || row.Entity != "e-h" {
 		t.Fatalf("row = %+v", row)
 	}
+
+	// Body values are trimmed as headers are: a blank one leaves the header in place.
+	got = nativeCallOK(t, srv, nativeBody("support.reply", `,"tenant":"   ","entity":" e-b "`, ""),
+		core.HeaderTenant, "h1", core.HeaderUnit, "u-h")
+	row = nativeOneRow(t, srv, got.CallID, "ok")
+	if row.Tenant != "h1" || row.Entity != "e-b" || row.UnitKey != "u-h" {
+		t.Fatalf("row = %+v", row)
+	}
+}
+
+// TestNativeRequestIsNative: the route marks the request native whatever its format field says, so a
+// part's raw form, kept only for a same-format pass-through, never reaches the vendor.
+func TestNativeRequestIsNative(t *testing.T) {
+	srv, fakeA := nativeStart(t)
+	nativeCallOK(t, srv, `{"operation":"support.reply","request":{"format":"openai","messages":[{"role":"user","content":[`+
+		`{"type":"text","text":"hi","raw":{"type":"text","text":"hi","native_marker":"raw-only"}}]}]}}`)
+	reqs := fakeA.Requests()
+	if len(reqs) != 1 {
+		t.Fatalf("fake-a got %d requests, want 1", len(reqs))
+	}
+	if strings.Contains(string(reqs[0].Body), "raw-only") {
+		t.Fatalf("vendor body = %s", reqs[0].Body)
+	}
 }
 
 // TestNativeVendorError: a vendor's 400 answers 400 vendor_error with kind bad_request, in the admin format.
@@ -229,6 +269,9 @@ func TestNativeDeadline(t *testing.T) {
 	if row := nativeOneRow(t, srv, id, "error"); row.ErrorKind != core.ErrTimeout {
 		t.Fatalf("row = %+v", row)
 	}
+
+	// The largest deadline the contract allows is taken.
+	nativeCallOK(t, srv, nativeBody("support.reply", `,"deadline_ms":600000`, ""))
 }
 
 // TestNativeShortDeadlinesKeepVendor: a short deadline is the caller's choice, so six in a row leave the
@@ -274,9 +317,11 @@ func TestNativeSessionFromBody(t *testing.T) {
 
 	nativeCallOK(t, srv, nativeBody("support.reply", "", `,"session_id":"s-1"`))
 	nativeCallOK(t, srv, nativeBody("support.reply", "", `,"session_id":"s-1"`), core.HeaderSession, "h-1")
+	// A blank session_id is no session, as a blank header is, and never reaches the router unchecked.
+	nativeCallOK(t, srv, nativeBody("support.reply", "", `,"session_id":"`+strings.Repeat(" ", 300)+`"`))
 	rec.mu.Lock()
 	defer rec.mu.Unlock()
-	if len(rec.sessions) != 2 || rec.sessions[0] != "s-1" || rec.sessions[1] != "h-1" {
-		t.Fatalf("sessions = %q, want [s-1 h-1]", rec.sessions)
+	if len(rec.sessions) != 3 || rec.sessions[0] != "s-1" || rec.sessions[1] != "h-1" || rec.sessions[2] != "" {
+		t.Fatalf("sessions = %q, want [s-1 h-1 \"\"]", rec.sessions)
 	}
 }
