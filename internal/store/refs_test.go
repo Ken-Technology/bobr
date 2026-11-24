@@ -227,6 +227,10 @@ func TestRefRules(t *testing.T) {
 	want = append(want,
 		// ab: an experiment names an operation that exists
 		"experimentRefs",
+
+		// observability: an alert names channels that exist
+		"channelRule",
+
 		// catalog: a family names models that exist
 		"familyCurrentRule",
 	)

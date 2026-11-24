@@ -224,6 +224,9 @@ export const TEMPLATES: Record<ObjectKind, unknown> = {
   // catalog: the family and catalog_source kinds.
   family: { catalog_family: '', current: '' },
   catalog_source: { kind: 'file', location: '' },
+
+  // observability: the alert kind.
+  alert: { measure: '', window: '5m', condition: { op: '>', value: 0 } },
 };
 
 // headerProblem says why s cannot travel in a request header, or undefined when it can. The

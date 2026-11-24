@@ -121,6 +121,20 @@ var routes = []struct{ method, path, role string }{
 	// adapters:
 
 	// observability:
+	{"POST", "/otlp/v1/traces", "call"},
+	{"POST", "/admin/v1/query", "read"},
+	{"GET", "/admin/v1/views", "read"},
+	{"GET", "/admin/v1/views/{name}", "read"},
+	{"PUT", "/admin/v1/views/{name}", "read"},
+	{"DELETE", "/admin/v1/views/{name}", "read"},
+	{"GET", "/admin/v1/alerts", "read"},
+	{"GET", "/admin/v1/alerts/{name}/events", "read"},
+	{"POST", "/admin/v1/channels/{name}/test", "admin"},
+	{"GET", "/admin/v1/otel/status", "read"},
+	{"POST", "/admin/v1/otel/exporters/{name}/test", "admin"},
+	{"POST", "/admin/v1/otel/replay", "admin"},
+	{"POST", "/admin/v1/analytics/rebuild", "admin"},
+	{"GET", "/metrics", "read"},
 
 	// tenancy:
 	{"PUT", "/admin/v1/tenants/{tenant}/keys/{vendor}", "call"},
@@ -210,6 +224,13 @@ var coreSchemas = map[string]any{
 	"VerdictRow": core.VerdictRow{},
 
 	// observability:
+	"ObservabilitySettings": core.ObservabilitySettings{}, "ExporterSpec": core.ExporterSpec{}, "ChannelSpec": core.ChannelSpec{},
+	"IngestSettings": core.IngestSettings{}, "AlertSpec": core.AlertSpec{}, "Condition": core.Condition{},
+	"AlertData": core.AlertData{}, "QuerySpec": core.QuerySpec{}, "QueryResult": core.QueryResult{},
+	"QueryRow": core.QueryRow{}, "Column": core.Column{}, "Filter": core.Filter{}, "View": core.View{},
+	"AlertState": core.AlertState{}, "AlertEvent": core.AlertEvent{}, "ExportHealth": core.ExportHealth{},
+	"ExportTest": core.ExportTest{}, "OtelStatus": core.OtelStatus{}, "IngestDay": core.IngestDay{},
+	"ReplayInput": core.ReplayInput{}, "ReplayResult": core.ReplayResult{},
 
 	// tenancy:
 	"PrivacyNeed":   core.PrivacyNeed{},
