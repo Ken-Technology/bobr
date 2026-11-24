@@ -57,10 +57,10 @@ const warnEvery = time.Minute
 // not counted, and the next start sends it again.
 type Store struct {
 	core.Store
-	box    core.SecretBox
-	client *http.Client
-	log    *slog.Logger
-	poke   chan struct{} // a write asks Run for a pass now
+	box         core.SecretBox
+	client      *http.Client
+	log         *slog.Logger
+	poke        chan struct{} // a write asks Run for a pass now
 	backoffBase time.Duration // the wait after the first failed try in a row; it doubles after each one
 	backoffCap  time.Duration // the longest wait
 

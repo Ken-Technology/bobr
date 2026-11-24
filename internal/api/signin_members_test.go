@@ -106,7 +106,9 @@ func TestSignInMembersElsewhere(t *testing.T) {
 // failingProjects is a store that cannot list its projects.
 type failingProjects struct{ core.Store }
 
-func (failingProjects) ListProjects(context.Context) ([]string, error) { return nil, errors.New("down") }
+func (failingProjects) ListProjects(context.Context) ([]string, error) {
+	return nil, errors.New("down")
+}
 
 func TestNoMembersReadErrorCountsAsMembers(t *testing.T) {
 	if api.NoMembers(context.Background(), api.Parts{Store: failingProjects{}}) {

@@ -612,9 +612,12 @@ export interface paths {
          *     refuses, it sets no session and the redirect carries `?error=<code>`:
          *     `unauthorized` when the sign-in cannot be verified (a missing or wrong
          *     `state` or `code`, an error from the identity provider, a failed code
-         *     exchange or token check), or `forbidden` when the person may not sign
+         *     exchange or token check), `forbidden` when the person may not sign
          *     in to the project (an email domain `BOBR_OIDC_ALLOWED_DOMAINS` does not
-         *     allow, or no `members` entry that gives them a role). The app shows its
+         *     allow, or no `members` entry that gives them a role), or `no_members`
+         *     when the email domain is allowed but no project has any `members` entry
+         *     yet, so nobody can sign in until an admin adds one with an admin key
+         *     (`bobr member set <email or @domain> --role admin`). The app shows its
          *     sign-in screen with that error.
          */
         get: operations["authCallback"];
@@ -921,9 +924,13 @@ export interface webhooks {
          *     HMAC-SHA256 of the raw body keyed with that secret's value, so the
          *     receiver can check that bobr sent it. Each request carries
          *     `X-Bobr-Delivery`, the change id, the same on every try, so a receiver
-         *     can drop a repeat. bobr tries a change up to 3 times on a network
-         *     error, 429 or 5xx, and waits the receiver's `Retry-After` when it is
-         *     under 10 seconds. It never follows a redirect.
+         *     can drop a repeat. Every change is delivered at least once, in change
+         *     order per project, by whichever bobr process gets to it first. A
+         *     failed delivery (a network error or any answer but 2xx) is retried
+         *     with a backoff from 1 second up to 5 minutes until it succeeds, and a
+         *     restart resumes where delivery stopped. Dedupe by `X-Bobr-Delivery`.
+         *     Changes made while no `change_webhook_url` is set are not sent later.
+         *     bobr never follows a redirect.
          */
         post: operations["changeWebhook"];
         delete?: never;
@@ -3449,7 +3456,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description To the app root, signed in, or with `?error=unauthorized` or `?error=forbidden`. */
+            /** @description To the app root, signed in, or with `?error=unauthorized`, `?error=forbidden` or `?error=no_members`. */
             302: {
                 headers: {
                     Location?: string;
