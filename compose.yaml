@@ -1,0 +1,78 @@
+# Copyright 2026 The bobr Authors
+# SPDX-License-Identifier: Apache-2.0
+
+# bobr and Postgres 17. Put two lines in a .env file next to this one:
+#
+#   BOBR_MASTER_KEY=<the output of: openssl rand -base64 32>
+#   POSTGRES_PASSWORD=<the output of: openssl rand -hex 16>
+#
+# then start both and create a project:
+#
+#   docker compose up -d
+#   docker compose exec bobr bobr init --project demo
+#
+# README.md has the details. From a checkout this file builds the image; the
+# compose.yaml attached to a release names the published image instead.
+
+name: bobr
+
+services:
+  bobr:
+    # release: the release workflow puts the published image in place of the lines up to "end release"
+    build: .
+    image: bobr:dev
+    pull_policy: build
+    # end release
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    # Reachable from this machine only. Put a proxy in front to serve it to others.
+    ports:
+      - "127.0.0.1:${BOBR_PORT:-8080}:8080"
+    read_only: true
+    tmpfs:
+      - /tmp
+    volumes:
+      # bobr init writes its config file here, and the ledger keeps its spill
+      # file here, so neither is lost on a restart.
+      - bobr-home:/home/nonroot
+    # bobr serve waits up to BOBR_SHUTDOWN_TIMEOUT (default 120s) for the calls
+    # in flight. Keep this above it.
+    stop_grace_period: 130s
+    # No health check here: the image has no shell or HTTP client. Probe
+    # GET /healthz from outside the container.
+    environment:
+      BOBR_DATABASE_URL: postgres://bobr:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is not set; put it in .env next to compose.yaml, see the README}@postgres:5432/bobr?sslmode=disable
+      BOBR_MASTER_KEY: ${BOBR_MASTER_KEY:?BOBR_MASTER_KEY is not set; put it in .env next to compose.yaml, see the README}
+      BOBR_LEDGER_SPILL: /home/nonroot/ledger-spill.ndjson
+      # Optional. Empty means unset.
+      BOBR_PUBLIC_URL: ${BOBR_PUBLIC_URL:-}
+      BOBR_OIDC_ISSUER: ${BOBR_OIDC_ISSUER:-}
+      BOBR_OIDC_CLIENT_ID: ${BOBR_OIDC_CLIENT_ID:-}
+      BOBR_OIDC_CLIENT_SECRET: ${BOBR_OIDC_CLIENT_SECRET:-}
+      BOBR_OIDC_ALLOWED_DOMAINS: ${BOBR_OIDC_ALLOWED_DOMAINS:-}
+      BOBR_BOOTSTRAP_TOKEN: ${BOBR_BOOTSTRAP_TOKEN:-}
+      BOBR_SHUTDOWN_TIMEOUT: ${BOBR_SHUTDOWN_TIMEOUT:-}
+      BOBR_OUTBOUND_PRIVATE: ${BOBR_OUTBOUND_PRIVATE:-}
+      BOBR_BODY_BUDGET: ${BOBR_BODY_BUDGET:-}
+
+  postgres:
+    # postgres:17
+    image: postgres:17@sha256:223efeb196329b55b3b9a13db144956411dbc18e727e59f681c3e0aede6475cf
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: bobr
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is not set; put it in .env next to compose.yaml, see the README}
+      POSTGRES_DB: bobr
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "bobr", "-d", "bobr"]
+      interval: 2s
+      timeout: 5s
+      retries: 30
+
+volumes:
+  bobr-home:
+  postgres-data:

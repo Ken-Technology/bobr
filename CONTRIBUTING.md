@@ -62,10 +62,26 @@ The folder names are a contract: later work adds files inside them.
 | `sdk/testcases/` | Shared SDK test cases. |
 | `web/` | The React app. |
 | `deploy/compose.yaml` | Postgres 17 for local development. |
+| `Dockerfile` | The bobr image. |
+| `compose.yaml` | bobr and Postgres 17, for running bobr from a checkout or a release. |
+| `scripts/release-binaries.sh`, `scripts/release-compose.sh` | Build the release archives and the release's `compose.yaml`. |
 | `scripts/bootstrap-go.sh` | Installs the pinned Go toolchain. |
 | `scripts/check-license-headers.sh` | Lists source files without the license header. |
 | `Makefile` | Build, test and lint targets. |
 | `.github/workflows/ci.yml` | CI: lint, build, test database, tests. |
+| `.github/workflows/release.yml` | Releases: images, archives, checksums and the GitHub release. |
+
+## Releasing
+
+Push a tag `vX.Y.Z` from `main` (`vX.Y.Z-rc.1` for a pre-release):
+
+```sh
+git tag v0.1.0 origin/main && git push origin v0.1.0
+```
+
+The `release` workflow builds the images for `linux/amd64` and `linux/arm64` and pushes them to `ghcr.io/ken-technology/bobr` as `X.Y.Z` and `X.Y`, builds the Linux and macOS archives with `checksums.txt`, and publishes a GitHub release with them and a `compose.yaml` that names the image by digest. While the repository is public it also adds provenance and an SBOM to the image, signs it with cosign and attests the image and the archives.
+
+A pull request that touches `Dockerfile`, `.dockerignore`, `compose.yaml`, `scripts/release-*.sh` or the workflow runs it as a dry run: everything is built, nothing is pushed, signed, attested or released. You can also start a dry run by hand from the Actions tab.
 
 ## Rules
 
@@ -85,7 +101,7 @@ The folder names are a contract: later work adds files inside them.
    ```
 
    with the comment marker of the language (`//`, `#` or `--`), after the `#!` line in scripts. YAML and Markdown files are exempt. `make lint` checks it.
-10. **Releases** are built in CI from a tag, with provenance, signed images and actions pinned by commit.
+10. **Releases** are built in CI from a tag, with checksums and actions pinned by commit. Provenance and signed images are added when the repo is public.
 11. **Writing:** docs and messages use plain words and simple dashes.
 
 ## Dependencies
