@@ -34,9 +34,18 @@ func anthropicAnswer(w http.ResponseWriter, req Request, r Reply) {
 	}
 	id := fmt.Sprintf("msg_fake_%d", anthropicSeq.Add(1))
 	stop := anthropicStopReason(r.FinishReason)
-	// The input usage of a message: Anthropic's input_tokens leaves out the cache reads and writes.
+	// The input usage of a message: Anthropic's input_tokens leaves out the cache reads and writes, and
+	// cache_creation splits the writes by lifetime.
 	inputUsage := func() map[string]any {
-		return map[string]any{"input_tokens": u.Prompt - u.Cached, "cache_creation_input_tokens": 0, "cache_read_input_tokens": u.Cached}
+		return map[string]any{
+			"input_tokens":                u.Prompt - u.Cached - u.CacheWrite - u.CacheWriteLong,
+			"cache_creation_input_tokens": u.CacheWrite + u.CacheWriteLong,
+			"cache_read_input_tokens":     u.Cached,
+			"cache_creation": map[string]any{
+				"ephemeral_5m_input_tokens": u.CacheWrite,
+				"ephemeral_1h_input_tokens": u.CacheWriteLong,
+			},
+		}
 	}
 	if !in.Stream {
 		usage := inputUsage()
