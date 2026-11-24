@@ -142,6 +142,8 @@ Optional lines, each empty or absent by default:
 | `BOBR_OUTBOUND_PRIVATE` | `allow` (default) or `deny`: whether vendor and webhook URLs may reach loopback and private addresses. |
 | `BOBR_BODY_BUDGET` | The request bodies one process holds at once, such as `512MiB` (the default) or `2GiB`. |
 | `BOBR_LOG_LEVEL` | `debug`, `info` (default), `warn` or `error`. |
+| `BOBR_BATCH_TICK` | How often the batch scheduler runs a round, such as `10s` (the default); at least `1s`. |
+| `BOBR_BATCH_WORKERS` | The sync and flex batch rows one process runs at once, `32` by default; at least 1. |
 
 After you change `.env`, run `docker compose up -d` again.
 

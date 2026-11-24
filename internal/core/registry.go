@@ -181,6 +181,7 @@ type VendorSpec struct {
 	// that starts with X-Bobr- (any case) is refused: bobr sets those itself.
 	Headers        map[string]string `json:"headers,omitempty"`
 	MaxTokensField string            `json:"max_tokens_field,omitempty"` // "" means "max_tokens"; the only other value is "max_completion_tokens"
+	Batch          *VendorBatch      `json:"batch,omitempty"`            // the vendor's batch API; nil means it has none
 	Catalog        *VendorCatalog    `json:"catalog,omitempty"`          // how the catalog knows this vendor; nil: not bound
 
 	// adapters: how a request is signed and where it goes, and the mapped adapter's mappings. The auth material
@@ -389,6 +390,7 @@ type Settings struct {
 	Prompt      *PromptRef    `json:"prompt,omitempty"`
 	Cache       *CachePolicy  `json:"cache,omitempty"`
 	Capture     *bool         `json:"capture,omitempty"`
+	Flex        *FlexPolicy   `json:"flex,omitempty"` // when a native call runs on the flex lane first
 
 	// tenancy: what a call requires of its vendor, the models a caller may pick, and whether tenant keys are used.
 	Privacy    *PrivacyNeed `json:"privacy,omitempty"`
@@ -414,6 +416,7 @@ type OperationSpec struct {
 	Group     string        `json:"group"`
 	Type      OperationType `json:"type"`
 	Sensitive bool          `json:"sensitive,omitempty"`
+	NoBatch   bool          `json:"no_batch,omitempty"` // the operation refuses batch jobs (400 batch_refused); live calls are not touched
 	Settings  Settings      `json:"settings,omitzero"`
 	Variants  []Variant     `json:"variants,omitempty"` // empty means one variant named "default" at 100
 }
@@ -448,6 +451,9 @@ type SettingsSpec struct {
 
 	// adapters: how long verdict rows are kept.
 	VerdictDays int `json:"verdict_days,omitempty"` // 0 means 30
+
+	// batch: the project's batch settings.
+	Batch *BatchSettings `json:"batch,omitempty"` // the project's batch settings
 }
 
 // DefaultActions is what the route engine does for a failure kind a RouteVendor does not override.
@@ -622,6 +628,11 @@ func (s *VendorSpec) validate(p *problems) {
 		if err := info.Check(*s); err != nil {
 			*p = append(*p, err.Error())
 		}
+	}
+
+	// batch: the vendor's batch API.
+	if s.Batch != nil {
+		s.Batch.validate(p, s.Adapter)
 	}
 }
 
@@ -956,6 +967,11 @@ func (s *SettingsSpec) validate(p *problems) {
 	if s.VerdictDays < 0 || s.VerdictDays > 3650 {
 		p.add("verdict_days", "must be from 0 to 3650")
 	}
+
+	// batch: the project's batch settings.
+	if s.Batch != nil {
+		s.Batch.validate(p)
+	}
 }
 
 // ValidateSettings checks s the way an operation's settings are checked, each field under
@@ -1002,6 +1018,11 @@ func (s *Settings) validate(p *problems, field string) {
 	case "", TenantKeysUse, TenantKeysRequired, TenantKeysOff:
 	default:
 		p.add(field+".tenant_keys", "must be use, required or off")
+	}
+
+	// batch: the flex lane.
+	if s.Flex != nil {
+		s.Flex.validate(p, field)
 	}
 }
 

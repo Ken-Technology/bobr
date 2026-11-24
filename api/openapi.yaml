@@ -60,6 +60,8 @@ tags:
     description: Call rows written by other apps.
   - name: mcp
     description: The MCP server.
+  - name: batch
+    description: Batch jobs - many rows of one operation, each answered by a deadline at the lowest price.
 
 paths:
   /healthz:
@@ -1789,6 +1791,7 @@ paths:
         - $ref: "#/components/parameters/PickHeader"
         - $ref: "#/components/parameters/PrivacyHeader"
         - $ref: "#/components/parameters/DeadlineHeader"
+        - $ref: "#/components/parameters/LaneHeader"
       requestBody:
         required: true
         content:
@@ -1829,6 +1832,8 @@ paths:
               $ref: "#/components/headers/Privacy"
             X-Bobr-Thinking-Override:
               $ref: "#/components/headers/ThinkingOverride"
+            X-Bobr-Lane:
+              $ref: "#/components/headers/Lane"
           content:
             application/json:
               schema:
@@ -3822,6 +3827,679 @@ paths:
         "404":
           $ref: "#/components/responses/NotFound"
 
+  # batch: the batch workstream's routes: jobs of many rows of one operation, each row answered once by a
+  # deadline at the lowest price that can still make it. Every one answers 404 `not_found` "<route> is not
+  # built yet" until the task that builds it has merged.
+  /v1/batch/jobs:
+    post:
+      operationId: createBatchJob
+      tags: [batch]
+      summary: Create a draft batch job
+      description: |
+        Creates a draft job from a spec and up to 1,000 inline rows; more
+        rows go in with `POST /v1/batch/jobs/{id}/rows`. All rows are checked
+        before any is stored. A repeat with the same `Idempotency-Key` by the
+        same creator answers 200 with the job the first create made. An
+        operation that says `no_batch` answers 400 `batch_refused` and
+        nothing is stored; an operation that is not registered answers 404.
+        `max_running_jobs` reached or `max_stored_bytes` full answers 409
+        `conflict`. A job holds at most 1,000,000 rows and 2 GiB of request
+        text. A `call` key sees and acts on only the jobs it created.
+      x-bobr-role: call
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/BatchJobCreate"
+      responses:
+        "200":
+          description: The job an earlier create with the same `Idempotency-Key` made.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BatchJob"
+        "201":
+          description: The new draft job.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BatchJob"
+        "400":
+          $ref: "#/components/responses/BatchInvalid"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/BatchConflict"
+        "413":
+          $ref: "#/components/responses/BatchTooLarge"
+    get:
+      operationId: listBatchJobs
+      tags: [batch]
+      summary: List batch jobs, newest first
+      description: |
+        A `call` key lists only the jobs it created; a key or user of role
+        `read` or above lists every job of the project.
+      x-bobr-role: call
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: state
+          in: query
+          description: Only jobs in this state.
+          schema:
+            $ref: "#/components/schemas/BatchJobState"
+        - name: operation
+          in: query
+          description: Only jobs of this operation.
+          schema:
+            type: string
+        - name: cursor
+          in: query
+          description: Opaque, the `next_cursor` of the previous page.
+          schema:
+            type: string
+        - $ref: "#/components/parameters/Limit"
+      responses:
+        "200":
+          description: One page of jobs.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BatchJobPage"
+        "400":
+          $ref: "#/components/responses/Invalid"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+
+  /v1/batch/jobs/{id}:
+    parameters:
+      - $ref: "#/components/parameters/BatchJobID"
+    get:
+      operationId: getBatchJob
+      tags: [batch]
+      summary: One batch job, with its counts and cost
+      description: |
+        Another key's job answers 404 to a `call` key, never 403. `read`
+        and above see every job of the project.
+      x-bobr-role: call
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: The job.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BatchJob"
+        "400":
+          $ref: "#/components/responses/Invalid"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /v1/batch/jobs/{id}/rows:
+    parameters:
+      - $ref: "#/components/parameters/BatchJobID"
+    post:
+      operationId: addBatchRows
+      tags: [batch]
+      summary: Add rows to an open job
+      description: |
+        At most 10,000 rows and 32 MiB per request, all checked before any
+        is stored. A row whose `custom_id` is already in the job, or repeated
+        in the request, is skipped and counted in `skipped`. A job that is
+        not open answers 409 `conflict`, and so does a full
+        `max_stored_bytes`. Too many rows answers 400 `invalid`, a body over
+        32 MiB 413 `invalid`.
+      x-bobr-role: call
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/BatchRowsIn"
+      responses:
+        "200":
+          description: How many rows were added and how many skipped.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BatchRowsAdded"
+        "400":
+          $ref: "#/components/responses/BatchInvalid"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/BatchConflict"
+        "413":
+          $ref: "#/components/responses/BatchTooLarge"
+
+  /v1/batch/jobs/{id}/start:
+    parameters:
+      - $ref: "#/components/parameters/BatchJobID"
+    post:
+      operationId: startBatchJob
+      tags: [batch]
+      summary: Start a draft job
+      description: |
+        Starts the job's clock and its rows. A job that is not a draft
+        answers 409 `conflict`; a job whose `max_cost_usd` cannot cover its
+        rows answers 409 `budget_exceeded`.
+      x-bobr-role: call
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: The started job.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BatchJob"
+        "400":
+          $ref: "#/components/responses/Invalid"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/BatchConflict"
+
+  /v1/batch/jobs/{id}/close:
+    parameters:
+      - $ref: "#/components/parameters/BatchJobID"
+    post:
+      operationId: closeBatchJob
+      tags: [batch]
+      summary: Stop an open job from taking rows
+      description: |
+        The job keeps running the rows it has. A job that is not open
+        answers 409 `conflict`.
+      x-bobr-role: call
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: The closed job.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BatchJob"
+        "400":
+          $ref: "#/components/responses/Invalid"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/BatchConflict"
+
+  /v1/batch/jobs/{id}/cancel:
+    parameters:
+      - $ref: "#/components/parameters/BatchJobID"
+    post:
+      operationId: cancelBatchJob
+      tags: [batch]
+      summary: Cancel a job
+      description: |
+        Its vendor batches are cancelled and its rows that had not finished
+        end `canceled`; rows already answered keep their answers. Cancelling
+        a job another key created needs the `change` role (403 `forbidden`
+        below it). The body is optional.
+      x-bobr-role: call
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/BatchCancel"
+      responses:
+        "200":
+          description: The job, canceling or canceled.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BatchJob"
+        "400":
+          $ref: "#/components/responses/Invalid"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/BatchConflict"
+
+  /v1/batch/jobs/{id}/results:
+    parameters:
+      - $ref: "#/components/parameters/BatchJobID"
+    get:
+      operationId: batchJobResults
+      tags: [batch]
+      summary: A job's row results, in row order
+      description: |
+        Without `state`, only rows in a terminal state (succeeded, failed,
+        canceled). A sensitive job's row text is deleted by the first read
+        of its result: a later read answers `text_deleted: true` and no
+        response. `read` and above see every job's results.
+      x-bobr-role: call
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: state
+          in: query
+          description: Only rows in this state.
+          schema:
+            $ref: "#/components/schemas/RowState"
+        - name: after
+          in: query
+          description: Opaque, the `next_cursor` of the previous page.
+          schema:
+            type: string
+        - name: limit
+          in: query
+          description: Page size. Default 1,000, max 1,000.
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 1000
+            default: 1000
+      responses:
+        "200":
+          description: One page of results.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BatchResultPage"
+        "400":
+          $ref: "#/components/responses/Invalid"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /v1/batch/plan:
+    post:
+      operationId: planBatch
+      tags: [batch]
+      summary: The plan for rows, without storing them
+      description: |
+        Takes a job create with up to 10,000 rows and answers which lane
+        and vendor would run each row, at what estimated cost and finish.
+        Stores nothing. An operation that says `no_batch` answers 400
+        `batch_refused`.
+      x-bobr-role: call
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/BatchJobCreate"
+      responses:
+        "200":
+          description: The plan.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BatchPlan"
+        "400":
+          $ref: "#/components/responses/BatchInvalid"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "413":
+          $ref: "#/components/responses/BatchTooLarge"
+
+  /admin/v1/batch/jobs/{id}/explain:
+    parameters:
+      - $ref: "#/components/parameters/BatchJobID"
+    get:
+      operationId: explainBatchJob
+      tags: [batch]
+      summary: Why a job ran as it did
+      description: |
+        The job, its chunks and its events, and with `custom_id` that row's
+        result and its ledger rows. Never row text beyond what the results
+        route would show.
+      x-bobr-role: read
+      parameters:
+        - name: custom_id
+          in: query
+          description: One row of the job, by the caller's own id.
+          schema:
+            type: string
+      responses:
+        "200":
+          description: The explanation.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BatchExplain"
+        "400":
+          $ref: "#/components/responses/Invalid"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /admin/v1/batch/targets:
+    get:
+      operationId: batchTargets
+      tags: [batch]
+      summary: Every target with its measured numbers or priors
+      description: |
+        One entry per route entry (vendor and lane) of every model, with its
+        turnaround, failure and latency numbers, and the vendor batches it
+        has in flight.
+      x-bobr-role: read
+      parameters:
+        - name: model
+          in: query
+          description: Only the targets of this model.
+          schema:
+            type: string
+        - name: vendor
+          in: query
+          description: Only the targets of this vendor.
+          schema:
+            type: string
+      responses:
+        "200":
+          description: The targets.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BatchTargetList"
+        "400":
+          $ref: "#/components/responses/Invalid"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+
+  /admin/v1/batch/chunks/{id}/repoll:
+    parameters:
+      - $ref: "#/components/parameters/BatchChunkID"
+    post:
+      operationId: repollBatchChunk
+      tags: [batch]
+      summary: Poll an abandoned vendor batch again
+      description: |
+        Polls the abandoned chunk's vendor batch again and takes the answers
+        the vendor billed, so no billed answer is lost. A chunk that is not
+        abandoned answers 409 `conflict`. With `dry_run=true`, it answers the
+        chunk and polls nothing.
+      x-bobr-role: change
+      parameters:
+        - $ref: "#/components/parameters/Reason"
+        - $ref: "#/components/parameters/OnBehalfOf"
+        - $ref: "#/components/parameters/DryRun"
+      responses:
+        "200":
+          description: The chunk.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BatchChunk"
+        "400":
+          $ref: "#/components/responses/Invalid"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+
+  /v1/files:
+    post:
+      operationId: uploadFile
+      tags: [batch]
+      summary: OpenAI-compatible file upload for a batch
+      description: |
+        A `multipart/form-data` upload with `purpose` = `batch` and `file`, up
+        to 200 MiB, streamed and checked line by line into a draft job. Each
+        line is `{"custom_id", "method": "POST", "url", "body"}`, at most 1
+        MiB, with `url` `/v1/chat/completions` or `/v1/embeddings`. The job's
+        operation is `X-Bobr-Operation`, else the chat route's rule. An
+        operation that says `no_batch` answers 400 `batch_refused`.
+      x-bobr-role: call
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/OperationHeader"
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [purpose, file]
+              properties:
+                purpose:
+                  type: string
+                  enum:
+                    - batch
+                file:
+                  type: string
+                  format: binary
+                  description: The JSONL file, one request per line.
+      responses:
+        "200":
+          description: The file.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BatchFile"
+        default:
+          $ref: "#/components/responses/BatchOpenAIError"
+
+  /v1/files/{id}:
+    parameters:
+      - $ref: "#/components/parameters/BatchFileID"
+    get:
+      operationId: getFile
+      tags: [batch]
+      summary: OpenAI-compatible file object
+      description: Another key's file answers 404 to a `call` key.
+      x-bobr-role: call
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: The file.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BatchFile"
+        default:
+          $ref: "#/components/responses/BatchOpenAIError"
+    delete:
+      operationId: deleteFile
+      tags: [batch]
+      summary: Delete a file
+      description: Deletes the file object; another key's file answers 404 to a `call` key.
+      x-bobr-role: call
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: The file is deleted.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BatchFileDeleted"
+        default:
+          $ref: "#/components/responses/BatchOpenAIError"
+
+  /v1/files/{id}/content:
+    parameters:
+      - $ref: "#/components/parameters/BatchFileID"
+    get:
+      operationId: getFileContent
+      tags: [batch]
+      summary: A file's lines
+      description: |
+        An input file's lines, or an output or error file built from the
+        job's rows in OpenAI's batch output shape, one JSON object per line.
+      x-bobr-role: call
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: The file's lines.
+          content:
+            application/jsonl:
+              schema:
+                type: string
+        default:
+          $ref: "#/components/responses/BatchOpenAIError"
+
+  /v1/batches:
+    post:
+      operationId: createBatch
+      tags: [batch]
+      summary: OpenAI-compatible batch create
+      description: |
+        Starts the input file's draft job. The operation is
+        `X-Bobr-Operation`, else `metadata.bobr_operation`, else the input
+        file's draft job's. `completion_window` is `24h`, or any `<n>m` or
+        `<n>h` from 5 minutes to 168 hours. An operation that says
+        `no_batch` answers 400 `batch_refused`.
+      x-bobr-role: call
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/OperationHeader"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/OpenAIBatchCreate"
+      responses:
+        "200":
+          description: The batch.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OpenAIBatch"
+        default:
+          $ref: "#/components/responses/BatchOpenAIError"
+    get:
+      operationId: listBatches
+      tags: [batch]
+      summary: OpenAI-compatible batch list, newest first
+      description: A `call` key lists only the batches it created.
+      x-bobr-role: call
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: after
+          in: query
+          description: The `last_id` of the previous page.
+          schema:
+            type: string
+        - name: limit
+          in: query
+          description: Page size. Default 20, max 100.
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 20
+      responses:
+        "200":
+          description: One page of batches.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OpenAIBatchList"
+        default:
+          $ref: "#/components/responses/BatchOpenAIError"
+
+  /v1/batches/{id}:
+    parameters:
+      - $ref: "#/components/parameters/OpenAIBatchID"
+    get:
+      operationId: getBatch
+      tags: [batch]
+      summary: OpenAI-compatible batch object
+      description: |
+        The job as an OpenAI batch: draft is `validating`, running is
+        `in_progress` (`finalizing` once every row is terminal), completed is
+        `completed` (`expired` when any row failed with kind `expired`),
+        canceling is `cancelling` and canceled is `cancelled`.
+      x-bobr-role: call
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: The batch.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OpenAIBatch"
+        default:
+          $ref: "#/components/responses/BatchOpenAIError"
+
+  /v1/batches/{id}/cancel:
+    parameters:
+      - $ref: "#/components/parameters/OpenAIBatchID"
+    post:
+      operationId: cancelBatch
+      tags: [batch]
+      summary: Cancel an OpenAI-compatible batch
+      description: Cancels the batch's job, as `POST /v1/batch/jobs/{id}/cancel` does.
+      x-bobr-role: call
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: The batch, `cancelling` or `cancelled`.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OpenAIBatch"
+        default:
+          $ref: "#/components/responses/BatchOpenAIError"
+
 webhooks:
   change:
     post:
@@ -4162,6 +4840,62 @@ components:
       schema:
         type: integer
         format: int64
+
+    # batch: the batch workstream's parameters.
+    LaneHeader:
+      name: X-Bobr-Lane
+      in: header
+      description: |
+        The lane this call runs on, instead of the one its settings choose:
+        `flex` runs it on its model's flex route entries (a slower, cheaper
+        service tier), `sync` on its sync entries. Absent, a call whose
+        `deadline_ms` is at least its `flex.min_deadline_ms` runs on flex
+        first.
+      schema:
+        type: string
+        enum:
+          - flex
+          - sync
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      description: |
+        A repeat of a job create with the same key by the same creator
+        answers 200 with the job the first create made, and stores nothing.
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 256
+    BatchJobID:
+      name: id
+      in: path
+      required: true
+      description: A batch job's `id`.
+      schema:
+        type: string
+        format: uuid
+    BatchChunkID:
+      name: id
+      in: path
+      required: true
+      description: A batch chunk's `id`.
+      schema:
+        type: string
+        format: uuid
+    BatchFileID:
+      name: id
+      in: path
+      required: true
+      description: A file's `id`.
+      schema:
+        type: string
+    OpenAIBatchID:
+      name: id
+      in: path
+      required: true
+      description: A batch's `id`, its job's id.
+      schema:
+        type: string
   headers:
     CallId:
       description: The call's `call_id` in the ledger.
@@ -4281,6 +5015,15 @@ components:
         `X-Bobr-Privacy` request header; absent when it had none.
       schema:
         type: string
+
+    # batch: the batch workstream's response headers.
+    Lane:
+      description: The lane that served the call, `sync` or `flex`.
+      schema:
+        type: string
+        enum:
+          - sync
+          - flex
 
   responses:
     Unauthorized:
@@ -4425,6 +5168,43 @@ components:
         application/json:
           schema:
             $ref: "#/components/schemas/AnthropicError"
+
+    # batch: the batch workstream's error answers.
+    BatchInvalid:
+      description: |
+        The request is malformed or fails validation, code `invalid`; or its
+        operation says `no_batch`, code `batch_refused`.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    BatchConflict:
+      description: |
+        The job's state does not allow it, `max_running_jobs` is reached or
+        `max_stored_bytes` is full, code `conflict`; or the job's
+        `max_cost_usd` refuses its start, code `budget_exceeded`.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    BatchTooLarge:
+      description: The body is over its size limit. Code `invalid`.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    BatchOpenAIError:
+      description: |
+        An error of the OpenAI-compatible file and batch routes, in the OpenAI
+        format. `error.code` is `unauthorized` (401), `forbidden` (403),
+        `not_found` (404: another key's file or batch too), `invalid` (400;
+        413 for a body over its limit), `batch_refused` (400: the operation
+        says `no_batch`), `conflict` (409), `budget_exceeded` (409: the job's
+        cost cap refuses its start), `unavailable` (503) or `internal` (500).
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/OpenAIError"
 
   schemas:
     # ---- Enums (core string types) ----
@@ -4769,6 +5549,9 @@ components:
         privacy:
           $ref: "#/components/schemas/VendorPrivacy"
           description: What the vendor offers about where data goes, with evidence. Absent claims nothing.
+        batch:
+          $ref: "#/components/schemas/VendorBatch"
+          description: The vendor's batch API. Absent, the vendor takes no route entries of lane `batch`.
     Price:
       type: object
       description: |
@@ -5078,6 +5861,8 @@ components:
           $ref: "#/components/schemas/PickPolicy"
         tenant_keys:
           $ref: "#/components/schemas/TenantKeyUse"
+        flex:
+          $ref: "#/components/schemas/FlexPolicy"
     GroupSpec:
       type: object
       additionalProperties: false
@@ -5119,6 +5904,9 @@ components:
           description: Names are unique and weights add up to more than 0. Empty means one variant named "default" at 100.
           items:
             $ref: "#/components/schemas/Variant"
+        no_batch:
+          type: boolean
+          description: The operation refuses batch jobs, files and plans with 400 `batch_refused`.
     OverrideSpec:
       type: object
       description: Settings for one tenant or entity. Set exactly one of operation and group, and at least one of tenant and entity.
@@ -5189,6 +5977,8 @@ components:
           minimum: 0
           maximum: 3650
           description: How long verdict rows are kept, in days. 0 means 30.
+        batch:
+          $ref: "#/components/schemas/BatchSettings"
 
     # ---- Adapters (internal/core: dialect.go, units.go, mapping.go, verdicts.go) ----
 
@@ -5338,6 +6128,928 @@ components:
         expires_at:
           type: string
           format: date-time
+
+    # ---- Batch (internal/core: batch.go, batch_plan.go, batch_services.go) ----
+    BatchJobState:
+      type: string
+      description: |
+        A batch job's state: `draft` (rows are being added; nothing runs),
+        `running` (started; an open job still takes rows), `canceling`
+        (cancel asked; its vendor batches are being cancelled), `completed`
+        (every row is terminal) and `canceled`.
+      enum:
+        - draft
+        - running
+        - canceling
+        - completed
+        - canceled
+    RowState:
+      type: string
+      description: A batch row's state. `succeeded`, `failed` and `canceled` are terminal.
+      enum:
+        - queued
+        - running
+        - succeeded
+        - failed
+        - canceled
+    ChunkState:
+      type: string
+      description: |
+        A chunk's state: the rows sent to one target together, as one vendor
+        batch or one run of sync or flex calls. `abandoned` is a vendor batch
+        bobr stopped polling; `POST /admin/v1/batch/chunks/{id}/repoll` polls
+        it again.
+      enum:
+        - planned
+        - submitting
+        - running
+        - canceling
+        - ended
+        - failed
+        - abandoned
+    Escalate:
+      type: string
+      description: |
+        What a job does when its batch rows will finish late: `never` (the
+        default: they finish late and cheap) or `auto` (they move to a faster
+        lane; needs `max_cost_usd` above 0). Absent means `never`.
+      enum:
+        - never
+        - auto
+    VendorBatch:
+      type: object
+      description: |
+        A vendor's batch API. Each number 0 means its default. A vendor with
+        this block can take route entries of lane `batch`.
+      additionalProperties: false
+      properties:
+        api:
+          type: string
+          description: The vendor's batch API. Absent means the vendor's adapter.
+          enum:
+            - openai
+            - anthropic
+        max_rows:
+          type: integer
+          minimum: 0
+          description: Rows per vendor batch. 0 means the API's own limit.
+        max_bytes:
+          type: integer
+          format: int64
+          minimum: 0
+          description: Bytes per vendor batch. 0 means the API's own limit.
+        max_active:
+          type: integer
+          minimum: 0
+          description: Vendor batches in flight per project. 0 means 20.
+        queued_tokens:
+          type: integer
+          format: int64
+          minimum: 0
+          description: Input tokens enqueued per vendor model. 0 means no cap.
+        window_hours:
+          type: integer
+          minimum: 0
+          maximum: 168
+          description: The completion window, in hours. 0 means 24; the anthropic batch API takes only 24.
+        expected_minutes:
+          type: integer
+          minimum: 0
+          description: The turnaround assumed until 10 batches are measured. 0 means the window.
+        cancel_minutes:
+          type: integer
+          minimum: 0
+          description: The time a cancel is assumed to take to finish. 0 means 10.
+    FlexPolicy:
+      type: object
+      description: When a native call runs on the flex lane first. A narrower level's flex replaces the wider one whole.
+      additionalProperties: false
+      required: [min_deadline_ms]
+      properties:
+        min_deadline_ms:
+          type: integer
+          minimum: 0
+          maximum: 600000
+          description: A call whose `deadline_ms` is at least this runs on flex first.
+    BatchSettings:
+      type: object
+      description: The project's batch settings. Each number 0 means its default.
+      additionalProperties: false
+      properties:
+        notify:
+          type: array
+          description: The channels a job's end is sent to, each listed once.
+          maxItems: 5
+          items:
+            type: string
+        results_days:
+          type: integer
+          minimum: 0
+          maximum: 30
+          description: How long a job's results are kept after it ends, in days. 0 means 7.
+        max_stored_bytes:
+          type: integer
+          format: int64
+          minimum: 0
+          description: Request text stored across the project's jobs. 0 means 20 GiB.
+        max_running_jobs:
+          type: integer
+          minimum: 0
+          description: Jobs in draft or running at once. 0 means 100.
+    BatchJobSpec:
+      type: object
+      required: [operation]
+      properties:
+        operation:
+          type: string
+        within:
+          type: string
+          description: |
+            How long the job may take, counted from its start: a duration such
+            as `90m` or `24h`, from 5 minutes to 168 hours. Not with
+            `deadline`. Neither set means 24 hours.
+        deadline:
+          type: string
+          format: date-time
+          description: When every row must be answered, 5 minutes to 168 hours ahead. Not with `within`.
+        lanes:
+          type: array
+          description: The lanes rows may run on. Absent means all three.
+          items:
+            type: string
+            enum:
+              - sync
+              - flex
+              - batch
+        escalate:
+          $ref: "#/components/schemas/Escalate"
+        max_cost_usd:
+          type: number
+          minimum: 0
+          description: The job's cost cap. 0 means no cap.
+        confidence:
+          type: number
+          minimum: 0
+          maximum: 0.999
+          description: The quantile turnarounds are read at, from 0.5 to 0.999. 0 means 0.95.
+        open:
+          type: boolean
+          description: The job keeps taking rows after its start, until it is closed.
+        min_chunk_rows:
+          type: integer
+          minimum: 0
+          description: An open job's rows a chunk waits for. 0 means 1,000.
+        max_wait_s:
+          type: integer
+          minimum: 0
+          description: The longest an open job's oldest queued row waits, in seconds. 0 means 300.
+        max_concurrency:
+          type: integer
+          minimum: 0
+          description: The job's sync and flex rows run at once. 0 means 8.
+    RowCounts:
+      type: object
+      required: [total, queued, running, succeeded, failed, canceled]
+      properties:
+        total:
+          type: integer
+          format: int64
+        queued:
+          type: integer
+          format: int64
+        running:
+          type: integer
+          format: int64
+        succeeded:
+          type: integer
+          format: int64
+        failed:
+          type: integer
+          format: int64
+        canceled:
+          type: integer
+          format: int64
+    LaneTotals:
+      type: object
+      description: One lane's part of a job.
+      required: [rows, attempts, cost_usd, sync_equivalent_usd, superseded_usd]
+      properties:
+        rows:
+          type: integer
+          format: int64
+          description: Rows whose answer came from this lane.
+        attempts:
+          type: integer
+          format: int64
+          description: Ledger rows recorded on this lane.
+        cost_usd:
+          type: number
+        sync_equivalent_usd:
+          type: number
+          description: The same usage at the sync price.
+        superseded_usd:
+          type: number
+          description: Billed answers that came after their row was answered.
+    BatchTotals:
+      type: object
+      required: [cost_usd, sync_equivalent_usd, superseded_usd, by_lane]
+      properties:
+        cost_usd:
+          type: number
+        sync_equivalent_usd:
+          type: number
+          description: The same usage at the sync price.
+        superseded_usd:
+          type: number
+          description: Billed answers that came after their row was answered.
+        by_lane:
+          type: object
+          additionalProperties:
+            $ref: "#/components/schemas/LaneTotals"
+    BatchJob:
+      type: object
+      description: A batch job, with its row counts and cost.
+      required: [id, project, operation, state, source, spec, open, sensitive, created_by, created_by_kind, counts, bytes, by_lane, cost_usd, sync_equivalent_usd, savings_usd, superseded_usd, created_at]
+      properties:
+        id:
+          type: string
+          format: uuid
+          description: UUIDv7.
+        project:
+          type: string
+        operation:
+          type: string
+        state:
+          $ref: "#/components/schemas/BatchJobState"
+        source:
+          type: string
+          description: The routes that made it.
+          enum:
+            - native
+            - openai
+        spec:
+          $ref: "#/components/schemas/BatchJobSpec"
+        open:
+          type: boolean
+          description: The job takes rows now - a draft, or a running open job that is not closed.
+        sensitive:
+          type: boolean
+          description: Its operation was sensitive when it was created - each row's text is served once.
+        created_by:
+          type: string
+          description: Key name or user email.
+        created_by_kind:
+          type: string
+          enum:
+            - key
+            - user
+        deadline_at:
+          type: string
+          format: date-time
+        counts:
+          $ref: "#/components/schemas/RowCounts"
+        bytes:
+          type: integer
+          format: int64
+          description: Request text stored for its rows.
+        by_lane:
+          type: object
+          description: Each lane's part, by lane. `{}` before any row ran.
+          additionalProperties:
+            $ref: "#/components/schemas/LaneTotals"
+        cost_usd:
+          type: number
+        sync_equivalent_usd:
+          type: number
+          description: The same usage at the sync price.
+        savings_usd:
+          type: number
+          description: "`sync_equivalent_usd` minus `cost_usd` when `sync_equivalent_usd` is above 0, else 0."
+        superseded_usd:
+          type: number
+          description: Billed answers that came after their row was answered.
+        cancel_reason:
+          type: string
+        created_at:
+          type: string
+          format: date-time
+        started_at:
+          type: string
+          format: date-time
+        ended_at:
+          type: string
+          format: date-time
+        results_expire_at:
+          type: string
+          format: date-time
+    BatchRowIn:
+      type: object
+      description: One row of a job - exactly one of `request` (chat) and `embed` (embedding).
+      required: [custom_id]
+      properties:
+        custom_id:
+          type: string
+          minLength: 1
+          maxLength: 256
+          description: The caller's id of the row, unique in the job.
+        tenant:
+          type: string
+        entity:
+          type: string
+        unit:
+          type: string
+        request:
+          $ref: "#/components/schemas/Request"
+        embed:
+          $ref: "#/components/schemas/EmbedRequest"
+    BatchRowError:
+      type: object
+      required: [kind, message]
+      properties:
+        kind:
+          $ref: "#/components/schemas/ErrorKind"
+        message:
+          type: string
+    BatchRowResult:
+      type: object
+      description: |
+        One row's result. A sensitive row's text is deleted by the first read
+        of its result; later reads answer `text_deleted: true` with no
+        `response` or `embedding`.
+      required: [custom_id, state, cost_usd, attempts]
+      properties:
+        custom_id:
+          type: string
+        state:
+          $ref: "#/components/schemas/RowState"
+        lane:
+          type: string
+          description: The lane that answered, or that tried last.
+        response:
+          $ref: "#/components/schemas/Response"
+        embedding:
+          $ref: "#/components/schemas/EmbedResponse"
+        error:
+          $ref: "#/components/schemas/BatchRowError"
+        cost_usd:
+          type: number
+        text_deleted:
+          type: boolean
+        attempts:
+          type: array
+          description: Every attempt of the row, in order, across lanes and vendors.
+          items:
+            $ref: "#/components/schemas/BatchAttempt"
+    BatchAttempt:
+      type: object
+      description: One attempt of a row, as its ledger row records it.
+      required: [attempt, lane, vendor, vendor_model, tier, status, latency_ms, usage, cost_usd, cost_source, fell_back]
+      properties:
+        attempt:
+          type: integer
+        lane:
+          type: string
+        vendor:
+          type: string
+        vendor_model:
+          type: string
+        tier:
+          type: integer
+        status:
+          type: string
+        error_kind:
+          $ref: "#/components/schemas/ErrorKind"
+        http_status:
+          type: integer
+        latency_ms:
+          type: integer
+          format: int64
+        usage:
+          $ref: "#/components/schemas/Usage"
+        cost_usd:
+          type: number
+        cost_source:
+          $ref: "#/components/schemas/CostSource"
+        fell_back:
+          type: boolean
+        schema_mode:
+          type: string
+        payer:
+          type: string
+        tenant_key_id:
+          type: string
+    TargetKey:
+      type: object
+      description: One route entry rows can be sent to.
+      required: [vendor, vendor_model, lane]
+      properties:
+        vendor:
+          type: string
+        vendor_model:
+          type: string
+        lane:
+          type: string
+    BatchChunk:
+      type: object
+      description: The rows sent to one target together - one vendor batch, or one run of sync or flex calls.
+      required: [id, job_id, project, lane, model, vendor, vendor_model, tier, state, rows, counts, est_usd, created_at, poll_every_s]
+      properties:
+        id:
+          type: string
+          format: uuid
+          description: UUIDv7, also the vendor batch's `bobr_chunk` metadata.
+        job_id:
+          type: string
+          format: uuid
+        project:
+          type: string
+        lane:
+          type: string
+        model:
+          type: string
+        vendor:
+          type: string
+        vendor_model:
+          type: string
+        tier:
+          type: integer
+        state:
+          $ref: "#/components/schemas/ChunkState"
+        vendor_batch_id:
+          type: string
+        vendor_files:
+          type: array
+          items:
+            type: string
+        rows:
+          type: integer
+        counts:
+          $ref: "#/components/schemas/RowCounts"
+        est_usd:
+          type: number
+        created_at:
+          type: string
+          format: date-time
+        submitted_at:
+          type: string
+          format: date-time
+        cancel_requested_at:
+          type: string
+          format: date-time
+        ended_at:
+          type: string
+          format: date-time
+        next_poll_at:
+          type: string
+          format: date-time
+        poll_lease_until:
+          type: string
+          format: date-time
+        poll_every_s:
+          type: integer
+          description: The current poll interval, in seconds - 30, doubling up to 300.
+        error:
+          type: string
+          description: The vendor's message when the chunk failed. Never request text.
+    BatchEvent:
+      type: object
+      description: One step in a job's history.
+      required: [id, job_id, at, kind]
+      properties:
+        id:
+          type: integer
+          format: int64
+        job_id:
+          type: string
+          format: uuid
+        at:
+          type: string
+          format: date-time
+        kind:
+          type: string
+        chunk_id:
+          type: string
+        rows:
+          type: integer
+        detail:
+          type: object
+          description: What the step decided, as a JSON object.
+        node:
+          type: string
+          description: The process that wrote it.
+    BatchExplain:
+      type: object
+      description: |
+        Why a job ran as it did. With `custom_id`, also that row's result and
+        its ledger rows.
+      required: [job, chunks, events]
+      properties:
+        job:
+          $ref: "#/components/schemas/BatchJob"
+        chunks:
+          type: array
+          items:
+            $ref: "#/components/schemas/BatchChunk"
+        events:
+          type: array
+          items:
+            $ref: "#/components/schemas/BatchEvent"
+        row:
+          $ref: "#/components/schemas/BatchRowResult"
+        calls:
+          type: array
+          items:
+            $ref: "#/components/schemas/CallRow"
+    TargetStats:
+      type: object
+      description: A target's measured numbers, or its priors until enough are measured.
+      required: [source, samples, turnaround_s, turnaround_p50_s, turnaround_p95_s, cancel_s, row_fail_rate, latency_p50_ms, latency_p95_ms, flex_busy_rate]
+      properties:
+        source:
+          type: string
+          enum:
+            - measured
+            - prior
+        samples:
+          type: integer
+        turnaround_s:
+          type: number
+          description: The turnaround at the confidence asked, in seconds.
+        turnaround_p50_s:
+          type: number
+        turnaround_p95_s:
+          type: number
+        cancel_s:
+          type: number
+          description: The time a cancel takes at the confidence asked, in seconds.
+        row_fail_rate:
+          type: number
+        latency_p50_ms:
+          type: number
+          description: Sync and flex.
+        latency_p95_ms:
+          type: number
+          description: Sync and flex.
+        flex_busy_rate:
+          type: number
+    TargetView:
+      type: object
+      required: [target, model, tier, stats, in_flight, max_active]
+      properties:
+        target:
+          $ref: "#/components/schemas/TargetKey"
+        model:
+          type: string
+        tier:
+          type: integer
+        stats:
+          $ref: "#/components/schemas/TargetStats"
+        in_flight:
+          type: integer
+          description: Its vendor batches submitting, running or canceling.
+        max_active:
+          type: integer
+          description: The vendor's effective `max_active`; 0 for sync and flex.
+    BatchTargetList:
+      type: object
+      required: [targets]
+      properties:
+        targets:
+          type: array
+          items:
+            $ref: "#/components/schemas/TargetView"
+    Assignment:
+      type: object
+      description: Rows the plan sends to one target.
+      required: [target, model, tier, rows, bytes, est_usd, est_finish]
+      properties:
+        target:
+          $ref: "#/components/schemas/TargetKey"
+        model:
+          type: string
+        tier:
+          type: integer
+        rows:
+          type: array
+          description: The rows' sequence numbers, in send order.
+          items:
+            type: integer
+            format: int64
+        bytes:
+          type: integer
+          format: int64
+        est_usd:
+          type: number
+        est_finish:
+          type: string
+          format: date-time
+        at_risk:
+          type: boolean
+          description: No target could take these rows in time.
+    PlanTotal:
+      type: object
+      required: [target, rows, at_risk, est_usd, est_finish, stats_source]
+      properties:
+        target:
+          $ref: "#/components/schemas/TargetKey"
+        rows:
+          type: integer
+        at_risk:
+          type: integer
+        est_usd:
+          type: number
+        est_finish:
+          type: string
+          format: date-time
+        stats_source:
+          type: string
+          description: The target's `TargetStats.source`.
+    PlanNote:
+      type: object
+      required: [code]
+      properties:
+        code:
+          type: string
+          description: |
+            `batch_too_slow`, `no_capacity`, `unpriced_lane`,
+            `lane_not_allowed`, `excluded` or `privacy_unmet`. A client must
+            accept a code it does not know.
+        target:
+          $ref: "#/components/schemas/TargetKey"
+        rows:
+          type: integer
+        detail:
+          type: string
+    BatchPlan:
+      type: object
+      description: Which target would run each row, at what estimated cost and finish.
+      required: [assignments, targets, rows, at_risk, est_usd, sync_equivalent_usd, stats_source]
+      properties:
+        assignments:
+          type: array
+          items:
+            $ref: "#/components/schemas/Assignment"
+        targets:
+          type: array
+          items:
+            $ref: "#/components/schemas/PlanTotal"
+        rows:
+          type: integer
+        at_risk:
+          type: integer
+        est_usd:
+          type: number
+        sync_equivalent_usd:
+          type: number
+          description: The same rows on the first sync target.
+        est_finish:
+          type: string
+          format: date-time
+        stats_source:
+          type: string
+          enum:
+            - measured
+            - prior
+            - mixed
+        notes:
+          type: array
+          items:
+            $ref: "#/components/schemas/PlanNote"
+    BatchJobCreate:
+      type: object
+      required: [spec]
+      properties:
+        spec:
+          $ref: "#/components/schemas/BatchJobSpec"
+        rows:
+          type: array
+          description: At most 1,000 rows on create, 10,000 on the plan route.
+          maxItems: 10000
+          items:
+            $ref: "#/components/schemas/BatchRowIn"
+    BatchRowsIn:
+      type: object
+      required: [rows]
+      properties:
+        rows:
+          type: array
+          maxItems: 10000
+          items:
+            $ref: "#/components/schemas/BatchRowIn"
+    BatchRowsAdded:
+      type: object
+      required: [added, skipped]
+      properties:
+        added:
+          type: integer
+        skipped:
+          type: integer
+          description: Rows whose `custom_id` was already in the job, or repeated in the request.
+    BatchCancel:
+      type: object
+      properties:
+        reason:
+          type: string
+          maxLength: 256
+    BatchJobPage:
+      type: object
+      required: [jobs]
+      properties:
+        jobs:
+          type: array
+          items:
+            $ref: "#/components/schemas/BatchJob"
+        next_cursor:
+          type: string
+          description: Absent on the last page.
+    BatchResultPage:
+      type: object
+      required: [results]
+      properties:
+        results:
+          type: array
+          items:
+            $ref: "#/components/schemas/BatchRowResult"
+        next_cursor:
+          type: string
+          description: Absent on the last page.
+    BatchFile:
+      type: object
+      description: An OpenAI-compatible file object.
+      required: [id, object, bytes, created_at, filename, purpose]
+      properties:
+        id:
+          type: string
+        object:
+          type: string
+          enum:
+            - file
+        bytes:
+          type: integer
+          format: int64
+        created_at:
+          type: integer
+          format: int64
+          description: Unix seconds.
+        expires_at:
+          type: integer
+          format: int64
+          description: Unix seconds.
+        filename:
+          type: string
+        purpose:
+          type: string
+          description: "`batch`, or `batch_output` for an output or error file."
+          enum:
+            - batch
+            - batch_output
+    BatchFileDeleted:
+      type: object
+      required: [id, object, deleted]
+      properties:
+        id:
+          type: string
+        object:
+          type: string
+          enum:
+            - file
+        deleted:
+          type: boolean
+    OpenAIBatchCreate:
+      type: object
+      required: [input_file_id, endpoint, completion_window]
+      properties:
+        input_file_id:
+          type: string
+        endpoint:
+          type: string
+          enum:
+            - /v1/chat/completions
+            - /v1/embeddings
+        completion_window:
+          type: string
+          description: "`24h`, or `<n>m` or `<n>h` from 5 minutes to 168 hours."
+        metadata:
+          type: object
+          description: "`bobr_operation` names the operation when `X-Bobr-Operation` does not."
+          additionalProperties:
+            type: string
+    OpenAIRequestCounts:
+      type: object
+      required: [total, completed, failed]
+      properties:
+        total:
+          type: integer
+          format: int64
+        completed:
+          type: integer
+          format: int64
+        failed:
+          type: integer
+          format: int64
+    OpenAIBatchBobr:
+      type: object
+      description: What bobr adds to an OpenAI batch object.
+      required: [job_id, by_lane, cost_usd, savings_usd, superseded_usd]
+      properties:
+        job_id:
+          type: string
+          format: uuid
+        by_lane:
+          type: object
+          additionalProperties:
+            $ref: "#/components/schemas/LaneTotals"
+        cost_usd:
+          type: number
+        savings_usd:
+          type: number
+        superseded_usd:
+          type: number
+    OpenAIBatch:
+      type: object
+      description: A batch job as an OpenAI-compatible batch object. Times are Unix seconds.
+      required: [id, object, endpoint, input_file_id, completion_window, status, output_file_id, error_file_id, created_at, in_progress_at, expires_at, finalizing_at, completed_at, failed_at, expired_at, cancelling_at, cancelled_at, request_counts, metadata, bobr]
+      properties:
+        id:
+          type: string
+          description: The job's id.
+        object:
+          type: string
+          enum:
+            - batch
+        endpoint:
+          type: string
+        input_file_id:
+          type: string
+        completion_window:
+          type: string
+        status:
+          type: string
+          enum:
+            - validating
+            - in_progress
+            - finalizing
+            - completed
+            - expired
+            - cancelling
+            - cancelled
+        output_file_id:
+          type: [string, "null"]
+        error_file_id:
+          type: [string, "null"]
+        created_at:
+          type: integer
+          format: int64
+        in_progress_at:
+          type: [integer, "null"]
+          format: int64
+        expires_at:
+          type: [integer, "null"]
+          format: int64
+        finalizing_at:
+          type: [integer, "null"]
+          format: int64
+        completed_at:
+          type: [integer, "null"]
+          format: int64
+        failed_at:
+          type: [integer, "null"]
+          format: int64
+        expired_at:
+          type: [integer, "null"]
+          format: int64
+        cancelling_at:
+          type: [integer, "null"]
+          format: int64
+        cancelled_at:
+          type: [integer, "null"]
+          format: int64
+        request_counts:
+          $ref: "#/components/schemas/OpenAIRequestCounts"
+        metadata:
+          type: [object, "null"]
+          additionalProperties:
+            type: string
+        bobr:
+          $ref: "#/components/schemas/OpenAIBatchBobr"
+    OpenAIBatchList:
+      type: object
+      required: [object, data, first_id, last_id, has_more]
+      properties:
+        object:
+          type: string
+          enum:
+            - list
+        data:
+          type: array
+          items:
+            $ref: "#/components/schemas/OpenAIBatch"
+        first_id:
+          type: [string, "null"]
+        last_id:
+          type: [string, "null"]
+        has_more:
+          type: boolean
 
     # ---- A/B experiments (internal/core/ab.go) ----
 
@@ -6861,6 +8573,9 @@ components:
           $ref: "#/components/schemas/ModelSpec"
         config_hash:
           type: string
+        lane:
+          type: string
+          description: The lane the config runs on - `flex` or `batch`; absent for sync.
         vendors:
           type: object
           description: Every vendor the model's route names, by vendor name.
@@ -6963,13 +8678,15 @@ components:
                 Call routes only: vendor_error (with `kind`; its status follows the
                 kind, as `VendorFailed` lists), limited (503: bobr holds too many
                 request bodies), canceled (499), loop (508: the call passed through
-                more than 2 bobr gateways), budget_exceeded (429: a hard budget
-                refused the call), privacy_unmet (400: no route entry meets the
+                more than 2 bobr gateways), budget_exceeded (429 on a call a budget
+                refused; 409 when a job's cost cap refuses its start), privacy_unmet (400: no route entry meets the
                 call's privacy requirement), pick_not_allowed (the model the
                 call or its tenant picked is not one it may pick),
                 tenant_key_required (the call needs a key its tenant stored, and
                 there is none), tenant_key_rejected (the vendor refused the
                 tenant's key).
+                Batch routes: batch_refused (400: a job, file or plan names an
+                operation that says `no_batch`).
               enum:
                 - unauthorized
                 - forbidden
@@ -6988,6 +8705,7 @@ components:
                 - pick_not_allowed
                 - tenant_key_required
                 - tenant_key_rejected
+                - batch_refused
             message:
               type: string
             kind:

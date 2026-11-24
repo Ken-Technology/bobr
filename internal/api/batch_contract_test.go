@@ -1,0 +1,273 @@
+// Copyright 2026 The bobr Authors
+// SPDX-License-Identifier: Apache-2.0
+
+package api_test
+
+import (
+	"encoding/json"
+	"net/http"
+	"os"
+	"path/filepath"
+	"reflect"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/getkin/kin-openapi/openapi3"
+
+	"github.com/Ken-Technology/bobr/internal/core"
+	"github.com/Ken-Technology/bobr/internal/fakevendor"
+	"github.com/Ken-Technology/bobr/internal/server/servertest"
+)
+
+// batchRoutes is every batch route and the lowest role it allows; openai marks the OpenAI-compatible ones.
+var batchRoutes = []struct {
+	pattern string
+	role    core.Role4Key
+	openai  bool
+}{
+	{"POST /v1/batch/jobs", core.RoleCall, false},
+	{"GET /v1/batch/jobs", core.RoleCall, false},
+	{"GET /v1/batch/jobs/{id}", core.RoleCall, false},
+	{"POST /v1/batch/jobs/{id}/rows", core.RoleCall, false},
+	{"POST /v1/batch/jobs/{id}/start", core.RoleCall, false},
+	{"POST /v1/batch/jobs/{id}/close", core.RoleCall, false},
+	{"POST /v1/batch/jobs/{id}/cancel", core.RoleCall, false},
+	{"GET /v1/batch/jobs/{id}/results", core.RoleCall, false},
+	{"POST /v1/batch/plan", core.RoleCall, false},
+	{"GET /admin/v1/batch/jobs/{id}/explain", core.RoleRead, false},
+	{"GET /admin/v1/batch/targets", core.RoleRead, false},
+	{"POST /admin/v1/batch/chunks/{id}/repoll", core.RoleChange, false},
+	{"POST /v1/files", core.RoleCall, true},
+	{"GET /v1/files/{id}", core.RoleCall, true},
+	{"GET /v1/files/{id}/content", core.RoleCall, true},
+	{"DELETE /v1/files/{id}", core.RoleCall, true},
+	{"POST /v1/batches", core.RoleCall, true},
+	{"GET /v1/batches", core.RoleCall, true},
+	{"GET /v1/batches/{id}", core.RoleCall, true},
+	{"POST /v1/batches/{id}/cancel", core.RoleCall, true},
+}
+
+// batchRequest sends one request to a batch route pattern, {id} filled, as the key in auth ("" for none).
+func batchRequest(t *testing.T, srv *servertest.Server, pattern, auth string) (*http.Response, []byte) {
+	t.Helper()
+	method, path, _ := strings.Cut(pattern, " ")
+	path = strings.ReplaceAll(path, "{id}", "0190a5b2-0000-7000-8000-000000000001")
+	body := ""
+	if method == http.MethodPost {
+		body = "{}"
+	}
+	return srv.Do(t, method, path, body, "Authorization", auth, core.HeaderReason, "r")
+}
+
+// Every batch route answers 404 not_found "<pattern> is not built yet" until its task merges, in the error
+// format of its route: the admin shape on the native routes, the OpenAI shape on /v1/files and /v1/batches.
+func TestBatchRoutesNotBuilt(t *testing.T) {
+	srv := servertest.Start(t)
+	for _, rt := range batchRoutes {
+		resp, body := batchRequest(t, srv, rt.pattern, "Bearer "+srv.AdminKey)
+		v := decode(t, body)
+		msg := rt.pattern + " is not built yet"
+		if resp.StatusCode != http.StatusNotFound || at(v, "error", "code") != "not_found" || at(v, "error", "message") != msg {
+			t.Errorf("%s: %d %s, want 404 not_found %q", rt.pattern, resp.StatusCode, body, msg)
+			continue
+		}
+		e, _ := v["error"].(map[string]any)
+		if rt.openai {
+			if p, ok := e["param"]; !ok || p != nil || e["type"] != "invalid_request_error" {
+				t.Errorf("%s: not the OpenAI error shape: %s", rt.pattern, body)
+			}
+		} else if len(v) != 1 || len(e) != 2 {
+			t.Errorf("%s: not the admin error shape: %s", rt.pattern, body)
+		}
+	}
+}
+
+// The route's role is checked before the stub answers: a key below it gets 403, never 404, and no key 401.
+func TestBatchRoutesCheckRoleFirst(t *testing.T) {
+	srv := servertest.Start(t)
+	keys := map[core.Role4Key]string{
+		core.RoleCall: "Bearer " + tenancyKey(t, srv, "app-1", core.RoleCall),
+		core.RoleRead: "Bearer " + tenancyKey(t, srv, "reader-1", core.RoleRead),
+	}
+	below := map[core.Role4Key]core.Role4Key{core.RoleRead: core.RoleCall, core.RoleChange: core.RoleRead}
+	checked := 0
+	for _, rt := range batchRoutes {
+		if rt.role == core.RoleCall {
+			continue
+		}
+		resp, body := batchRequest(t, srv, rt.pattern, keys[below[rt.role]])
+		wantError(t, resp, body, http.StatusForbidden, "forbidden", "")
+		checked++
+	}
+	if checked != 3 {
+		t.Fatalf("checked %d routes above call, want 3", checked)
+	}
+	resp, body := batchRequest(t, srv, "GET /admin/v1/batch/targets", keys[core.RoleCall])
+	wantError(t, resp, body, http.StatusForbidden, "forbidden", "")
+	resp, body = batchRequest(t, srv, "POST /admin/v1/batch/chunks/{id}/repoll", keys[core.RoleCall])
+	wantError(t, resp, body, http.StatusForbidden, "forbidden", "")
+
+	resp, body = batchRequest(t, srv, "POST /v1/batch/jobs", "")
+	wantError(t, resp, body, http.StatusUnauthorized, "unauthorized", "")
+	resp, body = batchRequest(t, srv, "POST /v1/batches", "")
+	if v := decode(t, body); resp.StatusCode != http.StatusUnauthorized || at(v, "error", "code") != "unauthorized" {
+		t.Errorf("POST /v1/batches with no key: %d %s", resp.StatusCode, body)
+	}
+}
+
+// The vendor batch block, the operation flex setting and no_batch flag, and the project batch settings apply,
+// export, read back and patch through the generic commands, and an out-of-range value is refused.
+func TestBatchRegistryFieldsRoundTrip(t *testing.T) {
+	srv := servertest.Start(t)
+	srv.RegisterSlice(t, fakevendor.Start(t), nil)
+
+	var vendor core.Object
+	if err := json.Unmarshal([]byte(srv.MustCLI(t, "get", "vendor", "fake-a", "--json")), &vendor); err != nil {
+		t.Fatal(err)
+	}
+	var vspec map[string]any
+	if err := json.Unmarshal(vendor.Spec, &vspec); err != nil {
+		t.Fatal(err)
+	}
+	vspec["batch"] = map[string]any{"api": "openai", "max_active": 10, "expected_minutes": 60}
+	vjson, err := json.Marshal(vspec)
+	if err != nil {
+		t.Fatal(err)
+	}
+	file := "kind: vendor\nname: fake-a\nspec: " + string(vjson) + "\n---\n" +
+		"kind: operation\nname: support.reply\nspec: {group: support, type: chat, no_batch: true, " +
+		"settings: {model: small-1, thinking: low, max_tokens: 512, flex: {min_deadline_ms: 300000}}}\n---\n" +
+		"kind: settings\nname: project\nspec: {batch: {notify: [ops], results_days: 3}}\n"
+	path := filepath.Join(t.TempDir(), "batch.yaml")
+	if err := os.WriteFile(path, []byte(file), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, stderr, code := srv.CLI(t, "apply", path, "--reason", "r"); code != 0 {
+		t.Fatalf("apply: exit %d: %s", code, stderr)
+	}
+
+	var docs []struct {
+		Kind core.Kind       `json:"kind"`
+		Name string          `json:"name"`
+		Spec json.RawMessage `json:"spec"`
+	}
+	if err := json.Unmarshal([]byte(srv.MustCLI(t, "export", "--json")), &docs); err != nil {
+		t.Fatal(err)
+	}
+	exported := map[core.Kind]json.RawMessage{}
+	for _, d := range docs {
+		if (d.Kind == core.KindVendor && d.Name == "fake-a") || (d.Kind == core.KindOperation && d.Name == "support.reply") || d.Kind == core.KindSettings {
+			exported[d.Kind] = d.Spec
+		}
+	}
+	var ev core.VendorSpec
+	var eo core.OperationSpec
+	var es core.SettingsSpec
+	for kind, v := range map[core.Kind]any{core.KindVendor: &ev, core.KindOperation: &eo, core.KindSettings: &es} {
+		if err := json.Unmarshal(exported[kind], v); err != nil {
+			t.Fatalf("export %s: %v: %s", kind, err, exported[kind])
+		}
+	}
+	if ev.Batch == nil || *ev.Batch != (core.VendorBatch{API: "openai", MaxActive: 10, ExpectedMinutes: 60}) {
+		t.Errorf("export vendor batch = %+v", ev.Batch)
+	}
+	if !eo.NoBatch || eo.Settings.Flex == nil || eo.Settings.Flex.MinDeadlineMS != 300000 {
+		t.Errorf("export operation: no_batch %v, flex %+v", eo.NoBatch, eo.Settings.Flex)
+	}
+	if es.Batch == nil || es.Batch.ResultsDays != 3 || len(es.Batch.Notify) != 1 || es.Batch.Notify[0] != "ops" {
+		t.Errorf("export settings batch = %+v", es.Batch)
+	}
+
+	getVendorBatch := func() core.VendorBatch {
+		t.Helper()
+		var obj core.Object
+		var spec core.VendorSpec
+		if err := json.Unmarshal([]byte(srv.MustCLI(t, "get", "vendor", "fake-a", "--json")), &obj); err != nil {
+			t.Fatal(err)
+		}
+		if err := json.Unmarshal(obj.Spec, &spec); err != nil || spec.Batch == nil {
+			t.Fatalf("get vendor fake-a: %v %s", err, obj.Spec)
+		}
+		return *spec.Batch
+	}
+	if got := getVendorBatch(); got.MaxActive != 10 {
+		t.Errorf("get vendor fake-a: max_active %d, want 10", got.MaxActive)
+	}
+	var op core.Object
+	var opSpec core.OperationSpec
+	if err := json.Unmarshal([]byte(srv.MustCLI(t, "get", "operation", "support.reply", "--json")), &op); err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal(op.Spec, &opSpec); err != nil || !opSpec.NoBatch ||
+		opSpec.Settings.Flex == nil || *opSpec.Settings.Flex != (core.FlexPolicy{MinDeadlineMS: 300000}) {
+		t.Errorf("get operation support.reply: %v %s", err, op.Spec)
+	}
+	var settings core.Object
+	var settingsSpec core.SettingsSpec
+	if err := json.Unmarshal([]byte(srv.MustCLI(t, "get", "settings", "--json")), &settings); err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal(settings.Spec, &settingsSpec); err != nil || settingsSpec.Batch == nil ||
+		!reflect.DeepEqual(*settingsSpec.Batch, core.BatchSettings{Notify: []string{"ops"}, ResultsDays: 3}) {
+		t.Errorf("get settings: %v %s", err, settings.Spec)
+	}
+
+	_, stderr, code := srv.CLI(t, "set", "settings", "--patch", `{"batch":{"results_days":31}}`, "--reason", "r")
+	if code != 5 || !strings.Contains(stderr, "batch.results_days: must be from 1 to 30") {
+		t.Errorf("set settings results_days 31: exit %d, stderr %q; want 5 and the batch.results_days message", code, stderr)
+	}
+	_, stderr, code = srv.CLI(t, "set", "vendor", "fake-a", "--patch", `{"batch":{"max_active":4}}`, "--reason", "r")
+	if code != 0 {
+		t.Fatalf("set vendor fake-a max_active 4: exit %d: %s", code, stderr)
+	}
+	if got := getVendorBatch(); got != (core.VendorBatch{API: "openai", MaxActive: 4, ExpectedMinutes: 60}) {
+		t.Errorf("after the patch: %+v, want max_active 4 and the rest kept", got)
+	}
+}
+
+// The OpenAPI file lists the batch headers: X-Bobr-Lane in and out of POST /v1/calls, Idempotency-Key on the job
+// create, and the audit headers and the dry run on the chunk repoll, the one batch route that is an audited write.
+func TestBatchOpenAPIHeaders(t *testing.T) {
+	loader := openapi3.NewLoader()
+	doc, err := loader.LoadFromFile("../../api/openapi.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	params := func(method, path string) map[string]*openapi3.Parameter {
+		t.Helper()
+		item := doc.Paths.Value(path)
+		if item == nil || item.GetOperation(method) == nil {
+			t.Fatalf("api/openapi.yaml has no %s %s", method, path)
+		}
+		out := map[string]*openapi3.Parameter{}
+		for _, p := range append(item.Parameters, item.GetOperation(method).Parameters...) {
+			out[p.Value.In+" "+p.Value.Name] = p.Value
+		}
+		return out
+	}
+
+	calls := params(http.MethodPost, "/v1/calls")
+	if p := calls["header "+core.HeaderLane]; p == nil || !slices.Equal(p.Schema.Value.Enum, []any{core.LaneFlex, core.LaneSync}) {
+		t.Errorf("POST /v1/calls: the %s parameter is %+v, want one of flex and sync", core.HeaderLane, p)
+	}
+	if doc.Paths.Value("/v1/calls").Post.Responses.Status(200).Value.Headers[core.HeaderLane] == nil {
+		t.Errorf("POST /v1/calls: the 200 answer does not list %s", core.HeaderLane)
+	}
+	if params(http.MethodPost, "/v1/batch/jobs")["header "+core.HeaderIdempotencyKey] == nil {
+		t.Errorf("POST /v1/batch/jobs does not take %s", core.HeaderIdempotencyKey)
+	}
+	repoll := params(http.MethodPost, "/admin/v1/batch/chunks/{id}/repoll")
+	if p := repoll["header "+core.HeaderReason]; p == nil || !p.Required {
+		t.Errorf("the repoll route does not require %s", core.HeaderReason)
+	}
+	for _, key := range []string{"header " + core.HeaderOnBehalf, "query dry_run"} {
+		if repoll[key] == nil {
+			t.Errorf("the repoll route does not take %s", key)
+		}
+	}
+	codes := doc.Components.Schemas["Error"].Value.Properties["error"].Value.Properties["code"].Value.Enum
+	if !slices.Contains(codes, any("batch_refused")) {
+		t.Errorf("the error codes %v do not hold batch_refused", codes)
+	}
+}

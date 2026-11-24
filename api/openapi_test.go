@@ -70,6 +70,26 @@ var routes = []struct{ method, path, role string }{
 	// budgets:
 
 	// batch:
+	{"POST", "/v1/batch/jobs", "call"},
+	{"GET", "/v1/batch/jobs", "call"},
+	{"GET", "/v1/batch/jobs/{id}", "call"},
+	{"POST", "/v1/batch/jobs/{id}/rows", "call"},
+	{"POST", "/v1/batch/jobs/{id}/start", "call"},
+	{"POST", "/v1/batch/jobs/{id}/close", "call"},
+	{"POST", "/v1/batch/jobs/{id}/cancel", "call"},
+	{"GET", "/v1/batch/jobs/{id}/results", "call"},
+	{"POST", "/v1/batch/plan", "call"},
+	{"GET", "/admin/v1/batch/jobs/{id}/explain", "read"},
+	{"GET", "/admin/v1/batch/targets", "read"},
+	{"POST", "/admin/v1/batch/chunks/{id}/repoll", "change"},
+	{"POST", "/v1/files", "call"},
+	{"GET", "/v1/files/{id}", "call"},
+	{"GET", "/v1/files/{id}/content", "call"},
+	{"DELETE", "/v1/files/{id}", "call"},
+	{"POST", "/v1/batches", "call"},
+	{"GET", "/v1/batches", "call"},
+	{"GET", "/v1/batches/{id}", "call"},
+	{"POST", "/v1/batches/{id}/cancel", "call"},
 
 	// prompts:
 
@@ -162,6 +182,18 @@ var coreSchemas = map[string]any{
 	// budgets:
 
 	// batch:
+	"VendorBatch": core.VendorBatch{}, "FlexPolicy": core.FlexPolicy{}, "BatchSettings": core.BatchSettings{},
+	"BatchJobSpec": core.BatchJobSpec{}, "RowCounts": core.RowCounts{}, "LaneTotals": core.LaneTotals{},
+	"BatchTotals": core.BatchTotals{}, "BatchJob": core.BatchJob{}, "BatchRowIn": core.BatchRowIn{},
+	"BatchRowError": core.BatchRowError{}, "BatchRowResult": core.BatchRowResult{}, "BatchAttempt": core.BatchAttempt{},
+	"TargetKey": core.TargetKey{}, "BatchChunk": core.BatchChunk{}, "BatchEvent": core.BatchEvent{},
+	"BatchExplain": core.BatchExplain{}, "TargetStats": core.TargetStats{}, "TargetView": core.TargetView{},
+	"Assignment": core.Assignment{}, "PlanTotal": core.PlanTotal{}, "PlanNote": core.PlanNote{}, "BatchPlan": core.BatchPlan{},
+	"BatchJobCreate": core.BatchJobCreate{}, "BatchRowsIn": core.BatchRowsIn{}, "BatchRowsAdded": core.BatchRowsAdded{},
+	"BatchCancel": core.BatchCancel{}, "BatchJobPage": core.BatchJobPage{}, "BatchResultPage": core.BatchResultPage{},
+	"BatchFile": core.BatchFile{}, "OpenAIBatchCreate": core.OpenAIBatchCreate{},
+	"OpenAIRequestCounts": core.OpenAIRequestCounts{}, "OpenAIBatchBobr": core.OpenAIBatchBobr{},
+	"OpenAIBatch": core.OpenAIBatch{}, "OpenAIBatchList": core.OpenAIBatchList{},
 
 	// prompts:
 
@@ -247,6 +279,11 @@ var coreEnums = map[string][]string{
 	// budgets:
 
 	// batch:
+	"BatchJobState": strs([]core.BatchJobState{core.JobDraft, core.JobRunning, core.JobCanceling, core.JobCompleted, core.JobCanceled}),
+	"RowState":      strs([]core.RowState{core.RowQueued, core.RowRunning, core.RowSucceeded, core.RowFailed, core.RowCanceled}),
+	"ChunkState": strs([]core.ChunkState{core.ChunkPlanned, core.ChunkSubmitting, core.ChunkRunning, core.ChunkCanceling,
+		core.ChunkEnded, core.ChunkFailed, core.ChunkAbandoned}),
+	"Escalate": strs([]core.Escalate{core.EscalateNever, core.EscalateAuto}),
 
 	// prompts:
 
@@ -497,8 +534,9 @@ func TestOpenAPIDryRun(t *testing.T) {
 	// The catalog's: sync, the source write, import, review accept and reject, family move and revert.
 	// The A/B workstream's: experiment start, ramp, stop and conclude, variant add, set and remove.
 	// The tenancy's: the tenant key put, patch and delete, the pick put and delete.
-	if audited != 29 {
-		t.Errorf("%d routes take %s, want 29", audited, core.HeaderReason)
+	// The batch workstream's: chunk repoll.
+	if audited != 30 {
+		t.Errorf("%d routes take %s, want 30", audited, core.HeaderReason)
 	}
 	for _, key := range []string{"POST /admin/v1/projects", "POST /v1/ledger/calls", "POST /admin/v1/ledger/import"} {
 		method, path, _ := strings.Cut(key, " ")

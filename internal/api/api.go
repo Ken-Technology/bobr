@@ -72,6 +72,7 @@ type Parts struct {
 	// budgets: the budgets' parts.
 
 	// batch: the batch lane's parts.
+	Batch BatchParts // the batch workstream's handler parts; each nil one answers "not built yet"
 
 	// prompts: the prompt store's parts.
 
