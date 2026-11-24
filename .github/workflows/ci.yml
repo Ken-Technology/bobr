@@ -22,7 +22,7 @@ jobs:
     # label list, without a commit. Unset means ubuntu-latest. A pull request
     # from a fork always runs on a hosted runner.
     runs-on: ${{ github.event.pull_request.head.repo.fork && 'ubuntu-latest' || fromJSON(vars.BOBR_CI_RUNNER || '"ubuntu-latest"') }}
-    timeout-minutes: 20
+    timeout-minutes: 30
     env:
       # The port make test-db creates bobr-test-pg on. Set the repo variable
       # BOBR_TEST_PG_PORT when 54329 is taken on the runner; an existing
