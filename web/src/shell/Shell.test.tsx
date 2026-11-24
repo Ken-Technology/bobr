@@ -6,17 +6,22 @@ import { act, screen, within } from '@testing-library/react';
 import { api } from '../api/client';
 import { renderWithApp } from '../test/render';
 import { initials } from './Shell';
+import { navEntries } from './screens';
 
-// The screen tasks add their folders on top of this branch; the shell's own tests see none of them.
-vi.mock('./screens', () => ({ findScreen: () => undefined }));
+// The shell's own tests use the real nav entries but render no screen, so they hold however many
+// screen folders exist.
+vi.mock('./screens', async (importOriginal) => ({ ...(await importOriginal<typeof import('./screens')>()), findScreen: () => undefined }));
 
 const names = (el: HTMLElement, role: 'link' | 'button') => within(el).getAllByRole(role).map((x) => x.textContent);
+const labels = (bar: boolean) => navEntries.filter((e) => !!e.bar === bar).map((e) => e.label);
 
 describe('shell', () => {
   it('lists the sections in the sidebar, the project, and the person', async () => {
     renderWithApp();
     const nav = await screen.findByRole('navigation', { name: 'Sections' });
-    expect(names(nav, 'link')).toEqual(['Spend', 'Operations', 'Models', 'Vendors', 'Calls']);
+    const links = names(nav, 'link');
+    expect(links).toEqual(navEntries.map((e) => e.label));
+    expect(links.filter((l) => ['Spend', 'Operations', 'Models', 'Vendors', 'Calls'].includes(l!))).toEqual(['Spend', 'Operations', 'Models', 'Vendors', 'Calls']);
     expect(within(nav).getByRole('link', { name: 'Spend' }).getAttribute('aria-current')).toBe('page');
     const side = screen.getByRole('complementary');
     expect(within(side).getByRole('link', { name: 'Settings' }).getAttribute('href')).toBe('#/settings');
@@ -24,16 +29,16 @@ describe('shell', () => {
     expect(within(side).getByText('ana@example.com')).toBeTruthy();
     expect(within(side).getByText('Admin')).toBeTruthy();
     expect(within(side).getByText('AN')).toBeTruthy();
-    expect(screen.queryByText(/Prompts|Evals|Labels|Search or jump/)).toBeNull();
+    expect(screen.queryByText(/Search or jump/)).toBeNull();
   });
 
-  it('lists the phone bar in order, and More opens Vendors, Settings, the theme and Sign out', async () => {
+  it('lists the bar entries on the phone bar, and More opens the others, Settings, the theme and Sign out', async () => {
     const { user } = renderWithApp();
     const bar = await screen.findByRole('navigation', { name: 'Sections on phone' });
-    expect([...names(bar, 'link'), ...names(bar, 'button')]).toEqual(['Spend', 'Operations', 'Models', 'Calls', 'More']);
+    expect([...names(bar, 'link'), ...names(bar, 'button')]).toEqual([...labels(true), 'More']);
     await user.click(within(bar).getByRole('button', { name: 'More' }));
     const sheet = screen.getByRole('dialog', { name: 'More' });
-    expect(names(sheet, 'link')).toEqual(['Vendors', 'Settings']);
+    expect(names(sheet, 'link')).toEqual([...labels(false), 'Settings']);
     expect(within(sheet).getByRole('group', { name: 'Theme' })).toBeTruthy();
     expect(within(sheet).getByRole('button', { name: 'Sign out' })).toBeTruthy();
   });

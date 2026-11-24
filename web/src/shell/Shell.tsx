@@ -7,23 +7,17 @@ import { type ReactNode, useEffect, useRef, useState } from 'react';
 import { useSession } from '../session/session';
 import { EmptyState, Icon, type IconName, Mark, PageHeader, Segmented } from '../ui/kit';
 import { href, useRoute } from './route';
-import { findScreen } from './screens';
+import { findScreen, navEntries } from './screens';
 import { type Theme, useTheme } from './theme';
 
 interface Entry { path: string; label: string; icon: IconName }
 
-const NAV: Entry[] = [
-  { path: 'spend', label: 'Spend', icon: 'spend' },
-  { path: 'operations', label: 'Operations', icon: 'ops' },
-  { path: 'models', label: 'Models', icon: 'model' },
-  { path: 'vendors', label: 'Vendors', icon: 'vendor' },
-  { path: 'calls', label: 'Calls', icon: 'calls' },
-];
+// The sidebar lists navEntries, which each screen folder adds to (docs/web.md); Settings stays
+// the footer link. The phone bar holds the entries with bar, and its More sheet the rest.
 const SETTINGS: Entry = { path: 'settings', label: 'Settings', icon: 'settings' };
-const ENTRIES = [...NAV, SETTINGS];
-const entry = (path: string) => ENTRIES.find((e) => e.path === path)!;
-const PHONE_BAR = ['spend', 'operations', 'models', 'calls'].map(entry);
-const PHONE_MORE = ['vendors', 'settings'].map(entry);
+const ENTRIES: Entry[] = [...navEntries, SETTINGS];
+const PHONE_BAR = navEntries.filter((e) => e.bar);
+const PHONE_MORE: Entry[] = [...navEntries.filter((e) => !e.bar), SETTINGS];
 
 const ROLES = { call: 'Call', read: 'Read', change: 'Change', admin: 'Admin' } as const;
 
@@ -150,7 +144,7 @@ export function Shell() {
           <span className="proj" title="Project"><span className="dot" />{s.principal!.project}</span>
         </div>
         <nav className="nav" aria-label="Sections">
-          {NAV.map((e) => <NavLink key={e.path} e={e} on={active === e.path} />)}
+          {navEntries.map((e) => <NavLink key={e.path} e={e} on={active === e.path} />)}
         </nav>
         <div className="side-foot">
           <NavLink e={SETTINGS} on={active === SETTINGS.path} />
