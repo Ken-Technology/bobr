@@ -1,0 +1,17 @@
+{
+  "name": "fallback_direct",
+  "description": "With the gateway stopped, the client calls the first vendor directly with the cached config and the app's key.",
+  "steps": [
+    {"sdk": {"op": "call", "operation": "support.reply", "messages": [{"role": "user", "content": "Say hi"}]},
+     "expect": {"ok": true, "via": "gateway"}},
+    {"gateway": "stop"},
+    {"sdk": {"op": "call", "operation": "support.reply", "messages": [{"role": "user", "content": "Say hi"}]},
+     "expect": {"ok": true, "via": "direct", "text": "Hello from the fake vendor.", "finish_reason": "stop",
+                "usage": {"input_tokens": 12, "output_tokens": 5}, "call_id": "<any>",
+                "vendor": "fake-a", "model": "small-1", "variant": "default", "cost_usd": 0.000022, "fell_back": false}},
+    {"expect_vendor": {"count": 2, "last_header": {"Authorization": "Bearer sk-fake-a", "Content-Type": "application/json"},
+                       "last_body": {"model": "small-1", "max_tokens": 512, "reasoning_effort": "low",
+                                     "messages": [{"role": "user", "content": "Say hi"}], "stream": "<absent>"}}},
+    {"expect_ledger": {"count": 1, "rows": [{"source": "gateway"}]}}
+  ]
+}
