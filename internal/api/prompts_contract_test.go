@@ -74,15 +74,6 @@ func TestPromptObjectWrite(t *testing.T) {
 		`group name "support/a" must be 1-128 characters of a-z, 0-9, '.', '_' and '-', starting with a letter or digit`)
 }
 
-func decodeAny(t *testing.T, data []byte) any {
-	t.Helper()
-	var v any
-	if err := json.Unmarshal(data, &v); err != nil {
-		t.Fatalf("%v: %s", err, data)
-	}
-	return v
-}
-
 // TestPromptRoutesNotBuilt checks that every prompt route is served, on a stub that answers 404 not built yet.
 func TestPromptRoutesNotBuilt(t *testing.T) {
 	srv := servertest.Start(t)

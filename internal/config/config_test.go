@@ -284,3 +284,42 @@ func TestLoadLedgerSpill(t *testing.T) {
 		t.Fatalf("with no cache folder: LedgerSpill = %q, %v; want it in the temp folder", c.LedgerSpill, err)
 	}
 }
+
+func TestLoadCatalog(t *testing.T) {
+	base := func(extra map[string]string) map[string]string {
+		m := map[string]string{"BOBR_DATABASE_URL": "postgres://u:p@db:5432/bobr", "BOBR_MASTER_KEY": key32}
+		for k, v := range extra {
+			m[k] = v
+		}
+		return m
+	}
+	c, err := Load(env(base(nil)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.CatalogDir != "" || c.CatalogAdminProject != "" || c.CatalogOffline {
+		t.Errorf("unset: CatalogDir=%q CatalogAdminProject=%q CatalogOffline=%v", c.CatalogDir, c.CatalogAdminProject, c.CatalogOffline)
+	}
+
+	c, err = Load(env(base(map[string]string{
+		"BOBR_CATALOG_DIR":           "/var/lib/bobr/catalog",
+		"BOBR_CATALOG_ADMIN_PROJECT": "demo",
+		"BOBR_CATALOG_OFFLINE":       "true",
+	})))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.CatalogDir != "/var/lib/bobr/catalog" || c.CatalogAdminProject != "demo" || !c.CatalogOffline {
+		t.Errorf("set: CatalogDir=%q CatalogAdminProject=%q CatalogOffline=%v", c.CatalogDir, c.CatalogAdminProject, c.CatalogOffline)
+	}
+
+	for name, c := range map[string]struct{ value, want string }{
+		"BOBR_CATALOG_DIR":           {"catalog", "BOBR_CATALOG_DIR must be an absolute path"},
+		"BOBR_CATALOG_ADMIN_PROJECT": {"Demo", "BOBR_CATALOG_ADMIN_PROJECT must be a project name: lowercase letters and digits, then also . _ -, at most 128 bytes"},
+		"BOBR_CATALOG_OFFLINE":       {"yes", "BOBR_CATALOG_OFFLINE must be true or false"},
+	} {
+		if _, err := Load(env(base(map[string]string{name: c.value}))); err == nil || !strings.Contains(err.Error(), c.want) {
+			t.Errorf("%s=%s: error %v, want it to say %q", name, c.value, err, c.want)
+		}
+	}
+}

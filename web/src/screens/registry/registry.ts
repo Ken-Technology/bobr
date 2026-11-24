@@ -214,6 +214,12 @@ export const TEMPLATES: Record<ObjectKind, unknown> = {
   group: {},
   override: { tenant: '', operation: '' },
   settings: {},
+
+  // catalog: the family and catalog_source kinds.
+  family: { catalog_family: '', current: '' },
+  catalog_source: { kind: 'file', location: '' },
+
+  // prompts: the prompt and prompt_labels kinds.
   prompt: { type: 'text', text: '' },
   prompt_labels: { labels: {} },
 };

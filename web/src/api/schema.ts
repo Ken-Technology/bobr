@@ -272,8 +272,8 @@ export interface paths {
          * Every live object as a YAML stream
          * @description One YAML document per object, each with `kind`, `name` and `spec` (see
          *     the ExportDocument schema). Objects come in the order of the kinds
-         *     settings, vendor, model, prompt, prompt_labels, group, operation,
-         *     override, then by name.
+         *     settings, vendor, model, family, prompt, prompt_labels, group,
+         *     operation, override, catalog_source, then by name.
          *     Keys and secrets are not objects and are never exported.
          *     `POST /admin/v1/apply` takes the same format. With
          *     `Accept: application/json`, the same documents come as a JSON array.
@@ -905,6 +905,555 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/v1/catalog/status": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Whether the catalog is ready, its size and each source's state
+         * @description Needs the `read` role.
+         */
+        get: operations["catalogStatus"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/catalog/models": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Search the catalog's models
+         * @description Needs the `read` role. The catalog is shared by every project. `q`
+         *     matches the identity and the name; the other filters match exactly.
+         *     A malformed filter or cursor answers `invalid`.
+         */
+        get: operations["catalogModels"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/catalog/models/{lab}/{model}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description A lab, the part of a catalog identity before the slash. */
+                lab: components["parameters"]["CatalogLab"];
+                /** @description A model inside its lab, the part of a catalog identity after the slash. */
+                model: components["parameters"]["CatalogModelName"];
+            };
+            cookie?: never;
+        };
+        /**
+         * One catalog model, its offers, its family and the project's models that are it
+         * @description Needs the `read` role. A model the catalog does not have answers `not_found`.
+         */
+        get: operations["catalogModel"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/catalog/models/{lab}/{model}/import": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description A lab, the part of a catalog identity before the slash. */
+                lab: components["parameters"]["CatalogLab"];
+                /** @description A model inside its lab, the part of a catalog identity after the slash. */
+                model: components["parameters"]["CatalogModelName"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Add a catalog model to the project as a model object
+         * @description Needs the `change` role. Writes one model object whose `catalog` is
+         *     the identity, routed to the named vendors of the project, tier by
+         *     tier, with the prices of their offers. A vendor the project does not
+         *     have, or one that serves no offer of the model, answers `invalid`; a
+         *     model name that is taken answers `conflict`. With `dry_run=true`,
+         *     nothing is written.
+         */
+        post: operations["importCatalogModel"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/catalog/families/{lab}/{line}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description A lab, the part of a catalog identity before the slash. */
+                lab: components["parameters"]["CatalogLab"];
+                /** @description The product line inside the lab, the part of `<lab>/<line>` after the slash. */
+                line: string;
+            };
+            cookie?: never;
+        };
+        /**
+         * One catalog family and its members, oldest release first
+         * @description Needs the `read` role. A family no catalog model has answers `not_found`.
+         */
+        get: operations["catalogFamily"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/catalog/sources": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The catalog's sources, their settings and their fetch state
+         * @description Needs the `read` role. Lists the built-in sources and every source a
+         *     `catalog_source` object of the catalog admin project adds.
+         */
+        get: operations["catalogSources"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/catalog/sources/{name}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description 1-128 characters of a-z, 0-9, ".", "_" and "-", starting with a letter or digit; a prompt or prompt_labels name is 1-256 characters of such segments joined by "/", sent as %2F. The settings object is named "project". */
+                name: components["parameters"]["ObjectName"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Change one source's settings
+         * @description Needs the `admin` role in the catalog admin project (the project
+         *     `BOBR_CATALOG_ADMIN_PROJECT` names, else the oldest project): in any
+         *     other project it answers 403 `forbidden`. Merges the body into the
+         *     source's `catalog_source` object, creating it when it does not exist,
+         *     as an audited registry write. A field that fails validation answers
+         *     `invalid`. With `dry_run=true`, nothing is written.
+         */
+        put: operations["putCatalogSource"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/catalog/sync": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Fetch the catalog's sources now
+         * @description Needs the `change` role. Runs each named source, or every source
+         *     that is on, then the family moves the new data allows. A source that
+         *     ran less than a minute ago answers 429 `limited` with `Retry-After`.
+         *     A source another process is running is listed in `running`. Sync
+         *     makes no paid call. With `dry_run=true`, each source is fetched and
+         *     diffed, and nothing is written.
+         */
+        post: operations["catalogSync"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/catalog/runs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List the catalog's runs, newest first
+         * @description Needs the `read` role. Lists the server's runs and the project's.
+         */
+        get: operations["catalogRuns"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/catalog/runs/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["CatalogID"];
+            };
+            cookie?: never;
+        };
+        /**
+         * One run and what it changed
+         * @description Needs the `read` role. A run of another project answers `not_found`.
+         */
+        get: operations["catalogRun"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/catalog/diff": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Every catalog change since a time or a run
+         * @description Needs the `read` role. Answers the changes, newest first. A `since`
+         *     that is neither an RFC 3339 time nor a run id answers `invalid`.
+         */
+        get: operations["catalogDiff"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/catalog/listings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The ids the project's vendors list, and the catalog models they matched
+         * @description Needs the `read` role.
+         */
+        get: operations["catalogListings"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/catalog/review": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * What bobr would not decide alone
+         * @description Needs the `read` role. Lists the project's items and the server's.
+         */
+        get: operations["catalogReview"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/catalog/review/{id}/accept": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["CatalogID"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Accept a review item
+         * @description Needs the `admin` role. Does what the item proposes, such as linking
+         *     an unmatched id to `identity`, as an audited write. An item that is
+         *     not open answers `conflict`. With `dry_run=true`, nothing is written.
+         */
+        post: operations["acceptReview"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/catalog/review/{id}/reject": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["CatalogID"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Reject a review item
+         * @description Needs the `change` role. Closes the item and changes nothing else. An
+         *     item that is not open answers `conflict`. With `dry_run=true`,
+         *     nothing is written.
+         */
+        post: operations["rejectReview"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/catalog/retiring": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The project's models that retire soon, and what they cost
+         * @description Needs the `read` role.
+         */
+        get: operations["catalogRetiring"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/catalog/estimate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The expected monthly change of moving calls from one model to another
+         * @description Needs the `read` role. Reads token sums from the ledger, never call
+         *     text. A model the project does not have answers `invalid`.
+         */
+        get: operations["catalogEstimate"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/catalog/drift": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Vendor-reported cost against the list price, by vendor and model
+         * @description Needs the `read` role.
+         */
+        get: operations["catalogDrift"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/families/{name}/status": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description 1-128 characters of a-z, 0-9, ".", "_" and "-", starting with a letter or digit; a prompt or prompt_labels name is 1-256 characters of such segments joined by "/", sent as %2F. The settings object is named "project". */
+                name: components["parameters"]["ObjectName"];
+            };
+            cookie?: never;
+        };
+        /**
+         * Where a family stands
+         * @description Needs the `read` role. A family the project does not have answers `not_found`.
+         */
+        get: operations["familyStatus"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/families/{name}/moves": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description 1-128 characters of a-z, 0-9, ".", "_" and "-", starting with a letter or digit; a prompt or prompt_labels name is 1-256 characters of such segments joined by "/", sent as %2F. The settings object is named "project". */
+                name: components["parameters"]["ObjectName"];
+            };
+            cookie?: never;
+        };
+        /**
+         * A family's moves, newest first
+         * @description Needs the `read` role.
+         */
+        get: operations["familyMoves"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/families/{name}/move": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description 1-128 characters of a-z, 0-9, ".", "_" and "-", starting with a letter or digit; a prompt or prompt_labels name is 1-256 characters of such segments joined by "/", sent as %2F. The settings object is named "project". */
+                name: components["parameters"]["ObjectName"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Move a family to another model
+         * @description Needs the `change` role, or `admin` on a locked family. Writes the
+         *     family's `current` as an audited registry write, building the model
+         *     object first when `to` is an identity the project has no model for.
+         *     A target the family's catalog family does not have answers `invalid`;
+         *     a family that changed meanwhile answers `conflict`. With
+         *     `dry_run=true`, nothing is written.
+         */
+        post: operations["moveFamily"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/families/{name}/revert": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description 1-128 characters of a-z, 0-9, ".", "_" and "-", starting with a letter or digit; a prompt or prompt_labels name is 1-256 characters of such segments joined by "/", sent as %2F. The settings object is named "project". */
+                name: components["parameters"]["ObjectName"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Move a family back to the model it ran before its last move
+         * @description Needs the `change` role, or `admin` on a locked family. A family with
+         *     no move to revert answers `conflict`. With `dry_run=true`, nothing is
+         *     written.
+         */
+        post: operations["revertFamily"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/notices": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The project's notices, newest first
+         * @description Needs the `read` role. A notice never holds call text.
+         */
+        get: operations["listNotices"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/notices/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["CatalogID"];
+            };
+            cookie?: never;
+        };
+        /**
+         * One notice and its delivery
+         * @description Needs the `read` role. A notice of another project answers `not_found`.
+         */
+        get: operations["getNotice"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/v1/prompts": {
         parameters: {
             query?: never;
@@ -1321,12 +1870,12 @@ export interface components {
          *     `secret` for the audited writes of API keys and secrets.
          * @enum {string}
          */
-        Kind: "vendor" | "model" | "prompt" | "prompt_labels" | "group" | "operation" | "override" | "settings" | "key" | "secret";
+        Kind: "vendor" | "model" | "prompt" | "prompt_labels" | "group" | "operation" | "override" | "settings" | "key" | "secret" | "family" | "catalog_source";
         /**
          * @description The kind of a registry object. Keys and secrets are not objects.
          * @enum {string}
          */
-        ObjectKind: "vendor" | "model" | "prompt" | "prompt_labels" | "group" | "operation" | "override" | "settings";
+        ObjectKind: "vendor" | "model" | "prompt" | "prompt_labels" | "group" | "operation" | "override" | "settings" | "family" | "catalog_source";
         /** @enum {string} */
         OperationType: "chat" | "embedding" | "rerank" | "transcription" | "speech" | "image" | "video" | "ocr" | "evaluation" | "external";
         /**
@@ -1475,6 +2024,7 @@ export interface components {
              * @enum {string}
              */
             max_tokens_field?: "max_completion_tokens";
+            catalog?: components["schemas"]["VendorCatalog"];
         };
         /**
          * @description USD per million tokens. `reasoning` 0 means reasoning tokens bill as output.
@@ -1509,6 +2059,14 @@ export interface components {
              * @description The day the price was read, YYYY-MM-DD.
              */
             as_of?: string;
+            /**
+             * @description Who set the price: absent or `manual` a person, `catalog` the
+             *     model catalog, `listing` a vendor's own list, `carried` copied
+             *     from the model a family moved from. The catalog never writes over
+             *     a price a person set.
+             * @enum {string}
+             */
+            source?: "" | "manual" | "catalog" | "listing" | "carried";
         };
         Capabilities: {
             /** @description The levels the model accepts; empty means no thinking control. */
@@ -1518,6 +2076,8 @@ export interface components {
             streaming?: boolean;
             prompt_cache?: boolean;
             max_output_tokens?: number;
+            /** @description Input plus output tokens the model takes. 0 or absent means unknown. */
+            context_window?: number;
         };
         /** @description Caps on traffic to one route vendor. 0 or absent means no limit. */
         Limits: {
@@ -1674,6 +2234,7 @@ export interface components {
             members?: {
                 [key: string]: "read" | "change" | "admin";
             };
+            catalog?: components["schemas"]["CatalogSettings"];
             prompts?: components["schemas"]["PromptSettings"];
         };
         CacheHint: {
@@ -2749,6 +3310,565 @@ export interface components {
                 message: string;
             };
         };
+        /**
+         * @description A family object: operations whose settings name the family run its
+         *     current model. `current` must name a model object of the project, so
+         *     a model a family runs cannot be deleted (`conflict`). Writing a locked
+         *     family, or locking or unlocking one, needs `admin`.
+         */
+        FamilySpec: {
+            /** @description The catalog family it follows, `<lab>/<line>`, such as `acme/swift`. */
+            catalog_family: string;
+            /** @description The model of this project it runs now. */
+            current: string;
+            /**
+             * @description `latest` moves to each new release; absent or `off` never moves by itself.
+             * @enum {string}
+             */
+            follow?: "" | "latest" | "off";
+            /** @description Only `admin` writes, moves or reverts a locked family. */
+            locked?: boolean;
+        };
+        /**
+         * @description A catalog_source object: one source's settings. Only the objects of
+         *     the catalog admin project (`BOBR_CATALOG_ADMIN_PROJECT`, else the
+         *     oldest project) count. Every write needs `admin`.
+         */
+        CatalogSourceSpec: {
+            /** @enum {string} */
+            kind: "seed" | "modelsdev" | "litellm" | "openrouter" | "vercel" | "file" | "vendors";
+            /**
+             * @description For `file`, a relative path inside `BOBR_CATALOG_DIR` with no `..`
+             *     (required). For `modelsdev`, `litellm`, `openrouter` and `vercel`,
+             *     a mirror URL: http or https with no user info or fragment. Empty
+             *     for `seed` and `vendors`.
+             */
+            location?: string;
+            /** @description Absent means the source's default. */
+            enabled?: boolean;
+            /** @description How often it runs. 0 or absent means the source's default; else at least 60. */
+            every_seconds?: number;
+        };
+        /** @description How the catalog knows a vendor. */
+        VendorCatalog: {
+            /** @description The catalog provider whose offers this vendor serves, such as `demo-a`. */
+            provider?: string;
+            /** @description The lister. Absent means the one named like the adapter; `off` means none. */
+            list?: string;
+            /**
+             * @description Absent or `catalog` lets prices come from the catalog; `manual` never writes them.
+             * @enum {string}
+             */
+            prices?: "" | "catalog" | "manual";
+            /** @description Declared id rules, for vendors that serve lab ids verbatim or with a prefix. */
+            templates?: components["schemas"]["IDTemplate"][];
+            /** @description A listed id to its identity, set by a person; wins over every other rule. At most 1000 entries. */
+            map?: {
+                [key: string]: string;
+            };
+        };
+        /** @description Renders an identity's model id into the id a vendor lists, for identities of the named labs. */
+        IDTemplate: {
+            labs: string[];
+            /** @description Holds `{model}` once and no other brace, such as `acme-{model}`. */
+            template: string;
+        };
+        /** @description A project's catalog settings. */
+        CatalogSettings: {
+            /** @description Absent or true sends one probe call before a move; false sends none. */
+            probe?: boolean;
+            /** @description The channels notices go to. None means notices are only kept. */
+            notify?: string[];
+            /** @description The most the project's move evals spend in one UTC calendar month. 0 or absent means 100. */
+            eval_monthly_cap_usd?: number;
+        };
+        /** @description One identity, a model as the public knows it, the same on every vendor. */
+        CatalogModel: {
+            /** @description `<lab>/<name>`, such as `acme/swift-3`. */
+            id: string;
+            lab: string;
+            /** @description The model id inside its lab. */
+            name: string;
+            /** @description Its catalog family, `<lab>/<line>`. */
+            family?: string;
+            /** Format: date */
+            release_date?: string;
+            /** @description YYYY-MM or YYYY-MM-DD. */
+            knowledge_cutoff?: string;
+            /** @enum {string} */
+            status: "ga" | "preview" | "deprecated" | "retired";
+            open_weights?: boolean;
+            input_modalities?: string[];
+            output_modalities?: string[];
+            context_window?: number;
+            max_input?: number;
+            max_output?: number;
+            /** @description What a source said that has no field of its own. */
+            facts?: Record<string, never>;
+            /** @description The source that created it. */
+            source: string;
+            /** Format: int64 */
+            first_seen_run?: number;
+            /** Format: int64 */
+            last_seen_run?: number;
+            /** Format: int64 */
+            updated_run?: number;
+        };
+        /** @description One provider's exact id for an identity. */
+        Offer: {
+            provider: string;
+            /** @description The exact id that provider uses. */
+            provider_model: string;
+            /** @description The identity; empty when no source linked it. */
+            model_id: string;
+            /** @description person, file, modelsdev or vendor. */
+            linked_by?: string;
+            price?: components["schemas"]["Price"];
+            context_window?: number;
+            max_output?: number;
+            capabilities?: components["schemas"]["Capabilities"];
+            quantization?: string;
+            status?: string;
+            /** Format: date */
+            deprecated_at?: string;
+            /** Format: date */
+            retires_at?: string;
+            /** @description An identity. */
+            successor?: string;
+            source_url?: string;
+            /** Format: date-time */
+            fetched_at: string;
+            /** Format: int64 */
+            first_seen_run?: number;
+            /** Format: int64 */
+            last_seen_run?: number;
+        };
+        /** @description A catalog family and its members, oldest release first. */
+        CatalogFamily: {
+            /** @description `<lab>/<line>`. */
+            id: string;
+            lab: string;
+            members: components["schemas"]["CatalogModel"][];
+        };
+        /** @description A source's fetch state. */
+        SourceState: {
+            name: string;
+            etag?: string;
+            last_modified?: string;
+            /** Format: int64 */
+            last_run?: number;
+            /** Format: int64 */
+            last_ok_run?: number;
+            /** Format: date-time */
+            last_ok_at?: string;
+            /** @description Failed runs in a row. */
+            failures: number;
+            last_error?: string;
+        };
+        /** @description One fetch of one source. */
+        CatalogRun: {
+            /** Format: int64 */
+            id: number;
+            source: string;
+            /** @description Empty for a server source. */
+            project: string;
+            /** Format: date-time */
+            started_at: string;
+            /** Format: date-time */
+            finished_at?: string;
+            /** @enum {string} */
+            status: "running" | "ok" | "failed" | "guarded" | "dry_run" | "not_modified";
+            payload_sha256?: string;
+            /**
+             * @description models, offers, models_created, models_changed, offers_created,
+             *     offers_changed, missing, listings, matched, unmatched.
+             */
+            counts?: {
+                [key: string]: number;
+            };
+            error?: string;
+        };
+        /** @description One field a run changed. */
+        CatalogChange: {
+            /** Format: int64 */
+            run_id: number;
+            /** @description `model:<identity>` or `offer:<provider>/<provider_model>`. */
+            subject: string;
+            /** @description A dotted path such as `price.input`; `*` for a row the run created. */
+            field: string;
+            /** @description Any JSON value; null for a created row. */
+            before: unknown;
+            /** @description Any JSON value. */
+            after: unknown;
+        };
+        /** @description A set of catalog changes. */
+        CatalogDiff: {
+            changes: components["schemas"]["CatalogChange"][];
+            /** @description Subjects the source's last good run had and this one lacks; kept, never deleted. */
+            missing?: string[];
+            /** @description Offers two sources link to two identities. */
+            conflicts?: components["schemas"]["ReviewItem"][];
+        };
+        /** @description One id a vendor of the project lists, and the identity it matched. */
+        Listing: {
+            project: string;
+            vendor: string;
+            vendor_model: string;
+            base_id?: string;
+            /** @description The identity; empty when unmatched. */
+            model_id: string;
+            /** @description person, offer or template. */
+            matched_by?: string;
+            /** @description The lister's lifecycle fields. */
+            facts?: Record<string, never>;
+            /** Format: date-time */
+            first_seen: string;
+            /** Format: date-time */
+            last_seen: string;
+            /** @description Lists in a row that left it out. */
+            missed: number;
+            /** Format: date-time */
+            gone_since?: string;
+            /** @description listing or ledger. */
+            gone_reason?: string;
+        };
+        /** @description Something bobr would not decide alone. One open item per project, kind and subject. */
+        ReviewItem: {
+            /** Format: int64 */
+            id: number;
+            /** @description Empty for an item about shared catalog data. */
+            project: string;
+            /** @enum {string} */
+            kind: "unmatched" | "conflict" | "tie" | "hold" | "probe" | "guard";
+            subject: string;
+            details?: Record<string, never>;
+            /** @enum {string} */
+            status: "open" | "accepted" | "rejected" | "closed";
+            /** Format: date-time */
+            opened_at: string;
+            /** Format: date-time */
+            resolved_at?: string;
+            resolved_by?: string;
+            reason?: string;
+        };
+        /** @description One family switch. */
+        Move: {
+            /** Format: int64 */
+            id: number;
+            project: string;
+            family: string;
+            /**
+             * Format: int64
+             * @description The family write's change.
+             */
+            change_id: number;
+            from_model: string;
+            to_model: string;
+            /** @description The identity moved to. */
+            to_catalog: string;
+            /** @enum {string} */
+            trigger: "catalog" | "person";
+            /** @description The old model's route. */
+            template_route: components["schemas"]["Tier"][];
+            predicted: components["schemas"]["Estimate"];
+            /** @description Null until the 7-day measure. */
+            measured: Record<string, never> | null;
+            /** Format: date-time */
+            measured_at: string | null;
+            evals: components["schemas"]["CompareResult"][];
+            /** @enum {string} */
+            status: "moved" | "reverted";
+            /** Format: date-time */
+            created_at: string;
+        };
+        /** @description One message to a person, with its delivery per channel. It never holds call text. */
+        Notice: {
+            /** Format: int64 */
+            id: number;
+            project: string;
+            /**
+             * @description family.moved, family.reverted, family.waiting, family.held,
+             *     family.eval_reported, family.measured, price.changed, price.drift,
+             *     model.retiring, model.gone, catalog.guarded, catalog.stale or
+             *     review.opened in this release. A client must accept a value it
+             *     does not know.
+             */
+            type: string;
+            /** @description `<kind>:<name>`, such as `family:swift`. */
+            subject: string;
+            text: string;
+            data?: Record<string, never>;
+            /** Format: date-time */
+            created_at: string;
+            /**
+             * @description off (no channel), pending, sent (every channel took it) or failed.
+             * @enum {string}
+             */
+            delivery: "off" | "pending" | "sent" | "failed";
+            deliveries?: {
+                [key: string]: components["schemas"]["NoticeDelivery"];
+            };
+            /** Format: date-time */
+            next_attempt_at?: string;
+        };
+        /** @description A notice's delivery to one channel. */
+        NoticeDelivery: {
+            /** @enum {string} */
+            state: "pending" | "sent" | "failed";
+            attempts: number;
+            last_error?: string;
+            /** Format: date-time */
+            sent_at?: string;
+        };
+        /** @description Everything the family.moved text shows; that notice's data. */
+        MoveMessage: {
+            /** Format: int64 */
+            move_id: number;
+            family: string;
+            from: string;
+            to: string;
+            identity: string;
+            /** Format: date */
+            released?: string;
+            /** @enum {string} */
+            trigger: "catalog" | "person";
+            served_by: components["schemas"]["VendorSince"][];
+            not_yet?: string[];
+            prices: components["schemas"]["PriceLine"][];
+            predicted: components["schemas"]["Estimate"];
+            /** @description The operations that follow the family. */
+            moved: string[];
+            /** @description An operation to the family model it names. */
+            pinned?: {
+                [key: string]: string;
+            };
+            evals?: string[];
+        };
+        /** @description A vendor and the time it first listed a model. */
+        VendorSince: {
+            vendor: string;
+            /** Format: date-time */
+            since: string;
+        };
+        /** @description One vendor's old and new price in a move. */
+        PriceLine: {
+            vendor: string;
+            old: components["schemas"]["Price"];
+            new: components["schemas"]["Price"];
+            /** @description The new price is carried from the old model, not known. */
+            unknown?: boolean;
+        };
+        /** @description The expected monthly change of moving calls from one model to another, from the ledger. */
+        Estimate: {
+            from: string;
+            to: string;
+            /** @description Null when unknown. */
+            delta_monthly_usd: number | null;
+            /** @description Null when unknown or the old cost is 0. */
+            delta_percent: number | null;
+            old_monthly_usd: number;
+            new_monthly_usd: number;
+            /**
+             * Format: int64
+             * @description Operator-paid calls in the window.
+             */
+            calls: number;
+            /** @description The window, 1 to 30. */
+            days: number;
+            operations: number;
+            /**
+             * Format: int64
+             * @description Calls on a tenant's own key, left out.
+             */
+            tenant_calls: number;
+            basis?: string;
+            /** @description Why the change is unknown. */
+            unknown?: string;
+            notes?: string[];
+        };
+        /** @description Where a family stands. */
+        FamilyStatus: {
+            name: string;
+            catalog_family: string;
+            follow: string;
+            current: string;
+            /** @description The identity of the newest member a route vendor serves; empty when none. */
+            newest_served: string;
+            /** @description Null when nothing waits. */
+            waiting: components["schemas"]["FamilyWait"] | null;
+            /** @description Identities the family moved to before, which it never moves to by itself. */
+            skipped: string[];
+        };
+        /** @description A newer member the family does not move to yet, and why. */
+        FamilyWait: {
+            /** @description An identity. */
+            model: string;
+            reason: string;
+        };
+        /** @description A comparison's state, and its scores once it is done. */
+        CompareResult: {
+            id: string;
+            operation: string;
+            cases: number;
+            cap_usd: number;
+            done: boolean;
+            error?: string;
+            from: components["schemas"]["CompareSide"];
+            to: components["schemas"]["CompareSide"];
+            spend_usd: number;
+            /** @description The evals gate's answer, when it gave one. */
+            gate?: string;
+        };
+        /** @description One model's result in a comparison. */
+        CompareSide: {
+            model: string;
+            score: number;
+            score_low: number;
+            score_high: number;
+            cost_per_call_usd: number;
+            /** Format: int64 */
+            p50_latency_ms: number;
+        };
+        CatalogModelList: {
+            models: components["schemas"]["CatalogModel"][];
+            /** @description Empty on the last page. */
+            next_cursor: string;
+        };
+        CatalogModelDetail: {
+            model: components["schemas"]["CatalogModel"];
+            offers: components["schemas"]["Offer"][];
+            /** @description Its family's members, oldest release first; empty with no family. */
+            members: components["schemas"]["CatalogModel"][];
+            /** @description The project's models whose `catalog` is this identity. */
+            registry_models: string[];
+        };
+        /** @description One source, its settings and its fetch state. */
+        CatalogSourceInfo: {
+            name: string;
+            kind: string;
+            location: string;
+            enabled: boolean;
+            every_seconds: number;
+            built_in: boolean;
+            /**
+             * Format: int64
+             * @description The catalog_source object's version; 0 with no object.
+             */
+            version: number;
+            state: components["schemas"]["SourceState"];
+            /** @description Empty when it runs; else `offline`, `disabled`, or another reason it does not. */
+            skipped: string;
+        };
+        CatalogSourceList: {
+            sources: components["schemas"]["CatalogSourceInfo"][];
+        };
+        /** @description The fields of a catalog_source object to set; every one is optional. */
+        CatalogSourcePatch: {
+            kind?: string;
+            location?: string;
+            enabled?: boolean;
+            every_seconds?: number;
+        };
+        CatalogSyncResult: {
+            runs: components["schemas"]["CatalogRun"][];
+            moves: components["schemas"]["Move"][];
+            notices: components["schemas"]["Notice"][];
+            /** @description Sources another process was running. */
+            running: string[];
+        };
+        CatalogRunList: {
+            runs: components["schemas"]["CatalogRun"][];
+            /** @description Empty on the last page. */
+            next_cursor: string;
+        };
+        CatalogRunDetail: {
+            run: components["schemas"]["CatalogRun"];
+            diff: components["schemas"]["CatalogDiff"];
+        };
+        ListingList: {
+            listings: components["schemas"]["Listing"][];
+        };
+        ReviewList: {
+            items: components["schemas"]["ReviewItem"][];
+        };
+        ReviewAccept: {
+            /** @description The identity to link an unmatched id to, when the item's suggestion is not the one. */
+            identity?: string;
+        };
+        ReviewResult: {
+            item: components["schemas"]["ReviewItem"];
+            /** @description The registry change accepting it made; null for none. */
+            change: components["schemas"]["Change"] | null;
+            /** @description The run accepting it made; null for none. */
+            run: components["schemas"]["CatalogRun"] | null;
+        };
+        CatalogStatus: {
+            ready: boolean;
+            models: number;
+            offers: number;
+            sources: components["schemas"]["CatalogSourceInfo"][];
+        };
+        RetiringList: {
+            models: {
+                model: string;
+                catalog: string;
+                /** Format: date */
+                retires_at: string;
+                days_left: number;
+                named_by: {
+                    kind: string;
+                    name: string;
+                }[];
+                /** Format: int64 */
+                calls: number;
+                spend_usd: number;
+                successor: {
+                    identity: string;
+                    delta_monthly_usd: number | null;
+                } | null;
+            }[];
+        };
+        DriftList: {
+            rows: {
+                vendor: string;
+                model: string;
+                /** Format: int64 */
+                model_version: number;
+                /** Format: int64 */
+                calls: number;
+                reported_usd: number;
+                list_usd: number;
+                ratio: number;
+            }[];
+            /** @description Why there are no rows. */
+            note?: string;
+        };
+        CatalogImport: {
+            /** @description The model object's name. */
+            name?: string;
+            /** @description The vendor names of each route tier, in order. */
+            tiers?: string[][];
+        };
+        MoveList: {
+            /** @description Newest first. */
+            moves: components["schemas"]["Move"][];
+        };
+        FamilyMoveBody: {
+            /** @description A model of the project, or a catalog identity. */
+            to: string;
+        };
+        FamilyMoveResult: {
+            move: components["schemas"]["Move"];
+            change: components["schemas"]["Change"];
+            notice: components["schemas"]["Notice"] | null;
+            would_hold: string[];
+        };
+        NoticeList: {
+            /** @description Newest first. */
+            notices: components["schemas"]["Notice"][];
+            /** @description Empty on the last page. */
+            next_cursor: string;
+        };
         PromptList: {
             prompts: components["schemas"]["PromptSummary"][];
         };
@@ -3308,6 +4428,11 @@ export interface components {
          *     bad one.
          */
         IdleDeadlineHeader: number;
+        /** @description A lab, the part of a catalog identity before the slash. */
+        CatalogLab: string;
+        /** @description A model inside its lab, the part of a catalog identity after the slash. */
+        CatalogModelName: string;
+        CatalogID: number;
     };
     requestBodies: never;
     headers: {
@@ -5056,6 +6181,762 @@ export interface operations {
                     "application/json": components["schemas"]["JSONRPCMessage"];
                 };
             };
+        };
+    };
+    catalogStatus: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The catalog's status. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CatalogStatus"];
+                };
+            };
+            400: components["responses"]["Invalid"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    catalogModels: {
+        parameters: {
+            query?: {
+                q?: string;
+                lab?: string;
+                /** @description A catalog family, `<lab>/<line>`. */
+                family?: string;
+                /** @description Only models with an offer of this catalog provider. */
+                provider?: string;
+                status?: "ga" | "preview" | "deprecated" | "retired";
+                /** @description Page size. Default 50, max 500. */
+                limit?: components["parameters"]["Limit"];
+                /** @description Opaque, the `next_cursor` of the previous page. */
+                cursor?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description One page of models. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CatalogModelList"];
+                };
+            };
+            400: components["responses"]["Invalid"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    catalogModel: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description A lab, the part of a catalog identity before the slash. */
+                lab: components["parameters"]["CatalogLab"];
+                /** @description A model inside its lab, the part of a catalog identity after the slash. */
+                model: components["parameters"]["CatalogModelName"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The model. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CatalogModelDetail"];
+                };
+            };
+            400: components["responses"]["Invalid"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    importCatalogModel: {
+        parameters: {
+            query?: {
+                /** @description Validate and answer what would happen, without writing. */
+                dry_run?: components["parameters"]["DryRun"];
+            };
+            header: {
+                /** @description Why this write is made. Stored on the change. At most 1,000 bytes of valid UTF-8, with no control characters. */
+                "X-Bobr-Reason": components["parameters"]["Reason"];
+                /** @description The issue or person an agent acts for. Stored on the change. At most 1,000 bytes of valid UTF-8, with no control characters. */
+                "X-Bobr-On-Behalf-Of"?: components["parameters"]["OnBehalfOf"];
+            };
+            path: {
+                /** @description A lab, the part of a catalog identity before the slash. */
+                lab: components["parameters"]["CatalogLab"];
+                /** @description A model inside its lab, the part of a catalog identity after the slash. */
+                model: components["parameters"]["CatalogModelName"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CatalogImport"];
+            };
+        };
+        responses: {
+            /** @description The written model and its change. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WriteResult"];
+                };
+            };
+            400: components["responses"]["Invalid"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    catalogFamily: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description A lab, the part of a catalog identity before the slash. */
+                lab: components["parameters"]["CatalogLab"];
+                /** @description The product line inside the lab, the part of `<lab>/<line>` after the slash. */
+                line: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The family. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CatalogFamily"];
+                };
+            };
+            400: components["responses"]["Invalid"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    catalogSources: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The sources. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CatalogSourceList"];
+                };
+            };
+            400: components["responses"]["Invalid"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    putCatalogSource: {
+        parameters: {
+            query?: {
+                /** @description Validate and answer what would happen, without writing. */
+                dry_run?: components["parameters"]["DryRun"];
+            };
+            header: {
+                /** @description Why this write is made. Stored on the change. At most 1,000 bytes of valid UTF-8, with no control characters. */
+                "X-Bobr-Reason": components["parameters"]["Reason"];
+                /** @description The issue or person an agent acts for. Stored on the change. At most 1,000 bytes of valid UTF-8, with no control characters. */
+                "X-Bobr-On-Behalf-Of"?: components["parameters"]["OnBehalfOf"];
+            };
+            path: {
+                /** @description 1-128 characters of a-z, 0-9, ".", "_" and "-", starting with a letter or digit; a prompt or prompt_labels name is 1-256 characters of such segments joined by "/", sent as %2F. The settings object is named "project". */
+                name: components["parameters"]["ObjectName"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CatalogSourcePatch"];
+            };
+        };
+        responses: {
+            /** @description The written object and its change, or `no_change`. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WriteResult"] | components["schemas"]["NoChange"];
+                };
+            };
+            400: components["responses"]["Invalid"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    catalogSync: {
+        parameters: {
+            query?: {
+                /** @description A source to run; repeat it for several. None means every source that is on. */
+                source?: string[];
+                /** @description Validate and answer what would happen, without writing. */
+                dry_run?: components["parameters"]["DryRun"];
+            };
+            header: {
+                /** @description Why this write is made. Stored on the change. At most 1,000 bytes of valid UTF-8, with no control characters. */
+                "X-Bobr-Reason": components["parameters"]["Reason"];
+                /** @description The issue or person an agent acts for. Stored on the change. At most 1,000 bytes of valid UTF-8, with no control characters. */
+                "X-Bobr-On-Behalf-Of"?: components["parameters"]["OnBehalfOf"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The runs, the moves and the notices the sync made. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CatalogSyncResult"];
+                };
+            };
+            400: components["responses"]["Invalid"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            /** @description A source ran less than a minute ago. Code `limited`. */
+            429: {
+                headers: {
+                    /** @description Seconds until the source may run again. */
+                    "Retry-After"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    catalogRuns: {
+        parameters: {
+            query?: {
+                source?: string;
+                /** @description Page size. Default 50, max 500. */
+                limit?: components["parameters"]["Limit"];
+                /** @description Opaque, the `next_cursor` of the previous page. */
+                cursor?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description One page of runs, newest first. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CatalogRunList"];
+                };
+            };
+            400: components["responses"]["Invalid"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    catalogRun: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["CatalogID"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The run and its diff. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CatalogRunDetail"];
+                };
+            };
+            400: components["responses"]["Invalid"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    catalogDiff: {
+        parameters: {
+            query: {
+                /** @description An RFC 3339 time, or a run id for the changes of the runs after it. */
+                since: string;
+                /** @description Page size. Default 50, max 500. */
+                limit?: components["parameters"]["Limit"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The changes. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CatalogDiff"];
+                };
+            };
+            400: components["responses"]["Invalid"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    catalogListings: {
+        parameters: {
+            query?: {
+                vendor?: string;
+                /** @description true for matched ids only, false for unmatched ones only; absent for both. */
+                matched?: boolean;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The listings. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ListingList"];
+                };
+            };
+            400: components["responses"]["Invalid"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    catalogReview: {
+        parameters: {
+            query?: {
+                /** @description Absent means open. */
+                status?: "open" | "accepted" | "rejected" | "closed";
+                kind?: "unmatched" | "conflict" | "tie" | "hold" | "probe" | "guard";
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The items. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReviewList"];
+                };
+            };
+            400: components["responses"]["Invalid"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    acceptReview: {
+        parameters: {
+            query?: {
+                /** @description Validate and answer what would happen, without writing. */
+                dry_run?: components["parameters"]["DryRun"];
+            };
+            header: {
+                /** @description Why this write is made. Stored on the change. At most 1,000 bytes of valid UTF-8, with no control characters. */
+                "X-Bobr-Reason": components["parameters"]["Reason"];
+                /** @description The issue or person an agent acts for. Stored on the change. At most 1,000 bytes of valid UTF-8, with no control characters. */
+                "X-Bobr-On-Behalf-Of"?: components["parameters"]["OnBehalfOf"];
+            };
+            path: {
+                id: components["parameters"]["CatalogID"];
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["ReviewAccept"];
+            };
+        };
+        responses: {
+            /** @description The item, and the change and run accepting it made. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReviewResult"];
+                };
+            };
+            400: components["responses"]["Invalid"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    rejectReview: {
+        parameters: {
+            query?: {
+                /** @description Validate and answer what would happen, without writing. */
+                dry_run?: components["parameters"]["DryRun"];
+            };
+            header: {
+                /** @description Why this write is made. Stored on the change. At most 1,000 bytes of valid UTF-8, with no control characters. */
+                "X-Bobr-Reason": components["parameters"]["Reason"];
+                /** @description The issue or person an agent acts for. Stored on the change. At most 1,000 bytes of valid UTF-8, with no control characters. */
+                "X-Bobr-On-Behalf-Of"?: components["parameters"]["OnBehalfOf"];
+            };
+            path: {
+                id: components["parameters"]["CatalogID"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The item. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReviewResult"];
+                };
+            };
+            400: components["responses"]["Invalid"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    catalogRetiring: {
+        parameters: {
+            query?: {
+                within_days?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The retiring models, soonest first. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RetiringList"];
+                };
+            };
+            400: components["responses"]["Invalid"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    catalogEstimate: {
+        parameters: {
+            query: {
+                /** @description A model of the project. */
+                from: string;
+                /** @description A model of the project. */
+                to: string;
+                /** @description Only calls whose family is this one. */
+                family?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The estimate. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Estimate"];
+                };
+            };
+            400: components["responses"]["Invalid"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    catalogDrift: {
+        parameters: {
+            query?: {
+                days?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The rows. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DriftList"];
+                };
+            };
+            400: components["responses"]["Invalid"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    familyStatus: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description 1-128 characters of a-z, 0-9, ".", "_" and "-", starting with a letter or digit; a prompt or prompt_labels name is 1-256 characters of such segments joined by "/", sent as %2F. The settings object is named "project". */
+                name: components["parameters"]["ObjectName"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The family's status. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FamilyStatus"];
+                };
+            };
+            400: components["responses"]["Invalid"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    familyMoves: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description 1-128 characters of a-z, 0-9, ".", "_" and "-", starting with a letter or digit; a prompt or prompt_labels name is 1-256 characters of such segments joined by "/", sent as %2F. The settings object is named "project". */
+                name: components["parameters"]["ObjectName"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The moves. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MoveList"];
+                };
+            };
+            400: components["responses"]["Invalid"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    moveFamily: {
+        parameters: {
+            query?: {
+                /** @description Validate and answer what would happen, without writing. */
+                dry_run?: components["parameters"]["DryRun"];
+            };
+            header: {
+                /** @description Why this write is made. Stored on the change. At most 1,000 bytes of valid UTF-8, with no control characters. */
+                "X-Bobr-Reason": components["parameters"]["Reason"];
+                /** @description The issue or person an agent acts for. Stored on the change. At most 1,000 bytes of valid UTF-8, with no control characters. */
+                "X-Bobr-On-Behalf-Of"?: components["parameters"]["OnBehalfOf"];
+            };
+            path: {
+                /** @description 1-128 characters of a-z, 0-9, ".", "_" and "-", starting with a letter or digit; a prompt or prompt_labels name is 1-256 characters of such segments joined by "/", sent as %2F. The settings object is named "project". */
+                name: components["parameters"]["ObjectName"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FamilyMoveBody"];
+            };
+        };
+        responses: {
+            /** @description The move, its change and its notice. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FamilyMoveResult"];
+                };
+            };
+            400: components["responses"]["Invalid"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    revertFamily: {
+        parameters: {
+            query?: {
+                /** @description Validate and answer what would happen, without writing. */
+                dry_run?: components["parameters"]["DryRun"];
+            };
+            header: {
+                /** @description Why this write is made. Stored on the change. At most 1,000 bytes of valid UTF-8, with no control characters. */
+                "X-Bobr-Reason": components["parameters"]["Reason"];
+                /** @description The issue or person an agent acts for. Stored on the change. At most 1,000 bytes of valid UTF-8, with no control characters. */
+                "X-Bobr-On-Behalf-Of"?: components["parameters"]["OnBehalfOf"];
+            };
+            path: {
+                /** @description 1-128 characters of a-z, 0-9, ".", "_" and "-", starting with a letter or digit; a prompt or prompt_labels name is 1-256 characters of such segments joined by "/", sent as %2F. The settings object is named "project". */
+                name: components["parameters"]["ObjectName"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The reverted move, its change and its notice. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FamilyMoveResult"];
+                };
+            };
+            400: components["responses"]["Invalid"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    listNotices: {
+        parameters: {
+            query?: {
+                type?: string;
+                /** @description Only rows that started at or after this time. */
+                since?: components["parameters"]["Since"];
+                /** @description Page size. Default 50, max 500. */
+                limit?: components["parameters"]["Limit"];
+                /** @description Opaque, the `next_cursor` of the previous page. */
+                cursor?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description One page of notices, newest first. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NoticeList"];
+                };
+            };
+            400: components["responses"]["Invalid"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    getNotice: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["CatalogID"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The notice. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Notice"];
+                };
+            };
+            400: components["responses"]["Invalid"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
         };
     };
     listPrompts: {

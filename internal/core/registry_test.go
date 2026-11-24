@@ -243,6 +243,11 @@ func TestDecodeSpecTypes(t *testing.T) {
 		KindOverride:  {`{"tenant":"t","group":"g1","settings":{"max_tokens":5}}`, &OverrideSpec{Tenant: "t", Group: "g1", Settings: Settings{MaxTokens: 5}}},
 		KindSettings:  {`{"capture_days":3}`, &SettingsSpec{CaptureDays: 3}},
 
+		// catalog: family, catalog_source
+		KindFamily:        {`{"catalog_family":"acme/swift","current":"m1"}`, &FamilySpec{CatalogFamily: "acme/swift", Current: "m1"}},
+		KindCatalogSource: {`{"kind":"seed"}`, &CatalogSourceSpec{Kind: "seed"}},
+
+		// prompts: prompt, prompt_labels
 		KindPrompt:       {`{"type":"text","text":"Hi {{name}}"}`, &PromptSpec{Type: "text", Text: "Hi {{name}}"}},
 		KindPromptLabels: {`{"labels":{"production":1}}`, &PromptLabelsSpec{Labels: map[string]int64{"production": 1}}},
 	}

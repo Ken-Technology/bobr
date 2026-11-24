@@ -414,6 +414,10 @@ func (s *PG) LoadSnapshot(ctx context.Context, project string) (*core.Snapshot, 
 		Overrides:    []core.OverrideSpec{},
 		Secrets:      map[string][]byte{},
 		Keys:         map[string]core.APIKey{},
+
+		Families:       map[string]core.FamilySpec{},
+		FamilyVersion:  map[string]int64{},
+		CatalogSources: map[string]core.CatalogSourceSpec{},
 	}
 	err := pgx.BeginTxFunc(ctx, s.pool, pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly}, func(tx pgx.Tx) error {
 		var exists bool
@@ -461,6 +465,13 @@ func (s *PG) LoadSnapshot(ctx context.Context, project string) (*core.Snapshot, 
 				if name == "project" {
 					snap.Settings = *v
 				}
+
+			// catalog: family, catalog_source
+			case *core.FamilySpec:
+				snap.Families[name] = *v
+				snap.FamilyVersion[name] = version
+			case *core.CatalogSourceSpec:
+				snap.CatalogSources[name] = *v
 			}
 		}
 		if err := rows.Err(); err != nil {
