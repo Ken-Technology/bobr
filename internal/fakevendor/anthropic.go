@@ -12,7 +12,7 @@ import (
 )
 
 func init() {
-	formats["/v1/messages"] = format{answer: anthropicAnswer, fail: anthropicFail}
+	addFormat("/v1/messages", format{answer: anthropicAnswer, fail: anthropicFail, missing: anthropicMissing})
 }
 
 // anthropicSeq numbers the built Anthropic answers, for their ids.
@@ -125,5 +125,12 @@ func anthropicFail(w http.ResponseWriter, status int) {
 		"type":       "error",
 		"error":      map[string]any{"type": errType, "message": fmt.Sprintf("fake vendor error %d", status)},
 		"request_id": "req_fake",
+	})
+}
+
+// anthropicMissing writes Anthropic's 404 for a model that does not exist.
+func anthropicMissing(w http.ResponseWriter, model string) {
+	writeJSON(w, http.StatusNotFound, map[string]any{
+		"type": "error", "error": map[string]any{"type": "not_found_error", "message": "model: " + model},
 	})
 }

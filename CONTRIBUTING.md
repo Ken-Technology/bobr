@@ -6,13 +6,15 @@ You need `make`, `curl` (or `wget`), a C compiler (the race detector needs cgo) 
 
 | Command | What it does |
 | -- | -- |
-| `make build` | Builds `bin/bobr`. Set `VERSION=...` to stamp a version; the default is `dev`. |
+| `make build` | Builds `bin/bobr` and `bin/fakevendor`. Set `VERSION=...` to stamp a version on `bin/bobr`; the default is `dev`. |
 | `make test` | Runs every package's tests with `-race`, at most 4 packages at a time (`-p 4`). |
 | `make test PKG=./internal/core/...` | Runs the tests of one package. |
 | `make lint` | Fails when `gofmt -l` prints a file, when `go vet ./...` fails, or when a file lacks the license header. |
 | `make test-db` | Starts the shared test Postgres and waits until it is ready. |
 | `make web` | Builds the web app into `web/static/app`, so the next `make build` embeds it. Needs Node 24. |
 | `make clean` | Removes `bin/`. |
+
+No test calls a paid vendor: tests use the fake vendor in `internal/fakevendor`, in-process from Go or as `bin/fakevendor` from a script or another container, scripted over HTTP with its control routes under `/_fake/`. [docs/fake-vendor.md](docs/fake-vendor.md) describes its vendor paths, flags and control routes, and how to add a vendor's emulation to it.
 
 ### The test database
 
@@ -103,6 +105,8 @@ A pull request that touches `Dockerfile`, `.dockerignore`, `compose.yaml`, `scri
 5. **A call row is written for every attempt,** including refused and failed ones, and writing it never delays or fails the call.
 6. **Sensitive means never stored.** No capture, no response cache, no text in logs or spans, whatever else is configured.
 7. **Database changes are forward-only migrations** shipped inside the binary and applied at start. A migration never rewrites a released one.
+
+   `internal/store/migrations/0001_init.sql` may still be edited until the first release tag or the first production deploy, whichever comes first. From then on it is frozen, and every schema change is a new numbered migration.
 8. **Tests come with the change.** Each behavior a caller can see has a test. Vendor behavior is tested against a local fake vendor, never a paid call.
 9. **Every source file carries the Apache-2.0 header.** `.go`, `.sh`, `.sql`, `.ts`, `.tsx`, `.js` and `.mjs` files start with:
 
