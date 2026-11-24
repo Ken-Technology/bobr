@@ -378,6 +378,41 @@ type usage struct {
 // maxUsageRaw is the largest vendor usage object kept in Usage.Raw.
 const maxUsageRaw = 4 << 10
 
+// decodeUsage reads an OpenAI usage object: prompt_tokens less the cached and cache-written tokens is
+// InputTokens, completion_tokens less reasoning_tokens is OutputTokens, none below 0. raw is kept in
+// Usage.Raw when it is small. A missing, null or unreadable object is the zero Usage.
+func decodeUsage(raw json.RawMessage) core.Usage {
+	var u usage
+	if !present(raw) || json.Unmarshal(raw, &u) != nil {
+		return core.Usage{}
+	}
+	cached, written := max(0, u.PromptTokensDetails.CachedTokens), max(0, u.PromptTokensDetails.CacheWriteTokens)
+	reasoning := max(0, u.CompletionTokensDetails.ReasoningTokens)
+	out := core.Usage{
+		InputTokens:      max(0, u.PromptTokens-cached-written),
+		CacheReadTokens:  cached,
+		CacheWriteTokens: written,
+		ReasoningTokens:  reasoning,
+		OutputTokens:     max(0, u.CompletionTokens-reasoning),
+	}
+	// Postgres cannot store \u0000 in jsonb, and a row must never fail on what a vendor sent.
+	if len(raw) <= maxUsageRaw && !bytes.Contains(raw, []byte(`\u0000`)) {
+		out.Raw = raw
+	}
+	return out
+}
+
+// encodeUsage is the usage object bobr answers with.
+func encodeUsage(ru core.Usage) usage {
+	u := usage{PromptTokens: ru.InputTokens + ru.CacheReadTokens + ru.CacheWriteTokens + ru.CacheWriteLongTokens,
+		CompletionTokens: ru.OutputTokens + ru.ReasoningTokens}
+	u.TotalTokens = u.PromptTokens + u.CompletionTokens
+	u.PromptTokensDetails.CachedTokens = ru.CacheReadTokens
+	u.PromptTokensDetails.CacheWriteTokens = ru.CacheWriteTokens + ru.CacheWriteLongTokens
+	u.CompletionTokensDetails.ReasoningTokens = ru.ReasoningTokens
+	return u
+}
+
 // DecodeResponse reads an OpenAI chat completion, with Format "openai". Its error is always a
 // *core.VendorError. An answer with no choices (bad_output), or with no text and no tool call (refused
 // or empty_output), is an error that comes with the response all the same, because the vendor billed
@@ -390,23 +425,7 @@ func DecodeResponse(body []byte) (*core.Response, error) {
 	if err := json.Unmarshal(body, &c); err != nil {
 		return nil, bad(core.ErrBadOutput, "the vendor's answer is not a JSON chat completion")
 	}
-	out := &core.Response{ID: c.ID, VendorModel: c.Model, Format: "openai"}
-	var u usage
-	if present(c.Usage) && json.Unmarshal(c.Usage, &u) == nil {
-		cached, written := max(0, u.PromptTokensDetails.CachedTokens), max(0, u.PromptTokensDetails.CacheWriteTokens)
-		reasoning := max(0, u.CompletionTokensDetails.ReasoningTokens)
-		out.Usage = core.Usage{
-			InputTokens:      max(0, u.PromptTokens-cached-written),
-			CacheReadTokens:  cached,
-			CacheWriteTokens: written,
-			ReasoningTokens:  reasoning,
-			OutputTokens:     max(0, u.CompletionTokens-reasoning),
-		}
-		// Postgres cannot store \u0000 in jsonb, and a row must never fail on what a vendor sent.
-		if len(c.Usage) <= maxUsageRaw && !bytes.Contains(c.Usage, []byte(`\u0000`)) {
-			out.Usage.Raw = c.Usage
-		}
-	}
+	out := &core.Response{ID: c.ID, VendorModel: c.Model, Format: "openai", Usage: decodeUsage(c.Usage)}
 	if len(c.Choices) == 0 {
 		return out, bad(core.ErrBadOutput, "the vendor's answer has no choices")
 	}
@@ -489,16 +508,9 @@ func EncodeResponse(resp *core.Response, model string, created int64) ([]byte, e
 	if present(extra["refusal"]) {
 		ch.Message.Refusal = extra["refusal"]
 	}
-	ru := resp.Usage
-	u := usage{PromptTokens: ru.InputTokens + ru.CacheReadTokens + ru.CacheWriteTokens + ru.CacheWriteLongTokens,
-		CompletionTokens: ru.OutputTokens + ru.ReasoningTokens}
-	u.TotalTokens = u.PromptTokens + u.CompletionTokens
-	u.PromptTokensDetails.CachedTokens = ru.CacheReadTokens
-	u.PromptTokensDetails.CacheWriteTokens = ru.CacheWriteTokens + ru.CacheWriteLongTokens
-	u.CompletionTokensDetails.ReasoningTokens = ru.ReasoningTokens
 	out := completion{ID: resp.ID, Object: "chat.completion", Created: created, Model: model, Choices: []choice{ch},
 		ServiceTier: extra["service_tier"], SystemFingerprint: extra["system_fingerprint"]}
-	if out.Usage, err = json.Marshal(u); err != nil {
+	if out.Usage, err = json.Marshal(encodeUsage(resp.Usage)); err != nil {
 		return nil, err
 	}
 	return json.Marshal(out)

@@ -85,9 +85,7 @@ func oneRow(t *testing.T, srv *servertest.Server, resp *http.Response) core.Call
 
 func TestChatRefusesWhatComesLater(t *testing.T) {
 	srv, fv := slice(t)
-	resp, body := chat(t, srv, `{"model":"small-1","stream":true,"messages":[{"role":"user","content":"hi"}]}`)
-	wantOpenAIError(t, resp, body, 400, "invalid", "streaming arrives in a later release")
-	resp, body = chat(t, srv, `{"model":"small-1","messages":[{"role":"user","content":"hi"}],"tools":[{"type":"custom","custom":{"name":"f"}}]}`)
+	resp, body := chat(t, srv, `{"model":"small-1","messages":[{"role":"user","content":"hi"}],"tools":[{"type":"custom","custom":{"name":"f"}}]}`)
 	wantOpenAIError(t, resp, body, 400, "invalid", "custom tools are not supported yet")
 	resp, body = chat(t, srv, `{"model":"small-1","messages":[{"role":"user","content":"hi"}],"functions":[{"name":"f"}]}`)
 	wantOpenAIError(t, resp, body, 400, "invalid", "use tools instead of functions")

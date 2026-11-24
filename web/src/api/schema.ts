@@ -1564,6 +1564,8 @@ export interface components {
         CaptureText: {
             request: string;
             response: string;
+            /** @description true when a text was cut to the capture size limit; the start was kept */
+            truncated: boolean;
         };
         SpendReport: {
             rows: components["schemas"]["SpendRow"][];
