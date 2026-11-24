@@ -12,7 +12,8 @@
 # make test reads the real port back with docker port, so it follows whatever
 # port the container has. The container is a throwaway database on your own
 # Docker daemon: one that exists but does not start, for example because
-# another program took its port, is removed and created again.
+# another program took its port, or that runs without publishing 5432 on the
+# host, is removed and created again.
 
 set -eu
 
@@ -54,6 +55,10 @@ if id=$(docker container inspect -f '{{.Id}}' "$name" 2>/dev/null); then
 		echo "$name exists but does not start; removing it and creating it again" >&2
 		docker rm -f -v "$id" >/dev/null
 		start_new
+	elif [ -z "$(docker port "$id" 5432/tcp 2>/dev/null)" ]; then
+		echo "$name publishes no host port for 5432; removing it and creating it again" >&2
+		docker rm -f -v "$id" >/dev/null
+		start_new
 	fi
 else
 	start_new
@@ -68,4 +73,9 @@ until docker exec "$name" pg_isready -q -h 127.0.0.1 -U postgres; do
 	fi
 	sleep 1
 done
-echo "test Postgres ready on $(docker port "$name" 5432/tcp | head -n 1)"
+addr=$(docker port "$name" 5432/tcp 2>/dev/null | head -n 1)
+if [ -z "$addr" ]; then
+	echo "$name publishes no host port for 5432" >&2
+	exit 1
+fi
+echo "test Postgres ready on $addr"
