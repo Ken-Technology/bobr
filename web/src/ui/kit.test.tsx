@@ -18,9 +18,7 @@ describe('kit', () => {
   });
 
   it('says what went wrong', () => {
-    const { rerender } = render(<ErrorState error={new ApiError(404, 'not_found', 'GET /admin/v1/spend is not built yet')} />);
-    expect(screen.getByText('This server does not have this yet.')).toBeTruthy();
-    rerender(<ErrorState error={new ApiError(503, 'unavailable', 'bobr cannot check keys right now; try again')} />);
+    const { rerender } = render(<ErrorState error={new ApiError(503, 'unavailable', 'bobr cannot check keys right now; try again')} />);
     expect(screen.getByText('bobr cannot check keys right now; try again')).toBeTruthy();
     rerender(<ErrorState error={new TypeError('Failed to fetch')} onRetry={() => undefined} />);
     expect(screen.getByText('Something went wrong.')).toBeTruthy();

@@ -113,16 +113,6 @@ describe('spend', () => {
       .toBe('#/calls?operation=support.reply&group=support&since=2026-11-01&until=2026-12-01');
   });
 
-  it('says so while the server has no spend report', async () => {
-    const notBuilt: FixtureRoute = {
-      method: 'GET',
-      path: '/admin/v1/spend',
-      reply: () => ({ status: 404, body: { error: { code: 'not_found', message: 'GET /admin/v1/spend is not built yet' } } }),
-    };
-    renderWithApp({ routes: [notBuilt], hash: '#/spend' });
-    expect(await screen.findByText('This server does not have this yet.')).toBeTruthy();
-  });
-
   it('steps between months and back to this one', async () => {
     const { user } = renderWithApp({ routes: [spend], hash: '#/spend?by=operation' });
     await screen.findByText('Spent this month');

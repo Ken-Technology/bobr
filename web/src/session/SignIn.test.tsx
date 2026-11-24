@@ -4,6 +4,7 @@
 import { describe, expect, it } from 'vitest';
 import { screen } from '@testing-library/react';
 import { renderWithApp } from '../test/render';
+import type { FixtureRoute } from '../fixtures/transport';
 
 describe('sign-in', () => {
   it('shows only the sign-in screen when the server answers 401', async () => {
@@ -58,10 +59,15 @@ describe('sign-in', () => {
     expect(localStorage.getItem('bobr-key')).toBeNull();
   });
 
-  it('signs in through /admin/v1/status while /admin/v1/me is not built', async () => {
-    renderWithApp({ search: '?fixture=no-me' });
-    expect(await screen.findByRole('navigation', { name: 'Sections' })).toBeTruthy();
-    expect(screen.getAllByText('demo').length).toBeGreaterThan(0);
+  it('signs in only through /admin/v1/me, and shows its error on the sign-in screen', async () => {
+    const down: FixtureRoute = {
+      method: 'GET', path: '/admin/v1/me', reply: () => ({ status: 503, body: { error: { code: 'unavailable', message: 'The store is not reachable.' } } }),
+    };
+    const { calls } = renderWithApp({ routes: [down] });
+    expect(await screen.findByText('The store is not reachable.')).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'Continue with single sign-on' })).toBeTruthy();
+    expect(screen.queryByRole('navigation', { name: 'Sections' })).toBeNull();
+    expect(calls.map((c) => c.path)).toEqual(['/healthz', '/admin/v1/me']);
   });
 
   it('explains a sign-in that did not finish, keeping the hash', async () => {

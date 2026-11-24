@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { api, ApiError, type ApiRequest, isNotBuilt, onUnauthorized, setTransport } from './client';
+import { api, ApiError, type ApiRequest, onUnauthorized, setTransport } from './client';
 
 function record(status: number, body: unknown): ApiRequest[] {
   const seen: ApiRequest[] = [];
@@ -26,6 +26,16 @@ describe('api client', () => {
     expect(seen[0].headers['Content-Type']).toBe('application/json');
     expect(seen[0].query.get('dry_run')).toBe('true');
     expect(seen[0].body).toBe('{"a":1}');
+  });
+
+  it('sends the reason and the person as their UTF-8 bytes, one character per byte', async () => {
+    const seen = record(200, { changed: true });
+    await api.send('PUT', '/x', {}, { reason: 'café', onBehalfOf: '日本' });
+    expect(seen[0].headers['X-Bobr-Reason']).toBe('cafÃ©');
+    expect(seen[0].headers['X-Bobr-On-Behalf-Of']).toBe('æ\u0097¥æ\u009c¬');
+    // Each character is one byte, so fetch sends the header as it is and the server reads valid UTF-8.
+    const bytes = Uint8Array.from(seen[0].headers['X-Bobr-Reason'], (c) => c.charCodeAt(0));
+    expect(new TextDecoder().decode(bytes)).toBe('café');
   });
 
   it('sends the stored key and the query', async () => {
@@ -54,14 +64,6 @@ describe('api client', () => {
     setTransport(async () => ({ status: 502, body: '<html>bad gateway</html>' }));
     const e = (await api.get('/healthz').catch((x: unknown) => x)) as ApiError;
     expect([e.status, e.code, e.message]).toEqual([502, 'internal', 'HTTP 502']);
-  });
-
-  it('knows a route that is not built yet', async () => {
-    record(404, { error: { code: 'not_found', message: 'GET /admin/v1/me is not built yet' } });
-    expect(isNotBuilt(await api.get('/admin/v1/me').catch((x: unknown) => x))).toBe(true);
-    record(404, { error: { code: 'not_found', message: 'no such route' } });
-    expect(isNotBuilt(await api.get('/admin/v1/nope').catch((x: unknown) => x))).toBe(false);
-    expect(isNotBuilt(new Error('is not built yet'))).toBe(false);
   });
 
   it('tells the listeners about a 401 once, until they unsubscribe', async () => {
