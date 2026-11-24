@@ -109,12 +109,15 @@ func Serve(ctx context.Context, cfg config.Config, log *slog.Logger, version str
 	if err := st.Migrate(ctx); err != nil {
 		return err
 	}
-	srv, err := Build(cfg, st, log, version)
+	// Listen first: a second process on a port that is taken stops here, before its ledger writer takes
+	// the spill file of the process that holds the port.
+	ln, err := net.Listen("tcp", cfg.Listen)
 	if err != nil {
 		return err
 	}
-	ln, err := net.Listen("tcp", cfg.Listen)
+	srv, err := Build(cfg, st, log, version)
 	if err != nil {
+		_ = ln.Close()
 		return err
 	}
 	hs := httpServer(srv.Handler, log)

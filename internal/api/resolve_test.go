@@ -127,6 +127,7 @@ func TestResolveCallWithoutOperation(t *testing.T) {
 	if resp.StatusCode != http.StatusOK || resp.Header.Get(core.HeaderModel) != "small-1" {
 		t.Fatalf("status %d, %s %q: %s", resp.StatusCode, core.HeaderModel, resp.Header.Get(core.HeaderModel), body)
 	}
+	srv.Settle(t)
 	rows, _, err := srv.Store.ListCalls(context.Background(), "demo", core.CallFilter{CallID: resp.Header.Get(core.HeaderCallID)})
 	if err != nil {
 		t.Fatal(err)
@@ -223,6 +224,7 @@ func TestResolutionEndToEnd(t *testing.T) {
 // resolveRows returns the ledger rows of the operation, newest first, and fails unless there are n.
 func resolveRows(t *testing.T, srv *servertest.Server, operation string, n int) []core.CallRow {
 	t.Helper()
+	srv.Settle(t)
 	rows, _, err := srv.Store.ListCalls(context.Background(), "demo", core.CallFilter{Operation: operation})
 	if err != nil {
 		t.Fatal(err)

@@ -1,0 +1,9 @@
+{
+  "id": "msg_01Cs",
+  "vendor_model": "claude-example-1",
+  "content": [{"type": "text", "text": "Cached."}],
+  "finish_reason": "stop",
+  "usage": {"input_tokens": 21, "cache_read_tokens": 1800, "cache_write_tokens": 7, "cache_write_long_tokens": 9, "output_tokens": 393},
+  "format": "anthropic",
+  "extra": {"stop_reason": "end_turn"}
+}
