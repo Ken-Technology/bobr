@@ -3,16 +3,21 @@
 
 // One operation: what it runs (Overview), the route its calls run on (Route), and its history
 // (Changes).
-import { type CSSProperties, useState } from 'react';
-import type { ModelSpec, OverrideSpec, ThinkingLevel } from '../../api/types';
+import { type CSSProperties, type ReactNode, useState } from 'react';
+import type { ApiObject, ModelSpec, OverrideSpec, Settings, ThinkingLevel } from '../../api/types';
 import { can, useSession } from '../../session/session';
 import { href } from '../../shell/route';
 import { ago, percent } from '../../lib/format';
-import { Button, Card, CardHeader, EmptyState, ErrorState, PageHeader, Tabs } from '../../ui/kit';
+import { useApi } from '../../lib/useApi';
+import { Button, Card, CardHeader, EmptyState, ErrorState, Field, PageHeader, Panel, Tabs } from '../../ui/kit';
 import { Changes } from './Changes';
 import { Sensitive } from './Operations';
 import {
   byName, editRole, effectiveRoute, opView, type OpView, ownSettings, type Registry, specOf, THINKING_LADDER, valueText,
+} from './registry';
+import {
+  effectivePicks, effectivePrivacy, effectiveUse, isNotBuilt, NAME, type PickPolicy, type PrivacyCheck, type PrivacyNeed, privacyText,
+  type Source, type TenantKeyUse,
 } from './registry';
 import { RouteTiers } from './RouteTiers';
 import { FROM_LABEL, SettingsRows, specValue } from './Settings';
@@ -114,10 +119,13 @@ function ThinkingCard({ v, model }: { v: OpView; model?: ModelSpec }) {
   );
 }
 
+// TENANCY_KEYS are the settings an override row also lists, after ownSettings.
+const TENANCY_KEYS = ['privacy', 'picks', 'tenant_keys'] as const;
+
 function Overrides({ r, v, onEdit }: { r: Registry; v: OpView; onEdit?: (t: EditTarget) => void }) {
   const list = r.overrides.filter((o) => {
     const s = specOf<OverrideSpec>(o);
-    return s.operation === v.name || (!!s.group && s.group === v.spec.group);
+    return s.operation === v.name || (!!s.group && s.group === v.spec.group) || (!s.operation && !s.group);
   });
   return (
     <Card className="rg-gap">
@@ -126,6 +134,8 @@ function Overrides({ r, v, onEdit }: { r: Registry; v: OpView; onEdit?: (t: Edit
         list.map((o) => {
           const s = specOf<OverrideSpec>(o);
           const own = ownSettings(s.settings);
+          const tenancy = TENANCY_KEYS.filter((k) => s.settings?.[k] !== undefined && s.settings?.[k] !== '');
+          const parts = [...own.map(([k, val]) => `${k}: ${specValue(val)}`), ...tenancy.map((k) => `${k}: ${specValue(s.settings![k])}`)];
           return (
             <div key={o.name} className="rg-tr rg-ov">
               <span>
@@ -133,8 +143,9 @@ function Overrides({ r, v, onEdit }: { r: Registry; v: OpView; onEdit?: (t: Edit
                 {s.tenant && s.entity && ', '}
                 {s.entity && <>entity <span className="mono">{s.entity}</span></>}
                 {s.group && <span className="muted">{` for group ${s.group}`}</span>}
+                {!s.operation && !s.group && <span className="muted">{' for every operation'}</span>}
               </span>
-              <span className="mono rg-ell">{own.length ? own.map(([k, val]) => `${k}: ${specValue(val)}`).join(', ') : 'Sets nothing'}</span>
+              <span className="mono rg-ell">{parts.length ? parts.join(', ') : 'Sets nothing'}</span>
               <span>
                 {onEdit && (
                   <Button size="xs" aria-label={`Edit override ${o.name}`} onClick={() => onEdit({ kind: 'override', object: o })}>Edit</Button>
@@ -150,7 +161,214 @@ function Overrides({ r, v, onEdit }: { r: Registry; v: OpView; onEdit?: (t: Edit
   );
 }
 
-function Overview({ r, v, onEdit }: { r: Registry; v: OpView; onEdit?: (t: EditTarget) => void }) {
+const TENANT_KEYS_TEXT: Record<string, string> = {
+  use: "A tenant's own key first. When it fails, the operator's key serves unless that key is set to exclusive.",
+  required: "Calls need the tenant's own key.",
+  off: 'Tenant keys are ignored.',
+};
+
+// fromText names the level a value comes from: "from group", "from the operation".
+const fromText = (s: Source) => (s === 'operation' ? 'from the operation' : FROM_LABEL[s]);
+
+// pickText is who may pick what: the operation's model, then each listed model.
+function pickText(model: string | undefined, policy: PickPolicy | undefined): string {
+  const listed = (policy?.models ?? []).filter((m) => m.model !== model);
+  if (!policy?.models.length) return "No picks: calls run the operation's model";
+  const names = listed.map((m) => (m.own_key ? `${m.model} (own key only)` : m.model));
+  return [...(model ? [`${model} (the operation's model)`] : []), ...names].join(', ');
+}
+
+// CheckLines is the server's privacy check for one operation, or why there is none.
+function CheckLines({ name }: { name: string }) {
+  const check = useApi<PrivacyCheck>('/admin/v1/privacy/check', { operation: name });
+  if (check.error) {
+    if (isNotBuilt(check.error)) return <span className="muted rg-zero">The privacy check is not built yet.</span>;
+    return <ErrorState error={check.error} onRetry={check.reload} />;
+  }
+  if (!check.data) return null;
+  const reqs = check.data.requirements ?? [];
+  const unmet = check.data.unmet ?? [];
+  if (!reqs.length && !unmet.length) return <span className="muted rg-zero">No requirement to check.</span>;
+  return (
+    <>
+      {reqs.map((q, i) => (
+        <div key={`r${i}`} className={q.met_by.length ? undefined : 'rg-warn'}>
+          {`${q.scope}: ${privacyText(q.need)}, met by ${q.met_by.length ? q.met_by.join(', ') : 'no vendor'}`}
+        </div>
+      ))}
+      {unmet.map((u, i) => (
+        <div key={`u${i}`} className="rg-warn">
+          {`Override ${u.override}: ${privacyText(u.need)} - no vendor meets it (${u.reasons.join('; ')})`}
+        </div>
+      ))}
+    </>
+  );
+}
+
+// TenancyCard shows what the operation requires of a vendor, the models callers may pick, the
+// tenant_keys setting, and the server's privacy check for this operation.
+function TenancyCard({ v, onEdit }: { v: OpView; onEdit?: () => void }) {
+  const only = v.spec.variants?.length === 1 ? v.spec.variants[0] : undefined;
+  const privacy = effectivePrivacy(v, only);
+  const picks = effectivePicks(v, only);
+  const use = effectiveUse(v, only);
+  const need = privacyText(privacy.need);
+  const model = typeof v.settings.model?.value === 'string' ? v.settings.model.value : undefined;
+  const line = (text: ReactNode, key?: string) => <div key={key} className="muted rg-hint rg-zero">{text}</div>;
+  return (
+    <Card className="rg-gap">
+      <CardHeader title="Privacy and picks">
+        {onEdit && <Button size="xs" aria-label={`Edit privacy and picks of ${v.name}`} onClick={onEdit}>Edit</Button>}
+      </CardHeader>
+      <div className="cb">
+        <dl className="kv rg-set">
+          <div className="rg-kvr">
+            <dt>Requires</dt>
+            <dd>
+              {need ? <span className="mono">{need}</span> : <span className="faint rg-zero">Nothing</span>}
+              {privacy.levels.map((l) => line(`${privacyText(l.need)} ${fromText(l.source)}`, l.source))}
+            </dd>
+            <dd className="d muted" />
+          </div>
+          <div className="rg-kvr">
+            <dt>Callers may pick</dt>
+            <dd><span className={picks?.policy.models.length ? 'mono' : undefined}>{pickText(model, picks?.policy)}</span></dd>
+            <dd className="d muted">{picks ? fromText(picks.source) : ''}</dd>
+          </div>
+          <div className="rg-kvr">
+            <dt>Tenant keys</dt>
+            <dd>
+              <span className="mono">{use.source ? use.use : `${use.use} (the default)`}</span>
+              {TENANT_KEYS_TEXT[use.use] && line(TENANT_KEYS_TEXT[use.use])}
+              {line("Each key's mode is set on the Tenants screen.")}
+            </dd>
+            <dd className="d muted">{use.source ? fromText(use.source) : ''}</dd>
+          </div>
+          <div className="rg-kvr">
+            <dt>Check</dt>
+            <dd><CheckLines name={v.name} /></dd>
+            <dd className="d muted" />
+          </div>
+        </dl>
+        <div className="foot">Tenant overrides can require more for their tenant.</div>
+      </div>
+    </Card>
+  );
+}
+
+const LOCKED = 'Removing a requirement needs the admin role';
+const BAD_PICK = 'One model per line, like alt-1, or own-1 own-key';
+
+// listText is an allow-list as its textarea shows it: one model per line, own-key after an own-key model.
+const listText = (p: PickPolicy | undefined) => (p?.models ?? []).map((m) => (m.own_key ? `${m.model} own-key` : m.model)).join('\n');
+
+// listOf reads the allow-list textarea, or undefined when a line is not a model name with an optional own-key.
+function listOf(text: string): PickPolicy | undefined {
+  const models: PickPolicy['models'] = [];
+  for (const line of text.split('\n').map((l) => l.trim()).filter(Boolean)) {
+    const [model, flag, ...rest] = line.split(/\s+/);
+    if (!NAME.test(model) || rest.length || (flag !== undefined && flag !== 'own-key')) return undefined;
+    models.push(flag ? { model, own_key: true } : { model });
+  }
+  return { models };
+}
+
+// TenancyForm edits the operation's own privacy, allow-list and tenant_keys setting, and hands the
+// next spec to SpecEditor.
+function TenancyForm({ v, admin, onClose, onNext }: { v: OpView; admin: boolean; onClose(): void; onNext(t: EditTarget): void }) {
+  const own: Settings = v.spec.settings ?? {};
+  const was: PrivacyNeed = own.privacy ?? {};
+  const [zdr, setZdr] = useState(!!was.zdr);
+  const [noTraining, setNoTraining] = useState(!!was.no_training);
+  const [regions, setRegions] = useState((was.regions ?? []).join(', '));
+  const [listed, setListed] = useState(own.picks !== undefined && own.picks !== null);
+  const [list, setList] = useState(listText(own.picks));
+  const [use, setUse] = useState<TenantKeyUse>(own.tenant_keys ?? '');
+  const [error, setError] = useState<string>();
+  const locked = (k: 'zdr' | 'no_training') => !admin && !!was[k];
+
+  function next() {
+    const picks = listed ? listOf(list) : undefined;
+    if (listed && !picks) {
+      setError(BAD_PICK);
+      return;
+    }
+    setError(undefined);
+    const privacy: PrivacyNeed = {};
+    if (zdr) privacy.zdr = true;
+    if (noTraining) privacy.no_training = true;
+    const labels = regions.split(/[\s,]+/).filter(Boolean);
+    if (labels.length) privacy.regions = labels;
+    const settings: Settings = { ...own };
+    if (Object.keys(privacy).length) settings.privacy = privacy;
+    else delete settings.privacy;
+    if (picks) settings.picks = picks;
+    else delete settings.picks;
+    if (use) settings.tenant_keys = use;
+    else delete settings.tenant_keys;
+    const spec = { ...v.spec };
+    if (Object.keys(settings).length || v.spec.settings !== undefined) spec.settings = settings;
+    else delete spec.settings;
+    onNext({ kind: 'operation', object: { ...v.object, spec: spec as unknown as ApiObject['spec'] } });
+    onClose();
+  }
+
+  const check = (label: string, k: 'zdr' | 'no_training', on: boolean, set: (b: boolean) => void) => (
+    <label className="check" title={locked(k) ? LOCKED : undefined}>
+      <input type="checkbox" checked={on} disabled={locked(k)} onChange={(e) => set(e.target.checked)} />
+      {label}
+    </label>
+  );
+
+  return (
+    <Panel title={`Privacy and picks of ${v.name}`} onClose={onClose} className="rg-editor">
+      <form
+        className="rg-form"
+        onSubmit={(e) => {
+          e.preventDefault();
+          next();
+        }}
+      >
+        {check('Require zero data retention', 'zdr', zdr, setZdr)}
+        {check('Require no training', 'no_training', noTraining, setNoTraining)}
+        <Field label="Allowed regions" hint="Where calls may be processed, like eu or eu-west-1. Empty means any">
+          <input className="input mono" value={regions} autoComplete="off" spellCheck={false} onChange={(e) => setRegions(e.target.value)} />
+        </Field>
+        {!admin && <p className="muted rg-hint rg-plain">You can add or narrow requirements. Removing or widening one needs the admin role.</p>}
+        <div className="rg-acts" role="radiogroup" aria-label="Where the allowed models come from">
+          <label className="check">
+            <input type="radio" name="picks" checked={!listed} onChange={() => setListed(false)} />
+            Inherit
+          </label>
+          <label className="check">
+            <input type="radio" name="picks" checked={listed} onChange={() => setListed(true)} />
+            This list
+          </label>
+        </div>
+        <Field
+          label="Models callers may pick"
+          error={error}
+          hint="One model per line; write own-key after a model only a tenant's own key may run. An empty list turns picks off"
+        >
+          <textarea className="input mono" rows={4} spellCheck={false} disabled={!listed} value={list} onChange={(e) => setList(e.target.value)} />
+        </Field>
+        <Field label="Tenant keys" hint="Each key's mode is set on the Tenants screen">
+          <select className="input" value={use} onChange={(e) => setUse(e.target.value as TenantKeyUse)}>
+            <option value="">Inherit (use by default)</option>
+            <option value="use">use</option>
+            <option value="required">required</option>
+            <option value="off">off</option>
+          </select>
+        </Field>
+        <div className="rg-acts">
+          <Button type="submit" variant="primary">Continue</Button>
+        </div>
+      </form>
+    </Panel>
+  );
+}
+
+function Overview({ r, v, onEdit, onTenancy }: { r: Registry; v: OpView; onEdit?: (t: EditTarget) => void; onTenancy?: () => void }) {
   const name = v.settings.model?.value as string | undefined;
   const model = byName(r.models, name) ? specOf<ModelSpec>(byName(r.models, name)) : undefined;
   return (
@@ -167,6 +385,7 @@ function Overview({ r, v, onEdit }: { r: Registry; v: OpView; onEdit?: (t: EditT
           <div className="foot">Without tenant and entity overrides.</div>
         </div>
       </Card>
+      <TenancyCard v={v} onEdit={onTenancy} />
       <Overrides r={r} v={v} onEdit={onEdit} />
     </>
   );
@@ -191,6 +410,7 @@ function Route({ r, v }: { r: Registry; v: OpView }) {
 export function OperationPage({ r, name, tab }: { r: Registry; name: string; tab: OpTab }) {
   const session = useSession();
   const [edit, setEdit] = useState<EditTarget | null>(null);
+  const [tenancy, setTenancy] = useState(false);
   const o = byName(r.operations, name);
   const tabs = [
     { value: 'overview' as const, label: 'Overview', href: href('operations', name) },
@@ -232,11 +452,19 @@ export function OperationPage({ r, name, tab }: { r: Registry; name: string; tab
             <div><dt>Version</dt><dd>v{o.version}</dd></div>
             <div><dt>Updated</dt><dd>{o.updated_by}, {ago(o.updated_at)}</dd></div>
           </dl>
-          {tab === 'overview' && <Overview r={r} v={v} onEdit={can(session, editRole('override')) ? setEdit : undefined} />}
+          {tab === 'overview' && (
+            <Overview
+              r={r}
+              v={v}
+              onEdit={can(session, editRole('override')) ? setEdit : undefined}
+              onTenancy={can(session, editRole('operation')) ? () => setTenancy(true) : undefined}
+            />
+          )}
           {tab === 'route' && <Route r={r} v={v} />}
           {tab === 'changes' && <Changes kind="operation" name={name} version={o.version} onReverted={r.reload} />}
         </div>
       </div>
+      {tenancy && <TenancyForm v={v} admin={can(session, 'admin')} onClose={() => setTenancy(false)} onNext={setEdit} />}
       {edit && <SpecEditor {...edit} onClose={() => setEdit(null)} onSaved={r.reload} />}
     </>
   );

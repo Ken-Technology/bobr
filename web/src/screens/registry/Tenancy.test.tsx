@@ -1,0 +1,471 @@
+// Copyright 2026 The bobr Authors
+// SPDX-License-Identifier: Apache-2.0
+
+import { describe, expect, it } from 'vitest';
+import { screen, waitFor, within } from '@testing-library/react';
+import type { UserEvent } from '@testing-library/user-event';
+import { renderWithApp } from '../../test/render';
+import type { ApiRequest } from '../../api/client';
+import type { FixtureRoute } from '../../fixtures/transport';
+
+const obj = (kind: string, name: string, spec: unknown, version = 1) => ({
+  project: 'demo', kind, name, version, spec, updated_at: '2026-11-20T10:00:00Z', updated_by: 'ana@example.com',
+});
+
+type Objects = Record<string, ReturnType<typeof obj>[]>;
+
+const PRIVATE = {
+  group: 'support', type: 'chat',
+  settings: { model: 'private-1', privacy: { regions: ['eu'] }, picks: { models: [{ model: 'alt-1' }, { model: 'own-1', own_key: true }] } },
+};
+
+const OBJECTS: Objects = {
+  vendor: [
+    obj('vendor', 'fake-z', {
+      adapter: 'openai', base_url: 'https://fake-z.example.com/v1',
+      privacy: { zdr: 'account', no_training: 'account', regions: ['eu-west-1'], evidence: 'test DPA, section 4' },
+    }),
+    obj('vendor', 'fake-r', {
+      adapter: 'openai', base_url: 'https://fake-r.example.com/v1',
+      privacy: { zdr: 'request', no_training: 'request', regions: ['us'], request: { body: { zdr: true } } },
+    }),
+    obj('vendor', 'fake-a', { adapter: 'openai', base_url: 'https://fake-a.example.com/v1' }),
+  ],
+  model: [
+    obj('model', 'private-1', {
+      types: ['chat'],
+      route: [{ vendors: [
+        { vendor: 'fake-a', vendor_model: 'a-private' },
+        { vendor: 'fake-z', vendor_model: 'z-private', privacy: { regions: ['eu-west-1'] } },
+      ] }],
+    }),
+  ],
+  group: [obj('group', 'support', { settings: { privacy: { zdr: true } } })],
+  operation: [obj('operation', 'support.private', PRIVATE)],
+  override: [],
+  settings: [],
+};
+
+const NO_CHECK = { requirements: [], unmet: [] };
+
+function routes(writes: ApiRequest[], objects: Objects = OBJECTS): FixtureRoute[] {
+  return [
+    { method: 'GET', path: /^\/admin\/v1\/objects\/([a-z]+)$/, reply: (_req, m) => ({ body: objects[m![1]] ?? [] }) },
+    {
+      method: 'PUT',
+      path: /^\/admin\/v1\/objects\/([a-z]+)\/([a-z0-9._-]+)$/,
+      reply: (req, m) => {
+        writes.push(req);
+        const body = JSON.parse(req.body!);
+        const current = objects[m![1]]?.find((o) => o.name === m![2]);
+        if (body.expected_version !== (current?.version ?? 0)) {
+          return { status: 409, body: { error: { code: 'conflict', message: 'the object changed' } } };
+        }
+        const version = (current?.version ?? 0) + 1;
+        return {
+          body: {
+            object: { ...obj(m![1], m![2], body.spec, version) },
+            change: {
+              id: req.query.get('dry_run') === 'true' ? 0 : 99, project: 'demo', kind: m![1], name: m![2], version,
+              before: current?.spec ?? null, after: body.spec, reason: req.headers['X-Bobr-Reason'],
+              actor: 'ana@example.com', actor_kind: 'user', created_at: '2026-11-23T12:00:00Z',
+            },
+          },
+        };
+      },
+    },
+    { method: 'GET', path: '/admin/v1/privacy/check', reply: () => ({ body: NO_CHECK }) },
+  ];
+}
+
+// signedInAs answers /admin/v1/me with a person of role.
+const signedInAs = (role: 'read' | 'change' | 'admin'): FixtureRoute => ({
+  method: 'GET', path: '/admin/v1/me', reply: () => ({ body: { project: 'demo', name: 'bo@example.com', kind: 'user', role } }),
+});
+
+// rowOf is the list row that holds text.
+const rowOf = (text: string) => screen.getByText(text).closest('.rg-tr') as HTMLElement;
+
+// card is the operation's "Privacy and picks" card.
+const card = async () => (await screen.findByText('Privacy and picks')).closest('.card') as HTMLElement;
+
+// rowIn is what a key-value row of the card says, label left out.
+const rowIn = (c: HTMLElement, label: string) => {
+  const dt = within(c).getByText(label, { selector: 'dt' });
+  return dt.parentElement as HTMLElement;
+};
+
+// specOfEditor is the JSON the open spec editor holds.
+const specOfEditor = () => JSON.parse((screen.getByLabelText('Spec') as HTMLTextAreaElement).value);
+
+describe('tenancy: vendor badges', () => {
+  it('shows privacy badges on vendors, with evidence on hover', async () => {
+    renderWithApp({ routes: routes([]), hash: '#/vendors' });
+    expect(await screen.findByText('fake-z')).toBeTruthy();
+    const z = rowOf('fake-z');
+    expect(within(z).getByText('ZDR account').getAttribute('title')).toBe('Evidence: test DPA, section 4');
+    expect(within(z).getByText('no training account').getAttribute('title')).toBe('Evidence: test DPA, section 4');
+    expect(within(z).getByText('region eu-west-1')).toBeTruthy();
+    const r = rowOf('fake-r');
+    expect(within(r).getByText('ZDR on request')).toBeTruthy();
+    expect(within(r).getByText('no training on request')).toBeTruthy();
+    expect(within(r).getByText('region us')).toBeTruthy();
+    expect(within(rowOf('fake-a')).getByText('None declared')).toBeTruthy();
+    expect(screen.getByText('Privacy', { selector: '.th > span' })).toBeTruthy();
+  });
+
+  it('shows a route entry\'s own claims', async () => {
+    renderWithApp({ routes: routes([]), hash: '#/models/private-1' });
+    const z = (await screen.findByText('z-private')).closest('.vrow') as HTMLElement;
+    expect(within(z).getByText('region eu-west-1')).toBeTruthy();
+    const a = screen.getByText('a-private').closest('.vrow') as HTMLElement;
+    expect(a.querySelector('.pill')).toBeNull();
+    expect(within(a).queryByText('None declared')).toBeNull();
+  });
+});
+
+describe('tenancy: vendor privacy form', () => {
+  it('edits a vendor\'s privacy through the spec editor', async () => {
+    const writes: ApiRequest[] = [];
+    const { user } = renderWithApp({ routes: routes(writes), hash: '#/vendors' });
+    await user.click(await screen.findByRole('button', { name: 'Edit privacy of vendor fake-a' }));
+    expect(screen.getByText('Privacy of fake-a', { selector: '.ph-t' })).toBeTruthy();
+    expect(screen.queryByLabelText('Request body')).toBeNull(); // only for an on-request claim
+    await user.selectOptions(screen.getByLabelText('Zero data retention'), 'account');
+    await user.type(screen.getByLabelText('Evidence'), 'test DPA');
+    await user.type(screen.getByLabelText('Regions'), 'eu-west-1');
+    await user.click(screen.getByRole('button', { name: 'Continue' }));
+
+    expect(screen.getByText('Edit vendor fake-a', { selector: '.ph-t' })).toBeTruthy();
+    expect(screen.queryByText('Privacy of fake-a', { selector: '.ph-t' })).toBeNull();
+    const privacy = { zdr: 'account', regions: ['eu-west-1'], evidence: 'test DPA' };
+    expect(specOfEditor()).toEqual({ adapter: 'openai', base_url: 'https://fake-a.example.com/v1', privacy });
+    expect(writes).toHaveLength(0);
+
+    await user.type(screen.getByLabelText('Reason'), 'signed the DPA');
+    await user.click(screen.getByRole('button', { name: 'Check' }));
+    await waitFor(() => expect(writes).toHaveLength(1));
+    expect(writes[0].path).toBe('/admin/v1/objects/vendor/fake-a');
+    expect(writes[0].query.get('dry_run')).toBe('true');
+    const dry = JSON.parse(writes[0].body!);
+    expect(dry.expected_version).toBe(1);
+    expect(dry.spec.privacy).toEqual(privacy);
+    expect(await screen.findByText('privacy.zdr: set to account')).toBeTruthy();
+
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(writes).toHaveLength(2));
+    expect(writes[1].query.get('dry_run')).toBeNull();
+    expect(writes[1].headers['X-Bobr-Reason']).toBe('signed the DPA');
+    expect(JSON.parse(writes[1].body!)).toEqual(dry);
+    await waitFor(() => expect(screen.queryByLabelText('Spec')).toBeNull());
+  });
+
+  it('starts from the vendor\'s privacy, writes the request fields, and drops privacy when nothing is set', async () => {
+    const { user } = renderWithApp({ routes: routes([]), hash: '#/vendors' });
+    await user.click(await screen.findByRole('button', { name: 'Edit privacy of vendor fake-r' }));
+    expect((screen.getByLabelText('Zero data retention') as HTMLSelectElement).value).toBe('request');
+    expect((screen.getByLabelText('Regions') as HTMLInputElement).value).toBe('us');
+    expect(JSON.parse((screen.getByLabelText('Request body') as HTMLTextAreaElement).value)).toEqual({ zdr: true });
+    await user.clear(screen.getByLabelText('Regions'));
+    await user.type(screen.getByLabelText('Regions'), 'us-east-1, us-west-2 ');
+    await user.click(screen.getByRole('button', { name: 'Continue' }));
+    expect(specOfEditor().privacy).toEqual({
+      zdr: 'request', no_training: 'request', regions: ['us-east-1', 'us-west-2'], request: { body: { zdr: true } },
+    });
+
+    await user.keyboard('{Escape}');
+    await user.click(screen.getByRole('button', { name: 'Edit privacy of vendor fake-r' }));
+    await user.selectOptions(screen.getByLabelText('Zero data retention'), '');
+    await user.selectOptions(screen.getByLabelText('No training'), '');
+    await user.clear(screen.getByLabelText('Regions'));
+    expect(screen.queryByLabelText('Request body')).toBeNull();
+    await user.click(screen.getByRole('button', { name: 'Continue' }));
+    expect(specOfEditor()).toEqual({ adapter: 'openai', base_url: 'https://fake-r.example.com/v1' });
+  });
+
+  it('a bad request object stays in the form', async () => {
+    const writes: ApiRequest[] = [];
+    const { user } = renderWithApp({ routes: routes(writes), hash: '#/vendors' });
+    await user.click(await screen.findByRole('button', { name: 'Edit privacy of vendor fake-a' }));
+    await user.selectOptions(screen.getByLabelText('Zero data retention'), 'request');
+    await user.type(screen.getByLabelText('Request body'), 'not json');
+    await user.click(screen.getByRole('button', { name: 'Continue' }));
+    expect(screen.getByText(/Write a JSON object/)).toBeTruthy();
+    expect(screen.getByText('Privacy of fake-a', { selector: '.ph-t' })).toBeTruthy();
+    expect(screen.queryByLabelText('Spec')).toBeNull();
+    expect(writes).toHaveLength(0);
+  });
+
+  it('the server\'s refusal shows in the editor', async () => {
+    const writes: ApiRequest[] = [];
+    const refuse: FixtureRoute = {
+      method: 'PUT',
+      path: /^\/admin\/v1\/objects\//,
+      reply: (req) => {
+        writes.push(req);
+        return { status: 400, body: { error: { code: 'invalid', message: 'privacy.evidence: an account claim needs evidence' } } };
+      },
+    };
+    const { user } = renderWithApp({ routes: [refuse, ...routes([])], hash: '#/vendors' });
+    await user.click(await screen.findByRole('button', { name: 'Edit privacy of vendor fake-a' }));
+    await user.selectOptions(screen.getByLabelText('Zero data retention'), 'account');
+    await user.click(screen.getByRole('button', { name: 'Continue' }));
+    await user.type(screen.getByLabelText('Reason'), 'claim zdr');
+    await user.click(screen.getByRole('button', { name: 'Check' }));
+    expect(await screen.findByText('privacy.evidence: an account claim needs evidence')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Save' }).hasAttribute('disabled')).toBe(true);
+    expect(writes).toHaveLength(1);
+    expect(writes[0].query.get('dry_run')).toBe('true');
+  });
+
+  it('a read user sees badges and no edit control', async () => {
+    renderWithApp({ routes: [signedInAs('read'), ...routes([])], hash: '#/vendors' });
+    expect(await screen.findByText('ZDR account')).toBeTruthy();
+    expect(screen.getByText('no training on request')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /privacy|edit/i })).toBeNull();
+
+    window.location.hash = '#/operations/support.private';
+    const c = await card();
+    expect(within(c).getByText('zdr, region=eu')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Edit privacy and picks of support.private' })).toBeNull();
+    expect(screen.queryByRole('button', { name: /edit/i })).toBeNull();
+  });
+});
+
+describe('tenancy: the operation card', () => {
+  it('the operation card narrows and lists picks', async () => {
+    renderWithApp({ routes: routes([]), hash: '#/operations/support.private' });
+    const c = await card();
+    const requires = rowIn(c, 'Requires');
+    expect(within(requires).getByText('zdr, region=eu')).toBeTruthy();
+    expect(within(requires).getByText('zdr from group')).toBeTruthy();
+    expect(within(requires).getByText('region=eu from the operation')).toBeTruthy();
+    const picks = rowIn(c, 'Callers may pick');
+    expect(within(picks).getByText("private-1 (the operation's model), alt-1, own-1 (own key only)")).toBeTruthy();
+    expect(within(picks).getByText('from the operation')).toBeTruthy();
+    const keys = rowIn(c, 'Tenant keys');
+    expect(within(keys).getByText('use (the default)')).toBeTruthy();
+    expect(within(keys).getByText(/A tenant's own key first/)).toBeTruthy();
+    expect(within(keys).getByText("Each key's mode is set on the Tenants screen.")).toBeTruthy();
+    expect(within(c).getByText('Tenant overrides can require more for their tenant.')).toBeTruthy();
+    expect(await within(c).findByText('No requirement to check.')).toBeTruthy();
+    expect(within(c).getByRole('button', { name: 'Edit privacy and picks of support.private' })).toBeTruthy();
+  });
+
+  it('says when nothing is required and nothing may be picked, and names the tenant_keys level', async () => {
+    const plain: Objects = {
+      ...OBJECTS,
+      group: [obj('group', 'support', { settings: { tenant_keys: 'off' } })],
+      operation: [obj('operation', 'support.private', { group: 'support', type: 'chat', settings: { model: 'private-1' } })],
+    };
+    renderWithApp({ routes: routes([], plain), hash: '#/operations/support.private' });
+    const c = await card();
+    expect(within(rowIn(c, 'Requires')).getByText('Nothing')).toBeTruthy();
+    expect(within(rowIn(c, 'Callers may pick')).getByText("No picks: calls run the operation's model")).toBeTruthy();
+    const keys = rowIn(c, 'Tenant keys');
+    expect(within(keys).getByText('off')).toBeTruthy();
+    expect(within(keys).getByText('Tenant keys are ignored.')).toBeTruthy();
+    expect(within(keys).getByText('from group')).toBeTruthy();
+  });
+
+  it('says an empty list turns picks off, with its level', async () => {
+    const off: Objects = {
+      ...OBJECTS,
+      operation: [obj('operation', 'support.private', { ...PRIVATE, settings: { ...PRIVATE.settings, picks: { models: [] } } })],
+    };
+    renderWithApp({ routes: routes([], off), hash: '#/operations/support.private' });
+    const picks = rowIn(await card(), 'Callers may pick');
+    expect(within(picks).getByText("No picks: calls run the operation's model")).toBeTruthy();
+    expect(within(picks).getByText('from the operation')).toBeTruthy();
+  });
+
+  it('the operation card shows the privacy check', async () => {
+    const check: FixtureRoute = {
+      method: 'GET',
+      path: '/admin/v1/privacy/check',
+      reply: () => ({
+        body: {
+          requirements: [{ scope: 'operation support.private', need: { zdr: true }, met_by: ['fake-z'] }],
+          unmet: [{ override: 'eu-tenant', operation: 'support.private', need: { regions: ['eu'] }, reasons: ['fake-z (region: eu-west-1 is not in eu)'] }],
+        },
+      }),
+    };
+    const { calls } = renderWithApp({ routes: [check, ...routes([])], hash: '#/operations/support.private' });
+    const c = await card();
+    expect(await within(c).findByText('operation support.private: zdr, met by fake-z')).toBeTruthy();
+    const unmet = within(c).getByText(/^Override eu-tenant/);
+    expect(unmet.textContent).toBe('Override eu-tenant: region=eu - no vendor meets it (fake-z (region: eu-west-1 is not in eu))');
+    expect(unmet.classList.contains('rg-warn')).toBe(true);
+    expect(within(c).queryByText('No requirement to check.')).toBeNull();
+    const asked = calls.find((x) => x.path === '/admin/v1/privacy/check')!;
+    expect(asked.query.get('operation')).toBe('support.private');
+  });
+
+  it('the check not built yet', async () => {
+    const stub: FixtureRoute = {
+      method: 'GET',
+      path: '/admin/v1/privacy/check',
+      reply: () => ({ status: 404, body: { error: { code: 'not_found', message: 'GET /admin/v1/privacy/check is not built yet' } } }),
+    };
+    renderWithApp({ routes: [stub, ...routes([])], hash: '#/operations/support.private' });
+    const c = await card();
+    expect(await within(c).findByText('The privacy check is not built yet.')).toBeTruthy();
+    expect(within(c).queryByRole('button', { name: 'Try again' })).toBeNull();
+    expect(within(rowIn(c, 'Requires')).getByText('zdr, region=eu')).toBeTruthy();
+    expect(within(rowIn(c, 'Callers may pick')).getByText(/^private-1 \(the operation's model\)/)).toBeTruthy();
+  });
+
+  it('shows a failed check with a retry, in the card only', async () => {
+    let fail = true;
+    const flaky: FixtureRoute = {
+      method: 'GET',
+      path: '/admin/v1/privacy/check',
+      reply: () => (fail
+        ? { status: 500, body: { error: { code: 'internal', message: 'The check failed.' } } }
+        : { body: NO_CHECK }),
+    };
+    const { user } = renderWithApp({ routes: [flaky, ...routes([])], hash: '#/operations/support.private' });
+    const c = await card();
+    expect(await within(c).findByText('The check failed.')).toBeTruthy();
+    expect(within(c).getByText('zdr, region=eu')).toBeTruthy();
+    expect(screen.getByText('Settings', { selector: '.card-h h2' })).toBeTruthy(); // the rest of the page still shows
+    fail = false;
+    await user.click(within(c).getByRole('button', { name: 'Try again' }));
+    expect(await within(c).findByText('No requirement to check.')).toBeTruthy();
+  });
+});
+
+describe('tenancy: the operation form', () => {
+  const open = async (user: UserEvent) => {
+    await user.click(await screen.findByRole('button', { name: 'Edit privacy and picks of support.private' }));
+    expect(screen.getByText('Privacy and picks of support.private', { selector: '.ph-t' })).toBeTruthy();
+  };
+  const next = async (user: UserEvent) => {
+    await user.click(screen.getByRole('button', { name: 'Continue' }));
+    expect(screen.getByText('Edit operation support.private', { selector: '.ph-t' })).toBeTruthy();
+    const spec = specOfEditor();
+    await user.keyboard('{Escape}');
+    return spec;
+  };
+  const box = (label: string) => screen.getByLabelText(label) as HTMLInputElement;
+
+  it('a change user tightens but cannot loosen', async () => {
+    const writes: ApiRequest[] = [];
+    const { user } = renderWithApp({ routes: [signedInAs('change'), ...routes(writes)], hash: '#/operations/support.private' });
+    await open(user);
+    expect(box('Require zero data retention').checked).toBe(false); // the group requires it, the operation does not
+    expect(box('Require zero data retention').disabled).toBe(false);
+    expect(box('Require no training').disabled).toBe(false);
+    expect(box('Allowed regions').value).toBe('eu');
+    expect(screen.getByText(/Removing or widening one needs the admin role/)).toBeTruthy();
+    const options = [...(screen.getByLabelText('Tenant keys') as HTMLSelectElement).options];
+    expect(options.map((o) => o.value)).toEqual(['', 'use', 'required', 'off']);
+    expect(options.every((o) => !o.disabled)).toBe(true);
+
+    await user.click(box('Require no training'));
+    const spec = await next(user);
+    expect(spec.settings.privacy).toEqual({ no_training: true, regions: ['eu'] });
+    expect(spec.settings.picks).toEqual(PRIVATE.settings.picks);
+    expect(spec.settings.model).toBe('private-1');
+    expect(spec.settings.tenant_keys).toBeUndefined();
+
+    await open(user);
+    await user.click(box('Require no training'));
+    await user.selectOptions(screen.getByLabelText('Tenant keys'), 'required');
+    const required = await next(user);
+    expect(required.settings.tenant_keys).toBe('required');
+    expect(required.settings.privacy).toEqual({ no_training: true, regions: ['eu'] });
+    expect(writes).toHaveLength(0);
+  });
+
+  it('keeps a change user from removing a requirement the operation sets', async () => {
+    const strict: Objects = {
+      ...OBJECTS,
+      operation: [obj('operation', 'support.private', { ...PRIVATE, settings: { ...PRIVATE.settings, privacy: { zdr: true, regions: ['eu'] } } })],
+    };
+    const { user } = renderWithApp({ routes: [signedInAs('change'), ...routes([], strict)], hash: '#/operations/support.private' });
+    await open(user);
+    expect(box('Require zero data retention').checked).toBe(true);
+    expect(box('Require zero data retention').disabled).toBe(true);
+    expect(box('Require zero data retention').closest('label')?.getAttribute('title')).toBe('Removing a requirement needs the admin role');
+    expect(box('Require no training').disabled).toBe(false);
+    expect(box('Allowed regions').disabled).toBe(false);
+  });
+
+  it('lets an admin remove a requirement, and drops an empty privacy', async () => {
+    const strict: Objects = {
+      ...OBJECTS,
+      operation: [obj('operation', 'support.private', { ...PRIVATE, settings: { ...PRIVATE.settings, privacy: { zdr: true } } })],
+    };
+    const { user } = renderWithApp({ routes: routes([], strict), hash: '#/operations/support.private' });
+    await open(user);
+    expect(box('Require zero data retention').disabled).toBe(false);
+    expect(screen.queryByText(/Removing or widening one needs the admin role/)).toBeNull();
+    await user.click(box('Require zero data retention'));
+    const spec = await next(user);
+    expect(spec.settings.privacy).toBeUndefined();
+    expect(spec.settings.model).toBe('private-1');
+  });
+
+  it('the list edits', async () => {
+    const { user } = renderWithApp({ routes: [signedInAs('change'), ...routes([])], hash: '#/operations/support.private' });
+    await open(user);
+    expect((screen.getByLabelText('This list') as HTMLInputElement).checked).toBe(true);
+    const list = () => screen.getByLabelText('Models callers may pick') as HTMLTextAreaElement;
+    expect(list().value).toBe('alt-1\nown-1 own-key');
+    await user.clear(list());
+    await user.type(list(), 'alt-1{Enter}own-1 own-key{Enter}');
+    expect((await next(user)).settings.picks).toEqual({ models: [{ model: 'alt-1' }, { model: 'own-1', own_key: true }] });
+
+    await open(user);
+    await user.clear(list());
+    expect((await next(user)).settings.picks).toEqual({ models: [] });
+
+    await open(user);
+    await user.click(screen.getByLabelText('Inherit'));
+    expect(list().disabled).toBe(true);
+    expect((await next(user)).settings.picks).toBeUndefined();
+
+    await open(user);
+    await user.clear(list());
+    await user.type(list(), 'alt-1{Enter}Bad Name');
+    await user.click(screen.getByRole('button', { name: 'Continue' }));
+    expect(screen.getByText('One model per line, like alt-1, or own-1 own-key')).toBeTruthy();
+    expect(screen.queryByLabelText('Spec')).toBeNull();
+  });
+
+  it('starts on Inherit when the operation sets no list', async () => {
+    const plain: Objects = {
+      ...OBJECTS,
+      operation: [obj('operation', 'support.private', { group: 'support', type: 'chat' })],
+    };
+    const { user } = renderWithApp({ routes: routes([], plain), hash: '#/operations/support.private' });
+    await open(user);
+    expect((screen.getByLabelText('Inherit') as HTMLInputElement).checked).toBe(true);
+    await user.click(screen.getByLabelText('This list'));
+    await user.type(screen.getByLabelText('Models callers may pick'), 'alt-1');
+    await user.selectOptions(screen.getByLabelText('Tenant keys'), 'off');
+    const spec = await next(user);
+    expect(spec).toEqual({ group: 'support', type: 'chat', settings: { picks: { models: [{ model: 'alt-1' }] }, tenant_keys: 'off' } });
+
+    await open(user);
+    const none = await next(user);
+    expect(none).toEqual({ group: 'support', type: 'chat' });
+  });
+});
+
+describe('tenancy: overrides', () => {
+  it('project-wide overrides show', async () => {
+    const withOverride: Objects = {
+      ...OBJECTS,
+      override: [
+        obj('override', 't-eu', { tenant: 't-eu', settings: { privacy: { regions: ['eu'] } } }),
+        obj('override', 't-other.search', { tenant: 't-other', group: 'search', settings: { thinking: 'low' } }),
+      ],
+    };
+    renderWithApp({ routes: routes([], withOverride), hash: '#/operations/support.private' });
+    expect(await screen.findByText('Overrides')).toBeTruthy();
+    const rows = [...document.querySelectorAll('.rg-ov')].map((r) => r.textContent);
+    expect(rows).toEqual(['Tenant t-eu for every operationprivacy: {"regions":["eu"]}Edit']);
+  });
+});
