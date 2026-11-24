@@ -1,0 +1,159 @@
+// Copyright 2026 The bobr Authors
+// SPDX-License-Identifier: Apache-2.0
+
+package server_test
+
+import (
+	"bufio"
+	"context"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/Ken-Technology/bobr/internal/core"
+	"github.com/Ken-Technology/bobr/internal/fakevendor"
+	"github.com/Ken-Technology/bobr/internal/server"
+	"github.com/Ken-Technology/bobr/internal/server/servertest"
+)
+
+// TestStalledReaderIsCutOff checks that a caller that stops reading a stream, and keeps its connection open,
+// is cut off once a write blocks for writeIdle, so its call frees the vendor's only concurrency slot.
+func TestStalledReaderIsCutOff(t *testing.T) {
+	t.Cleanup(server.SetWriteIdle(300 * time.Millisecond))
+	srv := servertest.Start(t)
+	fv := fakevendor.Start(t)
+	srv.RegisterSlice(t, fv, nil)
+
+	// fake-a takes one call at a time.
+	obj, err := srv.Store.GetObject(context.Background(), "demo", core.KindModel, "small-1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var model core.ModelSpec
+	if err := json.Unmarshal(obj.Spec, &model); err != nil {
+		t.Fatal(err)
+	}
+	model.Route[0].Vendors[0].Limits.Concurrency = 1
+	spec, _ := json.Marshal(map[string]any{"spec": model})
+	if resp, body := srv.Do(t, "PUT", "/admin/v1/objects/model/small-1", string(spec), core.HeaderReason, "one at a time"); resp.StatusCode != 200 {
+		t.Fatalf("limit fake-a: %d %s", resp.StatusCode, body)
+	}
+
+	// Every answer streams 20000 pieces of 1 KiB: far more than the socket buffers hold.
+	piece := strings.Repeat("x", 1024)
+	pieces := make([]string, 20000)
+	for i := range pieces {
+		pieces[i] = piece
+	}
+	fv.SetDefault(fakevendor.Reply{Stream: &fakevendor.StreamReply{Pieces: pieces}})
+	const body = `{"model":"small-1","messages":[{"role":"user","content":"hi"}],"stream":true}`
+
+	// The stalled caller: it reads the status line, then nothing more, and keeps the connection open.
+	conn, err := net.Dial("tcp", strings.TrimPrefix(srv.URL, "http://"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	_ = conn.(*net.TCPConn).SetReadBuffer(4096)
+	fmt.Fprintf(conn, "POST /v1/chat/completions HTTP/1.1\r\nHost: %s\r\nAuthorization: Bearer %s\r\n%s: support.reply\r\n%s: stalled\r\n"+
+		"Content-Type: application/json\r\nContent-Length: %d\r\n\r\n%s",
+		strings.TrimPrefix(srv.URL, "http://"), srv.AdminKey, core.HeaderOperation, core.HeaderTenant, len(body), body)
+	_ = conn.SetReadDeadline(time.Now().Add(10 * time.Second))
+	status, err := bufio.NewReader(conn).ReadString('\n')
+	if err != nil || !strings.HasPrefix(status, "HTTP/1.1 200") {
+		t.Fatalf("stalled call: status line %q, %v", status, err)
+	}
+
+	// A normal caller gets the slot within 5 seconds, and its whole answer: a short one, so the test does
+	// not wait on 20 MiB more. The calls refused meanwhile never reach fake-a, so this reply is the next it gives.
+	fv.Script(fakevendor.Reply{Stream: &fakevendor.StreamReply{Pieces: []string{"Hello", " again"}}})
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		req, _ := http.NewRequest("POST", srv.URL+"/v1/chat/completions", strings.NewReader(body))
+		req.Header.Set("Authorization", "Bearer "+srv.AdminKey)
+		req.Header.Set(core.HeaderOperation, "support.reply")
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got, err := io.ReadAll(resp.Body)
+		resp.Body.Close()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if resp.StatusCode == 200 {
+			if !strings.Contains(string(got), `"Hello"`) || !strings.Contains(string(got), `" again"`) || !strings.HasSuffix(string(got), "data: [DONE]\n\n") {
+				t.Fatalf("the normal call's answer is not whole: %.500s", got)
+			}
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("the normal call still answers %d after 5 seconds: %.300s", resp.StatusCode, got)
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+
+	// The stalled call ended as canceled.
+	srv.Settle(t)
+	rows, _, err := srv.Store.ListCalls(context.Background(), "demo", core.CallFilter{Tenant: "stalled"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(rows) != 1 || rows[0].Status != "error" || rows[0].ErrorKind != "canceled" {
+		var got []string
+		for _, r := range rows {
+			got = append(got, r.Status+" "+string(r.ErrorKind))
+		}
+		t.Fatalf("the stalled call's rows: %q, want one error canceled", got)
+	}
+}
+
+// TestDeadlineWriterKeepsFlusher checks that a handler behind the wrapper still flushes, through
+// http.ResponseController and through http.Flusher, so a stream reaches the client piece by piece.
+func TestDeadlineWriterKeepsFlusher(t *testing.T) {
+	read := make(chan struct{})
+	hs := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w = server.WithWriteDeadline(w)
+		f, ok := w.(http.Flusher)
+		if !ok {
+			t.Error("the wrapper is not an http.Flusher")
+			return
+		}
+		_, _ = io.WriteString(w, "one\n")
+		if err := http.NewResponseController(w).Flush(); err != nil {
+			t.Errorf("ResponseController.Flush: %v", err)
+		}
+		<-read // the client read "one" before the handler returned: it was flushed
+		_, _ = io.WriteString(w, "two\n")
+		f.Flush()
+		<-read
+	}))
+	defer hs.Close()
+
+	resp, err := http.Get(hs.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	br := bufio.NewReader(resp.Body)
+	for _, want := range []string{"one\n", "two\n"} {
+		line := make(chan string, 1)
+		go func() { s, _ := br.ReadString('\n'); line <- s }()
+		select {
+		case got := <-line:
+			if got != want {
+				t.Fatalf("read %q, want %q", got, want)
+			}
+		case <-time.After(5 * time.Second):
+			close(read)
+			t.Fatalf("%q was not flushed within 5 seconds", want)
+		}
+		read <- struct{}{}
+	}
+}
