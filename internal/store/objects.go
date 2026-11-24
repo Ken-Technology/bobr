@@ -22,7 +22,10 @@ import (
 const objectColumns = `project, kind, name, version, spec, deleted, updated_at, updated_by`
 
 // scanObject reads one row of objectColumns. Its spec comes back in Go struct
-// order, re-marshaled through the struct DecodeSpec returns for its kind.
+// order, re-marshaled through the struct DecodeSpec returns for its kind. A
+// spec this binary cannot decode, such as one a newer version wrote, comes
+// back as stored, so it can still be read, exported and fixed: a write decodes
+// strictly and refuses it until the unknown parts are gone.
 func scanObject(row pgx.Row) (core.Object, error) {
 	var o core.Object
 	var kind string
@@ -32,11 +35,10 @@ func scanObject(row pgx.Row) (core.Object, error) {
 	}
 	o.Kind = core.Kind(kind)
 	o.UpdatedAt = o.UpdatedAt.UTC()
-	canon, err := canonical(o.Kind, spec)
-	if err != nil {
-		return o, fmt.Errorf("stored %s %s: %w", o.Kind, o.Name, err)
+	o.Spec = spec
+	if canon, err := canonical(o.Kind, spec); err == nil {
+		o.Spec = canon
 	}
-	o.Spec = canon
 	return o, nil
 }
 
@@ -127,6 +129,7 @@ func (s *PG) PutMany(ctx context.Context, puts []core.PutObject) ([]core.Object,
 		// Each put is about its own object, so checking them all first sees what
 		// running them one after the other would see.
 		var plans []*planned
+		var changed []core.PutObject
 		for _, p := range puts {
 			pl, err := s.check(ctx, tx, p)
 			if errors.Is(err, core.ErrNoChange) {
@@ -139,6 +142,11 @@ func (s *PG) PutMany(ctx context.Context, puts []core.PutObject) ([]core.Object,
 				return named(p.Kind, p.Name, err)
 			}
 			plans = append(plans, pl)
+			changed = append(changed, p)
+		}
+		// The names the whole batch leaves: an operation may come before its group. Its error names its own objects.
+		if err := s.checkRefs(ctx, tx, changed); err != nil {
+			return err
 		}
 		for _, pl := range plans {
 			obj, ch, err := s.write(ctx, tx, pl)
@@ -178,6 +186,9 @@ func (s *PG) put(ctx context.Context, tx pgx.Tx, in core.PutObject) (*core.Objec
 		return nil, nil, err
 	}
 	if err := s.checkVendors(ctx, tx, in, nil); err != nil {
+		return nil, nil, err
+	}
+	if err := s.checkRefs(ctx, tx, []core.PutObject{in}); err != nil {
 		return nil, nil, err
 	}
 	return s.write(ctx, tx, pl)
@@ -379,7 +390,9 @@ func (s *PG) LastChangeID(ctx context.Context, project string) (int64, error) {
 	return id, err
 }
 
-// LoadSnapshot reads every live object of the project in one consistent read.
+// LoadSnapshot reads every live object of the project in one consistent read. An object that does not decode is
+// left out and named in Skipped and SkippedNames, so one bad object cannot stop the rest of the project, its revoked
+// keys included, from loading. Writes still decode strictly.
 func (s *PG) LoadSnapshot(ctx context.Context, project string) (*core.Snapshot, error) {
 	snap := &core.Snapshot{
 		Project:      project,
@@ -415,7 +428,12 @@ func (s *PG) LoadSnapshot(ctx context.Context, project string) (*core.Snapshot, 
 			}
 			decoded, err := core.DecodeSpec(core.Kind(kind), spec)
 			if err != nil {
-				return fmt.Errorf("load %s %s: %w", kind, name, err)
+				snap.Skipped = append(snap.Skipped, fmt.Sprintf("%s %s: %v", kind, name, err))
+				if snap.SkippedNames == nil {
+					snap.SkippedNames = map[core.Kind][]string{}
+				}
+				snap.SkippedNames[core.Kind(kind)] = append(snap.SkippedNames[core.Kind(kind)], name)
+				continue
 			}
 			switch v := decoded.(type) {
 			case *core.VendorSpec:

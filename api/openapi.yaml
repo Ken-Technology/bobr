@@ -1,3 +1,6 @@
+# Copyright 2026 The bobr Authors
+# SPDX-License-Identifier: Apache-2.0
+
 openapi: 3.1.0
 info:
   title: bobr
@@ -203,6 +206,10 @@ paths:
         Below `admin`, a write that sends no expected version is pinned to the
         version the role check read, so a write that lands in between answers
         `conflict`.
+        A write whose result names an object that does not exist answers 400
+        `invalid`; deleting an object that something still uses answers 409
+        `conflict` and names the users. Problems already in the registry do
+        not block a write.
       x-bobr-role: change
       parameters:
         - $ref: "#/components/parameters/Reason"
@@ -246,6 +253,10 @@ paths:
         Below `admin`, a write that sends no expected version is pinned to the
         version the role check read, so a write that lands in between answers
         `conflict`.
+        A write whose result names an object that does not exist answers 400
+        `invalid`; deleting an object that something still uses answers 409
+        `conflict` and names the users. Problems already in the registry do
+        not block a write.
       x-bobr-role: change
       parameters:
         - $ref: "#/components/parameters/Reason"
@@ -274,7 +285,15 @@ paths:
         "404":
           $ref: "#/components/responses/NotFound"
         "409":
-          $ref: "#/components/responses/Conflict"
+          description: |
+            The write conflicts with the stored state, or the object is still in
+            use: another live object names it, and the message names each one,
+            as `group support is still used by operation support.reply`. Code
+            `conflict`.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
     patch:
       operationId: patchObject
       tags: [admin]
@@ -292,6 +311,10 @@ paths:
         version 0 with the spec `{}`, so the patch applies to `{}` and creates
         it, with `expected_version` 0. With `dry_run=true`, nothing is written and the answer
         holds the object and change as they would be, with change `id` 0.
+        A write whose result names an object that does not exist answers 400
+        `invalid`; deleting an object that something still uses answers 409
+        `conflict` and names the users. Problems already in the registry do
+        not block a write.
       x-bobr-role: change
       parameters:
         - $ref: "#/components/parameters/Reason"
@@ -341,6 +364,10 @@ paths:
         Below `admin`, a write that sends no expected version is pinned to the
         version the role check read, so a write that lands in between answers
         `conflict`.
+        A write whose result names an object that does not exist answers 400
+        `invalid`; deleting an object that something still uses answers 409
+        `conflict` and names the users. Problems already in the registry do
+        not block a write.
       x-bobr-role: change
       parameters:
         - $ref: "#/components/parameters/Reason"
@@ -426,6 +453,10 @@ paths:
         Below `admin`, a write that sends no expected version is pinned to the
         version the role check read, so a write that lands in between answers
         `conflict`.
+        A write whose result names an object that does not exist answers 400
+        `invalid`; deleting an object that something still uses answers 409
+        `conflict` and names the users. Problems already in the registry do
+        not block a write.
       x-bobr-role: change
       parameters:
         - $ref: "#/components/parameters/Reason"
@@ -495,12 +526,18 @@ paths:
         Needs `admin` when one of its changes is a vendor or settings write,
         or changes `sensitive` or a capture setting. A file that leaves a name
         pointing nowhere (an operation's group, a route's vendor, a model named
-        in settings, a vendor order naming a vendor outside its model's route)
-        is refused whole with `invalid`, dry run or not, and the message names
-        each one. Every write runs in one transaction: when one fails, nothing
-        is written, and an object that changed while apply ran answers
-        `conflict`. With `dry_run=true`, nothing is written and the answer
-        lists the changes it would make, with `id` 0.
+        in settings, a vendor order naming a vendor outside its model's route,
+        a prompt binding while bobr has no prompt store) is refused whole with
+        `invalid`, dry run or not, and the message names each one; a prune
+        that deletes an object something still uses answers `conflict`. Every
+        write runs in one transaction: when one fails, nothing is written, and
+        an object that changed while apply ran answers `conflict`. With
+        `dry_run=true`, nothing is written and the answer lists the changes it
+        would make, with `id` 0.
+        A write whose result names an object that does not exist answers 400
+        `invalid`; deleting an object that something still uses answers 409
+        `conflict` and names the users. Problems already in the registry do
+        not block a write.
       x-bobr-role: change
       parameters:
         - $ref: "#/components/parameters/Reason"
@@ -650,16 +687,39 @@ paths:
               schema:
                 $ref: "#/components/schemas/Error"
 
+  /admin/v1/secrets:
+    get:
+      operationId: listSecrets
+      tags: [admin]
+      summary: List the project's secrets
+      description: |
+        Each secret's name and when it was last set, sorted by name. A
+        secret's value is never shown.
+      x-bobr-role: admin
+      responses:
+        "200":
+          description: The secrets, without their values.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SecretList"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+
   /admin/v1/secrets/{name}:
     parameters:
       - $ref: "#/components/parameters/ObjectName"
     put:
       operationId: putSecret
       tags: [admin]
-      summary: Store a vendor key, encrypted
+      summary: Store a secret, encrypted
       description: |
-        Creates or replaces the secret. A vendor's `key_ref` names it. A secret
-        is never readable back through the API. A value with a control
+        Creates or replaces the secret: a vendor key, which a vendor's
+        `key_ref` names, or the change webhook's signing secret, which the
+        settings' `webhook_secret_ref` names. A secret is never readable back
+        through the API. A value with a control
         character, such as a line break at its end, is 400 `invalid`. Writes a change of kind
         `secret` whose `after` holds only the secret's name, and so does
         `before` when it replaces one. With `dry_run=true`, the request is
@@ -691,6 +751,46 @@ paths:
           $ref: "#/components/responses/Unauthorized"
         "403":
           $ref: "#/components/responses/Forbidden"
+    delete:
+      operationId: deleteSecret
+      tags: [admin]
+      summary: Delete a secret
+      description: |
+        Deletes a secret that nothing uses, and writes a change of kind
+        `secret` whose `before` holds only the secret's name and whose `after`
+        is null. A secret that a live vendor's `key_ref` or the settings'
+        `webhook_secret_ref` names is kept: 409 `conflict`, naming each user.
+        With `dry_run=true`, the request is checked the same way, nothing is
+        deleted, and the answer holds the change the delete would make, with
+        `id` 0.
+      x-bobr-role: admin
+      parameters:
+        - $ref: "#/components/parameters/Reason"
+        - $ref: "#/components/parameters/OnBehalfOf"
+        - $ref: "#/components/parameters/DryRun"
+      responses:
+        "200":
+          description: The delete's change, or on a dry run the change it would make.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SecretDeleteResult"
+        "400":
+          $ref: "#/components/responses/Invalid"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          description: |
+            The secret is still used, as `secret fake-a is still used by vendor
+            fake-a (key_ref)`. Code `conflict`.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
 
   /admin/v1/calls:
     get:
@@ -997,6 +1097,15 @@ paths:
           $ref: "#/components/responses/Unauthorized"
         "404":
           $ref: "#/components/responses/NotFound"
+        "503":
+          description: |
+            `unavailable`: the operation is stored in a form this server cannot
+            read, such as one a newer version wrote. `GET /admin/v1/status`
+            lists it under `skipped_objects`.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
 
   /admin/v1/me:
     get:
@@ -2201,9 +2310,11 @@ components:
         unknown model), `canceled` (499: the caller went away), `limited`
         (503: bobr holds too many request bodies, with `Retry-After: 1`),
         `unavailable` (503: bobr cannot check keys right now, with
-        `Retry-After: 1`), `loop` (508: the call passed through more than 2
-        bobr gateways), `internal` (500), or `vendor_error`, whose status
-        follows its `kind` as `VendorFailed` lists.
+        `Retry-After: 1`; or, with no `Retry-After`, the operation is stored
+        in a form this server cannot read), `loop` (508: the call passed
+        through more than 2 bobr gateways), `internal` (500), or
+        `vendor_error`, whose status follows its `kind` as `VendorFailed`
+        lists.
       headers:
         X-Bobr-Call-Id:
           $ref: "#/components/headers/CallId"
@@ -2223,11 +2334,12 @@ components:
         or `unavailable` (503: bobr cannot check keys right now), the key
         check's two answers, which carry no `X-Bobr-Call-Id`; `invalid` (400;
         413 for a body over 32 MiB), `not_found` (404), `limited` (503: bobr
-        holds too many request bodies), `canceled` (499), `loop` (508: the call
-        passed through more than 2 bobr gateways), `internal` (500); or the
-        error kind of the last error from a vendor the call was actually sent
-        to (of the last refusal when none was): `bad_request`, `refused` and
-        `context_length` (400), `rate_limit` (429), `canceled` (499),
+        holds too many request bodies), `unavailable` (503: the operation is
+        stored in a form this server cannot read), `canceled` (499), `loop`
+        (508: the call passed through more than 2 bobr gateways), `internal`
+        (500); or the error kind of the last error from a vendor the call was
+        actually sent to (of the last refusal when none was): `bad_request`,
+        `refused` and `context_length` (400), `rate_limit` (429), `canceled` (499),
         `limited` and `circuit_open` (503), `timeout` and `expired` (504),
         `server_error`, `auth`, `billing`, `empty_output`, `bad_output` and
         `unavailable` (502). A `budget` kind answers 429 with code
@@ -3458,7 +3570,9 @@ components:
               description: |
                 unauthorized (401), forbidden (403), not_found (404), invalid (400, 413),
                 conflict (409), no_change (200, with "changed": false), internal (500),
-                unavailable (503 with Retry-After 1: bobr cannot check keys right now).
+                unavailable (503: with Retry-After 1, bobr cannot check keys right
+                now; without it, the call's operation is stored in a form this
+                server cannot read).
                 Call routes only: vendor_error (with `kind`; its status follows the
                 kind, as `VendorFailed` lists), limited (503: bobr holds too many
                 request bodies), canceled (499), loop (508: the call passed through
@@ -3489,7 +3603,7 @@ components:
           enum: [oidc, key]
     Status:
       type: object
-      required: [ready, version, project, last_change_id]
+      required: [ready, version, project, last_change_id, skipped_objects]
       properties:
         ready:
           type: boolean
@@ -3500,6 +3614,17 @@ components:
         last_change_id:
           type: integer
           format: int64
+        skipped_objects:
+          type: array
+          description: |
+            Each stored object of the project this server cannot decode, such
+            as one a newer version wrote, as `<kind> <name>: <error>`. The
+            server serves the project without them, failing closed: a call to
+            a skipped operation answers 503 `unavailable`, and while a group,
+            override or settings object is skipped every call of the project
+            is sensitive, so none is captured. Empty when there is none.
+          items:
+            type: string
     CreateProjectRequest:
       type: object
       required: [name]
@@ -3613,6 +3738,33 @@ components:
         value:
           type: string
           minLength: 1
+    SecretInfo:
+      type: object
+      description: A secret as listed. Its value is never shown.
+      required: [name, updated_at]
+      properties:
+        name:
+          type: string
+        updated_at:
+          type: string
+          format: date-time
+    SecretList:
+      type: object
+      required: [secrets]
+      properties:
+        secrets:
+          type: array
+          items:
+            $ref: "#/components/schemas/SecretInfo"
+    SecretDeleteResult:
+      type: object
+      description: |
+        The change of a secret delete, or on a dry run the change it would
+        make, with `id` 0.
+      required: [change]
+      properties:
+        change:
+          $ref: "#/components/schemas/Change"
     CallList:
       type: object
       required: [calls, next_cursor]

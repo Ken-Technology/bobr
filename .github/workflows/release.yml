@@ -1,3 +1,6 @@
+# Copyright 2026 The bobr Authors
+# SPDX-License-Identifier: Apache-2.0
+
 name: release
 
 # A pushed tag vX.Y.Z is a release: it pushes the images to ghcr.io and
@@ -37,7 +40,7 @@ jobs:
   # cannot change the Go source the release job builds and attests.
   release-web:
     name: release-web
-    runs-on: ${{ fromJSON(vars.BOBR_RELEASE_RUNNER || '"ubuntu-latest"') }}
+    runs-on: ${{ github.event.pull_request.head.repo.fork && 'ubuntu-latest' || fromJSON(vars.BOBR_RELEASE_RUNNER || '"ubuntu-latest"') }}
     timeout-minutes: 15
     permissions:
       contents: read
@@ -73,8 +76,9 @@ jobs:
     name: release
     needs: release-web
     # The repo variable BOBR_RELEASE_RUNNER picks the runner, as a JSON string
-    # or label list, like BOBR_CI_RUNNER for CI. Unset means ubuntu-latest.
-    runs-on: ${{ fromJSON(vars.BOBR_RELEASE_RUNNER || '"ubuntu-latest"') }}
+    # or label list, like BOBR_CI_RUNNER for CI. Unset means ubuntu-latest. A
+    # pull request from a fork always runs on a hosted runner.
+    runs-on: ${{ github.event.pull_request.head.repo.fork && 'ubuntu-latest' || fromJSON(vars.BOBR_RELEASE_RUNNER || '"ubuntu-latest"') }}
     timeout-minutes: 45
     permissions:
       contents: write # the GitHub release
@@ -134,7 +138,11 @@ jobs:
           fi
           work=$(mktemp -d)
           for archive in dist/*.tar.gz; do
-            tar -tzf "$archive"
+            tar -tzf "$archive" | tee "$work/list"
+            if ! grep -qx THIRD_PARTY_NOTICES "$work/list"; then
+              echo "::error::$archive lacks THIRD_PARTY_NOTICES"
+              exit 1
+            fi
             tar -xzf "$archive" -C "$work" bobr
             if ! grep -aqF "$asset" "$work/bobr"; then
               echo "::error::$archive: bobr does not hold the web app ($asset)"
