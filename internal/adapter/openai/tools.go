@@ -86,10 +86,13 @@ func decodeTools(top map[string]json.RawMessage, req *core.Request) error {
 		return err
 	}
 	if parallel != nil && !*parallel {
-		if req.ToolChoice == nil {
+		// With no tools, a choice bobr made up would reach the vendor as a tool_choice the caller never sent.
+		if req.ToolChoice == nil && len(req.Tools) > 0 {
 			req.ToolChoice = &core.ToolChoice{Mode: "auto"}
 		}
-		req.ToolChoice.DisableParallel = true
+		if req.ToolChoice != nil {
+			req.ToolChoice.DisableParallel = true
+		}
 	}
 	return nil
 }
@@ -148,6 +151,9 @@ func decodeToolCalls(raw json.RawMessage) ([]core.ToolCall, error) {
 		if c.Type != "" && c.Type != "function" {
 			return nil, fmt.Errorf("%s tool calls are not supported yet", cut(c.Type, 40))
 		}
+		if c.ID == "" || c.Function.Name == "" {
+			return nil, errors.New("each tool call needs an id and a function name")
+		}
 		args, ok := toolArguments(c.Function.Arguments)
 		if !ok {
 			return nil, fmt.Errorf("tool call %s has arguments that are not JSON", cut(c.ID, 64))
@@ -169,7 +175,8 @@ func toolArguments(s string) (json.RawMessage, bool) {
 	return json.RawMessage(s), true
 }
 
-// decodeToolMessage reads a role "tool" message: its tool_call_id and its content, already decoded.
+// decodeToolMessage reads a role "tool" message: its tool_call_id and its content, already decoded. OpenAI takes
+// only text in a tool message, so another part is refused.
 func decodeToolMessage(m map[string]json.RawMessage, content []core.ContentPart) (core.Message, error) {
 	var id string
 	if present(m["tool_call_id"]) && json.Unmarshal(m["tool_call_id"], &id) != nil {
@@ -177,6 +184,11 @@ func decodeToolMessage(m map[string]json.RawMessage, content []core.ContentPart)
 	}
 	if id == "" {
 		return core.Message{}, errors.New("a tool message needs a tool_call_id")
+	}
+	for _, p := range content {
+		if p.Type != core.PartText {
+			return core.Message{}, errors.New("a tool message's content must be text")
+		}
 	}
 	return core.Message{Role: core.RoleTool, ToolCallID: id, Content: content}, nil
 }

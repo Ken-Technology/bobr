@@ -25,6 +25,9 @@ const toolsBody = `{"model":"small-1",` +
 	`"tool_choice":{"type":"function","function":{"name":"lookup_order"}},"parallel_tool_calls":false,` +
 	`"response_format":{"type":"json_schema","json_schema":{"name":"order","schema":{"type":"object"},"strict":true}}}`
 
+// toolsFunction is lookup_order as a function tool.
+const toolsFunction = `{"type":"function","function":{"name":"lookup_order","parameters":` + toolsSchema + `}}`
+
 // toolsJSONEqual asserts that two JSON texts hold the same value.
 func toolsJSONEqual(t *testing.T, got, want []byte) {
 	t.Helper()
@@ -71,12 +74,12 @@ func TestToolsDecodeEncodeRequest(t *testing.T) {
 func TestToolsChoiceModes(t *testing.T) {
 	user := `"messages":[{"role":"user","content":"hi"}]`
 	for body, want := range map[string]*core.ToolChoice{
-		`{` + user + `,"tool_choice":"auto"}`:                                {Mode: "auto"},
-		`{` + user + `,"tool_choice":"none"}`:                                {Mode: "none"},
-		`{` + user + `,"tool_choice":"required"}`:                            {Mode: "required"},
-		`{` + user + `,"parallel_tool_calls":false}`:                         {Mode: "auto", DisableParallel: true},
-		`{` + user + `,"tool_choice":"none","parallel_tool_calls":false}`:    {Mode: "none", DisableParallel: true},
-		`{` + user + `,"tool_choice":"required","parallel_tool_calls":true}`: {Mode: "required"},
+		`{` + user + `,"tool_choice":"auto"}`:                                        {Mode: "auto"},
+		`{` + user + `,"tool_choice":"none"}`:                                        {Mode: "none"},
+		`{` + user + `,"tool_choice":"required"}`:                                    {Mode: "required"},
+		`{` + user + `,"tools":[` + toolsFunction + `],"parallel_tool_calls":false}`: {Mode: "auto", DisableParallel: true},
+		`{` + user + `,"tool_choice":"none","parallel_tool_calls":false}`:            {Mode: "none", DisableParallel: true},
+		`{` + user + `,"tool_choice":"required","parallel_tool_calls":true}`:         {Mode: "required"},
 	} {
 		req, _, err := openai.DecodeRequest([]byte(body))
 		if err != nil || !reflect.DeepEqual(req.ToolChoice, want) {
@@ -92,7 +95,16 @@ func TestToolsChoiceModes(t *testing.T) {
 			t.Fatalf("%s: encoded %s", body, out)
 		}
 	}
-	req, _, err := openai.DecodeRequest([]byte(`{` + user + `,"response_format":{"type":"json_object"}}`))
+	// With no tools and no tool_choice, parallel_tool_calls makes no choice the vendor would get.
+	req, _, err := openai.DecodeRequest([]byte(`{` + user + `,"parallel_tool_calls":false}`))
+	if err != nil || req.ToolChoice != nil {
+		t.Fatalf("no tools: choice %+v err %v", req.ToolChoice, err)
+	}
+	if out, err := openai.EncodeRequest(req, core.Target{VendorModel: "m"}); err != nil ||
+		strings.Contains(string(out), "tool_choice") || strings.Contains(string(out), "parallel_tool_calls") {
+		t.Fatalf("no tools: encoded %s (%v)", out, err)
+	}
+	req, _, err = openai.DecodeRequest([]byte(`{` + user + `,"response_format":{"type":"json_object"}}`))
 	if err != nil || !reflect.DeepEqual(req.ResponseFormat, &core.ResponseFormat{Type: "json_object"}) {
 		t.Fatalf("json_object: %+v %v", req.ResponseFormat, err)
 	}
@@ -106,13 +118,16 @@ func TestToolsChoiceModes(t *testing.T) {
 func TestToolsRefused(t *testing.T) {
 	user := `{"role":"user","content":"hi"}`
 	for body, want := range map[string]string{
-		`{"messages":[{"role":"assistant","content":null,"tool_calls":[{"id":"call_9","type":"function","function":{"name":"f","arguments":"{not json"}}]}]}`: "tool call call_9 has arguments that are not JSON",
-		`{"messages":[` + user + `],"tools":[{"type":"custom","custom":{"name":"f"}}]}`:                                                                       "custom tools are not supported yet",
-		`{"messages":[` + user + `],"tools":[{"type":"function","function":{"description":"no name"}}]}`:                                                      "each function tool needs a function with a name",
-		`{"messages":[` + user + `],"tool_choice":"sometimes"}`:                                                                                               `tool_choice must be "auto", "none", "required" or a function with a name`,
-		`{"messages":[` + user + `],"functions":[{"name":"f"}]}`:                                                                                              "use tools instead of functions",
-		`{"messages":[` + user + `,{"role":"tool","content":"42"}]}`:                                                                                          "message 1: a tool message needs a tool_call_id",
-		`{"messages":[{"role":"user","content":"hi","tool_calls":[{"id":"c","type":"function","function":{"name":"f","arguments":"{}"}}]}]}`:                  "message 0: only an assistant message has tool_calls",
+		`{"messages":[{"role":"assistant","content":null,"tool_calls":[{"id":"call_9","type":"function","function":{"name":"f","arguments":"{not json"}}]}]}`:  "tool call call_9 has arguments that are not JSON",
+		`{"messages":[` + user + `],"tools":[{"type":"custom","custom":{"name":"f"}}]}`:                                                                        "custom tools are not supported yet",
+		`{"messages":[` + user + `],"tools":[{"type":"function","function":{"description":"no name"}}]}`:                                                       "each function tool needs a function with a name",
+		`{"messages":[` + user + `],"tool_choice":"sometimes"}`:                                                                                                `tool_choice must be "auto", "none", "required" or a function with a name`,
+		`{"messages":[` + user + `],"functions":[{"name":"f"}]}`:                                                                                               "use tools instead of functions",
+		`{"messages":[` + user + `,{"role":"tool","content":"42"}]}`:                                                                                           "message 1: a tool message needs a tool_call_id",
+		`{"messages":[{"role":"user","content":"hi","tool_calls":[{"id":"c","type":"function","function":{"name":"f","arguments":"{}"}}]}]}`:                   "message 0: only an assistant message has tool_calls",
+		`{"messages":[{"role":"assistant","content":null,"tool_calls":[{"type":"function","function":{"name":"f","arguments":"{}"}}]}]}`:                       "each tool call needs an id and a function name",
+		`{"messages":[{"role":"assistant","content":null,"tool_calls":[{"id":"call_1","type":"function","function":{"arguments":"{}"}}]}]}`:                    "each tool call needs an id and a function name",
+		`{"messages":[` + user + `,{"role":"tool","tool_call_id":"call_1","content":[{"type":"image_url","image_url":{"url":"https://example.com/a.png"}}]}]}`: "message 1: a tool message's content must be text",
 	} {
 		if _, _, err := openai.DecodeRequest([]byte(body)); err == nil || err.Error() != want {
 			t.Errorf("%s: error %v, want %q", body, err, want)
