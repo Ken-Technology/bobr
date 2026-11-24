@@ -1225,6 +1225,149 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/v1/tenants/{tenant}/keys/{vendor}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The tenant, as `X-Bobr-Tenant` names it. */
+                tenant: components["parameters"]["TenantName"];
+                /** @description The name of a vendor object. */
+                vendor: components["parameters"]["VendorName"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Store a tenant's own key for a vendor
+         * @description Seals the key and stores it as the tenant's live key for the vendor,
+         *     in place of the one before, which is shredded. Needs `admin`, or a
+         *     key with the `tenant_keys` grant; a key bound to a tenant acts only
+         *     for that tenant. With `verify` (the default), bobr first checks the
+         *     key with the vendor. The key is never shown again: `hint` holds its
+         *     last 4 characters. At most 10,000 live tenant keys per project (409
+         *     `conflict`). With `dry_run=true`, nothing is written.
+         */
+        put: operations["putTenantKey"];
+        post?: never;
+        /**
+         * Revoke a tenant's live key
+         * @description Revokes the live key and shreds its sealed value, so it can never be
+         *     used again. Who may: as for the PUT. With `dry_run=true`, nothing is
+         *     written.
+         */
+        delete: operations["deleteTenantKey"];
+        options?: never;
+        head?: never;
+        /**
+         * Change the mode of a tenant's live key
+         * @description Changes the live key's `mode` in place; the key itself stays. `change`
+         *     is null when the key already has that mode. Who may: as for the PUT.
+         *     With `dry_run=true`, nothing is written.
+         */
+        patch: operations["patchTenantKey"];
+        trace?: never;
+    };
+    "/admin/v1/tenants/{tenant}/keys": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The tenant, as `X-Bobr-Tenant` names it. */
+                tenant: components["parameters"]["TenantName"];
+            };
+            cookie?: never;
+        };
+        /**
+         * A tenant's live keys, with their health
+         * @description Never the keys themselves. A key bound to a tenant sees only its own
+         *     tenant's keys.
+         */
+        get: operations["listTenantKeys"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/tenant-keys": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Every live tenant key of the project
+         * @description Never the keys themselves. Needs the `read` role.
+         */
+        get: operations["listProjectTenantKeys"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/picks": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List stored picks
+         * @description A key bound to a tenant sees only its own tenant's picks.
+         */
+        get: operations["listPicks"];
+        /**
+         * Store a model pick for a tenant or an entity
+         * @description Calls of the operation or group for that tenant or entity then run
+         *     the picked model while it is one the operation lets them pick; a
+         *     stale pick never fails a call. A key bound to a tenant acts only for
+         *     that tenant. At most 10,000 stored picks per project (409
+         *     `conflict`). With `dry_run=true`, nothing is written.
+         */
+        put: operations["putPick"];
+        post?: never;
+        /**
+         * Remove a stored pick
+         * @description The query names the pick as the PUT's body does. Who may: as for the
+         *     PUT. With `dry_run=true`, nothing is written.
+         */
+        delete: operations["deletePick"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/privacy/check": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Which privacy requirements apply, and which vendors meet them
+         * @description Lists every privacy requirement that applies to the operation's or
+         *     the tenant's calls, with the vendors that meet each, and every
+         *     override whose requirement no vendor of its route meets. Needs the
+         *     `read` role.
+         */
+        get: operations["privacyCheck"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/v1/catalog/status": {
         parameters: {
             query?: never;
@@ -1813,11 +1956,12 @@ export interface webhooks {
 export interface components {
     schemas: {
         /**
-         * @description The kind of a change: a registry object kind (ObjectKind), or `key` or
-         *     `secret` for the audited writes of API keys and secrets.
+         * @description The kind of a change: a registry object kind (ObjectKind), or `key`,
+         *     `secret`, `pick` or `tenant_key` for the audited writes of API keys,
+         *     secrets, stored picks and tenant keys.
          * @enum {string}
          */
-        Kind: "vendor" | "model" | "group" | "operation" | "override" | "experiment" | "settings" | "key" | "secret" | "family" | "catalog_source";
+        Kind: "vendor" | "model" | "group" | "operation" | "override" | "experiment" | "settings" | "key" | "secret" | "family" | "catalog_source" | "pick" | "tenant_key";
         /**
          * @description The kind of a registry object. Keys and secrets are not objects.
          * @enum {string}
@@ -2019,6 +2163,8 @@ export interface components {
              *     mapped adapter takes samples.
              */
             samples?: components["schemas"]["Sample"][];
+            /** @description What the vendor offers about where data goes, with evidence. Absent claims nothing. */
+            privacy?: components["schemas"]["VendorPrivacy"];
         };
         /**
          * @description USD per million tokens. `reasoning` 0 means reasoning tokens bill as output.
@@ -2146,6 +2292,18 @@ export interface components {
              *     itself.
              */
             via?: string;
+            /** @description What this entry offers about where data goes, over its vendor's `privacy`. */
+            privacy?: components["schemas"]["VendorPrivacy"];
+            /**
+             * @description Set by bobr in a resolved route, never written (400 `invalid`):
+             *     the tenant key the entry runs on. Absent for the operator's key.
+             */
+            credential?: string;
+            /**
+             * @description Set by bobr in a resolved route, never written (400 `invalid`):
+             *     what the call adds to its request to meet a `request` claim.
+             */
+            send?: components["schemas"]["SendExtra"];
         };
         Tier: {
             vendors: components["schemas"]["RouteVendor"][];
@@ -2194,6 +2352,9 @@ export interface components {
             prompt?: components["schemas"]["PromptRef"];
             cache?: components["schemas"]["CachePolicy"];
             capture?: boolean;
+            privacy?: components["schemas"]["PrivacyNeed"];
+            picks?: components["schemas"]["PickPolicy"];
+            tenant_keys?: components["schemas"]["TenantKeyUse"];
         };
         GroupSpec: {
             settings?: components["schemas"]["Settings"];
@@ -3241,6 +3402,10 @@ export interface components {
             created_at: string;
             /** Format: date-time */
             revoked_at?: string;
+            /** @description The tenant the key is bound to; absent when it is not bound. */
+            tenant?: string;
+            /** @description What the key may do beyond its role. */
+            grants?: "tenant_keys"[];
         };
         /** @description The one config a call runs with. */
         Resolved: {
@@ -3267,6 +3432,12 @@ export interface components {
              *     there. Not in `config_hash`.
              */
             no_direct_fallback?: boolean;
+            /** @description The privacy requirement the call runs with; absent when it has none. */
+            privacy?: components["schemas"]["PrivacyNeed"];
+            /** @description The model a pick chose; absent when none did. */
+            picked?: string;
+            /** @description The route entries left out of the call's route, and why. */
+            dropped?: components["schemas"]["RouteDrop"][];
         };
         /** @description Where a vendor's API is and how to call it. Never the key reference or the headers. */
         VendorEndpoint: {
@@ -3300,6 +3471,10 @@ export interface components {
             /** @enum {string} */
             kind: "key" | "user";
             role: components["schemas"]["Role4Key"];
+            /** @description The tenant the key is bound to; absent when it is not bound. */
+            tenant?: string;
+            /** @description What the key may do beyond its role. */
+            grants?: "tenant_keys"[];
         };
         Error: {
             error: {
@@ -3412,6 +3587,10 @@ export interface components {
         CreateKeyRequest: {
             name: string;
             role: components["schemas"]["Role4Key"];
+            /** @description Binds the key to this tenant, so it acts only for it. Absent leaves it unbound. */
+            tenant?: string;
+            /** @description What the key may do beyond its role. `tenant_keys` lets it store its tenant's vendor keys. */
+            grants?: "tenant_keys"[];
         };
         CreateKeyResponse: {
             /** @description The key, shown this one time. */
@@ -3566,6 +3745,10 @@ export interface components {
              *     The rows' `config_hash` covers it.
              */
             settings?: components["schemas"]["Settings"];
+            /** @description As `X-Bobr-Pick`. */
+            pick?: string;
+            /** @description As `X-Bobr-Privacy`, the call's own privacy requirement. */
+            privacy?: components["schemas"]["PrivacyNeed"];
         };
         NativeCallResponse: {
             /** Format: uuid */
@@ -3599,6 +3782,13 @@ export interface components {
             /** @description True on an attempt that was not the first. */
             fell_back: boolean;
             schema_mode?: string;
+            /**
+             * @description Whose vendor key paid for the attempt - `operator` (the project's) or `tenant` (one the call's tenant stored).
+             * @enum {string}
+             */
+            payer?: "operator" | "tenant";
+            /** @description The tenant key the attempt went out with; absent for the operator's. */
+            tenant_key_id?: string;
         };
         RerankCallRequest: {
             model?: string;
@@ -3809,6 +3999,194 @@ export interface components {
                 type: string;
                 message: string;
             };
+        };
+        /**
+         * @description What a call requires of its vendor. Every route entry that does not
+         *     meet it is left out of the call's route; when none is left the call
+         *     answers 400 `privacy_unmet` and nothing is sent.
+         */
+        PrivacyNeed: {
+            /** @description Zero data retention. */
+            zdr?: boolean;
+            /** @description No training on the call's data. */
+            no_training?: boolean;
+            /** @description The regions the call may be processed in. Empty means any. */
+            regions?: string[];
+        };
+        /**
+         * @description How a vendor offers a privacy property: `account` (it holds for the
+         *     whole account), `request` (it holds when the request asks for it,
+         *     with what `request` adds), or empty for not at all.
+         * @enum {string}
+         */
+        PrivacyLevel: "" | "account" | "request";
+        /**
+         * @description What a vendor or a route entry offers about where data goes, with the
+         *     evidence for it. bobr never infers a claim: the operator declares it.
+         */
+        VendorPrivacy: {
+            zdr?: components["schemas"]["PrivacyLevel"];
+            no_training?: components["schemas"]["PrivacyLevel"];
+            /** @description Where the vendor processes data. Empty means unknown. */
+            regions?: string[];
+            /** @description Why the account claims hold, such as a contract or a settings page. */
+            evidence?: string;
+            /** @description What a call that relies on a `request` claim adds to its request. */
+            request?: components["schemas"]["SendExtra"];
+        };
+        /** @description Headers and top-level body fields added to a vendor request. */
+        SendExtra: {
+            headers?: {
+                [key: string]: string;
+            };
+            body?: {
+                [key: string]: unknown;
+            };
+        };
+        /** @description The models a caller may pick. */
+        PickPolicy: {
+            /** @description Empty means no picks at this level. */
+            models: components["schemas"]["PickModel"][];
+        };
+        PickModel: {
+            /** @description The name of a model object. */
+            model: string;
+            /** @description Only for a call that runs on its tenant's own key. */
+            own_key?: boolean;
+        };
+        /**
+         * @description What a call does when the tenant's key fails: `fallback` (the
+         *     default, also when empty) moves on to the operator's key,
+         *     `exclusive` never does.
+         * @enum {string}
+         */
+        TenantKeyMode: "" | "fallback" | "exclusive";
+        /**
+         * @description How an operation uses tenant keys: `use` (the default, also when
+         *     empty) runs a call on its tenant's key where there is one, then on
+         *     the operator's route as each key's mode allows; `required` runs only
+         *     on tenant keys and answers 400 `tenant_key_required` without one;
+         *     `off` ignores tenant keys.
+         * @enum {string}
+         */
+        TenantKeyUse: "" | "use" | "required" | "off";
+        /** @description A tenant's own key for a vendor, as listed. The key itself is never shown. */
+        TenantKey: {
+            id: string;
+            project: string;
+            tenant: string;
+            vendor: string;
+            /** @description The key's last 4 characters. */
+            hint: string;
+            /** @description The tenant's own claims for its account at the vendor. */
+            privacy?: components["schemas"]["VendorPrivacy"];
+            /**
+             * @description `ok` when the vendor accepted the key when it was stored, else `unverified`.
+             * @enum {string}
+             */
+            verified: "ok" | "unverified";
+            mode: components["schemas"]["TenantKeyMode"];
+            /** Format: date-time */
+            created_at: string;
+            created_by: string;
+            /** Format: date-time */
+            revoked_at?: string;
+        };
+        /** @description How a tenant key has done on calls. */
+        KeyHealth: {
+            /** Format: date-time */
+            last_ok_at?: string;
+            /** Format: date-time */
+            last_error_at?: string;
+            last_error_kind?: components["schemas"]["ErrorKind"];
+            /**
+             * Format: int64
+             * @description Attempts on the key in the last 30 days.
+             */
+            calls_30d: number;
+        };
+        /** @description A stored pick, the model calls of one operation or group run for a tenant or an entity. */
+        Pick: {
+            project: string;
+            operation?: string;
+            group?: string;
+            tenant?: string;
+            entity?: string;
+            model: string;
+            /** Format: date-time */
+            set_at: string;
+            set_by: string;
+        };
+        /** @description A route entry left out of a call's route, and why. */
+        RouteDrop: {
+            vendor: string;
+            /** @description The tenant key the entry runs on; absent for the operator's key. */
+            credential?: string;
+            reason: string;
+        };
+        TenantKeyPut: {
+            /** @description The vendor key, printable ASCII. It is never shown again. */
+            key: string;
+            /**
+             * @description Check the key with the vendor before storing it, and refuse a key the vendor rejects.
+             * @default true
+             */
+            verify: boolean;
+            /** @description The tenant's own claims for its account at the vendor. */
+            privacy?: components["schemas"]["VendorPrivacy"];
+            mode?: components["schemas"]["TenantKeyMode"];
+        };
+        TenantKeyModePatch: {
+            /** @enum {string} */
+            mode: "fallback" | "exclusive";
+        };
+        TenantKeyWrite: {
+            tenant_key: components["schemas"]["TenantKey"];
+            /** @description The write's change, with `id` 0 on a dry run; null when nothing changed. */
+            change: components["schemas"]["Change"] | null;
+        };
+        /** @description A live tenant key, with its health. */
+        TenantKeyItem: components["schemas"]["TenantKey"] & {
+            health?: components["schemas"]["KeyHealth"];
+        };
+        TenantKeyList: {
+            keys: components["schemas"]["TenantKeyItem"][];
+            /** @description Empty on the last page. */
+            next_cursor: string;
+        };
+        /** @description Names `operation` or `group`, and the `tenant`, the `entity` or both that the pick is for. */
+        PickPut: {
+            operation?: string;
+            group?: string;
+            tenant?: string;
+            entity?: string;
+            model: string;
+        };
+        PickWrite: {
+            pick: components["schemas"]["Pick"];
+            /** @description The write's change, with `id` 0 on a dry run; null when nothing changed. */
+            change: components["schemas"]["Change"] | null;
+        };
+        PickList: {
+            picks: components["schemas"]["Pick"][];
+            /** @description Empty on the last page. */
+            next_cursor: string;
+        };
+        PrivacyCheck: {
+            /** @description Each privacy requirement that applies, where it is set, and the vendors that meet it. */
+            requirements: {
+                /** @description Where the requirement is set. */
+                scope: string;
+                need: components["schemas"]["PrivacyNeed"];
+                met_by: string[];
+            }[];
+            /** @description Each override whose requirement no vendor of its route meets. */
+            unmet: {
+                override: string;
+                operation: string;
+                need: components["schemas"]["PrivacyNeed"];
+                reasons: string[];
+            }[];
         };
         /**
          * @description A family object: operations whose settings name the family run its
@@ -4614,6 +4992,26 @@ export interface components {
          *     bad one.
          */
         IdleDeadlineHeader: number;
+        /**
+         * @description The model this call runs, instead of the one the registry resolves:
+         *     one of the models the operation's `picks` lists, else 400
+         *     `pick_not_allowed`. It wins over a stored pick. At most 256 bytes of
+         *     valid UTF-8, with no control characters.
+         */
+        PickHeader: string;
+        /**
+         * @description What this call requires of its vendor, on top of what its operation
+         *     and tenant require: comma-separated items, `zdr`, `no-training` and
+         *     `region=<region>` once per allowed region, at most 16 items. Every
+         *     route entry that does not meet it is left out; when none is left the
+         *     call answers 400 `privacy_unmet` and nothing is sent. A malformed
+         *     value answers 400 `invalid`.
+         */
+        PrivacyHeader: string;
+        /** @description The tenant, as `X-Bobr-Tenant` names it. */
+        TenantName: string;
+        /** @description The name of a vendor object. */
+        VendorName: string;
         /** @description A lab, the part of a catalog identity before the slash. */
         CatalogLab: string;
         /** @description A model inside its lab, the part of a catalog identity after the slash. */
@@ -4681,6 +5079,17 @@ export interface components {
          *     Anthropic's own SDKs obey this header before their status rules.
          */
         ShouldRetry: "true" | "false";
+        /**
+         * @description Whose vendor key paid for the answering attempt: `operator` (the
+         *     project's) or `tenant` (one the call's tenant stored). Left out on
+         *     streamed answers.
+         */
+        Payer: "operator" | "tenant";
+        /**
+         * @description The privacy requirement the call ran with, in the form of the
+         *     `X-Bobr-Privacy` request header; absent when it had none.
+         */
+        Privacy: string;
     };
     pathItems: never;
 }
@@ -5356,6 +5765,8 @@ export interface operations {
                 tagged?: boolean;
                 /** @description Only attempts at this tier of the route; 0 is the first. */
                 tier?: number;
+                /** @description Only rows of this payer - `operator` (the project's vendor key) or `tenant` (a key the call's tenant stored). */
+                payer?: "operator" | "tenant";
                 /** @description Only rows that started at or after this time. */
                 since?: components["parameters"]["Since"];
                 /** @description Only rows that started before this time. */
@@ -5447,7 +5858,7 @@ export interface operations {
         parameters: {
             query?: {
                 /** @description The dimension each row sums. For `day`, the key is the UTC date as YYYY-MM-DD. For `tier`, the key is the tier number, 0 for the first tier. For `run` and `experiment`, rows without one sum under an empty key. */
-                by?: "group" | "operation" | "model" | "vendor" | "tier" | "status" | "day" | "run" | "lane" | "experiment" | "source";
+                by?: "group" | "operation" | "model" | "vendor" | "tier" | "status" | "day" | "run" | "lane" | "experiment" | "source" | "payer" | "tenant";
                 /** @description Split every row by UTC day and set its `day`. Not allowed with `by=day` (`invalid`). */
                 interval?: "day";
                 /** @description Only rows that started at or after this time. */
@@ -5464,6 +5875,10 @@ export interface operations {
                 tagged?: boolean;
                 /** @description `true`: only rows bobr wrote or an admin imported. `false`: only rows apps posted to `POST /v1/ledger/calls`. Absent: every row. Anything else is `invalid`. */
                 trusted?: boolean;
+                /** @description Only rows of this payer - `operator` (the project's vendor key) or `tenant` (a key the call's tenant stored). */
+                payer?: "operator" | "tenant";
+                /** @description Only calls of this tenant. */
+                tenant?: string;
                 /** @description The keys kept, the costliest first; the rest is the others row. Not used with `by=day`. */
                 limit?: number;
             };
@@ -5509,6 +5924,10 @@ export interface operations {
                  *     `variant`.
                  */
                 fallback?: boolean;
+                /** @description As `X-Bobr-Pick`, the model the call picks. */
+                pick?: string;
+                /** @description As `X-Bobr-Privacy`, the call's own privacy requirement, in the header's form. */
+                privacy?: string;
             };
             header?: never;
             path?: never;
@@ -5525,7 +5944,21 @@ export interface operations {
                     "application/json": components["schemas"]["Resolved"];
                 };
             };
-            400: components["responses"]["Invalid"];
+            /**
+             * @description `invalid`: a malformed query. `privacy_unmet`: no route entry
+             *     meets the privacy requirement. `pick_not_allowed`: the operation
+             *     does not let the call pick that model. `tenant_key_required`: the
+             *     operation runs only on tenant keys, and the tenant has none for
+             *     the route.
+             */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
             401: components["responses"]["Unauthorized"];
             404: components["responses"]["NotFound"];
             /**
@@ -5688,6 +6121,22 @@ export interface operations {
                 /** @description W3C vendor trace state, kept with a valid `traceparent`, at most 512 bytes. */
                 tracestate?: components["parameters"]["TraceStateHeader"];
                 /**
+                 * @description The model this call runs, instead of the one the registry resolves:
+                 *     one of the models the operation's `picks` lists, else 400
+                 *     `pick_not_allowed`. It wins over a stored pick. At most 256 bytes of
+                 *     valid UTF-8, with no control characters.
+                 */
+                "X-Bobr-Pick"?: components["parameters"]["PickHeader"];
+                /**
+                 * @description What this call requires of its vendor, on top of what its operation
+                 *     and tenant require: comma-separated items, `zdr`, `no-training` and
+                 *     `region=<region>` once per allowed region, at most 16 items. Every
+                 *     route entry that does not meet it is left out; when none is left the
+                 *     call answers 400 `privacy_unmet` and nothing is sent. A malformed
+                 *     value answers 400 `invalid`.
+                 */
+                "X-Bobr-Privacy"?: components["parameters"]["PrivacyHeader"];
+                /**
                  * @description The whole call's deadline, every attempt included; on `/v1/calls` the
                  *     body's `deadline_ms` wins. Any other value than a whole number from 1
                  *     to 600000 answers 400 `invalid`.
@@ -5748,6 +6197,8 @@ export interface operations {
                     "X-Bobr-Budget": components["headers"]["Budget"];
                     "X-Bobr-Trace-Id": components["headers"]["TraceId"];
                     "X-Bobr-Overhead-Ms": components["headers"]["OverheadMs"];
+                    "X-Bobr-Payer": components["headers"]["Payer"];
+                    "X-Bobr-Privacy": components["headers"]["Privacy"];
                     "X-Bobr-Thinking-Override": components["headers"]["ThinkingOverride"];
                     /**
                      * @description On a streamed answer: `X-Bobr-Overhead-Ms`, sent as a trailer
@@ -5822,6 +6273,22 @@ export interface operations {
                 /** @description W3C vendor trace state, kept with a valid `traceparent`, at most 512 bytes. */
                 tracestate?: components["parameters"]["TraceStateHeader"];
                 /**
+                 * @description The model this call runs, instead of the one the registry resolves:
+                 *     one of the models the operation's `picks` lists, else 400
+                 *     `pick_not_allowed`. It wins over a stored pick. At most 256 bytes of
+                 *     valid UTF-8, with no control characters.
+                 */
+                "X-Bobr-Pick"?: components["parameters"]["PickHeader"];
+                /**
+                 * @description What this call requires of its vendor, on top of what its operation
+                 *     and tenant require: comma-separated items, `zdr`, `no-training` and
+                 *     `region=<region>` once per allowed region, at most 16 items. Every
+                 *     route entry that does not meet it is left out; when none is left the
+                 *     call answers 400 `privacy_unmet` and nothing is sent. A malformed
+                 *     value answers 400 `invalid`.
+                 */
+                "X-Bobr-Privacy"?: components["parameters"]["PrivacyHeader"];
+                /**
                  * @description The whole call's deadline, every attempt included; on `/v1/calls` the
                  *     body's `deadline_ms` wins. Any other value than a whole number from 1
                  *     to 600000 answers 400 `invalid`.
@@ -5851,6 +6318,8 @@ export interface operations {
                     "X-Bobr-Budget": components["headers"]["Budget"];
                     "X-Bobr-Trace-Id": components["headers"]["TraceId"];
                     "X-Bobr-Overhead-Ms": components["headers"]["OverheadMs"];
+                    "X-Bobr-Payer": components["headers"]["Payer"];
+                    "X-Bobr-Privacy": components["headers"]["Privacy"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -5903,6 +6372,22 @@ export interface operations {
                 /** @description W3C vendor trace state, kept with a valid `traceparent`, at most 512 bytes. */
                 tracestate?: components["parameters"]["TraceStateHeader"];
                 /**
+                 * @description The model this call runs, instead of the one the registry resolves:
+                 *     one of the models the operation's `picks` lists, else 400
+                 *     `pick_not_allowed`. It wins over a stored pick. At most 256 bytes of
+                 *     valid UTF-8, with no control characters.
+                 */
+                "X-Bobr-Pick"?: components["parameters"]["PickHeader"];
+                /**
+                 * @description What this call requires of its vendor, on top of what its operation
+                 *     and tenant require: comma-separated items, `zdr`, `no-training` and
+                 *     `region=<region>` once per allowed region, at most 16 items. Every
+                 *     route entry that does not meet it is left out; when none is left the
+                 *     call answers 400 `privacy_unmet` and nothing is sent. A malformed
+                 *     value answers 400 `invalid`.
+                 */
+                "X-Bobr-Privacy"?: components["parameters"]["PrivacyHeader"];
+                /**
                  * @description The whole call's deadline, every attempt included; on `/v1/calls` the
                  *     body's `deadline_ms` wins. Any other value than a whole number from 1
                  *     to 600000 answers 400 `invalid`.
@@ -5932,6 +6417,8 @@ export interface operations {
                     "X-Bobr-Budget": components["headers"]["Budget"];
                     "X-Bobr-Trace-Id": components["headers"]["TraceId"];
                     "X-Bobr-Overhead-Ms": components["headers"]["OverheadMs"];
+                    "X-Bobr-Payer": components["headers"]["Payer"];
+                    "X-Bobr-Privacy": components["headers"]["Privacy"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -5994,6 +6481,22 @@ export interface operations {
                 /** @description W3C vendor trace state, kept with a valid `traceparent`, at most 512 bytes. */
                 tracestate?: components["parameters"]["TraceStateHeader"];
                 /**
+                 * @description The model this call runs, instead of the one the registry resolves:
+                 *     one of the models the operation's `picks` lists, else 400
+                 *     `pick_not_allowed`. It wins over a stored pick. At most 256 bytes of
+                 *     valid UTF-8, with no control characters.
+                 */
+                "X-Bobr-Pick"?: components["parameters"]["PickHeader"];
+                /**
+                 * @description What this call requires of its vendor, on top of what its operation
+                 *     and tenant require: comma-separated items, `zdr`, `no-training` and
+                 *     `region=<region>` once per allowed region, at most 16 items. Every
+                 *     route entry that does not meet it is left out; when none is left the
+                 *     call answers 400 `privacy_unmet` and nothing is sent. A malformed
+                 *     value answers 400 `invalid`.
+                 */
+                "X-Bobr-Privacy"?: components["parameters"]["PrivacyHeader"];
+                /**
                  * @description The whole call's deadline, every attempt included; on `/v1/calls` the
                  *     body's `deadline_ms` wins. Any other value than a whole number from 1
                  *     to 600000 answers 400 `invalid`.
@@ -6023,6 +6526,8 @@ export interface operations {
                     "X-Bobr-Budget": components["headers"]["Budget"];
                     "X-Bobr-Trace-Id": components["headers"]["TraceId"];
                     "X-Bobr-Overhead-Ms": components["headers"]["OverheadMs"];
+                    "X-Bobr-Payer": components["headers"]["Payer"];
+                    "X-Bobr-Privacy": components["headers"]["Privacy"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -6113,6 +6618,22 @@ export interface operations {
                 /** @description W3C vendor trace state, kept with a valid `traceparent`, at most 512 bytes. */
                 tracestate?: components["parameters"]["TraceStateHeader"];
                 /**
+                 * @description The model this call runs, instead of the one the registry resolves:
+                 *     one of the models the operation's `picks` lists, else 400
+                 *     `pick_not_allowed`. It wins over a stored pick. At most 256 bytes of
+                 *     valid UTF-8, with no control characters.
+                 */
+                "X-Bobr-Pick"?: components["parameters"]["PickHeader"];
+                /**
+                 * @description What this call requires of its vendor, on top of what its operation
+                 *     and tenant require: comma-separated items, `zdr`, `no-training` and
+                 *     `region=<region>` once per allowed region, at most 16 items. Every
+                 *     route entry that does not meet it is left out; when none is left the
+                 *     call answers 400 `privacy_unmet` and nothing is sent. A malformed
+                 *     value answers 400 `invalid`.
+                 */
+                "X-Bobr-Privacy"?: components["parameters"]["PrivacyHeader"];
+                /**
                  * @description The whole call's deadline, every attempt included; on `/v1/calls` the
                  *     body's `deadline_ms` wins. Any other value than a whole number from 1
                  *     to 600000 answers 400 `invalid`.
@@ -6148,6 +6669,8 @@ export interface operations {
                     "X-Bobr-Budget": components["headers"]["Budget"];
                     "X-Bobr-Trace-Id": components["headers"]["TraceId"];
                     "X-Bobr-Overhead-Ms": components["headers"]["OverheadMs"];
+                    "X-Bobr-Payer": components["headers"]["Payer"];
+                    "X-Bobr-Privacy": components["headers"]["Privacy"];
                     "X-Bobr-Thinking-Override": components["headers"]["ThinkingOverride"];
                     [name: string]: unknown;
                 };
@@ -6201,6 +6724,22 @@ export interface operations {
                 /** @description W3C vendor trace state, kept with a valid `traceparent`, at most 512 bytes. */
                 tracestate?: components["parameters"]["TraceStateHeader"];
                 /**
+                 * @description The model this call runs, instead of the one the registry resolves:
+                 *     one of the models the operation's `picks` lists, else 400
+                 *     `pick_not_allowed`. It wins over a stored pick. At most 256 bytes of
+                 *     valid UTF-8, with no control characters.
+                 */
+                "X-Bobr-Pick"?: components["parameters"]["PickHeader"];
+                /**
+                 * @description What this call requires of its vendor, on top of what its operation
+                 *     and tenant require: comma-separated items, `zdr`, `no-training` and
+                 *     `region=<region>` once per allowed region, at most 16 items. Every
+                 *     route entry that does not meet it is left out; when none is left the
+                 *     call answers 400 `privacy_unmet` and nothing is sent. A malformed
+                 *     value answers 400 `invalid`.
+                 */
+                "X-Bobr-Privacy"?: components["parameters"]["PrivacyHeader"];
+                /**
                  * @description The whole call's deadline, every attempt included; on `/v1/calls` the
                  *     body's `deadline_ms` wins. Any other value than a whole number from 1
                  *     to 600000 answers 400 `invalid`.
@@ -6231,6 +6770,8 @@ export interface operations {
                     "X-Bobr-Budget": components["headers"]["Budget"];
                     "X-Bobr-Trace-Id": components["headers"]["TraceId"];
                     "X-Bobr-Overhead-Ms": components["headers"]["OverheadMs"];
+                    "X-Bobr-Payer": components["headers"]["Payer"];
+                    "X-Bobr-Privacy": components["headers"]["Privacy"];
                     "X-Bobr-Thinking-Override": components["headers"]["ThinkingOverride"];
                     [name: string]: unknown;
                 };
@@ -6918,6 +7459,322 @@ export interface operations {
                     "application/json": components["schemas"]["JSONRPCMessage"];
                 };
             };
+        };
+    };
+    putTenantKey: {
+        parameters: {
+            query?: {
+                /** @description Validate and answer what would happen, without writing. */
+                dry_run?: components["parameters"]["DryRun"];
+            };
+            header: {
+                /** @description Why this write is made. Stored on the change. At most 1,000 bytes of valid UTF-8, with no control characters. */
+                "X-Bobr-Reason": components["parameters"]["Reason"];
+                /** @description The issue or person an agent acts for. Stored on the change. At most 1,000 bytes of valid UTF-8, with no control characters. */
+                "X-Bobr-On-Behalf-Of"?: components["parameters"]["OnBehalfOf"];
+            };
+            path: {
+                /** @description The tenant, as `X-Bobr-Tenant` names it. */
+                tenant: components["parameters"]["TenantName"];
+                /** @description The name of a vendor object. */
+                vendor: components["parameters"]["VendorName"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TenantKeyPut"];
+            };
+        };
+        responses: {
+            /** @description The stored key and its change. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TenantKeyWrite"];
+                };
+            };
+            400: components["responses"]["Invalid"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    deleteTenantKey: {
+        parameters: {
+            query?: {
+                /** @description Validate and answer what would happen, without writing. */
+                dry_run?: components["parameters"]["DryRun"];
+            };
+            header: {
+                /** @description Why this write is made. Stored on the change. At most 1,000 bytes of valid UTF-8, with no control characters. */
+                "X-Bobr-Reason": components["parameters"]["Reason"];
+                /** @description The issue or person an agent acts for. Stored on the change. At most 1,000 bytes of valid UTF-8, with no control characters. */
+                "X-Bobr-On-Behalf-Of"?: components["parameters"]["OnBehalfOf"];
+            };
+            path: {
+                /** @description The tenant, as `X-Bobr-Tenant` names it. */
+                tenant: components["parameters"]["TenantName"];
+                /** @description The name of a vendor object. */
+                vendor: components["parameters"]["VendorName"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The revoked key and its change. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TenantKeyWrite"];
+                };
+            };
+            400: components["responses"]["Invalid"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    patchTenantKey: {
+        parameters: {
+            query?: {
+                /** @description Validate and answer what would happen, without writing. */
+                dry_run?: components["parameters"]["DryRun"];
+            };
+            header: {
+                /** @description Why this write is made. Stored on the change. At most 1,000 bytes of valid UTF-8, with no control characters. */
+                "X-Bobr-Reason": components["parameters"]["Reason"];
+                /** @description The issue or person an agent acts for. Stored on the change. At most 1,000 bytes of valid UTF-8, with no control characters. */
+                "X-Bobr-On-Behalf-Of"?: components["parameters"]["OnBehalfOf"];
+            };
+            path: {
+                /** @description The tenant, as `X-Bobr-Tenant` names it. */
+                tenant: components["parameters"]["TenantName"];
+                /** @description The name of a vendor object. */
+                vendor: components["parameters"]["VendorName"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TenantKeyModePatch"];
+            };
+        };
+        responses: {
+            /** @description The key and its change, null when the mode was already set. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TenantKeyWrite"];
+                };
+            };
+            400: components["responses"]["Invalid"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    listTenantKeys: {
+        parameters: {
+            query?: {
+                /** @description Page size. Default 50, max 500. */
+                limit?: components["parameters"]["Limit"];
+                /** @description Opaque, the `next_cursor` of the previous page. */
+                cursor?: string;
+            };
+            header?: never;
+            path: {
+                /** @description The tenant, as `X-Bobr-Tenant` names it. */
+                tenant: components["parameters"]["TenantName"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description One page of keys. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TenantKeyList"];
+                };
+            };
+            400: components["responses"]["Invalid"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    listProjectTenantKeys: {
+        parameters: {
+            query?: {
+                /** @description Only keys for this vendor. */
+                vendor?: string;
+                /** @description Page size. Default 50, max 500. */
+                limit?: components["parameters"]["Limit"];
+                /** @description Opaque, the `next_cursor` of the previous page. */
+                cursor?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description One page of keys. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TenantKeyList"];
+                };
+            };
+            400: components["responses"]["Invalid"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    listPicks: {
+        parameters: {
+            query?: {
+                tenant?: string;
+                entity?: string;
+                operation?: string;
+                group?: string;
+                /** @description Page size. Default 50, max 500. */
+                limit?: components["parameters"]["Limit"];
+                /** @description Opaque, the `next_cursor` of the previous page. */
+                cursor?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description One page of picks. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PickList"];
+                };
+            };
+            400: components["responses"]["Invalid"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    putPick: {
+        parameters: {
+            query?: {
+                /** @description Validate and answer what would happen, without writing. */
+                dry_run?: components["parameters"]["DryRun"];
+            };
+            header: {
+                /** @description Why this write is made. Stored on the change. At most 1,000 bytes of valid UTF-8, with no control characters. */
+                "X-Bobr-Reason": components["parameters"]["Reason"];
+                /** @description The issue or person an agent acts for. Stored on the change. At most 1,000 bytes of valid UTF-8, with no control characters. */
+                "X-Bobr-On-Behalf-Of"?: components["parameters"]["OnBehalfOf"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PickPut"];
+            };
+        };
+        responses: {
+            /** @description The stored pick and its change. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PickWrite"];
+                };
+            };
+            400: components["responses"]["Invalid"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    deletePick: {
+        parameters: {
+            query?: {
+                operation?: string;
+                group?: string;
+                tenant?: string;
+                entity?: string;
+                /** @description Validate and answer what would happen, without writing. */
+                dry_run?: components["parameters"]["DryRun"];
+            };
+            header: {
+                /** @description Why this write is made. Stored on the change. At most 1,000 bytes of valid UTF-8, with no control characters. */
+                "X-Bobr-Reason": components["parameters"]["Reason"];
+                /** @description The issue or person an agent acts for. Stored on the change. At most 1,000 bytes of valid UTF-8, with no control characters. */
+                "X-Bobr-On-Behalf-Of"?: components["parameters"]["OnBehalfOf"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The removed pick and its change. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PickWrite"];
+                };
+            };
+            400: components["responses"]["Invalid"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    privacyCheck: {
+        parameters: {
+            query?: {
+                operation?: string;
+                tenant?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The requirements and the unmet ones. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PrivacyCheck"];
+                };
+            };
+            400: components["responses"]["Invalid"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
         };
     };
     catalogStatus: {
