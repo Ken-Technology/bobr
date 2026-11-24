@@ -222,7 +222,7 @@ func TestStreamWriterToolCalls(t *testing.T) {
 		got = append(got, string(data))
 	}
 	want := []string{
-		`{"message":{"content":[],"id":"chatcmpl-1","model":"small-1","role":"assistant","stop_reason":null,"stop_sequence":null,"type":"message","usage":{"input_tokens":0,"output_tokens":0}},"type":"message_start"}`,
+		`{"message":{"content":[],"id":"msg_1","model":"small-1","role":"assistant","stop_reason":null,"stop_sequence":null,"type":"message","usage":{"input_tokens":0,"output_tokens":0}},"type":"message_start"}`,
 		`{"content_block":{"text":"","type":"text"},"index":0,"type":"content_block_start"}`,
 		`{"delta":{"text":"Checking.","type":"text_delta"},"index":0,"type":"content_block_delta"}`,
 		`{"index":0,"type":"content_block_stop"}`,

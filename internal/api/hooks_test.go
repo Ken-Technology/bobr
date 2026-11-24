@@ -200,17 +200,25 @@ func TestAdmitOncePerAttempt(t *testing.T) {
 	}
 }
 
+// ageSince reports whether a cache age header is base seconds plus the time that has passed since start.
+// The setup between start and the call takes seconds on a loaded machine, so the age is a range, not a value.
+func ageSince(age string, base int, start time.Time) bool {
+	n, err := strconv.Atoi(age)
+	return err == nil && n >= base && n <= base+int(time.Since(start).Seconds())+1
+}
+
 func TestCacheHitServesNoVendor(t *testing.T) {
 	stored := &core.Response{ID: "chatcmpl-old", VendorModel: "a-small", FinishReason: "stop",
 		Content: []core.ContentPart{{Type: core.PartText, Text: "The stored answer."}}, Usage: core.Usage{InputTokens: 12, OutputTokens: 5}}
-	rec := &hookRec{lookup: core.CacheLookup{Status: core.CacheHit, Response: stored, StoredAt: time.Now().Add(-90 * time.Second),
+	start := time.Now()
+	rec := &hookRec{lookup: core.CacheLookup{Status: core.CacheHit, Response: stored, StoredAt: start.Add(-90 * time.Second),
 		SourceCallID: "S", SavedUSD: 0.002}}
 	srv, a, c := twoVendors(t, rec.wire)
 	resp, body := chat(t, srv, sayHi)
 	if resp.StatusCode != 200 || !strings.Contains(string(body), "The stored answer.") {
 		t.Fatalf("%d %s", resp.StatusCode, body)
 	}
-	if age := resp.Header.Get(core.HeaderCacheAge); resp.Header.Get(core.HeaderCache) != "hit" || (age != "90" && age != "91") ||
+	if age := resp.Header.Get(core.HeaderCacheAge); resp.Header.Get(core.HeaderCache) != "hit" || !ageSince(age, 90, start) ||
 		resp.Header.Get(core.HeaderCost) != "0" || resp.Header.Get(core.HeaderVendor) != "" || resp.Header.Get(core.HeaderModel) != "small-1" {
 		t.Fatalf("headers = %v", resp.Header)
 	}

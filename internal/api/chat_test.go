@@ -153,17 +153,28 @@ func TestChatGateRefuses(t *testing.T) {
 	}
 }
 
-// countingCapturer counts its calls and keeps every capture.
-type countingCapturer struct{ n atomic.Int32 }
+// countingCapturer counts its calls and keeps every capture, in st.
+type countingCapturer struct {
+	n  atomic.Int32
+	st core.Store
+}
 
-func (c *countingCapturer) Capture(_ context.Context, row core.CallRow, request, response []byte) bool {
+func (c *countingCapturer) Capture(ctx context.Context, row core.CallRow, request, response []byte) bool {
 	c.n.Add(1)
-	return !row.Sensitive && json.Valid(request) && json.Valid(response)
+	return !row.Sensitive && json.Valid(request) && json.Valid(response) && storeCapture(ctx, c.st, row, request, response)
+}
+
+// storeCapture stores the texts as the call's capture, unsealed, so the row reads has_capture true: the store
+// reads it true only while a capture of the call is stored.
+func storeCapture(ctx context.Context, st core.Store, row core.CallRow, request, response []byte) bool {
+	now := time.Now()
+	c := core.Capture{CallID: row.CallID, Project: row.Project, CreatedAt: now, ExpiresAt: now.Add(time.Hour)}
+	return st.PutCapture(ctx, c, request, response) == nil
 }
 
 func TestChatCaptureFollowsTheOperation(t *testing.T) {
 	counter := &countingCapturer{}
-	srv, fv := slice(t, func(p *api.Parts) { p.Capturer = counter })
+	srv, fv := slice(t, func(p *api.Parts) { counter.st, p.Capturer = p.Store, counter })
 	routeOneTier(t, srv)
 
 	resp, body := chat(t, srv, sayHi)

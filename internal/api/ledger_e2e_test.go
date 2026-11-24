@@ -246,6 +246,7 @@ func TestIngestCalls(t *testing.T) {
 		{"negative latency", ingestBody(t, ingestRow(map[string]any{"latency_ms": -1})), "calls[0]: latency_ms"},
 		{"bad cache_status", ingestBody(t, ingestRow(map[string]any{"cache_status": "warm"})), "calls[0]: cache_status"},
 		{"bad thinking", ingestBody(t, ingestRow(map[string]any{"thinking_sent": "huge"})), "calls[0]: thinking_sent"},
+		{"bad thinking_caller", ingestBody(t, ingestRow(map[string]any{"thinking_caller": "huge"})), "calls[0]: thinking_caller"},
 		{"long external_id", ingestBody(t, ingestRow(map[string]any{"external_id": strings.Repeat("e", 257)})), "calls[0]: external_id"},
 		{"long config_hash", ingestBody(t, ingestRow(map[string]any{"config_hash": strings.Repeat("c", 129)})), "calls[0]: config_hash"},
 		{"bad lane", ingestBody(t, ingestRow(map[string]any{"lane": "warp"})), "calls[0]: lane"},
@@ -311,6 +312,7 @@ func TestIngestNewFields(t *testing.T) {
 		"trace_id": trace, "parent_span_id": "b7ad6b7169203331", "session_id": "s-1", "caller": "admin",
 		"payer": "tenant", "tenant_key_id": "tk-1", "privacy": "zdr", "privacy_met": true, "picked": "small-1",
 		"dimensions": 256, "schema_mode": "json_schema", "usage": map[string]any{"units": 3, "unit_kind": "vendor_unit"},
+		"thinking_asked": "low", "thinking_caller": "none",
 	}))
 	resp, got := srv.Do(t, "POST", "/v1/ledger/calls", body, "Authorization", "Bearer "+created.Key)
 	if resp.StatusCode != http.StatusOK || strings.TrimSpace(string(got)) != `{"inserted":1,"skipped":0}` {
@@ -327,7 +329,8 @@ func TestIngestNewFields(t *testing.T) {
 	if r.CacheStatus != core.CachePartial || r.CostSource != core.CostNone || r.SavedUSD != 0.25 || r.CachePlanID != 7 ||
 		r.BudgetAction != core.BudgetOver || r.Lane != core.LaneFlex || r.Payer != core.PayerTenant || r.Run != "eval-1" ||
 		r.TraceID != trace || r.Dimensions != 256 || r.SchemaMode != "json_schema" || r.Usage.UnitKind != "vendor_unit" ||
-		!r.VariantForced || !r.PrivacyMet || r.CatalogModel != "acme/swift-3" {
+		!r.VariantForced || !r.PrivacyMet || r.CatalogModel != "acme/swift-3" ||
+		r.ThinkingAsked != core.ThinkingLow || r.ThinkingCaller != core.ThinkingNone {
 		t.Errorf("stored row: %+v", r)
 	}
 }

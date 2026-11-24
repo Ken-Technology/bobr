@@ -55,6 +55,7 @@ const (
 	// before the limit is masked whole before the text is cut.
 	slack        = 4 << 10
 	writeTimeout = 5 * time.Second
+	failLogEvery = time.Minute // the shortest time between two "captures not stored" lines
 	flagWhole    = 0
 	flagCut      = 1
 )
@@ -92,6 +93,11 @@ type Writer struct {
 	queued   int64 // bytes of text queued or being written
 	stats    Stats
 	progress chan struct{} // closed and replaced each time a job is handled
+
+	failEvery time.Duration // failLogEvery; tests shorten it
+	failing   int64         // writes failed since the last "captures not stored" line
+	failErr   error         // the last of them
+	failLine  *time.Timer   // writes that line when it fires; nil while none is due
 }
 
 var _ core.Capturer = (*Writer)(nil)
@@ -117,10 +123,11 @@ func New(st core.Store, box core.SecretBox, reg Registry, clock core.Clock, log 
 	w := &Writer{
 		st: st, box: box, reg: reg, clock: clock, log: log, o: o,
 		ctx: ctx, cancel: cancel,
-		jobs:     make(chan job, o.QueueSize),
-		worker:   make(chan struct{}),
-		sweeps:   make(chan struct{}),
-		progress: make(chan struct{}),
+		jobs:      make(chan job, o.QueueSize),
+		worker:    make(chan struct{}),
+		sweeps:    make(chan struct{}),
+		progress:  make(chan struct{}),
+		failEvery: failLogEvery,
 	}
 	go w.run()
 	go w.sweepLoop()
@@ -195,24 +202,49 @@ func (w *Writer) run() {
 	defer close(w.worker)
 	for j := range w.jobs {
 		truncated, err := w.write(j)
-		// The call id and the error only: never the texts, their size or any part of them. Once
-		// Close has run out of time, the rest fail without a line each: the server logs one.
-		if err != nil && w.ctx.Err() == nil {
-			w.log.Warn("capture not stored", "call_id", j.c.CallID, "error", err)
-		}
 		w.mu.Lock()
 		w.queued -= j.size
 		if err != nil {
 			w.stats.Failed++
+			// Once Close has run out of time, the rest are not counted for the log: the server logs one line.
+			if w.ctx.Err() == nil {
+				w.noteFailure(err)
+			}
 		} else {
 			w.stats.Written++
 			if truncated {
 				w.stats.Truncated++
 			}
 		}
-		close(w.progress) // after the log line, so a Flush that returns sees it
+		close(w.progress)
 		w.progress = make(chan struct{})
 		w.mu.Unlock()
+	}
+}
+
+// noteFailure counts a failed write for the next "captures not stored" line, and starts the timer that writes
+// it when none is running: while the store fails, the log gets one line a minute, not one per call. The
+// caller holds w.mu.
+func (w *Writer) noteFailure(err error) {
+	w.failing++
+	w.failErr = err
+	if w.failLine == nil {
+		w.failLine = time.AfterFunc(w.failEvery, w.logFailures)
+	}
+}
+
+// logFailures writes one "captures not stored" line, when writes failed since the last one: how many, and the
+// last error. Never a text, its size or any part of it.
+func (w *Writer) logFailures() {
+	w.mu.Lock()
+	n, err := w.failing, w.failErr
+	if w.failLine != nil {
+		w.failLine.Stop() // nothing to stop when it is the timer that called
+	}
+	w.failing, w.failErr, w.failLine = 0, nil, nil
+	w.mu.Unlock()
+	if n > 0 {
+		w.log.Warn("captures not stored", "count", n, "error", err)
 	}
 }
 
@@ -299,8 +331,9 @@ func (w *Writer) Flush(ctx context.Context) error {
 	return nil
 }
 
-// Close stops taking captures, stores the queued ones and stops the sweeps. When ctx ends
-// first, it gives up on the rest, counts them as failed and returns ctx.Err().
+// Close stops taking captures, stores the queued ones, stops the sweeps and logs the failed writes the
+// next "captures not stored" line would have counted. When ctx ends first, it gives up on the rest,
+// counts them as failed and returns ctx.Err().
 func (w *Writer) Close(ctx context.Context) error {
 	w.mu.Lock()
 	if w.closed {
@@ -321,6 +354,7 @@ func (w *Writer) Close(ctx context.Context) error {
 	}
 	w.cancel()
 	<-w.sweeps
+	w.logFailures() // the failures the next line would have counted
 	return err
 }
 

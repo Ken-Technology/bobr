@@ -210,7 +210,7 @@ func (s *StreamWriter) inToolCalls() error {
 	return nil
 }
 
-// inStart sends message_start once, with id when it is not "", else the writer's id.
+// inStart sends message_start once, with id when it is not "", else the writer's id, as inMessageID writes it.
 func (s *StreamWriter) inStart(id string) error {
 	if s.started {
 		return nil
@@ -219,7 +219,7 @@ func (s *StreamWriter) inStart(id string) error {
 	if id == "" {
 		id = s.id
 	}
-	msg := &inMessage{ID: id, Type: "message", Role: "assistant", Model: s.model, Content: []any{},
+	msg := &inMessage{ID: inMessageID(id), Type: "message", Role: "assistant", Model: s.model, Content: []any{},
 		Usage: struct {
 			InputTokens  int64 `json:"input_tokens"`
 			OutputTokens int64 `json:"output_tokens"`

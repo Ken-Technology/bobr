@@ -9,6 +9,8 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -89,6 +91,85 @@ func TestRunMaxInFlight(t *testing.T) {
 func TestRunRefusesBadFlags(t *testing.T) {
 	for _, args := range [][]string{{"-delay", "soon"}, {"-max-inflight", "-1"}, {"extra"}} {
 		if err := run(context.Background(), append(args, "-listen", "127.0.0.1:0"), io.Discard); err == nil {
+			t.Fatalf("%q: no error", args)
+		}
+	}
+}
+
+func TestRunKeysAndRules(t *testing.T) {
+	file := filepath.Join(t.TempDir(), "rules.json")
+	rules := `[{"model": "judge-1", "text": "{\"choice\": \"yes\"}"}, {"text": "from the file"}]`
+	if err := os.WriteFile(file, []byte(rules), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	pr, pw := io.Pipe()
+	done := make(chan error, 1)
+	go func() {
+		err := run(ctx, []string{"-listen", "127.0.0.1:0", "-key", "sk-a", "-keys", "tk-1", "-rules", file}, pw)
+		pw.CloseWithError(err)
+		done <- err
+	}()
+	line, err := bufio.NewReader(pr).ReadString('\n')
+	url, ok := strings.CutPrefix(strings.TrimSpace(line), "fake vendor at ")
+	if err != nil || !ok {
+		t.Fatalf("first line %q, err %v", line, err)
+	}
+
+	chat := func(key, model string) (int, string) {
+		req, _ := http.NewRequest("POST", url+"/v1/chat/completions",
+			strings.NewReader(`{"model":"`+model+`","messages":[{"role":"user","content":"hi"}]}`))
+		req.Header.Set("Authorization", "Bearer "+key)
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+		var out struct {
+			Choices []struct {
+				Message struct {
+					Content string `json:"content"`
+				} `json:"message"`
+			} `json:"choices"`
+		}
+		if json.NewDecoder(resp.Body).Decode(&out) != nil || len(out.Choices) != 1 {
+			return resp.StatusCode, ""
+		}
+		return resp.StatusCode, out.Choices[0].Message.Content
+	}
+	for _, c := range []struct{ key, model, text string }{
+		{"tk-1", "judge-1", `{"choice": "yes"}`},
+		{"tk-1", "small-2", "from the file"},
+		{"sk-a", "small-2", "from the file"},
+	} {
+		if status, text := chat(c.key, c.model); status != 200 || text != c.text {
+			t.Fatalf("%s %s: %d %q, want %q", c.key, c.model, status, text, c.text)
+		}
+	}
+	if status, _ := chat("tk-2", "small-2"); status != 401 {
+		t.Fatalf("tk-2: %d", status)
+	}
+
+	cancel()
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatalf("run: %v", err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("run did not return after the context ended")
+	}
+}
+
+func TestRunRefusesABadRulesFile(t *testing.T) {
+	file := filepath.Join(t.TempDir(), "rules.json")
+	if err := os.WriteFile(file, []byte(`[{"count": 2}]`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for _, args := range [][]string{{"-rules", file}, {"-rules", file + ".missing"}, {"-seed", "x"}} {
+		err := run(context.Background(), append(args, "-listen", "127.0.0.1:0"), io.Discard)
+		if err == nil {
 			t.Fatalf("%q: no error", args)
 		}
 	}
