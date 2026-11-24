@@ -1,0 +1,328 @@
+// Copyright 2026 The bobr Authors
+// SPDX-License-Identifier: Apache-2.0
+
+package fakevendor
+
+import (
+	"bytes"
+	"encoding/json"
+	"errors"
+	"flag"
+	"fmt"
+	"io"
+	"math/rand/v2"
+	"net/http"
+	"os"
+	"slices"
+	"strings"
+)
+
+// Rules are standing answers: a request the reply queue does not answer takes the answer of the first rule it
+// matches, before the default. A rule never runs out. docs/fake-vendor.md describes them.
+
+func init() {
+	addControl("rules", controlRules)
+	addFlags(func(fs *flag.FlagSet) func(v *Vendor) error {
+		file := fs.String("rules", "", "a JSON file of rules, as PUT /_fake/rules takes them, loaded at start; POST /_fake/reset brings them back")
+		seed := fs.Int64("seed", 1, "seeds the random source that picks which answers of a rule with a flip use its text")
+		return func(v *Vendor) error {
+			v.Seed = *seed
+			if *file == "" {
+				return nil
+			}
+			rules, err := readRules(*file)
+			if err != nil {
+				return fmt.Errorf("-rules %s: %w", *file, err)
+			}
+			v.mu.Lock()
+			defer v.mu.Unlock()
+			rs := v.ruleSet()
+			rs.start, rs.list = rules, slices.Clone(rules)
+			return nil
+		}
+	})
+}
+
+// Rule is a standing answer: its Reply answers every request that meets each condition the rule sets, for as
+// long as the rule is in place. A rule that sets no condition matches every request. The Reply's own Path is
+// not used: Path is the rule's condition.
+type Rule struct {
+	Reply
+	Path     string            // the request's path is exactly this
+	Model    string            // the JSON body's "model" is exactly this
+	Contains string            // a string value anywhere in the JSON body contains this, case-sensitive; for a body that is not JSON, its text does
+	Fields   map[string]string // each named top-level body field is present and, read as text (a JSON string's value, else its JSON), equals the value
+	Flip     *Flip             // when set, a share of the rule's answers use another text
+}
+
+// Flip makes a share of a rule's answers use another text, as a model that is sometimes wrong does. Which
+// answers flip is drawn from the vendor's random source, seeded with Vendor.Seed.
+type Flip struct {
+	Share float64 // 0 to 1
+	Text  string  // used in place of the Reply's Text
+}
+
+// ruleState is the rules a vendor answers by.
+type ruleState struct {
+	list  []Rule
+	start []Rule     // what -rules loaded; POST /_fake/reset brings them back
+	rng   *rand.Rand // nil until the first flip after the start or a reset
+}
+
+// SetRules replaces the rules; an empty list clears them. POST /_fake/reset brings back the rules the vendor
+// started with: those of the -rules flag, else none.
+func (v *Vendor) SetRules(rules []Rule) {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	v.ruleSet().list = slices.Clone(rules)
+}
+
+// ruleSet returns v's rules, made on first use with the reset hook that brings back the start rules. The
+// caller holds mu.
+func (v *Vendor) ruleSet() *ruleState {
+	if v.rules == nil {
+		v.rules = &ruleState{}
+		v.OnReset = append(v.OnReset, func() {
+			v.mu.Lock()
+			defer v.mu.Unlock()
+			v.rules.list, v.rules.rng = slices.Clone(v.rules.start), nil
+		})
+	}
+	return v.rules
+}
+
+// rule returns the answer of the first rule req matches. The caller holds mu.
+func (v *Vendor) rule(req *Request) (Reply, bool) {
+	if v.rules == nil || len(v.rules.list) == 0 {
+		return Reply{}, false
+	}
+	b := readBody(req.Body)
+	for _, r := range v.rules.list {
+		if !r.matches(req.Path, b) {
+			continue
+		}
+		reply := r.Reply
+		reply.Path = ""
+		if r.Flip != nil && v.rules.draw(v.Seed) < r.Flip.Share {
+			reply.Text = r.Flip.Text
+		}
+		return reply, true
+	}
+	return Reply{}, false
+}
+
+// draw returns the next number in [0, 1) from the random source, seeding it on first use; seed 0 means 1.
+func (rs *ruleState) draw(seed int64) float64 {
+	if rs.rng == nil {
+		if seed == 0 {
+			seed = 1
+		}
+		rs.rng = rand.New(rand.NewPCG(uint64(seed), 0))
+	}
+	return rs.rng.Float64()
+}
+
+// body is a request body as rules read it.
+type body struct {
+	raw    []byte
+	json   bool
+	value  any                        // the decoded JSON
+	fields map[string]json.RawMessage // its top-level fields, when it is an object
+}
+
+func readBody(raw []byte) body {
+	b := body{raw: raw}
+	if json.Unmarshal(raw, &b.value) == nil {
+		b.json = true
+		_ = json.Unmarshal(raw, &b.fields)
+	}
+	return b
+}
+
+// matches reports whether a request on path with body b meets each condition r sets.
+func (r Rule) matches(path string, b body) bool {
+	if r.Path != "" && r.Path != path {
+		return false
+	}
+	if r.Model != "" {
+		obj, _ := b.value.(map[string]any)
+		if model, _ := obj["model"].(string); model != r.Model {
+			return false
+		}
+	}
+	if r.Contains != "" {
+		if b.json && !holds(b.value, r.Contains) || !b.json && !bytes.Contains(b.raw, []byte(r.Contains)) {
+			return false
+		}
+	}
+	for name, want := range r.Fields {
+		raw, ok := b.fields[name]
+		if !ok || asText(raw) != want {
+			return false
+		}
+	}
+	return true
+}
+
+// holds reports whether v, a decoded JSON value, has a string value anywhere in it that contains s.
+func holds(v any, s string) bool {
+	switch v := v.(type) {
+	case string:
+		return strings.Contains(v, s)
+	case []any:
+		return slices.ContainsFunc(v, func(e any) bool { return holds(e, s) })
+	case map[string]any:
+		for _, e := range v {
+			if holds(e, s) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// asText reads a JSON value as text: a string's value, else its compact JSON.
+func asText(raw json.RawMessage) string {
+	raw = bytes.TrimSpace(raw)
+	var s string
+	if len(raw) > 0 && raw[0] == '"' && json.Unmarshal(raw, &s) == nil {
+		return s
+	}
+	var out bytes.Buffer
+	if json.Compact(&out, raw) != nil {
+		return string(raw)
+	}
+	return out.String()
+}
+
+// ruleEntry is a Rule as PUT /_fake/rules and the -rules file take it in JSON: an entry with conditions.
+type ruleEntry struct {
+	entry
+	Model    string                     `json:"model"`
+	Contains string                     `json:"contains"`
+	Fields   map[string]json.RawMessage `json:"fields"`
+	Flip     *struct {
+		Share float64 `json:"share"`
+		Text  string  `json:"text"`
+	} `json:"flip"`
+}
+
+// rulesOf checks entries and makes them rules.
+func rulesOf(entries []ruleEntry) ([]Rule, error) {
+	if entries == nil {
+		return nil, errors.New("null is not an array of rules")
+	}
+	rules := make([]Rule, 0, len(entries))
+	for i, e := range entries {
+		if e.Count != nil {
+			return nil, fmt.Errorf("rule %d: count is for POST /_fake/script only; a rule never runs out", i)
+		}
+		path := e.Path
+		e.Path = ""
+		reply, err := e.reply(false)
+		if err != nil {
+			return nil, fmt.Errorf("rule %d: %w", i, err)
+		}
+		r := Rule{Reply: reply, Path: path, Model: e.Model, Contains: e.Contains}
+		if len(e.Fields) > 0 {
+			r.Fields = make(map[string]string, len(e.Fields))
+			for name, raw := range e.Fields {
+				r.Fields[name] = asText(raw)
+			}
+		}
+		if e.Flip != nil {
+			if e.Flip.Share < 0 || e.Flip.Share > 1 {
+				return nil, fmt.Errorf("rule %d: flip.share %v is not 0 to 1", i, e.Flip.Share)
+			}
+			r.Flip = &Flip{Share: e.Flip.Share, Text: e.Flip.Text}
+		}
+		rules = append(rules, r)
+	}
+	return rules, nil
+}
+
+// readRules reads a -rules file: one JSON array of rules, checked as PUT /_fake/rules checks it.
+func readRules(file string) ([]Rule, error) {
+	f, err := os.Open(file)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	dec := json.NewDecoder(f)
+	dec.DisallowUnknownFields()
+	var entries []ruleEntry
+	if err := dec.Decode(&entries); err != nil {
+		return nil, err
+	}
+	if _, err := dec.Token(); err != io.EOF {
+		return nil, errors.New("the file holds more than one JSON value")
+	}
+	return rulesOf(entries)
+}
+
+// controlRules is /_fake/rules: PUT replaces the rules with a JSON array of rules ([] clears them), GET lists
+// them.
+func controlRules(v *Vendor, w http.ResponseWriter, r *http.Request) {
+	switch r.Method {
+	case "GET":
+		v.mu.Lock()
+		var list []Rule
+		if v.rules != nil {
+			list = slices.Clone(v.rules.list)
+		}
+		v.mu.Unlock()
+		out := make([]map[string]any, 0, len(list))
+		for _, rule := range list {
+			out = append(out, ruleJSON(rule))
+		}
+		writeJSON(w, http.StatusOK, out)
+	case "PUT":
+		var entries []ruleEntry
+		if !decode(w, r, &entries) {
+			return
+		}
+		rules, err := rulesOf(entries)
+		if err != nil {
+			badRequest(w, err.Error())
+			return
+		}
+		v.SetRules(rules)
+		writeJSON(w, http.StatusOK, map[string]int{"rules": len(rules)})
+	default:
+		w.Header().Set("Allow", "GET, PUT")
+		writeJSON(w, http.StatusMethodNotAllowed, map[string]string{"error": "use GET or PUT " + r.URL.Path})
+	}
+}
+
+// ruleJSON is r as GET /_fake/rules lists it: the fields PUT /_fake/rules takes, only those set.
+func ruleJSON(r Rule) map[string]any {
+	m := map[string]any{}
+	set := func(m map[string]any, name string, value any, ok bool) {
+		if ok {
+			m[name] = value
+		}
+	}
+	set(m, "path", r.Path, r.Path != "")
+	set(m, "model", r.Model, r.Model != "")
+	set(m, "contains", r.Contains, r.Contains != "")
+	set(m, "fields", r.Fields, len(r.Fields) > 0)
+	if r.Flip != nil {
+		m["flip"] = map[string]any{"share": r.Flip.Share, "text": r.Flip.Text}
+	}
+	set(m, "status", r.Status, r.Status != 0)
+	set(m, "retry_after", r.RetryAfter, r.RetryAfter != "")
+	set(m, "delay", r.Delay.String(), r.Delay > 0)
+	set(m, "headers", r.Headers, len(r.Headers) > 0)
+	set(m, "body", r.Body, r.Body != "")
+	set(m, "text", r.Text, r.Text != "")
+	set(m, "finish_reason", r.FinishReason, r.FinishReason != "")
+	set(m, "usage", r.Usage, r.Usage != nil)
+	if s := r.Stream; s != nil {
+		stream := map[string]any{}
+		set(stream, "pieces", s.Pieces, s.Pieces != nil)
+		set(stream, "gap", s.Gap.String(), s.Gap > 0)
+		set(stream, "break_after", s.BreakAfter, s.BreakAfter > 0)
+		m["stream"] = stream
+	}
+	return m
+}

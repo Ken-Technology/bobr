@@ -66,6 +66,7 @@ func TestAnthropicAnswer(t *testing.T) {
 	want := anthJSON(t, `{"type":"message","role":"assistant","model":"m-1","content":[{"type":"text","text":"Hi."}],
 		"stop_reason":"max_tokens","stop_sequence":null,
 		"usage":{"input_tokens":20,"cache_creation_input_tokens":0,"cache_read_input_tokens":10,"output_tokens":9,
+			"cache_creation":{"ephemeral_5m_input_tokens":0,"ephemeral_1h_input_tokens":0},
 			"output_tokens_details":{"thinking_tokens":4}}}`)
 	if !reflect.DeepEqual(any(out), want) {
 		t.Fatalf("answer = %s", body)
@@ -163,5 +164,119 @@ func TestAnthropicKey(t *testing.T) {
 	resp, body = anthPost(t, v, anthBody, "x-api-key", "sk-b")
 	if resp.StatusCode != 200 || !strings.Contains(string(body), "for the request with the key") {
 		t.Fatalf("with the key: %d %s", resp.StatusCode, body)
+	}
+}
+
+// anthUsage sends a messages request, streamed or not, and returns the input usage of the answer: the usage
+// object of a plain answer, or the usage of a streamed answer's message_start event.
+func anthUsage(t *testing.T, v *Vendor, stream bool) map[string]any {
+	t.Helper()
+	body := anthBody
+	if stream {
+		body = `{"model":"m-1","max_tokens":64,"stream":true,"messages":[{"role":"user","content":"hi"}]}`
+	}
+	resp, b := anthPost(t, v, body)
+	if resp.StatusCode != 200 {
+		t.Fatalf("status %d: %s", resp.StatusCode, b)
+	}
+	if !stream {
+		var out struct {
+			Usage map[string]any `json:"usage"`
+		}
+		if err := json.Unmarshal(b, &out); err != nil {
+			t.Fatal(err)
+		}
+		return out.Usage
+	}
+	for e := range strings.SplitSeq(string(b), "\n\n") {
+		data, ok := strings.CutPrefix(e, "event: message_start\ndata: ")
+		if !ok {
+			continue
+		}
+		var start struct {
+			Message struct {
+				Usage map[string]any `json:"usage"`
+			} `json:"message"`
+		}
+		if err := json.Unmarshal([]byte(data), &start); err != nil {
+			t.Fatal(err)
+		}
+		return start.Message.Usage
+	}
+	t.Fatalf("no message_start: %s", b)
+	return nil
+}
+
+func TestAnthropicCacheWrites(t *testing.T) {
+	want := map[string]any{"input_tokens": 40.0, "cache_read_input_tokens": 20.0, "cache_creation_input_tokens": 40.0,
+		"cache_creation": map[string]any{"ephemeral_5m_input_tokens": 30.0, "ephemeral_1h_input_tokens": 10.0}}
+	check := func(name string, got map[string]any) {
+		t.Helper()
+		delete(got, "output_tokens")
+		delete(got, "output_tokens_details")
+		if !reflect.DeepEqual(got, want) {
+			t.Fatalf("%s: usage %v, want %v", name, got, want)
+		}
+	}
+
+	// A scripted entry's usage, plain and streamed.
+	v := Start(t)
+	entry := `{"usage": {"prompt": 100, "completion": 5, "cached": 20, "cache_write": 30, "cache_write_long": 10}}`
+	if status, _, body := fakeCall(t, v, "POST", "/_fake/script", "["+entry+","+entry+"]"); status != 200 {
+		t.Fatalf("script: %d %s", status, body)
+	}
+	check("plain", anthUsage(t, v, false))
+	check("streamed", anthUsage(t, v, true))
+
+	// The same usage from a rule.
+	fakeCall(t, v, "PUT", "/_fake/rules", "["+entry+"]")
+	check("rule", anthUsage(t, v, false))
+
+	// The same usage from UsageFor.
+	u := Start(t)
+	u.UsageFor = func(Request) *Usage { return &Usage{Prompt: 100, Completion: 5, Cached: 20, CacheWrite: 30, CacheWriteLong: 10} }
+	check("UsageFor plain", anthUsage(t, u, false))
+	check("UsageFor streamed", anthUsage(t, u, true))
+
+	// No cache writes: as before, plus a cache_creation object with two zeros.
+	want = map[string]any{"input_tokens": 12.0, "cache_read_input_tokens": 0.0, "cache_creation_input_tokens": 0.0,
+		"cache_creation": map[string]any{"ephemeral_5m_input_tokens": 0.0, "ephemeral_1h_input_tokens": 0.0}}
+	check("default plain", anthUsage(t, Start(t), false))
+	check("default streamed", anthUsage(t, Start(t), true))
+}
+
+func TestCacheWriteEntryChecks(t *testing.T) {
+	v := Start(t)
+	for _, usage := range []string{
+		`{"prompt": 100, "cache_write": 200}`,
+		`{"prompt": 100, "cached": 50, "cache_write": 30, "cache_write_long": 21}`,
+		`{"prompt": 100, "cache_write_long": 101}`,
+		`{"prompt": 10, "cached": 11}`,
+		`{"prompt": 100, "cache_write": -1}`,
+		`{"prompt": 100, "cache_write_long": -5}`,
+		`{"prompt": -1}`,
+		`{"prompt": 100, "cache_write": "30"}`,
+	} {
+		for _, c := range []struct{ method, path, body string }{
+			{"POST", "/_fake/script", `[{"usage": ` + usage + `}]`},
+			{"PUT", "/_fake/default", `{"usage": ` + usage + `}`},
+			{"PUT", "/_fake/rules", `[{"usage": ` + usage + `}]`},
+		} {
+			status, _, body := fakeCall(t, v, c.method, c.path, c.body)
+			if e, _ := fakeJSON(t, body)["error"].(string); status != 400 || e == "" {
+				t.Fatalf("%s %s %s: %d %s", c.method, c.path, usage, status, body)
+			}
+		}
+	}
+	// Nothing was queued, and the default and the rules are as they were.
+	if got := anthUsage(t, v, false)["input_tokens"]; got != 12.0 {
+		t.Fatalf("input_tokens %v after refused entries", got)
+	}
+	// Reads and writes that add up to exactly prompt are fine.
+	if status, _, body := fakeCall(t, v, "POST", "/_fake/script", `[{"usage": {"prompt": 60, "cached": 20, "cache_write": 30, "cache_write_long": 10}}]`); status != 200 {
+		t.Fatalf("exact: %d %s", status, body)
+	}
+	if got := anthUsage(t, v, false)["input_tokens"]; got != 0.0 {
+		t.Fatalf("input_tokens %v, want 0", got)
 	}
 }
