@@ -1,0 +1,127 @@
+// Copyright 2026 The bobr Authors
+// SPDX-License-Identifier: Apache-2.0
+
+// The thinking level a call asks for. "max" is sent as reasoning_effort "xhigh".
+export type Thinking = "none" | "minimal" | "low" | "medium" | "high" | "max";
+
+export interface BobrOptions {
+  url?: string; // default: process.env.BOBR_URL, else "http://localhost:8080"
+  key?: string; // default: process.env.BOBR_KEY
+  vendorKeys?: Record<string, string>; // vendor name -> key the app holds; default {}
+  timeoutMs?: number; // default 60000
+  resolveTtlMs?: number; // default 300000
+  configPath?: string; // default none: the config cache lives in memory only (R12)
+  fetch?: typeof fetch; // default globalThis.fetch; tests pass a fake
+}
+
+export interface Message {
+  role: "system" | "user" | "assistant";
+  content: string;
+}
+
+export interface CallRequest {
+  operation: string;
+  messages: Message[];
+  model?: string;
+  maxTokens?: number;
+  temperature?: number;
+  thinking?: Thinking;
+  tenant?: string;
+  entity?: string;
+  unit?: string;
+  session?: string;
+  signal?: AbortSignal; // aborting rejects with the signal's reason, never falls back
+}
+
+// Six disjoint token counts: a token is in exactly one of them (R10).
+export interface Usage {
+  inputTokens: number;
+  cacheReadTokens: number;
+  cacheWriteTokens: number;
+  cacheWriteLongTokens: number;
+  reasoningTokens: number;
+  outputTokens: number;
+}
+
+// Every field is always set: "" and 0 for what is unknown.
+export interface CallResult {
+  text: string;
+  finishReason: string;
+  usage: Usage;
+  callId: string;
+  vendor: string;
+  model: string;
+  variant: string;
+  costUsd: number | null; // null when bobr sent no cost (a stream)
+  fellBack: boolean;
+  via: "gateway" | "direct";
+}
+
+// A stream yields text events as they arrive, then exactly one event with result and no text.
+export interface StreamEvent {
+  text?: string;
+  result?: CallResult;
+}
+
+export interface ResolveQuery {
+  operation: string;
+  model?: string;
+  tenant?: string;
+  entity?: string;
+  unit?: string;
+}
+
+// bobr's JSON, snake_case, as GET /admin/v1/resolve sends it (core.Resolved).
+export interface Resolved {
+  operation: string;
+  group: string;
+  variant: string;
+  type: string;
+  sensitive: boolean;
+  settings: {
+    model?: string;
+    thinking?: Thinking;
+    max_tokens?: number;
+    temperature?: number;
+    vendors?: string[];
+    [k: string]: unknown;
+  };
+  model_name: string;
+  model_version: number;
+  model: {
+    types?: string[];
+    price?: Price;
+    route: { vendors: { vendor: string; vendor_model: string; price?: Price; [k: string]: unknown }[] }[];
+    [k: string]: unknown;
+  };
+  config_hash: string;
+  vendors?: Record<string, VendorEndpoint>;
+}
+
+// USD per million tokens, and per unit for work not billed by token (core.Price).
+export interface Price {
+  input?: number;
+  cache_read?: number;
+  cache_write?: number;
+  cache_write_long?: number;
+  reasoning?: number;
+  output?: number;
+  per_unit?: number;
+  [k: string]: unknown;
+}
+
+// Where a vendor's API is and how to call it (core.VendorEndpoint). It never holds a key.
+export interface VendorEndpoint {
+  adapter: string;
+  base_url: string;
+  key_header?: string;
+  max_tokens_field?: string;
+}
+
+// One ledger row in bobr's JSON (core.CallRow). report fills id, call_id and external_id when absent.
+export type LedgerRow = Record<string, unknown> & { id?: string; call_id?: string; external_id?: string };
+
+export interface ReportResult {
+  inserted: number;
+  skipped: number;
+}
