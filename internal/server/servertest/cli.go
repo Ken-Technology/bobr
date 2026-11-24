@@ -15,6 +15,7 @@ import (
 // CLI runs cli.Main in-process with s.Env as the environment and an empty stdin.
 func (s *Server) CLI(t testing.TB, args ...string) (stdout, stderr string, code int) {
 	t.Helper()
+	s.Settle(t)
 	var out, errOut bytes.Buffer
 	code = cli.Main(context.Background(), cli.Env{
 		Args:    args,

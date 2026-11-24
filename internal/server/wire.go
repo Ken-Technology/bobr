@@ -11,6 +11,7 @@ import (
 	"github.com/Ken-Technology/bobr/internal/api"
 	"github.com/Ken-Technology/bobr/internal/config"
 	"github.com/Ken-Technology/bobr/internal/core"
+	"github.com/Ken-Technology/bobr/internal/ledger"
 	"github.com/Ken-Technology/bobr/internal/outbound"
 	"github.com/Ken-Technology/bobr/internal/registry"
 	"github.com/Ken-Technology/bobr/internal/secretbox"
@@ -44,7 +45,7 @@ func Wire(cfg config.Config, st core.Store, log *slog.Logger, version string) (a
 
 	p.Pricer = simple.Pricer{}
 
-	p.Ledger = simple.NewLedger(st, log)
+	p.Ledger = ledger.New(st, log, ledger.Options{SpillPath: cfg.LedgerSpill})
 
 	p.Capturer = simple.Capturer{}
 

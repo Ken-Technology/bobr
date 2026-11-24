@@ -8,7 +8,10 @@ import (
 	"encoding/base64"
 	"errors"
 	"math"
+	"net"
 	"net/url"
+	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
@@ -31,6 +34,9 @@ type Config struct {
 	// BOBR_BODY_BUDGET, bytes with an optional MiB or GiB suffix ("512MiB", "2GiB"), default 512 MiB,
 	// at least 32 MiB: the most bytes of call request bodies the process holds at once.
 	BodyBudget int64
+	// BOBR_LEDGER_SPILL, default <temp dir>/bobr-ledger-<port of BOBR_LISTEN>.ndjson: the file for call rows the
+	// database cannot take yet. They are written to the database later, also by the next process on this file.
+	LedgerSpill string
 
 	// OpenID Connect sign-in for the web app, all optional. With no issuer,
 	// sign-in is off. Setting the client id, the client secret or the domains
@@ -53,6 +59,7 @@ func Load(getenv func(string) string) (Config, error) {
 		BootstrapToken:   get("BOBR_BOOTSTRAP_TOKEN"),
 		LogLevel:         get("BOBR_LOG_LEVEL"),
 		PublicURL:        get("BOBR_PUBLIC_URL"),
+		LedgerSpill:      get("BOBR_LEDGER_SPILL"),
 		OIDCIssuer:       get("BOBR_OIDC_ISSUER"),
 		OIDCClientID:     get("BOBR_OIDC_CLIENT_ID"),
 		OIDCClientSecret: get("BOBR_OIDC_CLIENT_SECRET"),
@@ -75,6 +82,10 @@ func Load(getenv func(string) string) (Config, error) {
 
 	if c.Listen == "" {
 		c.Listen = ":8080"
+	}
+	if c.LedgerSpill == "" {
+		_, port, _ := net.SplitHostPort(c.Listen)
+		c.LedgerSpill = filepath.Join(os.TempDir(), "bobr-ledger-"+port+".ndjson")
 	}
 
 	switch c.LogLevel {

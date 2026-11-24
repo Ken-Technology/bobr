@@ -603,6 +603,7 @@ func TestCallWithDo(t *testing.T) {
 	if got.APIKey != "sk-fake-a" || got.VendorModel != "e-1" || got.Headers[core.HeaderHop] != "1" || len(fv.Requests()) != 0 {
 		t.Fatalf("target = %+v", got)
 	}
+	srv.Settle(t)
 	rows, _, err := srv.Store.ListCalls(context.Background(), "demo", core.CallFilter{CallID: res.CallID})
 	if err != nil || len(rows) != 1 {
 		t.Fatalf("rows: %+v %v", rows, err)

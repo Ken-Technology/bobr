@@ -5,6 +5,7 @@ package config
 
 import (
 	"bytes"
+	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
@@ -47,6 +48,9 @@ func TestLoadDefaults(t *testing.T) {
 	if c.BootstrapToken != "" || c.PublicURL != "" {
 		t.Errorf("optional values set: %+v", c)
 	}
+	if !strings.HasSuffix(c.LedgerSpill, string(filepath.Separator)+"bobr-ledger-8080.ndjson") || !filepath.IsAbs(c.LedgerSpill) {
+		t.Errorf("LedgerSpill = %q, want <temp dir>/bobr-ledger-8080.ndjson", c.LedgerSpill)
+	}
 }
 
 func TestLoadAll(t *testing.T) {
@@ -64,6 +68,7 @@ func TestLoadAll(t *testing.T) {
 		"BOBR_SHUTDOWN_TIMEOUT":     "300s",
 		"BOBR_OUTBOUND_PRIVATE":     "deny",
 		"BOBR_BODY_BUDGET":          "2GiB",
+		"BOBR_LEDGER_SPILL":         "/var/lib/bobr/ledger.ndjson",
 	}))
 	if err != nil {
 		t.Fatal(err)
@@ -72,6 +77,7 @@ func TestLoadAll(t *testing.T) {
 		ShutdownTimeout:  5 * time.Minute,
 		OutboundPrivate:  "deny",
 		BodyBudget:       2 << 30,
+		LedgerSpill:      "/var/lib/bobr/ledger.ndjson",
 		DatabaseURL:      "postgres://u:p@db:5432/bobr",
 		Listen:           "127.0.0.1:9090",
 		MasterKey:        bytes.Repeat([]byte{1}, 32),
