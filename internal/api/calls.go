@@ -24,6 +24,13 @@ func (a *API) listCalls(w http.ResponseWriter, r *http.Request) {
 		bad("status must be ok, error or refused")
 		return
 	}
+	seam, msg := seamFilters(q, "run", "source", "experiment", "lane", "job_id", "trace_id", "tagged")
+	if msg != "" {
+		bad(msg)
+		return
+	}
+	f.Run, f.Source, f.Experiment, f.Lane = seam.Run, seam.Source, seam.Experiment, seam.Lane
+	f.JobID, f.TraceID, f.Tagged = seam.JobID, seam.TraceID, seam.Tagged
 	for _, p := range []struct {
 		name string
 		dst  *time.Time

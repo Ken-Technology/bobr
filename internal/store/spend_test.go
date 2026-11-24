@@ -7,6 +7,8 @@ import (
 	"context"
 	"errors"
 	"math"
+	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -200,5 +202,54 @@ func TestSpendStore(t *testing.T) {
 		if _, err := st.Spend(ctx, "spend-p1", f); !errors.Is(err, core.ErrInvalid) {
 			t.Errorf("Spend(%+v) = %v, want ErrInvalid", f, err)
 		}
+	}
+}
+
+// Spend sums by lane, run and source, and filters on run, source and the run tag.
+func TestSpendBySeamColumns(t *testing.T) {
+	st := testdb.Store(t)
+	ctx := context.Background()
+	day := time.Date(2026, 11, 23, 9, 0, 0, 0, time.UTC)
+	u := core.Usage{InputTokens: 10, OutputTokens: 2}
+	a := spendRow("spend-seams", core.NewID(), 1, day, "support.reply", "support", "fake-a", "ok", 0.00001, u)
+	a.Lane, a.Source = core.LaneSync, core.SourceGateway
+	b := spendRow("spend-seams", core.NewID(), 1, day.Add(time.Minute), "support.reply", "support", "fake-a", "ok", 0.00002, u)
+	b.Lane, b.Source = core.LaneBatch, core.SourceIngest
+	c := spendRow("spend-seams", core.NewID(), 1, day.Add(2*time.Minute), "support.reply", "support", "fake-a", "ok", 0.00004, u)
+	c.Lane, c.Run, c.Source = core.LaneSync, "r1", core.SourceEval
+	if n, err := st.InsertCalls(ctx, []core.CallRow{a, b, c}); err != nil || n != 3 {
+		t.Fatalf("insert: %d, %v", n, err)
+	}
+	spend := func(f core.SpendFilter) []core.SpendRow {
+		t.Helper()
+		got, err := st.Spend(ctx, "spend-seams", f)
+		if err != nil {
+			t.Fatalf("Spend(%+v): %v", f, err)
+		}
+		return got
+	}
+	near := func(x, y float64) bool { return math.Abs(x-y) < 1e-12 }
+	no := false
+
+	l := spend(core.SpendFilter{By: "lane"})
+	if got := spendKeys(l); !slices.Equal(got, []string{"|batch", "|sync"}) || l[1].Calls != 2 {
+		t.Fatalf("by lane: %+v", l)
+	}
+	if got := spendKeys(spend(core.SpendFilter{By: "run"})); !slices.Equal(got, []string{"|", "|r1"}) {
+		t.Fatalf("by run: %v", got)
+	}
+	if got := spendKeys(spend(core.SpendFilter{By: "source", Tagged: &no})); !slices.Equal(got, []string{"|gateway", "|ingest"}) {
+		t.Fatalf("by source, untagged: %v", got)
+	}
+	if r := spend(core.SpendFilter{Source: "eval"}); len(r) != 1 || r[0].Calls != 1 || !near(r[0].CostUSD, 0.00004) {
+		t.Fatalf("source eval: %+v", r)
+	}
+	if r := spend(core.SpendFilter{Run: "r1", By: "operation"}); len(r) != 1 || r[0].Calls != 1 {
+		t.Fatalf("run r1 by operation: %+v", r)
+	}
+	_, err := st.Spend(ctx, "spend-seams", core.SpendFilter{By: "job"})
+	if !errors.Is(err, core.ErrInvalid) ||
+		!strings.HasPrefix(err.Error(), "by must be group, operation, model, vendor, tier, status, day, run, lane, experiment or source") {
+		t.Fatalf("by job: %v", err)
 	}
 }

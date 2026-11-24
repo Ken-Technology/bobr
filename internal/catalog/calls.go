@@ -26,6 +26,13 @@ func init() {
 			{Name: "vendor", Kind: ArgString, Help: "only calls to this vendor"},
 			{Name: "status", Kind: ArgString, Help: "only rows with this status: ok, error or refused"},
 			{Name: "tenant", Kind: ArgString, Help: "only calls for this tenant"},
+			{Name: "run", Kind: ArgString, Help: "only calls of this eval run or climb (X-Bobr-Run)"},
+			{Name: "source", Kind: ArgString, Help: "only rows from this source: gateway, ingest, import, playground or eval"},
+			{Name: "experiment", Kind: ArgString, Help: "only calls drawn for this A/B experiment"},
+			{Name: "lane", Kind: ArgString, Help: "only rows of this lane: sync, flex or batch"},
+			{Name: "job", Kind: ArgString, Help: "only rows of this batch job"},
+			{Name: "trace", Kind: ArgString, Help: "only calls of this trace id"},
+			{Name: "tagged", Kind: ArgBool, Help: "true: only calls with a run tag; false: only calls without one"},
 			{Name: "tier", Kind: ArgInt, Help: "only attempts at this tier of the route (0 is the first)"},
 			{Name: "since", Kind: ArgString, Help: "only calls started at or after this time (RFC 3339)"},
 			{Name: "until", Kind: ArgString, Help: "only calls started before this time (RFC 3339)"},
@@ -37,10 +44,20 @@ func init() {
 			if op := v.String("op"); op != "" {
 				q.Set("operation", op)
 			}
-			for _, k := range []string{"group", "model", "vendor", "status", "tenant", "since", "until", "cursor"} {
+			for _, k := range []string{"group", "model", "vendor", "status", "tenant", "run", "source", "experiment", "lane",
+				"since", "until", "cursor"} {
 				if s := v.String(k); s != "" {
 					q.Set(k, s)
 				}
+			}
+			if s := v.String("job"); s != "" {
+				q.Set("job_id", s)
+			}
+			if s := v.String("trace"); s != "" {
+				q.Set("trace_id", s)
+			}
+			if v.Has("tagged") {
+				q.Set("tagged", strconv.FormatBool(v.Bool("tagged")))
 			}
 			for _, k := range []string{"tier", "limit"} {
 				if v.Has(k) {

@@ -2814,6 +2814,20 @@ export interface operations {
                 vendor?: string;
                 status?: "ok" | "error" | "refused";
                 tenant?: string;
+                /** @description Only calls of this eval run or climb (`X-Bobr-Run`). */
+                run?: string;
+                /** @description Only rows from this source. */
+                source?: "gateway" | "ingest" | "import" | "playground" | "eval";
+                /** @description Only calls drawn for this A/B experiment. */
+                experiment?: string;
+                /** @description Only rows of this lane. */
+                lane?: "sync" | "flex" | "batch";
+                /** @description Only rows of this batch job. */
+                job_id?: string;
+                /** @description Only calls of this trace id. */
+                trace_id?: string;
+                /** @description `true`: only calls with a run tag. `false`: only calls without one. Absent: every call. */
+                tagged?: boolean;
                 /** @description Only attempts at this tier of the route; 0 is the first. */
                 tier?: number;
                 /** @description Only rows that started at or after this time. */
@@ -2906,8 +2920,8 @@ export interface operations {
     getSpend: {
         parameters: {
             query?: {
-                /** @description The dimension each row sums. For `day`, the key is the UTC date as YYYY-MM-DD. For `tier`, the key is the tier number, 0 for the first tier. */
-                by?: "group" | "operation" | "model" | "vendor" | "tier" | "status" | "day";
+                /** @description The dimension each row sums. For `day`, the key is the UTC date as YYYY-MM-DD. For `tier`, the key is the tier number, 0 for the first tier. For `run` and `experiment`, rows without one sum under an empty key. */
+                by?: "group" | "operation" | "model" | "vendor" | "tier" | "status" | "day" | "run" | "lane" | "experiment" | "source";
                 /** @description Split every row by UTC day and set its `day`. Not allowed with `by=day` (`invalid`). */
                 interval?: "day";
                 /** @description Only rows that started at or after this time. */
@@ -2916,6 +2930,12 @@ export interface operations {
                 until?: components["parameters"]["Until"];
                 group?: string;
                 operation?: string;
+                /** @description Only calls of this eval run or climb (`X-Bobr-Run`). */
+                run?: string;
+                /** @description Only rows from this source. */
+                source?: "gateway" | "ingest" | "import" | "playground" | "eval";
+                /** @description `true`: only calls with a run tag. `false`: only calls without one. Absent: every call. */
+                tagged?: boolean;
                 /** @description The keys kept, the costliest first; the rest is the others row. Not used with `by=day`. */
                 limit?: number;
             };
