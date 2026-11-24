@@ -194,6 +194,8 @@ var coreSchemas = map[string]any{
 	"CompareSide":       core.CompareSide{},
 
 	// adapters:
+	"Dialect": core.Dialect{}, "UnitRule": core.UnitRule{}, "Mapping": core.Mapping{}, "Sample": core.Sample{},
+	"VerdictRow": core.VerdictRow{},
 
 	// observability:
 
@@ -213,7 +215,7 @@ var coreEnums = map[string][]string{
 	"ErrorKind":     strs(mapKeys(core.DefaultActions)),
 	"Action":        strs([]core.Action{core.ActionRetry, core.ActionNextVendor, core.ActionNextTier, core.ActionStop}),
 	"Role":          strs([]core.Role{core.RoleSystem, core.RoleUser, core.RoleAssistant, core.RoleTool}),
-	"PartType":      strs([]core.PartType{core.PartText, core.PartImage, core.PartToolResult, core.PartThinking}),
+	"PartType":      strs([]core.PartType{core.PartText, core.PartImage, core.PartToolResult, core.PartThinking, core.PartDocument}),
 	"CostSource":    strs([]core.CostSource{core.CostVendorReported, core.CostPriceTable, core.CostEstimate, core.CostNone, core.CostSubscription}),
 	"Role4Key":      strs([]core.Role4Key{core.RoleCall, core.RoleRead, core.RoleChange, core.RoleAdmin}),
 

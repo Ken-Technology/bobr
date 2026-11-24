@@ -13,6 +13,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -657,8 +658,11 @@ func TestEveryFieldRoundTrips(t *testing.T) {
 			t.Fatalf("field %s is not set", v.Type().Field(i).Name)
 		}
 	}
+	// The usage fields the adapters contract added have no calls column yet; the task that stores them sets them in
+	// the row above and deletes this list, with usageNotStoredYet in internal/store/schema_test.go.
+	notStoredYet := []string{"AudioInputTokens", "ImageInputTokens", "AudioOutputTokens", "ImageOutputTokens", "UnitsCounted", "Facts"}
 	for i, u := 0, reflect.ValueOf(row.Usage); i < u.NumField(); i++ {
-		if u.Field(i).IsZero() {
+		if u.Field(i).IsZero() && !slices.Contains(notStoredYet, u.Type().Field(i).Name) {
 			t.Fatalf("field Usage.%s is not set", u.Type().Field(i).Name)
 		}
 	}
