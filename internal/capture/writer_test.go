@@ -7,6 +7,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/rand"
+	"encoding/json"
 	"errors"
 	"log/slog"
 	"runtime"
@@ -386,18 +387,93 @@ func TestWriterRefusesWithoutCopying(t *testing.T) {
 	close(st.hold)
 }
 
-func TestWriterFailedWriteLogsNoText(t *testing.T) {
+// notStoredLines returns the "captures not stored" lines of a JSON log, decoded.
+func notStoredLines(t *testing.T, logs string) []map[string]any {
+	t.Helper()
+	var out []map[string]any
+	for _, line := range strings.Split(strings.TrimSpace(logs), "\n") {
+		if !strings.Contains(line, "not stored") {
+			continue
+		}
+		var m map[string]any
+		if err := json.Unmarshal([]byte(line), &m); err != nil {
+			t.Fatalf("log line %q: %v", line, err)
+		}
+		if m["msg"] != "captures not stored" {
+			t.Fatalf("log line %s", line)
+		}
+		out = append(out, m)
+	}
+	return out
+}
+
+// TestWriterFailedWritesLogOnce: while the store fails, the failures within a minute give one warning with
+// their count and the last error, never a text. Close writes the line that was due.
+func TestWriterFailedWritesLogOnce(t *testing.T) {
 	st := &fakeStore{fail: errors.New("database is down")}
 	h := newHarness(t, st, nil, capture.Options{})
-	h.w.Capture(context.Background(), row(call1), []byte("ask-1"), []byte("answer-1"))
+	for i := 0; i < 50; i++ { // well within a second
+		if !h.w.Capture(context.Background(), row(core.NewID()), []byte("ask-1"), []byte("answer-1")) {
+			t.Fatalf("capture %d refused", i)
+		}
+	}
 	flush(t, h.w)
-	if s := h.w.Stats(); s.Failed != 1 || s.Written != 0 {
+	if s := h.w.Stats(); s.Failed != 50 || s.Written != 0 {
 		t.Fatalf("stats %+v", s)
 	}
+	if lines := notStoredLines(t, h.log.String()); len(lines) != 0 {
+		t.Fatalf("a line within the minute: %v", lines)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	if err := h.w.Close(ctx); err != nil {
+		t.Fatal(err)
+	}
 	logs := h.log.String()
-	if !strings.Contains(logs, "capture not stored") || !strings.Contains(logs, call1) ||
+	lines := notStoredLines(t, logs)
+	if len(lines) != 1 || lines[0]["count"] != float64(50) || lines[0]["error"] != "database is down" || lines[0]["level"] != "WARN" ||
 		strings.Contains(logs, "ask-1") || strings.Contains(logs, "answer-1") {
 		t.Fatalf("log:\n%s", logs)
+	}
+}
+
+// TestWriterFailedWritesLogEachPeriod: each line counts the failures since the one before.
+func TestWriterFailedWritesLogEachPeriod(t *testing.T) {
+	st := &fakeStore{fail: errors.New("database is down")}
+	h := newHarness(t, st, nil, capture.Options{})
+	capture.SetFailLogEvery(h.w, 500*time.Millisecond)
+	waitLines := func(n int) []map[string]any {
+		t.Helper()
+		deadline := time.Now().Add(5 * time.Second)
+		for {
+			lines := notStoredLines(t, h.log.String())
+			if len(lines) >= n || time.Now().After(deadline) {
+				return lines
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
+	}
+	for i := 0; i < 3; i++ {
+		h.w.Capture(context.Background(), row(core.NewID()), []byte("ask-1"), []byte("answer-1"))
+	}
+	flush(t, h.w)
+	if lines := waitLines(1); len(lines) != 1 || lines[0]["count"] != float64(3) {
+		t.Fatalf("first period: %v", lines)
+	}
+	for i := 0; i < 2; i++ {
+		h.w.Capture(context.Background(), row(core.NewID()), []byte("ask-2"), []byte("answer-2"))
+	}
+	flush(t, h.w)
+	if lines := waitLines(2); len(lines) != 2 || lines[1]["count"] != float64(2) {
+		t.Fatalf("second period: %v", lines)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	if err := h.w.Close(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if lines := notStoredLines(t, h.log.String()); len(lines) != 2 {
+		t.Fatalf("Close logged again: %v", lines)
 	}
 }
 
@@ -435,7 +511,7 @@ func TestWriterClose(t *testing.T) {
 	}
 	flush(t, h2.w) // everything accepted was given up on
 	// The server logs one line for a Close that ran out of time, not one per capture.
-	if logs := h2.log.String(); strings.Contains(logs, "capture not stored") {
+	if logs := h2.log.String(); strings.Contains(logs, "not stored") {
 		t.Fatalf("log:\n%s", logs)
 	}
 }

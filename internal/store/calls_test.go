@@ -175,6 +175,7 @@ func TestCallsNewColumnsRoundTrip(t *testing.T) {
 	full.TraceID, full.ParentSpanID, full.SessionID, full.Caller = "0af7651916cd43dd8448eb211c80319c", "b7ad6b7169203331", "sess-1", "ci"
 	full.Payer, full.TenantKeyID, full.Privacy, full.PrivacyMet, full.Picked = core.PayerTenant, "tk-1", "zdr", true, "small-2"
 	full.Usage.UnitKind, full.Dimensions, full.SchemaMode = "page", 256, "json_schema"
+	full.ThinkingCaller = core.ThinkingNone
 
 	zero := callRow(core.NewID(), 1, "support.reply", t0)
 	zero.CacheStatus, zero.Lane, zero.Payer = "", "", ""
@@ -193,6 +194,59 @@ func TestCallsNewColumnsRoundTrip(t *testing.T) {
 			t.Errorf("round trip:\ngot  %+v\nwant %+v", *got, w)
 		}
 	}
+}
+
+// TestCallsHasCaptureReadsStoredCapture: has_capture reads true only while the call's capture is stored and
+// has not expired, whatever the row was inserted with.
+func TestCallsHasCaptureReadsStoredCapture(t *testing.T) {
+	ctx := context.Background()
+	st := testdb.Store(t)
+	now := time.Now().UTC().Truncate(time.Microsecond)
+	hasCapture := func(name string, r core.CallRow, want bool) {
+		t.Helper()
+		got, err := st.GetCall(ctx, r.Project, r.ID)
+		if err != nil || got.HasCapture != want {
+			t.Fatalf("%s: get has_capture %v (%v), want %v", name, got != nil && got.HasCapture, err, want)
+		}
+		rows, _, err := st.ListCalls(ctx, r.Project, core.CallFilter{CallID: r.CallID})
+		for _, row := range rows {
+			if row.ID == r.ID && row.HasCapture == want {
+				return
+			}
+		}
+		t.Fatalf("%s: list %+v (%v), want has_capture %v", name, rows, err, want)
+	}
+	put := func(callID, project string, expires time.Time) {
+		t.Helper()
+		c := core.Capture{CallID: callID, Project: project, CreatedAt: now, ExpiresAt: expires}
+		if err := st.PutCapture(ctx, c, []byte("sealed request"), []byte("sealed response")); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	// The pipeline queued a capture and set the flag; the capture is not stored (yet, or ever).
+	queued := callRow(core.NewID(), 1, "support.reply", now)
+	queued.HasCapture = true
+	// An earlier attempt of the same call, which answered nothing, never has the capture.
+	failed := callRow(queued.CallID, 2, "support.reply", now)
+	failed.Status, failed.HasCapture = "error", false
+	expired := callRow(core.NewID(), 1, "support.reply", now)
+	expired.HasCapture = true
+	// A row of another project naming a call id whose capture belongs to this one.
+	other := callRow(queued.CallID, 1, "support.reply", now)
+	other.ID, other.Project, other.HasCapture = core.NewID(), "someone-else", true
+	if n, err := st.InsertCalls(ctx, []core.CallRow{queued, failed, expired, other}); err != nil || n != 4 {
+		t.Fatalf("insert: %d %v", n, err)
+	}
+	hasCapture("not stored", queued, false)
+
+	put(queued.CallID, ledgerProject, now.Add(24*time.Hour))
+	hasCapture("stored", queued, true)
+	hasCapture("attempt without capture", failed, false)
+	hasCapture("another project", other, false)
+
+	put(expired.CallID, ledgerProject, now.Add(-time.Minute))
+	hasCapture("expired", expired, false)
 }
 
 // A row whose dimensions overflow the integer column, or whose indexed text is past what a btree

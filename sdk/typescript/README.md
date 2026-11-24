@@ -54,7 +54,7 @@ const bobr = new Bobr({
 });
 ```
 
-With no cached config, or no key for that vendor, the call fails with `gateway_unreachable`. So does a call whose config bobr marked `no_direct_fallback` (a rule that must hold even while the gateway is down): it never goes to the vendor directly. A call that names a variant falls back only on that variant's own config. Only vendors with an OpenAI-compatible API (`openai` adapter) can be called directly for now. The direct call goes only to an https endpoint or one on this machine: the app's vendor key never travels over plain http. The config file holds no keys.
+With no cached config, or no key for that vendor, the call fails with `gateway_unreachable`. So does a call whose config bobr marked `no_direct_fallback` (a rule that must hold even while the gateway is down): it never goes to the vendor directly. A call that names a variant falls back only on that variant's own config. Only vendors with an OpenAI-compatible API (`openai` adapter) can be called directly for now. The direct call goes only to an https endpoint or one on this machine: the app's vendor key never travels over plain http. The config file holds no keys. On Unix the client ignores a config file that its group or other users may read, write or run: another local user could plant a `base_url` there that receives your vendor key. With a config file, the queue of ledger rows for direct calls is kept next to it in `<configPath>.queue`, written before a direct call returns and ignored on the same terms, so the rows survive a restart while the gateway is down. Give each process its own `configPath`: processes that share one overwrite each other's queue.
 
 ## Errors
 

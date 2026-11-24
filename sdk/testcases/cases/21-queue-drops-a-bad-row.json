@@ -4,6 +4,7 @@
   "steps": [
     {"sdk": {"op": "call", "operation": "support.reply", "messages": [{"role": "user", "content": "First"}]},
      "expect": {"ok": true, "via": "gateway"}},
+    {"sdk": {"op": "flush"}, "expect": {"ok": true, "pending": 0}},
     {"gateway": "stop"},
     {"sdk": {"op": "call", "operation": "support.reply", "unit": "uuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuu",
              "messages": [{"role": "user", "content": "A unit of 300 bytes"}]},

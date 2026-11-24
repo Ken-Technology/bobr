@@ -253,3 +253,44 @@ func TestStreamErrorTypes(t *testing.T) {
 		}
 	}
 }
+
+// TestMessageIDs: an answer in Anthropic's format always carries a msg_ id, plain and streamed. A vendor's own
+// msg_ id is kept; an OpenAI-format vendor's id, or a cache hit's chatcmpl-<call id>, becomes msg_<the rest>.
+func TestMessageIDs(t *testing.T) {
+	for _, c := range []struct{ id, want string }{
+		{"msg_01XFDUDYJgAACzvnptvVoYEL", "msg_01XFDUDYJgAACzvnptvVoYEL"},
+		{"chatcmpl-0190a5c4-8e2b-7c3d-9f00-123456789abc", "msg_0190a5c4-8e2b-7c3d-9f00-123456789abc"},
+		{"resp_abc", "msg_resp_abc"},
+	} {
+		out, err := anthropic.EncodeResponse(&core.Response{ID: c.id, FinishReason: "stop"}, "small-1")
+		if err != nil {
+			t.Fatal(err)
+		}
+		var msg struct {
+			ID string `json:"id"`
+		}
+		if err := json.Unmarshal(out, &msg); err != nil || msg.ID != c.want {
+			t.Errorf("EncodeResponse id %q: %s (%v), want %q", c.id, out, err, c.want)
+		}
+
+		// Streamed: the chunk's id, and the writer's own id when the chunk has none.
+		for _, chunkID := range []string{c.id, ""} {
+			rec := httptest.NewRecorder()
+			writerID := "msg_fallback"
+			if chunkID == "" {
+				writerID = c.id
+			}
+			s := anthropic.NewStreamWriter(rec, writerID, "small-1")
+			if err := s.Write(&core.Chunk{ID: chunkID, Content: []core.ContentPart{{Type: core.PartText, Text: "Hi"}}}); err != nil {
+				t.Fatal(err)
+			}
+			if err := s.End(nil); err != nil {
+				t.Fatal(err)
+			}
+			evs := inEvents(t, rec.Body.String())
+			if evs[0].name != "message_start" || inGet(evs[0].data, "message", "id") != c.want {
+				t.Errorf("stream with chunk id %q, writer id %q: message_start %v, want id %q", chunkID, writerID, evs[0].data, c.want)
+			}
+		}
+	}
+}

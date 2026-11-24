@@ -27,6 +27,9 @@ type StreamStart struct {
 	Trace  core.TraceContext // the call's trace context
 	Cache  core.CacheLookup  // the response cache's answer for the call
 	Budget *core.BudgetMark  // the committed attempt's budget mark; nil for none
+
+	ThinkingCaller   core.ThinkingLevel // as CallResult.ThinkingCaller
+	ThinkingRegistry core.ThinkingLevel // as CallResult.ThinkingRegistry
 }
 
 // StreamSink receives a streamed answer. It is format-neutral: the OpenAI route's sink writes OpenAI chunks,
@@ -40,7 +43,7 @@ type StreamSink interface {
 
 // streamResult is what one streamed attempt ended with.
 type streamResult struct {
-	Usage     core.Usage        // the last usage the vendor sent; zero when it sent none
+	Usage     core.Usage        // every usage the vendor sent, merged by mergeUsage; zero when it sent none
 	Err       *core.VendorError // nil when the stream ended well
 	Committed bool              // Begin ran
 	TTFT      time.Duration     // from the attempt's start to its first content
@@ -185,7 +188,7 @@ func (a *API) sendStream(ctx, call context.Context, ad core.Adapter, t core.Targ
 			finish = c.FinishReason
 		}
 		if c.Usage != nil {
-			usage = *c.Usage
+			mergeUsage(&usage, *c.Usage)
 		}
 		if !out.Committed {
 			if !chunkHasContent(c) {
@@ -257,6 +260,30 @@ func (a *API) sendStream(ctx, call context.Context, ad core.Adapter, t core.Targ
 		out.Response.ToolCalls = assembleToolCalls(calls)
 	}
 	return out
+}
+
+// mergeUsage folds one chunk's usage into a stream's: each count keeps the higher of the two, so a vendor that
+// reports the input early (Anthropic at message_start) and the totals at the end counts each token once, and a
+// stream that ends early keeps what was reported. The vendor's cost, its usage object and the unit kind are the
+// last ones sent.
+func mergeUsage(u *core.Usage, c core.Usage) {
+	u.InputTokens = max(u.InputTokens, c.InputTokens)
+	u.CacheReadTokens = max(u.CacheReadTokens, c.CacheReadTokens)
+	u.CacheWriteTokens = max(u.CacheWriteTokens, c.CacheWriteTokens)
+	u.CacheWriteLongTokens = max(u.CacheWriteLongTokens, c.CacheWriteLongTokens)
+	u.ReasoningTokens = max(u.ReasoningTokens, c.ReasoningTokens)
+	u.OutputTokens = max(u.OutputTokens, c.OutputTokens)
+	u.Units = max(u.Units, c.Units)
+	if c.VendorCostUSD != nil {
+		cost := *c.VendorCostUSD
+		u.VendorCostUSD = &cost
+	}
+	if len(c.Raw) > 0 {
+		u.Raw = c.Raw
+	}
+	if c.UnitKind != "" {
+		u.UnitKind = c.UnitKind
+	}
 }
 
 // replayStream sends a stored answer to sink as a stream: Begin, one chunk with its content and its tool
