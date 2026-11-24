@@ -5,6 +5,7 @@ package store
 
 import (
 	"context"
+	"time"
 
 	"github.com/Ken-Technology/bobr/internal/core"
 )
@@ -37,5 +38,9 @@ func (s *PG) ResetCapacity(ctx context.Context, project string, r core.CapacityR
 }
 
 func (s *PG) ListCapacity(ctx context.Context, project, vendor, vendorModel string) ([]core.VendorCapacity, error) {
+	return nil, ErrNotBuilt
+}
+
+func (s *PG) CapacityUsage(ctx context.Context, project string, since time.Time) ([]core.CapacityUsage, error) {
 	return nil, ErrNotBuilt
 }

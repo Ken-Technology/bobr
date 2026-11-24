@@ -97,6 +97,9 @@ type BudgetStore interface {
 	ResetCapacity(ctx context.Context, project string, r CapacityReset, a Audit, dryRun bool) (*Change, error)
 	// ListCapacity returns the project's saved capacity, of one vendor and vendor model when set.
 	ListCapacity(ctx context.Context, project, vendor, vendorModel string) ([]VendorCapacity, error)
+	// CapacityUsage counts the project's ledger rows started at or after since, per vendor and vendor
+	// model: every try, and the tries that failed with error kind rate_limit.
+	CapacityUsage(ctx context.Context, project string, since time.Time) ([]CapacityUsage, error)
 
 	// budgets 12: billing holds
 

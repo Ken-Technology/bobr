@@ -67,6 +67,14 @@ type CapacityMember struct {
 	SavedAt            *time.Time `json:"saved_at,omitempty"`
 }
 
+// CapacityUsage is what the ledger says about one vendor and vendor model of a project since a time:
+// the tries sent there, and how many failed with error kind rate_limit. listCapacity reads it for a
+// member's share_last_hour and rate_limits_last_hour.
+type CapacityUsage struct {
+	Vendor, VendorModel string
+	Tries, RateLimits   int
+}
+
 // CapacityList is the answer of listCapacity.
 type CapacityList struct {
 	Members []CapacityMember `json:"members"`
