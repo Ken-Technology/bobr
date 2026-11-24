@@ -4,7 +4,7 @@ The `bobr` CLI is built for people and for coding agents. An agent reads stdout 
 
 1. **`--json` gives exactly one JSON value on stdout, whatever happens:** success, an error answer, a usage error, a bad config, a server that cannot be reached. The only exception is `--help`, which prints help text: use `bobr schema` for every command as JSON.
 2. **Every write has a dry run.** A command that changes config takes `--reason`, `--on-behalf-of` and `--dry-run`.
-3. **No prompts.** `bobr` never asks a question, in a terminal or out of one. It reads standard input only for an argument given as `-`, today `bobr vendor key set <vendor> --value -`, `bobr secret set <name> --value -`, `bobr apply -` and `bobr ledger import -`.
+3. **No prompts.** `bobr` never asks a question, in a terminal or out of one. It reads standard input only for an argument given as `-`; the help of each such argument says so.
 4. **The exit code says what to do next:** fix the command, fix the config, retry, or stop.
 
 ## Exit codes
@@ -141,7 +141,7 @@ BOBR_URL=http://127.0.0.1:8080 bobr group add support --curl
 curl -sS -X PUT 'http://127.0.0.1:8080/admin/v1/objects/group/support' -H "Authorization: Bearer $BOBR_KEY" -H 'X-Bobr-Reason: bobr group add support' -H 'Content-Type: application/json' --data-binary '{"expected_version":0,"spec":{}}'
 ```
 
-Under `--json` it prints `{"curl": "<line>"}`. A command that takes a secret from standard input (today `vendor key set` and `secret set`) refuses `--curl` as a usage error, since the line would hold the secret. `bobr apply - --curl` holds no secret: it reads the file from standard input and puts it in the line.
+Under `--json` it prints `{"curl": "<line>"}`. A command that takes a secret from standard input (its help says to prefer `-`) refuses `--curl` as a usage error, since the line would hold the secret. `bobr apply - --curl` holds no secret: it reads the file from standard input and puts it in the line.
 
 ## `bobr schema`
 
