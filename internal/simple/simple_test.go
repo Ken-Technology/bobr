@@ -74,7 +74,7 @@ func TestRouter(t *testing.T) {
 	}
 	want := core.Target{Project: "demo", Model: "small-1", Vendor: "fake-a", Adapter: "openai", BaseURL: "http://a/v1",
 		KeyHeader: "api-key", Headers: map[string]string{"X-Team": "blue"}, MaxTokensField: "max_completion_tokens",
-		VendorModel: "small-1", Route: core.RouteVendor{Vendor: "fake-a"}}
+		VendorModel: "small-1", Route: core.RouteVendor{Vendor: "fake-a"}, VendorSpec: snap.Vendors["fake-a"]}
 	if len(sent) != 1 || !reflect.DeepEqual(sent[0], want) || len(reported) != 1 {
 		t.Fatalf("sent %+v, reported %d", sent, len(reported))
 	}

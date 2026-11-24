@@ -159,6 +159,8 @@ func Wire(cfg config.Config, st core.Store, log *slog.Logger, version string) (a
 	// catalog: the model catalog.
 
 	// adapters: the vendor adapters beyond openai and anthropic.
+	p.MediaMaxBytes, p.SpeechMaxBytes, p.MediaFetchOff = cfg.MediaMaxBytes, cfg.SpeechMaxBytes, cfg.MediaFetchOff
+	p.MediaClient = outbound.NewClient(true) // caller URLs: private ranges refused, whatever BOBR_OUTBOUND_PRIVATE says
 
 	// observability: the spans and the analytics feed.
 	otelCaptures, _ := p.Capturer.(otel.CaptureReader)
@@ -182,7 +184,7 @@ func Wire(cfg config.Config, st core.Store, log *slog.Logger, version string) (a
 	// Hooks. Each is its no-op until a workstream builds it: the workstream that builds a hook changes
 	// that one line to its part.
 
-	p.Prompts = simple.Prompts{}
+	p.Prompts = prompts.Filler{}
 
 	p.Cache = simple.Cache{}
 

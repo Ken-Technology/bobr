@@ -1,0 +1,146 @@
+---
+test: none
+---
+
+# Prompts
+
+Prompts live in bobr and change in bobr: in the app, with `bobr prompt set`, or through an agent on the MCP server. A change takes effect on the next call, with no pull request and no deploy. Every change writes an audit row and can be reverted. A git copy of the prompt files is an optional export, described in [Prompts in git](prompts-git.md); bobr never reads prompts back from it.
+
+## What a prompt is
+
+A prompt is two registry objects with the same name:
+
+- A `prompt` object. Each write is a new version: 1, 2, 3 and so on. A version is never changed once written.
+- A `prompt_labels` object, which says which version each label names: `{"labels": {"production": 3, "staging": 4}}`.
+
+`production` is the label an empty label means. `latest` is not stored: it always names the newest version. A label is 1 to 64 characters of `a-z`, `0-9`, `_` and `-`, and is never `latest` or `v` followed by digits.
+
+A prompt's name is one or more segments joined by `/`, such as `support/reply-system`, at most 256 bytes. Each segment starts with `a-z` or `0-9` and holds `a-z`, `0-9`, `.`, `_` and `-`. In a URL the `/` is written `%2F`:
+
+```sh
+curl -X PUT "$BOBR_URL/admin/v1/objects/prompt/support%2Freply-system" \
+  -H "Authorization: Bearer $BOBR_KEY" -H "X-Bobr-Reason: first version" \
+  -d '{"spec":{"type":"text","text":"You answer for {{product}}. The customer is {{customer_name}}.\n"}}'
+```
+
+A prompt is `text` (one template, sent as the system text) or `chat` (a list of messages).
+
+A version may declare its variables:
+
+```json
+{"type": "text", "text": "Plan {{plan}} for {{customer_name}}.",
+ "variables": [{"name": "customer_name"}, {"name": "plan", "required": false, "default": "free"}]}
+```
+
+With no list, every variable the template uses is required. A required variable takes no default.
+
+## The template language
+
+1. A template is read once, left to right. `{{ name }}` is a variable: one or more of `A-Z`, `a-z`, `0-9` and `_`, with optional spaces inside the braces.
+2. Anything else is plain text, an unclosed `{{` included. There is no logic and no escape syntax.
+3. A variable takes the caller's value, else its default. A missing required variable refuses the call, and the refusal names every missing one. A missing optional variable with no default is empty.
+4. A value is inserted as it is and never read again. A customer named `{{product}}` stays `{{product}}` in the text the model sees.
+5. Values are strings. A number or a boolean is written as JSON writes it: `3`, `1.5`, `true`, `1e+21`, `1e-7`, and `-0` as `0`. An object, an array or null is refused.
+6. Templates are stored with `\n` line endings, and byte for byte otherwise. A `\r\n` in a write becomes `\n`.
+
+So with `customer_name` set to `{{product}}` and `product` set to `Widget`:
+
+```text
+You answer for {{product}}. The customer is {{customer_name}}.
+```
+
+becomes:
+
+```text
+You answer for Widget. The customer is {{product}}.
+```
+
+## Binding a prompt to an operation
+
+A settings block binds a prompt with `prompt`: by label, or pinned to one version.
+
+```json
+{"prompt": {"name": "support/reply-system", "label": "production"}}
+{"prompt": {"name": "support/reply-system", "version": 3}}
+```
+
+A binding by label follows the label: move `production` to version 4 and the next call sends version 4. A pinned version stays put. A binding may sit at every level of the settings: the project defaults, a group, an operation, a variant or an override. The narrowest wins, as with every other setting.
+
+```sh
+curl -X PATCH "$BOBR_URL/admin/v1/objects/operation/support.reply" \
+  -H "Authorization: Bearer $BOBR_KEY" -H "X-Bobr-Reason: use the reply prompt" \
+  -d '{"patch":{"settings":{"prompt":{"name":"support/reply-system","label":"production"}}}}'
+```
+
+Only chat calls use a prompt. A call of another type, such as an embedding, ignores a binding it inherits.
+
+`GET /admin/v1/resolve?operation=support.reply` (or `bobr resolve --op support.reply`) shows the exact prompt version a call would get, and its config hash changes when the version does.
+
+## How the prompt goes into the call
+
+The gateway fills the bound prompt into every call, before the response cache and before any vendor attempt. A text prompt becomes the first system part; the caller's own system text, if any, follows it. The caller's messages follow as they are.
+
+## Sending variables
+
+Each call route takes the variables in its own place.
+
+**The native route** (`POST /v1/calls`): the top-level `variables`, which takes strings, numbers and booleans.
+
+```json
+{"operation": "support.reply",
+ "variables": {"customer_name": "Ana", "product": "Widget"},
+ "request": {"messages": [{"role": "user", "content": [{"type": "text", "text": "Where is my order?"}]}]}}
+```
+
+`request.variables` works too, for strings only. Use the top-level field for numbers and booleans. Setting both is refused with 400.
+
+**The OpenAI and Anthropic routes** (`POST /v1/chat/completions`, `POST /v1/messages`): a `bobr_variables` field in the body. With the OpenAI Python client, that is `extra_body`:
+
+```python
+from openai import OpenAI
+
+client = OpenAI(base_url="http://localhost:8080/v1", api_key="<your bobr key>")
+reply = client.chat.completions.create(
+    model="small-1",
+    messages=[{"role": "user", "content": "Where is my order?"}],
+    extra_headers={"X-Bobr-Operation": "support.reply"},
+    extra_body={"bobr_variables": {"customer_name": "Ana", "product": "Widget"}},
+)
+```
+
+bobr always takes `bobr_variables` out of the body, so a vendor never receives it, whether or not the operation binds a prompt.
+
+## Refusals
+
+bobr never sends a prompt with a blank where a value should be. These calls are refused before any vendor attempt, in the route's own error format:
+
+| What | Status and code | Message |
+| -- | -- | -- |
+| A required variable is missing | 400 `invalid` | `support/reply-system v3 needs variable plan`, or `needs variables a, b` for more |
+| A value is an object, an array or null | 400 `invalid` | names the prompt, the version and the bad variables, never a value |
+| Variables are sent twice | 400 `invalid` | `variables` and `request.variables`, or `variables` and `bobr_variables` |
+| The bound prompt cannot be served | 404 `not_found` | `operation support.reply binds prompt support/reply-system@production, which this server cannot serve: ...` |
+
+A prompt cannot be served when it, its label or its version does not exist, or when it failed to load. Each refusal writes one ledger row with status `refused`. Once bobr knows the prompt, the row carries its name and version, so the refusals of each version can be counted.
+
+## Prompts an app renders itself
+
+An app may fetch a prompt, render it itself and send the finished text. To get the same cost per version, it sends the version it used in `X-Bobr-Prompt`:
+
+```text
+X-Bobr-Prompt: support/reply-system@3
+```
+
+When the operation binds no prompt, bobr holds that prompt, and 3 is at most its newest version, every row of the call carries that name and version. Otherwise the header is ignored. It never refuses a call.
+
+## Trial runs
+
+The playground and the eval runner can run a call with a prompt the operation does not bind: a saved version, or a draft that is not saved yet. The draft is checked and expanded exactly as a saved version is, and its rows carry version 0.
+
+## Security and privacy
+
+- Prompt text is configuration. Every key with role `read` can read it, and an export writes it out. Never put a secret in a prompt; pass it as a variable if a call needs it.
+- Variable values are never logged, and are never an attribute of a span bobr exports. Logs and refusals name variables, never their values.
+- Values are kept only where the call's text is kept: its capture, and an agent trace that holds the call, under the same privacy and retention rules.
+- A sensitive call stores no variable values: it has no capture, and its rows carry only the prompt's name and version.
+- bobr adds no prompt-cache markers when it fills a prompt.

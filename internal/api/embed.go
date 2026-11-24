@@ -58,6 +58,24 @@ func (a *API) embeddings(w http.ResponseWriter, r *http.Request) {
 		}
 		return resp.Usage, err
 	}
+	// adapters: the capture holds the inputs, which are text, and of the answer only the vectors' count and
+	// dimension, never a number of a vector.
+	in.Capture = func() (request, response []byte) {
+		request, _ = json.Marshal(struct {
+			Model      string   `json:"model"`
+			Input      []string `json:"input"`
+			Dimensions int      `json:"dimensions,omitempty"`
+		}{model, req.Input, req.Dimensions})
+		var count, dimensions int
+		if out != nil && len(out.Vectors) > 0 {
+			count, dimensions = len(out.Vectors), len(out.Vectors[0])
+		}
+		response, _ = json.Marshal(struct {
+			Count      int `json:"count"`
+			Dimensions int `json:"dimensions"`
+		}{count, dimensions})
+		return request, response
+	}
 	res := a.Call(r.Context(), in)
 	setCallHeaders(w, res)
 	if res.Err != nil {
