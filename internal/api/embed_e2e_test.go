@@ -10,6 +10,8 @@ import (
 	"encoding/json"
 	"math"
 	"net/http"
+	"slices"
+	"strings"
 	"testing"
 
 	"github.com/Ken-Technology/bobr/internal/api"
@@ -470,5 +472,131 @@ func TestEmbeddingUnsupportedAdapterEndToEnd(t *testing.T) {
 		if len(rows) != 1 || rows[0].Status != "error" || rows[0].ErrorKind != core.ErrBadRequest {
 			t.Fatalf("%s: attempts = %+v", c.path, rows)
 		}
+	}
+}
+
+// TestCohereRerankEndToEnd: POST /v2/rerank reads the body as /v1/rerank does, ignores Cohere's other fields,
+// and answers in Cohere's v2 shape with the call id as id. Errors use the admin format.
+func TestCohereRerankEndToEnd(t *testing.T) {
+	srv, _ := embedRerankSetup(t)
+	body := `{"model":"rank-1","query":"where is my order","documents":["aa","a","aaa"],"top_n":2,"max_tokens_per_doc":512}`
+	resp, raw := srv.Do(t, "POST", "/v2/rerank", body, core.HeaderOperation, "docs.rank")
+	callID := resp.Header.Get(core.HeaderCallID)
+	if resp.StatusCode != http.StatusOK || callID == "" || resp.Header.Get(core.HeaderVendor) != "fake-a" ||
+		resp.Header.Get(core.HeaderModel) != "rank-1" || resp.Header.Get(core.HeaderCost) != "0.002" {
+		t.Fatalf("status %d headers %v: %s", resp.StatusCode, resp.Header, raw)
+	}
+	want := `{"id":"` + callID + `","results":[{"index":2,"relevance_score":0.003},{"index":0,"relevance_score":0.002}],` +
+		`"meta":{"billed_units":{"search_units":1}}}`
+	if !sameJSON(t, decode(t, raw), want) {
+		t.Fatalf("answer %s, want %s", raw, want)
+	}
+	rows := embedAttempts(t, srv, callID)
+	if len(rows) != 1 || rows[0].Status != "ok" || rows[0].Type != core.TypeRerank || rows[0].Operation != "docs.rank" {
+		t.Fatalf("attempts = %+v", rows)
+	}
+
+	// The same body on /v1/rerank still answers bobr's own shape.
+	resp, raw = srv.Do(t, "POST", "/v1/rerank", body, core.HeaderOperation, "docs.rank")
+	var out embedRerankAnswer
+	if resp.StatusCode != http.StatusOK || json.Unmarshal(raw, &out) != nil || len(out.Results) != 2 ||
+		out.Results[0] != (core.RerankResult{Index: 2, Score: 0.003}) || out.Usage["units"] != float64(1) {
+		t.Fatalf("/v1/rerank: status %d: %s", resp.StatusCode, raw)
+	}
+
+	// A body with no query answers 400 invalid in the admin format, and leaves a refused rerank row.
+	resp, raw = srv.Do(t, "POST", "/v2/rerank", `{"documents":["a"],"return_documents":true}`, core.HeaderOperation, "docs.rank")
+	wantError(t, resp, raw, http.StatusBadRequest, "invalid", "query must be a non-empty string")
+	if rows := embedAttempts(t, srv, resp.Header.Get(core.HeaderCallID)); len(rows) != 1 || rows[0].Status != "refused" ||
+		rows[0].Type != core.TypeRerank {
+		t.Fatalf("refused attempts = %+v", rows)
+	}
+
+	// Without a key it answers 401.
+	resp, raw = srv.Do(t, "POST", "/v2/rerank", body, core.HeaderOperation, "docs.rank", "Authorization", "")
+	wantError(t, resp, raw, http.StatusUnauthorized, "unauthorized", "missing API key")
+}
+
+// rerankNoUnits is an adapter whose rerank answer reports no search units.
+type rerankNoUnits struct{ core.Adapter }
+
+func (rerankNoUnits) Rerank(context.Context, core.Target, *core.RerankRequest) (*core.RerankResponse, error) {
+	return &core.RerankResponse{Results: []core.RerankResult{{Index: 0, Score: 0.5}}}, nil
+}
+
+// TestCohereRerankNoUnits: an answer with no search units has an empty meta.
+func TestCohereRerankNoUnits(t *testing.T) {
+	srv := servertest.Start(t, func(p *api.Parts) { p.Adapters["anthropic"] = rerankNoUnits{} })
+	srv.RegisterSlice(t, fakevendor.Start(t), nil)
+	srv.MustCLI(t, "model", "add", "rank-2", "--tier", "fake-b", "--type", "rerank")
+	srv.MustCLI(t, "op", "add", "docs.rank2", "--group", "support", "--type", "rerank", "--model", "rank-2")
+	resp, raw := srv.Do(t, "POST", "/v2/rerank", `{"query":"q","documents":["a"]}`, core.HeaderOperation, "docs.rank2")
+	want := `{"id":"` + resp.Header.Get(core.HeaderCallID) + `","results":[{"index":0,"relevance_score":0.5}],"meta":{}}`
+	if resp.StatusCode != http.StatusOK || !sameJSON(t, decode(t, raw), want) {
+		t.Fatalf("status %d: %s, want %s", resp.StatusCode, raw, want)
+	}
+}
+
+// TestEmbeddingDimensionsFailOver: a vendor whose vectors are not of the dimensions asked for fails its attempt
+// as bad_output, and the call moves to the next vendor.
+func TestEmbeddingDimensionsFailOver(t *testing.T) {
+	srv, fakeA := embedSetup(t)
+	fakeC := fakevendor.Start(t)
+	srv.MustCLI(t, "vendor", "add", "fake-c", "--adapter", "openai", "--base-url", fakeC.URL+"/v1")
+	srv.MustCLI(t, "vendor", "key", "set", "fake-c", "--value", "sk-fake-c")
+	fakeC.Key = "sk-fake-c"
+	put(t, srv, "model", "embed-2", `{"types":["embedding"],"price":{"input":0.1},
+		"route":[{"vendors":[{"vendor":"fake-a","vendor_model":"embed-2"}]},{"vendors":[{"vendor":"fake-c","vendor_model":"embed-2"}]}]}`)
+	srv.MustCLI(t, "op", "add", "docs.embed2", "--group", "support", "--type", "embedding", "--model", "embed-2")
+	fakeA.Script(fakevendor.Reply{Body: `{"object":"list","data":[{"object":"embedding","index":0,"embedding":[0.1,0.2,0.3]}],` +
+		`"model":"embed-2","usage":{"prompt_tokens":3,"total_tokens":3}}`})
+
+	resp, body := srv.Do(t, "POST", "/v1/embeddings", `{"input":"a text","dimensions":2}`, core.HeaderOperation, "docs.embed2")
+	var out struct {
+		Data []struct {
+			Embedding []float32 `json:"embedding"`
+		} `json:"data"`
+	}
+	if resp.StatusCode != http.StatusOK || json.Unmarshal(body, &out) != nil || len(out.Data) != 1 || len(out.Data[0].Embedding) != 2 ||
+		resp.Header.Get(core.HeaderVendor) != "fake-c" || resp.Header.Get(core.HeaderFellBack) != "true" {
+		t.Fatalf("status %d headers %v: %s", resp.StatusCode, resp.Header, body)
+	}
+	rows := embedAttempts(t, srv, resp.Header.Get(core.HeaderCallID))
+	slices.SortFunc(rows, func(x, y core.CallRow) int { return x.Attempt - y.Attempt })
+	if len(rows) != 2 {
+		t.Fatalf("attempts = %+v", rows)
+	}
+	if r := rows[0]; r.Vendor != "fake-a" || r.Status != "error" || r.ErrorKind != core.ErrBadOutput ||
+		r.ErrorMessage != "bobr: vendor fake-a returned vectors of 3 numbers, asked for 2" || r.Usage.InputTokens != 3 {
+		t.Fatalf("attempt 1 = %+v", r)
+	}
+	if r := rows[1]; r.Vendor != "fake-c" || r.Status != "ok" {
+		t.Fatalf("attempt 2 = %+v", r)
+	}
+}
+
+// TestEmbeddingVectorsOfDifferentLengths: vectors of different lengths fail the attempt as bad_output, with no
+// dimensions asked for.
+func TestEmbeddingVectorsOfDifferentLengths(t *testing.T) {
+	srv, fakeA := embedSetup(t)
+	fakeA.Script(fakevendor.Reply{Body: `{"object":"list","data":[{"object":"embedding","index":0,"embedding":[0.1,0.2,0.3]},` +
+		`{"object":"embedding","index":1,"embedding":[0.1,0.2,0.3,0.4]}],"usage":{"prompt_tokens":7,"total_tokens":7}}`})
+	resp, body := srv.Do(t, "POST", "/v1/embeddings", `{"model":"embed-1","input":["first text","second text"]}`,
+		core.HeaderOperation, "docs.embed")
+	var e struct {
+		Error struct {
+			Message string `json:"message"`
+			Code    string `json:"code"`
+		} `json:"error"`
+	}
+	const msg = "bobr: vendor fake-a returned vectors of different lengths"
+	if resp.StatusCode != http.StatusBadGateway || json.Unmarshal(body, &e) != nil || e.Error.Code != "bad_output" ||
+		!strings.HasSuffix(e.Error.Message, msg) {
+		t.Fatalf("status %d: %s", resp.StatusCode, body)
+	}
+	rows := embedAttempts(t, srv, resp.Header.Get(core.HeaderCallID))
+	if len(rows) != 1 || rows[0].Vendor != "fake-a" || rows[0].Status != "error" || rows[0].ErrorKind != core.ErrBadOutput ||
+		rows[0].ErrorMessage != msg {
+		t.Fatalf("attempts = %+v", rows)
 	}
 }

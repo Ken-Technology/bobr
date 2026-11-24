@@ -52,6 +52,7 @@ var routes = []struct{ method, path, role string }{
 	{"POST", "/v1/chat/completions", "call"},
 	{"POST", "/v1/embeddings", "call"},
 	{"POST", "/v1/rerank", "call"},
+	{"POST", "/v2/rerank", "call"},
 	{"GET", "/v1/models", "call"},
 	{"POST", "/v1/messages", "call"},
 	{"POST", "/v1/calls", "call"},

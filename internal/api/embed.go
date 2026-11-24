@@ -12,6 +12,7 @@ import (
 	"errors"
 	"math"
 	"net/http"
+	"strconv"
 
 	"github.com/Ken-Technology/bobr/internal/core"
 )
@@ -50,6 +51,9 @@ func (a *API) embeddings(w http.ResponseWriter, r *http.Request) {
 			return core.Usage{}, err
 		}
 		if err == nil {
+			if msg := embedShape(resp.Vectors, req.Dimensions); msg != "" {
+				return resp.Usage, &core.VendorError{Kind: core.ErrBadOutput, Message: "bobr: vendor " + t.Vendor + " " + msg}
+			}
 			out = resp
 		}
 		return resp.Usage, err
@@ -82,6 +86,25 @@ func (a *API) embeddings(w http.ResponseWriter, r *http.Request) {
 		Model  string  `json:"model"`
 		Usage  usage   `json:"usage"`
 	}{"list", data, res.Resolved.ModelName, usage{out.Usage.InputTokens, out.Usage.InputTokens}})
+}
+
+// embedShape returns what is wrong with an embeddings answer's vectors, or "": "returned vectors of different
+// lengths" when two differ, "returned vectors of <n> numbers, asked for <d>" when d is above 0 and the length is
+// not d. A vendor that ignores dimensions would hand the caller vectors its index cannot hold.
+func embedShape(vectors [][]float32, d int) string {
+	if len(vectors) == 0 {
+		return ""
+	}
+	n := len(vectors[0])
+	for _, v := range vectors[1:] {
+		if len(v) != n {
+			return "returned vectors of different lengths"
+		}
+	}
+	if d > 0 && n != d {
+		return "returned vectors of " + strconv.Itoa(n) + " numbers, asked for " + strconv.Itoa(d)
+	}
+	return ""
 }
 
 // embedRequest reads an OpenAI embeddings body: the request, the model it names, and whether the caller asked

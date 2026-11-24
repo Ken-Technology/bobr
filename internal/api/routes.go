@@ -83,6 +83,8 @@ func (a *API) Routes() []Route {
 
 		{"POST /v1/rerank", core.RoleCall, FormatAdmin, a.rerank},
 
+		{"POST /v2/rerank", core.RoleCall, FormatAdmin, a.cohereRerank},
+
 		{"GET /v1/models", core.RoleCall, FormatOpenAI, a.listModels},
 
 		{"POST /v1/messages", core.RoleCall, FormatAnthropic, a.messages},

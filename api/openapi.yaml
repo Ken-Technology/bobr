@@ -1293,6 +1293,89 @@ paths:
         "508":
           $ref: "#/components/responses/CallError"
 
+  /v2/rerank:
+    post:
+      operationId: cohereRerank
+      tags: [gateway]
+      summary: Rerank documents, answered in Cohere's v2 format
+      x-bobr-role: call
+      description: |
+        The body is read as `/v1/rerank` reads it; other fields, such as
+        `max_tokens_per_doc`, are ignored. `id` is the call id.
+        `meta.billed_units.search_units` is set when the vendor reported search
+        units. Errors use bobr's admin format.
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/OperationHeader"
+        - $ref: "#/components/parameters/TenantHeader"
+        - $ref: "#/components/parameters/EntityHeader"
+        - $ref: "#/components/parameters/UnitHeader"
+        - $ref: "#/components/parameters/RunHeader"
+        - $ref: "#/components/parameters/VariantHeader"
+        - $ref: "#/components/parameters/PromptHeader"
+        - $ref: "#/components/parameters/CacheControlHeader"
+        - $ref: "#/components/parameters/TraceParentHeader"
+        - $ref: "#/components/parameters/TraceStateHeader"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RerankCallRequest"
+      responses:
+        "200":
+          description: The results, most relevant first, in Cohere's v2 shape.
+          headers:
+            X-Bobr-Call-Id:
+              $ref: "#/components/headers/CallId"
+            X-Bobr-Vendor:
+              $ref: "#/components/headers/Vendor"
+            X-Bobr-Model:
+              $ref: "#/components/headers/Model"
+            X-Bobr-Variant:
+              $ref: "#/components/headers/Variant"
+            X-Bobr-Cost:
+              $ref: "#/components/headers/Cost"
+            X-Bobr-Fell-Back:
+              $ref: "#/components/headers/FellBack"
+            X-Bobr-Cache-Age:
+              $ref: "#/components/headers/CacheAge"
+            X-Bobr-Cache-Reason:
+              $ref: "#/components/headers/CacheReason"
+            X-Bobr-Budget:
+              $ref: "#/components/headers/Budget"
+            X-Bobr-Trace-Id:
+              $ref: "#/components/headers/TraceId"
+            X-Bobr-Overhead-Ms:
+              $ref: "#/components/headers/OverheadMs"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CohereRerankResponse"
+        "400":
+          $ref: "#/components/responses/CallError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/CallError"
+        "413":
+          $ref: "#/components/responses/CallError"
+        "429":
+          $ref: "#/components/responses/VendorFailed"
+        "499":
+          $ref: "#/components/responses/CallError"
+        "502":
+          $ref: "#/components/responses/VendorFailed"
+        "503":
+          $ref: "#/components/responses/CallError"
+        "504":
+          $ref: "#/components/responses/VendorFailed"
+        "508":
+          $ref: "#/components/responses/CallError"
+
   /v1/models:
     get:
       operationId: listModels
@@ -3607,6 +3690,35 @@ components:
         top_n:
           type: integer
           minimum: 0
+    CohereRerankResponse:
+      type: object
+      description: The answer of POST /v2/rerank, in Cohere's v2 rerank shape.
+      required: [id, results, meta]
+      properties:
+        id:
+          type: string
+          format: uuid
+          description: The call id.
+        results:
+          type: array
+          items:
+            type: object
+            required: [index, relevance_score]
+            properties:
+              index:
+                type: integer
+                description: The position of the document in the request.
+              relevance_score:
+                type: number
+        meta:
+          type: object
+          properties:
+            billed_units:
+              type: object
+              description: Set when the vendor reported search units.
+              properties:
+                search_units:
+                  type: number
     LedgerCallsRequest:
       type: object
       required: [calls]
