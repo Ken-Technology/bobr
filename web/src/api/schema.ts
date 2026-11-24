@@ -769,6 +769,18 @@ export interface paths {
          * @description Takes one JSON-RPC 2.0 message per request. The route itself needs the
          *     `call` role; each tool then needs the role of the route it maps to, so
          *     the key's role decides which tools it can call.
+         *
+         *     bobr speaks the MCP revision 2026-07-28 (each request carries its
+         *     version in `params._meta`, and the `MCP-Protocol-Version`, `Mcp-Method`
+         *     and `Mcp-Name` headers mirror the body) and, for older clients, the
+         *     `initialize` handshake of 2025-11-25 and 2025-06-18. It keeps no
+         *     session: it sends no `Mcp-Session-Id` and ignores one it receives.
+         *     Every answer is a single JSON object, never an event stream. A request
+         *     with an `Origin` header whose host is not the request's `Host` answers
+         *     403, against DNS rebinding; a coding agent sends no `Origin`.
+         *
+         *     Every other method on `/mcp` (`GET`, `DELETE`, ...) answers 405 with
+         *     `Allow: POST`, with no key check.
          */
         post: operations["mcp"];
         delete?: never;
@@ -3215,24 +3227,53 @@ export interface operations {
             };
         };
         responses: {
-            /** @description The JSON-RPC response, as JSON or as a `text/event-stream`. */
+            /**
+             * @description The JSON-RPC response. A tool call whose admin request failed is a
+             *     result with `isError: true`, not a JSON-RPC error. A 2025-era
+             *     request gets 200 for every JSON-RPC error but `-32700` and `-32600`.
+             */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
                     "application/json": components["schemas"]["JSONRPCMessage"];
-                    "text/event-stream": string;
                 };
             };
-            /** @description Accepted a notification or a response; no body. */
+            /** @description Accepted a notification, which gets no answer; no body. */
             202: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content?: never;
             };
+            /**
+             * @description A JSON-RPC error: `-32700` (not JSON), `-32600` (not a valid
+             *     request, a batch, or an unsupported `MCP-Protocol-Version`),
+             *     `-32602` (bad params, a missing `_meta` field, an unknown tool),
+             *     `-32020` (a header differs from the body) or `-32022` (an
+             *     unsupported protocol version, with `data.supported`). Or, in the
+             *     admin error format, code `invalid`: the body is larger than 16 MiB.
+             */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JSONRPCMessage"] | components["schemas"]["Error"];
+                };
+            };
             401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            /** @description A JSON-RPC `-32601` error, a method this revision does not have. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JSONRPCMessage"];
+                };
+            };
         };
     };
     changeWebhook: {
