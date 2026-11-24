@@ -10,6 +10,7 @@ import (
 	"net/http"
 
 	"github.com/Ken-Technology/bobr/internal/core"
+	"github.com/Ken-Technology/bobr/internal/registry"
 	"github.com/Ken-Technology/bobr/internal/server/servertest"
 )
 
@@ -44,7 +45,8 @@ func ResolveStandIn(srv *servertest.Server) http.HandlerFunc {
 		snap, err := srv.Parts.Registry.Snapshot(srv.Project)
 		var res *core.Resolved
 		if err == nil {
-			res, err = srv.Parts.Resolver.Resolve(r.Context(), snap, core.ResolveInput{
+			// As on the real route, an unknown operation is resolved and not registered.
+			res, err = srv.Parts.Resolver.Resolve(registry.WithoutRegistering(r.Context()), snap, core.ResolveInput{
 				Project: srv.Project, Operation: q.Get("operation"), RequestedModel: q.Get("model"), Type: typ,
 				Tenant: q.Get("tenant"), Entity: q.Get("entity"), UnitKey: q.Get("unit"),
 			})

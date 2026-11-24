@@ -27,15 +27,15 @@ var (
 	yes      = true
 	id42     = int64(42)
 	raw      = json.RawMessage(`{"a":1}`)
-	price    = Price{Input: 1, CacheRead: 0.1, CacheWrite: 1.25, CacheWriteLong: 2, Reasoning: 4, Output: 4, PerUnit: 0.5, UnitKind: "second"}
-	usage    = Usage{InputTokens: 1, CacheReadTokens: 2, CacheWriteTokens: 3, CacheWriteLongTokens: 7, ReasoningTokens: 4, OutputTokens: 5, Units: 6, VendorCostUSD: f(0.01), Raw: raw}
+	price    = Price{Input: 1, CacheRead: 0.1, CacheWrite: 1.25, CacheWriteLong: 2, Reasoning: 4, Output: 4, PerUnit: 0.5, UnitKind: "second", SourceURL: "https://example.com/p", AsOf: "2026-11-01"}
+	usage    = Usage{InputTokens: 1, CacheReadTokens: 2, CacheWriteTokens: 3, CacheWriteLongTokens: 7, ReasoningTokens: 4, OutputTokens: 5, Units: 6, UnitKind: "second", VendorCostUSD: f(0.01), Raw: raw}
 	part     = ContentPart{Type: PartText, Text: "hi", ImageURL: "https://example.com/a.png", ToolCallID: "tc1", Signature: "sig", Cache: &CacheHint{TTLSeconds: 300}, Raw: raw}
 	call     = ToolCall{ID: "tc1", Name: "lookup", Arguments: raw}
 	delta    = ToolCallDelta{Index: 1, ID: "tc1", Name: "lookup", Arguments: `{"lo`}
 	endpoint = VendorEndpoint{Adapter: "openai", BaseURL: "https://example.com/v1", KeyHeader: "api-key", MaxTokensField: "max_completion_tokens"}
 	sett     = Settings{Model: "m1", Vendors: []string{"v1"}, Thinking: ThinkingLow, MaxTokens: 100, Temperature: f(0.5), Prompt: &PromptRef{Name: "p", Label: "prod"}, Cache: &CachePolicy{Response: true, TTLSeconds: 60}, Capture: &yes}
-	rv       = RouteVendor{Vendor: "v1", VendorModel: "vm1", Weight: 2, Limits: Limits{Concurrency: 1, RPM: 2, TPM: 3}, On: map[ErrorKind]Action{ErrTimeout: ActionRetry}, ServiceTier: "flex", Batch: true, Price: &price, Capabilities: &Capabilities{ThinkingLevels: []ThinkingLevel{ThinkingHigh}}, TimeoutMS: 30000}
-	model    = ModelSpec{Family: "fam", Follow: "latest", Types: []OperationType{TypeChat}, Capabilities: Capabilities{ThinkingLevels: []ThinkingLevel{ThinkingLow}, Tools: true, JSONSchema: true, Streaming: true, PromptCache: true, MaxOutputTokens: 8192}, Price: price, Route: []Tier{{Vendors: []RouteVendor{rv}}}}
+	rv       = RouteVendor{Vendor: "v1", VendorModel: "vm1", Weight: 2, Limits: Limits{Concurrency: 1, RPM: 2, TPM: 3}, On: map[ErrorKind]Action{ErrTimeout: ActionRetry}, ServiceTier: "flex", Lane: LaneBatch, Price: &price, Capabilities: &Capabilities{ThinkingLevels: []ThinkingLevel{ThinkingHigh}}, TimeoutMS: 30000}
+	model    = ModelSpec{Family: "fam", Catalog: "lab/m1", Types: []OperationType{TypeChat}, Capabilities: Capabilities{ThinkingLevels: []ThinkingLevel{ThinkingLow}, Tools: true, JSONSchema: true, Streaming: true, PromptCache: true, MaxOutputTokens: 8192}, Price: price, Route: []Tier{{Vendors: []RouteVendor{rv}}}}
 	reqVal   = Request{System: []ContentPart{part}, Messages: []Message{{Role: RoleUser, Content: []ContentPart{part}}}, Tools: []Tool{{Name: "lookup"}}, ToolChoice: &ToolChoice{Mode: "auto"}, ResponseFormat: &ResponseFormat{Type: "text"}, MaxTokens: 10, Temperature: f(0.2), TopP: f(0.9), Stop: []string{"\n"}, Thinking: ThinkingHigh, Stream: true, PromptCacheKey: "k", SessionID: "s", Format: "native", Extra: map[string]json.RawMessage{"x": raw}}
 )
 
@@ -60,18 +60,18 @@ var contractCases = []contractCase{
 		keys:   "adapter base_url key_ref key_header headers max_tokens_field",
 		always: "adapter base_url"},
 	{name: "Price", value: price,
-		keys:   "input cache_read cache_write cache_write_long reasoning output per_unit unit_kind",
+		keys:   "input cache_read cache_write cache_write_long reasoning output per_unit unit_kind source_url as_of",
 		always: ""},
 	{name: "Capabilities", value: model.Capabilities,
 		keys:   "thinking_levels tools json_schema streaming prompt_cache max_output_tokens",
 		always: ""},
 	{name: "Limits", value: rv.Limits, keys: "concurrency rpm tpm", always: ""},
 	{name: "RouteVendor", value: rv,
-		keys:   "vendor vendor_model weight limits on service_tier batch price capabilities timeout_ms",
+		keys:   "vendor vendor_model weight limits on service_tier lane price capabilities timeout_ms",
 		always: "vendor vendor_model"},
 	{name: "Tier", value: Tier{Vendors: []RouteVendor{rv}}, keys: "vendors", always: "vendors"},
 	{name: "ModelSpec", value: model,
-		keys:   "family follow types capabilities price route",
+		keys:   "family catalog types capabilities price route",
 		always: "types route"},
 	{name: "CachePolicy", value: *sett.Cache, keys: "response ttl_seconds", always: ""},
 	{name: "PromptRef", value: *sett.Prompt, keys: "name label", always: "name"},
@@ -100,14 +100,14 @@ var contractCases = []contractCase{
 	{name: "ToolCall", value: call, keys: "id name arguments", always: "id name arguments"},
 	{name: "ToolCallDelta", value: delta, keys: "index id name arguments", always: "index"},
 	{name: "Message",
-		value:  Message{Role: RoleAssistant, Content: []ContentPart{part}, ToolCalls: []ToolCall{call}, ToolCallID: "tc1"},
-		keys:   "role content tool_calls tool_call_id",
+		value:  Message{Role: RoleAssistant, Content: []ContentPart{part}, ToolCalls: []ToolCall{call}, ToolCallID: "tc1", IsError: true},
+		keys:   "role content tool_calls tool_call_id is_error",
 		always: "role"},
 	{name: "Tool",
-		value:  Tool{Name: "lookup", Description: "d", Schema: raw, Cache: &CacheHint{TTLSeconds: 1}},
-		keys:   "name description schema cache",
+		value:  Tool{Name: "lookup", Description: "d", Schema: raw, Strict: true, Cache: &CacheHint{TTLSeconds: 1}},
+		keys:   "name description schema strict cache",
 		always: "name"},
-	{name: "ToolChoice", value: ToolChoice{Mode: "tool", Name: "lookup"}, keys: "mode name", always: "mode"},
+	{name: "ToolChoice", value: ToolChoice{Mode: "tool", Name: "lookup", DisableParallel: true}, keys: "mode name disable_parallel", always: "mode"},
 	{name: "ResponseFormat",
 		value:  ResponseFormat{Type: "json_schema", Name: "n", Schema: raw, Strict: true},
 		keys:   "type name schema strict",
@@ -116,10 +116,10 @@ var contractCases = []contractCase{
 		keys:   "system messages tools tool_choice response_format max_tokens temperature top_p stop thinking stream prompt_cache_key session_id format extra",
 		always: "messages"},
 	{name: "Usage", value: usage,
-		keys:   "input_tokens cache_read_tokens cache_write_tokens cache_write_long_tokens reasoning_tokens output_tokens units vendor_cost_usd raw",
+		keys:   "input_tokens cache_read_tokens cache_write_tokens cache_write_long_tokens reasoning_tokens output_tokens units unit_kind vendor_cost_usd raw",
 		always: "input_tokens cache_read_tokens cache_write_tokens cache_write_long_tokens reasoning_tokens output_tokens"},
 	{name: "Response",
-		value:  Response{ID: "r1", VendorModel: "vm1", Content: []ContentPart{part}, ToolCalls: []ToolCall{call}, FinishReason: "stop", Usage: usage, Format: "openai", Extra: map[string]json.RawMessage{"x": raw}},
+		value:  Response{ID: "r1", VendorModel: "vm1", Content: []ContentPart{part}, ToolCalls: []ToolCall{call}, FinishReason: "stop", Usage: usage, SchemaMode: "json_schema", Format: "openai", Extra: map[string]json.RawMessage{"x": raw}},
 		keys:   "id vendor_model content tool_calls finish_reason usage format extra",
 		always: "id vendor_model finish_reason usage"},
 	{name: "Chunk",
@@ -135,18 +135,26 @@ var contractCases = []contractCase{
 		value: CallRow{ID: "id", CallID: "cid", Attempt: 2, Project: "p", StartedAt: t0, Operation: "o", Group: "g", Variant: "v",
 			Type: TypeChat, Model: "m", ModelVersion: 3, Vendor: "v1", VendorModel: "vm1", Status: "error", ErrorKind: ErrTimeout,
 			ErrorMessage: "upstream timed out", HTTPStatus: 504, FinishReason: "length", Tier: 1, FellBack: true, Stream: true, Usage: usage, CostUSD: 0.02, CostSource: CostPriceTable, LatencyMS: 900,
-			TTFTMS: 100, CacheStatus: "miss", ThinkingAsked: ThinkingHigh, ThinkingSent: ThinkingMedium, PromptName: "p", PromptVersion: 2,
-			Tenant: "t", Entity: "e", UnitKey: "u", ConfigHash: "h", Trusted: true, Source: "gateway", ExternalID: "x", Sensitive: true, HasCapture: true},
+			TTFTMS: 100, CacheStatus: CacheHit, ThinkingAsked: ThinkingHigh, ThinkingSent: ThinkingMedium, PromptName: "p", PromptVersion: 2,
+			Tenant: "t", Entity: "e", UnitKey: "u", ConfigHash: "h", Trusted: true, Source: SourceGateway, ExternalID: "x", Sensitive: true, HasCapture: true,
+			CacheReason: "no-store", CacheHitOf: "cid0", SavedUSD: 0.01, CachePlanID: 7, BudgetAction: BudgetRerouted, BudgetName: "b1",
+			Lane: LaneFlex, JobID: "j1", Run: "r1", VariantForced: true, Experiment: "x1", Family: "fam", CatalogModel: "lab/m1",
+			TraceID: "0af7651916cd43dd8448eb211c80319c", ParentSpanID: "b7ad6b7169203331", SessionID: "s1", Caller: "ci",
+			Payer: PayerTenant, TenantKeyID: "tk1", Privacy: "zdr", PrivacyMet: true, Picked: "m2", Dimensions: 256, SchemaMode: "tool"},
 		keys: "id call_id attempt project started_at operation group variant type model model_version vendor vendor_model status " +
 			"error_kind error_message http_status finish_reason tier fell_back stream usage cost_usd cost_source latency_ms ttft_ms cache_status thinking_asked thinking_sent " +
-			"prompt_name prompt_version tenant entity unit_key config_hash trusted source external_id sensitive has_capture",
+			"prompt_name prompt_version tenant entity unit_key config_hash trusted source external_id sensitive has_capture " +
+			"cache_reason cache_hit_of saved_usd cache_plan_id budget_action budget_name lane job_id run variant_forced experiment family catalog_model " +
+			"trace_id parent_span_id session_id caller payer tenant_key_id privacy privacy_met picked dimensions schema_mode",
 		always: "id call_id attempt project started_at operation group variant type model model_version vendor vendor_model status " +
 			"tier usage cost_usd cost_source latency_ms cache_status trusted source"},
 	{name: "SpendRow",
-		value: SpendRow{Key: "g", Day: "2026-01-02", Calls: 3, CostUSD: 0.5, InputTokens: 1, CacheReadTokens: 2, CacheWriteTokens: 3,
-			CacheWriteLongTokens: 6, ReasoningTokens: 4, OutputTokens: 5, Errors: 1},
-		keys:   "key day calls cost_usd input_tokens cache_read_tokens cache_write_tokens cache_write_long_tokens reasoning_tokens output_tokens errors",
-		always: "key calls cost_usd input_tokens cache_read_tokens cache_write_tokens cache_write_long_tokens reasoning_tokens output_tokens errors"},
+		value: SpendRow{Key: "g", Day: "2026-01-02", Others: true, Calls: 3, CostUSD: 0.5, WastedCostUSD: 0.25, UnpricedCalls: 2,
+			InputTokens: 1, CacheReadTokens: 2, CacheWriteTokens: 3, CacheWriteLongTokens: 6, ReasoningTokens: 4, OutputTokens: 5, Errors: 1},
+		keys: "key day others calls cost_usd wasted_cost_usd unpriced_calls input_tokens cache_read_tokens cache_write_tokens " +
+			"cache_write_long_tokens reasoning_tokens output_tokens errors",
+		always: "key calls cost_usd wasted_cost_usd unpriced_calls input_tokens cache_read_tokens cache_write_tokens cache_write_long_tokens " +
+			"reasoning_tokens output_tokens errors"},
 	{name: "Capture",
 		value:  Capture{CallID: "c", Project: "p", CreatedAt: t0, ExpiresAt: t1, Request: []byte("req"), Response: []byte("resp")},
 		keys:   "call_id project created_at expires_at request response",
@@ -157,8 +165,9 @@ var contractCases = []contractCase{
 		always: "id project name role prefix created_at"},
 	{name: "Resolved",
 		value: Resolved{Operation: "o", Group: "g", Variant: "v", Type: TypeChat, Sensitive: true, Settings: sett,
-			ModelName: "m1", ModelVersion: 3, Model: model, ConfigHash: "h", Vendors: map[string]VendorEndpoint{"v1": endpoint}},
-		keys:   "operation group variant type sensitive settings model_name model_version model config_hash vendors",
+			ModelName: "m1", ModelVersion: 3, Model: model, ConfigHash: "h", Vendors: map[string]VendorEndpoint{"v1": endpoint},
+			Experiment: "x1", NoDirectFallback: true},
+		keys:   "operation group variant type sensitive settings model_name model_version model config_hash vendors experiment no_direct_fallback",
 		always: "operation group variant type sensitive settings model_name model_version model config_hash"},
 	{name: "VendorEndpoint", value: endpoint, keys: "adapter base_url key_header max_tokens_field", always: "adapter base_url"},
 	{name: "Principal",
@@ -191,8 +200,15 @@ func TestJSONContract(t *testing.T) {
 			if err := json.Unmarshal(data, back.Interface()); err != nil {
 				t.Fatal(err)
 			}
-			if !reflect.DeepEqual(back.Elem().Interface(), tc.value) {
-				t.Errorf("round trip changed the value:\n got  %+v\n want %+v", back.Elem().Interface(), tc.value)
+			want := reflect.New(typ).Elem()
+			want.Set(v)
+			for i := 0; i < typ.NumField(); i++ {
+				if typ.Field(i).Tag.Get("json") == "-" { // internal: never written, so never read back
+					want.Field(i).SetZero()
+				}
+			}
+			if !reflect.DeepEqual(back.Elem().Interface(), want.Interface()) {
+				t.Errorf("round trip changed the value:\n got  %+v\n want %+v", back.Elem().Interface(), want.Interface())
 			}
 
 			zero, err := json.Marshal(reflect.Zero(typ).Interface())

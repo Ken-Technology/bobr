@@ -67,6 +67,7 @@ type Message struct {
 	Content    []ContentPart `json:"content,omitempty"`
 	ToolCalls  []ToolCall    `json:"tool_calls,omitempty"`
 	ToolCallID string        `json:"tool_call_id,omitempty"`
+	IsError    bool          `json:"is_error,omitempty"` // a tool message whose result reports a failure
 }
 
 // Tool is a tool the model may call.
@@ -74,13 +75,15 @@ type Tool struct {
 	Name        string          `json:"name"`
 	Description string          `json:"description,omitempty"`
 	Schema      json.RawMessage `json:"schema,omitempty"` // JSON Schema of the arguments
+	Strict      bool            `json:"strict,omitempty"` // the vendor must keep the arguments to Schema
 	Cache       *CacheHint      `json:"cache,omitempty"`
 }
 
 // ToolChoice says whether and which tool the model must call.
 type ToolChoice struct {
-	Mode string `json:"mode"`           // "auto" | "none" | "required" | "tool"
-	Name string `json:"name,omitempty"` // when Mode is "tool"
+	Mode            string `json:"mode"`                       // "auto" | "none" | "required" | "tool"
+	Name            string `json:"name,omitempty"`             // when Mode is "tool"
+	DisableParallel bool   `json:"disable_parallel,omitempty"` // at most one tool call per answer
 }
 
 // ResponseFormat asks for plain text, any JSON object, or JSON that matches a schema.
@@ -122,6 +125,7 @@ type Usage struct {
 	ReasoningTokens      int64           `json:"reasoning_tokens"`        // not counted again in OutputTokens
 	OutputTokens         int64           `json:"output_tokens"`
 	Units                float64         `json:"units,omitempty"`
+	UnitKind             string          `json:"unit_kind,omitempty"`       // what Units counts, as Price.UnitKind; "" for token usage
 	VendorCostUSD        *float64        `json:"vendor_cost_usd,omitempty"` // when the vendor reports a cost
 	Raw                  json.RawMessage `json:"raw,omitempty"`             // the vendor's own usage object, as sent
 }
@@ -134,6 +138,10 @@ type Response struct {
 	ToolCalls    []ToolCall    `json:"tool_calls,omitempty"`
 	FinishReason string        `json:"finish_reason"` // "stop" | "length" | "tool_calls" | "content_filter"
 	Usage        Usage         `json:"usage"`
+	// SchemaMode is how the adapter sent ResponseFormat: "json_schema" (the vendor's own JSON schema),
+	// "json_object", or "tool" (a forced tool); "" when no JSON output was asked. Internal: the
+	// pipeline copies it onto the row.
+	SchemaMode string `json:"-"`
 	// Format is the vendor format the answer came in: "openai" | "anthropic",
 	// set by the adapter that decoded it.
 	Format string `json:"format,omitempty"`

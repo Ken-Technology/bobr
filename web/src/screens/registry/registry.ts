@@ -1,0 +1,234 @@
+// Copyright 2026 The bobr Authors
+// SPDX-License-Identifier: Apache-2.0
+
+// The registry screens' data and rules: the six object lists, what an operation runs (the same
+// merge the server does, computed here for reading only), the route a call runs on, and the
+// lines a change shows.
+import { useApi } from '../../lib/useApi';
+import type {
+  ApiObject, GroupSpec, ModelSpec, ObjectKind, OperationSpec, Role4Key, RouteVendor, Settings, SettingsSpec, ThinkingLevel, Tier, Variant,
+} from '../../api/types';
+
+export interface Registry {
+  operations: ApiObject[];
+  models: ApiObject[];
+  vendors: ApiObject[];
+  groups: ApiObject[];
+  overrides: ApiObject[];
+  settings?: ApiObject; // the "project" settings object, when it exists
+  loading: boolean; // true until every list has answered
+  error?: unknown; // the first list request that failed
+  reload(): void;
+}
+
+const path = (kind: ObjectKind) => `/admin/v1/objects/${kind}`;
+
+// useRegistry reads the six object lists. It keeps what it has while it reloads.
+export function useRegistry(): Registry {
+  const lists = {
+    operations: useApi<ApiObject[]>(path('operation')),
+    models: useApi<ApiObject[]>(path('model')),
+    vendors: useApi<ApiObject[]>(path('vendor')),
+    groups: useApi<ApiObject[]>(path('group')),
+    overrides: useApi<ApiObject[]>(path('override')),
+    settings: useApi<ApiObject[]>(path('settings')),
+  };
+  const all = Object.values(lists);
+  return {
+    operations: lists.operations.data ?? [],
+    models: lists.models.data ?? [],
+    vendors: lists.vendors.data ?? [],
+    groups: lists.groups.data ?? [],
+    overrides: lists.overrides.data ?? [],
+    settings: lists.settings.data?.find((o) => o.name === 'project'),
+    loading: all.some((l) => l.data === undefined && l.error === undefined),
+    error: all.find((l) => l.error !== undefined)?.error,
+    reload: () => all.forEach((l) => l.reload()),
+  };
+}
+
+// specOf is an object's spec as its kind's type; {} for no object.
+export function specOf<T>(o: ApiObject | undefined): T {
+  return (o?.spec ?? {}) as unknown as T;
+}
+
+// byName finds the object called name in list.
+export function byName(list: ApiObject[], name: string | undefined): ApiObject | undefined {
+  return name === undefined ? undefined : list.find((o) => o.name === name);
+}
+
+export type Source = 'variant' | 'operation' | 'group' | 'project';
+export type SettingKey = 'model' | 'vendors' | 'thinking' | 'max_tokens' | 'temperature' | 'prompt' | 'cache' | 'capture';
+export interface Effective { value: unknown; source: Source }
+
+export const SETTING_KEYS: SettingKey[] = ['model', 'vendors', 'thinking', 'max_tokens', 'temperature', 'prompt', 'cache', 'capture'];
+export const THINKING_LADDER: ThinkingLevel[] = ['none', 'minimal', 'low', 'medium', 'high', 'max'];
+
+// isSet mirrors the server: an empty string or list, a max_tokens of 0 and an absent pointer are not set.
+// A temperature of 0 and a capture of false are set.
+function isSet(key: SettingKey, v: unknown): boolean {
+  if (v === undefined || v === null || v === '') return false;
+  if (Array.isArray(v)) return v.length > 0;
+  return !(key === 'max_tokens' && v === 0);
+}
+
+// effectiveSettings is what an operation (or one of its variants) runs: each field from the
+// narrowest level that sets it. A level that sets a different model and no vendors drops the
+// vendors it inherited, because a vendor order belongs to the model it was written for.
+export function effectiveSettings(op: OperationSpec, group?: GroupSpec, project?: SettingsSpec, variant?: Variant): Partial<Record<SettingKey, Effective>> {
+  const out: Partial<Record<SettingKey, Effective>> = {};
+  const levels: [Source, Settings | undefined][] = [
+    ['project', project?.defaults],
+    ['group', group?.settings],
+    ['operation', op.settings],
+    ['variant', variant?.settings],
+  ];
+  for (const [source, s] of levels) {
+    if (!s) continue;
+    if (isSet('model', s.model) && s.model !== out.model?.value) delete out.vendors;
+    for (const key of SETTING_KEYS) {
+      if (isSet(key, s[key])) out[key] = { value: s[key], source };
+    }
+  }
+  return out;
+}
+
+// ownSettings is the fields a level sets itself, in SETTING_KEYS order.
+export function ownSettings(s: Settings | undefined): [SettingKey, unknown][] {
+  return SETTING_KEYS.filter((k) => isSet(k, s?.[k])).map((k) => [k, s![k]]);
+}
+
+// effectiveRoute is the route a live call runs on: the model's sync entries (lane absent or
+// sync), with tiers left empty dropped, or with vendors those vendors in that order, one per
+// tier, each the model's own sync entry for that name (the first in route order). missing is
+// the first name the sync route does not have.
+export function effectiveRoute(model: ModelSpec | undefined, vendors?: string[]): { tiers: Tier[]; missing?: string } {
+  const route = syncRoute(model?.route ?? []);
+  if (!vendors?.length) return { tiers: route };
+  const all: RouteVendor[] = route.flatMap((t) => t.vendors ?? []);
+  const tiers: Tier[] = [];
+  for (const name of vendors) {
+    const rv = all.find((v) => v.vendor === name);
+    if (!rv) return { tiers: [], missing: name };
+    tiers.push({ vendors: [rv] });
+  }
+  return { tiers };
+}
+
+// syncRoute is route without its flex and batch entries; route itself when it has none.
+function syncRoute(route: Tier[]): Tier[] {
+  const live = (v: RouteVendor) => !v.lane || v.lane === 'sync';
+  if (route.every((t) => (t.vendors ?? []).every(live))) return route;
+  return route.map((t) => ({ ...t, vendors: (t.vendors ?? []).filter(live) })).filter((t) => t.vendors.length > 0);
+}
+
+// Everything an operation's screens need about it: its spec, its group's and the project's
+// settings, and what it runs.
+export interface OpView {
+  object: ApiObject;
+  name: string;
+  spec: OperationSpec;
+  group?: GroupSpec;
+  project?: SettingsSpec;
+  settings: Partial<Record<SettingKey, Effective>>;
+}
+
+export function opView(r: Registry, o: ApiObject): OpView {
+  const spec = specOf<OperationSpec>(o);
+  const group = byName(r.groups, spec.group) ? specOf<GroupSpec>(byName(r.groups, spec.group)) : undefined;
+  const project = r.settings ? specOf<SettingsSpec>(r.settings) : undefined;
+  return { object: o, name: o.name, spec, group, project, settings: effectiveSettings(spec, group, project) };
+}
+
+// modelsRun is every model an operation runs: its own, and each variant's.
+export function modelsRun(v: OpView): Set<string> {
+  const out = new Set<string>();
+  const add = (s: Partial<Record<SettingKey, Effective>>) => {
+    if (typeof s.model?.value === 'string') out.add(s.model.value);
+  };
+  add(v.settings);
+  for (const variant of v.spec.variants ?? []) add(effectiveSettings(v.spec, v.group, v.project, variant));
+  return out;
+}
+
+export interface PathChange { path: string; before?: unknown; after?: unknown }
+
+const isObject = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
+const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
+
+function walk(before: unknown, after: unknown, at: string, out: PathChange[]): void {
+  const b = before === null ? undefined : before;
+  const a = after === null ? undefined : after;
+  if ((isObject(b) || isObject(a)) && (isObject(b) || b === undefined) && (isObject(a) || a === undefined)) {
+    const bo = (b ?? {}) as Record<string, unknown>;
+    const ao = (a ?? {}) as Record<string, unknown>;
+    for (const k of new Set([...Object.keys(bo), ...Object.keys(ao)])) walk(bo[k], ao[k], at ? `${at}.${k}` : k, out);
+    return;
+  }
+  if (same(b, a)) return;
+  const c: PathChange = { path: at };
+  if (b !== undefined) c.before = b;
+  if (a !== undefined) c.after = a;
+  out.push(c);
+}
+
+// changedPaths is the leaves that differ, in dot form and sorted by path. Arrays compare whole.
+export function changedPaths(before: unknown, after: unknown): PathChange[] {
+  const out: PathChange[] = [];
+  walk(before, after, '', out);
+  return out.sort((x, y) => (x.path < y.path ? -1 : x.path > y.path ? 1 : 0));
+}
+
+// valueText writes a value in a change line: a string as it is, anything else as JSON.
+export function valueText(v: unknown): string {
+  return typeof v === 'string' ? v : JSON.stringify(v);
+}
+
+// changeLines says what a change did: "Created", "Deleted", or one line per changed leaf.
+export function changeLines(before: unknown, after: unknown, revertOf?: number): string[] {
+  const lines = revertOf ? [`Reverted change ${revertOf}`] : [];
+  if (before === null || before === undefined) return [...lines, 'Created'];
+  if (after === null || after === undefined) return [...lines, 'Deleted'];
+  for (const c of changedPaths(before, after)) {
+    if (c.before === undefined) lines.push(`${c.path}: set to ${valueText(c.after)}`);
+    else if (c.after === undefined) lines.push(`${c.path}: removed (was ${valueText(c.before)})`);
+    else lines.push(`${c.path}: ${valueText(c.before)} to ${valueText(c.after)}`);
+  }
+  return lines;
+}
+
+// editRole is the role a write of kind needs on this screen. The server also asks for admin on
+// any write that changes sensitive or a capture setting; the screen shows that refusal.
+export function editRole(kind: string): Role4Key {
+  return kind === 'vendor' || kind === 'settings' ? 'admin' : 'change';
+}
+
+// TEMPLATES are a new object's starting spec: the smallest the server accepts, to fill in.
+export const TEMPLATES: Record<ObjectKind, unknown> = {
+  operation: { group: '', type: 'chat' },
+  model: { types: ['chat'], route: [{ vendors: [{ vendor: '', vendor_model: '' }] }] },
+  vendor: { adapter: 'openai', base_url: 'https://' },
+  group: {},
+  override: { tenant: '', operation: '' },
+  settings: {},
+};
+
+// headerProblem says why s cannot travel in a request header, or undefined when it can. The
+// reason and on-behalf-of go in headers, and a browser sends only Latin-1 text there.
+export function headerProblem(s: string): string | undefined {
+  const bad = [...s].find((c) => {
+    const n = c.codePointAt(0)!;
+    return n > 0xff || n === 0x7f || (n < 0x20 && n !== 0x09);
+  });
+  return bad === undefined ? undefined : `A request header cannot carry "${bad}". Use plain letters, digits and punctuation.`;
+}
+
+// NAME is what the server accepts as an object name.
+export const NAME = /^[a-z0-9][a-z0-9._-]{0,127}$/;
+
+// initials are two letters for an avatar: "ana@example.com" is AN, "Ana Moss" is AM.
+export function initials(name: string): string {
+  const words = name.split('@')[0].split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+  const two = words.length > 1 ? words[0][0] + words[1][0] : (words[0] ?? '?').slice(0, 2);
+  return two.toUpperCase();
+}

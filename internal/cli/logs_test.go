@@ -58,7 +58,7 @@ func TestLogsHoldNoKeySecretOrReason(t *testing.T) {
 	wrong := "bobr_" + strings.Repeat("W", 40)
 	env := maps.Clone(srv.Env)
 	env["BOBR_KEY"] = wrong
-	if _, stderr, code := run(env, "", "status"); code != 1 || !strings.Contains(stderr, "invalid API key") {
+	if _, stderr, code := run(env, "", "status"); code != 3 || !strings.Contains(stderr, "invalid API key") {
 		t.Fatalf("status with a wrong key: exit %d, %q", code, stderr)
 	}
 

@@ -7,6 +7,7 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/hex"
+	"fmt"
 	"os"
 	"reflect"
 	"slices"
@@ -63,6 +64,17 @@ var wantSchema = map[string][]string{
 		"tenant text NO", "entity text NO", "unit_key text NO",
 		"config_hash text NO", "trusted boolean NO", "source text NO",
 		"external_id text YES", "sensitive boolean NO", "has_capture boolean NO",
+		"cache_reason text NO", "cache_hit_of text NO",
+		"saved_usd numeric NO", "cache_plan_id bigint NO",
+		"budget_action text NO", "budget_name text NO",
+		"lane text NO", "job_id text NO",
+		"run text NO", "variant_forced boolean NO",
+		"experiment text NO", "family text NO", "catalog_model text NO",
+		"trace_id text NO", "parent_span_id text NO",
+		"session_id text NO", "caller text NO",
+		"payer text NO", "tenant_key_id text NO",
+		"privacy text NO", "privacy_met boolean NO", "picked text NO",
+		"unit_kind text NO", "dimensions integer NO", "schema_mode text NO",
 	},
 	"captures": {
 		"call_id uuid NO", "project text NO", "created_at timestamp with time zone NO",
@@ -71,7 +83,8 @@ var wantSchema = map[string][]string{
 }
 
 var wantIndexes = []string{
-	"calls_call_id", "calls_external_id", "calls_project_operation_time", "calls_project_time",
+	"calls_call_id", "calls_experiment", "calls_external_id", "calls_job", "calls_project_operation_time",
+	"calls_project_run", "calls_project_time", "calls_tenant_key", "calls_trace",
 	"captures_expires", "registry_changes_object", "registry_changes_project_id",
 }
 
@@ -168,6 +181,21 @@ func TestCallsTableMatchesCallRow(t *testing.T) {
 	slices.Sort(want)
 	if !slices.Equal(columns, want) {
 		t.Errorf("calls columns:\n got  %v\n want %v", columns, want)
+	}
+}
+
+// The insert's placeholders come from the column list, so a new column is one entry in callColumns,
+// callArgs and scanCall, and no placeholder is renumbered.
+func TestInsertCallPlaceholders(t *testing.T) {
+	if got := placeholders(3); got != "$1, $2, $3" {
+		t.Fatalf("placeholders(3) = %q", got)
+	}
+	n := strings.Count(callColumns, ",") + 1
+	if got := len(callArgs(core.CallRow{})); got != n {
+		t.Fatalf("callArgs gives %d arguments for %d columns", got, n)
+	}
+	if want := fmt.Sprintf(", $%d) ON CONFLICT DO NOTHING", n); !strings.HasSuffix(insertCall, want) {
+		t.Fatalf("insertCall = %q, want it to end with %q", insertCall, want)
 	}
 }
 

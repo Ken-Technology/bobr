@@ -187,7 +187,8 @@ paths:
       tags: [admin]
       summary: Create or update an object
       description: |
-        Needs the `change` role, or `admin` for kinds `vendor` and `settings`.
+        Needs the `change` role, or `admin` for any vendor or settings write and
+        any write that changes `sensitive` or a capture setting.
         The spec is validated for its kind; unknown fields are an error. With
         `expected_version`, the write fails with `conflict` unless the stored
         version matches (0 means the object must not exist yet). A create that
@@ -230,7 +231,8 @@ paths:
       tags: [admin]
       summary: Delete an object
       description: |
-        Needs the `change` role, or `admin` for kinds `vendor` and `settings`.
+        Needs the `change` role, or `admin` for any vendor or settings write and
+        any write that changes `sensitive` or a capture setting.
         The object is kept as a deleted version, so the delete can be reverted.
         With `dry_run=true`, nothing is written.
       x-bobr-role: change
@@ -245,6 +247,88 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/WriteResult"
+        "400":
+          $ref: "#/components/responses/Invalid"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+    patch:
+      operationId: patchObject
+      tags: [admin]
+      summary: Change part of an object
+      description: |
+        Applies a JSON merge patch (RFC 7396) to the stored spec: a member set
+        to null is removed, an object merges into an object, and anything else
+        replaces the stored value. The result is validated for its kind and
+        written as a new version, as a PUT is. Without `expected_version`, the
+        write expects the version it read, so a write that lands in between
+        answers `conflict`. Needs the `change` role, or `admin` for any vendor
+        or settings write and any write that changes `sensitive` or a capture
+        setting. An object that does not exist answers `not_found`. With `dry_run=true`, nothing is written and the answer
+        holds the object and change as they would be, with change `id` 0.
+      x-bobr-role: change
+      parameters:
+        - $ref: "#/components/parameters/Reason"
+        - $ref: "#/components/parameters/OnBehalfOf"
+        - $ref: "#/components/parameters/DryRun"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PatchObjectRequest"
+      responses:
+        "200":
+          description: The written object and its change, or `no_change`.
+          content:
+            application/json:
+              schema:
+                anyOf:
+                  - $ref: "#/components/schemas/WriteResult"
+                  - $ref: "#/components/schemas/NoChange"
+        "400":
+          $ref: "#/components/responses/Invalid"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+
+  /admin/v1/objects/{kind}/{name}/revert:
+    parameters:
+      - $ref: "#/components/parameters/Kind"
+      - $ref: "#/components/parameters/ObjectName"
+    post:
+      operationId: revertObject
+      tags: [admin]
+      summary: Revert an object's newest change
+      description: |
+        Reverts the newest change of this object, as
+        `POST /admin/v1/changes/{id}/revert` does with that change's id.
+        Reverting twice undoes the first revert. Needs `admin` for any vendor
+        or settings write and any write that changes `sensitive` or a capture
+        setting. An object with no change answers `not_found`.
+        With `dry_run=true`, nothing is written.
+      x-bobr-role: change
+      parameters:
+        - $ref: "#/components/parameters/Reason"
+        - $ref: "#/components/parameters/OnBehalfOf"
+        - $ref: "#/components/parameters/DryRun"
+      responses:
+        "200":
+          description: The written object and its change, or `no_change`.
+          content:
+            application/json:
+              schema:
+                anyOf:
+                  - $ref: "#/components/schemas/WriteResult"
+                  - $ref: "#/components/schemas/NoChange"
         "400":
           $ref: "#/components/responses/Invalid"
         "401":
@@ -307,7 +391,8 @@ paths:
       description: |
         Writes the change's `before` as a new version, or deletes the object
         when `before` is null. The new change has `revert_of` set. Needs `admin`
-        when the object is a `vendor` or `settings` object. A change of kind
+        for any vendor or settings write and any write that changes
+        `sensitive` or a capture setting. A change of kind
         `key` or `secret` cannot be reverted (`invalid`). With `dry_run=true`,
         nothing is written.
       x-bobr-role: change
@@ -343,7 +428,8 @@ paths:
         the ExportDocument schema). Objects come in the order of the kinds
         settings, vendor, model, group, operation, override, then by name.
         Keys and secrets are not objects and are never exported.
-        `POST /admin/v1/apply` takes the same format.
+        `POST /admin/v1/apply` takes the same format. With
+        `Accept: application/json`, the same documents come as a JSON array.
       x-bobr-role: read
       responses:
         "200":
@@ -352,6 +438,11 @@ paths:
             application/yaml:
               schema:
                 type: string
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/ExportDocument"
         "401":
           $ref: "#/components/responses/Unauthorized"
         "403":
@@ -365,12 +456,17 @@ paths:
       description: |
         The body is the format `GET /admin/v1/export` writes. Each object whose
         spec differs is written, one change per object. Objects absent from the
-        body are left alone unless `prune=true`, which deletes them. Needs
-        `admin` when it touches a `vendor` or `settings` object. Every write
-        runs in one transaction: when one fails, nothing is written, and an
-        object that changed while apply ran answers `conflict`. With
-        `dry_run=true`, nothing is written and the answer lists the changes it
-        would make, with `id` 0.
+        body are left alone unless `prune=true`, which deletes them. A body
+        sent as `application/json` is a JSON array of the same documents.
+        Needs `admin` when one of its changes is a vendor or settings write,
+        or changes `sensitive` or a capture setting. A file that leaves a name
+        pointing nowhere (an operation's group, a route's vendor, a model named
+        in settings, a vendor order naming a vendor outside its model's route)
+        is refused whole with `invalid`, dry run or not, and the message names
+        each one. Every write runs in one transaction: when one fails, nothing
+        is written, and an object that changed while apply ran answers
+        `conflict`. With `dry_run=true`, nothing is written and the answer
+        lists the changes it would make, with `id` 0.
       x-bobr-role: change
       parameters:
         - $ref: "#/components/parameters/Reason"
@@ -387,6 +483,11 @@ paths:
           application/yaml:
             schema:
               type: string
+          application/json:
+            schema:
+              type: array
+              items:
+                $ref: "#/components/schemas/ExportDocument"
       responses:
         "200":
           description: The changes made, or that would be made.
@@ -667,17 +768,19 @@ paths:
       tags: [admin]
       summary: Calls, cost and tokens, summed by one dimension
       description: |
-        Rows come ordered by `day`, then by `key`. With `interval=day`, each
-        row is one key on one UTC day, so one request shows spend by group
-        over time.
+        Rows come ordered by `day`, then by `key`, the others row last of its
+        day. With `interval=day`, each row is one key on one UTC day, so one
+        request shows spend by group over time. The `limit` keys that cost the
+        most over the whole range keep their own rows; every other key is
+        summed into one row per day with `others: true` and an empty `key`.
       x-bobr-role: read
       parameters:
         - name: by
           in: query
-          description: The dimension each row sums. For `day`, the key is the UTC date as YYYY-MM-DD.
+          description: The dimension each row sums. For `day`, the key is the UTC date as YYYY-MM-DD. For `tier`, the key is the tier number, 0 for the first tier.
           schema:
             type: string
-            enum: [group, operation, model, vendor, day]
+            enum: [group, operation, model, vendor, tier, status, day]
             default: group
         - name: interval
           in: query
@@ -695,6 +798,14 @@ paths:
           in: query
           schema:
             type: string
+        - name: limit
+          in: query
+          description: The keys kept, the costliest first; the rest is the others row. Not used with `by=day`.
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 1000
+            default: 10
       responses:
         "200":
           description: One row per key.
@@ -818,6 +929,8 @@ paths:
               description: The sign-in state cookie (HttpOnly, Secure, SameSite=Lax).
               schema:
                 type: string
+        "400":
+          $ref: "#/components/responses/Invalid"
         "404":
           $ref: "#/components/responses/NotFound"
 
@@ -901,6 +1014,11 @@ paths:
         - $ref: "#/components/parameters/EntityHeader"
         - $ref: "#/components/parameters/UnitHeader"
         - $ref: "#/components/parameters/SessionHeader"
+        - $ref: "#/components/parameters/RunHeader"
+        - $ref: "#/components/parameters/PromptHeader"
+        - $ref: "#/components/parameters/CacheControlHeader"
+        - $ref: "#/components/parameters/TraceParentHeader"
+        - $ref: "#/components/parameters/TraceStateHeader"
       requestBody:
         required: true
         content:
@@ -929,6 +1047,16 @@ paths:
               $ref: "#/components/headers/Cost"
             X-Bobr-Fell-Back:
               $ref: "#/components/headers/FellBack"
+            X-Bobr-Cache-Age:
+              $ref: "#/components/headers/CacheAge"
+            X-Bobr-Cache-Reason:
+              $ref: "#/components/headers/CacheReason"
+            X-Bobr-Budget:
+              $ref: "#/components/headers/Budget"
+            X-Bobr-Trace-Id:
+              $ref: "#/components/headers/TraceId"
+            X-Bobr-Overhead-Ms:
+              $ref: "#/components/headers/OverheadMs"
           content:
             application/json:
               schema:
@@ -943,6 +1071,8 @@ paths:
           headers:
             X-Bobr-Call-Id:
               $ref: "#/components/headers/CallId"
+            X-Bobr-Trace-Id:
+              $ref: "#/components/headers/TraceId"
             x-should-retry:
               $ref: "#/components/headers/ShouldRetry"
           content:
@@ -965,6 +1095,11 @@ paths:
         - $ref: "#/components/parameters/TenantHeader"
         - $ref: "#/components/parameters/EntityHeader"
         - $ref: "#/components/parameters/UnitHeader"
+        - $ref: "#/components/parameters/RunHeader"
+        - $ref: "#/components/parameters/PromptHeader"
+        - $ref: "#/components/parameters/CacheControlHeader"
+        - $ref: "#/components/parameters/TraceParentHeader"
+        - $ref: "#/components/parameters/TraceStateHeader"
       requestBody:
         required: true
         content:
@@ -987,6 +1122,16 @@ paths:
               $ref: "#/components/headers/Cost"
             X-Bobr-Fell-Back:
               $ref: "#/components/headers/FellBack"
+            X-Bobr-Cache-Age:
+              $ref: "#/components/headers/CacheAge"
+            X-Bobr-Cache-Reason:
+              $ref: "#/components/headers/CacheReason"
+            X-Bobr-Budget:
+              $ref: "#/components/headers/Budget"
+            X-Bobr-Trace-Id:
+              $ref: "#/components/headers/TraceId"
+            X-Bobr-Overhead-Ms:
+              $ref: "#/components/headers/OverheadMs"
           content:
             application/json:
               schema:
@@ -1007,6 +1152,11 @@ paths:
         - $ref: "#/components/parameters/TenantHeader"
         - $ref: "#/components/parameters/EntityHeader"
         - $ref: "#/components/parameters/UnitHeader"
+        - $ref: "#/components/parameters/RunHeader"
+        - $ref: "#/components/parameters/PromptHeader"
+        - $ref: "#/components/parameters/CacheControlHeader"
+        - $ref: "#/components/parameters/TraceParentHeader"
+        - $ref: "#/components/parameters/TraceStateHeader"
       requestBody:
         required: true
         content:
@@ -1029,6 +1179,16 @@ paths:
               $ref: "#/components/headers/Cost"
             X-Bobr-Fell-Back:
               $ref: "#/components/headers/FellBack"
+            X-Bobr-Cache-Age:
+              $ref: "#/components/headers/CacheAge"
+            X-Bobr-Cache-Reason:
+              $ref: "#/components/headers/CacheReason"
+            X-Bobr-Budget:
+              $ref: "#/components/headers/Budget"
+            X-Bobr-Trace-Id:
+              $ref: "#/components/headers/TraceId"
+            X-Bobr-Overhead-Ms:
+              $ref: "#/components/headers/OverheadMs"
           content:
             application/json:
               schema:
@@ -1095,6 +1255,11 @@ paths:
         - $ref: "#/components/parameters/EntityHeader"
         - $ref: "#/components/parameters/UnitHeader"
         - $ref: "#/components/parameters/SessionHeader"
+        - $ref: "#/components/parameters/RunHeader"
+        - $ref: "#/components/parameters/PromptHeader"
+        - $ref: "#/components/parameters/CacheControlHeader"
+        - $ref: "#/components/parameters/TraceParentHeader"
+        - $ref: "#/components/parameters/TraceStateHeader"
         - name: anthropic-version
           in: header
           schema:
@@ -1126,6 +1291,16 @@ paths:
               $ref: "#/components/headers/Cost"
             X-Bobr-Fell-Back:
               $ref: "#/components/headers/FellBack"
+            X-Bobr-Cache-Age:
+              $ref: "#/components/headers/CacheAge"
+            X-Bobr-Cache-Reason:
+              $ref: "#/components/headers/CacheReason"
+            X-Bobr-Budget:
+              $ref: "#/components/headers/Budget"
+            X-Bobr-Trace-Id:
+              $ref: "#/components/headers/TraceId"
+            X-Bobr-Overhead-Ms:
+              $ref: "#/components/headers/OverheadMs"
           content:
             application/json:
               schema:
@@ -1155,6 +1330,11 @@ paths:
         - bearerAuth: []
       parameters:
         - $ref: "#/components/parameters/SessionHeader"
+        - $ref: "#/components/parameters/RunHeader"
+        - $ref: "#/components/parameters/PromptHeader"
+        - $ref: "#/components/parameters/CacheControlHeader"
+        - $ref: "#/components/parameters/TraceParentHeader"
+        - $ref: "#/components/parameters/TraceStateHeader"
       requestBody:
         required: true
         content:
@@ -1179,6 +1359,16 @@ paths:
               $ref: "#/components/headers/Cost"
             X-Bobr-Fell-Back:
               $ref: "#/components/headers/FellBack"
+            X-Bobr-Cache-Age:
+              $ref: "#/components/headers/CacheAge"
+            X-Bobr-Cache-Reason:
+              $ref: "#/components/headers/CacheReason"
+            X-Bobr-Budget:
+              $ref: "#/components/headers/Budget"
+            X-Bobr-Trace-Id:
+              $ref: "#/components/headers/TraceId"
+            X-Bobr-Overhead-Ms:
+              $ref: "#/components/headers/OverheadMs"
           content:
             application/json:
               schema:
@@ -1212,10 +1402,18 @@ paths:
       tags: [ledger]
       summary: Record call rows from another app
       description: |
-        Rows are stored with `trusted=false` and `source="ingest"`, whatever
-        the body says, in the key's project. A row whose `external_id` already
-        exists in the project is skipped. Ledger rows are not a config change:
-        this takes no `X-Bobr-Reason` and has no dry run.
+        Rows are stored with `trusted=false`, `source="ingest"` and `caller`
+        set to the key's name, whatever the body says, in the key's project,
+        and never count toward a budget or a limit. A row whose `external_id` already exists in the project is
+        skipped. When `usage.vendor_cost_usd` is set it is the row's cost, with
+        `cost_source="vendor_reported"`. Usage buckets do not overlap: an
+        OpenAI usage with `prompt_tokens` 100 of which `cached_tokens` 40 is
+        sent as `input_tokens` 60 and `cache_read_tokens` 40, and reasoning
+        tokens are taken out of `output_tokens`. At most 1,000 rows and 8 MiB
+        per request. Every row is checked before any is stored; the first
+        problem answers `invalid` and names the row as `calls[i]`. Ledger rows
+        are not a config change: this takes no `X-Bobr-Reason` and has
+        no dry run.
       x-bobr-role: call
       security:
         - bearerAuth: []
@@ -1245,10 +1443,17 @@ paths:
       tags: [admin]
       summary: Import call rows as NDJSON
       description: |
-        One CallRow JSON object per line. Rows are stored with `trusted=true`
-        and `source="import"` in the key's project. A row whose `external_id`
-        already exists in the project is skipped. Ledger rows are not a config
-        change: this takes no `X-Bobr-Reason` and has no dry run.
+        One CallRow JSON object per line, LF or CRLF, blank lines skipped. Every
+        line needs `external_id`, so an import can run again: a row whose
+        `external_id` already exists in the project is skipped. Rows are stored
+        with `trusted=true`, `source="import"` and `caller` set to the name of
+        the key or person importing, in the key's project, by the same rules
+        as `POST /v1/ledger/calls`. At most 64 MiB and 1 MiB per
+        line. Every line is checked before any is stored; the first problem
+        answers `invalid` and names the line as `line k`. An old ledger's
+        vendor 404 (the vendor does not serve that model) is recorded as
+        `error_kind` `unavailable`, as the gateway records it. Ledger rows are
+        not a config change: this takes no `X-Bobr-Reason` and has no dry run.
       x-bobr-role: admin
       requestBody:
         required: true
@@ -1279,6 +1484,18 @@ paths:
         Takes one JSON-RPC 2.0 message per request. The route itself needs the
         `call` role; each tool then needs the role of the route it maps to, so
         the key's role decides which tools it can call.
+
+        bobr speaks the MCP revision 2026-07-28 (each request carries its
+        version in `params._meta`, and the `MCP-Protocol-Version`, `Mcp-Method`
+        and `Mcp-Name` headers mirror the body) and, for older clients, the
+        `initialize` handshake of 2025-11-25 and 2025-06-18. It keeps no
+        session: it sends no `Mcp-Session-Id` and ignores one it receives.
+        Every answer is a single JSON object, never an event stream. A request
+        with an `Origin` header whose host is not the request's `Host` answers
+        403, against DNS rebinding; a coding agent sends no `Origin`.
+
+        Every other method on `/mcp` (`GET`, `DELETE`, ...) answers 405 with
+        `Allow: POST`, with no key check.
       x-bobr-role: call
       security:
         - bearerAuth: []
@@ -1290,18 +1507,40 @@ paths:
               $ref: "#/components/schemas/JSONRPCMessage"
       responses:
         "200":
-          description: The JSON-RPC response, as JSON or as a `text/event-stream`.
+          description: |
+            The JSON-RPC response. A tool call whose admin request failed is a
+            result with `isError: true`, not a JSON-RPC error. A 2025-era
+            request gets 200 for every JSON-RPC error but `-32700` and `-32600`.
           content:
             application/json:
               schema:
                 $ref: "#/components/schemas/JSONRPCMessage"
-            text/event-stream:
-              schema:
-                type: string
         "202":
-          description: Accepted a notification or a response; no body.
+          description: Accepted a notification, which gets no answer; no body.
+        "400":
+          description: |
+            A JSON-RPC error: `-32700` (not JSON), `-32600` (not a valid
+            request, a batch, or an unsupported `MCP-Protocol-Version`),
+            `-32602` (bad params, a missing `_meta` field, an unknown tool),
+            `-32020` (a header differs from the body) or `-32022` (an
+            unsupported protocol version, with `data.supported`). Or, in the
+            admin error format, code `invalid`: the body is larger than 16 MiB.
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - $ref: "#/components/schemas/JSONRPCMessage"
+                  - $ref: "#/components/schemas/Error"
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          description: A JSON-RPC `-32601` error, a method this revision does not have.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/JSONRPCMessage"
 
 webhooks:
   change:
@@ -1315,9 +1554,20 @@ webhooks:
         run sends nothing. When the settings name a `webhook_secret_ref`, the
         request carries `X-Bobr-Signature: sha256=<hex>`, the lowercase hex
         HMAC-SHA256 of the raw body keyed with that secret's value, so the
-        receiver can check that bobr sent it.
+        receiver can check that bobr sent it. Each request carries
+        `X-Bobr-Delivery`, the change id, the same on every try, so a receiver
+        can drop a repeat. bobr tries a change up to 3 times on a network
+        error, 429 or 5xx, and waits the receiver's `Retry-After` when it is
+        under 10 seconds. It never follows a redirect.
       security: []
       parameters:
+        - name: X-Bobr-Delivery
+          in: header
+          required: true
+          description: The change id, the same on every try of that change.
+          schema:
+            type: string
+            pattern: "^[1-9][0-9]*$"
         - name: X-Bobr-Signature
           in: header
           description: '"sha256=" and the hex HMAC-SHA256 of the raw body. Absent when the settings name no webhook_secret_ref.'
@@ -1465,6 +1715,48 @@ components:
       schema:
         type: string
         maxLength: 256
+    RunHeader:
+      name: X-Bobr-Run
+      in: header
+      description: |
+        The eval run or climb this call belongs to; recorded on its rows as
+        `run`. At most 256 bytes of valid UTF-8, with no control characters.
+      schema:
+        type: string
+        maxLength: 256
+    PromptHeader:
+      name: X-Bobr-Prompt
+      in: header
+      description: |
+        The prompt version the app rendered, `name@version`; recorded on the
+        rows when the server's prompt store holds that version; a server
+        without prompts ignores it. At most 256 bytes of valid UTF-8, with no
+        control characters.
+      schema:
+        type: string
+        maxLength: 256
+    CacheControlHeader:
+      name: X-Bobr-Cache-Control
+      in: header
+      description: |
+        Comma-separated `no-cache`, `no-store`, `max-age=<seconds>`; unknown
+        directives are ignored; with the response cache off it changes
+        nothing.
+      schema:
+        type: string
+    TraceParentHeader:
+      name: traceparent
+      in: header
+      description: W3C trace context, version `00`; a malformed value counts as absent.
+      schema:
+        type: string
+    TraceStateHeader:
+      name: tracestate
+      in: header
+      description: W3C vendor trace state, kept with a valid `traceparent`, at most 512 bytes.
+      schema:
+        type: string
+        maxLength: 512
 
   headers:
     CallId:
@@ -1488,7 +1780,34 @@ components:
       description: The response cache result.
       schema:
         type: string
-        enum: ["off", hit, miss]
+        enum: ["off", hit, miss, partial, bypass, refresh]
+    CacheAge:
+      description: On a cache hit, the stored answer's age in whole seconds.
+      schema:
+        type: integer
+        minimum: 0
+    CacheReason:
+      description: Why the response cache bypassed, refreshed or did not store the answer.
+      schema:
+        type: string
+    Budget:
+      description: |
+        An RFC 8941 dictionary for the budget closest to its limit: `name`,
+        `bucket`, `used`, `remaining`, `resets`, `action`; absent when no
+        budget applies.
+      schema:
+        type: string
+    TraceId:
+      description: The call's trace id - the caller's W3C trace id, else the call id without dashes.
+      schema:
+        type: string
+    OverheadMs:
+      description: |
+        bobr's own time for the call in milliseconds: before the first vendor
+        attempt and after the last.
+      schema:
+        type: integer
+        minimum: 0
     Cost:
       description: |
         The call's cost in USD, as a decimal. Absent on streamed answers,
@@ -1560,14 +1879,18 @@ components:
         follows `kind`, as on the OpenAI-compatible route: 400 for
         `bad_request`, `refused` and `context_length`, 429 for `rate_limit`,
         499 for `canceled`, 503 for `limited` and `circuit_open`, 504 for
-        `timeout`, and 502 for `server_error`, `auth`, `billing`,
-        `empty_output`, `bad_output` and `unavailable`. `Retry-After` is set
+        `timeout` and `expired`, and 502 for `server_error`, `auth`, `billing`,
+        `empty_output`, `bad_output` and `unavailable`. A `budget` kind answers
+        429 with code `budget_exceeded`, and a `privacy` kind 400 with code
+        `privacy_unmet`. `Retry-After` is set
         when `kind` is rate_limit, limited or circuit_open. The message never
         holds an address or a key; for `auth` and `billing` it is fixed text,
         and the vendor's own words stay on the ledger row.
       headers:
         X-Bobr-Call-Id:
           $ref: "#/components/headers/CallId"
+        X-Bobr-Trace-Id:
+          $ref: "#/components/headers/TraceId"
         Retry-After:
           $ref: "#/components/headers/RetryAfter"
         x-should-retry:
@@ -1591,6 +1914,8 @@ components:
       headers:
         X-Bobr-Call-Id:
           $ref: "#/components/headers/CallId"
+        X-Bobr-Trace-Id:
+          $ref: "#/components/headers/TraceId"
         Retry-After:
           $ref: "#/components/headers/RetryAfter"
         x-should-retry:
@@ -1610,11 +1935,15 @@ components:
         error kind of the last error from a vendor the call was actually sent
         to (of the last refusal when none was): `bad_request`, `refused` and
         `context_length` (400), `rate_limit` (429), `canceled` (499),
-        `limited` and `circuit_open` (503), `timeout` (504), `server_error`, `auth`,
-        `billing`, `empty_output`, `bad_output` and `unavailable` (502).
+        `limited` and `circuit_open` (503), `timeout` and `expired` (504),
+        `server_error`, `auth`, `billing`, `empty_output`, `bad_output` and
+        `unavailable` (502). A `budget` kind answers 429 with code
+        `budget_exceeded`, and a `privacy` kind 400 with code `privacy_unmet`.
       headers:
         X-Bobr-Call-Id:
           $ref: "#/components/headers/CallId"
+        X-Bobr-Trace-Id:
+          $ref: "#/components/headers/TraceId"
         Retry-After:
           $ref: "#/components/headers/RetryAfter"
         x-should-retry:
@@ -1627,10 +1956,14 @@ components:
       description: |
         An error in the Anthropic format, with the statuses of the OpenAI
         format's errors, except that a vendor error of kind `unavailable`
-        answers 404, which Anthropic's SDK never retries.
+        answers 404, which Anthropic's SDK never retries. As there, `expired`
+        answers 504, a `budget` kind 429 with code `budget_exceeded`, and a
+        `privacy` kind 400 with code `privacy_unmet`.
       headers:
         X-Bobr-Call-Id:
           $ref: "#/components/headers/CallId"
+        X-Bobr-Trace-Id:
+          $ref: "#/components/headers/TraceId"
         Retry-After:
           $ref: "#/components/headers/RetryAfter"
         x-should-retry:
@@ -1666,8 +1999,12 @@ components:
         The class of a failed attempt. `limited` is bobr's own concurrency or
         rate limit. `context_length` is a prompt too long for this vendor's
         model, and `unavailable` a model this vendor does not serve (any
-        more): both move on to the next vendor of the route.
-      enum: [rate_limit, server_error, timeout, empty_output, bad_output, billing, refused, auth, bad_request, canceled, circuit_open, limited, context_length, unavailable]
+        more): both move on to the next vendor of the route. `budget` is a
+        budget or spend cap that refused the attempt before it was sent,
+        `expired` a vendor batch that ended without answering the row, and
+        `privacy` a target that does not meet the call's privacy requirement:
+        all three move on to the next vendor too.
+      enum: [rate_limit, server_error, timeout, empty_output, bad_output, billing, refused, auth, bad_request, canceled, circuit_open, limited, context_length, unavailable, budget, expired, privacy]
     Action:
       type: string
       description: |
@@ -1684,7 +2021,8 @@ components:
       enum: [text, image, tool_result, thinking]
     CostSource:
       type: string
-      enum: [vendor_reported, price_table, estimate, none]
+      description: Where a row's cost came from. `subscription` is a call billed to a flat subscription, recorded at cost 0.
+      enum: [vendor_reported, price_table, estimate, none, subscription]
     Role4Key:
       type: string
       description: The role of an API key or a signed-in user, from lowest to highest.
@@ -1775,7 +2113,10 @@ components:
       properties:
         adapter:
           type: string
-          enum: [openai, anthropic]
+          description: |
+            The API format the vendor speaks: `openai` or `anthropic` in this
+            release; later releases add adapters. A client must accept a value
+            it does not know.
         base_url:
           type: string
           format: uri
@@ -1846,7 +2187,19 @@ components:
           minimum: 0
         unit_kind:
           type: string
-          enum: [second, character, image, page, request]
+          description: |
+            What one unit is: `second`, `character`, `image`, `page`,
+            `request`, `item` or `vendor_unit` in this release. A client must
+            accept a value it does not know.
+        source_url:
+          type: string
+          format: uri
+          maxLength: 2048
+          description: Where the price was read, for people; bobr never fetches it.
+        as_of:
+          type: string
+          format: date
+          description: The day the price was read, YYYY-MM-DD.
     Capabilities:
       type: object
       additionalProperties: false
@@ -1910,8 +2263,14 @@ components:
             $ref: "#/components/schemas/Action"
         service_tier:
           type: string
-        batch:
-          type: boolean
+        lane:
+          type: string
+          description: |
+            Empty means sync; the entry's price is this lane's; a live call
+            runs on sync entries only. `flex` is a live call at the vendor's
+            slower, cheaper tier, and `batch` a row of a vendor batch job. A
+            vendor is in each lane of a model's route at most once.
+          enum: [sync, flex, batch]
         price:
           $ref: "#/components/schemas/Price"
         capabilities:
@@ -1940,9 +2299,10 @@ components:
       properties:
         family:
           type: string
-        follow:
+        catalog:
           type: string
-          enum: ["", latest]
+          maxLength: 256
+          description: The catalog identity this model is, such as `acme/swift-3`.
         types:
           type: array
           minItems: 1
@@ -1954,7 +2314,10 @@ components:
           $ref: "#/components/schemas/Price"
         route:
           type: array
-          description: Tiers in the order the route engine tries them.
+          description: |
+            Tiers in the order the route engine tries them. A live call runs on
+            the sync entries only, with tiers left empty dropped; a model with
+            no sync entry answers a live call 400 `invalid` when it resolves.
           minItems: 1
           items:
             $ref: "#/components/schemas/Tier"
@@ -1988,9 +2351,9 @@ components:
           type: array
           description: |
             A vendor order for the call. Set, the route is these vendors in
-            this order, one per tier, each with its entry in the model's route
-            (its vendor model, limits, price, `on` rules, capabilities). Every
-            name must be in the route of the model the settings resolve to,
+            this order, one per tier, each with its sync entry in the model's
+            route (its vendor model, limits, price, `on` rules, capabilities).
+            Every name must be in the sync route of the model the settings resolve to,
             checked when the object is written (400 `invalid`) and again when
             the call resolves. A level that sets it replaces the level
             above; a level that sets another `model` and no `vendors` drops
@@ -2185,6 +2548,9 @@ components:
             $ref: "#/components/schemas/ToolCall"
         tool_call_id:
           type: string
+        is_error:
+          type: boolean
+          description: A tool message whose result reports a failure.
     Tool:
       type: object
       required: [name]
@@ -2196,6 +2562,9 @@ components:
         schema:
           type: object
           description: JSON Schema of the arguments.
+        strict:
+          type: boolean
+          description: The vendor must keep the arguments to the schema.
         cache:
           $ref: "#/components/schemas/CacheHint"
     ToolChoice:
@@ -2208,6 +2577,9 @@ components:
         name:
           type: string
           description: The tool, when mode is "tool".
+        disable_parallel:
+          type: boolean
+          description: At most one tool call per answer.
     ResponseFormat:
       type: object
       required: [type]
@@ -2297,6 +2669,9 @@ components:
         units:
           type: number
           description: Units of work not billed by token, in the price's unit_kind.
+        unit_kind:
+          type: string
+          description: What `units` counts, as the price's `unit_kind`; absent for token usage.
         vendor_cost_usd:
           type: number
           description: The cost the vendor reported, when it does.
@@ -2507,7 +2882,8 @@ components:
           description: Time to first chunk, streams only.
         cache_status:
           type: string
-          enum: ["off", hit, miss]
+          description: What the response cache did for the call; on every row of the call.
+          enum: ["off", hit, miss, partial, bypass, refresh]
         thinking_asked:
           $ref: "#/components/schemas/ThinkingLevel"
         thinking_sent:
@@ -2530,7 +2906,12 @@ components:
           description: False for rows other apps post.
         source:
           type: string
-          enum: [gateway, ingest, import]
+          description: |
+            `gateway` for a call through the gateway, `ingest` for a row an app
+            posted, `import` for a row from `bobr ledger import`, `playground`
+            for a person's trial run through the gateway, `eval` for a call
+            bobr's own eval runner made.
+          enum: [gateway, ingest, import, playground, eval]
         external_id:
           type: string
           description: Unique per project when set.
@@ -2538,6 +2919,90 @@ components:
           type: boolean
         has_capture:
           type: boolean
+        cache_reason:
+          type: string
+          description: Why the response cache bypassed, refreshed or did not store.
+        cache_hit_of:
+          type: string
+          description: On a cache hit, the `call_id` whose answer was served.
+        saved_usd:
+          type: number
+          description: On a cache hit, what that call cost.
+        cache_plan_id:
+          type: integer
+          format: int64
+          description: The vendor prompt-cache plan in force; 0 for none.
+        budget_action:
+          type: string
+          description: |
+            `rerouted` (a spent budget moved the call off a vendor), `over`
+            (every vendor was spent; the call went ahead) or `blocked` (a hard
+            budget refused the call); absent for none. When several apply,
+            blocked wins over over, which wins over rerouted.
+          enum: [rerouted, over, blocked]
+        budget_name:
+          type: string
+          description: The budget behind `budget_action`.
+        lane:
+          type: string
+          description: The lane of the route entry the attempt ran on; rows written before lanes read `sync`.
+          enum: [sync, flex, batch]
+        job_id:
+          type: string
+          description: The batch job the row belongs to.
+        run:
+          type: string
+          description: The `X-Bobr-Run` the call came with - the eval run or climb it belongs to.
+        variant_forced:
+          type: boolean
+          description: The caller named the variant instead of drawing one.
+        experiment:
+          type: string
+          description: The A/B experiment the variant was drawn for.
+        family:
+          type: string
+          description: The served model's family (the model spec's `family`).
+        catalog_model:
+          type: string
+          description: The served model's catalog identity (the model spec's `catalog`).
+        trace_id:
+          type: string
+          description: 32 lowercase hex characters - the caller's W3C trace id, else the call id without dashes.
+        parent_span_id:
+          type: string
+          description: 16 lowercase hex characters - the caller's span id; absent when it sent none.
+        session_id:
+          type: string
+          description: The `X-Bobr-Session` header, else the request's session id.
+        caller:
+          type: string
+          description: The name of the key or person that made the call.
+        payer:
+          type: string
+          description: Whose vendor key paid for the attempt - `operator` (the project's) or `tenant` (one the call's tenant stored).
+          enum: [operator, tenant]
+        tenant_key_id:
+          type: string
+          description: The tenant key the attempt went out with; absent for the operator's.
+        privacy:
+          type: string
+          description: The call's privacy requirement; absent for none.
+        privacy_met:
+          type: boolean
+          description: With `privacy` set, the attempt went to an entry that meets it.
+        picked:
+          type: string
+          description: The model a tenant or the call picked; absent for none.
+        dimensions:
+          type: integer
+          description: Embeddings - the dimensions asked for; 0 for none.
+        schema_mode:
+          type: string
+          description: |
+            How a JSON output request was sent: `json_schema` (the vendor's own
+            JSON schema), `json_object`, or `tool` (a forced tool); absent when
+            no JSON output was asked.
+          enum: [json_schema, json_object, tool]
     Capture:
       type: object
       description: The stored texts of one call, as the server holds them. The API returns them as CaptureText.
@@ -2616,6 +3081,15 @@ components:
           description: Every vendor the model's route names, by vendor name.
           additionalProperties:
             $ref: "#/components/schemas/VendorEndpoint"
+        experiment:
+          type: string
+          description: The A/B experiment the variant was drawn for. Not in `config_hash`.
+        no_direct_fallback:
+          type: boolean
+          description: |
+            An SDK never calls a vendor directly for this config, even while
+            the gateway is down: a hard budget or a privacy rule would not hold
+            there. Not in `config_hash`.
     VendorEndpoint:
       type: object
       description: Where a vendor's API is and how to call it. Never the key reference or the headers.
@@ -2623,7 +3097,10 @@ components:
       properties:
         adapter:
           type: string
-          enum: [openai, anthropic]
+          description: |
+            The API format the vendor speaks: `openai` or `anthropic` in this
+            release; later releases add adapters. A client must accept a value
+            it does not know.
         base_url:
           type: string
           format: uri
@@ -2675,8 +3152,14 @@ components:
                 Call routes only: vendor_error (with `kind`; its status follows the
                 kind, as `VendorFailed` lists), limited (503: bobr holds too many
                 request bodies), canceled (499), loop (508: the call passed through
-                more than 2 bobr gateways).
-              enum: [unauthorized, forbidden, not_found, invalid, conflict, no_change, internal, unavailable, vendor_error, limited, canceled, loop]
+                more than 2 bobr gateways), budget_exceeded (429: a hard budget
+                refused the call), privacy_unmet (400: no route entry meets the
+                call's privacy requirement), pick_not_allowed (the model the
+                call or its tenant picked is not one it may pick),
+                tenant_key_required (the call needs a key its tenant stored, and
+                there is none), tenant_key_rejected (the vendor refused the
+                tenant's key).
+              enum: [unauthorized, forbidden, not_found, invalid, conflict, no_change, internal, unavailable, vendor_error, limited, canceled, loop, budget_exceeded, privacy_unmet, pick_not_allowed, tenant_key_required, tenant_key_rejected]
             message:
               type: string
             kind:
@@ -2734,6 +3217,17 @@ components:
           type: integer
           format: int64
           description: Write only if the stored version is this; 0 means the object must not exist.
+    PatchObjectRequest:
+      type: object
+      required: [patch]
+      properties:
+        patch:
+          type: object
+          description: A JSON merge patch (RFC 7396) of the spec for the kind in the path.
+        expected_version:
+          type: integer
+          format: int64
+          description: Write only if the stored version is this.
     WriteResult:
       type: object
       required: [object, change]
@@ -2843,12 +3337,15 @@ components:
           description: Pass as `cursor` for the next page; empty on the last page.
     CaptureText:
       type: object
-      required: [request, response]
+      required: [request, response, truncated]
       properties:
         request:
           type: string
         response:
           type: string
+        truncated:
+          type: boolean
+          description: true when a text was cut to the capture size limit; the start was kept
     SpendReport:
       type: object
       required: [rows]
@@ -2859,7 +3356,7 @@ components:
             $ref: "#/components/schemas/SpendRow"
     SpendRow:
       type: object
-      required: [key, calls, cost_usd, input_tokens, cache_read_tokens, cache_write_tokens, cache_write_long_tokens, reasoning_tokens, output_tokens, errors]
+      required: [key, calls, cost_usd, wasted_cost_usd, unpriced_calls, input_tokens, cache_read_tokens, cache_write_tokens, cache_write_long_tokens, reasoning_tokens, output_tokens, errors]
       properties:
         key:
           type: string
@@ -2868,12 +3365,22 @@ components:
           type: string
           format: date
           description: The UTC date as YYYY-MM-DD, with `interval=day` only.
+        others:
+          type: boolean
+          description: True on the row that sums every key past `limit`; its `key` is empty.
         calls:
           type: integer
           format: int64
           description: Distinct calls (call ids).
         cost_usd:
           type: number
+        wasted_cost_usd:
+          type: number
+          description: The cost of the attempts whose status is not ok, billed failures and fallbacks included.
+        unpriced_calls:
+          type: integer
+          format: int64
+          description: Calls with an attempt that used tokens but had no price (cost source `none`), so it counts as 0 USD.
         input_tokens:
           type: integer
           format: int64

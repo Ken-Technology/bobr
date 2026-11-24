@@ -1,0 +1,88 @@
+// Copyright 2026 The bobr Authors
+// SPDX-License-Identifier: Apache-2.0
+
+// The only place screens format a number or a time, so every screen writes them the same way.
+
+const fixed = (digits: number) =>
+  new Intl.NumberFormat('en-US', { minimumFractionDigits: digits, maximumFractionDigits: digits });
+const usd2 = fixed(2);
+const usd4 = fixed(4);
+const whole = fixed(0);
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+function signed(n: number, body: string): string {
+  return (n < 0 ? '-' : '') + body;
+}
+
+// money is "$18,426.40"; under $1 it has four decimals, "$0.0042"; 0 is "$0.00".
+export function money(usd: number): string {
+  const a = Math.abs(usd);
+  return signed(usd, '$' + (a > 0 && a < 1 ? usd4 : usd2).format(a));
+}
+
+// moneyShort is "$24,180" from $1,000 up, else money.
+export function moneyShort(usd: number): string {
+  const a = Math.abs(usd);
+  return a >= 1000 ? signed(usd, '$' + whole.format(a)) : money(usd);
+}
+
+// count is "1,204".
+export function count(n: number): string {
+  return whole.format(n);
+}
+
+// tokens is "980", "1.2k", "3.4M".
+export function tokens(n: number): string {
+  if (Math.abs(n) < 1000) return String(Math.round(n));
+  const units: [number, string][] = [[1e3, 'k'], [1e6, 'M'], [1e9, 'B']];
+  for (let i = 0; ; i++) {
+    const [size, unit] = units[i];
+    const v = n / size;
+    const s = Math.abs(v) < 99.95 ? v.toFixed(1).replace(/\.0$/, '') : v.toFixed(0);
+    if (Math.abs(Number(s)) < 1000 || i === units.length - 1) return s + unit;
+  }
+}
+
+// delta is a change as a signed percent with one decimal: 0.084 is "+8.4%", -0.02 is "-2.0%".
+export function delta(fraction: number): string {
+  const p = Math.round(fraction * 1000) / 10;
+  if (p === 0) return '0.0%';
+  return (p > 0 ? '+' : '-') + Math.abs(p).toFixed(1) + '%';
+}
+
+// percent is "60%"; under 10% it has one decimal, "7.5%"; 0 is "0%".
+export function percent(fraction: number): string {
+  const p = fraction * 100;
+  if (p === 0) return '0%';
+  return (Math.abs(p) < 9.95 ? p.toFixed(1) : String(Math.round(p))) + '%';
+}
+
+// duration is "820 ms", "1.4 s", and whole seconds from 10 s up, "30 s".
+export function duration(ms: number): string {
+  if (Math.round(ms) < 1000) return `${Math.round(ms)} ms`;
+  const s = ms / 1000;
+  return s < 9.95 ? `${s.toFixed(1)} s` : `${Math.round(s)} s`;
+}
+
+const pad = (n: number) => String(n).padStart(2, '0');
+
+// timeOfDay is "14:03:12", in local time.
+export function timeOfDay(iso: string): string {
+  const d = new Date(iso);
+  return `${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
+}
+
+// dateShort is "Nov 23", in local time.
+export function dateShort(iso: string): string {
+  const d = new Date(iso);
+  return `${MONTHS[d.getMonth()]} ${d.getDate()}`;
+}
+
+// ago is "just now", "3 min ago", "2 h ago", and from a day back the date, "Nov 20".
+export function ago(iso: string, now: Date = new Date()): string {
+  const s = (now.getTime() - new Date(iso).getTime()) / 1000;
+  if (s < 60) return 'just now';
+  if (s < 3600) return `${Math.floor(s / 60)} min ago`;
+  if (s < 86400) return `${Math.floor(s / 3600)} h ago`;
+  return dateShort(iso);
+}

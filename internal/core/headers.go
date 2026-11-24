@@ -21,12 +21,18 @@ const (
 	// bobr itself cannot loop.
 	HeaderHop = "X-Bobr-Hop"
 
+	HeaderRun          = "X-Bobr-Run"           // the eval run or climb a call belongs to, recorded on its rows
+	HeaderPrompt       = "X-Bobr-Prompt"        // the prompt version the app rendered, "name@version"
+	HeaderCacheControl = "X-Bobr-Cache-Control" // no-cache, no-store, max-age=<seconds>, comma separated
+	HeaderTraceParent  = "traceparent"          // W3C trace context: version-traceid-parentid-flags
+	HeaderTraceState   = "tracestate"           // W3C vendor trace state, kept with a valid traceparent
+
 	// Response headers.
 	HeaderCallID   = "X-Bobr-Call-Id"
 	HeaderVendor   = "X-Bobr-Vendor"
 	HeaderModel    = "X-Bobr-Model"
 	HeaderVariant  = "X-Bobr-Variant"
-	HeaderCache    = "X-Bobr-Cache"     // "off" | "hit" | "miss"
+	HeaderCache    = "X-Bobr-Cache"     // "off" | "hit" | "miss" | "partial" | "bypass" | "refresh"
 	HeaderCost     = "X-Bobr-Cost"      // USD, decimal; absent on streamed answers, whose headers go out before the cost is known
 	HeaderFellBack = "X-Bobr-Fell-Back" // "true" when an earlier attempt failed
 	// HeaderShouldRetry is on every error answer of a call route. The official
@@ -34,6 +40,12 @@ const (
 	// when bobr already walked the route or the request itself is wrong,
 	// "true" only for limited and circuit_open, which come with Retry-After.
 	HeaderShouldRetry = "x-should-retry"
+
+	HeaderCacheAge    = "X-Bobr-Cache-Age"    // on a cache hit: the stored answer's age in whole seconds
+	HeaderCacheReason = "X-Bobr-Cache-Reason" // why the cache bypassed, refreshed or did not store
+	HeaderBudget      = "X-Bobr-Budget"       // the budget closest to its limit, as an RFC 8941 dictionary
+	HeaderTraceID     = "X-Bobr-Trace-Id"     // the call's trace id, on every answer
+	HeaderOverheadMS  = "X-Bobr-Overhead-Ms"  // bobr's own time for the call, in whole milliseconds
 
 	// Webhook headers.
 	HeaderSignature = "X-Bobr-Signature" // change webhooks: "sha256=" and the hex HMAC-SHA256 of the raw body, when the settings name a webhook_secret_ref

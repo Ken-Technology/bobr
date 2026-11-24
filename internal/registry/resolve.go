@@ -1,0 +1,268 @@
+// Copyright 2026 The bobr Authors
+// SPDX-License-Identifier: Apache-2.0
+
+package registry
+
+import (
+	"cmp"
+	"context"
+	"crypto/sha256"
+	"encoding/binary"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"log/slog"
+	"math"
+	"math/rand/v2"
+	"slices"
+	"strings"
+	"sync/atomic"
+	"time"
+
+	"github.com/Ken-Technology/bobr/internal/core"
+	"github.com/Ken-Technology/bobr/internal/simple"
+)
+
+// RegisterReason is the reason on the change row of an operation a call registered.
+const RegisterReason = "registered by the first call that named it"
+
+// RegisterActor is the actor on that change row, with actor kind "system".
+const RegisterActor = "gateway"
+
+// MaxUnsorted is how many unsorted operations a project can hold before calls stop registering new ones.
+const MaxUnsorted = 1000
+
+// Resolver is the full resolution order. It registers an operation a call names for the first time.
+type Resolver struct {
+	store    core.Store
+	registry *Memory
+	log      *slog.Logger
+	warnedAt atomic.Int64 // unix nanoseconds of the last "too many unsorted operations" warning
+}
+
+var _ core.Resolver = (*Resolver)(nil)
+
+// NewResolver returns a resolver that registers unknown operations in st and refreshes reg after each one.
+func NewResolver(st core.Store, reg *Memory, log *slog.Logger) *Resolver {
+	return &Resolver{store: st, registry: reg, log: log}
+}
+
+type noRegisterKey struct{}
+
+// WithoutRegistering marks ctx so Resolve registers nothing; GET /admin/v1/resolve uses it.
+func WithoutRegistering(ctx context.Context) context.Context {
+	return context.WithValue(ctx, noRegisterKey{}, true)
+}
+
+// Resolve is ResolveFrom, then registers an unknown operation. Registering never fails the call: a
+// call that resolved is served whatever the write does, and a call that did not resolve registers nothing.
+func (r *Resolver) Resolve(ctx context.Context, snap *core.Snapshot, in core.ResolveInput) (*core.Resolved, error) {
+	res, err := ResolveFrom(snap, in)
+	if err != nil {
+		return nil, err
+	}
+	if _, known := snap.Operations[in.Operation]; in.Operation != "" && !known && ctx.Value(noRegisterKey{}) == nil {
+		r.register(ctx, snap, in.Operation, res.Type)
+	}
+	return res, nil
+}
+
+// register writes an operation a call named for the first time under the group unsorted, with no settings,
+// so each call keeps its own model until someone sets one. Past MaxUnsorted it writes nothing.
+func (r *Resolver) register(ctx context.Context, snap *core.Snapshot, name string, typ core.OperationType) {
+	unsorted := 0
+	for _, op := range snap.Operations {
+		if op.Group == core.UnsortedGroup {
+			unsorted++
+		}
+	}
+	if unsorted >= MaxUnsorted {
+		now, last := time.Now().UnixNano(), r.warnedAt.Load()
+		if (last == 0 || now-last >= int64(time.Minute)) && r.warnedAt.CompareAndSwap(last, now) {
+			r.log.Warn(fmt.Sprintf("project %s has %d unsorted operations; operation %s is served but not registered",
+				snap.Project, unsorted, name), "project", snap.Project, "operation", name)
+		}
+		return
+	}
+
+	// A caller that hangs up does not stop the write.
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 2*time.Second)
+	defer cancel()
+	spec, err := json.Marshal(core.OperationSpec{Group: core.UnsortedGroup, Type: typ})
+	if err != nil {
+		r.log.Warn("registry: could not register an operation a call named", "project", snap.Project, "operation", name, "err", err)
+		return
+	}
+	create := int64(0)
+	_, _, err = r.store.Put(ctx, core.PutObject{Project: snap.Project, Kind: core.KindOperation, Name: name, Spec: spec,
+		Reason: RegisterReason, Actor: RegisterActor, ActorKind: "system", ExpectedVersion: &create})
+	switch {
+	case err == nil:
+		if err := r.registry.Refresh(ctx, snap.Project); err != nil {
+			r.log.Warn("registry: refresh after registering an operation", "project", snap.Project, "operation", name, "err", err)
+		}
+	case errors.Is(err, core.ErrVersionConflict):
+		// Another call registered it first.
+	default:
+		r.log.Warn("registry: could not register an operation a call named", "project", snap.Project, "operation", name, "err", err)
+	}
+}
+
+// ResolveFrom resolves without writing anything: project defaults, then group, then operation, then variant,
+// then the matching scope overrides from the widest to the narrowest. It never writes to snap.
+func ResolveFrom(snap *core.Snapshot, in core.ResolveInput) (*core.Resolved, error) {
+	t := in.Type
+	if t == "" {
+		t = core.TypeChat
+	}
+	if in.Operation != "" && !core.ValidName(in.Operation) {
+		return nil, core.Errorf(core.ErrInvalid,
+			"%s must be 1-128 characters of a-z, 0-9, '.', '_' and '-', starting with a letter or digit", core.HeaderOperation)
+	}
+	if in.Operation == "" && in.RequestedModel == "" {
+		return nil, core.Errorf(core.ErrInvalid, "name the operation in the %s header, or a model in the request", core.HeaderOperation)
+	}
+
+	res := &core.Resolved{Operation: in.Operation, Group: core.UnsortedGroup, Variant: core.DefaultVariant, Type: t}
+	op, known := snap.Operations[in.Operation]
+	known = known && in.Operation != ""
+	if known {
+		res.Group, res.Sensitive = op.Group, op.Sensitive
+		if op.Type != "" {
+			if op.Type != t {
+				article := "a"
+				if strings.ContainsRune("aeio", rune(op.Type[0])) {
+					article = "an"
+				}
+				return nil, core.Errorf(core.ErrInvalid, "operation %s is %s %s operation, not %s", in.Operation, article, op.Type, t)
+			}
+			res.Type = op.Type
+		}
+	}
+
+	s := snap.Settings.Defaults
+	if g, ok := snap.Groups[res.Group]; ok {
+		s = simple.Merge(s, g.Settings)
+	}
+	if known {
+		s = simple.Merge(s, op.Settings)
+		v := pickVariant(in.Operation, op.Variants, in.UnitKey)
+		res.Variant = v.Name
+		s = simple.Merge(s, v.Settings)
+	}
+	var matched []core.OverrideSpec
+	for _, o := range snap.Overrides {
+		if overrideMatches(o, in.Operation, res.Group, in.Tenant, in.Entity) {
+			matched = append(matched, o)
+		}
+	}
+	slices.SortStableFunc(matched, func(a, b core.OverrideSpec) int { return cmp.Compare(overrideRank(a), overrideRank(b)) })
+	for _, o := range matched {
+		s = simple.Merge(s, o.Settings)
+	}
+
+	model := s.Model
+	if model == "" {
+		model = in.RequestedModel
+	}
+	if model == "" {
+		return nil, core.Errorf(core.ErrInvalid, "operation %s sets no model and the request names none", in.Operation)
+	}
+	spec, ok := snap.Models[model]
+	if !ok {
+		return nil, core.Errorf(core.ErrNotFound, "model %s is not registered", model)
+	}
+	if !slices.Contains(spec.Types, res.Type) {
+		return nil, core.Errorf(core.ErrInvalid, "model %s does not serve %s calls", model, res.Type)
+	}
+	route, err := core.EffectiveRoute(model, spec.Route, s.Vendors)
+	if err != nil {
+		return nil, core.Errorf(core.ErrInvalid, "operation %s: %v", in.Operation, err)
+	}
+
+	s.Model = model
+	spec.Route = route // spec is a copy: the snapshot's model keeps its own route
+	res.Settings, res.ModelName, res.ModelVersion, res.Model = s, model, snap.ModelVersion[model], spec
+	for _, tier := range route {
+		for _, rv := range tier.Vendors {
+			v, ok := snap.Vendors[rv.Vendor]
+			if !ok {
+				continue // the router refuses it
+			}
+			if res.Vendors == nil {
+				res.Vendors = map[string]core.VendorEndpoint{}
+			}
+			res.Vendors[rv.Vendor] = core.VendorEndpoint{Adapter: v.Adapter, BaseURL: v.BaseURL, KeyHeader: v.KeyHeader, MaxTokensField: v.MaxTokensField}
+		}
+	}
+	res.ConfigHash = ConfigHash(res)
+	return res, nil
+}
+
+// pickVariant picks an operation's variant by weighted rendezvous hashing: each variant of weight above 0
+// scores -ln(u)/weight, where u in [0, 1) comes from SHA-256 of the operation (the experiment id), the
+// variant's name and the unit key, or is random per call when there is no unit key; the lowest score wins.
+// A unit keeps its variant while the weights stay, and a weight change moves units only into or out of the
+// variant whose weight changed. No variants means core.DefaultVariant with no settings.
+func pickVariant(operation string, vs []core.Variant, unit string) core.Variant {
+	if len(vs) == 0 {
+		return core.Variant{Name: core.DefaultVariant}
+	}
+	best, bestScore := vs[0], math.Inf(1)
+	for _, v := range vs {
+		if v.Weight <= 0 {
+			continue
+		}
+		u := rand.Float64() // no unit key: a new pick per call
+		if unit != "" {
+			sum := sha256.Sum256([]byte(operation + "\x00" + v.Name + "\x00" + unit))
+			u = float64(binary.BigEndian.Uint64(sum[:8])>>11) / (1 << 53)
+		}
+		if score := -math.Log(u) / float64(v.Weight); score < bestScore {
+			best, bestScore = v, score
+		}
+	}
+	return best
+}
+
+// overrideRank orders overrides from the widest to the narrowest: who*2 + target, where who is 1 for a
+// tenant, 2 for an entity and 3 for both, and target is 0 for a group and 1 for an operation.
+func overrideRank(o core.OverrideSpec) int {
+	who := 0
+	if o.Tenant != "" {
+		who++
+	}
+	if o.Entity != "" {
+		who += 2
+	}
+	target := 0
+	if o.Operation != "" {
+		target = 1
+	}
+	return who*2 + target
+}
+
+// overrideMatches reports whether every field the override sets equals the call's. An override that names
+// an operation never matches a call that named none.
+func overrideMatches(o core.OverrideSpec, operation, group, tenant, entity string) bool {
+	return (o.Operation == "" || o.Operation == operation) &&
+		(o.Group == "" || o.Group == group) &&
+		(o.Tenant == "" || o.Tenant == tenant) &&
+		(o.Entity == "" || o.Entity == entity)
+}
+
+// ConfigHash is the first 16 lowercase hex characters of the SHA-256 of res as JSON, with ConfigHash,
+// Experiment and NoDirectFallback empty: a label or an SDK rule never changes what a call sends.
+// encoding/json writes struct fields in order and map keys sorted, so one config has one hash. A
+// resolver wrapper that changes a Resolved after ResolveFrom sets ConfigHash from it again.
+func ConfigHash(res *core.Resolved) string {
+	c := *res
+	c.ConfigHash, c.Experiment, c.NoDirectFallback = "", "", false
+	b, err := json.Marshal(c)
+	if err != nil {
+		return "" // a spec read from JSON always marshals
+	}
+	sum := sha256.Sum256(b)
+	return hex.EncodeToString(sum[:8])
+}

@@ -76,6 +76,13 @@ func (s *Server) Background(ctx context.Context) (stop func()) {
 			case <-time.After(10 * time.Second):
 				s.Parts.Log.Warn("requests were still running when the ledger closed; their rows may be lost")
 			}
+			if c, ok := s.Parts.Capturer.(interface{ Close(context.Context) error }); ok {
+				cctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+				if err := c.Close(cctx); err != nil {
+					s.Parts.Log.Warn("capture writer did not finish", "error", err)
+				}
+				cancel()
+			}
 			if s.Parts.Ledger != nil {
 				lctx, lcancel := context.WithTimeout(context.Background(), 10*time.Second)
 				defer lcancel()
@@ -102,12 +109,15 @@ func Serve(ctx context.Context, cfg config.Config, log *slog.Logger, version str
 	if err := st.Migrate(ctx); err != nil {
 		return err
 	}
-	srv, err := Build(cfg, st, log, version)
+	// Listen first: a second process on a port that is taken stops here, before its ledger writer takes
+	// the spill file of the process that holds the port.
+	ln, err := net.Listen("tcp", cfg.Listen)
 	if err != nil {
 		return err
 	}
-	ln, err := net.Listen("tcp", cfg.Listen)
+	srv, err := Build(cfg, st, log, version)
 	if err != nil {
+		_ = ln.Close()
 		return err
 	}
 	hs := httpServer(srv.Handler, log)

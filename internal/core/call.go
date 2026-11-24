@@ -13,6 +13,42 @@ const (
 	CostPriceTable     CostSource = "price_table"
 	CostEstimate       CostSource = "estimate"
 	CostNone           CostSource = "none"
+	CostSubscription   CostSource = "subscription" // billed to a flat subscription; recorded at cost 0
+)
+
+// CacheStatus is what the response cache did for a call: on every row of the call and in X-Bobr-Cache.
+type CacheStatus string
+
+const (
+	CacheOff     CacheStatus = "off"     // no response cache, or it is off for this call
+	CacheHit     CacheStatus = "hit"     // answered from a stored answer; no vendor was called
+	CacheMiss    CacheStatus = "miss"    // looked up and not found; the answer may be stored
+	CachePartial CacheStatus = "partial" // some inputs answered from the cache (embeddings)
+	CacheBypass  CacheStatus = "bypass"  // the cache will not serve this call; CacheReason says why
+	CacheRefresh CacheStatus = "refresh" // the caller sent no-cache; the answer replaces the entry
+)
+
+// The sources of a row (CallRow.Source).
+const (
+	SourceGateway    = "gateway"    // a call through the gateway
+	SourceIngest     = "ingest"     // a row an app posted for a call it made itself
+	SourceImport     = "import"     // a row from bobr ledger import
+	SourcePlayground = "playground" // a person's trial run through the gateway
+	SourceEval       = "eval"       // a call bobr's own eval runner made
+)
+
+// The payers of an attempt (CallRow.Payer).
+const (
+	PayerOperator = "operator" // the vendor key the project holds
+	PayerTenant   = "tenant"   // a key the call's tenant stored
+)
+
+// The budget actions on a row (CallRow.BudgetAction). When several apply, blocked wins over over,
+// which wins over rerouted.
+const (
+	BudgetRerouted = "rerouted" // a spent budget moved the call off a vendor
+	BudgetOver     = "over"     // every vendor was spent; the call went ahead
+	BudgetBlocked  = "blocked"  // a hard budget refused the call
 )
 
 // CallRow is one ledger row: one vendor attempt, or one refused call with no attempt.
@@ -46,7 +82,7 @@ type CallRow struct {
 	CostSource    CostSource    `json:"cost_source"`
 	LatencyMS     int64         `json:"latency_ms"`
 	TTFTMS        int64         `json:"ttft_ms,omitempty"` // time to first chunk, streams only
-	CacheStatus   string        `json:"cache_status"`      // response cache: "off" | "hit" | "miss"
+	CacheStatus   CacheStatus   `json:"cache_status"`
 	ThinkingAsked ThinkingLevel `json:"thinking_asked,omitempty"`
 	ThinkingSent  ThinkingLevel `json:"thinking_sent,omitempty"`
 	PromptName    string        `json:"prompt_name,omitempty"`
@@ -56,10 +92,37 @@ type CallRow struct {
 	UnitKey       string        `json:"unit_key,omitempty"`
 	ConfigHash    string        `json:"config_hash,omitempty"`
 	Trusted       bool          `json:"trusted"`               // false for rows other apps post
-	Source        string        `json:"source"`                // "gateway" | "ingest" | "import"
+	Source        string        `json:"source"`                // "gateway" | "ingest" | "import" | "playground" | "eval"
 	ExternalID    string        `json:"external_id,omitempty"` // unique per project when set
 	Sensitive     bool          `json:"sensitive,omitempty"`
 	HasCapture    bool          `json:"has_capture,omitempty"`
+
+	// The fields below are filled by later tasks and workstreams. Each column has a default every
+	// older row keeps.
+	CacheReason   string  `json:"cache_reason,omitempty"`   // why the response cache bypassed, refreshed or did not store
+	CacheHitOf    string  `json:"cache_hit_of,omitempty"`   // on a cache hit: the call_id whose answer was served
+	SavedUSD      float64 `json:"saved_usd,omitempty"`      // on a cache hit: what that call cost
+	CachePlanID   int64   `json:"cache_plan_id,omitempty"`  // the vendor prompt-cache plan in force; 0 for none
+	BudgetAction  string  `json:"budget_action,omitempty"`  // "" | "rerouted" | "over" | "blocked"
+	BudgetName    string  `json:"budget_name,omitempty"`    // the budget behind BudgetAction
+	Lane          string  `json:"lane,omitempty"`           // "sync" | "flex" | "batch"; the store writes "sync" for ""
+	JobID         string  `json:"job_id,omitempty"`         // the batch job the row belongs to
+	Run           string  `json:"run,omitempty"`            // X-Bobr-Run: the eval run or climb the call belongs to
+	VariantForced bool    `json:"variant_forced,omitempty"` // the caller named the variant instead of drawing one
+	Experiment    string  `json:"experiment,omitempty"`     // the A/B experiment the variant was drawn for
+	Family        string  `json:"family,omitempty"`         // the served model's family (ModelSpec.Family)
+	CatalogModel  string  `json:"catalog_model,omitempty"`  // the served model's catalog identity (ModelSpec.Catalog)
+	TraceID       string  `json:"trace_id,omitempty"`       // 32 lowercase hex: the caller's W3C trace id, else the call id without dashes
+	ParentSpanID  string  `json:"parent_span_id,omitempty"` // 16 lowercase hex: the caller's span id; "" when it sent none
+	SessionID     string  `json:"session_id,omitempty"`     // X-Bobr-Session, else the request's session id
+	Caller        string  `json:"caller,omitempty"`         // the name of the key or person that made the call
+	Payer         string  `json:"payer,omitempty"`          // "operator" | "tenant"; the store writes "operator" for ""
+	TenantKeyID   string  `json:"tenant_key_id,omitempty"`  // the tenant key the attempt went out with; "" for the operator's
+	Privacy       string  `json:"privacy,omitempty"`        // the call's privacy requirement; "" for none
+	PrivacyMet    bool    `json:"privacy_met,omitempty"`    // with Privacy set: the attempt went to an entry that meets it
+	Picked        string  `json:"picked,omitempty"`         // the model a tenant or the call picked; "" for none
+	Dimensions    int     `json:"dimensions,omitempty"`     // embeddings: the dimensions asked for; 0 for none
+	SchemaMode    string  `json:"schema_mode,omitempty"`    // how a JSON output request was sent: "" | "json_schema" | "json_object" | "tool"
 }
 
 // CallFilter selects ledger rows. A zero field does not filter.
@@ -81,21 +144,25 @@ type CallFilter struct {
 // SpendFilter selects and groups ledger rows for a spend report. It mirrors
 // the query of GET /admin/v1/spend. A zero field does not filter.
 type SpendFilter struct {
-	By        string // "group" | "operation" | "model" | "vendor" | "day"; "" means "group"
+	By        string // "group" | "operation" | "model" | "vendor" | "tier" | "status" | "day"; "" means "group"
 	Interval  string // "" | "day": "day" splits every row by UTC day and sets SpendRow.Day; not allowed with By "day"
 	Since     time.Time
 	Until     time.Time
 	Group     string
 	Operation string
+	Limit     int // the costliest keys kept, 1 to 1000; 0 means 10; the rest is one Others row per day. Not used with By "day"
 }
 
 // SpendRow is one line of a spend report: the sums of the ledger rows with one
 // value of the By dimension, and with Interval "day", on one UTC day.
 type SpendRow struct {
-	Key                  string  `json:"key"`           // the value of the By dimension; for By "day" the UTC date as YYYY-MM-DD
-	Day                  string  `json:"day,omitempty"` // the UTC date as YYYY-MM-DD, set when Interval is "day"
-	Calls                int64   `json:"calls"`         // distinct call ids
+	Key                  string  `json:"key"`              // the value of the By dimension; for By "day" the UTC date as YYYY-MM-DD; "" on the Others row
+	Day                  string  `json:"day,omitempty"`    // the UTC date as YYYY-MM-DD, set when Interval is "day"
+	Others               bool    `json:"others,omitempty"` // the sum of every key past the limit
+	Calls                int64   `json:"calls"`            // distinct call ids
 	CostUSD              float64 `json:"cost_usd"`
+	WastedCostUSD        float64 `json:"wasted_cost_usd"` // the cost of the rows whose status is not "ok": failed attempts, billed or not
+	UnpricedCalls        int64   `json:"unpriced_calls"`  // distinct calls with a row of cost source "none" that has usage
 	InputTokens          int64   `json:"input_tokens"`
 	CacheReadTokens      int64   `json:"cache_read_tokens"`
 	CacheWriteTokens     int64   `json:"cache_write_tokens"`

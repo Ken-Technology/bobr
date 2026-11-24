@@ -98,6 +98,8 @@ func TestDecodeSpec(t *testing.T) {
 		{"route vendor bad thinking level", KindModel, `{"types":["chat"],"route":[{"vendors":[{"vendor":"v1","vendor_model":"x","capabilities":{"thinking_levels":["huge"]}}]}]}`, "route[0].vendors[0].capabilities.thinking_levels[0]"},
 		{"route vendor negative timeout", KindModel, `{"types":["chat"],"route":[{"vendors":[{"vendor":"v1","vendor_model":"x","timeout_ms":-1}]}]}`, "timeout_ms"},
 		{"price unit kind ok", KindModel, `{"types":["rerank"],"price":{"per_unit":0.002,"unit_kind":"request","cache_write_long":2},"route":[{"vendors":[{"vendor":"v1","vendor_model":"x"}]}]}`, ""},
+		{"price unit kind item", KindModel, `{"types":["ocr"],"price":{"per_unit":0.01,"unit_kind":"item"},"route":[{"vendors":[{"vendor":"v1","vendor_model":"x"}]}]}`, ""},
+		{"price unit kind vendor_unit", KindModel, `{"types":["image"],"route":[{"vendors":[{"vendor":"v1","vendor_model":"x","price":{"per_unit":0.04,"unit_kind":"vendor_unit"}}]}]}`, ""},
 		{"price unknown unit kind", KindModel, `{"types":["rerank"],"price":{"per_unit":1,"unit_kind":"minute"},"route":[{"vendors":[{"vendor":"v1","vendor_model":"x"}]}]}`, "price.unit_kind"},
 		{"price negative long cache write", KindModel, `{"types":["chat"],"price":{"cache_write_long":-1},"route":[{"vendors":[{"vendor":"v1","vendor_model":"x"}]}]}`, "prices must be >= 0"},
 		{"route vendor on a new kind", KindModel, `{"types":["chat"],"route":[{"vendors":[{"vendor":"v1","vendor_model":"x","on":{"context_length":"stop","unavailable":"next_tier"}}]}]}`, ""},
@@ -134,7 +136,21 @@ func TestDecodeSpec(t *testing.T) {
 		{"model zero weight", KindModel, `{"types":["chat"],"route":[{"vendors":[{"vendor":"v1","vendor_model":"x","weight":0}]}]}`, ""},
 		{"model no vendor name", KindModel, `{"types":["chat"],"route":[{"vendors":[{"vendor_model":"x"}]}]}`, "vendor"},
 		{"model no vendor_model", KindModel, `{"types":["chat"],"route":[{"vendors":[{"vendor":"v1"}]}]}`, "vendor_model"},
-		{"model bad follow", KindModel, `{"follow":"newest","types":["chat"],"route":[{"vendors":[{"vendor":"v1","vendor_model":"x"}]}]}`, "follow"},
+		// follow and batch are gone: a family object follows a family, and lane replaces batch.
+		{"model follow is gone", KindModel, `{"follow":"latest","types":["chat"],"route":[{"vendors":[{"vendor":"v1","vendor_model":"x"}]}]}`, "unknown field"},
+		{"route vendor batch is gone", KindModel, `{"types":["chat"],"route":[{"vendors":[{"vendor":"v1","vendor_model":"x","batch":true}]}]}`, "unknown field"},
+		{"model catalog ok", KindModel, `{"catalog":"acme/swift-3","types":["chat"],"route":[{"vendors":[{"vendor":"v1","vendor_model":"x"}]}]}`, ""},
+		{"model catalog too long", KindModel, `{"catalog":"` + strings.Repeat("a", 257) + `","types":["chat"],"route":[{"vendors":[{"vendor":"v1","vendor_model":"x"}]}]}`, "catalog: must be at most 256 bytes"},
+
+		// Lanes: "" (sync), sync, flex or batch, and each vendor at most once per lane in the whole route.
+		{"route vendor lanes ok", KindModel, `{"types":["chat"],"route":[{"vendors":[{"vendor":"v1","vendor_model":"x","lane":"sync"},{"vendor":"v2","vendor_model":"x","lane":"flex"},{"vendor":"v3","vendor_model":"x","lane":"batch"}]}]}`, ""},
+		{"route vendor bad lane", KindModel, `{"types":["chat"],"route":[{"vendors":[{"vendor":"v1","vendor_model":"x","lane":"fast"}]}]}`, `route[0].vendors[0].lane: must be sync, flex or batch, got "fast"`},
+		{"route vendor twice in sync", KindModel, `{"types":["chat"],"route":[{"vendors":[{"vendor":"v1","vendor_model":"x"},{"vendor":"v1","vendor_model":"y","lane":"sync"}]}]}`, "route[0].vendors[1]: vendor v1 is in lane sync twice"},
+		{"route vendor twice in sync across tiers", KindModel, `{"types":["chat"],"route":[{"vendors":[{"vendor":"v1","vendor_model":"x"}]},{"vendors":[{"vendor":"v1","vendor_model":"y"}]}]}`, "route[1].vendors[0]: vendor v1 is in lane sync twice"},
+		{"route vendor twice in batch", KindModel, `{"types":["chat"],"route":[{"vendors":[{"vendor":"v1","vendor_model":"x","lane":"batch"},{"vendor":"v1","vendor_model":"y","lane":"batch"}]}]}`, "vendor v1 is in lane batch twice"},
+		{"route vendor in sync and in batch", KindModel, `{"types":["chat"],"route":[{"vendors":[{"vendor":"v1","vendor_model":"x"},{"vendor":"v1","vendor_model":"x","lane":"batch","price":{"input":0.5,"output":2}}]}]}`, ""},
+		// A batch-only model is a valid spec: a live call on it fails when it resolves, not when it is written.
+		{"route batch only", KindModel, `{"types":["chat"],"route":[{"vendors":[{"vendor":"v1","vendor_model":"x","lane":"batch"}]}]}`, ""},
 		{"model bad capability level", KindModel, `{"types":["chat"],"capabilities":{"thinking_levels":["huge"]},"route":[{"vendors":[{"vendor":"v1","vendor_model":"x"}]}]}`, "thinking_levels"},
 		{"model negative price", KindModel, `{"types":["chat"],"price":{"input":-1},"route":[{"vendors":[{"vendor":"v1","vendor_model":"x"}]}]}`, "price"},
 		{"model negative limits", KindModel, `{"types":["chat"],"route":[{"vendors":[{"vendor":"v1","vendor_model":"x","limits":{"rpm":-1}}]}]}`, "limits"},
@@ -283,7 +299,8 @@ func TestCaptureOn(t *testing.T) {
 
 func TestDefaultActionsCoverEveryErrorKind(t *testing.T) {
 	kinds := []ErrorKind{ErrRateLimit, ErrServer, ErrTimeout, ErrEmptyOutput, ErrBadOutput, ErrBilling,
-		ErrRefused, ErrAuth, ErrBadRequest, ErrCanceled, ErrCircuitOpen, ErrLimited, ErrContextLength, ErrUnavailable}
+		ErrRefused, ErrAuth, ErrBadRequest, ErrCanceled, ErrCircuitOpen, ErrLimited, ErrContextLength, ErrUnavailable,
+		ErrBudget, ErrExpired, ErrPrivacy}
 	if len(DefaultActions) != len(kinds) {
 		t.Errorf("DefaultActions has %d kinds, want %d", len(DefaultActions), len(kinds))
 	}
@@ -295,8 +312,10 @@ func TestDefaultActionsCoverEveryErrorKind(t *testing.T) {
 }
 
 func TestNewErrorKindsMoveOn(t *testing.T) {
-	if DefaultActions[ErrContextLength] != ActionNextVendor || DefaultActions[ErrUnavailable] != ActionNextVendor {
-		t.Fatalf("context_length %s, unavailable %s: both must try the next vendor", DefaultActions[ErrContextLength], DefaultActions[ErrUnavailable])
+	for _, k := range []ErrorKind{ErrContextLength, ErrUnavailable, ErrBudget, ErrExpired, ErrPrivacy} {
+		if DefaultActions[k] != ActionNextVendor {
+			t.Errorf("%s: %s, want next_vendor", k, DefaultActions[k])
+		}
 	}
 }
 
@@ -335,6 +354,50 @@ func TestEffectiveRoute(t *testing.T) {
 	_, err = EffectiveRoute("m1", route, []string{"a", "nope"})
 	if !errors.Is(err, ErrInvalid) || err.Error() != "vendors names nope, which is not in the route of model m1" {
 		t.Fatalf("a vendor outside the route: %v", err)
+	}
+}
+
+// A live call runs on sync entries only: flex and batch entries are left out, and a tier with none left is dropped.
+func TestEffectiveRouteKeepsSyncEntries(t *testing.T) {
+	v1 := RouteVendor{Vendor: "v1", VendorModel: "m-1"}
+	v1batch := RouteVendor{Vendor: "v1", VendorModel: "m-1", Lane: LaneBatch, Price: &Price{Input: 0.5}}
+	v2flex := RouteVendor{Vendor: "v2", VendorModel: "m-1", Lane: LaneFlex}
+	route := []Tier{{Vendors: []RouteVendor{v1, v1batch}}, {Vendors: []RouteVendor{v2flex}}}
+
+	got, err := EffectiveRoute("m1", route, nil)
+	if want := []Tier{{Vendors: []RouteVendor{v1}}}; err != nil || !reflect.DeepEqual(got, want) {
+		t.Fatalf("sync only: %+v %v", got, err)
+	}
+	got, err = EffectiveRoute("m1", route, []string{"v1"})
+	if want := []Tier{{Vendors: []RouteVendor{v1}}}; err != nil || !reflect.DeepEqual(got, want) {
+		t.Fatalf("vendors v1: %+v %v", got, err)
+	}
+	// v2 serves only the flex lane, so a vendor order cannot name it.
+	if _, err = EffectiveRoute("m1", route, []string{"v2"}); !errors.Is(err, ErrInvalid) ||
+		err.Error() != "vendors names v2, which is not in the sync route of model m1" {
+		t.Fatalf("vendors v2: %v", err)
+	}
+	if !reflect.DeepEqual(route, []Tier{{Vendors: []RouteVendor{v1, v1batch}}, {Vendors: []RouteVendor{v2flex}}}) {
+		t.Fatal("EffectiveRoute changed the model's route")
+	}
+
+	_, err = EffectiveRoute("m1", []Tier{{Vendors: []RouteVendor{v1batch}}}, nil)
+	if !errors.Is(err, ErrInvalid) || err.Error() != "model m1 has no sync route entry" {
+		t.Fatalf("batch only: %v", err)
+	}
+
+	// With no other lane the route is returned as it is.
+	plain := []Tier{{Vendors: []RouteVendor{v1}}, {Vendors: []RouteVendor{{Vendor: "v2", VendorModel: "m-1", Lane: LaneSync}}}}
+	if got, err = EffectiveRoute("m1", plain, nil); err != nil || len(got) != 2 || &got[0] != &plain[0] {
+		t.Fatalf("sync lanes only: %+v %v, want the same slice", got, err)
+	}
+}
+
+func TestLaneOf(t *testing.T) {
+	for lane, want := range map[string]string{"": LaneSync, LaneSync: LaneSync, LaneFlex: LaneFlex, LaneBatch: LaneBatch} {
+		if got := (RouteVendor{Lane: lane}).LaneOf(); got != want {
+			t.Errorf("LaneOf(%q) = %q, want %q", lane, got, want)
+		}
 	}
 }
 
