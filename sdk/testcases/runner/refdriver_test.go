@@ -13,6 +13,8 @@ import (
 	"math"
 	"net"
 	"net/http"
+	"net/http/httptest"
+	"net/http/httptrace"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -170,12 +172,18 @@ func cacheKey(operation, tenant, entity string) string {
 }
 
 // do sends one request. down is R5: no HTTP answer, or a 502, 503 or 504 without X-Bobr-Call-Id.
-// A timeout is an error and never down (R6). The caller closes resp.Body.
+// A timeout is an error and never down (R6), and so is a request that failed before it went out (a header
+// value with a newline): bobr never saw it. The caller closes resp.Body.
 func (c *refClient) do(req *http.Request) (resp *http.Response, down bool, err *sdkError) {
+	sent := false // set when the transport starts connecting, after it has checked the request
+	req = req.WithContext(httptrace.WithClientTrace(req.Context(), &httptrace.ClientTrace{GetConn: func(string) { sent = true }}))
 	resp, e := c.http.Do(req)
 	if e != nil {
 		var ne net.Error
-		if errors.As(e, &ne) && ne.Timeout() {
+		switch {
+		case !sent:
+			return nil, false, &sdkError{Code: "driver", Message: "the request was not sent: " + e.Error()}
+		case errors.As(e, &ne) && ne.Timeout():
 			return nil, false, &sdkError{Code: "timeout", Message: e.Error()}
 		}
 		return nil, true, &sdkError{Code: "gateway_unreachable", Message: e.Error()}
@@ -189,19 +197,23 @@ func (c *refClient) do(req *http.Request) (resp *http.Response, down bool, err *
 	return resp, false, nil
 }
 
-func (c *refClient) newRequest(method, path string, body any) *http.Request {
+// newRequest builds a request to bobr. A URL it cannot build a request from is the driver's own error.
+func (c *refClient) newRequest(method, path string, body any) (*http.Request, *sdkError) {
 	var rd io.Reader
 	if body != nil {
 		b, _ := json.Marshal(body)
 		rd = bytes.NewReader(b)
 	}
-	req, _ := http.NewRequest(method, c.url+path, rd)
+	req, err := http.NewRequest(method, c.url+path, rd)
+	if err != nil {
+		return nil, &sdkError{Code: "driver", Message: "the request was not sent: " + err.Error()}
+	}
 	req.Header.Set("Authorization", "Bearer "+c.key)
 	req.Header.Set("Accept", "application/json")
 	if body != nil {
 		req.Header.Set("Content-Type", "application/json")
 	}
-	return req
+	return req, nil
 }
 
 // readError is R4.
@@ -247,7 +259,10 @@ func (c *refClient) call(m msg, stream bool) (map[string]any, []string, *sdkErro
 	if stream {
 		body["stream"], body["stream_options"] = true, map[string]any{"include_usage": true}
 	}
-	req := c.newRequest("POST", "/v1/chat/completions", body)
+	req, err := c.newRequest("POST", "/v1/chat/completions", body)
+	if err != nil {
+		return nil, nil, err
+	}
 	if stream {
 		req.Header.Set("Accept", "text/event-stream")
 	}
@@ -446,7 +461,11 @@ func (c *refClient) resolve(m msg) (json.RawMessage, *sdkError) {
 			q.Set(k, v)
 		}
 	}
-	resp, _, err := c.do(c.newRequest("GET", "/admin/v1/resolve?"+q.Encode(), nil))
+	req, err := c.newRequest("GET", "/admin/v1/resolve?"+q.Encode(), nil)
+	if err != nil {
+		return nil, err
+	}
+	resp, _, err := c.do(req)
 	if err != nil {
 		return nil, err
 	}
@@ -565,7 +584,10 @@ func (c *refClient) direct(m msg) (map[string]any, *sdkError) {
 		body["reasoning_effort"] = effort(level)
 	}
 	b, _ := json.Marshal(body)
-	req, _ := http.NewRequest("POST", strings.TrimRight(ep.BaseURL, "/")+"/chat/completions", bytes.NewReader(b))
+	req, err := http.NewRequest("POST", strings.TrimRight(ep.BaseURL, "/")+"/chat/completions", bytes.NewReader(b))
+	if err != nil { // nothing went to the vendor, so no attempt and no row
+		return nil, &sdkError{Code: "driver", Message: fmt.Sprintf("vendor %s: the request was not sent: %v", rv.Vendor, err)}
+	}
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Accept", "application/json")
 	if ep.KeyHeader != "" {
@@ -694,7 +716,11 @@ func (c *refClient) enqueue(row map[string]any) {
 func (c *refClient) flush() int {
 	for len(c.queue) > 0 {
 		n := min(100, len(c.queue))
-		resp, _, err := c.do(c.newRequest("POST", "/v1/ledger/calls", map[string]any{"calls": c.queue[:n]}))
+		req, err := c.newRequest("POST", "/v1/ledger/calls", map[string]any{"calls": c.queue[:n]})
+		if err != nil {
+			break
+		}
+		resp, _, err := c.do(req)
 		if err != nil {
 			break
 		}
@@ -722,7 +748,11 @@ func (c *refClient) report(rows []map[string]any) (map[string]any, *sdkError) {
 	if rows == nil {
 		rows = []map[string]any{}
 	}
-	resp, _, err := c.do(c.newRequest("POST", "/v1/ledger/calls", map[string]any{"calls": rows}))
+	req, err := c.newRequest("POST", "/v1/ledger/calls", map[string]any{"calls": rows})
+	if err != nil {
+		return nil, err
+	}
+	resp, _, err := c.do(req)
 	if err != nil {
 		return nil, err
 	}
@@ -736,6 +766,45 @@ func (c *refClient) report(rows []map[string]any) (map[string]any, *sdkError) {
 	}
 	_ = json.NewDecoder(resp.Body).Decode(&out)
 	return map[string]any{"inserted": out.Inserted, "skipped": out.Skipped}, nil
+}
+
+// TestRefDriverRequestNotSent proves a request the reference driver cannot send is its own error (code
+// driver): never a gateway that is down (R5), never a fallback, and never a crash of the test binary.
+func TestRefDriverRequestNotSent(t *testing.T) {
+	// A gateway that is down by R5, and a cached config whose first vendor has a base URL that does not parse.
+	down := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		http.Error(w, "gateway unavailable", http.StatusServiceUnavailable)
+	}))
+	defer down.Close()
+	configPath := filepath.Join(t.TempDir(), "bobr-config.json")
+	b, _ := json.Marshal(map[string]any{cacheKey("support.reply", "", ""): map[string]any{"at": time.Now(), "resolved": map[string]any{
+		"model_name": "small-1", "model": map[string]any{"route": []any{map[string]any{"vendors": []any{map[string]any{"vendor": "v"}}}}},
+		"vendors": map[string]any{"v": map[string]any{"adapter": "openai", "base_url": "http://bad host/v1"}},
+	}}})
+	if err := os.WriteFile(configPath, b, 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	for _, c := range []struct{ name, url, tenant string }{
+		{"a header value with a newline", "http://127.0.0.1:9", "t1\nX-Other: 1"},
+		{"a gateway URL that does not parse", "http://bad host", ""},
+		{"a vendor URL that does not parse", down.URL, ""},
+	} {
+		d := newRefDriver(t)
+		config := map[string]any{"op": "config", "url": c.url, "key": "k", "vendor_keys": map[string]any{"v": "sk-v"},
+			"timeout_ms": 2000, "resolve_ttl_ms": 300000, "config_path": configPath}
+		if ans, err := d.Send(config); err != nil || ans["ok"] != true {
+			t.Fatalf("%s: config = %v, %v", c.name, ans, err)
+		}
+		ans, err := d.Send(map[string]any{"op": "call", "operation": "support.reply", "tenant": c.tenant,
+			"messages": []any{map[string]any{"role": "user", "content": "hi"}}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if e, _ := ans["error"].(map[string]any); ans["ok"] != false || e["code"] != "driver" {
+			t.Errorf("%s: call = %v, want the error code driver", c.name, ans)
+		}
+	}
 }
 
 // TestRefCostCases runs the shared cost cases of R9 through the reference driver's cost function.

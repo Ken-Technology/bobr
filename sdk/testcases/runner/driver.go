@@ -7,11 +7,13 @@ import (
 	"bufio"
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"os/exec"
 	"strings"
 	"sync"
+	"syscall"
 	"testing"
 	"time"
 )
@@ -49,6 +51,8 @@ func StartProcess(t testing.TB, command, dir string) Driver {
 	cmd := exec.Command("sh", "-c", command)
 	cmd.Dir = dir
 	cmd.WaitDelay = time.Second // a child that keeps stdout open never holds Wait for longer
+	// Its own process group, so Close can kill the SDK that sh runs as a child, not only sh.
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	stdin, err := cmd.StdinPipe()
 	if err != nil {
 		t.Fatalf("driver: %v", err)
@@ -137,8 +141,8 @@ func (p *process) ended() string {
 	return "it exited 0"
 }
 
-// Close closes stdin, waits up to 5 seconds for the driver to exit, then kills it. It is idempotent.
-// It returns an error when the driver did not exit 0 by itself.
+// Close closes stdin, waits up to 5 seconds for the driver to exit, then kills it and every process it
+// started. It is idempotent. It returns an error when the driver did not exit 0 by itself.
 func (p *process) Close() error {
 	p.closeOnce.Do(func() {
 		_ = p.stdin.Close()
@@ -146,8 +150,10 @@ func (p *process) Close() error {
 		case <-p.exited:
 			p.closeErr = p.err
 		case <-time.After(5 * time.Second):
-			_ = p.cmd.Process.Kill() // the process this driver started, by its PID
-			p.closeErr = fmt.Errorf("driver: it did not exit within 5 seconds of stdin closing; killed")
+			// The process group of the sh this driver started (Setpgid): sh and the SDK it runs. Wait has not
+			// reaped sh, so its PID still names that group.
+			_ = syscall.Kill(-p.cmd.Process.Pid, syscall.SIGKILL)
+			p.closeErr = errors.New("it did not exit within 5 seconds of stdin closing; killed")
 		}
 		close(p.quit)
 		_ = p.stdout.Close()
