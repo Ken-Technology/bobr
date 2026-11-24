@@ -98,5 +98,32 @@ func (a *API) Routes() []Route {
 		{"POST /v1/ledger/calls", core.RoleCall, FormatAdmin, a.ingestCalls},
 
 		{"POST /mcp", core.RoleCall, FormatAdmin, a.mcpPost}, // each tool's route checks its own role
+
+		// cache: the response cache and cache prediction.
+		{"GET /admin/v1/cache/stats", core.RoleRead, FormatAdmin, a.cacheStats},
+
+		{"POST /admin/v1/cache/purge", core.RoleChange, FormatAdmin, a.cachePurge},
+
+		{"GET /admin/v1/cache/report", core.RoleRead, FormatAdmin, a.cacheReport},
+
+		{"POST /admin/v1/cache/refresh", core.RoleChange, FormatAdmin, a.cacheRefresh},
+
+		{"POST /admin/v1/cache/simulate", core.RoleRead, FormatAdmin, a.cacheSimulate},
+
+		{"GET /admin/v1/cache/plans", core.RoleRead, FormatAdmin, a.cachePlans},
+
+		{"GET /admin/v1/cache/plans/history", core.RoleRead, FormatAdmin, a.cachePlanHistory},
+
+		{"POST /admin/v1/cache/plans/compute", core.RoleChange, FormatAdmin, a.cachePlansCompute},
+
+		{"GET /admin/v1/cache/calibrations", core.RoleRead, FormatAdmin, a.cacheCalibrations},
+
+		{"POST /admin/v1/cache/calibrate", core.RoleChange, FormatAdmin, a.cacheCalibrate},
+
+		{"POST /admin/v1/cache/predict", core.RoleRead, FormatAdmin, a.cachePredict},
+
+		{"GET /admin/v1/calls/{id}/cache", core.RoleRead, FormatAdmin, a.callCache},
+
+		{"GET /admin/v1/cache/alerts", core.RoleRead, FormatAdmin, a.cacheAlerts},
 	}
 }

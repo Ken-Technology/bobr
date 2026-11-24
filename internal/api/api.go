@@ -66,6 +66,15 @@ type Parts struct {
 	// add fields merge cleanly. Keep the blank line before each slot: gofmt then aligns each block alone.
 
 	// cache: the response cache's parts.
+	// Nil until the cache task that builds it merges; its routes answer notBuilt while it is nil.
+	CacheAdmin      core.CacheAdmin
+	CacheReporter   core.CacheReporter
+	CacheAlerts     core.CacheAlerts
+	CacheCalibrator core.CacheCalibrator
+	CacheSimulator  core.CacheSimulator
+	CachePlans      core.CachePlans
+	CachePredictor  core.CachePredictor // the batch workstream reads it as a.Parts().CachePredictor
+	CacheExplainer  core.CacheExplainer
 
 	// budgets: the budgets' parts.
 
