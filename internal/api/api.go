@@ -18,6 +18,7 @@ import (
 	"github.com/Ken-Technology/bobr/internal/registry"
 	"github.com/Ken-Technology/bobr/internal/signin"
 	"github.com/Ken-Technology/bobr/internal/simple"
+	"github.com/Ken-Technology/bobr/internal/tenancy"
 )
 
 // Parts is every replaceable part the handlers use. internal/server/wire.go is the only place that builds one.
@@ -87,6 +88,8 @@ type Parts struct {
 	// observability: the spans' and the analytics feed's parts.
 
 	// tenancy: the tenants' parts.
+	TenantKeyBox core.SecretBox   // the box that seals tenant keys, of purpose secretbox.PurposeTenantKeys
+	KeyVerifier  core.KeyVerifier // checks a tenant key with its vendor when it is set; nil is tenancy.Unverified
 
 	// surfaces: the CLI's, MCP's and web app's parts.
 }
@@ -121,6 +124,9 @@ func New(p Parts) *API {
 	}
 	if p.Notifier == nil {
 		p.Notifier = simple.Notifier{}
+	}
+	if p.KeyVerifier == nil {
+		p.KeyVerifier = tenancy.Unverified{}
 	}
 	a := &API{p: p, bodies: semaphore.NewWeighted(budget)}
 	for _, bind := range p.Bind {

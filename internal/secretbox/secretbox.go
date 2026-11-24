@@ -28,6 +28,9 @@ const nonceSize = 12
 // PurposeSecrets is the purpose of the box that seals vendor secrets.
 const PurposeSecrets = "secrets"
 
+// PurposeTenantKeys is the purpose of the box that seals tenant vendor keys.
+const PurposeTenantKeys = "tenant_keys"
+
 // Box seals and opens with the key of one purpose.
 type Box struct{ aead cipher.AEAD }
 
@@ -59,6 +62,11 @@ func New(master []byte, purpose string) (*Box, error) {
 // SecretAAD is the associated data of a vendor secret: its project and name, so a
 // sealed value copied to another project or name does not open.
 func SecretAAD(project, name string) []byte { return []byte(project + "\x00" + name) }
+
+// TenantKeyAAD binds a sealed tenant key to its row: project \0 tenant \0 vendor \0 id.
+func TenantKeyAAD(project, tenant, vendor, id string) []byte {
+	return []byte(project + "\x00" + tenant + "\x00" + vendor + "\x00" + id)
+}
 
 // Seal encrypts plaintext bound to aad. The result is the version byte 0x01, a 12-byte random nonce, then the ciphertext and tag.
 func (b *Box) Seal(plaintext, aad []byte) ([]byte, error) {

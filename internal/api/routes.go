@@ -163,6 +163,25 @@ func (a *API) Routes() []Route {
 
 		{"GET /admin/v1/outcomes", core.RoleRead, FormatAdmin, a.listOutcomes},
 
+		// tenancy: the tenancy workstream's routes; each handler checks the rest of who may use it.
+		{"PUT /admin/v1/tenants/{tenant}/keys/{vendor}", core.RoleCall, FormatAdmin, a.putTenantKey},
+
+		{"PATCH /admin/v1/tenants/{tenant}/keys/{vendor}", core.RoleCall, FormatAdmin, a.patchTenantKey},
+
+		{"DELETE /admin/v1/tenants/{tenant}/keys/{vendor}", core.RoleCall, FormatAdmin, a.deleteTenantKey},
+
+		{"GET /admin/v1/tenants/{tenant}/keys", core.RoleCall, FormatAdmin, a.listTenantKeys},
+
+		{"GET /admin/v1/tenant-keys", core.RoleRead, FormatAdmin, a.listProjectTenantKeys},
+
+		{"PUT /admin/v1/picks", core.RoleCall, FormatAdmin, a.putPick},
+
+		{"DELETE /admin/v1/picks", core.RoleCall, FormatAdmin, a.deletePick},
+
+		{"GET /admin/v1/picks", core.RoleCall, FormatAdmin, a.listPicks},
+
+		{"GET /admin/v1/privacy/check", core.RoleRead, FormatAdmin, a.privacyCheck},
+
 		{"POST /mcp", core.RoleCall, FormatAdmin, a.mcpPost}, // each tool's route checks its own role
 
 		// catalog: the catalog workstream's routes; each handler is in internal/api/catalog_<part>.go.

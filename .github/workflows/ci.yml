@@ -24,10 +24,12 @@ jobs:
     runs-on: ${{ github.event.pull_request.head.repo.fork && 'ubuntu-latest' || fromJSON(vars.BOBR_CI_RUNNER || '"ubuntu-latest"') }}
     timeout-minutes: 30
     env:
-      # The port make test-db creates bobr-test-pg on. Set the repo variable
-      # BOBR_TEST_PG_PORT when 54329 is taken on the runner; an existing
-      # container keeps its port, and make test reads it with docker port.
-      BOBR_TEST_PG_PORT: ${{ vars.BOBR_TEST_PG_PORT || '54329' }}
+      # The port make test-db creates bobr-test-pg on. 0 lets Docker pick a free
+      # one: several self-hosted runners on one host, each with its own rootless
+      # Docker daemon, share the host's loopback, so a fixed port works for only
+      # one of them. An existing container keeps its port, and make test reads it
+      # with docker port. The repo variable BOBR_TEST_PG_PORT overrides it.
+      BOBR_TEST_PG_PORT: ${{ vars.BOBR_TEST_PG_PORT || '0' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -44,7 +46,8 @@ jobs:
       - name: Build
         run: make build
       - name: Start the test database
-        run: make test-db
+        # Jobs on one self-hosted runner can race to create bobr-test-pg; the second try finds it.
+        run: make test-db || make test-db
       - name: Test
         run: make test
 
@@ -53,7 +56,7 @@ jobs:
     runs-on: ${{ github.event.pull_request.head.repo.fork && 'ubuntu-latest' || fromJSON(vars.BOBR_CI_RUNNER || '"ubuntu-latest"') }}
     timeout-minutes: 20
     env:
-      BOBR_TEST_PG_PORT: ${{ vars.BOBR_TEST_PG_PORT || '54329' }}
+      BOBR_TEST_PG_PORT: ${{ vars.BOBR_TEST_PG_PORT || '0' }}
       DOTNET_CLI_TELEMETRY_OPTOUT: '1'
       DOTNET_NOLOGO: '1'
     steps:
@@ -81,7 +84,7 @@ jobs:
     runs-on: ${{ github.event.pull_request.head.repo.fork && 'ubuntu-latest' || fromJSON(vars.BOBR_CI_RUNNER || '"ubuntu-latest"') }}
     timeout-minutes: 20
     env:
-      BOBR_TEST_PG_PORT: ${{ vars.BOBR_TEST_PG_PORT || '54329' }}
+      BOBR_TEST_PG_PORT: ${{ vars.BOBR_TEST_PG_PORT || '0' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
