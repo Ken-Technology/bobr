@@ -128,6 +128,47 @@ export interface paths {
         delete: operations["deleteObject"];
         options?: never;
         head?: never;
+        /**
+         * Change part of an object
+         * @description Applies a JSON merge patch (RFC 7396) to the stored spec: a member set
+         *     to null is removed, an object merges into an object, and anything else
+         *     replaces the stored value. The result is validated for its kind and
+         *     written as a new version, as a PUT is. Without `expected_version`, the
+         *     write expects the version it read, so a write that lands in between
+         *     answers `conflict`. Needs the `change` role, or `admin` for any vendor
+         *     or settings write and any write that changes `sensitive` or a capture
+         *     setting. An object that does not exist answers `not_found`. With `dry_run=true`, nothing is written and the answer
+         *     holds the object and change as they would be, with change `id` 0.
+         */
+        patch: operations["patchObject"];
+        trace?: never;
+    };
+    "/admin/v1/objects/{kind}/{name}/revert": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                kind: components["parameters"]["Kind"];
+                /** @description 1-128 characters of a-z, 0-9, ".", "_" and "-", starting with a letter or digit. The settings object is named "project". */
+                name: components["parameters"]["ObjectName"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Revert an object's newest change
+         * @description Reverts the newest change of this object, as
+         *     `POST /admin/v1/changes/{id}/revert` does with that change's id.
+         *     Reverting twice undoes the first revert. Needs `admin` for any vendor
+         *     or settings write and any write that changes `sensitive` or a capture
+         *     setting. An object with no change answers `not_found`.
+         *     With `dry_run=true`, nothing is written.
+         */
+        post: operations["revertObject"];
+        delete?: never;
+        options?: never;
+        head?: never;
         patch?: never;
         trace?: never;
     };
@@ -167,7 +208,8 @@ export interface paths {
          * Write an object back to the state before a change
          * @description Writes the change's `before` as a new version, or deletes the object
          *     when `before` is null. The new change has `revert_of` set. Needs `admin`
-         *     when the object is a `vendor` or `settings` object. A change of kind
+         *     for any vendor or settings write and any write that changes
+         *     `sensitive` or a capture setting. A change of kind
          *     `key` or `secret` cannot be reverted (`invalid`). With `dry_run=true`,
          *     nothing is written.
          */
@@ -191,7 +233,8 @@ export interface paths {
          *     the ExportDocument schema). Objects come in the order of the kinds
          *     settings, vendor, model, group, operation, override, then by name.
          *     Keys and secrets are not objects and are never exported.
-         *     `POST /admin/v1/apply` takes the same format.
+         *     `POST /admin/v1/apply` takes the same format. With
+         *     `Accept: application/json`, the same documents come as a JSON array.
          */
         get: operations["exportRegistry"];
         put?: never;
@@ -215,12 +258,17 @@ export interface paths {
          * Apply a YAML stream of objects
          * @description The body is the format `GET /admin/v1/export` writes. Each object whose
          *     spec differs is written, one change per object. Objects absent from the
-         *     body are left alone unless `prune=true`, which deletes them. Needs
-         *     `admin` when it touches a `vendor` or `settings` object. Every write
-         *     runs in one transaction: when one fails, nothing is written, and an
-         *     object that changed while apply ran answers `conflict`. With
-         *     `dry_run=true`, nothing is written and the answer lists the changes it
-         *     would make, with `id` 0.
+         *     body are left alone unless `prune=true`, which deletes them. A body
+         *     sent as `application/json` is a JSON array of the same documents.
+         *     Needs `admin` when one of its changes is a vendor or settings write,
+         *     or changes `sensitive` or a capture setting. A file that leaves a name
+         *     pointing nowhere (an operation's group, a route's vendor, a model named
+         *     in settings, a vendor order naming a vendor outside its model's route)
+         *     is refused whole with `invalid`, dry run or not, and the message names
+         *     each one. Every write runs in one transaction: when one fails, nothing
+         *     is written, and an object that changed while apply ran answers
+         *     `conflict`. With `dry_run=true`, nothing is written and the answer
+         *     lists the changes it would make, with `id` 0.
          */
         post: operations["applyRegistry"];
         delete?: never;
@@ -733,7 +781,11 @@ export interface webhooks {
          *     run sends nothing. When the settings name a `webhook_secret_ref`, the
          *     request carries `X-Bobr-Signature: sha256=<hex>`, the lowercase hex
          *     HMAC-SHA256 of the raw body keyed with that secret's value, so the
-         *     receiver can check that bobr sent it.
+         *     receiver can check that bobr sent it. Each request carries
+         *     `X-Bobr-Delivery`, the change id, the same on every try, so a receiver
+         *     can drop a repeat. bobr tries a change up to 3 times on a network
+         *     error, 429 or 5xx, and waits the receiver's `Retry-After` when it is
+         *     under 10 seconds. It never follows a redirect.
          */
         post: operations["changeWebhook"];
         delete?: never;
@@ -1434,6 +1486,15 @@ export interface components {
             /**
              * Format: int64
              * @description Write only if the stored version is this; 0 means the object must not exist.
+             */
+            expected_version?: number;
+        };
+        PatchObjectRequest: {
+            /** @description A JSON merge patch (RFC 7396) of the spec for the kind in the path. */
+            patch: Record<string, never>;
+            /**
+             * Format: int64
+             * @description Write only if the stored version is this.
              */
             expected_version?: number;
         };
@@ -2167,6 +2228,83 @@ export interface operations {
             404: components["responses"]["NotFound"];
         };
     };
+    patchObject: {
+        parameters: {
+            query?: {
+                /** @description Validate and answer what would happen, without writing. */
+                dry_run?: components["parameters"]["DryRun"];
+            };
+            header: {
+                /** @description Why this write is made. Stored on the change. At most 1,000 bytes of valid UTF-8, with no control characters. */
+                "X-Bobr-Reason": components["parameters"]["Reason"];
+                /** @description The issue or person an agent acts for. Stored on the change. At most 1,000 bytes of valid UTF-8, with no control characters. */
+                "X-Bobr-On-Behalf-Of"?: components["parameters"]["OnBehalfOf"];
+            };
+            path: {
+                kind: components["parameters"]["Kind"];
+                /** @description 1-128 characters of a-z, 0-9, ".", "_" and "-", starting with a letter or digit. The settings object is named "project". */
+                name: components["parameters"]["ObjectName"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PatchObjectRequest"];
+            };
+        };
+        responses: {
+            /** @description The written object and its change, or `no_change`. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WriteResult"] | components["schemas"]["NoChange"];
+                };
+            };
+            400: components["responses"]["Invalid"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    revertObject: {
+        parameters: {
+            query?: {
+                /** @description Validate and answer what would happen, without writing. */
+                dry_run?: components["parameters"]["DryRun"];
+            };
+            header: {
+                /** @description Why this write is made. Stored on the change. At most 1,000 bytes of valid UTF-8, with no control characters. */
+                "X-Bobr-Reason": components["parameters"]["Reason"];
+                /** @description The issue or person an agent acts for. Stored on the change. At most 1,000 bytes of valid UTF-8, with no control characters. */
+                "X-Bobr-On-Behalf-Of"?: components["parameters"]["OnBehalfOf"];
+            };
+            path: {
+                kind: components["parameters"]["Kind"];
+                /** @description 1-128 characters of a-z, 0-9, ".", "_" and "-", starting with a letter or digit. The settings object is named "project". */
+                name: components["parameters"]["ObjectName"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The written object and its change, or `no_change`. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WriteResult"] | components["schemas"]["NoChange"];
+                };
+            };
+            400: components["responses"]["Invalid"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
     listChanges: {
         parameters: {
             query?: {
@@ -2247,6 +2385,7 @@ export interface operations {
                 };
                 content: {
                     "application/yaml": string;
+                    "application/json": components["schemas"]["ExportDocument"][];
                 };
             };
             401: components["responses"]["Unauthorized"];
@@ -2272,6 +2411,7 @@ export interface operations {
         requestBody: {
             content: {
                 "application/yaml": string;
+                "application/json": components["schemas"]["ExportDocument"][];
             };
         };
         responses: {
@@ -2661,6 +2801,7 @@ export interface operations {
                 };
                 content?: never;
             };
+            400: components["responses"]["Invalid"];
             404: components["responses"]["NotFound"];
         };
     };
@@ -3081,7 +3222,9 @@ export interface operations {
     changeWebhook: {
         parameters: {
             query?: never;
-            header?: {
+            header: {
+                /** @description The change id, the same on every try of that change. */
+                "X-Bobr-Delivery": string;
                 /** @description "sha256=" and the hex HMAC-SHA256 of the raw body. Absent when the settings name no webhook_secret_ref. */
                 "X-Bobr-Signature"?: string;
             };

@@ -38,6 +38,26 @@ describe('sign-in', () => {
     expect(sessionStorage.getItem('bobr-key')).toBeNull();
   });
 
+  it('refuses a key with a character no key has, without sending it', async () => {
+    const { calls, user } = renderWithApp({ search: '?fixture=key' });
+    await user.type(await screen.findByLabelText('API key'), 'bobr_k\u00e9y\u4e00');
+    await user.click(screen.getByRole('button', { name: 'Sign in' }));
+    expect(await screen.findByText('That key was not accepted.')).toBeTruthy();
+    expect(calls.map((c) => c.path)).toEqual(['/healthz']);
+    expect(sessionStorage.getItem('bobr-key')).toBeNull();
+  });
+
+  it('signs in with the cookie in single sign-on mode, forgetting a key left from key mode', async () => {
+    const { calls } = renderWithApp();
+    // Kept by "Keep me signed in" while this server signed in with keys. Sent, it would be checked
+    // as a key and never fall back to the cookie.
+    localStorage.setItem('bobr-key', 'bobr_left_over');
+    expect(await screen.findByRole('navigation', { name: 'Sections' })).toBeTruthy();
+    const me = calls.find((c) => c.path === '/admin/v1/me')!;
+    expect(me.headers['Authorization']).toBeUndefined();
+    expect(localStorage.getItem('bobr-key')).toBeNull();
+  });
+
   it('signs in through /admin/v1/status while /admin/v1/me is not built', async () => {
     renderWithApp({ search: '?fixture=no-me' });
     expect(await screen.findByRole('navigation', { name: 'Sections' })).toBeTruthy();

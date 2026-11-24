@@ -1,0 +1,9 @@
+{
+  "id": "msg_01Mx",
+  "vendor_model": "claude-example-1",
+  "content": [{"type": "text", "text": "Here is the start of a long"}],
+  "finish_reason": "length",
+  "usage": {"input_tokens": 10, "output_tokens": 8},
+  "format": "anthropic",
+  "extra": {"stop_reason": "max_tokens"}
+}
