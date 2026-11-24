@@ -140,7 +140,7 @@ func (a *API) objectWrite(w http.ResponseWriter, r *http.Request) (core.PutObjec
 	}
 	p := principal(r)
 	return core.PutObject{Project: p.Project, Kind: kind, Name: r.PathValue("name"), Reason: reason,
-		Actor: p.Name, ActorKind: p.Kind, OnBehalfOf: onBehalfOf, DryRun: dryRun}, true
+		Actor: p.Name, ActorKind: p.Kind, ActorRole: p.Role, OnBehalfOf: onBehalfOf, DryRun: dryRun}, true
 }
 
 // writeObject runs one registry write and answers it. Below admin, a write with no expected

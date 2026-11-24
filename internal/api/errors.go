@@ -22,6 +22,7 @@ const (
 	FormatAdmin     ErrorFormat = iota // {"error": {"code", "message"}}
 	FormatOpenAI                       // {"error": {"message", "type", "param": null, "code"}}
 	FormatAnthropic                    // {"type": "error", "error": {"type", "message"}}
+	FormatLangfuse                     // Langfuse's {"message", "error"}; until the Langfuse API task builds it, written as FormatAdmin
 )
 
 type adminError struct {
@@ -29,9 +30,10 @@ type adminError struct {
 }
 
 type errorDetail struct {
-	Code    string         `json:"code"`
-	Message string         `json:"message"`
-	Kind    core.ErrorKind `json:"kind,omitempty"` // with code vendor_error, budget_exceeded or privacy_unmet: the last attempt's error kind; with a refusal's code, its kind
+	Code    string             `json:"code"`
+	Message string             `json:"message"`
+	Kind    core.ErrorKind     `json:"kind,omitempty"`   // with code vendor_error, budget_exceeded or privacy_unmet: the last attempt's error kind; with a refusal's code, its kind
+	Checks  []core.CheckResult `json:"checks,omitempty"` // with code check_failed: every check of the refused move
 }
 
 type openAIError struct {
@@ -258,11 +260,19 @@ func anthropicType(status int) string {
 	return "invalid_request_error"
 }
 
-// writeStoreError maps a store error: ErrNotFound 404 not_found, ErrInvalid 400 invalid,
-// ErrExists, ErrVersionConflict and ErrConflict 409 conflict, ErrUnreadable 503 unavailable
-// (message: err.Error()), anything else 500 internal with a generic message, after logging the error.
+// writeStoreError maps a store error: a *core.CheckError 409 check_failed with its checks in the admin
+// format, any other ErrCheckFailed 409 check_failed, ErrForbidden 403 forbidden, ErrNotFound 404 not_found,
+// ErrInvalid 400 invalid, ErrExists, ErrVersionConflict and ErrConflict 409 conflict, ErrUnreadable 503
+// unavailable (message: err.Error()), anything else 500 internal with a generic message, after logging the error.
 func (a *API) writeStoreError(w http.ResponseWriter, f ErrorFormat, err error) {
+	var ce *core.CheckError
 	switch {
+	case errors.As(err, &ce) && f == FormatAdmin:
+		writeJSON(w, http.StatusConflict, adminError{Error: errorDetail{Code: "check_failed", Message: err.Error(), Checks: ce.Checks}})
+	case errors.Is(err, core.ErrCheckFailed):
+		writeError(w, f, http.StatusConflict, "check_failed", err.Error())
+	case errors.Is(err, core.ErrForbidden):
+		writeError(w, f, http.StatusForbidden, "forbidden", err.Error())
 	case errors.Is(err, core.ErrNotFound):
 		writeError(w, f, http.StatusNotFound, "not_found", err.Error())
 	case errors.Is(err, core.ErrInvalid):
