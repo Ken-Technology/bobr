@@ -45,6 +45,15 @@ var (
 	vcat        = VendorCatalog{Provider: "demo-a", List: "off", Prices: "manual", Templates: []IDTemplate{tmpl}, Map: map[string]string{"Swift-2": "acme/swift-2"}}
 	tmpl        = IDTemplate{Labs: []string{"acme"}, Template: "acme-{model}"}
 	catSettings = CatalogSettings{Probe: &yes, Notify: []string{"ops"}, EvalMonthlyCapUSD: 250}
+	expSpec     = ExperimentSpec{Operation: "op1", Control: "default", Unit: UnitTenant, Primary: MetricRef{Metric: "cost_per_call", Better: BetterLower}, Guardrails: []Guardrail{{Metric: "error_rate", MaxWorse: 0.02, Relative: true}}, Metrics: []string{"outcome:reply"}, OutcomeWindowSeconds: 3600, MDE: 0.05, PlannedUnits: 1000, Alpha: 0.05, Mode: ExperimentModeFixed, AutoStop: &yes, State: ExperimentConcluded, StartedAt: &t0, EndedAt: &t1, EndReason: "concluded", Shipped: "concise"}
+	phase       = Phase{Number: 2, Start: t0, End: &t1, ChangeID: 7, Weights: map[string]int{"default": 50, "concise": 50}, Arms: []string{"concise", "default"}, Variants: []Variant{{Name: "default", Weight: 50, Settings: sett}}}
+	event       = PhaseEvent{At: t0, Type: EventModel, Phase: 2, ChangeID: 8, Kind: KindModel, Name: "m1", Detail: "route v1 to v2"}
+	armValue    = ArmValue{Variant: "concise", Value: f(0.5), N: 120, Low: f(0.4), High: f(0.6)}
+	comparison  = Comparison{Variant: "concise", Change: f(-0.1), Low: f(-0.2), High: f(0.01), Relative: f(-0.2), RelativeLow: f(-0.3), RelativeHigh: f(0.02), Verdict: VerdictUndecided, Alpha: 0.025, UnitsNeeded: &id42, UnitsNeededOver10x: true}
+	metric      = MetricResult{Metric: "cost_per_call", Better: BetterLower, Role: MetricDecides, Arms: []ArmValue{armValue}, Comparisons: []Comparison{comparison}, Note: "matured units 0 of 10"}
+	verdict     = Verdict{Status: StatusBetter, Winner: "concise", Decided: true, Arms: map[string]string{"concise": VerdictBetter}}
+	alert       = ReportAlert{Type: AlertDecided, At: t0, Channels: []AlertDelivery{{Channel: "ops", Sent: true, Error: "x"}}}
+	replay      = ReplaySummary{RunID: "r1", Dataset: "d1", StartedAt: t0, Phase: 2, Summary: raw, Gate: raw, Changed: []string{"concise"}}
 	dialect     = Dialect{Thinking: DialectEnableThinking, StreamUsage: DialectAlways, CostField: DialectOpenRouter}
 	unitRule    = UnitRule{When: map[string]string{FactSize: "1024x1024"}, PerUnit: 0.04}
 	mapping     = Mapping{Method: "POST", Path: "/v1/classify", Request: "{'input': req.input}", Response: "{'text': resp.body.text}", Usage: "{'units': 1.0}", Error: "'bad_request'"}
@@ -105,8 +114,8 @@ var contractCases = []contractCase{
 		always: ""},
 	{name: "SettingsSpec",
 		value: SettingsSpec{Defaults: sett, ChangeWebhookURL: "https://example.com/hook", WebhookSecretRef: "hook.key",
-			CaptureDays: 7, Members: map[string]Role4Key{"@example.com": RoleRead}, Catalog: catSettings, VerdictDays: 60},
-		keys:   "defaults change_webhook_url webhook_secret_ref capture_days members catalog verdict_days",
+			CaptureDays: 7, Members: map[string]Role4Key{"@example.com": RoleRead}, AB: &ABSettings{ReportEverySeconds: 60}, Catalog: catSettings, VerdictDays: 60},
+		keys:   "defaults change_webhook_url webhook_secret_ref capture_days members ab catalog verdict_days",
 		always: ""},
 	{name: "CacheHint", value: CacheHint{TTLSeconds: 300}, keys: "ttl_seconds", always: ""},
 	{name: "ContentPart", value: part,
@@ -199,6 +208,77 @@ var contractCases = []contractCase{
 		value:  Notification{Kind: "budget", Title: "t", Text: "x", Severity: "warning", At: t0, Link: "/app/budgets", Data: raw},
 		keys:   "kind title text severity at link data",
 		always: "kind title text severity at"},
+
+	// The A/B workstream's types (ab.go).
+	{name: "ExperimentSpec", value: expSpec,
+		keys:   "operation control unit primary guardrails metrics outcome_window_seconds mde planned_units alpha mode auto_stop state started_at ended_at end_reason shipped",
+		always: "operation primary"},
+	{name: "MetricRef", value: expSpec.Primary, keys: "metric better", always: "metric"},
+	{name: "Guardrail", value: expSpec.Guardrails[0], keys: "metric max_worse relative", always: "metric max_worse"},
+	{name: "ABSettings",
+		value:  ABSettings{ReportEverySeconds: 60, MaxRunning: 5, Notify: []string{"ops"}, ReplayCapUSD: 1.5},
+		keys:   "report_every_seconds max_running notify replay_cap_usd",
+		always: ""},
+	{name: "Outcome",
+		value:  Outcome{ID: "o1", Name: "reply", Unit: "u1", Tenant: "t1", Entity: "e1", CallID: "c1", Value: 2, At: t0, ExternalID: "x1", ReceivedAt: t1},
+		keys:   "id name unit tenant entity call_id value at external_id received_at",
+		always: "id name value at received_at"},
+	{name: "Phase", value: phase,
+		keys:   "number start end change_id weights arms variants",
+		always: "number start change_id weights arms variants"},
+	{name: "PhaseEvent", value: event, keys: "at type phase change_id kind name detail", always: "at type phase"},
+	{name: "SplitCheck",
+		value: SplitCheck{Status: SplitOK, Evidence: f(0.3), Units: map[string]int64{"concise": 10}, Expected: map[string]float64{"concise": 0.5},
+			Crossovers: 1, LeakUnits: 2, NoUnitCalls: 3},
+		keys:   "status evidence units expected crossovers leak_units no_unit_calls",
+		always: "status units expected crossovers leak_units no_unit_calls"},
+	{name: "ArmSummary",
+		value: ArmSummary{Variant: "concise", Weight: 50, Control: true, Units: 10, Calls: 20, SpendUSD: 0.5, Crossovers: 1, NoUnitCalls: 2,
+			Models: map[string]int64{"m1": 20}, ExtraCostPerDayUSD: f(1.5)},
+		keys:   "variant weight control units calls spend_usd crossovers no_unit_calls models extra_cost_per_day_usd",
+		always: "variant weight units calls spend_usd crossovers no_unit_calls"},
+	{name: "ArmValue", value: armValue, keys: "variant value n low high", always: "variant n"},
+	{name: "Comparison", value: comparison,
+		keys:   "variant change low high relative relative_low relative_high verdict alpha units_needed units_needed_over_10x",
+		always: "variant verdict alpha"},
+	{name: "MetricResult", value: metric, keys: "metric better role arms comparisons note", always: "metric better role arms"},
+	{name: "GuardrailResult",
+		value:  GuardrailResult{Metric: "error_rate", MaxWorse: 0.02, Relative: true, Variant: "concise", Change: f(0.01), Low: f(0), High: f(0.03), Bound: f(0.03), Broken: true},
+		keys:   "metric max_worse relative variant change low high bound broken",
+		always: "metric max_worse variant broken"},
+	{name: "Verdict", value: verdict, keys: "status winner decided arms", always: "status decided"},
+	{name: "AlertDelivery", value: alert.Channels[0], keys: "channel sent error", always: "channel sent"},
+	{name: "ReportAlert", value: alert, keys: "type at channels", always: "type at channels"},
+	{name: "ReplaySummary", value: replay, keys: "run_id dataset started_at phase summary gate changed", always: "run_id dataset started_at phase"},
+	{name: "Report",
+		value: Report{Project: "p", Experiment: "x1", Operation: "op1", Phase: 2, Phases: 3, Start: t0, End: &t1, ComputedAt: t1,
+			State: ExperimentRunning, Control: "default", Unit: UnitUnit, Mode: ExperimentModeSequential, Alpha: 0.05,
+			NoControl: true, NotInForce: true, Stale: true, Hourly: true, SplitCheck: SplitCheck{Status: SplitOK},
+			Arms: []ArmSummary{{Variant: "default"}}, Metrics: []MetricResult{metric},
+			Guardrails: []GuardrailResult{{Metric: "error_rate", Variant: "concise"}}, Verdict: verdict,
+			Events: []PhaseEvent{event}, Replay: &replay, Alerts: []ReportAlert{alert}},
+		keys: "project experiment operation phase phases start end computed_at state control unit mode alpha no_control " +
+			"not_in_force stale hourly split_check arms metrics guardrails verdict events replay alerts",
+		always: "project experiment operation phase phases start computed_at state control unit mode alpha split_check arms metrics verdict"},
+	{name: "ReportPoint",
+		value:  ReportPoint{Hour: t0, ComputedAt: t1, Phase: 2, Metric: "cost_per_call", Arms: []ArmValue{armValue}, Comparisons: []Comparison{comparison}},
+		keys:   "hour computed_at phase metric arms comparisons",
+		always: "hour computed_at phase metric arms"},
+	{name: "ExperimentSummary",
+		value: ExperimentSummary{Name: "x1", Version: 3, Spec: expSpec, Phase: &phase, ReportPhase: 2, ComputedAt: &t1, Split: SplitOK,
+			Verdict: &verdict, Primary: &metric},
+		keys:   "name version spec phase report_phase computed_at split verdict primary",
+		always: "name version spec"},
+	{name: "ExperimentDetail",
+		value:  ExperimentDetail{Name: "x1", Version: 3, Spec: expSpec, Phases: []Phase{phase}, Events: []PhaseEvent{event}},
+		keys:   "name version spec phases events",
+		always: "name version spec phases events"},
+	{name: "PlanCounts", value: PlanCounts{Fixed: 100, Sequential: 140}, keys: "fixed sequential", always: "fixed sequential"},
+	{name: "Plan",
+		value: Plan{Operation: "op1", Metric: "cost_per_call", MDE: 0.05, Alpha: 0.05, Power: 0.8, Share: 0.5, Since: t0, Baseline: 0.01,
+			UnitVariance: 0.002, UnitsPerDay: 300, UnitsPerArm: PlanCounts{Fixed: 100, Sequential: 140}, Days: 3, DaysFixed: 2},
+		keys:   "operation metric mde alpha power share since baseline unit_variance units_per_day units_per_arm days days_fixed",
+		always: "operation metric mde alpha power share since baseline unit_variance units_per_day units_per_arm days days_fixed"},
 
 	// catalog: the model catalog's types.
 	{name: "FamilySpec",
@@ -428,6 +508,7 @@ func TestSpecsHaveNoEmptyBlocks(t *testing.T) {
 	zero := map[Kind]any{
 		KindVendor: VendorSpec{}, KindModel: ModelSpec{}, KindGroup: GroupSpec{},
 		KindOperation: OperationSpec{}, KindOverride: OverrideSpec{}, KindSettings: SettingsSpec{},
+		KindExperiment: ExperimentSpec{},
 
 		// catalog: family, catalog_source
 		KindFamily: FamilySpec{}, KindCatalogSource: CatalogSourceSpec{},
@@ -439,6 +520,8 @@ func TestSpecsHaveNoEmptyBlocks(t *testing.T) {
 		KindOperation: `{"group":"g1","type":"chat","settings":{},"variants":[{"name":"a","weight":1,"settings":{}}]}`,
 		KindOverride:  `{"tenant":"t1","group":"g1","settings":{"max_tokens":5}}`,
 		KindSettings:  `{"defaults":{},"capture_days":7}`,
+
+		KindExperiment: `{"operation":"op1","primary":{"metric":"cost_per_call"},"guardrails":[{"metric":"error_rate","max_worse":0.02}]}`,
 
 		// catalog: family, catalog_source
 		KindFamily:        `{"catalog_family":"acme/swift","current":"m1"}`,

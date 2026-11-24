@@ -871,6 +871,326 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/v1/experiments": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List the experiments, with each one's current phase and newest report
+         * @description Every experiment object, by name, with its current phase and the
+         *     verdict and primary metric of its newest stored report.
+         */
+        get: operations["listExperiments"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/experiments/{name}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description 1-128 characters of a-z, 0-9, ".", "_" and "-", starting with a letter or digit. The settings object is named "project". */
+                name: components["parameters"]["ObjectName"];
+            };
+            cookie?: never;
+        };
+        /** Get one experiment with its phases and events */
+        get: operations["getExperiment"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/experiments/{name}/start": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description 1-128 characters of a-z, 0-9, ".", "_" and "-", starting with a letter or digit. The settings object is named "project". */
+                name: components["parameters"]["ObjectName"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Start a draft experiment
+         * @description Sets the experiment's state to `running` and, with `weights`, the
+         *     operation's variant weights, in one audited write. With
+         *     `dry_run=true`, nothing is written.
+         */
+        post: operations["startExperiment"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/experiments/{name}/ramp": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description 1-128 characters of a-z, 0-9, ".", "_" and "-", starting with a letter or digit. The settings object is named "project". */
+                name: components["parameters"]["ObjectName"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Change a running experiment's weights
+         * @description Sets the operation's variant weights, which starts a new phase. It
+         *     needs `weights`: a body without them answers 400. With
+         *     `dry_run=true`, nothing is written.
+         */
+        post: operations["rampExperiment"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/experiments/{name}/stop": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description 1-128 characters of a-z, 0-9, ".", "_" and "-", starting with a letter or digit. The settings object is named "project". */
+                name: components["parameters"]["ObjectName"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Stop a running experiment
+         * @description Sets the experiment's state to `stopped`. With `dry_run=true`,
+         *     nothing is written.
+         */
+        post: operations["stopExperiment"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/experiments/{name}/conclude": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description 1-128 characters of a-z, 0-9, ".", "_" and "-", starting with a letter or digit. The settings object is named "project". */
+                name: components["parameters"]["ObjectName"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Conclude an experiment and ship one variant
+         * @description Sets the experiment's state to `concluded` and ships the variant
+         *     `ship`. With `dry_run=true`, nothing is written.
+         */
+        post: operations["concludeExperiment"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/experiments/{name}/report": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description 1-128 characters of a-z, 0-9, ".", "_" and "-", starting with a letter or digit. The settings object is named "project". */
+                name: components["parameters"]["ObjectName"];
+            };
+            cookie?: never;
+        };
+        /** The report of one phase of an experiment */
+        get: operations["getExperimentReport"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/experiments/{name}/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description 1-128 characters of a-z, 0-9, ".", "_" and "-", starting with a letter or digit. The settings object is named "project". */
+                name: components["parameters"]["ObjectName"];
+            };
+            cookie?: never;
+        };
+        /** One metric's hourly values over a phase */
+        get: operations["getExperimentHistory"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/experiments/{name}/replay": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description 1-128 characters of a-z, 0-9, ".", "_" and "-", starting with a letter or digit. The settings object is named "project". */
+                name: components["parameters"]["ObjectName"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Replay a phase's arms on an eval suite
+         * @description Starts an eval run of the phase's arms on a sample of the suite's
+         *     dataset, under the project's replay spend cap. A replay writes no
+         *     registry object: this takes no `X-Bobr-Reason` and has no dry run.
+         */
+        post: operations["replayExperiment"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/operations/{name}/plan": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description 1-128 characters of a-z, 0-9, ".", "_" and "-", starting with a letter or digit. The settings object is named "project". */
+                name: components["parameters"]["ObjectName"];
+            };
+            cookie?: never;
+        };
+        /** How many units and days a test on this operation needs */
+        get: operations["planExperiment"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/operations/{name}/variants": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description 1-128 characters of a-z, 0-9, ".", "_" and "-", starting with a letter or digit. The settings object is named "project". */
+                name: components["parameters"]["ObjectName"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Add a variant to an operation
+         * @description Writes the operation with one more variant. With `dry_run=true`,
+         *     nothing is written.
+         */
+        post: operations["addVariant"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/operations/{name}/variants/{variant}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description 1-128 characters of a-z, 0-9, ".", "_" and "-", starting with a letter or digit. The settings object is named "project". */
+                name: components["parameters"]["ObjectName"];
+                /** @description The variant's name. */
+                variant: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Remove a variant from an operation
+         * @description Writes the operation without the variant. With `dry_run=true`,
+         *     nothing is written.
+         */
+        delete: operations["removeVariant"];
+        options?: never;
+        head?: never;
+        /**
+         * Change a variant's weight or settings
+         * @description A field that is set replaces that field of the variant. With
+         *     `dry_run=true`, nothing is written.
+         */
+        patch: operations["setVariant"];
+        trace?: never;
+    };
+    "/v1/outcomes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Report business outcomes per unit
+         * @description Stores each outcome in the key's project. An outcome whose
+         *     `external_id` already exists in the project is skipped and counted
+         *     as a duplicate. Outcomes hold names, numbers and opaque ids, never
+         *     text. Outcomes are not a config change: this takes no
+         *     `X-Bobr-Reason` and has no dry run.
+         */
+        post: operations["postOutcomes"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/outcomes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List outcomes, one page at a time */
+        get: operations["listOutcomes"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/mcp": {
         parameters: {
             query?: never;
@@ -1497,12 +1817,12 @@ export interface components {
          *     `secret` for the audited writes of API keys and secrets.
          * @enum {string}
          */
-        Kind: "vendor" | "model" | "group" | "operation" | "override" | "settings" | "key" | "secret" | "family" | "catalog_source";
+        Kind: "vendor" | "model" | "group" | "operation" | "override" | "experiment" | "settings" | "key" | "secret" | "family" | "catalog_source";
         /**
          * @description The kind of a registry object. Keys and secrets are not objects.
          * @enum {string}
          */
-        ObjectKind: "vendor" | "model" | "group" | "operation" | "override" | "settings" | "family" | "catalog_source";
+        ObjectKind: "vendor" | "model" | "group" | "operation" | "override" | "experiment" | "settings" | "family" | "catalog_source";
         /** @enum {string} */
         OperationType: "chat" | "embedding" | "rerank" | "transcription" | "speech" | "image" | "video" | "ocr" | "evaluation" | "external";
         /**
@@ -1934,6 +2254,7 @@ export interface components {
             members?: {
                 [key: string]: "read" | "change" | "admin";
             };
+            ab?: components["schemas"]["ABSettings"];
             catalog?: components["schemas"]["CatalogSettings"];
             /** @description How long verdict rows are kept, in days. 0 means 30. */
             verdict_days?: number;
@@ -2041,6 +2362,464 @@ export interface components {
             created_at: string;
             /** Format: date-time */
             expires_at: string;
+        };
+        /**
+         * @description Where an experiment is in its life. Only the A/B routes and auto-stop change it.
+         * @enum {string}
+         */
+        ExperimentState: "draft" | "running" | "stopped" | "concluded";
+        /**
+         * @description Which call field an experiment randomizes on: `unit` (X-Bobr-Unit),
+         *     `tenant` (X-Bobr-Tenant), `entity` (X-Bobr-Entity), or `call`, each
+         *     call on its own.
+         * @enum {string}
+         */
+        UnitKind: "unit" | "tenant" | "entity" | "call";
+        MetricRef: {
+            /**
+             * @description A call metric, or `outcome:`, `outcome_value:` or `score:` and a
+             *     name.
+             */
+            metric: string;
+            /**
+             * @description The direction that is better; absent means the metric's own.
+             * @enum {string}
+             */
+            better?: "lower" | "higher";
+        };
+        /**
+         * @description A limit on how much worse a treatment arm may be on one metric.
+         *     `max_worse` is absolute, or a share of the control's value when
+         *     `relative` is set (0.25 is 25% worse).
+         */
+        Guardrail: {
+            metric: string;
+            max_worse: number;
+            relative?: boolean;
+        };
+        /**
+         * @description An A/B test on one operation. A field left out takes its default when
+         *     read; the store keeps the spec as written. A draft or running
+         *     experiment must name an operation that exists and a control variant
+         *     it has.
+         */
+        ExperimentSpec: {
+            operation: string;
+            /** @description The control variant. Absent means `default`. */
+            control?: string;
+            unit?: components["schemas"]["UnitKind"];
+            primary: components["schemas"]["MetricRef"];
+            guardrails?: components["schemas"]["Guardrail"][];
+            /** @description Metrics to watch. Every call metric is always shown. */
+            metrics?: string[];
+            /** @description How long after a unit's first call its outcomes count. 0 means 604800; else from 60 to 31536000 (365 days). */
+            outcome_window_seconds?: number;
+            /** @description The smallest relative change worth finding. 0 means not set. */
+            mde?: number;
+            /** @description Units per arm. 0 means not set. */
+            planned_units?: number;
+            /** @description 0 means 0.05. */
+            alpha?: number;
+            /**
+             * @description `sequential` intervals are valid at every look; `fixed` intervals
+             *     are valid once, at the planned size. Absent means `sequential`.
+             * @enum {string}
+             */
+            mode?: "sequential" | "fixed";
+            /** @description Lower a treatment arm that breaks a guardrail to weight 0. Absent means true. */
+            auto_stop?: boolean;
+            state?: components["schemas"]["ExperimentState"];
+            /**
+             * Format: date-time
+             * @description Set exactly when the state is not `draft`.
+             */
+            started_at?: string;
+            /**
+             * Format: date-time
+             * @description Set exactly when the state is `stopped` or `concluded`.
+             */
+            ended_at?: string;
+            /** @description "stopped by <who>", "guardrail <metric>" or "concluded". */
+            end_reason?: string;
+            /** @description The variant a conclude shipped. Set only when the state is `concluded`. */
+            shipped?: string;
+        };
+        /** @description A project's A/B settings. */
+        ABSettings: {
+            /** @description How often the report job reports the project. 0 means 300; else from 10 to 86400 (a day). */
+            report_every_seconds?: number;
+            /** @description How many experiments may run at once. 0 means 50. */
+            max_running?: number;
+            /** @description The channels alerts go to. */
+            notify?: string[];
+            /** @description The spend cap of one replay's eval run. 0 means 2. */
+            replay_cap_usd?: number;
+        };
+        /** @description One business result for a unit, reported by an app. It holds no text. */
+        Outcome: {
+            /** Format: uuid */
+            id: string;
+            name: string;
+            unit?: string;
+            tenant?: string;
+            entity?: string;
+            call_id?: string;
+            value: number;
+            /**
+             * Format: date-time
+             * @description When it happened.
+             */
+            at: string;
+            external_id?: string;
+            /** Format: date-time */
+            received_at: string;
+        };
+        /** @description A stretch of an experiment with one set of weights and arm settings. */
+        Phase: {
+            number: number;
+            /** Format: date-time */
+            start: string;
+            /**
+             * Format: date-time
+             * @description Absent while the phase runs.
+             */
+            end?: string;
+            /**
+             * Format: int64
+             * @description The change that started the phase.
+             */
+            change_id: number;
+            /** @description The weight of every variant of the operation. */
+            weights: {
+                [key: string]: number;
+            };
+            /** @description The variants with weight above 0, by name. */
+            arms: string[];
+            /** @description The operation's variants as they were. */
+            variants: components["schemas"]["Variant"][];
+        };
+        /** @description Something that happened during an experiment, such as a model change or a new phase. */
+        PhaseEvent: {
+            /** Format: date-time */
+            at: string;
+            /** @enum {string} */
+            type: "phase" | "model" | "family" | "label" | "drain" | "stop" | "conclude" | "not_in_force";
+            phase: number;
+            /** Format: int64 */
+            change_id?: number;
+            kind?: components["schemas"]["Kind"];
+            name?: string;
+            /** @description Names and numbers only. */
+            detail?: string;
+        };
+        /** @description The sample ratio check of one phase. */
+        SplitCheck: {
+            /** @enum {string} */
+            status: "too_few" | "leak" | "mismatch" | "ok";
+            /** @description The Bayes factor; absent under 100 units. */
+            evidence?: number;
+            /** @description Units by the arm of each unit's first call. */
+            units: {
+                [key: string]: number;
+            };
+            /** @description Each arm's share of the weights. */
+            expected: {
+                [key: string]: number;
+            };
+            /**
+             * Format: int64
+             * @description Units seen in two arms.
+             */
+            crossovers: number;
+            /**
+             * Format: int64
+             * @description Units in an arm of weight 0.
+             */
+            leak_units: number;
+            /** Format: int64 */
+            no_unit_calls: number;
+        };
+        /** @description One arm's counts in a phase. */
+        ArmSummary: {
+            variant: string;
+            weight: number;
+            control?: boolean;
+            /** Format: int64 */
+            units: number;
+            /** Format: int64 */
+            calls: number;
+            spend_usd: number;
+            /** Format: int64 */
+            crossovers: number;
+            /** Format: int64 */
+            no_unit_calls: number;
+            /** @description Calls per model. */
+            models?: {
+                [key: string]: number;
+            };
+            /** @description Treatments only. */
+            extra_cost_per_day_usd?: number;
+        };
+        /** @description One arm's value of a metric. A value or bound that cannot be computed is absent, never 0. */
+        ArmValue: {
+            variant: string;
+            value?: number;
+            /**
+             * Format: int64
+             * @description Units counted.
+             */
+            n: number;
+            low?: number;
+            high?: number;
+        };
+        /** @description One treatment arm against the control on one metric. A value or bound that cannot be computed is absent. */
+        Comparison: {
+            variant: string;
+            /** @description The treatment's value minus the control's. */
+            change?: number;
+            low?: number;
+            high?: number;
+            /** @description The treatment's value over the control's, minus 1. */
+            relative?: number;
+            relative_low?: number;
+            relative_high?: number;
+            /** @enum {string} */
+            verdict: "better" | "worse" | "equivalent" | "undecided";
+            /** @description After the Bonferroni split. */
+            alpha: number;
+            /** Format: int64 */
+            units_needed?: number;
+            units_needed_over_10x?: boolean;
+        };
+        /** @description One metric across the arms of a phase. */
+        MetricResult: {
+            metric: string;
+            /** @enum {string} */
+            better: "lower" | "higher" | "none";
+            /** @enum {string} */
+            role: "decides" | "advisory" | "descriptive";
+            arms: components["schemas"]["ArmValue"][];
+            comparisons?: components["schemas"]["Comparison"][];
+            note?: string;
+        };
+        /** @description One guardrail on one treatment arm. */
+        GuardrailResult: {
+            metric: string;
+            max_worse: number;
+            relative?: boolean;
+            variant: string;
+            change?: number;
+            low?: number;
+            high?: number;
+            /** @description The one-sided bound in the bad direction. */
+            bound?: number;
+            broken: boolean;
+        };
+        /** @description The experiment's answer for a phase. */
+        Verdict: {
+            /** @enum {string} */
+            status: "untrustworthy" | "guardrail" | "better" | "worse" | "equivalent" | "undecided" | "no_control";
+            winner?: string;
+            decided: boolean;
+            /** @description Each treatment's verdict on the primary metric. */
+            arms?: {
+                [key: string]: string;
+            };
+        };
+        /** @description One channel's delivery of an alert. */
+        AlertDelivery: {
+            channel: string;
+            sent: boolean;
+            error?: string;
+        };
+        /** @description One alert sent for a phase. Each type is recorded once per phase. */
+        ReportAlert: {
+            /** @enum {string} */
+            type: "ab.srm" | "ab.decided" | "ab.guardrail";
+            /** Format: date-time */
+            at: string;
+            channels: components["schemas"]["AlertDelivery"][];
+        };
+        /** @description The newest replay of a phase. */
+        ReplaySummary: {
+            run_id: string;
+            dataset: string;
+            /** Format: date-time */
+            started_at: string;
+            phase: number;
+            /** @description The run's paired diff. */
+            summary?: Record<string, never>;
+            /** @description The eval gate's answer. */
+            gate?: Record<string, never>;
+            /** @description The arms whose settings changed since the phase. */
+            changed?: string[];
+        };
+        /** @description The computed result of one phase of an experiment. */
+        Report: {
+            project: string;
+            experiment: string;
+            operation: string;
+            phase: number;
+            /** @description How many phases the experiment has. */
+            phases: number;
+            /** Format: date-time */
+            start: string;
+            /** Format: date-time */
+            end?: string;
+            /** Format: date-time */
+            computed_at: string;
+            state: components["schemas"]["ExperimentState"];
+            control: string;
+            unit: components["schemas"]["UnitKind"];
+            /** @enum {string} */
+            mode: "sequential" | "fixed";
+            alpha: number;
+            no_control?: boolean;
+            not_in_force?: boolean;
+            stale?: boolean;
+            /** @description Computed once an hour after a timeout. */
+            hourly?: boolean;
+            split_check: components["schemas"]["SplitCheck"];
+            arms: components["schemas"]["ArmSummary"][];
+            metrics: components["schemas"]["MetricResult"][];
+            guardrails?: components["schemas"]["GuardrailResult"][];
+            verdict: components["schemas"]["Verdict"];
+            events?: components["schemas"]["PhaseEvent"][];
+            replay?: components["schemas"]["ReplaySummary"];
+            alerts?: components["schemas"]["ReportAlert"][];
+        };
+        /** @description One hour's stored value of one metric. */
+        ReportPoint: {
+            /** Format: date-time */
+            hour: string;
+            /** Format: date-time */
+            computed_at: string;
+            phase: number;
+            metric: string;
+            arms: components["schemas"]["ArmValue"][];
+            comparisons?: components["schemas"]["Comparison"][];
+        };
+        /** @description One row of the experiment list. */
+        ExperimentSummary: {
+            name: string;
+            /** Format: int64 */
+            version: number;
+            spec: components["schemas"]["ExperimentSpec"];
+            phase?: components["schemas"]["Phase"];
+            /** @description The phase of the newest stored report. */
+            report_phase?: number;
+            /** Format: date-time */
+            computed_at?: string;
+            /** @description The split check's status. */
+            split?: string;
+            verdict?: components["schemas"]["Verdict"];
+            primary?: components["schemas"]["MetricResult"];
+        };
+        /** @description One experiment with its phases and events. */
+        ExperimentDetail: {
+            name: string;
+            /** Format: int64 */
+            version: number;
+            spec: components["schemas"]["ExperimentSpec"];
+            phases: components["schemas"]["Phase"][];
+            events: components["schemas"]["PhaseEvent"][];
+        };
+        /** @description Units per arm by interval mode. */
+        PlanCounts: {
+            /** Format: int64 */
+            fixed: number;
+            /** Format: int64 */
+            sequential: number;
+        };
+        /** @description How many units and days a test needs. */
+        Plan: {
+            operation: string;
+            metric: string;
+            mde: number;
+            alpha: number;
+            power: number;
+            share: number;
+            /** Format: date-time */
+            since: string;
+            baseline: number;
+            unit_variance: number;
+            units_per_day: number;
+            units_per_arm: components["schemas"]["PlanCounts"];
+            /**
+             * Format: int64
+             * @description For sequential intervals, the default mode.
+             */
+            days: number;
+            /** Format: int64 */
+            days_fixed: number;
+        };
+        ExperimentList: {
+            experiments: components["schemas"]["ExperimentSummary"][];
+        };
+        ReportHistory: {
+            points: components["schemas"]["ReportPoint"][];
+        };
+        OutcomeList: {
+            outcomes: components["schemas"]["Outcome"][];
+            /** @description The cursor of the next page; absent or empty on the last page. */
+            next_cursor?: string;
+        };
+        PostOutcomesResponse: {
+            /** Format: int64 */
+            inserted: number;
+            /** Format: int64 */
+            duplicates: number;
+        };
+        ReplayResponse: {
+            run_id: string;
+            dataset: string;
+        };
+        /** @description The objects an A/B write wrote and their changes, in one transaction. */
+        ABWriteResult: {
+            objects: components["schemas"]["Object"][];
+            changes: components["schemas"]["Change"][];
+        };
+        /** @description Start takes it with or without `weights`; ramp needs `weights`. */
+        WeightsRequest: {
+            /** @description The weight of each variant, by name. */
+            weights?: {
+                [key: string]: number;
+            };
+        };
+        ConcludeRequest: {
+            /** @description The variant to ship. */
+            ship: string;
+        };
+        ReplayRequest: {
+            suite: string;
+            /** @description The phase to replay; the current one when left out. */
+            phase?: number;
+            /** @default 50 */
+            sample: number;
+        };
+        /** @description A field that is set replaces that field of the variant. */
+        VariantPatch: {
+            weight?: number;
+            settings?: components["schemas"]["Settings"];
+        };
+        PostOutcomesRequest: {
+            outcomes: components["schemas"]["OutcomeInput"][];
+        };
+        /** @description One outcome to store. Name at least one of unit, tenant, entity and call_id. */
+        OutcomeInput: {
+            name: string;
+            unit?: string;
+            tenant?: string;
+            entity?: string;
+            call_id?: string;
+            /** @default 1 */
+            value: number;
+            /**
+             * Format: date-time
+             * @description When it happened.
+             */
+            at?: string;
+            external_id?: string;
         };
         CacheHint: {
             /** @description 0 means the vendor's default. */
@@ -5519,6 +6298,559 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["LedgerWriteResult"];
+                };
+            };
+            400: components["responses"]["Invalid"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    listExperiments: {
+        parameters: {
+            query?: {
+                /** @description Only experiments on this operation. */
+                operation?: string;
+                /** @description Only experiments in this state. */
+                state?: components["schemas"]["ExperimentState"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The experiments. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ExperimentList"];
+                };
+            };
+            400: components["responses"]["Invalid"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            /** @description The database is down, or a report query ran past its timeout. Code `unavailable`. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    getExperiment: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description 1-128 characters of a-z, 0-9, ".", "_" and "-", starting with a letter or digit. The settings object is named "project". */
+                name: components["parameters"]["ObjectName"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The experiment. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ExperimentDetail"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    startExperiment: {
+        parameters: {
+            query?: {
+                /** @description Validate and answer what would happen, without writing. */
+                dry_run?: components["parameters"]["DryRun"];
+            };
+            header: {
+                /** @description Why this write is made. Stored on the change. At most 1,000 bytes of valid UTF-8, with no control characters. */
+                "X-Bobr-Reason": components["parameters"]["Reason"];
+                /** @description The issue or person an agent acts for. Stored on the change. At most 1,000 bytes of valid UTF-8, with no control characters. */
+                "X-Bobr-On-Behalf-Of"?: components["parameters"]["OnBehalfOf"];
+            };
+            path: {
+                /** @description 1-128 characters of a-z, 0-9, ".", "_" and "-", starting with a letter or digit. The settings object is named "project". */
+                name: components["parameters"]["ObjectName"];
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["WeightsRequest"];
+            };
+        };
+        responses: {
+            /** @description The written objects and their changes. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ABWriteResult"];
+                };
+            };
+            400: components["responses"]["Invalid"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    rampExperiment: {
+        parameters: {
+            query?: {
+                /** @description Validate and answer what would happen, without writing. */
+                dry_run?: components["parameters"]["DryRun"];
+            };
+            header: {
+                /** @description Why this write is made. Stored on the change. At most 1,000 bytes of valid UTF-8, with no control characters. */
+                "X-Bobr-Reason": components["parameters"]["Reason"];
+                /** @description The issue or person an agent acts for. Stored on the change. At most 1,000 bytes of valid UTF-8, with no control characters. */
+                "X-Bobr-On-Behalf-Of"?: components["parameters"]["OnBehalfOf"];
+            };
+            path: {
+                /** @description 1-128 characters of a-z, 0-9, ".", "_" and "-", starting with a letter or digit. The settings object is named "project". */
+                name: components["parameters"]["ObjectName"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WeightsRequest"];
+            };
+        };
+        responses: {
+            /** @description The written objects and their changes. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ABWriteResult"];
+                };
+            };
+            400: components["responses"]["Invalid"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    stopExperiment: {
+        parameters: {
+            query?: {
+                /** @description Validate and answer what would happen, without writing. */
+                dry_run?: components["parameters"]["DryRun"];
+            };
+            header: {
+                /** @description Why this write is made. Stored on the change. At most 1,000 bytes of valid UTF-8, with no control characters. */
+                "X-Bobr-Reason": components["parameters"]["Reason"];
+                /** @description The issue or person an agent acts for. Stored on the change. At most 1,000 bytes of valid UTF-8, with no control characters. */
+                "X-Bobr-On-Behalf-Of"?: components["parameters"]["OnBehalfOf"];
+            };
+            path: {
+                /** @description 1-128 characters of a-z, 0-9, ".", "_" and "-", starting with a letter or digit. The settings object is named "project". */
+                name: components["parameters"]["ObjectName"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The written objects and their changes. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ABWriteResult"];
+                };
+            };
+            400: components["responses"]["Invalid"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    concludeExperiment: {
+        parameters: {
+            query?: {
+                /** @description Validate and answer what would happen, without writing. */
+                dry_run?: components["parameters"]["DryRun"];
+            };
+            header: {
+                /** @description Why this write is made. Stored on the change. At most 1,000 bytes of valid UTF-8, with no control characters. */
+                "X-Bobr-Reason": components["parameters"]["Reason"];
+                /** @description The issue or person an agent acts for. Stored on the change. At most 1,000 bytes of valid UTF-8, with no control characters. */
+                "X-Bobr-On-Behalf-Of"?: components["parameters"]["OnBehalfOf"];
+            };
+            path: {
+                /** @description 1-128 characters of a-z, 0-9, ".", "_" and "-", starting with a letter or digit. The settings object is named "project". */
+                name: components["parameters"]["ObjectName"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ConcludeRequest"];
+            };
+        };
+        responses: {
+            /** @description The written objects and their changes. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ABWriteResult"];
+                };
+            };
+            400: components["responses"]["Invalid"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    getExperimentReport: {
+        parameters: {
+            query?: {
+                /** @description The phase; the current one when left out. */
+                phase?: number;
+                /** @description Compute the report now instead of reading the newest stored one. */
+                fresh?: boolean;
+            };
+            header?: never;
+            path: {
+                /** @description 1-128 characters of a-z, 0-9, ".", "_" and "-", starting with a letter or digit. The settings object is named "project". */
+                name: components["parameters"]["ObjectName"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The report. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Report"];
+                };
+            };
+            400: components["responses"]["Invalid"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            /** @description The database is down, or a report query ran past its timeout. Code `unavailable`. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    getExperimentHistory: {
+        parameters: {
+            query: {
+                /** @description The phase; the current one when left out. */
+                phase?: number;
+                metric: string;
+            };
+            header?: never;
+            path: {
+                /** @description 1-128 characters of a-z, 0-9, ".", "_" and "-", starting with a letter or digit. The settings object is named "project". */
+                name: components["parameters"]["ObjectName"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The hourly points, oldest first. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReportHistory"];
+                };
+            };
+            400: components["responses"]["Invalid"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    replayExperiment: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description 1-128 characters of a-z, 0-9, ".", "_" and "-", starting with a letter or digit. The settings object is named "project". */
+                name: components["parameters"]["ObjectName"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReplayRequest"];
+            };
+        };
+        responses: {
+            /** @description The run that replays the phase. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReplayResponse"];
+                };
+            };
+            400: components["responses"]["Invalid"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    planExperiment: {
+        parameters: {
+            query?: {
+                metric?: string;
+                /** @description The smallest relative change worth finding. */
+                mde?: number;
+                alpha?: number;
+                power?: number;
+                /** @description The share of the operation's traffic the test gets, both arms together. */
+                share?: number;
+                /** @description Read the baseline from calls at or after this time. */
+                since?: string;
+                /** @description Read the baseline from this variant's calls; every variant when left out. */
+                variant?: string;
+                unit?: components["schemas"]["UnitKind"];
+            };
+            header?: never;
+            path: {
+                /** @description 1-128 characters of a-z, 0-9, ".", "_" and "-", starting with a letter or digit. The settings object is named "project". */
+                name: components["parameters"]["ObjectName"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The plan. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Plan"];
+                };
+            };
+            400: components["responses"]["Invalid"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    addVariant: {
+        parameters: {
+            query?: {
+                /** @description Validate and answer what would happen, without writing. */
+                dry_run?: components["parameters"]["DryRun"];
+            };
+            header: {
+                /** @description Why this write is made. Stored on the change. At most 1,000 bytes of valid UTF-8, with no control characters. */
+                "X-Bobr-Reason": components["parameters"]["Reason"];
+                /** @description The issue or person an agent acts for. Stored on the change. At most 1,000 bytes of valid UTF-8, with no control characters. */
+                "X-Bobr-On-Behalf-Of"?: components["parameters"]["OnBehalfOf"];
+            };
+            path: {
+                /** @description 1-128 characters of a-z, 0-9, ".", "_" and "-", starting with a letter or digit. The settings object is named "project". */
+                name: components["parameters"]["ObjectName"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Variant"];
+            };
+        };
+        responses: {
+            /** @description The written objects and their changes. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ABWriteResult"];
+                };
+            };
+            400: components["responses"]["Invalid"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    removeVariant: {
+        parameters: {
+            query?: {
+                /** @description Validate and answer what would happen, without writing. */
+                dry_run?: components["parameters"]["DryRun"];
+            };
+            header: {
+                /** @description Why this write is made. Stored on the change. At most 1,000 bytes of valid UTF-8, with no control characters. */
+                "X-Bobr-Reason": components["parameters"]["Reason"];
+                /** @description The issue or person an agent acts for. Stored on the change. At most 1,000 bytes of valid UTF-8, with no control characters. */
+                "X-Bobr-On-Behalf-Of"?: components["parameters"]["OnBehalfOf"];
+            };
+            path: {
+                /** @description 1-128 characters of a-z, 0-9, ".", "_" and "-", starting with a letter or digit. The settings object is named "project". */
+                name: components["parameters"]["ObjectName"];
+                /** @description The variant's name. */
+                variant: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The written objects and their changes. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ABWriteResult"];
+                };
+            };
+            400: components["responses"]["Invalid"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    setVariant: {
+        parameters: {
+            query?: {
+                /** @description Validate and answer what would happen, without writing. */
+                dry_run?: components["parameters"]["DryRun"];
+            };
+            header: {
+                /** @description Why this write is made. Stored on the change. At most 1,000 bytes of valid UTF-8, with no control characters. */
+                "X-Bobr-Reason": components["parameters"]["Reason"];
+                /** @description The issue or person an agent acts for. Stored on the change. At most 1,000 bytes of valid UTF-8, with no control characters. */
+                "X-Bobr-On-Behalf-Of"?: components["parameters"]["OnBehalfOf"];
+            };
+            path: {
+                /** @description 1-128 characters of a-z, 0-9, ".", "_" and "-", starting with a letter or digit. The settings object is named "project". */
+                name: components["parameters"]["ObjectName"];
+                /** @description The variant's name. */
+                variant: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["VariantPatch"];
+            };
+        };
+        responses: {
+            /** @description The written objects and their changes. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ABWriteResult"];
+                };
+            };
+            400: components["responses"]["Invalid"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    postOutcomes: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PostOutcomesRequest"];
+            };
+        };
+        responses: {
+            /** @description How many outcomes were stored and skipped. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PostOutcomesResponse"];
+                };
+            };
+            400: components["responses"]["Invalid"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            /** @description The database is down. Code `unavailable`. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    listOutcomes: {
+        parameters: {
+            query?: {
+                name?: string;
+                unit?: string;
+                tenant?: string;
+                entity?: string;
+                /** @description Only outcomes that happened at or after this time. */
+                since?: string;
+                /** @description Page size. Default 100, max 500. */
+                limit?: number;
+                /** @description The `next_cursor` of the previous page. */
+                cursor?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description One page of outcomes. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OutcomeList"];
                 };
             };
             400: components["responses"]["Invalid"];
