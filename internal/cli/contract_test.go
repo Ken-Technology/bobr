@@ -44,6 +44,8 @@ var contractArgs = map[string][]string{
 	"ab ramp": {"draft-concise", "--weights", "default=50,concise=50"},
 	// The notice id must be a positive number.
 	"notice show": {"7"},
+	// query needs a measure (or a view).
+	"query": {"--measure", "calls"},
 }
 
 // contractFile is a registry file TestCLIContract writes, which contractLine passes for a File argument
@@ -55,6 +57,7 @@ var contractFile string
 // like posting ledger rows.
 var contractNotAudited = map[string]string{
 	"otel test": "sends one test span to the exporter; changes nothing",
+	"query":     "runs a read-only analytics query; changes nothing",
 }
 
 type contractRequest struct {
