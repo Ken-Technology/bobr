@@ -29,6 +29,7 @@ func init() {
 			{Name: "run", Kind: ArgString, Help: "only calls of this eval run or climb (X-Bobr-Run)"},
 			{Name: "source", Kind: ArgString, Help: "only rows from this source: gateway, ingest, import, playground or eval"},
 			{Name: "tagged", Kind: ArgBool, Help: "true: only calls with a run tag; false: only calls without one"},
+			{Name: "trusted", Kind: ArgString, Help: "true: only rows bobr wrote or an admin imported; false: only rows apps posted"},
 			{Name: "limit", Kind: ArgInt, Help: "the costliest keys kept, 1 to 1000 (default 10); the rest is one (others) row"},
 		},
 		Build: func(v Values) (Request, error) {
@@ -60,6 +61,12 @@ func init() {
 			if v.Has("tagged") {
 				q.Set("tagged", strconv.FormatBool(v.Bool("tagged")))
 			}
+			if s := v.String("trusted"); s != "" {
+				if s != "true" && s != "false" {
+					return Request{}, fmt.Errorf("--trusted must be true or false, not %q", s)
+				}
+				q.Set("trusted", s)
+			}
 			if v.Has("limit") {
 				q.Set("limit", strconv.Itoa(v.Int("limit")))
 			}
@@ -84,11 +91,12 @@ func spendTime(flag, value string) (string, error) {
 // printSpend prints a SpendReport as a text/tabwriter table: the columns DAY (only when a row has one),
 // KEY, CALLS, COST_USD, WASTED_USD, UNPRICED, IN, CACHE_READ, CACHE_WRITE, CACHE_WRITE_LONG, REASONING,
 // OUT, ERRORS, one line per row with an empty key shown as (none), the others row's key as (others),
-// and the costs as %.6f, then a TOTAL line with the sums of every column but KEY and DAY. No rows
-// prints "no calls in this period".
+// and the costs as %.6f, then a TOTAL line with the answer's total, which counts each call once, so its
+// CALLS and UNPRICED can be less than the sum of the rows. No rows prints "no calls in this period".
 func printSpend(w io.Writer, body []byte) error {
 	var ans struct {
-		Rows []core.SpendRow `json:"rows"`
+		Rows  []core.SpendRow `json:"rows"`
+		Total core.SpendRow   `json:"total"`
 	}
 	if err := json.Unmarshal(body, &ans); err != nil {
 		return err
@@ -114,7 +122,6 @@ func printSpend(w io.Writer, body []byte) error {
 		fmt.Fprint(tw, "DAY\t")
 	}
 	fmt.Fprintln(tw, "KEY\tCALLS\tCOST_USD\tWASTED_USD\tUNPRICED\tIN\tCACHE_READ\tCACHE_WRITE\tCACHE_WRITE_LONG\tREASONING\tOUT\tERRORS")
-	var total core.SpendRow
 	for _, r := range ans.Rows {
 		key := r.Key
 		switch {
@@ -124,22 +131,11 @@ func printSpend(w io.Writer, body []byte) error {
 			key = "(none)"
 		}
 		line(r.Day, key, r)
-		total.Calls += r.Calls
-		total.CostUSD += r.CostUSD
-		total.WastedCostUSD += r.WastedCostUSD
-		total.UnpricedCalls += r.UnpricedCalls
-		total.InputTokens += r.InputTokens
-		total.CacheReadTokens += r.CacheReadTokens
-		total.CacheWriteTokens += r.CacheWriteTokens
-		total.CacheWriteLongTokens += r.CacheWriteLongTokens
-		total.ReasoningTokens += r.ReasoningTokens
-		total.OutputTokens += r.OutputTokens
-		total.Errors += r.Errors
 	}
 	if withDay {
-		line("TOTAL", "", total)
+		line("TOTAL", "", ans.Total)
 	} else {
-		line("", "TOTAL", total)
+		line("", "TOTAL", ans.Total)
 	}
 	return tw.Flush()
 }

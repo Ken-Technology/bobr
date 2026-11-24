@@ -128,6 +128,28 @@ describe('spend', () => {
     expect(await screen.findByText('Spent this month')).toBeTruthy();
   });
 
+  it('counts calls from the total, so a call that fell back counts once', async () => {
+    const total = { calls: 1, cost_usd: 0.000026, wasted_cost_usd: 0.000004, unpriced_calls: 1, input_tokens: 24,
+      cache_read_tokens: 0, cache_write_tokens: 0, cache_write_long_tokens: 0, reasoning_tokens: 0, output_tokens: 5, errors: 1 };
+    const fellBack: FixtureRoute = {
+      method: 'GET',
+      path: '/admin/v1/spend',
+      reply: (req) => (req.query.get('since')!.startsWith('2026-10')
+        ? { body: { rows: [
+          { ...row('fake-a', '2026-10-04', 0.000004, 1), unpriced_calls: 1, errors: 1 },
+          { ...row('fake-b', '2026-10-04', 0.000022, 1), unpriced_calls: 1 },
+        ], total } }
+        : { body: { rows: [], total: { ...total, calls: 0, cost_usd: 0, unpriced_calls: 0 } } }),
+    };
+    renderWithApp({ routes: [fellBack], hash: '#/spend?month=2026-10&by=vendor' });
+
+    await screen.findByText('Spent in October 2026');
+    const tile = screen.getAllByText('Calls').map((e) => e.closest('.stat')).find((e) => e !== null)!;
+    expect(tile.querySelector('.mid')!.textContent).toBe('1');               // not 2, the sum of the rows
+    expect(screen.getByText('1 call had no price and counts as $0.')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'fake-a' }).closest('.tr')!.textContent).toContain('$0.0000040');
+  });
+
   it('opens the failed attempts of a past month', async () => {
     const failing: FixtureRoute = {
       method: 'GET',

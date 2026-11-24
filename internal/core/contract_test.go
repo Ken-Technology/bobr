@@ -150,7 +150,7 @@ var contractCases = []contractCase{
 			"tier usage cost_usd cost_source latency_ms cache_status trusted source"},
 	{name: "SpendRow",
 		value: SpendRow{Key: "g", Day: "2026-01-02", Others: true, Calls: 3, CostUSD: 0.5, WastedCostUSD: 0.25, UnpricedCalls: 2,
-			InputTokens: 1, CacheReadTokens: 2, CacheWriteTokens: 3, CacheWriteLongTokens: 6, ReasoningTokens: 4, OutputTokens: 5, Errors: 1},
+			InputTokens: 1, CacheReadTokens: 2, CacheWriteTokens: 3, CacheWriteLongTokens: 6, ReasoningTokens: 4, OutputTokens: 5, Errors: 1, Total: true},
 		keys: "key day others calls cost_usd wasted_cost_usd unpriced_calls input_tokens cache_read_tokens cache_write_tokens " +
 			"cache_write_long_tokens reasoning_tokens output_tokens errors",
 		always: "key calls cost_usd wasted_cost_usd unpriced_calls input_tokens cache_read_tokens cache_write_tokens cache_write_long_tokens " +

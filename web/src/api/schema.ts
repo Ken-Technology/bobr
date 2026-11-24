@@ -456,6 +456,7 @@ export interface paths {
          *     request shows spend by group over time. The `limit` keys that cost the
          *     most over the whole range keep their own rows; every other key is
          *     summed into one row per day with `others: true` and an empty `key`.
+         *     `total` sums every row the filter keeps, counting each call once.
          */
         get: operations["getSpend"];
         put?: never;
@@ -755,8 +756,10 @@ export interface paths {
          * @description Rows are stored with `trusted=false`, `source="ingest"` and `caller`
          *     set to the key's name, whatever the body says, in the key's project,
          *     and never count toward a budget or a limit. A row whose `external_id` already exists in the project is
-         *     skipped. When `usage.vendor_cost_usd` is set it is the row's cost, with
-         *     `cost_source="vendor_reported"`. Usage buckets do not overlap: an
+         *     skipped. Rows posted here are stored untrusted, and bobr prices each
+         *     from its price table: `cost_usd`, `cost_source` and
+         *     `usage.vendor_cost_usd` are not used for the cost. An import keeps
+         *     them. Usage buckets do not overlap: an
          *     OpenAI usage with `prompt_tokens` 100 of which `cached_tokens` 40 is
          *     sent as `input_tokens` 60 and `cache_read_tokens` 40, and reasoning
          *     tokens are taken out of `output_tokens`. At most 1,000 rows and 8 MiB
@@ -789,7 +792,9 @@ export interface paths {
          *     with `trusted=true` and `source="import"`; `caller` is kept from the
          *     row, or set to the name of the key or person importing when the row
          *     has none. Rows go in the key's project, by the same rules as
-         *     `POST /v1/ledger/calls`. At most 64 MiB and 1 MiB per
+         *     `POST /v1/ledger/calls`, but each keeps its own cost: when
+         *     `usage.vendor_cost_usd` is set it is the row's cost, with
+         *     `cost_source="vendor_reported"`. At most 64 MiB and 1 MiB per
          *     line. Every line is checked before any is stored; the first problem
          *     answers `invalid` and names the line as `line k`. An old ledger's
          *     vendor 404 (the vendor does not serve that model) is recorded as
@@ -1789,6 +1794,44 @@ export interface components {
         };
         SpendReport: {
             rows: components["schemas"]["SpendRow"][];
+            total: components["schemas"]["SpendTotal"];
+        };
+        /**
+         * @description Sums over every row the filter keeps; `calls` and `unpriced_calls`
+         *     count each call once, so they can be less than the sum of the rows.
+         *     The fields are those of a SpendRow, without `key`, `day` and `others`.
+         */
+        SpendTotal: {
+            /**
+             * Format: int64
+             * @description Distinct calls (call ids).
+             */
+            calls: number;
+            cost_usd: number;
+            /** @description The cost of the attempts whose status is not ok, billed failures and fallbacks included. */
+            wasted_cost_usd: number;
+            /**
+             * Format: int64
+             * @description Calls with no cost although they ran: usage that no price covers, or a successful call that reported no usage.
+             */
+            unpriced_calls: number;
+            /** Format: int64 */
+            input_tokens: number;
+            /** Format: int64 */
+            cache_read_tokens: number;
+            /** Format: int64 */
+            cache_write_tokens: number;
+            /** Format: int64 */
+            cache_write_long_tokens: number;
+            /** Format: int64 */
+            reasoning_tokens: number;
+            /** Format: int64 */
+            output_tokens: number;
+            /**
+             * Format: int64
+             * @description Rows whose status is not ok.
+             */
+            errors: number;
         };
         SpendRow: {
             /** @description The value of the `by` dimension. */
@@ -1810,7 +1853,7 @@ export interface components {
             wasted_cost_usd: number;
             /**
              * Format: int64
-             * @description Calls with an attempt that used tokens but had no price (cost source `none`), so it counts as 0 USD.
+             * @description Calls with no cost although they ran: usage that no price covers, or a successful call that reported no usage. Each has an attempt of cost source `none`, counted as 0 USD; a cache hit is not one.
              */
             unpriced_calls: number;
             /** Format: int64 */
@@ -3090,6 +3133,8 @@ export interface operations {
                 source?: "gateway" | "ingest" | "import" | "playground" | "eval";
                 /** @description `true`: only calls with a run tag. `false`: only calls without one. Absent: every call. */
                 tagged?: boolean;
+                /** @description `true`: only rows bobr wrote or an admin imported. `false`: only rows apps posted to `POST /v1/ledger/calls`. Absent: every row. Anything else is `invalid`. */
+                trusted?: boolean;
                 /** @description The keys kept, the costliest first; the rest is the others row. Not used with `by=day`. */
                 limit?: number;
             };
