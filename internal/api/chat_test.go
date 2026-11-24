@@ -65,6 +65,7 @@ func rowsOf(t *testing.T, srv *servertest.Server, resp *http.Response) []core.Ca
 	if id == "" {
 		t.Fatal("no X-Bobr-Call-Id")
 	}
+	srv.Settle(t)
 	rows, _, err := srv.Store.ListCalls(context.Background(), "demo", core.CallFilter{CallID: id})
 	if err != nil {
 		t.Fatal(err)
@@ -84,9 +85,7 @@ func oneRow(t *testing.T, srv *servertest.Server, resp *http.Response) core.Call
 
 func TestChatRefusesWhatComesLater(t *testing.T) {
 	srv, fv := slice(t)
-	resp, body := chat(t, srv, `{"model":"small-1","stream":true,"messages":[{"role":"user","content":"hi"}]}`)
-	wantOpenAIError(t, resp, body, 400, "invalid", "streaming arrives in a later release")
-	resp, body = chat(t, srv, `{"model":"small-1","messages":[{"role":"user","content":"hi"}],"tools":[{"type":"function","function":{"name":"f"}}]}`)
+	resp, body := chat(t, srv, `{"model":"small-1","messages":[{"role":"user","content":"hi"}],"tools":[{"type":"function","function":{"name":"f"}}]}`)
 	wantOpenAIError(t, resp, body, 400, "invalid", "tools arrive in a later release")
 	resp, body = chat(t, srv, `{"model":"small-1","messages":[{"role":"user","content":"hi"}],"response_format":{"type":"json_object"}}`)
 	wantOpenAIError(t, resp, body, 400, "invalid", "JSON output arrives in a later release")
@@ -258,6 +257,7 @@ func TestChatNeedsAKey(t *testing.T) {
 	srv, fv := slice(t)
 	resp, body := chat(t, srv, sayHi, "Authorization", "")
 	wantOpenAIError(t, resp, body, 401, "unauthorized", "missing API key")
+	srv.Settle(t)
 	rows, _, err := srv.Store.ListCalls(context.Background(), "demo", core.CallFilter{})
 	if err != nil || len(rows) != 0 || len(fv.Requests()) != 0 {
 		t.Fatalf("rows %d, vendor requests %d, %v", len(rows), len(fv.Requests()), err)

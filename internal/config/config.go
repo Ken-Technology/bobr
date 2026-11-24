@@ -8,7 +8,10 @@ import (
 	"encoding/base64"
 	"errors"
 	"math"
+	"net"
 	"net/url"
+	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
@@ -25,12 +28,19 @@ type Config struct {
 	// BOBR_SHUTDOWN_TIMEOUT, a Go duration such as "120s" or "5m", default 120s: how long a stopping
 	// `bobr serve` waits for the calls in flight before it cuts them off.
 	ShutdownTimeout time.Duration
+	// BOBR_STREAM_IDLE_TIMEOUT, a Go duration such as "60s" or "2m", default 60s: the longest a streamed
+	// answer may go without a chunk from its vendor before the attempt ends with timeout.
+	StreamIdleTimeout time.Duration
 	// BOBR_OUTBOUND_PRIVATE, "allow" (the default) or "deny": whether vendor and webhook URLs may reach
 	// loopback and private addresses. Link-local and cloud metadata addresses are refused either way.
 	OutboundPrivate string
 	// BOBR_BODY_BUDGET, bytes with an optional MiB or GiB suffix ("512MiB", "2GiB"), default 512 MiB,
 	// at least 32 MiB: the most bytes of call request bodies the process holds at once.
 	BodyBudget int64
+	// BOBR_LEDGER_SPILL, default <user cache folder>/bobr/ledger-<port of BOBR_LISTEN>.ndjson: the file for call
+	// rows the database cannot take yet. They are written to the database later, also by the next process on
+	// this file. With port 0 the default is "": each process spills to a temporary folder of its own.
+	LedgerSpill string
 
 	// OpenID Connect sign-in for the web app, all optional. With no issuer,
 	// sign-in is off. Setting the client id, the client secret or the domains
@@ -53,6 +63,7 @@ func Load(getenv func(string) string) (Config, error) {
 		BootstrapToken:   get("BOBR_BOOTSTRAP_TOKEN"),
 		LogLevel:         get("BOBR_LOG_LEVEL"),
 		PublicURL:        get("BOBR_PUBLIC_URL"),
+		LedgerSpill:      get("BOBR_LEDGER_SPILL"),
 		OIDCIssuer:       get("BOBR_OIDC_ISSUER"),
 		OIDCClientID:     get("BOBR_OIDC_CLIENT_ID"),
 		OIDCClientSecret: get("BOBR_OIDC_CLIENT_SECRET"),
@@ -76,6 +87,11 @@ func Load(getenv func(string) string) (Config, error) {
 	if c.Listen == "" {
 		c.Listen = ":8080"
 	}
+	if _, port, err := net.SplitHostPort(c.Listen); err != nil {
+		problems = append(problems, "BOBR_LISTEN must be a host and port, like :8080 or 127.0.0.1:8080")
+	} else if c.LedgerSpill == "" && port != "0" {
+		c.LedgerSpill = ledgerSpill(port)
+	}
 
 	switch c.LogLevel {
 	case "":
@@ -92,6 +108,15 @@ func Load(getenv func(string) string) (Config, error) {
 			problems = append(problems, "BOBR_SHUTDOWN_TIMEOUT must be a duration above 0, like 120s or 5m")
 		}
 		c.ShutdownTimeout = d
+	}
+
+	c.StreamIdleTimeout = 60 * time.Second
+	if v := get("BOBR_STREAM_IDLE_TIMEOUT"); v != "" {
+		d, err := time.ParseDuration(v)
+		if err != nil || d <= 0 {
+			problems = append(problems, "BOBR_STREAM_IDLE_TIMEOUT must be a duration above 0, like 60s or 2m")
+		}
+		c.StreamIdleTimeout = d
 	}
 
 	switch c.OutboundPrivate = get("BOBR_OUTBOUND_PRIVATE"); c.OutboundPrivate {
@@ -145,6 +170,17 @@ func Load(getenv func(string) string) (Config, error) {
 		return Config{}, errors.New("config: " + strings.Join(problems, "; "))
 	}
 	return c, nil
+}
+
+// ledgerSpill is the default spill file: <user cache folder>/bobr/ledger-<port>.ndjson. That folder is this
+// user's, so no other user on the host can put rows in it for the next start to write, and it survives a
+// reboot where the temp folder may not. The temp folder is the fallback for a user with no cache folder.
+func ledgerSpill(port string) string {
+	dir, err := os.UserCacheDir()
+	if err != nil {
+		dir = os.TempDir()
+	}
+	return filepath.Join(dir, "bobr", "ledger-"+port+".ndjson")
 }
 
 // size reads a byte count: digits, then optionally MiB or GiB.
