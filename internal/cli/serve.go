@@ -32,6 +32,9 @@ Run the bobr server. Settings come from the environment:
   BOBR_LEDGER_SPILL     file for call rows the database cannot take yet; keep it
                         on a disk that survives a restart (default
                         <user cache folder>/bobr/ledger-<port>.ndjson)
+  BOBR_BATCH_TICK       how often the batch scheduler runs, as a duration
+                        (default 10s, at least 1s)
+  BOBR_BATCH_WORKERS    sync and flex batch rows run at once (default 32)
 `
 
 // runServe is `bobr serve`. It logs JSON lines to stderr. It takes no word but --help and --json:

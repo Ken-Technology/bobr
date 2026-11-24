@@ -287,6 +287,49 @@ func (a *API) Routes() []Route {
 
 		{"POST /admin/v1/catalog/models/{lab}/{model}/import", core.RoleChange, FormatAdmin, a.importCatalogModel},
 
+		// batch: the batch workstream's routes; each handler is in internal/api/batch_<part>.go.
+		{"POST /v1/batch/jobs", core.RoleCall, FormatAdmin, a.createBatchJob},
+
+		{"GET /v1/batch/jobs", core.RoleCall, FormatAdmin, a.listBatchJobs},
+
+		{"GET /v1/batch/jobs/{id}", core.RoleCall, FormatAdmin, a.getBatchJob},
+
+		{"POST /v1/batch/jobs/{id}/rows", core.RoleCall, FormatAdmin, a.addBatchRows},
+
+		{"POST /v1/batch/jobs/{id}/start", core.RoleCall, FormatAdmin, a.startBatchJob},
+
+		{"POST /v1/batch/jobs/{id}/close", core.RoleCall, FormatAdmin, a.closeBatchJob},
+
+		{"POST /v1/batch/jobs/{id}/cancel", core.RoleCall, FormatAdmin, a.cancelBatchJob},
+
+		{"GET /v1/batch/jobs/{id}/results", core.RoleCall, FormatAdmin, a.batchJobResults},
+
+		{"POST /v1/batch/plan", core.RoleCall, FormatAdmin, a.planBatch},
+
+		{"GET /admin/v1/batch/jobs", core.RoleRead, FormatAdmin, a.listBatchJobsAdmin},
+
+		{"GET /admin/v1/batch/jobs/{id}/explain", core.RoleRead, FormatAdmin, a.explainBatchJob},
+
+		{"GET /admin/v1/batch/targets", core.RoleRead, FormatAdmin, a.batchTargets},
+
+		{"POST /admin/v1/batch/chunks/{id}/repoll", core.RoleChange, FormatAdmin, a.repollBatchChunk},
+
+		{"POST /v1/files", core.RoleCall, FormatOpenAI, a.uploadFile},
+
+		{"GET /v1/files/{id}", core.RoleCall, FormatOpenAI, a.getFile},
+
+		{"GET /v1/files/{id}/content", core.RoleCall, FormatOpenAI, a.getFileContent},
+
+		{"DELETE /v1/files/{id}", core.RoleCall, FormatOpenAI, a.deleteFile},
+
+		{"POST /v1/batches", core.RoleCall, FormatOpenAI, a.createBatch},
+
+		{"GET /v1/batches", core.RoleCall, FormatOpenAI, a.listBatches},
+
+		{"GET /v1/batches/{id}", core.RoleCall, FormatOpenAI, a.getBatch},
+
+		{"POST /v1/batches/{id}/cancel", core.RoleCall, FormatOpenAI, a.cancelBatch},
+
 		// surfaces: the skills routes; the handlers are in internal/api/skills.go.
 		{"GET /admin/v1/skills", core.RoleRead, FormatAdmin, a.listSkills},
 

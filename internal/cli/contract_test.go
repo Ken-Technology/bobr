@@ -40,6 +40,8 @@ var contractArgs = map[string][]string{
 	"revert": {"model", "small-1"},
 	// The trace link must hold {trace_id}.
 	"otel trace-url": {"http://localhost:16686/trace/{trace_id}", "--reason", "test"},
+	// ab ramp needs weights as name=weight pairs.
+	"ab ramp": {"draft-concise", "--weights", "default=50,concise=50"},
 }
 
 // contractFile is a registry file TestCLIContract writes, which contractLine passes for a File argument
