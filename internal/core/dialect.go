@@ -1,0 +1,80 @@
+// Copyright 2026 The bobr Authors
+// SPDX-License-Identifier: Apache-2.0
+
+package core
+
+// Dialect is how an OpenAI-compatible host differs from OpenAI. "" in a field means the default.
+//
+// The openai adapter serves every host that speaks Chat Completions. A vendor declares its host's dialect, and a
+// route vendor may override it field by field; MergeDialect puts the two together into Target.Dialect.
+type Dialect struct {
+	// Thinking is the request field that carries the thinking level: reasoning_effort (OpenAI, Azure, xAI, Groq,
+	// Fireworks), reasoning (OpenRouter), thinking_type (Zhipu GLM), enable_thinking (Qwen on DashScope),
+	// chat_template_kwargs (vLLM, SGLang), or none. The three toggle forms send off for level none and on for
+	// any other level.
+	Thinking string `json:"thinking,omitempty"` // "" means reasoning_effort
+	// StreamUsage is how a stream gets its usage: include_usage (stream_options.include_usage), always (the host
+	// sends it unasked), or none (the host refuses stream_options).
+	StreamUsage string `json:"stream_usage,omitempty"` // "" means include_usage
+	// CostField names a cost the host reports in its usage: openrouter.
+	CostField string `json:"cost_field,omitempty"` // "" means none
+}
+
+const (
+	DialectReasoningEffort    = "reasoning_effort"
+	DialectReasoning          = "reasoning"
+	DialectThinkingType       = "thinking_type"
+	DialectEnableThinking     = "enable_thinking"
+	DialectChatTemplateKwargs = "chat_template_kwargs"
+	DialectNone               = "none" // thinking: send no thinking field; stream_usage: the host refuses stream_options
+	DialectIncludeUsage       = "include_usage"
+	DialectAlways             = "always"
+	DialectOpenRouter         = "openrouter"
+)
+
+// MergeDialect merges field by field: the route vendor's field when it is not "", else the vendor's. Either may be nil.
+func MergeDialect(vendor, route *Dialect) Dialect {
+	var d Dialect
+	if vendor != nil {
+		d = *vendor
+	}
+	if route != nil {
+		if route.Thinking != "" {
+			d.Thinking = route.Thinking
+		}
+		if route.StreamUsage != "" {
+			d.StreamUsage = route.StreamUsage
+		}
+		if route.CostField != "" {
+			d.CostField = route.CostField
+		}
+	}
+	return d
+}
+
+// ThinkingToggle reports whether Thinking is one of the three on/off forms.
+func (d Dialect) ThinkingToggle() bool {
+	switch d.Thinking {
+	case DialectThinkingType, DialectEnableThinking, DialectChatTemplateKwargs:
+		return true
+	}
+	return false
+}
+
+func (d *Dialect) validate(p *problems, field string) {
+	switch d.Thinking {
+	case "", DialectReasoningEffort, DialectReasoning, DialectThinkingType, DialectEnableThinking, DialectChatTemplateKwargs, DialectNone:
+	default:
+		p.add(field+".thinking", "must be reasoning_effort, reasoning, thinking_type, enable_thinking, chat_template_kwargs or none, got %q", d.Thinking)
+	}
+	switch d.StreamUsage {
+	case "", DialectIncludeUsage, DialectAlways, DialectNone:
+	default:
+		p.add(field+".stream_usage", "must be include_usage, always or none, got %q", d.StreamUsage)
+	}
+	switch d.CostField {
+	case "", DialectOpenRouter:
+	default:
+		p.add(field+".cost_field", "must be openrouter, got %q", d.CostField)
+	}
+}

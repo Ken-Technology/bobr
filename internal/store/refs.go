@@ -53,6 +53,7 @@ var refRules = []refRule{
 	// prompts: bound prompts and labels exist
 
 	// ab: an experiment names an operation that exists
+	experimentRefs,
 
 	// evals: a suite names rubrics and judges that exist
 
