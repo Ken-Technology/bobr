@@ -1,0 +1,23 @@
+{
+  "name": "usage_cache_classes",
+  "description": "Cache reads, cache writes and reasoning are split the same way through the gateway and on a direct call, and priced the same.",
+  "steps": [
+    {"vendor_script": [
+      {"body": "{\"id\":\"chatcmpl-c1\",\"object\":\"chat.completion\",\"created\":1,\"model\":\"small-1\",\"choices\":[{\"index\":0,\"message\":{\"role\":\"assistant\",\"content\":\"Cached hello.\"},\"finish_reason\":\"stop\"}],\"usage\":{\"prompt_tokens\":100,\"completion_tokens\":20,\"total_tokens\":120,\"prompt_tokens_details\":{\"cached_tokens\":40,\"cache_write_tokens\":30},\"completion_tokens_details\":{\"reasoning_tokens\":5}}}"},
+      {"body": "{\"id\":\"chatcmpl-c1\",\"object\":\"chat.completion\",\"created\":1,\"model\":\"small-1\",\"choices\":[{\"index\":0,\"message\":{\"role\":\"assistant\",\"content\":\"Cached hello.\"},\"finish_reason\":\"stop\"}],\"usage\":{\"prompt_tokens\":100,\"completion_tokens\":20,\"total_tokens\":120,\"prompt_tokens_details\":{\"cached_tokens\":40,\"cache_write_tokens\":30},\"completion_tokens_details\":{\"reasoning_tokens\":5}}}"}]},
+    {"sdk": {"op": "call", "operation": "support.reply", "messages": [{"role": "user", "content": "Say hi"}]},
+     "expect": {"ok": true, "via": "gateway", "text": "Cached hello.",
+                "usage": {"input_tokens": 30, "cache_read_tokens": 40, "cache_write_tokens": 30, "cache_write_long_tokens": 0,
+                          "reasoning_tokens": 5, "output_tokens": 15},
+                "cost_usd": 0.00014}},
+    {"expect_ledger": {"count": 1, "rows": [{"cost_usd": 0.00014,
+       "usage": {"input_tokens": 30, "cache_read_tokens": 40, "cache_write_tokens": 30, "reasoning_tokens": 5, "output_tokens": 15}}]}},
+    {"gateway": "stop"},
+    {"sdk": {"op": "call", "operation": "support.reply", "messages": [{"role": "user", "content": "Say hi"}]},
+     "expect": {"ok": true, "via": "direct", "text": "Cached hello.",
+                "usage": {"input_tokens": 30, "cache_read_tokens": 40, "cache_write_tokens": 30, "cache_write_long_tokens": 0,
+                          "reasoning_tokens": 5, "output_tokens": 15},
+                "cost_usd": 0.00014}},
+    {"expect_vendor": {"count": 2}}
+  ]
+}

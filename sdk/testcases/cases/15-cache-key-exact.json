@@ -1,0 +1,15 @@
+{
+  "name": "cache_key_exact",
+  "description": "The config cache serves only its exact operation, tenant and entity, never a prefix or another tenant.",
+  "steps": [
+    {"sdk": {"op": "resolve", "operation": "support.reply"}, "expect": {"ok": true}},
+    {"gateway": "stop"},
+    {"sdk": {"op": "call", "operation": "support.rep", "messages": [{"role": "user", "content": "Say hi"}]},
+     "expect": {"ok": false, "error": {"code": "gateway_unreachable", "status": 0}}},
+    {"sdk": {"op": "call", "operation": "support.reply", "tenant": "t1", "messages": [{"role": "user", "content": "Say hi"}]},
+     "expect": {"ok": false, "error": {"code": "gateway_unreachable", "status": 0}}},
+    {"sdk": {"op": "call", "operation": "support.reply", "unit": "u9", "messages": [{"role": "user", "content": "Say hi"}]},
+     "expect": {"ok": true, "via": "direct", "vendor": "fake-a"}},
+    {"expect_vendor": {"count": 1}}
+  ]
+}

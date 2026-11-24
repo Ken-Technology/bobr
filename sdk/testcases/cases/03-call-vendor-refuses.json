@@ -1,0 +1,12 @@
+{
+  "name": "call_vendor_refuses",
+  "description": "A vendor error comes back as bobr's error, with no fallback and no resolve.",
+  "steps": [
+    {"vendor_script": [{"status": 400}]},
+    {"sdk": {"op": "call", "operation": "support.reply", "messages": [{"role": "user", "content": "Say hi"}]},
+     "expect": {"ok": false, "error": {"code": "bad_request", "status": 400}}},
+    {"expect_vendor": {"count": 1}},
+    {"expect_gateway": {"route": "GET /admin/v1/resolve", "count": 0}},
+    {"expect_ledger": {"count": 1, "rows": [{"status": "error", "error_kind": "bad_request", "vendor": "fake-a"}]}}
+  ]
+}
