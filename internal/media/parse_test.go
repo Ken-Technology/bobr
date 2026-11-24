@@ -201,4 +201,13 @@ func TestAudioDataURI(t *testing.T) {
 	if _, _, ok, err := DataURI("https://x"); ok || err != nil {
 		t.Fatalf("https://x: ok %v, %v", ok, err)
 	}
+
+	// A type that is not a clean media type is dropped, so a line break never reaches an adapter's headers.
+	const junk = "data:audio/wav\r\nX-Evil: 1;base64,aGk="
+	if data, typ, ok, err := DataURI(junk); !ok || err != nil || string(data) != "hi" || typ != "" {
+		t.Fatalf("junk type: %q %q %v %v", data, typ, ok, err)
+	}
+	if m, err := FromJSON("", junk, "", ""); err != nil || string(m.Data) != "hi" || m.MIME != "" {
+		t.Fatalf("junk type through FromJSON: %+v %v", m, err)
+	}
 }

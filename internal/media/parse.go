@@ -155,7 +155,7 @@ func DataURI(s string) (data []byte, mimeType string, ok bool, err error) {
 	if err != nil {
 		return nil, "", true, notBase64
 	}
-	return data, strings.ToLower(strings.TrimSpace(typ)), true, nil
+	return data, bareType(typ), true, nil
 }
 
 // httpURL reports whether s is an absolute http or https URL with a host and no user info.

@@ -24,7 +24,8 @@ var fetchTimeout = 2 * time.Minute
 //
 // The request carries only Accept and User-Agent: no key, no bobr header, no trace header. Every failure is a
 // final bad_request *core.VendorError whose message never quotes the URL, except the end of the call's own
-// context, which comes back as ctx.Err().
+// context: canceled (a caller who hung up, which never counts against the vendor's circuit) or timeout,
+// the kinds an attempt gets for it everywhere else.
 func Fetcher(hc *http.Client, max int64, off bool) func(ctx context.Context, url string) ([]byte, string, error) {
 	if off {
 		return nil
@@ -42,10 +43,14 @@ func Fetcher(hc *http.Client, max int64, off bool) func(ctx context.Context, url
 		fctx, cancel := context.WithTimeout(ctx, fetchTimeout)
 		defer cancel()
 		// failed is the error of a transport failure: the call's own end, the fetch timeout, or no connection.
+		// The call's own end is a VendorError, as the adapters make it: a raw ctx.Err() would become a
+		// server_error, which counts toward opening the vendor's circuit.
 		failed := func() error {
 			switch {
+			case errors.Is(ctx.Err(), context.Canceled):
+				return &core.VendorError{Kind: core.ErrCanceled, Message: "canceled"}
 			case ctx.Err() != nil:
-				return ctx.Err()
+				return &core.VendorError{Kind: core.ErrTimeout, Message: "timed out"}
 			case errors.Is(fctx.Err(), context.DeadlineExceeded):
 				return fetchError("bobr: the media url took longer than 2 minutes to fetch")
 			}

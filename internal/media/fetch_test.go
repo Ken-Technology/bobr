@@ -130,16 +130,29 @@ func TestAudioFetch(t *testing.T) {
 		t.Fatalf("small cap: %v", err)
 	}
 
-	// The fetch timeout gives its own message; the call's own context ending comes back as it is.
+	// The fetch timeout gives its own message. The call's own context ending is timeout or canceled, as for
+	// any attempt, never a raw context error (the pipeline would make that a server_error, which counts
+	// toward opening the vendor's circuit).
 	saved := fetchTimeout
 	fetchTimeout = 50 * time.Millisecond
 	wantBadRequest("timeout", srv.URL+"/slow?"+token, "bobr: the media url took longer than 2 minutes to fetch")
 	fetchTimeout = saved
-	cctx, cancel := context.WithTimeout(ctx, 50*time.Millisecond)
-	defer cancel()
-	if _, _, err := fetch(cctx, srv.URL+"/slow?"+token); !errors.Is(err, context.DeadlineExceeded) {
-		t.Fatalf("the call's context: %v", err)
+	wantKind := func(name string, cctx context.Context, kind core.ErrorKind) {
+		t.Helper()
+		data, _, err := fetch(cctx, srv.URL+"/slow?"+token)
+		var ve *core.VendorError
+		if data != nil || !errors.As(err, &ve) || ve.Kind != kind || strings.Contains(err.Error(), token) {
+			t.Fatalf("%s: %q %v, want kind %s", name, data, err, kind)
+		}
 	}
+	dctx, dcancel := context.WithTimeout(ctx, 50*time.Millisecond)
+	defer dcancel()
+	wantKind("the call's deadline", dctx, core.ErrTimeout)
+	cctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	stop := time.AfterFunc(50*time.Millisecond, cancel) // the caller hangs up during the fetch
+	defer stop.Stop()
+	wantKind("the caller hung up", cctx, core.ErrCanceled)
 
 	// The default media client refuses loopback.
 	deny := Fetcher(outbound.NewClient(true), max, false)
