@@ -768,13 +768,13 @@ func callInputFrom(r *http.Request) CallInput {
 	return CallInput{
 		Principal: principal(r), Operation: h(core.HeaderOperation), Tenant: h(core.HeaderTenant),
 		Entity: h(core.HeaderEntity), Unit: h(core.HeaderUnit), Session: h(core.HeaderSession), Hop: max(0, hop),
-		Privacy: h(core.HeaderPrivacy),
 		Run: h(core.HeaderRun), Prompt: h(core.HeaderPrompt), Variant: h(core.HeaderVariant),
 		CacheControl: core.ParseCacheControl(h(core.HeaderCacheControl)),
 		Trace:        core.ParseTraceParent(h(core.HeaderTraceParent), h(core.HeaderTraceState)),
 		DeadlineMS:   deadlineHeader(h(core.HeaderDeadline)),
 		FirstTokenMS: deadlineHeader(h(core.HeaderFirstTokenDeadline)),
 		IdleMS:       deadlineHeader(h(core.HeaderIdleDeadline)),
+		Privacy:      h(core.HeaderPrivacy), // tenancy
 	}
 }
 
