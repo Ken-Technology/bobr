@@ -331,12 +331,13 @@ func overrideMatches(o core.OverrideSpec, operation, group, tenant, entity strin
 }
 
 // ConfigHash is the first 16 lowercase hex characters of the SHA-256 of res as JSON, with ConfigHash,
-// Experiment and NoDirectFallback empty: a label or an SDK rule never changes what a call sends.
+// Experiment, NoDirectFallback and BudgetSwitch empty: a label or an SDK rule never changes what a call sends.
 // encoding/json writes struct fields in order and map keys sorted, so one config has one hash. A
 // resolver wrapper that changes a Resolved after ResolveFrom sets ConfigHash from it again.
 func ConfigHash(res *core.Resolved) string {
 	c := *res
 	c.ConfigHash, c.Experiment, c.NoDirectFallback = "", "", false
+	c.BudgetSwitch = nil
 	b, err := json.Marshal(c)
 	if err != nil {
 		return "" // a spec read from JSON always marshals

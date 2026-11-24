@@ -66,6 +66,7 @@ var AllKinds = []Kind{
 	// evals: rubric, judge, suite
 
 	// budgets: budget
+	KindBudget,
 
 	// observability: alert
 
@@ -82,6 +83,9 @@ var ChangeOnlyKinds = []Kind{
 	// cache: cache
 
 	// budgets: capacity, hold, bills
+	KindCapacity,
+	KindHold,
+	KindBills,
 
 	// evals: dataset, judge_status
 
@@ -292,6 +296,7 @@ func (rv RouteVendor) LaneOf() string {
 // Tier is one step of a route. The route engine tries the next tier when a tier fails.
 type Tier struct {
 	Vendors []RouteVendor `json:"vendors"`
+	Pool    *PoolSpec     `json:"pool,omitempty"` // budgets: the tier is a pool; its entries share the load by learned limits
 }
 
 // ModelSpec is the spec of a model object: one model identity across vendors.
@@ -359,6 +364,8 @@ type OperationSpec struct {
 	Sensitive bool          `json:"sensitive,omitempty"`
 	Settings  Settings      `json:"settings,omitzero"`
 	Variants  []Variant     `json:"variants,omitempty"` // empty means one variant named "default" at 100
+
+	BudgetModel string `json:"budget_model,omitempty"` // budgets: a model the calls run on when a budget is spent with no vendor left
 }
 
 // OverrideSpec is the spec of an override object: settings for one tenant or entity.
@@ -458,6 +465,8 @@ func DecodeSpec(kind Kind, spec json.RawMessage) (any, error) {
 	// evals: rubric, judge, suite
 
 	// budgets: budget
+	case KindBudget:
+		v = new(BudgetSpec)
 
 	// observability: alert
 
@@ -565,6 +574,9 @@ func (s *ModelSpec) validate(p *problems) {
 		field := fmt.Sprintf("route[%d]", i)
 		if len(tier.Vendors) == 0 {
 			p.add(field+".vendors", "needs at least one vendor")
+		}
+		if tier.Pool != nil {
+			tier.Pool.validate(p, field+".pool")
 		}
 		for j := range tier.Vendors {
 			rv := &tier.Vendors[j]
@@ -693,6 +705,9 @@ func (s *OperationSpec) validate(p *problems) {
 	}
 	if len(s.Variants) > 0 && sum <= 0 {
 		p.add("variants", "weights must add up to more than 0")
+	}
+	if s.BudgetModel != "" && !ValidName(s.BudgetModel) {
+		p.add("budget_model", "must be a model name, got %q", s.BudgetModel)
 	}
 }
 
@@ -889,7 +904,7 @@ func syncRoute(route []Tier) []Tier {
 			}
 		}
 		if len(vs) > 0 {
-			out = append(out, Tier{Vendors: vs})
+			out = append(out, Tier{Vendors: vs, Pool: tier.Pool})
 		}
 	}
 	return out
@@ -933,6 +948,15 @@ func NeedsAdmin(kind Kind, before, after json.RawMessage) bool {
 	// catalog: a locked family
 	if kind == KindFamily && (familyLocked(before) || familyLocked(after)) {
 		return true
+	}
+
+	// budgets: an operation's budget_model
+	if kind == KindOperation {
+		b, okB := BudgetModelOf(before)
+		a, okA := BudgetModelOf(after)
+		if !okB || !okA || b != a {
+			return true
+		}
 	}
 
 	b, okB := captureView(before)

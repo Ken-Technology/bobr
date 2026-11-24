@@ -225,6 +225,9 @@ func putClean(t *testing.T, st *store.PG, kinds ...core.Kind) {
 func TestRefRules(t *testing.T) {
 	want := []string{"modelVendorRule", "settingsModelRule", "promptBindingRule", "vendorOrderRule", "operationGroupRule", "overrideTargetRule"}
 	want = append(want,
+		// budgets: a budget names what exists
+		"budgetRefsRule",
+
 		// catalog: a family names models that exist
 		"familyCurrentRule",
 	)

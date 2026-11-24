@@ -970,7 +970,7 @@ paths:
       parameters:
         - name: by
           in: query
-          description: The dimension each row sums. For `day`, the key is the UTC date as YYYY-MM-DD. For `tier`, the key is the tier number, 0 for the first tier. For `run` and `experiment`, rows without one sum under an empty key.
+          description: The dimension each row sums. For `day`, the key is the UTC date as YYYY-MM-DD. For `tier`, the key is the tier number, 0 for the first tier. For `run` and `experiment`, rows without one sum under an empty key. The server answers `variant` with `invalid` until the budgets workstream builds it (its task 16).
           schema:
             type: string
             enum:
@@ -985,6 +985,7 @@ paths:
               - lane
               - experiment
               - source
+              - variant
             default: group
         - name: interval
           in: query
@@ -2777,6 +2778,474 @@ paths:
         "404":
           $ref: "#/components/responses/NotFound"
 
+  # ---- budgets: budgets, alerts, learned capacity, billing holds and vendor bills ----
+
+  /admin/v1/budgets:
+    get:
+      operationId: listBudgets
+      tags: [admin]
+      summary: Every budget and where it stands
+      description: |
+        Needs the `read` role. One row per budget, by name, in its current
+        window, without its buckets: `getBudget` pages through those.
+      x-bobr-role: read
+      responses:
+        "200":
+          description: The project's budgets.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BudgetList"
+        "400":
+          $ref: "#/components/responses/Invalid"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /admin/v1/budgets/{name}:
+    parameters:
+      - $ref: "#/components/parameters/ObjectName"
+    get:
+      operationId: getBudget
+      tags: [admin]
+      summary: One budget and one page of its buckets
+      description: |
+        Needs the `read` role. A budget the project does not have answers
+        `not_found`. With `bucket`, `spent` and `buckets` hold only that
+        bucket.
+      x-bobr-role: read
+      parameters:
+        - name: bucket
+          in: query
+          description: One bucket only, such as `tenant=t1`.
+          schema:
+            type: string
+            maxLength: 1024
+        - name: cursor
+          in: query
+          description: Opaque, the `next_cursor` of the previous page.
+          schema:
+            type: string
+        - name: limit
+          in: query
+          description: Buckets per page. Default 100, max 1000.
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 1000
+            default: 100
+      responses:
+        "200":
+          description: The budget, with one page of its buckets.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BudgetStatus"
+        "400":
+          $ref: "#/components/responses/Invalid"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /admin/v1/budgets/{name}/explain:
+    parameters:
+      - $ref: "#/components/parameters/ObjectName"
+    get:
+      operationId: explainBudget
+      tags: [admin]
+      summary: How a budget counts, and its counter against the ledger
+      description: |
+        Needs the `read` role. Says in a sentence and in SQL which ledger
+        rows the budget counts, and compares its counter in the current
+        window with a fresh sum over the ledger. It shows ids and numbers,
+        never request text.
+      x-bobr-role: read
+      responses:
+        "200":
+          description: The explanation.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BudgetExplain"
+        "400":
+          $ref: "#/components/responses/Invalid"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /admin/v1/budgets/{name}/recount:
+    parameters:
+      - $ref: "#/components/parameters/ObjectName"
+    post:
+      operationId: recountBudget
+      tags: [admin]
+      summary: Count a budget's current window again from the ledger
+      description: |
+        Needs the `admin` role. Starts a recount of the budget's current
+        window under its current definition and answers at once; the
+        budget's state reads `counting` until it ends. A recount changes no
+        config, so it has no dry run.
+      x-bobr-role: admin
+      parameters:
+        - $ref: "#/components/parameters/Reason"
+        - $ref: "#/components/parameters/OnBehalfOf"
+      responses:
+        "200":
+          description: The budget and the definition being counted.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BudgetRecountResult"
+        "400":
+          $ref: "#/components/responses/Invalid"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+
+  /admin/v1/budget-preview:
+    post:
+      operationId: previewBudget
+      tags: [admin]
+      summary: What a budget would have done over the recent ledger
+      description: |
+        Needs the `read` role. Replays the budget spec in the body over the
+        ledger's current and previous windows, and writes nothing. A spec
+        that fails validation answers `invalid`.
+      x-bobr-role: read
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/BudgetSpec"
+      responses:
+        "200":
+          description: The preview, the current window first.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BudgetPreview"
+        "400":
+          $ref: "#/components/responses/Invalid"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /admin/v1/budget-check:
+    get:
+      operationId: checkBudgets
+      tags: [admin]
+      summary: How the budgets would treat one call now
+      description: |
+        Needs the `call` role. Says, for one call of the operation, which
+        budgets it would add to, what each has left, and whether a hard
+        budget would refuse it or a switch would move it to a cheaper model.
+        It holds no money and writes nothing.
+      x-bobr-role: call
+      parameters:
+        - name: operation
+          in: query
+          required: true
+          schema:
+            type: string
+            maxLength: 256
+        - name: tenant
+          in: query
+          schema:
+            type: string
+            maxLength: 256
+        - name: entity
+          in: query
+          schema:
+            type: string
+            maxLength: 256
+      responses:
+        "200":
+          description: The budgets the call would add to.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BudgetCheck"
+        "400":
+          $ref: "#/components/responses/Invalid"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /admin/v1/budget-alerts:
+    get:
+      operationId: listBudgetAlerts
+      tags: [admin]
+      summary: The project's budget alerts, newest first
+      description: Needs the `read` role. An alert holds ids and numbers, never request text.
+      x-bobr-role: read
+      parameters:
+        - name: budget
+          in: query
+          description: Only this budget's alerts.
+          schema:
+            type: string
+            maxLength: 128
+        - name: kind
+          in: query
+          description: Only alerts of this kind.
+          schema:
+            $ref: "#/components/schemas/BudgetAlertKind"
+        - name: before
+          in: query
+          description: Only alerts with an id below this one, the `next_before` of the previous page.
+          schema:
+            type: integer
+            format: int64
+            minimum: 1
+        - name: limit
+          in: query
+          description: Alerts per page. Default 100, max 1000.
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 1000
+            default: 100
+      responses:
+        "200":
+          description: One page of alerts, newest first.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BudgetAlertList"
+        "400":
+          $ref: "#/components/responses/Invalid"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /admin/v1/capacity:
+    get:
+      operationId: listCapacity
+      tags: [admin]
+      summary: The pools' members and what bobr learned of their limits
+      description: Needs the `read` role. Also lists the billing holds in force.
+      x-bobr-role: read
+      parameters:
+        - name: model
+          in: query
+          description: Only the members of this model's pools.
+          schema:
+            type: string
+            maxLength: 128
+        - name: vendor
+          in: query
+          description: Only this vendor's members.
+          schema:
+            type: string
+            maxLength: 128
+      responses:
+        "200":
+          description: The members and the holds.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CapacityList"
+        "400":
+          $ref: "#/components/responses/Invalid"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /admin/v1/capacity/reset:
+    post:
+      operationId: resetCapacity
+      tags: [admin]
+      summary: Forget the limits learned for a vendor
+      description: |
+        Needs the `admin` role. Forgets what bobr learned of the vendor's
+        limits, or of one vendor model's, so they are learned again from
+        the pool's starting values. Writes a change of kind `capacity`.
+        With `dry_run=true`, nothing is written.
+      x-bobr-role: admin
+      parameters:
+        - $ref: "#/components/parameters/Reason"
+        - $ref: "#/components/parameters/OnBehalfOf"
+        - $ref: "#/components/parameters/DryRun"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CapacityReset"
+      responses:
+        "200":
+          description: The change, with `id` 0 on a dry run.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BudgetWriteResult"
+        "400":
+          $ref: "#/components/responses/Invalid"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+
+  /admin/v1/capacity/release:
+    post:
+      operationId: releaseHold
+      tags: [admin]
+      summary: Release a billing hold
+      description: |
+        Needs the `admin` role. Ends the billing holds on the vendor, or on
+        one of its keys, so calls go to it again. Writes a change of kind
+        `hold`. With `dry_run=true`, nothing is written.
+      x-bobr-role: admin
+      parameters:
+        - $ref: "#/components/parameters/Reason"
+        - $ref: "#/components/parameters/OnBehalfOf"
+        - $ref: "#/components/parameters/DryRun"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/HoldRelease"
+      responses:
+        "200":
+          description: The change, with `id` 0 on a dry run.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BudgetWriteResult"
+        "400":
+          $ref: "#/components/responses/Invalid"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+
+  /admin/v1/bills:
+    put:
+      operationId: putBills
+      tags: [admin]
+      summary: Import what vendors billed per day
+      description: |
+        Needs the `admin` role. Stores each row of the CSV, replacing the
+        bill of the same vendor and day. Writes a change of kind `bills`.
+        A row that does not parse answers `invalid` and stores nothing.
+        With `dry_run=true`, nothing is written.
+      x-bobr-role: admin
+      parameters:
+        - $ref: "#/components/parameters/Reason"
+        - $ref: "#/components/parameters/OnBehalfOf"
+        - $ref: "#/components/parameters/DryRun"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/BillsImport"
+      responses:
+        "200":
+          description: How many bills were stored, and the change.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BillsImportResult"
+        "400":
+          $ref: "#/components/responses/Invalid"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+
+  /admin/v1/bills/reconcile:
+    get:
+      operationId: reconcileBills
+      tags: [admin]
+      summary: Vendor bills against the ledger, per vendor and day
+      description: |
+        Needs the `read` role. Compares each day a vendor billed with the
+        ledger's trusted rows for that vendor and day, and flags the days
+        whose difference is above the tolerance.
+      x-bobr-role: read
+      parameters:
+        - name: since
+          in: query
+          description: Only days on or after this one, YYYY-MM-DD.
+          schema:
+            type: string
+            format: date
+        - name: until
+          in: query
+          description: Only days before this one, YYYY-MM-DD.
+          schema:
+            type: string
+            format: date
+        - name: vendor
+          in: query
+          description: Only this vendor.
+          schema:
+            type: string
+            maxLength: 128
+        - name: tolerance
+          in: query
+          description: The share of the trusted ledger cost a day's difference may reach before it is flagged. Default 0.05.
+          schema:
+            type: number
+            minimum: 0
+            default: 0.05
+      responses:
+        "200":
+          description: One row per vendor and day.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BillReconcileList"
+        "400":
+          $ref: "#/components/responses/Invalid"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
 webhooks:
   change:
     post:
@@ -3340,6 +3809,10 @@ components:
         - secret
         - family
         - catalog_source
+        - budget
+        - capacity
+        - hold
+        - bills
     ObjectKind:
       type: string
       description: The kind of a registry object. Keys and secrets are not objects.
@@ -3352,6 +3825,7 @@ components:
         - settings
         - family
         - catalog_source
+        - budget
     OperationType:
       type: string
       enum:
@@ -3466,7 +3940,7 @@ components:
           format: int64
         spec:
           type: object
-          description: The spec for the kind - VendorSpec, ModelSpec, GroupSpec, OperationSpec, OverrideSpec or SettingsSpec.
+          description: The spec for the kind - VendorSpec, ModelSpec, GroupSpec, OperationSpec, OverrideSpec or SettingsSpec; BudgetSpec for kind budget.
         deleted:
           type: boolean
         updated_at:
@@ -3755,6 +4229,8 @@ components:
           minItems: 1
           items:
             $ref: "#/components/schemas/RouteVendor"
+        pool:
+          $ref: "#/components/schemas/PoolSpec"
     ModelSpec:
       type: object
       description: One model identity across vendors, with its route.
@@ -3879,6 +4355,13 @@ components:
           description: Names are unique and weights add up to more than 0. Empty means one variant named "default" at 100.
           items:
             $ref: "#/components/schemas/Variant"
+        budget_model:
+          type: string
+          pattern: "^[a-z0-9][a-z0-9._-]{0,127}$"
+          description: |
+            A model the calls run on when a budget is spent with no vendor
+            left, where no budget names its own `switch_to`. It must exist.
+            Setting, changing or clearing it needs `admin`.
     OverrideSpec:
       type: object
       description: Settings for one tenant or entity. Set exactly one of operation and group, and at least one of tenant and entity.
@@ -4441,12 +4924,14 @@ components:
         budget_action:
           type: string
           description: |
-            `rerouted` (a spent budget moved the call off a vendor), `over`
-            (every vendor was spent; the call went ahead) or `blocked` (a hard
-            budget refused the call); absent for none. When several apply,
-            blocked wins over over, which wins over rerouted.
+            `rerouted` (a spent budget moved the call off a vendor), `switched`
+            (a spent budget moved the call to a cheaper model), `over` (every
+            vendor was spent; the call went ahead) or `blocked` (a hard budget
+            refused the call); absent for none. When several apply, blocked
+            wins over over, which wins over switched, which wins over rerouted.
           enum:
             - rerouted
+            - switched
             - over
             - blocked
         budget_name:
@@ -4613,6 +5098,9 @@ components:
             An SDK never calls a vendor directly for this config, even while
             the gateway is down: a hard budget or a privacy rule would not hold
             there. Not in `config_hash`.
+        budget_switch:
+          $ref: "#/components/schemas/BudgetSwitch"
+          description: Set when a spent budget moved the call to a cheaper model. Not in `config_hash`.
     VendorEndpoint:
       type: object
       description: Where a vendor's API is and how to call it. Never the key reference or the headers.
@@ -6571,3 +7059,673 @@ components:
         next_cursor:
           type: string
           description: Empty on the last page.
+
+    # ---- budgets: the budget kind, pools, learned capacity, billing holds and vendor bills ----
+
+    BudgetDim:
+      type: string
+      description: A dimension a budget splits its count by. A bucket name lists its dimensions in this order, such as `tenant=t1,vendor=fake-a`.
+      enum:
+        - group
+        - model
+        - operation
+        - tenant
+        - vendor
+    BudgetMetric:
+      type: string
+      description: What a budget counts - dollars (`usd`), tokens or calls.
+      enum:
+        - usd
+        - tokens
+        - calls
+    BudgetWindow:
+      type: string
+      description: How long a count runs before it starts again. `total` is one fixed period from `starts_at`.
+      enum:
+        - day
+        - week
+        - month
+        - total
+    BudgetMode:
+      type: string
+      description: "`enforce` acts on calls; `observe` only counts and alerts."
+      enum:
+        - enforce
+        - observe
+    BudgetFail:
+      type: string
+      description: What a budget does when its state cannot be read. Empty means open for a soft budget, closed for a hard one.
+      enum:
+        - ""
+        - open
+        - closed
+    BudgetLevel:
+      type: string
+      description: |
+        The state of a bucket, or of a budget (its worst bucket): `ok` below
+        the first `alert_at`; `alert` at or above one, below the limit;
+        `exhausted` when spent equals the limit, or is above it for a hard
+        budget; `over` when a soft budget spent past its limit; `counting`
+        while the budget's recount has not finished.
+      enum:
+        - ok
+        - alert
+        - exhausted
+        - over
+        - counting
+    BudgetAlertKind:
+      type: string
+      description: |
+        Why an alert fired. `switched`: a spent bucket's first call ran on
+        the cheaper model. `vendor_billing`: a vendor key ran out of money.
+        `unbucketed`: a value fell in no bucket, being too long, odd, or past
+        the most buckets a budget keeps.
+      enum:
+        - threshold
+        - exhausted
+        - over
+        - blocked
+        - switched
+        - forecast
+        - vendor_billing
+        - unbucketed
+    BudgetScope:
+      type: object
+      description: Selects ledger rows. Values in a field are OR, fields are AND. An empty field selects all.
+      additionalProperties: false
+      properties:
+        vendor:
+          type: array
+          items:
+            type: string
+            pattern: "^[a-z0-9][a-z0-9._-]{0,127}$"
+        model:
+          type: array
+          items:
+            type: string
+            pattern: "^[a-z0-9][a-z0-9._-]{0,127}$"
+        group:
+          type: array
+          items:
+            type: string
+            pattern: "^[a-z0-9][a-z0-9._-]{0,127}$"
+        operation:
+          type: array
+          items:
+            type: string
+            pattern: "^[a-z0-9][a-z0-9._-]{0,127}$"
+        tenant:
+          type: array
+          description: Each at most 128 printable characters, with no comma.
+          items:
+            type: string
+            maxLength: 128
+        payer:
+          type: array
+          description: Who paid the call, the values of the call row's `payer`.
+          items:
+            type: string
+            enum:
+              - operator
+              - tenant
+    BudgetSpec:
+      type: object
+      description: |
+        A budget object: a cap on what one slice of traffic spends, per
+        bucket and per window. The vendors, models, groups and operations it
+        names, and its `switch_to`, must exist (`invalid`), so one a budget
+        names cannot be deleted (`conflict`). A project holds at most 1,000
+        budgets. Writing a budget needs `admin`.
+      additionalProperties: false
+      required: [limit]
+      properties:
+        match:
+          $ref: "#/components/schemas/BudgetScope"
+        exclude:
+          $ref: "#/components/schemas/BudgetScope"
+        split_by:
+          type: array
+          description: At most 2 dimensions, none twice. Each value of them counts in its own bucket.
+          maxItems: 2
+          items:
+            $ref: "#/components/schemas/BudgetDim"
+        metric:
+          $ref: "#/components/schemas/BudgetMetric"
+        limit:
+          type: number
+          description: Per bucket, in the metric's unit. Above 0.
+        bucket_limits:
+          type: object
+          description: A bucket's own limit, by the value of the one `split_by` dimension. At most 1,000 keys, each above 0.
+          maxProperties: 1000
+          additionalProperties:
+            type: number
+        window:
+          $ref: "#/components/schemas/BudgetWindow"
+        timezone:
+          type: string
+          description: The IANA time zone the window starts in. Default UTC.
+        starts_at:
+          type: string
+          format: date-time
+          description: Required with window `total`, and allowed only there.
+        alert_at:
+          type: array
+          description: The shares of the limit that alert, each above 0 and at most 1, sorted, none twice. Empty means [0.8].
+          maxItems: 5
+          items:
+            type: number
+        notify:
+          type: array
+          description: The channels alerts go to.
+          maxItems: 5
+          items:
+            type: string
+            pattern: "^[a-z0-9][a-z0-9._-]{0,127}$"
+        hard:
+          type: boolean
+          description: A hard budget refuses a call that would spend past its limit. A soft one never blocks.
+        mode:
+          $ref: "#/components/schemas/BudgetMode"
+        fail:
+          $ref: "#/components/schemas/BudgetFail"
+        switch_to:
+          type: string
+          pattern: "^[a-z0-9][a-z0-9._-]{0,127}$"
+          description: |
+            A model: when the budget is spent with no vendor left, calls run
+            on it instead. Not allowed in observe mode, nor on a budget that
+            names a vendor or a payer in `match` or `exclude`, or splits by
+            vendor.
+        note:
+          type: string
+    BudgetSwitch:
+      type: object
+      description: The resolver moved the call to a cheaper model because the budgets named were spent with no vendor left.
+      required: [from, to, budgets]
+      properties:
+        from:
+          type: string
+          description: The model the call left.
+        to:
+          type: string
+          description: The model it runs on.
+        budgets:
+          type: array
+          description: Sorted.
+          items:
+            type: string
+    BudgetBucket:
+      type: object
+      description: One bucket of a budget in its current window.
+      required: [bucket, spent, limit, used, remaining, state]
+      properties:
+        bucket:
+          type: string
+        spent:
+          type: number
+        limit:
+          type: number
+        used:
+          type: number
+          description: spent / limit.
+        remaining:
+          type: number
+          description: limit - spent, at least 0.
+        state:
+          $ref: "#/components/schemas/BudgetLevel"
+        forecast:
+          $ref: "#/components/schemas/BudgetForecast"
+    BudgetStatus:
+      type: object
+      description: One budget in its current window. The list leaves out `buckets`.
+      required: [name, spec, def_hash, state, window_start, spent, limit, used, bucket_counts]
+      properties:
+        name:
+          type: string
+        spec:
+          $ref: "#/components/schemas/BudgetSpec"
+        def_hash:
+          type: string
+          description: The hash of what the budget counts; it changes when that changes.
+        state:
+          $ref: "#/components/schemas/BudgetLevel"
+        window_start:
+          type: string
+          format: date-time
+        resets_at:
+          type: string
+          format: date-time
+          description: Absent for window `total`.
+        spent:
+          type: number
+          description: The sum of the buckets, or the one bucket asked for.
+        limit:
+          type: number
+        used:
+          type: number
+        bucket_counts:
+          type: object
+          description: How many buckets are in each state, by BudgetLevel.
+          additionalProperties:
+            type: integer
+        buckets:
+          type: array
+          items:
+            $ref: "#/components/schemas/BudgetBucket"
+        next_cursor:
+          type: string
+          description: Absent on the last page.
+        forecast:
+          $ref: "#/components/schemas/BudgetForecast"
+        bounds:
+          $ref: "#/components/schemas/BudgetBounds"
+        untrusted_spent:
+          type: number
+          description: What rows apps posted to `POST /v1/ledger/calls` spent in the budget's scope and window. They never count.
+    BudgetBounds:
+      type: object
+      description: How far a hard budget may miss its limit, either way.
+      required: [in_flight, overshoot_estimate, early_refusal_max]
+      properties:
+        in_flight:
+          type: integer
+          description: Tries in flight across live leases.
+        overshoot_estimate:
+          type: number
+          description: in_flight x (p99 - p95) of the last 200 counted tries in scope.
+        early_refusal_max:
+          type: number
+          description: The largest sum of unused live leases on one bucket.
+    BudgetForecast:
+      type: object
+      description: When a bucket runs out at its recent rate.
+      required: [bucket, spent, remaining, rate_per_day, since, runs_out_in_window]
+      properties:
+        bucket:
+          type: string
+        spent:
+          type: number
+        remaining:
+          type: number
+        rate_per_day:
+          type: number
+        since:
+          type: string
+          format: date-time
+          description: The start of the period the rate is measured over.
+        runs_out_at:
+          type: string
+          format: date-time
+          description: Absent when the rate is 0.
+        runs_out_in_window:
+          type: boolean
+          description: It runs out before the window ends; for window `total`, within 7 days.
+    BudgetExplain:
+      type: object
+      description: Which ledger rows a budget counts, and its counter against a fresh sum of them.
+      required: [name, sentence, sql, window_start, counter, ledger, drift]
+      properties:
+        name:
+          type: string
+        sentence:
+          type: string
+        sql:
+          type: string
+        window_start:
+          type: string
+          format: date-time
+        counter:
+          type: number
+        ledger:
+          type: number
+        drift:
+          type: number
+          description: counter - ledger.
+    BudgetPreview:
+      type: object
+      required: [windows]
+      properties:
+        windows:
+          type: array
+          description: The current window first, then the previous one.
+          items:
+            $ref: "#/components/schemas/BudgetPreviewWindow"
+    BudgetPreviewWindow:
+      type: object
+      required: [start, buckets]
+      properties:
+        start:
+          type: string
+          format: date-time
+        end:
+          type: string
+          format: date-time
+        buckets:
+          type: array
+          items:
+            $ref: "#/components/schemas/BudgetPreviewBucket"
+    BudgetPreviewBucket:
+      type: object
+      required: [bucket, spent, limit, crossed, calls_after_limit]
+      properties:
+        bucket:
+          type: string
+        spent:
+          type: number
+        limit:
+          type: number
+        crossed:
+          type: array
+          description: Each alert_at reached, with when.
+          items:
+            $ref: "#/components/schemas/BudgetCrossing"
+        exhausted_at:
+          type: string
+          format: date-time
+        calls_after_limit:
+          type: integer
+          description: Calls after the limit - a hard budget blocks them, a soft one reroutes them or marks them over, a switch moves them to its model.
+    BudgetCrossing:
+      type: object
+      required: [fraction, at]
+      properties:
+        fraction:
+          type: number
+        at:
+          type: string
+          format: date-time
+    BudgetCheck:
+      type: object
+      description: How the budgets would treat one call of an operation now.
+      required: [operation, would_admit, budgets]
+      properties:
+        operation:
+          type: string
+        tenant:
+          type: string
+        would_admit:
+          type: boolean
+          description: False when a hard bucket the call would add to has nothing left and no switch applies.
+        switch_to:
+          type: string
+          description: The model the call would run on, when a switch applies.
+        budgets:
+          type: array
+          items:
+            $ref: "#/components/schemas/BudgetCheckRow"
+    BudgetCheckRow:
+      type: object
+      required: [budget, bucket, metric, spent, limit, remaining, hard, mode, would_admit]
+      properties:
+        budget:
+          type: string
+        bucket:
+          type: string
+        metric:
+          $ref: "#/components/schemas/BudgetMetric"
+        spent:
+          type: number
+        limit:
+          type: number
+        remaining:
+          type: number
+        hard:
+          type: boolean
+        mode:
+          $ref: "#/components/schemas/BudgetMode"
+        would_admit:
+          type: boolean
+        resets_at:
+          type: string
+          format: date-time
+    BudgetAlert:
+      type: object
+      description: |
+        One alert, sent once per crossing to the budget's channels. A
+        `vendor_billing` alert has empty `budget` and `def_hash`, the bucket
+        `vendor=<vendor>,key_id=<key id>`, and the start of its UTC hour as
+        `window_start`. It holds ids and numbers, never request text.
+      required: [id, project, budget, def_hash, bucket, window_start, kind, fraction, spent, limit, fired_at]
+      properties:
+        id:
+          type: integer
+          format: int64
+        project:
+          type: string
+        budget:
+          type: string
+        def_hash:
+          type: string
+        bucket:
+          type: string
+        window_start:
+          type: string
+          format: date-time
+        kind:
+          $ref: "#/components/schemas/BudgetAlertKind"
+        fraction:
+          type: number
+          description: The alert_at value for `threshold`, else 0.
+        spent:
+          type: number
+        limit:
+          type: number
+        metric:
+          $ref: "#/components/schemas/BudgetMetric"
+        mode:
+          $ref: "#/components/schemas/BudgetMode"
+        runs_out_at:
+          type: string
+          format: date-time
+          description: On a `forecast` alert.
+        vendor:
+          type: string
+          description: On a `vendor_billing` alert.
+        key_id:
+          type: string
+          description: On a `vendor_billing` alert.
+        model:
+          type: string
+          description: On a `switched` alert, the model the calls run on.
+        fired_at:
+          type: string
+          format: date-time
+        delivered_at:
+          type: string
+          format: date-time
+        delivery_error:
+          type: string
+    PoolSpec:
+      type: object
+      description: Makes a tier a pool - its entries share the load by the concurrency limits bobr learns.
+      additionalProperties: false
+      properties:
+        initial:
+          type: integer
+          minimum: 0
+          description: A new member's limit before anything is learned.
+        min:
+          type: integer
+          minimum: 0
+          description: Not above `initial` when both are above 0.
+        queue_ms:
+          type: integer
+          minimum: 0
+          maximum: 30000
+          description: How long a call may wait for a free member.
+    CapacityMember:
+      type: object
+      description: One member of a pool, and what bobr knows of its limits.
+      required: [model, vendor, vendor_model, concurrency, ceiling, in_flight, rpm, tpm, limits_source, share_last_hour, rate_limits_last_hour]
+      properties:
+        model:
+          type: string
+        vendor:
+          type: string
+        vendor_model:
+          type: string
+        concurrency:
+          type: number
+        ceiling:
+          type: number
+        in_flight:
+          type: integer
+        rpm:
+          type: integer
+        tpm:
+          type: integer
+          format: int64
+        limits_source:
+          type: string
+          description: vendor_header, learned or config.
+        last_rate_limit_at:
+          type: string
+          format: date-time
+        share_last_hour:
+          type: number
+        rate_limits_last_hour:
+          type: integer
+        saved_at:
+          type: string
+          format: date-time
+    CapacityList:
+      type: object
+      required: [members, holds]
+      properties:
+        members:
+          type: array
+          items:
+            $ref: "#/components/schemas/CapacityMember"
+        holds:
+          type: array
+          items:
+            $ref: "#/components/schemas/VendorHold"
+    CapacityReset:
+      type: object
+      additionalProperties: false
+      required: [vendor]
+      properties:
+        vendor:
+          type: string
+        vendor_model:
+          type: string
+          description: Only this vendor model. Absent means every one of the vendor.
+    VendorHold:
+      type: object
+      description: A billing hold - a vendor key that ran out of money is skipped until `held_until`.
+      required: [project, vendor, key_id, reason, held_until, set_at]
+      properties:
+        project:
+          type: string
+        vendor:
+          type: string
+        key_id:
+          type: string
+        reason:
+          type: string
+        held_until:
+          type: string
+          format: date-time
+        set_at:
+          type: string
+          format: date-time
+    HoldRelease:
+      type: object
+      additionalProperties: false
+      required: [vendor]
+      properties:
+        vendor:
+          type: string
+        key_id:
+          type: string
+          description: Only this key. Absent means every hold on the vendor.
+    BillsImport:
+      type: object
+      additionalProperties: false
+      required: [csv]
+      properties:
+        csv:
+          type: string
+          description: The header `vendor,day,amount_usd`, then one row per line, the day as YYYY-MM-DD.
+    BillReconcileRow:
+      type: object
+      required: [vendor, day, ledger_trusted_usd, ledger_usd, diff, diff_pct, flag]
+      properties:
+        vendor:
+          type: string
+        day:
+          type: string
+          format: date
+        ledger_trusted_usd:
+          type: number
+        ledger_usd:
+          type: number
+        billed_usd:
+          type: number
+          description: Absent when the vendor's bill for the day was not imported.
+        diff:
+          type: number
+          description: billed - trusted.
+        diff_pct:
+          type: number
+          description: diff / trusted, 0 when trusted is 0.
+        flag:
+          type: boolean
+          description: The absolute diff_pct is above the tolerance.
+    BudgetList:
+      type: object
+      required: [budgets]
+      properties:
+        budgets:
+          type: array
+          description: By name.
+          items:
+            $ref: "#/components/schemas/BudgetStatus"
+    BudgetRecountResult:
+      type: object
+      required: [name, def_hash]
+      properties:
+        name:
+          type: string
+        def_hash:
+          type: string
+          description: The definition being counted.
+    BudgetAlertList:
+      type: object
+      required: [alerts, next_before]
+      properties:
+        alerts:
+          type: array
+          description: Newest first.
+          items:
+            $ref: "#/components/schemas/BudgetAlert"
+        next_before:
+          type: integer
+          format: int64
+          description: The `before` of the next page; 0 on the last page.
+    BudgetWriteResult:
+      type: object
+      description: The change a capacity reset or a hold release wrote, or with `dry_run=true` would write, with `id` 0.
+      required: [change]
+      properties:
+        change:
+          $ref: "#/components/schemas/Change"
+    BillsImportResult:
+      type: object
+      required: [imported, change]
+      properties:
+        imported:
+          type: integer
+          description: The bills stored, or with `dry_run=true` that would be.
+        change:
+          $ref: "#/components/schemas/Change"
+    BillReconcileList:
+      type: object
+      required: [rows]
+      properties:
+        rows:
+          type: array
+          description: By vendor, then by day.
+          items:
+            $ref: "#/components/schemas/BillReconcileRow"

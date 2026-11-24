@@ -89,6 +89,9 @@ const EDITS: Record<ObjectKind, [string, string, unknown, string, unknown]> = {
   // catalog: the family and catalog_source kinds.
   family: ['follow', 'current', 'small-1', 'locked', true],
   catalog_source: ['every_seconds', 'location', 'old.yaml', 'enabled', false],
+
+  // budgets: the budget kind.
+  budget: ['window', 'limit', 200, 'alert_at', [0.5, 0.8]],
 };
 
 interface Stored { kind: ObjectKind; name: string; version: number; spec: unknown; updated_at: string; updated_by: string }

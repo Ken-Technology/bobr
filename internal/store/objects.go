@@ -148,6 +148,9 @@ func (s *PG) PutMany(ctx context.Context, puts []core.PutObject) ([]core.Object,
 		if err := s.checkRefs(ctx, tx, changed); err != nil {
 			return err
 		}
+		if err := s.checkBudgetCap(ctx, tx, puts); err != nil {
+			return err
+		}
 		for _, pl := range plans {
 			obj, ch, err := s.write(ctx, tx, pl)
 			if err != nil {
@@ -189,6 +192,9 @@ func (s *PG) put(ctx context.Context, tx pgx.Tx, in core.PutObject) (*core.Objec
 		return nil, nil, err
 	}
 	if err := s.checkRefs(ctx, tx, []core.PutObject{in}); err != nil {
+		return nil, nil, err
+	}
+	if err := s.checkBudgetCap(ctx, tx, []core.PutObject{in}); err != nil {
 		return nil, nil, err
 	}
 	return s.write(ctx, tx, pl)
@@ -408,6 +414,8 @@ func (s *PG) LoadSnapshot(ctx context.Context, project string) (*core.Snapshot, 
 		Families:       map[string]core.FamilySpec{},
 		FamilyVersion:  map[string]int64{},
 		CatalogSources: map[string]core.CatalogSourceSpec{},
+
+		Budgets: map[string]core.BudgetSpec{},
 	}
 	err := pgx.BeginTxFunc(ctx, s.pool, pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly}, func(tx pgx.Tx) error {
 		var exists bool
@@ -462,6 +470,10 @@ func (s *PG) LoadSnapshot(ctx context.Context, project string) (*core.Snapshot, 
 				snap.FamilyVersion[name] = version
 			case *core.CatalogSourceSpec:
 				snap.CatalogSources[name] = *v
+
+			// budgets: budget
+			case *core.BudgetSpec:
+				snap.Budgets[name] = v.Defaults()
 			}
 		}
 		if err := rows.Err(); err != nil {

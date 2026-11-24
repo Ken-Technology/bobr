@@ -69,6 +69,7 @@ type Parts struct {
 	// cache: the response cache's parts.
 
 	// budgets: the budgets' parts.
+	QualityFloor core.QualityFloor // nil: no operation has a quality floor; the evals workstream sets it
 
 	// batch: the batch lane's parts.
 

@@ -44,9 +44,10 @@ const (
 )
 
 // The budget actions on a row (CallRow.BudgetAction). When several apply, blocked wins over over,
-// which wins over rerouted.
+// which wins over switched, which wins over rerouted.
 const (
 	BudgetRerouted = "rerouted" // a spent budget moved the call off a vendor
+	BudgetSwitched = "switched" // a spent budget moved the call to a cheaper model
 	BudgetOver     = "over"     // every vendor was spent; the call went ahead
 	BudgetBlocked  = "blocked"  // a hard budget refused the call
 )

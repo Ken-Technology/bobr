@@ -27,6 +27,8 @@ type Snapshot struct {
 	FamilyVersion  map[string]int64             // each family object's version, for a write that expects it
 	CatalogSources map[string]CatalogSourceSpec // the project's catalog_source objects; only the catalog admin project's count
 
+	Budgets map[string]BudgetSpec // live budgets by name, with defaults
+
 	// Secrets holds the project's secrets, still sealed, by name. The call
 	// path opens a vendor's key from here, so a call reads no secret from the
 	// database.
@@ -195,6 +197,7 @@ type Store interface {
 	// cache: the response cache's store interface.
 
 	// budgets: the budgets' store interface.
+	BudgetStore
 
 	// batch: the batch lane's store interface.
 
@@ -259,6 +262,8 @@ type Resolved struct {
 	// NoDirectFallback tells an SDK never to call a vendor directly for this config, even while the
 	// gateway is down: a hard budget or a privacy rule would not hold there. Not in ConfigHash.
 	NoDirectFallback bool `json:"no_direct_fallback,omitempty"`
+	// BudgetSwitch is set when a spent budget moved the call to a cheaper model; not in ConfigHash.
+	BudgetSwitch *BudgetSwitch `json:"budget_switch,omitempty"`
 }
 
 // VendorEndpoint is where a vendor's API is and how to call it. It never holds

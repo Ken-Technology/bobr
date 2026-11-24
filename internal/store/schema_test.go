@@ -86,6 +86,42 @@ var wantSchema = map[string][]string{
 		"next_at timestamp with time zone NO", "updated_at timestamp with time zone NO",
 	},
 
+	// budgets: 0300
+	"budget_defs": {
+		"project text NO", "budget text NO", "def_hash text NO",
+		"created_at timestamp with time zone NO", "counted_at timestamp with time zone YES",
+	},
+	"budget_spend": {
+		"project text NO", "budget text NO", "def_hash text NO", "window_start timestamp with time zone NO",
+		"bucket text NO", "spent numeric NO", "updated_at timestamp with time zone NO",
+	},
+	"budget_leases": {
+		"project text NO", "budget text NO", "def_hash text NO", "window_start timestamp with time zone NO",
+		"bucket text NO", "node text NO", "amount numeric NO", "unused numeric NO", "in_flight integer NO",
+		"expires_at timestamp with time zone NO",
+	},
+	"budget_alerts": {
+		"id bigint NO", "project text NO", "budget text NO", "def_hash text NO", "bucket text NO",
+		"window_start timestamp with time zone NO", "kind text NO", "threshold double precision NO", "payload jsonb NO",
+		"fired_at timestamp with time zone NO", "delivered_at timestamp with time zone YES", "delivery_error text NO",
+	},
+	"budget_nodes": {
+		"id text NO", "started_at timestamp with time zone NO", "last_seen timestamp with time zone NO", "version text NO",
+	},
+	"vendor_capacity": {
+		"credential text NO", "vendor_model text NO", "node text NO", "project text NO", "vendor text NO",
+		"concurrency double precision NO", "rpm integer NO", "tpm bigint NO", "in_flight integer NO",
+		"limits_source text NO", "last_rate_limit_at timestamp with time zone YES", "updated_at timestamp with time zone NO",
+	},
+	"vendor_holds": {
+		"project text NO", "vendor text NO", "key_id text NO", "reason text NO",
+		"held_until timestamp with time zone NO", "set_at timestamp with time zone NO",
+	},
+	"vendor_bills": {
+		"project text NO", "vendor text NO", "day date NO", "amount_usd numeric NO", "source text NO",
+		"imported_at timestamp with time zone NO",
+	},
+
 	// catalog: 0700
 	"catalog_source_state": {
 		"name text NO", "etag text NO", "last_modified text NO",
@@ -150,6 +186,9 @@ var wantIndexes = []string{
 	"calls_call_id", "calls_experiment", "calls_external_id", "calls_job", "calls_project_operation_time",
 	"calls_project_run", "calls_project_time", "calls_tenant_key", "calls_trace",
 	"captures_expires", "registry_changes_object", "registry_changes_project_id",
+
+	// budgets: 0300
+	"budget_alerts_project_id", "budget_leases_node", "calls_project_tenant_time", "calls_project_vendor_time",
 
 	// catalog: 0700
 	"catalog_history_run", "catalog_history_subject", "catalog_models_family", "catalog_models_lab", "catalog_offers_model",

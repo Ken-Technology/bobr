@@ -218,6 +218,9 @@ export const TEMPLATES: Record<ObjectKind, unknown> = {
   // catalog: the family and catalog_source kinds.
   family: { catalog_family: '', current: '' },
   catalog_source: { kind: 'file', location: '' },
+
+  // budgets: the budget kind.
+  budget: { limit: 100 },
 };
 
 // headerProblem says why s cannot travel in a request header, or undefined when it can. The

@@ -246,6 +246,9 @@ func TestDecodeSpecTypes(t *testing.T) {
 		// catalog: family, catalog_source
 		KindFamily:        {`{"catalog_family":"acme/swift","current":"m1"}`, &FamilySpec{CatalogFamily: "acme/swift", Current: "m1"}},
 		KindCatalogSource: {`{"kind":"seed"}`, &CatalogSourceSpec{Kind: "seed"}},
+
+		// budgets: budget
+		KindBudget: {`{"match":{"group":["g1"]},"limit":5}`, &BudgetSpec{Match: BudgetScope{Group: []string{"g1"}}, Limit: 5}},
 	}
 	for _, kind := range AllKinds {
 		tc, ok := cases[kind]

@@ -57,6 +57,7 @@ var refRules = []refRule{
 	// evals: a suite names rubrics and judges that exist
 
 	// budgets: a budget names what exists
+	budgetRefsRule,
 
 	// observability: an alert names channels that exist
 
