@@ -5,6 +5,7 @@ package server
 
 import (
 	"cmp"
+	"context"
 	"log/slog"
 	"time"
 
@@ -24,6 +25,7 @@ import (
 	"github.com/Ken-Technology/bobr/internal/hold"
 	"github.com/Ken-Technology/bobr/internal/ledger"
 	"github.com/Ken-Technology/bobr/internal/modelcat"
+	"github.com/Ken-Technology/bobr/internal/otel"
 	"github.com/Ken-Technology/bobr/internal/outbound"
 	"github.com/Ken-Technology/bobr/internal/pool"
 	"github.com/Ken-Technology/bobr/internal/pricing"
@@ -160,6 +162,13 @@ func Wire(cfg config.Config, st core.Store, log *slog.Logger, version string) (a
 	// adapters: the vendor adapters beyond openai and anthropic.
 
 	// observability: the spans and the analytics feed.
+	otelCaptures, _ := p.Capturer.(otel.CaptureReader)
+	otelExporter := otel.New(otel.Deps{Store: p.Store, Snapshots: p.Registry, Box: box, Client: client, Captures: otelCaptures,
+		Clock: p.Clock, Log: log, PublicURL: cfg.PublicURL, Version: version, Instance: core.NewID()})
+	p.Spans = otelExporter
+	p.Jobs = append(p.Jobs, api.Job{Name: "observability.export", Every: time.Second, PerProcess: true,
+		Run:   func(ctx context.Context, _ *api.API) error { return otelExporter.Flush(ctx) },
+		Drain: otelExporter.Drain})
 
 	// tenancy: the tenants.
 	tkBox, err := secretbox.New(cfg.MasterKey, secretbox.PurposeTenantKeys)
@@ -184,6 +193,7 @@ func Wire(cfg config.Config, st core.Store, log *slog.Logger, version string) (a
 
 	p.Observer = simple.Observers{
 		// observability: spans and the analytics feed.
+		otelExporter,
 	}
 
 	p.Admitter = simple.Admitters{

@@ -40,6 +40,8 @@ var contractArgs = map[string][]string{
 	"revert": {"model", "small-1"},
 	// catalog show needs an identity, <lab>/<model>.
 	"catalog show": {"acme/swift-2"},
+	// The trace link must hold {trace_id}.
+	"otel trace-url": {"http://localhost:16686/trace/{trace_id}", "--reason", "test"},
 	// ab ramp needs weights as name=weight pairs.
 	"ab ramp": {"draft-concise", "--weights", "default=50,concise=50"},
 }
@@ -51,7 +53,9 @@ var contractFile string
 // contractNotAudited names each command that sends a request other than GET without being a Write
 // command (so it has no --dry-run), with the reason. Add one only for a request that changes no config,
 // like posting ledger rows.
-var contractNotAudited = map[string]string{}
+var contractNotAudited = map[string]string{
+	"otel test": "sends one test span to the exporter; changes nothing",
+}
 
 type contractRequest struct {
 	Method string
