@@ -10,6 +10,7 @@ import (
 	"io"
 	"net/http"
 	"os"
+	"strconv"
 	"time"
 
 	"github.com/Ken-Technology/bobr/internal/core"
@@ -42,6 +43,47 @@ var (
 // of type typ: 413 for a body over the limit, 400 for one that could not be
 // read or came too slowly, 503 for no room, 499 for a caller that went away.
 func (a *API) readCallBody(w http.ResponseWriter, r *http.Request, f ErrorFormat, typ core.OperationType) ([]byte, bool) {
+	return a.readCallBodyLimit(w, r, f, typ, maxCallBody)
+}
+
+// The adapters' media limits.
+const (
+	defaultMediaMax  = 100 << 20 // the default of Parts.MediaMaxBytes (BOBR_MEDIA_MAX_BYTES)
+	defaultSpeechMax = 25 << 20  // the default of Parts.SpeechMaxBytes (BOBR_SPEECH_MAX_BYTES)
+)
+
+// mediaMaxBytes is Parts.MediaMaxBytes, or 100 MiB, or the body budget when that is smaller.
+func (a *API) mediaMaxBytes() int64 {
+	if a.p.MediaMaxBytes > 0 {
+		return a.p.MediaMaxBytes
+	}
+	budget := a.p.BodyBudget
+	if budget <= 0 {
+		budget = bodyBudget
+	}
+	return min(defaultMediaMax, budget)
+}
+
+// speechMaxBytes is Parts.SpeechMaxBytes, or 25 MiB.
+func (a *API) speechMaxBytes() int64 {
+	if a.p.SpeechMaxBytes > 0 {
+		return a.p.SpeechMaxBytes
+	}
+	return defaultSpeechMax
+}
+
+// sizeText is a byte count as the 413 message names it: "<n> MiB" when n is a whole number of MiB, else "<n> bytes".
+func sizeText(n int64) string {
+	if n > 0 && n%(1<<20) == 0 {
+		return strconv.FormatInt(n>>20, 10) + " MiB"
+	}
+	return strconv.FormatInt(n, 10) + " bytes"
+}
+
+// readCallBodyLimit is readCallBody with its own size limit, for the media routes. The body still takes its
+// share of the shared body budget in 1 MiB steps, and answers as readCallBody does: 413 over the limit,
+// 400 unreadable or too slow, 503 limited when the budget has no room, 499 for a caller that went away.
+func (a *API) readCallBodyLimit(w http.ResponseWriter, r *http.Request, f ErrorFormat, typ core.OperationType, limit int64) ([]byte, bool) {
 	var held int64 // the bytes of the budget this body holds
 	refuse := func(status int, code, msg string) ([]byte, bool) {
 		a.bodies.Release(held)
@@ -50,8 +92,8 @@ func (a *API) readCallBody(w http.ResponseWriter, r *http.Request, f ErrorFormat
 		a.refuse(w, f, in, status, code, msg)
 		return nil, false
 	}
-	const tooLarge = "the body is larger than 32 MiB"
-	if r.ContentLength > maxCallBody {
+	tooLarge := "the body is larger than " + sizeText(limit)
+	if r.ContentLength > limit {
 		return refuse(http.StatusRequestEntityTooLarge, "invalid", tooLarge)
 	}
 	// The deadline ends with the read (net/http also clears it when a body
@@ -61,7 +103,7 @@ func (a *API) readCallBody(w http.ResponseWriter, r *http.Request, f ErrorFormat
 	rc := http.NewResponseController(w)
 	_ = rc.SetReadDeadline(time.Now().Add(bodyTimeout))
 
-	src := http.MaxBytesReader(w, r.Body, maxCallBody)
+	src := http.MaxBytesReader(w, r.Body, limit)
 	var body bytes.Buffer
 	for {
 		step := int64(bodyStep)
