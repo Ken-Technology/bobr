@@ -225,6 +225,9 @@ func putClean(t *testing.T, st *store.PG, kinds ...core.Kind) {
 func TestRefRules(t *testing.T) {
 	want := []string{"modelVendorRule", "settingsModelRule", "promptBindingRule", "vendorOrderRule", "operationGroupRule", "overrideTargetRule"}
 	want = append(want,
+		// ab: an experiment names an operation that exists
+		"experimentRefs",
+
 		// observability: an alert names channels that exist
 		"channelRule",
 

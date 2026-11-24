@@ -608,6 +608,9 @@ func checkCallInput(in *CallInput) error {
 		in.Lane = ""
 		refuse("lane must be sync, flex or batch")
 	}
+	if tbErr := checkTenantBound(in); err == nil { // tenancy: it always runs, so the row keeps the key's tenant
+		err = tbErr
+	}
 	if err == nil && in.Hop > maxHops {
 		err = errHops
 	}
@@ -642,16 +645,19 @@ func (a *API) baseRow(res *CallResult, in CallInput) core.CallRow {
 }
 
 // refusedRow is the one row of a call refused before any vendor attempt. Its error kind is canceled when
-// the request was canceled, whatever it was doing; bad_request when the call itself is wrong (an error
-// wrapping core.ErrInvalid or core.ErrNotFound, or too many hops); a vendor error's own kind; and
+// the request was canceled, whatever it was doing; a *core.Refusal's own kind; bad_request when the call itself
+// is wrong (an error wrapping core.ErrInvalid or core.ErrNotFound, or too many hops); a vendor error's own kind; and
 // server_error for anything else, such as a registry that could not be loaded.
 func (a *API) refusedRow(ctx context.Context, res *CallResult, in CallInput, asked core.ThinkingLevel, err error) core.CallRow {
 	row := a.baseRow(res, in)
 	row.Status, row.ThinkingAsked = "refused", asked
 	var ve *core.VendorError
+	var rf *core.Refusal
 	switch {
 	case errors.Is(ctx.Err(), context.Canceled):
 		row.ErrorKind = core.ErrCanceled
+	case errors.As(err, &rf): // tenancy: a refusal names its own kind
+		row.ErrorKind = rf.Kind
 	case errors.Is(err, core.ErrInvalid), errors.Is(err, core.ErrNotFound), errors.Is(err, errHops):
 		row.ErrorKind = core.ErrBadRequest
 	case errors.As(err, &ve):

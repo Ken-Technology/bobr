@@ -22,10 +22,17 @@ type Snapshot struct {
 	Groups       map[string]GroupSpec
 	Operations   map[string]OperationSpec
 	Overrides    []OverrideSpec
+	Experiments  map[string]ExperimentSpec // by name
+	running      map[string]string         // the experiment in force by operation, once IndexRunning built it
 
 	Families       map[string]FamilySpec        // the project's families, by name
 	FamilyVersion  map[string]int64             // each family object's version, for a write that expects it
 	CatalogSources map[string]CatalogSourceSpec // the project's catalog_source objects; only the catalog admin project's count
+
+	// tenancy: the live tenant keys and the stored picks, so a call reads neither from the database.
+	TenantKeys   map[string]TenantKey // live tenant keys by id, Sealed included
+	TenantKeyIDs map[string]string    // tenant + "\x00" + vendor to the id of its live key
+	Picks        map[string]Pick      // stored picks by PickKey
 
 	// Secrets holds the project's secrets, still sealed, by name. The call
 	// path opens a vendor's key from here, so a call reads no secret from the
@@ -208,6 +215,7 @@ type Store interface {
 	// evals: the eval runner's store interface.
 
 	// ab: the experiments' store interface.
+	ABStore
 
 	// catalog: the model catalog's store interface.
 	CatalogStore
@@ -218,6 +226,8 @@ type Store interface {
 	ObservabilityStore
 
 	// tenancy: the tenants' store interface.
+	TenantKeyStore
+	PickStore
 
 	// surfaces: the CLI's, MCP's and web app's store interface.
 }
@@ -238,6 +248,10 @@ type ResolveInput struct {
 	Fallback bool
 	// Override is merged last, after the scope overrides: an eval run's or a climb's settings. nil for none.
 	Override *Settings
+
+	// tenancy: the call's own pick and privacy requirement.
+	Pick    string       // the per-call pick (X-Bobr-Pick); "" for none
+	Privacy *PrivacyNeed // the call's own requirement (X-Bobr-Privacy); nil for none
 }
 
 // Resolved is the one config a call runs with.
@@ -265,6 +279,11 @@ type Resolved struct {
 	// NoDirectFallback tells an SDK never to call a vendor directly for this config, even while the
 	// gateway is down: a hard budget or a privacy rule would not hold there. Not in ConfigHash.
 	NoDirectFallback bool `json:"no_direct_fallback,omitempty"`
+
+	// tenancy: set by the tenancy resolver wrapper; in ConfigHash, and empty for a call that uses none of it.
+	Privacy *PrivacyNeed `json:"privacy,omitempty"` // the call's requirement; nil when it has none
+	Picked  string       `json:"picked,omitempty"`  // the model picked; "" for none
+	Dropped []RouteDrop  `json:"dropped,omitempty"` // the route entries left out, and why
 }
 
 // VendorEndpoint is where a vendor's API is and how to call it. It never holds
@@ -308,6 +327,9 @@ type Target struct {
 	Dialect         Dialect               // MergeDialect(the vendor's, the route vendor's)
 	Via             OperationType         // Route.Via
 	ThinkingBudgets map[ThinkingLevel]int // the route vendor's capabilities when set, else the model's
+
+	// tenancy: ExtraBody holds top-level body fields the adapter adds, never over a field it wrote.
+	ExtraBody map[string]json.RawMessage
 }
 
 // VendorError is the only error type an adapter returns for a vendor failure.
@@ -473,4 +495,8 @@ type Principal struct {
 	Name    string   `json:"name"` // key name or user email
 	Kind    string   `json:"kind"` // "key" | "user"
 	Role    Role4Key `json:"role"`
+
+	// tenancy: the tenant a key is bound to ("" for none), and the grants it carries.
+	Tenant string   `json:"tenant,omitempty"`
+	Grants []string `json:"grants,omitempty"`
 }
