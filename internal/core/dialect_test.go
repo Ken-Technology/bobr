@@ -1,0 +1,86 @@
+// Copyright 2026 The bobr Authors
+// SPDX-License-Identifier: Apache-2.0
+
+package core
+
+import (
+	"encoding/json"
+	"strings"
+	"testing"
+)
+
+func TestAdaptersDialect(t *testing.T) {
+	vendor := &Dialect{Thinking: DialectReasoning, StreamUsage: DialectAlways}
+	route := &Dialect{Thinking: DialectNone, CostField: DialectOpenRouter}
+	for _, c := range []struct {
+		name          string
+		vendor, route *Dialect
+		want          Dialect
+	}{
+		{"both nil", nil, nil, Dialect{}},
+		{"vendor only", vendor, nil, *vendor},
+		{"route only", nil, route, *route},
+		{"route fields win, vendor fills the rest", vendor, route, Dialect{Thinking: DialectNone, StreamUsage: DialectAlways, CostField: DialectOpenRouter}},
+		{"an empty route dialect keeps the vendor's", vendor, &Dialect{}, *vendor},
+	} {
+		if got := MergeDialect(c.vendor, c.route); got != c.want {
+			t.Errorf("%s: MergeDialect = %+v, want %+v", c.name, got, c.want)
+		}
+	}
+	if *vendor != (Dialect{Thinking: DialectReasoning, StreamUsage: DialectAlways}) {
+		t.Errorf("MergeDialect changed its input: %+v", *vendor)
+	}
+
+	for thinking, toggle := range map[string]bool{
+		"": false, DialectReasoningEffort: false, DialectReasoning: false, DialectNone: false,
+		DialectThinkingType: true, DialectEnableThinking: true, DialectChatTemplateKwargs: true,
+	} {
+		if got := (Dialect{Thinking: thinking}).ThinkingToggle(); got != toggle {
+			t.Errorf("ThinkingToggle(%q) = %v, want %v", thinking, got, toggle)
+		}
+	}
+
+	valid := []string{
+		`{"thinking":"reasoning_effort","stream_usage":"include_usage","cost_field":"openrouter"}`,
+		`{"thinking":"reasoning","stream_usage":"always"}`,
+		`{"thinking":"thinking_type","stream_usage":"none"}`,
+		`{"thinking":"enable_thinking"}`,
+		`{"thinking":"chat_template_kwargs"}`,
+		`{"thinking":"none"}`,
+		`{}`,
+	}
+	invalid := map[string]string{
+		`{"thinking":"budget"}`:        `.thinking: must be reasoning_effort, reasoning, thinking_type, enable_thinking, chat_template_kwargs or none, got "budget"`,
+		`{"stream_usage":"sometimes"}`: `.stream_usage: must be include_usage, always or none, got "sometimes"`,
+		`{"cost_field":"litellm"}`:     `.cost_field: must be openrouter, got "litellm"`,
+	}
+	vendorSpec := func(d string) string {
+		return `{"adapter":"openai","base_url":"https://api.example.com/v1","dialect":` + d + `}`
+	}
+	modelSpec := func(d string) string {
+		return `{"types":["chat"],"route":[{"vendors":[{"vendor":"v1","vendor_model":"x","dialect":` + d + `}]}]}`
+	}
+	for _, d := range valid {
+		if _, err := DecodeSpec(KindVendor, json.RawMessage(vendorSpec(d))); err != nil {
+			t.Errorf("vendor dialect %s: %v", d, err)
+		}
+		if _, err := DecodeSpec(KindModel, json.RawMessage(modelSpec(d))); err != nil {
+			t.Errorf("route vendor dialect %s: %v", d, err)
+		}
+	}
+	for d, want := range invalid {
+		if _, err := DecodeSpec(KindVendor, json.RawMessage(vendorSpec(d))); err == nil || !strings.Contains(err.Error(), "dialect"+want) {
+			t.Errorf("vendor dialect %s: error %v, want one holding %q", d, err, "dialect"+want)
+		}
+		field := "route[0].vendors[0].dialect"
+		if _, err := DecodeSpec(KindModel, json.RawMessage(modelSpec(d))); err == nil || !strings.Contains(err.Error(), field+want) {
+			t.Errorf("route vendor dialect %s: error %v, want one holding %q", d, err, field+want)
+		}
+	}
+
+	// A dialect on an adapter that reads none is refused; a route vendor's is checked with the vendor, by the store.
+	anthropic := `{"adapter":"anthropic","base_url":"https://api.example.com","dialect":{"thinking":"reasoning"}}`
+	if _, err := DecodeSpec(KindVendor, json.RawMessage(anthropic)); err == nil || !strings.Contains(err.Error(), "dialect: adapter anthropic takes no dialect") {
+		t.Errorf("a dialect on anthropic: %v", err)
+	}
+}

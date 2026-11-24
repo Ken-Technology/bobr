@@ -62,7 +62,7 @@ func TestRefProblems(t *testing.T) {
 			"operation support.reply binds prompt p1, and this server has no prompt store", key(core.KindOperation, "support.reply"), key("prompt", "p1")},
 		{"vendor order outside the model's route", core.KindOperation, "support.reply", `{"group":"support","type":"chat","settings":{"vendors":["fake-b"]}}`,
 			"operation support.reply: vendors names fake-b, which is not in the route of model small-1", key(core.KindOperation, "support.reply"), key(core.KindModel, "small-1")},
-		{"an object that does not decode still exists", core.KindVendor, "fake-a", `{"adapter":"openai","base_url":"http://127.0.0.1:9/v1","region":"eu"}`,
+		{"an object that does not decode still exists", core.KindVendor, "fake-a", `{"adapter":"openai","base_url":"http://127.0.0.1:9/v1","unknown_field":"eu"}`,
 			"", store.ObjKey{}, store.ObjKey{}},
 	} {
 		objs := map[store.ObjKey]json.RawMessage{}
@@ -225,6 +225,8 @@ func putClean(t *testing.T, st *store.PG, kinds ...core.Kind) {
 func TestRefRules(t *testing.T) {
 	want := []string{"modelVendorRule", "settingsModelRule", "promptBindingRule", "vendorOrderRule", "operationGroupRule", "overrideTargetRule"}
 	want = append(want,
+		// ab: an experiment names an operation that exists
+		"experimentRefs",
 		// catalog: a family names models that exist
 		"familyCurrentRule",
 	)
