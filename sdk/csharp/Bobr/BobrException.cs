@@ -12,7 +12,8 @@ public sealed class BobrException(string code, string message, int status, TimeS
 {
     /// <summary>
     /// The error kind on a call (rate_limit, server_error, ...), bobr's error code, "http_&lt;status&gt;" when the
-    /// answer had none, or one of the client's codes: gateway_unreachable, vendor_error, timeout, stream_error.
+    /// answer had none, or one of the client's codes: gateway_unreachable, vendor_error, timeout, stream_error, and
+    /// bad_response (a 200 answer that is not a JSON object).
     /// </summary>
     public string Code { get; } = code;
 

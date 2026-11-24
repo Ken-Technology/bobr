@@ -46,10 +46,10 @@ public sealed partial class BobrClient
                 {
                     text = await response.Content.ReadAsStringAsync(cancellationToken);
                 }
-                catch (Exception e) when (e is IOException or HttpRequestException)
+                catch (Exception e) when (e is IOException or HttpRequestException or InvalidOperationException)
                 {
                     row["http_status"] = status;
-                    throw new BobrException("vendor_error", $"vendor {target.Vendor}: the answer broke off: {e.Message}", status);
+                    throw new BobrException("vendor_error", $"vendor {target.Vendor}: the answer could not be read: {e.Message}", status);
                 }
                 CallResult? result = null;
                 if (response.StatusCode == HttpStatusCode.OK)
@@ -130,7 +130,9 @@ static partial class Direct
         {
             throw Unreachable($"the cached config names no endpoint for vendor {route.Vendor}");
         }
-        if (!Uri.TryCreate(endpoint.BaseUrl, UriKind.Absolute, out var url) || (url.Scheme != Uri.UriSchemeHttp && url.Scheme != Uri.UriSchemeHttps))
+        // A user name and password would be printed by the refusal below, and land in the app's logs.
+        if (!Uri.TryCreate(endpoint.BaseUrl, UriKind.Absolute, out var url) || (url.Scheme != Uri.UriSchemeHttp && url.Scheme != Uri.UriSchemeHttps) ||
+            url.UserInfo.Length > 0)
         {
             throw Unreachable($"the cached config's endpoint for vendor {route.Vendor} is not a valid http or https URL");
         }

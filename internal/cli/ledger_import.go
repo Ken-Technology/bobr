@@ -109,7 +109,9 @@ func runLedgerImport(ctx context.Context, env Env, args []string) int {
 		}
 		res.Inserted += got.Inserted
 		res.Skipped += got.Skipped
-		fmt.Fprintf(env.Stderr, "lines %d-%d: %d inserted, %d skipped\n", lines[0], lines[len(lines)-1], got.Inserted, got.Skipped)
+		if !*jsonOut { // under --json stderr stays empty
+			fmt.Fprintf(env.Stderr, "lines %d-%d: %d inserted, %d skipped\n", lines[0], lines[len(lines)-1], got.Inserted, got.Skipped)
+		}
 		body.Reset()
 		lines = lines[:0]
 		return 0, true

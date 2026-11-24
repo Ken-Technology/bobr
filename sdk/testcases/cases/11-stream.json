@@ -1,7 +1,6 @@
 {
   "name": "stream",
   "description": "A stream through the gateway delivers text events as they arrive, then the result.",
-  "needs": ["stream"],
   "steps": [
     {"sdk": {"op": "stream", "operation": "support.reply", "messages": [{"role": "user", "content": "Say hi"}]},
      "expect": {"ok": true, "events": "<any>", "text": "Hello from the fake vendor.",
