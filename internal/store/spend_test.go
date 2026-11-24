@@ -56,8 +56,11 @@ func TestSpendStore(t *testing.T) {
 		spendRow("spend-p1", c, 1, day2, "support.reply", "support", "fake-a", "ok", 0.000005, core.Usage{InputTokens: 5, OutputTokens: 1}),
 		// Another project, never counted.
 		spendRow("spend-p2", core.NewID(), 1, day1, "support.reply", "support", "fake-a", "ok", 1, core.Usage{InputTokens: 1}),
+		// Call G on day 1, posted by another app: spend counts it whatever trusted says.
+		spendRow("spend-p1", core.NewID(), 1, day1.Add(2*time.Hour), "billing.invoice", "billing", "fake-a", "ok", 0.00003, core.Usage{InputTokens: 3}),
 	}
-	if n, err := st.InsertCalls(ctx, rows); err != nil || n != 5 {
+	rows[5].Trusted, rows[5].Source = false, core.SourceIngest
+	if n, err := st.InsertCalls(ctx, rows); err != nil || n != 6 {
 		t.Fatalf("insert: %d, %v", n, err)
 	}
 	spend := func(project string, f core.SpendFilter) []core.SpendRow {
@@ -72,7 +75,7 @@ func TestSpendStore(t *testing.T) {
 
 	// By group, the default.
 	g := spend("spend-p1", core.SpendFilter{})
-	if len(g) != 2 || g[0].Key != "billing" || g[1].Key != "support" {
+	if len(g) != 2 || g[0].Key != "billing" || g[0].Calls != 2 || !near(g[0].CostUSD, 0.00005) || g[1].Key != "support" {
 		t.Fatalf("by group: %+v", g)
 	}
 	s := g[1]
@@ -84,13 +87,13 @@ func TestSpendStore(t *testing.T) {
 
 	// By vendor: call A counts once on each vendor it tried.
 	v := spend("spend-p1", core.SpendFilter{By: "vendor"})
-	if len(v) != 2 || v[0].Key != "fake-a" || v[0].Calls != 3 || !near(v[0].CostUSD, 0.000025) || v[0].Errors != 1 ||
+	if len(v) != 2 || v[0].Key != "fake-a" || v[0].Calls != 4 || !near(v[0].CostUSD, 0.000055) || v[0].Errors != 1 ||
 		v[1].Key != "fake-b" || v[1].Calls != 1 || !near(v[1].CostUSD, 0.00001) {
 		t.Fatalf("by vendor: %+v", v)
 	}
 
 	// By model, by operation.
-	if m := spend("spend-p1", core.SpendFilter{By: "model"}); len(m) != 1 || m[0].Key != "small-1" || m[0].Calls != 3 || !near(m[0].CostUSD, 0.000035) {
+	if m := spend("spend-p1", core.SpendFilter{By: "model"}); len(m) != 1 || m[0].Key != "small-1" || m[0].Calls != 4 || !near(m[0].CostUSD, 0.000065) {
 		t.Fatalf("by model: %+v", m)
 	}
 	if o := spend("spend-p1", core.SpendFilter{By: "operation"}); len(o) != 2 || o[0].Key != "billing.invoice" || o[1].Key != "support.reply" {
@@ -99,7 +102,7 @@ func TestSpendStore(t *testing.T) {
 
 	// By day, and by operation split by day: ordered by day, then key.
 	d := spend("spend-p1", core.SpendFilter{By: "day"})
-	if len(d) != 2 || d[0].Key != "2026-10-01" || d[0].Calls != 2 || !near(d[0].CostUSD, 0.00003) || d[1].Key != "2026-10-02" {
+	if len(d) != 2 || d[0].Key != "2026-10-01" || d[0].Calls != 3 || !near(d[0].CostUSD, 0.00006) || d[1].Key != "2026-10-02" {
 		t.Fatalf("by day: %+v", d)
 	}
 	od := spend("spend-p1", core.SpendFilter{By: "operation", Interval: "day"})
@@ -114,6 +117,13 @@ func TestSpendStore(t *testing.T) {
 	}
 	if r := spend("spend-p1", core.SpendFilter{Until: time.Date(2026, 10, 2, 0, 0, 0, 0, time.UTC), By: "day"}); len(r) != 1 || r[0].Key != "2026-10-01" {
 		t.Fatalf("until day 2: %+v", r)
+	}
+	// Since takes a call that starts exactly then; until does not.
+	if r := spend("spend-p1", core.SpendFilter{Since: day2}); len(r) != 1 || r[0].Key != "support" || r[0].Calls != 1 || !near(r[0].CostUSD, 0.000005) {
+		t.Fatalf("since day2: %+v", r)
+	}
+	if r := spend("spend-p1", core.SpendFilter{Until: day2, By: "day"}); len(r) != 1 || r[0].Key != "2026-10-01" {
+		t.Fatalf("until day2: %+v", r)
 	}
 	if r := spend("spend-p1", core.SpendFilter{By: "operation", Group: "billing"}); len(r) != 1 || r[0].Key != "billing.invoice" {
 		t.Fatalf("group filter: %+v", r)
@@ -147,23 +157,25 @@ func TestSpendStore(t *testing.T) {
 		spendRow("spend-p3", e, 1, day1.Add(time.Minute), "support.reply", "support", "fake-a", "ok", 0, core.Usage{InputTokens: 10, OutputTokens: 2}),
 		// Call F: failed and used nothing.
 		spendRow("spend-p3", f, 1, day1.Add(2*time.Minute), "support.reply", "support", "fake-a", "error", 0, core.Usage{}),
+		// Call H: no price, and its usage is only units.
+		spendRow("spend-p3", core.NewID(), 1, day1.Add(3*time.Minute), "support.reply", "support", "fake-a", "ok", 0, core.Usage{Units: 3}),
 	}
 	more[0].ErrorKind, more[3].ErrorKind = core.ErrEmptyOutput, core.ErrServer
 	more[1].Tier = 1
-	if n, err := st.InsertCalls(ctx, more); err != nil || n != 4 {
+	if n, err := st.InsertCalls(ctx, more); err != nil || n != 5 {
 		t.Fatalf("insert p3: %d, %v", n, err)
 	}
-	if r := spend("spend-p3", core.SpendFilter{}); len(r) != 1 || r[0].Calls != 3 || !near(r[0].CostUSD, 0.000026) ||
-		!near(r[0].WastedCostUSD, 0.000004) || r[0].UnpricedCalls != 1 || r[0].Errors != 2 {
+	if r := spend("spend-p3", core.SpendFilter{}); len(r) != 1 || r[0].Calls != 4 || !near(r[0].CostUSD, 0.000026) ||
+		!near(r[0].WastedCostUSD, 0.000004) || r[0].UnpricedCalls != 2 || r[0].Errors != 2 {
 		t.Fatalf("p3 by group: %+v", r)
 	}
 	st3 := spend("spend-p3", core.SpendFilter{By: "status"})
 	if len(st3) != 2 || st3[0].Key != "error" || st3[0].Calls != 2 || !near(st3[0].WastedCostUSD, 0.000004) ||
-		st3[1].Key != "ok" || st3[1].Calls != 2 || !near(st3[1].CostUSD, 0.000022) || st3[1].WastedCostUSD != 0 || st3[1].UnpricedCalls != 1 {
+		st3[1].Key != "ok" || st3[1].Calls != 3 || !near(st3[1].CostUSD, 0.000022) || st3[1].WastedCostUSD != 0 || st3[1].UnpricedCalls != 2 {
 		t.Fatalf("p3 by status: %+v", st3)
 	}
 	tr := spend("spend-p3", core.SpendFilter{By: "tier"})
-	if len(tr) != 2 || tr[0].Key != "0" || tr[0].Calls != 3 || !near(tr[0].CostUSD, 0.000004) ||
+	if len(tr) != 2 || tr[0].Key != "0" || tr[0].Calls != 4 || !near(tr[0].CostUSD, 0.000004) ||
 		tr[1].Key != "1" || tr[1].Calls != 1 || !near(tr[1].CostUSD, 0.000022) {
 		t.Fatalf("p3 by tier: %+v", tr)
 	}
@@ -216,7 +228,7 @@ func TestSpendBySeamColumns(t *testing.T) {
 	b := spendRow("spend-seams", core.NewID(), 1, day.Add(time.Minute), "support.reply", "support", "fake-a", "ok", 0.00002, u)
 	b.Lane, b.Source = core.LaneBatch, core.SourceIngest
 	c := spendRow("spend-seams", core.NewID(), 1, day.Add(2*time.Minute), "support.reply", "support", "fake-a", "ok", 0.00004, u)
-	c.Lane, c.Run, c.Source = core.LaneSync, "r1", core.SourceEval
+	c.Lane, c.Run, c.Source, c.Experiment = core.LaneSync, "r1", core.SourceEval, "x1"
 	if n, err := st.InsertCalls(ctx, []core.CallRow{a, b, c}); err != nil || n != 3 {
 		t.Fatalf("insert: %d, %v", n, err)
 	}
@@ -237,6 +249,9 @@ func TestSpendBySeamColumns(t *testing.T) {
 	}
 	if got := spendKeys(spend(core.SpendFilter{By: "run"})); !slices.Equal(got, []string{"|", "|r1"}) {
 		t.Fatalf("by run: %v", got)
+	}
+	if e := spend(core.SpendFilter{By: "experiment"}); !slices.Equal(spendKeys(e), []string{"|", "|x1"}) || e[0].Calls != 2 || e[1].Calls != 1 {
+		t.Fatalf("by experiment: %+v", e)
 	}
 	if got := spendKeys(spend(core.SpendFilter{By: "source", Tagged: &no})); !slices.Equal(got, []string{"|gateway", "|ingest"}) {
 		t.Fatalf("by source, untagged: %v", got)

@@ -8,8 +8,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
-
-	"github.com/Ken-Technology/bobr/internal/core"
 )
 
 // patchObject changes part of an object: PATCH /admin/v1/objects/{kind}/{name}
@@ -41,11 +39,6 @@ func (a *API) patchObject(w http.ResponseWriter, r *http.Request) {
 	merged, err := mergePatch(live.Spec, body.Patch)
 	if err != nil {
 		writeError(w, FormatAdmin, http.StatusBadRequest, "invalid", err.Error())
-		return
-	}
-	if core.NeedsAdmin(in.Kind, live.Spec, merged) && principal(r).Role != core.RoleAdmin {
-		writeError(w, FormatAdmin, http.StatusForbidden, "forbidden",
-			fmt.Sprintf("this change to %s %s needs the admin role", in.Kind, in.Name))
 		return
 	}
 	in.Spec, in.ExpectedVersion = merged, body.ExpectedVersion

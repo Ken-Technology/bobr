@@ -264,8 +264,8 @@ func TestCallsTextIsCleaned(t *testing.T) {
 	}
 }
 
-// The filters on the columns task 40 added keep only the rows that match, never a row of another
-// project, and a list that sets none of them returns every row.
+// The filters on the run, source, experiment, lane, job_id and trace_id columns keep only the rows
+// that match, never a row of another project, and a list that sets none of them returns every row.
 func TestCallFiltersOnSeamColumns(t *testing.T) {
 	ctx := context.Background()
 	st := testdb.Store(t)

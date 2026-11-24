@@ -4,7 +4,6 @@
 package api
 
 import (
-	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -102,8 +101,8 @@ func (a *API) revertObject(w http.ResponseWriter, r *http.Request) {
 
 // revertTo writes ch's before back, or deletes the object when before is null.
 // in arrives with the project, kind, name, reason, actor and dry run filled.
-// There is no version check: a revert writes the old state whatever happened
-// since, and the change it writes records both sides.
+// There is no version check against the reverted change: a revert writes the old state whatever happened since.
+// Below admin, the write is pinned to the version the role check read, so a write in between answers conflict.
 func (a *API) revertTo(w http.ResponseWriter, r *http.Request, in core.PutObject, ch *core.Change) {
 	if ch.Kind == core.KindKey || ch.Kind == core.KindSecret {
 		writeError(w, FormatAdmin, http.StatusBadRequest, "invalid", "a key or secret change cannot be reverted")
@@ -111,12 +110,8 @@ func (a *API) revertTo(w http.ResponseWriter, r *http.Request, in core.PutObject
 	}
 	id := ch.ID
 	in.RevertOf = &id
-	var liveSpec json.RawMessage // null: not live
 	live, err := a.p.Store.GetObject(r.Context(), in.Project, in.Kind, in.Name)
-	switch {
-	case err == nil:
-		liveSpec = live.Spec
-	case !errors.Is(err, core.ErrNotFound):
+	if err != nil && !errors.Is(err, core.ErrNotFound) {
 		a.writeStoreError(w, FormatAdmin, err)
 		return
 	}
@@ -124,11 +119,6 @@ func (a *API) revertTo(w http.ResponseWriter, r *http.Request, in core.PutObject
 		in.Delete = true
 	} else {
 		in.Spec = ch.Before
-	}
-	if core.NeedsAdmin(in.Kind, liveSpec, in.Spec) && principal(r).Role != core.RoleAdmin {
-		writeError(w, FormatAdmin, http.StatusForbidden, "forbidden",
-			fmt.Sprintf("this change to %s %s needs the admin role", in.Kind, in.Name))
-		return
 	}
 	if in.Delete && live == nil {
 		// The no-change body writeObject writes, for an object that is already gone.

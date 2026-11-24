@@ -147,7 +147,9 @@ func (a *API) importCalls(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, ingestResult{Inserted: inserted, Skipped: int64(len(rows)) - inserted})
 }
 
-// normalizeRow applies Requirement 1 to one posted row. It returns the first problem as an
+// normalizeRow checks one posted row and fills what the server owns: the project, caller,
+// trusted and source, the ids and defaults a row may leave out, the group and type from the
+// registry, and an empty error_message on a sensitive row. It returns the first problem as an
 // error whose text names the field, safe to answer as a 400 invalid message.
 //
 // It reads the project's registry snapshot for the row's group and type. The two ledger routes
@@ -172,8 +174,12 @@ func (a *API) ingestOperations(project string) map[string]core.OperationSpec {
 // ingestNormalize is normalizeRow with the project's operations already read. caller is the name of
 // the key or person posting the row.
 func ingestNormalize(row *core.CallRow, ops map[string]core.OperationSpec, project, caller string, trusted bool, source string, now time.Time) error {
-	// The server owns these, whatever the row says: an app cannot claim another caller.
-	row.Project, row.Trusted, row.Source, row.HasCapture, row.Caller = project, trusted, source, false, caller
+	// The server owns these, whatever the row says.
+	row.Project, row.Trusted, row.Source, row.HasCapture = project, trusted, source, false
+	// An app cannot claim another caller; an import keeps the caller of each row it carries.
+	if !trusted || row.Caller == "" {
+		row.Caller = caller
+	}
 
 	switch {
 	case row.CallID == "":
@@ -255,6 +261,9 @@ func ingestNormalize(row *core.CallRow, ops map[string]core.OperationSpec, proje
 		return errors.New("tier must be from 0 to 100")
 	}
 
+	if known && spec.Sensitive {
+		row.Sensitive = true // sensitive means never stored, whatever the row says
+	}
 	switch msg := []rune(row.ErrorMessage); {
 	case row.Sensitive:
 		row.ErrorMessage = "" // never stored, so its content does not matter
@@ -367,6 +376,7 @@ func ingestNormalize(row *core.CallRow, ops map[string]core.OperationSpec, proje
 		name, v string
 		max     int
 	}{
+		{"caller", row.Caller, ingestMaxText},
 		{"vendor_model", row.VendorModel, ingestMaxText}, {"prompt_name", row.PromptName, ingestMaxText},
 		{"tenant", row.Tenant, ingestMaxText}, {"entity", row.Entity, ingestMaxText},
 		{"unit_key", row.UnitKey, ingestMaxText}, {"external_id", row.ExternalID, ingestMaxText},

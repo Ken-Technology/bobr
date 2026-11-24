@@ -45,11 +45,14 @@ type OIDC struct {
 	http  *http.Client
 	clock core.Clock
 
-	mu     sync.Mutex
-	disc   *discovery // nil until the first fetch that worked
-	discAt time.Time
-	keys   map[string]*rsa.PublicKey // the key set by kid; nil until the first fetch that worked
-	keysAt time.Time                 // when the key set was last fetched, whether or not that worked
+	mu      sync.Mutex
+	disc    *discovery // nil until the first fetch that worked
+	discAt  time.Time
+	keys    map[string]*rsa.PublicKey // the key set by kid; nil until the first fetch that worked
+	keysAt  time.Time                 // when the last key set fetch that worked ended: the key set's age
+	triedAt time.Time                 // when the last key set fetch started, whether or not it worked
+
+	fetchMu sync.Mutex // held for a whole key set fetch, so one runs at a time
 }
 
 // New returns the sign-in part. It errors only on a bad Config: no issuer, client id or public URL, or a master key not 32 bytes.

@@ -262,24 +262,59 @@ func issuerOK(configured, iss string) bool {
 }
 
 // key returns the provider's signing key with this kid. The key set is fetched on first use and again when it
-// is an hour old; a kid it does not hold refetches it, at most once a minute.
+// is an hour old; a kid it does not hold refetches it, at most once a minute once a key set is held, so a first
+// fetch that failed is tried again by the next sign-in. One fetch runs at a time, and a caller that waited for
+// another's fetch looks the kid up again first. When a fetch fails, a kid the held key set has still verifies.
 func (o *OIDC) key(ctx context.Context, kid string) (*rsa.PublicKey, error) {
-	now := o.clock.Now()
-	o.mu.Lock()
-	k, found := o.keys[kid]
-	if found && now.Sub(o.keysAt) < discoveryTTL {
-		o.mu.Unlock()
+	if k, ok := o.freshKey(kid); ok {
 		return k, nil
 	}
-	// Not found, or an hour old (which is past the refetch limit): fetch, unless the last fetch is under a minute old.
-	fetch := o.keysAt.IsZero() || now.Sub(o.keysAt) >= keySetRefetch
-	if fetch {
-		o.keysAt = now
+	o.fetchMu.Lock()
+	defer o.fetchMu.Unlock()
+	if k, ok := o.freshKey(kid); ok {
+		return k, nil // another caller fetched it while this one waited
+	}
+	now := o.clock.Now()
+	o.mu.Lock()
+	held, found := o.keys[kid] // an hour old when found
+	limited := o.keys != nil && now.Sub(o.triedAt) < keySetRefetch
+	if !limited {
+		o.triedAt = now
 	}
 	o.mu.Unlock()
-	if !fetch {
+	switch {
+	case limited && found:
+		return held, nil
+	case limited:
 		return nil, fmt.Errorf("the key set has no usable key %q", kid)
 	}
+	keys, err := o.fetchKeySet(ctx)
+	if err != nil {
+		if found {
+			return held, nil
+		}
+		return nil, err
+	}
+	o.mu.Lock()
+	o.keys, o.keysAt = keys, o.clock.Now()
+	o.mu.Unlock()
+	if k, ok := keys[kid]; ok {
+		return k, nil
+	}
+	return nil, fmt.Errorf("the key set has no usable key %q", kid)
+}
+
+// freshKey returns the key with this kid when the held key set has it and is less than an hour old.
+func (o *OIDC) freshKey(kid string) (*rsa.PublicKey, bool) {
+	now := o.clock.Now()
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	k, found := o.keys[kid]
+	return k, found && now.Sub(o.keysAt) < discoveryTTL
+}
+
+// fetchKeySet reads the discovery document and fetches the key set it names.
+func (o *OIDC) fetchKeySet(ctx context.Context) (map[string]*rsa.PublicKey, error) {
 	d, err := o.discover(ctx)
 	if err != nil {
 		return nil, err
@@ -288,13 +323,7 @@ func (o *OIDC) key(ctx context.Context, kid string) (*rsa.PublicKey, error) {
 	if err != nil {
 		return nil, fmt.Errorf("the key set: %w", err)
 	}
-	o.mu.Lock()
-	o.keys = keys
-	o.mu.Unlock()
-	if k, ok := keys[kid]; ok {
-		return k, nil
-	}
-	return nil, fmt.Errorf("the key set has no usable key %q", kid)
+	return keys, nil
 }
 
 // jwk is one key of a JSON Web Key Set (RFC 7517), the fields an RSA signing key uses.

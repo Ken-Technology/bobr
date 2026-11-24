@@ -26,9 +26,6 @@ type PG struct{ pool *pgxpool.Pool }
 
 var _ core.Store = (*PG)(nil)
 
-// ErrNotBuilt is what a store method a later task implements returns until then.
-var ErrNotBuilt = errors.New("not built yet")
-
 // Advisory lock keys. Migrate holds the first on one connection for the whole
 // run; CreateProject holds the second until its transaction ends.
 const (

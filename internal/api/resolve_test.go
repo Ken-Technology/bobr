@@ -75,6 +75,10 @@ func TestResolveRoute(t *testing.T) {
 	wantError(t, resp, body, 404, "not_found", "model nope is not registered")
 	resp, body = resolveGet(t, srv, "operation=Support%20Reply&model=small-1")
 	wantError(t, resp, body, 400, "invalid", "")
+	resp, body = resolveGet(t, srv, "operation=support.reply&variant="+strings.Repeat("v", 257))
+	wantError(t, resp, body, 400, "invalid", "variant must be at most 256 bytes of plain text")
+	resp, body = resolveGet(t, srv, "operation=support.reply&tenant=%ff")
+	wantError(t, resp, body, 400, "invalid", "tenant must be at most 256 bytes of plain text")
 
 	// A vendor order set by an override reaches the route, and changes the hash.
 	resp, body = srv.Do(t, "PUT", "/admin/v1/objects/override/b-first",

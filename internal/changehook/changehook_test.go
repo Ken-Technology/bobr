@@ -14,6 +14,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -220,6 +221,33 @@ func TestChangehookGivesUp(t *testing.T) {
 		}
 		if ids[0] != ids[1] || ids[1] != ids[2] {
 			t.Fatalf("X-Bobr-Delivery changed between tries: %q", ids)
+		}
+	})
+	t.Run("429", func(t *testing.T) {
+		st, _ := hookStore(t, &http.Client{}, nil)
+		hooks := newHookReceiver(t, 429, 429, 429)
+		hookPut(t, st, core.KindSettings, "project", hookURL(hooks.URL))
+		st.Wait()
+		if bodies, _, _ := hooks.got(); len(bodies) != 3 {
+			t.Fatalf("%d requests for a change answered 429, want 3", len(bodies))
+		}
+	})
+	t.Run("network", func(t *testing.T) {
+		var logs bytes.Buffer
+		st, _ := hookStore(t, &http.Client{}, slog.New(slog.NewTextHandler(&logs, nil)))
+		ln, err := net.Listen("tcp", "127.0.0.1:0")
+		if err != nil {
+			t.Fatal(err)
+		}
+		addr := ln.Addr().String()
+		ln.Close() // nothing listens there now
+
+		// hookPut fails the test if the write failed.
+		hookPut(t, st, core.KindSettings, "project", hookURL("http://"+addr+"/hook?token=x"))
+		st.Wait()
+		got := logs.String()
+		if !strings.Contains(got, "change webhook: not delivered") || !strings.Contains(got, "host="+addr) || strings.Contains(got, "token") {
+			t.Fatalf("the give-up warning, want host=%s and no token:\n%s", addr, got)
 		}
 	})
 }
