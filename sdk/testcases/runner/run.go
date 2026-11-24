@@ -299,9 +299,12 @@ func (r *caseRun) expectGateway(e *GatewayExpect) []string {
 	return out
 }
 
-// expectLedger polls project demo's ledger every 50 ms for up to 5 seconds, since a later ledger writer
-// may write rows after the answer, and returns the last poll's problems when time runs out.
+// expectLedger first waits until the ledger writer has written every row it was given (Settle), so a
+// row still queued counts and a case that expects N rows cannot pass before row N+1 lands. Then it
+// polls project demo's ledger every 50 ms for up to 5 seconds and returns the last poll's problems
+// when time runs out.
 func (r *caseRun) expectLedger(e *LedgerExpect) []string {
+	r.srv.Settle(r.t)
 	deadline := time.Now().Add(5 * time.Second)
 	for {
 		out := r.ledgerProblems(e)
