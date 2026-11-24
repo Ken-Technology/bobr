@@ -68,7 +68,7 @@ func TestRulesContains(t *testing.T) {
 	v.SetRules([]Rule{{Contains: "needle", Reply: Reply{Text: "found"}}})
 	for body, want := range map[string]string{
 		`{"model":"m-1","messages":[{"role":"user","content":[{"type":"text","text":"a needle here"}]}]}`: "found",
-		`{"model":"m-1","needle":1}`:  defaultText, // a key is not a string value
+		`{"model":"m-1","needle":1}`:   defaultText, // a key is not a string value
 		`{"model":"m-1","x":"Needle"}`: defaultText, // case-sensitive
 		`not JSON, but a needle`:       "found",
 	} {

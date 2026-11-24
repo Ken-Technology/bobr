@@ -234,7 +234,9 @@ func TestAnthropicCacheWrites(t *testing.T) {
 
 	// The same usage from UsageFor.
 	u := Start(t)
-	u.UsageFor = func(Request) *Usage { return &Usage{Prompt: 100, Completion: 5, Cached: 20, CacheWrite: 30, CacheWriteLong: 10} }
+	u.UsageFor = func(Request) *Usage {
+		return &Usage{Prompt: 100, Completion: 5, Cached: 20, CacheWrite: 30, CacheWriteLong: 10}
+	}
 	check("UsageFor plain", anthUsage(t, u, false))
 	check("UsageFor streamed", anthUsage(t, u, true))
 

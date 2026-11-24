@@ -11,7 +11,9 @@ import (
 // Test-only formats with their own key checks, added the way a vendor format's file adds one. Their paths sit
 // under /test/ so they never clash with a format a workstream adds for a real vendor's path.
 func init() {
-	ok := func(w http.ResponseWriter, _ Request, _ Reply) { writeJSON(w, http.StatusOK, map[string]string{"ok": "yes"}) }
+	ok := func(w http.ResponseWriter, _ Request, _ Reply) {
+		writeJSON(w, http.StatusOK, map[string]string{"ok": "yes"})
+	}
 	addFormat("POST /test/token-auth", format{answer: ok, fail: openAIFail, carries: tokenAuth("Token")})
 	addFormat("POST /test/query-key", format{answer: ok, fail: openAIFail, carries: queryKey("key")})
 }
