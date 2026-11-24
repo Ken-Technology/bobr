@@ -136,14 +136,14 @@ func TestSpendEndToEnd(t *testing.T) {
 	// Bad parameters are 400 invalid, the message naming the parameter.
 	midnight := now.Truncate(24 * time.Hour)
 	for q, param := range map[string]string{
-		"?by=tenant":               "by",
-		"?interval=week":           "interval",
-		"?by=day&interval=day":     "interval",
-		"?since=yesterday":         "since",
-		"?until=2026-10-01":        "until",
-		"?limit=0":                 "limit",
-		"?limit=ten":               "limit",
-		"?limit=1001":              "limit",
+		"?by=tenant":           "by",
+		"?interval=week":       "interval",
+		"?by=day&interval=day": "interval",
+		"?since=yesterday":     "since",
+		"?until=2026-10-01":    "until",
+		"?limit=0":             "limit",
+		"?limit=ten":           "limit",
+		"?limit=1001":          "limit",
 		"?since=" + url.QueryEscape(midnight.Format(time.RFC3339)) + "&until=" + url.QueryEscape(midnight.AddDate(0, 0, -1).Format(time.RFC3339)): "until",
 		"?since=" + url.QueryEscape(midnight.Format(time.RFC3339)) + "&until=" + url.QueryEscape(midnight.Format(time.RFC3339)):                   "until",
 	} {
