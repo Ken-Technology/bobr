@@ -68,6 +68,10 @@ func TestChatStreamErrorEvent(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer st.Close()
+	// message_start's usage comes first: the input is billed even though the stream then fails.
+	if c, err := st.Next(context.Background()); err != nil || c.Usage == nil || c.Usage.InputTokens != 3 || c.Usage.OutputTokens != 0 {
+		t.Fatalf("usage chunk %+v, %v", c, err)
+	}
 	_, err = st.Next(context.Background())
 	var ve *core.VendorError
 	if !errors.As(err, &ve) || ve.Kind != core.ErrServer || ve.Message != "Overloaded" {
@@ -86,9 +90,79 @@ func anthEvents(pairs ...string) string {
 
 const anthStart = `{"type":"message_start","message":{"id":"msg_1","type":"message","role":"assistant","model":"m-1","content":[],"stop_reason":null,"usage":{"input_tokens":7,"cache_read_input_tokens":2,"output_tokens":1}}}`
 
-// anthDrain opens a stream on a fake scripted with body and reads it to the end. It returns every chunk
-// and the error that ended it (nil for io.EOF).
+// anthDrain opens a stream on a fake scripted with body, which starts with anthStart, and reads it to the end.
+// It checks the first chunk is anthStart's usage and returns every chunk after it and the error that ended
+// the stream (nil for io.EOF).
 func anthDrain(t *testing.T, body string) ([]*core.Chunk, error) {
+	t.Helper()
+	chunks, err := anthDrainRaw(t, body)
+	if len(chunks) == 0 {
+		t.Fatalf("no chunk for message_start, err %v", err)
+	}
+	for _, c := range chunks {
+		if c.ID != "msg_1" || c.VendorModel != "m-1" {
+			t.Fatalf("chunk without id or model: %+v", c)
+		}
+	}
+	anthStartUsage(t, chunks[0])
+	return chunks[1:], err
+}
+
+// anthStartUsage checks c is the chunk anthStart gives: no content, and the input part of its usage.
+func anthStartUsage(t *testing.T, c *core.Chunk) {
+	t.Helper()
+	if len(c.Content) != 0 || len(c.ToolCalls) != 0 || c.FinishReason != "" || c.Usage == nil {
+		t.Fatalf("message_start chunk = %+v", c)
+	}
+	if got := anthCounts(*c.Usage); got != [7]int64{7, 2} || c.Usage.Raw != nil || c.Usage.VendorCostUSD != nil {
+		t.Fatalf("message_start usage = %+v", *c.Usage)
+	}
+}
+
+// anthCounts is a usage's counts: input, cache read, cache write, cache write long, reasoning, output, units.
+func anthCounts(u core.Usage) [7]int64 {
+	return [7]int64{u.InputTokens, u.CacheReadTokens, u.CacheWriteTokens, u.CacheWriteLongTokens, u.ReasoningTokens, u.OutputTokens, int64(u.Units)}
+}
+
+// TestChatStreamStartUsage: message_start gives a chunk with the input usage known so far (input, cache reads
+// and writes, never the output), so a stream that ends early still reports what the vendor bills.
+func TestChatStreamStartUsage(t *testing.T) {
+	fv := fakevendor.Start(t)
+	fv.Script(fakevendor.Reply{Body: anthEvents("message_start",
+		`{"type":"message_start","message":{"id":"msg_1","model":"m-1","content":[],"usage":{"input_tokens":1000,`+
+			`"cache_read_input_tokens":20,"cache_creation_input_tokens":30,`+
+			`"cache_creation":{"ephemeral_5m_input_tokens":10,"ephemeral_1h_input_tokens":20},"output_tokens":1}}}`)})
+	st, err := anthropic.New(http.DefaultClient).ChatStream(context.Background(), anthTarget(fv), anthHello())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	c, err := st.Next(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.ID != "msg_1" || c.VendorModel != "m-1" || len(c.Content) != 0 || c.FinishReason != "" || c.Usage == nil ||
+		anthCounts(*c.Usage) != [7]int64{1000, 20, 10, 20} {
+		t.Fatalf("chunk = %+v usage %+v", c, c.Usage)
+	}
+	// Then the body ends: the stream failed, and the usage already went out.
+	var ve *core.VendorError
+	if _, err := st.Next(context.Background()); !errors.As(err, &ve) || ve.Message != "the answer ended early" {
+		t.Fatalf("err = %v", err)
+	}
+
+	// A message_start with no usage gives no chunk.
+	chunks, err := anthDrainRaw(t, anthEvents(
+		"message_start", `{"type":"message_start","message":{"id":"msg_1","model":"m-1","content":[]}}`,
+		"content_block_start", `{"type":"content_block_start","index":0,"content_block":{"type":"text","text":"Hi"}}`,
+		"message_stop", `{"type":"message_stop"}`))
+	if err != nil || len(chunks) != 2 || chunks[0].Content[0].Text != "Hi" || chunks[0].Usage != nil {
+		t.Fatalf("chunks %+v, err %v", chunks, err)
+	}
+}
+
+// anthDrainRaw opens a stream on a fake scripted with body and returns every chunk and the error that ended it.
+func anthDrainRaw(t *testing.T, body string) ([]*core.Chunk, error) {
 	t.Helper()
 	fv := fakevendor.Start(t)
 	fv.Script(fakevendor.Reply{Body: body})
@@ -105,9 +179,6 @@ func anthDrain(t *testing.T, body string) ([]*core.Chunk, error) {
 		}
 		if err != nil {
 			return chunks, err
-		}
-		if c.ID != "msg_1" || c.VendorModel != "m-1" {
-			t.Fatalf("chunk without id or model: %+v", c)
 		}
 		chunks = append(chunks, c)
 	}
@@ -323,6 +394,11 @@ func TestChatStreamNextDeadline(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer st.Close()
+	if c, err := st.Next(context.Background()); err != nil {
+		t.Fatalf("usage chunk: %v", err)
+	} else {
+		anthStartUsage(t, c)
+	}
 	if c, err := st.Next(context.Background()); err != nil || c.Content[0].Text != "Hi" {
 		t.Fatalf("first chunk %+v, %v", c, err)
 	}

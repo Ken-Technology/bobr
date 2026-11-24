@@ -1191,6 +1191,8 @@ paths:
               $ref: "#/components/headers/TraceId"
             X-Bobr-Overhead-Ms:
               $ref: "#/components/headers/OverheadMs"
+            X-Bobr-Thinking-Override:
+              $ref: "#/components/headers/ThinkingOverride"
             Trailer:
               description: |
                 On a streamed answer: `X-Bobr-Overhead-Ms`, sent as a trailer
@@ -1531,6 +1533,8 @@ paths:
               $ref: "#/components/headers/TraceId"
             X-Bobr-Overhead-Ms:
               $ref: "#/components/headers/OverheadMs"
+            X-Bobr-Thinking-Override:
+              $ref: "#/components/headers/ThinkingOverride"
           content:
             application/json:
               schema:
@@ -1602,6 +1606,8 @@ paths:
               $ref: "#/components/headers/TraceId"
             X-Bobr-Overhead-Ms:
               $ref: "#/components/headers/OverheadMs"
+            X-Bobr-Thinking-Override:
+              $ref: "#/components/headers/ThinkingOverride"
           content:
             application/json:
               schema:
@@ -2101,6 +2107,15 @@ components:
       schema:
         type: integer
         minimum: 0
+    ThinkingOverride:
+      description: |
+        Sent when the registry's thinking level replaced a different level
+        the request asked for: `caller=<the request's level>,
+        registry=<the registry's level>`, such as `caller=none,
+        registry=low`. The registry's level is the one the call ran with.
+        On every answer of the call, an error and a stream's start included.
+      schema:
+        type: string
     Cost:
       description: |
         The call's cost in USD, as a decimal. Absent on streamed answers,
@@ -2184,6 +2199,8 @@ components:
           $ref: "#/components/headers/CallId"
         X-Bobr-Trace-Id:
           $ref: "#/components/headers/TraceId"
+        X-Bobr-Thinking-Override:
+          $ref: "#/components/headers/ThinkingOverride"
         Retry-After:
           $ref: "#/components/headers/RetryAfter"
         x-should-retry:
@@ -2209,6 +2226,8 @@ components:
           $ref: "#/components/headers/CallId"
         X-Bobr-Trace-Id:
           $ref: "#/components/headers/TraceId"
+        X-Bobr-Thinking-Override:
+          $ref: "#/components/headers/ThinkingOverride"
         Retry-After:
           $ref: "#/components/headers/RetryAfter"
         x-should-retry:
@@ -2237,6 +2256,8 @@ components:
           $ref: "#/components/headers/CallId"
         X-Bobr-Trace-Id:
           $ref: "#/components/headers/TraceId"
+        X-Bobr-Thinking-Override:
+          $ref: "#/components/headers/ThinkingOverride"
         Retry-After:
           $ref: "#/components/headers/RetryAfter"
         x-should-retry:
@@ -2257,6 +2278,8 @@ components:
           $ref: "#/components/headers/CallId"
         X-Bobr-Trace-Id:
           $ref: "#/components/headers/TraceId"
+        X-Bobr-Thinking-Override:
+          $ref: "#/components/headers/ThinkingOverride"
         Retry-After:
           $ref: "#/components/headers/RetryAfter"
         x-should-retry:
@@ -3162,7 +3185,11 @@ components:
           description: |
             The vendor's error message, cut to 500 characters (Unicode code
             points, not bytes). Never the request text, and empty when
-            `sensitive` is true.
+            `sensitive` is true. With capture off for the call, a vendor's
+            own message (an attempt with an `http_status`) is not kept, as it
+            may quote the request: the row keeps `error_kind` and
+            `http_status`. bobr's own errors (a refusal, a timeout, a network
+            error) keep their text.
         http_status:
           type: integer
         finish_reason:
@@ -3229,6 +3256,9 @@ components:
           type: boolean
         has_capture:
           type: boolean
+          description: |
+            True only while the call's captured text is stored and has not
+            expired: false when the capture failed to store or was removed.
         cache_reason:
           type: string
           description: Why the response cache bypassed, refreshed or did not store.
@@ -3313,6 +3343,12 @@ components:
             JSON schema), `json_object`, or `tool` (a forced tool); absent when
             no JSON output was asked.
           enum: [json_schema, json_object, tool]
+        thinking_caller:
+          $ref: "#/components/schemas/ThinkingLevel"
+          description: |
+            The thinking level the request asked, after the prompt fill,
+            whether or not the registry replaced it; absent when it asked
+            none. `thinking_asked` is the level the call ran with.
     Capture:
       type: object
       description: The stored texts of one call, as the server holds them. The API returns them as CaptureText.

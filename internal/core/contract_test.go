@@ -140,12 +140,13 @@ var contractCases = []contractCase{
 			CacheReason: "no-store", CacheHitOf: "cid0", SavedUSD: 0.01, CachePlanID: 7, BudgetAction: BudgetRerouted, BudgetName: "b1",
 			Lane: LaneFlex, JobID: "j1", Run: "r1", VariantForced: true, Experiment: "x1", Family: "fam", CatalogModel: "lab/m1",
 			TraceID: "0af7651916cd43dd8448eb211c80319c", ParentSpanID: "b7ad6b7169203331", SessionID: "s1", Caller: "ci",
-			Payer: PayerTenant, TenantKeyID: "tk1", Privacy: "zdr", PrivacyMet: true, Picked: "m2", Dimensions: 256, SchemaMode: "tool"},
+			Payer: PayerTenant, TenantKeyID: "tk1", Privacy: "zdr", PrivacyMet: true, Picked: "m2", Dimensions: 256, SchemaMode: "tool",
+			ThinkingCaller: ThinkingNone},
 		keys: "id call_id attempt project started_at operation group variant type model model_version vendor vendor_model status " +
 			"error_kind error_message http_status finish_reason tier fell_back stream usage cost_usd cost_source latency_ms ttft_ms cache_status thinking_asked thinking_sent " +
 			"prompt_name prompt_version tenant entity unit_key config_hash trusted source external_id sensitive has_capture " +
 			"cache_reason cache_hit_of saved_usd cache_plan_id budget_action budget_name lane job_id run variant_forced experiment family catalog_model " +
-			"trace_id parent_span_id session_id caller payer tenant_key_id privacy privacy_met picked dimensions schema_mode",
+			"trace_id parent_span_id session_id caller payer tenant_key_id privacy privacy_met picked dimensions schema_mode thinking_caller",
 		always: "id call_id attempt project started_at operation group variant type model model_version vendor vendor_model status " +
 			"tier usage cost_usd cost_source latency_ms cache_status trusted source"},
 	{name: "SpendRow",

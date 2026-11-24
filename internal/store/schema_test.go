@@ -22,7 +22,7 @@ import (
 
 const defaultTestDatabaseURL = "postgres://postgres:bobr@127.0.0.1:54329/postgres?sslmode=disable"
 
-// wantSchema is every column of 0001_init.sql as "name data_type nullable", in table order.
+// wantSchema is every column after every migration as "name data_type nullable", in table order.
 var wantSchema = map[string][]string{
 	"schema_migrations": {
 		"version integer NO", "applied_at timestamp with time zone NO",
@@ -75,6 +75,7 @@ var wantSchema = map[string][]string{
 		"payer text NO", "tenant_key_id text NO",
 		"privacy text NO", "privacy_met boolean NO", "picked text NO",
 		"unit_kind text NO", "dimensions integer NO", "schema_mode text NO",
+		"thinking_caller text NO", // 0002
 	},
 	"captures": {
 		"call_id uuid NO", "project text NO", "created_at timestamp with time zone NO",
@@ -93,12 +94,18 @@ func TestInitSchema(t *testing.T) {
 	defer cancel()
 
 	conn := freshDatabase(ctx, t)
-	sql, err := Migrations.ReadFile("migrations/0001_init.sql")
+	files, err := migrations()
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := conn.PgConn().Exec(ctx, string(sql)).ReadAll(); err != nil {
-		t.Fatalf("apply 0001_init.sql: %v", err)
+	for _, m := range files {
+		sql, err := Migrations.ReadFile(m.file)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := conn.PgConn().Exec(ctx, string(sql)).ReadAll(); err != nil {
+			t.Fatalf("apply %s: %v", m.file, err)
+		}
 	}
 
 	rows, err := conn.Query(ctx, `

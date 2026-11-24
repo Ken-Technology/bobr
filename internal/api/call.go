@@ -84,6 +84,10 @@ type CallResult struct {
 	Trace    core.TraceContext // the call's trace context; TraceID always set
 	Overhead time.Duration     // bobr's own time: before the first vendor attempt and after the last
 	Rows     []core.CallRow    // every row the call recorded, in order
+
+	// The thinking levels behind X-Bobr-Thinking-Override; both "" until the call is resolved.
+	ThinkingCaller   core.ThinkingLevel // the level the request asked, after the prompt fill; "" for none
+	ThinkingRegistry core.ThinkingLevel // the level the registry set, which wins over the request's; "" for none
 }
 
 // maxHops is the most bobr gateways a call may have passed through before this one.
@@ -198,6 +202,7 @@ func (a *API) Call(ctx context.Context, in CallInput) *CallResult {
 			temp := *rs.Settings.Temperature
 			base.Temperature = &temp
 		}
+		res.ThinkingCaller, res.ThinkingRegistry = in.Request.Thinking, rs.Settings.Thinking
 		if asked = rs.Settings.Thinking; asked == core.ThinkingUnset {
 			asked = in.Request.Thinking
 		}
@@ -217,8 +222,9 @@ func (a *API) Call(ctx context.Context, in CallInput) *CallResult {
 		return stopped(err)
 	}
 	if req != nil {
+		res.ThinkingCaller = req.Thinking // the filler may set it; the registry still wins
 		if rs.Settings.Thinking == core.ThinkingUnset {
-			asked = req.Thinking // the filler may set it; the registry still wins
+			asked = req.Thinking
 		}
 		h.InputTokens, h.MaxTokens = inputTokens(req), req.MaxTokens
 	}
@@ -241,7 +247,8 @@ func (a *API) Call(ctx context.Context, in CallInput) *CallResult {
 		if in.Sink != nil {
 			var err error
 			firstChunkAt, err = replayStream(in.Sink, StreamStart{CallID: res.CallID, Resolved: rs, ResponseID: hit.ID,
-				Trace: res.Trace, Cache: res.Cache}, &hit, a.p.Clock.Now)
+				Trace: res.Trace, Cache: res.Cache, ThinkingCaller: res.ThinkingCaller, ThinkingRegistry: res.ThinkingRegistry},
+				&hit, a.p.Clock.Now)
 			if err != nil {
 				row.Status, row.ErrorKind = "error", core.ErrCanceled
 				res.Err = &core.VendorError{Kind: core.ErrCanceled, Message: "bobr: the caller went away"}
@@ -301,6 +308,7 @@ func (a *API) Call(ctx context.Context, in CallInput) *CallResult {
 					out := a.sendStream(ctx, callCtx, ad, t, &tr, in.Sink, StreamStart{
 						CallID: res.CallID, Resolved: rs, Vendor: t.Vendor, FellBack: attempts > 0,
 						Trace: res.Trace, Cache: res.Cache, Budget: att.Budget,
+						ThinkingCaller: res.ThinkingCaller, ThinkingRegistry: res.ThinkingRegistry,
 					}, streamLimits{FirstToken: ms(in.FirstTokenMS), Idle: ms(in.IdleMS)})
 					att.Committed, att.TTFT, resp = out.Committed, out.TTFT, out.Response
 					if out.Committed {
@@ -616,7 +624,7 @@ func (a *API) baseRow(res *CallResult, in CallInput) core.CallRow {
 		ID: res.CallID, CallID: res.CallID, Attempt: in.AttemptBase + 1, Project: in.Principal.Project, StartedAt: a.p.Clock.Now(),
 		Operation: in.Operation, Type: typ, Model: in.Model, CostSource: core.CostNone,
 		CacheStatus: cmp.Or(res.Cache.Status, core.CacheOff), CacheReason: res.Cache.Reason, CachePlanID: res.PlanID,
-		PromptName: res.Prompt.Name, PromptVersion: res.Prompt.Version,
+		PromptName: res.Prompt.Name, PromptVersion: res.Prompt.Version, ThinkingCaller: res.ThinkingCaller,
 		Tenant: in.Tenant, Entity: in.Entity, UnitKey: in.Unit, Trusted: true, Source: cmp.Or(in.Source, core.SourceGateway),
 		Run: in.Run, Lane: cmp.Or(in.Lane, core.LaneSync), JobID: in.JobID, Payer: core.PayerOperator,
 		TraceID: res.Trace.TraceID, ParentSpanID: res.Trace.ParentID, SessionID: in.Session, Caller: in.Principal.Name,
@@ -711,7 +719,10 @@ func (a *API) attemptRow(res *CallResult, in CallInput, n int, att core.Attempt,
 		if e.HTTPStatus != 0 {
 			row.HTTPStatus = e.HTTPStatus
 		}
-		if !row.Sensitive {
+		// A vendor's error text (it answered: an HTTP status) may quote the request, so it is kept only where the
+		// call's text may be. bobr's own errors (a gate or budget refusal, a timeout, a network error) have none.
+		vendorText := e.HTTPStatus != 0
+		if !row.Sensitive && (!vendorText || res.Resolved == nil || res.Resolved.CaptureOn()) {
 			row.ErrorMessage = cutRunes(e.Message, 500)
 		}
 	}
@@ -753,8 +764,8 @@ func deadlineHeader(v string) int64 {
 
 // setCallHeaders writes the X-Bobr-* response headers for res: the call id, the vendor, the model and
 // the variant, the cache status (with its reason, and its age on a hit), the cost, fell-back, the last
-// attempt's budget mark, the trace id and bobr's overhead. The error answer's own headers (Retry-After,
-// x-should-retry) come from writeCallError and refuse.
+// attempt's budget mark, the trace id, bobr's overhead and the thinking override. The error answer's own
+// headers (Retry-After, x-should-retry) come from writeCallError and refuse.
 func setCallHeaders(w http.ResponseWriter, res *CallResult) {
 	h := w.Header()
 	h.Set(core.HeaderCallID, res.CallID)
@@ -783,6 +794,18 @@ func setCallHeaders(w http.ResponseWriter, res *CallResult) {
 		h.Set(core.HeaderTraceID, res.Trace.TraceID)
 	}
 	h.Set(core.HeaderOverheadMS, strconv.FormatInt(res.Overhead.Milliseconds(), 10))
+	if v := thinkingOverride(res.ThinkingCaller, res.ThinkingRegistry); v != "" {
+		h.Set(core.HeaderThinkingOverride, v)
+	}
+}
+
+// thinkingOverride is the X-Bobr-Thinking-Override value, "caller=<level>, registry=<level>", when the
+// registry set a level and the request asked a different one; "" otherwise.
+func thinkingOverride(caller, registry core.ThinkingLevel) string {
+	if caller == core.ThinkingUnset || registry == core.ThinkingUnset || caller == registry {
+		return ""
+	}
+	return "caller=" + string(caller) + ", registry=" + string(registry)
 }
 
 func round9(usd float64) float64 { return math.Round(usd*1e9) / 1e9 }
