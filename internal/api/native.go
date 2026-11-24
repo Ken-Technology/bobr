@@ -6,13 +6,11 @@ package api
 import (
 	"bytes"
 	"cmp"
-	"context"
 	"encoding/json"
 	"io"
 	"net/http"
 	"slices"
 	"strings"
-	"time"
 
 	"github.com/Ken-Technology/bobr/internal/core"
 )
@@ -71,9 +69,6 @@ func nativeAttempts(rows []core.CallRow) []nativeAttempt {
 	}
 	return out
 }
-
-// maxNativeDeadlineMS is the largest deadline_ms the route takes (api/openapi.yaml: maximum 600000).
-const maxNativeDeadlineMS = 600000
 
 // nativeCall answers POST /v1/calls: a call in bobr's canonical format, run through the same pipeline as
 // every call route, answered with one JSON body (it does not stream) in the admin error format.
@@ -135,13 +130,11 @@ func (a *API) nativeCall(w http.ResponseWriter, r *http.Request) {
 	body.Request.SessionID = strings.TrimSpace(body.Request.SessionID)
 	in.Session = cmp.Or(in.Session, body.Request.SessionID)
 
-	ctx := r.Context()
-	if body.DeadlineMS > 0 {
-		var cancel context.CancelFunc
-		ctx, cancel = context.WithTimeout(ctx, time.Duration(body.DeadlineMS)*time.Millisecond)
-		defer cancel()
+	// deadline_ms wins over X-Bobr-Deadline-Ms; Call applies it. A bad header is still refused by the pipeline.
+	if in.DeadlineMS >= 0 {
+		in.DeadlineMS = cmp.Or(body.DeadlineMS, in.DeadlineMS)
 	}
-	res := a.Call(ctx, in)
+	res := a.Call(r.Context(), in)
 	setCallHeaders(w, res)
 	if res.Err != nil {
 		a.writeCallError(w, FormatAdmin, res)
@@ -177,7 +170,7 @@ func nativeRefusal(op string, body *nativeCallRequest) string {
 		return "request.extra is not accepted on the native route"
 	case req.Thinking != core.ThinkingUnset && !slices.Contains(core.ThinkingLadder, req.Thinking):
 		return "request.thinking: unknown level" // the level is the caller's text
-	case body.DeadlineMS < 0 || body.DeadlineMS > maxNativeDeadlineMS:
+	case body.DeadlineMS < 0 || body.DeadlineMS > maxDeadlineMS:
 		return "deadline_ms must be from 0 to 600000"
 	}
 	return ""

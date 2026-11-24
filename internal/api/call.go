@@ -53,6 +53,9 @@ type CallInput struct {
 	CacheControl core.CacheControl // X-Bobr-Cache-Control, parsed; zero when absent
 	Trace        core.TraceContext // traceparent and tracestate; TraceID "" when absent (Call fills it)
 	Dimensions   int               // embeddings: the dimensions the caller asked for; 0 for none
+	DeadlineMS   int64             // X-Bobr-Deadline-Ms, or the native body's deadline_ms: the whole call; 0 for none, -1 for a bad value
+	FirstTokenMS int64             // X-Bobr-First-Token-Deadline-Ms: streams, per attempt; 0 for none, -1 for a bad value
+	IdleMS       int64             // X-Bobr-Idle-Deadline-Ms: streams, per attempt; 0 for none, -1 for a bad value
 	// Set only by in-process callers; no header sets them.
 	Source      string // a core.Source*; "" means core.SourceGateway
 	Lane        string // "" or core.LaneSync for a live call
@@ -94,8 +97,8 @@ const maxAttemptBase = 100
 // cache, (6) route, which (5) admits each attempt before it is sent; then record each attempt, settle it,
 // end the plan, fill the cache after a miss or a refresh, and (7) tell the observer. A cache hit skips 4
 // to 6. A call refused before resolution reaches only 7. Authentication ran before it, in the route's key
-// check. With in.Sink set, the chat answer is streamed to the sink, and Call returns when the stream has
-// ended.
+// check. With in.Sink set, the chat answer is streamed to the sink, a cache hit included, and Call returns
+// when the stream has ended. in.DeadlineMS bounds the whole call, every attempt included.
 //
 //	#  step                     part       who acts there later
 //	1  resolve                  Resolver   tenancy (a resolver wrapper), A/B tests, batch
@@ -122,6 +125,11 @@ func (a *API) Call(ctx context.Context, in CallInput) *CallResult {
 	}
 	in.Trace = callTrace(in.Trace, res.CallID)
 	res.Trace = in.Trace
+	if in.DeadlineMS > 0 {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, time.Duration(in.DeadlineMS)*time.Millisecond)
+		defer cancel()
+	}
 	if _, ok := ctx.Deadline(); !ok {
 		var cancel context.CancelFunc
 		ctx, cancel = context.WithTimeout(ctx, 10*time.Minute)
@@ -131,6 +139,7 @@ func (a *API) Call(ctx context.Context, in CallInput) *CallResult {
 
 	// 7. Observe: once per call, on every path, after its last row.
 	var firstSend, lastEnd time.Time // around the vendor attempts, for the overhead
+	var firstChunkAt time.Time       // when a stream's first content went to the sink; zero for none
 	defer func() {
 		end := time.Now()
 		res.Overhead = end.Sub(t0)
@@ -138,7 +147,7 @@ func (a *API) Call(ctx context.Context, in CallInput) *CallResult {
 			res.Overhead = firstSend.Sub(t0) + end.Sub(lastEnd)
 		}
 		a.p.Observer.CallEnded(core.CallEnd{CallID: res.CallID, Project: project, Trace: res.Trace,
-			Resolved: res.Resolved, StartedAt: startedAt, EndedAt: a.p.Clock.Now(), Rows: res.Rows})
+			Resolved: res.Resolved, StartedAt: startedAt, EndedAt: a.p.Clock.Now(), FirstChunkAt: firstChunkAt, Rows: res.Rows})
 	}()
 	record := func(row core.CallRow) {
 		a.p.Ledger.Record(row)
@@ -214,7 +223,7 @@ func (a *API) Call(ctx context.Context, in CallInput) *CallResult {
 		h.InputTokens, h.MaxTokens = inputTokens(req), req.MaxTokens
 	}
 
-	// 3. Response cache lookup. A stored answer is not replayed to a stream yet.
+	// 3. Response cache lookup. A stored answer is replayed to a stream as a stream.
 	q := core.CacheQuery{CallID: res.CallID, Project: project, Tenant: in.Tenant, Resolved: rs, Request: req, Control: in.CacheControl}
 	res.Cache = a.p.Cache.Lookup(ctx, q)
 	switch {
@@ -222,8 +231,6 @@ func (a *API) Call(ctx context.Context, in CallInput) *CallResult {
 		res.Cache.Status = core.CacheOff
 	case res.Cache.Status == core.CacheHit && (req == nil || res.Cache.Response == nil):
 		res.Cache.Status, res.Cache.Reason = core.CacheBypass, "not_servable"
-	case res.Cache.Status == core.CacheHit && in.Sink != nil:
-		res.Cache.Status, res.Cache.Reason = core.CacheBypass, "stream_replay"
 	}
 	if res.Cache.Status == core.CacheHit {
 		hit := *res.Cache.Response
@@ -231,6 +238,16 @@ func (a *API) Call(ctx context.Context, in CallInput) *CallResult {
 		row := a.baseRow(res, in)
 		row.Status, row.FinishReason, row.ThinkingAsked = "ok", hit.FinishReason, asked
 		row.CacheHitOf, row.SavedUSD = res.Cache.SourceCallID, round9(res.Cache.SavedUSD)
+		if in.Sink != nil {
+			row.Stream = true
+			var err error
+			firstChunkAt, err = replayStream(in.Sink, StreamStart{CallID: res.CallID, Resolved: rs, ResponseID: hit.ID,
+				Trace: res.Trace, Cache: res.Cache}, &hit, a.p.Clock.Now)
+			if err != nil {
+				row.Status, row.ErrorKind = "error", core.ErrCanceled
+				res.Err = &core.VendorError{Kind: core.ErrCanceled, Message: "bobr: the caller went away"}
+			}
+		}
 		row.LatencyMS = time.Since(t0).Milliseconds()
 		record(row)
 		res.Response = &hit
@@ -284,9 +301,12 @@ func (a *API) Call(ctx context.Context, in CallInput) *CallResult {
 				do = func(ctx context.Context, ad core.Adapter, t core.Target) (core.Usage, error) {
 					out := a.sendStream(ctx, callCtx, ad, t, &tr, in.Sink, StreamStart{
 						CallID: res.CallID, Resolved: rs, Vendor: t.Vendor, FellBack: attempts > 0,
-						Cache: res.Cache, Trace: res.Trace,
-					})
+						Trace: res.Trace, Cache: res.Cache, Budget: att.Budget,
+					}, streamLimits{FirstToken: ms(in.FirstTokenMS), Idle: ms(in.IdleMS)})
 					att.Committed, att.TTFT, resp = out.Committed, out.TTFT, out.Response
+					if out.Committed {
+						firstChunkAt = out.FirstChunkAt
+					}
 					if out.Err != nil {
 						return out.Usage, out.Err
 					}
@@ -507,6 +527,12 @@ func hasUsage(u core.Usage) bool {
 		u.ReasoningTokens != 0 || u.OutputTokens != 0 || u.Units != 0 || u.VendorCostUSD != nil
 }
 
+// maxDeadlineMS is the largest deadline a call takes, in milliseconds, from a header or the native body.
+const maxDeadlineMS = 600000
+
+// ms is n milliseconds.
+func ms(n int64) time.Duration { return time.Duration(n) * time.Millisecond }
+
 // maxCallField is the most bytes a caller's X-Bobr-* value or model name may have.
 const maxCallField = 256
 
@@ -517,9 +543,10 @@ func plainText(v string, limit int) bool {
 
 // checkCallInput refuses a call whose X-Bobr-* values, model name or job id are over 256 bytes, are not
 // valid UTF-8 or hold control characters; an in-process call whose call id is not a UUID, whose attempt
-// base is outside 0 to 100 or whose lane is unknown; dimensions outside 0 to 65536; and one that has
-// passed through too many gateways. It empties each field it refuses, so the refused row never stores it,
-// and the call id with a refused attempt base, so the refused row never takes an id an earlier run holds.
+// base is outside 0 to 100 or whose lane is unknown; dimensions outside 0 to 65536; a deadline that is not a
+// whole number from 1 to 600000 (0 is none); and one that has passed through too many gateways. It empties
+// each field it refuses, so the refused row never stores it, and the call id with a refused attempt base, so
+// the refused row never takes an id an earlier run holds.
 // The error wraps core.ErrInvalid, or is errHops.
 func checkCallInput(in *CallInput) error {
 	var err error
@@ -553,6 +580,17 @@ func checkCallInput(in *CallInput) error {
 	if in.Dimensions < 0 || in.Dimensions > maxEmbedDimensions {
 		in.Dimensions = 0
 		refuse("dimensions must be from 0 to %d", maxEmbedDimensions)
+	}
+	for _, f := range []struct {
+		name  string
+		value *int64
+	}{
+		{core.HeaderDeadline, &in.DeadlineMS}, {core.HeaderFirstTokenDeadline, &in.FirstTokenMS}, {core.HeaderIdleDeadline, &in.IdleMS},
+	} {
+		if *f.value < 0 || *f.value > maxDeadlineMS {
+			*f.value = 0
+			refuse("%s must be a whole number from 1 to %d", f.name, maxDeadlineMS)
+		}
 	}
 	switch in.Lane {
 	case "", core.LaneSync, core.LaneFlex, core.LaneBatch:
@@ -690,7 +728,26 @@ func callInputFrom(r *http.Request) CallInput {
 		Run: h(core.HeaderRun), Prompt: h(core.HeaderPrompt), Variant: h(core.HeaderVariant),
 		CacheControl: core.ParseCacheControl(h(core.HeaderCacheControl)),
 		Trace:        core.ParseTraceParent(h(core.HeaderTraceParent), h(core.HeaderTraceState)),
+		DeadlineMS:   deadlineHeader(h(core.HeaderDeadline)),
+		FirstTokenMS: deadlineHeader(h(core.HeaderFirstTokenDeadline)),
+		IdleMS:       deadlineHeader(h(core.HeaderIdleDeadline)),
 	}
+}
+
+// deadlineHeader is a deadline header's value: 0 when absent, the number when it is a whole number from
+// 1 to 600000, else -1.
+func deadlineHeader(v string) int64 {
+	if v == "" {
+		return 0
+	}
+	if strings.ContainsFunc(v, func(r rune) bool { return r < '0' || r > '9' }) {
+		return -1
+	}
+	n, err := strconv.ParseInt(v, 10, 64)
+	if err != nil || n < 1 || n > maxDeadlineMS {
+		return -1
+	}
+	return n
 }
 
 // setCallHeaders writes the X-Bobr-* response headers for res: the call id, the vendor, the model and

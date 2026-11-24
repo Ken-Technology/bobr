@@ -27,6 +27,10 @@ const (
 	HeaderTraceParent  = "traceparent"          // W3C trace context: version-traceid-parentid-flags
 	HeaderTraceState   = "tracestate"           // W3C vendor trace state, kept with a valid traceparent
 
+	HeaderDeadline           = "X-Bobr-Deadline-Ms"             // the whole call's deadline in milliseconds, 1 to 600000
+	HeaderFirstTokenDeadline = "X-Bobr-First-Token-Deadline-Ms" // streams: per attempt, the most milliseconds until the first content
+	HeaderIdleDeadline       = "X-Bobr-Idle-Deadline-Ms"        // streams: per attempt, the longest gap between chunks in milliseconds
+
 	// Response headers.
 	HeaderCallID   = "X-Bobr-Call-Id"
 	HeaderVendor   = "X-Bobr-Vendor"
@@ -45,7 +49,7 @@ const (
 	HeaderCacheReason = "X-Bobr-Cache-Reason" // why the cache bypassed, refreshed or did not store
 	HeaderBudget      = "X-Bobr-Budget"       // the budget closest to its limit, as an RFC 8941 dictionary
 	HeaderTraceID     = "X-Bobr-Trace-Id"     // the call's trace id, on every answer
-	HeaderOverheadMS  = "X-Bobr-Overhead-Ms"  // bobr's own time for the call, in whole milliseconds
+	HeaderOverheadMS  = "X-Bobr-Overhead-Ms"  // bobr's own time for the call, in whole milliseconds; a trailer on a streamed answer
 
 	// Webhook headers.
 	HeaderSignature = "X-Bobr-Signature" // change webhooks: "sha256=" and the hex HMAC-SHA256 of the raw body, when the settings name a webhook_secret_ref

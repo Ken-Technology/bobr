@@ -66,7 +66,7 @@ func TestSendStreamAssemblesToolCalls(t *testing.T) {
 		{FinishReason: "tool_calls"},
 	}}
 	ctx := context.Background()
-	out := a.sendStream(ctx, ctx, ad, core.Target{}, &core.Request{}, toolsSink{}, StreamStart{CallID: "c1"})
+	out := a.sendStream(ctx, ctx, ad, core.Target{}, &core.Request{}, toolsSink{}, StreamStart{CallID: "c1"}, streamLimits{})
 	if out.Err != nil || out.Response == nil {
 		t.Fatalf("result = %+v", out)
 	}
