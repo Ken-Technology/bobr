@@ -1,0 +1,78 @@
+# Copyright 2026 The bobr Authors
+# SPDX-License-Identifier: Apache-2.0
+
+# The trace export demo, on top of compose.yaml's Postgres: two bobr processes,
+# the fake vendors fake-a (OpenAI format) and fake-b (Anthropic format), and an
+# OpenTelemetry Collector. From the repo root:
+#
+#   docker compose -f deploy/compose.yaml -f deploy/compose.otel.yaml up -d --build
+#   docker compose -f deploy/compose.yaml -f deploy/compose.otel.yaml exec bobr bobr init --project demo
+#   BOBR_KEY=<the admin key init printed> examples/otel/register.sh
+#
+# The collector writes what bobr exports (its receiver on 4318) to
+# ./otel-out/bobr.jsonl, and forwards what apps send (its receiver on 4319) to
+# bobr's OTLP ingest with BOBR_INGEST_KEY, which register.sh sets.
+
+services:
+  bobr: &bobr
+    build:
+      context: ..
+      dockerfile: Dockerfile
+    depends_on:
+      postgres:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:8080:8080"
+    environment: &bobr-env
+      BOBR_DATABASE_URL: postgres://bobr:bobr@postgres:5432/bobr?sslmode=disable
+      # For the demo only: the base64 of "demo-only-key-do-not-use-32-byte".
+      # Anyone can read it here, so never use it for real keys.
+      BOBR_MASTER_KEY: ${BOBR_MASTER_KEY:-ZGVtby1vbmx5LWtleS1kby1ub3QtdXNlLTMyLWJ5dGU=}
+      BOBR_PUBLIC_URL: http://localhost:8080
+      # The fake vendors and the collector are on the compose network's private addresses.
+      BOBR_OUTBOUND_PRIVATE: allow
+
+  bobr2:
+    <<: *bobr
+    ports:
+      - "127.0.0.1:8081:8080"
+    environment:
+      <<: *bobr-env
+      BOBR_PUBLIC_URL: http://localhost:8081
+
+  fake-a: &fake
+    build:
+      context: ..
+      dockerfile_inline: |
+        # golang:1.27.4-bookworm, the root Dockerfile's GO_IMAGE
+        FROM golang:1.27.4-bookworm@sha256:4fa7c968ba93f1635670522dbb01a2c78150443e1385746924566079f36570ea
+        WORKDIR /src
+        COPY go.mod go.sum ./
+        RUN GOTOOLCHAIN=local go mod download
+        COPY . .
+        RUN GOTOOLCHAIN=local go build -o /usr/local/bin/fakevendor ./internal/fakevendor/cmd/fakevendor
+        ENTRYPOINT ["fakevendor"]
+    command: ["-listen", "0.0.0.0:9901", "-key", "sk-fake-a"]
+    ports:
+      - "127.0.0.1:9901:9901"
+
+  fake-b:
+    <<: *fake
+    command: ["-listen", "0.0.0.0:9902", "-key", "sk-fake-b"]
+    ports:
+      - "127.0.0.1:9902:9902"
+
+  collector:
+    # otel/opentelemetry-collector-contrib:0.165.0
+    image: otel/opentelemetry-collector-contrib:0.165.0@sha256:e40d61f10c9a617cca1ffd1be4d7e2b3a4b0f0001798ff07e58cabe82e618cea
+    # root, so the file exporter can write to the mounted folder
+    user: "0:0"
+    command: ["--config=/etc/otelcol-contrib/bobr.yaml"]
+    ports:
+      - "127.0.0.1:4318:4318"
+      - "127.0.0.1:4319:4319"
+    volumes:
+      - ./otel-collector.yaml:/etc/otelcol-contrib/bobr.yaml:ro
+      - ../otel-out:/otel-out
+    environment:
+      BOBR_INGEST_KEY: ${BOBR_INGEST_KEY:-}
