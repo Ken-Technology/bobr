@@ -4,7 +4,6 @@
 package budget
 
 import (
-	"cmp"
 	"context"
 	"errors"
 	"maps"
@@ -122,7 +121,9 @@ func (s *Service) refresh(ctx context.Context) error {
 	var first error
 	for _, p := range projects {
 		if err := s.refreshProject(ctx, p, now); err != nil {
-			first = cmp.Or(first, err)
+			if first == nil {
+				first = err
+			}
 			s.cache.mu.Lock()
 			if ps := s.cache.projects[p]; ps != nil {
 				ps.err = err

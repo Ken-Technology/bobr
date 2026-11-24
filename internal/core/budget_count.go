@@ -17,15 +17,17 @@ import (
 // these, so a row and a call land in the same bucket of the same window everywhere. Each gives the
 // same answer whether or not the spec has its defaults filled.
 
-// countDef is what CountHash hashes: the fields that decide which rows count and where.
+// countDef is what CountHash hashes: the fields that decide which rows count and where. It has no
+// JSON tags on purpose: it is never sent anywhere, and json.Marshal writes a struct's fields in their
+// fixed order under their Go names.
 type countDef struct {
-	Match    BudgetScope  `json:"match"`
-	Exclude  BudgetScope  `json:"exclude"`
-	SplitBy  []BudgetDim  `json:"split_by"`
-	Metric   BudgetMetric `json:"metric"`
-	Window   BudgetWindow `json:"window"`
-	Timezone string       `json:"timezone"`
-	StartsAt *time.Time   `json:"starts_at"`
+	Match    BudgetScope
+	Exclude  BudgetScope
+	SplitBy  []BudgetDim
+	Metric   BudgetMetric
+	Window   BudgetWindow
+	Timezone string
+	StartsAt *time.Time
 }
 
 // CountHash is the hex SHA-256 of the count definition: match, exclude, split_by, metric,
