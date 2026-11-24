@@ -102,7 +102,7 @@ func TestCallErrorStatus(t *testing.T) {
 	want := map[core.ErrorKind]int{
 		core.ErrRateLimit: 429, core.ErrServer: 502, core.ErrTimeout: 504, core.ErrEmptyOutput: 502, core.ErrBadOutput: 502,
 		core.ErrBilling: 502, core.ErrRefused: 400, core.ErrAuth: 502, core.ErrBadRequest: 400, core.ErrCanceled: 499,
-		core.ErrCircuitOpen: 503, core.ErrLimited: 429, core.ErrContextLength: 400, core.ErrUnavailable: 502,
+		core.ErrCircuitOpen: 503, core.ErrLimited: 503, core.ErrContextLength: 400, core.ErrUnavailable: 502,
 	}
 	for kind := range core.DefaultActions {
 		status, code := callErrorStatus(&core.VendorError{Kind: kind})
@@ -144,7 +144,7 @@ func TestWriteCallError(t *testing.T) {
 	}{
 		"rate limit":      {FormatOpenAI, &core.VendorError{Kind: core.ErrRateLimit, RetryAfter: 2500 * time.Millisecond, Message: "slow down"}, 429, "3", "false", `"vendor fake-a: rate_limit: slow down"`},
 		"circuit open":    {FormatOpenAI, &core.VendorError{Kind: core.ErrCircuitOpen}, 503, "1", "true", `"code":"circuit_open"`},
-		"limited":         {FormatAnthropic, &core.VendorError{Kind: core.ErrLimited, RetryAfter: 4 * time.Second}, 429, "4", "true", `"type":"rate_limit_error"`},
+		"limited":         {FormatAnthropic, &core.VendorError{Kind: core.ErrLimited, RetryAfter: 4 * time.Second}, 503, "4", "true", `"type":"api_error"`},
 		"auth":            {FormatOpenAI, &core.VendorError{Kind: core.ErrAuth, Message: "Incorrect API key provided: sk-live-123"}, 502, "", "false", `the vendor did not accept the key bobr holds for it`},
 		"billing":         {FormatOpenAI, &core.VendorError{Kind: core.ErrBilling, Message: "org-77 is over its quota"}, 502, "", "false", `the vendor account is out of credit or over its quota`},
 		"context length":  {FormatOpenAI, &core.VendorError{Kind: core.ErrContextLength, Message: "too long"}, 400, "", "false", `"code":"context_length"`},
@@ -152,7 +152,7 @@ func TestWriteCallError(t *testing.T) {
 		"anthropic, gone": {FormatAnthropic, &core.VendorError{Kind: core.ErrUnavailable, Message: "no such model"}, 404, "", "false", `"type":"not_found_error"`},
 		// The admin shape takes the same statuses; its code stays vendor_error and the kind is in "kind".
 		"native":           {FormatAdmin, &core.VendorError{Kind: core.ErrRateLimit, RetryAfter: time.Second, Message: "slow down"}, 429, "1", "false", `"code":"vendor_error","message":"vendor fake-a: rate_limit: slow down","kind":"rate_limit"`},
-		"native, held":     {FormatAdmin, &core.VendorError{Kind: core.ErrLimited}, 429, "1", "true", `"code":"vendor_error","message":"vendor fake-a: limited","kind":"limited"`},
+		"native, held":     {FormatAdmin, &core.VendorError{Kind: core.ErrLimited}, 503, "1", "true", `"code":"vendor_error","message":"vendor fake-a: limited","kind":"limited"`},
 		"native, open":     {FormatAdmin, &core.VendorError{Kind: core.ErrCircuitOpen}, 503, "1", "true", `"kind":"circuit_open"`},
 		"native, no words": {FormatAdmin, &core.VendorError{Kind: core.ErrAuth, Message: "sk-live-123"}, 502, "", "false", `"kind":"auth"`},
 		"native, too long": {FormatAdmin, &core.VendorError{Kind: core.ErrContextLength, Message: "too long"}, 400, "", "false", `"code":"vendor_error","message":"vendor fake-a: context_length: too long","kind":"context_length"`},

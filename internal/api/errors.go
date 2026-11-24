@@ -96,7 +96,7 @@ func callErrorStatus(err error) (status int, code string) {
 		return http.StatusInternalServerError, "internal"
 	}
 	switch ve.Kind {
-	case core.ErrRateLimit, core.ErrLimited:
+	case core.ErrRateLimit:
 		return http.StatusTooManyRequests, string(ve.Kind)
 	case core.ErrTimeout:
 		return http.StatusGatewayTimeout, string(ve.Kind)
@@ -104,7 +104,7 @@ func callErrorStatus(err error) (status int, code string) {
 		return 499, string(ve.Kind)
 	case core.ErrBadRequest, core.ErrRefused, core.ErrContextLength:
 		return http.StatusBadRequest, string(ve.Kind)
-	case core.ErrCircuitOpen:
+	case core.ErrCircuitOpen, core.ErrLimited:
 		return http.StatusServiceUnavailable, string(ve.Kind)
 	case core.ErrServer, core.ErrAuth, core.ErrBilling, core.ErrEmptyOutput, core.ErrBadOutput, core.ErrUnavailable:
 		return http.StatusBadGateway, string(ve.Kind)

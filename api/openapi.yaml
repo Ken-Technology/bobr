@@ -1558,8 +1558,8 @@ components:
         set to the kind of the last error from a vendor the call was actually
         sent to, or of the last refusal when no vendor was sent to. The status
         follows `kind`, as on the OpenAI-compatible route: 400 for
-        `bad_request`, `refused` and `context_length`, 429 for `rate_limit`
-        and `limited`, 499 for `canceled`, 503 for `circuit_open`, 504 for
+        `bad_request`, `refused` and `context_length`, 429 for `rate_limit`,
+        499 for `canceled`, 503 for `limited` and `circuit_open`, 504 for
         `timeout`, and 502 for `server_error`, `auth`, `billing`,
         `empty_output`, `bad_output` and `unavailable`. `Retry-After` is set
         when `kind` is rate_limit, limited or circuit_open. The message never
@@ -1609,8 +1609,8 @@ components:
         passed through more than 2 bobr gateways), `internal` (500); or the
         error kind of the last error from a vendor the call was actually sent
         to (of the last refusal when none was): `bad_request`, `refused` and
-        `context_length` (400), `rate_limit` and `limited` (429), `canceled`
-        (499), `circuit_open` (503), `timeout` (504), `server_error`, `auth`,
+        `context_length` (400), `rate_limit` (429), `canceled` (499),
+        `limited` and `circuit_open` (503), `timeout` (504), `server_error`, `auth`,
         `billing`, `empty_output`, `bad_output` and `unavailable` (502).
       headers:
         X-Bobr-Call-Id:
