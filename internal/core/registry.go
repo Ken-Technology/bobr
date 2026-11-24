@@ -94,6 +94,9 @@ var ChangeOnlyKinds = []Kind{
 
 	// evals: dataset, judge_status
 
+	// observability: trace_deletion
+	KindTraceDeletion,
+
 	// tenancy: pick, tenant_key
 	KindPick,
 	KindTenantKey,

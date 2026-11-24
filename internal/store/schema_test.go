@@ -240,6 +240,44 @@ var wantSchema = map[string][]string{
 		"project text NO", "hour timestamp with time zone NO",
 	},
 
+	// observability: 0901
+	"spans": {
+		"project text NO", "trace_id text NO", "span_id text NO", "id uuid NO", "parent_span_id text NO",
+		"name text NO", "type text NO", "kind text NO",
+		"started_at timestamp with time zone NO", "ended_at timestamp with time zone NO",
+		"latency_ms bigint NO", "status text NO", "error_type text NO", "level text NO",
+		"service text NO", "operation text NO", "tool text NO", "agent text NO", "model text NO",
+		"call_id uuid YES", "via_gateway boolean NO", "trace_name text NO", "user_id text NO", "session_id text NO",
+		"tenant text NO", "environment text NO", "release text NO", "version text NO", "tags ARRAY NO",
+		"trace_metadata jsonb NO", "attributes jsonb NO", "events jsonb NO", "has_text boolean NO",
+		"sensitive boolean NO", "caller text NO", "received_at timestamp with time zone NO",
+	},
+	"traces": {
+		"project text NO", "trace_id text NO", "name text NO", "root_span_id text NO",
+		"started_at timestamp with time zone NO", "ended_at timestamp with time zone NO",
+		"duration_ms bigint NO", "status text NO", "errors bigint NO", "spans bigint NO", "calls bigint NO",
+		"cost_usd numeric NO", "input_tokens bigint NO", "cache_read_tokens bigint NO",
+		"cache_write_tokens bigint NO", "reasoning_tokens bigint NO", "output_tokens bigint NO",
+		"unpriced_calls bigint NO", "user_id text NO", "session_id text NO", "tenant text NO",
+		"environment text NO", "release text NO", "tags ARRAY NO", "metadata jsonb NO",
+		"operations ARRAY NO", "models ARRAY NO", "names ARRAY NO", "tools ARRAY NO", "agents ARRAY NO",
+		"failed_steps ARRAY NO", "truncated boolean NO", "sensitive boolean NO",
+		"updated_at timestamp with time zone NO",
+	},
+	"traces_dirty": {
+		"project text NO", "trace_id text NO", "marked_at timestamp with time zone NO",
+	},
+	"trace_comments": {
+		"id uuid NO", "project text NO", "trace_id text NO", "span_id text NO", "session_id text NO",
+		"author text NO", "body bytea NO", "created_at timestamp with time zone NO",
+	},
+	"trace_media": {
+		"id uuid NO", "project text NO", "trace_id text NO", "span_id text NO", "content_type text NO",
+		"size bigint NO", "sha256 text NO", "source text NO", "data bytea YES",
+		"created_at timestamp with time zone NO", "uploaded_at timestamp with time zone YES",
+		"expires_at timestamp with time zone NO",
+	},
+
 	// batch: 1000
 	"batch_jobs": {
 		"id uuid NO", "project text NO", "operation text NO", "state text NO", "source text NO", "spec jsonb NO",
@@ -307,6 +345,12 @@ var wantIndexes = []string{
 
 	// observability: 0900
 	"alert_events_alert", "calls_hourly_project_hour",
+
+	// observability: 0901
+	"spans_id", "spans_project_time", "spans_call", "traces_project_time", "traces_session", "traces_user",
+	"traces_tags", "traces_tools", "traces_failed_steps", "traces_operations", "traces_models", "traces_metadata",
+	"traces_dirty_marked", "trace_comments_trace", "trace_comments_session", "trace_media_sha256",
+	"trace_media_trace", "trace_media_expires", "calls_session",
 
 	// batch: 1000
 	"batch_jobs_project", "batch_jobs_due", "batch_jobs_idempotency", "batch_rows_custom_id", "batch_rows_state", "batch_rows_chunk",
