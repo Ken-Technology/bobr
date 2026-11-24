@@ -48,6 +48,7 @@ public class FallbackTests
         var first = await client.CallAsync(Ask, ct);
         Assert.Equal("gateway", first.Via);
         Assert.Equal(0.00002, first.CostUsd);
+        Assert.Equal(0, await client.FlushAsync(ct)); // waits for the refresh the call started
         Assert.Contains(handler.Seen, s => s.Url.StartsWith("http://bobr.test/admin/v1/resolve?"));
 
         gatewayUp = false;
@@ -89,6 +90,7 @@ public class FallbackTests
         using var client = new BobrClient(new BobrOptions { Url = "http://bobr.test", Key = "k" }, new HttpClient(handler) { Timeout = Timeout.InfiniteTimeSpan });
 
         await client.CallAsync(Ask, ct);
+        await client.FlushAsync(ct); // waits for the refresh the call started
         gatewayUp = false;
         var sent = handler.Seen.Count;
         var e = await Assert.ThrowsAsync<BobrException>(() => client.CallAsync(Ask, ct));

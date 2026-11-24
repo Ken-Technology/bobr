@@ -7,7 +7,8 @@ using System.Text.Json.Nodes;
 
 namespace Bobr.Tests;
 
-// FakeHandler answers every request with a function and records what was sent.
+// FakeHandler answers every request with a function and records what was sent. Seen is a copy, taken under a lock:
+// the client sends some requests in the background, like the refresh of a config after a call.
 sealed class FakeHandler(Func<HttpRequestMessage, CancellationToken, Task<HttpResponseMessage>> answer) : HttpMessageHandler
 {
     public FakeHandler(Func<HttpRequestMessage, HttpResponseMessage> answer)
@@ -15,14 +16,25 @@ sealed class FakeHandler(Func<HttpRequestMessage, CancellationToken, Task<HttpRe
     {
     }
 
-    public List<(string Url, string? Authorization, JsonNode? Body, HttpRequestMessage Request)> Seen { get; } = [];
+    readonly List<(string Url, string? Authorization, JsonNode? Body, HttpRequestMessage Request)> _seen = [];
+
+    public List<(string Url, string? Authorization, JsonNode? Body, HttpRequestMessage Request)> Seen
+    {
+        get
+        {
+            lock (_seen)
+            {
+                return [.. _seen];
+            }
+        }
+    }
 
     protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
     {
         var body = request.Content is null ? null : JsonNode.Parse(await request.Content.ReadAsStringAsync(cancellationToken));
-        lock (Seen)
+        lock (_seen)
         {
-            Seen.Add((request.RequestUri!.ToString(), request.Headers.Authorization?.ToString(), body, request));
+            _seen.Add((request.RequestUri!.ToString(), request.Headers.Authorization?.ToString(), body, request));
         }
         return await answer(request, cancellationToken);
     }

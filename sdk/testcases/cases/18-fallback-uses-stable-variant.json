@@ -4,6 +4,7 @@
   "steps": [
     {"sdk": {"op": "call", "operation": "support.ab", "unit": "u4", "messages": [{"role": "user", "content": "Say hi"}]},
      "expect": {"ok": true, "via": "gateway", "variant": "b"}},
+    {"sdk": {"op": "flush"}, "expect": {"ok": true, "pending": 0}},
     {"expect_gateway": {"route": "GET /admin/v1/resolve", "count": 1,
                         "last_query": {"operation": "support.ab", "fallback": "true", "unit": "", "variant": ""}}},
     {"gateway": "stop"},
