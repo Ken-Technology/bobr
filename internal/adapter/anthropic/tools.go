@@ -77,7 +77,7 @@ func encodeTools(req *core.Request, t core.Target, w *wireRequest) error {
 	if len(schema) == 0 {
 		schema = json.RawMessage(`{"type":"object"}`)
 	}
-	if rf.Type == "json_schema" && takesJSONSchema(t) {
+	if jsonOutputMode(req, t) == "json_schema" {
 		format, err := json.Marshal(map[string]any{"type": "json_schema", "schema": schema})
 		if err != nil {
 			return badRequest("the response format's schema is not JSON")
@@ -88,12 +88,27 @@ func encodeTools(req *core.Request, t core.Target, w *wireRequest) error {
 		w.OutputConfig.Format = format
 		return nil
 	}
+	// jsonOutputMode is "tool" here.
 	if len(req.Tools) > 0 {
 		return badRequest("JSON output with tools needs a vendor that takes a JSON schema")
 	}
 	w.Tools = append(w.Tools, wireBlock{"name": jsonTool, "description": "Write the answer as JSON.", "input_schema": schema})
 	w.ToolChoice = wireBlock{"type": "tool", "name": jsonTool}
 	return nil
+}
+
+// jsonOutputMode is how a request's response format is sent to target t, for Response.SchemaMode:
+// "json_schema" in output_config.format, "tool" as the forced tool bobr_json, or "" when no JSON
+// output is asked. encodeTools follows it.
+func jsonOutputMode(req *core.Request, t core.Target) string {
+	rf := req.ResponseFormat
+	switch {
+	case rf == nil || (rf.Type != "json_schema" && rf.Type != "json_object"):
+		return ""
+	case rf.Type == "json_schema" && takesJSONSchema(t):
+		return "json_schema"
+	}
+	return "tool"
 }
 
 // takesJSONSchema reports whether the target takes output_config.format: yes, unless the route vendor's
