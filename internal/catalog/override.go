@@ -30,8 +30,12 @@ func init() {
 		),
 		Write: true,
 		Build: func(v Values) (Request, error) {
+			settings, err := settingsFrom(v)
+			if err != nil {
+				return Request{}, err
+			}
 			spec := core.OverrideSpec{Tenant: v.String("tenant"), Entity: v.String("entity"), Operation: v.String("op"),
-				Group: v.String("group"), Settings: settingsFrom(v)}
+				Group: v.String("group"), Settings: settings}
 			return putObject(core.KindOverride, v.String("name"), spec, true), nil
 		},
 		Print: printWrite,

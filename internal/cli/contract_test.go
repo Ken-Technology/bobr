@@ -38,8 +38,12 @@ var contractArgs = map[string][]string{
 	"set":    {"model", "small-1", "--patch", `{"price":{"input":2}}`, "--reason", "test"},
 	"delete": {"group", "billing", "--reason", "test"},
 	"revert": {"model", "small-1"},
+	// The trace link must hold {trace_id}.
+	"otel trace-url": {"http://localhost:16686/trace/{trace_id}", "--reason", "test"},
 	// ab ramp needs weights as name=weight pairs.
 	"ab ramp": {"draft-concise", "--weights", "default=50,concise=50"},
+	// The notice id must be a positive number.
+	"notice show": {"7"},
 }
 
 // contractFile is a registry file TestCLIContract writes, which contractLine passes for a File argument
@@ -49,7 +53,9 @@ var contractFile string
 // contractNotAudited names each command that sends a request other than GET without being a Write
 // command (so it has no --dry-run), with the reason. Add one only for a request that changes no config,
 // like posting ledger rows.
-var contractNotAudited = map[string]string{}
+var contractNotAudited = map[string]string{
+	"otel test": "sends one test span to the exporter; changes nothing",
+}
 
 type contractRequest struct {
 	Method string

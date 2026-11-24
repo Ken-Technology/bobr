@@ -6,9 +6,11 @@ package catalog
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/url"
+	"strings"
 	"time"
 
 	"github.com/Ken-Technology/bobr/internal/core"
@@ -32,26 +34,64 @@ func getObject(kind core.Kind, name string) Request {
 	return Request{Method: "GET", Path: objectPath(kind, name)}
 }
 
-// settingsArgs are --model, --thinking, --max-tokens and --temperature.
+// settingsArgs are --model, --thinking, --max-tokens and --temperature, and the tenancy flags --privacy, --pick,
+// --no-picks and --tenant-keys.
 var settingsArgs = []Arg{
 	{Name: "model", Kind: ArgString, Help: "the model to run"},
 	{Name: "thinking", Kind: ArgString, Help: "how much the model reasons: none, minimal, low, medium, high or max"},
 	{Name: "max-tokens", Kind: ArgInt, Help: "the most output tokens a call may use"},
 	{Name: "temperature", Kind: ArgFloat, Help: "the sampling temperature"},
+	{Name: "privacy", Kind: ArgString, Help: "what the vendor must offer: zdr, no-training, region=<label>, comma-separated; none clears it"},
+	{Name: "pick", Kind: ArgList, Help: "a model callers may pick, MODEL or MODEL=own-key; repeat; replaces the list"},
+	{Name: "no-picks", Kind: ArgBool, Help: "callers may pick no model at this level"},
+	{Name: "tenant-keys", Kind: ArgString, Help: "whether the operation uses tenant keys: use, required or off"},
 }
 
-// settingsFrom reads settingsArgs into a core.Settings, setting only the fields that were given.
-func settingsFrom(v Values) core.Settings {
+// settingsFrom reads settingsArgs into a core.Settings, setting only the fields that were given. A bad --privacy or
+// --pick, or --pick with --no-picks, is an error before any request.
+func settingsFrom(v Values) (core.Settings, error) {
 	s := core.Settings{
-		Model:     v.String("model"),
-		Thinking:  core.ThinkingLevel(v.String("thinking")),
-		MaxTokens: v.Int("max-tokens"),
+		Model:      v.String("model"),
+		Thinking:   core.ThinkingLevel(v.String("thinking")),
+		MaxTokens:  v.Int("max-tokens"),
+		TenantKeys: core.TenantKeyUse(v.String("tenant-keys")), // the server checks the value
 	}
 	if v.Has("temperature") {
 		t := v.Float("temperature")
 		s.Temperature = &t
 	}
-	return s
+	p := strings.TrimSpace(v.String("privacy"))
+	switch {
+	case v.Has("privacy") && p == "":
+		// An empty value must not clear a requirement by accident: none says so.
+		return core.Settings{}, errors.New("--privacy needs items (zdr, no-training, region=<label>) or none")
+	case p != "none":
+		need, err := core.ParsePrivacy(p)
+		if err != nil {
+			return core.Settings{}, fmt.Errorf("--privacy: %s", strings.TrimPrefix(err.Error(), core.HeaderPrivacy+": "))
+		}
+		s.Privacy = need
+	}
+	picks := v.List("pick")
+	switch {
+	case len(picks) > 0 && v.Bool("no-picks"):
+		return core.Settings{}, errors.New("--pick and --no-picks do not go together: --no-picks is an empty list")
+	case v.Bool("no-picks"):
+		s.Picks = &core.PickPolicy{Models: []core.PickModel{}}
+	case len(picks) > 0:
+		s.Picks = &core.PickPolicy{Models: []core.PickModel{}}
+		for _, p := range picks {
+			model, opt, own := strings.Cut(strings.TrimSpace(p), "=")
+			if model = strings.TrimSpace(model); model == "" {
+				return core.Settings{}, fmt.Errorf("--pick %q names no model", p)
+			}
+			if own && opt != "own-key" {
+				return core.Settings{}, fmt.Errorf("--pick %q: only own-key may follow =, as in MODEL=own-key", p)
+			}
+			s.Picks.Models = append(s.Picks.Models, core.PickModel{Model: model, OwnKey: own})
+		}
+	}
+	return s, nil
 }
 
 // printWrite prints a write's answer: "<kind> <name> is now version N (change C)",
