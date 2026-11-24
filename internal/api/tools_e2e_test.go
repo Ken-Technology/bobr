@@ -81,6 +81,29 @@ func TestToolCallAnthropicToOpenAIEndToEnd(t *testing.T) {
 	}
 }
 
+// TestToolCallStopReasonEndToEnd: OpenAI answers finish_reason stop when tool_choice names one function, and an
+// Anthropic caller still gets stop_reason tool_use with the tool_use block, as Anthropic always sends them.
+func TestToolCallStopReasonEndToEnd(t *testing.T) {
+	srv := servertest.Start(t)
+	fakeA := fakevendor.Start(t)
+	srv.RegisterSlice(t, fakeA, nil)
+	fakeA.Script(fakevendor.Reply{Body: strings.Replace(toolsOpenAICall, `"finish_reason":"tool_calls"`, `"finish_reason":"stop"`, 1)})
+	resp, body := toolsMessages(t, srv, `{"model":"small-1","max_tokens":100,"tools":[`+toolsLookup+`],`+
+		`"tool_choice":{"type":"tool","name":"lookup_order"},"messages":[{"role":"user","content":"Where is A-1?"}]}`)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("status %d: %s", resp.StatusCode, body)
+	}
+	got := toolsJSON(t, body).(map[string]any)
+	wantContent := toolsJSON(t, []byte(`[{"type":"tool_use","id":"call_1","name":"lookup_order","input":{"order_id":"A-1"}}]`))
+	if got["stop_reason"] != "tool_use" || !reflect.DeepEqual(got["content"], wantContent) {
+		t.Fatalf("answer %s", body)
+	}
+	sent := toolsJSON(t, fakeA.Requests()[0].Body).(map[string]any)
+	if !reflect.DeepEqual(sent["tool_choice"], map[string]any{"type": "function", "function": map[string]any{"name": "lookup_order"}}) {
+		t.Fatalf("fake-a got %s", fakeA.Requests()[0].Body)
+	}
+}
+
 // toolsOpenAIFunction is lookup_order as an OpenAI function tool.
 const toolsOpenAIFunction = `{"type":"function","function":{"name":"lookup_order","description":"Find an order",` +
 	`"parameters":{"type":"object","properties":{"order_id":{"type":"string"}},"required":["order_id"]}}}`

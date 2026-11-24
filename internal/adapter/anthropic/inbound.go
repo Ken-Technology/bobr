@@ -438,14 +438,20 @@ func EncodeResponse(resp *core.Response, model string) ([]byte, error) {
 		}
 		content = append(content, inToolUseBlock{Type: "tool_use", ID: c.ID, Name: c.Name, Input: input})
 	}
-	stop := inStopReason(resp.FinishReason)
+	stop := inStopReason(resp.FinishReason, len(resp.ToolCalls) > 0)
 	return json.Marshal(inMessage{ID: resp.ID, Type: "message", Role: "assistant", Model: model, Content: content,
 		StopReason: &stop, Usage: inUsageOf(resp.Usage)})
 }
 
-// inStopReason maps a canonical finish reason to Anthropic's stop_reason.
-func inStopReason(finish string) string {
+// inStopReason maps a canonical finish reason to Anthropic's stop_reason. calls says the answer has tool calls:
+// then a plain stop is tool_use, since Anthropic sends tool_use blocks only with tool_use, while an OpenAI-format
+// vendor may say stop (OpenAI does when tool_choice names one function).
+func inStopReason(finish string, calls bool) string {
 	switch finish {
+	case "", "stop":
+		if calls {
+			return "tool_use"
+		}
 	case "length":
 		return "max_tokens"
 	case "tool_calls":

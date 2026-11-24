@@ -161,7 +161,7 @@ func (s *StreamWriter) End(err error) error {
 		return err
 	}
 	// Anthropic's message_delta usage is cumulative: it carries the totals.
-	delta := inStopDelta{StopReason: inStopReason(s.finish)}
+	delta := inStopDelta{StopReason: inStopReason(s.finish, len(s.calls) > 0)}
 	if err := s.inSend(inStreamEvent{Type: "message_delta", Delta: delta, Usage: inUsageOf(s.usage)}); err != nil {
 		return err
 	}

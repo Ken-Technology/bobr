@@ -121,6 +121,50 @@ func TestEncodeResponseToolUse(t *testing.T) {
 	anthField(t, msg, "stop_reason", `"tool_use"`)
 }
 
+// TestStopReasonWithToolCalls: an answer with tool calls whose finish reason is stop (or none) says tool_use, as
+// Anthropic always does with tool_use blocks. OpenAI says stop when tool_choice names one function.
+func TestStopReasonWithToolCalls(t *testing.T) {
+	call := []core.ToolCall{{ID: "call_1", Name: "lookup_order", Arguments: json.RawMessage(`{"order_id":"A-1"}`)}}
+	for _, c := range []struct {
+		finish string
+		calls  []core.ToolCall
+		want   string
+	}{
+		{"stop", call, "tool_use"},
+		{"", call, "tool_use"},
+		{"length", call, "max_tokens"},
+		{"stop", nil, "end_turn"},
+	} {
+		out, err := anthropic.EncodeResponse(&core.Response{ID: "msg_1", Format: "openai", FinishReason: c.finish, ToolCalls: c.calls}, "small-1")
+		if err != nil {
+			t.Fatal(err)
+		}
+		var msg map[string]any
+		if err := json.Unmarshal(out, &msg); err != nil {
+			t.Fatal(err)
+		}
+		if msg["stop_reason"] != c.want {
+			t.Errorf("finish %q with %d calls: stop_reason %v, want %s", c.finish, len(c.calls), msg["stop_reason"], c.want)
+		}
+
+		rec := httptest.NewRecorder()
+		s := anthropic.NewStreamWriter(rec, "msg_1", "small-1")
+		chunk := &core.Chunk{FinishReason: c.finish, Content: []core.ContentPart{{Type: core.PartText, Text: "Checking."}}}
+		for _, tc := range c.calls {
+			chunk.ToolCalls = append(chunk.ToolCalls, core.ToolCallDelta{ID: tc.ID, Name: tc.Name, Arguments: string(tc.Arguments)})
+		}
+		if err := s.Write(chunk); err != nil {
+			t.Fatal(err)
+		}
+		if err := s.End(nil); err != nil {
+			t.Fatal(err)
+		}
+		if body := rec.Body.String(); !strings.Contains(body, `"stop_reason":"`+c.want+`"`) {
+			t.Errorf("stream, finish %q with %d calls: %s", c.finish, len(c.calls), body)
+		}
+	}
+}
+
 // TestStreamWriterToolCalls: the fragments of two calls arrive interleaved, and each call goes out whole in
 // its own tool_use block after the text.
 func TestStreamWriterToolCalls(t *testing.T) {
