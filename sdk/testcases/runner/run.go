@@ -15,7 +15,6 @@ import (
 	"net/http"
 	"slices"
 	"strings"
-	"sync"
 	"testing"
 	"time"
 
@@ -23,50 +22,6 @@ import (
 	"github.com/Ken-Technology/bobr/internal/fakevendor"
 	"github.com/Ken-Technology/bobr/internal/server/servertest"
 )
-
-// Features is what optional routes this bobr serves.
-type Features struct {
-	Resolve      bool // GET /admin/v1/resolve is built (task 04); when false, the gateway stands in for it
-	Stream       bool // POST /v1/chat/completions answers a stream (task 10)
-	LedgerIngest bool // POST /v1/ledger/calls is built (task 21)
-}
-
-var (
-	probeOnce sync.Once
-	probed    Features
-)
-
-// Probe asks a bobr of its own, once per test binary, which optional features it serves.
-// It logs the result on every call, so each test's output says why cases were skipped.
-func Probe(t *testing.T) Features {
-	t.Helper()
-	probeOnce.Do(func() { probed = probe(t) })
-	standIn := "off"
-	if !probed.Resolve {
-		standIn = "on"
-	}
-	t.Logf("bobr serves: resolve %v (resolve stand-in %s), stream %v, ledger ingest %v",
-		probed.Resolve, standIn, probed.Stream, probed.LedgerIngest)
-	return probed
-}
-
-func probe(t *testing.T) Features {
-	t.Helper()
-	srv := servertest.Start(t)
-	srv.RegisterSlice(t, fakevendor.Start(t), nil)
-	var f Features
-	resp, body := srv.Do(t, "GET", "/admin/v1/resolve?operation=support.reply", "")
-	f.Resolve = resp.StatusCode == http.StatusOK
-	t.Logf("probe: GET /admin/v1/resolve: %d %s", resp.StatusCode, strings.TrimSpace(string(body)))
-	resp, body = srv.Do(t, "POST", "/v1/chat/completions", `{"stream": true, "messages": [{"role": "user", "content": "hi"}]}`,
-		core.HeaderOperation, "support.reply")
-	f.Stream = resp.StatusCode == http.StatusOK && strings.HasPrefix(resp.Header.Get("Content-Type"), "text/event-stream")
-	t.Logf("probe: POST /v1/chat/completions with stream true: %d %s", resp.StatusCode, cut(strings.TrimSpace(string(body)), 200))
-	resp, body = srv.Do(t, "POST", "/v1/ledger/calls", `{"calls": []}`)
-	f.LedgerIngest = resp.StatusCode != http.StatusNotFound
-	t.Logf("probe: POST /v1/ledger/calls: %d %s", resp.StatusCode, strings.TrimSpace(string(body)))
-	return f
-}
 
 // Run runs every case of dir as a subtest, each with a fresh bobr, fake vendor, gateway and driver.
 // A case whose RunCase returns problems fails with one t.Errorf line per problem.
@@ -76,10 +31,9 @@ func Run(t *testing.T, dir string, newDriver func(t *testing.T) Driver) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	f := Probe(t)
 	for _, c := range cases {
 		t.Run(c.Name, func(t *testing.T) {
-			for _, p := range RunCase(t, c, f, newDriver) {
+			for _, p := range RunCase(t, c, newDriver) {
 				t.Errorf("%s", p)
 			}
 		})
@@ -88,23 +42,14 @@ func Run(t *testing.T, dir string, newDriver func(t *testing.T) Driver) {
 
 // RunCase runs one case on fixtures it starts under t (bobr, fake vendor, gateway, driver) and returns
 // one line per problem, each starting "case <name>, step <n> (<kind>): ". It stops at the first failing step.
-// It skips t (t.Skipf) when the case needs a feature f lacks. The config message is step 0.
-func RunCase(t *testing.T, c Case, f Features, newDriver func(t *testing.T) Driver) []string {
+// The config message is step 0.
+func RunCase(t *testing.T, c Case, newDriver func(t *testing.T) Driver) []string {
 	t.Helper()
-	for _, need := range c.Needs {
-		if (need == "stream" && !f.Stream) || (need == "ledger_ingest" && !f.LedgerIngest) {
-			t.Skipf("needs %s, which this bobr does not serve yet", need)
-		}
-	}
-
 	srv := servertest.Start(t, lockResolver)
 	fakeA := fakevendor.Start(t)
 	srv.RegisterSlice(t, fakeA, nil)
 	registerCaseOperations(t, srv)
 	gw := StartGateway(t, srv.URL)
-	if !f.Resolve {
-		gw.Serve("GET /admin/v1/resolve", ResolveStandIn(srv))
-	}
 	c, err := placeholders(c, map[string]string{
 		"{{fake_a_url}}": fakeA.URL, "{{gateway_url}}": gw.URL(), "{{temp_dir}}": t.TempDir(),
 	})

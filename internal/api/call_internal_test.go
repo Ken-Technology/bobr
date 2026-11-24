@@ -104,7 +104,9 @@ func (s *slowSink) Chunk(c *core.Chunk) error {
 	return nil
 }
 
-func textParts(s string) []core.ContentPart { return []core.ContentPart{{Type: core.PartText, Text: s}} }
+func textParts(s string) []core.ContentPart {
+	return []core.ContentPart{{Type: core.PartText, Text: s}}
+}
 
 // streamWith runs one streamed attempt of chunks to sink, with the server's idle timeout idle.
 func streamWith(idle time.Duration, chunks []*core.Chunk, sink StreamSink) streamResult {

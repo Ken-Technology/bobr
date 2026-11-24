@@ -27,6 +27,20 @@ function proxyAnswered(res: Response): boolean {
   return (res.status === 502 || res.status === 503 || res.status === 504) && !res.headers.get("x-bobr-call-id");
 }
 
+// badRow is the row of a request of count rows that a 400 answer's message "calls[N]: ..." names (R11).
+function badRow(body: string, count: number): number | undefined {
+  let answer: unknown;
+  try {
+    answer = JSON.parse(body);
+  } catch {
+    return undefined;
+  }
+  const message = isObject(answer) && isObject(answer.error) ? answer.error.message : undefined;
+  const m = typeof message === "string" ? /^calls\[([0-9]+)\]:/.exec(message) : null;
+  const n = m ? Number(m[1]) : NaN;
+  return n < count ? n : undefined;
+}
+
 // cacheKey is R7's key: the four whole values joined by a separator none of them can hold.
 function cacheKey(operation: string, tenant = "", entity = "", variant = ""): string {
   return `${operation}\u0000${tenant}\u0000${entity}\u0000${variant}`;
@@ -250,22 +264,35 @@ export class Bobr {
     return this.posting ?? Promise.resolve();
   }
 
-  // postQueue posts the queue oldest first, up to 100 rows per request, until it is empty or an
-  // answer is not 200 (R11).
+  // postQueue posts the queue oldest first, up to 100 rows per request, until it is empty or a post
+  // fails (R11). A 200 removes the request's rows. A 400 removes the one row its message
+  // "calls[N]: ..." names, else every row of the request: sending them again cannot succeed. Any
+  // other answer, or none, keeps the rows.
   private async postQueue(): Promise<void> {
     while (this.queue.length > 0) {
       const batch = this.queue.slice(0, batchSize);
-      try {
-        const res = await this.send(`${this.url}/v1/ledger/calls`, { method: "POST", headers: this.headers(true), body: JSON.stringify({ calls: batch }) });
-        if (res instanceof NoAnswer) return;
-        await res.body?.cancel();
-        if (res.status !== 200) return;
-      } catch {
-        return;
-      }
+      const done = await this.postBatch(batch);
+      if (!done) return;
       // Rows past the limit may have dropped some of the batch meanwhile, so remove by identity.
-      const sent = new Set(batch);
+      const sent = new Set(done);
       this.queue = this.queue.filter((r) => !sent.has(r));
+    }
+  }
+
+  // postBatch posts one request of rows and returns the rows to remove from the queue, or undefined
+  // when the posting stops.
+  private async postBatch(batch: LedgerRow[]): Promise<LedgerRow[] | undefined> {
+    try {
+      const res = await this.send(`${this.url}/v1/ledger/calls`, { method: "POST", headers: this.headers(true), body: JSON.stringify({ calls: batch }) });
+      if (res instanceof NoAnswer) return undefined;
+      if (res.status === 400) {
+        const n = badRow(await res.text().catch(() => ""), batch.length);
+        return n === undefined ? batch : [batch[n]];
+      }
+      await res.body?.cancel();
+      return res.status === 200 ? batch : undefined;
+    } catch {
+      return undefined;
     }
   }
 
