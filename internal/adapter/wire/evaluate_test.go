@@ -154,7 +154,7 @@ func TestEvalWireErrors(t *testing.T) {
 	want(ve, core.ErrContextLength, 400, "too longby far")
 	ve = call(wireURL, fakevendor.Reply{Status: 400, Body: `{"error":{"message":"` + strings.Repeat("é", 300) + `"}}`})
 	want(ve, core.ErrBadRequest, 400, strings.Repeat("é", 250)) // cut to 500 bytes
-	ve = call(wireURL, fakevendor.Reply{Status: 500}) // the fake's own envelope
+	ve = call(wireURL, fakevendor.Reply{Status: 500})           // the fake's own envelope
 	want(ve, core.ErrServer, 500, "fake vendor error")
 
 	for status, kind := range map[int]core.ErrorKind{504: core.ErrTimeout, 408: core.ErrTimeout, 404: core.ErrUnavailable,

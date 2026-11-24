@@ -325,7 +325,7 @@ var coreSchemas = map[string]any{
 	// adapters:
 	"Dialect": core.Dialect{}, "UnitRule": core.UnitRule{}, "Mapping": core.Mapping{}, "Sample": core.Sample{},
 	"VerdictRow": core.VerdictRow{},
-	"EvalItem": core.EvalItem{}, "EvalQuestion": core.EvalQuestion{}, "EvalRequest": core.EvalRequest{},
+	"EvalItem":   core.EvalItem{}, "EvalQuestion": core.EvalQuestion{}, "EvalRequest": core.EvalRequest{},
 	"EvalAnswer": core.EvalAnswer{}, "EvalVerdict": core.EvalVerdict{},
 
 	// observability:
