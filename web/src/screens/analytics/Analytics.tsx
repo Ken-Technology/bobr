@@ -4,10 +4,10 @@
 // The analytics page: one measure broken down by one dimension over a time range, as a chart of the
 // top series plus Others and a table under it. The view lives in the address, and each view sends two
 // queries to POST /admin/v1/query: the series over time and the table's totals.
-import { type ReactNode, useMemo, useRef, useState } from 'react';
+import { type ReactNode, useRef, useState } from 'react';
 import { percent } from '../../lib/format';
 import { navigate } from '../../shell/route';
-import { Card, EmptyState, ErrorState, PageHeader, Segmented } from '../../ui/kit';
+import { Button, Card, EmptyState, ErrorState, PageHeader, Segmented } from '../../ui/kit';
 import {
   buckets,
   BYS,
@@ -42,11 +42,19 @@ function go(v: View): void {
 export function Analytics({ query }: { query: URLSearchParams }) {
   const view = viewFrom(query);
   const id = viewQuery(view);
-  // now moves only with the view, so a re-render keeps the window and sends nothing new.
-  const now = useMemo(() => new Date(), [id]);
-  const spec = specs(view, now);
+  // now moves only with the view or a refresh, so a re-render keeps the window and sends nothing new.
+  const [fresh, setFresh] = useState(0);
+  const clock = useRef<{ id: string; fresh: number; now: Date } | null>(null);
+  if (clock.current?.id !== id || clock.current.fresh !== fresh) clock.current = { id, fresh, now: new Date() };
+  const spec = specs(view, clock.current.now);
   const series = useQuery(spec.series);
   const table = useQuery(spec.table);
+  // refresh asks both queries again over a window that ends now: two queries, as for a new view.
+  const refresh = () => {
+    setFresh((f) => f + 1);
+    series.reload();
+    table.reload();
+  };
   const [pick, setPick] = useState<{ view: string; key: string } | null>(null);
   const selected = pick && pick.view === id ? pick.key : undefined;
 
@@ -62,7 +70,7 @@ export function Analytics({ query }: { query: URLSearchParams }) {
     body = <div className="an-wait" aria-busy="true" aria-label="Loading" />;
   } else if (!shown.table.rows.length && !shown.series.rows.length) {
     body = (
-      <EmptyState className="an-empty" title="No calls in this window">
+      <EmptyState className="an-empty" title="No calls in this window" action={<Button size="sm" onClick={refresh}>Refresh</Button>}>
         Calls made through bobr show up here within a minute.
       </EmptyState>
     );
@@ -132,7 +140,9 @@ function Answer({ shown, stale, selected, onSelect }: {
   const bks = buckets(spec.since!, spec.until!, range.interval);
   const lines = seriesFrom(shown.series, bks);
   const rows = tableFrom(shown.table);
-  // A table row wears its line's color when the chart draws it.
+  // A table row wears its line's color when the chart draws it. A key past SERIES, which only a server
+  // that answers more than limit keys sends, has no line: the chart adds it to Others, so its row has no
+  // swatch and selecting it highlights no line. Task 20: fold it in the table too if that ever happens.
   const color = new Map(lines.map((s, i) => [s.key, s.key === OTHER ? 'an-other' : `an-s${i + 1}`]));
 
   return (

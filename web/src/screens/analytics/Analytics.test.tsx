@@ -211,6 +211,88 @@ describe('analytics', () => {
     expect(screen.queryByRole('img', { name: /^Cost by operation/ })).toBeNull();
   });
 
+  it('refreshes an empty window over a window that ends now', async () => {
+    const { calls, user } = renderWithApp({ routes: [route(() => [])], hash: '#/analytics' });
+    await screen.findByText('No calls in this window');
+    expect(asked(calls)).toHaveLength(2);
+
+    // Within the same hour the window holds, and both queries are sent again.
+    await user.click(screen.getByRole('button', { name: 'Refresh' }));
+    await waitFor(() => expect(asked(calls)).toHaveLength(4));
+    expect(asked(calls).slice(2).map((s) => s.until)).toEqual(['2026-11-24T11:00:00Z', '2026-11-24T11:00:00Z']);
+
+    // An hour on, the window moves with the clock.
+    vi.setSystemTime(new Date('2026-11-24T11:05:00Z'));
+    await user.click(screen.getByRole('button', { name: 'Refresh' }));
+    await waitFor(() => expect(asked(calls)).toHaveLength(6));
+    expect(asked(calls).slice(4).map((s) => s.until)).toEqual(['2026-11-24T12:00:00Z', '2026-11-24T12:00:00Z']);
+  });
+
+  it('keeps the window on a re-render', async () => {
+    const { calls, user } = renderWithApp({ routes: [route(tenRows)], hash: '#/analytics' });
+    await screen.findByRole('img', { name: /^Cost by operation/ });
+    expect(asked(calls)).toHaveLength(2);
+
+    // Selecting a row re-renders the page an hour later: the window stays, so nothing is sent.
+    vi.setSystemTime(new Date('2026-11-24T11:05:00Z'));
+    await user.click(screen.getByRole('button', { name: 'k3' }));
+    await user.click(screen.getByRole('button', { name: 'k3' }));
+    expect(asked(calls)).toHaveLength(2);
+  });
+
+  it('shows a quiet placeholder until the first answer', async () => {
+    let release = () => {};
+    const gate = new Promise<void>((r) => (release = r));
+    const slow: FixtureRoute = {
+      ...route(tenRows),
+      reply: async (req, m) => {
+        await gate;
+        return route(tenRows).reply(req, m);
+      },
+    };
+    renderWithApp({ routes: [slow], hash: '#/analytics' });
+    const wait = await screen.findByLabelText('Loading');
+    expect(wait.getAttribute('aria-busy')).toBe('true');
+    expect(wait.classList.contains('an-wait')).toBe(true);
+    expect(screen.queryByRole('table')).toBeNull();
+
+    release();
+    expect(await screen.findByRole('img', { name: /^Cost by operation/ })).toBeTruthy();
+    expect(screen.queryByLabelText('Loading')).toBeNull();
+  });
+
+  it('draws the chart 236 px high, and 190 px under 520 px wide', async () => {
+    let width = 720;
+    // jsdom has no ResizeObserver: this one reports the plot's width as soon as it observes it.
+    class Sized {
+      cb: ResizeObserverCallback;
+      constructor(cb: ResizeObserverCallback) {
+        this.cb = cb;
+      }
+      observe() {
+        this.cb([{ contentRect: { width } } as ResizeObserverEntry], this as unknown as ResizeObserver);
+      }
+      unobserve() {}
+      disconnect() {}
+    }
+    vi.stubGlobal('ResizeObserver', Sized);
+    try {
+      renderWithApp({ routes: [route(tenRows)], hash: '#/analytics' });
+      const wide = await screen.findByRole('img', { name: /^Cost by operation/ });
+      expect(wide.getAttribute('width')).toBe('720');
+      expect(wide.getAttribute('height')).toBe('236');
+
+      cleanup();
+      width = 400;
+      renderWithApp({ routes: [route(tenRows)], hash: '#/analytics' });
+      const narrow = await screen.findByRole('img', { name: /^Cost by operation/ });
+      expect(narrow.getAttribute('width')).toBe('400');
+      expect(narrow.getAttribute('height')).toBe('190');
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it('asks for days over 7 days', async () => {
     const { calls, user } = renderWithApp({ routes: fixtures, hash: '#/analytics' });
     await screen.findByRole('img', { name: /^Cost by operation/ });
