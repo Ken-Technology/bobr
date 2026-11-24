@@ -12,7 +12,7 @@ import (
 )
 
 func init() {
-	formats["/v1/chat/completions"] = format{answer: openAIAnswer, fail: openAIFail}
+	addFormat("/v1/chat/completions", format{answer: openAIAnswer, fail: openAIFail, missing: openAIMissing, openAI: true})
 }
 
 // openAISeq numbers the built answers, for their ids.
@@ -28,15 +28,12 @@ func openAIAnswer(w http.ResponseWriter, req Request, r Reply) {
 		Model string `json:"model"`
 	}
 	_ = json.Unmarshal(req.Body, &in)
-	text, finish, u := r.Text, r.FinishReason, r.Usage
+	text, finish := r.Text, r.FinishReason
 	if text == "" {
 		text = "Hello from the fake vendor."
 	}
 	if finish == "" {
 		finish = "stop"
-	}
-	if u == nil {
-		u = &Usage{Prompt: 12, Completion: 5}
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
 		"id": fmt.Sprintf("chatcmpl-fake-%d", openAISeq.Add(1)), "object": "chat.completion", "created": time.Now().Unix(),
@@ -45,12 +42,24 @@ func openAIAnswer(w http.ResponseWriter, req Request, r Reply) {
 			"index": 0, "finish_reason": finish, "logprobs": nil,
 			"message": map[string]any{"role": "assistant", "content": text, "refusal": nil, "annotations": []any{}},
 		}},
-		"usage": map[string]any{
-			"prompt_tokens": u.Prompt, "completion_tokens": u.Completion, "total_tokens": u.Prompt + u.Completion,
-			"prompt_tokens_details":     map[string]any{"cached_tokens": u.Cached},
-			"completion_tokens_details": map[string]any{"reasoning_tokens": u.Reasoning},
-		},
+		"usage": openAIUsage(r.Usage),
 	})
+}
+
+// openAIUsage is u as an OpenAI usage object; nil means 12 prompt and 5 completion tokens.
+func openAIUsage(u *Usage) map[string]any {
+	if u == nil {
+		u = &Usage{Prompt: 12, Completion: 5}
+	}
+	m := map[string]any{
+		"prompt_tokens": u.Prompt, "completion_tokens": u.Completion, "total_tokens": u.Prompt + u.Completion,
+		"prompt_tokens_details":     map[string]any{"cached_tokens": u.Cached},
+		"completion_tokens_details": map[string]any{"reasoning_tokens": u.Reasoning},
+	}
+	if u.Cost != nil {
+		m["cost"] = *u.Cost
+	}
+	return m
 }
 
 // openAIFail writes an OpenAI error answer.
@@ -65,6 +74,13 @@ func openAIFail(w http.ResponseWriter, status int) {
 	}
 	e.Error.Message, e.Error.Type = fmt.Sprintf("fake vendor error %d", status), "fake_error"
 	writeJSON(w, status, e)
+}
+
+// openAIMissing writes OpenAI's 404 for a model that does not exist.
+func openAIMissing(w http.ResponseWriter, model string) {
+	writeJSON(w, http.StatusNotFound, map[string]any{"error": map[string]any{
+		"message": fmt.Sprintf("The model %s does not exist", model), "type": "invalid_request_error", "code": "model_not_found",
+	}})
 }
 
 func writeJSON(w http.ResponseWriter, status int, v any) {
