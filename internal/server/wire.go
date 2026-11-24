@@ -19,6 +19,7 @@ import (
 	"github.com/Ken-Technology/bobr/internal/core"
 	"github.com/Ken-Technology/bobr/internal/gate"
 	"github.com/Ken-Technology/bobr/internal/ledger"
+	"github.com/Ken-Technology/bobr/internal/modelcat"
 	"github.com/Ken-Technology/bobr/internal/outbound"
 	"github.com/Ken-Technology/bobr/internal/pricing"
 	"github.com/Ken-Technology/bobr/internal/registry"
@@ -128,6 +129,7 @@ func Wire(cfg config.Config, st core.Store, log *slog.Logger, version string) (a
 	p.Jobs = append(p.Jobs, abjob.Job())
 
 	// catalog: the model catalog.
+	p.Catalog = modelcat.New(modelcat.Options{Store: p.Store, Registry: p.Registry, Box: p.Box, Client: client, Clock: p.Clock, Log: log, Config: cfg})
 
 	// adapters: the vendor adapters beyond openai and anthropic.
 

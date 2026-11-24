@@ -36,6 +36,8 @@ services:
       # bobr init writes its config file here, and the ledger keeps its spill
       # file here, so neither is lost on a restart.
       - bobr-home:/home/nonroot
+      # Catalog files: a file catalog source reads only inside this folder.
+      - ./catalog:/catalog:ro
     # bobr serve waits up to BOBR_SHUTDOWN_TIMEOUT (default 120s) for the calls
     # in flight, then up to 40s more for the jobs, the capture writer, the ledger
     # and the closers. Keep this at least 40s above BOBR_SHUTDOWN_TIMEOUT.
@@ -58,6 +60,9 @@ services:
       BOBR_OUTBOUND_PRIVATE: ${BOBR_OUTBOUND_PRIVATE:-}
       BOBR_BODY_BUDGET: ${BOBR_BODY_BUDGET:-}
       BOBR_LOG_LEVEL: ${BOBR_LOG_LEVEL:-}
+      BOBR_CATALOG_DIR: /catalog
+      BOBR_CATALOG_ADMIN_PROJECT: ${BOBR_CATALOG_ADMIN_PROJECT:-}
+      BOBR_CATALOG_OFFLINE: ${BOBR_CATALOG_OFFLINE:-}
 
   postgres:
     # postgres:17
