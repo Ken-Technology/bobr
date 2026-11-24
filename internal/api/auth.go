@@ -60,7 +60,7 @@ func (a *API) wrap(rt Route) http.Handler {
 			if p, ok = a.authenticate(rec, r, rt.Format); !ok {
 				return
 			}
-			if !a.checkRole(rec, rt, p) {
+			if !a.checkRole(rec, budgetGrantRoute(r, rt, p), p) { // budgets: a budget-limits grant opens one PATCH
 				return
 			}
 			if !boundQuery(rec, r, rt, p) { // tenancy: a bound key's tenant query, on the routes that take one

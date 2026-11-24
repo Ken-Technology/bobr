@@ -73,7 +73,7 @@ func (a *API) checkAdmin(w http.ResponseWriter, r *http.Request, in core.PutObje
 	if !in.Delete {
 		after = in.Spec
 	}
-	if !core.NeedsAdmin(in.Kind, before, after) {
+	if !core.NeedsAdmin(in.Kind, before, after) || budgetGrantWrite(r, in, before, after) { // budgets: a budget-limits grant
 		return version, true
 	}
 	writeError(w, FormatAdmin, http.StatusForbidden, "forbidden",

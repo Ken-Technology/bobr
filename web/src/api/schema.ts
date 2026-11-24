@@ -165,7 +165,9 @@ export interface paths {
          *     A write whose result names an object that does not exist answers 400
          *     `invalid`; deleting an object that something still uses answers 409
          *     `conflict` and names the users. Problems already in the registry do
-         *     not block a write.
+         *     not block a write. A key below admin that holds the grant
+         *     `budget-limits:<name>` may patch budget `<name>` when the patch
+         *     changes only `bucket_limits`.
          */
         patch: operations["patchObject"];
         trace?: never;
@@ -5567,7 +5569,7 @@ export interface components {
             /** @description The tenant the key is bound to; absent when it is not bound. */
             tenant?: string;
             /** @description What the key may do beyond its role. */
-            grants?: "tenant_keys"[];
+            grants?: string[];
         };
         /** @description The one config a call runs with. */
         Resolved: {
@@ -5642,7 +5644,7 @@ export interface components {
             /** @description The tenant the key is bound to; absent when it is not bound. */
             tenant?: string;
             /** @description What the key may do beyond its role. */
-            grants?: "tenant_keys"[];
+            grants?: string[];
         };
         /**
          * @description One version of a prompt, the spec of a `prompt` object. A text prompt
@@ -5869,8 +5871,8 @@ export interface components {
             role: components["schemas"]["Role4Key"];
             /** @description Binds the key to this tenant, so it acts only for it. Absent leaves it unbound. */
             tenant?: string;
-            /** @description What the key may do beyond its role. `tenant_keys` lets it store its tenant's vendor keys. */
-            grants?: "tenant_keys"[];
+            /** @description What the key may do beyond its role; call and change keys only. */
+            grants?: string[];
         };
         CreateKeyResponse: {
             /** @description The key, shown this one time. */
