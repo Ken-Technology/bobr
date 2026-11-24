@@ -77,6 +77,9 @@ var wantSchema = map[string][]string{
 		"privacy text NO", "privacy_met boolean NO", "picked text NO",
 		"unit_kind text NO", "dimensions integer NO", "schema_mode text NO",
 		"thinking_caller text NO", // 0002
+		// adapters: 0800
+		"facts jsonb NO", "units_counted boolean NO", "audio_input_tokens bigint NO", "image_input_tokens bigint NO",
+		"audio_output_tokens bigint NO", "image_output_tokens bigint NO",
 	},
 	"captures": {
 		"call_id uuid NO", "project text NO", "created_at timestamp with time zone NO",
@@ -306,6 +309,19 @@ var wantSchema = map[string][]string{
 	"calls_hourly_dirty": {
 		"project text NO", "hour timestamp with time zone NO",
 	},
+	// adapters: 0800
+	"call_verdicts": {
+		"call_id uuid NO", "item_id text NO", "question_id text NO", "project text NO", "operation text NO",
+		"vendor text NO", "vendor_model text NO", "kind text NO", "value_text text NO",
+		"value_num double precision YES", "probability double precision YES", "confidence double precision YES",
+		"abstained boolean NO", "probability_source text NO",
+		"created_at timestamp with time zone NO", "expires_at timestamp with time zone NO",
+	},
+	"verdict_daily": {
+		"project text NO", "operation text NO", "question_id text NO", "vendor text NO", "vendor_model text NO",
+		"day date NO", "choice text NO", "kind text NO", "n bigint NO", "abstained bigint NO",
+		"sum_num double precision NO", "sum_num_sq double precision NO",
+	},
 
 	// batch: 1000
 	"batch_jobs": {
@@ -375,6 +391,9 @@ var wantIndexes = []string{
 
 	// prompts: 0400
 	"registry_changes_version", "calls_prompt",
+
+	// adapters: 0800
+	"call_verdicts_expires", "call_verdicts_question",
 
 	// observability: 0900
 	"alert_events_alert", "calls_hourly_project_hour",
@@ -458,12 +477,6 @@ func TestInitSchema(t *testing.T) {
 	}
 }
 
-// usageNotStoredYet are the usage fields the adapters contract added that have no calls column yet. The task
-// that stores them adds their columns in a migration and deletes this list, and deletes notStoredYet in
-// TestEveryFieldRoundTrips (internal/ledger/writer_test.go) and sets the six fields in its row, so they are
-// round-tripped.
-var usageNotStoredYet = []string{"audio_input_tokens", "image_input_tokens", "audio_output_tokens", "image_output_tokens", "units_counted", "facts"}
-
 // TestCallsTableMatchesCallRow checks that every ledger field has a column:
 // "group" is stored as grp and the usage fields are flattened, the vendor's
 // own usage object (raw) as usage_raw.
@@ -479,9 +492,6 @@ func TestCallsTableMatchesCallRow(t *testing.T) {
 			want = append(want, "grp")
 		case "usage":
 			for _, u := range jsonKeys(core.Usage{}) {
-				if slices.Contains(usageNotStoredYet, u) {
-					continue
-				}
 				if u == "raw" {
 					u = "usage_raw"
 				}
