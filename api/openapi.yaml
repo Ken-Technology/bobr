@@ -818,6 +818,8 @@ paths:
               description: The sign-in state cookie (HttpOnly, Secure, SameSite=Lax).
               schema:
                 type: string
+        "400":
+          $ref: "#/components/responses/Invalid"
         "404":
           $ref: "#/components/responses/NotFound"
 

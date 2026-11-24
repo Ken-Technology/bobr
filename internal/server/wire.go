@@ -14,6 +14,7 @@ import (
 	"github.com/Ken-Technology/bobr/internal/outbound"
 	"github.com/Ken-Technology/bobr/internal/registry"
 	"github.com/Ken-Technology/bobr/internal/secretbox"
+	"github.com/Ken-Technology/bobr/internal/signin"
 	"github.com/Ken-Technology/bobr/internal/simple"
 )
 
@@ -26,6 +27,11 @@ func Wire(cfg config.Config, st core.Store, log *slog.Logger, version string) (a
 	}
 	p := api.Parts{Store: st, Box: box, Clock: systemClock{}, Log: log, Version: version, BootstrapToken: cfg.BootstrapToken, SignIn: "key"}
 	if cfg.OIDCIssuer != "" {
+		p.OIDC, err = signin.New(signin.Config{Issuer: cfg.OIDCIssuer, ClientID: cfg.OIDCClientID, ClientSecret: cfg.OIDCClientSecret,
+			PublicURL: cfg.PublicURL, AllowedDomains: cfg.AllowedDomains, MasterKey: cfg.MasterKey, Clock: p.Clock})
+		if err != nil {
+			return api.Parts{}, err
+		}
 		p.SignIn = "oidc"
 	}
 	// A blank line parts the lines below, so two tasks that each change one part merge cleanly.
