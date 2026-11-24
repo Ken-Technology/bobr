@@ -71,21 +71,21 @@ func (a *API) Routes() []Route {
 
 		{"POST /admin/v1/ledger/import", core.RoleAdmin, FormatAdmin, a.notBuilt},
 
-		{"GET /auth/login", RoleNone, FormatAdmin, a.notBuilt},
+		{"GET /auth/login", RoleNone, FormatAdmin, a.authLogin},
 
-		{"GET /auth/callback", RoleNone, FormatAdmin, a.notBuilt},
+		{"GET /auth/callback", RoleNone, FormatAdmin, a.authCallback},
 
-		{"POST /auth/logout", RoleNone, FormatAdmin, a.notBuilt},
+		{"POST /auth/logout", RoleNone, FormatAdmin, a.authLogout},
 
 		{"POST /v1/chat/completions", core.RoleCall, FormatOpenAI, a.chatCompletions},
 
-		{"POST /v1/embeddings", core.RoleCall, FormatOpenAI, a.notBuilt},
+		{"POST /v1/embeddings", core.RoleCall, FormatOpenAI, a.embeddings},
 
-		{"POST /v1/rerank", core.RoleCall, FormatAdmin, a.notBuilt},
+		{"POST /v1/rerank", core.RoleCall, FormatAdmin, a.rerank},
 
 		{"GET /v1/models", core.RoleCall, FormatOpenAI, a.listModels},
 
-		{"POST /v1/messages", core.RoleCall, FormatAnthropic, a.notBuilt},
+		{"POST /v1/messages", core.RoleCall, FormatAnthropic, a.messages},
 
 		{"POST /v1/calls", core.RoleCall, FormatAdmin, a.nativeCall},
 
