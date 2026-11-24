@@ -132,8 +132,8 @@ type localRequest struct {
 
 // localSend sends r to the server every bobr command reaches, with the key every command
 // sends (see connection), and returns the status and the body. err is set only when the
-// connection could not be read or is no http:// or https:// URL (a configError), bobr could
-// not be reached or its answer could not be read.
+// connection could not be read or is no http:// or https:// URL (a configError), a header
+// of r cannot be sent (a usageErr), bobr could not be reached or its answer could not be read.
 func localSend(ctx context.Context, env Env, r localRequest) (status int, body []byte, err error) {
 	c, err := connection(env.Getenv)
 	if err != nil {
@@ -141,6 +141,10 @@ func localSend(ctx context.Context, env Env, r localRequest) (status int, body [
 	}
 	if p := urlProblem(c.url); p != "" {
 		return 0, nil, configError{errors.New(p)}
+	}
+	// A header HTTP cannot carry is the command's fault, never a reason to retry.
+	if p := headerProblem(r.Header); p != "" {
+		return 0, nil, usageErr{errors.New(p)}
 	}
 	u := c.url + r.Path
 	if len(r.Query) > 0 {
@@ -180,12 +184,20 @@ func localSend(ctx context.Context, env Env, r localRequest) (status int, body [
 	return resp.StatusCode, body, nil
 }
 
+// usageErr is a localSend error the command line caused, like a header with a line break.
+type usageErr struct{ error }
+
+func (e usageErr) Unwrap() error { return e.error }
+
 // localUnreachable prints a localSend error through fail, "error: <err>" on stderr or the JSON
-// error on stdout, and returns ExitConfig for a configError, else ExitNetwork.
+// error on stdout, and returns ExitConfig for a configError, ExitUsage for a usageErr, else ExitNetwork.
 func localUnreachable(env Env, err error) int {
 	exit, code := ExitNetwork, CodeUnreachable
-	if errors.As(err, new(configError)) {
+	switch {
+	case errors.As(err, new(configError)):
 		exit, code = ExitConfig, CodeConfig
+	case errors.As(err, new(usageErr)):
+		exit, code = ExitUsage, CodeUsage
 	}
 	return fail(env, jsonWanted(env.Args), exit, code, err.Error(), "")
 }

@@ -1,7 +1,8 @@
 .git
 bin/
 dist/
-web/node_modules/
+**/node_modules/
+.claude/
 web/static/app/
 .env
 *.test

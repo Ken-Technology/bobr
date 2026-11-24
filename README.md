@@ -12,11 +12,13 @@ You need Docker with Compose v2 and `openssl`. Each release has a `compose.yaml`
 mkdir bobr && cd bobr
 curl -fsSLO https://github.com/Ken-Technology/bobr/releases/latest/download/compose.yaml
 umask 077
-{ echo "BOBR_MASTER_KEY=$(openssl rand -base64 32)"; echo "POSTGRES_PASSWORD=$(openssl rand -hex 16)"; } > .env
+[ -e .env ] || { echo "BOBR_MASTER_KEY=$(openssl rand -base64 32)"; echo "POSTGRES_PASSWORD=$(openssl rand -hex 16)"; } > .env
 docker compose up -d
 docker compose exec bobr bobr init --project demo   # prints the admin key once: keep it
 docker compose exec bobr bobr status --json         # "ready": true
 ```
+
+The line writes `.env` only once: a new master key would make every stored vendor key unreadable.
 
 Then open the app at `http://127.0.0.1:8080/`. bobr listens on `127.0.0.1` only, so it is reachable from this machine until you put a proxy with TLS in front of it. Set `BOBR_PORT` in `.env` to use another host port.
 
@@ -39,6 +41,7 @@ Optional lines, each empty or absent by default:
 | `BOBR_STREAM_IDLE_TIMEOUT` | How long a streamed answer may go without a chunk from its vendor, such as `60s` (the default) or `2m`. |
 | `BOBR_OUTBOUND_PRIVATE` | `allow` (default) or `deny`: whether vendor and webhook URLs may reach loopback and private addresses. |
 | `BOBR_BODY_BUDGET` | The request bodies one process holds at once, such as `512MiB` (the default) or `2GiB`. |
+| `BOBR_LOG_LEVEL` | `debug`, `info` (default), `warn` or `error`. |
 
 After you change `.env`, run `docker compose up -d` again.
 
@@ -54,6 +57,8 @@ BOBR_OIDC_CLIENT_SECRET=<client secret>
 BOBR_OIDC_ALLOWED_DOMAINS=example.com   # optional: the email domains that may sign in
 ```
 
+`BOBR_PUBLIC_URL` must be an https URL with no path (http only on localhost) when sign-in is on: the sign-in cookies need it.
+
 ### Running it
 
 - **Health.** The image has no shell and no HTTP client, so a health probe asks `GET /healthz` from outside the container, such as `curl -f http://127.0.0.1:8080/healthz`. It needs no key. Do not probe with `bobr status`: it needs a key and reads the database.
@@ -64,13 +69,13 @@ BOBR_OIDC_ALLOWED_DOMAINS=example.com   # optional: the email domains that may s
 
 ### Verifying a release
 
-Every release has `checksums.txt`, with the SHA-256 of each archive. Check the archives you downloaded with:
+Every release has `checksums.txt`, with the SHA-256 of each archive and of `compose.yaml`. Check the files you downloaded with:
 
 ```sh
 sha256sum -c checksums.txt --ignore-missing
 ```
 
-A release made while the repository is public also has a signed image and build attestations for the image and the archives. Check them with [cosign](https://github.com/sigstore/cosign) and the [GitHub CLI](https://cli.github.com/):
+A release made while the repository is public also has a signed image and build attestations for the image, the archives and `compose.yaml`. Check them with [cosign](https://github.com/sigstore/cosign) and the [GitHub CLI](https://cli.github.com/):
 
 ```sh
 cosign verify ghcr.io/ken-technology/bobr:<version> \
@@ -78,6 +83,7 @@ cosign verify ghcr.io/ken-technology/bobr:<version> \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com
 gh attestation verify oci://ghcr.io/ken-technology/bobr:<version> -R Ken-Technology/bobr
 gh attestation verify bobr_<version>_linux_amd64.tar.gz -R Ken-Technology/bobr
+gh attestation verify compose.yaml -R Ken-Technology/bobr
 ```
 
 ### The binary

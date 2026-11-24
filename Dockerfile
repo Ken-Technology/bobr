@@ -16,15 +16,13 @@ ARG GO_IMAGE=golang:1.27.4-bookworm@sha256:4fa7c968ba93f1635670522dbb01a2c781504
 # gcr.io/distroless/static-debian13:nonroot
 ARG RUNTIME_IMAGE=gcr.io/distroless/static-debian13:nonroot@sha256:8ce6dd87e9823c5b48dcfb2c8604714ccb351ce59607327bcc4957448da279b5
 
-# The web app, when the checkout has one. COPY fails on a path that does not
-# exist, so this stage copies the whole context and tests for web/package.json
-# in RUN. .dockerignore keeps the copy small.
+# The web app. This stage copies only web/, without node_modules (.dockerignore
+# leaves it out), and hands only /out/ to the Go stage.
 FROM --platform=$BUILDPLATFORM $NODE_IMAGE AS web
-COPY . /src
+COPY web/ /src/web/
 WORKDIR /src/web
 RUN set -eu; \
 	mkdir -p /out; \
-	if [ ! -f package.json ]; then echo "no web/package.json: building without the web app"; exit 0; fi; \
 	pm=$(node -p "require('./package.json').packageManager || ''"); \
 	case "$pm" in \
 	pnpm@*) ;; \

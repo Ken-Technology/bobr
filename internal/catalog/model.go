@@ -22,7 +22,7 @@ func init() {
 			{Name: "price-output", Kind: ArgFloat, Help: "USD per million output tokens"},
 			{Name: "price-cache-read", Kind: ArgFloat, Help: "USD per million tokens read from the prompt cache"},
 			{Name: "price-cache-write", Kind: ArgFloat, Help: "USD per million tokens written to the prompt cache"},
-			{Name: "thinking-levels", Kind: ArgString, Help: "the thinking levels the model accepts, comma-separated, like low,medium,high"},
+			{Name: "thinking-levels", Kind: ArgString, Help: "the thinking levels the model accepts, comma-separated, like low,medium,high; leave it out and no thinking level is sent"},
 			{Name: "family", Kind: ArgString, Help: "the model family"},
 		},
 		Write: true,

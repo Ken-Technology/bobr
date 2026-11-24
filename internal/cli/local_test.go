@@ -61,7 +61,9 @@ func TestLocalCommandsAreRegistered(t *testing.T) {
 // for a server that cannot be reached, and an error answer printed the same way.
 func TestLocalCommandHelpers(t *testing.T) {
 	var gotAuth, gotType, gotBody string
+	hits := 0
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		hits++
 		gotAuth, gotType = r.Header.Get("Authorization"), r.Header.Get("Content-Type")
 		b := new(bytes.Buffer)
 		_, _ = b.ReadFrom(r.Body)
@@ -75,11 +77,12 @@ func TestLocalCommandHelpers(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	// probe is a local command as a later task writes one: its own flag, localParse, localSend, localFail.
-	probe := localCommand{path: []string{"probe"}, usage: "probe <path> [--times N] [--json]", summary: "send one request"}
+	// probe is a local command written the usual way: its own flag, localParse, localSend, localFail.
+	probe := localCommand{path: []string{"probe"}, usage: "probe <path> [--times N] [--reason R] [--json]", summary: "send one request"}
 	probe.run = func(ctx context.Context, env Env, args []string) int {
 		fs := flag.NewFlagSet("bobr probe", flag.ContinueOnError)
 		times := fs.Int("times", 1, "how many times")
+		reason := fs.String("reason", "", "sent as X-Bobr-Reason")
 		pos, code, ok := localParse(env, probe, fs, args)
 		if !ok {
 			return code
@@ -88,7 +91,11 @@ func TestLocalCommandHelpers(t *testing.T) {
 			return localUsageError(env, probe, fs, "probe takes one path")
 		}
 		asJSON := fs.Lookup("json").Value.String() == "true"
-		status, body, err := localSend(ctx, env, localRequest{Method: "POST", Path: pos[0], Body: []byte(`{"n":1}`)})
+		var header map[string]string
+		if *reason != "" {
+			header = map[string]string{"X-Bobr-Reason": *reason}
+		}
+		status, body, err := localSend(ctx, env, localRequest{Method: "POST", Path: pos[0], Header: header, Body: []byte(`{"n":1}`)})
 		if err != nil {
 			return localUnreachable(env, err)
 		}
@@ -104,7 +111,8 @@ func TestLocalCommandHelpers(t *testing.T) {
 	}
 	run := func(env map[string]string, args ...string) (string, string, int) {
 		var out, errOut bytes.Buffer
-		code := probe.run(context.Background(), Env{Getenv: func(k string) string { return env[k] }, Stdout: &out, Stderr: &errOut}, args)
+		code := probe.run(context.Background(), Env{Args: append([]string{"probe"}, args...),
+			Getenv: func(k string) string { return env[k] }, Stdout: &out, Stderr: &errOut}, args)
 		return out.String(), errOut.String(), code
 	}
 	env := map[string]string{"BOBR_URL": srv.URL, "BOBR_KEY": "bobr_test"}
@@ -146,6 +154,16 @@ func TestLocalCommandHelpers(t *testing.T) {
 	_, stderr, code = run(map[string]string{"BOBR_URL": "localhost:8080", "BOBR_KEY": "k"}, "/ok")
 	if code != ExitConfig || !strings.Contains(stderr, `bobr URL "localhost:8080"`) {
 		t.Fatalf("a URL without http://: %d %q", code, stderr)
+	}
+	// A header HTTP cannot carry, like a reason of two lines, is the command's fault: exit 2, never a retry,
+	// and nothing is sent.
+	hits = 0
+	stdout, stderr, code = run(env, "/ok", "--reason", "switch model\nbecause of cost", "--json")
+	if code != ExitUsage || !strings.Contains(stdout, `"code": "usage"`) || !strings.Contains(stdout, "X-Bobr-Reason cannot hold a line break") || stderr != "" || hits != 0 {
+		t.Fatalf("a header with a line break: %d %q %q, %d requests", code, stdout, stderr, hits)
+	}
+	if _, stderr, code = run(env, "/ok", "--reason", "two\nlines"); code != ExitUsage || !strings.HasPrefix(stderr, "X-Bobr-Reason cannot hold") || hits != 0 {
+		t.Fatalf("a header with a line break, as text: %d %q, %d requests", code, stderr, hits)
 	}
 	// The saved key goes only to the saved URL, for a local command as for any other.
 	home := t.TempDir()

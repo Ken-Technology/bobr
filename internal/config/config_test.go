@@ -205,6 +205,18 @@ func TestLoadOIDC(t *testing.T) {
 		{"domains without issuer", map[string]string{"BOBR_OIDC_ALLOWED_DOMAINS": "example.com"}, "BOBR_OIDC_ISSUER is required"},
 		{"bad domain", map[string]string{"BOBR_OIDC_ISSUER": "https://id.example.com", "BOBR_OIDC_CLIENT_ID": "c", "BOBR_OIDC_ALLOWED_DOMAINS": "@example.com"}, "BOBR_OIDC_ALLOWED_DOMAINS"},
 		{"single-label domain", map[string]string{"BOBR_OIDC_ISSUER": "https://id.example.com", "BOBR_OIDC_CLIENT_ID": "c", "BOBR_OIDC_ALLOWED_DOMAINS": "localhost"}, "BOBR_OIDC_ALLOWED_DOMAINS"},
+		// The sign-in cookies are Secure and scoped to /auth/: a path in the URL or plain http on a host
+		// a browser does not treat as secure would end every sign-in in ?error=unauthorized.
+		{"public url with a path", oidcWith("https://host/bobr/"), publicURLSignIn},
+		{"public url on plain http", oidcWith("http://10.0.0.5:8080"), publicURLSignIn},
+		{"public url on plain http to a name", oidcWith("http://bobr.example.com"), publicURLSignIn},
+		{"public url with a path, no slash", oidcWith("https://host/bobr"), publicURLSignIn},
+		{"public url https", oidcWith("https://host"), ""},
+		{"public url https with a slash", oidcWith("https://host/"), ""},
+		{"public url http on localhost", oidcWith("http://localhost:8080"), ""},
+		{"public url http on 127.0.0.1", oidcWith("http://127.0.0.1:8080"), ""},
+		{"public url http on [::1]", oidcWith("http://[::1]:8080"), ""},
+		{"public url with a path, sign-in off", map[string]string{"BOBR_PUBLIC_URL": "http://10.0.0.5:8080/bobr/"}, ""},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -224,6 +236,13 @@ func TestLoadOIDC(t *testing.T) {
 			}
 		})
 	}
+}
+
+const publicURLSignIn = "BOBR_PUBLIC_URL must be an https URL with no path (http only on localhost) when sign-in is on: the sign-in cookies need it"
+
+// oidcWith is a sign-in config with publicURL as BOBR_PUBLIC_URL.
+func oidcWith(publicURL string) map[string]string {
+	return map[string]string{"BOBR_OIDC_ISSUER": "https://id.example.com", "BOBR_OIDC_CLIENT_ID": "c", "BOBR_PUBLIC_URL": publicURL}
 }
 
 // The default spill file is in the user's cache folder, not in the temp folder every user on the host can
