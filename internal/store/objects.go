@@ -243,8 +243,8 @@ func (s *PG) check(ctx context.Context, tx pgx.Tx, in core.PutObject) (*planned,
 	switch {
 	case !slices.Contains(core.AllKinds, in.Kind):
 		return nil, core.Errorf(core.ErrInvalid, "unknown kind %q", in.Kind)
-	case !core.ValidName(in.Name):
-		return nil, invalidName(string(in.Kind), in.Name)
+	case !core.ValidObjectName(in.Kind, in.Name):
+		return nil, invalidObjectName(in.Kind, in.Name)
 	case in.Kind == core.KindSettings && in.Name != "project":
 		return nil, core.Errorf(core.ErrInvalid, "the settings object is named project, not %q", in.Name)
 	case in.Reason == "":
@@ -326,6 +326,16 @@ func (s *PG) check(ctx context.Context, tx pgx.Tx, in core.PutObject) (*planned,
 		}
 	}
 	return pl, nil
+}
+
+// invalidObjectName is the error for a bad name of kind: the prompt name rule for the two prompt kinds,
+// invalidName's for every other kind.
+func invalidObjectName(kind core.Kind, name string) error {
+	if kind == core.KindPrompt || kind == core.KindPromptLabels {
+		return core.Errorf(core.ErrInvalid, "%s name %q must be 1-256 characters: segments of a-z, 0-9, '.', '_' and '-', "+
+			"each starting with a letter or digit, joined by '/', with no '..'", kind, name)
+	}
+	return invalidName(string(kind), name)
 }
 
 // write upserts the object row and inserts its change row. A dry run writes
