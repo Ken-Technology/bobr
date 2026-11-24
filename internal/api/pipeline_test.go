@@ -169,7 +169,7 @@ func TestOperationVendorOrder(t *testing.T) {
 // The route's type must be the operation's.
 func TestOperationTypeMustMatchTheRoute(t *testing.T) {
 	srv, fv := slice(t)
-	put(t, srv, "operation", "docs.embed", `{"group":"support","type":"embedding","settings":{"model":"small-1"}}`)
+	put(t, srv, "operation", "docs.embed", `{"group":"support","type":"embedding"}`)
 	resp, body := chat(t, srv, sayHi, core.HeaderOperation, "docs.embed")
 	wantOpenAIError(t, resp, body, 400, "invalid", "operation docs.embed is an embedding operation, not chat")
 	if row := oneRow(t, srv, resp); row.Status != "refused" || row.ErrorKind != core.ErrBadRequest || len(fv.Requests()) != 0 {

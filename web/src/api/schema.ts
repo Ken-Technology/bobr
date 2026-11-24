@@ -381,9 +381,11 @@ export interface paths {
         };
         /**
          * Calls, cost and tokens, summed by one dimension
-         * @description Rows come ordered by `day`, then by `key`. With `interval=day`, each
-         *     row is one key on one UTC day, so one request shows spend by group
-         *     over time.
+         * @description Rows come ordered by `day`, then by `key`, the others row last of its
+         *     day. With `interval=day`, each row is one key on one UTC day, so one
+         *     request shows spend by group over time. The `limit` keys that cost the
+         *     most over the whole range keep their own rows; every other key is
+         *     summed into one row per day with `others: true` and an empty `key`.
          */
         get: operations["getSpend"];
         put?: never;
@@ -1507,12 +1509,21 @@ export interface components {
              * @description The UTC date as YYYY-MM-DD, with `interval=day` only.
              */
             day?: string;
+            /** @description True on the row that sums every key past `limit`; its `key` is empty. */
+            others?: boolean;
             /**
              * Format: int64
              * @description Distinct calls (call ids).
              */
             calls: number;
             cost_usd: number;
+            /** @description The cost of the attempts whose status is not ok, billed failures and fallbacks included. */
+            wasted_cost_usd: number;
+            /**
+             * Format: int64
+             * @description Calls with an attempt that used tokens but had no price (cost source `none`), so it counts as 0 USD.
+             */
+            unpriced_calls: number;
             /** Format: int64 */
             input_tokens: number;
             /** Format: int64 */
@@ -2538,8 +2549,8 @@ export interface operations {
     getSpend: {
         parameters: {
             query?: {
-                /** @description The dimension each row sums. For `day`, the key is the UTC date as YYYY-MM-DD. */
-                by?: "group" | "operation" | "model" | "vendor" | "day";
+                /** @description The dimension each row sums. For `day`, the key is the UTC date as YYYY-MM-DD. For `tier`, the key is the tier number, 0 for the first tier. */
+                by?: "group" | "operation" | "model" | "vendor" | "tier" | "status" | "day";
                 /** @description Split every row by UTC day and set its `day`. Not allowed with `by=day` (`invalid`). */
                 interval?: "day";
                 /** @description Only rows that started at or after this time. */
@@ -2548,6 +2559,8 @@ export interface operations {
                 until?: components["parameters"]["Until"];
                 group?: string;
                 operation?: string;
+                /** @description The keys kept, the costliest first; the rest is the others row. Not used with `by=day`. */
+                limit?: number;
             };
             header?: never;
             path?: never;

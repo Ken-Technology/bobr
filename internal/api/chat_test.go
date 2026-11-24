@@ -191,19 +191,19 @@ func TestChatCaptureFollowsTheOperation(t *testing.T) {
 
 func TestChatRefusedBeforeAnyAttempt(t *testing.T) {
 	srv, fv := slice(t)
-	resp, body := chat(t, srv, sayHi, core.HeaderOperation, "support.nope")
-	wantOpenAIError(t, resp, body, 404, "not_found", "operation support.nope is not registered")
+	resp, body := chat(t, srv, `{"model":"small-9","messages":[{"role":"user","content":"Say hi"}]}`, core.HeaderOperation, "support.nope")
+	wantOpenAIError(t, resp, body, 404, "not_found", "model small-9 is not registered")
 	if resp.Header.Get(core.HeaderVendor) != "" || resp.Header.Get(core.HeaderModel) != "" {
 		t.Fatalf("headers = %v", resp.Header)
 	}
 	row := oneRow(t, srv, resp)
-	if row.Status != "refused" || row.Operation != "support.nope" || row.Vendor != "" || row.Model != "small-1" ||
-		row.ErrorKind != core.ErrBadRequest || row.ErrorMessage != "operation support.nope is not registered" || row.CostSource != core.CostNone {
+	if row.Status != "refused" || row.Operation != "support.nope" || row.Vendor != "" || row.Model != "small-9" ||
+		row.ErrorKind != core.ErrBadRequest || row.ErrorMessage != "model small-9 is not registered" || row.CostSource != core.CostNone {
 		t.Fatalf("row = %+v", row)
 	}
 
-	resp, body = srv.Do(t, "POST", "/v1/chat/completions", sayHi)
-	wantOpenAIError(t, resp, body, 400, "invalid", "name the operation in the X-Bobr-Operation header")
+	resp, body = srv.Do(t, "POST", "/v1/chat/completions", `{"messages":[{"role":"user","content":"Say hi"}]}`)
+	wantOpenAIError(t, resp, body, 400, "invalid", "name the operation in the X-Bobr-Operation header, or a model in the request")
 	if row := oneRow(t, srv, resp); row.Status != "refused" || row.Operation != "" {
 		t.Fatalf("row = %+v", row)
 	}
