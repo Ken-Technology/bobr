@@ -179,6 +179,10 @@ var contractCases = []contractCase{
 		value:  SecretInfo{Name: "hook-secret", UpdatedAt: t0},
 		keys:   "name updated_at",
 		always: "name updated_at"},
+	{name: "Notification",
+		value:  Notification{Kind: "budget", Title: "t", Text: "x", Severity: "warning", At: t0, Link: "/app/budgets", Data: raw},
+		keys:   "kind title text severity at link data",
+		always: "kind title text severity at"},
 }
 
 func TestJSONContract(t *testing.T) {
