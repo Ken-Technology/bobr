@@ -2820,8 +2820,10 @@ paths:
       summary: Delete response cache entries
       description: |
         Deletes the project's entries of one operation, of one tenant, or all
-        of them. It deletes the rows, so a tenant's text is really gone, and
-        writes a change row of kind `cache` with the reason. With
+        of them. A tenant purge also deletes the entries the project's tenants
+        share whose answer came from that tenant's call. It deletes the rows,
+        so a tenant's text is really gone, and writes a change row of kind
+        `cache` with the reason. With
         `dry_run=true`, nothing is deleted: the answer counts what would be,
         with `change_id` 0.
       x-bobr-role: change
@@ -2893,7 +2895,7 @@ paths:
       summary: Recompute the prediction report for a window
       description: |
         Recomputes the prediction rows of the window now, instead of at the
-        daily run, and raises the alerts they call for. It changes derived
+        next background run, and raises the alerts they call for. It changes derived
         state, not config: it takes no reason, has no dry run and writes no
         change row.
       x-bobr-role: change
@@ -3040,7 +3042,7 @@ paths:
       summary: Choose plans for an operation now
       description: |
         Chooses the plan of each variant of the operation now, instead of at
-        the daily run, and puts it in force when it beats the one in force.
+        the next background run, and puts it in force when it beats the one in force.
         It changes derived state, not config: it takes no reason, has no dry
         run and writes no change row.
       x-bobr-role: change
@@ -4303,7 +4305,7 @@ components:
           type: integer
           minimum: 0
           maximum: 20
-          description: 0, or 2 to 20 answers kept per key, served in turn.
+          description: 0, or 2 to 20 answers kept per key.
         ignore_fields:
           type: array
           maxItems: 32
@@ -5318,7 +5320,9 @@ components:
           description: |
             How a caller keeps calls on one cache: `prompt_cache_key` (the body
             field), `header:<name>` (the key in that header too, a name of 1 to
-            64 HTTP token characters) or `none`. Empty means none.
+            64 HTTP token characters) or `none`. Empty means none. The header
+            may not be `Authorization`, `x-api-key`, `api-key`, `Host`,
+            `Content-Length` or an `X-Bobr-*` header, in any case.
           pattern: "^(prompt_cache_key|none|header:[A-Za-z0-9!#$%&'*+.^_`|~-]{1,64})$"
         overflow_rpm:
           type: integer
@@ -5774,7 +5778,7 @@ components:
           description: Every entry of this operation.
         tenant:
           type: string
-          description: Every entry of this tenant, in every operation.
+          description: Every entry of this tenant, in every operation, and every shared entry whose answer came from this tenant's call.
         all:
           type: boolean
           description: Every entry of the project.
@@ -5789,7 +5793,7 @@ components:
         since:
           type: string
           format: date-time
-          description: An RFC 3339 time; the window starts at its UTC day.
+          description: An RFC 3339 time; the window starts at it.
         until:
           type: string
           format: date-time

@@ -30,7 +30,7 @@ CREATE TABLE cache_predictions (
   achieved_read double precision, achieved_write double precision,
   tier text NOT NULL DEFAULT '', plan_id bigint NOT NULL DEFAULT 0, calibration_id bigint NOT NULL DEFAULT 0,
   computed_at timestamptz NOT NULL,
-  CONSTRAINT cache_predictions_row UNIQUE (project, operation, variant, vendor, day, plan_id));
+  CONSTRAINT cache_predictions_row UNIQUE (project, operation, variant, vendor, vendor_model, day, plan_id));
 
 CREATE TABLE cache_calibrations (
   id bigserial PRIMARY KEY, project text NOT NULL, vendor text NOT NULL, vendor_model text NOT NULL,

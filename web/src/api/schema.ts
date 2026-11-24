@@ -1488,8 +1488,10 @@ export interface paths {
         /**
          * Delete response cache entries
          * @description Deletes the project's entries of one operation, of one tenant, or all
-         *     of them. It deletes the rows, so a tenant's text is really gone, and
-         *     writes a change row of kind `cache` with the reason. With
+         *     of them. A tenant purge also deletes the entries the project's tenants
+         *     share whose answer came from that tenant's call. It deletes the rows,
+         *     so a tenant's text is really gone, and writes a change row of kind
+         *     `cache` with the reason. With
          *     `dry_run=true`, nothing is deleted: the answer counts what would be,
          *     with `change_id` 0.
          */
@@ -1535,7 +1537,7 @@ export interface paths {
         /**
          * Recompute the prediction report for a window
          * @description Recomputes the prediction rows of the window now, instead of at the
-         *     daily run, and raises the alerts they call for. It changes derived
+         *     next background run, and raises the alerts they call for. It changes derived
          *     state, not config: it takes no reason, has no dry run and writes no
          *     change row.
          */
@@ -1621,7 +1623,7 @@ export interface paths {
         /**
          * Choose plans for an operation now
          * @description Chooses the plan of each variant of the operation now, instead of at
-         *     the daily run, and puts it in force when it beats the one in force.
+         *     the next background run, and puts it in force when it beats the one in force.
          *     It changes derived state, not config: it takes no reason, has no dry
          *     run and writes no change row.
          */
@@ -2080,7 +2082,7 @@ export interface components {
             scope?: "tenant" | "project";
             /** @description Identical sampled calls (temperature above 0) may share one answer. */
             sampling?: boolean;
-            /** @description 0, or 2 to 20 answers kept per key, served in turn. */
+            /** @description 0, or 2 to 20 answers kept per key. */
             buckets?: number;
             /** @description Top-level request `extra` fields left out of the cache key, at most 32 names. */
             ignore_fields?: string[];
@@ -2699,7 +2701,9 @@ export interface components {
             /**
              * @description How a caller keeps calls on one cache: `prompt_cache_key` (the body
              *     field), `header:<name>` (the key in that header too, a name of 1 to
-             *     64 HTTP token characters) or `none`. Empty means none.
+             *     64 HTTP token characters) or `none`. Empty means none. The header
+             *     may not be `Authorization`, `x-api-key`, `api-key`, `Host`,
+             *     `Content-Length` or an `X-Bobr-*` header, in any case.
              */
             affinity?: string;
             /** @description Calls a minute per affinity key above which the vendor spreads them. 0 means none. */
@@ -2971,7 +2975,7 @@ export interface components {
         CachePurgeRequest: {
             /** @description Every entry of this operation. */
             operation?: string;
-            /** @description Every entry of this tenant, in every operation. */
+            /** @description Every entry of this tenant, in every operation, and every shared entry whose answer came from this tenant's call. */
             tenant?: string;
             /** @description Every entry of the project. */
             all?: boolean;
@@ -2982,7 +2986,7 @@ export interface components {
             operation?: string;
             /**
              * Format: date-time
-             * @description An RFC 3339 time; the window starts at its UTC day.
+             * @description An RFC 3339 time; the window starts at it.
              */
             since?: string;
             /**

@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"reflect"
 	"slices"
 	"strings"
@@ -150,8 +151,16 @@ func TestPromptCacheRulesValidate(t *testing.T) {
 		}
 		wantProblem(t, c.name, err, c.field, c.msg)
 	}
+	// A header that carries a vendor key, or that bobr or the HTTP client sets, is refused in any case.
+	for _, name := range []string{"Authorization", "authorization", "X-Api-Key", "api-key", "Host", "Content-Length",
+		"X-Bobr-Call-Id", "x-bobr-anything"} {
+		err := (&PromptCacheRules{Mode: "auto", Affinity: "header:" + name}).Validate()
+		wantProblem(t, "affinity header "+name, err, "prompt_cache_rules.affinity",
+			"must not send the key in "+name+", a header that carries a vendor key or that bobr sets itself")
+	}
 	for _, ok := range []PromptCacheRules{
 		{Mode: "auto", Affinity: "header:x-session-affinity"},
+		{Mode: "auto", Affinity: "header:x-bobr"},
 		{Mode: "auto", Affinity: "header:" + strings.Repeat("x", 64)},
 		{Mode: "breakpoints", TTLSeconds: 300, LongTTLSeconds: 300, ReadableAt: "end", Affinity: "none"},
 		{Mode: "none"},
@@ -241,6 +250,19 @@ func TestCacheDefaults(t *testing.T) {
 	got.Notify[0] = "changed"
 	if spec.CacheNotify[0] != "ops" {
 		t.Error("CacheLimits shares Notify with the settings")
+	}
+
+	// A count of seconds too large for a time.Duration saturates instead of wrapping to a negative lifetime.
+	const huge = 1 << 62
+	if ttl := (&CachePolicy{TTLSeconds: huge}).TTL(); ttl != math.MaxInt64 {
+		t.Errorf("ttl_seconds %d: TTL %v, want the largest duration", huge, ttl)
+	}
+	if maxTTL := (&SettingsSpec{CacheMaxTTLSeconds: huge}).CacheLimits().MaxTTL; maxTTL != math.MaxInt64 {
+		t.Errorf("cache_max_ttl_seconds %d: MaxTTL %v, want the largest duration", huge, maxTTL)
+	}
+	edge := int(math.MaxInt64 / int64(time.Second))
+	if ttl := (&CachePolicy{TTLSeconds: edge}).TTL(); ttl != time.Duration(edge)*time.Second {
+		t.Errorf("ttl_seconds %d: TTL %v, want %d seconds", edge, ttl, edge)
 	}
 
 	if got := CacheScopeOfTenant("t1"); got != "t:t1" {
@@ -437,3 +459,57 @@ var cacheContractCases = []contractCase{
 		keys:   "plan read_share write_share input_cost_usd_day added_wait_ms",
 		always: "read_share write_share input_cost_usd_day added_wait_ms"},
 }
+
+func TestMarks(t *testing.T) {
+	marks := []Mark{{Offset: 0, Hash: 1}, {Offset: 2048, Hash: 0xfedcba9876543210, PartEnd: true},
+		{Offset: math.MaxUint32, Hash: math.MaxUint64}}
+	b := MarksBytes(marks)
+	if len(b) != 13*len(marks) {
+		t.Fatalf("%d bytes, want %d", len(b), 13*len(marks))
+	}
+	// The layout other tasks read: offset uint32, hash uint64, part end byte, big-endian.
+	if want := []byte{0, 0, 8, 0, 0xfe, 0xdc, 0xba, 0x98, 0x76, 0x54, 0x32, 0x10, 1}; !slices.Equal(b[13:26], want) {
+		t.Fatalf("the second mark is % x, want % x", b[13:26], want)
+	}
+	got, err := ParseMarks(b)
+	if err != nil || !reflect.DeepEqual(got, marks) {
+		t.Fatalf("round trip: %+v, %v; want %+v", got, err, marks)
+	}
+
+	// No marks is an empty value, not nil: the marks column is NOT NULL, and pgx writes a nil slice as NULL.
+	if b := MarksBytes(nil); b == nil || len(b) != 0 {
+		t.Fatalf("no marks: %#v, want an empty non-nil slice", b)
+	}
+	if got, err := ParseMarks([]byte{}); err != nil || got == nil || len(got) != 0 {
+		t.Fatalf("no bytes: %#v, %v", got, err)
+	}
+
+	for _, bad := range [][]byte{b[:12], b[:14], append(slices.Clone(b), 0)} {
+		if _, err := ParseMarks(bad); !errors.Is(err, ErrInvalid) {
+			t.Errorf("%d bytes: %v, want ErrInvalid", len(bad), err)
+		}
+	}
+	bad := slices.Clone(b)
+	bad[12] = 2
+	if _, err := ParseMarks(bad); !errors.Is(err, ErrInvalid) {
+		t.Errorf("part end byte 2: %v, want ErrInvalid", err)
+	}
+}
+
+// TestDailyCacheUsageHasPlan: the ledger's daily sums split by plan, so a plan's achieved share is its
+// own calls' and not the day's calls that ran with another plan or none.
+func TestDailyCacheUsageHasPlan(t *testing.T) {
+	var names []string
+	typ := reflect.TypeFor[DailyCacheUsage]()
+	for i := range typ.NumField() {
+		names = append(names, typ.Field(i).Name)
+	}
+	want := []string{"Operation", "Variant", "Vendor", "VendorModel", "Lane", "PlanID", "Day", "Calls",
+		"InputTokens", "CacheReadTokens", "CacheWriteTokens", "CacheWriteLongTokens"}
+	if !slices.Equal(names, want) {
+		t.Fatalf("DailyCacheUsage fields %v, want %v", names, want)
+	}
+}
+
+// core.Store holds every cache store method.
+var _ CacheStore = Store(nil)

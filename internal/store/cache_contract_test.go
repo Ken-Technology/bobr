@@ -81,12 +81,16 @@ func TestCacheTables(t *testing.T) {
 		t.Errorf("delivered defaults to %q, %v; want {}", delivered, err)
 	}
 
-	// One prediction row per project, operation, variant, vendor, day and plan.
+	// One prediction row per project, operation, variant, vendor, vendor model, day and plan: a route
+	// that falls back to a second model of the same vendor keeps a row for each model.
 	prediction := `INSERT INTO cache_predictions (project, operation, variant, vendor, vendor_model, day, predicted_read, computed_at)
 		VALUES ('demo', 'support.reply', 'default', 'fake-a', $1, '2026-11-24', 0.5, now())`
 	if _, err := db.Exec(ctx, prediction, "small-1"); err != nil {
 		t.Fatalf("first prediction: %v", err)
 	}
-	_, err = db.Exec(ctx, prediction, "small-1-other")
+	if _, err := db.Exec(ctx, prediction, "small-1-other"); err != nil {
+		t.Errorf("the same vendor's other model: %v, want its own row", err)
+	}
+	_, err = db.Exec(ctx, prediction, "small-1")
 	wantUnique("second prediction", "cache_predictions_row", err)
 }

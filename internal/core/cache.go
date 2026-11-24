@@ -8,6 +8,7 @@ import (
 	"encoding/binary"
 	"encoding/json"
 	"fmt"
+	"math"
 	"slices"
 	"strconv"
 	"strings"
@@ -50,7 +51,16 @@ func (c *CachePolicy) TTL() time.Duration {
 	if c == nil || c.TTLSeconds == 0 {
 		return DefaultCacheTTL
 	}
-	return time.Duration(c.TTLSeconds) * time.Second
+	return saturatedSeconds(c.TTLSeconds)
+}
+
+// saturatedSeconds is n seconds as a duration. A count too large for a time.Duration (about 292 years)
+// gives the largest duration instead of wrapping to a negative one, which would read as expired.
+func saturatedSeconds(n int) time.Duration {
+	if int64(n) > math.MaxInt64/int64(time.Second) {
+		return math.MaxInt64
+	}
+	return time.Duration(n) * time.Second
 }
 
 // ProjectScope reports whether entries are shared by every tenant of the project.
@@ -138,7 +148,7 @@ func (s *SettingsSpec) CacheLimits() CacheLimits {
 		l.MaxBytes = s.CacheMaxBytes
 	}
 	if s.CacheMaxTTLSeconds != 0 {
-		l.MaxTTL = time.Duration(s.CacheMaxTTLSeconds) * time.Second
+		l.MaxTTL = saturatedSeconds(s.CacheMaxTTLSeconds)
 	}
 	if s.CacheHotShare != 0 {
 		l.HotShare = s.CacheHotShare
@@ -258,9 +268,24 @@ func (r *PromptCacheRules) validate(p *problems, field string) {
 	case a == "", a == AffinityPromptCacheKey, a == AffinityNone:
 	case strings.HasPrefix(a, AffinityHeaderPrefix) && len(a) <= len(AffinityHeaderPrefix)+64 &&
 		validHeaderName(strings.TrimPrefix(a, AffinityHeaderPrefix)):
+		if name := strings.TrimPrefix(a, AffinityHeaderPrefix); reservedAffinityHeader(name) {
+			p.add(field+".affinity", "must not send the key in %s, a header that carries a vendor key or that bobr sets itself", name)
+		}
 	default:
 		p.add(field+".affinity", "must be prompt_cache_key, none or header:<name>, got %q", a)
 	}
+}
+
+// reservedAffinityHeader reports whether an affinity key must not go in the header name: one that
+// carries a vendor key (the adapters' defaults), one bobr sets itself (X-Bobr-*), or one the HTTP
+// client writes. A vendor's own key_header and headers are not visible here, so the adapter that
+// sends the affinity header never overwrites a header that is already set.
+func reservedAffinityHeader(name string) bool {
+	switch name = strings.ToLower(name); name {
+	case "authorization", "x-api-key", "api-key", "host", "content-length":
+		return true
+	}
+	return strings.HasPrefix(name, "x-bobr-")
 }
 
 // DefaultPromptCacheRules returns a new copy of the rules of an adapter's vendors: "anthropic" and
@@ -341,6 +366,43 @@ type Mark struct {
 	Offset  int    `json:"offset"`             // bytes of the serialization up to here
 	Hash    uint64 `json:"hash"`               // the first 8 bytes of the running HMAC at Offset
 	PartEnd bool   `json:"part_end,omitempty"` // the mark ends a part
+}
+
+// markLen is the length of one mark in MarksBytes.
+const markLen = 13
+
+// MarksBytes is m as 13 bytes per mark, big-endian: the offset as a uint32, the hash as a uint64,
+// then 1 when the mark ends a part and 0 when not. It is the marks column of call_prefixes. An offset
+// must be 0 to 4294967295; a prompt is far shorter.
+func MarksBytes(m []Mark) []byte {
+	b := make([]byte, 0, markLen*len(m))
+	for _, k := range m {
+		b = binary.BigEndian.AppendUint32(b, uint32(k.Offset))
+		b = binary.BigEndian.AppendUint64(b, k.Hash)
+		if k.PartEnd {
+			b = append(b, 1)
+		} else {
+			b = append(b, 0)
+		}
+	}
+	return b
+}
+
+// ParseMarks reads the form MarksBytes writes. A length that is not a multiple of 13, or a last byte
+// of a mark other than 0 or 1, is ErrInvalid.
+func ParseMarks(b []byte) ([]Mark, error) {
+	if len(b)%markLen != 0 {
+		return nil, Errorf(ErrInvalid, "marks must be a multiple of %d bytes, got %d", markLen, len(b))
+	}
+	m := make([]Mark, 0, len(b)/markLen)
+	for i := 0; i < len(b); i += markLen {
+		end := b[i+12]
+		if end > 1 {
+			return nil, Errorf(ErrInvalid, "mark %d: the part end byte must be 0 or 1, got %d", i/markLen, end)
+		}
+		m = append(m, Mark{Offset: int(binary.BigEndian.Uint32(b[i:])), Hash: binary.BigEndian.Uint64(b[i+4:]), PartEnd: end == 1})
+	}
+	return m, nil
 }
 
 // Breakpoint is one cache hint a call sent: the mark it ends at and its lifetime class.
@@ -574,15 +636,19 @@ type CachePrediction struct {
 }
 
 // CachePredictionQuery selects prediction rows, or the ledger's daily sums, of a project.
+// ListCachePredictions reads the rows whose day is in [Since, Until). DailyCacheUsage sums the attempts
+// whose started_at is in [Since, Until), so a window may start or end inside a day, and groups them by
+// UTC day.
 type CachePredictionQuery struct {
-	Project, Operation, Variant string    // Operation and Variant "" mean all
-	Since, Until                time.Time // day in [Since, Until)
+	Project, Operation, Variant string // Operation and Variant "" mean all
+	Since, Until                time.Time
 }
 
 // DailyCacheUsage is the ledger's prompt tokens of the successful attempts of one operation, variant,
-// vendor, vendor model and lane on one UTC day.
+// vendor, vendor model, lane and plan (the calls' cache_plan_id; 0 for none) on one UTC day.
 type DailyCacheUsage struct {
 	Operation, Variant, Vendor, VendorModel, Lane string
+	PlanID                                        int64
 	Day                                           time.Time
 	Calls                                         int64
 	InputTokens, CacheReadTokens                  int64
@@ -841,7 +907,9 @@ type ResponseCacheStore interface {
 	AddCacheHits(ctx context.Context, hits []CacheHitCount) error
 
 	// PurgeCacheEntries deletes the project's entries the filter selects, or with dryRun counts
-	// them, and when it deletes it writes one change row of kind cache in the same transaction. (task 04)
+	// them, and when it deletes it writes one change row of kind cache in the same transaction.
+	// A tenant filter selects the tenant's entries and the project-scope entries whose source call
+	// was that tenant's, so none of the tenant's text is left.                               (task 04)
 	PurgeCacheEntries(ctx context.Context, project string, f CachePurgeFilter, dryRun bool, a Audit) (deleted int64, change *Change, err error)
 	// DeleteExpiredCacheEntries deletes every entry whose expires_at is before now.          (task 04)
 	DeleteExpiredCacheEntries(ctx context.Context, now time.Time) (int64, error)
@@ -881,12 +949,12 @@ type PrefixStore interface {
 
 // PredictionStore is the cache_predictions table, and the ledger's daily sums it is scored on.
 type PredictionStore interface {
-	// PutCachePredictions upserts rows on (project, operation, variant, vendor, day, plan_id),
-	// keeping a share already written when the new row's is nil.                           (task 16)
+	// PutCachePredictions upserts rows on (project, operation, variant, vendor, vendor_model, day,
+	// plan_id), keeping a share already written when the new row's is nil.                 (task 16)
 	PutCachePredictions(ctx context.Context, rows []CachePrediction) error
 	// ListCachePredictions reads rows, oldest day first.                                    (task 16)
 	ListCachePredictions(ctx context.Context, q CachePredictionQuery) ([]CachePrediction, error)
-	// DailyCacheUsage sums the ledger's successful attempts per operation, variant, vendor, vendor model, lane and UTC day. (task 16)
+	// DailyCacheUsage sums the ledger's successful attempts per operation, variant, vendor, vendor model, lane, plan and UTC day. (task 16)
 	DailyCacheUsage(ctx context.Context, q CachePredictionQuery) ([]DailyCacheUsage, error)
 }
 
