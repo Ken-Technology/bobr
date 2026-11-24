@@ -752,8 +752,8 @@ type RunFilter struct {
 	Limit                         int    // 0 means 50; at most 200
 }
 
-// ResultFilter picks a run's results, by case id, then candidate, then repeat.
-type ResultFilter struct {
+// EvalResultFilter picks a run's results, by case id, then candidate, then repeat.
+type EvalResultFilter struct {
 	RunID, CaseID, Candidate, Split, Status string
 	Cursor                                  string // answer results after the result with this id
 	Limit                                   int    // 0 means all
@@ -826,7 +826,7 @@ type RunStore interface {
 	// PutResults inserts results with their Scores in one transaction; a result whose (run, case,
 	// candidate, repeat) exists is skipped with its scores.
 	PutResults(ctx context.Context, k EvalKeys, results []EvalResult) (inserted int, err error)
-	ListResults(ctx context.Context, project string, f ResultFilter) (results []EvalResult, nextCursor string, err error)
+	ListResults(ctx context.Context, project string, f EvalResultFilter) (results []EvalResult, nextCursor string, err error)
 	GetResult(ctx context.Context, k EvalKeys, project, id string) (*EvalResult, error)
 	PutScores(ctx context.Context, k EvalKeys, scores []Score) error
 	ListScores(ctx context.Context, k EvalKeys, project string, f ScoreFilter) ([]Score, error)
