@@ -79,6 +79,7 @@ var routes = []struct{ method, path, role string }{
 	{"POST", "/v1/batch/jobs/{id}/cancel", "call"},
 	{"GET", "/v1/batch/jobs/{id}/results", "call"},
 	{"POST", "/v1/batch/plan", "call"},
+	{"GET", "/admin/v1/batch/jobs", "read"},
 	{"GET", "/admin/v1/batch/jobs/{id}/explain", "read"},
 	{"GET", "/admin/v1/batch/targets", "read"},
 	{"POST", "/admin/v1/batch/chunks/{id}/repoll", "change"},

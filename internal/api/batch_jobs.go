@@ -22,3 +22,6 @@ func (a *API) closeBatchJob(w http.ResponseWriter, r *http.Request) { a.notBuilt
 func (a *API) cancelBatchJob(w http.ResponseWriter, r *http.Request) { a.notBuilt(w, r) }
 
 func (a *API) batchJobResults(w http.ResponseWriter, r *http.Request) { a.notBuilt(w, r) }
+
+// listBatchJobsAdmin is the job list the web app reads with its session, which only admin routes take.
+func (a *API) listBatchJobsAdmin(w http.ResponseWriter, r *http.Request) { a.notBuilt(w, r) }

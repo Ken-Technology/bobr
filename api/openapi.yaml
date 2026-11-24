@@ -5324,6 +5324,47 @@ paths:
         "413":
           $ref: "#/components/responses/BatchTooLarge"
 
+  /admin/v1/batch/jobs:
+    get:
+      operationId: listBatchJobsAdmin
+      tags: [batch]
+      summary: List every batch job of the project, newest first
+      description: |
+        The same list as `GET /v1/batch/jobs` for a `read` principal: every
+        job of the project. The web app reads it with its session, which
+        only admin routes take.
+      x-bobr-role: read
+      parameters:
+        - name: state
+          in: query
+          description: Only jobs in this state.
+          schema:
+            $ref: "#/components/schemas/BatchJobState"
+        - name: operation
+          in: query
+          description: Only jobs of this operation.
+          schema:
+            type: string
+        - name: cursor
+          in: query
+          description: Opaque, the `next_cursor` of the previous page.
+          schema:
+            type: string
+        - $ref: "#/components/parameters/Limit"
+      responses:
+        "200":
+          description: One page of jobs.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BatchJobPage"
+        "400":
+          $ref: "#/components/responses/Invalid"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+
   /admin/v1/batch/jobs/{id}/explain:
     parameters:
       - $ref: "#/components/parameters/BatchJobID"
@@ -7661,7 +7702,10 @@ components:
           type: string
           minLength: 1
           maxLength: 256
-          description: The caller's id of the row, unique in the job.
+          description: |
+            The caller's id of the row, unique in the job: 1 to 256 bytes of
+            text. bobr checks the bytes; `maxLength` counts characters, so a
+            shorter id of multi-byte characters can still be too long.
         tenant:
           type: string
         entity:

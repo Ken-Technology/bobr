@@ -18,6 +18,7 @@ import (
 	"github.com/Ken-Technology/bobr/internal/core"
 	"github.com/Ken-Technology/bobr/internal/fakevendor"
 	"github.com/Ken-Technology/bobr/internal/server/servertest"
+	"github.com/Ken-Technology/bobr/internal/signin"
 )
 
 // batchRoutes is every batch route and the lowest role it allows; openai marks the OpenAI-compatible ones.
@@ -35,6 +36,7 @@ var batchRoutes = []struct {
 	{"POST /v1/batch/jobs/{id}/cancel", core.RoleCall, false},
 	{"GET /v1/batch/jobs/{id}/results", core.RoleCall, false},
 	{"POST /v1/batch/plan", core.RoleCall, false},
+	{"GET /admin/v1/batch/jobs", core.RoleRead, false},
 	{"GET /admin/v1/batch/jobs/{id}/explain", core.RoleRead, false},
 	{"GET /admin/v1/batch/targets", core.RoleRead, false},
 	{"POST /admin/v1/batch/chunks/{id}/repoll", core.RoleChange, false},
@@ -100,8 +102,8 @@ func TestBatchRoutesCheckRoleFirst(t *testing.T) {
 		wantError(t, resp, body, http.StatusForbidden, "forbidden", "")
 		checked++
 	}
-	if checked != 3 {
-		t.Fatalf("checked %d routes above call, want 3", checked)
+	if checked != 4 {
+		t.Fatalf("checked %d routes above call, want 4", checked)
 	}
 	resp, body := batchRequest(t, srv, "GET /admin/v1/batch/targets", keys[core.RoleCall])
 	wantError(t, resp, body, http.StatusForbidden, "forbidden", "")
@@ -114,6 +116,21 @@ func TestBatchRoutesCheckRoleFirst(t *testing.T) {
 	if v := decode(t, body); resp.StatusCode != http.StatusUnauthorized || at(v, "error", "code") != "unauthorized" {
 		t.Errorf("POST /v1/batches with no key: %d %s", resp.StatusCode, body)
 	}
+}
+
+// The web app signs in with a session, which only admin routes take: a signed-in reader reaches the job list
+// at /admin/v1/batch/jobs, while the /v1 job list still asks for a key.
+func TestBatchJobsAdminListTakesSession(t *testing.T) {
+	srv, idp := signInServer(t, "example.com")
+	session := cookieNamed(signIn(t, srv, idp, "bo@example.com"), signin.SessionCookie)
+	if session == nil {
+		t.Fatal("sign-in gave no session cookie")
+	}
+	withSession := []string{"Authorization", "", "Cookie", signin.SessionCookie + "=" + session.Value}
+	resp, body := srv.Do(t, "GET", "/admin/v1/batch/jobs", "", withSession...)
+	wantError(t, resp, body, http.StatusNotFound, "not_found", "GET /admin/v1/batch/jobs is not built yet")
+	resp, body = srv.Do(t, "GET", "/v1/batch/jobs", "", withSession...)
+	wantError(t, resp, body, http.StatusUnauthorized, "unauthorized", "missing API key")
 }
 
 // The vendor batch block, the operation flex setting and no_batch flag, and the project batch settings apply,

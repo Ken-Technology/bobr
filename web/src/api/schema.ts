@@ -2776,6 +2776,28 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/v1/batch/jobs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List every batch job of the project, newest first
+         * @description The same list as `GET /v1/batch/jobs` for a `read` principal: every
+         *     job of the project. The web app reads it with its session, which
+         *     only admin routes take.
+         */
+        get: operations["listBatchJobsAdmin"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/v1/batch/jobs/{id}/explain": {
         parameters: {
             query?: never;
@@ -3833,7 +3855,11 @@ export interface components {
         };
         /** @description One row of a job - exactly one of `request` (chat) and `embed` (embedding). */
         BatchRowIn: {
-            /** @description The caller's id of the row, unique in the job. */
+            /**
+             * @description The caller's id of the row, unique in the job: 1 to 256 bytes of
+             *     text. bobr checks the bytes; `maxLength` counts characters, so a
+             *     shorter id of multi-byte characters can still be too long.
+             */
             custom_id: string;
             tenant?: string;
             entity?: string;
@@ -12413,6 +12439,38 @@ export interface operations {
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
             413: components["responses"]["BatchTooLarge"];
+        };
+    };
+    listBatchJobsAdmin: {
+        parameters: {
+            query?: {
+                /** @description Only jobs in this state. */
+                state?: components["schemas"]["BatchJobState"];
+                /** @description Only jobs of this operation. */
+                operation?: string;
+                /** @description Opaque, the `next_cursor` of the previous page. */
+                cursor?: string;
+                /** @description Page size. Default 50, max 500. */
+                limit?: components["parameters"]["Limit"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description One page of jobs. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BatchJobPage"];
+                };
+            };
+            400: components["responses"]["Invalid"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
         };
     };
     explainBatchJob: {
