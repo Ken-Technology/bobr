@@ -1,0 +1,28 @@
+// Copyright 2026 The bobr Authors
+// SPDX-License-Identifier: Apache-2.0
+
+package core
+
+import (
+	"context"
+	"time"
+)
+
+// ObservabilityStore is the observability workstream's part of core.Store. *store.PG implements it in
+// internal/store/observability_*.go; each method answers store.ErrNotBuilt until its task lands.
+// Locks are core.Store.TryLock, not a method here.
+type ObservabilityStore interface {
+	Query(ctx context.Context, project string, q QuerySpec) (*QueryResult, error)
+	ListViews(ctx context.Context, project, owner string) ([]View, error) // the shared views and owner's own
+	PutView(ctx context.Context, v View) error
+	DeleteView(ctx context.Context, project, owner, name string) error
+	AlertStates(ctx context.Context, project, alert string) ([]AlertState, error)       // alert "" means every alert
+	PutAlertStates(ctx context.Context, states []AlertState, events []AlertEvent) error // one transaction
+	ListAlertEvents(ctx context.Context, project, alert string, beforeID int64, limit int) ([]AlertEvent, error)
+	AddIngestStats(ctx context.Context, project string, day time.Time, counts map[string]int64) error
+	IngestStats(ctx context.Context, project string, day time.Time) (map[string]int64, error)
+	PutExportHealth(ctx context.Context, h []ExportHealth) error
+	ExportHealth(ctx context.Context, project string) ([]ExportHealth, error)
+	MarkRollupsDirty(ctx context.Context, project string, since, until time.Time) error
+	RefreshRollups(ctx context.Context, limit int) (hours int, err error) // the oldest dirty hours first
+}
