@@ -76,6 +76,13 @@ func (s *Server) Background(ctx context.Context) (stop func()) {
 			case <-time.After(10 * time.Second):
 				s.Parts.Log.Warn("requests were still running when the ledger closed; their rows may be lost")
 			}
+			if c, ok := s.Parts.Capturer.(interface{ Close(context.Context) error }); ok {
+				cctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+				if err := c.Close(cctx); err != nil {
+					s.Parts.Log.Warn("capture writer did not finish", "error", err)
+				}
+				cancel()
+			}
 			if s.Parts.Ledger != nil {
 				lctx, lcancel := context.WithTimeout(context.Background(), 10*time.Second)
 				defer lcancel()

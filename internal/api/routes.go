@@ -57,7 +57,7 @@ func (a *API) Routes() []Route {
 
 		{"GET /admin/v1/calls/{id}", core.RoleRead, FormatAdmin, a.getCall},
 
-		{"GET /admin/v1/calls/{id}/capture", core.RoleRead, FormatAdmin, a.notBuilt},
+		{"GET /admin/v1/calls/{id}/capture", core.RoleRead, FormatAdmin, a.getCapture},
 
 		{"GET /admin/v1/spend", core.RoleRead, FormatAdmin, a.notBuilt},
 

@@ -9,6 +9,7 @@ import (
 
 	"github.com/Ken-Technology/bobr/internal/adapter/openai"
 	"github.com/Ken-Technology/bobr/internal/api"
+	"github.com/Ken-Technology/bobr/internal/capture"
 	"github.com/Ken-Technology/bobr/internal/config"
 	"github.com/Ken-Technology/bobr/internal/core"
 	"github.com/Ken-Technology/bobr/internal/outbound"
@@ -46,7 +47,11 @@ func Wire(cfg config.Config, st core.Store, log *slog.Logger, version string) (a
 
 	p.Ledger = simple.NewLedger(st, log)
 
-	p.Capturer = simple.Capturer{}
+	capBox, err := secretbox.New(cfg.MasterKey, capture.BoxPurpose)
+	if err != nil {
+		return api.Parts{}, err
+	}
+	p.Capturer = capture.New(st, capBox, p.Registry, p.Clock, log, capture.Options{})
 
 	// The one HTTP client for every address the registry names: the adapters share it, and so does the change webhook.
 	client := outbound.NewClient(cfg.OutboundPrivate == "deny")
