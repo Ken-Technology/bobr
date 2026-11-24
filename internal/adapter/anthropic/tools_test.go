@@ -362,6 +362,29 @@ func TestChatSchemaMode(t *testing.T) {
 	}
 }
 
+// TestUnknownResponseFormat: a response format type bobr does not know is refused, never sent as the forced tool.
+func TestUnknownResponseFormat(t *testing.T) {
+	req := anthHello()
+	req.ResponseFormat = &core.ResponseFormat{Type: "xml"}
+	anthRefused(t, req, "response_format type must be text, json_object or json_schema")
+}
+
+// TestBilledRefusalKeepsSchemaMode: an answer the vendor billed and bobr refuses still says how the response
+// format was sent, since its row is written from that response.
+func TestBilledRefusalKeepsSchemaMode(t *testing.T) {
+	fv := fakevendor.Start(t)
+	fv.Script(fakevendor.Reply{Body: emptyEnd})
+	tg := anthTarget(fv)
+	tg.Route.Capabilities = &core.Capabilities{JSONSchema: false}
+	req := anthHello()
+	req.ResponseFormat = toolsJSONSchema()
+	resp, err := anthropic.New(http.DefaultClient).Chat(context.Background(), tg, req)
+	var ve *core.VendorError
+	if !errors.As(err, &ve) || ve.Kind != core.ErrEmptyOutput || resp == nil || resp.Usage.InputTokens != 3 || resp.SchemaMode != "tool" {
+		t.Fatalf("response %+v, err %v; want empty_output with usage and SchemaMode tool", resp, err)
+	}
+}
+
 // TestJSONOutputModeMatchesTheBody: for every response format, on targets that do and do not take a JSON
 // schema, the body EncodeRequest writes holds the field the mode names, and not the other: output_config.format
 // for "json_schema", the forced tool bobr_json for "tool", neither for "".

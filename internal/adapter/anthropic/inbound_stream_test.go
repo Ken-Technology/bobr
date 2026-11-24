@@ -5,6 +5,7 @@ package anthropic_test
 
 import (
 	"encoding/json"
+	"errors"
 	"net/http/httptest"
 	"strings"
 	"testing"
@@ -190,6 +191,36 @@ func TestStreamWriterError(t *testing.T) {
 	if len(evs) != 3 || evs[0].name != "message_start" || inGet(evs[0].data, "message", "id") != "msg_fallback" ||
 		evs[1].name != "message_delta" || evs[2].name != "message_stop" {
 		t.Fatalf("stream:\n%s", rec.Body)
+	}
+}
+
+// TestStreamErrorText: the error event never holds an address or a key. An error bobr did not build for the
+// caller, and an auth or billing failure, get fixed text, as the answer of a call that is not streamed does.
+func TestStreamErrorText(t *testing.T) {
+	for _, c := range []struct {
+		err  error
+		want string
+	}{
+		{errors.New("dial tcp 10.0.0.1:443: connect: connection refused"), "internal error; the server log has the details"},
+		{&core.VendorError{Kind: core.ErrAuth, HTTPStatus: 401, Message: "invalid x-api-key sk-test-1234"}, "the vendor did not accept the key bobr holds for it"},
+		{&core.VendorError{Kind: core.ErrBilling, HTTPStatus: 400, Message: "account acct-9 of ops@example.com is out of credit"}, "the vendor account is out of credit or over its quota"},
+		{&core.VendorError{Kind: core.ErrServer, Message: "overloaded"}, "overloaded"},
+		{&core.VendorError{Kind: core.ErrTimeout}, "timeout"},
+		{core.Errorf(core.ErrInvalid, "model small-9 is not defined"), "model small-9 is not defined"},
+	} {
+		rec := httptest.NewRecorder()
+		if err := anthropic.NewStreamWriter(rec, "msg_1", "small-1").End(c.err); err != nil {
+			t.Fatal(err)
+		}
+		evs := inEvents(t, rec.Body.String())
+		if len(evs) != 1 || inGet(evs[0].data, "error", "message") != c.want {
+			t.Errorf("%v: %s, want message %q", c.err, rec.Body, c.want)
+		}
+		for _, leak := range []string{"10.0.0.1", "sk-test", "example.com"} {
+			if strings.Contains(rec.Body.String(), leak) {
+				t.Errorf("%v: the stream holds %q: %s", c.err, leak, rec.Body)
+			}
+		}
 	}
 }
 

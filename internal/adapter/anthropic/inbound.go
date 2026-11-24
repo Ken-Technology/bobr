@@ -207,6 +207,9 @@ func inBlock(raw json.RawMessage) (core.ContentPart, error) {
 	if json.Unmarshal(raw, &head) != nil || head.Type == "" {
 		return core.ContentPart{}, errors.New("each content block must be an object with a type")
 	}
+	if !inPlainKey(head.Type) { // the type becomes the part's type, which an encoder may name in its error
+		return core.ContentPart{}, errors.New("a content block's type must be at most 64 characters of a-z, 0-9 and _")
+	}
 	cache, err := inCache(head.CacheControl)
 	if err != nil {
 		return core.ContentPart{}, err

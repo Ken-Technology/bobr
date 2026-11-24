@@ -77,7 +77,8 @@ func encodeTools(req *core.Request, t core.Target, w *wireRequest) error {
 	if len(schema) == 0 {
 		schema = json.RawMessage(`{"type":"object"}`)
 	}
-	if jsonOutputMode(req, t) == "json_schema" {
+	switch jsonOutputMode(req, t) {
+	case "json_schema":
 		format, err := json.Marshal(map[string]any{"type": "json_schema", "schema": schema})
 		if err != nil {
 			return badRequest("the response format's schema is not JSON")
@@ -87,14 +88,16 @@ func encodeTools(req *core.Request, t core.Target, w *wireRequest) error {
 		}
 		w.OutputConfig.Format = format
 		return nil
+	case "tool":
+		if len(req.Tools) > 0 {
+			return badRequest("JSON output with tools needs a vendor that takes a JSON schema")
+		}
+		w.Tools = append(w.Tools, wireBlock{"name": jsonTool, "description": "Write the answer as JSON.", "input_schema": schema})
+		w.ToolChoice = wireBlock{"type": "tool", "name": jsonTool}
+		return nil
 	}
-	// jsonOutputMode is "tool" here.
-	if len(req.Tools) > 0 {
-		return badRequest("JSON output with tools needs a vendor that takes a JSON schema")
-	}
-	w.Tools = append(w.Tools, wireBlock{"name": jsonTool, "description": "Write the answer as JSON.", "input_schema": schema})
-	w.ToolChoice = wireBlock{"type": "tool", "name": jsonTool}
-	return nil
+	// Each mode has its branch: a type the check above let through is refused, never sent as the forced tool.
+	return badRequest("response_format type must be text, json_object or json_schema")
 }
 
 // jsonOutputMode is how a request's response format is sent to target t, for Response.SchemaMode:
