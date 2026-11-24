@@ -36,6 +36,10 @@ import (
 // with no sync route entry that sets no vendor order: a live call on it fails
 // when it resolves, and the model's batch or flex lane may serve it.
 //
+// A family name stands for the family's current model. An embedding operation
+// may not name a family. As for types, a group or settings write is not checked
+// against the operations that inherit it: the family resolver refuses such a call.
+//
 // Objects are read as the write will leave them: from batch, the other writes
 // of the same PutMany, before the table.
 func (s *PG) checkVendors(ctx context.Context, tx pgx.Tx, in core.PutObject, batch []core.PutObject) error {
@@ -68,6 +72,8 @@ func (s *PG) checkVendors(ctx context.Context, tx pgx.Tx, in core.PutObject, bat
 			*dst.(*core.OperationSpec) = *v
 		case *core.ModelSpec:
 			*dst.(*core.ModelSpec) = *v
+		case *core.FamilySpec:
+			*dst.(*core.FamilySpec) = *v
 		}
 		return nil
 	}
@@ -139,16 +145,33 @@ func (s *PG) checkVendors(ctx context.Context, tx pgx.Tx, in core.PutObject, bat
 		if err := read(core.KindModel, model, &m); err != nil {
 			return err
 		}
+		label := model // the model as the errors name it
+		if len(m.Route) == 0 && model != "" {
+			// catalog: a family name stands for the family's current model.
+			var f core.FamilySpec
+			if err := read(core.KindFamily, model, &f); err != nil {
+				return err
+			}
+			if f.Current != "" {
+				if typed && opType == core.TypeEmbedding {
+					return core.Errorf(core.ErrInvalid, "operation %s: embedding operations name a model, not a family", opName)
+				}
+				if err := read(core.KindModel, f.Current, &m); err != nil {
+					return err
+				}
+				label = f.Current + " (family " + model + ")"
+			}
+		}
 		if len(m.Route) == 0 {
 			continue // no model set at any level, or one that does not exist, which checkRefs refuses
 		}
 		if typed && !slices.Contains(m.Types, opType) {
-			return core.Errorf(core.ErrInvalid, "operation %s: model %s does not serve %s calls", opName, model, opType)
+			return core.Errorf(core.ErrInvalid, "operation %s: model %s does not serve %s calls", opName, label, opType)
 		}
 		if len(chain[0].Vendors) == 0 {
 			continue
 		}
-		if _, err := core.EffectiveRoute(model, m.Route, chain[0].Vendors); err != nil {
+		if _, err := core.EffectiveRoute(label, m.Route, chain[0].Vendors); err != nil {
 			return err
 		}
 	}
