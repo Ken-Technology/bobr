@@ -265,6 +265,7 @@ func TestCanceledCallStillWritesItsRow(t *testing.T) {
 // writes, and an answer the vendor billed that bobr turned into an error.
 func TestUsageAndCostThroughThePipeline(t *testing.T) {
 	srv, fv := slice(t)
+	routeOneTier(t, srv)
 	usageBody := func(content, finish, usage string) string {
 		return `{"id":"chatcmpl-x","object":"chat.completion","model":"small-1","choices":[{"index":0,"message":{"role":"assistant","content":` +
 			content + `},"finish_reason":"` + finish + `"}],"usage":` + usage + `}`
@@ -487,6 +488,7 @@ func TestMissingVendorSecret(t *testing.T) {
 func TestVendorKeyNeverLeavesBobr(t *testing.T) {
 	logs := &logBuffer{}
 	srv, fv := slice(t, func(p *api.Parts) { p.Log = slog.New(slog.NewJSONHandler(logs, nil)) })
+	routeOneTier(t, srv)
 	fv.Script(
 		fakevendor.Reply{Status: 401, Body: `{"error":{"message":"Incorrect API key provided: sk-fake-a. Find yours at example.com.","code":"invalid_api_key"}}`},
 		fakevendor.Reply{Status: 500, Body: `{"error":{"message":"upstream said: Bearer sk-fake-a was refused"}}`},
@@ -542,6 +544,7 @@ func TestShouldRetryHeader(t *testing.T) {
 		t.Fatalf("held back: %d %v", resp.StatusCode, resp.Header)
 	}
 	srv, fv := slice(t)
+	routeOneTier(t, srv)
 	fv.Script(fakevendor.Reply{Status: 500}, fakevendor.Reply{Status: 429, RetryAfter: "2"})
 	for _, status := range []int{502, 429} {
 		if resp, _ := chat(t, srv, sayHi); resp.StatusCode != status || resp.Header.Get(core.HeaderShouldRetry) != "false" {
