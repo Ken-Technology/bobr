@@ -18,7 +18,7 @@ import (
 func (a *API) listChanges(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	kind := core.Kind(q.Get("kind"))
-	if kind != "" && kind != core.KindKey && kind != core.KindSecret && !slices.Contains(core.AllKinds, kind) {
+	if kind != "" && !slices.Contains(core.ChangeOnlyKinds, kind) && !slices.Contains(core.AllKinds, kind) {
 		writeError(w, FormatAdmin, http.StatusBadRequest, "invalid", fmt.Sprintf("unknown kind %q", kind))
 		return
 	}
@@ -104,8 +104,8 @@ func (a *API) revertObject(w http.ResponseWriter, r *http.Request) {
 // There is no version check against the reverted change: a revert writes the old state whatever happened since.
 // Below admin, the write is pinned to the version the role check read, so a write in between answers conflict.
 func (a *API) revertTo(w http.ResponseWriter, r *http.Request, in core.PutObject, ch *core.Change) {
-	if ch.Kind == core.KindKey || ch.Kind == core.KindSecret {
-		writeError(w, FormatAdmin, http.StatusBadRequest, "invalid", "a key or secret change cannot be reverted")
+	if slices.Contains(core.ChangeOnlyKinds, ch.Kind) {
+		writeError(w, FormatAdmin, http.StatusBadRequest, "invalid", fmt.Sprintf("a %s change cannot be reverted", ch.Kind))
 		return
 	}
 	id := ch.ID
