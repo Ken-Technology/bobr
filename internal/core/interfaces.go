@@ -174,6 +174,12 @@ type Store interface {
 	PutCapture(ctx context.Context, c Capture, ciphertextRequest, ciphertextResponse []byte) error
 	GetCapture(ctx context.Context, project, callID string) (ciphertextRequest, ciphertextResponse []byte, err error)
 	DeleteExpiredCaptures(ctx context.Context, now time.Time) (int64, error)
+
+	// TryLock takes the lock named name if no process on this database holds it, and returns
+	// the func that gives it back. ok is false when another process, or this one, holds it.
+	// A lock lives as long as the connection it was taken on: when that breaks, the lock is
+	// gone, so whatever holds one must be safe if another process takes it at the same time.
+	TryLock(ctx context.Context, name string) (unlock func(), ok bool, err error)
 }
 
 // ResolveInput is what a call says about itself before resolution.

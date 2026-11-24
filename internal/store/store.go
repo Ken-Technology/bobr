@@ -22,7 +22,10 @@ import (
 )
 
 // PG is the Postgres implementation of core.Store.
-type PG struct{ pool *pgxpool.Pool }
+type PG struct {
+	pool  *pgxpool.Pool
+	locks locks // TryLock's own connection (locks.go)
+}
 
 var _ core.Store = (*PG)(nil)
 
@@ -46,8 +49,11 @@ func Open(ctx context.Context, databaseURL string) (*PG, error) {
 	return &PG{pool: pool}, nil
 }
 
-// Close closes every connection.
-func (s *PG) Close() { s.pool.Close() }
+// Close closes every connection, TryLock's included.
+func (s *PG) Close() {
+	s.locks.close()
+	s.pool.Close()
+}
 
 // Pool returns the connection pool, for tests and for later store files.
 func (s *PG) Pool() *pgxpool.Pool { return s.pool }
