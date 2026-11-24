@@ -15,6 +15,14 @@ concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
+env:
+  # Tests reach bobr-test-pg over its Unix socket, which make test-db shares
+  # with the job through a host directory, instead of the published port. With
+  # several self-hosted runners on one host, each with its own rootless Docker
+  # daemon, a published port goes through user-space port forwarding that drops
+  # connections when several test jobs run at once.
+  BOBR_TEST_PG_SOCKET: '1'
+
 jobs:
   ci:
     name: ci

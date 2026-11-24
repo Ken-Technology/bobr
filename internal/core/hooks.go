@@ -86,11 +86,11 @@ type CachePlanner interface {
 
 // BudgetMark says how a budget acted on one attempt.
 type BudgetMark struct {
-	Action    string     // BudgetRerouted, BudgetOver or BudgetBlocked
+	Action    string     // BudgetRerouted, BudgetSwitched, BudgetOver or BudgetBlocked
 	Budget    string     // the budget's name
 	Bucket    string     // the bucket, such as "tenant=t1"; "" for a budget with no split
 	Used      float64    // the share of the limit used: 0.83 for 83%
-	Remaining float64    // USD left in the bucket
+	Remaining float64    // left in the bucket, in the budget's metric (dollars for usd)
 	ResetsAt  *time.Time // when the window resets; nil for a total window
 }
 
@@ -177,6 +177,8 @@ type AdmitInput struct {
 	Target                                        Target
 	Request                                       *Request // as it will be sent to this target; nil for a call that is not a chat
 	InputTokens, MaxTokens                        int      // as in RouteHints
+
+	HoldFor time.Duration // how long this attempt's money in flight may wait for its ledger row: 0 means 10 minutes, above 25 hours counts as 25 hours
 }
 
 // Admission is an admitter's answer for one attempt.

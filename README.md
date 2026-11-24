@@ -2,11 +2,11 @@
 
 bobr is an open-source, self-hosted control plane for AI calls, written in Go. Every AI call from your apps goes through one gateway. A registry says which model each named operation runs, with variants for A/B tests, and each model carries a route: ordered tiers of vendors with weights, limits and fallback rules. A ledger records one row per vendor attempt, so you can see what every call cost and why it went where it did. Changes to the registry are audited and can be reverted.
 
-**Status:** Pre-release: the first release is not tagged yet.
+**Status:** Early releases. [The latest release](https://github.com/Ken-Technology/bobr/releases/latest) has the image, the archives and `compose.yaml`; [Install from a release](#install-from-a-release) runs it.
 
 ## Run from source
 
-Until the first release is tagged, this is the way in. You need `git`, Docker with Compose v2 and `openssl`. From a checkout, `compose.yaml` builds the bobr image, the web app included, and runs it next to Postgres 17:
+You need `git`, Docker with Compose v2 and `openssl`. From a checkout, `compose.yaml` builds the bobr image, the web app included, and runs it next to Postgres 17:
 
 ```sh
 git clone https://github.com/Ken-Technology/bobr.git
@@ -40,24 +40,30 @@ With bobr running, these steps add a vendor, a model, a group of operations, an 
 alias bobr='docker compose exec -T bobr bobr'
 ```
 
-1. Add a vendor: its adapter (`openai` or `anthropic`) and its API base URL.
+The steps call the fake vendor, which answers like OpenAI and needs no vendor account. Start it next to bobr, on the compose network:
+
+```sh
+docker compose --profile fake up -d
+```
+
+1. Add a vendor: its adapter (`openai` or `anthropic`) and its API base URL. Under compose the fake vendor's URL is `http://fakevendor:9901/v1`; with `bin/bobr serve` on your machine it is `http://127.0.0.1:9901/v1` (see Vendor URLs below). A real vendor takes its own URL, such as `https://api.openai.com/v1`.
 
    ```sh
-   bobr vendor add openai --adapter openai --base-url https://api.openai.com/v1
+   bobr vendor add fake --adapter openai --base-url http://fakevendor:9901/v1
    ```
 
-2. Store the vendor's key, here from the variable `VENDOR_KEY`. `--value -` reads it from standard input, so it stays out of your shell history and the process list:
+2. Store the vendor's key; the fake vendor's is `sk-fake-a`. `--value -` reads it from standard input:
 
    ```sh
-   printf '%s' "$VENDOR_KEY" | bobr vendor key set openai --value -
+   printf sk-fake-a | bobr vendor key set fake --value -
    ```
 
-   or `bobr vendor key set openai --value - < vendor-key.txt`.
+   Pipe a real key in from a variable or a file, so it stays out of your shell history and the process list: `printf '%s' "$VENDOR_KEY" | bobr vendor key set <vendor> --value -`, or `bobr vendor key set <vendor> --value - < vendor-key.txt`.
 
-3. Add a model with one route tier, the vendor and the vendor's name for the model, and its prices in USD per million input and output tokens:
+3. Add a model with one route tier, the vendor and the vendor's name for the model (the fake vendor takes any name), and its prices in USD per million input and output tokens:
 
    ```sh
-   bobr model add chat-small --tier 'openai=<vendor model>' --price-input 0.5 --price-output 1.5
+   bobr model add chat-small --tier 'fake=m-1' --price-input 0.5 --price-output 1.5
    ```
 
 4. Add a group that runs the model:
@@ -96,7 +102,7 @@ The operation picks the model, not the request: `support.reply` runs the model i
 To point an OpenAI client at bobr, give it the base URL `http://127.0.0.1:8080/v1` and the call key as its API key.
 Set `X-Bobr-Operation` as a default header, or send it with each request when the operations differ.
 
-**Vendor URLs.** A vendor's base URL must be reachable from inside the bobr container, where `127.0.0.1` is the container itself, not your machine. To try bobr with no vendor account, run the fake vendor ([docs/fake-vendor.md](docs/fake-vendor.md)) next to a bobr run from source: `make build`, then `bin/fakevendor -key sk-fake-a`, and `bin/bobr serve` and `bin/bobr init` as under [The binary](#the-binary). Then run the steps above with `bin/bobr` in place of the alias, `--base-url http://127.0.0.1:9901/v1`, the key `sk-fake-a`, any vendor model name, such as `m-1`, and bobr's own port in the `curl` line.
+**Vendor URLs.** A vendor's base URL must be reachable from inside the bobr container, where `127.0.0.1` is the container itself, not your machine: that is why the fake vendor ([docs/fake-vendor.md](docs/fake-vendor.md)) runs on the compose network, at `http://fakevendor:9901/v1`. `docker compose stop fakevendor` stops it. With bobr outside Docker (`bin/bobr serve` and `bin/bobr init`, as under [The binary](#the-binary)), run `bin/fakevendor -key sk-fake-a` next to it, from `make build` or a release archive. Then run the steps above with `bin/bobr` in place of the alias, `--base-url http://127.0.0.1:9901/v1`, and bobr's own port in the `curl` line.
 
 **Azure OpenAI.** Use its v1 endpoint, because bobr refuses a base URL with a query string, so the `?api-version=` endpoints cannot be used. The vendor model in `--tier` is your deployment name.
 
@@ -106,7 +112,7 @@ bobr vendor add azure --adapter openai --base-url https://<resource>.openai.azur
 
 ## Install from a release
 
-Once a release is tagged, you can skip the checkout. You need Docker with Compose v2 and `openssl`. Each release has a `compose.yaml` that runs bobr and Postgres 17, with the bobr image pinned by digest:
+You can skip the checkout. You need Docker with Compose v2 and `openssl`. Each release has a `compose.yaml` that runs bobr and Postgres 17, with the bobr image pinned by digest:
 
 ```sh
 mkdir bobr && cd bobr
@@ -142,6 +148,9 @@ Optional lines, each empty or absent by default:
 | `BOBR_OUTBOUND_PRIVATE` | `allow` (default) or `deny`: whether vendor and webhook URLs may reach loopback and private addresses. |
 | `BOBR_BODY_BUDGET` | The request bodies one process holds at once, such as `512MiB` (the default) or `2GiB`. |
 | `BOBR_LOG_LEVEL` | `debug`, `info` (default), `warn` or `error`. |
+| `BOBR_CATALOG_DIR` | The folder, an absolute path inside the bobr container, that a `file` catalog source reads ([docs/catalog-file.md](docs/catalog-file.md)). Unset means no file source runs. |
+| `BOBR_CATALOG_OFFLINE` | `true` fetches no public model catalog; the catalog built into bobr still loads. Default `false`. |
+| `BOBR_CATALOG_ADMIN_PROJECT` | The project whose `catalog_source` objects set the catalog sources every project shares. Unset means the oldest project. |
 
 After you change `.env`, run `docker compose up -d` again.
 
@@ -212,6 +221,8 @@ BOBR_LISTEN=127.0.0.1:8080 bin/bobr serve
 Then, in another shell, `bin/bobr init --project demo` saves the admin key in your home folder for the next `bin/bobr` commands.
 
 Each archive holds `LICENSE` and `THIRD_PARTY_NOTICES`, the licenses of the code the binary bundles; the image holds both in `/usr/share/doc/bobr/`.
+
+Each archive also holds `fakevendor`, the fake vendor of [First call](#first-call), and the image holds it in `/usr/local/bin/fakevendor`, which the compose profile `fake` runs.
 
 ## License
 

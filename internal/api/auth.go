@@ -79,6 +79,7 @@ func (a *API) authenticate(w http.ResponseWriter, r *http.Request, f ErrorFormat
 		key = strings.TrimSpace(r.Header.Get("x-api-key"))
 	}
 	if key == "" {
+		msg := "missing API key"
 		// The web app's session, on admin routes only, and never for a request that sent Authorization.
 		if r.Header.Get("Authorization") == "" && strings.HasPrefix(r.URL.Path, "/admin/") {
 			p, ok, err := a.fromSession(r)
@@ -89,8 +90,11 @@ func (a *API) authenticate(w http.ResponseWriter, r *http.Request, f ErrorFormat
 			if ok {
 				return p, true
 			}
+			if a.p.OIDC != nil {
+				msg = "sign in or send an API key"
+			}
 		}
-		writeError(w, f, http.StatusUnauthorized, "unauthorized", "missing API key")
+		writeError(w, f, http.StatusUnauthorized, "unauthorized", msg)
 		return core.Principal{}, false
 	}
 	hash := hashKey(key)

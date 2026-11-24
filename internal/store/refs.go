@@ -58,6 +58,7 @@ var refRules = []refRule{
 	// evals: a suite names rubrics and judges that exist
 
 	// budgets: a budget names what exists
+	budgetRefsRule,
 
 	// observability: an alert names channels that exist
 	channelRule,
@@ -104,6 +105,8 @@ type refRegistry struct {
 	overrides map[string]*core.OverrideSpec
 	defaults  core.Settings
 	settings  bool // the settings object exists and decodes
+
+	budgets map[string]*core.BudgetSpec // budgets: decoded here once for budgetRefsRule
 }
 
 // decoding holds, while refProblems runs, the registry it decoded for its objects, by the address of their map.
@@ -117,7 +120,7 @@ func registryOf(objs map[objKey]json.RawMessage) *refRegistry {
 	return decodeRegistry(objs)
 }
 
-// decodeRegistry decodes the objects of the foundation's kinds; one that does not decode is left out.
+// decodeRegistry decodes the objects of the foundation's kinds and budgets; one that does not decode is left out.
 func decodeRegistry(objs map[objKey]json.RawMessage) *refRegistry {
 	r := &refRegistry{objs: objs, models: map[string]*core.ModelSpec{}, groups: map[string]*core.GroupSpec{},
 		ops: map[string]*core.OperationSpec{}, overrides: map[string]*core.OverrideSpec{}}
@@ -137,6 +140,11 @@ func decodeRegistry(objs map[objKey]json.RawMessage) *refRegistry {
 			r.overrides[k.Name] = v
 		case *core.SettingsSpec:
 			r.defaults, r.settings = v.Defaults, true
+		case *core.BudgetSpec:
+			if r.budgets == nil {
+				r.budgets = map[string]*core.BudgetSpec{}
+			}
+			r.budgets[k.Name] = v
 		}
 	}
 	return r
