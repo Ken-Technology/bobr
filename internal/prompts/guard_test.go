@@ -1,0 +1,446 @@
+// Copyright 2026 The bobr Authors
+// SPDX-License-Identifier: Apache-2.0
+
+package prompts
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"log/slog"
+	"reflect"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/Ken-Technology/bobr/internal/core"
+	pgstore "github.com/Ken-Technology/bobr/internal/store"
+)
+
+// as is p written by a caller of role.
+func as(role core.Role4Key, p core.PutObject) core.PutObject {
+	p.ActorRole = role
+	return p
+}
+
+// guardedStore is Wrap(st) with checks, logging nowhere.
+func guardedStore(st core.Store, checks ...Check) core.Store {
+	return Wrap(st, slog.New(slog.DiscardHandler), checks...)
+}
+
+// lastChange is project demo's newest change id.
+func lastChange(t *testing.T, st *pgstore.PG) int64 {
+	t.Helper()
+	id, err := st.LastChangeID(context.Background(), "demo")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return id
+}
+
+// wantRefused fails unless err wraps kind and its text is want.
+func wantRefused(t *testing.T, err, kind error, want string) {
+	t.Helper()
+	if !errors.Is(err, kind) || err.Error() != want {
+		t.Fatalf("err = %v, want %v %q", err, kind, want)
+	}
+}
+
+// put writes one object through st and returns its error.
+func put(st core.Store, p core.PutObject) error {
+	_, _, err := st.Put(context.Background(), p)
+	return err
+}
+
+func TestGuardLabelNamesVersion(t *testing.T) {
+	st := demoStore(t)
+	w := guardedStore(st)
+	write(t, w, as(core.RoleAdmin, text("a", "A1")), as(core.RoleAdmin, text("a", "A2")))
+	last := lastChange(t, st)
+
+	err := put(w, as(core.RoleChange, labels("a", `{"production":9}`)))
+	wantRefused(t, err, core.ErrInvalid, "prompt a has no version 9, so label production cannot name it")
+
+	// Version 3 is a delete, so no label may name it.
+	write(t, w, as(core.RoleAdmin, del(core.KindPrompt, "a")), as(core.RoleAdmin, text("a", "A4")))
+	if err := put(w, as(core.RoleAdmin, labels("a", `{"production":3}`))); err == nil {
+		t.Fatal("a label on a deleted version passed")
+	}
+	wantRefused(t, put(w, as(core.RoleChange, labels("a", `{"production":3}`))), core.ErrInvalid,
+		"prompt a has no version 3, so label production cannot name it")
+	wantRefused(t, put(w, as(core.RoleChange, labels("x", `{"production":1}`))), core.ErrInvalid,
+		"labels of prompt x, which does not exist")
+	if got := lastChange(t, st); got != last+2 {
+		t.Fatalf("last change %d, want %d: a refused write wrote", got, last+2)
+	}
+
+	write(t, w, as(core.RoleChange, labels("a", `{"production":2}`)))
+	if got := lastChange(t, st); got != last+3 {
+		t.Fatalf("last change %d, want %d", got, last+3)
+	}
+}
+
+func TestGuardBindingVersion(t *testing.T) {
+	st := demoStore(t)
+	w := guardedStore(st)
+	write(t, w, as(core.RoleAdmin, text("a", "A1")), as(core.RoleAdmin, text("a", "A2")))
+	defaults := func(ref string) core.PutObject {
+		return as(core.RoleAdmin, putObj(core.KindSettings, "project", `{"defaults":{"prompt":`+ref+`}}`))
+	}
+
+	wantRefused(t, put(w, defaults(`{"name":"a","version":9}`)), core.ErrInvalid,
+		"settings project binds prompt a@v9, and a has no version 9")
+	wantRefused(t, put(w, defaults(`{"name":"a"}`)), core.ErrInvalid,
+		"settings project binds prompt a with no label, which means production, and a has no label production")
+	write(t, w, defaults(`{"name":"a","version":2}`))
+
+	write(t, w, as(core.RoleAdmin, labels("a", `{"production":1}`)), defaults(`{"name":"a"}`))
+	write(t, w, defaults(`{"name":"a","label":"latest"}`))
+}
+
+func TestGuardDeletePrompt(t *testing.T) {
+	ctx := context.Background()
+	st := demoStore(t)
+	w := guardedStore(st)
+	write(t, w, as(core.RoleAdmin, text("a", "A1")), as(core.RoleAdmin, labels("a", `{"production":1,"staging":1}`)))
+
+	wantRefused(t, put(w, as(core.RoleAdmin, del(core.KindPrompt, "a"))), core.ErrConflict,
+		"prompt a still has labels production, staging; remove them first")
+	if _, _, err := w.PutMany(ctx, []core.PutObject{
+		as(core.RoleChange, del(core.KindPromptLabels, "a")), as(core.RoleChange, del(core.KindPrompt, "a")),
+	}); err != nil {
+		t.Fatalf("delete the labels and the prompt: %v", err)
+	}
+
+	// An include is a use too: b is written past the guard, which refuses includes until they are built.
+	write(t, w, as(core.RoleAdmin, text("a", "A3")))
+	write(t, st, text("b", "Start {{> a}}"))
+	wantRefused(t, put(w, as(core.RoleAdmin, del(core.KindPrompt, "a"))), core.ErrConflict,
+		"prompt a is still used by b v1 (an include)")
+	// Deleting b first frees a.
+	write(t, w, as(core.RoleAdmin, del(core.KindPrompt, "b")), as(core.RoleAdmin, del(core.KindPrompt, "a")))
+}
+
+func TestGuardRemoveLabel(t *testing.T) {
+	st := demoStore(t)
+	w := guardedStore(st)
+	admin := func(p core.PutObject) core.PutObject { return as(core.RoleAdmin, p) }
+	write(t, w, admin(text("a", "A1")), admin(text("a", "A2")), admin(labels("a", `{"production":1,"staging":2,"qa":1}`)),
+		admin(putObj(core.KindSettings, "project", `{"defaults":{"prompt":{"name":"a"}}}`)))
+
+	wantRefused(t, put(w, as(core.RoleChange, labels("a", `{"staging":2,"qa":1}`))), core.ErrConflict,
+		"label production of a is still used by settings project, which binds it with no label")
+	wantRefused(t, put(w, as(core.RoleChange, del(core.KindPromptLabels, "a"))), core.ErrConflict,
+		"label production of a is still used by settings project, which binds it with no label")
+
+	write(t, st, text("c", "Tone: {{> a@staging}}"))
+	wantRefused(t, put(w, as(core.RoleChange, labels("a", `{"production":1,"qa":1}`))), core.ErrConflict,
+		"label staging of a is still used by c v1 (an include)")
+
+	// A label nothing uses goes.
+	write(t, w, as(core.RoleChange, labels("a", `{"production":1,"staging":2}`)))
+
+	// A binding that names the label is the store's reference rule, which answers first.
+	write(t, w, admin(putObj(core.KindGroup, "support", `{}`)),
+		admin(putObj(core.KindOperation, "support.reply", `{"group":"support","type":"chat","settings":{"prompt":{"name":"a","label":"staging"}}}`)))
+	err := put(w, as(core.RoleChange, labels("a", `{"production":1}`)))
+	if !errors.Is(err, core.ErrInvalid) || !strings.Contains(err.Error(), "operation support.reply binds prompt a@staging, and a has no label staging") {
+		t.Fatalf("remove a bound label: %v", err)
+	}
+}
+
+func TestGuardRefusesIncludes(t *testing.T) {
+	st := demoStore(t)
+	w := guardedStore(st)
+	write(t, w, as(core.RoleAdmin, text("a", "A1")))
+	wantRefused(t, put(w, as(core.RoleAdmin, text("p", "Start {{> a}}"))), core.ErrInvalid, "includes are not built yet")
+	wantRefused(t, put(w, as(core.RoleChange, putObj(core.KindPrompt, "q",
+		`{"type":"chat","messages":[{"role":"system","content":"{{> a@v1}}"}]}`))), core.ErrInvalid, "includes are not built yet")
+}
+
+// testChecks are the checks pass, always OK, and notThree, which fails a move to version 3 (advisory when
+// *advisory is true). Each records the inputs it saw.
+func testChecks(seen *[]MoveInput, advisory *bool) []Check {
+	pass := func(_ context.Context, in MoveInput) core.CheckResult {
+		*seen = append(*seen, in)
+		return core.CheckResult{Name: "pass", OK: true}
+	}
+	notThree := func(_ context.Context, in MoveInput) core.CheckResult {
+		if in.To == 3 {
+			return core.CheckResult{Name: "notThree", Message: "v3 is not allowed", Advisory: *advisory}
+		}
+		return core.CheckResult{Name: "notThree", OK: true}
+	}
+	return []Check{pass, notThree}
+}
+
+func TestGuardChecksProtectedMove(t *testing.T) {
+	ctx := context.Background()
+	st := demoStore(t)
+	var seen []MoveInput
+	advisory := false
+	w := guardedStore(st, testChecks(&seen, &advisory)...)
+	admin := func(p core.PutObject) core.PutObject { return as(core.RoleAdmin, p) }
+	write(t, w, admin(text("a", "A1 {{x}}")), admin(text("a", "A2 {{x}}")), admin(text("a", "A3")), admin(labels("a", `{"production":1}`)))
+	if len(seen) != 0 {
+		t.Fatalf("an admin write ran the checks: %+v", seen)
+	}
+
+	write(t, w, as(core.RoleChange, labels("a", `{"production":2}`)))
+	if len(seen) != 1 {
+		t.Fatalf("the checks saw %d moves, want 1", len(seen))
+	}
+	in := seen[0]
+	if in.Project != "demo" || in.Name != "a" || in.Label != "production" || in.From != 1 || in.To != 2 ||
+		in.Operations == nil || len(in.Operations) != 0 {
+		t.Fatalf("the checks saw %+v", in)
+	}
+	spec, rp, err := in.Read(ctx, "a", 2)
+	if err != nil || spec.Text != "A2 {{x}}" || rp == nil || rp.Name != "a" || rp.Version != 2 || rp.Text != "A2 {{x}}" ||
+		!reflect.DeepEqual(rp.Variables, []core.PromptVariable{{Name: "x"}}) {
+		t.Fatalf("Read(a, 2) = %+v, %+v, %v", spec, rp, err)
+	}
+	if _, _, err := in.Read(ctx, "a", 9); !errors.Is(err, core.ErrNotFound) {
+		t.Fatalf("Read(a, 9) = %v", err)
+	}
+
+	err = put(w, as(core.RoleChange, labels("a", `{"production":3}`)))
+	var ce *core.CheckError
+	if !errors.As(err, &ce) || !errors.Is(err, core.ErrCheckFailed) {
+		t.Fatalf("move to 3: %v", err)
+	}
+	want := []core.CheckResult{{Name: "pass", OK: true}, {Name: "notThree", Message: "v3 is not allowed"}}
+	if !reflect.DeepEqual(ce.Checks, want) || err.Error() != "checks failed: notThree: v3 is not allowed" {
+		t.Fatalf("checks = %+v (%v)", ce.Checks, err)
+	}
+
+	// A failed advisory result refuses nothing.
+	advisory = true
+	write(t, w, as(core.RoleChange, labels("a", `{"production":3}`)))
+	advisory = false
+	write(t, w, admin(labels("a", `{"production":2}`)))
+
+	// The operations whose calls the move changes.
+	write(t, w, admin(putObj(core.KindGroup, "support", `{}`)),
+		admin(putObj(core.KindOperation, "support.reply", `{"group":"support","type":"chat","settings":{"prompt":{"name":"a"}}}`)))
+	seen = nil
+	write(t, w, as(core.RoleChange, labels("a", `{"production":1}`)))
+	if len(seen) != 1 || !slices.Equal(seen[0].Operations, []string{"support.reply"}) {
+		t.Fatalf("the checks saw %+v", seen)
+	}
+
+	// An admin, a revert and an unprotected label skip the checks.
+	seen = nil
+	write(t, w, admin(labels("a", `{"production":3}`)), admin(labels("a", `{"production":1}`)))
+	revert := as(core.RoleChange, labels("a", `{"production":3}`))
+	id := lastChange(t, st)
+	revert.RevertOf = &id
+	write(t, w, revert, admin(labels("a", `{"production":1}`)))
+	write(t, w, as(core.RoleChange, labels("a", `{"production":1,"staging":3}`)))
+	if len(seen) != 0 {
+		t.Fatalf("the checks ran: %+v", seen)
+	}
+
+	// A new label is a move from 0.
+	write(t, w, admin(text("b", "B1")))
+	write(t, w, as(core.RoleChange, labels("b", `{"production":1}`)))
+	if len(seen) != 1 || seen[0].Name != "b" || seen[0].From != 0 || seen[0].To != 1 {
+		t.Fatalf("the checks saw %+v", seen)
+	}
+
+	// The project's protected labels decide.
+	write(t, w, admin(putObj(core.KindSettings, "project", `{"prompts":{"protected_labels":["staging"]}}`)),
+		admin(labels("a", `{"production":1,"staging":1}`)))
+	err = put(w, as(core.RoleChange, labels("a", `{"production":1,"staging":3}`)))
+	if !errors.As(err, &ce) {
+		t.Fatalf("move staging to 3 with staging protected: %v", err)
+	}
+	write(t, w, as(core.RoleChange, labels("a", `{"production":3,"staging":1}`)))
+}
+
+func TestGuardPinsVersions(t *testing.T) {
+	ctx := context.Background()
+	st := demoStore(t)
+	raced := false
+	racer := func(ctx context.Context, in MoveInput) core.CheckResult {
+		if !raced {
+			raced = true
+			if _, _, err := st.Put(ctx, labels("a", `{"production":1,"staging":1}`)); err != nil {
+				t.Errorf("the write in between: %v", err)
+			}
+		}
+		return core.CheckResult{Name: "racer", OK: true}
+	}
+	w := guardedStore(st, racer)
+	write(t, w, as(core.RoleAdmin, text("a", "A1")), as(core.RoleAdmin, text("a", "A2")), as(core.RoleAdmin, labels("a", `{"production":1}`)))
+
+	err := put(w, as(core.RoleChange, labels("a", `{"production":2}`)))
+	if !raced || !errors.Is(err, core.ErrVersionConflict) {
+		t.Fatalf("raced %v, err %v", raced, err)
+	}
+	obj, err := st.GetObject(ctx, "demo", core.KindPromptLabels, "a")
+	if err != nil || obj.Version != 2 || !sameSpec(obj.Spec, `{"labels":{"production":1,"staging":1}}`) {
+		t.Fatalf("labels a = %+v, %v", obj, err)
+	}
+
+	// The batch the guard returns: an ExpectedVersion is kept as it is, every other put is pinned.
+	g := w.(*store)
+	two := int64(2)
+	kept := as(core.RoleChange, labels("a", `{"production":2,"staging":1}`))
+	kept.ExpectedVersion = &two
+	got, err := g.guard(ctx, []core.PutObject{kept, as(core.RoleChange, text("a", "A3")), as(core.RoleChange, text("a2", "new")),
+		as(core.RoleChange, putObj(core.KindVendor, "fake-a", `{"adapter":"openai","base_url":"http://127.0.0.1:9/v1"}`))})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if pins := expected(got); !slices.Equal(pins, []int64{2, 2, 0, 0}) {
+		t.Fatalf("expected versions %v", pins)
+	}
+	if got[0].ExpectedVersion != &two || got[1].Spec == nil || got[1].DryRun {
+		t.Fatalf("the returned batch = %+v", got)
+	}
+	// An unchanged put is pinned to its version too.
+	write(t, st, putObj(core.KindVendor, "fake-a", `{"adapter":"openai","base_url":"http://127.0.0.1:9/v1"}`))
+	if got, err = g.guard(ctx, []core.PutObject{as(core.RoleChange, text("a", "A2")),
+		as(core.RoleChange, putObj(core.KindVendor, "fake-a", `{"adapter":"openai","base_url":"http://127.0.0.1:9/v1"}`))}); err != nil ||
+		!slices.Equal(expected(got), []int64{2, 1}) {
+		t.Fatalf("unchanged puts: %v %v", expected(got), err)
+	}
+
+	// A re-create after a delete expects 0, as the store's version check wants for an object that is not live.
+	write(t, w, as(core.RoleChange, text("z", "Z1")), as(core.RoleChange, del(core.KindPrompt, "z")))
+	if got, err = g.guard(ctx, []core.PutObject{as(core.RoleChange, text("z", "Z3"))}); err != nil || !slices.Equal(expected(got), []int64{0}) {
+		t.Fatalf("re-create: %v %v", expected(got), err)
+	}
+	write(t, w, as(core.RoleChange, text("z", "Z3")))
+	if obj, err := st.GetObject(ctx, "demo", core.KindPrompt, "z"); err != nil || obj.Version != 3 {
+		t.Fatalf("z = %+v, %v", obj, err)
+	}
+}
+
+// expected is each put's ExpectedVersion; -1 for none.
+func expected(puts []core.PutObject) []int64 {
+	out := make([]int64, len(puts))
+	for i, p := range puts {
+		out[i] = -1
+		if p.ExpectedVersion != nil {
+			out[i] = *p.ExpectedVersion
+		}
+	}
+	return out
+}
+
+func sameSpec(got json.RawMessage, want string) bool {
+	var a, b any
+	return json.Unmarshal(got, &a) == nil && json.Unmarshal([]byte(want), &b) == nil && reflect.DeepEqual(a, b)
+}
+
+func TestGuardDryRun(t *testing.T) {
+	ctx := context.Background()
+	st := demoStore(t)
+	w := guardedStore(st)
+	write(t, w, as(core.RoleAdmin, text("a", "A1")))
+	last := lastChange(t, st)
+	dry := func(p core.PutObject) core.PutObject {
+		p.DryRun = true
+		return as(core.RoleChange, p)
+	}
+
+	// The batch writes v2 and points production at it: the rules see the state after the whole batch.
+	objs, changes, err := w.PutMany(ctx, []core.PutObject{dry(labels("a", `{"production":2}`)), dry(text("a", "A2"))})
+	if err != nil || len(objs) != 2 || len(changes) != 2 {
+		t.Fatalf("dry run: %+v %+v %v", objs, changes, err)
+	}
+	if objs[0].Kind != core.KindPromptLabels || objs[0].Version != 1 || objs[1].Kind != core.KindPrompt || objs[1].Version != 2 ||
+		changes[0].ID != 0 || changes[1].ID != 0 || changes[1].Version != 2 || !sameSpec(changes[0].After, `{"labels":{"production":2}}`) {
+		t.Fatalf("dry run: %+v %+v", objs, changes)
+	}
+	if got := lastChange(t, st); got != last {
+		t.Fatal("the dry run wrote")
+	}
+	if _, err := st.GetObject(ctx, "demo", core.KindPromptLabels, "a"); !errors.Is(err, core.ErrNotFound) {
+		t.Fatalf("labels a after the dry run: %v", err)
+	}
+
+	_, _, err = w.PutMany(ctx, []core.PutObject{dry(labels("a", `{"production":2}`))})
+	wantRefused(t, err, core.ErrInvalid, "prompt a has no version 2, so label production cannot name it")
+	_, _, err = w.Put(ctx, dry(labels("a", `{"production":9}`)))
+	wantRefused(t, err, core.ErrInvalid, "prompt a has no version 9, so label production cannot name it")
+	if got := lastChange(t, st); got != last {
+		t.Fatal("a refused dry run wrote")
+	}
+}
+
+func TestGuardLockCalled(t *testing.T) {
+	st := demoStore(t)
+	w := guardedStore(st)
+	write(t, w, as(core.RoleAdmin, putObj(core.KindSettings, "project", `{"prompts":{"locked":["a"]}}`)))
+	// The locks stub answers false, so the change write passes until locks are built.
+	write(t, w, as(core.RoleChange, text("a", "A1")))
+	write(t, w, as(core.RoleAdmin, text("a", "A2")))
+}
+
+// outerStore is another store wrapper around the guard, as the wrappers of other workstreams are.
+type outerStore struct{ core.Store }
+
+func TestCheckMove(t *testing.T) {
+	ctx := context.Background()
+	st := demoStore(t)
+	var seen []MoveInput
+	advisory := false
+	w := guardedStore(st, testChecks(&seen, &advisory)...)
+	write(t, w, as(core.RoleAdmin, text("a", "A1")), as(core.RoleAdmin, text("a", "A2")), as(core.RoleAdmin, text("a", "A3")),
+		as(core.RoleAdmin, labels("a", `{"production":1}`)), as(core.RoleAdmin, text("b", "B1")))
+	last := lastChange(t, st)
+	want := []core.CheckResult{{Name: "pass", OK: true}, {Name: "notThree", Message: "v3 is not allowed"}}
+
+	// The checks run whatever the caller's role would be: CheckMove refuses nothing for a failed check.
+	for _, s := range []core.Store{w, outerStore{w}} {
+		seen = nil
+		results, err := CheckMove(ctx, s, "demo", "a", "production", 3)
+		if err != nil || !reflect.DeepEqual(results, want) {
+			t.Fatalf("CheckMove(a, production, 3) = %+v, %v", results, err)
+		}
+		if len(seen) != 1 || seen[0].From != 1 || seen[0].To != 3 || seen[0].Label != "production" {
+			t.Fatalf("the checks saw %+v", seen)
+		}
+	}
+	// An unprotected label and a new label run them too.
+	if results, err := CheckMove(ctx, w, "demo", "a", "staging", 3); err != nil || !reflect.DeepEqual(results, want) {
+		t.Fatalf("CheckMove(a, staging, 3) = %+v, %v", results, err)
+	}
+	seen = nil
+	if results, err := CheckMove(ctx, outerStore{w}, "demo", "b", "production", 1); err != nil || len(results) != 2 || !results[1].OK ||
+		len(seen) != 1 || seen[0].From != 0 || seen[0].To != 1 {
+		t.Fatalf("CheckMove(b, production, 1) = %+v, %v; seen %+v", results, err, seen)
+	}
+	if got := lastChange(t, st); got != last {
+		t.Fatal("CheckMove wrote")
+	}
+
+	_, err := CheckMove(ctx, w, "demo", "a", "production", 9)
+	wantRefused(t, err, core.ErrInvalid, "prompt a has no version 9, so label production cannot name it")
+	if results, err := CheckMove(ctx, w, "demo", "a", "production", 1); err != nil || len(results) != 0 {
+		t.Fatalf("CheckMove to the version the label has = %+v, %v", results, err)
+	}
+	if got := lastChange(t, st); got != last {
+		t.Fatal("CheckMove wrote")
+	}
+}
+
+func TestIncludeTargets(t *testing.T) {
+	for _, c := range []struct {
+		spec core.PromptSpec
+		want []core.PromptRef
+	}{
+		{core.PromptSpec{Type: "text", Text: "No includes {{x}}"}, nil},
+		{core.PromptSpec{Type: "text", Text: "{{> a}} {{> b@staging}} {{> a}} {{> c@v2}} {{> a@latest}}"},
+			[]core.PromptRef{{Name: "a"}, {Name: "b", Label: "staging"}, {Name: "c", Version: 2}, {Name: "a", Label: "latest"}}},
+		{core.PromptSpec{Type: "chat", Messages: []core.PromptMessage{{Role: core.RoleSystem, Content: "{{> s}}"}, {Placeholder: "history"},
+			{Role: core.RoleUser, Content: "{{> u@v1}} {{> s}}"}}}, []core.PromptRef{{Name: "s"}, {Name: "u", Version: 1}}},
+	} {
+		if got := includeTargets(c.spec); !reflect.DeepEqual(got, c.want) {
+			t.Errorf("includeTargets(%+v) = %+v, want %+v", c.spec, got, c.want)
+		}
+	}
+}
