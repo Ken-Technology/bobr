@@ -112,6 +112,10 @@ func TestExperimentRefsOverHTTP(t *testing.T) {
 	}
 	resp, body = srv.Do(t, "DELETE", "/admin/v1/objects/operation/support.draft", "", core.HeaderReason, "test")
 	wantError(t, resp, body, http.StatusConflict, "conflict", "operation support.draft is still used by experiment draft-concise")
+	// Removing the control variant leaves the operation in place, so the rule answers 400, not 409.
+	resp, body = srv.Do(t, "PUT", "/admin/v1/objects/operation/support.draft", `{"spec":{"group":"support","type":"chat",`+
+		`"settings":{"model":"small-1"},"variants":[{"name":"concise","weight":100}]}}`, core.HeaderReason, "test")
+	wantError(t, resp, body, http.StatusBadRequest, "invalid", "experiment draft-concise names control default, which operation support.draft does not have")
 
 	resp, body = srv.Do(t, "PUT", "/admin/v1/objects/experiment/draft-concise", `{"spec":{"operation":"support.draft",`+
 		`"primary":{"metric":"cost_per_call"},"state":"concluded","started_at":"2026-11-02T09:00:00Z","ended_at":"2026-11-09T09:00:00Z",`+
