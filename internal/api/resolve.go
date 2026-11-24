@@ -18,7 +18,15 @@ func (a *API) resolve(w http.ResponseWriter, r *http.Request) {
 	project := principal(r).Project
 	in := core.ResolveInput{
 		Project: project, Operation: q.Get("operation"), RequestedModel: q.Get("model"), Type: core.OperationType(q.Get("type")),
-		Tenant: q.Get("tenant"), Entity: q.Get("entity"), UnitKey: q.Get("unit"),
+		Tenant: q.Get("tenant"), Entity: q.Get("entity"), UnitKey: q.Get("unit"), Variant: q.Get("variant"),
+	}
+	switch q.Get("fallback") {
+	case "", "false":
+	case "true":
+		in.Fallback = true
+	default:
+		writeError(w, FormatAdmin, http.StatusBadRequest, "invalid", "fallback must be true or false")
+		return
 	}
 	if in.Type != "" && !core.KnownType(in.Type) {
 		writeError(w, FormatAdmin, http.StatusBadRequest, "invalid",

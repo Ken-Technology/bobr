@@ -21,6 +21,7 @@ import (
 
 	"github.com/Ken-Technology/bobr/internal/core"
 	"github.com/Ken-Technology/bobr/internal/redact"
+	"github.com/Ken-Technology/bobr/internal/registry"
 	"github.com/Ken-Technology/bobr/internal/secretbox"
 )
 
@@ -58,6 +59,9 @@ type CallInput struct {
 	JobID       string // the batch job the call belongs to; "" for none
 	CallID      string // a UUID to use as the call id; "" makes a new one
 	AttemptBase int    // attempts already recorded under CallID; this call's rows number from AttemptBase+1
+
+	Variant  string         // X-Bobr-Variant, or the native body's variant: the variant to run; "" draws one
+	Override *core.Settings // the native body's settings, merged last; nil for none. Needs Run and a change key
 }
 
 // CallResult is what the inbound encoder answers with.
@@ -156,9 +160,14 @@ func (a *API) Call(ctx context.Context, in CallInput) *CallResult {
 	// 1. Resolve, which also picks the variant and builds the effective route.
 	snap, err := a.p.Registry.Snapshot(project)
 	if err == nil {
-		res.Resolved, err = a.p.Resolver.Resolve(ctx, snap, core.ResolveInput{
+		rctx := ctx
+		if in.Run != "" {
+			rctx = registry.WithoutRegistering(ctx) // a tagged call is an experiment: it registers nothing
+		}
+		res.Resolved, err = a.p.Resolver.Resolve(rctx, snap, core.ResolveInput{
 			Project: project, Operation: in.Operation, RequestedModel: in.Model, Type: in.Type,
 			Tenant: in.Tenant, Entity: in.Entity, UnitKey: in.Unit, Lane: in.Lane,
+			Variant: in.Variant, Override: in.Override,
 		})
 	}
 	if err != nil {
@@ -526,6 +535,7 @@ func checkCallInput(in *CallInput) error {
 		{core.HeaderOperation, &in.Operation}, {core.HeaderTenant, &in.Tenant}, {core.HeaderEntity, &in.Entity},
 		{core.HeaderUnit, &in.Unit}, {core.HeaderSession, &in.Session}, {"model", &in.Model},
 		{core.HeaderRun, &in.Run}, {core.HeaderPrompt, &in.Prompt}, {"job id", &in.JobID},
+		{core.HeaderVariant, &in.Variant},
 	} {
 		if !plainText(*f.value, maxCallField) {
 			*f.value = ""
@@ -570,7 +580,7 @@ func (a *API) baseRow(res *CallResult, in CallInput) core.CallRow {
 		Tenant: in.Tenant, Entity: in.Entity, UnitKey: in.Unit, Trusted: true, Source: cmp.Or(in.Source, core.SourceGateway),
 		Run: in.Run, Lane: cmp.Or(in.Lane, core.LaneSync), JobID: in.JobID, Payer: core.PayerOperator,
 		TraceID: res.Trace.TraceID, ParentSpanID: res.Trace.ParentID, SessionID: in.Session, Caller: in.Principal.Name,
-		Dimensions: in.Dimensions,
+		Dimensions: in.Dimensions, VariantForced: in.Variant != "",
 	}
 	if in.AttemptBase > 0 {
 		row.ID = core.NewID() // an earlier run wrote the row whose id is the call id
@@ -677,7 +687,7 @@ func callInputFrom(r *http.Request) CallInput {
 	return CallInput{
 		Principal: principal(r), Operation: h(core.HeaderOperation), Tenant: h(core.HeaderTenant),
 		Entity: h(core.HeaderEntity), Unit: h(core.HeaderUnit), Session: h(core.HeaderSession), Hop: max(0, hop),
-		Run: h(core.HeaderRun), Prompt: h(core.HeaderPrompt),
+		Run: h(core.HeaderRun), Prompt: h(core.HeaderPrompt), Variant: h(core.HeaderVariant),
 		CacheControl: core.ParseCacheControl(h(core.HeaderCacheControl)),
 		Trace:        core.ParseTraceParent(h(core.HeaderTraceParent), h(core.HeaderTraceState)),
 	}

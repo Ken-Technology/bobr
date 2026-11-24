@@ -19,23 +19,57 @@ import (
 
 // nativeCallRequest is the body of POST /v1/calls (NativeCallRequest in api/openapi.yaml).
 type nativeCallRequest struct {
-	Operation  string        `json:"operation"`
-	Model      string        `json:"model,omitempty"`
-	Request    *core.Request `json:"request"`
-	Tenant     string        `json:"tenant,omitempty"`
-	Entity     string        `json:"entity,omitempty"`
-	Unit       string        `json:"unit,omitempty"`
-	DeadlineMS int64         `json:"deadline_ms,omitempty"`
+	Operation  string         `json:"operation"`
+	Model      string         `json:"model,omitempty"`
+	Request    *core.Request  `json:"request"`
+	Tenant     string         `json:"tenant,omitempty"`
+	Entity     string         `json:"entity,omitempty"`
+	Unit       string         `json:"unit,omitempty"`
+	DeadlineMS int64          `json:"deadline_ms,omitempty"`
+	Variant    string         `json:"variant,omitempty"`
+	Run        string         `json:"run,omitempty"`
+	Settings   *core.Settings `json:"settings,omitempty"`
 }
 
 // nativeCallResponse is the 200 body of POST /v1/calls (NativeCallResponse in api/openapi.yaml).
 type nativeCallResponse struct {
-	CallID   string         `json:"call_id"`
-	Response *core.Response `json:"response"`
-	Vendor   string         `json:"vendor"`
-	Model    string         `json:"model"`
-	Variant  string         `json:"variant"`
-	CostUSD  float64        `json:"cost_usd"`
+	CallID   string          `json:"call_id"`
+	Response *core.Response  `json:"response"`
+	Vendor   string          `json:"vendor"`
+	Model    string          `json:"model"`
+	Variant  string          `json:"variant"`
+	CostUSD  float64         `json:"cost_usd"`
+	Attempts []nativeAttempt `json:"attempts"`
+}
+
+// nativeAttempt is one row of the call, as the native answer lists it (NativeAttempt in api/openapi.yaml).
+type nativeAttempt struct {
+	Attempt     int             `json:"attempt"`
+	Vendor      string          `json:"vendor"`
+	VendorModel string          `json:"vendor_model"`
+	Tier        int             `json:"tier"`
+	Status      string          `json:"status"`
+	ErrorKind   core.ErrorKind  `json:"error_kind,omitempty"`
+	HTTPStatus  int             `json:"http_status,omitempty"`
+	LatencyMS   int64           `json:"latency_ms"`
+	Usage       core.Usage      `json:"usage"` // the row's usage without raw
+	CostUSD     float64         `json:"cost_usd"`
+	CostSource  core.CostSource `json:"cost_source"`
+	FellBack    bool            `json:"fell_back"`
+	SchemaMode  string          `json:"schema_mode,omitempty"`
+}
+
+// nativeAttempts lists the rows of a call, in order, each usage without the vendor's raw object.
+func nativeAttempts(rows []core.CallRow) []nativeAttempt {
+	out := make([]nativeAttempt, 0, len(rows))
+	for _, r := range rows {
+		u := r.Usage
+		u.Raw = nil
+		out = append(out, nativeAttempt{Attempt: r.Attempt, Vendor: r.Vendor, VendorModel: r.VendorModel, Tier: r.Tier,
+			Status: r.Status, ErrorKind: r.ErrorKind, HTTPStatus: r.HTTPStatus, LatencyMS: r.LatencyMS, Usage: u,
+			CostUSD: r.CostUSD, CostSource: r.CostSource, FellBack: r.FellBack, SchemaMode: r.SchemaMode})
+	}
+	return out
 }
 
 // maxNativeDeadlineMS is the largest deadline_ms the route takes (api/openapi.yaml: maximum 600000).
@@ -67,6 +101,30 @@ func (a *API) nativeCall(w http.ResponseWriter, r *http.Request) {
 	in.Tenant = cmp.Or(strings.TrimSpace(body.Tenant), in.Tenant)
 	in.Entity = cmp.Or(strings.TrimSpace(body.Entity), in.Entity)
 	in.Unit = cmp.Or(strings.TrimSpace(body.Unit), in.Unit)
+	bv, br := strings.TrimSpace(body.Variant), strings.TrimSpace(body.Run)
+	bad := func(status int, code, msg string) { a.refuse(w, FormatAdmin, in, status, code, msg) }
+	switch {
+	case bv != "" && in.Variant != "" && bv != in.Variant:
+		bad(http.StatusBadRequest, "invalid", "variant is set in the body and in X-Bobr-Variant with different values")
+		return
+	case br != "" && in.Run != "" && br != in.Run:
+		bad(http.StatusBadRequest, "invalid", "run is set in the body and in X-Bobr-Run with different values")
+		return
+	}
+	in.Variant, in.Run = cmp.Or(bv, in.Variant), cmp.Or(br, in.Run)
+	if body.Settings != nil {
+		// Settings change what a call sends without a registry write: only inside a named run, from a key
+		// that could make the registry write itself.
+		switch {
+		case in.Run == "":
+			bad(http.StatusBadRequest, "invalid", "settings need a run tag")
+			return
+		case !RoleAtLeast(in.Principal.Role, core.RoleChange):
+			bad(http.StatusForbidden, "forbidden", "settings need a key with role change or admin")
+			return
+		}
+		in.Override = body.Settings
+	}
 	if msg := nativeRefusal(in.Operation, &body); msg != "" {
 		a.refuse(w, FormatAdmin, in, http.StatusBadRequest, "invalid", msg)
 		return
@@ -95,6 +153,7 @@ func (a *API) nativeCall(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, nativeCallResponse{
 		CallID: res.CallID, Response: &out, Vendor: res.Vendor,
 		Model: res.Resolved.ModelName, Variant: res.Resolved.Variant, CostUSD: res.CostUSD,
+		Attempts: nativeAttempts(res.Rows),
 	})
 }
 

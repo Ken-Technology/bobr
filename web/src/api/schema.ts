@@ -1785,6 +1785,16 @@ export interface components {
              * @description At most 10 minutes. 0 or absent means 10 minutes.
              */
             deadline_ms?: number;
+            /** @description As `X-Bobr-Variant`; both set and different is 400. */
+            variant?: string;
+            /** @description As `X-Bobr-Run`; both set and different is 400. */
+            run?: string;
+            /**
+             * @description Merged last, after the scope overrides. Needs a run tag (400
+             *     without) and a key with role `change` or `admin` (403 without).
+             *     The rows' `config_hash` covers it.
+             */
+            settings?: components["schemas"]["Settings"];
         };
         NativeCallResponse: {
             /** Format: uuid */
@@ -1794,6 +1804,30 @@ export interface components {
             model: string;
             variant: string;
             cost_usd: number;
+            /** @description Every attempt of the call in order; on a cache hit, the one hit row. */
+            attempts: components["schemas"]["NativeAttempt"][];
+        };
+        /** @description One ledger row of a native call. */
+        NativeAttempt: {
+            /** @description 1-based. */
+            attempt: number;
+            vendor: string;
+            vendor_model: string;
+            /** @description 0-based index of the route tier the attempt ran in. */
+            tier: number;
+            /** @enum {string} */
+            status: "ok" | "error" | "refused";
+            error_kind?: components["schemas"]["ErrorKind"];
+            http_status?: number;
+            /** Format: int64 */
+            latency_ms: number;
+            /** @description The row's usage, without `raw`. */
+            usage: components["schemas"]["Usage"];
+            cost_usd: number;
+            cost_source: components["schemas"]["CostSource"];
+            /** @description True on an attempt that was not the first. */
+            fell_back: boolean;
+            schema_mode?: string;
         };
         RerankCallRequest: {
             model?: string;
@@ -2172,6 +2206,14 @@ export interface components {
          *     `run`. At most 256 bytes of valid UTF-8, with no control characters.
          */
         RunHeader: string;
+        /**
+         * @description The variant to run instead of drawing one, including a variant of
+         *     weight 0. An operation with no variant of that name answers 404
+         *     `not_found`. Recorded on the rows as `variant_forced`. A call that
+         *     names no operation answers 400. At most 256 bytes of valid UTF-8,
+         *     with no control characters.
+         */
+        VariantHeader: string;
         /**
          * @description The prompt version the app rendered, `name@version`; recorded on the
          *     rows when the server's prompt store holds that version; a server
@@ -2970,6 +3012,17 @@ export interface operations {
                 tenant?: string;
                 entity?: string;
                 unit?: string;
+                /**
+                 * @description The variant to resolve instead of drawing one, as `X-Bobr-Variant`.
+                 *     An operation with no variant of that name answers 404.
+                 */
+                variant?: string;
+                /**
+                 * @description The stable variant instead of a draw: `default` when its weight is
+                 *     above 0, else the first variant with the highest weight. Not with
+                 *     `variant`.
+                 */
+                fallback?: boolean;
             };
             header?: never;
             path?: never;
@@ -3111,6 +3164,14 @@ export interface operations {
                  */
                 "X-Bobr-Run"?: components["parameters"]["RunHeader"];
                 /**
+                 * @description The variant to run instead of drawing one, including a variant of
+                 *     weight 0. An operation with no variant of that name answers 404
+                 *     `not_found`. Recorded on the rows as `variant_forced`. A call that
+                 *     names no operation answers 400. At most 256 bytes of valid UTF-8,
+                 *     with no control characters.
+                 */
+                "X-Bobr-Variant"?: components["parameters"]["VariantHeader"];
+                /**
                  * @description The prompt version the app rendered, `name@version`; recorded on the
                  *     rows when the server's prompt store holds that version; a server
                  *     without prompts ignores it. At most 256 bytes of valid UTF-8, with no
@@ -3200,6 +3261,14 @@ export interface operations {
                  */
                 "X-Bobr-Run"?: components["parameters"]["RunHeader"];
                 /**
+                 * @description The variant to run instead of drawing one, including a variant of
+                 *     weight 0. An operation with no variant of that name answers 404
+                 *     `not_found`. Recorded on the rows as `variant_forced`. A call that
+                 *     names no operation answers 400. At most 256 bytes of valid UTF-8,
+                 *     with no control characters.
+                 */
+                "X-Bobr-Variant"?: components["parameters"]["VariantHeader"];
+                /**
                  * @description The prompt version the app rendered, `name@version`; recorded on the
                  *     rows when the server's prompt store holds that version; a server
                  *     without prompts ignores it. At most 256 bytes of valid UTF-8, with no
@@ -3266,6 +3335,14 @@ export interface operations {
                  *     `run`. At most 256 bytes of valid UTF-8, with no control characters.
                  */
                 "X-Bobr-Run"?: components["parameters"]["RunHeader"];
+                /**
+                 * @description The variant to run instead of drawing one, including a variant of
+                 *     weight 0. An operation with no variant of that name answers 404
+                 *     `not_found`. Recorded on the rows as `variant_forced`. A call that
+                 *     names no operation answers 400. At most 256 bytes of valid UTF-8,
+                 *     with no control characters.
+                 */
+                "X-Bobr-Variant"?: components["parameters"]["VariantHeader"];
                 /**
                  * @description The prompt version the app rendered, `name@version`; recorded on the
                  *     rows when the server's prompt store holds that version; a server
@@ -3372,6 +3449,14 @@ export interface operations {
                  */
                 "X-Bobr-Run"?: components["parameters"]["RunHeader"];
                 /**
+                 * @description The variant to run instead of drawing one, including a variant of
+                 *     weight 0. An operation with no variant of that name answers 404
+                 *     `not_found`. Recorded on the rows as `variant_forced`. A call that
+                 *     names no operation answers 400. At most 256 bytes of valid UTF-8,
+                 *     with no control characters.
+                 */
+                "X-Bobr-Variant"?: components["parameters"]["VariantHeader"];
+                /**
                  * @description The prompt version the app rendered, `name@version`; recorded on the
                  *     rows when the server's prompt store holds that version; a server
                  *     without prompts ignores it. At most 256 bytes of valid UTF-8, with no
@@ -3444,6 +3529,14 @@ export interface operations {
                  *     `run`. At most 256 bytes of valid UTF-8, with no control characters.
                  */
                 "X-Bobr-Run"?: components["parameters"]["RunHeader"];
+                /**
+                 * @description The variant to run instead of drawing one, including a variant of
+                 *     weight 0. An operation with no variant of that name answers 404
+                 *     `not_found`. Recorded on the rows as `variant_forced`. A call that
+                 *     names no operation answers 400. At most 256 bytes of valid UTF-8,
+                 *     with no control characters.
+                 */
+                "X-Bobr-Variant"?: components["parameters"]["VariantHeader"];
                 /**
                  * @description The prompt version the app rendered, `name@version`; recorded on the
                  *     rows when the server's prompt store holds that version; a server
