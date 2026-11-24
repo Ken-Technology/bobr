@@ -38,8 +38,8 @@ func seamFilters(q url.Values, names ...string) (seamFilter, string) {
 		}
 		switch name {
 		case "source":
-			if !slices.Contains([]string{core.SourceGateway, core.SourceIngest, core.SourceImport, core.SourcePlayground, core.SourceEval}, v) {
-				return seamFilter{}, "source must be gateway, ingest, import, playground or eval"
+			if !slices.Contains([]string{core.SourceGateway, core.SourceIngest, core.SourceImport, core.SourcePlayground, core.SourceEval, core.SourceOTel}, v) {
+				return seamFilter{}, "source must be gateway, ingest, import, playground, eval or otel"
 			}
 			f.Source = v
 		case "lane":

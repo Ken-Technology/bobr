@@ -152,6 +152,8 @@ type CallFilter struct {
 	Tagged     *bool  // nil does not filter; true: only rows with a run tag; false: only rows without one
 
 	Payer string // tenancy: only rows of this payer, PayerOperator or PayerTenant
+
+	Where []Filter // the parsed filter grammar, ANDed with the fields above; nil does not filter
 }
 
 // SpendFilter selects and groups ledger rows for a spend report. It mirrors

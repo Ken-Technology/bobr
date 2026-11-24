@@ -159,12 +159,17 @@ type Store interface {
 	// ListSecrets returns the project's secrets by name, never their values.
 	ListSecrets(ctx context.Context, project string) ([]SecretInfo, error)
 	// DeleteSecret deletes a secret and writes its change row. A secret that
-	// does not exist is ErrNotFound. One a live vendor's key_ref or the
-	// settings' webhook_secret_ref names is ErrConflict, naming those users.
+	// does not exist is ErrNotFound. One a live vendor's key_ref, the
+	// settings' webhook_secret_ref, or an observability exporter's
+	// headers_ref or channel's url_ref or secret_ref names is ErrConflict,
+	// naming those users.
 	DeleteSecret(ctx context.Context, project, name string, a Audit) (*Change, error)
 	// SecretUsers names what DeleteSecret refuses for: each live vendor whose
 	// key_ref and the settings whose webhook_secret_ref names the secret, as
-	// "vendor <name> (key_ref)" and "settings project (webhook_secret_ref)".
+	// "vendor <name> (key_ref)" and "settings project (webhook_secret_ref)",
+	// then each observability exporter's headers_ref and channel's url_ref or
+	// secret_ref that names it, as "settings project
+	// (observability.exporters.<name>.headers_ref)" and so on.
 	// An object this binary cannot decode still counts.
 	SecretUsers(ctx context.Context, project, name string) ([]string, error)
 
@@ -218,6 +223,7 @@ type Store interface {
 	// adapters: the vendor adapters' store interface.
 
 	// observability: the spans' and the analytics feed's store interface.
+	ObservabilityStore
 
 	// tenancy: the tenants' store interface.
 	TenantKeyStore
