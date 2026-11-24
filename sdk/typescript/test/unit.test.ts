@@ -159,7 +159,7 @@ test("R2: the request carries the operation, the scope headers, the key and the 
   })) assert.equal(sent.headers.get(h), v, h);
   assert.deepEqual(sent.body, { model: "small-2", messages: ask.messages, max_tokens: 64, temperature: 0, reasoning_effort: "xhigh" });
   const q = new URL(r.resolves()[0].url).searchParams;
-  assert.deepEqual(Object.fromEntries(q), { operation: "support.reply", type: "chat", tenant: "t1", entity: "e1", unit: "u1" });
+  assert.deepEqual(Object.fromEntries(q), { operation: "support.reply", type: "chat", tenant: "t1", entity: "e1", fallback: "true" });
 
   await r.client.call({ ...ask, tenant: "t1", entity: "e1", unit: "u2" });
   assert.equal(r.resolves().length, 1, "a fresh config for the same operation, tenant and entity is not resolved again");
@@ -304,7 +304,7 @@ test("R13: a redirect is an answer, never followed: from bobr it is http_307, fr
   t.after(() => rm(dir, { recursive: true, force: true }));
   const configPath = join(dir, "bobr-config.json");
   const config = { ...resolved, vendors: { "fake-a": { adapter: "openai", base_url: `${redirect}/v1`, key_header: "api-key" } } };
-  await writeFile(configPath, JSON.stringify({ "support.reply\u0000\u0000": { resolved: config, at: Date.now() } }));
+  await writeFile(configPath, JSON.stringify({ "support.reply\u0000\u0000\u0000": { resolved: config, at: Date.now() } }));
   const client = new Bobr({ url: proxy, key: "k", vendorKeys: { "fake-a": "sk-a" }, configPath });
   await assert.rejects(client.call(ask), isError("vendor_error", 307));
   assert.equal(followed, 0, "the redirect was followed, with the key and the prompt");
@@ -483,14 +483,53 @@ test("R8: a vendor key goes only over https or to a loopback address", async () 
   ] as const) assert.equal(keyAllowed(url), allowed, url);
 });
 
-test("R7, R8: the cache key is the exact operation, tenant and entity, not the unit", async () => {
+test("R7, R8: the cache key is the exact operation, tenant, entity and variant, not the unit", async () => {
   const r = rig();
-  await r.client.resolve({ operation: "support.reply", tenant: "t1", unit: "u1" });
+  await r.client.resolve({ operation: "support.reply", tenant: "t1" });
   r.state.up = false;
   await assert.rejects(r.client.call({ ...ask, operation: "support.rep", tenant: "t1" }), isError("gateway_unreachable", 0));
   await assert.rejects(r.client.call({ ...ask, tenant: "t12" }), isError("gateway_unreachable", 0));
   await assert.rejects(r.client.call(ask), isError("gateway_unreachable", 0));
+  await assert.rejects(r.client.call({ ...ask, tenant: "t1", variant: "cand" }), isError("gateway_unreachable", 0));
   assert.equal((await r.client.call({ ...ask, tenant: "t1", unit: "u9" })).via, "direct");
+});
+
+// echoVariant answers a resolve with the variant the query names, else default, as bobr does with fallback=true.
+const echoVariant = (url: string) =>
+  url.includes("/admin/v1/resolve") ? Response.json({ ...resolved, variant: new URL(url).searchParams.get("variant") ?? "default" }) : undefined;
+
+test("R7: resolve asks for the named variant, else the stable one, and never sends a unit", async () => {
+  const r = rig({ gateway: echoVariant });
+  await r.client.call({ ...ask, unit: "u1" });
+  await r.client.call({ ...ask, unit: "u1", variant: "cand" });
+  assert.equal(r.resolves().length, 2, "a named variant has its own cache entry");
+  const [stable, named] = r.resolves().map((s) => new URL(s.url).searchParams);
+  assert.deepEqual(Object.fromEntries(stable), { operation: "support.reply", type: "chat", fallback: "true" });
+  assert.deepEqual(Object.fromEntries(named), { operation: "support.reply", type: "chat", variant: "cand" });
+  const [drawn, forced] = r.chats();
+  assert.equal(drawn.headers.has("x-bobr-variant"), false);
+  assert.equal(forced.headers.get("x-bobr-variant"), "cand");
+
+  r.state.up = false;
+  const cand = await r.client.call({ ...ask, unit: "u1", variant: "cand" });
+  assert.deepEqual([cand.via, cand.variant], ["direct", "cand"]);
+  const stableRun = await r.client.call({ ...ask, unit: "u1" });
+  assert.deepEqual([stableRun.via, stableRun.variant], ["direct", "default"]);
+  await assert.rejects(r.client.call({ ...ask, variant: "b" }), isError("gateway_unreachable", 0, (e) => /no config is cached/.test(e.message)));
+  assert.equal(r.vendor().length, 2);
+});
+
+test("R8: a config that says no_direct_fallback is never called directly", async () => {
+  const r = rig({ config: { ...resolved, no_direct_fallback: true } });
+  assert.equal((await r.client.resolve({ operation: "support.reply" })).no_direct_fallback, true);
+  r.state.up = false;
+  const refused = isError("gateway_unreachable", 0, (e) => /says no_direct_fallback/.test(e.message));
+  await assert.rejects(r.client.call(ask), refused);
+  await assert.rejects(collect(r.client.stream(ask)), refused);
+  assert.equal(r.vendor().length, 0);
+  r.state.up = true;
+  assert.equal(await r.client.flush(), 0);
+  assert.equal(r.posts().length, 0, "no row was queued");
 });
 
 test("R8, R11: a vendor error is vendor_error with its status, and its row is queued as an error", async () => {
@@ -560,6 +599,21 @@ test("R11: the direct row carries run, and trace_id from a valid traceparent or 
   ] as const) assert.equal(traceId(tp, callId), want, String(tp));
 });
 
+test("R11: a direct call naming a variant has variant_forced", async () => {
+  const r = rig({ gateway: echoVariant });
+  await r.client.resolve({ operation: "support.reply", variant: "cand" });
+  await r.client.resolve({ operation: "support.reply" });
+  r.state.up = false;
+  const named = await r.client.call({ ...ask, variant: "cand" });
+  const drawn = await r.client.call(ask);
+  r.state.up = true;
+  assert.equal(await r.client.flush(), 0);
+  const [a, b] = r.posts().flatMap((p) => p.body.calls);
+  assert.deepEqual([a.id, a.variant, a.variant_forced], [named.callId, "cand", true]);
+  assert.deepEqual([b.id, b.variant], [drawn.callId, "default"]);
+  assert.equal("variant_forced" in b, false);
+});
+
 test("R11: 1001 direct calls with the gateway down leave the newest 1000 rows queued", async () => {
   const r = rig();
   await r.client.resolve({ operation: "support.reply" });
@@ -621,9 +675,9 @@ test("R12: a resolve writes the config file with mode 0600, and a new client on 
   await first.client.resolve({ operation: "support.reply" });
   assert.equal((await stat(configPath)).mode & 0o777, 0o600);
   const file = JSON.parse(await readFile(configPath, "utf8"));
-  assert.deepEqual(Object.keys(file), ["support.reply\u0000\u0000"]);
-  assert.deepEqual(file["support.reply\u0000\u0000"].resolved, resolved);
-  assert.equal(typeof file["support.reply\u0000\u0000"].at, "number");
+  assert.deepEqual(Object.keys(file), ["support.reply\u0000\u0000\u0000"]);
+  assert.deepEqual(file["support.reply\u0000\u0000\u0000"].resolved, resolved);
+  assert.equal(typeof file["support.reply\u0000\u0000\u0000"].at, "number");
   assert.deepEqual(await readdir(dir), ["bobr-config.json"], "no temporary file is left");
 
   const second = rig({ options: { configPath } });
@@ -651,11 +705,11 @@ test("R7, R12: the time-to-live counts from the stored time: an old config is re
   t.after(() => rm(dir, { recursive: true, force: true }));
   const configPath = join(dir, "bobr-config.json");
   for (const [at, resolves] of [[0, 1], [Date.now(), 0]] as const) {
-    await writeFile(configPath, JSON.stringify({ "support.reply\u0000\u0000": { resolved, at } }));
+    await writeFile(configPath, JSON.stringify({ "support.reply\u0000\u0000\u0000": { resolved, at } }));
     const r = rig({ options: { configPath } });
     assert.equal((await r.client.call(ask)).via, "gateway");
     assert.equal(r.resolves().length, resolves, `stored at ${at}`);
-    if (at === 0) assert.ok(JSON.parse(await readFile(configPath, "utf8"))["support.reply\u0000\u0000"].at > 0, "the new resolve is stored with its time");
+    if (at === 0) assert.ok(JSON.parse(await readFile(configPath, "utf8"))["support.reply\u0000\u0000\u0000"].at > 0, "the new resolve is stored with its time");
   }
 });
 
@@ -663,7 +717,7 @@ test("R7: a failed resolve after a call never fails the call, and the old config
   const dir = await mkdtemp(join(tmpdir(), "bobr-sdk-test-"));
   t.after(() => rm(dir, { recursive: true, force: true }));
   const configPath = join(dir, "bobr-config.json");
-  await writeFile(configPath, JSON.stringify({ "support.reply\u0000\u0000": { resolved, at: 0 } }));
+  await writeFile(configPath, JSON.stringify({ "support.reply\u0000\u0000\u0000": { resolved, at: 0 } }));
   const r = rig({
     options: { configPath },
     gateway: (url) => (url.includes("/admin/v1/resolve") ? Response.json({ error: { code: "internal", message: "m" } }, { status: 500 }) : undefined),
