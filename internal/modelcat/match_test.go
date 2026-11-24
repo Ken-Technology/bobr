@@ -41,7 +41,7 @@ func TestMatchRules(t *testing.T) {
 		"swift-9":      "acme/swift-9", // not in the catalog
 	}}
 	for _, c := range []struct {
-		listed                    core.ListedModel
+		listed                   core.ListedModel
 		identity, matchedBy, why string
 	}{
 		{core.ListedModel{ID: "swift-1"}, "acme/swift-2", "person", ""},

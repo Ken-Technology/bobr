@@ -22,8 +22,8 @@ import (
 // Sources, runs, the shared catalog, listings and review items.
 
 const (
-	sourceStateColumns = `name, etag, last_modified, last_run, last_ok_run, last_ok_at, failures, last_error`
-	runColumns         = `id, source, project, started_at, finished_at, status, payload_sha256, counts, error`
+	sourceStateColumns  = `name, etag, last_modified, last_run, last_ok_run, last_ok_at, failures, last_error`
+	runColumns          = `id, source, project, started_at, finished_at, status, payload_sha256, counts, error`
 	catalogModelColumns = `id, lab, name, family, COALESCE(to_char(release_date, 'YYYY-MM-DD'), ''), knowledge_cutoff, status,
 		open_weights, input_modalities, output_modalities, context_window, max_input, max_output, facts, source,
 		first_seen_run, last_seen_run, updated_run`
@@ -542,12 +542,8 @@ func (s *PG) ApplyBatch(ctx context.Context, run core.CatalogRun, b core.SourceB
 		isNew   bool
 		changed bool
 	}
-	type offerWrite struct {
-		o     core.Offer
-		isNew bool
-	}
 	var modelWrites []modelWrite
-	var offerWrites []offerWrite
+	var offerWrites []core.Offer
 	for _, m := range models {
 		stored, ok := storedModels[m.ID]
 		switch {
@@ -585,7 +581,7 @@ func (s *PG) ApplyBatch(ctx context.Context, run core.CatalogRun, b core.SourceB
 				return diff, err
 			}
 			diff.Changes = append(diff.Changes, ch)
-			offerWrites = append(offerWrites, offerWrite{o: o, isNew: true})
+			offerWrites = append(offerWrites, o)
 			continue
 		case b.AttachOnly:
 			o = attachOffer(stored, o)
@@ -602,7 +598,7 @@ func (s *PG) ApplyBatch(ctx context.Context, run core.CatalogRun, b core.SourceB
 		if diff.Changes, err = diffOffer(diff.Changes, run.ID, stored, o); err != nil {
 			return diff, err
 		}
-		offerWrites = append(offerWrites, offerWrite{o: o})
+		offerWrites = append(offerWrites, o)
 	}
 	slices.SortStableFunc(diff.Changes, func(x, y core.CatalogChange) int {
 		return cmp.Or(strings.Compare(x.Subject, y.Subject), strings.Compare(x.Field, y.Field))
@@ -655,8 +651,7 @@ func (s *PG) ApplyBatch(ctx context.Context, run core.CatalogRun, b core.SourceB
 			nonNil(m.InputModalities), nonNil(m.OutputModalities), m.ContextWindow, m.MaxInput, m.MaxOutput,
 			jsonObject(m.Facts), m.Source, run.ID, updated)
 	}
-	for _, w := range offerWrites {
-		o := w.o
+	for _, o := range offerWrites {
 		price, err := json.Marshal(o.Price)
 		if err != nil {
 			return diff, err
