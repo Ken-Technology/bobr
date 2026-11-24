@@ -1,0 +1,12 @@
+{
+  "name": "no_fallback_on_bobr_error",
+  "description": "A 502 that bobr itself sends (it carries X-Bobr-Call-Id and x-should-retry: false) is final: no fallback and no retry.",
+  "steps": [
+    {"sdk": {"op": "resolve", "operation": "support.reply"}, "expect": {"ok": true}},
+    {"vendor_script": [{"status": 500}]},
+    {"sdk": {"op": "call", "operation": "support.reply", "messages": [{"role": "user", "content": "Say hi"}]},
+     "expect": {"ok": false, "error": {"code": "server_error", "status": 502, "call_id": "<any>", "retryable": false, "retry_after_ms": 0}}},
+    {"expect_vendor": {"count": 1}},
+    {"expect_gateway": {"route": "POST /v1/chat/completions", "count": 1}}
+  ]
+}

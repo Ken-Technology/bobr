@@ -21,13 +21,19 @@ GO = $(eval GO := $$(go_bin))$(GO)
 # Never let the go command fetch a different toolchain.
 export GOTOOLCHAIN := local
 
-.PHONY: build test lint test-db clean
+.PHONY: build test lint test-db clean sdk-cases
 
 build:
 	$(GO) build -trimpath -ldflags "-X main.version=$(VERSION)" -o bin/bobr ./cmd/bobr
 
 test:
 	BOBR_TEST_DATABASE_URL='$(BOBR_TEST_DATABASE_URL)' $(GO) test -race -p 4 $(PKG)
+
+# Runs the shared SDK test cases against an SDK's driver: make sdk-cases DRIVER="<command>".
+# The command runs with sh -c from the repo root; see sdk/testcases/README.md.
+sdk-cases:
+	@if [ -z "$(DRIVER)" ]; then echo 'usage: make sdk-cases DRIVER="<command that runs your SDK driver from the repo root>"' >&2; exit 2; fi
+	BOBR_SDK_DRIVER='$(DRIVER)' BOBR_TEST_DATABASE_URL='$(BOBR_TEST_DATABASE_URL)' $(GO) test -race -count=1 -run TestCasesWithSDKDriver ./sdk/testcases/runner/
 
 lint:
 	@out=$$($(dir $(GO))gofmt -l .); if [ -n "$$out" ]; then echo "gofmt needed:"; echo "$$out"; exit 1; fi

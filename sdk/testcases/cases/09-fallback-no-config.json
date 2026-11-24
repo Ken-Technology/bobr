@@ -1,0 +1,10 @@
+{
+  "name": "fallback_no_config",
+  "description": "With the gateway stopped before any config was cached, the call fails with gateway_unreachable.",
+  "steps": [
+    {"gateway": "stop"},
+    {"sdk": {"op": "call", "operation": "support.reply", "messages": [{"role": "user", "content": "Say hi"}]},
+     "expect": {"ok": false, "error": {"code": "gateway_unreachable", "status": 0}}},
+    {"expect_vendor": {"count": 0}}
+  ]
+}

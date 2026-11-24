@@ -1,0 +1,13 @@
+{
+  "name": "fallback_no_key",
+  "description": "With the gateway stopped and no key for the first vendor in the app, the call fails with gateway_unreachable.",
+  "vendor_keys": {},
+  "steps": [
+    {"sdk": {"op": "call", "operation": "support.reply", "messages": [{"role": "user", "content": "Say hi"}]},
+     "expect": {"ok": true, "via": "gateway"}},
+    {"gateway": "stop"},
+    {"sdk": {"op": "call", "operation": "support.reply", "messages": [{"role": "user", "content": "Say hi"}]},
+     "expect": {"ok": false, "error": {"code": "gateway_unreachable", "message": "<any>", "status": 0}}},
+    {"expect_vendor": {"count": 1}}
+  ]
+}

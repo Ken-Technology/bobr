@@ -1,0 +1,24 @@
+{
+  "name": "report",
+  "description": "Report stores rows made elsewhere as untrusted, and the same row twice is stored once.",
+  "needs": ["ledger_ingest"],
+  "steps": [
+    {"sdk": {"op": "report", "rows": [{
+       "id": "01936f3e-8a00-7000-8000-000000000001", "call_id": "01936f3e-8a00-7000-8000-000000000001", "attempt": 1,
+       "started_at": "2026-11-01T10:00:00Z", "operation": "support.import", "group": "support", "variant": "default",
+       "type": "chat", "model": "small-1", "vendor": "fake-a", "vendor_model": "small-1", "status": "ok",
+       "usage": {"input_tokens": 100, "cache_read_tokens": 0, "cache_write_tokens": 0, "cache_write_long_tokens": 7, "reasoning_tokens": 0, "output_tokens": 20},
+       "cost_usd": 0.00014, "cost_source": "price_table", "latency_ms": 800, "cache_status": "off", "external_id": "ext-1"}]},
+     "expect": {"ok": true, "inserted": 1, "skipped": 0}},
+    {"sdk": {"op": "report", "rows": [{
+       "id": "01936f3e-8a00-7000-8000-000000000001", "call_id": "01936f3e-8a00-7000-8000-000000000001", "attempt": 1,
+       "started_at": "2026-11-01T10:00:00Z", "operation": "support.import", "group": "support", "variant": "default",
+       "type": "chat", "model": "small-1", "vendor": "fake-a", "vendor_model": "small-1", "status": "ok",
+       "usage": {"input_tokens": 100, "cache_read_tokens": 0, "cache_write_tokens": 0, "cache_write_long_tokens": 7, "reasoning_tokens": 0, "output_tokens": 20},
+       "cost_usd": 0.00014, "cost_source": "price_table", "latency_ms": 800, "cache_status": "off", "external_id": "ext-1"}]},
+     "expect": {"ok": true, "inserted": 0, "skipped": 1}},
+    {"expect_ledger": {"count": 1, "rows": [{"operation": "support.import", "source": "ingest", "trusted": false,
+                                             "external_id": "ext-1",
+                                             "usage": {"input_tokens": 100, "cache_write_long_tokens": 7, "output_tokens": 20}}]}}
+  ]
+}
