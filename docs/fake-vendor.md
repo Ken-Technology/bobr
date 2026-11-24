@@ -61,6 +61,8 @@ The routes under `/_fake/` take no key, are not recorded and never take a script
 | `PUT /_fake/keys` | a JSON array of keys | replaces the accepted keys (`-key` and `-keys` together); `[]` turns the key check off. Answers `{"keys": <count>}` |
 | `PUT /_fake/rules` | a JSON array of rules | replaces the rules; `[]` clears them. Answers `{"rules": <count>}` |
 | `GET /_fake/rules` | none | answers the current rules, as a JSON array in the shape `PUT /_fake/rules` takes |
+| `GET /_fake/cache` | none | answers the totals of the fake's own [prompt cache](#prompt-cache) |
+| `DELETE /_fake/cache` | none | empties the [prompt cache](#prompt-cache) and zeroes its totals; answers the zeroed totals |
 
 ### POST /_fake/script
 
@@ -300,6 +302,53 @@ bin/fakevendor -listen 127.0.0.1:9901 -ratelimit-requests 3 -ratelimit-tokens 10
 curl -si 127.0.0.1:9901/v1/chat/completions -d '{"model":"m-1"}' | grep -i x-ratelimit
 ```
 
+## Prompt cache
+
+Real vendors keep a prompt cache: a call whose prompt starts like a recent one pays less for the shared start and reports those tokens as cache reads. The fake keeps one of its own when it starts with `-cache` (`Vendor.SetCache` in Go), so a test can check bobr's cache predictions against it. It lives in `internal/fakevendor/cache.go` and never imports bobr's own simulator (`internal/promptcache` and `internal/promptcache/sim`): tests check bobr against a cache bobr cannot see inside, as with a real vendor.
+
+```sh
+bin/fakevendor -listen 127.0.0.1:9901 -cache auto -cache-block 64 -cache-min 256 -cache-ttl 2s
+bin/fakevendor -listen 127.0.0.1:9902 -cache breakpoints -cache-min 256 -cache-ttl 1s -cache-long-ttl 10s
+```
+
+| Flag | Default | Meaning |
+| -- | -- | -- |
+| `-cache` | off | `auto` or `breakpoints`. Without it the cache is off, and any of the six flags below stops the fake with an error |
+| `-cache-block` | `128` | `auto` mode: the tokens in one cached block |
+| `-cache-min` | `1024` | the shortest prefix, in tokens, the cache writes or reads |
+| `-cache-ttl` | `5m` | an entry's life, renewed by each read; in `breakpoints` mode, that of a block marked without `"ttl": "1h"` |
+| `-cache-long-ttl` | `1h` | `breakpoints` mode: the life of a block marked `"ttl": "1h"` |
+| `-replicas` | `1` | the replicas, each with its own cache |
+| `-affinity` | `sticky` | how a call picks its replica: `sticky` or `random`, see below |
+
+In Go, `Vendor.SetCache(fakevendor.CacheConfig{Mode, BlockTokens, MinTokens, TTL, LongTTL, Replicas, Affinity})` does the same, before the first request. A zero field takes the flag's default, and the zero config turns the cache off. It empties the cache and zeroes its totals.
+
+**The prompt as the fake sees it.** Only answers on `/v1/chat/completions` and `/v1/messages` use the cache. The fake reads the body's `tools`, `system` and `messages` as an ordered list of blocks: each tool; the system text as one block, or one per element of a `system` array; then, for each message, one block per element of an array `content`, else one block of the whole message without its `role`, each led by the message's role. A block's bytes are its JSON with sorted keys and without its `cache_control`, so adding or moving a marker never changes them. The prompt is the blocks' bytes joined, and its tokens are its bytes divided by 4, rounded up. A prefix is keyed by the SHA-256 of the model and the prompt up to there, so two models never share one.
+
+**`auto`** caches as OpenAI does, with no markers. It cuts the prompt into blocks of `-cache-block` tokens (4 bytes a token), whatever the prompt's own blocks. A call reads the longest run of cached blocks from the start, when that is at least `-cache-min` tokens. When the prompt has at least `-cache-min` tokens, the call writes every whole block, and counts as writes the blocks it did not read (OpenAI's usage shows only the reads).
+
+**`breakpoints`** caches as Anthropic does, only up to the blocks a `cache_control` marks: one with `"ttl": "1h"` lives `-cache-long-ttl`, any other `-cache-ttl`. A top-level `cache_control` marks the last block. A call reads the longest cached prefix that ends at a marked block or at one of the 19 blocks before it, when that is at least `-cache-min` tokens. It writes each marked block's prefix of at least `-cache-min` tokens, and reports the tokens past the read as `cache_creation.ephemeral_5m_input_tokens` or `ephemeral_1h_input_tokens`, by the marker that reached them.
+
+**Lifetime.** An entry lives its lifetime from its write. Each read, and each write of the same prefix while it lives, renews it. A call reads the cache as it stood when its request arrived and writes when its answer goes out, so a call that arrives while another with the same prefix is still answering misses, as on a real vendor.
+
+**Replicas.** Each replica has its own cache. With `-replicas 1` every call goes to that one. With `sticky`, a call with a key goes to the replica its key picks (the key's FNV-1a hash modulo the replicas); the key is the body's `prompt_cache_key`, else the `x-session-affinity` header. A call without a key, and every call with `random`, goes to a replica drawn from a random source seeded with `-seed` and seeded again by `POST /_fake/reset`, so a run against a fresh fake repeats.
+
+**Usage.** The cache fills the answer's usage: `prompt` is the prompt's tokens, `cached` the read, `cache_write` and `cache_write_long` the writes (the formats report them as in [Prompt cache in the usage](#prompt-cache-in-the-usage)), and `completion` 5. A scripted or rule `usage` wins: the cache then neither reads, writes nor counts that request. A `Vendor.UsageFor` set before `SetCache` still gives the other fields.
+
+**`GET /_fake/cache`** answers the totals since the cache was set, or since the last `DELETE /_fake/cache` or `POST /_fake/reset`:
+
+```sh
+curl 127.0.0.1:9901/_fake/cache
+```
+
+```json
+{"mode": "auto", "replicas": 1, "requests": 2, "prompt_tokens": 1172, "read_tokens": 448, "write_tokens": 704, "write_long_tokens": 0, "read_share": 0.3822525597269625}
+```
+
+`requests` counts the answers whose usage the cache gave. The token counts are exactly what those answers reported, and `read_share` is `read_tokens / prompt_tokens`, 0 with no tokens. With the cache off it answers `"mode": "off"` and zeros. `DELETE /_fake/cache` empties the cache, zeroes the totals and answers the zeroed totals; `POST /_fake/reset` does the same and seeds the replica draw again. In Go: `Vendor.CacheStats()` and `Vendor.ClearCache()`.
+
+**What it does not model.** One cache per replica, with no spreading of a busy prefix to other replicas when one overflows, and no size limit. The 20-block lookback counts every block, marked or not. Tokens are bytes divided by 4, not a real tokenizer. A call that answers out of order (it arrived before another but answers after it) reads the cache as the other calls left it, so it can miss an entry another call rewrote meanwhile. Every 1,000 requests the fake drops the entries that have expired.
+
 ## Adding vendor emulation (contributors)
 
 A workstream adds what it emulates as a new file in `internal/fakevendor`, without editing the router or the control code. Each vendor gets its own `http.ServeMux`, built by `New` from what the files register in `init()`.
@@ -311,4 +360,4 @@ A workstream adds what it emulates as a new file in `internal/fakevendor`, witho
 - **Command flags.** `addFlags(func(fs *flag.FlagSet) func(v *Vendor) error)`, called in `init()`, defines a feature's flags on the command's flag set and returns the func that applies their parsed values to the vendor (nil when there is nothing to apply). The command calls `DefineFlags(fs)` before it parses its flags and the func it returns once the vendor is made, before it prints its URL; the features' funcs run in the order they were added, and the first error stops the command. `keys.go` (`-keys`) and `rules.go` (`-rules`, `-seed`) are examples.
 - **Usage of a built answer.** `Vendor.UsageFor func(Request) *Usage`, when set, gives the usage of a built answer whose reply has none; returning nil means the default 12 and 5. A scripted or rule's `usage` wins over it. A fake prompt cache fills `Usage.Cached`, `Usage.CacheWrite` and `Usage.CacheWriteLong` through it; the formats report them as [above](#prompt-cache-in-the-usage).
 
-A Go test can do everything the routes do: `Script`, `SetDefault`, `SetRules`, `Requests`, `SetModels`, `SetMissing`, `Reset` and the `Vendor` fields `Key`, `Keys`, `Seed`, `MaxInFlight`, `RateLimit`, `UsageFor` and `OnReset`.
+A Go test can do everything the routes do: `Script`, `SetDefault`, `SetRules`, `Requests`, `SetModels`, `SetMissing`, `SetCache`, `CacheStats`, `ClearCache`, `Reset` and the `Vendor` fields `Key`, `Keys`, `Seed`, `MaxInFlight`, `RateLimit`, `UsageFor` and `OnReset`.

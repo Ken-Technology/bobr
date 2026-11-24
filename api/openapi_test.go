@@ -123,6 +123,15 @@ var routes = []struct{ method, path, role string }{
 	// observability:
 
 	// tenancy:
+	{"PUT", "/admin/v1/tenants/{tenant}/keys/{vendor}", "call"},
+	{"PATCH", "/admin/v1/tenants/{tenant}/keys/{vendor}", "call"},
+	{"DELETE", "/admin/v1/tenants/{tenant}/keys/{vendor}", "call"},
+	{"GET", "/admin/v1/tenants/{tenant}/keys", "call"},
+	{"GET", "/admin/v1/tenant-keys", "read"},
+	{"PUT", "/admin/v1/picks", "call"},
+	{"DELETE", "/admin/v1/picks", "call"},
+	{"GET", "/admin/v1/picks", "call"},
+	{"GET", "/admin/v1/privacy/check", "read"},
 
 	// surfaces:
 }
@@ -203,6 +212,15 @@ var coreSchemas = map[string]any{
 	// observability:
 
 	// tenancy:
+	"PrivacyNeed":   core.PrivacyNeed{},
+	"VendorPrivacy": core.VendorPrivacy{},
+	"SendExtra":     core.SendExtra{},
+	"PickPolicy":    core.PickPolicy{},
+	"PickModel":     core.PickModel{},
+	"TenantKey":     core.TenantKey{},
+	"KeyHealth":     core.KeyHealth{},
+	"Pick":          core.Pick{},
+	"RouteDrop":     core.RouteDrop{},
 
 	// surfaces:
 }
@@ -246,6 +264,9 @@ var coreEnums = map[string][]string{
 	// observability:
 
 	// tenancy:
+	"TenantKeyMode": strs([]core.TenantKeyMode{"", core.KeyModeFallback, core.KeyModeExclusive}),
+	"TenantKeyUse":  strs([]core.TenantKeyUse{"", core.TenantKeysUse, core.TenantKeysRequired, core.TenantKeysOff}),
+	"PrivacyLevel":  strs([]core.PrivacyLevel{core.PrivacyNone, core.PrivacyAccount, core.PrivacyRequest}),
 
 	// surfaces:
 }
@@ -476,8 +497,9 @@ func TestOpenAPIDryRun(t *testing.T) {
 	// Object put, patch, delete and revert, change revert, apply, key create and revoke, secret put and delete.
 	// The catalog's: sync, the source write, import, review accept and reject, family move and revert.
 	// The A/B workstream's: experiment start, ramp, stop and conclude, variant add, set and remove.
-	if audited != 24 {
-		t.Errorf("%d routes take %s, want 24", audited, core.HeaderReason)
+	// The tenancy's: the tenant key put, patch and delete, the pick put and delete.
+	if audited != 29 {
+		t.Errorf("%d routes take %s, want 29", audited, core.HeaderReason)
 	}
 	for _, key := range []string{"POST /admin/v1/projects", "POST /v1/ledger/calls", "POST /admin/v1/ledger/import"} {
 		method, path, _ := strings.Cut(key, " ")
@@ -493,7 +515,8 @@ func TestOpenAPIDryRun(t *testing.T) {
 func TestOpenAPIResolveQueryMatchesResolveInput(t *testing.T) {
 	doc := loadDoc(t)
 	byField := map[string]string{"Operation": "operation", "RequestedModel": "model", "Type": "type",
-		"Tenant": "tenant", "Entity": "entity", "UnitKey": "unit", "Variant": "variant", "Fallback": "fallback"}
+		"Tenant": "tenant", "Entity": "entity", "UnitKey": "unit", "Variant": "variant", "Fallback": "fallback",
+		"Pick": "pick", "Privacy": "privacy"}
 	var want []string
 	typ := reflect.TypeOf(core.ResolveInput{})
 	for i := 0; i < typ.NumField(); i++ {
