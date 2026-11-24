@@ -10,6 +10,7 @@
                 "usage": {"input_tokens": 30, "cache_read_tokens": 40, "cache_write_tokens": 30, "cache_write_long_tokens": 0,
                           "reasoning_tokens": 5, "output_tokens": 15},
                 "cost_usd": 0.00014}},
+    {"sdk": {"op": "flush"}, "expect": {"ok": true, "pending": 0}},
     {"expect_ledger": {"count": 1, "rows": [{"cost_usd": 0.00014,
        "usage": {"input_tokens": 30, "cache_read_tokens": 40, "cache_write_tokens": 30, "reasoning_tokens": 5, "output_tokens": 15}}]}},
     {"gateway": "stop"},

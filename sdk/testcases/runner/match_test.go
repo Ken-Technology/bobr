@@ -56,14 +56,14 @@ func TestMatch(t *testing.T) {
 	}
 }
 
-// TestLoadCases checks the shipped cases: 21, each with a unique name.
+// TestLoadCases checks the shipped cases: 22, each with a unique name.
 func TestLoadCases(t *testing.T) {
 	cases, err := runner.Load(runner.CasesDir)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(cases) != 21 {
-		t.Fatalf("got %d cases, want 21", len(cases))
+	if len(cases) != 22 {
+		t.Fatalf("got %d cases, want 22", len(cases))
 	}
 	names := map[string]bool{}
 	for _, c := range cases {
