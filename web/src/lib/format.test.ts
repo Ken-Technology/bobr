@@ -1,0 +1,53 @@
+// Copyright 2026 The bobr Authors
+// SPDX-License-Identifier: Apache-2.0
+
+import { describe, expect, it } from 'vitest';
+import { ago, count, dateShort, delta, duration, money, moneyShort, percent, timeOfDay, tokens } from './format';
+
+describe('format', () => {
+  it('writes money', () => {
+    expect(money(18426.4)).toBe('$18,426.40');
+    expect(money(0.0042)).toBe('$0.0042');
+    expect(money(0)).toBe('$0.00');
+    expect(money(-3.5)).toBe('-$3.50');
+    expect(moneyShort(24180.2)).toBe('$24,180');
+    expect(moneyShort(999.5)).toBe('$999.50');
+  });
+
+  it('writes counts and tokens', () => {
+    expect(count(1204)).toBe('1,204');
+    expect(tokens(980)).toBe('980');
+    expect(tokens(1234)).toBe('1.2k');
+    expect(tokens(1000)).toBe('1k');
+    expect(tokens(123456)).toBe('123k');
+    expect(tokens(999_999)).toBe('1M');
+    expect(tokens(3_400_000)).toBe('3.4M');
+  });
+
+  it('writes fractions', () => {
+    expect(delta(0.084)).toBe('+8.4%');
+    expect(delta(-0.02)).toBe('-2.0%');
+    expect(delta(0)).toBe('0.0%');
+    expect(percent(0.6)).toBe('60%');
+    expect(percent(0.075)).toBe('7.5%');
+    expect(percent(0)).toBe('0%');
+  });
+
+  it('writes durations', () => {
+    expect(duration(820)).toBe('820 ms');
+    expect(duration(1400)).toBe('1.4 s');
+    expect(duration(30_000)).toBe('30 s');
+    expect(duration(9_990)).toBe('10 s');
+  });
+
+  it('writes times in local time', () => {
+    const at = new Date(2026, 10, 23, 14, 3, 12).toISOString();
+    expect(timeOfDay(at)).toBe('14:03:12');
+    expect(dateShort(at)).toBe('Nov 23');
+    const now = new Date(2026, 10, 23, 16, 30, 0);
+    expect(ago(new Date(2026, 10, 23, 16, 29, 30).toISOString(), now)).toBe('just now');
+    expect(ago(new Date(2026, 10, 23, 16, 27, 0).toISOString(), now)).toBe('3 min ago');
+    expect(ago(at, now)).toBe('2 h ago');
+    expect(ago(new Date(2026, 10, 20, 9, 0, 0).toISOString(), now)).toBe('Nov 20');
+  });
+});

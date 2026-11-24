@@ -5,6 +5,8 @@ package config
 
 import (
 	"bytes"
+	"os"
+	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
@@ -47,6 +49,10 @@ func TestLoadDefaults(t *testing.T) {
 	if c.BootstrapToken != "" || c.PublicURL != "" {
 		t.Errorf("optional values set: %+v", c)
 	}
+	suffix := string(filepath.Separator) + filepath.Join("bobr", "ledger-8080.ndjson")
+	if !strings.HasSuffix(c.LedgerSpill, suffix) || !filepath.IsAbs(c.LedgerSpill) {
+		t.Errorf("LedgerSpill = %q, want <user cache folder>/bobr/ledger-8080.ndjson", c.LedgerSpill)
+	}
 }
 
 func TestLoadAll(t *testing.T) {
@@ -65,6 +71,7 @@ func TestLoadAll(t *testing.T) {
 		"BOBR_STREAM_IDLE_TIMEOUT":  "2m",
 		"BOBR_OUTBOUND_PRIVATE":     "deny",
 		"BOBR_BODY_BUDGET":          "2GiB",
+		"BOBR_LEDGER_SPILL":         "/var/lib/bobr/ledger.ndjson",
 	}))
 	if err != nil {
 		t.Fatal(err)
@@ -74,6 +81,7 @@ func TestLoadAll(t *testing.T) {
 		StreamIdleTimeout: 2 * time.Minute,
 		OutboundPrivate:   "deny",
 		BodyBudget:        2 << 30,
+		LedgerSpill:       "/var/lib/bobr/ledger.ndjson",
 		DatabaseURL:       "postgres://u:p@db:5432/bobr",
 		Listen:            "127.0.0.1:9090",
 		MasterKey:         bytes.Repeat([]byte{1}, 32),
@@ -215,5 +223,45 @@ func TestLoadOIDC(t *testing.T) {
 				t.Fatalf("error %v should contain %q", err, tc.wantErr)
 			}
 		})
+	}
+}
+
+// The default spill file is in the user's cache folder, not in the temp folder every user on the host can
+// write to; the temp folder is only the fallback for a user with no cache folder.
+func TestLoadLedgerSpill(t *testing.T) {
+	load := func(listen string) (Config, error) {
+		return Load(env(map[string]string{"BOBR_DATABASE_URL": "x", "BOBR_MASTER_KEY": key32, "BOBR_LISTEN": listen}))
+	}
+	tmp, cache := t.TempDir(), t.TempDir()
+	t.Setenv("TMPDIR", tmp)
+	t.Setenv("XDG_CACHE_HOME", cache)
+	dir, err := os.UserCacheDir()
+	if err != nil {
+		t.Fatal(err)
+	}
+	c, err := load("127.0.0.1:9191")
+	if want := filepath.Join(dir, "bobr", "ledger-9191.ndjson"); err != nil || c.LedgerSpill != want {
+		t.Fatalf("LedgerSpill = %q, %v; want %q", c.LedgerSpill, err, want)
+	}
+	if strings.HasPrefix(c.LedgerSpill, tmp) {
+		t.Fatalf("LedgerSpill %q is in the temp folder", c.LedgerSpill)
+	}
+
+	// Port 0 is a new port each start: no file to share, each process spills to a folder of its own.
+	if c, err := load("127.0.0.1:0"); err != nil || c.LedgerSpill != "" {
+		t.Fatalf("with port 0: LedgerSpill = %q, %v; want \"\"", c.LedgerSpill, err)
+	}
+	if _, err := load("8080"); err == nil || !strings.Contains(err.Error(), "BOBR_LISTEN") {
+		t.Fatalf("Load with BOBR_LISTEN=8080 = %v, want an error naming BOBR_LISTEN", err)
+	}
+
+	t.Setenv("XDG_CACHE_HOME", "")
+	t.Setenv("HOME", "")
+	t.Setenv("LocalAppData", "")
+	if _, err := os.UserCacheDir(); err == nil {
+		t.Skip("this system has a cache folder without HOME")
+	}
+	if c, err := load(":8080"); err != nil || c.LedgerSpill != filepath.Join(os.TempDir(), "bobr", "ledger-8080.ndjson") {
+		t.Fatalf("with no cache folder: LedgerSpill = %q, %v; want it in the temp folder", c.LedgerSpill, err)
 	}
 }

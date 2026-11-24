@@ -125,6 +125,9 @@ func (a *API) objectWrite(w http.ResponseWriter, r *http.Request) (core.PutObjec
 
 // writeObject runs one registry write and answers it.
 func (a *API) writeObject(w http.ResponseWriter, r *http.Request, in core.PutObject) {
+	if !a.checkAdmin(w, r, in) {
+		return
+	}
 	obj, ch, err := a.p.Store.Put(r.Context(), in)
 	if errors.Is(err, core.ErrNoChange) {
 		writeJSON(w, http.StatusOK, struct {
