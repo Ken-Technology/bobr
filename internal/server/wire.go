@@ -7,6 +7,9 @@ import (
 	"log/slog"
 	"time"
 
+	"github.com/Ken-Technology/bobr/internal/ab"
+	"github.com/Ken-Technology/bobr/internal/ab/assign"
+	abjob "github.com/Ken-Technology/bobr/internal/ab/job"
 	"github.com/Ken-Technology/bobr/internal/adapter/anthropic"
 	"github.com/Ken-Technology/bobr/internal/adapter/openai"
 	"github.com/Ken-Technology/bobr/internal/api"
@@ -25,6 +28,7 @@ import (
 	"github.com/Ken-Technology/bobr/internal/sessionpin"
 	"github.com/Ken-Technology/bobr/internal/signin"
 	"github.com/Ken-Technology/bobr/internal/simple"
+	"github.com/Ken-Technology/bobr/internal/tenancy"
 	"github.com/Ken-Technology/bobr/internal/thinking"
 	"github.com/Ken-Technology/bobr/web"
 )
@@ -47,6 +51,7 @@ func Wire(cfg config.Config, st core.Store, log *slog.Logger, version string) (a
 	// prompts: the prompt guard.
 
 	// ab: the experiment state guard.
+	st = ab.Guard(st)
 
 	st = changehook.Wrap(st, box, outbound.NewClient(cfg.OutboundPrivate == "deny"), log)
 
@@ -133,6 +138,7 @@ func Wire(cfg config.Config, st core.Store, log *slog.Logger, version string) (a
 	// evals: the eval runner.
 
 	// ab: the experiments.
+	p.Jobs = append(p.Jobs, abjob.Job())
 
 	// catalog: the model catalog.
 
@@ -141,6 +147,12 @@ func Wire(cfg config.Config, st core.Store, log *slog.Logger, version string) (a
 	// observability: the spans and the analytics feed.
 
 	// tenancy: the tenants.
+	tkBox, err := secretbox.New(cfg.MasterKey, secretbox.PurposeTenantKeys)
+	if err != nil {
+		return api.Parts{}, err
+	}
+	p.TenantKeyBox = tkBox
+	p.KeyVerifier = tenancy.Unverified{}
 
 	// surfaces: the CLI, MCP and web app parts.
 
@@ -172,10 +184,12 @@ func Wire(cfg config.Config, st core.Store, log *slog.Logger, version string) (a
 	// catalog: family names to models.
 
 	// ab: the experiment's assignment.
+	p.Resolver = assign.Wrap(p.Resolver)
 
 	// prompts: the prompt fill.
 
 	// tenancy: privacy, picks and tenant keys.
+	p.Resolver = tenancy.New(p.Resolver)
 
 	// batch: the lane.
 

@@ -37,14 +37,23 @@ var (
 	call     = ToolCall{ID: "tc1", Name: "lookup", Arguments: raw}
 	delta    = ToolCallDelta{Index: 1, ID: "tc1", Name: "lookup", Arguments: `{"lo`}
 	endpoint = VendorEndpoint{Adapter: "openai", BaseURL: "https://example.com/v1", KeyHeader: "api-key", MaxTokensField: "max_completion_tokens"}
-	sett     = Settings{Model: "m1", Vendors: []string{"v1"}, Thinking: ThinkingLow, MaxTokens: 100, Temperature: f(0.5), Prompt: &PromptRef{Name: "p", Label: "prod"}, Cache: &CachePolicy{Response: true, TTLSeconds: 60, Scope: "project", Sampling: true, Buckets: 2, IgnoreFields: []string{"user_ref"}, Plan: "off", HoldMS: 500, Predict: &yes}, Capture: &yes}
+	sett     = Settings{Model: "m1", Vendors: []string{"v1"}, Thinking: ThinkingLow, MaxTokens: 100, Temperature: f(0.5), Prompt: &PromptRef{Name: "p", Label: "prod"}, Cache: &CachePolicy{Response: true, TTLSeconds: 60, Scope: "project", Sampling: true, Buckets: 2, IgnoreFields: []string{"user_ref"}, Plan: "off", HoldMS: 500, Predict: &yes}, Capture: &yes, Privacy: &need, Picks: &picks, TenantKeys: TenantKeysRequired}
 	rv       = RouteVendor{Vendor: "v1", VendorModel: "vm1", Weight: 2, Limits: Limits{Concurrency: 1, RPM: 2, TPM: 3}, On: map[ErrorKind]Action{ErrTimeout: ActionRetry}, ServiceTier: "flex", Lane: LaneBatch, Price: &price, Capabilities: &Capabilities{ThinkingLevels: []ThinkingLevel{ThinkingHigh}}, TimeoutMS: 30000,
-		PromptCacheRules: &PromptCacheRules{Mode: "auto", BlockTokens: 64}, Dialect: &dialect, Via: TypeChat}
+		PromptCacheRules: &PromptCacheRules{Mode: "auto", BlockTokens: 64}, Dialect: &dialect, Via: TypeChat, Privacy: &vpriv, Credential: "tk_1", Send: &sendExtra}
 	model = ModelSpec{Family: "fam", Catalog: "lab/m1", Types: []OperationType{TypeChat}, Capabilities: Capabilities{ThinkingLevels: []ThinkingLevel{ThinkingLow}, Tools: true, JSONSchema: true, Streaming: true, PromptCache: true, MaxOutputTokens: 8192, ContextWindow: 128000,
 		ThinkingBudgets: map[ThinkingLevel]int{ThinkingLow: 1024}}, Price: price, Route: []Tier{{Vendors: []RouteVendor{rv}}}}
 	vcat        = VendorCatalog{Provider: "demo-a", List: "off", Prices: "manual", Templates: []IDTemplate{tmpl}, Map: map[string]string{"Swift-2": "acme/swift-2"}}
 	tmpl        = IDTemplate{Labs: []string{"acme"}, Template: "acme-{model}"}
 	catSettings = CatalogSettings{Probe: &yes, Notify: []string{"ops"}, EvalMonthlyCapUSD: 250}
+	expSpec     = ExperimentSpec{Operation: "op1", Control: "default", Unit: UnitTenant, Primary: MetricRef{Metric: "cost_per_call", Better: BetterLower}, Guardrails: []Guardrail{{Metric: "error_rate", MaxWorse: 0.02, Relative: true}}, Metrics: []string{"outcome:reply"}, OutcomeWindowSeconds: 3600, MDE: 0.05, PlannedUnits: 1000, Alpha: 0.05, Mode: ExperimentModeFixed, AutoStop: &yes, State: ExperimentConcluded, StartedAt: &t0, EndedAt: &t1, EndReason: "concluded", Shipped: "concise"}
+	phase       = Phase{Number: 2, Start: t0, End: &t1, ChangeID: 7, Weights: map[string]int{"default": 50, "concise": 50}, Arms: []string{"concise", "default"}, Variants: []Variant{{Name: "default", Weight: 50, Settings: sett}}}
+	event       = PhaseEvent{At: t0, Type: EventModel, Phase: 2, ChangeID: 8, Kind: KindModel, Name: "m1", Detail: "route v1 to v2"}
+	armValue    = ArmValue{Variant: "concise", Value: f(0.5), N: 120, Low: f(0.4), High: f(0.6)}
+	comparison  = Comparison{Variant: "concise", Change: f(-0.1), Low: f(-0.2), High: f(0.01), Relative: f(-0.2), RelativeLow: f(-0.3), RelativeHigh: f(0.02), Verdict: VerdictUndecided, Alpha: 0.025, UnitsNeeded: &id42, UnitsNeededOver10x: true}
+	metric      = MetricResult{Metric: "cost_per_call", Better: BetterLower, Role: MetricDecides, Arms: []ArmValue{armValue}, Comparisons: []Comparison{comparison}, Note: "matured units 0 of 10"}
+	verdict     = Verdict{Status: StatusBetter, Winner: "concise", Decided: true, Arms: map[string]string{"concise": VerdictBetter}}
+	alert       = ReportAlert{Type: AlertDecided, At: t0, Channels: []AlertDelivery{{Channel: "ops", Sent: true, Error: "x"}}}
+	replay      = ReplaySummary{RunID: "r1", Dataset: "d1", StartedAt: t0, Phase: 2, Summary: raw, Gate: raw, Changed: []string{"concise"}}
 	dialect     = Dialect{Thinking: DialectEnableThinking, StreamUsage: DialectAlways, CostField: DialectOpenRouter}
 	unitRule    = UnitRule{When: map[string]string{FactSize: "1024x1024"}, PerUnit: 0.04}
 	mapping     = Mapping{Method: "POST", Path: "/v1/classify", Request: "{'input': req.input}", Response: "{'text': resp.body.text}", Usage: "{'units': 1.0}", Error: "'bad_request'"}
@@ -71,8 +80,8 @@ var contractCases = []contractCase{
 	{name: "VendorSpec",
 		value: VendorSpec{Adapter: "openai", BaseURL: "https://example.com/v1", KeyRef: "k", KeyHeader: "api-key", Headers: map[string]string{"h": "v"}, MaxTokensField: "max_completion_tokens", Catalog: &vcat,
 			Auth: AuthSigV4, Region: "us-east-1", Service: "bedrock", Platform: "vertex", Project: "p1", Query: map[string]string{"api-version": "1"},
-			Dialect: &dialect, Mapping: map[OperationType]Mapping{TypeChat: mapping}, Samples: []Sample{sample}},
-		keys:   "adapter base_url key_ref key_header headers max_tokens_field catalog auth region service platform project query dialect mapping samples",
+			Dialect: &dialect, Mapping: map[OperationType]Mapping{TypeChat: mapping}, Samples: []Sample{sample}, Privacy: &vpriv},
+		keys:   "adapter base_url key_ref key_header headers max_tokens_field catalog auth region service platform project query dialect mapping samples privacy",
 		always: "adapter base_url"},
 	{name: "Price", value: price,
 		keys:   "input cache_read cache_write cache_write_long reasoning output audio_input image_input audio_output image_output per_unit unit_kind unit_name unit_rules source_url as_of source",
@@ -82,7 +91,7 @@ var contractCases = []contractCase{
 		always: ""},
 	{name: "Limits", value: rv.Limits, keys: "concurrency rpm tpm", always: ""},
 	{name: "RouteVendor", value: rv,
-		keys:   "vendor vendor_model weight limits on service_tier lane price capabilities timeout_ms prompt_cache_rules dialect via",
+		keys:   "vendor vendor_model weight limits on service_tier lane price capabilities timeout_ms prompt_cache_rules dialect via privacy credential send",
 		always: "vendor vendor_model"},
 	{name: "Tier", value: Tier{Vendors: []RouteVendor{rv}}, keys: "vendors", always: "vendors"},
 	{name: "ModelSpec", value: model,
@@ -91,7 +100,7 @@ var contractCases = []contractCase{
 	{name: "CachePolicy", value: *sett.Cache, keys: "response ttl_seconds scope sampling buckets ignore_fields plan hold_ms predict", always: ""},
 	{name: "PromptRef", value: *sett.Prompt, keys: "name label", always: "name"},
 	{name: "Settings", value: sett,
-		keys:   "model vendors thinking max_tokens temperature prompt cache capture",
+		keys:   "model vendors thinking max_tokens temperature prompt cache capture privacy picks tenant_keys",
 		always: ""},
 	{name: "GroupSpec", value: GroupSpec{Settings: sett, Owners: []string{"o"}}, keys: "settings owners", always: ""},
 	{name: "Variant", value: Variant{Name: "a", Weight: 50, Settings: sett}, keys: "name weight settings", always: "name weight"},
@@ -105,10 +114,10 @@ var contractCases = []contractCase{
 		always: ""},
 	{name: "SettingsSpec",
 		value: SettingsSpec{Defaults: sett, ChangeWebhookURL: "https://example.com/hook", WebhookSecretRef: "hook.key",
-			CaptureDays: 7, Members: map[string]Role4Key{"@example.com": RoleRead}, Catalog: catSettings,
+			CaptureDays: 7, Members: map[string]Role4Key{"@example.com": RoleRead}, AB: &ABSettings{ReportEverySeconds: 60}, Catalog: catSettings,
 			CacheMaxBytes: 1, CacheMaxTTLSeconds: 60, CacheHotShare: 0.9, CacheWarmShare: 0.6, CacheFingerprintDays: 7, CacheNotify: []string{"ops"},
 			VerdictDays: 60},
-		keys: "defaults change_webhook_url webhook_secret_ref capture_days members catalog " +
+		keys: "defaults change_webhook_url webhook_secret_ref capture_days members ab catalog " +
 			"cache_max_bytes cache_max_ttl_seconds cache_hot_share cache_warm_share cache_fingerprint_days cache_notify " +
 			"verdict_days",
 		always: ""},
@@ -181,19 +190,20 @@ var contractCases = []contractCase{
 		keys:   "call_id project created_at expires_at request response",
 		always: "call_id project created_at expires_at request response"},
 	{name: "APIKey",
-		value:  APIKey{ID: "k1", Project: "p", Name: "ci", Role: RoleChange, Prefix: "bobr_abcdefg", CreatedAt: t0, RevokedAt: &t1},
-		keys:   "id project name role prefix created_at revoked_at",
+		value:  APIKey{ID: "k1", Project: "p", Name: "ci", Role: RoleChange, Prefix: "bobr_abcdefg", CreatedAt: t0, RevokedAt: &t1, Tenant: "acme", Grants: []string{GrantTenantKeys}},
+		keys:   "id project name role prefix created_at revoked_at tenant grants",
 		always: "id project name role prefix created_at"},
 	{name: "Resolved",
 		value: Resolved{Operation: "o", Group: "g", Variant: "v", Type: TypeChat, Sensitive: true, Settings: sett,
 			ModelName: "m1", ModelVersion: 3, Model: model, ConfigHash: "h", Vendors: map[string]VendorEndpoint{"v1": endpoint},
-			Experiment: "x1", NoDirectFallback: true},
-		keys:   "operation group variant type sensitive settings model_name model_version model config_hash vendors experiment no_direct_fallback",
+			Experiment: "x1", NoDirectFallback: true, Privacy: &need, Picked: "m2", Dropped: []RouteDrop{drop}},
+		keys: "operation group variant type sensitive settings model_name model_version model config_hash vendors experiment no_direct_fallback " +
+			"privacy picked dropped",
 		always: "operation group variant type sensitive settings model_name model_version model config_hash"},
 	{name: "VendorEndpoint", value: endpoint, keys: "adapter base_url key_header max_tokens_field", always: "adapter base_url"},
 	{name: "Principal",
-		value:  Principal{Project: "p", Name: "ci", Kind: "key", Role: RoleRead},
-		keys:   "project name kind role",
+		value:  Principal{Project: "p", Name: "ci", Kind: "key", Role: RoleRead, Tenant: "acme", Grants: []string{GrantTenantKeys}},
+		keys:   "project name kind role tenant grants",
 		always: "project name kind role"},
 	{name: "SecretInfo",
 		value:  SecretInfo{Name: "hook-secret", UpdatedAt: t0},
@@ -203,6 +213,77 @@ var contractCases = []contractCase{
 		value:  Notification{Kind: "budget", Title: "t", Text: "x", Severity: "warning", At: t0, Link: "/app/budgets", Data: raw},
 		keys:   "kind title text severity at link data",
 		always: "kind title text severity at"},
+
+	// The A/B workstream's types (ab.go).
+	{name: "ExperimentSpec", value: expSpec,
+		keys:   "operation control unit primary guardrails metrics outcome_window_seconds mde planned_units alpha mode auto_stop state started_at ended_at end_reason shipped",
+		always: "operation primary"},
+	{name: "MetricRef", value: expSpec.Primary, keys: "metric better", always: "metric"},
+	{name: "Guardrail", value: expSpec.Guardrails[0], keys: "metric max_worse relative", always: "metric max_worse"},
+	{name: "ABSettings",
+		value:  ABSettings{ReportEverySeconds: 60, MaxRunning: 5, Notify: []string{"ops"}, ReplayCapUSD: 1.5},
+		keys:   "report_every_seconds max_running notify replay_cap_usd",
+		always: ""},
+	{name: "Outcome",
+		value:  Outcome{ID: "o1", Name: "reply", Unit: "u1", Tenant: "t1", Entity: "e1", CallID: "c1", Value: 2, At: t0, ExternalID: "x1", ReceivedAt: t1},
+		keys:   "id name unit tenant entity call_id value at external_id received_at",
+		always: "id name value at received_at"},
+	{name: "Phase", value: phase,
+		keys:   "number start end change_id weights arms variants",
+		always: "number start change_id weights arms variants"},
+	{name: "PhaseEvent", value: event, keys: "at type phase change_id kind name detail", always: "at type phase"},
+	{name: "SplitCheck",
+		value: SplitCheck{Status: SplitOK, Evidence: f(0.3), Units: map[string]int64{"concise": 10}, Expected: map[string]float64{"concise": 0.5},
+			Crossovers: 1, LeakUnits: 2, NoUnitCalls: 3},
+		keys:   "status evidence units expected crossovers leak_units no_unit_calls",
+		always: "status units expected crossovers leak_units no_unit_calls"},
+	{name: "ArmSummary",
+		value: ArmSummary{Variant: "concise", Weight: 50, Control: true, Units: 10, Calls: 20, SpendUSD: 0.5, Crossovers: 1, NoUnitCalls: 2,
+			Models: map[string]int64{"m1": 20}, ExtraCostPerDayUSD: f(1.5)},
+		keys:   "variant weight control units calls spend_usd crossovers no_unit_calls models extra_cost_per_day_usd",
+		always: "variant weight units calls spend_usd crossovers no_unit_calls"},
+	{name: "ArmValue", value: armValue, keys: "variant value n low high", always: "variant n"},
+	{name: "Comparison", value: comparison,
+		keys:   "variant change low high relative relative_low relative_high verdict alpha units_needed units_needed_over_10x",
+		always: "variant verdict alpha"},
+	{name: "MetricResult", value: metric, keys: "metric better role arms comparisons note", always: "metric better role arms"},
+	{name: "GuardrailResult",
+		value:  GuardrailResult{Metric: "error_rate", MaxWorse: 0.02, Relative: true, Variant: "concise", Change: f(0.01), Low: f(0), High: f(0.03), Bound: f(0.03), Broken: true},
+		keys:   "metric max_worse relative variant change low high bound broken",
+		always: "metric max_worse variant broken"},
+	{name: "Verdict", value: verdict, keys: "status winner decided arms", always: "status decided"},
+	{name: "AlertDelivery", value: alert.Channels[0], keys: "channel sent error", always: "channel sent"},
+	{name: "ReportAlert", value: alert, keys: "type at channels", always: "type at channels"},
+	{name: "ReplaySummary", value: replay, keys: "run_id dataset started_at phase summary gate changed", always: "run_id dataset started_at phase"},
+	{name: "Report",
+		value: Report{Project: "p", Experiment: "x1", Operation: "op1", Phase: 2, Phases: 3, Start: t0, End: &t1, ComputedAt: t1,
+			State: ExperimentRunning, Control: "default", Unit: UnitUnit, Mode: ExperimentModeSequential, Alpha: 0.05,
+			NoControl: true, NotInForce: true, Stale: true, Hourly: true, SplitCheck: SplitCheck{Status: SplitOK},
+			Arms: []ArmSummary{{Variant: "default"}}, Metrics: []MetricResult{metric},
+			Guardrails: []GuardrailResult{{Metric: "error_rate", Variant: "concise"}}, Verdict: verdict,
+			Events: []PhaseEvent{event}, Replay: &replay, Alerts: []ReportAlert{alert}},
+		keys: "project experiment operation phase phases start end computed_at state control unit mode alpha no_control " +
+			"not_in_force stale hourly split_check arms metrics guardrails verdict events replay alerts",
+		always: "project experiment operation phase phases start computed_at state control unit mode alpha split_check arms metrics verdict"},
+	{name: "ReportPoint",
+		value:  ReportPoint{Hour: t0, ComputedAt: t1, Phase: 2, Metric: "cost_per_call", Arms: []ArmValue{armValue}, Comparisons: []Comparison{comparison}},
+		keys:   "hour computed_at phase metric arms comparisons",
+		always: "hour computed_at phase metric arms"},
+	{name: "ExperimentSummary",
+		value: ExperimentSummary{Name: "x1", Version: 3, Spec: expSpec, Phase: &phase, ReportPhase: 2, ComputedAt: &t1, Split: SplitOK,
+			Verdict: &verdict, Primary: &metric},
+		keys:   "name version spec phase report_phase computed_at split verdict primary",
+		always: "name version spec"},
+	{name: "ExperimentDetail",
+		value:  ExperimentDetail{Name: "x1", Version: 3, Spec: expSpec, Phases: []Phase{phase}, Events: []PhaseEvent{event}},
+		keys:   "name version spec phases events",
+		always: "name version spec phases events"},
+	{name: "PlanCounts", value: PlanCounts{Fixed: 100, Sequential: 140}, keys: "fixed sequential", always: "fixed sequential"},
+	{name: "Plan",
+		value: Plan{Operation: "op1", Metric: "cost_per_call", MDE: 0.05, Alpha: 0.05, Power: 0.8, Share: 0.5, Since: t0, Baseline: 0.01,
+			UnitVariance: 0.002, UnitsPerDay: 300, UnitsPerArm: PlanCounts{Fixed: 100, Sequential: 140}, Days: 3, DaysFixed: 2},
+		keys:   "operation metric mde alpha power share since baseline unit_variance units_per_day units_per_arm days days_fixed",
+		always: "operation metric mde alpha power share since baseline unit_variance units_per_day units_per_arm days days_fixed"},
 
 	// catalog: the model catalog's types.
 	{name: "FamilySpec",
@@ -304,7 +385,35 @@ var contractCases = []contractCase{
 		keys: "call_id project operation vendor vendor_model item_id question_id kind value_text value_num probability confidence " +
 			"abstained probability_source created_at expires_at",
 		always: "call_id project operation vendor vendor_model item_id question_id kind abstained probability_source created_at expires_at"},
+
+	// tenancy: privacy routing, picks and tenant keys.
+	{name: "PrivacyNeed", value: need, keys: "zdr no_training regions", always: ""},
+	{name: "VendorPrivacy", value: vpriv, keys: "zdr no_training regions evidence request", always: ""},
+	{name: "SendExtra", value: sendExtra, keys: "headers body", always: ""},
+	{name: "PickPolicy", value: picks, keys: "models", always: "models"},
+	{name: "PickModel", value: PickModel{Model: "m2", OwnKey: true}, keys: "model own_key", always: "model"},
+	{name: "TenantKey",
+		value: TenantKey{ID: "tk_01jd0000000000000000000000", Project: "p", Tenant: "acme", Vendor: "v1", Hint: "wxyz", Privacy: &vpriv,
+			Verified: "ok", Mode: KeyModeExclusive, CreatedAt: t0, CreatedBy: "ci", RevokedAt: &t1, Sealed: []byte("sealed")},
+		keys:   "id project tenant vendor hint privacy verified mode created_at created_by revoked_at",
+		always: "id project tenant vendor hint verified mode created_at created_by"},
+	{name: "KeyHealth", value: KeyHealth{LastOKAt: &t0, LastErrorAt: &t1, LastErrorKind: ErrAuth, Calls30d: 4},
+		keys: "last_ok_at last_error_at last_error_kind calls_30d", always: "calls_30d"},
+	{name: "Pick",
+		value:  Pick{Project: "p", Operation: "o", Group: "g", Tenant: "acme", Entity: "e", Model: "m2", SetAt: t0, SetBy: "ci"},
+		keys:   "project operation group tenant entity model set_at set_by",
+		always: "project model set_at set_by"},
+	{name: "RouteDrop", value: drop, keys: "vendor credential reason", always: "vendor reason"},
 }
+
+// Values of the tenancy types the contract cases share.
+var (
+	need      = PrivacyNeed{ZDR: true, NoTraining: true, Regions: []string{"eu"}}
+	vpriv     = VendorPrivacy{ZDR: PrivacyAccount, NoTraining: PrivacyRequest, Regions: []string{"eu"}, Evidence: "the vendor contract", Request: &sendExtra}
+	sendExtra = SendExtra{Headers: map[string]string{"x-zdr": "1"}, Body: map[string]json.RawMessage{"store": raw}}
+	picks     = PickPolicy{Models: []PickModel{{Model: "m2", OwnKey: true}}}
+	drop      = RouteDrop{Vendor: "v1", Credential: "tk_1", Reason: "no zero data retention"}
+)
 
 // Values of the catalog's types the contract cases share.
 var (
@@ -432,6 +541,7 @@ func TestSpecsHaveNoEmptyBlocks(t *testing.T) {
 	zero := map[Kind]any{
 		KindVendor: VendorSpec{}, KindModel: ModelSpec{}, KindGroup: GroupSpec{},
 		KindOperation: OperationSpec{}, KindOverride: OverrideSpec{}, KindSettings: SettingsSpec{},
+		KindExperiment: ExperimentSpec{},
 
 		// catalog: family, catalog_source
 		KindFamily: FamilySpec{}, KindCatalogSource: CatalogSourceSpec{},
@@ -443,6 +553,8 @@ func TestSpecsHaveNoEmptyBlocks(t *testing.T) {
 		KindOperation: `{"group":"g1","type":"chat","settings":{},"variants":[{"name":"a","weight":1,"settings":{}}]}`,
 		KindOverride:  `{"tenant":"t1","group":"g1","settings":{"max_tokens":5}}`,
 		KindSettings:  `{"defaults":{},"capture_days":7}`,
+
+		KindExperiment: `{"operation":"op1","primary":{"metric":"cost_per_call"},"guardrails":[{"metric":"error_rate","max_worse":0.02}]}`,
 
 		// catalog: family, catalog_source
 		KindFamily:        `{"catalog_family":"acme/swift","current":"m1"}`,

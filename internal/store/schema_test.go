@@ -33,6 +33,7 @@ var wantSchema = map[string][]string{
 	"api_keys": {
 		"id text NO", "project text NO", "name text NO", "role text NO", "sha256 text NO", "prefix text NO",
 		"created_at timestamp with time zone NO", "revoked_at timestamp with time zone YES",
+		"tenant text NO", "grants text NO", // tenancy: 1100
 	},
 	"secrets": {
 		"project text NO", "name text NO", "ciphertext bytea NO", "updated_at timestamp with time zone NO",
@@ -125,6 +126,20 @@ var wantSchema = map[string][]string{
 		"created_at timestamp with time zone NO", "delivered jsonb NO",
 	},
 
+	"ab_outcomes": { // 0600
+		"id uuid NO", "project text NO", "name text NO", "unit_key text NO", "tenant text NO", "entity text NO",
+		"call_id text NO", "value double precision NO", "occurred_at timestamp with time zone NO",
+		"received_at timestamp with time zone NO", "external_id text YES",
+	},
+	"ab_reports": { // 0600
+		"project text NO", "experiment text NO", "phase integer NO", "hour timestamp with time zone NO",
+		"computed_at timestamp with time zone NO", "report jsonb NO",
+	},
+	"ab_replays": { // 0600
+		"project text NO", "experiment text NO", "phase integer NO", "run_id text NO", "dataset text NO",
+		"started_at timestamp with time zone NO",
+	},
+
 	// catalog: 0700
 	"catalog_source_state": {
 		"name text NO", "etag text NO", "last_modified text NO",
@@ -183,6 +198,18 @@ var wantSchema = map[string][]string{
 		"delivery text NO",
 		"deliveries jsonb NO", "next_attempt_at timestamp with time zone YES",
 	},
+
+	// tenancy: 1100
+	"tenant_keys": {
+		"id text NO", "project text NO", "tenant text NO", "vendor text NO",
+		"sealed bytea YES", "hint text NO", "privacy jsonb YES", "verified text NO", "mode text NO",
+		"created_at timestamp with time zone NO", "created_by text NO",
+		"revoked_at timestamp with time zone YES", "revoked_by text NO",
+	},
+	"picks": {
+		"project text NO", "operation text NO", "group_name text NO", "tenant text NO", "entity text NO",
+		"model text NO", "set_at timestamp with time zone NO", "set_by text NO",
+	},
 }
 
 var wantIndexes = []string{
@@ -194,10 +221,15 @@ var wantIndexes = []string{
 	"call_prefixes_project_operation_started", "response_cache_base_key", "response_cache_expires",
 	"response_cache_project_operation", "response_cache_project_scope",
 
+	"ab_outcomes_external", "ab_outcomes_name_time", "ab_outcomes_unit", "ab_replays_phase", // 0600
+
 	// catalog: 0700
 	"catalog_history_run", "catalog_history_subject", "catalog_models_family", "catalog_models_lab", "catalog_offers_model",
 	"catalog_runs_project", "catalog_runs_source", "family_moves_family", "notices_due", "notices_project", "notices_subject",
 	"review_items_open", "vendor_listings_model",
+
+	// tenancy: 1100
+	"tenant_keys_live",
 }
 
 func TestInitSchema(t *testing.T) {

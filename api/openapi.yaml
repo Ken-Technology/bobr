@@ -888,6 +888,14 @@ paths:
           schema:
             type: integer
             minimum: 0
+        - name: payer
+          in: query
+          description: Only rows of this payer - `operator` (the project's vendor key) or `tenant` (a key the call's tenant stored).
+          schema:
+            type: string
+            enum:
+              - operator
+              - tenant
         - $ref: "#/components/parameters/Since"
         - $ref: "#/components/parameters/Until"
         - $ref: "#/components/parameters/Limit"
@@ -985,6 +993,8 @@ paths:
               - lane
               - experiment
               - source
+              - payer
+              - tenant
             default: group
         - name: interval
           in: query
@@ -1032,6 +1042,20 @@ paths:
           description: "`true`: only rows bobr wrote or an admin imported. `false`: only rows apps posted to `POST /v1/ledger/calls`. Absent: every row. Anything else is `invalid`."
           schema:
             type: boolean
+        - name: payer
+          in: query
+          description: Only rows of this payer - `operator` (the project's vendor key) or `tenant` (a key the call's tenant stored).
+          schema:
+            type: string
+            enum:
+              - operator
+              - tenant
+        - name: tenant
+          in: query
+          description: Only calls of this tenant.
+          schema:
+            type: string
+            maxLength: 256
         - name: limit
           in: query
           description: The keys kept, the costliest first; the rest is the others row. Not used with `by=day`.
@@ -1113,6 +1137,17 @@ paths:
             `variant`.
           schema:
             type: boolean
+        - name: pick
+          in: query
+          description: As `X-Bobr-Pick`, the model the call picks.
+          schema:
+            type: string
+            maxLength: 256
+        - name: privacy
+          in: query
+          description: As `X-Bobr-Privacy`, the call's own privacy requirement, in the header's form.
+          schema:
+            type: string
       responses:
         "200":
           description: The resolved config.
@@ -1121,7 +1156,16 @@ paths:
               schema:
                 $ref: "#/components/schemas/Resolved"
         "400":
-          $ref: "#/components/responses/Invalid"
+          description: |
+            `invalid`: a malformed query. `privacy_unmet`: no route entry
+            meets the privacy requirement. `pick_not_allowed`: the operation
+            does not let the call pick that model. `tenant_key_required`: the
+            operation runs only on tenant keys, and the tenant has none for
+            the route.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
         "401":
           $ref: "#/components/responses/Unauthorized"
         "404":
@@ -1287,6 +1331,8 @@ paths:
         - $ref: "#/components/parameters/CacheControlHeader"
         - $ref: "#/components/parameters/TraceParentHeader"
         - $ref: "#/components/parameters/TraceStateHeader"
+        - $ref: "#/components/parameters/PickHeader"
+        - $ref: "#/components/parameters/PrivacyHeader"
         - $ref: "#/components/parameters/DeadlineHeader"
         - $ref: "#/components/parameters/FirstTokenDeadlineHeader"
         - $ref: "#/components/parameters/IdleDeadlineHeader"
@@ -1332,6 +1378,10 @@ paths:
               $ref: "#/components/headers/TraceId"
             X-Bobr-Overhead-Ms:
               $ref: "#/components/headers/OverheadMs"
+            X-Bobr-Payer:
+              $ref: "#/components/headers/Payer"
+            X-Bobr-Privacy:
+              $ref: "#/components/headers/Privacy"
             X-Bobr-Thinking-Override:
               $ref: "#/components/headers/ThinkingOverride"
             Trailer:
@@ -1384,6 +1434,8 @@ paths:
         - $ref: "#/components/parameters/CacheControlHeader"
         - $ref: "#/components/parameters/TraceParentHeader"
         - $ref: "#/components/parameters/TraceStateHeader"
+        - $ref: "#/components/parameters/PickHeader"
+        - $ref: "#/components/parameters/PrivacyHeader"
         - $ref: "#/components/parameters/DeadlineHeader"
       requestBody:
         required: true
@@ -1417,6 +1469,10 @@ paths:
               $ref: "#/components/headers/TraceId"
             X-Bobr-Overhead-Ms:
               $ref: "#/components/headers/OverheadMs"
+            X-Bobr-Payer:
+              $ref: "#/components/headers/Payer"
+            X-Bobr-Privacy:
+              $ref: "#/components/headers/Privacy"
           content:
             application/json:
               schema:
@@ -1443,6 +1499,8 @@ paths:
         - $ref: "#/components/parameters/CacheControlHeader"
         - $ref: "#/components/parameters/TraceParentHeader"
         - $ref: "#/components/parameters/TraceStateHeader"
+        - $ref: "#/components/parameters/PickHeader"
+        - $ref: "#/components/parameters/PrivacyHeader"
         - $ref: "#/components/parameters/DeadlineHeader"
       requestBody:
         required: true
@@ -1476,6 +1534,10 @@ paths:
               $ref: "#/components/headers/TraceId"
             X-Bobr-Overhead-Ms:
               $ref: "#/components/headers/OverheadMs"
+            X-Bobr-Payer:
+              $ref: "#/components/headers/Payer"
+            X-Bobr-Privacy:
+              $ref: "#/components/headers/Privacy"
           content:
             application/json:
               schema:
@@ -1527,6 +1589,8 @@ paths:
         - $ref: "#/components/parameters/CacheControlHeader"
         - $ref: "#/components/parameters/TraceParentHeader"
         - $ref: "#/components/parameters/TraceStateHeader"
+        - $ref: "#/components/parameters/PickHeader"
+        - $ref: "#/components/parameters/PrivacyHeader"
         - $ref: "#/components/parameters/DeadlineHeader"
       requestBody:
         required: true
@@ -1560,6 +1624,10 @@ paths:
               $ref: "#/components/headers/TraceId"
             X-Bobr-Overhead-Ms:
               $ref: "#/components/headers/OverheadMs"
+            X-Bobr-Payer:
+              $ref: "#/components/headers/Payer"
+            X-Bobr-Privacy:
+              $ref: "#/components/headers/Privacy"
           content:
             application/json:
               schema:
@@ -1632,6 +1700,8 @@ paths:
         - $ref: "#/components/parameters/CacheControlHeader"
         - $ref: "#/components/parameters/TraceParentHeader"
         - $ref: "#/components/parameters/TraceStateHeader"
+        - $ref: "#/components/parameters/PickHeader"
+        - $ref: "#/components/parameters/PrivacyHeader"
         - $ref: "#/components/parameters/DeadlineHeader"
         - name: anthropic-version
           in: header
@@ -1674,6 +1744,10 @@ paths:
               $ref: "#/components/headers/TraceId"
             X-Bobr-Overhead-Ms:
               $ref: "#/components/headers/OverheadMs"
+            X-Bobr-Payer:
+              $ref: "#/components/headers/Payer"
+            X-Bobr-Privacy:
+              $ref: "#/components/headers/Privacy"
             X-Bobr-Thinking-Override:
               $ref: "#/components/headers/ThinkingOverride"
           content:
@@ -1712,6 +1786,8 @@ paths:
         - $ref: "#/components/parameters/CacheControlHeader"
         - $ref: "#/components/parameters/TraceParentHeader"
         - $ref: "#/components/parameters/TraceStateHeader"
+        - $ref: "#/components/parameters/PickHeader"
+        - $ref: "#/components/parameters/PrivacyHeader"
         - $ref: "#/components/parameters/DeadlineHeader"
       requestBody:
         required: true
@@ -1747,6 +1823,10 @@ paths:
               $ref: "#/components/headers/TraceId"
             X-Bobr-Overhead-Ms:
               $ref: "#/components/headers/OverheadMs"
+            X-Bobr-Payer:
+              $ref: "#/components/headers/Payer"
+            X-Bobr-Privacy:
+              $ref: "#/components/headers/Privacy"
             X-Bobr-Thinking-Override:
               $ref: "#/components/headers/ThinkingOverride"
           content:
@@ -1860,6 +1940,617 @@ paths:
         "403":
           $ref: "#/components/responses/Forbidden"
 
+  # ---- A/B experiments ----
+
+  /admin/v1/experiments:
+    get:
+      operationId: listExperiments
+      tags: [admin]
+      summary: List the experiments, with each one's current phase and newest report
+      description: |
+        Every experiment object, by name, with its current phase and the
+        verdict and primary metric of its newest stored report.
+      x-bobr-role: read
+      parameters:
+        - name: operation
+          in: query
+          description: Only experiments on this operation.
+          schema:
+            type: string
+        - name: state
+          in: query
+          description: Only experiments in this state.
+          schema:
+            $ref: "#/components/schemas/ExperimentState"
+      responses:
+        "200":
+          description: The experiments.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ExperimentList"
+        "400":
+          $ref: "#/components/responses/Invalid"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "503":
+          description: The database is down, or a report query ran past its timeout. Code `unavailable`.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+
+  /admin/v1/experiments/{name}:
+    parameters:
+      - $ref: "#/components/parameters/ObjectName"
+    get:
+      operationId: getExperiment
+      tags: [admin]
+      summary: Get one experiment with its phases and events
+      x-bobr-role: read
+      responses:
+        "200":
+          description: The experiment.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ExperimentDetail"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /admin/v1/experiments/{name}/start:
+    parameters:
+      - $ref: "#/components/parameters/ObjectName"
+    post:
+      operationId: startExperiment
+      tags: [admin]
+      summary: Start a draft experiment
+      description: |
+        Sets the experiment's state to `running` and, with `weights`, the
+        operation's variant weights, in one audited write. With
+        `dry_run=true`, nothing is written.
+      x-bobr-role: change
+      parameters:
+        - $ref: "#/components/parameters/Reason"
+        - $ref: "#/components/parameters/OnBehalfOf"
+        - $ref: "#/components/parameters/DryRun"
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/WeightsRequest"
+      responses:
+        "200":
+          description: The written objects and their changes.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ABWriteResult"
+        "400":
+          $ref: "#/components/responses/Invalid"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+
+  /admin/v1/experiments/{name}/ramp:
+    parameters:
+      - $ref: "#/components/parameters/ObjectName"
+    post:
+      operationId: rampExperiment
+      tags: [admin]
+      summary: Change a running experiment's weights
+      description: |
+        Sets the operation's variant weights, which starts a new phase. It
+        needs `weights`: a body without them answers 400. With
+        `dry_run=true`, nothing is written.
+      x-bobr-role: change
+      parameters:
+        - $ref: "#/components/parameters/Reason"
+        - $ref: "#/components/parameters/OnBehalfOf"
+        - $ref: "#/components/parameters/DryRun"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/WeightsRequest"
+      responses:
+        "200":
+          description: The written objects and their changes.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ABWriteResult"
+        "400":
+          $ref: "#/components/responses/Invalid"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+
+  /admin/v1/experiments/{name}/stop:
+    parameters:
+      - $ref: "#/components/parameters/ObjectName"
+    post:
+      operationId: stopExperiment
+      tags: [admin]
+      summary: Stop a running experiment
+      description: |
+        Sets the experiment's state to `stopped`. With `dry_run=true`,
+        nothing is written.
+      x-bobr-role: change
+      parameters:
+        - $ref: "#/components/parameters/Reason"
+        - $ref: "#/components/parameters/OnBehalfOf"
+        - $ref: "#/components/parameters/DryRun"
+      responses:
+        "200":
+          description: The written objects and their changes.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ABWriteResult"
+        "400":
+          $ref: "#/components/responses/Invalid"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+
+  /admin/v1/experiments/{name}/conclude:
+    parameters:
+      - $ref: "#/components/parameters/ObjectName"
+    post:
+      operationId: concludeExperiment
+      tags: [admin]
+      summary: Conclude an experiment and ship one variant
+      description: |
+        Sets the experiment's state to `concluded` and ships the variant
+        `ship`. With `dry_run=true`, nothing is written.
+      x-bobr-role: change
+      parameters:
+        - $ref: "#/components/parameters/Reason"
+        - $ref: "#/components/parameters/OnBehalfOf"
+        - $ref: "#/components/parameters/DryRun"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ConcludeRequest"
+      responses:
+        "200":
+          description: The written objects and their changes.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ABWriteResult"
+        "400":
+          $ref: "#/components/responses/Invalid"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+
+  /admin/v1/experiments/{name}/report:
+    parameters:
+      - $ref: "#/components/parameters/ObjectName"
+    get:
+      operationId: getExperimentReport
+      tags: [admin]
+      summary: The report of one phase of an experiment
+      x-bobr-role: read
+      parameters:
+        - name: phase
+          in: query
+          description: The phase; the current one when left out.
+          schema:
+            type: integer
+            minimum: 1
+        - name: fresh
+          in: query
+          description: Compute the report now instead of reading the newest stored one.
+          schema:
+            type: boolean
+            default: false
+      responses:
+        "200":
+          description: The report.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Report"
+        "400":
+          $ref: "#/components/responses/Invalid"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "503":
+          description: The database is down, or a report query ran past its timeout. Code `unavailable`.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+
+  /admin/v1/experiments/{name}/history:
+    parameters:
+      - $ref: "#/components/parameters/ObjectName"
+    get:
+      operationId: getExperimentHistory
+      tags: [admin]
+      summary: One metric's hourly values over a phase
+      x-bobr-role: read
+      parameters:
+        - name: phase
+          in: query
+          description: The phase; the current one when left out.
+          schema:
+            type: integer
+            minimum: 1
+        - name: metric
+          in: query
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: The hourly points, oldest first.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ReportHistory"
+        "400":
+          $ref: "#/components/responses/Invalid"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /admin/v1/experiments/{name}/replay:
+    parameters:
+      - $ref: "#/components/parameters/ObjectName"
+    post:
+      operationId: replayExperiment
+      tags: [admin]
+      summary: Replay a phase's arms on an eval suite
+      description: |
+        Starts an eval run of the phase's arms on a sample of the suite's
+        dataset, under the project's replay spend cap. A replay writes no
+        registry object: this takes no `X-Bobr-Reason` and has no dry run.
+      x-bobr-role: change
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ReplayRequest"
+      responses:
+        "200":
+          description: The run that replays the phase.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ReplayResponse"
+        "400":
+          $ref: "#/components/responses/Invalid"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+
+  /admin/v1/operations/{name}/plan:
+    parameters:
+      - $ref: "#/components/parameters/ObjectName"
+    get:
+      operationId: planExperiment
+      tags: [admin]
+      summary: How many units and days a test on this operation needs
+      x-bobr-role: read
+      parameters:
+        - name: metric
+          in: query
+          schema:
+            type: string
+        - name: mde
+          in: query
+          description: The smallest relative change worth finding.
+          schema:
+            type: number
+            exclusiveMinimum: 0
+            exclusiveMaximum: 1
+        - name: alpha
+          in: query
+          schema:
+            type: number
+            exclusiveMinimum: 0
+            maximum: 0.2
+        - name: power
+          in: query
+          schema:
+            type: number
+            exclusiveMinimum: 0
+            exclusiveMaximum: 1
+        - name: share
+          in: query
+          description: The share of the operation's traffic the test gets, both arms together.
+          schema:
+            type: number
+            exclusiveMinimum: 0
+            maximum: 1
+            default: 1
+        - name: since
+          in: query
+          description: Read the baseline from calls at or after this time.
+          schema:
+            type: string
+            format: date-time
+        - name: variant
+          in: query
+          description: Read the baseline from this variant's calls; every variant when left out.
+          schema:
+            type: string
+        - name: unit
+          in: query
+          schema:
+            $ref: "#/components/schemas/UnitKind"
+      responses:
+        "200":
+          description: The plan.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Plan"
+        "400":
+          $ref: "#/components/responses/Invalid"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /admin/v1/operations/{name}/variants:
+    parameters:
+      - $ref: "#/components/parameters/ObjectName"
+    post:
+      operationId: addVariant
+      tags: [admin]
+      summary: Add a variant to an operation
+      description: |
+        Writes the operation with one more variant. With `dry_run=true`,
+        nothing is written.
+      x-bobr-role: change
+      parameters:
+        - $ref: "#/components/parameters/Reason"
+        - $ref: "#/components/parameters/OnBehalfOf"
+        - $ref: "#/components/parameters/DryRun"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/Variant"
+      responses:
+        "200":
+          description: The written objects and their changes.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ABWriteResult"
+        "400":
+          $ref: "#/components/responses/Invalid"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+
+  /admin/v1/operations/{name}/variants/{variant}:
+    parameters:
+      - $ref: "#/components/parameters/ObjectName"
+      - name: variant
+        in: path
+        required: true
+        description: The variant's name.
+        schema:
+          type: string
+    patch:
+      operationId: setVariant
+      tags: [admin]
+      summary: Change a variant's weight or settings
+      description: |
+        A field that is set replaces that field of the variant. With
+        `dry_run=true`, nothing is written.
+      x-bobr-role: change
+      parameters:
+        - $ref: "#/components/parameters/Reason"
+        - $ref: "#/components/parameters/OnBehalfOf"
+        - $ref: "#/components/parameters/DryRun"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/VariantPatch"
+      responses:
+        "200":
+          description: The written objects and their changes.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ABWriteResult"
+        "400":
+          $ref: "#/components/responses/Invalid"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+    delete:
+      operationId: removeVariant
+      tags: [admin]
+      summary: Remove a variant from an operation
+      description: |
+        Writes the operation without the variant. With `dry_run=true`,
+        nothing is written.
+      x-bobr-role: change
+      parameters:
+        - $ref: "#/components/parameters/Reason"
+        - $ref: "#/components/parameters/OnBehalfOf"
+        - $ref: "#/components/parameters/DryRun"
+      responses:
+        "200":
+          description: The written objects and their changes.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ABWriteResult"
+        "400":
+          $ref: "#/components/responses/Invalid"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+
+  /v1/outcomes:
+    post:
+      operationId: postOutcomes
+      tags: [admin]
+      summary: Report business outcomes per unit
+      description: |
+        Stores each outcome in the key's project. An outcome whose
+        `external_id` already exists in the project is skipped and counted
+        as a duplicate. Outcomes hold names, numbers and opaque ids, never
+        text. Outcomes are not a config change: this takes no
+        `X-Bobr-Reason` and has no dry run.
+      x-bobr-role: call
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PostOutcomesRequest"
+      responses:
+        "200":
+          description: How many outcomes were stored and skipped.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PostOutcomesResponse"
+        "400":
+          $ref: "#/components/responses/Invalid"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "503":
+          description: The database is down. Code `unavailable`.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+
+  /admin/v1/outcomes:
+    get:
+      operationId: listOutcomes
+      tags: [admin]
+      summary: List outcomes, one page at a time
+      x-bobr-role: read
+      parameters:
+        - name: name
+          in: query
+          schema:
+            type: string
+        - name: unit
+          in: query
+          schema:
+            type: string
+        - name: tenant
+          in: query
+          schema:
+            type: string
+        - name: entity
+          in: query
+          schema:
+            type: string
+        - name: since
+          in: query
+          description: Only outcomes that happened at or after this time.
+          schema:
+            type: string
+            format: date-time
+        - name: limit
+          in: query
+          description: Page size. Default 100, max 500.
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 500
+            default: 100
+        - name: cursor
+          in: query
+          description: The `next_cursor` of the previous page.
+          schema:
+            type: string
+      responses:
+        "200":
+          description: One page of outcomes.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OutcomeList"
+        "400":
+          $ref: "#/components/responses/Invalid"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+
   /mcp:
     post:
       operationId: mcp
@@ -1926,6 +2617,360 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/JSONRPCMessage"
+
+  # tenancy: tenant vendor keys, model picks and the privacy check. Every one
+  # answers 404 `not_found` "<route> is not built yet" until the task that
+  # builds it has merged.
+
+  /admin/v1/tenants/{tenant}/keys/{vendor}:
+    parameters:
+      - $ref: "#/components/parameters/TenantName"
+      - $ref: "#/components/parameters/VendorName"
+    put:
+      operationId: putTenantKey
+      tags: [admin]
+      summary: Store a tenant's own key for a vendor
+      description: |
+        Seals the key and stores it as the tenant's live key for the vendor,
+        in place of the one before, which is shredded. Needs `admin`, or a
+        key with the `tenant_keys` grant; a key bound to a tenant acts only
+        for that tenant. With `verify` (the default), bobr first checks the
+        key with the vendor. The key is never shown again: `hint` holds its
+        last 4 characters. At most 10,000 live tenant keys per project (409
+        `conflict`). With `dry_run=true`, nothing is written.
+      x-bobr-role: call
+      parameters:
+        - $ref: "#/components/parameters/Reason"
+        - $ref: "#/components/parameters/OnBehalfOf"
+        - $ref: "#/components/parameters/DryRun"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/TenantKeyPut"
+      responses:
+        "200":
+          description: The stored key and its change.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TenantKeyWrite"
+        "400":
+          $ref: "#/components/responses/Invalid"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+    patch:
+      operationId: patchTenantKey
+      tags: [admin]
+      summary: Change the mode of a tenant's live key
+      description: |
+        Changes the live key's `mode` in place; the key itself stays. `change`
+        is null when the key already has that mode. Who may: as for the PUT.
+        With `dry_run=true`, nothing is written.
+      x-bobr-role: call
+      parameters:
+        - $ref: "#/components/parameters/Reason"
+        - $ref: "#/components/parameters/OnBehalfOf"
+        - $ref: "#/components/parameters/DryRun"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/TenantKeyModePatch"
+      responses:
+        "200":
+          description: The key and its change, null when the mode was already set.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TenantKeyWrite"
+        "400":
+          $ref: "#/components/responses/Invalid"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+    delete:
+      operationId: deleteTenantKey
+      tags: [admin]
+      summary: Revoke a tenant's live key
+      description: |
+        Revokes the live key and shreds its sealed value, so it can never be
+        used again. Who may: as for the PUT. With `dry_run=true`, nothing is
+        written.
+      x-bobr-role: call
+      parameters:
+        - $ref: "#/components/parameters/Reason"
+        - $ref: "#/components/parameters/OnBehalfOf"
+        - $ref: "#/components/parameters/DryRun"
+      responses:
+        "200":
+          description: The revoked key and its change.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TenantKeyWrite"
+        "400":
+          $ref: "#/components/responses/Invalid"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /admin/v1/tenants/{tenant}/keys:
+    parameters:
+      - $ref: "#/components/parameters/TenantName"
+    get:
+      operationId: listTenantKeys
+      tags: [admin]
+      summary: A tenant's live keys, with their health
+      description: |
+        Never the keys themselves. A key bound to a tenant sees only its own
+        tenant's keys.
+      x-bobr-role: call
+      parameters:
+        - $ref: "#/components/parameters/Limit"
+        - name: cursor
+          in: query
+          description: Opaque, the `next_cursor` of the previous page.
+          schema:
+            type: string
+      responses:
+        "200":
+          description: One page of keys.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TenantKeyList"
+        "400":
+          $ref: "#/components/responses/Invalid"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /admin/v1/tenant-keys:
+    get:
+      operationId: listProjectTenantKeys
+      tags: [admin]
+      summary: Every live tenant key of the project
+      description: Never the keys themselves. Needs the `read` role.
+      x-bobr-role: read
+      parameters:
+        - name: vendor
+          in: query
+          description: Only keys for this vendor.
+          schema:
+            type: string
+            maxLength: 256
+        - $ref: "#/components/parameters/Limit"
+        - name: cursor
+          in: query
+          description: Opaque, the `next_cursor` of the previous page.
+          schema:
+            type: string
+      responses:
+        "200":
+          description: One page of keys.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TenantKeyList"
+        "400":
+          $ref: "#/components/responses/Invalid"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /admin/v1/picks:
+    put:
+      operationId: putPick
+      tags: [admin]
+      summary: Store a model pick for a tenant or an entity
+      description: |
+        Calls of the operation or group for that tenant or entity then run
+        the picked model while it is one the operation lets them pick; a
+        stale pick never fails a call. A key bound to a tenant acts only for
+        that tenant. At most 10,000 stored picks per project (409
+        `conflict`). With `dry_run=true`, nothing is written.
+      x-bobr-role: call
+      parameters:
+        - $ref: "#/components/parameters/Reason"
+        - $ref: "#/components/parameters/OnBehalfOf"
+        - $ref: "#/components/parameters/DryRun"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PickPut"
+      responses:
+        "200":
+          description: The stored pick and its change.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PickWrite"
+        "400":
+          $ref: "#/components/responses/Invalid"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+    delete:
+      operationId: deletePick
+      tags: [admin]
+      summary: Remove a stored pick
+      description: |
+        The query names the pick as the PUT's body does. Who may: as for the
+        PUT. With `dry_run=true`, nothing is written.
+      x-bobr-role: call
+      parameters:
+        - name: operation
+          in: query
+          schema:
+            type: string
+            maxLength: 256
+        - name: group
+          in: query
+          schema:
+            type: string
+            maxLength: 256
+        - name: tenant
+          in: query
+          schema:
+            type: string
+            maxLength: 256
+        - name: entity
+          in: query
+          schema:
+            type: string
+            maxLength: 256
+        - $ref: "#/components/parameters/Reason"
+        - $ref: "#/components/parameters/OnBehalfOf"
+        - $ref: "#/components/parameters/DryRun"
+      responses:
+        "200":
+          description: The removed pick and its change.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PickWrite"
+        "400":
+          $ref: "#/components/responses/Invalid"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+    get:
+      operationId: listPicks
+      tags: [admin]
+      summary: List stored picks
+      description: A key bound to a tenant sees only its own tenant's picks.
+      x-bobr-role: call
+      parameters:
+        - name: tenant
+          in: query
+          schema:
+            type: string
+            maxLength: 256
+        - name: entity
+          in: query
+          schema:
+            type: string
+            maxLength: 256
+        - name: operation
+          in: query
+          schema:
+            type: string
+            maxLength: 256
+        - name: group
+          in: query
+          schema:
+            type: string
+            maxLength: 256
+        - $ref: "#/components/parameters/Limit"
+        - name: cursor
+          in: query
+          description: Opaque, the `next_cursor` of the previous page.
+          schema:
+            type: string
+      responses:
+        "200":
+          description: One page of picks.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PickList"
+        "400":
+          $ref: "#/components/responses/Invalid"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /admin/v1/privacy/check:
+    get:
+      operationId: privacyCheck
+      tags: [admin]
+      summary: Which privacy requirements apply, and which vendors meet them
+      description: |
+        Lists every privacy requirement that applies to the operation's or
+        the tenant's calls, with the vendors that meet each, and every
+        override whose requirement no vendor of its route meets. Needs the
+        `read` role.
+      x-bobr-role: read
+      parameters:
+        - name: operation
+          in: query
+          schema:
+            type: string
+            maxLength: 256
+        - name: tenant
+          in: query
+          schema:
+            type: string
+            maxLength: 256
+      responses:
+        "200":
+          description: The requirements and the unmet ones.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PrivacyCheck"
+        "400":
+          $ref: "#/components/responses/Invalid"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
 
   # catalog: the model catalog's routes. Every one answers 404 `not_found`
   # "<route> is not built yet" until the task that builds it has merged.
@@ -3530,6 +4575,48 @@ components:
         minimum: 1
         maximum: 600000
 
+    # tenancy: the tenancy workstream's parameters.
+    PickHeader:
+      name: X-Bobr-Pick
+      in: header
+      description: |
+        The model this call runs, instead of the one the registry resolves:
+        one of the models the operation's `picks` lists, else 400
+        `pick_not_allowed`. It wins over a stored pick. At most 256 bytes of
+        valid UTF-8, with no control characters.
+      schema:
+        type: string
+        maxLength: 256
+    PrivacyHeader:
+      name: X-Bobr-Privacy
+      in: header
+      description: |
+        What this call requires of its vendor, on top of what its operation
+        and tenant require: comma-separated items, `zdr`, `no-training` and
+        `region=<region>` once per allowed region, at most 16 items. Every
+        route entry that does not meet it is left out; when none is left the
+        call answers 400 `privacy_unmet` and nothing is sent. A malformed
+        value answers 400 `invalid`.
+      schema:
+        type: string
+    TenantName:
+      name: tenant
+      in: path
+      required: true
+      description: The tenant, as `X-Bobr-Tenant` names it.
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 256
+    VendorName:
+      name: vendor
+      in: path
+      required: true
+      description: The name of a vendor object.
+      schema:
+        type: string
+        pattern: "^[a-z0-9][a-z0-9._-]{0,127}$"
+
     # catalog: the model catalog's path parameters.
     CatalogLab:
       name: lab
@@ -3655,6 +4742,24 @@ components:
         enum:
           - "true"
           - "false"
+
+    # tenancy: the tenancy workstream's response headers.
+    Payer:
+      description: |
+        Whose vendor key paid for the answering attempt: `operator` (the
+        project's) or `tenant` (one the call's tenant stored). Left out on
+        streamed answers.
+      schema:
+        type: string
+        enum:
+          - operator
+          - tenant
+    Privacy:
+      description: |
+        The privacy requirement the call ran with, in the form of the
+        `X-Bobr-Privacy` request header; absent when it had none.
+      schema:
+        type: string
 
   responses:
     Unauthorized:
@@ -3812,22 +4917,25 @@ components:
     Kind:
       type: string
       description: |
-        The kind of a change: a registry object kind (ObjectKind), or `key` or
-        `secret` for the audited writes of API keys and secrets. `cache` is a
-        response cache purge, which only writes a change row and cannot be
-        reverted.
+        The kind of a change: a registry object kind (ObjectKind), or `key`,
+        `secret`, `pick` or `tenant_key` for the audited writes of API keys,
+        secrets, stored picks and tenant keys. `cache` is a response cache
+        purge, which only writes a change row and cannot be reverted.
       enum:
         - vendor
         - model
         - group
         - operation
         - override
+        - experiment
         - settings
         - key
         - secret
         - family
         - catalog_source
         - cache
+        - pick
+        - tenant_key
     ObjectKind:
       type: string
       description: The kind of a registry object. Keys and secrets are not objects.
@@ -3837,6 +4945,7 @@ components:
         - group
         - operation
         - override
+        - experiment
         - settings
         - family
         - catalog_source
@@ -4144,6 +5253,9 @@ components:
           maxItems: 32
           items:
             $ref: "#/components/schemas/Sample"
+        privacy:
+          $ref: "#/components/schemas/VendorPrivacy"
+          description: What the vendor offers about where data goes, with evidence. Absent claims nothing.
     Price:
       type: object
       description: |
@@ -4343,6 +5455,19 @@ components:
             `chat`: this chat model serves the model's evaluation or OCR type
             through bobr's bridge. Absent means the vendor serves the type
             itself.
+        privacy:
+          $ref: "#/components/schemas/VendorPrivacy"
+          description: What this entry offers about where data goes, over its vendor's `privacy`.
+        credential:
+          type: string
+          description: |
+            Set by bobr in a resolved route, never written (400 `invalid`):
+            the tenant key the entry runs on. Absent for the operator's key.
+        send:
+          $ref: "#/components/schemas/SendExtra"
+          description: |
+            Set by bobr in a resolved route, never written (400 `invalid`):
+            what the call adds to its request to meet a `request` claim.
     Tier:
       type: object
       additionalProperties: false
@@ -4482,6 +5607,12 @@ components:
           $ref: "#/components/schemas/CachePolicy"
         capture:
           type: boolean
+        privacy:
+          $ref: "#/components/schemas/PrivacyNeed"
+        picks:
+          $ref: "#/components/schemas/PickPolicy"
+        tenant_keys:
+          $ref: "#/components/schemas/TenantKeyUse"
     GroupSpec:
       type: object
       additionalProperties: false
@@ -4584,6 +5715,8 @@ components:
               - read
               - change
               - admin
+        ab:
+          $ref: "#/components/schemas/ABSettings"
         catalog:
           $ref: "#/components/schemas/CatalogSettings"
         cache_max_bytes:
@@ -4776,6 +5909,828 @@ components:
         expires_at:
           type: string
           format: date-time
+
+    # ---- A/B experiments (internal/core/ab.go) ----
+
+    ExperimentState:
+      type: string
+      description: Where an experiment is in its life. Only the A/B routes and auto-stop change it.
+      enum:
+        - draft
+        - running
+        - stopped
+        - concluded
+    UnitKind:
+      type: string
+      description: |
+        Which call field an experiment randomizes on: `unit` (X-Bobr-Unit),
+        `tenant` (X-Bobr-Tenant), `entity` (X-Bobr-Entity), or `call`, each
+        call on its own.
+      enum:
+        - unit
+        - tenant
+        - entity
+        - call
+    MetricRef:
+      type: object
+      additionalProperties: false
+      required: [metric]
+      properties:
+        metric:
+          type: string
+          description: |
+            A call metric, or `outcome:`, `outcome_value:` or `score:` and a
+            name.
+        better:
+          type: string
+          description: The direction that is better; absent means the metric's own.
+          enum:
+            - lower
+            - higher
+    Guardrail:
+      type: object
+      description: |
+        A limit on how much worse a treatment arm may be on one metric.
+        `max_worse` is absolute, or a share of the control's value when
+        `relative` is set (0.25 is 25% worse).
+      additionalProperties: false
+      required: [metric, max_worse]
+      properties:
+        metric:
+          type: string
+        max_worse:
+          type: number
+          exclusiveMinimum: 0
+        relative:
+          type: boolean
+    ExperimentSpec:
+      type: object
+      description: |
+        An A/B test on one operation. A field left out takes its default when
+        read; the store keeps the spec as written. A draft or running
+        experiment must name an operation that exists and a control variant
+        it has.
+      additionalProperties: false
+      required: [operation, primary]
+      properties:
+        operation:
+          type: string
+        control:
+          type: string
+          description: The control variant. Absent means `default`.
+        unit:
+          $ref: "#/components/schemas/UnitKind"
+        primary:
+          $ref: "#/components/schemas/MetricRef"
+        guardrails:
+          type: array
+          items:
+            $ref: "#/components/schemas/Guardrail"
+        metrics:
+          type: array
+          description: Metrics to watch. Every call metric is always shown.
+          items:
+            type: string
+        outcome_window_seconds:
+          type: integer
+          minimum: 0
+          maximum: 31536000
+          description: How long after a unit's first call its outcomes count. 0 means 604800; else from 60 to 31536000 (365 days).
+        mde:
+          type: number
+          minimum: 0
+          exclusiveMaximum: 1
+          description: The smallest relative change worth finding. 0 means not set.
+        planned_units:
+          type: integer
+          minimum: 0
+          description: Units per arm. 0 means not set.
+        alpha:
+          type: number
+          minimum: 0
+          maximum: 0.2
+          description: 0 means 0.05.
+        mode:
+          type: string
+          description: |
+            `sequential` intervals are valid at every look; `fixed` intervals
+            are valid once, at the planned size. Absent means `sequential`.
+          enum:
+            - sequential
+            - fixed
+        auto_stop:
+          type: boolean
+          description: Lower a treatment arm that breaks a guardrail to weight 0. Absent means true.
+        state:
+          $ref: "#/components/schemas/ExperimentState"
+        started_at:
+          type: string
+          format: date-time
+          description: Set exactly when the state is not `draft`.
+        ended_at:
+          type: string
+          format: date-time
+          description: Set exactly when the state is `stopped` or `concluded`.
+        end_reason:
+          type: string
+          maxLength: 256
+          description: '"stopped by <who>", "guardrail <metric>" or "concluded".'
+        shipped:
+          type: string
+          description: The variant a conclude shipped. Set only when the state is `concluded`.
+    ABSettings:
+      type: object
+      description: A project's A/B settings.
+      additionalProperties: false
+      properties:
+        report_every_seconds:
+          type: integer
+          minimum: 0
+          maximum: 86400
+          description: How often the report job reports the project. 0 means 300; else from 10 to 86400 (a day).
+        max_running:
+          type: integer
+          minimum: 0
+          description: How many experiments may run at once. 0 means 50.
+        notify:
+          type: array
+          description: The channels alerts go to.
+          items:
+            type: string
+        replay_cap_usd:
+          type: number
+          minimum: 0
+          description: The spend cap of one replay's eval run. 0 means 2.
+    Outcome:
+      type: object
+      description: One business result for a unit, reported by an app. It holds no text.
+      required: [id, name, value, at, received_at]
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+        unit:
+          type: string
+        tenant:
+          type: string
+        entity:
+          type: string
+        call_id:
+          type: string
+        value:
+          type: number
+        at:
+          type: string
+          format: date-time
+          description: When it happened.
+        external_id:
+          type: string
+        received_at:
+          type: string
+          format: date-time
+    Phase:
+      type: object
+      description: A stretch of an experiment with one set of weights and arm settings.
+      required: [number, start, change_id, weights, arms, variants]
+      properties:
+        number:
+          type: integer
+          minimum: 1
+        start:
+          type: string
+          format: date-time
+        end:
+          type: string
+          format: date-time
+          description: Absent while the phase runs.
+        change_id:
+          type: integer
+          format: int64
+          description: The change that started the phase.
+        weights:
+          type: object
+          description: The weight of every variant of the operation.
+          additionalProperties:
+            type: integer
+        arms:
+          type: array
+          description: The variants with weight above 0, by name.
+          items:
+            type: string
+        variants:
+          type: array
+          description: The operation's variants as they were.
+          items:
+            $ref: "#/components/schemas/Variant"
+    PhaseEvent:
+      type: object
+      description: Something that happened during an experiment, such as a model change or a new phase.
+      required: [at, type, phase]
+      properties:
+        at:
+          type: string
+          format: date-time
+        type:
+          type: string
+          enum:
+            - phase
+            - model
+            - family
+            - label
+            - drain
+            - stop
+            - conclude
+            - not_in_force
+        phase:
+          type: integer
+        change_id:
+          type: integer
+          format: int64
+        kind:
+          $ref: "#/components/schemas/Kind"
+        name:
+          type: string
+        detail:
+          type: string
+          description: Names and numbers only.
+    SplitCheck:
+      type: object
+      description: The sample ratio check of one phase.
+      required: [status, units, expected, crossovers, leak_units, no_unit_calls]
+      properties:
+        status:
+          type: string
+          enum:
+            - too_few
+            - leak
+            - mismatch
+            - ok
+        evidence:
+          type: number
+          description: The Bayes factor; absent under 100 units.
+        units:
+          type: object
+          description: Units by the arm of each unit's first call.
+          additionalProperties:
+            type: integer
+            format: int64
+        expected:
+          type: object
+          description: Each arm's share of the weights.
+          additionalProperties:
+            type: number
+        crossovers:
+          type: integer
+          format: int64
+          description: Units seen in two arms.
+        leak_units:
+          type: integer
+          format: int64
+          description: Units in an arm of weight 0.
+        no_unit_calls:
+          type: integer
+          format: int64
+    ArmSummary:
+      type: object
+      description: One arm's counts in a phase.
+      required: [variant, weight, units, calls, spend_usd, crossovers, no_unit_calls]
+      properties:
+        variant:
+          type: string
+        weight:
+          type: integer
+        control:
+          type: boolean
+        units:
+          type: integer
+          format: int64
+        calls:
+          type: integer
+          format: int64
+        spend_usd:
+          type: number
+        crossovers:
+          type: integer
+          format: int64
+        no_unit_calls:
+          type: integer
+          format: int64
+        models:
+          type: object
+          description: Calls per model.
+          additionalProperties:
+            type: integer
+            format: int64
+        extra_cost_per_day_usd:
+          type: number
+          description: Treatments only.
+    ArmValue:
+      type: object
+      description: One arm's value of a metric. A value or bound that cannot be computed is absent, never 0.
+      required: [variant, n]
+      properties:
+        variant:
+          type: string
+        value:
+          type: number
+        n:
+          type: integer
+          format: int64
+          description: Units counted.
+        low:
+          type: number
+        high:
+          type: number
+    Comparison:
+      type: object
+      description: One treatment arm against the control on one metric. A value or bound that cannot be computed is absent.
+      required: [variant, verdict, alpha]
+      properties:
+        variant:
+          type: string
+        change:
+          type: number
+          description: The treatment's value minus the control's.
+        low:
+          type: number
+        high:
+          type: number
+        relative:
+          type: number
+          description: The treatment's value over the control's, minus 1.
+        relative_low:
+          type: number
+        relative_high:
+          type: number
+        verdict:
+          type: string
+          enum:
+            - better
+            - worse
+            - equivalent
+            - undecided
+        alpha:
+          type: number
+          description: After the Bonferroni split.
+        units_needed:
+          type: integer
+          format: int64
+        units_needed_over_10x:
+          type: boolean
+    MetricResult:
+      type: object
+      description: One metric across the arms of a phase.
+      required: [metric, better, role, arms]
+      properties:
+        metric:
+          type: string
+        better:
+          type: string
+          enum:
+            - lower
+            - higher
+            - none
+        role:
+          type: string
+          enum:
+            - decides
+            - advisory
+            - descriptive
+        arms:
+          type: array
+          items:
+            $ref: "#/components/schemas/ArmValue"
+        comparisons:
+          type: array
+          items:
+            $ref: "#/components/schemas/Comparison"
+        note:
+          type: string
+    GuardrailResult:
+      type: object
+      description: One guardrail on one treatment arm.
+      required: [metric, max_worse, variant, broken]
+      properties:
+        metric:
+          type: string
+        max_worse:
+          type: number
+        relative:
+          type: boolean
+        variant:
+          type: string
+        change:
+          type: number
+        low:
+          type: number
+        high:
+          type: number
+        bound:
+          type: number
+          description: The one-sided bound in the bad direction.
+        broken:
+          type: boolean
+    Verdict:
+      type: object
+      description: The experiment's answer for a phase.
+      required: [status, decided]
+      properties:
+        status:
+          type: string
+          enum:
+            - untrustworthy
+            - guardrail
+            - better
+            - worse
+            - equivalent
+            - undecided
+            - no_control
+        winner:
+          type: string
+        decided:
+          type: boolean
+        arms:
+          type: object
+          description: Each treatment's verdict on the primary metric.
+          additionalProperties:
+            type: string
+    AlertDelivery:
+      type: object
+      description: One channel's delivery of an alert.
+      required: [channel, sent]
+      properties:
+        channel:
+          type: string
+        sent:
+          type: boolean
+        error:
+          type: string
+    ReportAlert:
+      type: object
+      description: One alert sent for a phase. Each type is recorded once per phase.
+      required: [type, at, channels]
+      properties:
+        type:
+          type: string
+          enum:
+            - ab.srm
+            - ab.decided
+            - ab.guardrail
+        at:
+          type: string
+          format: date-time
+        channels:
+          type: array
+          items:
+            $ref: "#/components/schemas/AlertDelivery"
+    ReplaySummary:
+      type: object
+      description: The newest replay of a phase.
+      required: [run_id, dataset, started_at, phase]
+      properties:
+        run_id:
+          type: string
+        dataset:
+          type: string
+        started_at:
+          type: string
+          format: date-time
+        phase:
+          type: integer
+        summary:
+          type: object
+          description: The run's paired diff.
+        gate:
+          type: object
+          description: The eval gate's answer.
+        changed:
+          type: array
+          description: The arms whose settings changed since the phase.
+          items:
+            type: string
+    Report:
+      type: object
+      description: The computed result of one phase of an experiment.
+      required: [project, experiment, operation, phase, phases, start, computed_at, state, control, unit, mode, alpha, split_check, arms, metrics, verdict]
+      properties:
+        project:
+          type: string
+        experiment:
+          type: string
+        operation:
+          type: string
+        phase:
+          type: integer
+        phases:
+          type: integer
+          description: How many phases the experiment has.
+        start:
+          type: string
+          format: date-time
+        end:
+          type: string
+          format: date-time
+        computed_at:
+          type: string
+          format: date-time
+        state:
+          $ref: "#/components/schemas/ExperimentState"
+        control:
+          type: string
+        unit:
+          $ref: "#/components/schemas/UnitKind"
+        mode:
+          type: string
+          enum:
+            - sequential
+            - fixed
+        alpha:
+          type: number
+        no_control:
+          type: boolean
+        not_in_force:
+          type: boolean
+        stale:
+          type: boolean
+        hourly:
+          type: boolean
+          description: Computed once an hour after a timeout.
+        split_check:
+          $ref: "#/components/schemas/SplitCheck"
+        arms:
+          type: array
+          items:
+            $ref: "#/components/schemas/ArmSummary"
+        metrics:
+          type: array
+          items:
+            $ref: "#/components/schemas/MetricResult"
+        guardrails:
+          type: array
+          items:
+            $ref: "#/components/schemas/GuardrailResult"
+        verdict:
+          $ref: "#/components/schemas/Verdict"
+        events:
+          type: array
+          items:
+            $ref: "#/components/schemas/PhaseEvent"
+        replay:
+          $ref: "#/components/schemas/ReplaySummary"
+        alerts:
+          type: array
+          items:
+            $ref: "#/components/schemas/ReportAlert"
+    ReportPoint:
+      type: object
+      description: One hour's stored value of one metric.
+      required: [hour, computed_at, phase, metric, arms]
+      properties:
+        hour:
+          type: string
+          format: date-time
+        computed_at:
+          type: string
+          format: date-time
+        phase:
+          type: integer
+        metric:
+          type: string
+        arms:
+          type: array
+          items:
+            $ref: "#/components/schemas/ArmValue"
+        comparisons:
+          type: array
+          items:
+            $ref: "#/components/schemas/Comparison"
+    ExperimentSummary:
+      type: object
+      description: One row of the experiment list.
+      required: [name, version, spec]
+      properties:
+        name:
+          type: string
+        version:
+          type: integer
+          format: int64
+        spec:
+          $ref: "#/components/schemas/ExperimentSpec"
+        phase:
+          $ref: "#/components/schemas/Phase"
+        report_phase:
+          type: integer
+          description: The phase of the newest stored report.
+        computed_at:
+          type: string
+          format: date-time
+        split:
+          type: string
+          description: The split check's status.
+        verdict:
+          $ref: "#/components/schemas/Verdict"
+        primary:
+          $ref: "#/components/schemas/MetricResult"
+    ExperimentDetail:
+      type: object
+      description: One experiment with its phases and events.
+      required: [name, version, spec, phases, events]
+      properties:
+        name:
+          type: string
+        version:
+          type: integer
+          format: int64
+        spec:
+          $ref: "#/components/schemas/ExperimentSpec"
+        phases:
+          type: array
+          items:
+            $ref: "#/components/schemas/Phase"
+        events:
+          type: array
+          items:
+            $ref: "#/components/schemas/PhaseEvent"
+    PlanCounts:
+      type: object
+      description: Units per arm by interval mode.
+      required: [fixed, sequential]
+      properties:
+        fixed:
+          type: integer
+          format: int64
+        sequential:
+          type: integer
+          format: int64
+    Plan:
+      type: object
+      description: How many units and days a test needs.
+      required: [operation, metric, mde, alpha, power, share, since, baseline, unit_variance, units_per_day, units_per_arm, days, days_fixed]
+      properties:
+        operation:
+          type: string
+        metric:
+          type: string
+        mde:
+          type: number
+        alpha:
+          type: number
+        power:
+          type: number
+        share:
+          type: number
+        since:
+          type: string
+          format: date-time
+        baseline:
+          type: number
+        unit_variance:
+          type: number
+        units_per_day:
+          type: number
+        units_per_arm:
+          $ref: "#/components/schemas/PlanCounts"
+        days:
+          type: integer
+          format: int64
+          description: For sequential intervals, the default mode.
+        days_fixed:
+          type: integer
+          format: int64
+    ExperimentList:
+      type: object
+      required: [experiments]
+      properties:
+        experiments:
+          type: array
+          items:
+            $ref: "#/components/schemas/ExperimentSummary"
+    ReportHistory:
+      type: object
+      required: [points]
+      properties:
+        points:
+          type: array
+          items:
+            $ref: "#/components/schemas/ReportPoint"
+    OutcomeList:
+      type: object
+      required: [outcomes]
+      properties:
+        outcomes:
+          type: array
+          items:
+            $ref: "#/components/schemas/Outcome"
+        next_cursor:
+          type: string
+          description: The cursor of the next page; absent or empty on the last page.
+    PostOutcomesResponse:
+      type: object
+      required: [inserted, duplicates]
+      properties:
+        inserted:
+          type: integer
+          format: int64
+        duplicates:
+          type: integer
+          format: int64
+    ReplayResponse:
+      type: object
+      required: [run_id, dataset]
+      properties:
+        run_id:
+          type: string
+        dataset:
+          type: string
+    ABWriteResult:
+      type: object
+      description: The objects an A/B write wrote and their changes, in one transaction.
+      required: [objects, changes]
+      properties:
+        objects:
+          type: array
+          items:
+            $ref: "#/components/schemas/Object"
+        changes:
+          type: array
+          items:
+            $ref: "#/components/schemas/Change"
+    WeightsRequest:
+      type: object
+      description: Start takes it with or without `weights`; ramp needs `weights`.
+      properties:
+        weights:
+          type: object
+          description: The weight of each variant, by name.
+          additionalProperties:
+            type: integer
+            minimum: 0
+    ConcludeRequest:
+      type: object
+      required: [ship]
+      properties:
+        ship:
+          type: string
+          description: The variant to ship.
+    ReplayRequest:
+      type: object
+      required: [suite]
+      properties:
+        suite:
+          type: string
+        phase:
+          type: integer
+          minimum: 1
+          description: The phase to replay; the current one when left out.
+        sample:
+          type: integer
+          minimum: 1
+          default: 50
+    VariantPatch:
+      type: object
+      description: A field that is set replaces that field of the variant.
+      additionalProperties: false
+      properties:
+        weight:
+          type: integer
+          minimum: 0
+        settings:
+          $ref: "#/components/schemas/Settings"
+    PostOutcomesRequest:
+      type: object
+      required: [outcomes]
+      properties:
+        outcomes:
+          type: array
+          maxItems: 500
+          items:
+            $ref: "#/components/schemas/OutcomeInput"
+    OutcomeInput:
+      type: object
+      description: One outcome to store. Name at least one of unit, tenant, entity and call_id.
+      required: [name]
+      properties:
+        name:
+          type: string
+        unit:
+          type: string
+        tenant:
+          type: string
+        entity:
+          type: string
+        call_id:
+          type: string
+        value:
+          type: number
+          default: 1
+        at:
+          type: string
+          format: date-time
+          description: When it happened.
+        external_id:
+          type: string
 
     # ---- Canonical request (internal/core/request.go) ----
 
@@ -5438,6 +7393,16 @@ components:
         revoked_at:
           type: string
           format: date-time
+        tenant:
+          type: string
+          description: The tenant the key is bound to; absent when it is not bound.
+        grants:
+          type: array
+          description: What the key may do beyond its role.
+          items:
+            type: string
+            enum:
+              - tenant_keys
 
     # ---- Interfaces (internal/core/interfaces.go) ----
 
@@ -5481,6 +7446,17 @@ components:
             An SDK never calls a vendor directly for this config, even while
             the gateway is down: a hard budget or a privacy rule would not hold
             there. Not in `config_hash`.
+        privacy:
+          $ref: "#/components/schemas/PrivacyNeed"
+          description: The privacy requirement the call runs with; absent when it has none.
+        picked:
+          type: string
+          description: The model a pick chose; absent when none did.
+        dropped:
+          type: array
+          description: The route entries left out of the call's route, and why.
+          items:
+            $ref: "#/components/schemas/RouteDrop"
     VendorEndpoint:
       type: object
       description: Where a vendor's API is and how to call it. Never the key reference or the headers.
@@ -5526,6 +7502,16 @@ components:
             - user
         role:
           $ref: "#/components/schemas/Role4Key"
+        tenant:
+          type: string
+          description: The tenant the key is bound to; absent when it is not bound.
+        grants:
+          type: array
+          description: What the key may do beyond its role.
+          items:
+            type: string
+            enum:
+              - tenant_keys
 
     # ---- Cache (internal/core/cache.go) ----
 
@@ -6358,6 +8344,17 @@ components:
           type: string
         role:
           $ref: "#/components/schemas/Role4Key"
+        tenant:
+          type: string
+          maxLength: 256
+          description: Binds the key to this tenant, so it acts only for it. Absent leaves it unbound.
+        grants:
+          type: array
+          description: What the key may do beyond its role. `tenant_keys` lets it store its tenant's vendor keys.
+          items:
+            type: string
+            enum:
+              - tenant_keys
     CreateKeyResponse:
       type: object
       required: [key, api_key]
@@ -6589,6 +8586,13 @@ components:
             Merged last, after the scope overrides. Needs a run tag (400
             without) and a key with role `change` or `admin` (403 without).
             The rows' `config_hash` covers it.
+        pick:
+          type: string
+          maxLength: 256
+          description: As `X-Bobr-Pick`.
+        privacy:
+          $ref: "#/components/schemas/PrivacyNeed"
+          description: As `X-Bobr-Privacy`, the call's own privacy requirement.
     NativeCallResponse:
       type: object
       required: [call_id, response, vendor, model, variant, cost_usd, attempts]
@@ -6651,6 +8655,15 @@ components:
           description: True on an attempt that was not the first.
         schema_mode:
           type: string
+        payer:
+          type: string
+          description: Whose vendor key paid for the attempt - `operator` (the project's) or `tenant` (one the call's tenant stored).
+          enum:
+            - operator
+            - tenant
+        tenant_key_id:
+          type: string
+          description: The tenant key the attempt went out with; absent for the operator's.
     RerankCallRequest:
       type: object
       required: [query, documents]
@@ -7039,6 +9052,340 @@ components:
               type: string
             message:
               type: string
+
+    # ---- Tenancy (internal/core/tenancy.go) ----
+
+    PrivacyNeed:
+      type: object
+      description: |
+        What a call requires of its vendor. Every route entry that does not
+        meet it is left out of the call's route; when none is left the call
+        answers 400 `privacy_unmet` and nothing is sent.
+      additionalProperties: false
+      properties:
+        zdr:
+          type: boolean
+          description: Zero data retention.
+        no_training:
+          type: boolean
+          description: No training on the call's data.
+        regions:
+          type: array
+          maxItems: 16
+          description: The regions the call may be processed in. Empty means any.
+          items:
+            type: string
+    PrivacyLevel:
+      type: string
+      description: |
+        How a vendor offers a privacy property: `account` (it holds for the
+        whole account), `request` (it holds when the request asks for it,
+        with what `request` adds), or empty for not at all.
+      enum:
+        - ""
+        - account
+        - request
+    VendorPrivacy:
+      type: object
+      description: |
+        What a vendor or a route entry offers about where data goes, with the
+        evidence for it. bobr never infers a claim: the operator declares it.
+      additionalProperties: false
+      properties:
+        zdr:
+          $ref: "#/components/schemas/PrivacyLevel"
+        no_training:
+          $ref: "#/components/schemas/PrivacyLevel"
+        regions:
+          type: array
+          maxItems: 16
+          description: Where the vendor processes data. Empty means unknown.
+          items:
+            type: string
+        evidence:
+          type: string
+          description: Why the account claims hold, such as a contract or a settings page.
+        request:
+          $ref: "#/components/schemas/SendExtra"
+          description: What a call that relies on a `request` claim adds to its request.
+    SendExtra:
+      type: object
+      description: Headers and top-level body fields added to a vendor request.
+      additionalProperties: false
+      properties:
+        headers:
+          type: object
+          additionalProperties:
+            type: string
+        body:
+          type: object
+          additionalProperties: true
+    PickPolicy:
+      type: object
+      description: The models a caller may pick.
+      additionalProperties: false
+      required: [models]
+      properties:
+        models:
+          type: array
+          maxItems: 50
+          description: Empty means no picks at this level.
+          items:
+            $ref: "#/components/schemas/PickModel"
+    PickModel:
+      type: object
+      additionalProperties: false
+      required: [model]
+      properties:
+        model:
+          type: string
+          description: The name of a model object.
+        own_key:
+          type: boolean
+          description: Only for a call that runs on its tenant's own key.
+    TenantKeyMode:
+      type: string
+      description: |
+        What a call does when the tenant's key fails: `fallback` (the
+        default, also when empty) moves on to the operator's key,
+        `exclusive` never does.
+      enum:
+        - ""
+        - fallback
+        - exclusive
+    TenantKeyUse:
+      type: string
+      description: |
+        How an operation uses tenant keys: `use` (the default, also when
+        empty) runs a call on its tenant's key where there is one, then on
+        the operator's route as each key's mode allows; `required` runs only
+        on tenant keys and answers 400 `tenant_key_required` without one;
+        `off` ignores tenant keys.
+      enum:
+        - ""
+        - use
+        - required
+        - "off"
+    TenantKey:
+      type: object
+      description: A tenant's own key for a vendor, as listed. The key itself is never shown.
+      required: [id, project, tenant, vendor, hint, verified, mode, created_at, created_by]
+      properties:
+        id:
+          type: string
+        project:
+          type: string
+        tenant:
+          type: string
+        vendor:
+          type: string
+        hint:
+          type: string
+          description: The key's last 4 characters.
+        privacy:
+          $ref: "#/components/schemas/VendorPrivacy"
+          description: The tenant's own claims for its account at the vendor.
+        verified:
+          type: string
+          description: "`ok` when the vendor accepted the key when it was stored, else `unverified`."
+          enum:
+            - ok
+            - unverified
+        mode:
+          $ref: "#/components/schemas/TenantKeyMode"
+        created_at:
+          type: string
+          format: date-time
+        created_by:
+          type: string
+        revoked_at:
+          type: string
+          format: date-time
+    KeyHealth:
+      type: object
+      description: How a tenant key has done on calls.
+      required: [calls_30d]
+      properties:
+        last_ok_at:
+          type: string
+          format: date-time
+        last_error_at:
+          type: string
+          format: date-time
+        last_error_kind:
+          $ref: "#/components/schemas/ErrorKind"
+        calls_30d:
+          type: integer
+          format: int64
+          description: Attempts on the key in the last 30 days.
+    Pick:
+      type: object
+      description: A stored pick, the model calls of one operation or group run for a tenant or an entity.
+      required: [project, model, set_at, set_by]
+      properties:
+        project:
+          type: string
+        operation:
+          type: string
+        group:
+          type: string
+        tenant:
+          type: string
+        entity:
+          type: string
+        model:
+          type: string
+        set_at:
+          type: string
+          format: date-time
+        set_by:
+          type: string
+    RouteDrop:
+      type: object
+      description: A route entry left out of a call's route, and why.
+      required: [vendor, reason]
+      properties:
+        vendor:
+          type: string
+        credential:
+          type: string
+          description: The tenant key the entry runs on; absent for the operator's key.
+        reason:
+          type: string
+    TenantKeyPut:
+      type: object
+      additionalProperties: false
+      required: [key]
+      properties:
+        key:
+          type: string
+          minLength: 1
+          maxLength: 4096
+          description: The vendor key, printable ASCII. It is never shown again.
+        verify:
+          type: boolean
+          default: true
+          description: Check the key with the vendor before storing it, and refuse a key the vendor rejects.
+        privacy:
+          $ref: "#/components/schemas/VendorPrivacy"
+          description: The tenant's own claims for its account at the vendor.
+        mode:
+          $ref: "#/components/schemas/TenantKeyMode"
+    TenantKeyModePatch:
+      type: object
+      additionalProperties: false
+      required: [mode]
+      properties:
+        mode:
+          type: string
+          enum:
+            - fallback
+            - exclusive
+    TenantKeyWrite:
+      type: object
+      required: [tenant_key, change]
+      properties:
+        tenant_key:
+          $ref: "#/components/schemas/TenantKey"
+        change:
+          description: The write's change, with `id` 0 on a dry run; null when nothing changed.
+          anyOf:
+            - $ref: "#/components/schemas/Change"
+            - type: "null"
+    TenantKeyItem:
+      description: A live tenant key, with its health.
+      allOf:
+        - $ref: "#/components/schemas/TenantKey"
+        - type: object
+          properties:
+            health:
+              $ref: "#/components/schemas/KeyHealth"
+    TenantKeyList:
+      type: object
+      required: [keys, next_cursor]
+      properties:
+        keys:
+          type: array
+          items:
+            $ref: "#/components/schemas/TenantKeyItem"
+        next_cursor:
+          type: string
+          description: Empty on the last page.
+    PickPut:
+      type: object
+      description: Names `operation` or `group`, and the `tenant`, the `entity` or both that the pick is for.
+      additionalProperties: false
+      required: [model]
+      properties:
+        operation:
+          type: string
+        group:
+          type: string
+        tenant:
+          type: string
+        entity:
+          type: string
+        model:
+          type: string
+    PickWrite:
+      type: object
+      required: [pick, change]
+      properties:
+        pick:
+          $ref: "#/components/schemas/Pick"
+        change:
+          description: The write's change, with `id` 0 on a dry run; null when nothing changed.
+          anyOf:
+            - $ref: "#/components/schemas/Change"
+            - type: "null"
+    PickList:
+      type: object
+      required: [picks, next_cursor]
+      properties:
+        picks:
+          type: array
+          items:
+            $ref: "#/components/schemas/Pick"
+        next_cursor:
+          type: string
+          description: Empty on the last page.
+    PrivacyCheck:
+      type: object
+      required: [requirements, unmet]
+      properties:
+        requirements:
+          type: array
+          description: Each privacy requirement that applies, where it is set, and the vendors that meet it.
+          items:
+            type: object
+            required: [scope, need, met_by]
+            properties:
+              scope:
+                type: string
+                description: Where the requirement is set.
+              need:
+                $ref: "#/components/schemas/PrivacyNeed"
+              met_by:
+                type: array
+                items:
+                  type: string
+        unmet:
+          type: array
+          description: Each override whose requirement no vendor of its route meets.
+          items:
+            type: object
+            required: [override, operation, need, reasons]
+            properties:
+              override:
+                type: string
+              operation:
+                type: string
+              need:
+                $ref: "#/components/schemas/PrivacyNeed"
+              reasons:
+                type: array
+                items:
+                  type: string
 
     # ---- The model catalog (internal/core/catalog.go, and its kinds in internal/core/registry.go) ----
 

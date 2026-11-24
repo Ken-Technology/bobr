@@ -213,6 +213,7 @@ export const TEMPLATES: Record<ObjectKind, unknown> = {
   vendor: { adapter: 'openai', base_url: 'https://' },
   group: {},
   override: { tenant: '', operation: '' },
+  experiment: { operation: '', primary: { metric: 'cost_per_call' } },
   settings: {},
 
   // catalog: the family and catalog_source kinds.

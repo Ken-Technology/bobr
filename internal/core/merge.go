@@ -34,5 +34,18 @@ func MergeSettings(base, over Settings) Settings {
 	if over.Capture != nil {
 		base.Capture = over.Capture
 	}
+
+	// tenancy: a narrower level's allow-list and tenant_keys setting replace the wider one whole. Task 02 replaces the
+	// privacy line with Narrow. Until then a requirement that asks for nothing never clears a wider one, and any
+	// requirement left is refused by the privacy step's stub.
+	if p := over.Privacy; p != nil && (p.ZDR || p.NoTraining || len(p.Regions) > 0) {
+		base.Privacy = over.Privacy
+	}
+	if over.Picks != nil {
+		base.Picks = over.Picks
+	}
+	if over.TenantKeys != "" {
+		base.TenantKeys = over.TenantKeys
+	}
 	return base
 }

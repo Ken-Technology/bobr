@@ -148,6 +148,9 @@ func (s *PG) PutMany(ctx context.Context, puts []core.PutObject) ([]core.Object,
 		if err := s.checkRefs(ctx, tx, changed); err != nil {
 			return err
 		}
+		if err := s.checkTenancy(ctx, tx, changed); err != nil {
+			return err
+		}
 		for _, pl := range plans {
 			obj, ch, err := s.write(ctx, tx, pl)
 			if err != nil {
@@ -189,6 +192,9 @@ func (s *PG) put(ctx context.Context, tx pgx.Tx, in core.PutObject) (*core.Objec
 		return nil, nil, err
 	}
 	if err := s.checkRefs(ctx, tx, []core.PutObject{in}); err != nil {
+		return nil, nil, err
+	}
+	if err := s.checkTenancy(ctx, tx, []core.PutObject{in}); err != nil {
 		return nil, nil, err
 	}
 	return s.write(ctx, tx, pl)
@@ -402,6 +408,7 @@ func (s *PG) LoadSnapshot(ctx context.Context, project string) (*core.Snapshot, 
 		Groups:       map[string]core.GroupSpec{},
 		Operations:   map[string]core.OperationSpec{},
 		Overrides:    []core.OverrideSpec{},
+		Experiments:  map[string]core.ExperimentSpec{},
 		Secrets:      map[string][]byte{},
 		Keys:         map[string]core.APIKey{},
 
@@ -455,6 +462,8 @@ func (s *PG) LoadSnapshot(ctx context.Context, project string) (*core.Snapshot, 
 				if name == "project" {
 					snap.Settings = *v
 				}
+			case *core.ExperimentSpec:
+				snap.Experiments[name] = *v
 
 			// catalog: family, catalog_source
 			case *core.FamilySpec:
@@ -468,6 +477,7 @@ func (s *PG) LoadSnapshot(ctx context.Context, project string) (*core.Snapshot, 
 			return err
 		}
 		rows.Close()
+		snap.IndexRunning() // ab: the experiment in force on each operation, so a call scans none
 
 		// The sealed secrets and the live keys, so a call reads neither from the database.
 		secrets, _ := tx.Query(ctx, `SELECT name, ciphertext FROM secrets WHERE project = $1`, project)
@@ -490,7 +500,13 @@ func (s *PG) LoadSnapshot(ctx context.Context, project string) (*core.Snapshot, 
 			k.Role, k.CreatedAt = core.Role4Key(role), k.CreatedAt.UTC()
 			snap.Keys[hash] = k
 		}
-		return keys.Err()
+		if err := keys.Err(); err != nil {
+			return err
+		}
+		if err := loadTenancy(ctx, tx, snap); err != nil {
+			return err
+		}
+		return nil
 	})
 	if err != nil {
 		return nil, err

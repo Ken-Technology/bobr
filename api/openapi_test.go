@@ -89,6 +89,21 @@ var routes = []struct{ method, path, role string }{
 	// evals:
 
 	// ab:
+	{"GET", "/admin/v1/experiments", "read"},
+	{"GET", "/admin/v1/experiments/{name}", "read"},
+	{"POST", "/admin/v1/experiments/{name}/start", "change"},
+	{"POST", "/admin/v1/experiments/{name}/ramp", "change"},
+	{"POST", "/admin/v1/experiments/{name}/stop", "change"},
+	{"POST", "/admin/v1/experiments/{name}/conclude", "change"},
+	{"GET", "/admin/v1/experiments/{name}/report", "read"},
+	{"GET", "/admin/v1/experiments/{name}/history", "read"},
+	{"POST", "/admin/v1/experiments/{name}/replay", "change"},
+	{"GET", "/admin/v1/operations/{name}/plan", "read"},
+	{"POST", "/admin/v1/operations/{name}/variants", "change"},
+	{"PATCH", "/admin/v1/operations/{name}/variants/{variant}", "change"},
+	{"DELETE", "/admin/v1/operations/{name}/variants/{variant}", "change"},
+	{"POST", "/v1/outcomes", "call"},
+	{"GET", "/admin/v1/outcomes", "read"},
 
 	// catalog:
 	{"POST", "/admin/v1/catalog/sync", "change"},
@@ -121,6 +136,15 @@ var routes = []struct{ method, path, role string }{
 	// observability:
 
 	// tenancy:
+	{"PUT", "/admin/v1/tenants/{tenant}/keys/{vendor}", "call"},
+	{"PATCH", "/admin/v1/tenants/{tenant}/keys/{vendor}", "call"},
+	{"DELETE", "/admin/v1/tenants/{tenant}/keys/{vendor}", "call"},
+	{"GET", "/admin/v1/tenants/{tenant}/keys", "call"},
+	{"GET", "/admin/v1/tenant-keys", "read"},
+	{"PUT", "/admin/v1/picks", "call"},
+	{"DELETE", "/admin/v1/picks", "call"},
+	{"GET", "/admin/v1/picks", "call"},
+	{"GET", "/admin/v1/privacy/check", "read"},
 
 	// surfaces:
 }
@@ -165,6 +189,14 @@ var coreSchemas = map[string]any{
 	// evals:
 
 	// ab:
+	"ExperimentSpec": core.ExperimentSpec{}, "MetricRef": core.MetricRef{}, "Guardrail": core.Guardrail{},
+	"ABSettings": core.ABSettings{}, "Outcome": core.Outcome{}, "Phase": core.Phase{}, "PhaseEvent": core.PhaseEvent{},
+	"SplitCheck": core.SplitCheck{}, "ArmSummary": core.ArmSummary{}, "ArmValue": core.ArmValue{},
+	"Comparison": core.Comparison{}, "MetricResult": core.MetricResult{}, "GuardrailResult": core.GuardrailResult{},
+	"Verdict": core.Verdict{}, "AlertDelivery": core.AlertDelivery{}, "ReportAlert": core.ReportAlert{},
+	"ReplaySummary": core.ReplaySummary{}, "Report": core.Report{}, "ReportPoint": core.ReportPoint{},
+	"ExperimentSummary": core.ExperimentSummary{}, "ExperimentDetail": core.ExperimentDetail{},
+	"PlanCounts": core.PlanCounts{}, "Plan": core.Plan{},
 
 	// catalog:
 	"FamilySpec":        core.FamilySpec{},
@@ -200,6 +232,15 @@ var coreSchemas = map[string]any{
 	// observability:
 
 	// tenancy:
+	"PrivacyNeed":   core.PrivacyNeed{},
+	"VendorPrivacy": core.VendorPrivacy{},
+	"SendExtra":     core.SendExtra{},
+	"PickPolicy":    core.PickPolicy{},
+	"PickModel":     core.PickModel{},
+	"TenantKey":     core.TenantKey{},
+	"KeyHealth":     core.KeyHealth{},
+	"Pick":          core.Pick{},
+	"RouteDrop":     core.RouteDrop{},
 
 	// surfaces:
 }
@@ -238,6 +279,8 @@ var coreEnums = map[string][]string{
 	// evals:
 
 	// ab:
+	"ExperimentState": strs([]core.ExperimentState{core.ExperimentDraft, core.ExperimentRunning, core.ExperimentStopped, core.ExperimentConcluded}),
+	"UnitKind":        strs([]core.UnitKind{core.UnitUnit, core.UnitTenant, core.UnitEntity, core.UnitCall}),
 
 	// catalog:
 
@@ -246,6 +289,9 @@ var coreEnums = map[string][]string{
 	// observability:
 
 	// tenancy:
+	"TenantKeyMode": strs([]core.TenantKeyMode{"", core.KeyModeFallback, core.KeyModeExclusive}),
+	"TenantKeyUse":  strs([]core.TenantKeyUse{"", core.TenantKeysUse, core.TenantKeysRequired, core.TenantKeysOff}),
+	"PrivacyLevel":  strs([]core.PrivacyLevel{core.PrivacyNone, core.PrivacyAccount, core.PrivacyRequest}),
 
 	// surfaces:
 }
@@ -476,8 +522,10 @@ func TestOpenAPIDryRun(t *testing.T) {
 	// Object put, patch, delete and revert, change revert, apply, key create and revoke, secret put and delete.
 	// The catalog's: sync, the source write, import, review accept and reject, family move and revert.
 	// The cache's: purge and calibrate.
-	if audited != 19 {
-		t.Errorf("%d routes take %s, want 19", audited, core.HeaderReason)
+	// The A/B workstream's: experiment start, ramp, stop and conclude, variant add, set and remove.
+	// The tenancy's: the tenant key put, patch and delete, the pick put and delete.
+	if audited != 31 {
+		t.Errorf("%d routes take %s, want 31", audited, core.HeaderReason)
 	}
 	for _, key := range []string{"POST /admin/v1/projects", "POST /v1/ledger/calls", "POST /admin/v1/ledger/import"} {
 		method, path, _ := strings.Cut(key, " ")
@@ -493,7 +541,8 @@ func TestOpenAPIDryRun(t *testing.T) {
 func TestOpenAPIResolveQueryMatchesResolveInput(t *testing.T) {
 	doc := loadDoc(t)
 	byField := map[string]string{"Operation": "operation", "RequestedModel": "model", "Type": "type",
-		"Tenant": "tenant", "Entity": "entity", "UnitKey": "unit", "Variant": "variant", "Fallback": "fallback"}
+		"Tenant": "tenant", "Entity": "entity", "UnitKey": "unit", "Variant": "variant", "Fallback": "fallback",
+		"Pick": "pick", "Privacy": "privacy"}
 	var want []string
 	typ := reflect.TypeOf(core.ResolveInput{})
 	for i := 0; i < typ.NumField(); i++ {
