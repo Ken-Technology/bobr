@@ -143,7 +143,7 @@ func pricesOf(spec json.RawMessage) (core.ModelSpec, []byte, error) {
 			}
 		}
 	}
-	if m.Price == (core.Price{}) && len(overrides) == 0 {
+	if m.Price.IsZero() && len(overrides) == 0 {
 		return m, nil, nil
 	}
 	key, err := json.Marshal(struct {
