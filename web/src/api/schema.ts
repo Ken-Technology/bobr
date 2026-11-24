@@ -2863,6 +2863,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/v1/skills": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The skills this server carries */
+        get: operations["listSkills"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/skills/{name}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** One skill with its files, or one file of it */
+        get: operations["getSkill"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/v1/budgets": {
         parameters: {
             query?: never;
@@ -7652,6 +7686,29 @@ export interface components {
             until: string;
             /** @description The hours marked for recomputing. */
             hours: number;
+        };
+        SkillSummary: {
+            /** @description The skill's folder name. */
+            name: string;
+            /** @description From the front matter of the skill's SKILL.md. */
+            description: string;
+            /** @description The server's version. */
+            version: string;
+            /**
+             * @description Hex SHA-256 over the skill's files: each in path order as its
+             *     path, a newline, its length in bytes, a newline and its content.
+             */
+            sha256: string;
+        };
+        Skill: components["schemas"]["SkillSummary"] & {
+            files: {
+                /** @description Relative to the skill's folder, `/` separated. */
+                path: string;
+                content: string;
+            }[];
+        };
+        SkillList: {
+            skills: components["schemas"]["SkillSummary"][];
         };
     };
     responses: {
@@ -12900,6 +12957,57 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFoundOrNotBuilt"];
+        };
+    };
+    listSkills: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Every skill. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SkillList"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    getSkill: {
+        parameters: {
+            query?: {
+                /** @description Only this file, by its path in the skill's folder. 404 when the skill has no such file. */
+                file?: string;
+            };
+            header?: never;
+            path: {
+                /** @description The skill's folder name. */
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The skill. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Skill"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
         };
     };
     listBudgets: {

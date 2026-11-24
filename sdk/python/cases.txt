@@ -1,0 +1,3 @@
+# The shared SDK cases (sdk/testcases/cases/) the Python SDK must pass, until surfaces task 31 deletes this file.
+# One case name per line: the "name" field of a case file. scripts/py-cases.sh runs them.
+# Each Python task appends the cases it makes pass.

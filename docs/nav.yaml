@@ -1,0 +1,77 @@
+# Copyright 2026 The bobr Authors
+# SPDX-License-Identifier: Apache-2.0
+
+# The docs map: every page under docs/, in order. Paths are relative to docs/.
+# A page's section, title and the task that owns it. make docs-lint fails a Markdown
+# file under docs/ that has no line here (docs/README.md excepted), and with
+# strict: true, a line whose page does not exist.
+strict: false
+sections:
+  - Start
+  - Concepts
+  - Run bobr
+  - Surfaces
+  - Recipes
+  - Reference
+  - Contribute
+pages:
+  - {path: index.md, section: Start, title: What bobr is, owner: surfaces 10}
+  - {path: install.md, section: Start, title: Install, owner: surfaces 10}
+  - {path: quickstart.md, section: Start, title: Quickstart, owner: surfaces 03}
+
+  - {path: concepts/projects-and-keys.md, section: Concepts, title: Projects and keys, owner: surfaces 09}
+  - {path: concepts/operations-groups-and-variants.md, section: Concepts, title: "Operations, groups and variants", owner: surfaces 09}
+  - {path: concepts/models-vendors-and-routes.md, section: Concepts, title: "Models, vendors and routes", owner: surfaces 09}
+  - {path: concepts/how-a-call-is-resolved.md, section: Concepts, title: How a call is resolved, owner: surfaces 09}
+  - {path: concepts/the-ledger.md, section: Concepts, title: The ledger, owner: surfaces 09}
+  - {path: concepts/capture-and-sensitive-calls.md, section: Concepts, title: "Capture, sensitive and zero-retention calls", owner: surfaces 09}
+  - {path: concepts/roles-and-the-audit-trail.md, section: Concepts, title: Roles and the audit trail, owner: surfaces 09}
+  - {path: concepts/when-the-gateway-is-down.md, section: Concepts, title: When the gateway is down, owner: surfaces 09}
+
+  - {path: run/configuration.md, section: Run bobr, title: Configuration, owner: surfaces 10}
+  - {path: run/upgrades-and-migrations.md, section: Run bobr, title: Upgrades and migrations, owner: surfaces 10}
+  - {path: run/backup-and-restore.md, section: Run bobr, title: Backup and restore, owner: surfaces 10}
+  - {path: run/security.md, section: Run bobr, title: Security, owner: surfaces 10}
+  - {path: run/two-processes.md, section: Run bobr, title: Two processes, owner: surfaces 10}
+  - {path: run/troubleshooting.md, section: Run bobr, title: Troubleshooting, owner: surfaces 10}
+
+  - {path: surfaces/call-api.md, section: Surfaces, title: Call API, owner: surfaces 11}
+  - {path: surfaces/sdk-python.md, section: Surfaces, title: Python SDK, owner: surfaces 31}
+  - {path: surfaces/sdk-typescript.md, section: Surfaces, title: TypeScript SDK, owner: surfaces 11}
+  - {path: surfaces/sdk-csharp.md, section: Surfaces, title: C# SDK, owner: surfaces 11}
+  - {path: cli.md, section: Surfaces, title: CLI, owner: "foundation, surfaces 12"}
+  - {path: mcp.md, section: Surfaces, title: MCP, owner: "foundation, surfaces 12"}
+  - {path: surfaces/app.md, section: Surfaces, title: The app, owner: surfaces 12}
+  - {path: surfaces/skills.md, section: Surfaces, title: Skills, owner: surfaces 04}
+
+  - {path: recipes/put-the-openai-client-through-bobr.md, section: Recipes, title: Put the OpenAI client through bobr, owner: surfaces 13}
+  - {path: recipes/switch-a-model-safely.md, section: Recipes, title: Switch a model safely, owner: surfaces 13}
+  - {path: recipes/fall-back-across-vendors.md, section: Recipes, title: Fall back across vendors, owner: surfaces 13}
+  - {path: recipes/pin-a-tenant.md, section: Recipes, title: Pin a tenant, owner: surfaces 13}
+  - {path: recipes/sensitive-operations.md, section: Recipes, title: Sensitive operations, owner: surfaces 13}
+  - {path: recipes/the-registry-in-git.md, section: Recipes, title: The registry in git, owner: surfaces 13}
+  - {path: recipes/report-calls-from-other-apps.md, section: Recipes, title: Report calls from other apps, owner: surfaces 13}
+  - {path: recipes/give-an-agent-access.md, section: Recipes, title: Give an agent access, owner: surfaces 13}
+  - {path: recipes/survive-a-gateway-outage.md, section: Recipes, title: Survive a gateway outage, owner: surfaces 19}
+  - {path: recipes/upgrade-a-model.md, section: Recipes, title: Upgrade a model, owner: surfaces 20}
+  - {path: recipes/raise-the-prompt-cache-hit-rate.md, section: Recipes, title: Raise the prompt cache hit rate, owner: surfaces 24}
+  - {path: recipes/run-an-eval.md, section: Recipes, title: Run an eval, owner: surfaces 21}
+  - {path: recipes/hill-climb-an-operation.md, section: Recipes, title: Hill climb an operation, owner: surfaces 22}
+  - {path: recipes/calibrate-a-judge.md, section: Recipes, title: Calibrate a judge, owner: surfaces 23}
+
+  - {path: reference/cli.md, section: Reference, title: CLI reference, owner: surfaces 08}
+  - {path: reference/mcp-tools.md, section: Reference, title: MCP tools, owner: surfaces 08}
+  - {path: reference/api/health.md, section: Reference, title: "HTTP API: health", owner: surfaces 18}
+  - {path: reference/api/admin.md, section: Reference, title: "HTTP API: admin", owner: surfaces 18}
+  - {path: reference/api/auth.md, section: Reference, title: "HTTP API: auth", owner: surfaces 18}
+  - {path: reference/api/gateway.md, section: Reference, title: "HTTP API: gateway", owner: surfaces 18}
+  - {path: reference/api/ledger.md, section: Reference, title: "HTTP API: ledger", owner: surfaces 18}
+  - {path: reference/api/mcp.md, section: Reference, title: "HTTP API: mcp", owner: surfaces 18}
+  - {path: reference/registry.md, section: Reference, title: Registry objects, owner: surfaces 18}
+  - {path: reference/config.md, section: Reference, title: Configuration variables, owner: surfaces 08}
+
+  - {path: fake-vendor.md, section: Contribute, title: The fake vendor, owner: foundation}
+  - {path: web.md, section: Contribute, title: Web app screens, owner: foundation}
+
+  # Pages of other workstreams: one line each, in the section they belong to.
+  - {path: catalog-file.md, section: Reference, title: The catalog file format, owner: catalog}
