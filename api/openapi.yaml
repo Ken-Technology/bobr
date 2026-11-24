@@ -690,6 +690,47 @@ paths:
           in: query
           schema:
             type: string
+        - name: run
+          in: query
+          description: Only calls of this eval run or climb (`X-Bobr-Run`).
+          schema:
+            type: string
+            maxLength: 256
+        - name: source
+          in: query
+          description: Only rows from this source.
+          schema:
+            type: string
+            enum: [gateway, ingest, import, playground, eval]
+        - name: experiment
+          in: query
+          description: Only calls drawn for this A/B experiment.
+          schema:
+            type: string
+            maxLength: 256
+        - name: lane
+          in: query
+          description: Only rows of this lane.
+          schema:
+            type: string
+            enum: [sync, flex, batch]
+        - name: job_id
+          in: query
+          description: Only rows of this batch job.
+          schema:
+            type: string
+            maxLength: 256
+        - name: trace_id
+          in: query
+          description: Only calls of this trace id.
+          schema:
+            type: string
+            maxLength: 256
+        - name: tagged
+          in: query
+          description: "`true`: only calls with a run tag. `false`: only calls without one. Absent: every call."
+          schema:
+            type: boolean
         - name: tier
           in: query
           description: Only attempts at this tier of the route; 0 is the first.
@@ -777,10 +818,10 @@ paths:
       parameters:
         - name: by
           in: query
-          description: The dimension each row sums. For `day`, the key is the UTC date as YYYY-MM-DD. For `tier`, the key is the tier number, 0 for the first tier.
+          description: The dimension each row sums. For `day`, the key is the UTC date as YYYY-MM-DD. For `tier`, the key is the tier number, 0 for the first tier. For `run` and `experiment`, rows without one sum under an empty key.
           schema:
             type: string
-            enum: [group, operation, model, vendor, tier, status, day]
+            enum: [group, operation, model, vendor, tier, status, day, run, lane, experiment, source]
             default: group
         - name: interval
           in: query
@@ -798,6 +839,23 @@ paths:
           in: query
           schema:
             type: string
+        - name: run
+          in: query
+          description: Only calls of this eval run or climb (`X-Bobr-Run`).
+          schema:
+            type: string
+            maxLength: 256
+        - name: source
+          in: query
+          description: Only rows from this source.
+          schema:
+            type: string
+            enum: [gateway, ingest, import, playground, eval]
+        - name: tagged
+          in: query
+          description: "`true`: only calls with a run tag. `false`: only calls without one. Absent: every call."
+          schema:
+            type: boolean
         - name: limit
           in: query
           description: The keys kept, the costliest first; the rest is the others row. Not used with `by=day`.

@@ -19,11 +19,17 @@ func (a *API) getSpend(w http.ResponseWriter, r *http.Request) {
 	switch f.By {
 	case "":
 		f.By = "group"
-	case "group", "operation", "model", "vendor", "tier", "status", "day":
+	case "group", "operation", "model", "vendor", "tier", "status", "day", "run", "lane", "experiment", "source":
 	default:
-		bad("by must be group, operation, model, vendor, tier, status or day")
+		bad("by must be group, operation, model, vendor, tier, status, day, run, lane, experiment or source")
 		return
 	}
+	seam, msg := seamFilters(q, "run", "source", "tagged")
+	if msg != "" {
+		bad(msg)
+		return
+	}
+	f.Run, f.Source, f.Tagged = seam.Run, seam.Source, seam.Tagged
 	switch {
 	case f.Interval != "" && f.Interval != "day":
 		bad("interval must be day")

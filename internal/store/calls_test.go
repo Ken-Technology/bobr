@@ -263,3 +263,58 @@ func TestCallsTextIsCleaned(t *testing.T) {
 		t.Fatalf("insert: %d %v", n, err)
 	}
 }
+
+// The filters on the columns task 40 added keep only the rows that match, never a row of another
+// project, and a list that sets none of them returns every row.
+func TestCallFiltersOnSeamColumns(t *testing.T) {
+	ctx := context.Background()
+	st := testdb.Store(t)
+	t0 := time.Date(2026, 11, 23, 10, 0, 0, 0, time.UTC)
+	id1, id2, id3, id4 := core.NewID(), core.NewID(), core.NewID(), core.NewID()
+	r1 := callRow(id1, 1, "support.reply", t0)
+	r1.Run, r1.Source, r1.Lane, r1.TraceID = "r1", core.SourceEval, core.LaneSync, strings.Repeat("a", 32)
+	r2 := callRow(id2, 1, "support.reply", t0.Add(time.Second))
+	r2.Run, r2.Source, r2.Experiment, r2.Lane = "r2", core.SourceGateway, "x1", core.LaneSync
+	r3 := callRow(id3, 1, "support.reply", t0.Add(2*time.Second))
+	r3.Source, r3.Lane, r3.JobID = core.SourceIngest, core.LaneBatch, "j1"
+	r4 := callRow(id4, 1, "support.reply", t0.Add(3*time.Second))
+	r4.Source, r4.Lane, r4.TraceID = core.SourceGateway, core.LaneFlex, strings.Repeat("b", 32)
+	r5 := callRow(core.NewID(), 1, "support.reply", t0)
+	r5.Project, r5.Run = "ledger-other", "r1"
+	if n, err := st.InsertCalls(ctx, []core.CallRow{r1, r2, r3, r4, r5}); err != nil || n != 5 {
+		t.Fatalf("insert: %d %v", n, err)
+	}
+
+	yes, no := true, false
+	for _, c := range []struct {
+		f    core.CallFilter
+		want []string // call ids
+	}{
+		{core.CallFilter{Run: "r1"}, []string{id1}},
+		{core.CallFilter{Source: "gateway"}, []string{id2, id4}},
+		{core.CallFilter{Experiment: "x1"}, []string{id2}},
+		{core.CallFilter{Lane: "batch"}, []string{id3}},
+		{core.CallFilter{JobID: "j1"}, []string{id3}},
+		{core.CallFilter{TraceID: strings.Repeat("b", 32)}, []string{id4}},
+		{core.CallFilter{Tagged: &yes}, []string{id1, id2}},
+		{core.CallFilter{Tagged: &no}, []string{id3, id4}},
+		{core.CallFilter{Tagged: &no, Lane: "sync"}, nil},
+		{core.CallFilter{}, []string{id1, id2, id3, id4}},
+	} {
+		rows, _, err := st.ListCalls(ctx, ledgerProject, c.f)
+		if err != nil {
+			t.Fatalf("%+v: %v", c.f, err)
+		}
+		got := map[string]bool{}
+		for _, r := range rows {
+			got[r.CallID] = true
+		}
+		want := map[string]bool{}
+		for _, id := range c.want {
+			want[id] = true
+		}
+		if !reflect.DeepEqual(got, want) || len(rows) != len(c.want) {
+			t.Errorf("%+v: got %v, want %v", c.f, got, want)
+		}
+	}
+}

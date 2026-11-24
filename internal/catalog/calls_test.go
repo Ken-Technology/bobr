@@ -36,3 +36,23 @@ func TestCallsList(t *testing.T) {
 		t.Fatalf("printed:\n%s\nwant:\n%s", out.String(), wantOut)
 	}
 }
+
+func TestCallsListSeamFlags(t *testing.T) {
+	c, _, ok := Find([]string{"calls", "list"})
+	if !ok {
+		t.Fatal("no calls list command")
+	}
+	req, err := c.Prepare(Values{"run": "r1", "source": "eval", "experiment": "x1", "lane": "batch", "job": "j1", "trace": "t1", "tagged": false})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := url.Values{"run": {"r1"}, "source": {"eval"}, "experiment": {"x1"}, "lane": {"batch"}, "job_id": {"j1"},
+		"trace_id": {"t1"}, "tagged": {"false"}}
+	if req.Query.Encode() != want.Encode() {
+		t.Fatalf("query = %s, want %s", req.Query.Encode(), want.Encode())
+	}
+	// No --tagged sends no tagged: nothing is hidden by default.
+	if req, err = c.Prepare(Values{}); err != nil || req.Query.Has("tagged") {
+		t.Fatalf("no flags: query %s, %v", req.Query.Encode(), err)
+	}
+}

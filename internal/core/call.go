@@ -139,18 +139,30 @@ type CallFilter struct {
 	Until     time.Time
 	Limit     int    // 0 means 50, max 500
 	Cursor    string // opaque, from the previous page
+
+	Run        string // only rows of this eval run or climb
+	Source     string // only rows of this source, a Source* constant
+	Experiment string // only rows drawn for this A/B experiment
+	Lane       string // only rows of this lane, a Lane* constant
+	JobID      string // only rows of this batch job
+	TraceID    string // only rows of this trace
+	Tagged     *bool  // nil does not filter; true: only rows with a run tag; false: only rows without one
 }
 
 // SpendFilter selects and groups ledger rows for a spend report. It mirrors
 // the query of GET /admin/v1/spend. A zero field does not filter.
 type SpendFilter struct {
-	By        string // "group" | "operation" | "model" | "vendor" | "tier" | "status" | "day"; "" means "group"
+	By        string // "group" | "operation" | "model" | "vendor" | "tier" | "status" | "day" | "run" | "lane" | "experiment" | "source"; "" means "group"
 	Interval  string // "" | "day": "day" splits every row by UTC day and sets SpendRow.Day; not allowed with By "day"
 	Since     time.Time
 	Until     time.Time
 	Group     string
 	Operation string
 	Limit     int // the costliest keys kept, 1 to 1000; 0 means 10; the rest is one Others row per day. Not used with By "day"
+
+	Run    string // only rows of this eval run or climb
+	Source string // only rows of this source
+	Tagged *bool  // as in CallFilter
 }
 
 // SpendRow is one line of a spend report: the sums of the ledger rows with one

@@ -18,14 +18,17 @@ import (
 func init() {
 	register(Command{
 		Path:    []string{"spend"},
-		Summary: "Show calls, cost and tokens, summed by group, operation, model, vendor, tier, status or day",
+		Summary: "Show calls, cost and tokens, summed by group, operation, model, vendor, tier, status, day, run, lane, experiment or source",
 		Args: []Arg{
-			{Name: "by", Kind: ArgString, Default: "group", Help: "what each row sums: group, operation, model, vendor, tier, status or day"},
+			{Name: "by", Kind: ArgString, Default: "group", Help: "what each row sums: group, operation, model, vendor, tier, status, day, run, lane, experiment or source"},
 			{Name: "interval", Kind: ArgString, Help: "day: split every row by UTC day (not with --by day)"},
 			{Name: "since", Kind: ArgString, Help: "only calls started at or after this date (2026-10-01, midnight UTC) or RFC 3339 time"},
 			{Name: "until", Kind: ArgString, Help: "only calls started before this date (2026-11-01, midnight UTC) or RFC 3339 time"},
 			{Name: "group", Kind: ArgString, Help: "only calls of this group"},
 			{Name: "op", Kind: ArgString, Help: "only calls of this operation"},
+			{Name: "run", Kind: ArgString, Help: "only calls of this eval run or climb (X-Bobr-Run)"},
+			{Name: "source", Kind: ArgString, Help: "only rows from this source: gateway, ingest, import, playground or eval"},
+			{Name: "tagged", Kind: ArgBool, Help: "true: only calls with a run tag; false: only calls without one"},
 			{Name: "limit", Kind: ArgInt, Help: "the costliest keys kept, 1 to 1000 (default 10); the rest is one (others) row"},
 		},
 		Build: func(v Values) (Request, error) {
@@ -48,6 +51,14 @@ func init() {
 			}
 			if s := v.String("op"); s != "" {
 				q.Set("operation", s)
+			}
+			for _, k := range []string{"run", "source"} {
+				if s := v.String(k); s != "" {
+					q.Set(k, s)
+				}
+			}
+			if v.Has("tagged") {
+				q.Set("tagged", strconv.FormatBool(v.Bool("tagged")))
 			}
 			if v.Has("limit") {
 				q.Set("limit", strconv.Itoa(v.Int("limit")))
