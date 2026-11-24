@@ -90,7 +90,7 @@ func TestExportProtobufGzip(t *testing.T) {
 	e, _, _ := newTestExporter(t, map[string]core.ExporterSpec{
 		"local": {Endpoint: plain.URL, HeadersRef: "otel-headers"},
 		"named": {Endpoint: named.URL, ServiceName: "svc-a"},
-	}, map[string]string{"otel-headers": "k=v,x-team=a%20b"})
+	}, map[string]string{"otel-headers": "k=v,x-team=a%20b,auth=Basic a+b/c=="})
 	e.CallEnded(okEnd())
 	flush(t, e)
 
@@ -103,8 +103,9 @@ func TestExportProtobufGzip(t *testing.T) {
 		r.Header.Get("User-Agent") != "bobr/1.2.3" {
 		t.Errorf("request %q gzip %v spans %d headers %v", r.ContentType, r.Gzip, r.Spans, r.Header)
 	}
-	if r.Header.Get("K") != "v" || r.Header.Get("X-Team") != "a b" {
-		t.Errorf("headers from the secret: k %q, x-team %q", r.Header.Get("K"), r.Header.Get("X-Team"))
+	// A + stays a + (base64 tokens hold it), as OTEL_EXPORTER_OTLP_HEADERS reads it.
+	if r.Header.Get("K") != "v" || r.Header.Get("X-Team") != "a b" || r.Header.Get("Auth") != "Basic a+b/c==" {
+		t.Errorf("headers from the secret: k %q, x-team %q, auth %q", r.Header.Get("K"), r.Header.Get("X-Team"), r.Header.Get("Auth"))
 	}
 	spans := plain.Spans()
 	if len(spans) != 2 || spans[0].Scope != "bobr" || spans[0].TraceID != testTrace || spans[1].ParentSpanID != spans[0].SpanID {

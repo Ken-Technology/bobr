@@ -100,7 +100,8 @@ func (e *Exporter) targets(project string, all bool) ([]target, *core.Snapshot, 
 }
 
 // headers opens the secret name and reads it as k=v,k=v: each item splits on its first =, both sides trimmed,
-// and the value is URL-unescaped, as OTEL_EXPORTER_OTLP_HEADERS is.
+// and the value is percent-decoded with url.PathUnescape, as the OTel SDKs read OTEL_EXPORTER_OTLP_HEADERS.
+// A + stays a + (QueryUnescape would turn it into a space and break base64 tokens).
 func (e *Exporter) headers(project string, snap *core.Snapshot, name string) (map[string]string, error) {
 	sealed, ok := snap.Secrets[name]
 	if !ok {
@@ -114,7 +115,7 @@ func (e *Exporter) headers(project string, snap *core.Snapshot, name string) (ma
 	for _, item := range strings.Split(string(plain), ",") {
 		k, v, ok := strings.Cut(item, "=")
 		k = strings.TrimSpace(k)
-		v, err := url.QueryUnescape(strings.TrimSpace(v))
+		v, err := url.PathUnescape(strings.TrimSpace(v))
 		if !ok || k == "" || err != nil {
 			return nil, fmt.Errorf("secret %s is not k=v,k=v", name)
 		}
