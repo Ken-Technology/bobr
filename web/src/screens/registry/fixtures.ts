@@ -3,7 +3,8 @@
 
 // Invented registry objects and changes for `pnpm demo`. Times are relative to when the page
 // loaded. Only fixtures mode imports this file; the production bundle leaves it out.
-import type { ApiObject, Change, ChangeList, ObjectKind } from '../../api/types';
+import type { ApiRequest } from '../../api/client';
+import type { ApiObject, Change, ChangeList, NoChange, ObjectKind, WriteResult } from '../../api/types';
 import type { FixtureRoute } from '../../fixtures/transport';
 
 const HOUR = 3600e3;
@@ -138,6 +139,38 @@ function logOf(kind: ObjectKind, name: string): Change[] {
 const asObject = (s: Stored): ApiObject => ({ project: 'demo', ...clone(s), spec: s.spec as never });
 
 const notFound = (what: string) => ({ status: 404, body: { error: { code: 'not_found', message: `${what} does not exist` } } });
+const invalid = (message: string) => ({ status: 400, body: { error: { code: 'invalid', message } } });
+const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
+
+// write answers a PUT or a revert as the server would: a dry run writes nothing and its change
+// has id 0; a real write stores the new version and adds the change to the object's history.
+function write(req: ApiRequest, kind: ObjectKind, name: string, spec: unknown, revertOf?: number) {
+  const reason = req.headers['X-Bobr-Reason'] ?? '';
+  if (!reason.trim()) return invalid('X-Bobr-Reason is required');
+  const k = keyOf(kind, name);
+  const current = store.get(k);
+  if (current && same(current.spec, spec)) {
+    return { body: { changed: false, error: { code: 'no_change', message: 'the spec is the same' }, object: asObject(current) } satisfies NoChange };
+  }
+  const version = (current?.version ?? 0) + 1;
+  const dry = req.query.get('dry_run') === 'true';
+  const now = new Date().toISOString();
+  const next: Stored = { kind, name, version, spec: clone(spec), updated_at: now, updated_by: 'ana@example.com' };
+  const fields = {
+    kind, name, version, before: (current?.spec ?? null) as never, after: (spec ?? null) as never, reason,
+    actor: 'ana@example.com', actor_kind: 'user' as const, created_at: now,
+    ...(req.headers['X-Bobr-On-Behalf-Of'] ? { on_behalf_of: req.headers['X-Bobr-On-Behalf-Of'] } : {}),
+    ...(revertOf ? { revert_of: revertOf } : {}),
+  };
+  if (dry) {
+    return { body: { object: asObject(spec === null ? { ...current!, version } : next), change: { id: 0, project: 'demo', ...fields } } satisfies WriteResult };
+  }
+  const c = change(fields);
+  logOf(kind, name).unshift(c);
+  if (spec === null) store.delete(k);
+  else store.set(k, next);
+  return { body: { object: asObject(spec === null ? { ...current!, version } : next), change: c } satisfies WriteResult };
+}
 
 export const fixtures: FixtureRoute[] = [
   {
@@ -153,6 +186,32 @@ export const fixtures: FixtureRoute[] = [
     reply: (_req, m) => {
       const s = store.get(keyOf(m![1], decodeURIComponent(m![2])));
       return s ? { body: asObject(s) } : notFound(`${m![1]} ${m![2]}`);
+    },
+  },
+  {
+    method: 'PUT',
+    path: /^\/admin\/v1\/objects\/([a-z]+)\/([^/]+)$/,
+    reply: (req, m) => {
+      const kind = m![1] as ObjectKind;
+      const name = decodeURIComponent(m![2]);
+      const body = JSON.parse(req.body ?? '{}') as { spec?: unknown; expected_version?: number };
+      if (typeof body.spec !== 'object' || body.spec === null || Array.isArray(body.spec)) return invalid('spec must be an object');
+      const stored = store.get(keyOf(kind, name))?.version ?? 0;
+      if (body.expected_version !== undefined && body.expected_version !== stored) {
+        return { status: 409, body: { error: { code: 'conflict', message: `${kind} ${name} is at version ${stored}, not ${body.expected_version}` } } };
+      }
+      return write(req, kind, name, body.spec);
+    },
+  },
+  {
+    method: 'POST',
+    path: /^\/admin\/v1\/changes\/(\d+)\/revert$/,
+    reply: (req, m) => {
+      const c = changes.get(Number(m![1]));
+      if (!c) return notFound(`change ${m![1]}`);
+      if (c.kind === 'key' || c.kind === 'secret') return invalid(`a ${c.kind} change cannot be reverted`);
+      if (c.before === null && !store.has(keyOf(c.kind, c.name))) return invalid(`${c.kind} ${c.name} is already gone`);
+      return write(req, c.kind as ObjectKind, c.name, c.before ?? null, c.id);
     },
   },
   {

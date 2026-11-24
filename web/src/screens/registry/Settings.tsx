@@ -3,9 +3,12 @@
 
 // The project's settings: defaults, capture, the change webhook and members. Also the rows that
 // show a Settings object, which the operation page uses too.
+import { useState } from 'react';
 import type { Role4Key, Settings as SettingsT, SettingsSpec } from '../../api/types';
-import { Card, CardHeader, EmptyState, ErrorState, PageHeader, Pill } from '../../ui/kit';
-import { type Effective, type Registry, type SettingKey, SETTING_KEYS, specOf } from './registry';
+import { can, useSession } from '../../session/session';
+import { Button, Card, CardHeader, EmptyState, ErrorState, PageHeader, Pill } from '../../ui/kit';
+import { editRole, type Effective, type Registry, type SettingKey, SETTING_KEYS, specOf } from './registry';
+import { SpecEditor } from './SpecEditor';
 
 export const FROM_LABEL: Record<string, string> = { variant: 'from variant', group: 'from group', project: 'from project' };
 
@@ -36,6 +39,8 @@ export function SettingsRows({ settings, effective }: { settings?: SettingsT; ef
 const ROLE_TONE: Record<Role4Key, 'violet' | 'neutral' | 'outline'> = { admin: 'violet', change: 'neutral', read: 'outline', call: 'outline' };
 
 export function SettingsPage({ r }: { r: Registry }) {
+  const admin = can(useSession(), editRole('settings'));
+  const [editing, setEditing] = useState(false);
   const s = specOf<SettingsSpec>(r.settings);
   const members = Object.entries(s.members ?? {}).sort(([a], [b]) => (a < b ? -1 : 1));
   let body;
@@ -91,8 +96,21 @@ export function SettingsPage({ r }: { r: Registry }) {
   }
   return (
     <>
-      <PageHeader icon="settings" title="Settings" />
+      <PageHeader
+        icon="settings"
+        title="Settings"
+        actions={admin && !r.loading && !r.error && <Button size="sm" onClick={() => setEditing(true)}>Edit</Button>}
+      />
       {body}
+      {editing && (
+        <SpecEditor
+          kind="settings"
+          object={r.settings}
+          name={r.settings ? undefined : 'project'}
+          onClose={() => setEditing(false)}
+          onSaved={r.reload}
+        />
+      )}
     </>
   );
 }

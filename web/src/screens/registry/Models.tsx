@@ -3,14 +3,17 @@
 
 // The models: a list, and one model's price, capabilities, route, the operations that run it
 // and its changes.
+import { useState } from 'react';
 import type { ModelSpec } from '../../api/types';
+import { can, useSession } from '../../session/session';
 import { href } from '../../shell/route';
 import { ago, count, money } from '../../lib/format';
-import { Card, CardHeader, EmptyState, ErrorState, Icon, PageHeader, Pill } from '../../ui/kit';
+import { Button, Card, CardHeader, EmptyState, ErrorState, Icon, PageHeader, Pill } from '../../ui/kit';
 import { Changes } from './Changes';
-import { byName, modelsRun, opView, type Registry, specOf } from './registry';
+import { byName, editRole, modelsRun, opView, type Registry, specOf } from './registry';
 import { RouteTiers } from './RouteTiers';
 import { FROM_LABEL } from './Settings';
+import { SpecEditor } from './SpecEditor';
 
 type Price = NonNullable<ModelSpec['price']>;
 
@@ -99,9 +102,18 @@ function PriceRows({ p }: { p: Price }) {
 const yes = (b: boolean | undefined) => (b ? 'Yes' : 'No');
 
 export function ModelPage({ r, name }: { r: Registry; name: string }) {
+  const session = useSession();
+  const [editing, setEditing] = useState(false);
   const o = byName(r.models, name);
   const crumbs = [{ label: 'Models', href: href('models') }];
-  const header = <PageHeader icon="model" crumbs={crumbs} title={<span className="mono">{name}</span>} />;
+  const header = (
+    <PageHeader
+      icon="model"
+      crumbs={crumbs}
+      title={<span className="mono">{name}</span>}
+      actions={o && can(session, editRole('model')) && <Button size="sm" onClick={() => setEditing(true)}>Edit</Button>}
+    />
+  );
   if (r.error) return <>{header}<ErrorState error={r.error} onRetry={r.reload} /></>;
   if (r.loading) return header;
   if (!o) {
@@ -168,10 +180,11 @@ export function ModelPage({ r, name }: { r: Registry; name: string }) {
             )}
           </Card>
           <div className="rg-gap">
-            <Changes kind="model" name={name} title="Changes" onReverted={r.reload} />
+            <Changes kind="model" name={name} title="Changes" version={o.version} onReverted={r.reload} />
           </div>
         </div>
       </div>
+      {editing && <SpecEditor kind="model" object={o} onClose={() => setEditing(false)} onSaved={r.reload} />}
     </>
   );
 }

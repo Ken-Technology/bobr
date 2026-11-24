@@ -2,13 +2,16 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // Every operation, in one card per group, with a filter kept in the hash query.
+import { useState } from 'react';
 import type { OperationSpec } from '../../api/types';
+import { can, useSession } from '../../session/session';
 import { href, navigate } from '../../shell/route';
 import { FilterBar } from '../../ui/FilterBar';
 import { type Facet, filterHref, type Filters, filtersFrom } from '../../ui/filter';
-import { Card, CardHeader, EmptyState, ErrorState, Icon, PageHeader, Pill } from '../../ui/kit';
-import { byName, modelsRun, type OpView, opView, type Registry } from './registry';
+import { Button, Card, CardHeader, EmptyState, ErrorState, Icon, IconButton, PageHeader, Pill } from '../../ui/kit';
+import { byName, editRole, modelsRun, type OpView, opView, type Registry } from './registry';
 import { FROM_LABEL } from './Settings';
+import { type EditTarget, SpecEditor } from './SpecEditor';
 
 export const TYPES: OperationSpec['type'][] = ['chat', 'embedding', 'rerank', 'transcription', 'speech', 'image', 'video', 'ocr', 'evaluation', 'external'];
 
@@ -59,6 +62,8 @@ function Row({ v }: { v: OpView }) {
 }
 
 export function OperationList({ r, query }: { r: Registry; query: URLSearchParams }) {
+  const session = useSession();
+  const [edit, setEdit] = useState<EditTarget | null>(null);
   const views = r.operations.map((o) => opView(r, o));
   const groups = sorted([...r.groups.map((g) => g.name), ...views.map((v) => v.spec.group)]);
   const facets: Facet[] = [
@@ -97,6 +102,13 @@ export function OperationList({ r, query }: { r: Registry; query: URLSearchParam
               <Card key={c.name} className="rg-list">
                 <CardHeader title={<span className="mono">{c.name}</span>}>
                   {!c.object && <span className="faint rg-hint">No group object</span>}
+                  {can(session, editRole('group')) && (
+                    <IconButton
+                      icon="settings"
+                      label="Edit group"
+                      onClick={() => setEdit(c.object ? { kind: 'group', object: c.object } : { kind: 'group', name: c.name })}
+                    />
+                  )}
                 </CardHeader>
                 {c.ops.length ? c.ops.map((v) => <Row key={v.name} v={v} />) : <p className="rg-note">No operations in this group yet.</p>}
               </Card>
@@ -108,8 +120,15 @@ export function OperationList({ r, query }: { r: Registry; query: URLSearchParam
   }
   return (
     <>
-      <PageHeader icon="ops" title="Operations" />
+      <PageHeader
+        icon="ops"
+        title="Operations"
+        actions={can(session, editRole('operation')) && (
+          <Button size="sm" onClick={() => setEdit({ kind: 'operation' })}>New operation</Button>
+        )}
+      />
       {body}
+      {edit && <SpecEditor {...edit} onClose={() => setEdit(null)} onSaved={r.reload} />}
     </>
   );
 }

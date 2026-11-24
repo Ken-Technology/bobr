@@ -205,6 +205,16 @@ export const TEMPLATES: Record<ObjectKind, unknown> = {
   settings: {},
 };
 
+// headerProblem says why s cannot travel in a request header, or undefined when it can. The
+// reason and on-behalf-of go in headers, and a browser sends only Latin-1 text there.
+export function headerProblem(s: string): string | undefined {
+  const bad = [...s].find((c) => {
+    const n = c.codePointAt(0)!;
+    return n > 0xff || n === 0x7f || (n < 0x20 && n !== 0x09);
+  });
+  return bad === undefined ? undefined : `A request header cannot carry "${bad}". Use plain letters, digits and punctuation.`;
+}
+
 // NAME is what the server accepts as an object name.
 export const NAME = /^[a-z0-9][a-z0-9._-]{0,127}$/;
 

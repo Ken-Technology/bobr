@@ -17,12 +17,13 @@ function OperationsScreen({ rest, query }: { rest: string[]; query: URLSearchPar
   const r = useRegistry();
   if (!rest.length) return <OperationList r={r} query={query} />;
   const tab: OpTab = rest[1] === 'route' || rest[1] === 'changes' ? rest[1] : 'overview';
-  return <OperationPage r={r} name={rest[0]} tab={tab} />;
+  // Keyed by name: another operation starts with its editor closed.
+  return <OperationPage key={rest[0]} r={r} name={rest[0]} tab={tab} />;
 }
 
 function ModelsScreen({ rest }: { rest: string[] }) {
   const r = useRegistry();
-  return rest.length ? <ModelPage r={r} name={rest[0]} /> : <ModelList r={r} />;
+  return rest.length ? <ModelPage key={rest[0]} r={r} name={rest[0]} /> : <ModelList r={r} />;
 }
 
 function VendorsScreen() {

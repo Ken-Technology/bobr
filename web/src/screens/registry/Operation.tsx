@@ -3,16 +3,20 @@
 
 // One operation: what it runs (Overview), the route its calls run on (Route), and its history
 // (Changes).
-import type { CSSProperties } from 'react';
+import { type CSSProperties, useState } from 'react';
 import type { ModelSpec, OverrideSpec, ThinkingLevel } from '../../api/types';
+import { can, useSession } from '../../session/session';
 import { href } from '../../shell/route';
 import { ago, percent } from '../../lib/format';
-import { Card, CardHeader, EmptyState, ErrorState, PageHeader, Tabs } from '../../ui/kit';
+import { Button, Card, CardHeader, EmptyState, ErrorState, Icon, PageHeader, Pill, Tabs } from '../../ui/kit';
 import { Changes } from './Changes';
 import { Sensitive } from './Operations';
-import { byName, effectiveRoute, opView, type OpView, ownSettings, type Registry, specOf, THINKING_LADDER } from './registry';
+import {
+  byName, editRole, effectiveRoute, opView, type OpView, ownSettings, type Registry, specOf, THINKING_LADDER, valueText,
+} from './registry';
 import { RouteTiers } from './RouteTiers';
 import { FROM_LABEL, SettingsRows, specValue } from './Settings';
+import { type EditTarget, SpecEditor } from './SpecEditor';
 
 export type OpTab = 'overview' | 'route' | 'changes';
 
@@ -43,18 +47,16 @@ function ABTest({ v }: { v: OpView }) {
                 <span className="vn mono">{x.name}</span>
                 <span className="muted rg-hint">{percent(x.weight / total)}</span>
               </div>
-              {own.length ? (
-                <dl className="kv rg-set">
-                  {own.map(([k, val]) => (
-                    <div key={k} className="rg-kvr">
-                      <dt className="mono">{k}</dt>
-                      <dd className="mono">{specValue(val)}</dd>
-                    </div>
-                  ))}
-                </dl>
-              ) : (
-                <div className="spec">Runs the operation's settings.</div>
-              )}
+              <div className="spec">
+                {own.length
+                  ? own.map(([k, val], j) => (
+                    <span key={k}>
+                      {j > 0 && ', '}
+                      {k} <span className="mono">{valueText(val)}</span>
+                    </span>
+                  ))
+                  : "Runs the operation's settings."}
+              </div>
             </div>
           );
         })}
@@ -76,6 +78,7 @@ function ModelCard({ v, model }: { v: OpView; model?: ModelSpec }) {
           <div className="model">
             <a className="mono rg-mlink" href={href('models', name)}>{name}</a>
             {m && m.source !== 'operation' && <span className="muted">{FROM_LABEL[m.source]}</span>}
+            {model?.follow === 'latest' && <Pill tone="violet"><Icon name="follow" size={12} />Follows the newest version</Pill>}
           </div>
         ) : (
           <p className="muted rg-plain">No model is set for this operation.</p>
@@ -112,7 +115,7 @@ function ThinkingCard({ v, model }: { v: OpView; model?: ModelSpec }) {
   );
 }
 
-function Overrides({ r, v }: { r: Registry; v: OpView }) {
+function Overrides({ r, v, onEdit }: { r: Registry; v: OpView; onEdit?: (t: EditTarget) => void }) {
   const list = r.overrides.filter((o) => {
     const s = specOf<OverrideSpec>(o);
     return s.operation === v.name || (!!s.group && s.group === v.spec.group);
@@ -133,6 +136,11 @@ function Overrides({ r, v }: { r: Registry; v: OpView }) {
                 {s.group && <span className="muted">{` for group ${s.group}`}</span>}
               </span>
               <span className="mono rg-ell">{own.length ? own.map(([k, val]) => `${k}: ${specValue(val)}`).join(', ') : 'Sets nothing'}</span>
+              <span>
+                {onEdit && (
+                  <Button size="xs" aria-label={`Edit override ${o.name}`} onClick={() => onEdit({ kind: 'override', object: o })}>Edit</Button>
+                )}
+              </span>
             </div>
           );
         })
@@ -143,7 +151,7 @@ function Overrides({ r, v }: { r: Registry; v: OpView }) {
   );
 }
 
-function Overview({ r, v }: { r: Registry; v: OpView }) {
+function Overview({ r, v, onEdit }: { r: Registry; v: OpView; onEdit?: (t: EditTarget) => void }) {
   const name = v.settings.model?.value as string | undefined;
   const model = byName(r.models, name) ? specOf<ModelSpec>(byName(r.models, name)) : undefined;
   return (
@@ -160,7 +168,7 @@ function Overview({ r, v }: { r: Registry; v: OpView }) {
           <div className="foot">Without tenant and entity overrides.</div>
         </div>
       </Card>
-      <Overrides r={r} v={v} />
+      <Overrides r={r} v={v} onEdit={onEdit} />
     </>
   );
 }
@@ -182,6 +190,8 @@ function Route({ r, v }: { r: Registry; v: OpView }) {
 }
 
 export function OperationPage({ r, name, tab }: { r: Registry; name: string; tab: OpTab }) {
+  const session = useSession();
+  const [edit, setEdit] = useState<EditTarget | null>(null);
   const o = byName(r.operations, name);
   const tabs = [
     { value: 'overview' as const, label: 'Overview', href: href('operations', name) },
@@ -194,6 +204,9 @@ export function OperationPage({ r, name, tab }: { r: Registry; name: string; tab
       crumbs={[{ label: 'Operations', href: href('operations') }]}
       title={<span className="mono">{name}</span>}
       tabs={o && <Tabs className="hide-phone" value={tab} tabs={tabs} />}
+      actions={o && can(session, editRole('operation')) && (
+        <Button size="sm" onClick={() => setEdit({ kind: 'operation', object: o })}>Edit</Button>
+      )}
     />
   );
   if (r.error) return <>{header}<ErrorState error={r.error} onRetry={r.reload} /></>;
@@ -220,11 +233,12 @@ export function OperationPage({ r, name, tab }: { r: Registry; name: string; tab
             <div><dt>Version</dt><dd>v{o.version}</dd></div>
             <div><dt>Updated</dt><dd>{o.updated_by}, {ago(o.updated_at)}</dd></div>
           </dl>
-          {tab === 'overview' && <Overview r={r} v={v} />}
+          {tab === 'overview' && <Overview r={r} v={v} onEdit={can(session, editRole('override')) ? setEdit : undefined} />}
           {tab === 'route' && <Route r={r} v={v} />}
-          {tab === 'changes' && <Changes kind="operation" name={name} onReverted={r.reload} />}
+          {tab === 'changes' && <Changes kind="operation" name={name} version={o.version} onReverted={r.reload} />}
         </div>
       </div>
+      {edit && <SpecEditor {...edit} onClose={() => setEdit(null)} onSaved={r.reload} />}
     </>
   );
 }

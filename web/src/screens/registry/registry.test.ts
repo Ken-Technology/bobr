@@ -3,7 +3,7 @@
 
 import { describe, expect, it } from 'vitest';
 import type { GroupSpec, ModelSpec, OperationSpec, SettingsSpec, Variant } from '../../api/types';
-import { changedPaths, changeLines, editRole, effectiveRoute, effectiveSettings, NAME, TEMPLATES } from './registry';
+import { changedPaths, changeLines, editRole, effectiveRoute, effectiveSettings, headerProblem, NAME, TEMPLATES } from './registry';
 
 const model: ModelSpec = {
   types: ['chat'],
@@ -122,5 +122,11 @@ describe('editing rules', () => {
     expect(NAME.test('Support')).toBe(false);
     expect(NAME.test('.x')).toBe(false);
     expect(NAME.test('a'.repeat(129))).toBe(false);
+  });
+
+  it('refuses a reason a request header cannot carry', () => {
+    expect(headerProblem('longer replies, see TASK-7')).toBeUndefined();
+    expect(headerProblem('café')).toBeUndefined();
+    expect(headerProblem('ship it \u{1F680}')).toContain('cannot carry');
   });
 });

@@ -3,11 +3,12 @@
 
 // An object's change history, newest first, twenty at a time.
 import { useEffect, useState } from 'react';
-import { api } from '../../api/client';
+import { api, ApiError, isNotBuilt } from '../../api/client';
 import type { Change, ChangeList, ObjectKind } from '../../api/types';
 import { ago } from '../../lib/format';
-import { Button, Card, CardHeader, ErrorState, Icon, Mark, Pill } from '../../ui/kit';
-import { changeLines, initials } from './registry';
+import { can, useSession } from '../../session/session';
+import { Button, Card, CardHeader, ErrorState, Field, Icon, Mark, Pill } from '../../ui/kit';
+import { changeLines, editRole, headerProblem, initials } from './registry';
 
 const PAGE = 20;
 
@@ -16,7 +17,7 @@ function Avatar({ c }: { c: Change }) {
     case 'user':
       return <span className="avatar" aria-hidden="true">{initials(c.actor)}</span>;
     case 'key':
-      return <span className="avatar" title="API key"><Icon name="key" size={14} /></span>;
+      return <span className="avatar ag" title="API key"><Icon name="key" size={14} /></span>;
     case 'bootstrap':
       return <span className="avatar sys" title="The project's first admin key"><Mark size={14} /></span>;
     default:
@@ -24,8 +25,54 @@ function Avatar({ c }: { c: Change }) {
   }
 }
 
-function Entry({ c }: { c: Change }) {
+function refusal(e: unknown): string {
+  if (isNotBuilt(e)) return 'This server cannot revert yet.';
+  return e instanceof ApiError ? e.message : 'Something went wrong.';
+}
+
+// Revert asks for a reason, then posts the revert; the server writes the change's before.
+function Revert({ c, onDone }: { c: Change; onDone(): void }) {
+  const [reason, setReason] = useState('');
+  const [error, setError] = useState<string>();
+  const [busy, setBusy] = useState(false);
+  const go = async () => {
+    const why = reason.trim() ? headerProblem(reason) : 'Say why you revert this change.';
+    if (why) {
+      setError(why);
+      return;
+    }
+    setBusy(true);
+    setError(undefined);
+    try {
+      await api.send('POST', `/admin/v1/changes/${c.id}/revert`, undefined, { reason: reason.trim() });
+      onDone();
+    } catch (e) {
+      setError(refusal(e));
+      setBusy(false);
+    }
+  };
+  return (
+    <form
+      className="rg-revert"
+      onSubmit={(e) => {
+        e.preventDefault();
+        void go();
+      }}
+    >
+      <Field label="Reason">
+        <input className="input" value={reason} autoComplete="off" autoFocus onChange={(e) => setReason(e.target.value)} />
+      </Field>
+      <div className="rg-acts">
+        <Button type="submit" variant="primary" size="sm" disabled={busy}>Revert</Button>
+      </div>
+      {error && <p className="rg-err" role="alert">{error}</p>}
+    </form>
+  );
+}
+
+function Entry({ c, canRevert, onReverted }: { c: Change; canRevert: boolean; onReverted(): void }) {
   const lines = changeLines(c.before, c.after, c.revert_of);
+  const [open, setOpen] = useState(false);
   return (
     <div className="chg">
       <Avatar c={c} />
@@ -38,7 +85,19 @@ function Entry({ c }: { c: Change }) {
           <span>v{c.version}</span>
         </div>
         {c.reason && <div className="why"><span>Reason: </span>{c.reason}</div>}
+        {open && (
+          <Revert
+            c={c}
+            onDone={() => {
+              setOpen(false);
+              onReverted();
+            }}
+          />
+        )}
       </div>
+      {canRevert && (open
+        ? <Button size="xs" variant="ghost" onClick={() => setOpen(false)}>Cancel</Button>
+        : <Button size="xs" icon="undo" onClick={() => setOpen(true)}>Revert</Button>)}
     </div>
   );
 }
@@ -46,7 +105,16 @@ function Entry({ c }: { c: Change }) {
 interface Pages { key: string; changes: Change[]; next: string; error?: unknown; more?: unknown }
 
 // Changes lists GET /admin/v1/changes for one object, with Load more while there is a next page.
-export function Changes({ kind, name, title }: { kind: ObjectKind; name: string; title?: string; onReverted?: () => void }) {
+// An editor can revert each change. version is the object's: a new one loads the list again.
+export function Changes({ kind, name, title, version, onReverted }: {
+  kind: ObjectKind;
+  name: string;
+  title?: string;
+  version?: number;
+  onReverted?: () => void;
+}) {
+  const session = useSession();
+  const canRevert = can(session, editRole(kind));
   const key = `${kind}/${name}`;
   const [pages, setPages] = useState<Pages | null>(null);
   const [tick, setTick] = useState(0);
@@ -61,7 +129,7 @@ export function Changes({ kind, name, title }: { kind: ObjectKind; name: string;
     return () => {
       live = false;
     };
-  }, [key, tick]);
+  }, [key, tick, version]);
 
   const current = pages?.key === key ? pages : null;
   const more = async () => {
@@ -84,7 +152,17 @@ export function Changes({ kind, name, title }: { kind: ObjectKind; name: string;
   else {
     body = (
       <>
-        {current.changes.map((c) => <Entry key={c.id} c={c} />)}
+        {current.changes.map((c) => (
+          <Entry
+            key={c.id}
+            c={c}
+            canRevert={canRevert}
+            onReverted={() => {
+              setTick((t) => t + 1);
+              onReverted?.();
+            }}
+          />
+        ))}
         {current.next && (
           <div className="rg-more">
             <Button size="sm" variant="ghost" disabled={busy} onClick={() => void more()}>Load more</Button>
