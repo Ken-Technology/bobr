@@ -85,8 +85,11 @@ func (a *API) nativeCall(w http.ResponseWriter, r *http.Request) {
 		a.writeCallError(w, FormatAdmin, res)
 		return
 	}
+	// Extra holds answer fields of the vendor's own format, which only a route of that format writes back.
+	out := *res.Response
+	out.Extra = nil
 	writeJSON(w, http.StatusOK, nativeCallResponse{
-		CallID: res.CallID, Response: res.Response, Vendor: res.Vendor,
+		CallID: res.CallID, Response: &out, Vendor: res.Vendor,
 		Model: res.Resolved.ModelName, Variant: res.Resolved.Variant, CostUSD: res.CostUSD,
 	})
 }

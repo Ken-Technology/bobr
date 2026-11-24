@@ -169,6 +169,22 @@ func TestNativeModelFromBody(t *testing.T) {
 	}
 }
 
+// TestNativeAnswerLeavesVendorExtraOut: the vendor's own answer fields stay out of the native answer,
+// since only a route of the vendor's format writes them back (api/openapi.yaml, Response.extra).
+func TestNativeAnswerLeavesVendorExtraOut(t *testing.T) {
+	srv, _ := nativeStart(t)
+	resp, body := srv.Do(t, "POST", "/v1/calls", nativeBody("support.reply", "", ""))
+	var out struct {
+		Response map[string]json.RawMessage `json:"response"`
+	}
+	if err := json.Unmarshal(body, &out); err != nil || resp.StatusCode != http.StatusOK {
+		t.Fatalf("native: %d %s", resp.StatusCode, body)
+	}
+	if _, ok := out.Response["extra"]; ok || len(out.Response["content"]) == 0 {
+		t.Fatalf("response = %s", body)
+	}
+}
+
 // TestNativeBodyOverHeaders: a field the body sets replaces its X-Bobr-* header, and a header still
 // counts when the body leaves its field empty.
 func TestNativeBodyOverHeaders(t *testing.T) {
