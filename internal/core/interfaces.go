@@ -278,6 +278,7 @@ type Store interface {
 	BudgetStore
 
 	// batch: the batch lane's store interface.
+	BatchStore
 
 	// prompts: the prompt store's store interface.
 	PromptStore
@@ -346,6 +347,9 @@ type Resolved struct {
 	// Model.Route as it is given, and never reads the route from the snapshot.
 	Model      ModelSpec `json:"model"`
 	ConfigHash string    `json:"config_hash"`
+	// Lane is the lane this config runs on: "" for every sync resolve, "flex" or "batch" when the batch
+	// workstream's lane resolver resolved that lane. When it is set, Model.Route is that lane's route.
+	Lane string `json:"lane,omitempty"`
 	// Vendors holds every vendor the effective route names, so an SDK can call
 	// the first one directly when the gateway is down.
 	Vendors map[string]VendorEndpoint `json:"vendors,omitempty"`

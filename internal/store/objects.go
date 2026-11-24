@@ -138,6 +138,9 @@ func (s *PG) PutMany(ctx context.Context, puts []core.PutObject) ([]core.Object,
 			if err == nil {
 				err = s.checkVendors(ctx, tx, p, puts)
 			}
+			if err == nil {
+				err = s.checkNameShared(ctx, tx, p, puts)
+			}
 			if err != nil {
 				return named(p.Kind, p.Name, err)
 			}
@@ -194,6 +197,9 @@ func (s *PG) put(ctx context.Context, tx pgx.Tx, in core.PutObject) (*core.Objec
 	if err := s.checkVendors(ctx, tx, in, nil); err != nil {
 		return nil, nil, err
 	}
+	if err := s.checkNameShared(ctx, tx, in, nil); err != nil {
+		return nil, nil, err
+	}
 	if err := s.checkRefs(ctx, tx, []core.PutObject{in}); err != nil {
 		return nil, nil, err
 	}
@@ -204,6 +210,28 @@ func (s *PG) put(ctx context.Context, tx pgx.Tx, in core.PutObject) (*core.Objec
 		return nil, nil, err
 	}
 	return s.write(ctx, tx, pl)
+}
+
+// checkNameShared refuses a write that would leave a model and a family with one live name in a project.
+// Objects are read as the batch will leave them.
+func (s *PG) checkNameShared(ctx context.Context, tx pgx.Tx, in core.PutObject, batch []core.PutObject) error {
+	other := core.KindFamily
+	switch {
+	case in.Delete:
+		return nil
+	case in.Kind == core.KindFamily:
+		other = core.KindModel
+	case in.Kind != core.KindModel:
+		return nil
+	}
+	spec, err := s.specAfter(ctx, tx, in.Project, other, in.Name, batch)
+	if err != nil {
+		return err
+	}
+	if spec != nil {
+		return core.Errorf(core.ErrConflict, "%s %s: a %s named %s exists; a model and a family cannot share a name", in.Kind, in.Name, other, in.Name)
+	}
+	return nil
 }
 
 // planned is a checked write: the object and change it makes.

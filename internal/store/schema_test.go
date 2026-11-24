@@ -278,6 +278,41 @@ var wantSchema = map[string][]string{
 	"calls_hourly_dirty": {
 		"project text NO", "hour timestamp with time zone NO",
 	},
+
+	// batch: 1000
+	"batch_jobs": {
+		"id uuid NO", "project text NO", "operation text NO", "state text NO", "source text NO", "spec jsonb NO",
+		"open boolean NO", "sensitive boolean NO", "created_by text NO", "created_by_kind text NO", "idempotency_key text NO",
+		"deadline_at timestamp with time zone YES", "counts jsonb NO", "totals jsonb NO", "bytes bigint NO",
+		"lease_node text NO", "lease_until timestamp with time zone YES", "next_tick_at timestamp with time zone YES",
+		"cancel_reason text NO", "created_at timestamp with time zone NO", "started_at timestamp with time zone YES",
+		"ended_at timestamp with time zone YES", "results_expire_at timestamp with time zone YES",
+	},
+	"batch_rows": {
+		"job_id uuid NO", "seq bigint NO", "id uuid NO", "custom_id text NO", "state text NO", "lane text NO",
+		"attempts integer NO", "attempt_log jsonb NO", "chunk_id uuid YES", "excluded ARRAY NO",
+		"tenant text NO", "entity text NO", "unit text NO", "est_input_tokens integer NO", "bytes bigint NO",
+		"sensitive boolean NO", "request bytea YES", "result bytea YES", "error_kind text NO", "error_message text NO",
+		"cost_usd double precision NO", "updated_at timestamp with time zone NO",
+	},
+	"batch_chunks": {
+		"id uuid NO", "job_id uuid NO", "project text NO", "lane text NO", "model text NO", "vendor text NO",
+		"vendor_model text NO", "tier integer NO", "state text NO", "vendor_batch_id text NO", "vendor_files ARRAY NO",
+		"rows integer NO", "counts jsonb NO", "est_usd double precision NO", "created_at timestamp with time zone NO",
+		"submitted_at timestamp with time zone YES", "cancel_requested_at timestamp with time zone YES",
+		"ended_at timestamp with time zone YES", "next_poll_at timestamp with time zone YES",
+		"poll_lease_until timestamp with time zone YES", "poll_every_s integer NO", "error text NO",
+	},
+	"batch_events": {
+		"id bigint NO", "job_id uuid NO", "at timestamp with time zone NO", "kind text NO", "chunk_id uuid YES",
+		"rows integer NO", "detail jsonb YES", "node text NO",
+	},
+	"batch_files": {
+		"id text NO", "project text NO", "created_by text NO", "created_by_kind text NO", "purpose text NO",
+		"filename text NO", "bytes bigint NO", "job_id uuid YES", "created_at timestamp with time zone NO",
+		"expires_at timestamp with time zone YES",
+	},
+
 	// tenancy: 1100
 	"tenant_keys": {
 		"id text NO", "project text NO", "tenant text NO", "vendor text NO",
@@ -315,6 +350,10 @@ var wantIndexes = []string{
 
 	// observability: 0900
 	"alert_events_alert", "calls_hourly_project_hour",
+
+	// batch: 1000
+	"batch_jobs_project", "batch_jobs_due", "batch_jobs_idempotency", "batch_rows_custom_id", "batch_rows_state", "batch_rows_chunk",
+	"batch_chunks_job", "batch_chunks_active", "batch_chunks_ended", "batch_events_job", "batch_files_project",
 
 	// tenancy: 1100
 	"tenant_keys_live",
