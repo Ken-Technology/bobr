@@ -279,7 +279,7 @@ type toolsStreamChunk struct {
 // delta.tool_calls fragments, and the captured answer carries the whole call.
 func TestToolCallStreamEndToEnd(t *testing.T) {
 	capt := &streamCapturer{}
-	srv, fakeB := toolsOnFakeB(t, func(p *api.Parts) { p.Capturer = capt })
+	srv, fakeB := toolsOnFakeB(t, func(p *api.Parts) { capt.st, p.Capturer = p.Store, capt })
 	fakeB.Script(fakevendor.Reply{Body: toolsEvents(
 		"message_start", `{"type":"message_start","message":{"id":"msg_s1","type":"message","role":"assistant","model":"small-1","content":[],"stop_reason":null,"usage":{"input_tokens":20,"output_tokens":1}}}`,
 		"content_block_start", `{"type":"content_block_start","index":0,"content_block":{"type":"text","text":""}}`,

@@ -21,7 +21,8 @@ import (
 
 // The ledger: one row per vendor attempt, or per call refused before any attempt.
 
-// callColumns is the column list of every ledger query, in the order of callArgs and scanCall.
+// callColumns is the column list of the ledger insert, in the order of callArgs; selectCallColumns reads them
+// in the order of scanCall.
 const callColumns = `id, call_id, attempt, project, started_at, operation, grp, variant, type, model, model_version,
 	vendor, vendor_model, status, error_kind, error_message, http_status, finish_reason, tier, fell_back, stream,
 	input_tokens, cache_read_tokens, cache_write_tokens, cache_write_long_tokens, reasoning_tokens, output_tokens, units, usage_raw,
@@ -29,7 +30,16 @@ const callColumns = `id, call_id, attempt, project, started_at, operation, grp, 
 	prompt_name, prompt_version, tenant, entity, unit_key, config_hash, trusted, source, external_id, sensitive, has_capture,
 	cache_reason, cache_hit_of, saved_usd, cache_plan_id, budget_action, budget_name, lane, job_id,
 	run, variant_forced, experiment, family, catalog_model, trace_id, parent_span_id, session_id, caller,
-	payer, tenant_key_id, privacy, privacy_met, picked, unit_kind, dimensions, schema_mode`
+	payer, tenant_key_id, privacy, privacy_met, picked, unit_kind, dimensions, schema_mode, thinking_caller`
+
+// hasCaptureRead is has_capture as every query reads it: true only while the capture can be read. The
+// pipeline sets has_capture when it queues a capture, which may then fail to be stored, and a capture is
+// removed when it expires: either way the row then reads false, as GetCapture answers not found.
+const hasCaptureRead = `(has_capture AND EXISTS (SELECT 1 FROM captures c ` +
+	`WHERE c.call_id = calls.call_id AND c.project = calls.project AND c.expires_at > now()))`
+
+// selectCallColumns is callColumns as a SELECT on calls reads them, has_capture as hasCaptureRead.
+var selectCallColumns = strings.Replace(callColumns, "has_capture", hasCaptureRead, 1)
 
 var insertCall = `INSERT INTO calls (` + callColumns + `) VALUES (` +
 	placeholders(strings.Count(callColumns, ",")+1) + `) ON CONFLICT DO NOTHING`
@@ -80,7 +90,7 @@ func callArgs(r core.CallRow) []any {
 		text(cmp.Or(r.Lane, core.LaneSync)), indexed(r.JobID), indexed(r.Run), r.VariantForced, indexed(r.Experiment), text(r.Family),
 		text(r.CatalogModel), indexed(r.TraceID), text(r.ParentSpanID), text(r.SessionID), text(r.Caller),
 		text(cmp.Or(r.Payer, core.PayerOperator)), indexed(r.TenantKeyID), text(r.Privacy), r.PrivacyMet, text(r.Picked),
-		text(u.UnitKind), dimensions, text(r.SchemaMode)}
+		text(u.UnitKind), dimensions, text(r.SchemaMode), text(string(r.ThinkingCaller))}
 }
 
 // maxIndexedText is the most bytes callArgs writes to a text column an index holds: job_id, run,
@@ -100,7 +110,7 @@ func cutText(s string, n int) string {
 
 func scanCall(row pgx.Row) (core.CallRow, error) {
 	var r core.CallRow
-	var typ, errorKind, costSource, cacheStatus, asked, sent string
+	var typ, errorKind, costSource, cacheStatus, asked, sent, caller string
 	var externalID *string
 	var usageRaw []byte
 	u := &r.Usage
@@ -111,10 +121,10 @@ func scanCall(row pgx.Row) (core.CallRow, error) {
 		&r.PromptName, &r.PromptVersion, &r.Tenant, &r.Entity, &r.UnitKey, &r.ConfigHash, &r.Trusted, &r.Source, &externalID, &r.Sensitive, &r.HasCapture,
 		&r.CacheReason, &r.CacheHitOf, &r.SavedUSD, &r.CachePlanID, &r.BudgetAction, &r.BudgetName, &r.Lane, &r.JobID,
 		&r.Run, &r.VariantForced, &r.Experiment, &r.Family, &r.CatalogModel, &r.TraceID, &r.ParentSpanID, &r.SessionID, &r.Caller,
-		&r.Payer, &r.TenantKeyID, &r.Privacy, &r.PrivacyMet, &r.Picked, &u.UnitKind, &r.Dimensions, &r.SchemaMode)
+		&r.Payer, &r.TenantKeyID, &r.Privacy, &r.PrivacyMet, &r.Picked, &u.UnitKind, &r.Dimensions, &r.SchemaMode, &caller)
 	r.Type, r.ErrorKind, r.CostSource = core.OperationType(typ), core.ErrorKind(errorKind), core.CostSource(costSource)
 	r.CacheStatus = core.CacheStatus(cacheStatus)
-	r.ThinkingAsked, r.ThinkingSent = core.ThinkingLevel(asked), core.ThinkingLevel(sent)
+	r.ThinkingAsked, r.ThinkingSent, r.ThinkingCaller = core.ThinkingLevel(asked), core.ThinkingLevel(sent), core.ThinkingLevel(caller)
 	r.StartedAt = r.StartedAt.UTC()
 	if len(usageRaw) > 0 {
 		u.Raw = usageRaw
@@ -160,7 +170,7 @@ func (s *PG) GetCall(ctx context.Context, project, id string) (*core.CallRow, er
 	if !core.ValidID(id) {
 		return nil, core.Errorf(core.ErrNotFound, "call %s not found", id)
 	}
-	r, err := scanCall(s.pool.QueryRow(ctx, `SELECT `+callColumns+` FROM calls WHERE project = $1 AND id = $2`, project, id))
+	r, err := scanCall(s.pool.QueryRow(ctx, `SELECT `+selectCallColumns+` FROM calls WHERE project = $1 AND id = $2`, project, id))
 	if err != nil {
 		return nil, pgError(err, fmt.Sprintf("call %s not found", id), "")
 	}
@@ -213,7 +223,7 @@ func (s *PG) ListCalls(ctx context.Context, project string, f core.CallFilter) (
 		where = append(where, fmt.Sprintf("(started_at, id) < ($%d, $%d)", len(args)-1, len(args)))
 	}
 	args = append(args, limit+1)
-	rows, _ := s.pool.Query(ctx, `SELECT `+callColumns+` FROM calls WHERE `+strings.Join(where, " AND ")+
+	rows, _ := s.pool.Query(ctx, `SELECT `+selectCallColumns+` FROM calls WHERE `+strings.Join(where, " AND ")+
 		fmt.Sprintf(` ORDER BY started_at DESC, id DESC LIMIT $%d`, len(args)), args...)
 	out, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (core.CallRow, error) { return scanCall(row) })
 	if err != nil {

@@ -380,8 +380,9 @@ type Ledger interface {
 // Capturer stores the request and response text of calls.
 //
 // The pipeline calls Capture only when r.CaptureOn(), before it records the
-// attempt row, and sets row.HasCapture to what Capture returned, so a row
-// never says has_capture: true for text that was not kept. Capture re-checks
+// attempt row, and sets row.HasCapture to what Capture returned. The store
+// reads has_capture as true only while the capture is stored, so a row never
+// says has_capture: true for text that was not kept. Capture re-checks
 // row.Sensitive and stores nothing when it is set.
 type Capturer interface {
 	// Capture stores the texts under row.CallID. It returns true when the

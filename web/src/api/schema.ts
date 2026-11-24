@@ -1517,7 +1517,11 @@ export interface components {
             /**
              * @description The vendor's error message, cut to 500 characters (Unicode code
              *     points, not bytes). Never the request text, and empty when
-             *     `sensitive` is true.
+             *     `sensitive` is true. With capture off for the call, a vendor's
+             *     own message (an attempt with an `http_status`) is not kept, as it
+             *     may quote the request: the row keeps `error_kind` and
+             *     `http_status`. bobr's own errors (a refusal, a timeout, a network
+             *     error) keep their text.
              */
             error_message?: string;
             http_status?: number;
@@ -1565,6 +1569,10 @@ export interface components {
             /** @description Unique per project when set. */
             external_id?: string;
             sensitive?: boolean;
+            /**
+             * @description True only while the call's captured text is stored and has not
+             *     expired: false when the capture failed to store or was removed.
+             */
             has_capture?: boolean;
             /** @description Why the response cache bypassed, refreshed or did not store. */
             cache_reason?: string;
@@ -1634,6 +1642,12 @@ export interface components {
              * @enum {string}
              */
             schema_mode?: "json_schema" | "json_object" | "tool";
+            /**
+             * @description The thinking level the request asked, after the prompt fill,
+             *     whether or not the registry replaced it; absent when it asked
+             *     none. `thinking_asked` is the level the call ran with.
+             */
+            thinking_caller?: components["schemas"]["ThinkingLevel"];
         };
         /** @description The stored texts of one call, as the server holds them. The API returns them as CaptureText. */
         Capture: {
@@ -2294,6 +2308,7 @@ export interface components {
             headers: {
                 "X-Bobr-Call-Id": components["headers"]["CallId"];
                 "X-Bobr-Trace-Id": components["headers"]["TraceId"];
+                "X-Bobr-Thinking-Override": components["headers"]["ThinkingOverride"];
                 "Retry-After": components["headers"]["RetryAfter"];
                 "x-should-retry": components["headers"]["ShouldRetry"];
                 [name: string]: unknown;
@@ -2320,6 +2335,7 @@ export interface components {
             headers: {
                 "X-Bobr-Call-Id": components["headers"]["CallId"];
                 "X-Bobr-Trace-Id": components["headers"]["TraceId"];
+                "X-Bobr-Thinking-Override": components["headers"]["ThinkingOverride"];
                 "Retry-After": components["headers"]["RetryAfter"];
                 "x-should-retry": components["headers"]["ShouldRetry"];
                 [name: string]: unknown;
@@ -2348,6 +2364,7 @@ export interface components {
             headers: {
                 "X-Bobr-Call-Id": components["headers"]["CallId"];
                 "X-Bobr-Trace-Id": components["headers"]["TraceId"];
+                "X-Bobr-Thinking-Override": components["headers"]["ThinkingOverride"];
                 "Retry-After": components["headers"]["RetryAfter"];
                 "x-should-retry": components["headers"]["ShouldRetry"];
                 [name: string]: unknown;
@@ -2367,6 +2384,7 @@ export interface components {
             headers: {
                 "X-Bobr-Call-Id": components["headers"]["CallId"];
                 "X-Bobr-Trace-Id": components["headers"]["TraceId"];
+                "X-Bobr-Thinking-Override": components["headers"]["ThinkingOverride"];
                 "Retry-After": components["headers"]["RetryAfter"];
                 "x-should-retry": components["headers"]["ShouldRetry"];
                 [name: string]: unknown;
@@ -2500,6 +2518,14 @@ export interface components {
          *     sent after the last event.
          */
         OverheadMs: number;
+        /**
+         * @description Sent when the registry's thinking level replaced a different level
+         *     the request asked for: `caller=<the request's level>,
+         *     registry=<the registry's level>`, such as `caller=none,
+         *     registry=low`. The registry's level is the one the call ran with.
+         *     On every answer of the call, an error and a stream's start included.
+         */
+        ThinkingOverride: string;
         /**
          * @description The call's cost in USD, as a decimal. Absent on streamed answers,
          *     whose headers go out before the cost is known.
@@ -3590,6 +3616,7 @@ export interface operations {
                     "X-Bobr-Budget": components["headers"]["Budget"];
                     "X-Bobr-Trace-Id": components["headers"]["TraceId"];
                     "X-Bobr-Overhead-Ms": components["headers"]["OverheadMs"];
+                    "X-Bobr-Thinking-Override": components["headers"]["ThinkingOverride"];
                     /**
                      * @description On a streamed answer: `X-Bobr-Overhead-Ms`, sent as a trailer
                      *     after the last event.
@@ -3989,6 +4016,7 @@ export interface operations {
                     "X-Bobr-Budget": components["headers"]["Budget"];
                     "X-Bobr-Trace-Id": components["headers"]["TraceId"];
                     "X-Bobr-Overhead-Ms": components["headers"]["OverheadMs"];
+                    "X-Bobr-Thinking-Override": components["headers"]["ThinkingOverride"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -4071,6 +4099,7 @@ export interface operations {
                     "X-Bobr-Budget": components["headers"]["Budget"];
                     "X-Bobr-Trace-Id": components["headers"]["TraceId"];
                     "X-Bobr-Overhead-Ms": components["headers"]["OverheadMs"];
+                    "X-Bobr-Thinking-Override": components["headers"]["ThinkingOverride"];
                     [name: string]: unknown;
                 };
                 content: {

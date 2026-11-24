@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"maps"
 	"slices"
+	"strings"
 
 	"github.com/Ken-Technology/bobr/internal/core"
 )
@@ -442,8 +443,18 @@ func EncodeResponse(resp *core.Response, model string) ([]byte, error) {
 		content = append(content, inToolUseBlock{Type: "tool_use", ID: c.ID, Name: c.Name, Input: input})
 	}
 	stop := inStopReason(resp.FinishReason, len(resp.ToolCalls) > 0)
-	return json.Marshal(inMessage{ID: resp.ID, Type: "message", Role: "assistant", Model: model, Content: content,
+	return json.Marshal(inMessage{ID: inMessageID(resp.ID), Type: "message", Role: "assistant", Model: model, Content: content,
 		StopReason: &stop, Usage: inUsageOf(resp.Usage)})
+}
+
+// inMessageID is the id an answer in Anthropic's format carries: an id that starts with msg_ is kept, and any
+// other becomes msg_ and the id without its chatcmpl- prefix, so an answer from an OpenAI-format vendor or the
+// response cache (chatcmpl-<call id>, which gives msg_<call id>) still looks like Anthropic's. "" stays "".
+func inMessageID(id string) string {
+	if id == "" || strings.HasPrefix(id, "msg_") {
+		return id
+	}
+	return "msg_" + strings.TrimPrefix(id, "chatcmpl-")
 }
 
 // inStopReason maps a canonical finish reason to Anthropic's stop_reason. calls says the answer has tool calls:

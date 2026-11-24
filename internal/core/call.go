@@ -123,6 +123,9 @@ type CallRow struct {
 	Picked        string  `json:"picked,omitempty"`         // the model a tenant or the call picked; "" for none
 	Dimensions    int     `json:"dimensions,omitempty"`     // embeddings: the dimensions asked for; 0 for none
 	SchemaMode    string  `json:"schema_mode,omitempty"`    // how a JSON output request was sent: "" | "json_schema" | "json_object" | "tool"
+	// ThinkingCaller is the level the request asked, after the prompt fill, whether or not the registry
+	// replaced it; ThinkingAsked is the level the call ran with. "" when the request asked none.
+	ThinkingCaller ThinkingLevel `json:"thinking_caller,omitempty"`
 }
 
 // CallFilter selects ledger rows. A zero field does not filter.
