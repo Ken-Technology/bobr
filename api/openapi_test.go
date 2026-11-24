@@ -40,6 +40,8 @@ var routes = []struct{ method, path, role string }{
 	{"POST", "/admin/v1/keys", "admin"},
 	{"DELETE", "/admin/v1/keys/{id}", "admin"},
 	{"PUT", "/admin/v1/secrets/{name}", "admin"},
+	{"GET", "/admin/v1/secrets", "admin"},
+	{"DELETE", "/admin/v1/secrets/{name}", "admin"},
 	{"GET", "/admin/v1/calls", "read"},
 	{"GET", "/admin/v1/calls/{id}", "read"},
 	{"GET", "/admin/v1/calls/{id}/capture", "read"},
@@ -77,6 +79,7 @@ var coreSchemas = map[string]any{
 	"RerankResult": core.RerankResult{}, "RerankResponse": core.RerankResponse{},
 	"CallRow": core.CallRow{}, "SpendRow": core.SpendRow{}, "Capture": core.Capture{}, "APIKey": core.APIKey{},
 	"Resolved": core.Resolved{}, "VendorEndpoint": core.VendorEndpoint{}, "Principal": core.Principal{},
+	"SecretInfo": core.SecretInfo{},
 }
 
 // coreEnums maps each component schema named after a core string type to its values.
@@ -318,9 +321,9 @@ func TestOpenAPIDryRun(t *testing.T) {
 			}
 		}
 	}
-	// Object put, patch, delete and revert, change revert, apply, key create and revoke, secret put.
-	if audited != 9 {
-		t.Errorf("%d routes take %s, want 9", audited, core.HeaderReason)
+	// Object put, patch, delete and revert, change revert, apply, key create and revoke, secret put and delete.
+	if audited != 10 {
+		t.Errorf("%d routes take %s, want 10", audited, core.HeaderReason)
 	}
 	for _, key := range []string{"POST /admin/v1/projects", "POST /v1/ledger/calls", "POST /admin/v1/ledger/import"} {
 		method, path, _ := strings.Cut(key, " ")

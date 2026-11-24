@@ -98,6 +98,7 @@ func TestResolveRoute(t *testing.T) {
 
 	// The type defaults to the operation's own.
 	put(t, srv, "model", "embed-1", `{"types":["embedding"],"route":[{"vendors":[{"vendor":"fake-a","vendor_model":"e-1"}]}]}`)
+	put(t, srv, "group", "docs", `{}`)
 	put(t, srv, "operation", "docs.embed", `{"group":"docs","type":"embedding","settings":{"model":"embed-1"}}`)
 	resp, body = resolveGet(t, srv, "operation=docs.embed")
 	if res := resolveConfig(t, resp, body); res.Type != core.TypeEmbedding || res.ModelName != "embed-1" || res.Group != "docs" {

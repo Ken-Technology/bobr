@@ -29,6 +29,22 @@ type Snapshot struct {
 	// Keys holds the project's API keys that are not revoked, by the lowercase
 	// hex SHA-256 of the key. The key check reads them from memory.
 	Keys map[string]APIKey
+	// Skipped names each stored object this binary cannot decode, such as one
+	// a newer version wrote, as "<kind> <name>: <error>", sorted by kind and
+	// name. The snapshot leaves it out, so the rest of the project still loads.
+	Skipped []string
+	// SkippedNames holds the names of the objects in Skipped, by kind, sorted.
+	// The resolver fails closed on them: it refuses a call to a skipped
+	// operation, and while a group, override or settings object is skipped it
+	// treats every call of the project as sensitive, as the skipped object may
+	// have turned capture off.
+	SkippedNames map[Kind][]string
+}
+
+// SecretInfo is what bobr shows of a secret: its name and when it was last set, never its value.
+type SecretInfo struct {
+	Name      string    `json:"name"`
+	UpdatedAt time.Time `json:"updated_at"`
 }
 
 // PutObject is one write to the registry: a create, an update or a delete.
@@ -62,6 +78,7 @@ var (
 	ErrExists          = errors.New("already exists") // a project or key name that is taken
 	ErrInvalid         = errors.New("invalid")        // a write the store refuses, or a call bobr refuses; wrap it with the reason: Errorf(ErrInvalid, "...")
 	ErrConflict        = errors.New("conflict")       // a write the stored state forbids, such as revoking the project's last admin key; wrap it with the reason
+	ErrUnreadable      = errors.New("unreadable")     // a call that needs a stored object this binary cannot decode; wrap it with which
 )
 
 // Store is bobr's database.
@@ -98,7 +115,7 @@ type Store interface {
 	LastChangeID(ctx context.Context, project string) (int64, error)
 	LoadSnapshot(ctx context.Context, project string) (*Snapshot, error)
 
-	// CreateKey, RevokeKey and PutSecret write their change row in the same
+	// CreateKey, RevokeKey, PutSecret and DeleteSecret write their change row in the same
 	// transaction, with kind key or secret, and return it. Its Before and
 	// After never hold a key or a secret value.
 
@@ -116,6 +133,17 @@ type Store interface {
 	// PutSecret creates or replaces a secret.
 	PutSecret(ctx context.Context, project, name string, ciphertext []byte, a Audit) (*Change, error)
 	GetSecret(ctx context.Context, project, name string) ([]byte, error)
+	// ListSecrets returns the project's secrets by name, never their values.
+	ListSecrets(ctx context.Context, project string) ([]SecretInfo, error)
+	// DeleteSecret deletes a secret and writes its change row. A secret that
+	// does not exist is ErrNotFound. One a live vendor's key_ref or the
+	// settings' webhook_secret_ref names is ErrConflict, naming those users.
+	DeleteSecret(ctx context.Context, project, name string, a Audit) (*Change, error)
+	// SecretUsers names what DeleteSecret refuses for: each live vendor whose
+	// key_ref and the settings whose webhook_secret_ref names the secret, as
+	// "vendor <name> (key_ref)" and "settings project (webhook_secret_ref)".
+	// An object this binary cannot decode still counts.
+	SecretUsers(ctx context.Context, project, name string) ([]string, error)
 
 	// InsertCalls stores ledger rows and returns how many it stored. A row
 	// whose (project, external_id) already exists is skipped, not an error; an

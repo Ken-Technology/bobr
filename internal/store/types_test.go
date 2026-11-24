@@ -34,6 +34,7 @@ func TestOperationTypeIsCheckedAtWrite(t *testing.T) {
 	must(obj(core.KindModel, "small-1", `{"types":["chat"],`+route+`}`))
 	must(obj(core.KindModel, "embed-1", `{"types":["embedding"],`+route+`}`))
 	must(obj(core.KindGroup, "support", `{"settings":{"model":"small-1"}}`))
+	must(obj(core.KindGroup, "loose", `{}`))
 
 	for _, c := range []struct { // in order: the overrides name an operation written above them
 		name string
@@ -49,19 +50,21 @@ func TestOperationTypeIsCheckedAtWrite(t *testing.T) {
 		{"every variant sets the right model", obj(core.KindOperation, "docs.ab", `{"group":"support","type":"embedding","variants":[
 			{"name":"a","weight":50,"settings":{"model":"embed-1"}},{"name":"b","weight":50,"settings":{"model":"embed-1"}}]}`), ""},
 		{"no model anywhere", obj(core.KindOperation, "loose.embed", `{"group":"loose","type":"embedding"}`), ""},
-		{"a model not registered yet", obj(core.KindOperation, "loose.later", `{"group":"loose","type":"embedding","settings":{"model":"embed-9"}}`), ""},
+		{"a model not registered yet", obj(core.KindOperation, "loose.later", `{"group":"loose","type":"embedding","settings":{"model":"embed-9"}}`),
+			"operation loose.later names model embed-9, which does not exist"},
 		{"override on the embedding operation, chat model", obj(core.KindOverride, "t1-small", `{"tenant":"t1","operation":"docs.embed","settings":{"model":"small-1"}}`),
 			"operation docs.embed: model small-1 does not serve embedding calls"},
 		{"override on the embedding operation, its own model", obj(core.KindOverride, "t1-tokens", `{"tenant":"t1","operation":"docs.embed","settings":{"max_tokens":10}}`), ""},
 		{"override with no model on an operation with variants", obj(core.KindOverride, "t1-ab", `{"tenant":"t1","operation":"docs.ab","settings":{"max_tokens":10}}`), ""},
 		{"override on a group: a group has no type", obj(core.KindOverride, "t1-group", `{"tenant":"t1","group":"support","settings":{"model":"embed-1"}}`), ""},
-		{"override on an operation not registered yet", obj(core.KindOverride, "t1-later", `{"tenant":"t1","operation":"docs.later","settings":{"model":"embed-1"}}`), ""},
+		{"override on an operation not registered yet", obj(core.KindOverride, "t1-later", `{"tenant":"t1","operation":"docs.later","settings":{"model":"embed-1"}}`),
+			"override t1-later names operation docs.later, which does not exist"},
 	} {
 		_, _, err := st.Put(ctx, c.in)
 		switch {
 		case c.want == "" && err != nil:
 			t.Errorf("%s: refused: %v", c.name, err)
-		case c.want != "" && (!errors.Is(err, core.ErrInvalid) || !strings.Contains(err.Error(), "does not serve") || !strings.Contains(err.Error(), c.want)):
+		case c.want != "" && (!errors.Is(err, core.ErrInvalid) || !strings.Contains(err.Error(), c.want)):
 			t.Errorf("%s: got %v, want ErrInvalid with %q", c.name, err, c.want)
 		}
 	}

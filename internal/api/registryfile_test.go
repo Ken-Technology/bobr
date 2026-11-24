@@ -311,7 +311,7 @@ spec: {tenant: t1, operation: support.reply, settings: {model: small-9}}
 `
 	for _, query := range []string{"dry_run=true", ""} {
 		resp, body := registryfileApply(t, srv, "application/yaml", query, file)
-		msg := registryfileError(t, resp, body, http.StatusBadRequest, "invalid", "the file names objects that do not exist: ",
+		msg := registryfileError(t, resp, body, http.StatusBadRequest, "invalid", "this change names objects that do not exist: ",
 			"operation billing.lost is in group nope, which does not exist; "+
 				"override tenant-a names model small-9, which does not exist",
 			"model small-1 routes to vendor fake-z, which does not exist")
@@ -326,7 +326,7 @@ spec: {tenant: t1, operation: support.reply, settings: {model: small-9}}
 	// Pruned away: vendor fake-a, while small-1 still routes to it.
 	docs := registryfileExportJSON(t, srv)
 	resp, body := registryfileApply(t, srv, "application/json", "prune=true", registryfileEdit(t, docs, core.KindVendor, "fake-a", nil))
-	registryfileError(t, resp, body, http.StatusBadRequest, "invalid", "model small-1 routes to vendor fake-a, which does not exist")
+	registryfileError(t, resp, body, http.StatusConflict, "conflict", "vendor fake-a is still used by model small-1")
 	if got := registryfileCount(t, srv); got != before {
 		t.Fatalf("the refused prune wrote %d change rows", got-before)
 	}
@@ -342,8 +342,11 @@ spec: {tenant: t1, operation: support.reply, settings: {model: small-9}}
 		spec["route"] = spec["route"].([]any)[:1]
 	})
 	resp, body = registryfileApply(t, srv, "application/json", "", cut)
-	registryfileError(t, resp, body, http.StatusBadRequest, "invalid",
+	msg := registryfileError(t, resp, body, http.StatusBadRequest, "invalid",
 		"operation support.pinned: vendors names fake-b, which is not in the route of model small-1")
+	if strings.Contains(msg, "do not exist") {
+		t.Errorf("a vendor order is reported as a name that does not exist: %s", msg)
+	}
 	if got := registryfileCount(t, srv); got != before {
 		t.Fatalf("a refused apply wrote %d change rows", got-before)
 	}

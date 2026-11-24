@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"log/slog"
+	"slices"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -21,7 +22,7 @@ import (
 func putOperation(t *testing.T, st core.Store, name string) {
 	t.Helper()
 	_, _, err := st.Put(context.Background(), core.PutObject{Project: "demo", Kind: core.KindOperation, Name: name,
-		Spec: json.RawMessage(`{"group":"support","type":"chat"}`), Reason: "test", Actor: "admin", ActorKind: "key"})
+		Spec: json.RawMessage(`{"group":"unsorted","type":"chat"}`), Reason: "test", Actor: "admin", ActorKind: "key"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -255,4 +256,98 @@ func TestMemoryKeyIndex(t *testing.T) {
 	}
 	cancel()
 	<-done
+}
+
+// warnings is a slog handler that keeps the message of every warning.
+type warnings struct {
+	mu   sync.Mutex
+	msgs []string
+}
+
+func (w *warnings) Enabled(context.Context, slog.Level) bool { return true }
+func (w *warnings) WithAttrs([]slog.Attr) slog.Handler       { return w }
+func (w *warnings) WithGroup(string) slog.Handler            { return w }
+func (w *warnings) Handle(_ context.Context, r slog.Record) error {
+	if r.Level == slog.LevelWarn {
+		w.mu.Lock()
+		w.msgs = append(w.msgs, r.Message)
+		w.mu.Unlock()
+	}
+	return nil
+}
+
+func (w *warnings) count(msg string) int {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	n := 0
+	for _, m := range w.msgs {
+		if m == msg {
+			n++
+		}
+	}
+	return n
+}
+
+// A stored object that does not decode is left out of the snapshot, and the registry warns once each time the
+// list of such objects changes, not on every load.
+func TestMemoryWarnsOnceAboutSkippedObjects(t *testing.T) {
+	ctx := context.Background()
+	st := testdb.Store(t)
+	admin := core.APIKey{ID: core.NewID(), Project: "demo", Name: "admin", Role: core.RoleAdmin, Prefix: "bobr_test"}
+	if _, err := st.CreateProject(ctx, "demo", admin, "hash", false); err != nil {
+		t.Fatal(err)
+	}
+	putOperation(t, st, "support.reply")
+	putOperation(t, st, "support.summary")
+	const msg = "registry: objects skipped because they do not decode"
+	w := &warnings{}
+	m := registry.New(st, time.Hour, slog.New(w))
+	if _, err := m.Snapshot("demo"); err != nil || w.count(msg) != 0 {
+		t.Fatalf("a clean load: %v, %d warnings", err, w.count(msg))
+	}
+
+	corrupt := func(name string) {
+		t.Helper()
+		if _, err := st.Pool().Exec(ctx, `UPDATE registry_objects SET spec = spec || '{"region":"eu"}'
+			WHERE project = 'demo' AND kind = 'operation' AND name = $1`, name); err != nil {
+			t.Fatal(err)
+		}
+	}
+	corrupt("support.reply")
+	for range 2 {
+		if err := m.Refresh(ctx, "demo"); err != nil {
+			t.Fatalf("a refresh with an object that does not decode: %v", err)
+		}
+	}
+	snap, err := m.Snapshot("demo")
+	if err != nil || len(snap.Skipped) != 1 || snap.Operations["support.summary"].Type != core.TypeChat {
+		t.Fatalf("snapshot: %+v %v", snap, err)
+	}
+	if n := w.count(msg); n != 1 {
+		t.Fatalf("%d warnings after two loads with the same object skipped, want 1", n)
+	}
+	corrupt("support.summary")
+	if err := m.Refresh(ctx, "demo"); err != nil {
+		t.Fatal(err)
+	}
+	if n := w.count(msg); n != 2 {
+		t.Fatalf("%d warnings after a second object was skipped, want 2", n)
+	}
+	if snap, err := m.Snapshot("demo"); err != nil || !slices.Equal(snap.SkippedNames[core.KindOperation], []string{"support.reply", "support.summary"}) {
+		t.Fatalf("skipped names: %+v %v", snap.SkippedNames, err)
+	}
+
+	// Once every object decodes again, nothing more is warned.
+	if _, err := st.Pool().Exec(ctx, `UPDATE registry_objects SET spec = spec - 'region' WHERE project = 'demo'`); err != nil {
+		t.Fatal(err)
+	}
+	if err := m.Refresh(ctx, "demo"); err != nil {
+		t.Fatal(err)
+	}
+	if snap, err := m.Snapshot("demo"); err != nil || len(snap.Skipped) != 0 || len(snap.SkippedNames) != 0 {
+		t.Fatalf("snapshot after the fix: %+v %v", snap, err)
+	}
+	if n := w.count(msg); n != 2 {
+		t.Fatalf("%d warnings after every object decodes again, want still 2", n)
+	}
 }

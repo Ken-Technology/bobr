@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"slices"
 	"strings"
 	"testing"
 
@@ -153,6 +154,7 @@ func TestSpecRoundTripsInStructOrder(t *testing.T) {
 	ctx := context.Background()
 	st := testdb.Store(t)
 	newProject(t, st, "demo")
+	putClean(t, st, core.KindVendor, core.KindModel, core.KindGroup)
 	// Keys out of struct order, as jsonb would also reorder them.
 	spec := `{"settings":{"max_tokens":512,"thinking":"low","model":"small-1"},"type":"chat","group":"support"}`
 	obj, _, err := st.Put(ctx, core.PutObject{Project: "demo", Kind: core.KindOperation, Name: "support.reply",
@@ -330,5 +332,36 @@ func TestListChangesPaging(t *testing.T) {
 	}
 	if id, err := st.LastChangeID(ctx, "nope"); err != nil || id != 0 {
 		t.Fatalf("last change of a project with none: %d %v", id, err)
+	}
+}
+
+// An object this binary cannot decode, such as one a newer version wrote, is left out of the snapshot and named in
+// Skipped: the rest of the project still loads.
+func TestLoadSnapshotSkipsWhatDoesNotDecode(t *testing.T) {
+	ctx := context.Background()
+	st := refsStore(t)
+	snap, err := st.LoadSnapshot(ctx, "demo")
+	if err != nil || len(snap.Skipped) != 0 {
+		t.Fatalf("a clean snapshot: skipped %q, %v", snap.Skipped, err)
+	}
+	if _, err := st.Pool().Exec(ctx, `UPDATE registry_objects SET spec = spec || '{"region":"eu"}'
+		WHERE project = 'demo' AND kind = 'vendor' AND name = 'fake-a'`); err != nil {
+		t.Fatal(err)
+	}
+	snap, err = st.LoadSnapshot(ctx, "demo")
+	if err != nil {
+		t.Fatalf("a snapshot with an object that does not decode: %v", err)
+	}
+	if _, ok := snap.Vendors["fake-a"]; ok {
+		t.Error("vendor fake-a, which does not decode, is in the snapshot")
+	}
+	if len(snap.Skipped) != 1 || !strings.HasPrefix(snap.Skipped[0], "vendor fake-a: ") || !strings.Contains(snap.Skipped[0], "region") {
+		t.Errorf("skipped = %q, want vendor fake-a and its error", snap.Skipped)
+	}
+	if got := snap.SkippedNames; len(got) != 1 || !slices.Equal(got[core.KindVendor], []string{"fake-a"}) {
+		t.Errorf("skipped names = %v, want vendor fake-a", got)
+	}
+	if _, ok := snap.Operations["support.reply"]; !ok || len(snap.Models) != 1 || len(snap.Keys) != 1 {
+		t.Errorf("the rest of the project did not load: %+v", snap)
 	}
 }
