@@ -27,6 +27,9 @@ const (
 // SplitEvidence is the Bayes factor for unit counts n against shares p (each above 0, summing to 1),
 // with the prior a_j = 100·p_j: log BF = log B(a + n) - log B(a) - Σ n_j·ln p_j, where
 // log B(a) = Σ lgamma(a_j) - lgamma(Σ a_j). Computed in logs (math.Lgamma), then exp.
+//
+// Past log BF 709.78, exp overflows to +Inf, which JSON cannot carry: the evidence is then the largest
+// float64, which still reads mismatch.
 func SplitEvidence(n []int64, p []float64) float64 {
 	var logBF, sumA, sumAN float64
 	for j := range n {
@@ -37,7 +40,7 @@ func SplitEvidence(n []int64, p []float64) float64 {
 		sumAN += an
 	}
 	logBF += lgamma(sumA) - lgamma(sumAN)
-	return math.Exp(logBF)
+	return min(math.Exp(logBF), math.MaxFloat64)
 }
 
 // lgamma is ln Γ(x) for x > 0.

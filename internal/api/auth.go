@@ -48,6 +48,9 @@ func (a *API) wrap(rt Route) http.Handler {
 					writeError(rec, rt.Format, http.StatusInternalServerError, "internal", "internal error; the server log has the details")
 				}
 			}
+			if rec.err != nil {
+				a.p.Log.Error("answer not written", "route", rt.Pattern, "status", rec.code(), "err", rec.err)
+			}
 			// Never a query string, a header value or a body.
 			a.p.Log.Info("http", "method", r.Method, "route", rt.Pattern, "status", rec.code(),
 				"ms", time.Since(start).Milliseconds(), "project", p.Project, "key", p.Name)
@@ -156,10 +159,11 @@ func hashKey(plaintext string) string {
 	return hex.EncodeToString(sum[:])
 }
 
-// recorder remembers the status a handler wrote, for the log line.
+// recorder remembers the status a handler wrote, and an answer writeJSON could not write, for the log line.
 type recorder struct {
 	http.ResponseWriter
 	status int
+	err    error
 }
 
 func (r *recorder) WriteHeader(code int) {

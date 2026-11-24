@@ -89,12 +89,16 @@ func printReport(w io.Writer, body []byte) error {
 	return nil
 }
 
-// reportEvidence is a Bayes factor with two decimals under 100, else whole: 0.24, 1920.
+// reportEvidence is a Bayes factor with two decimals under 100, whole up to a million, else with four
+// significant digits: 0.24, 1920, 1.798e+308.
 func reportEvidence(bf float64) string {
-	if bf < 100 {
+	switch {
+	case bf < 100:
 		return strconv.FormatFloat(bf, 'f', 2, 64)
+	case bf <= 1e6:
+		return strconv.FormatFloat(bf, 'f', 0, 64)
 	}
-	return strconv.FormatFloat(bf, 'f', 0, 64)
+	return strconv.FormatFloat(bf, 'g', 4, 64)
 }
 
 // reportNumber is v with five significant digits, or "-" for none.

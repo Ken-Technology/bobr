@@ -312,13 +312,17 @@ func (c *computation) metric(name string) (core.MetricResult, error) {
 			c.diffs[name][t] = d
 		}
 		judge(c.sp, m, better, d, &cmpn, min(c.units[t], c.units[control]), c.alpha, c.nStar)
+		if mr.Role == core.MetricAdvisory {
+			cmpn.Verdict = core.VerdictUndecided // an advisory metric never decides
+		}
 		mr.Comparisons = append(mr.Comparisons, cmpn)
 	}
 	return mr, nil
 }
 
 // guardrails checks each guardrail on each treatment arm, from its metric's comparison: broken when even the
-// one-sided bound in the bad direction is worse than the limit. With no comparison it is not broken.
+// one-sided bound in the bad direction is worse than the limit. With no comparison, or on a metric that does
+// not decide (advisory or descriptive), it is not broken.
 func (c *computation) guardrails(results []core.MetricResult) []core.GuardrailResult {
 	var out []core.GuardrailResult
 	for _, g := range c.sp.Guardrails {
@@ -332,7 +336,7 @@ func (c *computation) guardrails(results []core.MetricResult) []core.GuardrailRe
 			}
 			j := slices.IndexFunc(mr.Comparisons, func(cm core.Comparison) bool { return cm.Variant == t })
 			directed := mr.Better == core.BetterLower || mr.Better == core.BetterHigher
-			if !ok || j < 0 || !directed || (g.Relative && !d.HasR) {
+			if !ok || j < 0 || !directed || mr.Role != core.MetricDecides || (g.Relative && !d.HasR) {
 				out = append(out, gr)
 				continue
 			}

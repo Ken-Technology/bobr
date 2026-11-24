@@ -53,11 +53,16 @@ type anthropicError struct {
 	} `json:"error"`
 }
 
-// writeJSON writes v as JSON with the status and Content-Type: application/json.
+// writeJSON writes v as JSON with the status and Content-Type: application/json. The status goes out first,
+// so a value JSON cannot encode leaves the body empty: the route's log line then carries the error.
 func writeJSON(w http.ResponseWriter, status int, v any) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)
-	_ = json.NewEncoder(w).Encode(v)
+	if err := json.NewEncoder(w).Encode(v); err != nil {
+		if rec, ok := w.(*recorder); ok {
+			rec.err = err
+		}
+	}
 }
 
 // writeError writes one error in format f.

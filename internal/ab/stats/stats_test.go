@@ -162,6 +162,16 @@ func TestSplitEvidence(t *testing.T) {
 	if got := strconv.FormatFloat(stats.SplitEvidence([]int64{1194, 990}, []float64{0.5, 0.5}), 'f', 1, 64); got != "1919.5" {
 		t.Errorf("SplitEvidence([1194 990]) = %s, want 1919.5", got)
 	}
+
+	// A split far off: log BF is about 984, past what exp can hold in a float64. The evidence stays finite,
+	// so the report can still be written as JSON, and still reads mismatch.
+	bf := stats.SplitEvidence([]int64{1000, 1000}, []float64{0.9, 0.1})
+	if math.IsInf(bf, 0) || math.IsNaN(bf) || bf < 1000 {
+		t.Errorf("SplitEvidence([1000 1000] at 90/10) = %v, want a finite value of at least 1000", bf)
+	}
+	if _, err := json.Marshal(bf); err != nil {
+		t.Errorf("the evidence %v cannot be written as JSON: %v", bf, err)
+	}
 }
 
 // TestSplitStatus: the rules apply in order: too_few, leak, mismatch, ok.

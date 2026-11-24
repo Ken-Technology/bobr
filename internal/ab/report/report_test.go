@@ -306,6 +306,32 @@ func TestReportDemoPhase2(t *testing.T) {
 	}
 }
 
+// A split far off (1,000 and 1,000 units at 90/10, log BF about 984) still gives a report that can be written
+// as JSON: an evidence of +Inf would make the route answer 200 with an empty body.
+func TestReportStrongMismatch(t *testing.T) {
+	d := newDemo(t, demoDraft)
+	start := d.start(demoDraft, 90, 10)
+	kept := map[string]int{}
+	d.calls(1, 15000, 90, 10, start.CreatedAt, func(arm string) bool {
+		if kept[arm] == 1000 {
+			return false
+		}
+		kept[arm]++
+		return true
+	})
+	r := d.report(metrics.Default, 0)
+	wantUnits(t, r, 1000, 1000)
+	if sc := r.SplitCheck; sc.Status != core.SplitMismatch || sc.Evidence == nil || *sc.Evidence < 1000 {
+		t.Fatalf("split check = %+v (evidence %s), want mismatch", sc, digits(sc.Evidence, 4))
+	}
+	if r.Verdict.Status != core.StatusUntrustworthy {
+		t.Errorf("verdict = %+v, want untrustworthy", r.Verdict)
+	}
+	if _, err := json.Marshal(r); err != nil {
+		t.Fatalf("the report cannot be written as JSON: %v", err)
+	}
+}
+
 // unitMetric is a test unit metric that answers res and records the query it was asked.
 type unitMetric struct {
 	res ab.UnitResult
@@ -365,6 +391,80 @@ func TestReportUnitMetricJoin(t *testing.T) {
 	um.res.Advisory = false
 	if m := metricOf(t, d.report(set, 0), "outcome:reply"); m.Role != core.MetricDecides {
 		t.Errorf("role %s without Advisory, want decides", m.Role)
+	}
+}
+
+// An advisory metric is shown with its interval, but never decides: its comparisons read undecided and a
+// guardrail on it is never broken, even when concise is clearly worse on it.
+func TestReportAdvisoryNeverDecides(t *testing.T) {
+	spec := `{"operation":"support.draft","primary":{"metric":"cost_per_call"},"guardrails":[{"metric":"outcome:reply","max_worse":0.1}]}`
+	d := newDemo(t, spec)
+	start := d.start(spec, 50, 50)
+	d.calls(1, 12, 50, 50, start.CreatedAt, nil)
+
+	// 200 matured units a side: 90% reply in default, 10% in concise.
+	um := &unitMetric{res: ab.UnitResult{Advisory: true}}
+	for i := range 200 {
+		arm, hit := "default", i%10 != 0
+		if i >= 100 {
+			arm, hit = "concise", i%10 == 0
+		}
+		v := ab.UnitValue{Unit: fmt.Sprintf("v%03d", i), Variant: arm, Y: 1, Matured: true}
+		if hit {
+			v.X = 1
+		}
+		um.res.Values = append(um.res.Values, v)
+	}
+	set := &ab.MetricSet{}
+	set.Register(metrics.Call("cost_per_call", core.BetterLower, core.UnitColCost, core.UnitColCalls))
+	set.Register(um)
+
+	r := d.report(set, 0)
+	m := metricOf(t, r, "outcome:reply")
+	if m.Role != core.MetricAdvisory || len(m.Comparisons) != 1 || m.Comparisons[0].High == nil || *m.Comparisons[0].High >= 0 {
+		t.Fatalf("outcome:reply = %+v, want advisory with concise's interval below 0", m)
+	}
+	if v := m.Comparisons[0].Verdict; v != core.VerdictUndecided {
+		t.Errorf("advisory comparison verdict %s, want undecided", v)
+	}
+	if len(r.Guardrails) != 1 || r.Guardrails[0].Broken || r.Guardrails[0].Bound != nil {
+		t.Errorf("guardrails = %+v, want outcome:reply not broken, no numbers", r.Guardrails)
+	}
+	if r.Verdict.Status == core.StatusGuardrail {
+		t.Errorf("verdict %+v: an advisory metric broke a guardrail", r.Verdict)
+	}
+
+	// The same values from a metric that decides: concise is worse, and the guardrail breaks.
+	um.res.Advisory = false
+	r = d.report(set, 0)
+	if m := metricOf(t, r, "outcome:reply"); m.Role != core.MetricDecides || m.Comparisons[0].Verdict != core.VerdictWorse {
+		t.Errorf("outcome:reply = %+v, want decides and worse", m)
+	}
+	if len(r.Guardrails) != 1 || !r.Guardrails[0].Broken || r.Verdict.Status != core.StatusGuardrail {
+		t.Errorf("guardrails = %+v, verdict %+v; want outcome:reply broken", r.Guardrails, r.Verdict)
+	}
+}
+
+// A second experiment running on the same operation that started later is not in force: its report says so.
+func TestReportNotInForce(t *testing.T) {
+	d := newDemo(t, demoDraft)
+	early := `{"operation":"support.draft","primary":{"metric":"cost_per_call"},"state":"running","started_at":"` +
+		time.Now().Add(-time.Hour).UTC().Format(time.RFC3339Nano) + `"}`
+	d.write(d.put(core.KindExperiment, "draft-early", early))
+	start := d.start(demoDraft, 50, 50)
+	d.calls(1, 12, 50, 50, start.CreatedAt, nil)
+
+	if r := d.report(metrics.Default, 0); !r.NotInForce {
+		t.Errorf("draft-concise started after draft-early: not_in_force %v, want true", r.NotInForce)
+	}
+	snap, err := d.srv.Store.LoadSnapshot(context.Background(), "demo")
+	if err != nil {
+		t.Fatal(err)
+	}
+	st := d.srv.Parts.Store
+	r, err := report.Compute(context.Background(), report.Env{Store: st, Phases: phase.New(st), Metrics: metrics.Default, Now: time.Now}, snap, "draft-early", 0)
+	if err != nil || r.NotInForce {
+		t.Errorf("draft-early, the one in force: %v, not_in_force %v; want false", err, r != nil && r.NotInForce)
 	}
 }
 
