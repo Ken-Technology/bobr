@@ -9,6 +9,7 @@ import (
 
 	"github.com/Ken-Technology/bobr/internal/adapter/openai"
 	"github.com/Ken-Technology/bobr/internal/api"
+	"github.com/Ken-Technology/bobr/internal/changehook"
 	"github.com/Ken-Technology/bobr/internal/config"
 	"github.com/Ken-Technology/bobr/internal/core"
 	"github.com/Ken-Technology/bobr/internal/outbound"
@@ -26,6 +27,7 @@ func Wire(cfg config.Config, st core.Store, log *slog.Logger, version string) (a
 	if err != nil {
 		return api.Parts{}, err
 	}
+	st = changehook.Wrap(st, box, outbound.NewClient(cfg.OutboundPrivate == "deny"), log)
 	p := api.Parts{Store: st, Box: box, Clock: systemClock{}, Log: log, Version: version, BootstrapToken: cfg.BootstrapToken, SignIn: "key"}
 	if cfg.OIDCIssuer != "" {
 		p.SignIn = "oidc"
