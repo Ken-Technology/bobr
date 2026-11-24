@@ -4,7 +4,7 @@
 import { describe, expect, it } from 'vitest';
 import { ApiError } from '../../api/client';
 import type { ApiObject, GroupSpec, OperationSpec } from '../../api/types';
-import { claimBadges, effectivePicks, effectivePrivacy, effectiveUse, isNotBuilt, narrow, type OpView, privacyText } from './registry';
+import { claimBadges, effectivePicks, effectivePrivacy, effectiveUse, isNotBuilt, narrow, type OpView, type PickPolicy, privacyText } from './registry';
 
 // view is an operation's OpView with its own settings and its group's.
 function view(op: OperationSpec['settings'], group?: GroupSpec['settings']): OpView {
@@ -55,6 +55,12 @@ describe('narrow', () => {
     expect(narrow({ regions: ['eu-west-1', 'eu'] }, { regions: ['eu'] })).toEqual({ regions: ['eu', 'eu-west-1'] });
   });
 
+  it('sorts and dedupes one side\'s regions, as the server and the ledger write them', () => {
+    expect(narrow({ regions: ['us', 'eu', 'us'] }, undefined)).toEqual({ regions: ['eu', 'us'] });
+    expect(narrow(undefined, { regions: ['us', 'eu'] })).toEqual({ regions: ['eu', 'us'] });
+    expect(privacyText(effectivePrivacy(view({ privacy: { regions: ['us', 'eu'] } })).need)).toBe('region=eu, region=us');
+  });
+
   it('does not take a label that only starts with the other without a dash', () => {
     expect(narrow({ regions: ['eu'] }, { regions: ['europe'] })).toEqual({ regions: ['none'] });
   });
@@ -94,6 +100,12 @@ describe('effectivePicks', () => {
 
   it('is undefined when no level sets one', () => {
     expect(effectivePicks(view({}))).toBeUndefined();
+  });
+
+  it('reads a stored picks: {} (models null) as an empty list', () => {
+    const stored = { models: null } as unknown as PickPolicy;
+    expect(effectivePicks(view({ picks: stored }))).toEqual({ policy: { models: [] }, source: 'operation' });
+    expect(effectivePicks(view({}, { picks: stored }))).toEqual({ policy: { models: [] }, source: 'group' });
   });
 });
 

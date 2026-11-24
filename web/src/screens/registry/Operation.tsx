@@ -172,7 +172,7 @@ const fromText = (s: Source) => (s === 'operation' ? 'from the operation' : FROM
 
 // pickText is who may pick what: the operation's model, then each listed model.
 function pickText(model: string | undefined, policy: PickPolicy | undefined): string {
-  if (!policy?.models.length) return "No picks: calls run the operation's model";
+  if (!policy?.models?.length) return "No picks: calls run the operation's model";
   const names = policy.models.filter((m) => m.model !== model).map((m) => (m.own_key ? `${m.model} (own key only)` : m.model));
   return [...(model ? [`${model} (the operation's model)`] : []), ...names].join(', ');
 }
@@ -191,13 +191,13 @@ function CheckLines({ name }: { name: string }) {
   return (
     <>
       {reqs.map((q, i) => (
-        <div key={`r${i}`} className={q.met_by.length ? undefined : 'rg-warn'}>
-          {`${q.scope}: ${privacyText(q.need)}, met by ${q.met_by.length ? q.met_by.join(', ') : 'no vendor'}`}
+        <div key={`r${i}`} className={q.met_by?.length ? undefined : 'rg-warn'}>
+          {`${q.scope}: ${privacyText(q.need)}, met by ${q.met_by?.length ? q.met_by.join(', ') : 'no vendor'}`}
         </div>
       ))}
       {unmet.map((u, i) => (
         <div key={`u${i}`} className="rg-warn">
-          {`Override ${u.override}: ${privacyText(u.need)} - no vendor meets it (${u.reasons.join('; ')})`}
+          {`Override ${u.override}: ${privacyText(u.need)} - no vendor meets it (${(u.reasons ?? []).join('; ')})`}
         </div>
       ))}
     </>

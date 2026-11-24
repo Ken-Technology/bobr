@@ -304,7 +304,7 @@ export function narrow(a: PrivacyNeed | undefined, b: PrivacyNeed | undefined): 
     const kept = [...ra.filter((r) => allows(rb, r)), ...rb.filter((r) => allows(ra, r))];
     out.regions = kept.length ? [...new Set(kept)].sort() : ['none'];
   } else if (ra.length || rb.length) {
-    out.regions = [...(ra.length ? ra : rb)];
+    out.regions = [...new Set(ra.length ? ra : rb)].sort();
   }
   return out;
 }
@@ -338,11 +338,12 @@ export function effectivePrivacy(v: OpView, variant?: Variant): { need: PrivacyN
   return { need, levels };
 }
 
-// effectivePicks is the narrowest level's allow-list, or undefined when no level sets one.
+// effectivePicks is the narrowest level's allow-list, or undefined when no level sets one. A stored
+// picks: {} reads back as models null, which is an empty list (picks off).
 export function effectivePicks(v: OpView, variant?: Variant): { policy: PickPolicy; source: Source } | undefined {
   let out: { policy: PickPolicy; source: Source } | undefined;
   for (const [source, s] of levelsOf(v, variant)) {
-    if (s?.picks !== undefined && s.picks !== null) out = { policy: s.picks, source };
+    if (s?.picks !== undefined && s.picks !== null) out = { policy: { ...s.picks, models: s.picks.models ?? [] }, source };
   }
   return out;
 }

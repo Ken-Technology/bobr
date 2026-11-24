@@ -279,6 +279,37 @@ describe('tenancy: the operation card', () => {
     expect(within(picks).getByText('from the operation')).toBeTruthy();
   });
 
+  it('reads a stored picks: {} (models null) as picks off, at any level', async () => {
+    // The server stores picks: {} as {"models": null}; set on the group, every operation in it reads it.
+    const stored: Objects = {
+      ...OBJECTS,
+      group: [obj('group', 'support', { settings: { privacy: { zdr: true }, picks: { models: null } } })],
+      operation: [obj('operation', 'support.private', { group: 'support', type: 'chat', settings: { model: 'private-1' } })],
+    };
+    renderWithApp({ routes: routes([], stored), hash: '#/operations/support.private' });
+    const picks = rowIn(await card(), 'Callers may pick');
+    expect(within(picks).getByText("No picks: calls run the operation's model")).toBeTruthy();
+    expect(within(picks).getByText('from group')).toBeTruthy();
+  });
+
+  it('shows a check whose lists come back null without breaking the page', async () => {
+    const check: FixtureRoute = {
+      method: 'GET',
+      path: '/admin/v1/privacy/check',
+      reply: () => ({
+        body: {
+          requirements: [{ scope: 'operation support.private', need: { zdr: true }, met_by: null }],
+          unmet: [{ override: 'eu-tenant', operation: 'support.private', need: { regions: ['eu'] }, reasons: null }],
+        },
+      }),
+    };
+    renderWithApp({ routes: [check, ...routes([])], hash: '#/operations/support.private' });
+    const c = await card();
+    const met = await within(c).findByText('operation support.private: zdr, met by no vendor');
+    expect(met.classList.contains('rg-warn')).toBe(true);
+    expect(within(c).getByText(/^Override eu-tenant: region=eu - no vendor meets it/)).toBeTruthy();
+  });
+
   it('the operation card shows the privacy check', async () => {
     const check: FixtureRoute = {
       method: 'GET',
