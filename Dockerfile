@@ -43,12 +43,17 @@ COPY . .
 COPY --from=web /out/ web/static/
 RUN CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH GOTOOLCHAIN=local \
 	go build -trimpath -ldflags "-s -w -X main.version=$VERSION" -o /out/bobr ./cmd/bobr
+# The fake vendor, for a first call with no vendor account: compose.yaml runs it
+# under the profile "fake". bobr does not run it.
+RUN CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH GOTOOLCHAIN=local \
+	go build -trimpath -ldflags "-s -w" -o /out/fakevendor ./internal/fakevendor/cmd/fakevendor
 
-# The image holds the binary, and in /usr/share/doc/bobr the licenses of bobr and
+# The image holds bobr and fakevendor, and in /usr/share/doc/bobr the licenses of bobr and
 # of the code it bundles. It runs as the distroless nonroot user, whose HOME is
 # /home/nonroot: bobr init writes its config file there.
 FROM $RUNTIME_IMAGE
 COPY --from=build /out/bobr /usr/local/bin/bobr
+COPY --from=build /out/fakevendor /usr/local/bin/fakevendor
 COPY LICENSE NOTICE THIRD_PARTY_NOTICES /usr/share/doc/bobr/
 USER 65532:65532
 EXPOSE 8080
