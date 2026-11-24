@@ -106,11 +106,23 @@ func localUsageError(env Env, c localCommand, fs *flag.FlagSet, problem string) 
 	return fail(env, jsonWanted(env.Args), ExitUsage, CodeUsage, fmt.Sprintf("bobr %s: %s", strings.Join(c.path, " "), problem), help.String())
 }
 
+// localHelp prints a local command's usage, summary and flags, each flag as a catalog command's help
+// prints it: two dashes, the value's kind, the help and the default when there is one.
 func localHelp(w io.Writer, c localCommand, fs *flag.FlagSet) {
-	fmt.Fprintf(w, "Usage: bobr %s\n\n%s\n\n", c.usage, c.summary)
-	fs.SetOutput(w)
-	fs.PrintDefaults()
-	fs.SetOutput(io.Discard)
+	var b strings.Builder
+	fmt.Fprintf(&b, "Usage: bobr %s\n\n%s\n\n", c.usage, c.summary)
+	fs.VisitAll(func(f *flag.Flag) {
+		kind, help := flag.UnquoteUsage(f) // kind is "" for a bool
+		name := "--" + f.Name
+		if kind != "" {
+			name += " " + kind
+		}
+		if d := f.DefValue; d != "" && d != "false" && d != "0" {
+			help += " (default " + d + ")"
+		}
+		writeFlagHelp(&b, name, help)
+	})
+	fmt.Fprint(w, b.String())
 }
 
 // localGiven returns the names of the flags the caller set.

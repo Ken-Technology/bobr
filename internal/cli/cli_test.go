@@ -258,3 +258,40 @@ func TestInitWithBootstrapToken(t *testing.T) {
 		t.Fatalf("config file after --force: %s", raw)
 	}
 }
+
+// TestHelpReadsTheSame checks that help says one thing about --reason, and that a local command's
+// help writes its flags the way a catalog command's does: two dashes, the kind, the help, the default.
+func TestHelpReadsTheSame(t *testing.T) {
+	env := map[string]string{"HOME": t.TempDir()}
+	out, _, code := run(env, "", "op", "set", "--help")
+	if code != cli.ExitOK || strings.Contains(out, "default: the command line") || !strings.Contains(out, "it is stored on the change (required)") {
+		t.Errorf("op set --help: exit %d\n%s", code, out)
+	}
+	// A write whose reason is optional still names the default.
+	if out, _, _ = run(env, "", "group", "add", "--help"); !strings.Contains(out, "(default: the command line)") {
+		t.Errorf("group add --help:\n%s", out)
+	}
+	for _, c := range []struct {
+		args []string
+		want []string
+	}{
+		{[]string{"price", "set", "--help"}, []string{"\n  --vendor string ", "\n  --input float ", "\n  --clear ", "\n  --json "}},
+		{[]string{"price", "import", "--help"}, []string{"\n  --reason string ", "\n  --dry-run "}},
+		{[]string{"ledger", "import", "--help"}, []string{"\n  --batch int ", "rows per request, 1 to 20000 (default 5000)\n"}},
+	} {
+		out, _, code := run(env, "", c.args...)
+		if code != cli.ExitOK {
+			t.Errorf("bobr %q: exit %d", c.args, code)
+		}
+		for _, want := range c.want {
+			if !strings.Contains(out, want) {
+				t.Errorf("bobr %q has no %q:\n%s", c.args, want, out)
+			}
+		}
+		for _, line := range strings.Split(out, "\n") {
+			if strings.HasPrefix(line, "  -") && !strings.HasPrefix(line, "  --") {
+				t.Errorf("bobr %q: a flag with one dash: %q", c.args, line)
+			}
+		}
+	}
+}

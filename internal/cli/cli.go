@@ -299,11 +299,16 @@ func commandHelp(w io.Writer, cmd catalog.Command) {
 		if a.Default != "" {
 			help += " (default " + a.Default + ")"
 		}
-		fmt.Fprintf(&b, "  %-28s %s\n", name, help)
+		writeFlagHelp(&b, name, help)
 	}
-	fmt.Fprintf(&b, "  %-28s %s\n", "--json", jsonFlagHelp)
-	fmt.Fprintf(&b, "  %-28s %s\n", "--curl", curlFlagHelp)
+	writeFlagHelp(&b, "--json", jsonFlagHelp)
+	writeFlagHelp(&b, "--curl", curlFlagHelp)
 	fmt.Fprint(w, b.String())
+}
+
+// writeFlagHelp writes one flag's line of a command's help: "  --name kind   help".
+func writeFlagHelp(b *strings.Builder, name, help string) {
+	b.WriteString(strings.TrimRight(fmt.Sprintf("  %-28s %s", name, help), " ") + "\n")
 }
 
 const versionUsageLine = "Usage: bobr version [--json]\n"

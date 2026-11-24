@@ -48,10 +48,10 @@ func TestTwoPositionals(t *testing.T) {
 		path string
 	}{
 		{[]string{"a", "b", "--x", "c", "--curl"}, "/a/b/c"},
-		{[]string{"a", "--x", "c", "--curl"}, "/a//c"},  // the second is left out: a flag comes first
-		{[]string{"-", "b", "--curl"}, "/-/b/"},         // "-" is a word
-		{[]string{"--curl", "a"}, ""},                   // a word after a flag is unexpected
-		{[]string{"a", "b", "extra", "--curl"}, ""},     // a third word is unexpected
+		{[]string{"a", "--x", "c", "--curl"}, "/a//c"}, // the second is left out: a flag comes first
+		{[]string{"-", "b", "--curl"}, "/-/b/"},        // "-" is a word
+		{[]string{"--curl", "a"}, ""},                  // a word after a flag is unexpected
+		{[]string{"a", "b", "extra", "--curl"}, ""},    // a third word is unexpected
 	} {
 		out, errOut, code := run(c.args...)
 		if c.path == "" {

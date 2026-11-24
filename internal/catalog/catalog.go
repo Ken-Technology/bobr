@@ -148,9 +148,12 @@ func (c Command) Usage() string {
 func (c Command) AllArgs() []Arg {
 	args := slices.Clone(c.Args)
 	if c.Write {
+		reason := "why this change is made; it is stored on the change (default: the command line)"
+		if c.NeedsReason {
+			reason = "why this change is made; it is stored on the change"
+		}
 		args = append(args,
-			Arg{Name: "reason", Kind: ArgString, Required: c.NeedsReason,
-				Help: "why this change is made; it is stored on the change (default: the command line)"},
+			Arg{Name: "reason", Kind: ArgString, Required: c.NeedsReason, Help: reason},
 			Arg{Name: "on-behalf-of", Kind: ArgString, Help: "the issue or person this change is made for"},
 			Arg{Name: "dry-run", Kind: ArgBool, Help: "check the change and show it, without writing anything"},
 		)
