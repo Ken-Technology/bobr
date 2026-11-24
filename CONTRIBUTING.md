@@ -101,6 +101,6 @@ The folder names are a contract: later work adds files inside them.
 
 ## Dependencies
 
-Non-test code may use only `github.com/jackc/pgx/v5` and `gopkg.in/yaml.v3`. Tests may also use `github.com/getkin/kin-openapi`, to load and validate `api/openapi.yaml`. HTTP is the standard library: no web framework, no CLI framework, no vendor SDK.
+Non-test code may use only `github.com/jackc/pgx/v5`, `gopkg.in/yaml.v3`, `golang.org/x/sync` (the call body budget) and `github.com/golang-jwt/jwt/v5` (sign-in: the ID token's signature and time claims). Tests may also use `github.com/getkin/kin-openapi`, to load and validate `api/openapi.yaml`. HTTP is the standard library: no web framework, no CLI framework, no vendor SDK.
 
 The web app's packages are pinned to exact versions in `web/package.json`, with the lockfile `web/pnpm-lock.yaml`. It uses no component library, CSS framework, router or state library. Each new package is named in the pull request with its license.
