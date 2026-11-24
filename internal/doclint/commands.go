@@ -123,8 +123,15 @@ func (cs commands) check(args []string) []string {
 		}
 		bare = append(bare, w)
 	}
-	// "bobr", "bobr --help" and a generic "bobr <command> ..." name no command.
-	if len(bare) == 0 || placeholder.MatchString(bare[0]) {
+	// "bobr", "bobr --help" and a generic "bobr <command> ..." name no command. Any other flag before the
+	// command is not one bobr reads there: "bobr --json op show x" is an unknown command.
+	if len(bare) == 0 {
+		if len(args) == 0 || slices.Contains([]string{"-h", "-help", "--help"}, args[0]) {
+			return nil
+		}
+		return []string{fmt.Sprintf("unknown command %q", "bobr "+args[0])}
+	}
+	if placeholder.MatchString(bare[0]) {
 		return nil
 	}
 	cmd, ok := cs.find(bare)

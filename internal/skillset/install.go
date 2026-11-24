@@ -79,6 +79,11 @@ func installFrom(fsys fs.FS, dir, version string, check bool) (Report, error) {
 			return rep, err
 		case !st.IsDir():
 			return rep, fmt.Errorf("%s is not a folder", folder)
+		default:
+			// A skill folder may be a link to a shared copy: compare and write the copy, and keep the link.
+			if real, err := filepath.EvalSymlinks(folder); err == nil {
+				folder = real
+			}
 		}
 		var diff, extra []string
 		if rs.Status == "" {

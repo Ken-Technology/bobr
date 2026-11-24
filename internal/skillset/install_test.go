@@ -230,6 +230,45 @@ func TestInstallNewVersionRewritesStamp(t *testing.T) {
 	}
 }
 
+func TestInstallThroughSymlinkedFolder(t *testing.T) {
+	shared, dir := filepath.Join(t.TempDir(), "shared"), t.TempDir()
+	if _, err := installFrom(testFS(), shared, "v1", false); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range skillNames(testFS()) {
+		if err := os.Symlink(filepath.Join(shared, name), filepath.Join(dir, name)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	wantLinks := func() {
+		t.Helper()
+		for _, name := range skillNames(testFS()) {
+			if st, err := os.Lstat(filepath.Join(dir, name)); err != nil || st.Mode()&fs.ModeSymlink == 0 {
+				t.Fatalf("%s is no longer a link: %v %v", name, st, err)
+			}
+		}
+	}
+	for _, check := range []bool{true, false} {
+		r, err := installFrom(testFS(), dir, "v1", check)
+		if err != nil || r.Dir != dir || r.Changed != 0 || statuses(r) != "bobr-a unchanged; bobr-b unchanged; bobr-bad unchanged" {
+			t.Fatalf("install (check %v) through links to an equal copy: %+v %v", check, r, err)
+		}
+		wantLinks()
+	}
+
+	if err := os.WriteFile(filepath.Join(shared, "bobr-a", "SKILL.md"), []byte("edited\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if r, err := installFrom(testFS(), dir, "v1", true); err != nil || statuses(r) != "bobr-a differs: SKILL.md; bobr-b unchanged; bobr-bad unchanged" {
+		t.Fatalf("check after an edit: %+v %v", r, err)
+	}
+	if r, err := installFrom(testFS(), dir, "v1", false); err != nil || statuses(r) != "bobr-a written; bobr-b unchanged; bobr-bad unchanged" {
+		t.Fatalf("install after an edit: %+v %v", r, err)
+	}
+	wantLinks()
+	wantEqualToSkills(t, shared, "v1")
+}
+
 func TestInstallRealSkills(t *testing.T) {
 	dir := t.TempDir()
 	r, err := Install(dir, "v1", false)
@@ -255,6 +294,13 @@ func TestAgentDir(t *testing.T) {
 				t.Errorf("AgentDir(%s, %v) = %q, %v; want a relative folder", a, global, d, err)
 			}
 		}
+	}
+	// opencode reads a project's skills and the person's from different folders.
+	if d, err := AgentDir("opencode", false); err != nil || d != filepath.FromSlash(".opencode/skills") {
+		t.Errorf("AgentDir(opencode, false) = %q, %v", d, err)
+	}
+	if d, err := AgentDir("opencode", true); err != nil || d != filepath.FromSlash(".config/opencode/skills") {
+		t.Errorf("AgentDir(opencode, true) = %q, %v", d, err)
 	}
 	if len(agentDirs) != len(Agents) {
 		t.Errorf("agentDirs has %d agents, Agents %d", len(agentDirs), len(Agents))

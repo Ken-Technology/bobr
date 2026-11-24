@@ -144,7 +144,7 @@ A call that fails is still a result, with `isError: true` and the error in the t
 - `usage`: the arguments are wrong (a missing `reason`, a string for a number, an unknown argument, a line break in `reason`), and nothing was sent;
 - `unreachable`: `bobr mcp` could not reach the bobr server.
 
-These are the codes `bobr --json` prints for the same failures, so an agent reads one set of codes. A tool name bobr does not have, or a message it cannot read, is a JSON-RPC error instead.
+These are the codes `bobr <command> --json` prints for the same failures, so an agent reads one set of codes. A tool name bobr does not have, or a message it cannot read, is a JSON-RPC error instead.
 
 ## Protocol versions
 
