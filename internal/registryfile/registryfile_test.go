@@ -81,6 +81,29 @@ func TestRegistryFile(t *testing.T) {
 			t.Errorf("Decode(%q) = %v, want an error naming %q", c.in, err, c.want)
 		}
 	}
+	// A document that is a list or a plain word is not a mapping; the message names no Go type.
+	for _, in := range []string{"- a\n", "kind: group\nname: a\nspec: {}\n---\nword\n"} {
+		want := "document 1: a document must be a mapping of kind, name and spec"
+		if strings.Contains(in, "---") {
+			want = "document 2: a document must be a mapping of kind, name and spec"
+		}
+		if _, err := registryfile.Decode([]byte(in)); err == nil || err.Error() != want {
+			t.Errorf("Decode(%q) = %v, want %q", in, err, want)
+		}
+	}
+
+	// An unquoted date is read as a time and comes back as the text it was written as.
+	dated, err := registryfile.Decode([]byte("kind: vendor\nname: fake-b\nspec:\n  adapter: anthropic\n  headers:\n    anthropic-version: 2023-06-01\n"))
+	if err != nil || len(dated) != 1 || !registryfileSame(t, dated[0].Spec, json.RawMessage(`{"adapter":"anthropic","headers":{"anthropic-version":"2023-06-01"}}`)) {
+		t.Fatalf("an unquoted date: %v %v", dated, err)
+	}
+	again, err := registryfile.Encode(dated)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if back, err := registryfile.Decode(again); err != nil || len(back) != 1 || !registryfileSame(t, back[0].Spec, dated[0].Spec) {
+		t.Fatalf("an unquoted date after a round trip: %v %v\n%s", back, err, again)
+	}
 
 	// Diff.
 	got := registryfile.Diff(

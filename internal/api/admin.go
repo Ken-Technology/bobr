@@ -97,12 +97,6 @@ func (a *API) createProject(w http.ResponseWriter, r *http.Request) {
 	}{body.Name, plaintext})
 }
 
-// notBuilt answers a route whose task has not been built yet.
-func (a *API) notBuilt(w http.ResponseWriter, r *http.Request) {
-	rt := routeOf(r)
-	writeError(w, rt.Format, http.StatusNotFound, "not_found", rt.Pattern+" is not built yet")
-}
-
 // refresh reloads the project's snapshot after a write, so this process serves it at once.
 // It runs to the end even when the client has gone.
 func (a *API) refresh(r *http.Request, project string) {

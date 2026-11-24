@@ -418,6 +418,30 @@ func TestResolverRegistersUnknownOperation(t *testing.T) {
 		t.Fatalf("%d changes after the second call, want 1", n)
 	}
 
+	// An operation sorted after the snapshot was taken: a call on the old snapshot only ever creates,
+	// so it does not put the operation back under unsorted.
+	sorted := json.RawMessage(`{"group":"support","type":"chat","settings":{"model":"small-1"}}`)
+	if _, _, err := st.Put(ctx, core.PutObject{Project: "demo", Kind: core.KindOperation, Name: "support.sorted", Spec: sorted,
+		Reason: "test", Actor: "admin", ActorKind: "key"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.Resolve(ctx, snap, core.ResolveInput{Project: "demo", Operation: "support.sorted", RequestedModel: "small-1", Type: core.TypeChat}); err != nil {
+		t.Fatal(err)
+	}
+	if obj, err := st.GetObject(ctx, "demo", core.KindOperation, "support.sorted"); err != nil || obj.Version != 1 {
+		t.Fatalf("support.sorted after a call on the old snapshot: %+v %v", obj, err)
+	} else {
+		var got, want any
+		_ = json.Unmarshal(obj.Spec, &got)
+		_ = json.Unmarshal(sorted, &want)
+		if !reflect.DeepEqual(got, want) {
+			t.Fatalf("support.sorted was rewritten: %s", obj.Spec)
+		}
+	}
+	if n := len(changes("support.sorted")); n != 1 {
+		t.Fatalf("%d changes of support.sorted, want 1", n)
+	}
+
 	// A caller that hangs up does not stop the write.
 	gone, cancel := context.WithCancel(ctx)
 	cancel()
@@ -509,7 +533,7 @@ func TestResolveNamedVariant(t *testing.T) {
 func TestResolveFallbackIsStable(t *testing.T) {
 	snap := resolveSnap()
 	snap.Operations["x.def"] = core.OperationSpec{Group: "support", Type: core.TypeChat, Variants: []core.Variant{
-		{Name: core.DefaultVariant, Weight: 10}, {Name: "b", Weight: 90}}}
+		{Name: "b", Weight: 90}, {Name: core.DefaultVariant, Weight: 10}}}
 	snap.Operations["x.nodef"] = core.OperationSpec{Group: "support", Type: core.TypeChat, Variants: []core.Variant{
 		{Name: core.DefaultVariant, Weight: 0}, {Name: "b", Weight: 50}, {Name: "c", Weight: 50}}}
 	for op, want := range map[string]string{"support.ab": "a", "x.def": core.DefaultVariant, "x.nodef": "b", "support.reply": core.DefaultVariant} {
@@ -523,6 +547,19 @@ func TestResolveFallbackIsStable(t *testing.T) {
 				t.Fatalf("%s %s: fallback variant %s, want %s", op, unit, res.Variant, want)
 			}
 		}
+	}
+}
+
+// A group object named unsorted applies to an operation the registry does not know.
+func TestResolveUnsortedGroup(t *testing.T) {
+	snap := resolveSnap()
+	snap.Groups[core.UnsortedGroup] = core.GroupSpec{Settings: core.Settings{MaxTokens: 33}}
+	res, err := registry.ResolveFrom(snap, core.ResolveInput{Project: "demo", Operation: "x.unknown", RequestedModel: "small-1", Type: core.TypeChat})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Group != core.UnsortedGroup || res.ModelName != "small-1" || res.Settings.MaxTokens != 33 {
+		t.Fatalf("unknown operation: group %s, model %s, max tokens %d; want unsorted, small-1, 33", res.Group, res.ModelName, res.Settings.MaxTokens)
 	}
 }
 

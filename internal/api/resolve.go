@@ -20,6 +20,10 @@ func (a *API) resolve(w http.ResponseWriter, r *http.Request) {
 		Project: project, Operation: q.Get("operation"), RequestedModel: q.Get("model"), Type: core.OperationType(q.Get("type")),
 		Tenant: q.Get("tenant"), Entity: q.Get("entity"), UnitKey: q.Get("unit"), Variant: q.Get("variant"),
 	}
+	if msg := textFilters(q, "operation", "model", "tenant", "entity", "unit", "variant"); msg != "" {
+		writeError(w, FormatAdmin, http.StatusBadRequest, "invalid", msg)
+		return
+	}
 	switch q.Get("fallback") {
 	case "", "false":
 	case "true":

@@ -104,6 +104,9 @@ const emptyRefusal = `{"id":"m","type":"message","model":"x","content":[],"stop_
 const creditLow = `{"type":"error","error":{"type":"invalid_request_error","message":"Your credit balance is too low to access the Anthropic API."}}`
 const tooLong = `{"type":"error","error":{"type":"invalid_request_error","message":"prompt is too long: 210000 tokens > 200000 maximum"}}`
 const noAdaptive = `{"type":"error","error":{"type":"invalid_request_error","message":"thinking.type: adaptive is not supported on this model"}}`
+const unknownTag = `{"type":"error","error":{"type":"invalid_request_error","message":"thinking: Input tag 'adaptive' found using 'type' does not match any of the expected tags: 'disabled', 'enabled'"}}`
+const usageLimits = `{"type":"error","error":{"type":"invalid_request_error","message":"You have reached your specified API usage limits. You will regain access on 2026-12-01 at 00:00 UTC."}}`
+const modelGone = `{"type":"error","error":{"type":"not_found_error","message":"model: small-9"}}`
 const noDisabled = `{"type":"error","error":{"type":"invalid_request_error","message":"\"thinking.type.disabled\" is not supported for this model. Use \"thinking.type.adaptive\" and \"output_config.effort\" to control thinking behavior."}}`
 
 func TestChatFailures(t *testing.T) {
@@ -127,6 +130,12 @@ func TestChatFailures(t *testing.T) {
 		{name: "too long", reply: fakevendor.Reply{Status: 400, Body: tooLong}, kind: core.ErrContextLength, status: 400},
 		{name: "no adaptive", reply: fakevendor.Reply{Status: 400, Body: noAdaptive}, kind: core.ErrBadRequest, status: 400, suffix: "is not supported)"},
 		{name: "no disabled", reply: fakevendor.Reply{Status: 400, Body: noDisabled}, kind: core.ErrBadRequest, status: 400, suffix: "to control thinking behavior."},
+		{name: "unknown thinking tag", reply: fakevendor.Reply{Status: 400, Body: unknownTag}, kind: core.ErrBadRequest, status: 400, suffix: "is not supported)"},
+		{name: "retry-after capped", reply: fakevendor.Reply{Status: 429, RetryAfter: "99999"}, kind: core.ErrRateLimit, status: 429, retry: time.Hour},
+		{name: "too long on 413", reply: fakevendor.Reply{Status: 413, Body: tooLong}, kind: core.ErrContextLength, status: 413},
+		{name: "usage limits", reply: fakevendor.Reply{Status: 400, Body: usageLimits}, kind: core.ErrBilling, status: 400},
+		{name: "not_found_error on 400", reply: fakevendor.Reply{Status: 400, Body: modelGone}, kind: core.ErrUnavailable, status: 400},
+		{name: "request timeout", reply: fakevendor.Reply{Status: 408}, kind: core.ErrTimeout, status: 408},
 		{name: "not found", reply: fakevendor.Reply{Status: 404}, kind: core.ErrUnavailable, status: 404},
 		{name: "gateway timeout", reply: fakevendor.Reply{Status: 504}, kind: core.ErrTimeout, status: 504},
 		{name: "empty", reply: fakevendor.Reply{Body: emptyEnd}, kind: core.ErrEmptyOutput, status: 200, withUsage: true},

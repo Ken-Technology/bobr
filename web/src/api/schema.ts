@@ -115,6 +115,9 @@ export interface paths {
          *     without `expected_version`; retry it. With `dry_run=true`, nothing is
          *     written and the answer holds the object and change as they would be,
          *     with change `id` 0. An unknown `kind` answers `not_found` (404).
+         *     Below `admin`, a write that sends no expected version is pinned to the
+         *     version the role check read, so a write that lands in between answers
+         *     `conflict`.
          */
         put: operations["putObject"];
         post?: never;
@@ -124,6 +127,9 @@ export interface paths {
          *     any write that changes `sensitive` or a capture setting.
          *     The object is kept as a deleted version, so the delete can be reverted.
          *     With `dry_run=true`, nothing is written.
+         *     Below `admin`, a write that sends no expected version is pinned to the
+         *     version the role check read, so a write that lands in between answers
+         *     `conflict`.
          */
         delete: operations["deleteObject"];
         options?: never;
@@ -164,6 +170,9 @@ export interface paths {
          *     or settings write and any write that changes `sensitive` or a capture
          *     setting. An object with no change answers `not_found`.
          *     With `dry_run=true`, nothing is written.
+         *     Below `admin`, a write that sends no expected version is pinned to the
+         *     version the role check read, so a write that lands in between answers
+         *     `conflict`.
          */
         post: operations["revertObject"];
         delete?: never;
@@ -212,6 +221,9 @@ export interface paths {
          *     `sensitive` or a capture setting. A change of kind
          *     `key` or `secret` cannot be reverted (`invalid`). With `dry_run=true`,
          *     nothing is written.
+         *     Below `admin`, a write that sends no expected version is pinned to the
+         *     version the role check read, so a write that lands in between answers
+         *     `conflict`.
          */
         post: operations["revertChange"];
         delete?: never;
@@ -258,8 +270,9 @@ export interface paths {
          * Apply a YAML stream of objects
          * @description The body is the format `GET /admin/v1/export` writes. Each object whose
          *     spec differs is written, one change per object. Objects absent from the
-         *     body are left alone unless `prune=true`, which deletes them. A body
-         *     sent as `application/json` is a JSON array of the same documents.
+         *     body are left alone unless `prune=true`, which deletes them. A file
+         *     with no documents is refused with prune. A body sent as
+         *     `application/json` is a JSON array of the same documents.
          *     Needs `admin` when one of its changes is a vendor or settings write,
          *     or changes `sensitive` or a capture setting. A file that leaves a name
          *     pointing nowhere (an operation's group, a route's vendor, a model named
@@ -764,9 +777,10 @@ export interface paths {
          * @description One CallRow JSON object per line, LF or CRLF, blank lines skipped. Every
          *     line needs `external_id`, so an import can run again: a row whose
          *     `external_id` already exists in the project is skipped. Rows are stored
-         *     with `trusted=true`, `source="import"` and `caller` set to the name of
-         *     the key or person importing, in the key's project, by the same rules
-         *     as `POST /v1/ledger/calls`. At most 64 MiB and 1 MiB per
+         *     with `trusted=true` and `source="import"`; `caller` is kept from the
+         *     row, or set to the name of the key or person importing when the row
+         *     has none. Rows go in the key's project, by the same rules as
+         *     `POST /v1/ledger/calls`. At most 64 MiB and 1 MiB per
          *     line. Every line is checked before any is stored; the first problem
          *     answers `invalid` and names the line as `line k`. An old ledger's
          *     vendor 404 (the vendor does not serve that model) is recorded as
@@ -915,6 +929,16 @@ export interface components {
             /** Format: date-time */
             updated_at: string;
             updated_by: string;
+        };
+        /** @description An object that is already deleted, as a revert that has nothing to delete answers it. */
+        DeletedObject: {
+            project: string;
+            kind: components["schemas"]["ObjectKind"];
+            name: string;
+            /** Format: int64 */
+            version: number;
+            /** @constant */
+            deleted: true;
         };
         /**
          * @description One audited write to a registry object, an API key or a secret. For
@@ -1699,11 +1723,14 @@ export interface components {
         DryRunResult: {
             change: components["schemas"]["Change"];
         };
-        /** @description The new spec equals the stored one; nothing was written. `object` is the stored object. */
+        /**
+         * @description The new spec equals the stored one; nothing was written. `object` is the stored object.
+         *     On a revert whose object is already deleted, `object` is a `DeletedObject`.
+         */
         NoChange: {
             /** @constant */
             changed: false;
-            object?: components["schemas"]["Object"];
+            object?: components["schemas"]["Object"] | components["schemas"]["DeletedObject"];
             error: {
                 /** @constant */
                 code: "no_change";
@@ -2556,6 +2583,7 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
         };
     };
     patchObject: {
@@ -2633,6 +2661,7 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
         };
     };
     listChanges: {
@@ -2697,6 +2726,7 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
         };
     };
     exportRegistry: {

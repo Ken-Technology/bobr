@@ -59,6 +59,8 @@ func TestSpendEndToEnd(t *testing.T) {
 	srv.MustCLI(t, "model", "add", "free-1", "--tier", "fake-a")
 	srv.MustCLI(t, "op", "add", "billing.free", "--group", "billing", "--model", "free-1")
 
+	// A run that crosses UTC midnight puts the calls on two days: the day checks then skip.
+	startDay := time.Now().UTC().Format(time.DateOnly)
 	for _, op := range []string{"support.reply", "support.reply", "billing.invoice", "billing.free"} {
 		if code := spendCall(t, srv, op); code != http.StatusOK {
 			t.Fatalf("call on %s: status %d", op, code)
@@ -103,14 +105,26 @@ func TestSpendEndToEnd(t *testing.T) {
 		t.Fatalf("by status: %+v", st)
 	}
 
-	// By day, and by group per day.
-	if d := spendGet(t, srv, "?by=day"); len(d) != 1 || d[0].Key != today || d[0].Calls != 5 || !spendNear(d[0].CostUSD, 0.000088) {
-		t.Fatalf("by day: %+v (today %s)", d, today)
-	}
-	if gd := spendGet(t, srv, "?by=group&interval=day"); len(gd) != 2 || gd[0].Day != today || gd[1].Day != today ||
-		gd[0].Key != "billing" || gd[1].Key != "support" {
-		t.Fatalf("by group per day: %+v", gd)
-	}
+	// By day, by group per day, and the CLI's --since today.
+	t.Run("day", func(t *testing.T) {
+		if startDay != today {
+			t.Skipf("the calls started on %s and ended on %s (UTC): they fall on two days", startDay, today)
+		}
+		if d := spendGet(t, srv, "?by=day"); len(d) != 1 || d[0].Key != today || d[0].Calls != 5 || !spendNear(d[0].CostUSD, 0.000088) {
+			t.Fatalf("by day: %+v (today %s)", d, today)
+		}
+		if gd := spendGet(t, srv, "?by=group&interval=day"); len(gd) != 2 || gd[0].Day != today || gd[1].Day != today ||
+			gd[0].Key != "billing" || gd[1].Key != "support" {
+			t.Fatalf("by group per day: %+v", gd)
+		}
+		var ans struct {
+			Rows []core.SpendRow `json:"rows"`
+		}
+		out := srv.MustCLI(t, "spend", "--since", today, "--json")
+		if err := json.Unmarshal([]byte(out), &ans); err != nil || len(ans.Rows) != 2 || ans.Rows[0].Key != "billing" || ans.Rows[1].Key != "support" {
+			t.Fatalf("bobr spend --since %s --json: %v\n%s", today, err, out)
+		}
+	})
 
 	// Limit: support.reply costs the most; the two billing operations fall into the others row.
 	l := spendGet(t, srv, "?by=operation&limit=1")
@@ -144,6 +158,8 @@ func TestSpendEndToEnd(t *testing.T) {
 		"?limit=0":             "limit",
 		"?limit=ten":           "limit",
 		"?limit=1001":          "limit",
+		"?group=%ff":           "group",
+		"?operation=%00":       "operation",
 		"?since=" + url.QueryEscape(midnight.Format(time.RFC3339)) + "&until=" + url.QueryEscape(midnight.AddDate(0, 0, -1).Format(time.RFC3339)): "until",
 		"?since=" + url.QueryEscape(midnight.Format(time.RFC3339)) + "&until=" + url.QueryEscape(midnight.Format(time.RFC3339)):                   "until",
 	} {
@@ -170,13 +186,6 @@ func TestSpendEndToEnd(t *testing.T) {
 	}
 	if out := srv.MustCLI(t, "spend", "--by", "operation", "--limit", "1"); !strings.Contains(out, "(others)") {
 		t.Fatalf("bobr spend --limit 1:\n%s", out)
-	}
-	var ans struct {
-		Rows []core.SpendRow `json:"rows"`
-	}
-	out = srv.MustCLI(t, "spend", "--since", today, "--json")
-	if err := json.Unmarshal([]byte(out), &ans); err != nil || len(ans.Rows) != 2 || ans.Rows[0].Key != "billing" || ans.Rows[1].Key != "support" {
-		t.Fatalf("bobr spend --since %s --json: %v\n%s", today, err, out)
 	}
 	if out := srv.MustCLI(t, "spend", "--since", tomorrow.Format(time.DateOnly)); !strings.Contains(out, "no calls in this period") {
 		t.Fatalf("bobr spend --since tomorrow:\n%s", out)

@@ -261,6 +261,21 @@ func TestChatSchemaMode(t *testing.T) {
 	}
 }
 
+// TestBilledRefusalKeepsSchemaMode: an answer the vendor billed and bobr refuses still says how the response
+// format was sent, since its row is written from that response.
+func TestBilledRefusalKeepsSchemaMode(t *testing.T) {
+	fv := fakevendor.Start(t)
+	fv.Script(fakevendor.Reply{Body: `{"id":"x","object":"chat.completion","model":"m","choices":[{"index":0,` +
+		`"message":{"role":"assistant","content":""},"finish_reason":"stop"}],"usage":{"prompt_tokens":3,"completion_tokens":0}}`})
+	req := hello()
+	req.ResponseFormat = &core.ResponseFormat{Type: "json_object"}
+	resp, err := openai.New(http.DefaultClient).Chat(context.Background(), target(fv), req)
+	var ve *core.VendorError
+	if !errors.As(err, &ve) || ve.Kind != core.ErrEmptyOutput || resp == nil || resp.Usage.InputTokens != 3 || resp.SchemaMode != "json_object" {
+		t.Fatalf("response %+v, err %v; want empty_output with usage and SchemaMode json_object", resp, err)
+	}
+}
+
 // TestJSONOutputModeMatchesTheBody: for every response format, with and without a caller's tool, the body
 // EncodeRequest writes holds response_format of the type the mode names, and nothing else for JSON output:
 // no response_format at all when the mode is "", and never a tool bobr added.

@@ -80,7 +80,8 @@ func printChanges(w io.Writer, body []byte) error {
 		return err
 	}
 	if ans.NextCursor != "" {
-		_, err := fmt.Fprintf(w, "more: bobr audit list --cursor %s\n", ans.NextCursor)
+		// Only the flag: the same command with its filters and --cursor asks for the next page.
+		_, err := fmt.Fprintf(w, "next page: --cursor %s\n", ans.NextCursor)
 		return err
 	}
 	return nil

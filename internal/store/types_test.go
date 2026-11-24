@@ -79,8 +79,9 @@ func TestOperationTypeIsCheckedAtWrite(t *testing.T) {
 		obj(core.KindGroup, "search", `{"settings":{"model":"small-1"}}`),
 		obj(core.KindOperation, "search.embed", `{"group":"search","type":"embedding"}`),
 	})
-	if !errors.Is(err, core.ErrInvalid) || !strings.Contains(err.Error(), "model small-1 does not serve embedding calls") {
-		t.Fatalf("a batch that puts an embedding operation on a chat group: %v", err)
+	if !errors.Is(err, core.ErrInvalid) || !strings.Contains(err.Error(), "model small-1 does not serve embedding calls") ||
+		strings.Count(err.Error(), "operation search.embed:") != 1 {
+		t.Fatalf("a batch that puts an embedding operation on a chat group: %v; want it to name operation search.embed once", err)
 	}
 	if _, err := st.GetObject(ctx, "demo", core.KindGroup, "search"); !errors.Is(err, core.ErrNotFound) {
 		t.Fatalf("a refused batch wrote its group: %v", err)

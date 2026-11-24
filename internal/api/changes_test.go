@@ -16,6 +16,7 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/Ken-Technology/bobr/internal/api"
 	"github.com/Ken-Technology/bobr/internal/changehook"
 	"github.com/Ken-Technology/bobr/internal/core"
 	"github.com/Ken-Technology/bobr/internal/fakevendor"
@@ -144,6 +145,9 @@ func TestChangesRevertByID(t *testing.T) {
 		at(decode(t, body), "object", "deleted") != true || at(decode(t, body), "object", "version") != float64(create.Version) {
 		t.Fatalf("revert of a create already undone: %d %s", resp.StatusCode, body)
 	}
+	if _, has := decode(t, body)["object"].(map[string]any)["spec"]; has {
+		t.Fatalf("an already deleted object has a spec: %s", body)
+	}
 
 	// Reverting the revert writes the object back, as the next version.
 	obj, redo := changesWritten(t)(revert(undo.ID))
@@ -211,6 +215,59 @@ func TestChangesAdminCheck(t *testing.T) {
 		t.Fatalf("patch change: %+v", ch)
 	}
 	changesWritten(t)(asChanger("POST", fmt.Sprintf("/admin/v1/changes/%d/revert", ch.ID), ""))
+}
+
+// staleStore answers GetObject with the object one version older than it is, as if a write
+// landed between the read and the write.
+type staleStore struct{ core.Store }
+
+func (s staleStore) GetObject(ctx context.Context, project string, kind core.Kind, name string) (*core.Object, error) {
+	obj, err := s.Store.GetObject(ctx, project, kind, name)
+	if obj != nil {
+		obj.Version--
+	}
+	return obj, err
+}
+
+// TestWriteBelowAdminIsPinned checks that a write below admin with no expected version is pinned
+// to the version the role check read: with a stale read, each write answers conflict.
+func TestWriteBelowAdminIsPinned(t *testing.T) {
+	ctx := context.Background()
+	srv := servertest.Start(t, func(p *api.Parts) { p.Store = staleStore{p.Store} })
+	changesWritten(t)(changesWrite(t, srv, "PUT", "/admin/v1/objects/group/support", `{"spec":{}}`))
+	changesWritten(t)(changesWrite(t, srv, "PUT", "/admin/v1/objects/group/billing", `{"spec":{}}`))
+
+	plaintext := core.KeyPrefix + strings.Repeat("p", 40)
+	sum := sha256.Sum256([]byte(plaintext))
+	changer := core.APIKey{ID: core.NewID(), Project: "demo", Name: "changer", Role: core.RoleChange, Prefix: plaintext[:12]}
+	if _, err := srv.Store.CreateKey(ctx, changer, hex.EncodeToString(sum[:]), core.Audit{Reason: "test", Actor: "admin", ActorKind: "key"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := srv.Parts.Registry.Refresh(ctx, "demo"); err != nil {
+		t.Fatal(err)
+	}
+	asChanger := func(method, path, body string) (*http.Response, []byte) {
+		return changesWrite(t, srv, method, path, body, "Authorization", "Bearer "+plaintext)
+	}
+
+	last := changesLast(t, srv)
+	for _, w := range []struct{ method, path, body string }{
+		{"PUT", "/admin/v1/objects/group/support", `{"spec":{"owners":["a@example.test"]}}`},
+		{"DELETE", "/admin/v1/objects/group/billing", ""},
+		{"POST", "/admin/v1/objects/group/billing/revert", ""},
+		{"PATCH", "/admin/v1/objects/group/support", `{"patch":{"owners":["b@example.test"]}}`},
+	} {
+		resp, body := asChanger(w.method, w.path, w.body)
+		if resp.StatusCode != http.StatusConflict || at(decode(t, body), "error", "code") != "conflict" {
+			t.Fatalf("%s %s with a stale read: %d %s, want 409 conflict", w.method, w.path, resp.StatusCode, body)
+		}
+	}
+	if changesLast(t, srv) != last {
+		t.Fatal("a write that answered conflict wrote a change")
+	}
+
+	// An admin skips the read, so nothing pins its write.
+	changesWritten(t)(changesWrite(t, srv, "PUT", "/admin/v1/objects/group/support", `{"spec":{"owners":["a@example.test"]}}`))
 }
 
 // TestChangesWebhookNoRedirect checks the client wire.go gives the webhook: it follows no redirect, and a 3xx gives up at once.
@@ -339,10 +396,10 @@ func TestChangesAuditCLI(t *testing.T) {
 	lines := strings.Split(strings.TrimSpace(out), "\n")
 	if len(lines) != 3 || !strings.HasPrefix(lines[0], "ID") || !strings.Contains(lines[0], "REASON") ||
 		!strings.Contains(lines[1], "group") || !strings.Contains(lines[1], fmt.Sprintf("bobr audit revert %d (revert of %d)", create.ID, create.ID)) ||
-		!strings.HasPrefix(lines[2], "more: bobr audit list --cursor ") {
+		!strings.HasPrefix(lines[2], "next page: --cursor ") {
 		t.Fatalf("audit list printed %q", out)
 	}
-	cursor := strings.TrimPrefix(lines[2], "more: bobr audit list --cursor ")
+	cursor := strings.TrimPrefix(lines[2], "next page: --cursor ")
 	if next := srv.MustCLI(t, "audit", "list", "--cursor", cursor, "--kind", "group"); !strings.Contains(next, "support") {
 		t.Fatalf("the next page printed %q", next)
 	}

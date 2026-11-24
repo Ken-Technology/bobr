@@ -58,6 +58,10 @@ func Decode(data []byte) ([]Document, error) {
 			if errors.As(err, &te) {
 				// One line per problem, without the Go type the decoder names.
 				msg := strings.Join(te.Errors, "; ")
+				if strings.Contains(msg, "into registryfile.fileDocument") {
+					// The document itself is a list or a plain value.
+					return nil, fmt.Errorf("%s: a document must be a mapping of kind, name and spec", label)
+				}
 				return nil, fmt.Errorf("%s: %s", label, strings.ReplaceAll(msg, " in type registryfile.fileDocument", ""))
 			}
 			return nil, fmt.Errorf("%s: %v", label, err)
@@ -83,7 +87,8 @@ func Decode(data []byte) ([]Document, error) {
 
 // jsonValue checks that every mapping in v has only string keys, as JSON
 // needs (yaml.v3 decodes a mapping with any other key into map[any]any), and
-// turns each timestamp back into the text it was written as: yaml.v3 reads an
+// turns each timestamp into text: a date at midnight UTC as YYYY-MM-DD, anything
+// else as RFC 3339. Quote a value to keep its text exactly. yaml.v3 reads an
 // unquoted 2023-06-01 as a time, and a spec only has strings.
 func jsonValue(v any, path string) (any, error) {
 	var err error

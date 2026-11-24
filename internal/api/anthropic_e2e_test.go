@@ -93,3 +93,25 @@ func TestAnthropicVendorEndToEnd(t *testing.T) {
 		t.Fatalf("row = %+v", r)
 	}
 }
+
+// TestFallBackToAnthropicEndToEnd: fake-a (OpenAI format) answers 429, and the call falls back to
+// fake-b, an Anthropic-format vendor.
+func TestFallBackToAnthropicEndToEnd(t *testing.T) {
+	srv := servertest.Start(t)
+	fakeA, fakeB := fakevendor.Start(t), fakevendor.Start(t)
+	srv.RegisterSlice(t, fakeA, fakeB)
+	srv.MustCLI(t, "vendor", "key", "set", "fake-b", "--value", "sk-fake-b")
+	fakeB.Key = "sk-fake-b"
+	fakeA.Script(fakevendor.Reply{Status: 429})
+
+	resp, body := srv.Do(t, "POST", "/v1/chat/completions",
+		`{"model":"small-1","messages":[{"role":"user","content":"Say hi"}]}`, core.HeaderOperation, "support.reply")
+	if resp.StatusCode != http.StatusOK || resp.Header.Get(core.HeaderVendor) != "fake-b" || resp.Header.Get(core.HeaderFellBack) != "true" {
+		t.Fatalf("status %d vendor %q fell back %q: %s", resp.StatusCode, resp.Header.Get(core.HeaderVendor), resp.Header.Get(core.HeaderFellBack), body)
+	}
+	rows := anthAttempts(t, srv, resp.Header.Get(core.HeaderCallID))
+	if len(rows) != 2 || rows[0].Vendor != "fake-a" || rows[0].ErrorKind != core.ErrRateLimit ||
+		rows[1].Vendor != "fake-b" || rows[1].Status != "ok" || rows[1].Tier != 1 || !rows[1].FellBack {
+		t.Fatalf("attempts = %+v", rows)
+	}
+}

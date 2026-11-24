@@ -82,6 +82,10 @@ func (a *API) applyRegistry(w http.ResponseWriter, r *http.Request) {
 		invalid(err.Error())
 		return
 	}
+	if prune && len(docs) == 0 {
+		invalid("the file holds no documents: with prune it would delete every object")
+		return
+	}
 	seen := map[core.Kind]map[string]bool{}
 	for i, d := range docs {
 		switch {
@@ -190,6 +194,9 @@ func readApplyBody(w http.ResponseWriter, r *http.Request) ([]registryfile.Docum
 	}
 	if _, err := dec.Token(); err != io.EOF {
 		return nil, errors.New("the body has data after the JSON array")
+	}
+	if docs == nil { // the body is null
+		return nil, errors.New("the body is not a JSON array of documents")
 	}
 	return docs, nil
 }

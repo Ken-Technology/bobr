@@ -19,8 +19,6 @@ import (
 
 type principalKey struct{}
 
-type routeKey struct{}
-
 // PrincipalFrom returns the principal the key check put on ctx.
 func PrincipalFrom(ctx context.Context) (core.Principal, bool) {
 	p, ok := ctx.Value(principalKey{}).(core.Principal)
@@ -33,14 +31,8 @@ func principal(r *http.Request) core.Principal {
 	return p
 }
 
-// routeOf returns the route wrap is serving.
-func routeOf(r *http.Request) Route {
-	rt, _ := r.Context().Value(routeKey{}).(Route)
-	return rt
-}
-
 // wrap is the per-route chain: recover a panic (500 internal, logged), check the key unless rt.Role is RoleNone,
-// call rt.Handler, then log one line. The role check of a later task goes here.
+// then the route's role (checkRole), call rt.Handler, then log one line.
 func (a *API) wrap(rt Route) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		start := time.Now()
@@ -61,7 +53,7 @@ func (a *API) wrap(rt Route) http.Handler {
 				"ms", time.Since(start).Milliseconds(), "project", p.Project, "key", p.Name)
 		}()
 		// Canceled when the handler returns, which is when readCallBody gives a body's share of the budget back.
-		ctx, cancel := context.WithCancel(context.WithValue(r.Context(), routeKey{}, rt))
+		ctx, cancel := context.WithCancel(r.Context())
 		defer cancel()
 		if rt.Role != RoleNone {
 			var ok bool

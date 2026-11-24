@@ -312,14 +312,6 @@ func TestPriceHistory(t *testing.T) {
 	srv := servertest.Start(t)
 	srv.RegisterSlice(t, fakevendor.Start(t), nil)
 	srv.MustCLI(t, "price", "set", "small-1", "--input", "1.5", "--reason", "cheaper input")
-	resp, body := srv.Do(t, "GET", "/admin/v1/changes?kind=model&name=small-1", "")
-	if resp.StatusCode == http.StatusNotFound && strings.Contains(string(body), "not built yet") {
-		// Until then the command prints the server's error and exits with a code other than 0.
-		if _, stderr, code := srv.CLI(t, "price", "history", "small-1"); code == 0 || !strings.Contains(stderr, "not built yet") {
-			t.Fatalf("price history before the changes route: exit %d, stderr %q", code, stderr)
-		}
-		t.Skip("GET /admin/v1/changes is built by the audit task, not on main yet")
-	}
 	out := srv.MustCLI(t, "price", "history", "small-1")
 	v2, v1 := strings.Index(out, "version 2 "), strings.Index(out, "version 1 ")
 	if v2 < 0 || v1 < v2 {

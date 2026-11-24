@@ -3,7 +3,7 @@
 
 // An object's change history, newest first, twenty at a time.
 import { useEffect, useState } from 'react';
-import { api, ApiError, isNotBuilt } from '../../api/client';
+import { api, ApiError } from '../../api/client';
 import type { Change, ChangeList, ObjectKind } from '../../api/types';
 import { ago } from '../../lib/format';
 import { can, useSession } from '../../session/session';
@@ -26,7 +26,6 @@ function Avatar({ c }: { c: Change }) {
 }
 
 function refusal(e: unknown): string {
-  if (isNotBuilt(e)) return 'This server cannot revert yet.';
   return e instanceof ApiError ? e.message : 'Something went wrong.';
 }
 

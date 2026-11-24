@@ -47,10 +47,10 @@ export function onUnauthorized(fn: () => void): () => void {
   };
 }
 
-// isNotBuilt reports whether e is the 404 a route answers before it is built.
-export function isNotBuilt(e: unknown): boolean {
-  return e instanceof ApiError && e.status === 404 && e.message.endsWith('is not built yet');
-}
+// utf8 writes s as its UTF-8 bytes, one character per byte. A browser sends a header's characters
+// as single bytes and refuses any above 0xff; the server reads the bytes as UTF-8, so text in any
+// language arrives as it was typed.
+const utf8 = (s: string) => String.fromCharCode(...new TextEncoder().encode(s));
 
 function toQuery(q?: Query): URLSearchParams {
   const out = new URLSearchParams();
@@ -97,8 +97,8 @@ export const api = {
       headers['Content-Type'] = 'application/json';
       text = JSON.stringify(body);
     }
-    if (opts.reason) headers['X-Bobr-Reason'] = opts.reason;
-    if (opts.onBehalfOf) headers['X-Bobr-On-Behalf-Of'] = opts.onBehalfOf;
+    if (opts.reason) headers['X-Bobr-Reason'] = utf8(opts.reason);
+    if (opts.onBehalfOf) headers['X-Bobr-On-Behalf-Of'] = utf8(opts.onBehalfOf);
     if (opts.dryRun) query.set('dry_run', 'true');
     return request<T>(method, path, query, headers, text);
   },

@@ -44,12 +44,14 @@ func testAPI() (*API, *rows) {
 	return New(Parts{Log: slog.New(slog.DiscardHandler), Clock: fixedClock{}, Ledger: l}), l
 }
 
-// The answer of a route that is not built yet, in each error format. No real route is named, so the task
-// that builds a route never edits this test.
-func TestNotBuilt(t *testing.T) {
+// A 404 answer in each error format, through wrap.
+func TestNotFoundFormats(t *testing.T) {
 	a, _ := testAPI()
 	serve := func(f ErrorFormat) (int, map[string]any) {
-		rt := Route{Pattern: "POST /v1/later", Role: RoleNone, Format: f, Handler: a.notBuilt}
+		nope := func(w http.ResponseWriter, r *http.Request) {
+			writeError(w, f, http.StatusNotFound, "not_found", "nope")
+		}
+		rt := Route{Pattern: "POST /v1/later", Role: RoleNone, Format: f, Handler: nope}
 		rec := httptest.NewRecorder()
 		a.wrap(rt).ServeHTTP(rec, httptest.NewRequest("POST", "/v1/later", nil))
 		var v map[string]any
@@ -58,7 +60,7 @@ func TestNotBuilt(t *testing.T) {
 		}
 		return rec.Code, v
 	}
-	const msg = "POST /v1/later is not built yet"
+	const msg = "nope"
 	code, v := serve(FormatAdmin)
 	if e := v["error"].(map[string]any); code != 404 || e["code"] != "not_found" || e["message"] != msg {
 		t.Fatalf("admin format: %d %v", code, v)

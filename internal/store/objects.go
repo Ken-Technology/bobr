@@ -159,9 +159,10 @@ func (s *PG) PutMany(ctx context.Context, puts []core.PutObject) ([]core.Object,
 	return objs, changes, nil
 }
 
-// named puts "<kind> <name>: " before an error of a batch, unless its message already starts with that object.
+// named puts "<kind> <name>: " before an error of a batch, unless its message already starts with that
+// object, as "<kind> <name> " or "<kind> <name>:".
 func named(kind core.Kind, name string, err error) error {
-	if strings.HasPrefix(err.Error(), string(kind)+" "+name+" ") {
+	if obj := string(kind) + " " + name; strings.HasPrefix(err.Error(), obj+" ") || strings.HasPrefix(err.Error(), obj+":") {
 		return err
 	}
 	return fmt.Errorf("%s %s: %w", kind, name, err)

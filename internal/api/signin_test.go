@@ -313,6 +313,19 @@ func TestSignInSessionLimits(t *testing.T) {
 			t.Errorf("%s: %d %s", tc.name, resp.StatusCode, body)
 		}
 	}
+
+	// Each request checks the session again: the email's domain must still be allowed, even when the
+	// members give it a role, and the project must exist.
+	setMembers(t, srv, `{"@elsewhere.test":"read","ana@example.com":"read"}`)
+	for name, c := range map[string]*http.Cookie{
+		"a domain no longer allowed":    srv.Parts.OIDC.NewSession("demo", signin.Identity{Email: "zed@elsewhere.test"}),
+		"a project that does not exist": srv.Parts.OIDC.NewSession("nope", signin.Identity{Email: "ana@example.com"}),
+	} {
+		resp, body := srv.Do(t, "GET", "/admin/v1/status", "", "Authorization", "", "Cookie", signin.SessionCookie+"="+c.Value)
+		if resp.StatusCode != http.StatusUnauthorized {
+			t.Errorf("%s: %d %s, want 401", name, resp.StatusCode, body)
+		}
+	}
 }
 
 func TestSignInProviderDown(t *testing.T) {

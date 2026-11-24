@@ -34,15 +34,17 @@ func rv(vendor string) core.RouteVendor {
 }
 
 // fakeSend answers each vendor from its queue of errors; an empty queue is a success.
-// It records each vendor sent to and the time left on the context it got (0 with no deadline).
+// It records each vendor sent to, the context it got, and the time left on it (0 with no deadline).
 type fakeSend struct {
 	queue map[string][]*core.VendorError
 	sent  []string
+	ctxs  []context.Context
 	left  []time.Duration
 }
 
 func (f *fakeSend) send(ctx context.Context, t core.Target) core.Attempt {
 	f.sent = append(f.sent, t.Vendor)
+	f.ctxs = append(f.ctxs, ctx)
 	var left time.Duration
 	if dl, ok := ctx.Deadline(); ok {
 		left = time.Until(dl)
@@ -56,17 +58,25 @@ func (f *fakeSend) send(ctx context.Context, t core.Target) core.Attempt {
 	return core.Attempt{Target: t, Err: q[0]}
 }
 
-// gate lets every target through and counts done calls; it refuses the vendors in refuse.
+// gate lets every target through and counts Allow and done calls; it refuses the vendors in refuse,
+// and call number n (from 1) to Allow when refuseCall[n] is set. ended holds the error each done got.
 type gate struct {
-	refuse map[string]*core.VendorError
-	done   int
+	refuse     map[string]*core.VendorError
+	refuseCall map[int]*core.VendorError
+	calls      int
+	done       int
+	ended      []*core.VendorError
 }
 
 func (g *gate) Allow(t core.Target) (func(core.Usage, *core.VendorError), *core.VendorError) {
+	g.calls++
 	if r := g.refuse[t.Vendor]; r != nil {
 		return nil, r
 	}
-	return func(core.Usage, *core.VendorError) { g.done++ }, nil
+	if r := g.refuseCall[g.calls]; r != nil {
+		return nil, r
+	}
+	return func(_ core.Usage, err *core.VendorError) { g.done++; g.ended = append(g.ended, err) }, nil
 }
 
 type run struct {
@@ -286,6 +296,93 @@ func TestTimeoutPerAttempt(t *testing.T) {
 	}
 	if f.left[0] <= 0 || f.left[0] > 500*time.Millisecond || f.left[1] != 0 {
 		t.Fatalf("time left %v", f.left)
+	}
+	// The try's own context is cancelled once the try ends, so its timer does not outlive it.
+	if f.ctxs[0].Err() == nil {
+		t.Fatal("the first try's context was not cancelled")
+	}
+}
+
+// TestHugeTimeout: a timeout_ms too large for a Duration does not wrap to a deadline in the past.
+func TestHugeTimeout(t *testing.T) {
+	huge := rv("v1")
+	huge.TimeoutMS = math.MaxInt
+	snap, r := world([]core.RouteVendor{huge})
+	f := &fakeSend{}
+	out := do(t, route.New(&gate{}), f, snap, r)
+	if out.err != nil || len(f.left) != 1 || f.left[0] <= 0 {
+		t.Fatalf("err %v, time left %v", out.err, f.left)
+	}
+}
+
+// TestPanicEndsTheTry: a send that panics still ends its try at the gate, with a server_error, and cancels
+// the try's context; the panic goes on up to the caller.
+func TestPanicEndsTheTry(t *testing.T) {
+	timed := rv("v1")
+	timed.TimeoutMS = 60000
+	snap, r := world([]core.RouteVendor{timed})
+	g := &gate{}
+	var sctx context.Context
+	send := func(ctx context.Context, _ core.Target) core.Attempt {
+		sctx = ctx
+		panic("garbage from the vendor")
+	}
+	var got any
+	func() {
+		defer func() { got = recover() }()
+		_ = route.New(g).Do(context.Background(), snap, r, core.RouteHints{}, send, func(core.Attempt) {})
+	}()
+	if got != "garbage from the vendor" {
+		t.Fatalf("recovered %v, want the send's own panic", got)
+	}
+	if g.done != 1 || g.ended[0] == nil || g.ended[0].Kind != core.ErrServer || g.ended[0].Message != "bobr: the attempt panicked" {
+		t.Fatalf("done %d, ended %+v", g.done, g.ended)
+	}
+	if sctx.Err() == nil {
+		t.Fatal("the try's context was not cancelled")
+	}
+}
+
+// TestRetryAsksTheGate: a retry of the same target asks the gate again, and a refusal there is the
+// second reported attempt.
+func TestRetryAsksTheGate(t *testing.T) {
+	retry := rv("v1")
+	retry.On = map[core.ErrorKind]core.Action{core.ErrRateLimit: core.ActionRetry}
+	snap, r := world([]core.RouteVendor{retry})
+	refusal := &core.VendorError{Kind: core.ErrLimited, RetryAfter: time.Second, Message: "bobr: rpm limit"}
+	g := &gate{refuseCall: map[int]*core.VendorError{2: refusal}}
+	f := &fakeSend{queue: map[string][]*core.VendorError{"v1": {ve(core.ErrRateLimit)}}}
+	out := do(t, route.New(g), f, snap, r)
+	if len(out.reported) != 2 || out.reported[1].Err != refusal || !same(f.sent, []string{"v1"}) {
+		t.Fatalf("reported %+v, sent %v", out.reported, f.sent)
+	}
+	if g.calls != 2 || g.done != 1 || len(out.waits) != 1 {
+		t.Fatalf("gate calls %d, done %d, waits %v", g.calls, g.done, out.waits)
+	}
+}
+
+// TestDefaultSleepEndsWithTheContext: with no Sleep set, the wait before a retry ends as soon as the call's
+// context ends.
+func TestDefaultSleepEndsWithTheContext(t *testing.T) {
+	retry := rv("v1")
+	retry.On = map[core.ErrorKind]core.Action{core.ErrRateLimit: core.ActionRetry}
+	snap, r := world([]core.RouteVendor{retry})
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	send := func(_ context.Context, t core.Target) core.Attempt {
+		cancel() // the caller goes away while the vendor answers
+		return core.Attempt{Target: t, Err: &core.VendorError{Kind: core.ErrRateLimit, RetryAfter: 5 * time.Second}}
+	}
+	var reported []core.Attempt
+	e := &route.Engine{Gate: &gate{}, Rand: func() float64 { return 0 }}
+	start := time.Now()
+	err := e.Do(ctx, snap, r, core.RouteHints{}, send, func(a core.Attempt) { reported = append(reported, a) })
+	if took := time.Since(start); took > time.Second {
+		t.Fatalf("Do took %v: the wait did not end with the context", took)
+	}
+	var vErr *core.VendorError
+	if len(reported) != 1 || !errors.As(err, &vErr) || vErr.Kind != core.ErrRateLimit {
+		t.Fatalf("reported %d, err %v", len(reported), err)
 	}
 }
 
