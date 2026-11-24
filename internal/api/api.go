@@ -79,6 +79,7 @@ type Parts struct {
 	CacheExplainer  core.CacheExplainer
 
 	// budgets: the budgets' parts.
+	QualityFloor core.QualityFloor // nil: no operation has a quality floor; the evals workstream sets it
 
 	// batch: the batch lane's parts.
 
