@@ -5,14 +5,20 @@
 
 from __future__ import annotations
 
+import asyncio
+import contextlib
 from collections.abc import AsyncIterator, Generator, Mapping, Sequence
-from typing import Any, TypeVar
+from typing import Any, TypeVar, cast
 
 import httpx
 
+from bobr import _configfile
+from bobr._client import _bind, _load_files, _messages, _no_answer, _not_here, _response  # pyright: ignore[reportPrivateUsage]
+from bobr._core import call as core
+from bobr._core import ledger, resolve
 from bobr._core.call import CallRequest
-from bobr._core.effects import Answer, Effect
-from bobr._core.state import State
+from bobr._core.effects import Answer, Effect, HTTPRequest, HTTPResponse, NoAnswer, Spawn, WaitBackground, WriteFile
+from bobr._core.state import State, new_state
 from bobr._types import CallRow, Message, ReportResult, Resolved, Result
 
 T = TypeVar("T")
@@ -38,7 +44,12 @@ class AsyncClient:
         *,
         transport: httpx.AsyncBaseTransport | None = None,
     ) -> None:
-        raise NotImplementedError
+        self._state = new_state(url, key, vendor_keys, vendor_hosts, timeout, resolve_ttl, config_path)
+        self.url = self._state.url
+        self.key = self._state.key
+        _load_files(self._state)
+        # One timeout bounds connect, write, pool and each read, so it bounds the wait for the headers (R6).
+        self._http = httpx.AsyncClient(transport=transport, timeout=httpx.Timeout(self._state.timeout))
 
     async def call(
         self,
@@ -58,7 +69,22 @@ class AsyncClient:
         traceparent: str | None = None,
     ) -> Result:
         """Call an operation through the gateway (R2), or directly while it is down (R8)."""
-        raise NotImplementedError
+        req = CallRequest(
+            operation,
+            _messages(messages),
+            model=model,
+            max_tokens=max_tokens,
+            temperature=temperature,
+            thinking=thinking,
+            tenant=tenant,
+            entity=entity,
+            unit=unit,
+            session=session,
+            variant=variant,
+            run=run,
+            traceparent=traceparent,
+        )
+        return await self._run(core.call(self._state, req))
 
     def stream(
         self,
@@ -90,15 +116,16 @@ class AsyncClient:
         variant: str | None = None,
     ) -> Resolved:
         """The config a call of operation runs with while the gateway is down (R7)."""
-        raise NotImplementedError
+        gen = resolve.resolve(self._state, operation, model=model, tenant=tenant, entity=entity, variant=variant)
+        return await self._run(gen)
 
     async def report(self, rows: list[CallRow]) -> ReportResult:
         """Post ledger rows of calls made elsewhere (R11)."""
-        raise NotImplementedError
+        return await self._run(ledger.report(self._state, rows))
 
     async def flush(self) -> int:
         """Wait for background work, post the queued rows, and return how many are still queued (R11)."""
-        raise NotImplementedError
+        return await self._run(core.flush(self._state))
 
     def operation(
         self,
@@ -117,32 +144,113 @@ class AsyncClient:
         traceparent: str | None = None,
     ) -> AsyncOperation:
         """An operation with these options bound."""
-        raise NotImplementedError
+        return AsyncOperation(
+            self,
+            operation,
+            model=model,
+            max_tokens=max_tokens,
+            temperature=temperature,
+            thinking=thinking,
+            tenant=tenant,
+            entity=entity,
+            unit=unit,
+            session=session,
+            variant=variant,
+            run=run,
+            traceparent=traceparent,
+        )
 
     def http_client(self) -> httpx.AsyncClient:
         """An httpx.AsyncClient whose chat completions go through bobr, for the OpenAI client."""
         raise NotImplementedError
 
     async def close(self) -> None:
-        """Close the HTTP connections."""
-        raise NotImplementedError
+        """Wait for the background jobs, then close the HTTP connections."""
+        await self._perform(WaitBackground())
+        await self._http.aclose()
 
     async def __aenter__(self) -> AsyncClient:
-        raise NotImplementedError
+        return self
 
     async def __aexit__(self, *exc: object) -> None:
-        raise NotImplementedError
+        await self.close()
 
     def __repr__(self) -> str:
-        raise NotImplementedError
+        return f"AsyncClient(url={self.url!r})"  # never the key, a vendor key or a header
 
     async def _run(self, gen: Generator[Effect, Any, T]) -> T:
         """Run a core generator to its end, performing each effect it yields."""
-        raise NotImplementedError
+        try:
+            effect = next(gen)
+            while True:
+                try:
+                    answer = await self._perform(effect)
+                except Exception as e:
+                    # The effect failed: the generator sees the error where it yielded, and may handle it.
+                    effect = gen.throw(e)
+                else:
+                    effect = gen.send(answer)
+        except StopIteration as stop:
+            return stop.value
+        finally:
+            gen.close()
 
     async def _perform(self, effect: Effect) -> Answer:
         """Perform one effect and return its answer."""
-        raise NotImplementedError
+        if isinstance(effect, HTTPRequest):
+            if effect.stream:
+                raise _not_here(effect)
+            return await self._send(effect)
+        if isinstance(effect, Spawn):
+            task = asyncio.get_running_loop().create_task(self._background(effect.gen))
+            with self._state.lock:  # the set keeps the task alive until it ends
+                self._state.background.add(task)
+            task.add_done_callback(self._forget)
+            return None
+        if isinstance(effect, WaitBackground):
+            me = asyncio.current_task()  # a background job that waits does not wait for itself
+            while True:
+                running: list[asyncio.Task[Any]] = []
+                with self._state.lock:
+                    for t in self._state.background:
+                        if isinstance(t, asyncio.Task) and t is not me and not t.done():
+                            running.append(cast("asyncio.Task[Any]", t))
+                if not running:
+                    return None
+                await asyncio.wait(running)
+        if isinstance(effect, WriteFile):
+            await asyncio.to_thread(_configfile.write, effect.path, effect.data)
+            return None
+        raise _not_here(effect)  # ReadBody, CloseBody or TextEvent
+
+    async def _send(self, effect: HTTPRequest) -> HTTPResponse | NoAnswer:
+        """Send one request and read its whole body."""
+        request = self._http.build_request(effect.method, effect.url, headers=effect.headers, content=effect.body)
+        try:
+            resp = await self._http.send(request, stream=True)
+        except httpx.TransportError as e:
+            return _no_answer(e)
+        try:
+            body = await resp.aread()
+        except httpx.TimeoutException as e:
+            return _no_answer(e)
+        except httpx.TransportError:
+            # The headers came, so bobr answered: a body that broke after them is an empty body, never
+            # a gateway that is down, so the call is not sent a second time (R5, R13).
+            body = b""
+        finally:
+            await resp.aclose()
+        return _response(resp, body)
+
+    async def _background(self, gen: Generator[Effect, Any, Any]) -> None:
+        """A background job's task: run gen and drop its result and errors."""
+        with contextlib.suppress(Exception):
+            await self._run(gen)
+
+    def _forget(self, task: asyncio.Task[None]) -> None:
+        """A background task's done callback: it leaves state.background."""
+        with self._state.lock:
+            self._state.background.discard(task)
 
 
 class AsyncStream:
@@ -193,7 +301,21 @@ class AsyncOperation:
         run: str | None = None,
         traceparent: str | None = None,
     ) -> None:
-        raise NotImplementedError
+        self._client = client
+        self._operation = operation
+        self._options: dict[str, Any] = {
+            "model": model,
+            "max_tokens": max_tokens,
+            "temperature": temperature,
+            "thinking": thinking,
+            "tenant": tenant,
+            "entity": entity,
+            "unit": unit,
+            "session": session,
+            "variant": variant,
+            "run": run,
+            "traceparent": traceparent,
+        }
 
     async def call(
         self,
@@ -212,7 +334,26 @@ class AsyncOperation:
         traceparent: str | None = None,
     ) -> Result:
         """Call the operation with the bound options."""
-        raise NotImplementedError
+        return await self._client.call(
+            self._operation,
+            messages,
+            **_bind(
+                self._options,
+                {
+                    "model": model,
+                    "max_tokens": max_tokens,
+                    "temperature": temperature,
+                    "thinking": thinking,
+                    "tenant": tenant,
+                    "entity": entity,
+                    "unit": unit,
+                    "session": session,
+                    "variant": variant,
+                    "run": run,
+                    "traceparent": traceparent,
+                },
+            ),
+        )
 
     def stream(
         self,
@@ -231,4 +372,23 @@ class AsyncOperation:
         traceparent: str | None = None,
     ) -> AsyncStream:
         """Stream the operation with the bound options."""
-        raise NotImplementedError
+        return self._client.stream(
+            self._operation,
+            messages,
+            **_bind(
+                self._options,
+                {
+                    "model": model,
+                    "max_tokens": max_tokens,
+                    "temperature": temperature,
+                    "thinking": thinking,
+                    "tenant": tenant,
+                    "entity": entity,
+                    "unit": unit,
+                    "session": session,
+                    "variant": variant,
+                    "run": run,
+                    "traceparent": traceparent,
+                },
+            ),
+        )
