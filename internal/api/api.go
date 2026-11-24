@@ -7,6 +7,7 @@ package api
 import (
 	"log/slog"
 	"net/http"
+	"time"
 
 	"golang.org/x/sync/semaphore"
 
@@ -25,6 +26,8 @@ type Parts struct {
 	BootstrapToken string
 	SignIn         string // how the web app signs in, for GET /healthz: "oidc" when BOBR_OIDC_ISSUER is set, else "key"
 	BodyBudget     int64  // BOBR_BODY_BUDGET: the most bytes of call bodies the process holds at once; 0 means 512 MiB
+
+	StreamIdleTimeout time.Duration // the longest a streamed answer may go without a chunk; 0 means 60 seconds
 
 	// The call path. wire.go sets each.
 	Resolver core.Resolver

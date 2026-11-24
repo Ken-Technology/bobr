@@ -25,6 +25,9 @@ type Config struct {
 	// BOBR_SHUTDOWN_TIMEOUT, a Go duration such as "120s" or "5m", default 120s: how long a stopping
 	// `bobr serve` waits for the calls in flight before it cuts them off.
 	ShutdownTimeout time.Duration
+	// BOBR_STREAM_IDLE_TIMEOUT, a Go duration such as "60s" or "2m", default 60s: the longest a streamed
+	// answer may go without a chunk from its vendor before the attempt ends with timeout.
+	StreamIdleTimeout time.Duration
 	// BOBR_OUTBOUND_PRIVATE, "allow" (the default) or "deny": whether vendor and webhook URLs may reach
 	// loopback and private addresses. Link-local and cloud metadata addresses are refused either way.
 	OutboundPrivate string
@@ -92,6 +95,15 @@ func Load(getenv func(string) string) (Config, error) {
 			problems = append(problems, "BOBR_SHUTDOWN_TIMEOUT must be a duration above 0, like 120s or 5m")
 		}
 		c.ShutdownTimeout = d
+	}
+
+	c.StreamIdleTimeout = 60 * time.Second
+	if v := get("BOBR_STREAM_IDLE_TIMEOUT"); v != "" {
+		d, err := time.ParseDuration(v)
+		if err != nil || d <= 0 {
+			problems = append(problems, "BOBR_STREAM_IDLE_TIMEOUT must be a duration above 0, like 60s or 2m")
+		}
+		c.StreamIdleTimeout = d
 	}
 
 	switch c.OutboundPrivate = get("BOBR_OUTBOUND_PRIVATE"); c.OutboundPrivate {

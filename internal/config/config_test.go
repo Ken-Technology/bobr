@@ -62,6 +62,7 @@ func TestLoadAll(t *testing.T) {
 		"BOBR_OIDC_CLIENT_SECRET":   "secret",
 		"BOBR_OIDC_ALLOWED_DOMAINS": " Example.com, ,example.org ",
 		"BOBR_SHUTDOWN_TIMEOUT":     "300s",
+		"BOBR_STREAM_IDLE_TIMEOUT":  "2m",
 		"BOBR_OUTBOUND_PRIVATE":     "deny",
 		"BOBR_BODY_BUDGET":          "2GiB",
 	}))
@@ -69,19 +70,20 @@ func TestLoadAll(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := Config{
-		ShutdownTimeout:  5 * time.Minute,
-		OutboundPrivate:  "deny",
-		BodyBudget:       2 << 30,
-		DatabaseURL:      "postgres://u:p@db:5432/bobr",
-		Listen:           "127.0.0.1:9090",
-		MasterKey:        bytes.Repeat([]byte{1}, 32),
-		BootstrapToken:   "boot",
-		LogLevel:         "debug",
-		PublicURL:        "https://bobr.example.com",
-		OIDCIssuer:       "https://id.example.com",
-		OIDCClientID:     "client",
-		OIDCClientSecret: "secret",
-		AllowedDomains:   []string{"example.com", "example.org"},
+		ShutdownTimeout:   5 * time.Minute,
+		StreamIdleTimeout: 2 * time.Minute,
+		OutboundPrivate:   "deny",
+		BodyBudget:        2 << 30,
+		DatabaseURL:       "postgres://u:p@db:5432/bobr",
+		Listen:            "127.0.0.1:9090",
+		MasterKey:         bytes.Repeat([]byte{1}, 32),
+		BootstrapToken:    "boot",
+		LogLevel:          "debug",
+		PublicURL:         "https://bobr.example.com",
+		OIDCIssuer:        "https://id.example.com",
+		OIDCClientID:      "client",
+		OIDCClientSecret:  "secret",
+		AllowedDomains:    []string{"example.com", "example.org"},
 	}
 	if !reflect.DeepEqual(c, want) {
 		t.Errorf("got %+v, want %+v", c, want)
@@ -106,6 +108,28 @@ func TestLoadShutdownAndOutbound(t *testing.T) {
 	}
 	if _, err := Load(env(map[string]string{"BOBR_DATABASE_URL": "x", "BOBR_MASTER_KEY": key32, "BOBR_SHUTDOWN_TIMEOUT": "0s"})); err == nil {
 		t.Error("a shutdown timeout of 0 was accepted")
+	}
+}
+
+// The stream idle timeout is a duration above 0, 60 seconds by default, and a value that is not one is named.
+func TestLoadStreamIdleTimeout(t *testing.T) {
+	load := func(v string) (Config, error) {
+		m := map[string]string{"BOBR_DATABASE_URL": "x", "BOBR_MASTER_KEY": key32}
+		if v != "" {
+			m["BOBR_STREAM_IDLE_TIMEOUT"] = v
+		}
+		return Load(env(m))
+	}
+	if c, err := load(""); err != nil || c.StreamIdleTimeout != 60*time.Second {
+		t.Fatalf("default: %v %v", c.StreamIdleTimeout, err)
+	}
+	if c, err := load("90s"); err != nil || c.StreamIdleTimeout != 90*time.Second {
+		t.Fatalf("90s: %v %v", c.StreamIdleTimeout, err)
+	}
+	for _, bad := range []string{"60", "0s", "-1s", "soon"} {
+		if _, err := load(bad); err == nil || !strings.Contains(err.Error(), "BOBR_STREAM_IDLE_TIMEOUT must be a duration above 0, like 60s or 2m") {
+			t.Errorf("%q: error %v", bad, err)
+		}
 	}
 }
 

@@ -55,6 +55,8 @@ func Wire(cfg config.Config, st core.Store, log *slog.Logger, version string) (a
 
 		"openai": openai.New(client),
 	}
+
+	p.StreamIdleTimeout = cfg.StreamIdleTimeout
 	return p, nil
 }
 
