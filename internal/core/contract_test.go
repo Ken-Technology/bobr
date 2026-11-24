@@ -93,8 +93,9 @@ var contractCases = []contractCase{
 		always: ""},
 	{name: "SettingsSpec",
 		value: SettingsSpec{Defaults: sett, ChangeWebhookURL: "https://example.com/hook", WebhookSecretRef: "hook.key",
-			CaptureDays: 7, Members: map[string]Role4Key{"@example.com": RoleRead}, Catalog: catSettings},
-		keys:   "defaults change_webhook_url webhook_secret_ref capture_days members catalog",
+			CaptureDays: 7, Members: map[string]Role4Key{"@example.com": RoleRead}, Catalog: catSettings,
+			Tests: &TestSettings{RunCapUSD: 2}},
+		keys:   "defaults change_webhook_url webhook_secret_ref capture_days members catalog tests",
 		always: ""},
 	{name: "CacheHint", value: CacheHint{TTLSeconds: 300}, keys: "ttl_seconds", always: ""},
 	{name: "ContentPart", value: part,
@@ -400,6 +401,9 @@ func TestSpecsHaveNoEmptyBlocks(t *testing.T) {
 
 		// catalog: family, catalog_source
 		KindFamily: FamilySpec{}, KindCatalogSource: CatalogSourceSpec{},
+
+		// evals: rubric, judge, suite
+		KindRubric: RubricSpec{}, KindJudge: JudgeSpec{}, KindSuite: SuiteSpec{},
 	}
 	small := map[Kind]string{
 		KindVendor:    `{"adapter":"openai","base_url":"https://api.example.com/v1"}`,
@@ -412,6 +416,11 @@ func TestSpecsHaveNoEmptyBlocks(t *testing.T) {
 		// catalog: family, catalog_source
 		KindFamily:        `{"catalog_family":"acme/swift","current":"m1"}`,
 		KindCatalogSource: `{"kind":"file","location":"demo.yaml"}`,
+
+		// evals: rubric, judge, suite
+		KindRubric: `{"criteria":[{"name":"c1","question":"q","choices":[{"key":"yes","score":1}],"ordinal":false}],"calibration":{}}`,
+		KindJudge:  `{"rubric":"r1","kind":"classify","model":"m1"}`,
+		KindSuite:  `{"operation":"o1","dataset":"d1","scorers":[{"name":"s1","type":"regex","pattern":"x"}],"gate":{}}`,
 	}
 	for _, kind := range AllKinds {
 		z, ok := zero[kind]

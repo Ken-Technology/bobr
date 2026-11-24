@@ -64,6 +64,9 @@ var AllKinds = []Kind{
 	// ab: experiment
 
 	// evals: rubric, judge, suite
+	KindRubric,
+	KindJudge,
+	KindSuite,
 
 	// budgets: budget
 
@@ -84,6 +87,8 @@ var ChangeOnlyKinds = []Kind{
 	// budgets: capacity, hold, bills
 
 	// evals: dataset, judge_status
+	KindDataset,
+	KindJudgeStatus,
 
 	// tenancy: pick, tenant_key
 }
@@ -387,6 +392,8 @@ type SettingsSpec struct {
 	Members map[string]Role4Key `json:"members,omitempty"`
 	// Catalog is the project's catalog settings: the probe before a move, where notices go, the move-eval cap.
 	Catalog CatalogSettings `json:"catalog,omitzero"`
+	// Tests is the test spend caps and how long eval outputs are kept.
+	Tests *TestSettings `json:"tests,omitempty"`
 }
 
 // DefaultActions is what the route engine does for a failure kind a RouteVendor does not override.
@@ -456,6 +463,12 @@ func DecodeSpec(kind Kind, spec json.RawMessage) (any, error) {
 	// ab: experiment
 
 	// evals: rubric, judge, suite
+	case KindRubric:
+		v = new(RubricSpec)
+	case KindJudge:
+		v = new(JudgeSpec)
+	case KindSuite:
+		v = new(SuiteSpec)
 
 	// budgets: budget
 
@@ -911,6 +924,9 @@ var changeRoleKinds = map[Kind]bool{
 	// ab: experiment
 
 	// evals: rubric, judge, suite
+	KindRubric: true,
+	KindJudge:  true,
+	KindSuite:  true,
 
 	// observability: alert
 }

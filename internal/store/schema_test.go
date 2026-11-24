@@ -86,6 +86,73 @@ var wantSchema = map[string][]string{
 		"next_at timestamp with time zone NO", "updated_at timestamp with time zone NO",
 	},
 
+	// evals: 0500
+	"eval_datasets": {
+		"project text NO", "name text NO", "kind text NO", "operation text NO", "rubric text NO", "description text NO",
+		"created_at timestamp with time zone NO", "deleted boolean NO",
+	},
+	"eval_cases": {
+		"project text NO", "dataset text NO", "id text NO",
+		"valid_from timestamp with time zone NO", "valid_to timestamp with time zone YES",
+		"split text NO", "content_mac text NO",
+		"input bytea NO", "expected bytea YES", "recorded bytea YES", "meta jsonb NO",
+	},
+	"eval_runs": {
+		"id uuid NO", "project text NO", "kind text NO",
+		"suite text NO", "suite_version bigint NO", "specs jsonb NO",
+		"dataset text NO", "dataset_as_of timestamp with time zone YES", "split text NO",
+		"sample_n integer NO", "sample_seed bigint NO", "repeats integer NO",
+		"fresh boolean NO", "stop_precision double precision NO",
+		"candidates jsonb NO", "baseline text NO", "call_filter jsonb YES",
+		"executor text NO", "status text NO", "stop_reason text NO",
+		"resume_at timestamp with time zone YES", "cap_usd numeric NO", "spent_usd numeric NO",
+		"owner text NO", "heartbeat_at timestamp with time zone YES",
+		"parent_run uuid YES", "context jsonb NO", "summary jsonb YES",
+		"created_by text NO", "created_by_kind text NO", "created_at timestamp with time zone NO",
+		"finished_at timestamp with time zone YES",
+	},
+	"eval_results": {
+		"id uuid NO", "run_id uuid NO", "project text NO",
+		"case_id text NO", "case_valid_from timestamp with time zone YES", "call_id uuid YES", "candidate text NO", "repeat integer NO",
+		"split text NO", "config_hash text NO", "status text NO", "error_kind text NO",
+		"gen_call_id uuid YES", "score double precision YES", "code_score double precision YES", "state text NO", "decided_by text NO",
+		"cost_usd numeric NO", "gen_cost_usd numeric NO", "latency_ms bigint NO", "reused_from uuid YES",
+		"output bytea YES", "output_mac text NO", "output_expires_at timestamp with time zone YES",
+		"created_at timestamp with time zone NO",
+	},
+	"eval_scores": {
+		"id uuid NO", "project text NO", "result_id uuid YES", "call_id uuid YES", "run_id uuid YES",
+		"name text NO", "criterion text NO", "source text NO",
+		"rubric text NO", "rubric_version bigint NO",
+		"judge text NO", "judge_version bigint NO", "judge_model_version bigint NO",
+		"labeler text NO", "state text NO",
+		"choice text NO", "codes jsonb NO", "value double precision YES", "reason bytea YES", "comment bytea YES",
+		"output_mac text NO", "external_id text YES", "created_at timestamp with time zone NO",
+	},
+	"eval_label_items": {
+		"id uuid NO", "project text NO", "rubric text NO", "subject_key text NO",
+		"result_id uuid YES", "call_id uuid YES", "priority integer NO", "reason text NO",
+		"labels_needed integer NO", "labels_done integer NO", "labelers jsonb NO",
+		"locked_by text YES", "locked_until timestamp with time zone YES",
+		"status text NO", "created_at timestamp with time zone NO",
+	},
+	"eval_calibrations": {
+		"id uuid NO", "project text NO", "judge text NO", "judge_version bigint NO",
+		"rubric_version bigint NO", "judge_model_version bigint NO", "run_id uuid YES",
+		"metrics jsonb NO", "status text NO",
+		"reason text NO", "created_at timestamp with time zone NO",
+	},
+	"test_spend_runs": {
+		"project text NO", "run text NO",
+		"cap_usd numeric NO", "spent_usd numeric NO", "reserved_usd numeric NO",
+		"closed boolean NO", "created_at timestamp with time zone NO", "updated_at timestamp with time zone NO",
+	},
+	"test_spend_days": {
+		"project text NO", "day date NO",
+		"spent_usd numeric NO", "reserved_usd numeric NO",
+		"playground_spent_usd numeric NO", "playground_reserved_usd numeric NO",
+	},
+
 	// catalog: 0700
 	"catalog_source_state": {
 		"name text NO", "etag text NO", "last_modified text NO",
@@ -150,6 +217,10 @@ var wantIndexes = []string{
 	"calls_call_id", "calls_experiment", "calls_external_id", "calls_job", "calls_project_operation_time",
 	"calls_project_run", "calls_project_time", "calls_tenant_key", "calls_trace",
 	"captures_expires", "registry_changes_object", "registry_changes_project_id",
+
+	// evals: 0500
+	"eval_calibrations_judge", "eval_cases_live", "eval_label_items_next", "eval_results_reuse", "eval_runs_active", "eval_runs_project",
+	"eval_scores_call", "eval_scores_external", "eval_scores_result", "eval_scores_verdict",
 
 	// catalog: 0700
 	"catalog_history_run", "catalog_history_subject", "catalog_models_family", "catalog_models_lab", "catalog_offers_model",

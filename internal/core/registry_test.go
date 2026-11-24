@@ -246,6 +246,13 @@ func TestDecodeSpecTypes(t *testing.T) {
 		// catalog: family, catalog_source
 		KindFamily:        {`{"catalog_family":"acme/swift","current":"m1"}`, &FamilySpec{CatalogFamily: "acme/swift", Current: "m1"}},
 		KindCatalogSource: {`{"kind":"seed"}`, &CatalogSourceSpec{Kind: "seed"}},
+
+		// evals: rubric, judge, suite
+		KindRubric: {`{"criteria":[{"name":"c1","question":"q","choices":[{"key":"yes","score":1}],"ordinal":false}]}`,
+			&RubricSpec{Criteria: []Criterion{{Name: "c1", Question: "q", Choices: []Choice{{Key: "yes", Score: 1}}}}}},
+		KindJudge: {`{"rubric":"r1","kind":"classify","model":"m1"}`, &JudgeSpec{Rubric: "r1", Kind: JudgeClassify, Model: "m1"}},
+		KindSuite: {`{"operation":"o1","dataset":"d1","scorers":[{"name":"s1","type":"regex","pattern":"x"}]}`,
+			&SuiteSpec{Operation: "o1", Dataset: "d1", Scorers: []ScorerSpec{{Name: "s1", Type: ScorerRegex, Pattern: "x"}}}},
 	}
 	for _, kind := range AllKinds {
 		tc, ok := cases[kind]
