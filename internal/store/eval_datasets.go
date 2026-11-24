@@ -11,11 +11,7 @@ import (
 
 // The eval store: core.EvalStore on *PG, one file per area. Each method answers its zero values and
 // ErrNotBuilt until the evals task its comment names builds it.
-//
-// Not yet asserted (var _ core.EvalStore = (*PG)(nil)): core.RunStore's GetRun, ListRuns and Heartbeat
-// share their names with the catalog's GetRun and ListRuns and the budgets' Heartbeat, with other
-// signatures, so *PG cannot hold both. eval_runs.go and eval_leases.go stub them as GetEvalRun,
-// ListEvalRuns and HeartbeatRun until internal/core/eval.go settles their names.
+var _ core.EvalStore = (*PG)(nil)
 
 // Datasets and their cases, built by evals task 03.
 
