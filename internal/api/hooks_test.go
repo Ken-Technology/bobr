@@ -701,6 +701,11 @@ func TestUnreportedAttemptIsSettledWithZero(t *testing.T) {
 	if got := rec.settledWith(); !slices.Equal(got, []float64{0}) {
 		t.Fatalf("settled %v, want [0]", got)
 	}
+	// No attempt was reported, so the call still has its one refused row.
+	if row := oneRow(t, srv, resp); row.Status != "refused" || row.ErrorKind != core.ErrServer ||
+		row.ErrorMessage != "the router reported success without an answer" {
+		t.Fatalf("row = %+v", row)
+	}
 }
 
 // A budget mark on an attempt that went ahead is answered in X-Bobr-Budget and recorded on its row.
