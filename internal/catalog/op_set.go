@@ -16,7 +16,7 @@ import (
 func init() {
 	register(Command{
 		Path:    []string{"op", "set"},
-		Summary: "Switch an operation's model, vendor order, thinking level, max tokens or temperature, or mark it sensitive",
+		Summary: "Switch an operation's model, vendor order, thinking level, max tokens, temperature, privacy, picks or tenant keys, or mark it sensitive",
 		Args: slices.Concat(
 			[]Arg{{Name: "name", Kind: ArgString, Positional: true, Required: true, Help: "operation name, like support.reply"}},
 			settingsArgs,
@@ -28,13 +28,17 @@ func init() {
 		Write:       true,
 		NeedsReason: true,
 		Build: func(v Values) (Request, error) {
-			if !slices.ContainsFunc([]string{"model", "thinking", "max-tokens", "temperature", "sensitive", "vendors"}, v.Has) {
-				return Request{}, errors.New("give at least one of --model, --thinking, --max-tokens, --temperature, --sensitive, --vendors")
+			if !slices.ContainsFunc(opSetFlags, v.Has) {
+				return Request{}, errors.New("give at least one of " + opSetFlagList)
 			}
 			// A merge patch: only the settings given change, and the rest of the operation stays. An empty
 			// value or 0 is left out of it, so a patch of only those would change nothing. --vendors '' is
 			// a null, which clears the order, and --sensitive=false is a value.
-			b, err := json.Marshal(settingsFrom(v))
+			s, err := settingsFrom(v)
+			if err != nil {
+				return Request{}, err
+			}
+			b, err := json.Marshal(s)
 			if err != nil {
 				return Request{}, err
 			}
@@ -53,6 +57,11 @@ func init() {
 				}
 				settings["vendors"] = order // nil clears it
 			}
+			if v.Has("privacy") {
+				// tenancy: the flag replaces the requirement whole, so each key is in the patch, an unset one null;
+				// --privacy none is a null, which clears it.
+				settings["privacy"] = privacyPatch(s.Privacy)
+			}
 			patch := map[string]any{}
 			if len(settings) > 0 {
 				patch["settings"] = settings
@@ -67,6 +76,31 @@ func init() {
 		},
 		Print: printWrite,
 	})
+}
+
+// opSetFlags are the flags of op set that change something; opSetFlagList names them for its errors.
+var (
+	opSetFlags    = []string{"model", "thinking", "max-tokens", "temperature", "sensitive", "vendors", "privacy", "pick", "no-picks", "tenant-keys"}
+	opSetFlagList = "--model, --thinking, --max-tokens, --temperature, --sensitive, --vendors, --privacy, --pick, --no-picks, --tenant-keys"
+)
+
+// privacyPatch is a merge patch's settings.privacy for n: nil (a null) for none, else every key of the requirement,
+// each one n does not set null, so the patch replaces the requirement instead of merging into it.
+func privacyPatch(n *core.PrivacyNeed) any {
+	if n.Empty() {
+		return nil
+	}
+	orNull := func(set bool) any {
+		if set {
+			return true
+		}
+		return nil
+	}
+	var regions any
+	if len(n.Regions) > 0 {
+		regions = n.Regions
+	}
+	return map[string]any{"zdr": orNull(n.ZDR), "no_training": orNull(n.NoTraining), "regions": regions}
 }
 
 // vendorOrder reads --vendors: vendor names, comma-separated, in one value or more. No name at all,

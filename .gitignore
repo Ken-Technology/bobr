@@ -40,6 +40,9 @@ go.work.sum
 web/node_modules/
 web/static/app/
 
+# What the OpenTelemetry Collector of deploy/compose.otel.yaml writes
+otel-out/
+
 # The generated docs, the demo and climb work folders, and the Python SDK's
 # caches, virtualenv and builds
 docs/reference/

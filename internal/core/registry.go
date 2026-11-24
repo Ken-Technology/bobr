@@ -69,6 +69,9 @@ var AllKinds = []Kind{
 	KindExperiment,
 
 	// evals: rubric, judge, suite
+	KindRubric,
+	KindJudge,
+	KindSuite,
 
 	// budgets: budget
 	KindBudget,
@@ -95,6 +98,8 @@ var ChangeOnlyKinds = []Kind{
 	KindBills,
 
 	// evals: dataset, judge_status
+	KindDataset,
+	KindJudgeStatus,
 
 	// tenancy: pick, tenant_key
 	KindPick,
@@ -478,6 +483,8 @@ type SettingsSpec struct {
 	Catalog CatalogSettings `json:"catalog,omitzero"`
 	// Prompts are the prompt rules: the protected labels and the locked prompts. Only admin changes them.
 	Prompts *PromptSettings `json:"prompts,omitempty"`
+	// Tests is the test spend caps and how long eval outputs are kept.
+	Tests *TestSettings `json:"tests,omitempty"`
 	// Observability holds the exporters, channels, ingest settings, trace link and health channel.
 	Observability *ObservabilitySettings `json:"observability,omitempty"`
 
@@ -569,6 +576,12 @@ func DecodeSpec(kind Kind, spec json.RawMessage) (any, error) {
 		v = new(ExperimentSpec)
 
 	// evals: rubric, judge, suite
+	case KindRubric:
+		v = new(RubricSpec)
+	case KindJudge:
+		v = new(JudgeSpec)
+	case KindSuite:
+		v = new(SuiteSpec)
 
 	// budgets: budget
 	case KindBudget:
@@ -1243,6 +1256,9 @@ var changeRoleKinds = map[Kind]bool{
 	KindExperiment: true,
 
 	// evals: rubric, judge, suite
+	KindRubric: true,
+	KindJudge:  true,
+	KindSuite:  true,
 
 	// observability: alert
 	KindAlert: true,
