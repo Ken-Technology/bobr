@@ -718,7 +718,8 @@ export interface paths {
          * @description The native route answers with one JSON body; it does not stream, and
          *     `request.stream: true` answers 400 `invalid`. When the registry does
          *     not know `operation`, the call runs on `model`. `deadline_ms` bounds the
-         *     whole call, every attempt included. The session is `X-Bobr-Session`,
+         *     whole call, every attempt included, and wins over `X-Bobr-Deadline-Ms`
+         *     when both are set. The session is `X-Bobr-Session`,
          *     or `request.session_id` when the header is absent. The body is at most
          *     32 MiB and must arrive within 60 seconds. Every answer after the key
          *     check carries `X-Bobr-Call-Id` and leaves a ledger row, a refusal
@@ -1832,7 +1833,7 @@ export interface components {
             unit?: string;
             /**
              * Format: int64
-             * @description At most 10 minutes. 0 or absent means 10 minutes.
+             * @description At most 10 minutes. 0 or absent means `X-Bobr-Deadline-Ms`, or 10 minutes without it.
              */
             deadline_ms?: number;
             /** @description As `X-Bobr-Variant`; both set and different is 400. */
@@ -2300,6 +2301,33 @@ export interface components {
         TraceParentHeader: string;
         /** @description W3C vendor trace state, kept with a valid `traceparent`, at most 512 bytes. */
         TraceStateHeader: string;
+        /**
+         * @description The whole call's deadline, every attempt included; on `/v1/calls` the
+         *     body's `deadline_ms` wins. Any other value than a whole number from 1
+         *     to 600000 answers 400 `invalid`.
+         */
+        DeadlineHeader: number;
+        /**
+         * @description Streams: per attempt, the most milliseconds until the first content;
+         *     the shorter of this and the route vendor's `timeout_ms` wins; a breach
+         *     moves the call to the next vendor. After the first content a breach
+         *     cannot happen. Any other value than a whole number from 1 to 600000
+         *     answers 400 `invalid`. Other routes ignore a valid value and refuse a
+         *     bad one.
+         */
+        FirstTokenDeadlineHeader: number;
+        /**
+         * @description Streams: per attempt, the longest gap between two chunks; the shorter
+         *     of this and the server's idle timeout wins. It is counted from the
+         *     vendor's first chunk; the wait for it is bounded by
+         *     `X-Bobr-First-Token-Deadline-Ms`, the route vendor's `timeout_ms` and
+         *     the server's idle timeout. A breach before the first content moves the
+         *     call to the next vendor; after it, the stream ends with a `timeout`
+         *     error event. Any other value than a whole number from 1 to 600000
+         *     answers 400 `invalid`. Other routes ignore a valid value and refuse a
+         *     bad one.
+         */
+        IdleDeadlineHeader: number;
     };
     requestBodies: never;
     headers: {
@@ -2327,7 +2355,8 @@ export interface components {
         TraceId: string;
         /**
          * @description bobr's own time for the call in milliseconds: before the first vendor
-         *     attempt and after the last.
+         *     attempt and after the last. On a streamed answer it is a trailer,
+         *     sent after the last event.
          */
         OverheadMs: number;
         /**
@@ -3260,6 +3289,33 @@ export interface operations {
                 traceparent?: components["parameters"]["TraceParentHeader"];
                 /** @description W3C vendor trace state, kept with a valid `traceparent`, at most 512 bytes. */
                 tracestate?: components["parameters"]["TraceStateHeader"];
+                /**
+                 * @description The whole call's deadline, every attempt included; on `/v1/calls` the
+                 *     body's `deadline_ms` wins. Any other value than a whole number from 1
+                 *     to 600000 answers 400 `invalid`.
+                 */
+                "X-Bobr-Deadline-Ms"?: components["parameters"]["DeadlineHeader"];
+                /**
+                 * @description Streams: per attempt, the most milliseconds until the first content;
+                 *     the shorter of this and the route vendor's `timeout_ms` wins; a breach
+                 *     moves the call to the next vendor. After the first content a breach
+                 *     cannot happen. Any other value than a whole number from 1 to 600000
+                 *     answers 400 `invalid`. Other routes ignore a valid value and refuse a
+                 *     bad one.
+                 */
+                "X-Bobr-First-Token-Deadline-Ms"?: components["parameters"]["FirstTokenDeadlineHeader"];
+                /**
+                 * @description Streams: per attempt, the longest gap between two chunks; the shorter
+                 *     of this and the server's idle timeout wins. It is counted from the
+                 *     vendor's first chunk; the wait for it is bounded by
+                 *     `X-Bobr-First-Token-Deadline-Ms`, the route vendor's `timeout_ms` and
+                 *     the server's idle timeout. A breach before the first content moves the
+                 *     call to the next vendor; after it, the stream ends with a `timeout`
+                 *     error event. Any other value than a whole number from 1 to 600000
+                 *     answers 400 `invalid`. Other routes ignore a valid value and refuse a
+                 *     bad one.
+                 */
+                "X-Bobr-Idle-Deadline-Ms"?: components["parameters"]["IdleDeadlineHeader"];
             };
             path?: never;
             cookie?: never;
@@ -3274,7 +3330,11 @@ export interface operations {
              * @description The completion. With `"stream": true`, a `text/event-stream` of
              *     `chat.completion.chunk` objects that ends with `data: [DONE]`, and
              *     no `X-Bobr-Cost` header: a stream's headers go out before its cost
-             *     is known.
+             *     is known. A streamed answer carries `X-Bobr-Overhead-Ms` as a
+             *     trailer after the last event, not as a header. A cache hit on a
+             *     streamed call is replayed as a stream: one chunk with the stored
+             *     content, one with the finish reason, then the usage chunk when
+             *     asked for and `data: [DONE]`.
              */
             200: {
                 headers: {
@@ -3290,6 +3350,11 @@ export interface operations {
                     "X-Bobr-Budget": components["headers"]["Budget"];
                     "X-Bobr-Trace-Id": components["headers"]["TraceId"];
                     "X-Bobr-Overhead-Ms": components["headers"]["OverheadMs"];
+                    /**
+                     * @description On a streamed answer: `X-Bobr-Overhead-Ms`, sent as a trailer
+                     *     after the last event.
+                     */
+                    Trailer?: string;
                     [name: string]: unknown;
                 };
                 content: {
@@ -3357,6 +3422,12 @@ export interface operations {
                 traceparent?: components["parameters"]["TraceParentHeader"];
                 /** @description W3C vendor trace state, kept with a valid `traceparent`, at most 512 bytes. */
                 tracestate?: components["parameters"]["TraceStateHeader"];
+                /**
+                 * @description The whole call's deadline, every attempt included; on `/v1/calls` the
+                 *     body's `deadline_ms` wins. Any other value than a whole number from 1
+                 *     to 600000 answers 400 `invalid`.
+                 */
+                "X-Bobr-Deadline-Ms"?: components["parameters"]["DeadlineHeader"];
             };
             path?: never;
             cookie?: never;
@@ -3432,6 +3503,12 @@ export interface operations {
                 traceparent?: components["parameters"]["TraceParentHeader"];
                 /** @description W3C vendor trace state, kept with a valid `traceparent`, at most 512 bytes. */
                 tracestate?: components["parameters"]["TraceStateHeader"];
+                /**
+                 * @description The whole call's deadline, every attempt included; on `/v1/calls` the
+                 *     body's `deadline_ms` wins. Any other value than a whole number from 1
+                 *     to 600000 answers 400 `invalid`.
+                 */
+                "X-Bobr-Deadline-Ms"?: components["parameters"]["DeadlineHeader"];
             };
             path?: never;
             cookie?: never;
@@ -3517,6 +3594,12 @@ export interface operations {
                 traceparent?: components["parameters"]["TraceParentHeader"];
                 /** @description W3C vendor trace state, kept with a valid `traceparent`, at most 512 bytes. */
                 tracestate?: components["parameters"]["TraceStateHeader"];
+                /**
+                 * @description The whole call's deadline, every attempt included; on `/v1/calls` the
+                 *     body's `deadline_ms` wins. Any other value than a whole number from 1
+                 *     to 600000 answers 400 `invalid`.
+                 */
+                "X-Bobr-Deadline-Ms"?: components["parameters"]["DeadlineHeader"];
             };
             path?: never;
             cookie?: never;
@@ -3630,6 +3713,12 @@ export interface operations {
                 traceparent?: components["parameters"]["TraceParentHeader"];
                 /** @description W3C vendor trace state, kept with a valid `traceparent`, at most 512 bytes. */
                 tracestate?: components["parameters"]["TraceStateHeader"];
+                /**
+                 * @description The whole call's deadline, every attempt included; on `/v1/calls` the
+                 *     body's `deadline_ms` wins. Any other value than a whole number from 1
+                 *     to 600000 answers 400 `invalid`.
+                 */
+                "X-Bobr-Deadline-Ms"?: components["parameters"]["DeadlineHeader"];
                 "anthropic-version"?: string;
             };
             path?: never;
@@ -3711,6 +3800,12 @@ export interface operations {
                 traceparent?: components["parameters"]["TraceParentHeader"];
                 /** @description W3C vendor trace state, kept with a valid `traceparent`, at most 512 bytes. */
                 tracestate?: components["parameters"]["TraceStateHeader"];
+                /**
+                 * @description The whole call's deadline, every attempt included; on `/v1/calls` the
+                 *     body's `deadline_ms` wins. Any other value than a whole number from 1
+                 *     to 600000 answers 400 `invalid`.
+                 */
+                "X-Bobr-Deadline-Ms"?: components["parameters"]["DeadlineHeader"];
             };
             path?: never;
             cookie?: never;

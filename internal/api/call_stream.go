@@ -24,8 +24,9 @@ type StreamStart struct {
 	FellBack   bool   // an earlier attempt of this call failed
 	ResponseID string // the vendor's response id, or "chatcmpl-" + CallID when it sent none
 
-	Cache core.CacheLookup  // the response cache's answer, for X-Bobr-Cache and its reason; never a hit
-	Trace core.TraceContext // the call's trace context, for X-Bobr-Trace-Id
+	Trace  core.TraceContext // the call's trace context
+	Cache  core.CacheLookup  // the response cache's answer for the call
+	Budget *core.BudgetMark  // the committed attempt's budget mark; nil for none
 }
 
 // StreamSink receives a streamed answer. It is format-neutral: the OpenAI route's sink writes OpenAI chunks,
@@ -44,6 +45,14 @@ type streamResult struct {
 	Committed bool              // Begin ran
 	TTFT      time.Duration     // from the attempt's start to its first content
 	Response  *core.Response    // the assembled answer when the stream ended well, else nil
+
+	FirstChunkAt time.Time // when Begin ran; zero when the attempt never committed
+}
+
+// streamLimits are a call's own bounds on each streamed attempt; 0 means none.
+type streamLimits struct {
+	FirstToken time.Duration // X-Bobr-First-Token-Deadline-Ms
+	Idle       time.Duration // X-Bobr-Idle-Deadline-Ms
 }
 
 // streamedCall is one tool call of a streamed answer while its fragments arrive.
@@ -58,6 +67,9 @@ var (
 	errIdle      = errors.New("the stream sent nothing for the idle timeout")
 )
 
+// errFirstToken ends an attempt that sent no content within the caller's first-token deadline.
+var errFirstToken = errors.New("no content within " + core.HeaderFirstTokenDeadline)
+
 // defaultStreamIdle is the idle timeout when Parts.StreamIdleTimeout is 0.
 const defaultStreamIdle = 60 * time.Second
 
@@ -67,18 +79,24 @@ const defaultStreamIdle = 60 * time.Second
 // Chunks with no content (a role, reasoning, usage only) are held until the first chunk with content (text or
 // a tool call delta). That chunk commits the attempt: sink.Begin, then the held chunks and every later one go to
 // sink.Chunk in order. A failure before it leaves the attempt uncommitted, so the router may try another vendor.
-// Until commit, the route vendor's timeout_ms bounds the attempt; after it only the call's deadline does. The
-// router's own deadline on ctx is dropped, so a long answer is never cut at timeout_ms. At most the idle timeout
-// passes between two chunks.
-func (a *API) sendStream(ctx, call context.Context, ad core.Adapter, t core.Target, req *core.Request, sink StreamSink, start StreamStart) (out streamResult) {
+// Until commit, the shorter of the route vendor's timeout_ms and the call's first-token deadline bounds the
+// attempt; after it only the call's deadline does. The router's own deadline on ctx is dropped, so a long answer
+// is never cut at timeout_ms. The server's idle timeout bounds every wait for a chunk, the first included. The
+// call's idle deadline, when shorter, bounds each gap between two chunks, so it starts at the vendor's first one.
+func (a *API) sendStream(ctx, call context.Context, ad core.Adapter, t core.Target, req *core.Request, sink StreamSink,
+	start StreamStart, lim streamLimits) (out streamResult) {
 	began := time.Now()
 	sctx, cancel := context.WithCancelCause(context.WithoutCancel(ctx))
 	defer cancel(nil)
 	stopCall := context.AfterFunc(call, func() { cancel(context.Cause(call)) })
 	defer stopCall()
 	var noContent *time.Timer
-	if t.Route.TimeoutMS > 0 {
-		noContent = time.AfterFunc(time.Duration(t.Route.TimeoutMS)*time.Millisecond, func() { cancel(errNoContent) })
+	first, firstCause := time.Duration(t.Route.TimeoutMS)*time.Millisecond, errNoContent
+	if lim.FirstToken > 0 && (first <= 0 || lim.FirstToken < first) {
+		first, firstCause = lim.FirstToken, errFirstToken
+	}
+	if first > 0 {
+		noContent = time.AfterFunc(first, func() { cancel(firstCause) })
 		defer noContent.Stop()
 	}
 	idle := a.p.StreamIdleTimeout
@@ -87,6 +105,7 @@ func (a *API) sendStream(ctx, call context.Context, ad core.Adapter, t core.Targ
 	}
 	idleTimer := time.AfterFunc(idle, func() { cancel(errIdle) })
 	defer idleTimer.Stop()
+	callerIdle := false // true once the call's shorter idle deadline is the bound
 
 	// What the stream said so far.
 	var (
@@ -117,6 +136,9 @@ func (a *API) sendStream(ctx, call context.Context, ad core.Adapter, t core.Targ
 
 	for out.Err == nil {
 		c, err := st.Next(sctx)
+		if err == nil && lim.Idle > 0 && lim.Idle < idle {
+			idle, callerIdle = lim.Idle, true // the gap between two chunks: it starts at the vendor's first one
+		}
 		idleTimer.Reset(idle)
 		if err == io.EOF {
 			break
@@ -168,9 +190,9 @@ func (a *API) sendStream(ctx, call context.Context, ad core.Adapter, t core.Targ
 				held = append(held, c)
 				continue
 			}
-			// Stop reports false when the timer has fired: timeout_ms passed before this content came.
+			// Stop reports false when the timer has fired: the first-content bound passed before this content came.
 			if noContent != nil && !noContent.Stop() {
-				out.Err = streamTimeoutError(errNoContent, idle)
+				out.Err = streamTimeoutError(firstCause, idle)
 				break
 			}
 			start.ResponseID = id
@@ -178,7 +200,7 @@ func (a *API) sendStream(ctx, call context.Context, ad core.Adapter, t core.Targ
 				start.ResponseID = "chatcmpl-" + start.CallID
 			}
 			err := sink.Begin(start)
-			out.Committed, out.TTFT = true, time.Since(began)
+			out.Committed, out.TTFT, out.FirstChunkAt = true, time.Since(began), a.p.Clock.Now()
 			if err != nil {
 				out.Err = gone()
 				break
@@ -201,7 +223,11 @@ func (a *API) sendStream(ctx, call context.Context, ad core.Adapter, t core.Targ
 
 	// A failure while the attempt's context had ended is reported by why it ended.
 	if out.Err != nil && sctx.Err() != nil {
-		out.Err = streamTimeoutError(context.Cause(sctx), idle)
+		cause := context.Cause(sctx)
+		out.Err = streamTimeoutError(cause, idle)
+		if callerIdle && errors.Is(cause, errIdle) {
+			out.Err.Message += " (" + core.HeaderIdleDeadline + ")"
+		}
 	}
 	if out.Err == nil && !out.Committed {
 		if finish == "content_filter" {
@@ -225,6 +251,25 @@ func (a *API) sendStream(ctx, call context.Context, ad core.Adapter, t core.Targ
 		out.Response.ToolCalls = assembleToolCalls(calls)
 	}
 	return out
+}
+
+// replayStream sends a stored answer to sink as a stream: Begin, one chunk with its content and its tool
+// calls (each a ToolCallDelta with Index i and the whole arguments), then one chunk with its finish reason
+// and usage. It returns when the chunks went out, with the time Begin ran, or the sink's first error.
+func replayStream(sink StreamSink, start StreamStart, resp *core.Response, now func() time.Time) (firstChunkAt time.Time, err error) {
+	if err := sink.Begin(start); err != nil {
+		return time.Time{}, err
+	}
+	firstChunkAt = now()
+	c := &core.Chunk{ID: resp.ID, VendorModel: resp.VendorModel, Content: resp.Content}
+	for i, tc := range resp.ToolCalls {
+		c.ToolCalls = append(c.ToolCalls, core.ToolCallDelta{Index: i, ID: tc.ID, Name: tc.Name, Arguments: string(tc.Arguments)})
+	}
+	if err := sink.Chunk(c); err != nil {
+		return firstChunkAt, err
+	}
+	usage := resp.Usage
+	return firstChunkAt, sink.Chunk(&core.Chunk{ID: resp.ID, VendorModel: resp.VendorModel, FinishReason: resp.FinishReason, Usage: &usage})
 }
 
 // assembleToolCalls turns the kept fragments into tool calls in Index order. Arguments that are empty are {}.
@@ -254,6 +299,8 @@ func streamTimeoutError(cause error, idle time.Duration) *core.VendorError {
 	switch {
 	case errors.Is(cause, errNoContent):
 		return &core.VendorError{Kind: core.ErrTimeout, Message: "bobr: no content within the route vendor's timeout_ms"}
+	case errors.Is(cause, errFirstToken):
+		return &core.VendorError{Kind: core.ErrTimeout, Message: "bobr: no content within " + core.HeaderFirstTokenDeadline}
 	case errors.Is(cause, errIdle):
 		return &core.VendorError{Kind: core.ErrTimeout, Message: "bobr: the stream sent nothing for " + idle.String()}
 	case errors.Is(cause, context.DeadlineExceeded):

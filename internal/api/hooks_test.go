@@ -581,25 +581,24 @@ func TestAdmitterRefusalKinds(t *testing.T) {
 	}
 }
 
-// A stored answer is not replayed to a stream yet: the hit becomes a bypass. The stream's headers carry the
+// A stored answer is replayed to a stream as a stream, and no vendor is called. The stream's headers carry the
 // cache status and the trace id, and leave out the overhead, which is not known before the stream ends.
-func TestCacheHitOnAStreamIsBypassed(t *testing.T) {
+func TestCacheHitOnAStreamIsReplayed(t *testing.T) {
 	stored := &core.Response{FinishReason: "stop", Content: []core.ContentPart{{Type: core.PartText, Text: "The stored answer."}}}
 	rec := &hookRec{lookup: core.CacheLookup{Status: core.CacheHit, Response: stored, StoredAt: time.Now(), SourceCallID: "S"}}
 	srv, fv := slice(t, rec.wire)
-	fv.Script(fakevendor.Reply{Text: "one two", Stream: &fakevendor.StreamReply{}})
 	resp, body := chat(t, srv, `{"model":"small-1","stream":true,"messages":[{"role":"user","content":"Say hi"}]}`)
 	if resp.StatusCode != 200 || !strings.HasPrefix(resp.Header.Get("Content-Type"), "text/event-stream") ||
-		!strings.Contains(string(body), "one") || strings.Contains(string(body), "The stored answer.") || len(fv.Requests()) != 1 {
+		!strings.Contains(string(body), "The stored answer.") || !strings.Contains(string(body), "[DONE]") || len(fv.Requests()) != 0 {
 		t.Fatalf("%d %v %s", resp.StatusCode, resp.Header, body)
 	}
 	id := resp.Header.Get(core.HeaderCallID)
-	if resp.Header.Get(core.HeaderCache) != "bypass" || resp.Header.Get(core.HeaderCacheReason) != "stream_replay" ||
-		resp.Header.Get(core.HeaderTraceID) != strings.ReplaceAll(id, "-", "") || resp.Header.Get(core.HeaderCacheAge) != "" ||
+	if resp.Header.Get(core.HeaderCache) != "hit" || resp.Header.Get(core.HeaderCacheReason) != "" ||
+		resp.Header.Get(core.HeaderTraceID) != strings.ReplaceAll(id, "-", "") || resp.Header.Get(core.HeaderCacheAge) == "" ||
 		resp.Header.Values(core.HeaderOverheadMS) != nil || resp.Header.Values(core.HeaderCost) != nil {
 		t.Fatalf("headers = %v", resp.Header)
 	}
-	if row := oneRow(t, srv, resp); !row.Stream || row.CacheStatus != core.CacheBypass || row.CacheReason != "stream_replay" || row.CacheHitOf != "" {
+	if row := oneRow(t, srv, resp); !row.Stream || row.CacheStatus != core.CacheHit || row.CacheReason != "" || row.CacheHitOf != "S" {
 		t.Fatalf("row = %+v", row)
 	}
 	if rec.count("cache-fill") != 0 || rec.count("observe") != 1 {

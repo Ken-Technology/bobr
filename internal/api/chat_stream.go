@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"strconv"
 
 	"github.com/Ken-Technology/bobr/internal/adapter/openai"
 	"github.com/Ken-Technology/bobr/internal/core"
@@ -16,8 +17,9 @@ import (
 // chatCompletionsStream answers a streamed chat request with server-sent events: 200 text/event-stream with
 // the X-Bobr-* headers (no X-Bobr-Cost: they go out before the cost is known), one data: event per chunk,
 // the usage chunk when the caller asked for it with stream_options.include_usage, then data: [DONE].
-// A call that fails before its first content answers as a call that is not streamed. A failure after it ends
-// the stream with one error event in OpenAI's error shape and no [DONE].
+// A cache hit is replayed the same way. A call that fails before its first content answers as a call that is
+// not streamed. A failure after it ends the stream with one error event in OpenAI's error shape and no [DONE].
+// X-Bobr-Overhead-Ms follows the last event as a trailer, on success and after an error event.
 func (a *API) chatCompletionsStream(w http.ResponseWriter, r *http.Request, in CallInput) {
 	var opts struct {
 		IncludeUsage bool `json:"include_usage"`
@@ -42,6 +44,7 @@ func (a *API) chatCompletionsStream(w http.ResponseWriter, r *http.Request, in C
 			}
 		}
 		_ = s.write([]byte("[DONE]"))
+		w.Header().Set(core.HeaderOverheadMS, strconv.FormatInt(res.Overhead.Milliseconds(), 10)) // a trailer: Begin declared it
 		return
 	}
 	// The stream has started: the error goes in the stream, and its row is the committed attempt's.
@@ -54,6 +57,7 @@ func (a *API) chatCompletionsStream(w http.ResponseWriter, r *http.Request, in C
 	}
 	b, _ := json.Marshal(e)
 	_ = s.write(b)
+	w.Header().Set(core.HeaderOverheadMS, strconv.FormatInt(res.Overhead.Milliseconds(), 10))
 }
 
 // sseSink writes OpenAI chunks as server-sent events.
@@ -70,15 +74,17 @@ type sseSink struct {
 
 var _ StreamSink = (*sseSink)(nil)
 
-// Begin writes the call headers, 200 and the event-stream headers, and flushes them. X-Bobr-Cost and
-// X-Bobr-Overhead-Ms are left out: neither is known before the stream ends.
+// Begin writes the call headers (the trace, cache and budget headers among them), 200 and the event-stream
+// headers, and flushes them. X-Bobr-Cost and X-Bobr-Overhead-Ms are left out: neither is known before the
+// stream ends. The overhead is declared as a trailer instead.
 func (s *sseSink) Begin(st StreamStart) error {
 	s.began = true
 	setCallHeaders(s.w, &CallResult{CallID: st.CallID, Resolved: st.Resolved, Vendor: st.Vendor, FellBack: st.FellBack,
-		Cache: st.Cache, Trace: st.Trace})
+		Trace: st.Trace, Cache: st.Cache, Budget: st.Budget})
 	h := s.w.Header()
 	h.Del(core.HeaderCost)
 	h.Del(core.HeaderOverheadMS)
+	h.Set("Trailer", core.HeaderOverheadMS)
 	h.Set("Content-Type", "text/event-stream")
 	h.Set("Cache-Control", "no-cache")
 	h.Set("X-Accel-Buffering", "no")
