@@ -22,6 +22,8 @@ type Snapshot struct {
 	Groups       map[string]GroupSpec
 	Operations   map[string]OperationSpec
 	Overrides    []OverrideSpec
+	Experiments  map[string]ExperimentSpec // by name
+	running      map[string]string         // the experiment in force by operation, once IndexRunning built it
 
 	Families       map[string]FamilySpec        // the project's families, by name
 	FamilyVersion  map[string]int64             // each family object's version, for a write that expects it
@@ -208,6 +210,7 @@ type Store interface {
 	// evals: the eval runner's store interface.
 
 	// ab: the experiments' store interface.
+	ABStore
 
 	// catalog: the model catalog's store interface.
 	CatalogStore
