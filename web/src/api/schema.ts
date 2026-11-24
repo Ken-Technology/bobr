@@ -2228,19 +2228,23 @@ export interface paths {
         /**
          * Move a label to a version
          * @description Points the label at `version`, a write of the prompt's
-         *     `prompt_labels` object. The promotion checks run first; a failed
-         *     check answers 409 `check_failed` with every check in `error.checks`,
-         *     unless `force` is set. A protected label of the project settings
-         *     needs `admin` (403 `forbidden` below it). With `dry_run=true`, nothing
-         *     is written. A label that already names `version` answers `no_change`.
+         *     `prompt_labels` object. When the label is protected (the project
+         *     settings' `prompts.protected_labels`, default `production`), the
+         *     promotion checks run first, for every caller; a failed check that is
+         *     not advisory answers 409 `check_failed` with every check in
+         *     `error.checks`, unless `force` is set. `force` needs `admin` (403
+         *     `forbidden` below it). A failed advisory check never refuses: it is
+         *     answered in `warnings`. With `dry_run=true`, nothing is written. A
+         *     label that already names `version` answers `no_change`.
          */
         put: operations["setPromptLabel"];
         post?: never;
         /**
          * Remove a label
          * @description Removes the label from the prompt's `prompt_labels` object. Removing
-         *     the last label deletes that object. A protected label needs `admin`.
-         *     With `dry_run=true`, nothing is written.
+         *     the last label deletes that object. A label that a binding or an
+         *     include uses answers 409 `conflict`. With `dry_run=true`, nothing is
+         *     written.
          */
         delete: operations["deletePromptLabel"];
         options?: never;
