@@ -2601,6 +2601,279 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/v1/budgets": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Every budget and where it stands
+         * @description Needs the `read` role. One row per budget, by name, in its current
+         *     window, without its buckets: `getBudget` pages through those.
+         */
+        get: operations["listBudgets"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/budgets/{name}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description 1-128 characters of a-z, 0-9, ".", "_" and "-", starting with a letter or digit; a prompt or prompt_labels name is 1-256 characters of such segments joined by "/", sent as %2F. The settings object is named "project". */
+                name: components["parameters"]["ObjectName"];
+            };
+            cookie?: never;
+        };
+        /**
+         * One budget and one page of its buckets
+         * @description Needs the `read` role. A budget the project does not have answers
+         *     `not_found`. With `bucket`, `spent` and `buckets` hold only that
+         *     bucket.
+         */
+        get: operations["getBudget"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/budgets/{name}/explain": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description 1-128 characters of a-z, 0-9, ".", "_" and "-", starting with a letter or digit; a prompt or prompt_labels name is 1-256 characters of such segments joined by "/", sent as %2F. The settings object is named "project". */
+                name: components["parameters"]["ObjectName"];
+            };
+            cookie?: never;
+        };
+        /**
+         * How a budget counts, and its counter against the ledger
+         * @description Needs the `read` role. Says in a sentence and in SQL which ledger
+         *     rows the budget counts, and compares its counter in the current
+         *     window with a fresh sum over the ledger. It shows ids and numbers,
+         *     never request text.
+         */
+        get: operations["explainBudget"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/budgets/{name}/recount": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description 1-128 characters of a-z, 0-9, ".", "_" and "-", starting with a letter or digit; a prompt or prompt_labels name is 1-256 characters of such segments joined by "/", sent as %2F. The settings object is named "project". */
+                name: components["parameters"]["ObjectName"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Count a budget's current window again from the ledger
+         * @description Needs the `admin` role. Counts the budget's current window again
+         *     from the ledger under its current definition, and answers when the
+         *     recount has committed; until then the budget's state reads
+         *     `counting`. A recount changes no config, so it has no dry run.
+         */
+        post: operations["recountBudget"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/budget-preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * What a budget would have done over the recent ledger
+         * @description Needs the `read` role. Replays the budget spec in the body over the
+         *     ledger's current and previous windows, and writes nothing. A spec
+         *     that fails validation answers `invalid`.
+         */
+        post: operations["previewBudget"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/budget-check": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * How the budgets would treat one call now
+         * @description Needs the `call` role. Says, for one call of the operation, which
+         *     budgets it would add to, what each has left, and whether a hard
+         *     budget would refuse it or a switch would move it to a cheaper model.
+         *     It holds no money and writes nothing.
+         */
+        get: operations["checkBudgets"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/budget-alerts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The project's budget alerts, newest first
+         * @description Needs the `read` role. An alert holds ids and numbers, never request text.
+         */
+        get: operations["listBudgetAlerts"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/capacity": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The pools' members and what bobr learned of their limits
+         * @description Needs the `read` role. Also lists the billing holds in force.
+         */
+        get: operations["listCapacity"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/capacity/reset": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Forget the limits learned for a vendor
+         * @description Needs the `admin` role. Forgets what bobr learned of the vendor's
+         *     limits, or of one vendor model's, so they are learned again from
+         *     the pool's starting values. Writes a change of kind `capacity`.
+         *     With `dry_run=true`, nothing is written.
+         */
+        post: operations["resetCapacity"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/capacity/release": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Release a billing hold
+         * @description Needs the `admin` role. Ends the billing holds on the vendor, or on
+         *     one of its keys, so calls go to it again. Writes a change of kind
+         *     `hold`. With `dry_run=true`, nothing is written.
+         */
+        post: operations["releaseHold"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/bills": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Import what vendors billed per day
+         * @description Needs the `admin` role. Stores each row of the CSV, replacing the
+         *     bill of the same vendor and day. Writes a change of kind `bills`.
+         *     A row that does not parse answers `invalid` and stores nothing.
+         *     With `dry_run=true`, nothing is written.
+         */
+        put: operations["putBills"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/bills/reconcile": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Vendor bills against the ledger, per vendor and day
+         * @description Needs the `read` role. Compares each day a vendor billed with the
+         *     ledger's trusted rows for that vendor and day, and flags the days
+         *     whose difference is above the tolerance.
+         */
+        get: operations["reconcileBills"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export interface webhooks {
     change: {
@@ -2645,12 +2918,12 @@ export interface components {
          *     secrets, stored picks and tenant keys.
          * @enum {string}
          */
-        Kind: "vendor" | "model" | "prompt" | "prompt_labels" | "group" | "operation" | "override" | "experiment" | "settings" | "key" | "secret" | "family" | "catalog_source" | "pick" | "tenant_key" | "alert";
+        Kind: "vendor" | "model" | "prompt" | "prompt_labels" | "group" | "operation" | "override" | "experiment" | "settings" | "key" | "secret" | "family" | "catalog_source" | "budget" | "capacity" | "hold" | "bills" | "pick" | "tenant_key" | "alert";
         /**
          * @description The kind of a registry object. Keys and secrets are not objects.
          * @enum {string}
          */
-        ObjectKind: "vendor" | "model" | "prompt" | "prompt_labels" | "group" | "operation" | "override" | "experiment" | "settings" | "family" | "catalog_source" | "alert";
+        ObjectKind: "vendor" | "model" | "prompt" | "prompt_labels" | "group" | "operation" | "override" | "experiment" | "settings" | "family" | "budget" | "catalog_source" | "alert";
         /** @enum {string} */
         OperationType: "chat" | "embedding" | "rerank" | "transcription" | "speech" | "image" | "video" | "ocr" | "evaluation" | "external";
         /**
@@ -2701,7 +2974,7 @@ export interface components {
             name: string;
             /** Format: int64 */
             version: number;
-            /** @description The spec for the kind - VendorSpec, ModelSpec, GroupSpec, OperationSpec, OverrideSpec, SettingsSpec, FamilySpec, CatalogSourceSpec or AlertSpec. */
+            /** @description The spec for the kind - VendorSpec, ModelSpec, GroupSpec, OperationSpec, OverrideSpec, SettingsSpec, FamilySpec, CatalogSourceSpec or AlertSpec; BudgetSpec for kind budget. */
             spec: Record<string, never>;
             deleted?: boolean;
             /** Format: date-time */
@@ -2996,6 +3269,7 @@ export interface components {
         };
         Tier: {
             vendors: components["schemas"]["RouteVendor"][];
+            pool?: components["schemas"]["PoolSpec"];
         };
         /** @description One model identity across vendors, with its route. */
         ModelSpec: {
@@ -3069,6 +3343,12 @@ export interface components {
             settings?: components["schemas"]["Settings"];
             /** @description Names are unique and weights add up to more than 0. Empty means one variant named "default" at 100. */
             variants?: components["schemas"]["Variant"][];
+            /**
+             * @description A model the calls run on when a budget is spent with no vendor
+             *     left, where no budget names its own `switch_to`. It must exist.
+             *     Setting, changing or clearing it needs `admin`.
+             */
+            budget_model?: string;
         };
         /** @description Settings for one tenant or entity. Set exactly one of operation and group, and at least one of tenant and entity. */
         OverrideSpec: {
@@ -4018,13 +4298,14 @@ export interface components {
              */
             cache_plan_id?: number;
             /**
-             * @description `rerouted` (a spent budget moved the call off a vendor), `over`
-             *     (every vendor was spent; the call went ahead) or `blocked` (a hard
-             *     budget refused the call); absent for none. When several apply,
-             *     blocked wins over over, which wins over rerouted.
+             * @description `rerouted` (a spent budget moved the call off a vendor), `switched`
+             *     (a spent budget moved the call to a cheaper model), `over` (every
+             *     vendor was spent; the call went ahead) or `blocked` (a hard budget
+             *     refused the call); absent for none. When several apply, blocked
+             *     wins over over, which wins over switched, which wins over rerouted.
              * @enum {string}
              */
-            budget_action?: "rerouted" | "over" | "blocked";
+            budget_action?: "rerouted" | "switched" | "over" | "blocked";
             /** @description The budget behind `budget_action`. */
             budget_name?: string;
             /**
@@ -4137,6 +4418,8 @@ export interface components {
              *     there. Not in `config_hash`.
              */
             no_direct_fallback?: boolean;
+            /** @description Set when a spent budget moved the call to a cheaper model. Not in `config_hash`. */
+            budget_switch?: components["schemas"]["BudgetSwitch"];
             /** @description The privacy requirement the call runs with; absent when it has none. */
             privacy?: components["schemas"]["PrivacyNeed"];
             /** @description The model a pick chose; absent when none did. */
@@ -5563,8 +5846,406 @@ export interface components {
         NoticeList: {
             /** @description Newest first. */
             notices: components["schemas"]["Notice"][];
+        };
+        /**
+         * @description A dimension a budget splits its count by. A bucket name lists its dimensions in this order, such as `tenant=t1,vendor=fake-a`.
+         * @enum {string}
+         */
+        BudgetDim: "group" | "model" | "operation" | "tenant" | "vendor";
+        /**
+         * @description What a budget counts - dollars (`usd`), tokens or calls.
+         * @enum {string}
+         */
+        BudgetMetric: "usd" | "tokens" | "calls";
+        /**
+         * @description How long a count runs before it starts again. `total` is one fixed period from `starts_at`.
+         * @enum {string}
+         */
+        BudgetWindow: "day" | "week" | "month" | "total";
+        /**
+         * @description `enforce` acts on calls; `observe` only counts and alerts.
+         * @enum {string}
+         */
+        BudgetMode: "enforce" | "observe";
+        /**
+         * @description What a budget does when its state cannot be read. Empty means open for a soft budget, closed for a hard one.
+         * @enum {string}
+         */
+        BudgetFail: "" | "open" | "closed";
+        /**
+         * @description The state of a bucket, or of a budget (its worst bucket): `ok` below
+         *     the first `alert_at`; `alert` at or above one, below the limit;
+         *     `exhausted` when spent equals the limit, or is above it for a hard
+         *     budget; `over` when a soft budget spent past its limit; `counting`
+         *     while the budget's recount has not finished.
+         * @enum {string}
+         */
+        BudgetLevel: "ok" | "alert" | "exhausted" | "over" | "counting";
+        /**
+         * @description Why an alert fired. `switched`: a spent bucket's first call ran on
+         *     the cheaper model. `vendor_billing`: a vendor key ran out of money.
+         *     `unbucketed`: a value fell in no bucket, being too long, odd, or past
+         *     the most buckets a budget keeps.
+         * @enum {string}
+         */
+        BudgetAlertKind: "threshold" | "exhausted" | "over" | "blocked" | "switched" | "forecast" | "vendor_billing" | "unbucketed";
+        /** @description Selects ledger rows. Values in a field are OR, fields are AND. An empty field selects all. */
+        BudgetScope: {
+            vendor?: string[];
+            model?: string[];
+            group?: string[];
+            operation?: string[];
+            /** @description Each at most 128 printable characters, with no comma. */
+            tenant?: string[];
+            /** @description Who paid the call, the values of the call row's `payer`. */
+            payer?: ("operator" | "tenant")[];
+        };
+        /**
+         * @description A budget object: a cap on what one slice of traffic spends, per
+         *     bucket and per window. The vendors, models, groups and operations it
+         *     names, and its `switch_to`, must exist (`invalid`), so one a budget
+         *     names cannot be deleted (`conflict`). A project holds at most 1,000
+         *     budgets. Writing a budget needs `admin`.
+         */
+        BudgetSpec: {
+            match?: components["schemas"]["BudgetScope"];
+            exclude?: components["schemas"]["BudgetScope"];
+            /** @description At most 2 dimensions, none twice. Each value of them counts in its own bucket. */
+            split_by?: components["schemas"]["BudgetDim"][];
+            metric?: components["schemas"]["BudgetMetric"];
+            /** @description Per bucket, in the metric's unit. Above 0. */
+            limit: number;
+            /**
+             * @description A bucket's own limit, keyed by the bare value of the one
+             *     `split_by` dimension, such as `{"t-big": 2000}` for a budget split
+             *     by tenant (not `tenant=t-big`). At most 1,000 keys, each 1 to 128
+             *     printable characters with no comma; each limit above 0.
+             */
+            bucket_limits?: {
+                [key: string]: number;
+            };
+            window?: components["schemas"]["BudgetWindow"];
+            /** @description The IANA time zone the window starts in. Default UTC. */
+            timezone?: string;
+            /**
+             * Format: date-time
+             * @description Required with window `total`, and allowed only there.
+             */
+            starts_at?: string;
+            /** @description The shares of the limit that alert, each above 0 and at most 1, sorted, none twice. Empty means [0.8]. */
+            alert_at?: number[];
+            /** @description The channels alerts go to. */
+            notify?: string[];
+            /** @description A hard budget refuses a call that would spend past its limit. A soft one never blocks. */
+            hard?: boolean;
+            mode?: components["schemas"]["BudgetMode"];
+            fail?: components["schemas"]["BudgetFail"];
+            /**
+             * @description A model: when the budget is spent with no vendor left, calls run
+             *     on it instead. Not allowed in observe mode, nor on a budget that
+             *     names a vendor or a payer in `match` or `exclude`, or splits by
+             *     vendor.
+             */
+            switch_to?: string;
+            note?: string;
+        };
+        /** @description The resolver moved the call to a cheaper model because the budgets named were spent with no vendor left. */
+        BudgetSwitch: {
+            /** @description The model the call left. */
+            from: string;
+            /** @description The model it runs on. */
+            to: string;
+            /** @description Sorted. */
+            budgets: string[];
+        };
+        /** @description One bucket of a budget in its current window. */
+        BudgetBucket: {
+            bucket: string;
+            spent: number;
+            limit: number;
+            /** @description spent / limit. */
+            used: number;
+            /** @description limit - spent, at least 0. */
+            remaining: number;
+            state: components["schemas"]["BudgetLevel"];
+            forecast?: components["schemas"]["BudgetForecast"];
+        };
+        /** @description One budget in its current window. The list leaves out `buckets`. */
+        BudgetStatus: {
+            name: string;
+            spec: components["schemas"]["BudgetSpec"];
+            /** @description The hash of what the budget counts; it changes when that changes. */
+            def_hash: string;
+            state: components["schemas"]["BudgetLevel"];
+            /** Format: date-time */
+            window_start: string;
+            /**
+             * Format: date-time
+             * @description Absent for window `total`.
+             */
+            resets_at?: string;
+            /** @description The sum of the buckets, or the one bucket asked for. */
+            spent: number;
+            limit: number;
+            used: number;
+            /** @description How many buckets are in each state, by BudgetLevel. */
+            bucket_counts: {
+                [key: string]: number;
+            };
+            buckets?: components["schemas"]["BudgetBucket"][];
+            /** @description Absent on the last page. */
+            next_cursor?: string;
+            forecast?: components["schemas"]["BudgetForecast"];
+            bounds?: components["schemas"]["BudgetBounds"];
+            /** @description What rows apps posted to `POST /v1/ledger/calls` spent in the budget's scope and window. They never count. */
+            untrusted_spent?: number;
+        };
+        /** @description How far a hard budget may miss its limit, either way. */
+        BudgetBounds: {
+            /** @description Tries in flight across live leases. */
+            in_flight: number;
+            /** @description in_flight x (p99 - p95) of the last 200 counted tries in scope. */
+            overshoot_estimate: number;
+            /** @description The largest sum of unused live leases on one bucket. */
+            early_refusal_max: number;
+        };
+        /** @description When a bucket runs out at its recent rate. */
+        BudgetForecast: {
+            bucket: string;
+            spent: number;
+            remaining: number;
+            rate_per_day: number;
+            /**
+             * Format: date-time
+             * @description The start of the period the rate is measured over.
+             */
+            since: string;
+            /**
+             * Format: date-time
+             * @description Absent when the rate is 0.
+             */
+            runs_out_at?: string;
+            /** @description It runs out before the window ends; for window `total`, within 7 days. */
+            runs_out_in_window: boolean;
+        };
+        /** @description Which ledger rows a budget counts, and its counter against a fresh sum of them. */
+        BudgetExplain: {
+            name: string;
+            sentence: string;
+            sql: string;
+            /** Format: date-time */
+            window_start: string;
+            counter: number;
+            ledger: number;
+            /** @description counter - ledger. */
+            drift: number;
+        };
+        BudgetPreview: {
+            /** @description The current window first, then the previous one. */
+            windows: components["schemas"]["BudgetPreviewWindow"][];
+        };
+        BudgetPreviewWindow: {
+            /** Format: date-time */
+            start: string;
+            /** Format: date-time */
+            end?: string;
+            buckets: components["schemas"]["BudgetPreviewBucket"][];
+        };
+        BudgetPreviewBucket: {
+            bucket: string;
+            spent: number;
+            limit: number;
+            /** @description Each alert_at reached, with when. */
+            crossed: components["schemas"]["BudgetCrossing"][];
+            /** @description The burn - the bucket's cumulative spend at the end of each day that had spend, oldest first. */
+            days: components["schemas"]["BudgetBurnDay"][];
+            /** Format: date-time */
+            exhausted_at?: string;
+            /** @description Calls after the limit - a hard budget blocks them, a soft one reroutes them or marks them over, a switch moves them to its model. */
+            calls_after_limit: number;
+        };
+        /** @description A preview bucket's spend from the window's start to the end of one day. */
+        BudgetBurnDay: {
+            /**
+             * Format: date
+             * @description YYYY-MM-DD in the budget's timezone.
+             */
+            day: string;
+            /** @description Cumulative since the window started. */
+            spent: number;
+        };
+        BudgetCrossing: {
+            fraction: number;
+            /** Format: date-time */
+            at: string;
+        };
+        /** @description How the budgets would treat one call of an operation now. */
+        BudgetCheck: {
+            operation: string;
+            tenant?: string;
+            /** @description False when a hard bucket the call would add to has nothing left and no switch applies. */
+            would_admit: boolean;
+            /** @description The model the call would run on, when a switch applies. */
+            switch_to?: string;
+            budgets: components["schemas"]["BudgetCheckRow"][];
+        };
+        BudgetCheckRow: {
+            budget: string;
+            bucket: string;
+            metric: components["schemas"]["BudgetMetric"];
+            spent: number;
+            limit: number;
+            remaining: number;
+            hard: boolean;
+            mode: components["schemas"]["BudgetMode"];
+            would_admit: boolean;
+            /** Format: date-time */
+            resets_at?: string;
+        };
+        /**
+         * @description One alert, sent once per crossing to the budget's channels. A
+         *     `vendor_billing` alert has empty `budget` and `def_hash`, the bucket
+         *     `vendor=<vendor>,key_id=<key id>`, and the start of its UTC hour as
+         *     `window_start`. It holds ids and numbers, never request text.
+         */
+        BudgetAlert: {
+            /** Format: int64 */
+            id: number;
+            project: string;
+            budget: string;
+            def_hash: string;
+            bucket: string;
+            /** Format: date-time */
+            window_start: string;
+            kind: components["schemas"]["BudgetAlertKind"];
+            /** @description The alert_at value for `threshold`, else 0. */
+            fraction: number;
+            spent: number;
+            limit: number;
+            metric?: components["schemas"]["BudgetMetric"];
+            mode?: components["schemas"]["BudgetMode"];
+            /**
+             * Format: date-time
+             * @description On a `forecast` alert.
+             */
+            runs_out_at?: string;
+            /** @description On a `vendor_billing` alert. */
+            vendor?: string;
+            /** @description On a `vendor_billing` alert. */
+            key_id?: string;
+            /** @description On a `switched` alert, the model the calls run on. */
+            model?: string;
+            /** Format: date-time */
+            fired_at: string;
+            /** Format: date-time */
+            delivered_at?: string;
+            delivery_error?: string;
+        };
+        /** @description Makes a tier a pool - its entries share the load by the concurrency limits bobr learns. */
+        PoolSpec: {
+            /** @description A new member's limit before anything is learned. */
+            initial?: number;
+            /** @description Not above `initial` when both are above 0. */
+            min?: number;
+            /** @description How long a call may wait for a free member. */
+            queue_ms?: number;
+        };
+        /** @description One member of a pool, and what bobr knows of its limits. */
+        CapacityMember: {
+            model: string;
+            vendor: string;
+            vendor_model: string;
+            concurrency: number;
+            ceiling: number;
+            in_flight: number;
+            rpm: number;
+            /** Format: int64 */
+            tpm: number;
+            /** @description vendor_header, learned or config. */
+            limits_source: string;
+            /** Format: date-time */
+            last_rate_limit_at?: string;
+            share_last_hour: number;
+            rate_limits_last_hour: number;
+            /** Format: date-time */
+            saved_at?: string;
+        };
+        CapacityList: {
+            members: components["schemas"]["CapacityMember"][];
+            holds: components["schemas"]["VendorHold"][];
+        };
+        CapacityReset: {
+            vendor: string;
+            /** @description Only this vendor model. Absent means every one of the vendor. */
+            vendor_model?: string;
+        };
+        /** @description A billing hold - a vendor key that ran out of money is skipped until `held_until`. */
+        VendorHold: {
+            project: string;
+            vendor: string;
+            key_id: string;
+            reason: string;
+            /** Format: date-time */
+            held_until: string;
+            /** Format: date-time */
+            set_at: string;
+        };
+        HoldRelease: {
+            vendor: string;
+            /** @description Only this key. Absent means every hold on the vendor. */
+            key_id?: string;
+        };
+        BillsImport: {
+            /** @description The header `vendor,day,amount_usd`, then one row per line, the day as YYYY-MM-DD. */
+            csv: string;
+        };
+        BillReconcileRow: {
+            vendor: string;
+            /** Format: date */
+            day: string;
+            ledger_trusted_usd: number;
+            ledger_usd: number;
+            /** @description Absent when the vendor's bill for the day was not imported. */
+            billed_usd?: number;
+            /** @description billed - trusted. */
+            diff: number;
+            /** @description diff / trusted, 0 when trusted is 0. */
+            diff_pct: number;
+            /** @description The absolute diff_pct is above the tolerance. */
+            flag: boolean;
+        };
+        BudgetList: {
+            /** @description By name. */
+            budgets: components["schemas"]["BudgetStatus"][];
+        };
+        BudgetRecountResult: {
+            name: string;
+            /** @description The definition being counted. */
+            def_hash: string;
+        };
+        BudgetAlertList: {
+            /** @description Newest first. */
+            alerts: components["schemas"]["BudgetAlert"][];
+            /**
+             * Format: int64
+             * @description The `before` of the next page; 0 on the last page.
+             */
+            next_before: number;
+        };
+        /** @description The change a capacity reset or a hold release wrote, or with `dry_run=true` would write, with `id` 0. */
+        BudgetWriteResult: {
+            change: components["schemas"]["Change"];
+        };
+        BillsImportResult: {
+            /** @description The bills stored, or with `dry_run=true` that would be. */
+            imported: number;
+            change: components["schemas"]["Change"];
+        };
+        BillReconcileList: {
+            /** @description By vendor, then by day. */
+            rows: components["schemas"]["BillReconcileRow"][];
             /** @description Empty on the last page. */
-            next_cursor: string;
+            next_cursor?: string;
         };
         PromptList: {
             prompts: components["schemas"]["PromptSummary"][];
@@ -7440,8 +8121,8 @@ export interface operations {
     getSpend: {
         parameters: {
             query?: {
-                /** @description The dimension each row sums. For `day`, the key is the UTC date as YYYY-MM-DD. For `tier`, the key is the tier number, 0 for the first tier. For `run` and `experiment`, rows without one sum under an empty key. */
-                by?: "group" | "operation" | "model" | "vendor" | "tier" | "status" | "day" | "run" | "lane" | "experiment" | "source" | "payer" | "tenant";
+                /** @description The dimension each row sums. For `day`, the key is the UTC date as YYYY-MM-DD. For `tier`, the key is the tier number, 0 for the first tier. For `run` and `experiment`, rows without one sum under an empty key. The server answers `variant` with `invalid` until the budgets workstream builds it (its task 16). */
+                by?: "group" | "operation" | "model" | "vendor" | "tier" | "status" | "day" | "run" | "lane" | "experiment" | "source" | "variant" | "payer" | "tenant";
                 /** @description Split every row by UTC day and set its `day`. Not allowed with `by=day` (`invalid`). */
                 interval?: "day";
                 /** @description Only rows that started at or after this time. */
@@ -11165,6 +11846,386 @@ export interface operations {
                     "application/json": components["schemas"]["Skill"];
                 };
             };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    listBudgets: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The project's budgets. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BudgetList"];
+                };
+            };
+            400: components["responses"]["Invalid"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    getBudget: {
+        parameters: {
+            query?: {
+                /** @description One bucket only, such as `tenant=t1`. */
+                bucket?: string;
+                /** @description Opaque, the `next_cursor` of the previous page. */
+                cursor?: string;
+                /** @description Buckets per page. Default 100, max 1000. */
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                /** @description 1-128 characters of a-z, 0-9, ".", "_" and "-", starting with a letter or digit; a prompt or prompt_labels name is 1-256 characters of such segments joined by "/", sent as %2F. The settings object is named "project". */
+                name: components["parameters"]["ObjectName"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The budget, with one page of its buckets. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BudgetStatus"];
+                };
+            };
+            400: components["responses"]["Invalid"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    explainBudget: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description 1-128 characters of a-z, 0-9, ".", "_" and "-", starting with a letter or digit; a prompt or prompt_labels name is 1-256 characters of such segments joined by "/", sent as %2F. The settings object is named "project". */
+                name: components["parameters"]["ObjectName"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The explanation. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BudgetExplain"];
+                };
+            };
+            400: components["responses"]["Invalid"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    recountBudget: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Why this write is made. Stored on the change. At most 1,000 bytes of valid UTF-8, with no control characters. */
+                "X-Bobr-Reason": components["parameters"]["Reason"];
+                /** @description The issue or person an agent acts for. Stored on the change. At most 1,000 bytes of valid UTF-8, with no control characters. */
+                "X-Bobr-On-Behalf-Of"?: components["parameters"]["OnBehalfOf"];
+            };
+            path: {
+                /** @description 1-128 characters of a-z, 0-9, ".", "_" and "-", starting with a letter or digit; a prompt or prompt_labels name is 1-256 characters of such segments joined by "/", sent as %2F. The settings object is named "project". */
+                name: components["parameters"]["ObjectName"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The budget and the definition being counted. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BudgetRecountResult"];
+                };
+            };
+            400: components["responses"]["Invalid"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    previewBudget: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BudgetSpec"];
+            };
+        };
+        responses: {
+            /** @description The preview, the current window first. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BudgetPreview"];
+                };
+            };
+            400: components["responses"]["Invalid"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    checkBudgets: {
+        parameters: {
+            query: {
+                operation: string;
+                tenant?: string;
+                entity?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The budgets the call would add to. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BudgetCheck"];
+                };
+            };
+            400: components["responses"]["Invalid"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    listBudgetAlerts: {
+        parameters: {
+            query?: {
+                /** @description Only this budget's alerts. */
+                budget?: string;
+                /** @description Only alerts of this kind. */
+                kind?: components["schemas"]["BudgetAlertKind"];
+                /** @description Only alerts with an id below this one, the `next_before` of the previous page. */
+                before?: number;
+                /** @description Alerts per page. Default 100, max 1000. */
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description One page of alerts, newest first. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BudgetAlertList"];
+                };
+            };
+            400: components["responses"]["Invalid"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    listCapacity: {
+        parameters: {
+            query?: {
+                /** @description Only the members of this model's pools. */
+                model?: string;
+                /** @description Only this vendor's members. */
+                vendor?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The members and the holds. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CapacityList"];
+                };
+            };
+            400: components["responses"]["Invalid"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    resetCapacity: {
+        parameters: {
+            query?: {
+                /** @description Validate and answer what would happen, without writing. */
+                dry_run?: components["parameters"]["DryRun"];
+            };
+            header: {
+                /** @description Why this write is made. Stored on the change. At most 1,000 bytes of valid UTF-8, with no control characters. */
+                "X-Bobr-Reason": components["parameters"]["Reason"];
+                /** @description The issue or person an agent acts for. Stored on the change. At most 1,000 bytes of valid UTF-8, with no control characters. */
+                "X-Bobr-On-Behalf-Of"?: components["parameters"]["OnBehalfOf"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CapacityReset"];
+            };
+        };
+        responses: {
+            /** @description The change, with `id` 0 on a dry run. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BudgetWriteResult"];
+                };
+            };
+            400: components["responses"]["Invalid"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    releaseHold: {
+        parameters: {
+            query?: {
+                /** @description Validate and answer what would happen, without writing. */
+                dry_run?: components["parameters"]["DryRun"];
+            };
+            header: {
+                /** @description Why this write is made. Stored on the change. At most 1,000 bytes of valid UTF-8, with no control characters. */
+                "X-Bobr-Reason": components["parameters"]["Reason"];
+                /** @description The issue or person an agent acts for. Stored on the change. At most 1,000 bytes of valid UTF-8, with no control characters. */
+                "X-Bobr-On-Behalf-Of"?: components["parameters"]["OnBehalfOf"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["HoldRelease"];
+            };
+        };
+        responses: {
+            /** @description The change, with `id` 0 on a dry run. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BudgetWriteResult"];
+                };
+            };
+            400: components["responses"]["Invalid"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    putBills: {
+        parameters: {
+            query?: {
+                /** @description Validate and answer what would happen, without writing. */
+                dry_run?: components["parameters"]["DryRun"];
+            };
+            header: {
+                /** @description Why this write is made. Stored on the change. At most 1,000 bytes of valid UTF-8, with no control characters. */
+                "X-Bobr-Reason": components["parameters"]["Reason"];
+                /** @description The issue or person an agent acts for. Stored on the change. At most 1,000 bytes of valid UTF-8, with no control characters. */
+                "X-Bobr-On-Behalf-Of"?: components["parameters"]["OnBehalfOf"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BillsImport"];
+            };
+        };
+        responses: {
+            /** @description How many bills were stored, and the change. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BillsImportResult"];
+                };
+            };
+            400: components["responses"]["Invalid"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    reconcileBills: {
+        parameters: {
+            query?: {
+                /** @description Only days on or after this one, YYYY-MM-DD. */
+                since?: string;
+                /** @description Only days before this one, YYYY-MM-DD. */
+                until?: string;
+                /** @description Only this vendor. */
+                vendor?: string;
+                /** @description The share of the trusted ledger cost a day's difference may reach before it is flagged. Default 0.05. */
+                tolerance?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description One row per vendor and day. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BillReconcileList"];
+                };
+            };
+            400: components["responses"]["Invalid"];
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];

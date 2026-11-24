@@ -253,6 +253,9 @@ func TestDecodeSpecTypes(t *testing.T) {
 		KindPrompt:       {`{"type":"text","text":"Hi {{name}}"}`, &PromptSpec{Type: "text", Text: "Hi {{name}}"}},
 		KindPromptLabels: {`{"labels":{"production":1}}`, &PromptLabelsSpec{Labels: map[string]int64{"production": 1}}},
 
+		// budgets: budget
+		KindBudget: {`{"match":{"group":["g1"]},"limit":5}`, &BudgetSpec{Match: BudgetScope{Group: []string{"g1"}}, Limit: 5}},
+
 		// observability: alert
 		KindAlert: {`{"measure":"calls","window":"1h","condition":{"op":"<","value":1}}`,
 			&AlertSpec{Measure: "calls", Window: "1h", Condition: Condition{Op: "<", Value: 1}}},
