@@ -1,0 +1,19 @@
+{
+  "name": "@bobr/sdk",
+  "version": "0.0.0",
+  "private": true,
+  "description": "TypeScript client for bobr, the self-hosted control plane for AI calls",
+  "license": "Apache-2.0",
+  "type": "module",
+  "engines": { "node": ">=22" },
+  "exports": { ".": { "types": "./dist/src/index.d.ts", "default": "./dist/src/index.js" } },
+  "files": ["dist/src"],
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "test": "node --test dist/test/unit.test.js"
+  },
+  "devDependencies": {
+    "@types/node": "26.6.6",
+    "typescript": "7.0.2"
+  }
+}

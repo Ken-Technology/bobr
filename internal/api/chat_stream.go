@@ -70,12 +70,15 @@ type sseSink struct {
 
 var _ StreamSink = (*sseSink)(nil)
 
-// Begin writes the call headers, 200 and the event-stream headers, and flushes them.
+// Begin writes the call headers, 200 and the event-stream headers, and flushes them. X-Bobr-Cost and
+// X-Bobr-Overhead-Ms are left out: neither is known before the stream ends.
 func (s *sseSink) Begin(st StreamStart) error {
 	s.began = true
-	setCallHeaders(s.w, &CallResult{CallID: st.CallID, Resolved: st.Resolved, Vendor: st.Vendor, FellBack: st.FellBack})
+	setCallHeaders(s.w, &CallResult{CallID: st.CallID, Resolved: st.Resolved, Vendor: st.Vendor, FellBack: st.FellBack,
+		Cache: st.Cache, Trace: st.Trace})
 	h := s.w.Header()
 	h.Del(core.HeaderCost)
+	h.Del(core.HeaderOverheadMS)
 	h.Set("Content-Type", "text/event-stream")
 	h.Set("Cache-Control", "no-cache")
 	h.Set("X-Accel-Buffering", "no")

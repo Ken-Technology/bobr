@@ -1,0 +1,555 @@
+// Copyright 2026 The bobr Authors
+// SPDX-License-Identifier: Apache-2.0
+
+using System.Net;
+using System.Runtime.CompilerServices;
+using System.Text;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+
+namespace Bobr;
+
+/// <summary>
+/// A thin client for one bobr gateway: call, stream, resolve, report and flush. When the gateway is down, a call
+/// goes straight to the operation's first vendor with the last resolved config and the app's own key for it,
+/// and its ledger row is posted once the gateway answers again. The client never retries.
+/// </summary>
+public sealed partial class BobrClient : IDisposable
+{
+    const int QueueMax = 1000;
+    const int PostBatch = 100;
+
+    readonly string _url;
+    readonly string _key;
+    readonly IReadOnlyDictionary<string, string> _vendorKeys;
+    readonly TimeSpan _timeout;
+    readonly TimeSpan _ttl;
+    readonly string? _configPath;
+    readonly HttpClient _http;
+    readonly bool _ownsHttp;
+
+    readonly Lock _lock = new(); // guards _cache and _queue
+    readonly Dictionary<string, Cached> _cache = [];
+    readonly List<JsonObject> _queue = [];
+    readonly SemaphoreSlim _posting = new(1, 1); // one post of the queue at a time
+    readonly SemaphoreSlim _writing = new(1, 1); // one write of the config file at a time
+
+    sealed record Cached(Resolved Resolved, DateTimeOffset At);
+
+    /// <param name="options">The connection (R1); null takes every default.</param>
+    /// <param name="http">When given, the client uses it as is and never disposes it. Give it
+    /// Timeout = InfiniteTimeSpan: the client applies its own timeout. When null, the client makes and owns one.</param>
+    public BobrClient(BobrOptions? options = null, HttpClient? http = null)
+    {
+        options ??= new BobrOptions();
+        var url = !string.IsNullOrEmpty(options.Url) ? options.Url : Environment.GetEnvironmentVariable("BOBR_URL");
+        _url = (string.IsNullOrEmpty(url) ? "http://localhost:8080" : url).TrimEnd('/');
+        _key = (!string.IsNullOrEmpty(options.Key) ? options.Key : Environment.GetEnvironmentVariable("BOBR_KEY")) ?? "";
+        _vendorKeys = options.VendorKeys ?? new Dictionary<string, string>();
+        _timeout = options.Timeout;
+        _ttl = options.ResolveTtl;
+        _configPath = string.IsNullOrEmpty(options.ConfigPath) ? null : options.ConfigPath;
+        _ownsHttp = http is null;
+        _http = http ?? new HttpClient { Timeout = Timeout.InfiniteTimeSpan };
+        LoadConfigFile();
+    }
+
+    /// <summary>Calls the operation through the gateway, or its first vendor directly when the gateway is down.</summary>
+    /// <exception cref="BobrException">bobr, the vendor or the client refused or failed the call.</exception>
+    public async Task<CallResult> CallAsync(CallRequest request, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        var (response, failure) = await SendAsync(GatewayCall(request, stream: false), cancellationToken);
+        if (Down(response, failure) is { } down)
+        {
+            response?.Dispose();
+            return await DirectAsync(request, down, cancellationToken);
+        }
+        CallResult result;
+        using (response)
+        {
+            if (response!.StatusCode != HttpStatusCode.OK)
+            {
+                throw await OpenAi.ErrorFrom(response, cancellationToken);
+            }
+            result = await ReadJsonAsync(response, root => OpenAi.ReadResult(root, response.Headers, "gateway"), cancellationToken);
+        }
+        await AfterSuccessAsync(request, cancellationToken);
+        return result;
+    }
+
+    /// <summary>
+    /// Streams the operation through the gateway: text events as they arrive, then one event with the result.
+    /// When the gateway is down, the direct call is not streamed: its whole text is one event.
+    /// </summary>
+    public async IAsyncEnumerable<StreamEvent> StreamAsync(CallRequest request, [EnumeratorCancellation] CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        var (response, direct) = await OpenStreamAsync(request, cancellationToken);
+        if (direct is not null)
+        {
+            if (direct.Text.Length > 0)
+            {
+                yield return new StreamEvent(direct.Text, null);
+            }
+            yield return new StreamEvent(null, direct);
+            yield break;
+        }
+        CallResult result;
+        using (response)
+        {
+            var callId = OpenAi.Header(response!.Headers, OpenAi.CallIdHeader);
+            var text = new StringBuilder();
+            var (finish, usage) = ("", Usage.Zero);
+            await using var body = await response.Content.ReadAsStreamAsync(cancellationToken);
+            await foreach (var chunk in OpenAi.ReadSse(body, callId, cancellationToken))
+            {
+                if (OpenAi.Get(chunk, "error") is { ValueKind: JsonValueKind.Object } error)
+                {
+                    var code = OpenAi.Str(OpenAi.Get(error, "code"));
+                    throw new BobrException(code.Length > 0 ? code : "stream_error", OpenAi.Str(OpenAi.Get(error, "message")), 200, callId: callId);
+                }
+                var choice = OpenAi.First(OpenAi.Get(chunk, "choices"));
+                if (OpenAi.Str(OpenAi.Get(OpenAi.Get(choice, "delta"), "content")) is { Length: > 0 } piece)
+                {
+                    text.Append(piece);
+                    yield return new StreamEvent(piece, null);
+                }
+                if (OpenAi.Str(OpenAi.Get(choice, "finish_reason")) is { Length: > 0 } reason)
+                {
+                    finish = reason;
+                }
+                if (OpenAi.Get(chunk, "usage") is { ValueKind: JsonValueKind.Object } u)
+                {
+                    usage = OpenAi.ReadUsage(u);
+                }
+            }
+            result = OpenAi.FromHeaders(response.Headers, "gateway") with { Text = text.ToString(), FinishReason = finish, Usage = usage, CostUsd = null };
+        }
+        await AfterSuccessAsync(request, cancellationToken);
+        yield return new StreamEvent(null, result);
+    }
+
+    // OpenStreamAsync sends the stream request and returns the open event stream, or the direct call's result
+    // when the gateway is down. Any other answer is an error (R3).
+    async Task<(HttpResponseMessage? Response, CallResult? Direct)> OpenStreamAsync(CallRequest request, CancellationToken cancellationToken)
+    {
+        var (response, failure) = await SendAsync(GatewayCall(request, stream: true), cancellationToken);
+        if (Down(response, failure) is { } down)
+        {
+            response?.Dispose();
+            return (null, await DirectAsync(request, down, cancellationToken));
+        }
+        if (response!.StatusCode == HttpStatusCode.OK &&
+            response.Content.Headers.ContentType?.MediaType?.StartsWith("text/event-stream", StringComparison.OrdinalIgnoreCase) == true)
+        {
+            return (response, null);
+        }
+        using (response)
+        {
+            throw await OpenAi.ErrorFrom(response, cancellationToken);
+        }
+    }
+
+    /// <summary>Resolves the config a call would run with, and keeps it for the fallback (R7).</summary>
+    public async Task<Resolved> ResolveAsync(ResolveQuery query, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(query);
+        var resolved = await ResolveAndCacheAsync(query, cancellationToken);
+        await PostQuietlyAsync(cancellationToken);
+        return resolved;
+    }
+
+    async Task<Resolved> ResolveAndCacheAsync(ResolveQuery query, CancellationToken cancellationToken)
+    {
+        var path = new StringBuilder("/admin/v1/resolve?operation=").Append(Uri.EscapeDataString(query.Operation)).Append("&type=chat");
+        foreach (var (name, value) in new[] { ("model", query.Model), ("tenant", query.Tenant), ("entity", query.Entity), ("unit", query.Unit) })
+        {
+            if (!string.IsNullOrEmpty(value))
+            {
+                path.Append('&').Append(name).Append('=').Append(Uri.EscapeDataString(value));
+            }
+        }
+        var (response, failure) = await SendAsync(ToBobr(HttpMethod.Get, path.ToString(), null), cancellationToken);
+        if (response is null)
+        {
+            throw Unreachable(failure);
+        }
+        Resolved resolved;
+        using (response)
+        {
+            if (response.StatusCode != HttpStatusCode.OK)
+            {
+                throw await OpenAi.ErrorFrom(response, cancellationToken);
+            }
+            resolved = await ReadJsonAsync(response, Resolved.Parse, cancellationToken);
+        }
+        lock (_lock)
+        {
+            _cache[CacheKey(query.Operation, query.Tenant, query.Entity)] = new Cached(resolved, DateTimeOffset.UtcNow);
+        }
+        await SaveConfigFileAsync();
+        return resolved;
+    }
+
+    /// <summary>
+    /// Posts ledger rows made elsewhere (R11). A row with no id gets a new UUIDv7, and its id as call_id and
+    /// external_id when it has none, so sending a row twice stores it once. The rows are changed in place.
+    /// </summary>
+    public async Task<ReportResult> ReportAsync(IReadOnlyList<JsonObject> rows, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(rows);
+        foreach (var row in rows)
+        {
+            if (StringOf(row["id"]) == "")
+            {
+                row["id"] = Guid.CreateVersion7().ToString();
+            }
+            foreach (var name in new[] { "call_id", "external_id" })
+            {
+                if (StringOf(row[name]) == "")
+                {
+                    row[name] = StringOf(row["id"]);
+                }
+            }
+        }
+        var (response, failure) = await SendAsync(ToBobr(HttpMethod.Post, "/v1/ledger/calls", CallsBody(rows)), cancellationToken);
+        if (response is null)
+        {
+            throw Unreachable(failure);
+        }
+        using (response)
+        {
+            if (response.StatusCode != HttpStatusCode.OK)
+            {
+                throw await OpenAi.ErrorFrom(response, cancellationToken);
+            }
+            return await ReadJsonAsync(response, root => new ReportResult(
+                (int)OpenAi.Num(OpenAi.Get(root, "inserted")), (int)OpenAi.Num(OpenAi.Get(root, "skipped"))), cancellationToken);
+        }
+    }
+
+    /// <summary>Posts the queued rows of direct calls, and returns how many are still queued.</summary>
+    public async Task<int> FlushAsync(CancellationToken cancellationToken = default)
+    {
+        await _posting.WaitAsync(cancellationToken);
+        try
+        {
+            await PostQueueAsync(cancellationToken);
+        }
+        finally
+        {
+            _posting.Release();
+        }
+        lock (_lock)
+        {
+            return _queue.Count;
+        }
+    }
+
+    public void Dispose()
+    {
+        if (_ownsHttp)
+        {
+            _http.Dispose();
+        }
+    }
+
+    // SendAsync sends one request, once (R13), and disposes it. The timeout bounds the wait for the response
+    // headers only (R6). It returns the response, or null and why when there was no HTTP answer.
+    async Task<(HttpResponseMessage? Response, string Failure)> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+    {
+        using (request)
+        {
+            // A fresh connection per request: HttpClient resends a request whose reused connection closed
+            // before an answer, and a call sent twice would be billed twice.
+            request.Headers.ConnectionClose = true;
+            using var timer = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            timer.CancelAfter(_timeout);
+            try
+            {
+                var response = await _http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, timer.Token);
+                timer.CancelAfter(Timeout.InfiniteTimeSpan);
+                return (response, "");
+            }
+            catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+            {
+                throw new BobrException("timeout", $"no answer from {request.RequestUri?.GetLeftPart(UriPartial.Authority)} within {_timeout.TotalSeconds:0.###} s", 0);
+            }
+            catch (HttpRequestException e)
+            {
+                return (null, e.Message);
+            }
+        }
+    }
+
+    // Down is R5: why the gateway counts as down, or null when it answered. It is down when there was no HTTP
+    // answer, or a 502, 503 or 504 without X-Bobr-Call-Id: a proxy answered, or bobr could not check the key.
+    static string? Down(HttpResponseMessage? response, string failure) => response switch
+    {
+        null => failure,
+        { StatusCode: HttpStatusCode.BadGateway or HttpStatusCode.ServiceUnavailable or HttpStatusCode.GatewayTimeout } r
+            when OpenAi.Header(r.Headers, OpenAi.CallIdHeader) == "" => $"it answered {(int)r.StatusCode} without {OpenAi.CallIdHeader}",
+        _ => null,
+    };
+
+    BobrException Unreachable(string failure) => new("gateway_unreachable", $"no answer from bobr at {_url}: {failure}", 0);
+
+    // GatewayCall is R2's request, or R3's when stream is set.
+    HttpRequestMessage GatewayCall(CallRequest request, bool stream)
+    {
+        var body = OpenAi.ChatBody(request, null, request.Model, "max_tokens");
+        if (stream)
+        {
+            body["stream"] = true;
+            body["stream_options"] = new JsonObject { ["include_usage"] = true };
+        }
+        var message = ToBobr(HttpMethod.Post, "/v1/chat/completions", body.ToJsonString());
+        if (stream)
+        {
+            message.Headers.Accept.Clear();
+            message.Headers.Accept.ParseAdd("text/event-stream");
+        }
+        var headers = new[]
+        {
+            ("X-Bobr-Operation", request.Operation), ("X-Bobr-Tenant", request.Tenant), ("X-Bobr-Entity", request.Entity),
+            ("X-Bobr-Unit", request.Unit), ("X-Bobr-Session", request.Session),
+        };
+        foreach (var (name, value) in headers)
+        {
+            if (string.IsNullOrEmpty(value))
+            {
+                continue;
+            }
+            // HttpClient refuses other characters only when it sends, which would read as "gateway down".
+            if (!value.All(c => c >= ' ' && c < '\x7f'))
+            {
+                message.Dispose();
+                throw new ArgumentException($"{name} must be printable ASCII: it travels as a header", nameof(request));
+            }
+            message.Headers.TryAddWithoutValidation(name, value);
+        }
+        return message;
+    }
+
+    HttpRequestMessage ToBobr(HttpMethod method, string pathAndQuery, string? json)
+    {
+        var message = new HttpRequestMessage(method, _url + pathAndQuery);
+        message.Headers.TryAddWithoutValidation("Authorization", "Bearer " + _key);
+        message.Headers.Accept.ParseAdd("application/json");
+        if (json is not null)
+        {
+            message.Content = OpenAi.JsonContent(json);
+        }
+        return message;
+    }
+
+    // ReadJsonAsync reads a success's JSON body; one that is not the JSON expected is a bad_response.
+    static async Task<T> ReadJsonAsync<T>(HttpResponseMessage response, Func<JsonElement, T> read, CancellationToken cancellationToken)
+    {
+        try
+        {
+            return read(JsonSerializer.Deserialize<JsonElement>(await response.Content.ReadAsStringAsync(cancellationToken)));
+        }
+        catch (Exception e) when (e is JsonException or InvalidOperationException or IOException or HttpRequestException)
+        {
+            throw new BobrException("bad_response", "bobr's answer could not be read: " + e.Message, (int)response.StatusCode,
+                callId: OpenAi.Header(response.Headers, OpenAi.CallIdHeader));
+        }
+    }
+
+    // AfterSuccessAsync runs after a call or stream through the gateway: it resolves the call's config when it is
+    // missing or stale (R7), then posts the queue (R11). Neither ever fails the call.
+    async Task AfterSuccessAsync(CallRequest request, CancellationToken cancellationToken)
+    {
+        bool fresh;
+        lock (_lock)
+        {
+            fresh = _cache.TryGetValue(CacheKey(request.Operation, request.Tenant, request.Entity), out var c) && DateTimeOffset.UtcNow - c.At <= _ttl;
+        }
+        if (!fresh)
+        {
+            try
+            {
+                var query = new ResolveQuery { Operation = request.Operation, Tenant = request.Tenant, Entity = request.Entity, Unit = request.Unit };
+                await ResolveAndCacheAsync(query, cancellationToken);
+            }
+            catch (Exception)
+            {
+                // The old config, if any, stays.
+            }
+        }
+        await PostQuietlyAsync(cancellationToken);
+    }
+
+    // CacheKey is R7's key: the whole operation, tenant and entity, joined by a character none of them holds.
+    static string CacheKey(string operation, string? tenant, string? entity) => $"{operation}\0{tenant}\0{entity}";
+
+    Resolved? CachedConfig(string operation, string? tenant, string? entity)
+    {
+        lock (_lock)
+        {
+            return _cache.GetValueOrDefault(CacheKey(operation, tenant, entity))?.Resolved;
+        }
+    }
+
+    void Enqueue(JsonObject row)
+    {
+        lock (_lock)
+        {
+            _queue.Add(row);
+            if (_queue.Count > QueueMax)
+            {
+                _queue.RemoveRange(0, _queue.Count - QueueMax); // the oldest go first
+            }
+        }
+    }
+
+    // PostQuietlyAsync posts the queue after a success from bobr, unless it is empty or a post is in flight
+    // (that one sees the new rows). A failure keeps the rows and never reaches the caller.
+    async Task PostQuietlyAsync(CancellationToken cancellationToken)
+    {
+        lock (_lock)
+        {
+            if (_queue.Count == 0)
+            {
+                return;
+            }
+        }
+        if (!_posting.Wait(0))
+        {
+            return;
+        }
+        try
+        {
+            await PostQueueAsync(cancellationToken);
+        }
+        catch (Exception)
+        {
+            // The rows stay queued for the next success or flush.
+        }
+        finally
+        {
+            _posting.Release();
+        }
+    }
+
+    // PostQueueAsync posts the queue, up to 100 rows per request, oldest first, until it is empty or a post
+    // fails. The caller holds _posting.
+    async Task PostQueueAsync(CancellationToken cancellationToken)
+    {
+        while (true)
+        {
+            JsonObject[] batch;
+            lock (_lock)
+            {
+                if (_queue.Count == 0)
+                {
+                    return;
+                }
+                batch = _queue.Take(PostBatch).ToArray();
+            }
+            HttpResponseMessage? response;
+            try
+            {
+                (response, _) = await SendAsync(ToBobr(HttpMethod.Post, "/v1/ledger/calls", CallsBody(batch)), cancellationToken);
+            }
+            catch (BobrException)
+            {
+                return; // a timeout
+            }
+            using (response)
+            {
+                if (response?.StatusCode != HttpStatusCode.OK)
+                {
+                    return;
+                }
+            }
+            lock (_lock)
+            {
+                var sent = new HashSet<object>(batch, ReferenceEqualityComparer.Instance);
+                _queue.RemoveAll(sent.Contains); // by reference: a full queue may have dropped some meanwhile
+            }
+        }
+    }
+
+    static string CallsBody(IEnumerable<JsonObject> rows) => "{\"calls\":[" + string.Join(",", rows.Select(r => r.ToJsonString())) + "]}";
+
+    static string StringOf(JsonNode? node) => node is JsonValue v && v.TryGetValue<string>(out var s) ? s : "";
+
+    // LoadConfigFile reads the config cache from the config file (R12). A missing, unreadable or invalid file is ignored.
+    void LoadConfigFile()
+    {
+        if (_configPath is null)
+        {
+            return;
+        }
+        try
+        {
+            using var file = JsonDocument.Parse(File.ReadAllBytes(_configPath));
+            var loaded = new Dictionary<string, Cached>();
+            foreach (var entry in file.RootElement.EnumerateObject())
+            {
+                var at = DateTimeOffset.FromUnixTimeMilliseconds(entry.Value.GetProperty("at").GetInt64());
+                loaded[entry.Name] = new Cached(Resolved.Parse(entry.Value.GetProperty("resolved")), at);
+            }
+            foreach (var (key, cached) in loaded)
+            {
+                _cache[key] = cached;
+            }
+        }
+        catch (Exception)
+        {
+            // Start with an empty cache.
+        }
+    }
+
+    // SaveConfigFileAsync writes the config cache to the config file (R12): each key with bobr's Resolved JSON and
+    // when it was resolved, through a temporary file in the same folder renamed over it, mode 0600. A failed
+    // write is ignored. The file holds no key: a resolved config carries none.
+    async Task SaveConfigFileAsync()
+    {
+        if (_configPath is null)
+        {
+            return;
+        }
+        await _writing.WaitAsync();
+        var tmp = $"{_configPath}.{Guid.NewGuid():N}.tmp";
+        try
+        {
+            var file = new JsonObject();
+            lock (_lock)
+            {
+                foreach (var (key, cached) in _cache)
+                {
+                    file[key] = new JsonObject { ["resolved"] = JsonObject.Create(cached.Resolved.Raw), ["at"] = cached.At.ToUnixTimeMilliseconds() };
+                }
+            }
+            var options = new FileStreamOptions { Mode = FileMode.CreateNew, Access = FileAccess.Write };
+            if (!OperatingSystem.IsWindows())
+            {
+                options.UnixCreateMode = UnixFileMode.UserRead | UnixFileMode.UserWrite;
+            }
+            await using (var stream = new FileStream(tmp, options))
+            {
+                await stream.WriteAsync(Encoding.UTF8.GetBytes(file.ToJsonString()));
+            }
+            File.Move(tmp, _configPath, overwrite: true);
+        }
+        catch (Exception)
+        {
+            try
+            {
+                File.Delete(tmp);
+            }
+            catch (Exception)
+            {
+                // Nothing more to do.
+            }
+        }
+        finally
+        {
+            _writing.Release();
+        }
+    }
+}

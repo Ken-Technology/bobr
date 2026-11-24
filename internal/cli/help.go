@@ -23,7 +23,7 @@ type helpCommand struct {
 	Words   []string  `json:"words"`
 	Summary string    `json:"summary"`
 	Write   bool      `json:"write"`           // an audited write: takes --reason, --on-behalf-of and --dry-run
-	MCP     bool      `json:"mcp"`             // a catalog command, served as an MCP tool; false for a local command
+	MCP     bool      `json:"mcp"`             // a catalog command served as an MCP tool; false for a local command or a CLI-only one
 	Usage   string    `json:"usage,omitempty"` // a local command's usage line
 	Args    []helpArg `json:"args"`            // a catalog command's AllArgs, then json and curl; [] for a local command
 }
@@ -67,17 +67,22 @@ func buildHelp() helpDoc {
 		doc.Commands = append(doc.Commands, helpCommand{Words: c.path, Summary: c.summary, Usage: "bobr " + c.usage, Args: []helpArg{}})
 	}
 	for _, c := range catalog.All() {
-		hc := helpCommand{Words: c.Path, Summary: c.Summary, Write: c.Write, MCP: true, Args: []helpArg{}}
-		for _, a := range c.AllArgs() {
-			hc.Args = append(hc.Args, helpArg{Name: a.Name, Kind: string(a.Kind), Help: a.Help, Required: a.Required,
-				Default: a.Default, Positional: a.Positional, Stdin: a.Stdin})
-		}
-		hc.Args = append(hc.Args,
-			helpArg{Name: "json", Kind: string(catalog.ArgBool), Help: jsonFlagHelp},
-			helpArg{Name: "curl", Kind: string(catalog.ArgBool), Help: curlFlagHelp})
-		doc.Commands = append(doc.Commands, hc)
+		doc.Commands = append(doc.Commands, catalogHelp(c))
 	}
 	return doc
+}
+
+// catalogHelp describes one catalog command for help --json.
+func catalogHelp(c catalog.Command) helpCommand {
+	hc := helpCommand{Words: c.Path, Summary: c.Summary, Write: c.Write, MCP: !c.CLIOnly, Args: []helpArg{}}
+	for _, a := range c.AllArgs() {
+		hc.Args = append(hc.Args, helpArg{Name: a.Name, Kind: string(a.Kind), Help: a.Help, Required: a.Required,
+			Default: a.Default, Positional: a.Positional, Stdin: a.Stdin})
+	}
+	hc.Args = append(hc.Args,
+		helpArg{Name: "json", Kind: string(catalog.ArgBool), Help: jsonFlagHelp},
+		helpArg{Name: "curl", Kind: string(catalog.ArgBool), Help: curlFlagHelp})
+	return hc
 }
 
 // runHelpDoc is `bobr help` and `bobr schema`: buildHelp as JSON under --json, or always for schema;

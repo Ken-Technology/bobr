@@ -15,6 +15,7 @@ import (
 	"github.com/Ken-Technology/bobr/internal/core"
 	"github.com/Ken-Technology/bobr/internal/registry"
 	"github.com/Ken-Technology/bobr/internal/signin"
+	"github.com/Ken-Technology/bobr/internal/simple"
 )
 
 // Parts is every replaceable part the handlers use. internal/server/wire.go is the only place that builds one.
@@ -41,6 +42,11 @@ type Parts struct {
 	Pricer   core.Pricer
 	Ledger   core.Ledger
 	Capturer core.Capturer
+	Prompts  core.PromptFiller       // step 2: fills a bound prompt
+	Cache    core.ResponseCache      // step 3: answers from a stored answer
+	Planner  core.CachePlanner       // step 4: the vendor prompt-cache plan
+	Admitter core.Admitter           // step 5: before each attempt spends money
+	Observer core.CallObserver       // step 7: once per call, after its last row
 	Adapters map[string]core.Adapter // keyed by VendorSpec.Adapter: "openai", "anthropic"
 
 	Web http.Handler // the web app, for GET and HEAD on paths outside the API; nil answers the JSON 404
@@ -52,11 +58,27 @@ type API struct {
 	bodies *semaphore.Weighted // the bytes of call bodies being held; see readCallBody
 }
 
-// New returns the API on p.
+// New returns the API on p. Each call hook left nil is its no-op from internal/simple, so a test that
+// builds Parts by hand keeps working.
 func New(p Parts) *API {
 	budget := p.BodyBudget
 	if budget <= 0 {
 		budget = bodyBudget
+	}
+	if p.Prompts == nil {
+		p.Prompts = simple.Prompts{}
+	}
+	if p.Cache == nil {
+		p.Cache = simple.Cache{}
+	}
+	if p.Planner == nil {
+		p.Planner = simple.Planner{}
+	}
+	if p.Admitter == nil {
+		p.Admitter = simple.Admitters{}
+	}
+	if p.Observer == nil {
+		p.Observer = simple.Observer{}
 	}
 	return &API{p: p, bodies: semaphore.NewWeighted(budget)}
 }
