@@ -58,7 +58,12 @@ var (
 	unitRule    = UnitRule{When: map[string]string{FactSize: "1024x1024"}, PerUnit: 0.04}
 	mapping     = Mapping{Method: "POST", Path: "/v1/classify", Request: "{'input': req.input}", Response: "{'text': resp.body.text}", Usage: "{'units': 1.0}", Error: "'bad_request'"}
 	sample      = Sample{Type: TypeChat, Request: raw, Status: 200, Headers: map[string]string{"x-request-id": "r1"}, Response: raw}
-	reqVal      = Request{System: []ContentPart{part}, Messages: []Message{{Role: RoleUser, Content: []ContentPart{part}}}, Tools: []Tool{{Name: "lookup"}}, ToolChoice: &ToolChoice{Mode: "auto"}, ResponseFormat: &ResponseFormat{Type: "text"}, MaxTokens: 10, Temperature: f(0.2), TopP: f(0.9), Stop: []string{"\n"}, Thinking: ThinkingHigh, Stream: true, PromptCacheKey: "k", SessionID: "s", Format: "native", Extra: map[string]json.RawMessage{"x": raw}}
+	reqVal      = Request{System: []ContentPart{part}, Messages: []Message{{Role: RoleUser, Content: []ContentPart{part}}}, Tools: []Tool{{Name: "lookup"}}, ToolChoice: &ToolChoice{Mode: "auto"}, ResponseFormat: &ResponseFormat{Type: "text"}, MaxTokens: 10, Temperature: f(0.2), TopP: f(0.9), Stop: []string{"\n"}, Thinking: ThinkingHigh, Stream: true, PromptCacheKey: "k", SessionID: "s", Format: "native", Variables: map[string]string{"name": "Ana"}, Extra: map[string]json.RawMessage{"x": raw}}
+	pmsg        = PromptMessage{Role: RoleUser, Content: "Hi {{name}}", Placeholder: "history"}
+	pvar        = PromptVariable{Name: "name", Required: &yes, Default: "Ana", Description: "who"}
+	pref        = PromptVersionRef{Name: "support/tone", Version: 2}
+	resolved    = ResolvedPrompt{Name: "support/a", Version: 3, Label: "production", Type: "chat", Text: "t",
+		Messages: []PromptMessage{pmsg}, Variables: []PromptVariable{pvar}, Includes: []PromptVersionRef{pref}, Hash: "0123456789abcdef"}
 )
 
 type contractCase struct {
@@ -98,7 +103,7 @@ var contractCases = []contractCase{
 		keys:   "family catalog types capabilities price route",
 		always: "types route"},
 	{name: "CachePolicy", value: *sett.Cache, keys: "response ttl_seconds scope sampling buckets ignore_fields plan hold_ms predict", always: ""},
-	{name: "PromptRef", value: *sett.Prompt, keys: "name label", always: "name"},
+	{name: "PromptRef", value: PromptRef{Name: "p", Label: "prod", Version: 4}, keys: "name label version", always: "name"},
 	{name: "Settings", value: sett,
 		keys:   "model vendors thinking max_tokens temperature prompt cache capture privacy picks tenant_keys",
 		always: ""},
@@ -116,10 +121,11 @@ var contractCases = []contractCase{
 		value: SettingsSpec{Defaults: sett, ChangeWebhookURL: "https://example.com/hook", WebhookSecretRef: "hook.key",
 			CaptureDays: 7, Members: map[string]Role4Key{"@example.com": RoleRead}, AB: &ABSettings{ReportEverySeconds: 60}, Catalog: catSettings,
 			CacheMaxBytes: 1, CacheMaxTTLSeconds: 60, CacheHotShare: 0.9, CacheWarmShare: 0.6, CacheFingerprintDays: 7, CacheNotify: []string{"ops"},
-			VerdictDays: 60, Observability: &ObservabilitySettings{TraceURL: "https://traces.example.com/trace/{trace_id}"}},
+			Prompts: &PromptSettings{ProtectedLabels: []string{"production"}, Locked: []string{"billing/"}}, VerdictDays: 60,
+			Observability: &ObservabilitySettings{TraceURL: "https://traces.example.com/trace/{trace_id}"}},
 		keys: "defaults change_webhook_url webhook_secret_ref capture_days members ab catalog " +
 			"cache_max_bytes cache_max_ttl_seconds cache_hot_share cache_warm_share cache_fingerprint_days cache_notify " +
-			"verdict_days observability",
+			"prompts verdict_days observability",
 		always: ""},
 	{name: "CacheHint", value: CacheHint{TTLSeconds: 300}, keys: "ttl_seconds", always: ""},
 	{name: "ContentPart", value: part,
@@ -141,7 +147,7 @@ var contractCases = []contractCase{
 		keys:   "type name schema strict",
 		always: "type"},
 	{name: "Request", value: reqVal,
-		keys:   "system messages tools tool_choice response_format max_tokens temperature top_p stop thinking stream prompt_cache_key session_id format extra",
+		keys:   "system messages tools tool_choice response_format max_tokens temperature top_p stop thinking stream prompt_cache_key session_id format variables extra",
 		always: "messages"},
 	{name: "Usage", value: usage,
 		keys: "input_tokens cache_read_tokens cache_write_tokens cache_write_long_tokens reasoning_tokens output_tokens units unit_kind vendor_cost_usd raw " +
@@ -195,9 +201,10 @@ var contractCases = []contractCase{
 		always: "id project name role prefix created_at"},
 	{name: "Resolved",
 		value: Resolved{Operation: "o", Group: "g", Variant: "v", Type: TypeChat, Sensitive: true, Settings: sett,
-			ModelName: "m1", ModelVersion: 3, Model: model, ConfigHash: "h", Vendors: map[string]VendorEndpoint{"v1": endpoint},
+			ModelName: "m1", ModelVersion: 3, Prompt: &resolved, PromptLatest: map[string]int64{"support/a": 3},
+			Model: model, ConfigHash: "h", Vendors: map[string]VendorEndpoint{"v1": endpoint},
 			Experiment: "x1", NoDirectFallback: true, Privacy: &need, Picked: "m2", Dropped: []RouteDrop{drop}},
-		keys: "operation group variant type sensitive settings model_name model_version model config_hash vendors experiment no_direct_fallback " +
+		keys: "operation group variant type sensitive settings model_name model_version prompt model config_hash vendors experiment no_direct_fallback " +
 			"privacy picked dropped",
 		always: "operation group variant type sensitive settings model_name model_version model config_hash"},
 	{name: "VendorEndpoint", value: endpoint, keys: "adapter base_url key_header max_tokens_field", always: "adapter base_url"},
@@ -385,6 +392,30 @@ var contractCases = []contractCase{
 		keys: "call_id project operation vendor vendor_model item_id question_id kind value_text value_num probability confidence " +
 			"abstained probability_source created_at expires_at",
 		always: "call_id project operation vendor vendor_model item_id question_id kind abstained probability_source created_at expires_at"},
+	// prompts
+	{name: "PromptSpec",
+		value: PromptSpec{Type: "chat", Text: "t", Messages: []PromptMessage{pmsg}, Variables: []PromptVariable{pvar},
+			Examples: []PromptExample{{Name: "e", Variables: map[string]string{"name": "Bo"}}}, Description: "d", Tags: []string{"x"}, Config: raw},
+		keys:   "type text messages variables examples description tags config",
+		always: "type"},
+	{name: "PromptMessage", value: pmsg, keys: "role content placeholder", always: ""},
+	{name: "PromptVariable", value: pvar, keys: "name required default description", always: "name"},
+	{name: "PromptExample", value: PromptExample{Name: "e", Variables: map[string]string{"name": "Bo"}}, keys: "name variables", always: "name variables"},
+	{name: "PromptLabelsSpec", value: PromptLabelsSpec{Labels: map[string]int64{"production": 3}}, keys: "labels", always: "labels"},
+	{name: "PromptSettings",
+		value:  PromptSettings{ProtectedLabels: []string{"production"}, Locked: []string{"billing/"}},
+		keys:   "protected_labels locked",
+		always: ""},
+	{name: "ResolvedPrompt", value: resolved,
+		keys:   "name version label type text messages variables includes hash",
+		always: "name version type variables hash"},
+	{name: "PromptVersionRef", value: pref, keys: "name version", always: "name version"},
+	{name: "CheckResult", value: CheckResult{Name: "variables", OK: true, Message: "m", Advisory: true}, keys: "name ok message advisory", always: "name ok"},
+	{name: "PromptVersionStats",
+		value: PromptVersionStats{Version: 3, Calls: 10, Refused: 1, Errors: 2, CostUSD: 0.5, P50MS: 300, P95MS: 900,
+			MeanInputTokens: 120.5, MeanOutputTokens: 40.25},
+		keys:   "version calls refused errors cost_usd p50_ms p95_ms mean_input_tokens mean_output_tokens",
+		always: "version calls refused errors cost_usd p50_ms p95_ms mean_input_tokens mean_output_tokens"},
 
 	// tenancy: privacy routing, picks and tenant keys.
 	{name: "PrivacyNeed", value: need, keys: "zdr no_training regions", always: ""},
@@ -546,6 +577,9 @@ func TestSpecsHaveNoEmptyBlocks(t *testing.T) {
 		// catalog: family, catalog_source
 		KindFamily: FamilySpec{}, KindCatalogSource: CatalogSourceSpec{},
 
+		// prompts: prompt, prompt_labels
+		KindPrompt: PromptSpec{}, KindPromptLabels: PromptLabelsSpec{},
+
 		// observability: alert
 		KindAlert: AlertSpec{},
 	}
@@ -562,6 +596,10 @@ func TestSpecsHaveNoEmptyBlocks(t *testing.T) {
 		// catalog: family, catalog_source
 		KindFamily:        `{"catalog_family":"acme/swift","current":"m1"}`,
 		KindCatalogSource: `{"kind":"file","location":"demo.yaml"}`,
+
+		// prompts: prompt, prompt_labels
+		KindPrompt:       `{"type":"text","text":"Hi {{name}}"}`,
+		KindPromptLabels: `{"labels":{"production":1}}`,
 
 		// observability: alert
 		KindAlert: `{"measure":"calls","window":"5m","condition":{"op":">","value":0}}`,

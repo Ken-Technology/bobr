@@ -271,8 +271,12 @@ var wantIndexes = []string{
 	"catalog_runs_project", "catalog_runs_source", "family_moves_family", "notices_due", "notices_project", "notices_subject",
 	"review_items_open", "vendor_listings_model",
 
+	// prompts: 0400
+	"registry_changes_version", "calls_prompt",
+
 	// observability: 0900
 	"alert_events_alert", "calls_hourly_project_hour",
+
 	// tenancy: 1100
 	"tenant_keys_live",
 }

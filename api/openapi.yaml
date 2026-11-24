@@ -60,6 +60,8 @@ tags:
     description: Call rows written by other apps.
   - name: mcp
     description: The MCP server.
+  - name: prompts
+    description: Versioned prompts, their labels, and the routes apps fetch them from.
 
 paths:
   /healthz:
@@ -490,8 +492,8 @@ paths:
       description: |
         One YAML document per object, each with `kind`, `name` and `spec` (see
         the ExportDocument schema). Objects come in the order of the kinds
-        settings, vendor, model, family, group, operation, override,
-        catalog_source, then by name.
+        settings, vendor, model, family, prompt, prompt_labels, group,
+        operation, override, catalog_source, then by name.
         Keys and secrets are not objects and are never exported.
         `POST /admin/v1/apply` takes the same format. With
         `Accept: application/json`, the same documents come as a JSON array.
@@ -3835,6 +3837,676 @@ paths:
         "404":
           $ref: "#/components/responses/NotFound"
 
+  # ---- prompts ----
+
+  /admin/v1/prompts:
+    get:
+      operationId: listPrompts
+      tags: [prompts]
+      summary: List prompts
+      description: |
+        One summary per live prompt: its name, type, newest version, labels,
+        tags, when it last changed, and the operations and variants that bind
+        it. `prefix`, `label`, `tag` and `q` filter the list; `full=true` adds
+        the spec of the newest version, or of `label`'s version when `label`
+        is set.
+      x-bobr-role: read
+      parameters:
+        - name: prefix
+          in: query
+          description: Only prompts whose name starts with this.
+          schema:
+            type: string
+        - name: label
+          in: query
+          description: Only prompts with this label.
+          schema:
+            type: string
+        - name: tag
+          in: query
+          description: Only prompts whose newest version has this tag.
+          schema:
+            type: string
+        - name: q
+          in: query
+          description: Only prompts whose name or description holds this text.
+          schema:
+            type: string
+        - name: full
+          in: query
+          description: Add each prompt's `version` and `spec`.
+          schema:
+            type: boolean
+            default: false
+      responses:
+        "200":
+          description: The prompts, by name.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PromptList"
+        "400":
+          $ref: "#/components/responses/Invalid"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /admin/v1/prompts/{name}:
+    parameters:
+      - $ref: "#/components/parameters/PromptName"
+    get:
+      operationId: getPrompt
+      tags: [prompts]
+      summary: Get one prompt version
+      description: |
+        One version of a prompt, with the reason, author and labels of the
+        change that wrote it: `version`, or `label`'s version, else the newest
+        version. `resolve=true` adds the template with its includes expanded.
+      x-bobr-role: read
+      parameters:
+        - name: version
+          in: query
+          schema:
+            type: integer
+            format: int64
+            minimum: 1
+        - name: label
+          in: query
+          description: A label, or `latest`. Not with `version`.
+          schema:
+            type: string
+        - name: resolve
+          in: query
+          description: Add `resolved`, the template with its includes expanded.
+          schema:
+            type: boolean
+            default: false
+      responses:
+        "200":
+          description: The version.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PromptVersionDetail"
+        "400":
+          $ref: "#/components/responses/Invalid"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /admin/v1/prompts/{name}/versions:
+    parameters:
+      - $ref: "#/components/parameters/PromptName"
+    get:
+      operationId: listPromptVersions
+      tags: [prompts]
+      summary: List a prompt's versions, newest first
+      description: |
+        The prompt's history, newest first, with the labels each version
+        holds. A delete is a version too, with `deleted` true.
+      x-bobr-role: read
+      parameters:
+        - name: before
+          in: query
+          description: Only versions below this one.
+          schema:
+            type: integer
+            format: int64
+            minimum: 1
+        - $ref: "#/components/parameters/Limit"
+      responses:
+        "200":
+          description: One page of versions.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PromptVersionList"
+        "400":
+          $ref: "#/components/responses/Invalid"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /admin/v1/prompts/{name}/diff:
+    parameters:
+      - $ref: "#/components/parameters/PromptName"
+    get:
+      operationId: diffPrompt
+      tags: [prompts]
+      summary: Diff two versions of a prompt
+      description: |
+        A unified diff of version `from` and version `to`, and the variables
+        `to` adds and removes.
+      x-bobr-role: read
+      parameters:
+        - name: from
+          in: query
+          required: true
+          schema:
+            type: integer
+            format: int64
+            minimum: 1
+        - name: to
+          in: query
+          required: true
+          schema:
+            type: integer
+            format: int64
+            minimum: 1
+      responses:
+        "200":
+          description: The diff.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PromptDiff"
+        "400":
+          $ref: "#/components/responses/Invalid"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /admin/v1/prompts/{name}/stats:
+    parameters:
+      - $ref: "#/components/parameters/PromptName"
+    get:
+      operationId: getPromptStats
+      tags: [prompts]
+      summary: What each version's calls did
+      description: |
+        Per version, since `since`: calls, refused calls, errors, cost, p50
+        and p95 latency, and mean input and output tokens. Newest version
+        first.
+      x-bobr-role: read
+      parameters:
+        - name: since
+          in: query
+          description: An RFC 3339 time, or `<n>h` or `<n>d` back from now. Default `7d`.
+          schema:
+            type: string
+            default: 7d
+      responses:
+        "200":
+          description: The stats.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PromptStatsReport"
+        "400":
+          $ref: "#/components/responses/Invalid"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /admin/v1/prompts/{name}/labels/{label}:
+    parameters:
+      - $ref: "#/components/parameters/PromptName"
+      - $ref: "#/components/parameters/PromptLabel"
+    put:
+      operationId: setPromptLabel
+      tags: [prompts]
+      summary: Move a label to a version
+      description: |
+        Points the label at `version`, a write of the prompt's
+        `prompt_labels` object. The promotion checks run first; a failed
+        check answers 409 `check_failed` with every check in `error.checks`,
+        unless `force` is set. A protected label of the project settings
+        needs `admin` (403 `forbidden` below it). With `dry_run=true`, nothing
+        is written. A label that already names `version` answers `no_change`.
+      x-bobr-role: change
+      parameters:
+        - $ref: "#/components/parameters/Reason"
+        - $ref: "#/components/parameters/OnBehalfOf"
+        - $ref: "#/components/parameters/DryRun"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SetPromptLabelRequest"
+      responses:
+        "200":
+          description: The written `prompt_labels` object and its change, or `no_change`.
+          content:
+            application/json:
+              schema:
+                anyOf:
+                  - $ref: "#/components/schemas/PromptLabelResult"
+                  - $ref: "#/components/schemas/NoChange"
+        "400":
+          $ref: "#/components/responses/Invalid"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/CheckFailed"
+    delete:
+      operationId: deletePromptLabel
+      tags: [prompts]
+      summary: Remove a label
+      description: |
+        Removes the label from the prompt's `prompt_labels` object. Removing
+        the last label deletes that object. A protected label needs `admin`.
+        With `dry_run=true`, nothing is written.
+      x-bobr-role: change
+      parameters:
+        - $ref: "#/components/parameters/Reason"
+        - $ref: "#/components/parameters/OnBehalfOf"
+        - $ref: "#/components/parameters/DryRun"
+      responses:
+        "200":
+          description: The written object and its change.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/WriteResult"
+        "400":
+          $ref: "#/components/responses/Invalid"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+
+  /admin/v1/prompts/{name}/check:
+    parameters:
+      - $ref: "#/components/parameters/PromptName"
+    post:
+      operationId: checkPrompt
+      tags: [prompts]
+      summary: Run the promotion checks of a label move
+      description: |
+        Runs the checks a move of `label` (default `production`) to `version`
+        would run, and answers their results. Nothing is written.
+      x-bobr-role: read
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CheckPromptRequest"
+      responses:
+        "200":
+          description: The check results.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CheckPromptResult"
+        "400":
+          $ref: "#/components/responses/Invalid"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /admin/v1/prompts/render:
+    post:
+      operationId: renderPrompt
+      tags: [prompts]
+      summary: Render a prompt without calling a model
+      description: |
+        Renders a saved version (`name` with `version` or `label`) or a draft
+        (`spec`) with `variables` and `messages`: the rendered text or
+        messages, the variables still missing, and the length of the prefix
+        a vendor prompt cache can keep. No model is called.
+      x-bobr-role: read
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RenderPromptRequest"
+      responses:
+        "200":
+          description: The rendered prompt.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RenderPromptResult"
+        "400":
+          $ref: "#/components/responses/Invalid"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /admin/v1/prompts/push:
+    post:
+      operationId: pushPrompts
+      tags: [prompts]
+      summary: Write many prompts and their labels in one transaction
+      description: |
+        Writes every prompt of the body and moves its labels, all or none.
+        `base_version` is the version the pusher started from: a prompt that
+        moved since answers `conflict` in its result, unless `force` is set.
+        With `prune_prefix`, a live prompt under that prefix that the body
+        does not hold is deleted. With `dry_run=true`, nothing is written and
+        each result holds its diff.
+      x-bobr-role: change
+      parameters:
+        - $ref: "#/components/parameters/Reason"
+        - $ref: "#/components/parameters/OnBehalfOf"
+        - $ref: "#/components/parameters/DryRun"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PushPromptsRequest"
+      responses:
+        "200":
+          description: One result per prompt, and the changes written.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PushPromptsResult"
+        "400":
+          $ref: "#/components/responses/Invalid"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/CheckFailed"
+
+  /admin/v1/operations/{name}/prompt:
+    parameters:
+      - $ref: "#/components/parameters/ObjectName"
+    put:
+      operationId: bindPrompt
+      tags: [prompts]
+      summary: Bind a prompt to an operation or a variant
+      description: |
+        Sets `settings.prompt` of the operation, or of its variant `variant`;
+        `prompt: null` unbinds it. A write of the operation object, checked
+        against `expected_version` when set. With `dry_run=true`, nothing is
+        written.
+      x-bobr-role: change
+      parameters:
+        - $ref: "#/components/parameters/Reason"
+        - $ref: "#/components/parameters/OnBehalfOf"
+        - $ref: "#/components/parameters/DryRun"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/BindPromptRequest"
+      responses:
+        "200":
+          description: The written operation and its change, or `no_change`.
+          content:
+            application/json:
+              schema:
+                anyOf:
+                  - $ref: "#/components/schemas/WriteResult"
+                  - $ref: "#/components/schemas/NoChange"
+        "400":
+          $ref: "#/components/responses/Invalid"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+
+  /admin/v1/playground/runs:
+    post:
+      operationId: createPlaygroundRun
+      tags: [prompts]
+      summary: Run up to four columns side by side
+      description: |
+        Each column is one call through the gateway, in process: an
+        operation, model or variant, with a saved prompt or a draft, and the
+        same variables and messages. Each call leaves its ledger rows, as any
+        call does.
+      x-bobr-role: change
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PlaygroundRunRequest"
+      responses:
+        "200":
+          description: One result per column, in order.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PlaygroundRunResult"
+        "400":
+          $ref: "#/components/responses/Invalid"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /v1/prompts/{name}:
+    parameters:
+      - $ref: "#/components/parameters/PromptName"
+    get:
+      operationId: fetchPrompt
+      tags: [prompts]
+      summary: Fetch one prompt for an app
+      description: |
+        The prompt with its includes expanded, at `label` (default
+        `production`) or `version`. With `If-None-Match` equal to its `ETag`,
+        answers 304.
+      x-bobr-role: call
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: label
+          in: query
+          schema:
+            type: string
+        - name: version
+          in: query
+          schema:
+            type: integer
+            format: int64
+            minimum: 1
+        - $ref: "#/components/parameters/IfNoneMatch"
+      responses:
+        "200":
+          description: The prompt.
+          headers:
+            ETag:
+              $ref: "#/components/headers/ETag"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ResolvedPrompt"
+        "304":
+          description: The prompt has not changed since the `ETag` sent; no body.
+          headers:
+            ETag:
+              $ref: "#/components/headers/ETag"
+        "400":
+          $ref: "#/components/responses/Invalid"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /v1/prompts:
+    get:
+      operationId: fetchPrompts
+      tags: [prompts]
+      summary: Fetch every prompt at a label
+      description: |
+        Every live prompt at `label` (default `production`), with includes
+        expanded, under one `ETag` for the whole set. With `If-None-Match`
+        equal to it, answers 304.
+      x-bobr-role: call
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: label
+          in: query
+          schema:
+            type: string
+            default: production
+        - name: prefix
+          in: query
+          description: Only prompts whose name starts with this.
+          schema:
+            type: string
+        - $ref: "#/components/parameters/IfNoneMatch"
+      responses:
+        "200":
+          description: The prompts, by name.
+          headers:
+            ETag:
+              $ref: "#/components/headers/ETag"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/FetchedPromptList"
+        "304":
+          description: No prompt of the set has changed since the `ETag` sent; no body.
+          headers:
+            ETag:
+              $ref: "#/components/headers/ETag"
+        "400":
+          $ref: "#/components/responses/Invalid"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+
+  /api/public/v2/prompts/{name}:
+    parameters:
+      - $ref: "#/components/parameters/PromptName"
+    get:
+      operationId: langfuseGetPrompt
+      tags: [prompts]
+      summary: One prompt in Langfuse's shape
+      description: |
+        Langfuse's public prompt API, so a Langfuse SDK can fetch prompts
+        from bobr: `label` (default `production`) or `version`; with
+        `resolve=false`, includes stay as dependency tags. Errors are
+        Langfuse's `{"message", "error"}`.
+      x-bobr-role: call
+      security:
+        - basicAuth: []
+        - bearerAuth: []
+      parameters:
+        - name: label
+          in: query
+          schema:
+            type: string
+        - name: version
+          in: query
+          schema:
+            type: integer
+            format: int64
+            minimum: 1
+        - name: resolve
+          in: query
+          schema:
+            type: boolean
+            default: true
+      responses:
+        "200":
+          description: The prompt.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LangfusePrompt"
+        "400":
+          $ref: "#/components/responses/LangfuseFailed"
+        "401":
+          $ref: "#/components/responses/LangfuseFailed"
+        "403":
+          $ref: "#/components/responses/LangfuseFailed"
+        "404":
+          $ref: "#/components/responses/LangfuseFailed"
+
+  /api/public/v2/prompts:
+    get:
+      operationId: langfuseListPrompts
+      tags: [prompts]
+      summary: The prompts in Langfuse's shape
+      description: |
+        Langfuse's public prompt list, one page at a time, filtered by
+        `name`, `label` and `tag`. Errors are Langfuse's `{"message", "error"}`.
+      x-bobr-role: call
+      security:
+        - basicAuth: []
+        - bearerAuth: []
+      parameters:
+        - name: name
+          in: query
+          schema:
+            type: string
+        - name: label
+          in: query
+          schema:
+            type: string
+        - name: tag
+          in: query
+          schema:
+            type: string
+        - name: page
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            default: 1
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            default: 50
+      responses:
+        "200":
+          description: One page of prompts.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LangfusePromptList"
+        "400":
+          $ref: "#/components/responses/LangfuseFailed"
+        "401":
+          $ref: "#/components/responses/LangfuseFailed"
+        "403":
+          $ref: "#/components/responses/LangfuseFailed"
+
   # ---- observability ----
 
   /otlp/v1/traces:
@@ -4827,6 +5499,10 @@ components:
       in: header
       name: x-api-key
       description: The same API key, accepted on `POST /v1/messages` only.
+    basicAuth:
+      type: http
+      scheme: basic
+      description: The password is a bobr key with the call role; the user name is ignored. The Langfuse-shaped prompt routes only.
     sessionCookie:
       type: apiKey
       in: cookie
@@ -4848,10 +5524,32 @@ components:
       name: name
       in: path
       required: true
-      description: 1-128 characters of a-z, 0-9, ".", "_" and "-", starting with a letter or digit. The settings object is named "project".
+      description: 1-128 characters of a-z, 0-9, ".", "_" and "-", starting with a letter or digit; a prompt or prompt_labels name is 1-256 characters of such segments joined by "/", sent as %2F. The settings object is named "project".
       schema:
         type: string
-        pattern: "^[a-z0-9][a-z0-9._-]{0,127}$"
+        pattern: "^[a-z0-9][a-z0-9._/-]{0,255}$"
+    PromptName:
+      name: name
+      in: path
+      required: true
+      description: A prompt name, 1-256 characters of segments of a-z, 0-9, ".", "_" and "-", each starting with a letter or digit, joined by "/" and sent as %2F, with no "..".
+      schema:
+        type: string
+        pattern: "^[a-z0-9][a-z0-9._/-]{0,255}$"
+    PromptLabel:
+      name: label
+      in: path
+      required: true
+      description: A label name, 1-64 characters of a-z, 0-9, "_" and "-", not "latest" and not "v" and digits.
+      schema:
+        type: string
+        pattern: "^[a-z0-9_-]{1,64}$"
+    IfNoneMatch:
+      name: If-None-Match
+      in: header
+      description: The `ETag` of an earlier answer; the route answers 304 while it still holds.
+      schema:
+        type: string
     CallID:
       name: id
       in: path
@@ -5111,6 +5809,10 @@ components:
         type: integer
         format: int64
   headers:
+    ETag:
+      description: A tag of the answer's content; send it back in `If-None-Match`.
+      schema:
+        type: string
     CallId:
       description: The call's `call_id` in the ledger.
       schema:
@@ -5261,6 +5963,21 @@ components:
         application/json:
           schema:
             $ref: "#/components/schemas/Error"
+    CheckFailed:
+      description: |
+        The write conflicts with the stored state (code `conflict`), or a
+        promotion check failed (code `check_failed`, with every check in
+        `error.checks`).
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    LangfuseFailed:
+      description: An error in Langfuse's format.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/LangfuseError"
     NotFoundOrNotBuilt:
       description: No such resource, or this route is not built yet on this server. Code `not_found`.
       content:
@@ -5393,6 +6110,8 @@ components:
       enum:
         - vendor
         - model
+        - prompt
+        - prompt_labels
         - group
         - operation
         - override
@@ -5412,6 +6131,8 @@ components:
       enum:
         - vendor
         - model
+        - prompt
+        - prompt_labels
         - group
         - operation
         - override
@@ -6043,6 +6764,10 @@ components:
           description: Record the shape of each call's prompt for cache prediction. Unset means true.
     PromptRef:
       type: object
+      description: |
+        A stored prompt, by label or by one pinned version. An absent label
+        with no version means `production`; `latest` means the newest
+        version. Set label or version, not both.
       additionalProperties: false
       required: [name]
       properties:
@@ -6050,6 +6775,10 @@ components:
           type: string
         label:
           type: string
+        version:
+          type: integer
+          format: int64
+          minimum: 1
     Settings:
       type: object
       description: What every level of the registry can set. An absent field means "not set here".
@@ -6196,6 +6925,8 @@ components:
           $ref: "#/components/schemas/ABSettings"
         catalog:
           $ref: "#/components/schemas/CatalogSettings"
+        prompts:
+          $ref: "#/components/schemas/PromptSettings"
         observability:
           $ref: "#/components/schemas/ObservabilitySettings"
         cache_max_bytes:
@@ -7390,6 +8121,11 @@ components:
             - anthropic
             - native
           description: The inbound format.
+        variables:
+          type: object
+          description: The values that fill the bound prompt.
+          additionalProperties:
+            type: string
         extra:
           type: object
           description: Inbound fields bobr does not model; an adapter of the same format passes them through.
@@ -7909,6 +8645,9 @@ components:
         model_version:
           type: integer
           format: int64
+        prompt:
+          $ref: "#/components/schemas/ResolvedPrompt"
+          description: The bound prompt, expanded.
         model:
           $ref: "#/components/schemas/ModelSpec"
         config_hash:
@@ -7993,6 +8732,212 @@ components:
             type: string
             enum:
               - tenant_keys
+
+    # ---- Prompts (internal/core/prompt.go) ----
+
+    PromptSpec:
+      type: object
+      description: |
+        One version of a prompt, the spec of a `prompt` object. A text prompt
+        has `text`; a chat prompt has `messages`. Templates are stored with
+        `\n` line endings. Without `variables`, every variable the template
+        uses is required; with it, it must declare every one.
+      additionalProperties: false
+      required: [type]
+      properties:
+        type:
+          type: string
+          enum:
+            - text
+            - chat
+        text:
+          type: string
+          description: The template of a text prompt.
+        messages:
+          type: array
+          description: The messages of a chat prompt, 1 to 100.
+          maxItems: 100
+          items:
+            $ref: "#/components/schemas/PromptMessage"
+        variables:
+          type: array
+          maxItems: 64
+          items:
+            $ref: "#/components/schemas/PromptVariable"
+        examples:
+          type: array
+          description: Sample inputs.
+          maxItems: 20
+          items:
+            $ref: "#/components/schemas/PromptExample"
+        description:
+          type: string
+        tags:
+          type: array
+          items:
+            type: string
+        config:
+          description: Opaque JSON of at most 16 KiB that travels with the version. The gateway never routes on it.
+    PromptMessage:
+      type: object
+      description: One message of a chat prompt, or a placeholder for messages the caller sends, which has no role or content.
+      additionalProperties: false
+      properties:
+        role:
+          type: string
+          enum:
+            - system
+            - user
+            - assistant
+        content:
+          type: string
+        placeholder:
+          type: string
+          pattern: "^[A-Za-z0-9_]{1,64}$"
+    PromptVariable:
+      type: object
+      additionalProperties: false
+      required: [name]
+      properties:
+        name:
+          type: string
+          pattern: "^[A-Za-z0-9_]{1,64}$"
+        required:
+          type: boolean
+          description: Absent means true. A required variable takes no default.
+        default:
+          type: string
+        description:
+          type: string
+    PromptExample:
+      type: object
+      additionalProperties: false
+      required: [name, variables]
+      properties:
+        name:
+          type: string
+        variables:
+          type: object
+          additionalProperties:
+            type: string
+    PromptLabelsSpec:
+      type: object
+      description: The spec of a `prompt_labels` object, the version each label of a prompt names.
+      additionalProperties: false
+      required: [labels]
+      properties:
+        labels:
+          type: [object, "null"]
+          propertyNames:
+            pattern: "^[a-z0-9_-]{1,64}$"
+          additionalProperties:
+            type: integer
+            format: int64
+            minimum: 1
+    PromptSettings:
+      type: object
+      description: The prompt rules of a project. Only `admin` changes them.
+      additionalProperties: false
+      properties:
+        protected_labels:
+          type: array
+          description: Labels whose moves need `admin`. Absent means `["production"]`.
+          items:
+            type: string
+        locked:
+          type: array
+          description: Prompts only `admin` may write, by name or by a prefix ending in "/".
+          items:
+            type: string
+    ResolvedPrompt:
+      type: object
+      description: One prompt version with its includes expanded.
+      required: [name, version, type, variables, hash]
+      properties:
+        name:
+          type: string
+        version:
+          type: integer
+          format: int64
+          description: 0 for a draft.
+        label:
+          type: string
+          description: The label asked; absent when a version was pinned.
+        type:
+          type: string
+          enum:
+            - text
+            - chat
+        text:
+          type: string
+        messages:
+          type: array
+          items:
+            $ref: "#/components/schemas/PromptMessage"
+        variables:
+          type: [array, "null"]
+          description: The variables of the whole expanded template.
+          items:
+            $ref: "#/components/schemas/PromptVariable"
+        includes:
+          type: array
+          items:
+            $ref: "#/components/schemas/PromptVersionRef"
+        hash:
+          type: string
+          description: 16 hex characters of the SHA-256 of the type, text, messages and variables.
+    PromptVersionRef:
+      type: object
+      required: [name, version]
+      properties:
+        name:
+          type: string
+        version:
+          type: integer
+          format: int64
+    CheckResult:
+      type: object
+      description: One promotion check's answer.
+      required: [name, ok]
+      properties:
+        name:
+          type: string
+        ok:
+          type: boolean
+        message:
+          type: string
+        advisory:
+          type: boolean
+          description: A failed advisory result is shown and never refuses a move.
+    PromptVersionStats:
+      type: object
+      description: What the calls of one prompt version did.
+      required: [version, calls, refused, errors, cost_usd, p50_ms, p95_ms, mean_input_tokens, mean_output_tokens]
+      properties:
+        version:
+          type: integer
+          format: int64
+        calls:
+          type: integer
+          format: int64
+        refused:
+          type: integer
+          format: int64
+        errors:
+          type: integer
+          format: int64
+        cost_usd:
+          type: number
+        p50_ms:
+          type: integer
+          format: int64
+        p95_ms:
+          type: integer
+          format: int64
+        mean_input_tokens:
+          type: number
+        mean_output_tokens:
+          type: number
 
     # ---- Cache (internal/core/cache.go) ----
 
@@ -8667,6 +9612,7 @@ components:
                 tenant_key_required (the call needs a key its tenant stored, and
                 there is none), tenant_key_rejected (the vendor refused the
                 tenant's key).
+                check_failed (409: a promotion check failed; `checks` lists every check).
                 Observability routes only: channel_failed (502: a notification
                 channel did not take the test notification).
               enum:
@@ -8687,11 +9633,17 @@ components:
                 - pick_not_allowed
                 - tenant_key_required
                 - tenant_key_rejected
+                - check_failed
                 - channel_failed
             message:
               type: string
             kind:
               $ref: "#/components/schemas/ErrorKind"
+            checks:
+              type: array
+              description: With code `check_failed`, every check of the refused move.
+              items:
+                $ref: "#/components/schemas/CheckResult"
     Health:
       type: object
       required: [ok, sign_in]
@@ -9070,6 +10022,11 @@ components:
             Merged last, after the scope overrides. Needs a run tag (400
             without) and a key with role `change` or `admin` (403 without).
             The rows' `config_hash` covers it.
+        variables:
+          type: object
+          description: Fills the bound prompt; not with `request.variables`.
+          additionalProperties:
+            type: [string, number, boolean]
         pick:
           type: string
           maxLength: 256
@@ -10915,6 +11872,580 @@ components:
         next_cursor:
           type: string
           description: Empty on the last page.
+
+    # ---- Prompt routes ----
+
+    PromptList:
+      type: object
+      required: [prompts]
+      properties:
+        prompts:
+          type: array
+          items:
+            $ref: "#/components/schemas/PromptSummary"
+    PromptSummary:
+      type: object
+      required: [name, type, newest_version, labels, updated_at, updated_by, bindings]
+      properties:
+        name:
+          type: string
+        type:
+          type: string
+          enum:
+            - text
+            - chat
+        newest_version:
+          type: integer
+          format: int64
+        labels:
+          type: object
+          description: Each label and the version it names.
+          additionalProperties:
+            type: integer
+            format: int64
+        tags:
+          type: array
+          items:
+            type: string
+        description:
+          type: string
+        updated_at:
+          type: string
+          format: date-time
+        updated_by:
+          type: string
+        bindings:
+          type: array
+          description: The operations and variants that bind the prompt.
+          items:
+            $ref: "#/components/schemas/PromptBinding"
+        version:
+          type: integer
+          format: int64
+          description: With `full=true`, the version `spec` is.
+        spec:
+          $ref: "#/components/schemas/PromptSpec"
+          description: With `full=true`, the spec of the newest version, or of `label`'s.
+    PromptBinding:
+      type: object
+      description: One settings block that binds a prompt.
+      required: [kind, name]
+      properties:
+        kind:
+          $ref: "#/components/schemas/ObjectKind"
+        name:
+          type: string
+        variant:
+          type: string
+          description: The variant whose settings bind it; absent for the object's own settings.
+        label:
+          type: string
+        version:
+          type: integer
+          format: int64
+    PromptVersionDetail:
+      type: object
+      required: [name, version, newest_version, spec, labels, reason, actor, actor_kind, change_id, created_at]
+      properties:
+        name:
+          type: string
+        version:
+          type: integer
+          format: int64
+        newest_version:
+          type: integer
+          format: int64
+        spec:
+          $ref: "#/components/schemas/PromptSpec"
+        labels:
+          type: array
+          description: The labels that name this version.
+          items:
+            type: string
+        reason:
+          type: string
+        actor:
+          type: string
+        actor_kind:
+          type: string
+        on_behalf_of:
+          type: string
+        change_id:
+          type: integer
+          format: int64
+        created_at:
+          type: string
+          format: date-time
+        resolved:
+          $ref: "#/components/schemas/ResolvedPrompt"
+          description: With `resolve=true`, the template with its includes expanded.
+    PromptVersionList:
+      type: object
+      required: [name, versions]
+      properties:
+        name:
+          type: string
+        versions:
+          type: array
+          items:
+            $ref: "#/components/schemas/PromptVersionEntry"
+    PromptVersionEntry:
+      type: object
+      required: [version, labels, reason, actor, actor_kind, change_id, created_at]
+      properties:
+        version:
+          type: integer
+          format: int64
+        deleted:
+          type: boolean
+        labels:
+          type: array
+          items:
+            type: string
+        reason:
+          type: string
+        actor:
+          type: string
+        actor_kind:
+          type: string
+        on_behalf_of:
+          type: string
+        change_id:
+          type: integer
+          format: int64
+        created_at:
+          type: string
+          format: date-time
+    PromptDiff:
+      type: object
+      required: [name, from, to, diff, variables_added, variables_removed]
+      properties:
+        name:
+          type: string
+        from:
+          type: integer
+          format: int64
+        to:
+          type: integer
+          format: int64
+        diff:
+          type: string
+          description: A unified diff; empty when the versions hold the same template.
+        variables_added:
+          type: array
+          items:
+            type: string
+        variables_removed:
+          type: array
+          items:
+            type: string
+    PromptStatsReport:
+      type: object
+      required: [name, since, versions]
+      properties:
+        name:
+          type: string
+        since:
+          type: string
+          format: date-time
+        versions:
+          type: array
+          items:
+            $ref: "#/components/schemas/PromptVersionStats"
+    SetPromptLabelRequest:
+      type: object
+      required: [version]
+      properties:
+        version:
+          type: integer
+          format: int64
+          minimum: 1
+        force:
+          type: boolean
+          description: Move the label even when a check fails.
+    PromptLabelResult:
+      type: object
+      required: [object, change]
+      properties:
+        object:
+          $ref: "#/components/schemas/Object"
+        change:
+          $ref: "#/components/schemas/Change"
+        warnings:
+          type: array
+          description: The failed advisory results of the move; absent when none.
+          items:
+            $ref: "#/components/schemas/CheckResult"
+    CheckPromptRequest:
+      type: object
+      required: [version]
+      properties:
+        version:
+          type: integer
+          format: int64
+          minimum: 1
+        label:
+          type: string
+          default: production
+    CheckPromptResult:
+      type: object
+      required: [name, label, from_version, version, protected, ok, checks]
+      properties:
+        name:
+          type: string
+        label:
+          type: string
+        from_version:
+          type: integer
+          format: int64
+          description: The version the label names now; 0 when it names none.
+        version:
+          type: integer
+          format: int64
+        protected:
+          type: boolean
+        ok:
+          type: boolean
+        checks:
+          type: array
+          items:
+            $ref: "#/components/schemas/CheckResult"
+    RenderPromptRequest:
+      type: object
+      description: A `name` (with `version` or `label`) or a `spec`.
+      properties:
+        name:
+          type: string
+        version:
+          type: integer
+          format: int64
+          minimum: 1
+        label:
+          type: string
+        spec:
+          $ref: "#/components/schemas/PromptSpec"
+        variables:
+          type: object
+          additionalProperties:
+            type: [string, number, boolean]
+        messages:
+          type: array
+          description: The messages a placeholder takes.
+          items:
+            $ref: "#/components/schemas/Message"
+    RenderPromptResult:
+      type: object
+      required: [type, missing, cacheable_prefix]
+      properties:
+        name:
+          type: string
+        version:
+          type: integer
+          format: int64
+        type:
+          type: string
+          enum:
+            - text
+            - chat
+        text:
+          type: string
+        messages:
+          type: array
+          items:
+            $ref: "#/components/schemas/Message"
+        system:
+          type: array
+          items:
+            $ref: "#/components/schemas/ContentPart"
+        missing:
+          type: array
+          description: The required variables no value or default filled.
+          items:
+            type: string
+        cacheable_prefix:
+          type: integer
+          description: How many UTF-8 bytes (not characters) at the start of the rendered prompt hold no variable, so a vendor prompt cache can keep them.
+        includes:
+          type: array
+          items:
+            $ref: "#/components/schemas/PromptVersionRef"
+    PushPromptsRequest:
+      type: object
+      required: [prompts]
+      properties:
+        prompts:
+          type: array
+          items:
+            $ref: "#/components/schemas/PushPrompt"
+        prune_prefix:
+          type: string
+          description: Delete each live prompt under this prefix that `prompts` does not hold.
+        force:
+          type: boolean
+          description: Write over prompts that moved since their `base_version`, and move labels whose checks fail.
+    PushPrompt:
+      type: object
+      required: [name, spec]
+      properties:
+        name:
+          type: string
+        spec:
+          $ref: "#/components/schemas/PromptSpec"
+        base_version:
+          type: integer
+          format: int64
+          minimum: 0
+          description: The version the pusher started from; 0 for a new prompt.
+        labels:
+          type: array
+          description: Labels to point at the written version.
+          items:
+            type: string
+    PushPromptsResult:
+      type: object
+      required: [results, changes]
+      properties:
+        results:
+          type: array
+          items:
+            $ref: "#/components/schemas/PushPromptResult"
+        changes:
+          type: array
+          items:
+            $ref: "#/components/schemas/Change"
+    PushPromptResult:
+      type: object
+      required: [name, status]
+      properties:
+        name:
+          type: string
+        status:
+          type: string
+          enum:
+            - created
+            - updated
+            - unchanged
+            - deleted
+            - conflict
+        version:
+          type: integer
+          format: int64
+        base_version:
+          type: integer
+          format: int64
+        labels:
+          type: array
+          items:
+            type: string
+        diff:
+          type: string
+          description: A unified diff from the stored version.
+    BindPromptRequest:
+      type: object
+      required: [prompt]
+      properties:
+        variant:
+          type: string
+          description: The variant to bind; absent binds the operation's own settings.
+        prompt:
+          description: The prompt to bind, or null to unbind.
+          anyOf:
+            - $ref: "#/components/schemas/PromptRef"
+            - type: "null"
+        expected_version:
+          type: integer
+          format: int64
+          description: Write only if the operation is at this version.
+    PlaygroundRunRequest:
+      type: object
+      required: [columns]
+      properties:
+        variables:
+          type: object
+          additionalProperties:
+            type: [string, number, boolean]
+        messages:
+          type: array
+          items:
+            $ref: "#/components/schemas/Message"
+        columns:
+          type: array
+          minItems: 1
+          maxItems: 4
+          items:
+            $ref: "#/components/schemas/PlaygroundColumn"
+    PlaygroundColumn:
+      type: object
+      properties:
+        operation:
+          type: string
+        model:
+          type: string
+        variant:
+          type: string
+        prompt:
+          $ref: "#/components/schemas/PromptRef"
+        draft:
+          $ref: "#/components/schemas/PromptSpec"
+        thinking:
+          $ref: "#/components/schemas/ThinkingLevel"
+        max_tokens:
+          type: integer
+          minimum: 0
+        temperature:
+          type: number
+          minimum: 0
+    PlaygroundRunResult:
+      type: object
+      required: [run, columns]
+      properties:
+        run:
+          type: string
+          description: The run tag every column's call carries.
+        columns:
+          type: array
+          items:
+            $ref: "#/components/schemas/PlaygroundColumnResult"
+    PlaygroundColumnResult:
+      type: object
+      properties:
+        call_id:
+          type: string
+          format: uuid
+        request:
+          $ref: "#/components/schemas/Request"
+        response:
+          $ref: "#/components/schemas/Response"
+        usage:
+          $ref: "#/components/schemas/Usage"
+        cost_usd:
+          type: number
+        latency_ms:
+          type: integer
+          format: int64
+        error:
+          type: object
+          required: [code, message]
+          properties:
+            code:
+              type: string
+            message:
+              type: string
+            kind:
+              $ref: "#/components/schemas/ErrorKind"
+    FetchedPromptList:
+      type: object
+      required: [prompts]
+      properties:
+        prompts:
+          type: array
+          items:
+            $ref: "#/components/schemas/ResolvedPrompt"
+    LangfusePrompt:
+      type: object
+      description: One prompt version in the shape of Langfuse's public API.
+      required: [name, version, type, prompt, config, labels, tags, commitMessage]
+      properties:
+        name:
+          type: string
+        version:
+          type: integer
+          format: int64
+        type:
+          type: string
+          enum:
+            - text
+            - chat
+        prompt:
+          description: The template of a text prompt, or the messages of a chat prompt.
+          oneOf:
+            - type: string
+            - type: array
+              items:
+                $ref: "#/components/schemas/LangfuseChatMessage"
+        config:
+          type: object
+          description: "`{}` when the version has none."
+        labels:
+          type: array
+          items:
+            type: string
+        tags:
+          type: array
+          items:
+            type: string
+        commitMessage:
+          type: [string, "null"]
+    LangfuseChatMessage:
+      type: object
+      description: One message of a chat prompt; a placeholder has `type` placeholder and `name`.
+      properties:
+        type:
+          type: string
+        role:
+          type: string
+        content:
+          type: string
+        name:
+          type: string
+    LangfusePromptMeta:
+      type: object
+      required: [name, type, versions, labels, tags, lastUpdatedAt, lastConfig]
+      properties:
+        name:
+          type: string
+        type:
+          type: string
+          enum:
+            - text
+            - chat
+        versions:
+          type: array
+          items:
+            type: integer
+            format: int64
+        labels:
+          type: array
+          items:
+            type: string
+        tags:
+          type: array
+          items:
+            type: string
+        lastUpdatedAt:
+          type: string
+          format: date-time
+        lastConfig:
+          description: The config of the newest version; `{}` when none.
+    LangfusePromptList:
+      type: object
+      required: [data, meta]
+      properties:
+        data:
+          type: array
+          items:
+            $ref: "#/components/schemas/LangfusePromptMeta"
+        meta:
+          type: object
+          required: [page, limit, totalItems, totalPages]
+          properties:
+            page:
+              type: integer
+            limit:
+              type: integer
+            totalItems:
+              type: integer
+            totalPages:
+              type: integer
+    LangfuseError:
+      type: object
+      description: Langfuse's error body.
+      required: [message, error]
+      properties:
+        message:
+          type: string
+        error:
+          type: string
 
     # ---- observability ----
 
