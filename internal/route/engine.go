@@ -1,0 +1,274 @@
+// Copyright 2026 The bobr Authors
+// SPDX-License-Identifier: Apache-2.0
+
+// Package route is the route engine: it runs one call across the tiers of its effective route.
+package route
+
+import (
+	"context"
+	"errors"
+	"math/rand/v2"
+	"strings"
+	"time"
+
+	"github.com/Ken-Technology/bobr/internal/core"
+	"github.com/Ken-Technology/bobr/internal/simple"
+)
+
+// MaxWeight is the largest weight the pick uses; a larger one counts as MaxWeight.
+const MaxWeight = 1_000_000
+
+// Engine implements core.Router.
+//
+// It walks the tiers of r.Model.Route in order. Inside a tier it draws the
+// vendors it has not tried yet, by weight. After a failed or refused attempt it
+// follows the route vendor's rule for the failure kind (ActionFor): retry the
+// same vendor, try another vendor of the tier, go to the next tier, or stop.
+type Engine struct {
+	Gate       core.Gate
+	MaxRetries int                                              // retries of one target in one call; 0 means 2, below 0 means none
+	MaxWait    time.Duration                                    // the longest wait before a retry; 0 means 10 seconds
+	Rand       func() float64                                   // a number in [0, 1), for the pick and the jitter; nil means math/rand/v2's Float64
+	Sleep      func(ctx context.Context, d time.Duration) error // nil means a timer that ends early with ctx.Err() when ctx ends
+}
+
+var _ core.Router = (*Engine)(nil)
+
+// New returns an engine on gate g with every default.
+func New(g core.Gate) *Engine { return &Engine{Gate: g} }
+
+// ActionFor is what the engine does after a failure of kind k on rv:
+// rv.On[k] when set, else core.DefaultActions[k], else core.ActionNextVendor.
+func ActionFor(rv core.RouteVendor, k core.ErrorKind) core.Action {
+	if a := rv.On[k]; a != "" {
+		return a
+	}
+	if a, ok := core.DefaultActions[k]; ok {
+		return a
+	}
+	return core.ActionNextVendor
+}
+
+// Do runs one call. It implements core.Router: it never reads the route from
+// snap, never writes into r.Model.Route, and reports every try, sent or
+// refused, to onAttempt exactly once.
+func (e *Engine) Do(ctx context.Context, snap *core.Snapshot, r *core.Resolved, _ core.RouteHints, send core.Send, onAttempt func(core.Attempt)) error {
+	if !hasVendor(r.Model.Route) {
+		return core.Errorf(core.ErrInvalid, "model %s has no route", r.ModelName)
+	}
+	var c callErr
+	for tier, tr := range r.Model.Route {
+		tried := make([]bool, len(tr.Vendors))
+	vendors:
+		for {
+			i := pick(tr.Vendors, tried, e.rand())
+			if i < 0 {
+				break // every vendor of this tier was tried
+			}
+			tried[i] = true
+			rv := tr.Vendors[i]
+			for retries := 0; ; retries++ {
+				if err := ctx.Err(); err != nil {
+					return c.stopped(err)
+				}
+				att, sent, missing := e.try(ctx, snap, r.ModelName, tier, rv, send)
+				onAttempt(att)
+				if att.Err == nil {
+					return nil
+				}
+				if att.Committed {
+					return att.Err
+				}
+				c.add(att, sent)
+				action := ActionFor(rv, att.Err.Kind)
+				if missing {
+					action = core.ActionNextVendor
+				}
+				if action == core.ActionRetry {
+					if wait, ok := e.retryWait(ctx, retries, att.Err.RetryAfter); ok {
+						if e.sleep(ctx, wait) != nil {
+							return c.err()
+						}
+						continue
+					}
+					action = core.ActionNextVendor
+				}
+				switch action {
+				case core.ActionStop:
+					return c.err()
+				case core.ActionNextTier:
+					break vendors
+				default:
+					continue vendors
+				}
+			}
+		}
+	}
+	return c.err()
+}
+
+// try makes one try of rv: it builds the target, asks the gate, and sends with
+// the route vendor's timeout. sent is false for a refused target and for a
+// vendor missing from the registry; missing is true for the latter.
+func (e *Engine) try(ctx context.Context, snap *core.Snapshot, model string, tier int, rv core.RouteVendor, send core.Send) (att core.Attempt, sent, missing bool) {
+	t, err := simple.TargetFor(snap, model, tier, rv)
+	if err != nil {
+		return core.Attempt{
+			Target: core.Target{Project: snap.Project, Model: model, Vendor: rv.Vendor, VendorModel: rv.VendorModel, Route: rv, Tier: tier},
+			Err:    &core.VendorError{Kind: core.ErrServer, Message: "bobr: vendor " + rv.Vendor + " is not registered"},
+		}, false, true
+	}
+	done, refused := e.Gate.Allow(t)
+	if refused != nil {
+		return core.Attempt{Target: t, Err: refused}, false, false
+	}
+	sctx, cancel := ctx, context.CancelFunc(func() {})
+	if rv.TimeoutMS > 0 {
+		sctx, cancel = context.WithTimeout(ctx, time.Duration(rv.TimeoutMS)*time.Millisecond)
+	}
+	att = send(sctx, t)
+	cancel()
+	done(att.Usage, att.Err)
+	return att, true, false
+}
+
+// retryWait is the wait before retry number retries+1 of one target, and
+// whether that retry may be made: under MaxRetries, a wait of at most MaxWait,
+// and a wait that ends before the call's deadline.
+func (e *Engine) retryWait(ctx context.Context, retries int, retryAfter time.Duration) (time.Duration, bool) {
+	maxRetries, maxWait := e.MaxRetries, e.MaxWait
+	if maxRetries == 0 {
+		maxRetries = 2
+	}
+	if maxWait == 0 {
+		maxWait = 10 * time.Second
+	}
+	if retries >= maxRetries {
+		return 0, false
+	}
+	wait := retryAfter
+	if wait <= 0 {
+		// The backoff, with a jitter of plus or minus 20%, so calls that failed together do not retry together.
+		b := 250 * time.Millisecond << retries
+		wait = b*4/5 + time.Duration(e.rand()*float64(b*2/5))
+	}
+	if wait > maxWait {
+		return 0, false
+	}
+	if dl, ok := ctx.Deadline(); ok && time.Until(dl) <= wait {
+		return 0, false
+	}
+	return wait, true
+}
+
+func (e *Engine) rand() float64 {
+	if e.Rand != nil {
+		return e.Rand()
+	}
+	return rand.Float64()
+}
+
+func (e *Engine) sleep(ctx context.Context, d time.Duration) error {
+	if e.Sleep != nil {
+		return e.Sleep(ctx, d)
+	}
+	t := time.NewTimer(d)
+	defer t.Stop()
+	select {
+	case <-t.C:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
+// pick draws one vendor not yet tried, with probability proportional to its
+// weight, from u in [0, 1). It returns -1 when every vendor was tried.
+func pick(vs []core.RouteVendor, tried []bool, u float64) int {
+	total, last := 0, -1
+	for i, v := range vs {
+		if !tried[i] {
+			total += weight(v)
+			last = i
+		}
+	}
+	if last < 0 {
+		return -1
+	}
+	x := min(max(int(u*float64(total)), 0), total-1)
+	for i, v := range vs {
+		if tried[i] {
+			continue
+		}
+		if x < weight(v) {
+			return i
+		}
+		x -= weight(v)
+	}
+	return last
+}
+
+// weight is a route vendor's weight in the pick: below 1 counts as 1, above MaxWeight as MaxWeight.
+func weight(v core.RouteVendor) int {
+	return min(max(v.Weight, 1), MaxWeight)
+}
+
+func hasVendor(route []core.Tier) bool {
+	for _, t := range route {
+		if len(t.Vendors) > 0 {
+			return true
+		}
+	}
+	return false
+}
+
+// callErr keeps what the call's error is made of: why each reported attempt
+// failed, the last reported error, and the last error of an attempt that was sent.
+type callErr struct {
+	tried    []string
+	last     *core.VendorError
+	lastSent *core.VendorError
+}
+
+func (c *callErr) add(att core.Attempt, sent bool) {
+	c.tried = append(c.tried, att.Target.Vendor+": "+string(att.Err.Kind))
+	c.last = att.Err
+	if sent {
+		c.lastSent = att.Err
+	}
+}
+
+// err is the call's error: the last sent attempt's error, or the last reported
+// one when none was sent. With more than one attempt it is a copy whose
+// message ends with why each target was dropped; an attempt's own error is
+// never changed, since its row was built from it.
+func (c *callErr) err() error {
+	e := c.lastSent
+	if e == nil {
+		e = c.last
+	}
+	if e == nil {
+		return &core.VendorError{Kind: core.ErrServer, Message: "bobr: no attempt was made"}
+	}
+	if len(c.tried) < 2 {
+		return e
+	}
+	msg := "tried " + strings.Join(c.tried, ", ")
+	if e.Message != "" {
+		msg = e.Message + "; " + msg
+	}
+	return &core.VendorError{Kind: e.Kind, HTTPStatus: e.HTTPStatus, RetryAfter: e.RetryAfter, Message: msg}
+}
+
+// stopped is the call's error when ctx ended before a try: the call's error
+// when an attempt was reported, else a timeout or a cancellation of its own.
+func (c *callErr) stopped(ctxErr error) error {
+	if len(c.tried) > 0 {
+		return c.err()
+	}
+	kind := core.ErrCanceled
+	if errors.Is(ctxErr, context.DeadlineExceeded) {
+		kind = core.ErrTimeout
+	}
+	return &core.VendorError{Kind: kind, Message: "bobr: the call ended before an attempt could start"}
+}
