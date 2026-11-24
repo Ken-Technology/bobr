@@ -92,6 +92,24 @@ func TestAcceptanceStep8Resolver(t *testing.T) {
 	if res, err := resolvePick(t, s, "support.pickable", "t1", ""); err != nil || res.ModelName != "small-1" || res.Picked != "" {
 		t.Errorf("no pick: %v, %+v", err, res)
 	}
+
+	// GET /admin/v1/resolve answers as a call would.
+	for _, c := range []struct {
+		query  string
+		status int
+		want   string
+	}{
+		{"operation=support.pickable&tenant=t1&pick=alt-1", http.StatusOK, `"picked":"alt-1"`},
+		{"operation=support.pickable&tenant=t1&pick=byok-1", http.StatusBadRequest,
+			`{"error":{"code":"pick_not_allowed","message":"model byok-1 is not allowed for operation support.pickable; allowed: small-1, alt-1, own-1"}}`},
+		{"operation=support.private&tenant=t1&pick=alt-1", http.StatusBadRequest,
+			`{"error":{"code":"pick_not_allowed","message":"operation support.private allows no picks"}}`},
+	} {
+		resp, body := s.Do(t, "GET", "/admin/v1/resolve?"+c.query, "")
+		if resp.StatusCode != c.status || !strings.Contains(string(body), c.want) {
+			t.Errorf("resolve %s: %d %s, want %d with %s", c.query, resp.StatusCode, body, c.status, c.want)
+		}
+	}
 }
 
 func TestPickOverrideForcesModel(t *testing.T) {
