@@ -1222,8 +1222,8 @@ paths:
         tokens are taken out of `output_tokens`. At most 1,000 rows and 8 MiB
         per request. Every row is checked before any is stored; the first
         problem answers `invalid` and names the row as `calls[i]`. Ledger rows
-        are not a config change: this takes no `X-Bobr-Reason` and has no dry
-        run.
+        are not a config change: this takes no `X-Bobr-Reason` and has
+        no dry run.
       x-bobr-role: call
       security:
         - bearerAuth: []
