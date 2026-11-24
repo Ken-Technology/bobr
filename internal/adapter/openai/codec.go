@@ -18,8 +18,6 @@ import (
 )
 
 var (
-	errTools    = errors.New("tools arrive in a later release")
-	errJSON     = errors.New("JSON output arrives in a later release")
 	errLogprobs = errors.New("logprobs arrive in a later release")
 	errAudio    = errors.New("audio output arrives in a later release")
 )
@@ -32,10 +30,8 @@ func DecodeRequest(body []byte) (req *core.Request, model string, err error) {
 		return nil, "", errors.New("the body must be a JSON object")
 	}
 	req = &core.Request{Format: "openai"}
-	for _, k := range []string{"tools", "tool_choice", "functions", "function_call"} {
-		if present(top[k]) {
-			return nil, "", errTools
-		}
+	if err := decodeTools(top, req); err != nil {
+		return nil, "", err
 	}
 	if err := field(top, "model", &model); err != nil {
 		return nil, "", err
@@ -102,13 +98,8 @@ func DecodeRequest(body []byte) (req *core.Request, model string, err error) {
 	if present(top["audio"]) || slices.Contains(modalities, "audio") {
 		return nil, "", errAudio
 	}
-	if rf := top["response_format"]; present(rf) {
-		var f struct {
-			Type string `json:"type"`
-		}
-		if json.Unmarshal(rf, &f) != nil || f.Type != "text" {
-			return nil, "", errJSON
-		}
+	if err := decodeResponseFormat(top["response_format"], req); err != nil {
+		return nil, "", err
 	}
 	for k, v := range top {
 		if !decoded[k] {
@@ -126,7 +117,7 @@ func DecodeRequest(body []byte) (req *core.Request, model string, err error) {
 var decoded = map[string]bool{
 	"model": true, "messages": true, "max_tokens": true, "max_completion_tokens": true, "temperature": true,
 	"top_p": true, "stop": true, "stream": true, "reasoning_effort": true, "prompt_cache_key": true, "n": true,
-	"response_format": true, "tools": true, "tool_choice": true, "functions": true, "function_call": true,
+	"response_format": true, "tools": true, "tool_choice": true, "parallel_tool_calls": true, "functions": true, "function_call": true,
 	"logprobs": true, "top_logprobs": true, "audio": true, "service_tier": true,
 }
 
@@ -163,8 +154,12 @@ func decodeMessages(raw json.RawMessage, req *core.Request) error {
 		if json.Unmarshal(m["role"], &role) != nil {
 			return fmt.Errorf("message %d needs a role", i)
 		}
-		if tc := m["tool_calls"]; present(tc) && !bytes.Equal(bytes.TrimSpace(tc), []byte("[]")) {
-			return errTools
+		calls, err := decodeToolCalls(m["tool_calls"])
+		if err != nil {
+			return err
+		}
+		if len(calls) > 0 && role != "assistant" {
+			return fmt.Errorf("message %d: only an assistant message has tool_calls", i)
 		}
 		parts, err := decodeContent(m["content"])
 		if err != nil {
@@ -179,11 +174,18 @@ func decodeMessages(raw json.RawMessage, req *core.Request) error {
 			req.Messages = append(req.Messages, core.Message{Role: core.RoleSystem, Content: parts})
 		case "user", "assistant":
 			leading = false
-			req.Messages = append(req.Messages, core.Message{Role: core.Role(role), Content: parts})
-		case "tool", "function":
-			return errTools
+			req.Messages = append(req.Messages, core.Message{Role: core.Role(role), Content: parts, ToolCalls: calls})
+		case "tool":
+			leading = false
+			msg, err := decodeToolMessage(m, parts)
+			if err != nil {
+				return fmt.Errorf("message %d: %w", i, err)
+			}
+			req.Messages = append(req.Messages, msg)
+		case "function":
+			return errFunctions
 		default:
-			return fmt.Errorf("message %d has a role that is not system, developer, user or assistant", i)
+			return fmt.Errorf("message %d has a role that is not system, developer, user, assistant or tool", i)
 		}
 	}
 	return nil
@@ -238,17 +240,11 @@ func decodeContent(raw json.RawMessage) ([]core.ContentPart, error) {
 // inbound format left there is not OpenAI's.
 func EncodeRequest(req *core.Request, t core.Target) ([]byte, error) {
 	same := req.Format == "openai"
-	if len(req.Tools) > 0 || req.ToolChoice != nil {
-		return nil, errTools
-	}
-	if rf := req.ResponseFormat; rf != nil && rf.Type != "" && rf.Type != "text" {
-		return nil, errJSON
-	}
 	type message struct {
 		Role    string `json:"role"`
 		Content any    `json:"content"`
 	}
-	var msgs []message
+	var msgs []any
 	if len(req.System) > 0 {
 		c, err := encodeContent(req.System, same)
 		if err != nil {
@@ -257,8 +253,13 @@ func EncodeRequest(req *core.Request, t core.Target) ([]byte, error) {
 		msgs = append(msgs, message{Role: "system", Content: c})
 	}
 	for _, m := range req.Messages {
-		if len(m.ToolCalls) > 0 || m.ToolCallID != "" || m.Role == core.RoleTool {
-			return nil, errTools
+		if len(m.ToolCalls) > 0 || m.Role == core.RoleTool {
+			tm, err := encodeToolTurn(m, same)
+			if err != nil {
+				return nil, err
+			}
+			msgs = append(msgs, tm)
+			continue
 		}
 		c, err := encodeContent(m.Content, same)
 		if err != nil {
@@ -297,6 +298,9 @@ func EncodeRequest(req *core.Request, t core.Target) ([]byte, error) {
 	}
 	if t.ServiceTier != "" {
 		out["service_tier"] = t.ServiceTier
+	}
+	if err := encodeTools(req, out); err != nil {
+		return nil, err
 	}
 	if same {
 		for k, v := range req.Extra {
@@ -352,13 +356,7 @@ type choice struct {
 		Role      string          `json:"role"`
 		Content   json.RawMessage `json:"content"`
 		Refusal   json.RawMessage `json:"refusal"`
-		ToolCalls []struct {
-			ID       string `json:"id"`
-			Function struct {
-				Name      string `json:"name"`
-				Arguments string `json:"arguments"`
-			} `json:"function"`
-		} `json:"tool_calls,omitempty"`
+		ToolCalls []toolCall      `json:"tool_calls,omitempty"`
 	} `json:"message"`
 	FinishReason string          `json:"finish_reason"`
 	Logprobs     json.RawMessage `json:"logprobs"`
@@ -433,9 +431,9 @@ func DecodeResponse(body []byte) (*core.Response, error) {
 		out.Content = []core.ContentPart{{Type: core.PartText, Text: text}}
 	}
 	for _, tc := range ch.Message.ToolCalls {
-		args := json.RawMessage(tc.Function.Arguments)
-		if !json.Valid(args) {
-			args, _ = json.Marshal(tc.Function.Arguments)
+		args, ok := toolArguments(tc.Function.Arguments)
+		if !ok {
+			return out, bad(core.ErrBadOutput, "the vendor's answer has a tool call whose arguments are not JSON")
 		}
 		out.ToolCalls = append(out.ToolCalls, core.ToolCall{ID: tc.ID, Name: tc.Function.Name, Arguments: args})
 	}
@@ -473,7 +471,13 @@ func EncodeResponse(resp *core.Response, model string, created int64) ([]byte, e
 	if err != nil {
 		return nil, err
 	}
+	if text.Len() == 0 && len(resp.ToolCalls) > 0 {
+		content = json.RawMessage("null")
+	}
 	ch := choice{FinishReason: resp.FinishReason}
+	if ch.Message.ToolCalls, err = encodeToolCalls(resp.ToolCalls); err != nil {
+		return nil, err
+	}
 	if ch.FinishReason == "" {
 		ch.FinishReason = "stop"
 	}

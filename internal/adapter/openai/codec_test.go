@@ -140,14 +140,11 @@ func TestFields(t *testing.T) {
 func TestRefusedRequests(t *testing.T) {
 	user := `{"role":"user","content":"hi"}`
 	cases := map[string]string{
-		"tools":           `{"messages":[` + user + `],"tools":[{"type":"function","function":{"name":"f"}}]}`,
-		"tool choice":     `{"messages":[` + user + `],"tool_choice":"auto"}`,
 		"functions":       `{"messages":[` + user + `],"functions":[{"name":"f"}]}`,
-		"tool role":       `{"messages":[` + user + `,{"role":"tool","tool_call_id":"c1","content":"42"}]}`,
-		"tool calls":      `{"messages":[{"role":"assistant","content":null,"tool_calls":[{"id":"c1","type":"function","function":{"name":"f","arguments":"{}"}}]}]}`,
+		"function call":   `{"messages":[` + user + `],"function_call":"auto"}`,
+		"function role":   `{"messages":[` + user + `,{"role":"function","name":"f","content":"42"}]}`,
 		"n":               `{"messages":[` + user + `],"n":2}`,
-		"json object":     `{"messages":[` + user + `],"response_format":{"type":"json_object"}}`,
-		"json schema":     `{"messages":[` + user + `],"response_format":{"type":"json_schema","json_schema":{"name":"x"}}}`,
+		"response format": `{"messages":[` + user + `],"response_format":{"type":"xml"}}`,
 		"effort":          `{"messages":[` + user + `],"reasoning_effort":"extreme"}`,
 		"empty messages":  `{"messages":[]}`,
 		"no messages":     `{"model":"x"}`,
@@ -168,9 +165,9 @@ func TestRefusedRequests(t *testing.T) {
 		}
 	}
 	for name, want := range map[string]string{
-		"tools": "tools arrive in a later release", "tool role": "tools arrive in a later release",
-		"tool calls": "tools arrive in a later release", "n": "n above 1 is not supported",
-		"json object": "JSON output arrives in a later release", "logprobs": "logprobs arrive in a later release",
+		"functions": "use tools instead of functions", "function call": "use tools instead of functions",
+		"function role": "use tools instead of functions", "n": "n above 1 is not supported",
+		"logprobs": "logprobs arrive in a later release",
 		"top logprobs": "logprobs arrive in a later release", "audio": "audio output arrives in a later release",
 		"audio modality": "audio output arrives in a later release",
 	} {
@@ -180,9 +177,8 @@ func TestRefusedRequests(t *testing.T) {
 	}
 	msgs := []core.Message{{Role: core.RoleUser, Content: []core.ContentPart{{Type: core.PartText, Text: "hi"}}}}
 	for name, req := range map[string]*core.Request{
-		"tools":       {Messages: msgs, Tools: []core.Tool{{Name: "f"}}},
-		"tool choice": {Messages: msgs, ToolChoice: &core.ToolChoice{Mode: "auto"}},
-		"json":        {Messages: msgs, ResponseFormat: &core.ResponseFormat{Type: "json_object"}},
+		"tool choice": {Messages: msgs, ToolChoice: &core.ToolChoice{Mode: "sometimes"}},
+		"format":      {Messages: msgs, ResponseFormat: &core.ResponseFormat{Type: "xml"}},
 	} {
 		if _, err := openai.EncodeRequest(req, core.Target{VendorModel: "m"}); err == nil {
 			t.Errorf("encode %s: no error", name)
