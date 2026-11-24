@@ -4,15 +4,14 @@
 
 # check-license-headers.sh lists every .go, .sh, .sql, .ts, .tsx, .js, .mjs, .cs
 # and .css file in the repo (git ignored files excepted) that does not start with
-# the Apache-2.0 header, and exits 1 when there is one. The header is the first
-# two lines, after a #! line if there is one, with the comment marker of the
-# language:
+# the Apache-2.0 header, and exits 1 when there is one. The header is the first two
+# lines, after a #! line if there is one, with the comment marker of the language:
 #
 #   // Copyright 2026 The bobr Authors
 #   // SPDX-License-Identifier: Apache-2.0
 #
-# Go, TypeScript, JavaScript and C# use //, shell uses # and SQL uses --. CSS
-# wraps each line in /* and */:
+# Go, TypeScript, JavaScript and C# use //, shell uses # and SQL uses --. CSS wraps
+# each line in /* and */:
 #
 #   /* Copyright 2026 The bobr Authors */
 #   /* SPDX-License-Identifier: Apache-2.0 */

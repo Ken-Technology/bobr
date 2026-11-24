@@ -21,7 +21,7 @@ GO = $(eval GO := $$(go_bin))$(GO)
 # Never let the go command fetch a different toolchain.
 export GOTOOLCHAIN := local
 
-.PHONY: build test lint test-db clean sdk-cases web
+.PHONY: build test lint test-db clean web sdk-cases
 
 build:
 	$(GO) build -trimpath -ldflags "-X main.version=$(VERSION)" -o bin/bobr ./cmd/bobr

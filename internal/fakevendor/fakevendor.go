@@ -25,6 +25,7 @@ type Reply struct {
 	Text         string        // the assistant text of a built answer; "" means "Hello from the fake vendor."
 	FinishReason string        // "" means "stop"
 	Usage        *Usage        // nil means 12 prompt and 5 completion tokens
+	Stream       *StreamReply  // shapes a streamed answer, for a request whose body has "stream": true; nil means StreamReply{}
 }
 
 // Usage is what a built answer reports, in OpenAI's terms: Prompt includes Cached, and Completion includes Reasoning.

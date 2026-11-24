@@ -45,7 +45,10 @@ type process struct {
 }
 
 // StartProcess runs command with sh -c in dir and speaks the protocol over its stdin and stdout.
-// Its stderr goes to t.Log. Close closes stdin, waits up to 5 seconds, then kills the process.
+// Its stderr goes to t.Log. Close closes stdin, waits up to 5 seconds, then kills its process group.
+// The driver runs in a process group of its own, so a terminal's Ctrl-C does not reach it: a driver
+// that hangs when someone interrupts make sdk-cases outlives the run, while one that exits when its
+// stdin closes, as the protocol asks, stops with it.
 func StartProcess(t testing.TB, command, dir string) Driver {
 	t.Helper()
 	cmd := exec.Command("sh", "-c", command)
