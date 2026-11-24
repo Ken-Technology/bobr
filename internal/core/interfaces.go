@@ -29,6 +29,10 @@ type Snapshot struct {
 	// Keys holds the project's API keys that are not revoked, by the lowercase
 	// hex SHA-256 of the key. The key check reads them from memory.
 	Keys map[string]APIKey
+	// Skipped names each stored object this binary cannot decode, such as one
+	// a newer version wrote, as "<kind> <name>: <error>", sorted by kind and
+	// name. The snapshot leaves it out, so the rest of the project still loads.
+	Skipped []string
 }
 
 // PutObject is one write to the registry: a create, an update or a delete.
