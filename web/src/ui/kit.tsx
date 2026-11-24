@@ -15,7 +15,7 @@ import {
   useId,
   useRef,
 } from 'react';
-import { ApiError, isNotBuilt } from '../api/client';
+import { ApiError } from '../api/client';
 import { Icon, type IconName, Mark } from './Icon';
 
 export { Icon, Mark, type IconName } from './Icon';
@@ -183,11 +183,7 @@ export function EmptyState({ title, children, action, className, ...rest }:
 
 // ErrorState says what went wrong with a request, with a retry button when onRetry is set.
 export function ErrorState({ error, onRetry, ...rest }: { error: unknown; onRetry?: () => void } & Omit<HTMLAttributes<HTMLDivElement>, 'title'>) {
-  const title = isNotBuilt(error)
-    ? 'This server does not have this yet.'
-    : error instanceof ApiError
-      ? error.message
-      : 'Something went wrong.';
+  const title = error instanceof ApiError ? error.message : 'Something went wrong.';
   return <EmptyState {...rest} title={title} action={onRetry && <Button size="sm" onClick={onRetry}>Try again</Button>} />;
 }
 

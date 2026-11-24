@@ -79,7 +79,7 @@ function Person() {
         <span className="avatar" aria-hidden="true">{initials(p.name)}</span>
         <span className="who">
           <b>{p.name}</b>
-          {s.roleKnown && <small>{ROLES[p.role]}</small>}
+          <small>{ROLES[p.role]}</small>
         </span>
       </button>
       <ThemeSwitch iconOnly />

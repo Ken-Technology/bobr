@@ -2,8 +2,10 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { describe, expect, it } from 'vitest';
-import type { GroupSpec, ModelSpec, OperationSpec, SettingsSpec, Variant } from '../../api/types';
-import { changedPaths, changeLines, editRole, effectiveRoute, effectiveSettings, headerProblem, NAME, TEMPLATES } from './registry';
+import type { ApiObject, GroupSpec, ModelSpec, OperationSpec, SettingsSpec, Variant } from '../../api/types';
+import {
+  changedPaths, changeLines, editRole, effectiveRoute, effectiveSettings, headerProblem, NAME, opView, type Registry, TEMPLATES,
+} from './registry';
 
 const model: ModelSpec = {
   types: ['chat'],
@@ -50,6 +52,29 @@ describe('effectiveSettings', () => {
     expect(effectiveSettings(sameModel, withOrder).vendors).toEqual({ value: ['fake-c', 'fake-a'], source: 'group' });
     const ownOrder: OperationSpec = { group: 'g', type: 'chat', settings: { model: 'small-1', vendors: ['fake-b'] } };
     expect(effectiveSettings(ownOrder, withOrder).vendors).toEqual({ value: ['fake-b'], source: 'operation' });
+  });
+});
+
+describe('opView', () => {
+  const opObject = (spec: OperationSpec): ApiObject => ({
+    project: 'demo', kind: 'operation', name: 'support.reply', version: 1, spec: spec as never,
+    updated_at: '2026-11-20T10:00:00Z', updated_by: 'ana@example.com',
+  });
+  const registry = (): Registry => ({
+    operations: [], models: [], vendors: [], groups: [], overrides: [], loading: false, reload: () => undefined,
+  });
+
+  it('reads the settings of an only variant, as every call runs it', () => {
+    const op = opObject({ group: 'support', type: 'chat', settings: { model: 'a' }, variants: [{ name: 'only', weight: 1, settings: { model: 'b' } }] });
+    expect(opView(registry(), op).settings.model).toEqual({ value: 'b', source: 'variant' });
+  });
+
+  it('reads the operation\'s own settings when there are two variants', () => {
+    const op = opObject({
+      group: 'support', type: 'chat', settings: { model: 'a' },
+      variants: [{ name: 'x', weight: 50, settings: { model: 'b' } }, { name: 'y', weight: 50 }],
+    });
+    expect(opView(registry(), op).settings.model).toEqual({ value: 'a', source: 'operation' });
   });
 });
 
@@ -135,9 +160,13 @@ describe('editing rules', () => {
     expect(NAME.test('a'.repeat(129))).toBe(false);
   });
 
-  it('refuses a reason a request header cannot carry', () => {
+  it('takes a reason in any language, and refuses only control characters', () => {
     expect(headerProblem('longer replies, see TASK-7')).toBeUndefined();
     expect(headerProblem('café')).toBeUndefined();
-    expect(headerProblem('ship it \u{1F680}')).toContain('cannot carry');
+    expect(headerProblem('日本語')).toBeUndefined();
+    expect(headerProblem('ship it \u{1F680}')).toBeUndefined();
+    expect(headerProblem('tab\tis fine')).toBeUndefined();
+    expect(headerProblem('a\nb')).toContain('cannot carry');
+    expect(headerProblem('a\u007fb')).toContain('cannot carry');
   });
 });

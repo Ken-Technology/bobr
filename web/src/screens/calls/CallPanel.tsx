@@ -5,7 +5,7 @@
 // captured text. Captured text comes from an outside caller: it is only ever React text, never
 // markup, a link or an image source.
 import { useId } from 'react';
-import { ApiError, isNotBuilt } from '../../api/client';
+import { ApiError } from '../../api/client';
 import type { CallDetail, CallRow, CaptureText } from '../../api/types';
 import { dateShort, duration, money, timeOfDay, tokens } from '../../lib/format';
 import { useApi } from '../../lib/useApi';
@@ -162,7 +162,6 @@ function Captured({ id, attempts }: { id: string; attempts: CallRow[] }) {
   }
   if (!kept) return <Note icon="info" title="No text was kept">Capture was off for this call.</Note>;
   if (capture.error) {
-    if (isNotBuilt(capture.error)) return <Note icon="info" title="This server does not keep text yet." />;
     if (is404(capture.error)) {
       return <Note icon="info" title="The text has expired">Captured text is kept for the number of days in the project's settings.</Note>;
     }
@@ -214,7 +213,7 @@ export function CallPanel({ id, onClose }: { id: string; onClose(): void }) {
   const titleId = useId();
   const attempts = detail.data?.attempts ?? [];
   const last = attempts[attempts.length - 1];
-  const missing = (detail.data && !attempts.length) || (is404(detail.error) && !isNotBuilt(detail.error));
+  const missing = (detail.data && !attempts.length) || is404(detail.error);
 
   let body;
   if (missing) body = <EmptyState title="No call with this id." />;

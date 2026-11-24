@@ -2,7 +2,8 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { screen, waitFor } from '@testing-library/react';
+import { screen, waitFor, within } from '@testing-library/react';
+import { timeOfDay } from '../../lib/format';
 import { renderWithApp } from '../../test/render';
 import type { FixtureRoute } from '../../fixtures/transport';
 
@@ -80,7 +81,58 @@ describe('calls', () => {
 
     await user.clear(filter);
     await user.type(filter, `${B}{Enter}`);
-    expect(window.location.hash.startsWith(`#/calls/${B}`)).toBe(true);
+    expect(window.location.hash).toBe(`#/calls/${B}?model=small-1&tier=2&since=2026-11-20`);
+  });
+
+  it('clears a typed call id from the field once its call opens, so closing it leaves the filters only', async () => {
+    const { user } = renderWithApp({ routes, hash: '#/calls?model=large-1' });
+    await screen.findAllByRole('link', { name: /support\.reply/ });
+    const field = () => screen.getByLabelText('Filter or call id') as HTMLInputElement;
+    expect(field().value).toBe('model:large-1');
+
+    await user.type(field(), ` ${A}{Enter}`);
+    expect(window.location.hash).toBe(`#/calls/${A}?model=large-1`);
+    expect(await screen.findByText('Where is my order 1042?')).toBeTruthy();
+    expect(field().value).toBe('model:large-1');
+
+    await user.click(screen.getByRole('button', { name: 'Close' }));
+    expect(window.location.hash).toBe('#/calls?model=large-1');
+    expect(field().value).toBe('model:large-1');
+
+    // Adding a filter now keeps the closed call closed.
+    await user.type(field(), ' vendor:fake-b{Enter}');
+    expect(window.location.hash).toBe('#/calls?model=large-1&vendor=fake-b');
+  });
+
+  it('marks a sensitive call with a lock and a refused call in amber, and dates a call older than today', async () => {
+    const old = new Date(2026, 10, 20, 14, 3, 27).toISOString(); // Nov 20, 14:03 in local time
+    const R = '0193a1b2-0000-7000-8000-0000000000e1';
+    const R1 = row({ id: R, call_id: R, operation: 'support.limited', status: 'refused', error_kind: 'limited', cost_usd: 0, latency_ms: 0, started_at: old });
+    const list: FixtureRoute = { method: 'GET', path: '/admin/v1/calls', reply: () => ({ body: { calls: [B1, C1, R1], next_cursor: '' } }) };
+    renderWithApp({ routes: [list], hash: '#/calls' });
+
+    const sensitive = await screen.findByRole('link', { name: /agents\.plan/ });
+    expect(within(sensitive).getByTitle('Sensitive: text never stored')).toBeTruthy();
+    expect(within(screen.getByRole('link', { name: /support\.classify/ })).queryByTitle('Sensitive: text never stored')).toBeNull();
+
+    const refused = screen.getByRole('link', { name: /support\.limited/ });
+    const status = refused.querySelector('.c-st .st')!;
+    expect(status.textContent).toBe('Refused');
+    expect(status.classList.contains('warn')).toBe(true);
+    expect(refused.querySelector('.c-time')?.textContent).toBe('Nov 20, 14:03');
+    expect(sensitive.querySelector('.c-time')?.textContent).toBe(timeOfDay(C1.started_at as string));
+  });
+
+  it('shows all calls again on All, keeping the other filters', async () => {
+    const { user, calls } = renderWithApp({ routes, hash: '#/calls?status=error&model=large-1' });
+    await screen.findAllByRole('link', { name: /support\.reply/ });
+    expect(screen.getByRole('button', { name: 'Failed' }).getAttribute('aria-pressed')).toBe('true');
+
+    await user.click(screen.getByRole('button', { name: 'All' }));
+    expect(window.location.hash).toBe('#/calls?model=large-1');
+    await waitFor(() => expect(calls.filter((c) => c.path === '/admin/v1/calls').at(-1)!.query.get('status')).toBeNull());
+    expect(calls.filter((c) => c.path === '/admin/v1/calls').at(-1)!.query.get('model')).toBe('large-1');
+    expect(screen.getByRole('button', { name: 'All' }).getAttribute('aria-pressed')).toBe('true');
   });
 
   it('loads more, grouping a new attempt under a call already shown', async () => {
@@ -170,16 +222,6 @@ describe('call panel', () => {
     const { calls } = renderWithApp({ routes, hash: `#/calls/${C}` });
     expect(await screen.findByText('Not stored')).toBeTruthy();
     expect(calls.some((c) => c.path.endsWith('/capture'))).toBe(false);
-  });
-
-  it('says so while the server keeps no text', async () => {
-    const notBuilt: FixtureRoute = {
-      method: 'GET',
-      path: `/admin/v1/calls/${A}/capture`,
-      reply: () => ({ status: 404, body: { error: { code: 'not_found', message: 'GET /admin/v1/calls/{id}/capture is not built yet' } } }),
-    };
-    renderWithApp({ routes: [notBuilt, ...routes], hash: `#/calls/${A}` });
-    expect(await screen.findByText('This server does not keep text yet.')).toBeTruthy();
   });
 });
 

@@ -7,6 +7,7 @@ package route
 import (
 	"context"
 	"errors"
+	"math"
 	"math/rand/v2"
 	"strings"
 	"time"
@@ -123,8 +124,18 @@ func (e *Engine) try(ctx context.Context, snap *core.Snapshot, model string, tie
 		return core.Attempt{Target: t, Err: refused}, false, false
 	}
 	sctx, cancel := ctx, context.CancelFunc(func() {})
+	// A send that panics (an adapter tripping on a vendor's garbage) still ends its try, so the gate gets
+	// back its concurrency slot and its trial; the panic goes on up to the request's own recover.
+	defer func() {
+		if p := recover(); p != nil {
+			cancel()
+			done(core.Usage{}, &core.VendorError{Kind: core.ErrServer, Message: "bobr: the attempt panicked"})
+			panic(p)
+		}
+	}()
 	if rv.TimeoutMS > 0 {
-		sctx, cancel = context.WithTimeout(ctx, time.Duration(rv.TimeoutMS)*time.Millisecond)
+		// Capped first: a larger timeout_ms would wrap to a negative Duration, a deadline already past.
+		sctx, cancel = context.WithTimeout(ctx, time.Duration(min(rv.TimeoutMS, math.MaxInt64/int(time.Millisecond)))*time.Millisecond)
 	}
 	att = send(sctx, t)
 	cancel()

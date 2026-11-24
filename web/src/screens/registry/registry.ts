@@ -133,11 +133,14 @@ export interface OpView {
   settings: Partial<Record<SettingKey, Effective>>;
 }
 
+// opView reads an operation. With exactly one variant, every call runs that variant, so its
+// settings are what the operation runs.
 export function opView(r: Registry, o: ApiObject): OpView {
   const spec = specOf<OperationSpec>(o);
   const group = byName(r.groups, spec.group) ? specOf<GroupSpec>(byName(r.groups, spec.group)) : undefined;
   const project = r.settings ? specOf<SettingsSpec>(r.settings) : undefined;
-  return { object: o, name: o.name, spec, group, project, settings: effectiveSettings(spec, group, project) };
+  const only = spec.variants?.length === 1 ? spec.variants[0] : undefined;
+  return { object: o, name: o.name, spec, group, project, settings: effectiveSettings(spec, group, project, only) };
 }
 
 // modelsRun is every model an operation runs: its own, and each variant's.
@@ -214,11 +217,12 @@ export const TEMPLATES: Record<ObjectKind, unknown> = {
 };
 
 // headerProblem says why s cannot travel in a request header, or undefined when it can. The
-// reason and on-behalf-of go in headers, and a browser sends only Latin-1 text there.
+// reason and on-behalf-of go in headers as their UTF-8 bytes, so any language fits; a control
+// character does not.
 export function headerProblem(s: string): string | undefined {
   const bad = [...s].find((c) => {
     const n = c.codePointAt(0)!;
-    return n > 0xff || n === 0x7f || (n < 0x20 && n !== 0x09);
+    return n === 0x7f || (n < 0x20 && n !== 0x09);
   });
   return bad === undefined ? undefined : `A request header cannot carry "${bad}". Use plain letters, digits and punctuation.`;
 }

@@ -158,6 +158,7 @@ func TestRefusedRequests(t *testing.T) {
 		"top logprobs":    `{"messages":[` + user + `],"top_logprobs":3}`,
 		"audio":           `{"messages":[` + user + `],"audio":{"voice":"alloy","format":"wav"}}`,
 		"audio modality":  `{"messages":[` + user + `],"modalities":["text","audio"]}`,
+		"part type":       `{"messages":[{"role":"user","content":[{"type":"x y\u0001"}]}]}`,
 	}
 	for name, body := range cases {
 		if _, _, err := openai.DecodeRequest([]byte(body)); err == nil {
@@ -170,18 +171,32 @@ func TestRefusedRequests(t *testing.T) {
 		"logprobs":     "logprobs arrive in a later release",
 		"top logprobs": "logprobs arrive in a later release", "audio": "audio output arrives in a later release",
 		"audio modality": "audio output arrives in a later release",
+		"part type":      "message 0: a content part's type must be at most 64 characters of a-z, 0-9 and _",
 	} {
 		if _, _, err := openai.DecodeRequest([]byte(cases[name])); err == nil || err.Error() != want {
 			t.Errorf("%s: error %v, want %q", name, err, want)
 		}
 	}
 	msgs := []core.Message{{Role: core.RoleUser, Content: []core.ContentPart{{Type: core.PartText, Text: "hi"}}}}
-	for name, req := range map[string]*core.Request{
-		"tool choice": {Messages: msgs, ToolChoice: &core.ToolChoice{Mode: "sometimes"}},
-		"format":      {Messages: msgs, ResponseFormat: &core.ResponseFormat{Type: "xml"}},
+	user1 := func(p core.ContentPart) []core.Message {
+		return []core.Message{{Role: core.RoleUser, Content: []core.ContentPart{{Type: core.PartText, Text: "Look:"}, p}}}
+	}
+	for name, c := range map[string]struct {
+		req  *core.Request
+		want string // "" checks only that there is an error
+	}{
+		"tool choice": {&core.Request{Messages: msgs, ToolChoice: &core.ToolChoice{Mode: "sometimes"}}, ""},
+		"format":      {&core.Request{Messages: msgs, ResponseFormat: &core.ResponseFormat{Type: "xml"}}, ""},
+		// An Anthropic image block with a file source has no URL.
+		"image with no URL": {&core.Request{Format: "anthropic", Messages: user1(core.ContentPart{Type: core.PartImage,
+			Raw: json.RawMessage(`{"type":"image","source":{"type":"file","file_id":"file_1"}}`)})},
+			"an image with no URL (a file source) cannot be sent to an OpenAI-format vendor"},
+		"long part type": {&core.Request{Format: "anthropic", Messages: user1(core.ContentPart{Type: core.PartType(strings.Repeat("a", 50)),
+			Raw: json.RawMessage(`{}`)})}, "a " + strings.Repeat("a", 40) + " part cannot be sent to an OpenAI-format vendor"},
 	} {
-		if _, err := openai.EncodeRequest(req, core.Target{VendorModel: "m"}); err == nil {
-			t.Errorf("encode %s: no error", name)
+		_, err := openai.EncodeRequest(c.req, core.Target{VendorModel: "m"})
+		if err == nil || (c.want != "" && err.Error() != c.want) {
+			t.Errorf("encode %s: error %v, want %q", name, err, c.want)
 		}
 	}
 }
