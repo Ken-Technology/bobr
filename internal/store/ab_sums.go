@@ -4,18 +4,178 @@
 package store
 
 import (
+	"cmp"
 	"context"
+	"errors"
+	"fmt"
+	"slices"
+	"strings"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 
 	"github.com/Ken-Technology/bobr/internal/core"
 )
 
 // The A/B store's sums of one phase: the per-arm sums, the calls per model and the latency samples.
-// Each method answers ErrNotBuilt until its task merges. Task 03 replaces the body of ArmSums and
-// task 05 those of ArmModels and LatencySample; keep the exported signatures.
+// Task 05 replaces the bodies of ArmModels and LatencySample; keep the exported signatures.
 
-// ArmSums answers the sums of q's metrics per arm for one phase (task 03).
+// reportTimeout is the statement timeout of a report query.
+const reportTimeout = "60s"
+
+// unitColumns maps each unit column a metric may read to its column in the CTE u of armSumsSQL. Only these
+// names ever reach the SQL: a caller's string never does.
+var unitColumns = map[core.UnitColumn]string{
+	core.UnitColCalls:           "calls",
+	core.UnitColOKCalls:         "ok_calls",
+	core.UnitColErrorCalls:      "error_calls",
+	core.UnitColFallbackCalls:   "fallback_calls",
+	core.UnitColCost:            "cost",
+	core.UnitColLatencyMS:       "latency_ms",
+	core.UnitColTTFTMS:          "ttft_ms",
+	core.UnitColTTFTCalls:       "ttft_calls",
+	core.UnitColInputTokens:     "input_tokens",
+	core.UnitColOutputTokens:    "output_tokens",
+	core.UnitColReasoningTokens: "reasoning_tokens",
+	core.UnitColCacheReadTokens: "cache_read_tokens",
+	core.UnitColCacheHits:       "cache_hits",
+	core.UnitColOne:             "one",
+}
+
+// unitKeys maps an experiment's unit to the ledger column that keys it; call keys on nothing.
+var unitKeys = map[core.UnitKind]string{
+	"":             "unit_key",
+	core.UnitUnit:   "unit_key",
+	core.UnitTenant: "tenant",
+	core.UnitEntity: "entity",
+	core.UnitCall:   "''",
+}
+
+// armSumsSQL is the sums query (spec section 6). %[1]s is the ledger column of the unit key; %[2]s the
+// per-metric select list over u, six columns per metric. The arguments are the project, the experiment and
+// the phase's start and end.
+//
+//   - r: the phase's rows that count: trusted gateway rows of the experiment, with no run tag and no named
+//     variant. experiment <> '' lets the planner use the partial index calls_experiment.
+//   - c: one line per call, over its attempts.
+//   - u: one line per (arm, unit). A call with no unit key is a unit of its own.
+//   - f: each unit's arm of first call; x: the units seen in more than one arm.
+const armSumsSQL = `
+WITH r AS (
+	SELECT call_id, variant, started_at, status, stream, cost_usd, latency_ms, ttft_ms, cache_status,
+		input_tokens, output_tokens, reasoning_tokens, cache_read_tokens, %[1]s AS ukey
+	FROM calls
+	WHERE project = $1 AND experiment = $2 AND experiment <> '' AND started_at >= $3 AND started_at < $4
+		AND source = 'gateway' AND trusted AND run = '' AND NOT variant_forced
+), c AS (
+	SELECT call_id, min(variant) AS variant, min(ukey) AS ukey, min(started_at) AS first_at,
+		sum(cost_usd)::float8 AS cost, bool_or(status = 'ok') AS ok, count(*) AS attempts,
+		extract(epoch FROM max(started_at + latency_ms * interval '1 millisecond') - min(started_at))::float8 * 1000 AS latency_ms,
+		max(ttft_ms) FILTER (WHERE status = 'ok' AND stream) AS ttft_ms,
+		bool_or(status = 'ok' AND stream) AS streamed_ok,
+		sum(input_tokens) AS input_tokens, sum(output_tokens) AS output_tokens,
+		sum(reasoning_tokens) AS reasoning_tokens, sum(cache_read_tokens) AS cache_read_tokens,
+		bool_or(cache_status = 'hit') AS cache_hit
+	FROM r GROUP BY call_id
+), u AS (
+	SELECT variant, CASE WHEN ukey = '' THEN call_id::text ELSE ukey END AS unit,
+		count(*)::float8 AS calls,
+		count(*) FILTER (WHERE ok)::float8 AS ok_calls,
+		count(*) FILTER (WHERE NOT ok)::float8 AS error_calls,
+		count(*) FILTER (WHERE attempts > 1)::float8 AS fallback_calls,
+		sum(cost)::float8 AS cost,
+		sum(latency_ms)::float8 AS latency_ms,
+		coalesce(sum(ttft_ms) FILTER (WHERE streamed_ok), 0)::float8 AS ttft_ms,
+		count(*) FILTER (WHERE streamed_ok)::float8 AS ttft_calls,
+		sum(input_tokens)::float8 AS input_tokens, sum(output_tokens)::float8 AS output_tokens,
+		sum(reasoning_tokens)::float8 AS reasoning_tokens, sum(cache_read_tokens)::float8 AS cache_read_tokens,
+		count(*) FILTER (WHERE cache_hit)::float8 AS cache_hits,
+		1::float8 AS one,
+		min(first_at) AS first_at
+	FROM c GROUP BY 1, 2
+), f AS (
+	SELECT unit, variant FROM (
+		SELECT unit, variant, row_number() OVER (PARTITION BY unit ORDER BY first_at, variant) AS rn FROM u
+	) ranked WHERE rn = 1
+), x AS (
+	SELECT unit FROM u GROUP BY unit HAVING count(*) > 1
+)
+SELECT cc.variant, coalesce(fu.units, 0), coalesce(fu.crossovers, 0), cc.calls, cc.spend, cc.no_unit_calls%[2]s
+FROM (
+	SELECT variant, count(*) AS calls, coalesce(sum(cost), 0)::float8 AS spend, count(*) FILTER (WHERE ukey = '') AS no_unit_calls
+	FROM c GROUP BY variant
+) cc
+LEFT JOIN (
+	SELECT f.variant, count(*) AS units, count(x.unit) AS crossovers FROM f LEFT JOIN x ON x.unit = f.unit GROUP BY f.variant
+) fu ON fu.variant = cc.variant
+LEFT JOIN (
+	SELECT variant%[3]s FROM u GROUP BY variant
+) um ON um.variant = cc.variant`
+
+// ArmSums answers the sums of q's metrics per arm for one phase, sorted by variant name. It runs one statement
+// in a read-only transaction under a 60-second statement timeout; running past it answers core.ErrReportTimeout.
+// A metric naming an unknown unit column, or an unknown unit, answers core.ErrInvalid before any query.
 func (s *PG) ArmSums(ctx context.Context, project string, q core.SumsQuery) ([]core.ArmSums, error) {
-	return nil, ErrNotBuilt
+	ukey, ok := unitKeys[q.Unit]
+	if !ok {
+		return nil, core.Errorf(core.ErrInvalid, "unit must be unit, tenant, entity or call, got %q", q.Unit)
+	}
+	var outer, inner strings.Builder
+	for i, m := range q.Metrics {
+		num, okNum := unitColumns[m.Num]
+		den, okDen := unitColumns[m.Den]
+		if !okNum || !okDen {
+			return nil, core.Errorf(core.ErrInvalid, "metric %s reads a unit column that does not exist: %q / %q", m.Name, m.Num, m.Den)
+		}
+		// Six sums per metric, named m<i>_*, so no metric name reaches the SQL.
+		fmt.Fprintf(&inner, ",\n\t\tcount(*)::float8 AS m%[1]d_n, sum(%[2]s)::float8 AS m%[1]d_x, sum(%[3]s)::float8 AS m%[1]d_y, "+
+			"sum(%[2]s * %[2]s)::float8 AS m%[1]d_xx, sum(%[3]s * %[3]s)::float8 AS m%[1]d_yy, sum(%[2]s * %[3]s)::float8 AS m%[1]d_xy",
+			i, num, den)
+		fmt.Fprintf(&outer, ", um.m%[1]d_n, um.m%[1]d_x, um.m%[1]d_y, um.m%[1]d_xx, um.m%[1]d_yy, um.m%[1]d_xy", i)
+	}
+	query := fmt.Sprintf(armSumsSQL, ukey, outer.String(), inner.String())
+
+	var out []core.ArmSums
+	err := pgx.BeginTxFunc(ctx, s.pool, pgx.TxOptions{AccessMode: pgx.ReadOnly}, func(tx pgx.Tx) error {
+		if _, err := tx.Exec(ctx, "SET LOCAL statement_timeout = '"+reportTimeout+"'"); err != nil {
+			return err
+		}
+		rows, err := tx.Query(ctx, query, project, q.Experiment, q.Since, q.Until)
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+		for rows.Next() {
+			var a core.ArmSums
+			sums := make([]float64, 6*len(q.Metrics))
+			dest := []any{&a.Variant, &a.Units, &a.Crossovers, &a.Calls, &a.SpendUSD, &a.NoUnitCalls}
+			for i := range sums {
+				dest = append(dest, &sums[i])
+			}
+			if err := rows.Scan(dest...); err != nil {
+				return err
+			}
+			if q.Unit == core.UnitCall {
+				a.NoUnitCalls = 0 // every call is its own unit: none lacks a key
+			}
+			a.Metrics = make(map[string]core.MetricSums, len(q.Metrics))
+			for i, m := range q.Metrics {
+				v := sums[6*i:]
+				a.Metrics[m.Name] = core.MetricSums{N: int64(v[0]), SumX: v[1], SumY: v[2], SumXX: v[3], SumYY: v[4], SumXY: v[5]}
+			}
+			out = append(out, a)
+		}
+		return rows.Err()
+	})
+	if err != nil {
+		var pgErr *pgconn.PgError
+		if errors.As(err, &pgErr) && pgErr.Code == "57014" && ctx.Err() == nil {
+			return nil, fmt.Errorf("%w: experiment %s", core.ErrReportTimeout, q.Experiment)
+		}
+		return nil, fmt.Errorf("arm sums of experiment %s: %w", q.Experiment, err)
+	}
+	slices.SortFunc(out, func(a, b core.ArmSums) int { return cmp.Compare(a.Variant, b.Variant) })
+	return out, nil
 }
 
 // ArmModels answers calls per model per arm (task 05).
