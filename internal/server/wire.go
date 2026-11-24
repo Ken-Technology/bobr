@@ -17,12 +17,12 @@ import (
 	"github.com/Ken-Technology/bobr/internal/gate"
 	"github.com/Ken-Technology/bobr/internal/ledger"
 	"github.com/Ken-Technology/bobr/internal/outbound"
+	"github.com/Ken-Technology/bobr/internal/pricing"
 	"github.com/Ken-Technology/bobr/internal/registry"
 	"github.com/Ken-Technology/bobr/internal/route"
 	"github.com/Ken-Technology/bobr/internal/secretbox"
 	"github.com/Ken-Technology/bobr/internal/sessionpin"
 	"github.com/Ken-Technology/bobr/internal/signin"
-	"github.com/Ken-Technology/bobr/internal/simple"
 	"github.com/Ken-Technology/bobr/internal/thinking"
 	"github.com/Ken-Technology/bobr/web"
 )
@@ -58,7 +58,7 @@ func Wire(cfg config.Config, st core.Store, log *slog.Logger, version string) (a
 
 	p.Thinking = thinking.Ladder{}
 
-	p.Pricer = simple.Pricer{}
+	p.Pricer = pricing.Pricer{}
 
 	p.Ledger = ledger.New(st, log, ledger.Options{SpillPath: cfg.LedgerSpill})
 

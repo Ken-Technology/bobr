@@ -981,6 +981,16 @@ export interface components {
             per_unit?: number;
             /** @enum {string} */
             unit_kind?: "second" | "character" | "image" | "page" | "request";
+            /**
+             * Format: uri
+             * @description Where the price was read, for people; bobr never fetches it.
+             */
+            source_url?: string;
+            /**
+             * Format: date
+             * @description The day the price was read, YYYY-MM-DD.
+             */
+            as_of?: string;
         };
         Capabilities: {
             /** @description The levels the model accepts; empty means no thinking control. */
