@@ -160,12 +160,19 @@ func TestBudgetRefsRuleTexts(t *testing.T) {
 		{core.KindSettings, "other"}: json.RawMessage(`{}`),
 	}
 	got := budgetRefsRule(objs)
-	want := []refProblem{
-		{b, objKey{core.KindVendor, "v2"}, "budget b1 names vendor v2, which does not exist"},
-		{b, objKey{core.KindModel, "m9"}, "budget b1 names model m9, which does not exist"},
-		{b2, objKey{core.KindModel, "m9"}, "budget b2 names model m9, which does not exist"},
-		{objKey{core.KindOperation, "o1"}, objKey{core.KindModel, "m8"}, "operation o1 names model m8 as its budget_model, which does not exist"},
+	// A missing model name is one problem per kind of modelNameKinds, in its order, all with one text.
+	missingModel := func(from objKey, name, text string) []refProblem {
+		var out []refProblem
+		for _, kind := range modelNameKinds {
+			out = append(out, refProblem{from, objKey{kind, name}, text})
+		}
+		return out
 	}
+	want := []refProblem{{b, objKey{core.KindVendor, "v2"}, "budget b1 names vendor v2, which does not exist"}}
+	want = append(want, missingModel(b, "m9", "budget b1 names model m9, which does not exist")...)
+	want = append(want, missingModel(b2, "m9", "budget b2 names model m9, which does not exist")...)
+	want = append(want, missingModel(objKey{core.KindOperation, "o1"}, "m8",
+		"operation o1 names model m8 as its budget_model, which does not exist")...)
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("problems:\n got  %+v\n want %+v", got, want)
 	}
