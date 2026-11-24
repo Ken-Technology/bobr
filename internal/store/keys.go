@@ -10,19 +10,20 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/jackc/pgx/v5"
 
 	"github.com/Ken-Technology/bobr/internal/core"
 )
 
-const keyColumns = `id, project, name, role, prefix, created_at, revoked_at`
+const keyColumns = `id, project, name, role, prefix, created_at, revoked_at, tenant, grants`
 
 func scanKey(row pgx.Row) (core.APIKey, error) {
 	var k core.APIKey
-	var role string
-	err := row.Scan(&k.ID, &k.Project, &k.Name, &role, &k.Prefix, &k.CreatedAt, &k.RevokedAt)
-	k.Role = core.Role4Key(role)
+	var role, grants string
+	err := row.Scan(&k.ID, &k.Project, &k.Name, &role, &k.Prefix, &k.CreatedAt, &k.RevokedAt, &k.Tenant, &grants)
+	k.Role, k.Grants = core.Role4Key(role), splitGrants(grants)
 	k.CreatedAt = k.CreatedAt.UTC()
 	if k.RevokedAt != nil {
 		t := k.RevokedAt.UTC()
@@ -31,13 +32,49 @@ func scanKey(row pgx.Row) (core.APIKey, error) {
 	return k, err
 }
 
-// keyJSON is what a key's change row holds: its name and role, never the key.
-func keyJSON(name string, role core.Role4Key) []byte {
+// splitGrants reads the grants column: comma-separated, empty parts dropped, nil for none.
+func splitGrants(s string) []string {
+	var grants []string
+	for g := range strings.SplitSeq(s, ",") {
+		if g != "" {
+			grants = append(grants, g)
+		}
+	}
+	return grants
+}
+
+// keyJSON is what a key's change row holds: its name and role, and its tenant and grants when it has them, never
+// the key. A key with neither holds exactly {"name","role"}, as it always has.
+func keyJSON(k core.APIKey) []byte {
 	b, _ := json.Marshal(struct {
-		Name string        `json:"name"`
-		Role core.Role4Key `json:"role"`
-	}{name, role})
+		Name   string        `json:"name"`
+		Role   core.Role4Key `json:"role"`
+		Tenant string        `json:"tenant,omitempty"`
+		Grants []string      `json:"grants,omitempty"`
+	}{k.Name, k.Role, k.Tenant, k.Grants})
 	return b
+}
+
+// checkKeyBinding refuses a tenant or grants the key may not carry: a tenant over 256 bytes, not valid UTF-8 or
+// with a control character; a grant other than tenant_keys, or one given twice; either on a role other than call
+// or change. The API checks the same rules with the same messages.
+func checkKeyBinding(key core.APIKey) error {
+	if len(key.Tenant) > 256 || !utf8.ValidString(key.Tenant) ||
+		strings.ContainsFunc(key.Tenant, func(r rune) bool { return r < 0x20 || r == 0x7f }) {
+		return core.Errorf(core.ErrInvalid, "tenant must be at most 256 bytes of plain text")
+	}
+	for i, g := range key.Grants {
+		if g != core.GrantTenantKeys {
+			return core.Errorf(core.ErrInvalid, "grant must be tenant_keys, not %q", g)
+		}
+		if slices.Contains(key.Grants[:i], g) {
+			return core.Errorf(core.ErrInvalid, "grant %s is given twice", g)
+		}
+	}
+	if (key.Tenant != "" || len(key.Grants) > 0) && key.Role != core.RoleCall && key.Role != core.RoleChange {
+		return core.Errorf(core.ErrInvalid, "tenant and grants are allowed only on call and change keys")
+	}
+	return nil
 }
 
 // secretJSON is what a secret's change row holds: its name, never the value.
@@ -89,13 +126,20 @@ func auditedChange(ctx context.Context, tx pgx.Tx, project string, kind core.Kin
 	})
 }
 
+// insertKey writes a key's row. A key with no tenant and no grants names only the columns of 0001, as it always
+// did, so a project is still created on a schema an older release left (the columns default to '').
 func insertKey(ctx context.Context, tx pgx.Tx, key core.APIKey, sha256Hex string) error {
-	_, err := tx.Exec(ctx, `INSERT INTO api_keys (id, project, name, role, sha256, prefix) VALUES ($1, $2, $3, $4, $5, $6)`,
-		key.ID, key.Project, key.Name, string(key.Role), sha256Hex, key.Prefix)
+	sql := `INSERT INTO api_keys (id, project, name, role, sha256, prefix) VALUES ($1, $2, $3, $4, $5, $6)`
+	args := []any{key.ID, key.Project, key.Name, string(key.Role), sha256Hex, key.Prefix}
+	if key.Tenant != "" || len(key.Grants) > 0 {
+		sql = `INSERT INTO api_keys (id, project, name, role, sha256, prefix, tenant, grants) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`
+		args = append(args, key.Tenant, strings.Join(key.Grants, ","))
+	}
+	_, err := tx.Exec(ctx, sql, args...)
 	return pgError(err, "", fmt.Sprintf("key %s already exists", key.Name))
 }
 
-// CreateKey stores a new key and its change row.
+// CreateKey stores a new key and its change row. It refuses a tenant or grants the key may not carry (checkKeyBinding).
 func (s *PG) CreateKey(ctx context.Context, key core.APIKey, sha256Hex string, a core.Audit) (*core.Change, error) {
 	if err := checkAudit(a); err != nil {
 		return nil, err
@@ -106,13 +150,16 @@ func (s *PG) CreateKey(ctx context.Context, key core.APIKey, sha256Hex string, a
 	if !validRole(key.Role) {
 		return nil, core.Errorf(core.ErrInvalid, "role must be call, read, change or admin, not %q", key.Role)
 	}
+	if err := checkKeyBinding(key); err != nil {
+		return nil, err
+	}
 	var ch *core.Change
 	err := s.writeTx(ctx, []string{key.Project}, func(tx pgx.Tx) error {
 		if err := insertKey(ctx, tx, key, sha256Hex); err != nil {
 			return err
 		}
 		var err error
-		ch, err = auditedChange(ctx, tx, key.Project, core.KindKey, key.Name, nil, keyJSON(key.Name, key.Role), a)
+		ch, err = auditedChange(ctx, tx, key.Project, core.KindKey, key.Name, nil, keyJSON(key), a)
 		return err
 	})
 	if err != nil {
@@ -173,7 +220,7 @@ func (s *PG) RevokeKey(ctx context.Context, project, id string, a core.Audit) (*
 				return core.Errorf(core.ErrConflict, "this is the project's last admin key")
 			}
 		}
-		ch, err = auditedChange(ctx, tx, project, core.KindKey, key.Name, keyJSON(key.Name, key.Role), nil, a)
+		ch, err = auditedChange(ctx, tx, project, core.KindKey, key.Name, keyJSON(key), nil, a)
 		return err
 	})
 	if err != nil {
