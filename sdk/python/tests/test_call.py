@@ -148,6 +148,14 @@ def test_new_state_defaults() -> None:
     for timeout, ttl in ((0, 300.0), (-1, 300.0), (float("nan"), 300.0), (60.0, 0), (60.0, -5)):
         with pytest.raises(ValueError):
             new_state(None, None, None, None, timeout, ttl, None, environ={})
+    assert new_state("https://h", None, None, None, 60.0, 300.0, None, environ={}).url == "https://h"
+    # A URL httpx cannot send to fails here, never at the first call as a gateway that is down (R5).
+    for bad in ("127.0.0.1:8080", "localhost:8080", "ftp://h", "http://", "/v1"):
+        with pytest.raises(ValueError) as e:
+            new_state(bad, None, None, None, 60.0, 300.0, None, environ={})
+        assert str(e.value) == "bobr's URL must be an absolute http or https URL, like http://localhost:8080"
+        with pytest.raises(ValueError):
+            new_state(None, None, None, None, 60.0, 300.0, None, environ={"BOBR_URL": bad})
 
 
 def test_api_error_classes() -> None:
@@ -224,6 +232,7 @@ def test_call_headers_and_body() -> None:
     assert list(full) == ["messages", "model", "max_tokens", "temperature", "reasoning_effort"]
     assert json.loads(call.call_body(req(thinking="low")))["reasoning_effort"] == "low"
     assert json.loads(call.call_body(req(temperature=0.0)))["temperature"] == 0.0
+    assert "max_tokens" not in json.loads(call.call_body(req(max_tokens=0)))
     assert call.call_headers(s, req(), stream=True)["Accept"] == "text/event-stream"
     streamed = json.loads(call.call_body(req(), stream=True))
     assert streamed == {

@@ -48,6 +48,25 @@ def _no_answer(e: httpx.TransportError) -> NoAnswer:
     return NoAnswer(timeout=isinstance(e, httpx.TimeoutException), detail=type(e).__name__)
 
 
+# What httpx raises for a request it will not send as given: a header value that is not ASCII, one h11
+# refuses (white space around it, a line break in it), or a URL with no http or https. The request never
+# went out, so it is never a NoAnswer: that would read as a gateway that is down and call the vendor (R5).
+_UNSENDABLE = (UnicodeEncodeError, httpx.LocalProtocolError, httpx.UnsupportedProtocol)
+
+
+def _request(http: httpx.Client | httpx.AsyncClient, effect: HTTPRequest) -> httpx.Request:
+    """effect as an httpx request, each header value without the white space around it, as fetch sends it in
+    the TypeScript SDK: an empty key then reaches bobr as "Bearer" and comes back 401."""
+    headers = {name: value.strip(" \t\r\n") for name, value in effect.headers.items()}
+    return http.build_request(effect.method, effect.url, headers=headers, content=effect.body)
+
+
+def _unsendable(name: str) -> ValueError:
+    """The error for a request httpx would not send. It holds only the class name of httpx's error, whose
+    message holds the header value (a key, maybe). Raise it after the except clause, so it chains nothing."""
+    return ValueError(f"the request could not be sent as given ({name})")
+
+
 def _not_here(effect: Effect) -> RuntimeError:
     """The error for an effect only a Stream handles."""
     return RuntimeError(f"{type(effect).__name__} is handled by a stream, not by the client's loop")
@@ -261,22 +280,24 @@ class Client:
 
     def _send(self, effect: HTTPRequest) -> HTTPResponse | NoAnswer:
         """Send one request and read its whole body."""
-        request = self._http.build_request(effect.method, effect.url, headers=effect.headers, content=effect.body)
         try:
-            resp = self._http.send(request, stream=True)
+            resp = self._http.send(_request(self._http, effect), stream=True)
+        except _UNSENDABLE as e:
+            refused = type(e).__name__
         except httpx.TransportError as e:
             return _no_answer(e)
-        try:
-            body = resp.read()
-        except httpx.TimeoutException as e:
-            return _no_answer(e)
-        except httpx.TransportError:
-            # The headers came, so bobr answered: a body that broke after them is an empty body, never
-            # a gateway that is down, so the call is not sent a second time (R5, R13).
-            body = b""
-        finally:
-            resp.close()
-        return _response(resp, body)
+        else:
+            try:
+                body = resp.read()
+            except httpx.RequestError:
+                # The headers came, so bobr answered: a body that broke, stalled or cannot be decoded after
+                # them is an empty body, never a gateway that is down, so the call is not sent a second time
+                # (R5, R13), and the error keeps the answer's status and call id.
+                body = b""
+            finally:
+                resp.close()
+            return _response(resp, body)
+        raise _unsendable(refused)
 
     def _background(self, gen: Generator[Effect, Any, Any]) -> None:
         """A background job's thread: run gen, drop its result and errors, then leave state.background."""

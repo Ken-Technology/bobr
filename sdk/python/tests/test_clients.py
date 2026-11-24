@@ -10,6 +10,7 @@ import inspect
 import json
 import threading
 import time
+import traceback
 from collections.abc import AsyncIterator, Callable, Generator, Iterator
 from typing import Any
 
@@ -21,7 +22,7 @@ from bobr import _configfile
 from bobr._core import fallback, ledger, resolve
 from bobr._core.effects import Effect, HTTPRequest, ReadBody, Spawn, WaitBackground, WriteFile
 from bobr._core.state import CachedConfig, State
-from bobr._types import CallRow
+from bobr._types import CallRow, ReportResult
 
 URL = "http://bobr.test"
 KINDS = ["sync", "async"]
@@ -168,24 +169,97 @@ def test_client_maps_transport_errors(kind: str, monkeypatch: pytest.MonkeyPatch
     assert calls == ["support.reply"]
 
 
-class BrokenBody(httpx.SyncByteStream, httpx.AsyncByteStream):
-    """A body that breaks after its first bytes, as a connection reset after the headers would."""
+@pytest.mark.parametrize("kind", KINDS)
+def test_client_unsendable_request_is_not_a_fallback(kind: str, monkeypatch: pytest.MonkeyPatch) -> None:
+    calls = record_direct(monkeypatch)
+    seen: list[httpx.Request] = []
 
-    def __iter__(self) -> Iterator[bytes]:
-        yield b'{"choices": '
-        raise httpx.ReadError("reset")
+    def refused(request: httpx.Request) -> httpx.Response:
+        # h11 refuses a header value with a line break, and its message holds the value: here the key.
+        raise httpx.LocalProtocolError("Illegal header value b'Bearer sk-secret\\n'", request=request)
 
-    async def __aiter__(self) -> AsyncIterator[bytes]:
-        yield b'{"choices": '
-        raise httpx.ReadError("reset")
+    def no_scheme(request: httpx.Request) -> httpx.Response:
+        raise httpx.UnsupportedProtocol("Request URL is missing an 'http://' or 'https://' protocol.")
+
+    def record(request: httpx.Request) -> httpx.Response:
+        seen.append(request)
+        return completion(request)
+
+    async def body() -> list[ValueError]:
+        errors: list[ValueError] = []
+        for handler, options in ((refused, {}), (no_scheme, {}), (record, {"tenant": "café"})):
+            client = make(kind, handler)
+            with pytest.raises(ValueError) as e:
+                await go(client.call("support.reply", MESSAGES, **options))
+            errors.append(e.value)
+            await go(client.close())
+        return errors
+
+    errors = run(body())
+    assert calls == []  # the request never went out: never a gateway that is down (R5)
+    assert seen == []
+    names = ["LocalProtocolError", "UnsupportedProtocol", "UnicodeEncodeError"]
+    for error, name in zip(errors, names, strict=True):
+        assert type(error) is ValueError
+        assert str(error) == f"the request could not be sent as given ({name})"
+        assert error.__cause__ is None and error.__context__ is None  # nothing chained holds the key
+        text = "".join(traceback.format_exception(type(error), error, error.__traceback__))
+        assert "sk-secret" not in text and "café" not in text
 
 
 @pytest.mark.parametrize("kind", KINDS)
-def test_client_body_break_is_not_a_fallback(kind: str, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_client_strips_header_values(kind: str) -> None:
+    requests: list[httpx.Request] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        requests.append(request)
+        if request.headers["authorization"] == "Bearer":
+            error = {"error": {"code": "unauthorized", "message": "the key is not valid"}}
+            return httpx.Response(401, json=error)
+        return completion(request)
+
+    async def body() -> None:
+        client = make(kind, handler, key="")  # no BOBR_KEY: bobr answers 401, never "gateway down"
+        with pytest.raises(bobr.AuthError) as e:
+            await go(client.call("support.reply", MESSAGES))
+        assert (e.value.code, e.value.status) == ("unauthorized", 401)
+        await go(client.close())
+        client = make(kind, handler, key="sk-abc\n")  # a key read from a file, with its line break
+        r = await go(client.call("support.reply", MESSAGES, tenant=" t1 "))
+        assert r.via == "gateway"
+        await go(client.close())
+
+    run(body())
+    assert [r.headers["authorization"] for r in requests] == ["Bearer", "Bearer sk-abc"]
+    assert requests[1].headers["x-bobr-tenant"] == "t1"
+
+
+class BrokenBody(httpx.SyncByteStream, httpx.AsyncByteStream):
+    """A body that fails after its first bytes, as a connection reset or a stall after the headers would."""
+
+    def __init__(self, error: type[httpx.TransportError]) -> None:
+        self.error = error
+
+    def __iter__(self) -> Iterator[bytes]:
+        yield b'{"choices": '
+        raise self.error("broken")
+
+    async def __aiter__(self) -> AsyncIterator[bytes]:
+        yield b'{"choices": '
+        raise self.error("broken")
+
+
+@pytest.mark.parametrize("kind", KINDS)
+@pytest.mark.parametrize("broken", ["reset", "stall", "bad gzip"])
+def test_client_body_break_is_not_a_fallback(kind: str, broken: str, monkeypatch: pytest.MonkeyPatch) -> None:
     calls = record_direct(monkeypatch)
 
     def handler(request: httpx.Request) -> httpx.Response:
-        return httpx.Response(200, headers=BOBR_HEADERS, stream=BrokenBody())
+        if broken == "bad gzip":  # as a proxy might send it: httpx cannot decode the body
+            headers = {**BOBR_HEADERS, "Content-Encoding": "gzip"}
+            return httpx.Response(200, headers=headers, stream=httpx.ByteStream(b"not gzip"))
+        error = httpx.ReadError if broken == "reset" else httpx.ReadTimeout
+        return httpx.Response(200, headers=BOBR_HEADERS, stream=BrokenBody(error))
 
     async def body() -> None:
         client = make(kind, handler)
@@ -458,6 +532,39 @@ def test_flush_waits_then_posts(kind: str, monkeypatch: pytest.MonkeyPatch) -> N
 
     run(body())
     assert seen[:2] == ["WaitBackground", "ledger.flush"]
+
+
+@pytest.mark.parametrize("kind", KINDS)
+def test_resolve_and_report_pass_their_arguments(kind: str, monkeypatch: pytest.MonkeyPatch) -> None:
+    seen: list[tuple[str, State, Any]] = []
+    resolved: bobr.Resolved = {"operation": "support.reply"}
+    reported = ReportResult(inserted=2, skipped=1)
+    rows = [CallRow(id="r1"), CallRow(id="r2")]
+
+    def fake_resolve(st: State, operation: str, **options: Any) -> Generator[Effect, Any, bobr.Resolved]:
+        seen.append(("resolve", st, (operation, options)))
+        return resolved
+        yield
+
+    def fake_report(st: State, given: list[CallRow]) -> Generator[Effect, Any, ReportResult]:
+        seen.append(("report", st, given))
+        return reported
+        yield
+
+    monkeypatch.setattr(resolve, "resolve", fake_resolve)
+    monkeypatch.setattr(ledger, "report", fake_report)
+
+    async def body() -> State:
+        client = make(kind, completion)
+        r = await go(client.resolve("support.reply", model="m", tenant="t", entity="e", variant="v"))
+        assert r is resolved
+        assert await go(client.report(rows)) is reported
+        await go(client.close())
+        return client._state
+
+    state = run(body())
+    options = {"model": "m", "tenant": "t", "entity": "e", "variant": "v"}
+    assert seen == [("resolve", state, ("support.reply", options)), ("report", state, rows)]
 
 
 @pytest.mark.parametrize("kind", KINDS)

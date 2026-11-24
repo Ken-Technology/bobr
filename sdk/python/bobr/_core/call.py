@@ -93,7 +93,7 @@ def call_body(req: CallRequest, *, stream: bool = False) -> bytes:
     }
     if req.model:
         body["model"] = req.model
-    if req.max_tokens is not None:
+    if req.max_tokens is not None and req.max_tokens > 0:  # as the TypeScript SDK: 0 is not a limit
         body["max_tokens"] = req.max_tokens
     if req.temperature is not None:
         body["temperature"] = req.temperature

@@ -3,6 +3,9 @@
 
 """The async client: it runs the same core generators with httpx.AsyncClient."""
 
+# The sync client's private helpers are this client's too.
+# pyright: reportPrivateUsage=false
+
 from __future__ import annotations
 
 import asyncio
@@ -13,7 +16,17 @@ from typing import Any, TypeVar, cast
 import httpx
 
 from bobr import _configfile
-from bobr._client import _bind, _load_files, _messages, _no_answer, _not_here, _response  # pyright: ignore[reportPrivateUsage]
+from bobr._client import (
+    _UNSENDABLE,
+    _bind,
+    _load_files,
+    _messages,
+    _no_answer,
+    _not_here,
+    _request,
+    _response,
+    _unsendable,
+)
 from bobr._core import call as core
 from bobr._core import ledger, resolve
 from bobr._core.call import CallRequest
@@ -225,22 +238,24 @@ class AsyncClient:
 
     async def _send(self, effect: HTTPRequest) -> HTTPResponse | NoAnswer:
         """Send one request and read its whole body."""
-        request = self._http.build_request(effect.method, effect.url, headers=effect.headers, content=effect.body)
         try:
-            resp = await self._http.send(request, stream=True)
+            resp = await self._http.send(_request(self._http, effect), stream=True)
+        except _UNSENDABLE as e:
+            refused = type(e).__name__
         except httpx.TransportError as e:
             return _no_answer(e)
-        try:
-            body = await resp.aread()
-        except httpx.TimeoutException as e:
-            return _no_answer(e)
-        except httpx.TransportError:
-            # The headers came, so bobr answered: a body that broke after them is an empty body, never
-            # a gateway that is down, so the call is not sent a second time (R5, R13).
-            body = b""
-        finally:
-            await resp.aclose()
-        return _response(resp, body)
+        else:
+            try:
+                body = await resp.aread()
+            except httpx.RequestError:
+                # The headers came, so bobr answered: a body that broke, stalled or cannot be decoded after
+                # them is an empty body, never a gateway that is down, so the call is not sent a second time
+                # (R5, R13), and the error keeps the answer's status and call id.
+                body = b""
+            finally:
+                await resp.aclose()
+            return _response(resp, body)
+        raise _unsendable(refused)
 
     async def _background(self, gen: Generator[Effect, Any, Any]) -> None:
         """A background job's task: run gen and drop its result and errors."""
