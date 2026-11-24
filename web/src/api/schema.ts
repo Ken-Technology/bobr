@@ -1357,10 +1357,13 @@ export interface paths {
         };
         /**
          * Which privacy requirements apply, and which vendors meet them
-         * @description Lists every privacy requirement that applies to the operation's or
-         *     the tenant's calls, with the vendors that meet each, and every
-         *     override whose requirement no vendor of its route meets. Needs the
-         *     `read` role.
+         * @description Lists every privacy requirement the operations and their variants
+         *     set, with the vendors that meet each, and every pair no vendor of its
+         *     route meets: an override and an operation it reaches, or an
+         *     operation's own requirement. `operation` keeps only that operation;
+         *     `tenant` keeps only the overrides of that tenant. Needs the `read`
+         *     role. The CLI's `bobr privacy check` exits 7 when `unmet` is not
+         *     empty.
          */
         get: operations["privacyCheck"];
         put?: never;
@@ -3814,7 +3817,7 @@ export interface components {
             /** @description The operation refuses batch jobs, files and plans with 400 `batch_refused`. */
             no_batch?: boolean;
         };
-        /** @description Settings for one tenant or entity. Set exactly one of operation and group, and at least one of tenant and entity. */
+        /** @description Settings for one tenant or entity. Set at least one of tenant and entity, and at most one of operation and group; an override that names neither applies to its tenant or entity across the project. */
         OverrideSpec: {
             tenant?: string;
             entity?: string;
@@ -6287,18 +6290,34 @@ export interface components {
             next_cursor: string;
         };
         PrivacyCheck: {
-            /** @description Each privacy requirement that applies, where it is set, and the vendors that meet it. */
+            /**
+             * @description Each operation and each variant whose merged requirement is not
+             *     empty, in operation name order, with the vendors of its route that
+             *     meet it.
+             */
             requirements: {
-                /** @description Where the requirement is set. */
+                /** @description Where the requirement applies, such as `operation support.private` or `variant support.private/b`. */
                 scope: string;
-                need: components["schemas"]["PrivacyNeed"];
+                /** @description The merged requirement in the X-Bobr-Privacy form, such as `zdr, region=eu`. */
+                need: string;
+                /** @description The vendors of the route that meet it, sorted; empty when none does. */
                 met_by: string[];
             }[];
-            /** @description Each override whose requirement no vendor of its route meets. */
+            /**
+             * @description Each pair no vendor of its route meets: an override and an
+             *     operation it reaches (the operation's settings, then that
+             *     override's), and an operation or variant whose own requirement no
+             *     vendor meets (with `override` empty). A call of such a pair fails
+             *     closed with `privacy_unmet`.
+             */
             unmet: {
+                /** @description The override's name; empty for the operation's own requirement. */
                 override: string;
+                /** @description The operation, or `<operation>/<variant>` for a variant's own requirement. */
                 operation: string;
-                need: components["schemas"]["PrivacyNeed"];
+                /** @description The merged requirement in the X-Bobr-Privacy form, such as `region=eu`. */
+                need: string;
+                /** @description Why each route entry falls short, in route order, such as `fake-r (region: us is not in eu)`. */
                 reasons: string[];
             }[];
         };

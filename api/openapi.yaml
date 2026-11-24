@@ -2962,10 +2962,13 @@ paths:
       tags: [admin]
       summary: Which privacy requirements apply, and which vendors meet them
       description: |
-        Lists every privacy requirement that applies to the operation's or
-        the tenant's calls, with the vendors that meet each, and every
-        override whose requirement no vendor of its route meets. Needs the
-        `read` role.
+        Lists every privacy requirement the operations and their variants
+        set, with the vendors that meet each, and every pair no vendor of its
+        route meets: an override and an operation it reaches, or an
+        operation's own requirement. `operation` keeps only that operation;
+        `tenant` keeps only the overrides of that tenant. Needs the `read`
+        role. The CLI's `bobr privacy check` exits 7 when `unmet` is not
+        empty.
       x-bobr-role: read
       parameters:
         - name: operation
@@ -7702,7 +7705,7 @@ components:
           description: The operation refuses batch jobs, files and plans with 400 `batch_refused`.
     OverrideSpec:
       type: object
-      description: Settings for one tenant or entity. Set exactly one of operation and group, and at least one of tenant and entity.
+      description: Settings for one tenant or entity. Set at least one of tenant and entity, and at most one of operation and group; an override that names neither applies to its tenant or entity across the project.
       additionalProperties: false
       properties:
         tenant:
@@ -11895,35 +11898,49 @@ components:
       properties:
         requirements:
           type: array
-          description: Each privacy requirement that applies, where it is set, and the vendors that meet it.
+          description: |
+            Each operation and each variant whose merged requirement is not
+            empty, in operation name order, with the vendors of its route that
+            meet it.
           items:
             type: object
             required: [scope, need, met_by]
             properties:
               scope:
                 type: string
-                description: Where the requirement is set.
+                description: Where the requirement applies, such as `operation support.private` or `variant support.private/b`.
               need:
-                $ref: "#/components/schemas/PrivacyNeed"
+                type: string
+                description: The merged requirement in the X-Bobr-Privacy form, such as `zdr, region=eu`.
               met_by:
                 type: array
+                description: The vendors of the route that meet it, sorted; empty when none does.
                 items:
                   type: string
         unmet:
           type: array
-          description: Each override whose requirement no vendor of its route meets.
+          description: |
+            Each pair no vendor of its route meets: an override and an
+            operation it reaches (the operation's settings, then that
+            override's), and an operation or variant whose own requirement no
+            vendor meets (with `override` empty). A call of such a pair fails
+            closed with `privacy_unmet`.
           items:
             type: object
             required: [override, operation, need, reasons]
             properties:
               override:
                 type: string
+                description: The override's name; empty for the operation's own requirement.
               operation:
                 type: string
+                description: The operation, or `<operation>/<variant>` for a variant's own requirement.
               need:
-                $ref: "#/components/schemas/PrivacyNeed"
+                type: string
+                description: The merged requirement in the X-Bobr-Privacy form, such as `region=eu`.
               reasons:
                 type: array
+                description: "Why each route entry falls short, in route order, such as `fake-r (region: us is not in eu)`."
                 items:
                   type: string
 
