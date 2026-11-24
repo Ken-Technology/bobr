@@ -65,9 +65,15 @@ func runInit(ctx context.Context, env Env, args []string) int {
 	if c.url == "" {
 		c.url = defaultURL
 	}
+	if p := urlProblem(c.url); p != "" {
+		return fail(env, asJSON, ExitConfig, CodeConfig, p, "")
+	}
 	req := catalog.Request{Method: "POST", Path: "/admin/v1/projects", Body: map[string]string{"name": *project}}
 	if tok := env.Getenv("BOBR_BOOTSTRAP_TOKEN"); tok != "" {
 		req.Header = map[string]string{"Authorization": "Bearer " + tok}
+		if headerProblem(req.Header) != "" {
+			return fail(env, asJSON, ExitConfig, CodeConfig, "BOBR_BOOTSTRAP_TOKEN cannot hold a line break or another control character", "")
+		}
 	}
 	// No BOBR_KEY: creating a project takes no key, only the bootstrap token.
 	status, body, err := send(ctx, conn{url: c.url}, req)

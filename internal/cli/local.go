@@ -132,12 +132,15 @@ type localRequest struct {
 
 // localSend sends r to the server every bobr command reaches, with the key every command
 // sends (see connection), and returns the status and the body. err is set only when the
-// connection could not be read (a configError), bobr could not be reached or its answer
-// could not be read.
+// connection could not be read or is no http:// or https:// URL (a configError), bobr could
+// not be reached or its answer could not be read.
 func localSend(ctx context.Context, env Env, r localRequest) (status int, body []byte, err error) {
 	c, err := connection(env.Getenv)
 	if err != nil {
 		return 0, nil, configError{err}
+	}
+	if p := urlProblem(c.url); p != "" {
+		return 0, nil, configError{errors.New(p)}
 	}
 	u := c.url + r.Path
 	if len(r.Query) > 0 {
@@ -149,7 +152,7 @@ func localSend(ctx context.Context, env Env, r localRequest) (status int, body [
 	}
 	req, err := http.NewRequestWithContext(ctx, r.Method, u, rd)
 	if err != nil {
-		return 0, nil, err
+		return 0, nil, configError{err}
 	}
 	if c.key != "" {
 		req.Header.Set("Authorization", "Bearer "+c.key)

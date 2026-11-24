@@ -7,7 +7,9 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
+	"net/url"
 	"slices"
 	"strconv"
 	"strings"
@@ -121,6 +123,26 @@ type configError struct{ err error }
 
 func (e configError) Error() string { return e.err.Error() }
 func (e configError) Unwrap() error { return e.err }
+
+// urlProblem says why u cannot be where bobr is, or "" when it can: bobr is reached over http:// or https://.
+// Without the check a URL like "localhost:8080" fails only inside the HTTP client, as if bobr were down.
+func urlProblem(u string) string {
+	if p, err := url.Parse(u); err == nil && (p.Scheme == "http" || p.Scheme == "https") && p.Host != "" {
+		return ""
+	}
+	return fmt.Sprintf("bobr URL %q (BOBR_URL or the config file) is not an http:// or https:// URL", u)
+}
+
+// headerProblem says which header HTTP cannot carry, or "": a value with a line break or another control
+// character, such as a --reason of two lines. The headers are checked by name, so the answer is stable.
+func headerProblem(h map[string]string) string {
+	for _, name := range slices.Sorted(maps.Keys(h)) {
+		if strings.ContainsFunc(h[name], func(r rune) bool { return r < ' ' && r != '\t' || r == 0x7f }) {
+			return name + " cannot hold a line break or another control character"
+		}
+	}
+	return ""
+}
 
 // answerJSONError is nil when body is one JSON value or empty (printed as {}), else why it is not JSON.
 func answerJSONError(body []byte) error {

@@ -7,6 +7,7 @@ import (
 	"context"
 	"flag"
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/Ken-Technology/bobr/internal/catalog"
@@ -81,8 +82,13 @@ func buildHelp() helpDoc {
 
 // runHelpDoc is `bobr help` and `bobr schema`: buildHelp as JSON under --json, or always for schema;
 // otherwise the usage, on stdout. help ignores words after it, as it always has ("bobr help vendor add"
-// prints the usage); schema takes none.
+// prints the usage); schema takes none. "bobr help --help" prints the usage too, as it did before help
+// parsed its flags.
 func runHelpDoc(env Env, c localCommand, args []string, always bool) int {
+	if !always && slices.ContainsFunc(args, func(a string) bool { return slices.Contains([]string{"-h", "--h", "-help", "--help"}, a) }) {
+		usage(env.Stdout)
+		return ExitOK
+	}
 	fs := flag.NewFlagSet("bobr "+strings.Join(c.path, " "), flag.ContinueOnError)
 	pos, code, ok := localParse(env, c, fs, args)
 	if !ok {

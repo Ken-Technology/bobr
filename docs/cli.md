@@ -48,13 +48,13 @@ A write whose new spec equals the stored one answers 200 with `"changed": false`
 {"error": {"code": "conflict", "message": "operation support.reply exists"}}
 ```
 
-**A usage error** (exit 2), from an unknown command, an unknown flag, a missing argument, a bad value or an unexpected word:
+**A usage error** (exit 2), from an unknown command, an unknown flag, a missing argument, a bad value, an unexpected word, or a `--reason` or `--on-behalf-of` with a line break, which HTTP cannot carry:
 
 ```json
 {"error": {"code": "usage", "message": "bobr group add: flag provided but not defined: -no-such-flag"}}
 ```
 
-**No usable config** (exit 3): the config file cannot be read or parsed, `BOBR_URL` names another server than the one the saved key is for and `BOBR_KEY` is unset, or `bobr init` finds `HOME` unset:
+**No usable config** (exit 3): the config file cannot be read or parsed, the bobr URL is not an `http://` or `https://` URL, `BOBR_URL` names another server than the one the saved key is for and `BOBR_KEY` is unset, or `bobr init` finds `HOME` unset:
 
 ```json
 {"error": {"code": "config", "message": "BOBR_URL is http://bobr-b:8080, but the key in /home/dev/.config/bobr/config.json was saved for http://bobr-a:8080; set BOBR_KEY to a key for http://bobr-b:8080, so the saved key is not sent to another server"}}
@@ -66,7 +66,7 @@ A write whose new spec equals the stored one answers 200 with `"changed": false`
 {"error": {"code": "unreachable", "message": "cannot reach bobr at http://127.0.0.1:8080: Get \"http://127.0.0.1:8080/admin/v1/status\": dial tcp 127.0.0.1:8080: connect: connection refused"}}
 ```
 
-**A local step failed** (exit 1): standard input cannot be read, the answer cannot be printed, `bobr init` refuses to replace the config file or cannot save it:
+**A local step failed** (exit 1): standard input or a file argument (`bobr apply <file>`) cannot be read, the answer cannot be printed, `bobr init` refuses to replace the config file or cannot save it:
 
 ```json
 {"error": {"code": "local", "message": "/home/dev/.config/bobr/config.json exists; pass --force to replace it, or set BOBR_KEY instead"}}
@@ -91,9 +91,9 @@ The CLI writes these codes itself, for failures that are not an answer from bobr
 | Code | Exit | When |
 | -- | -- | -- |
 | `usage` | 2 | the command line is wrong |
-| `config` | 3 | no usable connection: the config file, `BOBR_URL` without `BOBR_KEY`, `HOME` |
+| `config` | 3 | no usable connection: the config file, a URL that is not `http://` or `https://`, `BOBR_URL` without `BOBR_KEY`, `HOME` |
 | `unreachable` | 4 | no answer from bobr |
-| `local` | 1 | a local step failed: standard input, printing, saving |
+| `local` | 1 | a local step failed: standard input, a file to read, printing, saving |
 | `http` | 3, 5 or 6 | an error answer whose body is not JSON |
 
 Every other code comes from bobr, as the admin API documents it (`api/openapi.yaml`): `unauthorized` (401, exit 3), `forbidden` (403), `not_found` (404), `invalid` (400, 413) and `conflict` (409), all exit 5; `internal` (500) and `unavailable` (503), exit 6; and `no_change` (200, exit 0).

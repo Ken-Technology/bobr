@@ -27,7 +27,16 @@ import (
 
 // contractArgs holds the arguments TestCLIContract runs a command with, keyed by its words, when the
 // sample values contractLine makes do not build. Add an entry when a new command needs one.
-var contractArgs = map[string][]string{}
+var contractArgs = map[string][]string{
+	// The change id must be a positive number.
+	"audit revert": {"7"},
+	// op set needs at least one setting to change.
+	"op set": {"support.reply", "--model", "small-2", "--reason", "test"},
+}
+
+// contractFile is a registry file TestCLIContract writes, which contractLine passes for a File argument
+// (apply's), since the sample value names no file.
+var contractFile string
 
 // contractNotAudited names each command that sends a request other than GET without being a Write
 // command (so it has no --dry-run), with the reason. Add one only for a request that changes no config,
@@ -140,8 +149,12 @@ func contractLine(c catalog.Command, skip string) []string {
 		if !a.Required || a.Name == skip {
 			continue
 		}
+		sample := "sample-1"
+		if a.File {
+			sample = contractFile
+		}
 		if a.Positional {
-			line = append(line, "sample-1")
+			line = append(line, sample)
 			continue
 		}
 		switch a.Kind {
@@ -154,7 +167,7 @@ func contractLine(c catalog.Command, skip string) []string {
 		case catalog.ArgList:
 			flags = append(flags, "--"+a.Name, "a=b")
 		default:
-			flags = append(flags, "--"+a.Name, "sample-1")
+			flags = append(flags, "--"+a.Name, sample)
 		}
 	}
 	return append(line, flags...)
@@ -180,6 +193,10 @@ func contractDeadURL(t *testing.T) string {
 // value on stdout whatever happens, every write has a dry run, nothing reads standard input unasked,
 // and the exit codes are the documented ones. It also checks --curl.
 func TestCLIContract(t *testing.T) {
+	contractFile = filepath.Join(t.TempDir(), "registry.yaml")
+	if err := os.WriteFile(contractFile, []byte("kind: group\nname: billing\nspec:\n  owners: [team-a]\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
 	srv := contractStartServer(t)
 	dead := contractDeadURL(t)
 	for _, c := range catalog.All() {
@@ -477,5 +494,35 @@ func TestCLIContractDetails(t *testing.T) {
 	out, _, code = contractRun(t, srv.URL, "-h", "--json")
 	if _, ok := contractJSON(t, "-h --json", out)["commands"]; code != cli.ExitOK || !ok {
 		t.Errorf("-h --json: exit %d, %q", code, out)
+	}
+	// help --help prints the usage, as help does.
+	usageOut, _, _ := contractRun(t, srv.URL, "help")
+	if out, _, code = contractRun(t, srv.URL, "help", "--help"); code != cli.ExitOK || out != usageOut || !strings.Contains(out, "Exit codes") {
+		t.Errorf("help --help: exit %d, stdout %q; want 0 and the usage", code, out)
+	}
+
+	// A file argument that cannot be read is a local error.
+	out, errOut, code = contractRun(t, srv.URL, "apply", filepath.Join(t.TempDir(), "missing.yaml"), "--json")
+	if got := contractErrorCode(contractJSON(t, "apply of a missing file", out)); code != cli.ExitError || got != cli.CodeLocal || errOut != "" {
+		t.Errorf("apply --json of a missing file: exit %d, error code %q, stderr %q; want 1 and local", code, got, errOut)
+	}
+
+	// A request HTTP cannot carry is never a reason to retry. A reason of two lines is a usage error...
+	srv.answer(http.StatusOK, `{"ok": true}`)
+	out, _, code = contractRun(t, srv.URL, "group", "add", "support", "--reason", "switch model\nbecause of cost", "--json")
+	if got := contractErrorCode(contractJSON(t, "group add with a reason of two lines", out)); code != cli.ExitUsage || got != cli.CodeUsage {
+		t.Errorf("group add --reason of two lines: exit %d, error code %q; want 2 and usage", code, got)
+	}
+	if n := len(srv.requests()); n != 0 {
+		t.Errorf("a reason of two lines sent %d requests, want 0", n)
+	}
+	// ...and a bobr URL that is not http:// or https:// is a config error, for a catalog command and for init.
+	for _, u := range []string{"localhost:8080", "http://local host:8080"} {
+		for _, line := range [][]string{{"status", "--json"}, {"init", "--project", "demo", "--json"}} {
+			out, _, code = contractRunWith(t, map[string]string{"BOBR_URL": u, "BOBR_KEY": "bobr_contract", "HOME": t.TempDir()}, line...)
+			if got := contractErrorCode(contractJSON(t, line[0]+" with BOBR_URL "+u, out)); code != cli.ExitConfig || got != cli.CodeConfig {
+				t.Errorf("%s with BOBR_URL %q: exit %d, error code %q; want 3 and config", strings.Join(line, " "), u, code, got)
+			}
+		}
 	}
 }

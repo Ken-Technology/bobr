@@ -142,6 +142,11 @@ func TestLocalCommandHelpers(t *testing.T) {
 	if code != ExitNetwork || !strings.HasPrefix(stderr, "error: cannot reach bobr at http://127.0.0.1:9: ") {
 		t.Fatalf("unreachable: %d %q", code, stderr)
 	}
+	// A URL that is not http:// or https:// is the config's fault, not a server to wait for.
+	_, stderr, code = run(map[string]string{"BOBR_URL": "localhost:8080", "BOBR_KEY": "k"}, "/ok")
+	if code != ExitConfig || !strings.Contains(stderr, `bobr URL "localhost:8080"`) {
+		t.Fatalf("a URL without http://: %d %q", code, stderr)
+	}
 	// The saved key goes only to the saved URL, for a local command as for any other.
 	home := t.TempDir()
 	if err := writeConfig(configPath(func(string) string { return home }), fileConfig{URL: "http://saved.example.com", Key: "bobr_saved"}); err != nil {

@@ -184,8 +184,7 @@ func runCommand(ctx context.Context, env Env, cmd catalog.Command, args []string
 				b, err = os.ReadFile(path)
 			}
 			if err != nil {
-				fmt.Fprintf(env.Stderr, "error: read %s: %v\n", path, err)
-				return ExitError
+				return fail(env, asJSON, ExitError, CodeLocal, fmt.Sprintf("read %s: %v", path, err), "")
 			}
 			v[a.Name] = string(b)
 		}
@@ -194,10 +193,17 @@ func runCommand(ctx context.Context, env Env, cmd catalog.Command, args []string
 	if err != nil {
 		return usageError(env, asJSON, cmd, err)
 	}
+	// A request HTTP cannot carry is the command's fault or the config's, never a reason to retry.
+	if p := headerProblem(req.Header); p != "" {
+		return usageError(env, asJSON, cmd, errors.New(p))
+	}
 
 	c, err := connection(env.Getenv)
 	if err != nil {
 		return fail(env, asJSON, ExitConfig, CodeConfig, err.Error(), "")
+	}
+	if p := urlProblem(c.url); p != "" {
+		return fail(env, asJSON, ExitConfig, CodeConfig, p, "")
 	}
 	if *curlOut {
 		line := curlLine(c, req)
