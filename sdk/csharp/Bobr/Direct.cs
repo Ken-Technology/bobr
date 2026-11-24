@@ -1,0 +1,237 @@
+// Copyright 2026 The bobr Authors
+// SPDX-License-Identifier: Apache-2.0
+
+using System.Diagnostics;
+using System.Globalization;
+using System.Net;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+
+namespace Bobr;
+
+public sealed partial class BobrClient
+{
+    // DirectAsync is R8: with the gateway down, the call goes straight to the operation's first vendor, with the
+    // cached config and the app's key. Either way it queues one ledger row (R11).
+    async Task<CallResult> DirectAsync(CallRequest request, string down, CancellationToken cancellationToken)
+    {
+        var target = Direct.Plan(CachedConfig(request.Operation, request.Tenant, request.Entity), _vendorKeys, request.Operation, down);
+        var body = OpenAi.ChatBody(request, target.Config.Settings, target.Model, target.MaxTokensKey);
+        var message = new HttpRequestMessage(HttpMethod.Post, target.Endpoint.BaseUrl.TrimEnd('/') + "/chat/completions")
+        {
+            Content = OpenAi.JsonContent(body.ToJsonString()),
+        };
+        message.Headers.Accept.ParseAdd("application/json");
+        var (keyHeader, keyValue) = string.IsNullOrEmpty(target.Endpoint.KeyHeader)
+            ? ("Authorization", "Bearer " + target.Key)
+            : (target.Endpoint.KeyHeader, target.Key);
+        message.Headers.TryAddWithoutValidation(keyHeader, keyValue);
+
+        var callId = Guid.CreateVersion7().ToString();
+        var row = Direct.Row(target, request, callId, DateTime.UtcNow);
+        var clock = Stopwatch.StartNew();
+        try
+        {
+            var (response, noAnswer) = await SendAsync(message, cancellationToken);
+            if (response is null)
+            {
+                throw new BobrException("vendor_error", $"vendor {target.Vendor} gave no answer: {noAnswer}", 0);
+            }
+            using (response)
+            {
+                var status = (int)response.StatusCode;
+                string text;
+                try
+                {
+                    text = await response.Content.ReadAsStringAsync(cancellationToken);
+                }
+                catch (Exception e) when (e is IOException or HttpRequestException)
+                {
+                    row["http_status"] = status;
+                    throw new BobrException("vendor_error", $"vendor {target.Vendor}: the answer broke off: {e.Message}", status);
+                }
+                CallResult? result = null;
+                if (response.StatusCode == HttpStatusCode.OK)
+                {
+                    try
+                    {
+                        result = OpenAi.ReadResult(JsonSerializer.Deserialize<JsonElement>(text), null, "direct");
+                    }
+                    catch (JsonException)
+                    {
+                        // Not a chat completion: an error like any other answer.
+                    }
+                }
+                if (result is null)
+                {
+                    row["error_kind"] = Direct.ErrorKind(status, text);
+                    row["http_status"] = status;
+                    var why = OpenAi.ErrorMessage(text) is { Length: > 0 } m ? ": " + m : "";
+                    throw new BobrException("vendor_error", $"vendor {target.Vendor} answered {status} {response.ReasonPhrase}{why}", status);
+                }
+                var (cost, source) = Direct.Cost(result.Usage, target.Price);
+                row["status"] = "ok";
+                row.Remove("error_kind");
+                row["finish_reason"] = result.FinishReason;
+                row["usage"] = Direct.UsageJson(result.Usage);
+                row["cost_usd"] = cost;
+                row["cost_source"] = source;
+                return result with
+                {
+                    CallId = callId, Vendor = target.Vendor, Model = target.Config.ModelName, Variant = target.Config.Variant,
+                    CostUsd = cost, FellBack = false,
+                };
+            }
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            row["error_kind"] = "canceled";
+            throw;
+        }
+        finally
+        {
+            row["latency_ms"] = clock.ElapsedMilliseconds;
+            Enqueue(row);
+        }
+    }
+}
+
+// Direct holds the rules of the direct call: which vendor and key (R8), what it cost (R9) and its ledger row (R11).
+static class Direct
+{
+    // Target is the vendor a direct call goes to.
+    internal sealed record Target(Resolved Config, RouteVendor Route, VendorEndpoint Endpoint, string Key)
+    {
+        public string Vendor => Route.Vendor;
+        public string Model => string.IsNullOrEmpty(Route.VendorModel) ? Config.ModelName : Route.VendorModel;
+        public string MaxTokensKey => string.IsNullOrEmpty(Endpoint.MaxTokensField) ? "max_tokens" : Endpoint.MaxTokensField;
+        public Price? Price => Route.Price ?? Config.Model?.Price; // the route vendor's price replaces the model's whole price
+    }
+
+    // Plan is R8 steps 1 to 4: the cached config, its first vendor, an openai endpoint and the app's key for it.
+    internal static Target Plan(Resolved? config, IReadOnlyDictionary<string, string> vendorKeys, string operation, string down)
+    {
+        BobrException Unreachable(string why) => new("gateway_unreachable", $"the gateway is down ({down}) and {why}", 0);
+        if (config is null)
+        {
+            throw Unreachable($"no config is cached for operation {operation}");
+        }
+        var route = config.Model?.Route is { Count: > 0 } tiers && tiers[0]?.Vendors is { Count: > 0 } vendors ? vendors[0] : null;
+        if (route is null)
+        {
+            throw Unreachable($"the cached config of operation {operation} has no route");
+        }
+        if (config.Vendors?.GetValueOrDefault(route.Vendor) is not { } endpoint)
+        {
+            throw Unreachable($"the cached config names no endpoint for vendor {route.Vendor}");
+        }
+        if (endpoint.Adapter != "openai")
+        {
+            throw Unreachable($"this SDK cannot call the {endpoint.Adapter} adapter of vendor {route.Vendor} directly");
+        }
+        if (vendorKeys.GetValueOrDefault(route.Vendor) is not { Length: > 0 } key)
+        {
+            throw Unreachable($"the app holds no key for vendor {route.Vendor}");
+        }
+        return new Target(config, route, endpoint, key);
+    }
+
+    // Cost is R9, the gateway's own pricing: each token class at its rate, USD per million tokens, rounded to 9 places.
+    internal static (double Usd, string Source) Cost(Usage usage, Price? price)
+    {
+        var p = price ?? new Price();
+        var tokens = usage.InputTokens + usage.CacheReadTokens + usage.CacheWriteTokens + usage.CacheWriteLongTokens + usage.ReasoningTokens + usage.OutputTokens;
+        var tokenPrice = p.Input != 0 || p.CacheRead != 0 || p.CacheWrite != 0 || p.CacheWriteLong != 0 || p.Reasoning != 0 || p.Output != 0;
+        if (tokens == 0 || (!tokenPrice && p.PerUnit == 0))
+        {
+            return (0, "none");
+        }
+        if (!tokenPrice)
+        {
+            return (0, "estimate");
+        }
+        var estimate = false;
+        // Rate is the class's price, or fallback when it is 0. A cache class with tokens that falls back, or a
+        // class with tokens that ends at 0, makes the cost an estimate.
+        double Rate(double rate, double fallback, long count, bool cache)
+        {
+            if (count != 0 && ((rate == 0 && cache) || (rate == 0 && fallback == 0)))
+            {
+                estimate = true;
+            }
+            return rate != 0 ? rate : fallback;
+        }
+        var cacheWrite = Rate(p.CacheWrite, p.Input, usage.CacheWriteTokens, true);
+        var usd = usage.InputTokens * Rate(p.Input, 0, usage.InputTokens, false)
+            + usage.CacheReadTokens * Rate(p.CacheRead, p.Input, usage.CacheReadTokens, true)
+            + usage.CacheWriteTokens * cacheWrite
+            + usage.CacheWriteLongTokens * Rate(p.CacheWriteLong, cacheWrite, usage.CacheWriteLongTokens, true)
+            + usage.ReasoningTokens * Rate(p.Reasoning, p.Output, usage.ReasoningTokens, false)
+            + usage.OutputTokens * Rate(p.Output, 0, usage.OutputTokens, false);
+        return (Math.Round(usd / 1_000_000, 9, MidpointRounding.AwayFromZero), estimate ? "estimate" : "price_table");
+    }
+
+    // Row is R11's ledger row of a direct call, as an error until the call succeeds.
+    internal static JsonObject Row(Target target, CallRequest request, string callId, DateTime startedUtc) => new()
+    {
+        ["id"] = callId,
+        ["call_id"] = callId,
+        ["attempt"] = 1,
+        ["started_at"] = startedUtc.ToString("O", CultureInfo.InvariantCulture),
+        ["operation"] = request.Operation,
+        ["group"] = target.Config.Group,
+        ["variant"] = target.Config.Variant,
+        ["type"] = "chat",
+        ["model"] = target.Config.ModelName,
+        ["model_version"] = target.Config.ModelVersion,
+        ["vendor"] = target.Vendor,
+        ["vendor_model"] = target.Model,
+        ["status"] = "error",
+        ["error_kind"] = "server_error",
+        ["usage"] = UsageJson(Usage.Zero),
+        ["cost_usd"] = 0.0,
+        ["cost_source"] = "none",
+        ["latency_ms"] = 0,
+        ["cache_status"] = "off",
+        ["tenant"] = request.Tenant ?? "",
+        ["entity"] = request.Entity ?? "",
+        ["unit_key"] = request.Unit ?? "",
+        ["config_hash"] = target.Config.ConfigHash,
+        ["external_id"] = callId,
+        ["trusted"] = false,
+        ["source"] = "ingest",
+    };
+
+    internal static JsonObject UsageJson(Usage u) => new()
+    {
+        ["input_tokens"] = u.InputTokens,
+        ["cache_read_tokens"] = u.CacheReadTokens,
+        ["cache_write_tokens"] = u.CacheWriteTokens,
+        ["cache_write_long_tokens"] = u.CacheWriteLongTokens,
+        ["reasoning_tokens"] = u.ReasoningTokens,
+        ["output_tokens"] = u.OutputTokens,
+    };
+
+    // ErrorKind is R11's error kind of a vendor's answer that is not a success.
+    internal static string ErrorKind(int status, string body) => status switch
+    {
+        429 => "rate_limit",
+        401 or 403 => "auth",
+        404 => "unavailable",
+        400 when ErrorCode(body) == "context_length_exceeded" => "context_length",
+        >= 400 and < 500 => "bad_request",
+        _ => "server_error",
+    };
+
+    static string ErrorCode(string body)
+    {
+        try
+        {
+            return OpenAi.Str(OpenAi.Get(OpenAi.Get(JsonSerializer.Deserialize<JsonElement>(body), "error"), "code"));
+        }
+        catch (JsonException)
+        {
+            return "";
+        }
+    }
+}

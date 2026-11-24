@@ -1,0 +1,98 @@
+# bobr for C#
+
+A thin C# client for a bobr gateway. It has the five methods every bobr SDK has: call, stream, resolve, report and flush. When the gateway is down, it calls the operation's first vendor directly with the last config it resolved. It targets .NET 10 and references no package: `HttpClient` and `System.Text.Json` come with the framework.
+
+It is not on NuGet yet. Reference the project from your app:
+
+```xml
+<ItemGroup>
+  <ProjectReference Include="path/to/bobr/sdk/csharp/Bobr/Bobr.csproj" />
+</ItemGroup>
+```
+
+## Calling an operation
+
+```csharp
+using Bobr;
+
+// Reads BOBR_URL (default http://localhost:8080) and BOBR_KEY.
+using var bobr = new BobrClient();
+
+var reply = await bobr.CallAsync(new CallRequest
+{
+    Operation = "support.reply",
+    Messages = [new Message("system", "You answer support questions."), new Message("user", "Where is my order?")],
+    Tenant = "acme",
+});
+Console.WriteLine($"{reply.Text} ({reply.Vendor}, {reply.CostUsd} USD)");
+
+await foreach (var ev in bobr.StreamAsync(new CallRequest { Operation = "support.reply", Messages = [new Message("user", "Hi")] }))
+{
+    if (ev.Text is not null)
+    {
+        Console.Write(ev.Text);
+    }
+    else
+    {
+        Console.WriteLine($" [{ev.Result!.FinishReason}]");
+    }
+}
+```
+
+`ResolveAsync` returns the config a call would run with: the typed fields, and `Raw`, bobr's JSON as it was sent. `ReportAsync` posts ledger rows made elsewhere, as `JsonObject`s in bobr's `CallRow` shape. `FlushAsync` posts the rows of direct calls that are still queued and returns how many are left.
+
+## When the gateway is down
+
+The gateway is down when a request gets no HTTP answer, or a 502, 503 or 504 without an `X-Bobr-Call-Id` header. Then, if the app holds a key for the operation's first vendor and that vendor speaks the OpenAI format, the client calls it directly with the last config it resolved for that operation, tenant and entity, and posts the call's ledger row once the gateway answers again. With no key, no cached config or another kind of vendor, the call fails with `gateway_unreachable`.
+
+```csharp
+using var bobr = new BobrClient(new BobrOptions
+{
+    VendorKeys = new Dictionary<string, string> { ["fake-a"] = Environment.GetEnvironmentVariable("FAKE_A_KEY")! },
+    // Keeps the resolved configs across restarts, so an app that starts while the gateway is down can still fall back.
+    ConfigPath = "/var/lib/myapp/bobr-config.json",
+});
+```
+
+A timeout, a 401 and any error bobr itself answers are errors, never a reason to fall back: the gateway may still be calling the vendor.
+
+## Errors
+
+Every failure is a `BobrException`:
+
+| Member | What it is |
+| -- | -- |
+| `Code` | the error kind on a call (`rate_limit`, `server_error`, `context_length`, ...), bobr's error code, `http_<status>` when the answer had none, or one of the client's own: `gateway_unreachable`, `vendor_error`, `timeout`, `stream_error` |
+| `Message` | bobr's message, or the status line |
+| `Status` | the HTTP status; 0 when there was no HTTP answer |
+| `RetryAfter` | the `Retry-After` header; `TimeSpan.Zero` when absent |
+| `CallId` | the `X-Bobr-Call-Id` header; `""` when absent |
+| `Retryable` | true only when bobr says a retry may succeed |
+
+The client never retries. An answer with a call id is final: the gateway already tried the route, and a retry would bill the call again. The app reads `Retryable` and `RetryAfter` and decides. A cancelled `CancellationToken` throws `OperationCanceledException` and never falls back.
+
+## Options
+
+| `BobrOptions` | Default |
+| -- | -- |
+| `Url` | `BOBR_URL`, else `http://localhost:8080` |
+| `Key` | `BOBR_KEY` |
+| `VendorKeys` | none |
+| `Timeout` | 60 seconds, for the response headers of each request; a stream's body has none |
+| `ResolveTtl` | 5 minutes |
+| `ConfigPath` | none: the config cache lives in memory only |
+
+`new BobrClient(options, http)` takes your own `HttpClient` too. The client never disposes it; give it `Timeout = Timeout.InfiniteTimeSpan`, since the client applies its own timeout.
+
+## Tests
+
+From the repo root, one at a time:
+
+```bash
+dotnet build sdk/csharp/Bobr.Driver/Bobr.Driver.csproj -c Release -m:4
+dotnet test sdk/csharp/Bobr.Tests/Bobr.Tests.csproj -c Release -m:4 --filter "FullyQualifiedName~Bobr.Tests"
+make test-db
+make sdk-cases DRIVER="dotnet sdk/csharp/Bobr.Driver/bin/Release/net10.0/Bobr.Driver.dll"
+```
+
+The last command runs the shared SDK cases of `sdk/testcases` through the driver in `Bobr.Driver`. The rules every SDK follows are in `sdk/testcases/README.md`.

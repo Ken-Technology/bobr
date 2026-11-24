@@ -18,9 +18,9 @@ import (
 	"github.com/Ken-Technology/bobr/internal/catalog"
 )
 
-// Tool is one MCP tool: one catalog command.
+// Tool is one MCP tool: one catalog command that is not CLIOnly.
 type Tool struct {
-	Name        string          `json:"name"`        // the command's words joined by "_": "group_add"
+	Name        string          `json:"name"`        // catalog.ToolName of the command: "group_add"
 	Title       string          `json:"title"`       // "bobr group add"
 	Description string          `json:"description"` // the Summary, plus one sentence on a write
 	InputSchema map[string]any  `json:"inputSchema"`
@@ -100,7 +100,7 @@ func newTool(c catalog.Command) Tool {
 		schema["required"] = required
 	}
 	return Tool{
-		Name:        strings.Join(c.Path, "_"),
+		Name:        catalog.ToolName(c),
 		Title:       "bobr " + strings.Join(c.Path, " "),
 		Description: desc,
 		InputSchema: schema,
@@ -171,7 +171,7 @@ func toolValues(c catalog.Command, args map[string]any) (catalog.Values, error) 
 	for _, name := range names {
 		a, ok := all[name]
 		if !ok {
-			return nil, fmt.Errorf("unknown argument %q; tools/list has the arguments of %s", name, strings.Join(c.Path, "_"))
+			return nil, fmt.Errorf("unknown argument %q; tools/list has the arguments of %s", name, catalog.ToolName(c))
 		}
 		if args[name] == nil {
 			continue

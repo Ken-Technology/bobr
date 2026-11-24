@@ -52,9 +52,9 @@ The route needs a key of any role: no key is `401`. A request that carries an `O
 
 ## Tools
 
-One tool per command of the catalog, sorted by name:
+One tool per command of the catalog, except a command marked CLI-only (`CLIOnly`), sorted by name:
 
-- **name:** the command's words joined by `_`. `bobr group add` is `group_add`, `bobr vendor key set` is `vendor_key_set`, `bobr calls list` is `calls_list`.
+- **name:** `catalog.ToolName` of the command: its words joined by `_`. `bobr group add` is `group_add`, `bobr vendor key set` is `vendor_key_set`, `bobr calls list` is `calls_list`.
 - **title:** `bobr` and the words, like `bobr group add`.
 - **description:** the command's one-line help. A command that changes config adds that it is an audited write.
 - **inputSchema:** one property per argument, keyed by the flag's name without dashes (`max-tokens`, `on-behalf-of`, `dry-run`). The positional argument is a property too, by its name: `bobr op add support.reply` is `{"name": "support.reply"}`. A string flag takes a string, a number flag a number (a whole number where the CLI wants one), a yes-or-no flag `true` or `false`, and a repeatable flag an array of strings. An argument the schema does not list is refused.
@@ -62,7 +62,7 @@ One tool per command of the catalog, sorted by name:
 
 A tool never reads a file or standard input: a value is taken as given. `vendor_key_set` takes the key itself in `value`, and `apply` takes the registry file's content itself in `file`, not a path to it. In both, `-` is refused, because on the CLI it means "read standard input".
 
-The commands the CLI runs itself are not tools: `help`, `init`, `serve`, `version`, `mcp`, and the commands that make more than one request, like `bobr price set` and `bobr ledger import`. Use the CLI for those.
+The commands the CLI runs itself are not tools: `help`, `init`, `serve`, `version`, `mcp`, and the commands that make more than one request, like `bobr price set` and `bobr ledger import`. Nor is a catalog command marked CLI-only, such as one that opens a browser or waits on a terminal: the server neither lists it nor runs it, and a call naming it answers `unknown tool: <name>`, like a name no command makes. Use the CLI for those.
 
 ## Writes: reason and dry run
 

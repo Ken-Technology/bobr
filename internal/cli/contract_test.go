@@ -201,7 +201,7 @@ func TestCLIContract(t *testing.T) {
 	dead := contractDeadURL(t)
 	for _, c := range catalog.All() {
 		words := strings.Join(c.Path, " ")
-		t.Run(strings.Join(c.Path, "_"), func(t *testing.T) {
+		t.Run(catalog.ToolName(c), func(t *testing.T) {
 			line := contractLine(c, "")
 
 			out, _, code := contractRun(t, srv.URL, contractWith(c.Path, "--help")...)
@@ -331,8 +331,8 @@ func TestCLIContractLocalCommands(t *testing.T) {
 		}
 	}
 	for _, c := range catalog.All() {
-		if isTool, ok := mcp[strings.Join(c.Path, " ")]; !ok || !isTool {
-			t.Errorf("help --json: catalog command %q listed %v, mcp %v; want listed with mcp true", strings.Join(c.Path, " "), ok, isTool)
+		if isTool, ok := mcp[strings.Join(c.Path, " ")]; !ok || isTool != !c.CLIOnly {
+			t.Errorf("help --json: catalog command %q listed %v, mcp %v; want listed with mcp %v", strings.Join(c.Path, " "), ok, isTool, !c.CLIOnly)
 		}
 	}
 	for _, w := range []string{"help", "init", "schema", "serve", "version"} {

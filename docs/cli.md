@@ -148,7 +148,7 @@ Under `--json` it prints `{"curl": "<line>"}`. A command that takes a secret fro
 ```
 
 - `mcp: true` marks a catalog command: its `args` are its flags (and the positional word), and the MCP server serves it as a tool with the same arguments.
-- `mcp: false` marks a local command the CLI runs itself, such as `init` or `serve`: its `usage` line shows its flags, and it takes `--json` and `--help` like every other command.
+- `mcp: false` marks a local command the CLI runs itself, such as `init` or `serve`, or a catalog command marked CLI-only, which the MCP server does not serve. A local command's `usage` line shows its flags, and it takes `--json` and `--help` like every other command. A CLI-only command's `args` are its flags, as for any catalog command.
 - `write: true` marks an audited write, which takes `--reason`, `--on-behalf-of` and `--dry-run`.
 - `kind` is `string`, `int`, `float`, `bool` or `list` (a repeatable flag).
 
