@@ -1,0 +1,587 @@
+// Copyright 2026 The bobr Authors
+// SPDX-License-Identifier: Apache-2.0
+
+package modelcat
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"maps"
+	"math"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/Ken-Technology/bobr/internal/core"
+	"github.com/Ken-Technology/bobr/internal/store"
+)
+
+// RunOptions changes one run.
+type RunOptions struct {
+	DryRun     bool        // diff and guard, write nothing; the run ends dry_run
+	SkipGuards bool        // write even when a guard trips (accepting a guard review item)
+	Prober     core.Prober // what the planner probes with; nil: no probe can pass
+}
+
+// RunResult is one run and what its after-run steps did.
+type RunResult struct {
+	Run     core.CatalogRun
+	Moves   []core.Move
+	Notices []core.Notice
+}
+
+// ErrRunning is what Run answers when another process runs the source.
+var ErrRunning = errors.New("the source is running in another process")
+
+// sourceKind is one kind of source.
+type sourceKind struct {
+	Public bool // fetched from the internet: never while BOBR_CATALOG_OFFLINE is set
+	New    func(s *Service, name string, spec core.CatalogSourceSpec, project string) (core.SourceReader, error)
+}
+
+// sourceKinds are the registered kinds of source, by kind.
+var sourceKinds = map[string]sourceKind{}
+
+// registerSource adds a kind of source. Call it from init(); a second registration of one kind panics.
+func registerSource(kind string, k sourceKind) {
+	if _, ok := sourceKinds[kind]; ok {
+		panic("modelcat: registerSource called twice for " + kind)
+	}
+	sourceKinds[kind] = k
+}
+
+// guardInput is what a guard reads; guardProblem one thing it found wrong.
+type guardInput struct {
+	Source string // the source's name
+	Kind   string
+	Public bool
+	Batch  core.SourceBatch
+	Diff   core.CatalogDiff
+	LastOK core.CatalogRun       // the source's last good run; ID 0 when there is none
+	Stored map[string]core.Offer // stored offers of the batch's providers, by "<provider>/<provider_model>"
+}
+
+type guardProblem struct {
+	Subject string // what it is about: offer:demo-a/swift-3, source:demo
+	Text    string // one plain sentence
+}
+
+type guard struct {
+	order int
+	name  string
+	check func(in guardInput) []guardProblem
+}
+
+// guards are the registered guards, by order.
+var guards []guard
+
+// registerGuard adds a guard: it reads a server source's batch and diff before the write, and any problem it
+// finds stops the write. Call it from init(); a second guard with one name panics.
+func registerGuard(order int, name string, check func(in guardInput) []guardProblem) {
+	for _, g := range guards {
+		if g.name == name {
+			panic("modelcat: registerGuard called twice for " + name)
+		}
+	}
+	guards = append(guards, guard{order: order, name: name, check: check})
+	slices.SortStableFunc(guards, func(a, b guard) int { return a.order - b.order })
+}
+
+type afterRunStep struct {
+	order int
+	name  string
+	f     func(ctx context.Context, s *Service, project string, rr *RunResult, opts RunOptions) error
+}
+
+// afterRuns are the registered after-run steps, by order.
+var afterRuns []afterRunStep
+
+// registerAfterRun adds a step that runs after every ok run that is not a dry run, once for each project the
+// run touched. Call it from init(); a second step with one name panics.
+func registerAfterRun(order int, name string, f func(ctx context.Context, s *Service, project string, rr *RunResult, opts RunOptions) error) {
+	for _, st := range afterRuns {
+		if st.name == name {
+			panic("modelcat: registerAfterRun called twice for " + name)
+		}
+	}
+	afterRuns = append(afterRuns, afterRunStep{order: order, name: name, f: f})
+	slices.SortStableFunc(afterRuns, func(a, b afterRunStep) int { return a.order - b.order })
+}
+
+// errGuarded and errDryRun stop ApplyBatch before it writes.
+var (
+	errGuarded = errors.New("a guard refused the batch")
+	errDryRun  = errors.New("dry run")
+)
+
+// foundProblem is a guard's problem and the guard that found it.
+type foundProblem struct {
+	guard string
+	guardProblem
+}
+
+// Run runs one source now: name is a built-in source, a file source's object name, or "vendors" (with project).
+// It answers ErrRunning when another process runs that source. A source that fails is a run that ends failed,
+// not an error.
+func (s *Service) Run(ctx context.Context, name, project string, opts RunOptions) (RunResult, error) {
+	spec, _, err := s.sourceSpec(ctx, name)
+	if err != nil {
+		return RunResult{}, err
+	}
+	kind, registered := sourceKinds[spec.Kind]
+	vendors := spec.Kind == "vendors"
+	switch {
+	case isPublic(spec.Kind) && s.cfg.CatalogOffline:
+		return RunResult{}, core.Errorf(core.ErrInvalid, "catalog source %s is public and BOBR_CATALOG_OFFLINE is set", name)
+	case spec.Enabled != nil && !*spec.Enabled:
+		return RunResult{}, core.Errorf(core.ErrInvalid, "catalog source %s is disabled", name)
+	case !registered:
+		return RunResult{}, core.Errorf(core.ErrNotFound, "catalog source %s is not built yet", name)
+	case vendors && project == "":
+		return RunResult{}, core.Errorf(core.ErrInvalid, "catalog source %s lists one project's vendors: name the project", name)
+	}
+	runProject := ""
+	if vendors {
+		runProject = project
+	}
+	reader, err := kind.New(s, name, spec, runProject)
+	if err != nil {
+		return RunResult{}, err
+	}
+	state := stateName(name, spec, project)
+	unlock, ok, err := s.store.TryLock(ctx, "catalog.source:"+state)
+	if err != nil {
+		return RunResult{}, err
+	}
+	if !ok {
+		return RunResult{}, ErrRunning
+	}
+	defer unlock()
+
+	prev, err := s.store.GetSourceState(ctx, state)
+	if err != nil {
+		return RunResult{}, err
+	}
+	run, err := s.store.StartRun(ctx, name, runProject, s.clock.Now())
+	if err != nil {
+		return RunResult{}, err
+	}
+	// The run's end is written even when the caller has gone.
+	wctx := context.WithoutCancel(ctx)
+	rr := RunResult{Run: run}
+	st := prev
+	st.LastRun = run.ID
+
+	// A source that fails is a run that ends failed: an answer, not an error.
+	batch, fetchErr := reader.Fetch(ctx, prev)
+	if fetchErr == nil {
+		fetchErr = validateBatch(&batch)
+	}
+	switch {
+	case fetchErr != nil:
+		s.fail(&rr, &st, fetchErr)
+	case batch.NotModified:
+		rr.Run.Status = "not_modified"
+		st.LastOKAt, st.Failures, st.LastError = s.clock.Now(), 0, ""
+		if batch.ETag != "" {
+			st.ETag, st.LastModified = batch.ETag, batch.LastModified
+		}
+	case vendors:
+		err = s.applyListings(ctx, &rr, &st, project, batch, opts)
+	default:
+		err = s.applyCatalog(ctx, &rr, &st, name, spec.Kind, prev, batch, opts)
+	}
+	if err != nil {
+		// The store failed: the run ends failed with what it says, and the error goes back too.
+		s.fail(&rr, &st, err)
+	}
+	rr.Run.FinishedAt, rr.Run.PayloadSHA256 = s.clock.Now(), batch.SHA256
+	if ferr := s.store.FinishRun(wctx, rr.Run); ferr != nil {
+		return rr, ferr
+	}
+	// Every run that fetched counts as the source's last run, a dry run too, so a source is fetched at most
+	// once a minute however it is asked.
+	if serr := s.store.PutSourceState(wctx, st); serr != nil {
+		return rr, serr
+	}
+	s.log.Info("catalog run", "run", rr.Run.ID, "source", name, "project", runProject, "status", rr.Run.Status,
+		"counts", rr.Run.Counts, "error", rr.Run.Error)
+	if err != nil {
+		return rr, err
+	}
+	if rr.Run.Status == "ok" && !opts.DryRun {
+		s.afterRun(ctx, &rr, runProject, opts)
+	}
+	return rr, nil
+}
+
+// fail ends a run failed with err's text, and counts the failure in the source's state.
+func (s *Service) fail(rr *RunResult, st *core.SourceState, err error) {
+	text := err.Error()
+	if len(text) > 4000 {
+		text = text[:4000]
+	}
+	rr.Run.Status, rr.Run.Error = "failed", text
+	st.Failures++
+	st.LastError = text
+}
+
+// succeed records an ok run in the source's state.
+func (s *Service) succeed(rr *RunResult, st *core.SourceState, batch core.SourceBatch) {
+	rr.Run.Status = "ok"
+	st.LastOKRun, st.LastOKAt, st.Failures, st.LastError = rr.Run.ID, s.clock.Now(), 0, ""
+	st.ETag, st.LastModified = batch.ETag, batch.LastModified
+}
+
+// applyCatalog diffs, guards and writes a server source's batch.
+func (s *Service) applyCatalog(ctx context.Context, rr *RunResult, st *core.SourceState, name, kind string, prev core.SourceState,
+	batch core.SourceBatch, opts RunOptions) error {
+	stored := map[string]core.Offer{}
+	var providers []string
+	for _, o := range batch.Offers {
+		if !slices.Contains(providers, o.Provider) {
+			providers = append(providers, o.Provider)
+		}
+	}
+	slices.Sort(providers)
+	for _, p := range providers {
+		offers, err := s.store.OffersFor(ctx, p, "")
+		if err != nil {
+			return err
+		}
+		for _, o := range offers {
+			stored[o.Provider+"/"+o.ProviderModel] = o
+		}
+	}
+	var lastOK core.CatalogRun
+	if prev.LastOKRun > 0 {
+		run, err := s.store.GetRun(ctx, prev.LastOKRun)
+		if err != nil && !errors.Is(err, core.ErrNotFound) {
+			return err
+		}
+		lastOK = run
+	}
+	var problems []foundProblem
+	diff, err := s.store.ApplyBatch(ctx, rr.Run, batch, func(d core.CatalogDiff) error {
+		if !opts.SkipGuards {
+			in := guardInput{Source: name, Kind: kind, Public: isPublic(kind), Batch: batch, Diff: d, LastOK: lastOK, Stored: stored}
+			for _, g := range guards {
+				for _, p := range g.check(in) {
+					problems = append(problems, foundProblem{guard: g.name, guardProblem: p})
+				}
+			}
+			if len(problems) > 0 {
+				return errGuarded
+			}
+		}
+		if opts.DryRun {
+			return errDryRun
+		}
+		return nil
+	})
+	if err != nil && !errors.Is(err, errGuarded) && !errors.Is(err, errDryRun) {
+		return err
+	}
+	counts, err := s.catalogCounts(ctx, batch, diff, stored)
+	if err != nil {
+		return err
+	}
+	rr.Run.Counts = counts
+	switch {
+	case len(problems) > 0:
+		rr.Run.Status = "guarded"
+		return s.guarded(ctx, rr, name, problems)
+	case opts.DryRun:
+		rr.Run.Status = "dry_run"
+		return nil
+	}
+	if err := s.recordHistory(ctx, rr.Run, diff); err != nil {
+		s.log.Warn("catalog history not recorded", "run", rr.Run.ID, "source", name, "err", err)
+	}
+	for _, c := range diff.Conflicts {
+		c.OpenedAt = s.clock.Now()
+		if _, _, err := s.store.AddReview(ctx, c); err != nil {
+			return err
+		}
+	}
+	s.succeed(rr, st, batch)
+	return nil
+}
+
+// catalogCounts counts a server run: the batch's rows, the created and changed subjects, the missing ones and,
+// for an attach-only batch, the rows it names that do not exist.
+func (s *Service) catalogCounts(ctx context.Context, batch core.SourceBatch, diff core.CatalogDiff, stored map[string]core.Offer) (map[string]int, error) {
+	counts := map[string]int{"models": len(batch.Models), "offers": len(batch.Offers), "models_created": 0, "models_changed": 0,
+		"offers_created": 0, "offers_changed": 0, "missing": len(diff.Missing), "unattached": 0}
+	changed := map[string]bool{}
+	for _, c := range diff.Changes {
+		kind, _, _ := strings.Cut(c.Subject, ":")
+		switch {
+		case c.Field == "*":
+			counts[kind+"s_created"]++
+		case !changed[c.Subject]:
+			changed[c.Subject] = true
+			counts[kind+"s_changed"]++
+		}
+	}
+	if !batch.AttachOnly {
+		return counts, nil
+	}
+	for _, o := range batch.Offers {
+		if _, ok := stored[o.Provider+"/"+o.ProviderModel]; !ok {
+			counts["unattached"]++
+		}
+	}
+	for _, m := range batch.Models {
+		if _, err := s.store.GetCatalogModel(ctx, m.ID); errors.Is(err, core.ErrNotFound) {
+			counts["unattached"]++
+		} else if err != nil {
+			return nil, err
+		}
+	}
+	return counts, nil
+}
+
+// guarded opens one guard review item per problem and sends one catalog.guarded notice to the catalog admin
+// project. Nothing else is written.
+func (s *Service) guarded(ctx context.Context, rr *RunResult, name string, problems []foundProblem) error {
+	texts := make([]string, 0, len(problems))
+	for _, p := range problems {
+		texts = append(texts, p.Text)
+		details, err := json.Marshal(map[string]any{"run_id": rr.Run.ID, "source": name, "guard": p.guard, "text": p.Text})
+		if err != nil {
+			return err
+		}
+		if _, _, err := s.store.AddReview(ctx, core.ReviewItem{Kind: "guard", Subject: name + ":" + p.Subject, Details: details,
+			OpenedAt: s.clock.Now()}); err != nil {
+			return err
+		}
+	}
+	rr.Run.Error = fmt.Sprintf("%d guard problems: %s", len(texts), strings.Join(texts, "; "))
+	admin, err := s.AdminProject(ctx)
+	if err != nil {
+		s.log.Warn("catalog.guarded notice not sent: no catalog admin project", "run", rr.Run.ID, "err", err)
+		return nil
+	}
+	data, err := json.Marshal(map[string]any{"run_id": rr.Run.ID, "source": name, "problems": texts})
+	if err != nil {
+		return err
+	}
+	s.notify(ctx, rr, core.Notice{Project: admin, Type: "catalog.guarded", Subject: "source:" + name, Data: data})
+	return nil
+}
+
+// notify stores a notice and adds it to the run's result. A failure is logged, and the run goes on.
+func (s *Service) notify(ctx context.Context, rr *RunResult, n core.Notice) {
+	got, err := s.Notify(ctx, n)
+	switch {
+	case errors.Is(err, store.ErrNotBuilt):
+		s.log.Debug("catalog notice not stored: notices are not built yet", "type", n.Type, "subject", n.Subject)
+	case err != nil:
+		s.log.Warn("catalog notice not stored", "type", n.Type, "subject", n.Subject, "err", err)
+	default:
+		rr.Notices = append(rr.Notices, got)
+	}
+}
+
+// unmatchedID is one listed id no rule matched.
+type unmatchedID struct{ vendor, id, reason string }
+
+// applyListings matches what each vendor lists and stores the project's listings, with one unmatched review
+// item per id no rule matched.
+func (s *Service) applyListings(ctx context.Context, rr *RunResult, st *core.SourceState, project string, batch core.SourceBatch, opts RunOptions) error {
+	snap, err := s.registry.Snapshot(project)
+	if err != nil {
+		return err
+	}
+	now := s.clock.Now()
+	counts := map[string]int{"listings": 0, "matched": 0, "unmatched": 0, "gone": 0, "failed_vendors": len(batch.Failed)}
+	for _, vendor := range slices.Sorted(maps.Keys(batch.Listed)) {
+		if _, failed := batch.Failed[vendor]; failed {
+			continue
+		}
+		spec, ok := snap.Vendors[vendor]
+		if !ok || spec.Catalog == nil {
+			continue
+		}
+		vc := *spec.Catalog
+		offers := map[string]core.Offer{}
+		if vc.Provider != "" {
+			list, err := s.store.OffersFor(ctx, vc.Provider, "")
+			if err != nil {
+				return err
+			}
+			for _, o := range list {
+				offers[o.ProviderModel] = o
+			}
+		}
+		var listings []core.Listing
+		var unmatched []unmatchedID
+		for _, l := range batch.Listed[vendor] {
+			identity, by, reason, err := s.match(ctx, vendor, vc, l, offers)
+			if err != nil {
+				return err
+			}
+			listing := core.Listing{Project: project, Vendor: vendor, VendorModel: l.ID, ModelID: identity, MatchedBy: by,
+				Facts: listedFacts(l)}
+			if l.BaseID != l.ID {
+				listing.BaseID = l.BaseID
+			}
+			listings = append(listings, listing)
+			counts["listings"]++
+			if identity == "" {
+				counts["unmatched"]++
+				unmatched = append(unmatched, unmatchedID{vendor, l.ID, reason})
+			} else {
+				counts["matched"]++
+			}
+		}
+		if opts.DryRun {
+			continue
+		}
+		gone, err := s.store.PutListings(ctx, project, vendor, listings, now)
+		if err != nil {
+			return err
+		}
+		counts["gone"] += len(gone)
+		for _, u := range unmatched {
+			details, err := json.Marshal(map[string]string{"vendor": u.vendor, "id": u.id, "reason": u.reason})
+			if err != nil {
+				return err
+			}
+			if _, _, err := s.store.AddReview(ctx, core.ReviewItem{Project: project, Kind: "unmatched", Subject: u.vendor + "/" + u.id,
+				Details: details, OpenedAt: now}); err != nil {
+				return err
+			}
+		}
+	}
+	rr.Run.Counts = counts
+	var failed []string
+	for _, vendor := range slices.Sorted(maps.Keys(batch.Failed)) {
+		failed = append(failed, vendor+": "+batch.Failed[vendor])
+	}
+	rr.Run.Error = strings.Join(failed, "; ")
+	switch {
+	case opts.DryRun:
+		rr.Run.Status = "dry_run"
+	case len(batch.Failed) > 0 && len(batch.Listed) == 0:
+		s.fail(rr, st, errors.New(rr.Run.Error))
+	default:
+		s.succeed(rr, st, batch)
+	}
+	return nil
+}
+
+// listedFacts is a listed entry's lifecycle fields as a JSON object, empty ones left out; nil when all are.
+func listedFacts(l core.ListedModel) json.RawMessage {
+	facts := map[string]string{}
+	for k, v := range map[string]string{"status": l.Status, "deprecated_at": l.DeprecatedAt, "retires_at": l.RetiresAt, "successor": l.Successor} {
+		if v != "" {
+			facts[k] = v
+		}
+	}
+	if len(facts) == 0 {
+		return nil
+	}
+	b, _ := json.Marshal(facts)
+	return b
+}
+
+// afterRun runs every after-run step, by order, for each project the run touched: every project for a server
+// source, its own for vendors. A step's error is logged, and the others go on.
+func (s *Service) afterRun(ctx context.Context, rr *RunResult, project string, opts RunOptions) {
+	if len(afterRuns) == 0 {
+		return
+	}
+	projects := []string{project}
+	if project == "" {
+		var err error
+		if projects, err = s.store.ListProjects(ctx); err != nil {
+			s.log.Warn("catalog after-run steps skipped: projects not listed", "run", rr.Run.ID, "err", err)
+			return
+		}
+	}
+	for _, p := range projects {
+		for _, step := range afterRuns {
+			if err := step.f(ctx, s, p, rr, opts); err != nil {
+				s.log.Warn("catalog after-run step failed", "step", step.name, "project", p, "run", rr.Run.ID, "err", err)
+			}
+		}
+	}
+}
+
+// validateBatch checks what a source translated before anything reads it: identities, names, dates, prices and
+// lengths. A batch that fails is a failed run.
+func validateBatch(b *core.SourceBatch) error {
+	var problems []string
+	add := func(format string, args ...any) {
+		if len(problems) < 20 {
+			problems = append(problems, fmt.Sprintf(format, args...))
+		}
+	}
+	date := func(subject, field, v string) {
+		if v == "" {
+			return
+		}
+		if _, err := time.Parse(time.DateOnly, v); err != nil {
+			add("%s: %s must be YYYY-MM-DD, got %q", subject, field, v)
+		}
+	}
+	for i := range b.Models {
+		m := &b.Models[i]
+		if !core.ValidIdentity(m.ID) {
+			add("model %q: the id is not an identity <lab>/<model>", m.ID)
+			continue
+		}
+		m.Lab, m.Name, _ = strings.Cut(m.ID, "/")
+		if m.Family != "" && !core.ValidIdentity(m.Family) {
+			add("model:%s: family %q is not <lab>/<line>", m.ID, m.Family)
+		}
+		if m.Status == "" {
+			m.Status = "ga"
+		}
+		if !slices.Contains(modelStatuses, m.Status) {
+			add("model:%s: status %q is not ga, preview, deprecated or retired", m.ID, m.Status)
+		}
+		date("model:"+m.ID, "release_date", m.ReleaseDate)
+		if len(m.KnowledgeCutoff) > 10 {
+			add("model:%s: knowledge_cutoff %q is not YYYY-MM or YYYY-MM-DD", m.ID, m.KnowledgeCutoff)
+		}
+		if m.ContextWindow < 0 || m.MaxInput < 0 || m.MaxOutput < 0 {
+			add("model:%s: a limit is below 0", m.ID)
+		}
+	}
+	for _, o := range b.Offers {
+		subject := "offer:" + o.Provider + "/" + o.ProviderModel
+		if !core.ValidName(o.Provider) || !plainID(o.ProviderModel) {
+			add("%s: the provider or its id is not valid", subject)
+			continue
+		}
+		if o.ModelID != "" && !core.ValidIdentity(o.ModelID) {
+			add("%s: model_id %q is not an identity", subject, o.ModelID)
+		}
+		if o.Successor != "" && !plainID(o.Successor) {
+			add("%s: successor %q is not valid", subject, o.Successor)
+		}
+		if o.Status != "" && !slices.Contains(modelStatuses, o.Status) {
+			add("%s: status %q is not ga, preview, deprecated or retired", subject, o.Status)
+		}
+		date(subject, "deprecated_at", o.DeprecatedAt)
+		date(subject, "retires_at", o.RetiresAt)
+		for k, v := range map[string]float64{"input": o.Price.Input, "output": o.Price.Output, "cache_read": o.Price.CacheRead,
+			"cache_write": o.Price.CacheWrite, "cache_write_long": o.Price.CacheWriteLong, "reasoning": o.Price.Reasoning, "per_unit": o.Price.PerUnit} {
+			if math.IsNaN(v) || math.IsInf(v, 0) || v < 0 {
+				add("%s: price.%s must be a finite number of at least 0", subject, k)
+			}
+		}
+		if len(o.SourceURL) > maxURLBytes || len(o.Price.SourceURL) > maxURLBytes {
+			add("%s: a source URL is longer than %d bytes", subject, maxURLBytes)
+		}
+	}
+	if len(problems) > 0 {
+		return core.Errorf(core.ErrInvalid, "the batch is not valid: %s", strings.Join(problems, "; "))
+	}
+	return nil
+}
