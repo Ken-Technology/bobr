@@ -14,6 +14,8 @@ bin/fakevendor -listen 127.0.0.1:9901 -key sk-fake-a
 
 It prints `fake vendor at http://127.0.0.1:9901` and serves until it gets SIGINT or SIGTERM. Point a bobr vendor at it: an OpenAI-compatible vendor's base URL is `http://127.0.0.1:9901/v1`, an Anthropic vendor's is `http://127.0.0.1:9901`. `-listen 127.0.0.1:0` picks a free port; read it from the printed line.
 
+The release archives hold `fakevendor` next to `bobr`, and the bobr image holds it in `/usr/local/bin/fakevendor`. `docker compose --profile fake up -d` runs it next to bobr from `compose.yaml`, with `-listen :9901 -key sk-fake-a`: bobr reaches it at `http://fakevendor:9901/v1` (an Anthropic vendor at `http://fakevendor:9901`). Its port is not published on the host.
+
 | Flag | Default | Meaning |
 | -- | -- | -- |
 | `-listen` | `127.0.0.1:9901` | the address to listen on |

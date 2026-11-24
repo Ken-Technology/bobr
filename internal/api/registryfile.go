@@ -92,7 +92,11 @@ func (a *API) applyRegistry(w http.ResponseWriter, r *http.Request) {
 		case !slices.Contains(core.AllKinds, d.Kind):
 			invalid(fmt.Sprintf("document %d: unknown kind %q", i+1, d.Kind))
 			return
-		case !core.ValidName(d.Name):
+		case !core.ValidObjectName(d.Kind, d.Name) && (d.Kind == core.KindPrompt || d.Kind == core.KindPromptLabels):
+			invalid(fmt.Sprintf("document %d: %s name %q must be 1-256 characters: segments of a-z, 0-9, '.', '_' and '-', "+
+				"each starting with a letter or digit, joined by '/', with no '..'", i+1, d.Kind, d.Name))
+			return
+		case !core.ValidObjectName(d.Kind, d.Name):
 			invalid(fmt.Sprintf("document %d: %s name %q must be 1-128 characters of a-z, 0-9, '.', '_' and '-', starting with a letter or digit",
 				i+1, d.Kind, d.Name))
 			return
@@ -128,7 +132,7 @@ func (a *API) applyRegistry(w http.ResponseWriter, r *http.Request) {
 	}
 	// PutMany refuses a file that leaves a name pointing nowhere (400) or deletes an object something still uses (409).
 	puts := applyPuts(docs, live, prune, core.PutObject{Project: p.Project, Reason: reason, Actor: p.Name,
-		ActorKind: p.Kind, OnBehalfOf: onBehalfOf, DryRun: dryRun})
+		ActorKind: p.Kind, ActorRole: p.Role, OnBehalfOf: onBehalfOf, DryRun: dryRun})
 
 	var changes []core.Change
 	if p.Role != core.RoleAdmin || dryRun {

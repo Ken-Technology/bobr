@@ -29,10 +29,6 @@ const (
 	KindJudgeStatus Kind = "judge_status"
 )
 
-// ErrForbidden is a check that refuses the caller. The eval routes answer it with 403 forbidden
-// and the error's text.
-var ErrForbidden = errors.New("forbidden")
-
 // TestSettings is SettingsSpec.Tests: the test spend caps and how long eval outputs are kept.
 // Every cap is the project's own setting; the defaults are the values a new project starts with.
 type TestSettings struct {
