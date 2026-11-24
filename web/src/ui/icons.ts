@@ -31,6 +31,19 @@ export const ICONS = {
   copy: '<rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v1"/>',
   logout: '<path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="m16 17 5-5-5-5"/><path d="M21 12H9"/>',
   key: '<circle cx="7.5" cy="15.5" r="4.5"/><path d="m10.7 12.3 9.8-9.8M17 6l3 3M14.5 8.5l2 2"/>',
+  // The icons the screens after the foundation name; docs/web.md says which screen uses which.
+  budget: '<path d="M5 7.5 15.5 4l1.2 3.5"/><rect x="3" y="7.5" width="18" height="13" rx="2"/><path d="M21 11h-3.5a3 3 0 0 0 0 6H21"/><path d="M17.5 14h.01"/>',
+  gauge: '<path d="M5.6 18.4a9 9 0 1 1 12.8 0"/><path d="m13.1 12.9 3.4-3.4"/><circle cx="12" cy="14" r="1.6"/>',
+  flask: '<path d="M9 3h6M10 3v5.3a6.5 6.5 0 1 0 4 0V3"/><path d="M5.6 15h12.8"/>',
+  scale: '<path d="M12 3v18M8 21h8M5 7h14"/><path d="m5 7-3 7a3 3 0 0 0 6 0z"/><path d="m19 7-3 7a3 3 0 0 0 6 0z"/>',
+  table: '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 9.5h18M3 14.5h18M9.5 9.5V20"/>',
+  book: '<path d="M5 19V5a2 2 0 0 1 2-2h12v18H7a2 2 0 0 1-2-2 2 2 0 0 1 2-2h12"/><path d="M9 7.5h6"/>',
+  users: '<circle cx="9" cy="8" r="3.5"/><path d="M3 20a6 6 0 0 1 12 0"/><path d="M15.5 4.6a3.5 3.5 0 0 1 0 6.8"/><path d="M17.5 14.4A6 6 0 0 1 21 20"/>',
+  chart: '<rect x="4" y="12" width="4" height="8" rx="1"/><rect x="10" y="5" width="4" height="15" rx="1"/><rect x="16" y="9" width="4" height="11" rx="1"/>',
+  bell: '<path d="M12 3v2"/><path d="M6 15v-4a6 6 0 0 1 12 0v4l2 3H4z"/><path d="M10 21h4"/>',
+  layers: '<rect x="3" y="11" width="11" height="10" rx="1.5"/><path d="M6.5 11V8.5A1.5 1.5 0 0 1 8 7h8.5A1.5 1.5 0 0 1 18 8.5V16a1.5 1.5 0 0 1-1.5 1.5H14"/><path d="M10.5 7V4.5A1.5 1.5 0 0 1 12 3h7.5A1.5 1.5 0 0 1 21 4.5V12a1.5 1.5 0 0 1-1.5 1.5H18"/>',
+  stack: '<rect x="3" y="13" width="8" height="8" rx="1"/><rect x="13" y="13" width="8" height="8" rx="1"/><rect x="8" y="4" width="8" height="8" rx="1"/>',
+  pulse: '<path d="M2 13h4.5L8 10l1.5 3H11l2-9 2.5 16 2-7H22"/>',
 } as const;
 
 export type IconName = keyof typeof ICONS;
