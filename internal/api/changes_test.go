@@ -176,7 +176,7 @@ func TestChangesRevertByID(t *testing.T) {
 
 	keys, _ := changesPage(t, srv, "kind=key")
 	resp, body = revert(keys[0].ID)
-	wantError(t, resp, body, http.StatusBadRequest, "invalid", "a key or secret change cannot be reverted")
+	wantError(t, resp, body, http.StatusBadRequest, "invalid", "a key change cannot be reverted")
 }
 
 func TestChangesAdminCheck(t *testing.T) {

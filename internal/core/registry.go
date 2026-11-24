@@ -33,14 +33,64 @@ const (
 	KindSettings  Kind = "settings" // one object per project, named "project"
 
 	// Keys and secrets are not registry objects, but their writes are audited
-	// with change rows of these kinds. AllKinds leaves them out, so export and
-	// apply skip them, and DecodeSpec does not know them.
+	// with change rows of these kinds. They are in ChangeOnlyKinds, not
+	// AllKinds, so export and apply skip them, and DecodeSpec does not know them.
 	KindKey    Kind = "key"
 	KindSecret Kind = "secret"
 )
 
-// AllKinds lists every kind of registry object in the order export writes them.
-var AllKinds = []Kind{KindSettings, KindVendor, KindModel, KindGroup, KindOperation, KindOverride}
+// AllKinds lists every kind of registry object, one per line, in the order export writes them. A kind goes after the
+// kinds its objects name, so apply writes what is named first and prune deletes it last; settings, first, is the one
+// exception. Each workstream adds its kinds under its own slot comment.
+var AllKinds = []Kind{
+	KindSettings,
+	KindVendor,
+	KindModel,
+
+	// catalog: family
+
+	// prompts: prompt, prompt_labels
+
+	KindGroup,
+	KindOperation,
+	KindOverride,
+
+	// ab: experiment
+
+	// evals: rubric, judge, suite
+
+	// budgets: budget
+
+	// observability: alert
+
+	// catalog: catalog_source
+}
+
+// ChangeOnlyKinds lists the kinds that appear only in the change log, one per line: never exported, applied or
+// reverted. Each workstream adds its kinds under its own slot comment.
+var ChangeOnlyKinds = []Kind{
+	KindKey,
+	KindSecret,
+
+	// cache: cache
+
+	// budgets: capacity, hold, bills
+
+	// evals: dataset, judge_status
+
+	// tenancy: pick, tenant_key
+}
+
+// JoinKinds joins the kinds of every list with ", ", in order, for help and error texts.
+func JoinKinds(lists ...[]Kind) string {
+	var names []string
+	for _, kinds := range lists {
+		for _, k := range kinds {
+			names = append(names, string(k))
+		}
+	}
+	return strings.Join(names, ", ")
+}
 
 // Object is one versioned registry object: a kind, a name and a JSON spec.
 type Object struct {
@@ -379,6 +429,21 @@ func DecodeSpec(kind Kind, spec json.RawMessage) (any, error) {
 		v = new(OverrideSpec)
 	case KindSettings:
 		v = new(SettingsSpec)
+
+	// Each workstream that adds a kind adds its case under its own slot.
+
+	// catalog: family, catalog_source
+
+	// prompts: prompt, prompt_labels
+
+	// ab: experiment
+
+	// evals: rubric, judge, suite
+
+	// budgets: budget
+
+	// observability: alert
+
 	default:
 		return nil, fmt.Errorf("unknown kind %q", kind)
 	}
@@ -801,6 +866,25 @@ func syncRoute(route []Tier) []Tier {
 	return out
 }
 
+// changeRoleKinds holds the kinds a change key may write, one per line; every other kind needs admin. Each
+// workstream adds its kinds under its own slot comment.
+var changeRoleKinds = map[Kind]bool{
+	KindModel:     true,
+	KindGroup:     true,
+	KindOperation: true,
+	KindOverride:  true,
+
+	// catalog: family
+
+	// prompts: prompt, prompt_labels
+
+	// ab: experiment
+
+	// evals: rubric, judge, suite
+
+	// observability: alert
+}
+
 // NeedsAdmin reports whether a registry write needs the admin role, whatever
 // the route's own role: every vendor, settings, key or secret write, and any
 // write that changes an operation's sensitive flag or a capture setting at any
@@ -808,9 +892,16 @@ func syncRoute(route []Tier) []Tier {
 // after are the object's spec before and after the write; null or empty means
 // the object does not exist on that side. A spec that does not decode needs admin.
 func NeedsAdmin(kind Kind, before, after json.RawMessage) bool {
-	if kind != KindModel && kind != KindGroup && kind != KindOperation && kind != KindOverride {
+	if !changeRoleKinds[kind] {
 		return true
 	}
+
+	// Rules that ask for admin on a kind a change key may otherwise write go here, each under its own slot.
+
+	// tenancy: privacy fields and tenant key modes
+
+	// catalog: a locked family
+
 	b, okB := captureView(before)
 	a, okA := captureView(after)
 	return !okB || !okA || b != a

@@ -4,20 +4,20 @@
 package store
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
 	"maps"
+	"reflect"
 	"slices"
 	"strings"
+	"sync"
 
 	"github.com/jackc/pgx/v5"
 
 	"github.com/Ken-Technology/bobr/internal/core"
 )
-
-// kindPrompt is the kind a prompt binding points at. No prompt is ever stored yet.
-const kindPrompt core.Kind = "prompt"
 
 // objKey names one object of a project.
 type objKey struct {
@@ -33,26 +33,91 @@ type refProblem struct {
 	Text     string
 }
 
-// refProblems returns the names in one project's live objects that point nowhere, sorted by text; none when every
-// name resolves. An object that does not decode names nothing, but it still exists for the objects that name it.
-//
-// The rules: a model's route names a vendor; a settings block (the project defaults, a group's, an operation's, each
-// variant's, an override's) names a model, binds a prompt, and orders the vendors of the nearest model set, from the
-// block outwards; an operation is in a group, except unsorted; an override names an operation or a group, except
-// unsorted.
+// refRule is one rule that refuses a name pointing nowhere: it returns the problems in one project's live objects.
+// An object that does not decode names nothing, but it still exists for the objects that name it.
+type refRule func(objs map[objKey]json.RawMessage) []refProblem
+
+// refRules are the rules refProblems runs, one per line.
+var refRules = []refRule{
+	modelVendorRule,
+	settingsModelRule,
+	promptBindingRule,
+	vendorOrderRule,
+	operationGroupRule,
+	overrideTargetRule,
+
+	// Every new kind whose objects name other objects adds a rule here, in its own refs_<workstream>.go file, so a
+	// write that names something missing is refused the same way on every path. Each workstream adds its rule under
+	// its own slot comment.
+
+	// prompts: bound prompts and labels exist
+
+	// ab: an experiment names an operation that exists
+
+	// evals: a suite names rubrics and judges that exist
+
+	// budgets: a budget names what exists
+
+	// observability: an alert names channels that exist
+
+	// catalog: a family names models that exist
+}
+
+// modelNameKinds are the kinds whose objects stand for a model where a settings block names one, one per line: the
+// name exists when an object of any of them has it. Each workstream adds its kind under its own slot comment.
+var modelNameKinds = []core.Kind{
+	core.KindModel,
+
+	// catalog: family
+}
+
+// refProblems returns the names in one project's live objects that point nowhere, by every rule of refRules, sorted
+// by text; none when every name resolves.
 func refProblems(objs map[objKey]json.RawMessage) []refProblem {
-	exists := func(kind core.Kind, name string) bool {
-		_, ok := objs[objKey{kind, name}]
-		return ok
+	// Every foundation rule reads the same decoded objects: decode them once for this call.
+	key := reflect.ValueOf(objs).UnsafePointer()
+	decoding.Store(key, decodeRegistry(objs))
+	defer decoding.Delete(key)
+
+	found := map[refProblem]bool{}
+	for _, rule := range refRules {
+		for _, p := range rule(objs) {
+			found[p] = true
+		}
 	}
-	var (
-		models    = map[string]*core.ModelSpec{}
-		groups    = map[string]*core.GroupSpec{}
-		ops       = map[string]*core.OperationSpec{}
-		overrides = map[string]*core.OverrideSpec{}
-		defaults  core.Settings
-		settings  bool
-	)
+	problems := slices.Collect(maps.Keys(found))
+	slices.SortFunc(problems, func(a, b refProblem) int {
+		return cmp.Or(strings.Compare(a.Text, b.Text), strings.Compare(a.To.String(), b.To.String()))
+	})
+	return problems
+}
+
+// refRegistry is one project's live objects that decode, by kind and name.
+type refRegistry struct {
+	objs      map[objKey]json.RawMessage
+	models    map[string]*core.ModelSpec
+	groups    map[string]*core.GroupSpec
+	ops       map[string]*core.OperationSpec
+	overrides map[string]*core.OverrideSpec
+	defaults  core.Settings
+	settings  bool // the settings object exists and decodes
+}
+
+// decoding holds, while refProblems runs, the registry it decoded for its objects, by the address of their map.
+var decoding sync.Map
+
+// registryOf is objs decoded: the registry refProblems decoded for them while it runs, else decoded now.
+func registryOf(objs map[objKey]json.RawMessage) *refRegistry {
+	if r, ok := decoding.Load(reflect.ValueOf(objs).UnsafePointer()); ok {
+		return r.(*refRegistry)
+	}
+	return decodeRegistry(objs)
+}
+
+// decodeRegistry decodes the objects of the foundation's kinds; one that does not decode is left out.
+func decodeRegistry(objs map[objKey]json.RawMessage) *refRegistry {
+	r := &refRegistry{objs: objs, models: map[string]*core.ModelSpec{}, groups: map[string]*core.GroupSpec{},
+		ops: map[string]*core.OperationSpec{}, overrides: map[string]*core.OverrideSpec{}}
 	for k, spec := range objs {
 		decoded, err := core.DecodeSpec(k.Kind, spec)
 		if err != nil {
@@ -60,106 +125,151 @@ func refProblems(objs map[objKey]json.RawMessage) []refProblem {
 		}
 		switch v := decoded.(type) {
 		case *core.ModelSpec:
-			models[k.Name] = v
+			r.models[k.Name] = v
 		case *core.GroupSpec:
-			groups[k.Name] = v
+			r.groups[k.Name] = v
 		case *core.OperationSpec:
-			ops[k.Name] = v
+			r.ops[k.Name] = v
 		case *core.OverrideSpec:
-			overrides[k.Name] = v
+			r.overrides[k.Name] = v
 		case *core.SettingsSpec:
-			defaults, settings = v.Defaults, true
+			r.defaults, r.settings = v.Defaults, true
 		}
 	}
+	return r
+}
 
-	found := map[string]refProblem{}
-	add := func(from, to objKey, format string, args ...any) {
-		text := fmt.Sprintf(format, args...)
-		found[text] = refProblem{From: from, To: to, Text: text}
+func (r *refRegistry) exists(kind core.Kind, name string) bool {
+	_, ok := r.objs[objKey{kind, name}]
+	return ok
+}
+
+func (r *refRegistry) groupSettings(name string) core.Settings {
+	if g := r.groups[name]; g != nil {
+		return g.Settings
 	}
-	for name, m := range models {
+	return core.Settings{}
+}
+
+// eachBlock calls fn with every settings block (the project defaults, a group's, an operation's, each variant's, an
+// override's), its object, and the wider levels it inherits from, nearest first.
+func (r *refRegistry) eachBlock(fn func(from objKey, s core.Settings, wider []core.Settings)) {
+	if r.settings {
+		fn(objKey{core.KindSettings, "project"}, r.defaults, nil)
+	}
+	for name, g := range r.groups {
+		fn(objKey{core.KindGroup, name}, g.Settings, []core.Settings{r.defaults})
+	}
+	for name, op := range r.ops {
+		from := objKey{core.KindOperation, name}
+		group := r.groupSettings(op.Group)
+		fn(from, op.Settings, []core.Settings{group, r.defaults})
+		for _, vr := range op.Variants {
+			fn(from, vr.Settings, []core.Settings{op.Settings, group, r.defaults})
+		}
+	}
+	for name, ov := range r.overrides {
+		var op core.OperationSpec
+		if o := r.ops[ov.Operation]; ov.Operation != "" && o != nil {
+			op = *o
+		}
+		group := ov.Group
+		if group == "" {
+			group = op.Group
+		}
+		fn(objKey{core.KindOverride, name}, ov.Settings, []core.Settings{op.Settings, r.groupSettings(group), r.defaults})
+	}
+}
+
+// modelVendorRule: a model's route names vendors that exist.
+func modelVendorRule(objs map[objKey]json.RawMessage) []refProblem {
+	r := registryOf(objs)
+	var out []refProblem
+	for name, m := range r.models {
 		for _, tier := range m.Route {
 			for _, rv := range tier.Vendors {
-				if !exists(core.KindVendor, rv.Vendor) {
-					add(objKey{core.KindModel, name}, objKey{core.KindVendor, rv.Vendor},
-						"model %s routes to vendor %s, which does not exist", name, rv.Vendor)
+				if !r.exists(core.KindVendor, rv.Vendor) {
+					out = append(out, refProblem{objKey{core.KindModel, name}, objKey{core.KindVendor, rv.Vendor},
+						fmt.Sprintf("model %s routes to vendor %s, which does not exist", name, rv.Vendor)})
 				}
 			}
 		}
 	}
-	// block checks one settings block of from, with the wider levels it inherits from, nearest first.
-	block := func(from objKey, s core.Settings, wider ...core.Settings) {
-		if s.Model != "" && !exists(core.KindModel, s.Model) {
-			add(from, objKey{core.KindModel, s.Model}, "%s names model %s, which does not exist", from, s.Model)
+	return out
+}
+
+// settingsModelRule: a settings block names a model that exists, as an object of a kind of modelNameKinds. A name
+// no kind holds is one problem per kind, all with one text, so deleting the object of any of them while a block
+// names it is refused as still used.
+func settingsModelRule(objs map[objKey]json.RawMessage) []refProblem {
+	r := registryOf(objs)
+	var out []refProblem
+	r.eachBlock(func(from objKey, s core.Settings, _ []core.Settings) {
+		if s.Model == "" || slices.ContainsFunc(modelNameKinds, func(k core.Kind) bool { return r.exists(k, s.Model) }) {
+			return
 		}
-		if s.Prompt != nil {
-			// Calls refuse a prompt binding while bobr has no prompt store, so a write refuses it too. The prompts
-			// workstream replaces this rule with a check that the prompt exists.
-			add(from, objKey{kindPrompt, s.Prompt.Name}, "%s binds prompt %s, and this server has no prompt store", from, s.Prompt.Name)
+		for _, kind := range modelNameKinds {
+			out = append(out, refProblem{from, objKey{kind, s.Model}, fmt.Sprintf("%s names model %s, which does not exist", from, s.Model)})
 		}
+	})
+	return out
+}
+
+// vendorOrderRule: a settings block orders only vendors of the route of the nearest model set, from the block
+// outwards. checkVendors refuses it on the object written; this catches an object the write leaves alone, such as
+// an operation whose model loses a vendor.
+func vendorOrderRule(objs map[objKey]json.RawMessage) []refProblem {
+	r := registryOf(objs)
+	var out []refProblem
+	r.eachBlock(func(from objKey, s core.Settings, wider []core.Settings) {
 		if len(s.Vendors) == 0 {
 			return
 		}
-		// The vendor order, against the route of the nearest model set. checkVendors refuses it on the object
-		// written; this catches an object the write leaves alone, such as an operation whose model loses a vendor.
 		model := ""
 		for _, level := range append([]core.Settings{s}, wider...) {
 			if model = level.Model; model != "" {
 				break
 			}
 		}
-		if m := models[model]; m != nil {
+		if m := r.models[model]; m != nil {
 			if _, err := core.EffectiveRoute(model, m.Route, s.Vendors); err != nil {
-				add(from, objKey{core.KindModel, model}, "%s: %v", from, err)
+				out = append(out, refProblem{from, objKey{core.KindModel, model}, fmt.Sprintf("%s: %v", from, err)})
 			}
 		}
-	}
-	groupSettings := func(name string) core.Settings {
-		if g := groups[name]; g != nil {
-			return g.Settings
-		}
-		return core.Settings{}
-	}
-	if settings {
-		block(objKey{core.KindSettings, "project"}, defaults)
-	}
-	for name, g := range groups {
-		block(objKey{core.KindGroup, name}, g.Settings, defaults)
-	}
-	for name, op := range ops {
-		from := objKey{core.KindOperation, name}
-		if op.Group != core.UnsortedGroup && !exists(core.KindGroup, op.Group) {
-			add(from, objKey{core.KindGroup, op.Group}, "%s is in group %s, which does not exist", from, op.Group)
-		}
-		group := groupSettings(op.Group)
-		block(from, op.Settings, group, defaults)
-		for _, vr := range op.Variants {
-			block(from, vr.Settings, op.Settings, group, defaults)
-		}
-	}
-	for name, ov := range overrides {
-		from := objKey{core.KindOverride, name}
-		var op core.OperationSpec
-		if ov.Operation != "" {
-			if o := ops[ov.Operation]; o != nil {
-				op = *o
-			} else if !exists(core.KindOperation, ov.Operation) {
-				add(from, objKey{core.KindOperation, ov.Operation}, "%s names operation %s, which does not exist", from, ov.Operation)
-			}
-		}
-		if ov.Group != "" && ov.Group != core.UnsortedGroup && !exists(core.KindGroup, ov.Group) {
-			add(from, objKey{core.KindGroup, ov.Group}, "%s names group %s, which does not exist", from, ov.Group)
-		}
-		group := ov.Group
-		if group == "" {
-			group = op.Group
-		}
-		block(from, ov.Settings, op.Settings, groupSettings(group), defaults)
-	}
+	})
+	return out
+}
 
-	problems := slices.Collect(maps.Values(found))
-	slices.SortFunc(problems, func(a, b refProblem) int { return strings.Compare(a.Text, b.Text) })
-	return problems
+// operationGroupRule: an operation is in a group that exists, except unsorted.
+func operationGroupRule(objs map[objKey]json.RawMessage) []refProblem {
+	r := registryOf(objs)
+	var out []refProblem
+	for name, op := range r.ops {
+		from := objKey{core.KindOperation, name}
+		if op.Group != core.UnsortedGroup && !r.exists(core.KindGroup, op.Group) {
+			out = append(out, refProblem{from, objKey{core.KindGroup, op.Group},
+				fmt.Sprintf("%s is in group %s, which does not exist", from, op.Group)})
+		}
+	}
+	return out
+}
+
+// overrideTargetRule: an override names an operation or a group that exists, except unsorted.
+func overrideTargetRule(objs map[objKey]json.RawMessage) []refProblem {
+	r := registryOf(objs)
+	var out []refProblem
+	for name, ov := range r.overrides {
+		from := objKey{core.KindOverride, name}
+		if ov.Operation != "" && !r.exists(core.KindOperation, ov.Operation) {
+			out = append(out, refProblem{from, objKey{core.KindOperation, ov.Operation},
+				fmt.Sprintf("%s names operation %s, which does not exist", from, ov.Operation)})
+		}
+		if ov.Group != "" && ov.Group != core.UnsortedGroup && !r.exists(core.KindGroup, ov.Group) {
+			out = append(out, refProblem{from, objKey{core.KindGroup, ov.Group},
+				fmt.Sprintf("%s names group %s, which does not exist", from, ov.Group)})
+		}
+	}
+	return out
 }
 
 // checkRefs refuses a write that leaves a name pointing nowhere. For each project in puts it reads every live
@@ -177,14 +287,8 @@ func (s *PG) checkRefs(ctx context.Context, tx pgx.Tx, puts []core.PutObject) er
 		}
 	}
 	for _, project := range projects {
-		rows, _ := tx.Query(ctx, `SELECT kind, name, spec FROM registry_objects WHERE project = $1 AND NOT deleted`, project)
-		before := map[objKey]json.RawMessage{}
-		var kind, name string
-		var spec []byte
-		if _, err := pgx.ForEachRow(rows, []any{&kind, &name, &spec}, func() error {
-			before[objKey{core.Kind(kind), name}] = slices.Clone(spec)
-			return nil
-		}); err != nil {
+		before, err := liveObjects(ctx, tx, project)
+		if err != nil {
 			return err
 		}
 		after := maps.Clone(before)
@@ -229,6 +333,8 @@ func (s *PG) checkRefs(ctx context.Context, tx pgx.Tx, puts []core.PutObject) er
 			slices.Sort(used)
 			return core.Errorf(core.ErrConflict, "%s", strings.Join(used, "; "))
 		}
+		// A name that may be of several kinds is one problem per kind, all with one text.
+		missing = slices.Compact(missing)
 		var msgs []string
 		if len(missing) > 0 {
 			msgs = append(msgs, "this change names objects that do not exist: "+strings.Join(missing, "; "))
@@ -238,4 +344,25 @@ func (s *PG) checkRefs(ctx context.Context, tx pgx.Tx, puts []core.PutObject) er
 		}
 	}
 	return nil
+}
+
+// querier runs a read: the pool, or the transaction of a write.
+type querier interface {
+	Query(ctx context.Context, sql string, args ...any) (pgx.Rows, error)
+}
+
+// liveObjects reads the live objects of one project on q: the pool, or the transaction of a write. The specs are
+// raw JSON, so an object this binary cannot decode is still there.
+func liveObjects(ctx context.Context, q querier, project string) (map[objKey]json.RawMessage, error) {
+	rows, _ := q.Query(ctx, `SELECT kind, name, spec FROM registry_objects WHERE project = $1 AND NOT deleted`, project)
+	objs := map[objKey]json.RawMessage{}
+	var kind, name string
+	var spec []byte
+	if _, err := pgx.ForEachRow(rows, []any{&kind, &name, &spec}, func() error {
+		objs[objKey{core.Kind(kind), name}] = slices.Clone(spec)
+		return nil
+	}); err != nil {
+		return nil, err
+	}
+	return objs, nil
 }

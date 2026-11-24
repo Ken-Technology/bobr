@@ -6,10 +6,13 @@ package store_test
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
+	"slices"
 	"testing"
 
 	"github.com/Ken-Technology/bobr/internal/core"
+	"github.com/Ken-Technology/bobr/internal/store"
 	"github.com/Ken-Technology/bobr/internal/testdb"
 )
 
@@ -217,5 +220,42 @@ func TestLastAdminKeyIsNotRevoked(t *testing.T) {
 	e1, e2 := <-errs, <-errs
 	if (e1 == nil) == (e2 == nil) || !errors.Is(errors.Join(e1, e2), core.ErrConflict) {
 		t.Fatalf("two revokes at once: %v, %v", e1, e2)
+	}
+}
+
+// TestSecretUseRules: a rule appended to secretUseRules is asked with the project's live objects, and the delete of a
+// secret it names is refused with its user, after the users of the foundation's rules. Not parallel: it changes a
+// package list.
+func TestSecretUseRules(t *testing.T) {
+	ctx := context.Background()
+	st := refsStore(t)
+	store.AddSecretUseRule(t, func(objs map[store.ObjKey]json.RawMessage, secret string) []string {
+		if _, ok := objs[store.ObjKey{Kind: core.KindGroup, Name: "support"}]; ok && secret == "fake-a" {
+			return []string{"group support (test_ref)"}
+		}
+		return nil
+	})
+	for _, name := range []string{"fake-a", "unused-1"} {
+		if _, err := st.PutSecret(ctx, "demo", name, []byte("sealed"), audit); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, _, err := st.Put(ctx, core.PutObject{Project: "demo", Kind: core.KindVendor, Name: "fake-a", Reason: "test", Actor: "admin", ActorKind: "key",
+		Spec: json.RawMessage(`{"adapter":"openai","base_url":"http://127.0.0.1:9/v1","key_ref":"fake-a"}`)}); err != nil {
+		t.Fatal(err)
+	}
+
+	const want = "secret fake-a is still used by vendor fake-a (key_ref), group support (test_ref)"
+	if _, err := st.DeleteSecret(ctx, "demo", "fake-a", audit); !errors.Is(err, core.ErrConflict) || err.Error() != want {
+		t.Fatalf("delete fake-a: got %v, want conflict %q", err, want)
+	}
+	if users, err := st.SecretUsers(ctx, "demo", "fake-a"); err != nil || !slices.Equal(users, []string{"vendor fake-a (key_ref)", "group support (test_ref)"}) {
+		t.Fatalf("SecretUsers(fake-a): %q %v", users, err)
+	}
+	if _, err := st.GetSecret(ctx, "demo", "fake-a"); err != nil {
+		t.Fatalf("fake-a after the refused delete: %v", err)
+	}
+	if _, err := st.DeleteSecret(ctx, "demo", "unused-1", audit); err != nil {
+		t.Fatalf("delete unused-1, which no rule names: %v", err)
 	}
 }
