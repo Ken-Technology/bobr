@@ -373,7 +373,8 @@ func TestEffectiveRouteKeepsSyncEntries(t *testing.T) {
 		t.Fatalf("vendors v1: %+v %v", got, err)
 	}
 	// v2 serves only the flex lane, so a vendor order cannot name it.
-	if _, err = EffectiveRoute("m1", route, []string{"v2"}); !errors.Is(err, ErrInvalid) {
+	if _, err = EffectiveRoute("m1", route, []string{"v2"}); !errors.Is(err, ErrInvalid) ||
+		err.Error() != "vendors names v2, which is not in the sync route of model m1" {
 		t.Fatalf("vendors v2: %v", err)
 	}
 	if !reflect.DeepEqual(route, []Tier{{Vendors: []RouteVendor{v1, v1batch}}, {Vendors: []RouteVendor{v2flex}}}) {

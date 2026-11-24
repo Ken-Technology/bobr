@@ -278,7 +278,7 @@ func TestChatStreamFailsBeforeStream(t *testing.T) {
 	}
 
 	req := anthHello()
-	req.Tools = []core.Tool{{Name: "t"}}
+	req.Tools = []core.Tool{{Name: "bobr_json"}} // the encoder refuses it: no request is sent
 	st, err = anthropic.New(http.DefaultClient).ChatStream(context.Background(), anthTarget(fv), req)
 	if st != nil || !errors.As(err, &ve) || ve.Kind != core.ErrBadRequest || len(fv.Requests()) != 1 {
 		t.Fatalf("stream %v, err %v", st, err)

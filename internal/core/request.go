@@ -67,6 +67,7 @@ type Message struct {
 	Content    []ContentPart `json:"content,omitempty"`
 	ToolCalls  []ToolCall    `json:"tool_calls,omitempty"`
 	ToolCallID string        `json:"tool_call_id,omitempty"`
+	IsError    bool          `json:"is_error,omitempty"` // a tool message whose result reports a failure
 }
 
 // Tool is a tool the model may call.
@@ -74,13 +75,15 @@ type Tool struct {
 	Name        string          `json:"name"`
 	Description string          `json:"description,omitempty"`
 	Schema      json.RawMessage `json:"schema,omitempty"` // JSON Schema of the arguments
+	Strict      bool            `json:"strict,omitempty"` // the vendor must keep the arguments to Schema
 	Cache       *CacheHint      `json:"cache,omitempty"`
 }
 
 // ToolChoice says whether and which tool the model must call.
 type ToolChoice struct {
-	Mode string `json:"mode"`           // "auto" | "none" | "required" | "tool"
-	Name string `json:"name,omitempty"` // when Mode is "tool"
+	Mode            string `json:"mode"`                       // "auto" | "none" | "required" | "tool"
+	Name            string `json:"name,omitempty"`             // when Mode is "tool"
+	DisableParallel bool   `json:"disable_parallel,omitempty"` // at most one tool call per answer
 }
 
 // ResponseFormat asks for plain text, any JSON object, or JSON that matches a schema.

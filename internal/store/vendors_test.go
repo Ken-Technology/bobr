@@ -95,7 +95,7 @@ func TestVendorOrderIsCheckedAtWrite(t *testing.T) {
 	must(obj(core.KindModel, "batch-1", `{"types":["chat"],"route":[{"vendors":[{"vendor":"fake-a","vendor_model":"a-1","lane":"batch"}]}]}`))
 	must(obj(core.KindOperation, "d.batch", `{"group":"support","type":"chat","settings":{"model":"batch-1"}}`))
 	_, _, err = st.Put(ctx, obj(core.KindOperation, "d.lanes", `{"group":"support","type":"chat","settings":{"model":"lanes-1","vendors":["fake-b"]}}`))
-	if !errors.Is(err, core.ErrInvalid) || !strings.Contains(err.Error(), "vendors names fake-b, which is not in the route of model lanes-1") {
+	if !errors.Is(err, core.ErrInvalid) || !strings.Contains(err.Error(), "vendors names fake-b, which is not in the sync route of model lanes-1") {
 		t.Fatalf("a vendor order that names a batch entry: %v", err)
 	}
 }
