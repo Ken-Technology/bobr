@@ -12,7 +12,7 @@ import (
 	"github.com/Ken-Technology/bobr/internal/server"
 )
 
-const serveUsage = `Usage: bobr serve
+const serveUsage = `Usage: bobr serve [--json]
 
 Run the bobr server. Settings come from the environment:
 
@@ -27,29 +27,41 @@ Run the bobr server. Settings come from the environment:
                         loopback and private addresses (default allow)
   BOBR_BODY_BUDGET      the request bodies the process holds at once, in bytes
                         or with a MiB or GiB suffix (default 512MiB, at least 32MiB)
+  BOBR_LEDGER_SPILL     file for call rows the database cannot take yet; keep it
+                        on a disk that survives a restart (default
+                        <user cache folder>/bobr/ledger-<port>.ndjson)
 `
 
-// runServe is `bobr serve`. It logs JSON lines to stderr.
+// runServe is `bobr serve`. It logs JSON lines to stderr. It takes no word but --help and --json:
+// its settings come from BOBR_* variables.
 func runServe(ctx context.Context, env Env, args []string) int {
-	if len(args) > 0 {
-		if args[0] == "-h" || args[0] == "-help" || args[0] == "--help" {
+	asJSON := jsonWanted(args)
+	for _, a := range args {
+		if a == "-h" || a == "-help" || a == "--help" {
 			fmt.Fprint(env.Stdout, serveUsage)
 			return ExitOK
 		}
-		fmt.Fprintf(env.Stderr, "bobr serve: unexpected %q; settings come from BOBR_* variables\n\n%s", args[0], serveUsage)
-		return ExitUsage
+		if _, ok := jsonFlagValue(a); !ok {
+			return fail(env, asJSON, ExitUsage, CodeUsage,
+				fmt.Sprintf("bobr serve: unexpected %q; settings come from BOBR_* variables", a), serveUsage)
+		}
 	}
 	cfg, err := config.Load(env.Getenv)
 	if err != nil {
-		fmt.Fprintln(env.Stderr, err)
-		return ExitUsage
+		return fail(env, asJSON, ExitUsage, CodeUsage, err.Error(), "")
 	}
 	var level slog.Level
 	_ = level.UnmarshalText([]byte(cfg.LogLevel)) // config.Load allows only valid levels
 	log := slog.New(slog.NewJSONHandler(env.Stderr, &slog.HandlerOptions{Level: level}))
 	if err := server.Serve(ctx, cfg, log, env.Version); err != nil {
 		log.Error("bobr serve failed", "err", err)
+		if asJSON {
+			return fail(env, true, ExitError, CodeLocal, "bobr serve failed: "+err.Error(), "")
+		}
 		return ExitError
+	}
+	if asJSON {
+		writeJSONValue(env.Stdout, struct{}{})
 	}
 	return ExitOK
 }

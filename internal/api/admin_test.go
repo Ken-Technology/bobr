@@ -114,7 +114,7 @@ func TestKeyCheck(t *testing.T) {
 	}
 	// x-api-key carries a valid key on the Anthropic route, and only there.
 	resp, body = srv.Do(t, "POST", "/v1/messages", "{}", "Authorization", "", "x-api-key", srv.AdminKey)
-	if resp.StatusCode != 404 || at(decode(t, body), "error", "type") != "not_found_error" {
+	if resp.StatusCode != 400 || at(decode(t, body), "error", "type") != "invalid_request_error" || resp.Header.Get(core.HeaderCallID) == "" {
 		t.Fatalf("anthropic route with x-api-key: %d %s", resp.StatusCode, body)
 	}
 	resp, body = srv.Do(t, "GET", "/admin/v1/status", "", "Authorization", "", "x-api-key", srv.AdminKey)
@@ -423,7 +423,8 @@ func TestAuditHeadersAreBounded(t *testing.T) {
 // tested on notBuilt itself, by TestNotBuilt in internal_test.go.
 func TestNotBuiltRoutes(t *testing.T) {
 	srv := servertest.Start(t)
-	resp, body := srv.Do(t, "GET", "/nope", "")
+	// A path outside the API goes to the web app (TestWebApp); an unknown API path is the JSON 404.
+	resp, body := srv.Do(t, "GET", "/v1/nope", "")
 	wantError(t, resp, body, 404, "not_found", "")
 	// A route needs its key whatever it answers.
 	resp, body = srv.Do(t, "GET", "/admin/v1/status", "", "Authorization", "")

@@ -255,6 +255,88 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
+    patch:
+      operationId: patchObject
+      tags: [admin]
+      summary: Change part of an object
+      description: |
+        Applies a JSON merge patch (RFC 7396) to the stored spec: a member set
+        to null is removed, an object merges into an object, and anything else
+        replaces the stored value. The result is validated for its kind and
+        written as a new version, as a PUT is. Without `expected_version`, the
+        write expects the version it read, so a write that lands in between
+        answers `conflict`. Needs the `change` role, or `admin` for any vendor
+        or settings write and any write that changes `sensitive` or a capture
+        setting. An object that does not exist answers `not_found`. With `dry_run=true`, nothing is written and the answer
+        holds the object and change as they would be, with change `id` 0.
+      x-bobr-role: change
+      parameters:
+        - $ref: "#/components/parameters/Reason"
+        - $ref: "#/components/parameters/OnBehalfOf"
+        - $ref: "#/components/parameters/DryRun"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PatchObjectRequest"
+      responses:
+        "200":
+          description: The written object and its change, or `no_change`.
+          content:
+            application/json:
+              schema:
+                anyOf:
+                  - $ref: "#/components/schemas/WriteResult"
+                  - $ref: "#/components/schemas/NoChange"
+        "400":
+          $ref: "#/components/responses/Invalid"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+
+  /admin/v1/objects/{kind}/{name}/revert:
+    parameters:
+      - $ref: "#/components/parameters/Kind"
+      - $ref: "#/components/parameters/ObjectName"
+    post:
+      operationId: revertObject
+      tags: [admin]
+      summary: Revert an object's newest change
+      description: |
+        Reverts the newest change of this object, as
+        `POST /admin/v1/changes/{id}/revert` does with that change's id.
+        Reverting twice undoes the first revert. Needs `admin` for any vendor
+        or settings write and any write that changes `sensitive` or a capture
+        setting. An object with no change answers `not_found`.
+        With `dry_run=true`, nothing is written.
+      x-bobr-role: change
+      parameters:
+        - $ref: "#/components/parameters/Reason"
+        - $ref: "#/components/parameters/OnBehalfOf"
+        - $ref: "#/components/parameters/DryRun"
+      responses:
+        "200":
+          description: The written object and its change, or `no_change`.
+          content:
+            application/json:
+              schema:
+                anyOf:
+                  - $ref: "#/components/schemas/WriteResult"
+                  - $ref: "#/components/schemas/NoChange"
+        "400":
+          $ref: "#/components/responses/Invalid"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
 
   /admin/v1/changes:
     get:
@@ -309,7 +391,8 @@ paths:
       description: |
         Writes the change's `before` as a new version, or deletes the object
         when `before` is null. The new change has `revert_of` set. Needs `admin`
-        when the object is a `vendor` or `settings` object. A change of kind
+        for any vendor or settings write and any write that changes
+        `sensitive` or a capture setting. A change of kind
         `key` or `secret` cannot be reverted (`invalid`). With `dry_run=true`,
         nothing is written.
       x-bobr-role: change
@@ -846,6 +929,8 @@ paths:
               description: The sign-in state cookie (HttpOnly, Secure, SameSite=Lax).
               schema:
                 type: string
+        "400":
+          $ref: "#/components/responses/Invalid"
         "404":
           $ref: "#/components/responses/NotFound"
 
@@ -1343,9 +1428,20 @@ webhooks:
         run sends nothing. When the settings name a `webhook_secret_ref`, the
         request carries `X-Bobr-Signature: sha256=<hex>`, the lowercase hex
         HMAC-SHA256 of the raw body keyed with that secret's value, so the
-        receiver can check that bobr sent it.
+        receiver can check that bobr sent it. Each request carries
+        `X-Bobr-Delivery`, the change id, the same on every try, so a receiver
+        can drop a repeat. bobr tries a change up to 3 times on a network
+        error, 429 or 5xx, and waits the receiver's `Retry-After` when it is
+        under 10 seconds. It never follows a redirect.
       security: []
       parameters:
+        - name: X-Bobr-Delivery
+          in: header
+          required: true
+          description: The change id, the same on every try of that change.
+          schema:
+            type: string
+            pattern: "^[1-9][0-9]*$"
         - name: X-Bobr-Signature
           in: header
           description: '"sha256=" and the hex HMAC-SHA256 of the raw body. Absent when the settings name no webhook_secret_ref.'
@@ -2771,6 +2867,17 @@ components:
           type: integer
           format: int64
           description: Write only if the stored version is this; 0 means the object must not exist.
+    PatchObjectRequest:
+      type: object
+      required: [patch]
+      properties:
+        patch:
+          type: object
+          description: A JSON merge patch (RFC 7396) of the spec for the kind in the path.
+        expected_version:
+          type: integer
+          format: int64
+          description: Write only if the stored version is this.
     WriteResult:
       type: object
       required: [object, change]
