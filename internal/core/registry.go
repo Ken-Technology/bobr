@@ -13,10 +13,12 @@ import (
 	"io"
 	"net/netip"
 	"net/url"
+	"path"
 	"slices"
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/Ken-Technology/bobr/internal/outbound"
 )
@@ -37,6 +39,9 @@ const (
 	// AllKinds, so export and apply skip them, and DecodeSpec does not know them.
 	KindKey    Kind = "key"
 	KindSecret Kind = "secret"
+
+	KindFamily        Kind = "family"         // a catalog family a project follows: operations that name it run its current model
+	KindCatalogSource Kind = "catalog_source" // one catalog source's settings; only the catalog admin project's count
 )
 
 // AllKinds lists every kind of registry object, one per line, in the order export writes them. A kind goes after the
@@ -48,6 +53,7 @@ var AllKinds = []Kind{
 	KindModel,
 
 	// catalog: family
+	KindFamily,
 
 	// prompts: prompt, prompt_labels
 
@@ -64,6 +70,7 @@ var AllKinds = []Kind{
 	// observability: alert
 
 	// catalog: catalog_source
+	KindCatalogSource,
 }
 
 // ChangeOnlyKinds lists the kinds that appear only in the change log, one per line: never exported, applied or
@@ -170,6 +177,7 @@ type VendorSpec struct {
 	// that starts with X-Bobr- (any case) is refused: bobr sets those itself.
 	Headers        map[string]string `json:"headers,omitempty"`
 	MaxTokensField string            `json:"max_tokens_field,omitempty"` // "" means "max_tokens"; the only other value is "max_completion_tokens"
+	Catalog        *VendorCatalog    `json:"catalog,omitempty"`          // how the catalog knows this vendor; nil: not bound
 }
 
 // Price is what a model costs.
@@ -192,6 +200,7 @@ type Price struct {
 	// Where the price came from, for people.
 	SourceURL string `json:"source_url,omitempty"` // where the price was read, an http or https URL; for people, bobr never fetches it
 	AsOf      string `json:"as_of,omitempty"`      // the day the price was read, YYYY-MM-DD
+	Source    string `json:"source,omitempty"`     // who set the price: "" or "manual" (a person), "catalog", "listing", "carried"
 }
 
 // Capabilities is what a model can do.
@@ -202,6 +211,7 @@ type Capabilities struct {
 	Streaming       bool            `json:"streaming,omitempty"`
 	PromptCache     bool            `json:"prompt_cache,omitempty"`
 	MaxOutputTokens int             `json:"max_output_tokens,omitempty"`
+	ContextWindow   int             `json:"context_window,omitempty"` // input plus output tokens the model takes; 0: unknown
 }
 
 // ErrorKind is the class of a failed vendor attempt.
@@ -375,6 +385,8 @@ type SettingsSpec struct {
 	// role is read, change or admin. Someone no entry matches cannot sign in
 	// to this project.
 	Members map[string]Role4Key `json:"members,omitempty"`
+	// Catalog is the project's catalog settings: the probe before a move, where notices go, the move-eval cap.
+	Catalog CatalogSettings `json:"catalog,omitzero"`
 }
 
 // DefaultActions is what the route engine does for a failure kind a RouteVendor does not override.
@@ -412,7 +424,8 @@ func ValidName(s string) bool {
 }
 
 // DecodeSpec unmarshals an object's spec into the struct for its kind and validates it.
-// It returns one of *VendorSpec, *ModelSpec, *GroupSpec, *OperationSpec, *OverrideSpec, *SettingsSpec.
+// It returns one of *VendorSpec, *ModelSpec, *GroupSpec, *OperationSpec, *OverrideSpec, *SettingsSpec, *FamilySpec,
+// *CatalogSourceSpec.
 // Unknown JSON fields are an error.
 func DecodeSpec(kind Kind, spec json.RawMessage) (any, error) {
 	var v interface{ validate(*problems) }
@@ -433,6 +446,10 @@ func DecodeSpec(kind Kind, spec json.RawMessage) (any, error) {
 	// Each workstream that adds a kind adds its case under its own slot.
 
 	// catalog: family, catalog_source
+	case KindFamily:
+		v = new(FamilySpec)
+	case KindCatalogSource:
+		v = new(CatalogSourceSpec)
 
 	// prompts: prompt, prompt_labels
 
@@ -521,6 +538,9 @@ func (s *VendorSpec) validate(p *problems) {
 	default:
 		p.add("max_tokens_field", "must be empty or max_completion_tokens, got %q", s.MaxTokensField)
 	}
+	if s.Catalog != nil {
+		s.Catalog.validate(p, "catalog")
+	}
 }
 
 func (s *ModelSpec) validate(p *problems) {
@@ -607,6 +627,9 @@ func (c *Capabilities) validate(p *problems, field string) {
 	if c.MaxOutputTokens < 0 {
 		p.add(field+".max_output_tokens", "must be >= 0")
 	}
+	if c.ContextWindow < 0 {
+		p.add(field+".context_window", "must be >= 0")
+	}
 }
 
 func (pr *Price) validate(p *problems, field string) {
@@ -631,6 +654,11 @@ func (pr *Price) validate(p *problems, field string) {
 			// A pasted URL with a login would be stored, audited, shown and exported.
 			p.add(field+".source_url", "must not hold a user name or password")
 		}
+	}
+	switch pr.Source {
+	case "", "manual", "catalog", "listing", "carried":
+	default:
+		p.add(field+".source", "must be manual, catalog, listing or carried, got %q", pr.Source)
 	}
 }
 
@@ -705,6 +733,7 @@ func (s *SettingsSpec) validate(p *problems) {
 			p.add("members."+m, "role must be read, change or admin, got %q", role)
 		}
 	}
+	s.Catalog.validate(p, "catalog")
 }
 
 // ValidateSettings checks s the way an operation's settings are checked, each field under
@@ -875,6 +904,7 @@ var changeRoleKinds = map[Kind]bool{
 	KindOverride:  true,
 
 	// catalog: family
+	KindFamily: true,
 
 	// prompts: prompt, prompt_labels
 
@@ -901,6 +931,9 @@ func NeedsAdmin(kind Kind, before, after json.RawMessage) bool {
 	// tenancy: privacy fields and tenant key modes
 
 	// catalog: a locked family
+	if kind == KindFamily && (familyLocked(before) || familyLocked(after)) {
+		return true
+	}
 
 	b, okB := captureView(before)
 	a, okA := captureView(after)
@@ -991,4 +1024,165 @@ func validDomain(s string) bool {
 		}
 	}
 	return true
+}
+
+// catalog: the family and catalog source kinds, and the catalog fields of vendors and settings.
+
+// FamilySpec is a family object: operations whose settings name the family run its current model.
+type FamilySpec struct {
+	CatalogFamily string `json:"catalog_family"`   // the catalog family it follows, "<lab>/<line>", such as "acme/swift"
+	Current       string `json:"current"`          // the model of this project it runs now
+	Follow        string `json:"follow,omitempty"` // "latest": move to each new release; "" or "off": never by itself
+	Locked        bool   `json:"locked,omitempty"` // true: only admin writes, moves or reverts it
+}
+
+// CatalogSourceSpec is a catalog_source object: one source's settings. Only the catalog admin project's objects count.
+type CatalogSourceSpec struct {
+	Kind         string `json:"kind"`                    // seed, modelsdev, litellm, openrouter, vercel, file or vendors
+	Location     string `json:"location,omitempty"`      // a mirror URL for a public source; a path under BOBR_CATALOG_DIR for file
+	Enabled      *bool  `json:"enabled,omitempty"`       // nil: the source's default
+	EverySeconds int    `json:"every_seconds,omitempty"` // 0: the source's default
+}
+
+// VendorCatalog binds a vendor to the catalog.
+type VendorCatalog struct {
+	Provider  string            `json:"provider,omitempty"`  // the catalog provider whose offers this vendor serves, such as "demo-a"
+	List      string            `json:"list,omitempty"`      // the lister: "" the one named like the adapter, "off" none, else a lister's name
+	Prices    string            `json:"prices,omitempty"`    // "" or "catalog": prices may come from the catalog; "manual": never written
+	Templates []IDTemplate      `json:"templates,omitempty"` // declared id rules, for vendors that serve lab ids verbatim or with a prefix
+	Map       map[string]string `json:"map,omitempty"`       // listed id to identity, set by a person; wins over every other rule
+}
+
+// IDTemplate renders an identity's model id into the id a vendor lists, for identities of the named labs.
+type IDTemplate struct {
+	Labs     []string `json:"labs"`
+	Template string   `json:"template"` // holds {model} once, such as "acme-{model}"
+}
+
+// CatalogSettings is a project's catalog settings.
+type CatalogSettings struct {
+	Probe             *bool    `json:"probe,omitempty"`                // nil or true: a move first sends one probe call; false: no probe
+	Notify            []string `json:"notify,omitempty"`               // the channels notices go to; none: notices are only kept
+	EvalMonthlyCapUSD float64  `json:"eval_monthly_cap_usd,omitempty"` // the most the project's move evals spend in one UTC calendar month; 0 means 100
+}
+
+func (s *FamilySpec) validate(p *problems) {
+	if !ValidIdentity(s.CatalogFamily) || len(s.CatalogFamily) > 256 {
+		p.add("catalog_family", "must be a catalog family as <lab>/<line>, got %q", s.CatalogFamily)
+	}
+	if !ValidName(s.Current) {
+		p.add("current", "must be a model name, got %q", s.Current)
+	}
+	switch s.Follow {
+	case "", "latest", "off":
+	default:
+		p.add("follow", "must be latest or off, got %q", s.Follow)
+	}
+}
+
+func (s *CatalogSourceSpec) validate(p *problems) {
+	switch s.Kind {
+	case "file":
+		l := s.Location
+		if l == "" || len(l) > 1024 || path.IsAbs(l) || strings.Contains(l, `\`) || path.Clean(l) != l ||
+			slices.Contains(strings.Split(l, "/"), "..") {
+			p.add("location", "must be a relative path inside BOBR_CATALOG_DIR, with no .., got %q", l)
+		}
+	case "modelsdev", "litellm", "openrouter", "vercel":
+		if s.Location != "" && (len(s.Location) > 2048 || !validOutboundURL(s.Location)) {
+			p.add("location", "must be an http or https URL with no user info or fragment, got %q", s.Location)
+		}
+	case "seed", "vendors":
+		if s.Location != "" {
+			p.add("location", "must be empty for a %s source", s.Kind)
+		}
+	default:
+		p.add("kind", "must be seed, modelsdev, litellm, openrouter, vercel, file or vendors, got %q", s.Kind)
+	}
+	if s.EverySeconds != 0 && s.EverySeconds < 60 {
+		p.add("every_seconds", "must be 0 or at least 60, got %d", s.EverySeconds)
+	}
+}
+
+func (c *VendorCatalog) validate(p *problems, field string) {
+	if c.Provider != "" && !ValidName(c.Provider) {
+		p.add(field+".provider", "must be a provider name, got %q", c.Provider)
+	}
+	if c.List != "" && c.List != "off" && !ValidName(c.List) {
+		p.add(field+".list", "must be off or a lister name, got %q", c.List)
+	}
+	switch c.Prices {
+	case "", "catalog", "manual":
+	default:
+		p.add(field+".prices", "must be catalog or manual, got %q", c.Prices)
+	}
+	for i, t := range c.Templates {
+		tfield := fmt.Sprintf("%s.templates[%d]", field, i)
+		if len(t.Labs) == 0 {
+			p.add(tfield+".labs", "must name at least one lab")
+		}
+		for _, lab := range t.Labs {
+			if !ValidName(lab) {
+				p.add(tfield+".labs", "%q is not a lab name", lab)
+			}
+		}
+		rest := strings.Replace(t.Template, "{model}", "", 1)
+		if len(t.Template) > 256 || strings.Count(t.Template, "{model}") != 1 || strings.ContainsAny(rest, "{}") {
+			p.add(tfield+".template", "must hold {model} once, at most 256 bytes, got %q", t.Template)
+		}
+	}
+	if len(c.Map) > 1000 {
+		p.add(field+".map", "has more than 1000 entries")
+	}
+	for _, id := range sortedKeys(c.Map) {
+		if !validListedID(id) || !ValidIdentity(c.Map[id]) {
+			p.add(field+".map", "%q: must map a listed id to an identity as <lab>/<model>", id)
+		}
+	}
+}
+
+// validListedID reports whether s can be an id a vendor lists: 1 to 256 bytes with no control character or space.
+func validListedID(s string) bool {
+	if s == "" || len(s) > 256 {
+		return false
+	}
+	for _, r := range s {
+		if unicode.IsControl(r) || unicode.IsSpace(r) {
+			return false
+		}
+	}
+	return true
+}
+
+func (c *CatalogSettings) validate(p *problems, field string) {
+	if len(c.Notify) > 20 {
+		p.add(field+".notify", "names more than 20 channels")
+	}
+	for i, ch := range c.Notify {
+		if !ValidName(ch) {
+			p.add(field+".notify", "%q is not a channel name", ch)
+		} else if slices.Contains(c.Notify[:i], ch) {
+			p.add(field+".notify", "names %s twice", ch)
+		}
+	}
+	if c.EvalMonthlyCapUSD < 0 || c.EvalMonthlyCapUSD > 1_000_000 {
+		p.add(field+".eval_monthly_cap_usd", "must be between 0 and 1000000, got %g", c.EvalMonthlyCapUSD)
+	}
+}
+
+// familyLocked reports whether a family spec is locked: it is non-empty and either does not decode (as JSON,
+// unknown fields allowed) or has "locked": true. A null or empty spec, an object that does not exist on that side,
+// is not locked.
+func familyLocked(spec json.RawMessage) bool {
+	t := bytes.TrimSpace(spec)
+	if len(t) == 0 || string(t) == "null" {
+		return false
+	}
+	var v struct {
+		Locked bool `json:"locked"`
+	}
+	if err := json.Unmarshal(t, &v); err != nil {
+		return true
+	}
+	return v.Locked
 }
