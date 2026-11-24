@@ -5,8 +5,11 @@ package api
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"io"
+	"maps"
+	"slices"
 	"strings"
 	"time"
 
@@ -38,6 +41,12 @@ type streamResult struct {
 	Committed bool              // Begin ran
 	TTFT      time.Duration     // from the attempt's start to its first content
 	Response  *core.Response    // the assembled answer when the stream ended well, else nil
+}
+
+// streamedCall is one tool call of a streamed answer while its fragments arrive.
+type streamedCall struct {
+	id, name string
+	args     strings.Builder
 }
 
 // The causes that end a streamed attempt's context besides the call's own.
@@ -82,6 +91,7 @@ func (a *API) sendStream(ctx, call context.Context, ad core.Adapter, t core.Targ
 		text              strings.Builder
 		usage             core.Usage
 		held              []*core.Chunk
+		calls             = map[int]*streamedCall{} // by ToolCallDelta.Index
 	)
 	gone := func() *core.VendorError {
 		return &core.VendorError{Kind: core.ErrCanceled, Message: "bobr: the caller went away"}
@@ -129,6 +139,20 @@ func (a *API) sendStream(ctx, call context.Context, ad core.Adapter, t core.Targ
 			if p.Type == core.PartText {
 				text.WriteString(p.Text)
 			}
+		}
+		for _, d := range c.ToolCalls {
+			sc := calls[d.Index]
+			if sc == nil {
+				sc = &streamedCall{}
+				calls[d.Index] = sc
+			}
+			if sc.id == "" {
+				sc.id = d.ID
+			}
+			if sc.name == "" {
+				sc.name = d.Name
+			}
+			sc.args.WriteString(d.Arguments)
 		}
 		if c.FinishReason != "" {
 			finish = c.FinishReason
@@ -195,6 +219,29 @@ func (a *API) sendStream(ctx, call context.Context, ad core.Adapter, t core.Targ
 		if s := text.String(); s != "" {
 			out.Response.Content = []core.ContentPart{{Type: core.PartText, Text: s}}
 		}
+		out.Response.ToolCalls = assembleToolCalls(calls)
+	}
+	return out
+}
+
+// assembleToolCalls turns the kept fragments into tool calls in Index order. Arguments that are empty are {}.
+// Arguments that are not JSON are kept as a JSON string: the stream has already gone to the caller, and the
+// answer must still marshal for capture.
+func assembleToolCalls(calls map[int]*streamedCall) []core.ToolCall {
+	if len(calls) == 0 {
+		return nil
+	}
+	out := make([]core.ToolCall, 0, len(calls))
+	for _, i := range slices.Sorted(maps.Keys(calls)) {
+		sc := calls[i]
+		args := json.RawMessage(sc.args.String())
+		switch {
+		case len(strings.TrimSpace(string(args))) == 0:
+			args = json.RawMessage("{}")
+		case !json.Valid(args):
+			args, _ = json.Marshal(string(args))
+		}
+		out = append(out, core.ToolCall{ID: sc.id, Name: sc.name, Arguments: args})
 	}
 	return out
 }
