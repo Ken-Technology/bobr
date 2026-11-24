@@ -1,0 +1,14 @@
+{
+  "name": "fallback_uses_stable_variant",
+  "description": "The refresh after a call asks for the stable variant with no unit, so a direct call runs default, not the arm the unit drew.",
+  "steps": [
+    {"sdk": {"op": "call", "operation": "support.ab", "unit": "u4", "messages": [{"role": "user", "content": "Say hi"}]},
+     "expect": {"ok": true, "via": "gateway", "variant": "b"}},
+    {"expect_gateway": {"route": "GET /admin/v1/resolve", "count": 1,
+                        "last_query": {"operation": "support.ab", "fallback": "true", "unit": "", "variant": ""}}},
+    {"gateway": "stop"},
+    {"sdk": {"op": "call", "operation": "support.ab", "unit": "u4", "messages": [{"role": "user", "content": "Say hi"}]},
+     "expect": {"ok": true, "via": "direct", "vendor": "fake-a", "variant": "default"}},
+    {"expect_vendor": {"count": 2, "last_body": {"max_tokens": 512}}}
+  ]
+}
