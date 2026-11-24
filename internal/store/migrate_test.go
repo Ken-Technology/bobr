@@ -29,13 +29,15 @@ func TestMigrateTwiceIsANoOp(t *testing.T) {
 	}
 	rows, _ := st.Pool().Query(ctx, `SELECT version FROM schema_migrations ORDER BY version`)
 	versions, err := pgx.CollectRows(rows, pgx.RowTo[int32])
-	if err != nil || !slices.Equal(versions, []int32{1, 2, 3, 100}) {
+	if err != nil || !slices.Equal(versions, []int32{1, 2, 3, 100, 700}) {
 		t.Fatalf("schema_migrations: %v %v", versions, err)
 	}
 	rows, _ = st.Pool().Query(ctx, `SELECT table_name::text FROM information_schema.tables WHERE table_schema = 'public' ORDER BY 1`)
 	tables, err := pgx.CollectRows(rows, pgx.RowTo[string])
 	want := []string{"api_keys", "cache_alerts", "cache_calibrations", "cache_plans", "cache_predictions", "call_prefixes", "calls", "captures",
-		"change_webhook_cursors", "projects", "registry_changes", "registry_objects", "response_cache", "schema_migrations", "secrets"}
+		"catalog_history", "catalog_models", "catalog_offers", "catalog_runs", "catalog_source_state", "change_webhook_cursors", "family_moves",
+		"notices", "projects", "registry_changes", "registry_objects", "response_cache", "review_items", "schema_migrations", "secrets",
+		"vendor_listings"}
 	if err != nil || !slices.Equal(tables, want) {
 		t.Fatalf("tables %v (%v), want %v", tables, err, want)
 	}

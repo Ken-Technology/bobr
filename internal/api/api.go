@@ -14,6 +14,7 @@ import (
 	"golang.org/x/sync/semaphore"
 
 	"github.com/Ken-Technology/bobr/internal/core"
+	"github.com/Ken-Technology/bobr/internal/modelcat"
 	"github.com/Ken-Technology/bobr/internal/registry"
 	"github.com/Ken-Technology/bobr/internal/signin"
 	"github.com/Ken-Technology/bobr/internal/simple"
@@ -87,6 +88,8 @@ type Parts struct {
 	// ab: the experiments' parts.
 
 	// catalog: the model catalog's parts.
+	// Catalog is the model catalog; nil: every catalog route answers 404 not built yet.
+	Catalog *modelcat.Service
 
 	// adapters: the vendor adapters' parts.
 

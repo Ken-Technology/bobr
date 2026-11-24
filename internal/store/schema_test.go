@@ -124,6 +124,65 @@ var wantSchema = map[string][]string{
 		"variant text NO", "day date NO", "body jsonb NO",
 		"created_at timestamp with time zone NO", "delivered jsonb NO",
 	},
+
+	// catalog: 0700
+	"catalog_source_state": {
+		"name text NO", "etag text NO", "last_modified text NO",
+		"last_run bigint NO", "last_ok_run bigint NO", "last_ok_at timestamp with time zone YES",
+		"failures integer NO", "last_error text NO",
+	},
+	"catalog_runs": {
+		"id bigint NO", "source text NO", "project text NO",
+		"started_at timestamp with time zone NO", "finished_at timestamp with time zone YES",
+		"status text NO", "payload_sha256 text NO", "counts jsonb NO", "error text NO",
+	},
+	"catalog_models": {
+		"id text NO", "lab text NO", "name text NO", "family text NO",
+		"release_date date YES", "knowledge_cutoff text NO", "status text NO",
+		"open_weights boolean NO",
+		"input_modalities ARRAY NO", "output_modalities ARRAY NO",
+		"context_window integer NO", "max_input integer NO", "max_output integer NO",
+		"facts jsonb NO", "source text NO",
+		"first_seen_run bigint NO", "last_seen_run bigint NO", "updated_run bigint NO",
+	},
+	"catalog_offers": {
+		"provider text NO", "provider_model text NO", "model_id text NO",
+		"linked_by text NO", "price jsonb NO",
+		"context_window integer NO", "max_output integer NO",
+		"capabilities jsonb NO", "quantization text NO", "status text NO",
+		"deprecated_at date YES", "retires_at date YES", "successor text NO", "source_url text NO",
+		"fetched_at timestamp with time zone NO", "first_seen_run bigint NO", "last_seen_run bigint NO",
+	},
+	"catalog_history": {
+		"id bigint NO", "run_id bigint NO", "subject text NO", "field text NO",
+		"before jsonb YES", "after jsonb YES",
+	},
+	"vendor_listings": {
+		"project text NO", "vendor text NO", "vendor_model text NO", "base_id text NO",
+		"model_id text NO", "matched_by text NO", "facts jsonb NO",
+		"first_seen timestamp with time zone NO", "last_seen timestamp with time zone NO", "missed integer NO",
+		"gone_since timestamp with time zone YES", "gone_reason text NO",
+	},
+	"review_items": {
+		"id bigint NO", "project text NO", "kind text NO", "subject text NO",
+		"details jsonb NO",
+		"status text NO",
+		"opened_at timestamp with time zone NO", "resolved_at timestamp with time zone YES", "resolved_by text NO",
+		"reason text NO",
+	},
+	"family_moves": {
+		"id bigint NO", "project text NO", "family text NO", "change_id bigint NO",
+		"from_model text NO", "to_model text NO", "to_catalog text NO",
+		"trigger text NO", "template_route jsonb NO",
+		"predicted jsonb NO", "measured jsonb YES", "measured_at timestamp with time zone YES", "evals jsonb NO",
+		"status text NO", "created_at timestamp with time zone NO",
+	},
+	"notices": {
+		"id bigint NO", "project text NO", "type text NO", "subject text NO",
+		"text text NO", "data jsonb NO", "created_at timestamp with time zone NO",
+		"delivery text NO",
+		"deliveries jsonb NO", "next_attempt_at timestamp with time zone YES",
+	},
 }
 
 var wantIndexes = []string{
@@ -134,6 +193,11 @@ var wantIndexes = []string{
 	"cache_alerts_project_created", "cache_calibrations_vendor", "cache_plans_history", "cache_plans_one_active",
 	"call_prefixes_project_operation_started", "response_cache_base_key", "response_cache_expires",
 	"response_cache_project_operation", "response_cache_project_scope",
+
+	// catalog: 0700
+	"catalog_history_run", "catalog_history_subject", "catalog_models_family", "catalog_models_lab", "catalog_offers_model",
+	"catalog_runs_project", "catalog_runs_source", "family_moves_family", "notices_due", "notices_project", "notices_subject",
+	"review_items_open", "vendor_listings_model",
 }
 
 func TestInitSchema(t *testing.T) {

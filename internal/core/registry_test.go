@@ -242,6 +242,10 @@ func TestDecodeSpecTypes(t *testing.T) {
 		KindOperation: {`{"group":"g1","type":"embedding"}`, &OperationSpec{Group: "g1", Type: TypeEmbedding}},
 		KindOverride:  {`{"tenant":"t","group":"g1","settings":{"max_tokens":5}}`, &OverrideSpec{Tenant: "t", Group: "g1", Settings: Settings{MaxTokens: 5}}},
 		KindSettings:  {`{"capture_days":3}`, &SettingsSpec{CaptureDays: 3}},
+
+		// catalog: family, catalog_source
+		KindFamily:        {`{"catalog_family":"acme/swift","current":"m1"}`, &FamilySpec{CatalogFamily: "acme/swift", Current: "m1"}},
+		KindCatalogSource: {`{"kind":"seed"}`, &CatalogSourceSpec{Kind: "seed"}},
 	}
 	for _, kind := range AllKinds {
 		tc, ok := cases[kind]

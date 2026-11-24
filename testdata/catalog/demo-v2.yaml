@@ -1,0 +1,64 @@
+# Copyright 2026 The bobr Authors
+# SPDX-License-Identifier: Apache-2.0
+
+# demo-v2: v1 plus a new release, acme/swift-3. 3 models, 6 offers.
+version: 1
+source_url: https://example.com/acme/catalog
+models:
+  - id: acme/swift-1
+    family: acme/swift
+    release_date: "2026-01-15"
+    status: ga
+    input_modalities: [text]
+    output_modalities: [text]
+    offers:
+      - provider: demo-a
+        id: swift-1
+        price: {input: 1, output: 4}
+        capabilities: {thinking_levels: [low, medium, high], tools: true, json_schema: true, streaming: true}
+        context_window: 128000
+        max_output: 8192
+      - provider: demo-b
+        id: swift-1
+        price: {input: 1, output: 4}
+        capabilities: {thinking_levels: [low, medium, high], tools: true, json_schema: true, streaming: true}
+        context_window: 128000
+        max_output: 8192
+  - id: acme/swift-2
+    family: acme/swift
+    release_date: "2026-06-01"
+    status: ga
+    input_modalities: [text]
+    output_modalities: [text]
+    offers:
+      - provider: demo-a
+        id: swift-2
+        price: {input: 2, output: 8}
+        capabilities: {thinking_levels: [low, medium, high], tools: true, json_schema: true, streaming: true}
+        context_window: 128000
+        max_output: 8192
+      - provider: demo-b
+        id: swift-2
+        price: {input: 2, output: 8}
+        capabilities: {thinking_levels: [low, medium, high], tools: true, json_schema: true, streaming: true}
+        context_window: 128000
+        max_output: 8192
+  - id: acme/swift-3
+    family: acme/swift
+    release_date: "2026-11-20"
+    status: ga
+    input_modalities: [text]
+    output_modalities: [text]
+    offers:
+      - provider: demo-a
+        id: swift-3
+        price: {input: 3, output: 12}
+        capabilities: {thinking_levels: [low, medium, high], tools: true, json_schema: true, streaming: true}
+        context_window: 128000
+        max_output: 8192
+      - provider: demo-b
+        id: swift-3
+        price: {input: 3, output: 12}
+        capabilities: {thinking_levels: [low, medium, high], tools: true, json_schema: true, streaming: true}
+        context_window: 128000
+        max_output: 8192

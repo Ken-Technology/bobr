@@ -1,0 +1,45 @@
+# Copyright 2026 The bobr Authors
+# SPDX-License-Identifier: Apache-2.0
+
+# demo-v1: the start, acme/swift-1 and acme/swift-2 on demo-a and demo-b. 2 models, 4 offers.
+version: 1
+source_url: https://example.com/acme/catalog
+models:
+  - id: acme/swift-1
+    family: acme/swift
+    release_date: "2026-01-15"
+    status: ga
+    input_modalities: [text]
+    output_modalities: [text]
+    offers:
+      - provider: demo-a
+        id: swift-1
+        price: {input: 1, output: 4}
+        capabilities: {thinking_levels: [low, medium, high], tools: true, json_schema: true, streaming: true}
+        context_window: 128000
+        max_output: 8192
+      - provider: demo-b
+        id: swift-1
+        price: {input: 1, output: 4}
+        capabilities: {thinking_levels: [low, medium, high], tools: true, json_schema: true, streaming: true}
+        context_window: 128000
+        max_output: 8192
+  - id: acme/swift-2
+    family: acme/swift
+    release_date: "2026-06-01"
+    status: ga
+    input_modalities: [text]
+    output_modalities: [text]
+    offers:
+      - provider: demo-a
+        id: swift-2
+        price: {input: 2, output: 8}
+        capabilities: {thinking_levels: [low, medium, high], tools: true, json_schema: true, streaming: true}
+        context_window: 128000
+        max_output: 8192
+      - provider: demo-b
+        id: swift-2
+        price: {input: 2, output: 8}
+        capabilities: {thinking_levels: [low, medium, high], tools: true, json_schema: true, streaming: true}
+        context_window: 128000
+        max_output: 8192
