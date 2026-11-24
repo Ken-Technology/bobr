@@ -648,7 +648,7 @@ func TestEveryFieldRoundTrips(t *testing.T) {
 		VariantForced: true, Experiment: "exp-1", Family: "small", CatalogModel: "acme/small-1",
 		TraceID: "0af7651916cd43dd8448eb211c80319c", ParentSpanID: "b7ad6b7169203331", SessionID: "sess-1", Caller: "ci",
 		Payer: core.PayerTenant, TenantKeyID: "tk-1", Privacy: "zdr", PrivacyMet: true, Picked: "small-2",
-		Dimensions: 64, SchemaMode: "json_object",
+		Dimensions: 64, SchemaMode: "json_object", ThinkingCaller: core.ThinkingNone,
 	}
 	// Every field is set, so a field the ledger drops cannot hide behind its zero value.
 	v := reflect.ValueOf(row)
@@ -665,6 +665,11 @@ func TestEveryFieldRoundTrips(t *testing.T) {
 
 	same := func(t *testing.T, want core.CallRow) {
 		t.Helper()
+		// has_capture reads true only while a capture of the call is stored.
+		c := core.Capture{CallID: want.CallID, Project: want.Project, CreatedAt: time.Now(), ExpiresAt: time.Now().Add(time.Hour)}
+		if err := st.PutCapture(ctx, c, []byte("request"), []byte("response")); err != nil {
+			t.Fatal(err)
+		}
 		got, err := st.GetCall(ctx, want.Project, want.ID)
 		if err != nil {
 			t.Fatal(err)

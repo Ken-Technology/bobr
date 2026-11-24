@@ -3,7 +3,8 @@
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtemp, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { readFileSync } from "node:fs";
+import { chmod, mkdtemp, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { createServer, type RequestListener } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
@@ -58,6 +59,7 @@ test("a call falls back to the first vendor when the gateway gets no answer", as
   const first = await client.call(ask);
   assert.equal(first.via, "gateway");
   assert.equal(first.costUsd, 0.00002);
+  assert.equal(await client.flush(), 0); // waits for the refresh the call started
   assert.ok(seen.some((s) => s.url.startsWith("http://bobr.test/admin/v1/resolve?")), "no resolve after the first call");
 
   gatewayUp = false;
@@ -91,6 +93,7 @@ test("no key for the first vendor is gateway_unreachable, and nothing is sent to
     }),
   });
   await client.call({ operation: "support.reply", messages: [{ role: "user", content: "hi" }] });
+  await client.flush(); // waits for the refresh the call started
   gatewayUp = false;
   const sent = seen.length;
   await assert.rejects(client.call({ operation: "support.reply", messages: [{ role: "user", content: "hi" }] }),
@@ -100,7 +103,7 @@ test("no key for the first vendor is gateway_unreachable, and nothing is sent to
 
 // rig is a client on a fake fetch: bobr at http://bobr.test, the vendor anywhere else. gateway may
 // answer a request to bobr itself; when it returns undefined, the default answer goes out.
-function rig(o: { options?: BobrOptions; config?: object; gateway?: (url: string, init: RequestInit) => Response | Promise<Response> | undefined; vendor?: Handler } = {}) {
+function rig(o: { options?: BobrOptions; config?: object; gateway?: (url: string, init: RequestInit) => Response | Promise<Response | undefined> | undefined; vendor?: Handler } = {}) {
   const seen: Seen[] = [];
   const state = { up: true };
   const client = new Bobr({
@@ -158,8 +161,9 @@ test("R2: the request carries the operation, the scope headers, the key and the 
     "x-bobr-operation": "support.reply", "x-bobr-tenant": "t1", "x-bobr-entity": "e1", "x-bobr-unit": "u1", "x-bobr-session": "s1",
   })) assert.equal(sent.headers.get(h), v, h);
   assert.deepEqual(sent.body, { model: "small-2", messages: ask.messages, max_tokens: 64, temperature: 0, reasoning_effort: "xhigh" });
+  await r.client.flush();
   const q = new URL(r.resolves()[0].url).searchParams;
-  assert.deepEqual(Object.fromEntries(q), { operation: "support.reply", type: "chat", tenant: "t1", entity: "e1", fallback: "true" });
+  assert.deepEqual(Object.fromEntries(q), { operation: "support.reply", type: "chat", model: "small-2", tenant: "t1", entity: "e1", fallback: "true" });
 
   await r.client.call({ ...ask, tenant: "t1", entity: "e1", unit: "u2" });
   assert.equal(r.resolves().length, 1, "a fresh config for the same operation, tenant and entity is not resolved again");
@@ -304,7 +308,7 @@ test("R13: a redirect is an answer, never followed: from bobr it is http_307, fr
   t.after(() => rm(dir, { recursive: true, force: true }));
   const configPath = join(dir, "bobr-config.json");
   const config = { ...resolved, vendors: { "fake-a": { adapter: "openai", base_url: `${redirect}/v1`, key_header: "api-key" } } };
-  await writeFile(configPath, JSON.stringify({ "support.reply\u0000\u0000\u0000": { resolved: config, at: Date.now() } }));
+  await writeFile(configPath, JSON.stringify({ "support.reply\u0000\u0000\u0000": { resolved: config, at: Date.now() } }), { mode: 0o600 });
   const client = new Bobr({ url: proxy, key: "k", vendorKeys: { "fake-a": "sk-a" }, configPath });
   await assert.rejects(client.call(ask), isError("vendor_error", 307));
   assert.equal(followed, 0, "the redirect was followed, with the key and the prompt");
@@ -502,6 +506,7 @@ test("R7: resolve asks for the named variant, else the stable one, and never sen
   const r = rig({ gateway: echoVariant });
   await r.client.call({ ...ask, unit: "u1" });
   await r.client.call({ ...ask, unit: "u1", variant: "cand" });
+  await r.client.flush();
   assert.equal(r.resolves().length, 2, "a named variant has its own cache entry");
   const [stable, named] = r.resolves().map((s) => new URL(s.url).searchParams);
   assert.deepEqual(Object.fromEntries(stable), { operation: "support.reply", type: "chat", fallback: "true" });
@@ -742,7 +747,7 @@ test("R12: a config file that is not JSON, or in a folder that does not exist, i
   const dir = await mkdtemp(join(tmpdir(), "bobr-sdk-test-"));
   t.after(() => rm(dir, { recursive: true, force: true }));
   const configPath = join(dir, "bobr-config.json");
-  await writeFile(configPath, "not json");
+  await writeFile(configPath, "not json", { mode: 0o600 });
   const r = rig({ options: { configPath } });
   r.state.up = false;
   await assert.rejects(r.client.call(ask), isError("gateway_unreachable", 0));
@@ -757,9 +762,10 @@ test("R7, R12: the time-to-live counts from the stored time: an old config is re
   t.after(() => rm(dir, { recursive: true, force: true }));
   const configPath = join(dir, "bobr-config.json");
   for (const [at, resolves] of [[0, 1], [Date.now(), 0]] as const) {
-    await writeFile(configPath, JSON.stringify({ "support.reply\u0000\u0000\u0000": { resolved, at } }));
+    await writeFile(configPath, JSON.stringify({ "support.reply\u0000\u0000\u0000": { resolved, at } }), { mode: 0o600 });
     const r = rig({ options: { configPath } });
     assert.equal((await r.client.call(ask)).via, "gateway");
+    await r.client.flush();
     assert.equal(r.resolves().length, resolves, `stored at ${at}`);
     if (at === 0) assert.ok(JSON.parse(await readFile(configPath, "utf8"))["support.reply\u0000\u0000\u0000"].at > 0, "the new resolve is stored with its time");
   }
@@ -769,7 +775,7 @@ test("R7: a failed resolve after a call never fails the call, and the old config
   const dir = await mkdtemp(join(tmpdir(), "bobr-sdk-test-"));
   t.after(() => rm(dir, { recursive: true, force: true }));
   const configPath = join(dir, "bobr-config.json");
-  await writeFile(configPath, JSON.stringify({ "support.reply\u0000\u0000\u0000": { resolved, at: 0 } }));
+  await writeFile(configPath, JSON.stringify({ "support.reply\u0000\u0000\u0000": { resolved, at: 0 } }), { mode: 0o600 });
   const r = rig({
     options: { configPath },
     gateway: (url) => (url.includes("/admin/v1/resolve") ? Response.json({ error: { code: "internal", message: "m" } }, { status: 500 }) : undefined),
@@ -778,6 +784,160 @@ test("R7: a failed resolve after a call never fails the call, and the old config
   assert.equal(r.resolves().length, 1);
   r.state.up = false;
   assert.equal((await r.client.call(ask)).via, "direct");
+});
+
+test("R7: the refresh after a call runs in the background with the call's model, one per key, and flush waits for it", async () => {
+  const slow = async (url: string) => {
+    if (!url.includes("/admin/v1/resolve")) return undefined;
+    await new Promise((ok) => setTimeout(ok, 500));
+    return Response.json(resolved);
+  };
+  const r = rig({ gateway: slow });
+  const start = performance.now();
+  assert.equal((await r.client.call({ ...ask, model: "small-2" })).via, "gateway");
+  const took = performance.now() - start;
+  assert.ok(took < 300, `the call took ${took} ms: it waited for the refresh`);
+  assert.equal((await r.client.call({ ...ask, model: "small-2" })).via, "gateway");
+  assert.equal(await r.client.flush(), 0);
+  assert.deepEqual(r.resolves().map((s) => s.url), ["http://bobr.test/admin/v1/resolve?operation=support.reply&type=chat&model=small-2&fallback=true"]);
+
+  r.state.up = false; // after flush the config is cached
+  assert.equal((await r.client.call(ask)).via, "direct");
+  assert.equal(r.resolves().length, 1);
+});
+
+test("R7: a stream through the gateway refreshes in the background too", async () => {
+  const r = rig({
+    gateway: (url) => url.includes("/v1/chat/completions")
+      ? new Response('data: {"choices":[{"delta":{"content":"hi"},"finish_reason":"stop"}]}\n\ndata: [DONE]\n\n', { headers: { "Content-Type": "text/event-stream", ...bobrHeaders } })
+      : undefined,
+  });
+  assert.equal((await collect(r.client.stream({ ...ask, model: "small-2" }))).at(-1)!.result!.via, "gateway");
+  assert.equal(await r.client.flush(), 0);
+  assert.equal(new URL(r.resolves()[0].url).searchParams.get("model"), "small-2");
+  r.state.up = false;
+  assert.equal((await r.client.call(ask)).via, "direct");
+});
+
+test("R7: the client's timeout bounds the whole refresh, its body read included: flush returns, and a later call resolves again", async (t) => {
+  let resolves = 0;
+  const url = await listen(t, (req, res) => {
+    if (req.url!.startsWith("/admin/v1/resolve")) {
+      resolves++;
+      res.writeHead(200, { "Content-Type": "application/json" }).write("{"); // the headers, then a body that never ends
+      return;
+    }
+    res.writeHead(200, { "Content-Type": "application/json", ...bobrHeaders }).end(JSON.stringify(completion));
+  });
+  const client = new Bobr({ url, key: "k", timeoutMs: 200 });
+  assert.equal((await client.call(ask)).via, "gateway");
+  const flushed = await Promise.race([client.flush().then(() => true), new Promise((ok) => setTimeout(ok, 2000, false))]);
+  assert.ok(flushed, "flush still waits for the refresh after 2 s");
+  assert.equal((await client.call(ask)).via, "gateway");
+  await client.flush();
+  assert.equal(resolves, 2, "the stalled refresh still blocks the next one for its key");
+});
+
+test("R7: the refresh takes no abort signal of the call's: aborting once the call returned still caches the config", async () => {
+  const r = rig({
+    gateway: async (url, init) => {
+      if (!url.includes("/admin/v1/resolve")) return undefined;
+      await new Promise((ok, no) => {
+        const t = setTimeout(ok, 200);
+        init.signal?.addEventListener("abort", () => (clearTimeout(t), no(init.signal!.reason)));
+      });
+      return Response.json(resolved);
+    },
+  });
+  const ctl = new AbortController();
+  assert.equal((await r.client.call({ ...ask, signal: ctl.signal })).via, "gateway");
+  ctl.abort(); // the caller gives up once the call returned
+  assert.equal(await r.client.flush(), 0);
+  r.state.up = false;
+  assert.equal((await r.client.call(ask)).via, "direct");
+});
+
+// queueFile is a config file path in a new folder, removed after the test, and its queue file.
+async function queueFile(t: { after: (fn: () => Promise<void>) => void }) {
+  const dir = await mkdtemp(join(tmpdir(), "bobr-sdk-test-"));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const configPath = join(dir, "bobr-config.json");
+  return { dir, configPath, queuePath: `${configPath}.queue` };
+}
+
+test("R11, R12: with a config file, a direct call's row is in <config path>.queue, mode 0600, before the call returns", async (t) => {
+  const { dir, configPath, queuePath } = await queueFile(t);
+  const r = rig({ options: { configPath } });
+  await r.client.resolve({ operation: "support.reply" });
+  r.state.up = false;
+  const { callId } = await r.client.call(ask);
+  const rows = JSON.parse(await readFile(queuePath, "utf8"));
+  assert.deepEqual(rows.map((row: any) => row.id), [callId]);
+  assert.equal(rows[0].source, "ingest");
+  assert.equal((await stat(queuePath)).mode & 0o777, 0o600);
+  assert.ok(!JSON.stringify(rows).includes("sk-a"), "the queue file holds no key");
+
+  r.state.up = true;
+  assert.equal(await r.client.flush(), 0);
+  assert.deepEqual(JSON.parse(await readFile(queuePath, "utf8")), [], "the posted row left the file");
+  assert.deepEqual((await readdir(dir)).sort(), ["bobr-config.json", "bobr-config.json.queue"], "no temporary file is left");
+});
+
+test("R11, R12: of 20 direct calls at once, each one's row is in the queue file when it returns", async (t) => {
+  const { configPath, queuePath } = await queueFile(t);
+  const r = rig({ options: { configPath } });
+  await r.client.resolve({ operation: "support.reply" });
+  r.state.up = false;
+  const ids = await Promise.all(Array.from({ length: 20 }, async () => {
+    const { callId } = await r.client.call(ask);
+    const rows = JSON.parse(readFileSync(queuePath, "utf8"));
+    assert.ok(rows.some((row: any) => row.id === callId), `row ${callId} is not in the file`);
+    return callId;
+  }));
+  assert.equal(new Set(ids).size, 20);
+});
+
+test("R11, R12: a client built on a queue file of two rows has them pending while bobr is down, and posts them when it is back", async (t) => {
+  const { configPath, queuePath } = await queueFile(t);
+  await writeFile(queuePath, JSON.stringify([{ id: "r1", source: "ingest" }, { id: "r2", source: "ingest" }]), { mode: 0o600 });
+  const r = rig({ options: { configPath } });
+  r.state.up = false;
+  assert.equal(await r.client.flush(), 2);
+  r.state.up = true;
+  assert.equal(await r.client.flush(), 0);
+  assert.deepEqual(r.posts().at(-1)!.body.calls.map((c: any) => c.id), ["r1", "r2"]);
+  assert.deepEqual(JSON.parse(await readFile(queuePath, "utf8")), []);
+});
+
+test("R12: a queue file that is not a JSON array is ignored, and one of 1001 rows keeps the newest 1000", async (t) => {
+  const { configPath, queuePath } = await queueFile(t);
+  for (const bad of ["not json", '{"id": "r1"}', "null"]) {
+    await writeFile(queuePath, bad, { mode: 0o600 });
+    const r = rig({ options: { configPath } });
+    r.state.up = false;
+    assert.equal(await r.client.flush(), 0, bad);
+  }
+  await writeFile(queuePath, JSON.stringify(Array.from({ length: 1001 }, (_, i) => ({ id: `r${i}` }))), { mode: 0o600 });
+  const r = rig({ options: { configPath } });
+  assert.equal(await r.client.flush(), 0);
+  const posted = r.posts().flatMap((p) => p.body.calls.map((c: any) => c.id));
+  assert.equal(posted.length, 1000);
+  assert.equal(posted[0], "r1", "the oldest row was dropped");
+});
+
+test("R12: off Windows, a config file or queue file that group or other users may use is ignored", { skip: process.platform === "win32" }, async (t) => {
+  const { configPath, queuePath } = await queueFile(t);
+  await writeFile(configPath, JSON.stringify({ "support.reply\u0000\u0000\u0000": { resolved, at: Date.now() } }), { mode: 0o600 });
+  await writeFile(queuePath, JSON.stringify([{ id: "r1" }]), { mode: 0o600 });
+  for (const [config, queue] of [[0o640, 0o600], [0o600, 0o602]]) {
+    await chmod(configPath, config);
+    await chmod(queuePath, queue);
+    const r = rig({ options: { configPath } });
+    r.state.up = false;
+    assert.equal(await r.client.flush(), queue === 0o600 ? 1 : 0, `queue file mode ${queue.toString(8)}`);
+    if (config === 0o600) assert.equal((await r.client.call(ask)).via, "direct");
+    else await assert.rejects(r.client.call(ask), isError("gateway_unreachable", 0, (e) => /no config is cached/.test(e.message)));
+  }
 });
 
 test("R14: values the SDK does not know are read as strings", async () => {

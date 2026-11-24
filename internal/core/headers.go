@@ -50,6 +50,9 @@ const (
 	HeaderBudget      = "X-Bobr-Budget"       // the budget closest to its limit, as an RFC 8941 dictionary
 	HeaderTraceID     = "X-Bobr-Trace-Id"     // the call's trace id, on every answer
 	HeaderOverheadMS  = "X-Bobr-Overhead-Ms"  // bobr's own time for the call, in whole milliseconds; a trailer on a streamed answer
+	// HeaderThinkingOverride is on every answer of a call whose registry's thinking level replaced a
+	// different level the request asked for: "caller=<the request's level>, registry=<the registry's level>".
+	HeaderThinkingOverride = "X-Bobr-Thinking-Override"
 
 	// Webhook headers.
 	HeaderSignature = "X-Bobr-Signature" // change webhooks: "sha256=" and the hex HMAC-SHA256 of the raw body, when the settings name a webhook_secret_ref
