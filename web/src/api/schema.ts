@@ -627,6 +627,29 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v2/rerank": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Rerank documents, answered in Cohere's v2 format
+         * @description The body is read as `/v1/rerank` reads it; other fields, such as
+         *     `max_tokens_per_doc`, are ignored. `id` is the call id.
+         *     `meta.billed_units.search_units` is set when the vendor reported search
+         *     units. Errors use bobr's admin format.
+         */
+        post: operations["cohereRerank"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/models": {
         parameters: {
             query?: never;
@@ -1834,6 +1857,25 @@ export interface components {
             query: string;
             documents: string[];
             top_n?: number;
+        };
+        /** @description The answer of POST /v2/rerank, in Cohere's v2 rerank shape. */
+        CohereRerankResponse: {
+            /**
+             * Format: uuid
+             * @description The call id.
+             */
+            id: string;
+            results: {
+                /** @description The position of the document in the request. */
+                index: number;
+                relevance_score: number;
+            }[];
+            meta: {
+                /** @description Set when the vendor reported search units. */
+                billed_units?: {
+                    search_units?: number;
+                };
+            };
         };
         LedgerCallsRequest: {
             calls: components["schemas"]["CallRow"][];
@@ -3388,6 +3430,91 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["RerankResponse"];
+                };
+            };
+            400: components["responses"]["CallError"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["CallError"];
+            413: components["responses"]["CallError"];
+            429: components["responses"]["VendorFailed"];
+            499: components["responses"]["CallError"];
+            502: components["responses"]["VendorFailed"];
+            503: components["responses"]["CallError"];
+            504: components["responses"]["VendorFailed"];
+            508: components["responses"]["CallError"];
+        };
+    };
+    cohereRerank: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The registry operation this call is. At most 256 bytes of valid UTF-8, with no control characters. */
+                "X-Bobr-Operation"?: components["parameters"]["OperationHeader"];
+                /** @description The caller's tenant, for overrides and the ledger. At most 256 bytes of valid UTF-8, with no control characters. */
+                "X-Bobr-Tenant"?: components["parameters"]["TenantHeader"];
+                /** @description The entity the call is about, for overrides and the ledger. At most 256 bytes of valid UTF-8, with no control characters. */
+                "X-Bobr-Entity"?: components["parameters"]["EntityHeader"];
+                /** @description A stable key for variant assignment, so one unit always gets the same variant. At most 256 bytes of valid UTF-8, with no control characters. */
+                "X-Bobr-Unit"?: components["parameters"]["UnitHeader"];
+                /**
+                 * @description The eval run or climb this call belongs to; recorded on its rows as
+                 *     `run`. At most 256 bytes of valid UTF-8, with no control characters.
+                 */
+                "X-Bobr-Run"?: components["parameters"]["RunHeader"];
+                /**
+                 * @description The variant to run instead of drawing one, including a variant of
+                 *     weight 0. An operation with no variant of that name answers 404
+                 *     `not_found`. Recorded on the rows as `variant_forced`. A call that
+                 *     names no operation answers 400. At most 256 bytes of valid UTF-8,
+                 *     with no control characters.
+                 */
+                "X-Bobr-Variant"?: components["parameters"]["VariantHeader"];
+                /**
+                 * @description The prompt version the app rendered, `name@version`; recorded on the
+                 *     rows when the server's prompt store holds that version; a server
+                 *     without prompts ignores it. At most 256 bytes of valid UTF-8, with no
+                 *     control characters.
+                 */
+                "X-Bobr-Prompt"?: components["parameters"]["PromptHeader"];
+                /**
+                 * @description Comma-separated `no-cache`, `no-store`, `max-age=<seconds>`; unknown
+                 *     directives are ignored; with the response cache off it changes
+                 *     nothing.
+                 */
+                "X-Bobr-Cache-Control"?: components["parameters"]["CacheControlHeader"];
+                /** @description W3C trace context, version `00`; a malformed value counts as absent. */
+                traceparent?: components["parameters"]["TraceParentHeader"];
+                /** @description W3C vendor trace state, kept with a valid `traceparent`, at most 512 bytes. */
+                tracestate?: components["parameters"]["TraceStateHeader"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RerankCallRequest"];
+            };
+        };
+        responses: {
+            /** @description The results, most relevant first, in Cohere's v2 shape. */
+            200: {
+                headers: {
+                    "X-Bobr-Call-Id": components["headers"]["CallId"];
+                    "X-Bobr-Vendor": components["headers"]["Vendor"];
+                    "X-Bobr-Model": components["headers"]["Model"];
+                    "X-Bobr-Variant": components["headers"]["Variant"];
+                    "X-Bobr-Cost": components["headers"]["Cost"];
+                    "X-Bobr-Fell-Back": components["headers"]["FellBack"];
+                    "X-Bobr-Cache-Age": components["headers"]["CacheAge"];
+                    "X-Bobr-Cache-Reason": components["headers"]["CacheReason"];
+                    "X-Bobr-Budget": components["headers"]["Budget"];
+                    "X-Bobr-Trace-Id": components["headers"]["TraceId"];
+                    "X-Bobr-Overhead-Ms": components["headers"]["OverheadMs"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CohereRerankResponse"];
                 };
             };
             400: components["responses"]["CallError"];

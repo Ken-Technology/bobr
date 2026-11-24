@@ -15,18 +15,63 @@ import (
 // maxRerankDocuments is the most documents one rerank call may hold, as at Cohere.
 const maxRerankDocuments = 1000
 
-// rerank is POST /v1/rerank: a query and documents in, the results most relevant first out.
+// rerank is POST /v1/rerank: bobr's own answer, the results most relevant first.
 func (a *API) rerank(w http.ResponseWriter, r *http.Request) {
-	body, ok := a.readCallBody(w, r, FormatAdmin, core.TypeRerank)
+	if _, results, usage, ok := a.runRerank(w, r); ok {
+		writeJSON(w, http.StatusOK, core.RerankResponse{Results: results, Usage: usage})
+	}
+}
+
+// cohereRerank is POST /v2/rerank: Cohere's v2 answer, for apps written for Cohere's API.
+func (a *API) cohereRerank(w http.ResponseWriter, r *http.Request) {
+	res, results, usage, ok := a.runRerank(w, r)
 	if !ok {
 		return
+	}
+	out := cohereRerankResponse{ID: res.CallID, Results: make([]cohereRerankResult, len(results))}
+	for i, x := range results {
+		out.Results[i] = cohereRerankResult{Index: x.Index, RelevanceScore: x.Score}
+	}
+	if usage.Units > 0 {
+		out.Meta.BilledUnits = &cohereBilledUnits{SearchUnits: usage.Units}
+	}
+	writeJSON(w, http.StatusOK, out)
+}
+
+// cohereRerankResponse is the 200 body of POST /v2/rerank (CohereRerankResponse in api/openapi.yaml).
+type cohereRerankResponse struct {
+	ID      string               `json:"id"`
+	Results []cohereRerankResult `json:"results"`
+	Meta    cohereRerankMeta     `json:"meta"`
+}
+
+type cohereRerankResult struct {
+	Index          int     `json:"index"`
+	RelevanceScore float64 `json:"relevance_score"`
+}
+
+type cohereRerankMeta struct {
+	BilledUnits *cohereBilledUnits `json:"billed_units,omitempty"`
+}
+
+type cohereBilledUnits struct {
+	SearchUnits float64 `json:"search_units"`
+}
+
+// runRerank runs a rerank call for both rerank routes: it reads the body, calls, and writes the headers. When
+// the call fails it writes the admin-format error and returns ok false. On success it returns the results cut
+// to top_n, never nil, and the usage without raw.
+func (a *API) runRerank(w http.ResponseWriter, r *http.Request) (res *CallResult, results []core.RerankResult, usage core.Usage, ok bool) {
+	body, ok := a.readCallBody(w, r, FormatAdmin, core.TypeRerank)
+	if !ok {
+		return nil, nil, core.Usage{}, false
 	}
 	in := callInputFrom(r)
 	in.Type = core.TypeRerank // first, so a refused body leaves a rerank row
 	req, model, err := rerankRequest(body)
 	if err != nil {
 		a.refuse(w, FormatAdmin, in, http.StatusBadRequest, "invalid", err.Error())
-		return
+		return nil, nil, core.Usage{}, false
 	}
 	var out *core.RerankResponse
 	in.Model = model
@@ -46,22 +91,22 @@ func (a *API) rerank(w http.ResponseWriter, r *http.Request) {
 		}
 		return resp.Usage, err
 	}
-	res := a.Call(r.Context(), in)
+	res = a.Call(r.Context(), in)
 	setCallHeaders(w, res)
 	if res.Err != nil {
 		a.writeCallError(w, FormatAdmin, res)
-		return
+		return res, nil, core.Usage{}, false
 	}
-	results := out.Results
+	results = out.Results
 	if req.TopN > 0 && len(results) > req.TopN {
 		results = results[:req.TopN]
 	}
 	if results == nil {
 		results = []core.RerankResult{}
 	}
-	usage := out.Usage
+	usage = out.Usage
 	usage.Raw = nil // the vendor's own object stays on the row
-	writeJSON(w, http.StatusOK, core.RerankResponse{Results: results, Usage: usage})
+	return res, results, usage, true
 }
 
 // rerankRequest reads a rerank body: the request and the model it names. Its error names the field and never
