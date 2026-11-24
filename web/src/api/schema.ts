@@ -2285,15 +2285,20 @@ export interface components {
          *     the shorter of this and the route vendor's `timeout_ms` wins; a breach
          *     moves the call to the next vendor. After the first content a breach
          *     cannot happen. Any other value than a whole number from 1 to 600000
-         *     answers 400 `invalid`.
+         *     answers 400 `invalid`. Other routes ignore a valid value and refuse a
+         *     bad one.
          */
         FirstTokenDeadlineHeader: number;
         /**
          * @description Streams: per attempt, the longest gap between two chunks; the shorter
-         *     of this and the server's idle timeout wins. A breach before the first
-         *     content moves the call to the next vendor; after it, the stream ends
-         *     with a `timeout` error event. Any other value than a whole number from
-         *     1 to 600000 answers 400 `invalid`.
+         *     of this and the server's idle timeout wins. It is counted from the
+         *     vendor's first chunk; the wait for it is bounded by
+         *     `X-Bobr-First-Token-Deadline-Ms`, the route vendor's `timeout_ms` and
+         *     the server's idle timeout. A breach before the first content moves the
+         *     call to the next vendor; after it, the stream ends with a `timeout`
+         *     error event. Any other value than a whole number from 1 to 600000
+         *     answers 400 `invalid`. Other routes ignore a valid value and refuse a
+         *     bad one.
          */
         IdleDeadlineHeader: number;
     };
@@ -3265,15 +3270,20 @@ export interface operations {
                  *     the shorter of this and the route vendor's `timeout_ms` wins; a breach
                  *     moves the call to the next vendor. After the first content a breach
                  *     cannot happen. Any other value than a whole number from 1 to 600000
-                 *     answers 400 `invalid`.
+                 *     answers 400 `invalid`. Other routes ignore a valid value and refuse a
+                 *     bad one.
                  */
                 "X-Bobr-First-Token-Deadline-Ms"?: components["parameters"]["FirstTokenDeadlineHeader"];
                 /**
                  * @description Streams: per attempt, the longest gap between two chunks; the shorter
-                 *     of this and the server's idle timeout wins. A breach before the first
-                 *     content moves the call to the next vendor; after it, the stream ends
-                 *     with a `timeout` error event. Any other value than a whole number from
-                 *     1 to 600000 answers 400 `invalid`.
+                 *     of this and the server's idle timeout wins. It is counted from the
+                 *     vendor's first chunk; the wait for it is bounded by
+                 *     `X-Bobr-First-Token-Deadline-Ms`, the route vendor's `timeout_ms` and
+                 *     the server's idle timeout. A breach before the first content moves the
+                 *     call to the next vendor; after it, the stream ends with a `timeout`
+                 *     error event. Any other value than a whole number from 1 to 600000
+                 *     answers 400 `invalid`. Other routes ignore a valid value and refuse a
+                 *     bad one.
                  */
                 "X-Bobr-Idle-Deadline-Ms"?: components["parameters"]["IdleDeadlineHeader"];
             };

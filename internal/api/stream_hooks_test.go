@@ -6,6 +6,7 @@ package api_test
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"slices"
 	"strconv"
@@ -41,14 +42,22 @@ func streamPostWith(t *testing.T, srv *servertest.Server, body string, header ..
 	return resp
 }
 
-// hitCache is a response cache that answers every lookup with a hit on a stored "cached answer".
-type hitCache struct{ storedAt time.Time }
+// hitCache is a response cache that answers every lookup with a hit on resp, or on a stored "cached answer"
+// when resp is nil.
+type hitCache struct {
+	storedAt time.Time
+	resp     *core.Response
+}
 
 func (c hitCache) Lookup(context.Context, core.CacheQuery) core.CacheLookup {
-	return core.CacheLookup{Status: core.CacheHit, StoredAt: c.storedAt, SourceCallID: "S", Response: &core.Response{
-		Content:      []core.ContentPart{{Type: core.PartText, Text: "cached answer"}},
-		FinishReason: "stop", Usage: core.Usage{InputTokens: 3, OutputTokens: 2},
-	}}
+	resp := c.resp
+	if resp == nil {
+		resp = &core.Response{
+			Content:      []core.ContentPart{{Type: core.PartText, Text: "cached answer"}},
+			FinishReason: "stop", Usage: core.Usage{InputTokens: 3, OutputTokens: 2},
+		}
+	}
+	return core.CacheLookup{Status: core.CacheHit, StoredAt: c.storedAt, SourceCallID: "S", Response: resp}
 }
 
 func (hitCache) Fill(core.CacheQuery, core.CacheLookup, *core.Response, core.CallRow) {}
@@ -89,7 +98,10 @@ func (o *endObserver) of(t *testing.T, resp *http.Response) core.CallEnd {
 
 // A cache hit on a streamed call is replayed as a stream, and no vendor is called.
 func TestStreamReplaysACacheHit(t *testing.T) {
-	srv, fakeA := streamOneVendor(t, func(p *api.Parts) { p.Cache = hitCache{storedAt: time.Now().Add(-90 * time.Second)} })
+	rec := &endObserver{}
+	srv, fakeA := streamOneVendor(t, func(p *api.Parts) {
+		p.Cache, p.Observer = hitCache{storedAt: time.Now().Add(-90 * time.Second)}, rec
+	})
 	resp := streamPost(t, srv, streamSayHiUsage)
 	events := streamEvents(t, resp)
 	text, finish, usage := streamText(t, events)
@@ -111,6 +123,67 @@ func TestStreamReplaysACacheHit(t *testing.T) {
 	}
 	if row := oneRow(t, srv, resp); row.CacheStatus != core.CacheHit || !row.Stream || row.CacheHitOf != "S" || row.Status != "ok" {
 		t.Fatalf("row = %+v", row)
+	}
+	if e := rec.of(t, resp); e.FirstChunkAt.IsZero() || e.FirstChunkAt.Before(e.StartedAt) || e.FirstChunkAt.After(e.EndedAt) {
+		t.Fatalf("started %v, first chunk %v, ended %v", e.StartedAt, e.FirstChunkAt, e.EndedAt)
+	}
+}
+
+// A replayed cache hit carries the stored tool calls, each whole in one delta at its index.
+func TestStreamReplaysToolCalls(t *testing.T) {
+	stored := &core.Response{FinishReason: "tool_calls", Usage: core.Usage{InputTokens: 3, OutputTokens: 2},
+		ToolCalls: []core.ToolCall{{ID: "call_1", Name: "lookup_order", Arguments: json.RawMessage(`{"order_id":"A-1"}`)}}}
+	srv, fakeA := streamOneVendor(t, func(p *api.Parts) { p.Cache = hitCache{storedAt: time.Now(), resp: stored} })
+	resp := streamPost(t, srv, streamSayHi)
+	events := streamEvents(t, resp)
+	if _, finish, _ := streamText(t, events); finish != "tool_calls" || len(events) != 4 || events[2] != "[DONE]" {
+		t.Fatalf("finish %q, events %q", finish, events)
+	}
+	var c struct {
+		Choices []struct {
+			Delta struct {
+				ToolCalls []struct {
+					Index    int    `json:"index"`
+					ID       string `json:"id"`
+					Function struct {
+						Name      string `json:"name"`
+						Arguments string `json:"arguments"`
+					} `json:"function"`
+				} `json:"tool_calls"`
+			} `json:"delta"`
+		} `json:"choices"`
+	}
+	if err := json.Unmarshal([]byte(events[0]), &c); err != nil || len(c.Choices) != 1 || len(c.Choices[0].Delta.ToolCalls) != 1 {
+		t.Fatalf("tool call chunk %s", events[0])
+	}
+	if tc := c.Choices[0].Delta.ToolCalls[0]; tc.Index != 0 || tc.ID != "call_1" || tc.Function.Name != "lookup_order" ||
+		tc.Function.Arguments != `{"order_id":"A-1"}` {
+		t.Fatalf("tool call %+v", tc)
+	}
+	if n := len(fakeA.Requests()); n != 0 {
+		t.Fatalf("fake-a got %d requests", n)
+	}
+}
+
+// goneSink is the sink of a caller that has gone: Begin works, and every chunk fails.
+type goneSink struct{}
+
+func (goneSink) Begin(api.StreamStart) error { return nil }
+func (goneSink) Chunk(*core.Chunk) error     { return errors.New("broken pipe") }
+
+// A caller that goes away during a replayed cache hit ends the call canceled, with an error row.
+func TestStreamReplayCallerGone(t *testing.T) {
+	srv, _ := slice(t, func(p *api.Parts) { p.Cache = hitCache{storedAt: time.Now()} })
+	res := api.New(srv.Parts).Call(context.Background(), api.CallInput{
+		Principal: core.Principal{Project: "demo", Name: "admin", Kind: "key", Role: core.RoleAdmin},
+		Operation: "support.reply", Sink: goneSink{}, Request: &core.Request{Messages: []core.Message{{Role: core.RoleUser,
+			Content: []core.ContentPart{{Type: core.PartText, Text: "hi"}}}}}})
+	var ve *core.VendorError
+	if !errors.As(res.Err, &ve) || ve.Kind != core.ErrCanceled || len(res.Rows) != 1 {
+		t.Fatalf("result = %+v", res)
+	}
+	if r := res.Rows[0]; r.Status != "error" || r.ErrorKind != core.ErrCanceled || !r.Stream || r.CacheHitOf != "S" {
+		t.Fatalf("row = %+v", r)
 	}
 }
 
@@ -203,8 +276,44 @@ func TestStreamIdleDeadlineAfterCommit(t *testing.T) {
 		t.Fatalf("events %q", events)
 	}
 	streamErrorEvent(t, events[1], "timeout")
-	if row := oneRow(t, srv, resp); row.Status != "error" || row.ErrorKind != core.ErrTimeout || !row.Stream {
+	if row := oneRow(t, srv, resp); row.Status != "error" || row.ErrorKind != core.ErrTimeout || !row.Stream ||
+		row.ErrorMessage != "bobr: the stream sent nothing for 200ms (X-Bobr-Idle-Deadline-Ms)" {
 		t.Fatalf("row = %+v", row)
+	}
+}
+
+// X-Bobr-Idle-Deadline-Ms counts from the vendor's first chunk: a vendor slower than it to start, but within
+// X-Bobr-First-Token-Deadline-Ms, still answers.
+func TestStreamIdleDeadlineSparesTheStart(t *testing.T) {
+	srv, fakeA := streamOneVendor(t)
+	fakeA.Script(fakevendor.Reply{Delay: 500 * time.Millisecond, Text: "one two", Stream: &fakevendor.StreamReply{}})
+	resp := streamPostWith(t, srv, streamSayHi, core.HeaderFirstTokenDeadline, "2000", core.HeaderIdleDeadline, "200")
+	events := streamEvents(t, resp)
+	if text, finish, _ := streamText(t, events); text != "one two" || finish != "stop" || events[len(events)-2] != "[DONE]" {
+		t.Fatalf("events %q", events)
+	}
+}
+
+// X-Bobr-Deadline-Ms passing after commit ends the stream with a timeout error event; the trailer follows.
+func TestStreamDeadlineAfterCommit(t *testing.T) {
+	srv, fakeA := streamOneVendor(t)
+	hold, _ := streamHold(t)
+	fakeA.Script(fakevendor.Reply{Text: "one two", Stream: &fakevendor.StreamReply{Hold: hold}})
+	start := time.Now()
+	resp := streamPostWith(t, srv, streamSayHi, core.HeaderDeadline, "500")
+	events := streamEvents(t, resp)
+	if took := time.Since(start); took >= 1500*time.Millisecond {
+		t.Fatalf("the stream took %v", took)
+	}
+	if len(events) != 3 || !strings.Contains(events[0], `"content":"one"`) || events[2] != "EOF" {
+		t.Fatalf("events %q", events)
+	}
+	streamErrorEvent(t, events[1], "timeout")
+	if row := oneRow(t, srv, resp); row.Status != "error" || row.ErrorKind != core.ErrTimeout || row.ErrorMessage != "bobr: the call's deadline passed" {
+		t.Fatalf("row = %+v", row)
+	}
+	if ms, err := strconv.ParseInt(resp.Trailer.Get(core.HeaderOverheadMS), 10, 64); err != nil || ms < 0 {
+		t.Fatalf("trailer %s = %q", core.HeaderOverheadMS, resp.Trailer.Get(core.HeaderOverheadMS))
 	}
 }
 
@@ -241,6 +350,23 @@ func TestNativeBodyDeadlineWins(t *testing.T) {
 		t.Fatalf("the call took %v", took)
 	}
 	nativeFailed(t, resp, body, http.StatusGatewayTimeout, "vendor_error", core.ErrTimeout)
+}
+
+// A bad X-Bobr-Deadline-Ms is refused on /v1/calls even when the body's deadline_ms is set.
+func TestNativeBadDeadlineHeaderWithBody(t *testing.T) {
+	srv, fakeA := nativeStart(t)
+	resp, body := srv.Do(t, "POST", "/v1/calls", nativeBody("support.reply", `,"deadline_ms":200`, ""), core.HeaderDeadline, "abc")
+	e, id := nativeFailed(t, resp, body, http.StatusBadRequest, "invalid", "")
+	const msg = "X-Bobr-Deadline-Ms must be a whole number from 1 to 600000"
+	if e.Error.Message != msg {
+		t.Fatalf("message %q, want %q", e.Error.Message, msg)
+	}
+	if row := nativeOneRow(t, srv, id, "refused"); row.ErrorKind != core.ErrBadRequest || row.ErrorMessage != msg {
+		t.Fatalf("row = %+v", row)
+	}
+	if n := len(fakeA.Requests()); n != 0 {
+		t.Fatalf("fake-a got %d requests", n)
+	}
 }
 
 // X-Bobr-Deadline-Ms works on the native route on its own.

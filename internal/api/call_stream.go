@@ -81,8 +81,8 @@ const defaultStreamIdle = 60 * time.Second
 // sink.Chunk in order. A failure before it leaves the attempt uncommitted, so the router may try another vendor.
 // Until commit, the shorter of the route vendor's timeout_ms and the call's first-token deadline bounds the
 // attempt; after it only the call's deadline does. The router's own deadline on ctx is dropped, so a long answer
-// is never cut at timeout_ms. At most the idle timeout passes between two chunks: the shorter of the server's and
-// the call's.
+// is never cut at timeout_ms. The server's idle timeout bounds every wait for a chunk, the first included. The
+// call's idle deadline, when shorter, bounds each gap between two chunks, so it starts at the vendor's first one.
 func (a *API) sendStream(ctx, call context.Context, ad core.Adapter, t core.Target, req *core.Request, sink StreamSink,
 	start StreamStart, lim streamLimits) (out streamResult) {
 	began := time.Now()
@@ -103,11 +103,9 @@ func (a *API) sendStream(ctx, call context.Context, ad core.Adapter, t core.Targ
 	if idle <= 0 {
 		idle = defaultStreamIdle
 	}
-	if lim.Idle > 0 && lim.Idle < idle {
-		idle = lim.Idle
-	}
 	idleTimer := time.AfterFunc(idle, func() { cancel(errIdle) })
 	defer idleTimer.Stop()
+	callerIdle := false // true once the call's shorter idle deadline is the bound
 
 	// What the stream said so far.
 	var (
@@ -138,6 +136,9 @@ func (a *API) sendStream(ctx, call context.Context, ad core.Adapter, t core.Targ
 
 	for out.Err == nil {
 		c, err := st.Next(sctx)
+		if err == nil && lim.Idle > 0 && lim.Idle < idle {
+			idle, callerIdle = lim.Idle, true // the gap between two chunks: it starts at the vendor's first one
+		}
 		idleTimer.Reset(idle)
 		if err == io.EOF {
 			break
@@ -222,7 +223,11 @@ func (a *API) sendStream(ctx, call context.Context, ad core.Adapter, t core.Targ
 
 	// A failure while the attempt's context had ended is reported by why it ended.
 	if out.Err != nil && sctx.Err() != nil {
-		out.Err = streamTimeoutError(context.Cause(sctx), idle)
+		cause := context.Cause(sctx)
+		out.Err = streamTimeoutError(cause, idle)
+		if callerIdle && errors.Is(cause, errIdle) {
+			out.Err.Message += " (" + core.HeaderIdleDeadline + ")"
+		}
 	}
 	if out.Err == nil && !out.Committed {
 		if finish == "content_filter" {
