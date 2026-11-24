@@ -76,6 +76,21 @@ var routes = []struct{ method, path, role string }{
 	// evals:
 
 	// ab:
+	{"GET", "/admin/v1/experiments", "read"},
+	{"GET", "/admin/v1/experiments/{name}", "read"},
+	{"POST", "/admin/v1/experiments/{name}/start", "change"},
+	{"POST", "/admin/v1/experiments/{name}/ramp", "change"},
+	{"POST", "/admin/v1/experiments/{name}/stop", "change"},
+	{"POST", "/admin/v1/experiments/{name}/conclude", "change"},
+	{"GET", "/admin/v1/experiments/{name}/report", "read"},
+	{"GET", "/admin/v1/experiments/{name}/history", "read"},
+	{"POST", "/admin/v1/experiments/{name}/replay", "change"},
+	{"GET", "/admin/v1/operations/{name}/plan", "read"},
+	{"POST", "/admin/v1/operations/{name}/variants", "change"},
+	{"PATCH", "/admin/v1/operations/{name}/variants/{variant}", "change"},
+	{"DELETE", "/admin/v1/operations/{name}/variants/{variant}", "change"},
+	{"POST", "/v1/outcomes", "call"},
+	{"GET", "/admin/v1/outcomes", "read"},
 
 	// catalog:
 
@@ -120,6 +135,14 @@ var coreSchemas = map[string]any{
 	// evals:
 
 	// ab:
+	"ExperimentSpec": core.ExperimentSpec{}, "MetricRef": core.MetricRef{}, "Guardrail": core.Guardrail{},
+	"ABSettings": core.ABSettings{}, "Outcome": core.Outcome{}, "Phase": core.Phase{}, "PhaseEvent": core.PhaseEvent{},
+	"SplitCheck": core.SplitCheck{}, "ArmSummary": core.ArmSummary{}, "ArmValue": core.ArmValue{},
+	"Comparison": core.Comparison{}, "MetricResult": core.MetricResult{}, "GuardrailResult": core.GuardrailResult{},
+	"Verdict": core.Verdict{}, "AlertDelivery": core.AlertDelivery{}, "ReportAlert": core.ReportAlert{},
+	"ReplaySummary": core.ReplaySummary{}, "Report": core.Report{}, "ReportPoint": core.ReportPoint{},
+	"ExperimentSummary": core.ExperimentSummary{}, "ExperimentDetail": core.ExperimentDetail{},
+	"PlanCounts": core.PlanCounts{}, "Plan": core.Plan{},
 
 	// catalog:
 
@@ -161,6 +184,8 @@ var coreEnums = map[string][]string{
 	// evals:
 
 	// ab:
+	"ExperimentState": strs([]core.ExperimentState{core.ExperimentDraft, core.ExperimentRunning, core.ExperimentStopped, core.ExperimentConcluded}),
+	"UnitKind":        strs([]core.UnitKind{core.UnitUnit, core.UnitTenant, core.UnitEntity, core.UnitCall}),
 
 	// catalog:
 
@@ -396,9 +421,10 @@ func TestOpenAPIDryRun(t *testing.T) {
 			}
 		}
 	}
-	// Object put, patch, delete and revert, change revert, apply, key create and revoke, secret put and delete.
-	if audited != 10 {
-		t.Errorf("%d routes take %s, want 10", audited, core.HeaderReason)
+	// Object put, patch, delete and revert, change revert, apply, key create and revoke, secret put and delete;
+	// experiment start, ramp, stop and conclude, variant add, set and remove.
+	if audited != 17 {
+		t.Errorf("%d routes take %s, want 17", audited, core.HeaderReason)
 	}
 	for _, key := range []string{"POST /admin/v1/projects", "POST /v1/ledger/calls", "POST /admin/v1/ledger/import"} {
 		method, path, _ := strings.Cut(key, " ")
