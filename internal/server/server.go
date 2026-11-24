@@ -56,10 +56,11 @@ func Build(cfg config.Config, st core.Store, log *slog.Logger, version string, t
 	return s, nil
 }
 
-// Background starts the work beside the HTTP server (the registry poll and the change webhook delivery) and returns stop,
-// which ends that work, waits for it, waits up to 10 seconds for the requests still in flight
-// (a request that was cut off records its row as it ends), then calls Parts.Ledger.Close
-// (10-second timeout) when the Ledger is set. Call stop after the HTTP server has stopped.
+// Background starts the work beside the HTTP server (the registry poll and the change webhook
+// delivery) and returns stop, which ends that work, waits for it, waits up to 10 seconds for the
+// requests still in flight (a request that was cut off records its row as it ends), then calls
+// Parts.Ledger.Close (10-second timeout) when the Ledger is set. Call stop after the HTTP server
+// has stopped.
 func (s *Server) Background(ctx context.Context) (stop func()) {
 	ctx, cancel := context.WithCancel(ctx)
 	var wg sync.WaitGroup

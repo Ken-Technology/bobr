@@ -71,7 +71,7 @@ type Store struct {
 var _ core.Store = (*Store)(nil)
 
 // Wrap takes the client that sends the webhooks: in wire.go, a client of the webhook's own, so a slow
-// receiver never holds the vendor adapters' connections. Nothing is sent until Run runs.
+// receiver never holds the vendor adapters' connections. Nothing is sent until Run (or Wait) runs.
 func Wrap(st core.Store, box core.SecretBox, client *http.Client, log *slog.Logger) *Store {
 	return &Store{Store: st, box: box, client: client, log: log, poke: make(chan struct{}, 1),
 		backoffBase: time.Second, backoffCap: 5 * time.Minute, warned: map[string]time.Time{}}
