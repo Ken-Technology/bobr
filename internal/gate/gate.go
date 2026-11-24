@@ -1,0 +1,284 @@
+// Copyright 2026 The bobr Authors
+// SPDX-License-Identifier: Apache-2.0
+
+// Package gate decides whether a route vendor may be tried now: a circuit breaker and the route's limits,
+// kept per project, model and vendor, and a circuit per project and vendor, in this process's memory.
+//
+// Two server processes each keep their own state, so a deployment with two copies sets each limit at half.
+package gate
+
+import (
+	"log/slog"
+	"sync"
+	"time"
+
+	"github.com/Ken-Technology/bobr/internal/core"
+)
+
+// Options tunes a gate. A zero field takes its default.
+type Options struct {
+	Threshold      int           // straight counted failures that open a circuit; 0 means 5
+	CoolDown       time.Duration // how long an open circuit refuses before it lets one trial through; 0 means 30 seconds
+	VendorCoolDown time.Duration // how long a billing or auth failure skips every model of its vendor; 0 means 5 minutes
+}
+
+// maxOpen is the longest any circuit stays open, whatever Retry-After said.
+const maxOpen = time.Hour
+
+// slowTimeout is how long a try must have run for its timeout to count, unless the route vendor's
+// timeout_ms is shorter: a shorter try that timed out met the caller's own deadline.
+const slowTimeout = 5 * time.Second
+
+// Gate implements core.Gate.
+type Gate struct {
+	clock core.Clock
+	log   *slog.Logger
+	o     Options
+
+	mu      sync.Mutex
+	states  map[key]*state
+	vendors map[vendorKey]*circuit
+}
+
+var _ core.Gate = (*Gate)(nil)
+
+type key struct{ project, model, vendor string }
+
+type vendorKey struct{ project, vendor string }
+
+// circuit is one circuit breaker.
+type circuit struct {
+	failures  int       // straight counted failures in this generation
+	openUntil time.Time // zero while the circuit is closed
+	trial     bool      // the one trial after a cool-down is in flight
+	gen       int       // bumped each time the circuit opens
+}
+
+// state is what the gate keeps for one project, model and vendor.
+type state struct {
+	circuit
+	inFlight int // allowed tries not yet done
+	rpm, tpm bucket
+}
+
+// bucket is a token bucket that refills perMinute tokens a minute, evenly, up to perMinute.
+type bucket struct {
+	tokens float64
+	at     time.Time // when tokens was last brought up to date
+	set    bool      // false until first use: a new bucket starts full
+}
+
+// New returns a gate that reads the time from clock and logs circuit changes to log.
+func New(clock core.Clock, log *slog.Logger, o Options) *Gate {
+	if o.Threshold <= 0 {
+		o.Threshold = 5
+	}
+	if o.CoolDown <= 0 {
+		o.CoolDown = 30 * time.Second
+	}
+	if o.VendorCoolDown <= 0 {
+		o.VendorCoolDown = 5 * time.Minute
+	}
+	if log == nil {
+		log = slog.New(slog.DiscardHandler)
+	}
+	return &Gate{clock: clock, log: log, o: o, states: map[key]*state{}, vendors: map[vendorKey]*circuit{}}
+}
+
+// Counts reports whether a failure of kind k counts toward opening a circuit:
+// rate_limit, server_error, timeout, empty_output, bad_output, auth, billing and unavailable do.
+// A timeout counts only when its try ran long enough (Requirement 3).
+func Counts(k core.ErrorKind) bool {
+	switch k {
+	case core.ErrRateLimit, core.ErrServer, core.ErrTimeout, core.ErrEmptyOutput, core.ErrBadOutput,
+		core.ErrAuth, core.ErrBilling, core.ErrUnavailable:
+		return true
+	}
+	return false
+}
+
+// Allow checks the vendor circuit, the route circuit, concurrency, rpm and tpm, in that order, and takes a
+// trial slot, a concurrency slot and an rpm token only when every check passes.
+func (g *Gate) Allow(t core.Target) (done func(u core.Usage, err *core.VendorError), refused *core.VendorError) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	now := g.clock.Now()
+	lim := t.Route.Limits
+
+	vk := vendorKey{t.Project, t.Vendor}
+	vc := g.vendors[vk]
+	if vc == nil {
+		vc = &circuit{}
+		g.vendors[vk] = vc
+	}
+	if now.Before(vc.openUntil) {
+		return nil, &core.VendorError{Kind: core.ErrCircuitOpen, RetryAfter: vc.openUntil.Sub(now),
+			Message: "bobr: circuit open for every model of " + t.Vendor}
+	}
+
+	k := key{t.Project, t.Model, t.Vendor}
+	st := g.states[k]
+	if st == nil {
+		st = &state{}
+		g.states[k] = st
+	}
+	isTrial := false
+	if !st.openUntil.IsZero() {
+		switch {
+		case now.Before(st.openUntil):
+			return nil, refusal(core.ErrCircuitOpen, st.openUntil.Sub(now), "circuit open", t)
+		case st.trial:
+			return nil, refusal(core.ErrCircuitOpen, time.Second, "circuit open", t)
+		}
+		isTrial = true
+	}
+	if lim.Concurrency > 0 && st.inFlight >= lim.Concurrency {
+		return nil, refusal(core.ErrLimited, time.Second, "concurrency limit", t)
+	}
+	if lim.RPM > 0 {
+		st.rpm.fill(now, lim.RPM)
+		if st.rpm.tokens < 1 {
+			return nil, refusal(core.ErrLimited, st.rpm.wait(lim.RPM), "rpm limit", t)
+		}
+	}
+	if lim.TPM > 0 {
+		st.tpm.fill(now, lim.TPM)
+		if st.tpm.tokens < 1 {
+			return nil, refusal(core.ErrLimited, st.tpm.wait(lim.TPM), "tpm limit", t)
+		}
+	}
+
+	if isTrial {
+		st.trial = true
+	}
+	st.inFlight++
+	if lim.RPM > 0 {
+		st.rpm.tokens--
+	}
+	a := admitted{t: t, st: st, lim: lim, start: now, gen: st.gen, isTrial: isTrial}
+	var once sync.Once
+	return func(u core.Usage, err *core.VendorError) {
+		once.Do(func() { g.done(a, u, err) })
+	}, nil
+}
+
+// refusal is a refusal of kind k for t, with what refused it in the message.
+func refusal(k core.ErrorKind, after time.Duration, what string, t core.Target) *core.VendorError {
+	return &core.VendorError{Kind: k, RetryAfter: after, Message: "bobr: " + what + " for " + t.Vendor + " on " + t.Model}
+}
+
+// admitted is what Allow hands to its done.
+type admitted struct {
+	t       core.Target
+	st      *state
+	lim     core.Limits // the limits as Allow read them
+	start   time.Time
+	gen     int // the route circuit's generation when Allow let the try through
+	isTrial bool
+}
+
+// done ends one allowed try: it gives back the concurrency slot, charges the tokens, and updates the circuits.
+func (g *Gate) done(a admitted, u core.Usage, err *core.VendorError) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	now := g.clock.Now()
+	t, st := a.t, a.st
+
+	st.inFlight--
+	if a.lim.TPM > 0 {
+		st.tpm.fill(now, a.lim.TPM)
+		st.tpm.tokens -= float64(u.InputTokens + u.CacheReadTokens + u.CacheWriteTokens + u.CacheWriteLongTokens +
+			u.ReasoningTokens + u.OutputTokens)
+	}
+
+	// The account failed: skip every model of the vendor, whatever the generation.
+	if err != nil && (err.Kind == core.ErrBilling || err.Kind == core.ErrAuth) {
+		d := min(max(g.o.VendorCoolDown, err.RetryAfter), maxOpen)
+		vc := g.vendors[vendorKey{t.Project, t.Vendor}]
+		if until := now.Add(d); until.After(vc.openUntil) {
+			vc.openUntil = until
+			g.log.Warn("vendor circuit open", "project", t.Project, "vendor", t.Vendor, "kind", string(err.Kind),
+				"cool_down", d.String())
+		}
+	}
+
+	if a.gen != st.gen {
+		return // the circuit opened while this try ran
+	}
+	switch {
+	case err == nil:
+		st.failures = 0
+		if !st.openUntil.IsZero() {
+			st.openUntil = time.Time{}
+			g.log.Info("circuit closed", "project", t.Project, "model", t.Model, "vendor", t.Vendor)
+		}
+		st.trial = false
+	case g.counts(err, now.Sub(a.start), t.Route.TimeoutMS):
+		d := g.o.CoolDown
+		trip := err.Kind == core.ErrRateLimit && err.RetryAfter > 0
+		if trip {
+			d = err.RetryAfter
+		}
+		if !a.isTrial && !trip {
+			st.failures++
+			if st.failures < g.o.Threshold {
+				return
+			}
+		}
+		d = st.open(now, d)
+		g.log.Warn("circuit open", "project", t.Project, "model", t.Model, "vendor", t.Vendor, "kind", string(err.Kind),
+			"cool_down", d.String())
+	default:
+		st.trial = false // a neutral end: the next try is the trial
+	}
+}
+
+// counts reports whether err counts toward opening a circuit, for a try that ran for ran on a route
+// vendor whose timeout_ms is timeoutMS.
+func (g *Gate) counts(err *core.VendorError, ran time.Duration, timeoutMS int) bool {
+	if !Counts(err.Kind) {
+		return false
+	}
+	if err.Kind != core.ErrTimeout {
+		return true
+	}
+	need := slowTimeout
+	if route := time.Duration(timeoutMS) * time.Millisecond; route > 0 && route < need {
+		need = route
+	}
+	return ran >= need
+}
+
+// open opens c at now for d, at most maxOpen, starts a new generation, and returns the time it opened for.
+func (c *circuit) open(now time.Time, d time.Duration) time.Duration {
+	d = min(d, maxOpen)
+	c.openUntil = now.Add(d)
+	c.gen++
+	c.failures = 0
+	c.trial = false
+	return d
+}
+
+// fill brings b up to date at now for a limit of perMinute: a new bucket starts full,
+// and a changed limit keeps the tokens the bucket holds, at most the new size.
+func (b *bucket) fill(now time.Time, perMinute int) {
+	full := float64(perMinute)
+	if !b.set {
+		b.tokens, b.at, b.set = full, now, true
+		return
+	}
+	if now.After(b.at) {
+		b.tokens = min(full, b.tokens+now.Sub(b.at).Seconds()*full/60)
+		b.at = now
+	}
+	b.tokens = min(b.tokens, full) // a lowered limit
+}
+
+// wait is how long until b holds one token at perMinute.
+func (b *bucket) wait(perMinute int) time.Duration {
+	if b.tokens >= 1 {
+		return 0
+	}
+	// Multiply before dividing, so one token at 1 a minute is exactly 60 s and Retry-After reads 60, not 61.
+	return time.Duration((1 - b.tokens) * 60 * float64(time.Second) / float64(perMinute))
+}
