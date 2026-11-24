@@ -71,6 +71,8 @@ func TestRefProblems(t *testing.T) {
 		}
 		objs[key(c.kind, c.obj)] = json.RawMessage(c.spec)
 		got := store.RefProblems(objs)
+		// catalog: a missing model name is a problem to family <name> too, with the same text; this test reads the model one.
+		got = slices.DeleteFunc(got, func(p store.RefProblem) bool { return p.To.Kind == core.KindFamily })
 		switch {
 		case c.want == "" && len(got) != 0:
 			t.Errorf("%s: got %+v, want no problem", c.name, got)
@@ -89,6 +91,7 @@ func TestRefProblems(t *testing.T) {
 	for _, p := range store.RefProblems(objs) {
 		texts = append(texts, p.Text)
 	}
+	texts = slices.Compact(texts) // catalog: each text is a problem to model small-1 and to family small-1
 	want := []string{
 		"group support names model small-1, which does not exist",
 		"operation support.reply names model small-1, which does not exist",
@@ -259,8 +262,10 @@ func TestModelNameKinds(t *testing.T) {
 	delete(objs, key(alias, "swift"))
 	got := store.RefProblems(objs)
 	const text = "settings project names model swift, which does not exist"
-	if len(got) != 2 || got[0].Text != text || got[1].Text != text || got[0].To != key(core.KindModel, "swift") || got[1].To != key(alias, "swift") {
-		t.Errorf("without test-alias swift: got %+v, want %q to model swift and to test-alias swift", got, text)
+	// catalog: and to family swift, first by its key.
+	if len(got) != 3 || got[0].Text != text || got[1].Text != text || got[2].Text != text || got[0].To != key(core.KindFamily, "swift") ||
+		got[1].To != key(core.KindModel, "swift") || got[2].To != key(alias, "swift") {
+		t.Errorf("without test-alias swift: got %+v, want %q to family swift, model swift and test-alias swift", got, text)
 	}
 
 	// Through the store: the store takes the kind only while it is in core.AllKinds.
