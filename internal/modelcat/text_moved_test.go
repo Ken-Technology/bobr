@@ -5,14 +5,16 @@ package modelcat
 
 import (
 	"encoding/json"
+	"math"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/Ken-Technology/bobr/internal/core"
+	"github.com/Ken-Technology/bobr/internal/pricing"
 )
 
-func ptr[T any](v T) *T { return &v }
+func deltaPtr(v float64) *float64 { return &v }
 
 // exampleMove is the move of the family.moved example.
 func exampleMove() core.MoveMessage {
@@ -22,7 +24,7 @@ func exampleMove() core.MoveMessage {
 		ServedBy: []core.VendorSince{{Vendor: "fake-a", Since: time.Date(2026, 11, 23, 14, 5, 0, 0, time.UTC)}},
 		NotYet:   []string{"fake-b"},
 		Prices:   []core.PriceLine{{Vendor: "fake-a", Old: core.Price{Input: 2, Output: 8}, New: core.Price{Input: 3, Output: 12}}},
-		Predicted: core.Estimate{From: "swift-2", To: "swift-3", DeltaMonthlyUSD: ptr(0.0192), DeltaPercent: ptr(50.0),
+		Predicted: core.Estimate{From: "swift-2", To: "swift-3", DeltaMonthlyUSD: deltaPtr(0.0192), DeltaPercent: deltaPtr(50.0),
 			OldMonthlyUSD: 0.0384, NewMonthlyUSD: 0.0576, Calls: 20, Days: 1, Operations: 1,
 			Basis: "20 calls over 1 day on 1 operation"},
 		Moved:  []string{"support.reply"},
@@ -65,7 +67,7 @@ func TestMovedTextExample(t *testing.T) {
 }
 
 // line returns line i (from 0) of text.
-func line(text string, i int) string {
+func movedLine(text string, i int) string {
 	lines := strings.Split(text, "\n")
 	if i >= len(lines) {
 		return ""
@@ -77,39 +79,59 @@ func TestMovedTextVariants(t *testing.T) {
 	m := exampleMove()
 	m.Prices = append(m.Prices, core.PriceLine{Vendor: "fake-c", Old: core.Price{Input: 2.4, Output: 0.15}, New: core.Price{Input: 2.4, Output: 0.15}, Unknown: true},
 		core.PriceLine{Vendor: "fake-d", Old: core.Price{Input: 1, Output: 2, CacheRead: 0.1, Reasoning: 3},
-			New: core.Price{Input: 1, Output: 2, CacheRead: 0.2, CacheWrite: 1.25, CacheWriteLong: 2}})
+			New: core.Price{Input: 1, Output: 2, CacheRead: 0.2, CacheWrite: 1.25, CacheWriteLong: 2}},
+		core.PriceLine{Vendor: "fake-e", Old: core.Price{Input: 1, Output: 4}, New: core.Price{Input: 1, Output: 4, Source: "carried"}},
+		core.PriceLine{Vendor: "fake-f", Old: core.Price{Input: 3, Output: 15, CacheWrite: 3.75}, New: core.Price{Input: 3, Output: 15, CacheWriteLong: 6}})
 	got := movedText(t, m)
-	if want := "Price per million tokens on fake-c: new price unknown, carried from swift-2 (input $2.4, output $0.15)."; line(got, 3) != want {
-		t.Errorf("unknown price line %q, want %q", line(got, 3), want)
+	if want := "Price per million tokens on fake-c: new price unknown, carried from swift-2 (input $2.4, output $0.15)."; movedLine(got, 3) != want {
+		t.Errorf("unknown price line %q, want %q", movedLine(got, 3), want)
 	}
-	if want := "Price per million tokens on fake-d: input $1 -> $1, output $2 -> $2, cache read $0.1 -> $0.2, cache write $0 -> $1.25, long cache write $0 -> $2, reasoning $3 -> $0."; line(got, 4) != want {
-		t.Errorf("price line with cache classes %q, want %q", line(got, 4), want)
+	// A class at 0 shows the rate it bills at: cache classes at input, a long cache write at the cache write rate,
+	// reasoning at output.
+	if want := "Price per million tokens on fake-d: input $1 -> $1, output $2 -> $2, cache read $0.1 -> $0.2, cache write $1 -> $1.25, long cache write $1 -> $2, reasoning $3 -> $2."; movedLine(got, 4) != want {
+		t.Errorf("price line with cache classes %q, want %q", movedLine(got, 4), want)
+	}
+	// A new price carried from the old model is not known either.
+	if want := "Price per million tokens on fake-e: new price unknown, carried from swift-2 (input $1, output $4)."; movedLine(got, 5) != want {
+		t.Errorf("carried price line %q, want %q", movedLine(got, 5), want)
+	}
+	if want := "Price per million tokens on fake-f: input $3 -> $3, output $15 -> $15, cache write $3.75 -> $3, long cache write $3.75 -> $6."; movedLine(got, 6) != want {
+		t.Errorf("price line with a long cache write %q, want %q", movedLine(got, 6), want)
 	}
 
 	m = exampleMove()
 	m.NotYet = []string{"fake-b", "fake-c", "fake-d"}
 	m.ServedBy = append(m.ServedBy, core.VendorSince{Vendor: "fake-e", Since: time.Date(2026, 11, 24, 8, 0, 0, 0, time.FixedZone("x", 3600))})
-	if want := "Served by fake-a since 2026-11-23 14:05 UTC, fake-e since 2026-11-24 07:00 UTC. fake-b, fake-c and fake-d do not serve it yet; each joins the route when it does."; line(movedText(t, m), 1) != want {
-		t.Errorf("served line %q, want %q", line(movedText(t, m), 1), want)
+	if want := "Served by fake-a since 2026-11-23 14:05 UTC, fake-e since 2026-11-24 07:00 UTC. fake-b, fake-c and fake-d do not serve it yet; each joins the route when it does."; movedLine(movedText(t, m), 1) != want {
+		t.Errorf("served line %q, want %q", movedLine(movedText(t, m), 1), want)
 	}
 	m.NotYet = []string{"fake-b", "fake-c"}
-	if want := "fake-b and fake-c do not serve it yet; each joins the route when it does."; !strings.HasSuffix(line(movedText(t, m), 1), want) {
-		t.Errorf("served line %q, want it to end %q", line(movedText(t, m), 1), want)
+	if want := "fake-b and fake-c do not serve it yet; each joins the route when it does."; !strings.HasSuffix(movedLine(movedText(t, m), 1), want) {
+		t.Errorf("served line %q, want it to end %q", movedLine(movedText(t, m), 1), want)
 	}
 	m.NotYet = nil
-	if want := "Served by fake-a since 2026-11-23 14:05 UTC, fake-e since 2026-11-24 07:00 UTC."; line(movedText(t, m), 1) != want {
-		t.Errorf("served line %q, want %q", line(movedText(t, m), 1), want)
+	if want := "Served by fake-a since 2026-11-23 14:05 UTC, fake-e since 2026-11-24 07:00 UTC."; movedLine(movedText(t, m), 1) != want {
+		t.Errorf("served line %q, want %q", movedLine(movedText(t, m), 1), want)
+	}
+	// A move to a model no route vendor serves yet.
+	m.ServedBy, m.NotYet = nil, []string{"fake-b"}
+	if want := "No route vendor serves it yet. fake-b does not serve it yet; it joins the route when it does."; movedLine(movedText(t, m), 1) != want {
+		t.Errorf("served line %q, want %q", movedLine(movedText(t, m), 1), want)
+	}
+	m.NotYet = nil
+	if want := "No route vendor serves it yet."; movedLine(movedText(t, m), 1) != want {
+		t.Errorf("served line %q, want %q", movedLine(movedText(t, m), 1), want)
 	}
 
 	m = exampleMove()
 	m.Predicted = core.Estimate{From: "swift-2", To: "swift-3", Unknown: "monthly change unknown: no calls in 30 days"}
-	if want := "Monthly change unknown: no calls in 30 days."; line(movedText(t, m), 3) != want {
-		t.Errorf("unknown estimate %q, want %q", line(movedText(t, m), 3), want)
+	if want := "Monthly change unknown: no calls in 30 days."; movedLine(movedText(t, m), 3) != want {
+		t.Errorf("unknown estimate %q, want %q", movedLine(movedText(t, m), 3), want)
 	}
 	m.Predicted = exampleMove().Predicted
 	m.Predicted.Notes = []string{"fake-b does not serve swift-3; its calls are priced at fake-a's price"}
-	if want := "Note: fake-b does not serve swift-3; its calls are priced at fake-a's price."; line(movedText(t, m), 4) != want {
-		t.Errorf("note line %q, want %q", line(movedText(t, m), 4), want)
+	if want := "Note: fake-b does not serve swift-3; its calls are priced at fake-a's price."; movedLine(movedText(t, m), 4) != want {
+		t.Errorf("note line %q, want %q", movedLine(movedText(t, m), 4), want)
 	}
 
 	m = exampleMove()
@@ -132,14 +154,40 @@ func TestMovedTextVariants(t *testing.T) {
 
 	m = exampleMove()
 	m.Released = ""
-	if want := "swift moved from swift-2 to swift-3 (acme/swift-3)."; line(movedText(t, m), 0) != want {
-		t.Errorf("no release date %q, want %q", line(movedText(t, m), 0), want)
+	if want := "swift moved from swift-2 to swift-3 (acme/swift-3)."; movedLine(movedText(t, m), 0) != want {
+		t.Errorf("no release date %q, want %q", movedLine(movedText(t, m), 0), want)
 	}
 
 	for _, data := range []string{`not json`, `[1, 2]`, `{}`, ``} {
 		n := core.Notice{Type: "family.moved", Subject: "family:swift", Data: json.RawMessage(data)}
 		if got := texts["family.moved"](n); got != "family.moved: family:swift" {
 			t.Errorf("data %q: text %q, want the plain text", data, got)
+		}
+	}
+}
+
+// TestBilledRatesMatchPricer checks that the rates a price line shows are the rates pricing.Pricer bills: a million
+// tokens of one class cost its rate.
+func TestBilledRatesMatchPricer(t *testing.T) {
+	for _, p := range []core.Price{
+		{Input: 3, Output: 15},
+		{Input: 3, Output: 15, CacheWrite: 3.75},
+		{Input: 1, Output: 2, CacheRead: 0.1, CacheWrite: 1.25, CacheWriteLong: 2, Reasoning: 3},
+	} {
+		rates := billedRates(p)
+		for _, c := range []struct {
+			name  string
+			usage core.Usage
+			rate  float64
+		}{
+			{"cache read", core.Usage{CacheReadTokens: 1e6}, rates.CacheRead},
+			{"cache write", core.Usage{CacheWriteTokens: 1e6}, rates.CacheWrite},
+			{"long cache write", core.Usage{CacheWriteLongTokens: 1e6}, rates.CacheWriteLong},
+			{"reasoning", core.Usage{ReasoningTokens: 1e6}, rates.Reasoning},
+		} {
+			if usd, _ := (pricing.Pricer{}).Cost(core.ModelSpec{Price: p}, core.RouteVendor{}, c.usage); math.Abs(usd-c.rate) > 1e-9 {
+				t.Errorf("price %+v: %s shows %v, pricer bills %v", p, c.name, c.rate, usd)
+			}
 		}
 	}
 }

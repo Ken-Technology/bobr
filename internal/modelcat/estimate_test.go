@@ -65,7 +65,7 @@ func replySum(vendor string, calls int64, first time.Time) core.UsageSum {
 		Calls: calls, InputTokens: 12 * calls, OutputTokens: 5 * calls, First: first}
 }
 
-func estimate(t *testing.T, s *Service, q core.EstimateQuery) core.Estimate {
+func runEstimate(t *testing.T, s *Service, q core.EstimateQuery) core.Estimate {
 	t.Helper()
 	if q.Project == "" {
 		q.Project = "demo"
@@ -77,18 +77,18 @@ func estimate(t *testing.T, s *Service, q core.EstimateQuery) core.Estimate {
 	return e
 }
 
-func near(a, b float64) bool { return math.Abs(a-b) < 1e-9 }
+func nearEstimate(a, b float64) bool { return math.Abs(a-b) < 1e-9 }
 
 func TestEstimateMove(t *testing.T) {
 	s, st := newEstimateService(t, replySum("fake-a", 20, now.Add(-3*time.Hour)))
 	if _, ok := s.Estimator.(estimator); !ok {
 		t.Fatalf("Estimator is %T, want estimator", s.Estimator)
 	}
-	e := estimate(t, s, core.EstimateQuery{From: "swift-2", To: "swift-3", Family: "swift"})
-	if e.DeltaMonthlyUSD == nil || !near(*e.DeltaMonthlyUSD, 0.0192) || e.DeltaPercent == nil || !near(*e.DeltaPercent, 50) {
+	e := runEstimate(t, s, core.EstimateQuery{From: "swift-2", To: "swift-3", Family: "swift"})
+	if e.DeltaMonthlyUSD == nil || !nearEstimate(*e.DeltaMonthlyUSD, 0.0192) || e.DeltaPercent == nil || !nearEstimate(*e.DeltaPercent, 50) {
 		t.Fatalf("delta %v, percent %v; want 0.0192 and 50 (%+v)", e.DeltaMonthlyUSD, e.DeltaPercent, e)
 	}
-	if !near(e.OldMonthlyUSD, 0.0384) || !near(e.NewMonthlyUSD, 0.0576) {
+	if !nearEstimate(e.OldMonthlyUSD, 0.0384) || !nearEstimate(e.NewMonthlyUSD, 0.0576) {
 		t.Errorf("old %v, new %v; want 0.0384 and 0.0576", e.OldMonthlyUSD, e.NewMonthlyUSD)
 	}
 	if e.From != "swift-2" || e.To != "swift-3" || e.Calls != 20 || e.Days != 1 || e.Operations != 1 || e.TenantCalls != 0 ||
@@ -103,21 +103,21 @@ func TestEstimateMove(t *testing.T) {
 
 func TestEstimateScalesWindow(t *testing.T) {
 	s, _ := newEstimateService(t, replySum("fake-a", 20, now.Add(-3*24*time.Hour)))
-	e := estimate(t, s, core.EstimateQuery{From: "swift-2", To: "swift-3"})
-	if e.Days != 3 || !near(e.OldMonthlyUSD, 0.0128) || !near(e.NewMonthlyUSD, 0.0192) || !near(*e.DeltaMonthlyUSD, 0.0064) ||
+	e := runEstimate(t, s, core.EstimateQuery{From: "swift-2", To: "swift-3"})
+	if e.Days != 3 || !nearEstimate(e.OldMonthlyUSD, 0.0128) || !nearEstimate(e.NewMonthlyUSD, 0.0192) || !nearEstimate(*e.DeltaMonthlyUSD, 0.0064) ||
 		e.Basis != "20 calls over 3 days on 1 operation" {
 		t.Errorf("3 days: %+v", e)
 	}
 
 	s, _ = newEstimateService(t, replySum("fake-a", 20, now.Add(-40*24*time.Hour)))
-	e = estimate(t, s, core.EstimateQuery{From: "swift-2", To: "swift-3"})
-	if e.Days != 30 || !near(e.OldMonthlyUSD, 0.00128) || !near(*e.DeltaMonthlyUSD, 0.00064) {
+	e = runEstimate(t, s, core.EstimateQuery{From: "swift-2", To: "swift-3"})
+	if e.Days != 30 || !nearEstimate(e.OldMonthlyUSD, 0.00128) || !nearEstimate(*e.DeltaMonthlyUSD, 0.00064) {
 		t.Errorf("40 days: %+v", e)
 	}
 
 	// Part of a day counts as a whole day.
 	s, _ = newEstimateService(t, replySum("fake-a", 20, now.Add(-25*time.Hour)))
-	if e = estimate(t, s, core.EstimateQuery{From: "swift-2", To: "swift-3"}); e.Days != 2 {
+	if e = runEstimate(t, s, core.EstimateQuery{From: "swift-2", To: "swift-3"}); e.Days != 2 {
 		t.Errorf("25 hours: days %d, want 2", e.Days)
 	}
 }
@@ -126,8 +126,8 @@ func TestEstimateTenantLeftOut(t *testing.T) {
 	tenant := replySum("fake-a", 7, now.Add(-5*24*time.Hour))
 	tenant.Payer = core.PayerTenant
 	s, _ := newEstimateService(t, replySum("fake-a", 20, now.Add(-3*time.Hour)), tenant)
-	e := estimate(t, s, core.EstimateQuery{From: "swift-2", To: "swift-3"})
-	if !near(*e.DeltaMonthlyUSD, 0.0192) || !near(*e.DeltaPercent, 50) || e.Calls != 20 || e.Days != 1 || e.TenantCalls != 7 ||
+	e := runEstimate(t, s, core.EstimateQuery{From: "swift-2", To: "swift-3"})
+	if !nearEstimate(*e.DeltaMonthlyUSD, 0.0192) || !nearEstimate(*e.DeltaPercent, 50) || e.Calls != 20 || e.Days != 1 || e.TenantCalls != 7 ||
 		e.Basis != "20 calls over 1 day on 1 operation; 7 tenant-paid calls left out" {
 		t.Errorf("estimate %+v", e)
 	}
@@ -135,7 +135,7 @@ func TestEstimateTenantLeftOut(t *testing.T) {
 	one := tenant
 	one.Calls = 1
 	s, _ = newEstimateService(t, replySum("fake-a", 1, now.Add(-3*time.Hour)), one)
-	if e = estimate(t, s, core.EstimateQuery{From: "swift-2", To: "swift-3"}); e.Basis != "1 call over 1 day on 1 operation; 1 tenant-paid call left out" {
+	if e = runEstimate(t, s, core.EstimateQuery{From: "swift-2", To: "swift-3"}); e.Basis != "1 call over 1 day on 1 operation; 1 tenant-paid call left out" {
 		t.Errorf("basis %q", e.Basis)
 	}
 }
@@ -149,9 +149,9 @@ func TestEstimateOtherVendor(t *testing.T) {
 	from.Route = []core.Tier{{Vendors: []core.RouteVendor{{Vendor: "fake-a"}, {Vendor: "fake-b", Price: &core.Price{Input: 1, Output: 4}}}}}
 	st.models["swift-2"] = from
 
-	e := estimate(t, s, core.EstimateQuery{From: "swift-2", To: "swift-3"})
+	e := runEstimate(t, s, core.EstimateQuery{From: "swift-2", To: "swift-3"})
 	// fake-a: 0.00128 -> 0.00192 a day; fake-b: 120 in and 50 out, 0.00032 at its own price -> 0.00096 at fake-a's new one.
-	if !near(e.OldMonthlyUSD, 30*(0.00128+0.00032)) || !near(e.NewMonthlyUSD, 30*(0.00192+0.00096)) {
+	if !nearEstimate(e.OldMonthlyUSD, 30*(0.00128+0.00032)) || !nearEstimate(e.NewMonthlyUSD, 30*(0.00192+0.00096)) {
 		t.Errorf("old %v, new %v", e.OldMonthlyUSD, e.NewMonthlyUSD)
 	}
 	if e.Calls != 30 || e.Operations != 2 || e.Basis != "30 calls over 1 day on 2 operations" {
@@ -165,16 +165,16 @@ func TestEstimateOtherVendor(t *testing.T) {
 
 func TestEstimateNoCalls(t *testing.T) {
 	s, _ := newEstimateService(t)
-	e := estimate(t, s, core.EstimateQuery{From: "swift-2", To: "swift-3"})
+	e := runEstimate(t, s, core.EstimateQuery{From: "swift-2", To: "swift-3"})
 	if e.Unknown != "monthly change unknown: no calls in 30 days" || e.DeltaMonthlyUSD != nil || e.DeltaPercent != nil ||
-		e.Calls != 0 || e.From != "swift-2" || e.To != "swift-3" {
+		e.Calls != 0 || e.Days != 30 || e.From != "swift-2" || e.To != "swift-3" {
 		t.Errorf("estimate %+v", e)
 	}
 
 	tenant := replySum("fake-a", 7, now.Add(-3*time.Hour))
 	tenant.Payer = core.PayerTenant
 	s, _ = newEstimateService(t, tenant)
-	e = estimate(t, s, core.EstimateQuery{From: "swift-2", To: "swift-3"})
+	e = runEstimate(t, s, core.EstimateQuery{From: "swift-2", To: "swift-3"})
 	if e.Unknown != "monthly change unknown: no calls in 30 days" || e.DeltaMonthlyUSD != nil || e.TenantCalls != 7 {
 		t.Errorf("only tenant calls: %+v", e)
 	}
@@ -183,16 +183,16 @@ func TestEstimateNoCalls(t *testing.T) {
 func TestEstimateSpecsOverride(t *testing.T) {
 	s, _ := newEstimateService(t, replySum("fake-a", 20, now.Add(-3*time.Hour)))
 	to := core.ModelSpec{Types: []core.OperationType{core.TypeChat}, Price: core.Price{Input: 4, Output: 12}, Route: routeOf("fake-a")}
-	e := estimate(t, s, core.EstimateQuery{From: "swift-2", To: "swift-3", ToSpec: &to})
+	e := runEstimate(t, s, core.EstimateQuery{From: "swift-2", To: "swift-3", ToSpec: &to})
 	// 240 input and 100 output tokens a day: 0.00216 a day at input 4.
-	if !near(e.NewMonthlyUSD, 0.0648) || !near(*e.DeltaMonthlyUSD, 0.0264) {
+	if !nearEstimate(e.NewMonthlyUSD, 0.0648) || !nearEstimate(*e.DeltaMonthlyUSD, 0.0264) {
 		t.Errorf("estimate %+v", e)
 	}
 
 	// A spec stands in for a model the snapshot does not have.
 	from := core.ModelSpec{Types: []core.OperationType{core.TypeChat}, Price: core.Price{Input: 2, Output: 8}, Route: routeOf("fake-a")}
-	e = estimate(t, s, core.EstimateQuery{From: "swift-1", To: "swift-4", FromSpec: &from, ToSpec: &to})
-	if e.From != "swift-1" || e.To != "swift-4" || !near(*e.DeltaMonthlyUSD, 0.0264) {
+	e = runEstimate(t, s, core.EstimateQuery{From: "swift-1", To: "swift-4", FromSpec: &from, ToSpec: &to})
+	if e.From != "swift-1" || e.To != "swift-4" || !nearEstimate(*e.DeltaMonthlyUSD, 0.0264) {
 		t.Errorf("both specs: %+v", e)
 	}
 }
@@ -206,8 +206,8 @@ func TestEstimateModelProblems(t *testing.T) {
 			t.Errorf("Estimate(%s -> %s) = %v, want model nope does not exist", q.From, q.To, err)
 		}
 	}
-	e := estimate(t, s, core.EstimateQuery{From: "swift-2", To: "swift-9"})
-	if e.Unknown != "monthly change unknown: swift-9 has no route" || e.DeltaMonthlyUSD != nil {
+	e := runEstimate(t, s, core.EstimateQuery{From: "swift-2", To: "swift-9"})
+	if e.Unknown != "monthly change unknown: swift-9 has no route" || e.DeltaMonthlyUSD != nil || e.Days != 30 {
 		t.Errorf("no route: %+v", e)
 	}
 }

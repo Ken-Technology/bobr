@@ -98,6 +98,9 @@ func renderMoved(n core.Notice) string {
 		served[i] = v.Vendor + " since " + v.Since.UTC().Format("2006-01-02 15:04 UTC")
 	}
 	line := "Served by " + strings.Join(served, ", ") + "."
+	if len(served) == 0 {
+		line = "No route vendor serves it yet."
+	}
 	switch len(m.NotYet) {
 	case 0:
 	case 1:
@@ -115,17 +118,19 @@ func renderMoved(n core.Notice) string {
 		}
 		line := fmt.Sprintf("Price per million tokens on %s: input %s -> %s, output %s -> %s", p.Vendor,
 			formatPrice(p.Old.Input), formatPrice(p.New.Input), formatPrice(p.Old.Output), formatPrice(p.New.Output))
+		oldRate, newRate := billedRates(p.Old), billedRates(p.New)
 		for _, c := range []struct {
-			name     string
-			old, new float64
+			name             string
+			set              bool // either side sets the class
+			oldRate, newRate float64
 		}{
-			{"cache read", p.Old.CacheRead, p.New.CacheRead},
-			{"cache write", p.Old.CacheWrite, p.New.CacheWrite},
-			{"long cache write", p.Old.CacheWriteLong, p.New.CacheWriteLong},
-			{"reasoning", p.Old.Reasoning, p.New.Reasoning},
+			{"cache read", p.Old.CacheRead > 0 || p.New.CacheRead > 0, oldRate.CacheRead, newRate.CacheRead},
+			{"cache write", p.Old.CacheWrite > 0 || p.New.CacheWrite > 0, oldRate.CacheWrite, newRate.CacheWrite},
+			{"long cache write", p.Old.CacheWriteLong > 0 || p.New.CacheWriteLong > 0, oldRate.CacheWriteLong, newRate.CacheWriteLong},
+			{"reasoning", p.Old.Reasoning > 0 || p.New.Reasoning > 0, oldRate.Reasoning, newRate.Reasoning},
 		} {
-			if c.old > 0 || c.new > 0 {
-				line += fmt.Sprintf(", %s %s -> %s", c.name, formatPrice(c.old), formatPrice(c.new))
+			if c.set {
+				line += fmt.Sprintf(", %s %s -> %s", c.name, formatPrice(c.oldRate), formatPrice(c.newRate))
 			}
 		}
 		lines = append(lines, line+".")
@@ -165,6 +170,25 @@ func renderMoved(n core.Notice) string {
 
 	add(`Undo: bobr family revert %s --reason "<why>"`, m.Family)
 	return strings.Join(lines, "\n")
+}
+
+// billedRates is p with each cache and reasoning rate at 0 replaced by the rate pricing.Pricer bills that class at:
+// cache reads and writes at input, long cache writes at the cache write rate (input when that is 0 too), and
+// reasoning at output.
+func billedRates(p core.Price) core.Price {
+	if p.CacheRead == 0 {
+		p.CacheRead = p.Input
+	}
+	if p.CacheWrite == 0 {
+		p.CacheWrite = p.Input
+	}
+	if p.CacheWriteLong == 0 {
+		p.CacheWriteLong = p.CacheWrite
+	}
+	if p.Reasoning == 0 {
+		p.Reasoning = p.Output
+	}
+	return p
 }
 
 // andList is "a and b", or "a, b and c".

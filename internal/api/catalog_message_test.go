@@ -62,8 +62,8 @@ func insertNoticeRow(ctx context.Context, pg *store.PG, n core.Notice) (core.Not
 	return n, err
 }
 
-// catalogServer starts bobr with the catalog service wired, as the server will once wire.go builds it.
-func catalogServer(t *testing.T) *servertest.Server {
+// messageServer starts bobr with the catalog service wired, as the server will once wire.go builds it.
+func messageServer(t *testing.T) *servertest.Server {
 	t.Helper()
 	var srv *servertest.Server
 	srv = servertest.Start(t, func(p *api.Parts) {
@@ -81,7 +81,7 @@ func swiftModel(input, output float64) string {
 }
 
 func TestCatalogEstimateRoute(t *testing.T) {
-	srv := catalogServer(t)
+	srv := messageServer(t)
 	srv.RegisterSlice(t, fakevendor.Start(t), nil)
 	srv.MustCLI(t, "set", "model", "swift-2", "--spec", swiftModel(2, 8), "--reason", "r")
 	srv.MustCLI(t, "set", "model", "swift-3", "--spec", swiftModel(3, 12), "--reason", "r")
@@ -151,7 +151,7 @@ type noticePage struct {
 }
 
 func TestNoticeRoutes(t *testing.T) {
-	srv := catalogServer(t)
+	srv := messageServer(t)
 	ctx := context.Background()
 	now := time.Now().UTC().Truncate(time.Second)
 	price, err := srv.Parts.Catalog.Notify(ctx, core.Notice{Project: "demo", Type: "price.changed", Subject: "model:swift-2",

@@ -35,6 +35,7 @@ func (e estimator) Estimate(ctx context.Context, q core.EstimateQuery) (core.Est
 	}
 	first, ok := firstVendor(to)
 	if !ok {
+		out.Days = estimateWindow
 		out.Unknown = fmt.Sprintf("monthly change unknown: %s has no route", q.To)
 		return out, nil
 	}
@@ -99,10 +100,10 @@ func (e estimator) Estimate(ctx context.Context, q core.EstimateQuery) (core.Est
 		percent := round9((newUSD - oldUSD) / oldUSD * 100)
 		out.DeltaPercent = &percent
 	}
-	out.Basis = fmt.Sprintf("%s over %s on %s", count(out.Calls, "call"), count(int64(out.Days), "day"),
-		count(int64(out.Operations), "operation"))
+	out.Basis = fmt.Sprintf("%s over %s on %s", pluralCount(out.Calls, "call"), pluralCount(int64(out.Days), "day"),
+		pluralCount(int64(out.Operations), "operation"))
 	if out.TenantCalls > 0 {
-		out.Basis += fmt.Sprintf("; %s left out", count(out.TenantCalls, "tenant-paid call"))
+		out.Basis += fmt.Sprintf("; %s left out", pluralCount(out.TenantCalls, "tenant-paid call"))
 	}
 	return out, nil
 }
@@ -154,8 +155,8 @@ func firstVendor(m core.ModelSpec) (core.RouteVendor, bool) {
 	return core.RouteVendor{}, false
 }
 
-// count is "1 call" or "20 calls".
-func count(n int64, noun string) string {
+// pluralCount is "1 call" or "20 calls".
+func pluralCount(n int64, noun string) string {
 	if n == 1 {
 		return "1 " + noun
 	}
