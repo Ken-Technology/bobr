@@ -22,22 +22,28 @@ func (a *API) healthz(w http.ResponseWriter, r *http.Request) {
 	}{true, a.p.SignIn})
 }
 
-// status reports whether the caller's project is served, and its registry position.
+// status reports whether the caller's project is served, its registry position, and the stored objects its
+// snapshot leaves out because they do not decode.
 func (a *API) status(w http.ResponseWriter, r *http.Request) {
 	p := principal(r)
+	skipped := []string{}
 	last, err := a.p.Store.LastChangeID(r.Context(), p.Project)
 	if err == nil {
-		_, err = a.p.Registry.Snapshot(p.Project)
+		var snap *core.Snapshot
+		if snap, err = a.p.Registry.Snapshot(p.Project); err == nil && len(snap.Skipped) > 0 {
+			skipped = snap.Skipped
+		}
 	}
 	if err != nil {
 		a.p.Log.Warn("status: not ready", "project", p.Project, "err", err)
 	}
 	writeJSON(w, http.StatusOK, struct {
-		Ready        bool   `json:"ready"`
-		Version      string `json:"version"`
-		Project      string `json:"project"`
-		LastChangeID int64  `json:"last_change_id"`
-	}{err == nil, a.p.Version, p.Project, last})
+		Ready          bool     `json:"ready"`
+		Version        string   `json:"version"`
+		Project        string   `json:"project"`
+		LastChangeID   int64    `json:"last_change_id"`
+		SkippedObjects []string `json:"skipped_objects"`
+	}{err == nil, a.p.Version, p.Project, last, skipped})
 }
 
 // createProject creates a project and its first admin key, under the bootstrap rule.

@@ -57,6 +57,10 @@ func (a *API) Routes() []Route {
 
 		{"PUT /admin/v1/secrets/{name}", core.RoleAdmin, FormatAdmin, a.putSecret},
 
+		{"GET /admin/v1/secrets", core.RoleAdmin, FormatAdmin, a.listSecrets},
+
+		{"DELETE /admin/v1/secrets/{name}", core.RoleAdmin, FormatAdmin, a.deleteSecret},
+
 		{"GET /admin/v1/calls", core.RoleRead, FormatAdmin, a.listCalls},
 
 		{"GET /admin/v1/calls/{id}", core.RoleRead, FormatAdmin, a.getCall},

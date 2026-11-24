@@ -123,6 +123,10 @@ export interface paths {
          *     Below `admin`, a write that sends no expected version is pinned to the
          *     version the role check read, so a write that lands in between answers
          *     `conflict`.
+         *     A write whose result names an object that does not exist answers 400
+         *     `invalid`; deleting an object that something still uses answers 409
+         *     `conflict` and names the users. Problems already in the registry do
+         *     not block a write.
          */
         put: operations["putObject"];
         post?: never;
@@ -136,6 +140,10 @@ export interface paths {
          *     Below `admin`, a write that sends no expected version is pinned to the
          *     version the role check read, so a write that lands in between answers
          *     `conflict`.
+         *     A write whose result names an object that does not exist answers 400
+         *     `invalid`; deleting an object that something still uses answers 409
+         *     `conflict` and names the users. Problems already in the registry do
+         *     not block a write.
          */
         delete: operations["deleteObject"];
         options?: never;
@@ -154,6 +162,10 @@ export interface paths {
          *     version 0 with the spec `{}`, so the patch applies to `{}` and creates
          *     it, with `expected_version` 0. With `dry_run=true`, nothing is written and the answer
          *     holds the object and change as they would be, with change `id` 0.
+         *     A write whose result names an object that does not exist answers 400
+         *     `invalid`; deleting an object that something still uses answers 409
+         *     `conflict` and names the users. Problems already in the registry do
+         *     not block a write.
          */
         patch: operations["patchObject"];
         trace?: never;
@@ -182,6 +194,10 @@ export interface paths {
          *     Below `admin`, a write that sends no expected version is pinned to the
          *     version the role check read, so a write that lands in between answers
          *     `conflict`.
+         *     A write whose result names an object that does not exist answers 400
+         *     `invalid`; deleting an object that something still uses answers 409
+         *     `conflict` and names the users. Problems already in the registry do
+         *     not block a write.
          */
         post: operations["revertObject"];
         delete?: never;
@@ -233,6 +249,10 @@ export interface paths {
          *     Below `admin`, a write that sends no expected version is pinned to the
          *     version the role check read, so a write that lands in between answers
          *     `conflict`.
+         *     A write whose result names an object that does not exist answers 400
+         *     `invalid`; deleting an object that something still uses answers 409
+         *     `conflict` and names the users. Problems already in the registry do
+         *     not block a write.
          */
         post: operations["revertChange"];
         delete?: never;
@@ -285,12 +305,18 @@ export interface paths {
          *     Needs `admin` when one of its changes is a vendor or settings write,
          *     or changes `sensitive` or a capture setting. A file that leaves a name
          *     pointing nowhere (an operation's group, a route's vendor, a model named
-         *     in settings, a vendor order naming a vendor outside its model's route)
-         *     is refused whole with `invalid`, dry run or not, and the message names
-         *     each one. Every write runs in one transaction: when one fails, nothing
-         *     is written, and an object that changed while apply ran answers
-         *     `conflict`. With `dry_run=true`, nothing is written and the answer
-         *     lists the changes it would make, with `id` 0.
+         *     in settings, a vendor order naming a vendor outside its model's route,
+         *     a prompt binding while bobr has no prompt store) is refused whole with
+         *     `invalid`, dry run or not, and the message names each one; a prune
+         *     that deletes an object something still uses answers `conflict`. Every
+         *     write runs in one transaction: when one fails, nothing is written, and
+         *     an object that changed while apply ran answers `conflict`. With
+         *     `dry_run=true`, nothing is written and the answer lists the changes it
+         *     would make, with `id` 0.
+         *     A write whose result names an object that does not exist answers 400
+         *     `invalid`; deleting an object that something still uses answers 409
+         *     `conflict` and names the users. Problems already in the registry do
+         *     not block a write.
          */
         post: operations["applyRegistry"];
         delete?: never;
@@ -350,6 +376,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/v1/secrets": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List the project's secrets
+         * @description Each secret's name and when it was last set, sorted by name. A
+         *     secret's value is never shown.
+         */
+        get: operations["listSecrets"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/v1/secrets/{name}": {
         parameters: {
             query?: never;
@@ -362,9 +409,11 @@ export interface paths {
         };
         get?: never;
         /**
-         * Store a vendor key, encrypted
-         * @description Creates or replaces the secret. A vendor's `key_ref` names it. A secret
-         *     is never readable back through the API. A value with a control
+         * Store a secret, encrypted
+         * @description Creates or replaces the secret: a vendor key, which a vendor's
+         *     `key_ref` names, or the change webhook's signing secret, which the
+         *     settings' `webhook_secret_ref` names. A secret is never readable back
+         *     through the API. A value with a control
          *     character, such as a line break at its end, is 400 `invalid`. Writes a change of kind
          *     `secret` whose `after` holds only the secret's name, and so does
          *     `before` when it replaces one. With `dry_run=true`, the request is
@@ -373,7 +422,17 @@ export interface paths {
          */
         put: operations["putSecret"];
         post?: never;
-        delete?: never;
+        /**
+         * Delete a secret
+         * @description Deletes a secret that nothing uses, and writes a change of kind
+         *     `secret` whose `before` holds only the secret's name and whose `after`
+         *     is null. A secret that a live vendor's `key_ref` or the settings'
+         *     `webhook_secret_ref` names is kept: 409 `conflict`, naming each user.
+         *     With `dry_run=true`, the request is checked the same way, nothing is
+         *     deleted, and the answer holds the change the delete would make, with
+         *     `id` 0.
+         */
+        delete: operations["deleteSecret"];
         options?: never;
         head?: never;
         patch?: never;
@@ -1679,7 +1738,9 @@ export interface components {
                 /**
                  * @description unauthorized (401), forbidden (403), not_found (404), invalid (400, 413),
                  *     conflict (409), no_change (200, with "changed": false), internal (500),
-                 *     unavailable (503 with Retry-After 1: bobr cannot check keys right now).
+                 *     unavailable (503: with Retry-After 1, bobr cannot check keys right
+                 *     now; without it, the call's operation is stored in a form this
+                 *     server cannot read).
                  *     Call routes only: vendor_error (with `kind`; its status follows the
                  *     kind, as `VendorFailed` lists), limited (503: bobr holds too many
                  *     request bodies), canceled (499), loop (508: the call passed through
@@ -1713,6 +1774,15 @@ export interface components {
             project: string;
             /** Format: int64 */
             last_change_id: number;
+            /**
+             * @description Each stored object of the project this server cannot decode, such
+             *     as one a newer version wrote, as `<kind> <name>: <error>`. The
+             *     server serves the project without them, failing closed: a call to
+             *     a skipped operation answers 503 `unavailable`, and while a group,
+             *     override or settings object is skipped every call of the project
+             *     is sensitive, so none is captured. Empty when there is none.
+             */
+            skipped_objects: string[];
         };
         CreateProjectRequest: {
             name: string;
@@ -1782,6 +1852,22 @@ export interface components {
         };
         PutSecretRequest: {
             value: string;
+        };
+        /** @description A secret as listed. Its value is never shown. */
+        SecretInfo: {
+            name: string;
+            /** Format: date-time */
+            updated_at: string;
+        };
+        SecretList: {
+            secrets: components["schemas"]["SecretInfo"][];
+        };
+        /**
+         * @description The change of a secret delete, or on a dry run the change it would
+         *     make, with `id` 0.
+         */
+        SecretDeleteResult: {
+            change: components["schemas"]["Change"];
         };
         CallList: {
             calls: components["schemas"]["CallRow"][];
@@ -2239,9 +2325,11 @@ export interface components {
          *     unknown model), `canceled` (499: the caller went away), `limited`
          *     (503: bobr holds too many request bodies, with `Retry-After: 1`),
          *     `unavailable` (503: bobr cannot check keys right now, with
-         *     `Retry-After: 1`), `loop` (508: the call passed through more than 2
-         *     bobr gateways), `internal` (500), or `vendor_error`, whose status
-         *     follows its `kind` as `VendorFailed` lists.
+         *     `Retry-After: 1`; or, with no `Retry-After`, the operation is stored
+         *     in a form this server cannot read), `loop` (508: the call passed
+         *     through more than 2 bobr gateways), `internal` (500), or
+         *     `vendor_error`, whose status follows its `kind` as `VendorFailed`
+         *     lists.
          */
         CallError: {
             headers: {
@@ -2261,11 +2349,12 @@ export interface components {
          *     or `unavailable` (503: bobr cannot check keys right now), the key
          *     check's two answers, which carry no `X-Bobr-Call-Id`; `invalid` (400;
          *     413 for a body over 32 MiB), `not_found` (404), `limited` (503: bobr
-         *     holds too many request bodies), `canceled` (499), `loop` (508: the call
-         *     passed through more than 2 bobr gateways), `internal` (500); or the
-         *     error kind of the last error from a vendor the call was actually sent
-         *     to (of the last refusal when none was): `bad_request`, `refused` and
-         *     `context_length` (400), `rate_limit` (429), `canceled` (499),
+         *     holds too many request bodies), `unavailable` (503: the operation is
+         *     stored in a form this server cannot read), `canceled` (499), `loop`
+         *     (508: the call passed through more than 2 bobr gateways), `internal`
+         *     (500); or the error kind of the last error from a vendor the call was
+         *     actually sent to (of the last refusal when none was): `bad_request`,
+         *     `refused` and `context_length` (400), `rate_limit` (429), `canceled` (499),
          *     `limited` and `circuit_open` (503), `timeout` and `expired` (504),
          *     `server_error`, `auth`, `billing`, `empty_output`, `bad_output` and
          *     `unavailable` (502). A `budget` kind answers 429 with code
@@ -2663,7 +2752,20 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
-            409: components["responses"]["Conflict"];
+            /**
+             * @description The write conflicts with the stored state, or the object is still in
+             *     use: another live object names it, and the message names each one,
+             *     as `group support is still used by operation support.reply`. Code
+             *     `conflict`.
+             */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
         };
     };
     patchObject: {
@@ -2983,6 +3085,28 @@ export interface operations {
             };
         };
     };
+    listSecrets: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The secrets, without their values. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SecretList"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
     putSecret: {
         parameters: {
             query?: {
@@ -3026,6 +3150,53 @@ export interface operations {
             400: components["responses"]["Invalid"];
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
+        };
+    };
+    deleteSecret: {
+        parameters: {
+            query?: {
+                /** @description Validate and answer what would happen, without writing. */
+                dry_run?: components["parameters"]["DryRun"];
+            };
+            header: {
+                /** @description Why this write is made. Stored on the change. At most 1,000 bytes of valid UTF-8, with no control characters. */
+                "X-Bobr-Reason": components["parameters"]["Reason"];
+                /** @description The issue or person an agent acts for. Stored on the change. At most 1,000 bytes of valid UTF-8, with no control characters. */
+                "X-Bobr-On-Behalf-Of"?: components["parameters"]["OnBehalfOf"];
+            };
+            path: {
+                /** @description 1-128 characters of a-z, 0-9, ".", "_" and "-", starting with a letter or digit. The settings object is named "project". */
+                name: components["parameters"]["ObjectName"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The delete's change, or on a dry run the change it would make. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SecretDeleteResult"];
+                };
+            };
+            400: components["responses"]["Invalid"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            /**
+             * @description The secret is still used, as `secret fake-a is still used by vendor
+             *     fake-a (key_ref)`. Code `conflict`.
+             */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
         };
     };
     listCalls: {
@@ -3225,6 +3396,19 @@ export interface operations {
             400: components["responses"]["Invalid"];
             401: components["responses"]["Unauthorized"];
             404: components["responses"]["NotFound"];
+            /**
+             * @description `unavailable`: the operation is stored in a form this server cannot
+             *     read, such as one a newer version wrote. `GET /admin/v1/status`
+             *     lists it under `skipped_objects`.
+             */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
         };
     };
     getMe: {

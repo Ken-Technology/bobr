@@ -325,11 +325,24 @@ func TestPromptFillErrorRefuses(t *testing.T) {
 	}
 }
 
-// With no prompt store, an operation that binds a prompt is refused, not sent without it.
+// With no prompt store, an operation that binds a prompt is refused, not sent without it. The write of a binding
+// is refused too, so the binding here is one stored before that check.
 func TestBoundPromptWithoutAStoreRefuses(t *testing.T) {
+	ctx := context.Background()
 	srv, fv := slice(t)
-	put(t, srv, "operation", "support.prompted", `{"group":"support","type":"chat","settings":{"model":"small-1","prompt":{"name":"p1"}}}`)
-	resp, body := chat(t, srv, sayHi, core.HeaderOperation, "support.prompted")
+	resp, body := srv.Do(t, "PUT", "/admin/v1/objects/operation/support.prompted",
+		`{"spec":{"group":"support","type":"chat","settings":{"model":"small-1","prompt":{"name":"p1"}}}}`, core.HeaderReason, "test")
+	wantError(t, resp, body, http.StatusBadRequest, "invalid",
+		"this change names objects that do not exist: operation support.prompted binds prompt p1, and this server has no prompt store")
+	put(t, srv, "operation", "support.prompted", `{"group":"support","type":"chat","settings":{"model":"small-1"}}`)
+	if _, err := srv.Store.Pool().Exec(ctx, `UPDATE registry_objects SET spec = jsonb_set(spec, '{settings,prompt}', '{"name":"p1"}')
+		WHERE project = 'demo' AND kind = 'operation' AND name = 'support.prompted'`); err != nil {
+		t.Fatal(err)
+	}
+	if err := srv.Parts.Registry.Refresh(ctx, "demo"); err != nil {
+		t.Fatal(err)
+	}
+	resp, body = chat(t, srv, sayHi, core.HeaderOperation, "support.prompted")
 	wantOpenAIError(t, resp, body, 400, "invalid", "operation support.prompted binds prompt p1, and this server has no prompt store")
 	if row := oneRow(t, srv, resp); row.Status != "refused" || len(fv.Requests()) != 0 {
 		t.Fatalf("row = %+v", row)
