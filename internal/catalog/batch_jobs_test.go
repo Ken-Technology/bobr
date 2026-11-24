@@ -206,7 +206,7 @@ func TestBatchToolNames(t *testing.T) {
 		if c.CLIOnly || c.Write || c.Print != nil {
 			t.Errorf("bobr %s: CLIOnly %v, Write %v, Print set %v; want all false", strings.Join(c.Path, " "), c.CLIOnly, c.Write, c.Print != nil)
 		}
-		if len(c.Summary) >= 80 || strings.ContainsAny(c.Summary, "\n—") {
+		if len(c.Summary) >= 80 || strings.ContainsAny(c.Summary, "\n\u2014") {
 			t.Errorf("bobr %s: summary %q is not one plain line under 80 characters", strings.Join(c.Path, " "), c.Summary)
 		}
 	}
