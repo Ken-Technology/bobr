@@ -84,6 +84,22 @@ var routes = []struct{ method, path, role string }{
 	// batch:
 
 	// prompts:
+	{"GET", "/admin/v1/prompts", "read"},
+	{"GET", "/admin/v1/prompts/{name}", "read"},
+	{"GET", "/admin/v1/prompts/{name}/versions", "read"},
+	{"GET", "/admin/v1/prompts/{name}/diff", "read"},
+	{"GET", "/admin/v1/prompts/{name}/stats", "read"},
+	{"PUT", "/admin/v1/prompts/{name}/labels/{label}", "change"},
+	{"DELETE", "/admin/v1/prompts/{name}/labels/{label}", "change"},
+	{"POST", "/admin/v1/prompts/{name}/check", "read"},
+	{"POST", "/admin/v1/prompts/render", "read"},
+	{"POST", "/admin/v1/prompts/push", "change"},
+	{"PUT", "/admin/v1/operations/{name}/prompt", "change"},
+	{"POST", "/admin/v1/playground/runs", "change"},
+	{"GET", "/v1/prompts/{name}", "call"},
+	{"GET", "/v1/prompts", "call"},
+	{"GET", "/api/public/v2/prompts/{name}", "call"},
+	{"GET", "/api/public/v2/prompts", "call"},
 
 	// evals:
 
@@ -214,6 +230,10 @@ var coreSchemas = map[string]any{
 	// batch:
 
 	// prompts:
+	"PromptSpec": core.PromptSpec{}, "PromptMessage": core.PromptMessage{}, "PromptVariable": core.PromptVariable{},
+	"PromptExample": core.PromptExample{}, "PromptLabelsSpec": core.PromptLabelsSpec{}, "PromptSettings": core.PromptSettings{},
+	"ResolvedPrompt": core.ResolvedPrompt{}, "PromptVersionRef": core.PromptVersionRef{}, "CheckResult": core.CheckResult{},
+	"PromptVersionStats": core.PromptVersionStats{},
 
 	// evals:
 
@@ -569,6 +589,7 @@ func TestOpenAPIDryRun(t *testing.T) {
 	// The catalog's: sync, the source write, import, review accept and reject, family move and revert.
 	// The budgets': recount, capacity reset, hold release, bills import.
 	// The A/B workstream's: experiment start, ramp, stop and conclude, variant add, set and remove.
+	// The prompts': label put and delete, push, and the operation prompt bind.
 	// The tenancy's: the tenant key put, patch and delete, the pick put and delete.
 	if audited != 33 {
 		t.Errorf("%d routes take %s, want 33", audited, core.HeaderReason)

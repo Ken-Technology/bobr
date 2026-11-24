@@ -97,7 +97,7 @@ export interface paths {
             header?: never;
             path: {
                 kind: components["parameters"]["Kind"];
-                /** @description 1-128 characters of a-z, 0-9, ".", "_" and "-", starting with a letter or digit. The settings object is named "project". */
+                /** @description 1-128 characters of a-z, 0-9, ".", "_" and "-", starting with a letter or digit; a prompt or prompt_labels name is 1-256 characters of such segments joined by "/", sent as %2F. The settings object is named "project". */
                 name: components["parameters"]["ObjectName"];
             };
             cookie?: never;
@@ -176,7 +176,7 @@ export interface paths {
             header?: never;
             path: {
                 kind: components["parameters"]["Kind"];
-                /** @description 1-128 characters of a-z, 0-9, ".", "_" and "-", starting with a letter or digit. The settings object is named "project". */
+                /** @description 1-128 characters of a-z, 0-9, ".", "_" and "-", starting with a letter or digit; a prompt or prompt_labels name is 1-256 characters of such segments joined by "/", sent as %2F. The settings object is named "project". */
                 name: components["parameters"]["ObjectName"];
             };
             cookie?: never;
@@ -272,8 +272,8 @@ export interface paths {
          * Every live object as a YAML stream
          * @description One YAML document per object, each with `kind`, `name` and `spec` (see
          *     the ExportDocument schema). Objects come in the order of the kinds
-         *     settings, vendor, model, family, group, operation, override,
-         *     catalog_source, then by name.
+         *     settings, vendor, model, family, prompt, prompt_labels, group,
+         *     operation, override, catalog_source, then by name.
          *     Keys and secrets are not objects and are never exported.
          *     `POST /admin/v1/apply` takes the same format. With
          *     `Accept: application/json`, the same documents come as a JSON array.
@@ -403,7 +403,7 @@ export interface paths {
             query?: never;
             header?: never;
             path: {
-                /** @description 1-128 characters of a-z, 0-9, ".", "_" and "-", starting with a letter or digit. The settings object is named "project". */
+                /** @description 1-128 characters of a-z, 0-9, ".", "_" and "-", starting with a letter or digit; a prompt or prompt_labels name is 1-256 characters of such segments joined by "/", sent as %2F. The settings object is named "project". */
                 name: components["parameters"]["ObjectName"];
             };
             cookie?: never;
@@ -899,7 +899,7 @@ export interface paths {
             query?: never;
             header?: never;
             path: {
-                /** @description 1-128 characters of a-z, 0-9, ".", "_" and "-", starting with a letter or digit. The settings object is named "project". */
+                /** @description 1-128 characters of a-z, 0-9, ".", "_" and "-", starting with a letter or digit; a prompt or prompt_labels name is 1-256 characters of such segments joined by "/", sent as %2F. The settings object is named "project". */
                 name: components["parameters"]["ObjectName"];
             };
             cookie?: never;
@@ -919,7 +919,7 @@ export interface paths {
             query?: never;
             header?: never;
             path: {
-                /** @description 1-128 characters of a-z, 0-9, ".", "_" and "-", starting with a letter or digit. The settings object is named "project". */
+                /** @description 1-128 characters of a-z, 0-9, ".", "_" and "-", starting with a letter or digit; a prompt or prompt_labels name is 1-256 characters of such segments joined by "/", sent as %2F. The settings object is named "project". */
                 name: components["parameters"]["ObjectName"];
             };
             cookie?: never;
@@ -944,7 +944,7 @@ export interface paths {
             query?: never;
             header?: never;
             path: {
-                /** @description 1-128 characters of a-z, 0-9, ".", "_" and "-", starting with a letter or digit. The settings object is named "project". */
+                /** @description 1-128 characters of a-z, 0-9, ".", "_" and "-", starting with a letter or digit; a prompt or prompt_labels name is 1-256 characters of such segments joined by "/", sent as %2F. The settings object is named "project". */
                 name: components["parameters"]["ObjectName"];
             };
             cookie?: never;
@@ -969,7 +969,7 @@ export interface paths {
             query?: never;
             header?: never;
             path: {
-                /** @description 1-128 characters of a-z, 0-9, ".", "_" and "-", starting with a letter or digit. The settings object is named "project". */
+                /** @description 1-128 characters of a-z, 0-9, ".", "_" and "-", starting with a letter or digit; a prompt or prompt_labels name is 1-256 characters of such segments joined by "/", sent as %2F. The settings object is named "project". */
                 name: components["parameters"]["ObjectName"];
             };
             cookie?: never;
@@ -993,7 +993,7 @@ export interface paths {
             query?: never;
             header?: never;
             path: {
-                /** @description 1-128 characters of a-z, 0-9, ".", "_" and "-", starting with a letter or digit. The settings object is named "project". */
+                /** @description 1-128 characters of a-z, 0-9, ".", "_" and "-", starting with a letter or digit; a prompt or prompt_labels name is 1-256 characters of such segments joined by "/", sent as %2F. The settings object is named "project". */
                 name: components["parameters"]["ObjectName"];
             };
             cookie?: never;
@@ -1017,7 +1017,7 @@ export interface paths {
             query?: never;
             header?: never;
             path: {
-                /** @description 1-128 characters of a-z, 0-9, ".", "_" and "-", starting with a letter or digit. The settings object is named "project". */
+                /** @description 1-128 characters of a-z, 0-9, ".", "_" and "-", starting with a letter or digit; a prompt or prompt_labels name is 1-256 characters of such segments joined by "/", sent as %2F. The settings object is named "project". */
                 name: components["parameters"]["ObjectName"];
             };
             cookie?: never;
@@ -1037,7 +1037,7 @@ export interface paths {
             query?: never;
             header?: never;
             path: {
-                /** @description 1-128 characters of a-z, 0-9, ".", "_" and "-", starting with a letter or digit. The settings object is named "project". */
+                /** @description 1-128 characters of a-z, 0-9, ".", "_" and "-", starting with a letter or digit; a prompt or prompt_labels name is 1-256 characters of such segments joined by "/", sent as %2F. The settings object is named "project". */
                 name: components["parameters"]["ObjectName"];
             };
             cookie?: never;
@@ -1057,7 +1057,7 @@ export interface paths {
             query?: never;
             header?: never;
             path: {
-                /** @description 1-128 characters of a-z, 0-9, ".", "_" and "-", starting with a letter or digit. The settings object is named "project". */
+                /** @description 1-128 characters of a-z, 0-9, ".", "_" and "-", starting with a letter or digit; a prompt or prompt_labels name is 1-256 characters of such segments joined by "/", sent as %2F. The settings object is named "project". */
                 name: components["parameters"]["ObjectName"];
             };
             cookie?: never;
@@ -1082,7 +1082,7 @@ export interface paths {
             query?: never;
             header?: never;
             path: {
-                /** @description 1-128 characters of a-z, 0-9, ".", "_" and "-", starting with a letter or digit. The settings object is named "project". */
+                /** @description 1-128 characters of a-z, 0-9, ".", "_" and "-", starting with a letter or digit; a prompt or prompt_labels name is 1-256 characters of such segments joined by "/", sent as %2F. The settings object is named "project". */
                 name: components["parameters"]["ObjectName"];
             };
             cookie?: never;
@@ -1102,7 +1102,7 @@ export interface paths {
             query?: never;
             header?: never;
             path: {
-                /** @description 1-128 characters of a-z, 0-9, ".", "_" and "-", starting with a letter or digit. The settings object is named "project". */
+                /** @description 1-128 characters of a-z, 0-9, ".", "_" and "-", starting with a letter or digit; a prompt or prompt_labels name is 1-256 characters of such segments joined by "/", sent as %2F. The settings object is named "project". */
                 name: components["parameters"]["ObjectName"];
             };
             cookie?: never;
@@ -1126,7 +1126,7 @@ export interface paths {
             query?: never;
             header?: never;
             path: {
-                /** @description 1-128 characters of a-z, 0-9, ".", "_" and "-", starting with a letter or digit. The settings object is named "project". */
+                /** @description 1-128 characters of a-z, 0-9, ".", "_" and "-", starting with a letter or digit; a prompt or prompt_labels name is 1-256 characters of such segments joined by "/", sent as %2F. The settings object is named "project". */
                 name: components["parameters"]["ObjectName"];
                 /** @description The variant's name. */
                 variant: string;
@@ -1518,7 +1518,7 @@ export interface paths {
             query?: never;
             header?: never;
             path: {
-                /** @description 1-128 characters of a-z, 0-9, ".", "_" and "-", starting with a letter or digit. The settings object is named "project". */
+                /** @description 1-128 characters of a-z, 0-9, ".", "_" and "-", starting with a letter or digit; a prompt or prompt_labels name is 1-256 characters of such segments joined by "/", sent as %2F. The settings object is named "project". */
                 name: components["parameters"]["ObjectName"];
             };
             cookie?: never;
@@ -1783,7 +1783,7 @@ export interface paths {
             query?: never;
             header?: never;
             path: {
-                /** @description 1-128 characters of a-z, 0-9, ".", "_" and "-", starting with a letter or digit. The settings object is named "project". */
+                /** @description 1-128 characters of a-z, 0-9, ".", "_" and "-", starting with a letter or digit; a prompt or prompt_labels name is 1-256 characters of such segments joined by "/", sent as %2F. The settings object is named "project". */
                 name: components["parameters"]["ObjectName"];
             };
             cookie?: never;
@@ -1806,7 +1806,7 @@ export interface paths {
             query?: never;
             header?: never;
             path: {
-                /** @description 1-128 characters of a-z, 0-9, ".", "_" and "-", starting with a letter or digit. The settings object is named "project". */
+                /** @description 1-128 characters of a-z, 0-9, ".", "_" and "-", starting with a letter or digit; a prompt or prompt_labels name is 1-256 characters of such segments joined by "/", sent as %2F. The settings object is named "project". */
                 name: components["parameters"]["ObjectName"];
             };
             cookie?: never;
@@ -1829,7 +1829,7 @@ export interface paths {
             query?: never;
             header?: never;
             path: {
-                /** @description 1-128 characters of a-z, 0-9, ".", "_" and "-", starting with a letter or digit. The settings object is named "project". */
+                /** @description 1-128 characters of a-z, 0-9, ".", "_" and "-", starting with a letter or digit; a prompt or prompt_labels name is 1-256 characters of such segments joined by "/", sent as %2F. The settings object is named "project". */
                 name: components["parameters"]["ObjectName"];
             };
             cookie?: never;
@@ -1857,7 +1857,7 @@ export interface paths {
             query?: never;
             header?: never;
             path: {
-                /** @description 1-128 characters of a-z, 0-9, ".", "_" and "-", starting with a letter or digit. The settings object is named "project". */
+                /** @description 1-128 characters of a-z, 0-9, ".", "_" and "-", starting with a letter or digit; a prompt or prompt_labels name is 1-256 characters of such segments joined by "/", sent as %2F. The settings object is named "project". */
                 name: components["parameters"]["ObjectName"];
             };
             cookie?: never;
@@ -1911,6 +1911,379 @@ export interface paths {
          * @description Needs the `read` role. A notice of another project answers `not_found`.
          */
         get: operations["getNotice"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/prompts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List prompts
+         * @description One summary per live prompt: its name, type, newest version, labels,
+         *     tags, when it last changed, and the operations and variants that bind
+         *     it. `prefix`, `label`, `tag` and `q` filter the list; `full=true` adds
+         *     the spec of the newest version, or of `label`'s version when `label`
+         *     is set.
+         */
+        get: operations["listPrompts"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/prompts/{name}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description A prompt name, 1-256 characters of segments of a-z, 0-9, ".", "_" and "-", each starting with a letter or digit, joined by "/" and sent as %2F, with no "..". */
+                name: components["parameters"]["PromptName"];
+            };
+            cookie?: never;
+        };
+        /**
+         * Get one prompt version
+         * @description One version of a prompt, with the reason, author and labels of the
+         *     change that wrote it: `version`, or `label`'s version, else the newest
+         *     version. `resolve=true` adds the template with its includes expanded.
+         */
+        get: operations["getPrompt"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/prompts/{name}/versions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description A prompt name, 1-256 characters of segments of a-z, 0-9, ".", "_" and "-", each starting with a letter or digit, joined by "/" and sent as %2F, with no "..". */
+                name: components["parameters"]["PromptName"];
+            };
+            cookie?: never;
+        };
+        /**
+         * List a prompt's versions, newest first
+         * @description The prompt's history, newest first, with the labels each version
+         *     holds. A delete is a version too, with `deleted` true.
+         */
+        get: operations["listPromptVersions"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/prompts/{name}/diff": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description A prompt name, 1-256 characters of segments of a-z, 0-9, ".", "_" and "-", each starting with a letter or digit, joined by "/" and sent as %2F, with no "..". */
+                name: components["parameters"]["PromptName"];
+            };
+            cookie?: never;
+        };
+        /**
+         * Diff two versions of a prompt
+         * @description A unified diff of version `from` and version `to`, and the variables
+         *     `to` adds and removes.
+         */
+        get: operations["diffPrompt"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/prompts/{name}/stats": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description A prompt name, 1-256 characters of segments of a-z, 0-9, ".", "_" and "-", each starting with a letter or digit, joined by "/" and sent as %2F, with no "..". */
+                name: components["parameters"]["PromptName"];
+            };
+            cookie?: never;
+        };
+        /**
+         * What each version's calls did
+         * @description Per version, since `since`: calls, refused calls, errors, cost, p50
+         *     and p95 latency, and mean input and output tokens. Newest version
+         *     first.
+         */
+        get: operations["getPromptStats"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/prompts/{name}/labels/{label}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description A prompt name, 1-256 characters of segments of a-z, 0-9, ".", "_" and "-", each starting with a letter or digit, joined by "/" and sent as %2F, with no "..". */
+                name: components["parameters"]["PromptName"];
+                /** @description A label name, 1-64 characters of a-z, 0-9, "_" and "-", not "latest" and not "v" and digits. */
+                label: components["parameters"]["PromptLabel"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Move a label to a version
+         * @description Points the label at `version`, a write of the prompt's
+         *     `prompt_labels` object. The promotion checks run first; a failed
+         *     check answers 409 `check_failed` with every check in `error.checks`,
+         *     unless `force` is set. A protected label of the project settings
+         *     needs `admin` (403 `forbidden` below it). With `dry_run=true`, nothing
+         *     is written. A label that already names `version` answers `no_change`.
+         */
+        put: operations["setPromptLabel"];
+        post?: never;
+        /**
+         * Remove a label
+         * @description Removes the label from the prompt's `prompt_labels` object. Removing
+         *     the last label deletes that object. A protected label needs `admin`.
+         *     With `dry_run=true`, nothing is written.
+         */
+        delete: operations["deletePromptLabel"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/prompts/{name}/check": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description A prompt name, 1-256 characters of segments of a-z, 0-9, ".", "_" and "-", each starting with a letter or digit, joined by "/" and sent as %2F, with no "..". */
+                name: components["parameters"]["PromptName"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Run the promotion checks of a label move
+         * @description Runs the checks a move of `label` (default `production`) to `version`
+         *     would run, and answers their results. Nothing is written.
+         */
+        post: operations["checkPrompt"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/prompts/render": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Render a prompt without calling a model
+         * @description Renders a saved version (`name` with `version` or `label`) or a draft
+         *     (`spec`) with `variables` and `messages`: the rendered text or
+         *     messages, the variables still missing, and the length of the prefix
+         *     a vendor prompt cache can keep. No model is called.
+         */
+        post: operations["renderPrompt"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/prompts/push": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Write many prompts and their labels in one transaction
+         * @description Writes every prompt of the body and moves its labels, all or none.
+         *     `base_version` is the version the pusher started from: a prompt that
+         *     moved since answers `conflict` in its result, unless `force` is set.
+         *     With `prune_prefix`, a live prompt under that prefix that the body
+         *     does not hold is deleted. With `dry_run=true`, nothing is written and
+         *     each result holds its diff.
+         */
+        post: operations["pushPrompts"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/operations/{name}/prompt": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description 1-128 characters of a-z, 0-9, ".", "_" and "-", starting with a letter or digit; a prompt or prompt_labels name is 1-256 characters of such segments joined by "/", sent as %2F. The settings object is named "project". */
+                name: components["parameters"]["ObjectName"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Bind a prompt to an operation or a variant
+         * @description Sets `settings.prompt` of the operation, or of its variant `variant`;
+         *     `prompt: null` unbinds it. A write of the operation object, checked
+         *     against `expected_version` when set. With `dry_run=true`, nothing is
+         *     written.
+         */
+        put: operations["bindPrompt"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/playground/runs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Run up to four columns side by side
+         * @description Each column is one call through the gateway, in process: an
+         *     operation, model or variant, with a saved prompt or a draft, and the
+         *     same variables and messages. Each call leaves its ledger rows, as any
+         *     call does.
+         */
+        post: operations["createPlaygroundRun"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/prompts/{name}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description A prompt name, 1-256 characters of segments of a-z, 0-9, ".", "_" and "-", each starting with a letter or digit, joined by "/" and sent as %2F, with no "..". */
+                name: components["parameters"]["PromptName"];
+            };
+            cookie?: never;
+        };
+        /**
+         * Fetch one prompt for an app
+         * @description The prompt with its includes expanded, at `label` (default
+         *     `production`) or `version`. With `If-None-Match` equal to its `ETag`,
+         *     answers 304.
+         */
+        get: operations["fetchPrompt"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/prompts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Fetch every prompt at a label
+         * @description Every live prompt at `label` (default `production`), with includes
+         *     expanded, under one `ETag` for the whole set. With `If-None-Match`
+         *     equal to it, answers 304.
+         */
+        get: operations["fetchPrompts"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/public/v2/prompts/{name}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description A prompt name, 1-256 characters of segments of a-z, 0-9, ".", "_" and "-", each starting with a letter or digit, joined by "/" and sent as %2F, with no "..". */
+                name: components["parameters"]["PromptName"];
+            };
+            cookie?: never;
+        };
+        /**
+         * One prompt in Langfuse's shape
+         * @description Langfuse's public prompt API, so a Langfuse SDK can fetch prompts
+         *     from bobr: `label` (default `production`) or `version`; with
+         *     `resolve=false`, includes stay as dependency tags. Errors are
+         *     Langfuse's `{"message", "error"}`.
+         */
+        get: operations["langfuseGetPrompt"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/public/v2/prompts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The prompts in Langfuse's shape
+         * @description Langfuse's public prompt list, one page at a time, filtered by
+         *     `name`, `label` and `tag`. Errors are Langfuse's `{"message", "error"}`.
+         */
+        get: operations["langfuseListPrompts"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1998,7 +2371,7 @@ export interface paths {
             };
             header?: never;
             path: {
-                /** @description 1-128 characters of a-z, 0-9, ".", "_" and "-", starting with a letter or digit. The settings object is named "project". */
+                /** @description 1-128 characters of a-z, 0-9, ".", "_" and "-", starting with a letter or digit; a prompt or prompt_labels name is 1-256 characters of such segments joined by "/", sent as %2F. The settings object is named "project". */
                 name: components["parameters"]["ObjectName"];
             };
             cookie?: never;
@@ -2050,7 +2423,7 @@ export interface paths {
             query?: never;
             header?: never;
             path: {
-                /** @description 1-128 characters of a-z, 0-9, ".", "_" and "-", starting with a letter or digit. The settings object is named "project". */
+                /** @description 1-128 characters of a-z, 0-9, ".", "_" and "-", starting with a letter or digit; a prompt or prompt_labels name is 1-256 characters of such segments joined by "/", sent as %2F. The settings object is named "project". */
                 name: components["parameters"]["ObjectName"];
             };
             cookie?: never;
@@ -2070,7 +2443,7 @@ export interface paths {
             query?: never;
             header?: never;
             path: {
-                /** @description 1-128 characters of a-z, 0-9, ".", "_" and "-", starting with a letter or digit. The settings object is named "project". */
+                /** @description 1-128 characters of a-z, 0-9, ".", "_" and "-", starting with a letter or digit; a prompt or prompt_labels name is 1-256 characters of such segments joined by "/", sent as %2F. The settings object is named "project". */
                 name: components["parameters"]["ObjectName"];
             };
             cookie?: never;
@@ -2111,7 +2484,7 @@ export interface paths {
             query?: never;
             header?: never;
             path: {
-                /** @description 1-128 characters of a-z, 0-9, ".", "_" and "-", starting with a letter or digit. The settings object is named "project". */
+                /** @description 1-128 characters of a-z, 0-9, ".", "_" and "-", starting with a letter or digit; a prompt or prompt_labels name is 1-256 characters of such segments joined by "/", sent as %2F. The settings object is named "project". */
                 name: components["parameters"]["ObjectName"];
             };
             cookie?: never;
@@ -2220,7 +2593,7 @@ export interface paths {
             query?: never;
             header?: never;
             path: {
-                /** @description 1-128 characters of a-z, 0-9, ".", "_" and "-", starting with a letter or digit. The settings object is named "project". */
+                /** @description 1-128 characters of a-z, 0-9, ".", "_" and "-", starting with a letter or digit; a prompt or prompt_labels name is 1-256 characters of such segments joined by "/", sent as %2F. The settings object is named "project". */
                 name: components["parameters"]["ObjectName"];
             };
             cookie?: never;
@@ -2245,7 +2618,7 @@ export interface paths {
             query?: never;
             header?: never;
             path: {
-                /** @description 1-128 characters of a-z, 0-9, ".", "_" and "-", starting with a letter or digit. The settings object is named "project". */
+                /** @description 1-128 characters of a-z, 0-9, ".", "_" and "-", starting with a letter or digit; a prompt or prompt_labels name is 1-256 characters of such segments joined by "/", sent as %2F. The settings object is named "project". */
                 name: components["parameters"]["ObjectName"];
             };
             cookie?: never;
@@ -2271,7 +2644,7 @@ export interface paths {
             query?: never;
             header?: never;
             path: {
-                /** @description 1-128 characters of a-z, 0-9, ".", "_" and "-", starting with a letter or digit. The settings object is named "project". */
+                /** @description 1-128 characters of a-z, 0-9, ".", "_" and "-", starting with a letter or digit; a prompt or prompt_labels name is 1-256 characters of such segments joined by "/", sent as %2F. The settings object is named "project". */
                 name: components["parameters"]["ObjectName"];
             };
             cookie?: never;
@@ -2511,12 +2884,12 @@ export interface components {
          *     secrets, stored picks and tenant keys.
          * @enum {string}
          */
-        Kind: "vendor" | "model" | "group" | "operation" | "override" | "experiment" | "settings" | "key" | "secret" | "family" | "catalog_source" | "budget" | "capacity" | "hold" | "bills" | "pick" | "tenant_key" | "alert";
+        Kind: "vendor" | "model" | "prompt" | "prompt_labels" | "group" | "operation" | "override" | "experiment" | "settings" | "key" | "secret" | "family" | "catalog_source" | "budget" | "capacity" | "hold" | "bills" | "pick" | "tenant_key" | "alert";
         /**
          * @description The kind of a registry object. Keys and secrets are not objects.
          * @enum {string}
          */
-        ObjectKind: "vendor" | "model" | "group" | "operation" | "override" | "experiment" | "settings" | "family" | "budget" | "catalog_source" | "alert";
+        ObjectKind: "vendor" | "model" | "prompt" | "prompt_labels" | "group" | "operation" | "override" | "experiment" | "settings" | "family" | "budget" | "catalog_source" | "alert";
         /** @enum {string} */
         OperationType: "chat" | "embedding" | "rerank" | "transcription" | "speech" | "image" | "video" | "ocr" | "evaluation" | "external";
         /**
@@ -2884,9 +3257,16 @@ export interface components {
             response?: boolean;
             ttl_seconds?: number;
         };
+        /**
+         * @description A stored prompt, by label or by one pinned version. An absent label
+         *     with no version means `production`; `latest` means the newest
+         *     version. Set label or version, not both.
+         */
         PromptRef: {
             name: string;
             label?: string;
+            /** Format: int64 */
+            version?: number;
         };
         /** @description What every level of the registry can set. An absent field means "not set here". */
         Settings: {
@@ -2979,6 +3359,7 @@ export interface components {
             };
             ab?: components["schemas"]["ABSettings"];
             catalog?: components["schemas"]["CatalogSettings"];
+            prompts?: components["schemas"]["PromptSettings"];
             observability?: components["schemas"]["ObservabilitySettings"];
             /** @description How long verdict rows are kept, in days. 0 means 30. */
             verdict_days?: number;
@@ -3636,6 +4017,10 @@ export interface components {
              * @enum {string}
              */
             format?: "openai" | "anthropic" | "native";
+            /** @description The values that fill the bound prompt. */
+            variables?: {
+                [key: string]: string;
+            };
             /** @description Inbound fields bobr does not model; an adapter of the same format passes them through. */
             extra?: {
                 [key: string]: unknown;
@@ -3983,6 +4368,8 @@ export interface components {
             model_name: string;
             /** Format: int64 */
             model_version: number;
+            /** @description The bound prompt, expanded. */
+            prompt?: components["schemas"]["ResolvedPrompt"];
             model: components["schemas"]["ModelSpec"];
             config_hash: string;
             /** @description Every vendor the model's route names, by vendor name. */
@@ -4043,6 +4430,111 @@ export interface components {
             /** @description What the key may do beyond its role. */
             grants?: "tenant_keys"[];
         };
+        /**
+         * @description One version of a prompt, the spec of a `prompt` object. A text prompt
+         *     has `text`; a chat prompt has `messages`. Templates are stored with
+         *     `\n` line endings. Without `variables`, every variable the template
+         *     uses is required; with it, it must declare every one.
+         */
+        PromptSpec: {
+            /** @enum {string} */
+            type: "text" | "chat";
+            /** @description The template of a text prompt. */
+            text?: string;
+            /** @description The messages of a chat prompt, 1 to 100. */
+            messages?: components["schemas"]["PromptMessage"][];
+            variables?: components["schemas"]["PromptVariable"][];
+            /** @description Sample inputs. */
+            examples?: components["schemas"]["PromptExample"][];
+            description?: string;
+            tags?: string[];
+            /** @description Opaque JSON of at most 16 KiB that travels with the version. The gateway never routes on it. */
+            config?: unknown;
+        };
+        /** @description One message of a chat prompt, or a placeholder for messages the caller sends, which has no role or content. */
+        PromptMessage: {
+            /** @enum {string} */
+            role?: "system" | "user" | "assistant";
+            content?: string;
+            placeholder?: string;
+        };
+        PromptVariable: {
+            name: string;
+            /** @description Absent means true. A required variable takes no default. */
+            required?: boolean;
+            default?: string;
+            description?: string;
+        };
+        PromptExample: {
+            name: string;
+            variables: {
+                [key: string]: string;
+            };
+        };
+        /** @description The spec of a `prompt_labels` object, the version each label of a prompt names. */
+        PromptLabelsSpec: {
+            labels: {
+                [key: string]: number;
+            } | null;
+        };
+        /** @description The prompt rules of a project. Only `admin` changes them. */
+        PromptSettings: {
+            /** @description Labels whose moves need `admin`. Absent means `["production"]`. */
+            protected_labels?: string[];
+            /** @description Prompts only `admin` may write, by name or by a prefix ending in "/". */
+            locked?: string[];
+        };
+        /** @description One prompt version with its includes expanded. */
+        ResolvedPrompt: {
+            name: string;
+            /**
+             * Format: int64
+             * @description 0 for a draft.
+             */
+            version: number;
+            /** @description The label asked; absent when a version was pinned. */
+            label?: string;
+            /** @enum {string} */
+            type: "text" | "chat";
+            text?: string;
+            messages?: components["schemas"]["PromptMessage"][];
+            /** @description The variables of the whole expanded template. */
+            variables: components["schemas"]["PromptVariable"][] | null;
+            includes?: components["schemas"]["PromptVersionRef"][];
+            /** @description 16 hex characters of the SHA-256 of the type, text, messages and variables. */
+            hash: string;
+        };
+        PromptVersionRef: {
+            name: string;
+            /** Format: int64 */
+            version: number;
+        };
+        /** @description One promotion check's answer. */
+        CheckResult: {
+            name: string;
+            ok: boolean;
+            message?: string;
+            /** @description A failed advisory result is shown and never refuses a move. */
+            advisory?: boolean;
+        };
+        /** @description What the calls of one prompt version did. */
+        PromptVersionStats: {
+            /** Format: int64 */
+            version: number;
+            /** Format: int64 */
+            calls: number;
+            /** Format: int64 */
+            refused: number;
+            /** Format: int64 */
+            errors: number;
+            cost_usd: number;
+            /** Format: int64 */
+            p50_ms: number;
+            /** Format: int64 */
+            p95_ms: number;
+            mean_input_tokens: number;
+            mean_output_tokens: number;
+        };
         Error: {
             error: {
                 /**
@@ -4061,13 +4553,16 @@ export interface components {
                  *     tenant_key_required (the call needs a key its tenant stored, and
                  *     there is none), tenant_key_rejected (the vendor refused the
                  *     tenant's key).
+                 *     check_failed (409: a promotion check failed; `checks` lists every check).
                  *     Observability routes only: channel_failed (502: a notification
                  *     channel did not take the test notification).
                  * @enum {string}
                  */
-                code: "unauthorized" | "forbidden" | "not_found" | "invalid" | "conflict" | "no_change" | "internal" | "unavailable" | "vendor_error" | "limited" | "canceled" | "loop" | "budget_exceeded" | "privacy_unmet" | "pick_not_allowed" | "tenant_key_required" | "tenant_key_rejected" | "channel_failed";
+                code: "unauthorized" | "forbidden" | "not_found" | "invalid" | "conflict" | "no_change" | "internal" | "unavailable" | "vendor_error" | "limited" | "canceled" | "loop" | "budget_exceeded" | "privacy_unmet" | "pick_not_allowed" | "tenant_key_required" | "tenant_key_rejected" | "check_failed" | "channel_failed";
                 message: string;
                 kind?: components["schemas"]["ErrorKind"];
+                /** @description With code `check_failed`, every check of the refused move. */
+                checks?: components["schemas"]["CheckResult"][];
             };
         };
         Health: {
@@ -4314,6 +4809,10 @@ export interface components {
              *     The rows' `config_hash` covers it.
              */
             settings?: components["schemas"]["Settings"];
+            /** @description Fills the bound prompt; not with `request.variables`. */
+            variables?: {
+                [key: string]: string | number | boolean;
+            };
             /** @description As `X-Bobr-Pick`. */
             pick?: string;
             /** @description As `X-Bobr-Privacy`, the call's own privacy requirement. */
@@ -5714,6 +6213,292 @@ export interface components {
             /** @description Empty on the last page. */
             next_cursor?: string;
         };
+        PromptList: {
+            prompts: components["schemas"]["PromptSummary"][];
+        };
+        PromptSummary: {
+            name: string;
+            /** @enum {string} */
+            type: "text" | "chat";
+            /** Format: int64 */
+            newest_version: number;
+            /** @description Each label and the version it names. */
+            labels: {
+                [key: string]: number;
+            };
+            tags?: string[];
+            description?: string;
+            /** Format: date-time */
+            updated_at: string;
+            updated_by: string;
+            /** @description The operations and variants that bind the prompt. */
+            bindings: components["schemas"]["PromptBinding"][];
+            /**
+             * Format: int64
+             * @description With `full=true`, the version `spec` is.
+             */
+            version?: number;
+            /** @description With `full=true`, the spec of the newest version, or of `label`'s. */
+            spec?: components["schemas"]["PromptSpec"];
+        };
+        /** @description One settings block that binds a prompt. */
+        PromptBinding: {
+            kind: components["schemas"]["ObjectKind"];
+            name: string;
+            /** @description The variant whose settings bind it; absent for the object's own settings. */
+            variant?: string;
+            label?: string;
+            /** Format: int64 */
+            version?: number;
+        };
+        PromptVersionDetail: {
+            name: string;
+            /** Format: int64 */
+            version: number;
+            /** Format: int64 */
+            newest_version: number;
+            spec: components["schemas"]["PromptSpec"];
+            /** @description The labels that name this version. */
+            labels: string[];
+            reason: string;
+            actor: string;
+            actor_kind: string;
+            on_behalf_of?: string;
+            /** Format: int64 */
+            change_id: number;
+            /** Format: date-time */
+            created_at: string;
+            /** @description With `resolve=true`, the template with its includes expanded. */
+            resolved?: components["schemas"]["ResolvedPrompt"];
+        };
+        PromptVersionList: {
+            name: string;
+            versions: components["schemas"]["PromptVersionEntry"][];
+        };
+        PromptVersionEntry: {
+            /** Format: int64 */
+            version: number;
+            deleted?: boolean;
+            labels: string[];
+            reason: string;
+            actor: string;
+            actor_kind: string;
+            on_behalf_of?: string;
+            /** Format: int64 */
+            change_id: number;
+            /** Format: date-time */
+            created_at: string;
+        };
+        PromptDiff: {
+            name: string;
+            /** Format: int64 */
+            from: number;
+            /** Format: int64 */
+            to: number;
+            /** @description A unified diff; empty when the versions hold the same template. */
+            diff: string;
+            variables_added: string[];
+            variables_removed: string[];
+        };
+        PromptStatsReport: {
+            name: string;
+            /** Format: date-time */
+            since: string;
+            versions: components["schemas"]["PromptVersionStats"][];
+        };
+        SetPromptLabelRequest: {
+            /** Format: int64 */
+            version: number;
+            /** @description Move the label even when a check fails. */
+            force?: boolean;
+        };
+        PromptLabelResult: {
+            object: components["schemas"]["Object"];
+            change: components["schemas"]["Change"];
+            /** @description The failed advisory results of the move; absent when none. */
+            warnings?: components["schemas"]["CheckResult"][];
+        };
+        CheckPromptRequest: {
+            /** Format: int64 */
+            version: number;
+            /** @default production */
+            label: string;
+        };
+        CheckPromptResult: {
+            name: string;
+            label: string;
+            /**
+             * Format: int64
+             * @description The version the label names now; 0 when it names none.
+             */
+            from_version: number;
+            /** Format: int64 */
+            version: number;
+            protected: boolean;
+            ok: boolean;
+            checks: components["schemas"]["CheckResult"][];
+        };
+        /** @description A `name` (with `version` or `label`) or a `spec`. */
+        RenderPromptRequest: {
+            name?: string;
+            /** Format: int64 */
+            version?: number;
+            label?: string;
+            spec?: components["schemas"]["PromptSpec"];
+            variables?: {
+                [key: string]: string | number | boolean;
+            };
+            /** @description The messages a placeholder takes. */
+            messages?: components["schemas"]["Message"][];
+        };
+        RenderPromptResult: {
+            name?: string;
+            /** Format: int64 */
+            version?: number;
+            /** @enum {string} */
+            type: "text" | "chat";
+            text?: string;
+            messages?: components["schemas"]["Message"][];
+            system?: components["schemas"]["ContentPart"][];
+            /** @description The required variables no value or default filled. */
+            missing: string[];
+            /** @description How many UTF-8 bytes (not characters) at the start of the rendered prompt hold no variable, so a vendor prompt cache can keep them. */
+            cacheable_prefix: number;
+            includes?: components["schemas"]["PromptVersionRef"][];
+        };
+        PushPromptsRequest: {
+            prompts: components["schemas"]["PushPrompt"][];
+            /** @description Delete each live prompt under this prefix that `prompts` does not hold. */
+            prune_prefix?: string;
+            /** @description Write over prompts that moved since their `base_version`, and move labels whose checks fail. */
+            force?: boolean;
+        };
+        PushPrompt: {
+            name: string;
+            spec: components["schemas"]["PromptSpec"];
+            /**
+             * Format: int64
+             * @description The version the pusher started from; 0 for a new prompt.
+             */
+            base_version?: number;
+            /** @description Labels to point at the written version. */
+            labels?: string[];
+        };
+        PushPromptsResult: {
+            results: components["schemas"]["PushPromptResult"][];
+            changes: components["schemas"]["Change"][];
+        };
+        PushPromptResult: {
+            name: string;
+            /** @enum {string} */
+            status: "created" | "updated" | "unchanged" | "deleted" | "conflict";
+            /** Format: int64 */
+            version?: number;
+            /** Format: int64 */
+            base_version?: number;
+            labels?: string[];
+            /** @description A unified diff from the stored version. */
+            diff?: string;
+        };
+        BindPromptRequest: {
+            /** @description The variant to bind; absent binds the operation's own settings. */
+            variant?: string;
+            /** @description The prompt to bind, or null to unbind. */
+            prompt: components["schemas"]["PromptRef"] | null;
+            /**
+             * Format: int64
+             * @description Write only if the operation is at this version.
+             */
+            expected_version?: number;
+        };
+        PlaygroundRunRequest: {
+            variables?: {
+                [key: string]: string | number | boolean;
+            };
+            messages?: components["schemas"]["Message"][];
+            columns: components["schemas"]["PlaygroundColumn"][];
+        };
+        PlaygroundColumn: {
+            operation?: string;
+            model?: string;
+            variant?: string;
+            prompt?: components["schemas"]["PromptRef"];
+            draft?: components["schemas"]["PromptSpec"];
+            thinking?: components["schemas"]["ThinkingLevel"];
+            max_tokens?: number;
+            temperature?: number;
+        };
+        PlaygroundRunResult: {
+            /** @description The run tag every column's call carries. */
+            run: string;
+            columns: components["schemas"]["PlaygroundColumnResult"][];
+        };
+        PlaygroundColumnResult: {
+            /** Format: uuid */
+            call_id?: string;
+            request?: components["schemas"]["Request"];
+            response?: components["schemas"]["Response"];
+            usage?: components["schemas"]["Usage"];
+            cost_usd?: number;
+            /** Format: int64 */
+            latency_ms?: number;
+            error?: {
+                code: string;
+                message: string;
+                kind?: components["schemas"]["ErrorKind"];
+            };
+        };
+        FetchedPromptList: {
+            prompts: components["schemas"]["ResolvedPrompt"][];
+        };
+        /** @description One prompt version in the shape of Langfuse's public API. */
+        LangfusePrompt: {
+            name: string;
+            /** Format: int64 */
+            version: number;
+            /** @enum {string} */
+            type: "text" | "chat";
+            /** @description The template of a text prompt, or the messages of a chat prompt. */
+            prompt: string | components["schemas"]["LangfuseChatMessage"][];
+            /** @description `{}` when the version has none. */
+            config: Record<string, never>;
+            labels: string[];
+            tags: string[];
+            commitMessage: string | null;
+        };
+        /** @description One message of a chat prompt; a placeholder has `type` placeholder and `name`. */
+        LangfuseChatMessage: {
+            type?: string;
+            role?: string;
+            content?: string;
+            name?: string;
+        };
+        LangfusePromptMeta: {
+            name: string;
+            /** @enum {string} */
+            type: "text" | "chat";
+            versions: number[];
+            labels: string[];
+            tags: string[];
+            /** Format: date-time */
+            lastUpdatedAt: string;
+            /** @description The config of the newest version; `{}` when none. */
+            lastConfig: unknown;
+        };
+        LangfusePromptList: {
+            data: components["schemas"]["LangfusePromptMeta"][];
+            meta: {
+                page: number;
+                limit: number;
+                totalItems: number;
+                totalPages: number;
+            };
+        };
+        /** @description Langfuse's error body. */
+        LangfuseError: {
+            message: string;
+            error: string;
+        };
         /**
          * @description The observability block of the settings object: where spans go, where
          *     notifications go, how OTLP ingest works, the trace link and the health
@@ -6181,6 +6966,28 @@ export interface components {
             };
         };
         /**
+         * @description The write conflicts with the stored state (code `conflict`), or a
+         *     promotion check failed (code `check_failed`, with every check in
+         *     `error.checks`).
+         */
+        CheckFailed: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": components["schemas"]["Error"];
+            };
+        };
+        /** @description An error in Langfuse's format. */
+        LangfuseFailed: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": components["schemas"]["LangfuseError"];
+            };
+        };
+        /**
          * @description Every attempt failed or was refused. Code `vendor_error`, with `kind`
          *     set to the kind of the last error from a vendor the call was actually
          *     sent to, or of the last refusal when no vendor was sent to. The status
@@ -6287,8 +7094,14 @@ export interface components {
     };
     parameters: {
         Kind: components["schemas"]["ObjectKind"];
-        /** @description 1-128 characters of a-z, 0-9, ".", "_" and "-", starting with a letter or digit. The settings object is named "project". */
+        /** @description 1-128 characters of a-z, 0-9, ".", "_" and "-", starting with a letter or digit; a prompt or prompt_labels name is 1-256 characters of such segments joined by "/", sent as %2F. The settings object is named "project". */
         ObjectName: string;
+        /** @description A prompt name, 1-256 characters of segments of a-z, 0-9, ".", "_" and "-", each starting with a letter or digit, joined by "/" and sent as %2F, with no "..". */
+        PromptName: string;
+        /** @description A label name, 1-64 characters of a-z, 0-9, "_" and "-", not "latest" and not "v" and digits. */
+        PromptLabel: string;
+        /** @description The `ETag` of an earlier answer; the route answers 304 while it still holds. */
+        IfNoneMatch: string;
         /**
          * @description A call's `call_id`: the value of `X-Bobr-Call-Id` and of `call_id` in a
          *     native response. It is also the `id` of the call's first attempt row.
@@ -6406,6 +7219,8 @@ export interface components {
     };
     requestBodies: never;
     headers: {
+        /** @description A tag of the answer's content; send it back in `If-None-Match`. */
+        ETag: string;
         /** @description The call's `call_id` in the ledger. */
         CallId: string;
         /** @description The vendor that answered. */
@@ -6581,7 +7396,7 @@ export interface operations {
             header?: never;
             path: {
                 kind: components["parameters"]["Kind"];
-                /** @description 1-128 characters of a-z, 0-9, ".", "_" and "-", starting with a letter or digit. The settings object is named "project". */
+                /** @description 1-128 characters of a-z, 0-9, ".", "_" and "-", starting with a letter or digit; a prompt or prompt_labels name is 1-256 characters of such segments joined by "/", sent as %2F. The settings object is named "project". */
                 name: components["parameters"]["ObjectName"];
             };
             cookie?: never;
@@ -6616,7 +7431,7 @@ export interface operations {
             };
             path: {
                 kind: components["parameters"]["Kind"];
-                /** @description 1-128 characters of a-z, 0-9, ".", "_" and "-", starting with a letter or digit. The settings object is named "project". */
+                /** @description 1-128 characters of a-z, 0-9, ".", "_" and "-", starting with a letter or digit; a prompt or prompt_labels name is 1-256 characters of such segments joined by "/", sent as %2F. The settings object is named "project". */
                 name: components["parameters"]["ObjectName"];
             };
             cookie?: never;
@@ -6659,7 +7474,7 @@ export interface operations {
             };
             path: {
                 kind: components["parameters"]["Kind"];
-                /** @description 1-128 characters of a-z, 0-9, ".", "_" and "-", starting with a letter or digit. The settings object is named "project". */
+                /** @description 1-128 characters of a-z, 0-9, ".", "_" and "-", starting with a letter or digit; a prompt or prompt_labels name is 1-256 characters of such segments joined by "/", sent as %2F. The settings object is named "project". */
                 name: components["parameters"]["ObjectName"];
             };
             cookie?: never;
@@ -6709,7 +7524,7 @@ export interface operations {
             };
             path: {
                 kind: components["parameters"]["Kind"];
-                /** @description 1-128 characters of a-z, 0-9, ".", "_" and "-", starting with a letter or digit. The settings object is named "project". */
+                /** @description 1-128 characters of a-z, 0-9, ".", "_" and "-", starting with a letter or digit; a prompt or prompt_labels name is 1-256 characters of such segments joined by "/", sent as %2F. The settings object is named "project". */
                 name: components["parameters"]["ObjectName"];
             };
             cookie?: never;
@@ -6750,7 +7565,7 @@ export interface operations {
             };
             path: {
                 kind: components["parameters"]["Kind"];
-                /** @description 1-128 characters of a-z, 0-9, ".", "_" and "-", starting with a letter or digit. The settings object is named "project". */
+                /** @description 1-128 characters of a-z, 0-9, ".", "_" and "-", starting with a letter or digit; a prompt or prompt_labels name is 1-256 characters of such segments joined by "/", sent as %2F. The settings object is named "project". */
                 name: components["parameters"]["ObjectName"];
             };
             cookie?: never;
@@ -7047,7 +7862,7 @@ export interface operations {
                 "X-Bobr-On-Behalf-Of"?: components["parameters"]["OnBehalfOf"];
             };
             path: {
-                /** @description 1-128 characters of a-z, 0-9, ".", "_" and "-", starting with a letter or digit. The settings object is named "project". */
+                /** @description 1-128 characters of a-z, 0-9, ".", "_" and "-", starting with a letter or digit; a prompt or prompt_labels name is 1-256 characters of such segments joined by "/", sent as %2F. The settings object is named "project". */
                 name: components["parameters"]["ObjectName"];
             };
             cookie?: never;
@@ -7092,7 +7907,7 @@ export interface operations {
                 "X-Bobr-On-Behalf-Of"?: components["parameters"]["OnBehalfOf"];
             };
             path: {
-                /** @description 1-128 characters of a-z, 0-9, ".", "_" and "-", starting with a letter or digit. The settings object is named "project". */
+                /** @description 1-128 characters of a-z, 0-9, ".", "_" and "-", starting with a letter or digit; a prompt or prompt_labels name is 1-256 characters of such segments joined by "/", sent as %2F. The settings object is named "project". */
                 name: components["parameters"]["ObjectName"];
             };
             cookie?: never;
@@ -8280,7 +9095,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                /** @description 1-128 characters of a-z, 0-9, ".", "_" and "-", starting with a letter or digit. The settings object is named "project". */
+                /** @description 1-128 characters of a-z, 0-9, ".", "_" and "-", starting with a letter or digit; a prompt or prompt_labels name is 1-256 characters of such segments joined by "/", sent as %2F. The settings object is named "project". */
                 name: components["parameters"]["ObjectName"];
             };
             cookie?: never;
@@ -8314,7 +9129,7 @@ export interface operations {
                 "X-Bobr-On-Behalf-Of"?: components["parameters"]["OnBehalfOf"];
             };
             path: {
-                /** @description 1-128 characters of a-z, 0-9, ".", "_" and "-", starting with a letter or digit. The settings object is named "project". */
+                /** @description 1-128 characters of a-z, 0-9, ".", "_" and "-", starting with a letter or digit; a prompt or prompt_labels name is 1-256 characters of such segments joined by "/", sent as %2F. The settings object is named "project". */
                 name: components["parameters"]["ObjectName"];
             };
             cookie?: never;
@@ -8354,7 +9169,7 @@ export interface operations {
                 "X-Bobr-On-Behalf-Of"?: components["parameters"]["OnBehalfOf"];
             };
             path: {
-                /** @description 1-128 characters of a-z, 0-9, ".", "_" and "-", starting with a letter or digit. The settings object is named "project". */
+                /** @description 1-128 characters of a-z, 0-9, ".", "_" and "-", starting with a letter or digit; a prompt or prompt_labels name is 1-256 characters of such segments joined by "/", sent as %2F. The settings object is named "project". */
                 name: components["parameters"]["ObjectName"];
             };
             cookie?: never;
@@ -8394,7 +9209,7 @@ export interface operations {
                 "X-Bobr-On-Behalf-Of"?: components["parameters"]["OnBehalfOf"];
             };
             path: {
-                /** @description 1-128 characters of a-z, 0-9, ".", "_" and "-", starting with a letter or digit. The settings object is named "project". */
+                /** @description 1-128 characters of a-z, 0-9, ".", "_" and "-", starting with a letter or digit; a prompt or prompt_labels name is 1-256 characters of such segments joined by "/", sent as %2F. The settings object is named "project". */
                 name: components["parameters"]["ObjectName"];
             };
             cookie?: never;
@@ -8430,7 +9245,7 @@ export interface operations {
                 "X-Bobr-On-Behalf-Of"?: components["parameters"]["OnBehalfOf"];
             };
             path: {
-                /** @description 1-128 characters of a-z, 0-9, ".", "_" and "-", starting with a letter or digit. The settings object is named "project". */
+                /** @description 1-128 characters of a-z, 0-9, ".", "_" and "-", starting with a letter or digit; a prompt or prompt_labels name is 1-256 characters of such segments joined by "/", sent as %2F. The settings object is named "project". */
                 name: components["parameters"]["ObjectName"];
             };
             cookie?: never;
@@ -8467,7 +9282,7 @@ export interface operations {
             };
             header?: never;
             path: {
-                /** @description 1-128 characters of a-z, 0-9, ".", "_" and "-", starting with a letter or digit. The settings object is named "project". */
+                /** @description 1-128 characters of a-z, 0-9, ".", "_" and "-", starting with a letter or digit; a prompt or prompt_labels name is 1-256 characters of such segments joined by "/", sent as %2F. The settings object is named "project". */
                 name: components["parameters"]["ObjectName"];
             };
             cookie?: never;
@@ -8507,7 +9322,7 @@ export interface operations {
             };
             header?: never;
             path: {
-                /** @description 1-128 characters of a-z, 0-9, ".", "_" and "-", starting with a letter or digit. The settings object is named "project". */
+                /** @description 1-128 characters of a-z, 0-9, ".", "_" and "-", starting with a letter or digit; a prompt or prompt_labels name is 1-256 characters of such segments joined by "/", sent as %2F. The settings object is named "project". */
                 name: components["parameters"]["ObjectName"];
             };
             cookie?: never;
@@ -8534,7 +9349,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                /** @description 1-128 characters of a-z, 0-9, ".", "_" and "-", starting with a letter or digit. The settings object is named "project". */
+                /** @description 1-128 characters of a-z, 0-9, ".", "_" and "-", starting with a letter or digit; a prompt or prompt_labels name is 1-256 characters of such segments joined by "/", sent as %2F. The settings object is named "project". */
                 name: components["parameters"]["ObjectName"];
             };
             cookie?: never;
@@ -8579,7 +9394,7 @@ export interface operations {
             };
             header?: never;
             path: {
-                /** @description 1-128 characters of a-z, 0-9, ".", "_" and "-", starting with a letter or digit. The settings object is named "project". */
+                /** @description 1-128 characters of a-z, 0-9, ".", "_" and "-", starting with a letter or digit; a prompt or prompt_labels name is 1-256 characters of such segments joined by "/", sent as %2F. The settings object is named "project". */
                 name: components["parameters"]["ObjectName"];
             };
             cookie?: never;
@@ -8614,7 +9429,7 @@ export interface operations {
                 "X-Bobr-On-Behalf-Of"?: components["parameters"]["OnBehalfOf"];
             };
             path: {
-                /** @description 1-128 characters of a-z, 0-9, ".", "_" and "-", starting with a letter or digit. The settings object is named "project". */
+                /** @description 1-128 characters of a-z, 0-9, ".", "_" and "-", starting with a letter or digit; a prompt or prompt_labels name is 1-256 characters of such segments joined by "/", sent as %2F. The settings object is named "project". */
                 name: components["parameters"]["ObjectName"];
             };
             cookie?: never;
@@ -8654,7 +9469,7 @@ export interface operations {
                 "X-Bobr-On-Behalf-Of"?: components["parameters"]["OnBehalfOf"];
             };
             path: {
-                /** @description 1-128 characters of a-z, 0-9, ".", "_" and "-", starting with a letter or digit. The settings object is named "project". */
+                /** @description 1-128 characters of a-z, 0-9, ".", "_" and "-", starting with a letter or digit; a prompt or prompt_labels name is 1-256 characters of such segments joined by "/", sent as %2F. The settings object is named "project". */
                 name: components["parameters"]["ObjectName"];
                 /** @description The variant's name. */
                 variant: string;
@@ -8692,7 +9507,7 @@ export interface operations {
                 "X-Bobr-On-Behalf-Of"?: components["parameters"]["OnBehalfOf"];
             };
             path: {
-                /** @description 1-128 characters of a-z, 0-9, ".", "_" and "-", starting with a letter or digit. The settings object is named "project". */
+                /** @description 1-128 characters of a-z, 0-9, ".", "_" and "-", starting with a letter or digit; a prompt or prompt_labels name is 1-256 characters of such segments joined by "/", sent as %2F. The settings object is named "project". */
                 name: components["parameters"]["ObjectName"];
                 /** @description The variant's name. */
                 variant: string;
@@ -9366,7 +10181,7 @@ export interface operations {
                 "X-Bobr-On-Behalf-Of"?: components["parameters"]["OnBehalfOf"];
             };
             path: {
-                /** @description 1-128 characters of a-z, 0-9, ".", "_" and "-", starting with a letter or digit. The settings object is named "project". */
+                /** @description 1-128 characters of a-z, 0-9, ".", "_" and "-", starting with a letter or digit; a prompt or prompt_labels name is 1-256 characters of such segments joined by "/", sent as %2F. The settings object is named "project". */
                 name: components["parameters"]["ObjectName"];
             };
             cookie?: never;
@@ -9742,7 +10557,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                /** @description 1-128 characters of a-z, 0-9, ".", "_" and "-", starting with a letter or digit. The settings object is named "project". */
+                /** @description 1-128 characters of a-z, 0-9, ".", "_" and "-", starting with a letter or digit; a prompt or prompt_labels name is 1-256 characters of such segments joined by "/", sent as %2F. The settings object is named "project". */
                 name: components["parameters"]["ObjectName"];
             };
             cookie?: never;
@@ -9769,7 +10584,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                /** @description 1-128 characters of a-z, 0-9, ".", "_" and "-", starting with a letter or digit. The settings object is named "project". */
+                /** @description 1-128 characters of a-z, 0-9, ".", "_" and "-", starting with a letter or digit; a prompt or prompt_labels name is 1-256 characters of such segments joined by "/", sent as %2F. The settings object is named "project". */
                 name: components["parameters"]["ObjectName"];
             };
             cookie?: never;
@@ -9804,7 +10619,7 @@ export interface operations {
                 "X-Bobr-On-Behalf-Of"?: components["parameters"]["OnBehalfOf"];
             };
             path: {
-                /** @description 1-128 characters of a-z, 0-9, ".", "_" and "-", starting with a letter or digit. The settings object is named "project". */
+                /** @description 1-128 characters of a-z, 0-9, ".", "_" and "-", starting with a letter or digit; a prompt or prompt_labels name is 1-256 characters of such segments joined by "/", sent as %2F. The settings object is named "project". */
                 name: components["parameters"]["ObjectName"];
             };
             cookie?: never;
@@ -9844,7 +10659,7 @@ export interface operations {
                 "X-Bobr-On-Behalf-Of"?: components["parameters"]["OnBehalfOf"];
             };
             path: {
-                /** @description 1-128 characters of a-z, 0-9, ".", "_" and "-", starting with a letter or digit. The settings object is named "project". */
+                /** @description 1-128 characters of a-z, 0-9, ".", "_" and "-", starting with a letter or digit; a prompt or prompt_labels name is 1-256 characters of such segments joined by "/", sent as %2F. The settings object is named "project". */
                 name: components["parameters"]["ObjectName"];
             };
             cookie?: never;
@@ -9923,6 +10738,551 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
+        };
+    };
+    listPrompts: {
+        parameters: {
+            query?: {
+                /** @description Only prompts whose name starts with this. */
+                prefix?: string;
+                /** @description Only prompts with this label. */
+                label?: string;
+                /** @description Only prompts whose newest version has this tag. */
+                tag?: string;
+                /** @description Only prompts whose name or description holds this text. */
+                q?: string;
+                /** @description Add each prompt's `version` and `spec`. */
+                full?: boolean;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The prompts, by name. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PromptList"];
+                };
+            };
+            400: components["responses"]["Invalid"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    getPrompt: {
+        parameters: {
+            query?: {
+                version?: number;
+                /** @description A label, or `latest`. Not with `version`. */
+                label?: string;
+                /** @description Add `resolved`, the template with its includes expanded. */
+                resolve?: boolean;
+            };
+            header?: never;
+            path: {
+                /** @description A prompt name, 1-256 characters of segments of a-z, 0-9, ".", "_" and "-", each starting with a letter or digit, joined by "/" and sent as %2F, with no "..". */
+                name: components["parameters"]["PromptName"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The version. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PromptVersionDetail"];
+                };
+            };
+            400: components["responses"]["Invalid"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    listPromptVersions: {
+        parameters: {
+            query?: {
+                /** @description Only versions below this one. */
+                before?: number;
+                /** @description Page size. Default 50, max 500. */
+                limit?: components["parameters"]["Limit"];
+            };
+            header?: never;
+            path: {
+                /** @description A prompt name, 1-256 characters of segments of a-z, 0-9, ".", "_" and "-", each starting with a letter or digit, joined by "/" and sent as %2F, with no "..". */
+                name: components["parameters"]["PromptName"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description One page of versions. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PromptVersionList"];
+                };
+            };
+            400: components["responses"]["Invalid"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    diffPrompt: {
+        parameters: {
+            query: {
+                from: number;
+                to: number;
+            };
+            header?: never;
+            path: {
+                /** @description A prompt name, 1-256 characters of segments of a-z, 0-9, ".", "_" and "-", each starting with a letter or digit, joined by "/" and sent as %2F, with no "..". */
+                name: components["parameters"]["PromptName"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The diff. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PromptDiff"];
+                };
+            };
+            400: components["responses"]["Invalid"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    getPromptStats: {
+        parameters: {
+            query?: {
+                /** @description An RFC 3339 time, or `<n>h` or `<n>d` back from now. Default `7d`. */
+                since?: string;
+            };
+            header?: never;
+            path: {
+                /** @description A prompt name, 1-256 characters of segments of a-z, 0-9, ".", "_" and "-", each starting with a letter or digit, joined by "/" and sent as %2F, with no "..". */
+                name: components["parameters"]["PromptName"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The stats. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PromptStatsReport"];
+                };
+            };
+            400: components["responses"]["Invalid"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    setPromptLabel: {
+        parameters: {
+            query?: {
+                /** @description Validate and answer what would happen, without writing. */
+                dry_run?: components["parameters"]["DryRun"];
+            };
+            header: {
+                /** @description Why this write is made. Stored on the change. At most 1,000 bytes of valid UTF-8, with no control characters. */
+                "X-Bobr-Reason": components["parameters"]["Reason"];
+                /** @description The issue or person an agent acts for. Stored on the change. At most 1,000 bytes of valid UTF-8, with no control characters. */
+                "X-Bobr-On-Behalf-Of"?: components["parameters"]["OnBehalfOf"];
+            };
+            path: {
+                /** @description A prompt name, 1-256 characters of segments of a-z, 0-9, ".", "_" and "-", each starting with a letter or digit, joined by "/" and sent as %2F, with no "..". */
+                name: components["parameters"]["PromptName"];
+                /** @description A label name, 1-64 characters of a-z, 0-9, "_" and "-", not "latest" and not "v" and digits. */
+                label: components["parameters"]["PromptLabel"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SetPromptLabelRequest"];
+            };
+        };
+        responses: {
+            /** @description The written `prompt_labels` object and its change, or `no_change`. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PromptLabelResult"] | components["schemas"]["NoChange"];
+                };
+            };
+            400: components["responses"]["Invalid"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["CheckFailed"];
+        };
+    };
+    deletePromptLabel: {
+        parameters: {
+            query?: {
+                /** @description Validate and answer what would happen, without writing. */
+                dry_run?: components["parameters"]["DryRun"];
+            };
+            header: {
+                /** @description Why this write is made. Stored on the change. At most 1,000 bytes of valid UTF-8, with no control characters. */
+                "X-Bobr-Reason": components["parameters"]["Reason"];
+                /** @description The issue or person an agent acts for. Stored on the change. At most 1,000 bytes of valid UTF-8, with no control characters. */
+                "X-Bobr-On-Behalf-Of"?: components["parameters"]["OnBehalfOf"];
+            };
+            path: {
+                /** @description A prompt name, 1-256 characters of segments of a-z, 0-9, ".", "_" and "-", each starting with a letter or digit, joined by "/" and sent as %2F, with no "..". */
+                name: components["parameters"]["PromptName"];
+                /** @description A label name, 1-64 characters of a-z, 0-9, "_" and "-", not "latest" and not "v" and digits. */
+                label: components["parameters"]["PromptLabel"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The written object and its change. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WriteResult"];
+                };
+            };
+            400: components["responses"]["Invalid"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    checkPrompt: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description A prompt name, 1-256 characters of segments of a-z, 0-9, ".", "_" and "-", each starting with a letter or digit, joined by "/" and sent as %2F, with no "..". */
+                name: components["parameters"]["PromptName"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CheckPromptRequest"];
+            };
+        };
+        responses: {
+            /** @description The check results. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CheckPromptResult"];
+                };
+            };
+            400: components["responses"]["Invalid"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    renderPrompt: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RenderPromptRequest"];
+            };
+        };
+        responses: {
+            /** @description The rendered prompt. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RenderPromptResult"];
+                };
+            };
+            400: components["responses"]["Invalid"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    pushPrompts: {
+        parameters: {
+            query?: {
+                /** @description Validate and answer what would happen, without writing. */
+                dry_run?: components["parameters"]["DryRun"];
+            };
+            header: {
+                /** @description Why this write is made. Stored on the change. At most 1,000 bytes of valid UTF-8, with no control characters. */
+                "X-Bobr-Reason": components["parameters"]["Reason"];
+                /** @description The issue or person an agent acts for. Stored on the change. At most 1,000 bytes of valid UTF-8, with no control characters. */
+                "X-Bobr-On-Behalf-Of"?: components["parameters"]["OnBehalfOf"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PushPromptsRequest"];
+            };
+        };
+        responses: {
+            /** @description One result per prompt, and the changes written. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PushPromptsResult"];
+                };
+            };
+            400: components["responses"]["Invalid"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["CheckFailed"];
+        };
+    };
+    bindPrompt: {
+        parameters: {
+            query?: {
+                /** @description Validate and answer what would happen, without writing. */
+                dry_run?: components["parameters"]["DryRun"];
+            };
+            header: {
+                /** @description Why this write is made. Stored on the change. At most 1,000 bytes of valid UTF-8, with no control characters. */
+                "X-Bobr-Reason": components["parameters"]["Reason"];
+                /** @description The issue or person an agent acts for. Stored on the change. At most 1,000 bytes of valid UTF-8, with no control characters. */
+                "X-Bobr-On-Behalf-Of"?: components["parameters"]["OnBehalfOf"];
+            };
+            path: {
+                /** @description 1-128 characters of a-z, 0-9, ".", "_" and "-", starting with a letter or digit; a prompt or prompt_labels name is 1-256 characters of such segments joined by "/", sent as %2F. The settings object is named "project". */
+                name: components["parameters"]["ObjectName"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BindPromptRequest"];
+            };
+        };
+        responses: {
+            /** @description The written operation and its change, or `no_change`. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WriteResult"] | components["schemas"]["NoChange"];
+                };
+            };
+            400: components["responses"]["Invalid"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    createPlaygroundRun: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PlaygroundRunRequest"];
+            };
+        };
+        responses: {
+            /** @description One result per column, in order. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlaygroundRunResult"];
+                };
+            };
+            400: components["responses"]["Invalid"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    fetchPrompt: {
+        parameters: {
+            query?: {
+                label?: string;
+                version?: number;
+            };
+            header?: {
+                /** @description The `ETag` of an earlier answer; the route answers 304 while it still holds. */
+                "If-None-Match"?: components["parameters"]["IfNoneMatch"];
+            };
+            path: {
+                /** @description A prompt name, 1-256 characters of segments of a-z, 0-9, ".", "_" and "-", each starting with a letter or digit, joined by "/" and sent as %2F, with no "..". */
+                name: components["parameters"]["PromptName"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The prompt. */
+            200: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ResolvedPrompt"];
+                };
+            };
+            /** @description The prompt has not changed since the `ETag` sent; no body. */
+            304: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["Invalid"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    fetchPrompts: {
+        parameters: {
+            query?: {
+                label?: string;
+                /** @description Only prompts whose name starts with this. */
+                prefix?: string;
+            };
+            header?: {
+                /** @description The `ETag` of an earlier answer; the route answers 304 while it still holds. */
+                "If-None-Match"?: components["parameters"]["IfNoneMatch"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The prompts, by name. */
+            200: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FetchedPromptList"];
+                };
+            };
+            /** @description No prompt of the set has changed since the `ETag` sent; no body. */
+            304: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["Invalid"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    langfuseGetPrompt: {
+        parameters: {
+            query?: {
+                label?: string;
+                version?: number;
+                resolve?: boolean;
+            };
+            header?: never;
+            path: {
+                /** @description A prompt name, 1-256 characters of segments of a-z, 0-9, ".", "_" and "-", each starting with a letter or digit, joined by "/" and sent as %2F, with no "..". */
+                name: components["parameters"]["PromptName"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The prompt. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LangfusePrompt"];
+                };
+            };
+            400: components["responses"]["LangfuseFailed"];
+            401: components["responses"]["LangfuseFailed"];
+            403: components["responses"]["LangfuseFailed"];
+            404: components["responses"]["LangfuseFailed"];
+        };
+    };
+    langfuseListPrompts: {
+        parameters: {
+            query?: {
+                name?: string;
+                label?: string;
+                tag?: string;
+                page?: number;
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description One page of prompts. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LangfusePromptList"];
+                };
+            };
+            400: components["responses"]["LangfuseFailed"];
+            401: components["responses"]["LangfuseFailed"];
+            403: components["responses"]["LangfuseFailed"];
         };
     };
     otlpTraces: {
@@ -10077,7 +11437,7 @@ export interface operations {
             };
             header?: never;
             path: {
-                /** @description 1-128 characters of a-z, 0-9, ".", "_" and "-", starting with a letter or digit. The settings object is named "project". */
+                /** @description 1-128 characters of a-z, 0-9, ".", "_" and "-", starting with a letter or digit; a prompt or prompt_labels name is 1-256 characters of such segments joined by "/", sent as %2F. The settings object is named "project". */
                 name: components["parameters"]["ObjectName"];
             };
             cookie?: never;
@@ -10106,7 +11466,7 @@ export interface operations {
             };
             header?: never;
             path: {
-                /** @description 1-128 characters of a-z, 0-9, ".", "_" and "-", starting with a letter or digit. The settings object is named "project". */
+                /** @description 1-128 characters of a-z, 0-9, ".", "_" and "-", starting with a letter or digit; a prompt or prompt_labels name is 1-256 characters of such segments joined by "/", sent as %2F. The settings object is named "project". */
                 name: components["parameters"]["ObjectName"];
             };
             cookie?: never;
@@ -10139,7 +11499,7 @@ export interface operations {
             };
             header?: never;
             path: {
-                /** @description 1-128 characters of a-z, 0-9, ".", "_" and "-", starting with a letter or digit. The settings object is named "project". */
+                /** @description 1-128 characters of a-z, 0-9, ".", "_" and "-", starting with a letter or digit; a prompt or prompt_labels name is 1-256 characters of such segments joined by "/", sent as %2F. The settings object is named "project". */
                 name: components["parameters"]["ObjectName"];
             };
             cookie?: never;
@@ -10192,7 +11552,7 @@ export interface operations {
             };
             header?: never;
             path: {
-                /** @description 1-128 characters of a-z, 0-9, ".", "_" and "-", starting with a letter or digit. The settings object is named "project". */
+                /** @description 1-128 characters of a-z, 0-9, ".", "_" and "-", starting with a letter or digit; a prompt or prompt_labels name is 1-256 characters of such segments joined by "/", sent as %2F. The settings object is named "project". */
                 name: components["parameters"]["ObjectName"];
             };
             cookie?: never;
@@ -10219,7 +11579,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                /** @description 1-128 characters of a-z, 0-9, ".", "_" and "-", starting with a letter or digit. The settings object is named "project". */
+                /** @description 1-128 characters of a-z, 0-9, ".", "_" and "-", starting with a letter or digit; a prompt or prompt_labels name is 1-256 characters of such segments joined by "/", sent as %2F. The settings object is named "project". */
                 name: components["parameters"]["ObjectName"];
             };
             cookie?: never;
@@ -10276,7 +11636,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                /** @description 1-128 characters of a-z, 0-9, ".", "_" and "-", starting with a letter or digit. The settings object is named "project". */
+                /** @description 1-128 characters of a-z, 0-9, ".", "_" and "-", starting with a letter or digit; a prompt or prompt_labels name is 1-256 characters of such segments joined by "/", sent as %2F. The settings object is named "project". */
                 name: components["parameters"]["ObjectName"];
             };
             cookie?: never;
@@ -10419,7 +11779,7 @@ export interface operations {
             };
             header?: never;
             path: {
-                /** @description 1-128 characters of a-z, 0-9, ".", "_" and "-", starting with a letter or digit. The settings object is named "project". */
+                /** @description 1-128 characters of a-z, 0-9, ".", "_" and "-", starting with a letter or digit; a prompt or prompt_labels name is 1-256 characters of such segments joined by "/", sent as %2F. The settings object is named "project". */
                 name: components["parameters"]["ObjectName"];
             };
             cookie?: never;
@@ -10446,7 +11806,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                /** @description 1-128 characters of a-z, 0-9, ".", "_" and "-", starting with a letter or digit. The settings object is named "project". */
+                /** @description 1-128 characters of a-z, 0-9, ".", "_" and "-", starting with a letter or digit; a prompt or prompt_labels name is 1-256 characters of such segments joined by "/", sent as %2F. The settings object is named "project". */
                 name: components["parameters"]["ObjectName"];
             };
             cookie?: never;
@@ -10478,7 +11838,7 @@ export interface operations {
                 "X-Bobr-On-Behalf-Of"?: components["parameters"]["OnBehalfOf"];
             };
             path: {
-                /** @description 1-128 characters of a-z, 0-9, ".", "_" and "-", starting with a letter or digit. The settings object is named "project". */
+                /** @description 1-128 characters of a-z, 0-9, ".", "_" and "-", starting with a letter or digit; a prompt or prompt_labels name is 1-256 characters of such segments joined by "/", sent as %2F. The settings object is named "project". */
                 name: components["parameters"]["ObjectName"];
             };
             cookie?: never;

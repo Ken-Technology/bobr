@@ -8,6 +8,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
+	"strings"
 	"time"
 )
 
@@ -53,6 +55,41 @@ type Snapshot struct {
 	// treats every call of the project as sensitive, as the skipped object may
 	// have turned capture off.
 	SkippedNames map[Kind][]string
+
+	// Prompts holds the expanded prompts the call path may use, keyed by PromptKey: every held version under
+	// "name@vN", and each label (and "latest") under "name@label", pointing at its version's entry. Held:
+	// every labelled version, the newest version, every version a binding or an include pins. Nil in the
+	// store's own snapshot; the prompt store wrapper fills it.
+	Prompts      map[string]*ResolvedPrompt
+	PromptLatest map[string]int64            // the newest version of each live prompt
+	PromptLabels map[string]map[string]int64 // each live prompt's labels
+}
+
+// Prompt returns a copy of the snapshot's prompt for ref, with Label set to the label asked ("production"
+// for an empty label, "" for a pinned version), or nil when the snapshot does not hold it.
+func (s *Snapshot) Prompt(ref PromptRef) *ResolvedPrompt {
+	rp := s.Prompts[PromptKey(ref)]
+	if rp == nil {
+		return nil
+	}
+	out := *rp
+	out.Label = ""
+	if ref.Version <= 0 {
+		out.Label = ref.Label
+		if out.Label == "" {
+			out.Label = DefaultPromptLabel
+		}
+	}
+	out.Messages = slices.Clone(rp.Messages)
+	out.Variables = slices.Clone(rp.Variables)
+	for i, v := range out.Variables {
+		if v.Required != nil {
+			required := *v.Required
+			out.Variables[i].Required = &required
+		}
+	}
+	out.Includes = slices.Clone(rp.Includes)
+	return &out
 }
 
 // SecretInfo is what bobr shows of a secret: its name and when it was last set, never its value.
@@ -70,7 +107,8 @@ type PutObject struct {
 	Delete          bool
 	Reason          string
 	Actor           string
-	ActorKind       string // "key" | "user" | "system"
+	ActorKind       string   // "key" | "user" | "system"
+	ActorRole       Role4Key // the caller's role; "" for a write bobr makes itself
 	OnBehalfOf      string
 	ExpectedVersion *int64 // nil means do not check
 	RevertOf        *int64
@@ -93,7 +131,34 @@ var (
 	ErrInvalid         = errors.New("invalid")        // a write the store refuses, or a call bobr refuses; wrap it with the reason: Errorf(ErrInvalid, "...")
 	ErrConflict        = errors.New("conflict")       // a write the stored state forbids, such as revoking the project's last admin key; wrap it with the reason
 	ErrUnreadable      = errors.New("unreadable")     // a call that needs a stored object this binary cannot decode; wrap it with which
+	ErrForbidden       = errors.New("forbidden")      // the caller's role may not make this write; 403
+	ErrCheckFailed     = errors.New("check failed")   // a promotion check failed; 409; wrapped by *CheckError
 )
+
+// CheckResult is one promotion check's answer.
+type CheckResult struct {
+	Name     string `json:"name"`
+	OK       bool   `json:"ok"`
+	Message  string `json:"message,omitempty"`
+	Advisory bool   `json:"advisory,omitempty"` // a failed advisory result is shown and never refuses a move
+}
+
+// CheckError is a refusal by one or more failed checks. It wraps ErrCheckFailed.
+type CheckError struct{ Checks []CheckResult }
+
+// Error is "checks failed: <name>: <message>; <name>: <message>", the failed checks only.
+func (e *CheckError) Error() string {
+	var failed []string
+	for _, c := range e.Checks {
+		if !c.OK {
+			failed = append(failed, c.Name+": "+c.Message)
+		}
+	}
+	return "checks failed: " + strings.Join(failed, "; ")
+}
+
+// Unwrap returns ErrCheckFailed.
+func (e *CheckError) Unwrap() error { return ErrCheckFailed }
 
 // Store is bobr's database.
 type Store interface {
@@ -214,6 +279,7 @@ type Store interface {
 	// batch: the batch lane's store interface.
 
 	// prompts: the prompt store's store interface.
+	PromptStore
 
 	// evals: the eval runner's store interface.
 
@@ -260,14 +326,19 @@ type ResolveInput struct {
 // Resolved is the one config a call runs with.
 // GET /admin/v1/resolve returns it as JSON.
 type Resolved struct {
-	Operation    string        `json:"operation"`
-	Group        string        `json:"group"`
-	Variant      string        `json:"variant"`
-	Type         OperationType `json:"type"`
-	Sensitive    bool          `json:"sensitive"`
-	Settings     Settings      `json:"settings"`
-	ModelName    string        `json:"model_name"`
-	ModelVersion int64         `json:"model_version"`
+	Operation    string          `json:"operation"`
+	Group        string          `json:"group"`
+	Variant      string          `json:"variant"`
+	Type         OperationType   `json:"type"`
+	Sensitive    bool            `json:"sensitive"`
+	Settings     Settings        `json:"settings"`
+	ModelName    string          `json:"model_name"`
+	ModelVersion int64           `json:"model_version"`
+	Prompt       *ResolvedPrompt `json:"prompt,omitempty"` // the bound prompt, expanded; set by the prompt resolver
+	// PromptLatest is the snapshot's newest version of every prompt, set by the prompt resolver on every chat
+	// call, so the fill step can check an X-Bobr-Prompt header without the snapshot. Not in JSON, so not in
+	// ConfigHash.
+	PromptLatest map[string]int64 `json:"-"`
 	// Model is the model's spec, with Model.Route set to the effective route
 	// of this call: EffectiveRoute(ModelName, the model's route,
 	// Settings.Vendors). The resolver builds it and the router walks
