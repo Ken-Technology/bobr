@@ -1,0 +1,276 @@
+// Copyright 2026 The bobr Authors
+// SPDX-License-Identifier: Apache-2.0
+
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { screen } from '@testing-library/react';
+import { renderWithApp } from '../../test/render';
+import type { FixtureRoute } from '../../fixtures/transport';
+
+function row(key: string, day: string, cost_usd: number, calls = 10) {
+  return { key, day, calls, cost_usd, input_tokens: 0, cache_read_tokens: 0, cache_write_tokens: 0,
+    cache_write_long_tokens: 0, reasoning_tokens: 0, output_tokens: 0, errors: 0 };
+}
+
+// ROWS[by][month], the month being the first 7 characters of since.
+const ROWS: Record<string, Record<string, ReturnType<typeof row>[]>> = {
+  group: {
+    '2026-11': [row('search', '2026-11-01', 50), row('support', '2026-11-01', 100), row('support', '2026-11-22', 200), row('search', '2026-11-23', 150)],
+    '2026-10': [row('support', '2026-10-01', 150), row('search', '2026-10-20', 80), row('support', '2026-10-30', 300)],
+  },
+  operation: {
+    '2026-11': [row('search.embed', '2026-11-01', 200), row('support.reply', '2026-11-01', 300)],
+    '2026-10': [],
+  },
+};
+
+const spend: FixtureRoute = {
+  method: 'GET',
+  path: '/admin/v1/spend',
+  reply: (req) => ({ body: { rows: ROWS[req.query.get('by') ?? 'group']?.[req.query.get('since')!.slice(0, 7)] ?? [] } }),
+};
+
+describe('spend', () => {
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-11-23T12:00:00Z'));
+  });
+  afterEach(() => vi.useRealTimers());
+
+  it('shows the month against the same days of last month, split by group', async () => {
+    const { calls } = renderWithApp({ routes: [spend], hash: '#/spend' });
+
+    expect(await screen.findByText('$500.00')).toBeTruthy();                // spent this month
+    expect(screen.getByText('+117.4%')).toBeTruthy();                      // 500 against 230
+    expect(screen.getByText(/against \$230\.00 by Oct 23/)).toBeTruthy();  // October's days 1 to 23
+    expect(screen.getByText('$666.67')).toBeTruthy();                       // projected: 500 / (22.5 / 30)
+    expect(screen.getByText(/October closed at \$530\.00/)).toBeTruthy();
+
+    const nov = calls.find((c) => c.path === '/admin/v1/spend' && c.query.get('since') === '2026-11-01T00:00:00Z');
+    expect(nov?.query.get('until')).toBe('2026-12-01T00:00:00Z');
+    expect(nov?.query.get('interval')).toBe('day');
+    expect(nov?.query.get('by')).toBe('group');
+    expect(calls.some((c) => c.path === '/admin/v1/spend' && c.query.get('since') === '2026-10-01T00:00:00Z')).toBe(true);
+
+    const support = screen.getByRole('button', { name: 'support' }).closest('.tr')!;
+    const search = screen.getByRole('button', { name: 'search' }).closest('.tr')!;
+    expect(support.textContent).toContain('$300.00');
+    expect(support.textContent).toContain('60%');
+    expect(support.textContent).toContain('+100.0%');                       // 300 against 150
+    expect(search.textContent).toContain('+150.0%');                        // 200 against 80
+    expect(support.compareDocumentPosition(search) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it('switches the dimension and follows one key in the chart', async () => {
+    const { calls, user } = renderWithApp({ routes: [spend], hash: '#/spend' });
+    await screen.findByText('$500.00');
+
+    await user.click(screen.getByRole('button', { name: 'Operation' }));
+    const reply = await screen.findByRole('button', { name: 'support.reply' });
+    expect(calls.some((c) => c.path === '/admin/v1/spend' && c.query.get('by') === 'operation')).toBe(true);
+    expect(window.location.hash).toContain('by=operation');
+
+    await user.click(reply);
+    expect(screen.getByRole('button', { name: 'support.reply' }).getAttribute('aria-pressed')).toBe('true');
+    expect(screen.getByRole('img', { name: /Daily spend of support\.reply/ })).toBeTruthy();
+  });
+
+  it('shows a past month with no projection', async () => {
+    const { calls } = renderWithApp({ routes: [spend], hash: '#/spend?month=2026-10' });
+    expect(await screen.findByText('Spent in October 2026')).toBeTruthy();
+    expect(screen.queryByText(/Projected/)).toBeNull();
+    expect(calls.some((c) => c.path === '/admin/v1/spend' && c.query.get('since') === '2026-09-01T00:00:00Z')).toBe(true);
+    expect(screen.getByRole('button', { name: 'Next month' }).hasAttribute('disabled')).toBe(false);
+  });
+
+  it('shows the others row, what failed attempts cost and unpriced calls', async () => {
+    const extra: FixtureRoute = {
+      method: 'GET',
+      path: '/admin/v1/spend',
+      reply: (req) => ({ body: { rows: req.query.get('since')!.startsWith('2026-11') ? [
+        { ...row('support', '2026-11-02', 300), wasted_cost_usd: 30, unpriced_calls: 0 },
+        { ...row('', '2026-11-02', 100), others: true, wasted_cost_usd: 0, unpriced_calls: 4 },
+      ] : [] } }),
+    };
+    renderWithApp({ routes: [extra], hash: '#/spend' });
+
+    expect(await screen.findByText('Others')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Others' })).toBeNull();
+    expect(screen.getByText('$30.00')).toBeTruthy();                        // spent on failed attempts
+    expect(screen.getByText('7.5% of spend')).toBeTruthy();                 // 30 of 400
+    expect(screen.getByText('4 calls had no price and count as $0.')).toBeTruthy();
+  });
+
+  it('opens the calls behind a number, and filters by group or operation', async () => {
+    const { calls, user } = renderWithApp({ routes: [spend], hash: '#/spend' });
+    await screen.findByText('$500.00');
+    expect(screen.getByRole('link', { name: 'Calls of support' }).getAttribute('href'))
+      .toBe('#/calls?group=support&since=2026-11-01&until=2026-12-01');
+
+    await user.type(screen.getByLabelText('Filter spend'), 'operation:support.reply{Enter}');
+    expect(window.location.hash).toContain('operation=support.reply');
+    expect(calls.some((c) => c.path === '/admin/v1/spend' && c.query.get('operation') === 'support.reply')).toBe(true);
+    expect((await screen.findByRole('link', { name: 'Calls of support' })).getAttribute('href'))
+      .toBe('#/calls?operation=support.reply&group=support&since=2026-11-01&until=2026-12-01');
+  });
+
+  it('says so while the server has no spend report', async () => {
+    const notBuilt: FixtureRoute = {
+      method: 'GET',
+      path: '/admin/v1/spend',
+      reply: () => ({ status: 404, body: { error: { code: 'not_found', message: 'GET /admin/v1/spend is not built yet' } } }),
+    };
+    renderWithApp({ routes: [notBuilt], hash: '#/spend' });
+    expect(await screen.findByText('This server does not have this yet.')).toBeTruthy();
+  });
+
+  it('steps between months and back to this one', async () => {
+    const { user } = renderWithApp({ routes: [spend], hash: '#/spend?by=operation' });
+    await screen.findByText('Spent this month');
+    expect(screen.getByRole('button', { name: 'Next month' }).hasAttribute('disabled')).toBe(true);
+
+    await user.click(screen.getByRole('button', { name: 'Previous month' }));
+    expect(window.location.hash).toBe('#/spend?by=operation&month=2026-10');
+    expect(await screen.findByText('Spent in October 2026')).toBeTruthy();
+    expect(screen.getByText('No calls in October 2026.')).toBeTruthy();
+
+    await user.click(screen.getByRole('button', { name: 'October 2026' }));
+    expect(window.location.hash).toBe('#/spend?by=operation');
+    expect(await screen.findByText('Spent this month')).toBeTruthy();
+  });
+
+  it('opens the failed attempts of a past month', async () => {
+    const failing: FixtureRoute = {
+      method: 'GET',
+      path: '/admin/v1/spend',
+      reply: (req) => ({ body: { rows: req.query.get('since')!.startsWith('2026-10') ? [{ ...row('support', '2026-10-04', 20, 7), errors: 3 }] : [] } }),
+    };
+    renderWithApp({ routes: [failing], hash: '#/spend?month=2026-10&group=support' });
+    const link = await screen.findByRole('link', { name: '3 failed attempts' });
+    expect(link.getAttribute('href')).toBe('#/calls?group=support&status=error&since=2026-10-01&until=2026-11-01');
+    expect(screen.getByText('Nothing spent in September')).toBeTruthy();
+    expect(screen.getByRole('link', { name: '$20.00' }).getAttribute('href')).toBe('#/calls?group=support&since=2026-10-01&until=2026-11-01');
+  });
+
+  it('says free text filters nothing here', async () => {
+    const { calls, user } = renderWithApp({ routes: [spend], hash: '#/spend' });
+    await screen.findByText('$500.00');
+    await user.type(screen.getByLabelText('Filter spend'), 'group:search refunds{Enter}');
+    expect(await screen.findByText('Filter with group: or operation:.')).toBeTruthy();
+    expect(window.location.hash).toBe('#/spend?group=search');
+    expect(calls.some((c) => c.path === '/admin/v1/spend' && c.query.get('group') === 'search')).toBe(true);
+    expect((screen.getByLabelText('Filter spend') as HTMLInputElement).value).toBe('group:search refunds');
+  });
+
+  it("opens a day's calls from the chart, of the selected key", async () => {
+    const { user } = renderWithApp({ routes: [spend], hash: '#/spend?key=support' });
+    const plot = (await screen.findByRole('img', { name: 'Daily spend of support, November 2026 against October 2026' }))
+      .querySelector('rect')!;
+    // jsdom lays nothing out: give the plot 29 px per day from x 0.
+    plot.getBoundingClientRect = () => ({ left: 0, width: 29 * 29, top: 0, height: 236, right: 841, bottom: 236, x: 0, y: 0, toJSON: () => ({}) });
+    await user.pointer({ target: plot, coords: { clientX: 22 * 29 } });
+    expect(screen.getByText('Nov 23, so far')).toBeTruthy();
+    expect(screen.getByText('Oct 23')).toBeTruthy();
+    await user.pointer({ keys: '[MouseRight]', target: plot, coords: { clientX: 22 * 29 } });
+    await user.pointer({ keys: '[MouseMiddle]', target: plot, coords: { clientX: 22 * 29 } });
+    expect(window.location.hash).toBe('#/spend?key=support');               // only the main button opens a day
+    await user.pointer({ keys: '[MouseLeft]', target: plot, coords: { clientX: 22 * 29 } });
+    expect(window.location.hash).toBe('#/calls?group=support&since=2026-11-23&until=2026-11-24');
+  });
+
+  it("shows a day on the first tap and opens its calls on the second", async () => {
+    const { user } = renderWithApp({ routes: [spend], hash: '#/spend' });
+    const plot = (await screen.findByRole('img', { name: /^Daily spend,/ })).querySelector('rect')!;
+    plot.getBoundingClientRect = () => ({ left: 0, width: 29 * 29, top: 0, height: 236, right: 841, bottom: 236, x: 0, y: 0, toJSON: () => ({}) });
+    await user.pointer({ keys: '[TouchA]', target: plot, coords: { clientX: 20 * 29 } });
+    expect(screen.getByText('Nov 21')).toBeTruthy();                       // the tooltip; day 21 has no axis label
+    expect(window.location.hash).toBe('#/spend');
+    await user.pointer({ keys: '[TouchA]', target: plot, coords: { clientX: 20 * 29 } });
+    expect(window.location.hash).toBe('#/calls?since=2026-11-21&until=2026-11-22');
+  });
+
+  it('clears the key when it is clicked again or the dimension changes, and asks for no limit', async () => {
+    const { calls, user } = renderWithApp({ routes: [spend], hash: '#/spend' });
+    await user.click(await screen.findByRole('button', { name: 'support' }));
+    expect(window.location.hash).toBe('#/spend?key=support');
+    await user.click(screen.getByRole('button', { name: 'support' }));
+    expect(window.location.hash).toBe('#/spend');
+    expect(screen.getByRole('button', { name: 'support' }).getAttribute('aria-pressed')).toBe('false');
+
+    await user.click(screen.getByRole('button', { name: 'search' }));
+    expect(window.location.hash).toBe('#/spend?key=search');
+    await user.click(screen.getByRole('button', { name: 'Operation' }));
+    expect(window.location.hash).toBe('#/spend?by=operation');
+    await screen.findByRole('button', { name: 'support.reply' });
+    const asked = calls.filter((c) => c.path === '/admin/v1/spend');
+    expect(asked.length).toBeGreaterThanOrEqual(4);
+    expect(asked.some((c) => c.query.has('limit'))).toBe(false);
+  });
+
+  it('names a row with no key, and gives it nothing to select or open', async () => {
+    // A call refused before it had an operation is stored with an empty group, operation and vendor.
+    const blank: FixtureRoute = {
+      method: 'GET',
+      path: '/admin/v1/spend',
+      reply: (req) => ({ body: { rows: req.query.get('since')!.startsWith('2026-11')
+        ? [row('', '2026-11-02', 0, 1), row('support', '2026-11-02', 300)] : [] } }),
+    };
+    renderWithApp({ routes: [blank], hash: '#/spend?key=' });
+
+    const none = await screen.findByText('No group');
+    expect(none.classList.contains('mono')).toBe(false);
+    const tr = none.closest('.tr')!;
+    expect(tr.querySelector('button')).toBeNull();
+    expect(tr.querySelector('a')).toBeNull();
+    expect(screen.getAllByRole('link', { name: /^Calls of/ }).map((a) => a.getAttribute('aria-label'))).toEqual(['Calls of support']);
+    // An empty key in the address selects nothing.
+    expect(screen.getByRole('img', { name: 'Daily spend, November 2026 against October 2026' })).toBeTruthy();
+    expect(screen.getByRole('heading', { name: 'Daily spend' })).toBeTruthy();
+  });
+
+  it('says when the month has no calls yet', async () => {
+    renderWithApp({ routes: [{ ...spend, reply: () => ({ body: { rows: [] } }) }], hash: '#/spend' });
+    expect(await screen.findByText('No calls in November yet.')).toBeTruthy();
+  });
+
+  it('counts one unpriced call in the singular', async () => {
+    const one: FixtureRoute = {
+      method: 'GET',
+      path: '/admin/v1/spend',
+      reply: () => ({ body: { rows: [{ ...row('support', '2026-11-02', 3), wasted_cost_usd: 0, unpriced_calls: 1 }] } }),
+    };
+    renderWithApp({ routes: [one], hash: '#/spend' });
+    expect(await screen.findByText('1 call had no price and counts as $0.')).toBeTruthy();
+  });
+
+  it('dates the comparison on the last day of a month longer than the one before', async () => {
+    vi.setSystemTime(new Date('2026-12-31T12:00:00Z'));
+    const dec: FixtureRoute = {
+      method: 'GET',
+      path: '/admin/v1/spend',
+      reply: (req) => ({ body: { rows: req.query.get('since')!.startsWith('2026-12')
+        ? [row('support', '2026-12-31', 120)] : [row('support', '2026-11-30', 100)] } }),
+    };
+    renderWithApp({ routes: [dec], hash: '#/spend' });
+    expect(await screen.findByText(/against \$100\.00 by Nov 30/)).toBeTruthy();
+  });
+
+  it('leaves room for the y labels of a spend under a dollar', async () => {
+    const tiny: FixtureRoute = {
+      method: 'GET',
+      path: '/admin/v1/spend',
+      reply: () => ({ body: { rows: [row('support', '2026-11-02', 0.002)] } }),
+    };
+    renderWithApp({ routes: [tiny], hash: '#/spend' });
+    const svg = await screen.findByRole('img', { name: /^Daily spend,/ });
+    const labels = [...svg.querySelectorAll('g text')];
+    expect(labels.map((t) => t.textContent)).toContain('$0.0030');
+    // An 11px label is at most 6.4px a character; it ends at its x, so it needs that much room on its left.
+    for (const t of labels) expect(Number(t.getAttribute('x'))).toBeGreaterThanOrEqual(6.4 * t.textContent!.length);
+  });
+
+  it('keeps the 44px label column for whole-dollar labels', async () => {
+    renderWithApp({ routes: [spend], hash: '#/spend' });
+    const svg = await screen.findByRole('img', { name: /^Daily spend,/ });
+    expect(svg.querySelector('line.g-line')!.getAttribute('x1')).toBe('44');
+  });
+});
