@@ -143,10 +143,12 @@ var contractCases = []contractCase{
 		always: "id call_id attempt project started_at operation group variant type model model_version vendor vendor_model status " +
 			"tier usage cost_usd cost_source latency_ms cache_status trusted source"},
 	{name: "SpendRow",
-		value: SpendRow{Key: "g", Day: "2026-01-02", Calls: 3, CostUSD: 0.5, InputTokens: 1, CacheReadTokens: 2, CacheWriteTokens: 3,
-			CacheWriteLongTokens: 6, ReasoningTokens: 4, OutputTokens: 5, Errors: 1},
-		keys:   "key day calls cost_usd input_tokens cache_read_tokens cache_write_tokens cache_write_long_tokens reasoning_tokens output_tokens errors",
-		always: "key calls cost_usd input_tokens cache_read_tokens cache_write_tokens cache_write_long_tokens reasoning_tokens output_tokens errors"},
+		value: SpendRow{Key: "g", Day: "2026-01-02", Others: true, Calls: 3, CostUSD: 0.5, WastedCostUSD: 0.25, UnpricedCalls: 2,
+			InputTokens: 1, CacheReadTokens: 2, CacheWriteTokens: 3, CacheWriteLongTokens: 6, ReasoningTokens: 4, OutputTokens: 5, Errors: 1},
+		keys: "key day others calls cost_usd wasted_cost_usd unpriced_calls input_tokens cache_read_tokens cache_write_tokens " +
+			"cache_write_long_tokens reasoning_tokens output_tokens errors",
+		always: "key calls cost_usd wasted_cost_usd unpriced_calls input_tokens cache_read_tokens cache_write_tokens cache_write_long_tokens " +
+			"reasoning_tokens output_tokens errors"},
 	{name: "Capture",
 		value:  Capture{CallID: "c", Project: "p", CreatedAt: t0, ExpiresAt: t1, Request: []byte("req"), Response: []byte("resp")},
 		keys:   "call_id project created_at expires_at request response",

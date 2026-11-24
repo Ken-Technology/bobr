@@ -1,0 +1,187 @@
+// Copyright 2026 The bobr Authors
+// SPDX-License-Identifier: Apache-2.0
+
+package api_test
+
+import (
+	"encoding/json"
+	"math"
+	"net/http"
+	"net/url"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/Ken-Technology/bobr/internal/core"
+	"github.com/Ken-Technology/bobr/internal/fakevendor"
+	"github.com/Ken-Technology/bobr/internal/server/servertest"
+)
+
+// spendEmptyAnswer is an OpenAI chat completion with no text that bills 12 prompt and 5 completion tokens.
+const spendEmptyAnswer = `{"id":"chatcmpl-spend","object":"chat.completion","created":1767225600,"model":"small-1",
+	"choices":[{"index":0,"message":{"role":"assistant","content":""},"finish_reason":"stop"}],
+	"usage":{"prompt_tokens":12,"completion_tokens":5,"total_tokens":17}}`
+
+// spendCall sends one chat call on op with the admin key and returns its status.
+func spendCall(t *testing.T, srv *servertest.Server, op string) int {
+	t.Helper()
+	resp, _ := srv.Do(t, "POST", "/v1/chat/completions", `{"model":"small-1","messages":[{"role":"user","content":"hi"}]}`,
+		core.HeaderOperation, op)
+	return resp.StatusCode
+}
+
+// spendGet reads GET /admin/v1/spend with query and wants 200.
+func spendGet(t *testing.T, srv *servertest.Server, query string) []core.SpendRow {
+	t.Helper()
+	resp, body := srv.Do(t, "GET", "/admin/v1/spend"+query, "")
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("GET /admin/v1/spend%s: %d %s", query, resp.StatusCode, body)
+	}
+	var ans struct {
+		Rows []core.SpendRow `json:"rows"`
+	}
+	if err := json.Unmarshal(body, &ans); err != nil || ans.Rows == nil {
+		t.Fatalf("GET /admin/v1/spend%s: %v, %s", query, err, body)
+	}
+	return ans.Rows
+}
+
+func spendNear(a, b float64) bool { return math.Abs(a-b) < 1e-12 }
+
+// TestSpendEndToEnd is the API half of acceptance step 15: spend for calls through the gateway, split by
+// group, operation, model, vendor and status, with the failed-attempt cost and the unpriced count.
+func TestSpendEndToEnd(t *testing.T) {
+	srv := servertest.Start(t)
+	fakeA := fakevendor.Start(t)
+	srv.RegisterSlice(t, fakeA, nil)
+	srv.MustCLI(t, "group", "add", "billing")
+	srv.MustCLI(t, "op", "add", "billing.invoice", "--group", "billing", "--model", "small-1")
+	srv.MustCLI(t, "model", "add", "free-1", "--tier", "fake-a")
+	srv.MustCLI(t, "op", "add", "billing.free", "--group", "billing", "--model", "free-1")
+
+	for _, op := range []string{"support.reply", "support.reply", "billing.invoice", "billing.free"} {
+		if code := spendCall(t, srv, op); code != http.StatusOK {
+			t.Fatalf("call on %s: status %d", op, code)
+		}
+	}
+	// A billed empty answer: the attempt costs 0.000022 and the call fails.
+	fakeA.Script(fakevendor.Reply{Body: spendEmptyAnswer})
+	if code := spendCall(t, srv, "support.reply"); code < 500 {
+		t.Fatalf("call with an empty answer: status %d, want 500 or more", code)
+	}
+	now := time.Now().UTC()
+	today := now.Format(time.DateOnly)
+
+	// By group, the default.
+	g := spendGet(t, srv, "")
+	if len(g) != 2 || g[0].Key != "billing" || g[0].Calls != 2 || !spendNear(g[0].CostUSD, 0.000022) || g[0].WastedCostUSD != 0 ||
+		g[0].UnpricedCalls != 1 || g[0].Errors != 0 || g[0].Day != "" || g[0].Others {
+		t.Fatalf("by group, billing: %+v", g)
+	}
+	if s := g[1]; s.Key != "support" || s.Calls != 3 || !spendNear(s.CostUSD, 0.000066) || !spendNear(s.WastedCostUSD, 0.000022) ||
+		s.UnpricedCalls != 0 || s.Errors < 1 || s.InputTokens < 36 || s.OutputTokens < 15 {
+		t.Fatalf("by group, support: %+v", s)
+	}
+
+	// By operation, model, vendor and status.
+	if o := spendGet(t, srv, "?by=operation"); len(o) != 3 || o[0].Key != "billing.free" || o[1].Key != "billing.invoice" || o[2].Key != "support.reply" {
+		t.Fatalf("by operation: %+v", o)
+	}
+	m := spendGet(t, srv, "?by=model")
+	if len(m) != 2 || m[0].Key != "free-1" || m[0].Calls != 1 || m[0].CostUSD != 0 || m[0].UnpricedCalls != 1 ||
+		m[1].Key != "small-1" || m[1].Calls != 4 || !spendNear(m[1].CostUSD, 0.000088) || m[1].UnpricedCalls != 0 {
+		t.Fatalf("by model: %+v", m)
+	}
+	v := spendGet(t, srv, "?by=vendor")
+	if len(v) < 1 || len(v) > 2 || v[0].Key != "fake-a" || v[0].Calls != 5 || !spendNear(v[0].CostUSD, 0.000088) ||
+		len(v) == 2 && v[1].Key != "fake-b" {
+		t.Fatalf("by vendor: %+v", v)
+	}
+	st := spendGet(t, srv, "?by=status")
+	if len(st) != 2 || st[0].Key != "error" || st[0].Calls != 1 || !spendNear(st[0].WastedCostUSD, 0.000022) ||
+		st[1].Key != "ok" || st[1].Calls != 4 || !spendNear(st[1].CostUSD, 0.000066) || st[1].WastedCostUSD != 0 {
+		t.Fatalf("by status: %+v", st)
+	}
+
+	// By day, and by group per day.
+	if d := spendGet(t, srv, "?by=day"); len(d) != 1 || d[0].Key != today || d[0].Calls != 5 || !spendNear(d[0].CostUSD, 0.000088) {
+		t.Fatalf("by day: %+v (today %s)", d, today)
+	}
+	if gd := spendGet(t, srv, "?by=group&interval=day"); len(gd) != 2 || gd[0].Day != today || gd[1].Day != today ||
+		gd[0].Key != "billing" || gd[1].Key != "support" {
+		t.Fatalf("by group per day: %+v", gd)
+	}
+
+	// Limit: support.reply costs the most; the two billing operations fall into the others row.
+	l := spendGet(t, srv, "?by=operation&limit=1")
+	if len(l) != 2 || l[0].Key != "support.reply" || !spendNear(l[0].CostUSD, 0.000066) || l[0].Others ||
+		!l[1].Others || l[1].Key != "" || l[1].Calls != 2 || !spendNear(l[1].CostUSD, 0.000022) || l[1].UnpricedCalls != 1 {
+		t.Fatalf("limit 1: %+v", l)
+	}
+	resp, body := srv.Do(t, "GET", "/admin/v1/spend?by=operation&limit=1", "")
+	if resp.StatusCode != http.StatusOK || !strings.Contains(string(body), `"others":true`) {
+		t.Fatalf("limit 1 body: %d %s", resp.StatusCode, body)
+	}
+
+	// A range with no calls is an empty list.
+	tomorrow := now.AddDate(0, 0, 1)
+	yesterday := now.AddDate(0, 0, -1)
+	for _, q := range []string{"?since=" + url.QueryEscape(tomorrow.Format(time.RFC3339)), "?until=" + url.QueryEscape(yesterday.Format(time.RFC3339))} {
+		resp, body := srv.Do(t, "GET", "/admin/v1/spend"+q, "")
+		if resp.StatusCode != http.StatusOK || strings.TrimSpace(string(body)) != `{"rows":[]}` {
+			t.Fatalf("GET /admin/v1/spend%s: %d %s", q, resp.StatusCode, body)
+		}
+	}
+
+	// Bad parameters are 400 invalid, the message naming the parameter.
+	midnight := now.Truncate(24 * time.Hour)
+	for q, param := range map[string]string{
+		"?by=tenant":               "by",
+		"?interval=week":           "interval",
+		"?by=day&interval=day":     "interval",
+		"?since=yesterday":         "since",
+		"?until=2026-10-01":        "until",
+		"?limit=0":                 "limit",
+		"?limit=ten":               "limit",
+		"?limit=1001":              "limit",
+		"?since=" + url.QueryEscape(midnight.Format(time.RFC3339)) + "&until=" + url.QueryEscape(midnight.AddDate(0, 0, -1).Format(time.RFC3339)): "until",
+		"?since=" + url.QueryEscape(midnight.Format(time.RFC3339)) + "&until=" + url.QueryEscape(midnight.Format(time.RFC3339)):                   "until",
+	} {
+		resp, body := srv.Do(t, "GET", "/admin/v1/spend"+q, "")
+		var e struct {
+			Error struct{ Code, Message string } `json:"error"`
+		}
+		_ = json.Unmarshal(body, &e)
+		if resp.StatusCode != http.StatusBadRequest || e.Error.Code != "invalid" || !strings.HasPrefix(e.Error.Message, param+" ") &&
+			!strings.HasPrefix(e.Error.Message, param+"=") {
+			t.Errorf("GET /admin/v1/spend%s: %d %s, want 400 invalid naming %s", q, resp.StatusCode, body, param)
+		}
+	}
+
+	// The CLI: a table with a TOTAL line, the others row, --json, an empty period and a bad date.
+	out := srv.MustCLI(t, "spend", "--by", "operation")
+	if !strings.Contains(out, "billing.invoice") || !strings.Contains(out, "support.reply") || !strings.Contains(out, "TOTAL") {
+		t.Fatalf("bobr spend --by operation:\n%s", out)
+	}
+	for _, line := range strings.Split(out, "\n") {
+		if strings.HasPrefix(line, "TOTAL") && !strings.Contains(line, "0.000088") {
+			t.Fatalf("TOTAL line %q has no 0.000088:\n%s", line, out)
+		}
+	}
+	if out := srv.MustCLI(t, "spend", "--by", "operation", "--limit", "1"); !strings.Contains(out, "(others)") {
+		t.Fatalf("bobr spend --limit 1:\n%s", out)
+	}
+	var ans struct {
+		Rows []core.SpendRow `json:"rows"`
+	}
+	out = srv.MustCLI(t, "spend", "--since", today, "--json")
+	if err := json.Unmarshal([]byte(out), &ans); err != nil || len(ans.Rows) != 2 || ans.Rows[0].Key != "billing" || ans.Rows[1].Key != "support" {
+		t.Fatalf("bobr spend --since %s --json: %v\n%s", today, err, out)
+	}
+	if out := srv.MustCLI(t, "spend", "--since", tomorrow.Format(time.DateOnly)); !strings.Contains(out, "no calls in this period") {
+		t.Fatalf("bobr spend --since tomorrow:\n%s", out)
+	}
+	if _, stderr, code := srv.CLI(t, "spend", "--since", "soon"); code != 2 || !strings.Contains(stderr, "--since") {
+		t.Fatalf("bobr spend --since soon: exit %d, %s", code, stderr)
+	}
+}
