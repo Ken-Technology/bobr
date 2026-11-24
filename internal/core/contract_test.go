@@ -37,9 +37,9 @@ var (
 	call     = ToolCall{ID: "tc1", Name: "lookup", Arguments: raw}
 	delta    = ToolCallDelta{Index: 1, ID: "tc1", Name: "lookup", Arguments: `{"lo`}
 	endpoint = VendorEndpoint{Adapter: "openai", BaseURL: "https://example.com/v1", KeyHeader: "api-key", MaxTokensField: "max_completion_tokens"}
-	sett     = Settings{Model: "m1", Vendors: []string{"v1"}, Thinking: ThinkingLow, MaxTokens: 100, Temperature: f(0.5), Prompt: &PromptRef{Name: "p", Label: "prod"}, Cache: &CachePolicy{Response: true, TTLSeconds: 60}, Capture: &yes}
+	sett     = Settings{Model: "m1", Vendors: []string{"v1"}, Thinking: ThinkingLow, MaxTokens: 100, Temperature: f(0.5), Prompt: &PromptRef{Name: "p", Label: "prod"}, Cache: &CachePolicy{Response: true, TTLSeconds: 60}, Capture: &yes, Privacy: &need, Picks: &picks, TenantKeys: TenantKeysRequired}
 	rv       = RouteVendor{Vendor: "v1", VendorModel: "vm1", Weight: 2, Limits: Limits{Concurrency: 1, RPM: 2, TPM: 3}, On: map[ErrorKind]Action{ErrTimeout: ActionRetry}, ServiceTier: "flex", Lane: LaneBatch, Price: &price, Capabilities: &Capabilities{ThinkingLevels: []ThinkingLevel{ThinkingHigh}}, TimeoutMS: 30000,
-		Dialect: &dialect, Via: TypeChat}
+		Dialect: &dialect, Via: TypeChat, Privacy: &vpriv, Credential: "tk_1", Send: &sendExtra}
 	model = ModelSpec{Family: "fam", Catalog: "lab/m1", Types: []OperationType{TypeChat}, Capabilities: Capabilities{ThinkingLevels: []ThinkingLevel{ThinkingLow}, Tools: true, JSONSchema: true, Streaming: true, PromptCache: true, MaxOutputTokens: 8192, ContextWindow: 128000,
 		ThinkingBudgets: map[ThinkingLevel]int{ThinkingLow: 1024}}, Price: price, Route: []Tier{{Vendors: []RouteVendor{rv}}}}
 	vcat        = VendorCatalog{Provider: "demo-a", List: "off", Prices: "manual", Templates: []IDTemplate{tmpl}, Map: map[string]string{"Swift-2": "acme/swift-2"}}
@@ -80,8 +80,8 @@ var contractCases = []contractCase{
 	{name: "VendorSpec",
 		value: VendorSpec{Adapter: "openai", BaseURL: "https://example.com/v1", KeyRef: "k", KeyHeader: "api-key", Headers: map[string]string{"h": "v"}, MaxTokensField: "max_completion_tokens", Catalog: &vcat,
 			Auth: AuthSigV4, Region: "us-east-1", Service: "bedrock", Platform: "vertex", Project: "p1", Query: map[string]string{"api-version": "1"},
-			Dialect: &dialect, Mapping: map[OperationType]Mapping{TypeChat: mapping}, Samples: []Sample{sample}},
-		keys:   "adapter base_url key_ref key_header headers max_tokens_field catalog auth region service platform project query dialect mapping samples",
+			Dialect: &dialect, Mapping: map[OperationType]Mapping{TypeChat: mapping}, Samples: []Sample{sample}, Privacy: &vpriv},
+		keys:   "adapter base_url key_ref key_header headers max_tokens_field catalog auth region service platform project query dialect mapping samples privacy",
 		always: "adapter base_url"},
 	{name: "Price", value: price,
 		keys:   "input cache_read cache_write cache_write_long reasoning output audio_input image_input audio_output image_output per_unit unit_kind unit_name unit_rules source_url as_of source",
@@ -91,7 +91,7 @@ var contractCases = []contractCase{
 		always: ""},
 	{name: "Limits", value: rv.Limits, keys: "concurrency rpm tpm", always: ""},
 	{name: "RouteVendor", value: rv,
-		keys:   "vendor vendor_model weight limits on service_tier lane price capabilities timeout_ms dialect via",
+		keys:   "vendor vendor_model weight limits on service_tier lane price capabilities timeout_ms dialect via privacy credential send",
 		always: "vendor vendor_model"},
 	{name: "Tier", value: Tier{Vendors: []RouteVendor{rv}, Pool: &budPool}, keys: "vendors pool", always: "vendors"},
 	{name: "ModelSpec", value: model,
@@ -100,7 +100,7 @@ var contractCases = []contractCase{
 	{name: "CachePolicy", value: *sett.Cache, keys: "response ttl_seconds", always: ""},
 	{name: "PromptRef", value: *sett.Prompt, keys: "name label", always: "name"},
 	{name: "Settings", value: sett,
-		keys:   "model vendors thinking max_tokens temperature prompt cache capture",
+		keys:   "model vendors thinking max_tokens temperature prompt cache capture privacy picks tenant_keys",
 		always: ""},
 	{name: "GroupSpec", value: GroupSpec{Settings: sett, Owners: []string{"o"}}, keys: "settings owners", always: ""},
 	{name: "Variant", value: Variant{Name: "a", Weight: 50, Settings: sett}, keys: "name weight settings", always: "name weight"},
@@ -186,19 +186,20 @@ var contractCases = []contractCase{
 		keys:   "call_id project created_at expires_at request response",
 		always: "call_id project created_at expires_at request response"},
 	{name: "APIKey",
-		value:  APIKey{ID: "k1", Project: "p", Name: "ci", Role: RoleChange, Prefix: "bobr_abcdefg", CreatedAt: t0, RevokedAt: &t1},
-		keys:   "id project name role prefix created_at revoked_at",
+		value:  APIKey{ID: "k1", Project: "p", Name: "ci", Role: RoleChange, Prefix: "bobr_abcdefg", CreatedAt: t0, RevokedAt: &t1, Tenant: "acme", Grants: []string{GrantTenantKeys}},
+		keys:   "id project name role prefix created_at revoked_at tenant grants",
 		always: "id project name role prefix created_at"},
 	{name: "Resolved",
 		value: Resolved{Operation: "o", Group: "g", Variant: "v", Type: TypeChat, Sensitive: true, Settings: sett,
 			ModelName: "m1", ModelVersion: 3, Model: model, ConfigHash: "h", Vendors: map[string]VendorEndpoint{"v1": endpoint},
-			Experiment: "x1", NoDirectFallback: true, BudgetSwitch: &budSwitch},
-		keys:   "operation group variant type sensitive settings model_name model_version model config_hash vendors experiment no_direct_fallback budget_switch",
+			Experiment: "x1", NoDirectFallback: true, BudgetSwitch: &budSwitch, Privacy: &need, Picked: "m2", Dropped: []RouteDrop{drop}},
+		keys: "operation group variant type sensitive settings model_name model_version model config_hash vendors experiment no_direct_fallback " +
+			"budget_switch privacy picked dropped",
 		always: "operation group variant type sensitive settings model_name model_version model config_hash"},
 	{name: "VendorEndpoint", value: endpoint, keys: "adapter base_url key_header max_tokens_field", always: "adapter base_url"},
 	{name: "Principal",
-		value:  Principal{Project: "p", Name: "ci", Kind: "key", Role: RoleRead},
-		keys:   "project name kind role",
+		value:  Principal{Project: "p", Name: "ci", Kind: "key", Role: RoleRead, Tenant: "acme", Grants: []string{GrantTenantKeys}},
+		keys:   "project name kind role tenant grants",
 		always: "project name kind role"},
 	{name: "SecretInfo",
 		value:  SecretInfo{Name: "hook-secret", UpdatedAt: t0},
@@ -457,6 +458,25 @@ var contractCases = []contractCase{
 		keys: "call_id project operation vendor vendor_model item_id question_id kind value_text value_num probability confidence " +
 			"abstained probability_source created_at expires_at",
 		always: "call_id project operation vendor vendor_model item_id question_id kind abstained probability_source created_at expires_at"},
+
+	// tenancy: privacy routing, picks and tenant keys.
+	{name: "PrivacyNeed", value: need, keys: "zdr no_training regions", always: ""},
+	{name: "VendorPrivacy", value: vpriv, keys: "zdr no_training regions evidence request", always: ""},
+	{name: "SendExtra", value: sendExtra, keys: "headers body", always: ""},
+	{name: "PickPolicy", value: picks, keys: "models", always: "models"},
+	{name: "PickModel", value: PickModel{Model: "m2", OwnKey: true}, keys: "model own_key", always: "model"},
+	{name: "TenantKey",
+		value: TenantKey{ID: "tk_01jd0000000000000000000000", Project: "p", Tenant: "acme", Vendor: "v1", Hint: "wxyz", Privacy: &vpriv,
+			Verified: "ok", Mode: KeyModeExclusive, CreatedAt: t0, CreatedBy: "ci", RevokedAt: &t1, Sealed: []byte("sealed")},
+		keys:   "id project tenant vendor hint privacy verified mode created_at created_by revoked_at",
+		always: "id project tenant vendor hint verified mode created_at created_by"},
+	{name: "KeyHealth", value: KeyHealth{LastOKAt: &t0, LastErrorAt: &t1, LastErrorKind: ErrAuth, Calls30d: 4},
+		keys: "last_ok_at last_error_at last_error_kind calls_30d", always: "calls_30d"},
+	{name: "Pick",
+		value:  Pick{Project: "p", Operation: "o", Group: "g", Tenant: "acme", Entity: "e", Model: "m2", SetAt: t0, SetBy: "ci"},
+		keys:   "project operation group tenant entity model set_at set_by",
+		always: "project model set_at set_by"},
+	{name: "RouteDrop", value: drop, keys: "vendor credential reason", always: "vendor reason"},
 }
 
 // Values of the budgets' types the contract cases share.
@@ -482,6 +502,15 @@ var (
 	budHold   = VendorHold{Project: "p", Vendor: "v1", KeyID: "k1", Reason: "billing", HeldUntil: t1, SetAt: t0}
 	capMember = CapacityMember{Model: "m1", Vendor: "v1", VendorModel: "vm1", Concurrency: 4.5, Ceiling: 8, InFlight: 2, RPM: 60, TPM: 100000,
 		LimitsSource: "vendor_header", LastRateLimitAt: &t1, ShareLastHour: 0.5, RateLimitsLastHour: 1, SavedAt: &t0}
+)
+
+// Values of the tenancy types the contract cases share.
+var (
+	need      = PrivacyNeed{ZDR: true, NoTraining: true, Regions: []string{"eu"}}
+	vpriv     = VendorPrivacy{ZDR: PrivacyAccount, NoTraining: PrivacyRequest, Regions: []string{"eu"}, Evidence: "the vendor contract", Request: &sendExtra}
+	sendExtra = SendExtra{Headers: map[string]string{"x-zdr": "1"}, Body: map[string]json.RawMessage{"store": raw}}
+	picks     = PickPolicy{Models: []PickModel{{Model: "m2", OwnKey: true}}}
+	drop      = RouteDrop{Vendor: "v1", Credential: "tk_1", Reason: "no zero data retention"}
 )
 
 // Values of the catalog's types the contract cases share.

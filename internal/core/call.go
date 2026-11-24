@@ -151,12 +151,14 @@ type CallFilter struct {
 	JobID      string // only rows of this batch job
 	TraceID    string // only rows of this trace
 	Tagged     *bool  // nil does not filter; true: only rows with a run tag; false: only rows without one
+
+	Payer string // tenancy: only rows of this payer, PayerOperator or PayerTenant
 }
 
 // SpendFilter selects and groups ledger rows for a spend report. It mirrors
 // the query of GET /admin/v1/spend. A zero field does not filter.
 type SpendFilter struct {
-	By        string // "group" | "operation" | "model" | "vendor" | "tier" | "status" | "day" | "run" | "lane" | "experiment" | "source"; "" means "group"
+	By        string // "group" | "operation" | "model" | "vendor" | "tier" | "status" | "day" | "run" | "lane" | "experiment" | "source" | "payer" | "tenant"; "" means "group"
 	Interval  string // "" | "day": "day" splits every row by UTC day and sets SpendRow.Day; not allowed with By "day"
 	Since     time.Time
 	Until     time.Time
@@ -168,6 +170,10 @@ type SpendFilter struct {
 	Source  string // only rows of this source
 	Tagged  *bool  // as in CallFilter
 	Trusted *bool  // nil does not filter; true: only rows bobr wrote or an admin imported; false: only rows an app posted
+
+	// tenancy: only rows of this payer and of this tenant.
+	Payer  string
+	Tenant string
 }
 
 // SpendRow is one line of a spend report: the sums of the ledger rows with one
@@ -221,6 +227,10 @@ type APIKey struct {
 	Prefix    string     `json:"prefix"` // first 12 chars, shown in lists
 	CreatedAt time.Time  `json:"created_at"`
 	RevokedAt *time.Time `json:"revoked_at,omitempty"`
+
+	// tenancy: the tenant the key is bound to ("" for none), and its grants, such as "tenant_keys".
+	Tenant string   `json:"tenant,omitempty"`
+	Grants []string `json:"grants,omitempty"`
 }
 
 // KeyPrefix starts every key. Key format: "bobr_" + 40 chars of base62. Only its SHA-256 is stored.

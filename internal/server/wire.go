@@ -30,6 +30,7 @@ import (
 	"github.com/Ken-Technology/bobr/internal/sessionpin"
 	"github.com/Ken-Technology/bobr/internal/signin"
 	"github.com/Ken-Technology/bobr/internal/simple"
+	"github.com/Ken-Technology/bobr/internal/tenancy"
 	"github.com/Ken-Technology/bobr/internal/thinking"
 	"github.com/Ken-Technology/bobr/web"
 )
@@ -145,6 +146,12 @@ func Wire(cfg config.Config, st core.Store, log *slog.Logger, version string) (a
 	// observability: the spans and the analytics feed.
 
 	// tenancy: the tenants.
+	tkBox, err := secretbox.New(cfg.MasterKey, secretbox.PurposeTenantKeys)
+	if err != nil {
+		return api.Parts{}, err
+	}
+	p.TenantKeyBox = tkBox
+	p.KeyVerifier = tenancy.Unverified{}
 
 	// surfaces: the CLI, MCP and web app parts.
 
@@ -182,6 +189,7 @@ func Wire(cfg config.Config, st core.Store, log *slog.Logger, version string) (a
 	// prompts: the prompt fill.
 
 	// tenancy: privacy, picks and tenant keys.
+	p.Resolver = tenancy.New(p.Resolver)
 
 	// batch: the lane.
 
