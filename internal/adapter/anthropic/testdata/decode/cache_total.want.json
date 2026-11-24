@@ -1,0 +1,9 @@
+{
+  "id": "msg_01Ct",
+  "vendor_model": "claude-example-1",
+  "content": [{"type": "text", "text": "Written to the cache."}],
+  "finish_reason": "stop",
+  "usage": {"input_tokens": 21, "cache_write_tokens": 7, "output_tokens": 5},
+  "format": "anthropic",
+  "extra": {"stop_reason": "stop_sequence", "stop_sequence": "END"}
+}
