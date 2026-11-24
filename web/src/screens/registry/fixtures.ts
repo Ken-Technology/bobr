@@ -100,6 +100,9 @@ const EDITS: Record<ObjectKind, [string, string, unknown, string, unknown]> = {
   prompt: ['description', 'text', 'Hello {{name}}.', 'tags', ['draft']],
   prompt_labels: ['labels.staging', 'labels.production', 1, 'labels.production', 2],
 
+  // budgets: the budget kind.
+  budget: ['window', 'limit', 200, 'alert_at', [0.5, 0.8]],
+
   // observability: the alert kind.
   alert: ['severity', 'window', '10m', 'condition.value', 0.5],
 };

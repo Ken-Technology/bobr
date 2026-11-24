@@ -98,7 +98,7 @@ var contractCases = []contractCase{
 	{name: "RouteVendor", value: rv,
 		keys:   "vendor vendor_model weight limits on service_tier lane price capabilities timeout_ms dialect via privacy credential send",
 		always: "vendor vendor_model"},
-	{name: "Tier", value: Tier{Vendors: []RouteVendor{rv}}, keys: "vendors", always: "vendors"},
+	{name: "Tier", value: Tier{Vendors: []RouteVendor{rv}, Pool: &budPool}, keys: "vendors pool", always: "vendors"},
 	{name: "ModelSpec", value: model,
 		keys:   "family catalog types capabilities price route",
 		always: "types route"},
@@ -110,8 +110,8 @@ var contractCases = []contractCase{
 	{name: "GroupSpec", value: GroupSpec{Settings: sett, Owners: []string{"o"}}, keys: "settings owners", always: ""},
 	{name: "Variant", value: Variant{Name: "a", Weight: 50, Settings: sett}, keys: "name weight settings", always: "name weight"},
 	{name: "OperationSpec",
-		value:  OperationSpec{Group: "g", Type: TypeChat, Sensitive: true, Settings: sett, Variants: []Variant{{Name: "a", Weight: 1}}},
-		keys:   "group type sensitive settings variants",
+		value:  OperationSpec{Group: "g", Type: TypeChat, Sensitive: true, Settings: sett, Variants: []Variant{{Name: "a", Weight: 1}}, BudgetModel: "m2"},
+		keys:   "group type sensitive settings variants budget_model",
 		always: "group type"},
 	{name: "OverrideSpec",
 		value:  OverrideSpec{Tenant: "t", Entity: "e", Operation: "o", Group: "g", Settings: sett},
@@ -201,9 +201,9 @@ var contractCases = []contractCase{
 		value: Resolved{Operation: "o", Group: "g", Variant: "v", Type: TypeChat, Sensitive: true, Settings: sett,
 			ModelName: "m1", ModelVersion: 3, Prompt: &resolved, PromptLatest: map[string]int64{"support/a": 3},
 			Model: model, ConfigHash: "h", Vendors: map[string]VendorEndpoint{"v1": endpoint},
-			Experiment: "x1", NoDirectFallback: true, Privacy: &need, Picked: "m2", Dropped: []RouteDrop{drop}},
+			Experiment: "x1", NoDirectFallback: true, BudgetSwitch: &budSwitch, Privacy: &need, Picked: "m2", Dropped: []RouteDrop{drop}},
 		keys: "operation group variant type sensitive settings model_name model_version prompt model config_hash vendors experiment no_direct_fallback " +
-			"privacy picked dropped",
+			"budget_switch privacy picked dropped",
 		always: "operation group variant type sensitive settings model_name model_version model config_hash"},
 	{name: "VendorEndpoint", value: endpoint, keys: "adapter base_url key_header max_tokens_field", always: "adapter base_url"},
 	{name: "Principal",
@@ -218,6 +218,83 @@ var contractCases = []contractCase{
 		value:  Notification{Kind: "budget", Title: "t", Text: "x", Severity: "warning", At: t0, Link: "/app/budgets", Data: raw},
 		keys:   "kind title text severity at link data",
 		always: "kind title text severity at"},
+
+	// budgets: the budgets' types.
+	{name: "BudgetScope", value: budScope, keys: "vendor model group operation tenant payer", always: ""},
+	{name: "BudgetSpec", value: budSpec,
+		keys:   "match exclude split_by metric limit bucket_limits window timezone starts_at alert_at notify hard mode fail switch_to note",
+		always: "limit"},
+	{name: "BudgetSwitch", value: budSwitch, keys: "from to budgets", always: "from to budgets"},
+	{name: "BudgetKey", value: BudgetKey{Budget: "b1", DefHash: "h1", WindowStart: t0},
+		keys: "budget def_hash window_start", always: "budget def_hash window_start"},
+	{name: "BudgetDef", value: BudgetDef{Budget: "b1", DefHash: "h1", CreatedAt: t0, CountedAt: &t1},
+		keys: "budget def_hash created_at counted_at", always: "budget def_hash created_at"},
+	{name: "BudgetBucket", value: budBucket,
+		keys:   "bucket spent limit used remaining state forecast",
+		always: "bucket spent limit used remaining state"},
+	{name: "BudgetStatus",
+		value: BudgetStatus{Name: "b1", Spec: budSpec, DefHash: "h1", State: BudgetLevelAlert, WindowStart: t0, ResetsAt: &t1,
+			Spent: 10, Limit: 300, Used: 0.03, BucketCounts: map[BudgetLevel]int{BudgetLevelOK: 2}, Buckets: []BudgetBucket{budBucket},
+			NextCursor: "c", Forecast: &budForecast, Bounds: &budBounds, UntrustedSpent: f(1.5)},
+		keys: "name spec def_hash state window_start resets_at spent limit used bucket_counts buckets next_cursor forecast bounds " +
+			"untrusted_spent",
+		always: "name spec def_hash state window_start spent limit used bucket_counts"},
+	{name: "BudgetBounds", value: budBounds,
+		keys: "in_flight overshoot_estimate early_refusal_max", always: "in_flight overshoot_estimate early_refusal_max"},
+	{name: "BudgetForecast", value: budForecast,
+		keys:   "bucket spent remaining rate_per_day since runs_out_at runs_out_in_window",
+		always: "bucket spent remaining rate_per_day since runs_out_in_window"},
+	{name: "BudgetExplain",
+		value:  BudgetExplain{Name: "b1", Sentence: "s", SQL: "SELECT 1", WindowStart: t0, Counter: 10, Ledger: 9.5, Drift: 0.5},
+		keys:   "name sentence sql window_start counter ledger drift",
+		always: "name sentence sql window_start counter ledger drift"},
+	{name: "BudgetPreview", value: BudgetPreview{Windows: []BudgetPreviewWindow{budWindow}}, keys: "windows", always: "windows"},
+	{name: "BudgetPreviewWindow", value: budWindow, keys: "start end buckets", always: "start buckets"},
+	{name: "BudgetPreviewBucket", value: budPreviewBucket,
+		keys:   "bucket spent limit crossed days exhausted_at calls_after_limit",
+		always: "bucket spent limit crossed days calls_after_limit"},
+	{name: "BudgetBurnDay", value: budDay, keys: "day spent", always: "day spent"},
+	{name: "BudgetCrossing", value: budCrossing, keys: "fraction at", always: "fraction at"},
+	{name: "BudgetCheck",
+		value:  BudgetCheck{Operation: "o", Tenant: "t1", WouldAdmit: true, SwitchTo: "m2", Budgets: []BudgetCheckRow{budCheckRow}},
+		keys:   "operation tenant would_admit switch_to budgets",
+		always: "operation would_admit budgets"},
+	{name: "BudgetCheckRow", value: budCheckRow,
+		keys:   "budget bucket metric spent limit remaining hard mode would_admit resets_at",
+		always: "budget bucket metric spent limit remaining hard mode would_admit"},
+	{name: "BudgetAlert",
+		value: BudgetAlert{ID: 7, Project: "p", Budget: "b1", DefHash: "h1", Bucket: "tenant=t1", WindowStart: t0, Kind: BudgetAlertThreshold,
+			Fraction: 0.8, Spent: 240, Limit: 300, Metric: BudgetUSD, Mode: BudgetEnforce, RunsOutAt: &t1, Vendor: "v1", KeyID: "k1",
+			Model: "m2", FiredAt: t0, DeliveredAt: &t1, DeliveryError: "e"},
+		keys: "id project budget def_hash bucket window_start kind fraction spent limit metric mode runs_out_at vendor key_id model " +
+			"fired_at delivered_at delivery_error",
+		always: "id project budget def_hash bucket window_start kind fraction spent limit fired_at"},
+	{name: "PoolSpec", value: budPool, keys: "initial min queue_ms", always: ""},
+	{name: "VendorCapacity",
+		value: VendorCapacity{Credential: "0123456789abcdef", VendorModel: "vm1", Node: "n1", Project: "p", Vendor: "v1", Concurrency: 4.5,
+			RPM: 60, TPM: 100000, InFlight: 2, LimitsSource: "learned", LastRateLimitAt: &t1, UpdatedAt: t0},
+		keys:   "credential vendor_model node project vendor concurrency rpm tpm in_flight limits_source last_rate_limit_at updated_at",
+		always: "credential vendor_model node project vendor concurrency rpm tpm in_flight limits_source updated_at"},
+	{name: "CapacityMember", value: capMember,
+		keys: "model vendor vendor_model concurrency ceiling in_flight rpm tpm limits_source last_rate_limit_at share_last_hour " +
+			"rate_limits_last_hour saved_at",
+		always: "model vendor vendor_model concurrency ceiling in_flight rpm tpm limits_source share_last_hour rate_limits_last_hour"},
+	{name: "CapacityList", value: CapacityList{Members: []CapacityMember{capMember}, Holds: []VendorHold{budHold}},
+		keys: "members holds", always: "members holds"},
+	{name: "CapacityReset", value: CapacityReset{Vendor: "v1", VendorModel: "vm1"}, keys: "vendor vendor_model", always: "vendor"},
+	{name: "VendorHold", value: budHold,
+		keys: "project vendor key_id reason held_until set_at", always: "project vendor key_id reason held_until set_at"},
+	{name: "HoldRelease", value: HoldRelease{Vendor: "v1", KeyID: "k1"}, keys: "vendor key_id", always: "vendor"},
+	{name: "NodeInfo", value: NodeInfo{ID: "n1", StartedAt: t0, LastSeen: t1, Version: "1.0"},
+		keys: "id started_at last_seen version", always: "id started_at last_seen version"},
+	{name: "VendorBill", value: VendorBill{Vendor: "v1", Day: "2026-11-01", AmountUSD: 12.5, Source: "csv", ImportedAt: t0},
+		keys: "vendor day amount_usd source imported_at", always: "vendor day amount_usd"},
+	{name: "BillsImport", value: BillsImport{CSV: "vendor,day,amount_usd\nv1,2026-11-01,12.5\n"}, keys: "csv", always: "csv"},
+	{name: "BillReconcileRow",
+		value: BillReconcileRow{Vendor: "v1", Day: "2026-11-01", LedgerTrustedUSD: 10, LedgerUSD: 11, BilledUSD: f(12.5), Diff: 2.5,
+			DiffPct: 0.25, Flag: true},
+		keys:   "vendor day ledger_trusted_usd ledger_usd billed_usd diff diff_pct flag",
+		always: "vendor day ledger_trusted_usd ledger_usd diff diff_pct flag"},
 
 	// The A/B workstream's types (ab.go).
 	{name: "ExperimentSpec", value: expSpec,
@@ -435,6 +512,31 @@ var contractCases = []contractCase{
 	{name: "RouteDrop", value: drop, keys: "vendor credential reason", always: "vendor reason"},
 }
 
+// Values of the budgets' types the contract cases share.
+var (
+	budScope = BudgetScope{Vendor: []string{"v1"}, Model: []string{"m1"}, Group: []string{"g"}, Operation: []string{"o"},
+		Tenant: []string{"t1"}, Payer: []string{PayerTenant}}
+	budSpec = BudgetSpec{Match: budScope, Exclude: BudgetScope{Vendor: []string{"v2"}}, SplitBy: []BudgetDim{BudgetDimTenant},
+		Metric: BudgetTokens, Limit: 300, BucketLimits: map[string]float64{"t-big": 2000}, Window: BudgetTotal, Timezone: "Europe/Paris",
+		StartsAt: &t0, AlertAt: []float64{0.5, 0.8}, Notify: []string{"ops"}, Hard: true, Mode: BudgetObserve, Fail: BudgetFailClosed,
+		SwitchTo: "m2", Note: "n"}
+	budSwitch        = BudgetSwitch{From: "m1", To: "m2", Budgets: []string{"b1"}}
+	budForecast      = BudgetForecast{Bucket: "tenant=t1", Spent: 10, Remaining: 5, RatePerDay: 2.5, Since: t0, RunsOutAt: &t1, RunsOutInWindow: true}
+	budBounds        = BudgetBounds{InFlight: 3, OvershootEstimate: 0.2, EarlyRefusalMax: 1.5}
+	budBucket        = BudgetBucket{Bucket: "tenant=t1", Spent: 10, Limit: 15, Used: 0.667, Remaining: 5, State: BudgetLevelAlert, Forecast: &budForecast}
+	budCrossing      = BudgetCrossing{Fraction: 0.8, At: t0}
+	budDay           = BudgetBurnDay{Day: "2026-11-01", Spent: 12.5}
+	budPreviewBucket = BudgetPreviewBucket{Bucket: "tenant=t1", Spent: 20, Limit: 15, Crossed: []BudgetCrossing{budCrossing},
+		Days: []BudgetBurnDay{budDay}, ExhaustedAt: &t1, CallsAfterLimit: 4}
+	budWindow   = BudgetPreviewWindow{Start: t0, End: &t1, Buckets: []BudgetPreviewBucket{budPreviewBucket}}
+	budCheckRow = BudgetCheckRow{Budget: "b1", Bucket: "tenant=t1", Metric: BudgetUSD, Spent: 10, Limit: 15, Remaining: 5, Hard: true,
+		Mode: BudgetEnforce, WouldAdmit: true, ResetsAt: &t1}
+	budPool   = PoolSpec{Initial: 4, Min: 1, QueueMS: 2000}
+	budHold   = VendorHold{Project: "p", Vendor: "v1", KeyID: "k1", Reason: "billing", HeldUntil: t1, SetAt: t0}
+	capMember = CapacityMember{Model: "m1", Vendor: "v1", VendorModel: "vm1", Concurrency: 4.5, Ceiling: 8, InFlight: 2, RPM: 60, TPM: 100000,
+		LimitsSource: "vendor_header", LastRateLimitAt: &t1, ShareLastHour: 0.5, RateLimitsLastHour: 1, SavedAt: &t0}
+)
+
 // Values of the tenancy types the contract cases share.
 var (
 	need      = PrivacyNeed{ZDR: true, NoTraining: true, Regions: []string{"eu"}}
@@ -581,6 +683,9 @@ func TestSpecsHaveNoEmptyBlocks(t *testing.T) {
 		// evals: rubric, judge, suite
 		KindRubric: RubricSpec{}, KindJudge: JudgeSpec{}, KindSuite: SuiteSpec{},
 
+		// budgets: budget
+		KindBudget: BudgetSpec{},
+
 		// observability: alert
 		KindAlert: AlertSpec{},
 	}
@@ -606,6 +711,9 @@ func TestSpecsHaveNoEmptyBlocks(t *testing.T) {
 		KindRubric: `{"criteria":[{"name":"c1","question":"q","choices":[{"key":"yes","score":1}],"ordinal":false}],"calibration":{}}`,
 		KindJudge:  `{"rubric":"r1","kind":"classify","model":"m1"}`,
 		KindSuite:  `{"operation":"o1","dataset":"d1","scorers":[{"name":"s1","type":"regex","pattern":"x"}],"gate":{}}`,
+
+		// budgets: budget
+		KindBudget: `{"match":{"group":["g1"]},"exclude":{},"limit":1}`,
 
 		// observability: alert
 		KindAlert: `{"measure":"calls","window":"5m","condition":{"op":">","value":0}}`,

@@ -260,6 +260,9 @@ func TestDecodeSpecTypes(t *testing.T) {
 		KindSuite: {`{"operation":"o1","dataset":"d1","scorers":[{"name":"s1","type":"regex","pattern":"x"}]}`,
 			&SuiteSpec{Operation: "o1", Dataset: "d1", Scorers: []ScorerSpec{{Name: "s1", Type: ScorerRegex, Pattern: "x"}}}},
 
+		// budgets: budget
+		KindBudget: {`{"match":{"group":["g1"]},"limit":5}`, &BudgetSpec{Match: BudgetScope{Group: []string{"g1"}}, Limit: 5}},
+
 		// observability: alert
 		KindAlert: {`{"measure":"calls","window":"1h","condition":{"op":"<","value":1}}`,
 			&AlertSpec{Measure: "calls", Window: "1h", Condition: Condition{Op: "<", Value: 1}}},
