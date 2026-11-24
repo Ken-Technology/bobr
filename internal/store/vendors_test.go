@@ -36,6 +36,7 @@ func TestVendorOrderIsCheckedAtWrite(t *testing.T) {
 	must(obj(core.KindModel, "small-1", `{"types":["chat"],`+route+`}`))
 	must(obj(core.KindModel, "small-2", `{"types":["chat"],"route":[{"vendors":[{"vendor":"fake-c","vendor_model":"c-1"}]}]}`))
 	must(obj(core.KindGroup, "support", `{"settings":{"model":"small-1"}}`))
+	must(obj(core.KindGroup, "loose", `{}`))
 
 	const stray = "vendors names fake-c, which is not in the route of model small-1"
 	for _, c := range []struct { // in order: the overrides name an operation written above them
@@ -55,7 +56,8 @@ func TestVendorOrderIsCheckedAtWrite(t *testing.T) {
 		{"group, stray", obj(core.KindGroup, "sales", `{"settings":{"model":"small-1","vendors":["fake-c"]}}`), stray},
 		{"project defaults, stray", obj(core.KindSettings, "project", `{"defaults":{"model":"small-1","vendors":["fake-c"]}}`), stray},
 		{"no model anywhere", obj(core.KindOperation, "b.loose", `{"group":"loose","type":"chat","settings":{"vendors":["fake-c"]}}`), ""},
-		{"a model not registered yet", obj(core.KindOperation, "b.later", `{"group":"loose","type":"chat","settings":{"model":"small-9","vendors":["fake-c"]}}`), ""},
+		{"a model not registered yet", obj(core.KindOperation, "b.later", `{"group":"loose","type":"chat","settings":{"model":"small-9","vendors":["fake-c"]}}`),
+			"operation b.later names model small-9, which does not exist"},
 		{"override on an operation", obj(core.KindOverride, "o1", `{"operation":"a.own","tenant":"t1","settings":{"vendors":["fake-a"]}}`), ""},
 		{"override, stray", obj(core.KindOverride, "o2", `{"operation":"a.own","tenant":"t1","settings":{"vendors":["fake-c"]}}`), stray},
 		{"override on a group, stray", obj(core.KindOverride, "o3", `{"group":"support","tenant":"t1","settings":{"vendors":["fake-c"]}}`), stray},

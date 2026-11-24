@@ -19,8 +19,9 @@ import (
 // block applies to is the nearest one set, from the block itself outwards: a
 // variant, its operation, the group, the project defaults; for an override,
 // its own, then those of the operation or group it names. A block whose model
-// is set nowhere (the call's own model decides) or names a model that does not
-// exist is not checked here: the resolver checks every call.
+// is set nowhere (the call's own model decides) is not checked here. A model
+// that does not exist is refused by checkRefs; checkVendors skips such a block
+// only because checkRefs reports it.
 //
 // An operation still in group unsorted, and an override that names one, runs
 // the model a call names over the group's and the project defaults'
@@ -139,7 +140,7 @@ func (s *PG) checkVendors(ctx context.Context, tx pgx.Tx, in core.PutObject, bat
 			return err
 		}
 		if len(m.Route) == 0 {
-			continue // no model set at any level, or one that is not registered
+			continue // no model set at any level, or one that does not exist, which checkRefs refuses
 		}
 		if typed && !slices.Contains(m.Types, opType) {
 			return core.Errorf(core.ErrInvalid, "operation %s: model %s does not serve %s calls", opName, model, opType)

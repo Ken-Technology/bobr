@@ -101,6 +101,8 @@ func callErrorStatus(err error) (status int, code string) {
 		return http.StatusBadRequest, "invalid"
 	case errors.Is(err, core.ErrNotFound):
 		return http.StatusNotFound, "not_found"
+	case errors.Is(err, core.ErrUnreadable):
+		return http.StatusServiceUnavailable, "unavailable"
 	case !errors.As(err, &ve):
 		return http.StatusInternalServerError, "internal"
 	}
@@ -230,8 +232,8 @@ func anthropicType(status int) string {
 }
 
 // writeStoreError maps a store error: ErrNotFound 404 not_found, ErrInvalid 400 invalid,
-// ErrExists, ErrVersionConflict and ErrConflict 409 conflict (message: err.Error()), anything else
-// 500 internal with a generic message, after logging the error.
+// ErrExists, ErrVersionConflict and ErrConflict 409 conflict, ErrUnreadable 503 unavailable
+// (message: err.Error()), anything else 500 internal with a generic message, after logging the error.
 func (a *API) writeStoreError(w http.ResponseWriter, f ErrorFormat, err error) {
 	switch {
 	case errors.Is(err, core.ErrNotFound):
@@ -240,6 +242,8 @@ func (a *API) writeStoreError(w http.ResponseWriter, f ErrorFormat, err error) {
 		writeError(w, f, http.StatusBadRequest, "invalid", err.Error())
 	case errors.Is(err, core.ErrExists), errors.Is(err, core.ErrVersionConflict), errors.Is(err, core.ErrConflict):
 		writeError(w, f, http.StatusConflict, "conflict", err.Error())
+	case errors.Is(err, core.ErrUnreadable):
+		writeError(w, f, http.StatusServiceUnavailable, "unavailable", err.Error())
 	default:
 		a.p.Log.Error("request failed", "err", err)
 		writeError(w, f, http.StatusInternalServerError, "internal", "internal error; the server log has the details")

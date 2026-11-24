@@ -174,6 +174,10 @@ var contractCases = []contractCase{
 		value:  Principal{Project: "p", Name: "ci", Kind: "key", Role: RoleRead},
 		keys:   "project name kind role",
 		always: "project name kind role"},
+	{name: "SecretInfo",
+		value:  SecretInfo{Name: "hook-secret", UpdatedAt: t0},
+		keys:   "name updated_at",
+		always: "name updated_at"},
 }
 
 func TestJSONContract(t *testing.T) {

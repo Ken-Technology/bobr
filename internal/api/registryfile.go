@@ -62,7 +62,7 @@ func (a *API) exportRegistry(w http.ResponseWriter, r *http.Request) {
 }
 
 // applyRegistry applies registry file documents in one transaction, and answers the changes it made or, on a dry
-// run, would make. A file that leaves a name pointing nowhere is refused whole.
+// run, would make. A file that leaves a name pointing nowhere is refused whole, by the store.
 func (a *API) applyRegistry(w http.ResponseWriter, r *http.Request) {
 	invalid := func(msg string) { writeError(w, FormatAdmin, http.StatusBadRequest, "invalid", msg) }
 	reason, onBehalfOf, dryRun, err := audited(r)
@@ -126,10 +126,7 @@ func (a *API) applyRegistry(w http.ResponseWriter, r *http.Request) {
 			live[kind][o.Name] = o
 		}
 	}
-	if problems := applyRefs(docs, live, prune); len(problems) > 0 {
-		invalid("the file names objects that do not exist: " + strings.Join(problems, "; "))
-		return
-	}
+	// PutMany refuses a file that leaves a name pointing nowhere (400) or deletes an object something still uses (409).
 	puts := applyPuts(docs, live, prune, core.PutObject{Project: p.Project, Reason: reason, Actor: p.Name,
 		ActorKind: p.Kind, OnBehalfOf: onBehalfOf, DryRun: dryRun})
 
@@ -199,129 +196,6 @@ func readApplyBody(w http.ResponseWriter, r *http.Request) ([]registryfile.Docum
 		return nil, errors.New("the body is not a JSON array of documents")
 	}
 	return docs, nil
-}
-
-// applyRefs checks the registry as it would be after the apply (every document, and every live object no document
-// names unless prune is set) for names that point nowhere. It returns the problems, sorted; none when every name
-// resolves. Every document's spec has been decoded once already.
-func applyRefs(docs []registryfile.Document, live map[core.Kind]map[string]core.Object, prune bool) []string {
-	after := map[core.Kind]map[string]json.RawMessage{}
-	for _, kind := range core.AllKinds {
-		after[kind] = map[string]json.RawMessage{}
-	}
-	for _, d := range docs {
-		after[d.Kind][d.Name] = d.Spec
-	}
-	if !prune {
-		for kind, objs := range live {
-			for name, o := range objs {
-				if _, named := after[kind][name]; !named {
-					after[kind][name] = o.Spec
-				}
-			}
-		}
-	}
-	var (
-		vendors   = map[string]bool{}
-		groups    = map[string]*core.GroupSpec{}
-		models    = map[string]*core.ModelSpec{}
-		ops       = map[string]*core.OperationSpec{}
-		overrides = map[string]*core.OverrideSpec{}
-		settings  = &core.SettingsSpec{}
-	)
-	for kind, objs := range after {
-		for name, spec := range objs {
-			decoded, err := core.DecodeSpec(kind, spec)
-			if err != nil {
-				continue // a live object that no longer decodes; the store refuses it on its own
-			}
-			switch v := decoded.(type) {
-			case *core.VendorSpec:
-				vendors[name] = true
-			case *core.ModelSpec:
-				models[name] = v
-			case *core.GroupSpec:
-				groups[name] = v
-			case *core.OperationSpec:
-				ops[name] = v
-			case *core.OverrideSpec:
-				overrides[name] = v
-			case *core.SettingsSpec:
-				settings = v
-			}
-		}
-	}
-
-	found := map[string]bool{}
-	add := func(format string, args ...any) { found[fmt.Sprintf(format, args...)] = true }
-	for name, m := range models {
-		for _, tier := range m.Route {
-			for _, rv := range tier.Vendors {
-				if !vendors[rv.Vendor] {
-					add("model %s routes to vendor %s, which does not exist", name, rv.Vendor)
-				}
-			}
-		}
-	}
-	groupSettings := func(name string) core.Settings {
-		if g := groups[name]; g != nil {
-			return g.Settings
-		}
-		return core.Settings{}
-	}
-	// check reads one settings block of an object: the model it names, and its vendor order against the nearest
-	// model set, from the block outwards through wider.
-	check := func(kind core.Kind, name string, block core.Settings, wider ...core.Settings) {
-		if block.Model != "" && models[block.Model] == nil {
-			add("%s %s names model %s, which does not exist", kind, name, block.Model)
-		}
-		if len(block.Vendors) == 0 {
-			return
-		}
-		model := ""
-		for _, level := range append([]core.Settings{block}, wider...) {
-			if model = level.Model; model != "" {
-				break
-			}
-		}
-		if m := models[model]; m != nil {
-			if _, err := core.EffectiveRoute(model, m.Route, block.Vendors); err != nil {
-				add("%s %s: %v", kind, name, err)
-			}
-		}
-	}
-	defaults := settings.Defaults
-	check(core.KindSettings, "project", defaults)
-	for name, g := range groups {
-		check(core.KindGroup, name, g.Settings, defaults)
-	}
-	for name, op := range ops {
-		if op.Group != core.UnsortedGroup && groups[op.Group] == nil {
-			add("operation %s is in group %s, which does not exist", name, op.Group)
-		}
-		group := groupSettings(op.Group)
-		check(core.KindOperation, name, op.Settings, group, defaults)
-		for _, vr := range op.Variants {
-			check(core.KindOperation, name, vr.Settings, op.Settings, group, defaults)
-		}
-	}
-	for name, ov := range overrides {
-		var op core.OperationSpec
-		if o := ops[ov.Operation]; o != nil {
-			op = *o
-		}
-		group := ov.Group
-		if group == "" {
-			group = op.Group
-		}
-		check(core.KindOverride, name, ov.Settings, op.Settings, groupSettings(group), defaults)
-	}
-	problems := make([]string, 0, len(found))
-	for p := range found {
-		problems = append(problems, p)
-	}
-	slices.Sort(problems)
-	return problems
 }
 
 // applyPuts returns the writes of an apply: one put per document, in the order of core.AllKinds and then by name,
