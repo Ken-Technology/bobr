@@ -13,6 +13,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"os"
 	"slices"
 	"strings"
 
@@ -143,7 +144,7 @@ func runCommand(ctx context.Context, env Env, cmd catalog.Command, args []string
 	curlOut := fs.Bool("curl", false, curlFlagHelp)
 
 	v := catalog.Values{}
-	if positional != nil && len(args) > 0 && !strings.HasPrefix(args[0], "-") {
+	if positional != nil && len(args) > 0 && (!strings.HasPrefix(args[0], "-") || args[0] == "-") {
 		v[positional.Name] = args[0]
 		args = args[1:]
 	}
@@ -172,6 +173,21 @@ func runCommand(ctx context.Context, env Env, cmd catalog.Command, args []string
 				return fail(env, asJSON, ExitError, CodeLocal, fmt.Sprintf("read --%s from standard input: %v", a.Name, err), "")
 			}
 			v[a.Name] = strings.TrimSpace(string(b))
+		}
+		if a.File && v.Has(a.Name) {
+			path := v.String(a.Name)
+			var b []byte
+			var err error
+			if path == "-" {
+				b, err = io.ReadAll(env.Stdin)
+			} else {
+				b, err = os.ReadFile(path)
+			}
+			if err != nil {
+				fmt.Fprintf(env.Stderr, "error: read %s: %v\n", path, err)
+				return ExitError
+			}
+			v[a.Name] = string(b)
 		}
 	}
 	req, err := cmd.Prepare(v)

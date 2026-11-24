@@ -37,19 +37,23 @@ func (a *API) Routes() []Route {
 
 		{"DELETE /admin/v1/objects/{kind}/{name}", core.RoleChange, FormatAdmin, a.deleteObject},
 
-		{"GET /admin/v1/changes", core.RoleRead, FormatAdmin, a.notBuilt},
+		{"PATCH /admin/v1/objects/{kind}/{name}", core.RoleChange, FormatAdmin, a.patchObject},
 
-		{"POST /admin/v1/changes/{id}/revert", core.RoleChange, FormatAdmin, a.notBuilt},
+		{"POST /admin/v1/objects/{kind}/{name}/revert", core.RoleChange, FormatAdmin, a.revertObject},
 
-		{"GET /admin/v1/export", core.RoleRead, FormatAdmin, a.notBuilt},
+		{"GET /admin/v1/changes", core.RoleRead, FormatAdmin, a.listChanges},
 
-		{"POST /admin/v1/apply", core.RoleChange, FormatAdmin, a.notBuilt},
+		{"POST /admin/v1/changes/{id}/revert", core.RoleChange, FormatAdmin, a.revertChange},
 
-		{"GET /admin/v1/keys", core.RoleAdmin, FormatAdmin, a.notBuilt},
+		{"GET /admin/v1/export", core.RoleRead, FormatAdmin, a.exportRegistry},
 
-		{"POST /admin/v1/keys", core.RoleAdmin, FormatAdmin, a.notBuilt},
+		{"POST /admin/v1/apply", core.RoleChange, FormatAdmin, a.applyRegistry},
 
-		{"DELETE /admin/v1/keys/{id}", core.RoleAdmin, FormatAdmin, a.notBuilt},
+		{"GET /admin/v1/keys", core.RoleAdmin, FormatAdmin, a.listKeys},
+
+		{"POST /admin/v1/keys", core.RoleAdmin, FormatAdmin, a.createKey},
+
+		{"DELETE /admin/v1/keys/{id}", core.RoleAdmin, FormatAdmin, a.revokeKey},
 
 		{"PUT /admin/v1/secrets/{name}", core.RoleAdmin, FormatAdmin, a.putSecret},
 
@@ -59,11 +63,11 @@ func (a *API) Routes() []Route {
 
 		{"GET /admin/v1/calls/{id}/capture", core.RoleRead, FormatAdmin, a.notBuilt},
 
-		{"GET /admin/v1/spend", core.RoleRead, FormatAdmin, a.notBuilt},
+		{"GET /admin/v1/spend", core.RoleRead, FormatAdmin, a.getSpend},
 
-		{"GET /admin/v1/resolve", core.RoleCall, FormatAdmin, a.notBuilt},
+		{"GET /admin/v1/resolve", core.RoleCall, FormatAdmin, a.resolve},
 
-		{"GET /admin/v1/me", core.RoleRead, FormatAdmin, a.notBuilt},
+		{"GET /admin/v1/me", core.RoleRead, FormatAdmin, a.me},
 
 		{"POST /admin/v1/ledger/import", core.RoleAdmin, FormatAdmin, a.notBuilt},
 
@@ -81,7 +85,7 @@ func (a *API) Routes() []Route {
 
 		{"GET /v1/models", core.RoleCall, FormatOpenAI, a.listModels},
 
-		{"POST /v1/messages", core.RoleCall, FormatAnthropic, a.notBuilt},
+		{"POST /v1/messages", core.RoleCall, FormatAnthropic, a.messages},
 
 		{"POST /v1/calls", core.RoleCall, FormatAdmin, a.notBuilt},
 
