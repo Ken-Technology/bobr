@@ -38,6 +38,8 @@ var contractArgs = map[string][]string{
 	"set":    {"model", "small-1", "--patch", `{"price":{"input":2}}`, "--reason", "test"},
 	"delete": {"group", "billing", "--reason", "test"},
 	"revert": {"model", "small-1"},
+	// The trace link must hold {trace_id}.
+	"otel trace-url": {"http://localhost:16686/trace/{trace_id}", "--reason", "test"},
 	// ab ramp needs weights as name=weight pairs.
 	"ab ramp": {"draft-concise", "--weights", "default=50,concise=50"},
 	// query needs a measure (or a view).
@@ -52,7 +54,8 @@ var contractFile string
 // command (so it has no --dry-run), with the reason. Add one only for a request that changes no config,
 // like posting ledger rows.
 var contractNotAudited = map[string]string{
-	"query": "runs a read-only analytics query; changes nothing",
+	"otel test": "sends one test span to the exporter; changes nothing",
+	"query":     "runs a read-only analytics query; changes nothing",
 }
 
 type contractRequest struct {
