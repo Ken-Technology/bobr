@@ -13,13 +13,16 @@ import (
 	"github.com/Ken-Technology/bobr/internal/adapter/anthropic"
 	"github.com/Ken-Technology/bobr/internal/adapter/openai"
 	"github.com/Ken-Technology/bobr/internal/api"
+	"github.com/Ken-Technology/bobr/internal/budget"
 	"github.com/Ken-Technology/bobr/internal/capture"
 	"github.com/Ken-Technology/bobr/internal/changehook"
 	"github.com/Ken-Technology/bobr/internal/config"
 	"github.com/Ken-Technology/bobr/internal/core"
 	"github.com/Ken-Technology/bobr/internal/gate"
+	"github.com/Ken-Technology/bobr/internal/hold"
 	"github.com/Ken-Technology/bobr/internal/ledger"
 	"github.com/Ken-Technology/bobr/internal/outbound"
+	"github.com/Ken-Technology/bobr/internal/pool"
 	"github.com/Ken-Technology/bobr/internal/pricing"
 	"github.com/Ken-Technology/bobr/internal/registry"
 	"github.com/Ken-Technology/bobr/internal/route"
@@ -108,6 +111,7 @@ func Wire(cfg config.Config, st core.Store, log *slog.Logger, version string) (a
 	// adapters built above see it.
 
 	// budgets: the vendor rate-limit reader.
+	client.Transport = pool.RateLimitTransport(client.Transport)
 
 	// Workstream parts. A workstream builds its parts, store views, jobs (p.Jobs = append(p.Jobs, ...)),
 	// closers and bind funcs in one block under its slot. Its store methods are on p.Store (each
@@ -117,6 +121,14 @@ func Wire(cfg config.Config, st core.Store, log *slog.Logger, version string) (a
 	// cache: the response cache.
 
 	// budgets: the budget tracker and its jobs.
+	node := budget.NewNodeID()
+	bsvc := budget.New(budget.Options{Store: p.Store, Registry: p.Registry, Clock: p.Clock, Log: log, Node: node})
+	pl := pool.New(pool.Options{Store: p.Store, Box: p.Box, Clock: p.Clock, Log: log, Node: node})
+	hl := hold.New(hold.Options{Store: p.Store, Clock: p.Clock, Log: log, Node: node, Fire: bsvc.Fire})
+	p.Jobs = append(p.Jobs, bsvc.Jobs()...)
+	p.Jobs = append(p.Jobs, pl.Jobs()...)
+	p.Jobs = append(p.Jobs, hl.Jobs()...)
+	p.Closers = append(p.Closers, bsvc.Close, pl.Close, hl.Close)
 
 	// batch: the batch lane and its scheduler.
 
@@ -162,6 +174,7 @@ func Wire(cfg config.Config, st core.Store, log *slog.Logger, version string) (a
 		// evals: the test spend admitter, first: a test run's own cap answers before any budget.
 
 		// budgets: the budget admitter, second.
+		bsvc.Admitter(),
 	}
 
 	// Resolver wrappers, each wrapping the resolver above it, innermost first. A wrapper calls the
@@ -183,12 +196,16 @@ func Wire(cfg config.Config, st core.Store, log *slog.Logger, version string) (a
 	// adapters: media timeout defaults.
 
 	// budgets: the budget filter.
+	p.Resolver = bsvc.Resolver(p.Resolver)
 
 	// Router wrappers, each wrapping the router above it, innermost first.
 
 	p.Router = sessionpin.New(p.Router, monoClock{})
 
 	// budgets: the pool, the hold and the budget filter, innermost first.
+	p.Router = pl.Wrap(p.Router)
+	p.Router = hl.Wrap(p.Router)
+	p.Router = bsvc.Router(p.Router)
 
 	return p, nil
 }
