@@ -8,6 +8,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"log/slog"
 	"reflect"
 	"strings"
 	"testing"
@@ -209,6 +210,10 @@ func TestResolverStubsFailClosed(t *testing.T) {
 }
 
 func TestResolverRecoversPanic(t *testing.T) {
+	var logs bytes.Buffer
+	prev := slog.Default()
+	t.Cleanup(func() { slog.SetDefault(prev) })
+	slog.SetDefault(slog.New(slog.NewTextHandler(&logs, nil)))
 	setSteps(t, func(*state) error { panic("the panic value: customer text") })
 	res, err := New(&recorder{}).Resolve(context.Background(), testSnap(), call())
 	if res != nil || err == nil || err.Error() != "bobr: the tenancy checks failed; nothing was sent" {
@@ -216,6 +221,10 @@ func TestResolverRecoversPanic(t *testing.T) {
 	}
 	if strings.Contains(err.Error(), "customer text") {
 		t.Fatalf("the error holds the panic value: %v", err)
+	}
+	// The log names the frame that panicked, never the panic value.
+	if log := logs.String(); !strings.Contains(log, "TestResolverRecoversPanic.func") || strings.Contains(log, "customer text") {
+		t.Fatalf("the log: %s", log)
 	}
 }
 

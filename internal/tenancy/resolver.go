@@ -8,7 +8,9 @@ package tenancy
 import (
 	"context"
 	"errors"
+	"log/slog"
 	"maps"
+	"runtime/debug"
 	"slices"
 
 	"github.com/Ken-Technology/bobr/internal/core"
@@ -50,6 +52,8 @@ func (r *Resolver) Resolve(ctx context.Context, snap *core.Snapshot, in core.Res
 	}
 	defer func() {
 		if recover() != nil {
+			// The stack names the step that panicked. The panic value is never logged: it may hold a prompt or a key.
+			slog.Default().Error("tenancy: a check panicked; nothing was sent", "stack", string(debug.Stack()))
 			res, err = nil, errChecks
 		}
 	}()
