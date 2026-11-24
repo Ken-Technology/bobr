@@ -8026,7 +8026,7 @@ components:
             $ref: "#/components/schemas/AlertState"
         over_limit:
           type: boolean
-          description: "`by` has more values than the 50 series an alert keeps."
+          description: Past the first 100 alerts of the project by name, so the evaluator skips it.
         where_error:
           type: string
           description: Why `where` does not parse; the evaluator skips the alert while it is set.

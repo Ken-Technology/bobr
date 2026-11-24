@@ -4262,7 +4262,7 @@ export interface components {
             version: number;
             spec: components["schemas"]["AlertSpec"];
             states: components["schemas"]["AlertState"][];
-            /** @description `by` has more values than the 50 series an alert keeps. */
+            /** @description Past the first 100 alerts of the project by name, so the evaluator skips it. */
             over_limit?: boolean;
             /** @description Why `where` does not parse; the evaluator skips the alert while it is set. */
             where_error?: string;
