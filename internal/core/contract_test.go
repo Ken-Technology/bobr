@@ -4,6 +4,7 @@
 package core
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"go/ast"
@@ -21,21 +22,30 @@ import (
 // web app share. A renamed or dropped JSON tag must fail this test.
 
 var (
-	t0       = time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
-	t1       = time.Date(2026, 2, 3, 4, 5, 6, 0, time.UTC)
-	f        = func(v float64) *float64 { return &v }
-	yes      = true
-	id42     = int64(42)
-	raw      = json.RawMessage(`{"a":1}`)
-	price    = Price{Input: 1, CacheRead: 0.1, CacheWrite: 1.25, CacheWriteLong: 2, Reasoning: 4, Output: 4, PerUnit: 0.5, UnitKind: "second", SourceURL: "https://example.com/p", AsOf: "2026-11-01"}
-	usage    = Usage{InputTokens: 1, CacheReadTokens: 2, CacheWriteTokens: 3, CacheWriteLongTokens: 7, ReasoningTokens: 4, OutputTokens: 5, Units: 6, UnitKind: "second", VendorCostUSD: f(0.01), Raw: raw}
-	part     = ContentPart{Type: PartText, Text: "hi", ImageURL: "https://example.com/a.png", ToolCallID: "tc1", Signature: "sig", Cache: &CacheHint{TTLSeconds: 300}, Raw: raw}
+	t0    = time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
+	t1    = time.Date(2026, 2, 3, 4, 5, 6, 0, time.UTC)
+	f     = func(v float64) *float64 { return &v }
+	yes   = true
+	id42  = int64(42)
+	raw   = json.RawMessage(`{"a":1}`)
+	price = Price{Input: 1, CacheRead: 0.1, CacheWrite: 1.25, CacheWriteLong: 2, Reasoning: 4, Output: 4, PerUnit: 0.5, UnitKind: "second", SourceURL: "https://example.com/p", AsOf: "2026-11-01",
+		AudioInput: 3, ImageInput: 2.5, AudioOutput: 8, ImageOutput: 30, UnitName: "credits", UnitRules: []UnitRule{unitRule}}
+	usage = Usage{InputTokens: 1, CacheReadTokens: 2, CacheWriteTokens: 3, CacheWriteLongTokens: 7, ReasoningTokens: 4, OutputTokens: 5, Units: 6, UnitKind: "second", VendorCostUSD: f(0.01), Raw: raw,
+		AudioInputTokens: 8, ImageInputTokens: 9, AudioOutputTokens: 10, ImageOutputTokens: 11, UnitsCounted: true, Facts: map[string]string{FactVoice: "alto"}}
+	part = ContentPart{Type: PartText, Text: "hi", ImageURL: "https://example.com/a.png", ToolCallID: "tc1", Signature: "sig", Cache: &CacheHint{TTLSeconds: 300}, Raw: raw,
+		DocumentURL: "https://example.com/a.pdf", Filename: "a.pdf"}
 	call     = ToolCall{ID: "tc1", Name: "lookup", Arguments: raw}
 	delta    = ToolCallDelta{Index: 1, ID: "tc1", Name: "lookup", Arguments: `{"lo`}
 	endpoint = VendorEndpoint{Adapter: "openai", BaseURL: "https://example.com/v1", KeyHeader: "api-key", MaxTokensField: "max_completion_tokens"}
 	sett     = Settings{Model: "m1", Vendors: []string{"v1"}, Thinking: ThinkingLow, MaxTokens: 100, Temperature: f(0.5), Prompt: &PromptRef{Name: "p", Label: "prod"}, Cache: &CachePolicy{Response: true, TTLSeconds: 60}, Capture: &yes}
-	rv       = RouteVendor{Vendor: "v1", VendorModel: "vm1", Weight: 2, Limits: Limits{Concurrency: 1, RPM: 2, TPM: 3}, On: map[ErrorKind]Action{ErrTimeout: ActionRetry}, ServiceTier: "flex", Lane: LaneBatch, Price: &price, Capabilities: &Capabilities{ThinkingLevels: []ThinkingLevel{ThinkingHigh}}, TimeoutMS: 30000}
-	model    = ModelSpec{Family: "fam", Catalog: "lab/m1", Types: []OperationType{TypeChat}, Capabilities: Capabilities{ThinkingLevels: []ThinkingLevel{ThinkingLow}, Tools: true, JSONSchema: true, Streaming: true, PromptCache: true, MaxOutputTokens: 8192}, Price: price, Route: []Tier{{Vendors: []RouteVendor{rv}}}}
+	rv       = RouteVendor{Vendor: "v1", VendorModel: "vm1", Weight: 2, Limits: Limits{Concurrency: 1, RPM: 2, TPM: 3}, On: map[ErrorKind]Action{ErrTimeout: ActionRetry}, ServiceTier: "flex", Lane: LaneBatch, Price: &price, Capabilities: &Capabilities{ThinkingLevels: []ThinkingLevel{ThinkingHigh}}, TimeoutMS: 30000,
+		Dialect: &dialect, Via: TypeChat}
+	model = ModelSpec{Family: "fam", Catalog: "lab/m1", Types: []OperationType{TypeChat}, Capabilities: Capabilities{ThinkingLevels: []ThinkingLevel{ThinkingLow}, Tools: true, JSONSchema: true, Streaming: true, PromptCache: true, MaxOutputTokens: 8192,
+		ThinkingBudgets: map[ThinkingLevel]int{ThinkingLow: 1024}}, Price: price, Route: []Tier{{Vendors: []RouteVendor{rv}}}}
+	dialect  = Dialect{Thinking: DialectEnableThinking, StreamUsage: DialectAlways, CostField: DialectOpenRouter}
+	unitRule = UnitRule{When: map[string]string{FactSize: "1024x1024"}, PerUnit: 0.04}
+	mapping  = Mapping{Method: "POST", Path: "/v1/classify", Request: "{'input': req.input}", Response: "{'text': resp.body.text}", Usage: "{'units': 1.0}", Error: "'bad_request'"}
+	sample   = Sample{Type: TypeChat, Request: raw, Status: 200, Headers: map[string]string{"x-request-id": "r1"}, Response: raw}
 	reqVal   = Request{System: []ContentPart{part}, Messages: []Message{{Role: RoleUser, Content: []ContentPart{part}}}, Tools: []Tool{{Name: "lookup"}}, ToolChoice: &ToolChoice{Mode: "auto"}, ResponseFormat: &ResponseFormat{Type: "text"}, MaxTokens: 10, Temperature: f(0.2), TopP: f(0.9), Stop: []string{"\n"}, Thinking: ThinkingHigh, Stream: true, PromptCacheKey: "k", SessionID: "s", Format: "native", Extra: map[string]json.RawMessage{"x": raw}}
 )
 
@@ -56,18 +66,20 @@ var contractCases = []contractCase{
 		keys:   "id project kind name version before after reason actor actor_kind on_behalf_of revert_of created_at",
 		always: "id project kind name version reason actor actor_kind created_at"},
 	{name: "VendorSpec",
-		value:  VendorSpec{Adapter: "openai", BaseURL: "https://example.com/v1", KeyRef: "k", KeyHeader: "api-key", Headers: map[string]string{"h": "v"}, MaxTokensField: "max_completion_tokens"},
-		keys:   "adapter base_url key_ref key_header headers max_tokens_field",
+		value: VendorSpec{Adapter: "openai", BaseURL: "https://example.com/v1", KeyRef: "k", KeyHeader: "api-key", Headers: map[string]string{"h": "v"}, MaxTokensField: "max_completion_tokens",
+			Auth: AuthSigV4, Region: "us-east-1", Service: "bedrock", Platform: "vertex", Project: "p1", Query: map[string]string{"api-version": "1"},
+			Dialect: &dialect, Mapping: map[OperationType]Mapping{TypeChat: mapping}, Samples: []Sample{sample}},
+		keys:   "adapter base_url key_ref key_header headers max_tokens_field auth region service platform project query dialect mapping samples",
 		always: "adapter base_url"},
 	{name: "Price", value: price,
-		keys:   "input cache_read cache_write cache_write_long reasoning output per_unit unit_kind source_url as_of",
+		keys:   "input cache_read cache_write cache_write_long reasoning output audio_input image_input audio_output image_output per_unit unit_kind unit_name unit_rules source_url as_of",
 		always: ""},
 	{name: "Capabilities", value: model.Capabilities,
-		keys:   "thinking_levels tools json_schema streaming prompt_cache max_output_tokens",
+		keys:   "thinking_levels tools json_schema streaming prompt_cache max_output_tokens thinking_budgets",
 		always: ""},
 	{name: "Limits", value: rv.Limits, keys: "concurrency rpm tpm", always: ""},
 	{name: "RouteVendor", value: rv,
-		keys:   "vendor vendor_model weight limits on service_tier lane price capabilities timeout_ms",
+		keys:   "vendor vendor_model weight limits on service_tier lane price capabilities timeout_ms dialect via",
 		always: "vendor vendor_model"},
 	{name: "Tier", value: Tier{Vendors: []RouteVendor{rv}}, keys: "vendors", always: "vendors"},
 	{name: "ModelSpec", value: model,
@@ -90,12 +102,12 @@ var contractCases = []contractCase{
 		always: ""},
 	{name: "SettingsSpec",
 		value: SettingsSpec{Defaults: sett, ChangeWebhookURL: "https://example.com/hook", WebhookSecretRef: "hook.key",
-			CaptureDays: 7, Members: map[string]Role4Key{"@example.com": RoleRead}},
-		keys:   "defaults change_webhook_url webhook_secret_ref capture_days members",
+			CaptureDays: 7, Members: map[string]Role4Key{"@example.com": RoleRead}, VerdictDays: 60},
+		keys:   "defaults change_webhook_url webhook_secret_ref capture_days members verdict_days",
 		always: ""},
 	{name: "CacheHint", value: CacheHint{TTLSeconds: 300}, keys: "ttl_seconds", always: ""},
 	{name: "ContentPart", value: part,
-		keys:   "type text image_url tool_call_id signature cache raw",
+		keys:   "type text image_url document_url filename tool_call_id signature cache raw",
 		always: "type"},
 	{name: "ToolCall", value: call, keys: "id name arguments", always: "id name arguments"},
 	{name: "ToolCallDelta", value: delta, keys: "index id name arguments", always: "index"},
@@ -116,7 +128,8 @@ var contractCases = []contractCase{
 		keys:   "system messages tools tool_choice response_format max_tokens temperature top_p stop thinking stream prompt_cache_key session_id format extra",
 		always: "messages"},
 	{name: "Usage", value: usage,
-		keys:   "input_tokens cache_read_tokens cache_write_tokens cache_write_long_tokens reasoning_tokens output_tokens units unit_kind vendor_cost_usd raw",
+		keys: "input_tokens cache_read_tokens cache_write_tokens cache_write_long_tokens reasoning_tokens output_tokens units unit_kind vendor_cost_usd raw " +
+			"audio_input_tokens image_input_tokens audio_output_tokens image_output_tokens units_counted facts",
 		always: "input_tokens cache_read_tokens cache_write_tokens cache_write_long_tokens reasoning_tokens output_tokens"},
 	{name: "Response",
 		value:  Response{ID: "r1", VendorModel: "vm1", Content: []ContentPart{part}, ToolCalls: []ToolCall{call}, FinishReason: "stop", Usage: usage, SchemaMode: "json_schema", Format: "openai", Extra: map[string]json.RawMessage{"x": raw}},
@@ -183,6 +196,24 @@ var contractCases = []contractCase{
 		value:  Notification{Kind: "budget", Title: "t", Text: "x", Severity: "warning", At: t0, Link: "/app/budgets", Data: raw},
 		keys:   "kind title text severity at link data",
 		always: "kind title text severity at"},
+
+	// adapters:
+	{name: "Dialect", value: dialect, keys: "thinking stream_usage cost_field", always: ""},
+	{name: "UnitRule", value: unitRule, keys: "when per_unit", always: "when per_unit"},
+	{name: "Mapping", value: mapping, keys: "method path request response usage error", always: "path request response"},
+	{name: "Sample", value: sample, keys: "type request status headers response", always: "type request response"},
+	{name: "MediaInput",
+		value: MediaInput{URL: "https://example.com/a.wav", Data: []byte("RIFF"), MIME: "audio/wav", Name: "a.wav",
+			Fetch: func(context.Context, string) ([]byte, string, error) { return nil, "", nil }},
+		keys:   "url data mime name",
+		always: ""},
+	{name: "VerdictRow",
+		value: VerdictRow{CallID: "c1", Project: "p", Operation: "o", Vendor: "v1", VendorModel: "vm1", ItemID: "i1", QuestionID: "q1",
+			Kind: "score", ValueText: "high", ValueNum: f(0.8), Probability: f(0.7), Confidence: f(0.9), Abstained: true, Source: "vendor",
+			CreatedAt: t0, ExpiresAt: t1},
+		keys: "call_id project operation vendor vendor_model item_id question_id kind value_text value_num probability confidence " +
+			"abstained probability_source created_at expires_at",
+		always: "call_id project operation vendor vendor_model item_id question_id kind abstained probability_source created_at expires_at"},
 }
 
 func TestJSONContract(t *testing.T) {

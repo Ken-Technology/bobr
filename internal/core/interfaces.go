@@ -290,6 +290,12 @@ type Target struct {
 	ServiceTier    string
 	Route          RouteVendor
 	Tier           int // 0-based index of the tier in the effective route
+
+	// adapters: what the adapters need beyond the foundation's fields. simple.TargetFor fills them.
+	VendorSpec      VendorSpec            // the vendor's whole spec: auth mode, platform, region, query, mapping
+	Dialect         Dialect               // MergeDialect(the vendor's, the route vendor's)
+	Via             OperationType         // Route.Via
+	ThinkingBudgets map[ThinkingLevel]int // the route vendor's capabilities when set, else the model's
 }
 
 // VendorError is the only error type an adapter returns for a vendor failure.
