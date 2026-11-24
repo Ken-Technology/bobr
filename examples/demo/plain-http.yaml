@@ -1,0 +1,36 @@
+# Copyright 2026 The bobr Authors
+# SPDX-License-Identifier: Apache-2.0
+
+# A vendor on a plain http address that is not loopback, first in the route of
+# small-3, with fake-a after it. An SDK never sends a vendor key to plain, so
+# while the gateway is down a call of support.plain cannot fall back directly.
+
+kind: vendor
+name: plain
+spec:
+  adapter: openai
+  base_url: http://example.invalid/v1
+  key_ref: plain
+---
+kind: model
+name: small-3
+spec:
+  types: [chat]
+  price:
+    input: 1
+    output: 2
+  route:
+    - vendors:
+        - vendor: plain
+          vendor_model: small-3
+    - vendors:
+        - vendor: fake-a
+          vendor_model: small-3
+---
+kind: operation
+name: support.plain
+spec:
+  group: support
+  type: chat
+  settings:
+    model: small-3

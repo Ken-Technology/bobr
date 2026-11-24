@@ -329,5 +329,10 @@ func (a *API) Routes() []Route {
 		{"GET /v1/batches/{id}", core.RoleCall, FormatOpenAI, a.getBatch},
 
 		{"POST /v1/batches/{id}/cancel", core.RoleCall, FormatOpenAI, a.cancelBatch},
+
+		// surfaces: the skills routes; the handlers are in internal/api/skills.go.
+		{"GET /admin/v1/skills", core.RoleRead, FormatAdmin, a.listSkills},
+
+		{"GET /admin/v1/skills/{name}", core.RoleRead, FormatAdmin, a.getSkill},
 	}
 }

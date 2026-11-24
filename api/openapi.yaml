@@ -4969,6 +4969,59 @@ paths:
         "403":
           $ref: "#/components/responses/Forbidden"
 
+  # surfaces: the agent skills the binary carries (internal/skillset).
+
+  /admin/v1/skills:
+    get:
+      operationId: listSkills
+      tags: [admin]
+      summary: The skills this server carries
+      x-bobr-role: read
+      responses:
+        "200":
+          description: Every skill.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SkillList"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+
+  /admin/v1/skills/{name}:
+    get:
+      operationId: getSkill
+      tags: [admin]
+      summary: One skill with its files, or one file of it
+      x-bobr-role: read
+      parameters:
+        - name: name
+          in: path
+          required: true
+          description: The skill's folder name.
+          schema:
+            type: string
+        - name: file
+          in: query
+          required: false
+          description: Only this file, by its path in the skill's folder. 404 when the skill has no such file.
+          schema:
+            type: string
+      responses:
+        "200":
+          description: The skill.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Skill"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
   # ---- budgets: budgets, alerts, learned capacity, billing holds and vendor bills ----
 
   /admin/v1/budgets:
@@ -14902,3 +14955,49 @@ components:
         hours:
           type: integer
           description: The hours marked for recomputing.
+
+    # ---- Skills (internal/skillset) ----
+
+    SkillSummary:
+      type: object
+      required: [name, description, version, sha256]
+      properties:
+        name:
+          type: string
+          description: The skill's folder name.
+        description:
+          type: string
+          description: From the front matter of the skill's SKILL.md.
+        version:
+          type: string
+          description: The server's version.
+        sha256:
+          type: string
+          description: |
+            Hex SHA-256 over the skill's files: each in path order as its
+            path, a newline, its length in bytes, a newline and its content.
+    Skill:
+      allOf:
+        - $ref: "#/components/schemas/SkillSummary"
+        - type: object
+          required: [files]
+          properties:
+            files:
+              type: array
+              items:
+                type: object
+                required: [path, content]
+                properties:
+                  path:
+                    type: string
+                    description: Relative to the skill's folder, `/` separated.
+                  content:
+                    type: string
+    SkillList:
+      type: object
+      required: [skills]
+      properties:
+        skills:
+          type: array
+          items:
+            $ref: "#/components/schemas/SkillSummary"
