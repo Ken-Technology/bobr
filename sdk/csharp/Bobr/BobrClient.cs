@@ -31,13 +31,14 @@ public sealed partial class BobrClient : IDisposable
     readonly HttpClient _http;
     readonly bool _ownsHttp;
 
-    readonly Lock _lock = new(); // guards _cache, _refreshing, _queue and _queueWrite
+    readonly Lock _lock = new(); // guards _cache, _refreshing, _queue, _queueWrite and _queueWriteWaits
     readonly Dictionary<string, Cached> _cache = [];
     readonly Dictionary<string, Task> _refreshing = []; // R7: the refresh in flight, by cache key
     readonly List<JsonObject> _queue = [];
     readonly SemaphoreSlim _posting = new(1, 1); // one post of the queue at a time
     readonly SemaphoreSlim _writing = new(1, 1); // one write of the config file at a time
     Task _queueWrite = Task.CompletedTask; // the last write of the queue file; each starts after the one before
+    bool _queueWriteWaits; // _queueWrite has not started yet, so it will hold every row queued now
 
     sealed record Cached(Resolved Resolved, DateTimeOffset At);
 
@@ -404,7 +405,8 @@ public sealed partial class BobrClient : IDisposable
 
     // StartRefresh starts R7's refresh when the call's config is missing or stale and none for its key is in flight:
     // a resolve with the call's model, in the background. It never takes the call's token: the caller may cancel
-    // once the call returned, and the client's timeout bounds it. A failure keeps the old config. FlushAsync waits for it.
+    // once the call returned. The client's timeout bounds it whole, the read of the answer's body included, so
+    // FlushAsync, which waits for it, never waits on a resolve that stalled. A failure keeps the old config.
     void StartRefresh(CallRequest request)
     {
         var key = CacheKey(request.Operation, request.Tenant, request.Entity, request.Variant);
@@ -420,7 +422,8 @@ public sealed partial class BobrClient : IDisposable
             {
                 try
                 {
-                    await ResolveAndCacheAsync(query, CancellationToken.None);
+                    using var timeout = new CancellationTokenSource(_timeout);
+                    await ResolveAndCacheAsync(query, timeout.Token);
                 }
                 catch (Exception)
                 {
@@ -658,7 +661,8 @@ public sealed partial class BobrClient : IDisposable
     }
 
     // SaveQueueFileAsync writes the queue to the queue file (R12) as a JSON array of the rows, as the queue is when the
-    // write starts. Each write starts after the one before, on the thread pool; a failed one is ignored. The rows hold no key.
+    // write starts. Each write starts after the one before, on the thread pool; a failed one is ignored. A write that
+    // has not started yet already holds every row queued now, so it is returned instead of a new one. The rows hold no key.
     Task SaveQueueFileAsync()
     {
         if (_queuePath is not { } path)
@@ -667,15 +671,20 @@ public sealed partial class BobrClient : IDisposable
         }
         lock (_lock)
         {
-            _queueWrite = _queueWrite.ContinueWith(_ =>
+            if (!_queueWriteWaits)
             {
-                string rows;
-                lock (_lock)
+                _queueWriteWaits = true;
+                _queueWrite = _queueWrite.ContinueWith(_ =>
                 {
-                    rows = "[" + string.Join(",", _queue.Select(r => r.ToJsonString())) + "]";
-                }
-                return ReplaceFileAsync(path, rows);
-            }, CancellationToken.None, TaskContinuationOptions.None, TaskScheduler.Default).Unwrap();
+                    string rows;
+                    lock (_lock)
+                    {
+                        _queueWriteWaits = false;
+                        rows = "[" + string.Join(",", _queue.Select(r => r.ToJsonString())) + "]";
+                    }
+                    return ReplaceFileAsync(path, rows);
+                }, CancellationToken.None, TaskContinuationOptions.None, TaskScheduler.Default).Unwrap();
+            }
             return _queueWrite;
         }
     }

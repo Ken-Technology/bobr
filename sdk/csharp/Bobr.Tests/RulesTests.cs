@@ -361,6 +361,57 @@ public class RulesTests
         Assert.Equal("direct", (await client.CallAsync(Ask, Ct)).Via);
     }
 
+    // StalledContent is a body that sends nothing and never ends: a read of it ends only when its token is cancelled.
+    sealed class StalledContent : HttpContent
+    {
+        protected override Task SerializeToStreamAsync(Stream stream, TransportContext? context) => Task.Delay(Timeout.Infinite);
+
+        protected override Task SerializeToStreamAsync(Stream stream, TransportContext? context, CancellationToken cancellationToken) =>
+            Task.Delay(Timeout.Infinite, cancellationToken);
+
+        protected override bool TryComputeLength(out long length)
+        {
+            length = 0;
+            return false;
+        }
+    }
+
+    [Fact]
+    public async Task TheClientsTimeoutBoundsTheWholeRefreshItsBodyReadIncluded()
+    {
+        var resolves = 0;
+        var handler = new FakeHandler(request =>
+        {
+            if (request.RequestUri!.AbsolutePath == "/admin/v1/resolve")
+            {
+                Interlocked.Increment(ref resolves);
+                return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StalledContent() }; // the headers, then a body that never ends
+            }
+            return FakeHandler.Json(CompletionJson, BobrHeaders);
+        });
+        using var client = new BobrClient(new BobrOptions { Url = "http://bobr.test", Key = "k", Timeout = TimeSpan.FromMilliseconds(200) },
+            new HttpClient(handler) { Timeout = Timeout.InfiniteTimeSpan });
+        Assert.Equal("gateway", (await client.CallAsync(Ask, Ct)).Via);
+        var flush = client.FlushAsync(Ct);
+        Assert.True(await Task.WhenAny(flush, Task.Delay(TimeSpan.FromSeconds(2), Ct)) == flush, "flush still waits for the refresh after 2 s");
+        Assert.Equal("gateway", (await client.CallAsync(Ask, Ct)).Via);
+        await client.FlushAsync(Ct);
+        Assert.Equal(2, resolves); // the stalled refresh no longer blocks the next one for its key
+    }
+
+    [Fact]
+    public async Task TheRefreshTakesNoCancellationOfTheCalls()
+    {
+        var bobr = new FakeBobr { ResolveDelay = TimeSpan.FromMilliseconds(200) };
+        using var client = bobr.Client();
+        using var call = CancellationTokenSource.CreateLinkedTokenSource(Ct);
+        Assert.Equal("gateway", (await client.CallAsync(Ask, call.Token)).Via);
+        await call.CancelAsync(); // the caller gives up once the call returned
+        Assert.Equal(0, await client.FlushAsync(Ct));
+        bobr.Up = false; // the refresh still cached the config
+        Assert.Equal("direct", (await client.CallAsync(Ask, Ct)).Via);
+    }
+
     [Fact]
     public async Task ADirectCallsRowIsInTheQueueFileBeforeTheCallReturns()
     {
@@ -388,6 +439,32 @@ public class RulesTests
             Assert.Equal(0, await client.FlushAsync(Ct));
             Assert.Equal("[]", await File.ReadAllTextAsync(path + ".queue", Ct)); // the posted row left the file
             Assert.Equal(["bobr-config.json", "bobr-config.json.queue"], Directory.GetFiles(dir.FullName).Select(Path.GetFileName).Order()); // no temporary file left
+        }
+        finally
+        {
+            dir.Delete(recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task OfTwentyDirectCallsAtOnceEachOnesRowIsInTheQueueFileWhenItReturns()
+    {
+        var dir = Directory.CreateTempSubdirectory("bobr-sdk-test-");
+        try
+        {
+            var path = Path.Combine(dir.FullName, "bobr-config.json");
+            var bobr = new FakeBobr();
+            using var client = bobr.Client(configPath: path);
+            await client.ResolveAsync(new ResolveQuery { Operation = "support.reply" }, Ct);
+            bobr.Up = false;
+            var ids = await Task.WhenAll(Enumerable.Range(0, 20).Select(_ => Task.Run(async () =>
+            {
+                var callId = (await client.CallAsync(Ask, Ct)).CallId;
+                var rows = JsonNode.Parse(await File.ReadAllTextAsync(path + ".queue", Ct))!.AsArray();
+                Assert.Contains(callId, rows.Select(r => (string?)r!["id"]));
+                return callId;
+            }, Ct)));
+            Assert.Equal(20, ids.Distinct().Count());
         }
         finally
         {

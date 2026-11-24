@@ -1,7 +1,7 @@
 // Copyright 2026 The bobr Authors
 // SPDX-License-Identifier: Apache-2.0
 
-import { readFileSync } from "node:fs";
+import { readFileSync, statSync } from "node:fs";
 import { rename, rm, writeFile } from "node:fs/promises";
 import { callDirect, planDirect } from "./direct.js";
 import { BobrError, NoAnswer, sendable } from "./errors.js";
@@ -46,9 +46,12 @@ function cacheKey(operation: string, tenant = "", entity = "", variant = ""): st
   return `${operation}\u0000${tenant}\u0000${entity}\u0000${variant}`;
 }
 
-// readJsonFile is a file's JSON, or undefined when the file is missing, unreadable or not JSON (R12).
+// readJsonFile is a file's JSON, or undefined when the file is missing, unreadable or not JSON (R12). Off
+// Windows so is a file with any group or other permission: the SDK writes it 0600, and a file another local
+// user could write may hold a base_url planted to receive the app's vendor key, or rows to post under its key.
 function readJsonFile(path: string): unknown {
   try {
+    if (process.platform !== "win32" && (statSync(path).mode & 0o077) !== 0) return undefined;
     return JSON.parse(readFileSync(path, "utf8"));
   } catch {
     return undefined;
@@ -84,6 +87,7 @@ export class Bobr {
   private posting?: Promise<void>; // the post of the queue in flight
   private saving: Promise<void> = Promise.resolve(); // the last write of the config file
   private savingQueue: Promise<void> = Promise.resolve(); // the last write of the queue file
+  private queueWriteWaits = false; // savingQueue has not started yet, so it will hold every row queued now
 
   // The constructor throws a TypeError when the URL is not one fetch can send to (see sendable): every
   // request would fail before it went out, and the client would take that for a gateway that is down.
@@ -151,11 +155,16 @@ export class Bobr {
   // resolve returns the config the fallback runs, as bobr sends it, and caches it for the fallback
   // (R7): the named variant, else the operation's stable one, never a unit's draw.
   async resolve(q: ResolveQuery): Promise<Resolved> {
+    return this.resolveWith(q);
+  }
+
+  // resolveWith is resolve, with a signal that also ends the read of the answer's body.
+  private async resolveWith(q: ResolveQuery, signal?: AbortSignal): Promise<Resolved> {
     const query = new URLSearchParams({ operation: q.operation, type: "chat" });
     for (const k of ["model", "tenant", "entity"] as const) if (q[k]) query.set(k, q[k]);
     if (q.variant) query.set("variant", q.variant);
     else query.set("fallback", "true");
-    const res = await this.send(`${this.url}/admin/v1/resolve?${query}`, { method: "GET", headers: this.headers(false) });
+    const res = await this.send(`${this.url}/admin/v1/resolve?${query}`, { method: "GET", headers: this.headers(false) }, signal);
     if (res instanceof NoAnswer) throw this.unreachable(res);
     if (res.status !== 200) throw await errorFrom(res);
     const resolved = await readJson(res);
@@ -264,16 +273,22 @@ export class Bobr {
 
   // afterCall runs after every successful call or stream through the gateway. It starts R7's refresh of
   // a missing or stale config, with the call's model, unless one for that key is in flight, and R11's
-  // post. The call waits for neither, and neither ever fails it. The refresh takes no abort signal: the
-  // caller may abort once the call returned, and the client's timeout bounds it.
+  // post. The call waits for neither, and neither ever fails it. The refresh takes no abort signal of the
+  // call's: the caller may abort once the call returned. The client's timeout bounds it whole, the read of
+  // the answer's body included, so flush never waits on a resolve that stalled.
   private afterCall(req: CallRequest): void {
     const key = cacheKey(req.operation, req.tenant, req.entity, req.variant);
     const cached = this.cache.get(key);
     if (!this.refreshing.has(key) && (!cached || Date.now() - cached.at > this.resolveTtlMs)) {
       const { operation, model, tenant, entity, variant } = req;
-      const refresh = this.resolve({ operation, model, tenant, entity, variant })
+      const timer = new AbortController();
+      const t = setTimeout(() => timer.abort(), Math.min(this.timeoutMs, 2 ** 31 - 1)); // setTimeout's limit
+      const refresh = this.resolveWith({ operation, model, tenant, entity, variant }, timer.signal)
         .then(() => {}, () => {}) // a failed refresh keeps the old config
-        .finally(() => this.refreshing.delete(key));
+        .finally(() => {
+          clearTimeout(t);
+          this.refreshing.delete(key);
+        });
       this.refreshing.set(key, refresh);
     }
     void this.post();
@@ -355,11 +370,18 @@ export class Bobr {
   }
 
   // saveQueue writes the queue to the queue file (R12) as a JSON array of the rows, as the queue is
-  // when the write starts. Writes run one after another; a failed one is ignored.
+  // when the write starts. Writes run one after another; a failed one is ignored. A write that has not
+  // started yet already holds every row queued now, so it is returned instead of a new one.
   private saveQueue(): Promise<void> {
     const path = this.queuePath;
     if (!path) return Promise.resolve();
-    this.savingQueue = this.savingQueue.then(() => replaceFile(path, JSON.stringify(this.queue)));
+    if (!this.queueWriteWaits) {
+      this.queueWriteWaits = true;
+      this.savingQueue = this.savingQueue.then(() => {
+        this.queueWriteWaits = false;
+        return replaceFile(path, JSON.stringify(this.queue));
+      });
+    }
     return this.savingQueue;
   }
 }

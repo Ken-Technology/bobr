@@ -3,7 +3,8 @@
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtemp, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { readFileSync } from "node:fs";
+import { chmod, mkdtemp, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { createServer, type RequestListener } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
@@ -307,7 +308,7 @@ test("R13: a redirect is an answer, never followed: from bobr it is http_307, fr
   t.after(() => rm(dir, { recursive: true, force: true }));
   const configPath = join(dir, "bobr-config.json");
   const config = { ...resolved, vendors: { "fake-a": { adapter: "openai", base_url: `${redirect}/v1`, key_header: "api-key" } } };
-  await writeFile(configPath, JSON.stringify({ "support.reply\u0000\u0000\u0000": { resolved: config, at: Date.now() } }));
+  await writeFile(configPath, JSON.stringify({ "support.reply\u0000\u0000\u0000": { resolved: config, at: Date.now() } }), { mode: 0o600 });
   const client = new Bobr({ url: proxy, key: "k", vendorKeys: { "fake-a": "sk-a" }, configPath });
   await assert.rejects(client.call(ask), isError("vendor_error", 307));
   assert.equal(followed, 0, "the redirect was followed, with the key and the prompt");
@@ -746,7 +747,7 @@ test("R12: a config file that is not JSON, or in a folder that does not exist, i
   const dir = await mkdtemp(join(tmpdir(), "bobr-sdk-test-"));
   t.after(() => rm(dir, { recursive: true, force: true }));
   const configPath = join(dir, "bobr-config.json");
-  await writeFile(configPath, "not json");
+  await writeFile(configPath, "not json", { mode: 0o600 });
   const r = rig({ options: { configPath } });
   r.state.up = false;
   await assert.rejects(r.client.call(ask), isError("gateway_unreachable", 0));
@@ -761,7 +762,7 @@ test("R7, R12: the time-to-live counts from the stored time: an old config is re
   t.after(() => rm(dir, { recursive: true, force: true }));
   const configPath = join(dir, "bobr-config.json");
   for (const [at, resolves] of [[0, 1], [Date.now(), 0]] as const) {
-    await writeFile(configPath, JSON.stringify({ "support.reply\u0000\u0000\u0000": { resolved, at } }));
+    await writeFile(configPath, JSON.stringify({ "support.reply\u0000\u0000\u0000": { resolved, at } }), { mode: 0o600 });
     const r = rig({ options: { configPath } });
     assert.equal((await r.client.call(ask)).via, "gateway");
     await r.client.flush();
@@ -774,7 +775,7 @@ test("R7: a failed resolve after a call never fails the call, and the old config
   const dir = await mkdtemp(join(tmpdir(), "bobr-sdk-test-"));
   t.after(() => rm(dir, { recursive: true, force: true }));
   const configPath = join(dir, "bobr-config.json");
-  await writeFile(configPath, JSON.stringify({ "support.reply\u0000\u0000\u0000": { resolved, at: 0 } }));
+  await writeFile(configPath, JSON.stringify({ "support.reply\u0000\u0000\u0000": { resolved, at: 0 } }), { mode: 0o600 });
   const r = rig({
     options: { configPath },
     gateway: (url) => (url.includes("/admin/v1/resolve") ? Response.json({ error: { code: "internal", message: "m" } }, { status: 500 }) : undefined),
@@ -818,6 +819,44 @@ test("R7: a stream through the gateway refreshes in the background too", async (
   assert.equal((await r.client.call(ask)).via, "direct");
 });
 
+test("R7: the client's timeout bounds the whole refresh, its body read included: flush returns, and a later call resolves again", async (t) => {
+  let resolves = 0;
+  const url = await listen(t, (req, res) => {
+    if (req.url!.startsWith("/admin/v1/resolve")) {
+      resolves++;
+      res.writeHead(200, { "Content-Type": "application/json" }).write("{"); // the headers, then a body that never ends
+      return;
+    }
+    res.writeHead(200, { "Content-Type": "application/json", ...bobrHeaders }).end(JSON.stringify(completion));
+  });
+  const client = new Bobr({ url, key: "k", timeoutMs: 200 });
+  assert.equal((await client.call(ask)).via, "gateway");
+  const flushed = await Promise.race([client.flush().then(() => true), new Promise((ok) => setTimeout(ok, 2000, false))]);
+  assert.ok(flushed, "flush still waits for the refresh after 2 s");
+  assert.equal((await client.call(ask)).via, "gateway");
+  await client.flush();
+  assert.equal(resolves, 2, "the stalled refresh still blocks the next one for its key");
+});
+
+test("R7: the refresh takes no abort signal of the call's: aborting once the call returned still caches the config", async () => {
+  const r = rig({
+    gateway: async (url, init) => {
+      if (!url.includes("/admin/v1/resolve")) return undefined;
+      await new Promise((ok, no) => {
+        const t = setTimeout(ok, 200);
+        init.signal?.addEventListener("abort", () => (clearTimeout(t), no(init.signal!.reason)));
+      });
+      return Response.json(resolved);
+    },
+  });
+  const ctl = new AbortController();
+  assert.equal((await r.client.call({ ...ask, signal: ctl.signal })).via, "gateway");
+  ctl.abort(); // the caller gives up once the call returned
+  assert.equal(await r.client.flush(), 0);
+  r.state.up = false;
+  assert.equal((await r.client.call(ask)).via, "direct");
+});
+
 // queueFile is a config file path in a new folder, removed after the test, and its queue file.
 async function queueFile(t: { after: (fn: () => Promise<void>) => void }) {
   const dir = await mkdtemp(join(tmpdir(), "bobr-sdk-test-"));
@@ -844,6 +883,20 @@ test("R11, R12: with a config file, a direct call's row is in <config path>.queu
   assert.deepEqual((await readdir(dir)).sort(), ["bobr-config.json", "bobr-config.json.queue"], "no temporary file is left");
 });
 
+test("R11, R12: of 20 direct calls at once, each one's row is in the queue file when it returns", async (t) => {
+  const { configPath, queuePath } = await queueFile(t);
+  const r = rig({ options: { configPath } });
+  await r.client.resolve({ operation: "support.reply" });
+  r.state.up = false;
+  const ids = await Promise.all(Array.from({ length: 20 }, async () => {
+    const { callId } = await r.client.call(ask);
+    const rows = JSON.parse(readFileSync(queuePath, "utf8"));
+    assert.ok(rows.some((row: any) => row.id === callId), `row ${callId} is not in the file`);
+    return callId;
+  }));
+  assert.equal(new Set(ids).size, 20);
+});
+
 test("R11, R12: a client built on a queue file of two rows has them pending while bobr is down, and posts them when it is back", async (t) => {
   const { configPath, queuePath } = await queueFile(t);
   await writeFile(queuePath, JSON.stringify([{ id: "r1", source: "ingest" }, { id: "r2", source: "ingest" }]), { mode: 0o600 });
@@ -859,17 +912,32 @@ test("R11, R12: a client built on a queue file of two rows has them pending whil
 test("R12: a queue file that is not a JSON array is ignored, and one of 1001 rows keeps the newest 1000", async (t) => {
   const { configPath, queuePath } = await queueFile(t);
   for (const bad of ["not json", '{"id": "r1"}', "null"]) {
-    await writeFile(queuePath, bad);
+    await writeFile(queuePath, bad, { mode: 0o600 });
     const r = rig({ options: { configPath } });
     r.state.up = false;
     assert.equal(await r.client.flush(), 0, bad);
   }
-  await writeFile(queuePath, JSON.stringify(Array.from({ length: 1001 }, (_, i) => ({ id: `r${i}` }))));
+  await writeFile(queuePath, JSON.stringify(Array.from({ length: 1001 }, (_, i) => ({ id: `r${i}` }))), { mode: 0o600 });
   const r = rig({ options: { configPath } });
   assert.equal(await r.client.flush(), 0);
   const posted = r.posts().flatMap((p) => p.body.calls.map((c: any) => c.id));
   assert.equal(posted.length, 1000);
   assert.equal(posted[0], "r1", "the oldest row was dropped");
+});
+
+test("R12: off Windows, a config file or queue file that group or other users may use is ignored", { skip: process.platform === "win32" }, async (t) => {
+  const { configPath, queuePath } = await queueFile(t);
+  await writeFile(configPath, JSON.stringify({ "support.reply\u0000\u0000\u0000": { resolved, at: Date.now() } }), { mode: 0o600 });
+  await writeFile(queuePath, JSON.stringify([{ id: "r1" }]), { mode: 0o600 });
+  for (const [config, queue] of [[0o640, 0o600], [0o600, 0o602]]) {
+    await chmod(configPath, config);
+    await chmod(queuePath, queue);
+    const r = rig({ options: { configPath } });
+    r.state.up = false;
+    assert.equal(await r.client.flush(), queue === 0o600 ? 1 : 0, `queue file mode ${queue.toString(8)}`);
+    if (config === 0o600) assert.equal((await r.client.call(ask)).via, "direct");
+    else await assert.rejects(r.client.call(ask), isError("gateway_unreachable", 0, (e) => /no config is cached/.test(e.message)));
+  }
 });
 
 test("R14: values the SDK does not know are read as strings", async () => {
