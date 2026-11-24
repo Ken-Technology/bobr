@@ -162,7 +162,8 @@ func (m *Memory) held(project string) *core.Snapshot {
 
 // load reads the project's snapshot and holds it, unless the one held is newer.
 // It returns the snapshot held afterwards. It logs one warning each time the
-// objects the snapshot skips (they do not decode) differ from the held one's.
+// objects the snapshot skips (they do not decode) differ from the held one's,
+// and one info line when none is skipped any more.
 func (m *Memory) load(ctx context.Context, project string) (*core.Snapshot, error) {
 	snap, err := m.st.LoadSnapshot(ctx, project)
 	if err != nil {
@@ -178,8 +179,12 @@ func (m *Memory) load(ctx context.Context, project string) (*core.Snapshot, erro
 	if cur != nil {
 		held = cur.Skipped
 	}
-	if !slices.Equal(held, snap.Skipped) {
+	switch {
+	case slices.Equal(held, snap.Skipped):
+	case len(snap.Skipped) > 0:
 		m.log.Warn("registry: objects skipped because they do not decode", "project", project, "skipped", snap.Skipped)
+	default:
+		m.log.Info("registry: every object decodes again", "project", project)
 	}
 	m.snaps[project] = snap
 	// A new map each time: readers hold the lock only for one lookup.

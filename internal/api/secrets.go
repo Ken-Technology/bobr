@@ -148,26 +148,9 @@ func (a *API) secretDeleteDryRun(r *http.Request, project, name string, audit co
 		return nil, core.Errorf(core.ErrNotFound, "secret %s does not exist", name)
 	}
 	ch.After = nil
-	var users []string
-	vendors, err := a.p.Store.ListObjects(r.Context(), project, core.KindVendor)
+	users, err := a.p.Store.SecretUsers(r.Context(), project, name)
 	if err != nil {
 		return nil, err
-	}
-	for _, o := range vendors {
-		var v core.VendorSpec
-		if json.Unmarshal(o.Spec, &v) == nil && v.KeyRef == name {
-			users = append(users, "vendor "+o.Name+" (key_ref)")
-		}
-	}
-	switch settings, err := a.p.Store.GetObject(r.Context(), project, core.KindSettings, "project"); {
-	case errors.Is(err, core.ErrNotFound):
-	case err != nil:
-		return nil, err
-	default:
-		var v core.SettingsSpec
-		if json.Unmarshal(settings.Spec, &v) == nil && v.WebhookSecretRef == name {
-			users = append(users, "settings project (webhook_secret_ref)")
-		}
 	}
 	if len(users) > 0 {
 		return nil, core.Errorf(core.ErrConflict, "secret %s is still used by %s", name, strings.Join(users, ", "))

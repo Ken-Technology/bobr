@@ -166,7 +166,9 @@ func refProblems(objs map[objKey]json.RawMessage) []refProblem {
 // object in tx (the write holds the project's lock), applies the puts in memory, and compares the problems of the
 // registry before and after: only a problem the write adds refuses it, so one already there never blocks an
 // unrelated write. A new problem that points at an object the write deletes is ErrConflict, naming what still
-// uses each deleted object; any other is ErrInvalid. puts holds only the puts that change something.
+// uses each deleted object; any other is ErrInvalid, the names that point nowhere under one "this change names objects
+// that do not exist" and each vendor order a route does not hold on its own. puts holds only the puts that change
+// something.
 func (s *PG) checkRefs(ctx context.Context, tx pgx.Tx, puts []core.PutObject) error {
 	var projects []string
 	for _, p := range puts {
@@ -204,13 +206,16 @@ func (s *PG) checkRefs(ctx context.Context, tx pgx.Tx, puts []core.PutObject) er
 		for _, p := range refProblems(before) {
 			known[p.Text] = true
 		}
-		var missing []string
+		var missing, order []string
 		users := map[objKey][]string{}
 		for _, p := range refProblems(after) {
+			_, exists := after[p.To]
 			switch {
 			case known[p.Text]:
 			case deleted[p.To]:
 				users[p.To] = append(users[p.To], p.From.String())
+			case exists:
+				order = append(order, p.Text) // a vendor order: the model exists, its route lacks the vendor
 			default:
 				missing = append(missing, p.Text)
 			}
@@ -224,8 +229,12 @@ func (s *PG) checkRefs(ctx context.Context, tx pgx.Tx, puts []core.PutObject) er
 			slices.Sort(used)
 			return core.Errorf(core.ErrConflict, "%s", strings.Join(used, "; "))
 		}
+		var msgs []string
 		if len(missing) > 0 {
-			return core.Errorf(core.ErrInvalid, "this change names objects that do not exist: %s", strings.Join(missing, "; "))
+			msgs = append(msgs, "this change names objects that do not exist: "+strings.Join(missing, "; "))
+		}
+		if msgs = append(msgs, order...); len(msgs) > 0 {
+			return core.Errorf(core.ErrInvalid, "%s", strings.Join(msgs, "; "))
 		}
 	}
 	return nil

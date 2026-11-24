@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"log/slog"
+	"slices"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -331,5 +332,22 @@ func TestMemoryWarnsOnceAboutSkippedObjects(t *testing.T) {
 	}
 	if n := w.count(msg); n != 2 {
 		t.Fatalf("%d warnings after a second object was skipped, want 2", n)
+	}
+	if snap, err := m.Snapshot("demo"); err != nil || !slices.Equal(snap.SkippedNames[core.KindOperation], []string{"support.reply", "support.summary"}) {
+		t.Fatalf("skipped names: %+v %v", snap.SkippedNames, err)
+	}
+
+	// Once every object decodes again, nothing more is warned.
+	if _, err := st.Pool().Exec(ctx, `UPDATE registry_objects SET spec = spec - 'region' WHERE project = 'demo'`); err != nil {
+		t.Fatal(err)
+	}
+	if err := m.Refresh(ctx, "demo"); err != nil {
+		t.Fatal(err)
+	}
+	if snap, err := m.Snapshot("demo"); err != nil || len(snap.Skipped) != 0 || len(snap.SkippedNames) != 0 {
+		t.Fatalf("snapshot after the fix: %+v %v", snap, err)
+	}
+	if n := w.count(msg); n != 2 {
+		t.Fatalf("%d warnings after every object decodes again, want still 2", n)
 	}
 }

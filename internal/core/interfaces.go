@@ -33,6 +33,12 @@ type Snapshot struct {
 	// a newer version wrote, as "<kind> <name>: <error>", sorted by kind and
 	// name. The snapshot leaves it out, so the rest of the project still loads.
 	Skipped []string
+	// SkippedNames holds the names of the objects in Skipped, by kind, sorted.
+	// The resolver fails closed on them: it refuses a call to a skipped
+	// operation, and while a group, override or settings object is skipped it
+	// treats every call of the project as sensitive, as the skipped object may
+	// have turned capture off.
+	SkippedNames map[Kind][]string
 }
 
 // SecretInfo is what bobr shows of a secret: its name and when it was last set, never its value.
@@ -72,6 +78,7 @@ var (
 	ErrExists          = errors.New("already exists") // a project or key name that is taken
 	ErrInvalid         = errors.New("invalid")        // a write the store refuses, or a call bobr refuses; wrap it with the reason: Errorf(ErrInvalid, "...")
 	ErrConflict        = errors.New("conflict")       // a write the stored state forbids, such as revoking the project's last admin key; wrap it with the reason
+	ErrUnreadable      = errors.New("unreadable")     // a call that needs a stored object this binary cannot decode; wrap it with which
 )
 
 // Store is bobr's database.
@@ -132,6 +139,11 @@ type Store interface {
 	// does not exist is ErrNotFound. One a live vendor's key_ref or the
 	// settings' webhook_secret_ref names is ErrConflict, naming those users.
 	DeleteSecret(ctx context.Context, project, name string, a Audit) (*Change, error)
+	// SecretUsers names what DeleteSecret refuses for: each live vendor whose
+	// key_ref and the settings whose webhook_secret_ref names the secret, as
+	// "vendor <name> (key_ref)" and "settings project (webhook_secret_ref)".
+	// An object this binary cannot decode still counts.
+	SecretUsers(ctx context.Context, project, name string) ([]string, error)
 
 	// InsertCalls stores ledger rows and returns how many it stored. A row
 	// whose (project, external_id) already exists is skipped, not an error; an

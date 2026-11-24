@@ -232,6 +232,36 @@ func TestResolveFrom(t *testing.T) {
 	}
 }
 
+// ResolveFrom fails closed on the objects the snapshot skipped because they do not decode: a call to such an
+// operation is refused, and while a group, override or settings object is skipped, every call is sensitive.
+func TestResolveFromFailsClosedOnSkippedObjects(t *testing.T) {
+	in := core.ResolveInput{Project: "demo", Operation: "support.reply", Type: core.TypeChat}
+	if res, err := registry.ResolveFrom(resolveSnap(), in); err != nil || res.Sensitive {
+		t.Fatalf("nothing skipped: sensitive %v, %v", res != nil && res.Sensitive, err)
+	}
+
+	snap := resolveSnap()
+	delete(snap.Operations, "support.reply")
+	snap.SkippedNames = map[core.Kind][]string{core.KindOperation: {"support.reply"}}
+	_, err := registry.ResolveFrom(snap, core.ResolveInput{Project: "demo", Operation: "support.reply", RequestedModel: "small-1"})
+	if !errors.Is(err, core.ErrUnreadable) || err.Error() != "operation support.reply is stored in a form this server cannot read" {
+		t.Fatalf("a call to a skipped operation: %v", err)
+	}
+	if res, err := registry.ResolveFrom(snap, core.ResolveInput{Project: "demo", Operation: "billing.new", RequestedModel: "small-1"}); err != nil || res.Sensitive {
+		t.Fatalf("another operation while one is skipped: %+v %v", res, err)
+	}
+
+	for _, kind := range []core.Kind{core.KindGroup, core.KindOverride, core.KindSettings} {
+		snap := resolveSnap()
+		snap.SkippedNames = map[core.Kind][]string{kind: {"x"}}
+		for _, in := range []core.ResolveInput{in, {Project: "demo", Operation: "billing.new", RequestedModel: "small-1"}} {
+			if res, err := registry.ResolveFrom(snap, in); err != nil || !res.Sensitive {
+				t.Errorf("%s skipped, operation %s: %+v %v; want sensitive", kind, in.Operation, res, err)
+			}
+		}
+	}
+}
+
 // A live call never runs on a flex or batch entry: the resolved route holds the sync entries only, and a
 // model whose only entry is a batch entry does not resolve.
 func TestResolveFromKeepsSyncEntries(t *testing.T) {

@@ -112,7 +112,9 @@ func (r *Resolver) register(ctx context.Context, snap *core.Snapshot, name strin
 // then the matching scope overrides from the widest to the narrowest. It never writes to snap.
 // For a new operation, or one still in group unsorted, the model the caller asked for comes right after the
 // group: it beats the project defaults and the unsorted group, and loses to a model set on the operation, a
-// variant or an override.
+// variant or an override. It fails closed on the objects the snapshot skipped (snap.SkippedNames): a call to a
+// skipped operation is ErrUnreadable, and while a group, override or settings object is skipped, every call is
+// sensitive.
 func ResolveFrom(snap *core.Snapshot, in core.ResolveInput) (*core.Resolved, error) {
 	t := in.Type
 	if t == "" {
@@ -137,11 +139,19 @@ func ResolveFrom(snap *core.Snapshot, in core.ResolveInput) (*core.Resolved, err
 		}
 	}
 
+	// An operation this binary cannot decode may be sensitive: refuse the call rather than serve it as a new one.
+	if in.Operation != "" && slices.Contains(snap.SkippedNames[core.KindOperation], in.Operation) {
+		return nil, core.Errorf(core.ErrUnreadable, "operation %s is stored in a form this server cannot read", in.Operation)
+	}
+
 	res := &core.Resolved{Operation: in.Operation, Group: core.UnsortedGroup, Variant: core.DefaultVariant, Type: t}
+	// A group, override or settings object this binary cannot decode may turn capture off for this call.
+	res.Sensitive = len(snap.SkippedNames[core.KindGroup]) > 0 || len(snap.SkippedNames[core.KindOverride]) > 0 ||
+		len(snap.SkippedNames[core.KindSettings]) > 0
 	op, known := snap.Operations[in.Operation]
 	known = known && in.Operation != ""
 	if known {
-		res.Group, res.Sensitive = op.Group, op.Sensitive
+		res.Group, res.Sensitive = op.Group, res.Sensitive || op.Sensitive
 		if op.Type != "" {
 			if op.Type != t {
 				article := "a"

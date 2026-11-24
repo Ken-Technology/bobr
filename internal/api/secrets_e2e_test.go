@@ -109,6 +109,12 @@ func TestSecretsSetListDelete(t *testing.T) {
 	if _, err := srv.Store.GetSecret(ctx, "demo", "fake-a"); err != nil {
 		t.Fatalf("secret fake-a after the refused deletes: %v", err)
 	}
+	// A vendor this binary cannot decode still counts, on a dry run as on the delete.
+	refsCorrupt(t, srv, core.KindVendor, "fake-a")
+	for _, q := range []string{"", "?dry_run=true"} {
+		resp, body := srv.Do(t, "DELETE", "/admin/v1/secrets/fake-a"+q, "", core.HeaderReason, "test")
+		wantError(t, resp, body, http.StatusConflict, "conflict", "secret fake-a is still used by vendor fake-a (key_ref)")
+	}
 
 	// Listing and deleting secrets needs the admin role.
 	read, _ := rolesNewKey(t, srv, "reader", core.RoleRead)

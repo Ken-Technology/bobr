@@ -238,6 +238,24 @@ func (s *PG) ListSecrets(ctx context.Context, project string) ([]core.SecretInfo
 	return secrets, nil
 }
 
+// SecretUsers names the live objects that name the secret: vendors by key_ref, then the settings by
+// webhook_secret_ref. DeleteSecret refuses a secret that has any.
+func (s *PG) SecretUsers(ctx context.Context, project, name string) ([]string, error) {
+	return secretUsers(ctx, s.pool, project, name)
+}
+
+// secretUsers is SecretUsers on q: the pool, or the transaction of a delete. It reads the specs as JSON, not
+// decoded, so an object this binary cannot decode still counts.
+func secretUsers(ctx context.Context, q interface {
+	Query(context.Context, string, ...any) (pgx.Rows, error)
+}, project, name string) ([]string, error) {
+	rows, _ := q.Query(ctx, `SELECT kind || ' ' || name || CASE WHEN kind = 'vendor' THEN ' (key_ref)' ELSE ' (webhook_secret_ref)' END
+		FROM registry_objects WHERE project = $1 AND NOT deleted AND
+			((kind = 'vendor' AND spec->>'key_ref' = $2) OR (kind = 'settings' AND spec->>'webhook_secret_ref' = $2))
+		ORDER BY kind = 'settings', name COLLATE "C"`, project, name)
+	return pgx.CollectRows(rows, pgx.RowTo[string])
+}
+
 // DeleteSecret deletes a secret and writes its change row. It refuses a secret that a live vendor's key_ref or the
 // settings' webhook_secret_ref names, read under the project's write lock, so no registry write can start using it
 // in between.
@@ -247,12 +265,7 @@ func (s *PG) DeleteSecret(ctx context.Context, project, name string, a core.Audi
 	}
 	var ch *core.Change
 	err := s.writeTx(ctx, []string{project}, func(tx pgx.Tx) error {
-		// Read as JSON, not decoded: an object this binary cannot decode still counts.
-		rows, _ := tx.Query(ctx, `SELECT kind || ' ' || name || CASE WHEN kind = 'vendor' THEN ' (key_ref)' ELSE ' (webhook_secret_ref)' END
-			FROM registry_objects WHERE project = $1 AND NOT deleted AND
-				((kind = 'vendor' AND spec->>'key_ref' = $2) OR (kind = 'settings' AND spec->>'webhook_secret_ref' = $2))
-			ORDER BY kind = 'settings', name COLLATE "C"`, project, name)
-		users, err := pgx.CollectRows(rows, pgx.RowTo[string])
+		users, err := secretUsers(ctx, tx, project, name)
 		if err != nil {
 			return err
 		}

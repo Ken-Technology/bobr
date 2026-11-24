@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"slices"
 	"strings"
 	"testing"
 
@@ -356,6 +357,9 @@ func TestLoadSnapshotSkipsWhatDoesNotDecode(t *testing.T) {
 	}
 	if len(snap.Skipped) != 1 || !strings.HasPrefix(snap.Skipped[0], "vendor fake-a: ") || !strings.Contains(snap.Skipped[0], "region") {
 		t.Errorf("skipped = %q, want vendor fake-a and its error", snap.Skipped)
+	}
+	if got := snap.SkippedNames; len(got) != 1 || !slices.Equal(got[core.KindVendor], []string{"fake-a"}) {
+		t.Errorf("skipped names = %v, want vendor fake-a", got)
 	}
 	if _, ok := snap.Operations["support.reply"]; !ok || len(snap.Models) != 1 || len(snap.Keys) != 1 {
 		t.Errorf("the rest of the project did not load: %+v", snap)

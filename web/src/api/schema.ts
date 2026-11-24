@@ -1724,7 +1724,9 @@ export interface components {
                 /**
                  * @description unauthorized (401), forbidden (403), not_found (404), invalid (400, 413),
                  *     conflict (409), no_change (200, with "changed": false), internal (500),
-                 *     unavailable (503 with Retry-After 1: bobr cannot check keys right now).
+                 *     unavailable (503: with Retry-After 1, bobr cannot check keys right
+                 *     now; without it, the call's operation is stored in a form this
+                 *     server cannot read).
                  *     Call routes only: vendor_error (with `kind`; its status follows the
                  *     kind, as `VendorFailed` lists), limited (503: bobr holds too many
                  *     request bodies), canceled (499), loop (508: the call passed through
@@ -1761,7 +1763,10 @@ export interface components {
             /**
              * @description Each stored object of the project this server cannot decode, such
              *     as one a newer version wrote, as `<kind> <name>: <error>`. The
-             *     server serves the project without them. Empty when there is none.
+             *     server serves the project without them, failing closed: a call to
+             *     a skipped operation answers 503 `unavailable`, and while a group,
+             *     override or settings object is skipped every call of the project
+             *     is sensitive, so none is captured. Empty when there is none.
              */
             skipped_objects: string[];
         };
@@ -2305,9 +2310,11 @@ export interface components {
          *     unknown model), `canceled` (499: the caller went away), `limited`
          *     (503: bobr holds too many request bodies, with `Retry-After: 1`),
          *     `unavailable` (503: bobr cannot check keys right now, with
-         *     `Retry-After: 1`), `loop` (508: the call passed through more than 2
-         *     bobr gateways), `internal` (500), or `vendor_error`, whose status
-         *     follows its `kind` as `VendorFailed` lists.
+         *     `Retry-After: 1`; or, with no `Retry-After`, the operation is stored
+         *     in a form this server cannot read), `loop` (508: the call passed
+         *     through more than 2 bobr gateways), `internal` (500), or
+         *     `vendor_error`, whose status follows its `kind` as `VendorFailed`
+         *     lists.
          */
         CallError: {
             headers: {
@@ -2326,11 +2333,12 @@ export interface components {
          *     or `unavailable` (503: bobr cannot check keys right now), the key
          *     check's two answers, which carry no `X-Bobr-Call-Id`; `invalid` (400;
          *     413 for a body over 32 MiB), `not_found` (404), `limited` (503: bobr
-         *     holds too many request bodies), `canceled` (499), `loop` (508: the call
-         *     passed through more than 2 bobr gateways), `internal` (500); or the
-         *     error kind of the last error from a vendor the call was actually sent
-         *     to (of the last refusal when none was): `bad_request`, `refused` and
-         *     `context_length` (400), `rate_limit` (429), `canceled` (499),
+         *     holds too many request bodies), `unavailable` (503: the operation is
+         *     stored in a form this server cannot read), `canceled` (499), `loop`
+         *     (508: the call passed through more than 2 bobr gateways), `internal`
+         *     (500); or the error kind of the last error from a vendor the call was
+         *     actually sent to (of the last refusal when none was): `bad_request`,
+         *     `refused` and `context_length` (400), `rate_limit` (429), `canceled` (499),
          *     `limited` and `circuit_open` (503), `timeout` and `expired` (504),
          *     `server_error`, `auth`, `billing`, `empty_output`, `bad_output` and
          *     `unavailable` (502). A `budget` kind answers 429 with code
@@ -3362,6 +3370,19 @@ export interface operations {
             400: components["responses"]["Invalid"];
             401: components["responses"]["Unauthorized"];
             404: components["responses"]["NotFound"];
+            /**
+             * @description `unavailable`: the operation is stored in a form this server cannot
+             *     read, such as one a newer version wrote. `GET /admin/v1/status`
+             *     lists it under `skipped_objects`.
+             */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
         };
     };
     getMe: {

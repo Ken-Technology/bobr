@@ -342,8 +342,11 @@ spec: {tenant: t1, operation: support.reply, settings: {model: small-9}}
 		spec["route"] = spec["route"].([]any)[:1]
 	})
 	resp, body = registryfileApply(t, srv, "application/json", "", cut)
-	registryfileError(t, resp, body, http.StatusBadRequest, "invalid",
+	msg := registryfileError(t, resp, body, http.StatusBadRequest, "invalid",
 		"operation support.pinned: vendors names fake-b, which is not in the route of model small-1")
+	if strings.Contains(msg, "do not exist") {
+		t.Errorf("a vendor order is reported as a name that does not exist: %s", msg)
+	}
 	if got := registryfileCount(t, srv); got != before {
 		t.Fatalf("a refused apply wrote %d change rows", got-before)
 	}

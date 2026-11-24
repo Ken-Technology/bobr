@@ -198,4 +198,55 @@ func TestUndecodableObjectDoesNotFreezeTheProject(t *testing.T) {
 	if s, _ := skipped[0].(string); !strings.HasPrefix(s, "vendor fake-b: ") {
 		t.Fatalf("skipped_objects = %v, want vendor fake-b and its error", skipped)
 	}
+
+	// The object can still be read and exported as stored, so it can be seen and fixed.
+	resp, body = srv.Do(t, "GET", "/admin/v1/objects/vendor", "")
+	if resp.StatusCode != http.StatusOK || !strings.Contains(string(body), `"region":"eu"`) {
+		t.Fatalf("list of vendors with fake-b not decoding: %d %s", resp.StatusCode, body)
+	}
+	if out, stderr, code := srv.CLI(t, "export"); code != 0 || !strings.Contains(out, "region: eu") {
+		t.Fatalf("export with fake-b not decoding: exit %d, %q\n%s", code, stderr, out)
+	}
+}
+
+// An object this binary cannot decode fails closed. A call to such an operation, which may be sensitive, is refused
+// and registers nothing, instead of running as a new operation whose texts get captured; and while a group does not
+// decode, no call of the project is captured.
+func TestUndecodableObjectFailsClosed(t *testing.T) {
+	ctx := context.Background()
+	srv := refsSlice(t)
+	private := `{"spec":{"group":"support","type":"chat","sensitive":true,"settings":{"model":"small-1"}}}`
+	if resp, body := srv.Do(t, "PUT", "/admin/v1/objects/operation/support.private", private, core.HeaderReason, "test"); resp.StatusCode != http.StatusOK {
+		t.Fatalf("put support.private: %d %s", resp.StatusCode, body)
+	}
+	refsCorrupt(t, srv, core.KindOperation, "support.private")
+	if err := srv.Parts.Registry.Refresh(ctx, "demo"); err != nil {
+		t.Fatal(err)
+	}
+	last := refsLastChange(t, srv)
+
+	const msg = "operation support.private is stored in a form this server cannot read"
+	resp, body := srv.Do(t, "POST", "/v1/chat/completions", `{"messages":[{"role":"user","content":"private text"}],"model":"small-1"}`,
+		core.HeaderOperation, "support.private")
+	wantOpenAIError(t, resp, body, http.StatusServiceUnavailable, "unavailable", msg)
+	if row := oneRow(t, srv, resp); row.Status != "refused" || row.HasCapture || row.Vendor != "" {
+		t.Fatalf("the refused call's row: %+v", row)
+	}
+	if got := refsLastChange(t, srv); got != last {
+		t.Fatalf("the refused call registered its operation: newest change %v, was %v", got, last)
+	}
+	resp, body = srv.Do(t, "GET", "/admin/v1/resolve?operation=support.private&model=small-1", "")
+	wantError(t, resp, body, http.StatusServiceUnavailable, "unavailable", msg)
+
+	refsCorrupt(t, srv, core.KindGroup, "support")
+	if err := srv.Parts.Registry.Refresh(ctx, "demo"); err != nil {
+		t.Fatal(err)
+	}
+	resp, body = chat(t, srv, `{"messages":[{"role":"user","content":"Say hi"}],"model":"small-1"}`)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("a call while group support does not decode: %d %s", resp.StatusCode, body)
+	}
+	if row := oneRow(t, srv, resp); !row.Sensitive || row.HasCapture {
+		t.Fatalf("a call while group support does not decode: sensitive %v, has capture %v; want true, false", row.Sensitive, row.HasCapture)
+	}
 }
