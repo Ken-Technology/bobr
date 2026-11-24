@@ -68,6 +68,16 @@ func Wire(cfg config.Config, st core.Store, log *slog.Logger, version string) (a
 	}
 	p.Capturer = capture.New(st, capBox, p.Registry, p.Clock, log, capture.Options{})
 
+	p.Prompts = simple.Prompts{}
+
+	p.Cache = simple.Cache{}
+
+	p.Planner = simple.Planner{}
+
+	p.Admitter = simple.Admitters{}
+
+	p.Observer = simple.Observer{}
+
 	p.Router = sessionpin.New(p.Router, p.Clock)
 
 	// The one HTTP client for every address the registry names: the adapters share it, and so does the change webhook.

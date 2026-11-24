@@ -4,6 +4,7 @@
 package api
 
 import (
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -24,8 +25,8 @@ import (
 )
 
 // The call pipeline: one fixed chain over the core interfaces, for every call
-// type. A later task replaces a part behind its interface in wire.go and never
-// edits this chain.
+// type. A later task replaces a part or a hook behind its interface in wire.go
+// and never edits this chain. Call's doc comment gives the order.
 
 // CallInput is one call after its inbound format is decoded.
 type CallInput struct {
@@ -45,6 +46,18 @@ type CallInput struct {
 	// A usage returned with an error is recorded and priced, like a chat's.
 	Do   func(ctx context.Context, ad core.Adapter, t core.Target) (core.Usage, error)
 	Sink StreamSink // the chat answer is streamed to it; nil means it is not streamed
+
+	Run          string            // X-Bobr-Run: the eval run or climb the call belongs to; "" for none
+	Prompt       string            // X-Bobr-Prompt: the prompt version the app rendered, passed to Parts.Prompts
+	CacheControl core.CacheControl // X-Bobr-Cache-Control, parsed; zero when absent
+	Trace        core.TraceContext // traceparent and tracestate; TraceID "" when absent (Call fills it)
+	Dimensions   int               // embeddings: the dimensions the caller asked for; 0 for none
+	// Set only by in-process callers; no header sets them.
+	Source      string // a core.Source*; "" means core.SourceGateway
+	Lane        string // "" or core.LaneSync for a live call
+	JobID       string // the batch job the call belongs to; "" for none
+	CallID      string // a UUID to use as the call id; "" makes a new one
+	AttemptBase int    // attempts already recorded under CallID; this call's rows number from AttemptBase+1
 }
 
 // CallResult is what the inbound encoder answers with.
@@ -52,45 +65,97 @@ type CallResult struct {
 	CallID   string
 	Resolved *core.Resolved // nil when resolution failed
 	Vendor   string         // the vendor of the last attempt; "" when none was tried
-	Response *core.Response // the chat answer; nil unless a chat attempt succeeded
+	Response *core.Response // the chat answer; nil unless a chat attempt succeeded or the cache answered
 	CostUSD  float64        // the cost of every attempt of the call, summed, rounded to 9 decimal places
 	FellBack bool           // an attempt before the last one failed
 	Err      error          // nil on success; else a *core.VendorError, or an error wrapping core.ErrNotFound or core.ErrInvalid
+
+	Prompt   core.PromptUse    // the prompt version the call ran with; zero for none
+	Cache    core.CacheLookup  // the response cache's answer; Status off when no lookup ran
+	PlanID   int64             // the cache plan in force; 0 for none
+	Budget   *core.BudgetMark  // the last attempt's budget mark; nil for none
+	Trace    core.TraceContext // the call's trace context; TraceID always set
+	Overhead time.Duration     // bobr's own time: before the first vendor attempt and after the last
+	Rows     []core.CallRow    // every row the call recorded, in order
 }
 
 // maxHops is the most bobr gateways a call may have passed through before this one.
 const maxHops = 2
 
-// Call runs one call through the chain. With in.Sink set, the chat answer is streamed to the sink, and Call
-// returns when the stream has ended. The chain: check the input, resolve, route and send (mapping the thinking
-// level per target), capture, record one row per attempt. Authentication ran before it, in the route's key check.
+// maxAttemptBase is the most attempts an in-process caller may say are already recorded under its call id.
+const maxAttemptBase = 100
+
+// Call runs one call through the chain, in one fixed order: check the input, (1) resolve and apply the
+// registry's settings, (2) fill the prompt, (3) look up the response cache, (4) plan the vendor prompt
+// cache, (6) route, which (5) admits each attempt before it is sent; then record each attempt, settle it,
+// end the plan, fill the cache after a miss or a refresh, and (7) tell the observer. A cache hit skips 4
+// to 6. A call refused before resolution reaches only 7. Authentication ran before it, in the route's key
+// check. With in.Sink set, the chat answer is streamed to the sink, and Call returns when the stream has
+// ended.
+//
+//	#  step                     part       who acts there later
+//	1  resolve                  Resolver   tenancy (a resolver wrapper), A/B tests, batch
+//	2  prompt fill              Prompts    prompts, evals (playground and eval runs)
+//	3  response cache lookup    Cache      response cache; it keys on the filled request
+//	4  cache plan               Planner    prompt-cache planner, which may set hints and the session
+//	5  admit, once per attempt  Admitter   budgets (hard holds), evals (run spend cap)
+//	6  route                    Router     budgets, pools, session pinning (router wrappers)
+//	7  observe, once per call   Observer   observability (spans, metrics, alerts)
 func (a *API) Call(ctx context.Context, in CallInput) *CallResult {
+	t0, startedAt := time.Now(), a.p.Clock.Now()
 	res := &CallResult{CallID: core.NewID()}
+	if core.ValidID(in.CallID) {
+		res.CallID = in.CallID
+	}
 	if in.Type == "" {
 		in.Type = core.TypeChat
 	}
+	if in.Source == "" {
+		in.Source = core.SourceGateway
+	}
+	in.Trace = callTrace(in.Trace, res.CallID)
+	res.Trace = in.Trace
 	if _, ok := ctx.Deadline(); !ok {
 		var cancel context.CancelFunc
 		ctx, cancel = context.WithTimeout(ctx, 10*time.Minute)
 		defer cancel()
 	}
 	project := in.Principal.Project
-	refused := func(err error) *CallResult {
+
+	// 7. Observe: once per call, on every path, after its last row.
+	var firstSend, lastEnd time.Time // around the vendor attempts, for the overhead
+	defer func() {
+		end := time.Now()
+		res.Overhead = end.Sub(t0)
+		if !firstSend.IsZero() {
+			res.Overhead = firstSend.Sub(t0) + end.Sub(lastEnd)
+		}
+		a.p.Observer.CallEnded(core.CallEnd{CallID: res.CallID, Project: project, Trace: res.Trace,
+			Resolved: res.Resolved, StartedAt: startedAt, EndedAt: a.p.Clock.Now(), Rows: res.Rows})
+	}()
+	record := func(row core.CallRow) {
+		a.p.Ledger.Record(row)
+		res.Rows = append(res.Rows, row)
+	}
+	refused := func(err error) *CallResult { // before resolution, or resolution failed
 		res.Resolved = nil
-		a.p.Ledger.Record(a.refusedRow(ctx, res, in, "", err))
+		record(a.refusedRow(ctx, res, in, "", err))
 		res.Err = err
 		return res
 	}
 	if err := checkCallInput(&in); err != nil {
 		return refused(err)
 	}
+	if in.Session == "" && in.Request != nil && plainText(in.Request.SessionID, maxCallField) {
+		in.Session = in.Request.SessionID // recorded on the rows
+	}
 
-	// Resolve, which also picks the variant and builds the effective route.
+	// 1. Resolve, which also picks the variant and builds the effective route.
 	snap, err := a.p.Registry.Snapshot(project)
 	if err == nil {
 		res.Resolved, err = a.p.Resolver.Resolve(ctx, snap, core.ResolveInput{
 			Project: project, Operation: in.Operation, RequestedModel: in.Model, Type: in.Type,
-			Tenant: in.Tenant, Entity: in.Entity, UnitKey: in.Unit,
+			Tenant: in.Tenant, Entity: in.Entity, UnitKey: in.Unit, Lane: in.Lane,
 		})
 	}
 	if err != nil {
@@ -100,8 +165,9 @@ func (a *API) Call(ctx context.Context, in CallInput) *CallResult {
 
 	// The registry wins over the request.
 	var base core.Request
+	var req *core.Request // the request as it will be sent, before the per-target thinking map; nil for a call Do makes
 	var asked core.ThinkingLevel
-	h := core.RouteHints{SessionID: in.Session}
+	h := core.RouteHints{SessionID: in.Session, CallID: res.CallID, Tenant: in.Tenant, Entity: in.Entity, UnitKey: in.Unit}
 	if in.Request != nil {
 		base = *in.Request
 		if rs.Settings.MaxTokens > 0 {
@@ -117,31 +183,76 @@ func (a *API) Call(ctx context.Context, in CallInput) *CallResult {
 		if h.SessionID == "" {
 			h.SessionID = in.Request.SessionID
 		}
-		h.CacheKey = cacheKey(in.Request)
+		req = &base
+	}
+	stopped := func(err error) *CallResult { // refused after resolution, before any attempt
+		record(a.refusedRow(ctx, res, in, asked, err))
+		res.Err = err
+		return res
 	}
 
-	// Route and send through the adapter. sent and resp are the request and the answer of the attempt that just ran.
-	// callCtx is the call's own context: its deadline and the caller's cancel, which a stream keeps after the
-	// router's deadline on the attempt is dropped.
+	// 2. Prompt fill.
+	if res.Prompt, err = a.p.Prompts.Fill(ctx, rs, req, in.Prompt); err != nil {
+		return stopped(err)
+	}
+	if req != nil {
+		h.InputTokens, h.MaxTokens = inputTokens(req), req.MaxTokens
+	}
+
+	// 3. Response cache lookup. A stored answer is not replayed to a stream yet.
+	q := core.CacheQuery{CallID: res.CallID, Project: project, Tenant: in.Tenant, Resolved: rs, Request: req, Control: in.CacheControl}
+	res.Cache = a.p.Cache.Lookup(ctx, q)
+	switch {
+	case res.Cache.Status == "":
+		res.Cache.Status = core.CacheOff
+	case res.Cache.Status == core.CacheHit && (req == nil || res.Cache.Response == nil):
+		res.Cache.Status, res.Cache.Reason = core.CacheBypass, "not_servable"
+	case res.Cache.Status == core.CacheHit && in.Sink != nil:
+		res.Cache.Status, res.Cache.Reason = core.CacheBypass, "stream_replay"
+	}
+	if res.Cache.Status == core.CacheHit {
+		hit := *res.Cache.Response
+		hit.ID = "chatcmpl-" + res.CallID
+		row := a.baseRow(res, in)
+		row.Status, row.FinishReason, row.ThinkingAsked = "ok", hit.FinishReason, asked
+		row.CacheHitOf, row.SavedUSD = res.Cache.SourceCallID, round9(res.Cache.SavedUSD)
+		row.LatencyMS = time.Since(t0).Milliseconds()
+		record(row)
+		res.Response = &hit
+		return res
+	}
+
+	// 4. Cache plan. The cache key is read after it: the plan may mark the prefix.
+	var planDone func(core.Attempt)
+	res.PlanID, planDone = a.p.Planner.Plan(ctx, core.PlanInput{CallID: res.CallID, Project: project,
+		Tenant: in.Tenant, Entity: in.Entity, UnitKey: in.Unit, Resolved: rs}, req, &h)
+	if req != nil {
+		h.CacheKey = cacheKey(req)
+	}
+
+	// 5 and 6. Route and send through the adapter, admitting each attempt before it spends money. sent and resp
+	// are the request and the answer of the attempt that just ran. callCtx is the call's own context: its
+	// deadline and the caller's cancel, which a stream keeps after the router's deadline on the attempt is dropped.
 	var sent *core.Request
 	var resp, kept *core.Response
+	var settle func(costUSD float64) // the admitted attempt's, until onAttempt reports it
 	callCtx := ctx
 	attempts, succeeded := 0, false
 	send := func(ctx context.Context, t core.Target) core.Attempt {
-		sent, resp = nil, nil
+		sent, resp, settle = nil, nil, nil
 		att := core.Attempt{Target: t, StartedAt: a.p.Clock.Now()}
 		do := in.Do
 		if do == nil {
 			// The thinking level is mapped once per target: a vendor may accept other levels than the model declares.
-			req := base
+			tr := base
 			caps := rs.Model.Capabilities
 			if t.Route.Capabilities != nil {
 				caps = *t.Route.Capabilities
 			}
-			req.Thinking = a.p.Thinking.Map(caps, asked)
-			sent, att.ThinkingSent = &req, req.Thinking
+			tr.Thinking = a.p.Thinking.Map(caps, asked)
+			sent, att.ThinkingSent = &tr, tr.Thinking
 			do = func(ctx context.Context, ad core.Adapter, t core.Target) (core.Usage, error) {
-				out, err := ad.Chat(ctx, t, &req)
+				out, err := ad.Chat(ctx, t, &tr)
 				if out == nil {
 					if err == nil {
 						err = errors.New("the adapter returned no answer")
@@ -156,8 +267,9 @@ func (a *API) Call(ctx context.Context, in CallInput) *CallResult {
 			}
 			if in.Sink != nil {
 				do = func(ctx context.Context, ad core.Adapter, t core.Target) (core.Usage, error) {
-					out := a.sendStream(ctx, callCtx, ad, t, &req, in.Sink, StreamStart{
+					out := a.sendStream(ctx, callCtx, ad, t, &tr, in.Sink, StreamStart{
 						CallID: res.CallID, Resolved: rs, Vendor: t.Vendor, FellBack: attempts > 0,
+						Cache: res.Cache, Trace: res.Trace,
 					})
 					att.Committed, att.TTFT, resp = out.Committed, out.TTFT, out.Response
 					if out.Err != nil {
@@ -167,9 +279,25 @@ func (a *API) Call(ctx context.Context, in CallInput) *CallResult {
 				}
 			}
 		}
+		adm := a.p.Admitter.Admit(ctx, core.AdmitInput{CallID: res.CallID, Project: project, Tenant: in.Tenant,
+			Entity: in.Entity, UnitKey: in.Unit, Run: in.Run, Resolved: rs, Target: t, Request: sent,
+			InputTokens: h.InputTokens, MaxTokens: h.MaxTokens})
+		att.Budget = adm.Budget
+		if adm.Refused != nil {
+			if adm.Settle != nil { // a refused attempt spent nothing
+				adm.Settle(0)
+			}
+			att.Err = adm.Refused // nothing was sent: no usage, no HTTP status
+			return att
+		}
+		settle = adm.Settle
 		start := time.Now()
+		if firstSend.IsZero() {
+			firstSend = start
+		}
 		att.Usage, att.Err = a.attempt(ctx, snap, t, in.Hop, do)
-		att.Latency = time.Since(start)
+		lastEnd = time.Now()
+		att.Latency = lastEnd.Sub(start)
 		if att.Err != nil {
 			att.HTTPStatus = att.Err.HTTPStatus
 		} else {
@@ -178,7 +306,9 @@ func (a *API) Call(ctx context.Context, in CallInput) *CallResult {
 		return att
 	}
 
-	// Price, capture, then record one row per attempt.
+	// Price, settle, capture, then record one row per attempt.
+	var last core.Attempt
+	var answered core.CallRow // the row of the attempt that answered
 	onAttempt := func(att core.Attempt) {
 		attempts++
 		row := a.attemptRow(res, in, attempts, att, asked)
@@ -188,25 +318,33 @@ func (a *API) Call(ctx context.Context, in CallInput) *CallResult {
 			row.CostUSD, row.CostSource = round9(cost), src
 			res.CostUSD = round9(res.CostUSD + row.CostUSD)
 		}
+		if settle != nil {
+			settle(row.CostUSD)
+			settle = nil
+		}
 		if att.Err == nil {
 			succeeded = true
 			if resp != nil {
-				row.FinishReason, kept = resp.FinishReason, resp
+				row.FinishReason, row.SchemaMode, kept = resp.FinishReason, resp.SchemaMode, resp
 				if rs.CaptureOn() {
 					reqJSON, _ := json.Marshal(sent)
 					respJSON, _ := json.Marshal(resp)
 					row.HasCapture = a.p.Capturer.Capture(ctx, row, reqJSON, respJSON)
 				}
 			}
+			answered = row
 		}
-		a.p.Ledger.Record(row)
-		res.Vendor = att.Target.Vendor
-		res.FellBack = attempts > 1
+		record(row)
+		res.Vendor, res.FellBack, res.Budget = att.Target.Vendor, attempts > 1, att.Budget
+		last = att
 	}
 
 	err = a.p.Router.Do(ctx, snap, rs, h, send, onAttempt)
+	if settle != nil { // an admitted attempt the router never reported
+		settle(0)
+	}
 	if err != nil && attempts == 0 {
-		a.p.Ledger.Record(a.refusedRow(ctx, res, in, asked, err))
+		record(a.refusedRow(ctx, res, in, asked, err))
 	}
 	if err == nil && !succeeded {
 		err = errors.New("the router reported success without an answer")
@@ -215,7 +353,40 @@ func (a *API) Call(ctx context.Context, in CallInput) *CallResult {
 	if err == nil {
 		res.Response = kept
 	}
+	if planDone != nil {
+		planDone(last)
+	}
+	if res.Cache.Status == core.CacheMiss || res.Cache.Status == core.CacheRefresh {
+		a.p.Cache.Fill(q, res.Cache, res.Response, answered)
+	}
 	return res
+}
+
+// callTrace is a call's trace context: t when the caller sent a valid traceparent, else the call id
+// without dashes as the trace id, sampled, with no parent and no state.
+func callTrace(t core.TraceContext, callID string) core.TraceContext {
+	if t.TraceID != "" {
+		return t
+	}
+	return core.TraceContext{TraceID: strings.ReplaceAll(callID, "-", ""), Sampled: true}
+}
+
+// inputTokens is RouteHints.InputTokens: the bytes of the text parts of the system prompt and the
+// messages, divided by 4.
+func inputTokens(req *core.Request) int {
+	n := 0
+	count := func(parts []core.ContentPart) {
+		for _, p := range parts {
+			if p.Type == core.PartText {
+				n += len(p.Text)
+			}
+		}
+	}
+	count(req.System)
+	for _, m := range req.Messages {
+		count(m.Content)
+	}
+	return n / 4
 }
 
 // attempt makes one attempt at t through do: it finds the adapter, opens the
@@ -329,24 +500,44 @@ func plainText(v string, limit int) bool {
 	return len(v) <= limit && utf8.ValidString(v) && !strings.ContainsFunc(v, func(r rune) bool { return r < 0x20 || r == 0x7f })
 }
 
-// checkCallInput refuses a call whose X-Bobr-* values or model name are over 256 bytes, are not valid
-// UTF-8 or hold control characters, and one that has passed through too many gateways. It empties each
-// field it refuses, so the refused row never stores it. The error wraps core.ErrInvalid, or is errHops.
+// checkCallInput refuses a call whose X-Bobr-* values, model name or job id are over 256 bytes, are not
+// valid UTF-8 or hold control characters; an in-process call whose call id is not a UUID, whose attempt
+// base is outside 0 to 100 or whose lane is unknown; and one that has passed through too many gateways.
+// It empties each field it refuses, so the refused row never stores it. The error wraps core.ErrInvalid,
+// or is errHops.
 func checkCallInput(in *CallInput) error {
 	var err error
+	refuse := func(format string, args ...any) {
+		if err == nil {
+			err = core.Errorf(core.ErrInvalid, format, args...)
+		}
+	}
 	for _, f := range []struct {
 		name  string
 		value *string
 	}{
 		{core.HeaderOperation, &in.Operation}, {core.HeaderTenant, &in.Tenant}, {core.HeaderEntity, &in.Entity},
 		{core.HeaderUnit, &in.Unit}, {core.HeaderSession, &in.Session}, {"model", &in.Model},
+		{core.HeaderRun, &in.Run}, {core.HeaderPrompt, &in.Prompt}, {"job id", &in.JobID},
 	} {
 		if !plainText(*f.value, maxCallField) {
 			*f.value = ""
-			if err == nil {
-				err = core.Errorf(core.ErrInvalid, "%s must be at most %d bytes of valid UTF-8, with no control characters", f.name, maxCallField)
-			}
+			refuse("%s must be at most %d bytes of valid UTF-8, with no control characters", f.name, maxCallField)
 		}
+	}
+	if in.CallID != "" && !core.ValidID(in.CallID) {
+		in.CallID = ""
+		refuse("call id must be a UUID")
+	}
+	if in.AttemptBase < 0 || in.AttemptBase > maxAttemptBase {
+		in.AttemptBase = 0
+		refuse("attempt base must be from 0 to %d", maxAttemptBase)
+	}
+	switch in.Lane {
+	case "", core.LaneSync, core.LaneFlex, core.LaneBatch:
+	default:
+		in.Lane = ""
+		refuse("lane must be sync, flex or batch")
 	}
 	if err == nil && in.Hop > maxHops {
 		err = errHops
@@ -361,13 +552,22 @@ func (a *API) baseRow(res *CallResult, in CallInput) core.CallRow {
 		typ = core.TypeChat
 	}
 	row := core.CallRow{
-		ID: res.CallID, CallID: res.CallID, Attempt: 1, Project: in.Principal.Project, StartedAt: a.p.Clock.Now(),
-		Operation: in.Operation, Type: typ, Model: in.Model, CostSource: core.CostNone, CacheStatus: "off",
-		Tenant: in.Tenant, Entity: in.Entity, UnitKey: in.Unit, Trusted: true, Source: "gateway",
+		ID: res.CallID, CallID: res.CallID, Attempt: in.AttemptBase + 1, Project: in.Principal.Project, StartedAt: a.p.Clock.Now(),
+		Operation: in.Operation, Type: typ, Model: in.Model, CostSource: core.CostNone,
+		CacheStatus: cmp.Or(res.Cache.Status, core.CacheOff), CacheReason: res.Cache.Reason, CachePlanID: res.PlanID,
+		PromptName: res.Prompt.Name, PromptVersion: res.Prompt.Version,
+		Tenant: in.Tenant, Entity: in.Entity, UnitKey: in.Unit, Trusted: true, Source: cmp.Or(in.Source, core.SourceGateway),
+		Run: in.Run, Lane: cmp.Or(in.Lane, core.LaneSync), JobID: in.JobID, Payer: core.PayerOperator,
+		TraceID: res.Trace.TraceID, ParentSpanID: res.Trace.ParentID, SessionID: in.Session, Caller: in.Principal.Name,
+		Dimensions: in.Dimensions,
+	}
+	if in.AttemptBase > 0 {
+		row.ID = core.NewID() // an earlier run wrote the row whose id is the call id
 	}
 	if rs := res.Resolved; rs != nil {
 		row.Operation, row.Group, row.Variant, row.Type = rs.Operation, rs.Group, rs.Variant, rs.Type
 		row.Model, row.ModelVersion, row.ConfigHash, row.Sensitive = rs.ModelName, rs.ModelVersion, rs.ConfigHash, rs.Sensitive
+		row.Experiment, row.Family, row.CatalogModel = rs.Experiment, rs.Model.Family, rs.Model.Catalog
 	}
 	return row
 }
@@ -401,9 +601,11 @@ func (a *API) refusedRow(ctx context.Context, res *CallResult, in CallInput, ask
 // every answer after the key check carries X-Bobr-Call-Id and leaves a row. The row's error kind is
 // limited for code "limited" (answered with Retry-After: 1), canceled for code "canceled", server_error
 // for another status of 500 or more, and bad_request for the rest. msg must be bobr's own words, never
-// request text.
+// request text. The observer hears about the call, with its one row.
 func (a *API) refuse(w http.ResponseWriter, f ErrorFormat, in CallInput, status int, code, msg string) {
-	res := &CallResult{CallID: core.NewID()}
+	startedAt := a.p.Clock.Now()
+	callID := core.NewID()
+	res := &CallResult{CallID: callID, Trace: callTrace(in.Trace, callID)}
 	_ = checkCallInput(&in) // only to empty a field the row must not store
 	row := a.baseRow(res, in)
 	row.Status, row.ErrorKind, row.HTTPStatus, row.ErrorMessage = "refused", core.ErrBadRequest, 0, cutRunes(msg, 500)
@@ -418,6 +620,9 @@ func (a *API) refuse(w http.ResponseWriter, f ErrorFormat, in CallInput, status 
 		row.ErrorKind = core.ErrServer
 	}
 	a.p.Ledger.Record(row)
+	res.Rows = []core.CallRow{row}
+	a.p.Observer.CallEnded(core.CallEnd{CallID: callID, Project: in.Principal.Project, Trace: res.Trace,
+		StartedAt: startedAt, EndedAt: a.p.Clock.Now(), Rows: res.Rows})
 	setCallHeaders(w, res)
 	w.Header().Set(core.HeaderShouldRetry, retry)
 	writeError(w, f, status, code, msg)
@@ -432,12 +637,15 @@ func (a *API) attemptRow(res *CallResult, in CallInput, n int, att core.Attempt,
 	if !att.StartedAt.IsZero() {
 		row.StartedAt = att.StartedAt
 	}
-	row.Attempt, row.FellBack, row.Tier = n, n > 1, att.Target.Tier
+	row.Attempt, row.FellBack, row.Tier = in.AttemptBase+n, n > 1, att.Target.Tier
 	row.Vendor, row.VendorModel = att.Target.Vendor, att.Target.VendorModel
 	row.Status, row.HTTPStatus, row.Usage = "ok", att.HTTPStatus, att.Usage
 	row.LatencyMS, row.ThinkingAsked, row.ThinkingSent = att.Latency.Milliseconds(), asked, att.ThinkingSent
 	row.Stream = in.Sink != nil
 	row.TTFTMS = att.TTFT.Milliseconds()
+	if m := att.Budget; m != nil {
+		row.BudgetAction, row.BudgetName = m.Action, m.Budget
+	}
 	if e := att.Err; e != nil {
 		row.Status, row.ErrorKind = "error", e.Kind
 		if e.HTTPStatus != 0 {
@@ -450,18 +658,24 @@ func (a *API) attemptRow(res *CallResult, in CallInput, n int, att core.Attempt,
 	return row
 }
 
-// callInputFrom reads the principal and the X-Bobr-* request headers into a CallInput (Request, Model, Type and Do left empty).
+// callInputFrom reads the principal, the X-Bobr-* request headers and the W3C trace context into a CallInput
+// (Request, Model, Type and Do left empty).
 func callInputFrom(r *http.Request) CallInput {
 	h := func(name string) string { return strings.TrimSpace(r.Header.Get(name)) }
 	hop, _ := strconv.Atoi(h(core.HeaderHop)) // not a number counts as 0
 	return CallInput{
 		Principal: principal(r), Operation: h(core.HeaderOperation), Tenant: h(core.HeaderTenant),
 		Entity: h(core.HeaderEntity), Unit: h(core.HeaderUnit), Session: h(core.HeaderSession), Hop: max(0, hop),
+		Run: h(core.HeaderRun), Prompt: h(core.HeaderPrompt),
+		CacheControl: core.ParseCacheControl(h(core.HeaderCacheControl)),
+		Trace:        core.ParseTraceParent(h(core.HeaderTraceParent), h(core.HeaderTraceState)),
 	}
 }
 
-// setCallHeaders writes the X-Bobr-* response headers for res. The error answer's own headers
-// (Retry-After, x-should-retry) come from writeCallError and refuse.
+// setCallHeaders writes the X-Bobr-* response headers for res: the call id, the vendor, the model and
+// the variant, the cache status (with its reason, and its age on a hit), the cost, fell-back, the last
+// attempt's budget mark, the trace id and bobr's overhead. The error answer's own headers (Retry-After,
+// x-should-retry) come from writeCallError and refuse.
 func setCallHeaders(w http.ResponseWriter, res *CallResult) {
 	h := w.Header()
 	h.Set(core.HeaderCallID, res.CallID)
@@ -472,11 +686,24 @@ func setCallHeaders(w http.ResponseWriter, res *CallResult) {
 		h.Set(core.HeaderModel, res.Resolved.ModelName)
 		h.Set(core.HeaderVariant, res.Resolved.Variant)
 	}
-	h.Set(core.HeaderCache, "off")
+	h.Set(core.HeaderCache, string(cmp.Or(res.Cache.Status, core.CacheOff)))
+	if res.Cache.Reason != "" {
+		h.Set(core.HeaderCacheReason, res.Cache.Reason)
+	}
+	if res.Cache.Status == core.CacheHit && !res.Cache.StoredAt.IsZero() {
+		h.Set(core.HeaderCacheAge, strconv.FormatInt(max(0, int64(time.Since(res.Cache.StoredAt)/time.Second)), 10))
+	}
 	h.Set(core.HeaderCost, strconv.FormatFloat(res.CostUSD, 'f', -1, 64))
 	if res.FellBack {
 		h.Set(core.HeaderFellBack, "true")
 	}
+	if res.Budget != nil {
+		h.Set(core.HeaderBudget, core.FormatBudgetHeader(res.Budget))
+	}
+	if res.Trace.TraceID != "" {
+		h.Set(core.HeaderTraceID, res.Trace.TraceID)
+	}
+	h.Set(core.HeaderOverheadMS, strconv.FormatInt(res.Overhead.Milliseconds(), 10))
 }
 
 func round9(usd float64) float64 { return math.Round(usd*1e9) / 1e9 }

@@ -33,7 +33,7 @@ func (a *API) embeddings(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var out *core.EmbedResponse
-	in.Model = model
+	in.Model, in.Dimensions = model, req.Dimensions
 	in.Do = func(ctx context.Context, ad core.Adapter, t core.Target) (core.Usage, error) {
 		resp, err := ad.Embed(ctx, t, req)
 		if errors.Is(err, core.ErrUnsupported) {
