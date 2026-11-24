@@ -385,7 +385,7 @@ var cacheContractCases = []contractCase{
 		value: CachePlanRecord{ID: 1, Project: "p", Operation: "o", Variant: "v", Plan: cachePlan, ExpectedReadShare: 0.6,
 			SavingUSDDay: 2, Levers: []CacheLeverResult{{Lever: "ttl", Value: "long"}}, Reason: "r", Active: true, CreatedAt: t0,
 			EndedAt: &t1, EndReason: "replaced"},
-		keys: "id project operation variant plan expected_read_share saving_usd_day levers reason active created_at ended_at end_reason",
+		keys:   "id project operation variant plan expected_read_share saving_usd_day levers reason active created_at ended_at end_reason",
 		always: "id project operation variant plan expected_read_share saving_usd_day levers reason active created_at"},
 	{name: "CachePrediction",
 		value: CachePrediction{Project: "p", Operation: "o", Variant: "v", Vendor: "fake-a", VendorModel: "vm", Day: t0, Calls: 10,

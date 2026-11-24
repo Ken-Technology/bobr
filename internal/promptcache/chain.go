@@ -84,7 +84,9 @@ func (NoFingerprint) Fingerprint(context.Context, core.PlanInput, *core.Request)
 type NoSource struct{}
 
 // Plan has no plan for any variant.
-func (NoSource) Plan(string, string, string) (core.CachePlanRecord, bool) { return core.CachePlanRecord{}, false }
+func (NoSource) Plan(string, string, string) (core.CachePlanRecord, bool) {
+	return core.CachePlanRecord{}, false
+}
 
 // NoApply applies nothing.
 type NoApply struct{}
@@ -98,7 +100,9 @@ func (NoApply) Apply(context.Context, core.PlanInput, *core.CachePlanRecord, *co
 type NoHold struct{}
 
 // Hold returns at once, with nil.
-func (NoHold) Hold(context.Context, core.PlanInput, *core.Fingerprint, *core.Request) func() { return nil }
+func (NoHold) Hold(context.Context, core.PlanInput, *core.Fingerprint, *core.Request) func() {
+	return nil
+}
 
 // NoRecord records nothing.
 type NoRecord struct{}
