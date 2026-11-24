@@ -80,6 +80,8 @@ func Wire(cfg config.Config, st core.Store, log *slog.Logger, version string) (a
 		"anthropic": sessionpin.CacheKeys(anthropic.New(client)),
 	}
 
+	p.StreamIdleTimeout = cfg.StreamIdleTimeout
+
 	p.Web = web.Handler()
 
 	return p, nil

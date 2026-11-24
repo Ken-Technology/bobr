@@ -36,6 +36,7 @@ Optional lines, each empty or absent by default:
 | `BOBR_OIDC_ISSUER`, `BOBR_OIDC_CLIENT_ID`, `BOBR_OIDC_CLIENT_SECRET`, `BOBR_OIDC_ALLOWED_DOMAINS` | OpenID Connect sign-in, below. |
 | `BOBR_BOOTSTRAP_TOKEN` | When set, creating a project needs it. `docker compose exec bobr bobr init` runs inside the container, which has it already; a `bobr init` from another machine needs it in its own environment. |
 | `BOBR_SHUTDOWN_TIMEOUT` | How long a stop waits for the calls in flight, below. |
+| `BOBR_STREAM_IDLE_TIMEOUT` | How long a streamed answer may go without a chunk from its vendor, such as `60s` (the default) or `2m`. |
 | `BOBR_OUTBOUND_PRIVATE` | `allow` (default) or `deny`: whether vendor and webhook URLs may reach loopback and private addresses. |
 | `BOBR_BODY_BUDGET` | The request bodies one process holds at once, such as `512MiB` (the default) or `2GiB`. |
 
