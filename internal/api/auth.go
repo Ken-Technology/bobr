@@ -68,6 +68,9 @@ func (a *API) wrap(rt Route) http.Handler {
 			if p, ok = a.authenticate(rec, r, rt.Format); !ok {
 				return
 			}
+			if !a.checkRole(rec, rt, p) {
+				return
+			}
 			ctx = context.WithValue(ctx, principalKey{}, p)
 		}
 		rt.Handler(rec, r.WithContext(ctx))
