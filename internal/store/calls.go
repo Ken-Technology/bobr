@@ -134,7 +134,7 @@ func (s *PG) InsertCalls(ctx context.Context, rows []core.CallRow) (int64, error
 
 // GetCall returns the row whose id is id. A call id finds the call's first attempt.
 func (s *PG) GetCall(ctx context.Context, project, id string) (*core.CallRow, error) {
-	if !core.ValidID(id) {
+	if !isUUID(id) {
 		return nil, core.Errorf(core.ErrNotFound, "call %s not found", id)
 	}
 	r, err := scanCall(s.pool.QueryRow(ctx, `SELECT `+callColumns+` FROM calls WHERE project = $1 AND id = $2`, project, id))
@@ -146,7 +146,7 @@ func (s *PG) GetCall(ctx context.Context, project, id string) (*core.CallRow, er
 
 // ListCalls returns rows newest first, one page at a time.
 func (s *PG) ListCalls(ctx context.Context, project string, f core.CallFilter) ([]core.CallRow, string, error) {
-	if f.CallID != "" && !core.ValidID(f.CallID) {
+	if f.CallID != "" && !isUUID(f.CallID) {
 		return []core.CallRow{}, "", nil
 	}
 	limit := f.Limit
@@ -212,8 +212,28 @@ func decodeCursor(c string) (time.Time, string, error) {
 	}
 	ts, id, ok := strings.Cut(string(b), "|")
 	at, err := time.Parse(time.RFC3339Nano, ts)
-	if !ok || err != nil || !core.ValidID(id) {
+	if !ok || err != nil || !isUUID(id) {
 		return time.Time{}, "", bad
 	}
 	return at, id, nil
+}
+
+// isUUID reports whether s is a UUID in its canonical form: 8-4-4-4-12 hex digits.
+func isUUID(s string) bool {
+	if len(s) != 36 {
+		return false
+	}
+	for i, c := range s {
+		switch i {
+		case 8, 13, 18, 23:
+			if c != '-' {
+				return false
+			}
+		default:
+			if !('0' <= c && c <= '9' || 'a' <= c && c <= 'f' || 'A' <= c && c <= 'F') {
+				return false
+			}
+		}
+	}
+	return true
 }
