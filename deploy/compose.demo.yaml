@@ -36,7 +36,8 @@ services:
     pull_policy: build
     network_mode: service:fake-vendor
     command: sh /demo/setup.sh
-    # The host user, so the admin key it writes to .bobr-demo/ is the reader's.
+    # The host user, so the admin key it writes to .bobr-demo/ is the reader's; root
+    # under rootless Docker, which maps the host user to root (scripts/demo.sh).
     user: "${DEMO_UID}:${DEMO_GID}"
     environment:
       BOBR_URL: http://localhost:8080

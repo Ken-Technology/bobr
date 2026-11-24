@@ -48,14 +48,21 @@ up)
 	mkdir -p .bobr-demo
 	chmod 700 .bobr-demo
 	if [ ! -f .bobr-demo/.env ]; then
+		# The setup container writes the admin key into .bobr-demo/ as you. Rootless Docker
+		# maps you to root in a container, and any other user there cannot write to the folder.
+		if docker info --format '{{range .SecurityOptions}}{{println .}}{{end}}' 2>/dev/null | grep -q '^name=rootless'; then
+			uid=0 gid=0
+		else
+			uid=$(id -u) gid=$(id -g)
+		fi
 		(
 			umask 077
 			{
 				echo "BOBR_MASTER_KEY=$(head -c 32 /dev/urandom | base64 | tr -d '\n')"
 				echo "POSTGRES_PASSWORD=$(random 24)"
 				echo "BOBR_BOOTSTRAP_TOKEN=$(random 24)"
-				echo "DEMO_UID=$(id -u)"
-				echo "DEMO_GID=$(id -g)"
+				echo "DEMO_UID=$uid"
+				echo "DEMO_GID=$gid"
 			} >.bobr-demo/.env.new
 			chmod 600 .bobr-demo/.env.new
 			mv .bobr-demo/.env.new .bobr-demo/.env
