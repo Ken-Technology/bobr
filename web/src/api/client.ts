@@ -1,0 +1,105 @@
+// Copyright 2026 The bobr Authors
+// SPDX-License-Identifier: Apache-2.0
+
+// The API client. Every request goes through one Transport: fetch in the browser, fixtures in
+// tests and in `pnpm demo`.
+import { storedKey } from '../session/key';
+
+export type Query = Record<string, string | number | boolean | undefined>;
+export interface ApiRequest { method: string; path: string; query: URLSearchParams; headers: Record<string, string>; body?: string }
+export interface ApiResponse { status: number; body: string }
+export type Transport = (req: ApiRequest) => Promise<ApiResponse>;
+export interface WriteOptions { reason?: string; onBehalfOf?: string; dryRun?: boolean }
+
+// ApiError is an answer outside 2xx: the status, and the code and message of the error envelope.
+export class ApiError extends Error {
+  status: number;
+  code: string;
+  kind?: string;
+
+  constructor(status: number, code: string, message: string, kind?: string) {
+    super(message);
+    this.name = 'ApiError';
+    this.status = status;
+    this.code = code;
+    this.kind = kind;
+  }
+}
+
+const fetchTransport: Transport = async ({ method, path, query, headers, body }) => {
+  const res = await fetch(path + (query.size ? '?' + query.toString() : ''), { method, headers, body, credentials: 'same-origin' });
+  return { status: res.status, body: await res.text() };
+};
+
+let transport: Transport = fetchTransport;
+const unauthorized = new Set<() => void>();
+
+// setTransport replaces how requests are sent: tests and fixtures mode use it.
+export function setTransport(t: Transport): void {
+  transport = t;
+}
+
+// onUnauthorized calls fn on every 401 answer. It returns the unsubscribe.
+export function onUnauthorized(fn: () => void): () => void {
+  unauthorized.add(fn);
+  return () => {
+    unauthorized.delete(fn);
+  };
+}
+
+// isNotBuilt reports whether e is the 404 a route answers before it is built.
+export function isNotBuilt(e: unknown): boolean {
+  return e instanceof ApiError && e.status === 404 && e.message.endsWith('is not built yet');
+}
+
+function toQuery(q?: Query): URLSearchParams {
+  const out = new URLSearchParams();
+  for (const [k, v] of Object.entries(q ?? {})) {
+    if (v !== undefined) out.set(k, String(v));
+  }
+  return out;
+}
+
+function toError(status: number, body: string): ApiError {
+  try {
+    const e = (JSON.parse(body) as { error?: { code?: unknown; message?: unknown; kind?: unknown } }).error;
+    if (e && typeof e.code === 'string' && typeof e.message === 'string') {
+      return new ApiError(status, e.code, e.message, typeof e.kind === 'string' ? e.kind : undefined);
+    }
+  } catch {
+    // Not JSON: fall through.
+  }
+  return new ApiError(status, 'internal', `HTTP ${status}`);
+}
+
+async function request<T>(method: string, path: string, query: URLSearchParams, headers: Record<string, string>, body?: string): Promise<T> {
+  const key = storedKey();
+  if (key) headers['Authorization'] = `Bearer ${key}`;
+  const res = await transport({ method, path, query, headers, body });
+  if (res.status >= 200 && res.status < 300) {
+    return (res.body ? JSON.parse(res.body) : undefined) as T;
+  }
+  if (res.status === 401) {
+    for (const fn of [...unauthorized]) fn();
+  }
+  throw toError(res.status, res.body);
+}
+
+export const api = {
+  get<T>(path: string, query?: Query): Promise<T> {
+    return request<T>('GET', path, toQuery(query), {});
+  },
+  send<T>(method: 'POST' | 'PUT' | 'DELETE', path: string, body?: unknown, opts: WriteOptions = {}): Promise<T> {
+    const headers: Record<string, string> = {};
+    const query = new URLSearchParams();
+    let text: string | undefined;
+    if (body !== undefined) {
+      headers['Content-Type'] = 'application/json';
+      text = JSON.stringify(body);
+    }
+    if (opts.reason) headers['X-Bobr-Reason'] = opts.reason;
+    if (opts.onBehalfOf) headers['X-Bobr-On-Behalf-Of'] = opts.onBehalfOf;
+    if (opts.dryRun) query.set('dry_run', 'true');
+    return request<T>(method, path, query, headers, text);
+  },
+};

@@ -11,6 +11,8 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -284,5 +286,31 @@ func TestServeStopsRetryingOnCancel(t *testing.T) {
 	}
 	if d := time.Since(start); d < time.Second || d > 5*time.Second {
 		t.Fatalf("Serve returned after %v; want it to retry, then stop soon after the cancel", d)
+	}
+}
+
+// A second process started on a port that is taken fails before it builds its ledger writer, so it never
+// takes the spill file of the process that holds the port.
+func TestLedgerSpillUntouchedWhenListenFails(t *testing.T) {
+	held, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer held.Close()
+	spill := filepath.Join(t.TempDir(), "spill.ndjson")
+	line := `{"id":"01900000-0000-7000-8000-000000000001","call_id":"01900000-0000-7000-8000-000000000001",` +
+		`"attempt":1,"project":"ledger-listen","status":"ok","cost_source":"none","source":"gateway"}` + "\n"
+	if err := os.WriteFile(spill, []byte(line), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	key := make([]byte, 32)
+	_, _ = rand.Read(key)
+	cfg := config.Config{DatabaseURL: testdb.NewEmpty(t), Listen: held.Addr().String(), MasterKey: key, LogLevel: "info", LedgerSpill: spill}
+	if err := server.Serve(context.Background(), cfg, slog.New(slog.DiscardHandler), "test"); err == nil {
+		t.Fatal("Serve on a port that is taken returned nil")
+	}
+	time.Sleep(300 * time.Millisecond) // a writer built anyway would replay the file at once
+	if b, err := os.ReadFile(spill); err != nil || string(b) != line {
+		t.Fatalf("spill file %q, %v after a start that failed; want it untouched", b, err)
 	}
 }
