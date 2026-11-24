@@ -25,12 +25,16 @@ func init() {
 	AddAdapterAuth("testpending", "testplain")
 	RegisterAdapter(AdapterInfo{Name: "testpending", Types: []OperationType{TypeChat}})
 
+	RegisterAdapter(AdapterInfo{Name: "testrepeat", Types: []OperationType{TypeChat, TypeOCR, TypeChat},
+		Auth: []string{"testplain", AuthHeader, "testplain"}})
 	RegisterAdapter(AdapterInfo{Name: "testeval", Types: []OperationType{TypeEvaluation}})
 	RegisterAdapter(AdapterInfo{Name: "testxi", Types: []OperationType{TypeSpeech}, KeyHeader: "xi-api-key"})
 	RegisterAdapter(AdapterInfo{Name: "testserved", Types: []OperationType{TypeChat},
 		Served: func(VendorSpec) []OperationType { return []OperationType{TypeOCR, TypeImage} }})
 	RegisterAdapter(AdapterInfo{Name: "testcloud", Types: []OperationType{TypeChat},
 		Auth: []string{AuthSigV4, AuthGoogleServiceAccount}})
+	RegisterAdapter(AdapterInfo{Name: "testgoogle", Types: []OperationType{TypeChat}, KeyHeader: "x-goog-api-key",
+		Auth: []string{AuthGoogleServiceAccount}})
 	RegisterAdapter(AdapterInfo{Name: "testcheck", Types: []OperationType{TypeChat},
 		Check: func(spec VendorSpec) error {
 			testCheckCalls.Add(1)
@@ -88,6 +92,11 @@ func TestAdaptersRegistry(t *testing.T) {
 	if !slices.Equal(pending.Auth, []string{AuthHeader, "testplain", AuthSigV4}) {
 		t.Errorf("testpending auth = %v, want header, testplain, aws_sigv4", pending.Auth)
 	}
+	// RegisterAdapter keeps each type and auth mode once, in the order first given.
+	repeat, _ := LookupAdapter("testrepeat")
+	if !slices.Equal(repeat.Types, []OperationType{TypeChat, TypeOCR}) || !slices.Equal(repeat.Auth, []string{"testplain", AuthHeader}) {
+		t.Errorf("testrepeat = types %v, auth %v; want chat, ocr and testplain, header", repeat.Types, repeat.Auth)
+	}
 
 	// ListAdapters is sorted by name and holds every registered adapter.
 	var names []string
@@ -114,13 +123,15 @@ func TestAdaptersRegistry(t *testing.T) {
 		t.Errorf("openai after changing copies = %+v", again)
 	}
 
-	// RegisterAdapter panics on a repeated name, a bad name and an unknown type; AddAdapterType on an unknown type.
+	// RegisterAdapter panics on a repeated name, a bad name and an unknown type; AddAdapterType on an unknown type;
+	// AddAdapterAuth on an empty mode.
 	for name, f := range map[string]func(){
-		"repeated name": func() { RegisterAdapter(AdapterInfo{Name: "openai"}) },
-		"bad name":      func() { RegisterAdapter(AdapterInfo{Name: "Not Valid"}) },
-		"empty name":    func() { RegisterAdapter(AdapterInfo{}) },
-		"unknown type":  func() { RegisterAdapter(AdapterInfo{Name: "testbadtype", Types: []OperationType{"telepathy"}}) },
-		"add unknown":   func() { AddAdapterType("openai", "telepathy") },
+		"repeated name":  func() { RegisterAdapter(AdapterInfo{Name: "openai"}) },
+		"bad name":       func() { RegisterAdapter(AdapterInfo{Name: "Not Valid"}) },
+		"empty name":     func() { RegisterAdapter(AdapterInfo{}) },
+		"unknown type":   func() { RegisterAdapter(AdapterInfo{Name: "testbadtype", Types: []OperationType{"telepathy"}}) },
+		"add unknown":    func() { AddAdapterType("openai", "telepathy") },
+		"add empty auth": func() { AddAdapterAuth("openai", "") },
 	} {
 		if !panics(f) {
 			t.Errorf("%s: no panic", name)

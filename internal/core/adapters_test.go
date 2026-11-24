@@ -58,6 +58,12 @@ func TestAdaptersVendorValidate(t *testing.T) {
 		{"sigv4", `{"adapter":"testcloud",` + base + `,"auth":"aws_sigv4","region":"us-east-1","service":"bedrock"}`, ""},
 		{"key_header with sigv4", `{"adapter":"testcloud",` + base + `,"auth":"aws_sigv4","region":"us-east-1","key_header":"api-key"}`,
 			"key_header: only the header auth mode sends a key header"},
+		// A signing mode owns Authorization, whatever header the adapter's key goes in.
+		{"Authorization with a service account", `{"adapter":"testgoogle",` + base + `,"auth":"google_service_account","headers":{"authorization":"Bearer t"}}`,
+			"headers: must not set authorization: auth google_service_account signs the request with it"},
+		{"Authorization with sigv4", `{"adapter":"testcloud",` + base + `,"auth":"aws_sigv4","region":"us-east-1","headers":{"Authorization":"x"}}`,
+			"headers: must not set Authorization: auth aws_sigv4 signs the request with it"},
+		{"Authorization is free in header mode when the key header is another", `{"adapter":"testgoogle",` + base + `,"headers":{"Authorization":"Basic x"}}`, ""},
 
 		// 4. Region, service and project.
 		{"bad region", `{"adapter":"testcloud",` + base + `,"auth":"aws_sigv4","region":"US-East-1"}`,

@@ -6,6 +6,7 @@ package core
 import (
 	"encoding/json"
 	"fmt"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -128,6 +129,31 @@ func TestAdaptersPriceValidate(t *testing.T) {
 	} {
 		if got := c.price.IsZero(); got != c.zero {
 			t.Errorf("%s: IsZero = %v, want %v", c.name, got, c.zero)
+		}
+	}
+	// Each field alone makes a price non-zero, so a field added to Price later cannot be missed.
+	typ := reflect.TypeOf(Price{})
+	for i := range typ.NumField() {
+		var pr Price
+		f := reflect.ValueOf(&pr).Elem().Field(i)
+		switch f.Kind() {
+		case reflect.Float64:
+			f.SetFloat(1)
+		case reflect.Int, reflect.Int64:
+			f.SetInt(1)
+		case reflect.String:
+			f.SetString("x")
+		case reflect.Bool:
+			f.SetBool(true)
+		case reflect.Slice:
+			f.Set(reflect.MakeSlice(f.Type(), 1, 1))
+		case reflect.Pointer:
+			f.Set(reflect.New(f.Type().Elem()))
+		default:
+			t.Fatalf("Price.%s is a %s; give it a non-zero value here", typ.Field(i).Name, f.Kind())
+		}
+		if pr.IsZero() {
+			t.Errorf("a price with only %s set: IsZero = true, want false", typ.Field(i).Name)
 		}
 	}
 	// ModelSpec.Price is omitzero, so IsZero decides whether it is written.

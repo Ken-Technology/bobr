@@ -27,6 +27,10 @@ type AdapterInfo struct {
 	Dialects bool
 	// Check, when set, runs on a vendor spec of this adapter after the shared checks pass.
 	// Its error text is one or more problems, each "field: what is wrong", joined by "; ".
+	// DecodeSpec calls it, so it runs on every registry write and on every snapshot load in every process, not
+	// only when the vendor is written. Keep it cheap (cache costly work, like compiling expressions and running
+	// samples, by a hash of the spec) and never panic: a panic stops the snapshot load, and an error leaves the
+	// vendor out of the snapshot.
 	Check func(spec VendorSpec) error
 }
 
@@ -78,17 +82,16 @@ func RegisterAdapter(info AdapterInfo) {
 	if _, ok := r.adapters[info.Name]; ok {
 		panic(fmt.Sprintf("core.RegisterAdapter: adapter %s is registered twice", info.Name))
 	}
-	info.Types = slices.Clone(info.Types)
-	info.Auth = slices.Clone(info.Auth)
-	if !slices.Contains(info.Auth, AuthHeader) {
-		info.Auth = append(info.Auth, AuthHeader)
-	}
-	for _, t := range r.pendingTypes[info.Name] {
+	// Each type and auth mode once, in the order first given.
+	types := slices.Concat(info.Types, r.pendingTypes[info.Name])
+	modes := slices.Concat(info.Auth, []string{AuthHeader}, r.pendingAuth[info.Name])
+	info.Types, info.Auth = nil, nil
+	for _, t := range types {
 		if !slices.Contains(info.Types, t) {
 			info.Types = append(info.Types, t)
 		}
 	}
-	for _, mode := range r.pendingAuth[info.Name] {
+	for _, mode := range modes {
 		if !slices.Contains(info.Auth, mode) {
 			info.Auth = append(info.Auth, mode)
 		}
@@ -121,8 +124,11 @@ func AddAdapterType(name string, t OperationType) {
 }
 
 // AddAdapterAuth adds an auth mode the named adapter signs with, once: a repeat is a no-op. Called before the
-// adapter registers, the mode is applied when it does.
+// adapter registers, the mode is applied when it does. It panics on an empty mode.
 func AddAdapterAuth(name, mode string) {
+	if mode == "" {
+		panic(fmt.Sprintf("core.AddAdapterAuth: adapter %s: empty auth mode", name))
+	}
 	r := &adapterRegistry
 	r.mu.Lock()
 	defer r.mu.Unlock()

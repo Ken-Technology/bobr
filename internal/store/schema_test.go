@@ -229,7 +229,9 @@ func TestInitSchema(t *testing.T) {
 }
 
 // usageNotStoredYet are the usage fields the adapters contract added that have no calls column yet. The task
-// that stores them adds their columns in a migration and takes them off this list.
+// that stores them adds their columns in a migration and deletes this list, and deletes notStoredYet in
+// TestEveryFieldRoundTrips (internal/ledger/writer_test.go) and sets the six fields in its row, so they are
+// round-tripped.
 var usageNotStoredYet = []string{"audio_input_tokens", "image_input_tokens", "audio_output_tokens", "image_output_tokens", "units_counted", "facts"}
 
 // TestCallsTableMatchesCallRow checks that every ledger field has a column:

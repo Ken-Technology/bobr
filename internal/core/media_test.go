@@ -72,4 +72,14 @@ func TestAdaptersMediaBytes(t *testing.T) {
 	if _, err := m.Bytes(ctx); err != failed || m.Data != nil || m.MIME != "" {
 		t.Errorf("fetch error: %v, data %q, mime %q", err, m.Data, m.MIME)
 	}
+
+	// An empty fetched body is bad_request: it is never sent as the media, and nothing is kept.
+	m = MediaInput{URL: "https://example.com/empty.wav", Fetch: func(context.Context, string) ([]byte, string, error) {
+		return []byte{}, "audio/wav", nil
+	}}
+	_, err := m.Bytes(ctx)
+	var ve *VendorError
+	if !errors.As(err, &ve) || ve.Kind != ErrBadRequest || ve.Message != "bobr: the media URL answered an empty body" || m.Data != nil || m.MIME != "" {
+		t.Errorf("empty body: %v, data %q, mime %q", err, m.Data, m.MIME)
+	}
 }

@@ -88,6 +88,11 @@ func TestAdaptersMappingShape(t *testing.T) {
 		{"a path with a fragment", func(s *VendorSpec) { setMapping(s, func(m *Mapping) { m.Path = "/v1/x#a" }) }, "mapping.chat.path: must start with /"},
 		{"a path of 512 bytes", func(s *VendorSpec) { setMapping(s, func(m *Mapping) { m.Path = "/" + strings.Repeat("p", 511) }) }, ""},
 		{"a path of 513 bytes", func(s *VendorSpec) { setMapping(s, func(m *Mapping) { m.Path = "/" + strings.Repeat("p", 512) }) }, "mapping.chat.path: must start with /"},
+		{"a path that names another host", func(s *VendorSpec) { setMapping(s, func(m *Mapping) { m.Path = "//evil.example.com/x" }) },
+			"mapping.chat.path: must not start with // or hold control characters"},
+		{"a path with a control character", func(s *VendorSpec) { setMapping(s, func(m *Mapping) { m.Path = "/v1/x\r\nHost: y" }) },
+			"mapping.chat.path: must not start with // or hold control characters"},
+		{"a path with // inside", func(s *VendorSpec) { setMapping(s, func(m *Mapping) { m.Path = "/v1//x" }) }, ""},
 		{"no request", func(s *VendorSpec) { setMapping(s, func(m *Mapping) { m.Request = "" }) }, "mapping.chat.request: is required"},
 		{"no response", func(s *VendorSpec) { setMapping(s, func(m *Mapping) { m.Response = "" }) }, "mapping.chat.response: is required"},
 		{"a long request", func(s *VendorSpec) {

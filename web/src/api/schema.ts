@@ -1638,8 +1638,9 @@ export interface components {
              * @description Sent on every request. Not secret: any read key can read them and
              *     export writes them. They may not set the header that carries the
              *     vendor key (`key_header`, or the adapter's default when it is
-             *     absent), nor a header whose name starts with `X-Bobr-` in any
-             *     case: bobr sets those itself.
+             *     absent), nor `Authorization` when `auth` is a mode other than
+             *     `header` (the mode signs the request with it), nor a header whose
+             *     name starts with `X-Bobr-` in any case: bobr sets those itself.
              */
             headers?: {
                 [key: string]: string;
@@ -1982,7 +1983,7 @@ export interface components {
         Mapping: {
             /** @description The HTTP method, `GET`, `POST` or `PUT`. Absent means `POST`. */
             method?: string;
-            /** @description Appended to the vendor's base_url. Starts with "/" and holds no "?" or "#". */
+            /** @description Appended to the vendor's base_url. Starts with "/" but not "//", and holds no "?", "#" or control character. */
             path: string;
             /** @description Builds the vendor's request body from `req`. At most 16 KiB. */
             request: string;

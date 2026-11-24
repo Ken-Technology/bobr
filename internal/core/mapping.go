@@ -69,6 +69,9 @@ func validateMapping(s *VendorSpec, p *problems) {
 		}
 		if !strings.HasPrefix(m.Path, "/") || strings.ContainsAny(m.Path, "?#") || len(m.Path) > maxMappingPath {
 			p.add(field+".path", "must start with / and hold no ? or #, at most 512 bytes")
+		} else if strings.HasPrefix(m.Path, "//") || !plainText(m.Path) {
+			// "//host/x" resolved against base_url names another host, which would get the vendor key.
+			p.add(field+".path", "must not start with // or hold control characters")
 		}
 		for _, e := range []struct {
 			name, expr string

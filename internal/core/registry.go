@@ -14,6 +14,7 @@ import (
 	"net/netip"
 	"net/url"
 	"path"
+	"reflect"
 	"slices"
 	"strconv"
 	"strings"
@@ -224,11 +225,14 @@ type Price struct {
 }
 
 // IsZero reports whether p sets nothing: every field is its zero value and UnitRules is empty. ModelSpec.Price
-// is omitzero, so JSON calls it: a price that sets nothing is left out.
+// is omitzero, so JSON calls it: a price that sets nothing is left out. It reads the fields by reflection, so a
+// field added to Price later is never missed.
 func (p Price) IsZero() bool {
-	return p.Input == 0 && p.CacheRead == 0 && p.CacheWrite == 0 && p.CacheWriteLong == 0 && p.Reasoning == 0 &&
-		p.Output == 0 && p.AudioInput == 0 && p.ImageInput == 0 && p.AudioOutput == 0 && p.ImageOutput == 0 &&
-		p.PerUnit == 0 && p.UnitKind == "" && p.UnitName == "" && len(p.UnitRules) == 0 && p.SourceURL == "" && p.AsOf == ""
+	if len(p.UnitRules) > 0 {
+		return false
+	}
+	p.UnitRules = nil // an empty, non-nil slice sets nothing either
+	return reflect.ValueOf(p).IsZero()
 }
 
 // Capabilities is what a model can do.
@@ -569,6 +573,8 @@ func (s *VendorSpec) validate(p *problems) {
 			p.add("headers", "%q is not an HTTP header name", name)
 		} else if strings.HasPrefix(strings.ToLower(name), "x-bobr-") {
 			p.add("headers", "must not set %s: bobr sets the X-Bobr-* headers itself", name)
+		} else if s.Auth != "" && s.Auth != AuthHeader && strings.EqualFold(name, "Authorization") {
+			p.add("headers", "must not set %s: auth %s signs the request with it", name, s.Auth)
 		} else if strings.EqualFold(name, keyHeader) {
 			p.add("headers", "must not set %s, which carries the vendor key; store the key as a secret and name it in key_ref", name)
 		}

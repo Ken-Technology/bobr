@@ -21,8 +21,8 @@ type MediaInput struct {
 // Bytes returns Data, fetching URL first when Data is empty. A fetched body is kept in Data,
 // so a fallback attempt does not fetch again. The attempts of one call run one at a time.
 //
-// With no URL and no data, and with a URL while fetching is off, the error is a bad_request *VendorError. A
-// fetch error comes back as it is.
+// With no URL and no data, with a URL while fetching is off, and with a fetch that answers no bytes, the error is
+// a bad_request *VendorError. A fetch error comes back as it is.
 func (m *MediaInput) Bytes(ctx context.Context) ([]byte, error) {
 	if len(m.Data) > 0 {
 		return m.Data, nil
@@ -36,6 +36,9 @@ func (m *MediaInput) Bytes(ctx context.Context) ([]byte, error) {
 	data, mime, err := m.Fetch(ctx, m.URL)
 	if err != nil {
 		return nil, err
+	}
+	if len(data) == 0 {
+		return nil, &VendorError{Kind: ErrBadRequest, Message: "bobr: the media URL answered an empty body"}
 	}
 	m.Data = data
 	if m.MIME == "" {
