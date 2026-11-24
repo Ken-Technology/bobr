@@ -100,7 +100,7 @@ The CLI writes these codes itself, for failures that are not an answer from bobr
 | `local` | 1 | a local step failed: standard input, a file to read, printing, saving |
 | `http` | 3, 5 or 6 | an error answer whose body is not JSON |
 
-Every other code comes from bobr, as the admin API documents it (`api/openapi.yaml`): `unauthorized` (401, exit 3), `forbidden` (403), `not_found` (404), `invalid` (400, 413) and `conflict` (409), all exit 5; `internal` (500) and `unavailable` (503), exit 6; and `no_change` (200, exit 0).
+Every other code comes from bobr, as the admin API documents it (`api/openapi.yaml`): `unauthorized` (401, exit 3), `forbidden` (403), `not_found` (404), `invalid` (400, 413), `conflict` (409) and `check_failed` (409, a promotion check failed), all exit 5; `internal` (500) and `unavailable` (503), exit 6; and `no_change` (200, exit 0).
 
 ## Writes: `--dry-run` and `--reason`
 
