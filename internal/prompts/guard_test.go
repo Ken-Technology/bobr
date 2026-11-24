@@ -279,7 +279,7 @@ func TestGuardPinsVersions(t *testing.T) {
 		t.Fatalf("raced %v, err %v", raced, err)
 	}
 	obj, err := st.GetObject(ctx, "demo", core.KindPromptLabels, "a")
-	if err != nil || obj.Version != 2 || !sameSpec(obj.Spec, `{"labels":{"production":1,"staging":1}}`) {
+	if err != nil || obj.Version != 2 || !jsonIs(obj.Spec, `{"labels":{"production":1,"staging":1}}`) {
 		t.Fatalf("labels a = %+v, %v", obj, err)
 	}
 
@@ -316,6 +316,35 @@ func TestGuardPinsVersions(t *testing.T) {
 	if obj, err := st.GetObject(ctx, "demo", core.KindPrompt, "z"); err != nil || obj.Version != 3 {
 		t.Fatalf("z = %+v, %v", obj, err)
 	}
+
+	// A write that lands between the dry run and the state read: the put the dry run found unchanged would make a
+	// change no rule saw, so it is a version conflict, and the write in between stands.
+	r := &listRacer{Store: st, race: func(ctx context.Context) {
+		if _, _, err := st.Put(ctx, text("a", "A9")); err != nil {
+			t.Errorf("the write in between: %v", err)
+		}
+	}}
+	err = put(guardedStore(r), as(core.RoleChange, text("a", "A2")))
+	if r.race != nil || !errors.Is(err, core.ErrVersionConflict) {
+		t.Fatalf("an unchanged put raced: %v", err)
+	}
+	if obj, err := st.GetObject(ctx, "demo", core.KindPrompt, "a"); err != nil || obj.Version != 3 || !jsonIs(obj.Spec, `{"type":"text","text":"A9"}`) {
+		t.Fatalf("a = %+v, %v", obj, err)
+	}
+}
+
+// listRacer runs race once, at the first ListObjects: the state read that follows the guard's dry run.
+type listRacer struct {
+	core.Store
+	race func(ctx context.Context)
+}
+
+func (r *listRacer) ListObjects(ctx context.Context, project string, kind core.Kind) ([]core.Object, error) {
+	if race := r.race; race != nil {
+		r.race = nil
+		race(ctx)
+	}
+	return r.Store.ListObjects(ctx, project, kind)
 }
 
 // expected is each put's ExpectedVersion; -1 for none.
@@ -330,7 +359,7 @@ func expected(puts []core.PutObject) []int64 {
 	return out
 }
 
-func sameSpec(got json.RawMessage, want string) bool {
+func jsonIs(got json.RawMessage, want string) bool {
 	var a, b any
 	return json.Unmarshal(got, &a) == nil && json.Unmarshal([]byte(want), &b) == nil && reflect.DeepEqual(a, b)
 }
@@ -352,7 +381,7 @@ func TestGuardDryRun(t *testing.T) {
 		t.Fatalf("dry run: %+v %+v %v", objs, changes, err)
 	}
 	if objs[0].Kind != core.KindPromptLabels || objs[0].Version != 1 || objs[1].Kind != core.KindPrompt || objs[1].Version != 2 ||
-		changes[0].ID != 0 || changes[1].ID != 0 || changes[1].Version != 2 || !sameSpec(changes[0].After, `{"labels":{"production":2}}`) {
+		changes[0].ID != 0 || changes[1].ID != 0 || changes[1].Version != 2 || !jsonIs(changes[0].After, `{"labels":{"production":2}}`) {
 		t.Fatalf("dry run: %+v %+v", objs, changes)
 	}
 	if got := lastChange(t, st); got != last {

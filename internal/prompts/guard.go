@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"maps"
+	"reflect"
 	"slices"
 
 	"github.com/Ken-Technology/bobr/internal/core"
@@ -143,7 +144,9 @@ func (w *store) runChecks(ctx context.Context, b *batch, mark *checkAll) error {
 }
 
 // startVersion is the version put's object had when the dry run read it: the version before its change, 0 for an
-// object that was not live; for a put the batch leaves as it was, its live version (0 when there is none).
+// object that was not live. A put the batch leaves as it was gets its live version, and is a version conflict when
+// its object no longer holds its spec: a write landed between the dry run and the state read, so writing the put
+// would make a change no rule saw.
 func (w *store) startVersion(ctx context.Context, b *batch, p core.PutObject) (int64, error) {
 	if c := b.change(p.Kind, p.Name); c != nil {
 		if absent(c.Before) {
@@ -151,17 +154,34 @@ func (w *store) startVersion(ctx context.Context, b *batch, p core.PutObject) (i
 		}
 		return c.Version - 1, nil
 	}
-	if objs, ok := b.before[p.Kind]; ok {
-		return objs[p.Name].Version, nil
+	cur, ok := b.before[p.Kind][p.Name]
+	if _, held := b.before[p.Kind]; !held {
+		obj, err := w.Store.GetObject(ctx, p.Project, p.Kind, p.Name)
+		if err != nil && !errors.Is(err, core.ErrNotFound) {
+			return 0, err
+		}
+		if ok = err == nil; ok {
+			cur = *obj
+		}
 	}
-	obj, err := w.Store.GetObject(ctx, p.Project, p.Kind, p.Name)
-	switch {
-	case errors.Is(err, core.ErrNotFound):
-		return 0, nil
-	case err != nil:
-		return 0, err
+	if !ok || !sameSpec(p.Kind, p.Spec, cur.Spec) {
+		return 0, core.Errorf(core.ErrVersionConflict, "%s %s changed while this write was checked; send it again", p.Kind, p.Name)
 	}
-	return obj.Version, nil
+	return cur.Version, nil
+}
+
+// sameSpec reports whether spec, decoded for kind and marshaled again as the store stores it, equals stored as JSON.
+func sameSpec(kind core.Kind, spec, stored json.RawMessage) bool {
+	v, err := core.DecodeSpec(kind, spec)
+	if err != nil {
+		return false
+	}
+	canon, err := json.Marshal(v)
+	if err != nil {
+		return false
+	}
+	var x, y any
+	return json.Unmarshal(canon, &x) == nil && json.Unmarshal(stored, &y) == nil && reflect.DeepEqual(x, y)
 }
 
 // readVersion reads one version of prompt name in the state: its spec and the prompt the snapshot would serve.
