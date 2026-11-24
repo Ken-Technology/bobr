@@ -21,7 +21,6 @@ import (
 	"time"
 
 	"github.com/Ken-Technology/bobr/internal/core"
-	"github.com/Ken-Technology/bobr/internal/simple"
 )
 
 // RegisterReason is the reason on the change row of an operation a call registered.
@@ -111,6 +110,9 @@ func (r *Resolver) register(ctx context.Context, snap *core.Snapshot, name strin
 
 // ResolveFrom resolves without writing anything: project defaults, then group, then operation, then variant,
 // then the matching scope overrides from the widest to the narrowest. It never writes to snap.
+// For a new operation, or one still in group unsorted, the model the caller asked for comes right after the
+// group: it beats the project defaults and the unsorted group, and loses to a model set on the operation, a
+// variant or an override.
 func ResolveFrom(snap *core.Snapshot, in core.ResolveInput) (*core.Resolved, error) {
 	t := in.Type
 	if t == "" {
@@ -154,10 +156,16 @@ func ResolveFrom(snap *core.Snapshot, in core.ResolveInput) (*core.Resolved, err
 
 	s := snap.Settings.Defaults
 	if g, ok := snap.Groups[res.Group]; ok {
-		s = simple.Merge(s, g.Settings)
+		s = core.MergeSettings(s, g.Settings)
+	}
+	// A new operation, or one still in group unsorted, runs the model the caller asked for: it beats the
+	// project defaults and the unsorted group, and loses to a model set on the operation, a variant or an
+	// override. MergeSettings drops the vendor order of the model it replaces.
+	if (!known || res.Group == core.UnsortedGroup) && in.RequestedModel != "" {
+		s = core.MergeSettings(s, core.Settings{Model: in.RequestedModel})
 	}
 	if known {
-		s = simple.Merge(s, op.Settings)
+		s = core.MergeSettings(s, op.Settings)
 		var v core.Variant
 		switch {
 		case in.Variant != "":
@@ -171,7 +179,7 @@ func ResolveFrom(snap *core.Snapshot, in core.ResolveInput) (*core.Resolved, err
 			v = pickVariant(in.Operation, op.Variants, in.UnitKey)
 		}
 		res.Variant = v.Name
-		s = simple.Merge(s, v.Settings)
+		s = core.MergeSettings(s, v.Settings)
 	} else if in.Variant != "" {
 		// A variant exists only on a registered operation: a typo in an eval config must not run the default.
 		return nil, core.Errorf(core.ErrNotFound, "operation %s has no variant %s", in.Operation, in.Variant)
@@ -184,10 +192,10 @@ func ResolveFrom(snap *core.Snapshot, in core.ResolveInput) (*core.Resolved, err
 	}
 	slices.SortStableFunc(matched, func(a, b core.OverrideSpec) int { return cmp.Compare(overrideRank(a), overrideRank(b)) })
 	for _, o := range matched {
-		s = simple.Merge(s, o.Settings)
+		s = core.MergeSettings(s, o.Settings)
 	}
 	if in.Override != nil {
-		s = simple.Merge(s, *in.Override)
+		s = core.MergeSettings(s, *in.Override)
 	}
 
 	model := s.Model

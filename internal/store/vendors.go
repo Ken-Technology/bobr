@@ -23,6 +23,11 @@ import (
 // that does not exist is refused by checkRefs; checkVendors skips such a block
 // only because checkRefs reports it.
 //
+// An operation still in group unsorted, and an override that names one, runs
+// the model a call names over the group's and the project defaults'
+// (registry.ResolveFrom), so a model set only on those two levels is not
+// checked against the operation's type.
+//
 // The type is checked on each block of an operation (its own settings, or each
 // variant's when it has variants, since every call runs one) and of an
 // override that names an operation, whether or not the block sets vendors. A group, the settings object and an override on a group
@@ -74,7 +79,7 @@ func (s *PG) checkVendors(ctx context.Context, tx pgx.Tx, in core.PutObject, bat
 	// the operation's block), and an override with no model of its own on such an operation.
 	var opName string
 	var opType core.OperationType
-	untypedFirst := false
+	untypedFirst, unsorted := false, false
 	var defaults, group core.Settings
 	wider := func(groupName string) ([]core.Settings, error) {
 		if err := errors.Join(read(core.KindSettings, "project", &defaults), read(core.KindGroup, groupName, &group)); err != nil {
@@ -95,7 +100,7 @@ func (s *PG) checkVendors(ctx context.Context, tx pgx.Tx, in core.PutObject, bat
 		if err != nil {
 			return err
 		}
-		opName, opType, untypedFirst = in.Name, v.Type, len(v.Variants) > 0
+		opName, opType, untypedFirst, unsorted = in.Name, v.Type, len(v.Variants) > 0, v.Group == core.UnsortedGroup
 		chains = [][]core.Settings{append([]core.Settings{v.Settings}, w...)}
 		for _, vr := range v.Variants {
 			chains = append(chains, append([]core.Settings{vr.Settings, v.Settings}, w...))
@@ -114,18 +119,21 @@ func (s *PG) checkVendors(ctx context.Context, tx pgx.Tx, in core.PutObject, bat
 			// op.Type is "" when the operation does not exist. On an operation with variants, an override
 			// that sets no model runs the variant's model, which the operation's own write checked.
 			opName, opType, untypedFirst = v.Operation, op.Type, len(op.Variants) > 0 && v.Settings.Model == ""
+			unsorted = op.Group == core.UnsortedGroup
 		}
 	}
 	for i, chain := range chains {
-		typed := opType != "" && !(i == 0 && untypedFirst)
-		if len(chain[0].Vendors) == 0 && !typed {
-			continue
-		}
-		model := ""
-		for _, level := range chain {
-			if model = level.Model; model != "" {
+		model, at := "", len(chain)
+		for j, level := range chain {
+			if level.Model != "" {
+				model, at = level.Model, j
 				break
 			}
+		}
+		// The group and the project defaults are always the last two levels of an operation's chain.
+		typed := opType != "" && !(i == 0 && untypedFirst) && !(unsorted && at >= len(chain)-2)
+		if len(chain[0].Vendors) == 0 && !typed {
+			continue
 		}
 		var m core.ModelSpec
 		if err := read(core.KindModel, model, &m); err != nil {
