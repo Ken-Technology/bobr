@@ -15,6 +15,7 @@ import (
 	"github.com/Ken-Technology/bobr/internal/api"
 	"github.com/Ken-Technology/bobr/internal/core"
 	"github.com/Ken-Technology/bobr/internal/fakevendor"
+	"github.com/Ken-Technology/bobr/internal/route"
 	"github.com/Ken-Technology/bobr/internal/server/servertest"
 	"github.com/Ken-Technology/bobr/internal/simple"
 )
@@ -98,7 +99,8 @@ func TestChatRefusesWhatComesLater(t *testing.T) {
 }
 
 func TestChatVendorFailures(t *testing.T) {
-	srv, fv := slice(t)
+	// simple.Gate never holds a call back, so each call shows the vendor's own answer: the gate would open the circuit on the 429.
+	srv, fv := slice(t, func(p *api.Parts) { p.Gate = simple.Gate{}; p.Router = route.New(p.Gate) })
 	routeOneTier(t, srv)
 
 	fv.Script(fakevendor.Reply{Status: 500})

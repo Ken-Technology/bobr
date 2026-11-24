@@ -30,6 +30,8 @@ var routes = []struct{ method, path, role string }{
 	{"GET", "/admin/v1/objects/{kind}/{name}", "read"},
 	{"PUT", "/admin/v1/objects/{kind}/{name}", "change"},
 	{"DELETE", "/admin/v1/objects/{kind}/{name}", "change"},
+	{"PATCH", "/admin/v1/objects/{kind}/{name}", "change"},
+	{"POST", "/admin/v1/objects/{kind}/{name}/revert", "change"},
 	{"GET", "/admin/v1/changes", "read"},
 	{"POST", "/admin/v1/changes/{id}/revert", "change"},
 	{"GET", "/admin/v1/export", "read"},
@@ -256,16 +258,18 @@ func TestOpenAPIHeadersMatchCore(t *testing.T) {
 func TestOpenAPIRouteHeaders(t *testing.T) {
 	doc := loadDoc(t)
 	want := map[string][]string{
-		"POST /v1/chat/completions":              {core.HeaderSession},
-		"POST /v1/messages":                      {core.HeaderSession},
-		"POST /v1/calls":                         {core.HeaderSession},
-		"PUT /admin/v1/objects/{kind}/{name}":    {core.HeaderReason, core.HeaderOnBehalf},
-		"DELETE /admin/v1/objects/{kind}/{name}": {core.HeaderReason, core.HeaderOnBehalf},
-		"POST /admin/v1/changes/{id}/revert":     {core.HeaderReason, core.HeaderOnBehalf},
-		"POST /admin/v1/apply":                   {core.HeaderReason, core.HeaderOnBehalf},
-		"POST /admin/v1/keys":                    {core.HeaderReason, core.HeaderOnBehalf},
-		"DELETE /admin/v1/keys/{id}":             {core.HeaderReason, core.HeaderOnBehalf},
-		"PUT /admin/v1/secrets/{name}":           {core.HeaderReason, core.HeaderOnBehalf},
+		"POST /v1/chat/completions":                   {core.HeaderSession},
+		"POST /v1/messages":                           {core.HeaderSession},
+		"POST /v1/calls":                              {core.HeaderSession},
+		"PUT /admin/v1/objects/{kind}/{name}":         {core.HeaderReason, core.HeaderOnBehalf},
+		"DELETE /admin/v1/objects/{kind}/{name}":      {core.HeaderReason, core.HeaderOnBehalf},
+		"PATCH /admin/v1/objects/{kind}/{name}":       {core.HeaderReason, core.HeaderOnBehalf},
+		"POST /admin/v1/objects/{kind}/{name}/revert": {core.HeaderReason, core.HeaderOnBehalf},
+		"POST /admin/v1/changes/{id}/revert":          {core.HeaderReason, core.HeaderOnBehalf},
+		"POST /admin/v1/apply":                        {core.HeaderReason, core.HeaderOnBehalf},
+		"POST /admin/v1/keys":                         {core.HeaderReason, core.HeaderOnBehalf},
+		"DELETE /admin/v1/keys/{id}":                  {core.HeaderReason, core.HeaderOnBehalf},
+		"PUT /admin/v1/secrets/{name}":                {core.HeaderReason, core.HeaderOnBehalf},
 	}
 	for key, headers := range want {
 		method, path, _ := strings.Cut(key, " ")
@@ -313,9 +317,9 @@ func TestOpenAPIDryRun(t *testing.T) {
 			}
 		}
 	}
-	// Object put and delete, revert, apply, key create and revoke, secret put.
-	if audited != 7 {
-		t.Errorf("%d routes take %s, want 7", audited, core.HeaderReason)
+	// Object put, patch, delete and revert, change revert, apply, key create and revoke, secret put.
+	if audited != 9 {
+		t.Errorf("%d routes take %s, want 9", audited, core.HeaderReason)
 	}
 	for _, key := range []string{"POST /admin/v1/projects", "POST /v1/ledger/calls", "POST /admin/v1/ledger/import"} {
 		method, path, _ := strings.Cut(key, " ")
