@@ -1,0 +1,16 @@
+{
+  "id": "msg_01Aq9w938a90dw8q",
+  "vendor_model": "claude-example-1",
+  "content": [
+    {
+      "type": "thinking",
+      "text": "Let me analyze this step by step...",
+      "signature": "WaUjzkypQ2mUEVM36O2TxuC06KN8xyfbJwyem2dw3URve/op91XWHOEBLLqIOMfFG/UvLEczmEsUjavL"
+    },
+    {"type": "text", "text": "Based on my analysis, 27 * 453 = 12,231."}
+  ],
+  "finish_reason": "stop",
+  "usage": {"input_tokens": 50, "reasoning_tokens": 380, "output_tokens": 40},
+  "format": "anthropic",
+  "extra": {"stop_reason": "end_turn"}
+}
