@@ -17,12 +17,13 @@ public class RulesTests
     // FakeBobr is a fake bobr at http://bobr.test in front of the vendor at https://vendor.test: resolve answers
     // ResolvedBody (ResolvedJson unless a test sets it), with its variant set to the query's variant when it names
     // one, as bobr answers; the chat route answers gateway(request), the ledger answers ledger(request), and the
-    // vendor answers CompletionJson.
+    // vendor answers vendor(request), CompletionJson unless a test sets it.
     sealed class FakeBobr
     {
         public Func<HttpRequestMessage, CancellationToken, Task<HttpResponseMessage>> Gateway { get; set; } =
             (_, _) => Task.FromResult(FakeHandler.Json(CompletionJson, BobrHeaders));
         public Func<HttpRequestMessage, HttpResponseMessage> Ledger { get; set; } = _ => FakeHandler.Json("""{"inserted":0,"skipped":0}""");
+        public Func<HttpRequestMessage, HttpResponseMessage> Vendor { get; set; } = _ => FakeHandler.Json(CompletionJson);
         public bool Up { get; set; } = true;
         public string ResolvedBody { get; set; } = ResolvedJson;
         public FakeHandler Handler { get; }
@@ -32,7 +33,7 @@ public class RulesTests
             var url = request.RequestUri!.ToString();
             if (url.StartsWith("https://vendor.test/"))
             {
-                return Task.FromResult(FakeHandler.Json(CompletionJson));
+                return Task.FromResult(Vendor(request));
             }
             if (!Up)
             {
@@ -593,12 +594,14 @@ public class RulesTests
     [InlineData("not a url")]
     [InlineData("ftp://vendor.test/v1")]
     [InlineData("/v1")] // an absolute file URI to .NET on Unix
+    [InlineData("https://u:p@vendor.test/v1")] // a user name and password, which the message must not print
     public void ABaseUrlThatIsNotAnHttpUrlIsGatewayUnreachable(string baseUrl)
     {
         var config = Resolved.Parse(JsonSerializer.Deserialize<JsonElement>(ResolvedJson.Replace("https://vendor.test/v1/", baseUrl)));
         var e = Assert.Throws<BobrException>(() => Direct.Plan(config, new Dictionary<string, string> { ["fake-a"] = "sk-a" }, "support.reply", "down"));
         Assert.Equal(("gateway_unreachable", 0), (e.Code, e.Status));
         Assert.EndsWith("the cached config's endpoint for vendor fake-a is not a valid http or https URL", e.Message);
+        Assert.DoesNotContain("p@", e.Message);
     }
 
     [Fact]
@@ -682,5 +685,305 @@ public class RulesTests
         bobr.Gateway = Answer(HttpStatusCode.BadRequest, """{"error":{"code":"some_new_kind","message":"new"}}""", "application/json", ("X-Bobr-Call-Id", "c9"));
         var e = await Assert.ThrowsAsync<BobrException>(() => client.CallAsync(Ask, Ct));
         Assert.Equal(("some_new_kind", "new", 400, "c9"), (e.Code, e.Message, e.Status, e.CallId));
+    }
+
+    // Posted is every row the client posted to the ledger, in order.
+    static List<JsonNode> Posted(FakeBobr bobr) =>
+        bobr.Handler.Seen.Where(s => s.Url == "http://bobr.test/v1/ledger/calls").SelectMany(s => s.Body!["calls"]!.AsArray()).Select(r => r!).ToList();
+
+    // UnknownCharset is an error answer whose Content-Type names a charset .NET does not know, as a proxy may send.
+    static HttpResponseMessage UnknownCharset(HttpStatusCode status, params (string, string)[] headers)
+    {
+        var response = FakeHandler.Answer(status, """{"error":{"code":"limited","message":"busy"}}""", "application/json", headers);
+        response.Content.Headers.Remove("Content-Type");
+        response.Content.Headers.TryAddWithoutValidation("Content-Type", "application/json; charset=nope");
+        return response;
+    }
+
+    [Fact]
+    public async Task AnErrorInAnUnknownCharsetIsABobrException()
+    {
+        var bobr = new FakeBobr { Gateway = (_, _) => Task.FromResult(UnknownCharset(HttpStatusCode.BadRequest, ("X-Bobr-Call-Id", "c9"))) };
+        using var client = bobr.Client();
+        var e = await Assert.ThrowsAsync<BobrException>(() => client.CallAsync(Ask, Ct));
+        Assert.Equal(("http_400", 400, "c9"), (e.Code, e.Status, e.CallId));
+
+        // From a vendor called directly, the same answer is a vendor_error, and its row is queued.
+        await client.ResolveAsync(new ResolveQuery { Operation = "support.reply" }, Ct);
+        bobr.Up = false;
+        bobr.Vendor = _ => UnknownCharset(HttpStatusCode.TooManyRequests);
+        e = await Assert.ThrowsAsync<BobrException>(() => client.CallAsync(Ask, Ct));
+        Assert.Equal(("vendor_error", 429), (e.Code, e.Status));
+        Assert.Equal(1, await client.FlushAsync(Ct));
+    }
+
+    [Fact]
+    public void AKeyThatIsNotPrintableAsciiThrowsWhenTheClientIsBuilt()
+    {
+        // .NET would refuse it only when it sends, which the client would read as the gateway being down.
+        var e = Assert.Throws<ArgumentException>(() => new BobrClient(new BobrOptions { Url = "http://bobr.test", Key = "bobr_ké" }));
+        Assert.Contains("printable ASCII", e.Message);
+    }
+
+    [Theory]
+    [InlineData("[]")]
+    [InlineData("\"x\"")]
+    [InlineData("null")]
+    public async Task A200ThatIsNotAJsonObjectIsBadResponse(string body)
+    {
+        var bobr = new FakeBobr { Gateway = Answer(HttpStatusCode.OK, body, "application/json", BobrHeaders) };
+        using var client = bobr.Client();
+        var e = await Assert.ThrowsAsync<BobrException>(() => client.CallAsync(Ask, Ct));
+        Assert.Equal(("bad_response", 200, "c1"), (e.Code, e.Status, e.CallId));
+
+        // From a vendor called directly, it is a vendor_error, and the queued row is an error, not ok at 0 USD.
+        await client.ResolveAsync(new ResolveQuery { Operation = "support.reply" }, Ct);
+        bobr.Up = false;
+        bobr.Vendor = _ => FakeHandler.Json(body);
+        e = await Assert.ThrowsAsync<BobrException>(() => client.CallAsync(Ask, Ct));
+        Assert.Equal(("vendor_error", 200), (e.Code, e.Status));
+        bobr.Up = true;
+        Assert.Equal(0, await client.FlushAsync(Ct));
+        var row = Posted(bobr).Single();
+        Assert.Equal(("error", "server_error", 200), ((string?)row["status"], (string?)row["error_kind"], (int?)row["http_status"]));
+    }
+
+    static int FreePort()
+    {
+        var probe = new System.Net.Sockets.TcpListener(IPAddress.Loopback, 0);
+        probe.Start();
+        var port = ((IPEndPoint)probe.LocalEndpoint).Port;
+        probe.Stop();
+        return port;
+    }
+
+    [Fact]
+    public async Task TheClientsOwnHttpClientNeverFollowsARedirect()
+    {
+        var root = $"http://127.0.0.1:{FreePort()}/";
+        using var listener = new HttpListener();
+        listener.Prefixes.Add(root);
+        listener.Start();
+        var seen = new List<string>();
+        var serving = Task.Run(async () =>
+        {
+            while (true)
+            {
+                HttpListenerContext context;
+                try
+                {
+                    context = await listener.GetContextAsync();
+                }
+                catch (Exception)
+                {
+                    return; // the listener stopped
+                }
+                lock (seen)
+                {
+                    seen.Add($"{context.Request.HttpMethod} {context.Request.Url!.AbsolutePath}");
+                }
+                await context.Request.InputStream.CopyToAsync(Stream.Null, Ct);
+                context.Response.StatusCode = 307;
+                context.Response.RedirectLocation = root + "elsewhere";
+                context.Response.Close();
+            }
+        }, Ct);
+
+        using (var client = new BobrClient(new BobrOptions { Url = root, Key = "k", Timeout = TimeSpan.FromSeconds(10) }))
+        {
+            var e = await Assert.ThrowsAsync<BobrException>(() => client.CallAsync(Ask, Ct));
+            Assert.Equal(("http_307", 307), (e.Code, e.Status));
+        }
+        listener.Stop();
+        await serving;
+        lock (seen)
+        {
+            Assert.Equal(["POST /v1/chat/completions"], seen); // R13: sent once, and nothing went to the new location
+        }
+    }
+
+    [Fact]
+    public async Task AConfigFileOthersMayUseIsIgnored()
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            Assert.Skip("file modes are Unix only");
+            return;
+        }
+        var dir = Directory.CreateTempSubdirectory("bobr-sdk-test-");
+        try
+        {
+            var path = Path.Combine(dir.FullName, "bobr-config.json");
+            var bobr = new FakeBobr();
+            using (var client = bobr.Client(configPath: path))
+            {
+                await client.ResolveAsync(new ResolveQuery { Operation = "support.reply" }, Ct);
+            }
+            File.SetUnixFileMode(path, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.GroupRead | UnixFileMode.OtherRead); // 0644
+
+            bobr.Up = false;
+            using var restarted = bobr.Client(configPath: path);
+            var e = await Assert.ThrowsAsync<BobrException>(() => restarted.CallAsync(Ask, Ct));
+            Assert.Equal("gateway_unreachable", e.Code);
+            Assert.Contains("no config is cached", e.Message);
+            Assert.Equal(0, bobr.Count("https://vendor.test/"));
+        }
+        finally
+        {
+            dir.Delete(recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task AMaxTokensOf0IsNotSent()
+    {
+        var bobr = new FakeBobr();
+        using var client = bobr.Client();
+        await client.CallAsync(Ask with { MaxTokens = 0 }, Ct);
+        var body = bobr.Handler.Seen.First(s => s.Url == "http://bobr.test/v1/chat/completions").Body!.AsObject();
+        Assert.False(body.ContainsKey("max_tokens"));
+    }
+
+    [Fact]
+    public async Task TheDirectCallUsesTheKeyHeaderTheMaxTokensFieldAndTheRegistrysTemperature()
+    {
+        var config = JsonNode.Parse(ResolvedJson)!.AsObject();
+        config["settings"]!["temperature"] = 0.3;
+        config["vendors"]!["fake-a"]!["key_header"] = "x-api-key";
+        config["vendors"]!["fake-a"]!["max_tokens_field"] = "max_completion_tokens";
+        var bobr = new FakeBobr { ResolvedBody = config.ToJsonString() };
+        using var client = bobr.Client();
+        await client.ResolveAsync(new ResolveQuery { Operation = "support.reply" }, Ct);
+        bobr.Up = false;
+
+        Assert.Equal("direct", (await client.CallAsync(Ask with { Temperature = 0.9, MaxTokens = 9 }, Ct)).Via);
+        var (url, auth, body, request) = bobr.Handler.Seen[^1];
+        Assert.Equal("https://vendor.test/v1/chat/completions", url);
+        Assert.Null(auth); // R8 step 5: the key goes under key_header only
+        Assert.Equal("sk-a", request.Headers.GetValues("x-api-key").Single());
+        Assert.Equal((512, 0.3), ((int?)body!["max_completion_tokens"], (double?)body["temperature"])); // the registry wins
+        Assert.False(body.AsObject().ContainsKey("max_tokens"));
+    }
+
+    [Fact]
+    public async Task AFirstVendorWhoseAdapterIsNotOpenAiIsGatewayUnreachable()
+    {
+        var bobr = new FakeBobr { ResolvedBody = ResolvedJson.Replace("\"adapter\":\"openai\"", "\"adapter\":\"anthropic\"") };
+        using var client = bobr.Client();
+        await client.ResolveAsync(new ResolveQuery { Operation = "support.reply" }, Ct);
+        bobr.Up = false;
+
+        var e = await Assert.ThrowsAsync<BobrException>(() => client.CallAsync(Ask, Ct));
+        Assert.Equal(("gateway_unreachable", 0), (e.Code, e.Status));
+        Assert.Contains("cannot call the anthropic adapter of vendor fake-a directly", e.Message);
+        Assert.Equal(0, bobr.Count("https://vendor.test/"));
+        bobr.Up = true;
+        Assert.Equal(0, await client.FlushAsync(Ct));
+        Assert.Equal(0, bobr.Count("http://bobr.test/v1/ledger/calls")); // no row was queued
+    }
+
+    [Fact]
+    public async Task TheRouteVendorsPriceReplacesTheModelsOnTheQueuedRow()
+    {
+        var config = JsonNode.Parse(ResolvedJson)!.AsObject();
+        config["model"]!["route"]![0]!["vendors"]![0]!["price"] = new JsonObject { ["input"] = 3, ["cache_read"] = 1, ["output"] = 4 };
+        var bobr = new FakeBobr { ResolvedBody = config.ToJsonString() };
+        using var client = bobr.Client();
+        await client.ResolveAsync(new ResolveQuery { Operation = "support.reply" }, Ct);
+        bobr.Up = false;
+
+        var result = await client.CallAsync(Ask, Ct);
+        Assert.Equal(0.000052, result.CostUsd!.Value, 12); // (10*3 + 2*1 + 5*4) / 1e6, not the model's 0.000022
+        bobr.Up = true;
+        Assert.Equal(0, await client.FlushAsync(Ct));
+        var row = Posted(bobr).Single();
+        Assert.Equal((0.000052, "price_table"), ((double)row["cost_usd"]!, (string?)row["cost_source"]));
+    }
+
+    [Theory]
+    [InlineData(429, "", "rate_limit")]
+    [InlineData(401, "", "auth")]
+    [InlineData(403, "", "auth")]
+    [InlineData(404, "", "unavailable")]
+    [InlineData(400, """{"error":{"code":"context_length_exceeded","message":"too long"}}""", "context_length")]
+    [InlineData(400, """{"error":{"code":"invalid_value","message":"bad"}}""", "bad_request")]
+    [InlineData(422, "", "bad_request")]
+    [InlineData(500, "", "server_error")]
+    [InlineData(503, "", "server_error")]
+    public async Task AVendorErrorIsQueuedWithItsKindAndStatus(int status, string body, string kind)
+    {
+        Assert.Equal(kind, Direct.ErrorKind(status, body));
+        var bobr = new FakeBobr { Vendor = _ => FakeHandler.Answer((HttpStatusCode)status, body, "application/json") };
+        using var client = bobr.Client();
+        await client.ResolveAsync(new ResolveQuery { Operation = "support.reply" }, Ct);
+        bobr.Up = false;
+
+        var e = await Assert.ThrowsAsync<BobrException>(() => client.CallAsync(Ask, Ct));
+        Assert.Equal(("vendor_error", status), (e.Code, e.Status));
+        bobr.Up = true;
+        Assert.Equal(0, await client.FlushAsync(Ct));
+        var row = Posted(bobr).Single();
+        Assert.Equal(("error", kind, status, "none"), ((string?)row["status"], (string?)row["error_kind"], (int?)row["http_status"], (string?)row["cost_source"]));
+    }
+
+    [Fact]
+    public async Task ARowTheLedgerRefusesIsDroppedAndTheRestPostedAgain()
+    {
+        var bobr = new FakeBobr();
+        using var client = bobr.Client();
+        await client.ResolveAsync(new ResolveQuery { Operation = "support.reply" }, Ct);
+        bobr.Up = false;
+        var ids = new List<string>();
+        for (var i = 0; i < 3; i++)
+        {
+            ids.Add((await client.CallAsync(Ask, Ct)).CallId);
+        }
+
+        bobr.Up = true;
+        var batches = new List<List<string>>();
+        bobr.Ledger = _ =>
+        {
+            var sent = bobr.Handler.Seen[^1].Body!["calls"]!.AsArray().Select(r => (string)r!["id"]!).ToList();
+            batches.Add(sent);
+            var bad = sent.IndexOf(ids[1]);
+            return bad < 0
+                ? FakeHandler.Json("""{"inserted":2,"skipped":0}""")
+                : FakeHandler.Answer(HttpStatusCode.BadRequest, $$$"""{"error":{"code":"invalid","message":"calls[{{{bad}}}]: unit_key is longer than 256 bytes"}}""", "application/json");
+        };
+        Assert.Equal(0, await client.FlushAsync(Ct));
+        Assert.Equal(2, batches.Count);
+        Assert.Equal(ids, batches[0]);
+        Assert.Equal([ids[0], ids[2]], batches[1]); // only row 1 was dropped
+    }
+
+    [Fact]
+    public async Task AnyOther400DropsThatRequestsRowsAndA5xxOrA429KeepsThem()
+    {
+        var bobr = new FakeBobr();
+        using var client = bobr.Client();
+        await client.ResolveAsync(new ResolveQuery { Operation = "support.reply" }, Ct);
+        bobr.Up = false;
+        for (var i = 0; i < 101; i++)
+        {
+            await client.CallAsync(Ask, Ct);
+        }
+
+        bobr.Up = true;
+        foreach (var status in new[] { HttpStatusCode.InternalServerError, HttpStatusCode.TooManyRequests })
+        {
+            bobr.Ledger = _ => FakeHandler.Answer(status, """{"error":{"code":"x","message":"calls[0]: x"}}""", "application/json");
+            Assert.Equal(101, await client.FlushAsync(Ct));
+        }
+
+        var batches = new List<int>();
+        bobr.Ledger = _ =>
+        {
+            batches.Add(bobr.Handler.Seen[^1].Body!["calls"]!.AsArray().Count);
+            return batches.Count == 1
+                ? FakeHandler.Answer(HttpStatusCode.BadRequest, """{"error":{"code":"invalid","message":"the body is not valid JSON"}}""", "application/json")
+                : FakeHandler.Json("""{"inserted":1,"skipped":0}""");
+        };
+        Assert.Equal(0, await client.FlushAsync(Ct));
+        Assert.Equal([100, 1], batches); // the first request's 100 rows were dropped, the last one posted
     }
 }
