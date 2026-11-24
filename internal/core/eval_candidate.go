@@ -6,6 +6,7 @@ package core
 import (
 	"strconv"
 	"strings"
+	"unicode"
 )
 
 // ParseCandidate reads a candidate string: variant:<name>, stable, model:<model> with optional
@@ -76,6 +77,9 @@ func ParseCandidate(s string) (Candidate, error) {
 			return bad("the runner must be claude, codex or opencode")
 		case model == "":
 			return bad("no runner model")
+		case strings.HasPrefix(model, "-") || strings.IndexFunc(model, func(r rune) bool { return unicode.IsSpace(r) || unicode.IsControl(r) }) >= 0:
+			// The model goes on a local CLI's command line: it must not read as a flag or split in two.
+			return bad("a runner model must not start with - or hold a space or control character")
 		case name == "opencode":
 			if p, m, ok := strings.Cut(model, "/"); !ok || p == "" || m == "" {
 				return bad("an opencode model is provider/model")

@@ -59,6 +59,7 @@ func TestParseCandidate(t *testing.T) {
 		"settings:", `settings:{"colour": 1}`, `settings:{"model": "small-2"`, `settings:{"max_tokens": -1}`, `settings:{"model": "x"} {}`,
 		"file:registry.yaml", "file:#support.reply", "file:registry.yaml#", "file:registry.yaml#Bad Op",
 		"runner:gemini/x", "runner:claude", "runner:claude/", "runner:opencode/model-1", "runner:opencode//model-1", "runner:opencode/acme/",
+		"runner:claude/--some-flag", "runner:claude/son net", "runner:codex/gpt-5\x00x", "runner:codex/gpt\t5", "runner:opencode/-acme/model-1",
 		"recorded:not-a-uuid/x", "recorded:" + run + "/", "recorded:" + run, "recorded:",
 	} {
 		_, err := ParseCandidate(in)

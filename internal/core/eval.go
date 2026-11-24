@@ -13,6 +13,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"hash"
+	"log/slog"
 	"strconv"
 	"time"
 )
@@ -895,24 +897,37 @@ const (
 )
 
 // EvalKeys seals eval text at rest and fingerprints it. The zero value is not ready: Seal and Open
-// answer an error, and MAC panics.
+// answer an error, and MAC panics. It prints as EvalKeys{...}, never its keys.
 type EvalKeys struct {
 	box SecretBox
-	mac []byte
+	mac func() hash.Hash // HMAC-SHA256 under the fingerprint key; a func, which fmt prints as an address
 }
 
 var errEvalKeysNotSet = errors.New("eval keys are not set")
 
 // NewEvalKeys keeps box (the box of purpose "evals") and derives the fingerprint key from the
-// master key: hkdf.Key(sha256.New, masterKey, nil, "bobr evals fingerprint v1", 32).
+// master key: hkdf.Key(sha256.New, masterKey, nil, "bobr evals fingerprint v1", 32). A master key
+// shorter than 32 bytes leaves the keys not ready.
 func NewEvalKeys(box SecretBox, masterKey []byte) EvalKeys {
+	if len(masterKey) < 32 {
+		return EvalKeys{}
+	}
 	// hkdf.Key fails only for a length above 255 times the hash size, and 32 is not.
-	mac, _ := hkdf.Key(sha256.New, masterKey, nil, "bobr evals fingerprint v1", 32)
-	return EvalKeys{box: box, mac: mac}
+	key, _ := hkdf.Key(sha256.New, masterKey, nil, "bobr evals fingerprint v1", 32)
+	return EvalKeys{box: box, mac: func() hash.Hash { return hmac.New(sha256.New, key) }}
 }
 
-// Ready reports whether k was made by NewEvalKeys.
-func (k EvalKeys) Ready() bool { return k.box != nil && len(k.mac) > 0 }
+// Ready reports whether k was made by NewEvalKeys with a box and a long enough master key.
+func (k EvalKeys) Ready() bool { return k.box != nil && k.mac != nil }
+
+// String, GoString and LogValue print EvalKeys{...}, so a log line never holds the keys.
+func (k EvalKeys) String() string { return "EvalKeys{...}" }
+
+// GoString is String for %#v.
+func (k EvalKeys) GoString() string { return k.String() }
+
+// LogValue is String for log/slog.
+func (k EvalKeys) LogValue() slog.Value { return slog.StringValue(k.String()) }
 
 // Seal seals plaintext with the additional data "bobr evals v1" 0x00 project 0x00 field.
 // A nil plaintext seals to nil.
@@ -951,7 +966,7 @@ func (k EvalKeys) MAC(project string, parts ...[]byte) string {
 	if !k.Ready() {
 		panic(errEvalKeysNotSet)
 	}
-	h := hmac.New(sha256.New, k.mac)
+	h := k.mac()
 	var n [8]byte
 	for _, p := range append([][]byte{[]byte(project)}, parts...) {
 		binary.BigEndian.PutUint64(n[:], uint64(len(p)))
@@ -962,22 +977,26 @@ func (k EvalKeys) MAC(project string, parts ...[]byte) string {
 }
 
 // OutputMAC is the keyed fingerprint of an output: MAC(project, "output", the JSON of
-// {"content": out.Content, "tool_calls": out.ToolCalls}). Two outputs with the same text share it,
-// whatever their call ids and usage. A nil out answers "".
+// {"content": out.Content, "tool_calls": out.ToolCalls}) with tool call ids and thinking signatures
+// blanked. Two outputs with the same text share it, whatever their call ids and usage. A nil out, or
+// one whose JSON fails, answers "", which must never be looked up.
 func (k EvalKeys) OutputMAC(project string, out *Response) string {
 	if out == nil {
 		return ""
 	}
-	v := struct {
+	var v struct {
 		Content   []ContentPart `json:"content"`
 		ToolCalls []ToolCall    `json:"tool_calls"`
-	}{out.Content, out.ToolCalls}
-	// An empty list is the same text as none.
-	if len(v.Content) == 0 {
-		v.Content = nil
 	}
-	if len(v.ToolCalls) == 0 {
-		v.ToolCalls = nil
+	// An empty list is the same text as none. The vendor picks tool call ids and signs thinking
+	// anew on every call, so neither is part of the text.
+	for _, p := range out.Content {
+		p.Signature = ""
+		v.Content = append(v.Content, p)
+	}
+	for _, c := range out.ToolCalls {
+		c.ID = ""
+		v.ToolCalls = append(v.ToolCalls, c)
 	}
 	data, err := json.Marshal(v)
 	if err != nil {

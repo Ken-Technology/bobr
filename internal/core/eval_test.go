@@ -7,9 +7,13 @@ import (
 	"bytes"
 	"crypto/aes"
 	"crypto/cipher"
+	"crypto/hkdf"
 	"crypto/rand"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"log/slog"
 	"reflect"
 	"slices"
 	"strings"
@@ -302,6 +306,99 @@ func TestEvalKeys(t *testing.T) {
 	}
 	if got := k.OutputMAC("p1", nil); got != "" {
 		t.Errorf("OutputMAC(nil) = %q", got)
+	}
+	if got := k.OutputMAC("p1", &Response{ToolCalls: []ToolCall{{Name: "lookup", Arguments: json.RawMessage("{")}}}); got != "" {
+		t.Errorf("OutputMAC of an output whose JSON fails = %q, want \"\"", got)
+	}
+}
+
+// The vendor picks a new tool call id and thinking signature on every call: two outputs that differ
+// only in those share a fingerprint, so a verdict on one is reused for the other.
+func TestOutputMACIgnoresCallIDsAndSignatures(t *testing.T) {
+	k := NewEvalKeys(newEvBox(t), bytes.Repeat([]byte{0x42}, 32))
+	output := func(sig, id, thought, args string) *Response {
+		return &Response{
+			Content:   []ContentPart{{Type: PartThinking, Text: thought, Signature: sig}, {Type: PartText, Text: "hi"}},
+			ToolCalls: []ToolCall{{ID: id, Name: "lookup", Arguments: json.RawMessage(args)}},
+		}
+	}
+	first := output("sig-1", "call_1", "step", `{"q":"a"}`)
+	mac := k.OutputMAC("p1", first)
+	if again := k.OutputMAC("p1", output("sig-2", "call_2", "step", `{"q":"a"}`)); again != mac {
+		t.Errorf("same text, other call id and signature: %s, want %s", again, mac)
+	}
+	if first.ToolCalls[0].ID != "call_1" || first.Content[0].Signature != "sig-1" {
+		t.Errorf("OutputMAC changed its argument: %+v", first)
+	}
+	for name, out := range map[string]*Response{
+		"other thinking":  output("sig-1", "call_1", "other step", `{"q":"a"}`),
+		"other arguments": output("sig-1", "call_1", "step", `{"q":"b"}`),
+	} {
+		if k.OutputMAC("p1", out) == mac {
+			t.Errorf("%s: the same fingerprint as a different output", name)
+		}
+	}
+}
+
+// A master key shorter than 32 bytes would give fingerprints anyone can compute: the keys are not ready.
+func TestEvalKeysShortMasterKey(t *testing.T) {
+	box := newEvBox(t)
+	for _, master := range [][]byte{nil, {}, bytes.Repeat([]byte{0x42}, 31)} {
+		k := NewEvalKeys(box, master)
+		if k.Ready() {
+			t.Errorf("NewEvalKeys with a %d-byte master key is ready", len(master))
+		}
+		if _, err := k.Seal("p1", FieldCaseInput, []byte("x")); err == nil || err.Error() != "eval keys are not set" {
+			t.Errorf("Seal with a %d-byte master key: %v", len(master), err)
+		}
+	}
+	if !NewEvalKeys(box, bytes.Repeat([]byte{0x42}, 32)).Ready() {
+		t.Error("NewEvalKeys with a 32-byte master key is not ready")
+	}
+	if NewEvalKeys(nil, bytes.Repeat([]byte{0x42}, 32)).Ready() {
+		t.Error("NewEvalKeys with no box is ready")
+	}
+}
+
+// Printing or logging EvalKeys, or a struct that holds it in an exported or unexported field,
+// never prints the fingerprint key.
+func TestEvalKeysNeverPrintTheKey(t *testing.T) {
+	master := bytes.Repeat([]byte{0x42}, 32)
+	k := NewEvalKeys(newEvBox(t), master)
+	key, err := hkdf.Key(sha256.New, master, nil, "bobr evals fingerprint v1", 32)
+	if err != nil {
+		t.Fatal(err)
+	}
+	forms := []string{
+		fmt.Sprintf("%02x%02x%02x%02x", key[0], key[1], key[2], key[3]),
+		fmt.Sprintf("%d %d %d %d", key[0], key[1], key[2], key[3]),
+		fmt.Sprintf("%#x, %#x, %#x, %#x", key[0], key[1], key[2], key[3]),
+	}
+	type exported struct{ Keys EvalKeys }
+	type unexported struct{ keys EvalKeys }
+	var out []string
+	for _, v := range []any{k, &k, exported{k}, &exported{k}, unexported{k}, &unexported{k}} {
+		for _, verb := range []string{"%v", "%+v", "%#v", "%s", "%x", "%d"} {
+			out = append(out, fmt.Sprintf(verb, v))
+		}
+	}
+	for _, h := range []func(*bytes.Buffer) slog.Handler{
+		func(b *bytes.Buffer) slog.Handler { return slog.NewTextHandler(b, nil) },
+		func(b *bytes.Buffer) slog.Handler { return slog.NewJSONHandler(b, nil) },
+	} {
+		var b bytes.Buffer
+		slog.New(h(&b)).Info("run", "keys", k, "exported", exported{k}, "unexported", unexported{k})
+		out = append(out, b.String())
+	}
+	if got := fmt.Sprint(k); got != "EvalKeys{...}" {
+		t.Errorf("fmt.Sprint(k) = %q, want EvalKeys{...}", got)
+	}
+	for _, o := range out {
+		for _, f := range forms {
+			if strings.Contains(o, f) {
+				t.Errorf("%q holds the fingerprint key (%s)", o, f)
+			}
+		}
 	}
 }
 
