@@ -31,6 +31,7 @@ export interface CallRequest {
   unit?: string;
   session?: string;
   run?: string; // sent as X-Bobr-Run: the eval run or climb the call belongs to
+  variant?: string; // sent as X-Bobr-Variant: run this variant instead of drawing one
   traceparent?: string; // sent as traceparent: the W3C trace context of the caller's span
   signal?: AbortSignal; // aborting rejects with the signal's reason, never falls back
 }
@@ -65,12 +66,14 @@ export interface StreamEvent {
   result?: CallResult;
 }
 
+// What to resolve. With no variant, bobr answers the operation's stable variant (fallback=true), the
+// config an outage runs; a resolve never draws a unit's A/B arm.
 export interface ResolveQuery {
   operation: string;
   model?: string;
   tenant?: string;
   entity?: string;
-  unit?: string;
+  variant?: string;
 }
 
 // bobr's JSON, snake_case, as GET /admin/v1/resolve sends it (core.Resolved).
@@ -98,6 +101,8 @@ export interface Resolved {
   };
   config_hash: string;
   vendors?: Record<string, VendorEndpoint>;
+  experiment?: string;
+  no_direct_fallback?: boolean; // true: never call a vendor directly for this config, even while the gateway is down
 }
 
 // USD per million tokens, and per unit for work not billed by token (core.Price).

@@ -1,6 +1,6 @@
 {
   "name": "call_scope",
-  "description": "Tenant, entity, unit and session travel as X-Bobr headers, and the client resolves the operation once after the call.",
+  "description": "Tenant, entity, unit and session travel as X-Bobr headers, and the client resolves the operation's stable config once after the call, with no unit.",
   "steps": [
     {"sdk": {"op": "call", "operation": "support.reply", "messages": [{"role": "user", "content": "Say hi"}],
              "tenant": "t1", "entity": "e1", "unit": "u1", "session": "s1"},
@@ -8,7 +8,8 @@
     {"expect_gateway": {"route": "POST /v1/chat/completions", "count": 1,
                         "last_header": {"X-Bobr-Tenant": "t1", "X-Bobr-Entity": "e1", "X-Bobr-Unit": "u1", "X-Bobr-Session": "s1"}}},
     {"expect_gateway": {"route": "GET /admin/v1/resolve", "count": 1,
-                        "last_query": {"operation": "support.reply", "type": "chat", "tenant": "t1", "entity": "e1", "unit": "u1"}}},
+                        "last_query": {"operation": "support.reply", "type": "chat", "tenant": "t1", "entity": "e1",
+                                       "unit": "", "fallback": "true"}}},
     {"sdk": {"op": "call", "operation": "support.reply", "messages": [{"role": "user", "content": "Again"}],
              "tenant": "t1", "entity": "e1", "unit": "u2"},
      "expect": {"ok": true, "via": "gateway"}},
