@@ -3501,10 +3501,10 @@ paths:
       tags: [admin]
       summary: Count a budget's current window again from the ledger
       description: |
-        Needs the `admin` role. Starts a recount of the budget's current
-        window under its current definition and answers at once; the
-        budget's state reads `counting` until it ends. A recount changes no
-        config, so it has no dry run.
+        Needs the `admin` role. Counts the budget's current window again
+        from the ledger under its current definition, and answers when the
+        recount has committed; until then the budget's state reads
+        `counting`. A recount changes no config, so it has no dry run.
       x-bobr-role: admin
       parameters:
         - $ref: "#/components/parameters/Reason"
@@ -8927,12 +8927,18 @@ components:
         limit:
           type: number
           description: Per bucket, in the metric's unit. Above 0.
+          exclusiveMinimum: 0
         bucket_limits:
           type: object
-          description: A bucket's own limit, by the value of the one `split_by` dimension. At most 1,000 keys, each above 0.
+          description: |
+            A bucket's own limit, keyed by the bare value of the one
+            `split_by` dimension, such as `{"t-big": 2000}` for a budget split
+            by tenant (not `tenant=t-big`). At most 1,000 keys, each 1 to 128
+            printable characters with no comma; each limit above 0.
           maxProperties: 1000
           additionalProperties:
             type: number
+            exclusiveMinimum: 0
         window:
           $ref: "#/components/schemas/BudgetWindow"
         timezone:
@@ -8948,6 +8954,8 @@ components:
           maxItems: 5
           items:
             type: number
+            exclusiveMinimum: 0
+            maximum: 1
         notify:
           type: array
           description: The channels alerts go to.
@@ -9140,7 +9148,7 @@ components:
             $ref: "#/components/schemas/BudgetPreviewBucket"
     BudgetPreviewBucket:
       type: object
-      required: [bucket, spent, limit, crossed, calls_after_limit]
+      required: [bucket, spent, limit, crossed, days, calls_after_limit]
       properties:
         bucket:
           type: string
@@ -9153,12 +9161,29 @@ components:
           description: Each alert_at reached, with when.
           items:
             $ref: "#/components/schemas/BudgetCrossing"
+        days:
+          type: array
+          description: The burn - the bucket's cumulative spend at the end of each day that had spend, oldest first.
+          items:
+            $ref: "#/components/schemas/BudgetBurnDay"
         exhausted_at:
           type: string
           format: date-time
         calls_after_limit:
           type: integer
           description: Calls after the limit - a hard budget blocks them, a soft one reroutes them or marks them over, a switch moves them to its model.
+    BudgetBurnDay:
+      type: object
+      description: A preview bucket's spend from the window's start to the end of one day.
+      required: [day, spent]
+      properties:
+        day:
+          type: string
+          format: date
+          description: YYYY-MM-DD in the budget's timezone.
+        spent:
+          type: number
+          description: Cumulative since the window started.
     BudgetCrossing:
       type: object
       required: [fraction, at]

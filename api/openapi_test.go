@@ -174,6 +174,7 @@ var coreSchemas = map[string]any{
 	"BudgetPreview":       core.BudgetPreview{},
 	"BudgetPreviewWindow": core.BudgetPreviewWindow{},
 	"BudgetPreviewBucket": core.BudgetPreviewBucket{},
+	"BudgetBurnDay":       core.BudgetBurnDay{},
 	"BudgetCrossing":      core.BudgetCrossing{},
 	"BudgetCheck":         core.BudgetCheck{},
 	"BudgetCheckRow":      core.BudgetCheckRow{},

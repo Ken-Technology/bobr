@@ -1860,10 +1860,10 @@ export interface paths {
         put?: never;
         /**
          * Count a budget's current window again from the ledger
-         * @description Needs the `admin` role. Starts a recount of the budget's current
-         *     window under its current definition and answers at once; the
-         *     budget's state reads `counting` until it ends. A recount changes no
-         *     config, so it has no dry run.
+         * @description Needs the `admin` role. Counts the budget's current window again
+         *     from the ledger under its current definition, and answers when the
+         *     recount has committed; until then the budget's state reads
+         *     `counting`. A recount changes no config, so it has no dry run.
          */
         post: operations["recountBudget"];
         delete?: never;
@@ -4720,7 +4720,12 @@ export interface components {
             metric?: components["schemas"]["BudgetMetric"];
             /** @description Per bucket, in the metric's unit. Above 0. */
             limit: number;
-            /** @description A bucket's own limit, by the value of the one `split_by` dimension. At most 1,000 keys, each above 0. */
+            /**
+             * @description A bucket's own limit, keyed by the bare value of the one
+             *     `split_by` dimension, such as `{"t-big": 2000}` for a budget split
+             *     by tenant (not `tenant=t-big`). At most 1,000 keys, each 1 to 128
+             *     printable characters with no comma; each limit above 0.
+             */
             bucket_limits?: {
                 [key: string]: number;
             };
@@ -4857,10 +4862,22 @@ export interface components {
             limit: number;
             /** @description Each alert_at reached, with when. */
             crossed: components["schemas"]["BudgetCrossing"][];
+            /** @description The burn - the bucket's cumulative spend at the end of each day that had spend, oldest first. */
+            days: components["schemas"]["BudgetBurnDay"][];
             /** Format: date-time */
             exhausted_at?: string;
             /** @description Calls after the limit - a hard budget blocks them, a soft one reroutes them or marks them over, a switch moves them to its model. */
             calls_after_limit: number;
+        };
+        /** @description A preview bucket's spend from the window's start to the end of one day. */
+        BudgetBurnDay: {
+            /**
+             * Format: date
+             * @description YYYY-MM-DD in the budget's timezone.
+             */
+            day: string;
+            /** @description Cumulative since the window started. */
+            spent: number;
         };
         BudgetCrossing: {
             fraction: number;

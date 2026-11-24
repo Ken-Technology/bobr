@@ -62,7 +62,7 @@ type BudgetStore interface {
 	// BudgetDefs returns every definition of the project's budgets the counter has seen.
 	BudgetDefs(ctx context.Context, project string) ([]BudgetDef, error)
 	// Recount counts the budget's current window again from the ledger under the spec's def hash,
-	// and sets its counted_at when done.
+	// and sets its counted_at. It returns when the recount has committed.
 	Recount(ctx context.Context, project, name string, spec BudgetSpec, now time.Time) error
 	// LedgerSum sums the trusted ledger rows the spec counts in the window that starts at
 	// windowStart, by bucket, and returns the SQL it ran, for explain.

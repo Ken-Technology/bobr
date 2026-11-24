@@ -241,8 +241,9 @@ var contractCases = []contractCase{
 	{name: "BudgetPreview", value: BudgetPreview{Windows: []BudgetPreviewWindow{budWindow}}, keys: "windows", always: "windows"},
 	{name: "BudgetPreviewWindow", value: budWindow, keys: "start end buckets", always: "start buckets"},
 	{name: "BudgetPreviewBucket", value: budPreviewBucket,
-		keys:   "bucket spent limit crossed exhausted_at calls_after_limit",
-		always: "bucket spent limit crossed calls_after_limit"},
+		keys:   "bucket spent limit crossed days exhausted_at calls_after_limit",
+		always: "bucket spent limit crossed days calls_after_limit"},
+	{name: "BudgetBurnDay", value: budDay, keys: "day spent", always: "day spent"},
 	{name: "BudgetCrossing", value: budCrossing, keys: "fraction at", always: "fraction at"},
 	{name: "BudgetCheck",
 		value:  BudgetCheck{Operation: "o", Tenant: "t1", WouldAdmit: true, SwitchTo: "m2", Budgets: []BudgetCheckRow{budCheckRow}},
@@ -471,8 +472,9 @@ var (
 	budBounds        = BudgetBounds{InFlight: 3, OvershootEstimate: 0.2, EarlyRefusalMax: 1.5}
 	budBucket        = BudgetBucket{Bucket: "tenant=t1", Spent: 10, Limit: 15, Used: 0.667, Remaining: 5, State: BudgetLevelAlert, Forecast: &budForecast}
 	budCrossing      = BudgetCrossing{Fraction: 0.8, At: t0}
+	budDay           = BudgetBurnDay{Day: "2026-11-01", Spent: 12.5}
 	budPreviewBucket = BudgetPreviewBucket{Bucket: "tenant=t1", Spent: 20, Limit: 15, Crossed: []BudgetCrossing{budCrossing},
-		ExhaustedAt: &t1, CallsAfterLimit: 4}
+		Days: []BudgetBurnDay{budDay}, ExhaustedAt: &t1, CallsAfterLimit: 4}
 	budWindow   = BudgetPreviewWindow{Start: t0, End: &t1, Buckets: []BudgetPreviewBucket{budPreviewBucket}}
 	budCheckRow = BudgetCheckRow{Budget: "b1", Bucket: "tenant=t1", Metric: BudgetUSD, Spent: 10, Limit: 15, Remaining: 5, Hard: true,
 		Mode: BudgetEnforce, WouldAdmit: true, ResetsAt: &t1}
