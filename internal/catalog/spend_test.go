@@ -114,3 +114,18 @@ func TestSpendPrint(t *testing.T) {
 		t.Fatalf("no rows: %q, %v", out.String(), err)
 	}
 }
+
+func TestSpendSeamFlags(t *testing.T) {
+	c, _, ok := Find([]string{"spend"})
+	if !ok {
+		t.Fatal("no spend command")
+	}
+	req, err := c.Prepare(Values{"by": "lane", "run": "r1", "source": "gateway", "tagged": true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := url.Values{"by": {"lane"}, "run": {"r1"}, "source": {"gateway"}, "tagged": {"true"}}
+	if req.Query.Encode() != want.Encode() {
+		t.Fatalf("query = %s, want %s", req.Query.Encode(), want.Encode())
+	}
+}

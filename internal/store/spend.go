@@ -22,7 +22,7 @@ import (
 const spendDate = `to_char(started_at AT TIME ZONE 'UTC', 'YYYY-MM-DD')`
 
 // Spend sums the ledger rows of project by f.By, and by UTC day with f.Interval "day". Every row counts,
-// whatever its source. The f.Limit keys that cost the most over the whole range keep their rows; the rest
+// whatever its source, unless f.Source, f.Run or f.Tagged narrows it. The f.Limit keys that cost the most over the whole range keep their rows; the rest
 // is summed into one Others row per day, in the database, so a call whose attempts fall on two folded keys
 // counts once. Rows come ordered by Day, then by Key (by number for By "tier"), the Others row last of its day.
 func (s *PG) Spend(ctx context.Context, project string, f core.SpendFilter) ([]core.SpendRow, error) {
@@ -31,14 +31,14 @@ func (s *PG) Spend(ctx context.Context, project string, f core.SpendFilter) ([]c
 	switch f.By {
 	case "", "group":
 		key = "grp"
-	case "operation", "model", "vendor", "status":
+	case "operation", "model", "vendor", "status", "run", "lane", "experiment", "source":
 		key = f.By
 	case "tier":
 		key = "tier::text"
 	case "day":
 		key = spendDate
 	default:
-		return nil, core.Errorf(core.ErrInvalid, "by must be group, operation, model, vendor, tier, status or day, not %q", f.By)
+		return nil, core.Errorf(core.ErrInvalid, "by must be group, operation, model, vendor, tier, status, day, run, lane, experiment or source, not %q", f.By)
 	}
 	day := "''"
 	switch f.Interval {
@@ -78,6 +78,15 @@ func (s *PG) Spend(ctx context.Context, project string, f core.SpendFilter) ([]c
 	}
 	if f.Operation != "" {
 		cond("operation = $%d", f.Operation)
+	}
+	if f.Run != "" {
+		cond("run = $%d", f.Run)
+	}
+	if f.Source != "" {
+		cond("source = $%d", f.Source)
+	}
+	if f.Tagged != nil {
+		where = append(where, taggedSQL(*f.Tagged))
 	}
 	args = append(args, limit)
 

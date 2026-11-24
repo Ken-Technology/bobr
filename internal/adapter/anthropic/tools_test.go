@@ -292,3 +292,116 @@ func TestChatStreamForcedJSONTool(t *testing.T) {
 		t.Fatalf("text %q finish %q", text.String(), chunks[len(chunks)-1].FinishReason)
 	}
 }
+
+// sentJSONOutput reports which JSON output fields an Anthropic request body holds: output_config.format,
+// and the forced tool bobr_json (in tools, with tool_choice naming it).
+func sentJSONOutput(t *testing.T, body []byte) (format, tool bool) {
+	t.Helper()
+	var top struct {
+		OutputConfig map[string]json.RawMessage `json:"output_config"`
+		Tools        []struct {
+			Name string `json:"name"`
+		} `json:"tools"`
+		ToolChoice struct {
+			Type string `json:"type"`
+			Name string `json:"name"`
+		} `json:"tool_choice"`
+	}
+	if err := json.Unmarshal(body, &top); err != nil {
+		t.Fatalf("%v: %s", err, body)
+	}
+	_, format = top.OutputConfig["format"]
+	for _, tl := range top.Tools {
+		if tl.Name == "bobr_json" {
+			tool = true
+		}
+	}
+	if forced := top.ToolChoice.Type == "tool" && top.ToolChoice.Name == "bobr_json"; forced != tool {
+		t.Errorf("bobr_json in tools is %v, tool_choice forces it %v", tool, forced)
+	}
+	return format, tool
+}
+
+// TestChatSchemaMode: Chat reports how it sent the response format, and the vendor got it that way.
+func TestChatSchemaMode(t *testing.T) {
+	for _, c := range []struct {
+		name     string
+		format   *core.ResponseFormat
+		noSchema bool // the route vendor's capabilities say it takes no JSON schema
+		mode     string
+	}{
+		{"json_schema", toolsJSONSchema(), false, "json_schema"},
+		{"json_schema, no JSON schema", toolsJSONSchema(), true, "tool"},
+		{"json_object", &core.ResponseFormat{Type: "json_object"}, false, "tool"},
+		{"plain", nil, false, ""},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			fv := fakevendor.Start(t)
+			tg := anthTarget(fv)
+			if c.noSchema {
+				tg.Route.Capabilities = &core.Capabilities{JSONSchema: false}
+			}
+			req := anthHello()
+			req.ResponseFormat = c.format
+			resp, err := anthropic.New(http.DefaultClient).Chat(context.Background(), tg, req)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if resp.SchemaMode != c.mode {
+				t.Errorf("SchemaMode = %q, want %q", resp.SchemaMode, c.mode)
+			}
+			got := fv.Requests()
+			if len(got) != 1 {
+				t.Fatalf("%d requests", len(got))
+			}
+			format, tool := sentJSONOutput(t, got[0].Body)
+			if format != (c.mode == "json_schema") || tool != (c.mode == "tool") {
+				t.Errorf("the vendor got output_config.format %v, bobr_json %v; mode %q", format, tool, c.mode)
+			}
+		})
+	}
+}
+
+// TestJSONOutputModeMatchesTheBody: for every response format, on targets that do and do not take a JSON
+// schema, the body EncodeRequest writes holds the field the mode names, and not the other: output_config.format
+// for "json_schema", the forced tool bobr_json for "tool", neither for "".
+func TestJSONOutputModeMatchesTheBody(t *testing.T) {
+	fv := fakevendor.Start(t)
+	base := anthTarget(fv)
+	takes, takesNot := base, base
+	takes.Route.Capabilities = &core.Capabilities{JSONSchema: true}
+	takesNot.Route.Capabilities = &core.Capabilities{JSONSchema: false}
+	formats := []*core.ResponseFormat{
+		nil,
+		{Type: ""},
+		{Type: "text"},
+		{Type: "json_object"},
+		toolsJSONSchema(),
+		{Type: "json_schema"},
+	}
+	for _, rf := range formats {
+		for _, tg := range []core.Target{base, takes, takesNot} {
+			for _, thinking := range []core.ThinkingLevel{"", core.ThinkingLow} {
+				req := anthHello()
+				req.ResponseFormat, req.Thinking = rf, thinking
+				resp, err := anthropic.New(http.DefaultClient).Chat(context.Background(), tg, req)
+				if err != nil {
+					t.Fatalf("%+v: %v", rf, err)
+				}
+				mode := resp.SchemaMode
+				if mode != "" && mode != "json_schema" && mode != "tool" {
+					t.Fatalf("%+v: SchemaMode %q", rf, mode)
+				}
+				body, err := anthropic.EncodeRequest(req, tg)
+				if err != nil {
+					t.Fatalf("%+v: %v", rf, err)
+				}
+				format, tool := sentJSONOutput(t, body)
+				if format != (mode == "json_schema") || tool != (mode == "tool") {
+					t.Errorf("%+v, capabilities %+v, thinking %q: mode %q, body output_config.format %v, bobr_json %v",
+						rf, tg.Route.Capabilities, thinking, mode, format, tool)
+				}
+			}
+		}
+	}
+}

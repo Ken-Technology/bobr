@@ -19,6 +19,10 @@ import (
 // maxEmbedInputs is the most texts one embeddings call may hold, as at OpenAI.
 const maxEmbedInputs = 2048
 
+// maxEmbedDimensions is the most dimensions an embeddings call may ask for. Far above any model's, and it
+// keeps the value inside the ledger's integer column.
+const maxEmbedDimensions = 65536
+
 // embeddings is POST /v1/embeddings: OpenAI's format in and out.
 func (a *API) embeddings(w http.ResponseWriter, r *http.Request) {
 	body, ok := a.readCallBody(w, r, FormatOpenAI, core.TypeEmbedding)
@@ -33,7 +37,7 @@ func (a *API) embeddings(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var out *core.EmbedResponse
-	in.Model = model
+	in.Model, in.Dimensions = model, req.Dimensions
 	in.Do = func(ctx context.Context, ad core.Adapter, t core.Target) (core.Usage, error) {
 		resp, err := ad.Embed(ctx, t, req)
 		if errors.Is(err, core.ErrUnsupported) {
@@ -97,8 +101,9 @@ func embedRequest(body []byte) (*core.EmbedRequest, string, bool, error) {
 	if raw, ok := embedField(top, "model"); ok && json.Unmarshal(raw, &model) != nil {
 		return nil, "", false, errors.New("model must be a string")
 	}
-	if raw, ok := embedField(top, "dimensions"); ok && (json.Unmarshal(raw, &req.Dimensions) != nil || req.Dimensions < 1) {
-		return nil, "", false, errors.New("dimensions must be an integer of at least 1")
+	if raw, ok := embedField(top, "dimensions"); ok &&
+		(json.Unmarshal(raw, &req.Dimensions) != nil || req.Dimensions < 1 || req.Dimensions > maxEmbedDimensions) {
+		return nil, "", false, errors.New("dimensions must be an integer from 1 to 65536")
 	}
 	if raw, ok := embedField(top, "encoding_format"); ok &&
 		(json.Unmarshal(raw, &encoding) != nil || encoding != "float" && encoding != "base64") {

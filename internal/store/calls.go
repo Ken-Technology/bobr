@@ -185,6 +185,8 @@ func (s *PG) ListCalls(ctx context.Context, project string, f core.CallFilter) (
 	for _, eq := range []struct{ col, v string }{
 		{"operation", f.Operation}, {"grp", f.Group}, {"model", f.Model}, {"vendor", f.Vendor},
 		{"status", f.Status}, {"tenant", f.Tenant}, {"call_id", f.CallID},
+		{"run", f.Run}, {"source", f.Source}, {"experiment", f.Experiment}, {"lane", f.Lane},
+		{"job_id", f.JobID}, {"trace_id", f.TraceID},
 	} {
 		if eq.v != "" {
 			cond(eq.col+" = $%d", eq.v)
@@ -192,6 +194,9 @@ func (s *PG) ListCalls(ctx context.Context, project string, f core.CallFilter) (
 	}
 	if f.Tier != nil {
 		cond("tier = $%d", *f.Tier)
+	}
+	if f.Tagged != nil {
+		where = append(where, taggedSQL(*f.Tagged))
 	}
 	if !f.Since.IsZero() {
 		cond("started_at >= $%d", f.Since)
@@ -224,6 +229,14 @@ func (s *PG) ListCalls(ctx context.Context, project string, f core.CallFilter) (
 		next = base64.RawURLEncoding.EncodeToString([]byte(last.StartedAt.Format(time.RFC3339Nano) + "|" + last.ID))
 	}
 	return out, next, nil
+}
+
+// taggedSQL is the condition of a Tagged filter: rows with a run tag, or rows without one.
+func taggedSQL(tagged bool) string {
+	if tagged {
+		return "run <> ''"
+	}
+	return "run = ''"
 }
 
 // decodeCursor reads a cursor ListCalls returned: base64url of "<started_at RFC 3339 with nanoseconds>|<id>".
