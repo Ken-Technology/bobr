@@ -223,6 +223,9 @@ export const TEMPLATES: Record<ObjectKind, unknown> = {
   // prompts: the prompt and prompt_labels kinds.
   prompt: { type: 'text', text: '' },
   prompt_labels: { labels: {} },
+
+  // observability: the alert kind.
+  alert: { measure: '', window: '5m', condition: { op: '>', value: 0 } },
 };
 
 // headerProblem says why s cannot travel in a request header, or undefined when it can. The

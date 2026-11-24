@@ -86,6 +86,9 @@ type Parts struct {
 	// adapters: the vendor adapters' parts.
 
 	// observability: the spans' and the analytics feed's parts.
+	Spans   core.SpanExporter    // span export; nil reads as simple.Spans
+	Ingest  core.SpanIngester    // OTLP ingest; nil reads as simple.Ingest
+	Metrics []core.MetricsSource // what GET /metrics reads
 
 	// tenancy: the tenants' parts.
 	TenantKeyBox core.SecretBox   // the box that seals tenant keys, of purpose secretbox.PurposeTenantKeys
@@ -173,14 +176,14 @@ func (a *API) notBuilt(w http.ResponseWriter, r *http.Request) {
 	writeError(w, f, http.StatusNotFound, "not_found", r.Pattern+" is not built yet")
 }
 
-// isAPIPath reports whether path belongs to the API: /healthz, /mcp, or under /admin/, /auth/, /v1/, /v2/
-// or /api/ (the Langfuse-shaped routes). The bare roots count too, so they keep the JSON 404 an API client
-// expects.
+// isAPIPath reports whether path belongs to the API: /healthz, /mcp, /metrics, or under /admin/, /auth/, /otlp/,
+// /v1/, /v2/ or /api/ (the Langfuse-shaped routes). The bare roots count too, so they keep the JSON 404 an API
+// client expects.
 func isAPIPath(path string) bool {
-	if path == "/healthz" || path == "/mcp" {
+	if path == "/healthz" || path == "/mcp" || path == "/metrics" {
 		return true
 	}
-	for _, root := range []string{"/admin", "/auth", "/v1", "/v2", "/api"} {
+	for _, root := range []string{"/admin", "/auth", "/otlp", "/v1", "/v2", "/api"} {
 		if path == root || strings.HasPrefix(path, root+"/") {
 			return true
 		}

@@ -27,7 +27,7 @@ func init() {
 			{Name: "status", Kind: ArgString, Help: "only rows with this status: ok, error or refused"},
 			{Name: "tenant", Kind: ArgString, Help: "only calls for this tenant"},
 			{Name: "run", Kind: ArgString, Help: "only calls of this eval run or climb (X-Bobr-Run)"},
-			{Name: "source", Kind: ArgString, Help: "only rows from this source: gateway, ingest, import, playground or eval"},
+			{Name: "source", Kind: ArgString, Help: "only rows from this source: gateway, ingest, import, playground, eval or otel"},
 			{Name: "experiment", Kind: ArgString, Help: "only calls drawn for this A/B experiment"},
 			{Name: "lane", Kind: ArgString, Help: "only rows of this lane: sync, flex or batch"},
 			{Name: "job", Kind: ArgString, Help: "only rows of this batch job"},

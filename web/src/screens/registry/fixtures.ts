@@ -94,6 +94,9 @@ const EDITS: Record<ObjectKind, [string, string, unknown, string, unknown]> = {
   // prompts: the prompt and prompt_labels kinds.
   prompt: ['description', 'text', 'Hello {{name}}.', 'tags', ['draft']],
   prompt_labels: ['labels.staging', 'labels.production', 1, 'labels.production', 2],
+
+  // observability: the alert kind.
+  alert: ['severity', 'window', '10m', 'condition.value', 0.5],
 };
 
 interface Stored { kind: ObjectKind; name: string; version: number; spec: unknown; updated_at: string; updated_by: string }

@@ -85,8 +85,8 @@ var contractCases = []contractCase{
 	{name: "VendorSpec",
 		value: VendorSpec{Adapter: "openai", BaseURL: "https://example.com/v1", KeyRef: "k", KeyHeader: "api-key", Headers: map[string]string{"h": "v"}, MaxTokensField: "max_completion_tokens", Catalog: &vcat,
 			Auth: AuthSigV4, Region: "us-east-1", Service: "bedrock", Platform: "vertex", Project: "p1", Query: map[string]string{"api-version": "1"},
-			Dialect: &dialect, Mapping: map[OperationType]Mapping{TypeChat: mapping}, Samples: []Sample{sample}, Privacy: &vpriv},
-		keys:   "adapter base_url key_ref key_header headers max_tokens_field catalog auth region service platform project query dialect mapping samples privacy",
+			Dialect: &dialect, Mapping: map[OperationType]Mapping{TypeChat: mapping}, Samples: []Sample{sample}, Privacy: &vpriv, OTelProvider: "aws.bedrock"},
+		keys:   "adapter base_url key_ref key_header headers max_tokens_field catalog auth region service platform project query dialect mapping samples privacy otel_provider",
 		always: "adapter base_url"},
 	{name: "Price", value: price,
 		keys:   "input cache_read cache_write cache_write_long reasoning output audio_input image_input audio_output image_output per_unit unit_kind unit_name unit_rules source_url as_of source",
@@ -120,8 +120,9 @@ var contractCases = []contractCase{
 	{name: "SettingsSpec",
 		value: SettingsSpec{Defaults: sett, ChangeWebhookURL: "https://example.com/hook", WebhookSecretRef: "hook.key",
 			CaptureDays: 7, Members: map[string]Role4Key{"@example.com": RoleRead}, AB: &ABSettings{ReportEverySeconds: 60}, Catalog: catSettings,
-			Prompts: &PromptSettings{ProtectedLabels: []string{"production"}, Locked: []string{"billing/"}}, VerdictDays: 60},
-		keys:   "defaults change_webhook_url webhook_secret_ref capture_days members ab catalog prompts verdict_days",
+			Prompts: &PromptSettings{ProtectedLabels: []string{"production"}, Locked: []string{"billing/"}}, VerdictDays: 60,
+			Observability: &ObservabilitySettings{TraceURL: "https://traces.example.com/trace/{trace_id}"}},
+		keys:   "defaults change_webhook_url webhook_secret_ref capture_days members ab catalog prompts verdict_days observability",
 		always: ""},
 	{name: "CacheHint", value: CacheHint{TTLSeconds: 300}, keys: "ttl_seconds", always: ""},
 	{name: "ContentPart", value: part,
@@ -575,6 +576,9 @@ func TestSpecsHaveNoEmptyBlocks(t *testing.T) {
 
 		// prompts: prompt, prompt_labels
 		KindPrompt: PromptSpec{}, KindPromptLabels: PromptLabelsSpec{},
+
+		// observability: alert
+		KindAlert: AlertSpec{},
 	}
 	small := map[Kind]string{
 		KindVendor:    `{"adapter":"openai","base_url":"https://api.example.com/v1"}`,
@@ -593,6 +597,9 @@ func TestSpecsHaveNoEmptyBlocks(t *testing.T) {
 		// prompts: prompt, prompt_labels
 		KindPrompt:       `{"type":"text","text":"Hi {{name}}"}`,
 		KindPromptLabels: `{"labels":{"production":1}}`,
+
+		// observability: alert
+		KindAlert: `{"measure":"calls","window":"5m","condition":{"op":">","value":0}}`,
 	}
 	for _, kind := range AllKinds {
 		z, ok := zero[kind]

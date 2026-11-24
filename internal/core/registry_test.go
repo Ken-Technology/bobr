@@ -252,6 +252,10 @@ func TestDecodeSpecTypes(t *testing.T) {
 		// prompts: prompt, prompt_labels
 		KindPrompt:       {`{"type":"text","text":"Hi {{name}}"}`, &PromptSpec{Type: "text", Text: "Hi {{name}}"}},
 		KindPromptLabels: {`{"labels":{"production":1}}`, &PromptLabelsSpec{Labels: map[string]int64{"production": 1}}},
+
+		// observability: alert
+		KindAlert: {`{"measure":"calls","window":"1h","condition":{"op":"<","value":1}}`,
+			&AlertSpec{Measure: "calls", Window: "1h", Condition: Condition{Op: "<", Value: 1}}},
 	}
 	for _, kind := range AllKinds {
 		tc, ok := cases[kind]

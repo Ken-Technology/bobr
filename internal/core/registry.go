@@ -72,6 +72,7 @@ var AllKinds = []Kind{
 	// budgets: budget
 
 	// observability: alert
+	KindAlert,
 
 	// catalog: catalog_source
 	KindCatalogSource,
@@ -199,6 +200,9 @@ type VendorSpec struct {
 
 	// tenancy: what the vendor offers about where data goes, with evidence; nil claims nothing.
 	Privacy *VendorPrivacy `json:"privacy,omitempty"`
+
+	// OTelProvider is the gen_ai.provider.name of this vendor's spans; "" means the adapter's name.
+	OTelProvider string `json:"otel_provider,omitempty"`
 }
 
 // Price is what a model costs.
@@ -451,6 +455,8 @@ type SettingsSpec struct {
 	Catalog CatalogSettings `json:"catalog,omitzero"`
 	// Prompts are the prompt rules: the protected labels and the locked prompts. Only admin changes them.
 	Prompts *PromptSettings `json:"prompts,omitempty"`
+	// Observability holds the exporters, channels, ingest settings, trace link and health channel.
+	Observability *ObservabilitySettings `json:"observability,omitempty"`
 
 	// adapters: how long verdict rows are kept.
 	VerdictDays int `json:"verdict_days,omitempty"` // 0 means 30
@@ -492,7 +498,7 @@ func ValidName(s string) bool {
 
 // DecodeSpec unmarshals an object's spec into the struct for its kind and validates it.
 // It returns one of *VendorSpec, *ModelSpec, *GroupSpec, *OperationSpec, *OverrideSpec, *SettingsSpec, *FamilySpec,
-// *CatalogSourceSpec.
+// *CatalogSourceSpec, *AlertSpec.
 // Unknown JSON fields are an error.
 func DecodeSpec(kind Kind, spec json.RawMessage) (any, error) {
 	var v interface{ validate(*problems) }
@@ -533,6 +539,8 @@ func DecodeSpec(kind Kind, spec json.RawMessage) (any, error) {
 	// budgets: budget
 
 	// observability: alert
+	case KindAlert:
+		v = new(AlertSpec)
 
 	default:
 		return nil, fmt.Errorf("unknown kind %q", kind)
@@ -632,6 +640,11 @@ func (s *VendorSpec) validate(p *problems) {
 		if err := info.Check(*s); err != nil {
 			*p = append(*p, err.Error())
 		}
+	}
+
+	// observability: the span provider name.
+	if s.OTelProvider != "" && !validOTelProvider(s.OTelProvider) {
+		p.add("otel_provider", "must be a lowercase name of a-z, 0-9, '.' and '_', like openai or aws.bedrock, got %q", s.OTelProvider)
 	}
 }
 
@@ -967,6 +980,9 @@ func (s *SettingsSpec) validate(p *problems) {
 			s.Prompts = nil // no empty block is stored
 		}
 	}
+	if s.Observability != nil {
+		s.Observability.validate(p)
+	}
 
 	// adapters: verdict retention.
 	if s.VerdictDays < 0 || s.VerdictDays > 3650 {
@@ -1165,6 +1181,7 @@ var changeRoleKinds = map[Kind]bool{
 	// evals: rubric, judge, suite
 
 	// observability: alert
+	KindAlert: true,
 }
 
 // NeedsAdmin reports whether a registry write needs the admin role, whatever
