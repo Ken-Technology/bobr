@@ -5,9 +5,11 @@
 // "Keep me signed in on this device". The API client reads it for every request.
 const NAME = 'bobr-key';
 
-function read(s: Storage): string | null {
+// A browser that blocks storage throws on reading the sessionStorage and localStorage globals
+// themselves, so each is read inside a try.
+function read(s: () => Storage): string | null {
   try {
-    return s.getItem(NAME);
+    return s().getItem(NAME);
   } catch {
     return null;
   }
@@ -15,7 +17,7 @@ function read(s: Storage): string | null {
 
 // storedKey returns the key the app signs in with, or null.
 export function storedKey(): string | null {
-  return read(sessionStorage) ?? read(localStorage);
+  return read(() => sessionStorage) ?? read(() => localStorage);
 }
 
 // storeKey keeps key in one storage and removes it from the other.
@@ -30,9 +32,9 @@ export function storeKey(key: string, keep: boolean): void {
 
 // forgetKey removes the key from both storages.
 export function forgetKey(): void {
-  for (const s of [sessionStorage, localStorage]) {
+  for (const s of [() => sessionStorage, () => localStorage]) {
     try {
-      s.removeItem(NAME);
+      s().removeItem(NAME);
     } catch {
       // Nothing stored.
     }

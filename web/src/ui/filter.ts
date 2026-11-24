@@ -41,7 +41,7 @@ function unquote(v: string): string {
 
 // refusal is why value cannot be facet's value, or undefined when it can.
 function refusal(f: Facet, value: string): string | undefined {
-  if (value === '') return `${f.key} needs a value.`;
+  if (value === '') return `${f.label} needs a value.`;
   if (f.values?.length && !f.values.includes(value)) return `"${value}" is not a ${f.label}. Try: ${f.values.join(', ')}.`;
   return f.check?.(value);
 }
