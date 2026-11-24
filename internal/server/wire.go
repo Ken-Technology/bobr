@@ -157,6 +157,7 @@ func Wire(cfg config.Config, st core.Store, log *slog.Logger, version string) (a
 	p.Jobs = append(p.Jobs, abjob.Job())
 
 	// catalog: the model catalog.
+	p.Catalog = modelcat.New(modelcat.Options{Store: p.Store, Registry: p.Registry, Box: p.Box, Client: client, Clock: p.Clock, Log: log, Config: cfg})
 
 	// adapters: the vendor adapters beyond openai and anthropic.
 	p.MediaMaxBytes, p.SpeechMaxBytes, p.MediaFetchOff = cfg.MediaMaxBytes, cfg.SpeechMaxBytes, cfg.MediaFetchOff
@@ -177,7 +178,7 @@ func Wire(cfg config.Config, st core.Store, log *slog.Logger, version string) (a
 		return api.Parts{}, err
 	}
 	p.TenantKeyBox = tkBox
-	p.KeyVerifier = tenancy.Unverified{}
+	p.KeyVerifier = tenancy.HTTPVerifier{Client: outbound.NewClient(cfg.OutboundPrivate == "deny")}
 
 	// surfaces: the CLI, MCP and web app parts.
 
