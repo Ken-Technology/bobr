@@ -7,14 +7,11 @@ import (
 	"cmp"
 	"context"
 	"crypto/sha256"
-	"encoding/binary"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
-	"math"
-	"math/rand/v2"
 	"slices"
 	"strings"
 	"sync/atomic"
@@ -184,9 +181,9 @@ func ResolveFrom(snap *core.Snapshot, in core.ResolveInput) (*core.Resolved, err
 				return nil, core.Errorf(core.ErrNotFound, "operation %s has no variant %s", in.Operation, in.Variant)
 			}
 		case in.Fallback:
-			v = stableVariant(op.Variants)
+			v = StableVariant(op.Variants)
 		default:
-			v = pickVariant(in.Operation, op.Variants, in.UnitKey)
+			v = PickVariant(in.Operation, op.Variants, in.UnitKey)
 		}
 		res.Variant = v.Name
 		s = core.MergeSettings(s, v.Settings)
@@ -244,64 +241,6 @@ func ResolveFrom(snap *core.Snapshot, in core.ResolveInput) (*core.Resolved, err
 	}
 	res.ConfigHash = ConfigHash(res)
 	return res, nil
-}
-
-// pickVariant picks an operation's variant by weighted rendezvous hashing: each variant of weight above 0
-// scores -ln(u)/weight, where u in [0, 1) comes from SHA-256 of the operation (the experiment id), the
-// variant's name and the unit key, or is random per call when there is no unit key; the lowest score wins.
-// A unit keeps its variant while the weights stay, and a weight change moves units only into or out of the
-// variant whose weight changed. No variants means core.DefaultVariant with no settings.
-func pickVariant(operation string, vs []core.Variant, unit string) core.Variant {
-	if len(vs) == 0 {
-		return core.Variant{Name: core.DefaultVariant}
-	}
-	best, bestScore := vs[0], math.Inf(1)
-	for _, v := range vs {
-		if v.Weight <= 0 {
-			continue
-		}
-		u := rand.Float64() // no unit key: a new pick per call
-		if unit != "" {
-			sum := sha256.Sum256([]byte(operation + "\x00" + v.Name + "\x00" + unit))
-			u = float64(binary.BigEndian.Uint64(sum[:8])>>11) / (1 << 53)
-		}
-		if score := -math.Log(u) / float64(v.Weight); score < bestScore {
-			best, bestScore = v, score
-		}
-	}
-	return best
-}
-
-// namedVariant is the variant called name, whatever its weight. With no variants, only
-// core.DefaultVariant exists, with no settings.
-func namedVariant(vs []core.Variant, name string) (core.Variant, bool) {
-	if len(vs) == 0 {
-		return core.Variant{Name: core.DefaultVariant}, name == core.DefaultVariant
-	}
-	i := slices.IndexFunc(vs, func(v core.Variant) bool { return v.Name == name })
-	if i < 0 {
-		return core.Variant{}, false
-	}
-	return vs[i], true
-}
-
-// stableVariant is the variant an SDK runs while the gateway is down: the variant named
-// core.DefaultVariant when its weight is above 0, else the first variant with the highest weight.
-// No variants means core.DefaultVariant with no settings.
-func stableVariant(vs []core.Variant) core.Variant {
-	if len(vs) == 0 {
-		return core.Variant{Name: core.DefaultVariant}
-	}
-	best := vs[0]
-	for _, v := range vs {
-		if v.Name == core.DefaultVariant && v.Weight > 0 {
-			return v
-		}
-		if v.Weight > best.Weight {
-			best = v
-		}
-	}
-	return best
 }
 
 // overrideRank orders overrides from the widest to the narrowest: who*2 + target, where who is 1 for a

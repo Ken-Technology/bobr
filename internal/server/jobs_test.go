@@ -448,6 +448,9 @@ func TestRoundSkippedWhenTheLockPanicsOrFails(t *testing.T) {
 	start(t, testdb.Store(t), log, func(p *api.Parts) {
 		inner := p.Store
 		p.Store = lockStore{Store: inner, tryLock: func(ctx context.Context, name string) (func(), bool, error) {
+			if name != "job:sweep" {
+				return inner.TryLock(ctx, name) // another job's lock, such as a workstream's job
+			}
 			switch calls.Add(1) {
 			case 1:
 				panic("the lock broke")

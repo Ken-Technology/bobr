@@ -1860,6 +1860,617 @@ paths:
         "403":
           $ref: "#/components/responses/Forbidden"
 
+  # ---- A/B experiments ----
+
+  /admin/v1/experiments:
+    get:
+      operationId: listExperiments
+      tags: [admin]
+      summary: List the experiments, with each one's current phase and newest report
+      description: |
+        Every experiment object, by name, with its current phase and the
+        verdict and primary metric of its newest stored report.
+      x-bobr-role: read
+      parameters:
+        - name: operation
+          in: query
+          description: Only experiments on this operation.
+          schema:
+            type: string
+        - name: state
+          in: query
+          description: Only experiments in this state.
+          schema:
+            $ref: "#/components/schemas/ExperimentState"
+      responses:
+        "200":
+          description: The experiments.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ExperimentList"
+        "400":
+          $ref: "#/components/responses/Invalid"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "503":
+          description: The database is down, or a report query ran past its timeout. Code `unavailable`.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+
+  /admin/v1/experiments/{name}:
+    parameters:
+      - $ref: "#/components/parameters/ObjectName"
+    get:
+      operationId: getExperiment
+      tags: [admin]
+      summary: Get one experiment with its phases and events
+      x-bobr-role: read
+      responses:
+        "200":
+          description: The experiment.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ExperimentDetail"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /admin/v1/experiments/{name}/start:
+    parameters:
+      - $ref: "#/components/parameters/ObjectName"
+    post:
+      operationId: startExperiment
+      tags: [admin]
+      summary: Start a draft experiment
+      description: |
+        Sets the experiment's state to `running` and, with `weights`, the
+        operation's variant weights, in one audited write. With
+        `dry_run=true`, nothing is written.
+      x-bobr-role: change
+      parameters:
+        - $ref: "#/components/parameters/Reason"
+        - $ref: "#/components/parameters/OnBehalfOf"
+        - $ref: "#/components/parameters/DryRun"
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/WeightsRequest"
+      responses:
+        "200":
+          description: The written objects and their changes.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ABWriteResult"
+        "400":
+          $ref: "#/components/responses/Invalid"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+
+  /admin/v1/experiments/{name}/ramp:
+    parameters:
+      - $ref: "#/components/parameters/ObjectName"
+    post:
+      operationId: rampExperiment
+      tags: [admin]
+      summary: Change a running experiment's weights
+      description: |
+        Sets the operation's variant weights, which starts a new phase. It
+        needs `weights`: a body without them answers 400. With
+        `dry_run=true`, nothing is written.
+      x-bobr-role: change
+      parameters:
+        - $ref: "#/components/parameters/Reason"
+        - $ref: "#/components/parameters/OnBehalfOf"
+        - $ref: "#/components/parameters/DryRun"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/WeightsRequest"
+      responses:
+        "200":
+          description: The written objects and their changes.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ABWriteResult"
+        "400":
+          $ref: "#/components/responses/Invalid"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+
+  /admin/v1/experiments/{name}/stop:
+    parameters:
+      - $ref: "#/components/parameters/ObjectName"
+    post:
+      operationId: stopExperiment
+      tags: [admin]
+      summary: Stop a running experiment
+      description: |
+        Sets the experiment's state to `stopped`. With `dry_run=true`,
+        nothing is written.
+      x-bobr-role: change
+      parameters:
+        - $ref: "#/components/parameters/Reason"
+        - $ref: "#/components/parameters/OnBehalfOf"
+        - $ref: "#/components/parameters/DryRun"
+      responses:
+        "200":
+          description: The written objects and their changes.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ABWriteResult"
+        "400":
+          $ref: "#/components/responses/Invalid"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+
+  /admin/v1/experiments/{name}/conclude:
+    parameters:
+      - $ref: "#/components/parameters/ObjectName"
+    post:
+      operationId: concludeExperiment
+      tags: [admin]
+      summary: Conclude an experiment and ship one variant
+      description: |
+        Sets the experiment's state to `concluded` and ships the variant
+        `ship`. With `dry_run=true`, nothing is written.
+      x-bobr-role: change
+      parameters:
+        - $ref: "#/components/parameters/Reason"
+        - $ref: "#/components/parameters/OnBehalfOf"
+        - $ref: "#/components/parameters/DryRun"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ConcludeRequest"
+      responses:
+        "200":
+          description: The written objects and their changes.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ABWriteResult"
+        "400":
+          $ref: "#/components/responses/Invalid"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+
+  /admin/v1/experiments/{name}/report:
+    parameters:
+      - $ref: "#/components/parameters/ObjectName"
+    get:
+      operationId: getExperimentReport
+      tags: [admin]
+      summary: The report of one phase of an experiment
+      x-bobr-role: read
+      parameters:
+        - name: phase
+          in: query
+          description: The phase; the current one when left out.
+          schema:
+            type: integer
+            minimum: 1
+        - name: fresh
+          in: query
+          description: Compute the report now instead of reading the newest stored one.
+          schema:
+            type: boolean
+            default: false
+      responses:
+        "200":
+          description: The report.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Report"
+        "400":
+          $ref: "#/components/responses/Invalid"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "503":
+          description: The database is down, or a report query ran past its timeout. Code `unavailable`.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+
+  /admin/v1/experiments/{name}/history:
+    parameters:
+      - $ref: "#/components/parameters/ObjectName"
+    get:
+      operationId: getExperimentHistory
+      tags: [admin]
+      summary: One metric's hourly values over a phase
+      x-bobr-role: read
+      parameters:
+        - name: phase
+          in: query
+          description: The phase; the current one when left out.
+          schema:
+            type: integer
+            minimum: 1
+        - name: metric
+          in: query
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: The hourly points, oldest first.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ReportHistory"
+        "400":
+          $ref: "#/components/responses/Invalid"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /admin/v1/experiments/{name}/replay:
+    parameters:
+      - $ref: "#/components/parameters/ObjectName"
+    post:
+      operationId: replayExperiment
+      tags: [admin]
+      summary: Replay a phase's arms on an eval suite
+      description: |
+        Starts an eval run of the phase's arms on a sample of the suite's
+        dataset, under the project's replay spend cap. A replay writes no
+        registry object: this takes no `X-Bobr-Reason` and has no dry run.
+      x-bobr-role: change
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ReplayRequest"
+      responses:
+        "200":
+          description: The run that replays the phase.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ReplayResponse"
+        "400":
+          $ref: "#/components/responses/Invalid"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+
+  /admin/v1/operations/{name}/plan:
+    parameters:
+      - $ref: "#/components/parameters/ObjectName"
+    get:
+      operationId: planExperiment
+      tags: [admin]
+      summary: How many units and days a test on this operation needs
+      x-bobr-role: read
+      parameters:
+        - name: metric
+          in: query
+          schema:
+            type: string
+        - name: mde
+          in: query
+          description: The smallest relative change worth finding.
+          schema:
+            type: number
+            exclusiveMinimum: 0
+            exclusiveMaximum: 1
+        - name: alpha
+          in: query
+          schema:
+            type: number
+            exclusiveMinimum: 0
+            maximum: 0.2
+        - name: power
+          in: query
+          schema:
+            type: number
+            exclusiveMinimum: 0
+            exclusiveMaximum: 1
+        - name: share
+          in: query
+          description: The share of the operation's traffic the test gets, both arms together.
+          schema:
+            type: number
+            exclusiveMinimum: 0
+            maximum: 1
+            default: 1
+        - name: since
+          in: query
+          description: Read the baseline from calls at or after this time.
+          schema:
+            type: string
+            format: date-time
+        - name: variant
+          in: query
+          description: Read the baseline from this variant's calls; every variant when left out.
+          schema:
+            type: string
+        - name: unit
+          in: query
+          schema:
+            $ref: "#/components/schemas/UnitKind"
+      responses:
+        "200":
+          description: The plan.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Plan"
+        "400":
+          $ref: "#/components/responses/Invalid"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /admin/v1/operations/{name}/variants:
+    parameters:
+      - $ref: "#/components/parameters/ObjectName"
+    post:
+      operationId: addVariant
+      tags: [admin]
+      summary: Add a variant to an operation
+      description: |
+        Writes the operation with one more variant. With `dry_run=true`,
+        nothing is written.
+      x-bobr-role: change
+      parameters:
+        - $ref: "#/components/parameters/Reason"
+        - $ref: "#/components/parameters/OnBehalfOf"
+        - $ref: "#/components/parameters/DryRun"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/Variant"
+      responses:
+        "200":
+          description: The written objects and their changes.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ABWriteResult"
+        "400":
+          $ref: "#/components/responses/Invalid"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+
+  /admin/v1/operations/{name}/variants/{variant}:
+    parameters:
+      - $ref: "#/components/parameters/ObjectName"
+      - name: variant
+        in: path
+        required: true
+        description: The variant's name.
+        schema:
+          type: string
+    patch:
+      operationId: setVariant
+      tags: [admin]
+      summary: Change a variant's weight or settings
+      description: |
+        A field that is set replaces that field of the variant. With
+        `dry_run=true`, nothing is written.
+      x-bobr-role: change
+      parameters:
+        - $ref: "#/components/parameters/Reason"
+        - $ref: "#/components/parameters/OnBehalfOf"
+        - $ref: "#/components/parameters/DryRun"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/VariantPatch"
+      responses:
+        "200":
+          description: The written objects and their changes.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ABWriteResult"
+        "400":
+          $ref: "#/components/responses/Invalid"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+    delete:
+      operationId: removeVariant
+      tags: [admin]
+      summary: Remove a variant from an operation
+      description: |
+        Writes the operation without the variant. With `dry_run=true`,
+        nothing is written.
+      x-bobr-role: change
+      parameters:
+        - $ref: "#/components/parameters/Reason"
+        - $ref: "#/components/parameters/OnBehalfOf"
+        - $ref: "#/components/parameters/DryRun"
+      responses:
+        "200":
+          description: The written objects and their changes.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ABWriteResult"
+        "400":
+          $ref: "#/components/responses/Invalid"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+
+  /v1/outcomes:
+    post:
+      operationId: postOutcomes
+      tags: [admin]
+      summary: Report business outcomes per unit
+      description: |
+        Stores each outcome in the key's project. An outcome whose
+        `external_id` already exists in the project is skipped and counted
+        as a duplicate. Outcomes hold names, numbers and opaque ids, never
+        text. Outcomes are not a config change: this takes no
+        `X-Bobr-Reason` and has no dry run.
+      x-bobr-role: call
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PostOutcomesRequest"
+      responses:
+        "200":
+          description: How many outcomes were stored and skipped.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PostOutcomesResponse"
+        "400":
+          $ref: "#/components/responses/Invalid"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "503":
+          description: The database is down. Code `unavailable`.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+
+  /admin/v1/outcomes:
+    get:
+      operationId: listOutcomes
+      tags: [admin]
+      summary: List outcomes, one page at a time
+      x-bobr-role: read
+      parameters:
+        - name: name
+          in: query
+          schema:
+            type: string
+        - name: unit
+          in: query
+          schema:
+            type: string
+        - name: tenant
+          in: query
+          schema:
+            type: string
+        - name: entity
+          in: query
+          schema:
+            type: string
+        - name: since
+          in: query
+          description: Only outcomes that happened at or after this time.
+          schema:
+            type: string
+            format: date-time
+        - name: limit
+          in: query
+          description: Page size. Default 100, max 500.
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 500
+            default: 100
+        - name: cursor
+          in: query
+          description: The `next_cursor` of the previous page.
+          schema:
+            type: string
+      responses:
+        "200":
+          description: One page of outcomes.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OutcomeList"
+        "400":
+          $ref: "#/components/responses/Invalid"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+
   /mcp:
     post:
       operationId: mcp
@@ -3335,6 +3946,7 @@ components:
         - group
         - operation
         - override
+        - experiment
         - settings
         - key
         - secret
@@ -3349,6 +3961,7 @@ components:
         - group
         - operation
         - override
+        - experiment
         - settings
         - family
         - catalog_source
@@ -4048,6 +4661,8 @@ components:
               - read
               - change
               - admin
+        ab:
+          $ref: "#/components/schemas/ABSettings"
         catalog:
           $ref: "#/components/schemas/CatalogSettings"
         verdict_days:
@@ -4204,6 +4819,828 @@ components:
         expires_at:
           type: string
           format: date-time
+
+    # ---- A/B experiments (internal/core/ab.go) ----
+
+    ExperimentState:
+      type: string
+      description: Where an experiment is in its life. Only the A/B routes and auto-stop change it.
+      enum:
+        - draft
+        - running
+        - stopped
+        - concluded
+    UnitKind:
+      type: string
+      description: |
+        Which call field an experiment randomizes on: `unit` (X-Bobr-Unit),
+        `tenant` (X-Bobr-Tenant), `entity` (X-Bobr-Entity), or `call`, each
+        call on its own.
+      enum:
+        - unit
+        - tenant
+        - entity
+        - call
+    MetricRef:
+      type: object
+      additionalProperties: false
+      required: [metric]
+      properties:
+        metric:
+          type: string
+          description: |
+            A call metric, or `outcome:`, `outcome_value:` or `score:` and a
+            name.
+        better:
+          type: string
+          description: The direction that is better; absent means the metric's own.
+          enum:
+            - lower
+            - higher
+    Guardrail:
+      type: object
+      description: |
+        A limit on how much worse a treatment arm may be on one metric.
+        `max_worse` is absolute, or a share of the control's value when
+        `relative` is set (0.25 is 25% worse).
+      additionalProperties: false
+      required: [metric, max_worse]
+      properties:
+        metric:
+          type: string
+        max_worse:
+          type: number
+          exclusiveMinimum: 0
+        relative:
+          type: boolean
+    ExperimentSpec:
+      type: object
+      description: |
+        An A/B test on one operation. A field left out takes its default when
+        read; the store keeps the spec as written. A draft or running
+        experiment must name an operation that exists and a control variant
+        it has.
+      additionalProperties: false
+      required: [operation, primary]
+      properties:
+        operation:
+          type: string
+        control:
+          type: string
+          description: The control variant. Absent means `default`.
+        unit:
+          $ref: "#/components/schemas/UnitKind"
+        primary:
+          $ref: "#/components/schemas/MetricRef"
+        guardrails:
+          type: array
+          items:
+            $ref: "#/components/schemas/Guardrail"
+        metrics:
+          type: array
+          description: Metrics to watch. Every call metric is always shown.
+          items:
+            type: string
+        outcome_window_seconds:
+          type: integer
+          minimum: 0
+          maximum: 31536000
+          description: How long after a unit's first call its outcomes count. 0 means 604800; else from 60 to 31536000 (365 days).
+        mde:
+          type: number
+          minimum: 0
+          exclusiveMaximum: 1
+          description: The smallest relative change worth finding. 0 means not set.
+        planned_units:
+          type: integer
+          minimum: 0
+          description: Units per arm. 0 means not set.
+        alpha:
+          type: number
+          minimum: 0
+          maximum: 0.2
+          description: 0 means 0.05.
+        mode:
+          type: string
+          description: |
+            `sequential` intervals are valid at every look; `fixed` intervals
+            are valid once, at the planned size. Absent means `sequential`.
+          enum:
+            - sequential
+            - fixed
+        auto_stop:
+          type: boolean
+          description: Lower a treatment arm that breaks a guardrail to weight 0. Absent means true.
+        state:
+          $ref: "#/components/schemas/ExperimentState"
+        started_at:
+          type: string
+          format: date-time
+          description: Set exactly when the state is not `draft`.
+        ended_at:
+          type: string
+          format: date-time
+          description: Set exactly when the state is `stopped` or `concluded`.
+        end_reason:
+          type: string
+          maxLength: 256
+          description: '"stopped by <who>", "guardrail <metric>" or "concluded".'
+        shipped:
+          type: string
+          description: The variant a conclude shipped. Set only when the state is `concluded`.
+    ABSettings:
+      type: object
+      description: A project's A/B settings.
+      additionalProperties: false
+      properties:
+        report_every_seconds:
+          type: integer
+          minimum: 0
+          maximum: 86400
+          description: How often the report job reports the project. 0 means 300; else from 10 to 86400 (a day).
+        max_running:
+          type: integer
+          minimum: 0
+          description: How many experiments may run at once. 0 means 50.
+        notify:
+          type: array
+          description: The channels alerts go to.
+          items:
+            type: string
+        replay_cap_usd:
+          type: number
+          minimum: 0
+          description: The spend cap of one replay's eval run. 0 means 2.
+    Outcome:
+      type: object
+      description: One business result for a unit, reported by an app. It holds no text.
+      required: [id, name, value, at, received_at]
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+        unit:
+          type: string
+        tenant:
+          type: string
+        entity:
+          type: string
+        call_id:
+          type: string
+        value:
+          type: number
+        at:
+          type: string
+          format: date-time
+          description: When it happened.
+        external_id:
+          type: string
+        received_at:
+          type: string
+          format: date-time
+    Phase:
+      type: object
+      description: A stretch of an experiment with one set of weights and arm settings.
+      required: [number, start, change_id, weights, arms, variants]
+      properties:
+        number:
+          type: integer
+          minimum: 1
+        start:
+          type: string
+          format: date-time
+        end:
+          type: string
+          format: date-time
+          description: Absent while the phase runs.
+        change_id:
+          type: integer
+          format: int64
+          description: The change that started the phase.
+        weights:
+          type: object
+          description: The weight of every variant of the operation.
+          additionalProperties:
+            type: integer
+        arms:
+          type: array
+          description: The variants with weight above 0, by name.
+          items:
+            type: string
+        variants:
+          type: array
+          description: The operation's variants as they were.
+          items:
+            $ref: "#/components/schemas/Variant"
+    PhaseEvent:
+      type: object
+      description: Something that happened during an experiment, such as a model change or a new phase.
+      required: [at, type, phase]
+      properties:
+        at:
+          type: string
+          format: date-time
+        type:
+          type: string
+          enum:
+            - phase
+            - model
+            - family
+            - label
+            - drain
+            - stop
+            - conclude
+            - not_in_force
+        phase:
+          type: integer
+        change_id:
+          type: integer
+          format: int64
+        kind:
+          $ref: "#/components/schemas/Kind"
+        name:
+          type: string
+        detail:
+          type: string
+          description: Names and numbers only.
+    SplitCheck:
+      type: object
+      description: The sample ratio check of one phase.
+      required: [status, units, expected, crossovers, leak_units, no_unit_calls]
+      properties:
+        status:
+          type: string
+          enum:
+            - too_few
+            - leak
+            - mismatch
+            - ok
+        evidence:
+          type: number
+          description: The Bayes factor; absent under 100 units.
+        units:
+          type: object
+          description: Units by the arm of each unit's first call.
+          additionalProperties:
+            type: integer
+            format: int64
+        expected:
+          type: object
+          description: Each arm's share of the weights.
+          additionalProperties:
+            type: number
+        crossovers:
+          type: integer
+          format: int64
+          description: Units seen in two arms.
+        leak_units:
+          type: integer
+          format: int64
+          description: Units in an arm of weight 0.
+        no_unit_calls:
+          type: integer
+          format: int64
+    ArmSummary:
+      type: object
+      description: One arm's counts in a phase.
+      required: [variant, weight, units, calls, spend_usd, crossovers, no_unit_calls]
+      properties:
+        variant:
+          type: string
+        weight:
+          type: integer
+        control:
+          type: boolean
+        units:
+          type: integer
+          format: int64
+        calls:
+          type: integer
+          format: int64
+        spend_usd:
+          type: number
+        crossovers:
+          type: integer
+          format: int64
+        no_unit_calls:
+          type: integer
+          format: int64
+        models:
+          type: object
+          description: Calls per model.
+          additionalProperties:
+            type: integer
+            format: int64
+        extra_cost_per_day_usd:
+          type: number
+          description: Treatments only.
+    ArmValue:
+      type: object
+      description: One arm's value of a metric. A value or bound that cannot be computed is absent, never 0.
+      required: [variant, n]
+      properties:
+        variant:
+          type: string
+        value:
+          type: number
+        n:
+          type: integer
+          format: int64
+          description: Units counted.
+        low:
+          type: number
+        high:
+          type: number
+    Comparison:
+      type: object
+      description: One treatment arm against the control on one metric. A value or bound that cannot be computed is absent.
+      required: [variant, verdict, alpha]
+      properties:
+        variant:
+          type: string
+        change:
+          type: number
+          description: The treatment's value minus the control's.
+        low:
+          type: number
+        high:
+          type: number
+        relative:
+          type: number
+          description: The treatment's value over the control's, minus 1.
+        relative_low:
+          type: number
+        relative_high:
+          type: number
+        verdict:
+          type: string
+          enum:
+            - better
+            - worse
+            - equivalent
+            - undecided
+        alpha:
+          type: number
+          description: After the Bonferroni split.
+        units_needed:
+          type: integer
+          format: int64
+        units_needed_over_10x:
+          type: boolean
+    MetricResult:
+      type: object
+      description: One metric across the arms of a phase.
+      required: [metric, better, role, arms]
+      properties:
+        metric:
+          type: string
+        better:
+          type: string
+          enum:
+            - lower
+            - higher
+            - none
+        role:
+          type: string
+          enum:
+            - decides
+            - advisory
+            - descriptive
+        arms:
+          type: array
+          items:
+            $ref: "#/components/schemas/ArmValue"
+        comparisons:
+          type: array
+          items:
+            $ref: "#/components/schemas/Comparison"
+        note:
+          type: string
+    GuardrailResult:
+      type: object
+      description: One guardrail on one treatment arm.
+      required: [metric, max_worse, variant, broken]
+      properties:
+        metric:
+          type: string
+        max_worse:
+          type: number
+        relative:
+          type: boolean
+        variant:
+          type: string
+        change:
+          type: number
+        low:
+          type: number
+        high:
+          type: number
+        bound:
+          type: number
+          description: The one-sided bound in the bad direction.
+        broken:
+          type: boolean
+    Verdict:
+      type: object
+      description: The experiment's answer for a phase.
+      required: [status, decided]
+      properties:
+        status:
+          type: string
+          enum:
+            - untrustworthy
+            - guardrail
+            - better
+            - worse
+            - equivalent
+            - undecided
+            - no_control
+        winner:
+          type: string
+        decided:
+          type: boolean
+        arms:
+          type: object
+          description: Each treatment's verdict on the primary metric.
+          additionalProperties:
+            type: string
+    AlertDelivery:
+      type: object
+      description: One channel's delivery of an alert.
+      required: [channel, sent]
+      properties:
+        channel:
+          type: string
+        sent:
+          type: boolean
+        error:
+          type: string
+    ReportAlert:
+      type: object
+      description: One alert sent for a phase. Each type is recorded once per phase.
+      required: [type, at, channels]
+      properties:
+        type:
+          type: string
+          enum:
+            - ab.srm
+            - ab.decided
+            - ab.guardrail
+        at:
+          type: string
+          format: date-time
+        channels:
+          type: array
+          items:
+            $ref: "#/components/schemas/AlertDelivery"
+    ReplaySummary:
+      type: object
+      description: The newest replay of a phase.
+      required: [run_id, dataset, started_at, phase]
+      properties:
+        run_id:
+          type: string
+        dataset:
+          type: string
+        started_at:
+          type: string
+          format: date-time
+        phase:
+          type: integer
+        summary:
+          type: object
+          description: The run's paired diff.
+        gate:
+          type: object
+          description: The eval gate's answer.
+        changed:
+          type: array
+          description: The arms whose settings changed since the phase.
+          items:
+            type: string
+    Report:
+      type: object
+      description: The computed result of one phase of an experiment.
+      required: [project, experiment, operation, phase, phases, start, computed_at, state, control, unit, mode, alpha, split_check, arms, metrics, verdict]
+      properties:
+        project:
+          type: string
+        experiment:
+          type: string
+        operation:
+          type: string
+        phase:
+          type: integer
+        phases:
+          type: integer
+          description: How many phases the experiment has.
+        start:
+          type: string
+          format: date-time
+        end:
+          type: string
+          format: date-time
+        computed_at:
+          type: string
+          format: date-time
+        state:
+          $ref: "#/components/schemas/ExperimentState"
+        control:
+          type: string
+        unit:
+          $ref: "#/components/schemas/UnitKind"
+        mode:
+          type: string
+          enum:
+            - sequential
+            - fixed
+        alpha:
+          type: number
+        no_control:
+          type: boolean
+        not_in_force:
+          type: boolean
+        stale:
+          type: boolean
+        hourly:
+          type: boolean
+          description: Computed once an hour after a timeout.
+        split_check:
+          $ref: "#/components/schemas/SplitCheck"
+        arms:
+          type: array
+          items:
+            $ref: "#/components/schemas/ArmSummary"
+        metrics:
+          type: array
+          items:
+            $ref: "#/components/schemas/MetricResult"
+        guardrails:
+          type: array
+          items:
+            $ref: "#/components/schemas/GuardrailResult"
+        verdict:
+          $ref: "#/components/schemas/Verdict"
+        events:
+          type: array
+          items:
+            $ref: "#/components/schemas/PhaseEvent"
+        replay:
+          $ref: "#/components/schemas/ReplaySummary"
+        alerts:
+          type: array
+          items:
+            $ref: "#/components/schemas/ReportAlert"
+    ReportPoint:
+      type: object
+      description: One hour's stored value of one metric.
+      required: [hour, computed_at, phase, metric, arms]
+      properties:
+        hour:
+          type: string
+          format: date-time
+        computed_at:
+          type: string
+          format: date-time
+        phase:
+          type: integer
+        metric:
+          type: string
+        arms:
+          type: array
+          items:
+            $ref: "#/components/schemas/ArmValue"
+        comparisons:
+          type: array
+          items:
+            $ref: "#/components/schemas/Comparison"
+    ExperimentSummary:
+      type: object
+      description: One row of the experiment list.
+      required: [name, version, spec]
+      properties:
+        name:
+          type: string
+        version:
+          type: integer
+          format: int64
+        spec:
+          $ref: "#/components/schemas/ExperimentSpec"
+        phase:
+          $ref: "#/components/schemas/Phase"
+        report_phase:
+          type: integer
+          description: The phase of the newest stored report.
+        computed_at:
+          type: string
+          format: date-time
+        split:
+          type: string
+          description: The split check's status.
+        verdict:
+          $ref: "#/components/schemas/Verdict"
+        primary:
+          $ref: "#/components/schemas/MetricResult"
+    ExperimentDetail:
+      type: object
+      description: One experiment with its phases and events.
+      required: [name, version, spec, phases, events]
+      properties:
+        name:
+          type: string
+        version:
+          type: integer
+          format: int64
+        spec:
+          $ref: "#/components/schemas/ExperimentSpec"
+        phases:
+          type: array
+          items:
+            $ref: "#/components/schemas/Phase"
+        events:
+          type: array
+          items:
+            $ref: "#/components/schemas/PhaseEvent"
+    PlanCounts:
+      type: object
+      description: Units per arm by interval mode.
+      required: [fixed, sequential]
+      properties:
+        fixed:
+          type: integer
+          format: int64
+        sequential:
+          type: integer
+          format: int64
+    Plan:
+      type: object
+      description: How many units and days a test needs.
+      required: [operation, metric, mde, alpha, power, share, since, baseline, unit_variance, units_per_day, units_per_arm, days, days_fixed]
+      properties:
+        operation:
+          type: string
+        metric:
+          type: string
+        mde:
+          type: number
+        alpha:
+          type: number
+        power:
+          type: number
+        share:
+          type: number
+        since:
+          type: string
+          format: date-time
+        baseline:
+          type: number
+        unit_variance:
+          type: number
+        units_per_day:
+          type: number
+        units_per_arm:
+          $ref: "#/components/schemas/PlanCounts"
+        days:
+          type: integer
+          format: int64
+          description: For sequential intervals, the default mode.
+        days_fixed:
+          type: integer
+          format: int64
+    ExperimentList:
+      type: object
+      required: [experiments]
+      properties:
+        experiments:
+          type: array
+          items:
+            $ref: "#/components/schemas/ExperimentSummary"
+    ReportHistory:
+      type: object
+      required: [points]
+      properties:
+        points:
+          type: array
+          items:
+            $ref: "#/components/schemas/ReportPoint"
+    OutcomeList:
+      type: object
+      required: [outcomes]
+      properties:
+        outcomes:
+          type: array
+          items:
+            $ref: "#/components/schemas/Outcome"
+        next_cursor:
+          type: string
+          description: The cursor of the next page; absent or empty on the last page.
+    PostOutcomesResponse:
+      type: object
+      required: [inserted, duplicates]
+      properties:
+        inserted:
+          type: integer
+          format: int64
+        duplicates:
+          type: integer
+          format: int64
+    ReplayResponse:
+      type: object
+      required: [run_id, dataset]
+      properties:
+        run_id:
+          type: string
+        dataset:
+          type: string
+    ABWriteResult:
+      type: object
+      description: The objects an A/B write wrote and their changes, in one transaction.
+      required: [objects, changes]
+      properties:
+        objects:
+          type: array
+          items:
+            $ref: "#/components/schemas/Object"
+        changes:
+          type: array
+          items:
+            $ref: "#/components/schemas/Change"
+    WeightsRequest:
+      type: object
+      description: Start takes it with or without `weights`; ramp needs `weights`.
+      properties:
+        weights:
+          type: object
+          description: The weight of each variant, by name.
+          additionalProperties:
+            type: integer
+            minimum: 0
+    ConcludeRequest:
+      type: object
+      required: [ship]
+      properties:
+        ship:
+          type: string
+          description: The variant to ship.
+    ReplayRequest:
+      type: object
+      required: [suite]
+      properties:
+        suite:
+          type: string
+        phase:
+          type: integer
+          minimum: 1
+          description: The phase to replay; the current one when left out.
+        sample:
+          type: integer
+          minimum: 1
+          default: 50
+    VariantPatch:
+      type: object
+      description: A field that is set replaces that field of the variant.
+      additionalProperties: false
+      properties:
+        weight:
+          type: integer
+          minimum: 0
+        settings:
+          $ref: "#/components/schemas/Settings"
+    PostOutcomesRequest:
+      type: object
+      required: [outcomes]
+      properties:
+        outcomes:
+          type: array
+          maxItems: 500
+          items:
+            $ref: "#/components/schemas/OutcomeInput"
+    OutcomeInput:
+      type: object
+      description: One outcome to store. Name at least one of unit, tenant, entity and call_id.
+      required: [name]
+      properties:
+        name:
+          type: string
+        unit:
+          type: string
+        tenant:
+          type: string
+        entity:
+          type: string
+        call_id:
+          type: string
+        value:
+          type: number
+          default: 1
+        at:
+          type: string
+          format: date-time
+          description: When it happened.
+        external_id:
+          type: string
 
     # ---- Canonical request (internal/core/request.go) ----
 

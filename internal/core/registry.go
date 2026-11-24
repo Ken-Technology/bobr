@@ -63,6 +63,7 @@ var AllKinds = []Kind{
 	KindOverride,
 
 	// ab: experiment
+	KindExperiment,
 
 	// evals: rubric, judge, suite
 
@@ -424,6 +425,7 @@ type SettingsSpec struct {
 	// role is read, change or admin. Someone no entry matches cannot sign in
 	// to this project.
 	Members map[string]Role4Key `json:"members,omitempty"`
+	AB      *ABSettings         `json:"ab,omitempty"`
 	// Catalog is the project's catalog settings: the probe before a move, where notices go, the move-eval cap.
 	Catalog CatalogSettings `json:"catalog,omitzero"`
 
@@ -496,6 +498,8 @@ func DecodeSpec(kind Kind, spec json.RawMessage) (any, error) {
 	// prompts: prompt, prompt_labels
 
 	// ab: experiment
+	case KindExperiment:
+		v = new(ExperimentSpec)
 
 	// evals: rubric, judge, suite
 
@@ -914,6 +918,9 @@ func (s *SettingsSpec) validate(p *problems) {
 			p.add("members."+m, "role must be read, change or admin, got %q", role)
 		}
 	}
+	if s.AB != nil {
+		s.AB.validate(p, "ab")
+	}
 	s.Catalog.validate(p, "catalog")
 
 	// adapters: verdict retention.
@@ -1095,6 +1102,7 @@ var changeRoleKinds = map[Kind]bool{
 	// prompts: prompt, prompt_labels
 
 	// ab: experiment
+	KindExperiment: true,
 
 	// evals: rubric, judge, suite
 
