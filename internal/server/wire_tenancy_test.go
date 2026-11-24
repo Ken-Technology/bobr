@@ -32,8 +32,8 @@ func TestWireTenancy(t *testing.T) {
 	if p.TenantKeyBox == nil {
 		t.Error("Parts.TenantKeyBox is nil")
 	}
-	if _, ok := p.KeyVerifier.(tenancy.Unverified); !ok {
-		t.Errorf("Parts.KeyVerifier is %T, want tenancy.Unverified", p.KeyVerifier)
+	if _, ok := p.KeyVerifier.(tenancy.HTTPVerifier); !ok {
+		t.Errorf("Parts.KeyVerifier is %T, want tenancy.HTTPVerifier", p.KeyVerifier)
 	}
 
 	// Every box takes the same master key, so a key secretbox.New refuses ends the build.
