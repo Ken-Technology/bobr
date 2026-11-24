@@ -273,7 +273,8 @@ export interface paths {
          * @description One YAML document per object, each with `kind`, `name` and `spec` (see
          *     the ExportDocument schema). Objects come in the order of the kinds
          *     settings, vendor, model, family, prompt, prompt_labels, group,
-         *     operation, override, catalog_source, then by name.
+         *     operation, override, rubric, judge, suite, catalog_source, then by
+         *     name.
          *     Keys and secrets are not objects and are never exported.
          *     `POST /admin/v1/apply` takes the same format. With
          *     `Accept: application/json`, the same documents come as a JSON array.
@@ -3540,17 +3541,18 @@ export interface webhooks {
 export interface components {
     schemas: {
         /**
-         * @description The kind of a change: a registry object kind (ObjectKind), or `key`,
+         * @description The kind of a change: a registry object kind (ObjectKind); `key`,
          *     `secret`, `pick` or `tenant_key` for the audited writes of API keys,
-         *     secrets, stored picks and tenant keys.
+         *     secrets, stored picks and tenant keys; or `dataset` or `judge_status`
+         *     for the writes of eval datasets and judge statuses.
          * @enum {string}
          */
-        Kind: "vendor" | "model" | "prompt" | "prompt_labels" | "group" | "operation" | "override" | "experiment" | "settings" | "key" | "secret" | "family" | "catalog_source" | "budget" | "capacity" | "hold" | "bills" | "pick" | "tenant_key" | "alert";
+        Kind: "vendor" | "model" | "prompt" | "prompt_labels" | "group" | "operation" | "override" | "experiment" | "settings" | "key" | "secret" | "family" | "catalog_source" | "budget" | "capacity" | "hold" | "bills" | "rubric" | "judge" | "suite" | "dataset" | "judge_status" | "pick" | "tenant_key" | "alert";
         /**
          * @description The kind of a registry object. Keys and secrets are not objects.
          * @enum {string}
          */
-        ObjectKind: "vendor" | "model" | "prompt" | "prompt_labels" | "group" | "operation" | "override" | "experiment" | "settings" | "family" | "budget" | "catalog_source" | "alert";
+        ObjectKind: "vendor" | "model" | "prompt" | "prompt_labels" | "group" | "operation" | "override" | "experiment" | "settings" | "family" | "budget" | "catalog_source" | "rubric" | "judge" | "suite" | "alert";
         /** @enum {string} */
         OperationType: "chat" | "embedding" | "rerank" | "transcription" | "speech" | "image" | "video" | "ocr" | "evaluation" | "external";
         /**
@@ -4026,6 +4028,7 @@ export interface components {
             ab?: components["schemas"]["ABSettings"];
             catalog?: components["schemas"]["CatalogSettings"];
             prompts?: components["schemas"]["PromptSettings"];
+            tests?: components["schemas"]["TestSettings"];
             observability?: components["schemas"]["ObservabilitySettings"];
             /** @description How long verdict rows are kept, in days. 0 means 30. */
             verdict_days?: number;
@@ -7711,6 +7714,24 @@ export interface components {
         LangfuseError: {
             message: string;
             error: string;
+        };
+        /**
+         * @description The project's test spend caps and how long eval outputs are kept. Each
+         *     cap is the project's own setting; a default is only the value a new
+         *     project starts with.
+         */
+        TestSettings: {
+            /** @description The most one run tag spends. Absent, 0 or below means 5. */
+            run_cap_usd?: number;
+            /** @description The most all test calls spend in one UTC day. Absent, 0 or below means 50. */
+            daily_cap_usd?: number;
+            /**
+             * @description The most the playground's calls (run tags that start with
+             *     `playground-`) spend in one UTC day. Absent, 0 or below means 5.
+             */
+            playground_daily_cap_usd?: number;
+            /** @description How many days eval outputs are kept. Absent, 0 or below means 90. */
+            output_days?: number;
         };
         /**
          * @description The observability block of the settings object: where spans go, where

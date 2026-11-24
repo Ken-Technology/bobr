@@ -4,8 +4,8 @@
 package core
 
 // MergeSettings returns base with each field that over sets replacing it (a non-empty string or list, a MaxTokens above 0,
-// a non-nil pointer). When over sets a different Model and no Vendors, the Vendors of base are dropped: a vendor
-// order belongs to the model it was written for.
+// a non-nil pointer), except Privacy, which narrows: Narrow(base's, over's). When over sets a different Model and no
+// Vendors, the Vendors of base are dropped: a vendor order belongs to the model it was written for.
 func MergeSettings(base, over Settings) Settings {
 	if over.Model != "" {
 		if over.Model != base.Model {
@@ -40,11 +40,10 @@ func MergeSettings(base, over Settings) Settings {
 		base.Flex = over.Flex
 	}
 
-	// tenancy: a narrower level's allow-list and tenant_keys setting replace the wider one whole. Task 02 replaces the
-	// privacy line with Narrow. Until then a requirement that asks for nothing never clears a wider one, and any
-	// requirement left is refused by the privacy step's stub.
-	if p := over.Privacy; p != nil && (p.ZDR || p.NoTraining || len(p.Regions) > 0) {
-		base.Privacy = over.Privacy
+	// tenancy: a privacy requirement only narrows, so a narrower level can never drop a wider one's zdr; a narrower
+	// level's allow-list and tenant_keys setting replace the wider one whole.
+	if over.Privacy != nil {
+		base.Privacy = Narrow(base.Privacy, over.Privacy)
 	}
 	if over.Picks != nil {
 		base.Picks = over.Picks

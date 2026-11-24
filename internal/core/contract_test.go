@@ -122,10 +122,11 @@ var contractCases = []contractCase{
 	{name: "SettingsSpec",
 		value: SettingsSpec{Defaults: sett, ChangeWebhookURL: "https://example.com/hook", WebhookSecretRef: "hook.key",
 			CaptureDays: 7, Members: map[string]Role4Key{"@example.com": RoleRead}, AB: &ABSettings{ReportEverySeconds: 60}, Catalog: catSettings,
-			Prompts: &PromptSettings{ProtectedLabels: []string{"production"}, Locked: []string{"billing/"}}, VerdictDays: 60,
+			Prompts: &PromptSettings{ProtectedLabels: []string{"production"}, Locked: []string{"billing/"}},
+			Tests:   &TestSettings{RunCapUSD: 2}, VerdictDays: 60,
 			Observability: &ObservabilitySettings{TraceURL: "https://traces.example.com/trace/{trace_id}"},
 			Batch:         &batchSettings},
-		keys:   "defaults change_webhook_url webhook_secret_ref capture_days members ab catalog prompts verdict_days observability batch",
+		keys:   "defaults change_webhook_url webhook_secret_ref capture_days members ab catalog prompts tests verdict_days observability batch",
 		always: ""},
 	{name: "CacheHint", value: CacheHint{TTLSeconds: 300}, keys: "ttl_seconds", always: ""},
 	{name: "ContentPart", value: part,
@@ -822,6 +823,9 @@ func TestSpecsHaveNoEmptyBlocks(t *testing.T) {
 		// prompts: prompt, prompt_labels
 		KindPrompt: PromptSpec{}, KindPromptLabels: PromptLabelsSpec{},
 
+		// evals: rubric, judge, suite
+		KindRubric: RubricSpec{}, KindJudge: JudgeSpec{}, KindSuite: SuiteSpec{},
+
 		// budgets: budget
 		KindBudget: BudgetSpec{},
 
@@ -845,6 +849,11 @@ func TestSpecsHaveNoEmptyBlocks(t *testing.T) {
 		// prompts: prompt, prompt_labels
 		KindPrompt:       `{"type":"text","text":"Hi {{name}}"}`,
 		KindPromptLabels: `{"labels":{"production":1}}`,
+
+		// evals: rubric, judge, suite
+		KindRubric: `{"criteria":[{"name":"c1","question":"q","choices":[{"key":"yes","score":1}],"ordinal":false}],"calibration":{}}`,
+		KindJudge:  `{"rubric":"r1","kind":"classify","model":"m1"}`,
+		KindSuite:  `{"operation":"o1","dataset":"d1","scorers":[{"name":"s1","type":"regex","pattern":"x"}],"gate":{}}`,
 
 		// budgets: budget
 		KindBudget: `{"match":{"group":["g1"]},"exclude":{},"limit":1}`,

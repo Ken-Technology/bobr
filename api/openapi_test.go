@@ -283,6 +283,7 @@ var coreSchemas = map[string]any{
 	"PromptVersionStats": core.PromptVersionStats{},
 
 	// evals:
+	"TestSettings": core.TestSettings{},
 
 	// ab:
 	"ExperimentSpec": core.ExperimentSpec{}, "MetricRef": core.MetricRef{}, "Guardrail": core.Guardrail{},
