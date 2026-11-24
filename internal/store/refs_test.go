@@ -223,7 +223,8 @@ func putClean(t *testing.T, st *store.PG, kinds ...core.Kind) {
 
 // TestRefRules checks the foundation's rules and their order; the prompt binding rule is one of them.
 func TestRefRules(t *testing.T) {
-	want := []string{"modelVendorRule", "settingsModelRule", "promptBindingRule", "vendorOrderRule", "operationGroupRule", "overrideTargetRule"}
+	want := []string{"modelVendorRule", "settingsModelRule", "promptBindingRule", "vendorOrderRule", "operationGroupRule", "overrideTargetRule",
+		"experimentRefs"}
 	if got := store.RefRuleNames(); !slices.Equal(got, want) {
 		t.Errorf("refRules: got %q, want %q", got, want)
 	}

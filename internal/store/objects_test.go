@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -363,5 +364,26 @@ func TestLoadSnapshotSkipsWhatDoesNotDecode(t *testing.T) {
 	}
 	if _, ok := snap.Operations["support.reply"]; !ok || len(snap.Models) != 1 || len(snap.Keys) != 1 {
 		t.Errorf("the rest of the project did not load: %+v", snap)
+	}
+}
+
+func TestLoadSnapshotExperiments(t *testing.T) {
+	ctx := context.Background()
+	st := abStore(t)
+	abPut(t, st, core.KindExperiment, "draft-concise", abRunning)
+	snap, err := st.LoadSnapshot(ctx, "demo")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want, err := core.DecodeSpec(core.KindExperiment, json.RawMessage(abRunning))
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, ok := snap.Experiments["draft-concise"]
+	if !ok || len(snap.Experiments) != 1 || !reflect.DeepEqual(&got, want) {
+		t.Errorf("experiments = %+v, want draft-concise %+v", snap.Experiments, want)
+	}
+	if name, _ := snap.RunningExperiment("support.draft"); name != "draft-concise" {
+		t.Errorf("running on support.draft: %q, want draft-concise", name)
 	}
 }

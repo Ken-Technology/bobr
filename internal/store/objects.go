@@ -402,6 +402,7 @@ func (s *PG) LoadSnapshot(ctx context.Context, project string) (*core.Snapshot, 
 		Groups:       map[string]core.GroupSpec{},
 		Operations:   map[string]core.OperationSpec{},
 		Overrides:    []core.OverrideSpec{},
+		Experiments:  map[string]core.ExperimentSpec{},
 		Secrets:      map[string][]byte{},
 		Keys:         map[string]core.APIKey{},
 	}
@@ -451,6 +452,8 @@ func (s *PG) LoadSnapshot(ctx context.Context, project string) (*core.Snapshot, 
 				if name == "project" {
 					snap.Settings = *v
 				}
+			case *core.ExperimentSpec:
+				snap.Experiments[name] = *v
 			}
 		}
 		if err := rows.Err(); err != nil {

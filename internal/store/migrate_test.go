@@ -29,12 +29,12 @@ func TestMigrateTwiceIsANoOp(t *testing.T) {
 	}
 	rows, _ := st.Pool().Query(ctx, `SELECT version FROM schema_migrations ORDER BY version`)
 	versions, err := pgx.CollectRows(rows, pgx.RowTo[int32])
-	if err != nil || !slices.Equal(versions, []int32{1, 2, 3}) {
+	if err != nil || !slices.Equal(versions, []int32{1, 2, 3, 600}) {
 		t.Fatalf("schema_migrations: %v %v", versions, err)
 	}
 	rows, _ = st.Pool().Query(ctx, `SELECT table_name::text FROM information_schema.tables WHERE table_schema = 'public' ORDER BY 1`)
 	tables, err := pgx.CollectRows(rows, pgx.RowTo[string])
-	want := []string{"api_keys", "calls", "captures", "change_webhook_cursors", "projects", "registry_changes", "registry_objects", "schema_migrations", "secrets"}
+	want := []string{"ab_outcomes", "ab_replays", "ab_reports", "api_keys", "calls", "captures", "change_webhook_cursors", "projects", "registry_changes", "registry_objects", "schema_migrations", "secrets"}
 	if err != nil || !slices.Equal(tables, want) {
 		t.Fatalf("tables %v (%v), want %v", tables, err, want)
 	}

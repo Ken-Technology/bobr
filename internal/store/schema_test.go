@@ -85,12 +85,28 @@ var wantSchema = map[string][]string{
 		"project text NO", "change_id bigint NO", "tries integer NO",
 		"next_at timestamp with time zone NO", "updated_at timestamp with time zone NO",
 	},
+
+	"ab_outcomes": { // 0600
+		"id uuid NO", "project text NO", "name text NO", "unit_key text NO", "tenant text NO", "entity text NO",
+		"call_id text NO", "value double precision NO", "occurred_at timestamp with time zone NO",
+		"received_at timestamp with time zone NO", "external_id text YES",
+	},
+	"ab_reports": { // 0600
+		"project text NO", "experiment text NO", "phase integer NO", "hour timestamp with time zone NO",
+		"computed_at timestamp with time zone NO", "report jsonb NO",
+	},
+	"ab_replays": { // 0600
+		"project text NO", "experiment text NO", "phase integer NO", "run_id text NO", "dataset text NO",
+		"started_at timestamp with time zone NO",
+	},
 }
 
 var wantIndexes = []string{
 	"calls_call_id", "calls_experiment", "calls_external_id", "calls_job", "calls_project_operation_time",
 	"calls_project_run", "calls_project_time", "calls_tenant_key", "calls_trace",
 	"captures_expires", "registry_changes_object", "registry_changes_project_id",
+
+	"ab_outcomes_external", "ab_outcomes_name_time", "ab_outcomes_unit", "ab_replays_phase", // 0600
 }
 
 func TestInitSchema(t *testing.T) {
