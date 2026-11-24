@@ -160,13 +160,18 @@ func (a *API) Call(ctx context.Context, in CallInput) *CallResult {
 		a.p.Ledger.Record(row)
 		res.Rows = append(res.Rows, row)
 	}
+	// The project's registry; nil until it is read. A refused row takes its group from it.
+	var snap *core.Snapshot
 	refused := func(err error) *CallResult { // before resolution, or resolution failed
 		res.Resolved = nil
-		record(a.refusedRow(ctx, res, in, "", err))
+		row := a.refusedRow(ctx, res, in, "", err)
+		row.Group = refusedGroup(snap, in.Operation)
+		record(row)
 		res.Err = err
 		return res
 	}
 	if inputErr != nil {
+		snap, _ = a.p.Registry.Snapshot(project) // only for the row's group
 		return refused(inputErr)
 	}
 	if in.Session == "" && in.Request != nil && plainText(in.Request.SessionID, maxCallField) {
@@ -693,6 +698,18 @@ func (a *API) refusedRow(ctx context.Context, res *CallResult, in CallInput, ask
 		row.Privacy = pu.Need
 	}
 	return row
+}
+
+// refusedGroup is the group on the row of a call refused before it resolved: the group resolution gives,
+// which is the operation's own group when the registry holds it, and unsorted for an operation the gateway
+// has not seen, a call that names none, or a registry that could not be read.
+func refusedGroup(snap *core.Snapshot, operation string) string {
+	if snap != nil && operation != "" {
+		if op, ok := snap.Operations[operation]; ok {
+			return op.Group
+		}
+	}
+	return core.UnsortedGroup
 }
 
 // refuse answers a call refused after the key check and before the pipeline: a call id, one refused row,
