@@ -220,6 +220,10 @@ export const TEMPLATES: Record<ObjectKind, unknown> = {
   family: { catalog_family: '', current: '' },
   catalog_source: { kind: 'file', location: '' },
 
+  // prompts: the prompt and prompt_labels kinds.
+  prompt: { type: 'text', text: '' },
+  prompt_labels: { labels: {} },
+
   // observability: the alert kind.
   alert: { measure: '', window: '5m', condition: { op: '>', value: 0 } },
 };
