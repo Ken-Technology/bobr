@@ -29,6 +29,11 @@ type PG struct {
 
 var _ core.Store = (*PG)(nil)
 
+// ErrNotBuilt is what a store method answers while the task that builds it has not merged.
+// It wraps core.ErrNotFound, so the API answers 404 and a reader may treat it as "none yet";
+// errors.Is(err, ErrNotBuilt) tells it apart from a real miss.
+var ErrNotBuilt = core.Errorf(core.ErrNotFound, "not built yet")
+
 // Advisory lock keys. Migrate holds the first on one connection for the whole
 // run; CreateProject holds the second until its transaction ends.
 const (

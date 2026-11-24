@@ -150,6 +150,20 @@ func (a *API) Handler() http.Handler {
 	return mux
 }
 
+// notBuilt answers a route whose task has not merged yet: 404 not_found, "<pattern> is not built yet",
+// in the error format of the route in Routes whose pattern is r.Pattern (FormatAdmin when none is).
+// It reads the pattern from r.Pattern, which the ServeMux of Handler sets.
+func (a *API) notBuilt(w http.ResponseWriter, r *http.Request) {
+	f := FormatAdmin
+	for _, rt := range a.Routes() {
+		if rt.Pattern == r.Pattern {
+			f = rt.Format
+			break
+		}
+	}
+	writeError(w, f, http.StatusNotFound, "not_found", r.Pattern+" is not built yet")
+}
+
 // isAPIPath reports whether path belongs to the API: /healthz, /mcp, or under /admin/, /auth/, /v1/ or /v2/.
 // The bare /admin, /auth, /v1 and /v2 count too, so they keep the JSON 404 an API client expects.
 func isAPIPath(path string) bool {
