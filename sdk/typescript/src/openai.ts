@@ -121,6 +121,9 @@ export async function errorFrom(res: Response): Promise<BobrError> {
   );
 }
 
+// maxLine is the longest stream line sse reads, in characters: the reference driver's 16 MiB.
+const maxLine = 16 << 20;
+
 // sse is R3's line reader: it yields each JSON chunk of a data: line as soon as the line is complete,
 // returns at data: [DONE], and throws stream_error when the body ends first. A chunk with an error
 // object throws its error. When the caller's signal aborts, it throws the signal's reason.
@@ -129,7 +132,7 @@ export async function* sse(body: ReadableStream<Uint8Array> | null, callId: stri
   if (!body) throw ended("the stream has no body");
   const reader = body.getReader();
   const decoder = new TextDecoder();
-  let buf = "";
+  let rest = ""; // the unfinished last line
   try {
     for (;;) {
       let read: ReadableStreamReadResult<Uint8Array>;
@@ -139,9 +142,10 @@ export async function* sse(body: ReadableStream<Uint8Array> | null, callId: stri
         if (signal?.aborted) throw signal.reason;
         throw ended(`the stream broke before data: [DONE]: ${e instanceof Error ? e.message : String(e)}`);
       }
-      buf += read.done ? decoder.decode() : decoder.decode(read.value, { stream: true });
-      const lines = buf.split("\n");
-      buf = read.done ? "" : (lines.pop() ?? "");
+      const lines = (read.done ? decoder.decode() : decoder.decode(read.value, { stream: true })).split("\n");
+      lines[0] = rest + lines[0];
+      rest = read.done ? "" : (lines.pop() ?? "");
+      if (rest.length > maxLine || lines.some((l) => l.length > maxLine)) throw ended("a stream line is longer than 16 MiB");
       for (const raw of lines) {
         const line = raw.endsWith("\r") ? raw.slice(0, -1) : raw;
         if (!line.startsWith("data:")) continue; // blank, a comment, event:, id:, retry:

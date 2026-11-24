@@ -40,6 +40,18 @@ export class NoAnswer {
   }
 }
 
+// sendable says whether fetch can send a request to url: an absolute http or https URL with no user
+// name or password. fetch refuses any other URL before the request goes out, and a request that never
+// went out is not a gateway or vendor that is down (R5).
+export function sendable(url: string): boolean {
+  try {
+    const u = new URL(url);
+    return (u.protocol === "http:" || u.protocol === "https:") && u.username === "" && u.password === "";
+  } catch {
+    return false;
+  }
+}
+
 // A sender makes one HTTP request with the client's timeout (R6). It resolves to the response or to
 // NoAnswer, and rejects with a timeout BobrError or with the caller's abort reason.
 export type Sender = (url: string, init: RequestInit) => Promise<Response | NoAnswer>;

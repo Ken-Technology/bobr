@@ -4,6 +4,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { mkdtemp, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { createServer, type RequestListener } from "node:http";
+import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Bobr, BobrError, type BobrOptions, type StreamEvent } from "../src/index.js";
@@ -136,6 +138,13 @@ function isError(code: string, status: number, more: (e: BobrError) => boolean =
   };
 }
 
+test("R1, R5: a URL fetch cannot send to is refused when the client is built, never a gateway that is down", () => {
+  for (const url of ["bobr.internal:8080", "localhost:8080", "http://bad host", "ftp://bobr.test", "http://user:secret@bobr.test"]) {
+    assert.throws(() => new Bobr({ url, fetch: (() => assert.fail("nothing is sent")) as typeof fetch }), TypeError, url);
+  }
+  for (const url of ["http://localhost:8080", "https://bobr.test/base/"]) assert.ok(new Bobr({ url }));
+});
+
 test("R2: the request carries the operation, the scope headers, the key and the caller's fields", async () => {
   const r = rig();
   const res = await r.client.call({ ...ask, model: "small-2", maxTokens: 64, temperature: 0, thinking: "max", tenant: "t1", entity: "e1", unit: "u1", session: "s1" });
@@ -233,6 +242,21 @@ test("R6: no headers within the timeout is a timeout, status 0, and never a fall
   assert.equal(r.vendor().length, 0);
 });
 
+test("R6: a timeoutMs of 0, below 0 or NaN is the default 60 seconds, not an instant timeout", async () => {
+  for (const timeoutMs of [0, -1, NaN]) {
+    const r = rig({
+      options: { timeoutMs },
+      gateway: (url, init) => url.includes("/chat/")
+        ? new Promise<Response>((resolve, reject) => {
+          const t = setTimeout(() => resolve(Response.json(completion, { headers: bobrHeaders })), 20);
+          init.signal!.addEventListener("abort", () => (clearTimeout(t), reject(new DOMException("aborted", "AbortError"))));
+        })
+        : undefined,
+    });
+    assert.equal((await r.client.call(ask)).via, "gateway", `timeoutMs ${timeoutMs}`);
+  }
+});
+
 test("the caller's abort rejects with its reason and never falls back", async () => {
   const r = rig({
     gateway: (url, init) => url.includes("/chat/")
@@ -245,6 +269,32 @@ test("the caller's abort rejects with its reason and never falls back", async ()
   setTimeout(() => ctl.abort(reason), 10);
   await assert.rejects(r.client.call({ ...ask, signal: ctl.signal }), (e) => e === reason);
   assert.equal(r.vendor().length, 0);
+});
+
+// listen starts a local HTTP server for a test and closes it, with its connections, when the test ends.
+async function listen(t: { after(fn: () => unknown): void }, handler: RequestListener): Promise<string> {
+  const server = createServer(handler);
+  await new Promise<void>((done) => server.listen(0, "127.0.0.1", done));
+  t.after(() => new Promise<void>((done) => (server.closeAllConnections(), server.close(() => done()))));
+  return `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+}
+
+test("R13: a redirect is an answer, never followed: from bobr it is http_307, from a vendor vendor_error 307", async (t) => {
+  let followed = 0;
+  const elsewhere = await listen(t, (_, res) => (followed++, res.end(JSON.stringify(completion))));
+  const redirect = await listen(t, (_, res) => res.writeHead(307, { Location: `${elsewhere}/v1/chat/completions` }).end());
+  const proxy = await listen(t, (_, res) => res.writeHead(503, { "Content-Type": "text/plain" }).end("no gateway"));
+
+  await assert.rejects(new Bobr({ url: redirect, key: "k" }).call(ask), isError("http_307", 307));
+
+  const dir = await mkdtemp(join(tmpdir(), "bobr-sdk-test-"));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const configPath = join(dir, "bobr-config.json");
+  const config = { ...resolved, vendors: { "fake-a": { adapter: "openai", base_url: `${redirect}/v1`, key_header: "api-key" } } };
+  await writeFile(configPath, JSON.stringify({ "support.reply\u0000\u0000": { resolved: config, at: Date.now() } }));
+  const client = new Bobr({ url: proxy, key: "k", vendorKeys: { "fake-a": "sk-a" }, configPath });
+  await assert.rejects(client.call(ask), isError("vendor_error", 307));
+  assert.equal(followed, 0, "the redirect was followed, with the key and the prompt");
 });
 
 // sseBody is a stream body that splits the text at the given byte offsets, one read per piece.
@@ -319,6 +369,16 @@ test("R3: a stream that ends before [DONE] is stream_error, status 200", async (
   assert.equal(r.resolves().length, 0);
 });
 
+test("R3: a stream line over 16 MiB is stream_error, not a buffer that grows without end", async () => {
+  const long = `data: ${"a".repeat(16 * 1024 * 1024)}\n\n`;
+  const body = `${long}data: {"choices":[{"delta":{"content":"Hi"}}]}\n\ndata: [DONE]\n\n`;
+  const pieces = Array.from({ length: Math.ceil(body.length / (1 << 20)) - 1 }, (_, i) => (i + 1) << 20); // one read per MiB
+  const r = rig({
+    gateway: (url) => url.includes("/chat/") ? new Response(sseBody(body, pieces), { headers: { "Content-Type": "text/event-stream", "X-Bobr-Call-Id": "c7" } }) : undefined,
+  });
+  await assert.rejects(collect(r.client.stream(ask)), isError("stream_error", 200, (e) => e.callId === "c7" && /16 MiB/.test(e.message)));
+});
+
 test("R3: an error chunk ends the stream with its code; a 200 that is not a stream is read as an error", async () => {
   const body = 'data: {"choices":[{"delta":{"content":"Hi"}}]}\n\ndata: {"error":{"message":"vendor broke","type":"server_error","code":"server_error"}}\n\n';
   let plain = false;
@@ -373,6 +433,16 @@ test("R8: an adapter the SDK cannot call, and an unknown endpoint, are gateway_u
     await assert.rejects(r.client.call(ask), isError("gateway_unreachable", 0, (e) => why.test(e.message) && /ECONNREFUSED/.test(e.message)));
     assert.equal(r.vendor().length, 0);
   }
+});
+
+test("R5, R8: a cached base_url that does not parse is gateway_unreachable: nothing is sent and no row is queued", async () => {
+  const config = { ...resolved, vendors: { "fake-a": { adapter: "openai", base_url: "http://bad host/v1" } } };
+  const r = rig({ config });
+  await r.client.resolve({ operation: "support.reply" });
+  r.state.up = false;
+  await assert.rejects(r.client.call(ask), isError("gateway_unreachable", 0, (e) => /vendor fake-a is not a valid http or https URL/.test(e.message)));
+  assert.equal(r.seen.filter((s) => s.url.startsWith("http://bad host")).length, 0);
+  assert.equal(await r.client.flush(), 0);
 });
 
 test("R7, R8: the cache key is the exact operation, tenant and entity, not the unit", async () => {
@@ -508,6 +578,34 @@ test("R12: a config file that is not JSON, or in a folder that does not exist, i
   const lost = rig({ options: { configPath: join(dir, "missing", "bobr-config.json") } });
   assert.equal((await lost.client.resolve({ operation: "support.reply" })).operation, "support.reply");
   assert.equal((await lost.client.call(ask)).via, "gateway");
+});
+
+test("R7, R12: the time-to-live counts from the stored time: an old config is resolved again after a call, a fresh one is not", async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), "bobr-sdk-test-"));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const configPath = join(dir, "bobr-config.json");
+  for (const [at, resolves] of [[0, 1], [Date.now(), 0]] as const) {
+    await writeFile(configPath, JSON.stringify({ "support.reply\u0000\u0000": { resolved, at } }));
+    const r = rig({ options: { configPath } });
+    assert.equal((await r.client.call(ask)).via, "gateway");
+    assert.equal(r.resolves().length, resolves, `stored at ${at}`);
+    if (at === 0) assert.ok(JSON.parse(await readFile(configPath, "utf8"))["support.reply\u0000\u0000"].at > 0, "the new resolve is stored with its time");
+  }
+});
+
+test("R7: a failed resolve after a call never fails the call, and the old config still serves a fallback", async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), "bobr-sdk-test-"));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const configPath = join(dir, "bobr-config.json");
+  await writeFile(configPath, JSON.stringify({ "support.reply\u0000\u0000": { resolved, at: 0 } }));
+  const r = rig({
+    options: { configPath },
+    gateway: (url) => (url.includes("/admin/v1/resolve") ? Response.json({ error: { code: "internal", message: "m" } }, { status: 500 }) : undefined),
+  });
+  assert.equal((await r.client.call(ask)).via, "gateway");
+  assert.equal(r.resolves().length, 1);
+  r.state.up = false;
+  assert.equal((await r.client.call(ask)).via, "direct");
 });
 
 test("R10: usage splits cache reads, cache writes and reasoning out of the prompt and completion counts", async () => {

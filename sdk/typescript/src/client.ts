@@ -4,7 +4,7 @@
 import { readFileSync } from "node:fs";
 import { rename, rm, writeFile } from "node:fs/promises";
 import { callDirect, planDirect } from "./direct.js";
-import { BobrError, NoAnswer } from "./errors.js";
+import { BobrError, NoAnswer, sendable } from "./errors.js";
 import { chatBody, errorFrom, headerResult, isObject, readJson, readResult, readUsage, sse } from "./openai.js";
 import type { BobrOptions, CallRequest, CallResult, LedgerRow, ReportResult, ResolveQuery, Resolved, StreamEvent } from "./types.js";
 import { uuidv7 } from "./uuid.js";
@@ -47,11 +47,17 @@ export class Bobr {
   private posting?: Promise<void>; // the post of the queue in flight
   private saving: Promise<void> = Promise.resolve(); // the last write of the config file
 
+  // The constructor throws a TypeError when the URL is not one fetch can send to (see sendable): every
+  // request would fail before it went out, and the client would take that for a gateway that is down.
   constructor(opts: BobrOptions = {}) {
     this.url = (opts.url || process.env.BOBR_URL || "http://localhost:8080").replace(/\/+$/, "");
+    if (!sendable(this.url)) {
+      throw new TypeError("bobr's URL must be an absolute http or https URL with no user name or password, like http://localhost:8080");
+    }
     this.key = opts.key ?? process.env.BOBR_KEY ?? "";
     this.vendorKeys = { ...opts.vendorKeys };
-    this.timeoutMs = opts.timeoutMs ?? 60_000;
+    // 0, a negative number or NaN would time out every request at once.
+    this.timeoutMs = typeof opts.timeoutMs === "number" && opts.timeoutMs > 0 ? opts.timeoutMs : 60_000;
     this.resolveTtlMs = opts.resolveTtlMs ?? 300_000;
     this.configPath = opts.configPath || undefined;
     this.fetch = opts.fetch ?? ((input, init) => globalThis.fetch(input, init));
@@ -165,7 +171,9 @@ export class Bobr {
   }
 
   // send makes one request, once (R13). The timeout bounds the wait for the response headers (R6);
-  // a body read after that has none. A request that gets no HTTP answer resolves to NoAnswer.
+  // a body read after that has none. A request that gets no HTTP answer resolves to NoAnswer. A
+  // redirect is an answer and is never followed: following it would be a second request, and would
+  // send a custom key header and the prompt to another origin.
   private async send(url: string, init: RequestInit, signal?: AbortSignal): Promise<Response | NoAnswer> {
     signal?.throwIfAborted();
     const headers = new Headers(init.headers); // a header value fetch cannot send throws here, never as NoAnswer
@@ -173,7 +181,7 @@ export class Bobr {
     const t = setTimeout(() => timer.abort(timedOut), Math.min(this.timeoutMs, 2 ** 31 - 1)); // setTimeout's limit
     const linked = signal ? AbortSignal.any([timer.signal, signal]) : timer.signal;
     try {
-      return await this.fetch(url, { ...init, headers, signal: linked });
+      return await this.fetch(url, { ...init, headers, signal: linked, redirect: "manual" });
     } catch (e) {
       if (linked.aborted && linked.reason === timedOut) {
         throw new BobrError("timeout", `no answer from ${new URL(url).host} within ${this.timeoutMs} ms`, 0);

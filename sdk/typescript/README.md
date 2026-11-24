@@ -39,11 +39,11 @@ for await (const ev of bobr.stream({ operation: "support.reply", messages: [{ ro
 
 bobr's registry decides the model, the vendor, the max tokens and the thinking level for `support.reply`. A request can also pass `model`, `maxTokens`, `temperature`, `thinking`, `entity`, `unit`, `session` and an `AbortSignal` as `signal`.
 
-Other options: `timeoutMs` (default 60000; it bounds the wait for the response headers), `resolveTtlMs` (default 300000), `vendorKeys`, `configPath` and `fetch`.
+The URL must be an http or https URL with no user name or password; the constructor throws a `TypeError` for anything else. Other options: `timeoutMs` (default 60000; it bounds the wait for the response headers), `resolveTtlMs` (default 300000), `vendorKeys`, `configPath` and `fetch`.
 
 ## When the gateway is down
 
-The client keeps the last config bobr resolved for each operation, tenant and entity. When the gateway does not answer, or a proxy in front of it answers 502, 503 or 504, and the app holds a key for the operation's first vendor, the client calls that vendor directly and posts the call to bobr's ledger once the gateway is back:
+The client keeps the last config bobr resolved for each operation, tenant and entity. When the gateway does not answer, or the answer is a 502, 503 or 504 without `X-Bobr-Call-Id` (from a proxy in front of bobr, or from bobr when it cannot check the key), and the app holds a key for the operation's first vendor, the client calls that vendor directly and posts the call to bobr's ledger once the gateway is back:
 
 ```ts
 const bobr = new Bobr({
@@ -67,7 +67,7 @@ Every error is a `BobrError` with these fields:
 | `callId` | bobr's call id, `""` when absent |
 | `retryable` | true only when bobr says a retry may succeed (`x-should-retry: true`) |
 
-The SDK's own codes: `gateway_unreachable` (the gateway is down and the client cannot call the vendor directly), `vendor_error` (the direct call to the vendor failed; `status` is the vendor's), `timeout` (no response headers within `timeoutMs`), `stream_error` (a stream broke before its end) and `bad_response` (a 200 answer that is not JSON).
+The SDK's own codes: `gateway_unreachable` (the gateway is down and the client cannot call the vendor directly), `vendor_error` (the direct call to the vendor failed; `status` is the vendor's), `timeout` (no response headers within `timeoutMs`), `stream_error` (a stream broke before its end) and `bad_response` (a 200 answer that is not a JSON object).
 
 The SDK never retries. bobr already walked the operation's route, and a retry could bill the call twice. Your app decides from `retryable` and `retryAfterMs`.
 

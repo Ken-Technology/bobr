@@ -3,7 +3,7 @@
 
 // The fallback of R8: the call made straight to the operation's first vendor when the gateway is
 // down, its cost (R9) and the ledger row it queues (R11).
-import { BobrError, NoAnswer, type Sender } from "./errors.js";
+import { BobrError, NoAnswer, sendable, type Sender } from "./errors.js";
 import { chatBody, isObject, readJson, readResult, readUsage } from "./openai.js";
 import type { CallRequest, CallResult, LedgerRow, Price, Resolved, Usage, VendorEndpoint } from "./types.js";
 import { uuidv7 } from "./uuid.js";
@@ -44,6 +44,7 @@ export function planDirect(config: Resolved | undefined, vendorKeys: Record<stri
   if (!vendor) throw refuse(`the cached config of operation ${op} has no route`);
   const endpoint = own<VendorEndpoint>(config.vendors, vendor);
   if (!isObject(endpoint) || !str(endpoint.base_url)) throw refuse(`the cached config names no endpoint for vendor ${vendor}`);
+  if (!sendable(endpoint.base_url)) throw refuse(`the cached config's endpoint for vendor ${vendor} is not a valid http or https URL`);
   if (endpoint.adapter !== "openai") {
     throw refuse(`this SDK cannot call the ${str(endpoint.adapter) || "unnamed"} adapter of vendor ${vendor} directly`);
   }
