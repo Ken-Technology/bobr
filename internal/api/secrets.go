@@ -6,7 +6,9 @@ package api
 import (
 	"encoding/json"
 	"errors"
+	"maps"
 	"net/http"
+	"slices"
 	"strings"
 
 	"github.com/Ken-Technology/bobr/internal/core"
@@ -38,6 +40,24 @@ func (a *API) putSecret(w http.ResponseWriter, r *http.Request) {
 		writeError(w, FormatAdmin, http.StatusBadRequest, "invalid", "value is required")
 		return
 	}
+	// adapters: each vendor whose key_ref is this secret checks the value for its auth mode, from a snapshot
+	// loaded fresh so a vendor written a moment ago counts. A JSON mode stores it compact, so a pretty-printed
+	// file passes the control-character check below. The value never goes in a message.
+	snap, err := a.p.Store.LoadSnapshot(r.Context(), principal(r).Project)
+	if err != nil {
+		a.writeStoreError(w, FormatAdmin, err)
+		return
+	}
+	value := []byte(body.Value)
+	for _, vendor := range slices.Sorted(maps.Keys(snap.Vendors)) {
+		if spec := snap.Vendors[vendor]; spec.KeyRef == name {
+			if value, err = core.CheckSecret(spec, value); err != nil {
+				writeError(w, FormatAdmin, http.StatusBadRequest, "invalid", "vendor "+vendor+": "+err.Error())
+				return
+			}
+		}
+	}
+	body.Value = string(value)
 	// A key goes into a request header: a line break in it would let it add headers of its own.
 	if strings.ContainsFunc(body.Value, func(r rune) bool { return r < 0x20 || r == 0x7f }) {
 		writeError(w, FormatAdmin, http.StatusBadRequest, "invalid", "value must not hold control characters, such as a line break at its end")
