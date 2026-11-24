@@ -21,12 +21,14 @@ No test calls a paid vendor: tests use the fake vendor in `internal/fakevendor`,
 
 ### The test database
 
-Tests that need Postgres use one shared container, `bobr-test-pg` (Postgres 17). `make test-db` starts it, creates it on first use, and waits until `pg_isready` succeeds:
+Tests that need Postgres use one shared container, `bobr-test-pg` (Postgres 17). `make test-db` (`scripts/test-db.sh`) starts it, creates it on first use, and waits until `pg_isready` succeeds:
 
 ```sh
 docker start bobr-test-pg  # or, when it does not exist:
 docker run -d --name bobr-test-pg -e POSTGRES_PASSWORD=bobr -p 127.0.0.1:54329:5432 postgres:17
 ```
+
+When the container exists but does not start, for example because something else took its port, `make test-db` removes it and creates it again.
 
 It exports nothing. Tests read `BOBR_TEST_DATABASE_URL`, defaulting to:
 
@@ -34,7 +36,7 @@ It exports nothing. Tests read `BOBR_TEST_DATABASE_URL`, defaulting to:
 postgres://postgres:bobr@127.0.0.1:54329/postgres?sslmode=disable
 ```
 
-`make test` sets `BOBR_TEST_DATABASE_URL` for you, unless you set it yourself: when `bobr-test-pg` exists, it reads the host port the container publishes with `docker port bobr-test-pg 5432/tcp` and uses that, so a container created on another port just works. `BOBR_TEST_PG_PORT` (default 54329) only picks the port when `make test-db` creates the container, for example `make test-db BOBR_TEST_PG_PORT=54339` when 54329 is taken. In CI, the repo variable `BOBR_TEST_PG_PORT` does the same.
+`make test` sets `BOBR_TEST_DATABASE_URL` for you, unless you set it yourself: when `bobr-test-pg` exists, it reads the host port the container publishes with `docker port bobr-test-pg 5432/tcp` and uses that, so a container created on another port just works. `BOBR_TEST_PG_PORT` (default 54329) only picks the port when `make test-db` creates the container, for example `make test-db BOBR_TEST_PG_PORT=54339` when 54329 is taken. `BOBR_TEST_PG_PORT=0` lets Docker pick a free port, which `make test` then reads back. CI uses 0 unless the repo variable `BOBR_TEST_PG_PORT` sets a port. `BOBR_TEST_PG_NAME` (default `bobr-test-pg`) names the container, for both `make test-db` and `make test`.
 
 Each test run creates its own throwaway database on that server and drops it at the end, so parallel runs do not collide. Do not remove the container on a machine others share.
 
@@ -84,6 +86,7 @@ The folder names are a contract: later work adds files inside them.
 | `scripts/bootstrap-go.sh` | Installs the pinned Go toolchain. |
 | `scripts/check-license-headers.sh` | Lists source files without the license header. |
 | `scripts/check-workflow-runners.sh` | Lists workflow jobs a pull request from a fork could run on a self-hosted runner. |
+| `scripts/test-db.sh` | Starts the shared test Postgres for `make test-db`. |
 | `scripts/third-party-notices.sh`, `THIRD_PARTY_NOTICES` | Write and hold the licenses of the code the binary bundles, shipped in the image and the archives. |
 | `Makefile` | Build, test and lint targets. |
 | `.github/workflows/ci.yml` | CI: lint, build, test database, tests, and the web app's build. |
