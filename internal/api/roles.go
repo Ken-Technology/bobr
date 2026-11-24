@@ -1,0 +1,76 @@
+// Copyright 2026 The bobr Authors
+// SPDX-License-Identifier: Apache-2.0
+
+package api
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/http"
+
+	"github.com/Ken-Technology/bobr/internal/core"
+)
+
+// RoleAtLeast reports whether a principal with role have may use something that needs role need.
+// The order is call < read < change < admin. need RoleNone allows any have; an unknown role is
+// below every role.
+func RoleAtLeast(have, need core.Role4Key) bool {
+	if need == RoleNone {
+		return true
+	}
+	h, n := roleRank(have), roleRank(need)
+	return h > 0 && n > 0 && h >= n
+}
+
+// roleRank is a role's place in the order: call 1, read 2, change 3, admin 4, anything else 0.
+func roleRank(r core.Role4Key) int {
+	switch r {
+	case core.RoleCall:
+		return 1
+	case core.RoleRead:
+		return 2
+	case core.RoleChange:
+		return 3
+	case core.RoleAdmin:
+		return 4
+	}
+	return 0
+}
+
+// checkRole answers 403 in rt.Format and returns false when p's role is below rt.Role.
+// wrap calls it for every route that needs a key, right after the principal is known.
+func (a *API) checkRole(w http.ResponseWriter, rt Route, p core.Principal) bool {
+	if RoleAtLeast(p.Role, rt.Role) {
+		return true
+	}
+	writeError(w, rt.Format, http.StatusForbidden, "forbidden",
+		fmt.Sprintf("needs the %s role; the caller has %s", rt.Role, p.Role))
+	return false
+}
+
+// checkAdmin answers 403 and returns false when core.NeedsAdmin says the write in needs admin
+// (its before is the live object's spec) and the caller is below admin. It writes nothing,
+// dry run or not. A store error is answered too, and returns false.
+func (a *API) checkAdmin(w http.ResponseWriter, r *http.Request, in core.PutObject) bool {
+	if RoleAtLeast(principal(r).Role, core.RoleAdmin) {
+		return true // the rule cannot refuse an admin: skip the read
+	}
+	var before, after json.RawMessage
+	switch obj, err := a.p.Store.GetObject(r.Context(), in.Project, in.Kind, in.Name); {
+	case err == nil:
+		before = obj.Spec
+	case !errors.Is(err, core.ErrNotFound):
+		a.writeStoreError(w, FormatAdmin, err)
+		return false
+	}
+	if !in.Delete {
+		after = in.Spec
+	}
+	if !core.NeedsAdmin(in.Kind, before, after) {
+		return true
+	}
+	writeError(w, FormatAdmin, http.StatusForbidden, "forbidden",
+		fmt.Sprintf("this change to %s %s needs the admin role", in.Kind, in.Name))
+	return false
+}
