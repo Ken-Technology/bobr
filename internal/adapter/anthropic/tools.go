@@ -136,6 +136,14 @@ func toolBlocks(m core.Message) ([]wireBlock, error) {
 		if len(content) > 0 {
 			b["content"] = content
 		}
+		// A breakpoint goes on the tool_result block, as Anthropic's callers send it: finishCache sees only the
+		// blocks of a message's content, not the blocks inside a tool result.
+		for _, c := range content {
+			if cc, ok := c["cache_control"]; ok {
+				delete(c, "cache_control")
+				b["cache_control"] = cc
+			}
+		}
 		if m.IsError {
 			b["is_error"] = true
 		}

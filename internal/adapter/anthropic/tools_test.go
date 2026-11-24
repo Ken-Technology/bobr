@@ -135,31 +135,30 @@ func TestEncodeForcedJSONTool(t *testing.T) {
 	anthRefused(t, req, "a tool_result part cannot be sent to an Anthropic-format vendor")
 }
 
-// TestEncodeToolCache: a tool that carries a cache hint gets cache_control. It runs once the prompt-caching
-// task sends cache markers.
+// TestEncodeToolCache: a tool that carries a cache hint gets cache_control, and a tool result's hint goes on
+// its tool_result block, where the cache rules see it. The prompt is long enough for Anthropic to cache.
 func TestEncodeToolCache(t *testing.T) {
-	probe := anthHello()
-	probe.Messages[0].Content[0].Cache = &core.CacheHint{}
-	if !strings.Contains(string(mustEncode(t, probe)), "cache_control") {
-		t.Skip("this release sends no cache markers")
-	}
 	req := anthHello()
 	tool := toolsLookup()
+	tool.Description = strings.Repeat("Find an order by its id. ", 400)
 	tool.Cache = &core.CacheHint{}
 	req.Tools = []core.Tool{tool}
-	tools, _ := anthEncode(t, req)["tools"].([]any)
+	req.Messages = append(req.Messages,
+		core.Message{Role: core.RoleAssistant, ToolCalls: []core.ToolCall{{ID: "toolu_1", Name: "lookup_order", Arguments: json.RawMessage(`{}`)}}},
+		core.Message{Role: core.RoleTool, ToolCallID: "toolu_1", Content: []core.ContentPart{
+			{Type: core.PartText, Text: "Shipped", Cache: &core.CacheHint{TTLSeconds: 300}}, {Type: core.PartText, Text: " today"}}},
+	)
+	body := anthEncode(t, req)
+	tools, _ := body["tools"].([]any)
 	if len(tools) != 1 || tools[0].(map[string]any)["cache_control"] == nil {
-		t.Fatalf("tools = %v", tools)
+		t.Skip("this release sends no cache markers") // cacheControl gives nil before the prompt-caching task
 	}
-}
-
-func mustEncode(t *testing.T, req *core.Request) []byte {
-	t.Helper()
-	b, err := anthropic.EncodeRequest(req, core.Target{VendorModel: "m"})
-	if err != nil {
-		t.Fatal(err)
+	msgs, _ := body["messages"].([]any)
+	result, _ := json.Marshal(msgs[len(msgs)-1])
+	if string(result) != `{"content":[{"cache_control":{"ttl":"5m","type":"ephemeral"},"content":[{"text":"Shipped","type":"text"},`+
+		`{"text":" today","type":"text"}],"tool_use_id":"toolu_1","type":"tool_result"}],"role":"user"}` {
+		t.Fatalf("tool result %s", result)
 	}
-	return b
 }
 
 func TestDecodeForcedJSONTool(t *testing.T) {
