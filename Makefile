@@ -41,6 +41,7 @@ lint:
 	$(GO) vet ./...
 	./scripts/check-license-headers.sh
 	./scripts/check-workflow-runners.sh
+	./scripts/check-openapi-enums.sh
 
 # Writes THIRD_PARTY_NOTICES, the licenses of the Go modules and web packages the
 # binary bundles. Run it after a change to go.mod or web/package.json. Needs pnpm.

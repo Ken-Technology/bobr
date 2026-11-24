@@ -139,10 +139,12 @@ jobs:
           work=$(mktemp -d)
           for archive in dist/*.tar.gz; do
             tar -tzf "$archive" | tee "$work/list"
-            if ! grep -qx THIRD_PARTY_NOTICES "$work/list"; then
-              echo "::error::$archive lacks THIRD_PARTY_NOTICES"
-              exit 1
-            fi
+            for f in THIRD_PARTY_NOTICES NOTICE; do
+              if ! grep -qx "$f" "$work/list"; then
+                echo "::error::$archive lacks $f"
+                exit 1
+              fi
+            done
             tar -xzf "$archive" -C "$work" bobr
             if ! grep -aqF "$asset" "$work/bobr"; then
               echo "::error::$archive: bobr does not hold the web app ($asset)"
