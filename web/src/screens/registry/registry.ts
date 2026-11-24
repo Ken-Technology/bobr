@@ -215,6 +215,10 @@ export const TEMPLATES: Record<ObjectKind, unknown> = {
   override: { tenant: '', operation: '' },
   experiment: { operation: '', primary: { metric: 'cost_per_call' } },
   settings: {},
+
+  // catalog: the family and catalog_source kinds.
+  family: { catalog_family: '', current: '' },
+  catalog_source: { kind: 'file', location: '' },
 };
 
 // headerProblem says why s cannot travel in a request header, or undefined when it can. The

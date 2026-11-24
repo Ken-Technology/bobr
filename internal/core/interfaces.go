@@ -23,6 +23,11 @@ type Snapshot struct {
 	Operations   map[string]OperationSpec
 	Overrides    []OverrideSpec
 	Experiments  map[string]ExperimentSpec // by name
+
+	Families       map[string]FamilySpec        // the project's families, by name
+	FamilyVersion  map[string]int64             // each family object's version, for a write that expects it
+	CatalogSources map[string]CatalogSourceSpec // the project's catalog_source objects; only the catalog admin project's count
+
 	// Secrets holds the project's secrets, still sealed, by name. The call
 	// path opens a vendor's key from here, so a call reads no secret from the
 	// database.
@@ -202,6 +207,7 @@ type Store interface {
 	ABStore
 
 	// catalog: the model catalog's store interface.
+	CatalogStore
 
 	// adapters: the vendor adapters' store interface.
 

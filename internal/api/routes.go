@@ -130,5 +130,54 @@ func (a *API) Routes() []Route {
 		{"GET /admin/v1/outcomes", core.RoleRead, FormatAdmin, a.listOutcomes},
 
 		{"POST /mcp", core.RoleCall, FormatAdmin, a.mcpPost}, // each tool's route checks its own role
+
+		// catalog: the catalog workstream's routes; each handler is in internal/api/catalog_<part>.go.
+		{"POST /admin/v1/catalog/sync", core.RoleChange, FormatAdmin, a.catalogSync},
+
+		{"GET /admin/v1/catalog/sources", core.RoleRead, FormatAdmin, a.catalogSources},
+
+		{"PUT /admin/v1/catalog/sources/{name}", core.RoleAdmin, FormatAdmin, a.putCatalogSource},
+
+		{"GET /admin/v1/catalog/models", core.RoleRead, FormatAdmin, a.catalogModels},
+
+		{"GET /admin/v1/catalog/models/{lab}/{model}", core.RoleRead, FormatAdmin, a.catalogModel},
+
+		{"GET /admin/v1/catalog/families/{lab}/{line}", core.RoleRead, FormatAdmin, a.catalogFamily},
+
+		{"GET /admin/v1/catalog/listings", core.RoleRead, FormatAdmin, a.catalogListings},
+
+		{"GET /admin/v1/families/{name}/status", core.RoleRead, FormatAdmin, a.familyStatus},
+
+		{"GET /admin/v1/families/{name}/moves", core.RoleRead, FormatAdmin, a.familyMoves},
+
+		{"GET /admin/v1/catalog/estimate", core.RoleRead, FormatAdmin, a.catalogEstimate},
+
+		{"GET /admin/v1/notices", core.RoleRead, FormatAdmin, a.listNotices},
+
+		{"GET /admin/v1/notices/{id}", core.RoleRead, FormatAdmin, a.getNotice},
+
+		{"GET /admin/v1/catalog/review", core.RoleRead, FormatAdmin, a.catalogReview},
+
+		{"POST /admin/v1/catalog/review/{id}/accept", core.RoleAdmin, FormatAdmin, a.acceptReview},
+
+		{"POST /admin/v1/catalog/review/{id}/reject", core.RoleChange, FormatAdmin, a.rejectReview},
+
+		{"GET /admin/v1/catalog/runs", core.RoleRead, FormatAdmin, a.catalogRuns},
+
+		{"GET /admin/v1/catalog/status", core.RoleRead, FormatAdmin, a.catalogStatus},
+
+		{"GET /admin/v1/catalog/runs/{id}", core.RoleRead, FormatAdmin, a.catalogRun},
+
+		{"GET /admin/v1/catalog/diff", core.RoleRead, FormatAdmin, a.catalogDiff},
+
+		{"POST /admin/v1/families/{name}/move", core.RoleChange, FormatAdmin, a.moveFamily},
+
+		{"POST /admin/v1/families/{name}/revert", core.RoleChange, FormatAdmin, a.revertFamily},
+
+		{"GET /admin/v1/catalog/retiring", core.RoleRead, FormatAdmin, a.catalogRetiring},
+
+		{"GET /admin/v1/catalog/drift", core.RoleRead, FormatAdmin, a.catalogDrift},
+
+		{"POST /admin/v1/catalog/models/{lab}/{model}/import", core.RoleChange, FormatAdmin, a.importCatalogModel},
 	}
 }

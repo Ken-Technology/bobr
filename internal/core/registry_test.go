@@ -244,6 +244,10 @@ func TestDecodeSpecTypes(t *testing.T) {
 		KindSettings:  {`{"capture_days":3}`, &SettingsSpec{CaptureDays: 3}},
 
 		KindExperiment: {`{"operation":"op1","primary":{"metric":"cost_per_call"}}`, &ExperimentSpec{Operation: "op1", Primary: MetricRef{Metric: "cost_per_call"}}},
+
+		// catalog: family, catalog_source
+		KindFamily:        {`{"catalog_family":"acme/swift","current":"m1"}`, &FamilySpec{CatalogFamily: "acme/swift", Current: "m1"}},
+		KindCatalogSource: {`{"kind":"seed"}`, &CatalogSourceSpec{Kind: "seed"}},
 	}
 	for _, kind := range AllKinds {
 		tc, ok := cases[kind]

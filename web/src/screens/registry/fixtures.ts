@@ -86,6 +86,10 @@ const EDITS: Record<ObjectKind, [string, string, unknown, string, unknown]> = {
   override: ['tenant', 'settings.max_tokens', 256, 'settings.thinking', 'medium'],
   experiment: ['primary', 'alpha', 0.1, 'unit', 'tenant'],
   settings: ['capture_days', 'defaults.max_tokens', 512, 'defaults.thinking', 'medium'],
+
+  // catalog: the family and catalog_source kinds.
+  family: ['follow', 'current', 'small-1', 'locked', true],
+  catalog_source: ['every_seconds', 'location', 'old.yaml', 'enabled', false],
 };
 
 interface Stored { kind: ObjectKind; name: string; version: number; spec: unknown; updated_at: string; updated_by: string }
