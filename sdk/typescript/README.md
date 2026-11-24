@@ -1,4 +1,4 @@
-# @bobr/sdk
+# @bobr-ai/sdk
 
 A TypeScript client for bobr, the self-hosted control plane for AI calls. Every call goes through your bobr gateway, which picks the model and vendor, makes the call and records what it cost. The client is thin: `call`, `stream`, `resolve`, `report` and `flush`, plus a fallback that calls the operation's first vendor directly when the gateway is down.
 
@@ -19,7 +19,7 @@ Then depend on the folder, for example `npm install ../path/to/bobr/sdk/typescri
 ## Use
 
 ```ts
-import { Bobr } from "@bobr/sdk";
+import { Bobr } from "@bobr-ai/sdk";
 
 // Reads BOBR_URL (default http://localhost:8080) and BOBR_KEY.
 const bobr = new Bobr();

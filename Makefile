@@ -7,11 +7,13 @@
 VERSION ?= dev
 PKG ?= ./...
 
-# The shared test Postgres is the container bobr-test-pg. When it exists,
+# The shared test Postgres is the container BOBR_TEST_PG_NAME. When it exists,
 # `make test` uses the host port it publishes, read with `docker port`.
-# BOBR_TEST_PG_PORT only picks the port when `make test-db` creates it.
+# BOBR_TEST_PG_PORT only picks the port when `make test-db` creates it;
+# 0 lets Docker pick a free one.
+BOBR_TEST_PG_NAME ?= bobr-test-pg
 BOBR_TEST_PG_PORT ?= 54329
-test_pg_port = $(or $(shell docker port bobr-test-pg 5432/tcp 2>/dev/null | sed -n '1s/.*://p'),$(BOBR_TEST_PG_PORT))
+test_pg_port = $(or $(shell docker port '$(BOBR_TEST_PG_NAME)' 5432/tcp 2>/dev/null | sed -n '1s/.*://p'),$(BOBR_TEST_PG_PORT))
 BOBR_TEST_DATABASE_URL ?= postgres://postgres:bobr@127.0.0.1:$(test_pg_port)/postgres?sslmode=disable
 
 # Resolved once, on first use, so `make clean` never downloads Go.
@@ -86,18 +88,7 @@ web:
 	cd web && pnpm install --frozen-lockfile && pnpm build
 
 test-db:
-	@if docker container inspect bobr-test-pg >/dev/null 2>&1; then \
-		docker start bobr-test-pg >/dev/null; \
-	else \
-		docker run -d --name bobr-test-pg -e POSTGRES_PASSWORD=bobr \
-			-p 127.0.0.1:$(BOBR_TEST_PG_PORT):5432 postgres:17 >/dev/null; \
-	fi
-	@i=0; until docker exec bobr-test-pg pg_isready -q -h 127.0.0.1 -U postgres; do \
-		i=$$((i + 1)); \
-		if [ $$i -ge 60 ]; then echo "bobr-test-pg is not ready after 60s" >&2; exit 1; fi; \
-		sleep 1; \
-	done
-	@echo "test Postgres ready on $$(docker port bobr-test-pg 5432/tcp | head -n 1)"
+	@BOBR_TEST_PG_NAME='$(BOBR_TEST_PG_NAME)' BOBR_TEST_PG_PORT='$(BOBR_TEST_PG_PORT)' ./scripts/test-db.sh
 
 clean:
 	rm -rf bin
