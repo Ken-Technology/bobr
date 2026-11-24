@@ -80,8 +80,9 @@ func writeError(w http.ResponseWriter, f ErrorFormat, status int, code, message 
 // errHops is the error of a call that has passed through too many bobr gateways.
 var errHops = errors.New("the call passed through more than 2 bobr gateways; a vendor's base URL points back at bobr")
 
-// callErrorStatus maps a CallResult's error to an HTTP status and an error code,
-// as the OpenAI-compatible and Anthropic-compatible routes answer it.
+// callErrorStatus maps a CallResult's error to an HTTP status and an error code.
+// Every call route takes its status from it, whatever its error format; the
+// code is the one the OpenAI-compatible and Anthropic-compatible routes answer.
 func callErrorStatus(err error) (status int, code string) {
 	var ve *core.VendorError
 	switch {
@@ -95,7 +96,7 @@ func callErrorStatus(err error) (status int, code string) {
 		return http.StatusInternalServerError, "internal"
 	}
 	switch ve.Kind {
-	case core.ErrRateLimit:
+	case core.ErrRateLimit, core.ErrLimited:
 		return http.StatusTooManyRequests, string(ve.Kind)
 	case core.ErrTimeout:
 		return http.StatusGatewayTimeout, string(ve.Kind)
@@ -103,7 +104,7 @@ func callErrorStatus(err error) (status int, code string) {
 		return 499, string(ve.Kind)
 	case core.ErrBadRequest, core.ErrRefused, core.ErrContextLength:
 		return http.StatusBadRequest, string(ve.Kind)
-	case core.ErrCircuitOpen, core.ErrLimited:
+	case core.ErrCircuitOpen:
 		return http.StatusServiceUnavailable, string(ve.Kind)
 	case core.ErrServer, core.ErrAuth, core.ErrBilling, core.ErrEmptyOutput, core.ErrBadOutput, core.ErrUnavailable:
 		return http.StatusBadGateway, string(ve.Kind)
@@ -117,10 +118,11 @@ func callErrorStatus(err error) (status int, code string) {
 // for limited and circuit_open) and Retry-After (whole seconds, at least 1)
 // for rate_limit, limited and circuit_open.
 //
-//   - FormatOpenAI and FormatAnthropic: the status and code of callErrorStatus;
-//     on the Anthropic route unavailable answers 404, which its SDK never retries.
-//   - FormatAdmin (the native and rerank routes): every vendor error is 502
-//     with code vendor_error and "kind"; the rest as callErrorStatus says.
+// The status is callErrorStatus's in every format, except that on the
+// Anthropic route unavailable answers 404, which its SDK never retries. The
+// OpenAI and Anthropic formats carry callErrorStatus's code; FormatAdmin (the
+// native and rerank routes) answers a vendor error with code vendor_error and
+// the kind in "kind".
 //
 // The caller's message never holds an address or a key: an auth or billing
 // failure gets fixed text, and the vendor's own words stay on the ledger row.
@@ -154,13 +156,13 @@ func (a *API) writeCallError(w http.ResponseWriter, f ErrorFormat, res *CallResu
 		if detail != "" {
 			msg += ": " + detail
 		}
-		switch {
-		case f == FormatAdmin:
-			w.Header().Set(core.HeaderShouldRetry, retry)
-			writeJSON(w, http.StatusBadGateway, adminError{Error: errorDetail{Code: "vendor_error", Message: msg, Kind: ve.Kind}})
-			return
-		case f == FormatAnthropic && ve.Kind == core.ErrUnavailable:
+		if f == FormatAnthropic && ve.Kind == core.ErrUnavailable {
 			status = http.StatusNotFound
+		}
+		if f == FormatAdmin {
+			w.Header().Set(core.HeaderShouldRetry, retry)
+			writeJSON(w, status, adminError{Error: errorDetail{Code: "vendor_error", Message: msg, Kind: ve.Kind}})
+			return
 		}
 	}
 	w.Header().Set(core.HeaderShouldRetry, retry)
@@ -190,15 +192,15 @@ func anthropicType(status int) string {
 }
 
 // writeStoreError maps a store error: ErrNotFound 404 not_found, ErrInvalid 400 invalid,
-// ErrExists and ErrVersionConflict 409 conflict (message: err.Error()), anything else 500 internal
-// with a generic message, after logging the error.
+// ErrExists, ErrVersionConflict and ErrConflict 409 conflict (message: err.Error()), anything else
+// 500 internal with a generic message, after logging the error.
 func (a *API) writeStoreError(w http.ResponseWriter, f ErrorFormat, err error) {
 	switch {
 	case errors.Is(err, core.ErrNotFound):
 		writeError(w, f, http.StatusNotFound, "not_found", err.Error())
 	case errors.Is(err, core.ErrInvalid):
 		writeError(w, f, http.StatusBadRequest, "invalid", err.Error())
-	case errors.Is(err, core.ErrExists), errors.Is(err, core.ErrVersionConflict):
+	case errors.Is(err, core.ErrExists), errors.Is(err, core.ErrVersionConflict), errors.Is(err, core.ErrConflict):
 		writeError(w, f, http.StatusConflict, "conflict", err.Error())
 	default:
 		a.p.Log.Error("request failed", "err", err)

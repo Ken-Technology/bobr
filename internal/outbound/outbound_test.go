@@ -4,6 +4,8 @@
 package outbound_test
 
 import (
+	"bytes"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
@@ -33,6 +35,10 @@ func TestAllowed(t *testing.T) {
 		{"fd00:ec2::254", false, false},
 		{"0.0.0.0", false, false},
 		{"::", false, false},
+		{"100.100.100.200", false, false},
+		{"100.64.0.1", true, false},
+		{"100.127.255.254", true, false},
+		{"100.128.0.1", true, true},
 	} {
 		ip := netip.MustParseAddr(c.ip)
 		if got := outbound.Allowed(ip, false); got != c.allow {
@@ -87,5 +93,25 @@ func TestClientRefusesAtDialTime(t *testing.T) {
 	}
 	if _, err := outbound.NewClient(false).Get("http://169.254.169.254/latest/meta-data/"); err == nil || !strings.Contains(err.Error(), "may call") {
 		t.Fatalf("the metadata address: %v", err)
+	}
+}
+
+// A proxy from the environment would fetch any address for bobr, past the dial check, so the client has none.
+func TestClientIgnoresProxyFromTheEnvironment(t *testing.T) {
+	if tr := outbound.NewClient(false).Transport.(*http.Transport); tr.Proxy != nil {
+		t.Fatal("the client takes its proxy from the environment")
+	}
+}
+
+// An operator learns from the server log that a dial was refused by the rule, not by the network.
+func TestRefusedDialIsLogged(t *testing.T) {
+	var buf bytes.Buffer
+	defer func(l *slog.Logger) { slog.SetDefault(l) }(slog.Default())
+	slog.SetDefault(slog.New(slog.NewTextHandler(&buf, nil)))
+	if _, err := outbound.NewClient(false).Get("http://169.254.169.254/"); err == nil {
+		t.Fatal("the metadata address was reached")
+	}
+	if out := buf.String(); !strings.Contains(out, "level=WARN") || !strings.Contains(out, "address=169.254.169.254") {
+		t.Fatalf("log = %q", out)
 	}
 }

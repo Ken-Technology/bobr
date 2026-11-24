@@ -16,6 +16,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/Ken-Technology/bobr/internal/core"
 	"github.com/Ken-Technology/bobr/internal/secretbox"
@@ -309,9 +310,14 @@ func hasUsage(u core.Usage) bool {
 // maxCallField is the most bytes a caller's X-Bobr-* value or model name may have.
 const maxCallField = 256
 
-// checkCallInput refuses a call whose X-Bobr-* values or model name are over 256 bytes or hold control
-// characters, and one that has passed through too many gateways. It empties each field it refuses, so the
-// refused row never stores it. The error wraps core.ErrInvalid, or is errHops.
+// plainText reports whether v is at most limit bytes of valid UTF-8 with no control characters.
+func plainText(v string, limit int) bool {
+	return len(v) <= limit && utf8.ValidString(v) && !strings.ContainsFunc(v, func(r rune) bool { return r < 0x20 || r == 0x7f })
+}
+
+// checkCallInput refuses a call whose X-Bobr-* values or model name are over 256 bytes, are not valid
+// UTF-8 or hold control characters, and one that has passed through too many gateways. It empties each
+// field it refuses, so the refused row never stores it. The error wraps core.ErrInvalid, or is errHops.
 func checkCallInput(in *CallInput) error {
 	var err error
 	for _, f := range []struct {
@@ -321,10 +327,10 @@ func checkCallInput(in *CallInput) error {
 		{core.HeaderOperation, &in.Operation}, {core.HeaderTenant, &in.Tenant}, {core.HeaderEntity, &in.Entity},
 		{core.HeaderUnit, &in.Unit}, {core.HeaderSession, &in.Session}, {"model", &in.Model},
 	} {
-		if len(*f.value) > maxCallField || strings.ContainsFunc(*f.value, func(r rune) bool { return r < 0x20 || r == 0x7f }) {
+		if !plainText(*f.value, maxCallField) {
 			*f.value = ""
 			if err == nil {
-				err = core.Errorf(core.ErrInvalid, "%s must be at most %d bytes, with no control characters", f.name, maxCallField)
+				err = core.Errorf(core.ErrInvalid, "%s must be at most %d bytes of valid UTF-8, with no control characters", f.name, maxCallField)
 			}
 		}
 	}

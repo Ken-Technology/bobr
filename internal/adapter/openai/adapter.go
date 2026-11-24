@@ -116,9 +116,11 @@ func classify(status int, h http.Header, body []byte) *core.VendorError {
 	case code == "context_length_exceeded" && status >= 400 && status < 500:
 		ve.Kind = core.ErrContextLength
 	// The vendor does not serve this model, or not any more: another vendor of the route may.
-	// The chat path is the model's path, so any 404 that got this far is one.
+	// The chat path is the model's path, so any 404 that got this far is one. "does not exist"
+	// counts only when the message names a model: "file x does not exist" is the caller's mistake.
 	case status == 404,
-		status >= 400 && status < 500 && (code == "model_not_found" || strings.Contains(lower, "deprecated") || strings.Contains(lower, "does not exist")):
+		status >= 400 && status < 500 && (code == "model_not_found" || strings.Contains(lower, "deprecated") ||
+			strings.Contains(lower, "does not exist") && strings.Contains(lower, "model")):
 		ve.Kind = core.ErrUnavailable
 	case status >= 400 && status < 500:
 		ve.Kind = core.ErrBadRequest
@@ -143,7 +145,8 @@ func transportError(ctx context.Context, err error, answered bool) *core.VendorE
 	return &core.VendorError{Kind: core.ErrServer, Message: "connection failed"}
 }
 
-// retryAfter reads retry-after-ms (milliseconds), else Retry-After (seconds or an HTTP date). It is never below 0.
+// retryAfter reads retry-after-ms (milliseconds), else Retry-After (seconds or an HTTP date). It is never
+// below 0 and never above one hour, whatever the vendor sent.
 func retryAfter(h http.Header) time.Duration {
 	if v := h.Get("retry-after-ms"); v != "" {
 		if ms, err := strconv.ParseFloat(v, 64); err == nil {
@@ -158,16 +161,21 @@ func retryAfter(h http.Header) time.Duration {
 		return duration(s)
 	}
 	if at, err := http.ParseTime(v); err == nil {
-		return max(0, time.Until(at))
+		return min(maxRetryAfter, max(0, time.Until(at)))
 	}
 	return 0
 }
 
-// duration turns seconds into a Duration, never below 0. The comparison is false for NaN, which gives 0 too.
+// maxRetryAfter caps the wait a vendor asks for.
+const maxRetryAfter = time.Hour
+
+// duration turns seconds into a Duration between 0 and one hour. The comparison is false for NaN, which
+// gives 0 too. The cap comes before the conversion, which overflows for a large enough number.
 func duration(seconds float64) time.Duration {
 	if !(seconds > 0) {
 		return 0
 	}
+	seconds = min(seconds, maxRetryAfter.Seconds())
 	return time.Duration(seconds * float64(time.Second))
 }
 

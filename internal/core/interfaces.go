@@ -61,6 +61,7 @@ var (
 	ErrNoChange        = errors.New("no change")      // the new spec equals the stored one
 	ErrExists          = errors.New("already exists") // a project or key name that is taken
 	ErrInvalid         = errors.New("invalid")        // a write the store refuses, or a call bobr refuses; wrap it with the reason: Errorf(ErrInvalid, "...")
+	ErrConflict        = errors.New("conflict")       // a write the stored state forbids, such as revoking the project's last admin key; wrap it with the reason
 )
 
 // Store is bobr's database.
@@ -107,6 +108,9 @@ type Store interface {
 	ListKeys(ctx context.Context, project string) ([]APIKey, error)
 	// RevokeKey sets the key's RevokedAt and returns the revoked key. A key
 	// already revoked is returned as it is, with a nil Change; nothing is written.
+	// Revoking the project's last live admin key is an error wrapping ErrConflict
+	// ("this is the project's last admin key"), decided inside the write's
+	// transaction, so two revokes at once cannot both pass.
 	RevokeKey(ctx context.Context, project, id string, a Audit) (*APIKey, *Change, error)
 
 	// PutSecret creates or replaces a secret.
@@ -287,9 +291,10 @@ type Router interface {
 	// onAttempt as an Attempt with that Target and Err set to the refusal, with
 	// no send and no done. An allowed target gets send, then
 	// done(att.Usage, att.Err), then onAttempt(att). Do stops after an attempt
-	// with Committed set or with no error. It returns nil on success, the last
-	// attempt's *VendorError when every target failed or was refused, or an
-	// error wrapping ErrInvalid when the model has no route.
+	// with Committed set or with no error. It returns nil on success; when every
+	// target failed or was refused, the last error from a vendor the call was
+	// actually sent to as a *VendorError, or the last refusal when nothing was
+	// sent; or an error wrapping ErrInvalid when the model has no route.
 	Do(ctx context.Context, snap *Snapshot, r *Resolved, h RouteHints, send Send, onAttempt func(Attempt)) error
 }
 
@@ -313,7 +318,8 @@ type ThinkingMapper interface {
 
 // Pricer computes the cost of one attempt. The pipeline calls it for every
 // attempt whose usage is not zero, failed ones included, and records
-// CostNone itself for an attempt with no usage.
+// CostNone itself for an attempt with no usage. A row's cost source is CostNone
+// when the attempt has no usage or no price.
 type Pricer interface {
 	Cost(model ModelSpec, rv RouteVendor, u Usage) (usd float64, source CostSource)
 }

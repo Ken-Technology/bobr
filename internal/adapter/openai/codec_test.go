@@ -241,9 +241,14 @@ func TestResponses(t *testing.T) {
 			t.Errorf("%s: %v, want %s", name, err, c.kind)
 		}
 		// An answer the vendor billed comes back with the error; one bobr could not read does not.
-		if billed := c.kind != core.ErrBadOutput; (resp != nil) != billed {
+		if billed := name != "not json"; (resp != nil) != billed {
 			t.Errorf("%s: response %+v beside the error", name, resp)
 		}
+	}
+	// An answer with no choices still says what the vendor billed.
+	resp, err = openai.DecodeResponse([]byte(`{"id":"x","model":"m","choices":[],"usage":{"prompt_tokens":20,"completion_tokens":7}}`))
+	if err == nil || resp == nil || resp.Usage.InputTokens != 20 || resp.Usage.OutputTokens != 7 || resp.Format != "openai" {
+		t.Fatalf("no choices, billed: %+v %v", resp, err)
 	}
 }
 
@@ -316,6 +321,14 @@ func TestAnswerExtras(t *testing.T) {
 	top = jsonValue(t, out).(map[string]any)
 	if _, has := top["system_fingerprint"]; has || top["service_tier"] != nil {
 		t.Fatalf("answer = %s", out)
+	}
+	// Another format's extras mean something else in OpenAI's: they are never written.
+	resp.Format = "anthropic"
+	out, _ = openai.EncodeResponse(resp, "m", 1)
+	top = jsonValue(t, out).(map[string]any)
+	msg = top["choices"].([]any)[0].(map[string]any)["message"].(map[string]any)
+	if _, has := top["system_fingerprint"]; has || top["service_tier"] != nil || msg["refusal"] != nil {
+		t.Fatalf("answer from another format = %s", out)
 	}
 }
 

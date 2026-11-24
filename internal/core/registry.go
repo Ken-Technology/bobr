@@ -11,11 +11,14 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net/netip"
 	"net/url"
 	"slices"
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/Ken-Technology/bobr/internal/outbound"
 )
 
 // Kind is the kind of a registry object.
@@ -113,7 +116,8 @@ type VendorSpec struct {
 	KeyRef    string `json:"key_ref,omitempty"`    // name of the secret that holds the vendor key
 	KeyHeader string `json:"key_header,omitempty"` // "" means the adapter's default: "Authorization: Bearer <key>" for openai, "x-api-key: <key>" for anthropic; set sends "<KeyHeader>: <key>"
 	// Headers are sent on every request. They are not secret: any read key can
-	// read them and export writes them, so a vendor key never goes here.
+	// read them and export writes them, so a vendor key never goes here. A name
+	// that starts with X-Bobr- (any case) is refused: bobr sets those itself.
 	Headers        map[string]string `json:"headers,omitempty"`
 	MaxTokensField string            `json:"max_tokens_field,omitempty"` // "" means "max_tokens"; the only other value is "max_completion_tokens"
 }
@@ -394,8 +398,8 @@ func (s *VendorSpec) validate(p *problems) {
 	if s.Adapter != "openai" && s.Adapter != "anthropic" {
 		p.add("adapter", "must be openai or anthropic, got %q", s.Adapter)
 	}
-	if !validOutboundURL(s.BaseURL) {
-		p.add("base_url", "must be an http or https URL with no user info, query or fragment, got %q", s.BaseURL)
+	if !validOutboundURL(s.BaseURL) || strings.Contains(s.BaseURL, "?") {
+		p.add("base_url", "must be an http or https URL with no user info, query or fragment, and not a link-local or metadata address, got %q", s.BaseURL)
 	}
 	if s.KeyRef != "" && !ValidName(s.KeyRef) {
 		p.add("key_ref", "must be a secret name, got %q", s.KeyRef)
@@ -414,6 +418,8 @@ func (s *VendorSpec) validate(p *problems) {
 	for _, name := range sortedKeys(s.Headers) {
 		if !validHeaderName(name) {
 			p.add("headers", "%q is not an HTTP header name", name)
+		} else if strings.HasPrefix(strings.ToLower(name), "x-bobr-") {
+			p.add("headers", "must not set %s: bobr sets the X-Bobr-* headers itself", name)
 		} else if strings.EqualFold(name, keyHeader) {
 			p.add("headers", "must not set %s, which carries the vendor key; store the key as a secret and name it in key_ref", name)
 		}
@@ -566,7 +572,7 @@ func (s *OverrideSpec) validate(p *problems) {
 func (s *SettingsSpec) validate(p *problems) {
 	s.Defaults.validate(p, "defaults")
 	if s.ChangeWebhookURL != "" && !validOutboundURL(s.ChangeWebhookURL) {
-		p.add("change_webhook_url", "must be an http or https URL with no user info, query or fragment, got %q", s.ChangeWebhookURL)
+		p.add("change_webhook_url", "must be an http or https URL with no user info or fragment, and not a link-local or metadata address, got %q", s.ChangeWebhookURL)
 	}
 	if s.WebhookSecretRef != "" && !ValidName(s.WebhookSecretRef) {
 		p.add("webhook_secret_ref", "must be a secret name, got %q", s.WebhookSecretRef)
@@ -638,13 +644,20 @@ func sortedKeys[K ~string, V any](m map[K]V) []K {
 }
 
 // validOutboundURL reports whether s is an http or https URL bobr may send
-// requests to: no user info, no query and no fragment. "?" and "#" are looked
-// for in the raw string, because url.Parse drops an empty query or fragment,
-// and a trailing "#" would cancel the path an adapter appends.
+// requests to: no user info, no fragment, and a host that is not a literal
+// address outbound.Allowed always refuses (link-local, unspecified, cloud
+// metadata), so that mistake shows when the URL is saved. The check when the
+// connection is made stays the real guard: a name can resolve to anything.
+// "#" is looked for in the raw string, because url.Parse drops an empty
+// fragment, and a trailing "#" would cancel the path an adapter appends. A
+// vendor's base_url also refuses a query; a change webhook URL may carry one.
 func validOutboundURL(s string) bool {
 	u, err := url.Parse(s)
-	return err == nil && (u.Scheme == "http" || u.Scheme == "https") && u.Host != "" &&
-		u.User == nil && !strings.ContainsAny(s, "?#")
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" || u.User != nil || strings.Contains(s, "#") {
+		return false
+	}
+	ip, err := netip.ParseAddr(u.Hostname())
+	return err != nil || outbound.Allowed(ip, false)
 }
 
 // Errorf returns an error whose text is the formatted message and which

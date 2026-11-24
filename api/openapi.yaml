@@ -885,8 +885,9 @@ paths:
         through to OpenAI-format vendors, except `service_tier`, which only the
         route sets. `logprobs: true`, `top_logprobs`, `audio` and `modalities`
         with `"audio"` are refused with 400 `invalid`: bobr would drop that
-        part of the answer. The body is at most 32 MiB. Every answer after the
-        key check carries `X-Bobr-Call-Id` and leaves a ledger row, a refusal
+        part of the answer. The body is at most 32 MiB and must arrive within
+        60 seconds. Every answer after the key check carries `X-Bobr-Call-Id`
+        and leaves a ledger row, a refusal
         included. bobr sends `X-Bobr-Hop` on every vendor request, one above
         the value the call arrived with; a call that arrives with more than 2
         answers 508 `loop`, so a vendor whose base URL points back at bobr
@@ -939,6 +940,11 @@ paths:
           description: |
             The caller went away before the answer. Nobody reads this answer;
             it is the status in bobr's log, and the ledger row says `canceled`.
+          headers:
+            X-Bobr-Call-Id:
+              $ref: "#/components/headers/CallId"
+            x-should-retry:
+              $ref: "#/components/headers/ShouldRetry"
           content:
             application/json:
               schema:
@@ -1028,13 +1034,27 @@ paths:
               schema:
                 $ref: "#/components/schemas/RerankResponse"
         "400":
-          $ref: "#/components/responses/Invalid"
+          $ref: "#/components/responses/CallError"
         "401":
           $ref: "#/components/responses/Unauthorized"
         "403":
           $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/CallError"
+        "413":
+          $ref: "#/components/responses/CallError"
+        "429":
+          $ref: "#/components/responses/VendorFailed"
+        "499":
+          $ref: "#/components/responses/CallError"
         "502":
           $ref: "#/components/responses/VendorFailed"
+        "503":
+          $ref: "#/components/responses/CallError"
+        "504":
+          $ref: "#/components/responses/VendorFailed"
+        "508":
+          $ref: "#/components/responses/CallError"
 
   /v1/models:
     get:
@@ -1126,7 +1146,10 @@ paths:
         `request.stream: true` answers 400 `invalid`. When the registry does
         not know `operation`, the call runs on `model`. `deadline_ms` bounds the
         whole call, every attempt included. The session is `X-Bobr-Session`,
-        or `request.session_id` when the header is absent.
+        or `request.session_id` when the header is absent. The body is at most
+        32 MiB and must arrive within 60 seconds. Every answer after the key
+        check carries `X-Bobr-Call-Id` and leaves a ledger row, a refusal
+        included.
       x-bobr-role: call
       security:
         - bearerAuth: []
@@ -1161,15 +1184,27 @@ paths:
               schema:
                 $ref: "#/components/schemas/NativeCallResponse"
         "400":
-          $ref: "#/components/responses/Invalid"
+          $ref: "#/components/responses/CallError"
         "401":
           $ref: "#/components/responses/Unauthorized"
         "403":
           $ref: "#/components/responses/Forbidden"
         "404":
-          $ref: "#/components/responses/NotFound"
+          $ref: "#/components/responses/CallError"
+        "413":
+          $ref: "#/components/responses/CallError"
+        "429":
+          $ref: "#/components/responses/VendorFailed"
+        "499":
+          $ref: "#/components/responses/CallError"
         "502":
           $ref: "#/components/responses/VendorFailed"
+        "503":
+          $ref: "#/components/responses/CallError"
+        "504":
+          $ref: "#/components/responses/VendorFailed"
+        "508":
+          $ref: "#/components/responses/CallError"
 
   /v1/ledger/calls:
     post:
@@ -1379,41 +1414,43 @@ components:
       name: X-Bobr-Reason
       in: header
       required: true
-      description: Why this write is made. Stored on the change.
+      description: Why this write is made. Stored on the change. At most 1,000 bytes of valid UTF-8, with no control characters.
       schema:
         type: string
         minLength: 1
+        maxLength: 1000
     OnBehalfOf:
       name: X-Bobr-On-Behalf-Of
       in: header
-      description: The issue or person an agent acts for. Stored on the change.
+      description: The issue or person an agent acts for. Stored on the change. At most 1,000 bytes of valid UTF-8, with no control characters.
       schema:
         type: string
+        maxLength: 1000
     OperationHeader:
       name: X-Bobr-Operation
       in: header
-      description: The registry operation this call is. At most 256 bytes, with no control characters.
+      description: The registry operation this call is. At most 256 bytes of valid UTF-8, with no control characters.
       schema:
         type: string
         maxLength: 256
     TenantHeader:
       name: X-Bobr-Tenant
       in: header
-      description: The caller's tenant, for overrides and the ledger. At most 256 bytes, with no control characters.
+      description: The caller's tenant, for overrides and the ledger. At most 256 bytes of valid UTF-8, with no control characters.
       schema:
         type: string
         maxLength: 256
     EntityHeader:
       name: X-Bobr-Entity
       in: header
-      description: The entity the call is about, for overrides and the ledger. At most 256 bytes, with no control characters.
+      description: The entity the call is about, for overrides and the ledger. At most 256 bytes of valid UTF-8, with no control characters.
       schema:
         type: string
         maxLength: 256
     UnitHeader:
       name: X-Bobr-Unit
       in: header
-      description: A stable key for variant assignment, so one unit always gets the same variant. At most 256 bytes, with no control characters.
+      description: A stable key for variant assignment, so one unit always gets the same variant. At most 256 bytes of valid UTF-8, with no control characters.
       schema:
         type: string
         maxLength: 256
@@ -1423,7 +1460,8 @@ components:
       description: |
         A conversation or agent session. The route engine sends the calls of
         one session to the same vendor while it stays healthy, so the vendor's
-        prompt cache stays warm. At most 256 bytes, with no control characters.
+        prompt cache stays warm. At most 256 bytes of valid UTF-8, with no
+        control characters.
       schema:
         type: string
         maxLength: 256
@@ -1517,10 +1555,39 @@ components:
     VendorFailed:
       description: |
         Every attempt failed or was refused. Code `vendor_error`, with `kind`
-        set to the last attempt's error kind. `Retry-After` is set when `kind`
-        is rate_limit, limited or circuit_open. The message never holds an
-        address or a key; for `auth` and `billing` it is fixed text, and the
-        vendor's own words stay on the ledger row.
+        set to the kind of the last error from a vendor the call was actually
+        sent to, or of the last refusal when no vendor was sent to. The status
+        follows `kind`, as on the OpenAI-compatible route: 400 for
+        `bad_request`, `refused` and `context_length`, 429 for `rate_limit`
+        and `limited`, 499 for `canceled`, 503 for `circuit_open`, 504 for
+        `timeout`, and 502 for `server_error`, `auth`, `billing`,
+        `empty_output`, `bad_output` and `unavailable`. `Retry-After` is set
+        when `kind` is rate_limit, limited or circuit_open. The message never
+        holds an address or a key; for `auth` and `billing` it is fixed text,
+        and the vendor's own words stay on the ledger row.
+      headers:
+        X-Bobr-Call-Id:
+          $ref: "#/components/headers/CallId"
+        Retry-After:
+          $ref: "#/components/headers/RetryAfter"
+        x-should-retry:
+          $ref: "#/components/headers/ShouldRetry"
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    CallError:
+      description: |
+        An error of a native-format call route. It carries `X-Bobr-Call-Id`
+        and `x-should-retry` and leaves a ledger row, except the key check's
+        503 `unavailable`. The code is `invalid` (400; 413 for a body over 32
+        MiB), `not_found` (404: an unknown operation with no `model`, or an
+        unknown model), `canceled` (499: the caller went away), `limited`
+        (503: bobr holds too many request bodies, with `Retry-After: 1`),
+        `unavailable` (503: bobr cannot check keys right now, with
+        `Retry-After: 1`), `loop` (508: the call passed through more than 2
+        bobr gateways), `internal` (500), or `vendor_error`, whose status
+        follows its `kind` as `VendorFailed` lists.
       headers:
         X-Bobr-Call-Id:
           $ref: "#/components/headers/CallId"
@@ -1534,15 +1601,17 @@ components:
             $ref: "#/components/schemas/Error"
     OpenAIError:
       description: |
-        An error in the OpenAI format. `error.code` is `unauthorized` (401,
-        the only answer without `X-Bobr-Call-Id`), `invalid` (400, 413),
-        `not_found` (404), `loop` (508: the call passed through more than 2
-        bobr gateways), `unavailable` (503: bobr cannot check keys right now),
-        `internal` (500), or the error kind of the last attempt: `bad_request`,
-        `refused` and `context_length` (400), `rate_limit` (429), `canceled`
-        (499), `limited` and `circuit_open` (503), `timeout` (504),
-        `server_error`, `auth`, `billing`, `empty_output`, `bad_output` and
-        `unavailable` (502).
+        An error in the OpenAI format. `error.code` is `unauthorized` (401)
+        or `unavailable` (503: bobr cannot check keys right now), the key
+        check's two answers, which carry no `X-Bobr-Call-Id`; `invalid` (400;
+        413 for a body over 32 MiB), `not_found` (404), `limited` (503: bobr
+        holds too many request bodies), `canceled` (499), `loop` (508: the call
+        passed through more than 2 bobr gateways), `internal` (500); or the
+        error kind of the last error from a vendor the call was actually sent
+        to (of the last refusal when none was): `bad_request`, `refused` and
+        `context_length` (400), `rate_limit` and `limited` (429), `canceled`
+        (499), `circuit_open` (503), `timeout` (504), `server_error`, `auth`,
+        `billing`, `empty_output`, `bad_output` and `unavailable` (502).
       headers:
         X-Bobr-Call-Id:
           $ref: "#/components/headers/CallId"
@@ -1710,7 +1779,11 @@ components:
         base_url:
           type: string
           format: uri
-          description: An http or https URL.
+          description: |
+            An http or https URL with no user info, query or fragment. A
+            literal link-local, unspecified or cloud metadata address is
+            refused when it is saved; every address is checked again when bobr
+            connects.
         key_ref:
           type: string
           description: The name of the secret that holds the vendor key.
@@ -1726,8 +1799,9 @@ components:
           description: |
             Sent on every request. Not secret: any read key can read them and
             export writes them. They may not set the header that carries the
-            vendor key: `key_header`, or the adapter's default when it is
-            absent.
+            vendor key (`key_header`, or the adapter's default when it is
+            absent), nor a header whose name starts with `X-Bobr-` in any
+            case: bobr sets those itself.
           additionalProperties:
             type: string
         max_tokens_field:
@@ -2003,7 +2077,13 @@ components:
         change_webhook_url:
           type: string
           format: uri
-          description: Where bobr POSTs each change, as the `change` webhook describes.
+          description: |
+            Where bobr POSTs each change, as the `change` webhook describes. An
+            http or https URL with no user info or fragment; it may carry a
+            query. A token in the query is readable by every `read` key, in
+            exports and in change events: `webhook_secret_ref` is the place for
+            a secret. A literal link-local, unspecified or cloud metadata
+            address is refused.
         webhook_secret_ref:
           type: string
           description: |
@@ -2249,14 +2329,18 @@ components:
           enum: [stop, length, tool_calls, content_filter]
         usage:
           $ref: "#/components/schemas/Usage"
+        format:
+          type: string
+          enum: [openai, anthropic]
+          description: The vendor format the answer came in, set by the adapter that read it.
         extra:
           type: object
           additionalProperties: true
           description: |
             Answer fields bobr does not model, as the vendor sent them (from an
             OpenAI-format vendor: `refusal`, `system_fingerprint`,
-            `service_tier`). A route of the vendor's own format writes them
-            back to the caller.
+            `service_tier`). Only a route of the format `format` names writes
+            them back to the caller.
     Chunk:
       type: object
       description: One piece of a streamed response. Tool call arguments arrive as fragments.
@@ -2345,7 +2429,7 @@ components:
         Rows the server writes always carry the fields without a default. The
         first attempt's row `id` equals its `call_id`. A failed attempt the
         vendor billed (an empty or refused answer) carries its usage and its
-        cost: `cost_source` is `none` only when the attempt has no usage.
+        cost: `cost_source` is `none` when the attempt has no usage or no price.
       properties:
         id:
           type: string
@@ -2588,9 +2672,10 @@ components:
                 unauthorized (401), forbidden (403), not_found (404), invalid (400, 413),
                 conflict (409), no_change (200, with "changed": false), internal (500),
                 unavailable (503 with Retry-After 1: bobr cannot check keys right now).
-                Call routes only: vendor_error (502, with `kind`), limited (503: bobr
-                holds too many request bodies), canceled (499), loop (508: the call
-                passed through more than 2 bobr gateways).
+                Call routes only: vendor_error (with `kind`; its status follows the
+                kind, as `VendorFailed` lists), limited (503: bobr holds too many
+                request bodies), canceled (499), loop (508: the call passed through
+                more than 2 bobr gateways).
               enum: [unauthorized, forbidden, not_found, invalid, conflict, no_change, internal, unavailable, vendor_error, limited, canceled, loop]
             message:
               type: string

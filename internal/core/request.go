@@ -134,9 +134,12 @@ type Response struct {
 	ToolCalls    []ToolCall    `json:"tool_calls,omitempty"`
 	FinishReason string        `json:"finish_reason"` // "stop" | "length" | "tool_calls" | "content_filter"
 	Usage        Usage         `json:"usage"`
+	// Format is the vendor format the answer came in: "openai" | "anthropic",
+	// set by the adapter that decoded it.
+	Format string `json:"format,omitempty"`
 	// Extra holds answer fields bobr does not model, as the vendor sent them
 	// (OpenAI: refusal, system_fingerprint, service_tier). Only an encoder of
-	// the vendor's own format writes them back to the caller.
+	// the vendor's own format, the one Format names, writes them back to the caller.
 	Extra map[string]json.RawMessage `json:"extra,omitempty"`
 }
 

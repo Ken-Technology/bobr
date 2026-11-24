@@ -167,3 +167,55 @@ func TestKeysAndSecretsWithAuditRows(t *testing.T) {
 		t.Fatalf("snapshot of an unknown project: want ErrNotFound, got %v", err)
 	}
 }
+
+// The project's last live admin key is never revoked, so a project cannot lock its admins out. The check
+// runs under the project's write lock: two admins revoked at once leave one.
+func TestLastAdminKeyIsNotRevoked(t *testing.T) {
+	ctx := context.Background()
+	st := testdb.Store(t)
+	newProject(t, st, "solo")
+	keys, err := st.ListKeys(ctx, "solo")
+	if err != nil || len(keys) != 1 || keys[0].Role != core.RoleAdmin {
+		t.Fatalf("keys: %+v %v", keys, err)
+	}
+	first := keys[0]
+	last, _ := st.LastChangeID(ctx, "solo")
+	if _, _, err := st.RevokeKey(ctx, "solo", first.ID, audit); !errors.Is(err, core.ErrConflict) || err.Error() != "this is the project's last admin key" {
+		t.Fatalf("the only admin key: %v", err)
+	}
+	if found, _ := st.FindKey(ctx, "hash-solo"); found == nil || found.RevokedAt != nil {
+		t.Fatalf("the refused revoke revoked the key: %+v", found)
+	}
+	if now, _ := st.LastChangeID(ctx, "solo"); now != last {
+		t.Fatal("the refused revoke wrote a change")
+	}
+
+	// A second admin key lets the first go, and is then the last.
+	second := core.APIKey{ID: core.NewID(), Project: "solo", Name: "admin-2", Role: core.RoleAdmin, Prefix: "bobr_admin2p"}
+	if _, err := st.CreateKey(ctx, second, "solo-admin-2", audit); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := st.RevokeKey(ctx, "solo", first.ID, audit); err != nil {
+		t.Fatalf("one of two admin keys: %v", err)
+	}
+	if _, _, err := st.RevokeKey(ctx, "solo", second.ID, audit); !errors.Is(err, core.ErrConflict) {
+		t.Fatalf("the remaining admin key: %v", err)
+	}
+
+	// Two admin keys revoked at once: exactly one revoke passes.
+	third := core.APIKey{ID: core.NewID(), Project: "solo", Name: "admin-3", Role: core.RoleAdmin, Prefix: "bobr_admin3p"}
+	if _, err := st.CreateKey(ctx, third, "solo-admin-3", audit); err != nil {
+		t.Fatal(err)
+	}
+	errs := make(chan error, 2)
+	for _, id := range []string{second.ID, third.ID} {
+		go func() {
+			_, _, err := st.RevokeKey(ctx, "solo", id, audit)
+			errs <- err
+		}()
+	}
+	e1, e2 := <-errs, <-errs
+	if (e1 == nil) == (e2 == nil) || !errors.Is(errors.Join(e1, e2), core.ErrConflict) {
+		t.Fatalf("two revokes at once: %v, %v", e1, e2)
+	}
+}

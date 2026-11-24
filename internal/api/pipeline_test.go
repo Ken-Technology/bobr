@@ -9,8 +9,10 @@ import (
 	"encoding/json"
 	"errors"
 	"log/slog"
+	"math"
 	"net/http"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -357,16 +359,22 @@ func TestRefusalsBeforeTheCallLeaveARow(t *testing.T) {
 
 	// The call's own values are bounded; a refused value is not stored on the row.
 	resp, body = chat(t, srv, sayHi, core.HeaderTenant, strings.Repeat("t", 257))
-	wantOpenAIError(t, resp, body, 400, "invalid", "X-Bobr-Tenant must be at most 256 bytes, with no control characters")
-	if row := refused(resp, core.ErrBadRequest, "X-Bobr-Tenant must be at most 256 bytes, with no control characters"); row.Tenant != "" {
+	wantOpenAIError(t, resp, body, 400, "invalid", "X-Bobr-Tenant must be at most 256 bytes of valid UTF-8, with no control characters")
+	if row := refused(resp, core.ErrBadRequest, "X-Bobr-Tenant must be at most 256 bytes of valid UTF-8, with no control characters"); row.Tenant != "" {
 		t.Fatalf("the refused tenant was stored: %d bytes", len(row.Tenant))
 	}
 	resp, body = chat(t, srv, sayHi, core.HeaderEntity, "a\tb")
-	wantOpenAIError(t, resp, body, 400, "invalid", "X-Bobr-Entity must be at most 256 bytes, with no control characters")
+	wantOpenAIError(t, resp, body, 400, "invalid", "X-Bobr-Entity must be at most 256 bytes of valid UTF-8, with no control characters")
 	resp, body = chat(t, srv, `{"model":"small\u0000-1","messages":[{"role":"user","content":"hi"}]}`)
-	wantOpenAIError(t, resp, body, 400, "invalid", "model must be at most 256 bytes, with no control characters")
+	wantOpenAIError(t, resp, body, 400, "invalid", "model must be at most 256 bytes of valid UTF-8, with no control characters")
 	if row := oneRow(t, srv, resp); row.Model != "" {
 		t.Fatalf("the refused model was stored: %q", row.Model)
+	}
+	// A byte that is not UTF-8 is refused before any vendor bills the call, and the row is still written.
+	resp, body = chat(t, srv, sayHi, core.HeaderTenant, "a\xff")
+	wantOpenAIError(t, resp, body, 400, "invalid", "X-Bobr-Tenant must be at most 256 bytes of valid UTF-8, with no control characters")
+	if row := refused(resp, core.ErrBadRequest, "X-Bobr-Tenant must be at most 256 bytes of valid UTF-8, with no control characters"); row.Tenant != "" {
+		t.Fatalf("the refused tenant was stored: %q", row.Tenant)
 	}
 
 	// A call that has passed through more than 2 bobr gateways is a loop.
@@ -381,6 +389,48 @@ func TestRefusalsBeforeTheCallLeaveARow(t *testing.T) {
 	resp, _ = chat(t, srv, `{"stream":true}`, "Authorization", "")
 	if resp.StatusCode != 401 || resp.Header.Get(core.HeaderCallID) != "" {
 		t.Fatalf("401: %d %v", resp.StatusCode, resp.Header)
+	}
+}
+
+// A vendor's NUL bytes never cost a row: the text columns are cleaned before the insert.
+func TestVendorBytesNeverLoseTheRow(t *testing.T) {
+	srv, fv := slice(t)
+	fv.Script(fakevendor.Reply{Body: `{"id":"x","model":"small-1","choices":[{"index":0,"message":{"role":"assistant","content":"hi"},
+		"finish_reason":"stop\u0000"}],"usage":{"prompt_tokens":12,"completion_tokens":5}}`})
+	resp, body := chat(t, srv, sayHi)
+	if resp.StatusCode != 200 {
+		t.Fatalf("%d %s", resp.StatusCode, body)
+	}
+	if row := oneRow(t, srv, resp); row.FinishReason != "stop" || row.CostUSD != 0.000022 {
+		t.Fatalf("row = %+v", row)
+	}
+	fv.Script(fakevendor.Reply{Status: 400, Body: `{"error":{"message":"bad\u0000 input"}}`})
+	resp, body = chat(t, srv, sayHi)
+	wantOpenAIError(t, resp, body, 400, "bad_request", "")
+	if row := oneRow(t, srv, resp); row.ErrorKind != core.ErrBadRequest || row.ErrorMessage != "bad input" {
+		t.Fatalf("row = %+v", row)
+	}
+}
+
+// DS16: two attempts the vendors billed. The cost header is their sum, and equals the rows.
+func TestTwoPricedAttempts(t *testing.T) {
+	srv, a, _ := twoVendors(t, func(p *api.Parts) { p.Router = walkRouter{}; p.Thinking = capsThinking{} })
+	// fake-a bills 50 prompt and 512 reasoning tokens for an empty answer; fake-c answers (12 and 5).
+	a.Script(fakevendor.Reply{Body: `{"id":"x","model":"a-small","choices":[{"index":0,"message":{"role":"assistant","content":""},
+		"finish_reason":"length"}],"usage":{"prompt_tokens":50,"completion_tokens":512,"completion_tokens_details":{"reasoning_tokens":512}}}`})
+	resp, body := chat(t, srv, sayHi, core.HeaderOperation, "support.two")
+	if resp.StatusCode != 200 || resp.Header.Get(core.HeaderFellBack) != "true" {
+		t.Fatalf("%d %v %s", resp.StatusCode, resp.Header, body)
+	}
+	rows := rowsOf(t, srv, resp)
+	slices.SortFunc(rows, func(x, y core.CallRow) int { return x.Attempt - y.Attempt })
+	if len(rows) != 2 || rows[0].ErrorKind != core.ErrEmptyOutput || rows[0].CostUSD != 0.001074 || rows[0].CostSource != core.CostPriceTable ||
+		rows[1].Status != "ok" || rows[1].CostUSD != 0.000022 {
+		t.Fatalf("rows = %+v", rows)
+	}
+	header, err := strconv.ParseFloat(resp.Header.Get(core.HeaderCost), 64)
+	if err != nil || resp.Header.Get(core.HeaderCost) != "0.001096" || header != math.Round((rows[0].CostUSD+rows[1].CostUSD)*1e9)/1e9 {
+		t.Fatalf("X-Bobr-Cost %q, rows %v and %v", resp.Header.Get(core.HeaderCost), rows[0].CostUSD, rows[1].CostUSD)
 	}
 }
 

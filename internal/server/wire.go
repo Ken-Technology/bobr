@@ -30,6 +30,8 @@ func Wire(cfg config.Config, st core.Store, log *slog.Logger, version string) (a
 	}
 	// A blank line parts the lines below, so two tasks that each change one part merge cleanly.
 
+	p.BodyBudget = cfg.BodyBudget
+
 	p.Registry = registry.New(st, 2*time.Second, log)
 
 	p.Resolver = simple.Resolver{}

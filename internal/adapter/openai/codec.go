@@ -380,9 +380,10 @@ type usage struct {
 // maxUsageRaw is the largest vendor usage object kept in Usage.Raw.
 const maxUsageRaw = 4 << 10
 
-// DecodeResponse reads an OpenAI chat completion. Its error is always a *core.VendorError. An answer with
-// no text and no tool call is an error (refused or empty_output) that comes with the response all the
-// same, because the vendor billed it: the response carries the usage.
+// DecodeResponse reads an OpenAI chat completion, with Format "openai". Its error is always a
+// *core.VendorError. An answer with no choices (bad_output), or with no text and no tool call (refused
+// or empty_output), is an error that comes with the response all the same, because the vendor billed
+// it: the response carries the usage.
 func DecodeResponse(body []byte) (*core.Response, error) {
 	bad := func(kind core.ErrorKind, msg string) error {
 		return &core.VendorError{Kind: kind, HTTPStatus: 200, Message: msg}
@@ -391,11 +392,28 @@ func DecodeResponse(body []byte) (*core.Response, error) {
 	if err := json.Unmarshal(body, &c); err != nil {
 		return nil, bad(core.ErrBadOutput, "the vendor's answer is not a JSON chat completion")
 	}
+	out := &core.Response{ID: c.ID, VendorModel: c.Model, Format: "openai"}
+	var u usage
+	if present(c.Usage) && json.Unmarshal(c.Usage, &u) == nil {
+		cached, written := max(0, u.PromptTokensDetails.CachedTokens), max(0, u.PromptTokensDetails.CacheWriteTokens)
+		reasoning := max(0, u.CompletionTokensDetails.ReasoningTokens)
+		out.Usage = core.Usage{
+			InputTokens:      max(0, u.PromptTokens-cached-written),
+			CacheReadTokens:  cached,
+			CacheWriteTokens: written,
+			ReasoningTokens:  reasoning,
+			OutputTokens:     max(0, u.CompletionTokens-reasoning),
+		}
+		// Postgres cannot store \u0000 in jsonb, and a row must never fail on what a vendor sent.
+		if len(c.Usage) <= maxUsageRaw && !bytes.Contains(c.Usage, []byte(`\u0000`)) {
+			out.Usage.Raw = c.Usage
+		}
+	}
 	if len(c.Choices) == 0 {
-		return nil, bad(core.ErrBadOutput, "the vendor's answer has no choices")
+		return out, bad(core.ErrBadOutput, "the vendor's answer has no choices")
 	}
 	ch := c.Choices[0]
-	out := &core.Response{ID: c.ID, VendorModel: c.Model, FinishReason: ch.FinishReason}
+	out.FinishReason = ch.FinishReason
 	var text string
 	if json.Unmarshal(ch.Message.Content, &text) != nil {
 		var parts []struct {
@@ -421,22 +439,6 @@ func DecodeResponse(body []byte) (*core.Response, error) {
 		}
 		out.ToolCalls = append(out.ToolCalls, core.ToolCall{ID: tc.ID, Name: tc.Function.Name, Arguments: args})
 	}
-	var u usage
-	if present(c.Usage) && json.Unmarshal(c.Usage, &u) == nil {
-		cached, written := max(0, u.PromptTokensDetails.CachedTokens), max(0, u.PromptTokensDetails.CacheWriteTokens)
-		reasoning := max(0, u.CompletionTokensDetails.ReasoningTokens)
-		out.Usage = core.Usage{
-			InputTokens:      max(0, u.PromptTokens-cached-written),
-			CacheReadTokens:  cached,
-			CacheWriteTokens: written,
-			ReasoningTokens:  reasoning,
-			OutputTokens:     max(0, u.CompletionTokens-reasoning),
-		}
-		// Postgres cannot store \u0000 in jsonb, and a row must never fail on what a vendor sent.
-		if len(c.Usage) <= maxUsageRaw && !bytes.Contains(c.Usage, []byte(`\u0000`)) {
-			out.Usage.Raw = c.Usage
-		}
-	}
 	for k, v := range map[string]json.RawMessage{"refusal": ch.Message.Refusal, "system_fingerprint": c.SystemFingerprint, "service_tier": c.ServiceTier} {
 		if present(v) {
 			if out.Extra == nil {
@@ -457,7 +459,9 @@ func DecodeResponse(body []byte) (*core.Response, error) {
 }
 
 // EncodeResponse writes resp as an OpenAI chat completion that names model and was created at the given Unix time.
-// refusal, system_fingerprint and service_tier are written when the vendor sent them (resp.Extra); refusal is null otherwise.
+// refusal, system_fingerprint and service_tier are written when the vendor sent them (resp.Extra) and the
+// answer came in OpenAI's format (resp.Format "openai"); refusal is null otherwise. Another format's
+// Extra is never written: its fields mean something else.
 func EncodeResponse(resp *core.Response, model string, created int64) ([]byte, error) {
 	var text strings.Builder
 	for _, p := range resp.Content {
@@ -474,8 +478,12 @@ func EncodeResponse(resp *core.Response, model string, created int64) ([]byte, e
 		ch.FinishReason = "stop"
 	}
 	ch.Message.Role, ch.Message.Content, ch.Message.Refusal = "assistant", content, json.RawMessage("null")
-	if present(resp.Extra["refusal"]) {
-		ch.Message.Refusal = resp.Extra["refusal"]
+	var extra map[string]json.RawMessage // nil unless the answer came in this format
+	if resp.Format == "openai" {
+		extra = resp.Extra
+	}
+	if present(extra["refusal"]) {
+		ch.Message.Refusal = extra["refusal"]
 	}
 	ru := resp.Usage
 	u := usage{PromptTokens: ru.InputTokens + ru.CacheReadTokens + ru.CacheWriteTokens + ru.CacheWriteLongTokens,
@@ -485,7 +493,7 @@ func EncodeResponse(resp *core.Response, model string, created int64) ([]byte, e
 	u.PromptTokensDetails.CacheWriteTokens = ru.CacheWriteTokens + ru.CacheWriteLongTokens
 	u.CompletionTokensDetails.ReasoningTokens = ru.ReasoningTokens
 	out := completion{ID: resp.ID, Object: "chat.completion", Created: created, Model: model, Choices: []choice{ch},
-		ServiceTier: resp.Extra["service_tier"], SystemFingerprint: resp.Extra["system_fingerprint"]}
+		ServiceTier: extra["service_tier"], SystemFingerprint: extra["system_fingerprint"]}
 	if out.Usage, err = json.Marshal(u); err != nil {
 		return nil, err
 	}

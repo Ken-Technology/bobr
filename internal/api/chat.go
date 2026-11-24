@@ -9,11 +9,12 @@ import (
 	"strings"
 
 	"github.com/Ken-Technology/bobr/internal/adapter/openai"
+	"github.com/Ken-Technology/bobr/internal/core"
 )
 
 // chatCompletions is POST /v1/chat/completions, not streamed: OpenAI's format in and out.
 func (a *API) chatCompletions(w http.ResponseWriter, r *http.Request) {
-	body, ok := a.readCallBody(w, r, FormatOpenAI)
+	body, ok := a.readCallBody(w, r, FormatOpenAI, core.TypeChat)
 	if !ok {
 		return
 	}

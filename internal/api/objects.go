@@ -24,18 +24,28 @@ func objectKind(r *http.Request) (core.Kind, error) {
 	return k, nil
 }
 
+// maxAuditField is the most bytes X-Bobr-Reason and X-Bobr-On-Behalf-Of may have.
+const maxAuditField = 1000
+
 // audited reads what every audited write takes: X-Bobr-Reason (required), X-Bobr-On-Behalf-Of and ?dry_run.
+// Each header must be at most 1,000 bytes of valid UTF-8 with no control characters.
 func audited(r *http.Request) (reason, onBehalfOf string, dryRun bool, err error) {
 	reason = strings.TrimSpace(r.Header.Get(core.HeaderReason))
+	onBehalfOf = strings.TrimSpace(r.Header.Get(core.HeaderOnBehalf))
 	if reason == "" {
 		return "", "", false, errors.New(core.HeaderReason + " is required")
+	}
+	for _, h := range [][2]string{{core.HeaderReason, reason}, {core.HeaderOnBehalf, onBehalfOf}} {
+		if !plainText(h[1], maxAuditField) {
+			return "", "", false, fmt.Errorf("%s must be at most %d bytes of valid UTF-8, with no control characters", h[0], maxAuditField)
+		}
 	}
 	if v := r.URL.Query().Get("dry_run"); v != "" {
 		if dryRun, err = strconv.ParseBool(v); err != nil {
 			return "", "", false, errors.New("dry_run must be true or false")
 		}
 	}
-	return reason, strings.TrimSpace(r.Header.Get(core.HeaderOnBehalf)), dryRun, nil
+	return reason, onBehalfOf, dryRun, nil
 }
 
 func (a *API) listObjects(w http.ResponseWriter, r *http.Request) {

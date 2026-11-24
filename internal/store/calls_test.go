@@ -155,3 +155,35 @@ func TestCallsLedger(t *testing.T) {
 		t.Fatalf("get ext-1: %+v %v", got, err)
 	}
 }
+
+// What a caller or a vendor sent never fails an insert: invalid UTF-8 and NUL in any text column are
+// cleaned, and a usage object Postgres would refuse is left out. A bad row never takes its batch with it.
+func TestCallsTextIsCleaned(t *testing.T) {
+	ctx := context.Background()
+	st := testdb.Store(t)
+	t0 := time.Date(2026, 11, 20, 10, 0, 0, 0, time.UTC)
+	good := callRow(core.NewID(), 1, "support.reply", t0)
+	bad := callRow(core.NewID(), 1, "support.reply\x00", t0)
+	bad.Tenant, bad.Entity, bad.UnitKey = "a\xff", "e\x00", "u\xc3"
+	bad.FinishReason, bad.ErrorMessage, bad.VendorModel = "stop\x00", "boom \xff\x00", "m\xfe"
+	bad.PromptName, bad.ConfigHash, bad.ExternalID, bad.Model = "p\x00", "h\xff", "x\x00", "small-1\xff"
+	bad.Usage.Raw = json.RawMessage(`{"prompt_tokens": 25, "note": "a\u0000b"}`)
+	if n, err := st.InsertCalls(ctx, []core.CallRow{good, bad}); err != nil || n != 2 {
+		t.Fatalf("insert: %d %v", n, err)
+	}
+	got, err := st.GetCall(ctx, ledgerProject, bad.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Operation != "support.reply" || got.Tenant != "a�" || got.Entity != "e" || got.UnitKey != "u�" ||
+		got.FinishReason != "stop" || got.ErrorMessage != "boom �" || got.VendorModel != "m�" || got.PromptName != "p" ||
+		got.ConfigHash != "h�" || got.ExternalID != "x" || got.Model != "small-1�" || got.Usage.Raw != nil || got.Usage.InputTokens != 12 {
+		t.Fatalf("cleaned row = %+v", got)
+	}
+	// A usage object with invalid UTF-8 is left out the same way.
+	raw := callRow(core.NewID(), 1, "support.reply", t0)
+	raw.Usage.Raw = json.RawMessage("{\"note\": \"\xff\"}")
+	if n, err := st.InsertCalls(ctx, []core.CallRow{raw}); err != nil || n != 1 {
+		t.Fatalf("insert: %d %v", n, err)
+	}
+}

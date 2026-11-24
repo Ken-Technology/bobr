@@ -63,6 +63,7 @@ func TestLoadAll(t *testing.T) {
 		"BOBR_OIDC_ALLOWED_DOMAINS": " Example.com, ,example.org ",
 		"BOBR_SHUTDOWN_TIMEOUT":     "300s",
 		"BOBR_OUTBOUND_PRIVATE":     "deny",
+		"BOBR_BODY_BUDGET":          "2GiB",
 	}))
 	if err != nil {
 		t.Fatal(err)
@@ -70,6 +71,7 @@ func TestLoadAll(t *testing.T) {
 	want := Config{
 		ShutdownTimeout:  5 * time.Minute,
 		OutboundPrivate:  "deny",
+		BodyBudget:       2 << 30,
 		DatabaseURL:      "postgres://u:p@db:5432/bobr",
 		Listen:           "127.0.0.1:9090",
 		MasterKey:        bytes.Repeat([]byte{1}, 32),
@@ -104,6 +106,23 @@ func TestLoadShutdownAndOutbound(t *testing.T) {
 	}
 	if _, err := Load(env(map[string]string{"BOBR_DATABASE_URL": "x", "BOBR_MASTER_KEY": key32, "BOBR_SHUTDOWN_TIMEOUT": "0s"})); err == nil {
 		t.Error("a shutdown timeout of 0 was accepted")
+	}
+}
+
+// The body budget is bytes, MiB or GiB, 512 MiB by default and never below 32 MiB.
+func TestLoadBodyBudget(t *testing.T) {
+	load := func(v string) (Config, error) {
+		return Load(env(map[string]string{"BOBR_DATABASE_URL": "x", "BOBR_MASTER_KEY": key32, "BOBR_BODY_BUDGET": v}))
+	}
+	for v, want := range map[string]int64{"": 512 << 20, "512MiB": 512 << 20, "1GiB": 1 << 30, "33554432": 32 << 20, " 64MiB ": 64 << 20} {
+		if c, err := load(v); err != nil || c.BodyBudget != want {
+			t.Errorf("%q: %d %v, want %d", v, c.BodyBudget, err, want)
+		}
+	}
+	for _, v := range []string{"16MiB", "33554431", "512mb", "1.5GiB", "-1GiB", "MiB", "9999999999999GiB"} {
+		if _, err := load(v); err == nil || !strings.Contains(err.Error(), "BOBR_BODY_BUDGET") {
+			t.Errorf("%q: error %v", v, err)
+		}
 	}
 }
 

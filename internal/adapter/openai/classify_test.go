@@ -41,6 +41,7 @@ func TestClassifyTable(t *testing.T) {
 		{400, `{"error":{"message":"The model x has been deprecated"}}`, core.ErrUnavailable},
 		{400, `{"error":{"message":"The model x does not exist or you do not have access to it."}}`, core.ErrUnavailable},
 		{403, `{"error":{"message":"model x does not exist"}}`, core.ErrAuth},
+		{400, `{"error":{"message":"File file-123 does not exist"}}`, core.ErrBadRequest},
 		{500, `{"error":{"message":"x does not exist","code":"context_length_exceeded"}}`, core.ErrServer},
 		{500, ``, core.ErrServer},
 		{503, filtered, core.ErrServer},
@@ -83,6 +84,12 @@ func TestRetryAfter(t *testing.T) {
 		{h("Retry-After", "NaN"), 0},
 		{h("retry-after-ms", "250", "Retry-After", "9"), 250 * time.Millisecond},
 		{h("Retry-After", time.Now().Add(-time.Hour).UTC().Format(http.TimeFormat)), 0},
+		// Capped at one hour, before the conversion that would overflow.
+		{h("Retry-After", "7200"), time.Hour},
+		{h("Retry-After", "1e300"), time.Hour},
+		{h("Retry-After", "+Inf"), time.Hour},
+		{h("retry-after-ms", "1e30"), time.Hour},
+		{h("Retry-After", time.Now().Add(48*time.Hour).UTC().Format(http.TimeFormat)), time.Hour},
 	}
 	for _, c := range cases {
 		if got := retryAfter(c.h); got != c.want {

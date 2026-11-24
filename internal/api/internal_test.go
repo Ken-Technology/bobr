@@ -4,10 +4,14 @@
 package api
 
 import (
+	"bufio"
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"io"
 	"log/slog"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -98,7 +102,7 @@ func TestCallErrorStatus(t *testing.T) {
 	want := map[core.ErrorKind]int{
 		core.ErrRateLimit: 429, core.ErrServer: 502, core.ErrTimeout: 504, core.ErrEmptyOutput: 502, core.ErrBadOutput: 502,
 		core.ErrBilling: 502, core.ErrRefused: 400, core.ErrAuth: 502, core.ErrBadRequest: 400, core.ErrCanceled: 499,
-		core.ErrCircuitOpen: 503, core.ErrLimited: 503, core.ErrContextLength: 400, core.ErrUnavailable: 502,
+		core.ErrCircuitOpen: 503, core.ErrLimited: 429, core.ErrContextLength: 400, core.ErrUnavailable: 502,
 	}
 	for kind := range core.DefaultActions {
 		status, code := callErrorStatus(&core.VendorError{Kind: kind})
@@ -138,17 +142,24 @@ func TestWriteCallError(t *testing.T) {
 		retryAfter, should string
 		body               string // a substring of the answer
 	}{
-		"rate limit":       {FormatOpenAI, &core.VendorError{Kind: core.ErrRateLimit, RetryAfter: 2500 * time.Millisecond, Message: "slow down"}, 429, "3", "false", `"vendor fake-a: rate_limit: slow down"`},
-		"circuit open":     {FormatOpenAI, &core.VendorError{Kind: core.ErrCircuitOpen}, 503, "1", "true", `"code":"circuit_open"`},
-		"limited":          {FormatAnthropic, &core.VendorError{Kind: core.ErrLimited, RetryAfter: 4 * time.Second}, 503, "4", "true", `"type":"api_error"`},
-		"auth":             {FormatOpenAI, &core.VendorError{Kind: core.ErrAuth, Message: "Incorrect API key provided: sk-live-123"}, 502, "", "false", `the vendor did not accept the key bobr holds for it`},
-		"billing":          {FormatOpenAI, &core.VendorError{Kind: core.ErrBilling, Message: "org-77 is over its quota"}, 502, "", "false", `the vendor account is out of credit or over its quota`},
-		"context length":   {FormatOpenAI, &core.VendorError{Kind: core.ErrContextLength, Message: "too long"}, 400, "", "false", `"code":"context_length"`},
-		"unavailable":      {FormatOpenAI, &core.VendorError{Kind: core.ErrUnavailable, Message: "no such model"}, 502, "", "false", `"code":"unavailable"`},
-		"anthropic, gone":  {FormatAnthropic, &core.VendorError{Kind: core.ErrUnavailable, Message: "no such model"}, 404, "", "false", `"type":"not_found_error"`},
-		"native":           {FormatAdmin, &core.VendorError{Kind: core.ErrRateLimit, RetryAfter: time.Second, Message: "slow down"}, 502, "1", "false", `"code":"vendor_error","message":"vendor fake-a: rate_limit: slow down","kind":"rate_limit"`},
-		"native, held":     {FormatAdmin, &core.VendorError{Kind: core.ErrLimited}, 502, "1", "true", `"kind":"limited"`},
+		"rate limit":      {FormatOpenAI, &core.VendorError{Kind: core.ErrRateLimit, RetryAfter: 2500 * time.Millisecond, Message: "slow down"}, 429, "3", "false", `"vendor fake-a: rate_limit: slow down"`},
+		"circuit open":    {FormatOpenAI, &core.VendorError{Kind: core.ErrCircuitOpen}, 503, "1", "true", `"code":"circuit_open"`},
+		"limited":         {FormatAnthropic, &core.VendorError{Kind: core.ErrLimited, RetryAfter: 4 * time.Second}, 429, "4", "true", `"type":"rate_limit_error"`},
+		"auth":            {FormatOpenAI, &core.VendorError{Kind: core.ErrAuth, Message: "Incorrect API key provided: sk-live-123"}, 502, "", "false", `the vendor did not accept the key bobr holds for it`},
+		"billing":         {FormatOpenAI, &core.VendorError{Kind: core.ErrBilling, Message: "org-77 is over its quota"}, 502, "", "false", `the vendor account is out of credit or over its quota`},
+		"context length":  {FormatOpenAI, &core.VendorError{Kind: core.ErrContextLength, Message: "too long"}, 400, "", "false", `"code":"context_length"`},
+		"unavailable":     {FormatOpenAI, &core.VendorError{Kind: core.ErrUnavailable, Message: "no such model"}, 502, "", "false", `"code":"unavailable"`},
+		"anthropic, gone": {FormatAnthropic, &core.VendorError{Kind: core.ErrUnavailable, Message: "no such model"}, 404, "", "false", `"type":"not_found_error"`},
+		// The admin shape takes the same statuses; its code stays vendor_error and the kind is in "kind".
+		"native":           {FormatAdmin, &core.VendorError{Kind: core.ErrRateLimit, RetryAfter: time.Second, Message: "slow down"}, 429, "1", "false", `"code":"vendor_error","message":"vendor fake-a: rate_limit: slow down","kind":"rate_limit"`},
+		"native, held":     {FormatAdmin, &core.VendorError{Kind: core.ErrLimited}, 429, "1", "true", `"code":"vendor_error","message":"vendor fake-a: limited","kind":"limited"`},
+		"native, open":     {FormatAdmin, &core.VendorError{Kind: core.ErrCircuitOpen}, 503, "1", "true", `"kind":"circuit_open"`},
 		"native, no words": {FormatAdmin, &core.VendorError{Kind: core.ErrAuth, Message: "sk-live-123"}, 502, "", "false", `"kind":"auth"`},
+		"native, too long": {FormatAdmin, &core.VendorError{Kind: core.ErrContextLength, Message: "too long"}, 400, "", "false", `"code":"vendor_error","message":"vendor fake-a: context_length: too long","kind":"context_length"`},
+		"native, refused":  {FormatAdmin, &core.VendorError{Kind: core.ErrRefused}, 400, "", "false", `"kind":"refused"`},
+		"native, gone":     {FormatAdmin, &core.VendorError{Kind: core.ErrUnavailable}, 502, "", "false", `"kind":"unavailable"`},
+		"native, timeout":  {FormatAdmin, &core.VendorError{Kind: core.ErrTimeout}, 504, "", "false", `"kind":"timeout"`},
+		"native, canceled": {FormatAdmin, &core.VendorError{Kind: core.ErrCanceled}, 499, "", "false", `"kind":"canceled"`},
 	} {
 		rec := write(c.f, "fake-a", c.err)
 		if rec.Code != c.status || rec.Header().Get("Retry-After") != c.retryAfter || rec.Header().Get(core.HeaderShouldRetry) != c.should ||
@@ -179,7 +190,7 @@ func TestCheckCallInput(t *testing.T) {
 	for name, in := range map[string]CallInput{
 		"long tenant": {Tenant: long}, "long entity": {Entity: long}, "long unit": {Unit: long}, "long session": {Session: long},
 		"long model": {Model: long}, "long operation": {Operation: long}, "a tab": {Tenant: "a\tb"}, "a line break": {Model: "a\nb"},
-		"a delete": {Entity: "a\x7fb"},
+		"a delete": {Entity: "a\x7fb"}, "an invalid byte": {Tenant: "a\xff"}, "a cut rune": {Unit: "\xc3"}, "invalid in a session": {Session: "s\xfe"},
 	} {
 		err := checkCallInput(&in)
 		if !errors.Is(err, core.ErrInvalid) || !strings.Contains(err.Error(), "256 bytes") {
@@ -241,7 +252,7 @@ func TestBodyBudget(t *testing.T) {
 		req := httptest.NewRequest("POST", "/v1/chat/completions", strings.NewReader(body)).WithContext(ctx)
 		req.Header.Set(core.HeaderTenant, "t1")
 		rec := httptest.NewRecorder()
-		b, ok := a.readCallBody(rec, req, FormatOpenAI)
+		b, ok := a.readCallBody(rec, req, FormatOpenAI, core.TypeChat)
 		return rec, b, ok, cancel
 	}
 
@@ -278,11 +289,26 @@ func TestBodyBudget(t *testing.T) {
 	req := httptest.NewRequest("POST", "/v1/chat/completions", &endless{left: maxCallBody + 1})
 	req.ContentLength = -1
 	rec = httptest.NewRecorder()
-	if _, ok := a.readCallBody(rec, req, FormatAdmin); ok || rec.Code != 413 || !strings.Contains(rec.Body.String(), "larger than 32 MiB") {
+	if _, ok := a.readCallBody(rec, req, FormatAdmin, core.TypeEmbedding); ok || rec.Code != 413 || !strings.Contains(rec.Body.String(), "larger than 32 MiB") {
 		t.Fatalf("an endless body: %d %s", rec.Code, rec.Body)
 	}
 	if !a.bodies.TryAcquire(bodyBudget) {
 		t.Fatal("a refused body kept its share of the budget")
+	}
+	// The refused row has the route's type.
+	if last := ledger.rows[len(ledger.rows)-1]; last.Type != core.TypeEmbedding || last.Status != "refused" {
+		t.Fatalf("the refused body's row = %+v", last)
+	}
+}
+
+// Parts.BodyBudget sets the budget; 0 means the default.
+func TestBodyBudgetSetting(t *testing.T) {
+	a := New(Parts{BodyBudget: 64 << 20})
+	if !a.bodies.TryAcquire(64<<20) || a.bodies.TryAcquire(1) {
+		t.Fatal("the budget is not 64 MiB")
+	}
+	if a := New(Parts{}); !a.bodies.TryAcquire(bodyBudget) || a.bodies.TryAcquire(1) {
+		t.Fatal("the default budget is not 512 MiB")
 	}
 }
 
@@ -299,4 +325,136 @@ func (e *endless) Read(p []byte) (int, error) {
 	}
 	e.left -= n
 	return n, nil
+}
+
+// bodyServer serves POST /v1/body through wrap: it reads the body with readCallBody and echoes it, after
+// waiting hold and checking that the request is still alive.
+func bodyServer(t *testing.T, a *API, hold time.Duration) *httptest.Server {
+	t.Helper()
+	srv := httptest.NewServer(a.wrap(Route{Pattern: "POST /v1/body", Role: RoleNone, Format: FormatOpenAI, Handler: func(w http.ResponseWriter, r *http.Request) {
+		body, ok := a.readCallBody(w, r, FormatOpenAI, core.TypeChat)
+		if !ok {
+			return
+		}
+		time.Sleep(hold)
+		if r.Context().Err() != nil {
+			http.Error(w, "the request was canceled while the call ran", http.StatusInternalServerError)
+			return
+		}
+		_, _ = w.Write(body)
+	}}))
+	t.Cleanup(srv.Close)
+	return srv
+}
+
+// slowBody opens a connection that declares a body of size bytes and sends one byte of it.
+func slowBody(t *testing.T, srv *httptest.Server, size int) net.Conn {
+	t.Helper()
+	conn, err := net.Dial("tcp", srv.Listener.Addr().String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { conn.Close() })
+	if _, err := fmt.Fprintf(conn, "POST /v1/body HTTP/1.1\r\nHost: bobr\r\nContent-Length: %d\r\n\r\n{", size); err != nil {
+		t.Fatal(err)
+	}
+	return conn
+}
+
+// The budget counts what has arrived, not what was declared: 16 bodies that declare 32 MiB each and send
+// one byte hold 16 MiB, not the whole 512, and a small call gets through at once.
+func TestSlowBodiesDoNotHoldTheBudget(t *testing.T) {
+	a, _ := testAPI()
+	old := bodyWait
+	t.Cleanup(func() { bodyWait = old }) // a cleanup, so it runs after the server has stopped
+	bodyWait = 200 * time.Millisecond
+	srv := bodyServer(t, a, 0)
+	var slow []net.Conn
+	for range 16 {
+		slow = append(slow, slowBody(t, srv, maxCallBody))
+	}
+	// Wait until the 16 bodies hold more than 15 MiB between them.
+	for deadline := time.Now().Add(5 * time.Second); a.bodies.TryAcquire(bodyBudget - 15<<20); {
+		a.bodies.Release(bodyBudget - 15<<20)
+		if time.Now().After(deadline) {
+			t.Fatal("the slow bodies never took their share")
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	resp, err := http.Post(srv.URL+"/v1/body", "application/json", strings.NewReader(`{"model":"m"}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, _ := io.ReadAll(resp.Body)
+	resp.Body.Close()
+	if resp.StatusCode != 200 || string(got) != `{"model":"m"}` {
+		t.Fatalf("a small call beside 16 slow bodies: %d %s", resp.StatusCode, got)
+	}
+	// A slow body that goes away gives its share back.
+	for _, c := range slow {
+		c.Close()
+	}
+	for deadline := time.Now().Add(5 * time.Second); !a.bodies.TryAcquire(bodyBudget); {
+		if time.Now().After(deadline) {
+			t.Fatal("the closed bodies kept their share")
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+}
+
+// A body must arrive within the read deadline; the call is refused with a row.
+func TestBodyMustArriveInTime(t *testing.T) {
+	a, ledger := testAPI()
+	old := bodyTimeout
+	t.Cleanup(func() { bodyTimeout = old }) // a cleanup, so it runs after the server has stopped
+	bodyTimeout = 300 * time.Millisecond
+	srv := bodyServer(t, a, 0)
+	conn := slowBody(t, srv, 100)
+	_ = conn.SetReadDeadline(time.Now().Add(5 * time.Second))
+	resp, err := http.ReadResponse(bufio.NewReader(conn), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, _ := io.ReadAll(resp.Body)
+	if resp.StatusCode != 400 || !strings.Contains(string(got), "did not arrive within 60 seconds") || resp.Header.Get(core.HeaderCallID) == "" {
+		t.Fatalf("a body that never arrives: %d %s", resp.StatusCode, got)
+	}
+	ledger.mu.Lock()
+	defer ledger.mu.Unlock()
+	if len(ledger.rows) != 1 || ledger.rows[0].Status != "refused" || ledger.rows[0].ErrorKind != core.ErrBadRequest {
+		t.Fatalf("rows = %+v", ledger.rows)
+	}
+}
+
+// The read deadline ends with the read: a call that runs longer than it, after its body arrived, is not cut off.
+func TestBodyDeadlineEndsWithTheRead(t *testing.T) {
+	a, _ := testAPI()
+	old := bodyTimeout
+	t.Cleanup(func() { bodyTimeout = old }) // a cleanup, so it runs after the server has stopped
+	bodyTimeout = 200 * time.Millisecond
+	srv := bodyServer(t, a, 600*time.Millisecond)
+	resp, err := http.Post(srv.URL+"/v1/body", "application/json", strings.NewReader(`{"model":"m"}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, _ := io.ReadAll(resp.Body)
+	resp.Body.Close()
+	if resp.StatusCode != 200 || string(got) != `{"model":"m"}` {
+		t.Fatalf("a call longer than the read deadline: %d %s", resp.StatusCode, got)
+	}
+}
+
+// C11: a handler behind wrap can flush what it wrote, as a streamed answer must.
+func TestWrapLetsAHandlerFlush(t *testing.T) {
+	a, _ := testAPI()
+	var err error
+	rt := Route{Pattern: "POST /v1/later", Role: RoleNone, Format: FormatOpenAI, Handler: func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte("data: {}\n\n"))
+		err = http.NewResponseController(w).Flush()
+	}}
+	rec := httptest.NewRecorder()
+	a.wrap(rt).ServeHTTP(rec, httptest.NewRequest("POST", "/v1/later", nil))
+	if err != nil || !rec.Flushed || rec.Body.String() != "data: {}\n\n" {
+		t.Fatalf("flush through wrap: %v, flushed %v", err, rec.Flushed)
+	}
 }

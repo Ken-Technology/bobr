@@ -73,6 +73,19 @@ func TestDecodeSpec(t *testing.T) {
 		{"vendor base_url with a fragment", KindVendor, `{"adapter":"openai","base_url":"https://x.example/v1#"}`, "base_url"},
 		{"settings webhook with a fragment", KindSettings, `{"change_webhook_url":"https://example.com/hook#"}`, "change_webhook_url"},
 		{"settings webhook with user info", KindSettings, `{"change_webhook_url":"https://u@example.com/hook"}`, "change_webhook_url"},
+		// A webhook receiver may take its token in the query; a vendor's base_url may not have one.
+		{"settings webhook with a query", KindSettings, `{"change_webhook_url":"https://example.com/hook?token=abc"}`, ""},
+		{"settings webhook with an empty query", KindSettings, `{"change_webhook_url":"https://example.com/hook?"}`, ""},
+		// A literal address that is always refused fails when it is saved, not at the first call.
+		{"vendor base_url at the metadata address", KindVendor, `{"adapter":"openai","base_url":"http://169.254.169.254/v1"}`, "metadata"},
+		{"vendor base_url at a link-local IPv6", KindVendor, `{"adapter":"openai","base_url":"http://[fe80::1%25eth0]:8080/v1"}`, "base_url"},
+		{"vendor base_url at the unspecified address", KindVendor, `{"adapter":"openai","base_url":"http://0.0.0.0:8080/v1"}`, "base_url"},
+		{"vendor base_url at a mapped metadata address", KindVendor, `{"adapter":"openai","base_url":"http://[::ffff:169.254.169.254]/v1"}`, "base_url"},
+		{"vendor base_url at Alibaba's metadata address", KindVendor, `{"adapter":"openai","base_url":"http://100.100.100.200/v1"}`, "base_url"},
+		{"vendor base_url at the IPv6 metadata address", KindVendor, `{"adapter":"openai","base_url":"http://[fd00:ec2::254]/v1"}`, "base_url"},
+		{"settings webhook at the metadata address", KindSettings, `{"change_webhook_url":"http://169.254.169.254/hook?x=1"}`, "change_webhook_url"},
+		{"vendor base_url at loopback", KindVendor, `{"adapter":"openai","base_url":"http://127.0.0.1:9000/v1"}`, ""},
+		{"vendor base_url at a private address", KindVendor, `{"adapter":"openai","base_url":"http://10.0.0.5/v1"}`, ""},
 
 		// Settings.vendors: vendor names, each once. Whether the model routes to them is checked by the store and the resolver.
 		{"vendors ok", KindOperation, `{"group":"g1","type":"chat","settings":{"model":"m1","vendors":["v2","v1"]}}`, ""},
@@ -103,6 +116,10 @@ func TestDecodeSpec(t *testing.T) {
 		{"vendor anthropic authorization header", KindVendor, `{"adapter":"anthropic","base_url":"https://x.example","headers":{"Authorization":"Basic x"}}`, ""},
 		{"vendor anthropic key_header", KindVendor, `{"adapter":"anthropic","base_url":"https://x.example","key_header":"api-key","headers":{"x-api-key":"v"}}`, ""},
 		{"vendor openai x-api-key header", KindVendor, `{"adapter":"openai","base_url":"https://x.example","headers":{"x-api-key":"v"}}`, ""},
+		// bobr sets the X-Bobr-* headers itself: a vendor's headers could otherwise reset the hop count.
+		{"vendor hop header", KindVendor, `{"adapter":"openai","base_url":"https://x.example","headers":{"x-bobr-hop":"0"}}`, "X-Bobr-* headers"},
+		{"vendor bobr header in another case", KindVendor, `{"adapter":"openai","base_url":"https://x.example","headers":{"X-BOBR-Tenant":"t"}}`, "X-Bobr-* headers"},
+		{"vendor header that only starts like bobr's", KindVendor, `{"adapter":"openai","base_url":"https://x.example","headers":{"X-Bobrx":"v"}}`, ""},
 		{"vendor max_completion_tokens", KindVendor, `{"adapter":"openai","base_url":"https://x.example","max_tokens_field":"max_completion_tokens"}`, ""},
 		{"vendor max_tokens_field spelled out", KindVendor, `{"adapter":"openai","base_url":"https://x.example","max_tokens_field":"max_tokens"}`, "max_tokens_field"},
 		{"vendor bad max_tokens_field", KindVendor, `{"adapter":"openai","base_url":"https://x.example","max_tokens_field":"max_output_tokens"}`, "max_tokens_field"},

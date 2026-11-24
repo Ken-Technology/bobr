@@ -4,11 +4,13 @@
 package store
 
 import (
+	"bytes"
 	"context"
 	"encoding/base64"
 	"fmt"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/jackc/pgx/v5"
 
@@ -30,24 +32,32 @@ const insertCall = `INSERT INTO calls (` + callColumns + `) VALUES (
 	$45, $46, $47, $48)
 	ON CONFLICT DO NOTHING`
 
+// callArgs is a row as insertCall's arguments. Postgres refuses text that is not valid UTF-8 or holds
+// NUL, and a row must never fail on what a caller or a vendor sent, nor make its batch fail: every text
+// column is cleaned (invalid bytes become U+FFFD, NULs are dropped), and the vendor's usage object is
+// left out unless Postgres can store it as it is.
 func callArgs(r core.CallRow) []any {
+	text := func(s string) string { return strings.ReplaceAll(strings.ToValidUTF8(s, "\uFFFD"), "\x00", "") }
 	var vendorCost, externalID any // SQL NULL unless set
 	if r.Usage.VendorCostUSD != nil {
 		vendorCost = *r.Usage.VendorCostUSD
 	}
 	if r.ExternalID != "" {
-		externalID = r.ExternalID
+		externalID = text(r.ExternalID)
 	}
 	u := r.Usage
 	var usageRaw any // SQL NULL unless the vendor's usage object was kept
-	if len(u.Raw) > 0 {
+	// A usage object needs no escapes; one with any may hold \u0000 or a lone surrogate, which jsonb refuses.
+	if len(u.Raw) > 0 && utf8.Valid(u.Raw) && !bytes.Contains(u.Raw, []byte(`\u`)) {
 		usageRaw = []byte(u.Raw)
 	}
-	return []any{r.ID, r.CallID, r.Attempt, r.Project, r.StartedAt, r.Operation, r.Group, r.Variant, string(r.Type), r.Model, r.ModelVersion,
-		r.Vendor, r.VendorModel, r.Status, string(r.ErrorKind), r.ErrorMessage, r.HTTPStatus, r.FinishReason, r.Tier, r.FellBack, r.Stream,
+	return []any{r.ID, r.CallID, r.Attempt, text(r.Project), r.StartedAt, text(r.Operation), text(r.Group), text(r.Variant),
+		text(string(r.Type)), text(r.Model), r.ModelVersion, text(r.Vendor), text(r.VendorModel), text(r.Status),
+		text(string(r.ErrorKind)), text(r.ErrorMessage), r.HTTPStatus, text(r.FinishReason), r.Tier, r.FellBack, r.Stream,
 		u.InputTokens, u.CacheReadTokens, u.CacheWriteTokens, u.CacheWriteLongTokens, u.ReasoningTokens, u.OutputTokens, u.Units, usageRaw,
-		vendorCost, r.CostUSD, string(r.CostSource), r.LatencyMS, r.TTFTMS, r.CacheStatus, string(r.ThinkingAsked), string(r.ThinkingSent),
-		r.PromptName, r.PromptVersion, r.Tenant, r.Entity, r.UnitKey, r.ConfigHash, r.Trusted, r.Source, externalID, r.Sensitive, r.HasCapture}
+		vendorCost, r.CostUSD, text(string(r.CostSource)), r.LatencyMS, r.TTFTMS, text(r.CacheStatus),
+		text(string(r.ThinkingAsked)), text(string(r.ThinkingSent)), text(r.PromptName), r.PromptVersion,
+		text(r.Tenant), text(r.Entity), text(r.UnitKey), text(r.ConfigHash), r.Trusted, text(r.Source), externalID, r.Sensitive, r.HasCapture}
 }
 
 func scanCall(row pgx.Row) (core.CallRow, error) {

@@ -7,7 +7,9 @@ package config
 import (
 	"encoding/base64"
 	"errors"
+	"math"
 	"net/url"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -26,6 +28,9 @@ type Config struct {
 	// BOBR_OUTBOUND_PRIVATE, "allow" (the default) or "deny": whether vendor and webhook URLs may reach
 	// loopback and private addresses. Link-local and cloud metadata addresses are refused either way.
 	OutboundPrivate string
+	// BOBR_BODY_BUDGET, bytes with an optional MiB or GiB suffix ("512MiB", "2GiB"), default 512 MiB,
+	// at least 32 MiB: the most bytes of call request bodies the process holds at once.
+	BodyBudget int64
 
 	// OpenID Connect sign-in for the web app, all optional. With no issuer,
 	// sign-in is off. Setting the client id, the client secret or the domains
@@ -97,6 +102,14 @@ func Load(getenv func(string) string) (Config, error) {
 		problems = append(problems, "BOBR_OUTBOUND_PRIVATE must be allow or deny")
 	}
 
+	c.BodyBudget = 512 << 20
+	if v := get("BOBR_BODY_BUDGET"); v != "" {
+		var ok bool
+		if c.BodyBudget, ok = size(v); !ok || c.BodyBudget < 32<<20 {
+			problems = append(problems, "BOBR_BODY_BUDGET must be a size of at least 32MiB, in bytes or with a MiB or GiB suffix, like 512MiB")
+		}
+	}
+
 	if c.PublicURL != "" && !httpURL(c.PublicURL) {
 		problems = append(problems, "BOBR_PUBLIC_URL must be an http or https URL")
 	}
@@ -132,6 +145,21 @@ func Load(getenv func(string) string) (Config, error) {
 		return Config{}, errors.New("config: " + strings.Join(problems, "; "))
 	}
 	return c, nil
+}
+
+// size reads a byte count: digits, then optionally MiB or GiB.
+func size(s string) (int64, bool) {
+	unit := int64(1)
+	for suffix, u := range map[string]int64{"MiB": 1 << 20, "GiB": 1 << 30} {
+		if num, ok := strings.CutSuffix(s, suffix); ok {
+			s, unit = num, u
+		}
+	}
+	n, err := strconv.ParseInt(s, 10, 64)
+	if err != nil || n < 0 || n > math.MaxInt64/unit {
+		return 0, false
+	}
+	return n * unit, true
 }
 
 func httpURL(s string) bool {

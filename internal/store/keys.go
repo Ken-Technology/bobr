@@ -142,6 +142,8 @@ func (s *PG) ListKeys(ctx context.Context, project string) ([]core.APIKey, error
 }
 
 // RevokeKey revokes a key and writes its change row. A key already revoked is returned as it is, with no change.
+// The project's last live admin key is not revoked: the error wraps core.ErrConflict. The count is taken
+// under the project's write lock, so two revokes at once cannot leave the project without an admin key.
 func (s *PG) RevokeKey(ctx context.Context, project, id string, a core.Audit) (*core.APIKey, *core.Change, error) {
 	if err := checkAudit(a); err != nil {
 		return nil, nil, err
@@ -158,6 +160,16 @@ func (s *PG) RevokeKey(ctx context.Context, project, id string, a core.Audit) (*
 		}
 		if err != nil {
 			return err
+		}
+		if key.Role == core.RoleAdmin {
+			var live int64
+			if err := tx.QueryRow(ctx, `SELECT count(*) FROM api_keys WHERE project = $1 AND role = 'admin' AND revoked_at IS NULL`,
+				project).Scan(&live); err != nil {
+				return err
+			}
+			if live == 0 {
+				return core.Errorf(core.ErrConflict, "this is the project's last admin key")
+			}
 		}
 		ch, err = auditedChange(ctx, tx, project, core.KindKey, key.Name, keyJSON(key.Name, key.Role), nil, a)
 		return err
