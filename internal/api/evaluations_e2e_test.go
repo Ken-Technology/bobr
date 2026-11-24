@@ -194,6 +194,40 @@ func TestEvalRoute(t *testing.T) {
 		t.Fatalf("step 5 with allow_abstain: %d %s", resp.StatusCode, body)
 	}
 
+	// An answer that passes the check but is split, out of order and carries other kinds' fields: the caller
+	// gets one verdict per item in request order, answers in question order, each with its own kind's fields.
+	w1.Script(fakevendor.Reply{Body: `{"verdicts":[
+		{"item":"c2","answers":[{"question":"intent","kind":"score","score":1,"level":"medium","boolean":false}]},
+		{"item":"c1","answers":[{"question":"size","kind":"choice","choice":"mid","confidence":0.8,"probability":9,"score":99,"boolean":false,"reason":"mid-size firms"}]},
+		{"item":"c2","answers":[{"question":"size","kind":"choice","choice":"small"},{"question":"b2b","kind":"boolean","boolean":true,"probability":0.9}]},
+		{"item":"c1","answers":[{"question":"intent","kind":"score","score":2,"level":"high","choice":"zzz"},
+			{"question":"b2b","kind":"boolean","boolean":false,"probability":0.2,"confidence":7,"probabilities":{"zzz":42}}]}],
+		"usage":{"units":600,"unit_kind":"vendor_unit"}}`})
+	resp, body = evalRouteCall(t, srv, "lead.fit", evalRouteBody)
+	var shaped struct {
+		Verdicts json.RawMessage `json:"verdicts"`
+	}
+	if err := json.Unmarshal(body, &shaped); err != nil || resp.StatusCode != http.StatusOK || resp.Header.Get(core.HeaderVendor) != "fake-w1" {
+		t.Fatalf("reshaped answer: %d %v %s", resp.StatusCode, err, body)
+	}
+	var gotVerdicts any
+	_ = json.Unmarshal(shaped.Verdicts, &gotVerdicts)
+	if !sameJSON(t, gotVerdicts, `[
+		{"item":"c1","answers":[
+			{"question":"b2b","kind":"boolean","boolean":false,"probability":0.2},
+			{"question":"size","kind":"choice","choice":"mid","confidence":0.8,"reason":"mid-size firms"},
+			{"question":"intent","kind":"score","score":2,"level":"high"}]},
+		{"item":"c2","answers":[
+			{"question":"b2b","kind":"boolean","boolean":true,"probability":0.9},
+			{"question":"size","kind":"choice","choice":"small"},
+			{"question":"intent","kind":"score","score":1,"level":"medium"}]}]`) {
+		t.Fatalf("reshaped verdicts: %s", shaped.Verdicts)
+	}
+	if _, _, capResp := evalRouteCapture(t, srv, resp.Header.Get(core.HeaderCallID)); strings.Contains(capResp, "zzz") ||
+		!strings.Contains(capResp, "mid-size firms") {
+		t.Fatalf("reshaped capture: %s", capResp)
+	}
+
 	// A body over the limits: 400 invalid and one refused evaluation row.
 	var many []string
 	for i := range 101 {
@@ -208,6 +242,8 @@ func TestEvalRoute(t *testing.T) {
 	// An unknown field and a bad question are refused the same way.
 	resp, body = evalRouteCall(t, srv, "lead.fit", strings.Replace(evalRouteBody, `"extra": {}`, `"extra": {}, "temperature": 0`, 1))
 	wantError(t, resp, body, http.StatusBadRequest, "invalid", `the body is not an evaluation request: json: unknown field "temperature"`)
+	resp, body = evalRouteCall(t, srv, "lead.fit", "")
+	wantError(t, resp, body, http.StatusBadRequest, "invalid", "the body is not an evaluation request: the body is empty")
 	resp, body = evalRouteCall(t, srv, "lead.fit", strings.Replace(evalRouteBody, `"kind": "choice"`, `"kind": "rating"`, 1))
 	wantError(t, resp, body, http.StatusBadRequest, "invalid", "questions[1].kind must be boolean, choice or score")
 

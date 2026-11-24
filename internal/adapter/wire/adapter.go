@@ -120,7 +120,7 @@ func (a *Adapter) post(ctx context.Context, t core.Target, path string, body, ou
 	}
 	if err != nil {
 		return &core.VendorError{Kind: core.ErrBadOutput, HTTPStatus: resp.StatusCode,
-			Message: "bobr: the wire answer does not match the protocol: " + err.Error()}
+			Message: "bobr: the wire answer does not match the protocol: " + cleanMessage(err.Error(), 300)}
 	}
 	return nil
 }

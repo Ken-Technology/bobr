@@ -41,6 +41,9 @@ func (a *API) evaluations(w http.ResponseWriter, r *http.Request) {
 	dec := json.NewDecoder(bytes.NewReader(body))
 	dec.DisallowUnknownFields()
 	err := dec.Decode(&b)
+	if err == io.EOF {
+		err = errors.New("the body is empty")
+	}
 	if err == nil && dec.Decode(&struct{}{}) != io.EOF {
 		err = errors.New("data after the JSON value")
 	}
@@ -83,6 +86,7 @@ func (a *API) evaluations(w http.ResponseWriter, r *http.Request) {
 		if err := core.CheckEval(req, resp); err != nil {
 			return resp.Usage, &core.VendorError{Kind: core.ErrBadOutput, Message: "bobr: the answer failed the check: " + err.Error()}
 		}
+		resp.Verdicts = evaluationVerdicts(req, resp)
 		out, won = resp, t
 		return resp.Usage, nil
 	}
@@ -110,6 +114,40 @@ func (a *API) evaluations(w http.ResponseWriter, r *http.Request) {
 			Rows: core.EvalVerdictRows(req, out)})
 	}
 	writeJSON(w, http.StatusOK, evaluationResponse{ID: res.CallID, Verdicts: out.Verdicts, Usage: evaluationUsage(out)})
+}
+
+// evaluationVerdicts is resp's verdicts rebuilt in request order: one verdict per item, its answers in question
+// order, each answer with only its own kind's fields and the reason. An abstained answer keeps no values. A
+// vendor may split, reorder or pad its answer; the caller always gets this shape. CheckEval has passed, so every
+// pair has exactly one answer.
+func evaluationVerdicts(req *core.EvalRequest, resp *core.EvalResponse) []core.EvalVerdict {
+	type pair struct{ item, question string }
+	answers := make(map[pair]*core.EvalAnswer, len(req.Items)*len(req.Questions))
+	for i := range resp.Verdicts {
+		v := &resp.Verdicts[i]
+		for k := range v.Answers {
+			answers[pair{v.Item, v.Answers[k].Question}] = &v.Answers[k]
+		}
+	}
+	verdicts := make([]core.EvalVerdict, len(req.Items))
+	for i, it := range req.Items {
+		verdicts[i] = core.EvalVerdict{Item: it.ID, Answers: make([]core.EvalAnswer, len(req.Questions))}
+		for j, q := range req.Questions {
+			a := answers[pair{it.ID, q.ID}]
+			kept := core.EvalAnswer{Question: q.ID, Kind: q.Kind, Abstained: a.Abstained, Reason: a.Reason}
+			switch {
+			case a.Abstained:
+			case q.Kind == core.EvalBoolean:
+				kept.Boolean, kept.Probability = a.Boolean, a.Probability
+			case q.Kind == core.EvalChoice:
+				kept.Choice, kept.Probabilities, kept.Confidence = a.Choice, a.Probabilities, a.Confidence
+			case q.Kind == core.EvalScore:
+				kept.Score, kept.Level, kept.Probabilities = a.Score, a.Level, a.Probabilities
+			}
+			verdicts[i].Answers[j] = kept
+		}
+	}
+	return verdicts
 }
 
 // evaluationCapture is the request side of an evaluation's capture: the model and the request as sent, with

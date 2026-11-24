@@ -113,7 +113,7 @@ func evalLabelsOK(labels []string) bool {
 	return true
 }
 
-// jsonAbsent reports whether raw is unset or JSON null.
+// evalJSONAbsent reports whether raw is unset or JSON null.
 func evalJSONAbsent(raw json.RawMessage) bool {
 	b := bytes.TrimSpace(raw)
 	return len(b) == 0 || string(b) == "null"
@@ -268,6 +268,8 @@ func evalCut(s string, n int) string {
 
 // EvalVerdictRows is one VerdictRow per answer of resp, with ItemID, QuestionID, Kind, the values and
 // Source set. The writer fills the call's fields, CreatedAt and ExpiresAt. No text and no reason.
+// ItemID, QuestionID and ValueText are the caller's ids, options and levels as sent. They may hold any
+// character, U+0000 included, which Postgres text refuses: a writer must escape it, so no row is lost.
 func EvalVerdictRows(req *EvalRequest, resp *EvalResponse) []VerdictRow {
 	type pair struct{ item, question string }
 	answers := map[pair]*EvalAnswer{}

@@ -166,6 +166,11 @@ func TestEvalWireErrors(t *testing.T) {
 	want(ve, core.ErrBadOutput, 200, `bobr: the wire answer does not match the protocol: json: unknown field "note"`)
 	ve = call(wireURL, fakevendor.Reply{Body: `{"verdicts":[],"usage":{}} {}`})
 	want(ve, core.ErrBadOutput, 200, "bobr: the wire answer does not match the protocol: data after the JSON value")
+	ve = call(wireURL, fakevendor.Reply{Body: `{"verdicts":[],"usage":{},"` + strings.Repeat("n", 100_000) + `":1}`})
+	if prefix := "bobr: the wire answer does not match the protocol: json: unknown field "; ve.Kind != core.ErrBadOutput ||
+		!strings.HasPrefix(ve.Message, prefix) || len(ve.Message) > len("bobr: the wire answer does not match the protocol: ")+300 {
+		t.Fatalf("a long decode error is not cut: kind %s, %d bytes", ve.Kind, len(ve.Message))
+	}
 
 	old := maxAnswer
 	maxAnswer = 64
