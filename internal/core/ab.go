@@ -79,7 +79,7 @@ type ExperimentSpec struct {
 	Primary              MetricRef       `json:"primary"`
 	Guardrails           []Guardrail     `json:"guardrails,omitempty"`
 	Metrics              []string        `json:"metrics,omitempty"`                // watched; every call metric is always shown
-	OutcomeWindowSeconds int             `json:"outcome_window_seconds,omitempty"` // 0 means 604800
+	OutcomeWindowSeconds int             `json:"outcome_window_seconds,omitempty"` // 0 means 604800; else from 60 to 31536000
 	MDE                  float64         `json:"mde,omitempty"`                    // 0 means not set
 	PlannedUnits         int             `json:"planned_units,omitempty"`          // per arm; 0 means not set
 	Alpha                float64         `json:"alpha,omitempty"`                  // 0 means 0.05
@@ -198,8 +198,8 @@ func (s *ExperimentSpec) validate(p *problems) {
 	if s.PlannedUnits < 0 {
 		p.add("planned_units", "must be >= 0")
 	}
-	if s.OutcomeWindowSeconds != 0 && s.OutcomeWindowSeconds < 60 {
-		p.add("outcome_window_seconds", "must be 0 or at least 60")
+	if s.OutcomeWindowSeconds != 0 && (s.OutcomeWindowSeconds < 60 || s.OutcomeWindowSeconds > maxOutcomeWindowSeconds) {
+		p.add("outcome_window_seconds", "must be 0, or from 60 to %d", maxOutcomeWindowSeconds)
 	}
 
 	// The lifecycle fields follow the state, defaults applied. An unknown state is refused above.
@@ -259,39 +259,74 @@ func ValidMetricName(name string) bool {
 // RunningExperiment is the experiment in force on operation op: of the experiments whose state is
 // running and whose operation is op, the one with the earliest started_at, ties by name. "" and nil
 // when none runs. The second one (bobr's own paths never make two) shows "not in force" on its report.
+// It reads the index IndexRunning built, or scans every experiment when there is none.
 func (s *Snapshot) RunningExperiment(op string) (string, *ExperimentSpec) {
+	if s.running != nil {
+		name, ok := s.running[op]
+		if !ok {
+			return "", nil
+		}
+		e := s.Experiments[name]
+		return name, &e
+	}
 	var name string
 	var found *ExperimentSpec
+	for n, e := range s.Experiments {
+		if e.State == ExperimentRunning && e.Operation == op && (found == nil || inForceBefore(n, &e, name, found)) {
+			name, found = n, &e
+		}
+	}
+	return name, found
+}
+
+// IndexRunning records the experiment in force on each operation, so RunningExperiment reads one map
+// entry instead of scanning every experiment the project ever wrote. LoadSnapshot calls it once the
+// experiments are read; code that changes Experiments after that calls it again.
+func (s *Snapshot) IndexRunning() {
+	s.running = map[string]string{}
+	for n, e := range s.Experiments {
+		if e.State != ExperimentRunning {
+			continue
+		}
+		if cur, ok := s.running[e.Operation]; ok {
+			if held := s.Experiments[cur]; !inForceBefore(n, &e, cur, &held) {
+				continue
+			}
+		}
+		s.running[e.Operation] = n
+	}
+}
+
+// inForceBefore reports whether experiment a goes before experiment b as the one in force: the earlier
+// started_at, ties by name.
+func inForceBefore(aName string, a *ExperimentSpec, bName string, b *ExperimentSpec) bool {
 	started := func(e *ExperimentSpec) time.Time {
 		if e.StartedAt == nil {
 			return time.Time{}
 		}
 		return *e.StartedAt
 	}
-	for n, e := range s.Experiments {
-		if e.State != ExperimentRunning || e.Operation != op {
-			continue
-		}
-		if found != nil && cmp.Or(started(&e).Compare(started(found)), strings.Compare(n, name)) >= 0 {
-			continue
-		}
-		name, found = n, &e
-	}
-	return name, found
+	return cmp.Or(started(a).Compare(started(b)), strings.Compare(aName, bName)) < 0
 }
 
 // ABSettings are a project's A/B settings (settings object, field ab).
 type ABSettings struct {
-	ReportEverySeconds int      `json:"report_every_seconds,omitempty"` // 0 means 300; else at least 10
+	ReportEverySeconds int      `json:"report_every_seconds,omitempty"` // 0 means 300; else from 10 to 86400
 	MaxRunning         int      `json:"max_running,omitempty"`          // 0 means 50
 	Notify             []string `json:"notify,omitempty"`               // the channels alerts go to
 	ReplayCapUSD       float64  `json:"replay_cap_usd,omitempty"`       // a replay's run cap; 0 means 2
 }
 
-// report_every_seconds 0 or >= 10; max_running >= 0; replay_cap_usd >= 0; each notify entry ValidName.
+// The upper bounds of the two durations, so a duration made from either never overflows.
+const (
+	maxOutcomeWindowSeconds = 365 * 24 * 3600 // a year
+	maxReportEverySeconds   = 24 * 3600       // a day
+)
+
+// report_every_seconds 0 or from 10 to a day; max_running >= 0; replay_cap_usd >= 0; each notify entry ValidName.
 func (s *ABSettings) validate(p *problems, field string) {
-	if s.ReportEverySeconds != 0 && s.ReportEverySeconds < 10 {
-		p.add(field+".report_every_seconds", "must be 0 or at least 10")
+	if s.ReportEverySeconds != 0 && (s.ReportEverySeconds < 10 || s.ReportEverySeconds > maxReportEverySeconds) {
+		p.add(field+".report_every_seconds", "must be 0, or from 10 to %d", maxReportEverySeconds)
 	}
 	if s.MaxRunning < 0 {
 		p.add(field+".max_running", "must be >= 0")

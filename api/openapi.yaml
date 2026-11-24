@@ -1972,7 +1972,8 @@ paths:
       tags: [admin]
       summary: Change a running experiment's weights
       description: |
-        Sets the operation's variant weights, which starts a new phase. With
+        Sets the operation's variant weights, which starts a new phase. It
+        needs `weights`: a body without them answers 400. With
         `dry_run=true`, nothing is written.
       x-bobr-role: change
       parameters:
@@ -2224,11 +2225,12 @@ paths:
             exclusiveMaximum: 1
         - name: share
           in: query
-          description: The share of the traffic the test arm would get.
+          description: The share of the operation's traffic the test gets, both arms together.
           schema:
             type: number
             exclusiveMinimum: 0
-            exclusiveMaximum: 1
+            maximum: 1
+            default: 1
         - name: since
           in: query
           description: Read the baseline from calls at or after this time.
@@ -4640,7 +4642,8 @@ components:
         outcome_window_seconds:
           type: integer
           minimum: 0
-          description: How long after a unit's first call its outcomes count. 0 means 604800; else at least 60.
+          maximum: 31536000
+          description: How long after a unit's first call its outcomes count. 0 means 604800; else from 60 to 31536000 (365 days).
         mde:
           type: number
           minimum: 0
@@ -4691,7 +4694,8 @@ components:
         report_every_seconds:
           type: integer
           minimum: 0
-          description: How often the report job reports the project. 0 means 300; else at least 10.
+          maximum: 86400
+          description: How often the report job reports the project. 0 means 300; else from 10 to 86400 (a day).
         max_running:
           type: integer
           minimum: 0
@@ -5303,7 +5307,7 @@ components:
             $ref: "#/components/schemas/Change"
     WeightsRequest:
       type: object
-      required: [weights]
+      description: Start takes it with or without `weights`; ramp needs `weights`.
       properties:
         weights:
           type: object

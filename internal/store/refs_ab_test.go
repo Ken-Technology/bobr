@@ -95,6 +95,9 @@ func TestExperimentRefsIgnoreHistory(t *testing.T) {
 	ctx := context.Background()
 	st := abStore(t)
 	abPut(t, st, core.KindExperiment, "draft-concise", abConcluded)
+	// Its control variant may go: the operation keeps only concise.
+	abPut(t, st, core.KindOperation, "support.draft",
+		`{"group":"support","type":"chat","settings":{"model":"small-1"},"variants":[{"name":"concise","weight":100}]}`)
 	if _, _, err := st.Put(ctx, abWrite(core.KindOperation, "support.draft", "")); err != nil {
 		t.Errorf("deleting the operation under a concluded experiment: %v", err)
 	}

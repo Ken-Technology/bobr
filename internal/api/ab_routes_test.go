@@ -89,7 +89,7 @@ func TestExperimentKindRoundTrip(t *testing.T) {
 		t.Fatal(err)
 	}
 	out, stderr, code := srv.CLI(t, "apply", path, "--dry-run")
-	if code != 0 || strings.Contains(out, "would ") {
+	if code != 0 || out != "no changes\n" {
 		t.Fatalf("apply --dry-run of the export: exit %d\nstdout: %s\nstderr: %s", code, out, stderr)
 	}
 }

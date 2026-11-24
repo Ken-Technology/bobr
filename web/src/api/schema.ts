@@ -951,7 +951,8 @@ export interface paths {
         put?: never;
         /**
          * Change a running experiment's weights
-         * @description Sets the operation's variant weights, which starts a new phase. With
+         * @description Sets the operation's variant weights, which starts a new phase. It
+         *     needs `weights`: a body without them answers 400. With
          *     `dry_run=true`, nothing is written.
          */
         post: operations["rampExperiment"];
@@ -2225,7 +2226,7 @@ export interface components {
             guardrails?: components["schemas"]["Guardrail"][];
             /** @description Metrics to watch. Every call metric is always shown. */
             metrics?: string[];
-            /** @description How long after a unit's first call its outcomes count. 0 means 604800; else at least 60. */
+            /** @description How long after a unit's first call its outcomes count. 0 means 604800; else from 60 to 31536000 (365 days). */
             outcome_window_seconds?: number;
             /** @description The smallest relative change worth finding. 0 means not set. */
             mde?: number;
@@ -2259,7 +2260,7 @@ export interface components {
         };
         /** @description A project's A/B settings. */
         ABSettings: {
-            /** @description How often the report job reports the project. 0 means 300; else at least 10. */
+            /** @description How often the report job reports the project. 0 means 300; else from 10 to 86400 (a day). */
             report_every_seconds?: number;
             /** @description How many experiments may run at once. 0 means 50. */
             max_running?: number;
@@ -2592,9 +2593,10 @@ export interface components {
             objects: components["schemas"]["Object"][];
             changes: components["schemas"]["Change"][];
         };
+        /** @description Start takes it with or without `weights`; ramp needs `weights`. */
         WeightsRequest: {
             /** @description The weight of each variant, by name. */
-            weights: {
+            weights?: {
                 [key: string]: number;
             };
         };
@@ -6414,7 +6416,7 @@ export interface operations {
                 mde?: number;
                 alpha?: number;
                 power?: number;
-                /** @description The share of the traffic the test arm would get. */
+                /** @description The share of the operation's traffic the test gets, both arms together. */
                 share?: number;
                 /** @description Read the baseline from calls at or after this time. */
                 since?: string;

@@ -5,6 +5,7 @@ package core
 
 import (
 	"encoding/json"
+	"maps"
 	"strings"
 	"testing"
 	"time"
@@ -42,6 +43,8 @@ func TestExperimentSpecValidation(t *testing.T) {
 		{"mde 1", `{"operation":"op1","primary":{"metric":"cost_per_call"},"mde":1}`, "mde:"},
 		{"planned_units -1", `{"operation":"op1","primary":{"metric":"cost_per_call"},"planned_units":-1}`, "planned_units:"},
 		{"window 30", `{"operation":"op1","primary":{"metric":"cost_per_call"},"outcome_window_seconds":30}`, "outcome_window_seconds:"},
+		{"window over a year", `{"operation":"op1","primary":{"metric":"cost_per_call"},"outcome_window_seconds":31536001}`, "outcome_window_seconds:"},
+		{"window that overflows a duration", `{"operation":"op1","primary":{"metric":"cost_per_call"},"outcome_window_seconds":9223372036854775807}`, "outcome_window_seconds:"},
 		{"running without started_at", `{"operation":"op1","primary":{"metric":"cost_per_call"},"state":"running"}`, "started_at:"},
 		{"draft with started_at", `{"operation":"op1","primary":{"metric":"cost_per_call"},"started_at":` + at + `}`, "started_at:"},
 		{"stopped without ended_at", `{"operation":"op1","primary":{"metric":"cost_per_call"},"state":"stopped","started_at":` + at + `}`, "ended_at:"},
@@ -63,6 +66,7 @@ func TestExperimentSpecValidation(t *testing.T) {
 
 	good := []struct{ name, spec string }{
 		{"a short draft", `{"operation":"op1","primary":{"metric":"cost_per_call"},"guardrails":[{"metric":"error_rate","max_worse":0.02}]}`},
+		{"a window of a year", `{"operation":"op1","primary":{"metric":"cost_per_call"},"outcome_window_seconds":31536000}`},
 		{"a running one", `{"operation":"op1","primary":{"metric":"outcome:reply","better":"higher"},"state":"running","started_at":` + at + `}`},
 		{"a concluded one", `{"operation":"op1","primary":{"metric":"cost_per_call"},"state":"concluded","started_at":` + at +
 			`,"ended_at":"2026-11-09T09:00:00Z","end_reason":"concluded","shipped":"concise"}`},
@@ -100,24 +104,41 @@ func TestRunningExperiment(t *testing.T) {
 	running := func(op string, started *time.Time) ExperimentSpec {
 		return ExperimentSpec{Operation: op, Primary: MetricRef{Metric: "cost_per_call"}, State: ExperimentRunning, StartedAt: started}
 	}
-	snap := &Snapshot{Experiments: map[string]ExperimentSpec{
-		"a-draft": {Operation: "op1", Primary: MetricRef{Metric: "cost_per_call"}},
-		"b-late":  running("op1", at(10)),
-		"c-early": running("op1", at(9)),
-		"d-other": running("op2", at(8)),
-	}}
-	if name, e := snap.RunningExperiment("op1"); name != "c-early" || e == nil || !e.StartedAt.Equal(*at(9)) {
-		t.Errorf("op1: %q %+v, want c-early", name, e)
-	}
-	snap.Experiments["b-late"] = running("op1", at(9))
-	if name, _ := snap.RunningExperiment("op1"); name != "b-late" {
-		t.Errorf("op1 with equal start times: %q, want b-late, the first name", name)
-	}
-	if name, e := snap.RunningExperiment("op3"); name != "" || e != nil {
-		t.Errorf("op3: %q %+v, want none", name, e)
-	}
-	if name, e := (&Snapshot{}).RunningExperiment("op1"); name != "" || e != nil {
-		t.Errorf("a snapshot with no experiments: %q %+v", name, e)
+	// A snapshot built by hand scans; one LoadSnapshot built reads the index IndexRunning made. Both answer the same.
+	for _, indexed := range []bool{false, true} {
+		snap := &Snapshot{Experiments: map[string]ExperimentSpec{
+			"a-draft": {Operation: "op1", Primary: MetricRef{Metric: "cost_per_call"}},
+			"b-late":  running("op1", at(10)),
+			"c-early": running("op1", at(9)),
+			"d-other": running("op2", at(8)),
+		}}
+		index := func() {
+			if indexed {
+				snap.IndexRunning()
+			}
+		}
+		index()
+		if indexed && !maps.Equal(snap.running, map[string]string{"op1": "c-early", "op2": "d-other"}) {
+			t.Errorf("index %v, want op1 c-early and op2 d-other", snap.running)
+		}
+		if name, e := snap.RunningExperiment("op1"); name != "c-early" || e == nil || !e.StartedAt.Equal(*at(9)) {
+			t.Errorf("indexed %v, op1: %q %+v, want c-early", indexed, name, e)
+		}
+		snap.Experiments["b-late"] = running("op1", at(9))
+		index()
+		if name, _ := snap.RunningExperiment("op1"); name != "b-late" {
+			t.Errorf("indexed %v, op1 with equal start times: %q, want b-late, the first name", indexed, name)
+		}
+		if name, e := snap.RunningExperiment("op3"); name != "" || e != nil {
+			t.Errorf("indexed %v, op3: %q %+v, want none", indexed, name, e)
+		}
+		empty := &Snapshot{}
+		if indexed {
+			empty.IndexRunning()
+		}
+		if name, e := empty.RunningExperiment("op1"); name != "" || e != nil {
+			t.Errorf("indexed %v, a snapshot with no experiments: %q %+v", indexed, name, e)
+		}
 	}
 }
 
@@ -134,11 +155,17 @@ func TestABSettings(t *testing.T) {
 	if _, err := DecodeSpec(KindSettings, json.RawMessage(`{"ab":{"report_every_seconds":20,"max_running":3,"notify":["ops-alerts"],"replay_cap_usd":0.5}}`)); err != nil {
 		t.Errorf("good A/B settings: %v", err)
 	}
+	if _, err := DecodeSpec(KindSettings, json.RawMessage(`{"ab":{"report_every_seconds":86400}}`)); err != nil {
+		t.Errorf("a report every day: %v", err)
+	}
 	for ab, field := range map[string]string{
 		`{"report_every_seconds":5}`: "ab.report_every_seconds:",
-		`{"max_running":-1}`:         "ab.max_running:",
-		`{"replay_cap_usd":-1}`:      "ab.replay_cap_usd:",
-		`{"notify":["Bad Name"]}`:    "ab.notify[0]:",
+		// Above a day, and so large that ReportEvery would overflow to a negative duration.
+		`{"report_every_seconds":86401}`:               "ab.report_every_seconds:",
+		`{"report_every_seconds":9223372036854775807}`: "ab.report_every_seconds:",
+		`{"max_running":-1}`:                           "ab.max_running:",
+		`{"replay_cap_usd":-1}`:                        "ab.replay_cap_usd:",
+		`{"notify":["Bad Name"]}`:                      "ab.notify[0]:",
 	} {
 		_, err := DecodeSpec(KindSettings, json.RawMessage(`{"ab":`+ab+`}`))
 		if err == nil || !strings.Contains(err.Error(), field) {

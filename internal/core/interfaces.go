@@ -23,6 +23,7 @@ type Snapshot struct {
 	Operations   map[string]OperationSpec
 	Overrides    []OverrideSpec
 	Experiments  map[string]ExperimentSpec // by name
+	running      map[string]string         // the experiment in force by operation, once IndexRunning built it
 
 	Families       map[string]FamilySpec        // the project's families, by name
 	FamilyVersion  map[string]int64             // each family object's version, for a write that expects it
