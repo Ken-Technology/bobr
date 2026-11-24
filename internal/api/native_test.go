@@ -313,3 +313,27 @@ func TestNativeSessionFromBody(t *testing.T) {
 		t.Fatalf("sessions = %q, want [s-1 h-1 \"\"]", rec.sessions)
 	}
 }
+
+// TestNativeCacheHitAttempts: a native call answered from the response cache lists one attempt, ok, with no vendor.
+func TestNativeCacheHitAttempts(t *testing.T) {
+	stored := &core.Response{ID: "chatcmpl-old", VendorModel: "small-1", FinishReason: "stop",
+		Content: []core.ContentPart{{Type: core.PartText, Text: "The stored answer."}}, Usage: core.Usage{InputTokens: 12, OutputTokens: 5}}
+	rec := &hookRec{lookup: core.CacheLookup{Status: core.CacheHit, Response: stored, StoredAt: time.Now(), SourceCallID: "S"}}
+	srv, fakeA := nativeStart(t, rec.wire)
+	resp, body := srv.Do(t, "POST", "/v1/calls", nativeBody("support.reply", "", ""))
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("native: %d %s", resp.StatusCode, body)
+	}
+	var out struct {
+		Attempts []map[string]any `json:"attempts"`
+	}
+	if err := json.Unmarshal(body, &out); err != nil {
+		t.Fatal(err)
+	}
+	if len(out.Attempts) != 1 || out.Attempts[0]["status"] != "ok" || out.Attempts[0]["vendor"] != "" {
+		t.Fatalf("attempts = %s", body)
+	}
+	if n := len(fakeA.Requests()); n != 0 {
+		t.Fatalf("fake-a got %d requests, want none", n)
+	}
+}

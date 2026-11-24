@@ -24,7 +24,7 @@ static class OpenAi
             body["model"] = model;
         }
         body["messages"] = new JsonArray(request.Messages.Select(m => (JsonNode)new JsonObject { ["role"] = m.Role, ["content"] = m.Content }).ToArray());
-        if ((settings is { MaxTokens: > 0 } s ? s.MaxTokens : request.MaxTokens) is { } maxTokens)
+        if ((settings is { MaxTokens: > 0 } s ? s.MaxTokens : request.MaxTokens) is int maxTokens and > 0)
         {
             body[maxTokensKey] = maxTokens;
         }
@@ -47,9 +47,14 @@ static class OpenAi
         return content;
     }
 
-    // ReadResult reads a chat completion (R2), with the bobr headers when there are some.
+    // ReadResult reads a chat completion (R2), with the bobr headers when there are some. A root that is not a JSON
+    // object throws JsonException.
     internal static CallResult ReadResult(JsonElement root, HttpResponseHeaders? headers, string via)
     {
+        if (root.ValueKind != JsonValueKind.Object)
+        {
+            throw new JsonException("the answer is not a JSON object");
+        }
         var choice = First(Get(root, "choices"));
         return FromHeaders(headers, via) with
         {
@@ -110,9 +115,9 @@ static class OpenAi
                 message = m;
             }
         }
-        catch (Exception e) when (e is JsonException or IOException or HttpRequestException)
+        catch (Exception e) when (e is JsonException or IOException or HttpRequestException or InvalidOperationException)
         {
-            // No JSON body: the status gives the code and the message.
+            // No JSON body, or one in a charset .NET does not know: the status gives the code and the message.
         }
         var retryAfter = response.Headers.RetryAfter?.Delta is { } delta && delta > TimeSpan.Zero ? delta : TimeSpan.Zero;
         return new BobrException(code, message, status, retryAfter, Header(response.Headers, CallIdHeader),

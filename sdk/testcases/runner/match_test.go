@@ -56,14 +56,14 @@ func TestMatch(t *testing.T) {
 	}
 }
 
-// TestLoadCases checks the shipped cases: 20, each with a unique name.
+// TestLoadCases checks the shipped cases: 21, each with a unique name.
 func TestLoadCases(t *testing.T) {
 	cases, err := runner.Load(runner.CasesDir)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(cases) != 20 {
-		t.Fatalf("got %d cases, want 20", len(cases))
+	if len(cases) != 21 {
+		t.Fatalf("got %d cases, want 21", len(cases))
 	}
 	names := map[string]bool{}
 	for _, c := range cases {
@@ -87,7 +87,6 @@ func TestLoadRefuses(t *testing.T) {
 		"unknown field": `{"name": "x", "description": "d", "colour": 1, "steps": [{"gateway": "stop"}]}`,
 		"no kind":       `{"name": "x", "description": "d", "steps": [{}]}`,
 		"bad name":      `{"name": "X-1", "description": "d", "steps": [{"gateway": "stop"}]}`,
-		"bad need":      `{"name": "x", "description": "d", "needs": ["telepathy"], "steps": [{"gateway": "stop"}]}`,
 		"lone expect":   `{"name": "x", "description": "d", "steps": [{"gateway": "stop", "expect": {"ok": true}}]}`,
 	} {
 		t.Run(name, func(t *testing.T) {

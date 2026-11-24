@@ -102,7 +102,12 @@ export interface paths {
             };
             cookie?: never;
         };
-        /** Get one live object */
+        /**
+         * Get one live object
+         * @description An object that does not exist answers `not_found`, except the settings
+         *     object (`settings/project`), which always reads as existing: before its
+         *     first write, or after a delete, it answers version 0 with the spec `{}`.
+         */
         get: operations["getObject"];
         /**
          * Create or update an object
@@ -126,7 +131,8 @@ export interface paths {
          * @description Needs the `change` role, or `admin` for any vendor or settings write and
          *     any write that changes `sensitive` or a capture setting.
          *     The object is kept as a deleted version, so the delete can be reverted.
-         *     With `dry_run=true`, nothing is written.
+         *     With `dry_run=true`, nothing is written. With `expected_version`, the
+         *     delete fails with `conflict` unless the stored version matches.
          *     Below `admin`, a write that sends no expected version is pinned to the
          *     version the role check read, so a write that lands in between answers
          *     `conflict`.
@@ -143,7 +149,10 @@ export interface paths {
          *     write expects the version it read, so a write that lands in between
          *     answers `conflict`. Needs the `change` role, or `admin` for any vendor
          *     or settings write and any write that changes `sensitive` or a capture
-         *     setting. An object that does not exist answers `not_found`. With `dry_run=true`, nothing is written and the answer
+         *     setting. An object that does not exist answers `not_found`, except the
+         *     settings object (`settings/project`): before its first write it reads as
+         *     version 0 with the spec `{}`, so the patch applies to `{}` and creates
+         *     it, with `expected_version` 0. With `dry_run=true`, nothing is written and the answer
          *     holds the object and change as they would be, with change `id` 0.
          */
         patch: operations["patchObject"];
@@ -2554,6 +2563,8 @@ export interface operations {
             query?: {
                 /** @description Validate and answer what would happen, without writing. */
                 dry_run?: components["parameters"]["DryRun"];
+                /** @description Delete only when the stored version is this one. */
+                expected_version?: number;
             };
             header: {
                 /** @description Why this write is made. Stored on the change. At most 1,000 bytes of valid UTF-8, with no control characters. */

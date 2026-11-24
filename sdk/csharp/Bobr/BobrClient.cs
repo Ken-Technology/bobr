@@ -1,11 +1,13 @@
 // Copyright 2026 The bobr Authors
 // SPDX-License-Identifier: Apache-2.0
 
+using System.Globalization;
 using System.Net;
 using System.Runtime.CompilerServices;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using System.Text.RegularExpressions;
 
 namespace Bobr;
 
@@ -38,19 +40,25 @@ public sealed partial class BobrClient : IDisposable
 
     /// <param name="options">The connection (R1); null takes every default.</param>
     /// <param name="http">When given, the client uses it as is and never disposes it. Give it
-    /// Timeout = InfiniteTimeSpan: the client applies its own timeout. When null, the client makes and owns one.</param>
+    /// Timeout = InfiniteTimeSpan: the client applies its own timeout. When null, the client makes and owns one,
+    /// which never follows a redirect: a redirected call would be sent twice (R13), and a custom key header would go along.</param>
+    /// <exception cref="ArgumentException">The key is not printable ASCII.</exception>
     public BobrClient(BobrOptions? options = null, HttpClient? http = null)
     {
         options ??= new BobrOptions();
         var url = !string.IsNullOrEmpty(options.Url) ? options.Url : Environment.GetEnvironmentVariable("BOBR_URL");
         _url = (string.IsNullOrEmpty(url) ? "http://localhost:8080" : url).TrimEnd('/');
         _key = (!string.IsNullOrEmpty(options.Key) ? options.Key : Environment.GetEnvironmentVariable("BOBR_KEY")) ?? "";
+        if (!Printable(_key))
+        {
+            throw new ArgumentException("the key (BobrOptions.Key or BOBR_KEY) must be printable ASCII: it travels as a header", nameof(options));
+        }
         _vendorKeys = options.VendorKeys ?? new Dictionary<string, string>();
         _timeout = options.Timeout;
         _ttl = options.ResolveTtl;
         _configPath = string.IsNullOrEmpty(options.ConfigPath) ? null : options.ConfigPath;
         _ownsHttp = http is null;
-        _http = http ?? new HttpClient { Timeout = Timeout.InfiniteTimeSpan };
+        _http = http ?? new HttpClient(new SocketsHttpHandler { AllowAutoRedirect = false }) { Timeout = Timeout.InfiniteTimeSpan };
         LoadConfigFile();
     }
 
@@ -326,8 +334,7 @@ public sealed partial class BobrClient : IDisposable
             {
                 continue;
             }
-            // HttpClient refuses other characters only when it sends, which would read as "gateway down".
-            if (!value.All(c => c >= ' ' && c < '\x7f'))
+            if (!Printable(value))
             {
                 message.Dispose();
                 throw new ArgumentException($"{name} must be printable ASCII: it travels as a header", nameof(request));
@@ -336,6 +343,10 @@ public sealed partial class BobrClient : IDisposable
         }
         return message;
     }
+
+    // Printable is the check of every value that travels as a header: HttpClient refuses other characters only
+    // when it sends, which would read as "gateway down".
+    static bool Printable(string value) => value.All(c => c >= ' ' && c < '\x7f');
 
     HttpRequestMessage ToBobr(HttpMethod method, string pathAndQuery, string? json)
     {
@@ -440,7 +451,9 @@ public sealed partial class BobrClient : IDisposable
     }
 
     // PostQueueAsync posts the queue, up to 100 rows per request, oldest first, until it is empty or a post
-    // fails. The caller holds _posting.
+    // fails (R11). A 200 removes the request's rows. A 400 removes the one row its message "calls[N]: ..."
+    // names, else every row of the request: sending them again cannot succeed. Any other answer, or none,
+    // keeps the rows. The caller holds _posting.
     async Task PostQueueAsync(CancellationToken cancellationToken)
     {
         while (true)
@@ -463,18 +476,49 @@ public sealed partial class BobrClient : IDisposable
             {
                 return; // a timeout
             }
+            IReadOnlyCollection<JsonObject> done;
             using (response)
             {
-                if (response?.StatusCode != HttpStatusCode.OK)
+                switch (response?.StatusCode)
                 {
-                    return;
+                    case HttpStatusCode.OK:
+                        done = batch;
+                        break;
+                    case HttpStatusCode.BadRequest:
+                        done = BadRow(await BodyOfAsync(response, cancellationToken), batch.Length) is { } n ? [batch[n]] : batch;
+                        break;
+                    default:
+                        return; // a 5xx, a 429, any other answer or none: the rows stay queued
                 }
             }
             lock (_lock)
             {
-                var sent = new HashSet<object>(batch, ReferenceEqualityComparer.Instance);
+                var sent = new HashSet<object>(done, ReferenceEqualityComparer.Instance);
                 _queue.RemoveAll(sent.Contains); // by reference: a full queue may have dropped some meanwhile
             }
+        }
+    }
+
+    // BadRow is the row of a batch of count rows that a 400 answer's message "calls[N]: ..." names, or null.
+    static int? BadRow(string body, int count)
+    {
+        var m = BadRowPattern().Match(OpenAi.ErrorMessage(body));
+        return m.Success && int.TryParse(m.Groups[1].Value, NumberStyles.None, CultureInfo.InvariantCulture, out var n) && n < count ? n : null;
+    }
+
+    [GeneratedRegex(@"^calls\[([0-9]+)\]:")]
+    private static partial Regex BadRowPattern();
+
+    // BodyOfAsync is an answer's body as text, or "" when it cannot be read.
+    static async Task<string> BodyOfAsync(HttpResponseMessage response, CancellationToken cancellationToken)
+    {
+        try
+        {
+            return await response.Content.ReadAsStringAsync(cancellationToken);
+        }
+        catch (Exception e) when (e is IOException or HttpRequestException or InvalidOperationException)
+        {
+            return "";
         }
     }
 
@@ -482,7 +526,13 @@ public sealed partial class BobrClient : IDisposable
 
     static string StringOf(JsonNode? node) => node is JsonValue v && v.TryGetValue<string>(out var s) ? s : "";
 
+    // OthersMayUse is every group and other permission bit of a file mode.
+    const UnixFileMode OthersMayUse = UnixFileMode.GroupRead | UnixFileMode.GroupWrite | UnixFileMode.GroupExecute |
+        UnixFileMode.OtherRead | UnixFileMode.OtherWrite | UnixFileMode.OtherExecute;
+
     // LoadConfigFile reads the config cache from the config file (R12). A missing, unreadable or invalid file is ignored.
+    // On Unix so is a file with any group or other permission: the SDK writes it 0600, and a file another local user
+    // could write may hold a base_url planted to receive the app's vendor key.
     void LoadConfigFile()
     {
         if (_configPath is null)
@@ -491,6 +541,10 @@ public sealed partial class BobrClient : IDisposable
         }
         try
         {
+            if (!OperatingSystem.IsWindows() && (File.GetUnixFileMode(_configPath) & OthersMayUse) != 0)
+            {
+                return;
+            }
             using var file = JsonDocument.Parse(File.ReadAllBytes(_configPath));
             var loaded = new Dictionary<string, Cached>();
             foreach (var entry in file.RootElement.EnumerateObject())
