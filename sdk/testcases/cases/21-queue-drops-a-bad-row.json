@@ -1,0 +1,21 @@
+{
+  "name": "queue_drops_a_bad_row",
+  "description": "A queued row the ledger refuses is dropped, and the rows queued with it are still stored.",
+  "steps": [
+    {"sdk": {"op": "call", "operation": "support.reply", "messages": [{"role": "user", "content": "First"}]},
+     "expect": {"ok": true, "via": "gateway"}},
+    {"gateway": "stop"},
+    {"sdk": {"op": "call", "operation": "support.reply", "unit": "uuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuu",
+             "messages": [{"role": "user", "content": "A unit of 300 bytes"}]},
+     "expect": {"ok": true, "via": "direct"}},
+    {"sdk": {"op": "call", "operation": "support.reply", "unit": "u1", "messages": [{"role": "user", "content": "Second"}]},
+     "expect": {"ok": true, "via": "direct"}},
+    {"sdk": {"op": "flush"}, "expect": {"ok": true, "pending": 2}},
+    {"gateway": "start"},
+    {"sdk": {"op": "flush"}, "expect": {"ok": true, "pending": 0}},
+    {"expect_gateway": {"route": "POST /v1/ledger/calls", "count": 2}},
+    {"expect_ledger": {"count": 2, "rows": [
+      {"source": "ingest", "unit_key": "u1", "status": "ok", "vendor": "fake-a"},
+      {"source": "gateway"}]}}
+  ]
+}

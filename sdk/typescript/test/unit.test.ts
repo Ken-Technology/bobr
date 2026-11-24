@@ -655,6 +655,58 @@ test("R11: a post that fails keeps the rows and never fails the call", async () 
   assert.equal(r.posts().filter((p) => p.body.calls.length > 0).length, 3, "two refused posts, one accepted, none for an empty queue");
 });
 
+test("R11: a 400 whose message names calls[N] drops that row, and the rest are posted again", async () => {
+  const batches: string[][] = [];
+  let bad = "";
+  const r = rig({
+    gateway: (url, init) => {
+      if (!url.includes("/v1/ledger/calls")) return undefined;
+      const ids: string[] = JSON.parse(String(init.body)).calls.map((c: any) => c.id);
+      batches.push(ids);
+      const i = ids.indexOf(bad);
+      return i < 0
+        ? Response.json({ inserted: ids.length, skipped: 0 })
+        : Response.json({ error: { code: "invalid", message: `calls[${i}]: unit_key is longer than 256 bytes` } }, { status: 400 });
+    },
+  });
+  await r.client.resolve({ operation: "support.reply" });
+  r.state.up = false;
+  const ids: string[] = [];
+  for (let i = 0; i < 3; i++) ids.push((await r.client.call(ask)).callId);
+  bad = ids[1];
+  r.state.up = true;
+  assert.equal(await r.client.flush(), 0);
+  assert.deepEqual(batches, [ids, [ids[0], ids[2]]], "only row 1 was dropped");
+});
+
+test("R11: any other 400 drops that request's rows; a 5xx or a 429 keeps them", async () => {
+  let answer: (rows: number) => Response = () => Response.json({ error: { code: "x", message: "calls[0]: x" } }, { status: 500 });
+  const sizes: number[] = [];
+  const r = rig({
+    gateway: (url, init) => {
+      if (!url.includes("/v1/ledger/calls")) return undefined;
+      const rows = JSON.parse(String(init.body)).calls.length;
+      sizes.push(rows);
+      return answer(rows);
+    },
+  });
+  await r.client.resolve({ operation: "support.reply" });
+  r.state.up = false;
+  for (let i = 0; i < 101; i++) await r.client.call(ask);
+  r.state.up = true;
+  assert.equal(await r.client.flush(), 101);
+  answer = () => Response.json({ error: { code: "x", message: "calls[0]: x" } }, { status: 429 });
+  assert.equal(await r.client.flush(), 101);
+
+  sizes.length = 0;
+  answer = (rows) =>
+    sizes.length === 1
+      ? Response.json({ error: { code: "invalid", message: "the body is not valid JSON" } }, { status: 400 })
+      : Response.json({ inserted: rows, skipped: 0 });
+  assert.equal(await r.client.flush(), 0);
+  assert.deepEqual(sizes, [100, 1], "the first request's 100 rows were dropped, the last one posted");
+});
+
 test("R11: report gives rows an id, call_id and external_id in place and returns the counts", async () => {
   const r = rig({ gateway: (url) => (url.includes("/v1/ledger/calls") ? Response.json({ inserted: 1, skipped: 1 }) : undefined) });
   const rows: any[] = [{ operation: "support.import" }, { id: "i2", call_id: "c2", external_id: "x2" }];

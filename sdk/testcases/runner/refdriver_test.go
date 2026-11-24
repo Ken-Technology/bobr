@@ -747,8 +747,9 @@ func (c *refClient) enqueue(row map[string]any) {
 	}
 }
 
-// flush posts the queue, up to 100 rows per request, oldest first, and stops at the first failure.
-// It returns how many rows are still queued.
+// flush posts the queue, up to 100 rows per request, oldest first (R11). A 200 removes the request's rows. A 400
+// removes the one row its message "calls[N]: ..." names, else every row of the request: sending them again cannot
+// succeed. Any other answer, or none, stops the posting. It returns how many rows are still queued.
 func (c *refClient) flush() int {
 	for len(c.queue) > 0 {
 		n := min(100, len(c.queue))
@@ -760,13 +761,41 @@ func (c *refClient) flush() int {
 		if err != nil {
 			break
 		}
+		body, _ := io.ReadAll(resp.Body)
 		resp.Body.Close()
-		if resp.StatusCode != http.StatusOK {
-			break
+		switch resp.StatusCode {
+		case http.StatusOK:
+			c.queue = c.queue[n:]
+		case http.StatusBadRequest:
+			if i, ok := badRow(body, n); ok {
+				c.queue = append(c.queue[:i:i], c.queue[i+1:]...)
+			} else {
+				c.queue = c.queue[n:]
+			}
+		default:
+			return len(c.queue)
 		}
-		c.queue = c.queue[n:]
 	}
 	return len(c.queue)
+}
+
+// badRowMessage is the start of the message of a 400 answer from the ledger that names the row at fault.
+var badRowMessage = regexp.MustCompile(`^calls\[([0-9]+)\]:`)
+
+// badRow is the row of a request of n rows that a 400 answer's message "calls[N]: ..." names.
+func badRow(body []byte, n int) (int, bool) {
+	var e struct {
+		Error struct {
+			Message string `json:"message"`
+		} `json:"error"`
+	}
+	_ = json.Unmarshal(body, &e)
+	m := badRowMessage.FindStringSubmatch(e.Error.Message)
+	if m == nil {
+		return 0, false
+	}
+	i, err := strconv.Atoi(m[1])
+	return i, err == nil && i < n
 }
 
 // report is R11's report: rows get an id, call_id and external_id when they have none.

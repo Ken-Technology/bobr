@@ -26,7 +26,6 @@ type Gateway struct {
 	mu          sync.Mutex
 	srv         *http.Server // nil while stopped
 	unavailable bool
-	routes      map[string]http.HandlerFunc
 	seen        []SeenRequest
 }
 
@@ -56,7 +55,6 @@ func StartGateway(t testing.TB, target string) *Gateway {
 			FlushInterval: -1,                         // a stream's chunks pass at once
 			ErrorLog:      log.New(io.Discard, "", 0), // a request dropped by Stop is expected, not news
 		},
-		routes: map[string]http.HandlerFunc{},
 	}
 	g.serve(ln)
 	t.Cleanup(g.Stop)
@@ -110,14 +108,6 @@ func (g *Gateway) Unavailable() {
 	g.mu.Unlock()
 }
 
-// Serve makes the gateway answer route ("METHOD /path") with h instead of proxying it to bobr.
-// Requests it answers this way are recorded in Seen like the others.
-func (g *Gateway) Serve(route string, h http.HandlerFunc) {
-	g.mu.Lock()
-	g.routes[route] = h
-	g.mu.Unlock()
-}
-
 // Seen returns the requests the gateway received while it was listening, in order.
 func (g *Gateway) Seen() []SeenRequest {
 	g.mu.Lock()
@@ -141,16 +131,13 @@ func (g *Gateway) handle(w http.ResponseWriter, r *http.Request) {
 	route := r.Method + " " + r.URL.Path
 	g.mu.Lock()
 	g.seen = append(g.seen, SeenRequest{Route: route, Header: r.Header.Clone(), Query: r.URL.Query()})
-	unavailable, h := g.unavailable, g.routes[route]
+	unavailable := g.unavailable
 	g.mu.Unlock()
-	switch {
-	case unavailable:
+	if unavailable {
 		w.Header().Set("Content-Type", "text/plain")
 		w.WriteHeader(http.StatusServiceUnavailable)
 		_, _ = io.WriteString(w, "gateway unavailable")
-	case h != nil:
-		h(w, r)
-	default:
-		g.proxy.ServeHTTP(w, r)
+		return
 	}
+	g.proxy.ServeHTTP(w, r)
 }

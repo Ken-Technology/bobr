@@ -1,7 +1,6 @@
 {
   "name": "report",
   "description": "Report stores rows made elsewhere as untrusted, and the same row twice is stored once.",
-  "needs": ["ledger_ingest"],
   "steps": [
     {"sdk": {"op": "report", "rows": [{
        "id": "01936f3e-8a00-7000-8000-000000000001", "call_id": "01936f3e-8a00-7000-8000-000000000001", "attempt": 1,

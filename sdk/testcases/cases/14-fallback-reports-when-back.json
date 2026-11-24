@@ -1,7 +1,6 @@
 {
   "name": "fallback_reports_when_back",
   "description": "A direct call is reported to the ledger after the next successful answer from the gateway.",
-  "needs": ["ledger_ingest"],
   "steps": [
     {"sdk": {"op": "call", "operation": "support.reply", "messages": [{"role": "user", "content": "First"}]},
      "expect": {"ok": true, "via": "gateway"}},
