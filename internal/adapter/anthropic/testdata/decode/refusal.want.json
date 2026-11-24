@@ -1,0 +1,12 @@
+{
+  "error_kind": "refused",
+  "id": "msg_01Rf",
+  "vendor_model": "claude-example-1",
+  "finish_reason": "content_filter",
+  "usage": {"input_tokens": 120},
+  "format": "anthropic",
+  "extra": {
+    "stop_reason": "refusal",
+    "stop_details": {"type": "refusal", "category": "cyber", "explanation": "The request was declined."}
+  }
+}
