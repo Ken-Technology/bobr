@@ -23,6 +23,7 @@ import (
 	"github.com/Ken-Technology/bobr/internal/secretbox"
 	"github.com/Ken-Technology/bobr/internal/sessionpin"
 	"github.com/Ken-Technology/bobr/internal/signin"
+	"github.com/Ken-Technology/bobr/internal/simple"
 	"github.com/Ken-Technology/bobr/internal/thinking"
 	"github.com/Ken-Technology/bobr/web"
 )

@@ -1,0 +1,17 @@
+{
+  "name": "call",
+  "description": "A call through the gateway returns the answer, the bobr headers and the cost, and leaves one ledger row.",
+  "steps": [
+    {"sdk": {"op": "call", "operation": "support.reply", "messages": [{"role": "user", "content": "Say hi"}]},
+     "expect": {"ok": true, "via": "gateway", "text": "Hello from the fake vendor.", "finish_reason": "stop",
+                "usage": {"input_tokens": 12, "cache_read_tokens": 0, "reasoning_tokens": 0, "output_tokens": 5},
+                "call_id": "<any>", "vendor": "fake-a", "model": "small-1", "variant": "default",
+                "cost_usd": 0.000022, "fell_back": false}},
+    {"expect_vendor": {"count": 1, "last_header": {"Authorization": "Bearer sk-fake-a"},
+                       "last_body": {"model": "small-1", "max_tokens": 512, "reasoning_effort": "low",
+                                     "messages": [{"role": "user", "content": "Say hi"}]}}},
+    {"expect_gateway": {"route": "POST /v1/chat/completions", "count": 1,
+                        "last_header": {"X-Bobr-Operation": "support.reply", "Content-Type": "application/json"}}},
+    {"expect_ledger": {"count": 1, "rows": [{"operation": "support.reply", "vendor": "fake-a", "status": "ok", "source": "gateway"}]}}
+  ]
+}

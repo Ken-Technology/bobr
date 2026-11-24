@@ -1,0 +1,18 @@
+{
+  "name": "resolve",
+  "description": "Resolve returns the config a call would run with, and every vendor on the route without its key reference or headers.",
+  "steps": [
+    {"sdk": {"op": "resolve", "operation": "support.reply"},
+     "expect": {"ok": true, "resolved": {
+       "operation": "support.reply", "group": "support", "variant": "default", "type": "chat", "sensitive": false,
+       "settings": {"model": "small-1", "thinking": "low", "max_tokens": 512},
+       "model_name": "small-1", "model_version": 1,
+       "model": {"price": {"input": 1, "output": 2},
+                 "route": [{"vendors": [{"vendor": "fake-a", "vendor_model": "small-1"}]},
+                           {"vendors": [{"vendor": "fake-b", "vendor_model": "small-1"}]}]},
+       "vendors": {
+         "fake-a": {"adapter": "openai", "base_url": "{{fake_a_url}}/v1", "key_ref": "<absent>", "headers": "<absent>"},
+         "fake-b": {"adapter": "anthropic", "base_url": "http://127.0.0.1:9", "key_ref": "<absent>", "headers": "<absent>"}}}}},
+    {"expect_gateway": {"route": "GET /admin/v1/resolve", "count": 1, "last_query": {"operation": "support.reply", "type": "chat"}}}
+  ]
+}

@@ -1,0 +1,12 @@
+{
+  "name": "stream_fallback",
+  "description": "A stream with the gateway stopped makes one direct call and delivers its text as one event.",
+  "steps": [
+    {"sdk": {"op": "resolve", "operation": "support.reply"}, "expect": {"ok": true}},
+    {"gateway": "stop"},
+    {"sdk": {"op": "stream", "operation": "support.reply", "messages": [{"role": "user", "content": "Say hi"}]},
+     "expect": {"ok": true, "events": 1, "text": "Hello from the fake vendor.",
+                "result": {"via": "direct", "vendor": "fake-a", "usage": {"input_tokens": 12, "output_tokens": 5}}}},
+    {"expect_vendor": {"count": 1, "last_body": {"stream": "<absent>", "model": "small-1"}}}
+  ]
+}

@@ -1,0 +1,116 @@
+// Copyright 2026 The bobr Authors
+// SPDX-License-Identifier: Apache-2.0
+
+package runner_test
+
+import (
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/Ken-Technology/bobr/sdk/testcases/runner"
+)
+
+func TestMatch(t *testing.T) {
+	for _, c := range []struct {
+		name, want, got string
+		diff            string // "" means they match; else the one line Match must return
+	}{
+		{"extra key in got", `{"a": 1}`, `{"a": 1, "b": 2}`, ""},
+		{"missing key", `{"a": 1, "b": 2}`, `{"a": 1}`, "$.b: want 2, got nothing"},
+		{"any string", `{"a": "<any>"}`, `{"a": "x"}`, ""},
+		{"any number", `{"a": "<any>"}`, `{"a": 0}`, ""},
+		{"any object", `{"a": "<any>"}`, `{"a": {"b": 1}}`, ""},
+		{"any missing", `{"a": "<any>"}`, `{}`, "$.a: want a value, got none"},
+		{"any null", `{"a": "<any>"}`, `{"a": null}`, "$.a: want a value, got none"},
+		{"absent missing", `{"a": "<absent>"}`, `{}`, ""},
+		{"absent null", `{"a": "<absent>"}`, `{"a": null}`, ""},
+		{"absent empty string", `{"a": "<absent>"}`, `{"a": ""}`, `$.a: want no value, got ""`},
+		{"number exponent", `{"a": 0.000022}`, `{"a": 2.2e-5}`, ""},
+		{"number close", `{"a": 0.000022}`, `{"a": 0.0000220000001}`, ""},
+		{"number far", `{"a": 0.000022}`, `{"a": 0.000023}`, "$.a: want 0.000022, got 0.000023"},
+		{"number against string", `{"a": 1}`, `{"a": "1"}`, `$.a: want 1, got "1"`},
+		{"array length", `{"a": [1, 2]}`, `{"a": [1]}`, "$.a: want [1,2], got [1]"},
+		{"array element", `{"a": [{"b": 1}, {"b": 2}]}`, `{"a": [{"b": 1}, {"b": 3}]}`, "$.a[1].b: want 2, got 3"},
+		{"nested", `{"result": {"usage": {"input_tokens": 12}}}`, `{"result": {"usage": {"input_tokens": 11}}}`,
+			"$.result.usage.input_tokens: want 12, got 11"},
+		{"object against string", `{"a": {"b": 1}}`, `{"a": "x"}`, `$.a: want an object, got "x"`},
+		{"bool", `{"ok": true}`, `{"ok": false}`, "$.ok: want true, got false"},
+		{"string", `{"s": "x"}`, `{"s": "y"}`, `$.s: want "x", got "y"`},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			var want, got any
+			if err := json.Unmarshal([]byte(c.want), &want); err != nil {
+				t.Fatal(err)
+			}
+			if err := json.Unmarshal([]byte(c.got), &got); err != nil {
+				t.Fatal(err)
+			}
+			diff := strings.Join(runner.Match(want, got), "\n")
+			if diff != c.diff {
+				t.Fatalf("Match(%s, %s) = %q, want %q", c.want, c.got, diff, c.diff)
+			}
+		})
+	}
+}
+
+// TestLoadCases checks the shipped cases: 17, each with a unique name.
+func TestLoadCases(t *testing.T) {
+	cases, err := runner.Load(runner.CasesDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(cases) != 17 {
+		t.Fatalf("got %d cases, want 17", len(cases))
+	}
+	names := map[string]bool{}
+	for _, c := range cases {
+		if names[c.Name] {
+			t.Fatalf("case name %q twice", c.Name)
+		}
+		names[c.Name] = true
+	}
+	// vendor_keys {} must stay an empty map, not nil: it means the app holds no key.
+	for _, c := range cases {
+		if c.Name == "fallback_no_key" && (c.VendorKeys == nil || len(c.VendorKeys) != 0) {
+			t.Fatalf("fallback_no_key vendor_keys = %#v, want an empty map", c.VendorKeys)
+		}
+	}
+}
+
+// TestLoadRefuses checks that a bad case file is an error that names the file.
+func TestLoadRefuses(t *testing.T) {
+	for name, body := range map[string]string{
+		"two kinds":     `{"name": "x", "description": "d", "steps": [{"gateway": "stop", "sdk": {"op": "flush"}}]}`,
+		"unknown field": `{"name": "x", "description": "d", "colour": 1, "steps": [{"gateway": "stop"}]}`,
+		"no kind":       `{"name": "x", "description": "d", "steps": [{}]}`,
+		"bad name":      `{"name": "X-1", "description": "d", "steps": [{"gateway": "stop"}]}`,
+		"bad need":      `{"name": "x", "description": "d", "needs": ["telepathy"], "steps": [{"gateway": "stop"}]}`,
+		"lone expect":   `{"name": "x", "description": "d", "steps": [{"gateway": "stop", "expect": {"ok": true}}]}`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			dir := t.TempDir()
+			path := filepath.Join(dir, "01-bad.json")
+			if err := os.WriteFile(path, []byte(body), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			_, err := runner.Load(dir)
+			if err == nil || !strings.Contains(err.Error(), "01-bad.json") {
+				t.Fatalf("Load = %v, want an error naming 01-bad.json", err)
+			}
+		})
+	}
+
+	dir := t.TempDir()
+	one := `{"name": "same", "description": "d", "steps": [{"gateway": "stop"}]}`
+	for _, f := range []string{"01-a.json", "02-b.json"} {
+		if err := os.WriteFile(filepath.Join(dir, f), []byte(one), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := runner.Load(dir); err == nil || !strings.Contains(err.Error(), "02-b.json") {
+		t.Fatalf("Load with a duplicate name = %v, want an error naming 02-b.json", err)
+	}
+}
