@@ -37,9 +37,9 @@ services:
       # file here, so neither is lost on a restart.
       - bobr-home:/home/nonroot
     # bobr serve waits up to BOBR_SHUTDOWN_TIMEOUT (default 120s) for the calls
-    # in flight, then up to 30s more to close the capture writer and the ledger.
-    # Keep this at least 30s above BOBR_SHUTDOWN_TIMEOUT.
-    stop_grace_period: 160s
+    # in flight, then up to 40s more for the jobs, the capture writer, the ledger
+    # and the closers. Keep this at least 40s above BOBR_SHUTDOWN_TIMEOUT.
+    stop_grace_period: 170s
     # No health check here: the image has no shell or HTTP client. Probe
     # GET /healthz from outside the container.
     environment:

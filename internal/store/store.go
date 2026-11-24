@@ -22,9 +22,17 @@ import (
 )
 
 // PG is the Postgres implementation of core.Store.
-type PG struct{ pool *pgxpool.Pool }
+type PG struct {
+	pool  *pgxpool.Pool
+	locks locks // TryLock's own connection (locks.go)
+}
 
 var _ core.Store = (*PG)(nil)
+
+// ErrNotBuilt is what a store method answers while the task that builds it has not merged.
+// It wraps core.ErrNotFound, so the API answers 404 and a reader may treat it as "none yet";
+// errors.Is(err, ErrNotBuilt) tells it apart from a real miss.
+var ErrNotBuilt = core.Errorf(core.ErrNotFound, "not built yet")
 
 // Advisory lock keys. Migrate holds the first on one connection for the whole
 // run; CreateProject holds the second until its transaction ends.
@@ -46,8 +54,11 @@ func Open(ctx context.Context, databaseURL string) (*PG, error) {
 	return &PG{pool: pool}, nil
 }
 
-// Close closes every connection.
-func (s *PG) Close() { s.pool.Close() }
+// Close closes every connection, TryLock's included.
+func (s *PG) Close() {
+	s.locks.close()
+	s.pool.Close()
+}
 
 // Pool returns the connection pool, for tests and for later store files.
 func (s *PG) Pool() *pgxpool.Pool { return s.pool }

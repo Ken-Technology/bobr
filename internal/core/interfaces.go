@@ -174,6 +174,40 @@ type Store interface {
 	PutCapture(ctx context.Context, c Capture, ciphertextRequest, ciphertextResponse []byte) error
 	GetCapture(ctx context.Context, project, callID string) (ciphertextRequest, ciphertextResponse []byte, err error)
 	DeleteExpiredCaptures(ctx context.Context, now time.Time) (int64, error)
+
+	// TryLock takes the lock named name if no process on this database holds it, and returns
+	// the func that gives it back. ok is false when another process, or this one, holds it.
+	// A lock lives as long as the connection it was taken on: when that breaks, the lock is
+	// gone, so whatever holds one must be safe if another process takes it at the same time.
+	TryLock(ctx context.Context, name string) (unlock func(), ok bool, err error)
+
+	// A workstream's store methods are an interface in its own file in internal/core (core.CacheStore,
+	// core.BudgetStore and so on), embedded here by one line under its slot below. *store.PG implements
+	// it in internal/store/<workstream>_*.go, with stubs that answer store.ErrNotBuilt until the task
+	// that builds each method fills it. Keep the blank line before each slot, so two workstreams that
+	// each add their line merge cleanly.
+
+	// cache: the response cache's store interface.
+
+	// budgets: the budgets' store interface.
+
+	// batch: the batch lane's store interface.
+
+	// prompts: the prompt store's store interface.
+
+	// evals: the eval runner's store interface.
+
+	// ab: the experiments' store interface.
+
+	// catalog: the model catalog's store interface.
+
+	// adapters: the vendor adapters' store interface.
+
+	// observability: the spans' and the analytics feed's store interface.
+
+	// tenancy: the tenants' store interface.
+
+	// surfaces: the CLI's, MCP's and web app's store interface.
 }
 
 // ResolveInput is what a call says about itself before resolution.

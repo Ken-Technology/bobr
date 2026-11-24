@@ -5,6 +5,7 @@
 package api
 
 import (
+	"context"
 	"log/slog"
 	"net/http"
 	"strings"
@@ -50,6 +51,41 @@ type Parts struct {
 	Adapters map[string]core.Adapter // keyed by VendorSpec.Adapter: "openai", "anthropic"
 
 	Web http.Handler // the web app, for GET and HEAD on paths outside the API; nil answers the JSON 404
+
+	// Jobs is the background work Server.Background runs.
+	Jobs []Job
+	// Closers run once at stop, after the ledger has closed, last added first, in one shared
+	// 10-second window.
+	Closers []func(ctx context.Context)
+	// Bind funcs run once in New, in order, with the built API: for a part that calls back into it.
+	Bind []func(a *API)
+	// Notifier sends notifications to a project's channels. simple.Notifier drops every one.
+	Notifier core.Notifier
+
+	// Each workstream's fields go in one block under its own slot below, so two workstreams that each
+	// add fields merge cleanly. Keep the blank line before each slot: gofmt then aligns each block alone.
+
+	// cache: the response cache's parts.
+
+	// budgets: the budgets' parts.
+
+	// batch: the batch lane's parts.
+
+	// prompts: the prompt store's parts.
+
+	// evals: the eval runner's parts.
+
+	// ab: the experiments' parts.
+
+	// catalog: the model catalog's parts.
+
+	// adapters: the vendor adapters' parts.
+
+	// observability: the spans' and the analytics feed's parts.
+
+	// tenancy: the tenants' parts.
+
+	// surfaces: the CLI's, MCP's and web app's parts.
 }
 
 // API serves every route.
@@ -58,8 +94,8 @@ type API struct {
 	bodies *semaphore.Weighted // the bytes of call bodies being held; see readCallBody
 }
 
-// New returns the API on p. Each call hook left nil is its no-op from internal/simple, so a test that
-// builds Parts by hand keeps working.
+// New returns the API on p. Each call hook and the notifier left nil is its no-op from internal/simple,
+// so a test that builds Parts by hand keeps working. Then it calls each Bind func, in order, with the API.
 func New(p Parts) *API {
 	budget := p.BodyBudget
 	if budget <= 0 {
@@ -80,8 +116,20 @@ func New(p Parts) *API {
 	if p.Observer == nil {
 		p.Observer = simple.Observer{}
 	}
-	return &API{p: p, bodies: semaphore.NewWeighted(budget)}
+	if p.Notifier == nil {
+		p.Notifier = simple.Notifier{}
+	}
+	a := &API{p: p, bodies: semaphore.NewWeighted(budget)}
+	for _, bind := range p.Bind {
+		bind(a)
+	}
+	return a
 }
+
+// Parts returns the parts the API runs with, the defaults New filled in included. A part that needs a
+// hook part (the resolver, router, admitter, observer or notifier) reads it here when it runs: wire.go
+// wraps those parts after the line that builds the part, so a value taken in wire.go is the wrong one.
+func (a *API) Parts() Parts { return a.p }
 
 // Handler returns the mux with every route of Routes, each wrapped by wrap, plus a catch-all "/".
 // The catch-all hands a GET or HEAD outside the API to Parts.Web when it is set, and answers
@@ -100,6 +148,20 @@ func (a *API) Handler() http.Handler {
 		writeError(w, FormatAdmin, http.StatusNotFound, "not_found", "no such route")
 	}}))
 	return mux
+}
+
+// notBuilt answers a route whose task has not merged yet: 404 not_found, "<pattern> is not built yet",
+// in the error format of the route in Routes whose pattern is r.Pattern (FormatAdmin when none is).
+// It reads the pattern from r.Pattern, which the ServeMux of Handler sets.
+func (a *API) notBuilt(w http.ResponseWriter, r *http.Request) {
+	f := FormatAdmin
+	for _, rt := range a.Routes() {
+		if rt.Pattern == r.Pattern {
+			f = rt.Format
+			break
+		}
+	}
+	writeError(w, f, http.StatusNotFound, "not_found", r.Pattern+" is not built yet")
 }
 
 // isAPIPath reports whether path belongs to the API: /healthz, /mcp, or under /admin/, /auth/, /v1/ or /v2/.
