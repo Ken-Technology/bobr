@@ -170,10 +170,10 @@ func TestDecodeSpec(t *testing.T) {
 		{"operation negative variant weight", KindOperation, `{"group":"g1","type":"chat","variants":[{"name":"a","weight":2},{"name":"b","weight":-1}]}`, "weight"},
 		{"operation variant weights sum 0", KindOperation, `{"group":"g1","type":"chat","variants":[{"name":"a","weight":0}]}`, "more than 0"},
 
-		// Override: exactly one of operation and group, at least one of tenant and entity.
+		// Override: at most one of operation and group, at least one of tenant and entity.
 		{"override group and entity", KindOverride, `{"entity":"e1","group":"g1","settings":{}}`, ""},
-		{"override both targets", KindOverride, `{"tenant":"t1","operation":"op1","group":"g1","settings":{}}`, "exactly one"},
-		{"override no target", KindOverride, `{"tenant":"t1","settings":{}}`, "exactly one"},
+		{"override both targets", KindOverride, `{"tenant":"t1","operation":"op1","group":"g1","settings":{}}`, "at most one"},
+		{"override no target", KindOverride, `{"tenant":"t1","settings":{}}`, ""},
 		{"override no tenant or entity", KindOverride, `{"operation":"op1","settings":{}}`, "tenant"},
 
 		// Thinking must be on the ladder or empty, at every level.

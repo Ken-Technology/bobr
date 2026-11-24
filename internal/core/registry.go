@@ -445,7 +445,7 @@ type OperationSpec struct {
 type OverrideSpec struct {
 	Tenant    string   `json:"tenant,omitempty"`
 	Entity    string   `json:"entity,omitempty"`
-	Operation string   `json:"operation,omitempty"` // set exactly one of Operation and Group
+	Operation string   `json:"operation,omitempty"` // at most one of Operation and Group; neither applies across the project
 	Group     string   `json:"group,omitempty"`
 	Settings  Settings `json:"settings,omitzero"`
 }
@@ -973,8 +973,8 @@ func (s *OperationSpec) validate(p *problems) {
 }
 
 func (s *OverrideSpec) validate(p *problems) {
-	if (s.Operation == "") == (s.Group == "") {
-		p.add("operation", "set exactly one of operation and group")
+	if s.Operation != "" && s.Group != "" {
+		p.add("operation", "set at most one of operation and group")
 	}
 	if s.Operation != "" && !ValidName(s.Operation) {
 		p.add("operation", "must be an operation name, got %q", s.Operation)
