@@ -5,6 +5,7 @@ package core
 
 import (
 	"encoding/json"
+	"fmt"
 	"reflect"
 	"strings"
 	"testing"
@@ -54,15 +55,25 @@ func TestBudgetSpecValid(t *testing.T) {
 // names the field.
 func TestBudgetSpecRefused(t *testing.T) {
 	long := strings.Repeat("a", 129)
+	keys := make([]string, 1001)
+	for i := range keys {
+		keys[i] = fmt.Sprintf(`"t%d":2`, i)
+	}
+	tooMany := `{"limit":1,"split_by":["tenant"],"bucket_limits":{` + strings.Join(keys, ",") + `}}`
 	for _, c := range []struct {
 		name, spec, want string
 	}{
 		{"limit 0", `{"limit":0}`, "limit: must be above 0"},
+		{"limit below 0", `{"limit":-1}`, "limit: must be above 0"},
 		{"three dimensions", `{"limit":1,"split_by":["tenant","vendor","model"]}`, "split_by:"},
 		{"unknown dimension", `{"limit":1,"split_by":["color"]}`, "split_by:"},
+		{"dimension twice", `{"limit":1,"split_by":["tenant","tenant"]}`, "split_by: names tenant twice"},
 		{"metric", `{"limit":1,"metric":"units"}`, "metric:"},
 		{"window", `{"limit":1,"window":"year"}`, "window:"},
+		{"mode", `{"limit":1,"mode":"warn"}`, "mode:"},
+		{"fail", `{"limit":1,"fail":"maybe"}`, "fail:"},
 		{"timezone", `{"limit":1,"timezone":"Mars/Base"}`, "timezone:"},
+		{"timezone Local", `{"limit":1,"timezone":"Local"}`, "timezone:"},
 		{"starts_at with month", `{"limit":1,"window":"month","starts_at":"2026-11-01T00:00:00Z"}`, "starts_at: is allowed only with window total"},
 		{"total without starts_at", `{"limit":1,"window":"total"}`, "starts_at: is required with window total"},
 		{"alert_at not sorted", `{"limit":1,"alert_at":[0.8,0.5]}`, "alert_at:"},
@@ -71,12 +82,19 @@ func TestBudgetSpecRefused(t *testing.T) {
 		{"six alert_at", `{"limit":1,"alert_at":[0.1,0.2,0.3,0.4,0.5,0.6]}`, "alert_at:"},
 		{"six notify", `{"limit":1,"notify":["a","b","c","d","e","f"]}`, "notify:"},
 		{"notify name", `{"limit":1,"notify":["Bad Name"]}`, "notify:"},
+		{"notify twice", `{"limit":1,"notify":["ops","ops"]}`, "notify: names ops twice"},
+		{"match.vendor name", `{"limit":1,"match":{"vendor":["Bad Name"]}}`, "match.vendor:"},
+		{"tenant with a comma", `{"limit":1,"match":{"tenant":["a,b"]}}`, "match.tenant:"},
 		{"payer", `{"limit":1,"match":{"payer":["nobody"]}}`, "match.payer:"},
 		{"match and exclude", `{"limit":1,"match":{"vendor":["fake-a"]},"exclude":{"vendor":["fake-a"]}}`,
 			"match.vendor and exclude.vendor both name fake-a"},
 		{"bucket_limits with no split", `{"limit":1,"bucket_limits":{"t1":2}}`, "bucket_limits:"},
 		{"bucket_limits with two splits", `{"limit":1,"split_by":["tenant","vendor"],"bucket_limits":{"t1":2}}`, "bucket_limits:"},
 		{"bucket_limits key too long", `{"limit":1,"split_by":["tenant"],"bucket_limits":{"` + long + `":2}}`, "bucket_limits:"},
+		{"1,001 bucket_limits keys", tooMany, "bucket_limits: may hold at most 1000 keys"},
+		{"bucket_limits empty key", `{"limit":1,"split_by":["tenant"],"bucket_limits":{"":2}}`, `bucket_limits: key ""`},
+		{"bucket_limits limit 0", `{"limit":1,"split_by":["tenant"],"bucket_limits":{"t1":0}}`, `bucket_limits: the limit of "t1" must be above 0`},
+		{"bucket_limits limit below 0", `{"limit":1,"split_by":["tenant"],"bucket_limits":{"t1":-2}}`, `bucket_limits: the limit of "t1"`},
 		{"hard observe", `{"limit":1,"hard":true,"mode":"observe"}`, "hard: a hard budget in observe mode can never block"},
 		{"switch_to name", `{"limit":1,"switch_to":"Bad Name"}`, "switch_to:"},
 		{"switch_to observe", `{"limit":1,"mode":"observe","switch_to":"small-2"}`, "switch_to: a budget in observe mode never switches"},

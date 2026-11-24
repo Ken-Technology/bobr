@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"slices"
 
 	"github.com/jackc/pgx/v5"
@@ -61,16 +62,16 @@ func (s *PG) checkBudgetCap(ctx context.Context, tx pgx.Tx, puts []core.PutObjec
 // switch_to and every operation's budget_model name models that exist. Group unsorted always
 // exists. Tenant, payer and notify values are not objects and are not checked.
 func budgetRefsRule(objs map[objKey]json.RawMessage) []refProblem {
-	var budgets, ops []string
+	// The budgets that decode, decoded once with the other kinds; one that does not decode is left out, since the
+	// object's own check refuses it.
+	reg := registryOf(objs)
+	budgets := slices.Sorted(maps.Keys(reg.budgets))
+	var ops []string
 	for k := range objs {
-		switch k.Kind {
-		case core.KindBudget:
-			budgets = append(budgets, k.Name)
-		case core.KindOperation:
+		if k.Kind == core.KindOperation {
 			ops = append(ops, k.Name)
 		}
 	}
-	slices.Sort(budgets)
 	slices.Sort(ops)
 
 	var out []refProblem
@@ -87,11 +88,7 @@ func budgetRefsRule(objs map[objKey]json.RawMessage) []refProblem {
 	}
 	for _, name := range budgets {
 		from := objKey{core.KindBudget, name}
-		decoded, err := core.DecodeSpec(core.KindBudget, objs[from])
-		if err != nil {
-			continue // the object's own check refuses it
-		}
-		spec := decoded.(*core.BudgetSpec)
+		spec := reg.budgets[name]
 		missing := func(kind core.Kind, value string) string {
 			return fmt.Sprintf("budget %s names %s %s, which does not exist", name, kind, value)
 		}

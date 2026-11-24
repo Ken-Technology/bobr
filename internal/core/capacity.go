@@ -21,10 +21,10 @@ type PoolSpec struct {
 // validate: Initial and Min at least 0; QueueMS 0 to 30,000; Min not above Initial when both are above 0.
 func (s *PoolSpec) validate(p *problems, field string) {
 	if s.Initial < 0 {
-		p.add(field+".initial", "must be >= 0")
+		p.add(field+".initial", "must be at least 0")
 	}
 	if s.Min < 0 {
-		p.add(field+".min", "must be >= 0")
+		p.add(field+".min", "must be at least 0")
 	}
 	if s.QueueMS < 0 || s.QueueMS > 30000 {
 		p.add(field+".queue_ms", "must be 0 to 30000, got %d", s.QueueMS)

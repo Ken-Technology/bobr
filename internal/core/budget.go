@@ -10,6 +10,7 @@ import (
 	"slices"
 	"sync"
 	"time"
+	_ "time/tzdata" // the zone database in the binary, so a budget's timezone loads the same on every host
 	"unicode"
 	"unicode/utf8"
 )
@@ -121,7 +122,7 @@ type BudgetSpec struct {
 	SplitBy      []BudgetDim        `json:"split_by,omitempty"`
 	Metric       BudgetMetric       `json:"metric,omitempty"`        // default usd
 	Limit        float64            `json:"limit"`                   // per bucket, in the metric's unit
-	BucketLimits map[string]float64 `json:"bucket_limits,omitempty"` // key: the value of the one split_by dimension
+	BucketLimits map[string]float64 `json:"bucket_limits,omitempty"` // key: the bare value of the one split_by dimension, such as t-big, not tenant=t-big
 	Window       BudgetWindow       `json:"window,omitempty"`        // default month
 	Timezone     string             `json:"timezone,omitempty"`      // IANA name, default UTC
 	StartsAt     *time.Time         `json:"starts_at,omitempty"`     // window total only, and required there
@@ -321,8 +322,12 @@ func (s *BudgetSpec) validate(p *problems) {
 // the zone files again on every write and snapshot. Only names that load are kept, so it stays small.
 var zones sync.Map
 
-// validZone reports whether time.LoadLocation loads name.
+// validZone reports whether time.LoadLocation loads name. Local is refused: it is the zone of the host a
+// process runs on, so two processes in different zones would start a window at different times.
 func validZone(name string) bool {
+	if name == "Local" {
+		return false
+	}
 	if _, ok := zones.Load(name); ok {
 		return true
 	}
@@ -488,8 +493,15 @@ type BudgetPreviewBucket struct {
 	Spent           float64          `json:"spent"`
 	Limit           float64          `json:"limit"`
 	Crossed         []BudgetCrossing `json:"crossed"` // each alert_at reached, with when
+	Days            []BudgetBurnDay  `json:"days"`    // the burn: cumulative spend at the end of each day that had spend, oldest first
 	ExhaustedAt     *time.Time       `json:"exhausted_at,omitempty"`
 	CallsAfterLimit int              `json:"calls_after_limit"` // a hard budget blocks them, a soft one reroutes or marks them over, a switch moves them to its model
+}
+
+// BudgetBurnDay is a preview bucket's spend from the window's start to the end of one day.
+type BudgetBurnDay struct {
+	Day   string  `json:"day"`   // YYYY-MM-DD in the budget's timezone
+	Spent float64 `json:"spent"` // cumulative since the window started
 }
 
 // BudgetCrossing is one alert_at a preview bucket reached, and when.

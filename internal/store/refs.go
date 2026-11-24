@@ -104,6 +104,8 @@ type refRegistry struct {
 	overrides map[string]*core.OverrideSpec
 	defaults  core.Settings
 	settings  bool // the settings object exists and decodes
+
+	budgets map[string]*core.BudgetSpec // budgets: decoded here once for budgetRefsRule
 }
 
 // decoding holds, while refProblems runs, the registry it decoded for its objects, by the address of their map.
@@ -120,7 +122,7 @@ func registryOf(objs map[objKey]json.RawMessage) *refRegistry {
 // decodeRegistry decodes the objects of the foundation's kinds; one that does not decode is left out.
 func decodeRegistry(objs map[objKey]json.RawMessage) *refRegistry {
 	r := &refRegistry{objs: objs, models: map[string]*core.ModelSpec{}, groups: map[string]*core.GroupSpec{},
-		ops: map[string]*core.OperationSpec{}, overrides: map[string]*core.OverrideSpec{}}
+		ops: map[string]*core.OperationSpec{}, overrides: map[string]*core.OverrideSpec{}, budgets: map[string]*core.BudgetSpec{}}
 	for k, spec := range objs {
 		decoded, err := core.DecodeSpec(k.Kind, spec)
 		if err != nil {
@@ -137,6 +139,8 @@ func decodeRegistry(objs map[objKey]json.RawMessage) *refRegistry {
 			r.overrides[k.Name] = v
 		case *core.SettingsSpec:
 			r.defaults, r.settings = v.Defaults, true
+		case *core.BudgetSpec:
+			r.budgets[k.Name] = v
 		}
 	}
 	return r

@@ -227,4 +227,9 @@ func TestBudgetCap(t *testing.T) {
 	if _, _, err := st.Put(ctx, budgetPut(core.KindBudget, "b3", "")); err != nil {
 		t.Fatalf("delete a budget above the cap: %v", err)
 	}
+
+	// With no budget among the puts the cap reads nothing: a nil transaction is never touched.
+	if err := st.checkBudgetCap(ctx, nil, []core.PutObject{budgetPut(core.KindGroup, "billing", `{}`)}); err != nil {
+		t.Fatalf("a put of another kind: %v", err)
+	}
 }
