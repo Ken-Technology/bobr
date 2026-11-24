@@ -52,6 +52,8 @@ var exitCodes = []helpExit{
 	{ExitNetwork, "bobr could not be reached or did not answer in time: retry"},
 	{ExitAPI, "bobr answered a 4xx error: do not retry the same command"},
 	{ExitAPIRetry, "bobr answered 429 or a 5xx error: retry later"},
+	{ExitCheckFailed, "a check ran and failed"},
+	{ExitUndecided, "a check could not decide yet"},
 }
 
 func init() {

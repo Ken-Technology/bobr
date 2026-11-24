@@ -316,8 +316,8 @@ func TestCLIContractLocalCommands(t *testing.T) {
 
 	out, _, code := contractRun(t, srv.URL, "help", "--json")
 	doc := contractJSON(t, "help --json", out)
-	if codes, _ := doc["exit_codes"].([]any); code != cli.ExitOK || len(codes) != 7 {
-		t.Errorf("help --json: exit %d, exit_codes %v; want 0 and seven codes", code, doc["exit_codes"])
+	if codes, _ := doc["exit_codes"].([]any); code != cli.ExitOK || len(codes) != 9 {
+		t.Errorf("help --json: exit %d, exit_codes %v; want 0 and nine codes", code, doc["exit_codes"])
 	}
 	mcp := map[string]bool{} // listed command -> its "mcp" value
 	var local []string

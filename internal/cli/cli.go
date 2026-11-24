@@ -223,12 +223,21 @@ func runCommand(ctx context.Context, env Env, cmd catalog.Command, args []string
 			return fail(env, asJSON, ExitError, CodeLocal, fmt.Sprintf("cannot read the answer: %v", err), "")
 		}
 		printJSON(env.Stdout, body)
-		return ExitOK
+		return answerExit(cmd, body)
 	}
 	if err := cmd.Print(env.Stdout, body); err != nil {
 		return fail(env, asJSON, ExitError, CodeLocal, fmt.Sprintf("cannot read the answer: %v", err), "")
 	}
-	return ExitOK
+	return answerExit(cmd, body)
+}
+
+// answerExit is the exit code of a 2xx answer the CLI has printed: cmd.Exit(body) when the command has
+// one, such as a check that failed (ExitCheckFailed) or could not decide (ExitUndecided), else ExitOK.
+func answerExit(cmd catalog.Command, body []byte) int {
+	if cmd.Exit == nil {
+		return ExitOK
+	}
+	return cmd.Exit(body)
 }
 
 // answerError prints an error answer and returns exitFor(status): under --json its body on stdout
