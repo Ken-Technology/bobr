@@ -90,7 +90,7 @@ var coreEnums = map[string][]string{
 	"Action":        strs([]core.Action{core.ActionRetry, core.ActionNextVendor, core.ActionNextTier, core.ActionStop}),
 	"Role":          strs([]core.Role{core.RoleSystem, core.RoleUser, core.RoleAssistant, core.RoleTool}),
 	"PartType":      strs([]core.PartType{core.PartText, core.PartImage, core.PartToolResult, core.PartThinking}),
-	"CostSource":    strs([]core.CostSource{core.CostVendorReported, core.CostPriceTable, core.CostEstimate, core.CostNone}),
+	"CostSource":    strs([]core.CostSource{core.CostVendorReported, core.CostPriceTable, core.CostEstimate, core.CostNone, core.CostSubscription}),
 	"Role4Key":      strs([]core.Role4Key{core.RoleCall, core.RoleRead, core.RoleChange, core.RoleAdmin}),
 }
 
@@ -340,7 +340,7 @@ func TestOpenAPIResolveQueryMatchesResolveInput(t *testing.T) {
 	typ := reflect.TypeOf(core.ResolveInput{})
 	for i := 0; i < typ.NumField(); i++ {
 		name := typ.Field(i).Name
-		if name == "Project" {
+		if name == "Project" || name == "Lane" { // a live call always resolves the sync lane
 			continue
 		}
 		param, ok := byField[name]
@@ -425,6 +425,9 @@ func jsonKeys(typ reflect.Type) []string {
 	var keys []string
 	for i := 0; i < typ.NumField(); i++ {
 		name, _, _ := strings.Cut(typ.Field(i).Tag.Get("json"), ",")
+		if name == "-" { // internal: never in the JSON
+			continue
+		}
 		keys = append(keys, name)
 	}
 	return keys
