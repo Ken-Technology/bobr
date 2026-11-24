@@ -1,0 +1,362 @@
+// Copyright 2026 The bobr Authors
+// SPDX-License-Identifier: Apache-2.0
+
+// Package capture keeps the request and response text of calls: masked, cut
+// to a size limit, sealed with a key of its own and stored off the call path,
+// then removed when the project's capture period ends.
+package capture
+
+import (
+	"context"
+	"errors"
+	"log/slog"
+	"strings"
+	"sync"
+	"time"
+	"unicode/utf8"
+
+	"github.com/Ken-Technology/bobr/internal/core"
+	"github.com/Ken-Technology/bobr/internal/redact"
+)
+
+// BoxPurpose is the secretbox purpose of captures.
+const BoxPurpose = "captures"
+
+// ErrCannotOpen is what Read returns for a stored capture that does not open.
+var ErrCannotOpen = errors.New("the capture cannot be decrypted")
+
+// Registry is the part of the registry the writer reads: a project's capture_days.
+type Registry interface {
+	Snapshot(project string) (*core.Snapshot, error)
+}
+
+// Options tune a Writer. A zero field takes its default.
+type Options struct {
+	QueueSize     int           // captures waiting in memory; default 1000
+	MaxTextBytes  int           // the longest request or response kept; a longer one keeps its first MaxTextBytes bytes; default 2 MiB
+	MaxQueueBytes int64         // text waiting in memory, both texts counted; default 64 MiB
+	FirstSweep    time.Duration // the first removal of expired captures after New; default 1m
+	SweepEvery    time.Duration // the removals after it; default 1h
+}
+
+// Stats counts captures since New.
+type Stats struct {
+	Accepted  int64 `json:"accepted"`  // Capture returned true
+	Refused   int64 `json:"refused"`   // Capture returned false for a row that was not sensitive: the queue was full or the writer closed
+	Truncated int64 `json:"truncated"` // stored with a text cut to MaxTextBytes
+	Written   int64 `json:"written"`   // stored
+	Failed    int64 `json:"failed"`    // not stored: sealing or PutCapture failed, or Close ran out of time
+	Removed   int64 `json:"removed"`   // deleted by sweeps
+}
+
+const (
+	defaultDays = 30
+	// slack is how much more than MaxTextBytes Capture copies, so a key that starts just
+	// before the limit is masked whole before the text is cut.
+	slack        = 4 << 10
+	writeTimeout = 5 * time.Second
+	flagWhole    = 0
+	flagCut      = 1
+)
+
+// The parts of a call, in the associated data of each sealed text.
+const (
+	partRequest  = "request"
+	partResponse = "response"
+)
+
+// job is one accepted capture: its texts copied, at most MaxTextBytes + slack bytes each.
+type job struct {
+	c    core.Capture // CallID, Project, CreatedAt, Request, Response
+	cut  [2]bool      // the copy of the request, the response, already dropped the end of the text
+	size int64        // the bytes of both texts
+}
+
+// Writer is the core.Capturer that masks, seals and stores texts off the call path.
+type Writer struct {
+	st    core.Store
+	box   core.SecretBox
+	reg   Registry
+	clock core.Clock
+	log   *slog.Logger
+	o     Options
+
+	ctx    context.Context // cancelled when Close ends: it stops the sweeps and any write in progress
+	cancel context.CancelFunc
+	jobs   chan job
+	worker chan struct{} // closed when the worker has handled every job
+	sweeps chan struct{} // closed when the sweep loop has stopped
+
+	mu       sync.Mutex
+	closed   bool
+	queued   int64 // bytes of text queued or being written
+	stats    Stats
+	progress chan struct{} // closed and replaced each time a job is handled
+}
+
+var _ core.Capturer = (*Writer)(nil)
+
+// New starts the writer. box is a secretbox built with BoxPurpose; *registry.Memory is a Registry.
+func New(st core.Store, box core.SecretBox, reg Registry, clock core.Clock, log *slog.Logger, o Options) *Writer {
+	if o.QueueSize <= 0 {
+		o.QueueSize = 1000
+	}
+	if o.MaxTextBytes <= 0 {
+		o.MaxTextBytes = 2 << 20
+	}
+	if o.MaxQueueBytes <= 0 {
+		o.MaxQueueBytes = 64 << 20
+	}
+	if o.FirstSweep <= 0 {
+		o.FirstSweep = time.Minute
+	}
+	if o.SweepEvery <= 0 {
+		o.SweepEvery = time.Hour
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	w := &Writer{
+		st: st, box: box, reg: reg, clock: clock, log: log, o: o,
+		ctx: ctx, cancel: cancel,
+		jobs:     make(chan job, o.QueueSize),
+		worker:   make(chan struct{}),
+		sweeps:   make(chan struct{}),
+		progress: make(chan struct{}),
+	}
+	go w.run()
+	go w.sweepLoop()
+	return w
+}
+
+// Capture queues a copy of the texts and returns true, or returns false when
+// the row is sensitive, the queue is full or the writer is closed. It never
+// blocks and never touches the database.
+func (w *Writer) Capture(_ context.Context, row core.CallRow, request, response []byte) bool {
+	// The pipeline already skips sensitive operations; this second check keeps any caller from storing their text.
+	if row.Sensitive {
+		return false
+	}
+	// What would be copied: at most MaxTextBytes + slack bytes of each text, ending at a character boundary.
+	req, resp := cut(request, w.o.MaxTextBytes+slack), cut(response, w.o.MaxTextBytes+slack)
+	size := int64(len(req) + len(resp))
+	// Check for room before copying, so a full queue (the database down) costs no copy, and again after.
+	w.mu.Lock()
+	full := w.full(size)
+	if full {
+		w.stats.Refused++
+	}
+	w.mu.Unlock()
+	if full {
+		return false
+	}
+	j := job{c: core.Capture{CallID: row.CallID, Project: row.Project, CreatedAt: w.clock.Now()}, size: size}
+	j.c.Request, j.cut[0] = append([]byte(nil), req...), len(req) < len(request)
+	j.c.Response, j.cut[1] = append([]byte(nil), resp...), len(resp) < len(response)
+
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if w.full(size) {
+		w.stats.Refused++
+		return false
+	}
+	select {
+	case w.jobs <- j: // under the mutex, so it never races Close closing the channel
+		w.queued += j.size
+		w.stats.Accepted++
+		return true
+	default:
+		w.stats.Refused++
+		return false
+	}
+}
+
+// full reports whether a capture of size bytes finds no room: the writer is closed, or the
+// queue holds QueueSize captures or would pass MaxQueueBytes. The caller holds w.mu.
+func (w *Writer) full(size int64) bool {
+	return w.closed || len(w.jobs) == cap(w.jobs) || w.queued+size > w.o.MaxQueueBytes
+}
+
+// cut returns b's first n bytes, fewer when byte n is inside a UTF-8 character: the
+// cut steps back to the character's start (at most 3 bytes, so bytes that are not
+// UTF-8 are still cut at n).
+func cut(b []byte, n int) []byte {
+	if n >= len(b) {
+		return b
+	}
+	for i := n; i > 0 && i > n-utf8.UTFMax; i-- {
+		if utf8.RuneStart(b[i]) {
+			return b[:i]
+		}
+	}
+	return b[:n]
+}
+
+// run writes the queued captures one at a time until Close closes the queue.
+func (w *Writer) run() {
+	defer close(w.worker)
+	for j := range w.jobs {
+		truncated, err := w.write(j)
+		// The call id and the error only: never the texts, their size or any part of them. Once
+		// Close has run out of time, the rest fail without a line each: the server logs one.
+		if err != nil && w.ctx.Err() == nil {
+			w.log.Warn("capture not stored", "call_id", j.c.CallID, "error", err)
+		}
+		w.mu.Lock()
+		w.queued -= j.size
+		if err != nil {
+			w.stats.Failed++
+		} else {
+			w.stats.Written++
+			if truncated {
+				w.stats.Truncated++
+			}
+		}
+		close(w.progress) // after the log line, so a Flush that returns sees it
+		w.progress = make(chan struct{})
+		w.mu.Unlock()
+	}
+}
+
+// write masks, cuts and seals both texts and stores them, and reports whether a text was cut.
+func (w *Writer) write(j job) (truncated bool, err error) {
+	if err := w.ctx.Err(); err != nil {
+		return false, err // Close ran out of time: give up on the rest
+	}
+	c := j.c
+	days := defaultDays
+	if w.reg != nil {
+		if snap, err := w.reg.Snapshot(c.Project); err == nil && snap != nil && snap.Settings.CaptureDays > 0 {
+			days = snap.Settings.CaptureDays
+		}
+	}
+	c.ExpiresAt = c.CreatedAt.AddDate(0, 0, days) // a Duration of days*24h overflows past 106,751 days
+
+	var sealed [2][]byte
+	for i, text := range [][]byte{c.Request, c.Response} {
+		masked := []byte(redact.Text(string(text)))
+		kept := cut(masked, w.o.MaxTextBytes)
+		flag := byte(flagWhole)
+		if j.cut[i] || len(kept) < len(masked) {
+			flag, truncated = flagCut, true
+		}
+		plain := make([]byte, 0, 1+len(kept))
+		plain = append(append(plain, flag), kept...)
+		if sealed[i], err = w.box.Seal(plain, aad(c.Project, c.CallID, i)); err != nil {
+			return false, err
+		}
+	}
+	c.Request, c.Response = nil, nil // the store gets the sealed texts only
+	ctx, cancel := context.WithTimeout(w.ctx, writeTimeout)
+	defer cancel()
+	return truncated, w.st.PutCapture(ctx, c, sealed[0], sealed[1])
+}
+
+// aad binds a sealed text to its project, call and part (0 the request, 1 the response),
+// so a sealed text copied to another call or part does not open.
+func aad(project, callID string, part int) []byte {
+	name := partRequest
+	if part == 1 {
+		name = partResponse
+	}
+	return []byte(project + "\x00" + callID + "\x00" + name)
+}
+
+// Read returns a stored capture of the project, opened: core.ErrNotFound when there is none
+// (or it expired), ErrCannotOpen when it does not open, another error from the store as it came.
+func (w *Writer) Read(ctx context.Context, project, callID string) (request, response []byte, truncated bool, err error) {
+	// Postgres finds a UUID in any case, but the texts were sealed under the lower-case id bobr made.
+	callID = strings.ToLower(callID)
+	sealedReq, sealedResp, err := w.st.GetCapture(ctx, project, callID)
+	if err != nil {
+		return nil, nil, false, err
+	}
+	var texts [2][]byte
+	for i, sealed := range [][]byte{sealedReq, sealedResp} {
+		plain, err := w.box.Open(sealed, aad(project, callID, i))
+		if err != nil || len(plain) == 0 || plain[0] > flagCut {
+			return nil, nil, false, ErrCannotOpen
+		}
+		texts[i] = plain[1:]
+		truncated = truncated || plain[0] == flagCut
+	}
+	return texts[0], texts[1], truncated, nil
+}
+
+// Flush waits until every capture accepted before it has been stored or given up on.
+func (w *Writer) Flush(ctx context.Context) error {
+	w.mu.Lock()
+	target := w.stats.Accepted
+	for w.stats.Written+w.stats.Failed < target {
+		progress := w.progress
+		w.mu.Unlock()
+		select {
+		case <-progress:
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+		w.mu.Lock()
+	}
+	w.mu.Unlock()
+	return nil
+}
+
+// Close stops taking captures, stores the queued ones and stops the sweeps. When ctx ends
+// first, it gives up on the rest, counts them as failed and returns ctx.Err().
+func (w *Writer) Close(ctx context.Context) error {
+	w.mu.Lock()
+	if w.closed {
+		w.mu.Unlock()
+		return nil
+	}
+	w.closed = true
+	close(w.jobs)
+	w.mu.Unlock()
+
+	var err error
+	select {
+	case <-w.worker:
+	case <-ctx.Done():
+		err = ctx.Err()
+		w.cancel() // ends the write in progress; the worker counts the rest as failed
+		<-w.worker
+	}
+	w.cancel()
+	<-w.sweeps
+	return err
+}
+
+// Sweep deletes the captures that expired by the clock's now and returns how many.
+func (w *Writer) Sweep(ctx context.Context) (int64, error) {
+	n, err := w.st.DeleteExpiredCaptures(ctx, w.clock.Now())
+	if n > 0 {
+		w.mu.Lock()
+		w.stats.Removed += n
+		w.mu.Unlock()
+		w.log.Info("captures removed", "count", n)
+	}
+	return n, err
+}
+
+// sweepLoop runs Sweep FirstSweep after New, then every SweepEvery, until Close.
+func (w *Writer) sweepLoop() {
+	defer close(w.sweeps)
+	t := time.NewTimer(w.o.FirstSweep)
+	defer t.Stop()
+	for {
+		select {
+		case <-w.ctx.Done():
+			return
+		case <-t.C:
+		}
+		if _, err := w.Sweep(w.ctx); err != nil && w.ctx.Err() == nil {
+			w.log.Warn("capture sweep failed", "error", err)
+		}
+		t.Reset(w.o.SweepEvery)
+	}
+}
+
+// Stats returns the counts since New.
+func (w *Writer) Stats() Stats {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return w.stats
+}

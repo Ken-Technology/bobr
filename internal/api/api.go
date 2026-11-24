@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"net/http"
 	"strings"
+	"time"
 
 	"golang.org/x/sync/semaphore"
 
@@ -27,6 +28,8 @@ type Parts struct {
 	BootstrapToken string
 	SignIn         string // how the web app signs in, for GET /healthz: "oidc" when BOBR_OIDC_ISSUER is set, else "key"
 	BodyBudget     int64  // BOBR_BODY_BUDGET: the most bytes of call bodies the process holds at once; 0 means 512 MiB
+
+	StreamIdleTimeout time.Duration // the longest a streamed answer may go without a chunk; 0 means 60 seconds
 
 	OIDC *signin.OIDC // OpenID Connect sign-in; nil when BOBR_OIDC_ISSUER is unset
 
@@ -66,6 +69,7 @@ func (a *API) Handler() http.Handler {
 	for _, rt := range a.Routes() {
 		mux.Handle(rt.Pattern, a.wrap(rt))
 	}
+	mux.Handle("/mcp", a.wrap(Route{Pattern: "/mcp", Role: RoleNone, Format: FormatAdmin, Handler: a.mcpNotAllowed}))
 	mux.Handle("/", a.wrap(Route{Pattern: "/", Role: RoleNone, Format: FormatAdmin, Handler: func(w http.ResponseWriter, r *http.Request) {
 		if a.p.Web != nil && (r.Method == http.MethodGet || r.Method == http.MethodHead) && !isAPIPath(r.URL.Path) {
 			a.p.Web.ServeHTTP(w, r)

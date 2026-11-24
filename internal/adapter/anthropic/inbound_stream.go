@@ -7,13 +7,19 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"net/http"
+	"slices"
+	"strings"
 
 	"github.com/Ken-Technology/bobr/internal/core"
 )
 
 // StreamWriter writes canonical chunks as Anthropic server-sent events: message_start, then each content
 // block as content_block_start, its deltas and content_block_stop, then message_delta and message_stop.
+//
+// Tool calls are kept until End: an OpenAI-format vendor may send the fragments of parallel calls
+// interleaved, and an Anthropic block must be whole, so each call is written as one tool_use block at the end.
 type StreamWriter struct {
 	w       http.ResponseWriter
 	rc      *http.ResponseController
@@ -25,6 +31,13 @@ type StreamWriter struct {
 	next    int    // the index of the next block opened
 	finish  string
 	usage   core.Usage
+	calls   map[int]*inCall // the tool calls so far, by their index in the response
+}
+
+// inCall is one streamed tool call, kept until End.
+type inCall struct {
+	id, name string
+	args     strings.Builder
 }
 
 // NewStreamWriter writes nothing yet. id is the message id to use when the first chunk has none;
@@ -46,10 +59,11 @@ type inStreamEvent struct {
 }
 
 type inDeltaBody struct {
-	Type      string `json:"type"`
-	Text      string `json:"text,omitempty"`
-	Thinking  string `json:"thinking,omitempty"`
-	Signature string `json:"signature,omitempty"`
+	Type        string `json:"type"`
+	Text        string `json:"text,omitempty"`
+	Thinking    string `json:"thinking,omitempty"`
+	Signature   string `json:"signature,omitempty"`
+	PartialJSON string `json:"partial_json,omitempty"`
 }
 
 type inStopDelta struct {
@@ -96,6 +110,23 @@ func (s *StreamWriter) Write(c *core.Chunk) error {
 			return err
 		}
 	}
+	for _, d := range c.ToolCalls {
+		if s.calls == nil {
+			s.calls = map[int]*inCall{}
+		}
+		call := s.calls[d.Index]
+		if call == nil {
+			call = &inCall{}
+			s.calls[d.Index] = call
+		}
+		if d.ID != "" {
+			call.id = d.ID
+		}
+		if d.Name != "" {
+			call.name = d.Name
+		}
+		call.args.WriteString(d.Arguments)
+	}
 	if c.FinishReason != "" {
 		s.finish = c.FinishReason
 	}
@@ -105,8 +136,9 @@ func (s *StreamWriter) Write(c *core.Chunk) error {
 	return nil
 }
 
-// End finishes the stream: with err nil, it closes the open block and sends message_delta and message_stop;
-// with err set, it sends one error event. Call it exactly once.
+// End finishes the stream: with err nil, it closes the open block, writes each tool call as a whole tool_use
+// block in index order, and sends message_delta and message_stop; with err set, it drops the tool calls and
+// sends one error event. Call it exactly once.
 func (s *StreamWriter) End(err error) error {
 	if err != nil {
 		msg := err.Error()
@@ -125,12 +157,42 @@ func (s *StreamWriter) End(err error) error {
 	if err := s.inClose(); err != nil {
 		return err
 	}
+	if err := s.inToolCalls(); err != nil {
+		return err
+	}
 	// Anthropic's message_delta usage is cumulative: it carries the totals.
-	delta := inStopDelta{StopReason: inStopReason(s.finish)}
+	delta := inStopDelta{StopReason: inStopReason(s.finish, len(s.calls) > 0)}
 	if err := s.inSend(inStreamEvent{Type: "message_delta", Delta: delta, Usage: inUsageOf(s.usage)}); err != nil {
 		return err
 	}
 	return s.inSend(inStreamEvent{Type: "message_stop"})
+}
+
+// inToolCalls writes each kept tool call, in index order, as content_block_start with an empty input, one
+// input_json_delta with all its arguments, and content_block_stop.
+func (s *StreamWriter) inToolCalls() error {
+	for _, i := range slices.Sorted(maps.Keys(s.calls)) {
+		call := s.calls[i]
+		block, err := json.Marshal(inToolUseBlock{Type: "tool_use", ID: call.id, Name: call.name, Input: json.RawMessage("{}")})
+		if err != nil {
+			return err
+		}
+		args := call.args.String()
+		if strings.TrimSpace(args) == "" {
+			args = "{}"
+		}
+		if err := s.inOpen("tool_use", block); err != nil {
+			return err
+		}
+		if err := s.inSend(inStreamEvent{Type: "content_block_delta", Index: &s.index,
+			Delta: inDeltaBody{Type: "input_json_delta", PartialJSON: args}}); err != nil {
+			return err
+		}
+		if err := s.inClose(); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // inStart sends message_start once, with id when it is not "", else the writer's id.

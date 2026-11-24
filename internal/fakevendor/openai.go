@@ -20,6 +20,10 @@ var openAISeq atomic.Int64
 
 // openAIAnswer writes an OpenAI chat completion for r.
 func openAIAnswer(w http.ResponseWriter, req Request, r Reply) {
+	if wantsStream(req.Body) {
+		answerOpenAIStream(w, req, r)
+		return
+	}
 	var in struct {
 		Model string `json:"model"`
 	}

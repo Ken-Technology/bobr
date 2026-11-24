@@ -345,9 +345,9 @@ func TestRefusalsBeforeTheCallLeaveARow(t *testing.T) {
 		return row
 	}
 
-	resp, body := chat(t, srv, `{"model":"small-1","stream":true,"messages":[{"role":"user","content":"hi"}]}`, core.HeaderTenant, "t1")
-	wantOpenAIError(t, resp, body, 400, "invalid", "streaming arrives in a later release")
-	if row := refused(resp, core.ErrBadRequest, "streaming arrives in a later release"); row.Operation != "support.reply" || row.Model != "small-1" || row.Tenant != "t1" {
+	resp, body := chat(t, srv, `{"model":"small-1","n":2,"messages":[{"role":"user","content":"hi"}]}`, core.HeaderTenant, "t1")
+	wantOpenAIError(t, resp, body, 400, "invalid", "n above 1 is not supported")
+	if row := refused(resp, core.ErrBadRequest, "n above 1 is not supported"); row.Operation != "support.reply" || row.Tenant != "t1" {
 		t.Fatalf("row = %+v", row)
 	}
 
@@ -502,11 +502,11 @@ func TestVendorKeyNeverLeavesBobr(t *testing.T) {
 	)
 	resp, body := chat(t, srv, sayHi)
 	wantOpenAIError(t, resp, body, 502, "auth", "vendor fake-a: auth: the vendor did not accept the key bobr holds for it")
-	if row := oneRow(t, srv, resp); row.ErrorMessage != "Incorrect API key provided: [vendor key]. Find yours at example.com." {
+	if row := oneRow(t, srv, resp); row.ErrorMessage != "Incorrect API key provided: [redacted]. Find yours at example.com." {
 		t.Fatalf("row message = %q", row.ErrorMessage)
 	}
 	resp, body = chat(t, srv, sayHi)
-	wantOpenAIError(t, resp, body, 502, "server_error", "vendor fake-a: server_error: upstream said: Bearer [vendor key] was refused")
+	wantOpenAIError(t, resp, body, 502, "server_error", "vendor fake-a: server_error: upstream said: Bearer [redacted] was refused")
 	if row := oneRow(t, srv, resp); strings.Contains(row.ErrorMessage, "sk-fake-a") {
 		t.Fatalf("row message = %q", row.ErrorMessage)
 	}

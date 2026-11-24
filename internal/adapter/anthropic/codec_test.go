@@ -168,33 +168,6 @@ func TestEncodeSystem(t *testing.T) {
 	anthRefused(t, &core.Request{}, "the request has no message for an Anthropic-format vendor")
 }
 
-func TestEncodeToolsRefused(t *testing.T) {
-	withTools := anthHello()
-	withTools.Tools = []core.Tool{{Name: "get_weather"}}
-	anthRefused(t, withTools, "tools arrive in a later release")
-
-	withChoice := anthHello()
-	withChoice.ToolChoice = &core.ToolChoice{Mode: "auto"}
-	anthRefused(t, withChoice, "tools arrive in a later release")
-
-	withSchema := anthHello()
-	withSchema.ResponseFormat = &core.ResponseFormat{Type: "json_schema", Schema: json.RawMessage(`{"type":"object"}`)}
-	anthRefused(t, withSchema, "JSON output arrives in a later release")
-
-	plain := anthHello()
-	plain.ResponseFormat = &core.ResponseFormat{Type: "text"}
-	anthEncode(t, plain)
-
-	toolMsg := anthHello()
-	toolMsg.Messages = append(toolMsg.Messages, core.Message{Role: core.RoleTool, ToolCallID: "c1", Content: []core.ContentPart{anthText("18 C")}})
-	anthRefused(t, toolMsg, "tools arrive in a later release")
-
-	calls := anthHello()
-	calls.Messages = append(calls.Messages, core.Message{Role: core.RoleAssistant,
-		ToolCalls: []core.ToolCall{{ID: "c1", Name: "get_weather", Arguments: json.RawMessage(`{}`)}}})
-	anthRefused(t, calls, "tools arrive in a later release")
-}
-
 func TestEncodeTargetAndHiddenFields(t *testing.T) {
 	topP := 0.9
 	req := anthHello()
