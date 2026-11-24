@@ -9,6 +9,9 @@ import { renderWithApp } from '../../test/render';
 import type { QueryRow, QuerySpec } from './analytics';
 import { fixtures } from './fixtures';
 
+// The tests run in Node; the app's types leave Node's out, so name the one global a test reads.
+declare const process: { env: Record<string, string | undefined> };
+
 // asked is every query the page sent, its body read back.
 function asked(calls: ApiRequest[]): (QuerySpec & { method: string })[] {
   return calls.filter((c) => c.path === '/admin/v1/query').map((c) => ({ method: c.method, ...JSON.parse(c.body ?? '{}') }));
@@ -221,5 +224,28 @@ describe('analytics', () => {
     expect(week).toHaveLength(2);
     for (const s of week) expect(hours(s)).toBe(168);
     expect(week.find((s) => s.interval)?.interval).toBe('day');
+  });
+
+  it('labels each day bucket with its UTC date west of UTC', async () => {
+    const tz = process.env.TZ;
+    process.env.TZ = 'America/Los_Angeles';
+    try {
+      const { user } = renderWithApp({ routes: fixtures, hash: '#/analytics?range=7d' });
+      const chart = await screen.findByRole('img', { name: 'Cost by operation, last 7 days' });
+
+      // The buckets start at UTC midnight, Nov 18 to Nov 24, which is the evening before in Los Angeles.
+      const ticks = [...chart.querySelectorAll('text.an-x')].map((t) => t.textContent);
+      expect(ticks[0]).toBe('Nov 18');
+      expect(ticks[ticks.length - 1]).toBe('Nov 24');
+
+      // jsdom lays nothing out: give the plot 10 px per day from x 0, so x 60 is the last bucket.
+      const plot = chart.querySelector('rect')!;
+      plot.getBoundingClientRect = () => ({ left: 0, width: 60, top: 0, height: 236, right: 60, bottom: 236, x: 0, y: 0, toJSON: () => ({}) });
+      await user.pointer({ target: plot, coords: { clientX: 60 } });
+      expect(document.querySelector('.an-tip.on .d')!.textContent).toBe('Nov 24');
+    } finally {
+      if (tz === undefined) delete process.env.TZ;
+      else process.env.TZ = tz;
+    }
   });
 });

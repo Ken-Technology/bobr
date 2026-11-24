@@ -28,14 +28,20 @@ function axis(v: number, unit: Unit): string {
   return Number.isInteger(v) ? '$' + count(v) : money(v);
 }
 
-// tick is an x label: "14:00" for an hour, "Nov 23" for a day.
-function tick(iso: string, interval: Interval): string {
-  return interval === 'hour' ? timeOfDay(iso).slice(0, 5) : dateShort(iso);
+// day is a UTC day bucket as "Nov 23": dateShort reads local time, so it gets the local midnight of that UTC date.
+function day(iso: string): string {
+  const d = new Date(iso);
+  return dateShort(new Date(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()).toISOString());
 }
 
-// when is the tooltip's time: "Nov 23, 14:00" for an hour, "Nov 23" for a day.
+// tick is an x label: "14:00" for an hour, in local time, and "Nov 23" for a day, its UTC date.
+function tick(iso: string, interval: Interval): string {
+  return interval === 'hour' ? timeOfDay(iso).slice(0, 5) : day(iso);
+}
+
+// when is the tooltip's time: "Nov 23, 14:00" for an hour, in local time, and "Nov 23" for a day.
 function when(iso: string, interval: Interval): string {
-  return interval === 'hour' ? `${dateShort(iso)}, ${timeOfDay(iso).slice(0, 5)}` : dateShort(iso);
+  return interval === 'hour' ? `${dateShort(iso)}, ${timeOfDay(iso).slice(0, 5)}` : day(iso);
 }
 
 // lineClass is a series' color class: an-s1 to an-s8 by rank, an-other for Others.
