@@ -106,7 +106,8 @@ export interface paths {
         get: operations["getObject"];
         /**
          * Create or update an object
-         * @description Needs the `change` role, or `admin` for kinds `vendor` and `settings`.
+         * @description Needs the `change` role, or `admin` for any vendor or settings write and
+         *     any write that changes `sensitive` or a capture setting.
          *     The spec is validated for its kind; unknown fields are an error. With
          *     `expected_version`, the write fails with `conflict` unless the stored
          *     version matches (0 means the object must not exist yet). A create that
@@ -119,7 +120,8 @@ export interface paths {
         post?: never;
         /**
          * Delete an object
-         * @description Needs the `change` role, or `admin` for kinds `vendor` and `settings`.
+         * @description Needs the `change` role, or `admin` for any vendor or settings write and
+         *     any write that changes `sensitive` or a capture setting.
          *     The object is kept as a deleted version, so the delete can be reverted.
          *     With `dry_run=true`, nothing is written.
          */

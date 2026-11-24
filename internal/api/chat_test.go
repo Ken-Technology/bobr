@@ -98,6 +98,7 @@ func TestChatRefusesWhatComesLater(t *testing.T) {
 
 func TestChatVendorFailures(t *testing.T) {
 	srv, fv := slice(t)
+	routeOneTier(t, srv)
 
 	fv.Script(fakevendor.Reply{Status: 500})
 	resp, body := chat(t, srv, sayHi)
@@ -162,6 +163,7 @@ func (c *countingCapturer) Capture(_ context.Context, row core.CallRow, request,
 func TestChatCaptureFollowsTheOperation(t *testing.T) {
 	counter := &countingCapturer{}
 	srv, fv := slice(t, func(p *api.Parts) { p.Capturer = counter })
+	routeOneTier(t, srv)
 
 	resp, body := chat(t, srv, sayHi)
 	if resp.StatusCode != 200 {
