@@ -37,6 +37,7 @@ type Arg struct {
 	Default    string // parsed by Kind when the caller gives no value; "" means no default
 	Positional bool   // the first bare word after the command's words; at most one per command
 	Stdin      bool   // the CLI reads the value from standard input when it is "-"
+	File       bool   // the CLI passes the content of the file this names, or of standard input for "-"; the MCP server takes the content itself
 }
 
 // Values are parsed arguments, keyed by Arg.Name. A key is present only when the caller gave the
@@ -182,11 +183,11 @@ func (c Command) Prepare(v Values) (Request, error) {
 	return req, nil
 }
 
-// defaultReason is the command line: "bobr vendor add fake-a".
+// defaultReason is the command line: "bobr vendor add fake-a". A File argument's value is the file's content, so it is left out.
 func (c Command) defaultReason(v Values) string {
 	words := append([]string{"bobr"}, c.Path...)
 	for _, a := range c.Args {
-		if a.Positional && v.String(a.Name) != "" {
+		if a.Positional && !a.File && v.String(a.Name) != "" {
 			words = append(words, v.String(a.Name))
 		}
 	}

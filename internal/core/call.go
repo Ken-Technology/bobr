@@ -81,21 +81,25 @@ type CallFilter struct {
 // SpendFilter selects and groups ledger rows for a spend report. It mirrors
 // the query of GET /admin/v1/spend. A zero field does not filter.
 type SpendFilter struct {
-	By        string // "group" | "operation" | "model" | "vendor" | "day"; "" means "group"
+	By        string // "group" | "operation" | "model" | "vendor" | "tier" | "status" | "day"; "" means "group"
 	Interval  string // "" | "day": "day" splits every row by UTC day and sets SpendRow.Day; not allowed with By "day"
 	Since     time.Time
 	Until     time.Time
 	Group     string
 	Operation string
+	Limit     int // the costliest keys kept, 1 to 1000; 0 means 10; the rest is one Others row per day. Not used with By "day"
 }
 
 // SpendRow is one line of a spend report: the sums of the ledger rows with one
 // value of the By dimension, and with Interval "day", on one UTC day.
 type SpendRow struct {
-	Key                  string  `json:"key"`           // the value of the By dimension; for By "day" the UTC date as YYYY-MM-DD
-	Day                  string  `json:"day,omitempty"` // the UTC date as YYYY-MM-DD, set when Interval is "day"
-	Calls                int64   `json:"calls"`         // distinct call ids
+	Key                  string  `json:"key"`              // the value of the By dimension; for By "day" the UTC date as YYYY-MM-DD; "" on the Others row
+	Day                  string  `json:"day,omitempty"`    // the UTC date as YYYY-MM-DD, set when Interval is "day"
+	Others               bool    `json:"others,omitempty"` // the sum of every key past the limit
+	Calls                int64   `json:"calls"`            // distinct call ids
 	CostUSD              float64 `json:"cost_usd"`
+	WastedCostUSD        float64 `json:"wasted_cost_usd"` // the cost of the rows whose status is not "ok": failed attempts, billed or not
+	UnpricedCalls        int64   `json:"unpriced_calls"`  // distinct calls with a row of cost source "none" that has usage
 	InputTokens          int64   `json:"input_tokens"`
 	CacheReadTokens      int64   `json:"cache_read_tokens"`
 	CacheWriteTokens     int64   `json:"cache_write_tokens"`

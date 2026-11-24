@@ -187,7 +187,8 @@ paths:
       tags: [admin]
       summary: Create or update an object
       description: |
-        Needs the `change` role, or `admin` for kinds `vendor` and `settings`.
+        Needs the `change` role, or `admin` for any vendor or settings write and
+        any write that changes `sensitive` or a capture setting.
         The spec is validated for its kind; unknown fields are an error. With
         `expected_version`, the write fails with `conflict` unless the stored
         version matches (0 means the object must not exist yet). A create that
@@ -230,7 +231,8 @@ paths:
       tags: [admin]
       summary: Delete an object
       description: |
-        Needs the `change` role, or `admin` for kinds `vendor` and `settings`.
+        Needs the `change` role, or `admin` for any vendor or settings write and
+        any write that changes `sensitive` or a capture setting.
         The object is kept as a deleted version, so the delete can be reverted.
         With `dry_run=true`, nothing is written.
       x-bobr-role: change
@@ -245,6 +247,88 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/WriteResult"
+        "400":
+          $ref: "#/components/responses/Invalid"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+    patch:
+      operationId: patchObject
+      tags: [admin]
+      summary: Change part of an object
+      description: |
+        Applies a JSON merge patch (RFC 7396) to the stored spec: a member set
+        to null is removed, an object merges into an object, and anything else
+        replaces the stored value. The result is validated for its kind and
+        written as a new version, as a PUT is. Without `expected_version`, the
+        write expects the version it read, so a write that lands in between
+        answers `conflict`. Needs the `change` role, or `admin` for any vendor
+        or settings write and any write that changes `sensitive` or a capture
+        setting. An object that does not exist answers `not_found`. With `dry_run=true`, nothing is written and the answer
+        holds the object and change as they would be, with change `id` 0.
+      x-bobr-role: change
+      parameters:
+        - $ref: "#/components/parameters/Reason"
+        - $ref: "#/components/parameters/OnBehalfOf"
+        - $ref: "#/components/parameters/DryRun"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PatchObjectRequest"
+      responses:
+        "200":
+          description: The written object and its change, or `no_change`.
+          content:
+            application/json:
+              schema:
+                anyOf:
+                  - $ref: "#/components/schemas/WriteResult"
+                  - $ref: "#/components/schemas/NoChange"
+        "400":
+          $ref: "#/components/responses/Invalid"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+
+  /admin/v1/objects/{kind}/{name}/revert:
+    parameters:
+      - $ref: "#/components/parameters/Kind"
+      - $ref: "#/components/parameters/ObjectName"
+    post:
+      operationId: revertObject
+      tags: [admin]
+      summary: Revert an object's newest change
+      description: |
+        Reverts the newest change of this object, as
+        `POST /admin/v1/changes/{id}/revert` does with that change's id.
+        Reverting twice undoes the first revert. Needs `admin` for any vendor
+        or settings write and any write that changes `sensitive` or a capture
+        setting. An object with no change answers `not_found`.
+        With `dry_run=true`, nothing is written.
+      x-bobr-role: change
+      parameters:
+        - $ref: "#/components/parameters/Reason"
+        - $ref: "#/components/parameters/OnBehalfOf"
+        - $ref: "#/components/parameters/DryRun"
+      responses:
+        "200":
+          description: The written object and its change, or `no_change`.
+          content:
+            application/json:
+              schema:
+                anyOf:
+                  - $ref: "#/components/schemas/WriteResult"
+                  - $ref: "#/components/schemas/NoChange"
         "400":
           $ref: "#/components/responses/Invalid"
         "401":
@@ -307,7 +391,8 @@ paths:
       description: |
         Writes the change's `before` as a new version, or deletes the object
         when `before` is null. The new change has `revert_of` set. Needs `admin`
-        when the object is a `vendor` or `settings` object. A change of kind
+        for any vendor or settings write and any write that changes
+        `sensitive` or a capture setting. A change of kind
         `key` or `secret` cannot be reverted (`invalid`). With `dry_run=true`,
         nothing is written.
       x-bobr-role: change
@@ -343,7 +428,8 @@ paths:
         the ExportDocument schema). Objects come in the order of the kinds
         settings, vendor, model, group, operation, override, then by name.
         Keys and secrets are not objects and are never exported.
-        `POST /admin/v1/apply` takes the same format.
+        `POST /admin/v1/apply` takes the same format. With
+        `Accept: application/json`, the same documents come as a JSON array.
       x-bobr-role: read
       responses:
         "200":
@@ -352,6 +438,11 @@ paths:
             application/yaml:
               schema:
                 type: string
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/ExportDocument"
         "401":
           $ref: "#/components/responses/Unauthorized"
         "403":
@@ -365,12 +456,17 @@ paths:
       description: |
         The body is the format `GET /admin/v1/export` writes. Each object whose
         spec differs is written, one change per object. Objects absent from the
-        body are left alone unless `prune=true`, which deletes them. Needs
-        `admin` when it touches a `vendor` or `settings` object. Every write
-        runs in one transaction: when one fails, nothing is written, and an
-        object that changed while apply ran answers `conflict`. With
-        `dry_run=true`, nothing is written and the answer lists the changes it
-        would make, with `id` 0.
+        body are left alone unless `prune=true`, which deletes them. A body
+        sent as `application/json` is a JSON array of the same documents.
+        Needs `admin` when one of its changes is a vendor or settings write,
+        or changes `sensitive` or a capture setting. A file that leaves a name
+        pointing nowhere (an operation's group, a route's vendor, a model named
+        in settings, a vendor order naming a vendor outside its model's route)
+        is refused whole with `invalid`, dry run or not, and the message names
+        each one. Every write runs in one transaction: when one fails, nothing
+        is written, and an object that changed while apply ran answers
+        `conflict`. With `dry_run=true`, nothing is written and the answer
+        lists the changes it would make, with `id` 0.
       x-bobr-role: change
       parameters:
         - $ref: "#/components/parameters/Reason"
@@ -387,6 +483,11 @@ paths:
           application/yaml:
             schema:
               type: string
+          application/json:
+            schema:
+              type: array
+              items:
+                $ref: "#/components/schemas/ExportDocument"
       responses:
         "200":
           description: The changes made, or that would be made.
@@ -667,17 +768,19 @@ paths:
       tags: [admin]
       summary: Calls, cost and tokens, summed by one dimension
       description: |
-        Rows come ordered by `day`, then by `key`. With `interval=day`, each
-        row is one key on one UTC day, so one request shows spend by group
-        over time.
+        Rows come ordered by `day`, then by `key`, the others row last of its
+        day. With `interval=day`, each row is one key on one UTC day, so one
+        request shows spend by group over time. The `limit` keys that cost the
+        most over the whole range keep their own rows; every other key is
+        summed into one row per day with `others: true` and an empty `key`.
       x-bobr-role: read
       parameters:
         - name: by
           in: query
-          description: The dimension each row sums. For `day`, the key is the UTC date as YYYY-MM-DD.
+          description: The dimension each row sums. For `day`, the key is the UTC date as YYYY-MM-DD. For `tier`, the key is the tier number, 0 for the first tier.
           schema:
             type: string
-            enum: [group, operation, model, vendor, day]
+            enum: [group, operation, model, vendor, tier, status, day]
             default: group
         - name: interval
           in: query
@@ -695,6 +798,14 @@ paths:
           in: query
           schema:
             type: string
+        - name: limit
+          in: query
+          description: The keys kept, the costliest first; the rest is the others row. Not used with `by=day`.
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 1000
+            default: 10
       responses:
         "200":
           description: One row per key.
@@ -818,6 +929,8 @@ paths:
               description: The sign-in state cookie (HttpOnly, Secure, SameSite=Lax).
               schema:
                 type: string
+        "400":
+          $ref: "#/components/responses/Invalid"
         "404":
           $ref: "#/components/responses/NotFound"
 
@@ -1329,9 +1442,20 @@ webhooks:
         run sends nothing. When the settings name a `webhook_secret_ref`, the
         request carries `X-Bobr-Signature: sha256=<hex>`, the lowercase hex
         HMAC-SHA256 of the raw body keyed with that secret's value, so the
-        receiver can check that bobr sent it.
+        receiver can check that bobr sent it. Each request carries
+        `X-Bobr-Delivery`, the change id, the same on every try, so a receiver
+        can drop a repeat. bobr tries a change up to 3 times on a network
+        error, 429 or 5xx, and waits the receiver's `Retry-After` when it is
+        under 10 seconds. It never follows a redirect.
       security: []
       parameters:
+        - name: X-Bobr-Delivery
+          in: header
+          required: true
+          description: The change id, the same on every try of that change.
+          schema:
+            type: string
+            pattern: "^[1-9][0-9]*$"
         - name: X-Bobr-Signature
           in: header
           description: '"sha256=" and the hex HMAC-SHA256 of the raw body. Absent when the settings name no webhook_secret_ref.'
@@ -2748,6 +2872,17 @@ components:
           type: integer
           format: int64
           description: Write only if the stored version is this; 0 means the object must not exist.
+    PatchObjectRequest:
+      type: object
+      required: [patch]
+      properties:
+        patch:
+          type: object
+          description: A JSON merge patch (RFC 7396) of the spec for the kind in the path.
+        expected_version:
+          type: integer
+          format: int64
+          description: Write only if the stored version is this.
     WriteResult:
       type: object
       required: [object, change]
@@ -2873,7 +3008,7 @@ components:
             $ref: "#/components/schemas/SpendRow"
     SpendRow:
       type: object
-      required: [key, calls, cost_usd, input_tokens, cache_read_tokens, cache_write_tokens, cache_write_long_tokens, reasoning_tokens, output_tokens, errors]
+      required: [key, calls, cost_usd, wasted_cost_usd, unpriced_calls, input_tokens, cache_read_tokens, cache_write_tokens, cache_write_long_tokens, reasoning_tokens, output_tokens, errors]
       properties:
         key:
           type: string
@@ -2882,12 +3017,22 @@ components:
           type: string
           format: date
           description: The UTC date as YYYY-MM-DD, with `interval=day` only.
+        others:
+          type: boolean
+          description: True on the row that sums every key past `limit`; its `key` is empty.
         calls:
           type: integer
           format: int64
           description: Distinct calls (call ids).
         cost_usd:
           type: number
+        wasted_cost_usd:
+          type: number
+          description: The cost of the attempts whose status is not ok, billed failures and fallbacks included.
+        unpriced_calls:
+          type: integer
+          format: int64
+          description: Calls with an attempt that used tokens but had no price (cost source `none`), so it counts as 0 USD.
         input_tokens:
           type: integer
           format: int64
