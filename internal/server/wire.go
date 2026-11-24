@@ -7,14 +7,20 @@ import (
 	"log/slog"
 	"time"
 
+	"github.com/Ken-Technology/bobr/internal/adapter/anthropic"
 	"github.com/Ken-Technology/bobr/internal/adapter/openai"
 	"github.com/Ken-Technology/bobr/internal/api"
+	"github.com/Ken-Technology/bobr/internal/changehook"
 	"github.com/Ken-Technology/bobr/internal/config"
 	"github.com/Ken-Technology/bobr/internal/core"
+	"github.com/Ken-Technology/bobr/internal/gate"
+	"github.com/Ken-Technology/bobr/internal/ledger"
 	"github.com/Ken-Technology/bobr/internal/outbound"
 	"github.com/Ken-Technology/bobr/internal/registry"
 	"github.com/Ken-Technology/bobr/internal/route"
 	"github.com/Ken-Technology/bobr/internal/secretbox"
+	"github.com/Ken-Technology/bobr/internal/sessionpin"
+	"github.com/Ken-Technology/bobr/internal/signin"
 	"github.com/Ken-Technology/bobr/internal/simple"
 	"github.com/Ken-Technology/bobr/internal/thinking"
 	"github.com/Ken-Technology/bobr/web"
@@ -27,8 +33,14 @@ func Wire(cfg config.Config, st core.Store, log *slog.Logger, version string) (a
 	if err != nil {
 		return api.Parts{}, err
 	}
+	st = changehook.Wrap(st, box, outbound.NewClient(cfg.OutboundPrivate == "deny"), log)
 	p := api.Parts{Store: st, Box: box, Clock: systemClock{}, Log: log, Version: version, BootstrapToken: cfg.BootstrapToken, SignIn: "key"}
 	if cfg.OIDCIssuer != "" {
+		p.OIDC, err = signin.New(signin.Config{Issuer: cfg.OIDCIssuer, ClientID: cfg.OIDCClientID, ClientSecret: cfg.OIDCClientSecret,
+			PublicURL: cfg.PublicURL, AllowedDomains: cfg.AllowedDomains, MasterKey: cfg.MasterKey, Clock: p.Clock})
+		if err != nil {
+			return api.Parts{}, err
+		}
 		p.SignIn = "oidc"
 	}
 	// A blank line parts the lines below, so two tasks that each change one part merge cleanly.
@@ -39,7 +51,7 @@ func Wire(cfg config.Config, st core.Store, log *slog.Logger, version string) (a
 
 	p.Resolver = registry.NewResolver(st, p.Registry, log)
 
-	p.Gate = simple.Gate{}
+	p.Gate = gate.New(p.Clock, log, gate.Options{})
 
 	p.Router = route.New(p.Gate)
 
@@ -47,16 +59,20 @@ func Wire(cfg config.Config, st core.Store, log *slog.Logger, version string) (a
 
 	p.Pricer = simple.Pricer{}
 
-	p.Ledger = simple.NewLedger(st, log)
+	p.Ledger = ledger.New(st, log, ledger.Options{SpillPath: cfg.LedgerSpill})
 
 	p.Capturer = simple.Capturer{}
+
+	p.Router = sessionpin.New(p.Router, p.Clock)
 
 	// The one HTTP client for every address the registry names: the adapters share it, and so does the change webhook.
 	client := outbound.NewClient(cfg.OutboundPrivate == "deny")
 
 	p.Adapters = map[string]core.Adapter{
 
-		"openai": openai.New(client),
+		"openai": sessionpin.CacheKeys(openai.New(client)),
+
+		"anthropic": sessionpin.CacheKeys(anthropic.New(client)),
 	}
 
 	p.Web = web.Handler()
