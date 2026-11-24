@@ -27,14 +27,18 @@ public sealed partial class BobrClient : IDisposable
     readonly TimeSpan _timeout;
     readonly TimeSpan _ttl;
     readonly string? _configPath;
+    readonly string? _queuePath; // R12: the queue of R11 next to the config file
     readonly HttpClient _http;
     readonly bool _ownsHttp;
 
-    readonly Lock _lock = new(); // guards _cache and _queue
+    readonly Lock _lock = new(); // guards _cache, _refreshing, _queue, _queueWrite and _queueWriteWaits
     readonly Dictionary<string, Cached> _cache = [];
+    readonly Dictionary<string, Task> _refreshing = []; // R7: the refresh in flight, by cache key
     readonly List<JsonObject> _queue = [];
     readonly SemaphoreSlim _posting = new(1, 1); // one post of the queue at a time
     readonly SemaphoreSlim _writing = new(1, 1); // one write of the config file at a time
+    Task _queueWrite = Task.CompletedTask; // the last write of the queue file; each starts after the one before
+    bool _queueWriteWaits; // _queueWrite has not started yet, so it will hold every row queued now
 
     sealed record Cached(Resolved Resolved, DateTimeOffset At);
 
@@ -57,9 +61,11 @@ public sealed partial class BobrClient : IDisposable
         _timeout = options.Timeout;
         _ttl = options.ResolveTtl;
         _configPath = string.IsNullOrEmpty(options.ConfigPath) ? null : options.ConfigPath;
+        _queuePath = _configPath is null ? null : _configPath + ".queue";
         _ownsHttp = http is null;
         _http = http ?? new HttpClient(new SocketsHttpHandler { AllowAutoRedirect = false }) { Timeout = Timeout.InfiniteTimeSpan };
         LoadConfigFile();
+        LoadQueueFile();
     }
 
     /// <summary>Calls the operation through the gateway, or its first vendor directly when the gateway is down.</summary>
@@ -241,9 +247,18 @@ public sealed partial class BobrClient : IDisposable
         }
     }
 
-    /// <summary>Posts the queued rows of direct calls, and returns how many are still queued.</summary>
+    /// <summary>
+    /// Waits for every config refresh in flight, then posts the queued rows of direct calls, and returns how many
+    /// are still queued. When it returns, the queue file holds what is left.
+    /// </summary>
     public async Task<int> FlushAsync(CancellationToken cancellationToken = default)
     {
+        Task[] refreshing;
+        lock (_lock)
+        {
+            refreshing = [.. _refreshing.Values];
+        }
+        await Task.WhenAll(refreshing).WaitAsync(cancellationToken); // a refresh never fails
         await _posting.WaitAsync(cancellationToken);
         try
         {
@@ -253,6 +268,12 @@ public sealed partial class BobrClient : IDisposable
         {
             _posting.Release();
         }
+        Task write;
+        lock (_lock)
+        {
+            write = _queueWrite;
+        }
+        await write.WaitAsync(cancellationToken);
         lock (_lock)
         {
             return _queue.Count;
@@ -374,28 +395,49 @@ public sealed partial class BobrClient : IDisposable
         }
     }
 
-    // AfterSuccessAsync runs after a call or stream through the gateway: it resolves the call's config when it is
-    // missing or stale (R7), then posts the queue (R11). Neither ever fails the call.
+    // AfterSuccessAsync runs after a call or stream through the gateway: it starts the refresh of the call's config
+    // (R7) without waiting for it, then posts the queue (R11). Neither ever fails the call.
     async Task AfterSuccessAsync(CallRequest request, CancellationToken cancellationToken)
     {
-        bool fresh;
+        StartRefresh(request);
+        await PostQuietlyAsync(cancellationToken);
+    }
+
+    // StartRefresh starts R7's refresh when the call's config is missing or stale and none for its key is in flight:
+    // a resolve with the call's model, in the background. It never takes the call's token: the caller may cancel
+    // once the call returned. The client's timeout bounds it whole, the read of the answer's body included, so
+    // FlushAsync, which waits for it, never waits on a resolve that stalled. A failure keeps the old config.
+    void StartRefresh(CallRequest request)
+    {
+        var key = CacheKey(request.Operation, request.Tenant, request.Entity, request.Variant);
+        var query = new ResolveQuery { Operation = request.Operation, Model = request.Model, Tenant = request.Tenant, Entity = request.Entity, Variant = request.Variant };
         lock (_lock)
         {
-            fresh = _cache.TryGetValue(CacheKey(request.Operation, request.Tenant, request.Entity, request.Variant), out var c) && DateTimeOffset.UtcNow - c.At <= _ttl;
-        }
-        if (!fresh)
-        {
-            try
+            if (_refreshing.ContainsKey(key) || (_cache.TryGetValue(key, out var c) && DateTimeOffset.UtcNow - c.At <= _ttl))
             {
-                var query = new ResolveQuery { Operation = request.Operation, Tenant = request.Tenant, Entity = request.Entity, Variant = request.Variant };
-                await ResolveAndCacheAsync(query, cancellationToken);
+                return;
             }
-            catch (Exception)
+            // On the thread pool, so the refresh removes itself only after it was added here.
+            _refreshing[key] = Task.Run(async () =>
             {
-                // The old config, if any, stays.
-            }
+                try
+                {
+                    using var timeout = new CancellationTokenSource(_timeout);
+                    await ResolveAndCacheAsync(query, timeout.Token);
+                }
+                catch (Exception)
+                {
+                    // The old config, if any, stays.
+                }
+                finally
+                {
+                    lock (_lock)
+                    {
+                        _refreshing.Remove(key);
+                    }
+                }
+            });
         }
-        await PostQuietlyAsync(cancellationToken);
     }
 
     // CacheKey is R7's key: the whole operation, tenant, entity and variant, joined by a character none of them holds.
@@ -409,7 +451,8 @@ public sealed partial class BobrClient : IDisposable
         }
     }
 
-    void Enqueue(JsonObject row)
+    // EnqueueAsync queues a direct call's row (R11), and returns the write of the queue file that holds it (R12).
+    Task EnqueueAsync(JsonObject row)
     {
         lock (_lock)
         {
@@ -419,6 +462,7 @@ public sealed partial class BobrClient : IDisposable
                 _queue.RemoveRange(0, _queue.Count - QueueMax); // the oldest go first
             }
         }
+        return SaveQueueFileAsync();
     }
 
     // PostQuietlyAsync posts the queue after a success from bobr, unless it is empty or a post is in flight
@@ -496,6 +540,7 @@ public sealed partial class BobrClient : IDisposable
                 var sent = new HashSet<object>(done, ReferenceEqualityComparer.Instance);
                 _queue.RemoveAll(sent.Contains); // by reference: a full queue may have dropped some meanwhile
             }
+            _ = SaveQueueFileAsync(); // not awaited: a row posted twice is stored once
         }
     }
 
@@ -573,7 +618,6 @@ public sealed partial class BobrClient : IDisposable
             return;
         }
         await _writing.WaitAsync();
-        var tmp = $"{_configPath}.{Guid.NewGuid():N}.tmp";
         try
         {
             var file = new JsonObject();
@@ -584,6 +628,74 @@ public sealed partial class BobrClient : IDisposable
                     file[key] = new JsonObject { ["resolved"] = JsonObject.Create(cached.Resolved.Raw), ["at"] = cached.At.ToUnixTimeMilliseconds() };
                 }
             }
+            await ReplaceFileAsync(_configPath, file.ToJsonString());
+        }
+        finally
+        {
+            _writing.Release();
+        }
+    }
+
+    // LoadQueueFile reads the queue from the queue file (R12): at most 1000 rows, the newest kept. A missing,
+    // unreadable or invalid file is ignored, and on Unix so is one with any group or other permission, as for the
+    // config file: another local user could plant rows there that the client would post under its key.
+    void LoadQueueFile()
+    {
+        if (_queuePath is null)
+        {
+            return;
+        }
+        try
+        {
+            if (!OperatingSystem.IsWindows() && (File.GetUnixFileMode(_queuePath) & OthersMayUse) != 0)
+            {
+                return;
+            }
+            var rows = JsonSerializer.Deserialize<JsonNode?[]>(File.ReadAllBytes(_queuePath)) ?? [];
+            _queue.AddRange(rows.OfType<JsonObject>().TakeLast(QueueMax));
+        }
+        catch (Exception)
+        {
+            // Start with an empty queue.
+        }
+    }
+
+    // SaveQueueFileAsync writes the queue to the queue file (R12) as a JSON array of the rows, as the queue is when the
+    // write starts. Each write starts after the one before, on the thread pool; a failed one is ignored. A write that
+    // has not started yet already holds every row queued now, so it is returned instead of a new one. The rows hold no key.
+    Task SaveQueueFileAsync()
+    {
+        if (_queuePath is not { } path)
+        {
+            return Task.CompletedTask;
+        }
+        lock (_lock)
+        {
+            if (!_queueWriteWaits)
+            {
+                _queueWriteWaits = true;
+                _queueWrite = _queueWrite.ContinueWith(_ =>
+                {
+                    string rows;
+                    lock (_lock)
+                    {
+                        _queueWriteWaits = false;
+                        rows = "[" + string.Join(",", _queue.Select(r => r.ToJsonString())) + "]";
+                    }
+                    return ReplaceFileAsync(path, rows);
+                }, CancellationToken.None, TaskContinuationOptions.None, TaskScheduler.Default).Unwrap();
+            }
+            return _queueWrite;
+        }
+    }
+
+    // ReplaceFileAsync writes text to path through a temporary file in the same folder renamed over it, mode 0600 (R12).
+    // A failed write is ignored.
+    static async Task ReplaceFileAsync(string path, string text)
+    {
+        var tmp = $"{path}.{Guid.NewGuid():N}.tmp";
+        try
+        {
             var options = new FileStreamOptions { Mode = FileMode.CreateNew, Access = FileAccess.Write };
             if (!OperatingSystem.IsWindows())
             {
@@ -591,9 +703,9 @@ public sealed partial class BobrClient : IDisposable
             }
             await using (var stream = new FileStream(tmp, options))
             {
-                await stream.WriteAsync(Encoding.UTF8.GetBytes(file.ToJsonString()));
+                await stream.WriteAsync(Encoding.UTF8.GetBytes(text));
             }
-            File.Move(tmp, _configPath, overwrite: true);
+            File.Move(tmp, path, overwrite: true);
         }
         catch (Exception)
         {
@@ -605,10 +717,6 @@ public sealed partial class BobrClient : IDisposable
             {
                 // Nothing more to do.
             }
-        }
-        finally
-        {
-            _writing.Release();
         }
     }
 }

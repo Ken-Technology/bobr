@@ -166,6 +166,16 @@ func newRefClient(m msg) *refClient {
 				c.cache = file
 			}
 		}
+		if b, err := os.ReadFile(c.configPath + ".queue"); err == nil {
+			var rows []map[string]any
+			if json.Unmarshal(b, &rows) == nil {
+				for _, r := range rows {
+					if r != nil {
+						c.enqueue(r)
+					}
+				}
+			}
+		}
 	}
 	return c
 }
@@ -316,9 +326,11 @@ func (c *refClient) call(m msg, stream bool) (map[string]any, []string, *sdkErro
 		return nil, nil, readError(resp)
 	}
 	res["via"] = "gateway"
-	// R7: refresh the config when it is missing or stale; a failed resolve never fails the call.
+	// R7: refresh the config when it is missing or stale, with the call's model; a failed resolve never fails the call.
+	// The reference driver resolves before it returns: a background resolve that ends before the call returns is one
+	// timing R7 allows, and no case can tell the two apart.
 	if got, ok := c.cache[cacheKey(m.Operation, m.Tenant, m.Entity, m.Variant)]; !ok || time.Since(got.At) > c.ttl {
-		_, _ = c.resolve(msg{Operation: m.Operation, Tenant: m.Tenant, Entity: m.Entity, Variant: m.Variant})
+		_, _ = c.resolve(msg{Operation: m.Operation, Model: m.Model, Tenant: m.Tenant, Entity: m.Entity, Variant: m.Variant})
 	}
 	c.flush() // R11
 	return res, events, nil
@@ -496,20 +508,34 @@ func (c *refClient) resolve(m msg) (json.RawMessage, *sdkError) {
 	return json.RawMessage(b), nil
 }
 
-// save is R12: the cache, through a temporary file in the same folder renamed over the file, mode 0600.
-// A failed write is ignored.
+// save is R12: the cache, in the config file.
 func (c *refClient) save() {
 	if c.configPath == "" {
 		return
 	}
 	b, _ := json.Marshal(c.cache)
-	f, err := os.CreateTemp(filepath.Dir(c.configPath), ".bobr-config-*")
+	replaceFile(c.configPath, b)
+}
+
+// saveQueue is R12: the queue of R11, as a JSON array of the rows, in <config path>.queue.
+func (c *refClient) saveQueue() {
+	if c.configPath == "" {
+		return
+	}
+	b, _ := json.Marshal(append([]map[string]any{}, c.queue...))
+	replaceFile(c.configPath+".queue", b)
+}
+
+// replaceFile is R12's write: a temporary file in the same folder renamed over path, mode 0600. A failed write is
+// ignored.
+func replaceFile(path string, b []byte) {
+	f, err := os.CreateTemp(filepath.Dir(path), ".bobr-*.tmp")
 	if err != nil {
 		return
 	}
 	_, werr := f.Write(b)
 	cerr := f.Close()
-	if werr != nil || cerr != nil || os.Chmod(f.Name(), 0o600) != nil || os.Rename(f.Name(), c.configPath) != nil {
+	if werr != nil || cerr != nil || os.Chmod(f.Name(), 0o600) != nil || os.Rename(f.Name(), path) != nil {
 		_ = os.Remove(f.Name())
 	}
 }
@@ -633,6 +659,7 @@ func (c *refClient) direct(m msg) (map[string]any, *sdkError) {
 	defer func() {
 		row["latency_ms"] = time.Since(start).Milliseconds()
 		c.enqueue(row)
+		c.saveQueue() // before the call returns (R12)
 	}()
 	if err != nil {
 		row["status"], row["error_kind"] = "error", "server_error"
@@ -749,8 +776,15 @@ func (c *refClient) enqueue(row map[string]any) {
 
 // flush posts the queue, up to 100 rows per request, oldest first (R11). A 200 removes the request's rows. A 400
 // removes the one row its message "calls[N]: ..." names, else every row of the request: sending them again cannot
-// succeed. Any other answer, or none, stops the posting. It returns how many rows are still queued.
+// succeed. Any other answer, or none, stops the posting. It returns how many rows are still queued, and writes the
+// queue file (R12) when it removed any.
 func (c *refClient) flush() int {
+	queued := len(c.queue)
+	defer func() {
+		if len(c.queue) != queued {
+			c.saveQueue()
+		}
+	}()
 	for len(c.queue) > 0 {
 		n := min(100, len(c.queue))
 		req, err := c.newRequest("POST", "/v1/ledger/calls", map[string]any{"calls": c.queue[:n]})

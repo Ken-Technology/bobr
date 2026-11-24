@@ -420,22 +420,23 @@ func TestStreamCallerGoesAway(t *testing.T) {
 	}
 }
 
-// streamCapturer keeps the last captured answer.
+// streamCapturer keeps the last captured answer, and stores each capture in st.
 type streamCapturer struct {
 	mu       sync.Mutex
 	response []byte
+	st       core.Store
 }
 
-func (c *streamCapturer) Capture(_ context.Context, _ core.CallRow, _, response []byte) bool {
+func (c *streamCapturer) Capture(ctx context.Context, row core.CallRow, request, response []byte) bool {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.response = response
-	return true
+	return storeCapture(ctx, c.st, row, request, response)
 }
 
 func TestStreamCapturesTheAssembledAnswer(t *testing.T) {
 	capt := &streamCapturer{}
-	srv, fakeA := streamOneVendor(t, func(p *api.Parts) { p.Capturer = capt })
+	srv, fakeA := streamOneVendor(t, func(p *api.Parts) { capt.st, p.Capturer = p.Store, capt })
 	fakeA.Script(fakevendor.Reply{Text: "one two three"})
 	resp := streamPost(t, srv, streamSayHi)
 	streamEvents(t, resp)

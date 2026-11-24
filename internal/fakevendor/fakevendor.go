@@ -36,17 +36,22 @@ type Reply struct {
 	Path         string            // a queued reply with a Path is taken only by a request on exactly that path; the default ignores it
 }
 
-// Usage is what a built answer reports, in OpenAI's terms: Prompt includes Cached, and Completion includes Reasoning.
+// Usage is what a built answer reports, in OpenAI's terms: Prompt includes Cached, CacheWrite and CacheWriteLong,
+// and Completion includes Reasoning. The JSON names are those of an entry's usage object.
 type Usage struct {
-	Prompt     int `json:"prompt"`
-	Completion int `json:"completion"`
-	Cached     int `json:"cached"`
-	Reasoning  int `json:"reasoning"`
+	Prompt     int `json:"prompt,omitempty"`
+	Completion int `json:"completion,omitempty"`
+	Cached     int `json:"cached,omitempty"` // prompt tokens read from the vendor's prompt cache
+	Reasoning  int `json:"reasoning,omitempty"`
+	// CacheWrite and CacheWriteLong are prompt tokens written to the vendor's prompt cache, at the short and at
+	// the long lifetime (Anthropic's 5 minutes and 1 hour). Like Cached, they are counted in Prompt.
+	CacheWrite     int `json:"cache_write,omitempty"`
+	CacheWriteLong int `json:"cache_write_long,omitempty"`
 	// Cost, when set, adds a "cost" field to an OpenAI usage object, the way OpenRouter reports one.
-	Cost *float64 `json:"cost"`
+	Cost *float64 `json:"cost,omitempty"`
 	// CompletionSpan above 0 adds h mod CompletionSpan to Completion, where h is the first 4 bytes of the SHA-256
 	// of the last user message's text as a big-endian number, so answers to different prompts cost different amounts.
-	CompletionSpan int `json:"completion_span"`
+	CompletionSpan int `json:"completion_span,omitempty"`
 }
 
 // Request is one request the fake vendor received.
@@ -68,9 +73,16 @@ type Request struct {
 type Vendor struct {
 	URL string // root URL, "http://127.0.0.1:<port>". An OpenAI-compatible vendor's base URL is URL + "/v1"
 	// Key, when set, is the key every request must carry, as a real vendor demands: in Authorization
-	// ("Bearer <Key>") or in any header as the bare key. A request without it is answered 401 in the
-	// format's error shape and takes no reply from the queue. Set it before the first request.
+	// ("Bearer <Key>") or in any header as the bare key, unless the path's format checks keys its own way. A
+	// request without it is answered 401 in the format's error shape and takes no reply from the queue. Set it
+	// before the first request.
 	Key string
+	// Keys are more keys a request may carry instead of Key. With Key and Keys both empty, no key is checked.
+	// Set them before the first request; PUT /_fake/keys replaces the set until POST /_fake/reset.
+	Keys []string
+	// Seed seeds the random source that picks which answers of a rule with a Flip use its text; 0 means 1. Set
+	// it before the first request; POST /_fake/reset seeds the source again.
+	Seed int64
 	// MaxInFlight above 0 caps the requests a format path answers at once: a request that would make more
 	// answers 429 in the format's error shape with Retry-After: 1, is recorded and takes no reply. Set it before
 	// the first request.
@@ -94,6 +106,8 @@ type Vendor struct {
 	inFlight int
 	rate     rateWindow
 	srv      *http.Server
+	keys     *keyState  // what PUT /_fake/keys set; nil until the first one
+	rules    *ruleState // the rules; nil until the first are set
 }
 
 // format is how the fake answers on one route pattern. Each vendor format's file adds its patterns with
@@ -104,6 +118,9 @@ type format struct {
 	missing    func(w http.ResponseWriter, model string)         // the 404 for a model PUT /_fake/missing names; nil checks none
 	openAI     bool                                              // with Vendor.RateLimit set, answers carry the x-ratelimit headers
 	promptOnly bool                                              // a built answer reports prompt tokens only, as embeddings do
+	// carries reports whether r carries key, for a vendor that sends its key its own way, such as tokenAuth or
+	// queryKey. nil means carriesKey: the bare key or "Bearer <key>" in any header.
+	carries func(r *http.Request, key string) bool
 }
 
 // formats holds every format by its net/http pattern, such as "/v1/chat/completions" or "GET /v1/batches/{id}".
@@ -206,7 +223,7 @@ func (v *Vendor) serveFormat(f format, w http.ResponseWriter, r *http.Request) {
 	v.reqs = append(v.reqs, req)
 	refuse := 0
 	switch {
-	case v.Key != "" && !carriesKey(r.Header, v.Key):
+	case !v.keyOK(r, f.carries):
 		refuse = http.StatusUnauthorized
 	case model != "" && slices.Contains(v.missing, model):
 		refuse = http.StatusNotFound
@@ -215,7 +232,7 @@ func (v *Vendor) serveFormat(f format, w http.ResponseWriter, r *http.Request) {
 	}
 	var reply Reply
 	if refuse == 0 {
-		reply = v.take(req.Path)
+		reply = v.take(req)
 		v.inFlight++
 	}
 	v.mu.Unlock()
@@ -268,7 +285,7 @@ func (v *Vendor) serveUnknown(w http.ResponseWriter, r *http.Request) {
 	req.Pattern = ""
 	v.mu.Lock()
 	v.reqs = append(v.reqs, req)
-	reply := v.take(req.Path)
+	reply := v.take(req)
 	v.mu.Unlock()
 	defer v.answered(req)
 	if !wait(r.Context(), reply.Delay) {
@@ -307,13 +324,17 @@ func (v *Vendor) answered(req *Request) {
 	req.AnsweredAt = time.Now().UTC()
 }
 
-// take removes and returns the first queued reply for path, or returns the default. The caller holds mu.
-func (v *Vendor) take(path string) Reply {
+// take removes and returns the first queued reply for req's path; else it returns the answer of the first rule
+// req matches, else the default. The caller holds mu.
+func (v *Vendor) take(req *Request) Reply {
 	for i, r := range v.queue {
-		if r.Path == "" || r.Path == path {
+		if r.Path == "" || r.Path == req.Path {
 			v.queue = slices.Delete(v.queue, i, i+1)
 			return r
 		}
+	}
+	if r, ok := v.rule(req); ok {
+		return r
 	}
 	return v.def
 }

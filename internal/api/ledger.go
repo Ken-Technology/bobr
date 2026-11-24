@@ -372,7 +372,7 @@ func ingestNormalize(row *core.CallRow, ops map[string]core.OperationSpec, model
 	for _, f := range []struct {
 		name string
 		v    core.ThinkingLevel
-	}{{"thinking_asked", row.ThinkingAsked}, {"thinking_sent", row.ThinkingSent}} {
+	}{{"thinking_asked", row.ThinkingAsked}, {"thinking_sent", row.ThinkingSent}, {"thinking_caller", row.ThinkingCaller}} {
 		if f.v != "" && !slices.Contains(core.ThinkingLadder, f.v) {
 			levels := make([]string, len(core.ThinkingLadder))
 			for i, l := range core.ThinkingLadder {

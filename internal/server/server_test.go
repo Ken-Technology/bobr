@@ -13,6 +13,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -82,7 +83,7 @@ func TestServeMigratesServesAndStops(t *testing.T) {
 	defer conn.Close(context.Background())
 	rows, _ := conn.Query(context.Background(), `SELECT version FROM schema_migrations ORDER BY version`)
 	versions, err := pgx.CollectRows(rows, pgx.RowTo[int32])
-	if err != nil || len(versions) != 1 || versions[0] != 1 {
+	if err != nil || !slices.Equal(versions, []int32{1, 2}) {
 		t.Fatalf("schema_migrations: %v %v", versions, err)
 	}
 

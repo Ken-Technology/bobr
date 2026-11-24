@@ -5,9 +5,11 @@
 // for tests in another process or container. Every request gets the default
 // answer unless the control routes under /_fake/ change it: they script the
 // next answers, change the default, list what it received and reset it.
-// docs/fake-vendor.md describes its paths, flags and routes.
+// docs/fake-vendor.md describes its paths, flags and routes. Besides the
+// flags below, each feature of the fake vendor adds its own, such as -keys,
+// -rules and -seed, through fakevendor.DefineFlags.
 //
-//	fakevendor -listen 127.0.0.1:9901 -key sk-fake-a
+//	fakevendor -listen 127.0.0.1:9901 -key sk-fake-a -rules rules.json
 package main
 
 import (
@@ -39,11 +41,12 @@ func main() {
 func run(ctx context.Context, args []string, out io.Writer) error {
 	fs := flag.NewFlagSet("fakevendor", flag.ContinueOnError)
 	listen := fs.String("listen", "127.0.0.1:9901", "the address to listen on")
-	key := fs.String("key", "", "the key every vendor-path request must carry; a request without it gets a 401")
+	key := fs.String("key", "", "the key every vendor-path request must carry, unless it carries one of -keys; a request without one gets a 401")
 	delay := fs.Duration("delay", 0, "the default answer's delay, a Go duration such as 300ms")
 	maxInFlight := fs.Int("max-inflight", 0, "above 0: a chat, messages, embeddings or rerank request that would make more than this many in flight gets a 429")
 	rateRequests := fs.Int("ratelimit-requests", 0, "above 0: OpenAI-format answers carry x-ratelimit-*-requests headers for this many requests a minute")
 	rateTokens := fs.Int("ratelimit-tokens", 0, "above 0: OpenAI-format answers carry x-ratelimit-*-tokens headers for this many tokens a minute")
+	apply := fakevendor.DefineFlags(fs)
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
@@ -63,6 +66,9 @@ func run(ctx context.Context, args []string, out io.Writer) error {
 	v.RateLimit.Requests, v.RateLimit.Tokens = *rateRequests, *rateTokens
 	if *delay > 0 {
 		v.SetDefault(fakevendor.Reply{Delay: *delay})
+	}
+	if err := apply(v); err != nil {
+		return err
 	}
 	fmt.Fprintf(out, "fake vendor at %s\n", v.URL)
 	<-ctx.Done()

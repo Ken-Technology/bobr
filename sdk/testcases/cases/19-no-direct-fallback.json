@@ -4,6 +4,7 @@
   "steps": [
     {"sdk": {"op": "call", "operation": "support.locked", "messages": [{"role": "user", "content": "Say hi"}]},
      "expect": {"ok": true, "via": "gateway"}},
+    {"sdk": {"op": "flush"}, "expect": {"ok": true, "pending": 0}},
     {"gateway": "stop"},
     {"sdk": {"op": "call", "operation": "support.locked", "messages": [{"role": "user", "content": "Say hi"}]},
      "expect": {"ok": false, "error": {"code": "gateway_unreachable", "status": 0}}},

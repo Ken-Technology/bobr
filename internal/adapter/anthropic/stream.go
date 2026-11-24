@@ -229,6 +229,16 @@ func (s *wireStream) wireHandle(data []byte) (*core.Chunk, error) {
 		if err := s.wireKeepUsage(ev.Message.Usage); err != nil {
 			return nil, unreadable
 		}
+		if !wirePresent(ev.Message.Usage) {
+			return nil, nil
+		}
+		// The input is billed from here on, even when the stream ends early: send what is known now, the
+		// input and the cache reads and writes. The totals still come at message_stop.
+		u := s.usage.wireCore(nil)
+		c := s.wireChunk()
+		c.Usage = &core.Usage{InputTokens: u.InputTokens, CacheReadTokens: u.CacheReadTokens,
+			CacheWriteTokens: u.CacheWriteTokens, CacheWriteLongTokens: u.CacheWriteLongTokens}
+		return c, nil
 	case "content_block_start":
 		var b wireBlockHead
 		if json.Unmarshal(ev.ContentBlock, &b.wireType) != nil || wireHeadTypes[b.Type] && json.Unmarshal(ev.ContentBlock, &b) != nil {
