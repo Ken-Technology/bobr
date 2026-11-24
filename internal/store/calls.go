@@ -180,22 +180,38 @@ func (s *PG) InsertCalls(ctx context.Context, rows []core.CallRow) (int64, error
 		b.Queue(insertCall, callArgs(r)...)
 	}
 	var n int64
+	// budgets: the rows stored count toward their budgets in this transaction, and the count hook gets them
+	// after the commit (budget_count.go). The read lock is held until the hook returned.
+	var stored []core.CallRow
+	s.budgets.mu.RLock()
+	defer s.budgets.mu.RUnlock()
 	// No project lock: ledger rows write no change row, so they never wait for a registry write.
+	// The budgets lock (lockBudgetCounts) is a different key: a shared lock per project, which only a recount waits for.
 	err := s.writeTx(ctx, nil, func(tx pgx.Tx) error {
+		if err := lockBudgetCounts(ctx, tx, sorted); err != nil {
+			return err
+		}
 		br := tx.SendBatch(ctx, b)
-		for range rows {
+		for i := range rows {
 			tag, err := br.Exec()
 			if err != nil {
 				_ = br.Close()
 				return err
 			}
 			n += tag.RowsAffected()
+			if tag.RowsAffected() == 1 { // a retried batch never counts twice
+				stored = append(stored, sorted[i])
+			}
 		}
-		return br.Close()
+		if err := br.Close(); err != nil {
+			return err
+		}
+		return s.countRows(ctx, tx, stored)
 	})
 	if err != nil {
 		return 0, err
 	}
+	s.countedHook(stored)
 	return n, nil
 }
 
