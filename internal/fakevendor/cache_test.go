@@ -195,6 +195,12 @@ func TestAutoReadsSharedPrefix(t *testing.T) {
 	if st != want {
 		t.Fatalf("stats %+v, want %+v", st, want)
 	}
+
+	// The same prompt to another model shares nothing.
+	other := strings.Replace(chatBody(sys, userA), `"model":"m-1"`, `"model":"m-9"`, 1)
+	if _, cached := chatCounts(t, v, other); cached != 0 {
+		t.Fatalf("another model read %d", cached)
+	}
 }
 
 func TestInFlightMisses(t *testing.T) {
@@ -228,6 +234,15 @@ func TestLifetimeRenewedByRead(t *testing.T) {
 		t.Fatalf("4 s after the last read: read %d", u.Cached)
 	}
 
+	// The write when a call answers renews a live entry too: B's read keeps the entry to +1.5 s, its write at
+	// +0.9 s to +1.9 s.
+	v = cacheVendor(t, CacheConfig{Mode: "auto", BlockTokens: 64, MinTokens: 256, TTL: time.Second})
+	cacheAt(t, v, path, body, at(0), at(0))
+	cacheAt(t, v, path, body, at(500*time.Millisecond), at(900*time.Millisecond))
+	if u := cacheAt(t, v, path, body, at(1700*time.Millisecond), at(1700*time.Millisecond)); u.Cached != first.CacheWrite {
+		t.Fatalf("at +1.7 s: read %d, want %d", u.Cached, first.CacheWrite)
+	}
+
 	// In breakpoints mode a read alone keeps an entry: B reads A's block through the lookback but writes only
 	// its own later block, so A's block lives on at +1.6 s only because B read it.
 	v = cacheVendor(t, CacheConfig{Mode: "breakpoints", MinTokens: 256, TTL: time.Second})
@@ -259,6 +274,13 @@ func TestBelowMinimum(t *testing.T) {
 	}
 	if st := v.CacheStats(); st.Requests != 2 || st.WriteTokens != 0 || st.ReadTokens != 0 {
 		t.Fatalf("%+v", st)
+	}
+
+	// A long prompt is written, but one that shares only its first 600 bytes, two blocks of 64 tokens, reads 0.
+	sys := cacheWords("system", 2000)
+	chatCounts(t, v, chatBody(sys, "hi"))
+	if _, cached := chatCounts(t, v, chatBody(sys[:600]+"x"+sys[601:], "hi")); cached != 0 {
+		t.Fatalf("a 128-token shared prefix read %d", cached)
 	}
 
 	// A marked block below the minimum is not written either.
