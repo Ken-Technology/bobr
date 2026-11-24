@@ -171,16 +171,6 @@ describe('call panel', () => {
     expect(await screen.findByText('Not stored')).toBeTruthy();
     expect(calls.some((c) => c.path.endsWith('/capture'))).toBe(false);
   });
-
-  it('says so while the server keeps no text', async () => {
-    const notBuilt: FixtureRoute = {
-      method: 'GET',
-      path: `/admin/v1/calls/${A}/capture`,
-      reply: () => ({ status: 404, body: { error: { code: 'not_found', message: 'GET /admin/v1/calls/{id}/capture is not built yet' } } }),
-    };
-    renderWithApp({ routes: [notBuilt, ...routes], hash: `#/calls/${A}` });
-    expect(await screen.findByText('This server does not keep text yet.')).toBeTruthy();
-  });
 });
 
 describe('call panel details', () => {

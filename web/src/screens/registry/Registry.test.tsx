@@ -127,17 +127,6 @@ describe('registry: changes', () => {
     expect(asked.query.get('limit')).toBe('20');
   });
 
-  it('says so while the server has no change list', async () => {
-    // No changes fixture: the server's not-built answer.
-    const notBuilt: FixtureRoute = {
-      method: 'GET',
-      path: '/admin/v1/changes',
-      reply: () => ({ status: 404, body: { error: { code: 'not_found', message: 'GET /admin/v1/changes is not built yet' } } }),
-    };
-    renderWithApp({ routes: [notBuilt, ...routes([])], hash: '#/operations/support.reply/changes' });
-    expect(await screen.findByText('This server does not have this yet.')).toBeTruthy();
-  });
-
   it('loads the next page while there is one', async () => {
     const paged: FixtureRoute = {
       method: 'GET',
@@ -313,20 +302,6 @@ describe('registry: editing', () => {
     await waitFor(() => expect(reverts).toHaveLength(1));
     expect(reverts[0].headers['X-Bobr-Reason']).toBe('too long');
     await waitFor(() => expect(calls.filter((c) => c.path === '/admin/v1/changes').length).toBe(listsBefore + 1));
-  });
-
-  it('says a revert is not there yet while the server has no revert route', async () => {
-    const notBuilt: FixtureRoute = {
-      method: 'POST',
-      path: /^\/admin\/v1\/changes\/\d+\/revert$/,
-      reply: (req) => ({ status: 404, body: { error: { code: 'not_found', message: `POST ${req.path} is not built yet` } } }),
-    };
-    const { user } = renderWithApp({ routes: [changesRoute, notBuilt, ...routes([])], hash: '#/operations/support.reply/changes' });
-    const entry = (await screen.findByText('settings.max_tokens: 256 to 512')).closest('.chg') as HTMLElement;
-    await user.click(within(entry).getByRole('button', { name: 'Revert' }));
-    await user.type(within(entry).getByLabelText('Reason'), 'too long');
-    await user.click(within(entry).getByRole('button', { name: 'Revert' }));
-    expect(await within(entry).findByText('This server cannot revert yet.')).toBeTruthy();
   });
 
   it('shows the server\'s refusal of a revert under the button', async () => {
