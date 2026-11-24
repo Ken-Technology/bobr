@@ -85,16 +85,8 @@ BOBR_KEY too.
 	fmt.Fprint(w, b.String())
 }
 
-// commandLine is a command's words and its positional argument: "vendor add <name>".
-func commandLine(c catalog.Command) string {
-	s := strings.Join(c.Path, " ")
-	for _, a := range c.Args {
-		if a.Positional {
-			s += " <" + a.Name + ">"
-		}
-	}
-	return s
-}
+// commandLine is a command's words and its positional arguments: "get <kind> <name>".
+func commandLine(c catalog.Command) string { return c.Usage() }
 
 // argValue is a flag of one catalog argument. A list flag appends each value.
 type argValue struct {
@@ -131,11 +123,11 @@ func runCommand(ctx context.Context, env Env, cmd catalog.Command, args []string
 	asJSON := jsonWanted(args)
 	fs := flag.NewFlagSet("bobr "+strings.Join(cmd.Path, " "), flag.ContinueOnError)
 	fs.SetOutput(io.Discard)
-	var positional *catalog.Arg
+	var positional []catalog.Arg // in the order declared
 	all := cmd.AllArgs()
-	for i, a := range all {
+	for _, a := range all {
 		if a.Positional {
-			positional = &all[i]
+			positional = append(positional, a)
 			continue
 		}
 		fs.Var(&argValue{kind: a.Kind}, a.Name, a.Help)
@@ -143,9 +135,14 @@ func runCommand(ctx context.Context, env Env, cmd catalog.Command, args []string
 	fs.Bool("json", false, jsonFlagHelp) // read with jsonWanted, which also sees a --json after an unexpected word
 	curlOut := fs.Bool("curl", false, curlFlagHelp)
 
+	// The positional args are the bare words right after the command's words, in order. A word that
+	// starts with "-" is a flag, except "-" itself.
 	v := catalog.Values{}
-	if positional != nil && len(args) > 0 && (!strings.HasPrefix(args[0], "-") || args[0] == "-") {
-		v[positional.Name] = args[0]
+	for _, p := range positional {
+		if len(args) == 0 || (strings.HasPrefix(args[0], "-") && args[0] != "-") {
+			break
+		}
+		v[p.Name] = args[0]
 		args = args[1:]
 	}
 	if err := fs.Parse(args); err != nil {

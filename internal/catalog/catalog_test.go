@@ -56,15 +56,28 @@ func TestAllIsSortedAndComplete(t *testing.T) {
 		}
 	}
 	for _, c := range All() {
-		positional := 0
+		// At most two positional args, declared before every other arg: the CLI reads them in that order.
+		positional, flags := 0, 0
 		for _, a := range c.AllArgs() {
-			if a.Positional {
+			switch {
+			case !a.Positional:
+				flags++
+			case flags > 0:
+				t.Errorf("%v: positional arg %s is declared after a flag", c.Path, a.Name)
+			default:
 				positional++
 			}
 		}
-		if positional > 1 || c.Summary == "" || c.Build == nil {
+		if positional > 2 || c.Summary == "" || c.Build == nil {
 			t.Errorf("%v: %d positional args, summary %q", c.Path, positional, c.Summary)
 		}
+	}
+}
+
+func TestUsage(t *testing.T) {
+	c := Command{Path: []string{"get"}, Args: []Arg{{Name: "kind", Positional: true}, {Name: "name", Positional: true}, {Name: "x"}}}
+	if got := c.Usage(); got != "get <kind> <name>" {
+		t.Errorf("Usage = %q, want get <kind> <name>", got)
 	}
 }
 

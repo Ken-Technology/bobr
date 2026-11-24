@@ -28,14 +28,14 @@ const (
 	ArgList   ArgKind = "list" // a repeatable string flag; the value is []string in the order given
 )
 
-// Arg is one argument of a command: a CLI flag (or the positional word) and an MCP tool input field.
+// Arg is one argument of a command: a CLI flag (or a positional word) and an MCP tool input field.
 type Arg struct {
 	Name       string // without dashes; the key in Values and in MCP tool input: "base-url"
 	Kind       ArgKind
 	Help       string
 	Required   bool
 	Default    string // parsed by Kind when the caller gives no value; "" means no default
-	Positional bool   // the first bare word after the command's words; at most one per command
+	Positional bool   // a bare word: up to two per command, first in Args; the CLI reads them in order from the bare words right after the command's words
 	Stdin      bool   // the CLI reads the value from standard input when it is "-"
 	File       bool   // the CLI passes the content of the file this names, or of standard input for "-"; the MCP server takes the content itself
 }
@@ -133,6 +133,17 @@ func ToolName(c Command) string {
 	return strings.Join(c.Path, "_")
 }
 
+// Usage is c's words and its positional arguments: "get <kind> <name>".
+func (c Command) Usage() string {
+	s := strings.Join(c.Path, " ")
+	for _, a := range c.Args {
+		if a.Positional {
+			s += " <" + a.Name + ">"
+		}
+	}
+	return s
+}
+
 // AllArgs is c.Args, plus reason and on-behalf-of (strings) and dry-run (bool) when c.Write.
 func (c Command) AllArgs() []Arg {
 	args := slices.Clone(c.Args)
@@ -158,7 +169,7 @@ func (c Command) Prepare(v Values) (Request, error) {
 	for _, a := range c.AllArgs() {
 		if a.Required && !v.Has(a.Name) {
 			if a.Positional {
-				return Request{}, fmt.Errorf("<%s> is required: bobr %s <%s>", a.Name, strings.Join(c.Path, " "), a.Name)
+				return Request{}, fmt.Errorf("<%s> is required: bobr %s", a.Name, c.Usage())
 			}
 			return Request{}, fmt.Errorf("--%s is required", a.Name)
 		}
