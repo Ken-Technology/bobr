@@ -8,6 +8,7 @@ import (
 	"context"
 	"log/slog"
 	"maps"
+	"slices"
 	"sync"
 	"time"
 
@@ -160,7 +161,8 @@ func (m *Memory) held(project string) *core.Snapshot {
 }
 
 // load reads the project's snapshot and holds it, unless the one held is newer.
-// It returns the snapshot held afterwards.
+// It returns the snapshot held afterwards. It logs one warning each time the
+// objects the snapshot skips (they do not decode) differ from the held one's.
 func (m *Memory) load(ctx context.Context, project string) (*core.Snapshot, error) {
 	snap, err := m.st.LoadSnapshot(ctx, project)
 	if err != nil {
@@ -168,8 +170,12 @@ func (m *Memory) load(ctx context.Context, project string) (*core.Snapshot, erro
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	if cur := m.snaps[project]; cur != nil && cur.LastChangeID > snap.LastChangeID {
+	cur := m.snaps[project]
+	if cur != nil && cur.LastChangeID > snap.LastChangeID {
 		return cur, nil
+	}
+	if (cur == nil && len(snap.Skipped) > 0) || (cur != nil && !slices.Equal(cur.Skipped, snap.Skipped)) {
+		m.log.Warn("registry: objects skipped because they do not decode", "project", project, "skipped", snap.Skipped)
 	}
 	m.snaps[project] = snap
 	// A new map each time: readers hold the lock only for one lookup.

@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 
 	"github.com/jackc/pgx/v5"
 
@@ -217,4 +218,58 @@ func (s *PG) GetSecret(ctx context.Context, project, name string) ([]byte, error
 		return nil, pgError(err, fmt.Sprintf("secret %s does not exist", name), "")
 	}
 	return b, nil
+}
+
+// ListSecrets returns the project's secrets by name: names and times, never the ciphertext.
+func (s *PG) ListSecrets(ctx context.Context, project string) ([]core.SecretInfo, error) {
+	rows, _ := s.pool.Query(ctx, `SELECT name, updated_at FROM secrets WHERE project = $1 ORDER BY name COLLATE "C"`, project)
+	secrets, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (core.SecretInfo, error) {
+		var si core.SecretInfo
+		err := row.Scan(&si.Name, &si.UpdatedAt)
+		si.UpdatedAt = si.UpdatedAt.UTC()
+		return si, err
+	})
+	if err != nil {
+		return nil, err
+	}
+	if secrets == nil {
+		secrets = []core.SecretInfo{}
+	}
+	return secrets, nil
+}
+
+// DeleteSecret deletes a secret and writes its change row. It refuses a secret that a live vendor's key_ref or the
+// settings' webhook_secret_ref names, read under the project's write lock, so no registry write can start using it
+// in between.
+func (s *PG) DeleteSecret(ctx context.Context, project, name string, a core.Audit) (*core.Change, error) {
+	if err := checkAudit(a); err != nil {
+		return nil, err
+	}
+	var ch *core.Change
+	err := s.writeTx(ctx, []string{project}, func(tx pgx.Tx) error {
+		// Read as JSON, not decoded: an object this binary cannot decode still counts.
+		rows, _ := tx.Query(ctx, `SELECT kind || ' ' || name || CASE WHEN kind = 'vendor' THEN ' (key_ref)' ELSE ' (webhook_secret_ref)' END
+			FROM registry_objects WHERE project = $1 AND NOT deleted AND
+				((kind = 'vendor' AND spec->>'key_ref' = $2) OR (kind = 'settings' AND spec->>'webhook_secret_ref' = $2))
+			ORDER BY kind = 'settings', name COLLATE "C"`, project, name)
+		users, err := pgx.CollectRows(rows, pgx.RowTo[string])
+		if err != nil {
+			return err
+		}
+		tag, err := tx.Exec(ctx, `DELETE FROM secrets WHERE project = $1 AND name = $2`, project, name)
+		switch {
+		case err != nil:
+			return err
+		case tag.RowsAffected() == 0:
+			return core.Errorf(core.ErrNotFound, "secret %s does not exist", name)
+		case len(users) > 0:
+			return core.Errorf(core.ErrConflict, "secret %s is still used by %s", name, strings.Join(users, ", "))
+		}
+		ch, err = auditedChange(ctx, tx, project, core.KindSecret, name, secretJSON(name), nil, a)
+		return err
+	})
+	if err != nil {
+		return nil, err
+	}
+	return ch, nil
 }

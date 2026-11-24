@@ -35,6 +35,12 @@ type Snapshot struct {
 	Skipped []string
 }
 
+// SecretInfo is what bobr shows of a secret: its name and when it was last set, never its value.
+type SecretInfo struct {
+	Name      string    `json:"name"`
+	UpdatedAt time.Time `json:"updated_at"`
+}
+
 // PutObject is one write to the registry: a create, an update or a delete.
 type PutObject struct {
 	Project         string
@@ -102,7 +108,7 @@ type Store interface {
 	LastChangeID(ctx context.Context, project string) (int64, error)
 	LoadSnapshot(ctx context.Context, project string) (*Snapshot, error)
 
-	// CreateKey, RevokeKey and PutSecret write their change row in the same
+	// CreateKey, RevokeKey, PutSecret and DeleteSecret write their change row in the same
 	// transaction, with kind key or secret, and return it. Its Before and
 	// After never hold a key or a secret value.
 
@@ -120,6 +126,12 @@ type Store interface {
 	// PutSecret creates or replaces a secret.
 	PutSecret(ctx context.Context, project, name string, ciphertext []byte, a Audit) (*Change, error)
 	GetSecret(ctx context.Context, project, name string) ([]byte, error)
+	// ListSecrets returns the project's secrets by name, never their values.
+	ListSecrets(ctx context.Context, project string) ([]SecretInfo, error)
+	// DeleteSecret deletes a secret and writes its change row. A secret that
+	// does not exist is ErrNotFound. One a live vendor's key_ref or the
+	// settings' webhook_secret_ref names is ErrConflict, naming those users.
+	DeleteSecret(ctx context.Context, project, name string, a Audit) (*Change, error)
 
 	// InsertCalls stores ledger rows and returns how many it stored. A row
 	// whose (project, external_id) already exists is skipped, not an error; an

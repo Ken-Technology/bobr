@@ -118,6 +118,14 @@ func (s *Store) PutSecret(ctx context.Context, project, name string, ciphertext 
 	return ch, err
 }
 
+func (s *Store) DeleteSecret(ctx context.Context, project, name string, a core.Audit) (*core.Change, error) {
+	ch, err := s.Store.DeleteSecret(ctx, project, name, a)
+	if err == nil && ch != nil && ch.ID > 0 {
+		s.send(ctx, ch.Project, []core.Change{*ch})
+	}
+	return ch, err
+}
+
 // Wait blocks until every delivery started so far has finished.
 func (s *Store) Wait() { s.wg.Wait() }
 

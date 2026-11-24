@@ -13,7 +13,8 @@ import (
 	"github.com/Ken-Technology/bobr/internal/secretbox"
 )
 
-// putSecret stores a vendor key, sealed. It is never readable back through the API.
+// putSecret stores a secret, sealed: a vendor key or the change webhook's signing secret. It is never readable back
+// through the API.
 func (a *API) putSecret(w http.ResponseWriter, r *http.Request) {
 	name := r.PathValue("name")
 	if !core.ValidName(name) {
@@ -91,6 +92,85 @@ func (a *API) secretDryRun(r *http.Request, project, name string, audit core.Aud
 		ch.Before = nameOnly
 	case !errors.Is(err, core.ErrNotFound):
 		return nil, err
+	}
+	return ch, nil
+}
+
+// listSecrets answers the project's secrets: names and times, never a value.
+func (a *API) listSecrets(w http.ResponseWriter, r *http.Request) {
+	secrets, err := a.p.Store.ListSecrets(r.Context(), principal(r).Project)
+	if err != nil {
+		a.writeStoreError(w, FormatAdmin, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, struct {
+		Secrets []core.SecretInfo `json:"secrets"`
+	}{secrets})
+}
+
+// deleteSecret deletes a secret that nothing uses, and answers its change.
+func (a *API) deleteSecret(w http.ResponseWriter, r *http.Request) {
+	name := r.PathValue("name")
+	reason, onBehalfOf, dryRun, err := audited(r)
+	if err != nil {
+		writeError(w, FormatAdmin, http.StatusBadRequest, "invalid", err.Error())
+		return
+	}
+	p := principal(r)
+	audit := core.Audit{Reason: reason, Actor: p.Name, ActorKind: p.Kind, OnBehalfOf: onBehalfOf}
+	var ch *core.Change
+	if dryRun {
+		ch, err = a.secretDeleteDryRun(r, p.Project, name, audit)
+	} else {
+		ch, err = a.p.Store.DeleteSecret(r.Context(), p.Project, name, audit)
+	}
+	if err != nil {
+		a.writeStoreError(w, FormatAdmin, err)
+		return
+	}
+	if !dryRun {
+		a.p.Log.Info("secret deleted", "project", p.Project, "secret", name)
+		a.refresh(r, p.Project)
+	}
+	writeJSON(w, http.StatusOK, struct {
+		Change *core.Change `json:"change"`
+	}{ch})
+}
+
+// secretDeleteDryRun is the change DeleteSecret would write, with ID 0, and refuses what it would refuse: a secret
+// that does not exist (ErrNotFound) or one a vendor or the settings name (ErrConflict). It writes nothing.
+func (a *API) secretDeleteDryRun(r *http.Request, project, name string, audit core.Audit) (*core.Change, error) {
+	ch, err := a.secretDryRun(r, project, name, audit)
+	if err != nil {
+		return nil, err
+	}
+	if ch.Before == nil {
+		return nil, core.Errorf(core.ErrNotFound, "secret %s does not exist", name)
+	}
+	ch.After = nil
+	var users []string
+	vendors, err := a.p.Store.ListObjects(r.Context(), project, core.KindVendor)
+	if err != nil {
+		return nil, err
+	}
+	for _, o := range vendors {
+		var v core.VendorSpec
+		if json.Unmarshal(o.Spec, &v) == nil && v.KeyRef == name {
+			users = append(users, "vendor "+o.Name+" (key_ref)")
+		}
+	}
+	switch settings, err := a.p.Store.GetObject(r.Context(), project, core.KindSettings, "project"); {
+	case errors.Is(err, core.ErrNotFound):
+	case err != nil:
+		return nil, err
+	default:
+		var v core.SettingsSpec
+		if json.Unmarshal(settings.Spec, &v) == nil && v.WebhookSecretRef == name {
+			users = append(users, "settings project (webhook_secret_ref)")
+		}
+	}
+	if len(users) > 0 {
+		return nil, core.Errorf(core.ErrConflict, "secret %s is still used by %s", name, strings.Join(users, ", "))
 	}
 	return ch, nil
 }
