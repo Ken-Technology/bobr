@@ -1,0 +1,110 @@
+// Copyright 2026 The bobr Authors
+// SPDX-License-Identifier: Apache-2.0
+
+// A route as a ladder of tiers: what is configured, not which circuits are open.
+import { Fragment } from 'react';
+import type { ModelSpec, RouteVendor } from '../../api/types';
+import { count, duration, percent } from '../../lib/format';
+import { Icon, Pill } from '../../ui/kit';
+import { effectiveRoute, type Source } from './registry';
+
+type Capabilities = NonNullable<RouteVendor['capabilities']>;
+type Limits = NonNullable<RouteVendor['limits']>;
+
+const FROM: Record<Source, string> = { variant: 'the variant', operation: 'the operation', group: 'group', project: 'project' };
+
+// limitsText is "10 at once, 600 per minute, 90,000 tokens per minute, 30 s per attempt".
+export function limitsText(limits: Limits | undefined, timeoutMs: number | undefined): string {
+  const parts: string[] = [];
+  if (limits?.concurrency) parts.push(`${count(limits.concurrency)} at once`);
+  if (limits?.rpm) parts.push(`${count(limits.rpm)} per minute`);
+  if (limits?.tpm) parts.push(`${count(limits.tpm)} tokens per minute`);
+  if (!parts.length) parts.push('No limits');
+  if (timeoutMs) parts.push(`${duration(timeoutMs)} per attempt`);
+  return parts.join(', ');
+}
+
+const sentence = (words: string[]) => (words.length ? words.join(', ').replace(/^./, (c) => c.toUpperCase()) + '.' : '');
+
+// capabilitiesText is "Thinking: low, high. Tools, streaming."
+export function capabilitiesText(c: Capabilities): string {
+  const levels = c.thinking_levels ?? [];
+  const parts = [levels.length ? `Thinking: ${levels.join(', ')}.` : 'No thinking control.'];
+  const features: string[] = [];
+  if (c.tools) features.push('tools');
+  if (c.json_schema) features.push('JSON schema');
+  if (c.streaming) features.push('streaming');
+  if (c.prompt_cache) features.push('prompt cache');
+  if (features.length) parts.push(sentence(features));
+  if (c.max_output_tokens) parts.push(`Up to ${count(c.max_output_tokens)} output tokens.`);
+  return parts.join(' ');
+}
+
+const weight = (v: RouteVendor) => v.weight || 1;
+
+// RouteTiers draws a model's route, or with vendors the order an operation sets (from names the
+// level it came from). name is the model's name, for the messages.
+export function RouteTiers({ model, name, vendors, from }: { model?: ModelSpec; name?: string; vendors?: string[]; from?: Source }) {
+  if (!model) {
+    return (
+      <p className="rg-note">
+        {name ? <>No model named <span className="mono">{name}</span> is in the registry.</> : 'No model is set for this operation.'}
+      </p>
+    );
+  }
+  const { tiers, missing } = effectiveRoute(model, vendors);
+  return (
+    <div className="rg-route">
+      {vendors?.length ? <p className="rg-order">Vendor order from {FROM[from ?? 'operation']}: {vendors.join(', ')}</p> : null}
+      {missing ? (
+        <p className="rg-note rg-warn">Vendor {missing} is not in the route of model {name}.</p>
+      ) : tiers.length === 0 ? (
+        <p className="rg-note">This model has no route.</p>
+      ) : (
+        tiers.map((t, i) => {
+          const vs = t.vendors ?? [];
+          const total = vs.reduce((n, v) => n + weight(v), 0);
+          return (
+            <Fragment key={i}>
+              {i > 0 && (
+                <div className="hop">
+                  <Icon name="fallback" size={14} />
+                  <span>If every vendor in tier {i} fails, tier {i + 1}</span>
+                </div>
+              )}
+              <div className="tier">
+                <div className="tl">
+                  <b>Tier {i + 1}</b>
+                  <small>{i === 0 ? 'First choice' : `If tier ${i} fails`}</small>
+                </div>
+                <div>
+                  <div className="rbar">
+                    {vs.map((v, j) => (
+                      <div key={j} className={i === 0 ? 'rseg live' : 'rseg fb'} style={{ flex: weight(v) }}>
+                        <span>{v.vendor}</span>
+                        <span className="w">{percent(weight(v) / total)}</span>
+                      </div>
+                    ))}
+                  </div>
+                  <div className="vrows">
+                    {vs.map((v, j) => (
+                      <div key={j} className="vrow">
+                        <span className="n">{v.vendor}</span>
+                        <span className="vm">
+                          <span className="mono">{v.vendor_model}</span>
+                          {v.capabilities && <Pill tone="neutral" title={capabilitiesText(v.capabilities)}>Own capabilities</Pill>}
+                        </span>
+                        <span className="lim">{limitsText(v.limits, v.timeout_ms)}</span>
+                        <span className="w">{percent(weight(v) / total)}</span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              </div>
+            </Fragment>
+          );
+        })
+      )}
+    </div>
+  );
+}
