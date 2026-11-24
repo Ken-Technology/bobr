@@ -10,6 +10,7 @@ import (
 	"errors"
 	"net/http"
 	"strconv"
+	"strings"
 
 	"github.com/Ken-Technology/bobr/internal/core"
 )
@@ -89,11 +90,7 @@ func (a *API) imageGenerations(w http.ResponseWriter, r *http.Request) {
 		a.writeCallError(w, FormatOpenAI, res)
 		return
 	}
-	answer := imageResponse{Created: createdAt(), Data: out.Images}
-	if u := out.Usage; u.InputTokens > 0 || u.OutputTokens > 0 {
-		answer.Usage = &imageUsage{InputTokens: u.InputTokens, OutputTokens: u.OutputTokens, TotalTokens: u.InputTokens + u.OutputTokens}
-	}
-	writeJSON(w, http.StatusOK, answer)
+	writeJSON(w, http.StatusOK, imageResponse{Created: createdAt(), Data: out.Images, Usage: imageTokens(out.Usage)})
 }
 
 // imageResponse is the 200 body of POST /v1/images/generations, in OpenAI's shape (ImageCallResponse in
@@ -110,6 +107,31 @@ type imageUsage struct {
 	TotalTokens  int64 `json:"total_tokens"`
 }
 
+// imageTokens is the usage object of an image answer, counted as the vendor counts: input_tokens includes the cache
+// reads and writes bobr keeps apart, and output_tokens the reasoning tokens, as the chat answer's usage does. nil
+// when the vendor reported no tokens.
+func imageTokens(u core.Usage) *imageUsage {
+	in := u.InputTokens + u.CacheReadTokens + u.CacheWriteTokens + u.CacheWriteLongTokens
+	out := u.OutputTokens + u.ReasoningTokens
+	if in <= 0 && out <= 0 {
+		return nil
+	}
+	return &imageUsage{InputTokens: in, OutputTokens: out, TotalTokens: in + out}
+}
+
+// imageMIME is the media type of the images a request asks for: image/png when it names no output_format, and
+// image/png, image/jpeg or image/webp when it names one of those, in any case. Any other value is caller text,
+// so it gives "" (unknown).
+func imageMIME(format string) string {
+	switch strings.ToLower(format) {
+	case "", "png":
+		return "image/png"
+	case "jpeg", "webp":
+		return "image/" + strings.ToLower(format)
+	}
+	return ""
+}
+
 // imageCapture is the capture of an image call: the request with its prompt, and the answer with a descriptor
 // for each image. A base64 image is described from its decoded bytes; a URL by its host only.
 func imageCapture(model string, req *core.ImageRequest, out *core.ImageResponse, created int64) (request, response []byte) {
@@ -117,10 +139,7 @@ func imageCapture(model string, req *core.ImageRequest, out *core.ImageResponse,
 		Model string `json:"model,omitempty"`
 		*core.ImageRequest
 	}{model, req})
-	mime := "image/png"
-	if req.OutputFormat != "" {
-		mime = "image/" + req.OutputFormat
-	}
+	mime := imageMIME(req.OutputFormat)
 	var revised []string
 	var media []core.CapturedMedia
 	var usage core.Usage
@@ -132,8 +151,11 @@ func imageCapture(model string, req *core.ImageRequest, out *core.ImageResponse,
 				revised = append(revised, im.RevisedPrompt)
 			}
 			if im.B64JSON != "" {
-				data, _ := base64.StdEncoding.DecodeString(im.B64JSON)
-				media = append(media, core.DescribeMedia("output", core.MediaInput{Data: data, MIME: mime}))
+				m := core.MediaInput{MIME: mime}
+				if data, err := base64.StdEncoding.DecodeString(im.B64JSON); err == nil {
+					m.Data = data // broken base64 gets no size or hash: they would be of a partial decode
+				}
+				media = append(media, core.DescribeMedia("output", m))
 			} else {
 				media = append(media, core.DescribeMedia("output", core.MediaInput{URL: im.URL}))
 			}

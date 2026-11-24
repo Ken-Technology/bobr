@@ -161,7 +161,7 @@ func TestOCRRoute(t *testing.T) {
 		got := stub.requests()
 		want := core.OCRRequest{Document: core.OCRDocument{Type: "document_url", DocumentURL: docURL, Name: "report.pdf"},
 			Pages: []int{0, 2}, IncludeImageBase64: true}
-		if len(got) != 1 || !jsonEqual(got[0], want) {
+		if len(got) != 1 || !ocrSameJSON(got[0], want) {
 			t.Fatalf("the stub got %+v, want %+v", got, want)
 		}
 		var out struct {
@@ -221,7 +221,8 @@ func TestOCRRoute(t *testing.T) {
 		stub.set(func(core.Target) (*core.OCRResponse, error) {
 			pages := ocrPages(1)
 			pages[0].Images = json.RawMessage(`[{"id":"img-0","image_base64":"data:image/jpeg;base64,` + base64.StdEncoding.EncodeToString(pageImage) +
-				`"},{"id":"img-1","image_base64":"` + base64.StdEncoding.EncodeToString(png) + `"},{"id":"img-2","image_base64":null}]`)
+				`"},{"id":"img-1","image_base64":"` + base64.StdEncoding.EncodeToString(png) + `"},{"id":"img-2","image_base64":null},` +
+				`{"id":"img-3","image_base64":"` + base64.StdEncoding.EncodeToString([]byte("abcdef")) + `!"}]`)
 			return &core.OCRResponse{Pages: pages}, nil
 		})
 		for _, c := range []struct {
@@ -256,6 +257,7 @@ func TestOCRRoute(t *testing.T) {
 			wantOut := []core.CapturedMedia{
 				{Role: "output", MIME: "image/jpeg", Size: int64(len(pageImage)), SHA256: sha256Hex(pageImage)},
 				{Role: "output", Size: int64(len(png)), SHA256: sha256Hex(png)},
+				{Role: "output"}, // broken base64: no size or hash of a partial decode
 			}
 			if m := mediaList(t, answer); !slices.Equal(m, wantOut) {
 				t.Errorf("%s: answer media %+v, want %+v", c.name, m, wantOut)
@@ -265,6 +267,19 @@ func TestOCRRoute(t *testing.T) {
 					t.Errorf("%s: the capture holds media bytes: %s", c.name, captured)
 				}
 			}
+		}
+	})
+
+	t.Run("a key bound to a tenant", func(t *testing.T) {
+		stub.set(func(core.Target) (*core.OCRResponse, error) { return &core.OCRResponse{Pages: ocrPages(1)}, nil })
+		acme := tbNewKey(t, srv, acmeKeyBody)
+		resp, body := srv.Do(t, "POST", "/v1/ocr", `{"document":{"type":"document_url","document_url":"https://example.com/a.pdf"}}`,
+			rolesAs(acme, core.HeaderOperation, "doc.read")...)
+		if resp.StatusCode != http.StatusOK {
+			t.Fatalf("ocr as a bound key: %d %s", resp.StatusCode, body)
+		}
+		if row := oneRow(t, srv, resp); row.Tenant != "acme" {
+			t.Errorf("row %+v", row)
 		}
 	})
 
@@ -359,8 +374,8 @@ func TestOCRRoute(t *testing.T) {
 	})
 }
 
-// jsonEqual reports whether a and b marshal to the same JSON.
-func jsonEqual(a, b any) bool {
+// ocrSameJSON reports whether a and b marshal to the same JSON.
+func ocrSameJSON(a, b any) bool {
 	x, _ := json.Marshal(a)
 	y, _ := json.Marshal(b)
 	return string(x) == string(y)

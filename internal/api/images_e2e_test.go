@@ -170,16 +170,48 @@ func TestImageRoute(t *testing.T) {
 	t.Run("token usage", func(t *testing.T) {
 		stub.set(func(core.Target) (*core.ImageResponse, error) {
 			return &core.ImageResponse{Images: []core.ImageData{{B64JSON: "aGk="}},
-				Usage: core.Usage{InputTokens: 12, OutputTokens: 4160, ImageOutputTokens: 4160, Units: 1, UnitKind: core.UnitImage}}, nil
+				Usage: core.Usage{InputTokens: 12, CacheReadTokens: 8, OutputTokens: 4160, ImageOutputTokens: 4160, Units: 1, UnitKind: core.UnitImage}}, nil
 		})
 		resp, body := call(`{"prompt":"a cube","output_format":"jpeg"}`)
-		if v := decode(t, body); resp.StatusCode != http.StatusOK || at(v, "usage", "input_tokens") != float64(12) ||
-			at(v, "usage", "output_tokens") != float64(4160) || at(v, "usage", "total_tokens") != float64(4172) {
+		// input_tokens counts the cache reads bobr keeps apart, as the vendor counted them.
+		if v := decode(t, body); resp.StatusCode != http.StatusOK || at(v, "usage", "input_tokens") != float64(20) ||
+			at(v, "usage", "output_tokens") != float64(4160) || at(v, "usage", "total_tokens") != float64(4180) {
 			t.Fatalf("answer %d %s", resp.StatusCode, body)
 		}
 		_, answer := mediaCapture(t, srv, oneRow(t, srv, resp).ID)
 		if m := mediaList(t, answer); len(m) != 1 || m[0].MIME != "image/jpeg" || m[0].Size != 2 {
 			t.Errorf("answer media %+v", m)
+		}
+	})
+
+	t.Run("broken base64 and an unknown output format", func(t *testing.T) {
+		abcdef := base64.StdEncoding.EncodeToString([]byte("abcdef"))
+		stub.set(func(core.Target) (*core.ImageResponse, error) {
+			return &core.ImageResponse{Images: []core.ImageData{{B64JSON: abcdef + "!"}, {B64JSON: "aGk="}},
+				Usage: core.Usage{Units: 2, UnitKind: core.UnitImage}}, nil
+		})
+		resp, body := call(`{"prompt":"a cube","output_format":"pn\u0001g"}`)
+		if resp.StatusCode != http.StatusOK {
+			t.Fatalf("image: %d %s", resp.StatusCode, body)
+		}
+		// The broken image gets no size or hash (a partial decode would give "abcdef"'s), and an output format other
+		// than png, jpeg or webp gives no MIME type.
+		_, answer := mediaCapture(t, srv, oneRow(t, srv, resp).ID)
+		want := []core.CapturedMedia{{Role: "output"}, {Role: "output", Size: 2, SHA256: sha256Hex([]byte("hi"))}}
+		if m := mediaList(t, answer); !slices.Equal(m, want) {
+			t.Errorf("answer media %+v, want %+v", m, want)
+		}
+	})
+
+	t.Run("a key bound to a tenant", func(t *testing.T) {
+		stub.set(urlImage)
+		acme := tbNewKey(t, srv, acmeKeyBody)
+		resp, body := srv.Do(t, "POST", "/v1/images/generations", `{"prompt":"a cube"}`, rolesAs(acme, core.HeaderOperation, "art.make")...)
+		if resp.StatusCode != http.StatusOK {
+			t.Fatalf("image as a bound key: %d %s", resp.StatusCode, body)
+		}
+		if row := oneRow(t, srv, resp); row.Tenant != "acme" {
+			t.Errorf("row %+v", row)
 		}
 	})
 

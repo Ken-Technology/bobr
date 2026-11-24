@@ -171,7 +171,7 @@ func ocrCapture(model string, req *core.OCRRequest, out *core.OCRResponse, answe
 }
 
 // ocrPageMedia is a descriptor for each image object of a page that holds an image_base64 string: a data URI
-// is described as one, anything else as standard base64 bytes.
+// is described as one, anything else as standard base64 bytes (with no size or hash when it does not decode).
 func ocrPageMedia(images json.RawMessage) []core.CapturedMedia {
 	var objs []map[string]json.RawMessage
 	if json.Unmarshal(images, &objs) != nil {
@@ -187,8 +187,11 @@ func ocrPageMedia(images json.RawMessage) []core.CapturedMedia {
 			media = append(media, core.DescribeMedia("output", core.MediaInput{URL: s}))
 			continue
 		}
-		data, _ := base64.StdEncoding.DecodeString(s)
-		media = append(media, core.DescribeMedia("output", core.MediaInput{Data: data}))
+		var m core.MediaInput
+		if data, err := base64.StdEncoding.DecodeString(s); err == nil {
+			m.Data = data // broken base64 gets no size or hash: they would be of a partial decode
+		}
+		media = append(media, core.DescribeMedia("output", m))
 	}
 	return media
 }

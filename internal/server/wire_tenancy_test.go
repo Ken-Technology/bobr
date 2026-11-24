@@ -14,8 +14,8 @@ import (
 )
 
 // TestWireTenancy: the built parts carry the tenancy resolver wrapper, the tenant key box and the verifier stub.
-// No resolver wrapper sits outside the tenancy one on main, so the outermost resolver is it; a workstream that
-// adds an outer wrapper unwraps it here.
+// The adapters wrapper (media timeout defaults) sits outside the tenancy one, so the test unwraps it first; a
+// workstream that adds another outer wrapper unwraps it here.
 func TestWireTenancy(t *testing.T) {
 	st := testdb.Store(t)
 	p, err := Wire(config.Config{MasterKey: make([]byte, 32)}, st, slog.New(slog.DiscardHandler), "test")

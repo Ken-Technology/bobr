@@ -420,9 +420,9 @@ func TestRerankVendorErrorEndToEnd(t *testing.T) {
 	}
 }
 
-// TestEmbeddingOnAnthropicVendorEndToEnd: an embedding model routed to an Anthropic vendor fails with an error
-// row and sends nothing: server_error "bobr: no anthropic adapter is built" while that adapter is not built,
-// bad_request "bobr: vendor fake-b cannot serve embedding" once it is.
+// TestEmbeddingOnAnthropicVendorEndToEnd: an embedding model routed to a vendor on anthropic-any (the anthropic
+// adapter, registered for embedding too so the write check lets the model in) fails with an error row and sends
+// nothing: bad_request "bobr: vendor fake-b cannot serve embedding".
 func TestEmbeddingOnAnthropicVendorEndToEnd(t *testing.T) {
 	srv := servertest.Start(t, func(p *api.Parts) { p.Adapters["anthropic-any"] = p.Adapters["anthropic"] })
 	srv.RegisterSlice(t, fakevendor.Start(t), nil)
