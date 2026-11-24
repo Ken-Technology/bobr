@@ -188,6 +188,7 @@ type Store interface {
 	// each add their line merge cleanly.
 
 	// cache: the response cache's store interface.
+	CacheStore
 
 	// budgets: the budgets' store interface.
 

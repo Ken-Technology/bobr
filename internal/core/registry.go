@@ -37,6 +37,7 @@ const (
 	// AllKinds, so export and apply skip them, and DecodeSpec does not know them.
 	KindKey    Kind = "key"
 	KindSecret Kind = "secret"
+	KindCache  Kind = "cache" // a response cache purge: a change row only, like key and secret
 )
 
 // AllKinds lists every kind of registry object, one per line, in the order export writes them. A kind goes after the
@@ -73,6 +74,7 @@ var ChangeOnlyKinds = []Kind{
 	KindSecret,
 
 	// cache: cache
+	KindCache,
 
 	// budgets: capacity, hold, bills
 
@@ -269,6 +271,10 @@ type RouteVendor struct {
 	// TimeoutMS bounds one attempt at this vendor; 0 means only the call's
 	// deadline. For a stream it runs up to the first chunk.
 	TimeoutMS int `json:"timeout_ms,omitempty"`
+	// PromptCacheRules is how this vendor's own prompt cache behaves; nil means DefaultPromptCacheRules
+	// of the vendor's adapter. It is apart from Capabilities.PromptCache, which only says whether the
+	// model caches at all.
+	PromptCacheRules *PromptCacheRules `json:"prompt_cache_rules,omitempty"`
 }
 
 // LaneOf is the entry's lane: LaneSync when Lane is "".
@@ -296,8 +302,15 @@ type ModelSpec struct {
 
 // CachePolicy controls bobr's own response cache.
 type CachePolicy struct {
-	Response   bool `json:"response,omitempty"` // bobr's own response cache
-	TTLSeconds int  `json:"ttl_seconds,omitempty"`
+	Response     bool     `json:"response,omitempty"` // bobr's own response cache
+	TTLSeconds   int      `json:"ttl_seconds,omitempty"`
+	Scope        string   `json:"scope,omitempty"`         // tenant or project (shared by every tenant of the project); "" means tenant
+	Sampling     bool     `json:"sampling,omitempty"`      // identical sampled calls may share one answer
+	Buckets      int      `json:"buckets,omitempty"`       // 0, or 2 to 20 answers kept per key
+	IgnoreFields []string `json:"ignore_fields,omitempty"` // request extra fields left out of the key: at most 32 top-level names
+	Plan         string   `json:"plan,omitempty"`          // auto or off: whether bobr applies prompt-cache plans to this operation; "" means auto
+	HoldMS       int      `json:"hold_ms,omitempty"`       // warm first: the longest wait, 0 to 60,000
+	Predict      *bool    `json:"predict,omitempty"`       // record fingerprints; nil means true, a pointer so false can be written
 }
 
 // PromptRef names a stored prompt and, optionally, one of its labels.
@@ -375,6 +388,14 @@ type SettingsSpec struct {
 	// role is read, change or admin. Someone no entry matches cannot sign in
 	// to this project.
 	Members map[string]Role4Key `json:"members,omitempty"`
+
+	// The cache workstream's project limits; 0 means each one's default (CacheLimits).
+	CacheMaxBytes        int64    `json:"cache_max_bytes,omitempty"`        // response cache bytes per project; 0 means 1 GiB
+	CacheMaxTTLSeconds   int      `json:"cache_max_ttl_seconds,omitempty"`  // the longest entry lifetime; 0 means 30 days
+	CacheHotShare        float64  `json:"cache_hot_share,omitempty"`        // the read share from which an operation is hot; 0 means 0.80
+	CacheWarmShare       float64  `json:"cache_warm_share,omitempty"`       // the read share from which an operation is warm; 0 means 0.50
+	CacheFingerprintDays int      `json:"cache_fingerprint_days,omitempty"` // how long fingerprints are kept, 0 to 90; 0 means 14
+	CacheNotify          []string `json:"cache_notify,omitempty"`           // the channels cache alerts go to, at most 8
 }
 
 // DefaultActions is what the route engine does for a failure kind a RouteVendor does not override.
@@ -591,6 +612,9 @@ func (rv *RouteVendor) validate(p *problems, field string) {
 	if rv.TimeoutMS < 0 {
 		p.add(field+".timeout_ms", "must be >= 0")
 	}
+	if rv.PromptCacheRules != nil {
+		rv.PromptCacheRules.validate(p, field+".prompt_cache_rules")
+	}
 	switch rv.Lane {
 	case "", LaneSync, LaneFlex, LaneBatch:
 	default:
@@ -705,6 +729,7 @@ func (s *SettingsSpec) validate(p *problems) {
 			p.add("members."+m, "role must be read, change or admin, got %q", role)
 		}
 	}
+	s.validateCache(p)
 }
 
 // ValidateSettings checks s the way an operation's settings are checked, each field under
@@ -743,6 +768,9 @@ func (s *Settings) validate(p *problems, field string) {
 	}
 	if s.Cache != nil && s.Cache.TTLSeconds < 0 {
 		p.add(field+".cache.ttl_seconds", "must be >= 0")
+	}
+	if s.Cache != nil {
+		s.Cache.validate(p, field+".cache")
 	}
 }
 
