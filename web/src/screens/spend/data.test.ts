@@ -1,0 +1,126 @@
+// Copyright 2026 The bobr Authors
+// SPDX-License-Identifier: Apache-2.0
+
+import { describe, expect, it, vi } from 'vitest';
+import { callsLink, dailyCost, isoMidnight, monthOf, nextMonth, niceMax, previousMonth, type Row, totalsByKey } from './data';
+
+const now = new Date('2026-11-23T12:00:00Z');
+
+function row(key: string, day: string, cost_usd: number, extra: Partial<Row> = {}): Row {
+  return { key, day, calls: 10, cost_usd, input_tokens: 0, cache_read_tokens: 0, cache_write_tokens: 0,
+    cache_write_long_tokens: 0, reasoning_tokens: 0, output_tokens: 0, errors: 0, ...extra };
+}
+
+describe('months', () => {
+  it('counts the days of a UTC month', () => {
+    const feb = monthOf('2026-02', now);
+    expect(feb.days).toBe(28);
+    expect(feb.key).toBe('2026-02');
+    expect(feb.name).toBe('February');
+    expect(feb.long).toBe('February 2026');
+    expect(monthOf('2028-02', new Date('2029-05-01T00:00:00Z')).days).toBe(29);
+  });
+
+  it("gives now's month for a bad, missing or future key", () => {
+    for (const key of ['nope', null, '2026-13', '2026-1', '2026-12', '2027-01']) {
+      expect(monthOf(key, now).key).toBe('2026-11');
+    }
+    const nov = monthOf('2026-11', now);
+    expect(isoMidnight(nov.start)).toBe('2026-11-01T00:00:00Z');
+    expect(isoMidnight(nov.end)).toBe('2026-12-01T00:00:00Z');
+    expect(nov.days).toBe(30);
+  });
+
+  it('steps across years', () => {
+    const jan = monthOf('2026-01', now);
+    expect(previousMonth(jan).key).toBe('2025-12');
+    expect(previousMonth(jan).long).toBe('December 2025');
+    expect(nextMonth(previousMonth(jan)).key).toBe('2026-01');
+    expect(nextMonth(monthOf('2025-12', now)).key).toBe('2026-01');
+  });
+
+  it('writes a midnight without milliseconds', () => {
+    expect(isoMidnight(new Date('2026-11-23T17:45:12.345Z'))).toBe('2026-11-23T00:00:00Z');
+  });
+});
+
+describe('sums', () => {
+  const nov = monthOf('2026-11', now);
+
+  it('puts each row on its day and adds the rows of one day', () => {
+    const days = dailyCost([row('a', '2026-11-23', 5), row('b', '2026-11-23', 2), row('a', '2026-11-01', 1)], nov);
+    expect(days).toHaveLength(30);
+    expect(days[22]).toBe(7);
+    expect(days[0]).toBe(1);
+    expect(days[1]).toBe(0);
+  });
+
+  it("follows one key and leaves out the others row and other months' rows", () => {
+    const rows = [row('a', '2026-11-02', 5), row('', '2026-11-02', 9, { others: true }), row('a', '2026-10-02', 4)];
+    expect(dailyCost(rows, nov, 'a')[1]).toBe(5);
+    expect(dailyCost(rows, nov, '')[1]).toBe(0);
+    expect(dailyCost(rows, nov)[1]).toBe(14);
+  });
+
+  it('totals each key, costliest first, the others row last', () => {
+    const rows = [
+      row('', '2026-11-01', 500, { others: true, unpriced_calls: 4 }),
+      row('small', '2026-11-01', 10, { errors: 2, wasted_cost_usd: 1.5 }),
+      row('big', '2026-11-02', 50),
+      row('small', '2026-11-30', 100),
+    ];
+    const all = totalsByKey(rows);
+    expect(all.map((t) => t.key)).toEqual(['small', 'big', '']);
+    expect(all[0]).toEqual({ key: 'small', calls: 20, cost: 110, errors: 2, wasted: 1.5, unpriced: 0, others: false });
+    expect(all[2].others).toBe(true);
+    expect(all[2].unpriced).toBe(4);
+
+    const through = totalsByKey(rows, 23);
+    expect(through.map((t) => [t.key, t.cost])).toEqual([['big', 50], ['small', 10], ['', 500]]);
+  });
+
+  it('links to the calls of a month', () => {
+    expect(callsLink(nov.start, nov.end, { model: 'small-1' })).toBe('#/calls?model=small-1&since=2026-11-01&until=2026-12-01');
+    expect(callsLink(nov.start, nov.end, {})).toBe('#/calls?since=2026-11-01&until=2026-12-01');
+  });
+});
+
+describe('demo fixtures', () => {
+  it('answer the same total by every dimension, up to now', async () => {
+    const { fixtures } = await import('./fixtures');
+    const ask = async (by: string, extra: Record<string, string> = {}) => {
+      const query = new URLSearchParams({ by, interval: 'day', since: '2026-11-01T00:00:00Z', until: '2026-12-01T00:00:00Z', ...extra });
+      const out = await fixtures[0].reply({ method: 'GET', path: '/admin/v1/spend', query, headers: {} }, null);
+      return (out.body as { rows: Row[] }).rows;
+    };
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(now);
+    try {
+      const totals = await Promise.all(['group', 'operation', 'model', 'vendor'].map(async (by) =>
+        Math.round(totalsByKey(await ask(by)).reduce((s, t) => s + t.cost, 0) * 100)));
+      expect(new Set(totals).size).toBe(1);
+      expect(totals[0]).toBeGreaterThan(0);
+      const rows = await ask('operation', { group: 'search' });
+      expect(new Set(rows.map((r) => r.key))).toEqual(new Set(['search.embed', 'search.rerank']));
+      expect(rows.every((r) => r.day! <= '2026-11-23')).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});
+
+describe('niceMax', () => {
+  it('rounds the top up to three round steps', () => {
+    expect(niceMax(951)).toEqual({ top: 1200, step: 400 });
+    expect(niceMax(1200)).toEqual({ top: 1200, step: 400 });
+    expect(niceMax(1201)).toEqual({ top: 1500, step: 500 });
+    expect(niceMax(50)).toEqual({ top: 60, step: 20 });
+    expect(niceMax(7)).toEqual({ top: 7.5, step: 2.5 });
+    expect(niceMax(0.5)).toEqual({ top: 0.6, step: 0.2 });
+  });
+
+  it('has a positive top with nothing spent', () => {
+    expect(niceMax(0).top).toBeGreaterThan(0);
+    expect(niceMax(0).step * 3).toBe(niceMax(0).top);
+  });
+});
