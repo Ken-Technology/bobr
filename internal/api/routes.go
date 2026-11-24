@@ -79,9 +79,9 @@ func (a *API) Routes() []Route {
 
 		{"POST /v1/chat/completions", core.RoleCall, FormatOpenAI, a.chatCompletions},
 
-		{"POST /v1/embeddings", core.RoleCall, FormatOpenAI, a.notBuilt},
+		{"POST /v1/embeddings", core.RoleCall, FormatOpenAI, a.embeddings},
 
-		{"POST /v1/rerank", core.RoleCall, FormatAdmin, a.notBuilt},
+		{"POST /v1/rerank", core.RoleCall, FormatAdmin, a.rerank},
 
 		{"GET /v1/models", core.RoleCall, FormatOpenAI, a.listModels},
 
