@@ -139,7 +139,7 @@ jobs:
           work=$(mktemp -d)
           for archive in dist/*.tar.gz; do
             tar -tzf "$archive" | tee "$work/list"
-            for f in THIRD_PARTY_NOTICES NOTICE; do
+            for f in fakevendor THIRD_PARTY_NOTICES NOTICE; do
               if ! grep -qx "$f" "$work/list"; then
                 echo "::error::$archive lacks $f"
                 exit 1
