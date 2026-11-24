@@ -1,0 +1,90 @@
+# @bobr/sdk
+
+A TypeScript client for bobr, the self-hosted control plane for AI calls. Every call goes through your bobr gateway, which picks the model and vendor, makes the call and records what it cost. The client is thin: `call`, `stream`, `resolve`, `report` and `flush`, plus a fallback that calls the operation's first vendor directly when the gateway is down.
+
+It needs Node 22 or later and has no runtime dependencies.
+
+## Install
+
+The package is not published to npm yet. Build it from the repo:
+
+```bash
+cd sdk/typescript
+npm ci
+npm run build    # writes dist/
+```
+
+Then depend on the folder, for example `npm install ../path/to/bobr/sdk/typescript`.
+
+## Use
+
+```ts
+import { Bobr } from "@bobr/sdk";
+
+// Reads BOBR_URL (default http://localhost:8080) and BOBR_KEY.
+const bobr = new Bobr();
+
+const res = await bobr.call({
+  operation: "support.reply",
+  messages: [{ role: "user", content: "Where is my order?" }],
+  tenant: "acme",
+});
+console.log(res.text, res.vendor, res.model, res.costUsd);
+
+for await (const ev of bobr.stream({ operation: "support.reply", messages: [{ role: "user", content: "Hi" }] })) {
+  if (ev.text) process.stdout.write(ev.text);
+  if (ev.result) console.log("\n", ev.result.usage);
+}
+```
+
+bobr's registry decides the model, the vendor, the max tokens and the thinking level for `support.reply`. A request can also pass `model`, `maxTokens`, `temperature`, `thinking`, `entity`, `unit`, `session` and an `AbortSignal` as `signal`.
+
+The URL must be an http or https URL with no user name or password; the constructor throws a `TypeError` for anything else. Other options: `timeoutMs` (default 60000; it bounds the wait for the response headers), `resolveTtlMs` (default 300000), `vendorKeys`, `configPath` and `fetch`.
+
+## When the gateway is down
+
+The client keeps the last config bobr resolved for each operation, tenant and entity. When the gateway does not answer, or the answer is a 502, 503 or 504 without `X-Bobr-Call-Id` (from a proxy in front of bobr, or from bobr when it cannot check the key), and the app holds a key for the operation's first vendor, the client calls that vendor directly and posts the call to bobr's ledger once the gateway is back:
+
+```ts
+const bobr = new Bobr({
+  vendorKeys: { "fake-a": process.env.FAKE_A_KEY! },
+  configPath: "/var/lib/my-app/bobr-config.json", // keeps the configs across restarts
+});
+```
+
+With no cached config, or no key for that vendor, the call fails with `gateway_unreachable`. Only vendors with an OpenAI-compatible API (`openai` adapter) can be called directly for now. The config file holds no keys.
+
+## Errors
+
+Every error is a `BobrError` with these fields:
+
+| Field | What it is |
+| -- | -- |
+| `code` | the error kind on a call (`rate_limit`, `server_error`, `context_length`, ...), bobr's error code (`unauthorized`, ...), `http_<status>` when bobr's answer has no code, or one of the SDK's own codes below |
+| `message` | bobr's message, or the SDK's |
+| `status` | the HTTP status; 0 when there was no HTTP answer |
+| `retryAfterMs` | the `Retry-After` header in milliseconds; 0 when absent |
+| `callId` | bobr's call id, `""` when absent |
+| `retryable` | true only when bobr says a retry may succeed (`x-should-retry: true`) |
+
+The SDK's own codes: `gateway_unreachable` (the gateway is down and the client cannot call the vendor directly), `vendor_error` (the direct call to the vendor failed; `status` is the vendor's), `timeout` (no response headers within `timeoutMs`), `stream_error` (a stream broke before its end) and `bad_response` (a 200 answer that is not a JSON object).
+
+The SDK never retries. bobr already walked the operation's route, and a retry could bill the call twice. Your app decides from `retryable` and `retryAfterMs`.
+
+## Ledger rows
+
+`report(rows)` posts ledger rows made elsewhere (bobr's call row JSON). A row with no `id` gets a new UUIDv7, which is written onto the row, so sending the same row again stores it once. `flush()` posts the rows of direct calls that are still queued and returns how many are left.
+
+## Tests
+
+```bash
+npm ci && npm run build && npm test     # the unit tests, from sdk/typescript
+```
+
+The shared SDK cases in `sdk/testcases` run against this SDK through `test/driver.ts`. From the repo root, with Docker for the test Postgres:
+
+```bash
+(cd sdk/typescript && npm run build)
+make test-db
+make sdk-cases DRIVER="node sdk/typescript/dist/test/driver.js"
+```
