@@ -38,10 +38,15 @@ func roleRank(r core.Role4Key) int {
 	return 0
 }
 
-// checkRole answers 403 in rt.Format and returns false when p's role is below rt.Role.
+// checkRole answers 403 in rt.Format and returns false when p's role is below rt.Role, or when p's key is
+// bound to a tenant and may not use rt (tenantBoundRoute).
 // wrap calls it for every route that needs a key, right after the principal is known.
 func (a *API) checkRole(w http.ResponseWriter, rt Route, p core.Principal) bool {
 	if RoleAtLeast(p.Role, rt.Role) {
+		if !tenantBoundRoute(rt, p) { // tenancy: a key bound to a tenant reaches only the routes it may use
+			writeError(w, rt.Format, http.StatusForbidden, "forbidden", "a key bound to a tenant may not use this route")
+			return false
+		}
 		return true
 	}
 	writeError(w, rt.Format, http.StatusForbidden, "forbidden",

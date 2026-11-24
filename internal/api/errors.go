@@ -31,7 +31,7 @@ type adminError struct {
 type errorDetail struct {
 	Code    string         `json:"code"`
 	Message string         `json:"message"`
-	Kind    core.ErrorKind `json:"kind,omitempty"` // with code vendor_error, budget_exceeded or privacy_unmet: the last attempt's error kind
+	Kind    core.ErrorKind `json:"kind,omitempty"` // with code vendor_error, budget_exceeded or privacy_unmet: the last attempt's error kind; with a refusal's code, its kind
 }
 
 type openAIError struct {
@@ -93,6 +93,10 @@ var errHops = errors.New("the call passed through more than 2 bobr gateways; a v
 // Every call route takes its status from it, whatever its error format; the
 // code is the one the OpenAI-compatible and Anthropic-compatible routes answer.
 func callErrorStatus(err error) (status int, code string) {
+	var rf *core.Refusal
+	if errors.As(err, &rf) { // tenancy: a refusal names its own status and code
+		return rf.Status, rf.Code
+	}
 	var ve *core.VendorError
 	switch {
 	case errors.Is(err, errHops):
@@ -143,7 +147,21 @@ func callErrorStatus(err error) (status int, code string) {
 //
 // The caller's message never holds an address or a key: an auth or billing
 // failure gets fixed text, and the vendor's own words stay on the ledger row.
+//
+// A *core.Refusal (a pick, a tenant key, a key bound to another tenant) is
+// answered with its own status, code and message in every format, its kind in
+// "kind" in FormatAdmin, and x-should-retry: false.
 func (a *API) writeCallError(w http.ResponseWriter, f ErrorFormat, res *CallResult) {
+	var rf *core.Refusal
+	if errors.As(res.Err, &rf) { // tenancy: a refusal is answered with its own status, code, kind and message
+		w.Header().Set(core.HeaderShouldRetry, "false")
+		if f == FormatAdmin {
+			writeJSON(w, rf.Status, adminError{Error: errorDetail{Code: rf.Code, Message: rf.Message, Kind: rf.Kind}})
+			return
+		}
+		writeError(w, f, rf.Status, rf.Code, rf.Message)
+		return
+	}
 	status, code := callErrorStatus(res.Err)
 	msg := res.Err.Error()
 	retry := "false"

@@ -34,5 +34,16 @@ func MergeSettings(base, over Settings) Settings {
 	if over.Capture != nil {
 		base.Capture = over.Capture
 	}
+
+	// tenancy: a narrower level's requirement, allow-list and tenant_keys setting replace the wider one whole.
+	if over.Privacy != nil {
+		base.Privacy = over.Privacy
+	}
+	if over.Picks != nil {
+		base.Picks = over.Picks
+	}
+	if over.TenantKeys != "" {
+		base.TenantKeys = over.TenantKeys
+	}
 	return base
 }

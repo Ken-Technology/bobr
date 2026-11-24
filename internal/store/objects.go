@@ -148,6 +148,9 @@ func (s *PG) PutMany(ctx context.Context, puts []core.PutObject) ([]core.Object,
 		if err := s.checkRefs(ctx, tx, changed); err != nil {
 			return err
 		}
+		if err := s.checkTenancy(ctx, tx, changed); err != nil {
+			return err
+		}
 		for _, pl := range plans {
 			obj, ch, err := s.write(ctx, tx, pl)
 			if err != nil {
@@ -189,6 +192,9 @@ func (s *PG) put(ctx context.Context, tx pgx.Tx, in core.PutObject) (*core.Objec
 		return nil, nil, err
 	}
 	if err := s.checkRefs(ctx, tx, []core.PutObject{in}); err != nil {
+		return nil, nil, err
+	}
+	if err := s.checkTenancy(ctx, tx, []core.PutObject{in}); err != nil {
 		return nil, nil, err
 	}
 	return s.write(ctx, tx, pl)
@@ -490,7 +496,13 @@ func (s *PG) LoadSnapshot(ctx context.Context, project string) (*core.Snapshot, 
 			k.Role, k.CreatedAt = core.Role4Key(role), k.CreatedAt.UTC()
 			snap.Keys[hash] = k
 		}
-		return keys.Err()
+		if err := keys.Err(); err != nil {
+			return err
+		}
+		if err := loadTenancy(ctx, tx, snap); err != nil {
+			return err
+		}
+		return nil
 	})
 	if err != nil {
 		return nil, err

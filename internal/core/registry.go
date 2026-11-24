@@ -86,6 +86,8 @@ var ChangeOnlyKinds = []Kind{
 	// evals: dataset, judge_status
 
 	// tenancy: pick, tenant_key
+	KindPick,
+	KindTenantKey,
 }
 
 // JoinKinds joins the kinds of every list with ", ", in order, for help and error texts.
@@ -178,6 +180,9 @@ type VendorSpec struct {
 	Headers        map[string]string `json:"headers,omitempty"`
 	MaxTokensField string            `json:"max_tokens_field,omitempty"` // "" means "max_tokens"; the only other value is "max_completion_tokens"
 	Catalog        *VendorCatalog    `json:"catalog,omitempty"`          // how the catalog knows this vendor; nil: not bound
+
+	// tenancy: what the vendor offers about where data goes, with evidence; nil claims nothing.
+	Privacy *VendorPrivacy `json:"privacy,omitempty"`
 }
 
 // Price is what a model costs.
@@ -279,6 +284,13 @@ type RouteVendor struct {
 	// TimeoutMS bounds one attempt at this vendor; 0 means only the call's
 	// deadline. For a stream it runs up to the first chunk.
 	TimeoutMS int `json:"timeout_ms,omitempty"`
+
+	// tenancy: Privacy is what this entry claims, over its vendor's claims; an input. Credential and Send are
+	// output only, set by the tenancy resolver wrapper and never written: the tenant key id the entry runs on
+	// ("" for the operator's key), and what a met "request" claim adds to the request.
+	Privacy    *VendorPrivacy `json:"privacy,omitempty"`
+	Credential string         `json:"credential,omitempty"`
+	Send       *SendExtra     `json:"send,omitempty"`
 }
 
 // LaneOf is the entry's lane: LaneSync when Lane is "".
@@ -337,6 +349,11 @@ type Settings struct {
 	Prompt      *PromptRef    `json:"prompt,omitempty"`
 	Cache       *CachePolicy  `json:"cache,omitempty"`
 	Capture     *bool         `json:"capture,omitempty"`
+
+	// tenancy: what a call requires of its vendor, the models a caller may pick, and whether tenant keys are used.
+	Privacy    *PrivacyNeed `json:"privacy,omitempty"`
+	Picks      *PickPolicy  `json:"picks,omitempty"`
+	TenantKeys TenantKeyUse `json:"tenant_keys,omitempty"`
 }
 
 // GroupSpec is the spec of a group object.
@@ -541,6 +558,9 @@ func (s *VendorSpec) validate(p *problems) {
 	if s.Catalog != nil {
 		s.Catalog.validate(p, "catalog")
 	}
+	if s.Privacy != nil {
+		validateVendorPrivacy(p, "privacy", s.Privacy)
+	}
 }
 
 func (s *ModelSpec) validate(p *problems) {
@@ -615,6 +635,15 @@ func (rv *RouteVendor) validate(p *problems, field string) {
 	case "", LaneSync, LaneFlex, LaneBatch:
 	default:
 		p.add(field+".lane", "must be sync, flex or batch, got %q", rv.Lane)
+	}
+	if rv.Credential != "" {
+		p.add(field+".credential", "is set by bobr and cannot be written")
+	}
+	if rv.Send != nil {
+		p.add(field+".send", "is set by bobr and cannot be written")
+	}
+	if rv.Privacy != nil {
+		validateVendorPrivacy(p, field+".privacy", rv.Privacy)
 	}
 }
 
@@ -773,6 +802,14 @@ func (s *Settings) validate(p *problems, field string) {
 	if s.Cache != nil && s.Cache.TTLSeconds < 0 {
 		p.add(field+".cache.ttl_seconds", "must be >= 0")
 	}
+	if s.Privacy != nil {
+		validatePrivacyNeed(p, field+".privacy", s.Privacy)
+	}
+	switch s.TenantKeys {
+	case "", TenantKeysUse, TenantKeysRequired, TenantKeysOff:
+	default:
+		p.add(field+".tenant_keys", "must be use, required or off")
+	}
 }
 
 // KnownType reports whether t is one of the operation types.
@@ -929,6 +966,9 @@ func NeedsAdmin(kind Kind, before, after json.RawMessage) bool {
 	// Rules that ask for admin on a kind a change key may otherwise write go here, each under its own slot.
 
 	// tenancy: privacy fields and tenant key modes
+	if tenancyNeedsAdmin(kind, before, after) {
+		return true
+	}
 
 	// catalog: a locked family
 	if kind == KindFamily && (familyLocked(before) || familyLocked(after)) {
