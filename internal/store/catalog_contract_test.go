@@ -20,6 +20,11 @@ import (
 // The catalog's store methods are all on *PG, so the set stays complete as tasks fill them.
 var _ core.CatalogStore = (*PG)(nil)
 
+// catalogBuilt names the methods of core.CatalogStore a task has built: TestCatalogStubsAnswerNotBuilt skips them.
+var catalogBuilt = map[string]bool{
+	"UsageSums": true, "ListNotices": true, "GetNotice": true, // catalog task 04: catalog_message.go
+}
+
 // TestCatalogStubsAnswerNotBuilt calls each method of core.CatalogStore on a PG with no pool: every stub answers
 // ErrNotBuilt, which is a not-found error, and touches no database.
 func TestCatalogStubsAnswerNotBuilt(t *testing.T) {
@@ -31,6 +36,9 @@ func TestCatalogStubsAnswerNotBuilt(t *testing.T) {
 	ctx := reflect.ValueOf(context.Background())
 	for i := 0; i < iface.NumMethod(); i++ {
 		m := iface.Method(i)
+		if catalogBuilt[m.Name] {
+			continue
+		}
 		t.Run(m.Name, func(t *testing.T) {
 			fn := st.MethodByName(m.Name)
 			args := make([]reflect.Value, fn.Type().NumIn())
