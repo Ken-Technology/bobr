@@ -52,7 +52,7 @@ func TestDecodeSpec(t *testing.T) {
 		{"settings ok", KindSettings, `{"defaults":{"model":"m1"},"change_webhook_url":"https://example.com/hook","capture_days":7}`, ""},
 
 		// Decoding.
-		{"unknown kind", Kind("prompt"), `{}`, "unknown kind"},
+		{"unknown kind", Kind("no_such_kind"), `{}`, "unknown kind"},
 		{"unknown field", KindVendor, `{"adapter":"openai","base_url":"https://x.example","extra":1}`, "unknown field"},
 		{"unknown nested field", KindGroup, `{"settings":{"modle":"m1"}}`, "unknown field"},
 		{"not an object", KindGroup, `[]`, "JSON object"},
@@ -242,6 +242,9 @@ func TestDecodeSpecTypes(t *testing.T) {
 		KindOperation: {`{"group":"g1","type":"embedding"}`, &OperationSpec{Group: "g1", Type: TypeEmbedding}},
 		KindOverride:  {`{"tenant":"t","group":"g1","settings":{"max_tokens":5}}`, &OverrideSpec{Tenant: "t", Group: "g1", Settings: Settings{MaxTokens: 5}}},
 		KindSettings:  {`{"capture_days":3}`, &SettingsSpec{CaptureDays: 3}},
+
+		KindPrompt:       {`{"type":"text","text":"Hi {{name}}"}`, &PromptSpec{Type: "text", Text: "Hi {{name}}"}},
+		KindPromptLabels: {`{"labels":{"production":1}}`, &PromptLabelsSpec{Labels: map[string]int64{"production": 1}}},
 	}
 	for _, kind := range AllKinds {
 		tc, ok := cases[kind]

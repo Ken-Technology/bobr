@@ -85,6 +85,8 @@ const EDITS: Record<ObjectKind, [string, string, unknown, string, unknown]> = {
   group: ['owners', 'settings.max_tokens', 256, 'settings.model', 'small-2'],
   override: ['tenant', 'settings.max_tokens', 256, 'settings.thinking', 'medium'],
   settings: ['capture_days', 'defaults.max_tokens', 512, 'defaults.thinking', 'medium'],
+  prompt: ['description', 'text', 'Hello {{name}}.', 'tags', ['draft']],
+  prompt_labels: ['labels.staging', 'labels.production', 1, 'labels.production', 2],
 };
 
 interface Stored { kind: ObjectKind; name: string; version: number; spec: unknown; updated_at: string; updated_by: string }

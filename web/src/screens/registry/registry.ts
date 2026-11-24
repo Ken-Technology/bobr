@@ -214,6 +214,8 @@ export const TEMPLATES: Record<ObjectKind, unknown> = {
   group: {},
   override: { tenant: '', operation: '' },
   settings: {},
+  prompt: { type: 'text', text: '' },
+  prompt_labels: { labels: {} },
 };
 
 // headerProblem says why s cannot travel in a request header, or undefined when it can. The

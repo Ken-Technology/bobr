@@ -91,6 +91,7 @@ var wantIndexes = []string{
 	"calls_call_id", "calls_experiment", "calls_external_id", "calls_job", "calls_project_operation_time",
 	"calls_project_run", "calls_project_time", "calls_tenant_key", "calls_trace",
 	"captures_expires", "registry_changes_object", "registry_changes_project_id",
+	"registry_changes_version", "calls_prompt", // prompts
 }
 
 func TestInitSchema(t *testing.T) {

@@ -50,6 +50,8 @@ var AllKinds = []Kind{
 	// catalog: family
 
 	// prompts: prompt, prompt_labels
+	KindPrompt,
+	KindPromptLabels,
 
 	KindGroup,
 	KindOperation,
@@ -300,10 +302,12 @@ type CachePolicy struct {
 	TTLSeconds int  `json:"ttl_seconds,omitempty"`
 }
 
-// PromptRef names a stored prompt and, optionally, one of its labels.
+// PromptRef names a stored prompt and, optionally, one of its labels or one version. An empty label with no
+// version means production; "latest" means the newest version.
 type PromptRef struct {
-	Name  string `json:"name"`
-	Label string `json:"label,omitempty"`
+	Name    string `json:"name"`
+	Label   string `json:"label,omitempty"`
+	Version int64  `json:"version,omitempty"`
 }
 
 // Settings is what every level of the registry can set. A zero field means "not set here".
@@ -375,6 +379,8 @@ type SettingsSpec struct {
 	// role is read, change or admin. Someone no entry matches cannot sign in
 	// to this project.
 	Members map[string]Role4Key `json:"members,omitempty"`
+	// Prompts are the prompt rules: the protected labels and the locked prompts. Only admin changes them.
+	Prompts *PromptSettings `json:"prompts,omitempty"`
 }
 
 // DefaultActions is what the route engine does for a failure kind a RouteVendor does not override.
@@ -435,6 +441,10 @@ func DecodeSpec(kind Kind, spec json.RawMessage) (any, error) {
 	// catalog: family, catalog_source
 
 	// prompts: prompt, prompt_labels
+	case KindPrompt:
+		v = new(PromptSpec)
+	case KindPromptLabels:
+		v = new(PromptLabelsSpec)
 
 	// ab: experiment
 
@@ -705,6 +715,12 @@ func (s *SettingsSpec) validate(p *problems) {
 			p.add("members."+m, "role must be read, change or admin, got %q", role)
 		}
 	}
+	if s.Prompts != nil {
+		s.Prompts.validate(p)
+		if len(s.Prompts.ProtectedLabels) == 0 && len(s.Prompts.Locked) == 0 {
+			s.Prompts = nil // no empty block is stored
+		}
+	}
 }
 
 // ValidateSettings checks s the way an operation's settings are checked, each field under
@@ -740,6 +756,9 @@ func (s *Settings) validate(p *problems, field string) {
 	}
 	if s.Prompt != nil && s.Prompt.Name == "" {
 		p.add(field+".prompt.name", "is required")
+	}
+	if s.Prompt != nil {
+		validatePromptRef(p, field, s.Prompt)
 	}
 	if s.Cache != nil && s.Cache.TTLSeconds < 0 {
 		p.add(field+".cache.ttl_seconds", "must be >= 0")
@@ -877,6 +896,8 @@ var changeRoleKinds = map[Kind]bool{
 	// catalog: family
 
 	// prompts: prompt, prompt_labels
+	KindPrompt:       true,
+	KindPromptLabels: true,
 
 	// ab: experiment
 
