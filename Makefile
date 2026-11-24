@@ -21,7 +21,8 @@ GO = $(eval GO := $$(go_bin))$(GO)
 # Never let the go command fetch a different toolchain.
 export GOTOOLCHAIN := local
 
-.PHONY: build test lint test-db clean web sdk-cases notices
+.PHONY: build test lint test-db clean web sdk-cases notices \
+	py-test docs docs-lint docs-test skill-trial demo demo-check
 
 build:
 	$(GO) build -trimpath -ldflags "-X main.version=$(VERSION)" -o bin/bobr ./cmd/bobr
@@ -31,10 +32,42 @@ test:
 	BOBR_TEST_DATABASE_URL='$(BOBR_TEST_DATABASE_URL)' $(GO) test -race -p 4 -timeout 20m $(PKG)
 
 # Runs the shared SDK test cases against an SDK's driver: make sdk-cases DRIVER="<command>".
-# The command runs with sh -c from the repo root; see sdk/testcases/README.md.
+# The command runs with sh -c from the repo root; see sdk/testcases/README.md. CASES, a
+# regexp on case names, runs only the cases it matches: make sdk-cases DRIVER="..." CASES='^call$'.
 sdk-cases:
-	@if [ -z "$$DRIVER" ]; then echo 'usage: make sdk-cases DRIVER="<command that runs your SDK driver from the repo root>"' >&2; exit 2; fi
-	BOBR_SDK_DRIVER="$$DRIVER" BOBR_TEST_DATABASE_URL='$(BOBR_TEST_DATABASE_URL)' $(GO) test -race -count=1 -run TestCasesWithSDKDriver ./sdk/testcases/runner/
+	@if [ -z "$$DRIVER" ]; then echo 'usage: make sdk-cases DRIVER="<command that runs your SDK driver from the repo root>" [CASES="<regexp on case names>"]' >&2; exit 2; fi
+	BOBR_SDK_DRIVER="$$DRIVER" BOBR_TEST_DATABASE_URL='$(BOBR_TEST_DATABASE_URL)' $(GO) test -race -count=1 -run "TestCasesWithSDKDriver$${CASES:+/$$CASES}" ./sdk/testcases/runner/
+
+# The Python SDK, the docs, the skills and the demo. Each target runs one script in scripts/.
+# PAGE, COMPOSE, SKILL and AGENT reach the scripts through the environment, as DRIVER does.
+
+# Lints, type-checks and tests the Python SDK in sdk/python: ruff, pyright strict, pytest.
+py-test:
+	./scripts/py-test.sh
+
+# Writes the generated docs: docs/reference/, docs/llms.txt and docs/llms-full.txt.
+docs: build
+	./scripts/docs.sh
+
+# Lints every docs page and skill.
+docs-lint: docs
+	./scripts/docs-lint.sh
+
+# Runs every test: demo page, or PAGE=docs/<page>.md, on a fresh demo stack; COMPOSE=1 on the compose stack.
+docs-test: build
+	BOBR_TEST_DATABASE_URL='$(BOBR_TEST_DATABASE_URL)' ./scripts/docs-test.sh
+
+# Runs a coding agent, AGENT, on the skill trial SKILL (skills/trials/<SKILL>.md) against the demo.
+skill-trial: build
+	./scripts/skill-trial.sh
+
+# Brings the demo compose stack up.
+demo:
+	./scripts/demo.sh up
+
+# Checks the accuracies of the demo's fake vendor rules.
+demo-check: build
+	./scripts/demo-check.sh
 
 lint:
 	@out=$$(find . -path ./web/node_modules -prune -o -name '*.go' -print | xargs $(dir $(GO))gofmt -l); if [ -n "$$out" ]; then echo "gofmt needed:"; echo "$$out"; exit 1; fi

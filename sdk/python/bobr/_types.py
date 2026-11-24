@@ -1,0 +1,224 @@
+# Copyright 2026 The bobr Authors
+# SPDX-License-Identifier: Apache-2.0
+
+"""The wire types: bobr's JSON as TypedDicts (api/openapi.yaml), and what a call returns.
+
+Every enum is a plain str, and every TypedDict is total=False, so a value or a key added to bobr
+after this SDK was built never fails a read (R14).
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import Any, TypedDict
+
+
+class Message(TypedDict, total=False):
+    """One message of a call (R2): role system, user or assistant, and its text."""
+
+    role: str
+    content: str
+
+
+class Usage(TypedDict, total=False):
+    """Token counts of a call (R10): the six classes are disjoint."""
+
+    input_tokens: int
+    cache_read_tokens: int
+    cache_write_tokens: int
+    cache_write_long_tokens: int
+    reasoning_tokens: int
+    output_tokens: int
+    units: float
+    unit_kind: str
+    vendor_cost_usd: float
+    raw: dict[str, Any]
+
+
+class Price(TypedDict, total=False):
+    """USD per million tokens, or per unit of unit_kind."""
+
+    input: float
+    cache_read: float
+    cache_write: float
+    cache_write_long: float
+    reasoning: float
+    output: float
+    per_unit: float
+    unit_kind: str
+    source_url: str
+    as_of: str
+    source: str
+
+
+class VendorEndpoint(TypedDict, total=False):
+    """Where a vendor's API is and how to call it. Never the key reference or the headers."""
+
+    adapter: str
+    base_url: str
+    key_header: str
+    max_tokens_field: str
+
+
+class RouteVendor(TypedDict, total=False):
+    """One vendor of a route step."""
+
+    vendor: str
+    vendor_model: str
+    weight: int
+    limits: dict[str, Any]
+    on: dict[str, str]
+    service_tier: str
+    lane: str
+    price: Price
+    capabilities: dict[str, Any]
+    timeout_ms: int
+
+
+class Tier(TypedDict, total=False):
+    """One step of a model's route."""
+
+    vendors: list[RouteVendor]
+
+
+class ModelSpec(TypedDict, total=False):
+    """One model identity across vendors, with its route."""
+
+    family: str
+    catalog: str
+    types: list[str]
+    capabilities: dict[str, Any]
+    price: Price
+    route: list[Tier]
+
+
+class Settings(TypedDict, total=False):
+    """What every level of the registry can set. An absent key means not set."""
+
+    model: str
+    vendors: list[str]
+    thinking: str
+    max_tokens: int
+    temperature: float
+    prompt: dict[str, Any]
+    cache: dict[str, Any]
+    capture: bool
+
+
+class Resolved(TypedDict, total=False):
+    """The one config a call runs with, as GET /admin/v1/resolve answers it."""
+
+    operation: str
+    group: str
+    variant: str
+    type: str
+    sensitive: bool
+    settings: Settings
+    model_name: str
+    model_version: int
+    model: ModelSpec
+    config_hash: str
+    vendors: dict[str, VendorEndpoint]
+    experiment: str
+    no_direct_fallback: bool
+
+
+class CallRow(TypedDict, total=False):
+    """One ledger row: one vendor attempt of a call."""
+
+    id: str
+    call_id: str
+    attempt: int
+    project: str
+    started_at: str
+    operation: str
+    group: str
+    variant: str
+    type: str
+    model: str
+    model_version: int
+    vendor: str
+    vendor_model: str
+    status: str
+    error_kind: str
+    error_message: str
+    http_status: int
+    finish_reason: str
+    tier: int
+    fell_back: bool
+    stream: bool
+    usage: Usage
+    cost_usd: float
+    cost_source: str
+    latency_ms: int
+    ttft_ms: int
+    cache_status: str
+    thinking_asked: str
+    thinking_sent: str
+    prompt_name: str
+    prompt_version: int
+    tenant: str
+    entity: str
+    unit_key: str
+    config_hash: str
+    trusted: bool
+    source: str
+    external_id: str
+    sensitive: bool
+    has_capture: bool
+    cache_reason: str
+    cache_hit_of: str
+    saved_usd: float
+    cache_plan_id: int
+    budget_action: str
+    budget_name: str
+    lane: str
+    job_id: str
+    run: str
+    variant_forced: bool
+    experiment: str
+    family: str
+    catalog_model: str
+    trace_id: str
+    parent_span_id: str
+    session_id: str
+    caller: str
+    payer: str
+    tenant_key_id: str
+    privacy: str
+    privacy_met: bool
+    picked: str
+    dimensions: int
+    schema_mode: str
+    thinking_caller: str
+
+
+class LedgerWriteResult(TypedDict, total=False):
+    """What POST /v1/ledger/calls answers."""
+
+    inserted: int
+    skipped: int
+
+
+@dataclass(frozen=True)
+class Result:
+    """What a call or a stream returns. Every field is set: "" and 0 for what is unknown."""
+
+    text: str
+    finish_reason: str
+    usage: Usage
+    call_id: str
+    vendor: str
+    model: str
+    variant: str
+    cost_usd: float | None  # None when bobr sent no cost (a stream)
+    fell_back: bool
+    via: str  # "gateway" or "direct"
+
+
+@dataclass(frozen=True)
+class ReportResult:
+    """What report() returns."""
+
+    inserted: int
+    skipped: int

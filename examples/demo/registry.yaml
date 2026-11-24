@@ -1,0 +1,76 @@
+# Copyright 2026 The bobr Authors
+# SPDX-License-Identifier: Apache-2.0
+
+# The demo registry: one fake vendor, four models on it, and one operation,
+# support.triage, that sorts support tickets. Every page that runs (docs/README.md)
+# starts from it. Prices are USD per million tokens, and invented.
+
+kind: vendor
+name: fake-a
+spec:
+  adapter: openai
+  base_url: http://localhost:9901/v1
+  key_ref: fake-a
+---
+kind: model
+name: tiny-1
+spec:
+  types: [chat]
+  price:
+    input: 0.10
+    output: 0.20
+  route:
+    - vendors:
+        - vendor: fake-a
+          vendor_model: tiny-1
+---
+kind: model
+name: small-1
+spec:
+  types: [chat]
+  capabilities:
+    thinking_levels: [low, high]
+  price:
+    input: 1
+    output: 2
+  route:
+    - vendors:
+        - vendor: fake-a
+          vendor_model: small-1
+---
+kind: model
+name: small-2
+spec:
+  types: [chat]
+  price:
+    input: 8
+    output: 16
+  route:
+    - vendors:
+        - vendor: fake-a
+          vendor_model: small-2
+---
+kind: model
+name: judge-1
+spec:
+  types: [chat]
+  price:
+    input: 1
+    output: 2
+  route:
+    - vendors:
+        - vendor: fake-a
+          vendor_model: judge-1
+---
+kind: group
+name: support
+spec: {}
+---
+kind: operation
+name: support.triage
+spec:
+  group: support
+  type: chat
+  settings:
+    model: small-1
+    thinking: low

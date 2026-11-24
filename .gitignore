@@ -39,3 +39,17 @@ go.work.sum
 # The web app: its packages, and the build make web embeds
 web/node_modules/
 web/static/app/
+
+# The generated docs, the demo and climb work folders, and the Python SDK's
+# caches, virtualenv and builds
+docs/reference/
+docs/llms.txt
+docs/llms-full.txt
+.bobr-demo/
+.bobr-climb/
+__pycache__/
+*.pyc
+.venv/
+.pytest_cache/
+.ruff_cache/
+sdk/python/dist/
