@@ -591,8 +591,8 @@ func TestOpenAPIDryRun(t *testing.T) {
 	// The A/B workstream's: experiment start, ramp, stop and conclude, variant add, set and remove.
 	// The prompts': label put and delete, push, and the operation prompt bind.
 	// The tenancy's: the tenant key put, patch and delete, the pick put and delete.
-	if audited != 33 {
-		t.Errorf("%d routes take %s, want 33", audited, core.HeaderReason)
+	if audited != 37 {
+		t.Errorf("%d routes take %s, want 37", audited, core.HeaderReason)
 	}
 	for _, key := range []string{"POST /admin/v1/projects", "POST /v1/ledger/calls", "POST /admin/v1/ledger/import",
 		"POST /admin/v1/budgets/{name}/recount"} {
