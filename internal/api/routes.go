@@ -75,6 +75,40 @@ func (a *API) Routes() []Route {
 
 		{"POST /admin/v1/ledger/import", core.RoleAdmin, FormatAdmin, a.importCalls},
 
+		// prompts: the prompt routes, each on a stub until the task that builds it.
+
+		{"GET /admin/v1/prompts", core.RoleRead, FormatAdmin, a.listPrompts},
+
+		{"GET /admin/v1/prompts/{name}", core.RoleRead, FormatAdmin, a.getPrompt},
+
+		{"GET /admin/v1/prompts/{name}/versions", core.RoleRead, FormatAdmin, a.listPromptVersions},
+
+		{"GET /admin/v1/prompts/{name}/diff", core.RoleRead, FormatAdmin, a.diffPrompt},
+
+		{"GET /admin/v1/prompts/{name}/stats", core.RoleRead, FormatAdmin, a.getPromptStats},
+
+		{"PUT /admin/v1/prompts/{name}/labels/{label}", core.RoleChange, FormatAdmin, a.setPromptLabel},
+
+		{"DELETE /admin/v1/prompts/{name}/labels/{label}", core.RoleChange, FormatAdmin, a.deletePromptLabel},
+
+		{"POST /admin/v1/prompts/{name}/check", core.RoleRead, FormatAdmin, a.checkPrompt},
+
+		{"POST /admin/v1/prompts/render", core.RoleRead, FormatAdmin, a.renderPrompt},
+
+		{"POST /admin/v1/prompts/push", core.RoleChange, FormatAdmin, a.pushPrompts},
+
+		{"PUT /admin/v1/operations/{name}/prompt", core.RoleChange, FormatAdmin, a.bindPrompt},
+
+		{"POST /admin/v1/playground/runs", core.RoleChange, FormatAdmin, a.createPlaygroundRun},
+
+		{"GET /v1/prompts/{name}", core.RoleCall, FormatAdmin, a.fetchPrompt},
+
+		{"GET /v1/prompts", core.RoleCall, FormatAdmin, a.fetchPrompts},
+
+		{"GET /api/public/v2/prompts/{name}", core.RoleCall, FormatLangfuse, a.langfuseGetPrompt},
+
+		{"GET /api/public/v2/prompts", core.RoleCall, FormatLangfuse, a.langfuseListPrompts},
+
 		{"GET /auth/login", RoleNone, FormatAdmin, a.authLogin},
 
 		{"GET /auth/callback", RoleNone, FormatAdmin, a.authCallback},
