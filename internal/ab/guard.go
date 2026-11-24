@@ -5,12 +5,21 @@ package ab
 
 import (
 	"context"
+	"encoding/json"
+	"errors"
+	"slices"
 
 	"github.com/Ken-Technology/bobr/internal/core"
 )
 
 // Guard wraps st so that an experiment's state changes only through ctx marked by StateChange.
-// Task 02 replaces the bodies; keep the exported signatures.
+//
+// Every registry write ends in Put or PutMany: the object routes, PATCH, revert, apply and audit revert. For a
+// write of kind experiment without StateChange, the guard refuses a delete of a running experiment, a write that
+// changes a stored experiment's state, and a create of a running one, dry run or not, with ErrConflict. In
+// PutMany, one refused put refuses the batch. It pins a write with no expected version to the version it read,
+// so a write that raced a start answers a version conflict instead of undoing it. Every other method passes
+// through.
 func Guard(st core.Store) core.Store { return &guard{Store: st} }
 
 type guard struct{ core.Store }
@@ -20,4 +29,103 @@ type stateChangeKey struct{}
 // StateChange marks ctx as allowed to change an experiment's state (start, stop, conclude, auto-stop).
 func StateChange(ctx context.Context) context.Context {
 	return context.WithValue(ctx, stateChangeKey{}, true)
+}
+
+// changesState reports whether ctx was marked by StateChange.
+func changesState(ctx context.Context) bool {
+	v, _ := ctx.Value(stateChangeKey{}).(bool)
+	return v
+}
+
+func (g *guard) Put(ctx context.Context, in core.PutObject) (*core.Object, *core.Change, error) {
+	puts, err := g.check(ctx, []core.PutObject{in})
+	if err != nil {
+		return nil, nil, err
+	}
+	return g.Store.Put(ctx, puts[0])
+}
+
+func (g *guard) PutMany(ctx context.Context, puts []core.PutObject) ([]core.Object, []core.Change, error) {
+	puts, err := g.check(ctx, puts)
+	if err != nil {
+		return nil, nil, err
+	}
+	return g.Store.PutMany(ctx, puts)
+}
+
+// check runs the per-put checks that Put and PutMany share, and returns the puts to write. It copies puts
+// before it changes one.
+func (g *guard) check(ctx context.Context, puts []core.PutObject) ([]core.PutObject, error) {
+	out, copied := puts, false
+	for i, in := range puts {
+		switch in.Kind {
+		case core.KindExperiment:
+			if changesState(ctx) {
+				continue
+			}
+			version, err := g.checkExperiment(ctx, in)
+			if err != nil {
+				return nil, err
+			}
+			if version > 0 && in.ExpectedVersion == nil {
+				if !copied {
+					out, copied = slices.Clone(puts), true
+				}
+				out[i].ExpectedVersion = &version
+			}
+		}
+	}
+	return out, nil
+}
+
+// checkExperiment refuses a write of experiment in.Name that would change its state. It returns the version
+// of the stored experiment, 0 when there is none.
+func (g *guard) checkExperiment(ctx context.Context, in core.PutObject) (int64, error) {
+	var before core.ExperimentState
+	var version int64
+	switch stored, err := g.Store.GetObject(ctx, in.Project, core.KindExperiment, in.Name); {
+	case err == nil:
+		var spec core.ExperimentSpec
+		_ = json.Unmarshal(stored.Spec, &spec) // the state alone; a spec this binary cannot fully read keeps it
+		before, version = spec.WithDefaults().State, stored.Version
+	case !errors.Is(err, core.ErrNotFound):
+		return 0, err
+	}
+	refuse := core.Errorf(core.ErrConflict, "experiment %s: its state changes only through bobr ab start, stop and conclude", in.Name)
+
+	if in.Delete {
+		if before == core.ExperimentRunning {
+			return 0, refuse
+		}
+		return version, nil
+	}
+	after, ok := stateAfter(in.Spec)
+	if !ok {
+		return version, nil // the store refuses it with its own message
+	}
+	if (before != "" && after != before) || (before == "" && after == core.ExperimentRunning) {
+		return 0, refuse
+	}
+	return version, nil
+}
+
+// stateAfter is the state a write sets, defaults applied. When the spec does not decode, it still reads the state
+// field, so a write that changes the state answers the guard's refusal and not a message about a field the state
+// needs (setting state alone to running lacks started_at). ok is false when no known state can be read: the store
+// then refuses the write with its own message.
+func stateAfter(spec json.RawMessage) (core.ExperimentState, bool) {
+	if v, err := core.DecodeSpec(core.KindExperiment, spec); err == nil {
+		return v.(*core.ExperimentSpec).WithDefaults().State, true
+	}
+	var s struct {
+		State core.ExperimentState `json:"state"`
+	}
+	if json.Unmarshal(spec, &s) != nil {
+		return "", false
+	}
+	switch st := (core.ExperimentSpec{State: s.State}).WithDefaults().State; st {
+	case core.ExperimentDraft, core.ExperimentRunning, core.ExperimentStopped, core.ExperimentConcluded:
+		return st, true
+	}
+	return "", false
 }

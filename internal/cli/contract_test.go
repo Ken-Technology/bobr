@@ -40,6 +40,8 @@ var contractArgs = map[string][]string{
 	"revert": {"model", "small-1"},
 	// catalog show needs an identity, <lab>/<model>.
 	"catalog show": {"acme/swift-2"},
+	// ab ramp needs weights as name=weight pairs.
+	"ab ramp": {"draft-concise", "--weights", "default=50,concise=50"},
 }
 
 // contractFile is a registry file TestCLIContract writes, which contractLine passes for a File argument
