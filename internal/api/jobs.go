@@ -12,6 +12,9 @@ import (
 type Job struct {
 	// Name is unique in the server. A job that is not PerProcess runs under the lock
 	// "job:"+Name, so one process at a time runs it among all processes on one database.
+	// The lock only keeps two rounds from overlapping: each process's own timer still starts a
+	// round, so with N processes a locked job can run up to N rounds per Every. A round checks
+	// in the database whether its work is due.
 	Name string
 	// Every is the wait from the end of one round to the start of the next; at least a second.
 	// The first round starts when Background starts.

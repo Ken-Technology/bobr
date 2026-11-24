@@ -426,3 +426,125 @@ func TestBindGetsTheBuiltAPI(t *testing.T) {
 		t.Fatal("the API's parts have no notifier")
 	}
 }
+
+// lockStore is a store whose TryLock a test sets.
+type lockStore struct {
+	core.Store
+	tryLock func(ctx context.Context, name string) (func(), bool, error)
+}
+
+func (s lockStore) TryLock(ctx context.Context, name string) (func(), bool, error) {
+	return s.tryLock(ctx, name)
+}
+
+// A round whose lock panics or answers an error is skipped and logged with the job's name, and the next
+// round runs as planned.
+func TestRoundSkippedWhenTheLockPanicsOrFails(t *testing.T) {
+	lowerWaits(t, 10*time.Millisecond, 2*time.Second)
+	log, logs := newLog()
+	var calls, callsAtRun atomic.Int32
+	ran := make(chan struct{})
+	var once sync.Once
+	start(t, testdb.Store(t), log, func(p *api.Parts) {
+		inner := p.Store
+		p.Store = lockStore{Store: inner, tryLock: func(ctx context.Context, name string) (func(), bool, error) {
+			switch calls.Add(1) {
+			case 1:
+				panic("the lock broke")
+			case 2:
+				return nil, false, errors.New("the lock is down")
+			}
+			return inner.TryLock(ctx, name)
+		}}
+	}, addJob(api.Job{Name: "sweep", Every: 10 * time.Millisecond, Run: func(context.Context, *api.API) error {
+		once.Do(func() { callsAtRun.Store(calls.Load()); close(ran) })
+		return nil
+	}}))
+	select {
+	case <-ran:
+	case <-time.After(5 * time.Second):
+		t.Fatalf("the job never ran after %d tries of the lock", calls.Load())
+	}
+	if n := callsAtRun.Load(); n < 3 {
+		t.Fatalf("the job ran on try %d of the lock, want the two that broke skipped", n)
+	}
+	if !logs.hasLine("level=ERROR", "job=sweep", "the lock broke", "stack=") {
+		t.Errorf("no error line with the job's name and the lock's panic:\n%s", logs)
+	}
+	if !logs.hasLine("level=WARN", "job=sweep", "the lock is down") {
+		t.Errorf("no warning with the job's name and the lock's error:\n%s", logs)
+	}
+}
+
+// A Drain that panics is logged at Error with the job's name, and stop still closes the ledger. A Drain
+// still running when the window ends is logged at Warn with the job's name and left behind.
+func TestDrainPanicsAndOverrunsAreLogged(t *testing.T) {
+	t.Run("a Drain that panics", func(t *testing.T) {
+		lowerWaits(t, 10*time.Millisecond, 2*time.Second)
+		log, logs := newLog()
+		ev := &events{}
+		var running atomic.Bool
+		_, stop := start(t, testdb.Store(t), log, func(p *api.Parts) {
+			p.Ledger = orderLedger{Ledger: p.Ledger, ev: ev}
+		}, addJob(api.Job{Name: "tick", Every: 10 * time.Millisecond, PerProcess: true,
+			Run:   func(context.Context, *api.API) error { running.Store(true); return nil },
+			Drain: func(context.Context) { ev.add("drain"); panic("drain broke") }}))
+		waitFor(t, 5*time.Second, "the job did not start", running.Load)
+		stop()
+		if got, want := ev.all(), []string{"drain", "ledger closed"}; !slices.Equal(got, want) {
+			t.Fatalf("order %v, want %v", got, want)
+		}
+		if !logs.hasLine("level=ERROR", "job=tick", "drain broke", "stack=") {
+			t.Fatalf("no error line with the job's name and the Drain's panic:\n%s", logs)
+		}
+	})
+	t.Run("a Drain that ignores its context", func(t *testing.T) {
+		const wait = 300 * time.Millisecond
+		lowerWaits(t, 10*time.Millisecond, wait)
+		release := make(chan struct{})
+		t.Cleanup(func() { close(release) })
+		log, logs := newLog()
+		var running atomic.Bool
+		_, stop := start(t, testdb.Store(t), log, addJob(api.Job{Name: "batch", Every: 10 * time.Millisecond, PerProcess: true,
+			Run:   func(context.Context, *api.API) error { running.Store(true); return nil },
+			Drain: func(context.Context) { <-release }}))
+		waitFor(t, 5*time.Second, "the job did not start", running.Load)
+		began := time.Now()
+		stop()
+		if d := time.Since(began); d < wait-50*time.Millisecond || d > wait+3*time.Second {
+			t.Fatalf("stop took %s, want about stopWait (%s)", d, wait)
+		}
+		if !logs.hasLine("level=WARN", "job=batch", "drain still running") {
+			t.Fatalf("no warning naming the job whose Drain was left running:\n%s", logs)
+		}
+	})
+}
+
+// A closer still running when the closers' window ends is logged and left behind, with the closers
+// after it, and stop returns.
+func TestClosersLeftBehindAfterTheirWindow(t *testing.T) {
+	const wait = 200 * time.Millisecond
+	old := closeWait
+	closeWait = wait
+	t.Cleanup(func() { closeWait = old })
+	release := make(chan struct{})
+	t.Cleanup(func() { close(release) })
+	log, logs := newLog()
+	ev := &events{}
+	_, stop := start(t, testdb.Store(t), log, func(p *api.Parts) {
+		p.Closers = append(p.Closers,
+			func(context.Context) { ev.add("closer 1") },
+			func(context.Context) { ev.add("closer 2"); <-release })
+	})
+	began := time.Now()
+	stop()
+	if d := time.Since(began); d < wait-50*time.Millisecond || d > wait+3*time.Second {
+		t.Fatalf("stop took %s, want about closeWait (%s)", d, wait)
+	}
+	if got, want := ev.all(), []string{"closer 2"}; !slices.Equal(got, want) {
+		t.Fatalf("closers %v, want %v: the one after the stuck closer is left behind", got, want)
+	}
+	if !logs.hasLine("level=WARN", "closers still running") {
+		t.Fatalf("no warning for the closer left running:\n%s", logs)
+	}
+}

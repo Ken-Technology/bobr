@@ -5,6 +5,8 @@ package store_test
 
 import (
 	"context"
+	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -75,6 +77,33 @@ func TestTryLock(t *testing.T) {
 		t.Fatal("the first process could not take the other lock after unlock")
 	} else {
 		u()
+	}
+}
+
+// A name Postgres refuses is an error that names it, quoted, and keeps the connection: the locks this
+// process holds stay held.
+func TestTryLockRefusedNameKeepsTheLocks(t *testing.T) {
+	a, b := openTwo(t)
+	unlock, ok := tryLock(t, a, "job:held")
+	if !ok {
+		t.Fatal("a free lock answered false")
+	}
+	defer unlock()
+	const bad = "bad\xff\x00name" // not UTF-8, and a NUL: Postgres refuses it as text
+	for range 2 {
+		u, ok, err := a.TryLock(context.Background(), bad)
+		if err == nil || ok || u != nil {
+			t.Fatalf("TryLock of a name Postgres refuses = %v, %v, want an error", ok, err)
+		}
+		if q := strconv.Quote(bad); !strings.Contains(err.Error(), q) {
+			t.Fatalf("error %q does not name the lock as %s", err, q)
+		}
+	}
+	if _, ok := tryLock(t, b, "job:held"); ok {
+		t.Fatal("another process took a lock this one still holds, after a name Postgres refused")
+	}
+	if _, ok := tryLock(t, a, "job:held"); ok {
+		t.Fatal("the process that holds the lock took it again")
 	}
 }
 

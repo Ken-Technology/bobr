@@ -21,8 +21,8 @@ var minJobEvery = time.Second
 // package may lower it.
 var stopWait = 10 * time.Second
 
-// closeWait is how long stop waits for the closers, all together.
-const closeWait = 10 * time.Second
+// closeWait is how long stop waits for the closers, all together. Tests in this package may lower it.
+var closeWait = 10 * time.Second
 
 // checkJobs refuses a job with no name, a name another job has, an Every under minJobEvery, or no Run.
 func checkJobs(jobs []api.Job) error {
@@ -77,6 +77,12 @@ func (s *Server) startJobs(ctx context.Context) []*runningJob {
 // take the lock is skipped. An error and a panic are logged, and the next round runs as planned.
 func (s *Server) round(ctx context.Context, j api.Job) {
 	log := s.Parts.Log
+	// First, so it also catches a panic in TryLock or in unlock, which runs before it.
+	defer func() {
+		if v := recover(); v != nil {
+			log.Error("job: round panicked", "job", j.Name, "panic", v, "stack", string(debug.Stack()))
+		}
+	}()
 	if !j.PerProcess {
 		unlock, ok, err := s.Parts.Store.TryLock(ctx, "job:"+j.Name)
 		if err != nil {
@@ -90,11 +96,6 @@ func (s *Server) round(ctx context.Context, j api.Job) {
 		}
 		defer unlock()
 	}
-	defer func() {
-		if v := recover(); v != nil {
-			log.Error("job: round panicked", "job", j.Name, "panic", v, "stack", string(debug.Stack()))
-		}
-	}()
 	if err := j.Run(ctx, s.API); err != nil && (ctx.Err() == nil || !errors.Is(err, ctx.Err())) {
 		log.Warn("job: round failed", "job", j.Name, "err", err)
 	}

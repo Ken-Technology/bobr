@@ -12,8 +12,8 @@ type Observers []core.CallObserver
 var _ core.CallObserver = Observers{}
 
 // CallEnded calls each observer's CallEnded in order.
-func (os Observers) CallEnded(e core.CallEnd) {
-	for _, o := range os {
+func (obs Observers) CallEnded(e core.CallEnd) {
+	for _, o := range obs {
 		o.CallEnded(e)
 	}
 }

@@ -37,15 +37,19 @@ func Wire(cfg config.Config, st core.Store, log *slog.Logger, version string) (a
 	if err != nil {
 		return api.Parts{}, err
 	}
-	st = changehook.Wrap(st, box, outbound.NewClient(cfg.OutboundPrivate == "deny"), log)
 
-	// Store wrappers, innermost first. Each embeds core.Store, so every method it does not change passes
-	// through. Every part below is built on the wrapped store.
+	// Store wrappers, innermost first, inside changehook.Wrap. Each embeds core.Store, so every core.Store
+	// method it does not change passes through. changehook.Wrap stays outermost: Background finds the
+	// change webhook delivery (its Run) on Parts.Store, and a wrapper outside it would hide it. Every
+	// part below is built on the wrapped store.
 
 	// prompts: the prompt guard.
 
 	// ab: the experiment state guard.
 
+	st = changehook.Wrap(st, box, outbound.NewClient(cfg.OutboundPrivate == "deny"), log)
+
+	// The parts every request needs, and how a person signs in.
 	p := api.Parts{Store: st, Box: box, Clock: systemClock{}, Log: log, Version: version, BootstrapToken: cfg.BootstrapToken, SignIn: "key"}
 	if cfg.OIDCIssuer != "" {
 		p.OIDC, err = signin.New(signin.Config{Issuer: cfg.OIDCIssuer, ClientID: cfg.OIDCClientID, ClientSecret: cfg.OIDCClientSecret,

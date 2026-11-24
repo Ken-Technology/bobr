@@ -7,11 +7,17 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"sync"
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 )
+
+// lockWait bounds connecting and each query on the lock connection, so a connection that died
+// silently does not hold the mutex, and every job's round, until TCP gives up.
+const lockWait = 5 * time.Second
 
 // locks is the one connection TryLock takes its locks on. An advisory lock belongs to the session that
 // took it, so it cannot live on the pool: a pooled connection goes back to whoever asks next. The lock
@@ -32,32 +38,42 @@ func (s *PG) TryLock(ctx context.Context, name string) (unlock func(), ok bool, 
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	if l.closed {
-		return nil, false, errors.New("lock " + name + ": the store is closed")
+		return nil, false, fmt.Errorf("lock %q: the store is closed", name)
 	}
 	if _, held := l.held[name]; held {
 		return nil, false, nil
 	}
 	if err := ctx.Err(); err != nil {
-		return nil, false, fmt.Errorf("lock %s: %w", name, err)
+		return nil, false, fmt.Errorf("lock %q: %w", name, err)
 	}
 	// A query fails on a connection that broke since the last one, so a failure gets one more try on a
 	// new connection.
 	for try := 0; ; try++ {
 		if l.conn == nil {
-			conn, err := pgx.ConnectConfig(ctx, s.pool.Config().ConnConfig.Copy())
+			cctx, cancel := context.WithTimeout(ctx, lockWait)
+			conn, err := pgx.ConnectConfig(cctx, s.pool.Config().ConnConfig.Copy())
+			cancel()
 			if err != nil {
-				return nil, false, fmt.Errorf("lock %s: connect: %w", name, err)
+				return nil, false, fmt.Errorf("lock %q: connect: %w", name, err)
 			}
 			l.conn, l.held = conn, map[string]uint64{} // the old locks died with the old connection
 			l.gen++
 		}
-		err = l.conn.QueryRow(ctx, "SELECT pg_try_advisory_lock(hashtext('bobr.lock'), hashtext($1))", name).Scan(&ok)
+		qctx, cancel := context.WithTimeout(ctx, lockWait)
+		err = l.conn.QueryRow(qctx, "SELECT pg_try_advisory_lock(hashtext('bobr.lock'), hashtext($1))", name).Scan(&ok)
+		cancel()
 		if err == nil {
 			break
 		}
+		// Postgres refused the name (a data exception, such as bytes that are not UTF-8) before taking
+		// anything, over a connection that still works: keep it, and the locks on it.
+		var pgErr *pgconn.PgError
+		if errors.As(err, &pgErr) && strings.HasPrefix(pgErr.Code, "22") {
+			return nil, false, fmt.Errorf("lock %q: %w", name, err)
+		}
 		l.drop()
 		if try > 0 || ctx.Err() != nil {
-			return nil, false, fmt.Errorf("lock %s: %w", name, err)
+			return nil, false, fmt.Errorf("lock %q: %w", name, err)
 		}
 	}
 	if !ok {
@@ -77,17 +93,19 @@ func (l *locks) unlock(name string, gen uint64) {
 		return
 	}
 	delete(l.held, name)
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), lockWait)
 	defer cancel()
 	if _, err := l.conn.Exec(ctx, "SELECT pg_advisory_unlock(hashtext('bobr.lock'), hashtext($1))", name); err != nil {
-		l.drop() // closing the connection gives every lock on it back
+		// Closing the connection is the one sure way to give the lock back: an unlock the server
+		// refused or cut off may have left it held, and the name is one Postgres took before.
+		l.drop()
 	}
 }
 
 // drop closes the connection. The caller holds mu.
 func (l *locks) drop() {
 	if l.conn != nil {
-		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		ctx, cancel := context.WithTimeout(context.Background(), lockWait)
 		_ = l.conn.Close(ctx)
 		cancel()
 	}

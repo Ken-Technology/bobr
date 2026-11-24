@@ -5,9 +5,11 @@ package api
 
 import (
 	"encoding/json"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -22,21 +24,15 @@ func TestNotBuilt(t *testing.T) {
 			patterns[rt.Format] = rt.Pattern
 		}
 	}
-	for _, f := range []ErrorFormat{FormatAdmin, FormatOpenAI, FormatAnthropic} {
-		if patterns[f] == "" {
-			t.Fatalf("no route uses error format %d", f)
-		}
-	}
-	const unknown = "POST /v1/later/{id}"
-	for _, tc := range []struct {
+	type testCase struct {
 		pattern string
 		format  ErrorFormat
-	}{
-		{patterns[FormatAdmin], FormatAdmin},
-		{patterns[FormatOpenAI], FormatOpenAI},
-		{patterns[FormatAnthropic], FormatAnthropic},
-		{unknown, FormatAdmin},
-	} {
+	}
+	cases := []testCase{{"POST /v1/later/{id}", FormatAdmin}} // a pattern no route has
+	for _, f := range slices.Sorted(maps.Keys(patterns)) {
+		cases = append(cases, testCase{patterns[f], f})
+	}
+	for _, tc := range cases {
 		t.Run(tc.pattern, func(t *testing.T) {
 			mux := http.NewServeMux()
 			mux.HandleFunc(tc.pattern, a.notBuilt)
@@ -69,6 +65,8 @@ func TestNotBuilt(t *testing.T) {
 				if v["type"] != "error" || e["type"] != "not_found_error" || e["message"] != msg {
 					t.Fatalf("anthropic format: %v", v)
 				}
+			default:
+				t.Fatalf("a route uses error format %d, which this test has no shape for: add it: %v", tc.format, v)
 			}
 		})
 	}
