@@ -62,7 +62,7 @@ func TestResolveStandIn(t *testing.T) {
 		query, key string
 		status     int
 	}{
-		{"?operation=support.nope", srv.AdminKey, 404},
+		{"?operation=support.nope&model=nope", srv.AdminKey, 404},
 		{"?operation=support.reply&type=nope", srv.AdminKey, 400},
 		{"?operation=support.reply", "", 401},
 		{"?operation=support.reply", "bobr_0000000000000000000000000000000000000000", 401},
@@ -70,5 +70,17 @@ func TestResolveStandIn(t *testing.T) {
 		if code, body := get(c.query, c.key); code != c.status {
 			t.Errorf("%s with key %q: status %d, want %d: %s", c.query, c.key, code, c.status, body)
 		}
+	}
+
+	// Like the real route, the stand-in resolves an unknown operation without registering it.
+	if code, body := get("?operation=support.other&model=small-1", srv.AdminKey); code != http.StatusOK {
+		t.Fatalf("unknown operation with a model: status %d: %s", code, body)
+	}
+	snap, err := srv.Parts.Registry.Snapshot(srv.Project)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := snap.Operations["support.other"]; ok {
+		t.Error("the stand-in registered operation support.other")
 	}
 }

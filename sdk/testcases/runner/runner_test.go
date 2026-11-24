@@ -7,7 +7,9 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"strconv"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -88,5 +90,31 @@ func TestStartProcessReportsBadDriver(t *testing.T) {
 	if _, err := d.Send(map[string]any{"op": "flush"}); err == nil ||
 		!(strings.Contains(err.Error(), "exited") || strings.Contains(err.Error(), "closed its stdout")) {
 		t.Fatalf("Send to a driver that has exited = %v", err)
+	}
+}
+
+// TestStartProcessCloseKillsChildren proves Close of a driver that does not exit kills the SDK sh runs
+// as a child too, not only sh, and names the problem once.
+func TestStartProcessCloseKillsChildren(t *testing.T) {
+	dir := t.TempDir()
+	d := runner.StartProcess(t, "sleep 300 & echo $! > child.pid; wait", dir)
+	var pid int
+	for deadline := time.Now().Add(5 * time.Second); pid == 0; time.Sleep(20 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal("the driver wrote no child.pid")
+		}
+		b, _ := os.ReadFile(filepath.Join(dir, "child.pid"))
+		pid, _ = strconv.Atoi(strings.TrimSpace(string(b)))
+	}
+
+	err := d.Close()
+	for deadline := time.Now().Add(5 * time.Second); syscall.Kill(pid, 0) == nil; time.Sleep(20 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			_ = syscall.Kill(pid, syscall.SIGKILL) // the child this test started, which Close left running
+			t.Fatalf("the driver's child %d still runs after Close", pid)
+		}
+	}
+	if err == nil || !strings.HasPrefix(err.Error(), "driver: it did not exit") {
+		t.Fatalf("Close of a driver that does not exit = %v", err)
 	}
 }
