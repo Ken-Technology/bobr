@@ -21,6 +21,9 @@ func TimeoutDefaults(next core.Resolver) core.Resolver {
 
 type timeoutDefaults struct{ next core.Resolver }
 
+// Unwrap is the resolver it wraps.
+func (r timeoutDefaults) Unwrap() core.Resolver { return r.next }
+
 func (r timeoutDefaults) Resolve(ctx context.Context, snap *core.Snapshot, in core.ResolveInput) (*core.Resolved, error) {
 	res, err := r.next.Resolve(ctx, snap, in)
 	if err != nil || res == nil || res.Type != core.TypeImage || len(res.Model.Route) == 0 {

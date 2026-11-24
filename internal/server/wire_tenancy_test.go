@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/Ken-Technology/bobr/internal/config"
+	"github.com/Ken-Technology/bobr/internal/core"
 	"github.com/Ken-Technology/bobr/internal/tenancy"
 	"github.com/Ken-Technology/bobr/internal/testdb"
 )
@@ -21,8 +22,12 @@ func TestWireTenancy(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, ok := p.Resolver.(*tenancy.Resolver); !ok {
-		t.Errorf("Parts.Resolver is %T, want *tenancy.Resolver", p.Resolver)
+	resolver := p.Resolver
+	if u, ok := resolver.(interface{ Unwrap() core.Resolver }); ok { // adapters: media timeout defaults
+		resolver = u.Unwrap()
+	}
+	if _, ok := resolver.(*tenancy.Resolver); !ok {
+		t.Errorf("Parts.Resolver is %T, want *tenancy.Resolver", resolver)
 	}
 	if p.TenantKeyBox == nil {
 		t.Error("Parts.TenantKeyBox is nil")
