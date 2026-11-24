@@ -113,6 +113,8 @@ type Request struct {
 	PromptCacheKey string          `json:"prompt_cache_key,omitempty"`
 	SessionID      string          `json:"session_id,omitempty"`
 	Format         string          `json:"format,omitempty"` // inbound format: "openai" | "anthropic" | "native"
+	// Variables fill the bound prompt: the native route's body variables, or the request's own.
+	Variables map[string]string `json:"variables,omitempty"`
 	// Extra holds inbound fields bobr does not model. Only an adapter whose
 	// format equals Format passes them through; every other adapter drops
 	// them, and a part's Raw the same way.
