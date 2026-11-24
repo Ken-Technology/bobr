@@ -23,6 +23,7 @@ import (
 	"github.com/Ken-Technology/bobr/internal/gate"
 	"github.com/Ken-Technology/bobr/internal/hold"
 	"github.com/Ken-Technology/bobr/internal/ledger"
+	"github.com/Ken-Technology/bobr/internal/modelcat"
 	"github.com/Ken-Technology/bobr/internal/outbound"
 	"github.com/Ken-Technology/bobr/internal/pool"
 	"github.com/Ken-Technology/bobr/internal/pricing"
@@ -196,6 +197,7 @@ func Wire(cfg config.Config, st core.Store, log *slog.Logger, version string) (a
 	// decided.
 
 	// catalog: family names to models.
+	p.Resolver = modelcat.NewFamilyResolver(p.Resolver)
 
 	// ab: the experiment's assignment.
 	p.Resolver = assign.Wrap(p.Resolver)
