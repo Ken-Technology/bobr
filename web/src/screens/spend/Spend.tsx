@@ -1,0 +1,305 @@
+// Copyright 2026 The bobr Authors
+// SPDX-License-Identifier: Apache-2.0
+
+// The spend screen: this month against the same days of last month, day by day, and split by group,
+// operation, model or vendor. It reads GET /admin/v1/spend twice, once per month, and sums the rows.
+import { type ReactNode, useRef, useState } from 'react';
+import type { SpendReport } from '../../api/types';
+import { count, dateShort, delta, money, moneyShort, percent } from '../../lib/format';
+import { useApi } from '../../lib/useApi';
+import { navigate } from '../../shell/route';
+import { FilterBar } from '../../ui/FilterBar';
+import { type Facet, type Filters, filtersFrom } from '../../ui/filter';
+import { Button, Card, CardHeader, EmptyState, ErrorState, Icon, IconButton, PageHeader, Segmented } from '../../ui/kit';
+import { Chart } from './Chart';
+import { callsLink, dailyCost, isoMidnight, type KeyTotal, type Month, monthOf, nextMonth, previousMonth, type Row, totalsByKey } from './data';
+
+type By = 'group' | 'operation' | 'model' | 'vendor';
+const BY: { value: By; label: string }[] = [
+  { value: 'group', label: 'Group' },
+  { value: 'operation', label: 'Operation' },
+  { value: 'model', label: 'Model' },
+  { value: 'vendor', label: 'Vendor' },
+];
+const FACETS: Facet[] = [
+  { key: 'group', label: 'group' },
+  { key: 'operation', label: 'operation' },
+];
+const DAY = 86_400_000;
+
+function sum<T>(items: T[], f: (t: T) => number): number {
+  return items.reduce((s, t) => s + f(t), 0);
+}
+
+// short is a day of m as "Nov 23"; dateShort reads local time, so it gets a local date.
+function short(m: Month, day: number): string {
+  return dateShort(new Date(m.start.getUTCFullYear(), m.start.getUTCMonth(), day).toISOString());
+}
+
+// change is "+8.4%" for cur against prev, or nothing when prev is 0.
+function change(cur: number, prev: number): string {
+  return prev > 0 ? delta(cur / prev - 1) : '';
+}
+
+// Shown is the last answer the screen drew, kept while the next one loads so the page does not blank.
+interface Shown { by: By; month: string; cur: Row[]; prev: Row[] }
+
+export function Spend({ query }: { query: URLSearchParams }) {
+  const now = new Date();
+  const month = monthOf(query.get('month'), now);
+  const prevMonth = previousMonth(month);
+  const thisMonth = monthOf(null, now);
+  const isCurrent = month.key === thisMonth.key;
+  const byParam = query.get('by');
+  const by: By = BY.some((b) => b.value === byParam) ? (byParam as By) : 'group';
+  const key = query.get('key') ?? undefined;
+  const filters = filtersFrom(query, FACETS);
+  const [free, setFree] = useState('');
+
+  const ask = (m: Month) => ({ by, interval: 'day', since: isoMidnight(m.start), until: isoMidnight(m.end), ...filters });
+  const cur = useApi<SpendReport>('/admin/v1/spend', ask(month));
+  const prev = useApi<SpendReport>('/admin/v1/spend', ask(prevMonth));
+
+  const last = useRef<Shown | null>(null);
+  if (cur.data && prev.data) last.current = { by, month: month.key, cur: cur.data.rows, prev: prev.data.rows };
+  const shown = last.current?.month === month.key ? last.current : null;
+
+  // go writes changes to the hash query; undefined removes a parameter.
+  const go = (changes: Record<string, string | undefined>) => {
+    const q = new URLSearchParams(query);
+    for (const [k, v] of Object.entries(changes)) {
+      if (v === undefined || v === '') q.delete(k);
+      else q.set(k, v);
+    }
+    const s = q.toString();
+    navigate('#/spend' + (s ? `?${s}` : ''));
+  };
+  const toMonth = (m: Month) => go({ month: m.key === thisMonth.key ? undefined : m.key });
+
+  const onFilter = (next: Filters, text: string) => {
+    setFree(text);
+    go(Object.fromEntries(FACETS.map((f) => [f.key, next[f.key]])));
+  };
+
+  const error = cur.error ?? prev.error;
+  let body: ReactNode = null;
+  if (error) {
+    body = <ErrorState error={error} onRetry={() => { cur.reload(); prev.reload(); }} />;
+  } else if (shown) {
+    body = (
+      <View
+        month={month}
+        prevMonth={prevMonth}
+        isCurrent={isCurrent}
+        now={now}
+        by={shown.by}
+        selected={key}
+        filters={filters}
+        cur={shown.cur}
+        prev={shown.prev}
+        onBy={(b) => go({ by: b === 'group' ? undefined : b, key: undefined })}
+        onKey={(k) => go({ key: k === key ? undefined : k })}
+        segBy={by}
+      />
+    );
+  }
+
+  return (
+    <div className="spend">
+      <PageHeader
+        icon="spend"
+        title="Spend"
+        actions={
+          <>
+            <IconButton icon="chevr" label="Previous month" className="spend-back" onClick={() => toMonth(prevMonth)} />
+            <Button size="sm" icon="cal" onClick={() => toMonth(thisMonth)}>{month.long}</Button>
+            <IconButton icon="chevr" label="Next month" disabled={isCurrent} onClick={() => toMonth(nextMonth(month))} />
+          </>
+        }
+      />
+      <div className="scroll">
+        <div className="content">
+          <div className="spend-filter">
+            <FilterBar facets={FACETS} value={filters} free={free} onChange={onFilter} placeholder="Filter spend" />
+            {free.trim() !== '' && <p className="spend-hint">Filter with group: or operation:.</p>}
+          </div>
+          {body}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+interface ViewProps {
+  month: Month;
+  prevMonth: Month;
+  isCurrent: boolean;
+  now: Date;
+  by: By; // the dimension of the rows shown
+  segBy: By; // the dimension asked, which the control shows while its rows load
+  selected?: string;
+  filters: Filters;
+  cur: Row[];
+  prev: Row[];
+  onBy(b: By): void;
+  onKey(k: string): void;
+}
+
+function View({ month, prevMonth, isCurrent, now, by, segBy, selected, filters, cur, prev, onBy, onKey }: ViewProps) {
+  const today = isCurrent ? now.getUTCDate() : undefined;
+  const total = sum(cur, (r) => r.cost_usd);
+  const prevTotal = sum(prev, (r) => r.cost_usd);
+  const prevSame = today === undefined ? prevTotal : sum(totalsByKey(prev, today), (t) => t.cost);
+  const prevShort = prevMonth.name.slice(0, 3);
+  const monthLink = callsLink(month.start, month.end, filters);
+
+  const against = prevSame > 0
+    ? <><b>{delta(total / prevSame - 1)}</b> against {money(prevSame)} {today ? `by ${short(prevMonth, today)}` : `in ${prevMonth.name}`}</>
+    : <>Nothing spent {today ? `by ${short(prevMonth, today)}` : `in ${prevMonth.name}`}</>;
+
+  const hasWasted = cur.some((r) => r.wasted_cost_usd !== undefined);
+  const wasted = sum(cur, (r) => r.wasted_cost_usd ?? 0);
+  const unpriced = sum(cur, (r) => r.unpriced_calls ?? 0);
+
+  const key = selected;
+  const curDays = dailyCost(cur, month, key);
+  const prevDays = dailyCost(prev, prevMonth, key);
+
+  return (
+    <>
+      <div className="spend-stats">
+        <div className="stat">
+          <div className="lb">{isCurrent ? 'Spent this month' : `Spent in ${month.long}`}</div>
+          <div className="big"><a className="spend-num" href={monthLink}>{money(total)}</a></div>
+          <div className="dl">{against}</div>
+        </div>
+        {isCurrent ? (
+          <div className="stat">
+            <div className="lb">Projected for {month.name}</div>
+            <div className="mid">{moneyShort(total / ((now.getTime() - month.start.getTime()) / (month.end.getTime() - month.start.getTime())))}</div>
+            <div className="dl">{prevMonth.name} closed at {money(prevTotal)}</div>
+          </div>
+        ) : (
+          <div className="stat">
+            <div className="lb">Calls</div>
+            <div className="mid">{count(sum(cur, (r) => r.calls))}</div>
+            <div className="dl">
+              <a className="spend-num" href={callsLink(month.start, month.end, { ...filters, status: 'error' })}>
+                {failed(sum(cur, (r) => r.errors))}
+              </a>
+            </div>
+          </div>
+        )}
+        {hasWasted && (
+          <div className="stat">
+            <div className="lb">Spent on failed attempts</div>
+            <div className="mid">{money(wasted)}</div>
+            {total > 0 && <div className="dl">{percent(wasted / total)} of spend</div>}
+          </div>
+        )}
+      </div>
+      {unpriced > 0 && (
+        <p className="spend-unpriced">
+          <Icon name="info" size={14} />
+          {unpriced === 1 ? '1 call had no price and counts as $0.' : `${count(unpriced)} calls had no price and count as $0.`}
+        </p>
+      )}
+
+      <Card>
+        <CardHeader title={key === undefined ? 'Daily spend' : <>Daily spend: <span className="mono">{key}</span></>}>
+          <div className="spend-legend">
+            <span><i />{month.name}</span>
+            <span><i className="prev" />{prevMonth.name}</span>
+          </div>
+        </CardHeader>
+        <Chart
+          days={month.days}
+          current={today === undefined ? curDays : curDays.slice(0, today)}
+          previous={prevDays}
+          label={(d) => short(month, d)}
+          previousLabel={(d) => short(prevMonth, d)}
+          monthName={month.name}
+          previousName={prevMonth.name}
+          today={today}
+          ariaLabel={`Daily spend${key === undefined ? '' : ` of ${key}`}, ${month.long} against ${prevMonth.long}`}
+          onOpen={(d) => {
+            const since = new Date(month.start.getTime() + (d - 1) * DAY);
+            navigate(callsLink(since, new Date(since.getTime() + DAY), key === undefined ? filters : { ...filters, [by]: key }));
+          }}
+        />
+      </Card>
+
+      <div className="spend-gap" />
+
+      <Card>
+        <CardHeader title="Breakdown">
+          <Segmented<By> label="Break down by" value={segBy} options={BY} onChange={onBy} />
+        </CardHeader>
+        <Breakdown
+          by={by}
+          rows={totalsByKey(cur)}
+          prev={totalsByKey(prev, today)}
+          total={total}
+          prevShort={prevShort}
+          selected={key}
+          link={(k) => callsLink(month.start, month.end, { ...filters, [by]: k })}
+          onKey={onKey}
+          empty={isCurrent ? `No calls in ${month.name} yet.` : `No calls in ${month.long}.`}
+        />
+      </Card>
+    </>
+  );
+}
+
+function failed(n: number): string {
+  return n === 1 ? '1 failed attempt' : `${count(n)} failed attempts`;
+}
+
+function Breakdown({ by, rows, prev, total, prevShort, selected, link, onKey, empty }: {
+  by: By;
+  rows: KeyTotal[];
+  prev: KeyTotal[];
+  total: number;
+  prevShort: string;
+  selected?: string;
+  link(key: string): string;
+  onKey(key: string): void;
+  empty: string;
+}) {
+  if (!rows.length) return <EmptyState className="spend-empty" title={empty} />;
+  const before = new Map(prev.filter((t) => !t.others).map((t) => [t.key, t.cost]));
+  return (
+    <div className="spend-bd">
+      <div className="tr th">
+        <span>{BY.find((b) => b.value === by)!.label}</span>
+        <span>Calls</span>
+        <span>Spend</span>
+        <span>Share</span>
+        <span>vs {prevShort}</span>
+      </div>
+      {rows.map((t) => {
+        const share = total > 0 ? t.cost / total : 0;
+        const on = !t.others && t.key === selected;
+        return (
+          <div key={t.others ? '\u0000others' : t.key} className={on ? 'tr on' : 'tr'}>
+            {t.others ? (
+              <span className="nm muted">Others</span>
+            ) : (
+              <span className="nm">
+                <button type="button" className="spend-key mono" aria-pressed={on} title={t.key} onClick={() => onKey(t.key)}>
+                  {t.key}
+                </button>
+              </span>
+            )}
+            <span className="muted">
+              {t.others ? count(t.calls) : <a className="spend-num" href={link(t.key)} aria-label={`Calls of ${t.key}`}>{count(t.calls)}</a>}
+            </span>
+            <span>{money(t.cost)}</span>
+            <span className="share"><span className="bar"><i style={{ width: `${Math.min(100, share * 100)}%` }} /></span>{percent(share)}</span>
+            <span className="muted">{t.others ? '' : change(t.cost, before.get(t.key) ?? 0)}</span>
+          </div>
+        );
+      })}
+    </div>
+  );
+}
