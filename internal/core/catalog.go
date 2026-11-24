@@ -426,7 +426,7 @@ type CatalogStore interface {
 	PutListings(ctx context.Context, project, vendor string, listed []Listing, at time.Time) (gone []Listing, err error)
 	ListListings(ctx context.Context, project, vendor string) ([]Listing, error) // vendor "" means every vendor
 	MarkGone(ctx context.Context, project, vendor, vendorModel, reason string, at time.Time) (bool, error)
-	AddReview(ctx context.Context, it ReviewItem) (ReviewItem, bool, error) // false: an open item with that project, kind and subject exists, and is returned
+	AddReview(ctx context.Context, it ReviewItem) (ReviewItem, bool, error) // false: an open item with that project, kind and subject exists, or for kind unmatched a rejected one, and is returned
 	ListReview(ctx context.Context, q ReviewQuery) ([]ReviewItem, error)
 	ResolveReview(ctx context.Context, project string, id int64, status, by, reason string, at time.Time) (ReviewItem, error)
 	AddMove(ctx context.Context, m Move) (Move, error)
