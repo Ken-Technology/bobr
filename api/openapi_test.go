@@ -110,6 +110,10 @@ var routes = []struct{ method, path, role string }{
 	// tenancy:
 
 	// surfaces:
+
+	{"GET", "/admin/v1/skills", "read"},
+
+	{"GET", "/admin/v1/skills/{name}", "read"},
 }
 
 // coreSchemas maps each component schema named after a core struct to that struct.
