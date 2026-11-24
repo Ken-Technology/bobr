@@ -133,6 +133,51 @@ Five commands work on an object of any kind: `settings`, `vendor`, `model`, `gro
 
 `bobr member set ana@example.com --role admin --reason "first admin"` lets a person (or, with `@example.com`, everyone of a domain) sign in to the web app with a role; `member delete` and `member list` remove and show them.
 
+## Batch jobs
+
+A batch job runs one operation on many rows by a deadline, each row on the cheapest lane (`sync`, `flex` or a vendor's `batch` API) that meets it. Every `bobr batch` command but `submit` is one request and an MCP tool of its words joined by `_` (`batch_create`, `batch_add`, `batch_start`, `batch_close`, `batch_cancel`, `batch_list`, `batch_show`, `batch_results`). A job is not registry config, so none of them is an audited write: they take no `--reason` and no `--dry-run`.
+
+| Command | Request | What it does |
+| -- | -- | -- |
+| `bobr batch create --op O [flags]` | `POST /v1/batch/jobs` | creates a draft job, with up to 1,000 rows from `--rows`; 201 for a new job, 200 for a repeat of `--idempotency-key` |
+| `bobr batch add <id> --rows FILE` | `POST /v1/batch/jobs/{id}/rows` | adds up to 10,000 rows to a job that takes rows: a draft, or a running open job |
+| `bobr batch start <id>` | `POST /v1/batch/jobs/{id}/start` | starts a draft: its deadline counts from now |
+| `bobr batch close <id>` | `POST /v1/batch/jobs/{id}/close` | closes an open job: it takes no more rows and ends once they are done |
+| `bobr batch cancel <id> [--reason R]` | `POST /v1/batch/jobs/{id}/cancel` | cancels the job; rows not done yet are canceled. Another key's job needs role `change` |
+| `bobr batch list [--state S] [--operation O] [--cursor C] [--limit N]` | `GET /v1/batch/jobs` | lists jobs, newest first: a `call` key sees its own, `read` and above every job of the project |
+| `bobr batch show <id>` | `GET /v1/batch/jobs/{id}` | shows a job: its state, row counts and cost |
+| `bobr batch results <id> [--state S] [--after C] [--limit N]` | `GET /v1/batch/jobs/{id}/results` | shows the rows' results in the order they were added, up to 1,000 a page |
+| `bobr batch submit FILE --op O [flags]` | several | creates, fills and starts a job from a file of any size; CLI only |
+
+A job of another `call` key answers `not_found`. The flags of `batch create` set its spec, and only the flags given are sent:
+
+| Flag | Spec key | Value |
+| -- | -- | -- |
+| `--op` | `operation` | the operation every row runs; required |
+| `--within` | `within` | a duration from `5m` to `168h`, counted from the start, sent as given; default `24h` |
+| `--deadline` | `deadline` | an RFC 3339 time, 5 minutes to 168 hours ahead; not with `--within` |
+| `--lanes` | `lanes` | comma-separated, like `batch,flex,sync`, sent as an array; default all three |
+| `--escalate` | `escalate` | `never` (the default) or `auto`, which moves the rows of a late vendor batch to a faster lane and needs `--max-cost` |
+| `--max-cost` | `max_cost_usd` | the most the job may spend, in USD |
+| `--confidence` | `confidence` | the quantile a vendor's turnaround is read at, 0.5 to 0.999; default 0.95 |
+| `--open` | `open` | the job keeps taking rows after the start, until `batch close` |
+| `--min-chunk-rows` | `min_chunk_rows` | an open job's rows a vendor batch waits for; default 1000 |
+| `--max-wait` | `max_wait_s` | a duration of whole seconds, like `300s`, sent in seconds: the longest an open job's oldest queued row waits |
+| `--max-concurrency` | `max_concurrency` | the job's sync and flex rows at once; default 8 |
+| `--idempotency-key` | | sent as the `Idempotency-Key` header: a repeat answers the first job |
+
+`--rows` names a JSONL file, or `-` for standard input (over MCP, the argument is the content itself). Each non-empty line is one row, a JSON object, sent in order as the `rows` array: a chat row `{"custom_id": "doc-001", "tenant": "t1", "entity": "e1", "unit": "u1", "request": {"messages": [{"role": "user", "content": [{"type": "text", "text": "..."}]}], "max_tokens": 64}}`, or an embedding row `{"custom_id": "doc-002", "embed": {"input": ["..."], "dimensions": 4}}`. `tenant`, `entity` and `unit` are optional, and no vendor sees them or the `custom_id`. A line that is not a JSON object is a usage error (exit 2) that names its line, and so is a file over the command's row cap or with no rows; nothing is sent.
+
+`bobr batch submit FILE` takes `--op`, `--within`, `--deadline`, `--lanes`, `--escalate`, `--max-cost` and `--confidence` as `batch create` does, plus `--format` and `--wait`:
+
+1. It reads the whole file before it sends anything. With `--format native` (the default) each non-empty line is a row as above; with `--format openai` each is an OpenAI batch line, `{"custom_id": ..., "method": "POST", "url": "/v1/chat/completions" or "/v1/embeddings", "body": {...}}`, whose chat body becomes the row's `request` and whose embeddings body's `input` and `dimensions` become its `embed`. A bad line exits 2 with `<file>:<line>: <why>`, and so does a file with no rows.
+2. It creates the job with the spec and no rows.
+3. It reads the file again and adds the rows in pages of at most 10,000 rows and 30 MiB.
+4. It starts the job, and without `--wait` prints it and exits 0.
+5. With `--wait` it reads the job every 2 seconds until it is `completed` or `canceled`, then prints it and exits 0, whatever its rows did: the job's `counts` say how many succeeded, failed or were canceled. Without `--json`, each read prints a progress line on stderr.
+
+A request that fails exits with its code (3 to 6, as above). When the job was already created, stderr also says `job <id> is left as it is; cancel it with: bobr batch cancel <id>`. Ctrl-C while waiting exits 1 and names the job, which runs on.
+
 ## `--curl`
 
 Every catalog command takes `--curl`: it prints the request the command would send as one `curl` line, and sends nothing. The line has the method, the URL with its query, the headers and the JSON body. The key is never printed: the line sends `"Authorization: Bearer $BOBR_KEY"`, so the shell fills it in when you run the line. Set `BOBR_KEY` in that shell when your key lives in the config file.
