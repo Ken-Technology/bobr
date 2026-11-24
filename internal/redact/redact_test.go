@@ -4,6 +4,7 @@
 package redact_test
 
 import (
+	"encoding/json"
 	"strings"
 	"testing"
 
@@ -37,6 +38,22 @@ func TestText(t *testing.T) {
 			"upstream said: Bearer [redacted] was refused"},
 		{"nothing to mask", `{"messages":[{"role":"user","content":"Hello, the api key header is set"}]}`, nil,
 			`{"messages":[{"role":"user","content":"Hello, the api key header is set"}]}`},
+		{"risk word", "the risk-assessment-framework-v2 plan", nil, "the risk-assessment-framework-v2 plan"},
+		// A captured text is JSON: a newline is "\n", a tab "\t", and <, > and & are \u escapes.
+		{"json: key on its own line", jsonText("my key is:\nsk-proj-0123456789abcdefXYZ\nthanks"), nil,
+			jsonText("my key is:\n[redacted]\nthanks")},
+		{"json: key in angle brackets", jsonText("<sk-proj-0123456789abcdefXYZ>"), nil, jsonText("<[redacted]>")},
+		{"json: authorization on its own line", jsonText("hi\nAuthorization: Basic dXNlcjpwYXNz\n"), nil,
+			jsonText("hi\nAuthorization: Basic [redacted]\n")},
+		{"json: api_key after &", jsonText("https://example.com/v1?a=1&api_key=SECRET123"), nil,
+			jsonText("https://example.com/v1?a=1&api_key=[redacted]")},
+		{"json: bearer after a tab", jsonText("token:\tBearer abc.def"), nil, jsonText("token:\tBearer [redacted]")},
+		{"json: bearer token on the next line", jsonText("Bearer\nabc.def"), nil, jsonText("Bearer [redacted]")},
+		{"json: scheme then a tab", jsonText("Authorization: Basic\tdXNlcjpwYXNz"), nil,
+			jsonText("Authorization: Basic\t[redacted]")},
+		{"json: value on the next line", jsonText("api_key:\nzzz-123"), nil, jsonText("api_key:\n[redacted]")},
+		{"json: risk word on its own line", jsonText("plan:\nrisk-assessment-framework-v2"), nil,
+			jsonText("plan:\nrisk-assessment-framework-v2")},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			if got := redact.Text(tc.in, tc.secrets...); got != tc.want {
@@ -44,4 +61,13 @@ func TestText(t *testing.T) {
 			}
 		})
 	}
+}
+
+// jsonText is s as a JSON string, the way the pipeline hands a text to the capture writer.
+func jsonText(s string) string {
+	b, err := json.Marshal(s)
+	if err != nil {
+		panic(err)
+	}
+	return string(b)
 }

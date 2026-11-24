@@ -280,7 +280,8 @@ func TestCaptureRedactsKeys(t *testing.T) {
 	fakeA.Key = vendorKey
 
 	fakeA.SetDefault(fakevendor.Reply{Text: "echo " + vendorKey + " " + srv.AdminKey})
-	question, _ := json.Marshal("Authorization: Bearer " + srv.AdminKey + " and x-api-key: " + vendorKey)
+	// The last key sits on its own line, the way people paste one: in the captured JSON it follows "\n".
+	question, _ := json.Marshal("Authorization: Bearer " + srv.AdminKey + " and x-api-key: " + vendorKey + "\nmy key:\n" + vendorKey)
 	first := captureCall(t, srv, "support.reply", strings.Trim(string(question), `"`))
 	fakeA.Script(captureVendorError("bad key " + vendorKey))
 	second := captureCall(t, srv, "support.reply", captureAsk)
