@@ -39,13 +39,13 @@ await foreach (var ev in bobr.StreamAsync(new CallRequest { Operation = "support
 }
 ```
 
-Besides `Tenant`, a `CallRequest` can set `Entity`, `Unit`, `Session`, `Run` (the eval run the call belongs to, sent as `X-Bobr-Run`) and `TraceParent` (the W3C trace context of your span, sent as `traceparent`). Each travels as a header, so it must be printable ASCII.
+Besides `Tenant`, a `CallRequest` can set `Entity`, `Unit`, `Session`, `Run` (the eval run the call belongs to, sent as `X-Bobr-Run`), `Variant` (run this variant of the operation instead of drawing one, sent as `X-Bobr-Variant`) and `TraceParent` (the W3C trace context of your span, sent as `traceparent`). Each travels as a header, so it must be printable ASCII.
 
-`ResolveAsync` returns the config a call would run with: the typed fields, and `Raw`, bobr's JSON as it was sent. `ReportAsync` posts ledger rows made elsewhere, as `JsonObject`s in bobr's `CallRow` shape. `FlushAsync` posts the rows of direct calls that are still queued and returns how many are left.
+`ResolveAsync` returns the config a direct call would run with: the named `Variant`, or, when none is named, the operation's stable variant (bobr's `fallback=true`), never an A/B arm. A `ResolveQuery` takes no unit. The answer has the typed fields, and `Raw`, bobr's JSON as it was sent. `ReportAsync` posts ledger rows made elsewhere, as `JsonObject`s in bobr's `CallRow` shape. `FlushAsync` posts the rows of direct calls that are still queued and returns how many are left.
 
 ## When the gateway is down
 
-The gateway is down when a request gets no HTTP answer, or a 502, 503 or 504 without an `X-Bobr-Call-Id` header. Then, if the app holds a key for the operation's first vendor and that vendor speaks the OpenAI format, the client calls it directly with the last config it resolved for that operation, tenant and entity, and posts the call's ledger row once the gateway answers again. With no key, no cached config or another kind of vendor, the call fails with `gateway_unreachable`. The direct call goes only to an https endpoint or one on this machine: the app's vendor key never travels over plain http.
+The gateway is down when a request gets no HTTP answer, or a 502, 503 or 504 without an `X-Bobr-Call-Id` header. Then, if the app holds a key for the operation's first vendor and that vendor speaks the OpenAI format, the client calls it directly with the last config it resolved for that operation, tenant, entity and variant (the stable variant for a call that names none, never the A/B arm one unit drew), and posts the call's ledger row once the gateway answers again. With no key, no cached config or another kind of vendor, the call fails with `gateway_unreachable`. So does a call whose config bobr marked `no_direct_fallback` (a rule that must hold even while the gateway is down): it never goes to the vendor directly. A call that names a variant falls back only on that variant's own config. The direct call goes only to an https endpoint or one on this machine: the app's vendor key never travels over plain http.
 
 ```csharp
 using var bobr = new BobrClient(new BobrOptions

@@ -73,6 +73,9 @@ export function ModelList({ r }: { r: Registry }) {
   );
 }
 
+// byToken reports whether a price bills tokens: it has no unit price, or an input or output price too.
+const byToken = (p: Price) => !p.per_unit || !!p.input || !!p.output;
+
 // Per million tokens, with what a price of 0 means, as the server bills it.
 function PriceRows({ p }: { p: Price }) {
   const row = (label: string, v: number | undefined, zero: string) => (
@@ -81,10 +84,9 @@ function PriceRows({ p }: { p: Price }) {
       <dd className={v ? undefined : 'muted rg-zero'}>{v ? money(v) : zero}</dd>
     </div>
   );
-  const byToken = !p.per_unit || p.input || p.output;
   return (
     <dl className="kv rg-price">
-      {byToken && (
+      {byToken(p) && (
         <>
           {row('Input', p.input, money(0))}
           {row('Cache read', p.cache_read, 'Billed at input')}
@@ -125,6 +127,7 @@ export function ModelPage({ r, name }: { r: Registry; name: string }) {
     );
   }
   const m = specOf<ModelSpec>(o);
+  const price = m.price ?? {};
   const caps = m.capabilities ?? {};
   const users = r.operations.map((op) => opView(r, op)).filter((v) => modelsRun(v).has(name));
   return (
@@ -140,8 +143,10 @@ export function ModelPage({ r, name }: { r: Registry; name: string }) {
           </dl>
           <div className="two rg-top">
             <Card>
-              <CardHeader title="Price"><span className="muted rg-hint">USD per 1M tokens</span></CardHeader>
-              <div className="cb"><PriceRows p={m.price ?? {}} /></div>
+              <CardHeader title="Price">
+                <span className="muted rg-hint">{byToken(price) ? 'USD per 1M tokens' : `USD per ${price.unit_kind ?? 'unit'}`}</span>
+              </CardHeader>
+              <div className="cb"><PriceRows p={price} /></div>
             </Card>
             <Card>
               <CardHeader title="Capabilities" />

@@ -37,13 +37,15 @@ for await (const ev of bobr.stream({ operation: "support.reply", messages: [{ ro
 }
 ```
 
-bobr's registry decides the model, the vendor, the max tokens and the thinking level for `support.reply`. A request can also pass `model`, `maxTokens`, `temperature`, `thinking`, `entity`, `unit`, `session`, `run` (the eval run the call belongs to, sent as `X-Bobr-Run`), `traceparent` (the W3C trace context of your span) and an `AbortSignal` as `signal`.
+bobr's registry decides the model, the vendor, the max tokens and the thinking level for `support.reply`. A request can also pass `model`, `maxTokens`, `temperature`, `thinking`, `entity`, `unit`, `session`, `run` (the eval run the call belongs to, sent as `X-Bobr-Run`), `variant` (run this variant of the operation instead of drawing one, sent as `X-Bobr-Variant`), `traceparent` (the W3C trace context of your span) and an `AbortSignal` as `signal`.
+
+`resolve({ operation, model?, tenant?, entity?, variant? })` returns the config a direct call would run with: the named variant, or, when none is named, the operation's stable variant (bobr's `fallback=true`), never an A/B arm. It takes no unit.
 
 The URL must be an http or https URL with no user name or password; the constructor throws a `TypeError` for anything else. Other options: `timeoutMs` (default 60000; it bounds the wait for the response headers), `resolveTtlMs` (default 300000), `vendorKeys`, `configPath` and `fetch`.
 
 ## When the gateway is down
 
-The client keeps the last config bobr resolved for each operation, tenant and entity. When the gateway does not answer, or the answer is a 502, 503 or 504 without `X-Bobr-Call-Id` (from a proxy in front of bobr, or from bobr when it cannot check the key), and the app holds a key for the operation's first vendor, the client calls that vendor directly and posts the call to bobr's ledger once the gateway is back:
+The client keeps the last config bobr resolved for each operation, tenant, entity and variant: the stable variant for a call that names none, never the A/B arm one unit drew. When the gateway does not answer, or the answer is a 502, 503 or 504 without `X-Bobr-Call-Id` (from a proxy in front of bobr, or from bobr when it cannot check the key), and the app holds a key for the operation's first vendor, the client calls that vendor directly and posts the call to bobr's ledger once the gateway is back:
 
 ```ts
 const bobr = new Bobr({
@@ -52,7 +54,7 @@ const bobr = new Bobr({
 });
 ```
 
-With no cached config, or no key for that vendor, the call fails with `gateway_unreachable`. Only vendors with an OpenAI-compatible API (`openai` adapter) can be called directly for now. The direct call goes only to an https endpoint or one on this machine: the app's vendor key never travels over plain http. The config file holds no keys.
+With no cached config, or no key for that vendor, the call fails with `gateway_unreachable`. So does a call whose config bobr marked `no_direct_fallback` (a rule that must hold even while the gateway is down): it never goes to the vendor directly. A call that names a variant falls back only on that variant's own config. Only vendors with an OpenAI-compatible API (`openai` adapter) can be called directly for now. The direct call goes only to an https endpoint or one on this machine: the app's vendor key never travels over plain http. The config file holds no keys.
 
 ## Errors
 

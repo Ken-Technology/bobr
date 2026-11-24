@@ -151,7 +151,10 @@ public sealed partial class BobrClient : IDisposable
         }
     }
 
-    /// <summary>Resolves the config a call would run with, and keeps it for the fallback (R7).</summary>
+    /// <summary>
+    /// Resolves the config a direct call runs with, and keeps it for the fallback (R7): the named variant, else the
+    /// operation's stable one, never a unit's draw.
+    /// </summary>
     public async Task<Resolved> ResolveAsync(ResolveQuery query, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(query);
@@ -163,13 +166,14 @@ public sealed partial class BobrClient : IDisposable
     async Task<Resolved> ResolveAndCacheAsync(ResolveQuery query, CancellationToken cancellationToken)
     {
         var path = new StringBuilder("/admin/v1/resolve?operation=").Append(Uri.EscapeDataString(query.Operation)).Append("&type=chat");
-        foreach (var (name, value) in new[] { ("model", query.Model), ("tenant", query.Tenant), ("entity", query.Entity), ("unit", query.Unit) })
+        foreach (var (name, value) in new[] { ("model", query.Model), ("tenant", query.Tenant), ("entity", query.Entity) })
         {
             if (!string.IsNullOrEmpty(value))
             {
                 path.Append('&').Append(name).Append('=').Append(Uri.EscapeDataString(value));
             }
         }
+        path.Append(string.IsNullOrEmpty(query.Variant) ? "&fallback=true" : "&variant=" + Uri.EscapeDataString(query.Variant));
         var (response, failure) = await SendAsync(ToBobr(HttpMethod.Get, path.ToString(), null), cancellationToken);
         if (response is null)
         {
@@ -186,7 +190,7 @@ public sealed partial class BobrClient : IDisposable
         }
         lock (_lock)
         {
-            _cache[CacheKey(query.Operation, query.Tenant, query.Entity)] = new Cached(resolved, DateTimeOffset.UtcNow);
+            _cache[CacheKey(query.Operation, query.Tenant, query.Entity, query.Variant)] = new Cached(resolved, DateTimeOffset.UtcNow);
         }
         await SaveConfigFileAsync();
         return resolved;
@@ -314,7 +318,7 @@ public sealed partial class BobrClient : IDisposable
         {
             ("X-Bobr-Operation", request.Operation), ("X-Bobr-Tenant", request.Tenant), ("X-Bobr-Entity", request.Entity),
             ("X-Bobr-Unit", request.Unit), ("X-Bobr-Session", request.Session), ("X-Bobr-Run", request.Run),
-            ("traceparent", request.TraceParent),
+            ("traceparent", request.TraceParent), ("X-Bobr-Variant", request.Variant),
         };
         foreach (var (name, value) in headers)
         {
@@ -366,13 +370,13 @@ public sealed partial class BobrClient : IDisposable
         bool fresh;
         lock (_lock)
         {
-            fresh = _cache.TryGetValue(CacheKey(request.Operation, request.Tenant, request.Entity), out var c) && DateTimeOffset.UtcNow - c.At <= _ttl;
+            fresh = _cache.TryGetValue(CacheKey(request.Operation, request.Tenant, request.Entity, request.Variant), out var c) && DateTimeOffset.UtcNow - c.At <= _ttl;
         }
         if (!fresh)
         {
             try
             {
-                var query = new ResolveQuery { Operation = request.Operation, Tenant = request.Tenant, Entity = request.Entity, Unit = request.Unit };
+                var query = new ResolveQuery { Operation = request.Operation, Tenant = request.Tenant, Entity = request.Entity, Variant = request.Variant };
                 await ResolveAndCacheAsync(query, cancellationToken);
             }
             catch (Exception)
@@ -383,14 +387,14 @@ public sealed partial class BobrClient : IDisposable
         await PostQuietlyAsync(cancellationToken);
     }
 
-    // CacheKey is R7's key: the whole operation, tenant and entity, joined by a character none of them holds.
-    static string CacheKey(string operation, string? tenant, string? entity) => $"{operation}\0{tenant}\0{entity}";
+    // CacheKey is R7's key: the whole operation, tenant, entity and variant, joined by a character none of them holds.
+    static string CacheKey(string operation, string? tenant, string? entity, string? variant) => $"{operation}\0{tenant}\0{entity}\0{variant}";
 
-    Resolved? CachedConfig(string operation, string? tenant, string? entity)
+    Resolved? CachedConfig(string operation, string? tenant, string? entity, string? variant)
     {
         lock (_lock)
         {
-            return _cache.GetValueOrDefault(CacheKey(operation, tenant, entity))?.Resolved;
+            return _cache.GetValueOrDefault(CacheKey(operation, tenant, entity, variant))?.Resolved;
         }
     }
 
