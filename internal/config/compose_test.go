@@ -12,9 +12,10 @@ import (
 )
 
 // closeWaits is how long bobr serve may still run after BOBR_SHUTDOWN_TIMEOUT:
-// Server.Background's stop in internal/server/server.go waits up to 10s for the
-// calls in flight, 10s to close the capture writer and 10s to close the ledger.
-const closeWaits = 30 * time.Second
+// Server.Background's stop in internal/server/server.go makes four 10-second
+// waits: one for the calls in flight and the jobs together, one to close the
+// capture writer, one to close the ledger and one for the closers.
+const closeWaits = 40 * time.Second
 
 // TestComposeStopGraceCoversShutdown checks that Docker does not kill bobr while
 // it still closes the ledger: stop_grace_period in compose.yaml must be at least
@@ -40,6 +41,6 @@ func TestComposeStopGraceCoversShutdown(t *testing.T) {
 	}
 	if want := c.ShutdownTimeout + closeWaits; grace < want {
 		t.Errorf("compose.yaml stop_grace_period is %s, want at least %s: the default BOBR_SHUTDOWN_TIMEOUT (%s) "+
-			"plus %s, up to 10s each for the calls in flight, the capture writer and the ledger", grace, want, c.ShutdownTimeout, closeWaits)
+			"plus %s, up to 10s each for the calls in flight and the jobs, the capture writer, the ledger and the closers", grace, want, c.ShutdownTimeout, closeWaits)
 	}
 }
