@@ -7,15 +7,19 @@ import (
 	"log/slog"
 	"time"
 
+	"github.com/Ken-Technology/bobr/internal/adapter/anthropic"
 	"github.com/Ken-Technology/bobr/internal/adapter/openai"
 	"github.com/Ken-Technology/bobr/internal/api"
+	"github.com/Ken-Technology/bobr/internal/changehook"
 	"github.com/Ken-Technology/bobr/internal/config"
 	"github.com/Ken-Technology/bobr/internal/core"
 	"github.com/Ken-Technology/bobr/internal/outbound"
 	"github.com/Ken-Technology/bobr/internal/registry"
+	"github.com/Ken-Technology/bobr/internal/route"
 	"github.com/Ken-Technology/bobr/internal/secretbox"
 	"github.com/Ken-Technology/bobr/internal/signin"
 	"github.com/Ken-Technology/bobr/internal/simple"
+	"github.com/Ken-Technology/bobr/internal/thinking"
 )
 
 // Wire builds every part of bobr. It is the only place that constructs a part:
@@ -25,6 +29,7 @@ func Wire(cfg config.Config, st core.Store, log *slog.Logger, version string) (a
 	if err != nil {
 		return api.Parts{}, err
 	}
+	st = changehook.Wrap(st, box, outbound.NewClient(cfg.OutboundPrivate == "deny"), log)
 	p := api.Parts{Store: st, Box: box, Clock: systemClock{}, Log: log, Version: version, BootstrapToken: cfg.BootstrapToken, SignIn: "key"}
 	if cfg.OIDCIssuer != "" {
 		p.OIDC, err = signin.New(signin.Config{Issuer: cfg.OIDCIssuer, ClientID: cfg.OIDCClientID, ClientSecret: cfg.OIDCClientSecret,
@@ -40,13 +45,13 @@ func Wire(cfg config.Config, st core.Store, log *slog.Logger, version string) (a
 
 	p.Registry = registry.New(st, 2*time.Second, log)
 
-	p.Resolver = simple.Resolver{}
+	p.Resolver = registry.NewResolver(st, p.Registry, log)
 
 	p.Gate = simple.Gate{}
 
-	p.Router = simple.Router{Gate: p.Gate}
+	p.Router = route.New(p.Gate)
 
-	p.Thinking = simple.Thinking{}
+	p.Thinking = thinking.Ladder{}
 
 	p.Pricer = simple.Pricer{}
 
@@ -60,6 +65,8 @@ func Wire(cfg config.Config, st core.Store, log *slog.Logger, version string) (a
 	p.Adapters = map[string]core.Adapter{
 
 		"openai": openai.New(client),
+
+		"anthropic": anthropic.New(client),
 	}
 	return p, nil
 }

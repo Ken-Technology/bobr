@@ -1,0 +1,10 @@
+{
+  "id": "msg_01Ct",
+  "type": "message",
+  "role": "assistant",
+  "model": "claude-example-1",
+  "content": [{"type": "text", "text": "Written to the cache."}],
+  "stop_reason": "stop_sequence",
+  "stop_sequence": "END",
+  "usage": {"input_tokens": 21, "cache_creation_input_tokens": 7, "cache_read_input_tokens": 0, "output_tokens": 5}
+}
