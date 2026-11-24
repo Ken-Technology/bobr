@@ -1,0 +1,570 @@
+// Copyright 2026 The bobr Authors
+// SPDX-License-Identifier: Apache-2.0
+
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { mkdtemp, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { Bobr, BobrError, type BobrOptions, type StreamEvent } from "../src/index.js";
+import { cost } from "../src/direct.js";
+import { uuidv7 } from "../src/uuid.js";
+
+type Seen = { url: string; headers: Headers; body: any };
+type Handler = (url: string, init: RequestInit) => Response | Promise<Response>;
+
+function fakeFetch(seen: Seen[], h: Handler): typeof fetch {
+  return (async (input: string | URL | Request, init: RequestInit = {}) => {
+    const url = String(input);
+    seen.push({ url, headers: new Headers(init.headers), body: init.body ? JSON.parse(String(init.body)) : undefined });
+    return h(url, init);
+  }) as typeof fetch;
+}
+
+const resolved = {
+  operation: "support.reply", group: "support", variant: "default", type: "chat", sensitive: false,
+  settings: { model: "small-1", thinking: "low", max_tokens: 512 },
+  model_name: "small-1", model_version: 1,
+  model: { types: ["chat"], price: { input: 1, output: 2 }, route: [{ vendors: [{ vendor: "fake-a", vendor_model: "small-1" }] }] },
+  config_hash: "",
+  vendors: { "fake-a": { adapter: "openai", base_url: "http://vendor.test/v1/" } },
+};
+
+const completion = {
+  choices: [{ message: { role: "assistant", content: "hi there" }, finish_reason: "stop" }],
+  usage: { prompt_tokens: 12, completion_tokens: 5, prompt_tokens_details: { cached_tokens: 2 } },
+};
+
+const bobrHeaders = { "X-Bobr-Call-Id": "c1", "X-Bobr-Vendor": "fake-a", "X-Bobr-Model": "small-1", "X-Bobr-Variant": "default", "X-Bobr-Cost": "0.00002" };
+
+test("a call falls back to the first vendor when the gateway gets no answer", async () => {
+  const seen: Seen[] = [];
+  let gatewayUp = true;
+  const client = new Bobr({
+    url: "http://bobr.test", key: "k", vendorKeys: { "fake-a": "sk-a" },
+    fetch: fakeFetch(seen, (url) => {
+      if (url.startsWith("http://bobr.test")) {
+        if (!gatewayUp) throw new TypeError("fetch failed");
+        if (url.includes("/admin/v1/resolve")) return Response.json(resolved);
+        return Response.json(completion, { headers: bobrHeaders });
+      }
+      return Response.json(completion);
+    }),
+  });
+  const ask = { operation: "support.reply", messages: [{ role: "user" as const, content: "hi" }] };
+
+  const first = await client.call(ask);
+  assert.equal(first.via, "gateway");
+  assert.equal(first.costUsd, 0.00002);
+  assert.ok(seen.some((s) => s.url.startsWith("http://bobr.test/admin/v1/resolve?")), "no resolve after the first call");
+
+  gatewayUp = false;
+  const second = await client.call({ ...ask, maxTokens: 9 });
+  assert.equal(second.via, "direct");
+  assert.equal(second.vendor, "fake-a");
+  assert.equal(second.text, "hi there");
+  assert.match(second.callId, /^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
+  assert.deepEqual(second.usage, { inputTokens: 10, cacheReadTokens: 2, cacheWriteTokens: 0, cacheWriteLongTokens: 0, reasoningTokens: 0, outputTokens: 5 });
+  assert.equal(second.costUsd, 0.000022); // (10*1 + 2*1 + 5*2) / 1e6: no cache_read price, so cache reads bill at input
+
+  const direct = seen.at(-1)!;
+  assert.equal(direct.url, "http://vendor.test/v1/chat/completions");
+  assert.equal(direct.headers.get("authorization"), "Bearer sk-a");
+  assert.equal(direct.body.model, "small-1");
+  assert.equal(direct.body.max_tokens, 512); // the registry wins over the caller's 9
+  assert.equal(direct.body.reasoning_effort, "low");
+  assert.equal("stream" in direct.body, false);
+
+  assert.equal(await client.flush(), 1); // the gateway is still down, so the row stays queued
+});
+
+test("no key for the first vendor is gateway_unreachable, and nothing is sent to it", async () => {
+  const seen: Seen[] = [];
+  let gatewayUp = true;
+  const client = new Bobr({
+    url: "http://bobr.test", key: "k",
+    fetch: fakeFetch(seen, (url) => {
+      if (!gatewayUp) throw new TypeError("fetch failed");
+      return url.includes("/admin/v1/resolve") ? Response.json(resolved) : Response.json(completion, { headers: bobrHeaders });
+    }),
+  });
+  await client.call({ operation: "support.reply", messages: [{ role: "user", content: "hi" }] });
+  gatewayUp = false;
+  const sent = seen.length;
+  await assert.rejects(client.call({ operation: "support.reply", messages: [{ role: "user", content: "hi" }] }),
+    (e: unknown) => e instanceof BobrError && e.code === "gateway_unreachable" && e.status === 0 && /fake-a/.test(e.message));
+  assert.equal(seen.length, sent + 1); // the one refused gateway request, nothing to the vendor
+});
+
+// rig is a client on a fake fetch: bobr at http://bobr.test, the vendor anywhere else. gateway may
+// answer a request to bobr itself; when it returns undefined, the default answer goes out.
+function rig(o: { options?: BobrOptions; config?: object; gateway?: (url: string, init: RequestInit) => Response | Promise<Response> | undefined; vendor?: Handler } = {}) {
+  const seen: Seen[] = [];
+  const state = { up: true };
+  const client = new Bobr({
+    url: "http://bobr.test/", key: "k", vendorKeys: { "fake-a": "sk-a" }, ...o.options,
+    fetch: fakeFetch(seen, async (url, init) => {
+      if (url.startsWith("http://bobr.test")) {
+        if (!state.up) throw new TypeError("fetch failed", { cause: Object.assign(new Error("connect ECONNREFUSED"), { code: "ECONNREFUSED" }) });
+        const res = await o.gateway?.(url, init);
+        if (res) return res;
+        if (url.includes("/admin/v1/resolve")) return Response.json(o.config ?? resolved);
+        if (url.includes("/v1/ledger/calls")) return Response.json({ inserted: JSON.parse(String(init.body)).calls.length, skipped: 0 });
+        return Response.json(completion, { headers: bobrHeaders });
+      }
+      return o.vendor ? o.vendor(url, init) : Response.json(completion);
+    }),
+  });
+  const to = (prefix: string) => seen.filter((s) => s.url.startsWith(prefix));
+  return {
+    client, seen, state,
+    chats: () => to("http://bobr.test/v1/chat/completions"),
+    resolves: () => to("http://bobr.test/admin/v1/resolve"),
+    posts: () => to("http://bobr.test/v1/ledger/calls"),
+    vendor: () => to("http://vendor.test"),
+  };
+}
+
+const ask = { operation: "support.reply", messages: [{ role: "user" as const, content: "hi" }] };
+
+function isError(code: string, status: number, more: (e: BobrError) => boolean = () => true) {
+  return (e: unknown) => {
+    assert.ok(e instanceof BobrError, `not a BobrError: ${e}`);
+    assert.equal(e.code, code);
+    assert.equal(e.status, status);
+    return more(e);
+  };
+}
+
+test("R2: the request carries the operation, the scope headers, the key and the caller's fields", async () => {
+  const r = rig();
+  const res = await r.client.call({ ...ask, model: "small-2", maxTokens: 64, temperature: 0, thinking: "max", tenant: "t1", entity: "e1", unit: "u1", session: "s1" });
+  assert.equal(res.via, "gateway");
+  assert.equal(res.callId, "c1");
+  assert.equal(res.fellBack, false);
+  const sent = r.chats()[0];
+  assert.equal(sent.url, "http://bobr.test/v1/chat/completions"); // the trailing slash of the URL is dropped
+  for (const [h, v] of Object.entries({
+    authorization: "Bearer k", "content-type": "application/json", accept: "application/json",
+    "x-bobr-operation": "support.reply", "x-bobr-tenant": "t1", "x-bobr-entity": "e1", "x-bobr-unit": "u1", "x-bobr-session": "s1",
+  })) assert.equal(sent.headers.get(h), v, h);
+  assert.deepEqual(sent.body, { model: "small-2", messages: ask.messages, max_tokens: 64, temperature: 0, reasoning_effort: "xhigh" });
+  const q = new URL(r.resolves()[0].url).searchParams;
+  assert.deepEqual(Object.fromEntries(q), { operation: "support.reply", type: "chat", tenant: "t1", entity: "e1", unit: "u1" });
+
+  await r.client.call({ ...ask, tenant: "t1", entity: "e1", unit: "u2" });
+  assert.equal(r.resolves().length, 1, "a fresh config for the same operation, tenant and entity is not resolved again");
+});
+
+test("R2: an array content is its text parts joined, and X-Bobr-Fell-Back is read", async () => {
+  const r = rig({
+    gateway: (url) => url.includes("/chat/") ? Response.json(
+      { choices: [{ message: { content: [{ type: "text", text: "a" }, { type: "image" }, { type: "text", text: "b" }] }, finish_reason: "length" }] },
+      { headers: { ...bobrHeaders, "X-Bobr-Fell-Back": "true" } }) : undefined,
+  });
+  const res = await r.client.call(ask);
+  assert.equal(res.text, "ab");
+  assert.equal(res.finishReason, "length");
+  assert.equal(res.fellBack, true);
+  assert.deepEqual(res.usage, { inputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0, cacheWriteLongTokens: 0, reasoningTokens: 0, outputTokens: 0 });
+});
+
+test("R4, R13: a 502 from bobr itself is final: server_error with its call id, sent once, no fallback", async () => {
+  const r = rig({
+    gateway: (url) => url.includes("/chat/") ? Response.json({ error: { code: "server_error", message: "m" } },
+      { status: 502, headers: { "X-Bobr-Call-Id": "c9", "x-should-retry": "false" } }) : undefined,
+  });
+  await r.client.resolve({ operation: "support.reply" }); // a cached config the fallback could use
+  await assert.rejects(r.client.call(ask), isError("server_error", 502, (e) => e.callId === "c9" && !e.retryable && e.retryAfterMs === 0 && e.message === "m"));
+  assert.equal(r.chats().length, 1);
+  assert.equal(r.vendor().length, 0);
+});
+
+test("R5: a 503 from a proxy, with no X-Bobr-Call-Id, counts as down, plain text or JSON", async () => {
+  for (const answer of [
+    () => new Response("gateway unavailable", { status: 503, headers: { "Content-Type": "text/plain" } }),
+    () => Response.json({ error: { code: "unavailable", message: "the database is down" } }, { status: 503, headers: { "Retry-After": "1" } }),
+  ]) {
+    let broken = false;
+    const r = rig({ gateway: (url) => (broken ? answer() : undefined) });
+    await r.client.resolve({ operation: "support.reply" });
+    broken = true;
+    const res = await r.client.call(ask);
+    assert.equal(res.via, "direct");
+    assert.equal(r.vendor().length, 1);
+  }
+});
+
+test("R5: a 401, and a 504 that carries X-Bobr-Call-Id, are errors and never a fallback", async () => {
+  let answer = () => Response.json({ error: { code: "unauthorized", message: "unknown key" } }, { status: 401 });
+  const r = rig({ gateway: (url) => (url.includes("/chat/") ? answer() : undefined) });
+  await r.client.resolve({ operation: "support.reply" });
+  await assert.rejects(r.client.call(ask), isError("unauthorized", 401, (e) => e.callId === "" && e.message === "unknown key"));
+  answer = () => Response.json({ error: { code: "timeout", message: "vendor timeout" } }, { status: 504, headers: { "X-Bobr-Call-Id": "c2" } });
+  await assert.rejects(r.client.call(ask), isError("timeout", 504, (e) => e.callId === "c2"));
+  assert.equal(r.vendor().length, 0);
+});
+
+test("R4: an error with no JSON body is http_<status>, with no call id, retry delay or retry", async () => {
+  const r = rig({ gateway: (url) => (url.includes("/chat/") ? new Response("oops", { status: 400, headers: { "Retry-After": "1.5" } }) : undefined) });
+  await assert.rejects(r.client.call(ask), isError("http_400", 400, (e) => e.callId === "" && e.retryAfterMs === 0 && !e.retryable && e.message !== ""));
+});
+
+test("R4, R13: limited with Retry-After 2 and x-should-retry true is retryable after 2000 ms, and sent once", async () => {
+  const r = rig({
+    gateway: (url) => url.includes("/chat/") ? Response.json({ error: { code: "limited", message: "too many calls" } },
+      { status: 503, headers: { "X-Bobr-Call-Id": "c3", "Retry-After": "2", "x-should-retry": "true" } }) : undefined,
+  });
+  await assert.rejects(r.client.call(ask), isError("limited", 503, (e) => e.retryAfterMs === 2000 && e.retryable && e.callId === "c3"));
+  assert.equal(r.chats().length, 1);
+});
+
+test("R6: no headers within the timeout is a timeout, status 0, and never a fallback", async () => {
+  const r = rig({
+    options: { timeoutMs: 50 },
+    gateway: (url, init) => url.includes("/chat/")
+      ? new Promise<Response>((_, reject) => init.signal!.addEventListener("abort", () => reject(new DOMException("aborted", "AbortError"))))
+      : undefined,
+  });
+  await r.client.resolve({ operation: "support.reply" });
+  const start = Date.now();
+  await assert.rejects(r.client.call(ask), isError("timeout", 0, (e) => e.callId === "" && !e.retryable));
+  assert.ok(Date.now() - start < 2000);
+  assert.equal(r.vendor().length, 0);
+});
+
+test("the caller's abort rejects with its reason and never falls back", async () => {
+  const r = rig({
+    gateway: (url, init) => url.includes("/chat/")
+      ? new Promise<Response>((_, reject) => init.signal!.addEventListener("abort", () => reject(init.signal!.reason)))
+      : undefined,
+  });
+  await r.client.resolve({ operation: "support.reply" });
+  const ctl = new AbortController();
+  const reason = new Error("the user left");
+  setTimeout(() => ctl.abort(reason), 10);
+  await assert.rejects(r.client.call({ ...ask, signal: ctl.signal }), (e) => e === reason);
+  assert.equal(r.vendor().length, 0);
+});
+
+// sseBody is a stream body that splits the text at the given byte offsets, one read per piece.
+function sseBody(text: string, cuts: number[]): ReadableStream<Uint8Array> {
+  const bytes = new TextEncoder().encode(text);
+  const edges = [0, ...cuts, bytes.length];
+  return new ReadableStream({
+    start(c) {
+      for (let i = 1; i < edges.length; i++) c.enqueue(bytes.slice(edges[i - 1], edges[i]));
+      c.close();
+    },
+  });
+}
+
+const sseText = [
+  ": a comment",
+  "event: message",
+  'data: {"choices":[{"index":0,"delta":{"role":"assistant","content":"Hel"},"finish_reason":null}],"usage":null}\r',
+  "",
+  'data: {"choices":[{"index":0,"delta":{"content":"lo, wörld"},"finish_reason":null}]}',
+  "",
+  'data:{"choices":[{"index":0,"delta":{"content":"!"},"finish_reason":null}]}',
+  "",
+  'data: {"choices":[{"index":0,"delta":{},"finish_reason":"stop"}]}',
+  "",
+  'data: {"choices":[],"usage":{"prompt_tokens":12,"completion_tokens":5,"completion_tokens_details":{"reasoning_tokens":1}}}',
+  "",
+  "data: [DONE]",
+  "",
+  "",
+].join("\n");
+
+async function collect(gen: AsyncGenerator<StreamEvent>): Promise<StreamEvent[]> {
+  const out: StreamEvent[] = [];
+  for await (const ev of gen) out.push(ev);
+  return out;
+}
+
+test("R3: a stream yields each text event, then the result with the usage and no cost", async () => {
+  const cutInLine = sseText.indexOf("Hel") + 1;
+  const cutInChar = new TextEncoder().encode(sseText.slice(0, sseText.indexOf("ö"))).length + 1; // between the two bytes of ö
+  const r = rig({
+    gateway: (url) => url.includes("/chat/") ? new Response(sseBody(sseText, [cutInLine, cutInChar]), {
+      headers: { "Content-Type": "text/event-stream; charset=utf-8", "X-Bobr-Call-Id": "c4", "X-Bobr-Vendor": "fake-a", "X-Bobr-Model": "small-1", "X-Bobr-Variant": "default" },
+    }) : undefined,
+  });
+  const events = await collect(r.client.stream(ask));
+  assert.deepEqual(events.slice(0, 3), [{ text: "Hel" }, { text: "lo, wörld" }, { text: "!" }]);
+  assert.equal(events.length, 4);
+  assert.deepEqual(events[3].result, {
+    text: "Hello, wörld!", finishReason: "stop", callId: "c4", vendor: "fake-a", model: "small-1", variant: "default",
+    usage: { inputTokens: 12, cacheReadTokens: 0, cacheWriteTokens: 0, cacheWriteLongTokens: 0, reasoningTokens: 1, outputTokens: 4 },
+    costUsd: null, fellBack: false, via: "gateway",
+  });
+  const sent = r.chats()[0];
+  assert.equal(sent.headers.get("accept"), "text/event-stream");
+  assert.equal(sent.body.stream, true);
+  assert.deepEqual(sent.body.stream_options, { include_usage: true });
+  assert.equal(r.resolves().length, 1, "a stream refreshes the config like a call");
+});
+
+test("R3: a stream that ends before [DONE] is stream_error, status 200", async () => {
+  const cut = sseText.slice(0, sseText.indexOf("data: [DONE]"));
+  const r = rig({
+    gateway: (url) => url.includes("/chat/") ? new Response(sseBody(cut, []), { headers: { "Content-Type": "text/event-stream", "X-Bobr-Call-Id": "c5" } }) : undefined,
+  });
+  const got: StreamEvent[] = [];
+  await assert.rejects(async () => {
+    for await (const ev of r.client.stream(ask)) got.push(ev);
+  }, isError("stream_error", 200, (e) => e.callId === "c5"));
+  assert.equal(got.length, 3, "the text events before the break were delivered");
+  assert.equal(r.resolves().length, 0);
+});
+
+test("R3: an error chunk ends the stream with its code; a 200 that is not a stream is read as an error", async () => {
+  const body = 'data: {"choices":[{"delta":{"content":"Hi"}}]}\n\ndata: {"error":{"message":"vendor broke","type":"server_error","code":"server_error"}}\n\n';
+  let plain = false;
+  const r = rig({
+    gateway: (url) => !url.includes("/chat/") ? undefined
+      : plain ? Response.json(completion, { headers: bobrHeaders })
+      : new Response(sseBody(body, []), { headers: { "Content-Type": "text/event-stream", "X-Bobr-Call-Id": "c6" } }),
+  });
+  await assert.rejects(collect(r.client.stream(ask)), isError("server_error", 200, (e) => e.message === "vendor broke" && e.callId === "c6"));
+  plain = true;
+  await assert.rejects(collect(r.client.stream(ask)), isError("http_200", 200));
+});
+
+test("R8: a stream with the gateway down makes one direct call, not streamed, and yields its text as one event", async () => {
+  const r = rig();
+  await r.client.resolve({ operation: "support.reply" });
+  r.state.up = false;
+  const events = await collect(r.client.stream(ask));
+  assert.deepEqual(events.map((e) => e.text), ["hi there", undefined]);
+  assert.equal(events[1].result?.via, "direct");
+  assert.equal(r.vendor().length, 1);
+  assert.equal("stream" in r.vendor()[0].body, false);
+  assert.equal("stream_options" in r.vendor()[0].body, false);
+});
+
+test("R8: the direct call uses the key header, the max tokens field, the registry's settings and the route vendor's price", async () => {
+  const config = structuredClone(resolved) as any;
+  config.settings = { temperature: 0.2, max_tokens: 0 };
+  config.model.route[0].vendors[0] = { vendor: "fake-a", vendor_model: "", price: { input: 10, output: 10 } };
+  config.vendors["fake-a"] = { adapter: "openai", base_url: "http://vendor.test/openai///", key_header: "api-key", max_tokens_field: "max_completion_tokens" };
+  const r = rig({ config });
+  await r.client.resolve({ operation: "support.reply" });
+  r.state.up = false;
+  const res = await r.client.call({ ...ask, temperature: 0.9, thinking: "max", maxTokens: 77 });
+  const sent = r.vendor()[0];
+  assert.equal(sent.url, "http://vendor.test/openai/chat/completions");
+  assert.equal(sent.headers.get("api-key"), "sk-a");
+  assert.equal(sent.headers.get("authorization"), null);
+  assert.deepEqual(sent.body, { model: "small-1", messages: ask.messages, max_completion_tokens: 77, temperature: 0.2, reasoning_effort: "xhigh" });
+  assert.equal(res.costUsd, 0.00017); // (10 + 2 + 5) * 10 / 1e6: the route vendor's price replaces the model's
+});
+
+test("R8: an adapter the SDK cannot call, and an unknown endpoint, are gateway_unreachable", async () => {
+  const anthropic = structuredClone(resolved) as any;
+  anthropic.vendors["fake-a"].adapter = "anthropic";
+  const noEndpoint = structuredClone(resolved) as any;
+  noEndpoint.vendors = {};
+  for (const [config, why] of [[anthropic, /cannot call the anthropic adapter/], [noEndpoint, /no endpoint for vendor fake-a/]] as const) {
+    const r = rig({ config });
+    await r.client.resolve({ operation: "support.reply" });
+    r.state.up = false;
+    await assert.rejects(r.client.call(ask), isError("gateway_unreachable", 0, (e) => why.test(e.message) && /ECONNREFUSED/.test(e.message)));
+    assert.equal(r.vendor().length, 0);
+  }
+});
+
+test("R7, R8: the cache key is the exact operation, tenant and entity, not the unit", async () => {
+  const r = rig();
+  await r.client.resolve({ operation: "support.reply", tenant: "t1", unit: "u1" });
+  r.state.up = false;
+  await assert.rejects(r.client.call({ ...ask, operation: "support.rep", tenant: "t1" }), isError("gateway_unreachable", 0));
+  await assert.rejects(r.client.call({ ...ask, tenant: "t12" }), isError("gateway_unreachable", 0));
+  await assert.rejects(r.client.call(ask), isError("gateway_unreachable", 0));
+  assert.equal((await r.client.call({ ...ask, tenant: "t1", unit: "u9" })).via, "direct");
+});
+
+test("R8, R11: a vendor error is vendor_error with its status, and its row is queued as an error", async () => {
+  const r = rig({ vendor: () => Response.json({ error: { message: "slow down" } }, { status: 429 }) });
+  await r.client.resolve({ operation: "support.reply", tenant: "t1", entity: "e1" });
+  r.state.up = false;
+  await assert.rejects(r.client.call({ ...ask, tenant: "t1", entity: "e1", unit: "u1" }), isError("vendor_error", 429, (e) => /slow down/.test(e.message)));
+  r.state.up = true;
+  assert.equal(await r.client.flush(), 0);
+  const row = r.posts()[0].body.calls[0];
+  assert.equal(row.status, "error");
+  assert.equal(row.error_kind, "rate_limit");
+  assert.equal(row.http_status, 429);
+  assert.equal(row.cost_usd, 0);
+  assert.equal(row.cost_source, "none");
+  assert.equal(row.finish_reason, undefined);
+  assert.equal(row.unit_key, "u1");
+  assert.equal(row.tenant, "t1");
+});
+
+test("R11: a direct call queues one ingest row with the call's id, usage and cost", async () => {
+  const r = rig();
+  await r.client.resolve({ operation: "support.reply" });
+  r.state.up = false;
+  const before = Date.now();
+  const res = await r.client.call(ask);
+  r.state.up = true;
+  assert.equal(await r.client.flush(), 0);
+  const row = r.posts()[0].body.calls[0];
+  assert.equal(r.posts()[0].headers.get("authorization"), "Bearer k");
+  assert.deepEqual({ ...row, started_at: undefined, latency_ms: undefined }, {
+    id: res.callId, call_id: res.callId, attempt: 1, started_at: undefined, operation: "support.reply", group: "support", variant: "default",
+    type: "chat", model: "small-1", model_version: 1, vendor: "fake-a", vendor_model: "small-1", status: "ok", finish_reason: "stop",
+    usage: { input_tokens: 10, cache_read_tokens: 2, cache_write_tokens: 0, cache_write_long_tokens: 0, reasoning_tokens: 0, output_tokens: 5 },
+    cost_usd: 0.000022, cost_source: "estimate", latency_ms: undefined, cache_status: "off", tenant: "", entity: "", unit_key: "",
+    config_hash: "", external_id: res.callId, trusted: false, source: "ingest",
+  });
+  assert.ok(Date.parse(row.started_at) >= before - 1 && row.started_at.endsWith("Z"));
+  assert.equal(typeof row.latency_ms, "number");
+});
+
+test("R11: 1001 direct calls with the gateway down leave the newest 1000 rows queued", async () => {
+  const r = rig();
+  await r.client.resolve({ operation: "support.reply" });
+  r.state.up = false;
+  const ids: string[] = [];
+  for (let i = 0; i < 1001; i++) ids.push((await r.client.call(ask)).callId);
+  assert.equal(await r.client.flush(), 1000);
+  const refused = r.posts().length; // the posts sent while the gateway was down
+  r.state.up = true;
+  assert.equal(await r.client.flush(), 0);
+  const posted = r.posts().slice(refused).flatMap((p) => p.body.calls.map((c: any) => c.id));
+  assert.deepEqual(posted, ids.slice(1), "the oldest row was dropped, the rest posted oldest first");
+});
+
+test("R11: after the gateway is back, a 250-row queue is posted in requests of 100, 100 and 50", async () => {
+  const r = rig();
+  await r.client.resolve({ operation: "support.reply" });
+  r.state.up = false;
+  for (let i = 0; i < 250; i++) await r.client.call(ask);
+  r.state.up = true;
+  await r.client.call(ask); // a successful answer from bobr posts the queue
+  assert.equal(await r.client.flush(), 0);
+  assert.deepEqual(r.posts().map((p) => p.body.calls.length), [100, 100, 50]);
+});
+
+test("R11: a post that fails keeps the rows and never fails the call", async () => {
+  let ingest = 404;
+  const r = rig({ gateway: (url) => (url.includes("/v1/ledger/calls") ? Response.json({ inserted: 1, skipped: 0 }, { status: ingest }) : undefined) });
+  await r.client.resolve({ operation: "support.reply" });
+  r.state.up = false;
+  await r.client.call(ask);
+  await r.client.call(ask);
+  r.state.up = true;
+  assert.equal((await r.client.call(ask)).via, "gateway");
+  assert.equal(await r.client.flush(), 2);
+  ingest = 200;
+  assert.equal(await r.client.flush(), 0);
+  assert.equal(await r.client.flush(), 0);
+  assert.equal(r.posts().filter((p) => p.body.calls.length > 0).length, 3, "two refused posts, one accepted, none for an empty queue");
+});
+
+test("R11: report gives rows an id, call_id and external_id in place and returns the counts", async () => {
+  const r = rig({ gateway: (url) => (url.includes("/v1/ledger/calls") ? Response.json({ inserted: 1, skipped: 1 }) : undefined) });
+  const rows: any[] = [{ operation: "support.import" }, { id: "i2", call_id: "c2", external_id: "x2" }];
+  assert.deepEqual(await r.client.report(rows), { inserted: 1, skipped: 1 });
+  assert.match(rows[0].id, /^[0-9a-f-]{36}$/);
+  assert.equal(rows[0].call_id, rows[0].id);
+  assert.equal(rows[0].external_id, rows[0].id);
+  assert.deepEqual(r.posts()[0].body, { calls: [{ operation: "support.import", id: rows[0].id, call_id: rows[0].id, external_id: rows[0].id }, rows[1]] });
+  r.state.up = false;
+  await assert.rejects(r.client.report([]), isError("gateway_unreachable", 0));
+});
+
+test("R12: a resolve writes the config file with mode 0600, and a new client on it falls back with no resolve", async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), "bobr-sdk-test-"));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const configPath = join(dir, "bobr-config.json");
+  const first = rig({ options: { configPath } });
+  await first.client.resolve({ operation: "support.reply" });
+  assert.equal((await stat(configPath)).mode & 0o777, 0o600);
+  const file = JSON.parse(await readFile(configPath, "utf8"));
+  assert.deepEqual(Object.keys(file), ["support.reply\u0000\u0000"]);
+  assert.deepEqual(file["support.reply\u0000\u0000"].resolved, resolved);
+  assert.equal(typeof file["support.reply\u0000\u0000"].at, "number");
+  assert.deepEqual(await readdir(dir), ["bobr-config.json"], "no temporary file is left");
+
+  const second = rig({ options: { configPath } });
+  second.state.up = false;
+  assert.equal((await second.client.call(ask)).via, "direct");
+  assert.equal(second.resolves().length, 0);
+});
+
+test("R12: a config file that is not JSON, or in a folder that does not exist, is ignored", async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), "bobr-sdk-test-"));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const configPath = join(dir, "bobr-config.json");
+  await writeFile(configPath, "not json");
+  const r = rig({ options: { configPath } });
+  r.state.up = false;
+  await assert.rejects(r.client.call(ask), isError("gateway_unreachable", 0));
+
+  const lost = rig({ options: { configPath: join(dir, "missing", "bobr-config.json") } });
+  assert.equal((await lost.client.resolve({ operation: "support.reply" })).operation, "support.reply");
+  assert.equal((await lost.client.call(ask)).via, "gateway");
+});
+
+test("R10: usage splits cache reads, cache writes and reasoning out of the prompt and completion counts", async () => {
+  const r = rig({
+    gateway: (url) => url.includes("/chat/") ? Response.json({
+      choices: [{ message: { content: "x" }, finish_reason: "stop" }],
+      usage: { prompt_tokens: 100, completion_tokens: 20, prompt_tokens_details: { cached_tokens: 40, cache_write_tokens: 30 }, completion_tokens_details: { reasoning_tokens: 5 } },
+    }, { headers: bobrHeaders }) : undefined,
+  });
+  assert.deepEqual((await r.client.call(ask)).usage, { inputTokens: 30, cacheReadTokens: 40, cacheWriteTokens: 30, cacheWriteLongTokens: 0, reasoningTokens: 5, outputTokens: 15 });
+});
+
+const zero = { inputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0, cacheWriteLongTokens: 0, reasoningTokens: 0, outputTokens: 0 };
+
+test("R9: reasoning with no reasoning price bills at the output price, rounded to 9 places", () => {
+  assert.deepEqual(cost({ ...zero, inputTokens: 1, reasoningTokens: 10 }, { input: 1.23456, output: 2 }), { usd: 0.000021235, source: "price_table" });
+});
+
+test("R9: long cache writes with no cache_write_long price bill at cache_write, as an estimate", () => {
+  assert.deepEqual(cost({ ...zero, cacheWriteLongTokens: 100 }, { input: 1, cache_write: 1.25, output: 2 }), { usd: 0.000125, source: "estimate" });
+});
+
+test("R9: a per_unit price is 0 estimate; no tokens or no price is 0 none", () => {
+  assert.deepEqual(cost({ ...zero, inputTokens: 10 }, { per_unit: 0.006, unit_kind: "second" }), { usd: 0, source: "estimate" });
+  assert.deepEqual(cost(zero, { input: 1 }), { usd: 0, source: "none" });
+  assert.deepEqual(cost({ ...zero, inputTokens: 10 }, {}), { usd: 0, source: "none" });
+  assert.deepEqual(cost({ ...zero, inputTokens: 10 }, undefined), { usd: 0, source: "none" });
+  assert.deepEqual(cost({ ...zero, inputTokens: 10, outputTokens: 5 }, { output: 2 }), { usd: 0.00001, source: "estimate" });
+});
+
+test("R9: the shared cost cases of testdata/cost-cases.json", async (t) => {
+  let text: string;
+  try {
+    text = await readFile(new URL("../../../../testdata/cost-cases.json", import.meta.url), "utf8");
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code === "ENOENT") return t.skip("testdata/cost-cases.json does not exist yet");
+    throw e;
+  }
+  const file = JSON.parse(text);
+  let ran = 0;
+  for (const c of file.cases) {
+    if (c.usage.units != null || c.usage.vendor_cost_usd != null) continue;
+    const u = c.usage;
+    const got = cost({
+      inputTokens: u.input_tokens ?? 0, cacheReadTokens: u.cache_read_tokens ?? 0, cacheWriteTokens: u.cache_write_tokens ?? 0,
+      cacheWriteLongTokens: u.cache_write_long_tokens ?? 0, reasoningTokens: u.reasoning_tokens ?? 0, outputTokens: u.output_tokens ?? 0,
+    }, c.vendor_price ?? c.price);
+    assert.ok(Math.abs(got.usd - c.cost_usd) <= file.tolerance_usd, `${c.name}: cost ${got.usd}, want ${c.cost_usd}`);
+    assert.equal(got.source, c.cost_source, c.name);
+    ran++;
+  }
+  t.diagnostic(`${ran} cost cases ran`);
+});
+
+test("uuidv7: the time in the first 48 bits, version 7, variant 10, and no two alike", () => {
+  const id = uuidv7(0x0123456789ab);
+  assert.match(id, /^01234567-89ab-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
+  const ids = new Set(Array.from({ length: 1000 }, () => uuidv7()));
+  assert.equal(ids.size, 1000);
+});

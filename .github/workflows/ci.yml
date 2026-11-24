@@ -36,3 +36,25 @@ jobs:
         run: make test-db
       - name: Test
         run: make test
+
+  sdk-typescript:
+    name: sdk-typescript
+    runs-on: ${{ fromJSON(vars.BOBR_CI_RUNNER || '"ubuntu-latest"') }}
+    timeout-minutes: 20
+    env:
+      BOBR_TEST_PG_PORT: ${{ vars.BOBR_TEST_PG_PORT || '54329' }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '26'
+      - name: Build and unit-test the SDK
+        working-directory: sdk/typescript
+        run: npm ci && npm run build && npm test
+      - name: Start the test database
+        # Jobs on one self-hosted runner can race to create bobr-test-pg; the second try finds it.
+        run: make test-db || make test-db
+      - name: Shared SDK cases
+        run: make sdk-cases DRIVER="node sdk/typescript/dist/test/driver.js"
