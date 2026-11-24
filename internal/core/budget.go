@@ -492,8 +492,8 @@ type BudgetPreviewBucket struct {
 	Bucket          string           `json:"bucket"`
 	Spent           float64          `json:"spent"`
 	Limit           float64          `json:"limit"`
-	Crossed         []BudgetCrossing `json:"crossed"` // each alert_at reached, with when
-	Days            []BudgetBurnDay  `json:"days"`    // the burn: cumulative spend at the end of each day that had spend, oldest first
+	Crossed         []BudgetCrossing `json:"crossed"` // each alert_at reached, with when; [] when none, never nil
+	Days            []BudgetBurnDay  `json:"days"`    // the burn: cumulative spend at the end of each day that had spend, oldest first; [] when none, never nil
 	ExhaustedAt     *time.Time       `json:"exhausted_at,omitempty"`
 	CallsAfterLimit int              `json:"calls_after_limit"` // a hard budget blocks them, a soft one reroutes or marks them over, a switch moves them to its model
 }

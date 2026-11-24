@@ -67,7 +67,8 @@ type BudgetStore interface {
 	// LedgerSum sums the trusted ledger rows the spec counts in the window that starts at
 	// windowStart, by bucket, and returns the SQL it ran, for explain.
 	LedgerSum(ctx context.Context, project string, spec BudgetSpec, windowStart time.Time) (buckets map[string]float64, sql string, err error)
-	// PreviewBudget replays the spec over the ledger's current and previous windows.
+	// PreviewBudget replays the spec over the ledger's current and previous windows. Every slice in
+	// the answer is [] when empty, never nil: OpenAPI makes each one a required array.
 	PreviewBudget(ctx context.Context, project string, spec BudgetSpec, now time.Time) (BudgetPreview, error)
 	// UntrustedSpend sums the rows in the spec's scope and current window that never count:
 	// rows apps posted to /v1/ledger/calls.
@@ -97,8 +98,9 @@ type BudgetStore interface {
 	ResetCapacity(ctx context.Context, project string, r CapacityReset, a Audit, dryRun bool) (*Change, error)
 	// ListCapacity returns the project's saved capacity, of one vendor and vendor model when set.
 	ListCapacity(ctx context.Context, project, vendor, vendorModel string) ([]VendorCapacity, error)
-	// CapacityUsage counts the project's ledger rows started at or after since, per vendor and vendor
-	// model: every try, and the tries that failed with error kind rate_limit.
+	// CapacityUsage counts the project's ledger rows started at or after since, per model, vendor and
+	// vendor model: every try, and the tries that failed with error kind rate_limit. Only the rows
+	// CapacityUsage's doc names count.
 	CapacityUsage(ctx context.Context, project string, since time.Time) ([]CapacityUsage, error)
 
 	// budgets 12: billing holds
