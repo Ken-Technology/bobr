@@ -642,6 +642,17 @@ func (s *SettingsSpec) validate(p *problems) {
 	}
 }
 
+// ValidateSettings checks s the way an operation's settings are checked, each field under
+// "settings". The error wraps ErrInvalid.
+func ValidateSettings(s Settings) error {
+	var p problems
+	s.validate(&p, "settings")
+	if len(p) > 0 {
+		return Errorf(ErrInvalid, "%s", strings.Join(p, "; "))
+	}
+	return nil
+}
+
 func (s *Settings) validate(p *problems, field string) {
 	if s.Model != "" && !ValidName(s.Model) {
 		p.add(field+".model", "must be a model name, got %q", s.Model)

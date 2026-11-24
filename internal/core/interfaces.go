@@ -146,6 +146,12 @@ type ResolveInput struct {
 	Entity         string
 	UnitKey        string
 	Lane           string // "" or LaneSync for a live call; only the batch workstream resolves another lane
+	// Variant is the variant the caller named; "" draws one. It may name a variant of weight 0.
+	Variant string
+	// Fallback asks for the stable variant instead of a draw: what an SDK runs while the gateway is down.
+	Fallback bool
+	// Override is merged last, after the scope overrides: an eval run's or a climb's settings. nil for none.
+	Override *Settings
 }
 
 // Resolved is the one config a call runs with.

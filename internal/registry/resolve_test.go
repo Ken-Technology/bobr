@@ -463,3 +463,92 @@ func TestResolverRegistersUnknownOperation(t *testing.T) {
 		t.Fatalf("failing store: %+v %v", res, err)
 	}
 }
+
+// A named variant runs instead of a draw, even at weight 0; a name the operation does not have is 404.
+func TestResolveNamedVariant(t *testing.T) {
+	for _, c := range []struct {
+		op, model, variant string
+		fallback           bool
+		wantVariant        string
+		wantModel          string
+		wantErr            error
+		wantMsg            string
+	}{
+		{op: "support.ab", variant: "off", wantVariant: "off"},
+		{op: "support.ab", variant: "b", wantVariant: "b", wantModel: "small-2"},
+		{op: "support.ab", variant: "nope", wantErr: core.ErrNotFound, wantMsg: "operation support.ab has no variant nope"},
+		{op: "support.reply", variant: core.DefaultVariant, wantVariant: core.DefaultVariant},
+		{op: "support.reply", variant: "x", wantErr: core.ErrNotFound, wantMsg: "operation support.reply has no variant x"},
+		{op: "support.new", model: "small-1", variant: core.DefaultVariant, wantErr: core.ErrNotFound,
+			wantMsg: "operation support.new has no variant default"},
+		{model: "small-1", variant: "a", wantErr: core.ErrInvalid, wantMsg: "name the operation to name a variant"},
+		{op: "support.ab", variant: "a", fallback: true, wantErr: core.ErrInvalid, wantMsg: "fallback does not go with a named variant"},
+	} {
+		name := fmt.Sprintf("%s/%s/fallback=%v", c.op, c.variant, c.fallback)
+		// Every unit draws the same named variant.
+		for _, unit := range []string{"", "u1", "u2", "u3"} {
+			res, err := registry.ResolveFrom(resolveSnap(), core.ResolveInput{Project: "demo", Operation: c.op, RequestedModel: c.model,
+				Type: core.TypeChat, UnitKey: unit, Variant: c.variant, Fallback: c.fallback})
+			if c.wantErr != nil {
+				if !errors.Is(err, c.wantErr) || err.Error() != c.wantMsg {
+					t.Fatalf("%s: err = %v, want %v %q", name, err, c.wantErr, c.wantMsg)
+				}
+				continue
+			}
+			if err != nil {
+				t.Fatalf("%s: %v", name, err)
+			}
+			if res.Variant != c.wantVariant || (c.wantModel != "" && res.ModelName != c.wantModel) {
+				t.Fatalf("%s unit %q: variant %s model %s, want %s %s", name, unit, res.Variant, res.ModelName, c.wantVariant, c.wantModel)
+			}
+		}
+	}
+}
+
+// Fallback never draws: it gives the variant the operation stands on, the same for every unit.
+func TestResolveFallbackIsStable(t *testing.T) {
+	snap := resolveSnap()
+	snap.Operations["x.def"] = core.OperationSpec{Group: "support", Type: core.TypeChat, Variants: []core.Variant{
+		{Name: core.DefaultVariant, Weight: 10}, {Name: "b", Weight: 90}}}
+	snap.Operations["x.nodef"] = core.OperationSpec{Group: "support", Type: core.TypeChat, Variants: []core.Variant{
+		{Name: core.DefaultVariant, Weight: 0}, {Name: "b", Weight: 50}, {Name: "c", Weight: 50}}}
+	for op, want := range map[string]string{"support.ab": "a", "x.def": core.DefaultVariant, "x.nodef": "b", "support.reply": core.DefaultVariant} {
+		for i := range 50 {
+			unit := fmt.Sprintf("u%d", i)
+			res, err := registry.ResolveFrom(snap, core.ResolveInput{Project: "demo", Operation: op, Type: core.TypeChat, UnitKey: unit, Fallback: true})
+			if err != nil {
+				t.Fatalf("%s %s: %v", op, unit, err)
+			}
+			if res.Variant != want {
+				t.Fatalf("%s %s: fallback variant %s, want %s", op, unit, res.Variant, want)
+			}
+		}
+	}
+}
+
+// An override's settings merge last, after the scope overrides, and the config hash covers them.
+func TestResolveOverrideSettings(t *testing.T) {
+	in := core.ResolveInput{Project: "demo", Operation: "support.reply", Type: core.TypeChat, Tenant: "t1"}
+	plain, err := registry.ResolveFrom(resolveSnap(), in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if plain.Settings.MaxTokens != 400 {
+		t.Fatalf("without an override: max_tokens %d, want 400 from the scope override", plain.Settings.MaxTokens)
+	}
+	in.Override = &core.Settings{MaxTokens: 50, Model: "small-3"}
+	res, err := registry.ResolveFrom(resolveSnap(), in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Settings.MaxTokens != 50 || res.ModelName != "small-3" || res.Settings.Model != "small-3" {
+		t.Fatalf("with an override: %+v", res)
+	}
+	if res.ConfigHash == plain.ConfigHash {
+		t.Fatalf("the override kept the config hash %s", res.ConfigHash)
+	}
+	in.Override = &core.Settings{MaxTokens: -1}
+	if _, err := registry.ResolveFrom(resolveSnap(), in); !errors.Is(err, core.ErrInvalid) || err.Error() != "settings.max_tokens: must be >= 0" {
+		t.Fatalf("an invalid override: %v", err)
+	}
+}

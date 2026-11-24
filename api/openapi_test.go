@@ -335,12 +335,12 @@ func TestOpenAPIDryRun(t *testing.T) {
 func TestOpenAPIResolveQueryMatchesResolveInput(t *testing.T) {
 	doc := loadDoc(t)
 	byField := map[string]string{"Operation": "operation", "RequestedModel": "model", "Type": "type",
-		"Tenant": "tenant", "Entity": "entity", "UnitKey": "unit"}
+		"Tenant": "tenant", "Entity": "entity", "UnitKey": "unit", "Variant": "variant", "Fallback": "fallback"}
 	var want []string
 	typ := reflect.TypeOf(core.ResolveInput{})
 	for i := 0; i < typ.NumField(); i++ {
 		name := typ.Field(i).Name
-		if name == "Project" || name == "Lane" { // a live call always resolves the sync lane
+		if name == "Project" || name == "Lane" || name == "Override" { // a live call always resolves the sync lane; settings come only in a native call's body
 			continue
 		}
 		param, ok := byField[name]

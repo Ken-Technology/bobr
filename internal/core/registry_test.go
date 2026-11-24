@@ -483,3 +483,13 @@ func TestNewIDTime(t *testing.T) {
 		t.Error("an ID made 1µs later does not sort after")
 	}
 }
+
+func TestValidateSettings(t *testing.T) {
+	err := ValidateSettings(Settings{MaxTokens: -1})
+	if !errors.Is(err, ErrInvalid) || err.Error() != "settings.max_tokens: must be >= 0" {
+		t.Fatalf("ValidateSettings(max_tokens -1) = %v", err)
+	}
+	if err := ValidateSettings(Settings{Model: "small-2"}); err != nil {
+		t.Fatalf("ValidateSettings(model small-2) = %v", err)
+	}
+}

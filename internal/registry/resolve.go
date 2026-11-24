@@ -123,6 +123,17 @@ func ResolveFrom(snap *core.Snapshot, in core.ResolveInput) (*core.Resolved, err
 	if in.Operation == "" && in.RequestedModel == "" {
 		return nil, core.Errorf(core.ErrInvalid, "name the operation in the %s header, or a model in the request", core.HeaderOperation)
 	}
+	switch {
+	case in.Variant != "" && in.Fallback:
+		return nil, core.Errorf(core.ErrInvalid, "fallback does not go with a named variant")
+	case in.Variant != "" && in.Operation == "":
+		return nil, core.Errorf(core.ErrInvalid, "name the operation to name a variant")
+	}
+	if in.Override != nil {
+		if err := core.ValidateSettings(*in.Override); err != nil {
+			return nil, err
+		}
+	}
 
 	res := &core.Resolved{Operation: in.Operation, Group: core.UnsortedGroup, Variant: core.DefaultVariant, Type: t}
 	op, known := snap.Operations[in.Operation]
@@ -147,9 +158,23 @@ func ResolveFrom(snap *core.Snapshot, in core.ResolveInput) (*core.Resolved, err
 	}
 	if known {
 		s = simple.Merge(s, op.Settings)
-		v := pickVariant(in.Operation, op.Variants, in.UnitKey)
+		var v core.Variant
+		switch {
+		case in.Variant != "":
+			var ok bool
+			if v, ok = namedVariant(op.Variants, in.Variant); !ok {
+				return nil, core.Errorf(core.ErrNotFound, "operation %s has no variant %s", in.Operation, in.Variant)
+			}
+		case in.Fallback:
+			v = stableVariant(op.Variants)
+		default:
+			v = pickVariant(in.Operation, op.Variants, in.UnitKey)
+		}
 		res.Variant = v.Name
 		s = simple.Merge(s, v.Settings)
+	} else if in.Variant != "" {
+		// A variant exists only on a registered operation: a typo in an eval config must not run the default.
+		return nil, core.Errorf(core.ErrNotFound, "operation %s has no variant %s", in.Operation, in.Variant)
 	}
 	var matched []core.OverrideSpec
 	for _, o := range snap.Overrides {
@@ -160,6 +185,9 @@ func ResolveFrom(snap *core.Snapshot, in core.ResolveInput) (*core.Resolved, err
 	slices.SortStableFunc(matched, func(a, b core.OverrideSpec) int { return cmp.Compare(overrideRank(a), overrideRank(b)) })
 	for _, o := range matched {
 		s = simple.Merge(s, o.Settings)
+	}
+	if in.Override != nil {
+		s = simple.Merge(s, *in.Override)
 	}
 
 	model := s.Model
@@ -221,6 +249,38 @@ func pickVariant(operation string, vs []core.Variant, unit string) core.Variant 
 		}
 		if score := -math.Log(u) / float64(v.Weight); score < bestScore {
 			best, bestScore = v, score
+		}
+	}
+	return best
+}
+
+// namedVariant is the variant called name, whatever its weight. With no variants, only
+// core.DefaultVariant exists, with no settings.
+func namedVariant(vs []core.Variant, name string) (core.Variant, bool) {
+	if len(vs) == 0 {
+		return core.Variant{Name: core.DefaultVariant}, name == core.DefaultVariant
+	}
+	i := slices.IndexFunc(vs, func(v core.Variant) bool { return v.Name == name })
+	if i < 0 {
+		return core.Variant{}, false
+	}
+	return vs[i], true
+}
+
+// stableVariant is the variant an SDK runs while the gateway is down: the variant named
+// core.DefaultVariant when its weight is above 0, else the first variant with the highest weight.
+// No variants means core.DefaultVariant with no settings.
+func stableVariant(vs []core.Variant) core.Variant {
+	if len(vs) == 0 {
+		return core.Variant{Name: core.DefaultVariant}
+	}
+	best := vs[0]
+	for _, v := range vs {
+		if v.Name == core.DefaultVariant && v.Weight > 0 {
+			return v
+		}
+		if v.Weight > best.Weight {
+			best = v
 		}
 	}
 	return best

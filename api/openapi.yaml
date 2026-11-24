@@ -916,6 +916,22 @@ paths:
           in: query
           schema:
             type: string
+        - name: variant
+          in: query
+          description: |
+            The variant to resolve instead of drawing one, as `X-Bobr-Variant`.
+            An operation with no variant of that name answers 404.
+          schema:
+            type: string
+            maxLength: 256
+        - name: fallback
+          in: query
+          description: |
+            The stable variant instead of a draw: `default` when its weight is
+            above 0, else the first variant with the highest weight. Not with
+            `variant`.
+          schema:
+            type: boolean
       responses:
         "200":
           description: The resolved config.
@@ -1073,6 +1089,7 @@ paths:
         - $ref: "#/components/parameters/UnitHeader"
         - $ref: "#/components/parameters/SessionHeader"
         - $ref: "#/components/parameters/RunHeader"
+        - $ref: "#/components/parameters/VariantHeader"
         - $ref: "#/components/parameters/PromptHeader"
         - $ref: "#/components/parameters/CacheControlHeader"
         - $ref: "#/components/parameters/TraceParentHeader"
@@ -1154,6 +1171,7 @@ paths:
         - $ref: "#/components/parameters/EntityHeader"
         - $ref: "#/components/parameters/UnitHeader"
         - $ref: "#/components/parameters/RunHeader"
+        - $ref: "#/components/parameters/VariantHeader"
         - $ref: "#/components/parameters/PromptHeader"
         - $ref: "#/components/parameters/CacheControlHeader"
         - $ref: "#/components/parameters/TraceParentHeader"
@@ -1211,6 +1229,7 @@ paths:
         - $ref: "#/components/parameters/EntityHeader"
         - $ref: "#/components/parameters/UnitHeader"
         - $ref: "#/components/parameters/RunHeader"
+        - $ref: "#/components/parameters/VariantHeader"
         - $ref: "#/components/parameters/PromptHeader"
         - $ref: "#/components/parameters/CacheControlHeader"
         - $ref: "#/components/parameters/TraceParentHeader"
@@ -1314,6 +1333,7 @@ paths:
         - $ref: "#/components/parameters/UnitHeader"
         - $ref: "#/components/parameters/SessionHeader"
         - $ref: "#/components/parameters/RunHeader"
+        - $ref: "#/components/parameters/VariantHeader"
         - $ref: "#/components/parameters/PromptHeader"
         - $ref: "#/components/parameters/CacheControlHeader"
         - $ref: "#/components/parameters/TraceParentHeader"
@@ -1389,6 +1409,7 @@ paths:
       parameters:
         - $ref: "#/components/parameters/SessionHeader"
         - $ref: "#/components/parameters/RunHeader"
+        - $ref: "#/components/parameters/VariantHeader"
         - $ref: "#/components/parameters/PromptHeader"
         - $ref: "#/components/parameters/CacheControlHeader"
         - $ref: "#/components/parameters/TraceParentHeader"
@@ -1779,6 +1800,18 @@ components:
       description: |
         The eval run or climb this call belongs to; recorded on its rows as
         `run`. At most 256 bytes of valid UTF-8, with no control characters.
+      schema:
+        type: string
+        maxLength: 256
+    VariantHeader:
+      name: X-Bobr-Variant
+      in: header
+      description: |
+        The variant to run instead of drawing one, including a variant of
+        weight 0. An operation with no variant of that name answers 404
+        `not_found`. Recorded on the rows as `variant_forced`. A call that
+        names no operation answers 400. At most 256 bytes of valid UTF-8,
+        with no control characters.
       schema:
         type: string
         maxLength: 256
@@ -3486,9 +3519,23 @@ components:
           minimum: 0
           maximum: 600000
           description: At most 10 minutes. 0 or absent means 10 minutes.
+        variant:
+          type: string
+          maxLength: 256
+          description: As `X-Bobr-Variant`; both set and different is 400.
+        run:
+          type: string
+          maxLength: 256
+          description: As `X-Bobr-Run`; both set and different is 400.
+        settings:
+          $ref: "#/components/schemas/Settings"
+          description: |
+            Merged last, after the scope overrides. Needs a run tag (400
+            without) and a key with role `change` or `admin` (403 without).
+            The rows' `config_hash` covers it.
     NativeCallResponse:
       type: object
-      required: [call_id, response, vendor, model, variant, cost_usd]
+      required: [call_id, response, vendor, model, variant, cost_usd, attempts]
       properties:
         call_id:
           type: string
@@ -3503,6 +3550,48 @@ components:
           type: string
         cost_usd:
           type: number
+        attempts:
+          type: array
+          description: Every attempt of the call in order; on a cache hit, the one hit row.
+          items:
+            $ref: "#/components/schemas/NativeAttempt"
+    NativeAttempt:
+      type: object
+      description: One ledger row of a native call.
+      required: [attempt, vendor, vendor_model, tier, status, latency_ms, usage, cost_usd, cost_source, fell_back]
+      properties:
+        attempt:
+          type: integer
+          description: 1-based.
+        vendor:
+          type: string
+        vendor_model:
+          type: string
+        tier:
+          type: integer
+          description: 0-based index of the route tier the attempt ran in.
+        status:
+          type: string
+          enum: [ok, error, refused]
+        error_kind:
+          $ref: "#/components/schemas/ErrorKind"
+        http_status:
+          type: integer
+        latency_ms:
+          type: integer
+          format: int64
+        usage:
+          $ref: "#/components/schemas/Usage"
+          description: The row's usage, without `raw`.
+        cost_usd:
+          type: number
+        cost_source:
+          $ref: "#/components/schemas/CostSource"
+        fell_back:
+          type: boolean
+          description: True on an attempt that was not the first.
+        schema_mode:
+          type: string
     RerankCallRequest:
       type: object
       required: [query, documents]
