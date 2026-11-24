@@ -5,8 +5,8 @@
 # release-binaries.sh builds bobr for Linux and macOS, on amd64 and arm64, with
 # the Go from scripts/bootstrap-go.sh, and packs each build as
 # bobr_<version>_<os>_<arch>.tar.gz in <out-dir>: bobr at the top, with LICENSE,
-# README.md and NOTICE when the repo has one. checksums.txt in <out-dir> lists
-# the SHA-256 of every archive, as sha256sum writes it.
+# THIRD_PARTY_NOTICES, README.md and NOTICE when the repo has one. checksums.txt
+# in <out-dir> lists the SHA-256 of every archive, as sha256sum writes it.
 #
 #   scripts/release-binaries.sh 1.2.3 dist
 #
@@ -34,7 +34,7 @@ go=$(./scripts/bootstrap-go.sh)
 work=$(mktemp -d "${TMPDIR:-/tmp}/bobr-release.XXXXXX")
 trap 'rm -rf "$work"' EXIT INT TERM
 
-files="bobr LICENSE README.md"
+files="bobr LICENSE THIRD_PARTY_NOTICES README.md"
 if [ -f NOTICE ]; then
 	files="$files NOTICE"
 fi

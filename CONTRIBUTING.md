@@ -9,10 +9,13 @@ You need `make`, `curl` (or `wget`), a C compiler (the race detector needs cgo) 
 | `make build` | Builds `bin/bobr` and `bin/fakevendor`. Set `VERSION=...` to stamp a version on `bin/bobr`; the default is `dev`. |
 | `make test` | Runs every package's tests with `-race`, at most 4 packages at a time (`-p 4`). |
 | `make test PKG=./internal/core/...` | Runs the tests of one package. |
-| `make lint` | Fails when `gofmt -l` prints a file, when `go vet ./...` fails, or when a file lacks the license header. |
+| `make lint` | Fails when `gofmt -l` prints a file, when `go vet ./...` fails, when a file lacks the license header, or when a workflow job's `runs-on` lacks the fork guard. |
 | `make test-db` | Starts the shared test Postgres and waits until it is ready. |
 | `make web` | Builds the web app into `web/static/app`, so the next `make build` embeds it. Needs Node 24. |
+| `make notices` | Writes `THIRD_PARTY_NOTICES`, the licenses of the Go modules and web packages the binary bundles. Needs Node 24 and pnpm. |
 | `make clean` | Removes `bin/`. |
+
+After a change to `go.mod` or `web/package.json`, run `make notices` and commit `THIRD_PARTY_NOTICES`: CI fails when it is stale.
 
 No test calls a paid vendor: tests use the fake vendor in `internal/fakevendor`, in-process from Go or as `bin/fakevendor` from a script or another container, scripted over HTTP with its control routes under `/_fake/`. [docs/fake-vendor.md](docs/fake-vendor.md) describes its vendor paths, flags and control routes, and how to add a vendor's emulation to it.
 
@@ -80,6 +83,8 @@ The folder names are a contract: later work adds files inside them.
 | `scripts/release-binaries.sh`, `scripts/release-compose.sh` | Build the release archives and the release's `compose.yaml`. |
 | `scripts/bootstrap-go.sh` | Installs the pinned Go toolchain. |
 | `scripts/check-license-headers.sh` | Lists source files without the license header. |
+| `scripts/check-workflow-runners.sh` | Lists workflow jobs a pull request from a fork could run on a self-hosted runner. |
+| `scripts/third-party-notices.sh`, `THIRD_PARTY_NOTICES` | Write and hold the licenses of the code the binary bundles, shipped in the image and the archives. |
 | `Makefile` | Build, test and lint targets. |
 | `.github/workflows/ci.yml` | CI: lint, build, test database, tests, and the web app's build. |
 | `.github/workflows/release.yml` | Releases: images, archives, checksums and the GitHub release. |
@@ -108,14 +113,14 @@ A pull request that touches `Dockerfile`, `.dockerignore`, `compose.yaml`, `scri
 
    `internal/store/migrations/0001_init.sql` may still be edited until the first release tag or the first production deploy, whichever comes first. From then on it is frozen, and every schema change is a new numbered migration.
 8. **Tests come with the change.** Each behavior a caller can see has a test. Vendor behavior is tested against a local fake vendor, never a paid call.
-9. **Every source file carries the Apache-2.0 header.** `.go`, `.sh`, `.sql`, `.ts`, `.tsx`, `.js` and `.mjs` files start with:
+9. **Every source and config file carries the Apache-2.0 header.** `.go`, `.sh`, `.sql`, `.ts`, `.tsx`, `.js`, `.mjs`, `.cs`, `.yaml` and `.yml` files, `Dockerfile` and `Makefile` start with:
 
    ```
    // Copyright 2026 The bobr Authors
    // SPDX-License-Identifier: Apache-2.0
    ```
 
-   with the comment marker of the language (`//`, `#` or `--`), after the `#!` line in scripts. `.css` files wrap each line in `/* */`. YAML, JSON, HTML, SVG and Markdown files are exempt. `make lint` checks it.
+   with the comment marker of the language (`//`, `#` or `--`), after the `#!` line in scripts. `.css` files wrap each line in `/* */`; `.csproj` and `.html` files in `<!-- -->`, in HTML right after the `<!doctype html>` line. JSON, SVG and Markdown files and `web/pnpm-lock.yaml` are exempt. `make lint` checks it.
 10. **Releases** are built in CI from a tag, with checksums and actions pinned by commit. Provenance and signed images are added when the repo is public.
 11. **Writing:** docs and messages use plain words and simple dashes.
 
