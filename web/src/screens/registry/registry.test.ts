@@ -70,6 +70,17 @@ describe('effectiveRoute', () => {
   it('names the first vendor the route does not have', () => {
     expect(effectiveRoute(model, ['fake-a', 'fake-x', 'fake-y'])).toEqual({ tiers: [], missing: 'fake-x' });
   });
+
+  it('keeps sync entries only, as a live call does', () => {
+    const a = { vendor: 'fake-a', vendor_model: 'a-large' };
+    const aBatch = { vendor: 'fake-a', vendor_model: 'a-batch', lane: 'batch' as const };
+    const bFlex = { vendor: 'fake-b', vendor_model: 'b-large', lane: 'flex' as const };
+    const lanes: ModelSpec = { types: ['chat'], route: [{ vendors: [aBatch, a] }, { vendors: [bFlex] }] };
+    expect(effectiveRoute(lanes).tiers).toEqual([{ vendors: [a] }]);
+    expect(effectiveRoute(lanes, ['fake-a']).tiers).toEqual([{ vendors: [a] }]);
+    expect(effectiveRoute(lanes, ['fake-b'])).toEqual({ tiers: [], missing: 'fake-b' });
+    expect(effectiveRoute({ types: ['chat'], route: [{ vendors: [aBatch] }] }).tiers).toEqual([]);
+  });
 });
 
 describe('changes', () => {

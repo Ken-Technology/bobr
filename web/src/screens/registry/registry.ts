@@ -98,11 +98,12 @@ export function ownSettings(s: Settings | undefined): [SettingKey, unknown][] {
   return SETTING_KEYS.filter((k) => isSet(k, s?.[k])).map((k) => [k, s![k]]);
 }
 
-// effectiveRoute is the route a call runs on: the model's route, or with vendors those vendors
-// in that order, one per tier, each the model's own entry for that name (the first in route
-// order). missing is the first name the route does not have.
+// effectiveRoute is the route a live call runs on: the model's sync entries (lane absent or
+// sync), with tiers left empty dropped, or with vendors those vendors in that order, one per
+// tier, each the model's own sync entry for that name (the first in route order). missing is
+// the first name the sync route does not have.
 export function effectiveRoute(model: ModelSpec | undefined, vendors?: string[]): { tiers: Tier[]; missing?: string } {
-  const route = model?.route ?? [];
+  const route = syncRoute(model?.route ?? []);
   if (!vendors?.length) return { tiers: route };
   const all: RouteVendor[] = route.flatMap((t) => t.vendors ?? []);
   const tiers: Tier[] = [];
@@ -112,6 +113,13 @@ export function effectiveRoute(model: ModelSpec | undefined, vendors?: string[])
     tiers.push({ vendors: [rv] });
   }
   return { tiers };
+}
+
+// syncRoute is route without its flex and batch entries; route itself when it has none.
+function syncRoute(route: Tier[]): Tier[] {
+  const live = (v: RouteVendor) => !v.lane || v.lane === 'sync';
+  if (route.every((t) => (t.vendors ?? []).every(live))) return route;
+  return route.map((t) => ({ ...t, vendors: (t.vendors ?? []).filter(live) })).filter((t) => t.vendors.length > 0);
 }
 
 // Everything an operation's screens need about it: its spec, its group's and the project's

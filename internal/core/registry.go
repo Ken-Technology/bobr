@@ -752,6 +752,13 @@ next:
 				}
 			}
 		}
+		for _, tier := range route {
+			for _, rv := range tier.Vendors {
+				if rv.Vendor == name {
+					return nil, Errorf(ErrInvalid, "vendors names %s, which is not in the sync route of model %s", name, model)
+				}
+			}
+		}
 		return nil, Errorf(ErrInvalid, "vendors names %s, which is not in the route of model %s", name, model)
 	}
 	return out, nil

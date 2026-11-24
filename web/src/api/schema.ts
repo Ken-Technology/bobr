@@ -706,9 +706,9 @@ export interface paths {
         put?: never;
         /**
          * Record call rows from another app
-         * @description Rows are stored with `trusted=false` and `source="ingest"`, whatever
-         *     the body says, in the key's project, and never count toward a budget
-         *     or a limit. A row whose `external_id` already exists in the project is
+         * @description Rows are stored with `trusted=false`, `source="ingest"` and `caller`
+         *     set to the key's name, whatever the body says, in the key's project,
+         *     and never count toward a budget or a limit. A row whose `external_id` already exists in the project is
          *     skipped. When `usage.vendor_cost_usd` is set it is the row's cost, with
          *     `cost_source="vendor_reported"`. Usage buckets do not overlap: an
          *     OpenAI usage with `prompt_tokens` 100 of which `cached_tokens` 40 is
@@ -740,8 +740,9 @@ export interface paths {
          * @description One CallRow JSON object per line, LF or CRLF, blank lines skipped. Every
          *     line needs `external_id`, so an import can run again: a row whose
          *     `external_id` already exists in the project is skipped. Rows are stored
-         *     with `trusted=true` and `source="import"` in the key's project, by the
-         *     same rules as `POST /v1/ledger/calls`. At most 64 MiB and 1 MiB per
+         *     with `trusted=true`, `source="import"` and `caller` set to the name of
+         *     the key or person importing, in the key's project, by the same rules
+         *     as `POST /v1/ledger/calls`. At most 64 MiB and 1 MiB per
          *     line. Every line is checked before any is stored; the first problem
          *     answers `invalid` and names the line as `line k`. An old ledger's
          *     vendor 404 (the vendor does not serve that model) is recorded as
@@ -2093,8 +2094,10 @@ export interface components {
          *     error kind of the last error from a vendor the call was actually sent
          *     to (of the last refusal when none was): `bad_request`, `refused` and
          *     `context_length` (400), `rate_limit` (429), `canceled` (499),
-         *     `limited` and `circuit_open` (503), `timeout` (504), `server_error`, `auth`,
-         *     `billing`, `empty_output`, `bad_output` and `unavailable` (502).
+         *     `limited` and `circuit_open` (503), `timeout` and `expired` (504),
+         *     `server_error`, `auth`, `billing`, `empty_output`, `bad_output` and
+         *     `unavailable` (502). A `budget` kind answers 429 with code
+         *     `budget_exceeded`, and a `privacy` kind 400 with code `privacy_unmet`.
          */
         OpenAIError: {
             headers: {
@@ -2111,7 +2114,9 @@ export interface components {
         /**
          * @description An error in the Anthropic format, with the statuses of the OpenAI
          *     format's errors, except that a vendor error of kind `unavailable`
-         *     answers 404, which Anthropic's SDK never retries.
+         *     answers 404, which Anthropic's SDK never retries. As there, `expired`
+         *     answers 504, a `budget` kind 429 with code `budget_exceeded`, and a
+         *     `privacy` kind 400 with code `privacy_unmet`.
          */
         AnthropicError: {
             headers: {

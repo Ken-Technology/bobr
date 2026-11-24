@@ -9,6 +9,7 @@ import (
 	"context"
 	"encoding/base64"
 	"fmt"
+	"math"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -44,10 +45,17 @@ func placeholders(n int) string {
 
 // callArgs is a row as insertCall's arguments. Postgres refuses text that is not valid UTF-8 or holds
 // NUL, and a row must never fail on what a caller or a vendor sent, nor make its batch fail: every text
-// column is cleaned (invalid bytes become U+FFFD, NULs are dropped), and the vendor's usage object is
-// left out unless Postgres can store it as it is.
+// column is cleaned (invalid bytes become U+FFFD, NULs are dropped), the vendor's usage object is
+// left out unless Postgres can store it as it is, the text columns an index holds are cut to
+// maxIndexedText bytes (a btree refuses an entry over about 2.7 KB), and dimensions outside an
+// integer column's range are written as 0.
 func callArgs(r core.CallRow) []any {
 	text := func(s string) string { return strings.ReplaceAll(strings.ToValidUTF8(s, "\uFFFD"), "\x00", "") }
+	indexed := func(s string) string { return cutText(text(s), maxIndexedText) }
+	dimensions := r.Dimensions
+	if dimensions < 0 || dimensions > math.MaxInt32 {
+		dimensions = 0
+	}
 	var vendorCost, externalID any // SQL NULL unless set
 	if r.Usage.VendorCostUSD != nil {
 		vendorCost = *r.Usage.VendorCostUSD
@@ -69,10 +77,25 @@ func callArgs(r core.CallRow) []any {
 		text(string(r.ThinkingAsked)), text(string(r.ThinkingSent)), text(r.PromptName), r.PromptVersion,
 		text(r.Tenant), text(r.Entity), text(r.UnitKey), text(r.ConfigHash), r.Trusted, text(r.Source), externalID, r.Sensitive, r.HasCapture,
 		text(r.CacheReason), text(r.CacheHitOf), r.SavedUSD, r.CachePlanID, text(r.BudgetAction), text(r.BudgetName),
-		text(cmp.Or(r.Lane, core.LaneSync)), text(r.JobID), text(r.Run), r.VariantForced, text(r.Experiment), text(r.Family),
-		text(r.CatalogModel), text(r.TraceID), text(r.ParentSpanID), text(r.SessionID), text(r.Caller),
-		text(cmp.Or(r.Payer, core.PayerOperator)), text(r.TenantKeyID), text(r.Privacy), r.PrivacyMet, text(r.Picked),
-		text(u.UnitKind), r.Dimensions, text(r.SchemaMode)}
+		text(cmp.Or(r.Lane, core.LaneSync)), indexed(r.JobID), indexed(r.Run), r.VariantForced, indexed(r.Experiment), text(r.Family),
+		text(r.CatalogModel), indexed(r.TraceID), text(r.ParentSpanID), text(r.SessionID), text(r.Caller),
+		text(cmp.Or(r.Payer, core.PayerOperator)), indexed(r.TenantKeyID), text(r.Privacy), r.PrivacyMet, text(r.Picked),
+		text(u.UnitKind), dimensions, text(r.SchemaMode)}
+}
+
+// maxIndexedText is the most bytes callArgs writes to a text column an index holds: job_id, run,
+// experiment, trace_id and tenant_key_id.
+const maxIndexedText = 256
+
+// cutText is s cut to at most n bytes, on a rune boundary.
+func cutText(s string, n int) string {
+	if len(s) <= n {
+		return s
+	}
+	for n > 0 && !utf8.RuneStart(s[n]) {
+		n--
+	}
+	return s[:n]
 }
 
 func scanCall(row pgx.Row) (core.CallRow, error) {
@@ -134,7 +157,7 @@ func (s *PG) InsertCalls(ctx context.Context, rows []core.CallRow) (int64, error
 
 // GetCall returns the row whose id is id. A call id finds the call's first attempt.
 func (s *PG) GetCall(ctx context.Context, project, id string) (*core.CallRow, error) {
-	if !isUUID(id) {
+	if !core.ValidID(id) {
 		return nil, core.Errorf(core.ErrNotFound, "call %s not found", id)
 	}
 	r, err := scanCall(s.pool.QueryRow(ctx, `SELECT `+callColumns+` FROM calls WHERE project = $1 AND id = $2`, project, id))
@@ -146,7 +169,7 @@ func (s *PG) GetCall(ctx context.Context, project, id string) (*core.CallRow, er
 
 // ListCalls returns rows newest first, one page at a time.
 func (s *PG) ListCalls(ctx context.Context, project string, f core.CallFilter) ([]core.CallRow, string, error) {
-	if f.CallID != "" && !isUUID(f.CallID) {
+	if f.CallID != "" && !core.ValidID(f.CallID) {
 		return []core.CallRow{}, "", nil
 	}
 	limit := f.Limit
@@ -212,28 +235,8 @@ func decodeCursor(c string) (time.Time, string, error) {
 	}
 	ts, id, ok := strings.Cut(string(b), "|")
 	at, err := time.Parse(time.RFC3339Nano, ts)
-	if !ok || err != nil || !isUUID(id) {
+	if !ok || err != nil || !core.ValidID(id) {
 		return time.Time{}, "", bad
 	}
 	return at, id, nil
-}
-
-// isUUID reports whether s is a UUID in its canonical form: 8-4-4-4-12 hex digits.
-func isUUID(s string) bool {
-	if len(s) != 36 {
-		return false
-	}
-	for i, c := range s {
-		switch i {
-		case 8, 13, 18, 23:
-			if c != '-' {
-				return false
-			}
-		default:
-			if !('0' <= c && c <= '9' || 'a' <= c && c <= 'f' || 'A' <= c && c <= 'F') {
-				return false
-			}
-		}
-	}
-	return true
 }
