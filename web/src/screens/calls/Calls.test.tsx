@@ -141,3 +141,131 @@ describe('calls', () => {
     expect(await screen.findByRole('link', { name: /support\.classify/ })).toBeTruthy();
   });
 });
+
+describe('call panel', () => {
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-11-23T12:00:00Z'));
+  });
+  afterEach(() => vi.useRealTimers());
+
+  it('opens a call with its timeline, tokens and captured text', async () => {
+    const { user, calls } = renderWithApp({ routes, hash: '#/calls' });
+    const rows = await screen.findAllByRole('link', { name: /support\.(reply|classify)|agents\.plan/ });
+
+    await user.click(rows[0]);
+    expect(await screen.findByText('Where is my order 1042?')).toBeTruthy();
+    expect(screen.getByText('Answer in one short paragraph.')).toBeTruthy();
+    expect(screen.getByText('Order 1042 left the warehouse today.').closest('details')).toBeNull();
+    expect(screen.getByText('The order number is in the question.').closest('details')).toBeTruthy(); // thinking, apart
+    expect(screen.getByText('Empty answer after 180 ms')).toBeTruthy();  // the failed first attempt
+    expect(screen.getByText('Tier 2')).toBeTruthy();
+    expect(screen.getByText('Cut off at the token limit.')).toBeTruthy();
+    expect(screen.getByText('800')).toBeTruthy();                    // cached tokens of the final attempt
+    expect(screen.getByText('Cut to the capture size limit: the start was kept.')).toBeTruthy();
+    expect(calls.some((c) => c.path === `/admin/v1/calls/${A}/capture`)).toBe(true);
+  });
+
+  it('never asks for the text of a sensitive call', async () => {
+    const { calls } = renderWithApp({ routes, hash: `#/calls/${C}` });
+    expect(await screen.findByText('Not stored')).toBeTruthy();
+    expect(calls.some((c) => c.path.endsWith('/capture'))).toBe(false);
+  });
+
+  it('says so while the server keeps no text', async () => {
+    const notBuilt: FixtureRoute = {
+      method: 'GET',
+      path: `/admin/v1/calls/${A}/capture`,
+      reply: () => ({ status: 404, body: { error: { code: 'not_found', message: 'GET /admin/v1/calls/{id}/capture is not built yet' } } }),
+    };
+    renderWithApp({ routes: [notBuilt, ...routes], hash: `#/calls/${A}` });
+    expect(await screen.findByText('This server does not keep text yet.')).toBeTruthy();
+  });
+});
+
+describe('call panel details', () => {
+  const D = '0193a1b2-0000-7000-8000-00000000000d';
+  const D1 = row({ id: D, call_id: D, status: 'error', error_kind: 'rate_limit', http_status: 429, error_message: 'Slow down, please.', finish_reason: '', latency_ms: 180, cost_usd: 0 });
+  const D2 = row({
+    id: '0193a1b2-0000-7000-8000-0000000000d2', call_id: D, attempt: 2, fell_back: true, tier: 1, vendor: 'fake-b', vendor_model: 'b-large',
+    started_at: '2026-11-23T11:58:00.400Z', latency_ms: 1100, cost_usd: 0.02, has_capture: true, tenant: 'tenant-a', entity: 'ticket-7',
+    variant: 'b', prompt_name: 'reply', prompt_version: 8,
+    usage: { ...NO_TOKENS, input_tokens: 900, cache_write_tokens: 1000, cache_write_long_tokens: 500, output_tokens: 40, raw: { prompt_tokens: 2400 } },
+  });
+  const R1 = row({ id: '0193a1b2-0000-7000-8000-0000000000e1', call_id: '0193a1b2-0000-7000-8000-0000000000e1', status: 'refused', error_kind: 'limited', cost_usd: 0, latency_ms: 0 });
+  const HTML = '<img src=x onerror=alert(1)> <a href="https://example.com">see</a>';
+  const capture = {
+    request: JSON.stringify({
+      messages: [
+        { role: 'user', content: [{ type: 'text', text: HTML }] },
+        { role: 'assistant', tool_calls: [{ id: 't1', name: 'lookup_order', arguments: { id: 7 } }] },
+        { role: 'tool', tool_call_id: 't1', content: [{ type: 'tool_result', tool_call_id: 't1', text: '{"status":"lost"}' }] },
+      ],
+    }),
+    response: 'y'.repeat(25000),
+    truncated: false,
+  };
+  const detail: FixtureRoute[] = [
+    { method: 'GET', path: '/admin/v1/calls', reply: () => ({ body: { calls: [D2, D1, R1], next_cursor: '' } }) },
+    { method: 'GET', path: `/admin/v1/calls/${D}`, reply: () => ({ body: { call_id: D, attempts: [D1, D2] } }) },
+    { method: 'GET', path: `/admin/v1/calls/${D}/capture`, reply: () => ({ body: capture }) },
+    { method: 'GET', path: `/admin/v1/calls/${R1.id}`, reply: () => ({ body: { call_id: R1.id, attempts: [R1] } }) },
+  ];
+
+  it('shows each attempt, the stats, the tokens, and tool calls as boxes', async () => {
+    renderWithApp({ routes: detail, hash: `#/calls/${D}` });
+    expect(await screen.findByText('lookup_order')).toBeTruthy();
+    expect(screen.getByText('Rate limit (429) after 180 ms')).toBeTruthy();
+    expect(screen.getByText('Slow down, please.')).toBeTruthy();
+    expect(screen.getByText('Answered in 1.1 s')).toBeTruthy();
+    expect(screen.getByText('$0.0200', { selector: '.pstats b' })).toBeTruthy();
+    expect(screen.getByText('1.5 s', { selector: '.pstats b' })).toBeTruthy();  // 400 ms to the second attempt, then 1.1 s
+    expect(screen.getByText('prompt reply v8')).toBeTruthy();
+    expect(screen.getByText('tenant-a')).toBeTruthy();
+    expect(screen.getByText('Cache writes')).toBeTruthy();
+    expect(screen.getByText('1.5k')).toBeTruthy();
+    expect(screen.getByText("Vendor's usage").closest('details')?.open).toBe(false);
+    expect(screen.getByText('Tool result')).toBeTruthy();
+    expect(screen.getByText('Cut at 20,000 characters.')).toBeTruthy();
+    expect(screen.queryByText('Cut to the capture size limit: the start was kept.')).toBeNull();
+  });
+
+  it('renders captured text as text, never as markup or a link', async () => {
+    renderWithApp({ routes: detail, hash: `#/calls/${D}` });
+    expect(await screen.findByText(HTML)).toBeTruthy();
+    const panel = document.querySelector('.panel')!;
+    expect(panel.querySelector('img')).toBeNull();
+    expect(panel.querySelector('a[href^="https:"]')).toBeNull();
+  });
+
+  it('shows a refused call', async () => {
+    renderWithApp({ routes: detail, hash: `#/calls/${R1.id}` });
+    expect(await screen.findByText("Refused: Over bobr's limit")).toBeTruthy();
+    expect(screen.getByText('No text was kept')).toBeTruthy();
+  });
+
+  it('closes on Esc and on the close button, keeping the filters', async () => {
+    const { user } = renderWithApp({ routes: detail, hash: `#/calls/${D}?model=large-1` });
+    await screen.findByText('lookup_order');
+    await user.keyboard('{Escape}');
+    expect(window.location.hash).toBe('#/calls?model=large-1');
+
+    window.location.hash = `#/calls/${B}?model=large-1`;
+    expect(await screen.findByText('No call with this id.')).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: 'Close' }));
+    expect(window.location.hash).toBe('#/calls?model=large-1');
+  });
+
+  it.each([
+    [404, 'no capture for this call', 'The text has expired'],
+    [500, 'The store is not reachable.', 'The store is not reachable.'],
+  ])('says why there is no text on a %i', async (status, message, shown) => {
+    const failing: FixtureRoute = {
+      method: 'GET', path: `/admin/v1/calls/${D}/capture`,
+      reply: () => ({ status, body: { error: { code: status === 404 ? 'not_found' : 'internal', message } } }),
+    };
+    renderWithApp({ routes: [failing, ...detail], hash: `#/calls/${D}` });
+    expect(await screen.findByText(shown)).toBeTruthy();
+    expect(screen.queryByText('Request')).toBeNull();
+  });
+});

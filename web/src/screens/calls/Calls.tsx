@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // The call list: every call through the gateway, newest first, one row per call with its attempts
-// grouped under it, a filter bar, and the open call's panel.
+// grouped under it, a filter bar, and the open call's panel floating over the rows.
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { api, type Query } from '../../api/client';
 import type { CallList, CallRow } from '../../api/types';
@@ -11,6 +11,7 @@ import { navigate } from '../../shell/route';
 import { FilterBar } from '../../ui/FilterBar';
 import { type Filters, filterHref, filtersFrom } from '../../ui/filter';
 import { Button, EmptyState, ErrorState, Icon, PageHeader, Segmented, Status } from '../../ui/kit';
+import { CallPanel } from './CallPanel';
 import { CALL_FACETS, type CallGroup, callQuery, groupCalls, statusOf } from './calls';
 import './calls.css';
 
@@ -21,7 +22,7 @@ const PHONE = '(max-width: 767px)';
 type Show = 'all' | 'failed' | 'other';
 
 // callHref is the list with filters, with the call id's panel open when id is set.
-export function callHref(id: string | undefined, filters: Filters): string {
+function callHref(id: string | undefined, filters: Filters): string {
   return filterHref(id ? `calls/${encodeURIComponent(id)}` : 'calls', filters);
 }
 
@@ -199,6 +200,7 @@ export function Calls({ openId, query }: { openId?: string; query: URLSearchPara
         {phone && showControl}
       </div>
       {body}
+      {openId && <CallPanel key={openId} id={openId} onClose={() => go(undefined, filters)} />}
     </div>
   );
 }

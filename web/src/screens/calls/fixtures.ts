@@ -2,10 +2,11 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // Invented calls for `pnpm demo`: about 40 calls over the last two hours. Every seventh call fell
-// back after a failed first attempt, two calls timed out, and one answer hit the token limit.
-// Only fixtures mode loads this file.
+// back after a failed first attempt, two calls timed out, and one answer hit the token limit. The
+// support calls kept their text; one capture was cut to the size limit. Only fixtures mode loads
+// this file.
 import type { ApiRequest } from '../../api/client';
-import type { CallRow, Usage } from '../../api/types';
+import type { CallRow, CaptureText, Usage } from '../../api/types';
 import type { FixtureRoute } from '../../fixtures/transport';
 
 type ErrorKind = NonNullable<CallRow['error_kind']>;
@@ -45,14 +46,15 @@ const FALLBACKS: { kind: ErrorKind; http: number; ms: number; message: string }[
 
 const TIMEOUTS = new Set([12, 28]);
 const CUT_OFF = 6;
+const TRUNCATED = 30;
 const COUNT = 40;
 const NOW = Date.now();
 
 const NONE: Usage = { input_tokens: 0, cache_read_tokens: 0, cache_write_tokens: 0, cache_write_long_tokens: 0, reasoning_tokens: 0, output_tokens: 0 };
 
-export const uuid = (n: number) => `0194a3c0-5e1d-7a00-8000-${n.toString(16).padStart(12, '0')}`;
+const uuid = (n: number) => `0194a3c0-5e1d-7a00-8000-${n.toString(16).padStart(12, '0')}`;
 const iso = (ms: number) => new Date(ms).toISOString();
-export const orderOf = (i: number) => 1040 + i * 3;
+const orderOf = (i: number) => 1040 + i * 3;
 
 function usage(op: string, i: number): Usage {
   switch (op) {
@@ -136,7 +138,50 @@ function makeCall(i: number): CallRow[] {
   return rows;
 }
 
-export const CALLS: CallRow[][] = Array.from({ length: COUNT }, (_, i) => makeCall(i));
+// captureOf is the text a support call kept: bobr's canonical request and response as JSON.
+function captureOf(i: number, rows: CallRow[]): (CaptureText & { truncated: boolean }) | undefined {
+  const last = rows[rows.length - 1];
+  if (!last.has_capture) return undefined;
+  const order = orderOf(i);
+  const question = `Hi, where is my order ${order}? It was due yesterday.`;
+  const answer = (text: string) => JSON.stringify({
+    id: `resp-${i}`, vendor_model: last.vendor_model, content: [{ type: 'text', text }], finish_reason: last.finish_reason, usage: last.usage,
+  });
+  if (last.operation === 'support.classify') {
+    return {
+      request: JSON.stringify({
+        system: [{ type: 'text', text: 'Label the message: billing, shipping or other. Answer with the label only.' }],
+        messages: [{ role: 'user', content: [{ type: 'text', text: question }] }],
+        max_tokens: 8,
+      }),
+      response: answer('shipping'),
+      truncated: false,
+    };
+  }
+  const tool = `call-${i}`;
+  const request = JSON.stringify({
+    system: [{ type: 'text', text: 'You answer questions about orders. Be brief and specific, and look an order up before you answer.' }],
+    messages: [
+      { role: 'user', content: [{ type: 'text', text: question }] },
+      {
+        role: 'assistant',
+        content: [{ type: 'thinking', text: `The customer asks about order ${order}. Look it up first, then say when it arrives.` }],
+        tool_calls: [{ id: tool, name: 'lookup_order', arguments: { id: order } }],
+      },
+      { role: 'tool', tool_call_id: tool, content: [{ type: 'tool_result', tool_call_id: tool, text: JSON.stringify({ id: order, status: 'shipped', shipped: 'yesterday', arrives: 'Thursday' }) }] },
+    ],
+    max_tokens: 512,
+  });
+  const reply = i === CUT_OFF
+    ? `Order ${order} shipped yesterday and arrives on Thursday. You will get a tracking link by email, and if the parcel is not`
+    : `Order ${order} shipped yesterday and arrives on Thursday. You will get a tracking link by email today.`;
+  if (i === TRUNCATED) return { request: request.slice(0, 360), response: answer(reply), truncated: true };
+  return { request, response: answer(reply), truncated: false };
+}
+
+const CALLS: CallRow[][] = Array.from({ length: COUNT }, (_, i) => makeCall(i));
+const BY_ID = new Map(CALLS.map((rows) => [rows[0].call_id!, rows]));
+const CAPTURES = new Map(CALLS.map((rows, i) => [rows[0].call_id!, captureOf(i, rows)]));
 const ROWS = CALLS.flat().sort((a, b) => Date.parse(b.started_at!) - Date.parse(a.started_at!));
 
 const EXACT = ['operation', 'group', 'model', 'vendor', 'status', 'tenant'] as const;
@@ -160,6 +205,24 @@ function listCalls(req: ApiRequest) {
   return { body: { calls: rows.slice(from, from + limit), next_cursor: from + limit < rows.length ? String(from + limit) : '' } };
 }
 
+const notFound = (message: string) => ({ status: 404, body: { error: { code: 'not_found', message } } });
+
 export const fixtures: FixtureRoute[] = [
   { method: 'GET', path: '/admin/v1/calls', reply: listCalls },
+  {
+    method: 'GET',
+    path: /^\/admin\/v1\/calls\/([^/]+)$/,
+    reply: (_req, m) => {
+      const rows = BY_ID.get(decodeURIComponent(m![1]).toLowerCase());
+      return rows ? { body: { call_id: rows[0].call_id, attempts: rows } } : notFound('no call with this id');
+    },
+  },
+  {
+    method: 'GET',
+    path: /^\/admin\/v1\/calls\/([^/]+)\/capture$/,
+    reply: (_req, m) => {
+      const c = CAPTURES.get(decodeURIComponent(m![1]).toLowerCase());
+      return c ? { body: c } : notFound('no capture for this call');
+    },
+  },
 ];
