@@ -5,6 +5,7 @@ package store_test
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"reflect"
 	"testing"
@@ -272,5 +273,91 @@ func TestQueryWindowAndProject(t *testing.T) {
 	res := queryRun(t, st, core.QuerySpec{Measures: []string{"calls"}, Since: since, Until: until})
 	if got := *res.Totals.Values[0]; got != 2 {
 		t.Fatalf("calls %v, want 2", got)
+	}
+}
+
+func TestQuerySnapshot(t *testing.T) {
+	ctx := context.Background()
+	st := testdb.Store(t)
+	queryFive(t, st)
+	count := func(run func(context.Context, string, []any) ([][]any, error)) float64 {
+		t.Helper()
+		rows, err := run(ctx, "SELECT count(*)::float8 FROM calls WHERE project = $1", []any{ledgerProject})
+		if err != nil || len(rows) != 1 {
+			t.Fatalf("count: %v %v", rows, err)
+		}
+		return rows[0][0].(float64)
+	}
+
+	// Every statement of one query runs in one read-only REPEATABLE READ transaction.
+	run, done := st.QueryRunner(ctx)
+	defer done()
+	for name, want := range map[string]string{"transaction_read_only": "on", "transaction_isolation": "repeatable read"} {
+		rows, err := run(ctx, "SHOW "+name, nil)
+		if err != nil || len(rows) != 1 || rows[0][0] != want {
+			t.Fatalf("SHOW %s: %v %v, want %q", name, rows, err, want)
+		}
+	}
+
+	// A call that lands between two statements of a query is in neither, so the rows and the totals add up.
+	if got := count(run); got != 5 {
+		t.Fatalf("first statement counts %v rows, want 5", got)
+	}
+	queryInsert(t, st, queryAttempt(core.NewID(), 1, "support.reply", "fake-a", "ok", 0.000001, queryT0.Add(10*time.Minute)))
+	if got := count(run); got != 5 {
+		t.Fatalf("second statement counts %v rows, want the first statement's 5", got)
+	}
+	done()
+
+	// The next query sees it.
+	run, done = st.QueryRunner(ctx)
+	defer done()
+	if got := count(run); got != 6 {
+		t.Fatalf("the next query counts %v rows, want 6", got)
+	}
+}
+
+func TestQueryRefusedTouchesNoDatabase(t *testing.T) {
+	// A store with no pool: a query Run refuses answers its 400 error without beginning a transaction.
+	_, err := new(store.PG).Query(context.Background(), ledgerProject, core.QuerySpec{Measures: []string{"calls"}, Limit: 51})
+	if !errors.Is(err, core.ErrInvalid) || err.Error() != "limit must be from 1 to 50, got 51" {
+		t.Fatalf("got %v, want the ErrInvalid of the limit", err)
+	}
+}
+
+func TestQueryIntervalRanksByWindow(t *testing.T) {
+	st := testdb.Store(t)
+	// fake-b serves one call whose three attempts fall in three hours: 1 call over the window, 1 in each bucket.
+	// fake-a serves two calls in one hour. By calls over the window, fake-a ranks first, though fake-b's buckets
+	// add up to 3.
+	b := core.NewID()
+	queryInsert(t, st,
+		queryAttempt(b, 1, "support.reply", "fake-b", "error", 0.000001, queryT0.Add(15*time.Minute)),
+		queryAttempt(b, 2, "support.reply", "fake-b", "error", 0.000001, queryT0.Add(time.Hour+15*time.Minute)),
+		queryAttempt(b, 3, "support.reply", "fake-b", "ok", 0.000001, queryT0.Add(2*time.Hour+15*time.Minute)),
+		queryAttempt(core.NewID(), 1, "support.reply", "fake-a", "ok", 0.000001, queryT0.Add(20*time.Minute)),
+		queryAttempt(core.NewID(), 1, "support.reply", "fake-a", "ok", 0.000001, queryT0.Add(25*time.Minute)),
+	)
+	res := queryRun(t, st, queryWindow(core.QuerySpec{Measures: []string{"calls"}, By: []string{"vendor"}, Interval: "hour"}))
+	var got []string
+	for _, r := range res.Rows {
+		got = append(got, fmt.Sprintf("%v %v", r.Keys, *r.Values[0]))
+	}
+	want := []string{"[fake-a 2026-11-20T10:00:00Z] 2", "[fake-b 2026-11-20T10:00:00Z] 1", "[fake-b 2026-11-20T11:00:00Z] 1",
+		"[fake-b 2026-11-20T12:00:00Z] 1"}
+	if !reflect.DeepEqual(got, want) || *res.Totals.Values[0] != 3 {
+		t.Fatalf("rows %q totals %v, want %q and 3", got, *res.Totals.Values[0], want)
+	}
+	// With limit 1 fake-a is the top key, the same key that leads the rows above, and fake-b folds.
+	q := queryWindow(core.QuerySpec{Measures: []string{"calls"}, By: []string{"vendor"}, Interval: "hour", Limit: 1})
+	res = queryRun(t, st, q)
+	got = nil
+	for _, r := range res.Rows {
+		got = append(got, fmt.Sprintf("%v %v", r.Keys, *r.Values[0]))
+	}
+	want = []string{"[fake-a 2026-11-20T10:00:00Z] 2", "[_other 2026-11-20T10:00:00Z] 1", "[_other 2026-11-20T11:00:00Z] 1",
+		"[_other 2026-11-20T12:00:00Z] 1"}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("limit 1: rows %q, want %q", got, want)
 	}
 }

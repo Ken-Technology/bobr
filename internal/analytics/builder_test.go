@@ -157,10 +157,10 @@ func TestRowOrderInGo(t *testing.T) {
 		return out
 	}
 
-	// By vendor: the fold comes first and the top rows out of order. "B" and "c" tie on cost and sort by
-	// bytes, so the upper-case B comes first.
+	// By vendor: each row starts with the rank the top CTE gave its key; the fold (null rank) comes first and the
+	// top rows out of order. "B" and "c" tie on cost and the SQL ranks them by bytes, so the upper-case B is 2.
 	f := &fakeRunner{
-		grouped: [][]any{{nil, 5.0, 0.9}, {"c", 1.0, 0.2}, {"a", 2.0, 0.3}, {"B", 1.0, 0.2}},
+		grouped: [][]any{{nil, nil, 5.0, 0.9}, {int64(3), "c", 1.0, 0.2}, {int64(1), "a", 2.0, 0.3}, {int64(2), "B", 1.0, 0.2}},
 		totals:  []any{9.0, 1.6},
 	}
 	q := core.QuerySpec{Measures: []string{"calls", "cost_usd"}, By: []string{"vendor"}, Order: "-cost_usd"}
@@ -174,8 +174,8 @@ func TestRowOrderInGo(t *testing.T) {
 	if v := res.Rows[3].Values; *v[0] != 5 || *v[1] != 0.9 {
 		t.Errorf("the fold's values: %v %v", *v[0], *v[1])
 	}
-	if !strings.Contains(f.sql[0], "DESC") {
-		t.Errorf("-cost_usd ranks the top highest first:\n%s", f.sql[0])
+	if want := `row_number() OVER (ORDER BY coalesce(sum(r.cost_usd), 0)::float8 DESC, k1 COLLATE "C") AS rank`; !strings.Contains(f.sql[0], want) {
+		t.Errorf("-cost_usd ranks the top highest first, then by key bytes: want %s in\n%s", want, f.sql[0])
 	}
 	if len(res.Totals.Keys) != 0 || *res.Totals.Values[0] != 9 || *res.Totals.Values[1] != 1.6 || res.Source != SourceRaw ||
 		res.Approximate || res.Filters == nil || len(res.Filters) != 0 {
@@ -189,25 +189,28 @@ func TestRowOrderInGo(t *testing.T) {
 
 	q.Order = "cost_usd"
 	f.sql = nil
+	f.grouped = [][]any{{nil, nil, 5.0, 0.9}, {int64(2), "c", 1.0, 0.2}, {int64(3), "a", 2.0, 0.3}, {int64(1), "B", 1.0, 0.2}}
 	if res, err = Run(context.Background(), "demo", q, now, f.run); err != nil {
 		t.Fatal(err)
 	}
 	if want := [][]string{{"B"}, {"c"}, {"a"}, {"_other"}}; !reflect.DeepEqual(keysOf(res), want) {
 		t.Errorf("cost_usd: keys %v, want %v", keysOf(res), want)
 	}
-	if !strings.Contains(f.sql[0], "ASC") {
-		t.Errorf("cost_usd ranks the top lowest first:\n%s", f.sql[0])
+	if want := `row_number() OVER (ORDER BY coalesce(sum(r.cost_usd), 0)::float8 ASC, k1 COLLATE "C") AS rank`; !strings.Contains(f.sql[0], want) {
+		t.Errorf("cost_usd ranks the top lowest first, then by key bytes: want %s in\n%s", want, f.sql[0])
 	}
 
-	// With an interval: each key ranks by its whole window (b 0.5 over a 0.4), its buckets ascending, the fold last.
+	// With an interval: each key keeps the rank the top CTE gave it over the whole window, its buckets ascending,
+	// the fold last. b (3 calls) ranks over a, whose 2 calls each sit in both hours, so its buckets add up to 4.
 	t10, t11 := time.Date(2026, 11, 24, 10, 0, 0, 0, time.UTC), time.Date(2026, 11, 24, 11, 0, 0, 0, time.Local)
 	f = &fakeRunner{
 		grouped: [][]any{
-			{nil, t11, 1.0, 0.7}, {"a", t11, 1.0, 0.1}, {"b", t10, 1.0, 0.5}, {"a", t10, 1.0, 0.3}, {nil, t10, 1.0, 0.2},
+			{nil, nil, t11, 1.0, 0.7}, {int64(2), "a", t11, 2.0, 0.1}, {int64(1), "b", t10, 3.0, 0.5}, {int64(2), "a", t10, 2.0, 0.3},
+			{nil, nil, t10, 1.0, 0.2},
 		},
-		totals: []any{5.0, 1.8},
+		totals: []any{6.0, 1.8},
 	}
-	q = core.QuerySpec{Measures: []string{"calls", "cost_usd"}, By: []string{"vendor"}, Interval: "hour", Order: "-cost_usd"}
+	q = core.QuerySpec{Measures: []string{"calls", "cost_usd"}, By: []string{"vendor"}, Interval: "hour", Order: "-calls"}
 	if res, err = Run(context.Background(), "demo", q, now, f.run); err != nil {
 		t.Fatal(err)
 	}

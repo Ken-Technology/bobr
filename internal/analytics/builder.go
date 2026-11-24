@@ -67,7 +67,7 @@ func Run(ctx context.Context, project string, q core.QuerySpec, now time.Time, r
 		if rows, err = readRows(q, scanned); err != nil {
 			return nil, err
 		}
-		orderRows(q, rows)
+		orderRows(rows)
 	}
 
 	var args []any
@@ -226,15 +226,11 @@ func rowSource(plan Plan, project, interval string, keys []string, args *[]any) 
 
 // row is one scanned row of a grouped statement, before it becomes a core.QueryRow.
 type row struct {
+	rank   int64     // the top CTE's rank of the row's keys, 1 first; 0 in the folded row and without by
 	keys   []string  // the by keys, "_other" each in the folded row; nil without by
 	other  bool      // the folded row
 	bucket time.Time // the bucket's start; zero without an interval
 	values []*float64
-}
-
-// group is the row's keys as one map key.
-func (r row) group() string {
-	return strings.Join(r.keys, "\x00")
 }
 
 // queryRow is r as the answer holds it: its keys, then its bucket in RFC 3339 when withTime, then its values.
@@ -246,10 +242,13 @@ func (r row) queryRow(withTime bool) core.QueryRow {
 	return core.QueryRow{Keys: keys, Values: r.values}
 }
 
-// readRows turns the scanned rows of a grouped statement into rows: the by keys (a null key is the fold), the
-// bucket when there is an interval, then one value per measure.
+// readRows turns the scanned rows of a grouped statement into rows: with by, the rank (null is the fold) and the
+// by keys; the bucket when there is an interval; then one value per measure.
 func readRows(q core.QuerySpec, scanned [][]any) ([]row, error) {
 	width := len(q.By) + len(q.Measures)
+	if len(q.By) > 0 {
+		width++
+	}
 	if q.Interval != "" {
 		width++
 	}
@@ -259,17 +258,25 @@ func readRows(q core.QuerySpec, scanned [][]any) ([]row, error) {
 			return nil, fmt.Errorf("analytics: a row has %d columns, want %d", len(s), width)
 		}
 		var r row
+		at := 0
 		if n := len(q.By); n > 0 {
-			r.other = s[0] == nil
+			switch x := s[0].(type) {
+			case nil:
+				r.other = true
+			case int64:
+				r.rank = x
+			default:
+				return nil, fmt.Errorf("analytics: the rank scanned as %T, want a bigint", s[0])
+			}
 			r.keys = make([]string, n)
 			for i := range n {
 				r.keys[i] = otherKey
 				if !r.other {
-					r.keys[i] = keyString(s[i])
+					r.keys[i] = keyString(s[1+i])
 				}
 			}
+			at = 1 + n
 		}
-		at := len(q.By)
 		if q.Interval != "" {
 			t, ok := s[at].(time.Time)
 			if !ok {
