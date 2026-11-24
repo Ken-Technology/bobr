@@ -53,6 +53,9 @@ public sealed record CallRequest
 
     /// <summary>Sent as traceparent: the W3C trace context of the caller's span.</summary>
     public string? TraceParent { get; init; }
+
+    /// <summary>Sent as X-Bobr-Variant: run this variant of the operation instead of drawing one.</summary>
+    public string? Variant { get; init; }
 }
 
 /// <summary>Token counts in six disjoint classes: a token is in exactly one of them (R10).</summary>
@@ -85,14 +88,19 @@ public sealed record CallResult
 /// <summary>A stream yields text events as they arrive, then exactly one event with Result and no Text.</summary>
 public sealed record StreamEvent(string? Text, CallResult? Result);
 
-/// <summary>What to resolve: an operation, and the scope a call would carry.</summary>
+/// <summary>
+/// What to resolve: an operation, and the scope a call would carry. With no Variant, bobr answers the operation's
+/// stable variant (fallback=true), the config an outage runs; a resolve never draws a unit's A/B arm.
+/// </summary>
 public sealed record ResolveQuery
 {
     public required string Operation { get; init; }
     public string? Model { get; init; }
     public string? Tenant { get; init; }
     public string? Entity { get; init; }
-    public string? Unit { get; init; }
+
+    /// <summary>The variant to resolve, sent as variant=; null resolves the stable one.</summary>
+    public string? Variant { get; init; }
 }
 
 /// <summary>The resolved config: the fields the fallback reads, and Raw, bobr's JSON as it was sent.</summary>
@@ -107,6 +115,10 @@ public sealed class Resolved
     public ResolvedModel Model { get; init; } = new();
     public string ConfigHash { get; init; } = "";
     public IReadOnlyDictionary<string, VendorEndpoint> Vendors { get; init; } = new Dictionary<string, VendorEndpoint>();
+
+    /// <summary>True: never call a vendor directly for this config, even while the gateway is down.</summary>
+    public bool NoDirectFallback { get; init; }
+
     [JsonIgnore] public JsonElement Raw { get; init; }
 
     // Parse reads bobr's Resolved JSON: the typed fields, and the JSON itself as Raw.
@@ -124,6 +136,7 @@ public sealed class Resolved
             Model = r.Model ?? new(),
             ConfigHash = r.ConfigHash ?? "",
             Vendors = r.Vendors ?? new Dictionary<string, VendorEndpoint>(),
+            NoDirectFallback = r.NoDirectFallback,
             Raw = root.Clone(),
         };
     }

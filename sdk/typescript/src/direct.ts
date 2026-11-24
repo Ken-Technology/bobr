@@ -52,9 +52,13 @@ export function planDirect(config: Resolved | undefined, vendorKeys: Record<stri
   const refuse = (what: string) => new BobrError("gateway_unreachable", `${why}, and ${what}`, 0);
   const op = JSON.stringify(req.operation);
   if (!config) {
-    const scope = [req.tenant && `tenant ${JSON.stringify(req.tenant)}`, req.entity && `entity ${JSON.stringify(req.entity)}`].filter(Boolean);
+    const scope = [
+      req.tenant && `tenant ${JSON.stringify(req.tenant)}`, req.entity && `entity ${JSON.stringify(req.entity)}`,
+      req.variant && `variant ${JSON.stringify(req.variant)}`,
+    ].filter(Boolean);
     throw refuse(`no config is cached for operation ${op}${scope.length ? ` (${scope.join(", ")})` : ""}`);
   }
+  if (config.no_direct_fallback) throw refuse(`the cached config of operation ${op} says no_direct_fallback: it never goes to a vendor directly`);
   const rv: unknown = config.model?.route?.[0]?.vendors?.[0];
   const vendor = str(own(rv, "vendor"));
   if (!vendor) throw refuse(`the cached config of operation ${op} has no route`);
@@ -157,7 +161,7 @@ export async function callDirect(plan: DirectPlan, req: CallRequest, send: Sende
     status: "error", usage: wireUsage(readUsage(undefined)), cost_usd: 0, cost_source: "none", latency_ms: 0,
     cache_status: "off", tenant: req.tenant ?? "", entity: req.entity ?? "", unit_key: req.unit ?? "",
     config_hash: config.config_hash, external_id: id, trusted: false, source: "ingest",
-    trace_id: traceId(req.traceparent, id), ...(req.run ? { run: req.run } : {}),
+    trace_id: traceId(req.traceparent, id), ...(req.run ? { run: req.run } : {}), ...(req.variant ? { variant_forced: true } : {}),
   };
   const fail = (error: unknown, kind: string, status = 0) => {
     row.error_kind = kind;

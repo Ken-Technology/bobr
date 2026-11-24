@@ -13,6 +13,7 @@ function request(m: Msg): CallRequest {
   return {
     operation: m.operation, messages: m.messages ?? [], model: m.model, maxTokens: m.max_tokens,
     temperature: m.temperature, thinking: m.thinking, tenant: m.tenant, entity: m.entity, unit: m.unit, session: m.session,
+    run: m.run, variant: m.variant, traceparent: m.traceparent,
   };
 }
 
@@ -53,7 +54,7 @@ async function handle(m: Msg): Promise<Msg> {
       return { ok: true, events, text, result: wire(result) };
     }
     case "resolve":
-      return { ok: true, resolved: await client.resolve({ operation: m.operation, model: m.model, tenant: m.tenant, entity: m.entity, unit: m.unit }) };
+      return { ok: true, resolved: await client.resolve({ operation: m.operation, model: m.model, tenant: m.tenant, entity: m.entity, variant: m.variant }) };
     case "report":
       return { ok: true, ...(await client.report(m.rows ?? [])) };
     case "flush":

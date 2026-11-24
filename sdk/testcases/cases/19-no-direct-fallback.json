@@ -1,0 +1,15 @@
+{
+  "name": "no_direct_fallback",
+  "description": "A config marked no_direct_fallback is never called directly: with the gateway down, a call and a stream fail and queue no row.",
+  "steps": [
+    {"sdk": {"op": "call", "operation": "support.locked", "messages": [{"role": "user", "content": "Say hi"}]},
+     "expect": {"ok": true, "via": "gateway"}},
+    {"gateway": "stop"},
+    {"sdk": {"op": "call", "operation": "support.locked", "messages": [{"role": "user", "content": "Say hi"}]},
+     "expect": {"ok": false, "error": {"code": "gateway_unreachable", "status": 0}}},
+    {"sdk": {"op": "stream", "operation": "support.locked", "messages": [{"role": "user", "content": "Say hi"}]},
+     "expect": {"ok": false, "error": {"code": "gateway_unreachable", "status": 0}}},
+    {"expect_vendor": {"count": 1}},
+    {"sdk": {"op": "flush"}, "expect": {"ok": true, "pending": 0}}
+  ]
+}

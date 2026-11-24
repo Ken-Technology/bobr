@@ -18,6 +18,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 	"testing"
@@ -56,6 +57,9 @@ type msg struct {
 	Entity       string            `json:"entity"`
 	Unit         string            `json:"unit"`
 	Session      string            `json:"session"`
+	Run          string            `json:"run"`
+	Variant      string            `json:"variant"`
+	TraceParent  string            `json:"traceparent"`
 	Rows         []map[string]any  `json:"rows"`
 }
 
@@ -166,9 +170,9 @@ func newRefClient(m msg) *refClient {
 	return c
 }
 
-// cacheKey is R7's key: the three whole values joined by a separator none of them can hold.
-func cacheKey(operation, tenant, entity string) string {
-	return operation + "\x00" + tenant + "\x00" + entity
+// cacheKey is R7's key: the four whole values joined by a separator none of them can hold.
+func cacheKey(operation, tenant, entity, variant string) string {
+	return operation + "\x00" + tenant + "\x00" + entity + "\x00" + variant
 }
 
 // do sends one request. down is R5: no HTTP answer, or a 502, 503 or 504 without X-Bobr-Call-Id.
@@ -267,7 +271,10 @@ func (c *refClient) call(m msg, stream bool) (map[string]any, []string, *sdkErro
 		req.Header.Set("Accept", "text/event-stream")
 	}
 	req.Header.Set(core.HeaderOperation, m.Operation)
-	for h, v := range map[string]string{core.HeaderTenant: m.Tenant, core.HeaderEntity: m.Entity, core.HeaderUnit: m.Unit, core.HeaderSession: m.Session} {
+	for h, v := range map[string]string{
+		core.HeaderTenant: m.Tenant, core.HeaderEntity: m.Entity, core.HeaderUnit: m.Unit, core.HeaderSession: m.Session,
+		core.HeaderVariant: m.Variant, core.HeaderRun: m.Run, core.HeaderTraceParent: m.TraceParent,
+	} {
 		if v != "" {
 			req.Header.Set(h, v)
 		}
@@ -310,8 +317,8 @@ func (c *refClient) call(m msg, stream bool) (map[string]any, []string, *sdkErro
 	}
 	res["via"] = "gateway"
 	// R7: refresh the config when it is missing or stale; a failed resolve never fails the call.
-	if got, ok := c.cache[cacheKey(m.Operation, m.Tenant, m.Entity)]; !ok || time.Since(got.At) > c.ttl {
-		_, _ = c.resolve(msg{Operation: m.Operation, Tenant: m.Tenant, Entity: m.Entity, Unit: m.Unit})
+	if got, ok := c.cache[cacheKey(m.Operation, m.Tenant, m.Entity, m.Variant)]; !ok || time.Since(got.At) > c.ttl {
+		_, _ = c.resolve(msg{Operation: m.Operation, Tenant: m.Tenant, Entity: m.Entity, Variant: m.Variant})
 	}
 	c.flush() // R11
 	return res, events, nil
@@ -453,13 +460,19 @@ func readStream(resp *http.Response) (map[string]any, []string, *sdkError) {
 	return nil, nil, &sdkError{Code: "stream_error", Message: "the stream ended before data: [DONE]", Status: 200, CallID: callID}
 }
 
-// resolve is R7's resolve: it stores a successful answer in the cache.
+// resolve is R7's resolve: the named variant, else the stable one (fallback=true), never a unit's draw.
+// It stores a successful answer in the cache.
 func (c *refClient) resolve(m msg) (json.RawMessage, *sdkError) {
 	q := url.Values{"operation": {m.Operation}, "type": {"chat"}}
-	for k, v := range map[string]string{"model": m.Model, "tenant": m.Tenant, "entity": m.Entity, "unit": m.Unit} {
+	for k, v := range map[string]string{"model": m.Model, "tenant": m.Tenant, "entity": m.Entity} {
 		if v != "" {
 			q.Set(k, v)
 		}
+	}
+	if m.Variant != "" {
+		q.Set("variant", m.Variant)
+	} else {
+		q.Set("fallback", "true")
 	}
 	req, err := c.newRequest("GET", "/admin/v1/resolve?"+q.Encode(), nil)
 	if err != nil {
@@ -477,7 +490,7 @@ func (c *refClient) resolve(m msg) (json.RawMessage, *sdkError) {
 	if !json.Valid(b) {
 		return nil, &sdkError{Code: "bad_response", Message: "the resolve answer is not JSON", Status: 200}
 	}
-	c.cache[cacheKey(m.Operation, m.Tenant, m.Entity)] = cached{Resolved: json.RawMessage(bytes.TrimSpace(b)), At: time.Now()}
+	c.cache[cacheKey(m.Operation, m.Tenant, m.Entity, m.Variant)] = cached{Resolved: json.RawMessage(bytes.TrimSpace(b)), At: time.Now()}
 	c.save()
 	c.flush() // R11
 	return json.RawMessage(b), nil
@@ -503,12 +516,13 @@ func (c *refClient) save() {
 
 // The parts of a resolved config the direct call reads.
 type resolvedConfig struct {
-	Group        string `json:"group"`
-	Variant      string `json:"variant"`
-	ModelName    string `json:"model_name"`
-	ModelVersion int64  `json:"model_version"`
-	ConfigHash   string `json:"config_hash"`
-	Settings     struct {
+	Group            string `json:"group"`
+	Variant          string `json:"variant"`
+	ModelName        string `json:"model_name"`
+	ModelVersion     int64  `json:"model_version"`
+	ConfigHash       string `json:"config_hash"`
+	NoDirectFallback bool   `json:"no_direct_fallback"`
+	Settings         struct {
 		Thinking    string   `json:"thinking"`
 		MaxTokens   int      `json:"max_tokens"`
 		Temperature *float64 `json:"temperature"`
@@ -546,12 +560,16 @@ func (c *refClient) direct(m msg) (map[string]any, *sdkError) {
 	unreachable := func(format string, a ...any) *sdkError {
 		return &sdkError{Code: "gateway_unreachable", Message: "the gateway is down and " + fmt.Sprintf(format, a...)}
 	}
-	got, ok := c.cache[cacheKey(m.Operation, m.Tenant, m.Entity)]
+	got, ok := c.cache[cacheKey(m.Operation, m.Tenant, m.Entity, m.Variant)]
 	if !ok {
 		return nil, unreachable("no config is cached for operation %q", m.Operation)
 	}
 	var cfg resolvedConfig
-	if err := json.Unmarshal(got.Resolved, &cfg); err != nil || len(cfg.Model.Route) == 0 || len(cfg.Model.Route[0].Vendors) == 0 {
+	err := json.Unmarshal(got.Resolved, &cfg)
+	if err == nil && cfg.NoDirectFallback {
+		return nil, unreachable("the cached config of operation %q says no_direct_fallback: it never goes to a vendor directly", m.Operation)
+	}
+	if err != nil || len(cfg.Model.Route) == 0 || len(cfg.Model.Route[0].Vendors) == 0 {
 		return nil, unreachable("the cached config of operation %q has no route", m.Operation)
 	}
 	rv := cfg.Model.Route[0].Vendors[0]
@@ -604,7 +622,13 @@ func (c *refClient) direct(m msg) (map[string]any, *sdkError) {
 		"model": cfg.ModelName, "model_version": cfg.ModelVersion, "vendor": rv.Vendor, "vendor_model": body["model"],
 		"usage": normalize(nil), "cost_usd": 0, "cost_source": "none", "cache_status": "off",
 		"tenant": m.Tenant, "entity": m.Entity, "unit_key": m.Unit, "config_hash": cfg.ConfigHash,
-		"external_id": id, "trusted": false, "source": "ingest",
+		"external_id": id, "trusted": false, "source": "ingest", "trace_id": traceID(m.TraceParent, id),
+	}
+	if m.Run != "" {
+		row["run"] = m.Run
+	}
+	if m.Variant != "" {
+		row["variant_forced"] = true
 	}
 	defer func() {
 		row["latency_ms"] = time.Since(start).Milliseconds()
@@ -639,6 +663,18 @@ func (c *refClient) direct(m msg) (map[string]any, *sdkError) {
 	res["cost_usd"], res["fell_back"] = cost, false
 	row["status"], row["finish_reason"], row["usage"], row["cost_usd"], row["cost_source"] = "ok", res["finish_reason"], usage, cost, source
 	return res, nil
+}
+
+// traceParent is a valid version-00 traceparent: 00-<32 lowercase hex>-<16 lowercase hex>-<2 lowercase hex>.
+var traceParent = regexp.MustCompile(`^00-([0-9a-f]{32})-([0-9a-f]{16})-[0-9a-f]{2}$`)
+
+// traceID is R11's trace_id: the trace id of a valid traceparent whose ids are not all zeros, else the
+// call id without dashes.
+func traceID(traceparent, callID string) string {
+	if p := traceParent.FindStringSubmatch(traceparent); p != nil && strings.Trim(p[1], "0") != "" && strings.Trim(p[2], "0") != "" {
+		return p[1]
+	}
+	return strings.ReplaceAll(callID, "-", "")
 }
 
 // cmp is a, or b when a is "".
@@ -777,7 +813,7 @@ func TestRefDriverRequestNotSent(t *testing.T) {
 	}))
 	defer down.Close()
 	configPath := filepath.Join(t.TempDir(), "bobr-config.json")
-	b, _ := json.Marshal(map[string]any{cacheKey("support.reply", "", ""): map[string]any{"at": time.Now(), "resolved": map[string]any{
+	b, _ := json.Marshal(map[string]any{cacheKey("support.reply", "", "", ""): map[string]any{"at": time.Now(), "resolved": map[string]any{
 		"model_name": "small-1", "model": map[string]any{"route": []any{map[string]any{"vendors": []any{map[string]any{"vendor": "v"}}}}},
 		"vendors": map[string]any{"v": map[string]any{"adapter": "openai", "base_url": "http://bad host/v1"}},
 	}}})

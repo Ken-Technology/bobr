@@ -1,0 +1,27 @@
+{
+  "name": "call_variant_run",
+  "description": "A call naming a variant runs it through the gateway and, with the gateway down, falls back on that variant's own config, its rows marked variant_forced with the run and the trace id.",
+  "needs": ["ledger_ingest"],
+  "steps": [
+    {"sdk": {"op": "call", "operation": "support.ab", "variant": "cand", "run": "r1",
+             "traceparent": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01",
+             "messages": [{"role": "user", "content": "Say hi"}]},
+     "expect": {"ok": true, "via": "gateway", "variant": "cand"}},
+    {"expect_gateway": {"route": "POST /v1/chat/completions", "count": 1,
+                        "last_header": {"X-Bobr-Variant": "cand", "X-Bobr-Run": "r1",
+                                        "traceparent": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01"}}},
+    {"expect_gateway": {"route": "GET /admin/v1/resolve", "count": 1, "last_query": {"variant": "cand", "fallback": ""}}},
+    {"expect_ledger": {"count": 1, "rows": [
+      {"variant": "cand", "variant_forced": true, "run": "r1", "trace_id": "4bf92f3577b34da6a3ce929d0e0e4736", "source": "gateway"}]}},
+    {"gateway": "stop"},
+    {"sdk": {"op": "call", "operation": "support.ab", "variant": "cand", "run": "r1",
+             "traceparent": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01",
+             "messages": [{"role": "user", "content": "Say hi"}]},
+     "expect": {"ok": true, "via": "direct", "variant": "cand"}},
+    {"expect_vendor": {"count": 2, "last_body": {"max_tokens": 32}}},
+    {"gateway": "start"},
+    {"sdk": {"op": "flush"}, "expect": {"ok": true, "pending": 0}},
+    {"expect_ledger": {"count": 2, "rows": [
+      {"source": "ingest", "variant": "cand", "variant_forced": true, "run": "r1", "trace_id": "4bf92f3577b34da6a3ce929d0e0e4736"}]}}
+  ]
+}
