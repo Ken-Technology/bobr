@@ -30,6 +30,8 @@ export interface CallRequest {
   entity?: string;
   unit?: string;
   session?: string;
+  run?: string; // sent as X-Bobr-Run: the eval run or climb the call belongs to
+  traceparent?: string; // sent as traceparent: the W3C trace context of the caller's span
   signal?: AbortSignal; // aborting rejects with the signal's reason, never falls back
 }
 

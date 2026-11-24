@@ -8,8 +8,8 @@ import { createServer, type RequestListener } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { Bobr, BobrError, type BobrOptions, type StreamEvent } from "../src/index.js";
-import { cost } from "../src/direct.js";
+import { Bobr, BobrError, type BobrOptions, type Resolved, type StreamEvent } from "../src/index.js";
+import { cost, keyAllowed, planDirect, traceId } from "../src/direct.js";
 import { uuidv7 } from "../src/uuid.js";
 
 type Seen = { url: string; headers: Headers; body: any };
@@ -29,7 +29,7 @@ const resolved = {
   model_name: "small-1", model_version: 1,
   model: { types: ["chat"], price: { input: 1, output: 2 }, route: [{ vendors: [{ vendor: "fake-a", vendor_model: "small-1" }] }] },
   config_hash: "",
-  vendors: { "fake-a": { adapter: "openai", base_url: "http://vendor.test/v1/" } },
+  vendors: { "fake-a": { adapter: "openai", base_url: "https://vendor.test/v1/" } },
 };
 
 const completion = {
@@ -70,7 +70,7 @@ test("a call falls back to the first vendor when the gateway gets no answer", as
   assert.equal(second.costUsd, 0.000022); // (10*1 + 2*1 + 5*2) / 1e6: no cache_read price, so cache reads bill at input
 
   const direct = seen.at(-1)!;
-  assert.equal(direct.url, "http://vendor.test/v1/chat/completions");
+  assert.equal(direct.url, "https://vendor.test/v1/chat/completions");
   assert.equal(direct.headers.get("authorization"), "Bearer sk-a");
   assert.equal(direct.body.model, "small-1");
   assert.equal(direct.body.max_tokens, 512); // the registry wins over the caller's 9
@@ -123,7 +123,7 @@ function rig(o: { options?: BobrOptions; config?: object; gateway?: (url: string
     chats: () => to("http://bobr.test/v1/chat/completions"),
     resolves: () => to("http://bobr.test/admin/v1/resolve"),
     posts: () => to("http://bobr.test/v1/ledger/calls"),
-    vendor: () => to("http://vendor.test"),
+    vendor: () => to("https://vendor.test"),
   };
 }
 
@@ -163,6 +163,19 @@ test("R2: the request carries the operation, the scope headers, the key and the 
 
   await r.client.call({ ...ask, tenant: "t1", entity: "e1", unit: "u2" });
   assert.equal(r.resolves().length, 1, "a fresh config for the same operation, tenant and entity is not resolved again");
+});
+
+const traceparent = "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01";
+
+test("R2: run and traceparent go as X-Bobr-Run and traceparent, only when set", async () => {
+  const r = rig();
+  await r.client.call({ ...ask, run: "r1", traceparent });
+  await r.client.call(ask);
+  const [set, unset] = r.chats();
+  assert.equal(set.headers.get("x-bobr-run"), "r1");
+  assert.equal(set.headers.get("traceparent"), traceparent);
+  assert.equal(unset.headers.has("x-bobr-run"), false);
+  assert.equal(unset.headers.has("traceparent"), false);
 });
 
 test("R2: an array content is its text parts joined, and X-Bobr-Fell-Back is read", async () => {
@@ -408,13 +421,13 @@ test("R8: the direct call uses the key header, the max tokens field, the registr
   const config = structuredClone(resolved) as any;
   config.settings = { temperature: 0.2, max_tokens: 0 };
   config.model.route[0].vendors[0] = { vendor: "fake-a", vendor_model: "", price: { input: 10, output: 10 } };
-  config.vendors["fake-a"] = { adapter: "openai", base_url: "http://vendor.test/openai///", key_header: "api-key", max_tokens_field: "max_completion_tokens" };
+  config.vendors["fake-a"] = { adapter: "openai", base_url: "https://vendor.test/openai///", key_header: "api-key", max_tokens_field: "max_completion_tokens" };
   const r = rig({ config });
   await r.client.resolve({ operation: "support.reply" });
   r.state.up = false;
   const res = await r.client.call({ ...ask, temperature: 0.9, thinking: "max", maxTokens: 77 });
   const sent = r.vendor()[0];
-  assert.equal(sent.url, "http://vendor.test/openai/chat/completions");
+  assert.equal(sent.url, "https://vendor.test/openai/chat/completions");
   assert.equal(sent.headers.get("api-key"), "sk-a");
   assert.equal(sent.headers.get("authorization"), null);
   assert.deepEqual(sent.body, { model: "small-1", messages: ask.messages, max_completion_tokens: 77, temperature: 0.2, reasoning_effort: "xhigh" });
@@ -443,6 +456,31 @@ test("R5, R8: a cached base_url that does not parse is gateway_unreachable: noth
   await assert.rejects(r.client.call(ask), isError("gateway_unreachable", 0, (e) => /vendor fake-a is not a valid http or https URL/.test(e.message)));
   assert.equal(r.seen.filter((s) => s.url.startsWith("http://bad host")).length, 0);
   assert.equal(await r.client.flush(), 0);
+});
+
+test("R8: a vendor key goes only over https or to a loopback address", async () => {
+  const at = (base_url: string) => ({ ...resolved, vendors: { "fake-a": { adapter: "openai", base_url } } });
+  for (const [base_url, origin] of [["http://vendor.test/v1", "http://vendor.test"], ["http://10.0.0.5/v1", "http://10.0.0.5"], ["http://[::2]/v1", "http://[::2]"]]) {
+    const r = rig({ config: at(base_url) });
+    await r.client.resolve({ operation: "support.reply" });
+    r.state.up = false;
+    await assert.rejects(r.client.call(ask), isError("gateway_unreachable", 0, (e) =>
+      /only over https or to a loopback address/.test(e.message) && e.message.endsWith(`the endpoint of vendor fake-a is ${origin}`)));
+    assert.equal(r.vendor().length, 0, base_url);
+    assert.equal(r.seen.filter((s) => !s.url.startsWith("http://bobr.test")).length, 0, `${base_url}: the key went out`);
+    r.state.up = true;
+    assert.equal(await r.client.flush(), 0);
+    assert.equal(r.posts().length, 0, `${base_url}: a row was queued`);
+  }
+  for (const base_url of ["https://vendor.test/v1", "http://localhost:9/v1", "http://127.0.0.2:9/v1", "http://[::1]:9/v1"]) {
+    const plan = planDirect(at(base_url) as unknown as Resolved, { "fake-a": "sk-a" }, ask, "down");
+    assert.equal(plan.endpoint.base_url, base_url);
+    assert.equal(plan.vendor, "fake-a");
+  }
+  for (const [url, allowed] of [
+    ["http://vendor.test/v1", false], ["http://10.0.0.5/v1", false], ["http://[::2]/v1", false],
+    ["https://vendor.test/v1", true], ["http://localhost:9/v1", true], ["http://127.0.0.2:9/v1", true], ["http://[::1]:9/v1", true],
+  ] as const) assert.equal(keyAllowed(url), allowed, url);
 });
 
 test("R7, R8: the cache key is the exact operation, tenant and entity, not the unit", async () => {
@@ -488,10 +526,38 @@ test("R11: a direct call queues one ingest row with the call's id, usage and cos
     type: "chat", model: "small-1", model_version: 1, vendor: "fake-a", vendor_model: "small-1", status: "ok", finish_reason: "stop",
     usage: { input_tokens: 10, cache_read_tokens: 2, cache_write_tokens: 0, cache_write_long_tokens: 0, reasoning_tokens: 0, output_tokens: 5 },
     cost_usd: 0.000022, cost_source: "estimate", latency_ms: undefined, cache_status: "off", tenant: "", entity: "", unit_key: "",
-    config_hash: "", external_id: res.callId, trusted: false, source: "ingest",
+    config_hash: "", external_id: res.callId, trusted: false, source: "ingest", trace_id: res.callId.replaceAll("-", ""),
   });
   assert.ok(Date.parse(row.started_at) >= before - 1 && row.started_at.endsWith("Z"));
   assert.equal(typeof row.latency_ms, "number");
+});
+
+test("R11: the direct row carries run, and trace_id from a valid traceparent or the call id", async () => {
+  const r = rig();
+  await r.client.resolve({ operation: "support.reply" });
+  r.state.up = false;
+  const tagged = await r.client.call({ ...ask, run: "r1", traceparent });
+  const zeroTrace = await r.client.call({ ...ask, traceparent: "00-00000000000000000000000000000000-00f067aa0ba902b7-01" });
+  r.state.up = true;
+  assert.equal(await r.client.flush(), 0);
+  const [a, b] = r.posts().flatMap((p) => p.body.calls);
+  assert.equal(a.id, tagged.callId);
+  assert.equal(a.run, "r1");
+  assert.equal(a.trace_id, "4bf92f3577b34da6a3ce929d0e0e4736");
+  assert.equal(b.id, zeroTrace.callId);
+  assert.equal("run" in b, false);
+  assert.equal(b.trace_id, zeroTrace.callId.replaceAll("-", ""));
+
+  const callId = "0190a0b1-c2d3-7e4f-8a9b-0c1d2e3f4a5b";
+  for (const [tp, want] of [
+    [traceparent, "4bf92f3577b34da6a3ce929d0e0e4736"],
+    [traceparent.toUpperCase(), "0190a0b1c2d37e4f8a9b0c1d2e3f4a5b"],
+    [`01${traceparent.slice(2)}`, "0190a0b1c2d37e4f8a9b0c1d2e3f4a5b"],
+    ["00-00000000000000000000000000000000-00f067aa0ba902b7-01", "0190a0b1c2d37e4f8a9b0c1d2e3f4a5b"],
+    ["00-4bf92f3577b34da6a3ce929d0e0e4736-0000000000000000-01", "0190a0b1c2d37e4f8a9b0c1d2e3f4a5b"],
+    [traceparent.slice(0, 54), "0190a0b1c2d37e4f8a9b0c1d2e3f4a5b"],
+    [undefined, "0190a0b1c2d37e4f8a9b0c1d2e3f4a5b"],
+  ] as const) assert.equal(traceId(tp, callId), want, String(tp));
 });
 
 test("R11: 1001 direct calls with the gateway down leave the newest 1000 rows queued", async () => {
@@ -606,6 +672,31 @@ test("R7: a failed resolve after a call never fails the call, and the old config
   assert.equal(r.resolves().length, 1);
   r.state.up = false;
   assert.equal((await r.client.call(ask)).via, "direct");
+});
+
+test("R14: values the SDK does not know are read as strings", async () => {
+  const config = structuredClone(resolved) as any;
+  config.experiment = "e1";
+  config.model.route[0].vendors[0].lane = "flex";
+  config.model.price.unit_kind = "page";
+  config.vendors["fake-z"] = { adapter: "gemini", base_url: "https://vendor-z.test/v1" };
+  const r = rig({ config });
+  const got: any = await r.client.resolve({ operation: "support.reply" });
+  assert.deepEqual(got, config);
+  assert.equal(got.experiment, "e1");
+  assert.equal(got.model.route[0].vendors[0].lane, "flex");
+  assert.equal(got.model.price.unit_kind, "page");
+  assert.equal(got.vendors["fake-z"].adapter, "gemini");
+  r.state.up = false;
+  const res = await r.client.call(ask);
+  assert.equal(res.via, "direct");
+  assert.equal(res.vendor, "fake-a");
+  assert.equal(r.vendor().length, 1);
+
+  const newKind = rig({
+    gateway: (url) => url.includes("/chat/") ? Response.json({ error: { code: "some_new_kind", message: "new" } }, { status: 400, headers: { "X-Bobr-Call-Id": "c9" } }) : undefined,
+  });
+  await assert.rejects(newKind.client.call(ask), isError("some_new_kind", 400, (e) => e.message === "new" && e.callId === "c9"));
 });
 
 test("R10: usage splits cache reads, cache writes and reasoning out of the prompt and completion counts", async () => {

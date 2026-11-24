@@ -47,6 +47,12 @@ public sealed record CallRequest
     public string? Entity { get; init; }
     public string? Unit { get; init; }
     public string? Session { get; init; }
+
+    /// <summary>Sent as X-Bobr-Run: the eval run or climb the call belongs to.</summary>
+    public string? Run { get; init; }
+
+    /// <summary>Sent as traceparent: the W3C trace context of the caller's span.</summary>
+    public string? TraceParent { get; init; }
 }
 
 /// <summary>Token counts in six disjoint classes: a token is in exactly one of them (R10).</summary>
