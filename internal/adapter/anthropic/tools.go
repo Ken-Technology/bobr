@@ -3,31 +3,143 @@
 
 package anthropic
 
-import "github.com/Ken-Technology/bobr/internal/core"
+import (
+	"encoding/json"
 
-// tools.go - the tools task replaces this file. Keep these signatures.
+	"github.com/Ken-Technology/bobr/internal/core"
+)
 
-// encodeTools writes req.Tools, req.ToolChoice and a JSON ResponseFormat onto w. t is there so the
-// tools task can choose by the target's capabilities. This release refuses them.
+// Tools, tool calls, tool results and JSON output toward an Anthropic-format vendor. An error names a tool
+// call by its id or a tool by its type, never the arguments, a result or a schema.
+
+// jsonTool is the name of bobr's forced output tool. A caller's tool may not use it.
+const jsonTool = "bobr_json"
+
+// toolAsText reports whether a tool_use block is bobr's forced output tool, whose input is the answer's
+// text. The decoder and the stream ask it.
+func toolAsText(name string) bool { return name == jsonTool }
+
+// emptySchema is the input_schema of a tool that has none: it takes no arguments.
+var emptySchema = json.RawMessage(`{"type":"object","properties":{}}`)
+
+// encodeTools writes req.Tools, req.ToolChoice and a JSON ResponseFormat onto w. JSON output goes in
+// output_config.format when the target takes a JSON schema, else as the forced tool bobr_json, whose input
+// is the answer: the decoder turns it back into text. The choice is made by the target's capabilities,
+// never by the vendor's name.
 func encodeTools(req *core.Request, t core.Target, w *wireRequest) error {
-	if len(req.Tools) > 0 || req.ToolChoice != nil {
-		return badRequest("tools arrive in a later release")
+	for _, tool := range req.Tools {
+		if tool.Name == jsonTool {
+			return badRequest("the tool name " + jsonTool + " is reserved")
+		}
+		b := wireBlock{"name": tool.Name, "input_schema": emptySchema}
+		if len(tool.Schema) > 0 {
+			b["input_schema"] = tool.Schema
+		}
+		if tool.Description != "" {
+			b["description"] = tool.Description
+		}
+		if tool.Strict {
+			b["strict"] = true
+		}
+		if c := cacheControl(tool.Cache); c != nil {
+			b["cache_control"] = c
+		}
+		w.Tools = append(w.Tools, b)
 	}
-	if req.ResponseFormat != nil && req.ResponseFormat.Type != "" && req.ResponseFormat.Type != "text" {
-		return badRequest("JSON output arrives in a later release")
+	if tc := req.ToolChoice; tc != nil {
+		var b wireBlock
+		switch tc.Mode {
+		case "auto", "":
+			b = wireBlock{"type": "auto"}
+		case "none":
+			b = wireBlock{"type": "none"}
+		case "required":
+			b = wireBlock{"type": "any"}
+		case "tool":
+			b = wireBlock{"type": "tool", "name": tc.Name}
+		default:
+			return badRequest("tool_choice mode must be auto, none, required or tool")
+		}
+		if tc.DisableParallel && tc.Mode != "none" {
+			b["disable_parallel_tool_use"] = true
+		}
+		w.ToolChoice = b
 	}
+
+	rf := req.ResponseFormat
+	switch {
+	case rf == nil, rf.Type == "", rf.Type == "text":
+		return nil
+	case rf.Type != "json_schema" && rf.Type != "json_object":
+		return badRequest("response_format type must be text, json_object or json_schema")
+	}
+	schema := rf.Schema
+	if len(schema) == 0 {
+		schema = json.RawMessage(`{"type":"object"}`)
+	}
+	if rf.Type == "json_schema" && takesJSONSchema(t) {
+		format, err := json.Marshal(map[string]any{"type": "json_schema", "schema": schema})
+		if err != nil {
+			return badRequest("the response format's schema is not JSON")
+		}
+		if w.OutputConfig == nil {
+			w.OutputConfig = &wireOutputConfig{}
+		}
+		w.OutputConfig.Format = format
+		return nil
+	}
+	if len(req.Tools) > 0 {
+		return badRequest("JSON output with tools needs a vendor that takes a JSON schema")
+	}
+	w.Tools = append(w.Tools, wireBlock{"name": jsonTool, "description": "Write the answer as JSON.", "input_schema": schema})
+	w.ToolChoice = wireBlock{"type": "tool", "name": jsonTool}
 	return nil
 }
 
-// toolBlocks returns the blocks a message adds for tools: an assistant's tool_use blocks for its
-// ToolCalls, or the tool_result block of a tool message. This release refuses both.
+// takesJSONSchema reports whether the target takes output_config.format: yes, unless the route vendor's
+// capabilities are set and say it does not.
+func takesJSONSchema(t core.Target) bool {
+	return t.Route.Capabilities == nil || t.Route.Capabilities.JSONSchema
+}
+
+// toolBlocks returns the blocks a message adds for tools: one tool_use block per ToolCall of an assistant
+// message, or the tool_result block of a tool message. Any other message adds none.
 func toolBlocks(m core.Message) ([]wireBlock, error) {
-	if len(m.ToolCalls) > 0 || m.Role == core.RoleTool {
-		return nil, badRequest("tools arrive in a later release")
+	switch {
+	case m.Role == core.RoleAssistant:
+		blocks := make([]wireBlock, 0, len(m.ToolCalls))
+		for _, c := range m.ToolCalls {
+			input := c.Arguments
+			if !wirePresent(input) {
+				input = json.RawMessage("{}")
+			} else if !json.Valid(input) {
+				return nil, badRequest("tool call " + wireCut(c.ID, 64) + " has arguments that are not JSON")
+			}
+			blocks = append(blocks, wireBlock{"type": "tool_use", "id": c.ID, "name": c.Name, "input": input})
+		}
+		return blocks, nil
+	case m.Role == core.RoleTool:
+		content := make([]wireBlock, 0, len(m.Content))
+		for _, p := range m.Content {
+			if p.Type == core.PartText {
+				p.Raw = nil // a text part's Raw is another format's block: its text is all Anthropic takes
+			}
+			b, err := wirePartBlock(p, "anthropic")
+			if err != nil {
+				return nil, err
+			}
+			if b != nil {
+				content = append(content, b)
+			}
+		}
+		b := wireBlock{"type": "tool_result", "tool_use_id": m.ToolCallID}
+		if len(content) > 0 {
+			b["content"] = content
+		}
+		if m.IsError {
+			b["is_error"] = true
+		}
+		return []wireBlock{b}, nil
 	}
 	return nil, nil
 }
-
-// toolAsText reports whether a tool_use block with this name is bobr's own forced output tool, whose
-// input is the answer's text. The decoder and the stream ask it. This release has none.
-func toolAsText(name string) bool { return false }
