@@ -1847,6 +1847,15 @@ components:
         unit_kind:
           type: string
           enum: [second, character, image, page, request]
+        source_url:
+          type: string
+          format: uri
+          maxLength: 2048
+          description: Where the price was read, for people; bobr never fetches it.
+        as_of:
+          type: string
+          format: date
+          description: The day the price was read, YYYY-MM-DD.
     Capabilities:
       type: object
       additionalProperties: false

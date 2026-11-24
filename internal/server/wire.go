@@ -12,6 +12,7 @@ import (
 	"github.com/Ken-Technology/bobr/internal/config"
 	"github.com/Ken-Technology/bobr/internal/core"
 	"github.com/Ken-Technology/bobr/internal/outbound"
+	"github.com/Ken-Technology/bobr/internal/pricing"
 	"github.com/Ken-Technology/bobr/internal/registry"
 	"github.com/Ken-Technology/bobr/internal/secretbox"
 	"github.com/Ken-Technology/bobr/internal/simple"
@@ -42,7 +43,7 @@ func Wire(cfg config.Config, st core.Store, log *slog.Logger, version string) (a
 
 	p.Thinking = simple.Thinking{}
 
-	p.Pricer = simple.Pricer{}
+	p.Pricer = pricing.Pricer{}
 
 	p.Ledger = simple.NewLedger(st, log)
 

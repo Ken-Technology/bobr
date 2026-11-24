@@ -139,6 +139,9 @@ type Price struct {
 	// For work not billed by token: USD per unit, and what the unit is.
 	PerUnit  float64 `json:"per_unit,omitempty"`
 	UnitKind string  `json:"unit_kind,omitempty"` // "second" | "character" | "image" | "page" | "request"
+	// Where the price came from, for people.
+	SourceURL string `json:"source_url,omitempty"` // where the price was read, an http or https URL; for people, bobr never fetches it
+	AsOf      string `json:"as_of,omitempty"`      // the day the price was read, YYYY-MM-DD
 }
 
 // Capabilities is what a model can do.
@@ -516,6 +519,17 @@ func (pr *Price) validate(p *problems, field string) {
 	case "", "second", "character", "image", "page", "request":
 	default:
 		p.add(field+".unit_kind", "must be second, character, image, page or request, got %q", pr.UnitKind)
+	}
+	if pr.AsOf != "" {
+		if _, err := time.Parse(time.DateOnly, pr.AsOf); err != nil {
+			p.add(field+".as_of", "must be a date as YYYY-MM-DD, got %q", pr.AsOf)
+		}
+	}
+	if pr.SourceURL != "" {
+		u, err := url.Parse(pr.SourceURL)
+		if len(pr.SourceURL) > 2048 || err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
+			p.add(field+".source_url", "must be an http or https URL of at most 2048 bytes")
+		}
 	}
 }
 
