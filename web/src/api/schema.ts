@@ -707,9 +707,17 @@ export interface paths {
         /**
          * Record call rows from another app
          * @description Rows are stored with `trusted=false` and `source="ingest"`, whatever
-         *     the body says, in the key's project. A row whose `external_id` already
-         *     exists in the project is skipped. Ledger rows are not a config change:
-         *     this takes no `X-Bobr-Reason` and has no dry run.
+         *     the body says, in the key's project, and never count toward a budget
+         *     or a limit. A row whose `external_id` already exists in the project is
+         *     skipped. When `usage.vendor_cost_usd` is set it is the row's cost, with
+         *     `cost_source="vendor_reported"`. Usage buckets do not overlap: an
+         *     OpenAI usage with `prompt_tokens` 100 of which `cached_tokens` 40 is
+         *     sent as `input_tokens` 60 and `cache_read_tokens` 40, and reasoning
+         *     tokens are taken out of `output_tokens`. At most 1,000 rows and 8 MiB
+         *     per request. Every row is checked before any is stored; the first
+         *     problem answers `invalid` and names the row as `calls[i]`. Ledger rows
+         *     are not a config change: this takes no `X-Bobr-Reason` and has
+         *     no dry run.
          */
         post: operations["ingestCalls"];
         delete?: never;
@@ -729,10 +737,16 @@ export interface paths {
         put?: never;
         /**
          * Import call rows as NDJSON
-         * @description One CallRow JSON object per line. Rows are stored with `trusted=true`
-         *     and `source="import"` in the key's project. A row whose `external_id`
-         *     already exists in the project is skipped. Ledger rows are not a config
-         *     change: this takes no `X-Bobr-Reason` and has no dry run.
+         * @description One CallRow JSON object per line, LF or CRLF, blank lines skipped. Every
+         *     line needs `external_id`, so an import can run again: a row whose
+         *     `external_id` already exists in the project is skipped. Rows are stored
+         *     with `trusted=true` and `source="import"` in the key's project, by the
+         *     same rules as `POST /v1/ledger/calls`. At most 64 MiB and 1 MiB per
+         *     line. Every line is checked before any is stored; the first problem
+         *     answers `invalid` and names the line as `line k`. An old ledger's
+         *     vendor 404 (the vendor does not serve that model) is recorded as
+         *     `error_kind` `unavailable`, as the gateway records it. Ledger rows are
+         *     not a config change: this takes no `X-Bobr-Reason` and has no dry run.
          */
         post: operations["importCalls"];
         delete?: never;
@@ -755,6 +769,18 @@ export interface paths {
          * @description Takes one JSON-RPC 2.0 message per request. The route itself needs the
          *     `call` role; each tool then needs the role of the route it maps to, so
          *     the key's role decides which tools it can call.
+         *
+         *     bobr speaks the MCP revision 2026-07-28 (each request carries its
+         *     version in `params._meta`, and the `MCP-Protocol-Version`, `Mcp-Method`
+         *     and `Mcp-Name` headers mirror the body) and, for older clients, the
+         *     `initialize` handshake of 2025-11-25 and 2025-06-18. It keeps no
+         *     session: it sends no `Mcp-Session-Id` and ignores one it receives.
+         *     Every answer is a single JSON object, never an event stream. A request
+         *     with an `Origin` header whose host is not the request's `Host` answers
+         *     403, against DNS rebinding; a coding agent sends no `Origin`.
+         *
+         *     Every other method on `/mcp` (`GET`, `DELETE`, ...) answers 405 with
+         *     `Allow: POST`, with no key check.
          */
         post: operations["mcp"];
         delete?: never;
@@ -955,6 +981,16 @@ export interface components {
             per_unit?: number;
             /** @enum {string} */
             unit_kind?: "second" | "character" | "image" | "page" | "request";
+            /**
+             * Format: uri
+             * @description Where the price was read, for people; bobr never fetches it.
+             */
+            source_url?: string;
+            /**
+             * Format: date
+             * @description The day the price was read, YYYY-MM-DD.
+             */
+            as_of?: string;
         };
         Capabilities: {
             /** @description The levels the model accepts; empty means no thinking control. */
@@ -3207,24 +3243,53 @@ export interface operations {
             };
         };
         responses: {
-            /** @description The JSON-RPC response, as JSON or as a `text/event-stream`. */
+            /**
+             * @description The JSON-RPC response. A tool call whose admin request failed is a
+             *     result with `isError: true`, not a JSON-RPC error. A 2025-era
+             *     request gets 200 for every JSON-RPC error but `-32700` and `-32600`.
+             */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
                     "application/json": components["schemas"]["JSONRPCMessage"];
-                    "text/event-stream": string;
                 };
             };
-            /** @description Accepted a notification or a response; no body. */
+            /** @description Accepted a notification, which gets no answer; no body. */
             202: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content?: never;
             };
+            /**
+             * @description A JSON-RPC error: `-32700` (not JSON), `-32600` (not a valid
+             *     request, a batch, or an unsupported `MCP-Protocol-Version`),
+             *     `-32602` (bad params, a missing `_meta` field, an unknown tool),
+             *     `-32020` (a header differs from the body) or `-32022` (an
+             *     unsupported protocol version, with `data.supported`). Or, in the
+             *     admin error format, code `invalid`: the body is larger than 16 MiB.
+             */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JSONRPCMessage"] | components["schemas"]["Error"];
+                };
+            };
             401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            /** @description A JSON-RPC `-32601` error, a method this revision does not have. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JSONRPCMessage"];
+                };
+            };
         };
     };
     changeWebhook: {

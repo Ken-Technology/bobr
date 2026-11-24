@@ -27,7 +27,7 @@ var (
 	yes      = true
 	id42     = int64(42)
 	raw      = json.RawMessage(`{"a":1}`)
-	price    = Price{Input: 1, CacheRead: 0.1, CacheWrite: 1.25, CacheWriteLong: 2, Reasoning: 4, Output: 4, PerUnit: 0.5, UnitKind: "second"}
+	price    = Price{Input: 1, CacheRead: 0.1, CacheWrite: 1.25, CacheWriteLong: 2, Reasoning: 4, Output: 4, PerUnit: 0.5, UnitKind: "second", SourceURL: "https://example.com/p", AsOf: "2026-11-01"}
 	usage    = Usage{InputTokens: 1, CacheReadTokens: 2, CacheWriteTokens: 3, CacheWriteLongTokens: 7, ReasoningTokens: 4, OutputTokens: 5, Units: 6, VendorCostUSD: f(0.01), Raw: raw}
 	part     = ContentPart{Type: PartText, Text: "hi", ImageURL: "https://example.com/a.png", ToolCallID: "tc1", Signature: "sig", Cache: &CacheHint{TTLSeconds: 300}, Raw: raw}
 	call     = ToolCall{ID: "tc1", Name: "lookup", Arguments: raw}
@@ -60,7 +60,7 @@ var contractCases = []contractCase{
 		keys:   "adapter base_url key_ref key_header headers max_tokens_field",
 		always: "adapter base_url"},
 	{name: "Price", value: price,
-		keys:   "input cache_read cache_write cache_write_long reasoning output per_unit unit_kind",
+		keys:   "input cache_read cache_write cache_write_long reasoning output per_unit unit_kind source_url as_of",
 		always: ""},
 	{name: "Capabilities", value: model.Capabilities,
 		keys:   "thinking_levels tools json_schema streaming prompt_cache max_output_tokens",
