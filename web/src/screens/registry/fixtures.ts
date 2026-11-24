@@ -86,6 +86,11 @@ const EDITS: Record<ObjectKind, [string, string, unknown, string, unknown]> = {
   override: ['tenant', 'settings.max_tokens', 256, 'settings.thinking', 'medium'],
   settings: ['capture_days', 'defaults.max_tokens', 512, 'defaults.thinking', 'medium'],
 
+  // evals: the rubric, judge and suite kinds.
+  rubric: ['codes', 'calibration.min_labels', 20, 'instructions', 'Judge the reply.'],
+  judge: ['reasoning', 'max_tokens', 300, 'thinking', 'minimal'],
+  suite: ['online', 'item_pass', 0.6, 'repeats', 3],
+
   // catalog: the family and catalog_source kinds.
   family: ['follow', 'current', 'small-1', 'locked', true],
   catalog_source: ['every_seconds', 'location', 'old.yaml', 'enabled', false],

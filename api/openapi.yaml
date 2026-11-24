@@ -490,8 +490,8 @@ paths:
       description: |
         One YAML document per object, each with `kind`, `name` and `spec` (see
         the ExportDocument schema). Objects come in the order of the kinds
-        settings, vendor, model, family, group, operation, override,
-        catalog_source, then by name.
+        settings, vendor, model, family, group, operation, override, rubric,
+        judge, suite, catalog_source, then by name.
         Keys and secrets are not objects and are never exported.
         `POST /admin/v1/apply` takes the same format. With
         `Accept: application/json`, the same documents come as a JSON array.
@@ -3327,8 +3327,9 @@ components:
     Kind:
       type: string
       description: |
-        The kind of a change: a registry object kind (ObjectKind), or `key` or
-        `secret` for the audited writes of API keys and secrets.
+        The kind of a change: a registry object kind (ObjectKind), `key` or
+        `secret` for the audited writes of API keys and secrets, or `dataset`
+        or `judge_status` for the writes of eval datasets and judge statuses.
       enum:
         - vendor
         - model
@@ -3340,6 +3341,11 @@ components:
         - secret
         - family
         - catalog_source
+        - rubric
+        - judge
+        - suite
+        - dataset
+        - judge_status
     ObjectKind:
       type: string
       description: The kind of a registry object. Keys and secrets are not objects.
@@ -3352,6 +3358,9 @@ components:
         - settings
         - family
         - catalog_source
+        - rubric
+        - judge
+        - suite
     OperationType:
       type: string
       enum:
@@ -3942,6 +3951,8 @@ components:
               - admin
         catalog:
           $ref: "#/components/schemas/CatalogSettings"
+        tests:
+          $ref: "#/components/schemas/TestSettings"
 
     # ---- Canonical request (internal/core/request.go) ----
 
@@ -6571,3 +6582,28 @@ components:
         next_cursor:
           type: string
           description: Empty on the last page.
+
+    # ---- Evals (internal/core/eval.go, and its kinds in internal/core/registry.go) ----
+
+    TestSettings:
+      type: object
+      description: |
+        The project's test spend caps and how long eval outputs are kept. Each
+        cap is the project's own setting; a default is only the value a new
+        project starts with.
+      additionalProperties: false
+      properties:
+        run_cap_usd:
+          type: number
+          description: The most one run tag spends. Absent, 0 or below means 5.
+        daily_cap_usd:
+          type: number
+          description: The most all test calls spend in one UTC day. Absent, 0 or below means 50.
+        playground_daily_cap_usd:
+          type: number
+          description: |
+            The most the playground's calls (run tags that start with
+            `playground-`) spend in one UTC day. Absent, 0 or below means 5.
+        output_days:
+          type: integer
+          description: How many days eval outputs are kept. Absent, 0 or below means 90.

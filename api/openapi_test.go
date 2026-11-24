@@ -142,6 +142,7 @@ var coreSchemas = map[string]any{
 	// prompts:
 
 	// evals:
+	"TestSettings": core.TestSettings{},
 
 	// ab:
 
