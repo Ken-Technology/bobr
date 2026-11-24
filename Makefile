@@ -21,7 +21,7 @@ GO = $(eval GO := $$(go_bin))$(GO)
 # Never let the go command fetch a different toolchain.
 export GOTOOLCHAIN := local
 
-.PHONY: build test lint test-db clean web sdk-cases
+.PHONY: build test lint test-db clean web sdk-cases notices
 
 build:
 	$(GO) build -trimpath -ldflags "-X main.version=$(VERSION)" -o bin/bobr ./cmd/bobr
@@ -40,6 +40,12 @@ lint:
 	@out=$$(find . -path ./web/node_modules -prune -o -name '*.go' -print | xargs $(dir $(GO))gofmt -l); if [ -n "$$out" ]; then echo "gofmt needed:"; echo "$$out"; exit 1; fi
 	$(GO) vet ./...
 	./scripts/check-license-headers.sh
+	./scripts/check-workflow-runners.sh
+
+# Writes THIRD_PARTY_NOTICES, the licenses of the Go modules and web packages the
+# binary bundles. Run it after a change to go.mod or web/package.json. Needs pnpm.
+notices:
+	./scripts/third-party-notices.sh
 
 # Builds the web app into web/static/app, which the next make build embeds. Needs Node 24 and pnpm.
 web:

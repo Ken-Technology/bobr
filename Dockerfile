@@ -44,10 +44,12 @@ COPY --from=web /out/ web/static/
 RUN CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH GOTOOLCHAIN=local \
 	go build -trimpath -ldflags "-s -w -X main.version=$VERSION" -o /out/bobr ./cmd/bobr
 
-# The image holds only the binary. It runs as the distroless nonroot user, whose
-# HOME is /home/nonroot: bobr init writes its config file there.
+# The image holds the binary, and in /usr/share/doc/bobr the licenses of bobr and
+# of the code it bundles. It runs as the distroless nonroot user, whose HOME is
+# /home/nonroot: bobr init writes its config file there.
 FROM $RUNTIME_IMAGE
 COPY --from=build /out/bobr /usr/local/bin/bobr
+COPY LICENSE THIRD_PARTY_NOTICES /usr/share/doc/bobr/
 USER 65532:65532
 EXPOSE 8080
 ENTRYPOINT ["/usr/local/bin/bobr"]
