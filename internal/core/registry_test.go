@@ -251,6 +251,9 @@ func TestDecodeSpecTypes(t *testing.T) {
 
 		// budgets: budget
 		KindBudget: {`{"match":{"group":["g1"]},"limit":5}`, &BudgetSpec{Match: BudgetScope{Group: []string{"g1"}}, Limit: 5}},
+		// observability: alert
+		KindAlert: {`{"measure":"calls","window":"1h","condition":{"op":"<","value":1}}`,
+			&AlertSpec{Measure: "calls", Window: "1h", Condition: Condition{Op: "<", Value: 1}}},
 	}
 	for _, kind := range AllKinds {
 		tc, ok := cases[kind]

@@ -427,8 +427,10 @@ export interface paths {
          * Delete a secret
          * @description Deletes a secret that nothing uses, and writes a change of kind
          *     `secret` whose `before` holds only the secret's name and whose `after`
-         *     is null. A secret that a live vendor's `key_ref` or the settings'
-         *     `webhook_secret_ref` names is kept: 409 `conflict`, naming each user.
+         *     is null. A secret that a live vendor's `key_ref`, the settings'
+         *     `webhook_secret_ref`, an observability exporter's `headers_ref`, or a
+         *     channel's `url_ref` or `secret_ref` names is kept: 409 `conflict`,
+         *     naming each user.
          *     With `dry_run=true`, the request is checked the same way, nothing is
          *     deleted, and the answer holds the change the delete would make, with
          *     `id` 0.
@@ -1917,6 +1919,281 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/otlp/v1/traces": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Take in OTLP spans from an app that skips the gateway
+         * @description Takes one OTLP/HTTP trace export (`ExportTraceServiceRequest`), as
+         *     protobuf or as OTLP JSON, optionally gzipped. Each span that is a
+         *     model call becomes a ledger row with `source` `otel`, `trusted`
+         *     false and `caller` set to the key's name, priced from the price
+         *     table. Spans of bobr's own gateway calls are skipped, so no call is
+         *     counted twice. Ingest never writes the registry and never exports
+         *     again what it took in. Spans are not a config change: this takes no
+         *     `X-Bobr-Reason` and has no dry run.
+         */
+        post: operations["otlpTraces"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/query": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Answer one analytics query over the ledger
+         * @description Sums the ledger by up to two dimensions and, with `interval`, over
+         *     time, for the measures of the catalog. `where` takes the filter
+         *     grammar. With `saved`, runs a saved view, with the fields sent beside
+         *     it laid over the view's. Large ranges read the hourly rollups unless
+         *     `raw` is set. A read: it changes nothing.
+         */
+        post: operations["query"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/views": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List the saved views
+         * @description The project's shared views and the caller's own, by name.
+         */
+        get: operations["listViews"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/views/{name}": {
+        parameters: {
+            query?: {
+                /** @description `true`: the shared view of this name. `false` or absent: the caller's own. */
+                shared?: boolean;
+            };
+            header?: never;
+            path: {
+                /** @description 1-128 characters of a-z, 0-9, ".", "_" and "-", starting with a letter or digit. The settings object is named "project". */
+                name: components["parameters"]["ObjectName"];
+            };
+            cookie?: never;
+        };
+        /** Get one saved view */
+        get: operations["getView"];
+        /**
+         * Create or replace a saved view
+         * @description A personal view needs `read`; a shared one (`shared=true`) needs
+         *     `change`. A view is not a config change: this takes no
+         *     `X-Bobr-Reason` and has no dry run.
+         */
+        put: operations["putView"];
+        post?: never;
+        /**
+         * Delete a saved view
+         * @description A shared view (`shared=true`) needs `change`.
+         */
+        delete: operations["deleteView"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/alerts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List the alerts with the state of each series
+         * @description Each alert object with its state per series. An alert whose `where`
+         *     does not parse is skipped by the evaluator and shows the parse error
+         *     in `where_error`.
+         */
+        get: operations["listAlerts"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/alerts/{name}/events": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description 1-128 characters of a-z, 0-9, ".", "_" and "-", starting with a letter or digit. The settings object is named "project". */
+                name: components["parameters"]["ObjectName"];
+            };
+            cookie?: never;
+        };
+        /** List an alert's state changes, newest first */
+        get: operations["listAlertEvents"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/channels/{name}/test": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description 1-128 characters of a-z, 0-9, ".", "_" and "-", starting with a letter or digit. The settings object is named "project". */
+                name: components["parameters"]["ObjectName"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Send one test notification to a channel of the settings
+         * @description Sends a notification of kind `test` to the channel of
+         *     `observability.channels` with this name. Writes nothing.
+         */
+        post: operations["testChannel"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/otel/status": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Each exporter's health and today's ingest funnel */
+        get: operations["otelStatus"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/otel/exporters/{name}/test": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description 1-128 characters of a-z, 0-9, ".", "_" and "-", starting with a letter or digit. The settings object is named "project". */
+                name: components["parameters"]["ObjectName"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Send one test span to an exporter of the settings
+         * @description Sends one span to the exporter of `observability.exporters` with
+         *     this name and answers what came back. A failed send is still 200,
+         *     with `ok` false; the message never holds a URL, a header or a secret.
+         */
+        post: operations["testExporter"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/otel/replay": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Export a window of stored calls again to one exporter
+         * @description With `dry_run`, answers how many calls and spans would be sent and
+         *     sends nothing. Otherwise answers 202 and goes on sending after the
+         *     answer.
+         */
+        post: operations["otelReplay"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/analytics/rebuild": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Recompute the hourly rollups of a window
+         * @description Marks every hour from `since` to `until` for recomputing.
+         */
+        post: operations["rebuildAnalytics"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/metrics": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Prometheus metrics
+         * @description The counters, gauges and histograms of every part that counts
+         *     something, in the Prometheus text format, version 0.0.4.
+         */
+        get: operations["metrics"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/v1/budgets": {
         parameters: {
             query?: never;
@@ -2234,12 +2511,12 @@ export interface components {
          *     secrets, stored picks and tenant keys.
          * @enum {string}
          */
-        Kind: "vendor" | "model" | "group" | "operation" | "override" | "experiment" | "settings" | "key" | "secret" | "family" | "catalog_source" | "budget" | "capacity" | "hold" | "bills" | "pick" | "tenant_key";
+        Kind: "vendor" | "model" | "group" | "operation" | "override" | "experiment" | "settings" | "key" | "secret" | "family" | "catalog_source" | "budget" | "capacity" | "hold" | "bills" | "pick" | "tenant_key" | "alert";
         /**
          * @description The kind of a registry object. Keys and secrets are not objects.
          * @enum {string}
          */
-        ObjectKind: "vendor" | "model" | "group" | "operation" | "override" | "experiment" | "settings" | "family" | "catalog_source" | "budget";
+        ObjectKind: "vendor" | "model" | "group" | "operation" | "override" | "experiment" | "settings" | "family" | "budget" | "catalog_source" | "alert";
         /** @enum {string} */
         OperationType: "chat" | "embedding" | "rerank" | "transcription" | "speech" | "image" | "video" | "ocr" | "evaluation" | "external";
         /**
@@ -2290,7 +2567,7 @@ export interface components {
             name: string;
             /** Format: int64 */
             version: number;
-            /** @description The spec for the kind - VendorSpec, ModelSpec, GroupSpec, OperationSpec, OverrideSpec or SettingsSpec; BudgetSpec for kind budget. */
+            /** @description The spec for the kind - VendorSpec, ModelSpec, GroupSpec, OperationSpec, OverrideSpec, SettingsSpec, FamilySpec, CatalogSourceSpec or AlertSpec; BudgetSpec for kind budget. */
             spec: Record<string, never>;
             deleted?: boolean;
             /** Format: date-time */
@@ -2438,6 +2715,11 @@ export interface components {
             samples?: components["schemas"]["Sample"][];
             /** @description What the vendor offers about where data goes, with evidence. Absent claims nothing. */
             privacy?: components["schemas"]["VendorPrivacy"];
+            /**
+             * @description The `gen_ai.provider.name` of this vendor's spans, such as
+             *     `openai` or `aws.bedrock`. Absent means the adapter's name.
+             */
+            otel_provider?: string;
         };
         /**
          * @description USD per million tokens. `reasoning` 0 means reasoning tokens bill as output.
@@ -2697,6 +2979,7 @@ export interface components {
             };
             ab?: components["schemas"]["ABSettings"];
             catalog?: components["schemas"]["CatalogSettings"];
+            observability?: components["schemas"]["ObservabilitySettings"];
             /** @description How long verdict rows are kept, in days. 0 means 30. */
             verdict_days?: number;
         };
@@ -3571,10 +3854,11 @@ export interface components {
              * @description `gateway` for a call through the gateway, `ingest` for a row an app
              *     posted, `import` for a row from `bobr ledger import`, `playground`
              *     for a person's trial run through the gateway, `eval` for a call
-             *     bobr's own eval runner made.
+             *     bobr's own eval runner made, `otel` for a row taken in from OTLP
+             *     spans through `POST /otlp/v1/traces`.
              * @enum {string}
              */
-            source?: "gateway" | "ingest" | "import" | "playground" | "eval";
+            source?: "gateway" | "ingest" | "import" | "playground" | "eval" | "otel";
             /** @description Unique per project when set. */
             external_id?: string;
             sensitive?: boolean;
@@ -3777,9 +4061,11 @@ export interface components {
                  *     tenant_key_required (the call needs a key its tenant stored, and
                  *     there is none), tenant_key_rejected (the vendor refused the
                  *     tenant's key).
+                 *     Observability routes only: channel_failed (502: a notification
+                 *     channel did not take the test notification).
                  * @enum {string}
                  */
-                code: "unauthorized" | "forbidden" | "not_found" | "invalid" | "conflict" | "no_change" | "internal" | "unavailable" | "vendor_error" | "limited" | "canceled" | "loop" | "budget_exceeded" | "privacy_unmet" | "pick_not_allowed" | "tenant_key_required" | "tenant_key_rejected";
+                code: "unauthorized" | "forbidden" | "not_found" | "invalid" | "conflict" | "no_change" | "internal" | "unavailable" | "vendor_error" | "limited" | "canceled" | "loop" | "budget_exceeded" | "privacy_unmet" | "pick_not_allowed" | "tenant_key_required" | "tenant_key_rejected" | "channel_failed";
                 message: string;
                 kind?: components["schemas"]["ErrorKind"];
             };
@@ -5027,8 +5313,6 @@ export interface components {
         NoticeList: {
             /** @description Newest first. */
             notices: components["schemas"]["Notice"][];
-            /** @description Empty on the last page. */
-            next_cursor: string;
         };
         /**
          * @description A dimension a budget splits its count by. A bucket name lists its dimensions in this order, such as `tenant=t1,vendor=fake-a`.
@@ -5427,6 +5711,427 @@ export interface components {
         BillReconcileList: {
             /** @description By vendor, then by day. */
             rows: components["schemas"]["BillReconcileRow"][];
+            /** @description Empty on the last page. */
+            next_cursor?: string;
+        };
+        /**
+         * @description The observability block of the settings object: where spans go, where
+         *     notifications go, how OTLP ingest works, the trace link and the health
+         *     channel. Only `admin` writes the settings, so only `admin` can send
+         *     data out.
+         */
+        ObservabilitySettings: {
+            /** @description The span exporters, by name. */
+            exporters?: {
+                [key: string]: components["schemas"]["ExporterSpec"];
+            };
+            /** @description The notification channels, by name. Alerts name them in `notify`. */
+            channels?: {
+                [key: string]: components["schemas"]["ChannelSpec"];
+            };
+            ingest?: components["schemas"]["IngestSettings"];
+            /**
+             * @description A link to one trace in the user's trace tool, holding `{trace_id}`,
+             *     like `https://traces.example.com/trace/{trace_id}`. An http or https
+             *     URL once `{trace_id}` is filled in. The app's "Open trace" uses it.
+             */
+            trace_url?: string;
+            /** @description The channel of `channels` that health notifications go to. */
+            health_channel?: string;
+        };
+        /**
+         * @description One place spans go: an OTLP/HTTP traces endpoint, with what to send
+         *     there. The endpoint passes the same URL check as `change_webhook_url`.
+         */
+        ExporterSpec: {
+            /**
+             * Format: uri
+             * @description The traces URL, like `https://otel.example.com/v1/traces`.
+             */
+            endpoint: string;
+            /**
+             * @description Absent means `http/protobuf`.
+             * @enum {string}
+             */
+            protocol?: "http/protobuf" | "http/json";
+            /** @description A secret holding `k=v,k=v`, the `OTEL_EXPORTER_OTLP_HEADERS` format. */
+            headers_ref?: string;
+            /**
+             * @description How much of a call's text a span carries: `ref` (the default),
+             *     `none` or `full`. A sensitive call's text is never sent.
+             * @enum {string}
+             */
+            content?: "ref" | "none" | "full";
+            /** @description The share of clean calls kept, more than 0 and at most 1. 0 or absent means 1. */
+            sample?: number;
+            /** @description Only calls of these groups; empty means all. */
+            groups?: string[];
+            /** @description Only calls of these operations; empty means all. */
+            operations?: string[];
+            /** @description The spans' `service.name`. Absent means `bobr`. */
+            service_name?: string;
+            /** @description Also write `gen_ai.system` and the older usage attribute names. */
+            legacy?: boolean;
+            disabled?: boolean;
+        };
+        /**
+         * @description Where notifications go: a `webhook` that gets the whole notification
+         *     as JSON, signed with the secret `secret_ref` names, or a `slack`
+         *     incoming webhook, whose URL is a secret named by `url_ref`.
+         */
+        ChannelSpec: {
+            /** @enum {string} */
+            type: "webhook" | "slack";
+            /**
+             * Format: uri
+             * @description Webhook only, where to post. Set exactly one of `url` and `url_ref`.
+             */
+            url?: string;
+            /** @description A secret holding the URL. A Slack URL always goes here. */
+            url_ref?: string;
+            /** @description Webhook only, the secret that signs each post (`X-Bobr-Signature`). */
+            secret_ref?: string;
+            disabled?: boolean;
+        };
+        /** @description How `POST /otlp/v1/traces` takes spans in. */
+        IngestSettings: {
+            /** @description Hosts whose spans are bobr's own calls, beside the host of `BOBR_PUBLIC_URL`. A host name, without a scheme, port or path. */
+            gateway_hosts?: string[];
+            /** @description The span attributes that name the operation, in order. Empty means the built-in list. */
+            operation_attributes?: string[];
+            /** @description Per project and process. 0 or absent means 60,000. */
+            max_spans_per_minute?: number;
+        };
+        /**
+         * @description The spec of an alert object. It fires when `measure`, over the last
+         *     `window` of calls that `where` keeps, meets `condition` for `for`,
+         *     and notifies the channels of `notify`.
+         */
+        AlertSpec: {
+            /** @description A measure of the analytics catalog, like `error_rate`. */
+            measure: string;
+            /** @description The filter grammar, as in `POST /admin/v1/query`. */
+            where?: string;
+            /** @description A dimension that is not only a filter. Each value is its own series, the top 50. */
+            by?: string;
+            /** @description A duration from 1m to 24h, like `5m`. */
+            window: string;
+            condition: components["schemas"]["Condition"];
+            /**
+             * @description Empty compares the value itself. `previous` (the window before)
+             *     and `week` (the same window a week earlier) make
+             *     `condition.value` a percent change.
+             * @enum {string}
+             */
+            compare?: "" | "previous" | "week";
+            /** @description With fewer calls in the window, no decision. Absent means 20. */
+            min_calls?: number;
+            /** @description How long the condition must hold before the alert fires, a duration. Absent means at once. */
+            for?: string;
+            /** @description How often to notify again while it fires, a duration. Absent means never. */
+            repeat?: string;
+            /** @description Channel names of the settings' `observability.channels`. */
+            notify?: string[];
+            /**
+             * @description Absent or empty means `warning`.
+             * @enum {string}
+             */
+            severity?: "" | "warning" | "critical";
+            /** Format: date-time */
+            muted_until?: string | null;
+            mute_reason?: string;
+            disabled?: boolean;
+        };
+        /** @description What must hold of an alert's value for it to fire. */
+        Condition: {
+            /** @enum {string} */
+            op: ">" | ">=" | "<" | "<=";
+            value: number;
+        };
+        /** @description The `data` of an alert's notification. */
+        AlertData: {
+            /**
+             * @description The new state.
+             * @enum {string}
+             */
+            state: "firing" | "resolved";
+            alert: string;
+            /** @description The `by` value; absent without `by`. */
+            series?: string;
+            measure: string;
+            value: number;
+            threshold: number;
+        };
+        /** @description One analytics query. */
+        QuerySpec: {
+            /**
+             * @description `attempts` (the default) reads one row per ledger row; `calls`
+             *     one row per call, with its dimensions and status from its last
+             *     attempt and its cost over every attempt.
+             * @enum {string}
+             */
+            grain?: "attempts" | "calls";
+            /** @description Measures of the catalog, like `calls`, `cost_usd` or `latency_p95_ms`. */
+            measures?: string[];
+            /** @description At most two dimensions that are not only filters. */
+            by?: string[];
+            /**
+             * @description The filter grammar: terms separated by spaces, all ANDed, each
+             *     `key:value`, a leading `-` negating it. Commas OR values, a
+             *     trailing `*` matches a prefix, and cost, latency, ttft, tokens,
+             *     attempt and tier take `>`, `>=`, `<` and `<=`. For example
+             *     `operation:support.* -status:ok cost:>0.01`.
+             */
+            where?: string;
+            /** Format: date-time */
+            since?: string;
+            /** Format: date-time */
+            until?: string;
+            /**
+             * @description A series over time, in UTC buckets. Absent means one row per key.
+             * @enum {string}
+             */
+            interval?: "hour" | "day" | "week";
+            /**
+             * @description Also answer the earlier window, `previous` or a `week` before, and the change.
+             * @enum {string}
+             */
+            compare?: "" | "previous" | "week";
+            /** @description `<measure>` lowest first, `-<measure>` highest first, `delta:<measure>` most grown first. */
+            order?: string;
+            /** @description The top keys kept, the rest folded into `_other`. 0 or absent means 10. */
+            limit?: number;
+            /** @description Read the ledger, never the hourly rollups. */
+            raw?: boolean;
+            /** @description A saved view to run. Fields sent beside it override the view's. */
+            saved?: string;
+        };
+        /**
+         * @description The answer of a query. `columns` lists each `by` dimension (kind
+         *     `key`), then the time bucket (kind `time`) when there is an interval,
+         *     then each measure (kind `measure`).
+         */
+        QueryResult: {
+            columns: components["schemas"]["Column"][];
+            rows: components["schemas"]["QueryRow"][];
+            totals: components["schemas"]["QueryRow"];
+            /** @description The parsed `where`, so a client draws its filters without parsing it. */
+            filters: components["schemas"]["Filter"][];
+            /** @enum {string} */
+            source: "raw" | "rollup" | "mixed";
+            /** @description A percentile came from a rollup histogram. */
+            approximate: boolean;
+        };
+        /**
+         * @description One row. `keys` holds one value per key and time column (`_other` for
+         *     the folded rest; a time key is the bucket's start in RFC 3339, UTC).
+         *     `values` holds one value per measure, null when it has none.
+         */
+        QueryRow: {
+            keys: string[];
+            values: (number | null)[];
+            /** @description With `compare`, the earlier window's values. */
+            previous?: (number | null)[];
+            /** @description With `compare`, value minus previous. */
+            delta?: (number | null)[];
+        };
+        Column: {
+            name: string;
+            /** @enum {string} */
+            kind: "key" | "time" | "measure";
+            /** @description A measure's unit, `count`, `usd`, `ratio` or `ms`. */
+            unit?: string;
+            /** @description The measure's rows add up to the total. */
+            additive?: boolean;
+        };
+        /** @description One parsed term of the filter grammar. */
+        Filter: {
+            /** @description A dimension name, aliases resolved. */
+            key: string;
+            /** @enum {string} */
+            op: "eq" | "prefix" | "gt" | "gte" | "lt" | "lte";
+            /** @description `eq` and `prefix`: any one matches. `gt` to `lte`: one number, as text. */
+            values: string[];
+            negate?: boolean;
+        };
+        /** @description A saved query and the page it opens. `owner` is empty for a shared view. */
+        View: {
+            project: string;
+            name: string;
+            owner: string;
+            /** @enum {string} */
+            page: "analytics" | "calls";
+            query: components["schemas"]["QuerySpec"];
+            /** Format: date-time */
+            updated_at: string;
+            updated_by: string;
+        };
+        /** @description The state of one series of one alert. `series` is empty without `by`. */
+        AlertState: {
+            project: string;
+            alert: string;
+            series: string;
+            /** @enum {string} */
+            state: "ok" | "pending" | "firing";
+            /** Format: date-time */
+            since: string;
+            value: number;
+            /** Format: int64 */
+            calls: number;
+            /** Format: date-time */
+            last_notified_at?: string;
+        };
+        /** @description One state change of one series, with what each channel answered. */
+        AlertEvent: {
+            /** Format: int64 */
+            id: number;
+            project: string;
+            alert: string;
+            series: string;
+            from: string;
+            to: string;
+            value: number;
+            threshold: number;
+            /** Format: date-time */
+            at: string;
+            /** @description Each channel's name and what it answered. */
+            channels: {
+                [key: string]: string;
+            };
+        };
+        /** @description One exporter as one bobr process sees it. The counts are for the current UTC day. */
+        ExportHealth: {
+            project: string;
+            exporter: string;
+            /** @description The process's `service.instance.id`. */
+            instance: string;
+            /** Format: date-time */
+            last_success_at?: string;
+            /** Format: date-time */
+            last_error_at?: string;
+            last_error?: string;
+            /** Format: int64 */
+            sent: number;
+            /** Format: int64 */
+            dropped: number;
+            /** Format: int64 */
+            failed: number;
+            /** Format: date-time */
+            updated_at: string;
+        };
+        OtelStatus: {
+            exporters: components["schemas"]["ExportHealth"][];
+            ingest: components["schemas"]["IngestDay"];
+        };
+        /** @description One UTC day of the ingest funnel, a count per outcome. */
+        IngestDay: {
+            /** Format: date */
+            day: string;
+            /**
+             * @description By outcome: accepted, duplicate, skipped_gateway,
+             *     skipped_not_model, skipped_outer_span, text_dropped_sensitive,
+             *     rejected_invalid, rejected_limit.
+             */
+            counts: {
+                [key: string]: number;
+            };
+        };
+        /** @description What sending one test span to an exporter got back. */
+        ExportTest: {
+            exporter: string;
+            /** @description A 2xx answer. */
+            ok: boolean;
+            /** @description The HTTP status; 0 when no answer came. */
+            status: number;
+            /** @description Why it failed. Never a URL, a header or a secret. */
+            message?: string;
+        };
+        ReplayInput: {
+            exporter: string;
+            /** Format: date-time */
+            since: string;
+            /**
+             * Format: date-time
+             * @description Absent means now.
+             */
+            until?: string;
+            /** @description The filter grammar, as in `POST /admin/v1/query`. */
+            where?: string;
+            dry_run?: boolean;
+        };
+        /** @description What a replay sent, or on a dry run would send. */
+        ReplayResult: {
+            exporter: string;
+            /** Format: date-time */
+            since: string;
+            /** Format: date-time */
+            until: string;
+            dry_run: boolean;
+            /** Format: int64 */
+            calls: number;
+            /** Format: int64 */
+            spans: number;
+        };
+        /** @description The OTLP JSON `ExportTraceServiceResponse`. */
+        OtlpTraceResponse: {
+            partialSuccess?: {
+                /**
+                 * @description The spans refused, an int64. OTLP JSON writes an int64 as a
+                 *     decimal string, so a client must accept a string or a number.
+                 */
+                rejectedSpans?: number | string;
+                errorMessage?: string;
+            };
+        };
+        ViewList: {
+            views: components["schemas"]["View"][];
+        };
+        ViewInput: {
+            /** @enum {string} */
+            page: "analytics" | "calls";
+            query: components["schemas"]["QuerySpec"];
+        };
+        ViewDeleted: {
+            name: string;
+            deleted: boolean;
+        };
+        AlertList: {
+            alerts: components["schemas"]["AlertStatus"][];
+        };
+        /** @description An alert object and the state of each of its series. */
+        AlertStatus: {
+            name: string;
+            /** Format: int64 */
+            version: number;
+            spec: components["schemas"]["AlertSpec"];
+            states: components["schemas"]["AlertState"][];
+            /** @description Past the first 100 alerts of the project by name, so the evaluator skips it. */
+            over_limit?: boolean;
+            /** @description Why `where` does not parse; the evaluator skips the alert while it is set. */
+            where_error?: string;
+        };
+        AlertEventList: {
+            events: components["schemas"]["AlertEvent"][];
+        };
+        ChannelTest: {
+            channel: string;
+            ok: boolean;
+            /** @description The HTTP status the channel answered. */
+            status: number;
+        };
+        AnalyticsRebuildInput: {
+            /** Format: date-time */
+            since: string;
+            /** Format: date-time */
+            until: string;
+        };
+        AnalyticsRebuildResult: {
+            /** Format: date-time */
+            since: string;
+            /** Format: date-time */
+            until: string;
+            /** @description The hours marked for recomputing. */
+            hours: number;
         };
     };
     responses: {
@@ -6433,7 +7138,7 @@ export interface operations {
                 /** @description Only calls of this eval run or climb (`X-Bobr-Run`). */
                 run?: string;
                 /** @description Only rows from this source. */
-                source?: "gateway" | "ingest" | "import" | "playground" | "eval";
+                source?: "gateway" | "ingest" | "import" | "playground" | "eval" | "otel";
                 /** @description Only calls drawn for this A/B experiment. */
                 experiment?: string;
                 /** @description Only rows of this lane. */
@@ -6456,6 +7161,12 @@ export interface operations {
                 limit?: components["parameters"]["Limit"];
                 /** @description Opaque, the `next_cursor` of the previous page. */
                 cursor?: string;
+                /**
+                 * @description The filter grammar of `POST /admin/v1/query`'s `where`, ANDed with
+                 *     the other parameters. Until the grammar is built on the call list,
+                 *     a non-empty `q` answers 400 `invalid`.
+                 */
+                q?: string;
             };
             header?: never;
             path?: never;
@@ -6551,7 +7262,7 @@ export interface operations {
                 /** @description Only calls of this eval run or climb (`X-Bobr-Run`). */
                 run?: string;
                 /** @description Only rows from this source. */
-                source?: "gateway" | "ingest" | "import" | "playground" | "eval";
+                source?: "gateway" | "ingest" | "import" | "playground" | "eval" | "otel";
                 /** @description `true`: only calls with a run tag. `false`: only calls without one. Absent: every call. */
                 tagged?: boolean;
                 /** @description `true`: only rows bobr wrote or an admin imported. `false`: only rows apps posted to `POST /v1/ledger/calls`. Absent: every row. Anything else is `invalid`. */
@@ -9212,6 +9923,464 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
+        };
+    };
+    otlpTraces: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description `gzip` when the body is gzipped. */
+                "Content-Encoding"?: "gzip";
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/x-protobuf": string;
+                "application/json": Record<string, never>;
+            };
+        };
+        responses: {
+            /**
+             * @description Taken in. `partialSuccess` counts the spans that were refused, with
+             *     why. The answer is in the encoding of the request.
+             */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OtlpTraceResponse"];
+                    "application/x-protobuf": string;
+                };
+            };
+            400: components["responses"]["Invalid"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            /** @description OTLP ingest is not built in this server. Code `not_found`. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The body, or the body once unzipped, is too large. Code `invalid`. */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The project sent more spans this minute than its limit. Try again after `Retry-After`. */
+            429: {
+                headers: {
+                    /** @description Seconds to wait before trying again. */
+                    "Retry-After"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description bobr cannot take spans in right now. Try again after `Retry-After`. */
+            503: {
+                headers: {
+                    /** @description Seconds to wait before trying again. */
+                    "Retry-After"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    query: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["QuerySpec"];
+            };
+        };
+        responses: {
+            /** @description The result. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["QueryResult"];
+                };
+            };
+            400: components["responses"]["Invalid"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            /** @description The saved view `saved` names does not exist. Code `not_found`. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The project has too many queries running. Try again after `Retry-After`. */
+            429: {
+                headers: {
+                    /** @description Seconds to wait before trying again. */
+                    "Retry-After"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    listViews: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The views. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ViewList"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    getView: {
+        parameters: {
+            query?: {
+                /** @description `true`: the shared view of this name. `false` or absent: the caller's own. */
+                shared?: boolean;
+            };
+            header?: never;
+            path: {
+                /** @description 1-128 characters of a-z, 0-9, ".", "_" and "-", starting with a letter or digit. The settings object is named "project". */
+                name: components["parameters"]["ObjectName"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The view. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["View"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    putView: {
+        parameters: {
+            query?: {
+                /** @description `true`: the shared view of this name. `false` or absent: the caller's own. */
+                shared?: boolean;
+            };
+            header?: never;
+            path: {
+                /** @description 1-128 characters of a-z, 0-9, ".", "_" and "-", starting with a letter or digit. The settings object is named "project". */
+                name: components["parameters"]["ObjectName"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ViewInput"];
+            };
+        };
+        responses: {
+            /** @description The view as stored. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["View"];
+                };
+            };
+            400: components["responses"]["Invalid"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    deleteView: {
+        parameters: {
+            query?: {
+                /** @description `true`: the shared view of this name. `false` or absent: the caller's own. */
+                shared?: boolean;
+            };
+            header?: never;
+            path: {
+                /** @description 1-128 characters of a-z, 0-9, ".", "_" and "-", starting with a letter or digit. The settings object is named "project". */
+                name: components["parameters"]["ObjectName"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Deleted. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ViewDeleted"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    listAlerts: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The alerts. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AlertList"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    listAlertEvents: {
+        parameters: {
+            query?: {
+                /** @description Page size. Default 50, max 500. */
+                limit?: components["parameters"]["Limit"];
+                /** @description Only events with an id below this one. */
+                before?: number;
+            };
+            header?: never;
+            path: {
+                /** @description 1-128 characters of a-z, 0-9, ".", "_" and "-", starting with a letter or digit. The settings object is named "project". */
+                name: components["parameters"]["ObjectName"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description One page of events. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AlertEventList"];
+                };
+            };
+            400: components["responses"]["Invalid"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    testChannel: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description 1-128 characters of a-z, 0-9, ".", "_" and "-", starting with a letter or digit. The settings object is named "project". */
+                name: components["parameters"]["ObjectName"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The channel took the notification. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChannelTest"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            /** @description The channel did not take the notification. Code `channel_failed`. */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    otelStatus: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The status. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OtelStatus"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    testExporter: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description 1-128 characters of a-z, 0-9, ".", "_" and "-", starting with a letter or digit. The settings object is named "project". */
+                name: components["parameters"]["ObjectName"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description What the exporter answered. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ExportTest"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    otelReplay: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReplayInput"];
+            };
+        };
+        responses: {
+            /** @description A dry run, with what would be sent. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReplayResult"];
+                };
+            };
+            /** @description The replay started; it goes on after this answer. */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReplayResult"];
+                };
+            };
+            400: components["responses"]["Invalid"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    rebuildAnalytics: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AnalyticsRebuildInput"];
+            };
+        };
+        responses: {
+            /** @description The hours marked. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AnalyticsRebuildResult"];
+                };
+            };
+            400: components["responses"]["Invalid"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    metrics: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The metrics. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/plain": string;
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
         };
     };
     listBudgets: {

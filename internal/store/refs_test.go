@@ -229,6 +229,10 @@ func TestRefRules(t *testing.T) {
 		"experimentRefs",
 		// budgets: a budget names what exists
 		"budgetRefsRule",
+
+		// observability: an alert names channels that exist
+		"channelRule",
+
 		// catalog: a family names models that exist
 		"familyCurrentRule",
 	)

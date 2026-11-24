@@ -16,7 +16,7 @@ import (
 func TestCallFilterChecks(t *testing.T) {
 	srv, _ := slice(t)
 	const (
-		source = "source must be gateway, ingest, import, playground or eval"
+		source = "source must be gateway, ingest, import, playground, eval or otel"
 		tagged = "tagged must be true or false"
 	)
 	for _, c := range []struct{ path, message string }{
