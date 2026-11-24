@@ -16,7 +16,7 @@ import (
 	"github.com/Ken-Technology/bobr/internal/fakevendor"
 )
 
-func vendorErr(t *testing.T, err error) *core.VendorError {
+func embedVendorErr(t *testing.T, err error) *core.VendorError {
 	t.Helper()
 	var ve *core.VendorError
 	if !errors.As(err, &ve) {
@@ -91,6 +91,25 @@ func TestEmbedDimensionsAndKeyHeader(t *testing.T) {
 	}
 }
 
+// TestEmbedLargeAnswer: 1200 texts of 3072 dimensions, about 39 MB of JSON from the fake and more than Chat's
+// 32 MiB cap, are read, so the usage the vendor billed reaches the row.
+func TestEmbedLargeAnswer(t *testing.T) {
+	fv := fakevendor.Start(t)
+	input := make([]string, 1200)
+	for i := range input {
+		input[i] = "text"
+	}
+	resp, err := openai.New(http.DefaultClient).Embed(context.Background(), target(fv),
+		&core.EmbedRequest{Input: input, Dimensions: 3072})
+	if err != nil {
+		t.Fatal(err)
+	}
+	last := resp.Vectors[len(resp.Vectors)-1]
+	if len(resp.Vectors) != 1200 || len(last) != 3072 || last[3071] != float32(1200)/3073 || resp.Usage.InputTokens != 12 {
+		t.Fatalf("%d vectors, last of %d dimensions, usage %+v", len(resp.Vectors), len(last), resp.Usage)
+	}
+}
+
 func TestEmbedFailureKinds(t *testing.T) {
 	cases := []struct {
 		name    string
@@ -129,7 +148,7 @@ func TestEmbedFailureKinds(t *testing.T) {
 				defer cancel()
 			}
 			resp, err := openai.New(http.DefaultClient).Embed(ctx, target(fv), &core.EmbedRequest{Input: []string{"a", "b"}})
-			ve := vendorErr(t, err)
+			ve := embedVendorErr(t, err)
 			if ve.Kind != c.kind || ve.HTTPStatus != c.status {
 				t.Fatalf("error = %+v, want kind %s status %d", ve, c.kind, c.status)
 			}
@@ -244,6 +263,8 @@ func TestRerankFailureKinds(t *testing.T) {
 		{"negative index", fakevendor.Reply{Body: `{"results":[{"index":-1,"relevance_score":0.5}],"meta":{"billed_units":{"search_units":3}}}`},
 			core.ErrBadOutput, 200, 3},
 		{"no results", fakevendor.Reply{Body: `{"results":[],"usage":{"total_tokens":4}}`}, core.ErrEmptyOutput, 200, 1},
+		{"index twice", fakevendor.Reply{Body: `{"results":[{"index":1,"relevance_score":0.5},{"index":1,"relevance_score":0.4}]}`},
+			core.ErrBadOutput, 200, 1},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -251,7 +272,7 @@ func TestRerankFailureKinds(t *testing.T) {
 			fv.Script(c.reply)
 			resp, err := openai.New(http.DefaultClient).Rerank(context.Background(), target(fv),
 				&core.RerankRequest{Query: "q", Documents: []string{"a", "b"}})
-			ve := vendorErr(t, err)
+			ve := embedVendorErr(t, err)
 			if ve.Kind != c.kind || ve.HTTPStatus != c.status {
 				t.Fatalf("error = %+v, want kind %s status %d", ve, c.kind, c.status)
 			}
@@ -269,11 +290,11 @@ func TestRerankFailureKinds(t *testing.T) {
 func TestEmbedNoAnswer(t *testing.T) {
 	tg := core.Target{Vendor: "gone", BaseURL: "http://127.0.0.1:9/v1", VendorModel: "m"}
 	_, err := openai.New(http.DefaultClient).Embed(context.Background(), tg, &core.EmbedRequest{Input: []string{"a"}})
-	if ve := vendorErr(t, err); ve.Kind != core.ErrServer || ve.Message != "connection failed" {
+	if ve := embedVendorErr(t, err); ve.Kind != core.ErrServer || ve.Message != "connection failed" {
 		t.Fatalf("error = %+v", ve)
 	}
 	_, err = openai.New(http.DefaultClient).Rerank(context.Background(), tg, &core.RerankRequest{Query: "q", Documents: []string{"a"}})
-	if ve := vendorErr(t, err); ve.Kind != core.ErrServer || ve.Message != "connection failed" {
+	if ve := embedVendorErr(t, err); ve.Kind != core.ErrServer || ve.Message != "connection failed" {
 		t.Fatalf("error = %+v", ve)
 	}
 }

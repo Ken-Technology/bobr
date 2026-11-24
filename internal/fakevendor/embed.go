@@ -41,7 +41,7 @@ func embedAnswer(w http.ResponseWriter, req Request, r Reply) {
 		}
 		data = append(data, map[string]any{"object": "embedding", "index": i, "embedding": vec})
 	}
-	prompt := promptTokens(r)
+	prompt := embedPromptTokens(r)
 	writeJSON(w, http.StatusOK, map[string]any{
 		"object": "list", "data": data, "model": in.Model,
 		"usage": map[string]any{"prompt_tokens": prompt, "total_tokens": prompt},
@@ -78,13 +78,13 @@ func rerankAnswer(w http.ResponseWriter, req Request, r Reply) {
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
 		"results": results,
-		"usage":   map[string]any{"total_tokens": promptTokens(r)},
+		"usage":   map[string]any{"total_tokens": embedPromptTokens(r)},
 		"meta":    map[string]any{"billed_units": map[string]any{"search_units": 1}},
 	})
 }
 
-// promptTokens is the reply's prompt tokens; a nil Usage means 12.
-func promptTokens(r Reply) int {
+// embedPromptTokens is the reply's prompt tokens; a nil Usage means 12.
+func embedPromptTokens(r Reply) int {
 	if r.Usage == nil {
 		return 12
 	}

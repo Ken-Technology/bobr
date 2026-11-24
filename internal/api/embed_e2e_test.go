@@ -224,6 +224,52 @@ func TestRerankEndToEnd(t *testing.T) {
 	if len(out.Results) != 1 || out.Results[0].Index != 1 {
 		t.Fatalf("answer %+v", out)
 	}
+
+	// A 200 bobr cannot serve fails the call, and its row is still priced: the vendor billed it.
+	fakeA.Script(fakevendor.Reply{Body: `{"results":[{"index":7,"relevance_score":0.5}]}`})
+	resp, raw := srv.Do(t, "POST", "/v1/rerank", `{"query":"where is my order","documents":["aa","a"]}`,
+		core.HeaderOperation, "docs.rank")
+	var e struct {
+		Error struct {
+			Code string `json:"code"`
+			Kind string `json:"kind"`
+		} `json:"error"`
+	}
+	if resp.StatusCode != http.StatusBadGateway || json.Unmarshal(raw, &e) != nil || e.Error.Code != "vendor_error" ||
+		e.Error.Kind != "bad_output" {
+		t.Fatalf("status %d: %s", resp.StatusCode, raw)
+	}
+	rows := embedAttempts(t, srv, resp.Header.Get(core.HeaderCallID))
+	if len(rows) != 1 || rows[0].Status != "error" || rows[0].ErrorKind != core.ErrBadOutput || rows[0].Usage.Units != 1 ||
+		rows[0].CostUSD != 0.002 || rows[0].CostSource != core.CostPriceTable {
+		t.Fatalf("attempts = %+v", rows)
+	}
+}
+
+// TestEmbeddingVendorErrorEndToEnd: a 200 whose vectors bobr cannot place fails the call in OpenAI's format, and
+// its row is still priced with the tokens the vendor billed.
+func TestEmbeddingVendorErrorEndToEnd(t *testing.T) {
+	srv, fakeA := embedSetup(t)
+	fakeA.Script(fakevendor.Reply{Body: `{"data":[{"index":0,"embedding":[0.5]}],"usage":{"prompt_tokens":7,"total_tokens":7}}`})
+	resp, body := srv.Do(t, "POST", "/v1/embeddings", `{"model":"embed-1","input":["first text","second text"]}`,
+		core.HeaderOperation, "docs.embed")
+	var e struct {
+		Error struct {
+			Message string `json:"message"`
+			Type    string `json:"type"`
+			Code    string `json:"code"`
+		} `json:"error"`
+	}
+	if resp.StatusCode != http.StatusBadGateway || json.Unmarshal(body, &e) != nil || e.Error.Code != "bad_output" ||
+		e.Error.Type != "server_error" || e.Error.Message == "" || resp.Header.Get(core.HeaderCallID) == "" ||
+		resp.Header.Get(core.HeaderShouldRetry) != "false" || resp.Header.Get(core.HeaderVendor) != "fake-a" {
+		t.Fatalf("status %d headers %v: %s", resp.StatusCode, resp.Header, body)
+	}
+	rows := embedAttempts(t, srv, resp.Header.Get(core.HeaderCallID))
+	if len(rows) != 1 || rows[0].Status != "error" || rows[0].ErrorKind != core.ErrBadOutput || rows[0].Type != core.TypeEmbedding ||
+		rows[0].Usage.InputTokens != 7 || rows[0].CostUSD <= 0 || rows[0].CostSource != core.CostPriceTable {
+		t.Fatalf("attempts = %+v", rows)
+	}
 }
 
 // TestEmbeddingWrongTypeEndToEnd: a chat operation on the embeddings route is refused by the resolver.

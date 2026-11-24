@@ -15,6 +15,12 @@ import (
 	"github.com/Ken-Technology/bobr/internal/core"
 )
 
+// maxEmbedAnswer is the most of an embeddings or rerank answer the adapter reads. Embeddings come back as JSON
+// numbers, about 10 to 22 bytes each: 2048 texts of 3072 dimensions are about 140 MB in a vendor's indented
+// form, and the rest leaves room for 4096-dimension models. An answer over the cap is billed by the vendor
+// but cannot be read, so its usage is lost: the cap is set well above any batch bobr accepts.
+const maxEmbedAnswer = 256 << 20
+
 // Embed posts to t.BaseURL (trailing "/" trimmed) + "/embeddings". Every failure is a *core.VendorError.
 // A 200 answer that does not hold exactly one vector per input comes back as the response, which carries the
 // usage, together with the error.
@@ -81,7 +87,8 @@ func (a *Adapter) Embed(ctx context.Context, t core.Target, req *core.EmbedReque
 
 // Rerank posts to t.BaseURL (trailing "/" trimmed) + "/rerank", in the shape Cohere's v2, Jina's and Together's
 // rerank endpoints share. Every failure is a *core.VendorError. A 200 answer with no result, or one that points
-// outside the documents, comes back as the response, which carries the usage, together with the error.
+// outside the documents or at one document twice, comes back as the response, which carries the usage, together
+// with the error.
 func (a *Adapter) Rerank(ctx context.Context, t core.Target, req *core.RerankRequest) (*core.RerankResponse, error) {
 	wire := struct {
 		Model     string   `json:"model"`
@@ -156,18 +163,24 @@ func (a *Adapter) Rerank(ctx context.Context, t core.Target, req *core.RerankReq
 		return out, badAnswer(core.ErrEmptyOutput, "the vendor's answer holds no result")
 	}
 	out.Results = make([]core.RerankResult, 0, len(results))
+	seen := make([]bool, len(req.Documents))
 	for _, r := range results {
 		if r.Index < 0 || r.Index >= len(req.Documents) {
 			out.Results = nil
 			return out, badAnswer(core.ErrBadOutput, fmt.Sprintf("the vendor's answer points at document %d of %d", r.Index, len(req.Documents)))
 		}
+		if seen[r.Index] {
+			out.Results = nil
+			return out, badAnswer(core.ErrBadOutput, fmt.Sprintf("the vendor's answer lists document %d twice", r.Index))
+		}
+		seen[r.Index] = true
 		out.Results = append(out.Results, core.RerankResult{Index: r.Index, Score: r.RelevanceScore})
 	}
 	return out, nil
 }
 
 // embedPost sends one JSON POST with the same headers as Chat and returns the status, headers and body (at most
-// 32 MiB). Its error is always a *core.VendorError.
+// maxEmbedAnswer, 256 MiB). Its error is always a *core.VendorError.
 func embedPost(ctx context.Context, hc *http.Client, t core.Target, path string, body []byte) (int, http.Header, []byte, error) {
 	hr, err := http.NewRequestWithContext(ctx, http.MethodPost, strings.TrimRight(t.BaseURL, "/")+path, bytes.NewReader(body))
 	if err != nil {
@@ -190,12 +203,12 @@ func embedPost(ctx context.Context, hc *http.Client, t core.Target, path string,
 		return 0, nil, nil, transportError(ctx, err, false)
 	}
 	defer resp.Body.Close()
-	raw, err := io.ReadAll(io.LimitReader(resp.Body, maxAnswer+1))
+	raw, err := io.ReadAll(io.LimitReader(resp.Body, maxEmbedAnswer+1))
 	if err != nil {
 		return 0, nil, nil, transportError(ctx, err, true)
 	}
-	if len(raw) > maxAnswer {
-		return 0, nil, nil, &core.VendorError{Kind: core.ErrBadOutput, HTTPStatus: resp.StatusCode, Message: "the vendor's answer is larger than 32 MiB"}
+	if len(raw) > maxEmbedAnswer {
+		return 0, nil, nil, &core.VendorError{Kind: core.ErrBadOutput, HTTPStatus: resp.StatusCode, Message: "the vendor's answer is larger than 256 MiB"}
 	}
 	return resp.StatusCode, resp.Header, raw, nil
 }
