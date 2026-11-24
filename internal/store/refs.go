@@ -122,7 +122,7 @@ func registryOf(objs map[objKey]json.RawMessage) *refRegistry {
 // decodeRegistry decodes the objects of the foundation's kinds; one that does not decode is left out.
 func decodeRegistry(objs map[objKey]json.RawMessage) *refRegistry {
 	r := &refRegistry{objs: objs, models: map[string]*core.ModelSpec{}, groups: map[string]*core.GroupSpec{},
-		ops: map[string]*core.OperationSpec{}, overrides: map[string]*core.OverrideSpec{}, budgets: map[string]*core.BudgetSpec{}}
+		ops: map[string]*core.OperationSpec{}, overrides: map[string]*core.OverrideSpec{}}
 	for k, spec := range objs {
 		decoded, err := core.DecodeSpec(k.Kind, spec)
 		if err != nil {
@@ -140,6 +140,9 @@ func decodeRegistry(objs map[objKey]json.RawMessage) *refRegistry {
 		case *core.SettingsSpec:
 			r.defaults, r.settings = v.Defaults, true
 		case *core.BudgetSpec:
+			if r.budgets == nil {
+				r.budgets = map[string]*core.BudgetSpec{}
+			}
 			r.budgets[k.Name] = v
 		}
 	}
