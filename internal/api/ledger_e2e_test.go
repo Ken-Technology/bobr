@@ -247,6 +247,18 @@ func TestIngestCalls(t *testing.T) {
 		{"bad thinking", ingestBody(t, ingestRow(map[string]any{"thinking_sent": "huge"})), "calls[0]: thinking_sent"},
 		{"long external_id", ingestBody(t, ingestRow(map[string]any{"external_id": strings.Repeat("e", 257)})), "calls[0]: external_id"},
 		{"long config_hash", ingestBody(t, ingestRow(map[string]any{"config_hash": strings.Repeat("c", 129)})), "calls[0]: config_hash"},
+		{"bad lane", ingestBody(t, ingestRow(map[string]any{"lane": "warp"})), "calls[0]: lane"},
+		{"bad budget_action", ingestBody(t, ingestRow(map[string]any{"budget_action": "whatever"})), "calls[0]: budget_action"},
+		{"bad payer", ingestBody(t, ingestRow(map[string]any{"payer": "nobody"})), "calls[0]: payer"},
+		{"bad schema_mode", ingestBody(t, ingestRow(map[string]any{"schema_mode": "x"})), "calls[0]: schema_mode"},
+		{"bad unit_kind", ingestBody(t, ingestRow(map[string]any{"usage": map[string]any{"unit_kind": "furlong"}})), "calls[0]: usage.unit_kind"},
+		{"negative saved_usd", ingestBody(t, ingestRow(map[string]any{"saved_usd": -0.5})), "calls[0]: saved_usd"},
+		{"saved_usd too large", ingestBody(t, ingestRow(map[string]any{"saved_usd": 5e9})), "calls[0]: saved_usd"},
+		{"negative cache_plan_id", ingestBody(t, ingestRow(map[string]any{"cache_plan_id": -1})), "calls[0]: cache_plan_id"},
+		{"negative dimensions", ingestBody(t, ingestRow(map[string]any{"dimensions": -1})), "calls[0]: dimensions"},
+		{"dimensions too large", ingestBody(t, ingestRow(map[string]any{"dimensions": 3000000000})), "calls[0]: dimensions"},
+		{"long trace_id", ingestBody(t, ingestRow(map[string]any{"trace_id": strings.Repeat("t", 3000)})), "calls[0]: trace_id"},
+		{"control character in run", ingestBody(t, ingestRow(map[string]any{"run": "eval\a1"})), "calls[0]: run"},
 		{"empty", `{"calls": []}`, "calls is empty"},
 		{"1,001 rows", ingestBody(t, many...), "calls has 1001 rows"},
 	} {
@@ -275,6 +287,46 @@ func TestIngestCalls(t *testing.T) {
 	d, _, err := srv.Store.ListCalls(context.Background(), srv.Project, core.CallFilter{CallID: callID})
 	if err != nil || len(d) != 1 || d[0].ID == callID || d[0].Attempt != 2 || d[0].ErrorMessage != strings.Repeat("é", 500) {
 		t.Fatalf("row D: %+v, %v", d, err)
+	}
+}
+
+// TestIngestNewFields: the fields later workstreams fill are stored as posted when valid, an empty
+// cache status reads off, and caller is the posting key's name whatever the row says.
+func TestIngestNewFields(t *testing.T) {
+	srv := servertest.Start(t)
+	var created struct {
+		Key string `json:"key"`
+	}
+	if err := json.Unmarshal([]byte(srv.MustCLI(t, "key", "create", "app-1", "--role", "call", "--json")), &created); err != nil {
+		t.Fatal(err)
+	}
+	trace := "0af7651916cd43dd8448eb211c80319c"
+	body := ingestBody(t, ingestRow(map[string]any{
+		"external_id": "ingest-new", "cache_status": "partial", "cost_source": "subscription",
+		"cache_reason": "too_large", "cache_hit_of": "c-1", "saved_usd": 0.25, "cache_plan_id": 7,
+		"budget_action": "over", "budget_name": "monthly", "lane": "flex", "job_id": "job-1", "run": "eval-1",
+		"variant_forced": true, "experiment": "exp-1", "family": "swift", "catalog_model": "acme/swift-3",
+		"trace_id": trace, "parent_span_id": "b7ad6b7169203331", "session_id": "s-1", "caller": "admin",
+		"payer": "tenant", "tenant_key_id": "tk-1", "privacy": "zdr", "privacy_met": true, "picked": "small-1",
+		"dimensions": 256, "schema_mode": "json_schema", "usage": map[string]any{"units": 3, "unit_kind": "vendor_unit"},
+	}))
+	resp, got := srv.Do(t, "POST", "/v1/ledger/calls", body, "Authorization", "Bearer "+created.Key)
+	if resp.StatusCode != http.StatusOK || strings.TrimSpace(string(got)) != `{"inserted":1,"skipped":0}` {
+		t.Fatalf("ingest: %d %s", resp.StatusCode, got)
+	}
+	rows, _, err := srv.Store.ListCalls(context.Background(), srv.Project, core.CallFilter{})
+	if err != nil || len(rows) != 1 {
+		t.Fatalf("ListCalls: %d rows, %v", len(rows), err)
+	}
+	r := rows[0]
+	if r.Caller != "app-1" {
+		t.Errorf("caller %q; want app-1, the posting key, not the row's admin", r.Caller)
+	}
+	if r.CacheStatus != core.CachePartial || r.CostSource != core.CostSubscription || r.SavedUSD != 0.25 || r.CachePlanID != 7 ||
+		r.BudgetAction != core.BudgetOver || r.Lane != core.LaneFlex || r.Payer != core.PayerTenant || r.Run != "eval-1" ||
+		r.TraceID != trace || r.Dimensions != 256 || r.SchemaMode != "json_schema" || r.Usage.UnitKind != "vendor_unit" ||
+		!r.VariantForced || !r.PrivacyMet || r.CatalogModel != "acme/swift-3" {
+		t.Errorf("stored row: %+v", r)
 	}
 }
 

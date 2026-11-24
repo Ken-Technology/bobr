@@ -51,11 +51,27 @@ CREATE TABLE calls (
   prompt_name text NOT NULL DEFAULT '', prompt_version bigint NOT NULL DEFAULT 0,
   tenant text NOT NULL DEFAULT '', entity text NOT NULL DEFAULT '', unit_key text NOT NULL DEFAULT '',
   config_hash text NOT NULL DEFAULT '', trusted boolean NOT NULL, source text NOT NULL,
-  external_id text, sensitive boolean NOT NULL DEFAULT false, has_capture boolean NOT NULL DEFAULT false);
+  external_id text, sensitive boolean NOT NULL DEFAULT false, has_capture boolean NOT NULL DEFAULT false,
+  cache_reason text NOT NULL DEFAULT '', cache_hit_of text NOT NULL DEFAULT '',
+  saved_usd numeric(18,9) NOT NULL DEFAULT 0, cache_plan_id bigint NOT NULL DEFAULT 0,
+  budget_action text NOT NULL DEFAULT '', budget_name text NOT NULL DEFAULT '',
+  lane text NOT NULL DEFAULT 'sync', job_id text NOT NULL DEFAULT '',
+  run text NOT NULL DEFAULT '', variant_forced boolean NOT NULL DEFAULT false,
+  experiment text NOT NULL DEFAULT '', family text NOT NULL DEFAULT '', catalog_model text NOT NULL DEFAULT '',
+  trace_id text NOT NULL DEFAULT '', parent_span_id text NOT NULL DEFAULT '',
+  session_id text NOT NULL DEFAULT '', caller text NOT NULL DEFAULT '',
+  payer text NOT NULL DEFAULT 'operator', tenant_key_id text NOT NULL DEFAULT '',
+  privacy text NOT NULL DEFAULT '', privacy_met boolean NOT NULL DEFAULT false, picked text NOT NULL DEFAULT '',
+  unit_kind text NOT NULL DEFAULT '', dimensions integer NOT NULL DEFAULT 0, schema_mode text NOT NULL DEFAULT '');
 CREATE INDEX calls_project_time ON calls (project, started_at DESC, id);
 CREATE INDEX calls_project_operation_time ON calls (project, operation, started_at DESC);
 CREATE INDEX calls_call_id ON calls (call_id);
 CREATE UNIQUE INDEX calls_external_id ON calls (project, external_id) WHERE external_id IS NOT NULL;
+CREATE INDEX calls_project_run ON calls (project, run, started_at DESC) WHERE run <> '';
+CREATE INDEX calls_trace ON calls (project, trace_id);
+CREATE INDEX calls_experiment ON calls (project, experiment, started_at DESC) WHERE experiment <> '';
+CREATE INDEX calls_job ON calls (project, job_id) WHERE job_id <> '';
+CREATE INDEX calls_tenant_key ON calls (project, tenant_key_id, started_at DESC) WHERE tenant_key_id <> '';
 
 CREATE TABLE captures (
   call_id uuid PRIMARY KEY, project text NOT NULL, created_at timestamptz NOT NULL DEFAULT now(),

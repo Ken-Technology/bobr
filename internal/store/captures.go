@@ -19,7 +19,7 @@ const captureBatch = 5000
 // CreatedAt and ExpiresAt. It never writes c.Request or c.Response, the
 // plaintext. A second capture of the same call keeps the first and is not an error.
 func (s *PG) PutCapture(ctx context.Context, c core.Capture, ciphertextRequest, ciphertextResponse []byte) error {
-	if !isUUID(c.CallID) {
+	if !core.ValidID(c.CallID) {
 		return core.Errorf(core.ErrInvalid, "call id %q is not a UUID", c.CallID)
 	}
 	// No project lock: a capture writes no change row, so it never waits for a registry write.
@@ -37,7 +37,7 @@ func (s *PG) PutCapture(ctx context.Context, c core.Capture, ciphertextRequest, 
 // not expired. Another project's capture, an expired one, a call id that is not
 // a UUID and no capture at all are core.ErrNotFound.
 func (s *PG) GetCapture(ctx context.Context, project, callID string) ([]byte, []byte, error) {
-	if !isUUID(callID) {
+	if !core.ValidID(callID) {
 		return nil, nil, core.Errorf(core.ErrNotFound, "no capture for call %s", callID)
 	}
 	var req, resp []byte

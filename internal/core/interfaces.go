@@ -145,6 +145,7 @@ type ResolveInput struct {
 	Tenant         string
 	Entity         string
 	UnitKey        string
+	Lane           string // "" or LaneSync for a live call; only the batch workstream resolves another lane
 }
 
 // Resolved is the one config a call runs with.
@@ -167,6 +168,11 @@ type Resolved struct {
 	// Vendors holds every vendor the effective route names, so an SDK can call
 	// the first one directly when the gateway is down.
 	Vendors map[string]VendorEndpoint `json:"vendors,omitempty"`
+	// Experiment is the A/B experiment the variant was drawn for; "" for none. Not in ConfigHash.
+	Experiment string `json:"experiment,omitempty"`
+	// NoDirectFallback tells an SDK never to call a vendor directly for this config, even while the
+	// gateway is down: a hard budget or a privacy rule would not hold there. Not in ConfigHash.
+	NoDirectFallback bool `json:"no_direct_fallback,omitempty"`
 }
 
 // VendorEndpoint is where a vendor's API is and how to call it. It never holds

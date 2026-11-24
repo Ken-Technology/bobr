@@ -32,7 +32,7 @@ const (
 	importMaxLine   = 1 << 20  // one line of an import, its line end not counted
 	importChunk     = 1000     // rows per InsertCalls of an import
 	ingestMaxRaw    = 4 << 10  // usage.raw
-	ingestMaxText   = 256      // bytes of vendor_model, prompt_name, tenant, entity, unit_key and external_id
+	ingestMaxText   = 256      // bytes of a text field such as vendor_model, tenant, external_id or run
 	ingestMaxErrMsg = 500      // runes of error_message
 	ingestMaxUSD    = 1e9      // numeric(18,9) holds less than this
 )
@@ -61,10 +61,10 @@ func (a *API) ingestCalls(w http.ResponseWriter, r *http.Request) {
 		bad(fmt.Sprintf("calls has %d rows; at most 1,000 per request", len(body.Calls)))
 		return
 	}
-	project, now := principal(r).Project, a.p.Clock.Now()
-	ops := a.ingestOperations(project)
+	p, now := principal(r), a.p.Clock.Now()
+	ops := a.ingestOperations(p.Project)
 	for i := range body.Calls {
-		if err := ingestNormalize(&body.Calls[i], ops, project, false, "ingest", now); err != nil {
+		if err := ingestNormalize(&body.Calls[i], ops, p.Project, p.Name, false, "ingest", now); err != nil {
 			bad(fmt.Sprintf("calls[%d]: %v", i, err))
 			return
 		}
@@ -80,8 +80,8 @@ func (a *API) ingestCalls(w http.ResponseWriter, r *http.Request) {
 // importCalls is POST /admin/v1/ledger/import.
 func (a *API) importCalls(w http.ResponseWriter, r *http.Request) {
 	bad := func(msg string) { writeError(w, FormatAdmin, http.StatusBadRequest, "invalid", msg) }
-	project, now := principal(r).Project, a.p.Clock.Now()
-	ops := a.ingestOperations(project)
+	p, now := principal(r), a.p.Clock.Now()
+	ops := a.ingestOperations(p.Project)
 	sc := bufio.NewScanner(http.MaxBytesReader(w, r.Body, importMaxBody))
 	// ScanLines drops the line end; the buffer holds the longest line allowed and its CRLF.
 	sc.Buffer(make([]byte, 0, 64<<10), importMaxLine+2)
@@ -112,7 +112,7 @@ func (a *API) importCalls(w http.ResponseWriter, r *http.Request) {
 			bad(fmt.Sprintf("line %d: external_id is required", k))
 			return
 		}
-		if err := ingestNormalize(&row, ops, project, true, "import", now); err != nil {
+		if err := ingestNormalize(&row, ops, p.Project, p.Name, true, "import", now); err != nil {
 			bad(fmt.Sprintf("line %d: %v", k, err))
 			return
 		}
@@ -152,8 +152,8 @@ func (a *API) importCalls(w http.ResponseWriter, r *http.Request) {
 //
 // It reads the project's registry snapshot for the row's group and type. The two ledger routes
 // read the snapshot once per request and call ingestNormalize, which holds the rules.
-func (a *API) normalizeRow(row *core.CallRow, project string, trusted bool, source string, now time.Time) error {
-	return ingestNormalize(row, a.ingestOperations(project), project, trusted, source, now)
+func (a *API) normalizeRow(row *core.CallRow, project, caller string, trusted bool, source string, now time.Time) error {
+	return ingestNormalize(row, a.ingestOperations(project), project, caller, trusted, source, now)
 }
 
 // ingestOperations returns the operations of the project's registry snapshot, or nil when it
@@ -169,15 +169,16 @@ func (a *API) ingestOperations(project string) map[string]core.OperationSpec {
 	return snap.Operations
 }
 
-// ingestNormalize is normalizeRow with the project's operations already read.
-func ingestNormalize(row *core.CallRow, ops map[string]core.OperationSpec, project string, trusted bool, source string, now time.Time) error {
-	// The server owns these, whatever the row says.
-	row.Project, row.Trusted, row.Source, row.HasCapture = project, trusted, source, false
+// ingestNormalize is normalizeRow with the project's operations already read. caller is the name of
+// the key or person posting the row.
+func ingestNormalize(row *core.CallRow, ops map[string]core.OperationSpec, project, caller string, trusted bool, source string, now time.Time) error {
+	// The server owns these, whatever the row says: an app cannot claim another caller.
+	row.Project, row.Trusted, row.Source, row.HasCapture, row.Caller = project, trusted, source, false, caller
 
 	switch {
 	case row.CallID == "":
 		row.CallID = core.NewID()
-	case !ingestIsUUID(row.CallID):
+	case !core.ValidID(row.CallID):
 		return errors.New("call_id must be a UUID")
 	}
 	if row.Attempt == 0 {
@@ -191,7 +192,7 @@ func ingestNormalize(row *core.CallRow, ops map[string]core.OperationSpec, proje
 		row.ID = row.CallID
 	case row.ID == "":
 		row.ID = core.NewID()
-	case !ingestIsUUID(row.ID):
+	case !core.ValidID(row.ID):
 		return errors.New("id must be a UUID")
 	}
 	if row.StartedAt.IsZero() {
@@ -272,6 +273,7 @@ func ingestNormalize(row *core.CallRow, ops map[string]core.OperationSpec, proje
 		{"usage.cache_write_tokens", u.CacheWriteTokens}, {"usage.cache_write_long_tokens", u.CacheWriteLongTokens},
 		{"usage.reasoning_tokens", u.ReasoningTokens}, {"usage.output_tokens", u.OutputTokens},
 		{"latency_ms", row.LatencyMS}, {"ttft_ms", row.TTFTMS}, {"model_version", row.ModelVersion}, {"prompt_version", row.PromptVersion},
+		{"cache_plan_id", row.CachePlanID},
 	} {
 		if f.v < 0 {
 			return fmt.Errorf("%s must be >= 0", f.name)
@@ -279,6 +281,14 @@ func ingestNormalize(row *core.CallRow, ops map[string]core.OperationSpec, proje
 	}
 	if !(u.Units >= 0) || math.IsInf(u.Units, 1) {
 		return errors.New("usage.units must be >= 0 and finite")
+	}
+	if row.Dimensions < 0 || row.Dimensions > math.MaxInt32 {
+		return errors.New("dimensions must be from 0 to 2147483647")
+	}
+	switch u.UnitKind {
+	case "", "second", "character", "image", "page", "request", "item", "vendor_unit":
+	default:
+		return errors.New("usage.unit_kind must be second, character, image, page, request, item or vendor_unit")
 	}
 	if raw := bytes.TrimSpace(u.Raw); string(raw) == "null" {
 		u.Raw = nil // "raw": null is not set
@@ -307,22 +317,38 @@ func ingestNormalize(row *core.CallRow, ops map[string]core.OperationSpec, proje
 	}
 	row.CostUSD = cost
 	switch row.CostSource {
-	case core.CostVendorReported, core.CostPriceTable, core.CostEstimate, core.CostNone:
+	case core.CostVendorReported, core.CostPriceTable, core.CostEstimate, core.CostNone, core.CostSubscription:
 	case "":
 		if row.CostUSD != 0 {
-			return errors.New("cost_source is required when cost_usd is not 0: vendor_reported, price_table, estimate or none")
+			return errors.New("cost_source is required when cost_usd is not 0: vendor_reported, price_table, estimate, none or subscription")
 		}
 		row.CostSource = core.CostNone
 	default:
-		return errors.New("cost_source must be vendor_reported, price_table, estimate or none")
+		return errors.New("cost_source must be vendor_reported, price_table, estimate, none or subscription")
+	}
+	if row.SavedUSD, err = ingestMoney("saved_usd", row.SavedUSD); err != nil {
+		return err
 	}
 
 	switch row.CacheStatus {
 	case "":
-		row.CacheStatus = "off"
-	case "off", "hit", "miss":
+		row.CacheStatus = core.CacheOff
+	case core.CacheOff, core.CacheHit, core.CacheMiss, core.CachePartial, core.CacheBypass, core.CacheRefresh:
 	default:
-		return errors.New("cache_status must be off, hit or miss")
+		return errors.New("cache_status must be off, hit, miss, partial, bypass or refresh")
+	}
+	for _, f := range []struct {
+		name, v string
+		ok      []string
+	}{
+		{"lane", row.Lane, []string{"", core.LaneSync, core.LaneFlex, core.LaneBatch}},
+		{"budget_action", row.BudgetAction, []string{"", core.BudgetRerouted, core.BudgetOver, core.BudgetBlocked}},
+		{"payer", row.Payer, []string{"", core.PayerOperator, core.PayerTenant}},
+		{"schema_mode", row.SchemaMode, []string{"", "json_schema", "json_object", "tool"}},
+	} {
+		if !slices.Contains(f.ok, f.v) {
+			return fmt.Errorf("%s must be one of %s", f.name, strings.Join(f.ok[1:], ", "))
+		}
 	}
 	for _, f := range []struct {
 		name string
@@ -345,6 +371,13 @@ func ingestNormalize(row *core.CallRow, ops map[string]core.OperationSpec, proje
 		{"tenant", row.Tenant, ingestMaxText}, {"entity", row.Entity, ingestMaxText},
 		{"unit_key", row.UnitKey, ingestMaxText}, {"external_id", row.ExternalID, ingestMaxText},
 		{"config_hash", row.ConfigHash, 128},
+		{"cache_reason", row.CacheReason, ingestMaxText}, {"cache_hit_of", row.CacheHitOf, ingestMaxText},
+		{"budget_name", row.BudgetName, ingestMaxText}, {"job_id", row.JobID, ingestMaxText}, {"run", row.Run, ingestMaxText},
+		{"experiment", row.Experiment, ingestMaxText}, {"family", row.Family, ingestMaxText},
+		{"catalog_model", row.CatalogModel, ingestMaxText}, {"trace_id", row.TraceID, ingestMaxText},
+		{"parent_span_id", row.ParentSpanID, ingestMaxText}, {"session_id", row.SessionID, ingestMaxText},
+		{"tenant_key_id", row.TenantKeyID, ingestMaxText}, {"privacy", row.Privacy, ingestMaxText},
+		{"picked", row.Picked, ingestMaxText},
 	} {
 		if len(f.v) > f.max {
 			return fmt.Errorf("%s is longer than %d bytes", f.name, f.max)
@@ -366,25 +399,4 @@ func ingestMoney(field string, usd float64) (float64, error) {
 		return 0, bad
 	}
 	return usd, nil
-}
-
-// ingestIsUUID reports whether s is a UUID: 36 characters, hex digits with '-' at 8, 13, 18 and 23.
-func ingestIsUUID(s string) bool {
-	if len(s) != 36 {
-		return false
-	}
-	for i := 0; i < len(s); i++ {
-		c := s[i]
-		switch i {
-		case 8, 13, 18, 23:
-			if c != '-' {
-				return false
-			}
-		default:
-			if !('0' <= c && c <= '9' || 'a' <= c && c <= 'f' || 'A' <= c && c <= 'F') {
-				return false
-			}
-		}
-	}
-	return true
 }

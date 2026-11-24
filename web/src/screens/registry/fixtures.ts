@@ -40,7 +40,7 @@ const SEEDS: [ObjectKind, string, unknown][] = [
     ],
   }],
   ['model', 'small-1', {
-    family: 'small', follow: 'latest', types: ['chat'], capabilities: { tools: true, streaming: true, max_output_tokens: 8192 },
+    family: 'small', types: ['chat'], capabilities: { tools: true, streaming: true, max_output_tokens: 8192 },
     price: { input: 0.2, cache_read: 0.05, output: 0.8 },
     route: [{ vendors: [{ vendor: 'fake-b', vendor_model: 'small-1-b' }] }, { vendors: [{ vendor: 'fake-a', vendor_model: 'fake-a/small-1' }] }],
   }],
