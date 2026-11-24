@@ -38,6 +38,8 @@ var contractArgs = map[string][]string{
 	"set":    {"model", "small-1", "--patch", `{"price":{"input":2}}`, "--reason", "test"},
 	"delete": {"group", "billing", "--reason", "test"},
 	"revert": {"model", "small-1"},
+	// ab ramp needs weights as name=weight pairs.
+	"ab ramp": {"draft-concise", "--weights", "default=50,concise=50"},
 	// query needs a measure (or a view).
 	"query": {"--measure", "calls"},
 }
