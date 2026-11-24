@@ -108,7 +108,10 @@ func TestMCPSwitchMatchesCLI(t *testing.T) {
 		names = append(names, name)
 	}
 	for _, c := range catalog.All() {
-		if want := strings.Join(c.Path, "_"); !slices.Contains(names, want) {
+		if c.CLIOnly {
+			continue // not a tool
+		}
+		if want := catalog.ToolName(c); !slices.Contains(names, want) {
 			t.Errorf("tools/list: status %d, no tool %q among %q", status, want, names)
 		}
 	}
