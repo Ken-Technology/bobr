@@ -104,7 +104,7 @@ type CallRow struct {
 	CacheHitOf    string  `json:"cache_hit_of,omitempty"`   // on a cache hit: the call_id whose answer was served
 	SavedUSD      float64 `json:"saved_usd,omitempty"`      // on a cache hit: what that call cost
 	CachePlanID   int64   `json:"cache_plan_id,omitempty"`  // the vendor prompt-cache plan in force; 0 for none
-	BudgetAction  string  `json:"budget_action,omitempty"`  // "" | "rerouted" | "over" | "blocked"
+	BudgetAction  string  `json:"budget_action,omitempty"`  // "" | "rerouted" | "switched" | "over" | "blocked"
 	BudgetName    string  `json:"budget_name,omitempty"`    // the budget behind BudgetAction
 	Lane          string  `json:"lane,omitempty"`           // "sync" | "flex" | "batch"; the store writes "sync" for ""
 	JobID         string  `json:"job_id,omitempty"`         // the batch job the row belongs to
