@@ -29,6 +29,13 @@ Run the bobr server. Settings come from the environment:
                         loopback and private addresses (default allow)
   BOBR_BODY_BUDGET      the request bodies the process holds at once, in bytes
                         or with a MiB or GiB suffix (default 512MiB, at least 32MiB)
+  BOBR_MEDIA_MAX_BYTES  the largest body a media route reads, like 100MiB
+                        (default 100MiB, or BOBR_BODY_BUDGET when smaller;
+                        from 1MiB to BOBR_BODY_BUDGET)
+  BOBR_SPEECH_MAX_BYTES the largest speech answer bobr buffers, like 25MiB
+                        (default 25MiB, from 1MiB to 1GiB)
+  BOBR_MEDIA_FETCH      on or off: whether bobr fetches a media URL for a vendor
+                        that needs the bytes (default on)
   BOBR_LEDGER_SPILL     file for call rows the database cannot take yet; keep it
                         on a disk that survives a restart (default
                         <user cache folder>/bobr/ledger-<port>.ndjson)
