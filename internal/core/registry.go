@@ -57,6 +57,8 @@ var AllKinds = []Kind{
 	KindFamily,
 
 	// prompts: prompt, prompt_labels
+	KindPrompt,
+	KindPromptLabels,
 
 	KindGroup,
 	KindOperation,
@@ -366,10 +368,12 @@ type CachePolicy struct {
 	TTLSeconds int  `json:"ttl_seconds,omitempty"`
 }
 
-// PromptRef names a stored prompt and, optionally, one of its labels.
+// PromptRef names a stored prompt and, optionally, one of its labels or one version. An empty label with no
+// version means production; "latest" means the newest version.
 type PromptRef struct {
-	Name  string `json:"name"`
-	Label string `json:"label,omitempty"`
+	Name    string `json:"name"`
+	Label   string `json:"label,omitempty"`
+	Version int64  `json:"version,omitempty"`
 }
 
 // Settings is what every level of the registry can set. A zero field means "not set here".
@@ -449,6 +453,8 @@ type SettingsSpec struct {
 	AB      *ABSettings         `json:"ab,omitempty"`
 	// Catalog is the project's catalog settings: the probe before a move, where notices go, the move-eval cap.
 	Catalog CatalogSettings `json:"catalog,omitzero"`
+	// Prompts are the prompt rules: the protected labels and the locked prompts. Only admin changes them.
+	Prompts *PromptSettings `json:"prompts,omitempty"`
 	// Observability holds the exporters, channels, ingest settings, trace link and health channel.
 	Observability *ObservabilitySettings `json:"observability,omitempty"`
 
@@ -519,6 +525,10 @@ func DecodeSpec(kind Kind, spec json.RawMessage) (any, error) {
 		v = new(CatalogSourceSpec)
 
 	// prompts: prompt, prompt_labels
+	case KindPrompt:
+		v = new(PromptSpec)
+	case KindPromptLabels:
+		v = new(PromptLabelsSpec)
 
 	// ab: experiment
 	case KindExperiment:
@@ -964,6 +974,12 @@ func (s *SettingsSpec) validate(p *problems) {
 		s.AB.validate(p, "ab")
 	}
 	s.Catalog.validate(p, "catalog")
+	if s.Prompts != nil {
+		s.Prompts.validate(p)
+		if len(s.Prompts.ProtectedLabels) == 0 && len(s.Prompts.Locked) == 0 {
+			s.Prompts = nil // no empty block is stored
+		}
+	}
 	if s.Observability != nil {
 		s.Observability.validate(p)
 	}
@@ -1007,6 +1023,9 @@ func (s *Settings) validate(p *problems, field string) {
 	}
 	if s.Prompt != nil && s.Prompt.Name == "" {
 		p.add(field+".prompt.name", "is required")
+	}
+	if s.Prompt != nil {
+		validatePromptRef(p, field, s.Prompt)
 	}
 	if s.Cache != nil && s.Cache.TTLSeconds < 0 {
 		p.add(field+".cache.ttl_seconds", "must be >= 0")
@@ -1153,6 +1172,8 @@ var changeRoleKinds = map[Kind]bool{
 	KindFamily: true,
 
 	// prompts: prompt, prompt_labels
+	KindPrompt:       true,
+	KindPromptLabels: true,
 
 	// ab: experiment
 	KindExperiment: true,
