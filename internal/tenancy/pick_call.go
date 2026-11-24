@@ -22,7 +22,7 @@ func (st *state) pickCall() error {
 	own, policy, pick := st.res.ModelName, st.res.Settings.Picks, st.in.Pick
 	if !core.ValidName(pick) {
 		// The API refuses such a value first; it is caller text, so it is never echoed.
-		return refusal(core.CodePickNotAllowed, "the pick is not a model name")
+		return badRequest(core.CodePickNotAllowed, "the pick is not a model name")
 	}
 	pm, ok := core.AllowedPick(policy, own, pick)
 	if !ok {
@@ -34,7 +34,7 @@ func (st *state) pickCall() error {
 	}
 	if err := st.usePick(pick); err != nil {
 		// A listed model that is gone or does not serve the call's type: the error names the model and why.
-		return refusal(core.CodePickNotAllowed, err.Error())
+		return badRequest(core.CodePickNotAllowed, err.Error())
 	}
 	if pm.OwnKey {
 		if !st.tenantHasKey(st.res.Model.Route) {
@@ -53,7 +53,7 @@ func pickRefusal(operation string, policy *core.PickPolicy, own, model string) *
 		scope = "the call"
 	}
 	if policy == nil || len(policy.Models) == 0 {
-		return refusal(core.CodePickNotAllowed, scope+" allows no picks")
+		return badRequest(core.CodePickNotAllowed, scope+" allows no picks")
 	}
 	var allowed []string
 	if own != "" {
@@ -64,7 +64,7 @@ func pickRefusal(operation string, policy *core.PickPolicy, own, model string) *
 			allowed = append(allowed, m.Model)
 		}
 	}
-	return refusal(core.CodePickNotAllowed,
+	return badRequest(core.CodePickNotAllowed,
 		fmt.Sprintf("model %s is not allowed for %s; allowed: %s", model, scope, strings.Join(allowed, ", ")))
 }
 
@@ -72,7 +72,7 @@ func pickRefusal(operation string, policy *core.PickPolicy, own, model string) *
 // It names the model and the vendors, never the tenant.
 func ownKeyRefusal(model, tenant string, route []core.Tier) *core.Refusal {
 	if tenant == "" {
-		return refusal(core.CodeTenantKeyRequired, fmt.Sprintf("model %s runs only on the tenant's own key, and the call names no tenant", model))
+		return badRequest(core.CodeTenantKeyRequired, fmt.Sprintf("model %s runs only on the tenant's own key, and the call names no tenant", model))
 	}
 	var vendors []string
 	for _, tier := range route {
@@ -82,11 +82,11 @@ func ownKeyRefusal(model, tenant string, route []core.Tier) *core.Refusal {
 			}
 		}
 	}
-	return refusal(core.CodeTenantKeyRequired,
+	return badRequest(core.CodeTenantKeyRequired,
 		fmt.Sprintf("model %s runs only on the tenant's own key, and the tenant has none for %s", model, strings.Join(vendors, ", ")))
 }
 
-// refusal is a 400 of kind bad_request with this code and message.
-func refusal(code, msg string) *core.Refusal {
+// badRequest is a 400 of kind bad_request with this code and message.
+func badRequest(code, msg string) *core.Refusal {
 	return &core.Refusal{Status: http.StatusBadRequest, Code: code, Kind: core.ErrBadRequest, Message: msg}
 }

@@ -187,7 +187,7 @@ func TestResolverStubsFailClosed(t *testing.T) {
 		}
 	}
 
-	if err, r := resolve(call(func(in *core.ResolveInput) { in.Pick = "large-1" })), (*core.Refusal)(nil); !errors.As(err, &r) || r.Code != core.CodePickNotAllowed {
+	if err, rf := resolve(call(func(in *core.ResolveInput) { in.Pick = "large-1" })), (*core.Refusal)(nil); !errors.As(err, &rf) || rf.Code != core.CodePickNotAllowed {
 		t.Errorf("a call pick the list does not allow: %v, want a %s refusal", err, core.CodePickNotAllowed)
 	}
 	wantPrivacy("the call's own requirement", resolve(call(func(in *core.ResolveInput) { in.Privacy = &core.PrivacyNeed{Regions: []string{"eu"}} })))

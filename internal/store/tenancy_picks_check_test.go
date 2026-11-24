@@ -22,9 +22,9 @@ func pickWrite(kind core.Kind, name, spec string) core.PutObject {
 		Reason: "test", Actor: "admin", ActorKind: "key", ActorRole: core.RoleAdmin}
 }
 
-// pickStore is a store with project demo holding vendor fake-a; chat models small-1, alt-1 and own-1 and
+// pickListStore is a store with project demo holding vendor fake-a; chat models small-1, alt-1 and own-1 and
 // embedding model emb-1, all on fake-a; and group support.
-func pickStore(t *testing.T) *store.PG {
+func pickListStore(t *testing.T) *store.PG {
 	t.Helper()
 	st := testdb.Store(t)
 	newProject(t, st, "demo")
@@ -76,7 +76,7 @@ func refusedPicks(t *testing.T, st *store.PG, what string, before int64, err, ki
 	}
 }
 
-func lastChange(t *testing.T, st *store.PG) int64 {
+func pickListLastChange(t *testing.T, st *store.PG) int64 {
 	t.Helper()
 	id, err := st.LastChangeID(context.Background(), "demo")
 	if err != nil {
@@ -86,7 +86,7 @@ func lastChange(t *testing.T, st *store.PG) int64 {
 }
 
 func TestPickListAccepted(t *testing.T) {
-	st := pickStore(t)
+	st := pickListStore(t)
 	putPicks(t, st, core.KindOperation, "support.pickable", pickOp("chat", `{"models":[{"model":"alt-1"},{"model":"own-1","own_key":true}]}`))
 	obj, err := st.GetObject(context.Background(), "demo", core.KindOperation, "support.pickable")
 	if err == nil {
@@ -106,8 +106,8 @@ func TestPickListAccepted(t *testing.T) {
 }
 
 func TestPickListUnknownModel(t *testing.T) {
-	st := pickStore(t)
-	before := lastChange(t, st)
+	st := pickListStore(t)
+	before := pickListLastChange(t, st)
 	_, _, err := st.Put(context.Background(), pickWrite(core.KindOperation, "support.pickable", pickOp("chat", `{"models":[{"model":"alt-9"}]}`)))
 	refusedPicks(t, st, "an unknown model", before, err, core.ErrInvalid,
 		"operation support.pickable: settings.picks: model alt-9 is not registered")
@@ -117,8 +117,8 @@ func TestPickListUnknownModel(t *testing.T) {
 }
 
 func TestPickListWrongType(t *testing.T) {
-	st := pickStore(t)
-	before := lastChange(t, st)
+	st := pickListStore(t)
+	before := pickListLastChange(t, st)
 	_, _, err := st.Put(context.Background(), pickWrite(core.KindOperation, "support.pickable", pickOp("chat", `{"models":[{"model":"emb-1"}]}`)))
 	refusedPicks(t, st, "an embedding model on a chat operation", before, err, core.ErrInvalid,
 		"settings.picks: model emb-1 does not serve chat calls")
@@ -126,14 +126,14 @@ func TestPickListWrongType(t *testing.T) {
 	// A group's type is not known when it is written: only that the model exists. The call checks the type.
 	putPicks(t, st, core.KindGroup, "support", `{"settings":{"picks":{"models":[{"model":"emb-1"}]}}}`)
 	// A chat model on the embedding operation is refused the same way.
-	before = lastChange(t, st)
+	before = pickListLastChange(t, st)
 	_, _, err = st.Put(context.Background(), pickWrite(core.KindOperation, "support.embed", pickOp("embedding", `{"models":[{"model":"alt-1"}]}`)))
 	refusedPicks(t, st, "a chat model on an embedding operation", before, err, core.ErrInvalid,
 		"model alt-1 does not serve embedding calls")
 }
 
 func TestPickListCap(t *testing.T) {
-	st := pickStore(t)
+	st := pickListStore(t)
 	var models []core.PutObject
 	var list []string
 	for i := 1; i <= core.MaxPickModels+1; i++ {
@@ -144,7 +144,7 @@ func TestPickListCap(t *testing.T) {
 	if _, _, err := st.PutMany(context.Background(), models); err != nil {
 		t.Fatal(err)
 	}
-	before := lastChange(t, st)
+	before := pickListLastChange(t, st)
 	over := `{"models":[` + strings.Join(list, ",") + `]}`
 	_, _, err := st.Put(context.Background(), pickWrite(core.KindOperation, "support.pickable", pickOp("chat", over)))
 	refusedPicks(t, st, "51 models", before, err, core.ErrConflict, "settings.picks: at most 50 models, got 51")
@@ -161,8 +161,8 @@ func TestPickListCap(t *testing.T) {
 }
 
 func TestPickListDuplicates(t *testing.T) {
-	st := pickStore(t)
-	before := lastChange(t, st)
+	st := pickListStore(t)
+	before := pickListLastChange(t, st)
 	_, _, err := st.Put(context.Background(), pickWrite(core.KindOperation, "support.pickable",
 		pickOp("chat", `{"models":[{"model":"alt-1"},{"model":"own-1"},{"model":"alt-1","own_key":true}]}`)))
 	refusedPicks(t, st, "alt-1 twice", before, err, core.ErrInvalid, "settings.picks: model alt-1 is listed twice")
@@ -175,9 +175,9 @@ func TestPickListDuplicates(t *testing.T) {
 }
 
 func TestPickListEveryScope(t *testing.T) {
-	st := pickStore(t)
+	st := pickListStore(t)
 	putPicks(t, st, core.KindOperation, "support.pickable", pickOp("chat", `{"models":[{"model":"alt-1"}]}`))
-	before := lastChange(t, st)
+	before := pickListLastChange(t, st)
 	for _, c := range []struct {
 		kind       core.Kind
 		name, spec string
@@ -208,9 +208,42 @@ func TestPickListEveryScope(t *testing.T) {
 	putPicks(t, st, core.KindSettings, "project", `{"defaults":{"picks":{"models":[{"model":"alt-1"},{"model":"emb-1"}]}}}`)
 }
 
+func TestPickListModelDelete(t *testing.T) {
+	ctx := context.Background()
+	st := pickListStore(t)
+	list := `{"models":[{"model":"alt-1"}]}`
+	putPicks(t, st, core.KindSettings, "project", `{"defaults":{"picks":`+list+`}}`)
+	putPicks(t, st, core.KindGroup, "support", `{"settings":{"picks":`+list+`}}`)
+	putPicks(t, st, core.KindOperation, "support.pickable", `{"group":"support","type":"chat","variants":[{"name":"default","weight":50},`+
+		`{"name":"concise","weight":50,"settings":{"picks":`+list+`}}]}`)
+	putPicks(t, st, core.KindOverride, "t1-pickable", `{"tenant":"t1","operation":"support.pickable","settings":{"picks":`+list+`}}`)
+
+	// A delete would leave every list naming alt-1 stale, and each would block the next edit of the object holding it.
+	before := pickListLastChange(t, st)
+	_, _, err := st.Put(ctx, pickWrite(core.KindModel, "alt-1", ""))
+	refusedPicks(t, st, "deleting a listed model", before, err, core.ErrConflict,
+		"model alt-1 is still listed in group support: settings.picks, operation support.pickable: variants[concise].settings.picks, "+
+			"override t1-pickable: settings.picks, settings project: defaults.picks")
+	if _, err := st.GetObject(ctx, "demo", core.KindModel, "alt-1"); err != nil {
+		t.Errorf("alt-1 after its refused delete: %v", err)
+	}
+
+	// A model no list names is deleted, and so is a listed one in the write that drops the last list naming it.
+	putPicks(t, st, core.KindModel, "emb-1", "")
+	if _, _, err := st.PutMany(ctx, []core.PutObject{
+		pickWrite(core.KindSettings, "project", `{"defaults":{}}`),
+		pickWrite(core.KindGroup, "support", `{}`),
+		pickWrite(core.KindOperation, "support.pickable", `{"group":"support","type":"chat"}`),
+		pickWrite(core.KindOverride, "t1-pickable", ""),
+		pickWrite(core.KindModel, "alt-1", ""),
+	}); err != nil {
+		t.Fatalf("deleting alt-1 with the last lists naming it: %v", err)
+	}
+}
+
 func TestPickListUnrelatedWrite(t *testing.T) {
 	ctx := context.Background()
-	st := pickStore(t)
+	st := pickListStore(t)
 	putPicks(t, st, core.KindOperation, "support.pickable", pickOp("chat", `{"models":[{"model":"alt-1"}]}`))
 	if _, err := st.Pool().Exec(ctx, `DELETE FROM registry_objects WHERE project = 'demo' AND kind = 'model' AND name = 'alt-1'`); err != nil {
 		t.Fatal(err)
@@ -219,7 +252,7 @@ func TestPickListUnrelatedWrite(t *testing.T) {
 	putPicks(t, st, core.KindVendor, "fake-b", `{"adapter":"anthropic","base_url":"http://127.0.0.1:9"}`)
 	putPicks(t, st, core.KindOperation, "support.other", pickOp("chat", `{"models":[{"model":"own-1"}]}`))
 	// A write that sets the stale list again is checked.
-	before := lastChange(t, st)
+	before := pickListLastChange(t, st)
 	_, _, err := st.Put(ctx, pickWrite(core.KindOperation, "support.pickable", `{"group":"support","type":"chat","settings":{"max_tokens":100,"picks":{"models":[{"model":"alt-1"}]}}}`))
 	refusedPicks(t, st, "the stale list written again", before, err, core.ErrInvalid, "model alt-1 is not registered")
 }

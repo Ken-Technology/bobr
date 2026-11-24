@@ -23,33 +23,64 @@ type pickList struct {
 // checkPickList refuses a registry write that leaves an allow-list (Settings.Picks) naming a model that does not
 // exist or does not serve the operation, or over core.MaxPickModels. after is the project's live objects with
 // the write; changed are its puts. Only the lists the puts set are checked, so a list an unrelated change left
-// stale never blocks a write; the call checks the list again.
+// stale never blocks a write; the call checks the list again. A delete of a model a live list still names is
+// refused, so a write never leaves a list stale and blocking the next edit of the object that holds it.
 //
-// A list over the cap is ErrConflict; a model that is not a valid name, is listed twice, is not registered or does
-// not serve the list's call type is ErrInvalid. Every problem of the write comes back in one error, joined with
-// "; ", the caps first.
+// A list over the cap, or a deleted model still listed, is ErrConflict; a model that is not a valid name, is listed
+// twice, is not registered or does not serve the list's call type is ErrInvalid. Every problem of the write comes
+// back in one error, joined with "; ", the conflicts first.
 func checkPickList(after map[objKey]json.RawMessage, changed []core.PutObject) error {
-	var capped, problems []string
+	var conflicts, problems, gone []string
 	for _, p := range changed {
 		if p.Delete {
+			if p.Kind == core.KindModel {
+				gone = append(gone, p.Name)
+			}
 			continue
 		}
 		for _, l := range pickLists(after, p) {
 			if n := len(l.policy.Models); n > core.MaxPickModels {
 				// The list's own entries are not checked: one error stays short however long the list is.
-				capped = append(capped, fmt.Sprintf("%s: at most %d models, got %d", l.at, core.MaxPickModels, n))
+				conflicts = append(conflicts, fmt.Sprintf("%s: at most %d models, got %d", l.at, core.MaxPickModels, n))
 				continue
 			}
 			problems = append(problems, pickListProblems(after, l)...)
 		}
 	}
+	conflicts = append(conflicts, stillListed(after, gone)...)
 	switch {
-	case len(capped) > 0:
-		return core.Errorf(core.ErrConflict, "%s", strings.Join(append(capped, problems...), "; "))
+	case len(conflicts) > 0:
+		return core.Errorf(core.ErrConflict, "%s", strings.Join(append(conflicts, problems...), "; "))
 	case len(problems) > 0:
 		return core.Errorf(core.ErrInvalid, "%s", strings.Join(problems, "; "))
 	}
 	return nil
+}
+
+// stillListed answers, for each model in gone (the models a write deletes), the live lists in after that still name
+// it, as "model alt-1 is still listed in <list>, <list>", lists sorted; none when no list names one.
+func stillListed(after map[objKey]json.RawMessage, gone []string) []string {
+	if len(gone) == 0 {
+		return nil
+	}
+	users := map[string][]string{}
+	for k, raw := range after {
+		for _, l := range pickLists(after, core.PutObject{Kind: k.Kind, Name: k.Name, Spec: raw}) {
+			for _, m := range l.policy.Models {
+				if slices.Contains(gone, m.Model) && !slices.Contains(users[m.Model], l.at) {
+					users[m.Model] = append(users[m.Model], l.at)
+				}
+			}
+		}
+	}
+	var out []string
+	for _, model := range gone {
+		if at := users[model]; len(at) > 0 {
+			slices.Sort(at)
+			out = append(out, fmt.Sprintf("model %s is still listed in %s", model, strings.Join(at, ", ")))
+		}
+	}
+	return out
 }
 
 // pickLists answers the allow-lists one put sets, with the call type each must serve: the operation's type for its
@@ -77,7 +108,7 @@ func pickLists(after map[objKey]json.RawMessage, p core.PutObject) []pickList {
 	case *core.GroupSpec:
 		add("settings.picks", spec.Settings, "")
 	case *core.OperationSpec:
-		typ := callType(spec.Type)
+		typ := pickCallType(spec.Type)
 		add("settings.picks", spec.Settings, typ)
 		for _, v := range spec.Variants {
 			add("variants["+v.Name+"].settings.picks", v.Settings, typ)
@@ -89,7 +120,7 @@ func pickLists(after map[objKey]json.RawMessage, p core.PutObject) []pickList {
 				Type core.OperationType `json:"type"`
 			}
 			if json.Unmarshal(raw, &op) == nil {
-				typ = callType(op.Type)
+				typ = pickCallType(op.Type)
 			}
 		}
 		add("settings.picks", spec.Settings, typ)
@@ -97,8 +128,8 @@ func pickLists(after map[objKey]json.RawMessage, p core.PutObject) []pickList {
 	return lists
 }
 
-// callType is an operation's call type: chat when it names none, "" (not known) when it names one bobr does not.
-func callType(t core.OperationType) core.OperationType {
+// pickCallType is an operation's call type: chat when it names none, "" (not known) when it names one bobr does not.
+func pickCallType(t core.OperationType) core.OperationType {
 	switch {
 	case t == "":
 		return core.TypeChat

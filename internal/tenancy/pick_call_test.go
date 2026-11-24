@@ -13,9 +13,9 @@ import (
 	"github.com/Ken-Technology/bobr/internal/core"
 )
 
-// pickSnap is a hand-built snapshot for the pick step: chat models small-1 and alt-1 on fake-a, byok-1 on fake-b,
+// callPickSnap is a hand-built snapshot for the pick step: chat models small-1 and alt-1 on fake-a, byok-1 on fake-b,
 // own-1 on fake-k; embedding model emb-1 on fake-a. Tenant acme has a live key for fake-k.
-func pickSnap() *core.Snapshot {
+func callPickSnap() *core.Snapshot {
 	chat := []core.OperationType{core.TypeChat}
 	route := func(vendor, model string) []core.Tier {
 		return []core.Tier{{Vendors: []core.RouteVendor{{Vendor: vendor, VendorModel: model}}}}
@@ -46,9 +46,9 @@ func pickList() *core.PickPolicy {
 	return &core.PickPolicy{Models: []core.PickModel{{Model: "alt-1"}, {Model: "own-1", OwnKey: true}}}
 }
 
-// pickState is the state of a chat call to op on small-1, as the inner resolve left it, with this allow-list,
+// callPickState is the state of a chat call to op on small-1, as the inner resolve left it, with this allow-list,
 // pick and tenant. The resolved settings carry a vendor order, which a pick drops.
-func pickState(snap *core.Snapshot, op string, policy *core.PickPolicy, pick, tenant string) *state {
+func callPickState(snap *core.Snapshot, op string, policy *core.PickPolicy, pick, tenant string) *state {
 	spec := snap.Models["small-1"]
 	spec.Route = cloneRoute(spec.Route)
 	return &state{
@@ -59,8 +59,8 @@ func pickState(snap *core.Snapshot, op string, policy *core.PickPolicy, pick, te
 	}
 }
 
-// wantRefusal checks that err is a *core.Refusal 400 of kind bad_request with this code and message.
-func wantRefusal(t *testing.T, what string, err error, code, msg string) {
+// wantCallPickRefusal checks that err is a *core.Refusal 400 of kind bad_request with this code and message.
+func wantCallPickRefusal(t *testing.T, what string, err error, code, msg string) {
 	t.Helper()
 	var r *core.Refusal
 	if !errors.As(err, &r) {
@@ -73,9 +73,9 @@ func wantRefusal(t *testing.T, what string, err error, code, msg string) {
 }
 
 func TestPickCallAllowed(t *testing.T) {
-	snap := pickSnap()
+	snap := callPickSnap()
 	before := mustJSON(snap)
-	st := pickState(snap, "support.pickable", pickList(), "alt-1", "t1")
+	st := callPickState(snap, "support.pickable", pickList(), "alt-1", "t1")
 	if err := st.pickCall(); err != nil {
 		t.Fatal(err)
 	}
@@ -97,7 +97,7 @@ func TestPickCallAllowed(t *testing.T) {
 }
 
 func TestPickCallOwn(t *testing.T) {
-	st := pickState(pickSnap(), "support.pickable", pickList(), "small-1", "t1")
+	st := callPickState(callPickSnap(), "support.pickable", pickList(), "small-1", "t1")
 	if err := st.pickCall(); err != nil {
 		t.Fatal(err)
 	}
@@ -106,46 +106,46 @@ func TestPickCallOwn(t *testing.T) {
 		t.Errorf("a pick of the own model: %+v, force key %v", st.res, st.ForceKey)
 	}
 	// The own model is allowed with no list at all.
-	st = pickState(pickSnap(), "support.private", nil, "small-1", "t1")
+	st = callPickState(callPickSnap(), "support.private", nil, "small-1", "t1")
 	if err := st.pickCall(); err != nil || st.res.Picked != "small-1" {
 		t.Errorf("the own model with no list: %v, picked %q", err, st.res.Picked)
 	}
 }
 
 func TestPickCallNotAllowed(t *testing.T) {
-	st := pickState(pickSnap(), "support.pickable", pickList(), "byok-1", "t1")
-	wantRefusal(t, "byok-1", st.pickCall(), core.CodePickNotAllowed,
+	st := callPickState(callPickSnap(), "support.pickable", pickList(), "byok-1", "t1")
+	wantCallPickRefusal(t, "byok-1", st.pickCall(), core.CodePickNotAllowed,
 		"model byok-1 is not allowed for operation support.pickable; allowed: small-1, alt-1, own-1")
 	if st.res.ModelName != "small-1" || st.res.Picked != "" {
 		t.Errorf("a refused pick changed the answer: %+v", st.res)
 	}
 	// The own model is named once, first, when the list holds it too.
 	list := &core.PickPolicy{Models: []core.PickModel{{Model: "alt-1"}, {Model: "small-1"}}}
-	wantRefusal(t, "own model listed", pickState(pickSnap(), "support.pickable", list, "byok-1", "t1").pickCall(),
+	wantCallPickRefusal(t, "own model listed", callPickState(callPickSnap(), "support.pickable", list, "byok-1", "t1").pickCall(),
 		core.CodePickNotAllowed, "model byok-1 is not allowed for operation support.pickable; allowed: small-1, alt-1")
 	// A call with no operation.
-	wantRefusal(t, "no operation", pickState(pickSnap(), "", list, "byok-1", "t1").pickCall(),
+	wantCallPickRefusal(t, "no operation", callPickState(callPickSnap(), "", list, "byok-1", "t1").pickCall(),
 		core.CodePickNotAllowed, "model byok-1 is not allowed for the call; allowed: small-1, alt-1")
 	// A pick that is not a model name is never echoed.
-	wantRefusal(t, "not a name", pickState(pickSnap(), "support.pickable", pickList(), "Some Text", "t1").pickCall(),
+	wantCallPickRefusal(t, "not a name", callPickState(callPickSnap(), "support.pickable", pickList(), "Some Text", "t1").pickCall(),
 		core.CodePickNotAllowed, "the pick is not a model name")
 }
 
 func TestPickCallNoList(t *testing.T) {
 	for _, policy := range []*core.PickPolicy{nil, {Models: []core.PickModel{}}} {
-		st := pickState(pickSnap(), "support.private", policy, "alt-1", "t1")
-		wantRefusal(t, "no list", st.pickCall(), core.CodePickNotAllowed, "operation support.private allows no picks")
+		st := callPickState(callPickSnap(), "support.private", policy, "alt-1", "t1")
+		wantCallPickRefusal(t, "no list", st.pickCall(), core.CodePickNotAllowed, "operation support.private allows no picks")
 	}
-	wantRefusal(t, "no operation", pickState(pickSnap(), "", nil, "alt-1", "t1").pickCall(),
+	wantCallPickRefusal(t, "no operation", callPickState(callPickSnap(), "", nil, "alt-1", "t1").pickCall(),
 		core.CodePickNotAllowed, "the call allows no picks")
 }
 
 func TestPickCallUnservable(t *testing.T) {
 	list := &core.PickPolicy{Models: []core.PickModel{{Model: "alt-9"}, {Model: "emb-1"}}}
-	wantRefusal(t, "not in the snapshot", pickState(pickSnap(), "support.pickable", list, "alt-9", "t1").pickCall(),
+	wantCallPickRefusal(t, "not in the snapshot", callPickState(callPickSnap(), "support.pickable", list, "alt-9", "t1").pickCall(),
 		core.CodePickNotAllowed, "model alt-9 is not registered")
-	st := pickState(pickSnap(), "support.pickable", list, "emb-1", "t1")
-	wantRefusal(t, "another type", st.pickCall(), core.CodePickNotAllowed, "model emb-1 does not serve chat calls")
+	st := callPickState(callPickSnap(), "support.pickable", list, "emb-1", "t1")
+	wantCallPickRefusal(t, "another type", st.pickCall(), core.CodePickNotAllowed, "model emb-1 does not serve chat calls")
 	if st.res.ModelName != "small-1" || st.res.Picked != "" {
 		t.Errorf("a refused pick changed the answer: %+v", st.res)
 	}
@@ -153,22 +153,22 @@ func TestPickCallUnservable(t *testing.T) {
 
 func TestPickCallOwnKey(t *testing.T) {
 	const noKey = "model own-1 runs only on the tenant's own key, and the tenant has none for fake-k"
-	st := pickState(pickSnap(), "support.pickable", pickList(), "own-1", "t1")
+	st := callPickState(callPickSnap(), "support.pickable", pickList(), "own-1", "t1")
 	err := st.pickCall()
-	wantRefusal(t, "a tenant with no key", err, core.CodeTenantKeyRequired, noKey)
+	wantCallPickRefusal(t, "a tenant with no key", err, core.CodeTenantKeyRequired, noKey)
 	if err != nil && strings.Contains(err.Error(), "t1") {
 		t.Errorf("the refusal names the tenant: %v", err)
 	}
-	wantRefusal(t, "no tenant", pickState(pickSnap(), "support.pickable", pickList(), "own-1", "").pickCall(),
+	wantCallPickRefusal(t, "no tenant", callPickState(callPickSnap(), "support.pickable", pickList(), "own-1", "").pickCall(),
 		core.CodeTenantKeyRequired, "model own-1 runs only on the tenant's own key, and the call names no tenant")
 
 	// A key for a vendor of another route does not count.
-	snap := pickSnap()
+	snap := callPickSnap()
 	snap.TenantKeyIDs = map[string]string{"t1\x00fake-a": "tk_2"}
-	wantRefusal(t, "a key for another vendor", pickState(snap, "support.pickable", pickList(), "own-1", "t1").pickCall(),
+	wantCallPickRefusal(t, "a key for another vendor", callPickState(snap, "support.pickable", pickList(), "own-1", "t1").pickCall(),
 		core.CodeTenantKeyRequired, noKey)
 
-	st = pickState(pickSnap(), "support.pickable", pickList(), "own-1", "acme")
+	st = callPickState(callPickSnap(), "support.pickable", pickList(), "own-1", "acme")
 	if err := st.pickCall(); err != nil {
 		t.Fatal(err)
 	}
@@ -177,7 +177,7 @@ func TestPickCallOwnKey(t *testing.T) {
 			st.res.ModelName, st.res.Picked, st.ForceKey, st.res.Model.Route)
 	}
 	// alt-1 is not an own-key model: no key is forced.
-	st = pickState(pickSnap(), "support.pickable", pickList(), "alt-1", "acme")
+	st = callPickState(callPickSnap(), "support.pickable", pickList(), "alt-1", "acme")
 	if err := st.pickCall(); err != nil || st.ForceKey {
 		t.Errorf("alt-1 for acme: %v, force key %v", err, st.ForceKey)
 	}
