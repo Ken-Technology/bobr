@@ -7,13 +7,17 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"log/slog"
 	"net/http"
+	"net/http/httptest"
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/Ken-Technology/bobr/internal/api"
 	"github.com/Ken-Technology/bobr/internal/core"
+	"github.com/Ken-Technology/bobr/internal/registry"
 	"github.com/Ken-Technology/bobr/internal/secretbox"
 	"github.com/Ken-Technology/bobr/internal/server/servertest"
 )
@@ -116,17 +120,51 @@ func TestKeyCheck(t *testing.T) {
 	resp, body = srv.Do(t, "GET", "/admin/v1/status", "", "Authorization", "", "x-api-key", srv.AdminKey)
 	wantError(t, resp, body, 401, "unauthorized", "missing API key")
 
-	// A revoked key is refused.
+	// A revoked key is refused. A second admin key first: the project's last one cannot be revoked.
 	keys, err := srv.Store.ListKeys(context.Background(), "demo")
 	if err != nil || len(keys) != 1 {
 		t.Fatalf("keys: %+v %v", keys, err)
 	}
-	if _, _, err := srv.Store.RevokeKey(context.Background(), "demo", keys[0].ID,
-		core.Audit{Reason: "test", Actor: "admin", ActorKind: "key"}); err != nil {
+	audit := core.Audit{Reason: "test", Actor: "admin", ActorKind: "key"}
+	second := core.APIKey{ID: core.NewID(), Project: "demo", Name: "admin-2", Role: core.RoleAdmin, Prefix: "bobr_admin2p"}
+	if _, err := srv.Store.CreateKey(context.Background(), second, "admin-2-hash", audit); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := srv.Store.RevokeKey(context.Background(), "demo", keys[0].ID, audit); err != nil {
+		t.Fatal(err)
+	}
+	// Keys are served from memory: the process that revokes refreshes, as the key routes do; others see it within the poll.
+	if err := srv.Parts.Registry.Refresh(context.Background(), "demo"); err != nil {
 		t.Fatal(err)
 	}
 	resp, body = srv.Do(t, "GET", "/admin/v1/status", "")
 	wantError(t, resp, body, 401, "unauthorized", "invalid API key")
+}
+
+// downStore is a store that cannot reach its database.
+type downStore struct{ core.Store }
+
+func (downStore) FindKey(context.Context, string) (*core.APIKey, error) {
+	return nil, errors.New("dial tcp 10.0.0.5:5432: connection refused")
+}
+
+// A database that does not answer is never "invalid API key": the caller must retry, never drop its key.
+func TestKeyCheckWhenTheDatabaseIsDown(t *testing.T) {
+	st := downStore{}
+	// A registry that has loaded nothing cannot tell whether the key exists, so the key check asks the store.
+	a := api.New(api.Parts{Store: st, Registry: registry.New(st, time.Hour, slog.New(slog.DiscardHandler)),
+		Log: slog.New(slog.DiscardHandler), Version: "test"})
+	for path, wantType := range map[string]string{"/admin/v1/status": "", "/v1/models": "server_error"} {
+		req := httptest.NewRequest("GET", path, nil)
+		req.Header.Set("Authorization", "Bearer "+core.KeyPrefix+strings.Repeat("x", 40))
+		rec := httptest.NewRecorder()
+		a.Handler().ServeHTTP(rec, req)
+		v := decode(t, rec.Body.Bytes())
+		if rec.Code != 503 || rec.Header().Get("Retry-After") != "1" || at(v, "error", "code") != "unavailable" ||
+			(wantType != "" && at(v, "error", "type") != wantType) || strings.Contains(rec.Body.String(), "10.0.0.5") {
+			t.Fatalf("%s: %d %v %s", path, rec.Code, rec.Header(), rec.Body)
+		}
+	}
 }
 
 func TestCreateProjectWithoutToken(t *testing.T) {
@@ -353,19 +391,41 @@ func mustSecret(t *testing.T, srv *servertest.Server, name string) []byte {
 	return b
 }
 
+// X-Bobr-Reason and X-Bobr-On-Behalf-Of are stored on the change: each is at most 1,000 bytes of valid
+// UTF-8 with no control characters, and anything else is a 400, never a failed insert.
+func TestAuditHeadersAreBounded(t *testing.T) {
+	srv := servertest.Start(t)
+	path := "/admin/v1/objects/group/support"
+	const msg = " must be at most 1000 bytes of valid UTF-8, with no control characters"
+	for name, h := range map[string][]string{
+		"an invalid byte":       {"X-Bobr-Reason", "why\xff"},
+		"a long reason":         {"X-Bobr-Reason", strings.Repeat("r", 1001)},
+		"a tab":                 {"X-Bobr-Reason", "a\tb"},
+		"on behalf, invalid":    {"X-Bobr-Reason", "ok", "X-Bobr-On-Behalf-Of", "DEV-\xfe"},
+		"on behalf, long":       {"X-Bobr-Reason", "ok", "X-Bobr-On-Behalf-Of", strings.Repeat("o", 1001)},
+		"a secret's bad reason": {"X-Bobr-Reason", "why\xff"},
+	} {
+		method, p, body := "PUT", path, `{"spec":{}}`
+		if name == "a secret's bad reason" {
+			p, body = "/admin/v1/secrets/fake-a", `{"value":"sk-1"}`
+		}
+		resp, got := srv.Do(t, method, p, body, h...)
+		header := h[len(h)-2]
+		wantError(t, resp, got, 400, "invalid", header+msg)
+	}
+	resp, body := srv.Do(t, "PUT", path, `{"spec":{}}`, "X-Bobr-Reason", strings.Repeat("r", 1000), "X-Bobr-On-Behalf-Of", "OPS-1 é")
+	if resp.StatusCode != 200 {
+		t.Fatalf("a 1,000-byte reason: %d %s", resp.StatusCode, body)
+	}
+}
+
+// TestNotBuiltRoutes names no route a later task builds: the answer of a route that is not built yet is
+// tested on notBuilt itself, by TestNotBuilt in internal_test.go.
 func TestNotBuiltRoutes(t *testing.T) {
 	srv := servertest.Start(t)
-	resp, body := srv.Do(t, "GET", "/admin/v1/changes", "")
-	wantError(t, resp, body, 404, "not_found", "GET /admin/v1/changes is not built yet")
-	resp, body = srv.Do(t, "POST", "/v1/chat/completions", "{}")
-	v := decode(t, body)
-	if resp.StatusCode != 404 || at(v, "error", "message") != "POST /v1/chat/completions is not built yet" ||
-		at(v, "error", "type") != "invalid_request_error" {
-		t.Fatalf("openai route: %d %s", resp.StatusCode, body)
-	}
-	resp, body = srv.Do(t, "GET", "/nope", "")
+	resp, body := srv.Do(t, "GET", "/nope", "")
 	wantError(t, resp, body, 404, "not_found", "")
-	// Routes not built yet still need a key.
-	resp, body = srv.Do(t, "GET", "/admin/v1/changes", "", "Authorization", "")
+	// A route needs its key whatever it answers.
+	resp, body = srv.Do(t, "GET", "/admin/v1/status", "", "Authorization", "")
 	wantError(t, resp, body, 401, "unauthorized", "missing API key")
 }

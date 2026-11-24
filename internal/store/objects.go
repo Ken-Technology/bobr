@@ -110,11 +110,11 @@ func (s *PG) PutMany(ctx context.Context, puts []core.PutObject) ([]core.Object,
 	seen := map[id]bool{}
 	for _, p := range puts {
 		if p.DryRun != puts[0].DryRun {
-			return nil, nil, wrapf(core.ErrInvalid, "every write of a batch must be a dry run, or none")
+			return nil, nil, core.Errorf(core.ErrInvalid, "every write of a batch must be a dry run, or none")
 		}
 		k := id{p.Project, p.Kind, p.Name}
 		if seen[k] {
-			return nil, nil, wrapf(core.ErrInvalid, "%s %s is written twice in one batch", p.Kind, p.Name)
+			return nil, nil, core.Errorf(core.ErrInvalid, "%s %s is written twice in one batch", p.Kind, p.Name)
 		}
 		seen[k] = true
 	}
@@ -131,6 +131,9 @@ func (s *PG) PutMany(ctx context.Context, puts []core.PutObject) ([]core.Object,
 			pl, err := s.check(ctx, tx, p)
 			if errors.Is(err, core.ErrNoChange) {
 				continue
+			}
+			if err == nil {
+				err = s.checkVendors(ctx, tx, p, puts)
 			}
 			if err != nil {
 				return named(p.Kind, p.Name, err)
@@ -173,6 +176,9 @@ func (s *PG) put(ctx context.Context, tx pgx.Tx, in core.PutObject) (*core.Objec
 		}
 		return nil, nil, err
 	}
+	if err := s.checkVendors(ctx, tx, in, nil); err != nil {
+		return nil, nil, err
+	}
 	return s.write(ctx, tx, pl)
 }
 
@@ -190,23 +196,23 @@ type planned struct {
 func (s *PG) check(ctx context.Context, tx pgx.Tx, in core.PutObject) (*planned, error) {
 	switch {
 	case !slices.Contains(core.AllKinds, in.Kind):
-		return nil, wrapf(core.ErrInvalid, "unknown kind %q", in.Kind)
+		return nil, core.Errorf(core.ErrInvalid, "unknown kind %q", in.Kind)
 	case !core.ValidName(in.Name):
 		return nil, invalidName(string(in.Kind), in.Name)
 	case in.Kind == core.KindSettings && in.Name != "project":
-		return nil, wrapf(core.ErrInvalid, "the settings object is named project, not %q", in.Name)
+		return nil, core.Errorf(core.ErrInvalid, "the settings object is named project, not %q", in.Name)
 	case in.Reason == "":
-		return nil, wrapf(core.ErrInvalid, "a write needs a reason")
+		return nil, core.Errorf(core.ErrInvalid, "a write needs a reason")
 	case in.Actor == "":
-		return nil, wrapf(core.ErrInvalid, "a write needs an actor")
-	case in.ActorKind != "key" && in.ActorKind != "user":
-		return nil, wrapf(core.ErrInvalid, "actor kind must be key or user, not %q", in.ActorKind)
+		return nil, core.Errorf(core.ErrInvalid, "a write needs an actor")
+	case !validActorKind(in.ActorKind):
+		return nil, core.Errorf(core.ErrInvalid, "actor kind must be key, user or system, not %q", in.ActorKind)
 	}
 	var canon json.RawMessage
 	if !in.Delete {
 		var err error
 		if canon, err = canonical(in.Kind, in.Spec); err != nil {
-			return nil, wrapf(core.ErrInvalid, "%s", err.Error())
+			return nil, core.Errorf(core.ErrInvalid, "%s", err.Error())
 		}
 	}
 
@@ -241,12 +247,12 @@ func (s *PG) check(ctx context.Context, tx pgx.Tx, in core.PutObject) (*planned,
 			case !live:
 				state = "does not exist"
 			}
-			return nil, wrapf(core.ErrVersionConflict, "%s %s %s; the write expected version %d",
+			return nil, core.Errorf(core.ErrVersionConflict, "%s %s %s; the write expected version %d",
 				in.Kind, in.Name, state, *in.ExpectedVersion)
 		}
 	}
 	if in.Delete && !live {
-		return nil, wrapf(core.ErrNotFound, "%s %s does not exist", in.Kind, in.Name)
+		return nil, core.Errorf(core.ErrNotFound, "%s %s does not exist", in.Kind, in.Name)
 	}
 	if !in.Delete && live && sameJSON(canon, stored) {
 		return &planned{obj: core.Object{Project: in.Project, Kind: in.Kind, Name: in.Name, Version: cur, Spec: canon,
@@ -296,7 +302,7 @@ func (s *PG) write(ctx context.Context, tx pgx.Tx, pl *planned) (*core.Object, *
 			obj.Project, string(obj.Kind), obj.Name, obj.Version, []byte(obj.Spec), obj.UpdatedBy).Scan(&obj.UpdatedAt)
 		err = pgError(err, "", "")
 		if errors.Is(err, core.ErrExists) {
-			err = wrapf(core.ErrVersionConflict, "%s %s was created by another write at the same time", obj.Kind, obj.Name)
+			err = core.Errorf(core.ErrVersionConflict, "%s %s was created by another write at the same time", obj.Kind, obj.Name)
 		}
 	}
 	if err != nil {
@@ -382,6 +388,8 @@ func (s *PG) LoadSnapshot(ctx context.Context, project string) (*core.Snapshot, 
 		Groups:       map[string]core.GroupSpec{},
 		Operations:   map[string]core.OperationSpec{},
 		Overrides:    []core.OverrideSpec{},
+		Secrets:      map[string][]byte{},
+		Keys:         map[string]core.APIKey{},
 	}
 	err := pgx.BeginTxFunc(ctx, s.pool, pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly}, func(tx pgx.Tx) error {
 		var exists bool
@@ -389,7 +397,7 @@ func (s *PG) LoadSnapshot(ctx context.Context, project string) (*core.Snapshot, 
 			return err
 		}
 		if !exists {
-			return wrapf(core.ErrNotFound, "project %s does not exist", project)
+			return core.Errorf(core.ErrNotFound, "project %s does not exist", project)
 		}
 		if err := tx.QueryRow(ctx, `SELECT COALESCE(max(id), 0) FROM registry_changes WHERE project = $1`, project).Scan(&snap.LastChangeID); err != nil {
 			return err
@@ -426,7 +434,33 @@ func (s *PG) LoadSnapshot(ctx context.Context, project string) (*core.Snapshot, 
 				}
 			}
 		}
-		return rows.Err()
+		if err := rows.Err(); err != nil {
+			return err
+		}
+		rows.Close()
+
+		// The sealed secrets and the live keys, so a call reads neither from the database.
+		secrets, _ := tx.Query(ctx, `SELECT name, ciphertext FROM secrets WHERE project = $1`, project)
+		var name string
+		var sealed []byte
+		if _, err := pgx.ForEachRow(secrets, []any{&name, &sealed}, func() error {
+			snap.Secrets[name] = slices.Clone(sealed)
+			return nil
+		}); err != nil {
+			return err
+		}
+		keys, _ := tx.Query(ctx, `SELECT sha256, `+keyColumns+` FROM api_keys WHERE project = $1 AND revoked_at IS NULL`, project)
+		defer keys.Close()
+		for keys.Next() {
+			var hash, role string
+			var k core.APIKey
+			if err := keys.Scan(&hash, &k.ID, &k.Project, &k.Name, &role, &k.Prefix, &k.CreatedAt, &k.RevokedAt); err != nil {
+				return err
+			}
+			k.Role, k.CreatedAt = core.Role4Key(role), k.CreatedAt.UTC()
+			snap.Keys[hash] = k
+		}
+		return keys.Err()
 	})
 	if err != nil {
 		return nil, err

@@ -182,3 +182,77 @@ func TestMemoryFirstLoadsAreShared(t *testing.T) {
 		}
 	}
 }
+
+// The key check reads keys from memory. Until a poll has loaded every project the registry cannot say a key
+// does not exist, so known is false and the caller asks the store; after that its answer is final.
+func TestMemoryKeyIndex(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	st := testdb.Store(t)
+	for _, p := range []string{"demo", "other"} {
+		admin := core.APIKey{ID: core.NewID(), Project: p, Name: "admin", Role: core.RoleAdmin, Prefix: "bobr_" + p}
+		if _, err := st.CreateProject(ctx, p, admin, "hash-"+p, false); err != nil {
+			t.Fatal(err)
+		}
+	}
+	m := registry.New(st, time.Hour, slog.New(slog.DiscardHandler))
+	if _, found, known := m.Key("hash-demo"); found || known {
+		t.Fatalf("before any load: found %v, known %v", found, known)
+	}
+	if _, err := m.Snapshot("demo"); err != nil {
+		t.Fatal(err)
+	}
+	if k, found, known := m.Key("hash-demo"); !found || !known || k.Project != "demo" || k.Role != core.RoleAdmin {
+		t.Fatalf("a loaded project's key: %+v found %v known %v", k, found, known)
+	}
+	// "other" is not loaded yet: its key is not found, and that answer is not final.
+	if _, found, known := m.Key("hash-other"); found || known {
+		t.Fatalf("a key of a project not loaded: found %v, known %v", found, known)
+	}
+
+	done := make(chan struct{})
+	go func() { defer close(done); m.Run(ctx) }() // polls at once, then not again for an hour
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		if _, _, known := m.Key("no-such-hash"); known {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("the first poll did not make the key index final within 5 seconds")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	if _, found, _ := m.Key("hash-other"); !found {
+		t.Fatal("the poll did not load the other project's key")
+	}
+
+	// A key made and revoked on this process is seen at once, through Refresh.
+	audit := core.Audit{Reason: "test", Actor: "admin", ActorKind: "key"}
+	k := core.APIKey{ID: core.NewID(), Project: "demo", Name: "ci", Role: core.RoleCall, Prefix: "bobr_ciprefx"}
+	if _, err := st.CreateKey(ctx, k, "ci-hash", audit); err != nil {
+		t.Fatal(err)
+	}
+	if _, found, known := m.Key("ci-hash"); found || !known {
+		t.Fatalf("before Refresh: found %v, known %v", found, known)
+	}
+	if err := m.Refresh(ctx, "demo"); err != nil {
+		t.Fatal(err)
+	}
+	if got, found, _ := m.Key("ci-hash"); !found || got.ID != k.ID {
+		t.Fatalf("after Refresh: %+v found %v", got, found)
+	}
+	if _, _, err := st.RevokeKey(ctx, "demo", k.ID, audit); err != nil {
+		t.Fatal(err)
+	}
+	if err := m.Refresh(ctx, "demo"); err != nil {
+		t.Fatal(err)
+	}
+	if _, found, known := m.Key("ci-hash"); found || !known {
+		t.Fatalf("a revoked key: found %v, known %v", found, known)
+	}
+	if _, found, _ := m.Key("hash-other"); !found {
+		t.Fatal("reloading one project dropped another project's key")
+	}
+	cancel()
+	<-done
+}

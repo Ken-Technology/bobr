@@ -1,0 +1,196 @@
+// Copyright 2026 The bobr Authors
+// SPDX-License-Identifier: Apache-2.0
+
+package cli
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"flag"
+	"fmt"
+	"io"
+	"net/http"
+	"net/url"
+	"slices"
+	"strings"
+	"time"
+)
+
+// localCommand is a command the CLI runs itself, outside the catalog, because it makes
+// no request, more than one, or reads a file. Each one registers from init() in its own file.
+type localCommand struct {
+	path    []string                                              // the words after "bobr": {"price", "set"}
+	usage   string                                                // what follows "bobr ": "price set <model> [flags]"
+	summary string                                                // one line for bobr help
+	run     func(ctx context.Context, env Env, args []string) int // args are the words after path
+}
+
+var locals []localCommand
+
+func init() {
+	registerLocal(localCommand{path: []string{"help"}, usage: "help", summary: "list every command",
+		run: func(_ context.Context, env Env, _ []string) int { usage(env.Stdout); return ExitOK }})
+	registerLocal(localCommand{path: []string{"init"}, usage: "init --project <name> [--force] [--json]",
+		summary: "create the first project and save its admin key", run: runInit})
+	registerLocal(localCommand{path: []string{"serve"}, usage: "serve",
+		summary: "run the bobr server, with settings from BOBR_* variables", run: runServe})
+	registerLocal(localCommand{path: []string{"version"}, usage: "version [--json]", summary: "print the bobr version", run: runVersion})
+}
+
+// registerLocal adds a local command. It panics on a duplicate path.
+func registerLocal(c localCommand) {
+	for _, o := range locals {
+		if slices.Equal(o.path, c.path) {
+			panic("cli: duplicate local command " + strings.Join(c.path, " "))
+		}
+	}
+	locals = append(locals, c)
+	slices.SortFunc(locals, func(a, b localCommand) int {
+		return strings.Compare(strings.Join(a.path, " "), strings.Join(b.path, " "))
+	})
+}
+
+// localCommands returns every local command, sorted by its words.
+func localCommands() []localCommand { return slices.Clone(locals) }
+
+// findLocal returns the local command whose words begin args, and the args after those words.
+func findLocal(args []string) (localCommand, []string, bool) {
+	for _, c := range locals {
+		if len(args) >= len(c.path) && slices.Equal(args[:len(c.path)], c.path) {
+			return c, args[len(c.path):], true
+		}
+	}
+	return localCommand{}, nil, false
+}
+
+// printLocalUsage lists the local commands, for bobr help: each one's words and positional
+// arguments (its usage up to the first optional flag), then its summary.
+func printLocalUsage(w io.Writer) {
+	for _, c := range locals {
+		words, _, _ := strings.Cut(c.usage, " [")
+		fmt.Fprintf(w, "  %-24s %s\n", words, c.summary)
+	}
+}
+
+// localParse reads a local command's arguments: the words before the first flag ("-" counts
+// as a word) are positional, then the flags, then any words after them. Every local command
+// takes --json: localParse adds the flag when fs has none. --help prints the usage on stdout;
+// a bad flag prints the problem and the usage on stderr. In both cases ok is false and code
+// is the exit code.
+func localParse(env Env, c localCommand, fs *flag.FlagSet, args []string) (pos []string, code int, ok bool) {
+	fs.SetOutput(io.Discard)
+	if fs.Lookup("json") == nil {
+		fs.Bool("json", false, "print the answer as JSON")
+	}
+	for len(args) > 0 && (args[0] == "-" || !strings.HasPrefix(args[0], "-")) {
+		pos, args = append(pos, args[0]), args[1:]
+	}
+	if err := fs.Parse(args); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			localHelp(env.Stdout, c, fs)
+			return nil, ExitOK, false
+		}
+		return nil, localUsageError(env, c, fs, err.Error()), false
+	}
+	return append(pos, fs.Args()...), ExitOK, true
+}
+
+// localUsageError prints problem and the command's usage on stderr and returns ExitUsage.
+func localUsageError(env Env, c localCommand, fs *flag.FlagSet, problem string) int {
+	fmt.Fprintf(env.Stderr, "bobr %s: %s\n\n", strings.Join(c.path, " "), problem)
+	localHelp(env.Stderr, c, fs)
+	return ExitUsage
+}
+
+func localHelp(w io.Writer, c localCommand, fs *flag.FlagSet) {
+	fmt.Fprintf(w, "Usage: bobr %s\n\n%s\n\n", c.usage, c.summary)
+	fs.SetOutput(w)
+	fs.PrintDefaults()
+	fs.SetOutput(io.Discard)
+}
+
+// localGiven returns the names of the flags the caller set.
+func localGiven(fs *flag.FlagSet) map[string]bool {
+	given := map[string]bool{}
+	fs.Visit(func(f *flag.Flag) { given[f.Name] = true })
+	return given
+}
+
+// localRequest is one request a local command sends.
+type localRequest struct {
+	Method      string
+	Path        string // starts with "/"; path segments already escaped
+	Query       url.Values
+	Header      map[string]string
+	ContentType string // the body's type; "" means application/json
+	Body        []byte // nil sends no body
+}
+
+// localSend sends r to the server every bobr command reaches, with the key every command
+// sends (see connection), and returns the status and the body. err is set only when the
+// connection could not be read, bobr could not be reached or its answer could not be read.
+func localSend(ctx context.Context, env Env, r localRequest) (status int, body []byte, err error) {
+	c, err := connection(env.Getenv)
+	if err != nil {
+		return 0, nil, err
+	}
+	u := c.url + r.Path
+	if len(r.Query) > 0 {
+		u += "?" + r.Query.Encode()
+	}
+	var rd io.Reader
+	if r.Body != nil {
+		rd = bytes.NewReader(r.Body)
+	}
+	req, err := http.NewRequestWithContext(ctx, r.Method, u, rd)
+	if err != nil {
+		return 0, nil, err
+	}
+	if c.key != "" {
+		req.Header.Set("Authorization", "Bearer "+c.key)
+	}
+	if r.Body != nil {
+		ct := r.ContentType
+		if ct == "" {
+			ct = "application/json"
+		}
+		req.Header.Set("Content-Type", ct)
+	}
+	for k, v := range r.Header {
+		req.Header.Set(k, v)
+	}
+	// A local command may send a large file, so it gets longer than a catalog command's minute.
+	resp, err := (&http.Client{Timeout: 5 * time.Minute}).Do(req)
+	if err != nil {
+		return 0, nil, fmt.Errorf("cannot reach bobr at %s: %w", c.url, err)
+	}
+	defer resp.Body.Close()
+	body, err = io.ReadAll(resp.Body)
+	if err != nil {
+		return 0, nil, fmt.Errorf("cannot read the answer from bobr at %s: %w", c.url, err)
+	}
+	return resp.StatusCode, body, nil
+}
+
+// localUnreachable prints a localSend error and returns ExitError.
+func localUnreachable(env Env, err error) int {
+	fmt.Fprintf(env.Stderr, "error: %v\n", err)
+	return ExitError
+}
+
+// localFail prints an error answer as a catalog command does and returns ExitError: under
+// --json the body on stdout, otherwise "error: <code>: <message>" on stderr.
+func localFail(env Env, jsonOut bool, status int, body []byte) int {
+	return answerError(env, jsonOut, status, body)
+}
+
+// localPrintJSON prints body as indented JSON, {} when it is empty.
+func localPrintJSON(w io.Writer, body []byte) { printJSON(w, body) }
+
+// localWriteJSON prints v as indented JSON.
+func localWriteJSON(w io.Writer, v any) {
+	raw, _ := json.MarshalIndent(v, "", "  ")
+	fmt.Fprintf(w, "%s\n", raw)
+}

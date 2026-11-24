@@ -1,0 +1,87 @@
+// Copyright 2026 The bobr Authors
+// SPDX-License-Identifier: Apache-2.0
+
+package api
+
+import (
+	"net/http"
+	"slices"
+	"strconv"
+	"time"
+
+	"github.com/Ken-Technology/bobr/internal/core"
+)
+
+// listCalls is GET /admin/v1/calls: one page of ledger rows, newest first.
+func (a *API) listCalls(w http.ResponseWriter, r *http.Request) {
+	q := r.URL.Query()
+	f := core.CallFilter{Operation: q.Get("operation"), Group: q.Get("group"), Model: q.Get("model"),
+		Vendor: q.Get("vendor"), Status: q.Get("status"), Tenant: q.Get("tenant"), Cursor: q.Get("cursor")}
+	bad := func(msg string) { writeError(w, FormatAdmin, http.StatusBadRequest, "invalid", msg) }
+	switch f.Status {
+	case "", "ok", "error", "refused":
+	default:
+		bad("status must be ok, error or refused")
+		return
+	}
+	for _, p := range []struct {
+		name string
+		dst  *time.Time
+	}{{"since", &f.Since}, {"until", &f.Until}} {
+		if v := q.Get(p.name); v != "" {
+			t, err := time.Parse(time.RFC3339, v)
+			if err != nil {
+				bad(p.name + " must be an RFC 3339 time, like 2026-01-02T15:04:05Z")
+				return
+			}
+			*p.dst = t
+		}
+	}
+	if v := q.Get("tier"); v != "" {
+		n, err := strconv.Atoi(v)
+		if err != nil || n < 0 {
+			bad("tier must be a whole number, 0 or more")
+			return
+		}
+		f.Tier = &n
+	}
+	if v := q.Get("limit"); v != "" {
+		n, err := strconv.Atoi(v)
+		if err != nil || n < 1 || n > 500 {
+			bad("limit must be a whole number from 1 to 500")
+			return
+		}
+		f.Limit = n
+	}
+	rows, next, err := a.p.Store.ListCalls(r.Context(), principal(r).Project, f)
+	if err != nil {
+		a.writeStoreError(w, FormatAdmin, err)
+		return
+	}
+	if rows == nil {
+		rows = []core.CallRow{}
+	}
+	writeJSON(w, http.StatusOK, struct {
+		Calls      []core.CallRow `json:"calls"`
+		NextCursor string         `json:"next_cursor"`
+	}{rows, next})
+}
+
+// getCall is GET /admin/v1/calls/{id}: every attempt of one call, by its call id.
+func (a *API) getCall(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	rows, _, err := a.p.Store.ListCalls(r.Context(), principal(r).Project, core.CallFilter{CallID: id, Limit: 500})
+	if err != nil {
+		a.writeStoreError(w, FormatAdmin, err)
+		return
+	}
+	if len(rows) == 0 {
+		writeError(w, FormatAdmin, http.StatusNotFound, "not_found", "call "+id+" not found")
+		return
+	}
+	slices.SortStableFunc(rows, func(x, y core.CallRow) int { return x.Attempt - y.Attempt })
+	writeJSON(w, http.StatusOK, struct {
+		CallID   string         `json:"call_id"`
+		Attempts []core.CallRow `json:"attempts"`
+	}{id, rows})
+}

@@ -1,0 +1,188 @@
+// Copyright 2026 The bobr Authors
+// SPDX-License-Identifier: Apache-2.0
+
+package openai
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"io"
+	"net"
+	"net/http"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/Ken-Technology/bobr/internal/core"
+)
+
+// maxAnswer is the most of a vendor's answer the adapter reads.
+const maxAnswer = 32 << 20
+
+// Adapter calls an OpenAI-compatible vendor over plain net/http.
+type Adapter struct{ hc *http.Client }
+
+var _ core.Adapter = (*Adapter)(nil)
+
+// New returns the adapter. hc carries no overall timeout: each call's context holds its deadline.
+func New(hc *http.Client) *Adapter {
+	if hc == nil {
+		hc = http.DefaultClient
+	}
+	return &Adapter{hc: hc}
+}
+
+// Name is "openai".
+func (a *Adapter) Name() string { return "openai" }
+
+// Chat posts to t.BaseURL (trailing "/" trimmed) + "/chat/completions". Every failure is a *core.VendorError.
+// A 200 answer the vendor billed but bobr refuses (no text, or a refusal) comes back as the response, which
+// carries the usage, together with the error.
+func (a *Adapter) Chat(ctx context.Context, t core.Target, req *core.Request) (*core.Response, error) {
+	body, err := EncodeRequest(req, t)
+	if err != nil {
+		return nil, &core.VendorError{Kind: core.ErrBadRequest, Message: "bobr: " + err.Error()}
+	}
+	hr, err := http.NewRequestWithContext(ctx, http.MethodPost, strings.TrimRight(t.BaseURL, "/")+"/chat/completions", bytes.NewReader(body))
+	if err != nil {
+		return nil, &core.VendorError{Kind: core.ErrServer, Message: "bobr: the vendor's base URL is not valid"}
+	}
+	hr.Header.Set("Content-Type", "application/json")
+	hr.Header.Set("Accept", "application/json")
+	if t.APIKey != "" {
+		if t.KeyHeader != "" {
+			hr.Header.Set(t.KeyHeader, t.APIKey)
+		} else {
+			hr.Header.Set("Authorization", "Bearer "+t.APIKey)
+		}
+	}
+	for k, v := range t.Headers {
+		hr.Header.Set(k, v)
+	}
+	resp, err := a.hc.Do(hr)
+	if err != nil {
+		return nil, transportError(ctx, err, false)
+	}
+	defer resp.Body.Close()
+	raw, err := io.ReadAll(io.LimitReader(resp.Body, maxAnswer+1))
+	if err != nil {
+		return nil, transportError(ctx, err, true)
+	}
+	if len(raw) > maxAnswer {
+		return nil, &core.VendorError{Kind: core.ErrBadOutput, HTTPStatus: resp.StatusCode, Message: "the vendor's answer is larger than 32 MiB"}
+	}
+	if resp.StatusCode < 200 || resp.StatusCode > 299 {
+		return nil, classify(resp.StatusCode, resp.Header, raw)
+	}
+	out, err := DecodeResponse(raw)
+	if out == nil {
+		return nil, err // never a nil *core.Response beside a nil error
+	}
+	return out, err
+}
+
+// classify turns a vendor's error answer into a VendorError.
+func classify(status int, h http.Header, body []byte) *core.VendorError {
+	var e struct {
+		Error struct {
+			Message string `json:"message"`
+			Code    any    `json:"code"`
+		} `json:"error"`
+	}
+	_ = json.Unmarshal(body, &e)
+	msg, code := e.Error.Message, ""
+	if c, ok := e.Error.Code.(string); ok {
+		code = c
+	}
+	if msg == "" {
+		msg = http.StatusText(status)
+	}
+	ve := &core.VendorError{HTTPStatus: status, RetryAfter: retryAfter(h), Message: cut(msg, 300)}
+	lower := strings.ToLower(msg)
+	switch {
+	case status == 429 && code == "insufficient_quota", status == 402:
+		ve.Kind = core.ErrBilling
+	case status == 429:
+		ve.Kind = core.ErrRateLimit
+	case status == 401, status == 403:
+		ve.Kind = core.ErrAuth
+	case status == 408, status == 504:
+		ve.Kind = core.ErrTimeout
+	case (code == "content_filter" || code == "content_policy_violation") &&
+		(status == 400 || status == 404 || status == 409 || status == 413 || status == 422):
+		ve.Kind = core.ErrRefused
+	case code == "context_length_exceeded" && status >= 400 && status < 500:
+		ve.Kind = core.ErrContextLength
+	// The vendor does not serve this model, or not any more: another vendor of the route may.
+	// The chat path is the model's path, so any 404 that got this far is one. "does not exist"
+	// counts only when the message names a model: "file x does not exist" is the caller's mistake.
+	case status == 404,
+		status >= 400 && status < 500 && (code == "model_not_found" || strings.Contains(lower, "deprecated") ||
+			strings.Contains(lower, "does not exist") && strings.Contains(lower, "model")):
+		ve.Kind = core.ErrUnavailable
+	case status >= 400 && status < 500:
+		ve.Kind = core.ErrBadRequest
+	default:
+		ve.Kind = core.ErrServer
+	}
+	return ve
+}
+
+// transportError turns a request that got no answer, or lost it half way, into a VendorError. Its message is
+// fixed text: Go's own names the address bobr dialed, which a caller must never see.
+func transportError(ctx context.Context, err error, answered bool) *core.VendorError {
+	var ne net.Error
+	switch {
+	case errors.Is(ctx.Err(), context.DeadlineExceeded), errors.Is(err, context.DeadlineExceeded), errors.As(err, &ne) && ne.Timeout():
+		return &core.VendorError{Kind: core.ErrTimeout, Message: "timed out"}
+	case errors.Is(ctx.Err(), context.Canceled), errors.Is(err, context.Canceled):
+		return &core.VendorError{Kind: core.ErrCanceled, Message: "canceled"}
+	case answered:
+		return &core.VendorError{Kind: core.ErrServer, Message: "the answer ended early"}
+	}
+	return &core.VendorError{Kind: core.ErrServer, Message: "connection failed"}
+}
+
+// retryAfter reads retry-after-ms (milliseconds), else Retry-After (seconds or an HTTP date). It is never
+// below 0 and never above one hour, whatever the vendor sent.
+func retryAfter(h http.Header) time.Duration {
+	if v := h.Get("retry-after-ms"); v != "" {
+		if ms, err := strconv.ParseFloat(v, 64); err == nil {
+			return duration(ms / 1000)
+		}
+	}
+	v := h.Get("Retry-After")
+	if v == "" {
+		return 0
+	}
+	if s, err := strconv.ParseFloat(v, 64); err == nil {
+		return duration(s)
+	}
+	if at, err := http.ParseTime(v); err == nil {
+		return min(maxRetryAfter, max(0, time.Until(at)))
+	}
+	return 0
+}
+
+// maxRetryAfter caps the wait a vendor asks for.
+const maxRetryAfter = time.Hour
+
+// duration turns seconds into a Duration between 0 and one hour. The comparison is false for NaN, which
+// gives 0 too. The cap comes before the conversion, which overflows for a large enough number.
+func duration(seconds float64) time.Duration {
+	if !(seconds > 0) {
+		return 0
+	}
+	seconds = min(seconds, maxRetryAfter.Seconds())
+	return time.Duration(seconds * float64(time.Second))
+}
+
+// cut returns s cut to its first n runes.
+func cut(s string, n int) string {
+	if r := []rune(s); len(r) > n {
+		return string(r[:n])
+	}
+	return s
+}

@@ -21,6 +21,12 @@ Run the bobr server. Settings come from the environment:
   BOBR_LISTEN           address to serve on (default :8080)
   BOBR_BOOTSTRAP_TOKEN  needed to create projects, when set
   BOBR_LOG_LEVEL        debug, info, warn or error (default info)
+  BOBR_SHUTDOWN_TIMEOUT how long a stop waits for the calls in flight, as a
+                        duration like 120s or 5m (default 120s)
+  BOBR_OUTBOUND_PRIVATE allow or deny: whether vendor and webhook URLs may reach
+                        loopback and private addresses (default allow)
+  BOBR_BODY_BUDGET      the request bodies the process holds at once, in bytes
+                        or with a MiB or GiB suffix (default 512MiB, at least 32MiB)
 `
 
 // runServe is `bobr serve`. It logs JSON lines to stderr.

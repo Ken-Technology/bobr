@@ -40,7 +40,7 @@ type ContentPart struct {
 	ToolCallID string          `json:"tool_call_id,omitempty"`
 	Signature  string          `json:"signature,omitempty"` // vendor thinking signature, passed back unchanged
 	Cache      *CacheHint      `json:"cache,omitempty"`     // a prompt-cache breakpoint after this part
-	Raw        json.RawMessage `json:"raw,omitempty"`       // a part type bobr does not model, same-format pass-through only
+	Raw        json.RawMessage `json:"raw,omitempty"`       // the part as it came in, for a part type or keys bobr does not model; same-format pass-through only
 }
 
 // ToolCall is one tool call a model made.
@@ -93,32 +93,37 @@ type ResponseFormat struct {
 
 // Request is the canonical chat request.
 type Request struct {
-	System         []ContentPart              `json:"system,omitempty"`
-	Messages       []Message                  `json:"messages"`
-	Tools          []Tool                     `json:"tools,omitempty"`
-	ToolChoice     *ToolChoice                `json:"tool_choice,omitempty"`
-	ResponseFormat *ResponseFormat            `json:"response_format,omitempty"`
-	MaxTokens      int                        `json:"max_tokens,omitempty"`
-	Temperature    *float64                   `json:"temperature,omitempty"`
-	TopP           *float64                   `json:"top_p,omitempty"`
-	Stop           []string                   `json:"stop,omitempty"`
-	Thinking       ThinkingLevel              `json:"thinking,omitempty"`
-	Stream         bool                       `json:"stream,omitempty"`
-	PromptCacheKey string                     `json:"prompt_cache_key,omitempty"`
-	SessionID      string                     `json:"session_id,omitempty"`
-	Format         string                     `json:"format,omitempty"` // inbound format: "openai" | "anthropic" | "native"
-	Extra          map[string]json.RawMessage `json:"extra,omitempty"`  // inbound fields bobr does not model; an adapter of the same format passes them through
+	System         []ContentPart   `json:"system,omitempty"`
+	Messages       []Message       `json:"messages"`
+	Tools          []Tool          `json:"tools,omitempty"`
+	ToolChoice     *ToolChoice     `json:"tool_choice,omitempty"`
+	ResponseFormat *ResponseFormat `json:"response_format,omitempty"`
+	MaxTokens      int             `json:"max_tokens,omitempty"`
+	Temperature    *float64        `json:"temperature,omitempty"`
+	TopP           *float64        `json:"top_p,omitempty"`
+	Stop           []string        `json:"stop,omitempty"`
+	Thinking       ThinkingLevel   `json:"thinking,omitempty"`
+	Stream         bool            `json:"stream,omitempty"`
+	PromptCacheKey string          `json:"prompt_cache_key,omitempty"`
+	SessionID      string          `json:"session_id,omitempty"`
+	Format         string          `json:"format,omitempty"` // inbound format: "openai" | "anthropic" | "native"
+	// Extra holds inbound fields bobr does not model. Only an adapter whose
+	// format equals Format passes them through; every other adapter drops
+	// them, and a part's Raw the same way.
+	Extra map[string]json.RawMessage `json:"extra,omitempty"`
 }
 
 // Usage is what one attempt consumed.
 type Usage struct {
-	InputTokens      int64    `json:"input_tokens"` // not counting cache reads and writes
-	CacheReadTokens  int64    `json:"cache_read_tokens"`
-	CacheWriteTokens int64    `json:"cache_write_tokens"`
-	ReasoningTokens  int64    `json:"reasoning_tokens"` // not counted again in OutputTokens
-	OutputTokens     int64    `json:"output_tokens"`
-	Units            float64  `json:"units,omitempty"`
-	VendorCostUSD    *float64 `json:"vendor_cost_usd,omitempty"` // when the vendor reports a cost
+	InputTokens          int64           `json:"input_tokens"` // not counting cache reads and writes
+	CacheReadTokens      int64           `json:"cache_read_tokens"`
+	CacheWriteTokens     int64           `json:"cache_write_tokens"`      // short or default lifetime (Anthropic 5m, OpenAI default)
+	CacheWriteLongTokens int64           `json:"cache_write_long_tokens"` // long lifetime (Anthropic 1h, OpenAI 12h); not counted in CacheWriteTokens
+	ReasoningTokens      int64           `json:"reasoning_tokens"`        // not counted again in OutputTokens
+	OutputTokens         int64           `json:"output_tokens"`
+	Units                float64         `json:"units,omitempty"`
+	VendorCostUSD        *float64        `json:"vendor_cost_usd,omitempty"` // when the vendor reports a cost
+	Raw                  json.RawMessage `json:"raw,omitempty"`             // the vendor's own usage object, as sent
 }
 
 // Response is the canonical chat response.
@@ -129,6 +134,13 @@ type Response struct {
 	ToolCalls    []ToolCall    `json:"tool_calls,omitempty"`
 	FinishReason string        `json:"finish_reason"` // "stop" | "length" | "tool_calls" | "content_filter"
 	Usage        Usage         `json:"usage"`
+	// Format is the vendor format the answer came in: "openai" | "anthropic",
+	// set by the adapter that decoded it.
+	Format string `json:"format,omitempty"`
+	// Extra holds answer fields bobr does not model, as the vendor sent them
+	// (OpenAI: refusal, system_fingerprint, service_tier). Only an encoder of
+	// the vendor's own format, the one Format names, writes them back to the caller.
+	Extra map[string]json.RawMessage `json:"extra,omitempty"`
 }
 
 // Chunk is one piece of a streamed response.

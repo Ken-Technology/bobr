@@ -8,7 +8,9 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"net/http"
+	"strconv"
 
 	"github.com/Ken-Technology/bobr/internal/core"
 )
@@ -27,8 +29,9 @@ type adminError struct {
 }
 
 type errorDetail struct {
-	Code    string `json:"code"`
-	Message string `json:"message"`
+	Code    string         `json:"code"`
+	Message string         `json:"message"`
+	Kind    core.ErrorKind `json:"kind,omitempty"` // with code vendor_error: the last attempt's error kind
 }
 
 type openAIError struct {
@@ -74,6 +77,98 @@ func writeError(w http.ResponseWriter, f ErrorFormat, status int, code, message 
 	}
 }
 
+// errHops is the error of a call that has passed through too many bobr gateways.
+var errHops = errors.New("the call passed through more than 2 bobr gateways; a vendor's base URL points back at bobr")
+
+// callErrorStatus maps a CallResult's error to an HTTP status and an error code.
+// Every call route takes its status from it, whatever its error format; the
+// code is the one the OpenAI-compatible and Anthropic-compatible routes answer.
+func callErrorStatus(err error) (status int, code string) {
+	var ve *core.VendorError
+	switch {
+	case errors.Is(err, errHops):
+		return http.StatusLoopDetected, "loop"
+	case errors.Is(err, core.ErrInvalid):
+		return http.StatusBadRequest, "invalid"
+	case errors.Is(err, core.ErrNotFound):
+		return http.StatusNotFound, "not_found"
+	case !errors.As(err, &ve):
+		return http.StatusInternalServerError, "internal"
+	}
+	switch ve.Kind {
+	case core.ErrRateLimit:
+		return http.StatusTooManyRequests, string(ve.Kind)
+	case core.ErrTimeout:
+		return http.StatusGatewayTimeout, string(ve.Kind)
+	case core.ErrCanceled:
+		return 499, string(ve.Kind)
+	case core.ErrBadRequest, core.ErrRefused, core.ErrContextLength:
+		return http.StatusBadRequest, string(ve.Kind)
+	case core.ErrCircuitOpen, core.ErrLimited:
+		return http.StatusServiceUnavailable, string(ve.Kind)
+	case core.ErrServer, core.ErrAuth, core.ErrBilling, core.ErrEmptyOutput, core.ErrBadOutput, core.ErrUnavailable:
+		return http.StatusBadGateway, string(ve.Kind)
+	}
+	return http.StatusInternalServerError, "internal"
+}
+
+// writeCallError answers a failed call in format f. Every call route answers
+// the error of a call that ran through it, after setCallHeaders, and writes no
+// error answer of its own. It sets x-should-retry on every answer ("true" only
+// for limited and circuit_open) and Retry-After (whole seconds, at least 1)
+// for rate_limit, limited and circuit_open.
+//
+// The status is callErrorStatus's in every format, except that on the
+// Anthropic route unavailable answers 404, which its SDK never retries. The
+// OpenAI and Anthropic formats carry callErrorStatus's code; FormatAdmin (the
+// native and rerank routes) answers a vendor error with code vendor_error and
+// the kind in "kind".
+//
+// The caller's message never holds an address or a key: an auth or billing
+// failure gets fixed text, and the vendor's own words stay on the ledger row.
+func (a *API) writeCallError(w http.ResponseWriter, f ErrorFormat, res *CallResult) {
+	status, code := callErrorStatus(res.Err)
+	msg := res.Err.Error()
+	retry := "false"
+	var ve *core.VendorError
+	switch {
+	case status == http.StatusInternalServerError:
+		a.p.Log.Error("call failed", "call_id", res.CallID, "err", res.Err)
+		msg = "internal error; the server log has the details"
+	case errors.As(res.Err, &ve):
+		detail := ve.Message
+		switch ve.Kind {
+		case core.ErrAuth:
+			detail = "the vendor did not accept the key bobr holds for it"
+		case core.ErrBilling:
+			detail = "the vendor account is out of credit or over its quota"
+		case core.ErrRateLimit, core.ErrLimited, core.ErrCircuitOpen:
+			secs := max(1, int64(math.Ceil(ve.RetryAfter.Seconds())))
+			w.Header().Set("Retry-After", strconv.FormatInt(secs, 10))
+			if ve.Kind != core.ErrRateLimit {
+				retry = "true"
+			}
+		}
+		msg = string(ve.Kind)
+		if res.Vendor != "" {
+			msg = "vendor " + res.Vendor + ": " + msg
+		}
+		if detail != "" {
+			msg += ": " + detail
+		}
+		if f == FormatAnthropic && ve.Kind == core.ErrUnavailable {
+			status = http.StatusNotFound
+		}
+		if f == FormatAdmin {
+			w.Header().Set(core.HeaderShouldRetry, retry)
+			writeJSON(w, status, adminError{Error: errorDetail{Code: "vendor_error", Message: msg, Kind: ve.Kind}})
+			return
+		}
+	}
+	w.Header().Set(core.HeaderShouldRetry, retry)
+	writeError(w, f, status, code, msg)
+}
+
 // anthropicType is the Anthropic error type for an HTTP status.
 func anthropicType(status int) string {
 	switch status {
@@ -97,15 +192,15 @@ func anthropicType(status int) string {
 }
 
 // writeStoreError maps a store error: ErrNotFound 404 not_found, ErrInvalid 400 invalid,
-// ErrExists and ErrVersionConflict 409 conflict (message: err.Error()), anything else 500 internal
-// with a generic message, after logging the error.
+// ErrExists, ErrVersionConflict and ErrConflict 409 conflict (message: err.Error()), anything else
+// 500 internal with a generic message, after logging the error.
 func (a *API) writeStoreError(w http.ResponseWriter, f ErrorFormat, err error) {
 	switch {
 	case errors.Is(err, core.ErrNotFound):
 		writeError(w, f, http.StatusNotFound, "not_found", err.Error())
 	case errors.Is(err, core.ErrInvalid):
 		writeError(w, f, http.StatusBadRequest, "invalid", err.Error())
-	case errors.Is(err, core.ErrExists), errors.Is(err, core.ErrVersionConflict):
+	case errors.Is(err, core.ErrExists), errors.Is(err, core.ErrVersionConflict), errors.Is(err, core.ErrConflict):
 		writeError(w, f, http.StatusConflict, "conflict", err.Error())
 	default:
 		a.p.Log.Error("request failed", "err", err)

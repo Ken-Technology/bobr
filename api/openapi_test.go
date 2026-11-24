@@ -55,7 +55,7 @@ var routes = []struct{ method, path, role string }{
 	{"POST", "/v1/calls", "call"},
 	{"POST", "/v1/ledger/calls", "call"},
 	{"POST", "/admin/v1/ledger/import", "admin"},
-	{"POST", "/mcp", "tool"},
+	{"POST", "/mcp", "call"},
 }
 
 // coreSchemas maps each component schema named after a core struct to that struct.

@@ -8,6 +8,7 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 )
 
 // key32 is the base64 of 32 bytes of 0x01.
@@ -60,11 +61,17 @@ func TestLoadAll(t *testing.T) {
 		"BOBR_OIDC_CLIENT_ID":       "client",
 		"BOBR_OIDC_CLIENT_SECRET":   "secret",
 		"BOBR_OIDC_ALLOWED_DOMAINS": " Example.com, ,example.org ",
+		"BOBR_SHUTDOWN_TIMEOUT":     "300s",
+		"BOBR_OUTBOUND_PRIVATE":     "deny",
+		"BOBR_BODY_BUDGET":          "2GiB",
 	}))
 	if err != nil {
 		t.Fatal(err)
 	}
 	want := Config{
+		ShutdownTimeout:  5 * time.Minute,
+		OutboundPrivate:  "deny",
+		BodyBudget:       2 << 30,
 		DatabaseURL:      "postgres://u:p@db:5432/bobr",
 		Listen:           "127.0.0.1:9090",
 		MasterKey:        bytes.Repeat([]byte{1}, 32),
@@ -78,6 +85,44 @@ func TestLoadAll(t *testing.T) {
 	}
 	if !reflect.DeepEqual(c, want) {
 		t.Errorf("got %+v, want %+v", c, want)
+	}
+}
+
+// The two settings of stopping and of outbound calls have defaults, and a value that is not one is named.
+func TestLoadShutdownAndOutbound(t *testing.T) {
+	base := map[string]string{"BOBR_DATABASE_URL": "postgres://localhost/bobr", "BOBR_MASTER_KEY": key32}
+	c, err := Load(env(base))
+	if err != nil || c.ShutdownTimeout != 120*time.Second || c.OutboundPrivate != "allow" {
+		t.Fatalf("defaults: %+v %v", c, err)
+	}
+	for name, bad := range map[string]string{"BOBR_SHUTDOWN_TIMEOUT": "120", "BOBR_OUTBOUND_PRIVATE": "no"} {
+		m := map[string]string{name: bad}
+		for k, v := range base {
+			m[k] = v
+		}
+		if _, err := Load(env(m)); err == nil || !strings.Contains(err.Error(), name) {
+			t.Errorf("%s=%s: error %v", name, bad, err)
+		}
+	}
+	if _, err := Load(env(map[string]string{"BOBR_DATABASE_URL": "x", "BOBR_MASTER_KEY": key32, "BOBR_SHUTDOWN_TIMEOUT": "0s"})); err == nil {
+		t.Error("a shutdown timeout of 0 was accepted")
+	}
+}
+
+// The body budget is bytes, MiB or GiB, 512 MiB by default and never below 32 MiB.
+func TestLoadBodyBudget(t *testing.T) {
+	load := func(v string) (Config, error) {
+		return Load(env(map[string]string{"BOBR_DATABASE_URL": "x", "BOBR_MASTER_KEY": key32, "BOBR_BODY_BUDGET": v}))
+	}
+	for v, want := range map[string]int64{"": 512 << 20, "512MiB": 512 << 20, "1GiB": 1 << 30, "33554432": 32 << 20, " 64MiB ": 64 << 20} {
+		if c, err := load(v); err != nil || c.BodyBudget != want {
+			t.Errorf("%q: %d %v, want %d", v, c.BodyBudget, err, want)
+		}
+	}
+	for _, v := range []string{"16MiB", "33554431", "512mb", "1.5GiB", "-1GiB", "MiB", "9999999999999GiB"} {
+		if _, err := load(v); err == nil || !strings.Contains(err.Error(), "BOBR_BODY_BUDGET") {
+			t.Errorf("%q: error %v", v, err)
+		}
 	}
 }
 

@@ -1,0 +1,149 @@
+// Copyright 2026 The bobr Authors
+// SPDX-License-Identifier: Apache-2.0
+
+package store_test
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"strings"
+	"testing"
+
+	"github.com/Ken-Technology/bobr/internal/core"
+	"github.com/Ken-Technology/bobr/internal/testdb"
+)
+
+// A vendor order (settings.vendors) is checked when the object is written: every name must be in the route
+// of the model the settings resolve to, at every level that can set one.
+func TestVendorOrderIsCheckedAtWrite(t *testing.T) {
+	ctx := context.Background()
+	st := testdb.Store(t)
+	newProject(t, st, "demo")
+	obj := func(kind core.Kind, name, spec string) core.PutObject {
+		return core.PutObject{Project: "demo", Kind: kind, Name: name, Spec: json.RawMessage(spec), Reason: "test", Actor: "admin", ActorKind: "key"}
+	}
+	must := func(in core.PutObject) {
+		t.Helper()
+		if _, _, err := st.Put(ctx, in); err != nil {
+			t.Fatalf("put %s %s: %v", in.Kind, in.Name, err)
+		}
+	}
+	const route = `"route":[{"vendors":[{"vendor":"fake-a","vendor_model":"a-1"}]},{"vendors":[{"vendor":"fake-b","vendor_model":"b-1"}]}]`
+	must(obj(core.KindVendor, "fake-a", `{"adapter":"openai","base_url":"http://127.0.0.1:9/v1"}`))
+	must(obj(core.KindVendor, "fake-b", `{"adapter":"openai","base_url":"http://127.0.0.1:9/v1"}`))
+	must(obj(core.KindVendor, "fake-c", `{"adapter":"openai","base_url":"http://127.0.0.1:9/v1"}`))
+	must(obj(core.KindModel, "small-1", `{"types":["chat"],`+route+`}`))
+	must(obj(core.KindModel, "small-2", `{"types":["chat"],"route":[{"vendors":[{"vendor":"fake-c","vendor_model":"c-1"}]}]}`))
+	must(obj(core.KindGroup, "support", `{"settings":{"model":"small-1"}}`))
+
+	const stray = "vendors names fake-c, which is not in the route of model small-1"
+	for _, c := range []struct { // in order: the overrides name an operation written above them
+		name string
+		in   core.PutObject
+		want string // "" means the write is accepted
+	}{
+		{"own model", obj(core.KindOperation, "a.own", `{"group":"support","type":"chat","settings":{"model":"small-1","vendors":["fake-b","fake-a"]}}`), ""},
+		{"own model, stray", obj(core.KindOperation, "a.stray", `{"group":"support","type":"chat","settings":{"model":"small-1","vendors":["fake-c"]}}`), stray},
+		{"group's model", obj(core.KindOperation, "a.group", `{"group":"support","type":"chat","settings":{"vendors":["fake-b"]}}`), ""},
+		{"group's model, stray", obj(core.KindOperation, "a.gstray", `{"group":"support","type":"chat","settings":{"vendors":["fake-a","fake-c"]}}`), stray},
+		{"own model beats group's", obj(core.KindOperation, "a.other", `{"group":"support","type":"chat","settings":{"model":"small-2","vendors":["fake-c"]}}`), ""},
+		{"variant, stray", obj(core.KindOperation, "a.variant", `{"group":"support","type":"chat","variants":[
+			{"name":"a","weight":50},{"name":"b","weight":50,"settings":{"vendors":["fake-c"]}}]}`), stray},
+		{"variant with its own model", obj(core.KindOperation, "a.vmodel", `{"group":"support","type":"chat","variants":[
+			{"name":"a","weight":50},{"name":"b","weight":50,"settings":{"model":"small-2","vendors":["fake-c"]}}]}`), ""},
+		{"group, stray", obj(core.KindGroup, "sales", `{"settings":{"model":"small-1","vendors":["fake-c"]}}`), stray},
+		{"project defaults, stray", obj(core.KindSettings, "project", `{"defaults":{"model":"small-1","vendors":["fake-c"]}}`), stray},
+		{"no model anywhere", obj(core.KindOperation, "b.loose", `{"group":"loose","type":"chat","settings":{"vendors":["fake-c"]}}`), ""},
+		{"a model not registered yet", obj(core.KindOperation, "b.later", `{"group":"loose","type":"chat","settings":{"model":"small-9","vendors":["fake-c"]}}`), ""},
+		{"override on an operation", obj(core.KindOverride, "o1", `{"operation":"a.own","tenant":"t1","settings":{"vendors":["fake-a"]}}`), ""},
+		{"override, stray", obj(core.KindOverride, "o2", `{"operation":"a.own","tenant":"t1","settings":{"vendors":["fake-c"]}}`), stray},
+		{"override on a group, stray", obj(core.KindOverride, "o3", `{"group":"support","tenant":"t1","settings":{"vendors":["fake-c"]}}`), stray},
+	} {
+		_, _, err := st.Put(ctx, c.in)
+		switch {
+		case c.want == "" && err != nil:
+			t.Errorf("%s: refused: %v", c.name, err)
+		case c.want != "" && (!errors.Is(err, core.ErrInvalid) || !strings.Contains(err.Error(), c.want)):
+			t.Errorf("%s: got %v, want ErrInvalid with %q", c.name, err, c.want)
+		}
+	}
+	if _, err := st.GetObject(ctx, "demo", core.KindOperation, "a.stray"); !errors.Is(err, core.ErrNotFound) {
+		t.Fatalf("a refused operation was stored: %v", err)
+	}
+
+	// A batch is checked against what it will leave: a model and the operation that orders its vendors may come together.
+	_, _, err := st.PutMany(ctx, []core.PutObject{
+		obj(core.KindOperation, "c.new", `{"group":"support","type":"chat","settings":{"model":"small-3","vendors":["fake-c","fake-a"]}}`),
+		obj(core.KindModel, "small-3", `{"types":["chat"],"route":[{"vendors":[{"vendor":"fake-a","vendor_model":"a-3"},{"vendor":"fake-c","vendor_model":"c-3"}]}]}`),
+	})
+	if err != nil {
+		t.Fatalf("a model and its operation in one batch: %v", err)
+	}
+	_, _, err = st.PutMany(ctx, []core.PutObject{
+		obj(core.KindGroup, "support", `{"settings":{"model":"small-2"}}`),
+		obj(core.KindOperation, "c.moved", `{"group":"support","type":"chat","settings":{"vendors":["fake-a"]}}`),
+	})
+	if !errors.Is(err, core.ErrInvalid) || !strings.Contains(err.Error(), "vendors names fake-a, which is not in the route of model small-2") {
+		t.Fatalf("a batch that moves the group to another model: %v", err)
+	}
+}
+
+// bobr itself may write: the actor kind "system" is accepted beside key and user.
+func TestSystemActorKind(t *testing.T) {
+	ctx := context.Background()
+	st := testdb.Store(t)
+	newProject(t, st, "demo")
+	in := core.PutObject{Project: "demo", Kind: core.KindGroup, Name: "support", Spec: json.RawMessage(`{}`),
+		Reason: "scheduled price update", Actor: "bobr", ActorKind: "system"}
+	_, ch, err := st.Put(ctx, in)
+	if err != nil || ch.ActorKind != "system" {
+		t.Fatalf("system write: %+v %v", ch, err)
+	}
+	in.Name, in.ActorKind = "sales", "robot"
+	if _, _, err := st.Put(ctx, in); !errors.Is(err, core.ErrInvalid) || !strings.Contains(err.Error(), "key, user or system") {
+		t.Fatalf("unknown actor kind: %v", err)
+	}
+}
+
+// The snapshot carries what a call needs beside the registry: the sealed secrets and the live keys by hash.
+func TestSnapshotHoldsSecretsAndLiveKeys(t *testing.T) {
+	ctx := context.Background()
+	st := testdb.Store(t)
+	newProject(t, st, "demo")
+	newProject(t, st, "other")
+	if _, err := st.PutSecret(ctx, "demo", "fake-a", []byte("sealed-bytes"), audit); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.PutSecret(ctx, "other", "fake-z", []byte("not-demo's"), audit); err != nil {
+		t.Fatal(err)
+	}
+	k := core.APIKey{ID: core.NewID(), Project: "demo", Name: "ci", Role: core.RoleCall, Prefix: "bobr_ciprefx"}
+	if _, err := st.CreateKey(ctx, k, "ci-hash", audit); err != nil {
+		t.Fatal(err)
+	}
+	gone := core.APIKey{ID: core.NewID(), Project: "demo", Name: "old", Role: core.RoleCall, Prefix: "bobr_oldprfx"}
+	if _, err := st.CreateKey(ctx, gone, "old-hash", audit); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := st.RevokeKey(ctx, "demo", gone.ID, audit); err != nil {
+		t.Fatal(err)
+	}
+
+	snap, err := st.LoadSnapshot(ctx, "demo")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(snap.Secrets) != 1 || string(snap.Secrets["fake-a"]) != "sealed-bytes" {
+		t.Fatalf("secrets = %q", snap.Secrets)
+	}
+	if got := snap.Keys["ci-hash"]; len(snap.Keys) != 2 || got.ID != k.ID || got.Role != core.RoleCall || got.Project != "demo" || got.RevokedAt != nil {
+		t.Fatalf("keys = %+v", snap.Keys)
+	}
+	if _, ok := snap.Keys["hash-demo"]; !ok {
+		t.Fatalf("the project's admin key is missing: %+v", snap.Keys)
+	}
+	if _, ok := snap.Keys["old-hash"]; ok {
+		t.Fatal("a revoked key is in the snapshot")
+	}
+}

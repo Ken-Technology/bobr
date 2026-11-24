@@ -1,0 +1,501 @@
+// Copyright 2026 The bobr Authors
+// SPDX-License-Identifier: Apache-2.0
+
+// Package openai speaks OpenAI's chat completions format: the codec that
+// converts it to and from bobr's canonical request and response, and the
+// adapter that calls an OpenAI-compatible vendor with it.
+package openai
+
+import (
+	"bytes"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"slices"
+	"strings"
+
+	"github.com/Ken-Technology/bobr/internal/core"
+)
+
+var (
+	errTools    = errors.New("tools arrive in a later release")
+	errJSON     = errors.New("JSON output arrives in a later release")
+	errLogprobs = errors.New("logprobs arrive in a later release")
+	errAudio    = errors.New("audio output arrives in a later release")
+)
+
+// DecodeRequest reads an OpenAI chat completions body into the canonical request and returns the model it names.
+// Its error text is safe to return to the caller as a 400 message.
+func DecodeRequest(body []byte) (req *core.Request, model string, err error) {
+	var top map[string]json.RawMessage
+	if json.Unmarshal(body, &top) != nil || top == nil {
+		return nil, "", errors.New("the body must be a JSON object")
+	}
+	req = &core.Request{Format: "openai"}
+	for _, k := range []string{"tools", "tool_choice", "functions", "function_call"} {
+		if present(top[k]) {
+			return nil, "", errTools
+		}
+	}
+	if err := field(top, "model", &model); err != nil {
+		return nil, "", err
+	}
+	if err := decodeMessages(top["messages"], req); err != nil {
+		return nil, "", err
+	}
+	for _, k := range []string{"max_tokens", "max_completion_tokens"} { // the second wins
+		if err := field(top, k, &req.MaxTokens); err != nil {
+			return nil, "", err
+		}
+	}
+	if err := field(top, "temperature", &req.Temperature); err != nil {
+		return nil, "", err
+	}
+	if err := field(top, "top_p", &req.TopP); err != nil {
+		return nil, "", err
+	}
+	if err := field(top, "stream", &req.Stream); err != nil {
+		return nil, "", err
+	}
+	if err := field(top, "prompt_cache_key", &req.PromptCacheKey); err != nil {
+		return nil, "", err
+	}
+	if s := top["stop"]; present(s) {
+		var one string
+		if json.Unmarshal(s, &one) == nil {
+			req.Stop = []string{one}
+		} else if json.Unmarshal(s, &req.Stop) != nil {
+			return nil, "", errors.New("stop must be a string or an array of strings")
+		}
+	}
+	var effort string
+	if err := field(top, "reasoning_effort", &effort); err != nil {
+		return nil, "", err
+	}
+	switch effort {
+	case "", "none", "minimal", "low", "medium", "high":
+		req.Thinking = core.ThinkingLevel(effort)
+	case "xhigh":
+		req.Thinking = core.ThinkingMax
+	default:
+		return nil, "", errors.New("reasoning_effort must be none, minimal, low, medium, high or xhigh")
+	}
+	n := 1
+	if err := field(top, "n", &n); err != nil {
+		return nil, "", err
+	}
+	if n != 1 {
+		return nil, "", errors.New("n above 1 is not supported")
+	}
+	// An answer field bobr would drop is refused, never computed, billed and lost.
+	var logprobs bool
+	if err := field(top, "logprobs", &logprobs); err != nil {
+		return nil, "", err
+	}
+	if logprobs || present(top["top_logprobs"]) {
+		return nil, "", errLogprobs
+	}
+	var modalities []string
+	if err := field(top, "modalities", &modalities); err != nil {
+		return nil, "", err
+	}
+	if present(top["audio"]) || slices.Contains(modalities, "audio") {
+		return nil, "", errAudio
+	}
+	if rf := top["response_format"]; present(rf) {
+		var f struct {
+			Type string `json:"type"`
+		}
+		if json.Unmarshal(rf, &f) != nil || f.Type != "text" {
+			return nil, "", errJSON
+		}
+	}
+	for k, v := range top {
+		if !decoded[k] {
+			if req.Extra == nil {
+				req.Extra = map[string]json.RawMessage{}
+			}
+			req.Extra[k] = v
+		}
+	}
+	return req, model, nil
+}
+
+// decoded is every top-level key DecodeRequest reads; any other goes to Extra. modalities is read and
+// passed on. service_tier is read and dropped: only the route sets the tier a call is billed at.
+var decoded = map[string]bool{
+	"model": true, "messages": true, "max_tokens": true, "max_completion_tokens": true, "temperature": true,
+	"top_p": true, "stop": true, "stream": true, "reasoning_effort": true, "prompt_cache_key": true, "n": true,
+	"response_format": true, "tools": true, "tool_choice": true, "functions": true, "function_call": true,
+	"logprobs": true, "top_logprobs": true, "audio": true, "service_tier": true,
+}
+
+// present reports whether a key is there and not null.
+func present(v json.RawMessage) bool {
+	return len(v) > 0 && !bytes.Equal(bytes.TrimSpace(v), []byte("null"))
+}
+
+// field decodes top[key] into dst when it is present; its error names the key.
+func field(top map[string]json.RawMessage, key string, dst any) error {
+	if !present(top[key]) {
+		return nil
+	}
+	if err := json.Unmarshal(top[key], dst); err != nil {
+		return fmt.Errorf("%s has the wrong type", key)
+	}
+	return nil
+}
+
+func decodeMessages(raw json.RawMessage, req *core.Request) error {
+	var msgs []map[string]json.RawMessage
+	if !present(raw) {
+		return errors.New("messages is required")
+	}
+	if json.Unmarshal(raw, &msgs) != nil {
+		return errors.New("messages must be an array of objects")
+	}
+	if len(msgs) == 0 {
+		return errors.New("messages must not be empty")
+	}
+	leading := true
+	for i, m := range msgs {
+		var role string
+		if json.Unmarshal(m["role"], &role) != nil {
+			return fmt.Errorf("message %d needs a role", i)
+		}
+		if tc := m["tool_calls"]; present(tc) && !bytes.Equal(bytes.TrimSpace(tc), []byte("[]")) {
+			return errTools
+		}
+		parts, err := decodeContent(m["content"])
+		if err != nil {
+			return fmt.Errorf("message %d: %w", i, err)
+		}
+		switch role {
+		case "system", "developer":
+			if leading {
+				req.System = append(req.System, parts...)
+				continue
+			}
+			req.Messages = append(req.Messages, core.Message{Role: core.RoleSystem, Content: parts})
+		case "user", "assistant":
+			leading = false
+			req.Messages = append(req.Messages, core.Message{Role: core.Role(role), Content: parts})
+		case "tool", "function":
+			return errTools
+		default:
+			return fmt.Errorf("message %d has a role that is not system, developer, user or assistant", i)
+		}
+	}
+	return nil
+}
+
+func decodeContent(raw json.RawMessage) ([]core.ContentPart, error) {
+	if !present(raw) {
+		return nil, nil
+	}
+	var s string
+	if json.Unmarshal(raw, &s) == nil {
+		return []core.ContentPart{{Type: core.PartText, Text: s}}, nil
+	}
+	var items []json.RawMessage
+	if json.Unmarshal(raw, &items) != nil {
+		return nil, errors.New("content must be a string, an array of parts or null")
+	}
+	parts := make([]core.ContentPart, 0, len(items))
+	for _, item := range items {
+		var p struct {
+			Type     string  `json:"type"`
+			Text     *string `json:"text"`
+			ImageURL struct {
+				URL string `json:"url"`
+			} `json:"image_url"`
+		}
+		var keys map[string]json.RawMessage
+		if json.Unmarshal(item, &p) != nil || p.Type == "" || json.Unmarshal(item, &keys) != nil {
+			return nil, errors.New("each content part must be an object with a type")
+		}
+		switch p.Type {
+		case "text":
+			if p.Text == nil {
+				return nil, errors.New("a text part needs text")
+			}
+			part := core.ContentPart{Type: core.PartText, Text: *p.Text}
+			if len(keys) > 2 { // a key besides type and text, such as cache_control, goes to the vendor as it came
+				part.Raw = item
+			}
+			parts = append(parts, part)
+		case "image_url":
+			parts = append(parts, core.ContentPart{Type: core.PartImage, ImageURL: p.ImageURL.URL, Raw: item})
+		default:
+			parts = append(parts, core.ContentPart{Type: core.PartType(p.Type), Raw: item})
+		}
+	}
+	return parts, nil
+}
+
+// EncodeRequest writes req as an OpenAI chat completions body for t (t.VendorModel, t.ServiceTier, t.MaxTokensField).
+// It never asks for a stream. Extra and a part's Raw are written only when req.Format is "openai": what another
+// inbound format left there is not OpenAI's.
+func EncodeRequest(req *core.Request, t core.Target) ([]byte, error) {
+	same := req.Format == "openai"
+	if len(req.Tools) > 0 || req.ToolChoice != nil {
+		return nil, errTools
+	}
+	if rf := req.ResponseFormat; rf != nil && rf.Type != "" && rf.Type != "text" {
+		return nil, errJSON
+	}
+	type message struct {
+		Role    string `json:"role"`
+		Content any    `json:"content"`
+	}
+	var msgs []message
+	if len(req.System) > 0 {
+		c, err := encodeContent(req.System, same)
+		if err != nil {
+			return nil, err
+		}
+		msgs = append(msgs, message{Role: "system", Content: c})
+	}
+	for _, m := range req.Messages {
+		if len(m.ToolCalls) > 0 || m.ToolCallID != "" || m.Role == core.RoleTool {
+			return nil, errTools
+		}
+		c, err := encodeContent(m.Content, same)
+		if err != nil {
+			return nil, err
+		}
+		msgs = append(msgs, message{Role: string(m.Role), Content: c})
+	}
+
+	// A map marshals with its keys sorted, so the body is the same for the same request.
+	out := map[string]any{"model": t.VendorModel, "messages": msgs}
+	if req.MaxTokens > 0 {
+		key := t.MaxTokensField
+		if key == "" {
+			key = "max_tokens"
+		}
+		out[key] = req.MaxTokens
+	}
+	if req.Temperature != nil {
+		out["temperature"] = *req.Temperature
+	}
+	if req.TopP != nil {
+		out["top_p"] = *req.TopP
+	}
+	if len(req.Stop) > 0 {
+		out["stop"] = req.Stop
+	}
+	if req.Thinking != core.ThinkingUnset {
+		effort := string(req.Thinking)
+		if req.Thinking == core.ThinkingMax {
+			effort = "xhigh"
+		}
+		out["reasoning_effort"] = effort
+	}
+	if req.PromptCacheKey != "" {
+		out["prompt_cache_key"] = req.PromptCacheKey
+	}
+	if t.ServiceTier != "" {
+		out["service_tier"] = t.ServiceTier
+	}
+	if same {
+		for k, v := range req.Extra {
+			if _, written := out[k]; !written && k != "stream" && k != "service_tier" {
+				out[k] = v
+			}
+		}
+	}
+	return json.Marshal(out)
+}
+
+// encodeContent is a message's content: a string for one plain text part, null for none, else an array.
+// A part's Raw is written only when raw is true.
+func encodeContent(parts []core.ContentPart, raw bool) (any, error) {
+	parts = slices.DeleteFunc(slices.Clone(parts), func(p core.ContentPart) bool { return p.Type == core.PartThinking })
+	if len(parts) == 0 {
+		return nil, nil
+	}
+	if len(parts) == 1 && parts[0].Type == core.PartText && (!raw || len(parts[0].Raw) == 0) {
+		return parts[0].Text, nil
+	}
+	out := make([]any, 0, len(parts))
+	for _, p := range parts {
+		switch {
+		case raw && len(p.Raw) > 0:
+			out = append(out, p.Raw)
+		case p.Type == core.PartText:
+			out = append(out, map[string]string{"type": "text", "text": p.Text})
+		case p.Type == core.PartImage:
+			out = append(out, map[string]any{"type": "image_url", "image_url": map[string]string{"url": p.ImageURL}})
+		default:
+			return nil, fmt.Errorf("a %s part cannot be sent to an OpenAI-format vendor", p.Type)
+		}
+	}
+	return out, nil
+}
+
+// completion is an OpenAI chat completion, as vendors send it and as bobr answers.
+type completion struct {
+	ID                string          `json:"id"`
+	Object            string          `json:"object"`
+	Created           int64           `json:"created"`
+	Model             string          `json:"model"`
+	Choices           []choice        `json:"choices"`
+	Usage             json.RawMessage `json:"usage,omitempty"`
+	ServiceTier       json.RawMessage `json:"service_tier,omitempty"`
+	SystemFingerprint json.RawMessage `json:"system_fingerprint,omitempty"`
+}
+
+type choice struct {
+	Index   int `json:"index"`
+	Message struct {
+		Role      string          `json:"role"`
+		Content   json.RawMessage `json:"content"`
+		Refusal   json.RawMessage `json:"refusal"`
+		ToolCalls []struct {
+			ID       string `json:"id"`
+			Function struct {
+				Name      string `json:"name"`
+				Arguments string `json:"arguments"`
+			} `json:"function"`
+		} `json:"tool_calls,omitempty"`
+	} `json:"message"`
+	FinishReason string          `json:"finish_reason"`
+	Logprobs     json.RawMessage `json:"logprobs"`
+}
+
+type usage struct {
+	PromptTokens        int64 `json:"prompt_tokens"`
+	CompletionTokens    int64 `json:"completion_tokens"`
+	TotalTokens         int64 `json:"total_tokens"`
+	PromptTokensDetails struct {
+		CachedTokens     int64 `json:"cached_tokens"`
+		CacheWriteTokens int64 `json:"cache_write_tokens,omitempty"`
+	} `json:"prompt_tokens_details"`
+	CompletionTokensDetails struct {
+		ReasoningTokens int64 `json:"reasoning_tokens"`
+	} `json:"completion_tokens_details"`
+}
+
+// maxUsageRaw is the largest vendor usage object kept in Usage.Raw.
+const maxUsageRaw = 4 << 10
+
+// DecodeResponse reads an OpenAI chat completion, with Format "openai". Its error is always a
+// *core.VendorError. An answer with no choices (bad_output), or with no text and no tool call (refused
+// or empty_output), is an error that comes with the response all the same, because the vendor billed
+// it: the response carries the usage.
+func DecodeResponse(body []byte) (*core.Response, error) {
+	bad := func(kind core.ErrorKind, msg string) error {
+		return &core.VendorError{Kind: kind, HTTPStatus: 200, Message: msg}
+	}
+	var c completion
+	if err := json.Unmarshal(body, &c); err != nil {
+		return nil, bad(core.ErrBadOutput, "the vendor's answer is not a JSON chat completion")
+	}
+	out := &core.Response{ID: c.ID, VendorModel: c.Model, Format: "openai"}
+	var u usage
+	if present(c.Usage) && json.Unmarshal(c.Usage, &u) == nil {
+		cached, written := max(0, u.PromptTokensDetails.CachedTokens), max(0, u.PromptTokensDetails.CacheWriteTokens)
+		reasoning := max(0, u.CompletionTokensDetails.ReasoningTokens)
+		out.Usage = core.Usage{
+			InputTokens:      max(0, u.PromptTokens-cached-written),
+			CacheReadTokens:  cached,
+			CacheWriteTokens: written,
+			ReasoningTokens:  reasoning,
+			OutputTokens:     max(0, u.CompletionTokens-reasoning),
+		}
+		// Postgres cannot store \u0000 in jsonb, and a row must never fail on what a vendor sent.
+		if len(c.Usage) <= maxUsageRaw && !bytes.Contains(c.Usage, []byte(`\u0000`)) {
+			out.Usage.Raw = c.Usage
+		}
+	}
+	if len(c.Choices) == 0 {
+		return out, bad(core.ErrBadOutput, "the vendor's answer has no choices")
+	}
+	ch := c.Choices[0]
+	out.FinishReason = ch.FinishReason
+	var text string
+	if json.Unmarshal(ch.Message.Content, &text) != nil {
+		var parts []struct {
+			Type string `json:"type"`
+			Text string `json:"text"`
+		}
+		_ = json.Unmarshal(ch.Message.Content, &parts)
+		var b strings.Builder
+		for _, p := range parts {
+			if p.Type == "text" {
+				b.WriteString(p.Text)
+			}
+		}
+		text = b.String()
+	}
+	if text != "" {
+		out.Content = []core.ContentPart{{Type: core.PartText, Text: text}}
+	}
+	for _, tc := range ch.Message.ToolCalls {
+		args := json.RawMessage(tc.Function.Arguments)
+		if !json.Valid(args) {
+			args, _ = json.Marshal(tc.Function.Arguments)
+		}
+		out.ToolCalls = append(out.ToolCalls, core.ToolCall{ID: tc.ID, Name: tc.Function.Name, Arguments: args})
+	}
+	for k, v := range map[string]json.RawMessage{"refusal": ch.Message.Refusal, "system_fingerprint": c.SystemFingerprint, "service_tier": c.ServiceTier} {
+		if present(v) {
+			if out.Extra == nil {
+				out.Extra = map[string]json.RawMessage{}
+			}
+			out.Extra[k] = v
+		}
+	}
+	if len(out.Content) == 0 && len(out.ToolCalls) == 0 {
+		var refusal string
+		_ = json.Unmarshal(ch.Message.Refusal, &refusal)
+		if ch.FinishReason == "content_filter" || refusal != "" {
+			return out, bad(core.ErrRefused, "the vendor refused to answer")
+		}
+		return out, bad(core.ErrEmptyOutput, "the vendor's answer has no text")
+	}
+	return out, nil
+}
+
+// EncodeResponse writes resp as an OpenAI chat completion that names model and was created at the given Unix time.
+// refusal, system_fingerprint and service_tier are written when the vendor sent them (resp.Extra) and the
+// answer came in OpenAI's format (resp.Format "openai"); refusal is null otherwise. Another format's
+// Extra is never written: its fields mean something else.
+func EncodeResponse(resp *core.Response, model string, created int64) ([]byte, error) {
+	var text strings.Builder
+	for _, p := range resp.Content {
+		if p.Type == core.PartText {
+			text.WriteString(p.Text)
+		}
+	}
+	content, err := json.Marshal(text.String())
+	if err != nil {
+		return nil, err
+	}
+	ch := choice{FinishReason: resp.FinishReason}
+	if ch.FinishReason == "" {
+		ch.FinishReason = "stop"
+	}
+	ch.Message.Role, ch.Message.Content, ch.Message.Refusal = "assistant", content, json.RawMessage("null")
+	var extra map[string]json.RawMessage // nil unless the answer came in this format
+	if resp.Format == "openai" {
+		extra = resp.Extra
+	}
+	if present(extra["refusal"]) {
+		ch.Message.Refusal = extra["refusal"]
+	}
+	ru := resp.Usage
+	u := usage{PromptTokens: ru.InputTokens + ru.CacheReadTokens + ru.CacheWriteTokens + ru.CacheWriteLongTokens,
+		CompletionTokens: ru.OutputTokens + ru.ReasoningTokens}
+	u.TotalTokens = u.PromptTokens + u.CompletionTokens
+	u.PromptTokensDetails.CachedTokens = ru.CacheReadTokens
+	u.PromptTokensDetails.CacheWriteTokens = ru.CacheWriteTokens + ru.CacheWriteLongTokens
+	u.CompletionTokensDetails.ReasoningTokens = ru.ReasoningTokens
+	out := completion{ID: resp.ID, Object: "chat.completion", Created: created, Model: model, Choices: []choice{ch},
+		ServiceTier: extra["service_tier"], SystemFingerprint: extra["system_fingerprint"]}
+	if out.Usage, err = json.Marshal(u); err != nil {
+		return nil, err
+	}
+	return json.Marshal(out)
+}

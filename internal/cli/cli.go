@@ -1,7 +1,8 @@
 // Copyright 2026 The bobr Authors
 // SPDX-License-Identifier: Apache-2.0
 
-// Package cli is the bobr command line: the commands of the catalog, plus serve, init and version.
+// Package cli is the bobr command line: the commands of the catalog, plus the local commands
+// (help, init, serve, version and whatever else registers with registerLocal).
 package cli
 
 import (
@@ -41,15 +42,11 @@ func Main(ctx context.Context, env Env) int {
 		return ExitUsage
 	}
 	switch args[0] {
-	case "help", "-h", "-help", "--help":
-		usage(env.Stdout)
-		return ExitOK
-	case "version":
-		return runVersion(env, args[1:])
-	case "serve":
-		return runServe(ctx, env, args[1:])
-	case "init":
-		return runInit(ctx, env, args[1:])
+	case "-h", "-help", "--help":
+		args = []string{"help"}
+	}
+	if lc, rest, ok := findLocal(args); ok {
+		return lc.run(ctx, env, rest)
 	}
 	cmd, rest, ok := catalog.Find(args)
 	if !ok {
@@ -60,16 +57,13 @@ func Main(ctx context.Context, env Env) int {
 	return runCommand(ctx, env, cmd, rest)
 }
 
-// usage lists every command.
+// usage lists every command: the local ones, then the catalog's.
 func usage(w io.Writer) {
 	var b strings.Builder
 	b.WriteString("Usage: bobr <command> [arguments] [flags]\n\nCommands:\n")
-	line := func(words, summary string) { fmt.Fprintf(&b, "  %-24s %s\n", words, summary) }
-	line("serve", "run the bobr server, with settings from BOBR_* variables")
-	line("init --project <name>", "create the first project and save its admin key")
-	line("version", "print the bobr version")
+	printLocalUsage(&b)
 	for _, c := range catalog.All() {
-		line(commandLine(c), c.Summary)
+		fmt.Fprintf(&b, "  %-24s %s\n", commandLine(c), c.Summary)
 	}
 	b.WriteString(`
 Every command takes --json. Run "bobr <command> --help" for its flags.
@@ -267,7 +261,7 @@ func commandHelp(w io.Writer, cmd catalog.Command) {
 }
 
 // runVersion is `bobr version`.
-func runVersion(env Env, args []string) int {
+func runVersion(_ context.Context, env Env, args []string) int {
 	fs := flag.NewFlagSet("bobr version", flag.ContinueOnError)
 	fs.SetOutput(io.Discard)
 	jsonOut := fs.Bool("json", false, "print the version as JSON")

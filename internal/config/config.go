@@ -7,8 +7,11 @@ package config
 import (
 	"encoding/base64"
 	"errors"
+	"math"
 	"net/url"
+	"strconv"
 	"strings"
+	"time"
 )
 
 // Config is the server config. Load trims spaces around every value.
@@ -19,6 +22,15 @@ type Config struct {
 	BootstrapToken string // BOBR_BOOTSTRAP_TOKEN, optional
 	LogLevel       string // BOBR_LOG_LEVEL, default "info"; one of debug, info, warn, error
 	PublicURL      string // BOBR_PUBLIC_URL, used for sign-in redirects; an http or https URL; required when BOBR_OIDC_ISSUER is set
+	// BOBR_SHUTDOWN_TIMEOUT, a Go duration such as "120s" or "5m", default 120s: how long a stopping
+	// `bobr serve` waits for the calls in flight before it cuts them off.
+	ShutdownTimeout time.Duration
+	// BOBR_OUTBOUND_PRIVATE, "allow" (the default) or "deny": whether vendor and webhook URLs may reach
+	// loopback and private addresses. Link-local and cloud metadata addresses are refused either way.
+	OutboundPrivate string
+	// BOBR_BODY_BUDGET, bytes with an optional MiB or GiB suffix ("512MiB", "2GiB"), default 512 MiB,
+	// at least 32 MiB: the most bytes of call request bodies the process holds at once.
+	BodyBudget int64
 
 	// OpenID Connect sign-in for the web app, all optional. With no issuer,
 	// sign-in is off. Setting the client id, the client secret or the domains
@@ -73,6 +85,31 @@ func Load(getenv func(string) string) (Config, error) {
 		problems = append(problems, "BOBR_LOG_LEVEL must be one of debug, info, warn, error")
 	}
 
+	c.ShutdownTimeout = 120 * time.Second
+	if v := get("BOBR_SHUTDOWN_TIMEOUT"); v != "" {
+		d, err := time.ParseDuration(v)
+		if err != nil || d <= 0 {
+			problems = append(problems, "BOBR_SHUTDOWN_TIMEOUT must be a duration above 0, like 120s or 5m")
+		}
+		c.ShutdownTimeout = d
+	}
+
+	switch c.OutboundPrivate = get("BOBR_OUTBOUND_PRIVATE"); c.OutboundPrivate {
+	case "":
+		c.OutboundPrivate = "allow"
+	case "allow", "deny":
+	default:
+		problems = append(problems, "BOBR_OUTBOUND_PRIVATE must be allow or deny")
+	}
+
+	c.BodyBudget = 512 << 20
+	if v := get("BOBR_BODY_BUDGET"); v != "" {
+		var ok bool
+		if c.BodyBudget, ok = size(v); !ok || c.BodyBudget < 32<<20 {
+			problems = append(problems, "BOBR_BODY_BUDGET must be a size of at least 32MiB, in bytes or with a MiB or GiB suffix, like 512MiB")
+		}
+	}
+
 	if c.PublicURL != "" && !httpURL(c.PublicURL) {
 		problems = append(problems, "BOBR_PUBLIC_URL must be an http or https URL")
 	}
@@ -108,6 +145,21 @@ func Load(getenv func(string) string) (Config, error) {
 		return Config{}, errors.New("config: " + strings.Join(problems, "; "))
 	}
 	return c, nil
+}
+
+// size reads a byte count: digits, then optionally MiB or GiB.
+func size(s string) (int64, bool) {
+	unit := int64(1)
+	for suffix, u := range map[string]int64{"MiB": 1 << 20, "GiB": 1 << 30} {
+		if num, ok := strings.CutSuffix(s, suffix); ok {
+			s, unit = num, u
+		}
+	}
+	n, err := strconv.ParseInt(s, 10, 64)
+	if err != nil || n < 0 || n > math.MaxInt64/unit {
+		return 0, false
+	}
+	return n * unit, true
 }
 
 func httpURL(s string) bool {

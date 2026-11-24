@@ -506,6 +506,14 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
+        "409":
+          description: |
+            The key is the project's last admin key, which cannot be revoked.
+            Code `conflict`.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
 
   /admin/v1/secrets/{name}:
     parameters:
@@ -516,7 +524,8 @@ paths:
       summary: Store a vendor key, encrypted
       description: |
         Creates or replaces the secret. A vendor's `key_ref` names it. A secret
-        is never readable back through the API. Writes a change of kind
+        is never readable back through the API. A value with a control
+        character, such as a line break at its end, is 400 `invalid`. Writes a change of kind
         `secret` whose `after` holds only the secret's name, and so does
         `before` when it replaces one. With `dry_run=true`, the request is
         checked the same way, nothing is stored, and the answer is 200 with the
@@ -580,6 +589,12 @@ paths:
           in: query
           schema:
             type: string
+        - name: tier
+          in: query
+          description: Only attempts at this tier of the route; 0 is the first.
+          schema:
+            type: integer
+            minimum: 0
         - $ref: "#/components/parameters/Since"
         - $ref: "#/components/parameters/Until"
         - $ref: "#/components/parameters/Limit"
@@ -867,7 +882,16 @@ paths:
         Takes the OpenAI chat completions format. The operation comes from
         `X-Bobr-Operation`; when the registry does not know it or none is
         given, the body's `model` is used. Fields bobr does not model are passed
-        through to OpenAI-format vendors.
+        through to OpenAI-format vendors, except `service_tier`, which only the
+        route sets. `logprobs: true`, `top_logprobs`, `audio` and `modalities`
+        with `"audio"` are refused with 400 `invalid`: bobr would drop that
+        part of the answer. The body is at most 32 MiB and must arrive within
+        60 seconds. Every answer after the key check carries `X-Bobr-Call-Id`
+        and leaves a ledger row, a refusal
+        included. bobr sends `X-Bobr-Hop` on every vendor request, one above
+        the value the call arrived with; a call that arrives with more than 2
+        answers 508 `loop`, so a vendor whose base URL points back at bobr
+        cannot loop.
       x-bobr-role: call
       security:
         - bearerAuth: []
@@ -912,6 +936,19 @@ paths:
             text/event-stream:
               schema:
                 type: string
+        "499":
+          description: |
+            The caller went away before the answer. Nobody reads this answer;
+            it is the status in bobr's log, and the ledger row says `canceled`.
+          headers:
+            X-Bobr-Call-Id:
+              $ref: "#/components/headers/CallId"
+            x-should-retry:
+              $ref: "#/components/headers/ShouldRetry"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OpenAIError"
         default:
           $ref: "#/components/responses/OpenAIError"
 
@@ -997,13 +1034,27 @@ paths:
               schema:
                 $ref: "#/components/schemas/RerankResponse"
         "400":
-          $ref: "#/components/responses/Invalid"
+          $ref: "#/components/responses/CallError"
         "401":
           $ref: "#/components/responses/Unauthorized"
         "403":
           $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/CallError"
+        "413":
+          $ref: "#/components/responses/CallError"
+        "429":
+          $ref: "#/components/responses/VendorFailed"
+        "499":
+          $ref: "#/components/responses/CallError"
         "502":
           $ref: "#/components/responses/VendorFailed"
+        "503":
+          $ref: "#/components/responses/CallError"
+        "504":
+          $ref: "#/components/responses/VendorFailed"
+        "508":
+          $ref: "#/components/responses/CallError"
 
   /v1/models:
     get:
@@ -1095,7 +1146,10 @@ paths:
         `request.stream: true` answers 400 `invalid`. When the registry does
         not know `operation`, the call runs on `model`. `deadline_ms` bounds the
         whole call, every attempt included. The session is `X-Bobr-Session`,
-        or `request.session_id` when the header is absent.
+        or `request.session_id` when the header is absent. The body is at most
+        32 MiB and must arrive within 60 seconds. Every answer after the key
+        check carries `X-Bobr-Call-Id` and leaves a ledger row, a refusal
+        included.
       x-bobr-role: call
       security:
         - bearerAuth: []
@@ -1130,13 +1184,27 @@ paths:
               schema:
                 $ref: "#/components/schemas/NativeCallResponse"
         "400":
-          $ref: "#/components/responses/Invalid"
+          $ref: "#/components/responses/CallError"
         "401":
           $ref: "#/components/responses/Unauthorized"
         "403":
           $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/CallError"
+        "413":
+          $ref: "#/components/responses/CallError"
+        "429":
+          $ref: "#/components/responses/VendorFailed"
+        "499":
+          $ref: "#/components/responses/CallError"
         "502":
           $ref: "#/components/responses/VendorFailed"
+        "503":
+          $ref: "#/components/responses/CallError"
+        "504":
+          $ref: "#/components/responses/VendorFailed"
+        "508":
+          $ref: "#/components/responses/CallError"
 
   /v1/ledger/calls:
     post:
@@ -1208,9 +1276,10 @@ paths:
       tags: [mcp]
       summary: The MCP server (Streamable HTTP transport)
       description: |
-        Takes one JSON-RPC 2.0 message per request. Each tool needs the role of
-        the route it maps to, so the key's role decides which tools it can call.
-      x-bobr-role: tool
+        Takes one JSON-RPC 2.0 message per request. The route itself needs the
+        `call` role; each tool then needs the role of the route it maps to, so
+        the key's role decides which tools it can call.
+      x-bobr-role: call
       security:
         - bearerAuth: []
       requestBody:
@@ -1345,49 +1414,57 @@ components:
       name: X-Bobr-Reason
       in: header
       required: true
-      description: Why this write is made. Stored on the change.
+      description: Why this write is made. Stored on the change. At most 1,000 bytes of valid UTF-8, with no control characters.
       schema:
         type: string
         minLength: 1
+        maxLength: 1000
     OnBehalfOf:
       name: X-Bobr-On-Behalf-Of
       in: header
-      description: The issue or person an agent acts for. Stored on the change.
+      description: The issue or person an agent acts for. Stored on the change. At most 1,000 bytes of valid UTF-8, with no control characters.
       schema:
         type: string
+        maxLength: 1000
     OperationHeader:
       name: X-Bobr-Operation
       in: header
-      description: The registry operation this call is.
+      description: The registry operation this call is. At most 256 bytes of valid UTF-8, with no control characters.
       schema:
         type: string
+        maxLength: 256
     TenantHeader:
       name: X-Bobr-Tenant
       in: header
-      description: The caller's tenant, for overrides and the ledger.
+      description: The caller's tenant, for overrides and the ledger. At most 256 bytes of valid UTF-8, with no control characters.
       schema:
         type: string
+        maxLength: 256
     EntityHeader:
       name: X-Bobr-Entity
       in: header
-      description: The entity the call is about, for overrides and the ledger.
+      description: The entity the call is about, for overrides and the ledger. At most 256 bytes of valid UTF-8, with no control characters.
       schema:
         type: string
+        maxLength: 256
     UnitHeader:
       name: X-Bobr-Unit
       in: header
-      description: A stable key for variant assignment, so one unit always gets the same variant.
+      description: A stable key for variant assignment, so one unit always gets the same variant. At most 256 bytes of valid UTF-8, with no control characters.
       schema:
         type: string
+        maxLength: 256
     SessionHeader:
       name: X-Bobr-Session
       in: header
       description: |
         A conversation or agent session. The route engine sends the calls of
         one session to the same vendor while it stays healthy, so the vendor's
-        prompt cache stays warm.
+        prompt cache stays warm. At most 256 bytes of valid UTF-8, with no
+        control characters.
       schema:
         type: string
+        maxLength: 256
 
   headers:
     CallId:
@@ -1428,10 +1505,21 @@ components:
         Seconds to wait before trying again. Set when `kind` is rate_limit,
         limited or circuit_open: for rate_limit the vendor's wait, for limited
         and circuit_open the time until the gate lets the target be tried
-        again.
+        again. Also 1 on a 503 `limited` (bobr holds too many request bodies)
+        and a 503 `unavailable` (bobr cannot check keys right now).
       schema:
         type: integer
-        minimum: 0
+        minimum: 1
+    ShouldRetry:
+      description: |
+        Whether sending the same call again can help. `true` only when bobr
+        itself held the call back (`limited`, `circuit_open`): it waits out
+        `Retry-After` and no vendor was billed. `false` on every other error
+        of a call: bobr has already tried what its route allows. OpenAI's and
+        Anthropic's own SDKs obey this header before their status rules.
+      schema:
+        type: string
+        enum: ["true", "false"]
 
   responses:
     Unauthorized:
@@ -1467,23 +1555,86 @@ components:
     VendorFailed:
       description: |
         Every attempt failed or was refused. Code `vendor_error`, with `kind`
-        set to the last attempt's error kind. `Retry-After` is set when `kind`
-        is rate_limit, limited or circuit_open.
+        set to the kind of the last error from a vendor the call was actually
+        sent to, or of the last refusal when no vendor was sent to. The status
+        follows `kind`, as on the OpenAI-compatible route: 400 for
+        `bad_request`, `refused` and `context_length`, 429 for `rate_limit`,
+        499 for `canceled`, 503 for `limited` and `circuit_open`, 504 for
+        `timeout`, and 502 for `server_error`, `auth`, `billing`,
+        `empty_output`, `bad_output` and `unavailable`. `Retry-After` is set
+        when `kind` is rate_limit, limited or circuit_open. The message never
+        holds an address or a key; for `auth` and `billing` it is fixed text,
+        and the vendor's own words stay on the ledger row.
       headers:
+        X-Bobr-Call-Id:
+          $ref: "#/components/headers/CallId"
         Retry-After:
           $ref: "#/components/headers/RetryAfter"
+        x-should-retry:
+          $ref: "#/components/headers/ShouldRetry"
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    CallError:
+      description: |
+        An error of a native-format call route. It carries `X-Bobr-Call-Id`
+        and `x-should-retry` and leaves a ledger row, except the key check's
+        503 `unavailable`. The code is `invalid` (400; 413 for a body over 32
+        MiB), `not_found` (404: an unknown operation with no `model`, or an
+        unknown model), `canceled` (499: the caller went away), `limited`
+        (503: bobr holds too many request bodies, with `Retry-After: 1`),
+        `unavailable` (503: bobr cannot check keys right now, with
+        `Retry-After: 1`), `loop` (508: the call passed through more than 2
+        bobr gateways), `internal` (500), or `vendor_error`, whose status
+        follows its `kind` as `VendorFailed` lists.
+      headers:
+        X-Bobr-Call-Id:
+          $ref: "#/components/headers/CallId"
+        Retry-After:
+          $ref: "#/components/headers/RetryAfter"
+        x-should-retry:
+          $ref: "#/components/headers/ShouldRetry"
       content:
         application/json:
           schema:
             $ref: "#/components/schemas/Error"
     OpenAIError:
-      description: An error in the OpenAI format.
+      description: |
+        An error in the OpenAI format. `error.code` is `unauthorized` (401)
+        or `unavailable` (503: bobr cannot check keys right now), the key
+        check's two answers, which carry no `X-Bobr-Call-Id`; `invalid` (400;
+        413 for a body over 32 MiB), `not_found` (404), `limited` (503: bobr
+        holds too many request bodies), `canceled` (499), `loop` (508: the call
+        passed through more than 2 bobr gateways), `internal` (500); or the
+        error kind of the last error from a vendor the call was actually sent
+        to (of the last refusal when none was): `bad_request`, `refused` and
+        `context_length` (400), `rate_limit` (429), `canceled` (499),
+        `limited` and `circuit_open` (503), `timeout` (504), `server_error`, `auth`,
+        `billing`, `empty_output`, `bad_output` and `unavailable` (502).
+      headers:
+        X-Bobr-Call-Id:
+          $ref: "#/components/headers/CallId"
+        Retry-After:
+          $ref: "#/components/headers/RetryAfter"
+        x-should-retry:
+          $ref: "#/components/headers/ShouldRetry"
       content:
         application/json:
           schema:
             $ref: "#/components/schemas/OpenAIError"
     AnthropicError:
-      description: An error in the Anthropic format.
+      description: |
+        An error in the Anthropic format, with the statuses of the OpenAI
+        format's errors, except that a vendor error of kind `unavailable`
+        answers 404, which Anthropic's SDK never retries.
+      headers:
+        X-Bobr-Call-Id:
+          $ref: "#/components/headers/CallId"
+        Retry-After:
+          $ref: "#/components/headers/RetryAfter"
+        x-should-retry:
+          $ref: "#/components/headers/ShouldRetry"
       content:
         application/json:
           schema:
@@ -1511,8 +1662,12 @@ components:
       enum: [none, minimal, low, medium, high, max]
     ErrorKind:
       type: string
-      description: The class of a failed attempt. `limited` is bobr's own concurrency or rate limit.
-      enum: [rate_limit, server_error, timeout, empty_output, bad_output, billing, refused, auth, bad_request, canceled, circuit_open, limited]
+      description: |
+        The class of a failed attempt. `limited` is bobr's own concurrency or
+        rate limit. `context_length` is a prompt too long for this vendor's
+        model, and `unavailable` a model this vendor does not serve (any
+        more): both move on to the next vendor of the route.
+      enum: [rate_limit, server_error, timeout, empty_output, bad_output, billing, refused, auth, bad_request, canceled, circuit_open, limited, context_length, unavailable]
     Action:
       type: string
       description: |
@@ -1599,8 +1754,10 @@ components:
           description: Key name, user email, or "bootstrap".
         actor_kind:
           type: string
-          description: '"bootstrap" only on the change that creates a project''s first admin key.'
-          enum: [key, user, bootstrap]
+          description: |
+            "bootstrap" only on the change that creates a project's first admin
+            key. "system" is bobr itself, such as a scheduled price update.
+          enum: [key, user, system, bootstrap]
         on_behalf_of:
           type: string
         revert_of:
@@ -1622,7 +1779,11 @@ components:
         base_url:
           type: string
           format: uri
-          description: An http or https URL.
+          description: |
+            An http or https URL with no user info, query or fragment. A
+            literal link-local, unspecified or cloud metadata address is
+            refused when it is saved; every address is checked again when bobr
+            connects.
         key_ref:
           type: string
           description: The name of the secret that holds the vendor key.
@@ -1638,8 +1799,9 @@ components:
           description: |
             Sent on every request. Not secret: any read key can read them and
             export writes them. They may not set the header that carries the
-            vendor key: `key_header`, or the adapter's default when it is
-            absent.
+            vendor key (`key_header`, or the adapter's default when it is
+            absent), nor a header whose name starts with `X-Bobr-` in any
+            case: bobr sets those itself.
           additionalProperties:
             type: string
         max_tokens_field:
@@ -1653,6 +1815,9 @@ components:
       type: object
       description: |
         USD per million tokens. `reasoning` 0 means reasoning tokens bill as output.
+        A cache price of 0 is not free: `cache_read` and `cache_write` at 0
+        bill at `input`, `cache_write_long` at 0 bills at `cache_write`, and
+        the row's cost source is then `estimate`.
         For work not billed by token, `per_unit` is USD per unit of `unit_kind`.
       additionalProperties: false
       properties:
@@ -1665,6 +1830,11 @@ components:
         cache_write:
           type: number
           minimum: 0
+          description: Cache writes with the short or default lifetime.
+        cache_write_long:
+          type: number
+          minimum: 0
+          description: Cache writes with the long lifetime (Anthropic 1h, OpenAI 12h).
         reasoning:
           type: number
           minimum: 0
@@ -1676,7 +1846,7 @@ components:
           minimum: 0
         unit_kind:
           type: string
-          description: second, character, image, page or request.
+          enum: [second, character, image, page, request]
     Capabilities:
       type: object
       additionalProperties: false
@@ -1713,6 +1883,11 @@ components:
           minimum: 0
     RouteVendor:
       type: object
+      description: |
+        One vendor of a tier. `capabilities` is what this vendor's copy of the
+        model accepts, when it differs from the model's own: set, it replaces
+        the model's capabilities whole for calls to this vendor, and the
+        thinking level is mapped once per vendor.
       additionalProperties: false
       required: [vendor, vendor_model]
       properties:
@@ -1739,6 +1914,14 @@ components:
           type: boolean
         price:
           $ref: "#/components/schemas/Price"
+        capabilities:
+          $ref: "#/components/schemas/Capabilities"
+        timeout_ms:
+          type: integer
+          minimum: 0
+          description: |
+            The most one attempt at this vendor may take, up to the first chunk
+            of a stream. 0 or absent means only the call's own deadline.
     Tier:
       type: object
       additionalProperties: false
@@ -1801,6 +1984,19 @@ components:
       properties:
         model:
           type: string
+        vendors:
+          type: array
+          description: |
+            A vendor order for the call. Set, the route is these vendors in
+            this order, one per tier, each with its entry in the model's route
+            (its vendor model, limits, price, `on` rules, capabilities). Every
+            name must be in the route of the model the settings resolve to,
+            checked when the object is written (400 `invalid`) and again when
+            the call resolves. A level that sets it replaces the level
+            above; a level that sets another `model` and no `vendors` drops
+            the order of the level above.
+          items:
+            type: string
         thinking:
           $ref: "#/components/schemas/ThinkingLevel"
         max_tokens:
@@ -1881,7 +2077,13 @@ components:
         change_webhook_url:
           type: string
           format: uri
-          description: Where bobr POSTs each change, as the `change` webhook describes.
+          description: |
+            Where bobr POSTs each change, as the `change` webhook describes. An
+            http or https URL with no user info or fragment; it may carry a
+            query. A token in the query is readable by every `read` key, in
+            exports and in change events: `webhook_secret_ref` is the place for
+            a secret. A literal link-local, unspecified or cloud metadata
+            address is refused.
         webhook_secret_ref:
           type: string
           description: |
@@ -2080,6 +2282,11 @@ components:
         cache_write_tokens:
           type: integer
           format: int64
+          description: Cache writes with the short or default lifetime.
+        cache_write_long_tokens:
+          type: integer
+          format: int64
+          description: Cache writes with the long lifetime; not counted in cache_write_tokens.
         reasoning_tokens:
           type: integer
           format: int64
@@ -2093,6 +2300,13 @@ components:
         vendor_cost_usd:
           type: number
           description: The cost the vendor reported, when it does.
+        raw:
+          type: object
+          additionalProperties: true
+          description: |
+            The vendor's own usage object, as it sent it, kept so a class
+            bobr does not count yet can be read later. Left out when it is
+            larger than 4 KiB.
     Response:
       type: object
       description: The canonical chat response.
@@ -2115,6 +2329,18 @@ components:
           enum: [stop, length, tool_calls, content_filter]
         usage:
           $ref: "#/components/schemas/Usage"
+        format:
+          type: string
+          enum: [openai, anthropic]
+          description: The vendor format the answer came in, set by the adapter that read it.
+        extra:
+          type: object
+          additionalProperties: true
+          description: |
+            Answer fields bobr does not model, as the vendor sent them (from an
+            OpenAI-format vendor: `refusal`, `system_fingerprint`,
+            `service_tier`). Only a route of the format `format` names writes
+            them back to the caller.
     Chunk:
       type: object
       description: One piece of a streamed response. Tool call arguments arrive as fragments.
@@ -2201,7 +2427,9 @@ components:
       description: |
         One ledger row - one vendor attempt, or one refused call with no attempt.
         Rows the server writes always carry the fields without a default. The
-        first attempt's row `id` equals its `call_id`.
+        first attempt's row `id` equals its `call_id`. A failed attempt the
+        vendor billed (an empty or refused answer) carries its usage and its
+        cost: `cost_source` is `none` when the attempt has no usage or no price.
       properties:
         id:
           type: string
@@ -2252,6 +2480,13 @@ components:
             `sensitive` is true.
         http_status:
           type: integer
+        finish_reason:
+          type: string
+          description: Why the answer ended (stop, length, tool_calls, content_filter); set on a successful chat attempt.
+        tier:
+          type: integer
+          minimum: 0
+          description: The tier of the route this attempt ran at; 0 is the first.
         fell_back:
           type: boolean
           description: True on an attempt that was not the first.
@@ -2434,10 +2669,14 @@ components:
             code:
               type: string
               description: |
-                unauthorized (401), forbidden (403), not_found (404), invalid (400),
+                unauthorized (401), forbidden (403), not_found (404), invalid (400, 413),
                 conflict (409), no_change (200, with "changed": false), internal (500),
-                vendor_error (502, call routes only).
-              enum: [unauthorized, forbidden, not_found, invalid, conflict, no_change, internal, vendor_error]
+                unavailable (503 with Retry-After 1: bobr cannot check keys right now).
+                Call routes only: vendor_error (with `kind`; its status follows the
+                kind, as `VendorFailed` lists), limited (503: bobr holds too many
+                request bodies), canceled (499), loop (508: the call passed through
+                more than 2 bobr gateways).
+              enum: [unauthorized, forbidden, not_found, invalid, conflict, no_change, internal, unavailable, vendor_error, limited, canceled, loop]
             message:
               type: string
             kind:
@@ -2620,7 +2859,7 @@ components:
             $ref: "#/components/schemas/SpendRow"
     SpendRow:
       type: object
-      required: [key, calls, cost_usd, input_tokens, cache_read_tokens, cache_write_tokens, reasoning_tokens, output_tokens, errors]
+      required: [key, calls, cost_usd, input_tokens, cache_read_tokens, cache_write_tokens, cache_write_long_tokens, reasoning_tokens, output_tokens, errors]
       properties:
         key:
           type: string
@@ -2642,6 +2881,9 @@ components:
           type: integer
           format: int64
         cache_write_tokens:
+          type: integer
+          format: int64
+        cache_write_long_tokens:
           type: integer
           format: int64
         reasoning_tokens:
@@ -2677,6 +2919,8 @@ components:
           type: integer
           format: int64
           minimum: 0
+          maximum: 600000
+          description: At most 10 minutes. 0 or absent means 10 minutes.
     NativeCallResponse:
       type: object
       required: [call_id, response, vendor, model, variant, cost_usd]
