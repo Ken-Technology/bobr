@@ -144,7 +144,8 @@ func wireClassify(status int, h http.Header, body []byte) *core.VendorError {
 		ve.Kind = core.ErrContextLength
 	case status == 404 || e.Error.Type == "not_found_error":
 		ve.Kind = core.ErrUnavailable
-	case status == 400 && strings.Contains(lower, "adaptive"):
+	// A model that refuses {"type": "disabled"} names adaptive thinking as the way to go: that is not this case.
+	case status == 400 && strings.Contains(lower, "adaptive") && !strings.Contains(lower, "disabled"):
 		ve.Kind = core.ErrBadRequest
 		ve.Message += wireAdaptiveNote
 	case status == 429:

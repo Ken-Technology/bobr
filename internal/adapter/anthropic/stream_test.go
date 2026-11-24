@@ -196,6 +196,20 @@ func TestChatStreamEndsEarly(t *testing.T) {
 	}
 }
 
+// TestChatStreamNoLastLineEnd: a body whose last line has no line end still delivers its last event.
+func TestChatStreamNoLastLineEnd(t *testing.T) {
+	chunks, err := anthDrain(t, anthEvents(
+		"message_start", anthStart,
+		"content_block_start", `{"type":"content_block_start","index":0,"content_block":{"type":"text","text":"Hi"}}`,
+	)+"event: message_stop\ndata: {\"type\":\"message_stop\"}")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(chunks) != 2 || chunks[1].FinishReason != "stop" || chunks[1].Usage == nil {
+		t.Fatalf("chunks = %+v", chunks)
+	}
+}
+
 func TestChatStreamNoText(t *testing.T) {
 	chunks, err := anthDrain(t, anthEvents(
 		"message_start", anthStart,

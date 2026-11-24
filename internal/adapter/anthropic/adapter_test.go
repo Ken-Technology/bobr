@@ -104,6 +104,7 @@ const emptyRefusal = `{"id":"m","type":"message","model":"x","content":[],"stop_
 const creditLow = `{"type":"error","error":{"type":"invalid_request_error","message":"Your credit balance is too low to access the Anthropic API."}}`
 const tooLong = `{"type":"error","error":{"type":"invalid_request_error","message":"prompt is too long: 210000 tokens > 200000 maximum"}}`
 const noAdaptive = `{"type":"error","error":{"type":"invalid_request_error","message":"thinking.type: adaptive is not supported on this model"}}`
+const noDisabled = `{"type":"error","error":{"type":"invalid_request_error","message":"\"thinking.type.disabled\" is not supported for this model. Use \"thinking.type.adaptive\" and \"output_config.effort\" to control thinking behavior."}}`
 
 func TestChatFailures(t *testing.T) {
 	cases := []struct {
@@ -125,6 +126,7 @@ func TestChatFailures(t *testing.T) {
 		{name: "credit low", reply: fakevendor.Reply{Status: 400, Body: creditLow}, kind: core.ErrBilling, status: 400},
 		{name: "too long", reply: fakevendor.Reply{Status: 400, Body: tooLong}, kind: core.ErrContextLength, status: 400},
 		{name: "no adaptive", reply: fakevendor.Reply{Status: 400, Body: noAdaptive}, kind: core.ErrBadRequest, status: 400, suffix: "is not supported)"},
+		{name: "no disabled", reply: fakevendor.Reply{Status: 400, Body: noDisabled}, kind: core.ErrBadRequest, status: 400, suffix: "to control thinking behavior."},
 		{name: "not found", reply: fakevendor.Reply{Status: 404}, kind: core.ErrUnavailable, status: 404},
 		{name: "gateway timeout", reply: fakevendor.Reply{Status: 504}, kind: core.ErrTimeout, status: 504},
 		{name: "empty", reply: fakevendor.Reply{Body: emptyEnd}, kind: core.ErrEmptyOutput, status: 200, withUsage: true},

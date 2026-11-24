@@ -133,19 +133,11 @@ func (s *wireStream) wireEvent() ([]byte, error) {
 	has := false
 	for {
 		line, err := s.wireLine()
-		if err != nil {
-			if errors.Is(err, io.EOF) && has && len(bytes.TrimSpace(line)) == 0 {
-				return data, nil // the last event, without the blank line after it
-			}
+		if err != nil && !errors.Is(err, io.EOF) {
 			return nil, err
 		}
+		eof := err != nil // the line read is the body's last, perhaps without its line end
 		line = bytes.TrimRight(line, "\r\n")
-		if len(line) == 0 {
-			if has {
-				return data, nil
-			}
-			continue
-		}
 		if v, ok := bytes.CutPrefix(line, []byte("data:")); ok {
 			v = bytes.TrimPrefix(v, []byte(" "))
 			if has {
@@ -156,6 +148,12 @@ func (s *wireStream) wireEvent() ([]byte, error) {
 			}
 		}
 		// event:, id:, retry: and comment lines are not needed.
+		switch {
+		case (len(line) == 0 || eof) && has:
+			return data, nil // the event is complete; at the body's end, also without the blank line after it
+		case eof:
+			return nil, io.EOF
+		}
 	}
 }
 
