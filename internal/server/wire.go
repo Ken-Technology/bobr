@@ -20,6 +20,7 @@ import (
 	"github.com/Ken-Technology/bobr/internal/registry"
 	"github.com/Ken-Technology/bobr/internal/route"
 	"github.com/Ken-Technology/bobr/internal/secretbox"
+	"github.com/Ken-Technology/bobr/internal/sessionpin"
 	"github.com/Ken-Technology/bobr/internal/signin"
 	"github.com/Ken-Technology/bobr/internal/simple"
 	"github.com/Ken-Technology/bobr/internal/thinking"
@@ -67,14 +68,16 @@ func Wire(cfg config.Config, st core.Store, log *slog.Logger, version string) (a
 	}
 	p.Capturer = capture.New(st, capBox, p.Registry, p.Clock, log, capture.Options{})
 
+	p.Router = sessionpin.New(p.Router, p.Clock)
+
 	// The one HTTP client for every address the registry names: the adapters share it, and so does the change webhook.
 	client := outbound.NewClient(cfg.OutboundPrivate == "deny")
 
 	p.Adapters = map[string]core.Adapter{
 
-		"openai": openai.New(client),
+		"openai": sessionpin.CacheKeys(openai.New(client)),
 
-		"anthropic": anthropic.New(client),
+		"anthropic": sessionpin.CacheKeys(anthropic.New(client)),
 	}
 
 	p.Web = web.Handler()
