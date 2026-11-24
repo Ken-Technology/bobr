@@ -27,6 +27,8 @@ type nativeCallRequest struct {
 	Variant    string         `json:"variant,omitempty"`
 	Run        string         `json:"run,omitempty"`
 	Settings   *core.Settings `json:"settings,omitempty"`
+
+	Privacy *core.PrivacyNeed `json:"privacy,omitempty"` // tenancy: as X-Bobr-Privacy
 }
 
 // nativeCallResponse is the 200 body of POST /v1/calls (NativeCallResponse in api/openapi.yaml).
@@ -107,6 +109,20 @@ func (a *API) nativeCall(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	in.Variant, in.Run = cmp.Or(bv, in.Variant), cmp.Or(br, in.Run)
+	if !body.Privacy.Empty() {
+		// tenancy: the body's requirement, in the header's form; the pipeline checks it as it checks the header. A bad
+		// header stays, so the pipeline refuses it.
+		want := body.Privacy.String()
+		if in.Privacy != "" {
+			if hn, err := core.ParsePrivacy(in.Privacy); err == nil && hn.String() != want {
+				bad(http.StatusBadRequest, "invalid", "privacy is set in the body and in X-Bobr-Privacy with different values")
+				return
+			} else if err != nil {
+				want = in.Privacy
+			}
+		}
+		in.Privacy = want
+	}
 	if body.Settings != nil {
 		// Settings change what a call sends without a registry write: only inside a named run, from a key
 		// that could make the registry write itself.
