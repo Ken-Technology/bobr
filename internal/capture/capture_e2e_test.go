@@ -26,6 +26,7 @@ import (
 	"github.com/Ken-Technology/bobr/internal/secretbox"
 	"github.com/Ken-Technology/bobr/internal/server"
 	"github.com/Ken-Technology/bobr/internal/server/servertest"
+	"github.com/Ken-Technology/bobr/internal/simple"
 	"github.com/Ken-Technology/bobr/internal/testdb"
 )
 
@@ -346,6 +347,11 @@ func TestCaptureRouteAndCLI(t *testing.T) {
 		len(got.Request) > 60 || !strings.HasPrefix(got.Request, "{") {
 		t.Fatalf("capture route: %d %s", resp.StatusCode, body)
 	}
+	// The call id in upper case finds the same capture.
+	if resp, upper := srv.Do(t, "GET", "/admin/v1/calls/"+strings.ToUpper(id)+"/capture", ""); resp.StatusCode != http.StatusOK ||
+		!bytes.Equal(upper, body) {
+		t.Fatalf("capture route with the id in upper case: %d %s", resp.StatusCode, upper)
+	}
 
 	// The CLI prints both texts and the cut; --json prints the route's answer.
 	out := srv.MustCLI(t, "calls", "capture", id)
@@ -380,5 +386,22 @@ func TestCaptureRouteAndCLI(t *testing.T) {
 	}
 	if !strings.Contains(logs.String(), `"msg":"capture cannot be decrypted","call_id":"`+id+`"`) {
 		t.Fatalf("log:\n%s", logs.String())
+	}
+}
+
+func TestCaptureRouteWithoutReader(t *testing.T) {
+	// A capturer that keeps nothing has no Read: the route answers 404.
+	srv := servertest.Start(t, func(p *api.Parts) {
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		_ = p.Capturer.(*capture.Writer).Close(ctx)
+		p.Capturer = simple.Capturer{}
+	})
+	fakeA := fakevendor.Start(t)
+	srv.RegisterSlice(t, fakeA, nil)
+	id := captureCall(t, srv, "support.reply", captureAsk)
+	if resp, body := srv.Do(t, "GET", "/admin/v1/calls/"+id+"/capture", ""); resp.StatusCode != http.StatusNotFound ||
+		!strings.Contains(string(body), "no capture for this call") {
+		t.Fatalf("capture route without a reader: %d %s", resp.StatusCode, body)
 	}
 }

@@ -10,6 +10,7 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"strings"
 	"sync"
 	"time"
 	"unicode/utf8"
@@ -134,14 +135,26 @@ func (w *Writer) Capture(_ context.Context, row core.CallRow, request, response 
 	if row.Sensitive {
 		return false
 	}
-	j := job{c: core.Capture{CallID: row.CallID, Project: row.Project, CreatedAt: w.clock.Now()}}
-	j.c.Request, j.cut[0] = w.copyText(request)
-	j.c.Response, j.cut[1] = w.copyText(response)
-	j.size = int64(len(j.c.Request) + len(j.c.Response))
+	// What would be copied: at most MaxTextBytes + slack bytes of each text, ending at a character boundary.
+	req, resp := cut(request, w.o.MaxTextBytes+slack), cut(response, w.o.MaxTextBytes+slack)
+	size := int64(len(req) + len(resp))
+	// Check for room before copying, so a full queue (the database down) costs no copy, and again after.
+	w.mu.Lock()
+	full := w.full(size)
+	if full {
+		w.stats.Refused++
+	}
+	w.mu.Unlock()
+	if full {
+		return false
+	}
+	j := job{c: core.Capture{CallID: row.CallID, Project: row.Project, CreatedAt: w.clock.Now()}, size: size}
+	j.c.Request, j.cut[0] = append([]byte(nil), req...), len(req) < len(request)
+	j.c.Response, j.cut[1] = append([]byte(nil), resp...), len(resp) < len(response)
 
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	if w.closed || w.queued+j.size > w.o.MaxQueueBytes {
+	if w.full(size) {
 		w.stats.Refused++
 		return false
 	}
@@ -156,11 +169,10 @@ func (w *Writer) Capture(_ context.Context, row core.CallRow, request, response 
 	}
 }
 
-// copyText copies at most MaxTextBytes + slack bytes of b, ending at a character
-// boundary, and reports whether it left the end of b out.
-func (w *Writer) copyText(b []byte) ([]byte, bool) {
-	kept := cut(b, w.o.MaxTextBytes+slack)
-	return append([]byte(nil), kept...), len(kept) < len(b)
+// full reports whether a capture of size bytes finds no room: the writer is closed, or the
+// queue holds QueueSize captures or would pass MaxQueueBytes. The caller holds w.mu.
+func (w *Writer) full(size int64) bool {
+	return w.closed || len(w.jobs) == cap(w.jobs) || w.queued+size > w.o.MaxQueueBytes
 }
 
 // cut returns b's first n bytes, fewer when byte n is inside a UTF-8 character: the
@@ -183,8 +195,9 @@ func (w *Writer) run() {
 	defer close(w.worker)
 	for j := range w.jobs {
 		truncated, err := w.write(j)
-		if err != nil {
-			// The call id and the error only: never the texts, their size or any part of them.
+		// The call id and the error only: never the texts, their size or any part of them. Once
+		// Close has run out of time, the rest fail without a line each: the server logs one.
+		if err != nil && w.ctx.Err() == nil {
 			w.log.Warn("capture not stored", "call_id", j.c.CallID, "error", err)
 		}
 		w.mu.Lock()
@@ -215,7 +228,7 @@ func (w *Writer) write(j job) (truncated bool, err error) {
 			days = snap.Settings.CaptureDays
 		}
 	}
-	c.ExpiresAt = c.CreatedAt.Add(time.Duration(days) * 24 * time.Hour)
+	c.ExpiresAt = c.CreatedAt.AddDate(0, 0, days) // a Duration of days*24h overflows past 106,751 days
 
 	var sealed [2][]byte
 	for i, text := range [][]byte{c.Request, c.Response} {
@@ -250,6 +263,8 @@ func aad(project, callID string, part int) []byte {
 // Read returns a stored capture of the project, opened: core.ErrNotFound when there is none
 // (or it expired), ErrCannotOpen when it does not open, another error from the store as it came.
 func (w *Writer) Read(ctx context.Context, project, callID string) (request, response []byte, truncated bool, err error) {
+	// Postgres finds a UUID in any case, but the texts were sealed under the lower-case id bobr made.
+	callID = strings.ToLower(callID)
 	sealedReq, sealedResp, err := w.st.GetCapture(ctx, project, callID)
 	if err != nil {
 		return nil, nil, false, err

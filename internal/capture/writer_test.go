@@ -9,6 +9,7 @@ import (
 	"crypto/rand"
 	"errors"
 	"log/slog"
+	"runtime"
 	"strings"
 	"sync"
 	"testing"
@@ -256,17 +257,18 @@ func TestWriterCopiesTexts(t *testing.T) {
 func TestWriterCaptureDays(t *testing.T) {
 	for _, tc := range []struct {
 		reg  fakeRegistry
-		want time.Duration
+		days int
 	}{
-		{fakeRegistry{days: 3}, 3 * 24 * time.Hour},
-		{fakeRegistry{err: errors.New("no such project")}, 30 * 24 * time.Hour},
+		{fakeRegistry{days: 3}, 3},
+		{fakeRegistry{err: errors.New("no such project")}, 30},
+		{fakeRegistry{days: 200000}, 200000}, // more days than a time.Duration holds
 	} {
 		h := newHarness(t, nil, tc.reg, capture.Options{})
 		h.w.Capture(context.Background(), row(call1), []byte("ask-1"), []byte("answer-1"))
 		flush(t, h.w)
 		p := h.st.stored()[0]
-		if got := p.c.ExpiresAt.Sub(p.c.CreatedAt); got != tc.want {
-			t.Fatalf("registry %+v: lives %v, want %v", tc.reg, got, tc.want)
+		if want := clockTime.AddDate(0, 0, tc.days); !p.c.CreatedAt.Equal(clockTime) || !p.c.ExpiresAt.Equal(want) {
+			t.Fatalf("registry %+v: created %v, expires %v, want %v", tc.reg, p.c.CreatedAt, p.c.ExpiresAt, want)
 		}
 	}
 }
@@ -359,6 +361,31 @@ func TestWriterRefusesWhenFull(t *testing.T) {
 	close(st2.hold)
 }
 
+func TestWriterRefusesWithoutCopying(t *testing.T) {
+	st := &fakeStore{hold: make(chan struct{}), entered: make(chan string, 10)}
+	h := newHarness(t, st, nil, capture.Options{QueueSize: 1})
+	ctx := context.Background()
+	h.w.Capture(ctx, row(call1), []byte("ask-1"), []byte("answer-1"))
+	<-st.entered                                                      // the first is held in the store
+	h.w.Capture(ctx, row(call2), []byte("ask-2"), []byte("answer-2")) // the second fills the queue
+	big := bytes.Repeat([]byte("x"), 1<<20)
+	var before, after runtime.MemStats
+	runtime.ReadMemStats(&before)
+	for range 10 {
+		if h.w.Capture(ctx, row(call3), big, big) {
+			t.Fatal("Capture into a full queue returned true")
+		}
+	}
+	runtime.ReadMemStats(&after)
+	if n := after.TotalAlloc - before.TotalAlloc; n > 1<<20 {
+		t.Fatalf("10 refused captures of 2 MiB allocated %d bytes", n)
+	}
+	if s := h.w.Stats(); s.Refused != 10 || s.Accepted != 2 {
+		t.Fatalf("stats %+v", s)
+	}
+	close(st.hold)
+}
+
 func TestWriterFailedWriteLogsNoText(t *testing.T) {
 	st := &fakeStore{fail: errors.New("database is down")}
 	h := newHarness(t, st, nil, capture.Options{})
@@ -407,6 +434,10 @@ func TestWriterClose(t *testing.T) {
 		t.Fatalf("stats %+v", s)
 	}
 	flush(t, h2.w) // everything accepted was given up on
+	// The server logs one line for a Close that ran out of time, not one per capture.
+	if logs := h2.log.String(); strings.Contains(logs, "capture not stored") {
+		t.Fatalf("log:\n%s", logs)
+	}
 }
 
 func TestWriterSweeps(t *testing.T) {
@@ -431,5 +462,15 @@ func TestWriterSweeps(t *testing.T) {
 	}
 	if s := h2.w.Stats(); s.Removed < 4 {
 		t.Fatalf("stats %+v", s)
+	}
+
+	// After the first sweep, the writer sweeps again every SweepEvery.
+	h3 := newHarness(t, nil, nil, capture.Options{FirstSweep: 10 * time.Millisecond, SweepEvery: 10 * time.Millisecond})
+	deadline = time.Now().Add(time.Second)
+	for h3.w.Stats().Removed < 3*4 {
+		if time.Now().After(deadline) {
+			t.Fatalf("fewer than 3 sweeps within a second: %+v", h3.w.Stats())
+		}
+		time.Sleep(5 * time.Millisecond)
 	}
 }
