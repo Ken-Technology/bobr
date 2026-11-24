@@ -7,6 +7,9 @@ import (
 	"log/slog"
 	"time"
 
+	"github.com/Ken-Technology/bobr/internal/ab"
+	"github.com/Ken-Technology/bobr/internal/ab/assign"
+	abjob "github.com/Ken-Technology/bobr/internal/ab/job"
 	"github.com/Ken-Technology/bobr/internal/adapter/anthropic"
 	"github.com/Ken-Technology/bobr/internal/adapter/openai"
 	"github.com/Ken-Technology/bobr/internal/api"
@@ -49,6 +52,7 @@ func Wire(cfg config.Config, st core.Store, log *slog.Logger, version string) (a
 	// prompts: the prompt guard.
 
 	// ab: the experiment state guard.
+	st = ab.Guard(st)
 
 	st = changehook.Wrap(st, box, outbound.NewClient(cfg.OutboundPrivate == "deny"), log)
 
@@ -132,6 +136,7 @@ func Wire(cfg config.Config, st core.Store, log *slog.Logger, version string) (a
 	// evals: the eval runner.
 
 	// ab: the experiments.
+	p.Jobs = append(p.Jobs, abjob.Job())
 
 	// catalog: the model catalog.
 
@@ -172,6 +177,7 @@ func Wire(cfg config.Config, st core.Store, log *slog.Logger, version string) (a
 	// catalog: family names to models.
 
 	// ab: the experiment's assignment.
+	p.Resolver = assign.Wrap(p.Resolver)
 
 	// prompts: the prompt fill.
 

@@ -29,12 +29,12 @@ func TestMigrateTwiceIsANoOp(t *testing.T) {
 	}
 	rows, _ := st.Pool().Query(ctx, `SELECT version FROM schema_migrations ORDER BY version`)
 	versions, err := pgx.CollectRows(rows, pgx.RowTo[int32])
-	if err != nil || !slices.Equal(versions, []int32{1, 2, 3, 300, 700}) {
+	if err != nil || !slices.Equal(versions, []int32{1, 2, 3, 300, 600, 700}) {
 		t.Fatalf("schema_migrations: %v %v", versions, err)
 	}
 	rows, _ = st.Pool().Query(ctx, `SELECT table_name::text FROM information_schema.tables WHERE table_schema = 'public' ORDER BY 1`)
 	tables, err := pgx.CollectRows(rows, pgx.RowTo[string])
-	want := []string{"api_keys", "budget_alerts", "budget_defs", "budget_leases", "budget_nodes", "budget_spend", "calls", "captures", "catalog_history", "catalog_models", "catalog_offers", "catalog_runs",
+	want := []string{"ab_outcomes", "ab_replays", "ab_reports", "api_keys", "budget_alerts", "budget_defs", "budget_leases", "budget_nodes", "budget_spend", "calls", "captures", "catalog_history", "catalog_models", "catalog_offers", "catalog_runs",
 		"catalog_source_state", "change_webhook_cursors", "family_moves", "notices", "projects", "registry_changes", "registry_objects",
 		"review_items", "schema_migrations", "secrets", "vendor_bills", "vendor_capacity", "vendor_holds", "vendor_listings"}
 	if err != nil || !slices.Equal(tables, want) {

@@ -22,6 +22,8 @@ type Snapshot struct {
 	Groups       map[string]GroupSpec
 	Operations   map[string]OperationSpec
 	Overrides    []OverrideSpec
+	Experiments  map[string]ExperimentSpec // by name
+	running      map[string]string         // the experiment in force by operation, once IndexRunning built it
 
 	Families       map[string]FamilySpec        // the project's families, by name
 	FamilyVersion  map[string]int64             // each family object's version, for a write that expects it
@@ -206,6 +208,7 @@ type Store interface {
 	// evals: the eval runner's store interface.
 
 	// ab: the experiments' store interface.
+	ABStore
 
 	// catalog: the model catalog's store interface.
 	CatalogStore
@@ -301,6 +304,12 @@ type Target struct {
 	ServiceTier    string
 	Route          RouteVendor
 	Tier           int // 0-based index of the tier in the effective route
+
+	// adapters: what the adapters need beyond the foundation's fields. simple.TargetFor fills them.
+	VendorSpec      VendorSpec            // the vendor's whole spec: auth mode, platform, region, query, mapping
+	Dialect         Dialect               // MergeDialect(the vendor's, the route vendor's)
+	Via             OperationType         // Route.Via
+	ThinkingBudgets map[ThinkingLevel]int // the route vendor's capabilities when set, else the model's
 }
 
 // VendorError is the only error type an adapter returns for a vendor failure.
