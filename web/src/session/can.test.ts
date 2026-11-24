@@ -4,8 +4,8 @@
 import { describe, expect, it } from 'vitest';
 import { can, type Session } from './session';
 
-const as = (role: 'call' | 'read' | 'change' | 'admin', roleKnown = true): Session => ({
-  status: 'signed-in', mode: 'oidc', roleKnown, principal: { project: 'demo', name: 'ana@example.com', kind: 'user', role },
+const as = (role: 'call' | 'read' | 'change' | 'admin'): Session => ({
+  status: 'signed-in', mode: 'oidc', principal: { project: 'demo', name: 'ana@example.com', kind: 'user', role },
 });
 
 describe('can', () => {
@@ -17,7 +17,7 @@ describe('can', () => {
     expect(can(as('call'), 'read')).toBe(false);
   });
 
-  it('allows everything while the role is unknown', () => {
-    expect(can(as('read', false), 'admin')).toBe(true);
+  it('allows nothing without a principal', () => {
+    expect(can({ status: 'signed-out', mode: 'oidc' }, 'read')).toBe(false);
   });
 });

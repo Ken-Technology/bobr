@@ -97,8 +97,8 @@ type CallRow struct {
 	Sensitive     bool          `json:"sensitive,omitempty"`
 	HasCapture    bool          `json:"has_capture,omitempty"`
 
-	// The fields below are filled by later tasks and workstreams. Each column has a default every
-	// older row keeps.
+	// The fields below are filled by the pipeline and the workstreams that hook into it. Each column has a
+	// default every older row keeps.
 	CacheReason   string  `json:"cache_reason,omitempty"`   // why the response cache bypassed, refreshed or did not store
 	CacheHitOf    string  `json:"cache_hit_of,omitempty"`   // on a cache hit: the call_id whose answer was served
 	SavedUSD      float64 `json:"saved_usd,omitempty"`      // on a cache hit: what that call cost

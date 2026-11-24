@@ -216,6 +216,9 @@ func decodeContent(raw json.RawMessage) ([]core.ContentPart, error) {
 		if json.Unmarshal(item, &p) != nil || p.Type == "" || json.Unmarshal(item, &keys) != nil {
 			return nil, errors.New("each content part must be an object with a type")
 		}
+		if !plainKey(p.Type) { // the type becomes the part's type, which an encoder may name in its error
+			return nil, errors.New("a content part's type must be at most 64 characters of a-z, 0-9 and _")
+		}
 		switch p.Type {
 		case "text":
 			if p.Text == nil {
@@ -329,13 +332,29 @@ func encodeContent(parts []core.ContentPart, raw bool) (any, error) {
 			out = append(out, p.Raw)
 		case p.Type == core.PartText:
 			out = append(out, map[string]string{"type": "text", "text": p.Text})
+		case p.Type == core.PartImage && p.ImageURL == "":
+			return nil, errors.New("an image with no URL (a file source) cannot be sent to an OpenAI-format vendor")
 		case p.Type == core.PartImage:
 			out = append(out, map[string]any{"type": "image_url", "image_url": map[string]string{"url": p.ImageURL}})
 		default:
-			return nil, fmt.Errorf("a %s part cannot be sent to an OpenAI-format vendor", p.Type)
+			return nil, fmt.Errorf("a %s part cannot be sent to an OpenAI-format vendor", cut(string(p.Type), 40))
 		}
 	}
 	return out, nil
+}
+
+// plainKey reports whether a name the caller sent is short and plain enough to name back in an error:
+// at most 64 bytes of lowercase letters, digits and underscores.
+func plainKey(k string) bool {
+	if k == "" || len(k) > 64 {
+		return false
+	}
+	for _, r := range k {
+		if (r < 'a' || r > 'z') && (r < '0' || r > '9') && r != '_' {
+			return false
+		}
+	}
+	return true
 }
 
 // completion is an OpenAI chat completion, as vendors send it and as bobr answers.

@@ -138,18 +138,10 @@ func (s *StreamWriter) Write(c *core.Chunk) error {
 
 // End finishes the stream: with err nil, it closes the open block, writes each tool call as a whole tool_use
 // block in index order, and sends message_delta and message_stop; with err set, it drops the tool calls and
-// sends one error event. Call it exactly once.
+// sends one error event, whose message inErrorMessage writes. Call it exactly once.
 func (s *StreamWriter) End(err error) error {
 	if err != nil {
-		msg := err.Error()
-		var ve *core.VendorError
-		if errors.As(err, &ve) {
-			msg = ve.Message
-			if msg == "" {
-				msg = string(ve.Kind)
-			}
-		}
-		return s.inSend(inStreamEvent{Type: "error", Error: &inErrorBody{Type: inErrorType(err), Message: msg}})
+		return s.inSend(inStreamEvent{Type: "error", Error: &inErrorBody{Type: inErrorType(err), Message: inErrorMessage(err)}})
 	}
 	if err := s.inStart(""); err != nil {
 		return err
@@ -166,6 +158,29 @@ func (s *StreamWriter) End(err error) error {
 		return err
 	}
 	return s.inSend(inStreamEvent{Type: "message_stop"})
+}
+
+// inErrorMessage is the message of a stream's error event. Like the answer of a call that is not streamed, it
+// never holds an address or a key: auth and billing get fixed text, a vendor error keeps its message (its kind
+// when it has none), core.Errorf's text for a request bobr refused is kept, and any other error points to the
+// server log.
+func inErrorMessage(err error) string {
+	var ve *core.VendorError
+	switch {
+	case errors.As(err, &ve):
+		switch {
+		case ve.Kind == core.ErrAuth:
+			return "the vendor did not accept the key bobr holds for it"
+		case ve.Kind == core.ErrBilling:
+			return "the vendor account is out of credit or over its quota"
+		case ve.Message != "":
+			return ve.Message
+		}
+		return string(ve.Kind)
+	case errors.Is(err, core.ErrInvalid), errors.Is(err, core.ErrNotFound):
+		return err.Error()
+	}
+	return "internal error; the server log has the details"
 }
 
 // inToolCalls writes each kept tool call, in index order, as content_block_start with an empty input, one
