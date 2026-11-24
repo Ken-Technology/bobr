@@ -1,0 +1,35 @@
+# Copyright 2026 The bobr Authors
+# SPDX-License-Identifier: Apache-2.0
+
+# The collector of compose.otel.yaml. The traces/bobr pipeline writes what bobr
+# exports to /otel-out/bobr.jsonl, one export per line. The traces/apps pipeline
+# forwards what apps send to bobr's OTLP ingest, with the call key in
+# BOBR_INGEST_KEY.
+
+receivers:
+  otlp/bobr:
+    protocols:
+      http:
+        endpoint: 0.0.0.0:4318
+  otlp/apps:
+    protocols:
+      http:
+        endpoint: 0.0.0.0:4319
+
+exporters:
+  file:
+    path: /otel-out/bobr.jsonl
+  otlphttp/bobr:
+    traces_endpoint: http://bobr:8080/otlp/v1/traces
+    encoding: proto
+    headers:
+      Authorization: "Bearer ${env:BOBR_INGEST_KEY}"
+
+service:
+  pipelines:
+    traces/bobr:
+      receivers: [otlp/bobr]
+      exporters: [file]
+    traces/apps:
+      receivers: [otlp/apps]
+      exporters: [otlphttp/bobr]
