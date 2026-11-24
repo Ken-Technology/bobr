@@ -16,11 +16,7 @@ import (
 
 // The inbound side of the Anthropic format: POST /v1/messages bodies in, Anthropic Messages out.
 
-var (
-	inErrTools = errors.New("tools arrive in a later release")
-	inErrJSON  = errors.New("JSON output arrives in a later release")
-	inErrCache = errors.New("cache_control must be ephemeral with ttl 5m or 1h")
-)
+var inErrCache = errors.New("cache_control must be ephemeral with ttl 5m or 1h")
 
 // inDecoded is every top-level key DecodeRequest reads; any other goes to Extra as it came.
 var inDecoded = map[string]bool{
@@ -35,10 +31,10 @@ func DecodeRequest(body []byte) (req *core.Request, model string, err error) {
 	if json.Unmarshal(body, &top) != nil || top == nil {
 		return nil, "", errors.New("the body must be a JSON object")
 	}
-	if inPresent(top["tools"]) || inPresent(top["tool_choice"]) {
-		return nil, "", inErrTools
-	}
 	req = &core.Request{Format: "anthropic"}
+	if err := inTools(top, req); err != nil {
+		return nil, "", err
+	}
 	if err := inField(top, "model", &model); err != nil {
 		return nil, "", err
 	}
@@ -63,6 +59,9 @@ func DecodeRequest(body []byte) (req *core.Request, model string, err error) {
 	}
 	effort, err := inEffort(top["output_config"])
 	if err != nil {
+		return nil, "", err
+	}
+	if req.ResponseFormat, err = inFormat(top["output_config"]); err != nil {
 		return nil, "", err
 	}
 	var passThinking bool
@@ -155,12 +154,40 @@ func inMessages(raw json.RawMessage) ([]core.Message, error) {
 		case json.Unmarshal(m.Content, &s) == nil:
 			msg.Content = []core.ContentPart{{Type: core.PartText, Text: s}}
 		case json.Unmarshal(m.Content, &blocks) == nil:
+			// A user message's tool results become one tool message each, before the message's other blocks.
+			var results []core.Message
 			for j, b := range blocks {
-				p, err := inBlock(b)
+				var err error
+				switch inBlockType(b) {
+				case "tool_use":
+					if m.Role != string(core.RoleAssistant) {
+						return nil, fmt.Errorf("messages[%d].content[%d]: a tool_use block belongs in an assistant message", i, j)
+					}
+					var call core.ToolCall
+					if call, err = inToolUse(b); err == nil {
+						msg.ToolCalls = append(msg.ToolCalls, call)
+					}
+				case "tool_result":
+					if m.Role != string(core.RoleUser) {
+						return nil, fmt.Errorf("messages[%d].content[%d]: a tool_result block belongs in a user message", i, j)
+					}
+					var result core.Message
+					if result, err = inToolResult(b); err == nil {
+						results = append(results, result)
+					}
+				default:
+					var p core.ContentPart
+					if p, err = inBlock(b); err == nil {
+						msg.Content = append(msg.Content, p)
+					}
+				}
 				if err != nil {
 					return nil, fmt.Errorf("messages[%d].content[%d]: %w", i, j, err)
 				}
-				msg.Content = append(msg.Content, p)
+			}
+			out = append(out, results...)
+			if len(results) > 0 && len(msg.Content) == 0 {
+				continue
 			}
 		default:
 			return nil, fmt.Errorf("messages[%d].content must be a string or an array of content blocks", i)
@@ -226,7 +253,7 @@ func inBlock(raw json.RawMessage) (core.ContentPart, error) {
 	case "redacted_thinking":
 		return core.ContentPart{Type: core.PartThinking, Raw: raw}, nil
 	case "tool_use", "tool_result":
-		return core.ContentPart{}, inErrTools
+		return core.ContentPart{}, fmt.Errorf("a %s block cannot be here", head.Type)
 	}
 	return core.ContentPart{Type: core.PartType(head.Type), Raw: raw, Cache: cache}, nil
 }
@@ -254,7 +281,8 @@ func inCache(raw json.RawMessage) (*core.CacheHint, error) {
 	return nil, inErrCache
 }
 
-// inEffort reads output_config: its effort as a level ("" when none is given). format and any other key are refused.
+// inEffort reads output_config: its effort as a level ("" when none is given). inFormat reads its format;
+// any other key is refused.
 func inEffort(raw json.RawMessage) (core.ThinkingLevel, error) {
 	if !inPresent(raw) {
 		return core.ThinkingUnset, nil
@@ -281,9 +309,6 @@ func inEffort(raw json.RawMessage) (core.ThinkingLevel, error) {
 				return "", errors.New("output_config.effort must be low, medium, high, xhigh or max")
 			}
 		case "format":
-			if inPresent(v) {
-				return "", inErrJSON
-			}
 		default:
 			if !inPlainKey(k) {
 				return "", errors.New("output_config has a key that is not supported yet")
@@ -392,7 +417,7 @@ func inUsageOf(u core.Usage) *inUsage {
 
 // EncodeResponse writes resp as an Anthropic Message that names model. It writes text parts, a part's Raw
 // (unless the answer came in another vendor format, whose Raw is not Anthropic's), and thinking that has a
-// signature; it leaves out anything else, and every key of resp.Extra.
+// signature, then one tool_use block per tool call; it leaves out anything else, and every key of resp.Extra.
 func EncodeResponse(resp *core.Response, model string) ([]byte, error) {
 	sameFormat := resp.Format == "" || resp.Format == "anthropic"
 	content := make([]any, 0, len(resp.Content))
@@ -405,6 +430,13 @@ func EncodeResponse(resp *core.Response, model string) ([]byte, error) {
 		case p.Type == core.PartThinking && p.Signature != "":
 			content = append(content, inThinkingBlock{Type: "thinking", Thinking: p.Text, Signature: p.Signature})
 		}
+	}
+	for _, c := range resp.ToolCalls {
+		input := c.Arguments
+		if !inPresent(input) {
+			input = json.RawMessage("{}")
+		}
+		content = append(content, inToolUseBlock{Type: "tool_use", ID: c.ID, Name: c.Name, Input: input})
 	}
 	stop := inStopReason(resp.FinishReason)
 	return json.Marshal(inMessage{ID: resp.ID, Type: "message", Role: "assistant", Model: model, Content: content,
@@ -446,4 +478,162 @@ func inErrorType(err error) string {
 		return "not_found_error"
 	}
 	return "api_error"
+}
+
+// inTools reads tools and tool_choice onto req. A tool with no type, or type custom, is a function the caller
+// runs; a server tool (any other type) is refused.
+func inTools(top map[string]json.RawMessage, req *core.Request) error {
+	if raw := top["tools"]; inPresent(raw) {
+		var tools []struct {
+			Type         string          `json:"type"`
+			Name         string          `json:"name"`
+			Description  string          `json:"description"`
+			InputSchema  json.RawMessage `json:"input_schema"`
+			Strict       *bool           `json:"strict"`
+			CacheControl json.RawMessage `json:"cache_control"`
+		}
+		if json.Unmarshal(raw, &tools) != nil {
+			return errors.New("tools must be an array of tool objects")
+		}
+		for _, t := range tools {
+			switch {
+			case t.Type != "" && t.Type != "custom" && inPlainKey(t.Type):
+				return fmt.Errorf("%s tools are not supported yet", t.Type)
+			case t.Type != "" && t.Type != "custom":
+				return errors.New("tools of that type are not supported yet")
+			case t.Name == "":
+				return errors.New("each tool needs a name")
+			}
+			cache, err := inCache(t.CacheControl)
+			if err != nil {
+				return err
+			}
+			tool := core.Tool{Name: t.Name, Description: t.Description, Strict: t.Strict != nil && *t.Strict, Cache: cache}
+			if inPresent(t.InputSchema) {
+				tool.Schema = t.InputSchema
+			}
+			req.Tools = append(req.Tools, tool)
+		}
+	}
+	if raw := top["tool_choice"]; inPresent(raw) {
+		var c struct {
+			Type            string `json:"type"`
+			Name            string `json:"name"`
+			DisableParallel *bool  `json:"disable_parallel_tool_use"`
+		}
+		if json.Unmarshal(raw, &c) != nil {
+			return errors.New("tool_choice must be an object with a type")
+		}
+		choice := &core.ToolChoice{DisableParallel: c.DisableParallel != nil && *c.DisableParallel}
+		switch c.Type {
+		case "auto", "none":
+			choice.Mode = c.Type
+		case "any":
+			choice.Mode = "required"
+		case "tool":
+			if c.Name == "" {
+				return errors.New("tool_choice of type tool needs a name")
+			}
+			choice.Mode, choice.Name = "tool", c.Name
+		default:
+			return errors.New("tool_choice type must be auto, any, tool or none")
+		}
+		req.ToolChoice = choice
+	}
+	return nil
+}
+
+// inFormat reads output_config.format: a JSON schema the answer must match, which Anthropic always keeps
+// to strictly. nil when there is none.
+func inFormat(raw json.RawMessage) (*core.ResponseFormat, error) {
+	var cfg struct {
+		Format json.RawMessage `json:"format"`
+	}
+	if !inPresent(raw) || json.Unmarshal(raw, &cfg) != nil || !inPresent(cfg.Format) {
+		return nil, nil // inEffort refuses an output_config that is not an object
+	}
+	var f struct {
+		Type   string          `json:"type"`
+		Schema json.RawMessage `json:"schema"`
+	}
+	if json.Unmarshal(cfg.Format, &f) != nil || f.Type != "json_schema" {
+		return nil, errors.New("output_config.format must have type json_schema")
+	}
+	if !inPresent(f.Schema) {
+		return nil, errors.New("output_config.format needs a schema")
+	}
+	return &core.ResponseFormat{Type: "json_schema", Schema: f.Schema, Strict: true}, nil
+}
+
+// inBlockType is the type of a content block, or "" when it has none.
+func inBlockType(raw json.RawMessage) string {
+	var head struct {
+		Type string `json:"type"`
+	}
+	_ = json.Unmarshal(raw, &head)
+	return head.Type
+}
+
+// inToolUse reads an assistant's tool_use block into a tool call; an absent input is {}.
+func inToolUse(raw json.RawMessage) (core.ToolCall, error) {
+	var b struct {
+		ID    string          `json:"id"`
+		Name  string          `json:"name"`
+		Input json.RawMessage `json:"input"`
+	}
+	if json.Unmarshal(raw, &b) != nil || b.ID == "" || b.Name == "" {
+		return core.ToolCall{}, errors.New("a tool_use block needs an id and a name")
+	}
+	if !inPresent(b.Input) {
+		b.Input = json.RawMessage("{}")
+	}
+	return core.ToolCall{ID: b.ID, Name: b.Name, Arguments: b.Input}, nil
+}
+
+// inToolResult reads a user's tool_result block into a tool message. Its content is a string (one text part)
+// or an array of blocks; the block's cache_control goes on its last part.
+func inToolResult(raw json.RawMessage) (core.Message, error) {
+	var b struct {
+		ToolUseID    string          `json:"tool_use_id"`
+		Content      json.RawMessage `json:"content"`
+		IsError      *bool           `json:"is_error"`
+		CacheControl json.RawMessage `json:"cache_control"`
+	}
+	if json.Unmarshal(raw, &b) != nil || b.ToolUseID == "" {
+		return core.Message{}, errors.New("a tool_result block needs a tool_use_id")
+	}
+	msg := core.Message{Role: core.RoleTool, ToolCallID: b.ToolUseID, IsError: b.IsError != nil && *b.IsError}
+	var s string
+	var blocks []json.RawMessage
+	switch {
+	case !inPresent(b.Content):
+	case json.Unmarshal(b.Content, &s) == nil:
+		msg.Content = []core.ContentPart{{Type: core.PartText, Text: s}}
+	case json.Unmarshal(b.Content, &blocks) == nil:
+		for _, block := range blocks {
+			p, err := inBlock(block)
+			if err != nil {
+				return core.Message{}, fmt.Errorf("a tool_result block's content: %w", err)
+			}
+			msg.Content = append(msg.Content, p)
+		}
+	default:
+		return core.Message{}, errors.New("a tool_result block's content must be a string or an array of blocks")
+	}
+	cache, err := inCache(b.CacheControl)
+	if err != nil {
+		return core.Message{}, err
+	}
+	if cache != nil && len(msg.Content) > 0 {
+		msg.Content[len(msg.Content)-1].Cache = cache
+	}
+	return msg, nil
+}
+
+// inToolUseBlock is a tool_use block of an answer.
+type inToolUseBlock struct {
+	Type  string          `json:"type"`
+	ID    string          `json:"id"`
+	Name  string          `json:"name"`
+	Input json.RawMessage `json:"input"`
 }
