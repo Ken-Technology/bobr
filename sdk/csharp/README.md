@@ -39,11 +39,13 @@ await foreach (var ev in bobr.StreamAsync(new CallRequest { Operation = "support
 }
 ```
 
+Besides `Tenant`, a `CallRequest` can set `Entity`, `Unit`, `Session`, `Run` (the eval run the call belongs to, sent as `X-Bobr-Run`) and `TraceParent` (the W3C trace context of your span, sent as `traceparent`). Each travels as a header, so it must be printable ASCII.
+
 `ResolveAsync` returns the config a call would run with: the typed fields, and `Raw`, bobr's JSON as it was sent. `ReportAsync` posts ledger rows made elsewhere, as `JsonObject`s in bobr's `CallRow` shape. `FlushAsync` posts the rows of direct calls that are still queued and returns how many are left.
 
 ## When the gateway is down
 
-The gateway is down when a request gets no HTTP answer, or a 502, 503 or 504 without an `X-Bobr-Call-Id` header. Then, if the app holds a key for the operation's first vendor and that vendor speaks the OpenAI format, the client calls it directly with the last config it resolved for that operation, tenant and entity, and posts the call's ledger row once the gateway answers again. With no key, no cached config or another kind of vendor, the call fails with `gateway_unreachable`.
+The gateway is down when a request gets no HTTP answer, or a 502, 503 or 504 without an `X-Bobr-Call-Id` header. Then, if the app holds a key for the operation's first vendor and that vendor speaks the OpenAI format, the client calls it directly with the last config it resolved for that operation, tenant and entity, and posts the call's ledger row once the gateway answers again. With no key, no cached config or another kind of vendor, the call fails with `gateway_unreachable`. The direct call goes only to an https endpoint or one on this machine: the app's vendor key never travels over plain http.
 
 ```csharp
 using var bobr = new BobrClient(new BobrOptions

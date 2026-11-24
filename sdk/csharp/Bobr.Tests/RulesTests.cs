@@ -14,21 +14,22 @@ public class RulesTests
 {
     static CancellationToken Ct => TestContext.Current.CancellationToken;
 
-    // FakeBobr is a fake bobr at http://bobr.test in front of the vendor at http://vendor.test: resolve answers
-    // ResolvedJson, the chat route answers gateway(request), the ledger answers ledger(request), and the
-    // vendor answers CompletionJson.
+    // FakeBobr is a fake bobr at http://bobr.test in front of the vendor at https://vendor.test: resolve answers
+    // ResolvedBody (ResolvedJson unless a test sets it), the chat route answers gateway(request), the ledger
+    // answers ledger(request), and the vendor answers CompletionJson.
     sealed class FakeBobr
     {
         public Func<HttpRequestMessage, CancellationToken, Task<HttpResponseMessage>> Gateway { get; set; } =
             (_, _) => Task.FromResult(FakeHandler.Json(CompletionJson, BobrHeaders));
         public Func<HttpRequestMessage, HttpResponseMessage> Ledger { get; set; } = _ => FakeHandler.Json("""{"inserted":0,"skipped":0}""");
         public bool Up { get; set; } = true;
+        public string ResolvedBody { get; set; } = ResolvedJson;
         public FakeHandler Handler { get; }
 
         public FakeBobr() => Handler = new FakeHandler((request, ct) =>
         {
             var url = request.RequestUri!.ToString();
-            if (url.StartsWith("http://vendor.test/"))
+            if (url.StartsWith("https://vendor.test/"))
             {
                 return Task.FromResult(FakeHandler.Json(CompletionJson));
             }
@@ -38,7 +39,7 @@ public class RulesTests
             }
             if (url.Contains("/admin/v1/resolve"))
             {
-                return Task.FromResult(FakeHandler.Json(ResolvedJson));
+                return Task.FromResult(FakeHandler.Json(ResolvedBody));
             }
             return url.Contains("/v1/ledger/calls") ? Task.FromResult(Ledger(request)) : Gateway(request, ct);
         });
@@ -69,7 +70,7 @@ public class RulesTests
         var e = await Assert.ThrowsAsync<BobrException>(() => client.CallAsync(Ask, Ct));
         Assert.Equal(("server_error", "m", 502, "c9", false, TimeSpan.Zero), (e.Code, e.Message, e.Status, e.CallId, e.Retryable, e.RetryAfter));
         Assert.Equal(1, bobr.Count("http://bobr.test/v1/chat/completions")); // R13: sent once
-        Assert.Equal(0, bobr.Count("http://vendor.test/"));
+        Assert.Equal(0, bobr.Count("https://vendor.test/"));
     }
 
     [Theory]
@@ -84,7 +85,7 @@ public class RulesTests
 
         var result = await client.CallAsync(Ask, Ct);
         Assert.Equal(("direct", "fake-a", "hi there"), (result.Via, result.Vendor, result.Text));
-        Assert.Equal(1, bobr.Count("http://vendor.test/"));
+        Assert.Equal(1, bobr.Count("https://vendor.test/"));
     }
 
     [Fact]
@@ -127,7 +128,7 @@ public class RulesTests
 
         var e = await Assert.ThrowsAsync<BobrException>(() => client.CallAsync(Ask, Ct));
         Assert.Equal(("timeout", 0), (e.Code, e.Status));
-        Assert.Equal(0, bobr.Count("http://vendor.test/"));
+        Assert.Equal(0, bobr.Count("https://vendor.test/"));
     }
 
     [Fact]
@@ -145,7 +146,7 @@ public class RulesTests
         cancel.CancelAfter(50);
 
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => client.CallAsync(Ask, cancel.Token));
-        Assert.Equal(0, bobr.Count("http://vendor.test/"));
+        Assert.Equal(0, bobr.Count("https://vendor.test/"));
     }
 
     const string StreamBody = """
@@ -464,5 +465,136 @@ public class RulesTests
         Assert.Equal(("xhigh", 0.2), ((string?)body!["reasoning_effort"], (double?)body["temperature"]));
         Assert.False(body.AsObject().ContainsKey("max_tokens"));
         Assert.Contains(bobr.Handler.Seen, s => s.Url == "http://bobr.test/admin/v1/resolve?operation=support.reply&type=chat&tenant=t1&entity=e1&unit=u1");
+    }
+
+    const string TraceParent = "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01";
+
+    [Fact]
+    public async Task ACallSendsTheRunAndTraceParent()
+    {
+        var bobr = new FakeBobr();
+        using var client = bobr.Client();
+        await client.CallAsync(Ask with { Run = "r1", TraceParent = TraceParent }, Ct);
+        await client.CallAsync(Ask, Ct);
+
+        var calls = bobr.Handler.Seen.Where(s => s.Url == "http://bobr.test/v1/chat/completions").Select(s => s.Request).ToList();
+        Assert.Equal(2, calls.Count);
+        Assert.Equal("r1", calls[0].Headers.GetValues("X-Bobr-Run").Single());
+        Assert.Equal(TraceParent, calls[0].Headers.GetValues("traceparent").Single());
+        Assert.False(calls[1].Headers.Contains("X-Bobr-Run"));
+        Assert.False(calls[1].Headers.Contains("traceparent"));
+
+        // Both go through the printable-ASCII check of the other scope headers, before anything is sent.
+        await Assert.ThrowsAsync<ArgumentException>(() => client.CallAsync(Ask with { Run = "r\n1" }, Ct));
+        await Assert.ThrowsAsync<ArgumentException>(() => client.CallAsync(Ask with { TraceParent = "00-é" }, Ct));
+        Assert.Equal(2, bobr.Count("http://bobr.test/v1/chat/completions"));
+    }
+
+    [Theory]
+    [InlineData("http://vendor.test/v1", "http://vendor.test")]
+    [InlineData("http://10.0.0.5/v1", "http://10.0.0.5")]
+    [InlineData("http://[::2]/v1", "http://[::2]")]
+    public async Task AVendorKeyGoesOnlyOverHttpsOrToALoopbackAddress(string baseUrl, string origin)
+    {
+        var bobr = new FakeBobr { ResolvedBody = ResolvedJson.Replace("https://vendor.test/v1/", baseUrl) };
+        using var client = bobr.Client();
+        await client.ResolveAsync(new ResolveQuery { Operation = "support.reply" }, Ct);
+        bobr.Up = false;
+
+        var e = await Assert.ThrowsAsync<BobrException>(() => client.CallAsync(Ask, Ct));
+        Assert.Equal(("gateway_unreachable", 0), (e.Code, e.Status));
+        Assert.EndsWith($"the SDK sends a vendor key only over https or to a loopback address, and the endpoint of vendor fake-a is {origin}", e.Message);
+        Assert.DoesNotContain(bobr.Handler.Seen, s => !s.Url.StartsWith("http://bobr.test/")); // the key went nowhere
+
+        bobr.Up = true;
+        Assert.Equal(0, await client.FlushAsync(Ct));
+        Assert.Equal(0, bobr.Count("http://bobr.test/v1/ledger/calls")); // no row was queued
+    }
+
+    [Theory]
+    [InlineData("https://vendor.test/v1")]
+    [InlineData("http://localhost:9/v1")]
+    [InlineData("http://127.0.0.2:9/v1")]
+    [InlineData("http://[::1]:9/v1")]
+    public void AVendorKeyMayGoOverHttpsOrToALoopbackAddress(string baseUrl)
+    {
+        var config = Resolved.Parse(JsonSerializer.Deserialize<JsonElement>(ResolvedJson.Replace("https://vendor.test/v1/", baseUrl)));
+        var target = Direct.Plan(config, new Dictionary<string, string> { ["fake-a"] = "sk-a" }, "support.reply", "down");
+        Assert.Equal(("fake-a", baseUrl), (target.Vendor, target.Endpoint.BaseUrl));
+    }
+
+    [Theory]
+    [InlineData("not a url")]
+    [InlineData("ftp://vendor.test/v1")]
+    [InlineData("/v1")] // an absolute file URI to .NET on Unix
+    public void ABaseUrlThatIsNotAnHttpUrlIsGatewayUnreachable(string baseUrl)
+    {
+        var config = Resolved.Parse(JsonSerializer.Deserialize<JsonElement>(ResolvedJson.Replace("https://vendor.test/v1/", baseUrl)));
+        var e = Assert.Throws<BobrException>(() => Direct.Plan(config, new Dictionary<string, string> { ["fake-a"] = "sk-a" }, "support.reply", "down"));
+        Assert.Equal(("gateway_unreachable", 0), (e.Code, e.Status));
+        Assert.EndsWith("the cached config's endpoint for vendor fake-a is not a valid http or https URL", e.Message);
+    }
+
+    [Fact]
+    public async Task TheDirectRowCarriesRunAndTraceId()
+    {
+        var bobr = new FakeBobr();
+        using var client = bobr.Client();
+        await client.ResolveAsync(new ResolveQuery { Operation = "support.reply" }, Ct);
+        bobr.Up = false;
+        var tagged = await client.CallAsync(Ask with { Run = "r1", TraceParent = TraceParent }, Ct);
+        var zeroTrace = await client.CallAsync(Ask with { TraceParent = "00-00000000000000000000000000000000-00f067aa0ba902b7-01" }, Ct);
+        bobr.Up = true;
+        Assert.Equal(0, await client.FlushAsync(Ct));
+
+        var rows = bobr.Handler.Seen.Where(s => s.Url == "http://bobr.test/v1/ledger/calls").SelectMany(s => s.Body!["calls"]!.AsArray()).ToList();
+        Assert.Equal(2, rows.Count);
+        Assert.Equal((tagged.CallId, "r1", "4bf92f3577b34da6a3ce929d0e0e4736"), ((string?)rows[0]!["id"], (string?)rows[0]!["run"], (string?)rows[0]!["trace_id"]));
+        Assert.Equal(zeroTrace.CallId, (string?)rows[1]!["id"]);
+        Assert.False(rows[1]!.AsObject().ContainsKey("run"));
+        Assert.Equal(zeroTrace.CallId.Replace("-", ""), (string?)rows[1]!["trace_id"]);
+    }
+
+    const string CallIdHex = "0190a0b1c2d37e4f8a9b0c1d2e3f4a5b";
+
+    [Theory]
+    [InlineData(TraceParent, "4bf92f3577b34da6a3ce929d0e0e4736")]
+    [InlineData("00-4BF92F3577B34DA6A3CE929D0E0E4736-00F067AA0BA902B7-01", CallIdHex)] // uppercase hex
+    [InlineData("01-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01", CallIdHex)] // version 01
+    [InlineData("00-00000000000000000000000000000000-00f067aa0ba902b7-01", CallIdHex)] // an all-zero trace id
+    [InlineData("00-4bf92f3577b34da6a3ce929d0e0e4736-0000000000000000-01", CallIdHex)] // an all-zero parent id
+    [InlineData("00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-0", CallIdHex)] // 54 characters
+    [InlineData(null, CallIdHex)]
+    [InlineData(TraceParent + "\n", CallIdHex)] // $ would match before the newline; \z does not
+    public void TheTraceIdComesFromAValidTraceParentElseTheCallId(string? traceparent, string want) =>
+        Assert.Equal(want, Direct.TraceId(traceparent, "0190a0b1-c2d3-7e4f-8a9b-0c1d2e3f4a5b"));
+
+    [Fact]
+    public async Task UnknownValuesAreReadAsStrings()
+    {
+        var config = JsonNode.Parse(ResolvedJson)!.AsObject();
+        config["experiment"] = "e1";
+        config["model"]!["route"]![0]!["vendors"]![0]!["lane"] = "flex";
+        config["model"]!["price"]!["unit_kind"] = "page";
+        config["vendors"]!["fake-z"] = new JsonObject { ["adapter"] = "gemini", ["base_url"] = "https://vendor-z.test/v1" };
+        var bobr = new FakeBobr { ResolvedBody = config.ToJsonString() };
+        using var client = bobr.Client();
+
+        var resolved = await client.ResolveAsync(new ResolveQuery { Operation = "support.reply" }, Ct);
+        Assert.Equal("e1", resolved.Raw.GetProperty("experiment").GetString());
+        Assert.Equal("flex", resolved.Raw.GetProperty("model").GetProperty("route")[0].GetProperty("vendors")[0].GetProperty("lane").GetString());
+        Assert.Equal("page", resolved.Raw.GetProperty("model").GetProperty("price").GetProperty("unit_kind").GetString());
+        Assert.Equal("gemini", resolved.Vendors["fake-z"].Adapter);
+        Assert.Equal(("fake-a", 1.0, 2.0), (resolved.Model.Route[0].Vendors[0].Vendor, resolved.Model.Price!.Input, resolved.Model.Price.Output));
+
+        bobr.Up = false;
+        var result = await client.CallAsync(Ask, Ct);
+        Assert.Equal(("direct", "fake-a"), (result.Via, result.Vendor));
+        Assert.Equal(1, bobr.Count("https://vendor.test/"));
+
+        bobr.Up = true;
+        bobr.Gateway = Answer(HttpStatusCode.BadRequest, """{"error":{"code":"some_new_kind","message":"new"}}""", "application/json", ("X-Bobr-Call-Id", "c9"));
+        var e = await Assert.ThrowsAsync<BobrException>(() => client.CallAsync(Ask, Ct));
+        Assert.Equal(("some_new_kind", "new", 400, "c9"), (e.Code, e.Message, e.Status, e.CallId));
     }
 }
