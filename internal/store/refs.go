@@ -72,6 +72,7 @@ var modelNameKinds = []core.Kind{
 	core.KindModel,
 
 	// catalog: family
+	core.KindFamily,
 }
 
 // refProblems returns the names in one project's live objects that point nowhere, by every rule of refRules, sorted
