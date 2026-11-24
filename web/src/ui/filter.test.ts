@@ -31,6 +31,15 @@ describe('filter grammar', () => {
     ]);
   });
 
+  it('names the facet by its label in messages, and lists keys for an unknown one', () => {
+    const grp: Facet[] = [{ key: 'grp', label: 'group', values: ['north'] }];
+    expect(parseFilter('grp: x:1 grp:nope', grp).errors).toEqual([
+      'group needs a value.',
+      'Unknown filter "x". Filters: grp.',
+      '"nope" is not a group. Try: north.',
+    ]);
+  });
+
   it('writes filters back as text and as a link, and reads the link', () => {
     expect(formatFilter({ model: 'small-1', tenant: 'north team' }, '3f2a')).toBe('model:small-1 tenant:"north team" 3f2a');
     expect(filterHref('calls', { model: 'small-1', status: '' })).toBe('#/calls?model=small-1');

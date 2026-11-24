@@ -37,13 +37,17 @@ func (a *API) Routes() []Route {
 
 		{"DELETE /admin/v1/objects/{kind}/{name}", core.RoleChange, FormatAdmin, a.deleteObject},
 
-		{"GET /admin/v1/changes", core.RoleRead, FormatAdmin, a.notBuilt},
+		{"PATCH /admin/v1/objects/{kind}/{name}", core.RoleChange, FormatAdmin, a.patchObject},
 
-		{"POST /admin/v1/changes/{id}/revert", core.RoleChange, FormatAdmin, a.notBuilt},
+		{"POST /admin/v1/objects/{kind}/{name}/revert", core.RoleChange, FormatAdmin, a.revertObject},
 
-		{"GET /admin/v1/export", core.RoleRead, FormatAdmin, a.notBuilt},
+		{"GET /admin/v1/changes", core.RoleRead, FormatAdmin, a.listChanges},
 
-		{"POST /admin/v1/apply", core.RoleChange, FormatAdmin, a.notBuilt},
+		{"POST /admin/v1/changes/{id}/revert", core.RoleChange, FormatAdmin, a.revertChange},
+
+		{"GET /admin/v1/export", core.RoleRead, FormatAdmin, a.exportRegistry},
+
+		{"POST /admin/v1/apply", core.RoleChange, FormatAdmin, a.applyRegistry},
 
 		{"GET /admin/v1/keys", core.RoleAdmin, FormatAdmin, a.listKeys},
 
@@ -67,23 +71,23 @@ func (a *API) Routes() []Route {
 
 		{"POST /admin/v1/ledger/import", core.RoleAdmin, FormatAdmin, a.notBuilt},
 
-		{"GET /auth/login", RoleNone, FormatAdmin, a.notBuilt},
+		{"GET /auth/login", RoleNone, FormatAdmin, a.authLogin},
 
-		{"GET /auth/callback", RoleNone, FormatAdmin, a.notBuilt},
+		{"GET /auth/callback", RoleNone, FormatAdmin, a.authCallback},
 
-		{"POST /auth/logout", RoleNone, FormatAdmin, a.notBuilt},
+		{"POST /auth/logout", RoleNone, FormatAdmin, a.authLogout},
 
 		{"POST /v1/chat/completions", core.RoleCall, FormatOpenAI, a.chatCompletions},
 
-		{"POST /v1/embeddings", core.RoleCall, FormatOpenAI, a.notBuilt},
+		{"POST /v1/embeddings", core.RoleCall, FormatOpenAI, a.embeddings},
 
-		{"POST /v1/rerank", core.RoleCall, FormatAdmin, a.notBuilt},
+		{"POST /v1/rerank", core.RoleCall, FormatAdmin, a.rerank},
 
 		{"GET /v1/models", core.RoleCall, FormatOpenAI, a.listModels},
 
-		{"POST /v1/messages", core.RoleCall, FormatAnthropic, a.notBuilt},
+		{"POST /v1/messages", core.RoleCall, FormatAnthropic, a.messages},
 
-		{"POST /v1/calls", core.RoleCall, FormatAdmin, a.notBuilt},
+		{"POST /v1/calls", core.RoleCall, FormatAdmin, a.nativeCall},
 
 		{"POST /v1/ledger/calls", core.RoleCall, FormatAdmin, a.notBuilt},
 

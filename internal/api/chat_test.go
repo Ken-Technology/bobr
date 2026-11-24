@@ -15,6 +15,7 @@ import (
 	"github.com/Ken-Technology/bobr/internal/api"
 	"github.com/Ken-Technology/bobr/internal/core"
 	"github.com/Ken-Technology/bobr/internal/fakevendor"
+	"github.com/Ken-Technology/bobr/internal/route"
 	"github.com/Ken-Technology/bobr/internal/server/servertest"
 	"github.com/Ken-Technology/bobr/internal/simple"
 )
@@ -64,6 +65,7 @@ func rowsOf(t *testing.T, srv *servertest.Server, resp *http.Response) []core.Ca
 	if id == "" {
 		t.Fatal("no X-Bobr-Call-Id")
 	}
+	srv.Settle(t)
 	rows, _, err := srv.Store.ListCalls(context.Background(), "demo", core.CallFilter{CallID: id})
 	if err != nil {
 		t.Fatal(err)
@@ -97,7 +99,8 @@ func TestChatRefusesWhatComesLater(t *testing.T) {
 }
 
 func TestChatVendorFailures(t *testing.T) {
-	srv, fv := slice(t)
+	// simple.Gate never holds a call back, so each call shows the vendor's own answer: the gate would open the circuit on the 429.
+	srv, fv := slice(t, func(p *api.Parts) { p.Gate = simple.Gate{}; p.Router = route.New(p.Gate) })
 	routeOneTier(t, srv)
 
 	fv.Script(fakevendor.Reply{Status: 500})
@@ -256,6 +259,7 @@ func TestChatNeedsAKey(t *testing.T) {
 	srv, fv := slice(t)
 	resp, body := chat(t, srv, sayHi, "Authorization", "")
 	wantOpenAIError(t, resp, body, 401, "unauthorized", "missing API key")
+	srv.Settle(t)
 	rows, _, err := srv.Store.ListCalls(context.Background(), "demo", core.CallFilter{})
 	if err != nil || len(rows) != 0 || len(fv.Requests()) != 0 {
 		t.Fatalf("rows %d, vendor requests %d, %v", len(rows), len(fv.Requests()), err)

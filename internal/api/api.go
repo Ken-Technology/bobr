@@ -13,6 +13,7 @@ import (
 
 	"github.com/Ken-Technology/bobr/internal/core"
 	"github.com/Ken-Technology/bobr/internal/registry"
+	"github.com/Ken-Technology/bobr/internal/signin"
 )
 
 // Parts is every replaceable part the handlers use. internal/server/wire.go is the only place that builds one.
@@ -26,6 +27,8 @@ type Parts struct {
 	BootstrapToken string
 	SignIn         string // how the web app signs in, for GET /healthz: "oidc" when BOBR_OIDC_ISSUER is set, else "key"
 	BodyBudget     int64  // BOBR_BODY_BUDGET: the most bytes of call bodies the process holds at once; 0 means 512 MiB
+
+	OIDC *signin.OIDC // OpenID Connect sign-in; nil when BOBR_OIDC_ISSUER is unset
 
 	// The call path. wire.go sets each.
 	Resolver core.Resolver
