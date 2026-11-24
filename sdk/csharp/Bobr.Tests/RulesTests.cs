@@ -15,8 +15,9 @@ public class RulesTests
     static CancellationToken Ct => TestContext.Current.CancellationToken;
 
     // FakeBobr is a fake bobr at http://bobr.test in front of the vendor at https://vendor.test: resolve answers
-    // ResolvedBody (ResolvedJson unless a test sets it), the chat route answers gateway(request), the ledger
-    // answers ledger(request), and the vendor answers CompletionJson.
+    // ResolvedBody (ResolvedJson unless a test sets it), with its variant set to the query's variant when it names
+    // one, as bobr answers; the chat route answers gateway(request), the ledger answers ledger(request), and the
+    // vendor answers CompletionJson.
     sealed class FakeBobr
     {
         public Func<HttpRequestMessage, CancellationToken, Task<HttpResponseMessage>> Gateway { get; set; } =
@@ -39,7 +40,16 @@ public class RulesTests
             }
             if (url.Contains("/admin/v1/resolve"))
             {
-                return Task.FromResult(FakeHandler.Json(ResolvedBody));
+                var variant = request.RequestUri!.Query.TrimStart('?').Split('&').Where(p => p.StartsWith("variant="))
+                    .Select(p => Uri.UnescapeDataString(p["variant=".Length..])).FirstOrDefault();
+                var body = ResolvedBody;
+                if (variant is not null)
+                {
+                    var config = JsonNode.Parse(body)!.AsObject();
+                    config["variant"] = variant;
+                    body = config.ToJsonString();
+                }
+                return Task.FromResult(FakeHandler.Json(body));
             }
             return url.Contains("/v1/ledger/calls") ? Task.FromResult(Ledger(request)) : Gateway(request, ct);
         });
@@ -464,7 +474,63 @@ public class RulesTests
         Assert.Equal("application/json", request.Content!.Headers.ContentType!.ToString());
         Assert.Equal(("xhigh", 0.2), ((string?)body!["reasoning_effort"], (double?)body["temperature"]));
         Assert.False(body.AsObject().ContainsKey("max_tokens"));
-        Assert.Contains(bobr.Handler.Seen, s => s.Url == "http://bobr.test/admin/v1/resolve?operation=support.reply&type=chat&tenant=t1&entity=e1&unit=u1");
+        Assert.Contains(bobr.Handler.Seen, s => s.Url == "http://bobr.test/admin/v1/resolve?operation=support.reply&type=chat&tenant=t1&entity=e1&fallback=true");
+    }
+
+    [Fact]
+    public async Task ResolveAsksForTheNamedVariantElseTheStableOne()
+    {
+        var bobr = new FakeBobr();
+        using var client = bobr.Client();
+        await client.CallAsync(Ask with { Unit = "u1" }, Ct);
+        await client.CallAsync(Ask with { Unit = "u1", Variant = "cand" }, Ct);
+
+        // A resolve never sends the unit; a named variant has its own cache entry, so it is resolved too.
+        var resolves = bobr.Handler.Seen.Where(s => s.Url.StartsWith("http://bobr.test/admin/v1/resolve")).Select(s => s.Url).ToList();
+        Assert.Equal(
+            ["http://bobr.test/admin/v1/resolve?operation=support.reply&type=chat&fallback=true",
+             "http://bobr.test/admin/v1/resolve?operation=support.reply&type=chat&variant=cand"],
+            resolves);
+        var calls = bobr.Handler.Seen.Where(s => s.Url == "http://bobr.test/v1/chat/completions").Select(s => s.Request).ToList();
+        Assert.False(calls[0].Headers.Contains("X-Bobr-Variant"));
+        Assert.Equal("cand", calls[1].Headers.GetValues("X-Bobr-Variant").Single());
+
+        bobr.Up = false;
+        var cand = await client.CallAsync(Ask with { Unit = "u1", Variant = "cand" }, Ct);
+        Assert.Equal(("direct", "cand"), (cand.Via, cand.Variant));
+        var stable = await client.CallAsync(Ask with { Unit = "u1" }, Ct);
+        Assert.Equal(("direct", "default"), (stable.Via, stable.Variant));
+        var e = await Assert.ThrowsAsync<BobrException>(() => client.CallAsync(Ask with { Variant = "b" }, Ct));
+        Assert.Equal(("gateway_unreachable", 0), (e.Code, e.Status));
+        Assert.Contains("no config is cached", e.Message);
+        Assert.Equal(2, bobr.Count("https://vendor.test/"));
+
+        // Variant goes through the printable-ASCII check of the other scope headers, before anything is sent.
+        await Assert.ThrowsAsync<ArgumentException>(() => client.CallAsync(Ask with { Variant = "c\nand" }, Ct));
+        Assert.Equal(2, bobr.Count("https://vendor.test/"));
+    }
+
+    [Fact]
+    public async Task NoDirectFallbackIsNeverCalledDirectly()
+    {
+        var config = JsonNode.Parse(ResolvedJson)!.AsObject();
+        config["no_direct_fallback"] = true;
+        var bobr = new FakeBobr { ResolvedBody = config.ToJsonString() };
+        using var client = bobr.Client();
+        Assert.True((await client.ResolveAsync(new ResolveQuery { Operation = "support.reply" }, Ct)).NoDirectFallback);
+        bobr.Up = false;
+
+        var e = await Assert.ThrowsAsync<BobrException>(() => client.CallAsync(Ask, Ct));
+        Assert.Equal(("gateway_unreachable", 0), (e.Code, e.Status));
+        Assert.Contains("says no_direct_fallback", e.Message);
+        e = await Assert.ThrowsAsync<BobrException>(() => Collect(client.StreamAsync(Ask, Ct)));
+        Assert.Equal(("gateway_unreachable", 0), (e.Code, e.Status));
+        Assert.Contains("says no_direct_fallback", e.Message);
+        Assert.Equal(0, bobr.Count("https://vendor.test/"));
+
+        bobr.Up = true;
+        Assert.Equal(0, await client.FlushAsync(Ct));
+        Assert.Equal(0, bobr.Count("http://bobr.test/v1/ledger/calls")); // no row was queued
     }
 
     const string TraceParent = "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01";
@@ -553,6 +619,26 @@ public class RulesTests
         Assert.Equal(zeroTrace.CallId, (string?)rows[1]!["id"]);
         Assert.False(rows[1]!.AsObject().ContainsKey("run"));
         Assert.Equal(zeroTrace.CallId.Replace("-", ""), (string?)rows[1]!["trace_id"]);
+    }
+
+    [Fact]
+    public async Task ADirectCallNamingAVariantHasVariantForced()
+    {
+        var bobr = new FakeBobr();
+        using var client = bobr.Client();
+        await client.ResolveAsync(new ResolveQuery { Operation = "support.reply", Variant = "cand" }, Ct);
+        await client.ResolveAsync(new ResolveQuery { Operation = "support.reply" }, Ct);
+        bobr.Up = false;
+        var named = await client.CallAsync(Ask with { Variant = "cand" }, Ct);
+        var drawn = await client.CallAsync(Ask, Ct);
+        bobr.Up = true;
+        Assert.Equal(0, await client.FlushAsync(Ct));
+
+        var rows = bobr.Handler.Seen.Where(s => s.Url == "http://bobr.test/v1/ledger/calls").SelectMany(s => s.Body!["calls"]!.AsArray()).ToList();
+        Assert.Equal(2, rows.Count);
+        Assert.Equal((named.CallId, "cand", true), ((string?)rows[0]!["id"], (string?)rows[0]!["variant"], (bool?)rows[0]!["variant_forced"]));
+        Assert.Equal((drawn.CallId, "default"), ((string?)rows[1]!["id"], (string?)rows[1]!["variant"]));
+        Assert.False(rows[1]!.AsObject().ContainsKey("variant_forced"));
     }
 
     const string CallIdHex = "0190a0b1c2d37e4f8a9b0c1d2e3f4a5b";

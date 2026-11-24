@@ -27,9 +27,9 @@ function proxyAnswered(res: Response): boolean {
   return (res.status === 502 || res.status === 503 || res.status === 504) && !res.headers.get("x-bobr-call-id");
 }
 
-// cacheKey is R7's key: the three whole values joined by a separator none of them can hold.
-function cacheKey(operation: string, tenant = "", entity = ""): string {
-  return `${operation}\u0000${tenant}\u0000${entity}`;
+// cacheKey is R7's key: the four whole values joined by a separator none of them can hold.
+function cacheKey(operation: string, tenant = "", entity = "", variant = ""): string {
+  return `${operation}\u0000${tenant}\u0000${entity}\u0000${variant}`;
 }
 
 // Bobr is a thin client for one bobr gateway: call, stream, resolve, report and flush, with the
@@ -109,17 +109,19 @@ export class Bobr {
     yield { result };
   }
 
-  // resolve returns the config a call to the operation runs with, as bobr sends it, and caches it
-  // for the fallback (R7).
+  // resolve returns the config the fallback runs, as bobr sends it, and caches it for the fallback
+  // (R7): the named variant, else the operation's stable one, never a unit's draw.
   async resolve(q: ResolveQuery): Promise<Resolved> {
     const query = new URLSearchParams({ operation: q.operation, type: "chat" });
-    for (const k of ["model", "tenant", "entity", "unit"] as const) if (q[k]) query.set(k, q[k]);
+    for (const k of ["model", "tenant", "entity"] as const) if (q[k]) query.set(k, q[k]);
+    if (q.variant) query.set("variant", q.variant);
+    else query.set("fallback", "true");
     const res = await this.send(`${this.url}/admin/v1/resolve?${query}`, { method: "GET", headers: this.headers(false) });
     if (res instanceof NoAnswer) throw this.unreachable(res);
     if (res.status !== 200) throw await errorFrom(res);
     const resolved = await readJson(res);
     if (!isObject(resolved)) throw new BobrError("bad_response", "bobr's resolve answer is not a JSON object", 200);
-    this.cache.set(cacheKey(q.operation, q.tenant, q.entity), { resolved: resolved as unknown as Resolved, at: Date.now() });
+    this.cache.set(cacheKey(q.operation, q.tenant, q.entity, q.variant), { resolved: resolved as unknown as Resolved, at: Date.now() });
     await this.save();
     void this.post();
     return resolved as unknown as Resolved;
@@ -161,7 +163,7 @@ export class Bobr {
     headers["X-Bobr-Operation"] = req.operation;
     const scope = {
       "X-Bobr-Tenant": req.tenant, "X-Bobr-Entity": req.entity, "X-Bobr-Unit": req.unit, "X-Bobr-Session": req.session,
-      "X-Bobr-Run": req.run, traceparent: req.traceparent,
+      "X-Bobr-Run": req.run, traceparent: req.traceparent, "X-Bobr-Variant": req.variant,
     };
     for (const [h, v] of Object.entries(scope)) if (v) headers[h] = v;
     return this.send(`${this.url}/v1/chat/completions`, { method: "POST", headers, body: JSON.stringify(body) }, req.signal);
@@ -210,7 +212,7 @@ export class Bobr {
       why = `bobr at ${this.url} answered ${res.status} with no X-Bobr-Call-Id`;
       res.body?.cancel().catch(() => {});
     }
-    const cached = this.cache.get(cacheKey(req.operation, req.tenant, req.entity));
+    const cached = this.cache.get(cacheKey(req.operation, req.tenant, req.entity, req.variant));
     const plan = planDirect(cached?.resolved, this.vendorKeys, req, why);
     const out = await callDirect(plan, req, (url, init) => this.send(url, init, req.signal));
     this.enqueue(out.row);
@@ -221,10 +223,10 @@ export class Bobr {
   // afterCall runs after every successful call or stream through the gateway: R7's refresh of a
   // missing or stale config, then R11's post. Neither ever fails the call.
   private async afterCall(req: CallRequest): Promise<void> {
-    const cached = this.cache.get(cacheKey(req.operation, req.tenant, req.entity));
+    const cached = this.cache.get(cacheKey(req.operation, req.tenant, req.entity, req.variant));
     if (!cached || Date.now() - cached.at > this.resolveTtlMs) {
       try {
-        await this.resolve({ operation: req.operation, tenant: req.tenant, entity: req.entity, unit: req.unit });
+        await this.resolve({ operation: req.operation, tenant: req.tenant, entity: req.entity, variant: req.variant });
       } catch {
         // the old config stays
       }

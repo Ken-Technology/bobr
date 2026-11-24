@@ -49,6 +49,7 @@ func ResolveStandIn(srv *servertest.Server) http.HandlerFunc {
 			res, err = srv.Parts.Resolver.Resolve(registry.WithoutRegistering(r.Context()), snap, core.ResolveInput{
 				Project: srv.Project, Operation: q.Get("operation"), RequestedModel: q.Get("model"), Type: typ,
 				Tenant: q.Get("tenant"), Entity: q.Get("entity"), UnitKey: q.Get("unit"),
+				Variant: q.Get("variant"), Fallback: q.Get("fallback") == "true",
 			})
 		}
 		switch {

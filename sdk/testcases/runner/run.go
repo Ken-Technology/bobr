@@ -2,9 +2,10 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // Package runner runs the shared SDK test cases of sdk/testcases/cases. For each case it boots bobr on a
-// fresh test database, a fake vendor fake-a, the registry of acceptance step 2 and a gateway proxy it can
-// stop and start; then it drives an SDK through the driver protocol (sdk/testcases/README.md) and checks
-// what the SDK answered and what the vendor, the gateway and the ledger saw.
+// fresh test database, a fake vendor fake-a, the registry of acceptance step 2 with the variant cases'
+// operations (fixtures.go) and a gateway proxy it can stop and start; then it drives an SDK through the
+// driver protocol (sdk/testcases/README.md) and checks what the SDK answered and what the vendor, the
+// gateway and the ledger saw.
 package runner
 
 import (
@@ -96,9 +97,10 @@ func RunCase(t *testing.T, c Case, f Features, newDriver func(t *testing.T) Driv
 		}
 	}
 
-	srv := servertest.Start(t)
+	srv := servertest.Start(t, lockResolver)
 	fakeA := fakevendor.Start(t)
 	srv.RegisterSlice(t, fakeA, nil)
+	registerCaseOperations(t, srv)
 	gw := StartGateway(t, srv.URL)
 	if !f.Resolve {
 		gw.Serve("GET /admin/v1/resolve", ResolveStandIn(srv))

@@ -16,7 +16,7 @@ public sealed partial class BobrClient
     // cached config and the app's key. Either way it queues one ledger row (R11).
     async Task<CallResult> DirectAsync(CallRequest request, string down, CancellationToken cancellationToken)
     {
-        var target = Direct.Plan(CachedConfig(request.Operation, request.Tenant, request.Entity), _vendorKeys, request.Operation, down);
+        var target = Direct.Plan(CachedConfig(request.Operation, request.Tenant, request.Entity, request.Variant), _vendorKeys, request.Operation, down);
         var body = OpenAi.ChatBody(request, target.Config.Settings, target.Model, target.MaxTokensKey);
         var message = new HttpRequestMessage(HttpMethod.Post, target.Endpoint.BaseUrl.TrimEnd('/') + "/chat/completions")
         {
@@ -117,6 +117,10 @@ static partial class Direct
         {
             throw Unreachable($"no config is cached for operation {operation}");
         }
+        if (config.NoDirectFallback)
+        {
+            throw Unreachable($"the cached config of operation {operation} says no_direct_fallback: it never goes to a vendor directly");
+        }
         var route = config.Model?.Route is { Count: > 0 } tiers && tiers[0]?.Vendors is { Count: > 0 } vendors ? vendors[0] : null;
         if (route is null)
         {
@@ -216,6 +220,10 @@ static partial class Direct
         if (!string.IsNullOrEmpty(request.Run))
         {
             row["run"] = request.Run;
+        }
+        if (!string.IsNullOrEmpty(request.Variant))
+        {
+            row["variant_forced"] = true;
         }
         return row;
     }

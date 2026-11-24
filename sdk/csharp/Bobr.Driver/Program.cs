@@ -89,7 +89,7 @@ async Task<JsonObject> Handle(JsonObject m)
             var resolved = await client.ResolveAsync(new ResolveQuery
             {
                 Operation = (string)m["operation"]!, Model = (string?)m["model"],
-                Tenant = (string?)m["tenant"], Entity = (string?)m["entity"], Unit = (string?)m["unit"],
+                Tenant = (string?)m["tenant"], Entity = (string?)m["entity"], Variant = (string?)m["variant"],
             });
             return new JsonObject { ["ok"] = true, ["resolved"] = JsonNode.Parse(resolved.Raw.GetRawText()) };
         case "report":
@@ -115,6 +115,9 @@ static CallRequest Request(JsonObject m) => new()
     Entity = (string?)m["entity"],
     Unit = (string?)m["unit"],
     Session = (string?)m["session"],
+    Run = (string?)m["run"],
+    Variant = (string?)m["variant"],
+    TraceParent = (string?)m["traceparent"],
 };
 
 static JsonObject Wire(CallResult r) => new()
