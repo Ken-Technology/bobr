@@ -209,11 +209,14 @@ func runOnCompose(t *testing.T, root string, p *Page, blocks *int) {
 	*blocks = n
 	if f != nil {
 		t.Error(f)
-		logs := exec.Command("docker", "compose", "-p", composeProject(), "--env-file", ".bobr-demo/.env",
-			"-f", "compose.yaml", "-f", "deploy/compose.demo.yaml", "logs", "--no-color", "--tail", "200")
-		logs.Dir = root
-		out, _ := logs.CombinedOutput()
-		t.Logf("the compose stack's logs:\n%s", out)
+		// A container that never started (a port taken, say) has no logs: its state says so.
+		for _, args := range [][]string{{"ps", "-a"}, {"logs", "--no-color", "--tail", "200"}} {
+			cmd := exec.Command("docker", append([]string{"compose", "-p", composeProject(), "--env-file", ".bobr-demo/.env",
+				"-f", "compose.yaml", "-f", "deploy/compose.demo.yaml"}, args...)...)
+			cmd.Dir = root
+			out, _ := cmd.CombinedOutput()
+			t.Logf("docker compose %s:\n%s", strings.Join(args, " "), out)
+		}
 	}
 }
 
