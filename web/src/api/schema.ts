@@ -850,7 +850,30 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Judge items against questions with a model, one verdict per item and question */
+        /**
+         * Judge items against questions with a model, one verdict per item and question
+         * @description Answers one verdict per (item, question) pair. An item has an `id` and
+         *     exactly one of `text`, `json` and `parts` (text and image parts). A
+         *     question is `boolean`, `choice` (with 2 to 32 `options`) or `score`
+         *     (with 2 to 32 `levels`, lowest first). Limits: 1 to 100 items, 1 to 32
+         *     questions, at most 1000 pairs, ids of 1 to 128 characters. `extra` goes
+         *     to the vendor as it is.
+         *
+         *     bobr checks every answer before it accepts the attempt: every pair is
+         *     answered exactly once; the kind matches; a choice is one of the
+         *     options; a score is within 0 and the number of levels minus 1;
+         *     probabilities are within 0 and 1, and a distribution sums to 1 within
+         *     0.02; a boolean is true exactly when its probability is 0.5 or more;
+         *     `abstained` only when `allow_abstain` is true. An answer that fails is
+         *     `bad_output`: the attempt's row keeps the usage the vendor billed, and
+         *     the call falls back to the next vendor. When every vendor fails this
+         *     way the call answers 502 with kind `bad_output`.
+         *
+         *     `id` is the call id. `boolean`: `probability` is P(true). `choice`:
+         *     `probabilities` over the options, `confidence` is P(chosen). `score`:
+         *     `score` is the expected level index (0 is the first level), `level`
+         *     the most likely level. Errors use bobr's admin format.
+         */
         post: operations["createEvaluation"];
         delete?: never;
         options?: never;
@@ -4137,6 +4160,91 @@ export interface components {
             created_at: string;
             /** Format: date-time */
             expires_at: string;
+        };
+        /** @description One item to judge. It has exactly one of `text`, `json` and `parts`. */
+        EvalItem: {
+            /** @description Unique among the call's items. */
+            id: string;
+            text?: string;
+            /** @description Any JSON value. `null` counts as absent. */
+            json?: unknown;
+            /** @description Text and image parts only. */
+            parts?: components["schemas"]["ContentPart"][];
+        };
+        /** @description One question every item is judged on. */
+        EvalQuestion: {
+            /** @description Unique among the call's questions. */
+            id: string;
+            /** @enum {string} */
+            kind: "boolean" | "choice" | "score";
+            instructions: string;
+            /** @description A choice question's options, 2 to 32, distinct and non-empty. Only for `choice`. */
+            options?: string[];
+            /** @description A score question's levels, lowest first, 2 to 32, distinct and non-empty. Only for `score`. */
+            levels?: string[];
+            criteria?: string;
+        };
+        EvalRequest: {
+            items: components["schemas"]["EvalItem"][];
+            questions: components["schemas"]["EvalQuestion"][];
+            /** @description Text every question shares. */
+            context?: string;
+            /** @description Whether an answer may abstain. Absent means false. */
+            allow_abstain?: boolean;
+            /** @description Passed to the vendor as it is. */
+            extra?: {
+                [key: string]: unknown;
+            };
+        };
+        /**
+         * @description One verdict on one question. Each kind has its own typed fields:
+         *     `boolean` with `probability` (P(true)); `choice` with `probabilities`
+         *     over the options and `confidence` (P(chosen)); `score` (the expected
+         *     level index, 0 is the first) with `level` and `probabilities` over the
+         *     levels.
+         */
+        EvalAnswer: {
+            /** @description The question's id. */
+            question: string;
+            /**
+             * @description `boolean`, `choice` or `score`. A client must accept a value it
+             *     does not know.
+             */
+            kind: string;
+            boolean?: boolean;
+            probability?: number;
+            choice?: string;
+            probabilities?: {
+                [key: string]: number;
+            };
+            confidence?: number;
+            score?: number;
+            level?: string;
+            /** @description The model gave no answer. Only when the request sets `allow_abstain`. */
+            abstained?: boolean;
+            /** @description The model's reason, when it gave one. Never stored in verdict rows. */
+            reason?: string;
+        };
+        EvalVerdict: {
+            /** @description The item's id. */
+            item: string;
+            /** @description One answer per question. */
+            answers: components["schemas"]["EvalAnswer"][];
+        };
+        /** @description The body of POST /v1/evaluations. */
+        EvaluationCallRequest: components["schemas"]["EvalRequest"] & {
+            /** @description The model to run, as in the rerank body. */
+            model?: string;
+        };
+        /** @description The answer of POST /v1/evaluations. */
+        EvaluationResponse: {
+            /**
+             * Format: uuid
+             * @description The call id, the same as X-Bobr-Call-Id.
+             */
+            id: string;
+            verdicts: components["schemas"]["EvalVerdict"][];
+            usage: components["schemas"]["Usage"];
         };
         /**
          * @description A batch job's state: `draft` (rows are being added; nothing runs),
@@ -10368,26 +10476,110 @@ export interface operations {
     createEvaluation: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description The registry operation this call is. At most 256 bytes of valid UTF-8, with no control characters. */
+                "X-Bobr-Operation"?: components["parameters"]["OperationHeader"];
+                /** @description The caller's tenant, for overrides and the ledger. At most 256 bytes of valid UTF-8, with no control characters. */
+                "X-Bobr-Tenant"?: components["parameters"]["TenantHeader"];
+                /** @description The entity the call is about, for overrides and the ledger. At most 256 bytes of valid UTF-8, with no control characters. */
+                "X-Bobr-Entity"?: components["parameters"]["EntityHeader"];
+                /** @description A stable key for variant assignment, so one unit always gets the same variant. At most 256 bytes of valid UTF-8, with no control characters. */
+                "X-Bobr-Unit"?: components["parameters"]["UnitHeader"];
+                /**
+                 * @description The eval run or climb this call belongs to; recorded on its rows as
+                 *     `run`. At most 256 bytes of valid UTF-8, with no control characters.
+                 */
+                "X-Bobr-Run"?: components["parameters"]["RunHeader"];
+                /**
+                 * @description The variant to run instead of drawing one, including a variant of
+                 *     weight 0. An operation with no variant of that name answers 404
+                 *     `not_found`. Recorded on the rows as `variant_forced`. A call that
+                 *     names no operation answers 400. At most 256 bytes of valid UTF-8,
+                 *     with no control characters.
+                 */
+                "X-Bobr-Variant"?: components["parameters"]["VariantHeader"];
+                /**
+                 * @description The prompt version the app rendered, `name@version`; recorded on the
+                 *     rows when the server's prompt store holds that version; a server
+                 *     without prompts ignores it. At most 256 bytes of valid UTF-8, with no
+                 *     control characters.
+                 */
+                "X-Bobr-Prompt"?: components["parameters"]["PromptHeader"];
+                /**
+                 * @description Comma-separated `no-cache`, `no-store`, `max-age=<seconds>`; unknown
+                 *     directives are ignored; with the response cache off it changes
+                 *     nothing.
+                 */
+                "X-Bobr-Cache-Control"?: components["parameters"]["CacheControlHeader"];
+                /** @description W3C trace context, version `00`; a malformed value counts as absent. */
+                traceparent?: components["parameters"]["TraceParentHeader"];
+                /** @description W3C vendor trace state, kept with a valid `traceparent`, at most 512 bytes. */
+                tracestate?: components["parameters"]["TraceStateHeader"];
+                /**
+                 * @description The model this call runs, instead of the one the registry resolves:
+                 *     one of the models the operation's `picks` lists, else 400
+                 *     `pick_not_allowed`. It wins over a stored pick. At most 256 bytes of
+                 *     valid UTF-8, with no control characters.
+                 */
+                "X-Bobr-Pick"?: components["parameters"]["PickHeader"];
+                /**
+                 * @description What this call requires of its vendor, on top of what its operation
+                 *     and tenant require: comma-separated items, `zdr`, `no-training` and
+                 *     `region=<region>` once per allowed region, at most 16 items. Every
+                 *     route entry that does not meet it is left out; when none is left the
+                 *     call answers 400 `privacy_unmet` and nothing is sent. A malformed
+                 *     value answers 400 `invalid`.
+                 */
+                "X-Bobr-Privacy"?: components["parameters"]["PrivacyHeader"];
+                /**
+                 * @description The whole call's deadline, every attempt included; on `/v1/calls` the
+                 *     body's `deadline_ms` wins. Any other value than a whole number from 1
+                 *     to 600000 answers 400 `invalid`.
+                 */
+                "X-Bobr-Deadline-Ms"?: components["parameters"]["DeadlineHeader"];
+            };
             path?: never;
             cookie?: never;
         };
         requestBody: {
             content: {
-                "application/json": Record<string, never>;
+                "application/json": components["schemas"]["EvaluationCallRequest"];
             };
         };
         responses: {
-            /** @description The verdicts. Adapters task 03 fills this in. */
+            /** @description The verdicts, one per item in request order. */
             200: {
                 headers: {
+                    "X-Bobr-Call-Id": components["headers"]["CallId"];
+                    "X-Bobr-Vendor": components["headers"]["Vendor"];
+                    "X-Bobr-Model": components["headers"]["Model"];
+                    "X-Bobr-Variant": components["headers"]["Variant"];
+                    "X-Bobr-Cost": components["headers"]["Cost"];
+                    "X-Bobr-Fell-Back": components["headers"]["FellBack"];
+                    "X-Bobr-Cache-Age": components["headers"]["CacheAge"];
+                    "X-Bobr-Cache-Reason": components["headers"]["CacheReason"];
+                    "X-Bobr-Budget": components["headers"]["Budget"];
+                    "X-Bobr-Trace-Id": components["headers"]["TraceId"];
+                    "X-Bobr-Overhead-Ms": components["headers"]["OverheadMs"];
+                    "X-Bobr-Payer": components["headers"]["Payer"];
+                    "X-Bobr-Privacy": components["headers"]["Privacy"];
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["EvaluationResponse"];
+                };
             };
+            400: components["responses"]["CallError"];
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
-            404: components["responses"]["NotFound"];
+            404: components["responses"]["CallError"];
+            413: components["responses"]["CallError"];
+            429: components["responses"]["VendorFailed"];
+            499: components["responses"]["CallError"];
+            502: components["responses"]["VendorFailed"];
+            503: components["responses"]["CallError"];
+            504: components["responses"]["VendorFailed"];
+            508: components["responses"]["CallError"];
         };
     };
     createTranscription: {

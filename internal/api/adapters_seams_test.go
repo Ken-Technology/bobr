@@ -59,7 +59,6 @@ func TestAdaptersStubRoutes(t *testing.T) {
 		role    core.Role4Key
 		openai  bool
 	}{
-		{"POST /v1/evaluations", core.RoleCall, false},
 		{"POST /v1/audio/transcriptions", core.RoleCall, true},
 		{"POST /v1/audio/speech", core.RoleCall, true},
 		{"POST /v1/ocr", core.RoleCall, true},
