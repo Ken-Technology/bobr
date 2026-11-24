@@ -287,6 +287,8 @@ func ingestNormalize(row *core.CallRow, ops map[string]core.OperationSpec, model
 		{"usage.reasoning_tokens", u.ReasoningTokens}, {"usage.output_tokens", u.OutputTokens},
 		{"latency_ms", row.LatencyMS}, {"ttft_ms", row.TTFTMS}, {"model_version", row.ModelVersion}, {"prompt_version", row.PromptVersion},
 		{"cache_plan_id", row.CachePlanID},
+		{"usage.audio_input_tokens", u.AudioInputTokens}, {"usage.image_input_tokens", u.ImageInputTokens},
+		{"usage.audio_output_tokens", u.AudioOutputTokens}, {"usage.image_output_tokens", u.ImageOutputTokens},
 	} {
 		if f.v < 0 {
 			return fmt.Errorf("%s must be >= 0", f.name)
@@ -314,6 +316,10 @@ func ingestNormalize(row *core.CallRow, ops map[string]core.OperationSpec, model
 		case bytes.Contains(u.Raw, []byte(`\u0000`)):
 			return errors.New(`usage.raw holds \u0000, which the ledger cannot store`)
 		}
+	}
+	// adapters: facts as the store keeps them; units_counted takes any boolean.
+	if err := core.ValidFacts(u.Facts); err != nil {
+		return errors.New("usage." + err.Error())
 	}
 
 	if u.VendorCostUSD != nil {

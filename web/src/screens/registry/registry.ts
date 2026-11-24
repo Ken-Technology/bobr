@@ -216,6 +216,11 @@ export const TEMPLATES: Record<ObjectKind, unknown> = {
   experiment: { operation: '', primary: { metric: 'cost_per_call' } },
   settings: {},
 
+  // evals: the rubric, judge and suite kinds.
+  rubric: { criteria: [{ name: '', question: '', choices: [{ key: 'yes', score: 1 }, { key: 'no', score: 0 }] }] },
+  judge: { rubric: '', kind: 'classify', model: '' },
+  suite: { operation: '', dataset: '', scorers: [] },
+
   // catalog: the family and catalog_source kinds.
   family: { catalog_family: '', current: '' },
   catalog_source: { kind: 'file', location: '' },

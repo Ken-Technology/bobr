@@ -6,6 +6,7 @@
 # .py, .css, .yaml, .yml, .csproj and .html file, Dockerfile and Makefile in the repo
 # (git ignored files excepted) that does not start with the Apache-2.0 header,
 # and exits 1 when there is one. It skips web/pnpm-lock.yaml, which pnpm writes.
+# It skips third_party/, which holds other projects' files under their own licenses.
 # The header is the first two lines, after a #! line if there is one, with the
 # comment marker of the language:
 #
@@ -35,7 +36,7 @@ git ls-files --cached --others --exclude-standard -- \
 	'*.go' '*.sh' '*.sql' '*.ts' '*.tsx' '*.js' '*.mjs' '*.cs' '*.py' '*.css' \
 	'*.yaml' '*.yml' '*.csproj' '*.html' \
 	'Dockerfile' '*/Dockerfile' 'Makefile' '*/Makefile' \
-	':!web/pnpm-lock.yaml' | {
+	':!web/pnpm-lock.yaml' ':!third_party/**' | {
 	missing=0
 	while IFS= read -r f; do
 		[ -f "$f" ] || continue

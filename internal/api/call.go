@@ -65,6 +65,15 @@ type CallInput struct {
 
 	Variant  string         // X-Bobr-Variant, or the native body's variant: the variant to run; "" draws one
 	Override *core.Settings // the native body's settings, merged last; nil for none. Needs Run and a change key
+
+	// adapters:
+	// Capture returns the request and the answer of a call Do makes, as JSON, for the capture: their text and
+	// parameters, with a core.CapturedMedia in place of each piece of media. Call calls it once, after the
+	// attempt that answered, and only when Resolved.CaptureOn(). nil captures nothing.
+	Capture func() (request, response []byte)
+
+	// tenancy: the call's own privacy requirement in header form: X-Bobr-Privacy, or the native body's privacy.
+	Privacy string
 }
 
 // CallResult is what the inbound encoder answers with.
@@ -182,10 +191,12 @@ func (a *API) Call(ctx context.Context, in CallInput) *CallResult {
 		if in.Run != "" {
 			rctx = registry.WithoutRegistering(ctx) // a tagged call is an experiment: it registers nothing
 		}
+		privacy, _ := core.ParsePrivacy(in.Privacy) // tenancy: checkCallInput refused a bad one
 		res.Resolved, err = a.p.Resolver.Resolve(rctx, snap, core.ResolveInput{
 			Project: project, Operation: in.Operation, RequestedModel: in.Model, Type: in.Type,
 			Tenant: in.Tenant, Entity: in.Entity, UnitKey: in.Unit, Lane: in.Lane,
 			Variant: in.Variant, Override: in.Override,
+			Privacy: privacy,
 		})
 	}
 	if err != nil {
@@ -378,6 +389,9 @@ func (a *API) Call(ctx context.Context, in CallInput) *CallResult {
 					respJSON, _ := json.Marshal(resp)
 					row.HasCapture = a.p.Capturer.Capture(ctx, row, reqJSON, respJSON)
 				}
+			} else if in.Capture != nil && rs.CaptureOn() {
+				reqJSON, respJSON := in.Capture()
+				row.HasCapture = a.p.Capturer.Capture(ctx, row, reqJSON, respJSON)
 			}
 			answered = row
 		}
@@ -463,6 +477,14 @@ func (a *API) attempt(ctx context.Context, snap *core.Snapshot, t core.Target, h
 		headers = map[string]string{}
 	}
 	headers[core.HeaderHop] = strconv.Itoa(hop + 1)
+	if send := t.Route.Send; send != nil { // tenancy: the fields of a "request" privacy claim the call relies on
+		for k, v := range send.Headers {
+			if !strings.EqualFold(k, core.HeaderHop) && !strings.EqualFold(k, t.KeyHeader) {
+				headers[k] = v
+			}
+		}
+		t.ExtraBody = send.Body
+	}
 	t.Headers = headers
 
 	usage, err := do(ctx, ad, t)
@@ -613,6 +635,12 @@ func checkCallInput(in *CallInput) error {
 		in.Lane = ""
 		refuse("lane must be sync, flex or batch")
 	}
+	if _, perr := core.ParsePrivacy(in.Privacy); perr != nil { // tenancy: a bad requirement is refused, never ignored
+		in.Privacy = ""
+		if err == nil {
+			err = perr
+		}
+	}
 	if tbErr := checkTenantBound(in); err == nil { // tenancy: it always runs, so the row keeps the key's tenant
 		err = tbErr
 	}
@@ -645,6 +673,7 @@ func (a *API) baseRow(res *CallResult, in CallInput) core.CallRow {
 		row.Operation, row.Group, row.Variant, row.Type = rs.Operation, rs.Group, rs.Variant, rs.Type
 		row.Model, row.ModelVersion, row.ConfigHash, row.Sensitive = rs.ModelName, rs.ModelVersion, rs.ConfigHash, rs.Sensitive
 		row.Experiment, row.Family, row.CatalogModel = rs.Experiment, rs.Model.Family, rs.Model.Catalog
+		row.Privacy = rs.Privacy.String() // tenancy
 	}
 	return row
 }
@@ -672,6 +701,10 @@ func (a *API) refusedRow(ctx context.Context, res *CallResult, in CallInput, ask
 	}
 	if !row.Sensitive {
 		row.ErrorMessage = cutRunes(err.Error(), 500)
+	}
+	var pu *core.PrivacyUnmet
+	if errors.As(err, &pu) { // tenancy: the refusal carries the requirement, since res.Resolved is nil
+		row.Privacy = pu.Need
 	}
 	return row
 }
@@ -734,6 +767,7 @@ func (a *API) attemptRow(res *CallResult, in CallInput, n int, att core.Attempt,
 	row.Status, row.HTTPStatus, row.Usage = "ok", att.HTTPStatus, att.Usage
 	row.LatencyMS, row.ThinkingAsked, row.ThinkingSent = att.Latency.Milliseconds(), asked, att.ThinkingSent
 	row.TTFTMS = att.TTFT.Milliseconds()
+	row.PrivacyMet = res.Resolved != nil && res.Resolved.Privacy != nil // tenancy: only entries that meet it are left
 	if m := att.Budget; m != nil {
 		row.BudgetAction, row.BudgetName = m.Action, m.Budget
 	}
@@ -766,6 +800,7 @@ func callInputFrom(r *http.Request) CallInput {
 		DeadlineMS:   deadlineHeader(h(core.HeaderDeadline)),
 		FirstTokenMS: deadlineHeader(h(core.HeaderFirstTokenDeadline)),
 		IdleMS:       deadlineHeader(h(core.HeaderIdleDeadline)),
+		Privacy:      h(core.HeaderPrivacy), // tenancy
 	}
 }
 
@@ -798,6 +833,9 @@ func setCallHeaders(w http.ResponseWriter, res *CallResult) {
 	if res.Resolved != nil {
 		h.Set(core.HeaderModel, res.Resolved.ModelName)
 		h.Set(core.HeaderVariant, res.Resolved.Variant)
+		if p := res.Resolved.Privacy; !p.Empty() { // tenancy: the requirement the call ran with
+			h.Set(core.HeaderPrivacy, p.String())
+		}
 	}
 	h.Set(core.HeaderCache, string(cmp.Or(res.Cache.Status, core.CacheOff)))
 	if res.Cache.Reason != "" {
