@@ -59,6 +59,32 @@ func gateErrorCode(t *testing.T, body []byte) string {
 	return e.Error.Code
 }
 
+// TestDefaultGateIsWired: the server's own wiring, with no part swapped out, has a gate in front of each
+// vendor. A 401 from fake-a opens its vendor circuit, so the next call is refused without sending.
+func TestDefaultGateIsWired(t *testing.T) {
+	srv := servertest.Start(t)
+	fakeA := fakevendor.Start(t)
+	srv.RegisterSlice(t, fakeA, nil)
+	// RegisterSlice puts fake-b, at an address nothing answers, in tier 1: route small-1 to fake-a alone, so
+	// each call's answer is fake-a's.
+	anthPut(t, srv, "model", "small-1", `{"types":["chat"],"price":{"input":1,"output":2},`+
+		`"capabilities":{"thinking_levels":["low","medium","high"]},`+
+		`"route":[{"vendors":[{"vendor":"fake-a","vendor_model":"small-1"}]}]}`)
+	fakeA.SetDefault(fakevendor.Reply{Status: 401})
+
+	resp, body := gateChat(t, srv)
+	if resp.StatusCode != http.StatusBadGateway || gateErrorCode(t, body) != "auth" {
+		t.Fatalf("first call: status %d: %s", resp.StatusCode, body)
+	}
+	resp, body = gateChat(t, srv)
+	if resp.StatusCode != http.StatusServiceUnavailable || gateErrorCode(t, body) != "circuit_open" || resp.Header.Get("Retry-After") != "300" {
+		t.Fatalf("second call: status %d, Retry-After %q: %s", resp.StatusCode, resp.Header.Get("Retry-After"), body)
+	}
+	if n := len(fakeA.Requests()); n != 1 {
+		t.Fatalf("fake-a got %d requests, want 1: the open vendor circuit must not send", n)
+	}
+}
+
 // TestCircuitBreakerEndToEnd is acceptance step 7: after 5 straight failures on fake-a, the next call skips it
 // without sending, and it is tried again once after the cool-down.
 func TestCircuitBreakerEndToEnd(t *testing.T) {

@@ -123,6 +123,11 @@ func TestDecodeRequestRefusals(t *testing.T) {
 		{`{"max_tokens": 1.5, "messages": [{"role": "user", "content": "x"}]}`, "max_tokens"},
 		{`{"model": 5, "messages": [{"role": "user", "content": "x"}]}`, "model"},
 		{`{"thinking": {"type": "enabled"}, "messages": [{"role": "user", "content": "x"}]}`, "budget_tokens"},
+		{`{"messages": [{"role": "user", "content": [{"type": "x y\u0001"}]}]}`, "a content block's type must be at most 64 characters of a-z, 0-9 and _"},
+		{`{"messages": [{"role": "user", "content": [{"type": "image", "source": {"type": "base64"}}]}]}`, "a base64 image source needs media_type and data"},
+		{`{"messages": [{"role": "user", "content": [{"type": "image", "source": {"type": "url"}}]}]}`, "a url image source needs a url"},
+		{`{"tools": {"name": "lookup_order"}, "messages": [{"role": "user", "content": "x"}]}`, "tools must be an array of tool objects"},
+		{`{"messages": [{"role": "user", "content": "x"}], "output_config": {"Task Budget!": 5}}`, "output_config has a key that is not supported yet"},
 	} {
 		_, _, err := anthropic.DecodeRequest([]byte(c.body))
 		if err == nil || !strings.Contains(err.Error(), c.words) {
