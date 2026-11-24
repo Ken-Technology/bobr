@@ -68,10 +68,38 @@ var routes = []struct{ method, path, role string }{
 	// cache:
 
 	// budgets:
+	{"GET", "/admin/v1/budgets", "read"},
+	{"GET", "/admin/v1/budgets/{name}", "read"},
+	{"GET", "/admin/v1/budgets/{name}/explain", "read"},
+	{"POST", "/admin/v1/budgets/{name}/recount", "admin"},
+	{"POST", "/admin/v1/budget-preview", "read"},
+	{"GET", "/admin/v1/budget-check", "call"},
+	{"GET", "/admin/v1/budget-alerts", "read"},
+	{"GET", "/admin/v1/capacity", "read"},
+	{"POST", "/admin/v1/capacity/reset", "admin"},
+	{"POST", "/admin/v1/capacity/release", "admin"},
+	{"PUT", "/admin/v1/bills", "admin"},
+	{"GET", "/admin/v1/bills/reconcile", "read"},
 
 	// batch:
 
 	// prompts:
+	{"GET", "/admin/v1/prompts", "read"},
+	{"GET", "/admin/v1/prompts/{name}", "read"},
+	{"GET", "/admin/v1/prompts/{name}/versions", "read"},
+	{"GET", "/admin/v1/prompts/{name}/diff", "read"},
+	{"GET", "/admin/v1/prompts/{name}/stats", "read"},
+	{"PUT", "/admin/v1/prompts/{name}/labels/{label}", "change"},
+	{"DELETE", "/admin/v1/prompts/{name}/labels/{label}", "change"},
+	{"POST", "/admin/v1/prompts/{name}/check", "read"},
+	{"POST", "/admin/v1/prompts/render", "read"},
+	{"POST", "/admin/v1/prompts/push", "change"},
+	{"PUT", "/admin/v1/operations/{name}/prompt", "change"},
+	{"POST", "/admin/v1/playground/runs", "change"},
+	{"GET", "/v1/prompts/{name}", "call"},
+	{"GET", "/v1/prompts", "call"},
+	{"GET", "/api/public/v2/prompts/{name}", "call"},
+	{"GET", "/api/public/v2/prompts", "call"},
 
 	// evals:
 
@@ -174,10 +202,38 @@ var coreSchemas = map[string]any{
 	// cache:
 
 	// budgets:
+	"BudgetScope":         core.BudgetScope{},
+	"BudgetSpec":          core.BudgetSpec{},
+	"BudgetSwitch":        core.BudgetSwitch{},
+	"BudgetBucket":        core.BudgetBucket{},
+	"BudgetStatus":        core.BudgetStatus{},
+	"BudgetBounds":        core.BudgetBounds{},
+	"BudgetForecast":      core.BudgetForecast{},
+	"BudgetExplain":       core.BudgetExplain{},
+	"BudgetPreview":       core.BudgetPreview{},
+	"BudgetPreviewWindow": core.BudgetPreviewWindow{},
+	"BudgetPreviewBucket": core.BudgetPreviewBucket{},
+	"BudgetBurnDay":       core.BudgetBurnDay{},
+	"BudgetCrossing":      core.BudgetCrossing{},
+	"BudgetCheck":         core.BudgetCheck{},
+	"BudgetCheckRow":      core.BudgetCheckRow{},
+	"BudgetAlert":         core.BudgetAlert{},
+	"PoolSpec":            core.PoolSpec{},
+	"CapacityMember":      core.CapacityMember{},
+	"CapacityList":        core.CapacityList{},
+	"CapacityReset":       core.CapacityReset{},
+	"VendorHold":          core.VendorHold{},
+	"HoldRelease":         core.HoldRelease{},
+	"BillsImport":         core.BillsImport{},
+	"BillReconcileRow":    core.BillReconcileRow{},
 
 	// batch:
 
 	// prompts:
+	"PromptSpec": core.PromptSpec{}, "PromptMessage": core.PromptMessage{}, "PromptVariable": core.PromptVariable{},
+	"PromptExample": core.PromptExample{}, "PromptLabelsSpec": core.PromptLabelsSpec{}, "PromptSettings": core.PromptSettings{},
+	"ResolvedPrompt": core.ResolvedPrompt{}, "PromptVersionRef": core.PromptVersionRef{}, "CheckResult": core.CheckResult{},
+	"PromptVersionStats": core.PromptVersionStats{},
 
 	// evals:
 
@@ -266,6 +322,16 @@ var coreEnums = map[string][]string{
 	// cache:
 
 	// budgets:
+	"BudgetDim":    strs(core.BudgetDims),
+	"BudgetMetric": strs([]core.BudgetMetric{core.BudgetUSD, core.BudgetTokens, core.BudgetCalls}),
+	"BudgetWindow": strs([]core.BudgetWindow{core.BudgetDay, core.BudgetWeek, core.BudgetMonth, core.BudgetTotal}),
+	"BudgetMode":   strs([]core.BudgetMode{core.BudgetEnforce, core.BudgetObserve}),
+	"BudgetFail":   strs([]core.BudgetFail{core.BudgetFailDefault, core.BudgetFailOpen, core.BudgetFailClosed}),
+	"BudgetLevel": strs([]core.BudgetLevel{core.BudgetLevelOK, core.BudgetLevelAlert, core.BudgetLevelExhausted,
+		core.BudgetLevelOver, core.BudgetLevelCounting}),
+	"BudgetAlertKind": strs([]core.BudgetAlertKind{core.BudgetAlertThreshold, core.BudgetAlertExhausted, core.BudgetAlertOver,
+		core.BudgetAlertBlocked, core.BudgetAlertSwitched, core.BudgetAlertForecast, core.BudgetAlertVendorBilling,
+		core.BudgetAlertUnbucketed}),
 
 	// batch:
 
@@ -498,6 +564,11 @@ func TestOpenAPIRouteHeaders(t *testing.T) {
 // writes that are not config changes take neither.
 func TestOpenAPIDryRun(t *testing.T) {
 	doc := loadDoc(t)
+	// Writes that take a reason but change no config, so they have no dry run.
+	noDryRun := map[string]bool{
+		// budgets: a recount counts the ledger again.
+		"POST /admin/v1/budgets/{name}/recount": true,
+	}
 	audited := 0
 	for path, item := range doc.Paths.Map() {
 		for method, op := range item.Operations() {
@@ -506,7 +577,7 @@ func TestOpenAPIDryRun(t *testing.T) {
 				reason = reason || (p.Value.In == openapi3.ParameterInHeader && p.Value.Name == core.HeaderReason)
 				dryRun = dryRun || (p.Value.In == openapi3.ParameterInQuery && p.Value.Name == "dry_run")
 			}
-			if reason != dryRun {
+			if reason != dryRun && !(reason && noDryRun[method+" "+path]) {
 				t.Errorf("%s %s: takes %s %v but dry_run %v", method, path, core.HeaderReason, reason, dryRun)
 			}
 			if reason {
@@ -516,12 +587,15 @@ func TestOpenAPIDryRun(t *testing.T) {
 	}
 	// Object put, patch, delete and revert, change revert, apply, key create and revoke, secret put and delete.
 	// The catalog's: sync, the source write, import, review accept and reject, family move and revert.
+	// The budgets': recount, capacity reset, hold release, bills import.
 	// The A/B workstream's: experiment start, ramp, stop and conclude, variant add, set and remove.
+	// The prompts': label put and delete, push, and the operation prompt bind.
 	// The tenancy's: the tenant key put, patch and delete, the pick put and delete.
-	if audited != 29 {
-		t.Errorf("%d routes take %s, want 29", audited, core.HeaderReason)
+	if audited != 37 {
+		t.Errorf("%d routes take %s, want 37", audited, core.HeaderReason)
 	}
-	for _, key := range []string{"POST /admin/v1/projects", "POST /v1/ledger/calls", "POST /admin/v1/ledger/import"} {
+	for _, key := range []string{"POST /admin/v1/projects", "POST /v1/ledger/calls", "POST /admin/v1/ledger/import",
+		"POST /admin/v1/budgets/{name}/recount"} {
 		method, path, _ := strings.Cut(key, " ")
 		op := doc.Paths.Value(path).GetOperation(method)
 		if !strings.Contains(op.Description, "no dry run") {

@@ -100,9 +100,11 @@ func TestSignInEndToEnd(t *testing.T) {
 	if !strings.Contains(string(body), `"sign_in":"oidc"`) {
 		t.Fatalf("healthz: %s", body)
 	}
-	if resp, _ := srv.Do(t, "GET", "/admin/v1/status", "", "Authorization", ""); resp.StatusCode != 401 {
-		t.Fatalf("status without credentials: %d", resp.StatusCode)
-	}
+	out, outBody := srv.Do(t, "GET", "/admin/v1/status", "", "Authorization", "")
+	wantError(t, out, outBody, 401, "unauthorized", "sign in or send an API key")
+	// A gateway route takes no session, so it still asks for the key.
+	out, outBody = srv.Do(t, "GET", "/v1/models", "", "Authorization", "")
+	wantError(t, out, outBody, 401, "unauthorized", "missing API key")
 
 	// Outside the allowed domains: refused, no session.
 	cb := signIn(t, srv, idp, "eve@other.test")

@@ -50,7 +50,7 @@ var exitCodes = []helpExit{
 	{ExitUsage, "usage error: unknown command, unknown or missing flag, bad value; nothing was sent"},
 	{ExitConfig, "no usable config or key, or bobr rejected the key (401)"},
 	{ExitNetwork, "bobr could not be reached or did not answer in time: retry"},
-	{ExitAPI, "bobr answered a 4xx error: do not retry the same command"},
+	{ExitAPI, "bobr answered a 4xx error other than 401 and 429: do not retry the same command"},
 	{ExitAPIRetry, "bobr answered 429 or a 5xx error: retry later"},
 	{ExitCheckFailed, "a check ran and failed"},
 	{ExitUndecided, "a check could not decide yet"},
