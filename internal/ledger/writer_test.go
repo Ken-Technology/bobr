@@ -9,9 +9,11 @@ import (
 	"encoding/json"
 	"errors"
 	"log/slog"
+	"math"
 	"os"
 	"path/filepath"
 	"reflect"
+	"sort"
 	"strings"
 	"sync"
 	"testing"
@@ -19,6 +21,7 @@ import (
 
 	"github.com/Ken-Technology/bobr/internal/core"
 	"github.com/Ken-Technology/bobr/internal/ledger"
+	"github.com/Ken-Technology/bobr/internal/store"
 	"github.com/Ken-Technology/bobr/internal/testdb"
 )
 
@@ -60,8 +63,9 @@ func (l *lockedBuffer) lines(t *testing.T, msg string) []map[string]any {
 }
 
 // fakeStore is a core.Store whose InsertCalls records every batch it gets. It can fail the next
-// failNext calls, or every call, and can hold each call until release; a held call returns ctx.Err()
-// when its context ends. Every other method is the nil embedded interface and is never called.
+// failNext calls, or every call, can hang the next hangNext calls until their context ends, and can
+// hold each call until release; a held call returns ctx.Err() when its context ends. Every other
+// method is the nil embedded interface and is never called.
 type fakeStore struct {
 	core.Store
 
@@ -70,13 +74,21 @@ type fakeStore struct {
 	stored   []core.CallRow   // the rows of the calls that succeeded, in order
 	failNext int
 	failAll  bool
+	hangNext int
 	hold     chan struct{} // nil, or each call waits until it is closed
 }
 
 func (s *fakeStore) InsertCalls(ctx context.Context, rows []core.CallRow) (int64, error) {
 	s.mu.Lock()
-	hold := s.hold
+	hold, hang := s.hold, s.hangNext > 0
+	if hang {
+		s.hangNext--
+	}
 	s.mu.Unlock()
+	if hang {
+		<-ctx.Done()
+		return 0, ctx.Err()
+	}
 	if hold != nil {
 		select {
 		case <-hold:
@@ -213,6 +225,67 @@ func fileLines(t *testing.T, path string) []string {
 func exists(path string) bool {
 	_, err := os.Stat(path)
 	return err == nil
+}
+
+// writeRows writes rows to path as a spill file.
+func writeRows(t *testing.T, path string, rows ...core.CallRow) {
+	t.Helper()
+	var b bytes.Buffer
+	for _, r := range rows {
+		line, err := json.Marshal(r)
+		if err != nil {
+			t.Fatal(err)
+		}
+		b.Write(append(line, '\n'))
+	}
+	if err := os.WriteFile(path, b.Bytes(), 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// dbIDs returns the ids of every row in the calls table of st, sorted.
+func dbIDs(t *testing.T, st *store.PG) []string {
+	t.Helper()
+	rows, err := st.Pool().Query(context.Background(), `SELECT id::text FROM calls`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+	var ids []string
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			t.Fatal(err)
+		}
+		ids = append(ids, id)
+	}
+	if err := rows.Err(); err != nil {
+		t.Fatal(err)
+	}
+	sort.Strings(ids)
+	return ids
+}
+
+// sortedIDs returns the ids of rows, sorted.
+func sortedIDs(rows ...core.CallRow) []string {
+	var ids []string
+	for _, r := range rows {
+		ids = append(ids, r.ID)
+	}
+	sort.Strings(ids)
+	return ids
+}
+
+// waitFor fails the test unless cond holds within 2 seconds.
+func waitFor(t *testing.T, what string, cond func() bool) {
+	t.Helper()
+	deadline := time.Now().Add(2 * time.Second)
+	for !cond() {
+		if time.Now().After(deadline) {
+			t.Fatalf("not within 2 seconds: %s", what)
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
 }
 
 func noSpillFile(t *testing.T, path string) {
@@ -433,11 +506,14 @@ func TestFailedReplayKeepsFile(t *testing.T) {
 	noSpillFile(t, path)
 }
 
-// A spill file that cannot be written loses the row, and that logs at Error.
+// A spill file that cannot be written (its folder is a file) loses the row, and that logs at Error.
 func TestUnwritableSpillLosesRows(t *testing.T) {
 	st := (&fakeStore{}).held()
-	w, logs := newWriter(t, st, ledger.Options{QueueSize: 1, BatchSize: 1,
-		SpillPath: filepath.Join(t.TempDir(), "missing", "spill.ndjson")})
+	parent := filepath.Join(t.TempDir(), "file")
+	if err := os.WriteFile(parent, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	w, logs := newWriter(t, st, ledger.Options{QueueSize: 1, BatchSize: 1, SpillPath: filepath.Join(parent, "spill.ndjson")})
 	record(w, 5, "support.reply")
 	if s := w.Stats(); s.Lost < 3 {
 		t.Fatalf("stats %+v, want at least 3 lost", s)
@@ -541,6 +617,11 @@ func TestTemporarySpillFolder(t *testing.T) {
 	if got := folders(); len(got) != 0 {
 		t.Fatalf("Close left %v", got)
 	}
+	// After Close nothing would replay or remove a new temporary folder, so none is made: the row is lost.
+	w.Record(newRow("support.reply"))
+	if s, got := w.Stats(), folders(); s.Lost != 1 || len(got) != 0 {
+		t.Fatalf("after a Record after Close: stats %+v, folders %v", s, got)
+	}
 }
 
 // Every field of a row reaches the database and reads back equal, written directly and through the spill file.
@@ -626,5 +707,183 @@ func TestEveryFieldRoundTrips(t *testing.T) {
 		t.Fatalf("stats %+v, want the row replayed", s)
 	}
 	same(t, spilled)
+	noSpillFile(t, path)
+}
+
+// One row the database refuses (a cost its numeric(18,9) column cannot hold) never holds up the rows
+// beside it: they are stored at once, with no retry waits, and the refused row is moved to
+// <path>.rejected, logged at Error without its content, instead of failing every replay after it.
+func TestRefusedRowDoesNotHoldUpItsBatch(t *testing.T) {
+	st := testdb.Store(t)
+	path := spillPath(t)
+	logs := &lockedBuffer{}
+	w := ledger.New(st, slog.New(slog.NewJSONHandler(logs, nil)), ledger.Options{BatchSize: 10, FlushInterval: time.Hour, SpillPath: path})
+	var good []core.CallRow
+	var bad core.CallRow
+	for i := 0; i < 10; i++ {
+		r := newRow("support.reply")
+		if i == 4 {
+			r.CostUSD = 2e9
+			bad = r
+		} else {
+			good = append(good, r)
+		}
+		w.Record(r)
+	}
+	start := time.Now()
+	flush(t, w)
+	if took := time.Since(start); took > 2*time.Second {
+		t.Fatalf("Flush took %v: the refused batch waited out the retries", took)
+	}
+	closeWriter(t, w)
+	if got, want := dbIDs(t, st), sortedIDs(good...); !reflect.DeepEqual(got, want) {
+		t.Fatalf("the store holds %v, want the 9 good rows %v", got, want)
+	}
+	if s := w.Stats(); s.Written != 9 || s.Spilled != 1 || s.Replayed != 0 || s.Lost != 0 {
+		t.Fatalf("stats %+v", s)
+	}
+	noSpillFile(t, path)
+	if got := fileLines(t, path+".rejected"); len(got) != 1 || !strings.Contains(got[0], bad.ID) {
+		t.Fatalf("%s.rejected holds %q, want the refused row", path, got)
+	}
+	lines := logs.lines(t, "ledger rows rejected")
+	if len(lines) != 1 || lines[0]["level"] != "ERROR" || lines[0]["rows"] != 1.0 || lines[0]["error"] != "the database refused a row, SQLSTATE 22003" {
+		t.Fatalf("rejected lines %v, want one at ERROR", lines)
+	}
+	if strings.Contains(logs.String(), bad.ID) {
+		t.Fatalf("the log holds row content: %s", logs.String())
+	}
+}
+
+// A spill file holding a row the database refuses is still replayed: the rows beside it are stored, the
+// refused row is moved to <path>.rejected, and the spill file behind a kept .replay file is replayed too.
+func TestReplayMovesRefusedRowsAside(t *testing.T) {
+	st := testdb.Store(t)
+	path := spillPath(t)
+	good1, bad, good2 := newRow("support.reply"), newRow("support.reply"), newRow("support.reply")
+	bad.CostUSD = 2e9
+	writeRows(t, path+".replay", good1, bad) // an earlier try kept it
+	writeRows(t, path, good2)
+	w := ledger.New(st, slog.New(slog.DiscardHandler), ledger.Options{SpillPath: path})
+	closeWriter(t, w)
+	if got, want := dbIDs(t, st), sortedIDs(good1, good2); !reflect.DeepEqual(got, want) {
+		t.Fatalf("the store holds %v, want %v", got, want)
+	}
+	if s := w.Stats(); s.Replayed != 2 || s.Written != 2 || s.Lost != 0 {
+		t.Fatalf("stats %+v", s)
+	}
+	noSpillFile(t, path)
+	if got := fileLines(t, path+".rejected"); len(got) != 1 || !strings.Contains(got[0], bad.ID) {
+		t.Fatalf("%s.rejected holds %q, want the refused row", path, got)
+	}
+}
+
+// A spill file in a folder that is not there yet makes the folder, only this user's.
+func TestSpillMakesItsFolder(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "cache", "bobr")
+	path := filepath.Join(dir, "ledger-8080.ndjson")
+	w, _ := newWriter(t, &fakeStore{failAll: true}, ledger.Options{FlushInterval: time.Hour, Backoff: []time.Duration{}, SpillPath: path})
+	record(w, 1, "support.reply")
+	flush(t, w)
+	if s := w.Stats(); s.Spilled != 1 || s.Lost != 0 {
+		t.Fatalf("stats %+v", s)
+	}
+	if fi, err := os.Stat(dir); err != nil || fi.Mode().Perm() != 0o700 {
+		t.Fatalf("folder %v, %v; want one with mode 0700", fi, err)
+	}
+	if got := fileLines(t, path); len(got) != 1 {
+		t.Fatalf("spill file holds %d lines, want 1", len(got))
+	}
+}
+
+// A row that does not encode as JSON (an infinite cost) is lost alone; the rows of its batch are spilled.
+func TestUnencodableRowIsLostAlone(t *testing.T) {
+	path := spillPath(t)
+	w, logs := newWriter(t, &fakeStore{failAll: true}, ledger.Options{FlushInterval: time.Hour, Backoff: []time.Duration{}, SpillPath: path})
+	ids := record(w, 9, "support.reply")
+	inf := newRow("support.reply")
+	inf.CostUSD = math.Inf(1)
+	w.Record(inf)
+	flush(t, w)
+	if s := w.Stats(); s.Spilled != 9 || s.Lost != 1 {
+		t.Fatalf("stats %+v, want 9 spilled and 1 lost", s)
+	}
+	onDisk := strings.Join(fileLines(t, path), "\n")
+	for _, id := range ids {
+		if !strings.Contains(onDisk, id) {
+			t.Fatalf("row %s is not in the spill file", id)
+		}
+	}
+	if lines := logs.lines(t, "ledger rows lost"); len(lines) != 1 || lines[0]["rows"] != 1.0 || lines[0]["level"] != "ERROR" {
+		t.Fatalf("lost lines %v, want one for 1 row at ERROR", lines)
+	}
+}
+
+// A crash can leave a spill file that ends in a half line, next to a .replay file an earlier try kept. A
+// row spilled after it starts a line of its own, and the next writer replays the .replay file, then the
+// spill file: only the half line is skipped.
+func TestHalfLineThenSpill(t *testing.T) {
+	path := spillPath(t)
+	kept := newRow("support.reply")
+	writeRows(t, path+".replay", kept)
+	if err := os.WriteFile(path, []byte(`{"id":`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	w := ledger.New(&fakeStore{failAll: true}, slog.New(slog.DiscardHandler),
+		ledger.Options{FlushInterval: time.Hour, Backoff: []time.Duration{}, SpillPath: path})
+	ids := record(w, 1, "support.reply")
+	flush(t, w)
+	closeWriter(t, w)
+	if s := w.Stats(); s.Spilled != 1 || s.Lost != 0 {
+		t.Fatalf("stats %+v", s)
+	}
+
+	up := &fakeStore{}
+	logs := &lockedBuffer{}
+	w2 := ledger.New(up, slog.New(slog.NewJSONHandler(logs, nil)), ledger.Options{SpillPath: path})
+	closeWriter(t, w2)
+	if got := up.storedIDs(); !reflect.DeepEqual(got, []string{kept.ID, ids[0]}) {
+		t.Fatalf("the next writer stored %v, want the kept row, then the spilled one", got)
+	}
+	if s := w2.Stats(); s.Replayed != 2 {
+		t.Fatalf("stats %+v", s)
+	}
+	if n := len(logs.lines(t, "ledger spill line skipped")); n != 1 {
+		t.Fatalf("%d skipped lines, want 1: %s", n, logs.String())
+	}
+	noSpillFile(t, path)
+}
+
+// An insert that hangs past InsertTimeout is cut off and retried.
+func TestInsertTimeout(t *testing.T) {
+	st := &fakeStore{hangNext: 1}
+	w, _ := newWriter(t, st, ledger.Options{FlushInterval: time.Hour, InsertTimeout: 50 * time.Millisecond,
+		Backoff: []time.Duration{time.Millisecond}, SpillPath: spillPath(t)})
+	ids := record(w, 1, "support.reply")
+	flush(t, w)
+	if got := st.storedIDs(); !reflect.DeepEqual(got, ids) {
+		t.Fatalf("the store got %v, want %v", got, ids)
+	}
+	if s := w.Stats(); s.Written != 1 || s.Spilled != 0 {
+		t.Fatalf("stats %+v", s)
+	}
+}
+
+// An idle writer still writes back what it spilled once the store takes rows again, with no new row to
+// set it off, and a replay that keeps failing logs one line per WarnEvery.
+func TestIdleWriterReplays(t *testing.T) {
+	st := &fakeStore{failAll: true}
+	path := spillPath(t)
+	w, logs := newWriter(t, st, ledger.Options{FlushInterval: 10 * time.Millisecond, Backoff: []time.Duration{}, SpillPath: path})
+	ids := record(w, 1, "support.reply")
+	waitFor(t, "the batch and three replays failed", func() bool { return len(st.batchSizes()) >= 4 })
+	if n := len(logs.lines(t, "ledger spill not replayed")); n != 1 {
+		t.Fatalf("%d replay warnings, want 1 per WarnEvery", n)
+	}
+	st.setFailAll(false)
+	waitFor(t, "the spilled row was replayed", func() bool { return w.Stats().Replayed == 1 })
+	if got := st.storedIDs(); !reflect.DeepEqual(got, ids) {
+		t.Fatalf("the store got %v, want %v", got, ids)
+	}
 	noSpillFile(t, path)
 }

@@ -27,8 +27,9 @@ Run the bobr server. Settings come from the environment:
                         loopback and private addresses (default allow)
   BOBR_BODY_BUDGET      the request bodies the process holds at once, in bytes
                         or with a MiB or GiB suffix (default 512MiB, at least 32MiB)
-  BOBR_LEDGER_SPILL     file for call rows the database cannot take yet (default
-                        in the temp folder; keep it on a disk that survives a restart)
+  BOBR_LEDGER_SPILL     file for call rows the database cannot take yet; keep it
+                        on a disk that survives a restart (default
+                        <user cache folder>/bobr/ledger-<port>.ndjson)
 `
 
 // runServe is `bobr serve`. It logs JSON lines to stderr.

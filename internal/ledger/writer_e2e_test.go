@@ -49,6 +49,7 @@ func TestSlowDatabaseDoesNotDelayCall(t *testing.T) {
 	stalled := &stalledStore{release: make(chan struct{}), entered: make(chan struct{}, 16)}
 	srv := servertest.Start(t, func(p *api.Parts) {
 		stalled.Store = p.Store
+		_ = p.Ledger.Close(context.Background()) // the writer Wire built; this test uses its own
 		p.Ledger = ledger.New(stalled, p.Log, ledger.Options{SpillPath: t.TempDir() + "/spill.ndjson"})
 	})
 	// Runs before the server's own cleanup, so its Ledger.Close does not wait on the stall.

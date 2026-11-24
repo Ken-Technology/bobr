@@ -207,6 +207,7 @@ func (noLedgerStore) InsertCalls(context.Context, []core.CallRow) (int64, error)
 func TestLedgerFailureNeverFailsTheCall(t *testing.T) {
 	logs := &logBuffer{}
 	srv, _ := slice(t, func(p *api.Parts) {
+		_ = p.Ledger.Close(context.Background()) // the writer Wire built; this test uses its own
 		p.Ledger = simple.NewLedger(noLedgerStore{p.Store}, slog.New(slog.NewJSONHandler(logs, nil)))
 	})
 	resp, body := chat(t, srv, `{"model":"small-1","messages":[{"role":"user","content":"a private question"}]}`,
