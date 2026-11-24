@@ -5017,7 +5017,7 @@ export interface components {
             system?: components["schemas"]["ContentPart"][];
             /** @description The required variables no value or default filled. */
             missing: string[];
-            /** @description How many bytes at the start of the rendered prompt hold no variable, so a vendor prompt cache can keep them. */
+            /** @description How many UTF-8 bytes (not characters) at the start of the rendered prompt hold no variable, so a vendor prompt cache can keep them. */
             cacheable_prefix: number;
             includes?: components["schemas"]["PromptVersionRef"][];
         };

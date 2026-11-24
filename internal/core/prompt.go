@@ -290,6 +290,9 @@ func (s *PromptSpec) validate(p *problems) {
 		if v.IsRequired() && v.Default != "" {
 			p.add(field+".default", "a required variable takes no default; set required to false")
 		}
+		if v.Required != nil && *v.Required {
+			s.Variables[i].Required = nil // true means what absent means, so both store the same JSON
+		}
 	}
 	if len(s.Variables) > 0 {
 		var missing []string

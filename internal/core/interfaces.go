@@ -75,6 +75,12 @@ func (s *Snapshot) Prompt(ref PromptRef) *ResolvedPrompt {
 	}
 	out.Messages = slices.Clone(rp.Messages)
 	out.Variables = slices.Clone(rp.Variables)
+	for i, v := range out.Variables {
+		if v.Required != nil {
+			required := *v.Required
+			out.Variables[i].Required = &required
+		}
+	}
 	out.Includes = slices.Clone(rp.Includes)
 	return &out
 }

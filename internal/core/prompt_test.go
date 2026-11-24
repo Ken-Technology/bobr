@@ -200,6 +200,15 @@ func TestDecodePromptSpec(t *testing.T) {
 	if got, want := roundTrip(`{"type":"text","text":"x","config":{"temperature":0.2}}`), `{"type":"text","text":"x","config":{"temperature":0.2}}`; got != want {
 		t.Errorf("config: %s, want %s", got, want)
 	}
+	// required: true means what an absent required means, so both store the same JSON and a second write is no_change.
+	if got, want := roundTrip(`{"type":"text","text":"Hi {{name}}","variables":[{"name":"name","required":true}]}`),
+		`{"type":"text","text":"Hi {{name}}","variables":[{"name":"name"}]}`; got != want {
+		t.Errorf("required true: %s, want %s", got, want)
+	}
+	if got, want := roundTrip(`{"type":"text","text":"Hi {{name}}","variables":[{"name":"name","required":false}]}`),
+		`{"type":"text","text":"Hi {{name}}","variables":[{"name":"name","required":false}]}`; got != want {
+		t.Errorf("required false: %s, want %s", got, want)
+	}
 }
 
 func TestDecodePromptLabels(t *testing.T) {
@@ -307,8 +316,9 @@ func TestPromptKindsChangeRole(t *testing.T) {
 }
 
 func TestSnapshotPrompt(t *testing.T) {
+	no := false
 	v2 := &ResolvedPrompt{Name: "a", Version: 2, Type: "text", Text: "Hi {{name}}",
-		Variables: []PromptVariable{{Name: "name"}}, Includes: []PromptVersionRef{{Name: "inc", Version: 1}}, Hash: "0123456789abcdef"}
+		Variables: []PromptVariable{{Name: "name", Required: &no}}, Includes: []PromptVersionRef{{Name: "inc", Version: 1}}, Hash: "0123456789abcdef"}
 	snap := &Snapshot{
 		Prompts:      map[string]*ResolvedPrompt{"a@v2": v2, "a@production": v2, "a@latest": v2},
 		PromptLatest: map[string]int64{"a": 2},
@@ -335,9 +345,10 @@ func TestSnapshotPrompt(t *testing.T) {
 	}
 	// The copy shares nothing a caller may write to.
 	got.Variables[0].Name = "changed"
+	*got.Variables[0].Required = true
 	got.Includes[0].Version = 9
 	got.Label = "x"
-	if v2.Variables[0].Name != "name" || v2.Includes[0].Version != 1 || v2.Label != "" {
+	if v2.Variables[0].Name != "name" || *v2.Variables[0].Required || v2.Includes[0].Version != 1 || v2.Label != "" {
 		t.Errorf("changing the copy changed the snapshot: %+v", v2)
 	}
 }

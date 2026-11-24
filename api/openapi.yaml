@@ -9553,7 +9553,7 @@ components:
             type: string
         cacheable_prefix:
           type: integer
-          description: How many bytes at the start of the rendered prompt hold no variable, so a vendor prompt cache can keep them.
+          description: How many UTF-8 bytes (not characters) at the start of the rendered prompt hold no variable, so a vendor prompt cache can keep them.
         includes:
           type: array
           items:

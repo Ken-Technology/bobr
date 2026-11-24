@@ -72,6 +72,12 @@ func TestPromptObjectWrite(t *testing.T) {
 	resp, body = srv.Do(t, "PUT", "/admin/v1/objects/group/support%2Fa", `{"spec":{}}`, core.HeaderReason, "test")
 	wantError(t, resp, body, http.StatusBadRequest, "invalid",
 		`group name "support/a" must be 1-128 characters of a-z, 0-9, '.', '_' and '-', starting with a letter or digit`)
+
+	// Apply checks a prompt document's name by the prompt name rule and says so.
+	resp, body = srv.Do(t, "POST", "/admin/v1/apply", `[{"kind":"prompt","name":"Support/A","spec":{"type":"text","text":"Hi"}}]`,
+		core.HeaderReason, "test")
+	wantError(t, resp, body, http.StatusBadRequest, "invalid", `document 1: prompt name "Support/A" must be 1-256 characters: `+
+		`segments of a-z, 0-9, '.', '_' and '-', each starting with a letter or digit, joined by '/', with no '..'`)
 }
 
 // TestPromptRoutesNotBuilt checks that every prompt route is served, on a stub that answers 404 not built yet.
