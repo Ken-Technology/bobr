@@ -486,7 +486,12 @@ func TestMissingVendorSecret(t *testing.T) {
 // A vendor that echoes the key it was sent never gets it into the ledger, the answer or the log.
 func TestVendorKeyNeverLeavesBobr(t *testing.T) {
 	logs := &logBuffer{}
-	srv, fv := slice(t, func(p *api.Parts) { p.Log = slog.New(slog.NewJSONHandler(logs, nil)) })
+	// simple.Gate: the gate would skip fake-a for 5 minutes after the auth failure, and the second call must reach it.
+	srv, fv := slice(t, func(p *api.Parts) {
+		p.Log = slog.New(slog.NewJSONHandler(logs, nil))
+		p.Gate = simple.Gate{}
+		p.Router = simple.Router{Gate: p.Gate}
+	})
 	fv.Script(
 		fakevendor.Reply{Status: 401, Body: `{"error":{"message":"Incorrect API key provided: sk-fake-a. Find yours at example.com.","code":"invalid_api_key"}}`},
 		fakevendor.Reply{Status: 500, Body: `{"error":{"message":"upstream said: Bearer sk-fake-a was refused"}}`},
@@ -541,7 +546,8 @@ func TestShouldRetryHeader(t *testing.T) {
 	if resp.StatusCode != 503 || resp.Header.Get(core.HeaderShouldRetry) != "true" || resp.Header.Get("Retry-After") != "3" {
 		t.Fatalf("held back: %d %v", resp.StatusCode, resp.Header)
 	}
-	srv, fv := slice(t)
+	// simple.Gate: the gate would open the circuit for 2 seconds on the 429, and the third call must reach the vendor.
+	srv, fv := slice(t, func(p *api.Parts) { p.Gate = simple.Gate{}; p.Router = simple.Router{Gate: p.Gate} })
 	fv.Script(fakevendor.Reply{Status: 500}, fakevendor.Reply{Status: 429, RetryAfter: "2"})
 	for _, status := range []int{502, 429} {
 		if resp, _ := chat(t, srv, sayHi); resp.StatusCode != status || resp.Header.Get(core.HeaderShouldRetry) != "false" {

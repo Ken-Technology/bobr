@@ -11,6 +11,7 @@ import (
 	"github.com/Ken-Technology/bobr/internal/api"
 	"github.com/Ken-Technology/bobr/internal/config"
 	"github.com/Ken-Technology/bobr/internal/core"
+	"github.com/Ken-Technology/bobr/internal/gate"
 	"github.com/Ken-Technology/bobr/internal/outbound"
 	"github.com/Ken-Technology/bobr/internal/registry"
 	"github.com/Ken-Technology/bobr/internal/secretbox"
@@ -36,7 +37,7 @@ func Wire(cfg config.Config, st core.Store, log *slog.Logger, version string) (a
 
 	p.Resolver = simple.Resolver{}
 
-	p.Gate = simple.Gate{}
+	p.Gate = gate.New(p.Clock, log, gate.Options{})
 
 	p.Router = simple.Router{Gate: p.Gate}
 
