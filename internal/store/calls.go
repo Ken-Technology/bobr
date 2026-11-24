@@ -10,6 +10,7 @@ import (
 	"encoding/base64"
 	"fmt"
 	"math"
+	"slices"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -141,8 +142,16 @@ func (s *PG) InsertCalls(ctx context.Context, rows []core.CallRow) (int64, error
 	if len(rows) == 0 {
 		return 0, nil
 	}
+	// Rows go in by project, UTC hour, then id. Each insert marks its hour in calls_hourly_dirty, and adding a
+	// mark another open transaction just added waits for it; the same order everywhere means no two batches
+	// wait on each other.
+	sorted := slices.Clone(rows)
+	slices.SortStableFunc(sorted, func(a, b core.CallRow) int {
+		return cmp.Or(strings.Compare(a.Project, b.Project),
+			a.StartedAt.Truncate(time.Hour).Compare(b.StartedAt.Truncate(time.Hour)), strings.Compare(a.ID, b.ID))
+	})
 	b := &pgx.Batch{}
-	for _, r := range rows {
+	for _, r := range sorted {
 		b.Queue(insertCall, callArgs(r)...)
 	}
 	var n int64
