@@ -35,6 +35,11 @@ func MergeSettings(base, over Settings) Settings {
 		base.Capture = over.Capture
 	}
 
+	// batch: a narrower level's flex setting replaces the wider one whole.
+	if over.Flex != nil {
+		base.Flex = over.Flex
+	}
+
 	// tenancy: a narrower level's allow-list and tenant_keys setting replace the wider one whole. Task 02 replaces the
 	// privacy line with Narrow. Until then a requirement that asks for nothing never clears a wider one, and any
 	// requirement left is refused by the privacy step's stub.
