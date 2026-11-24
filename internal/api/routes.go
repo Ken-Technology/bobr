@@ -37,9 +37,13 @@ func (a *API) Routes() []Route {
 
 		{"DELETE /admin/v1/objects/{kind}/{name}", core.RoleChange, FormatAdmin, a.deleteObject},
 
-		{"GET /admin/v1/changes", core.RoleRead, FormatAdmin, a.notBuilt},
+		{"PATCH /admin/v1/objects/{kind}/{name}", core.RoleChange, FormatAdmin, a.patchObject},
 
-		{"POST /admin/v1/changes/{id}/revert", core.RoleChange, FormatAdmin, a.notBuilt},
+		{"POST /admin/v1/objects/{kind}/{name}/revert", core.RoleChange, FormatAdmin, a.revertObject},
+
+		{"GET /admin/v1/changes", core.RoleRead, FormatAdmin, a.listChanges},
+
+		{"POST /admin/v1/changes/{id}/revert", core.RoleChange, FormatAdmin, a.revertChange},
 
 		{"GET /admin/v1/export", core.RoleRead, FormatAdmin, a.exportRegistry},
 
@@ -81,7 +85,7 @@ func (a *API) Routes() []Route {
 
 		{"GET /v1/models", core.RoleCall, FormatOpenAI, a.listModels},
 
-		{"POST /v1/messages", core.RoleCall, FormatAnthropic, a.notBuilt},
+		{"POST /v1/messages", core.RoleCall, FormatAnthropic, a.messages},
 
 		{"POST /v1/calls", core.RoleCall, FormatAdmin, a.notBuilt},
 
