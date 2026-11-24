@@ -83,7 +83,7 @@ The folder names are a contract: later work adds files inside them.
 | `web/` | The web app, built into the binary. |
 | `deploy/compose.yaml` | Postgres 17 for local development. |
 | `Dockerfile` | The bobr image. |
-| `compose.yaml` | bobr and Postgres 17, for running bobr from a checkout or a release. |
+| `compose.yaml` | bobr and Postgres 17, for running bobr from a checkout or a release, and the fake vendor under the profile `fake`. |
 | `scripts/release-binaries.sh`, `scripts/release-compose.sh` | Build the release archives and the release's `compose.yaml`. |
 | `scripts/bootstrap-go.sh` | Installs the pinned Go toolchain. |
 | `scripts/check-license-headers.sh` | Lists source files without the license header. |

@@ -1,8 +1,9 @@
 // Copyright 2026 The bobr Authors
 // SPDX-License-Identifier: Apache-2.0
 
-// Package mcp serves the command catalog as MCP tools: the JSON-RPC messages of the Model Context
-// Protocol, answered one at a time with no state kept between them.
+// Package mcp serves the command catalog as MCP tools, except its CLI-only commands (the ones that set a
+// secret): the JSON-RPC messages of the Model Context Protocol, answered one at a time with no state kept
+// between them. The CLI's local commands, such as price set and the imports, are not in the catalog.
 package mcp
 
 import (
