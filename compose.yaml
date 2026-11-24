@@ -60,6 +60,9 @@ services:
       BOBR_LOG_LEVEL: ${BOBR_LOG_LEVEL:-}
       BOBR_BATCH_TICK: ${BOBR_BATCH_TICK:-}
       BOBR_BATCH_WORKERS: ${BOBR_BATCH_WORKERS:-}
+      BOBR_CATALOG_DIR: ${BOBR_CATALOG_DIR:-}
+      BOBR_CATALOG_OFFLINE: ${BOBR_CATALOG_OFFLINE:-}
+      BOBR_CATALOG_ADMIN_PROJECT: ${BOBR_CATALOG_ADMIN_PROJECT:-}
 
   postgres:
     # postgres:17
@@ -76,6 +79,23 @@ services:
       interval: 2s
       timeout: 5s
       retries: 30
+
+  # The fake vendor, for a first call with no vendor account. It answers like
+  # OpenAI and Anthropic, and runs only with the profile "fake":
+  #
+  #   docker compose --profile fake up -d
+  #
+  # bobr reaches it at http://fakevendor:9901/v1 with the key sk-fake-a. Its
+  # port is not published on this machine. docs/fake-vendor.md describes it.
+  fakevendor:
+    # release: the release workflow puts the published image in place of the lines up to "end release"
+    build: .
+    pull_policy: build
+    # end release
+    profiles: [fake]
+    entrypoint: ["/usr/local/bin/fakevendor"]
+    command: ["-listen", ":9901", "-key", "sk-fake-a"]
+    read_only: true
 
 volumes:
   bobr-home:

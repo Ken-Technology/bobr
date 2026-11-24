@@ -92,6 +92,22 @@ var routes = []struct{ method, path, role string }{
 	{"POST", "/v1/batches/{id}/cancel", "call"},
 
 	// prompts:
+	{"GET", "/admin/v1/prompts", "read"},
+	{"GET", "/admin/v1/prompts/{name}", "read"},
+	{"GET", "/admin/v1/prompts/{name}/versions", "read"},
+	{"GET", "/admin/v1/prompts/{name}/diff", "read"},
+	{"GET", "/admin/v1/prompts/{name}/stats", "read"},
+	{"PUT", "/admin/v1/prompts/{name}/labels/{label}", "change"},
+	{"DELETE", "/admin/v1/prompts/{name}/labels/{label}", "change"},
+	{"POST", "/admin/v1/prompts/{name}/check", "read"},
+	{"POST", "/admin/v1/prompts/render", "read"},
+	{"POST", "/admin/v1/prompts/push", "change"},
+	{"PUT", "/admin/v1/operations/{name}/prompt", "change"},
+	{"POST", "/admin/v1/playground/runs", "change"},
+	{"GET", "/v1/prompts/{name}", "call"},
+	{"GET", "/v1/prompts", "call"},
+	{"GET", "/api/public/v2/prompts/{name}", "call"},
+	{"GET", "/api/public/v2/prompts", "call"},
 
 	// evals:
 
@@ -210,6 +226,10 @@ var coreSchemas = map[string]any{
 	"OpenAIBatch": core.OpenAIBatch{}, "OpenAIBatchList": core.OpenAIBatchList{},
 
 	// prompts:
+	"PromptSpec": core.PromptSpec{}, "PromptMessage": core.PromptMessage{}, "PromptVariable": core.PromptVariable{},
+	"PromptExample": core.PromptExample{}, "PromptLabelsSpec": core.PromptLabelsSpec{}, "PromptSettings": core.PromptSettings{},
+	"ResolvedPrompt": core.ResolvedPrompt{}, "PromptVersionRef": core.PromptVersionRef{}, "CheckResult": core.CheckResult{},
+	"PromptVersionStats": core.PromptVersionStats{},
 
 	// evals:
 
@@ -554,10 +574,11 @@ func TestOpenAPIDryRun(t *testing.T) {
 	// Object put, patch, delete and revert, change revert, apply, key create and revoke, secret put and delete.
 	// The catalog's: sync, the source write, import, review accept and reject, family move and revert.
 	// The A/B workstream's: experiment start, ramp, stop and conclude, variant add, set and remove.
+	// The prompts': label put and delete, push, and the operation prompt bind.
 	// The tenancy's: the tenant key put, patch and delete, the pick put and delete.
 	// The batch workstream's: chunk repoll.
-	if audited != 30 {
-		t.Errorf("%d routes take %s, want 30", audited, core.HeaderReason)
+	if audited != 34 {
+		t.Errorf("%d routes take %s, want 34", audited, core.HeaderReason)
 	}
 	for _, key := range []string{"POST /admin/v1/projects", "POST /v1/ledger/calls", "POST /admin/v1/ledger/import"} {
 		method, path, _ := strings.Cut(key, " ")
