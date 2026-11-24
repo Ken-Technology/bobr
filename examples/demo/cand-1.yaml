@@ -1,0 +1,21 @@
+# Copyright 2026 The bobr Authors
+# SPDX-License-Identifier: Apache-2.0
+
+# A candidate for support.triage: the whole operation again, with a variant
+# cand-1 that thinks harder. At weight 0 it runs only when a call names it.
+
+kind: operation
+name: support.triage
+spec:
+  group: support
+  type: chat
+  settings:
+    model: small-1
+    thinking: low
+  variants:
+    - name: default
+      weight: 100
+    - name: cand-1
+      weight: 0
+      settings:
+        thinking: high

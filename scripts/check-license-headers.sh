@@ -3,7 +3,7 @@
 # SPDX-License-Identifier: Apache-2.0
 
 # check-license-headers.sh lists every .go, .sh, .sql, .ts, .tsx, .js, .mjs, .cs,
-# .css, .yaml, .yml, .csproj and .html file, Dockerfile and Makefile in the repo
+# .py, .css, .yaml, .yml, .csproj and .html file, Dockerfile and Makefile in the repo
 # (git ignored files excepted) that does not start with the Apache-2.0 header,
 # and exits 1 when there is one. It skips web/pnpm-lock.yaml, which pnpm writes.
 # It skips third_party/, which holds other projects' files under their own licenses.
@@ -13,8 +13,8 @@
 #   // Copyright 2026 The bobr Authors
 #   // SPDX-License-Identifier: Apache-2.0
 #
-# Go, TypeScript, JavaScript and C# use //; shell, YAML, Dockerfile and Makefile
-# use #; SQL uses --. CSS wraps each line in /* and */:
+# Go, TypeScript, JavaScript and C# use //; shell, Python, YAML, Dockerfile and
+# Makefile use #; SQL uses --. CSS wraps each line in /* and */:
 #
 #   /* Copyright 2026 The bobr Authors */
 #   /* SPDX-License-Identifier: Apache-2.0 */
@@ -33,7 +33,7 @@ set -eu
 cd "$(dirname "$0")/.."
 
 git ls-files --cached --others --exclude-standard -- \
-	'*.go' '*.sh' '*.sql' '*.ts' '*.tsx' '*.js' '*.mjs' '*.cs' '*.css' \
+	'*.go' '*.sh' '*.sql' '*.ts' '*.tsx' '*.js' '*.mjs' '*.cs' '*.py' '*.css' \
 	'*.yaml' '*.yml' '*.csproj' '*.html' \
 	'Dockerfile' '*/Dockerfile' 'Makefile' '*/Makefile' \
 	':!web/pnpm-lock.yaml' ':!third_party/**' | {
@@ -43,7 +43,7 @@ git ls-files --cached --others --exclude-standard -- \
 		end=''
 		case "$f" in
 		*.go | *.ts | *.tsx | *.js | *.mjs | *.cs) c='//' ;;
-		*.sh | *.yaml | *.yml | Dockerfile | */Dockerfile | Makefile | */Makefile) c='#' ;;
+		*.sh | *.py | *.yaml | *.yml | Dockerfile | */Dockerfile | Makefile | */Makefile) c='#' ;;
 		*.sql) c='--' ;;
 		*.css) c='/*' end=' */' ;;
 		*.csproj | *.html) c='<!--' end=' -->' ;;
