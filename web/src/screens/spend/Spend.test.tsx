@@ -170,7 +170,107 @@ describe('spend', () => {
     await user.pointer({ target: plot, coords: { clientX: 22 * 29 } });
     expect(screen.getByText('Nov 23, so far')).toBeTruthy();
     expect(screen.getByText('Oct 23')).toBeTruthy();
+    await user.pointer({ keys: '[MouseRight]', target: plot, coords: { clientX: 22 * 29 } });
+    await user.pointer({ keys: '[MouseMiddle]', target: plot, coords: { clientX: 22 * 29 } });
+    expect(window.location.hash).toBe('#/spend?key=support');               // only the main button opens a day
     await user.pointer({ keys: '[MouseLeft]', target: plot, coords: { clientX: 22 * 29 } });
     expect(window.location.hash).toBe('#/calls?group=support&since=2026-11-23&until=2026-11-24');
+  });
+
+  it("shows a day on the first tap and opens its calls on the second", async () => {
+    const { user } = renderWithApp({ routes: [spend], hash: '#/spend' });
+    const plot = (await screen.findByRole('img', { name: /^Daily spend,/ })).querySelector('rect')!;
+    plot.getBoundingClientRect = () => ({ left: 0, width: 29 * 29, top: 0, height: 236, right: 841, bottom: 236, x: 0, y: 0, toJSON: () => ({}) });
+    await user.pointer({ keys: '[TouchA]', target: plot, coords: { clientX: 20 * 29 } });
+    expect(screen.getByText('Nov 21')).toBeTruthy();                       // the tooltip; day 21 has no axis label
+    expect(window.location.hash).toBe('#/spend');
+    await user.pointer({ keys: '[TouchA]', target: plot, coords: { clientX: 20 * 29 } });
+    expect(window.location.hash).toBe('#/calls?since=2026-11-21&until=2026-11-22');
+  });
+
+  it('clears the key when it is clicked again or the dimension changes, and asks for no limit', async () => {
+    const { calls, user } = renderWithApp({ routes: [spend], hash: '#/spend' });
+    await user.click(await screen.findByRole('button', { name: 'support' }));
+    expect(window.location.hash).toBe('#/spend?key=support');
+    await user.click(screen.getByRole('button', { name: 'support' }));
+    expect(window.location.hash).toBe('#/spend');
+    expect(screen.getByRole('button', { name: 'support' }).getAttribute('aria-pressed')).toBe('false');
+
+    await user.click(screen.getByRole('button', { name: 'search' }));
+    expect(window.location.hash).toBe('#/spend?key=search');
+    await user.click(screen.getByRole('button', { name: 'Operation' }));
+    expect(window.location.hash).toBe('#/spend?by=operation');
+    await screen.findByRole('button', { name: 'support.reply' });
+    const asked = calls.filter((c) => c.path === '/admin/v1/spend');
+    expect(asked.length).toBeGreaterThanOrEqual(4);
+    expect(asked.some((c) => c.query.has('limit'))).toBe(false);
+  });
+
+  it('names a row with no key, and gives it nothing to select or open', async () => {
+    // A call refused before it had an operation is stored with an empty group, operation and vendor.
+    const blank: FixtureRoute = {
+      method: 'GET',
+      path: '/admin/v1/spend',
+      reply: (req) => ({ body: { rows: req.query.get('since')!.startsWith('2026-11')
+        ? [row('', '2026-11-02', 0, 1), row('support', '2026-11-02', 300)] : [] } }),
+    };
+    renderWithApp({ routes: [blank], hash: '#/spend?key=' });
+
+    const none = await screen.findByText('No group');
+    expect(none.classList.contains('mono')).toBe(false);
+    const tr = none.closest('.tr')!;
+    expect(tr.querySelector('button')).toBeNull();
+    expect(tr.querySelector('a')).toBeNull();
+    expect(screen.getAllByRole('link', { name: /^Calls of/ }).map((a) => a.getAttribute('aria-label'))).toEqual(['Calls of support']);
+    // An empty key in the address selects nothing.
+    expect(screen.getByRole('img', { name: 'Daily spend, November 2026 against October 2026' })).toBeTruthy();
+    expect(screen.getByRole('heading', { name: 'Daily spend' })).toBeTruthy();
+  });
+
+  it('says when the month has no calls yet', async () => {
+    renderWithApp({ routes: [{ ...spend, reply: () => ({ body: { rows: [] } }) }], hash: '#/spend' });
+    expect(await screen.findByText('No calls in November yet.')).toBeTruthy();
+  });
+
+  it('counts one unpriced call in the singular', async () => {
+    const one: FixtureRoute = {
+      method: 'GET',
+      path: '/admin/v1/spend',
+      reply: () => ({ body: { rows: [{ ...row('support', '2026-11-02', 3), wasted_cost_usd: 0, unpriced_calls: 1 }] } }),
+    };
+    renderWithApp({ routes: [one], hash: '#/spend' });
+    expect(await screen.findByText('1 call had no price and counts as $0.')).toBeTruthy();
+  });
+
+  it('dates the comparison on the last day of a month longer than the one before', async () => {
+    vi.setSystemTime(new Date('2026-12-31T12:00:00Z'));
+    const dec: FixtureRoute = {
+      method: 'GET',
+      path: '/admin/v1/spend',
+      reply: (req) => ({ body: { rows: req.query.get('since')!.startsWith('2026-12')
+        ? [row('support', '2026-12-31', 120)] : [row('support', '2026-11-30', 100)] } }),
+    };
+    renderWithApp({ routes: [dec], hash: '#/spend' });
+    expect(await screen.findByText(/against \$100\.00 by Nov 30/)).toBeTruthy();
+  });
+
+  it('leaves room for the y labels of a spend under a dollar', async () => {
+    const tiny: FixtureRoute = {
+      method: 'GET',
+      path: '/admin/v1/spend',
+      reply: () => ({ body: { rows: [row('support', '2026-11-02', 0.002)] } }),
+    };
+    renderWithApp({ routes: [tiny], hash: '#/spend' });
+    const svg = await screen.findByRole('img', { name: /^Daily spend,/ });
+    const labels = [...svg.querySelectorAll('g text')];
+    expect(labels.map((t) => t.textContent)).toContain('$0.0030');
+    // An 11px label is at most 6.4px a character; it ends at its x, so it needs that much room on its left.
+    for (const t of labels) expect(Number(t.getAttribute('x'))).toBeGreaterThanOrEqual(6.4 * t.textContent!.length);
+  });
+
+  it('keeps the 44px label column for whole-dollar labels', async () => {
+    renderWithApp({ routes: [spend], hash: '#/spend' });
+    const svg = await screen.findByRole('img', { name: /^Daily spend,/ });
+    expect(svg.querySelector('line.g-line')!.getAttribute('x1')).toBe('44');
   });
 });

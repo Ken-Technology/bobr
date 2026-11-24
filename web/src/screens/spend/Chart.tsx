@@ -20,7 +20,6 @@ export interface ChartProps {
   onOpen?: (day: number) => void; // a click on a day; a touch screen's second tap on it
 }
 
-const L = 44;
 const R = 6;
 const T = 10;
 const B = 26;
@@ -54,6 +53,10 @@ export function Chart({ days, current, previous, label, previousLabel, monthName
   const H = narrow ? 190 : 236;
   const shownPrev = previous.slice(0, Math.min(previous.length, days));
   const { top, step } = niceMax(Math.max(0, ...current, ...shownPrev));
+  const grid = [0, step, 2 * step, top].map((v) => ({ v, text: axis(v) }));
+  // The y labels end 10px left of the plot. 44px holds "$1.2k"; a label under a dollar, "$0.0030", needs
+  // more, at about 6.6px a character.
+  const L = Math.max(44, Math.ceil(10 + 6.6 * Math.max(...grid.map((g) => g.text.length))));
   const span = Math.max(1, days - 1);
   const x = (i: number) => L + (i * (W - L - R)) / span;
   const y = (v: number) => T + (1 - v / top) * (H - T - B);
@@ -71,6 +74,7 @@ export function Chart({ days, current, previous, label, previousLabel, monthName
     if (!touched.current) setHover(dayAt(e));
   };
   const onUp = (e: PointerEvent<SVGRectElement>) => {
+    if (e.button !== 0) return; // a finger and the main mouse button are 0; a right or middle click opens nothing
     touched.current = e.pointerType === 'touch';
     const i = dayAt(e);
     // A finger has no hover: the first tap shows the day, a second tap on it opens it.
@@ -87,10 +91,10 @@ export function Chart({ days, current, previous, label, previousLabel, monthName
     <div className="spend-chart-wrap">
       <div className="spend-chart" ref={box}>
         <svg width={W} height={H} viewBox={`0 0 ${W} ${H}`} role="img" aria-label={ariaLabel}>
-          {[0, step, 2 * step, top].map((v) => (
+          {grid.map(({ v, text }) => (
             <g key={v}>
               <line className="g-line" x1={L} x2={W - R} y1={y(v)} y2={y(v)} />
-              <text x={L - 10} y={y(v) + 4} textAnchor="end">{axis(v)}</text>
+              <text x={L - 10} y={y(v) + 4} textAnchor="end">{text}</text>
             </g>
           ))}
           {ticks.map((d) => (

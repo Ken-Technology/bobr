@@ -52,7 +52,7 @@ export function Spend({ query }: { query: URLSearchParams }) {
   const isCurrent = month.key === thisMonth.key;
   const byParam = query.get('by');
   const by: By = BY.some((b) => b.value === byParam) ? (byParam as By) : 'group';
-  const key = query.get('key') ?? undefined;
+  const key = query.get('key') || undefined;
   const filters = filtersFrom(query, FACETS);
   const [free, setFree] = useState('');
 
@@ -153,9 +153,11 @@ function View({ month, prevMonth, isCurrent, now, by, segBy, selected, filters, 
   const prevShort = prevMonth.name.slice(0, 3);
   const monthLink = callsLink(month.start, month.end, filters);
 
+  // The month before may be shorter: on Dec 31 its same days end on Nov 30.
+  const when = today ? `by ${short(prevMonth, Math.min(today, prevMonth.days))}` : `in ${prevMonth.name}`;
   const against = prevSame > 0
-    ? <><b>{delta(total / prevSame - 1)}</b> against {money(prevSame)} {today ? `by ${short(prevMonth, today)}` : `in ${prevMonth.name}`}</>
-    : <>Nothing spent {today ? `by ${short(prevMonth, today)}` : `in ${prevMonth.name}`}</>;
+    ? <><b>{delta(total / prevSame - 1)}</b> against {money(prevSame)} {when}</>
+    : <>Nothing spent {when}</>;
 
   const hasWasted = cur.some((r) => r.wasted_cost_usd !== undefined);
   const wasted = sum(cur, (r) => r.wasted_cost_usd ?? 0);
@@ -280,10 +282,13 @@ function Breakdown({ by, rows, prev, total, prevShort, selected, link, onKey, em
       {rows.map((t) => {
         const share = total > 0 ? t.cost / total : 0;
         const on = !t.others && t.key === selected;
+        // A row with no key (calls refused before they had one) has nothing to select, and the calls
+        // list cannot filter for an empty value, so it has no link either.
+        const plain = t.others || t.key === '';
         return (
           <div key={t.others ? '\u0000others' : t.key} className={on ? 'tr on' : 'tr'}>
-            {t.others ? (
-              <span className="nm muted">Others</span>
+            {plain ? (
+              <span className="nm muted">{t.others ? 'Others' : `No ${by}`}</span>
             ) : (
               <span className="nm">
                 <button type="button" className="spend-key mono" aria-pressed={on} title={t.key} onClick={() => onKey(t.key)}>
@@ -292,7 +297,7 @@ function Breakdown({ by, rows, prev, total, prevShort, selected, link, onKey, em
               </span>
             )}
             <span className="muted">
-              {t.others ? count(t.calls) : <a className="spend-num" href={link(t.key)} aria-label={`Calls of ${t.key}`}>{count(t.calls)}</a>}
+              {plain ? count(t.calls) : <a className="spend-num" href={link(t.key)} aria-label={`Calls of ${t.key}`}>{count(t.calls)}</a>}
             </span>
             <span>{money(t.cost)}</span>
             <span className="share"><span className="bar"><i style={{ width: `${Math.min(100, share * 100)}%` }} /></span>{percent(share)}</span>
