@@ -5,6 +5,7 @@ package api
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"net/http"
 
@@ -46,7 +47,8 @@ func (a *API) authLogin(w http.ResponseWriter, r *http.Request) {
 }
 
 // authCallback is GET /auth/callback: it finishes the sign-in and always redirects to the app root, with the
-// session cookie on success or ?error=unauthorized or ?error=forbidden. It clears the state cookie on every answer.
+// session cookie on success or ?error=unauthorized, ?error=forbidden or, when no project has members yet,
+// ?error=no_members. It clears the state cookie on every answer.
 // Its logs name the email's domain, never its local part, the code, a token or a cookie.
 func (a *API) authCallback(w http.ResponseWriter, r *http.Request) {
 	o := a.p.OIDC
@@ -73,6 +75,11 @@ func (a *API) authCallback(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	project, ok := a.projectFor(r.Context(), asked, id)
+	if !ok && NoMembers(r.Context(), a.p) {
+		a.p.Log.Warn("sign-in refused", "error", "no_members", "reason", noMembersHint, "domain", domain)
+		http.Redirect(w, r, o.AppURL()+"?error=no_members", http.StatusFound)
+		return
+	}
 	if !ok {
 		a.p.Log.Warn("sign-in refused", "error", "forbidden", "reason", "no project's members give the email a role",
 			"domain", domain, "project", asked)
@@ -82,6 +89,33 @@ func (a *API) authCallback(w http.ResponseWriter, r *http.Request) {
 	http.SetCookie(w, o.NewSession(project, id))
 	a.p.Log.Info("sign-in", "project", project, "domain", domain)
 	http.Redirect(w, r, o.AppURL(), http.StatusFound)
+}
+
+// noMembersHint is why a sign-in is refused when no project has members, and what fixes it.
+const noMembersHint = "no project has members yet; run: bobr member set <email or @domain> --role admin"
+
+// NoMembers reports whether no project's settings give anyone a role, so nobody can sign in with OpenID
+// Connect. It reads the store, not the registry, so it works before the registry has loaded. A read error
+// counts as members, so the hint it gates is never wrong.
+func NoMembers(ctx context.Context, p Parts) bool {
+	projects, err := p.Store.ListProjects(ctx)
+	if err != nil {
+		return false
+	}
+	for _, name := range projects {
+		obj, err := p.Store.GetObject(ctx, name, core.KindSettings, "project")
+		if errors.Is(err, core.ErrNotFound) {
+			continue
+		}
+		var settings core.SettingsSpec
+		if err == nil {
+			err = json.Unmarshal(obj.Spec, &settings)
+		}
+		if err != nil || len(settings.Members) > 0 {
+			return false
+		}
+	}
+	return true
 }
 
 // projectFor returns the project id may sign in to: asked, when set, else the first project by name whose

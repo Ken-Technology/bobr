@@ -115,6 +115,17 @@ type Store interface {
 	LastChangeID(ctx context.Context, project string) (int64, error)
 	LoadSnapshot(ctx context.Context, project string) (*Snapshot, error)
 
+	// WebhookDue returns the projects with a change after their change webhook cursor whose next try is
+	// due. A project with no cursor counts as at change 0.
+	WebhookDue(ctx context.Context) ([]string, error)
+	// DeliverWebhook claims the project's change webhook cursor, making it at 0 when it has none, and calls
+	// deliver with up to limit changes after it, oldest first, and the tries that failed in a row. Only one
+	// process holds a cursor at a time: claimed is false when another does, or when its next try is not due.
+	// The cursor moves past the first done changes. retryIn above 0 adds 1 to tries and puts the next try
+	// retryIn from now; 0 sets tries to 0. With no change after the cursor, deliver is not called.
+	DeliverWebhook(ctx context.Context, project string, limit int,
+		deliver func(changes []Change, tries int) (done int, retryIn time.Duration)) (claimed bool, err error)
+
 	// CreateKey, RevokeKey, PutSecret and DeleteSecret write their change row in the same
 	// transaction, with kind key or secret, and return it. Its Before and
 	// After never hold a key or a secret value.

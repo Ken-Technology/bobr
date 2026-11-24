@@ -56,7 +56,7 @@ func Build(cfg config.Config, st core.Store, log *slog.Logger, version string, t
 	return s, nil
 }
 
-// Background starts the work beside the HTTP server (the registry poll) and returns stop,
+// Background starts the work beside the HTTP server (the registry poll and the change webhook delivery) and returns stop,
 // which ends that work, waits for it, waits up to 10 seconds for the requests still in flight
 // (a request that was cut off records its row as it ends), then calls Parts.Ledger.Close
 // (10-second timeout) when the Ledger is set. Call stop after the HTTP server has stopped.
@@ -68,6 +68,15 @@ func (s *Server) Background(ctx context.Context) (stop func()) {
 		go func() {
 			defer wg.Done()
 			s.Parts.Registry.Run(ctx)
+		}()
+	}
+	// The change webhook delivery (changehook.Store.Run). A delivery stop cuts off was never counted, so
+	// the next start sends it again.
+	if r, ok := s.Parts.Store.(interface{ Run(context.Context) }); ok {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			r.Run(ctx)
 		}()
 	}
 	var once sync.Once
@@ -125,6 +134,10 @@ func Serve(ctx context.Context, cfg config.Config, log *slog.Logger, version str
 	if err != nil {
 		_ = ln.Close()
 		return err
+	}
+	if cfg.OIDCIssuer != "" && api.NoMembers(ctx, srv.Parts) {
+		log.Warn("OpenID Connect sign-in is on and no project has members, so nobody can sign in. " +
+			"With an admin key, run: bobr member set <email or @domain> --role admin")
 	}
 	hs := httpServer(srv.Handler, log)
 	// The poll outlives ctx: it stops after the requests in flight have finished.

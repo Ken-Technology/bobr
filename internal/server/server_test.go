@@ -47,7 +47,8 @@ func TestServeMigratesServesAndStops(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	done := make(chan error, 1)
-	go func() { done <- server.Serve(ctx, cfg, slog.New(slog.DiscardHandler), "test") }()
+	logs := &syncBuffer{}
+	go func() { done <- server.Serve(ctx, cfg, slog.New(slog.NewTextHandler(logs, nil)), "test") }()
 
 	var body string
 	deadline := time.Now().Add(5 * time.Second)
@@ -74,6 +75,11 @@ func TestServeMigratesServesAndStops(t *testing.T) {
 	if body != `{"ok":true,"sign_in":"oidc"}` {
 		t.Fatalf("healthz = %s", body)
 	}
+	// Sign-in is on and no project has members: the log says what to run.
+	if out := logs.String(); !strings.Contains(out, "no project has members, so nobody can sign in") ||
+		!strings.Contains(out, "bobr member set <email or @domain> --role admin") {
+		t.Fatalf("no warning about members:\n%s", out)
+	}
 
 	conn, err := pgx.Connect(context.Background(), dbURL)
 	if err != nil {
@@ -82,7 +88,7 @@ func TestServeMigratesServesAndStops(t *testing.T) {
 	defer conn.Close(context.Background())
 	rows, _ := conn.Query(context.Background(), `SELECT version FROM schema_migrations ORDER BY version`)
 	versions, err := pgx.CollectRows(rows, pgx.RowTo[int32])
-	if err != nil || len(versions) != 1 || versions[0] != 1 {
+	if err != nil || len(versions) != 2 || versions[0] != 1 || versions[1] != 2 {
 		t.Fatalf("schema_migrations: %v %v", versions, err)
 	}
 

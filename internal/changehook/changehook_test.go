@@ -17,6 +17,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -25,6 +26,7 @@ import (
 	"github.com/Ken-Technology/bobr/internal/core"
 	"github.com/Ken-Technology/bobr/internal/outbound"
 	"github.com/Ken-Technology/bobr/internal/secretbox"
+	"github.com/Ken-Technology/bobr/internal/store"
 	"github.com/Ken-Technology/bobr/internal/testdb"
 )
 
@@ -64,21 +66,93 @@ func (h *hookReceiver) got() (bodies [][]byte, sigs, ids []string) {
 	return append([][]byte(nil), h.bodies...), append([]string(nil), h.sigs...), append([]string(nil), h.ids...)
 }
 
-func TestChangehook(t *testing.T) {
-	ctx := context.Background()
-	pg := testdb.Store(t)
+// hookDB is a fresh database with project demo, and a secret box.
+func hookDB(t *testing.T) (*store.PG, core.SecretBox) {
+	t.Helper()
 	key := make([]byte, 32)
 	rand.Read(key)
 	box, err := secretbox.New(key, secretbox.PurposeSecrets)
 	if err != nil {
 		t.Fatal(err)
 	}
-	st := Wrap(pg, box, &http.Client{}, slog.New(slog.DiscardHandler))
-	st.wait = 10 * time.Millisecond
+	pg := testdb.Store(t)
 	admin := core.APIKey{ID: core.NewID(), Project: "demo", Name: "admin", Role: core.RoleAdmin, Prefix: "bobr_aaaaaaa"}
-	if _, err := st.CreateProject(ctx, "demo", admin, fmt.Sprintf("%064x", 1), false); err != nil {
+	if _, err := pg.CreateProject(context.Background(), "demo", admin, fmt.Sprintf("%064x", 1), false); err != nil {
 		t.Fatal(err)
 	}
+	return pg, box
+}
+
+// hookWrap wraps st with a backoff of 10 ms doubling up to 50 ms.
+func hookWrap(st core.Store, box core.SecretBox, client *http.Client, log *slog.Logger) *Store {
+	if log == nil {
+		log = slog.New(slog.DiscardHandler)
+	}
+	s := Wrap(st, box, client, log)
+	s.backoffBase, s.backoffCap = 10*time.Millisecond, 50*time.Millisecond
+	return s
+}
+
+// hookStore is a wrapped store on a fresh database with project demo, its project creation already
+// handled, so the webhook a test sets sends only what the test writes after it.
+func hookStore(t *testing.T, client *http.Client, log *slog.Logger) (*Store, core.SecretBox) {
+	t.Helper()
+	pg, box := hookDB(t)
+	st := hookWrap(pg, box, client, log)
+	st.Wait()
+	return st, box
+}
+
+// run runs st's delivery loop until the test ends, or until the returned stop is called.
+func run(t *testing.T, st *Store) (stop func()) {
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() { defer close(done); st.Run(ctx) }()
+	var once sync.Once
+	stop = func() { once.Do(func() { cancel(); <-done }) }
+	t.Cleanup(stop)
+	return stop
+}
+
+// eventually fails the test when cond is not true within 5 seconds.
+func eventually(t *testing.T, what string, cond func() bool) {
+	t.Helper()
+	deadline := time.Now().Add(5 * time.Second)
+	for !cond() {
+		if time.Now().After(deadline) {
+			t.Fatalf("not within 5 seconds: %s", what)
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+}
+
+// hookPut writes one object through st and fails the test when the write fails.
+func hookPut(t *testing.T, st *Store, kind core.Kind, name, spec string) *core.Change {
+	t.Helper()
+	_, ch, err := st.Put(context.Background(), core.PutObject{Project: "demo", Kind: kind, Name: name,
+		Spec: json.RawMessage(spec), Reason: "test", Actor: "admin", ActorKind: "key"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return ch
+}
+
+func hookURL(url string) string { return fmt.Sprintf(`{"change_webhook_url":%q}`, url) }
+
+// distinct is ids with each run of one id cut to one: a change tried again shows once.
+func distinct(ids []string) []string { return slices.Compact(slices.Clone(ids)) }
+
+func idsOf(changes ...*core.Change) []string {
+	var out []string
+	for _, ch := range changes {
+		out = append(out, fmt.Sprint(ch.ID))
+	}
+	return out
+}
+
+func TestChangehook(t *testing.T) {
+	ctx := context.Background()
+	st, box := hookStore(t, &http.Client{}, nil)
 	put := func(kind core.Kind, name, spec string, dry bool) *core.Change {
 		t.Helper()
 		_, ch, err := st.Put(ctx, core.PutObject{Project: "demo", Kind: kind, Name: name, Spec: json.RawMessage(spec),
@@ -97,15 +171,16 @@ func TestChangehook(t *testing.T) {
 		t.Fatalf("%d deliveries before any webhook was set", len(bodies))
 	}
 
-	// A secret and the settings that name it. The settings change itself is sent, signed.
+	// A secret and the settings that name it. The settings are read when the changes are sent, so the
+	// secret's change, made just before, goes with the settings change, both signed.
 	audit := core.Audit{Reason: "test", Actor: "admin", ActorKind: "key"}
 	sealed, _ := box.Seal([]byte("s3cret"), secretbox.SecretAAD("demo", "hook-secret"))
-	if _, err := st.PutSecret(ctx, "demo", "hook-secret", sealed, audit); err != nil {
+	secretCh, err := st.PutSecret(ctx, "demo", "hook-secret", sealed, audit)
+	if err != nil {
 		t.Fatal(err)
 	}
 	settings := put(core.KindSettings, "project",
 		fmt.Sprintf(`{"change_webhook_url":%q,"webhook_secret_ref":"hook-secret"}`, hooks.URL), false)
-	st.Wait() // deliveries of different writes may interleave; wait so the order below is fixed
 	// A dry run and a write that changes nothing send nothing.
 	put(core.KindGroup, "billing", `{}`, true)
 	if _, _, err := st.Put(ctx, core.PutObject{Project: "demo", Kind: core.KindGroup, Name: "support", Spec: json.RawMessage(`{}`),
@@ -120,12 +195,15 @@ func TestChangehook(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	st.Wait()
-
+	// The secret's change was answered 503 once, then delivered after the backoff: 5 requests for 4 changes,
+	// and both tries of the secret's change carry its id in X-Bobr-Delivery.
+	wantIDs := []int64{secretCh.ID, secretCh.ID, settings.ID, many[0].ID, many[1].ID}
+	eventually(t, "5 deliveries", func() bool {
+		st.Wait()
+		bodies, _, _ := hooks.got()
+		return len(bodies) >= len(wantIDs)
+	})
 	bodies, sigs, ids := hooks.got()
-	// The settings change was answered 503 once, then delivered: 4 requests for 3 changes,
-	// and both tries of the settings change carry its id in X-Bobr-Delivery.
-	wantIDs := []int64{settings.ID, settings.ID, many[0].ID, many[1].ID}
 	if len(bodies) != len(wantIDs) {
 		t.Fatalf("%d deliveries, want %d", len(bodies), len(wantIDs))
 	}
@@ -145,145 +223,132 @@ func TestChangehook(t *testing.T) {
 	}
 }
 
-// hookStore is a wrapped store on a fresh database with project demo, its retry wait 10 ms.
-func hookStore(t *testing.T, client *http.Client, log *slog.Logger) (*Store, core.SecretBox) {
-	t.Helper()
+// TestDeliversAfterReceiverRecovers: a receiver that fails for a while gets every change once it answers
+// 2xx, in change order, with none missing.
+func TestDeliversAfterReceiverRecovers(t *testing.T) {
+	st, _ := hookStore(t, &http.Client{}, nil)
+	hooks := newHookReceiver(t, 503, 503, 503, 503, 503)
+	run(t, st)
+	settings := hookPut(t, st, core.KindSettings, "project", hookURL(hooks.URL))
+	a := hookPut(t, st, core.KindGroup, "a", `{}`)
+	b := hookPut(t, st, core.KindGroup, "b", `{}`)
+	c := hookPut(t, st, core.KindGroup, "c", `{}`)
+	want := idsOf(settings, a, b, c)
+	eventually(t, "every change delivered", func() bool {
+		_, _, ids := hooks.got()
+		return len(ids) >= 5+len(want)
+	})
+	_, _, ids := hooks.got()
+	if len(ids) != 5+len(want) || !slices.Equal(distinct(ids), want) {
+		t.Fatalf("X-Bobr-Delivery in order: %q, want 5 failed tries of %s, then %q", ids, want[0], want)
+	}
+}
+
+// TestResumesAfterRestart: changes a stopped process could not deliver are sent by the next one.
+func TestResumesAfterRestart(t *testing.T) {
+	pg, box := hookDB(t)
+	var mu sync.Mutex
+	up := false
+	var ids []string
+	hooks := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		defer mu.Unlock()
+		if !up {
+			w.WriteHeader(http.StatusServiceUnavailable)
+			return
+		}
+		ids = append(ids, r.Header.Get(HeaderDelivery))
+	}))
+	defer hooks.Close()
+
+	first := hookWrap(pg, box, &http.Client{}, nil)
+	first.Wait() // the project's creation, skipped
+	stop := run(t, first)
+	settings := hookPut(t, first, core.KindSettings, "project", hookURL(hooks.URL))
+	group := hookPut(t, first, core.KindGroup, "support", `{}`)
+	time.Sleep(100 * time.Millisecond) // a few failed tries
+	stop()
+
+	mu.Lock()
+	up = true
+	mu.Unlock()
+	second := hookWrap(pg, box, &http.Client{}, nil)
+	run(t, second)
+	want := idsOf(settings, group)
+	eventually(t, "both changes delivered after the restart", func() bool {
+		mu.Lock()
+		defer mu.Unlock()
+		return len(ids) >= len(want)
+	})
+	mu.Lock()
+	defer mu.Unlock()
+	if !slices.Equal(ids, want) {
+		t.Fatalf("delivered %q, want %q", ids, want)
+	}
+}
+
+// TestTwoProcessesDeliverOnce: two processes on one database deliver each change once between them.
+func TestTwoProcessesDeliverOnce(t *testing.T) {
+	ctx := context.Background()
+	u := testdb.New(t)
+	open := func() *store.PG {
+		pg, err := store.Open(ctx, u)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(pg.Close)
+		return pg
+	}
+	pg1, pg2 := open(), open()
 	key := make([]byte, 32)
 	rand.Read(key)
 	box, err := secretbox.New(key, secretbox.PurposeSecrets)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if log == nil {
-		log = slog.New(slog.DiscardHandler)
-	}
-	st := Wrap(testdb.Store(t), box, client, log)
-	st.wait = 10 * time.Millisecond
 	admin := core.APIKey{ID: core.NewID(), Project: "demo", Name: "admin", Role: core.RoleAdmin, Prefix: "bobr_aaaaaaa"}
-	if _, err := st.CreateProject(context.Background(), "demo", admin, fmt.Sprintf("%064x", 1), false); err != nil {
+	if _, err := pg1.CreateProject(ctx, "demo", admin, fmt.Sprintf("%064x", 1), false); err != nil {
 		t.Fatal(err)
 	}
-	return st, box
+	hooks := newHookReceiver(t)
+	one, two := hookWrap(pg1, box, &http.Client{}, nil), hookWrap(pg2, box, &http.Client{}, nil)
+	one.Wait()
+	run(t, one)
+	run(t, two)
+
+	want := idsOf(hookPut(t, one, core.KindSettings, "project", hookURL(hooks.URL)))
+	for i := range 10 {
+		w := one
+		if i%2 == 1 {
+			w = two
+		}
+		want = append(want, idsOf(hookPut(t, w, core.KindGroup, fmt.Sprintf("g%d", i), `{}`))...)
+	}
+	eventually(t, "every change delivered", func() bool {
+		_, _, ids := hooks.got()
+		return len(ids) >= len(want)
+	})
+	one.Wait()
+	two.Wait()
+	time.Sleep(50 * time.Millisecond) // a repeat in flight would land now
+	if _, _, ids := hooks.got(); !slices.Equal(ids, want) {
+		t.Fatalf("delivered %q, want each of %q once, in order", ids, want)
+	}
 }
 
-// hookPut writes one object through st and fails the test when the write fails.
-func hookPut(t *testing.T, st *Store, kind core.Kind, name, spec string) *core.Change {
-	t.Helper()
-	_, ch, err := st.Put(context.Background(), core.PutObject{Project: "demo", Kind: kind, Name: name,
-		Spec: json.RawMessage(spec), Reason: "test", Actor: "admin", ActorKind: "key"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	return ch
-}
-
-func hookURL(url string) string { return fmt.Sprintf(`{"change_webhook_url":%q}`, url) }
-
-func TestChangehookGivesUp(t *testing.T) {
-	t.Run("4xx", func(t *testing.T) {
-		st, _ := hookStore(t, &http.Client{}, nil)
-		hooks := newHookReceiver(t, 400, 400, 400, 400, 400, 400)
-		hookPut(t, st, core.KindSettings, "project", hookURL(hooks.URL))
-		hookPut(t, st, core.KindGroup, "support", `{}`)
-		st.Wait()
-		if bodies, _, _ := hooks.got(); len(bodies) != 2 {
-			t.Fatalf("%d requests for 2 changes answered 400, want 2", len(bodies))
-		}
-	})
-	t.Run("3xx", func(t *testing.T) {
-		st, _ := hookStore(t, outbound.NewClient(false), nil)
-		target := newHookReceiver(t)
-		var mu sync.Mutex
-		redirects := 0
-		redirect := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			mu.Lock()
-			redirects++
-			mu.Unlock()
-			http.Redirect(w, r, target.URL, http.StatusFound)
-		}))
-		t.Cleanup(redirect.Close)
-		hookPut(t, st, core.KindSettings, "project", hookURL(redirect.URL))
-		st.Wait()
-		mu.Lock()
-		defer mu.Unlock()
-		if bodies, _, _ := target.got(); redirects != 1 || len(bodies) != 0 {
-			t.Fatalf("%d requests at the redirect and %d at its Location, want 1 and 0", redirects, len(bodies))
-		}
-	})
-	t.Run("5xx", func(t *testing.T) {
-		st, _ := hookStore(t, &http.Client{}, nil)
-		hooks := newHookReceiver(t, 500, 500, 500, 500, 500)
-		hookPut(t, st, core.KindSettings, "project", hookURL(hooks.URL)) // fails the test if the write failed
-		st.Wait()
-		bodies, _, ids := hooks.got()
-		if len(bodies) != 3 {
-			t.Fatalf("%d requests for a change answered 500, want 3", len(bodies))
-		}
-		if ids[0] != ids[1] || ids[1] != ids[2] {
-			t.Fatalf("X-Bobr-Delivery changed between tries: %q", ids)
-		}
-	})
-	t.Run("429", func(t *testing.T) {
-		st, _ := hookStore(t, &http.Client{}, nil)
-		hooks := newHookReceiver(t, 429, 429, 429)
-		hookPut(t, st, core.KindSettings, "project", hookURL(hooks.URL))
-		st.Wait()
-		if bodies, _, _ := hooks.got(); len(bodies) != 3 {
-			t.Fatalf("%d requests for a change answered 429, want 3", len(bodies))
-		}
-	})
-	t.Run("network", func(t *testing.T) {
-		var logs bytes.Buffer
-		st, _ := hookStore(t, &http.Client{}, slog.New(slog.NewTextHandler(&logs, nil)))
-		ln, err := net.Listen("tcp", "127.0.0.1:0")
-		if err != nil {
-			t.Fatal(err)
-		}
-		addr := ln.Addr().String()
-		ln.Close() // nothing listens there now
-
-		// hookPut fails the test if the write failed.
-		hookPut(t, st, core.KindSettings, "project", hookURL("http://"+addr+"/hook?token=x"))
-		st.Wait()
-		got := logs.String()
-		if !strings.Contains(got, "change webhook: not delivered") || !strings.Contains(got, "host="+addr) || strings.Contains(got, "token") {
-			t.Fatalf("the give-up warning, want host=%s and no token:\n%s", addr, got)
-		}
-	})
-}
-
-func TestChangehookRetryAfter(t *testing.T) {
-	// retryAfter answers 503 with Retry-After: header once, then 200, and returns the gap between the two requests.
-	gap := func(t *testing.T, header string) time.Duration {
-		st, _ := hookStore(t, &http.Client{}, nil)
-		var mu sync.Mutex
-		var times []time.Time
-		hooks := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			mu.Lock()
-			times = append(times, time.Now())
-			first := len(times) == 1
-			mu.Unlock()
-			if first {
-				w.Header().Set("Retry-After", header)
-				w.WriteHeader(http.StatusServiceUnavailable)
-			}
-		}))
-		t.Cleanup(hooks.Close)
-		hookPut(t, st, core.KindSettings, "project", hookURL(hooks.URL))
-		st.Wait()
-		mu.Lock()
-		defer mu.Unlock()
-		if len(times) != 2 {
-			t.Fatalf("%d requests, want 2", len(times))
-		}
-		return times[1].Sub(times[0])
-	}
-	if d := gap(t, "1"); d < 900*time.Millisecond {
-		t.Fatalf("Retry-After: 1 was followed after %v, want at least 900ms", d)
-	}
-	// Ten seconds or more is not waited for: the next try comes after the usual wait.
-	if d := gap(t, "30"); d < 10*time.Millisecond || d > 900*time.Millisecond {
-		t.Fatalf("Retry-After: 30 was followed after %v, want the 10ms wait", d)
+// TestNoURLSkips: changes made while no webhook URL is set are never sent; the change that sets it is.
+func TestNoURLSkips(t *testing.T) {
+	st, _ := hookStore(t, &http.Client{}, nil)
+	hooks := newHookReceiver(t)
+	hookPut(t, st, core.KindGroup, "a", `{}`)
+	hookPut(t, st, core.KindSettings, "project", `{}`) // settings with no URL
+	hookPut(t, st, core.KindGroup, "b", `{}`)
+	st.Wait()
+	set := hookPut(t, st, core.KindSettings, "project", hookURL(hooks.URL))
+	last := hookPut(t, st, core.KindGroup, "c", `{}`)
+	st.Wait()
+	if _, _, ids := hooks.got(); !slices.Equal(ids, idsOf(set, last)) {
+		t.Fatalf("delivered %q, want %q", ids, idsOf(set, last))
 	}
 }
 
@@ -305,31 +370,121 @@ func (l *hookLog) String() string {
 	return l.buf.String()
 }
 
+// TestRetryWarningNamesHostOnly: the warning names the host, never the URL's token, and comes at most
+// once a minute per project however often the delivery fails.
+func TestRetryWarningNamesHostOnly(t *testing.T) {
+	logs := &hookLog{}
+	st, _ := hookStore(t, &http.Client{}, slog.New(slog.NewTextHandler(logs, nil)))
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	addr := ln.Addr().String()
+	ln.Close() // nothing listens there now
+
+	run(t, st)
+	hookPut(t, st, core.KindSettings, "project", hookURL("http://"+addr+"/hook?token=x"))
+	eventually(t, "a warning", func() bool { return strings.Contains(logs.String(), "change webhook: not delivered; will retry") })
+	time.Sleep(200 * time.Millisecond) // with a 10 to 50 ms backoff, many more tries fail meanwhile
+	got := logs.String()
+	if n := strings.Count(got, "change webhook: not delivered; will retry"); n != 1 || !strings.Contains(got, "host="+addr) ||
+		!strings.Contains(got, "project=demo") || strings.Contains(got, "token") {
+		t.Fatalf("want one warning with host=%s and project=demo, and no token, got %d:\n%s", addr, n, got)
+	}
+}
+
+// TestRetriesEveryFailure: a 4xx, a 429, a 5xx and a redirect are each tried again, with the same
+// X-Bobr-Delivery, until a 2xx; a redirect is never followed.
+func TestRetriesEveryFailure(t *testing.T) {
+	st, _ := hookStore(t, outbound.NewClient(false), nil)
+	target := newHookReceiver(t)
+	var mu sync.Mutex
+	var codes []int
+	var ids []string
+	answers := []int{400, 429, 500, 302}
+	hooks := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		defer mu.Unlock()
+		ids = append(ids, r.Header.Get(HeaderDelivery))
+		code := 200
+		if n := len(codes); n < len(answers) {
+			code = answers[n]
+		}
+		codes = append(codes, code)
+		if code == 302 {
+			http.Redirect(w, r, target.URL, code)
+			return
+		}
+		w.WriteHeader(code)
+	}))
+	defer hooks.Close()
+	run(t, st)
+	ch := hookPut(t, st, core.KindSettings, "project", hookURL(hooks.URL))
+	eventually(t, "a 2xx", func() bool {
+		mu.Lock()
+		defer mu.Unlock()
+		return len(codes) == len(answers)+1
+	})
+	st.Wait()
+	mu.Lock()
+	defer mu.Unlock()
+	if !slices.Equal(codes, []int{400, 429, 500, 302, 200}) || !slices.Equal(distinct(ids), idsOf(ch)) {
+		t.Fatalf("answers %v with X-Bobr-Delivery %q, want each failure tried again with %d", codes, ids, ch.ID)
+	}
+	if bodies, _, _ := target.got(); len(bodies) != 0 {
+		t.Fatalf("%d requests at the redirect's Location, want 0", len(bodies))
+	}
+}
+
+// TestChangehookMissingSecret: while the signing secret is missing or does not open, nothing is sent
+// and nothing is skipped; once an admin fixes it, every change held meanwhile goes out, signed.
 func TestChangehookMissingSecret(t *testing.T) {
 	ctx := context.Background()
 	logs := &hookLog{}
 	st, box := hookStore(t, &http.Client{}, slog.New(slog.NewTextHandler(logs, nil)))
 	hooks := newHookReceiver(t)
+	run(t, st)
 
 	// The secret does not exist.
-	hookPut(t, st, core.KindSettings, "project", fmt.Sprintf(`{"change_webhook_url":%q,"webhook_secret_ref":"nope"}`, hooks.URL))
-	hookPut(t, st, core.KindGroup, "support", `{}`)
+	settings := hookPut(t, st, core.KindSettings, "project", fmt.Sprintf(`{"change_webhook_url":%q,"webhook_secret_ref":"nope"}`, hooks.URL))
+	group := hookPut(t, st, core.KindGroup, "support", `{}`)
+	eventually(t, "the warning", func() bool { return strings.Contains(logs.String(), "signing secret is missing or does not open") })
 	// The secret exists but was sealed for another name, so it does not open.
 	audit := core.Audit{Reason: "test", Actor: "admin", ActorKind: "key"}
 	sealed, _ := box.Seal([]byte("s3cret"), secretbox.SecretAAD("demo", "other"))
-	if _, err := st.PutSecret(ctx, "demo", "nope", sealed, audit); err != nil {
+	wrong, err := st.PutSecret(ctx, "demo", "nope", sealed, audit)
+	if err != nil {
 		t.Fatal(err)
 	}
-	hookPut(t, st, core.KindGroup, "billing", `{}`)
-	st.Wait()
-
+	time.Sleep(100 * time.Millisecond) // a few more tries
 	if bodies, _, _ := hooks.got(); len(bodies) != 0 {
 		t.Fatalf("%d deliveries without the signing secret, want 0", len(bodies))
 	}
 	out := logs.String()
-	if n := strings.Count(out, "signing secret is missing or does not open"); n != 4 || !strings.Contains(out, "secret=nope") ||
+	if n := strings.Count(out, "signing secret is missing or does not open"); n != 1 || !strings.Contains(out, "secret=nope") ||
 		!strings.Contains(out, "project=demo") {
-		t.Fatalf("want one warning naming the project and the secret per write, got:\n%s", out)
+		t.Fatalf("want one warning naming the project and the secret, got %d:\n%s", n, out)
+	}
+
+	// Fixed: everything held is sent, in order, signed with the secret.
+	sealed, _ = box.Seal([]byte("s3cret"), secretbox.SecretAAD("demo", "nope"))
+	fixed, err := st.PutSecret(ctx, "demo", "nope", sealed, audit)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := idsOf(settings, group, wrong, fixed)
+	eventually(t, "the held changes", func() bool {
+		_, _, ids := hooks.got()
+		return len(ids) >= len(want)
+	})
+	bodies, sigs, ids := hooks.got()
+	if !slices.Equal(ids, want) {
+		t.Fatalf("delivered %q, want %q", ids, want)
+	}
+	for i, b := range bodies {
+		if sigs[i] != Sign([]byte("s3cret"), b) {
+			t.Fatalf("delivery %d: signature %q", i, sigs[i])
+		}
 	}
 }
 
@@ -389,5 +544,20 @@ func TestChangehookKeysAndSecrets(t *testing.T) {
 		if got := string(ch.Kind) + " " + ch.Name; got != want[i] {
 			t.Fatalf("delivery %d is %s, want %s", i, got, want[i])
 		}
+	}
+}
+
+func TestBackoff(t *testing.T) {
+	s := Wrap(nil, nil, nil, nil)
+	for tries, want := range []time.Duration{time.Second, 2 * time.Second, 4 * time.Second, 8 * time.Second} {
+		if got := s.backoff(tries); got != want {
+			t.Fatalf("backoff(%d) = %v, want %v", tries, got, want)
+		}
+	}
+	if got := s.backoff(9); got != 5*time.Minute {
+		t.Fatalf("backoff(9) = %v, want the 5-minute cap", got)
+	}
+	if got := s.backoff(1000); got != 5*time.Minute {
+		t.Fatalf("backoff(1000) = %v, want the 5-minute cap", got)
 	}
 }
