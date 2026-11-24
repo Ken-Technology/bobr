@@ -38,6 +38,8 @@ var contractArgs = map[string][]string{
 	"set":    {"model", "small-1", "--patch", `{"price":{"input":2}}`, "--reason", "test"},
 	"delete": {"group", "billing", "--reason", "test"},
 	"revert": {"model", "small-1"},
+	// The notice id must be a positive number.
+	"notice show": {"7"},
 }
 
 // contractFile is a registry file TestCLIContract writes, which contractLine passes for a File argument
