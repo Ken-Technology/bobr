@@ -50,6 +50,7 @@ describe('CALL_FACETS', () => {
   it('refuses a since that is neither a date nor a time', () => {
     expect(errors('since:yesterday')).toEqual(['since takes a date (2026-11-20) or a time.']);
     expect(errors('until:2026-13-40')).toEqual(['until takes a date (2026-11-20) or a time.']);
+    expect(errors('since:')).toEqual(['since needs a value.']);
   });
 
   it('takes a date and an RFC 3339 time', () => {

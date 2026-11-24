@@ -49,8 +49,8 @@ export const CALL_FACETS: Facet[] = [
   { key: 'status', label: 'status', values: ['ok', 'error', 'refused'] },
   { key: 'tier', label: 'tier', check: (v) => (/^[1-9]\d*$/.test(v) ? undefined : 'tier takes a whole number from 1.') },
   { key: 'tenant', label: 'tenant' },
-  { key: 'since', label: 'time', check: when('since') },
-  { key: 'until', label: 'time', check: when('until') },
+  { key: 'since', label: 'since', check: when('since') },
+  { key: 'until', label: 'until', check: when('until') },
 ];
 
 // callQuery is the list request's filters: the API counts tiers from 0, and a date is its UTC midnight.
