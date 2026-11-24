@@ -37,7 +37,7 @@ for await (const ev of bobr.stream({ operation: "support.reply", messages: [{ ro
 }
 ```
 
-bobr's registry decides the model, the vendor, the max tokens and the thinking level for `support.reply`. A request can also pass `model`, `maxTokens`, `temperature`, `thinking`, `entity`, `unit`, `session` and an `AbortSignal` as `signal`.
+bobr's registry decides the model, the vendor, the max tokens and the thinking level for `support.reply`. A request can also pass `model`, `maxTokens`, `temperature`, `thinking`, `entity`, `unit`, `session`, `run` (the eval run the call belongs to, sent as `X-Bobr-Run`), `traceparent` (the W3C trace context of your span) and an `AbortSignal` as `signal`.
 
 The URL must be an http or https URL with no user name or password; the constructor throws a `TypeError` for anything else. Other options: `timeoutMs` (default 60000; it bounds the wait for the response headers), `resolveTtlMs` (default 300000), `vendorKeys`, `configPath` and `fetch`.
 
@@ -52,7 +52,7 @@ const bobr = new Bobr({
 });
 ```
 
-With no cached config, or no key for that vendor, the call fails with `gateway_unreachable`. Only vendors with an OpenAI-compatible API (`openai` adapter) can be called directly for now. The config file holds no keys.
+With no cached config, or no key for that vendor, the call fails with `gateway_unreachable`. Only vendors with an OpenAI-compatible API (`openai` adapter) can be called directly for now. The direct call goes only to an https endpoint or one on this machine: the app's vendor key never travels over plain http. The config file holds no keys.
 
 ## Errors
 

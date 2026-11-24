@@ -159,7 +159,10 @@ export class Bobr {
       headers.Accept = "text/event-stream";
     }
     headers["X-Bobr-Operation"] = req.operation;
-    const scope = { "X-Bobr-Tenant": req.tenant, "X-Bobr-Entity": req.entity, "X-Bobr-Unit": req.unit, "X-Bobr-Session": req.session };
+    const scope = {
+      "X-Bobr-Tenant": req.tenant, "X-Bobr-Entity": req.entity, "X-Bobr-Unit": req.unit, "X-Bobr-Session": req.session,
+      "X-Bobr-Run": req.run, traceparent: req.traceparent,
+    };
     for (const [h, v] of Object.entries(scope)) if (v) headers[h] = v;
     return this.send(`${this.url}/v1/chat/completions`, { method: "POST", headers, body: JSON.stringify(body) }, req.signal);
   }

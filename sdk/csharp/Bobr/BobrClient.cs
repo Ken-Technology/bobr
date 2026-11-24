@@ -313,7 +313,8 @@ public sealed partial class BobrClient : IDisposable
         var headers = new[]
         {
             ("X-Bobr-Operation", request.Operation), ("X-Bobr-Tenant", request.Tenant), ("X-Bobr-Entity", request.Entity),
-            ("X-Bobr-Unit", request.Unit), ("X-Bobr-Session", request.Session),
+            ("X-Bobr-Unit", request.Unit), ("X-Bobr-Session", request.Session), ("X-Bobr-Run", request.Run),
+            ("traceparent", request.TraceParent),
         };
         foreach (var (name, value) in headers)
         {

@@ -6,6 +6,7 @@ using System.Globalization;
 using System.Net;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using System.Text.RegularExpressions;
 
 namespace Bobr;
 
@@ -97,7 +98,7 @@ public sealed partial class BobrClient
 }
 
 // Direct holds the rules of the direct call: which vendor and key (R8), what it cost (R9) and its ledger row (R11).
-static class Direct
+static partial class Direct
 {
     // Target is the vendor a direct call goes to.
     internal sealed record Target(Resolved Config, RouteVendor Route, VendorEndpoint Endpoint, string Key)
@@ -124,6 +125,14 @@ static class Direct
         if (config.Vendors?.GetValueOrDefault(route.Vendor) is not { } endpoint)
         {
             throw Unreachable($"the cached config names no endpoint for vendor {route.Vendor}");
+        }
+        if (!Uri.TryCreate(endpoint.BaseUrl, UriKind.Absolute, out var url) || (url.Scheme != Uri.UriSchemeHttp && url.Scheme != Uri.UriSchemeHttps))
+        {
+            throw Unreachable($"the cached config's endpoint for vendor {route.Vendor} is not a valid http or https URL");
+        }
+        if (url.Scheme != Uri.UriSchemeHttps && !url.IsLoopback)
+        {
+            throw Unreachable($"the SDK sends a vendor key only over https or to a loopback address, and the endpoint of vendor {route.Vendor} is {url.GetLeftPart(UriPartial.Authority)}");
         }
         if (endpoint.Adapter != "openai")
         {
@@ -172,35 +181,56 @@ static class Direct
     }
 
     // Row is R11's ledger row of a direct call, as an error until the call succeeds.
-    internal static JsonObject Row(Target target, CallRequest request, string callId, DateTime startedUtc) => new()
+    internal static JsonObject Row(Target target, CallRequest request, string callId, DateTime startedUtc)
     {
-        ["id"] = callId,
-        ["call_id"] = callId,
-        ["attempt"] = 1,
-        ["started_at"] = startedUtc.ToString("O", CultureInfo.InvariantCulture),
-        ["operation"] = request.Operation,
-        ["group"] = target.Config.Group,
-        ["variant"] = target.Config.Variant,
-        ["type"] = "chat",
-        ["model"] = target.Config.ModelName,
-        ["model_version"] = target.Config.ModelVersion,
-        ["vendor"] = target.Vendor,
-        ["vendor_model"] = target.Model,
-        ["status"] = "error",
-        ["error_kind"] = "server_error",
-        ["usage"] = UsageJson(Usage.Zero),
-        ["cost_usd"] = 0.0,
-        ["cost_source"] = "none",
-        ["latency_ms"] = 0,
-        ["cache_status"] = "off",
-        ["tenant"] = request.Tenant ?? "",
-        ["entity"] = request.Entity ?? "",
-        ["unit_key"] = request.Unit ?? "",
-        ["config_hash"] = target.Config.ConfigHash,
-        ["external_id"] = callId,
-        ["trusted"] = false,
-        ["source"] = "ingest",
-    };
+        var row = new JsonObject
+        {
+            ["id"] = callId,
+            ["call_id"] = callId,
+            ["attempt"] = 1,
+            ["started_at"] = startedUtc.ToString("O", CultureInfo.InvariantCulture),
+            ["operation"] = request.Operation,
+            ["group"] = target.Config.Group,
+            ["variant"] = target.Config.Variant,
+            ["type"] = "chat",
+            ["model"] = target.Config.ModelName,
+            ["model_version"] = target.Config.ModelVersion,
+            ["vendor"] = target.Vendor,
+            ["vendor_model"] = target.Model,
+            ["status"] = "error",
+            ["error_kind"] = "server_error",
+            ["usage"] = UsageJson(Usage.Zero),
+            ["cost_usd"] = 0.0,
+            ["cost_source"] = "none",
+            ["latency_ms"] = 0,
+            ["cache_status"] = "off",
+            ["tenant"] = request.Tenant ?? "",
+            ["entity"] = request.Entity ?? "",
+            ["unit_key"] = request.Unit ?? "",
+            ["config_hash"] = target.Config.ConfigHash,
+            ["external_id"] = callId,
+            ["trusted"] = false,
+            ["source"] = "ingest",
+            ["trace_id"] = TraceId(request.TraceParent, callId),
+        };
+        if (!string.IsNullOrEmpty(request.Run))
+        {
+            row["run"] = request.Run;
+        }
+        return row;
+    }
+
+    // TraceId is R11's trace_id: the trace id of a valid version-00 traceparent, else the call id without dashes.
+    internal static string TraceId(string? traceparent, string callId)
+    {
+        var m = TraceParentPattern().Match(traceparent ?? "");
+        return m.Success && m.Groups[1].Value.Any(c => c != '0') && m.Groups[2].Value.Any(c => c != '0')
+            ? m.Groups[1].Value
+            : callId.Replace("-", "");
+    }
+
+    [GeneratedRegex(@"^00-([0-9a-f]{32})-([0-9a-f]{16})-[0-9a-f]{2}\z")]
+    private static partial Regex TraceParentPattern();
 
     internal static JsonObject UsageJson(Usage u) => new()
     {

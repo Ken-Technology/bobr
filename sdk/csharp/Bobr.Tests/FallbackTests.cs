@@ -10,7 +10,7 @@ public class FallbackTests
          "settings":{"model":"small-1","thinking":"low","max_tokens":512},
          "model_name":"small-1","model_version":1,
          "model":{"types":["chat"],"price":{"input":1,"output":2},"route":[{"vendors":[{"vendor":"fake-a","vendor_model":"small-1"}]}]},
-         "config_hash":"","vendors":{"fake-a":{"adapter":"openai","base_url":"http://vendor.test/v1/"}}}
+         "config_hash":"","vendors":{"fake-a":{"adapter":"openai","base_url":"https://vendor.test/v1/"}}}
         """;
 
     internal const string CompletionJson = """
@@ -60,7 +60,7 @@ public class FallbackTests
         Assert.Equal(0.000022, second.CostUsd!.Value, 12); // (10*1 + 2*1 + 5*2) / 1e6: no cache_read price, so cache reads bill at input
 
         var direct = handler.Seen[^1];
-        Assert.Equal("http://vendor.test/v1/chat/completions", direct.Url);
+        Assert.Equal("https://vendor.test/v1/chat/completions", direct.Url);
         Assert.Equal("Bearer sk-a", direct.Authorization);
         var body = direct.Body!.AsObject();
         Assert.Equal("small-1", (string?)body["model"]);

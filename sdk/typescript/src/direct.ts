@@ -30,6 +30,22 @@ function num(v: unknown): number | undefined {
   return typeof v === "number" && Number.isFinite(v) ? v : undefined;
 }
 
+// keyAllowed is R8's rule for where a vendor key may go: an https URL, or http to this machine.
+export function keyAllowed(url: string): boolean {
+  const u = new URL(url);
+  if (u.protocol === "https:") return true;
+  const h = u.hostname; // an IPv6 host keeps its brackets; an IPv4 host is in dotted form
+  return h === "localhost" || h === "[::1]" || /^127\.\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(h);
+}
+
+// traceId is R11's trace_id: the trace id of a valid version-00 traceparent, else the call id
+// without dashes.
+export function traceId(traceparent: string | undefined, callId: string): string {
+  const m = /^00-([0-9a-f]{32})-([0-9a-f]{16})-[0-9a-f]{2}$/.exec(traceparent ?? "");
+  if (m && /[1-9a-f]/.test(m[1]) && /[1-9a-f]/.test(m[2])) return m[1];
+  return callId.replaceAll("-", "");
+}
+
 // planDirect is R8, steps 1 to 4. Each refusal is gateway_unreachable, with why the gateway is down
 // and why the SDK cannot call the vendor.
 export function planDirect(config: Resolved | undefined, vendorKeys: Record<string, string>, req: CallRequest, why: string): DirectPlan {
@@ -45,6 +61,9 @@ export function planDirect(config: Resolved | undefined, vendorKeys: Record<stri
   const endpoint = own<VendorEndpoint>(config.vendors, vendor);
   if (!isObject(endpoint) || !str(endpoint.base_url)) throw refuse(`the cached config names no endpoint for vendor ${vendor}`);
   if (!sendable(endpoint.base_url)) throw refuse(`the cached config's endpoint for vendor ${vendor} is not a valid http or https URL`);
+  if (!keyAllowed(endpoint.base_url)) {
+    throw refuse(`the SDK sends a vendor key only over https or to a loopback address, and the endpoint of vendor ${vendor} is ${new URL(endpoint.base_url).origin}`);
+  }
   if (endpoint.adapter !== "openai") {
     throw refuse(`this SDK cannot call the ${str(endpoint.adapter) || "unnamed"} adapter of vendor ${vendor} directly`);
   }
@@ -138,6 +157,7 @@ export async function callDirect(plan: DirectPlan, req: CallRequest, send: Sende
     status: "error", usage: wireUsage(readUsage(undefined)), cost_usd: 0, cost_source: "none", latency_ms: 0,
     cache_status: "off", tenant: req.tenant ?? "", entity: req.entity ?? "", unit_key: req.unit ?? "",
     config_hash: config.config_hash, external_id: id, trusted: false, source: "ingest",
+    trace_id: traceId(req.traceparent, id), ...(req.run ? { run: req.run } : {}),
   };
   const fail = (error: unknown, kind: string, status = 0) => {
     row.error_kind = kind;
