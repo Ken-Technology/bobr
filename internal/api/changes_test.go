@@ -270,7 +270,8 @@ func TestWriteBelowAdminIsPinned(t *testing.T) {
 	changesWritten(t)(changesWrite(t, srv, "PUT", "/admin/v1/objects/group/support", `{"spec":{"owners":["a@example.test"]}}`))
 }
 
-// TestChangesWebhookNoRedirect checks the client wire.go gives the webhook: it follows no redirect, and a 3xx gives up at once.
+// TestChangesWebhookNoRedirect checks the client wire.go gives the webhook: it follows no redirect. A 3xx is a failed
+// delivery, tried again after a backoff, never at its Location.
 func TestChangesWebhookNoRedirect(t *testing.T) {
 	var mu sync.Mutex
 	first, second := 0, 0
@@ -298,8 +299,8 @@ func TestChangesWebhookNoRedirect(t *testing.T) {
 	hook.Wait()
 	mu.Lock()
 	defer mu.Unlock()
-	if first != 1 || second != 0 {
-		t.Fatalf("%d requests at the redirect and %d at its Location, want 1 and 0", first, second)
+	if first < 1 || second != 0 {
+		t.Fatalf("%d requests at the redirect and %d at its Location, want at least 1 and 0", first, second)
 	}
 }
 

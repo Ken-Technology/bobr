@@ -45,15 +45,22 @@ func Build(cfg config.Config, st core.Store, log *slog.Logger, version string, t
 	s.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		s.inFlight.Add(1)
 		defer s.inFlight.Done()
-		h.ServeHTTP(w, r)
+		// Every write to the client may block at most writeIdle (deadline.go). The deadline is set
+		// once before the handler, so one left from an earlier request on a kept-alive connection
+		// cuts nothing off, and once after it, for the rest of a buffered answer net/http writes then.
+		dw := newDeadlineWriter(w)
+		dw.extend()
+		h.ServeHTTP(dw, r)
+		dw.extend()
 	})
 	return s, nil
 }
 
-// Background starts the work beside the HTTP server (the registry poll) and returns stop,
-// which ends that work, waits for it, waits up to 10 seconds for the requests still in flight
-// (a request that was cut off records its row as it ends), then calls Parts.Ledger.Close
-// (10-second timeout) when the Ledger is set. Call stop after the HTTP server has stopped.
+// Background starts the work beside the HTTP server (the registry poll and the change webhook
+// delivery) and returns stop, which ends that work, waits for it, waits up to 10 seconds for the
+// requests still in flight (a request that was cut off records its row as it ends), then calls
+// Parts.Ledger.Close (10-second timeout) when the Ledger is set. Call stop after the HTTP server
+// has stopped.
 func (s *Server) Background(ctx context.Context) (stop func()) {
 	ctx, cancel := context.WithCancel(ctx)
 	var wg sync.WaitGroup
@@ -62,6 +69,15 @@ func (s *Server) Background(ctx context.Context) (stop func()) {
 		go func() {
 			defer wg.Done()
 			s.Parts.Registry.Run(ctx)
+		}()
+	}
+	// The change webhook delivery (changehook.Store.Run). A delivery stop cuts off was never counted, so
+	// the next start sends it again.
+	if r, ok := s.Parts.Store.(interface{ Run(context.Context) }); ok {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			r.Run(ctx)
 		}()
 	}
 	var once sync.Once
@@ -120,6 +136,10 @@ func Serve(ctx context.Context, cfg config.Config, log *slog.Logger, version str
 		_ = ln.Close()
 		return err
 	}
+	if cfg.OIDCIssuer != "" && api.NoMembers(ctx, srv.Parts) {
+		log.Warn("OpenID Connect sign-in is on and no project has members, so nobody can sign in. " +
+			"With an admin key, run: bobr member set <email or @domain> --role admin")
+	}
 	hs := httpServer(srv.Handler, log)
 	// The poll outlives ctx: it stops after the requests in flight have finished.
 	stop := srv.Background(context.WithoutCancel(ctx))
@@ -153,8 +173,9 @@ func Serve(ctx context.Context, cfg config.Config, log *slog.Logger, version str
 // httpServer is the HTTP server of Serve. An idle keep-alive connection is
 // closed after 2 minutes and a request's headers must arrive within 10
 // seconds, so idle or slow clients cannot hold every connection. There is no
-// write timeout and no whole-request read timeout: streamed answers and long
-// AI calls run as long as they need.
+// server-wide write timeout and no whole-request read timeout: streamed answers
+// and long AI calls run as long as they need. Each write to a client may block
+// at most writeIdle (deadline.go), so a client that stops reading is cut off.
 func httpServer(h http.Handler, log *slog.Logger) *http.Server {
 	return &http.Server{
 		Handler:           h,

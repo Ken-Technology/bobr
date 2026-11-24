@@ -5,6 +5,8 @@
 // store cannot take now goes to a local NDJSON spill file, which is written to
 // the store later. A row the database refuses for what it holds (a number too
 // large for its column) is moved to <spill file>.rejected for a person to read.
+// Writers that share a spill file, in one process or several, take an flock on
+// <spill file>.lock around each write to it and around the replay's rename.
 package ledger
 
 import (
@@ -71,6 +73,8 @@ type Writer struct {
 	lostNote   note
 	rejectNote note
 	replayNote note
+
+	writeFile func(*os.File, []byte) (int, error) // writes to the spill file: (*os.File).Write, or a test's stand-in
 }
 
 // note rate-limits one log message.
@@ -103,7 +107,8 @@ func New(st core.Store, log *slog.Logger, o Options) *Writer {
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	w := &Writer{st: st, log: log, o: o, rows: make(chan core.CallRow, o.QueueSize), kick: make(chan struct{}, 1),
-		done: make(chan struct{}), ctx: ctx, cancel: cancel, progress: make(chan struct{}), path: o.SpillPath}
+		done: make(chan struct{}), ctx: ctx, cancel: cancel, progress: make(chan struct{}), path: o.SpillPath,
+		writeFile: (*os.File).Write}
 	go w.run()
 	return w
 }
@@ -334,11 +339,7 @@ func (w *Writer) spillLocked(rows []core.CallRow, reason string, cause error) {
 	}
 	spilled := int64(len(rows)) - lost
 	if spilled > 0 {
-		err := w.openLocked()
-		if err == nil {
-			_, err = w.file.Write(buf.Bytes())
-		}
-		if err != nil {
+		if err := w.appendLocked(buf.Bytes()); err != nil {
 			spilled, lost, lostErr = 0, int64(len(rows)), err
 		}
 	}
@@ -360,14 +361,52 @@ func (w *Writer) spillLocked(rows []core.CallRow, reason string, cause error) {
 	w.signalLocked()
 }
 
-// openLocked opens the spill file for appending, making its folder first, only this user's, when it is
-// missing, or a temporary folder when no path was given. A file that ends in a half line (a crash cut a
-// write short) gets a newline first, so the next row starts a line of its own and only the half line is
-// skipped on replay.
-func (w *Writer) openLocked() error {
-	if w.file != nil {
-		return nil
+// appendLocked appends b to the spill file. It holds <path>.lock while it writes, so another writer's
+// replay never renames the file mid-write, and it writes to the file at the path: when another writer
+// renamed the open one for its replay, it opens the path again. A write that fails is cut back off, so no
+// half line is left to swallow the next row, and the file is closed, for the next spill to open again.
+func (w *Writer) appendLocked(b []byte) error {
+	if err := w.pathLocked(); err != nil {
+		return err
 	}
+	unlock, err := lockFile(w.path + ".lock")
+	if err != nil {
+		return err
+	}
+	defer unlock()
+	if w.file != nil && !sameFile(w.file, w.path) {
+		_ = w.file.Close()
+		w.file = nil
+	}
+	if err := w.openLocked(); err != nil {
+		return err
+	}
+	fi, err := w.file.Stat()
+	if err != nil {
+		return err
+	}
+	if _, err := w.writeFile(w.file, b); err != nil {
+		_ = w.file.Truncate(fi.Size())
+		_ = w.file.Close()
+		w.file = nil
+		return err
+	}
+	return nil
+}
+
+// sameFile reports whether f is the file at path.
+func sameFile(f *os.File, path string) bool {
+	a, err := f.Stat()
+	if err != nil {
+		return false
+	}
+	b, err := os.Stat(path)
+	return err == nil && os.SameFile(a, b)
+}
+
+// pathLocked sets the spill file's path, to a file in a temporary folder when no path was given, and
+// makes its folder, only this user's, when it is missing.
+func (w *Writer) pathLocked() error {
 	if w.path == "" {
 		if w.closed {
 			// Nothing would replay or remove a temporary folder made after Close.
@@ -379,8 +418,15 @@ func (w *Writer) openLocked() error {
 		}
 		w.tmpDir, w.path = dir, filepath.Join(dir, "spill.ndjson")
 	}
-	if err := os.MkdirAll(filepath.Dir(w.path), 0o700); err != nil {
-		return err
+	return os.MkdirAll(filepath.Dir(w.path), 0o700)
+}
+
+// openLocked opens the spill file for appending, after pathLocked. A file that ends in a half line (a
+// crash cut a write short) gets a newline first, so the next row starts a line of its own and only the
+// half line is skipped on replay.
+func (w *Writer) openLocked() error {
+	if w.file != nil {
+		return nil
 	}
 	f, err := os.OpenFile(w.path, os.O_RDWR|os.O_CREATE|os.O_APPEND, 0o600)
 	if err != nil {
@@ -408,6 +454,11 @@ func (w *Writer) replayDue() bool {
 // removed once every row in it is stored or moved aside, and kept for the next try when an insert
 // fails. A .replay file an earlier try kept goes first, then the spill file itself. After a failure
 // the next replay waits for the longest backoff, at least FlushInterval.
+//
+// The rename and the open of the .replay file hold <path>.lock, which every spill write holds too, so
+// a writer in another process that shares the path never writes to a file once it is renamed: it opens
+// the path again. Reading the renamed file needs no lock, and the inserts hold none, so a spill in
+// another process never waits for them.
 func (w *Writer) replay() {
 	for {
 		w.mu.Lock()
@@ -415,15 +466,23 @@ func (w *Writer) replay() {
 		src := base + ".replay"
 		err := fs.ErrNotExist
 		leftover := false
+		var f *os.File
 		if base != "" {
-			if _, err = os.Stat(src); err == nil {
-				leftover = true
-			} else if errors.Is(err, fs.ErrNotExist) {
-				if w.file != nil {
-					_ = w.file.Close()
-					w.file = nil
+			var unlock func()
+			if unlock, err = lockFile(base + ".lock"); err == nil {
+				if _, err = os.Stat(src); err == nil {
+					leftover = true
+				} else if errors.Is(err, fs.ErrNotExist) {
+					if w.file != nil {
+						_ = w.file.Close()
+						w.file = nil
+					}
+					err = os.Rename(base, src)
 				}
-				err = os.Rename(base, src)
+				if err == nil {
+					f, err = os.Open(src)
+				}
+				unlock()
 			}
 		}
 		w.pending = false
@@ -433,7 +492,7 @@ func (w *Writer) replay() {
 		}
 		var n int64
 		if err == nil {
-			n, err = w.replayFile(base)
+			n, err = w.replayFile(base, f)
 		}
 		w.mu.Lock()
 		if err != nil {
@@ -457,14 +516,11 @@ func (w *Writer) replay() {
 	}
 }
 
-// replayFile inserts the rows of <base>.replay in batches and removes it when all are stored. A row
-// the store refuses alone is moved to <base>.rejected, so it never holds up the rows behind it.
-func (w *Writer) replayFile(base string) (int64, error) {
+// replayFile inserts the rows of f, <base>.replay open for reading, in batches, and removes the file
+// when all are stored. A row the store refuses alone is moved to <base>.rejected, so it never holds up
+// the rows behind it.
+func (w *Writer) replayFile(base string, f *os.File) (int64, error) {
 	src := base + ".replay"
-	f, err := os.Open(src)
-	if err != nil {
-		return 0, err
-	}
 	defer f.Close()
 	sc := bufio.NewScanner(f)
 	sc.Buffer(nil, 64<<20)
@@ -504,7 +560,19 @@ func (w *Writer) replayFile(base string) (int64, error) {
 	if err := store(); err != nil {
 		return 0, err
 	}
-	return n, os.Remove(src)
+	// Under the lock, and only the file read here: a writer that shares the path may have replayed the
+	// same leftover and removed it, and another may have renamed a newer spill file to this name since.
+	unlock, err := lockFile(base + ".lock")
+	if err != nil {
+		return 0, err
+	}
+	defer unlock()
+	if sameFile(f, src) {
+		if err := os.Remove(src); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return 0, err
+		}
+	}
+	return n, nil
 }
 
 // reject appends rows the store refused alone to path, for a person to read, and logs it at Error.
@@ -548,11 +616,19 @@ func (w *Writer) closeFileLocked() {
 	if w.path == "" {
 		return
 	}
-	if fi, err := os.Stat(w.path); err == nil && fi.Size() == 0 {
-		_ = os.Remove(w.path)
+	// Under the lock: a writer that shares the path may be about to write to the file.
+	if unlock, err := lockFile(w.path + ".lock"); err == nil {
+		if fi, err := os.Stat(w.path); err == nil && fi.Size() == 0 {
+			_ = os.Remove(w.path)
+		}
+		unlock()
 	}
-	if w.tmpDir != "" && os.Remove(w.tmpDir) == nil { // fails, and keeps the folder, while it still holds a file
-		w.tmpDir, w.path = "", "" // a row spilled after Close makes a new folder
+	if w.tmpDir != "" {
+		// The folder is this writer's alone, so no other writer can be holding its lock file.
+		_ = os.Remove(w.path + ".lock")
+		if os.Remove(w.tmpDir) == nil { // fails, and keeps the folder, while it still holds a file
+			w.tmpDir, w.path = "", "" // a row spilled after Close makes a new folder
+		}
 	}
 }
 

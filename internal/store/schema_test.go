@@ -81,6 +81,10 @@ var wantSchema = map[string][]string{
 		"call_id uuid NO", "project text NO", "created_at timestamp with time zone NO",
 		"expires_at timestamp with time zone NO", "request bytea NO", "response bytea NO",
 	},
+	"change_webhook_cursors": { // 0003
+		"project text NO", "change_id bigint NO", "tries integer NO",
+		"next_at timestamp with time zone NO", "updated_at timestamp with time zone NO",
+	},
 }
 
 var wantIndexes = []string{
