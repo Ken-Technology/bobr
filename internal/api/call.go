@@ -43,7 +43,8 @@ type CallInput struct {
 	// the target (key and hop header set), and returns what the vendor billed.
 	// It keeps the answer itself. nil means chat: the pipeline calls ad.Chat.
 	// A usage returned with an error is recorded and priced, like a chat's.
-	Do func(ctx context.Context, ad core.Adapter, t core.Target) (core.Usage, error)
+	Do   func(ctx context.Context, ad core.Adapter, t core.Target) (core.Usage, error)
+	Sink StreamSink // the chat answer is streamed to it; nil means it is not streamed
 }
 
 // CallResult is what the inbound encoder answers with.
@@ -60,9 +61,9 @@ type CallResult struct {
 // maxHops is the most bobr gateways a call may have passed through before this one.
 const maxHops = 2
 
-// Call runs one call that is not streamed through the chain: check the input,
-// resolve, route and send (mapping the thinking level per target), capture,
-// record one row per attempt. Authentication ran before it, in the route's key check.
+// Call runs one call through the chain. With in.Sink set, the chat answer is streamed to the sink, and Call
+// returns when the stream has ended. The chain: check the input, resolve, route and send (mapping the thinking
+// level per target), capture, record one row per attempt. Authentication ran before it, in the route's key check.
 func (a *API) Call(ctx context.Context, in CallInput) *CallResult {
 	res := &CallResult{CallID: core.NewID()}
 	if in.Type == "" {
@@ -120,8 +121,12 @@ func (a *API) Call(ctx context.Context, in CallInput) *CallResult {
 	}
 
 	// Route and send through the adapter. sent and resp are the request and the answer of the attempt that just ran.
+	// callCtx is the call's own context: its deadline and the caller's cancel, which a stream keeps after the
+	// router's deadline on the attempt is dropped.
 	var sent *core.Request
 	var resp, kept *core.Response
+	callCtx := ctx
+	attempts, succeeded := 0, false
 	send := func(ctx context.Context, t core.Target) core.Attempt {
 		sent, resp = nil, nil
 		att := core.Attempt{Target: t, StartedAt: a.p.Clock.Now()}
@@ -149,6 +154,18 @@ func (a *API) Call(ctx context.Context, in CallInput) *CallResult {
 				resp = out
 				return out.Usage, err
 			}
+			if in.Sink != nil {
+				do = func(ctx context.Context, ad core.Adapter, t core.Target) (core.Usage, error) {
+					out := a.sendStream(ctx, callCtx, ad, t, &req, in.Sink, StreamStart{
+						CallID: res.CallID, Resolved: rs, Vendor: t.Vendor, FellBack: attempts > 0,
+					})
+					att.Committed, att.TTFT, resp = out.Committed, out.TTFT, out.Response
+					if out.Err != nil {
+						return out.Usage, out.Err
+					}
+					return out.Usage, nil // never a nil *core.VendorError inside an error
+				}
+			}
 		}
 		start := time.Now()
 		att.Usage, att.Err = a.attempt(ctx, snap, t, in.Hop, do)
@@ -162,7 +179,6 @@ func (a *API) Call(ctx context.Context, in CallInput) *CallResult {
 	}
 
 	// Price, capture, then record one row per attempt.
-	attempts, succeeded := 0, false
 	onAttempt := func(att core.Attempt) {
 		attempts++
 		row := a.attemptRow(res, in, attempts, att, asked)
@@ -420,6 +436,8 @@ func (a *API) attemptRow(res *CallResult, in CallInput, n int, att core.Attempt,
 	row.Vendor, row.VendorModel = att.Target.Vendor, att.Target.VendorModel
 	row.Status, row.HTTPStatus, row.Usage = "ok", att.HTTPStatus, att.Usage
 	row.LatencyMS, row.ThinkingAsked, row.ThinkingSent = att.Latency.Milliseconds(), asked, att.ThinkingSent
+	row.Stream = in.Sink != nil
+	row.TTFTMS = att.TTFT.Milliseconds()
 	if e := att.Err; e != nil {
 		row.Status, row.ErrorKind = "error", e.Kind
 		if e.HTTPStatus != 0 {

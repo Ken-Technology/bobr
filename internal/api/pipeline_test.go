@@ -345,9 +345,9 @@ func TestRefusalsBeforeTheCallLeaveARow(t *testing.T) {
 		return row
 	}
 
-	resp, body := chat(t, srv, `{"model":"small-1","stream":true,"messages":[{"role":"user","content":"hi"}]}`, core.HeaderTenant, "t1")
-	wantOpenAIError(t, resp, body, 400, "invalid", "streaming arrives in a later release")
-	if row := refused(resp, core.ErrBadRequest, "streaming arrives in a later release"); row.Operation != "support.reply" || row.Model != "small-1" || row.Tenant != "t1" {
+	resp, body := chat(t, srv, `{"model":"small-1","n":2,"messages":[{"role":"user","content":"hi"}]}`, core.HeaderTenant, "t1")
+	wantOpenAIError(t, resp, body, 400, "invalid", "n above 1 is not supported")
+	if row := refused(resp, core.ErrBadRequest, "n above 1 is not supported"); row.Operation != "support.reply" || row.Tenant != "t1" {
 		t.Fatalf("row = %+v", row)
 	}
 
