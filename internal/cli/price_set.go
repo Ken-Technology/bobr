@@ -52,6 +52,17 @@ func priceRates(p core.Price) []priceRate {
 	}
 }
 
+// priceHasRate reports whether a price has a rate other than 0. A route vendor's price with none
+// would make that vendor's calls free, because it replaces the model's price whole.
+func priceHasRate(p core.Price) bool {
+	for _, r := range priceRates(p) {
+		if r.v != 0 {
+			return true
+		}
+	}
+	return false
+}
+
 // priceNumber prints a rate as the price commands do.
 func priceNumber(v float64) string { return strconv.FormatFloat(v, 'f', -1, 64) }
 
@@ -171,6 +182,9 @@ func runPriceSet(ctx context.Context, env Env, args []string) int {
 		return localUsageError(env, c, fs, fmt.Sprintf("%q is not a model name", model))
 	}
 	given := localGiven(fs)
+	if given["vendor"] && !core.ValidName(*vendor) {
+		return localUsageError(env, c, fs, fmt.Sprintf("--vendor must be a vendor name, got %q", *vendor))
+	}
 	priceFlags := false
 	for _, name := range []string{"input", "cache-read", "cache-write", "cache-write-long", "reasoning", "output", "per-unit", "unit-kind", "source-url", "as-of"} {
 		priceFlags = priceFlags || given[name]
@@ -247,6 +261,9 @@ func runPriceSet(ctx context.Context, env Env, args []string) int {
 					base = *rv.Price
 				}
 				p := apply(base)
+				if !priceHasRate(p) {
+					return localUsageError(env, c, fs, "a vendor price needs a rate; --clear with --vendor and no other price flag removes the override")
+				}
 				rv.Price = &p
 			}
 		}

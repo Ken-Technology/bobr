@@ -26,6 +26,8 @@ func TestPriceSourceAndDate(t *testing.T) {
 		{`{"input":1,"as_of":"01/11/2026"}`, "price.as_of"},
 		{`{"input":1,"source_url":"ftp://example.com/p"}`, "price.source_url"},
 		{`{"input":1,"source_url":"example.com/p"}`, "price.source_url"},
+		{`{"input":1,"source_url":"https://user:secret@example.com/p"}`, "price.source_url"},
+		{`{"input":1,"source_url":"https://user@example.com/p"}`, "price.source_url"},
 		{`{"input":1,"source_url":"https://example.com/` + strings.Repeat("p", 2048) + `"}`, "price.source_url"},
 	} {
 		if _, err := DecodeSpec(KindModel, spec(c.price)); err == nil || !strings.Contains(err.Error(), c.field) {

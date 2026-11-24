@@ -529,6 +529,9 @@ func (pr *Price) validate(p *problems, field string) {
 		u, err := url.Parse(pr.SourceURL)
 		if len(pr.SourceURL) > 2048 || err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
 			p.add(field+".source_url", "must be an http or https URL of at most 2048 bytes")
+		} else if u.User != nil {
+			// A pasted URL with a login would be stored, audited, shown and exported.
+			p.add(field+".source_url", "must not hold a user name or password")
 		}
 	}
 }

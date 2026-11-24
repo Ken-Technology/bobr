@@ -66,12 +66,56 @@ type priceImported struct {
 	ChangeID int64  `json:"change_id"`
 }
 
+// priceStringFields are the fields of a price file that hold text, whatever YAML makes of it.
+var priceStringFields = map[string]bool{"model": true, "vendor": true, "unit_kind": true, "source_url": true, "as_of": true}
+
+// priceAsWritten makes YAML read a price file as a person means it. YAML reads a plain 2026-11-01
+// as a timestamp and 123 as a number, so a name or a field that holds text is read as the text
+// written, and so is a timestamp anywhere: no field of a price file is a time. A .nan or .inf
+// is an error: a price is a finite number.
+func priceAsWritten(n *yaml.Node, key string) error {
+	switch n.Kind {
+	case yaml.DocumentNode, yaml.SequenceNode:
+		for _, c := range n.Content {
+			if err := priceAsWritten(c, ""); err != nil {
+				return err
+			}
+		}
+	case yaml.MappingNode:
+		for i := 0; i+1 < len(n.Content); i += 2 {
+			if err := priceAsWritten(n.Content[i+1], n.Content[i].Value); err != nil {
+				return err
+			}
+		}
+	case yaml.ScalarNode:
+		switch {
+		case n.ShortTag() == "!!timestamp" || (priceStringFields[key] && n.ShortTag() != "!!null"):
+			n.Tag = "!!str"
+		case n.ShortTag() == "!!float":
+			var f float64
+			if err := n.Decode(&f); err == nil && (math.IsNaN(f) || math.IsInf(f, 0)) {
+				return fmt.Errorf("line %d: %s is not a price; prices must be finite numbers", n.Line, n.Value)
+			}
+		}
+	}
+	return nil
+}
+
 // priceDecodeFile reads a price file's entries. bad[i] is the problem with entry i, or nil; a
 // problem with the file as a whole is err.
 func priceDecodeFile(raw []byte) (entries []priceEntry, bad []error, err error) {
-	var doc any
-	if err := yaml.Unmarshal(raw, &doc); err != nil {
+	var root yaml.Node
+	if err := yaml.Unmarshal(raw, &root); err != nil {
 		return nil, nil, err
+	}
+	if err := priceAsWritten(&root, ""); err != nil {
+		return nil, nil, err
+	}
+	var doc any
+	if root.Kind != 0 { // an empty file has no document: it gives the problem below
+		if err := root.Decode(&doc); err != nil {
+			return nil, nil, err
+		}
 	}
 	asJSON, err := json.Marshal(doc)
 	if err != nil {
@@ -166,6 +210,9 @@ func runPriceImport(ctx context.Context, env Env, args []string) int {
 			if r.token && r.v > priceMaxRate && !*force {
 				addTo(i, "%s", priceTooHigh(r.field, r.v))
 			}
+		}
+		if e.Vendor != "" && *e.Price != (core.Price{}) && !priceHasRate(*e.Price) {
+			addTo(i, "a vendor price needs a rate; price: {} removes the override")
 		}
 	}
 
