@@ -52,6 +52,14 @@ type Config struct {
 	OIDCClientID     string   // BOBR_OIDC_CLIENT_ID
 	OIDCClientSecret string   // BOBR_OIDC_CLIENT_SECRET
 	AllowedDomains   []string // BOBR_OIDC_ALLOWED_DOMAINS, comma-separated, lowercased; email domains that may sign in, empty means any
+
+	// CatalogDir is BOBR_CATALOG_DIR: the folder file catalog sources read; "" means no file source can run.
+	CatalogDir string
+	// CatalogAdminProject is BOBR_CATALOG_ADMIN_PROJECT: the project whose catalog_source objects set the shared
+	// sources; "" means the oldest project.
+	CatalogAdminProject string
+	// CatalogOffline is BOBR_CATALOG_OFFLINE: true fetches no public catalog; the embedded seed still loads.
+	CatalogOffline bool
 }
 
 // Load reads the environment. It returns an error that names every missing or malformed variable at once.
@@ -171,6 +179,23 @@ func Load(getenv func(string) string) (Config, error) {
 		problems = append(problems, "BOBR_OIDC_ISSUER is required when BOBR_OIDC_CLIENT_ID, BOBR_OIDC_CLIENT_SECRET or BOBR_OIDC_ALLOWED_DOMAINS is set")
 	}
 
+	// The model catalog.
+	c.CatalogDir = get("BOBR_CATALOG_DIR")
+	if c.CatalogDir != "" && !filepath.IsAbs(c.CatalogDir) {
+		problems = append(problems, "BOBR_CATALOG_DIR must be an absolute path")
+	}
+	c.CatalogAdminProject = get("BOBR_CATALOG_ADMIN_PROJECT")
+	if c.CatalogAdminProject != "" && !projectName(c.CatalogAdminProject) {
+		problems = append(problems, "BOBR_CATALOG_ADMIN_PROJECT must be a project name: lowercase letters and digits, then also . _ -, at most 128 bytes")
+	}
+	if v := get("BOBR_CATALOG_OFFLINE"); v != "" {
+		b, err := strconv.ParseBool(v)
+		if err != nil {
+			problems = append(problems, "BOBR_CATALOG_OFFLINE must be true or false")
+		}
+		c.CatalogOffline = b
+	}
+
 	if len(problems) > 0 {
 		return Config{}, errors.New("config: " + strings.Join(problems, "; "))
 	}
@@ -237,6 +262,24 @@ func domain(s string) bool {
 			if c := l[i]; !(c >= 'a' && c <= 'z' || c >= '0' && c <= '9' || c == '-') {
 				return false
 			}
+		}
+	}
+	return true
+}
+
+// projectName reports whether s is a project name: 1 to 128 bytes of lowercase letters and digits, then also
+// ".", "_" and "-". It is the rule of core.ValidName, written here because config does not import core.
+func projectName(s string) bool {
+	if len(s) == 0 || len(s) > 128 {
+		return false
+	}
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		switch {
+		case c >= 'a' && c <= 'z', c >= '0' && c <= '9':
+		case i > 0 && (c == '.' || c == '_' || c == '-'):
+		default:
+			return false
 		}
 	}
 	return true

@@ -1,0 +1,87 @@
+# Copyright 2026 The bobr Authors
+# SPDX-License-Identifier: Apache-2.0
+
+# demo-v6: v4 plus a retirement, both acme/swift-2 offers retire in 20 days with acme/swift-3 as successor. 4 models, 8 offers.
+version: 1
+source_url: https://example.com/acme/catalog
+models:
+  - id: acme/swift-1
+    family: acme/swift
+    release_date: "2026-01-15"
+    status: ga
+    input_modalities: [text]
+    output_modalities: [text]
+    offers:
+      - provider: demo-a
+        id: swift-1
+        price: {input: 1, output: 4}
+        capabilities: {thinking_levels: [low, medium, high], tools: true, json_schema: true, streaming: true}
+        context_window: 128000
+        max_output: 8192
+      - provider: demo-b
+        id: swift-1
+        price: {input: 1, output: 4}
+        capabilities: {thinking_levels: [low, medium, high], tools: true, json_schema: true, streaming: true}
+        context_window: 128000
+        max_output: 8192
+  - id: acme/swift-2
+    family: acme/swift
+    release_date: "2026-06-01"
+    status: ga
+    input_modalities: [text]
+    output_modalities: [text]
+    offers:
+      - provider: demo-a
+        id: swift-2
+        price: {input: 2, output: 8}
+        capabilities: {thinking_levels: [low, medium, high], tools: true, json_schema: true, streaming: true}
+        context_window: 128000
+        max_output: 8192
+        retires_at: "+20d"
+        successor: acme/swift-3
+      - provider: demo-b
+        id: swift-2
+        price: {input: 2, output: 8}
+        capabilities: {thinking_levels: [low, medium, high], tools: true, json_schema: true, streaming: true}
+        context_window: 128000
+        max_output: 8192
+        retires_at: "+20d"
+        successor: acme/swift-3
+  - id: acme/swift-3
+    family: acme/swift
+    release_date: "2026-11-20"
+    status: ga
+    input_modalities: [text]
+    output_modalities: [text]
+    offers:
+      - provider: demo-a
+        id: swift-3
+        price: {input: 2.4, output: 12}
+        capabilities: {thinking_levels: [low, medium, high], tools: true, json_schema: true, streaming: true}
+        context_window: 128000
+        max_output: 8192
+      - provider: demo-b
+        id: swift-3
+        price: {input: 3, output: 12}
+        capabilities: {thinking_levels: [low, medium, high], tools: true, json_schema: true, streaming: true}
+        context_window: 128000
+        max_output: 8192
+  - id: acme/swift-4
+    family: acme/swift
+    release_date: "2026-11-22"
+    status: ga
+    input_modalities: [text]
+    output_modalities: [text]
+    offers:
+      - provider: demo-a
+        id: swift-4
+        price: {input: 3, output: 12}
+        capabilities: {thinking_levels: [low, medium, high], tools: false, json_schema: true, streaming: true}
+        context_window: 128000
+        max_output: 8192
+      - provider: demo-b
+        id: swift-4
+        price: {input: 3, output: 12}
+        capabilities: {thinking_levels: [low, medium, high], tools: false, json_schema: true, streaming: true}
+        context_window: 128000
+        max_output: 8192

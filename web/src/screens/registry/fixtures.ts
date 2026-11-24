@@ -85,6 +85,12 @@ const EDITS: Record<ObjectKind, [string, string, unknown, string, unknown]> = {
   group: ['owners', 'settings.max_tokens', 256, 'settings.model', 'small-2'],
   override: ['tenant', 'settings.max_tokens', 256, 'settings.thinking', 'medium'],
   settings: ['capture_days', 'defaults.max_tokens', 512, 'defaults.thinking', 'medium'],
+
+  // catalog: the family and catalog_source kinds.
+  family: ['follow', 'current', 'small-1', 'locked', true],
+  catalog_source: ['every_seconds', 'location', 'old.yaml', 'enabled', false],
+
+  // observability: the alert kind.
   alert: ['severity', 'window', '10m', 'condition.value', 0.5],
 };
 
