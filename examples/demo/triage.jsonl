@@ -1,0 +1,60 @@
+{"id": "t01", "input": {"messages": [{"role": "user", "content": [{"type": "text", "text": "Notifications arrive twice for every new comment on a task."}]}]}, "expected": "bug"}
+{"id": "t02", "input": {"messages": [{"role": "user", "content": [{"type": "text", "text": "Can I move my projects from my personal account to my work account?"}]}]}, "expected": "account"}
+{"id": "t03", "input": {"messages": [{"role": "user", "content": [{"type": "text", "text": "Links in the weekly summary email lead to a page not found error."}]}]}, "expected": "bug"}
+{"id": "t04", "input": {"messages": [{"role": "user", "content": [{"type": "text", "text": "The receipt email shows the wrong billing address for our office."}]}]}, "expected": "billing"}
+{"id": "t05", "input": {"messages": [{"role": "user", "content": [{"type": "text", "text": "Is the sales tax on my invoice right for a customer outside the country?"}]}]}, "expected": "billing"}
+{"id": "t06", "input": {"messages": [{"role": "user", "content": [{"type": "text", "text": "Is there a way to suggest a feature to your product team?"}]}]}, "expected": "other"}
+{"id": "t07", "input": {"messages": [{"role": "user", "content": [{"type": "text", "text": "Search returns no results, even for a word that is in my first project's title."}]}]}, "expected": "bug"}
+{"id": "t08", "input": {"messages": [{"role": "user", "content": [{"type": "text", "text": "The invite link I sent to a new team member says it has expired."}]}]}, "expected": "account"}
+{"id": "t09", "input": {"messages": [{"role": "user", "content": [{"type": "text", "text": "The timer keeps running after I close the tab and logs extra hours."}]}]}, "expected": "bug"}
+{"id": "t10", "input": {"messages": [{"role": "user", "content": [{"type": "text", "text": "Pasting cells from a spreadsheet loses every line break inside them."}]}]}, "expected": "bug"}
+{"id": "t11", "input": {"messages": [{"role": "user", "content": [{"type": "text", "text": "I see a pending charge of 49 dollars on my statement that I do not recognize."}]}]}, "expected": "billing"}
+{"id": "t12", "input": {"messages": [{"role": "user", "content": [{"type": "text", "text": "Where can I find the slides from your webinar last Thursday?"}]}]}, "expected": "other"}
+{"id": "t13", "input": {"messages": [{"role": "user", "content": [{"type": "text", "text": "A colleague left the company. How do I take over their workspace?"}]}]}, "expected": "account"}
+{"id": "t14", "input": {"messages": [{"role": "user", "content": [{"type": "text", "text": "When I drag a card to another column it jumps back after a second."}]}]}, "expected": "bug"}
+{"id": "t15", "input": {"messages": [{"role": "user", "content": [{"type": "text", "text": "The mobile app freezes on the loading screen after the latest update."}]}]}, "expected": "bug"}
+{"id": "t16", "input": {"messages": [{"role": "user", "content": [{"type": "text", "text": "How do I turn on single sign-on for everyone in our organization?"}]}]}, "expected": "account"}
+{"id": "t17", "input": {"messages": [{"role": "user", "content": [{"type": "text", "text": "Is there a public roadmap that shows what you plan to build next?"}]}]}, "expected": "other"}
+{"id": "t18", "input": {"messages": [{"role": "user", "content": [{"type": "text", "text": "The app crashes every time I open a file larger than about 20 megabytes."}]}]}, "expected": "bug"}
+{"id": "t19", "input": {"messages": [{"role": "user", "content": [{"type": "text", "text": "I want to change my display name, but the field is greyed out."}]}]}, "expected": "account"}
+{"id": "t20", "input": {"messages": [{"role": "user", "content": [{"type": "text", "text": "I lost my phone and cannot get past the two-step sign-in code."}]}]}, "expected": "account"}
+{"id": "t21", "input": {"messages": [{"role": "user", "content": [{"type": "text", "text": "Do you have a community forum where people share their templates?"}]}]}, "expected": "other"}
+{"id": "t22", "input": {"messages": [{"role": "user", "content": [{"type": "text", "text": "I want to switch from monthly to yearly billing and keep my discount."}]}]}, "expected": "billing"}
+{"id": "t23", "input": {"messages": [{"role": "user", "content": [{"type": "text", "text": "Can I merge two accounts that I created with different emails?"}]}]}, "expected": "account"}
+{"id": "t24", "input": {"messages": [{"role": "user", "content": [{"type": "text", "text": "Please explain the extra line called usage overage on this month's bill."}]}]}, "expected": "billing"}
+{"id": "t25", "input": {"messages": [{"role": "user", "content": [{"type": "text", "text": "My free trial ended a day early and I was charged before I could cancel."}]}]}, "expected": "billing"}
+{"id": "t26", "input": {"messages": [{"role": "user", "content": [{"type": "text", "text": "Please refund the annual plan I bought by mistake an hour ago."}]}]}, "expected": "billing"}
+{"id": "t27", "input": {"messages": [{"role": "user", "content": [{"type": "text", "text": "Dates on the calendar show one day off since the clocks changed."}]}]}, "expected": "bug"}
+{"id": "t28", "input": {"messages": [{"role": "user", "content": [{"type": "text", "text": "The dark theme makes the text in the settings menu unreadable."}]}]}, "expected": "bug"}
+{"id": "t29", "input": {"messages": [{"role": "user", "content": [{"type": "text", "text": "Do you have any plans to offer the app in Portuguese?"}]}]}, "expected": "other"}
+{"id": "t30", "input": {"messages": [{"role": "user", "content": [{"type": "text", "text": "Clicking undo deletes the whole paragraph instead of the last word I typed."}]}]}, "expected": "bug"}
+{"id": "t31", "input": {"messages": [{"role": "user", "content": [{"type": "text", "text": "Does the app work offline when I travel without an internet connection?"}]}]}, "expected": "other"}
+{"id": "t32", "input": {"messages": [{"role": "user", "content": [{"type": "text", "text": "I keep getting signed out every few minutes on my laptop."}]}]}, "expected": "account"}
+{"id": "t33", "input": {"messages": [{"role": "user", "content": [{"type": "text", "text": "The downgrade to the basic plan took effect but I still paid the full price."}]}]}, "expected": "billing"}
+{"id": "t34", "input": {"messages": [{"role": "user", "content": [{"type": "text", "text": "Uploaded images appear rotated sideways on the shared page."}]}]}, "expected": "bug"}
+{"id": "t35", "input": {"messages": [{"role": "user", "content": [{"type": "text", "text": "My card was declined but the money still left my bank account yesterday."}]}]}, "expected": "billing"}
+{"id": "t36", "input": {"messages": [{"role": "user", "content": [{"type": "text", "text": "The export button does nothing when I click it on the reports page."}]}]}, "expected": "bug"}
+{"id": "t37", "input": {"messages": [{"role": "user", "content": [{"type": "text", "text": "Someone signed in to my account from another country last night."}]}]}, "expected": "account"}
+{"id": "t38", "input": {"messages": [{"role": "user", "content": [{"type": "text", "text": "How do I change the credit card that the subscription is billed to?"}]}]}, "expected": "billing"}
+{"id": "t39", "input": {"messages": [{"role": "user", "content": [{"type": "text", "text": "I cancelled my plan last week and was billed again this morning."}]}]}, "expected": "billing"}
+{"id": "t40", "input": {"messages": [{"role": "user", "content": [{"type": "text", "text": "The progress bar stays at 99 percent and the upload never finishes."}]}]}, "expected": "bug"}
+{"id": "t41", "input": {"messages": [{"role": "user", "content": [{"type": "text", "text": "How do I change the email address I use to sign in?"}]}]}, "expected": "account"}
+{"id": "t42", "input": {"messages": [{"role": "user", "content": [{"type": "text", "text": "Can I use your logo in a blog post about how our team works?"}]}]}, "expected": "other"}
+{"id": "t43", "input": {"messages": [{"role": "user", "content": [{"type": "text", "text": "Why did my monthly price go up from 12 to 15 dollars without any notice?"}]}]}, "expected": "billing"}
+{"id": "t44", "input": {"messages": [{"role": "user", "content": [{"type": "text", "text": "Can we pay by bank transfer instead of by card for the team plan?"}]}]}, "expected": "billing"}
+{"id": "t45", "input": {"messages": [{"role": "user", "content": [{"type": "text", "text": "I forgot my password and the reset email never arrives in my inbox."}]}]}, "expected": "account"}
+{"id": "t46", "input": {"messages": [{"role": "user", "content": [{"type": "text", "text": "Saving a form with an emoji in the title shows a server error."}]}]}, "expected": "bug"}
+{"id": "t47", "input": {"messages": [{"role": "user", "content": [{"type": "text", "text": "The page goes blank when I sort the table by the due date column."}]}]}, "expected": "bug"}
+{"id": "t48", "input": {"messages": [{"role": "user", "content": [{"type": "text", "text": "The coupon code from your newsletter did not lower the price at checkout."}]}]}, "expected": "billing"}
+{"id": "t49", "input": {"messages": [{"role": "user", "content": [{"type": "text", "text": "The CSV import skips every row after line 500 without any warning."}]}]}, "expected": "bug"}
+{"id": "t50", "input": {"messages": [{"role": "user", "content": [{"type": "text", "text": "Charts on the dashboard stopped updating three days ago."}]}]}, "expected": "bug"}
+{"id": "t51", "input": {"messages": [{"role": "user", "content": [{"type": "text", "text": "Please delete my account and all the data stored with it."}]}]}, "expected": "account"}
+{"id": "t52", "input": {"messages": [{"role": "user", "content": [{"type": "text", "text": "We were charged for 14 seats but our team only has 9 people."}]}]}, "expected": "billing"}
+{"id": "t53", "input": {"messages": [{"role": "user", "content": [{"type": "text", "text": "Our account was locked after too many sign-in attempts this morning."}]}]}, "expected": "account"}
+{"id": "t54", "input": {"messages": [{"role": "user", "content": [{"type": "text", "text": "I need to hand over ownership of the workspace before I go on leave."}]}]}, "expected": "account"}
+{"id": "t55", "input": {"messages": [{"role": "user", "content": [{"type": "text", "text": "What are your support hours on public holidays?"}]}]}, "expected": "other"}
+{"id": "t56", "input": {"messages": [{"role": "user", "content": [{"type": "text", "text": "Can you send me an invoice with our company's tax number on it?"}]}]}, "expected": "billing"}
+{"id": "t57", "input": {"messages": [{"role": "user", "content": [{"type": "text", "text": "I was charged twice for March and I only have one workspace."}]}]}, "expected": "billing"}
+{"id": "t58", "input": {"messages": [{"role": "user", "content": [{"type": "text", "text": "How do I add a second admin to our team workspace?"}]}]}, "expected": "account"}
+{"id": "t59", "input": {"messages": [{"role": "user", "content": [{"type": "text", "text": "Our finance team needs all of last year's invoices as one PDF."}]}]}, "expected": "billing"}
+{"id": "t60", "input": {"messages": [{"role": "user", "content": [{"type": "text", "text": "I just wanted to say the new timeline view is great, thank you."}]}]}, "expected": "other"}
