@@ -56,6 +56,7 @@ var AllKinds = []Kind{
 	KindOverride,
 
 	// ab: experiment
+	KindExperiment,
 
 	// evals: rubric, judge, suite
 
@@ -375,6 +376,7 @@ type SettingsSpec struct {
 	// role is read, change or admin. Someone no entry matches cannot sign in
 	// to this project.
 	Members map[string]Role4Key `json:"members,omitempty"`
+	AB      *ABSettings         `json:"ab,omitempty"`
 }
 
 // DefaultActions is what the route engine does for a failure kind a RouteVendor does not override.
@@ -437,6 +439,8 @@ func DecodeSpec(kind Kind, spec json.RawMessage) (any, error) {
 	// prompts: prompt, prompt_labels
 
 	// ab: experiment
+	case KindExperiment:
+		v = new(ExperimentSpec)
 
 	// evals: rubric, judge, suite
 
@@ -705,6 +709,9 @@ func (s *SettingsSpec) validate(p *problems) {
 			p.add("members."+m, "role must be read, change or admin, got %q", role)
 		}
 	}
+	if s.AB != nil {
+		s.AB.validate(p, "ab")
+	}
 }
 
 // ValidateSettings checks s the way an operation's settings are checked, each field under
@@ -879,6 +886,7 @@ var changeRoleKinds = map[Kind]bool{
 	// prompts: prompt, prompt_labels
 
 	// ab: experiment
+	KindExperiment: true,
 
 	// evals: rubric, judge, suite
 

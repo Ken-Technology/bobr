@@ -22,6 +22,7 @@ type Snapshot struct {
 	Groups       map[string]GroupSpec
 	Operations   map[string]OperationSpec
 	Overrides    []OverrideSpec
+	Experiments  map[string]ExperimentSpec // by name
 	// Secrets holds the project's secrets, still sealed, by name. The call
 	// path opens a vendor's key from here, so a call reads no secret from the
 	// database.
@@ -198,6 +199,7 @@ type Store interface {
 	// evals: the eval runner's store interface.
 
 	// ab: the experiments' store interface.
+	ABStore
 
 	// catalog: the model catalog's store interface.
 
