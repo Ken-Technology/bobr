@@ -232,6 +232,57 @@ func TestResolveFrom(t *testing.T) {
 	}
 }
 
+// A live call never runs on a flex or batch entry: the resolved route holds the sync entries only, and a
+// model whose only entry is a batch entry does not resolve.
+func TestResolveFromKeepsSyncEntries(t *testing.T) {
+	snap := resolveSnap()
+	chat := []core.OperationType{core.TypeChat}
+	sync := core.RouteVendor{Vendor: "fake-a", VendorModel: "m"}
+	batch := core.RouteVendor{Vendor: "fake-a", VendorModel: "m", Lane: core.LaneBatch, Price: &core.Price{Input: 0.5, Output: 2}}
+	snap.Models["lanes-1"] = core.ModelSpec{Types: chat, Route: []core.Tier{{Vendors: []core.RouteVendor{sync, batch}}}}
+	snap.Models["batch-1"] = core.ModelSpec{Types: chat, Route: []core.Tier{{Vendors: []core.RouteVendor{batch}}}}
+
+	res, err := registry.ResolveFrom(snap, core.ResolveInput{Project: "demo", Operation: "x.lanes", RequestedModel: "lanes-1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := []core.Tier{{Vendors: []core.RouteVendor{sync}}}; !reflect.DeepEqual(res.Model.Route, want) {
+		t.Fatalf("route = %+v, want the sync entry only", res.Model.Route)
+	}
+	if got := slices.Collect(maps.Keys(res.Vendors)); !slices.Equal(got, []string{"fake-a"}) {
+		t.Fatalf("vendors = %v, want fake-a once", got)
+	}
+	if len(snap.Models["lanes-1"].Route[0].Vendors) != 2 {
+		t.Fatal("ResolveFrom changed the snapshot's route")
+	}
+
+	_, err = registry.ResolveFrom(snap, core.ResolveInput{Project: "demo", Operation: "x.batch", RequestedModel: "batch-1"})
+	if !errors.Is(err, core.ErrInvalid) {
+		t.Fatalf("a batch-only model: %v, want ErrInvalid", err)
+	}
+}
+
+// The config hash leaves out the experiment label and the SDK rule, and covers what a call sends.
+func TestConfigHashLeavesOutLabels(t *testing.T) {
+	res, err := registry.ResolveFrom(resolveSnap(), core.ResolveInput{Project: "demo", Operation: "support.reply"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := registry.ConfigHash(res); got != res.ConfigHash || len(got) != 16 {
+		t.Fatalf("ConfigHash = %q, ResolveFrom set %q", got, res.ConfigHash)
+	}
+	labeled := *res
+	labeled.Experiment, labeled.NoDirectFallback = "e1", true
+	if got := registry.ConfigHash(&labeled); got != res.ConfigHash {
+		t.Fatalf("with an experiment and no direct fallback: %q, want %q", got, res.ConfigHash)
+	}
+	changed := *res
+	changed.Settings.MaxTokens++
+	if registry.ConfigHash(&changed) == res.ConfigHash {
+		t.Fatal("a change to max_tokens kept the hash")
+	}
+}
+
 // Every override rank, each pair in both name orders: the narrower one always applies last.
 func TestResolveOverrideRanks(t *testing.T) {
 	snap := resolveSnap()

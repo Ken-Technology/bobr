@@ -8,7 +8,7 @@ import type { ModelSpec, OverrideSpec, ThinkingLevel } from '../../api/types';
 import { can, useSession } from '../../session/session';
 import { href } from '../../shell/route';
 import { ago, percent } from '../../lib/format';
-import { Button, Card, CardHeader, EmptyState, ErrorState, Icon, PageHeader, Pill, Tabs } from '../../ui/kit';
+import { Button, Card, CardHeader, EmptyState, ErrorState, PageHeader, Tabs } from '../../ui/kit';
 import { Changes } from './Changes';
 import { Sensitive } from './Operations';
 import {
@@ -78,7 +78,6 @@ function ModelCard({ v, model }: { v: OpView; model?: ModelSpec }) {
           <div className="model">
             <a className="mono rg-mlink" href={href('models', name)}>{name}</a>
             {m && m.source !== 'operation' && <span className="muted">{FROM_LABEL[m.source]}</span>}
-            {model?.follow === 'latest' && <Pill tone="violet"><Icon name="follow" size={12} />Follows the newest version</Pill>}
           </div>
         ) : (
           <p className="muted rg-plain">No model is set for this operation.</p>

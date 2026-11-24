@@ -1,0 +1,24 @@
+{
+  "name": "fallback_reports_when_back",
+  "description": "A direct call is reported to the ledger after the next successful answer from the gateway.",
+  "needs": ["ledger_ingest"],
+  "steps": [
+    {"sdk": {"op": "call", "operation": "support.reply", "messages": [{"role": "user", "content": "First"}]},
+     "expect": {"ok": true, "via": "gateway"}},
+    {"gateway": "stop"},
+    {"sdk": {"op": "call", "operation": "support.reply", "messages": [{"role": "user", "content": "Second"}]},
+     "expect": {"ok": true, "via": "direct"}},
+    {"sdk": {"op": "flush"}, "expect": {"ok": true, "pending": 1}},
+    {"gateway": "start"},
+    {"sdk": {"op": "call", "operation": "support.reply", "messages": [{"role": "user", "content": "Third"}]},
+     "expect": {"ok": true, "via": "gateway"}},
+    {"sdk": {"op": "flush"}, "expect": {"ok": true, "pending": 0}},
+    {"expect_gateway": {"route": "POST /v1/ledger/calls", "count": 1}},
+    {"expect_ledger": {"count": 3, "rows": [
+      {"source": "gateway"},
+      {"source": "ingest", "trusted": false, "operation": "support.reply", "group": "support", "variant": "default",
+       "vendor": "fake-a", "vendor_model": "small-1", "model": "small-1", "status": "ok", "attempt": 1,
+       "usage": {"input_tokens": 12, "output_tokens": 5}, "cost_usd": 0.000022, "cost_source": "price_table"},
+      {"source": "gateway"}]}}
+  ]
+}

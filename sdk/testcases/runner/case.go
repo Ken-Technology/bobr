@@ -1,0 +1,162 @@
+// Copyright 2026 The bobr Authors
+// SPDX-License-Identifier: Apache-2.0
+
+package runner
+
+import (
+	"bytes"
+	"encoding/json"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"regexp"
+	"sort"
+	"strings"
+)
+
+// CasesDir is the path of the case files from this package's folder.
+const CasesDir = "../cases"
+
+// Case is one shared SDK test case: one JSON file of sdk/testcases/cases.
+type Case struct {
+	Name        string            `json:"name"`
+	Description string            `json:"description"`
+	Needs       []string          `json:"needs,omitempty"`       // "stream", "ledger_ingest"
+	Key         string            `json:"key,omitempty"`         // "" means the project's admin key
+	VendorKeys  map[string]string `json:"vendor_keys"`           // nil (absent or null) means {"fake-a": "sk-fake-a"}; {} means none. No omitempty: Run re-encodes the case, and omitempty would turn {} into absent
+	ConfigPath  string            `json:"config_path,omitempty"` // sent in the config message when set
+	Steps       []Step            `json:"steps"`
+}
+
+// Step is one step of a case. Exactly one kind is set; Expect goes only beside SDK.
+type Step struct {
+	SDK           map[string]any `json:"sdk,omitempty"`
+	Expect        any            `json:"expect,omitempty"`
+	Gateway       string         `json:"gateway,omitempty"` // "stop" | "start" | "unavailable"
+	SDKRestart    bool           `json:"sdk_restart,omitempty"`
+	VendorScript  []ReplySpec    `json:"vendor_script,omitempty"`
+	ExpectVendor  *VendorExpect  `json:"expect_vendor,omitempty"`
+	ExpectGateway *GatewayExpect `json:"expect_gateway,omitempty"`
+	ExpectLedger  *LedgerExpect  `json:"expect_ledger,omitempty"`
+}
+
+// ReplySpec is one reply queued on the fake vendor fake-a.
+type ReplySpec struct {
+	Status     int    `json:"status,omitempty"`
+	RetryAfter string `json:"retry_after,omitempty"`
+	Body       string `json:"body,omitempty"`
+	Text       string `json:"text,omitempty"`
+	DelayMS    int    `json:"delay_ms,omitempty"`
+}
+
+// VendorExpect is what fake-a must have received.
+type VendorExpect struct {
+	Count      int               `json:"count"`
+	LastHeader map[string]string `json:"last_header,omitempty"`
+	LastBody   any               `json:"last_body,omitempty"`
+}
+
+// GatewayExpect is what the gateway must have received on one route.
+type GatewayExpect struct {
+	Route      string            `json:"route"` // "METHOD /path"
+	Count      int               `json:"count"`
+	LastHeader map[string]string `json:"last_header,omitempty"`
+	LastQuery  map[string]string `json:"last_query,omitempty"`
+}
+
+// LedgerExpect is what project demo's ledger must hold.
+type LedgerExpect struct {
+	Count int   `json:"count"`
+	Rows  []any `json:"rows,omitempty"` // newest first
+}
+
+// Kind returns the step's kind, the name of its one key ("sdk", "gateway", ...), and how many kinds it sets.
+func (s Step) Kind() (kind string, n int) {
+	for _, k := range []struct {
+		name string
+		set  bool
+	}{
+		{"sdk", s.SDK != nil}, {"gateway", s.Gateway != ""}, {"sdk_restart", s.SDKRestart},
+		{"vendor_script", s.VendorScript != nil}, {"expect_vendor", s.ExpectVendor != nil},
+		{"expect_gateway", s.ExpectGateway != nil}, {"expect_ledger", s.ExpectLedger != nil},
+	} {
+		if k.set {
+			kind, n = k.name, n+1
+		}
+	}
+	return kind, n
+}
+
+var caseName = regexp.MustCompile(`^[a-z0-9_]+$`)
+
+// Load reads every *.json file of dir in name order. A file with an unknown field, a duplicate case
+// name, or a step that is not exactly one kind is an error that names the file.
+func Load(dir string) ([]Case, error) {
+	files, err := filepath.Glob(filepath.Join(dir, "*.json"))
+	if err != nil {
+		return nil, err
+	}
+	if len(files) == 0 {
+		return nil, fmt.Errorf("no case files (*.json) in %s", dir)
+	}
+	sort.Strings(files)
+	seen := map[string]string{}
+	var cases []Case
+	for _, f := range files {
+		c, err := loadFile(f)
+		if err != nil {
+			return nil, fmt.Errorf("%s: %w", f, err)
+		}
+		if first, dup := seen[c.Name]; dup {
+			return nil, fmt.Errorf("%s: case name %q is taken by %s", f, c.Name, first)
+		}
+		seen[c.Name] = f
+		cases = append(cases, c)
+	}
+	return cases, nil
+}
+
+func loadFile(path string) (Case, error) {
+	var c Case
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return c, err
+	}
+	dec := json.NewDecoder(bytes.NewReader(b))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&c); err != nil {
+		return c, err
+	}
+	if _, err := dec.Token(); err != io.EOF {
+		return c, fmt.Errorf("data after the case object")
+	}
+	if !caseName.MatchString(c.Name) {
+		return c, fmt.Errorf("name %q must match [a-z0-9_]+", c.Name)
+	}
+	for _, n := range c.Needs {
+		if n != "stream" && n != "ledger_ingest" {
+			return c, fmt.Errorf("needs %q: the features are stream and ledger_ingest", n)
+		}
+	}
+	if len(c.Steps) == 0 {
+		return c, fmt.Errorf("the case has no steps")
+	}
+	for i, s := range c.Steps {
+		kind, n := s.Kind()
+		if n != 1 {
+			return c, fmt.Errorf("step %d sets %d kinds; a step is exactly one of sdk, gateway, sdk_restart, "+
+				"vendor_script, expect_vendor, expect_gateway, expect_ledger", i+1, n)
+		}
+		if s.Expect != nil && kind != "sdk" {
+			return c, fmt.Errorf("step %d: expect goes only beside sdk", i+1)
+		}
+		switch {
+		case kind == "gateway" && s.Gateway != "stop" && s.Gateway != "start" && s.Gateway != "unavailable":
+			return c, fmt.Errorf("step %d: gateway %q is not stop, start or unavailable", i+1, s.Gateway)
+		case kind == "expect_gateway" && len(strings.Fields(s.ExpectGateway.Route)) != 2:
+			return c, fmt.Errorf("step %d: route %q is not \"METHOD /path\"", i+1, s.ExpectGateway.Route)
+		}
+	}
+	return c, nil
+}

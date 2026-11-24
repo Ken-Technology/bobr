@@ -637,12 +637,18 @@ func TestEveryFieldRoundTrips(t *testing.T) {
 		Status: "error", ErrorKind: core.ErrRateLimit, ErrorMessage: "slow down", HTTPStatus: 429, FinishReason: "length",
 		Tier: 1, FellBack: true, Stream: true,
 		Usage: core.Usage{InputTokens: 11, CacheReadTokens: 22, CacheWriteTokens: 33, CacheWriteLongTokens: 66,
-			ReasoningTokens: 44, OutputTokens: 55, Units: 6.5, VendorCostUSD: &cost,
+			ReasoningTokens: 44, OutputTokens: 55, Units: 6.5, UnitKind: "page", VendorCostUSD: &cost,
 			Raw: json.RawMessage(`{"prompt_tokens": 11, "completion_tokens": 55}`)},
 		CostUSD: 0.000123456, CostSource: core.CostVendorReported, LatencyMS: 345, TTFTMS: 12, CacheStatus: "miss",
 		ThinkingAsked: core.ThinkingHigh, ThinkingSent: core.ThinkingMedium, PromptName: "reply-prompt", PromptVersion: 3,
 		Tenant: "tenant-1", Entity: "entity-1", UnitKey: "unit-1", ConfigHash: "cfg-1", Trusted: true, Source: "ingest",
 		ExternalID: "ledger-ext-1", Sensitive: true, HasCapture: true,
+		CacheReason: "no-store", CacheHitOf: core.NewID(), SavedUSD: 0.000012345, CachePlanID: 3,
+		BudgetAction: core.BudgetOver, BudgetName: "monthly", Lane: core.LaneBatch, JobID: "job-1", Run: "run-1",
+		VariantForced: true, Experiment: "exp-1", Family: "small", CatalogModel: "acme/small-1",
+		TraceID: "0af7651916cd43dd8448eb211c80319c", ParentSpanID: "b7ad6b7169203331", SessionID: "sess-1", Caller: "ci",
+		Payer: core.PayerTenant, TenantKeyID: "tk-1", Privacy: "zdr", PrivacyMet: true, Picked: "small-2",
+		Dimensions: 64, SchemaMode: "json_object",
 	}
 	// Every field is set, so a field the ledger drops cannot hide behind its zero value.
 	v := reflect.ValueOf(row)

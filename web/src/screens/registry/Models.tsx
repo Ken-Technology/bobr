@@ -8,7 +8,7 @@ import type { ModelSpec } from '../../api/types';
 import { can, useSession } from '../../session/session';
 import { href } from '../../shell/route';
 import { ago, count, money } from '../../lib/format';
-import { Button, Card, CardHeader, EmptyState, ErrorState, Icon, PageHeader, Pill } from '../../ui/kit';
+import { Button, Card, CardHeader, EmptyState, ErrorState, PageHeader } from '../../ui/kit';
 import { Changes } from './Changes';
 import { byName, editRole, modelsRun, opView, type Registry, specOf } from './registry';
 import { RouteTiers } from './RouteTiers';
@@ -134,7 +134,6 @@ export function ModelPage({ r, name }: { r: Registry; name: string }) {
         <div className="content">
           <dl className="props">
             {m.family && <div><dt>Family</dt><dd className="mono">{m.family}</dd></div>}
-            {m.follow === 'latest' && <div><dd><Pill tone="violet"><Icon name="follow" size={12} />Follows the newest version</Pill></dd></div>}
             <div><dt>Types</dt><dd>{(m.types ?? []).join(', ')}</dd></div>
             <div><dt>Version</dt><dd>v{o.version}</dd></div>
             <div><dt>Updated</dt><dd>{o.updated_by}, {ago(o.updated_at)}</dd></div>

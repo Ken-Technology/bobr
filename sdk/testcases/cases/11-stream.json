@@ -1,0 +1,12 @@
+{
+  "name": "stream",
+  "description": "A stream through the gateway delivers text events as they arrive, then the result.",
+  "needs": ["stream"],
+  "steps": [
+    {"sdk": {"op": "stream", "operation": "support.reply", "messages": [{"role": "user", "content": "Say hi"}]},
+     "expect": {"ok": true, "events": "<any>", "text": "Hello from the fake vendor.",
+                "result": {"via": "gateway", "vendor": "fake-a", "model": "small-1", "variant": "default", "call_id": "<any>"}}},
+    {"expect_gateway": {"route": "POST /v1/chat/completions", "count": 1, "last_header": {"Accept": "text/event-stream"}}},
+    {"expect_ledger": {"count": 1, "rows": [{"stream": true, "status": "ok", "usage": {"input_tokens": 12, "output_tokens": 5}}]}}
+  ]
+}

@@ -1,0 +1,13 @@
+{
+  "name": "config_survives_restart",
+  "description": "With a config file, a client started while the gateway is down still falls back with the last config.",
+  "config_path": "{{temp_dir}}/bobr-config.json",
+  "steps": [
+    {"sdk": {"op": "resolve", "operation": "support.reply"}, "expect": {"ok": true}},
+    {"gateway": "stop"},
+    {"sdk_restart": true},
+    {"sdk": {"op": "call", "operation": "support.reply", "messages": [{"role": "user", "content": "Say hi"}]},
+     "expect": {"ok": true, "via": "direct", "vendor": "fake-a", "text": "Hello from the fake vendor."}},
+    {"expect_vendor": {"count": 1}}
+  ]
+}
