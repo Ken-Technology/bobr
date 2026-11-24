@@ -32,7 +32,7 @@ func principal(r *http.Request) core.Principal {
 }
 
 // wrap is the per-route chain: recover a panic (500 internal, logged), check the key unless rt.Role is RoleNone,
-// then the route's role (checkRole), call rt.Handler, then log one line.
+// then the route's role (checkRole) and a bound key's tenant query (boundQuery), call rt.Handler, then log one line.
 func (a *API) wrap(rt Route) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		start := time.Now()
@@ -61,6 +61,9 @@ func (a *API) wrap(rt Route) http.Handler {
 				return
 			}
 			if !a.checkRole(rec, rt, p) {
+				return
+			}
+			if !boundQuery(rec, r, rt, p) { // tenancy: a bound key's tenant query, on the routes that take one
 				return
 			}
 			ctx = context.WithValue(ctx, principalKey{}, p)
@@ -115,7 +118,7 @@ func (a *API) authenticate(w http.ResponseWriter, r *http.Request, f ErrorFormat
 		writeError(w, f, http.StatusUnauthorized, "unauthorized", "invalid API key")
 		return core.Principal{}, false
 	}
-	return core.Principal{Project: k.Project, Name: k.Name, Kind: "key", Role: k.Role}, true
+	return core.Principal{Project: k.Project, Name: k.Name, Kind: "key", Role: k.Role, Tenant: k.Tenant, Grants: k.Grants}, true
 }
 
 // bearer returns the token of "Authorization: Bearer <token>", or "".

@@ -127,7 +127,7 @@ func auditedChange(ctx context.Context, tx pgx.Tx, project string, kind core.Kin
 }
 
 // insertKey writes a key's row. A key with no tenant and no grants names only the columns of 0001, as it always
-// did, so a project is still created on a schema an older release left (the columns default to '').
+// did, so a project is still created on a schema an older release left (both columns default to empty).
 func insertKey(ctx context.Context, tx pgx.Tx, key core.APIKey, sha256Hex string) error {
 	sql := `INSERT INTO api_keys (id, project, name, role, sha256, prefix) VALUES ($1, $2, $3, $4, $5, $6)`
 	args := []any{key.ID, key.Project, key.Name, string(key.Role), sha256Hex, key.Prefix}
