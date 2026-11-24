@@ -44,7 +44,7 @@ var unitColumns = map[core.UnitColumn]string{
 
 // unitKeys maps an experiment's unit to the ledger column that keys it; call keys on nothing.
 var unitKeys = map[core.UnitKind]string{
-	"":             "unit_key",
+	"":              "unit_key",
 	core.UnitUnit:   "unit_key",
 	core.UnitTenant: "tenant",
 	core.UnitEntity: "entity",
@@ -56,7 +56,7 @@ var unitKeys = map[core.UnitKind]string{
 // the phase's start and end.
 //
 //   - r: the phase's rows that count: trusted gateway rows of the experiment, with no run tag and no named
-//     variant. experiment <> '' lets the planner use the partial index calls_experiment.
+//     variant. Its test that experiment is not empty lets the planner use the partial index calls_experiment.
 //   - c: one line per call, over its attempts.
 //   - u: one line per (arm, unit). A call with no unit key is a unit of its own.
 //   - f: each unit's arm of first call; x: the units seen in more than one arm.
