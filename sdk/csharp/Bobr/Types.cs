@@ -1,0 +1,186 @@
+// Copyright 2026 The bobr Authors
+// SPDX-License-Identifier: Apache-2.0
+
+using System.Text.Json;
+using System.Text.Json.Serialization;
+
+namespace Bobr;
+
+/// <summary>How a <see cref="BobrClient"/> reaches bobr and, when the gateway is down, the vendors (R1).</summary>
+public sealed class BobrOptions
+{
+    /// <summary>The gateway's root URL. Default: the BOBR_URL environment variable, else http://localhost:8080.</summary>
+    public string? Url { get; init; }
+
+    /// <summary>bobr's key, sent as Authorization: Bearer. Default: the BOBR_KEY environment variable.</summary>
+    public string? Key { get; init; }
+
+    /// <summary>Vendor name to the app's own key for it, used only for the direct call when the gateway is down.</summary>
+    public IReadOnlyDictionary<string, string> VendorKeys { get; init; } = new Dictionary<string, string>();
+
+    /// <summary>How long to wait for the response headers of any request.</summary>
+    public TimeSpan Timeout { get; init; } = TimeSpan.FromSeconds(60);
+
+    /// <summary>How long a resolved config counts as fresh.</summary>
+    public TimeSpan ResolveTtl { get; init; } = TimeSpan.FromMinutes(5);
+
+    /// <summary>A file that keeps the config cache across restarts (R12). Default none: memory only.</summary>
+    public string? ConfigPath { get; init; }
+}
+
+/// <summary>One text message. Role is "system", "user" or "assistant".</summary>
+public sealed record Message(string Role, string Content);
+
+/// <summary>A chat call to a named operation.</summary>
+public sealed record CallRequest
+{
+    public required string Operation { get; init; }
+    public required IReadOnlyList<Message> Messages { get; init; }
+    public string? Model { get; init; }
+    public int? MaxTokens { get; init; }
+    public double? Temperature { get; init; }
+
+    /// <summary>"none", "minimal", "low", "medium", "high" or "max".</summary>
+    public string? Thinking { get; init; }
+
+    public string? Tenant { get; init; }
+    public string? Entity { get; init; }
+    public string? Unit { get; init; }
+    public string? Session { get; init; }
+}
+
+/// <summary>Token counts in six disjoint classes: a token is in exactly one of them (R10).</summary>
+public sealed record Usage(long InputTokens, long CacheReadTokens, long CacheWriteTokens, long CacheWriteLongTokens, long ReasoningTokens, long OutputTokens)
+{
+    internal static readonly Usage Zero = new(0, 0, 0, 0, 0, 0);
+}
+
+/// <summary>The result of a call. Every member is always set: "" and 0 for what is unknown.</summary>
+public sealed record CallResult
+{
+    public required string Text { get; init; }
+    public required string FinishReason { get; init; }
+    public required Usage Usage { get; init; }
+    public required string CallId { get; init; }
+    public required string Vendor { get; init; }
+    public required string Model { get; init; }
+    public required string Variant { get; init; }
+
+    /// <summary>What the call cost in USD; null when bobr sent no cost (a stream).</summary>
+    public double? CostUsd { get; init; }
+
+    /// <summary>True when the gateway tried another vendor after an earlier attempt failed.</summary>
+    public bool FellBack { get; init; }
+
+    /// <summary>"gateway", or "direct" when the client called the vendor itself because the gateway was down.</summary>
+    public required string Via { get; init; }
+}
+
+/// <summary>A stream yields text events as they arrive, then exactly one event with Result and no Text.</summary>
+public sealed record StreamEvent(string? Text, CallResult? Result);
+
+/// <summary>What to resolve: an operation, and the scope a call would carry.</summary>
+public sealed record ResolveQuery
+{
+    public required string Operation { get; init; }
+    public string? Model { get; init; }
+    public string? Tenant { get; init; }
+    public string? Entity { get; init; }
+    public string? Unit { get; init; }
+}
+
+/// <summary>The resolved config: the fields the fallback reads, and Raw, bobr's JSON as it was sent.</summary>
+public sealed class Resolved
+{
+    public string Operation { get; init; } = "";
+    public string Group { get; init; } = "";
+    public string Variant { get; init; } = "";
+    public ResolvedSettings Settings { get; init; } = new();
+    public string ModelName { get; init; } = "";
+    public long ModelVersion { get; init; }
+    public ResolvedModel Model { get; init; } = new();
+    public string ConfigHash { get; init; } = "";
+    public IReadOnlyDictionary<string, VendorEndpoint> Vendors { get; init; } = new Dictionary<string, VendorEndpoint>();
+    [JsonIgnore] public JsonElement Raw { get; init; }
+
+    // Parse reads bobr's Resolved JSON: the typed fields, and the JSON itself as Raw.
+    internal static Resolved Parse(JsonElement root)
+    {
+        var r = root.Deserialize<Resolved>(Wire.Options) ?? throw new JsonException("the resolved config is null");
+        return new Resolved
+        {
+            Operation = r.Operation ?? "",
+            Group = r.Group ?? "",
+            Variant = r.Variant ?? "",
+            Settings = r.Settings ?? new(),
+            ModelName = r.ModelName ?? "",
+            ModelVersion = r.ModelVersion,
+            Model = r.Model ?? new(),
+            ConfigHash = r.ConfigHash ?? "",
+            Vendors = r.Vendors ?? new Dictionary<string, VendorEndpoint>(),
+            Raw = root.Clone(),
+        };
+    }
+}
+
+public sealed class ResolvedSettings
+{
+    public string? Model { get; init; }
+    public string? Thinking { get; init; }
+    public int? MaxTokens { get; init; }
+    public double? Temperature { get; init; }
+}
+
+public sealed class ResolvedModel
+{
+    public Price? Price { get; init; }
+    public IReadOnlyList<RouteTier> Route { get; init; } = [];
+}
+
+public sealed class RouteTier
+{
+    public IReadOnlyList<RouteVendor> Vendors { get; init; } = [];
+}
+
+public sealed class RouteVendor
+{
+    public string Vendor { get; init; } = "";
+    public string VendorModel { get; init; } = "";
+
+    /// <summary>When set, it replaces the model's whole price for this vendor.</summary>
+    public Price? Price { get; init; }
+}
+
+/// <summary>A price in USD per million tokens, or per unit for work not billed by token.</summary>
+public sealed class Price
+{
+    public double Input { get; init; }
+    public double CacheRead { get; init; }
+    public double CacheWrite { get; init; }
+    public double CacheWriteLong { get; init; }
+    public double Reasoning { get; init; }
+    public double Output { get; init; }
+    public double PerUnit { get; init; }
+}
+
+/// <summary>Where a vendor's API is and how to call it. It never holds a key.</summary>
+public sealed class VendorEndpoint
+{
+    public string Adapter { get; init; } = "";
+    public string BaseUrl { get; init; } = "";
+    public string? KeyHeader { get; init; }
+    public string? MaxTokensField { get; init; }
+}
+
+/// <summary>What the ledger did with reported rows: a row already stored is skipped.</summary>
+public sealed record ReportResult(int Inserted, int Skipped);
+
+// Wire holds the one JSON setup that reads bobr's snake_case JSON.
+static class Wire
+{
+    internal static readonly JsonSerializerOptions Options = new()
+    {
+        PropertyNamingPolicy = JsonNamingPolicy.SnakeCaseLower,
+        DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
+    };
+}

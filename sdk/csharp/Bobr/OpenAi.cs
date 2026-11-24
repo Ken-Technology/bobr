@@ -1,0 +1,192 @@
+// Copyright 2026 The bobr Authors
+// SPDX-License-Identifier: Apache-2.0
+
+using System.Globalization;
+using System.Net.Http.Headers;
+using System.Runtime.CompilerServices;
+using System.Text;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+
+namespace Bobr;
+
+// OpenAi reads and writes OpenAI's chat completions format, which bobr's gateway and an openai vendor both speak.
+static class OpenAi
+{
+    internal const string CallIdHeader = "X-Bobr-Call-Id";
+
+    // ChatBody is the request body: the caller's fields (R2), with the registry's settings winning when given (R8).
+    internal static JsonObject ChatBody(CallRequest request, ResolvedSettings? settings, string? model, string maxTokensKey)
+    {
+        var body = new JsonObject();
+        if (!string.IsNullOrEmpty(model))
+        {
+            body["model"] = model;
+        }
+        body["messages"] = new JsonArray(request.Messages.Select(m => (JsonNode)new JsonObject { ["role"] = m.Role, ["content"] = m.Content }).ToArray());
+        if ((settings is { MaxTokens: > 0 } s ? s.MaxTokens : request.MaxTokens) is { } maxTokens)
+        {
+            body[maxTokensKey] = maxTokens;
+        }
+        if ((settings?.Temperature ?? request.Temperature) is { } temperature)
+        {
+            body["temperature"] = temperature;
+        }
+        var thinking = settings is { Thinking: { Length: > 0 } level } ? level : request.Thinking;
+        if (!string.IsNullOrEmpty(thinking))
+        {
+            body["reasoning_effort"] = thinking == "max" ? "xhigh" : thinking;
+        }
+        return body;
+    }
+
+    internal static ByteArrayContent JsonContent(string json)
+    {
+        var content = new ByteArrayContent(Encoding.UTF8.GetBytes(json));
+        content.Headers.ContentType = new MediaTypeHeaderValue("application/json");
+        return content;
+    }
+
+    // ReadResult reads a chat completion (R2), with the bobr headers when there are some.
+    internal static CallResult ReadResult(JsonElement root, HttpResponseHeaders? headers, string via)
+    {
+        var choice = First(Get(root, "choices"));
+        return FromHeaders(headers, via) with
+        {
+            Text = ContentText(Get(Get(choice, "message"), "content")),
+            FinishReason = Str(Get(choice, "finish_reason")),
+            Usage = ReadUsage(Get(root, "usage")),
+        };
+    }
+
+    // FromHeaders is a result with what bobr's headers say, and every other member empty.
+    internal static CallResult FromHeaders(HttpResponseHeaders? headers, string via) => new()
+    {
+        Text = "",
+        FinishReason = "",
+        Usage = Usage.Zero,
+        CallId = Header(headers, CallIdHeader),
+        Vendor = Header(headers, "X-Bobr-Vendor"),
+        Model = Header(headers, "X-Bobr-Model"),
+        Variant = Header(headers, "X-Bobr-Variant"),
+        CostUsd = double.TryParse(Header(headers, "X-Bobr-Cost"), NumberStyles.Float, CultureInfo.InvariantCulture, out var cost) && double.IsFinite(cost) ? cost : null,
+        FellBack = Header(headers, "X-Bobr-Fell-Back") == "true",
+        Via = via,
+    };
+
+    // ContentText is a message content: a string, or the text parts of an array joined.
+    static string ContentText(JsonElement content) => content.ValueKind switch
+    {
+        JsonValueKind.String => content.GetString()!,
+        JsonValueKind.Array => string.Concat(content.EnumerateArray().Select(part => Str(Get(part, "text")))),
+        _ => "",
+    };
+
+    // ReadUsage is R10: an OpenAI usage object as six disjoint counts, none below 0, a missing field read as 0.
+    internal static Usage ReadUsage(JsonElement usage)
+    {
+        var read = Num(Get(Get(usage, "prompt_tokens_details"), "cached_tokens"));
+        var write = Num(Get(Get(usage, "prompt_tokens_details"), "cache_write_tokens"));
+        var reasoning = Num(Get(Get(usage, "completion_tokens_details"), "reasoning_tokens"));
+        return new Usage(
+            Math.Max(0, Num(Get(usage, "prompt_tokens")) - read - write), Math.Max(0, read), Math.Max(0, write), 0,
+            Math.Max(0, reasoning), Math.Max(0, Num(Get(usage, "completion_tokens")) - reasoning));
+    }
+
+    // ErrorFrom is R4: the error an answer that is not a success stands for.
+    internal static async Task<BobrException> ErrorFrom(HttpResponseMessage response, CancellationToken cancellationToken)
+    {
+        var status = (int)response.StatusCode;
+        var (code, message) = ($"http_{status}", $"{status} {response.ReasonPhrase}".TrimEnd());
+        try
+        {
+            var error = Get(JsonSerializer.Deserialize<JsonElement>(await response.Content.ReadAsStringAsync(cancellationToken)), "error");
+            if (Str(Get(error, "code")) is { Length: > 0 } c)
+            {
+                code = c;
+            }
+            if (Str(Get(error, "message")) is { Length: > 0 } m)
+            {
+                message = m;
+            }
+        }
+        catch (Exception e) when (e is JsonException or IOException or HttpRequestException)
+        {
+            // No JSON body: the status gives the code and the message.
+        }
+        var retryAfter = response.Headers.RetryAfter?.Delta is { } delta && delta > TimeSpan.Zero ? delta : TimeSpan.Zero;
+        return new BobrException(code, message, status, retryAfter, Header(response.Headers, CallIdHeader),
+            Header(response.Headers, "x-should-retry") == "true");
+    }
+
+    // ErrorMessage is error.message of a JSON error body, or "".
+    internal static string ErrorMessage(string body)
+    {
+        try
+        {
+            return Str(Get(Get(JsonSerializer.Deserialize<JsonElement>(body), "error"), "message"));
+        }
+        catch (JsonException)
+        {
+            return "";
+        }
+    }
+
+    // ReadSse is R3's reader: each data: line that holds JSON is one chunk, until data: [DONE].
+    // Any other line is skipped. A body that ends before [DONE] is a stream_error.
+    internal static async IAsyncEnumerable<JsonElement> ReadSse(Stream body, string callId, [EnumeratorCancellation] CancellationToken cancellationToken)
+    {
+        using var reader = new StreamReader(body, Encoding.UTF8);
+        while (true)
+        {
+            string? line;
+            try
+            {
+                line = await reader.ReadLineAsync(cancellationToken);
+            }
+            catch (Exception e) when (e is IOException or HttpRequestException)
+            {
+                throw new BobrException("stream_error", "the stream broke before data: [DONE]: " + e.Message, 200, callId: callId);
+            }
+            if (line is null)
+            {
+                break;
+            }
+            if (!line.StartsWith("data:", StringComparison.Ordinal))
+            {
+                continue; // blank, a comment, event:, id:, retry:
+            }
+            var data = line.StartsWith("data: ", StringComparison.Ordinal) ? line[6..] : line[5..];
+            if (data == "[DONE]")
+            {
+                yield break;
+            }
+            JsonElement chunk;
+            try
+            {
+                chunk = JsonSerializer.Deserialize<JsonElement>(data);
+            }
+            catch (JsonException)
+            {
+                continue;
+            }
+            yield return chunk;
+        }
+        throw new BobrException("stream_error", "the stream ended before data: [DONE]", 200, callId: callId);
+    }
+
+    internal static string Header(HttpResponseHeaders? headers, string name) =>
+        headers is not null && headers.TryGetValues(name, out var values) ? values.FirstOrDefault() ?? "" : "";
+
+    // Get is a member of an object, or an undefined element when there is none.
+    internal static JsonElement Get(JsonElement element, string name) =>
+        element.ValueKind == JsonValueKind.Object && element.TryGetProperty(name, out var value) ? value : default;
+
+    internal static JsonElement First(JsonElement element) =>
+        element.ValueKind == JsonValueKind.Array && element.GetArrayLength() > 0 ? element[0] : default;
+
+    internal static string Str(JsonElement element) => element.ValueKind == JsonValueKind.String ? element.GetString()! : "";
+
+    internal static long Num(JsonElement element) =>
+        element.ValueKind != JsonValueKind.Number ? 0 : element.TryGetInt64(out var n) ? n : (long)element.GetDouble();
+}
