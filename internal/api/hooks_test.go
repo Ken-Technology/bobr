@@ -341,7 +341,7 @@ func TestBoundPromptWithoutAStoreRefuses(t *testing.T) {
 	resp, body := srv.Do(t, "PUT", "/admin/v1/objects/operation/support.prompted",
 		`{"spec":{"group":"support","type":"chat","settings":{"model":"small-1","prompt":{"name":"p1"}}}}`, core.HeaderReason, "test")
 	wantError(t, resp, body, http.StatusBadRequest, "invalid",
-		"this change names objects that do not exist: operation support.prompted binds prompt p1, and this server has no prompt store")
+		"this change names objects that do not exist: operation support.prompted binds prompt p1, which does not exist")
 	put(t, srv, "operation", "support.prompted", `{"group":"support","type":"chat","settings":{"model":"small-1"}}`)
 	if _, err := srv.Store.Pool().Exec(ctx, `UPDATE registry_objects SET spec = jsonb_set(spec, '{settings,prompt}', '{"name":"p1"}')
 		WHERE project = 'demo' AND kind = 'operation' AND name = 'support.prompted'`); err != nil {
