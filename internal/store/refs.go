@@ -61,6 +61,7 @@ var refRules = []refRule{
 	// observability: an alert names channels that exist
 
 	// catalog: a family names models that exist
+	familyCurrentRule,
 }
 
 // modelNameKinds are the kinds whose objects stand for a model where a settings block names one, one per line: the
