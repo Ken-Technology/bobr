@@ -71,11 +71,11 @@ func TestToolsDecodeEncodeRequest(t *testing.T) {
 func TestToolsChoiceModes(t *testing.T) {
 	user := `"messages":[{"role":"user","content":"hi"}]`
 	for body, want := range map[string]*core.ToolChoice{
-		`{` + user + `,"tool_choice":"auto"}`:                              {Mode: "auto"},
-		`{` + user + `,"tool_choice":"none"}`:                              {Mode: "none"},
-		`{` + user + `,"tool_choice":"required"}`:                          {Mode: "required"},
-		`{` + user + `,"parallel_tool_calls":false}`:                       {Mode: "auto", DisableParallel: true},
-		`{` + user + `,"tool_choice":"none","parallel_tool_calls":false}`:  {Mode: "none", DisableParallel: true},
+		`{` + user + `,"tool_choice":"auto"}`:                                {Mode: "auto"},
+		`{` + user + `,"tool_choice":"none"}`:                                {Mode: "none"},
+		`{` + user + `,"tool_choice":"required"}`:                            {Mode: "required"},
+		`{` + user + `,"parallel_tool_calls":false}`:                         {Mode: "auto", DisableParallel: true},
+		`{` + user + `,"tool_choice":"none","parallel_tool_calls":false}`:    {Mode: "none", DisableParallel: true},
 		`{` + user + `,"tool_choice":"required","parallel_tool_calls":true}`: {Mode: "required"},
 	} {
 		req, _, err := openai.DecodeRequest([]byte(body))
@@ -107,12 +107,12 @@ func TestToolsRefused(t *testing.T) {
 	user := `{"role":"user","content":"hi"}`
 	for body, want := range map[string]string{
 		`{"messages":[{"role":"assistant","content":null,"tool_calls":[{"id":"call_9","type":"function","function":{"name":"f","arguments":"{not json"}}]}]}`: "tool call call_9 has arguments that are not JSON",
-		`{"messages":[` + user + `],"tools":[{"type":"custom","custom":{"name":"f"}}]}`:                                                                 "custom tools are not supported yet",
-		`{"messages":[` + user + `],"tools":[{"type":"function","function":{"description":"no name"}}]}`:                                              "each function tool needs a function with a name",
-		`{"messages":[` + user + `],"tool_choice":"sometimes"}`:                                                                                       `tool_choice must be "auto", "none", "required" or a function with a name`,
-		`{"messages":[` + user + `],"functions":[{"name":"f"}]}`:                                                                                      "use tools instead of functions",
-		`{"messages":[` + user + `,{"role":"tool","content":"42"}]}`:                                                                                  "message 1: a tool message needs a tool_call_id",
-		`{"messages":[{"role":"user","content":"hi","tool_calls":[{"id":"c","type":"function","function":{"name":"f","arguments":"{}"}}]}]}`:           "message 0: only an assistant message has tool_calls",
+		`{"messages":[` + user + `],"tools":[{"type":"custom","custom":{"name":"f"}}]}`:                                                                       "custom tools are not supported yet",
+		`{"messages":[` + user + `],"tools":[{"type":"function","function":{"description":"no name"}}]}`:                                                      "each function tool needs a function with a name",
+		`{"messages":[` + user + `],"tool_choice":"sometimes"}`:                                                                                               `tool_choice must be "auto", "none", "required" or a function with a name`,
+		`{"messages":[` + user + `],"functions":[{"name":"f"}]}`:                                                                                              "use tools instead of functions",
+		`{"messages":[` + user + `,{"role":"tool","content":"42"}]}`:                                                                                          "message 1: a tool message needs a tool_call_id",
+		`{"messages":[{"role":"user","content":"hi","tool_calls":[{"id":"c","type":"function","function":{"name":"f","arguments":"{}"}}]}]}`:                  "message 0: only an assistant message has tool_calls",
 	} {
 		if _, _, err := openai.DecodeRequest([]byte(body)); err == nil || err.Error() != want {
 			t.Errorf("%s: error %v, want %q", body, err, want)

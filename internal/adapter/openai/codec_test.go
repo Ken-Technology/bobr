@@ -167,7 +167,7 @@ func TestRefusedRequests(t *testing.T) {
 	for name, want := range map[string]string{
 		"functions": "use tools instead of functions", "function call": "use tools instead of functions",
 		"function role": "use tools instead of functions", "n": "n above 1 is not supported",
-		"logprobs": "logprobs arrive in a later release",
+		"logprobs":     "logprobs arrive in a later release",
 		"top logprobs": "logprobs arrive in a later release", "audio": "audio output arrives in a later release",
 		"audio modality": "audio output arrives in a later release",
 	} {
