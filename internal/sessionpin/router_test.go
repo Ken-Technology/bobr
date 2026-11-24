@@ -426,22 +426,53 @@ func TestMaxPins(t *testing.T) {
 		t.Fatalf("%d pins", len(r.pins))
 	}
 	wantPin(t, r, "s-3", "v1", 0)
-	// A full map drops the expired pins first.
+	// A full map drops the expired pins first: all three of them, not one at random. The count is read
+	// before Pinned, which deletes an expired pin itself.
 	r2, _, clock := pinTest()
-	r2.Max = 2
-	if _, err := run(t, r2, resolvedWith(routeOf([]string{"v1"})), core.RouteHints{SessionID: "s-1"}); err != nil {
-		t.Fatal(err)
+	r2.Max = 4
+	pinSessions(t, r2, "s-1", "s-2", "s-3")
+	clock.add(ShortTTL + time.Second)
+	pinSessions(t, r2, "s-4", "s-5")
+	if len(r2.pins) != 2 {
+		t.Fatalf("%d pins after the expired ones went, want 2", len(r2.pins))
 	}
-	clock.add(ShortTTL - time.Second)
-	if _, err := run(t, r2, resolvedWith(routeOf([]string{"v1"})), core.RouteHints{SessionID: "s-2"}); err != nil {
-		t.Fatal(err)
+	wantPin(t, r2, "s-4", "v1", 0)
+	wantPin(t, r2, "s-5", "v1", 0)
+}
+
+// A map full of live pins looks for expired ones at most once a second: in between, a new pin deletes one
+// pin and walks no further, so a client that makes a new session on every call cannot hold the lock.
+func TestFullMapSweepsOnceASecond(t *testing.T) {
+	r, _, clock := pinTest()
+	r.Max = 4
+	pinSessions(t, r, "s-1", "s-2", "s-3", "s-4")
+	clock.add(ShortTTL - 500*time.Millisecond)
+	pinSessions(t, r, "s-5") // full: sweeps, finds nothing expired, deletes one pin
+	clock.add(600 * time.Millisecond)
+	// Three of s-1 to s-4 are left and have expired, but the last sweep was 600ms ago.
+	pinSessions(t, r, "s-6")
+	if len(r.pins) != 4 {
+		t.Fatalf("%d pins, want 4: a new pin within a second of a sweep deletes one and sweeps no more", len(r.pins))
 	}
-	clock.add(2 * time.Second) // s-1 has expired, s-2 has not
-	if _, err := run(t, r2, resolvedWith(routeOf([]string{"v1"})), core.RouteHints{SessionID: "s-3"}); err != nil {
-		t.Fatal(err)
+	clock.add(400 * time.Millisecond) // a second after the last sweep
+	pinSessions(t, r, "s-7")
+	now := clock.Now()
+	for k, p := range r.pins {
+		if !now.Before(p.expires) {
+			t.Fatalf("pin %s expired at %v is still there at %v", k, p.expires, now)
+		}
 	}
-	wantPin(t, r2, "s-2", "v1", 0)
-	wantPin(t, r2, "s-3", "v1", 0)
+	wantPin(t, r, "s-7", "v1", 0)
+}
+
+// pinSessions pins each session to v1 with one call.
+func pinSessions(t *testing.T, r *Router, sessions ...string) {
+	t.Helper()
+	for _, s := range sessions {
+		if _, err := run(t, r, resolvedWith(routeOf([]string{"v1"})), core.RouteHints{SessionID: s}); err != nil {
+			t.Fatal(err)
+		}
+	}
 }
 
 func TestCallStateWithSession(t *testing.T) {

@@ -22,6 +22,10 @@ const (
 	DefaultMax = 100_000         // pins kept at most
 )
 
+// sweepEvery is how often a full map is searched for expired pins. In between, a new pin on a full map
+// deletes one pin and walks no further.
+const sweepEvery = time.Second
+
 // pin is where the calls of one session, or of one cached prompt prefix, go first. It holds no session
 // id and no request text: the map key is a hash.
 type pin struct {
@@ -36,8 +40,9 @@ type Router struct {
 	Clock core.Clock
 	Max   int // 0 means DefaultMax
 
-	mu   sync.Mutex
-	pins map[string]pin // by CacheKey(project, model, id)
+	mu        sync.Mutex
+	pins      map[string]pin // by CacheKey(project, model, id)
+	nextSweep time.Time      // makeRoom looks for expired pins again from this time on
 }
 
 var _ core.Router = (*Router)(nil)
@@ -172,7 +177,9 @@ func (r *Router) served(key, vendor string, tier int, ttl time.Duration) {
 	r.pins[key] = pin{vendor: vendor, tier: tier, expires: now.Add(ttl)}
 }
 
-// makeRoom deletes pins until a new one fits under Max: the expired ones first, then any one. r.mu is held.
+// makeRoom deletes pins until a new one fits under Max: the expired ones first, then any one. The walk for
+// expired pins runs at most once every sweepEvery, so a map full of live pins costs a new pin one delete,
+// not a walk of every pin under the lock. r.mu is held.
 func (r *Router) makeRoom(now time.Time) {
 	limit := r.Max
 	if limit <= 0 {
@@ -181,10 +188,13 @@ func (r *Router) makeRoom(now time.Time) {
 	if len(r.pins) < limit {
 		return
 	}
-	for k, p := range r.pins {
-		if !now.Before(p.expires) {
-			delete(r.pins, k)
+	if !now.Before(r.nextSweep) {
+		for k, p := range r.pins {
+			if !now.Before(p.expires) {
+				delete(r.pins, k)
+			}
 		}
+		r.nextSweep = now.Add(sweepEvery)
 	}
 	for k := range r.pins {
 		if len(r.pins) < limit {
