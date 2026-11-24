@@ -1,0 +1,48 @@
+[build-system]
+requires = ["hatchling>=1.27"]
+build-backend = "hatchling.build"
+
+[project]
+name = "bobr"
+dynamic = ["version"]
+description = "The Python SDK for bobr, a self-hosted control plane for AI calls"
+license = "Apache-2.0"
+license-files = ["LICENSE"]
+requires-python = ">=3.10"
+dependencies = ["httpx>=0.27,<1"]
+classifiers = [
+    "Programming Language :: Python :: 3",
+    "Typing :: Typed",
+]
+
+[project.urls]
+Homepage = "https://github.com/Ken-Technology/bobr"
+Documentation = "https://github.com/Ken-Technology/bobr/tree/main/docs"
+Source = "https://github.com/Ken-Technology/bobr/tree/main/sdk/python"
+
+[dependency-groups]
+dev = ["openai==3.58.0", "pytest==9.2.0", "ruff==0.17.6", "pyright[nodejs]==1.1.414"]
+
+[tool.hatch.version]
+path = "bobr/__init__.py"
+
+[tool.hatch.build.targets.wheel]
+packages = ["bobr"]
+
+[tool.hatch.build.targets.sdist]
+include = ["bobr", "LICENSE", "pyproject.toml"]
+
+[tool.ruff]
+line-length = 120
+target-version = "py310"
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "UP", "B", "SIM"]
+
+[tool.pyright]
+include = ["bobr", "tests"]
+pythonVersion = "3.10"
+typeCheckingMode = "strict"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

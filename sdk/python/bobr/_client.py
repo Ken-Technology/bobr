@@ -1,0 +1,234 @@
+# Copyright 2026 The bobr Authors
+# SPDX-License-Identifier: Apache-2.0
+
+"""The sync client: it runs the core generators with httpx.Client."""
+
+from __future__ import annotations
+
+from collections.abc import Generator, Iterator, Mapping, Sequence
+from typing import Any, TypeVar
+
+import httpx
+
+from bobr._core.call import CallRequest
+from bobr._core.effects import Answer, Effect
+from bobr._core.state import State
+from bobr._types import CallRow, Message, ReportResult, Resolved, Result
+
+T = TypeVar("T")
+
+
+class Client:
+    """A bobr client (R1 to R14)."""
+
+    url: str  # no trailing slash
+    key: str
+    _state: State
+    _http: httpx.Client
+
+    def __init__(
+        self,
+        url: str | None = None,
+        key: str | None = None,
+        vendor_keys: Mapping[str, str] | None = None,
+        vendor_hosts: Mapping[str, str] | None = None,
+        timeout: float = 60.0,
+        resolve_ttl: float = 300.0,
+        config_path: str | None = None,
+        *,
+        transport: httpx.BaseTransport | None = None,
+    ) -> None:
+        raise NotImplementedError
+
+    def call(
+        self,
+        operation: str,
+        messages: Sequence[Message],
+        *,
+        model: str | None = None,
+        max_tokens: int | None = None,
+        temperature: float | None = None,
+        thinking: str | None = None,
+        tenant: str | None = None,
+        entity: str | None = None,
+        unit: str | None = None,
+        session: str | None = None,
+        variant: str | None = None,
+        run: str | None = None,
+        traceparent: str | None = None,
+    ) -> Result:
+        """Call an operation through the gateway (R2), or directly while it is down (R8)."""
+        raise NotImplementedError
+
+    def stream(
+        self,
+        operation: str,
+        messages: Sequence[Message],
+        *,
+        model: str | None = None,
+        max_tokens: int | None = None,
+        temperature: float | None = None,
+        thinking: str | None = None,
+        tenant: str | None = None,
+        entity: str | None = None,
+        unit: str | None = None,
+        session: str | None = None,
+        variant: str | None = None,
+        run: str | None = None,
+        traceparent: str | None = None,
+    ) -> Stream:
+        """Stream a call (R3): iterate the Stream for its text."""
+        raise NotImplementedError
+
+    def resolve(
+        self,
+        operation: str,
+        *,
+        model: str | None = None,
+        tenant: str | None = None,
+        entity: str | None = None,
+        variant: str | None = None,
+    ) -> Resolved:
+        """The config a call of operation runs with while the gateway is down (R7)."""
+        raise NotImplementedError
+
+    def report(self, rows: list[CallRow]) -> ReportResult:
+        """Post ledger rows of calls made elsewhere (R11)."""
+        raise NotImplementedError
+
+    def flush(self) -> int:
+        """Wait for background work, post the queued rows, and return how many are still queued (R11)."""
+        raise NotImplementedError
+
+    def operation(
+        self,
+        operation: str,
+        *,
+        model: str | None = None,
+        max_tokens: int | None = None,
+        temperature: float | None = None,
+        thinking: str | None = None,
+        tenant: str | None = None,
+        entity: str | None = None,
+        unit: str | None = None,
+        session: str | None = None,
+        variant: str | None = None,
+        run: str | None = None,
+        traceparent: str | None = None,
+    ) -> Operation:
+        """An operation with these options bound."""
+        raise NotImplementedError
+
+    def http_client(self) -> httpx.Client:
+        """An httpx.Client whose chat completions go through bobr, for the OpenAI client."""
+        raise NotImplementedError
+
+    def close(self) -> None:
+        """Close the HTTP connections."""
+        raise NotImplementedError
+
+    def __enter__(self) -> Client:
+        raise NotImplementedError
+
+    def __exit__(self, *exc: object) -> None:
+        raise NotImplementedError
+
+    def __repr__(self) -> str:
+        raise NotImplementedError
+
+    def _run(self, gen: Generator[Effect, Any, T]) -> T:
+        """Run a core generator to its end, performing each effect it yields."""
+        raise NotImplementedError
+
+    def _perform(self, effect: Effect) -> Answer:
+        """Perform one effect and return its answer."""
+        raise NotImplementedError
+
+
+class Stream:
+    """A streamed call. Iterate it for the text events; result holds the Result after the end."""
+
+    def __init__(self, client: Client, req: CallRequest) -> None:
+        raise NotImplementedError
+
+    def __enter__(self) -> Stream:
+        raise NotImplementedError
+
+    def __exit__(self, *exc: object) -> None:
+        raise NotImplementedError
+
+    def __iter__(self) -> Iterator[str]:
+        raise NotImplementedError
+
+    @property
+    def result(self) -> Result:
+        """The call's Result, once the text has ended."""
+        raise NotImplementedError
+
+    def close(self) -> None:
+        """Stop reading and close the response."""
+        raise NotImplementedError
+
+
+class Operation:
+    """An operation with bound options: op.call(messages, ...), op.stream(messages, ...).
+
+    A given option wins over a bound one.
+    """
+
+    def __init__(
+        self,
+        client: Client,
+        operation: str,
+        *,
+        model: str | None = None,
+        max_tokens: int | None = None,
+        temperature: float | None = None,
+        thinking: str | None = None,
+        tenant: str | None = None,
+        entity: str | None = None,
+        unit: str | None = None,
+        session: str | None = None,
+        variant: str | None = None,
+        run: str | None = None,
+        traceparent: str | None = None,
+    ) -> None:
+        raise NotImplementedError
+
+    def call(
+        self,
+        messages: Sequence[Message],
+        *,
+        model: str | None = None,
+        max_tokens: int | None = None,
+        temperature: float | None = None,
+        thinking: str | None = None,
+        tenant: str | None = None,
+        entity: str | None = None,
+        unit: str | None = None,
+        session: str | None = None,
+        variant: str | None = None,
+        run: str | None = None,
+        traceparent: str | None = None,
+    ) -> Result:
+        """Call the operation with the bound options."""
+        raise NotImplementedError
+
+    def stream(
+        self,
+        messages: Sequence[Message],
+        *,
+        model: str | None = None,
+        max_tokens: int | None = None,
+        temperature: float | None = None,
+        thinking: str | None = None,
+        tenant: str | None = None,
+        entity: str | None = None,
+        unit: str | None = None,
+        session: str | None = None,
+        variant: str | None = None,
+        run: str | None = None,
+        traceparent: str | None = None,
+    ) -> Stream:
+        """Stream the operation with the bound options."""
+        raise NotImplementedError

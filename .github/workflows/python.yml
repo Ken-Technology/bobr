@@ -1,0 +1,40 @@
+# Copyright 2026 The bobr Authors
+# SPDX-License-Identifier: Apache-2.0
+
+name: python
+
+# The Python SDK in sdk/python: ruff, pyright strict and its tests, then the
+# shared SDK cases that sdk/python/cases.txt lists, with Client and AsyncClient.
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: python-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  python:
+    name: python
+    runs-on: ${{ github.event.pull_request.head.repo.fork && 'ubuntu-latest' || fromJSON(vars.BOBR_CI_RUNNER || '"ubuntu-latest"') }}
+    timeout-minutes: 20
+    env:
+      BOBR_TEST_PG_PORT: ${{ vars.BOBR_TEST_PG_PORT || '0' }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Lint, type-check and test the SDK
+        run: make py-test
+      - name: Start the test database
+        # Jobs on one self-hosted runner can race to create bobr-test-pg; the second try finds it.
+        run: make test-db || make test-db
+      - name: Shared SDK cases
+        run: scripts/py-cases.sh
+      - name: Shared SDK cases, async
+        run: scripts/py-cases.sh --async
