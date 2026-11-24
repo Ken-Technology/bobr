@@ -240,11 +240,11 @@ func (a *API) catalogListings(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	var matched *bool
 	if v := q.Get("matched"); v != "" {
-		b, err := strconv.ParseBool(v)
-		if err != nil {
+		if v != "true" && v != "false" {
 			writeError(w, FormatAdmin, http.StatusBadRequest, "invalid", "matched must be true or false")
 			return
 		}
+		b := v == "true"
 		matched = &b
 	}
 	listings, err := a.p.Store.ListListings(r.Context(), principal(r).Project, q.Get("vendor"))

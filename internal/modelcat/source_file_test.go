@@ -108,7 +108,12 @@ func TestFileSourceParsesDemo(t *testing.T) {
 
 	v1 := string(demoFile(t, "demo-v1.yaml"))
 	for _, c := range []struct{ name, data, want string }{
-		{"unknown field", strings.Replace(v1, "status: ga\n", "status: ga\n    colour: blue\n", 1), "colour"},
+		{"unknown field", strings.Replace(v1, "status: ga\n", "status: ga\n    colour: blue\n", 1), "models[0].colour: unknown field"},
+		{"unknown offer field", strings.Replace(v1, "id: swift-1\n", "id: swift-1\n        region: north\n", 1),
+			"models[0].offers[0].region: unknown field"},
+		{"wrong type", strings.Replace(v1, "max_output: 8192", "max_output: lots", 1), "models[0].offers[0].max_output: cannot unmarshal !!str `lots` into int"},
+		{"a number for a mapping", strings.Replace(v1, "price: {input: 1, output: 4}", "price: 5", 1),
+			"models[0].offers[0].price: cannot unmarshal !!int `5` into a mapping"},
 		{"negative price", strings.Replace(v1, "price: {input: 2, output: 8}", "price: {input: -2, output: 8}", 1),
 			"models[1].offers[0].price.input: must be >= 0"},
 		{"bad thinking level", strings.Replace(v1, "[low, medium, high]", "[low, loud]", 1),
@@ -118,8 +123,12 @@ func TestFileSourceParsesDemo(t *testing.T) {
 		{"version", strings.Replace(v1, "version: 1", "version: 2", 1), "version: must be 1"},
 		{"twice", strings.Replace(v1, "id: acme/swift-2", "id: acme/swift-1", 1), "models[1].id: acme/swift-1 is listed twice"},
 	} {
-		if _, err := parseCatalogFile([]byte(c.data), now); !errors.Is(err, core.ErrInvalid) || !strings.Contains(err.Error(), c.want) {
+		_, err := parseCatalogFile([]byte(c.data), now)
+		if !errors.Is(err, core.ErrInvalid) || !strings.Contains(err.Error(), c.want) {
 			t.Errorf("%s: %v, want it refused naming %q", c.name, err, c.want)
+		}
+		if err != nil && (strings.Contains(err.Error(), "modelcat.") || strings.Contains(err.Error(), "line ")) {
+			t.Errorf("%s: %v names a Go type or a line, not the field's path", c.name, err)
 		}
 	}
 }

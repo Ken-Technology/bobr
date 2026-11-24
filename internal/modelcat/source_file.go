@@ -17,6 +17,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -254,7 +255,7 @@ func parseCatalogFile(data []byte, today time.Time) (core.SourceBatch, error) {
 		if errors.Is(err, io.EOF) {
 			return core.SourceBatch{}, core.Errorf(core.ErrInvalid, "the file is empty")
 		}
-		return core.SourceBatch{}, core.Errorf(core.ErrInvalid, "%v", err)
+		return core.SourceBatch{}, decodeError(data, err)
 	}
 	var p fileProblems
 	if file.Version != 1 {
@@ -368,4 +369,80 @@ func parseCatalogFile(data []byte, today time.Time) (core.SourceBatch, error) {
 		return core.SourceBatch{}, core.Errorf(core.ErrInvalid, "%s", strings.Join(p, "; "))
 	}
 	return b, nil
+}
+
+// yaml's per-field decode errors: "line 12: field colour not found in type modelcat.fileModel", or
+// "line 5: cannot unmarshal !!str `x` into int".
+var (
+	yamlLine    = regexp.MustCompile(`(?s)^line (\d+): (.*)$`)
+	yamlUnknown = regexp.MustCompile(`^field (\S+) not found in type \S+$`)
+	yamlGoType  = regexp.MustCompile(` into (\[\]\S+|modelcat\.\w+)$`)
+)
+
+// decodeError names each field yaml could not decode by its path in the file, such as
+// "models[0].colour: unknown field", in place of a line number and a Go type.
+func decodeError(data []byte, err error) error {
+	var te *yaml.TypeError
+	if !errors.As(err, &te) {
+		return core.Errorf(core.ErrInvalid, "%v", err)
+	}
+	var root yaml.Node
+	_ = yaml.Unmarshal(data, &root) // it decoded once already, so it parses
+	keys := map[int][]fileKey{}
+	fileKeys(&root, "", keys)
+	var p fileProblems
+	for _, e := range te.Errors {
+		m := yamlLine.FindStringSubmatch(e)
+		if m == nil {
+			p.add("file", "%s", e)
+			continue
+		}
+		line, _ := strconv.Atoi(m[1])
+		field, what := "", m[2]
+		if u := yamlUnknown.FindStringSubmatch(what); u != nil {
+			field, what = u[1], "unknown field"
+		}
+		what = yamlGoType.ReplaceAllStringFunc(what, func(t string) string {
+			if strings.HasPrefix(t, " into []") {
+				return " into a list"
+			}
+			return " into a mapping"
+		})
+		path := "line " + m[1]
+		for _, k := range keys[line] {
+			if field == "" || k.name == field {
+				path = k.path
+				break
+			}
+		}
+		p.add(path, "%s", what)
+	}
+	return core.Errorf(core.ErrInvalid, "%s", strings.Join(p, "; "))
+}
+
+// fileKey is one mapping key of a catalog file and its path.
+type fileKey struct{ name, path string }
+
+// fileKeys adds every mapping key under n to keys, by the line it is on.
+func fileKeys(n *yaml.Node, path string, keys map[int][]fileKey) {
+	switch n.Kind {
+	case yaml.DocumentNode:
+		for _, c := range n.Content {
+			fileKeys(c, path, keys)
+		}
+	case yaml.MappingNode:
+		for i := 0; i+1 < len(n.Content); i += 2 {
+			k := n.Content[i]
+			at := k.Value
+			if path != "" {
+				at = path + "." + k.Value
+			}
+			keys[k.Line] = append(keys[k.Line], fileKey{name: k.Value, path: at})
+			fileKeys(n.Content[i+1], at, keys)
+		}
+	case yaml.SequenceNode:
+		for i, c := range n.Content {
+			fileKeys(c, fmt.Sprintf("%s[%d]", path, i), keys)
+		}
+	}
 }

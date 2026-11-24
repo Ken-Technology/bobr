@@ -548,6 +548,7 @@ func (s *PG) ApplyBatch(ctx context.Context, run core.CatalogRun, b core.SourceB
 		stored, ok := storedModels[m.ID]
 		switch {
 		case !ok && b.AttachOnly:
+			diff.Unattached++
 			continue
 		case !ok:
 			m.FirstSeenRun, m.LastSeenRun, m.UpdatedRun = run.ID, run.ID, run.ID
@@ -573,6 +574,7 @@ func (s *PG) ApplyBatch(ctx context.Context, run core.CatalogRun, b core.SourceB
 		stored, ok := storedOffers[offerKey(o)]
 		switch {
 		case !ok && b.AttachOnly:
+			diff.Unattached++
 			continue
 		case !ok:
 			o.FirstSeenRun, o.LastSeenRun, o.FetchedAt = run.ID, run.ID, time.Now().UTC()
@@ -586,14 +588,20 @@ func (s *PG) ApplyBatch(ctx context.Context, run core.CatalogRun, b core.SourceB
 		case b.AttachOnly:
 			o = attachOffer(stored, o)
 		default:
-			var conflict *core.ReviewItem
-			if o.ModelID, o.LinkedBy, conflict, err = resolveLink(stored, o); err != nil {
+			modelID, linkedBy, conflict, err := resolveLink(stored, o)
+			if err != nil {
 				return diff, err
 			}
 			if conflict != nil {
 				diff.Conflicts = append(diff.Conflicts, *conflict)
 			}
-			o.FirstSeenRun = stored.FirstSeenRun
+			if stored.ModelID != "" && linkRank(stored.LinkedBy) > linkRank(o.LinkedBy) {
+				// A source that ranks below the stored link only fills what is empty there, as an attach-only
+				// one does: a public price never replaces a person's or a catalog file's.
+				o = attachOffer(stored, o)
+			} else {
+				o.ModelID, o.LinkedBy, o.FirstSeenRun = modelID, linkedBy, stored.FirstSeenRun
+			}
 		}
 		if diff.Changes, err = diffOffer(diff.Changes, run.ID, stored, o); err != nil {
 			return diff, err

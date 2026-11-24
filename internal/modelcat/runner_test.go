@@ -16,6 +16,7 @@ import (
 	"sync"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"github.com/Ken-Technology/bobr/internal/config"
 	"github.com/Ken-Technology/bobr/internal/core"
@@ -168,6 +169,43 @@ func TestRunnerFileRun(t *testing.T) {
 		if _, err := e.s.Run(context.Background(), c.name, "", RunOptions{}); err == nil || err.Error() != c.want {
 			t.Errorf("Run(%s): %v, want %q", c.name, err, c.want)
 		}
+	}
+}
+
+// A parser quotes a bad value cut by bytes, so a non-breaking space in a number gives an error text that is
+// not valid UTF-8. The run still ends failed and the failure is counted.
+func TestRunnerFailedRunInvalidUTF8(t *testing.T) {
+	e := newDBEnv(t, config.Config{})
+	ctx := context.Background()
+	bad := "version: 1\nmodels:\n  - id: acme/swift-9\n    context_window: 1\u00a0280\u00a0000\n"
+	if err := os.WriteFile(filepath.Join(e.dir, "demo.yaml"), []byte(bad), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := parseCatalogFile([]byte(bad), now); err == nil || utf8.ValidString(err.Error()) {
+		t.Fatalf("the parser's error %q: want one that is not valid UTF-8, so this test covers the cleanup", err)
+	}
+	rr, err := e.s.Run(ctx, "demo", "", RunOptions{})
+	if err != nil || rr.Run.Status != "failed" || !utf8.ValidString(rr.Run.Error) || !strings.Contains(rr.Run.Error, "context_window") {
+		t.Fatalf("run %+v %v, want failed with a valid text naming context_window", rr.Run, err)
+	}
+	st, err := e.st.GetSourceState(ctx, "demo")
+	if err != nil || st.Failures != 1 || st.LastRun != rr.Run.ID || !utf8.ValidString(st.LastError) || st.LastError == "" {
+		t.Fatalf("state %+v %v, want one failure recorded", st, err)
+	}
+	if n := e.count(t, "catalog_runs", "status = 'running'"); n != 0 {
+		t.Errorf("%d runs left running", n)
+	}
+	got, err := e.st.GetRun(ctx, rr.Run.ID)
+	if err != nil || got.Status != "failed" || got.FinishedAt.IsZero() {
+		t.Errorf("stored run %+v %v, want failed and finished", got, err)
+	}
+
+	long := strings.Repeat("a", 3999) + "\u00e9 and more"
+	var rr2 RunResult
+	var st2 core.SourceState
+	e.s.fail(&rr2, &st2, errors.New(long))
+	if !utf8.ValidString(rr2.Run.Error) || rr2.Run.Error != strings.Repeat("a", 3999) || st2.LastError != rr2.Run.Error {
+		t.Errorf("a text cut in a character: %q", rr2.Run.Error[3990:])
 	}
 }
 

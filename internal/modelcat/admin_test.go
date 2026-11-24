@@ -42,7 +42,7 @@ func TestAdminProjectRule(t *testing.T) {
 	if want := []string{"seed", "modelsdev", "litellm", "openrouter", "vercel", "vendors", "demo"}; !reflect.DeepEqual(names, want) {
 		t.Fatalf("Sources = %v, want %v", names, want)
 	}
-	if d := infos[6]; d.Kind != "file" || d.Location != "demo.yaml" || !d.Enabled || d.BuiltIn || d.Version != 1 || d.Skipped != "" || d.EverySeconds != 3600 {
+	if d := infos[6]; d.Kind != "file" || d.Location != "demo.yaml" || !d.Enabled || d.BuiltIn || d.Version != 1 || d.Skipped != "" || d.EverySeconds != 21600 {
 		t.Errorf("demo = %+v", d)
 	}
 	if o := infos[3]; o.Skipped != "disabled" || o.Enabled || !o.BuiltIn || o.Location != "https://openrouter.ai/api/v1/models" {
@@ -71,6 +71,30 @@ func TestAdminProjectRule(t *testing.T) {
 	infos, _ = e.s.Sources(ctx, "demo")
 	if infos[1].Skipped != "offline" || infos[0].Skipped != "not built yet" {
 		t.Errorf("offline: modelsdev %q, seed %q", infos[1].Skipped, infos[0].Skipped)
+	}
+}
+
+// A mirror URL may keep a token in its query: only the catalog admin project sees it whole.
+func TestSourcesHideMirrorSecrets(t *testing.T) {
+	e := newDBEnv(t, config.Config{})
+	ctx := context.Background()
+	createProject(t, e.st, "other")
+	mirror := "https://mirror.example.com/api.json?token=abc"
+	e.put(t, "demo", "modelsdev", `{"kind":"modelsdev","location":"`+mirror+`"}`)
+	for _, c := range []struct{ project, want string }{
+		{"demo", mirror},
+		{"other", "https://mirror.example.com/api.json"},
+	} {
+		infos, err := e.s.Sources(ctx, c.project)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := infos[1].Location; got != c.want {
+			t.Errorf("modelsdev seen from %s: %q, want %q", c.project, got, c.want)
+		}
+		if got := infos[6].Location; got != "demo.yaml" {
+			t.Errorf("demo seen from %s: %q, want demo.yaml", c.project, got)
+		}
 	}
 }
 
@@ -105,6 +129,10 @@ func TestMergeSource(t *testing.T) {
 	if _, err := e.s.MergeSource(ctx, "mirror", SourcePatch{Kind: &modelsdev}); !errors.Is(err, core.ErrInvalid) ||
 		err.Error() != "a catalog source that is not built in has kind file" {
 		t.Errorf("a new name with kind modelsdev: %v", err)
+	}
+	if _, err := e.s.MergeSource(ctx, "demo", SourcePatch{Kind: &modelsdev}); !errors.Is(err, core.ErrInvalid) ||
+		err.Error() != "a catalog source that is not built in has kind file" {
+		t.Errorf("kind modelsdev on the stored file source demo: %v", err)
 	}
 	if _, err := e.s.MergeSource(ctx, "mine", SourcePatch{Kind: &file, Location: &bad}); !errors.Is(err, core.ErrInvalid) {
 		t.Errorf("a file source leaving the folder: %v", err)

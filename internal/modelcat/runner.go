@@ -45,6 +45,8 @@ type sourceKind struct {
 var sourceKinds = map[string]sourceKind{}
 
 // registerSource adds a kind of source. Call it from init(); a second registration of one kind panics.
+// The runner refuses a whole batch over one row validateBatch finds wrong, as a catalog file wants: a public
+// source drops the upstream rows it cannot translate before it answers, so one odd row does not fail every run.
 func registerSource(kind string, k sourceKind) {
 	if _, ok := sourceKinds[kind]; ok {
 		panic("modelcat: registerSource called twice for " + kind)
@@ -198,6 +200,8 @@ func (s *Service) Run(ctx context.Context, name, project string, opts RunOptions
 		s.fail(&rr, &st, err)
 	}
 	rr.Run.FinishedAt, rr.Run.PayloadSHA256 = s.clock.Now(), batch.SHA256
+	// An error text holds what a source quoted, such as a value a parser cut in the middle of a character.
+	rr.Run.Error, st.LastError = dbText(rr.Run.Error), dbText(st.LastError)
 	if ferr := s.store.FinishRun(wctx, rr.Run); ferr != nil {
 		return rr, ferr
 	}
@@ -217,11 +221,16 @@ func (s *Service) Run(ctx context.Context, name, project string, opts RunOptions
 	return rr, nil
 }
 
+// dbText is text a Postgres text column takes: invalid UTF-8 becomes "?" and NUL bytes are dropped.
+func dbText(text string) string {
+	return strings.ReplaceAll(strings.ToValidUTF8(text, "?"), "\x00", "")
+}
+
 // fail ends a run failed with err's text, and counts the failure in the source's state.
 func (s *Service) fail(rr *RunResult, st *core.SourceState, err error) {
-	text := err.Error()
+	text := dbText(err.Error())
 	if len(text) > 4000 {
-		text = text[:4000]
+		text = strings.ToValidUTF8(text[:4000], "") // the cut may split a character
 	}
 	rr.Run.Status, rr.Run.Error = "failed", text
 	st.Failures++
@@ -284,11 +293,7 @@ func (s *Service) applyCatalog(ctx context.Context, rr *RunResult, st *core.Sour
 	if err != nil && !errors.Is(err, errGuarded) && !errors.Is(err, errDryRun) {
 		return err
 	}
-	counts, err := s.catalogCounts(ctx, batch, diff, stored)
-	if err != nil {
-		return err
-	}
-	rr.Run.Counts = counts
+	rr.Run.Counts = catalogCounts(batch, diff)
 	switch {
 	case len(problems) > 0:
 		rr.Run.Status = "guarded"
@@ -312,9 +317,9 @@ func (s *Service) applyCatalog(ctx context.Context, rr *RunResult, st *core.Sour
 
 // catalogCounts counts a server run: the batch's rows, the created and changed subjects, the missing ones and,
 // for an attach-only batch, the rows it names that do not exist.
-func (s *Service) catalogCounts(ctx context.Context, batch core.SourceBatch, diff core.CatalogDiff, stored map[string]core.Offer) (map[string]int, error) {
+func catalogCounts(batch core.SourceBatch, diff core.CatalogDiff) map[string]int {
 	counts := map[string]int{"models": len(batch.Models), "offers": len(batch.Offers), "models_created": 0, "models_changed": 0,
-		"offers_created": 0, "offers_changed": 0, "missing": len(diff.Missing), "unattached": 0}
+		"offers_created": 0, "offers_changed": 0, "missing": len(diff.Missing), "unattached": diff.Unattached}
 	changed := map[string]bool{}
 	for _, c := range diff.Changes {
 		kind, _, _ := strings.Cut(c.Subject, ":")
@@ -326,22 +331,7 @@ func (s *Service) catalogCounts(ctx context.Context, batch core.SourceBatch, dif
 			counts[kind+"s_changed"]++
 		}
 	}
-	if !batch.AttachOnly {
-		return counts, nil
-	}
-	for _, o := range batch.Offers {
-		if _, ok := stored[o.Provider+"/"+o.ProviderModel]; !ok {
-			counts["unattached"]++
-		}
-	}
-	for _, m := range batch.Models {
-		if _, err := s.store.GetCatalogModel(ctx, m.ID); errors.Is(err, core.ErrNotFound) {
-			counts["unattached"]++
-		} else if err != nil {
-			return nil, err
-		}
-	}
-	return counts, nil
+	return counts
 }
 
 // guarded opens one guard review item per problem and sends one catalog.guarded notice to the catalog admin
@@ -513,7 +503,7 @@ func (s *Service) afterRun(ctx context.Context, rr *RunResult, project string, o
 }
 
 // validateBatch checks what a source translated before anything reads it: identities, names, dates, prices and
-// lengths. A batch that fails is a failed run.
+// lengths. A batch that fails is a failed run, so a source filters out the rows it cannot use first.
 func validateBatch(b *core.SourceBatch) error {
 	var problems []string
 	add := func(format string, args ...any) {

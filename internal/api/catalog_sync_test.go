@@ -386,8 +386,10 @@ func TestCatalogModelAndFamily(t *testing.T) {
 	wantError(t, resp, body, http.StatusNotFound, "not_found", "catalog family acme/nope has no members")
 	resp, body = srv.Do(t, "GET", "/admin/v1/catalog/models?limit=0", "")
 	wantError(t, resp, body, http.StatusBadRequest, "invalid", "")
-	resp, body = srv.Do(t, "GET", "/admin/v1/catalog/listings?matched=maybe", "")
-	wantError(t, resp, body, http.StatusBadRequest, "invalid", "")
+	for _, v := range []string{"maybe", "1", "t", "TRUE"} {
+		resp, body = srv.Do(t, "GET", "/admin/v1/catalog/listings?matched="+v, "")
+		wantError(t, resp, body, http.StatusBadRequest, "invalid", "matched must be true or false")
+	}
 	resp, body = srv.Do(t, "GET", "/admin/v1/catalog/models?provider=demo-b&q=SWIFT-2", "")
 	if resp.StatusCode != http.StatusOK || !strings.Contains(string(body), `"id":"acme/swift-2"`) || strings.Contains(string(body), "swift-1") {
 		t.Fatalf("search: %d %s", resp.StatusCode, body)

@@ -218,6 +218,39 @@ func TestApplyBatchLinkRank(t *testing.T) {
 		})
 	}
 
+	// A source that ranks below the stored link fills only empty fields: a catalog file's price stays.
+	for _, model := range []string{"acme/a", "acme/b"} {
+		t.Run("a lower link keeps the stored price, to "+model, func(t *testing.T) {
+			st := catalogTestStore(t)
+			apply(t, st, "one", linkBatch("acme/a", "file"))
+			lower := linkBatch(model, "modelsdev")
+			lower.Offers[0].Price = core.Price{Input: 5, Output: 9}
+			lower.Offers[0].Capabilities = core.Capabilities{Tools: true}
+			lower.Offers[0].RetiresAt = "2027-01-01"
+			_, diff := apply(t, st, "two", lower)
+			offers, err := st.OffersFor(ctx, "demo-a", "")
+			if err != nil || len(offers) != 1 {
+				t.Fatalf("offers %+v %v", offers, err)
+			}
+			if o := offers[0]; o.ModelID != "acme/a" || o.LinkedBy != "file" || o.Price.Input != 1 || o.Price.Output != 0 ||
+				o.Capabilities.Tools || o.RetiresAt != "2027-01-01" {
+				t.Errorf("offer %+v, want the file's link, price and capabilities kept and the empty retires_at set", o)
+			}
+			for _, c := range diff.Changes {
+				if c.Field != "retires_at" {
+					t.Errorf("change %+v, want only retires_at", c)
+				}
+			}
+			wantConflicts := 0
+			if model == "acme/b" {
+				wantConflicts = 1
+			}
+			if len(diff.Conflicts) != wantConflicts {
+				t.Errorf("conflicts %+v, want %d", diff.Conflicts, wantConflicts)
+			}
+		})
+	}
+
 	t.Run("same linked_by moves without a conflict", func(t *testing.T) {
 		st := catalogTestStore(t)
 		apply(t, st, "one", linkBatch("acme/a", "file"))
@@ -245,6 +278,9 @@ func TestApplyBatchAttachOnly(t *testing.T) {
 			{Provider: "demo-c", ProviderModel: "new", ModelID: "acme/new", Price: core.Price{Input: 1}},
 		}}
 	_, diff := apply(t, st, "litellm", attach)
+	if diff.Unattached != 2 {
+		t.Errorf("unattached %d, want 2: acme/new and demo-c/new do not exist", diff.Unattached)
+	}
 	want := []core.CatalogChange{{RunID: diff.Changes[0].RunID, Subject: "offer:demo-a/swift-1", Field: "retires_at",
 		Before: json.RawMessage("null"), After: json.RawMessage(`"2027-01-01"`)}}
 	if !reflect.DeepEqual(diff.Changes, want) {

@@ -6,7 +6,9 @@ package modelcat
 import (
 	"context"
 	"encoding/json"
+	"net/url"
 	"slices"
+	"strings"
 
 	"github.com/Ken-Technology/bobr/internal/core"
 )
@@ -30,8 +32,9 @@ var builtinSources = []builtinSource{
 	{Name: "vendors", Kind: "vendors", Enabled: true, Every: 3600},
 }
 
-// defaultEvery is the seconds between runs of a source that is not built in and sets none.
-const defaultEvery = 3600
+// defaultEvery is the seconds between runs of a source that is not built in and sets none: 6 hours, as for a
+// public catalog.
+const defaultEvery = 21600
 
 func builtin(name string) (builtinSource, bool) {
 	i := slices.IndexFunc(builtinSources, func(b builtinSource) bool { return b.Name == name })
@@ -59,21 +62,22 @@ func (s *Service) AdminProject(ctx context.Context) (string, error) {
 }
 
 // adminObjects reads the catalog admin project's catalog_source objects from the store, by name: never from a
-// snapshot, so a sync right after a write sees it, and never from another project.
-func (s *Service) adminObjects(ctx context.Context) (map[string]core.Object, error) {
+// snapshot, so a sync right after a write sees it, and never from another project. It answers the admin
+// project too.
+func (s *Service) adminObjects(ctx context.Context) (string, map[string]core.Object, error) {
 	admin, err := s.AdminProject(ctx)
 	if err != nil {
-		return nil, err
+		return "", nil, err
 	}
 	objs, err := s.store.ListObjects(ctx, admin, core.KindCatalogSource)
 	if err != nil {
-		return nil, err
+		return "", nil, err
 	}
 	out := make(map[string]core.Object, len(objs))
 	for _, o := range objs {
 		out[o.Name] = o
 	}
-	return out, nil
+	return admin, out, nil
 }
 
 // resolveSource is one source's effective settings from the admin project's objects: a built-in source's
@@ -126,7 +130,7 @@ func (s *Service) resolveSource(name string, objs map[string]core.Object) (spec 
 // sourceSpec is one source's effective settings: a built-in source, or a catalog_source object of the catalog
 // admin project. A name that is neither is ErrNotFound.
 func (s *Service) sourceSpec(ctx context.Context, name string) (spec core.CatalogSourceSpec, builtIn bool, err error) {
-	objs, err := s.adminObjects(ctx)
+	_, objs, err := s.adminObjects(ctx)
 	if err != nil {
 		return core.CatalogSourceSpec{}, false, err
 	}
@@ -181,9 +185,10 @@ type SourceInfo struct {
 }
 
 // Sources lists the built-in sources, then the catalog admin project's other sources by name, each with its
-// state; vendors with project's.
+// state; vendors with project's. A project other than the catalog admin project sees a URL location without
+// its query.
 func (s *Service) Sources(ctx context.Context, project string) ([]SourceInfo, error) {
-	objs, err := s.adminObjects(ctx)
+	admin, objs, err := s.adminObjects(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -208,10 +213,29 @@ func (s *Service) Sources(ctx context.Context, project string) ([]SourceInfo, er
 		if err != nil {
 			return nil, err
 		}
-		out = append(out, SourceInfo{Name: name, Kind: spec.Kind, Location: spec.Location, Enabled: *spec.Enabled,
+		location := spec.Location
+		if project != admin {
+			location = sharedLocation(location)
+		}
+		out = append(out, SourceInfo{Name: name, Kind: spec.Kind, Location: location, Enabled: *spec.Enabled,
 			EverySeconds: spec.EverySeconds, BuiltIn: builtIn, Version: version, State: st, Skipped: s.skipReason(spec)})
 	}
 	return out, nil
+}
+
+// sharedLocation is a source's location as a project other than the catalog admin project sees it: a URL
+// without its query, where a mirror may keep a token. A file's path is shown as it is. A catalog_source spec
+// has no URL with user info or a fragment.
+func sharedLocation(loc string) string {
+	if !strings.Contains(loc, "://") {
+		return loc
+	}
+	u, err := url.Parse(loc)
+	if err != nil {
+		return ""
+	}
+	u.RawQuery, u.ForceQuery = "", false
+	return u.String()
 }
 
 // SourcePatch is the fields of a catalog_source object to set; nil leaves one as it is.
@@ -226,7 +250,7 @@ type SourcePatch struct {
 // source's defaults, else over nothing. A built-in source keeps its kind; a new source has kind file. The
 // result is a valid catalog_source spec.
 func (s *Service) MergeSource(ctx context.Context, name string, p SourcePatch) (json.RawMessage, error) {
-	objs, err := s.adminObjects(ctx)
+	_, objs, err := s.adminObjects(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -248,7 +272,7 @@ func (s *Service) MergeSource(ctx context.Context, name string, p SourcePatch) (
 		}
 		spec.Kind = *p.Kind
 	}
-	if !isBuiltin && !hasObj && spec.Kind != "file" {
+	if !isBuiltin && (!hasObj || p.Kind != nil) && spec.Kind != "file" {
 		return nil, core.Errorf(core.ErrInvalid, "a catalog source that is not built in has kind file")
 	}
 	if p.Location != nil {
