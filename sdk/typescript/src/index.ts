@@ -1,7 +1,7 @@
 // Copyright 2026 The bobr Authors
 // SPDX-License-Identifier: Apache-2.0
 
-// @bobr/sdk: a thin client for one bobr gateway. See README.md.
+// @bobr-ai/sdk: a thin client for one bobr gateway. See README.md.
 export { Bobr } from "./client.js";
 export { BobrError } from "./errors.js";
 export type {
