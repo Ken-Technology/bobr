@@ -1,3 +1,6 @@
+---
+test: none
+---
 # MCP server
 
 bobr serves its admin commands as [Model Context Protocol](https://modelcontextprotocol.io) tools, so a coding agent can change bobr the way a person does with the `bobr` CLI. Each tool is one command of the CLI, built from the same command list, and a tool call makes exactly the admin API request that CLI command makes, with the same key. It passes the same key and role checks and writes the same audit row.

@@ -1,3 +1,6 @@
+---
+test: none
+---
 # The fake vendor
 
 The fake vendor stands in for real AI vendors in every test, so no test makes a paid call. It speaks the OpenAI chat, embeddings and models formats, the Anthropic messages and models formats, and a rerank format. It answers with replies a test scripts and records every request it gets.
