@@ -27,6 +27,9 @@ type nativeCallRequest struct {
 	Variant    string         `json:"variant,omitempty"`
 	Run        string         `json:"run,omitempty"`
 	Settings   *core.Settings `json:"settings,omitempty"`
+
+	// prompts: the values that fill the bound prompt; strings, numbers or booleans.
+	Variables json.RawMessage `json:"variables,omitempty"`
 }
 
 // nativeCallResponse is the 200 body of POST /v1/calls (NativeCallResponse in api/openapi.yaml).
@@ -107,6 +110,24 @@ func (a *API) nativeCall(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	in.Variant, in.Run = cmp.Or(bv, in.Variant), cmp.Or(br, in.Run)
+	// prompts: the top-level variables go on the request, where the fill step reads them. A number or a
+	// boolean is written as JSON writes it; request.variables takes strings only.
+	if v := bytes.TrimSpace(body.Variables); len(v) > 0 && string(v) != "null" {
+		switch {
+		case body.Request == nil:
+			bad(http.StatusBadRequest, "invalid", "variables need a request: they fill the prompt of a chat call")
+			return
+		case body.Request.Variables != nil:
+			bad(http.StatusBadRequest, "invalid", "variables are set at the top level and in request; send them once")
+			return
+		}
+		vars, err := core.ParseVariables(v)
+		if err != nil {
+			bad(http.StatusBadRequest, "invalid", err.Error()) // names the variables, never their values
+			return
+		}
+		body.Request.Variables = vars
+	}
 	if body.Settings != nil {
 		// Settings change what a call sends without a registry write: only inside a named run, from a key
 		// that could make the registry write itself.

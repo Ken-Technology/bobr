@@ -172,7 +172,7 @@ func Wire(cfg config.Config, st core.Store, log *slog.Logger, version string) (a
 	// Hooks. Each is its no-op until a workstream builds it: the workstream that builds a hook changes
 	// that one line to its part.
 
-	p.Prompts = simple.Prompts{}
+	p.Prompts = prompts.Filler{}
 
 	p.Cache = simple.Cache{}
 
