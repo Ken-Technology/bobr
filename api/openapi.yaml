@@ -823,7 +823,10 @@ paths:
           in: query
           schema:
             type: string
-            enum: [ok, error, refused]
+            enum:
+              - ok
+              - error
+              - refused
         - name: tenant
           in: query
           schema:
@@ -840,7 +843,12 @@ paths:
           description: Only rows from this source.
           schema:
             type: string
-            enum: [gateway, ingest, import, playground, eval]
+            enum:
+              - gateway
+              - ingest
+              - import
+              - playground
+              - eval
         - name: experiment
           in: query
           description: Only calls drawn for this A/B experiment.
@@ -852,7 +860,10 @@ paths:
           description: Only rows of this lane.
           schema:
             type: string
-            enum: [sync, flex, batch]
+            enum:
+              - sync
+              - flex
+              - batch
         - name: job_id
           in: query
           description: Only rows of this batch job.
@@ -961,14 +972,26 @@ paths:
           description: The dimension each row sums. For `day`, the key is the UTC date as YYYY-MM-DD. For `tier`, the key is the tier number, 0 for the first tier. For `run` and `experiment`, rows without one sum under an empty key.
           schema:
             type: string
-            enum: [group, operation, model, vendor, tier, status, day, run, lane, experiment, source]
+            enum:
+              - group
+              - operation
+              - model
+              - vendor
+              - tier
+              - status
+              - day
+              - run
+              - lane
+              - experiment
+              - source
             default: group
         - name: interval
           in: query
           description: Split every row by UTC day and set its `day`. Not allowed with `by=day` (`invalid`).
           schema:
             type: string
-            enum: [day]
+            enum:
+              - day
         - $ref: "#/components/parameters/Since"
         - $ref: "#/components/parameters/Until"
         - name: group
@@ -992,7 +1015,12 @@ paths:
           description: Only rows from this source.
           schema:
             type: string
-            enum: [gateway, ingest, import, playground, eval]
+            enum:
+              - gateway
+              - ingest
+              - import
+              - playground
+              - eval
         - name: tagged
           in: query
           description: "`true`: only calls with a run tag. `false`: only calls without one. Absent: every call."
@@ -2194,7 +2222,13 @@ components:
       description: The response cache result.
       schema:
         type: string
-        enum: ["off", hit, miss, partial, bypass, refresh]
+        enum:
+          - "off"
+          - hit
+          - miss
+          - partial
+          - bypass
+          - refresh
     CacheAge:
       description: On a cache hit, the stored answer's age in whole seconds.
       schema:
@@ -2242,7 +2276,9 @@ components:
       description: '"true" when an earlier attempt failed.'
       schema:
         type: string
-        enum: ["true", "false"]
+        enum:
+          - "true"
+          - "false"
     RetryAfter:
       description: |
         Seconds to wait before trying again. Set when `kind` is rate_limit,
@@ -2262,7 +2298,9 @@ components:
         Anthropic's own SDKs obey this header before their status rules.
       schema:
         type: string
-        enum: ["true", "false"]
+        enum:
+          - "true"
+          - "false"
 
   responses:
     Unauthorized:
@@ -2416,18 +2454,48 @@ components:
       description: |
         The kind of a change: a registry object kind (ObjectKind), or `key` or
         `secret` for the audited writes of API keys and secrets.
-      enum: [vendor, model, group, operation, override, settings, key, secret]
+      enum:
+        - vendor
+        - model
+        - group
+        - operation
+        - override
+        - settings
+        - key
+        - secret
     ObjectKind:
       type: string
       description: The kind of a registry object. Keys and secrets are not objects.
-      enum: [vendor, model, group, operation, override, settings]
+      enum:
+        - vendor
+        - model
+        - group
+        - operation
+        - override
+        - settings
     OperationType:
       type: string
-      enum: [chat, embedding, rerank, transcription, speech, image, video, ocr, evaluation, external]
+      enum:
+        - chat
+        - embedding
+        - rerank
+        - transcription
+        - speech
+        - image
+        - video
+        - ocr
+        - evaluation
+        - external
     ThinkingLevel:
       type: string
       description: From lowest to highest. Not set means the field is left out.
-      enum: [none, minimal, low, medium, high, max]
+      enum:
+        - none
+        - minimal
+        - low
+        - medium
+        - high
+        - max
     ErrorKind:
       type: string
       description: |
@@ -2439,29 +2507,67 @@ components:
         `expired` a vendor batch that ended without answering the row, and
         `privacy` a target that does not meet the call's privacy requirement:
         all three move on to the next vendor too.
-      enum: [rate_limit, server_error, timeout, empty_output, bad_output, billing, refused, auth, bad_request, canceled, circuit_open, limited, context_length, unavailable, budget, expired, privacy]
+      enum:
+        - rate_limit
+        - server_error
+        - timeout
+        - empty_output
+        - bad_output
+        - billing
+        - refused
+        - auth
+        - bad_request
+        - canceled
+        - circuit_open
+        - limited
+        - context_length
+        - unavailable
+        - budget
+        - expired
+        - privacy
     Action:
       type: string
       description: |
         What the route engine does after a failed attempt: `retry` the same vendor
         (honoring Retry-After), try the `next_vendor` in the tier, the `next_tier`,
         or `stop`.
-      enum: [retry, next_vendor, next_tier, stop]
+      enum:
+        - retry
+        - next_vendor
+        - next_tier
+        - stop
     Role:
       type: string
       description: The author of a message.
-      enum: [system, user, assistant, tool]
+      enum:
+        - system
+        - user
+        - assistant
+        - tool
     PartType:
       type: string
-      enum: [text, image, tool_result, thinking]
+      enum:
+        - text
+        - image
+        - tool_result
+        - thinking
     CostSource:
       type: string
       description: Where a row's cost came from. `subscription` is a call billed to a flat subscription, recorded at cost 0.
-      enum: [vendor_reported, price_table, estimate, none, subscription]
+      enum:
+        - vendor_reported
+        - price_table
+        - estimate
+        - none
+        - subscription
     Role4Key:
       type: string
       description: The role of an API key or a signed-in user, from lowest to highest.
-      enum: [call, read, change, admin]
+      enum:
+        - call
+        - read
+        - change
+        - admin
 
     # ---- Registry (internal/core/registry.go) ----
 
@@ -2547,7 +2653,11 @@ components:
           description: |
             "bootstrap" only on the change that creates a project's first admin
             key. "system" is bobr itself, such as a scheduled price update.
-          enum: [key, user, system, bootstrap]
+          enum:
+            - key
+            - user
+            - system
+            - bootstrap
         on_behalf_of:
           type: string
         revert_of:
@@ -2603,7 +2713,8 @@ components:
             The request field for the output token limit. Absent means
             `max_tokens`; the only other value is `max_completion_tokens`, for
             the openai adapter only.
-          enum: [max_completion_tokens]
+          enum:
+            - max_completion_tokens
     Price:
       type: object
       description: |
@@ -2722,7 +2833,10 @@ components:
             runs on sync entries only. `flex` is a live call at the vendor's
             slower, cheaper tier, and `batch` a row of a vendor batch job. A
             vendor is in each lane of a model's route at most once.
-          enum: [sync, flex, batch]
+          enum:
+            - sync
+            - flex
+            - batch
         price:
           $ref: "#/components/schemas/Price"
         capabilities:
@@ -2924,7 +3038,10 @@ components:
             pattern: "^[\\x21-\\x3f\\x5b-\\x7e]*@[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)+$"
           additionalProperties:
             type: string
-            enum: [read, change, admin]
+            enum:
+              - read
+              - change
+              - admin
 
     # ---- Canonical request (internal/core/request.go) ----
 
@@ -3025,7 +3142,11 @@ components:
       properties:
         mode:
           type: string
-          enum: [auto, none, required, tool]
+          enum:
+            - auto
+            - none
+            - required
+            - tool
         name:
           type: string
           description: The tool, when mode is "tool".
@@ -3038,7 +3159,10 @@ components:
       properties:
         type:
           type: string
-          enum: [text, json_object, json_schema]
+          enum:
+            - text
+            - json_object
+            - json_schema
         name:
           type: string
         schema:
@@ -3087,7 +3211,10 @@ components:
           type: string
         format:
           type: string
-          enum: [openai, anthropic, native]
+          enum:
+            - openai
+            - anthropic
+            - native
           description: The inbound format.
         extra:
           type: object
@@ -3153,12 +3280,18 @@ components:
             $ref: "#/components/schemas/ToolCall"
         finish_reason:
           type: string
-          enum: [stop, length, tool_calls, content_filter]
+          enum:
+            - stop
+            - length
+            - tool_calls
+            - content_filter
         usage:
           $ref: "#/components/schemas/Usage"
         format:
           type: string
-          enum: [openai, anthropic]
+          enum:
+            - openai
+            - anthropic
           description: The vendor format the answer came in, set by the adapter that read it.
         extra:
           type: object
@@ -3295,7 +3428,10 @@ components:
           type: string
         status:
           type: string
-          enum: [ok, error, refused]
+          enum:
+            - ok
+            - error
+            - refused
         error_kind:
           $ref: "#/components/schemas/ErrorKind"
         error_message:
@@ -3339,7 +3475,13 @@ components:
         cache_status:
           type: string
           description: What the response cache did for the call; on every row of the call.
-          enum: ["off", hit, miss, partial, bypass, refresh]
+          enum:
+            - "off"
+            - hit
+            - miss
+            - partial
+            - bypass
+            - refresh
         thinking_asked:
           $ref: "#/components/schemas/ThinkingLevel"
         thinking_sent:
@@ -3367,7 +3509,12 @@ components:
             posted, `import` for a row from `bobr ledger import`, `playground`
             for a person's trial run through the gateway, `eval` for a call
             bobr's own eval runner made.
-          enum: [gateway, ingest, import, playground, eval]
+          enum:
+            - gateway
+            - ingest
+            - import
+            - playground
+            - eval
         external_id:
           type: string
           description: Unique per project when set.
@@ -3398,14 +3545,20 @@ components:
             (every vendor was spent; the call went ahead) or `blocked` (a hard
             budget refused the call); absent for none. When several apply,
             blocked wins over over, which wins over rerouted.
-          enum: [rerouted, over, blocked]
+          enum:
+            - rerouted
+            - over
+            - blocked
         budget_name:
           type: string
           description: The budget behind `budget_action`.
         lane:
           type: string
           description: The lane of the route entry the attempt ran on; rows written before lanes read `sync`.
-          enum: [sync, flex, batch]
+          enum:
+            - sync
+            - flex
+            - batch
         job_id:
           type: string
           description: The batch job the row belongs to.
@@ -3439,7 +3592,9 @@ components:
         payer:
           type: string
           description: Whose vendor key paid for the attempt - `operator` (the project's) or `tenant` (one the call's tenant stored).
-          enum: [operator, tenant]
+          enum:
+            - operator
+            - tenant
         tenant_key_id:
           type: string
           description: The tenant key the attempt went out with; absent for the operator's.
@@ -3461,7 +3616,10 @@ components:
             How a JSON output request was sent: `json_schema` (the vendor's own
             JSON schema), `json_object`, or `tool` (a forced tool); absent when
             no JSON output was asked.
-          enum: [json_schema, json_object, tool]
+          enum:
+            - json_schema
+            - json_object
+            - tool
         thinking_caller:
           $ref: "#/components/schemas/ThinkingLevel"
           description: |
@@ -3581,7 +3739,8 @@ components:
             The request field for the output token limit. Absent means
             `max_tokens`; the only other value is `max_completion_tokens`, for
             the openai adapter only.
-          enum: [max_completion_tokens]
+          enum:
+            - max_completion_tokens
     Principal:
       type: object
       description: Who is making the request.
@@ -3594,7 +3753,9 @@ components:
           description: Key name or user email.
         kind:
           type: string
-          enum: [key, user]
+          enum:
+            - key
+            - user
         role:
           $ref: "#/components/schemas/Role4Key"
 
@@ -3626,7 +3787,24 @@ components:
                 tenant_key_required (the call needs a key its tenant stored, and
                 there is none), tenant_key_rejected (the vendor refused the
                 tenant's key).
-              enum: [unauthorized, forbidden, not_found, invalid, conflict, no_change, internal, unavailable, vendor_error, limited, canceled, loop, budget_exceeded, privacy_unmet, pick_not_allowed, tenant_key_required, tenant_key_rejected]
+              enum:
+                - unauthorized
+                - forbidden
+                - not_found
+                - invalid
+                - conflict
+                - no_change
+                - internal
+                - unavailable
+                - vendor_error
+                - limited
+                - canceled
+                - loop
+                - budget_exceeded
+                - privacy_unmet
+                - pick_not_allowed
+                - tenant_key_required
+                - tenant_key_rejected
             message:
               type: string
             kind:
@@ -3643,7 +3821,9 @@ components:
             How the web app signs in: `oidc` (OpenID Connect, `/auth/*`) when
             the server has `BOBR_OIDC_ISSUER`, else `key` (an API key sent as
             `Authorization: Bearer <key>`).
-          enum: [oidc, key]
+          enum:
+            - oidc
+            - key
     Status:
       type: object
       required: [ready, version, project, last_change_id, skipped_objects]
@@ -4035,7 +4215,10 @@ components:
           description: 0-based index of the route tier the attempt ran in.
         status:
           type: string
-          enum: [ok, error, refused]
+          enum:
+            - ok
+            - error
+            - refused
         error_kind:
           $ref: "#/components/schemas/ErrorKind"
         http_status:
@@ -4153,7 +4336,12 @@ components:
             properties:
               role:
                 type: string
-                enum: [system, developer, user, assistant, tool]
+                enum:
+                  - system
+                  - developer
+                  - user
+                  - assistant
+                  - tool
               content:
                 description: A string or an array of content parts.
               name:
@@ -4265,7 +4453,9 @@ components:
           maximum: 65536
         encoding_format:
           type: string
-          enum: [float, base64]
+          enum:
+            - float
+            - base64
         user:
           type: string
     OpenAIEmbeddingResponse:
@@ -4357,7 +4547,9 @@ components:
             properties:
               role:
                 type: string
-                enum: [user, assistant]
+                enum:
+                  - user
+                  - assistant
               content:
                 description: A string or an array of content blocks.
         system:
