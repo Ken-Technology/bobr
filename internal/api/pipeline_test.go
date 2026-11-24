@@ -22,6 +22,7 @@ import (
 	"github.com/Ken-Technology/bobr/internal/api"
 	"github.com/Ken-Technology/bobr/internal/core"
 	"github.com/Ken-Technology/bobr/internal/fakevendor"
+	"github.com/Ken-Technology/bobr/internal/route"
 	"github.com/Ken-Technology/bobr/internal/server/servertest"
 	"github.com/Ken-Technology/bobr/internal/simple"
 )
@@ -169,7 +170,7 @@ func TestOperationVendorOrder(t *testing.T) {
 // The route's type must be the operation's.
 func TestOperationTypeMustMatchTheRoute(t *testing.T) {
 	srv, fv := slice(t)
-	put(t, srv, "operation", "docs.embed", `{"group":"support","type":"embedding","settings":{"model":"small-1"}}`)
+	put(t, srv, "operation", "docs.embed", `{"group":"support","type":"embedding"}`)
 	resp, body := chat(t, srv, sayHi, core.HeaderOperation, "docs.embed")
 	wantOpenAIError(t, resp, body, 400, "invalid", "operation docs.embed is an embedding operation, not chat")
 	if row := oneRow(t, srv, resp); row.Status != "refused" || row.ErrorKind != core.ErrBadRequest || len(fv.Requests()) != 0 {
@@ -265,6 +266,7 @@ func TestCanceledCallStillWritesItsRow(t *testing.T) {
 // writes, and an answer the vendor billed that bobr turned into an error.
 func TestUsageAndCostThroughThePipeline(t *testing.T) {
 	srv, fv := slice(t)
+	routeOneTier(t, srv)
 	usageBody := func(content, finish, usage string) string {
 		return `{"id":"chatcmpl-x","object":"chat.completion","model":"small-1","choices":[{"index":0,"message":{"role":"assistant","content":` +
 			content + `},"finish_reason":"` + finish + `"}],"usage":` + usage + `}`
@@ -490,8 +492,9 @@ func TestVendorKeyNeverLeavesBobr(t *testing.T) {
 	srv, fv := slice(t, func(p *api.Parts) {
 		p.Log = slog.New(slog.NewJSONHandler(logs, nil))
 		p.Gate = simple.Gate{}
-		p.Router = simple.Router{Gate: p.Gate}
+		p.Router = route.New(p.Gate)
 	})
+	routeOneTier(t, srv)
 	fv.Script(
 		fakevendor.Reply{Status: 401, Body: `{"error":{"message":"Incorrect API key provided: sk-fake-a. Find yours at example.com.","code":"invalid_api_key"}}`},
 		fakevendor.Reply{Status: 500, Body: `{"error":{"message":"upstream said: Bearer sk-fake-a was refused"}}`},
@@ -547,7 +550,8 @@ func TestShouldRetryHeader(t *testing.T) {
 		t.Fatalf("held back: %d %v", resp.StatusCode, resp.Header)
 	}
 	// simple.Gate: the gate would open the circuit for 2 seconds on the 429, and the third call must reach the vendor.
-	srv, fv := slice(t, func(p *api.Parts) { p.Gate = simple.Gate{}; p.Router = simple.Router{Gate: p.Gate} })
+	srv, fv := slice(t, func(p *api.Parts) { p.Gate = simple.Gate{}; p.Router = route.New(p.Gate) })
+	routeOneTier(t, srv)
 	fv.Script(fakevendor.Reply{Status: 500}, fakevendor.Reply{Status: 429, RetryAfter: "2"})
 	for _, status := range []int{502, 429} {
 		if resp, _ := chat(t, srv, sayHi); resp.StatusCode != status || resp.Header.Get(core.HeaderShouldRetry) != "false" {
