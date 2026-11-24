@@ -160,7 +160,7 @@ func TestChatStreamOpenDetails(t *testing.T) {
 	}
 	// An encode error is bad_request, and nothing is sent.
 	req := streamHello()
-	req.Tools = []core.Tool{{Name: "f"}}
+	req.ToolChoice = &core.ToolChoice{Mode: "sometimes"}
 	_, err = a.ChatStream(context.Background(), streamTarget(fv), req)
 	if !errors.As(err, &ve) || ve.Kind != core.ErrBadRequest || ve.HTTPStatus != 0 || !strings.HasPrefix(ve.Message, "bobr: ") {
 		t.Fatalf("encode error = %+v", err)

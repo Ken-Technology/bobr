@@ -85,10 +85,10 @@ func oneRow(t *testing.T, srv *servertest.Server, resp *http.Response) core.Call
 
 func TestChatRefusesWhatComesLater(t *testing.T) {
 	srv, fv := slice(t)
-	resp, body := chat(t, srv, `{"model":"small-1","messages":[{"role":"user","content":"hi"}],"tools":[{"type":"function","function":{"name":"f"}}]}`)
-	wantOpenAIError(t, resp, body, 400, "invalid", "tools arrive in a later release")
-	resp, body = chat(t, srv, `{"model":"small-1","messages":[{"role":"user","content":"hi"}],"response_format":{"type":"json_object"}}`)
-	wantOpenAIError(t, resp, body, 400, "invalid", "JSON output arrives in a later release")
+	resp, body := chat(t, srv, `{"model":"small-1","messages":[{"role":"user","content":"hi"}],"tools":[{"type":"custom","custom":{"name":"f"}}]}`)
+	wantOpenAIError(t, resp, body, 400, "invalid", "custom tools are not supported yet")
+	resp, body = chat(t, srv, `{"model":"small-1","messages":[{"role":"user","content":"hi"}],"functions":[{"name":"f"}]}`)
+	wantOpenAIError(t, resp, body, 400, "invalid", "use tools instead of functions")
 	resp, body = chat(t, srv, `[1]`)
 	wantOpenAIError(t, resp, body, 400, "invalid", "the body must be a JSON object")
 	if n := len(fv.Requests()); n != 0 {

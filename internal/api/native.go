@@ -113,11 +113,6 @@ func nativeRefusal(op string, body *nativeCallRequest) string {
 		return "request.messages: unknown role" // the role is the caller's text
 	case req.Stream:
 		return "the native route does not stream; use /v1/chat/completions"
-	}
-	if msg := nativeUnsupported(req); msg != "" {
-		return msg
-	}
-	switch {
 	case len(req.Extra) > 0:
 		// Extra holds fields of an inbound format bobr does not model; the native format is the model.
 		return "request.extra is not accepted on the native route"
@@ -131,20 +126,3 @@ func nativeRefusal(op string, body *nativeCallRequest) string {
 
 // nativeRoles are the message roles of the Request schema.
 var nativeRoles = []core.Role{core.RoleSystem, core.RoleUser, core.RoleAssistant, core.RoleTool}
-
-// nativeUnsupported returns the 400 message for a request part the native route cannot carry yet, or "".
-// The tools task removes it.
-func nativeUnsupported(req *core.Request) string {
-	toolResult := func(p core.ContentPart) bool { return p.Type == core.PartToolResult }
-	toolTurn := func(m core.Message) bool {
-		return len(m.ToolCalls) > 0 || m.ToolCallID != "" || m.Role == core.RoleTool || slices.ContainsFunc(m.Content, toolResult)
-	}
-	switch {
-	case len(req.Tools) > 0 || req.ToolChoice != nil || slices.ContainsFunc(req.Messages, toolTurn) ||
-		slices.ContainsFunc(req.System, toolResult):
-		return "tools arrive in a later release"
-	case req.ResponseFormat != nil && req.ResponseFormat.Type != "" && req.ResponseFormat.Type != "text":
-		return "JSON output arrives in a later release"
-	}
-	return ""
-}
