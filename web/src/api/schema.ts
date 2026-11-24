@@ -1143,12 +1143,16 @@ export interface components {
             content?: components["schemas"]["ContentPart"][];
             tool_calls?: components["schemas"]["ToolCall"][];
             tool_call_id?: string;
+            /** @description A tool message whose result reports a failure. */
+            is_error?: boolean;
         };
         Tool: {
             name: string;
             description?: string;
             /** @description JSON Schema of the arguments. */
             schema?: Record<string, never>;
+            /** @description The vendor must keep the arguments to the schema. */
+            strict?: boolean;
             cache?: components["schemas"]["CacheHint"];
         };
         ToolChoice: {
@@ -1156,6 +1160,8 @@ export interface components {
             mode: "auto" | "none" | "required" | "tool";
             /** @description The tool, when mode is "tool". */
             name?: string;
+            /** @description At most one tool call per answer. */
+            disable_parallel?: boolean;
         };
         ResponseFormat: {
             /** @enum {string} */
