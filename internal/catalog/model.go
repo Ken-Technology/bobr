@@ -24,12 +24,14 @@ func init() {
 			{Name: "price-cache-write", Kind: ArgFloat, Help: "USD per million tokens written to the prompt cache"},
 			{Name: "thinking-levels", Kind: ArgString, Help: "the thinking levels the model accepts, comma-separated, like low,medium,high; leave it out and no thinking level is sent"},
 			{Name: "family", Kind: ArgString, Help: "the model family"},
+			{Name: "catalog", Kind: ArgString, Help: "the catalog identity this model is, <lab>/<model>, such as acme/swift-3"},
 		},
 		Write: true,
 		Build: func(v Values) (Request, error) {
 			name := v.String("name")
 			spec := core.ModelSpec{
-				Family: v.String("family"),
+				Family:  v.String("family"),
+				Catalog: v.String("catalog"),
 				Price: core.Price{Input: v.Float("price-input"), Output: v.Float("price-output"),
 					CacheRead: v.Float("price-cache-read"), CacheWrite: v.Float("price-cache-write")},
 			}
