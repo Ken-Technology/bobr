@@ -1,0 +1,475 @@
+// Copyright 2026 The bobr Authors
+// SPDX-License-Identifier: Apache-2.0
+
+package sessionpin
+
+import (
+	"context"
+	"reflect"
+	"slices"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/Ken-Technology/bobr/internal/core"
+)
+
+// fakeClock is a clock the test moves by hand.
+type fakeClock struct {
+	mu  sync.Mutex
+	now time.Time
+}
+
+func (c *fakeClock) Now() time.Time {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.now
+}
+
+func (c *fakeClock) add(d time.Duration) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.now = c.now.Add(d)
+}
+
+// script is what the fake inner router does in one call: each vendor in fail fails with that kind (a
+// circuit_open one is refused, with no send), every other vendor succeeds, and during runs inside the call,
+// before its first attempt is reported.
+type script struct {
+	fail   map[string]core.ErrorKind
+	during func()
+}
+
+// seen is what the fake inner router got in one call.
+type seen struct {
+	res      *core.Resolved
+	route    [][]string    // the vendors of res.Model.Route, by tier
+	ctxState *callState    // the call state of the context Do got
+	reported []core.Attempt // the attempts as the inner router reported them, before the wrapper's tier mapping
+}
+
+// fakeInner walks the route it gets in order, as a route engine does, and pops one script per call.
+type fakeInner struct {
+	scripts []script
+	calls   []*seen
+}
+
+func (f *fakeInner) Do(ctx context.Context, snap *core.Snapshot, res *core.Resolved, h core.RouteHints,
+	send core.Send, onAttempt func(core.Attempt)) error {
+	var sc script
+	if len(f.scripts) > 0 {
+		sc, f.scripts = f.scripts[0], f.scripts[1:]
+	}
+	s := &seen{res: res, route: routeNames(res.Model.Route), ctxState: stateFrom(ctx)}
+	f.calls = append(f.calls, s)
+	report := func(att core.Attempt) {
+		if sc.during != nil {
+			d := sc.during
+			sc.during = nil
+			d()
+		}
+		s.reported = append(s.reported, att)
+		onAttempt(att)
+	}
+	var last error = core.Errorf(core.ErrInvalid, "model %s has no route", res.ModelName)
+	for i, tier := range res.Model.Route {
+		for _, rv := range tier.Vendors {
+			t := core.Target{Project: snap.Project, Model: res.ModelName, Vendor: rv.Vendor, Route: rv, Tier: i}
+			kind := sc.fail[rv.Vendor]
+			if kind == core.ErrCircuitOpen {
+				ve := &core.VendorError{Kind: kind}
+				report(core.Attempt{Target: t, Err: ve})
+				last = ve
+				continue
+			}
+			// A real engine may give send a context of its own, made from the one it got.
+			sctx, cancel := context.WithCancel(ctx)
+			att := send(sctx, t)
+			cancel()
+			if kind != "" {
+				att.Err = &core.VendorError{Kind: kind}
+			}
+			report(att)
+			if att.Err == nil {
+				return nil
+			}
+			last = att.Err
+		}
+	}
+	return last
+}
+
+func routeOf(tiers ...[]string) []core.Tier {
+	out := make([]core.Tier, len(tiers))
+	for i, names := range tiers {
+		for _, n := range names {
+			out[i].Vendors = append(out[i].Vendors, core.RouteVendor{Vendor: n, VendorModel: n + "-model", Weight: 2,
+				On: map[core.ErrorKind]core.Action{core.ErrServer: core.ActionNextVendor}})
+		}
+	}
+	return out
+}
+
+func routeNames(route []core.Tier) [][]string {
+	out := [][]string{}
+	for _, tier := range route {
+		names := []string{}
+		for _, rv := range tier.Vendors {
+			names = append(names, rv.Vendor)
+		}
+		out = append(out, names)
+	}
+	return out
+}
+
+func cloneRoute(route []core.Tier) []core.Tier {
+	out := make([]core.Tier, len(route))
+	for i, tier := range route {
+		out[i].Vendors = slices.Clone(tier.Vendors)
+	}
+	return out
+}
+
+func resolvedWith(route []core.Tier) *core.Resolved {
+	return &core.Resolved{ModelName: "m", Model: core.ModelSpec{Route: route}}
+}
+
+var testSnap = &core.Snapshot{Project: "p"}
+
+// okSend is a send that succeeds and records the call state of the context it got.
+func okSend(states *[]*callState) core.Send {
+	return func(ctx context.Context, t core.Target) core.Attempt {
+		if states != nil {
+			*states = append(*states, stateFrom(ctx))
+		}
+		return core.Attempt{Target: t}
+	}
+}
+
+// pinTest is a router over a fake inner router and a fake clock.
+func pinTest(scripts ...script) (*Router, *fakeInner, *fakeClock) {
+	inner := &fakeInner{scripts: scripts}
+	clock := &fakeClock{now: time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)}
+	return New(inner, clock), inner, clock
+}
+
+// run makes one call through r and returns the attempts the caller's onAttempt got.
+func run(t *testing.T, r *Router, res *core.Resolved, h core.RouteHints) ([]core.Attempt, error) {
+	t.Helper()
+	var got []core.Attempt
+	err := r.Do(context.Background(), testSnap, res, h, okSend(nil), func(a core.Attempt) { got = append(got, a) })
+	return got, err
+}
+
+func wantPin(t *testing.T, r *Router, id, vendor string, tier int) {
+	t.Helper()
+	v, i, ok := r.Pinned("p", "m", id)
+	if !ok || v != vendor || i != tier {
+		t.Fatalf("pin of %q = %q tier %d (%v), want %q tier %d", id, v, i, ok, vendor, tier)
+	}
+}
+
+func wantNoPin(t *testing.T, r *Router, id string) {
+	t.Helper()
+	if v, i, ok := r.Pinned("p", "m", id); ok {
+		t.Fatalf("pin of %q = %q tier %d, want none", id, v, i)
+	}
+}
+
+func TestNoSessionNoKey(t *testing.T) {
+	r, inner, _ := pinTest()
+	res := resolvedWith(routeOf([]string{"v1"}, []string{"v2"}))
+	if _, err := run(t, r, res, core.RouteHints{}); err != nil {
+		t.Fatal(err)
+	}
+	if inner.calls[0].res != res {
+		t.Fatal("the inner router did not get the caller's *core.Resolved")
+	}
+	if inner.calls[0].ctxState != nil {
+		t.Fatal("a call with no session and no cache key has a call state")
+	}
+	if len(r.pins) != 0 {
+		t.Fatalf("pins = %v", r.pins)
+	}
+}
+
+func TestPrefixPin(t *testing.T) {
+	r, inner, _ := pinTest()
+	var states []*callState
+	res := resolvedWith(routeOf([]string{"v1"}, []string{"v2"}))
+	res.Model.Capabilities.PromptCache = true
+	err := r.Do(context.Background(), testSnap, res, core.RouteHints{CacheKey: "abc"}, okSend(&states), func(core.Attempt) {})
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantPin(t, r, "prefix:abc", "v1", 0)
+	wantNoPin(t, r, "abc")
+	if len(states) != 1 || states[0] == nil || states[0].key != "" || !states[0].modelCache || inner.calls[0].ctxState != states[0] {
+		t.Fatalf("call state = %+v", states)
+	}
+}
+
+func TestPinMovesAndMapsTiers(t *testing.T) {
+	r, inner, _ := pinTest(
+		script{fail: map[string]core.ErrorKind{"v1": core.ErrServer}},
+		script{fail: map[string]core.ErrorKind{"v2": core.ErrServer}},
+	)
+	route := routeOf([]string{"v1"}, []string{"v2"})
+	before := cloneRoute(route)
+	h := core.RouteHints{SessionID: "s-1"}
+
+	// First call: v1 fails, v2 serves and is pinned at tier 1.
+	if _, err := run(t, r, resolvedWith(route), h); err != nil {
+		t.Fatal(err)
+	}
+	wantPin(t, r, "s-1", "v2", 1)
+
+	// Second call: v2 goes first, alone, and the emptied tier 1 is left out.
+	got, err := run(t, r, resolvedWith(route), h)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := [][]string{{"v2"}, {"v1"}}; !reflect.DeepEqual(inner.calls[1].route, want) {
+		t.Fatalf("pinned route = %v, want %v", inner.calls[1].route, want)
+	}
+	rep := inner.calls[1].reported
+	if len(rep) != 2 || rep[0].Target.Tier != 0 || rep[1].Target.Tier != 1 {
+		t.Fatalf("the inner router reported %+v", rep)
+	}
+	if len(got) != 2 || got[0].Target.Vendor != "v2" || got[0].Target.Tier != 1 || got[1].Target.Vendor != "v1" || got[1].Target.Tier != 0 {
+		t.Fatalf("the caller got %+v", got)
+	}
+	// The pinned route vendor keeps its own settings.
+	if rv := inner.calls[1].res.Model.Route[0].Vendors[0]; !reflect.DeepEqual(rv, route[1].Vendors[0]) {
+		t.Fatalf("pinned route vendor = %+v", rv)
+	}
+	// v2 failed, so the pin ended, and v1 served, so the pin is on v1 now.
+	wantPin(t, r, "s-1", "v1", 0)
+	if !reflect.DeepEqual(route, before) {
+		t.Fatalf("the original route changed: %+v", route)
+	}
+}
+
+func TestPinInTheMiddleOfATier(t *testing.T) {
+	r, inner, _ := pinTest(
+		script{fail: map[string]core.ErrorKind{"v1": core.ErrServer}},
+		script{},
+	)
+	route := routeOf([]string{"v1", "v2", "v3"})
+	before := cloneRoute(route)
+	res := resolvedWith(route)
+	h := core.RouteHints{SessionID: "s-1"}
+	if _, err := run(t, r, res, h); err != nil {
+		t.Fatal(err)
+	}
+	wantPin(t, r, "s-1", "v2", 0)
+	if _, err := run(t, r, res, h); err != nil {
+		t.Fatal(err)
+	}
+	if want := [][]string{{"v2"}, {"v1", "v3"}}; !reflect.DeepEqual(inner.calls[1].route, want) {
+		t.Fatalf("pinned route = %v, want %v", inner.calls[1].route, want)
+	}
+	if inner.calls[1].res == res {
+		t.Fatal("the inner router got the caller's *core.Resolved, not a copy")
+	}
+	if !reflect.DeepEqual(route, before) || !reflect.DeepEqual(res.Model.Route, before) {
+		t.Fatalf("the original route changed: %+v", route)
+	}
+}
+
+func TestPinnedVendorLeftTheRoute(t *testing.T) {
+	r, inner, _ := pinTest(
+		script{fail: map[string]core.ErrorKind{"v1": core.ErrServer}},
+		script{during: func() {}},
+	)
+	h := core.RouteHints{SessionID: "s-1"}
+	if _, err := run(t, r, resolvedWith(routeOf([]string{"v1"}, []string{"v2"})), h); err != nil {
+		t.Fatal(err)
+	}
+	wantPin(t, r, "s-1", "v2", 1)
+
+	route := routeOf([]string{"v1"}, []string{"v3"})
+	res := resolvedWith(route)
+	// The pin is gone before the first attempt.
+	inner.scripts[0].during = func() { wantNoPin(t, r, "s-1") }
+	if _, err := run(t, r, res, h); err != nil {
+		t.Fatal(err)
+	}
+	if inner.calls[1].res != res || !reflect.DeepEqual(inner.calls[1].route, [][]string{{"v1"}, {"v3"}}) {
+		t.Fatalf("the inner router got %v", inner.calls[1].route)
+	}
+	wantPin(t, r, "s-1", "v1", 0)
+}
+
+func TestPinnedVendorFoundInAnotherTier(t *testing.T) {
+	r, inner, _ := pinTest()
+	h := core.RouteHints{SessionID: "s-1"}
+	if _, err := run(t, r, resolvedWith(routeOf([]string{"v1"}, []string{"v2"})), h); err != nil {
+		t.Fatal(err)
+	}
+	wantPin(t, r, "s-1", "v1", 0)
+	// The route is turned around: v1 is now in tier 1, and the call still goes to v1 first.
+	got, err := run(t, r, resolvedWith(routeOf([]string{"v2"}, []string{"v1"})), h)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(inner.calls[1].route, [][]string{{"v1"}, {"v2"}}) || len(got) != 1 || got[0].Target.Tier != 1 {
+		t.Fatalf("route %v, attempts %+v", inner.calls[1].route, got)
+	}
+	wantPin(t, r, "s-1", "v1", 1)
+}
+
+func TestPinEndsOnRefusal(t *testing.T) {
+	r, _, _ := pinTest(
+		script{fail: map[string]core.ErrorKind{"v1": core.ErrServer}},
+		script{fail: map[string]core.ErrorKind{"v2": core.ErrCircuitOpen, "v1": core.ErrServer}},
+	)
+	h := core.RouteHints{SessionID: "s-1"}
+	route := routeOf([]string{"v1"}, []string{"v2"})
+	if _, err := run(t, r, resolvedWith(route), h); err != nil {
+		t.Fatal(err)
+	}
+	wantPin(t, r, "s-1", "v2", 1)
+	if _, err := run(t, r, resolvedWith(route), h); err == nil {
+		t.Fatal("a call where every target failed returned nil")
+	}
+	wantNoPin(t, r, "s-1")
+}
+
+func TestPinStaysWhenTheCallerGivesUp(t *testing.T) {
+	r, _, _ := pinTest(
+		script{},
+		script{fail: map[string]core.ErrorKind{"v1": core.ErrCanceled, "v2": core.ErrCanceled}},
+	)
+	h := core.RouteHints{SessionID: "s-1"}
+	route := routeOf([]string{"v1"}, []string{"v2"})
+	if _, err := run(t, r, resolvedWith(route), h); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := run(t, r, resolvedWith(route), h); err == nil {
+		t.Fatal("a canceled call returned nil")
+	}
+	wantPin(t, r, "s-1", "v1", 0)
+}
+
+func TestFirstSuccessWins(t *testing.T) {
+	route := routeOf([]string{"v1"}, []string{"v2"})
+	h := core.RouteHints{CacheKey: "k"}
+	var r *Router
+	var errA error
+	r, _, _ = pinTest(
+		// Call B: v1 fails, v2 serves. Before B reports anything, call A runs and succeeds on v1.
+		script{fail: map[string]core.ErrorKind{"v1": core.ErrServer}, during: func() {
+			wantNoPin(t, r, "prefix:k")
+			errA = r.Do(context.Background(), testSnap, resolvedWith(route), h, okSend(nil), func(core.Attempt) {})
+			wantPin(t, r, "prefix:k", "v1", 0)
+		}},
+		script{}, // call A
+	)
+	if _, errB := run(t, r, resolvedWith(route), h); errB != nil || errA != nil {
+		t.Fatalf("A: %v, B: %v", errA, errB)
+	}
+	wantPin(t, r, "prefix:k", "v1", 0)
+}
+
+func TestPinExpires(t *testing.T) {
+	r, inner, clock := pinTest()
+	h := core.RouteHints{SessionID: "s-1"}
+	if _, err := run(t, r, resolvedWith(routeOf([]string{"v1"}, []string{"v2"})), h); err != nil {
+		t.Fatal(err)
+	}
+	wantPin(t, r, "s-1", "v1", 0)
+	clock.add(ShortTTL + time.Second)
+	wantNoPin(t, r, "s-1")
+	if _, err := run(t, r, resolvedWith(routeOf([]string{"v2"}, []string{"v1"})), h); err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(inner.calls[1].route, [][]string{{"v2"}, {"v1"}}) {
+		t.Fatalf("after the pin expired the route was %v", inner.calls[1].route)
+	}
+	wantPin(t, r, "s-1", "v2", 0)
+}
+
+func TestLongCachePinsLonger(t *testing.T) {
+	r, _, clock := pinTest()
+	ad := CacheKeys(&fakeAdapter{name: "anthropic"})
+	req := &core.Request{
+		System:   []core.ContentPart{{Type: core.PartText, Text: "Long rules.", Cache: &core.CacheHint{TTLSeconds: 3600}}},
+		Messages: []core.Message{{Role: core.RoleUser, Content: []core.ContentPart{{Type: core.PartText, Text: "hi"}}}},
+	}
+	send := func(ctx context.Context, t core.Target) core.Attempt {
+		if _, err := ad.Chat(ctx, t, req); err != nil {
+			return core.Attempt{Target: t, Err: &core.VendorError{Kind: core.ErrServer}}
+		}
+		return core.Attempt{Target: t}
+	}
+	err := r.Do(context.Background(), testSnap, resolvedWith(routeOf([]string{"v1"})), core.RouteHints{SessionID: "s-1"}, send, func(core.Attempt) {})
+	if err != nil {
+		t.Fatal(err)
+	}
+	clock.add(ShortTTL + time.Second)
+	wantPin(t, r, "s-1", "v1", 0)
+	clock.add(LongTTL - ShortTTL)
+	wantNoPin(t, r, "s-1")
+}
+
+func TestMaxPins(t *testing.T) {
+	r, _, _ := pinTest()
+	r.Max = 2
+	for _, s := range []string{"s-1", "s-2", "s-3"} {
+		if _, err := run(t, r, resolvedWith(routeOf([]string{"v1"})), core.RouteHints{SessionID: s}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if len(r.pins) != 2 {
+		t.Fatalf("%d pins", len(r.pins))
+	}
+	wantPin(t, r, "s-3", "v1", 0)
+	// A full map drops the expired pins first.
+	r2, _, clock := pinTest()
+	r2.Max = 2
+	if _, err := run(t, r2, resolvedWith(routeOf([]string{"v1"})), core.RouteHints{SessionID: "s-1"}); err != nil {
+		t.Fatal(err)
+	}
+	clock.add(ShortTTL - time.Second)
+	if _, err := run(t, r2, resolvedWith(routeOf([]string{"v1"})), core.RouteHints{SessionID: "s-2"}); err != nil {
+		t.Fatal(err)
+	}
+	clock.add(2 * time.Second) // s-1 has expired, s-2 has not
+	if _, err := run(t, r2, resolvedWith(routeOf([]string{"v1"})), core.RouteHints{SessionID: "s-3"}); err != nil {
+		t.Fatal(err)
+	}
+	wantPin(t, r2, "s-2", "v1", 0)
+	wantPin(t, r2, "s-3", "v1", 0)
+}
+
+func TestCallStateWithSession(t *testing.T) {
+	r, _, _ := pinTest()
+	var states []*callState
+	res := resolvedWith(routeOf([]string{"v1"}))
+	res.Model.Capabilities.PromptCache = true
+	err := r.Do(context.Background(), testSnap, res, core.RouteHints{SessionID: "s-1", CacheKey: "k"}, okSend(&states), func(core.Attempt) {})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(states) != 1 || states[0] == nil || states[0].key != CacheKey("p", "m", "s-1") || !states[0].modelCache {
+		t.Fatalf("call state = %+v", states)
+	}
+	// A call with a session pins by the session, not by the prefix.
+	wantPin(t, r, "s-1", "v1", 0)
+	wantNoPin(t, r, "prefix:k")
+}
+
+func TestCacheKey(t *testing.T) {
+	k := CacheKey("p", "m", "s-1")
+	if !strings.HasPrefix(k, "bobr-") || len(k) != 37 || strings.Contains(k, "s-1") {
+		t.Fatalf("CacheKey = %q", k)
+	}
+	if k == CacheKey("p", "m", "s-2") || k == CacheKey("q", "m", "s-1") || k == CacheKey("p", "n", "s-1") {
+		t.Fatal("two different sessions share a key")
+	}
+	if k != CacheKey("p", "m", "s-1") {
+		t.Fatal("CacheKey is not stable")
+	}
+}
