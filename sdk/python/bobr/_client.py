@@ -5,17 +5,76 @@
 
 from __future__ import annotations
 
+import contextlib
+import threading
 from collections.abc import Generator, Iterator, Mapping, Sequence
 from typing import Any, TypeVar
 
 import httpx
 
+from bobr import _configfile
+from bobr._core import call as core
+from bobr._core import ledger, resolve
 from bobr._core.call import CallRequest
-from bobr._core.effects import Answer, Effect
-from bobr._core.state import State
+from bobr._core.effects import Answer, Effect, HTTPRequest, HTTPResponse, NoAnswer, Spawn, WaitBackground, WriteFile
+from bobr._core.state import State, new_state
 from bobr._types import CallRow, Message, ReportResult, Resolved, Result
 
 T = TypeVar("T")
+
+
+def _load_files(state: State) -> None:
+    """With a config path, load the config file and its queue file once, as the client is built (R12)."""
+    if state.config_path:
+        state.configs = resolve.configs_from_bytes(_configfile.read(state.config_path))
+        state.queue = ledger.rows_from_bytes(_configfile.read(ledger.queue_path(state.config_path)))
+
+
+def _messages(messages: Sequence[Message]) -> list[Message]:
+    """The caller's messages copied into new dicts, each with only its role and content."""
+    return [Message(role=m.get("role", ""), content=m.get("content", "")) for m in messages]
+
+
+def _response(resp: httpx.Response, body: bytes) -> HTTPResponse:
+    """An httpx answer as an HTTPResponse: header names lower case, a repeated header with its last value."""
+    headers: dict[str, str] = {}
+    for name, value in resp.headers.multi_items():
+        headers[name.lower()] = value
+    return HTTPResponse(resp.status_code, headers, body)
+
+
+def _no_answer(e: httpx.TransportError) -> NoAnswer:
+    """A transport error as a NoAnswer: a timeout (R6), or anything else (R5). Only the class name is kept."""
+    return NoAnswer(timeout=isinstance(e, httpx.TimeoutException), detail=type(e).__name__)
+
+
+# What httpx raises for a request it will not send as given: a header value that is not ASCII, one h11
+# refuses (white space around it, a line break in it), or a URL with no http or https. The request never
+# went out, so it is never a NoAnswer: that would read as a gateway that is down and call the vendor (R5).
+_UNSENDABLE = (UnicodeEncodeError, httpx.LocalProtocolError, httpx.UnsupportedProtocol)
+
+
+def _request(http: httpx.Client | httpx.AsyncClient, effect: HTTPRequest) -> httpx.Request:
+    """effect as an httpx request, each header value without the white space around it, as fetch sends it in
+    the TypeScript SDK: an empty key then reaches bobr as "Bearer" and comes back 401."""
+    headers = {name: value.strip(" \t\r\n") for name, value in effect.headers.items()}
+    return http.build_request(effect.method, effect.url, headers=headers, content=effect.body)
+
+
+def _unsendable(name: str) -> ValueError:
+    """The error for a request httpx would not send. It holds only the class name of httpx's error, whose
+    message holds the header value (a key, maybe). Raise it after the except clause, so it chains nothing."""
+    return ValueError(f"the request could not be sent as given ({name})")
+
+
+def _not_here(effect: Effect) -> RuntimeError:
+    """The error for an effect only a Stream handles."""
+    return RuntimeError(f"{type(effect).__name__} is handled by a stream, not by the client's loop")
+
+
+def _bind(bound: Mapping[str, Any], given: Mapping[str, Any]) -> dict[str, Any]:
+    """An operation's options for one call: each given one that is not None, else the bound one."""
+    return {name: value if value is not None else bound.get(name) for name, value in given.items()}
 
 
 class Client:
@@ -38,7 +97,12 @@ class Client:
         *,
         transport: httpx.BaseTransport | None = None,
     ) -> None:
-        raise NotImplementedError
+        self._state = new_state(url, key, vendor_keys, vendor_hosts, timeout, resolve_ttl, config_path)
+        self.url = self._state.url
+        self.key = self._state.key
+        _load_files(self._state)
+        # One timeout bounds connect, write, pool and each read, so it bounds the wait for the headers (R6).
+        self._http = httpx.Client(transport=transport, timeout=httpx.Timeout(self._state.timeout))
 
     def call(
         self,
@@ -58,7 +122,22 @@ class Client:
         traceparent: str | None = None,
     ) -> Result:
         """Call an operation through the gateway (R2), or directly while it is down (R8)."""
-        raise NotImplementedError
+        req = CallRequest(
+            operation,
+            _messages(messages),
+            model=model,
+            max_tokens=max_tokens,
+            temperature=temperature,
+            thinking=thinking,
+            tenant=tenant,
+            entity=entity,
+            unit=unit,
+            session=session,
+            variant=variant,
+            run=run,
+            traceparent=traceparent,
+        )
+        return self._run(core.call(self._state, req))
 
     def stream(
         self,
@@ -90,15 +169,16 @@ class Client:
         variant: str | None = None,
     ) -> Resolved:
         """The config a call of operation runs with while the gateway is down (R7)."""
-        raise NotImplementedError
+        gen = resolve.resolve(self._state, operation, model=model, tenant=tenant, entity=entity, variant=variant)
+        return self._run(gen)
 
     def report(self, rows: list[CallRow]) -> ReportResult:
         """Post ledger rows of calls made elsewhere (R11)."""
-        raise NotImplementedError
+        return self._run(ledger.report(self._state, rows))
 
     def flush(self) -> int:
         """Wait for background work, post the queued rows, and return how many are still queued (R11)."""
-        raise NotImplementedError
+        return self._run(core.flush(self._state))
 
     def operation(
         self,
@@ -117,32 +197,116 @@ class Client:
         traceparent: str | None = None,
     ) -> Operation:
         """An operation with these options bound."""
-        raise NotImplementedError
+        return Operation(
+            self,
+            operation,
+            model=model,
+            max_tokens=max_tokens,
+            temperature=temperature,
+            thinking=thinking,
+            tenant=tenant,
+            entity=entity,
+            unit=unit,
+            session=session,
+            variant=variant,
+            run=run,
+            traceparent=traceparent,
+        )
 
     def http_client(self) -> httpx.Client:
         """An httpx.Client whose chat completions go through bobr, for the OpenAI client."""
         raise NotImplementedError
 
     def close(self) -> None:
-        """Close the HTTP connections."""
-        raise NotImplementedError
+        """Wait for the background jobs, then close the HTTP connections."""
+        self._perform(WaitBackground())
+        self._http.close()
 
     def __enter__(self) -> Client:
-        raise NotImplementedError
+        return self
 
     def __exit__(self, *exc: object) -> None:
-        raise NotImplementedError
+        self.close()
 
     def __repr__(self) -> str:
-        raise NotImplementedError
+        return f"Client(url={self.url!r})"  # never the key, a vendor key or a header
 
     def _run(self, gen: Generator[Effect, Any, T]) -> T:
         """Run a core generator to its end, performing each effect it yields."""
-        raise NotImplementedError
+        try:
+            effect = next(gen)
+            while True:
+                try:
+                    answer = self._perform(effect)
+                except Exception as e:
+                    # The effect failed: the generator sees the error where it yielded, and may handle it.
+                    effect = gen.throw(e)
+                else:
+                    effect = gen.send(answer)
+        except StopIteration as stop:
+            return stop.value
+        finally:
+            gen.close()
 
     def _perform(self, effect: Effect) -> Answer:
         """Perform one effect and return its answer."""
-        raise NotImplementedError
+        if isinstance(effect, HTTPRequest):
+            if effect.stream:
+                raise _not_here(effect)
+            return self._send(effect)
+        if isinstance(effect, Spawn):
+            thread = threading.Thread(target=self._background, args=(effect.gen,), daemon=True)
+            with self._state.lock:  # held across start, so WaitBackground never sees a thread not yet started
+                self._state.background.add(thread)
+                thread.start()
+            return None
+        if isinstance(effect, WaitBackground):
+            me = threading.current_thread()  # a background job that waits does not wait for itself
+            while True:
+                with self._state.lock:
+                    running = [
+                        t
+                        for t in self._state.background
+                        if isinstance(t, threading.Thread) and t is not me and t.is_alive()
+                    ]
+                if not running:
+                    return None
+                for thread in running:
+                    thread.join()
+        if isinstance(effect, WriteFile):
+            _configfile.write(effect.path, effect.data)
+            return None
+        raise _not_here(effect)  # ReadBody, CloseBody or TextEvent
+
+    def _send(self, effect: HTTPRequest) -> HTTPResponse | NoAnswer:
+        """Send one request and read its whole body."""
+        try:
+            resp = self._http.send(_request(self._http, effect), stream=True)
+        except _UNSENDABLE as e:
+            refused = type(e).__name__
+        except httpx.TransportError as e:
+            return _no_answer(e)
+        else:
+            try:
+                body = resp.read()
+            except httpx.RequestError:
+                # The headers came, so bobr answered: a body that broke, stalled or cannot be decoded after
+                # them is an empty body, never a gateway that is down, so the call is not sent a second time
+                # (R5, R13), and the error keeps the answer's status and call id.
+                body = b""
+            finally:
+                resp.close()
+            return _response(resp, body)
+        raise _unsendable(refused)
+
+    def _background(self, gen: Generator[Effect, Any, Any]) -> None:
+        """A background job's thread: run gen, drop its result and errors, then leave state.background."""
+        try:
+            with contextlib.suppress(Exception):
+                self._run(gen)
+        finally:
+            with self._state.lock:
+                self._state.background.discard(threading.current_thread())
 
 
 class Stream:
@@ -193,7 +357,21 @@ class Operation:
         run: str | None = None,
         traceparent: str | None = None,
     ) -> None:
-        raise NotImplementedError
+        self._client = client
+        self._operation = operation
+        self._options: dict[str, Any] = {
+            "model": model,
+            "max_tokens": max_tokens,
+            "temperature": temperature,
+            "thinking": thinking,
+            "tenant": tenant,
+            "entity": entity,
+            "unit": unit,
+            "session": session,
+            "variant": variant,
+            "run": run,
+            "traceparent": traceparent,
+        }
 
     def call(
         self,
@@ -212,7 +390,26 @@ class Operation:
         traceparent: str | None = None,
     ) -> Result:
         """Call the operation with the bound options."""
-        raise NotImplementedError
+        return self._client.call(
+            self._operation,
+            messages,
+            **_bind(
+                self._options,
+                {
+                    "model": model,
+                    "max_tokens": max_tokens,
+                    "temperature": temperature,
+                    "thinking": thinking,
+                    "tenant": tenant,
+                    "entity": entity,
+                    "unit": unit,
+                    "session": session,
+                    "variant": variant,
+                    "run": run,
+                    "traceparent": traceparent,
+                },
+            ),
+        )
 
     def stream(
         self,
@@ -231,4 +428,23 @@ class Operation:
         traceparent: str | None = None,
     ) -> Stream:
         """Stream the operation with the bound options."""
-        raise NotImplementedError
+        return self._client.stream(
+            self._operation,
+            messages,
+            **_bind(
+                self._options,
+                {
+                    "model": model,
+                    "max_tokens": max_tokens,
+                    "temperature": temperature,
+                    "thinking": thinking,
+                    "tenant": tenant,
+                    "entity": entity,
+                    "unit": unit,
+                    "session": session,
+                    "variant": variant,
+                    "run": run,
+                    "traceparent": traceparent,
+                },
+            ),
+        )
