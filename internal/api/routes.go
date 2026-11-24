@@ -87,6 +87,6 @@ func (a *API) Routes() []Route {
 
 		{"POST /v1/ledger/calls", core.RoleCall, FormatAdmin, a.notBuilt},
 
-		{"POST /mcp", core.RoleCall, FormatAdmin, a.notBuilt}, // the MCP task checks each tool's role
+		{"POST /mcp", core.RoleCall, FormatAdmin, a.mcpPost}, // each tool's route checks its own role
 	}
 }

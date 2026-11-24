@@ -58,6 +58,7 @@ func (a *API) Handler() http.Handler {
 	for _, rt := range a.Routes() {
 		mux.Handle(rt.Pattern, a.wrap(rt))
 	}
+	mux.Handle("/mcp", a.wrap(Route{Pattern: "/mcp", Role: RoleNone, Format: FormatAdmin, Handler: a.mcpNotAllowed}))
 	mux.Handle("/", a.wrap(Route{Pattern: "/", Role: RoleNone, Format: FormatAdmin, Handler: func(w http.ResponseWriter, r *http.Request) {
 		writeError(w, FormatAdmin, http.StatusNotFound, "not_found", "no such route")
 	}}))

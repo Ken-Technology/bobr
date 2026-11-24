@@ -92,8 +92,8 @@ type rpcError struct {
 
 // message is one parsed JSON-RPC request or notification.
 type message struct {
-	id     json.RawMessage            // as it came; nil for a notification
-	method string                     //
+	id     json.RawMessage // as it came; nil for a notification
+	method string
 	params map[string]json.RawMessage // nil when absent
 	meta   map[string]json.RawMessage // params._meta; nil when absent or not an object
 }
