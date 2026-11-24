@@ -32,8 +32,9 @@ func Fetcher(hc *http.Client, max int64, off bool) func(ctx context.Context, url
 	if hc == nil {
 		hc = outbound.NewClient(true)
 	}
-	c := *hc // never follow a redirect, whatever client the route was given
+	c := *hc // whatever client the route was given: never follow a redirect, never send a cookie
 	c.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+	c.Jar = nil
 	return func(ctx context.Context, url string) ([]byte, string, error) {
 		if !httpURL(url) {
 			return nil, "", fetchError("bobr: the media url must be an http or https URL")

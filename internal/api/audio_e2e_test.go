@@ -121,7 +121,9 @@ func audioHello() *core.TranscribeResponse {
 func audioSetup(t *testing.T, tweaks ...func(*api.Parts)) (*servertest.Server, *audioStub) {
 	t.Helper()
 	stub := &audioStub{
-		transcribe: func(context.Context, *core.TranscribeRequest) (*core.TranscribeResponse, error) { return audioHello(), nil },
+		transcribe: func(context.Context, *core.TranscribeRequest) (*core.TranscribeResponse, error) {
+			return audioHello(), nil
+		},
 		speak: func(context.Context, *core.SpeakRequest) (*core.SpeakResponse, error) {
 			return &core.SpeakResponse{Audio: []byte("ID3"), Usage: core.Usage{Units: 3, UnitKind: core.UnitCharacter}}, nil
 		},
@@ -294,7 +296,9 @@ func TestAudioTranscriptionRoute(t *testing.T) {
 		!sameJSON(t, decode(t, raw), `{"task":"transcribe","language":"","duration":0,"text":"","segments":[]}`) {
 		t.Fatalf("silence: %d %s", resp.StatusCode, raw)
 	}
-	stub.setTranscribe(func(context.Context, *core.TranscribeRequest) (*core.TranscribeResponse, error) { return audioHello(), nil })
+	stub.setTranscribe(func(context.Context, *core.TranscribeRequest) (*core.TranscribeResponse, error) {
+		return audioHello(), nil
+	})
 
 	// JSON with a URL: the stub gets the URL as it is and nothing is fetched; the capture keeps the host only.
 	resp, raw = srv.Do(t, "POST", "/v1/audio/transcriptions", `{"url":"https://example.com/a.mp3?sig=s3cret","diarize":true}`,
@@ -345,7 +349,9 @@ func TestAudioTranscriptionRoute(t *testing.T) {
 	if row = audioOneRow(t, srv, resp); row.Status != "error" || row.ErrorKind != core.ErrBadRequest {
 		t.Fatalf("row = %+v", row)
 	}
-	stub.setTranscribe(func(context.Context, *core.TranscribeRequest) (*core.TranscribeResponse, error) { return audioHello(), nil })
+	stub.setTranscribe(func(context.Context, *core.TranscribeRequest) (*core.TranscribeResponse, error) {
+		return audioHello(), nil
+	})
 
 	// Bodies bobr refuses: 400 invalid, one refused transcription row, nothing sent.
 	stub.mu.Lock()
