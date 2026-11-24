@@ -151,6 +151,30 @@ func TestRefusalAnswered(t *testing.T) {
 	}
 }
 
+// An override whose privacy asks for nothing ({}) never lifts an operation's requirement: the override's tenant is
+// refused like any other, and nothing reaches a vendor.
+func TestEmptyPrivacyKeepsRequirement(t *testing.T) {
+	srv := servertest.Start(t)
+	fakeA := fakevendor.Start(t)
+	srv.RegisterSlice(t, fakeA, nil)
+	srv.MustCLI(t, "set", "operation", "support.reply", "--patch", `{"settings":{"privacy":{"zdr":true}}}`, "--reason", "r")
+	resp, body := srv.Do(t, "PUT", "/admin/v1/objects/override/lift-t1",
+		`{"spec":{"tenant":"t1","operation":"support.reply","settings":{"privacy":{}}}}`, core.HeaderReason, "r")
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("put override: %d %s", resp.StatusCode, body)
+	}
+	chat := `{"model":"small-1","messages":[{"role":"user","content":"hi"}]}`
+	for _, tenant := range []string{"t1", "t2"} {
+		resp, body := srv.Do(t, "POST", "/v1/chat/completions", chat, core.HeaderOperation, "support.reply", core.HeaderTenant, tenant)
+		if v := decode(t, body); resp.StatusCode != http.StatusBadRequest || at(v, "error", "code") != "privacy_unmet" {
+			t.Errorf("tenant %s: %d %s", tenant, resp.StatusCode, body)
+		}
+	}
+	if n := len(fakeA.Requests()); n != 0 {
+		t.Fatalf("the fake vendor received %d requests, want none", n)
+	}
+}
+
 // A call that uses none of the tenancy features answers as before: the wrapper is transparent, and the call's
 // config hash is the registry's own.
 func TestPlainCallUnchanged(t *testing.T) {

@@ -158,17 +158,28 @@ func TestTenancyKinds(t *testing.T) {
 	}
 }
 
-// TestMergeTenancySettings: a narrower level's privacy requirement, allow-list and tenant_keys setting replace the
-// wider one whole, and a level that sets none of them keeps the wider one's.
+// TestMergeTenancySettings: a privacy requirement reaches the merged settings, a level that sets none keeps the
+// wider one's, and a level whose privacy asks for nothing ({}) never clears it, so an override cannot drop an
+// operation's zdr. A narrower allow-list and tenant_keys setting replace the wider one whole.
 func TestMergeTenancySettings(t *testing.T) {
-	wide := Settings{Privacy: &PrivacyNeed{ZDR: true}, Picks: &PickPolicy{Models: []PickModel{{Model: "a"}}}, TenantKeys: TenantKeysRequired}
+	keeps := func(n *PrivacyNeed) bool {
+		return n != nil && n.ZDR && n.NoTraining && slices.Equal(n.Regions, []string{"eu"})
+	}
+	need := func() *PrivacyNeed { return &PrivacyNeed{ZDR: true, NoTraining: true, Regions: []string{"eu"}} }
+	if got := MergeSettings(Settings{}, Settings{Privacy: need()}); !keeps(got.Privacy) {
+		t.Errorf("a requirement does not reach the merged settings: %+v", got.Privacy)
+	}
+	wide := Settings{Privacy: need(), Picks: &PickPolicy{Models: []PickModel{{Model: "a"}}}, TenantKeys: TenantKeysRequired}
 	got := MergeSettings(wide, Settings{MaxTokens: 5})
-	if got.Privacy != wide.Privacy || got.Picks != wide.Picks || got.TenantKeys != TenantKeysRequired {
+	if !keeps(got.Privacy) || got.Picks != wide.Picks || got.TenantKeys != TenantKeysRequired {
 		t.Errorf("a level that sets none of them: %+v", got)
 	}
-	narrow := Settings{Privacy: &PrivacyNeed{NoTraining: true}, Picks: &PickPolicy{}, TenantKeys: TenantKeysOff}
+	if got := MergeSettings(wide, Settings{Privacy: &PrivacyNeed{}}); !keeps(got.Privacy) {
+		t.Errorf("privacy {} cleared the wider requirement: %+v", got.Privacy)
+	}
+	narrow := Settings{Picks: &PickPolicy{}, TenantKeys: TenantKeysOff}
 	got = MergeSettings(wide, narrow)
-	if got.Privacy != narrow.Privacy || got.Picks != narrow.Picks || got.TenantKeys != TenantKeysOff {
+	if got.Picks != narrow.Picks || got.TenantKeys != TenantKeysOff {
 		t.Errorf("a level that sets them: %+v", got)
 	}
 }
