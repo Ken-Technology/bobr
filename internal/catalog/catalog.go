@@ -110,7 +110,7 @@ type Request struct {
 	Body   any               // marshaled as JSON; nil sends no body
 }
 
-// Command is one CLI command and, in a later task, one MCP tool.
+// Command is one CLI command and, unless CLIOnly, one MCP tool.
 type Command struct {
 	Path    []string // the words after "bobr": {"vendor", "add"}
 	Summary string   // one line: the CLI help and the MCP tool description
@@ -124,6 +124,13 @@ type Command struct {
 	Build       func(v Values) (Request, error)
 	// Print writes the human form of a successful response body. Nil prints the body as indented JSON.
 	Print func(w io.Writer, body []byte) error
+	// CLIOnly keeps the command off MCP: the CLI runs it, and the MCP server neither lists nor serves it.
+	CLIOnly bool
+}
+
+// ToolName is the MCP tool name of c: its words joined by "_". It is the only place a tool name is built.
+func ToolName(c Command) string {
+	return strings.Join(c.Path, "_")
 }
 
 // AllArgs is c.Args, plus reason and on-behalf-of (strings) and dry-run (bool) when c.Write.

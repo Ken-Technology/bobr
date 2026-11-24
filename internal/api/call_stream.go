@@ -23,6 +23,9 @@ type StreamStart struct {
 	Vendor     string
 	FellBack   bool   // an earlier attempt of this call failed
 	ResponseID string // the vendor's response id, or "chatcmpl-" + CallID when it sent none
+
+	Cache core.CacheLookup  // the response cache's answer, for X-Bobr-Cache and its reason; never a hit
+	Trace core.TraceContext // the call's trace context, for X-Bobr-Trace-Id
 }
 
 // StreamSink receives a streamed answer. It is format-neutral: the OpenAI route's sink writes OpenAI chunks,

@@ -1,0 +1,143 @@
+// Copyright 2026 The bobr Authors
+// SPDX-License-Identifier: Apache-2.0
+
+// The driver for the shared SDK cases (sdk/testcases): one JSON message per stdin line,
+// one JSON answer per stdout line, in order. Logs go to stderr only.
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using Bobr;
+
+BobrClient? client = null;
+
+while (await Console.In.ReadLineAsync() is { } line)
+{
+    if (line.Trim().Length == 0)
+    {
+        continue;
+    }
+    JsonObject answer;
+    try
+    {
+        answer = await Handle(JsonNode.Parse(line)!.AsObject());
+    }
+    catch (BobrException e)
+    {
+        answer = new JsonObject
+        {
+            ["ok"] = false,
+            ["error"] = new JsonObject
+            {
+                ["code"] = e.Code, ["message"] = e.Message, ["status"] = e.Status,
+                ["retry_after_ms"] = (long)e.RetryAfter.TotalMilliseconds, ["call_id"] = e.CallId, ["retryable"] = e.Retryable,
+            },
+        };
+    }
+    catch (Exception e)
+    {
+        answer = new JsonObject { ["ok"] = false, ["error"] = new JsonObject { ["code"] = "driver", ["message"] = e.ToString(), ["status"] = 0 } };
+    }
+    Console.Out.Write(answer.ToJsonString() + "\n");
+    Console.Out.Flush();
+}
+client?.Dispose();
+return 0;
+
+async Task<JsonObject> Handle(JsonObject m)
+{
+    var op = (string?)m["op"];
+    if (op == "config")
+    {
+        client?.Dispose();
+        client = new BobrClient(new BobrOptions
+        {
+            Url = (string?)m["url"],
+            Key = (string?)m["key"],
+            VendorKeys = m["vendor_keys"]?.AsObject().ToDictionary(kv => kv.Key, kv => (string)kv.Value!) ?? new Dictionary<string, string>(),
+            Timeout = TimeSpan.FromMilliseconds((double?)m["timeout_ms"] ?? 60000),
+            ResolveTtl = TimeSpan.FromMilliseconds((double?)m["resolve_ttl_ms"] ?? 300000),
+            ConfigPath = (string?)m["config_path"],
+        });
+        return new JsonObject { ["ok"] = true };
+    }
+    if (client is null)
+    {
+        throw new InvalidOperationException("the first message must be config");
+    }
+    switch (op)
+    {
+        case "call":
+            return Ok(Wire(await client.CallAsync(Request(m))));
+        case "stream":
+            var events = 0;
+            var text = "";
+            CallResult? result = null;
+            await foreach (var ev in client.StreamAsync(Request(m)))
+            {
+                if (ev.Text is not null)
+                {
+                    events++;
+                    text += ev.Text;
+                }
+                result = ev.Result ?? result;
+            }
+            if (result is null)
+            {
+                throw new InvalidOperationException("the stream ended without a result");
+            }
+            return new JsonObject { ["ok"] = true, ["events"] = events, ["text"] = text, ["result"] = Wire(result) };
+        case "resolve":
+            var resolved = await client.ResolveAsync(new ResolveQuery
+            {
+                Operation = (string)m["operation"]!, Model = (string?)m["model"],
+                Tenant = (string?)m["tenant"], Entity = (string?)m["entity"], Unit = (string?)m["unit"],
+            });
+            return new JsonObject { ["ok"] = true, ["resolved"] = JsonNode.Parse(resolved.Raw.GetRawText()) };
+        case "report":
+            var rows = m["rows"]?.AsArray().Select(r => r!.DeepClone().AsObject()).ToList() ?? [];
+            var report = await client.ReportAsync(rows);
+            return new JsonObject { ["ok"] = true, ["inserted"] = report.Inserted, ["skipped"] = report.Skipped };
+        case "flush":
+            return new JsonObject { ["ok"] = true, ["pending"] = await client.FlushAsync() };
+        default:
+            return new JsonObject { ["ok"] = false, ["error"] = new JsonObject { ["code"] = "driver", ["message"] = $"unknown op {op}", ["status"] = 0 } };
+    }
+}
+
+static CallRequest Request(JsonObject m) => new()
+{
+    Operation = (string)m["operation"]!,
+    Messages = m["messages"]?.AsArray().Select(x => new Message((string)x!["role"]!, (string)x["content"]!)).ToList() ?? [],
+    Model = (string?)m["model"],
+    MaxTokens = (int?)m["max_tokens"],
+    Temperature = (double?)m["temperature"],
+    Thinking = (string?)m["thinking"],
+    Tenant = (string?)m["tenant"],
+    Entity = (string?)m["entity"],
+    Unit = (string?)m["unit"],
+    Session = (string?)m["session"],
+};
+
+static JsonObject Wire(CallResult r) => new()
+{
+    ["text"] = r.Text,
+    ["finish_reason"] = r.FinishReason,
+    ["usage"] = new JsonObject
+    {
+        ["input_tokens"] = r.Usage.InputTokens, ["cache_read_tokens"] = r.Usage.CacheReadTokens,
+        ["cache_write_tokens"] = r.Usage.CacheWriteTokens, ["cache_write_long_tokens"] = r.Usage.CacheWriteLongTokens,
+        ["reasoning_tokens"] = r.Usage.ReasoningTokens, ["output_tokens"] = r.Usage.OutputTokens,
+    },
+    ["call_id"] = r.CallId,
+    ["vendor"] = r.Vendor,
+    ["model"] = r.Model,
+    ["variant"] = r.Variant,
+    ["cost_usd"] = r.CostUsd,
+    ["fell_back"] = r.FellBack,
+    ["via"] = r.Via,
+};
+
+static JsonObject Ok(JsonObject o)
+{
+    o["ok"] = true;
+    return o;
+}

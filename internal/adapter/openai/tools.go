@@ -226,11 +226,11 @@ func encodeTools(req *core.Request, out map[string]any) error {
 			out["parallel_tool_calls"] = false
 		}
 	}
-	switch rf := req.ResponseFormat; {
-	case rf == nil, rf.Type == "", rf.Type == "text":
-	case rf.Type == "json_object":
+	rf := req.ResponseFormat
+	switch jsonOutputMode(req) {
+	case "json_object":
 		out["response_format"] = map[string]string{"type": "json_object"}
-	case rf.Type == "json_schema":
+	case "json_schema":
 		name := rf.Name
 		if name == "" {
 			name = "response" // OpenAI requires a name
@@ -241,9 +241,20 @@ func encodeTools(req *core.Request, out map[string]any) error {
 		}
 		out["response_format"] = map[string]any{"type": "json_schema", "json_schema": js}
 	default:
-		return errors.New("response_format type must be text, json_object or json_schema")
+		if rf != nil && rf.Type != "" && rf.Type != "text" {
+			return errors.New("response_format type must be text, json_object or json_schema")
+		}
 	}
 	return nil
+}
+
+// jsonOutputMode is how a request's response format is sent to an OpenAI-format vendor, for
+// Response.SchemaMode: "json_object", "json_schema", or "" when no JSON output is asked.
+func jsonOutputMode(req *core.Request) string {
+	if rf := req.ResponseFormat; rf != nil && (rf.Type == "json_object" || rf.Type == "json_schema") {
+		return rf.Type
+	}
+	return ""
 }
 
 // encodeToolTurn writes a tool message, or an assistant message with tool calls. raw says whether a part's Raw

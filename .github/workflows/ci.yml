@@ -44,6 +44,34 @@ jobs:
       - name: Test
         run: make test
 
+  sdk-csharp:
+    name: sdk-csharp
+    runs-on: ${{ fromJSON(vars.BOBR_CI_RUNNER || '"ubuntu-latest"') }}
+    timeout-minutes: 20
+    env:
+      BOBR_TEST_PG_PORT: ${{ vars.BOBR_TEST_PG_PORT || '54329' }}
+      DOTNET_CLI_TELEMETRY_OPTOUT: '1'
+      DOTNET_NOLOGO: '1'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        env:
+          # The default, /usr/share/dotnet, is not writable on a self-hosted runner.
+          DOTNET_INSTALL_DIR: ${{ runner.tool_cache }}/dotnet
+        with:
+          dotnet-version: '10.0.x'
+      - name: Build and unit-test the SDK
+        run: |
+          dotnet build sdk/csharp/Bobr.Driver/Bobr.Driver.csproj -c Release -m:4
+          dotnet test sdk/csharp/Bobr.Tests/Bobr.Tests.csproj -c Release -m:4 --filter "FullyQualifiedName~Bobr.Tests"
+      - name: Start the test database
+        # Jobs on one self-hosted runner can race to create bobr-test-pg; the second try finds it.
+        run: make test-db || make test-db
+      - name: Shared SDK cases
+        run: make sdk-cases DRIVER="dotnet sdk/csharp/Bobr.Driver/bin/Release/net10.0/Bobr.Driver.dll"
+
   sdk-typescript:
     name: sdk-typescript
     runs-on: ${{ fromJSON(vars.BOBR_CI_RUNNER || '"ubuntu-latest"') }}

@@ -23,6 +23,7 @@ import (
 	"github.com/Ken-Technology/bobr/internal/secretbox"
 	"github.com/Ken-Technology/bobr/internal/sessionpin"
 	"github.com/Ken-Technology/bobr/internal/signin"
+	"github.com/Ken-Technology/bobr/internal/simple"
 	"github.com/Ken-Technology/bobr/internal/thinking"
 	"github.com/Ken-Technology/bobr/web"
 )
@@ -67,6 +68,16 @@ func Wire(cfg config.Config, st core.Store, log *slog.Logger, version string) (a
 		return api.Parts{}, err
 	}
 	p.Capturer = capture.New(st, capBox, p.Registry, p.Clock, log, capture.Options{})
+
+	p.Prompts = simple.Prompts{}
+
+	p.Cache = simple.Cache{}
+
+	p.Planner = simple.Planner{}
+
+	p.Admitter = simple.Admitters{}
+
+	p.Observer = simple.Observer{}
 
 	p.Router = sessionpin.New(p.Router, p.Clock)
 

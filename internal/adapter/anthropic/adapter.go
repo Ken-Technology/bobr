@@ -70,6 +70,7 @@ func (a *Adapter) Chat(ctx context.Context, t core.Target, req *core.Request) (*
 	if out == nil {
 		return nil, err // never a nil *core.Response beside a nil error
 	}
+	out.SchemaMode = jsonOutputMode(req, t)
 	return out, err
 }
 
