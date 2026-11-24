@@ -13,7 +13,6 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
-	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -639,7 +638,9 @@ func TestEveryFieldRoundTrips(t *testing.T) {
 		Tier: 1, FellBack: true, Stream: true,
 		Usage: core.Usage{InputTokens: 11, CacheReadTokens: 22, CacheWriteTokens: 33, CacheWriteLongTokens: 66,
 			ReasoningTokens: 44, OutputTokens: 55, Units: 6.5, UnitKind: "page", VendorCostUSD: &cost,
-			Raw: json.RawMessage(`{"prompt_tokens": 11, "completion_tokens": 55}`)},
+			Raw:              json.RawMessage(`{"prompt_tokens": 11, "completion_tokens": 55}`),
+			AudioInputTokens: 3, ImageInputTokens: 4, AudioOutputTokens: 5, ImageOutputTokens: 6, UnitsCounted: true,
+			Facts: map[string]string{"size": "1024x1792"}},
 		CostUSD: 0.000123456, CostSource: core.CostVendorReported, LatencyMS: 345, TTFTMS: 12, CacheStatus: "miss",
 		ThinkingAsked: core.ThinkingHigh, ThinkingSent: core.ThinkingMedium, PromptName: "reply-prompt", PromptVersion: 3,
 		Tenant: "tenant-1", Entity: "entity-1", UnitKey: "unit-1", ConfigHash: "cfg-1", Trusted: true, Source: "ingest",
@@ -658,11 +659,8 @@ func TestEveryFieldRoundTrips(t *testing.T) {
 			t.Fatalf("field %s is not set", v.Type().Field(i).Name)
 		}
 	}
-	// The usage fields the adapters contract added have no calls column yet; the task that stores them sets them in
-	// the row above and deletes this list, with usageNotStoredYet in internal/store/schema_test.go.
-	notStoredYet := []string{"AudioInputTokens", "ImageInputTokens", "AudioOutputTokens", "ImageOutputTokens", "UnitsCounted", "Facts"}
 	for i, u := 0, reflect.ValueOf(row.Usage); i < u.NumField(); i++ {
-		if u.Field(i).IsZero() && !slices.Contains(notStoredYet, u.Type().Field(i).Name) {
+		if u.Field(i).IsZero() {
 			t.Fatalf("field Usage.%s is not set", u.Type().Field(i).Name)
 		}
 	}
