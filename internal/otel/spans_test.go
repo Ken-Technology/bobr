@@ -263,6 +263,24 @@ func TestBuildSpansInternal(t *testing.T) {
 	if spans[2].Kind != tracepb.Span_SPAN_KIND_CLIENT {
 		t.Errorf("sent attempt %v", spans[2].Kind)
 	}
+	// circuit_open, limited, budget and privacy are INTERNAL only with no HTTP status: with one, the vendor
+	// was asked, so the span is CLIENT and carries bobr.attempt.sent.
+	for _, kind := range []core.ErrorKind{core.ErrCircuitOpen, core.ErrLimited, core.ErrBudget, core.ErrPrivacy} {
+		for _, code := range []int{0, 429} {
+			r := okRow(testCall, 1)
+			r.Status, r.ErrorKind, r.HTTPStatus = "error", kind, code
+			e := okEnd()
+			e.Rows = []core.CallRow{r}
+			s := BuildSpans(e, SpanInput{})[1]
+			wantKind, wantSent := tracepb.Span_SPAN_KIND_INTERNAL, any(nil)
+			if code != 0 {
+				wantKind, wantSent = tracepb.Span_SPAN_KIND_CLIENT, true
+			}
+			if s.Kind != wantKind || attrsOf(s)["bobr.attempt.sent"] != wantSent {
+				t.Errorf("%s with http_status %d: kind %v, bobr.attempt.sent %v", kind, code, s.Kind, attrsOf(s)["bobr.attempt.sent"])
+			}
+		}
+	}
 	// 30 ms before the sent attempt, 500 - 330 = 170 ms after it.
 	if got := attrsOf(spans[0])["bobr.overhead_ms"]; got != int64(200) {
 		t.Errorf("overhead %v, want 200", got)
@@ -276,6 +294,33 @@ func TestBuildSpansInternal(t *testing.T) {
 	end.Resolved = nil
 	if got := attrsOf(BuildSpans(end, SpanInput{})[0])["bobr.overhead_ms"]; got != nil {
 		t.Errorf("overhead with Resolved nil: %v", got)
+	}
+}
+
+func TestBuildSpansInvalidUTF8(t *testing.T) {
+	// A vendor or caller string that is not valid UTF-8 must not make proto.Marshal fail, which would drop
+	// the whole batch: the bad bytes become U+FFFD.
+	end := okEnd()
+	r := &end.Rows[0]
+	r.Status, r.ErrorKind, r.ErrorMessage = "error", core.ErrServer, "bad \xff answer"
+	r.Operation, r.VendorModel, r.Tenant, r.FinishReason = "support.\xfereply", "model-\xff", "tenant-\xff", "stop\xff"
+	spans := BuildSpans(end, SpanInput{Vendors: testVendors})
+	for i, s := range spans {
+		if _, err := proto.Marshal(s); err != nil {
+			t.Fatalf("span %d: %v", i, err)
+		}
+	}
+	if got := spans[1].Status.GetMessage(); got != "bad \uFFFD answer" {
+		t.Errorf("status message %q", got)
+	}
+	if spans[0].Name != "bobr support.\uFFFDreply" || spans[1].Name != "chat model-\uFFFD" {
+		t.Errorf("names %q, %q", spans[0].Name, spans[1].Name)
+	}
+	if got := attrsOf(spans[0])["bobr.tenant"]; got != "tenant-\uFFFD" {
+		t.Errorf("bobr.tenant %q", got)
+	}
+	if got := attrsOf(spans[1])["gen_ai.response.finish_reasons"]; got != "stop\uFFFD" {
+		t.Errorf("finish reasons %v", got)
 	}
 }
 

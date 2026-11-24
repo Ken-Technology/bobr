@@ -9,6 +9,7 @@ import (
 	"math"
 	"net/url"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/Ken-Technology/bobr/internal/core"
@@ -83,7 +84,7 @@ func callSpan(end core.CallEnd, traceID, spanID []byte) *tracepb.Span {
 	if last.Operation != "" {
 		name = "bobr " + last.Operation
 	}
-	s := &tracepb.Span{TraceId: traceID, SpanId: spanID, Name: name, Kind: tracepb.Span_SPAN_KIND_SERVER,
+	s := &tracepb.Span{TraceId: traceID, SpanId: spanID, Name: validUTF8(name), Kind: tracepb.Span_SPAN_KIND_SERVER,
 		StartTimeUnixNano: nanos(end.StartedAt), EndTimeUnixNano: nanos(end.EndedAt)}
 	if p, err := hex.DecodeString(end.Trace.ParentID); err == nil && len(p) == 8 {
 		s.ParentSpanId = p
@@ -154,7 +155,7 @@ func attemptSpan(end core.CallEnd, r core.CallRow, traceID, parent []byte, in Sp
 	if sent(r) {
 		kind = tracepb.Span_SPAN_KIND_CLIENT
 	}
-	s := &tracepb.Span{TraceId: traceID, SpanId: AttemptSpanID(r.ID), ParentSpanId: parent, Name: name, Kind: kind,
+	s := &tracepb.Span{TraceId: traceID, SpanId: AttemptSpanID(r.ID), ParentSpanId: parent, Name: validUTF8(name), Kind: kind,
 		StartTimeUnixNano: nanos(r.StartedAt), EndTimeUnixNano: nanos(r.StartedAt.Add(time.Duration(r.LatencyMS) * time.Millisecond))}
 	var a attrs
 	message := r.ErrorMessage
@@ -258,7 +259,7 @@ func status(a *attrs, r core.CallRow, message string) *tracepb.Status {
 		kind = errorOther
 	}
 	a.str(AttrErrorType, kind)
-	return &tracepb.Status{Code: tracepb.Status_STATUS_CODE_ERROR, Message: message}
+	return &tracepb.Status{Code: tracepb.Status_STATUS_CODE_ERROR, Message: validUTF8(message)}
 }
 
 // nanos is t in Unix nanoseconds; 0 for the zero time.
@@ -279,7 +280,7 @@ func (a *attrs) add(k string, v *commonpb.AnyValue) {
 
 func (a *attrs) str(k, v string) {
 	if v != "" {
-		a.add(k, &commonpb.AnyValue{Value: &commonpb.AnyValue_StringValue{StringValue: v}})
+		a.add(k, &commonpb.AnyValue{Value: &commonpb.AnyValue_StringValue{StringValue: validUTF8(v)}})
 	}
 }
 
@@ -303,10 +304,14 @@ func (a *attrs) double(k string, v float64) {
 	a.add(k, &commonpb.AnyValue{Value: &commonpb.AnyValue_DoubleValue{DoubleValue: v}})
 }
 
+// validUTF8 replaces bytes that are not UTF-8 with U+FFFD: proto.Marshal refuses such a string, which would
+// drop the whole batch the span is in.
+func validUTF8(s string) string { return strings.ToValidUTF8(s, "\uFFFD") }
+
 func (a *attrs) strs(k string, vs ...string) {
 	values := make([]*commonpb.AnyValue, len(vs))
 	for i, v := range vs {
-		values[i] = &commonpb.AnyValue{Value: &commonpb.AnyValue_StringValue{StringValue: v}}
+		values[i] = &commonpb.AnyValue{Value: &commonpb.AnyValue_StringValue{StringValue: validUTF8(v)}}
 	}
 	a.add(k, &commonpb.AnyValue{Value: &commonpb.AnyValue_ArrayValue{ArrayValue: &commonpb.ArrayValue{Values: values}}})
 }
