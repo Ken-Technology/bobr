@@ -2,7 +2,7 @@
 
 The fake vendor stands in for real AI vendors in every test, so no test makes a paid call. It speaks the OpenAI chat, embeddings and models formats, the Anthropic messages and models formats, and a rerank format. It answers with replies a test scripts and records every request it gets.
 
-A Go test starts one in-process with `fakevendor.Start(t)` and scripts it with `Script`, `SetDefault` and `Requests` (code in `internal/fakevendor`). A test in another process or container, a shell script or a person runs the command `bin/fakevendor` and scripts it over HTTP with the control routes under `/_fake/`. Both change the same state: the routes are thin wrappers over the Go methods.
+A Go test starts one in-process with `fakevendor.Start(t)` and scripts it with `Script`, `SetDefault`, `SetRules` and `Requests` (code in `internal/fakevendor`). A test in another process or container, a shell script or a person runs the command `bin/fakevendor` and scripts it over HTTP with the control routes under `/_fake/`. Both change the same state: the routes are thin wrappers over the Go methods.
 
 ## Start it
 
@@ -17,11 +17,14 @@ It prints `fake vendor at http://127.0.0.1:9901` and serves until it gets SIGINT
 | Flag | Default | Meaning |
 | -- | -- | -- |
 | `-listen` | `127.0.0.1:9901` | the address to listen on |
-| `-key` | none | the key every vendor-path request must carry, as `Authorization: Bearer <key>` or bare in any header (`x-api-key`, `api-key`). A request without it gets a 401 in the format's error shape. Empty means no key is checked. |
+| `-key` | none | the key every vendor-path request must carry, as `Authorization: Bearer <key>` or bare in any header (`x-api-key`, `api-key`). A request that carries neither it nor one of `-keys` gets a 401 in the format's error shape. With `-key` and `-keys` both empty, no key is checked. |
+| `-keys` | none | more keys, comma-separated, that a request may carry instead of `-key`, such as `-keys tk-acme,tk-globex`. See [Keys](#keys) |
 | `-delay` | `0` | the default answer's delay, a Go duration such as `300ms` |
 | `-max-inflight` | `0` | above 0: a chat, messages, embeddings or rerank request that would make more than this many in flight gets a 429 with `Retry-After: 1` |
 | `-ratelimit-requests` | `0` | above 0: OpenAI-format answers carry the `x-ratelimit-*-requests` headers for this many requests a minute |
 | `-ratelimit-tokens` | `0` | above 0: OpenAI-format answers carry the `x-ratelimit-*-tokens` headers for this many tokens a minute |
+| `-rules` | none | a JSON file of [rules](#rules), loaded at start. `POST /_fake/reset` brings them back |
+| `-seed` | `1` | seeds the random source that picks which answers of a rule with a `flip` use its other text |
 
 `-delay` sets the starting default answer. `PUT /_fake/default` with `{}` and `POST /_fake/reset` bring back the built-in default, which has no delay.
 
@@ -36,7 +39,7 @@ It prints `fake vendor at http://127.0.0.1:9901` and serves until it gets SIGINT
 | `GET /v1/models` | OpenAI or Anthropic | the list `PUT /_fake/models` set; see below |
 | `/hook`, `/hook/...` | none | the webhook receiver; see below |
 
-The built-in answer says `Hello from the fake vendor.`, finishes with `stop` and reports 12 prompt and 5 completion tokens. Each vendor-path request takes the next queued reply, or the default when the queue has none for its path. A path the fake does not know also takes the next queued reply: one with a `body` answers it, otherwise it gets a 404.
+The built-in answer says `Hello from the fake vendor.`, finishes with `stop` and reports 12 prompt and 5 completion tokens. Each vendor-path request takes the next queued reply; when the queue has none for its path, the first [rule](#rules) it matches answers, else the default. A path the fake does not know also takes the next queued reply or the first rule it matches: one with a `body` answers it, otherwise it gets a 404.
 
 ```sh
 curl 127.0.0.1:9901/v1/chat/completions -H 'Authorization: Bearer sk-fake-a' \
@@ -45,16 +48,19 @@ curl 127.0.0.1:9901/v1/chat/completions -H 'Authorization: Bearer sk-fake-a' \
 
 ## Control routes
 
-The routes under `/_fake/` take no key, are not recorded and never take a scripted reply. A body that is not JSON, has an unknown field, or has a bad value (a duration, a status, a count) answers 400 with `{"error": "<what is wrong>"}`. A wrong method answers 405, an unknown route under `/_fake/` 404, both with the same `error` shape. Every other answer is 200 with a JSON body.
+The routes under `/_fake/` take no key, are not recorded and never take a scripted reply or a rule. A body that is not JSON, has an unknown field, or has a bad value (a duration, a status, a count, a usage) answers 400 with `{"error": "<what is wrong>"}`. A wrong method answers 405, an unknown route under `/_fake/` 404, both with the same `error` shape. Every other answer is 200 with a JSON body.
 
 | Route | Body | Does |
 | -- | -- | -- |
 | `POST /_fake/script` | a JSON array of entries | appends the entries to the reply queue; answers `{"queued": <queue length>}` |
 | `PUT /_fake/default` | one entry | replaces the default answer for every request the queue does not answer; `{}` restores the built-in default |
 | `GET /_fake/requests` | none; optional `?path=<exact path>` | answers `{"count": <n>, "requests": [<request>, ...]}`, oldest first, only that path when given |
-| `POST /_fake/reset` | none | clears the queue, the default, the request log, the model list, the missing models and the rate-limit counts |
+| `POST /_fake/reset` | none | clears the queue, the default, the request log, the model list, the missing models and the rate-limit counts; brings back the keys and the rules the fake started with, and seeds the rules' random source again |
 | `PUT /_fake/models` | a JSON array of models | sets the list `GET /v1/models` answers |
 | `PUT /_fake/missing` | a JSON array of model ids | every chat, messages and embeddings request naming one of them answers 404 model not found; `[]` clears it |
+| `PUT /_fake/keys` | a JSON array of keys | replaces the accepted keys (`-key` and `-keys` together); `[]` turns the key check off. Answers `{"keys": <count>}` |
+| `PUT /_fake/rules` | a JSON array of rules | replaces the rules; `[]` clears them. Answers `{"rules": <count>}` |
+| `GET /_fake/rules` | none | answers the current rules, as a JSON array in the shape `PUT /_fake/rules` takes |
 
 ### POST /_fake/script
 
@@ -125,6 +131,23 @@ curl -X PUT 127.0.0.1:9901/_fake/missing -d '[]'
 
 A chat, messages or embeddings request whose body's `model` is a missing model is recorded, takes no scripted reply and answers 404. On the OpenAI paths: `{"error": {"message": "The model old-1 does not exist", "type": "invalid_request_error", "code": "model_not_found"}}`. On `/v1/messages`: `{"type": "error", "error": {"type": "not_found_error", "message": "model: old-1"}}`.
 
+### PUT /_fake/keys
+
+See [Keys](#keys).
+
+```sh
+curl -X PUT 127.0.0.1:9901/_fake/keys -d '["tk-acme"]'
+```
+
+### PUT /_fake/rules and GET /_fake/rules
+
+See [Rules](#rules).
+
+```sh
+curl -X PUT 127.0.0.1:9901/_fake/rules -d '[{"model":"judge-1","text":"{\"choice\": \"yes\"}"},{"text":"good reply"}]'
+curl 127.0.0.1:9901/_fake/rules
+```
+
 ## Entries
 
 An entry is one answer, for `POST /_fake/script` and `PUT /_fake/default`. Every field is optional; `{}` is the built-in answer.
@@ -138,7 +161,7 @@ An entry is one answer, for `POST /_fake/script` and `PUT /_fake/default`. Every
 | `body` | string | sent as is, with `status` and `Content-Type: application/json`, instead of a built answer |
 | `text` | string | the built answer's text |
 | `finish_reason` | string | the built answer's finish reason, in OpenAI's terms (`stop`, `length`, `tool_calls`, `content_filter`); Anthropic answers map it to their `stop_reason` |
-| `usage` | object: `prompt`, `completion`, `cached`, `reasoning` (numbers), `cost` (number), `completion_span` (number) | the built answer's usage, in OpenAI's terms: `prompt` includes `cached`, `completion` includes `reasoning`. `cost` adds a `cost` field to the OpenAI usage object, the way OpenRouter reports one. `completion_span` above 0 makes the completion tokens `completion + (h mod completion_span)`, where `h` is the first 4 bytes of the SHA-256 of the last user message's text as a big-endian number, so answers to different prompts cost different amounts |
+| `usage` | object: `prompt`, `completion`, `cached`, `reasoning`, `cache_write`, `cache_write_long` (numbers), `cost` (number), `completion_span` (number) | the built answer's usage, in OpenAI's terms: `prompt` includes `cached`, `cache_write` and `cache_write_long`, and `completion` includes `reasoning`. `cached` is the prompt tokens read from the vendor's prompt cache; `cache_write` and `cache_write_long` are the prompt tokens written to it at the short and at the long lifetime (Anthropic's 5 minutes and 1 hour). A negative count, or `cached + cache_write + cache_write_long` above `prompt`, answers 400. See [Prompt cache in the usage](#prompt-cache-in-the-usage). `cost` adds a `cost` field to the OpenAI usage object, the way OpenRouter reports one. `completion_span` above 0 makes the completion tokens `completion + (h mod completion_span)`, where `h` is the first 4 bytes of the SHA-256 of the last user message's text as a big-endian number, so answers to different prompts cost different amounts |
 | `stream` | object: `pieces` (array of strings), `gap` (duration string), `break_after` (number) | shapes a streamed OpenAI chat answer: one chunk per piece (absent splits the text before each space), `gap` before each piece after the first. `break_after` above 0 ends the stream after that many pieces with no finish chunk, no usage and no `[DONE]` |
 | `count` | number, 1 to 10000 | `/_fake/script` only: queue the entry this many times; absent is 1 |
 | `path` | string | `/_fake/script` only: only a request on this exact path takes the entry; a request on another path passes it by and takes the first entry it matches |
@@ -154,15 +177,105 @@ curl -X POST 127.0.0.1:9901/_fake/script -d '[{"status":400,"body":"{\"error\":{
 curl -X POST 127.0.0.1:9901/_fake/script -d '[{"text":"a chosen answer"}]'
 curl -X POST 127.0.0.1:9901/_fake/script -d '[{"finish_reason":"length"}]'
 curl -X POST 127.0.0.1:9901/_fake/script -d '[{"usage":{"prompt":100,"completion":20,"cached":40,"reasoning":5,"cost":0.25}}]'
+curl -X POST 127.0.0.1:9901/_fake/script -d '[{"usage":{"prompt":100,"completion":20,"cached":20,"cache_write":30,"cache_write_long":10}}]'
 curl -X PUT 127.0.0.1:9901/_fake/default -d '{"usage":{"prompt":10,"completion":5,"completion_span":10}}'
 curl -X POST 127.0.0.1:9901/_fake/script -d '[{"stream":{"pieces":["a","b","c"],"gap":"100ms","break_after":2}}]'
 curl -X POST 127.0.0.1:9901/_fake/script -d '[{"status":500,"count":3}]'
 curl -X POST 127.0.0.1:9901/_fake/script -d '[{"path":"/v1/embeddings","status":503}]'
 ```
 
+### Prompt cache in the usage
+
+The formats report the cache counts the way the real vendors do:
+
+| Format | Reports |
+| -- | -- |
+| Anthropic `/v1/messages`, plain and in the streamed `message_start` | `input_tokens`: `prompt` minus `cached`, `cache_write` and `cache_write_long`; `cache_read_input_tokens`: `cached`; `cache_creation_input_tokens`: `cache_write + cache_write_long`; and `cache_creation`: `{"ephemeral_5m_input_tokens": <cache_write>, "ephemeral_1h_input_tokens": <cache_write_long>}`, two zeros when there are no writes |
+| OpenAI chat | `prompt_tokens`: `prompt`, and `prompt_tokens_details.cached_tokens`: `cached`. OpenAI reports no cache writes, so neither does the fake |
+
+So `{"prompt": 100, "cached": 20, "cache_write": 30, "cache_write_long": 10}` answers on `/v1/messages` with `input_tokens` 40, `cache_read_input_tokens` 20, `cache_creation_input_tokens` 40, and `cache_creation` 30 and 10. In Go the same counts are `Usage.Cached`, `Usage.CacheWrite` and `Usage.CacheWriteLong`, in a `Reply` or from `Vendor.UsageFor`.
+
+## Keys
+
+The fake accepts a vendor-path request that carries one of its keys: `-key` and the `-keys` list (`Vendor.Key` and `Vendor.Keys` in Go, set before the first request). With none set, it checks no key. A request without an accepted key answers 401 in the format's error shape, is recorded and takes no scripted reply or rule. `GET /v1/models` checks the same keys.
+
+`PUT /_fake/keys` with a JSON array replaces the whole set, `-key` included, until `POST /_fake/reset` brings back the keys the fake started with. So a test can check that a key it removed is refused:
+
+```sh
+bin/fakevendor -listen 127.0.0.1:9901 -key sk-fake-a -keys tk-acme &
+curl -X PUT 127.0.0.1:9901/_fake/keys -d '["tk-acme","tk-globex"]'   # sk-fake-a now gets a 401
+curl -X PUT 127.0.0.1:9901/_fake/keys -d '[]'                        # any key, or none, is accepted
+curl -X POST 127.0.0.1:9901/_fake/reset                               # back to sk-fake-a and tk-acme
+```
+
+An empty key answers 400: `[""]` is refused, not read as "no check".
+
+## Rules
+
+A rule is a standing answer: it answers every request it matches, for as long as it is in place, and never runs out. Use one when a run needs the same answer many times, or different answers for different models or texts on one fake, such as a judge model and the model it judges. A rule is an [entry](#entries) (every field but `count`) plus conditions, all optional:
+
+| Field | Matches when |
+| -- | -- |
+| `path` | the request's path is exactly this |
+| `model` | the JSON body's `model` field is exactly this |
+| `contains` | any string value anywhere in the JSON body contains this text, case-sensitive (a field's name is not a value); for a body that is not JSON, the body's text does |
+| `fields` | an object of top-level body field to value, such as `{"reasoning_effort": "high"}`: each named field is present and, read as text, equals the value. A JSON string reads as its value, anything else as its JSON, in the rule and in the body: `{"n": 2}` matches `"n": 2` and `"n": "2"` |
+
+A rule matches when every condition it sets holds. A rule with no condition matches every request.
+
+A rule may also carry `flip`: `{"share": <0 to 1>, "text": "<another answer>"}`. That share of the answers the rule gives use `flip.text` in place of `text`, so a run gets a steady share of wrong answers. Which answers flip is drawn from one random source per fake, seeded at start with `-seed` (default 1; `Vendor.Seed` in Go, where 0 means 1) and seeded again by `POST /_fake/reset`. So repeated runs against a fresh fake give the same answers, and the answers within a run vary as a real model's do.
+
+**Order of answers.** A vendor-path request takes the next queued reply that matches it; else the **first** rule it matches; else the default. A request refused for its key, its missing model or `-max-inflight` takes none of them. The control routes, `/hook/...` and `GET /v1/models` take no rule.
+
+```sh
+curl -X PUT 127.0.0.1:9901/_fake/rules -d '[
+  {"model": "judge-1", "text": "{\"choice\": \"yes\"}"},
+  {"contains": "BAD", "text": "BAD reply"},
+  {"fields": {"reasoning_effort": "high"}, "text": "a careful answer", "flip": {"share": 0.1, "text": "a careless answer"}},
+  {"path": "/v1/embeddings", "status": 503},
+  {"text": "good reply"}
+]'
+```
+
+With these, a request to `judge-1` answers the JSON text; any other request whose body holds `BAD` answers `BAD reply`; one that sends `"reasoning_effort": "high"` answers `a careful answer`, about one time in ten `a careless answer`; an embeddings request answers 503; and every other request answers `good reply`, as many times as it is asked.
+
+`PUT /_fake/rules` replaces all the rules (`[]` clears them). A rule with `count`, an unknown field, a bad duration or status, or a `flip.share` outside 0 to 1 answers 400 with `{"error": "<what is wrong>"}`, and the rules stay as they were. `GET /_fake/rules` answers the current list, with only the fields that are set.
+
+**`-rules` file.** The same JSON array in a file, loaded at start. `POST /_fake/reset` brings these rules back; without `-rules`, it clears the rules. A file the fake cannot read or that holds a bad rule stops it with an error.
+
+```json
+[
+  {"model": "judge-1", "text": "{\"choice\": \"yes\"}"},
+  {"text": "good reply", "flip": {"share": 0.25, "text": "wrong"}}
+]
+```
+
+```sh
+bin/fakevendor -listen 127.0.0.1:9901 -rules rules.json -seed 7
+```
+
+In Go, `Vendor.SetRules([]fakevendor.Rule{...})` does what `PUT /_fake/rules` does. A `Rule` is a `Reply` plus `Path`, `Model`, `Contains`, `Fields` and `Flip`; the Reply's own `Path` is not used.
+
+## Recipes
+
+**Fail one request in four, for as long as a run lasts.** Script `[{"count": 3}, {"status": 500}]` repeated as many rounds as the run makes requests. Each `count` is at most 10000, so 250 rounds cover 1,000 requests:
+
+```sh
+round='{"count":3},{"status":500}'
+curl -X POST 127.0.0.1:9901/_fake/script -d "[$(yes "$round" | head -n 250 | paste -sd, -)]"
+```
+
+A rule cannot do this: `flip` changes only the text, and a rule's status holds for every answer it gives.
+
+**A webhook or notification receiver.** Point the webhook, notice channel or alert at `http://<fake>/hook/<name>`, then read what arrived with `GET /_fake/requests?path=/hook/<name>`:
+
+```sh
+curl '127.0.0.1:9901/_fake/requests?path=/hook/alerts'
+```
+
 ## Webhook receiver
 
-Any request to `/hook` or under `/hook/` is recorded and answered `200 {}`, with no key check, and takes no scripted reply. So a fake vendor can stand in for the change webhook, a notice channel or an alert receiver, and a reply scripted for the next vendor call is not taken by a webhook. Read what arrived with `GET /_fake/requests?path=`:
+Any request to `/hook` or under `/hook/` is recorded and answered `200 {}`, with no key check, and takes no scripted reply or rule. So a fake vendor can stand in for the change webhook, a notice channel or an alert receiver, and a reply scripted for the next vendor call is not taken by a webhook. Read what arrived with `GET /_fake/requests?path=`:
 
 ```sh
 curl -X POST 127.0.0.1:9901/hook/changes -d '{"event":"changed"}'
@@ -191,9 +304,11 @@ curl -si 127.0.0.1:9901/v1/chat/completions -d '{"model":"m-1"}' | grep -i x-rat
 
 A workstream adds what it emulates as a new file in `internal/fakevendor`, without editing the router or the control code. Each vendor gets its own `http.ServeMux`, built by `New` from what the files register in `init()`.
 
-- **Pattern routes.** `addFormat(pattern, format{answer: ..., fail: ...})` serves a `net/http` pattern such as `GET /v1/batches/{id}`. A request there is recorded, its key checked, and it takes the next queued reply; `answer` builds a 200, `fail` writes the format's error shape for any other status. In `answer`, `req.in.PathValue("id")` reads a wildcard and `req.v` is the vendor, for state a feature keeps per vendor. `Request.Pattern` holds the matched pattern (`""` for an unknown path). Set `missing` to check `PUT /_fake/missing`, `openAI` for the rate-limit headers, and `promptOnly` when the answer reports prompt tokens only.
+- **Pattern routes.** `addFormat(pattern, format{answer: ..., fail: ...})` serves a `net/http` pattern such as `GET /v1/batches/{id}`. A request there is recorded, its key checked, and it takes the next queued reply or rule; `answer` builds a 200, `fail` writes the format's error shape for any other status. In `answer`, `req.in.PathValue("id")` reads a wildcard and `req.v` is the vendor, for state a feature keeps per vendor. `Request.Pattern` holds the matched pattern (`""` for an unknown path). Set `missing` to check `PUT /_fake/missing`, `openAI` for the rate-limit headers, and `promptOnly` when the answer reports prompt tokens only.
+- **Per-format key check.** By default a format accepts an accepted key bare in any header or as `Authorization: Bearer <key>`. A vendor that sends its key another way sets `carries func(r *http.Request, key string) bool` on its format; the fake calls it for each accepted key. Two helpers in `keys.go` cover the common ways: `tokenAuth("Token")` accepts `Authorization: Token <key>` (the scheme in any case), and `queryKey("key")` accepts the key in the `key` query parameter or bare in any header, as `x-goog-api-key` sends it. For example `addFormat("POST /v1/listen", format{answer: ..., fail: ..., carries: tokenAuth("Token")})`.
 - **Named controls.** `addControl(name, func(v *Vendor, w http.ResponseWriter, r *http.Request))` serves `/_fake/<name>` and everything under it, on every vendor, with no key and no recording. Use it for a feature's own controls, such as a batch's state.
 - **Reset.** `POST /_fake/reset` (and `Vendor.Reset`) clears the built-in state, then calls each func in `Vendor.OnReset`. A feature that keeps state per vendor appends one, before the first request or while it holds the vendor's lock.
-- **Usage of a built answer.** `Vendor.UsageFor func(Request) *Usage`, when set, gives the usage of a built answer whose reply has none; returning nil means the default 12 and 5. A scripted `usage` wins over it.
+- **Command flags.** `addFlags(func(fs *flag.FlagSet) func(v *Vendor) error)`, called in `init()`, defines a feature's flags on the command's flag set and returns the func that applies their parsed values to the vendor (nil when there is nothing to apply). The command calls `DefineFlags(fs)` before it parses its flags and the func it returns once the vendor is made, before it prints its URL; the features' funcs run in the order they were added, and the first error stops the command. `keys.go` (`-keys`) and `rules.go` (`-rules`, `-seed`) are examples.
+- **Usage of a built answer.** `Vendor.UsageFor func(Request) *Usage`, when set, gives the usage of a built answer whose reply has none; returning nil means the default 12 and 5. A scripted or rule's `usage` wins over it. A fake prompt cache fills `Usage.Cached`, `Usage.CacheWrite` and `Usage.CacheWriteLong` through it; the formats report them as [above](#prompt-cache-in-the-usage).
 
-A Go test can do everything the routes do: `Script`, `SetDefault`, `Requests`, `SetModels`, `SetMissing`, `Reset` and the `Vendor` fields `Key`, `MaxInFlight`, `RateLimit`, `UsageFor` and `OnReset`.
+A Go test can do everything the routes do: `Script`, `SetDefault`, `SetRules`, `Requests`, `SetModels`, `SetMissing`, `Reset` and the `Vendor` fields `Key`, `Keys`, `Seed`, `MaxInFlight`, `RateLimit`, `UsageFor` and `OnReset`.

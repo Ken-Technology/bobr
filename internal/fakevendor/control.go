@@ -108,6 +108,11 @@ func (e entry) reply(script bool) (Reply, error) {
 			return Reply{}, fmt.Errorf("header %q is not a valid header", name)
 		}
 	}
+	if e.Usage != nil {
+		if err := e.Usage.check(); err != nil {
+			return Reply{}, err
+		}
+	}
 	delay, err := duration("delay", e.Delay)
 	if err != nil {
 		return Reply{}, err
@@ -122,6 +127,23 @@ func (e entry) reply(script bool) (Reply, error) {
 		r.Stream = &StreamReply{Pieces: e.Stream.Pieces, Gap: gap, BreakAfter: e.Stream.BreakAfter}
 	}
 	return r, nil
+}
+
+// check refuses a usage with a negative token count, or with more cache reads and writes than prompt tokens.
+func (u Usage) check() error {
+	for _, n := range []struct {
+		name  string
+		count int
+	}{{"prompt", u.Prompt}, {"completion", u.Completion}, {"cached", u.Cached}, {"reasoning", u.Reasoning},
+		{"cache_write", u.CacheWrite}, {"cache_write_long", u.CacheWriteLong}} {
+		if n.count < 0 {
+			return fmt.Errorf("usage.%s %d is negative", n.name, n.count)
+		}
+	}
+	if sum := u.Cached + u.CacheWrite + u.CacheWriteLong; sum > u.Prompt {
+		return fmt.Errorf("usage.cached + cache_write + cache_write_long is %d, above prompt %d", sum, u.Prompt)
+	}
+	return nil
 }
 
 // duration parses a Go duration such as "300ms"; "" is 0.
@@ -266,7 +288,7 @@ func (v *Vendor) serveModels(w http.ResponseWriter, r *http.Request) {
 	anthropic := r.Header.Get("anthropic-version") != ""
 	v.mu.Lock()
 	v.reqs = append(v.reqs, req)
-	refused := v.Key != "" && !carriesKey(r.Header, v.Key)
+	refused := !v.keyOK(r, nil)
 	models := slices.Clone(v.models)
 	v.mu.Unlock()
 	defer v.answered(req)

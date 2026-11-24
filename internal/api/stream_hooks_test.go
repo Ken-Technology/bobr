@@ -99,8 +99,9 @@ func (o *endObserver) of(t *testing.T, resp *http.Response) core.CallEnd {
 // A cache hit on a streamed call is replayed as a stream, and no vendor is called.
 func TestStreamReplaysACacheHit(t *testing.T) {
 	rec := &endObserver{}
+	start := time.Now()
 	srv, fakeA := streamOneVendor(t, func(p *api.Parts) {
-		p.Cache, p.Observer = hitCache{storedAt: time.Now().Add(-90 * time.Second)}, rec
+		p.Cache, p.Observer = hitCache{storedAt: start.Add(-90 * time.Second)}, rec
 	})
 	resp := streamPost(t, srv, streamSayHiUsage)
 	events := streamEvents(t, resp)
@@ -114,7 +115,7 @@ func TestStreamReplaysACacheHit(t *testing.T) {
 		t.Fatalf("usage chunk %s", events[len(events)-3])
 	}
 	h := resp.Header
-	if age := h.Get(core.HeaderCacheAge); h.Get(core.HeaderCache) != "hit" || (age != "90" && age != "91") ||
+	if age := h.Get(core.HeaderCacheAge); h.Get(core.HeaderCache) != "hit" || !ageSince(age, 90, start) ||
 		h.Get(core.HeaderTraceID) == "" || h.Values(core.HeaderVendor) != nil {
 		t.Fatalf("headers = %v", h)
 	}
