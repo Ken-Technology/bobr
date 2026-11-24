@@ -20,12 +20,12 @@ import (
 // testFS holds two skills, bobr-b and bobr-a, given out of order, and a folder that is not a skill.
 func testFS() fstest.MapFS {
 	return fstest.MapFS{
-		"bobr-b/SKILL.md":            {Data: []byte("---\nname: bobr-b\ndescription: The second skill.\n---\n# B\n")},
-		"bobr-b/references/z.md":     {Data: []byte("zeta\n")},
-		"bobr-b/references/a.md":     {Data: []byte("alpha\n")},
-		"bobr-a/SKILL.md":            {Data: []byte("---\nname: bobr-a\ndescription: >\n  The first\n  skill.\n---\n# A\n")},
-		"bobr-bad/SKILL.md":          {Data: []byte("---\nname: [unclosed\n---\n")},
-		"other/SKILL.md":             {Data: []byte("---\nname: other\ndescription: not a bobr skill\n---\n")},
+		"bobr-b/SKILL.md":             {Data: []byte("---\nname: bobr-b\ndescription: The second skill.\n---\n# B\n")},
+		"bobr-b/references/z.md":      {Data: []byte("zeta\n")},
+		"bobr-b/references/a.md":      {Data: []byte("alpha\n")},
+		"bobr-a/SKILL.md":             {Data: []byte("---\nname: bobr-a\ndescription: >\n  The first\n  skill.\n---\n# A\n")},
+		"bobr-bad/SKILL.md":           {Data: []byte("---\nname: [unclosed\n---\n")},
+		"other/SKILL.md":              {Data: []byte("---\nname: other\ndescription: not a bobr skill\n---\n")},
 		"bobr-nofile/references/x.md": {Data: []byte("no SKILL.md here\n")},
 	}
 }

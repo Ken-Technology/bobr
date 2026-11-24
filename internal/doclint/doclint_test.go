@@ -145,12 +145,12 @@ func TestFrontMatter(t *testing.T) {
 		"  - {path: guide/other.md, section: Start, title: T, owner: o}\n" +
 		"  - {path: later.md, section: Start, title: T, owner: o}\n"
 	root := testTree(t, map[string]string{
-		"docs/nav.yaml":    nav,
-		"docs/none.md":     "# No front matter\n",
-		"docs/maybe.md":    "---\ntest: maybe\n---\n# Maybe\n",
-		"docs/key.md":      "---\ntest: none\ntitle: Key\n---\n# Key\n",
-		"docs/fake.md":     "---\ntest: demo\nfakevendor: \"-x\"\n---\n# Fake\n",
-		"docs/notest.md":   "---\nfakevendor: [\"-x\"]\n---\n# No test\n",
+		"docs/nav.yaml":  nav,
+		"docs/none.md":   "# No front matter\n",
+		"docs/maybe.md":  "---\ntest: maybe\n---\n# Maybe\n",
+		"docs/key.md":    "---\ntest: none\ntitle: Key\n---\n# Key\n",
+		"docs/fake.md":   "---\ntest: demo\nfakevendor: \"-x\"\n---\n# Fake\n",
+		"docs/notest.md": "---\nfakevendor: [\"-x\"]\n---\n# No test\n",
 	})
 	wantProblems(t, lintTree(t, root),
 		"docs/fake.md:3: fakevendor must be a list of strings, like [\"-cache\", \"auto\"]",
