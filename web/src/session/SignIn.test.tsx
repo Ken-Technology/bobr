@@ -1,0 +1,64 @@
+// Copyright 2026 The bobr Authors
+// SPDX-License-Identifier: Apache-2.0
+
+import { describe, expect, it } from 'vitest';
+import { screen } from '@testing-library/react';
+import { renderWithApp } from '../test/render';
+
+describe('sign-in', () => {
+  it('shows only the sign-in screen when the server answers 401', async () => {
+    const { calls } = renderWithApp({ search: '?fixture=signed-out' });
+    expect(await screen.findByRole('link', { name: 'Continue with single sign-on' })).toBeTruthy();
+    expect(screen.queryByRole('navigation', { name: 'Sections' })).toBeNull();
+    expect(calls.map((c) => c.path).sort()).toEqual(['/admin/v1/me', '/healthz']);
+  });
+
+  it('explains a refused account', async () => {
+    renderWithApp({ search: '?fixture=signed-out&error=forbidden' });
+    expect(await screen.findByText(/cannot sign in to this bobr/)).toBeTruthy();
+    expect(window.location.search).toBe('?fixture=signed-out');
+  });
+
+  it('signs in with a key and sends it on every request', async () => {
+    const { calls, user } = renderWithApp({ search: '?fixture=key' });
+    await user.type(await screen.findByLabelText('API key'), 'bobr_test_key');
+    await user.click(screen.getByRole('button', { name: 'Sign in' }));
+    expect(await screen.findByRole('navigation', { name: 'Sections' })).toBeTruthy();
+    const me = calls.filter((c) => c.path === '/admin/v1/me').at(-1)!;
+    expect(me.headers['Authorization']).toBe('Bearer bobr_test_key');
+    expect(sessionStorage.getItem('bobr-key')).toBe('bobr_test_key');
+    expect(localStorage.getItem('bobr-key')).toBeNull();
+  });
+
+  it('refuses a key the server does not accept', async () => {
+    const { user } = renderWithApp({ search: '?fixture=key' });
+    await user.type(await screen.findByLabelText('API key'), 'wrong');
+    await user.click(screen.getByRole('button', { name: 'Sign in' }));
+    expect(await screen.findByText('That key was not accepted.')).toBeTruthy();
+    expect(sessionStorage.getItem('bobr-key')).toBeNull();
+  });
+
+  it('signs in through /admin/v1/status while /admin/v1/me is not built', async () => {
+    renderWithApp({ search: '?fixture=no-me' });
+    expect(await screen.findByRole('navigation', { name: 'Sections' })).toBeTruthy();
+    expect(screen.getAllByText('demo').length).toBeGreaterThan(0);
+  });
+
+  it('explains a sign-in that did not finish, keeping the hash', async () => {
+    renderWithApp({ search: '?fixture=signed-out&error=unauthorized', hash: '#/calls?status=error' });
+    expect(await screen.findByText('Sign-in did not finish. Try again.')).toBeTruthy();
+    expect(window.location.search).toBe('?fixture=signed-out');
+    expect(window.location.hash).toBe('#/calls?status=error');
+  });
+
+  it('keeps a key in localStorage when asked, and fetches nothing before signing in', async () => {
+    const { calls, user } = renderWithApp({ search: '?fixture=key' });
+    await user.type(await screen.findByLabelText('API key'), 'bobr_kept');
+    expect(calls.map((c) => c.path)).toEqual(['/healthz']);
+    await user.click(screen.getByLabelText('Keep me signed in on this device'));
+    await user.click(screen.getByRole('button', { name: 'Sign in' }));
+    expect(await screen.findByRole('navigation', { name: 'Sections' })).toBeTruthy();
+    expect(localStorage.getItem('bobr-key')).toBe('bobr_kept');
+    expect(sessionStorage.getItem('bobr-key')).toBeNull();
+  });
+});

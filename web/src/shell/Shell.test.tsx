@@ -1,0 +1,105 @@
+// Copyright 2026 The bobr Authors
+// SPDX-License-Identifier: Apache-2.0
+
+import { describe, expect, it, vi } from 'vitest';
+import { act, screen, within } from '@testing-library/react';
+import { api } from '../api/client';
+import { renderWithApp } from '../test/render';
+import { initials } from './Shell';
+
+// The screen tasks add their folders on top of this branch; the shell's own tests see none of them.
+vi.mock('./screens', () => ({ findScreen: () => undefined }));
+
+const names = (el: HTMLElement, role: 'link' | 'button') => within(el).getAllByRole(role).map((x) => x.textContent);
+
+describe('shell', () => {
+  it('lists the sections in the sidebar, the project, and the person', async () => {
+    renderWithApp();
+    const nav = await screen.findByRole('navigation', { name: 'Sections' });
+    expect(names(nav, 'link')).toEqual(['Spend', 'Operations', 'Models', 'Vendors', 'Calls']);
+    expect(within(nav).getByRole('link', { name: 'Spend' }).getAttribute('aria-current')).toBe('page');
+    const side = screen.getByRole('complementary');
+    expect(within(side).getByRole('link', { name: 'Settings' }).getAttribute('href')).toBe('#/settings');
+    expect(within(side).getByText('demo')).toBeTruthy();
+    expect(within(side).getByText('ana@example.com')).toBeTruthy();
+    expect(within(side).getByText('Admin')).toBeTruthy();
+    expect(within(side).getByText('AN')).toBeTruthy();
+    expect(screen.queryByText(/Prompts|Evals|Labels|Search or jump/)).toBeNull();
+  });
+
+  it('lists the phone bar in order, and More opens Vendors, Settings, the theme and Sign out', async () => {
+    const { user } = renderWithApp();
+    const bar = await screen.findByRole('navigation', { name: 'Sections on phone' });
+    expect([...names(bar, 'link'), ...names(bar, 'button')]).toEqual(['Spend', 'Operations', 'Models', 'Calls', 'More']);
+    await user.click(within(bar).getByRole('button', { name: 'More' }));
+    const sheet = screen.getByRole('dialog', { name: 'More' });
+    expect(names(sheet, 'link')).toEqual(['Vendors', 'Settings']);
+    expect(within(sheet).getByRole('group', { name: 'Theme' })).toBeTruthy();
+    expect(within(sheet).getByRole('button', { name: 'Sign out' })).toBeTruthy();
+  });
+
+  it('shows "Not in this build yet" for a section with no screen', async () => {
+    renderWithApp({ hash: '#/models' });
+    expect(await screen.findByText('Not in this build yet')).toBeTruthy();
+    expect(screen.getByRole('heading', { name: 'Models' })).toBeTruthy();
+    const nav = screen.getByRole('navigation', { name: 'Sections' });
+    expect(within(nav).getByRole('link', { name: 'Models' }).getAttribute('aria-current')).toBe('page');
+  });
+
+  it('shows "Nothing here" for an unknown path, with a link to Spend', async () => {
+    renderWithApp({ hash: '#/nope' });
+    expect(await screen.findByText('Nothing here')).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'Go to Spend' }).getAttribute('href')).toBe('#/spend');
+  });
+
+  it('shows Spend for an empty hash', async () => {
+    renderWithApp({ hash: '#' });
+    const nav = await screen.findByRole('navigation', { name: 'Sections' });
+    expect(within(nav).getByRole('link', { name: 'Spend' }).getAttribute('aria-current')).toBe('page');
+  });
+
+  it('switches the theme and remembers it', async () => {
+    const { user } = renderWithApp({ search: '?theme=dark' });
+    await user.click(await screen.findByRole('button', { name: 'Light theme' }));
+    expect(document.documentElement.className).toBe('light');
+    expect(localStorage.getItem('bobr-theme')).toBe('light');
+    expect(window.location.search).toBe('?theme=light');
+    expect(window.location.hash).toBe('#/spend');
+    expect(screen.getByRole('button', { name: 'Light theme' }).getAttribute('aria-pressed')).toBe('true');
+  });
+
+  it('signs out from the person menu', async () => {
+    const { calls, user } = renderWithApp();
+    await user.click(await screen.findByRole('button', { name: 'Account' }));
+    const menu = screen.getByRole('menu');
+    expect(within(menu).getByText('demo')).toBeTruthy();
+    await user.click(within(menu).getByRole('menuitem', { name: 'Sign out' }));
+    expect(await screen.findByRole('link', { name: 'Continue with single sign-on' })).toBeTruthy();
+    expect(calls.some((c) => c.method === 'POST' && c.path === '/auth/logout')).toBe(true);
+  });
+
+  it('signs out with a key by forgetting it', async () => {
+    const { calls, user } = renderWithApp({ search: '?fixture=key' });
+    await user.type(await screen.findByLabelText('API key'), 'bobr_k');
+    await user.click(screen.getByRole('button', { name: 'Sign in' }));
+    await user.click(await screen.findByRole('button', { name: 'Account' }));
+    await user.click(screen.getByRole('menuitem', { name: 'Sign out' }));
+    expect(await screen.findByLabelText('API key')).toBeTruthy();
+    expect(sessionStorage.getItem('bobr-key')).toBeNull();
+    expect(calls.some((c) => c.path === '/auth/logout')).toBe(false);
+  });
+
+  it('returns to the sign-in screen on a later 401', async () => {
+    renderWithApp({
+      routes: [{ method: 'GET', path: '/admin/v1/ended', reply: () => ({ status: 401, body: { error: { code: 'unauthorized', message: 'session ended' } } }) }],
+    });
+    await screen.findByRole('navigation', { name: 'Sections' });
+    await act(() => api.get('/admin/v1/ended').catch(() => undefined));
+    expect(await screen.findByRole('link', { name: 'Continue with single sign-on' })).toBeTruthy();
+    expect(screen.queryByRole('navigation', { name: 'Sections' })).toBeNull();
+  });
+
+  it('writes initials', () => {
+    expect([initials('Ana Moss'), initials('ana@example.com'), initials('API key'), initials('admin')]).toEqual(['AM', 'AN', 'AK', 'AD']);
+  });
+});
