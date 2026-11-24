@@ -8,12 +8,14 @@ package tenancy
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"maps"
 	"runtime/debug"
 	"slices"
 
 	"github.com/Ken-Technology/bobr/internal/core"
+	"github.com/Ken-Technology/bobr/internal/registry"
 )
 
 // Resolver wraps a core.Resolver with picks, tenant keys and privacy routing.
@@ -90,14 +92,52 @@ func (st *state) failClosed() error {
 		}
 	}
 	if st.res.Privacy != nil {
-		return &core.VendorError{Kind: core.ErrPrivacy, Message: "no vendor is left that meets the requirement"}
+		return privacyUnmet(st.res.Privacy, fmt.Sprintf("no vendor of model %s meets %s", st.res.ModelName, st.res.Privacy))
 	}
 	return core.Errorf(core.ErrInvalid, "no vendor is left in the route of model %s", st.res.ModelName)
 }
 
-// finish sets the flags, rebuilds the vendor list and recomputes the config hash. Task 02 of the tenancy
-// workstream fills it; nil until then.
+// finish sets the flags, rebuilds the vendor list and recomputes the config hash. Sensitive is set for a call that
+// requires zdr, and NoDirectFallback for a call with a requirement or an entry on a tenant key; neither is ever
+// cleared, since the operation or another wrapper may have set it. The hash is taken on a copy with every
+// credential blank and no Dropped, so a tenant key, or its rotation, never splits a config.
 func (st *state) finish() error {
+	res := st.res
+	if res.Privacy != nil && res.Privacy.ZDR {
+		res.Sensitive = true
+	}
+	res.Vendors = nil
+	for _, tier := range res.Model.Route {
+		for _, rv := range tier.Vendors {
+			if rv.Credential != "" {
+				res.NoDirectFallback = true
+			}
+			v, ok := st.snap.Vendors[rv.Vendor]
+			if !ok {
+				continue // the router refuses it, as for the registry's own answer
+			}
+			if res.Vendors == nil {
+				res.Vendors = map[string]core.VendorEndpoint{}
+			}
+			res.Vendors[rv.Vendor] = core.VendorEndpoint{Adapter: v.Adapter, BaseURL: v.BaseURL, KeyHeader: v.KeyHeader, MaxTokensField: v.MaxTokensField}
+		}
+	}
+	if res.Privacy != nil {
+		res.NoDirectFallback = true
+	}
+	res.Dropped = nil
+	if len(st.dropped) > 0 {
+		res.Dropped = st.dropped
+	}
+	hashed := *res
+	hashed.Model.Route = cloneRoute(res.Model.Route)
+	for _, tier := range hashed.Model.Route {
+		for i := range tier.Vendors {
+			tier.Vendors[i].Credential = ""
+		}
+	}
+	hashed.Dropped = nil
+	res.ConfigHash = registry.ConfigHash(&hashed)
 	return nil
 }
 

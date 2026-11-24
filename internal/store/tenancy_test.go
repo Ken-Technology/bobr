@@ -164,7 +164,7 @@ func TestCheckTenancyRunsOnWrites(t *testing.T) {
 	}
 	for _, p := range []core.PutObject{
 		put(core.KindVendor, "fake-a", `{"adapter":"openai","base_url":"http://127.0.0.1:9/v1","privacy":{"zdr":"account","evidence":"contract"}}`),
-		put(core.KindModel, "small-1", `{"types":["chat"],"route":[{"vendors":[{"vendor":"fake-a","vendor_model":"a-1","privacy":{"no_training":"account"}}]}]}`),
+		put(core.KindModel, "small-1", `{"types":["chat"],"route":[{"vendors":[{"vendor":"fake-a","vendor_model":"a-1","privacy":{"no_training":"account","evidence":"contract"}}]}]}`),
 		put(core.KindOperation, "support.reply", `{"group":"support","type":"chat","settings":{"model":"small-1","privacy":{"zdr":true},"tenant_keys":"off"}}`),
 	} {
 		if _, _, err := st.Put(ctx, p); err != nil {

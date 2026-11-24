@@ -20,7 +20,11 @@ func init() {
 		),
 		Write: true,
 		Build: func(v Values) (Request, error) {
-			spec := core.GroupSpec{Settings: settingsFrom(v), Owners: v.List("owner")}
+			settings, err := settingsFrom(v)
+			if err != nil {
+				return Request{}, err
+			}
+			spec := core.GroupSpec{Settings: settings, Owners: v.List("owner")}
 			return putObject(core.KindGroup, v.String("name"), spec, true), nil
 		},
 		Print: printWrite,
