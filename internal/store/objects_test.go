@@ -344,7 +344,7 @@ func TestLoadSnapshotSkipsWhatDoesNotDecode(t *testing.T) {
 	if err != nil || len(snap.Skipped) != 0 {
 		t.Fatalf("a clean snapshot: skipped %q, %v", snap.Skipped, err)
 	}
-	if _, err := st.Pool().Exec(ctx, `UPDATE registry_objects SET spec = spec || '{"region":"eu"}'
+	if _, err := st.Pool().Exec(ctx, `UPDATE registry_objects SET spec = spec || '{"unknown_field":"eu"}'
 		WHERE project = 'demo' AND kind = 'vendor' AND name = 'fake-a'`); err != nil {
 		t.Fatal(err)
 	}
@@ -355,7 +355,7 @@ func TestLoadSnapshotSkipsWhatDoesNotDecode(t *testing.T) {
 	if _, ok := snap.Vendors["fake-a"]; ok {
 		t.Error("vendor fake-a, which does not decode, is in the snapshot")
 	}
-	if len(snap.Skipped) != 1 || !strings.HasPrefix(snap.Skipped[0], "vendor fake-a: ") || !strings.Contains(snap.Skipped[0], "region") {
+	if len(snap.Skipped) != 1 || !strings.HasPrefix(snap.Skipped[0], "vendor fake-a: ") || !strings.Contains(snap.Skipped[0], "unknown_field") {
 		t.Errorf("skipped = %q, want vendor fake-a and its error", snap.Skipped)
 	}
 	if got := snap.SkippedNames; len(got) != 1 || !slices.Equal(got[core.KindVendor], []string{"fake-a"}) {
