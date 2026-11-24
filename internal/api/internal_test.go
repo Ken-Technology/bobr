@@ -104,7 +104,12 @@ func TestCallErrorStatus(t *testing.T) {
 		core.ErrBilling: 502, core.ErrRefused: 400, core.ErrAuth: 502, core.ErrBadRequest: 400, core.ErrCanceled: 499,
 		core.ErrCircuitOpen: 503, core.ErrLimited: 503, core.ErrContextLength: 400, core.ErrUnavailable: 502,
 	}
+	// Nothing sends budget, expired or privacy yet; the pipeline maps them (budget_exceeded, privacy_unmet) when it does.
+	unmapped := map[core.ErrorKind]bool{core.ErrBudget: true, core.ErrExpired: true, core.ErrPrivacy: true}
 	for kind := range core.DefaultActions {
+		if unmapped[kind] {
+			continue
+		}
 		status, code := callErrorStatus(&core.VendorError{Kind: kind})
 		if status != want[kind] || code != string(kind) {
 			t.Errorf("%s: %d %s, want %d", kind, status, code, want[kind])

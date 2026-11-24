@@ -26,7 +26,9 @@ import (
 // variant's when it has variants, since every call runs one) and of an
 // override that names an operation, whether or not the block sets vendors. A group, the settings object and an override on a group
 // have no type. A model write that drops a type some operation uses is not
-// refused: those calls answer 400 when they resolve.
+// refused: those calls answer 400 when they resolve. Nor is a block on a model
+// with no sync route entry that sets no vendor order: a live call on it fails
+// when it resolves, and the model's batch or flex lane may serve it.
 //
 // Objects are read as the write will leave them: from batch, the other writes
 // of the same PutMany, before the table.
@@ -133,6 +135,9 @@ func (s *PG) checkVendors(ctx context.Context, tx pgx.Tx, in core.PutObject, bat
 		}
 		if typed && !slices.Contains(m.Types, opType) {
 			return core.Errorf(core.ErrInvalid, "operation %s: model %s does not serve %s calls", opName, model, opType)
+		}
+		if len(chain[0].Vendors) == 0 {
+			continue
 		}
 		if _, err := core.EffectiveRoute(model, m.Route, chain[0].Vendors); err != nil {
 			return err

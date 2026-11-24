@@ -196,7 +196,7 @@ func ResolveFrom(snap *core.Snapshot, in core.ResolveInput) (*core.Resolved, err
 			res.Vendors[rv.Vendor] = core.VendorEndpoint{Adapter: v.Adapter, BaseURL: v.BaseURL, KeyHeader: v.KeyHeader, MaxTokensField: v.MaxTokensField}
 		}
 	}
-	res.ConfigHash = configHash(res)
+	res.ConfigHash = ConfigHash(res)
 	return res, nil
 }
 
@@ -252,11 +252,13 @@ func overrideMatches(o core.OverrideSpec, operation, group, tenant, entity strin
 		(o.Entity == "" || o.Entity == entity)
 }
 
-// configHash is the first 16 lowercase hex characters of the SHA-256 of the result as JSON, with ConfigHash
-// empty. encoding/json writes struct fields in order and map keys sorted, so one config has one hash.
-func configHash(res *core.Resolved) string {
+// ConfigHash is the first 16 lowercase hex characters of the SHA-256 of res as JSON, with ConfigHash,
+// Experiment and NoDirectFallback empty: a label or an SDK rule never changes what a call sends.
+// encoding/json writes struct fields in order and map keys sorted, so one config has one hash. A
+// resolver wrapper that changes a Resolved after ResolveFrom sets ConfigHash from it again.
+func ConfigHash(res *core.Resolved) string {
 	c := *res
-	c.ConfigHash = ""
+	c.ConfigHash, c.Experiment, c.NoDirectFallback = "", "", false
 	b, err := json.Marshal(c)
 	if err != nil {
 		return "" // a spec read from JSON always marshals

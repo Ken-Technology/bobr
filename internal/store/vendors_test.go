@@ -87,6 +87,17 @@ func TestVendorOrderIsCheckedAtWrite(t *testing.T) {
 	if !errors.Is(err, core.ErrInvalid) || !strings.Contains(err.Error(), "vendors names fake-a, which is not in the route of model small-2") {
 		t.Fatalf("a batch that moves the group to another model: %v", err)
 	}
+
+	// A vendor order names sync entries only. A model with no sync entry is a resolve error, not a write
+	// error: an operation on it that sets no vendor order is accepted.
+	must(obj(core.KindModel, "lanes-1", `{"types":["chat"],"route":[{"vendors":[{"vendor":"fake-a","vendor_model":"a-1"},
+		{"vendor":"fake-b","vendor_model":"b-1","lane":"batch"}]}]}`))
+	must(obj(core.KindModel, "batch-1", `{"types":["chat"],"route":[{"vendors":[{"vendor":"fake-a","vendor_model":"a-1","lane":"batch"}]}]}`))
+	must(obj(core.KindOperation, "d.batch", `{"group":"support","type":"chat","settings":{"model":"batch-1"}}`))
+	_, _, err = st.Put(ctx, obj(core.KindOperation, "d.lanes", `{"group":"support","type":"chat","settings":{"model":"lanes-1","vendors":["fake-b"]}}`))
+	if !errors.Is(err, core.ErrInvalid) || !strings.Contains(err.Error(), "vendors names fake-b, which is not in the sync route of model lanes-1") {
+		t.Fatalf("a vendor order that names a batch entry: %v", err)
+	}
 }
 
 // bobr itself may write: the actor kind "system" is accepted beside key and user.
