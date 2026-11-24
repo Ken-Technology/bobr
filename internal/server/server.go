@@ -26,12 +26,15 @@ import (
 // Server is bobr's parts and the HTTP handler built on them.
 type Server struct {
 	Parts   api.Parts
+	API     *api.API     // the API Build made on Parts; Handler serves its Handler. Jobs run with it.
 	Handler http.Handler // counts the requests in flight, so stopping can wait for them
 
 	inFlight sync.WaitGroup
 }
 
-// Build wires the parts on st, applies each tweak to them in order, and builds the handler.
+// Build wires the parts on st, applies each tweak to them in order, checks the jobs, and builds the API
+// and the handler. A job with no name, a name another job has, an Every under a second or no Run is
+// an error that names it.
 func Build(cfg config.Config, st core.Store, log *slog.Logger, version string, tweaks ...func(*api.Parts)) (*Server, error) {
 	p, err := Wire(cfg, st, log, version)
 	if err != nil {
@@ -40,8 +43,11 @@ func Build(cfg config.Config, st core.Store, log *slog.Logger, version string, t
 	for _, tweak := range tweaks {
 		tweak(&p)
 	}
-	s := &Server{Parts: p}
-	h := api.New(p).Handler()
+	if err := checkJobs(p.Jobs); err != nil {
+		return nil, err
+	}
+	s := &Server{Parts: p, API: api.New(p)}
+	h := s.API.Handler()
 	s.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		s.inFlight.Add(1)
 		defer s.inFlight.Done()
@@ -56,11 +62,14 @@ func Build(cfg config.Config, st core.Store, log *slog.Logger, version string, t
 	return s, nil
 }
 
-// Background starts the work beside the HTTP server (the registry poll and the change webhook
-// delivery) and returns stop, which ends that work, waits for it, waits up to 10 seconds for the
-// requests still in flight (a request that was cut off records its row as it ends), then calls
-// Parts.Ledger.Close (10-second timeout) when the Ledger is set. Call stop after the HTTP server
-// has stopped.
+// Background starts the work beside the HTTP server (the registry poll, the change webhook delivery
+// and one goroutine per job; jobs run only on a Server made by Build) and returns stop. stop ends that
+// work and waits for the poll and the delivery. Then, in one window of up to 10 seconds, it waits for
+// the requests still in flight (a request that was cut off records its row as it ends) and for each
+// job's goroutine, then its Drain. It closes the capture writer (10-second timeout), calls
+// Parts.Ledger.Close (10-second timeout) when the Ledger is set, and runs the closers, last added first
+// (one shared 10-second window). Call stop after the HTTP server has stopped; calls after the first do
+// nothing.
 func (s *Server) Background(ctx context.Context) (stop func()) {
 	ctx, cancel := context.WithCancel(ctx)
 	var wg sync.WaitGroup
@@ -80,18 +89,25 @@ func (s *Server) Background(ctx context.Context) (stop func()) {
 			r.Run(ctx)
 		}()
 	}
+	jobs := s.startJobs(ctx)
 	var once sync.Once
 	return func() {
 		once.Do(func() {
 			cancel()
 			wg.Wait()
+			// One window for the requests in flight and the jobs.
+			wctx, wcancel := context.WithTimeout(context.Background(), stopWait)
 			idle := make(chan struct{})
 			go func() { s.inFlight.Wait(); close(idle) }()
+			jobsDone := make(chan struct{})
+			go func() { s.waitJobs(wctx, jobs); close(jobsDone) }()
 			select {
 			case <-idle:
-			case <-time.After(10 * time.Second):
+			case <-wctx.Done():
 				s.Parts.Log.Warn("requests were still running when the ledger closed; their rows may be lost")
 			}
+			<-jobsDone // returns when wctx ends at the latest
+			wcancel()
 			if c, ok := s.Parts.Capturer.(interface{ Close(context.Context) error }); ok {
 				cctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 				if err := c.Close(cctx); err != nil {
@@ -106,6 +122,7 @@ func (s *Server) Background(ctx context.Context) (stop func()) {
 					s.Parts.Log.Warn("ledger: close", "err", err)
 				}
 			}
+			s.runClosers()
 		})
 	}
 }
