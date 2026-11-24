@@ -114,7 +114,7 @@ func TestKeyCheck(t *testing.T) {
 	}
 	// x-api-key carries a valid key on the Anthropic route, and only there.
 	resp, body = srv.Do(t, "POST", "/v1/messages", "{}", "Authorization", "", "x-api-key", srv.AdminKey)
-	if resp.StatusCode != 404 || at(decode(t, body), "error", "type") != "not_found_error" {
+	if resp.StatusCode != 400 || at(decode(t, body), "error", "type") != "invalid_request_error" || resp.Header.Get(core.HeaderCallID) == "" {
 		t.Fatalf("anthropic route with x-api-key: %d %s", resp.StatusCode, body)
 	}
 	resp, body = srv.Do(t, "GET", "/admin/v1/status", "", "Authorization", "", "x-api-key", srv.AdminKey)

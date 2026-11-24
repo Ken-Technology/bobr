@@ -85,7 +85,7 @@ func (a *API) Routes() []Route {
 
 		{"GET /v1/models", core.RoleCall, FormatOpenAI, a.listModels},
 
-		{"POST /v1/messages", core.RoleCall, FormatAnthropic, a.notBuilt},
+		{"POST /v1/messages", core.RoleCall, FormatAnthropic, a.messages},
 
 		{"POST /v1/calls", core.RoleCall, FormatAdmin, a.notBuilt},
 
