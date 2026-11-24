@@ -52,7 +52,7 @@ func TestDecodeSpec(t *testing.T) {
 		{"settings ok", KindSettings, `{"defaults":{"model":"m1"},"change_webhook_url":"https://example.com/hook","capture_days":7}`, ""},
 
 		// Decoding.
-		{"unknown kind", Kind("prompt"), `{}`, "unknown kind"},
+		{"unknown kind", Kind("no_such_kind"), `{}`, "unknown kind"},
 		{"unknown field", KindVendor, `{"adapter":"openai","base_url":"https://x.example","extra":1}`, "unknown field"},
 		{"unknown nested field", KindGroup, `{"settings":{"modle":"m1"}}`, "unknown field"},
 		{"not an object", KindGroup, `[]`, "JSON object"},
@@ -248,6 +248,13 @@ func TestDecodeSpecTypes(t *testing.T) {
 		// catalog: family, catalog_source
 		KindFamily:        {`{"catalog_family":"acme/swift","current":"m1"}`, &FamilySpec{CatalogFamily: "acme/swift", Current: "m1"}},
 		KindCatalogSource: {`{"kind":"seed"}`, &CatalogSourceSpec{Kind: "seed"}},
+
+		// prompts: prompt, prompt_labels
+		KindPrompt:       {`{"type":"text","text":"Hi {{name}}"}`, &PromptSpec{Type: "text", Text: "Hi {{name}}"}},
+		KindPromptLabels: {`{"labels":{"production":1}}`, &PromptLabelsSpec{Labels: map[string]int64{"production": 1}}},
+
+		// budgets: budget
+		KindBudget: {`{"match":{"group":["g1"]},"limit":5}`, &BudgetSpec{Match: BudgetScope{Group: []string{"g1"}}, Limit: 5}},
 
 		// observability: alert
 		KindAlert: {`{"measure":"calls","window":"1h","condition":{"op":"<","value":1}}`,

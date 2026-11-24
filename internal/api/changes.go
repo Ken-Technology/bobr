@@ -77,7 +77,7 @@ func (a *API) revertChange(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	a.revertTo(w, r, core.PutObject{Project: p.Project, Kind: ch.Kind, Name: ch.Name, Reason: reason,
-		Actor: p.Name, ActorKind: p.Kind, OnBehalfOf: onBehalfOf, DryRun: dryRun}, ch)
+		Actor: p.Name, ActorKind: p.Kind, ActorRole: p.Role, OnBehalfOf: onBehalfOf, DryRun: dryRun}, ch)
 }
 
 // revertObject reverts an object's newest change: POST /admin/v1/objects/{kind}/{name}/revert.
