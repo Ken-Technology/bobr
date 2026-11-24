@@ -28,6 +28,9 @@ type nativeCallRequest struct {
 	Run        string         `json:"run,omitempty"`
 	Settings   *core.Settings `json:"settings,omitempty"`
 
+	// prompts: the values that fill the bound prompt; strings, numbers or booleans.
+	Variables json.RawMessage `json:"variables,omitempty"`
+
 	Privacy *core.PrivacyNeed `json:"privacy,omitempty"` // tenancy: as X-Bobr-Privacy
 	Pick    string            `json:"pick,omitempty"`    // tenancy: as X-Bobr-Pick
 }
@@ -120,6 +123,24 @@ func (a *API) nativeCall(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	in.Pick = cmp.Or(bp, in.Pick)
+	// prompts: the top-level variables go on the request, where the fill step reads them. A number or a
+	// boolean is written as JSON writes it; request.variables takes strings only.
+	if v := bytes.TrimSpace(body.Variables); len(v) > 0 && string(v) != "null" {
+		switch {
+		case body.Request == nil:
+			bad(http.StatusBadRequest, "invalid", "variables need a request: they fill the prompt of a chat call")
+			return
+		case body.Request.Variables != nil:
+			bad(http.StatusBadRequest, "invalid", "variables are set at the top level and in request; send them once")
+			return
+		}
+		vars, err := core.ParseVariables(v)
+		if err != nil {
+			bad(http.StatusBadRequest, "invalid", err.Error()) // names the variables, never their values
+			return
+		}
+		body.Request.Variables = vars
+	}
 	if !body.Privacy.Empty() {
 		// tenancy: the body's requirement, in the header's form; the pipeline checks it as it checks the header. A bad
 		// header stays, so the pipeline refuses it. The labels are checked first: a comma inside one would turn into

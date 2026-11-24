@@ -78,4 +78,19 @@ def api_error(
     retryable: bool = False,
 ) -> APIError:
     """The APIError subclass for status, with the six fields of R4."""
-    raise NotImplementedError
+    cls = _BY_STATUS.get(status, APIError)
+    return cls(code, message, status=status, retry_after_ms=retry_after_ms, call_id=call_id, retryable=retryable)
+
+
+_BY_STATUS: dict[int, type[APIError]] = {
+    400: InvalidRequest,
+    401: AuthError,
+    403: AuthError,
+    404: InvalidRequest,
+    422: InvalidRequest,
+    429: RateLimited,
+    502: UpstreamError,
+    503: UpstreamError,
+    504: UpstreamError,
+}
+"""The APIError subclass of each status that has one."""
