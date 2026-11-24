@@ -6,6 +6,7 @@ package store
 import (
 	"context"
 	"errors"
+	"slices"
 
 	"github.com/jackc/pgx/v5"
 
@@ -13,12 +14,19 @@ import (
 )
 
 // checkVendors refuses a write whose settings name a vendor order
-// (Settings.Vendors) the model does not route to. The model a block's vendors
-// apply to is the nearest one set, from the block itself outwards: a variant,
-// its operation, the group, the project defaults; for an override, its own,
-// then those of the operation or group it names. A block whose model is set
-// nowhere (the call's own model decides) or names a model that does not exist
-// is not checked here: the resolver checks every call.
+// (Settings.Vendors) the model does not route to, and a write that puts an
+// operation on a model that does not serve the operation's type. The model a
+// block applies to is the nearest one set, from the block itself outwards: a
+// variant, its operation, the group, the project defaults; for an override,
+// its own, then those of the operation or group it names. A block whose model
+// is set nowhere (the call's own model decides) or names a model that does not
+// exist is not checked here: the resolver checks every call.
+//
+// The type is checked on each block of an operation (its own settings, or each
+// variant's when it has variants, since every call runs one) and of an
+// override that names an operation, whether or not the block sets vendors. A group, the settings object and an override on a group
+// have no type. A model write that drops a type some operation uses is not
+// refused: those calls answer 400 when they resolve.
 //
 // Objects are read as the write will leave them: from batch, the other writes
 // of the same PutMany, before the table.
@@ -57,6 +65,13 @@ func (s *PG) checkVendors(ctx context.Context, tx pgx.Tx, in core.PutObject, bat
 	}
 	// chains holds, for each settings block of the object, the block and then every wider level, nearest first.
 	var chains [][]core.Settings
+	// opName and opType are the operation the chains belong to; "" for an object with no type. untypedFirst
+	// skips the type check on the first chain when its nearest model is not the one a call runs: an
+	// operation's own block when it has variants (every call runs a variant, and each variant's chain holds
+	// the operation's block), and an override with no model of its own on such an operation.
+	var opName string
+	var opType core.OperationType
+	untypedFirst := false
 	var defaults, group core.Settings
 	wider := func(groupName string) ([]core.Settings, error) {
 		if err := errors.Join(read(core.KindSettings, "project", &defaults), read(core.KindGroup, groupName, &group)); err != nil {
@@ -77,6 +92,7 @@ func (s *PG) checkVendors(ctx context.Context, tx pgx.Tx, in core.PutObject, bat
 		if err != nil {
 			return err
 		}
+		opName, opType, untypedFirst = in.Name, v.Type, len(v.Variants) > 0
 		chains = [][]core.Settings{append([]core.Settings{v.Settings}, w...)}
 		for _, vr := range v.Variants {
 			chains = append(chains, append([]core.Settings{vr.Settings, v.Settings}, w...))
@@ -91,9 +107,15 @@ func (s *PG) checkVendors(ctx context.Context, tx pgx.Tx, in core.PutObject, bat
 			return err
 		}
 		chains = [][]core.Settings{append([]core.Settings{v.Settings, op.Settings}, w...)}
+		if v.Operation != "" {
+			// op.Type is "" when the operation does not exist. On an operation with variants, an override
+			// that sets no model runs the variant's model, which the operation's own write checked.
+			opName, opType, untypedFirst = v.Operation, op.Type, len(op.Variants) > 0 && v.Settings.Model == ""
+		}
 	}
-	for _, chain := range chains {
-		if len(chain[0].Vendors) == 0 {
+	for i, chain := range chains {
+		typed := opType != "" && !(i == 0 && untypedFirst)
+		if len(chain[0].Vendors) == 0 && !typed {
 			continue
 		}
 		model := ""
@@ -108,6 +130,9 @@ func (s *PG) checkVendors(ctx context.Context, tx pgx.Tx, in core.PutObject, bat
 		}
 		if len(m.Route) == 0 {
 			continue // no model set at any level, or one that is not registered
+		}
+		if typed && !slices.Contains(m.Types, opType) {
+			return core.Errorf(core.ErrInvalid, "operation %s: model %s does not serve %s calls", opName, model, opType)
 		}
 		if _, err := core.EffectiveRoute(model, m.Route, chain[0].Vendors); err != nil {
 			return err
