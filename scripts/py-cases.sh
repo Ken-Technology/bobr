@@ -12,6 +12,7 @@ set -eu
 
 cd "$(dirname "$0")/.."
 
+[ -f sdk/python/cases.txt ] || { echo "py-cases: sdk/python/cases.txt is missing" >&2; exit 1; }
 names=$(grep -v -e '^[[:space:]]*#' -e '^[[:space:]]*$' sdk/python/cases.txt | tr -d ' \t\r' || true)
 if [ -z "$names" ]; then
 	echo "py-cases: sdk/python/cases.txt lists no case" >&2

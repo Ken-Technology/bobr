@@ -33,6 +33,12 @@ class Usage(TypedDict, total=False):
     unit_kind: str
     vendor_cost_usd: float
     raw: dict[str, Any]
+    audio_input_tokens: int
+    image_input_tokens: int
+    audio_output_tokens: int
+    image_output_tokens: int
+    units_counted: bool
+    facts: dict[str, str]
 
 
 class Price(TypedDict, total=False):
@@ -44,8 +50,14 @@ class Price(TypedDict, total=False):
     cache_write_long: float
     reasoning: float
     output: float
+    audio_input: float
+    image_input: float
+    audio_output: float
+    image_output: float
     per_unit: float
     unit_kind: str
+    unit_name: str
+    unit_rules: list[dict[str, Any]]
     source_url: str
     as_of: str
     source: str
@@ -73,6 +85,8 @@ class RouteVendor(TypedDict, total=False):
     price: Price
     capabilities: dict[str, Any]
     timeout_ms: int
+    dialect: dict[str, Any]
+    via: str
 
 
 class Tier(TypedDict, total=False):

@@ -3388,8 +3388,7 @@ paths:
         "404":
           $ref: "#/components/responses/NotFound"
 
-  # surfaces: the agent skills the binary carries. Each answers 404 `not_found`
-  # "<route> is not built yet" until the task that builds it has merged.
+  # surfaces: the agent skills the binary carries (internal/skillset).
 
   /admin/v1/skills:
     get:

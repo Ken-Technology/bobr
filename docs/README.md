@@ -71,7 +71,7 @@ pages:
 - `path` is relative to `docs/`.
 - `section` is one of the `sections` listed at the top of the file.
 - `title` is the page's title in the site's menu.
-- `owner` is the task that writes the page, as `<workstream> <task>`.
+- `owner` is the task that writes the page, as `<workstream> <task>`, or the workstream alone; two owners separated by a comma.
 
 `strict: false` lets a line name a page that does not exist yet. `make docs-lint` fails a Markdown file under `docs/` that has no line (this note excepted), and with `strict: true`, a line whose page does not exist. Another workstream adds its own page and one line in `nav.yaml`, in the section it belongs to.
 

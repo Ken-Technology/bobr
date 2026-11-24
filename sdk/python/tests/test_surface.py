@@ -15,6 +15,7 @@ import pytest
 
 import bobr
 from bobr._core.state import State
+from bobr._driver import error_answer
 
 
 def run_driver(
@@ -88,17 +89,24 @@ def test_state_repr_hides_keys() -> None:
     assert "http://127.0.0.1:8080" in text
 
 
+def test_driver_not_built() -> None:
+    # In process, so the check stays true once the SDK methods are built.
+    assert error_answer("call", NotImplementedError()) == {
+        "ok": False,
+        "error": {"code": "driver", "message": "call is not built yet", "status": 0},
+    }
+
+
 @pytest.mark.parametrize("flags", [[], ["--async"]])
-def test_driver_not_built(flags: list[str]) -> None:
-    config = {"op": "config", "url": "http://127.0.0.1:9", "key": "k", "timeout_ms": 5000, "resolve_ttl_ms": 300000}
+def test_driver_call_before_config(flags: list[str]) -> None:
+    # No config message, so no client: the answer stays the driver's own whatever the SDK builds.
     call = {"op": "call", "operation": "support.reply", "messages": [{"role": "user", "content": "hi"}]}
-    answers, proc = run_driver([config, call], *flags)
+    answers, proc = run_driver([call], *flags)
     assert proc.returncode == 0, proc.stderr
-    assert len(answers) == 2, proc.stdout
-    assert answers[0] == {"ok": False, "error": {"code": "driver", "message": "config is not built yet", "status": 0}}
-    assert answers[1]["ok"] is False
-    assert answers[1]["error"]["code"] == "driver"
-    assert answers[1]["error"]["status"] == 0
+    assert len(answers) == 1, proc.stdout
+    assert answers[0]["ok"] is False
+    assert answers[0]["error"]["code"] == "driver"
+    assert answers[0]["error"]["status"] == 0
 
 
 @pytest.mark.parametrize("flags", [[], ["--async"]])
@@ -128,6 +136,6 @@ def test_driver_answers_a_bad_message() -> None:
 
 
 def test_driver_rejects_unknown_flag() -> None:
-    _, proc = run_driver([], "--via", "openai")
+    _, proc = run_driver([], "--no-such-flag")
     assert proc.returncode == 2
     assert "unknown flag" in proc.stderr
