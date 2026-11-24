@@ -174,7 +174,11 @@ func (m *Memory) load(ctx context.Context, project string) (*core.Snapshot, erro
 	if cur != nil && cur.LastChangeID > snap.LastChangeID {
 		return cur, nil
 	}
-	if (cur == nil && len(snap.Skipped) > 0) || (cur != nil && !slices.Equal(cur.Skipped, snap.Skipped)) {
+	var held []string
+	if cur != nil {
+		held = cur.Skipped
+	}
+	if !slices.Equal(held, snap.Skipped) {
 		m.log.Warn("registry: objects skipped because they do not decode", "project", project, "skipped", snap.Skipped)
 	}
 	m.snaps[project] = snap

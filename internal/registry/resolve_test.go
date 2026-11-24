@@ -353,9 +353,14 @@ func TestResolverRegistersUnknownOperation(t *testing.T) {
 	if _, err := st.CreateProject(ctx, "demo", admin, fmt.Sprintf("%064x", 1), false); err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err := st.Put(ctx, core.PutObject{Project: "demo", Kind: core.KindModel, Name: "small-1",
-		Spec:   json.RawMessage(`{"types":["chat"],"route":[{"vendors":[{"vendor":"fake-a","vendor_model":"small-1"}]}]}`),
-		Reason: "test", Actor: "admin", ActorKind: "key"}); err != nil {
+	if _, _, err := st.PutMany(ctx, []core.PutObject{
+		{Project: "demo", Kind: core.KindVendor, Name: "fake-a", Spec: json.RawMessage(`{"adapter":"openai","base_url":"http://127.0.0.1:9/v1"}`),
+			Reason: "test", Actor: "admin", ActorKind: "key"},
+		{Project: "demo", Kind: core.KindModel, Name: "small-1",
+			Spec:   json.RawMessage(`{"types":["chat"],"route":[{"vendors":[{"vendor":"fake-a","vendor_model":"small-1"}]}]}`),
+			Reason: "test", Actor: "admin", ActorKind: "key"},
+		{Project: "demo", Kind: core.KindGroup, Name: "support", Spec: json.RawMessage(`{}`), Reason: "test", Actor: "admin", ActorKind: "key"},
+	}); err != nil {
 		t.Fatal(err)
 	}
 	log := slog.New(slog.DiscardHandler)
