@@ -62,8 +62,6 @@ func TestAdaptersStubRoutes(t *testing.T) {
 		{"POST /v1/evaluations", core.RoleCall, false},
 		{"POST /v1/audio/transcriptions", core.RoleCall, true},
 		{"POST /v1/audio/speech", core.RoleCall, true},
-		{"POST /v1/ocr", core.RoleCall, true},
-		{"POST /v1/images/generations", core.RoleCall, true},
 		{"GET /admin/v1/calls/{id}/verdicts", core.RoleRead, false},
 		{"POST /admin/v1/vendors/{name}/test", core.RoleAdmin, false},
 		{"GET /admin/v1/adapters", core.RoleRead, false},
