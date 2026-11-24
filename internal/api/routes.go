@@ -234,6 +234,31 @@ func (a *API) Routes() []Route {
 
 		{"POST /mcp", core.RoleCall, FormatAdmin, a.mcpPost}, // each tool's route checks its own role
 
+		// budgets: the budgets workstream's routes; each handler is in its owner's file in internal/api.
+		{"GET /admin/v1/budgets", core.RoleRead, FormatAdmin, a.listBudgets},
+
+		{"GET /admin/v1/budgets/{name}", core.RoleRead, FormatAdmin, a.getBudget},
+
+		{"GET /admin/v1/budgets/{name}/explain", core.RoleRead, FormatAdmin, a.explainBudget},
+
+		{"POST /admin/v1/budgets/{name}/recount", core.RoleAdmin, FormatAdmin, a.recountBudget},
+
+		{"POST /admin/v1/budget-preview", core.RoleRead, FormatAdmin, a.previewBudget},
+
+		{"GET /admin/v1/budget-check", core.RoleCall, FormatAdmin, a.checkBudgets},
+
+		{"GET /admin/v1/budget-alerts", core.RoleRead, FormatAdmin, a.listBudgetAlerts},
+
+		{"GET /admin/v1/capacity", core.RoleRead, FormatAdmin, a.listCapacity},
+
+		{"POST /admin/v1/capacity/reset", core.RoleAdmin, FormatAdmin, a.resetCapacity},
+
+		{"POST /admin/v1/capacity/release", core.RoleAdmin, FormatAdmin, a.releaseHold},
+
+		{"PUT /admin/v1/bills", core.RoleAdmin, FormatAdmin, a.putBills},
+
+		{"GET /admin/v1/bills/reconcile", core.RoleRead, FormatAdmin, a.reconcileBills},
+
 		// catalog: the catalog workstream's routes; each handler is in internal/api/catalog_<part>.go.
 		{"POST /admin/v1/catalog/sync", core.RoleChange, FormatAdmin, a.catalogSync},
 

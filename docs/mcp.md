@@ -2,6 +2,8 @@
 
 bobr serves its admin commands as [Model Context Protocol](https://modelcontextprotocol.io) tools, so a coding agent can change bobr the way a person does with the `bobr` CLI. Each tool is one command of the CLI, built from the same command list, and a tool call makes exactly the admin API request that CLI command makes, with the same key. It passes the same key and role checks and writes the same audit row.
 
+It serves the CLI's command catalog except the commands that set a secret and the ones that import a file or need several requests: `bobr vendor key set`, `bobr secret set`, `bobr price set`, `bobr price import` and `bobr ledger import`. Run those with the CLI.
+
 There are two transports:
 
 - **stdio:** `bobr mcp` runs on the agent's machine and sends each tool call to your bobr server, as the CLI does.

@@ -31,6 +31,8 @@ type Snapshot struct {
 	FamilyVersion  map[string]int64             // each family object's version, for a write that expects it
 	CatalogSources map[string]CatalogSourceSpec // the project's catalog_source objects; only the catalog admin project's count
 
+	Budgets map[string]BudgetSpec // live budgets by name, with defaults
+
 	// tenancy: the live tenant keys and the stored picks, so a call reads neither from the database.
 	TenantKeys   map[string]TenantKey // live tenant keys by id, Sealed included
 	TenantKeyIDs map[string]string    // tenant + "\x00" + vendor to the id of its live key
@@ -272,6 +274,7 @@ type Store interface {
 	// cache: the response cache's store interface.
 
 	// budgets: the budgets' store interface.
+	BudgetStore
 
 	// batch: the batch lane's store interface.
 
@@ -351,6 +354,8 @@ type Resolved struct {
 	// NoDirectFallback tells an SDK never to call a vendor directly for this config, even while the
 	// gateway is down: a hard budget or a privacy rule would not hold there. Not in ConfigHash.
 	NoDirectFallback bool `json:"no_direct_fallback,omitempty"`
+	// BudgetSwitch is set when a spent budget moved the call to a cheaper model; not in ConfigHash.
+	BudgetSwitch *BudgetSwitch `json:"budget_switch,omitempty"`
 
 	// tenancy: set by the tenancy resolver wrapper; in ConfigHash, and empty for a call that uses none of it.
 	Privacy *PrivacyNeed `json:"privacy,omitempty"` // the call's requirement; nil when it has none

@@ -367,7 +367,7 @@ func ingestNormalize(row *core.CallRow, ops map[string]core.OperationSpec, model
 		ok      []string
 	}{
 		{"lane", row.Lane, []string{"", core.LaneSync, core.LaneFlex, core.LaneBatch}},
-		{"budget_action", row.BudgetAction, []string{"", core.BudgetRerouted, core.BudgetOver, core.BudgetBlocked}},
+		{"budget_action", row.BudgetAction, []string{"", core.BudgetRerouted, core.BudgetSwitched, core.BudgetOver, core.BudgetBlocked}},
 		{"payer", row.Payer, []string{"", core.PayerOperator, core.PayerTenant}},
 		{"schema_mode", row.SchemaMode, []string{"", "json_schema", "json_object", "tool"}},
 	} {
