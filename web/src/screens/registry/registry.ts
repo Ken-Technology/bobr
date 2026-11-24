@@ -224,6 +224,9 @@ export const TEMPLATES: Record<ObjectKind, unknown> = {
   prompt: { type: 'text', text: '' },
   prompt_labels: { labels: {} },
 
+  // budgets: the budget kind.
+  budget: { limit: 100 },
+
   // observability: the alert kind.
   alert: { measure: '', window: '5m', condition: { op: '>', value: 0 } },
 };
