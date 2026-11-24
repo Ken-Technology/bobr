@@ -1,0 +1,177 @@
+// Copyright 2026 The bobr Authors
+// SPDX-License-Identifier: Apache-2.0
+
+package catalog
+
+import (
+	"encoding/json"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/Ken-Technology/bobr/internal/core"
+)
+
+func mustFind(t *testing.T, words ...string) Command {
+	t.Helper()
+	c, rest, ok := Find(words)
+	if !ok || len(rest) != 0 {
+		t.Fatalf("Find(%q): %v %v", words, rest, ok)
+	}
+	return c
+}
+
+func TestFind(t *testing.T) {
+	c, rest, ok := Find([]string{"vendor", "key", "set", "fake-a", "--value", "x"})
+	if !ok || !slices.Equal(c.Path, []string{"vendor", "key", "set"}) || !slices.Equal(rest, []string{"fake-a", "--value", "x"}) {
+		t.Fatalf("Find: %v %v %v", c.Path, rest, ok)
+	}
+	c, rest, ok = Find([]string{"vendor", "add", "fake-a"})
+	if !ok || !slices.Equal(c.Path, []string{"vendor", "add"}) || !slices.Equal(rest, []string{"fake-a"}) {
+		t.Fatalf("Find: %v %v %v", c.Path, rest, ok)
+	}
+	for _, words := range [][]string{nil, {"vendor"}, {"nope"}, {"vendor", "key"}} {
+		if _, _, ok := Find(words); ok {
+			t.Errorf("Find(%q) found a command", words)
+		}
+	}
+}
+
+func TestAllIsSortedAndComplete(t *testing.T) {
+	var got []string
+	for _, c := range All() {
+		got = append(got, strings.Join(c.Path, " "))
+	}
+	want := []string{"group add", "model add", "op add", "op show", "status", "vendor add", "vendor key set"}
+	if !slices.Equal(got, want) {
+		t.Fatalf("All = %q, want %q", got, want)
+	}
+	for _, c := range All() {
+		positional := 0
+		for _, a := range c.AllArgs() {
+			if a.Positional {
+				positional++
+			}
+		}
+		if positional > 1 || c.Summary == "" || c.Build == nil {
+			t.Errorf("%v: %d positional args, summary %q", c.Path, positional, c.Summary)
+		}
+	}
+}
+
+func TestPrepareWrite(t *testing.T) {
+	add := mustFind(t, "vendor", "add")
+	v := Values{"name": "fake-a", "adapter": "openai", "base-url": "http://127.0.0.1:9901/v1"}
+	req, err := add.Prepare(v)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if req.Method != "PUT" || req.Path != "/admin/v1/objects/vendor/fake-a" || req.Header[core.HeaderReason] != "bobr vendor add fake-a" ||
+		req.Query.Get("dry_run") != "" || req.Header[core.HeaderOnBehalf] != "" {
+		t.Fatalf("request: %+v", req)
+	}
+	body, _ := json.Marshal(req.Body)
+	if string(body) != `{"expected_version":0,"spec":{"adapter":"openai","base_url":"http://127.0.0.1:9901/v1","key_ref":"fake-a"}}` {
+		t.Fatalf("body: %s", body)
+	}
+
+	v["reason"], v["on-behalf-of"], v["dry-run"] = "new vendor", "OPS-1", true
+	req, err = add.Prepare(v)
+	if err != nil || req.Header[core.HeaderReason] != "new vendor" || req.Header[core.HeaderOnBehalf] != "OPS-1" || req.Query.Get("dry_run") != "true" {
+		t.Fatalf("request: %+v %v", req, err)
+	}
+
+	delete(v, "adapter")
+	if _, err := add.Prepare(v); err == nil || !strings.Contains(err.Error(), "adapter") {
+		t.Fatalf("missing --adapter: %v", err)
+	}
+	if _, err := add.Prepare(Values{"adapter": "openai", "base-url": "x"}); err == nil || !strings.Contains(err.Error(), "name") {
+		t.Fatalf("missing name: %v", err)
+	}
+
+	needs := add
+	needs.NeedsReason = true
+	if _, err := needs.Prepare(Values{"name": "fake-a", "adapter": "openai", "base-url": "x"}); err == nil || !strings.Contains(err.Error(), "reason") {
+		t.Fatalf("NeedsReason with no reason: %v", err)
+	}
+
+	if _, err := add.Prepare(Values{"name": "fake-a", "adapter": "openai", "base-url": "x", "header": []string{"nope"}}); err == nil {
+		t.Fatal("a header with no = was accepted")
+	}
+}
+
+func TestAllArgsOfAWrite(t *testing.T) {
+	var names []string
+	for _, a := range mustFind(t, "vendor", "key", "set").AllArgs() {
+		names = append(names, a.Name)
+	}
+	for _, want := range []string{"vendor", "value", "reason", "on-behalf-of", "dry-run"} {
+		if !slices.Contains(names, want) {
+			t.Errorf("AllArgs of vendor key set has no %s: %v", want, names)
+		}
+	}
+	for _, a := range mustFind(t, "op", "show").AllArgs() {
+		if a.Name == "reason" || a.Name == "dry-run" {
+			t.Errorf("op show, a read, has %s", a.Name)
+		}
+	}
+}
+
+func TestPrepareDefaultsAndSpecs(t *testing.T) {
+	req, err := mustFind(t, "op", "add").Prepare(Values{"name": "support.reply", "group": "support",
+		"model": "small-1", "thinking": "low", "max-tokens": float64(512)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	body, _ := json.Marshal(req.Body)
+	want := `{"expected_version":0,"spec":{"group":"support","type":"chat","settings":{"model":"small-1","thinking":"low","max_tokens":512}}}`
+	if string(body) != want {
+		t.Fatalf("op add body:\n got %s\nwant %s", body, want)
+	}
+
+	req, err = mustFind(t, "model", "add").Prepare(Values{"name": "small-1",
+		"tier": []any{"fake-a", "fake-b=b-small,fake-c"}, "price-input": 1, "thinking-levels": "low, high"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	body, _ = json.Marshal(req.Body)
+	want = `{"expected_version":0,"spec":{"types":["chat"],"capabilities":{"thinking_levels":["low","high"]},"price":{"input":1},` +
+		`"route":[{"vendors":[{"vendor":"fake-a","vendor_model":"small-1"}]},` +
+		`{"vendors":[{"vendor":"fake-b","vendor_model":"b-small"},{"vendor":"fake-c","vendor_model":"small-1"}]}]}}`
+	if string(body) != want {
+		t.Fatalf("model add body:\n got %s\nwant %s", body, want)
+	}
+	if _, err := mustFind(t, "model", "add").Prepare(Values{"name": "m", "tier": []string{"a,,b"}}); err == nil {
+		t.Fatal("an empty vendor in a tier was accepted")
+	}
+
+	req, err = mustFind(t, "group", "add").Prepare(Values{"name": "support", "owner": []string{"a@example.com"}, "temperature": 0})
+	if err != nil {
+		t.Fatal(err)
+	}
+	body, _ = json.Marshal(req.Body)
+	if want = `{"expected_version":0,"spec":{"settings":{"temperature":0},"owners":["a@example.com"]}}`; string(body) != want {
+		t.Fatalf("group add body:\n got %s\nwant %s", body, want)
+	}
+}
+
+func TestRegisterPanicsOnDuplicate(t *testing.T) {
+	before := len(commands)
+	defer func() {
+		if recover() == nil {
+			t.Fatal("register of a duplicate path did not panic")
+		}
+		if len(commands) != before {
+			t.Fatal("a duplicate was added")
+		}
+	}()
+	register(Command{Path: []string{"status"}})
+}
+
+func TestValues(t *testing.T) {
+	v := Values{"i": float64(3), "f": 2, "l": []any{"a", "b"}, "s": "x", "b": true}
+	if v.Int("i") != 3 || v.Float("f") != 2 || !slices.Equal(v.List("l"), []string{"a", "b"}) ||
+		v.String("s") != "x" || !v.Bool("b") || !v.Has("s") || v.Has("nope") || v.String("nope") != "" {
+		t.Fatalf("Values: %v", v)
+	}
+}

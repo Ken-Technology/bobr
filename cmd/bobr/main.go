@@ -5,30 +5,20 @@
 package main
 
 import (
-	"fmt"
-	"io"
+	"context"
 	"os"
+	"os/signal"
+	"syscall"
+
+	"github.com/Ken-Technology/bobr/internal/cli"
 )
 
 // version is set at build time with -ldflags "-X main.version=<version>".
 var version = "dev"
 
-const usage = `Usage: bobr <command>
-
-Commands:
-  version    print the bobr version
-`
-
 func main() {
-	os.Exit(run(os.Args[1:], os.Stdout, os.Stderr))
-}
-
-// run executes one command and returns the process exit code.
-func run(args []string, stdout, stderr io.Writer) int {
-	if len(args) == 1 && args[0] == "version" {
-		fmt.Fprintf(stdout, "bobr %s\n", version)
-		return 0
-	}
-	fmt.Fprint(stderr, usage)
-	return 2
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	code := cli.Main(ctx, cli.Env{Args: os.Args[1:], Getenv: os.Getenv, Stdin: os.Stdin, Stdout: os.Stdout, Stderr: os.Stderr, Version: version})
+	stop()
+	os.Exit(code)
 }

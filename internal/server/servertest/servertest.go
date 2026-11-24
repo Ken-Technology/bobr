@@ -1,0 +1,132 @@
+// Copyright 2026 The bobr Authors
+// SPDX-License-Identifier: Apache-2.0
+
+// Package servertest boots bobr in-process on a fresh test database, for tests.
+package servertest
+
+import (
+	"context"
+	"crypto/rand"
+	"encoding/json"
+	"io"
+	"log/slog"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"strings"
+	"testing"
+
+	"github.com/Ken-Technology/bobr/internal/api"
+	"github.com/Ken-Technology/bobr/internal/config"
+	"github.com/Ken-Technology/bobr/internal/server"
+	"github.com/Ken-Technology/bobr/internal/store"
+	"github.com/Ken-Technology/bobr/internal/testdb"
+)
+
+// Server is bobr running in-process behind an httptest server.
+type Server struct {
+	URL      string            // "http://127.0.0.1:<port>", no trailing slash
+	Project  string            // "demo"; "" from StartEmpty
+	AdminKey string            // the admin key of project demo; "" from StartEmpty
+	Home     string            // HOME for CLI runs (a temp folder); `bobr init` writes .config/bobr/config.json under it
+	Env      map[string]string // what a CLI run sees: BOBR_URL, HOME, and BOBR_KEY after Start. Set BOBR_KEY to act as another key
+	Store    *store.PG
+	Parts    api.Parts // the parts the handler runs with, after the tweaks
+}
+
+// StartEmpty boots bobr in-process on testdb.Store(t) with a random master key, the registry poll running,
+// behind an httptest server, and stops it all when the test ends. No project exists yet.
+// Logs go nowhere unless BOBR_TEST_LOG is set, then to stderr.
+func StartEmpty(t testing.TB, tweaks ...func(*api.Parts)) *Server {
+	t.Helper()
+	st := testdb.Store(t)
+	key := make([]byte, 32)
+	_, _ = rand.Read(key)
+	cfg := config.Config{MasterKey: key, Listen: "127.0.0.1:0", LogLevel: "info"}
+	log := slog.New(slog.DiscardHandler)
+	if os.Getenv("BOBR_TEST_LOG") != "" {
+		log = slog.New(slog.NewJSONHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelDebug}))
+	}
+	srv, err := server.Build(cfg, st, log, "test", tweaks...)
+	if err != nil {
+		t.Fatalf("servertest: build: %v", err)
+	}
+	stop := srv.Background(context.Background())
+	hs := httptest.NewServer(srv.Handler)
+	t.Cleanup(func() {
+		hs.Close()
+		stop()
+	})
+	home := t.TempDir()
+	return &Server{
+		URL:   hs.URL,
+		Home:  home,
+		Env:   map[string]string{"BOBR_URL": hs.URL, "HOME": home},
+		Store: st,
+		Parts: srv.Parts,
+	}
+}
+
+// Start is StartEmpty, then POST /admin/v1/projects {"name":"demo"}. It fills Project and AdminKey and sets Env["BOBR_KEY"].
+func Start(t testing.TB, tweaks ...func(*api.Parts)) *Server {
+	t.Helper()
+	s := StartEmpty(t, tweaks...)
+	auth := ""
+	if s.Parts.BootstrapToken != "" {
+		auth = "Bearer " + s.Parts.BootstrapToken
+	}
+	resp, body := s.Do(t, "POST", "/admin/v1/projects", `{"name":"demo"}`, "Authorization", auth)
+	if resp.StatusCode != http.StatusCreated {
+		t.Fatalf("servertest: create project demo: %d %s", resp.StatusCode, body)
+	}
+	var out struct {
+		Project string `json:"project"`
+		Key     string `json:"key"`
+	}
+	if err := json.Unmarshal(body, &out); err != nil {
+		t.Fatalf("servertest: create project demo: %v: %s", err, body)
+	}
+	s.Project, s.AdminKey = out.Project, out.Key
+	s.Env["BOBR_KEY"] = out.Key
+	return s
+}
+
+// Do sends one request with Authorization: Bearer s.AdminKey and returns the response and its read body.
+// header is name, value pairs; a pair for Authorization replaces the key, and an empty value drops it.
+func (s *Server) Do(t testing.TB, method, path, body string, header ...string) (*http.Response, []byte) {
+	t.Helper()
+	if len(header)%2 != 0 {
+		t.Fatalf("servertest: Do takes header name, value pairs; got %d strings", len(header))
+	}
+	var rd io.Reader
+	if body != "" {
+		rd = strings.NewReader(body)
+	}
+	req, err := http.NewRequest(method, s.URL+path, rd)
+	if err != nil {
+		t.Fatalf("servertest: %v", err)
+	}
+	if body != "" {
+		req.Header.Set("Content-Type", "application/json")
+	}
+	if s.AdminKey != "" {
+		req.Header.Set("Authorization", "Bearer "+s.AdminKey)
+	}
+	for i := 0; i < len(header); i += 2 {
+		if header[i+1] == "" {
+			req.Header.Del(header[i])
+		} else {
+			req.Header.Set(header[i], header[i+1])
+		}
+	}
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatalf("servertest: %s %s: %v", method, path, err)
+	}
+	defer resp.Body.Close()
+	b, err := io.ReadAll(resp.Body)
+	if err != nil {
+		t.Fatalf("servertest: %s %s: read body: %v", method, path, err)
+	}
+	return resp, b
+}

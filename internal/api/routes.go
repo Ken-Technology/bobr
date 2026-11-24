@@ -1,0 +1,60 @@
+// Copyright 2026 The bobr Authors
+// SPDX-License-Identifier: Apache-2.0
+
+package api
+
+import (
+	"net/http"
+
+	"github.com/Ken-Technology/bobr/internal/core"
+)
+
+// RoleNone marks a route that needs no key.
+const RoleNone core.Role4Key = ""
+
+// Route is one route of the API.
+type Route struct {
+	Pattern string        // a net/http ServeMux pattern: "METHOD /path/{param}"
+	Role    core.Role4Key // the lowest role allowed; RoleNone needs no key
+	Format  ErrorFormat   // how errors on this route are written, the key check's included
+	Handler http.HandlerFunc
+}
+
+// Routes is every route in api/openapi.yaml.
+func (a *API) Routes() []Route {
+	return []Route{
+		{"GET /healthz", RoleNone, FormatAdmin, a.healthz},
+		{"GET /admin/v1/status", core.RoleRead, FormatAdmin, a.status},
+		{"POST /admin/v1/projects", RoleNone, FormatAdmin, a.createProject},
+		{"GET /admin/v1/objects/{kind}", core.RoleRead, FormatAdmin, a.listObjects},
+		{"GET /admin/v1/objects/{kind}/{name}", core.RoleRead, FormatAdmin, a.getObject},
+		{"PUT /admin/v1/objects/{kind}/{name}", core.RoleChange, FormatAdmin, a.putObject},
+		{"DELETE /admin/v1/objects/{kind}/{name}", core.RoleChange, FormatAdmin, a.deleteObject},
+		{"GET /admin/v1/changes", core.RoleRead, FormatAdmin, a.notBuilt},
+		{"POST /admin/v1/changes/{id}/revert", core.RoleChange, FormatAdmin, a.notBuilt},
+		{"GET /admin/v1/export", core.RoleRead, FormatAdmin, a.notBuilt},
+		{"POST /admin/v1/apply", core.RoleChange, FormatAdmin, a.notBuilt},
+		{"GET /admin/v1/keys", core.RoleAdmin, FormatAdmin, a.notBuilt},
+		{"POST /admin/v1/keys", core.RoleAdmin, FormatAdmin, a.notBuilt},
+		{"DELETE /admin/v1/keys/{id}", core.RoleAdmin, FormatAdmin, a.notBuilt},
+		{"PUT /admin/v1/secrets/{name}", core.RoleAdmin, FormatAdmin, a.putSecret},
+		{"GET /admin/v1/calls", core.RoleRead, FormatAdmin, a.notBuilt},
+		{"GET /admin/v1/calls/{id}", core.RoleRead, FormatAdmin, a.notBuilt},
+		{"GET /admin/v1/calls/{id}/capture", core.RoleRead, FormatAdmin, a.notBuilt},
+		{"GET /admin/v1/spend", core.RoleRead, FormatAdmin, a.notBuilt},
+		{"GET /admin/v1/resolve", core.RoleCall, FormatAdmin, a.notBuilt},
+		{"GET /admin/v1/me", core.RoleRead, FormatAdmin, a.notBuilt},
+		{"POST /admin/v1/ledger/import", core.RoleAdmin, FormatAdmin, a.notBuilt},
+		{"GET /auth/login", RoleNone, FormatAdmin, a.notBuilt},
+		{"GET /auth/callback", RoleNone, FormatAdmin, a.notBuilt},
+		{"POST /auth/logout", RoleNone, FormatAdmin, a.notBuilt},
+		{"POST /v1/chat/completions", core.RoleCall, FormatOpenAI, a.notBuilt},
+		{"POST /v1/embeddings", core.RoleCall, FormatOpenAI, a.notBuilt},
+		{"POST /v1/rerank", core.RoleCall, FormatAdmin, a.notBuilt},
+		{"GET /v1/models", core.RoleCall, FormatOpenAI, a.notBuilt},
+		{"POST /v1/messages", core.RoleCall, FormatAnthropic, a.notBuilt},
+		{"POST /v1/calls", core.RoleCall, FormatAdmin, a.notBuilt},
+		{"POST /v1/ledger/calls", core.RoleCall, FormatAdmin, a.notBuilt},
+		{"POST /mcp", core.RoleCall, FormatAdmin, a.notBuilt}, // the MCP task checks each tool's role
+	}
+}

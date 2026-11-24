@@ -66,6 +66,8 @@ paths:
       summary: Liveness check, and how the web app signs in
       description: |
         `sign_in` is `oidc` when the server has `BOBR_OIDC_ISSUER`, else `key`.
+        Liveness probes use this route, which does not read the database.
+        `/admin/v1/status` checks a key, so it fails while the database is down.
       x-bobr-role: none
       security: []
       responses:
@@ -188,9 +190,11 @@ paths:
         Needs the `change` role, or `admin` for kinds `vendor` and `settings`.
         The spec is validated for its kind; unknown fields are an error. With
         `expected_version`, the write fails with `conflict` unless the stored
-        version matches (0 means the object must not exist yet). With
-        `dry_run=true`, nothing is written and the answer holds the object and
-        change as they would be, with change `id` 0.
+        version matches (0 means the object must not exist yet). A create that
+        races another create of the same object answers `conflict` (409), even
+        without `expected_version`; retry it. With `dry_run=true`, nothing is
+        written and the answer holds the object and change as they would be,
+        with change `id` 0. An unknown `kind` answers `not_found` (404).
       x-bobr-role: change
       parameters:
         - $ref: "#/components/parameters/Reason"
@@ -217,6 +221,8 @@ paths:
           $ref: "#/components/responses/Unauthorized"
         "403":
           $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
         "409":
           $ref: "#/components/responses/Conflict"
     delete:
@@ -2508,12 +2514,14 @@ components:
           $ref: "#/components/schemas/Change"
     NoChange:
       type: object
-      description: The new spec equals the stored one; nothing was written.
+      description: The new spec equals the stored one; nothing was written. `object` is the stored object.
       required: [changed, error]
       properties:
         changed:
           type: boolean
           const: false
+        object:
+          $ref: "#/components/schemas/Object"
         error:
           type: object
           required: [code, message]

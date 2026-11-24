@@ -1,0 +1,138 @@
+// Copyright 2026 The bobr Authors
+// SPDX-License-Identifier: Apache-2.0
+
+package api
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/http"
+	"slices"
+	"strconv"
+	"strings"
+
+	"github.com/Ken-Technology/bobr/internal/core"
+)
+
+// objectKind reads {kind}: one of core.AllKinds. Keys and secrets are not objects.
+func objectKind(r *http.Request) (core.Kind, error) {
+	k := core.Kind(r.PathValue("kind"))
+	if !slices.Contains(core.AllKinds, k) {
+		return "", fmt.Errorf("unknown kind %q; an object kind is one of settings, vendor, model, group, operation, override", k)
+	}
+	return k, nil
+}
+
+// audited reads what every audited write takes: X-Bobr-Reason (required), X-Bobr-On-Behalf-Of and ?dry_run.
+func audited(r *http.Request) (reason, onBehalfOf string, dryRun bool, err error) {
+	reason = strings.TrimSpace(r.Header.Get(core.HeaderReason))
+	if reason == "" {
+		return "", "", false, errors.New(core.HeaderReason + " is required")
+	}
+	if v := r.URL.Query().Get("dry_run"); v != "" {
+		if dryRun, err = strconv.ParseBool(v); err != nil {
+			return "", "", false, errors.New("dry_run must be true or false")
+		}
+	}
+	return reason, strings.TrimSpace(r.Header.Get(core.HeaderOnBehalf)), dryRun, nil
+}
+
+func (a *API) listObjects(w http.ResponseWriter, r *http.Request) {
+	kind, err := objectKind(r)
+	if err != nil {
+		writeError(w, FormatAdmin, http.StatusBadRequest, "invalid", err.Error())
+		return
+	}
+	objs, err := a.p.Store.ListObjects(r.Context(), principal(r).Project, kind)
+	if err != nil {
+		a.writeStoreError(w, FormatAdmin, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, objs)
+}
+
+func (a *API) getObject(w http.ResponseWriter, r *http.Request) {
+	kind, err := objectKind(r)
+	if err != nil {
+		writeError(w, FormatAdmin, http.StatusNotFound, "not_found", err.Error())
+		return
+	}
+	obj, err := a.p.Store.GetObject(r.Context(), principal(r).Project, kind, r.PathValue("name"))
+	if err != nil {
+		a.writeStoreError(w, FormatAdmin, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, obj)
+}
+
+func (a *API) putObject(w http.ResponseWriter, r *http.Request) {
+	in, ok := a.objectWrite(w, r)
+	if !ok {
+		return
+	}
+	var body struct {
+		Spec            json.RawMessage `json:"spec"`
+		ExpectedVersion *int64          `json:"expected_version"`
+	}
+	if err := readJSON(w, r, 1<<20, &body); err != nil {
+		writeError(w, FormatAdmin, http.StatusBadRequest, "invalid", err.Error())
+		return
+	}
+	if len(body.Spec) == 0 || string(body.Spec) == "null" {
+		writeError(w, FormatAdmin, http.StatusBadRequest, "invalid", "spec is required")
+		return
+	}
+	in.Spec, in.ExpectedVersion = body.Spec, body.ExpectedVersion
+	a.writeObject(w, r, in)
+}
+
+func (a *API) deleteObject(w http.ResponseWriter, r *http.Request) {
+	in, ok := a.objectWrite(w, r)
+	if !ok {
+		return
+	}
+	in.Delete = true
+	a.writeObject(w, r, in)
+}
+
+// objectWrite reads the parts a PUT and a DELETE share. It answers the error itself and returns false on a bad request.
+func (a *API) objectWrite(w http.ResponseWriter, r *http.Request) (core.PutObject, bool) {
+	kind, err := objectKind(r)
+	if err != nil {
+		writeError(w, FormatAdmin, http.StatusNotFound, "not_found", err.Error())
+		return core.PutObject{}, false
+	}
+	reason, onBehalfOf, dryRun, err := audited(r)
+	if err != nil {
+		writeError(w, FormatAdmin, http.StatusBadRequest, "invalid", err.Error())
+		return core.PutObject{}, false
+	}
+	p := principal(r)
+	return core.PutObject{Project: p.Project, Kind: kind, Name: r.PathValue("name"), Reason: reason,
+		Actor: p.Name, ActorKind: p.Kind, OnBehalfOf: onBehalfOf, DryRun: dryRun}, true
+}
+
+// writeObject runs one registry write and answers it.
+func (a *API) writeObject(w http.ResponseWriter, r *http.Request, in core.PutObject) {
+	obj, ch, err := a.p.Store.Put(r.Context(), in)
+	if errors.Is(err, core.ErrNoChange) {
+		writeJSON(w, http.StatusOK, struct {
+			Error   errorDetail  `json:"error"`
+			Changed bool         `json:"changed"`
+			Object  *core.Object `json:"object"`
+		}{errorDetail{"no_change", "the spec equals the stored one"}, false, obj})
+		return
+	}
+	if err != nil {
+		a.writeStoreError(w, FormatAdmin, err)
+		return
+	}
+	if !in.DryRun {
+		a.refresh(r, in.Project)
+	}
+	writeJSON(w, http.StatusOK, struct {
+		Object *core.Object `json:"object"`
+		Change *core.Change `json:"change"`
+	}{obj, ch})
+}

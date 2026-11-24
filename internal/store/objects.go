@@ -1,0 +1,435 @@
+// Copyright 2026 The bobr Authors
+// SPDX-License-Identifier: Apache-2.0
+
+package store
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"reflect"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+
+	"github.com/Ken-Technology/bobr/internal/core"
+)
+
+const objectColumns = `project, kind, name, version, spec, deleted, updated_at, updated_by`
+
+// scanObject reads one row of objectColumns. Its spec comes back in Go struct
+// order, re-marshaled through the struct DecodeSpec returns for its kind.
+func scanObject(row pgx.Row) (core.Object, error) {
+	var o core.Object
+	var kind string
+	var spec []byte
+	if err := row.Scan(&o.Project, &kind, &o.Name, &o.Version, &spec, &o.Deleted, &o.UpdatedAt, &o.UpdatedBy); err != nil {
+		return o, err
+	}
+	o.Kind = core.Kind(kind)
+	o.UpdatedAt = o.UpdatedAt.UTC()
+	canon, err := canonical(o.Kind, spec)
+	if err != nil {
+		return o, fmt.Errorf("stored %s %s: %w", o.Kind, o.Name, err)
+	}
+	o.Spec = canon
+	return o, nil
+}
+
+// canonical decodes a spec for its kind and marshals it again, so its keys come in Go struct order.
+func canonical(kind core.Kind, spec []byte) (json.RawMessage, error) {
+	decoded, err := core.DecodeSpec(kind, spec)
+	if err != nil {
+		return nil, err
+	}
+	return json.Marshal(decoded)
+}
+
+// GetObject returns one live object.
+func (s *PG) GetObject(ctx context.Context, project string, kind core.Kind, name string) (*core.Object, error) {
+	o, err := scanObject(s.pool.QueryRow(ctx, `SELECT `+objectColumns+` FROM registry_objects
+		WHERE project = $1 AND kind = $2 AND name = $3 AND NOT deleted`, project, string(kind), name))
+	if err != nil {
+		return nil, pgError(err, fmt.Sprintf("%s %s does not exist", kind, name), "")
+	}
+	return &o, nil
+}
+
+// ListObjects returns the live objects of one kind, by name.
+func (s *PG) ListObjects(ctx context.Context, project string, kind core.Kind) ([]core.Object, error) {
+	rows, _ := s.pool.Query(ctx, `SELECT `+objectColumns+` FROM registry_objects
+		WHERE project = $1 AND kind = $2 AND NOT deleted ORDER BY name COLLATE "C"`, project, string(kind))
+	objs, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (core.Object, error) { return scanObject(row) })
+	if err != nil {
+		return nil, err
+	}
+	if objs == nil {
+		objs = []core.Object{}
+	}
+	return objs, nil
+}
+
+// Put writes one object and its change row in one transaction.
+func (s *PG) Put(ctx context.Context, in core.PutObject) (*core.Object, *core.Change, error) {
+	var obj *core.Object
+	var ch *core.Change
+	err := s.writeTx(ctx, []string{in.Project}, func(tx pgx.Tx) error {
+		var err error
+		obj, ch, err = s.put(ctx, tx, in)
+		if err == nil && in.DryRun {
+			return errDryRun
+		}
+		return err
+	})
+	switch {
+	case errors.Is(err, core.ErrNoChange):
+		return obj, nil, err // the current object
+	case err != nil:
+		return nil, nil, err
+	}
+	return obj, ch, nil
+}
+
+// PutMany writes every put in one transaction: all of them or none. It checks
+// every put before it writes the first, so a batch that a check refuses
+// writes nothing at all.
+func (s *PG) PutMany(ctx context.Context, puts []core.PutObject) ([]core.Object, []core.Change, error) {
+	objs, changes := []core.Object{}, []core.Change{}
+	if len(puts) == 0 {
+		return objs, changes, nil
+	}
+	type id struct {
+		project string
+		kind    core.Kind
+		name    string
+	}
+	seen := map[id]bool{}
+	for _, p := range puts {
+		if p.DryRun != puts[0].DryRun {
+			return nil, nil, wrapf(core.ErrInvalid, "every write of a batch must be a dry run, or none")
+		}
+		k := id{p.Project, p.Kind, p.Name}
+		if seen[k] {
+			return nil, nil, wrapf(core.ErrInvalid, "%s %s is written twice in one batch", p.Kind, p.Name)
+		}
+		seen[k] = true
+	}
+
+	projects := make([]string, len(puts))
+	for i, p := range puts {
+		projects[i] = p.Project
+	}
+	err := s.writeTx(ctx, projects, func(tx pgx.Tx) error {
+		// Each put is about its own object, so checking them all first sees what
+		// running them one after the other would see.
+		var plans []*planned
+		for _, p := range puts {
+			pl, err := s.check(ctx, tx, p)
+			if errors.Is(err, core.ErrNoChange) {
+				continue
+			}
+			if err != nil {
+				return named(p.Kind, p.Name, err)
+			}
+			plans = append(plans, pl)
+		}
+		for _, pl := range plans {
+			obj, ch, err := s.write(ctx, tx, pl)
+			if err != nil {
+				return named(pl.obj.Kind, pl.obj.Name, err)
+			}
+			objs = append(objs, *obj)
+			changes = append(changes, *ch)
+		}
+		if puts[0].DryRun {
+			return errDryRun
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, nil, err
+	}
+	return objs, changes, nil
+}
+
+// named puts "<kind> <name>: " before an error of a batch, unless its message already starts with that object.
+func named(kind core.Kind, name string, err error) error {
+	if strings.HasPrefix(err.Error(), string(kind)+" "+name+" ") {
+		return err
+	}
+	return fmt.Errorf("%s %s: %w", kind, name, err)
+}
+
+// put is one registry write inside tx: check, then write.
+func (s *PG) put(ctx context.Context, tx pgx.Tx, in core.PutObject) (*core.Object, *core.Change, error) {
+	pl, err := s.check(ctx, tx, in)
+	if err != nil {
+		if pl != nil {
+			return &pl.obj, nil, err // ErrNoChange: the current object
+		}
+		return nil, nil, err
+	}
+	return s.write(ctx, tx, pl)
+}
+
+// planned is a checked write: the object and change it makes.
+type planned struct {
+	exists bool // a row exists, live or deleted
+	dryRun bool
+	obj    core.Object
+	change core.Change
+}
+
+// check validates one put and reads its object row FOR UPDATE. It writes
+// nothing. When the spec equals the stored one it returns the current object
+// in the plan, with ErrNoChange.
+func (s *PG) check(ctx context.Context, tx pgx.Tx, in core.PutObject) (*planned, error) {
+	switch {
+	case !slices.Contains(core.AllKinds, in.Kind):
+		return nil, wrapf(core.ErrInvalid, "unknown kind %q", in.Kind)
+	case !core.ValidName(in.Name):
+		return nil, invalidName(string(in.Kind), in.Name)
+	case in.Kind == core.KindSettings && in.Name != "project":
+		return nil, wrapf(core.ErrInvalid, "the settings object is named project, not %q", in.Name)
+	case in.Reason == "":
+		return nil, wrapf(core.ErrInvalid, "a write needs a reason")
+	case in.Actor == "":
+		return nil, wrapf(core.ErrInvalid, "a write needs an actor")
+	case in.ActorKind != "key" && in.ActorKind != "user":
+		return nil, wrapf(core.ErrInvalid, "actor kind must be key or user, not %q", in.ActorKind)
+	}
+	var canon json.RawMessage
+	if !in.Delete {
+		var err error
+		if canon, err = canonical(in.Kind, in.Spec); err != nil {
+			return nil, wrapf(core.ErrInvalid, "%s", err.Error())
+		}
+	}
+
+	var (
+		cur       int64
+		stored    []byte
+		deleted   bool
+		updatedAt time.Time
+		updatedBy string
+	)
+	err := tx.QueryRow(ctx, `SELECT version, spec, deleted, updated_at, updated_by FROM registry_objects
+		WHERE project = $1 AND kind = $2 AND name = $3 FOR UPDATE`, in.Project, string(in.Kind), in.Name,
+	).Scan(&cur, &stored, &deleted, &updatedAt, &updatedBy)
+	exists := err == nil
+	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		return nil, err
+	}
+	live := exists && !deleted
+
+	if in.ExpectedVersion != nil {
+		want := int64(0)
+		if live {
+			want = cur
+		}
+		if *in.ExpectedVersion != want {
+			state := fmt.Sprintf("is at version %d", cur)
+			switch {
+			case live && *in.ExpectedVersion == 0:
+				state = fmt.Sprintf("already exists, at version %d", cur)
+			case !live && cur > 0:
+				state = fmt.Sprintf("was deleted at version %d", cur)
+			case !live:
+				state = "does not exist"
+			}
+			return nil, wrapf(core.ErrVersionConflict, "%s %s %s; the write expected version %d",
+				in.Kind, in.Name, state, *in.ExpectedVersion)
+		}
+	}
+	if in.Delete && !live {
+		return nil, wrapf(core.ErrNotFound, "%s %s does not exist", in.Kind, in.Name)
+	}
+	if !in.Delete && live && sameJSON(canon, stored) {
+		return &planned{obj: core.Object{Project: in.Project, Kind: in.Kind, Name: in.Name, Version: cur, Spec: canon,
+			UpdatedAt: updatedAt.UTC(), UpdatedBy: updatedBy}}, core.ErrNoChange
+	}
+
+	now := time.Now().UTC()
+	pl := &planned{
+		exists: exists,
+		dryRun: in.DryRun,
+		obj: core.Object{Project: in.Project, Kind: in.Kind, Name: in.Name, Version: cur + 1, Spec: canon,
+			Deleted: in.Delete, UpdatedAt: now, UpdatedBy: in.Actor},
+		change: core.Change{Project: in.Project, Kind: in.Kind, Name: in.Name, Version: cur + 1, After: canon,
+			Reason: in.Reason, Actor: in.Actor, ActorKind: in.ActorKind, OnBehalfOf: in.OnBehalfOf, RevertOf: in.RevertOf,
+			CreatedAt: now},
+	}
+	if live {
+		pl.change.Before = stored
+	}
+	if in.Delete {
+		// A deleted object keeps its last spec.
+		pl.obj.Spec = stored
+		if c, err := canonical(in.Kind, stored); err == nil {
+			pl.obj.Spec = c
+		}
+	}
+	return pl, nil
+}
+
+// write upserts the object row and inserts its change row. A dry run writes
+// nothing and returns the plan, with change ID 0.
+func (s *PG) write(ctx context.Context, tx pgx.Tx, pl *planned) (*core.Object, *core.Change, error) {
+	obj, ch := pl.obj, pl.change
+	if pl.dryRun {
+		return &obj, &ch, nil
+	}
+	var err error
+	if pl.exists {
+		err = tx.QueryRow(ctx, `UPDATE registry_objects SET version = $4, spec = $5, deleted = $6, updated_at = now(), updated_by = $7
+			WHERE project = $1 AND kind = $2 AND name = $3 RETURNING updated_at`,
+			obj.Project, string(obj.Kind), obj.Name, obj.Version, []byte(obj.Spec), obj.Deleted, obj.UpdatedBy).Scan(&obj.UpdatedAt)
+	} else {
+		// A plain insert: when another writer created the object first, the
+		// unique violation is a version conflict, never an overwrite.
+		err = tx.QueryRow(ctx, `INSERT INTO registry_objects (project, kind, name, version, spec, deleted, updated_by)
+			VALUES ($1, $2, $3, $4, $5, false, $6) RETURNING updated_at`,
+			obj.Project, string(obj.Kind), obj.Name, obj.Version, []byte(obj.Spec), obj.UpdatedBy).Scan(&obj.UpdatedAt)
+		err = pgError(err, "", "")
+		if errors.Is(err, core.ErrExists) {
+			err = wrapf(core.ErrVersionConflict, "%s %s was created by another write at the same time", obj.Kind, obj.Name)
+		}
+	}
+	if err != nil {
+		return nil, nil, err
+	}
+	obj.UpdatedAt = obj.UpdatedAt.UTC()
+	written, err := insertChange(ctx, tx, ch)
+	if err != nil {
+		return nil, nil, err
+	}
+	return &obj, written, nil
+}
+
+// sameJSON reports whether two JSON texts decode to equal values. jsonb reorders keys, so bytes never decide.
+func sameJSON(a, b []byte) bool {
+	if bytes.Equal(a, b) {
+		return true
+	}
+	var x, y any
+	if json.Unmarshal(a, &x) != nil || json.Unmarshal(b, &y) != nil {
+		return false
+	}
+	return reflect.DeepEqual(x, y)
+}
+
+const changeColumns = `id, project, kind, name, version, before, after, reason, actor, actor_kind, on_behalf_of, revert_of, created_at`
+
+func scanChange(row pgx.Row) (core.Change, error) {
+	var c core.Change
+	var kind string
+	var before, after []byte
+	err := row.Scan(&c.ID, &c.Project, &kind, &c.Name, &c.Version, &before, &after,
+		&c.Reason, &c.Actor, &c.ActorKind, &c.OnBehalfOf, &c.RevertOf, &c.CreatedAt)
+	c.Kind = core.Kind(kind)
+	c.Before, c.After = before, after
+	c.CreatedAt = c.CreatedAt.UTC()
+	return c, err
+}
+
+// GetChange returns one change of the project.
+func (s *PG) GetChange(ctx context.Context, project string, id int64) (*core.Change, error) {
+	c, err := scanChange(s.pool.QueryRow(ctx, `SELECT `+changeColumns+` FROM registry_changes
+		WHERE project = $1 AND id = $2`, project, id))
+	if err != nil {
+		return nil, pgError(err, fmt.Sprintf("change %d does not exist", id), "")
+	}
+	return &c, nil
+}
+
+// ListChanges returns changes newest first, a page at a time.
+func (s *PG) ListChanges(ctx context.Context, project string, kind core.Kind, name string, beforeID int64, limit int) ([]core.Change, error) {
+	if limit <= 0 {
+		limit = 50
+	}
+	limit = min(limit, 500)
+	rows, _ := s.pool.Query(ctx, `SELECT `+changeColumns+` FROM registry_changes
+		WHERE project = $1 AND ($2::text = '' OR kind = $2) AND ($3::text = '' OR name = $3) AND ($4::bigint = 0 OR id < $4)
+		ORDER BY id DESC LIMIT $5`, project, string(kind), name, beforeID, limit)
+	changes, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (core.Change, error) { return scanChange(row) })
+	if err != nil {
+		return nil, err
+	}
+	if changes == nil {
+		changes = []core.Change{}
+	}
+	return changes, nil
+}
+
+// LastChangeID returns the highest change id of the project, 0 when it has none.
+func (s *PG) LastChangeID(ctx context.Context, project string) (int64, error) {
+	var id int64
+	err := s.pool.QueryRow(ctx, `SELECT COALESCE(max(id), 0) FROM registry_changes WHERE project = $1`, project).Scan(&id)
+	return id, err
+}
+
+// LoadSnapshot reads every live object of the project in one consistent read.
+func (s *PG) LoadSnapshot(ctx context.Context, project string) (*core.Snapshot, error) {
+	snap := &core.Snapshot{
+		Project:      project,
+		Vendors:      map[string]core.VendorSpec{},
+		Models:       map[string]core.ModelSpec{},
+		ModelVersion: map[string]int64{},
+		Groups:       map[string]core.GroupSpec{},
+		Operations:   map[string]core.OperationSpec{},
+		Overrides:    []core.OverrideSpec{},
+	}
+	err := pgx.BeginTxFunc(ctx, s.pool, pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly}, func(tx pgx.Tx) error {
+		var exists bool
+		if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM projects WHERE name = $1)`, project).Scan(&exists); err != nil {
+			return err
+		}
+		if !exists {
+			return wrapf(core.ErrNotFound, "project %s does not exist", project)
+		}
+		if err := tx.QueryRow(ctx, `SELECT COALESCE(max(id), 0) FROM registry_changes WHERE project = $1`, project).Scan(&snap.LastChangeID); err != nil {
+			return err
+		}
+		rows, _ := tx.Query(ctx, `SELECT kind, name, version, spec FROM registry_objects
+			WHERE project = $1 AND NOT deleted ORDER BY kind, name COLLATE "C"`, project)
+		defer rows.Close()
+		for rows.Next() {
+			var kind, name string
+			var version int64
+			var spec []byte
+			if err := rows.Scan(&kind, &name, &version, &spec); err != nil {
+				return err
+			}
+			decoded, err := core.DecodeSpec(core.Kind(kind), spec)
+			if err != nil {
+				return fmt.Errorf("load %s %s: %w", kind, name, err)
+			}
+			switch v := decoded.(type) {
+			case *core.VendorSpec:
+				snap.Vendors[name] = *v
+			case *core.ModelSpec:
+				snap.Models[name] = *v
+				snap.ModelVersion[name] = version
+			case *core.GroupSpec:
+				snap.Groups[name] = *v
+			case *core.OperationSpec:
+				snap.Operations[name] = *v
+			case *core.OverrideSpec:
+				snap.Overrides = append(snap.Overrides, *v)
+			case *core.SettingsSpec:
+				if name == "project" {
+					snap.Settings = *v
+				}
+			}
+		}
+		return rows.Err()
+	})
+	if err != nil {
+		return nil, err
+	}
+	return snap, nil
+}

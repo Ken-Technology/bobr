@@ -71,7 +71,7 @@ var wantSchema = map[string][]string{
 
 var wantIndexes = []string{
 	"calls_call_id", "calls_external_id", "calls_project_operation_time", "calls_project_time",
-	"captures_expires", "registry_changes_object",
+	"captures_expires", "registry_changes_object", "registry_changes_project_id",
 }
 
 func TestInitSchema(t *testing.T) {
