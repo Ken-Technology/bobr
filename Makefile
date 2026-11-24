@@ -8,13 +8,25 @@ VERSION ?= dev
 PKG ?= ./...
 
 # The shared test Postgres is the container BOBR_TEST_PG_NAME. When it exists,
-# `make test` uses the host port it publishes, read with `docker port`.
+# `make test` uses the host port it publishes, read with `docker port`, unless
+# BOBR_TEST_PG_SOCKET=1 (below).
 # BOBR_TEST_PG_PORT only picks the port when `make test-db` creates it;
 # 0 lets Docker pick a free one.
 BOBR_TEST_PG_NAME ?= bobr-test-pg
 BOBR_TEST_PG_PORT ?= 54329
 test_pg_port = $(or $(shell docker port '$(BOBR_TEST_PG_NAME)' 5432/tcp 2>/dev/null | sed -n '1s/.*://p'),$(BOBR_TEST_PG_PORT))
-BOBR_TEST_DATABASE_URL ?= postgres://postgres:bobr@127.0.0.1:$(test_pg_port)/postgres?sslmode=disable
+
+# BOBR_TEST_PG_SOCKET=1 reaches the test Postgres over a Unix socket instead:
+# make test-db mounts BOBR_TEST_PG_SOCKET_DIR on the host at the container's
+# /var/run/postgresql, where Postgres creates its socket, and make test connects
+# to the socket there. A published port goes through the Docker daemon's port
+# forwarding, which under rootless Docker is a user-space proxy that can drop
+# connections under load. CI turns the socket on; the port stays the default,
+# because Docker Desktop cannot share a Unix socket with the host.
+BOBR_TEST_PG_SOCKET ?=
+BOBR_TEST_PG_SOCKET_DIR ?= /tmp/$(BOBR_TEST_PG_NAME)-$(shell id -u)
+test_pg_socket_dir = $(if $(filter 1,$(BOBR_TEST_PG_SOCKET)),$(BOBR_TEST_PG_SOCKET_DIR))
+BOBR_TEST_DATABASE_URL ?= $(if $(test_pg_socket_dir),postgres://postgres:bobr@/postgres?host=$(test_pg_socket_dir)&sslmode=disable,postgres://postgres:bobr@127.0.0.1:$(test_pg_port)/postgres?sslmode=disable)
 
 # Resolved once, on first use, so `make clean` never downloads Go.
 go_bin = $(or $(shell ./scripts/bootstrap-go.sh),$(error could not install Go, see the message above))
@@ -55,7 +67,7 @@ web:
 	cd web && pnpm install --frozen-lockfile && pnpm build
 
 test-db:
-	@BOBR_TEST_PG_NAME='$(BOBR_TEST_PG_NAME)' BOBR_TEST_PG_PORT='$(BOBR_TEST_PG_PORT)' ./scripts/test-db.sh
+	@BOBR_TEST_PG_NAME='$(BOBR_TEST_PG_NAME)' BOBR_TEST_PG_PORT='$(BOBR_TEST_PG_PORT)' BOBR_TEST_PG_SOCKET_DIR='$(test_pg_socket_dir)' ./scripts/test-db.sh
 
 clean:
 	rm -rf bin
