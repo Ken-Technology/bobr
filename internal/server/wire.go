@@ -13,6 +13,7 @@ import (
 	"github.com/Ken-Technology/bobr/internal/changehook"
 	"github.com/Ken-Technology/bobr/internal/config"
 	"github.com/Ken-Technology/bobr/internal/core"
+	"github.com/Ken-Technology/bobr/internal/gate"
 	"github.com/Ken-Technology/bobr/internal/outbound"
 	"github.com/Ken-Technology/bobr/internal/registry"
 	"github.com/Ken-Technology/bobr/internal/route"
@@ -48,7 +49,7 @@ func Wire(cfg config.Config, st core.Store, log *slog.Logger, version string) (a
 
 	p.Resolver = registry.NewResolver(st, p.Registry, log)
 
-	p.Gate = simple.Gate{}
+	p.Gate = gate.New(p.Clock, log, gate.Options{})
 
 	p.Router = route.New(p.Gate)
 
