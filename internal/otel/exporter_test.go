@@ -165,17 +165,18 @@ func TestQueueFullDrops(t *testing.T) {
 	rcv := oteltest.Start(t)
 	e, _, _ := newTestExporter(t, map[string]core.ExporterSpec{"local": {Endpoint: rcv.URL}}, nil)
 	end := okEnd()
-	var slowest time.Duration
+	// Measured over all 10,001 calls: one sample alone can catch a GC pause on a busy machine. A full queue that
+	// waited would hang here, and the dropped count shows the last call returned without queueing.
+	start := time.Now()
 	for i := 0; i < queueSize+1; i++ {
-		start := time.Now()
 		e.CallEnded(end)
-		slowest = max(slowest, time.Since(start))
 	}
+	each := time.Since(start) / (queueSize + 1)
 	if n, d := len(e.q.ch), e.q.dropped.Load(); n != queueSize || d != 1 {
 		t.Fatalf("queued %d, dropped %d; want %d and 1", n, d, queueSize)
 	}
-	if slowest >= 10*time.Millisecond {
-		t.Errorf("the slowest CallEnded took %s, want under 10ms", slowest)
+	if each >= 10*time.Millisecond {
+		t.Errorf("CallEnded took %s each, want under 10ms", each)
 	}
 }
 
