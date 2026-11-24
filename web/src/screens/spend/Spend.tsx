@@ -2,7 +2,8 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // The spend screen: this month against the same days of last month, day by day, and split by group,
-// operation, model or vendor. It reads GET /admin/v1/spend twice, once per month, and sums the rows.
+// operation, model or vendor. It reads GET /admin/v1/spend twice, once per month, and sums the rows,
+// except for calls: a call that fell back is on two vendors' rows, so the count comes from the total.
 import { type ReactNode, useRef, useState } from 'react';
 import type { SpendReport } from '../../api/types';
 import { count, dateShort, delta, money, moneyShort, percent } from '../../lib/format';
@@ -41,8 +42,12 @@ function change(cur: number, prev: number): string {
   return prev > 0 ? delta(cur / prev - 1) : '';
 }
 
+// Total is the month's total, which counts each call once. The demo's fixtures and an older server send
+// none, and the screen then sums the rows.
+type Total = SpendReport['total'] | undefined;
+
 // Shown is the last answer the screen drew, kept while the next one loads so the page does not blank.
-interface Shown { by: By; month: string; cur: Row[]; prev: Row[] }
+interface Shown { by: By; month: string; cur: Row[]; curTotal: Total; prev: Row[] }
 
 export function Spend({ query }: { query: URLSearchParams }) {
   const now = new Date();
@@ -61,7 +66,7 @@ export function Spend({ query }: { query: URLSearchParams }) {
   const prev = useApi<SpendReport>('/admin/v1/spend', ask(prevMonth));
 
   const last = useRef<Shown | null>(null);
-  if (cur.data && prev.data) last.current = { by, month: month.key, cur: cur.data.rows, prev: prev.data.rows };
+  if (cur.data && prev.data) last.current = { by, month: month.key, cur: cur.data.rows, curTotal: cur.data.total, prev: prev.data.rows };
   const shown = last.current?.month === month.key ? last.current : null;
 
   // go writes changes to the hash query; undefined removes a parameter.
@@ -96,6 +101,7 @@ export function Spend({ query }: { query: URLSearchParams }) {
         selected={key}
         filters={filters}
         cur={shown.cur}
+        curTotal={shown.curTotal}
         prev={shown.prev}
         onBy={(b) => go({ by: b === 'group' ? undefined : b, key: undefined })}
         onKey={(k) => go({ key: k === key ? undefined : k })}
@@ -140,12 +146,13 @@ interface ViewProps {
   selected?: string;
   filters: Filters;
   cur: Row[];
+  curTotal: Total;
   prev: Row[];
   onBy(b: By): void;
   onKey(k: string): void;
 }
 
-function View({ month, prevMonth, isCurrent, now, by, segBy, selected, filters, cur, prev, onBy, onKey }: ViewProps) {
+function View({ month, prevMonth, isCurrent, now, by, segBy, selected, filters, cur, curTotal, prev, onBy, onKey }: ViewProps) {
   const today = isCurrent ? now.getUTCDate() : undefined;
   const total = sum(cur, (r) => r.cost_usd);
   const prevTotal = sum(prev, (r) => r.cost_usd);
@@ -161,7 +168,8 @@ function View({ month, prevMonth, isCurrent, now, by, segBy, selected, filters, 
 
   const hasWasted = cur.some((r) => r.wasted_cost_usd !== undefined);
   const wasted = sum(cur, (r) => r.wasted_cost_usd ?? 0);
-  const unpriced = sum(cur, (r) => r.unpriced_calls ?? 0);
+  const calls = curTotal ? curTotal.calls : sum(cur, (r) => r.calls);
+  const unpriced = curTotal ? curTotal.unpriced_calls : sum(cur, (r) => r.unpriced_calls ?? 0);
 
   const key = selected;
   const curDays = dailyCost(cur, month, key);
@@ -184,7 +192,7 @@ function View({ month, prevMonth, isCurrent, now, by, segBy, selected, filters, 
         ) : (
           <div className="stat">
             <div className="lb">Calls</div>
-            <div className="mid">{count(sum(cur, (r) => r.calls))}</div>
+            <div className="mid">{count(calls)}</div>
             <div className="dl">
               <a className="spend-num" href={callsLink(month.start, month.end, { ...filters, status: 'error' })}>
                 {failed(sum(cur, (r) => r.errors))}

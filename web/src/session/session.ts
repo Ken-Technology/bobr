@@ -24,6 +24,8 @@ const KEY_REFUSED = 'That key was not accepted.';
 const SIGN_IN_ERRORS: Record<string, string> = {
   forbidden: "This account cannot sign in to this bobr. Ask an admin to add you to the project's members.",
   unauthorized: 'Sign-in did not finish. Try again.',
+  no_members:
+    'Nobody can sign in yet: no project has members. An admin runs bobr member set <email or @domain> --role admin with an admin key, then you sign in again.',
 };
 const RANK: Record<Role4Key, number> = { call: 0, read: 1, change: 2, admin: 3 };
 

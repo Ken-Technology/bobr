@@ -7,6 +7,7 @@ const fixed = (digits: number) =>
   new Intl.NumberFormat('en-US', { minimumFractionDigits: digits, maximumFractionDigits: digits });
 const usd2 = fixed(2);
 const usd4 = fixed(4);
+const usdSmall = new Intl.NumberFormat('en-US', { minimumSignificantDigits: 2, maximumSignificantDigits: 2 });
 const whole = fixed(0);
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
@@ -14,10 +15,12 @@ function signed(n: number, body: string): string {
   return (n < 0 ? '-' : '') + body;
 }
 
-// money is "$18,426.40"; under $1 it has four decimals, "$0.0042"; 0 is "$0.00".
+// money is "$18,426.40"; from $0.01 to $1 it has four decimals, "$0.5000"; under $0.01 it has two
+// significant digits, so a small cost still shows: "$0.0042", "$0.000022", "$0.000010"; 0 is "$0.00".
 export function money(usd: number): string {
   const a = Math.abs(usd);
-  return signed(usd, '$' + (a > 0 && a < 1 ? usd4 : usd2).format(a));
+  const f = a === 0 || a >= 1 ? usd2 : a < 0.01 ? usdSmall : usd4;
+  return signed(usd, '$' + f.format(a));
 }
 
 // moneyShort is "$24,180" from $1,000 up, else money.
