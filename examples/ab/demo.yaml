@@ -1,0 +1,87 @@
+# Copyright 2026 The bobr Authors
+# SPDX-License-Identifier: Apache-2.0
+
+# The A/B demo: three fake vendors, three models and the operation support.draft with two variants.
+#
+# It assumes group support exists: the first-call steps create it. Applying it replaces the project
+# settings (an A/B report every 10 seconds, alerts to the channel ops, the change webhook on the
+# hook fake). Apply it with an admin key: bobr apply examples/ab/demo.yaml
+#
+# The vendors are fakes that scripts/acceptance/ab-fakes.sh starts, with no key. Every name here is invented.
+kind: vendor
+name: fake-big
+spec:
+  adapter: openai
+  base_url: http://127.0.0.1:9911/v1
+---
+kind: vendor
+name: fake-small
+spec:
+  adapter: openai
+  base_url: http://127.0.0.1:9912/v1
+---
+kind: vendor
+name: fake-flaky
+spec:
+  adapter: openai
+  base_url: http://127.0.0.1:9913/v1
+---
+kind: model
+name: ab-big
+spec:
+  types: [chat]
+  price:
+    input: 3
+    output: 15
+  route:
+    - vendors:
+        - vendor: fake-big
+          vendor_model: ab-big
+---
+kind: model
+name: ab-small
+spec:
+  types: [chat]
+  price:
+    input: 0.5
+    output: 2
+  route:
+    - vendors:
+        - vendor: fake-small
+          vendor_model: ab-small
+---
+kind: model
+name: ab-flaky
+spec:
+  types: [chat]
+  price:
+    input: 0.5
+    output: 2
+  route:
+    - vendors:
+        - vendor: fake-flaky
+          vendor_model: ab-flaky
+---
+kind: operation
+name: support.draft
+spec:
+  group: support
+  type: chat
+  variants:
+    - name: default
+      weight: 100
+      settings:
+        model: ab-big
+    - name: concise
+      weight: 0
+      settings:
+        model: ab-small
+        max_tokens: 256
+---
+kind: settings
+name: project
+spec:
+  ab:
+    report_every_seconds: 10
+    notify: [ops]
+  change_webhook_url: http://127.0.0.1:9903/hook/changes

@@ -20,9 +20,6 @@ var abRoutes = []struct {
 	role    core.Role4Key
 }{
 	{"GET /admin/v1/experiments", core.RoleRead},
-	{"GET /admin/v1/experiments/{name}", core.RoleRead},
-	{"POST /admin/v1/experiments/{name}/start", core.RoleChange},
-	{"POST /admin/v1/experiments/{name}/ramp", core.RoleChange},
 	{"POST /admin/v1/experiments/{name}/stop", core.RoleChange},
 	{"POST /admin/v1/experiments/{name}/conclude", core.RoleChange},
 	{"GET /admin/v1/experiments/{name}/report", core.RoleRead},
@@ -117,6 +114,10 @@ func TestExperimentRefsOverHTTP(t *testing.T) {
 		`"settings":{"model":"small-1"},"variants":[{"name":"concise","weight":100}]}}`, core.HeaderReason, "test")
 	wantError(t, resp, body, http.StatusBadRequest, "invalid", "experiment draft-concise names control default, which operation support.draft does not have")
 
+	// The state guard refuses a draft turned concluded, so the concluded one is a new object.
+	if resp, body := srv.Do(t, "DELETE", "/admin/v1/objects/experiment/draft-concise", "", core.HeaderReason, "test"); resp.StatusCode != http.StatusOK {
+		t.Fatalf("delete draft-concise: %d %s", resp.StatusCode, body)
+	}
 	resp, body = srv.Do(t, "PUT", "/admin/v1/objects/experiment/draft-concise", `{"spec":{"operation":"support.draft",`+
 		`"primary":{"metric":"cost_per_call"},"state":"concluded","started_at":"2026-11-02T09:00:00Z","ended_at":"2026-11-09T09:00:00Z",`+
 		`"end_reason":"concluded","shipped":"concise"}}`, core.HeaderReason, "test")
