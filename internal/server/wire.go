@@ -28,14 +28,24 @@ import (
 	"github.com/Ken-Technology/bobr/web"
 )
 
-// Wire builds every part of bobr. It is the only place that constructs a part:
-// a task that replaces a part changes that part's one line here.
+// Wire builds every part of bobr. It is the only place that constructs a part: a task that replaces a
+// part changes that part's one line here. It has eight sections, each with its rule, and a slot for each
+// workstream where its lines go: a slot is a comment with a blank line before it, so gofmt never aligns
+// across two slots and two workstreams that each add lines under their own slot merge cleanly.
 func Wire(cfg config.Config, st core.Store, log *slog.Logger, version string) (api.Parts, error) {
 	box, err := secretbox.New(cfg.MasterKey, secretbox.PurposeSecrets)
 	if err != nil {
 		return api.Parts{}, err
 	}
 	st = changehook.Wrap(st, box, outbound.NewClient(cfg.OutboundPrivate == "deny"), log)
+
+	// Store wrappers, innermost first. Each embeds core.Store, so every method it does not change passes
+	// through. Every part below is built on the wrapped store.
+
+	// prompts: the prompt guard.
+
+	// ab: the experiment state guard.
+
 	p := api.Parts{Store: st, Box: box, Clock: systemClock{}, Log: log, Version: version, BootstrapToken: cfg.BootstrapToken, SignIn: "key"}
 	if cfg.OIDCIssuer != "" {
 		p.OIDC, err = signin.New(signin.Config{Issuer: cfg.OIDCIssuer, ClientID: cfg.OIDCClientID, ClientSecret: cfg.OIDCClientSecret,
@@ -45,7 +55,9 @@ func Wire(cfg config.Config, st core.Store, log *slog.Logger, version string) (a
 		}
 		p.SignIn = "oidc"
 	}
-	// A blank line parts the lines below, so two tasks that each change one part merge cleanly.
+
+	// Foundation parts, one per line. A blank line parts the lines, so two tasks that each change one
+	// part merge cleanly.
 
 	p.BodyBudget = cfg.BodyBudget
 
@@ -69,18 +81,6 @@ func Wire(cfg config.Config, st core.Store, log *slog.Logger, version string) (a
 	}
 	p.Capturer = capture.New(st, capBox, p.Registry, p.Clock, log, capture.Options{})
 
-	p.Prompts = simple.Prompts{}
-
-	p.Cache = simple.Cache{}
-
-	p.Planner = simple.Planner{}
-
-	p.Admitter = simple.Admitters{}
-
-	p.Observer = simple.Observer{}
-
-	p.Router = sessionpin.New(p.Router, monoClock{})
-
 	// The one HTTP client for the vendor adapters. The change webhook has its own (above), so a slow receiver never holds the adapters' connections.
 	client := outbound.NewClient(cfg.OutboundPrivate == "deny")
 
@@ -94,6 +94,83 @@ func Wire(cfg config.Config, st core.Store, log *slog.Logger, version string) (a
 	p.StreamIdleTimeout = cfg.StreamIdleTimeout
 
 	p.Web = web.Handler()
+
+	// Transport wrappers on the shared client. A wrapper changes client.Transport in place, so the
+	// adapters built above see it.
+
+	// budgets: the vendor rate-limit reader.
+
+	// Workstream parts. A workstream builds its parts, store views, jobs (p.Jobs = append(p.Jobs, ...)),
+	// closers and bind funcs in one block under its slot. Its store methods are on p.Store (each
+	// workstream's store interface is embedded in core.Store), so it takes no type assertion and no copy
+	// of the store from before the wrappers.
+
+	// cache: the response cache.
+
+	// budgets: the budget tracker and its jobs.
+
+	// batch: the batch lane and its scheduler.
+
+	// prompts: the prompt store.
+
+	// evals: the eval runner.
+
+	// ab: the experiments.
+
+	// catalog: the model catalog.
+
+	// adapters: the vendor adapters beyond openai and anthropic.
+
+	// observability: the spans and the analytics feed.
+
+	// tenancy: the tenants.
+
+	// surfaces: the CLI, MCP and web app parts.
+
+	// Hooks. Each is its no-op until a workstream builds it: the workstream that builds a hook changes
+	// that one line to its part.
+
+	p.Prompts = simple.Prompts{}
+
+	p.Cache = simple.Cache{}
+
+	p.Planner = simple.Planner{}
+
+	p.Notifier = simple.Notifier{}
+
+	p.Observer = simple.Observers{
+		// observability: spans and the analytics feed.
+	}
+
+	p.Admitter = simple.Admitters{
+		// evals: the test spend admitter, first: a test run's own cap answers before any budget.
+
+		// budgets: the budget admitter, second.
+	}
+
+	// Resolver wrappers, each wrapping the resolver above it, innermost first. A wrapper calls the
+	// resolver it wraps and never registry.ResolveFrom, so every wrapper sees what the ones inside it
+	// decided.
+
+	// catalog: family names to models.
+
+	// ab: the experiment's assignment.
+
+	// prompts: the prompt fill.
+
+	// tenancy: privacy, picks and tenant keys.
+
+	// batch: the lane.
+
+	// adapters: media timeout defaults.
+
+	// budgets: the budget filter.
+
+	// Router wrappers, each wrapping the router above it, innermost first.
+
+	p.Router = sessionpin.New(p.Router, monoClock{})
+
+	// budgets: the pool, the hold and the budget filter, innermost first.
 
 	return p, nil
 }

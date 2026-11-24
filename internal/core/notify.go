@@ -12,7 +12,7 @@ import (
 // Notification is one message to a person, sent to a channel the project's settings name.
 // It never holds a prompt, an answer or any other text a call carried.
 type Notification struct {
-	Kind     string          `json:"kind"`     // what sent it: "alert", "budget", "cache", "catalog", "batch", "ab", "test", ...
+	Kind     string          `json:"kind"` // what sent it: "alert", "budget", "cache", "catalog", "batch", "ab", "test", ...
 	Title    string          `json:"title"`
 	Text     string          `json:"text"`     // plain words, what happened and what to look at
 	Severity string          `json:"severity"` // "info", "warning" or "critical"
