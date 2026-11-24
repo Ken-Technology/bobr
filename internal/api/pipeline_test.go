@@ -502,11 +502,11 @@ func TestVendorKeyNeverLeavesBobr(t *testing.T) {
 	)
 	resp, body := chat(t, srv, sayHi)
 	wantOpenAIError(t, resp, body, 502, "auth", "vendor fake-a: auth: the vendor did not accept the key bobr holds for it")
-	if row := oneRow(t, srv, resp); row.ErrorMessage != "Incorrect API key provided: [vendor key]. Find yours at example.com." {
+	if row := oneRow(t, srv, resp); row.ErrorMessage != "Incorrect API key provided: [redacted]. Find yours at example.com." {
 		t.Fatalf("row message = %q", row.ErrorMessage)
 	}
 	resp, body = chat(t, srv, sayHi)
-	wantOpenAIError(t, resp, body, 502, "server_error", "vendor fake-a: server_error: upstream said: Bearer [vendor key] was refused")
+	wantOpenAIError(t, resp, body, 502, "server_error", "vendor fake-a: server_error: upstream said: Bearer [redacted] was refused")
 	if row := oneRow(t, srv, resp); strings.Contains(row.ErrorMessage, "sk-fake-a") {
 		t.Fatalf("row message = %q", row.ErrorMessage)
 	}

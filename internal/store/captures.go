@@ -7,22 +7,73 @@ import (
 	"context"
 	"time"
 
+	"github.com/jackc/pgx/v5"
+
 	"github.com/Ken-Technology/bobr/internal/core"
 )
 
-// Captures. A later task replaces this file whole.
+// captureBatch is the most captures one DELETE of DeleteExpiredCaptures removes.
+const captureBatch = 5000
 
-// PutCapture is not built yet.
+// PutCapture stores the two sealed texts of one call with c's CallID, Project,
+// CreatedAt and ExpiresAt. It never writes c.Request or c.Response, the
+// plaintext. A second capture of the same call keeps the first and is not an error.
 func (s *PG) PutCapture(ctx context.Context, c core.Capture, ciphertextRequest, ciphertextResponse []byte) error {
-	return ErrNotBuilt
+	if !isUUID(c.CallID) {
+		return core.Errorf(core.ErrInvalid, "call id %q is not a UUID", c.CallID)
+	}
+	// No project lock: a capture writes no change row, so it never waits for a registry write.
+	return s.writeTx(ctx, nil, func(tx pgx.Tx) error {
+		_, err := tx.Exec(ctx, `
+			INSERT INTO captures (call_id, project, created_at, expires_at, request, response)
+			VALUES ($1, $2, $3, $4, $5, $6)
+			ON CONFLICT (call_id) DO NOTHING`,
+			c.CallID, c.Project, c.CreatedAt, c.ExpiresAt, ciphertextRequest, ciphertextResponse)
+		return err
+	})
 }
 
-// GetCapture is not built yet.
+// GetCapture returns the two sealed texts of a capture of the project that has
+// not expired. Another project's capture, an expired one, a call id that is not
+// a UUID and no capture at all are core.ErrNotFound.
 func (s *PG) GetCapture(ctx context.Context, project, callID string) ([]byte, []byte, error) {
-	return nil, nil, ErrNotBuilt
+	if !isUUID(callID) {
+		return nil, nil, core.Errorf(core.ErrNotFound, "no capture for call %s", callID)
+	}
+	var req, resp []byte
+	err := s.pool.QueryRow(ctx,
+		`SELECT request, response FROM captures WHERE call_id = $1 AND project = $2 AND expires_at > now()`,
+		callID, project).Scan(&req, &resp)
+	if err != nil {
+		return nil, nil, pgError(err, "no capture for call "+callID, "")
+	}
+	return req, resp, nil
 }
 
-// DeleteExpiredCaptures is not built yet.
+// DeleteExpiredCaptures deletes every capture whose expires_at is at or before
+// now, 5,000 per statement until one deletes fewer, and returns how many it
+// deleted. It stops with ctx.Err() when ctx ends between statements.
 func (s *PG) DeleteExpiredCaptures(ctx context.Context, now time.Time) (int64, error) {
-	return 0, ErrNotBuilt
+	var total int64
+	for {
+		if err := ctx.Err(); err != nil {
+			return total, err
+		}
+		var n int64
+		err := s.writeTx(ctx, nil, func(tx pgx.Tx) error {
+			tag, err := tx.Exec(ctx, `
+				DELETE FROM captures WHERE call_id IN (
+					SELECT call_id FROM captures WHERE expires_at <= $1 LIMIT $2)`,
+				now, captureBatch)
+			n = tag.RowsAffected()
+			return err
+		})
+		if err != nil {
+			return total, err
+		}
+		total += n
+		if n < captureBatch {
+			return total, nil
+		}
+	}
 }

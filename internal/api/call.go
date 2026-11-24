@@ -19,6 +19,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/Ken-Technology/bobr/internal/core"
+	"github.com/Ken-Technology/bobr/internal/redact"
 	"github.com/Ken-Technology/bobr/internal/secretbox"
 )
 
@@ -251,12 +252,9 @@ func (a *API) attempt(ctx context.Context, snap *core.Snapshot, t core.Target, h
 	if !errors.As(err, &ve) {
 		ve = &core.VendorError{Kind: core.ErrServer, Message: "bobr: " + err.Error()}
 	}
-	if key != "" && strings.Contains(ve.Message, key) {
-		scrubbed := *ve
-		scrubbed.Message = strings.ReplaceAll(ve.Message, key, "[vendor key]")
-		ve = &scrubbed
-	}
-	return usage, ve
+	scrubbed := *ve
+	scrubbed.Message = redact.Text(ve.Message, key)
+	return usage, &scrubbed
 }
 
 // vendorKey returns the plaintext key of a vendor, opened from the snapshot's sealed secrets:
