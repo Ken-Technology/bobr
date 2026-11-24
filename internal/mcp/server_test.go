@@ -550,8 +550,14 @@ func TestCatalogTools(t *testing.T) {
 	cmds := catalog.All()
 	s := mcp.New(cmds, "test")
 	tools := s.Tools()
-	if len(tools) != len(cmds) {
-		t.Fatalf("%d tools for %d commands", len(tools), len(cmds))
+	served := 0
+	for _, c := range cmds {
+		if !c.CLIOnly {
+			served++
+		}
+	}
+	if len(tools) != served {
+		t.Fatalf("%d tools for %d commands served over MCP", len(tools), served)
 	}
 	valid := regexp.MustCompile(`^[A-Za-z0-9_.-]{1,128}$`)
 	byName := map[string]mcp.Tool{}
@@ -565,7 +571,10 @@ func TestCatalogTools(t *testing.T) {
 		byName[tool.Name] = tool
 	}
 	for _, c := range cmds {
-		tool, ok := byName[strings.Join(c.Path, "_")]
+		if c.CLIOnly {
+			continue
+		}
+		tool, ok := byName[catalog.ToolName(c)]
 		if !ok {
 			t.Errorf("no tool for bobr %s", strings.Join(c.Path, " "))
 			continue
@@ -585,6 +594,78 @@ func TestCatalogTools(t *testing.T) {
 		}
 	}()
 	mcp.New(append(mcpTestCommands(), mcpTestCommands()[0]), "test")
+}
+
+// TestCLIOnlyIsNotATool checks that a CLIOnly command is neither listed nor served: a call naming it is
+// refused like a name no command makes, and sends nothing.
+func TestCLIOnlyIsNotATool(t *testing.T) {
+	open := catalog.Command{
+		Path: []string{"thing", "open"}, Summary: "Open a thing in the browser", CLIOnly: true,
+		Build: func(v catalog.Values) (catalog.Request, error) {
+			return catalog.Request{Method: "GET", Path: "/admin/v1/objects/thing/a"}, nil
+		},
+	}
+	if catalog.ToolName(open) != "thing_open" {
+		t.Fatalf("ToolName = %q, want thing_open", catalog.ToolName(open))
+	}
+	s := mcp.New(append(mcpTestCommands(), open), "test")
+	var names []string
+	for _, tool := range s.Tools() {
+		names = append(names, tool.Name)
+	}
+	if slices.Contains(names, "thing_open") {
+		t.Errorf("Tools lists the CLI-only thing_open: %q", names)
+	}
+	for _, c := range mcpTestCommands() {
+		if !slices.Contains(names, catalog.ToolName(c)) {
+			t.Errorf("Tools has no %s: %q", catalog.ToolName(c), names)
+		}
+	}
+
+	call := func(name string) (code float64, message string, d *mcpFakeDoer) {
+		t.Helper()
+		d = &mcpFakeDoer{status: 200, body: `{"name": "a"}`}
+		params := map[string]any{"name": name, "arguments": map[string]any{}, "_meta": mcpMeta("2026-07-28")}
+		_, rpcErr, result := mcpReply(t, s.Handle(context.Background(), d, mcpMessage(7, "tools/call", params), nil))
+		if rpcErr == nil {
+			t.Fatalf("tools/call %s: result %v; want a JSON-RPC error", name, result)
+		}
+		code, _ = rpcErr["code"].(float64)
+		message, _ = rpcErr["message"].(string)
+		return code, message, d
+	}
+	code, message, d := call("thing_open")
+	if message != "unknown tool: thing_open" {
+		t.Errorf("tools/call thing_open: message %q, want %q", message, "unknown tool: thing_open")
+	}
+	if len(d.got) != 0 {
+		t.Errorf("tools/call thing_open sent %d requests; want none", len(d.got))
+	}
+	if unknownCode, unknownMessage, _ := call("no_such_tool"); code != unknownCode || unknownMessage != "unknown tool: no_such_tool" {
+		t.Errorf("tools/call thing_open: code %v; no_such_tool: code %v, message %q; want the same code", code, unknownCode, unknownMessage)
+	}
+}
+
+// TestNewIgnoresCLIOnlyNameClash checks that a CLIOnly command whose words make a served tool's name is skipped,
+// not refused as a duplicate.
+func TestNewIgnoresCLIOnlyNameClash(t *testing.T) {
+	clash := mcpTestCommands()[0]
+	clash.CLIOnly = true
+	clash.Summary = "Show a thing in the browser"
+	defer func() {
+		if r := recover(); r != nil {
+			t.Errorf("New refused a CLI-only command whose name clashes with a served one: %v", r)
+		}
+	}()
+	s := mcp.New(append(mcpTestCommands(), clash), "test")
+	for _, tool := range s.Tools() {
+		if tool.Name == "thing_show" && tool.Description != mcpTestCommands()[0].Summary {
+			t.Errorf("thing_show is the CLI-only command's tool: %q", tool.Description)
+		}
+	}
+	if got := len(s.Tools()); got != len(mcpTestCommands()) {
+		t.Errorf("%d tools; want %d", got, len(mcpTestCommands()))
+	}
 }
 
 // TestStdinArgument checks that a tool takes a Stdin argument's value as given, and refuses "-".

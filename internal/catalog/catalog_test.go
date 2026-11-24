@@ -5,6 +5,7 @@ package catalog
 
 import (
 	"encoding/json"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -64,6 +65,26 @@ func TestAllIsSortedAndComplete(t *testing.T) {
 		if positional > 1 || c.Summary == "" || c.Build == nil {
 			t.Errorf("%v: %d positional args, summary %q", c.Path, positional, c.Summary)
 		}
+	}
+}
+
+// TestToolName checks the one rule for MCP tool names, and that every command of the catalog gets a valid,
+// unique one.
+func TestToolName(t *testing.T) {
+	if got := ToolName(Command{Path: []string{"vendor", "key", "set"}}); got != "vendor_key_set" {
+		t.Errorf("ToolName(vendor key set) = %q, want vendor_key_set", got)
+	}
+	valid := regexp.MustCompile(`^[A-Za-z0-9_.-]{1,128}$`)
+	seen := map[string]string{}
+	for _, c := range All() {
+		name, words := ToolName(c), strings.Join(c.Path, " ")
+		if !valid.MatchString(name) {
+			t.Errorf("bobr %s: tool name %q is not 1 to 128 of A-Z, a-z, 0-9, _, . and -", words, name)
+		}
+		if other, dup := seen[name]; dup {
+			t.Errorf("bobr %s and bobr %s both make the tool name %q", other, words, name)
+		}
+		seen[name] = words
 	}
 }
 
