@@ -14,6 +14,7 @@ import (
 	"net/netip"
 	"net/url"
 	"path"
+	"reflect"
 	"slices"
 	"strconv"
 	"strings"
@@ -169,16 +170,28 @@ var ThinkingLadder = []ThinkingLevel{ThinkingNone, ThinkingMinimal, ThinkingLow,
 
 // VendorSpec is the spec of a vendor object: where and how to reach a vendor's API.
 type VendorSpec struct {
-	Adapter   string `json:"adapter"` // "openai" | "anthropic"
+	Adapter   string `json:"adapter"` // a registered adapter (core.KnownAdapter)
 	BaseURL   string `json:"base_url"`
 	KeyRef    string `json:"key_ref,omitempty"`    // name of the secret that holds the vendor key
-	KeyHeader string `json:"key_header,omitempty"` // "" means the adapter's default: "Authorization: Bearer <key>" for openai, "x-api-key: <key>" for anthropic; set sends "<KeyHeader>: <key>"
+	KeyHeader string `json:"key_header,omitempty"` // "" means the adapter's default (AdapterInfo.KeyHeader): "Authorization: Bearer <key>" for openai, "x-api-key: <key>" for anthropic; set sends "<KeyHeader>: <key>"
 	// Headers are sent on every request. They are not secret: any read key can
 	// read them and export writes them, so a vendor key never goes here. A name
 	// that starts with X-Bobr- (any case) is refused: bobr sets those itself.
 	Headers        map[string]string `json:"headers,omitempty"`
 	MaxTokensField string            `json:"max_tokens_field,omitempty"` // "" means "max_tokens"; the only other value is "max_completion_tokens"
 	Catalog        *VendorCatalog    `json:"catalog,omitempty"`          // how the catalog knows this vendor; nil: not bound
+
+	// adapters: how a request is signed and where it goes, and the mapped adapter's mappings. The auth material
+	// is always the secret key_ref names, never a field here.
+	Auth     string                    `json:"auth,omitempty"`     // "" or header, aws_sigv4, google_service_account
+	Region   string                    `json:"region,omitempty"`   // AWS or Google region
+	Service  string                    `json:"service,omitempty"`  // aws_sigv4: "" means bedrock
+	Platform string                    `json:"platform,omitempty"` // "", ai_studio or vertex
+	Project  string                    `json:"project,omitempty"`  // "" means the service account's project_id
+	Query    map[string]string         `json:"query,omitempty"`    // sent on every request
+	Dialect  *Dialect                  `json:"dialect,omitempty"`  // how an OpenAI-compatible host differs
+	Mapping  map[OperationType]Mapping `json:"mapping,omitempty"`  // the mapped adapter's CEL mappings, one per type
+	Samples  []Sample                  `json:"samples,omitempty"`  // recorded vendor answers the mappings are checked on
 
 	// OTelProvider is the gen_ai.provider.name of this vendor's spans; "" means the adapter's name.
 	OTelProvider string `json:"otel_provider,omitempty"`
@@ -198,13 +211,32 @@ type Price struct {
 	CacheWriteLong float64 `json:"cache_write_long,omitempty"` // 0 means bill at CacheWrite, source estimate
 	Reasoning      float64 `json:"reasoning,omitempty"`        // 0 means reasoning tokens bill as output
 	Output         float64 `json:"output,omitempty"`
+	// adapters: USD per million tokens of one modality, parts of the input and output tokens.
+	AudioInput  float64 `json:"audio_input,omitempty"` // USD per million audio input tokens; 0 bills them at Input, source estimate
+	ImageInput  float64 `json:"image_input,omitempty"`
+	AudioOutput float64 `json:"audio_output,omitempty"`
+	ImageOutput float64 `json:"image_output,omitempty"`
 	// For work not billed by token: USD per unit, and what the unit is.
 	PerUnit  float64 `json:"per_unit,omitempty"`
 	UnitKind string  `json:"unit_kind,omitempty"` // "second" | "character" | "image" | "page" | "request" | "item" | "vendor_unit"
+	// adapters: the unit's label and the prices that depend on the call's facts.
+	UnitName  string     `json:"unit_name,omitempty"`  // labels vendor_unit; never priced
+	UnitRules []UnitRule `json:"unit_rules,omitempty"` // the first match sets the unit price
 	// Where the price came from, for people.
 	SourceURL string `json:"source_url,omitempty"` // where the price was read, an http or https URL; for people, bobr never fetches it
 	AsOf      string `json:"as_of,omitempty"`      // the day the price was read, YYYY-MM-DD
 	Source    string `json:"source,omitempty"`     // who set the price: "" or "manual" (a person), "catalog", "listing", "carried"
+}
+
+// IsZero reports whether p sets nothing: every field is its zero value and UnitRules is empty. ModelSpec.Price
+// is omitzero, so JSON calls it: a price that sets nothing is left out. It reads the fields by reflection, so a
+// field added to Price later is never missed.
+func (p Price) IsZero() bool {
+	if len(p.UnitRules) > 0 {
+		return false
+	}
+	p.UnitRules = nil // an empty, non-nil slice sets nothing either
+	return reflect.ValueOf(p).IsZero()
 }
 
 // Capabilities is what a model can do.
@@ -216,6 +248,9 @@ type Capabilities struct {
 	PromptCache     bool            `json:"prompt_cache,omitempty"`
 	MaxOutputTokens int             `json:"max_output_tokens,omitempty"`
 	ContextWindow   int             `json:"context_window,omitempty"` // input plus output tokens the model takes; 0: unknown
+
+	// adapters: a Gemini-style token budget per thinking level.
+	ThinkingBudgets map[ThinkingLevel]int `json:"thinking_budgets,omitempty"`
 }
 
 // ErrorKind is the class of a failed vendor attempt.
@@ -283,6 +318,10 @@ type RouteVendor struct {
 	// TimeoutMS bounds one attempt at this vendor; 0 means only the call's
 	// deadline. For a stream it runs up to the first chunk.
 	TimeoutMS int `json:"timeout_ms,omitempty"`
+
+	// adapters: the dialect and the bridge.
+	Dialect *Dialect      `json:"dialect,omitempty"` // overrides the vendor's, field by field
+	Via     OperationType `json:"via,omitempty"`     // "chat": serve the model's type through a chat model
 }
 
 // LaneOf is the entry's lane: LaneSync when Lane is "".
@@ -393,6 +432,9 @@ type SettingsSpec struct {
 	Catalog CatalogSettings `json:"catalog,omitzero"`
 	// Observability holds the exporters, channels, ingest settings, trace link and health channel.
 	Observability *ObservabilitySettings `json:"observability,omitempty"`
+
+	// adapters: how long verdict rows are kept.
+	VerdictDays int `json:"verdict_days,omitempty"` // 0 means 30
 }
 
 // DefaultActions is what the route engine does for a failure kind a RouteVendor does not override.
@@ -508,8 +550,14 @@ func (p *problems) add(field, format string, args ...any) {
 }
 
 func (s *VendorSpec) validate(p *problems) {
-	if s.Adapter != "openai" && s.Adapter != "anthropic" {
-		p.add("adapter", "must be openai or anthropic, got %q", s.Adapter)
+	start := len(*p)
+	info, known := LookupAdapter(s.Adapter)
+	if !known {
+		var names []string
+		for _, a := range ListAdapters() {
+			names = append(names, a.Name)
+		}
+		p.add("adapter", "unknown adapter %q; known: %s", s.Adapter, strings.Join(names, ", "))
 	}
 	if !validOutboundURL(s.BaseURL) || strings.Contains(s.BaseURL, "?") {
 		p.add("base_url", "must be an http or https URL with no user info, query or fragment, and not a link-local or metadata address, got %q", s.BaseURL)
@@ -518,9 +566,9 @@ func (s *VendorSpec) validate(p *problems) {
 		p.add("key_ref", "must be a secret name, got %q", s.KeyRef)
 	}
 	// The header that carries the key: key_header, or the adapter's default.
-	keyHeader := "Authorization"
-	if s.Adapter == "anthropic" {
-		keyHeader = "x-api-key"
+	keyHeader := info.KeyHeader
+	if keyHeader == "" {
+		keyHeader = "Authorization"
 	}
 	if s.KeyHeader != "" {
 		keyHeader = s.KeyHeader
@@ -533,6 +581,8 @@ func (s *VendorSpec) validate(p *problems) {
 			p.add("headers", "%q is not an HTTP header name", name)
 		} else if strings.HasPrefix(strings.ToLower(name), "x-bobr-") {
 			p.add("headers", "must not set %s: bobr sets the X-Bobr-* headers itself", name)
+		} else if s.Auth != "" && s.Auth != AuthHeader && strings.EqualFold(name, "Authorization") {
+			p.add("headers", "must not set %s: auth %s signs the request with it", name, s.Auth)
 		} else if strings.EqualFold(name, keyHeader) {
 			p.add("headers", "must not set %s, which carries the vendor key; store the key as a secret and name it in key_ref", name)
 		}
@@ -549,8 +599,86 @@ func (s *VendorSpec) validate(p *problems) {
 	if s.Catalog != nil {
 		s.Catalog.validate(p, "catalog")
 	}
+
+	// adapters: auth modes, cloud fields, query, dialect, mapping, and the adapter's own check.
+	s.validateAdapterFields(p, info, known)
+	if len(*p) == start && known && info.Check != nil {
+		if err := info.Check(*s); err != nil {
+			*p = append(*p, err.Error())
+		}
+	}
+
+	// observability: the span provider name.
 	if s.OTelProvider != "" && !validOTelProvider(s.OTelProvider) {
 		p.add("otel_provider", "must be a lowercase name of a-z, 0-9, '.' and '_', like openai or aws.bedrock, got %q", s.OTelProvider)
+	}
+}
+
+// validateAdapterFields checks the fields the adapters workstream adds to a vendor.
+func (s *VendorSpec) validateAdapterFields(p *problems, info AdapterInfo, known bool) {
+	header := s.Auth == "" || s.Auth == AuthHeader
+	switch {
+	case header:
+	case !KnownAuth(s.Auth):
+		p.add("auth", "unknown auth mode %q", s.Auth)
+	case known && !slices.Contains(info.Auth, s.Auth):
+		p.add("auth", "adapter %s does not sign with %s", s.Adapter, s.Auth)
+	}
+	if !header && s.KeyHeader != "" {
+		p.add("key_header", "only the header auth mode sends a key header")
+	}
+
+	for _, f := range []struct{ name, value string }{{"region", s.Region}, {"service", s.Service}, {"project", s.Project}} {
+		if f.value != "" && !validCloudName(f.value) {
+			p.add(f.name, "must be 1 to 64 characters of a-z, 0-9, '.', '_' and '-', starting with a letter or digit, got %q", f.value)
+		}
+	}
+	if s.Region == "" && s.Auth == AuthSigV4 {
+		p.add("region", "is required with auth aws_sigv4")
+	}
+	if s.Region == "" && s.Platform == "vertex" {
+		p.add("region", "is required with platform vertex")
+	}
+	if s.Service != "" && s.Auth != AuthSigV4 {
+		p.add("service", "is only for auth aws_sigv4")
+	}
+	if s.Project != "" && s.Platform != "vertex" && s.Auth != AuthGoogleServiceAccount {
+		p.add("project", "is only for platform vertex or auth google_service_account")
+	}
+	switch s.Platform {
+	case "", "ai_studio", "vertex":
+	default:
+		p.add("platform", "must be ai_studio or vertex, got %q", s.Platform)
+	}
+
+	if len(s.Query) > 16 {
+		p.add("query", "at most 16 parameters")
+	}
+	for _, name := range sortedKeys(s.Query) {
+		if !validQueryName(name) {
+			p.add("query", "%q is not a parameter name", name)
+		} else if v := s.Query[name]; len(v) > 256 || !plainText(v) {
+			p.add("query."+name, "must be at most 256 bytes with no control characters")
+		}
+	}
+
+	if s.Dialect != nil {
+		if known && !info.Dialects {
+			p.add("dialect", "adapter %s takes no dialect", s.Adapter)
+		} else {
+			s.Dialect.validate(p, "dialect")
+		}
+	}
+
+	if s.Adapter == AdapterMapped {
+		validateMapping(s, p)
+	} else {
+		if len(s.Mapping) > 0 {
+			p.add("mapping", "only the mapped adapter takes a mapping")
+		}
+		if len(s.Samples) > 0 {
+			p.add("samples", "only the mapped adapter takes samples")
+		}
 	}
 }
 
@@ -627,6 +755,17 @@ func (rv *RouteVendor) validate(p *problems, field string) {
 	default:
 		p.add(field+".lane", "must be sync, flex or batch, got %q", rv.Lane)
 	}
+
+	// adapters: whether the vendor's adapter takes a dialect, and the via and type rules, need the vendor: the
+	// store checks them.
+	switch rv.Via {
+	case "", TypeChat:
+	default:
+		p.add(field+".via", "must be chat, got %q", rv.Via)
+	}
+	if rv.Dialect != nil {
+		rv.Dialect.validate(p, field+".dialect")
+	}
 }
 
 func (c *Capabilities) validate(p *problems, field string) {
@@ -641,14 +780,29 @@ func (c *Capabilities) validate(p *problems, field string) {
 	if c.ContextWindow < 0 {
 		p.add(field+".context_window", "must be >= 0")
 	}
+
+	// adapters: thinking budgets.
+	if len(c.ThinkingBudgets) > 0 && len(c.ThinkingLevels) == 0 {
+		p.add(field+".thinking_budgets", "needs thinking_levels")
+	}
+	for _, l := range sortedKeys(c.ThinkingBudgets) {
+		bfield := field + ".thinking_budgets." + string(l)
+		if len(c.ThinkingLevels) > 0 && !slices.Contains(c.ThinkingLevels, l) {
+			p.add(bfield, "level %s is not in thinking_levels", l)
+		}
+		if b := c.ThinkingBudgets[l]; b < 0 || b > 1000000 {
+			p.add(bfield, "must be from 0 to 1000000")
+		}
+	}
 }
 
 func (pr *Price) validate(p *problems, field string) {
-	if pr.Input < 0 || pr.CacheRead < 0 || pr.CacheWrite < 0 || pr.CacheWriteLong < 0 || pr.Reasoning < 0 || pr.Output < 0 || pr.PerUnit < 0 {
+	if pr.Input < 0 || pr.CacheRead < 0 || pr.CacheWrite < 0 || pr.CacheWriteLong < 0 || pr.Reasoning < 0 || pr.Output < 0 || pr.PerUnit < 0 ||
+		pr.AudioInput < 0 || pr.ImageInput < 0 || pr.AudioOutput < 0 || pr.ImageOutput < 0 {
 		p.add(field, "prices must be >= 0")
 	}
 	switch pr.UnitKind {
-	case "", "second", "character", "image", "page", "request", "item", "vendor_unit":
+	case "", UnitSecond, UnitCharacter, UnitImage, UnitPage, UnitRequest, UnitItem, UnitVendorUnit:
 	default:
 		p.add(field+".unit_kind", "must be second, character, image, page, request, item or vendor_unit, got %q", pr.UnitKind)
 	}
@@ -670,6 +824,35 @@ func (pr *Price) validate(p *problems, field string) {
 	case "", "manual", "catalog", "listing", "carried":
 	default:
 		p.add(field+".source", "must be manual, catalog, listing or carried, got %q", pr.Source)
+	}
+
+	// adapters: the unit's label and the unit rules.
+	if pr.UnitName != "" {
+		if pr.UnitKind != UnitVendorUnit {
+			p.add(field+".unit_name", "needs unit_kind vendor_unit")
+		}
+		if !validUnitName(pr.UnitName) {
+			p.add(field+".unit_name", "must be 1 to 64 characters of a-z, 0-9 and '_', got %q", pr.UnitName)
+		}
+	}
+	if len(pr.UnitRules) > 32 {
+		p.add(field+".unit_rules", "at most 32 rules")
+	}
+	for i, r := range pr.UnitRules {
+		rfield := fmt.Sprintf("%s.unit_rules[%d]", field, i)
+		if len(r.When) == 0 || len(r.When) > MaxFacts {
+			p.add(rfield+".when", "needs 1 to 8 facts")
+		}
+		for _, k := range sortedKeys(r.When) {
+			if !slices.Contains(FactKeys, k) {
+				p.add(rfield+".when", "%q is not a fact; facts are bridge, diarize, language, quality, resolution, size and voice", k)
+			} else if !factText(r.When[k], 1) {
+				p.add(rfield+".when."+k, "must be 1 to 64 characters with no control characters")
+			}
+		}
+		if r.PerUnit < 0 {
+			p.add(rfield+".per_unit", "must be >= 0")
+		}
 	}
 }
 
@@ -747,6 +930,11 @@ func (s *SettingsSpec) validate(p *problems) {
 	s.Catalog.validate(p, "catalog")
 	if s.Observability != nil {
 		s.Observability.validate(p)
+	}
+
+	// adapters: verdict retention.
+	if s.VerdictDays < 0 || s.VerdictDays > 3650 {
+		p.add("verdict_days", "must be from 0 to 3650")
 	}
 }
 
@@ -1200,4 +1388,49 @@ func familyLocked(spec json.RawMessage) bool {
 		return true
 	}
 	return v.Locked
+}
+
+// validCloudName reports whether s is a region, service or project name: 1 to 64 characters of a-z, 0-9, '.', '_'
+// and '-', starting with a letter or digit.
+func validCloudName(s string) bool {
+	if len(s) == 0 || len(s) > 64 {
+		return false
+	}
+	for i := 0; i < len(s); i++ {
+		switch c := s[i]; {
+		case c >= 'a' && c <= 'z', c >= '0' && c <= '9':
+		case i > 0 && (c == '.' || c == '_' || c == '-'):
+		default:
+			return false
+		}
+	}
+	return true
+}
+
+// validQueryName reports whether s is a query parameter name: 1 to 64 characters of A-Z, a-z, 0-9, '.', '_' and '-'.
+func validQueryName(s string) bool {
+	if len(s) == 0 || len(s) > 64 {
+		return false
+	}
+	for i := 0; i < len(s); i++ {
+		switch c := s[i]; {
+		case c >= 'a' && c <= 'z', c >= 'A' && c <= 'Z', c >= '0' && c <= '9', c == '.', c == '_', c == '-':
+		default:
+			return false
+		}
+	}
+	return true
+}
+
+// validUnitName reports whether s is a unit name: 1 to 64 characters of a-z, 0-9 and '_'.
+func validUnitName(s string) bool {
+	if len(s) == 0 || len(s) > 64 {
+		return false
+	}
+	for i := 0; i < len(s); i++ {
+		if c := s[i]; !(c >= 'a' && c <= 'z' || c >= '0' && c <= '9' || c == '_') {
+			return false
+		}
+	}
+	return true
 }
