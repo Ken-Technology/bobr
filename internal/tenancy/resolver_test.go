@@ -202,8 +202,13 @@ func TestResolverStubsFailClosed(t *testing.T) {
 	}))
 	_, err := settingsPrivacy.Resolve(context.Background(), testSnap(), call())
 	wantPrivacy("Settings.Privacy from the inner resolver", err)
-	wantInvalid("a tenant with a key for a route vendor", resolve(call(func(in *core.ResolveInput) { in.Tenant = "acme" })),
-		"tenant keys are not built yet")
+	{ // tenancy 09: the key step's guard holds until the call path opens tenant keys (task 03)
+		oldOpens := callPathOpensKeys
+		t.Cleanup(func() { callPathOpensKeys = oldOpens })
+		callPathOpensKeys = func() bool { return false }
+		wantInvalid("a tenant with a key for a route vendor", resolve(call(func(in *core.ResolveInput) { in.Tenant = "acme" })),
+			"tenant keys are not built yet")
+	}
 	if err := resolve(call(func(in *core.ResolveInput) { in.Tenant = "beta" })); err != nil {
 		t.Errorf("a tenant whose key is for another vendor: %v", err)
 	}
