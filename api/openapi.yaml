@@ -2309,6 +2309,9 @@ components:
             $ref: "#/components/schemas/ToolCall"
         tool_call_id:
           type: string
+        is_error:
+          type: boolean
+          description: A tool message whose result reports a failure.
     Tool:
       type: object
       required: [name]
@@ -2320,6 +2323,9 @@ components:
         schema:
           type: object
           description: JSON Schema of the arguments.
+        strict:
+          type: boolean
+          description: The vendor must keep the arguments to the schema.
         cache:
           $ref: "#/components/schemas/CacheHint"
     ToolChoice:
@@ -2332,6 +2338,9 @@ components:
         name:
           type: string
           description: The tool, when mode is "tool".
+        disable_parallel:
+          type: boolean
+          description: At most one tool call per answer.
     ResponseFormat:
       type: object
       required: [type]
