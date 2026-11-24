@@ -57,7 +57,8 @@ func New(inner core.Router, clock core.Clock) *Router {
 // A call is pinned by its session, else by its prompt-cache key. The first call to succeed pins the vendor
 // that served it; a later call tries that vendor first, then the rest of the route in its own order. A pin
 // ends when its vendor fails or is refused in a call, or has left the route, and expires ShortTTL after its
-// last use (LongTTL when the call asked for a cache entry of more than 5 minutes).
+// last use (LongTTL when the call asked for a cache entry of more than 5 minutes). A sensitive call (the
+// operation's flag, or a zdr requirement) is pinned as any other, but gets no session prompt-cache key.
 func (r *Router) Do(ctx context.Context, snap *core.Snapshot, res *core.Resolved, h core.RouteHints,
 	send core.Send, onAttempt func(core.Attempt)) error {
 	id := h.SessionID
@@ -69,7 +70,7 @@ func (r *Router) Do(ctx context.Context, snap *core.Snapshot, res *core.Resolved
 	}
 	pinKey := CacheKey(snap.Project, res.ModelName, id)
 	state := &callState{modelCache: res.Model.Capabilities.PromptCache}
-	if h.SessionID != "" {
+	if h.SessionID != "" && !res.Sensitive { // tenancy: bobr adds no prompt-cache key of its own to a sensitive call
 		state.key = CacheKey(snap.Project, res.ModelName, h.SessionID)
 	}
 	ctx = context.WithValue(ctx, stateKey{}, state)

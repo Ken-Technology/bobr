@@ -263,8 +263,56 @@ func SendsPrivacyRequest(adapter string) bool {
 	return privacyRequest.adapters[adapter]
 }
 
-// validatePrivacyNeed and validateVendorPrivacy check the shape of a requirement and of claims. Task 02
-// fills them; until then they add nothing.
-func validatePrivacyNeed(p *problems, field string, n *PrivacyNeed) {}
+// validatePrivacyNeed checks the shape of a requirement: at most MaxPrivacyRegions regions, each a region label
+// and not none.
+func validatePrivacyNeed(p *problems, field string, n *PrivacyNeed) {
+	validateRegions(p, field+".regions", n.Regions)
+}
 
-func validateVendorPrivacy(p *problems, field string, v *VendorPrivacy) {}
+// validateVendorPrivacy checks the shape of claims: each level "", account or request; an account claim with its
+// evidence; a request claim with the fields to send, under names that cannot replace the key or bobr's headers.
+func validateVendorPrivacy(p *problems, field string, v *VendorPrivacy) {
+	for _, c := range []struct {
+		name  string
+		level PrivacyLevel
+	}{{"zdr", v.ZDR}, {"no_training", v.NoTraining}} {
+		switch c.level {
+		case PrivacyNone, PrivacyAccount, PrivacyRequest:
+		default:
+			p.add(field+"."+c.name, "must be empty, account or request, got %q", cutBytes(string(c.level), 64))
+		}
+	}
+	if (v.ZDR == PrivacyAccount || v.NoTraining == PrivacyAccount) && strings.TrimSpace(v.Evidence) == "" {
+		p.add(field+".evidence", "is required when a claim is account: name the source and the date checked, "+
+			"such as a contract and its section, or say it is assumed and not proven")
+	}
+	if !plainValue(v.Evidence, maxEvidenceBytes, true) {
+		p.add(field+".evidence", "must be at most %d bytes of valid UTF-8, with no control characters but tab", maxEvidenceBytes)
+	}
+	validateRegions(p, field+".regions", v.Regions)
+	if (v.ZDR == PrivacyRequest || v.NoTraining == PrivacyRequest) && (v.Request == nil || len(v.Request.Headers)+len(v.Request.Body) == 0) {
+		p.add(field+".request", "needs at least one header or body field when a claim is request")
+	}
+	if v.Request == nil {
+		return
+	}
+	for _, name := range sortedKeys(v.Request.Headers) {
+		value := v.Request.Headers[name]
+		switch {
+		case !validHeaderName(name):
+			p.add(field+".request.headers", "%q is not an HTTP header name", cutBytes(name, 64))
+		case reservedRequestHeader(name):
+			p.add(field+".request.headers", "must not set %s: it carries the key or is set by bobr", name)
+		case !plainValue(value, maxEvidenceBytes, false):
+			p.add(field+".request.headers", "the value of %s must be at most %d bytes of plain text", name, maxEvidenceBytes)
+		}
+	}
+	for _, key := range sortedKeys(v.Request.Body) {
+		switch {
+		case key == "":
+			p.add(field+".request.body", "a field name must not be empty")
+		case !json.Valid(v.Request.Body[key]):
+			p.add(field+".request.body", "the value of %q is not valid JSON", cutBytes(key, 64))
+		}
+	}
+}

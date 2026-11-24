@@ -24,8 +24,12 @@ func init() {
 		),
 		Write: true,
 		Build: func(v Values) (Request, error) {
+			settings, err := settingsFrom(v)
+			if err != nil {
+				return Request{}, err
+			}
 			spec := core.OperationSpec{Group: v.String("group"), Type: core.OperationType(v.String("type")),
-				Sensitive: v.Bool("sensitive"), Settings: settingsFrom(v)}
+				Sensitive: v.Bool("sensitive"), Settings: settings}
 			return putObject(core.KindOperation, v.String("name"), spec, true), nil
 		},
 		Print: printWrite,

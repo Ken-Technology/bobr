@@ -305,6 +305,13 @@ func EncodeRequest(req *core.Request, t core.Target) ([]byte, error) {
 	if err := encodeTools(req, out); err != nil {
 		return nil, err
 	}
+	// tenancy: a privacy claim's request fields, never over a field bobr wrote. They go before the caller's Extra,
+	// which then cannot undo them.
+	for k, v := range t.ExtraBody {
+		if _, written := out[k]; !written && k != "stream" && k != "service_tier" {
+			out[k] = v
+		}
+	}
 	if same {
 		for k, v := range req.Extra {
 			if _, written := out[k]; !written && k != "stream" && k != "service_tier" {
