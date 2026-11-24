@@ -248,6 +248,10 @@ func TestDecodeSpecTypes(t *testing.T) {
 		// catalog: family, catalog_source
 		KindFamily:        {`{"catalog_family":"acme/swift","current":"m1"}`, &FamilySpec{CatalogFamily: "acme/swift", Current: "m1"}},
 		KindCatalogSource: {`{"kind":"seed"}`, &CatalogSourceSpec{Kind: "seed"}},
+
+		// observability: alert
+		KindAlert: {`{"measure":"calls","window":"1h","condition":{"op":"<","value":1}}`,
+			&AlertSpec{Measure: "calls", Window: "1h", Condition: Condition{Op: "<", Value: 1}}},
 	}
 	for _, kind := range AllKinds {
 		tc, ok := cases[kind]

@@ -148,6 +148,35 @@ func (a *API) Routes() []Route {
 
 		{"GET /admin/v1/privacy/check", core.RoleRead, FormatAdmin, a.privacyCheck},
 
+		// observability: spans, analytics, alerts and metrics.
+		{"POST /otlp/v1/traces", core.RoleCall, FormatAdmin, a.otlpTraces},
+
+		{"POST /admin/v1/query", core.RoleRead, FormatAdmin, a.postQuery},
+
+		{"GET /admin/v1/views", core.RoleRead, FormatAdmin, a.listViews},
+
+		{"GET /admin/v1/views/{name}", core.RoleRead, FormatAdmin, a.getView},
+
+		{"PUT /admin/v1/views/{name}", core.RoleRead, FormatAdmin, a.putView},
+
+		{"DELETE /admin/v1/views/{name}", core.RoleRead, FormatAdmin, a.deleteView},
+
+		{"GET /admin/v1/alerts", core.RoleRead, FormatAdmin, a.listAlerts},
+
+		{"GET /admin/v1/alerts/{name}/events", core.RoleRead, FormatAdmin, a.listAlertEvents},
+
+		{"POST /admin/v1/channels/{name}/test", core.RoleAdmin, FormatAdmin, a.testChannel},
+
+		{"GET /admin/v1/otel/status", core.RoleRead, FormatAdmin, a.otelStatus},
+
+		{"POST /admin/v1/otel/exporters/{name}/test", core.RoleAdmin, FormatAdmin, a.testExporter},
+
+		{"POST /admin/v1/otel/replay", core.RoleAdmin, FormatAdmin, a.otelReplay},
+
+		{"POST /admin/v1/analytics/rebuild", core.RoleAdmin, FormatAdmin, a.rebuildAnalytics},
+
+		{"GET /metrics", core.RoleRead, FormatAdmin, a.serveMetrics},
+
 		{"POST /mcp", core.RoleCall, FormatAdmin, a.mcpPost}, // each tool's route checks its own role
 
 		// catalog: the catalog workstream's routes; each handler is in internal/api/catalog_<part>.go.
