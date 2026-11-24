@@ -14,7 +14,8 @@ import (
 )
 
 // mcpSummary is the line bobr help prints for bobr mcp.
-const mcpSummary = "serve the commands as MCP tools on stdin and stdout, for a coding agent"
+const mcpSummary = "serve the commands as MCP tools on stdin and stdout, for a coding agent " +
+	"(not vendor key set, secret set, price set, price import or ledger import)"
 
 func init() {
 	registerLocal(localCommand{path: []string{"mcp"}, usage: "mcp", summary: mcpSummary, run: runMCP})
