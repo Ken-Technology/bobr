@@ -70,12 +70,15 @@ CREATE TABLE calls_hourly_dirty (
   project text NOT NULL, hour timestamptz NOT NULL,
   PRIMARY KEY (project, hour));
 
--- Marks the UTC hour of every inserted ledger row dirty, once per insert statement. It never fails the insert:
--- it only inserts, with ON CONFLICT DO NOTHING.
+-- Marks the UTC hour of every inserted ledger row dirty, once per insert statement. It may wait for another
+-- insert of the same new hour and never fails: it only inserts, with ON CONFLICT DO NOTHING. It adds the
+-- marks in byte order of project, then by hour, the order InsertCalls queues its rows in, so two inserts
+-- never wait on each other.
 CREATE FUNCTION calls_mark_hours_dirty() RETURNS trigger LANGUAGE plpgsql AS $$
 BEGIN
   INSERT INTO calls_hourly_dirty (project, hour)
-  SELECT DISTINCT project, date_trunc('hour', started_at, 'UTC') FROM new_calls
+  SELECT DISTINCT project COLLATE "C", date_trunc('hour', started_at, 'UTC') AS hour FROM new_calls
+  ORDER BY 1, 2
   ON CONFLICT DO NOTHING;
   RETURN NULL;
 END $$;

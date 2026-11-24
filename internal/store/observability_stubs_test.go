@@ -99,3 +99,50 @@ func TestCallsHourlyDirtyTrigger(t *testing.T) {
 	}
 	check("a row of p2", "p1 2026-03-04T10:00:00Z", "p1 2026-03-04T11:00:00Z", "p2 2026-03-04T10:00:00Z")
 }
+
+// Two batches that mark the same new hours in opposite order both commit: InsertCalls queues the rows by
+// project and hour, so every transaction adds the hour marks in the same order and none waits on the other
+// in a cycle (a deadlock).
+func TestInsertCallsConcurrentHours(t *testing.T) {
+	ctx := context.Background()
+	st := testdb.Store(t)
+	const rounds, hours = 20, 12
+	base := time.Date(2026, 3, 4, 0, 0, 0, 0, time.UTC)
+	for round := range rounds {
+		var up []core.CallRow
+		for h := range hours {
+			for _, project := range []string{"p1", "p2"} {
+				r := callRow(core.NewID(), 1, "support.reply", base.Add(time.Duration(round*hours+h)*time.Hour+5*time.Minute))
+				r.Project = project
+				up = append(up, r)
+			}
+		}
+		down := slices.Clone(up)
+		slices.Reverse(down)
+		for i := range down {
+			down[i].ID, down[i].CallID = core.NewID(), core.NewID()
+		}
+
+		start := make(chan struct{})
+		errs := make(chan error, 2)
+		for _, batch := range [][]core.CallRow{up, down} {
+			go func() {
+				<-start
+				_, err := st.InsertCalls(ctx, batch)
+				errs <- err
+			}()
+		}
+		close(start)
+		if err := errors.Join(<-errs, <-errs); err != nil {
+			t.Fatalf("round %d: %v", round, err)
+		}
+	}
+
+	var marks int
+	if err := st.Pool().QueryRow(ctx, `SELECT count(*) FROM calls_hourly_dirty`).Scan(&marks); err != nil {
+		t.Fatal(err)
+	}
+	if want := rounds * hours * 2; marks != want {
+		t.Fatalf("dirty hours: %d, want %d", marks, want)
+	}
+}
