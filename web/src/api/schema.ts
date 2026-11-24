@@ -1748,7 +1748,7 @@ export interface paths {
         /**
          * The expected monthly change of moving calls from one model to another
          * @description Needs the `read` role. Reads token sums from the ledger, never call
-         *     text. A model the project does not have answers `invalid`.
+         *     text. A model the project does not have answers `not_found`.
          */
         get: operations["catalogEstimate"];
         put?: never;
