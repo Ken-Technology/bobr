@@ -1,0 +1,135 @@
+// Copyright 2026 The bobr Authors
+// SPDX-License-Identifier: Apache-2.0
+
+// Package config reads the server config from the environment.
+package config
+
+import (
+	"encoding/base64"
+	"errors"
+	"net/url"
+	"strings"
+)
+
+// Config is the server config. Load trims spaces around every value.
+type Config struct {
+	DatabaseURL    string // BOBR_DATABASE_URL, required by `bobr serve`
+	Listen         string // BOBR_LISTEN, default ":8080"
+	MasterKey      []byte // BOBR_MASTER_KEY, base64 of 32 bytes; required by `bobr serve`
+	BootstrapToken string // BOBR_BOOTSTRAP_TOKEN, optional
+	LogLevel       string // BOBR_LOG_LEVEL, default "info"; one of debug, info, warn, error
+	PublicURL      string // BOBR_PUBLIC_URL, used for sign-in redirects; an http or https URL; required when BOBR_OIDC_ISSUER is set
+
+	// OpenID Connect sign-in for the web app, all optional. With no issuer,
+	// sign-in is off. Setting the client id, the client secret or the domains
+	// without an issuer is an error, and so is an issuer without a client id
+	// or without BOBR_PUBLIC_URL.
+	OIDCIssuer       string   // BOBR_OIDC_ISSUER, an http or https URL
+	OIDCClientID     string   // BOBR_OIDC_CLIENT_ID
+	OIDCClientSecret string   // BOBR_OIDC_CLIENT_SECRET
+	AllowedDomains   []string // BOBR_OIDC_ALLOWED_DOMAINS, comma-separated, lowercased; email domains that may sign in, empty means any
+}
+
+// Load reads the environment. It returns an error that names every missing or malformed variable at once.
+func Load(getenv func(string) string) (Config, error) {
+	var problems []string
+	get := func(name string) string { return strings.TrimSpace(getenv(name)) }
+
+	c := Config{
+		DatabaseURL:      get("BOBR_DATABASE_URL"),
+		Listen:           get("BOBR_LISTEN"),
+		BootstrapToken:   get("BOBR_BOOTSTRAP_TOKEN"),
+		LogLevel:         get("BOBR_LOG_LEVEL"),
+		PublicURL:        get("BOBR_PUBLIC_URL"),
+		OIDCIssuer:       get("BOBR_OIDC_ISSUER"),
+		OIDCClientID:     get("BOBR_OIDC_CLIENT_ID"),
+		OIDCClientSecret: get("BOBR_OIDC_CLIENT_SECRET"),
+	}
+
+	if c.DatabaseURL == "" {
+		problems = append(problems, "BOBR_DATABASE_URL is required")
+	}
+
+	switch key := get("BOBR_MASTER_KEY"); {
+	case key == "":
+		problems = append(problems, "BOBR_MASTER_KEY is required")
+	default:
+		b, err := base64.StdEncoding.DecodeString(key)
+		if err != nil || len(b) != 32 {
+			problems = append(problems, "BOBR_MASTER_KEY must be the base64 of 32 bytes (try: openssl rand -base64 32)")
+		}
+		c.MasterKey = b
+	}
+
+	if c.Listen == "" {
+		c.Listen = ":8080"
+	}
+
+	switch c.LogLevel {
+	case "":
+		c.LogLevel = "info"
+	case "debug", "info", "warn", "error":
+	default:
+		problems = append(problems, "BOBR_LOG_LEVEL must be one of debug, info, warn, error")
+	}
+
+	if c.PublicURL != "" && !httpURL(c.PublicURL) {
+		problems = append(problems, "BOBR_PUBLIC_URL must be an http or https URL")
+	}
+
+	for _, d := range strings.Split(get("BOBR_OIDC_ALLOWED_DOMAINS"), ",") {
+		d = strings.ToLower(strings.TrimSpace(d))
+		if d == "" {
+			continue
+		}
+		if !domain(d) {
+			problems = append(problems, "BOBR_OIDC_ALLOWED_DOMAINS must be comma-separated domains like example.com")
+			break
+		}
+		c.AllowedDomains = append(c.AllowedDomains, d)
+	}
+
+	switch {
+	case c.OIDCIssuer != "":
+		if !httpURL(c.OIDCIssuer) {
+			problems = append(problems, "BOBR_OIDC_ISSUER must be an http or https URL")
+		}
+		if c.OIDCClientID == "" {
+			problems = append(problems, "BOBR_OIDC_CLIENT_ID is required when BOBR_OIDC_ISSUER is set")
+		}
+		if c.PublicURL == "" {
+			problems = append(problems, "BOBR_PUBLIC_URL is required when BOBR_OIDC_ISSUER is set")
+		}
+	case c.OIDCClientID != "" || c.OIDCClientSecret != "" || len(c.AllowedDomains) > 0:
+		problems = append(problems, "BOBR_OIDC_ISSUER is required when BOBR_OIDC_CLIENT_ID, BOBR_OIDC_CLIENT_SECRET or BOBR_OIDC_ALLOWED_DOMAINS is set")
+	}
+
+	if len(problems) > 0 {
+		return Config{}, errors.New("config: " + strings.Join(problems, "; "))
+	}
+	return c, nil
+}
+
+func httpURL(s string) bool {
+	u, err := url.Parse(s)
+	return err == nil && (u.Scheme == "http" || u.Scheme == "https") && u.Host != ""
+}
+
+// domain reports whether s is a lowercase domain name with at least two labels.
+func domain(s string) bool {
+	labels := strings.Split(s, ".")
+	if len(s) > 253 || len(labels) < 2 {
+		return false
+	}
+	for _, l := range labels {
+		if l == "" || len(l) > 63 || l[0] == '-' || l[len(l)-1] == '-' {
+			return false
+		}
+		for i := 0; i < len(l); i++ {
+			if c := l[i]; !(c >= 'a' && c <= 'z' || c >= '0' && c <= '9' || c == '-') {
+				return false
+			}
+		}
+	}
+	return true
+}

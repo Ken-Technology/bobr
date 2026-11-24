@@ -1,0 +1,217 @@
+// Copyright 2026 The bobr Authors
+// SPDX-License-Identifier: Apache-2.0
+
+package store
+
+import (
+	"context"
+	"crypto/rand"
+	"encoding/hex"
+	"os"
+	"reflect"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+
+	"github.com/Ken-Technology/bobr/internal/core"
+)
+
+const defaultTestDatabaseURL = "postgres://postgres:bobr@127.0.0.1:54329/postgres?sslmode=disable"
+
+// wantSchema is every column of 0001_init.sql as "name data_type nullable", in table order.
+var wantSchema = map[string][]string{
+	"schema_migrations": {
+		"version integer NO", "applied_at timestamp with time zone NO",
+	},
+	"projects": {
+		"name text NO", "created_at timestamp with time zone NO",
+	},
+	"api_keys": {
+		"id text NO", "project text NO", "name text NO", "role text NO", "sha256 text NO", "prefix text NO",
+		"created_at timestamp with time zone NO", "revoked_at timestamp with time zone YES",
+	},
+	"secrets": {
+		"project text NO", "name text NO", "ciphertext bytea NO", "updated_at timestamp with time zone NO",
+	},
+	"registry_objects": {
+		"project text NO", "kind text NO", "name text NO", "version bigint NO", "spec jsonb NO",
+		"deleted boolean NO", "updated_at timestamp with time zone NO", "updated_by text NO",
+	},
+	"registry_changes": {
+		"id bigint NO", "project text NO", "kind text NO", "name text NO", "version bigint NO",
+		"before jsonb YES", "after jsonb YES", "reason text NO", "actor text NO", "actor_kind text NO",
+		"on_behalf_of text NO", "revert_of bigint YES", "created_at timestamp with time zone NO",
+	},
+	"calls": {
+		"id uuid NO", "call_id uuid NO", "attempt integer NO", "project text NO",
+		"started_at timestamp with time zone NO", "operation text NO", "grp text NO", "variant text NO",
+		"type text NO", "model text NO", "model_version bigint NO",
+		"vendor text NO", "vendor_model text NO", "status text NO",
+		"error_kind text NO", "error_message text NO", "http_status integer NO",
+		"fell_back boolean NO", "stream boolean NO",
+		"input_tokens bigint NO", "cache_read_tokens bigint NO",
+		"cache_write_tokens bigint NO", "reasoning_tokens bigint NO",
+		"output_tokens bigint NO", "units double precision NO",
+		"vendor_cost_usd numeric YES", "cost_usd numeric NO", "cost_source text NO",
+		"latency_ms bigint NO", "ttft_ms bigint NO",
+		"cache_status text NO", "thinking_asked text NO", "thinking_sent text NO",
+		"prompt_name text NO", "prompt_version bigint NO",
+		"tenant text NO", "entity text NO", "unit_key text NO",
+		"config_hash text NO", "trusted boolean NO", "source text NO",
+		"external_id text YES", "sensitive boolean NO", "has_capture boolean NO",
+	},
+	"captures": {
+		"call_id uuid NO", "project text NO", "created_at timestamp with time zone NO",
+		"expires_at timestamp with time zone NO", "request bytea NO", "response bytea NO",
+	},
+}
+
+var wantIndexes = []string{
+	"calls_call_id", "calls_external_id", "calls_project_operation_time", "calls_project_time",
+	"captures_expires", "registry_changes_object",
+}
+
+func TestInitSchema(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+
+	conn := freshDatabase(ctx, t)
+	sql, err := Migrations.ReadFile("migrations/0001_init.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := conn.PgConn().Exec(ctx, string(sql)).ReadAll(); err != nil {
+		t.Fatalf("apply 0001_init.sql: %v", err)
+	}
+
+	rows, err := conn.Query(ctx, `
+		SELECT table_name, column_name, data_type, is_nullable
+		FROM information_schema.columns
+		WHERE table_schema = 'public'
+		ORDER BY table_name, ordinal_position`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := map[string][]string{}
+	for rows.Next() {
+		var table, column, dataType, nullable string
+		if err := rows.Scan(&table, &column, &dataType, &nullable); err != nil {
+			t.Fatal(err)
+		}
+		got[table] = append(got[table], column+" "+dataType+" "+nullable)
+	}
+	if err := rows.Err(); err != nil {
+		t.Fatal(err)
+	}
+	for table, want := range wantSchema {
+		if !slices.Equal(got[table], want) {
+			t.Errorf("table %s columns:\n got  %q\n want %q", table, got[table], want)
+		}
+	}
+	for table := range got {
+		if _, ok := wantSchema[table]; !ok {
+			t.Errorf("unexpected table %s", table)
+		}
+	}
+
+	var indexes []string
+	rows, err = conn.Query(ctx, `SELECT indexname FROM pg_indexes WHERE schemaname = 'public' ORDER BY indexname`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for rows.Next() {
+		var name string
+		if err := rows.Scan(&name); err != nil {
+			t.Fatal(err)
+		}
+		indexes = append(indexes, name)
+	}
+	if err := rows.Err(); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range wantIndexes {
+		if !slices.Contains(indexes, name) {
+			t.Errorf("index %s is missing; have %v", name, indexes)
+		}
+	}
+}
+
+// TestCallsTableMatchesCallRow checks that every ledger field has a column:
+// "group" is stored as grp and the usage fields are flattened.
+func TestCallsTableMatchesCallRow(t *testing.T) {
+	var columns []string
+	for _, c := range wantSchema["calls"] {
+		columns = append(columns, strings.Fields(c)[0])
+	}
+	var want []string
+	for _, k := range jsonKeys(core.CallRow{}) {
+		switch k {
+		case "group":
+			want = append(want, "grp")
+		case "usage":
+			want = append(want, jsonKeys(core.Usage{})...)
+		default:
+			want = append(want, k)
+		}
+	}
+	slices.Sort(columns)
+	slices.Sort(want)
+	if !slices.Equal(columns, want) {
+		t.Errorf("calls columns:\n got  %v\n want %v", columns, want)
+	}
+}
+
+// jsonKeys returns the JSON names of a struct's fields.
+func jsonKeys(v any) []string {
+	var keys []string
+	typ := reflect.TypeOf(v)
+	for i := 0; i < typ.NumField(); i++ {
+		name, _, _ := strings.Cut(typ.Field(i).Tag.Get("json"), ",")
+		keys = append(keys, name)
+	}
+	return keys
+}
+
+// freshDatabase creates a throwaway database on the test Postgres and drops it when the test ends.
+func freshDatabase(ctx context.Context, t *testing.T) *pgx.Conn {
+	t.Helper()
+	url := os.Getenv("BOBR_TEST_DATABASE_URL")
+	if url == "" {
+		url = defaultTestDatabaseURL
+	}
+	cfg, err := pgx.ParseConfig(url)
+	if err != nil {
+		t.Fatalf("BOBR_TEST_DATABASE_URL: %v", err)
+	}
+	admin, err := pgx.ConnectConfig(ctx, cfg)
+	if err != nil {
+		t.Fatalf("cannot reach the test Postgres at %s:%d (start it with `make test-db`): %v", cfg.Host, cfg.Port, err)
+	}
+	t.Cleanup(func() { admin.Close(context.Background()) })
+
+	var b [6]byte
+	_, _ = rand.Read(b[:])
+	name := "bobr_t_" + hex.EncodeToString(b[:])
+	if _, err := admin.Exec(ctx, "CREATE DATABASE "+pgx.Identifier{name}.Sanitize()); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		defer cancel()
+		if _, err := admin.Exec(ctx, "DROP DATABASE IF EXISTS "+pgx.Identifier{name}.Sanitize()+" WITH (FORCE)"); err != nil {
+			t.Errorf("drop %s: %v", name, err)
+		}
+	})
+
+	dbCfg := cfg.Copy()
+	dbCfg.Database = name
+	conn, err := pgx.ConnectConfig(ctx, dbCfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { conn.Close(context.Background()) })
+	return conn
+}

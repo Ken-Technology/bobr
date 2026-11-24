@@ -1,0 +1,640 @@
+// Copyright 2026 The bobr Authors
+// SPDX-License-Identifier: Apache-2.0
+
+// Package core holds the types and interfaces every part of bobr shares.
+// It has no logic beyond validation helpers.
+package core
+
+import (
+	"bytes"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/url"
+	"slices"
+	"strings"
+	"time"
+)
+
+// Kind is the kind of a registry object.
+type Kind string
+
+const (
+	KindVendor    Kind = "vendor"
+	KindModel     Kind = "model"
+	KindGroup     Kind = "group"
+	KindOperation Kind = "operation"
+	KindOverride  Kind = "override"
+	KindSettings  Kind = "settings" // one object per project, named "project"
+
+	// Keys and secrets are not registry objects, but their writes are audited
+	// with change rows of these kinds. AllKinds leaves them out, so export and
+	// apply skip them, and DecodeSpec does not know them.
+	KindKey    Kind = "key"
+	KindSecret Kind = "secret"
+)
+
+// AllKinds lists every kind of registry object in the order export writes them.
+var AllKinds = []Kind{KindSettings, KindVendor, KindModel, KindGroup, KindOperation, KindOverride}
+
+// Object is one versioned registry object: a kind, a name and a JSON spec.
+type Object struct {
+	Project   string          `json:"project"`
+	Kind      Kind            `json:"kind"`
+	Name      string          `json:"name"`
+	Version   int64           `json:"version"`
+	Spec      json.RawMessage `json:"spec"`
+	Deleted   bool            `json:"deleted,omitempty"`
+	UpdatedAt time.Time       `json:"updated_at"`
+	UpdatedBy string          `json:"updated_by"`
+}
+
+// Change is one audited write to a registry object, an API key or a secret.
+// For kinds key and secret, Name is the key's or the secret's name (key names
+// are never reused within a project), Before and After hold only
+// {"name", "role"} for a key and {"name"} for a secret, never the key or the
+// secret value, and Version counts the change rows of that kind and name, this
+// one included. The store computes that Version after writing the key or
+// secret row, so the row's lock orders two concurrent writes.
+type Change struct {
+	ID         int64           `json:"id"`
+	Project    string          `json:"project"`
+	Kind       Kind            `json:"kind"`
+	Name       string          `json:"name"`
+	Version    int64           `json:"version"`
+	Before     json.RawMessage `json:"before,omitempty"` // null on create
+	After      json.RawMessage `json:"after,omitempty"`  // null on delete
+	Reason     string          `json:"reason"`
+	Actor      string          `json:"actor"`      // key name, user email, or "bootstrap"
+	ActorKind  string          `json:"actor_kind"` // "key" | "user" | "bootstrap" (a project's first admin key)
+	OnBehalfOf string          `json:"on_behalf_of,omitempty"`
+	RevertOf   *int64          `json:"revert_of,omitempty"`
+	CreatedAt  time.Time       `json:"created_at"`
+}
+
+// OperationType is the kind of work an operation does.
+type OperationType string
+
+const (
+	TypeChat          OperationType = "chat"
+	TypeEmbedding     OperationType = "embedding"
+	TypeRerank        OperationType = "rerank"
+	TypeTranscription OperationType = "transcription"
+	TypeSpeech        OperationType = "speech"
+	TypeImage         OperationType = "image"
+	TypeVideo         OperationType = "video"
+	TypeOCR           OperationType = "ocr"
+	TypeEvaluation    OperationType = "evaluation"
+	TypeExternal      OperationType = "external"
+)
+
+// ThinkingLevel is how much a model should reason before it answers.
+type ThinkingLevel string
+
+const (
+	ThinkingUnset   ThinkingLevel = ""
+	ThinkingNone    ThinkingLevel = "none"
+	ThinkingMinimal ThinkingLevel = "minimal"
+	ThinkingLow     ThinkingLevel = "low"
+	ThinkingMedium  ThinkingLevel = "medium"
+	ThinkingHigh    ThinkingLevel = "high"
+	ThinkingMax     ThinkingLevel = "max"
+)
+
+// ThinkingLadder is the levels from lowest to highest.
+var ThinkingLadder = []ThinkingLevel{ThinkingNone, ThinkingMinimal, ThinkingLow, ThinkingMedium, ThinkingHigh, ThinkingMax}
+
+// VendorSpec is the spec of a vendor object: where and how to reach a vendor's API.
+type VendorSpec struct {
+	Adapter   string `json:"adapter"` // "openai" | "anthropic"
+	BaseURL   string `json:"base_url"`
+	KeyRef    string `json:"key_ref,omitempty"`    // name of the secret that holds the vendor key
+	KeyHeader string `json:"key_header,omitempty"` // "" means the adapter's default: "Authorization: Bearer <key>" for openai, "x-api-key: <key>" for anthropic; set sends "<KeyHeader>: <key>"
+	// Headers are sent on every request. They are not secret: any read key can
+	// read them and export writes them, so a vendor key never goes here.
+	Headers        map[string]string `json:"headers,omitempty"`
+	MaxTokensField string            `json:"max_tokens_field,omitempty"` // "" means "max_tokens"; the only other value is "max_completion_tokens"
+}
+
+// Price is what a model costs.
+type Price struct {
+	// USD per million tokens.
+	Input      float64 `json:"input,omitempty"`
+	CacheRead  float64 `json:"cache_read,omitempty"`
+	CacheWrite float64 `json:"cache_write,omitempty"`
+	Reasoning  float64 `json:"reasoning,omitempty"` // 0 means reasoning tokens bill as output
+	Output     float64 `json:"output,omitempty"`
+	// For work not billed by token: USD per unit, and what the unit is.
+	PerUnit  float64 `json:"per_unit,omitempty"`
+	UnitKind string  `json:"unit_kind,omitempty"` // "second" | "character" | "image" | "page" | "request"
+}
+
+// Capabilities is what a model can do.
+type Capabilities struct {
+	ThinkingLevels  []ThinkingLevel `json:"thinking_levels,omitempty"` // levels the model accepts; empty means no thinking control
+	Tools           bool            `json:"tools,omitempty"`
+	JSONSchema      bool            `json:"json_schema,omitempty"`
+	Streaming       bool            `json:"streaming,omitempty"`
+	PromptCache     bool            `json:"prompt_cache,omitempty"`
+	MaxOutputTokens int             `json:"max_output_tokens,omitempty"`
+}
+
+// ErrorKind is the class of a failed vendor attempt.
+type ErrorKind string
+
+const (
+	ErrRateLimit   ErrorKind = "rate_limit"
+	ErrServer      ErrorKind = "server_error"
+	ErrTimeout     ErrorKind = "timeout"
+	ErrEmptyOutput ErrorKind = "empty_output"
+	ErrBadOutput   ErrorKind = "bad_output"
+	ErrBilling     ErrorKind = "billing"
+	ErrRefused     ErrorKind = "refused"
+	ErrAuth        ErrorKind = "auth"
+	ErrBadRequest  ErrorKind = "bad_request"
+	ErrCanceled    ErrorKind = "canceled"
+	ErrCircuitOpen ErrorKind = "circuit_open"
+	ErrLimited     ErrorKind = "limited" // bobr's own concurrency or rate limit
+)
+
+// Action is what the route engine does after a failed attempt.
+type Action string
+
+const (
+	ActionRetry      Action = "retry"       // same vendor again, honoring Retry-After
+	ActionNextVendor Action = "next_vendor" // another vendor in the same tier
+	ActionNextTier   Action = "next_tier"
+	ActionStop       Action = "stop"
+)
+
+// Limits caps the traffic bobr sends to one route vendor. A zero field means no limit.
+type Limits struct {
+	Concurrency int `json:"concurrency,omitempty"`
+	RPM         int `json:"rpm,omitempty"`
+	TPM         int `json:"tpm,omitempty"`
+}
+
+// RouteVendor is one vendor in a route tier.
+type RouteVendor struct {
+	Vendor      string               `json:"vendor"`
+	VendorModel string               `json:"vendor_model"`     // the vendor's own id for this model
+	Weight      int                  `json:"weight,omitempty"` // 0 means 1
+	Limits      Limits               `json:"limits,omitzero"`
+	On          map[ErrorKind]Action `json:"on,omitempty"` // overrides DefaultActions
+	ServiceTier string               `json:"service_tier,omitempty"`
+	Batch       bool                 `json:"batch,omitempty"`
+	Price       *Price               `json:"price,omitempty"` // overrides the model's price
+}
+
+// Tier is one step of a route. The route engine tries the next tier when a tier fails.
+type Tier struct {
+	Vendors []RouteVendor `json:"vendors"`
+}
+
+// ModelSpec is the spec of a model object: one model identity across vendors.
+type ModelSpec struct {
+	Family       string          `json:"family,omitempty"`
+	Follow       string          `json:"follow,omitempty"` // "" | "latest"
+	Types        []OperationType `json:"types"`
+	Capabilities Capabilities    `json:"capabilities,omitzero"`
+	Price        Price           `json:"price,omitzero"`
+	Route        []Tier          `json:"route"`
+}
+
+// CachePolicy controls bobr's own response cache.
+type CachePolicy struct {
+	Response   bool `json:"response,omitempty"` // bobr's own response cache
+	TTLSeconds int  `json:"ttl_seconds,omitempty"`
+}
+
+// PromptRef names a stored prompt and, optionally, one of its labels.
+type PromptRef struct {
+	Name  string `json:"name"`
+	Label string `json:"label,omitempty"`
+}
+
+// Settings is what every level of the registry can set. A zero field means "not set here".
+type Settings struct {
+	Model       string        `json:"model,omitempty"`
+	Thinking    ThinkingLevel `json:"thinking,omitempty"`
+	MaxTokens   int           `json:"max_tokens,omitempty"`
+	Temperature *float64      `json:"temperature,omitempty"`
+	Prompt      *PromptRef    `json:"prompt,omitempty"`
+	Cache       *CachePolicy  `json:"cache,omitempty"`
+	Capture     *bool         `json:"capture,omitempty"`
+}
+
+// GroupSpec is the spec of a group object.
+type GroupSpec struct {
+	Settings Settings `json:"settings,omitzero"`
+	Owners   []string `json:"owners,omitempty"`
+}
+
+// Variant is one arm of an operation. Weights across variants make an A/B test.
+type Variant struct {
+	Name     string   `json:"name"`
+	Weight   int      `json:"weight"`
+	Settings Settings `json:"settings,omitzero"`
+}
+
+// OperationSpec is the spec of an operation object: one named kind of AI call an app makes.
+type OperationSpec struct {
+	Group     string        `json:"group"`
+	Type      OperationType `json:"type"`
+	Sensitive bool          `json:"sensitive,omitempty"`
+	Settings  Settings      `json:"settings,omitzero"`
+	Variants  []Variant     `json:"variants,omitempty"` // empty means one variant named "default" at 100
+}
+
+// OverrideSpec is the spec of an override object: settings for one tenant or entity.
+type OverrideSpec struct {
+	Tenant    string   `json:"tenant,omitempty"`
+	Entity    string   `json:"entity,omitempty"`
+	Operation string   `json:"operation,omitempty"` // set exactly one of Operation and Group
+	Group     string   `json:"group,omitempty"`
+	Settings  Settings `json:"settings,omitzero"`
+}
+
+// SettingsSpec is the spec of the project's settings object.
+type SettingsSpec struct {
+	Defaults         Settings `json:"defaults,omitzero"`
+	ChangeWebhookURL string   `json:"change_webhook_url,omitempty"`
+	// WebhookSecretRef names the secret that signs change webhooks. When it is
+	// set, each webhook request carries X-Bobr-Signature: "sha256=" and the hex
+	// HMAC-SHA256 of the raw body, keyed with that secret.
+	WebhookSecretRef string `json:"webhook_secret_ref,omitempty"`
+	CaptureDays      int    `json:"capture_days,omitempty"` // 0 means 30
+	// Members gives people who sign in to the web app a role in this project.
+	// A key is a lowercase email ("ana@example.com") or "@" and a domain
+	// ("@example.com"); an email's own entry wins over its domain's entry. A
+	// role is read, change or admin. Someone no entry matches cannot sign in
+	// to this project.
+	Members map[string]Role4Key `json:"members,omitempty"`
+}
+
+// DefaultActions is what the route engine does for a failure kind a RouteVendor does not override.
+var DefaultActions = map[ErrorKind]Action{
+	ErrRateLimit: ActionNextVendor, ErrServer: ActionNextVendor, ErrTimeout: ActionNextVendor,
+	ErrEmptyOutput: ActionNextVendor, ErrBadOutput: ActionNextVendor, ErrBilling: ActionNextVendor,
+	ErrAuth: ActionNextVendor, ErrCircuitOpen: ActionNextVendor, ErrLimited: ActionNextVendor,
+	ErrRefused: ActionStop, ErrBadRequest: ActionStop, ErrCanceled: ActionStop,
+}
+
+// UnsortedGroup is the group an operation gets when a call names one the registry has never seen.
+const UnsortedGroup = "unsorted"
+
+// DefaultVariant is the variant name of an operation that declares none.
+const DefaultVariant = "default"
+
+// ValidName reports whether s is a legal object name: 1-128 chars of [a-z0-9._-], starting with a letter or digit.
+func ValidName(s string) bool {
+	if len(s) == 0 || len(s) > 128 {
+		return false
+	}
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		switch {
+		case c >= 'a' && c <= 'z', c >= '0' && c <= '9':
+		case i > 0 && (c == '.' || c == '_' || c == '-'):
+		default:
+			return false
+		}
+	}
+	return true
+}
+
+// DecodeSpec unmarshals an object's spec into the struct for its kind and validates it.
+// It returns one of *VendorSpec, *ModelSpec, *GroupSpec, *OperationSpec, *OverrideSpec, *SettingsSpec.
+// Unknown JSON fields are an error.
+func DecodeSpec(kind Kind, spec json.RawMessage) (any, error) {
+	var v interface{ validate(*problems) }
+	switch kind {
+	case KindVendor:
+		v = new(VendorSpec)
+	case KindModel:
+		v = new(ModelSpec)
+	case KindGroup:
+		v = new(GroupSpec)
+	case KindOperation:
+		v = new(OperationSpec)
+	case KindOverride:
+		v = new(OverrideSpec)
+	case KindSettings:
+		v = new(SettingsSpec)
+	default:
+		return nil, fmt.Errorf("unknown kind %q", kind)
+	}
+	if err := decodeStrict(spec, v); err != nil {
+		return nil, fmt.Errorf("invalid %s spec: %w", kind, err)
+	}
+	var p problems
+	v.validate(&p)
+	if len(p) > 0 {
+		return nil, fmt.Errorf("invalid %s spec: %s", kind, strings.Join(p, "; "))
+	}
+	return v, nil
+}
+
+// decodeStrict decodes one JSON object into v and rejects unknown fields and trailing data.
+func decodeStrict(data []byte, v any) error {
+	data = bytes.TrimSpace(data)
+	if len(data) == 0 || data[0] != '{' {
+		return errors.New("spec must be a JSON object")
+	}
+	dec := json.NewDecoder(bytes.NewReader(data))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(v); err != nil {
+		return err
+	}
+	if _, err := dec.Token(); err != io.EOF {
+		return errors.New("spec has data after the JSON object")
+	}
+	return nil
+}
+
+// problems collects validation failures, each as "field: what is wrong".
+type problems []string
+
+func (p *problems) add(field, format string, args ...any) {
+	*p = append(*p, field+": "+fmt.Sprintf(format, args...))
+}
+
+func (s *VendorSpec) validate(p *problems) {
+	if s.Adapter != "openai" && s.Adapter != "anthropic" {
+		p.add("adapter", "must be openai or anthropic, got %q", s.Adapter)
+	}
+	if !validHTTPURL(s.BaseURL) {
+		p.add("base_url", "must be an http or https URL, got %q", s.BaseURL)
+	}
+	if s.KeyRef != "" && !ValidName(s.KeyRef) {
+		p.add("key_ref", "must be a secret name, got %q", s.KeyRef)
+	}
+	// The header that carries the key: key_header, or the adapter's default.
+	keyHeader := "Authorization"
+	if s.Adapter == "anthropic" {
+		keyHeader = "x-api-key"
+	}
+	if s.KeyHeader != "" {
+		keyHeader = s.KeyHeader
+		if !validHeaderName(s.KeyHeader) {
+			p.add("key_header", "must be an HTTP header name, got %q", s.KeyHeader)
+		}
+	}
+	for _, name := range sortedKeys(s.Headers) {
+		if !validHeaderName(name) {
+			p.add("headers", "%q is not an HTTP header name", name)
+		} else if strings.EqualFold(name, keyHeader) {
+			p.add("headers", "must not set %s, which carries the vendor key; store the key as a secret and name it in key_ref", name)
+		}
+	}
+	switch s.MaxTokensField {
+	case "":
+	case "max_completion_tokens":
+		if s.Adapter == "anthropic" {
+			p.add("max_tokens_field", "the anthropic adapter always sends max_tokens")
+		}
+	default:
+		p.add("max_tokens_field", "must be empty or max_completion_tokens, got %q", s.MaxTokensField)
+	}
+}
+
+func (s *ModelSpec) validate(p *problems) {
+	if s.Follow != "" && s.Follow != "latest" {
+		p.add("follow", "must be empty or latest, got %q", s.Follow)
+	}
+	if len(s.Types) == 0 {
+		p.add("types", "needs at least one type")
+	}
+	for i, t := range s.Types {
+		if !knownType(t) {
+			p.add(fmt.Sprintf("types[%d]", i), "unknown type %q", t)
+		}
+	}
+	for i, l := range s.Capabilities.ThinkingLevels {
+		if !onLadder(l) {
+			p.add(fmt.Sprintf("capabilities.thinking_levels[%d]", i), "unknown thinking level %q", l)
+		}
+	}
+	if s.Capabilities.MaxOutputTokens < 0 {
+		p.add("capabilities.max_output_tokens", "must be >= 0")
+	}
+	s.Price.validate(p, "price")
+	if len(s.Route) == 0 {
+		p.add("route", "needs at least one tier")
+	}
+	for i, tier := range s.Route {
+		field := fmt.Sprintf("route[%d]", i)
+		if len(tier.Vendors) == 0 {
+			p.add(field+".vendors", "needs at least one vendor")
+		}
+		for j := range tier.Vendors {
+			tier.Vendors[j].validate(p, fmt.Sprintf("%s.vendors[%d]", field, j))
+		}
+	}
+}
+
+func (rv *RouteVendor) validate(p *problems, field string) {
+	if !ValidName(rv.Vendor) {
+		p.add(field+".vendor", "must be a vendor name, got %q", rv.Vendor)
+	}
+	if rv.VendorModel == "" {
+		p.add(field+".vendor_model", "is required")
+	}
+	if rv.Weight < 0 {
+		p.add(field+".weight", "must be >= 0")
+	}
+	if rv.Limits.Concurrency < 0 || rv.Limits.RPM < 0 || rv.Limits.TPM < 0 {
+		p.add(field+".limits", "must be >= 0")
+	}
+	for _, kind := range sortedKeys(rv.On) {
+		if _, ok := DefaultActions[kind]; !ok {
+			p.add(field+".on", "unknown error kind %q", kind)
+		}
+		switch action := rv.On[kind]; action {
+		case ActionRetry, ActionNextVendor, ActionNextTier, ActionStop:
+		default:
+			p.add(field+".on."+string(kind), "unknown action %q", action)
+		}
+	}
+	if rv.Price != nil {
+		rv.Price.validate(p, field+".price")
+	}
+}
+
+func (pr *Price) validate(p *problems, field string) {
+	if pr.Input < 0 || pr.CacheRead < 0 || pr.CacheWrite < 0 || pr.Reasoning < 0 || pr.Output < 0 || pr.PerUnit < 0 {
+		p.add(field, "prices must be >= 0")
+	}
+}
+
+func (s *GroupSpec) validate(p *problems) {
+	s.Settings.validate(p, "settings")
+}
+
+func (s *OperationSpec) validate(p *problems) {
+	if !ValidName(s.Group) {
+		p.add("group", "must be a group name, got %q", s.Group)
+	}
+	if !knownType(s.Type) {
+		p.add("type", "unknown type %q", s.Type)
+	}
+	s.Settings.validate(p, "settings")
+	seen := map[string]bool{}
+	sum := 0
+	for i := range s.Variants {
+		v := &s.Variants[i]
+		field := fmt.Sprintf("variants[%d]", i)
+		if v.Name == "" {
+			p.add(field+".name", "is required")
+		} else if seen[v.Name] {
+			p.add(field+".name", "duplicate variant %q", v.Name)
+		}
+		seen[v.Name] = true
+		if v.Weight < 0 {
+			p.add(field+".weight", "must be >= 0")
+		}
+		sum += v.Weight
+		v.Settings.validate(p, field+".settings")
+	}
+	if len(s.Variants) > 0 && sum <= 0 {
+		p.add("variants", "weights must add up to more than 0")
+	}
+}
+
+func (s *OverrideSpec) validate(p *problems) {
+	if (s.Operation == "") == (s.Group == "") {
+		p.add("operation", "set exactly one of operation and group")
+	}
+	if s.Operation != "" && !ValidName(s.Operation) {
+		p.add("operation", "must be an operation name, got %q", s.Operation)
+	}
+	if s.Group != "" && !ValidName(s.Group) {
+		p.add("group", "must be a group name, got %q", s.Group)
+	}
+	if s.Tenant == "" && s.Entity == "" {
+		p.add("tenant", "set at least one of tenant and entity")
+	}
+	s.Settings.validate(p, "settings")
+}
+
+func (s *SettingsSpec) validate(p *problems) {
+	s.Defaults.validate(p, "defaults")
+	if s.ChangeWebhookURL != "" && !validHTTPURL(s.ChangeWebhookURL) {
+		p.add("change_webhook_url", "must be an http or https URL, got %q", s.ChangeWebhookURL)
+	}
+	if s.WebhookSecretRef != "" && !ValidName(s.WebhookSecretRef) {
+		p.add("webhook_secret_ref", "must be a secret name, got %q", s.WebhookSecretRef)
+	}
+	if s.CaptureDays < 0 {
+		p.add("capture_days", "must be >= 0")
+	}
+	for _, m := range sortedKeys(s.Members) {
+		if !validMember(m) {
+			p.add("members", "%q must be a lowercase email, or @ and a domain", m)
+		}
+		switch role := s.Members[m]; role {
+		case RoleRead, RoleChange, RoleAdmin:
+		default:
+			p.add("members."+m, "role must be read, change or admin, got %q", role)
+		}
+	}
+}
+
+func (s *Settings) validate(p *problems, field string) {
+	if s.Model != "" && !ValidName(s.Model) {
+		p.add(field+".model", "must be a model name, got %q", s.Model)
+	}
+	if s.Thinking != ThinkingUnset && !onLadder(s.Thinking) {
+		p.add(field+".thinking", "unknown thinking level %q", s.Thinking)
+	}
+	if s.MaxTokens < 0 {
+		p.add(field+".max_tokens", "must be >= 0")
+	}
+	if s.Temperature != nil && *s.Temperature < 0 {
+		p.add(field+".temperature", "must be >= 0")
+	}
+	if s.Prompt != nil && s.Prompt.Name == "" {
+		p.add(field+".prompt.name", "is required")
+	}
+	if s.Cache != nil && s.Cache.TTLSeconds < 0 {
+		p.add(field+".cache.ttl_seconds", "must be >= 0")
+	}
+}
+
+func knownType(t OperationType) bool {
+	switch t {
+	case TypeChat, TypeEmbedding, TypeRerank, TypeTranscription, TypeSpeech,
+		TypeImage, TypeVideo, TypeOCR, TypeEvaluation, TypeExternal:
+		return true
+	}
+	return false
+}
+
+func onLadder(l ThinkingLevel) bool {
+	return slices.Contains(ThinkingLadder, l)
+}
+
+func sortedKeys[K ~string, V any](m map[K]V) []K {
+	keys := make([]K, 0, len(m))
+	for k := range m {
+		keys = append(keys, k)
+	}
+	slices.Sort(keys)
+	return keys
+}
+
+func validHTTPURL(s string) bool {
+	u, err := url.Parse(s)
+	return err == nil && (u.Scheme == "http" || u.Scheme == "https") && u.Host != ""
+}
+
+// validHeaderName reports whether s is an HTTP header name (an RFC 9110 token).
+func validHeaderName(s string) bool {
+	if s == "" {
+		return false
+	}
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		switch {
+		case c >= 'a' && c <= 'z', c >= 'A' && c <= 'Z', c >= '0' && c <= '9':
+		case strings.IndexByte("!#$%&'*+-.^_`|~", c) >= 0:
+		default:
+			return false
+		}
+	}
+	return true
+}
+
+// validMember reports whether s is a lowercase email address, or "@" and a domain.
+func validMember(s string) bool {
+	local, domain, ok := strings.Cut(s, "@")
+	if !ok || !validDomain(domain) {
+		return false
+	}
+	for i := 0; i < len(local); i++ {
+		if c := local[i]; c <= ' ' || c >= 0x7f || (c >= 'A' && c <= 'Z') {
+			return false
+		}
+	}
+	return true
+}
+
+// validDomain reports whether s is a lowercase domain name with at least two labels.
+func validDomain(s string) bool {
+	labels := strings.Split(s, ".")
+	if len(s) > 253 || len(labels) < 2 {
+		return false
+	}
+	for _, l := range labels {
+		if l == "" || len(l) > 63 || l[0] == '-' || l[len(l)-1] == '-' {
+			return false
+		}
+		for i := 0; i < len(l); i++ {
+			if c := l[i]; !(c >= 'a' && c <= 'z' || c >= '0' && c <= '9' || c == '-') {
+				return false
+			}
+		}
+	}
+	return true
+}

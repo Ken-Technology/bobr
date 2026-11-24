@@ -1,0 +1,332 @@
+// Copyright 2026 The bobr Authors
+// SPDX-License-Identifier: Apache-2.0
+
+package core
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"time"
+)
+
+// Snapshot is every live object of one project, as the gateway holds it in memory.
+type Snapshot struct {
+	Project      string
+	LastChangeID int64
+	Settings     SettingsSpec
+	Vendors      map[string]VendorSpec
+	Models       map[string]ModelSpec
+	ModelVersion map[string]int64
+	Groups       map[string]GroupSpec
+	Operations   map[string]OperationSpec
+	Overrides    []OverrideSpec
+}
+
+// PutObject is one write to the registry: a create, an update or a delete.
+type PutObject struct {
+	Project         string
+	Kind            Kind
+	Name            string
+	Spec            json.RawMessage
+	Delete          bool
+	Reason          string
+	Actor           string
+	ActorKind       string
+	OnBehalfOf      string
+	ExpectedVersion *int64 // nil means do not check
+	RevertOf        *int64
+	DryRun          bool // validate and compute the change, write nothing; the returned Change has ID 0
+}
+
+// Audit is who makes a key or secret write, and why. The store writes it on the change row.
+type Audit struct {
+	Reason     string // X-Bobr-Reason, required
+	Actor      string // key name or user email
+	ActorKind  string // "key" | "user"
+	OnBehalfOf string // X-Bobr-On-Behalf-Of, optional
+}
+
+var (
+	ErrNotFound        = errors.New("not found")
+	ErrVersionConflict = errors.New("version conflict")
+	ErrNoChange        = errors.New("no change")      // the new spec equals the stored one
+	ErrExists          = errors.New("already exists") // a project or key name that is taken
+	ErrInvalid         = errors.New("invalid")        // a write the store refuses; wrap it with the reason: fmt.Errorf("%w: ...", ErrInvalid)
+)
+
+// Store is bobr's database.
+type Store interface {
+	// CreateProject creates a project and its first admin key in one
+	// transaction, with the key's change row (reason "project created", actor
+	// and actor kind "bootstrap"), and returns that change. admin.Role must be
+	// RoleAdmin and admin.Project must equal name, else ErrInvalid; an invalid
+	// name is ErrInvalid too. With onlyIfFirst, ErrExists means a project
+	// already exists: the check and the inserts run under a lock held to the
+	// end of the transaction, so two servers that bootstrap at once cannot
+	// both create a first project. Without it, ErrExists means the name is
+	// taken.
+	CreateProject(ctx context.Context, name string, admin APIKey, sha256Hex string, onlyIfFirst bool) (*Change, error)
+	ListProjects(ctx context.Context) ([]string, error)
+
+	GetObject(ctx context.Context, project string, kind Kind, name string) (*Object, error)
+	ListObjects(ctx context.Context, project string, kind Kind) ([]Object, error)
+	// Put writes the object and its change row in one transaction.
+	Put(ctx context.Context, in PutObject) (*Object, *Change, error)
+	// PutMany writes every put in one transaction: all of them or none. A put
+	// whose spec equals the stored one is skipped, not an error. It returns the
+	// objects and changes written, in input order. DryRun must be the same on
+	// every put; with it, nothing is written and the results are what would be
+	// written, with change IDs 0. A batch that mixes DryRun values is
+	// ErrInvalid. An error names the object it is about and wraps the error
+	// Put would return for it, such as ErrVersionConflict.
+	PutMany(ctx context.Context, puts []PutObject) ([]Object, []Change, error)
+	GetChange(ctx context.Context, project string, id int64) (*Change, error)
+	// ListChanges returns changes newest first. kind "" means every kind and
+	// name "" every name. beforeID 0 starts at the newest change; otherwise
+	// only changes with an ID below it are returned. limit 0 means 50, max 500.
+	ListChanges(ctx context.Context, project string, kind Kind, name string, beforeID int64, limit int) ([]Change, error)
+	LastChangeID(ctx context.Context, project string) (int64, error)
+	LoadSnapshot(ctx context.Context, project string) (*Snapshot, error)
+
+	// CreateKey, RevokeKey and PutSecret write their change row in the same
+	// transaction, with kind key or secret, and return it. Its Before and
+	// After never hold a key or a secret value.
+
+	// CreateKey stores a new key. A taken name is ErrExists.
+	CreateKey(ctx context.Context, key APIKey, sha256Hex string, a Audit) (*Change, error)
+	FindKey(ctx context.Context, sha256Hex string) (*APIKey, error)
+	ListKeys(ctx context.Context, project string) ([]APIKey, error)
+	// RevokeKey sets the key's RevokedAt and returns the revoked key. A key
+	// already revoked is returned as it is, with a nil Change; nothing is written.
+	RevokeKey(ctx context.Context, project, id string, a Audit) (*APIKey, *Change, error)
+
+	// PutSecret creates or replaces a secret.
+	PutSecret(ctx context.Context, project, name string, ciphertext []byte, a Audit) (*Change, error)
+	GetSecret(ctx context.Context, project, name string) ([]byte, error)
+
+	// InsertCalls stores ledger rows and returns how many it stored. A row
+	// whose (project, external_id) already exists is skipped, not an error; an
+	// empty ExternalID is stored as NULL.
+	InsertCalls(ctx context.Context, rows []CallRow) (inserted int64, err error)
+	GetCall(ctx context.Context, project, id string) (*CallRow, error)
+	ListCalls(ctx context.Context, project string, f CallFilter) (rows []CallRow, nextCursor string, err error)
+	// Spend sums ledger rows for GET /admin/v1/spend, ordered by Day, then by
+	// Key. An unknown By or Interval, or Interval "day" with By "day", is ErrInvalid.
+	Spend(ctx context.Context, project string, f SpendFilter) ([]SpendRow, error)
+
+	// PutCapture stores c's CallID, Project, CreatedAt and ExpiresAt with the
+	// two sealed texts. It ignores c.Request and c.Response, the plaintext,
+	// and never writes them.
+	PutCapture(ctx context.Context, c Capture, ciphertextRequest, ciphertextResponse []byte) error
+	GetCapture(ctx context.Context, project, callID string) (ciphertextRequest, ciphertextResponse []byte, err error)
+	DeleteExpiredCaptures(ctx context.Context, now time.Time) (int64, error)
+}
+
+// Registry hands the call path the current snapshot of a project.
+type Registry interface {
+	Snapshot(project string) (*Snapshot, error)
+}
+
+// ResolveInput is what a call says about itself before resolution.
+type ResolveInput struct {
+	Project        string
+	Operation      string // "" means the caller named none
+	RequestedModel string // the model in the request body, used when the operation is unknown
+	Type           OperationType
+	Tenant         string
+	Entity         string
+	UnitKey        string
+}
+
+// Resolved is the one config a call runs with.
+// GET /admin/v1/resolve returns it as JSON.
+type Resolved struct {
+	Operation    string        `json:"operation"`
+	Group        string        `json:"group"`
+	Variant      string        `json:"variant"`
+	Type         OperationType `json:"type"`
+	Sensitive    bool          `json:"sensitive"`
+	Settings     Settings      `json:"settings"`
+	ModelName    string        `json:"model_name"`
+	ModelVersion int64         `json:"model_version"`
+	Model        ModelSpec     `json:"model"`
+	ConfigHash   string        `json:"config_hash"`
+	// Vendors holds every vendor the model's route names, so an SDK can call
+	// the first one directly when the gateway is down.
+	Vendors map[string]VendorEndpoint `json:"vendors,omitempty"`
+}
+
+// VendorEndpoint is where a vendor's API is and how to call it. It never holds
+// the key reference or the headers.
+type VendorEndpoint struct {
+	Adapter        string `json:"adapter"` // "openai" | "anthropic"
+	BaseURL        string `json:"base_url"`
+	KeyHeader      string `json:"key_header,omitempty"`       // "" means the adapter's default: "Authorization: Bearer <key>" for openai, "x-api-key: <key>" for anthropic; set sends "<KeyHeader>: <key>"
+	MaxTokensField string `json:"max_tokens_field,omitempty"` // "" means "max_tokens"; the only other value is "max_completion_tokens"
+}
+
+// CaptureOn reports whether the call's texts may be captured: the operation is
+// not sensitive, and the capture setting is unset or true.
+func (r *Resolved) CaptureOn() bool {
+	return !r.Sensitive && (r.Settings.Capture == nil || *r.Settings.Capture)
+}
+
+// Resolver turns a call's input and a snapshot into the config the call runs with.
+type Resolver interface {
+	Resolve(ctx context.Context, snap *Snapshot, in ResolveInput) (*Resolved, error)
+}
+
+// Target is one vendor a request can be sent to.
+type Target struct {
+	Project        string // circuit breakers and limits are kept per project
+	Model          string // bobr's model name
+	Vendor         string
+	Adapter        string
+	BaseURL        string
+	APIKey         string
+	KeyHeader      string // from VendorSpec: "" means the adapter's default: "Authorization: Bearer <key>" for openai, "x-api-key: <key>" for anthropic; set sends "<KeyHeader>: <key>"
+	Headers        map[string]string
+	MaxTokensField string // from VendorSpec: "" means "max_tokens"
+	VendorModel    string
+	ServiceTier    string
+	Route          RouteVendor
+	Tier           int // 0-based
+}
+
+// VendorError is the only error type an adapter returns for a vendor failure.
+type VendorError struct {
+	Kind       ErrorKind
+	HTTPStatus int
+	RetryAfter time.Duration
+	Message    string // the vendor's message, never the request text
+}
+
+func (e *VendorError) Error() string {
+	s := "vendor error: " + string(e.Kind)
+	if e.HTTPStatus != 0 {
+		s += fmt.Sprintf(" (HTTP %d)", e.HTTPStatus)
+	}
+	if e.Message != "" {
+		s += ": " + e.Message
+	}
+	return s
+}
+
+// Stream is a streamed chat response.
+type Stream interface {
+	// Next returns io.EOF after the last chunk.
+	Next(ctx context.Context) (*Chunk, error)
+	Close() error
+}
+
+// Adapter speaks one vendor API format over HTTP.
+type Adapter interface {
+	Name() string // "openai" | "anthropic"
+	Chat(ctx context.Context, t Target, req *Request) (*Response, error)
+	ChatStream(ctx context.Context, t Target, req *Request) (Stream, error)
+	Embed(ctx context.Context, t Target, req *EmbedRequest) (*EmbedResponse, error)
+	Rerank(ctx context.Context, t Target, req *RerankRequest) (*RerankResponse, error)
+}
+
+// ErrUnsupported is returned by an adapter method the vendor format has no equivalent for.
+var ErrUnsupported = errors.New("unsupported by this adapter")
+
+// Attempt is what happened with one target.
+type Attempt struct {
+	Target     Target
+	StartedAt  time.Time
+	Latency    time.Duration
+	TTFT       time.Duration
+	Err        *VendorError // nil on success
+	Usage      Usage
+	HTTPStatus int
+	Committed  bool // a stream already sent its first chunk; the router stops after this attempt whatever Err says
+}
+
+// Send performs one attempt. The route engine calls it once per target it tries.
+// For a streamed call it returns only when the stream has ended, so the Attempt
+// holds the final usage and a failure in the middle of the stream; it sets
+// Committed once the first chunk has gone to the client. Everything a send can
+// report is in the Attempt: a failure is Attempt.Err.
+type Send func(ctx context.Context, t Target) Attempt
+
+// RouteHints is what the caller tells the route engine beyond the resolved config.
+type RouteHints struct {
+	SessionID string // X-Bobr-Session or Request.SessionID; "" means none
+}
+
+// Router runs a call across the tiers of its model's route.
+type Router interface {
+	// Do tries targets in route order until one succeeds or the rules say stop.
+	// Do calls Gate.Allow before each target. A refused target is reported to
+	// onAttempt as an Attempt with that Target and Err set to the refusal, with
+	// no send and no done. An allowed target gets send, then
+	// done(att.Usage, att.Err), then onAttempt(att). Do stops after an attempt
+	// with Committed set or with no error. It returns nil on success, the last
+	// attempt's *VendorError when every target failed or was refused, or an
+	// error wrapping ErrInvalid when the model has no route.
+	Do(ctx context.Context, snap *Snapshot, r *Resolved, h RouteHints, send Send, onAttempt func(Attempt)) error
+}
+
+// Gate decides whether a target may be tried now: circuit breaker and limits.
+type Gate interface {
+	// Allow reports whether the target may be tried now. refused is nil when it
+	// may: the caller must then call done exactly once, when the attempt has
+	// ended (for a stream, when the stream has ended), with its usage and its
+	// error (nil on success). The usage counts toward the TPM limit. When the
+	// target must be skipped, done is nil, refused.Kind is ErrCircuitOpen or
+	// ErrLimited, and refused.RetryAfter is the time until the target may be
+	// tried again.
+	Allow(t Target) (done func(u Usage, err *VendorError), refused *VendorError)
+}
+
+// ThinkingMapper maps the thinking level a call asks for onto the levels a model accepts.
+type ThinkingMapper interface {
+	// Map returns the level to send for the level asked. It never returns ThinkingNone unless asked is ThinkingNone and caps allow it.
+	Map(caps Capabilities, asked ThinkingLevel) (sent ThinkingLevel)
+}
+
+// Pricer computes the cost of one attempt.
+type Pricer interface {
+	Cost(model ModelSpec, rv RouteVendor, u Usage) (usd float64, source CostSource)
+}
+
+// Ledger records rows without blocking the call.
+type Ledger interface {
+	Record(row CallRow)
+	Close(ctx context.Context) error // flushes
+}
+
+// Capturer stores the request and response text of calls.
+//
+// The pipeline calls Capture only when r.CaptureOn(), before it records the
+// attempt row, and sets row.HasCapture to what Capture returned, so a row
+// never says has_capture: true for text that was not kept. Capture re-checks
+// row.Sensitive and stores nothing when it is set.
+type Capturer interface {
+	// Capture stores the texts under row.CallID. It returns true when the
+	// capture was stored or accepted for storing.
+	Capture(ctx context.Context, row CallRow, request, response []byte) bool
+}
+
+// SecretBox encrypts secrets and captures at rest.
+type SecretBox interface {
+	Seal(plaintext []byte) ([]byte, error)
+	Open(ciphertext []byte) ([]byte, error)
+}
+
+// Clock tells the time. Tests use a fake one.
+type Clock interface {
+	Now() time.Time
+}
+
+// Principal is who is making an admin or call request.
+// GET /admin/v1/me returns it as JSON.
+type Principal struct {
+	Project string   `json:"project"`
+	Name    string   `json:"name"` // key name or user email
+	Kind    string   `json:"kind"` // "key" | "user"
+	Role    Role4Key `json:"role"`
+}
