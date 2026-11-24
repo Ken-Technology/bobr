@@ -36,7 +36,7 @@ func Wire(cfg config.Config, st core.Store, log *slog.Logger, version string) (a
 
 	p.Registry = registry.New(st, 2*time.Second, log)
 
-	p.Resolver = simple.Resolver{}
+	p.Resolver = registry.NewResolver(st, p.Registry, log)
 
 	p.Gate = simple.Gate{}
 
