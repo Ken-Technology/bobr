@@ -307,5 +307,10 @@ func (a *API) Routes() []Route {
 		{"GET /admin/v1/catalog/drift", core.RoleRead, FormatAdmin, a.catalogDrift},
 
 		{"POST /admin/v1/catalog/models/{lab}/{model}/import", core.RoleChange, FormatAdmin, a.importCatalogModel},
+
+		// surfaces: the skills routes; the handlers are in internal/api/skills.go.
+		{"GET /admin/v1/skills", core.RoleRead, FormatAdmin, a.listSkills},
+
+		{"GET /admin/v1/skills/{name}", core.RoleRead, FormatAdmin, a.getSkill},
 	}
 }
