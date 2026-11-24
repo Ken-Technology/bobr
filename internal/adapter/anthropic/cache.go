@@ -64,12 +64,15 @@ func finishCache(req *core.Request, w *wireRequest) {
 		return
 	}
 
-	// Minimum size, at about 4 bytes a token. The estimate errs toward keeping a breakpoint.
+	// Minimum size, at about 4 bytes a token. The estimate errs toward keeping a breakpoint. Once the prefix
+	// reaches the floor every later breakpoint keeps its place, so no later block is measured.
 	var marks []wireBlock
 	total := 0
 	for _, b := range blocks {
-		raw, _ := json.Marshal(b)
-		total += len(raw)
+		if total < 4*cacheMinTokens {
+			raw, _ := json.Marshal(b)
+			total += len(raw)
+		}
 		if _, has := b["cache_control"]; !has {
 			continue
 		}
