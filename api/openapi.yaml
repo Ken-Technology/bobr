@@ -345,7 +345,8 @@ paths:
         the ExportDocument schema). Objects come in the order of the kinds
         settings, vendor, model, group, operation, override, then by name.
         Keys and secrets are not objects and are never exported.
-        `POST /admin/v1/apply` takes the same format.
+        `POST /admin/v1/apply` takes the same format. With
+        `Accept: application/json`, the same documents come as a JSON array.
       x-bobr-role: read
       responses:
         "200":
@@ -354,6 +355,11 @@ paths:
             application/yaml:
               schema:
                 type: string
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/ExportDocument"
         "401":
           $ref: "#/components/responses/Unauthorized"
         "403":
@@ -367,12 +373,17 @@ paths:
       description: |
         The body is the format `GET /admin/v1/export` writes. Each object whose
         spec differs is written, one change per object. Objects absent from the
-        body are left alone unless `prune=true`, which deletes them. Needs
-        `admin` when it touches a `vendor` or `settings` object. Every write
-        runs in one transaction: when one fails, nothing is written, and an
-        object that changed while apply ran answers `conflict`. With
-        `dry_run=true`, nothing is written and the answer lists the changes it
-        would make, with `id` 0.
+        body are left alone unless `prune=true`, which deletes them. A body
+        sent as `application/json` is a JSON array of the same documents.
+        Needs `admin` when one of its changes is a vendor or settings write,
+        or changes `sensitive` or a capture setting. A file that leaves a name
+        pointing nowhere (an operation's group, a route's vendor, a model named
+        in settings, a vendor order naming a vendor outside its model's route)
+        is refused whole with `invalid`, dry run or not, and the message names
+        each one. Every write runs in one transaction: when one fails, nothing
+        is written, and an object that changed while apply ran answers
+        `conflict`. With `dry_run=true`, nothing is written and the answer
+        lists the changes it would make, with `id` 0.
       x-bobr-role: change
       parameters:
         - $ref: "#/components/parameters/Reason"
@@ -389,6 +400,11 @@ paths:
           application/yaml:
             schema:
               type: string
+          application/json:
+            schema:
+              type: array
+              items:
+                $ref: "#/components/schemas/ExportDocument"
       responses:
         "200":
           description: The changes made, or that would be made.
