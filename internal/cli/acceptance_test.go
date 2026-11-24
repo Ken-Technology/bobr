@@ -101,9 +101,9 @@ func TestAcceptanceSteps1And2(t *testing.T) {
 		t.Fatalf("model = %+v, want %+v", model, want)
 	}
 
-	// add is create-only: running it again is a conflict, exit 1.
-	if _, _, code := srv.CLI(t, "group", "add", "support"); code != 1 {
-		t.Fatalf("group add twice: exit %d, want 1", code)
+	// add is create-only: running it again is a conflict, exit 5.
+	if _, _, code := srv.CLI(t, "group", "add", "support"); code != 5 {
+		t.Fatalf("group add twice: exit %d, want 5", code)
 	}
 }
 
