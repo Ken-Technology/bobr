@@ -77,11 +77,14 @@ func TestSpendPrint(t *testing.T) {
 	header := strings.Fields("KEY CALLS COST_USD WASTED_USD UNPRICED IN CACHE_READ CACHE_WRITE CACHE_WRITE_LONG REASONING OUT ERRORS")
 	none := strings.Fields("(none) 2 0.000022 0.000000 1 22 0 0 0 0 10 0")
 	others := strings.Fields("(others) 3 0.000066 0.000022 0 36 4 1 2 3 15 1")
-	total := strings.Fields("TOTAL 5 0.000088 0.000022 1 58 4 1 2 3 25 1")
+	// The total is the answer's, which counts each call once: 4 calls, not the 5 the rows add up to.
+	const answerTotal = `,"total":{"calls":4,"cost_usd":0.000088,"wasted_cost_usd":0.000022,"unpriced_calls":1,"input_tokens":58,
+		"cache_read_tokens":4,"cache_write_tokens":1,"cache_write_long_tokens":2,"reasoning_tokens":3,"output_tokens":25,"errors":1}`
+	total := strings.Fields("TOTAL 4 0.000088 0.000022 1 58 4 1 2 3 25 1")
 
 	// No day: no DAY column.
 	var out bytes.Buffer
-	if err := printSpend(&out, []byte(`{"rows":[`+strings.ReplaceAll(rows, "@DAY@", "")+`]}`)); err != nil {
+	if err := printSpend(&out, []byte(`{"rows":[`+strings.ReplaceAll(rows, "@DAY@", "")+`]`+answerTotal+`}`)); err != nil {
 		t.Fatal(err)
 	}
 	got := spendLines(out.String())
@@ -99,7 +102,7 @@ func TestSpendPrint(t *testing.T) {
 
 	// With a day: the DAY column comes first, and TOTAL stands in it.
 	out.Reset()
-	if err := printSpend(&out, []byte(`{"rows":[`+strings.ReplaceAll(rows, "@DAY@", `,"day":"2026-10-01"`)+`]}`)); err != nil {
+	if err := printSpend(&out, []byte(`{"rows":[`+strings.ReplaceAll(rows, "@DAY@", `,"day":"2026-10-01"`)+`]`+answerTotal+`}`)); err != nil {
 		t.Fatal(err)
 	}
 	got = spendLines(out.String())
@@ -110,7 +113,7 @@ func TestSpendPrint(t *testing.T) {
 
 	// No rows.
 	out.Reset()
-	if err := printSpend(&out, []byte(`{"rows":[]}`)); err != nil || out.String() != "no calls in this period\n" {
+	if err := printSpend(&out, []byte(`{"rows":[],"total":{"calls":0}}`)); err != nil || out.String() != "no calls in this period\n" {
 		t.Fatalf("no rows: %q, %v", out.String(), err)
 	}
 }
@@ -120,12 +123,15 @@ func TestSpendSeamFlags(t *testing.T) {
 	if !ok {
 		t.Fatal("no spend command")
 	}
-	req, err := c.Prepare(Values{"by": "lane", "run": "r1", "source": "gateway", "tagged": true})
+	req, err := c.Prepare(Values{"by": "lane", "run": "r1", "source": "gateway", "tagged": true, "trusted": "false"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := url.Values{"by": {"lane"}, "run": {"r1"}, "source": {"gateway"}, "tagged": {"true"}}
+	want := url.Values{"by": {"lane"}, "run": {"r1"}, "source": {"gateway"}, "tagged": {"true"}, "trusted": {"false"}}
 	if req.Query.Encode() != want.Encode() {
 		t.Fatalf("query = %s, want %s", req.Query.Encode(), want.Encode())
+	}
+	if _, err := c.Prepare(Values{"trusted": "yes"}); err == nil || !strings.Contains(err.Error(), "--trusted") {
+		t.Fatalf("--trusted yes: %v", err)
 	}
 }
