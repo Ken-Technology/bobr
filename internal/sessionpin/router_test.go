@@ -44,8 +44,8 @@ type script struct {
 // seen is what the fake inner router got in one call.
 type seen struct {
 	res      *core.Resolved
-	route    [][]string    // the vendors of res.Model.Route, by tier
-	ctxState *callState    // the call state of the context Do got
+	route    [][]string     // the vendors of res.Model.Route, by tier
+	ctxState *callState     // the call state of the context Do got
 	reported []core.Attempt // the attempts as the inner router reported them, before the wrapper's tier mapping
 }
 
