@@ -313,8 +313,8 @@ func TestEmbeddingInputValidation(t *testing.T) {
 		{`{"model":"embed-1","input":["a",""]}`, "input must be a string or an array of strings"},
 		{`{"model":"embed-1"}`, "input must be a string or an array of strings"},
 		{`{"model":"embed-1","input":"a","encoding_format":"hex"}`, "encoding_format must be float or base64"},
-		{`{"model":"embed-1","input":"a","dimensions":0}`, "dimensions must be an integer of at least 1"},
-		{`{"model":"embed-1","input":"a","dimensions":1.5}`, "dimensions must be an integer of at least 1"},
+		{`{"model":"embed-1","input":"a","dimensions":0}`, "dimensions must be an integer from 1 to 65536"},
+		{`{"model":"embed-1","input":"a","dimensions":1.5}`, "dimensions must be an integer from 1 to 65536"},
 		{`{"model":7,"input":"a"}`, "model must be a string"},
 		{`["a"]`, "the body must be a JSON object"},
 	}

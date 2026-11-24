@@ -185,7 +185,9 @@ type Admission struct {
 	Settle  func(costUSD float64) // nil, or called exactly once after the attempt with its priced cost, 0 when unbilled
 }
 
-// Admitter decides whether an attempt may spend money, before it is sent.
+// Admitter decides whether an attempt may spend money, before it is sent. The router's gate has already
+// let the attempt through when Admit runs, so a refused attempt still counts against the gate's
+// requests-per-minute limit for its model and vendor.
 type Admitter interface {
 	Admit(ctx context.Context, in AdmitInput) Admission
 }

@@ -103,9 +103,12 @@ const maxAttemptBase = 100
 //	7  observe, once per call   Observer   observability (spans, metrics, alerts)
 func (a *API) Call(ctx context.Context, in CallInput) *CallResult {
 	t0, startedAt := time.Now(), a.p.Clock.Now()
-	res := &CallResult{CallID: core.NewID()}
-	if core.ValidID(in.CallID) {
-		res.CallID = in.CallID
+	// The input is checked before the call id is taken: it keeps the caller's call id only when the rows can
+	// be numbered under it.
+	inputErr := checkCallInput(&in)
+	res := &CallResult{CallID: in.CallID}
+	if res.CallID == "" {
+		res.CallID = core.NewID()
 	}
 	if in.Type == "" {
 		in.Type = core.TypeChat
@@ -143,8 +146,8 @@ func (a *API) Call(ctx context.Context, in CallInput) *CallResult {
 		res.Err = err
 		return res
 	}
-	if err := checkCallInput(&in); err != nil {
-		return refused(err)
+	if inputErr != nil {
+		return refused(inputErr)
 	}
 	if in.Session == "" && in.Request != nil && plainText(in.Request.SessionID, maxCallField) {
 		in.Session = in.Request.SessionID // recorded on the rows
@@ -196,6 +199,9 @@ func (a *API) Call(ctx context.Context, in CallInput) *CallResult {
 		return stopped(err)
 	}
 	if req != nil {
+		if rs.Settings.Thinking == core.ThinkingUnset {
+			asked = req.Thinking // the filler may set it; the registry still wins
+		}
 		h.InputTokens, h.MaxTokens = inputTokens(req), req.MaxTokens
 	}
 
@@ -502,9 +508,10 @@ func plainText(v string, limit int) bool {
 
 // checkCallInput refuses a call whose X-Bobr-* values, model name or job id are over 256 bytes, are not
 // valid UTF-8 or hold control characters; an in-process call whose call id is not a UUID, whose attempt
-// base is outside 0 to 100 or whose lane is unknown; and one that has passed through too many gateways.
-// It empties each field it refuses, so the refused row never stores it. The error wraps core.ErrInvalid,
-// or is errHops.
+// base is outside 0 to 100 or whose lane is unknown; dimensions outside 0 to 65536; and one that has
+// passed through too many gateways. It empties each field it refuses, so the refused row never stores it,
+// and the call id with a refused attempt base, so the refused row never takes an id an earlier run holds.
+// The error wraps core.ErrInvalid, or is errHops.
 func checkCallInput(in *CallInput) error {
 	var err error
 	refuse := func(format string, args ...any) {
@@ -530,8 +537,12 @@ func checkCallInput(in *CallInput) error {
 		refuse("call id must be a UUID")
 	}
 	if in.AttemptBase < 0 || in.AttemptBase > maxAttemptBase {
-		in.AttemptBase = 0
+		in.AttemptBase, in.CallID = 0, ""
 		refuse("attempt base must be from 0 to %d", maxAttemptBase)
+	}
+	if in.Dimensions < 0 || in.Dimensions > maxEmbedDimensions {
+		in.Dimensions = 0
+		refuse("dimensions must be from 0 to %d", maxEmbedDimensions)
 	}
 	switch in.Lane {
 	case "", core.LaneSync, core.LaneFlex, core.LaneBatch:

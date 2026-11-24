@@ -28,6 +28,7 @@ type hookRec struct {
 	lookup    core.CacheLookup                     // what the fake cache answers
 	control   core.CacheControl                    // the cache control the fake cache saw
 	fillErr   error                                // what the fake filler answers
+	thinking  core.ThinkingLevel                   // the thinking level the fake filler writes into a chat request; "" for none
 	admission func(core.AdmitInput) core.Admission // the fake admitter's answer; nil admits with a recording Settle
 	settled   []float64                            // the costs the fake admitter was settled with
 	ends      []core.CallEnd                       // what the fake observer heard
@@ -61,6 +62,20 @@ func (r *hookRec) reset() {
 	r.log, r.settled, r.ends = nil, nil, nil
 }
 
+// settle is a Settle that records the cost it was called with.
+func (r *hookRec) settle(usd float64) {
+	r.add("settle")
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.settled = append(r.settled, usd)
+}
+
+func (r *hookRec) settledWith() []float64 {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return slices.Clone(r.settled)
+}
+
 func (r *hookRec) callEnds() []core.CallEnd {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -86,10 +101,13 @@ func (x recResolver) Resolve(ctx context.Context, snap *core.Snapshot, in core.R
 // recFiller turns X-Bobr-Prompt "name@N" into PromptUse{name, N}.
 type recFiller struct{ r *hookRec }
 
-func (x recFiller) Fill(_ context.Context, _ *core.Resolved, _ *core.Request, reported string) (core.PromptUse, error) {
+func (x recFiller) Fill(_ context.Context, _ *core.Resolved, req *core.Request, reported string) (core.PromptUse, error) {
 	x.r.add("fill")
 	if x.r.fillErr != nil {
 		return core.PromptUse{}, x.r.fillErr
+	}
+	if req != nil && x.r.thinking != core.ThinkingUnset {
+		req.Thinking = x.r.thinking
 	}
 	name, v, ok := strings.Cut(reported, "@")
 	if !ok {
@@ -127,12 +145,7 @@ func (x recAdmitter) Admit(_ context.Context, in core.AdmitInput) core.Admission
 	if x.r.admission != nil {
 		return x.r.admission(in)
 	}
-	return core.Admission{Settle: func(usd float64) {
-		x.r.add("settle")
-		x.r.mu.Lock()
-		defer x.r.mu.Unlock()
-		x.r.settled = append(x.r.settled, usd)
-	}}
+	return core.Admission{Settle: x.r.settle}
 }
 
 type recObserver struct{ r *hookRec }
@@ -461,14 +474,33 @@ func TestInProcessCallFields(t *testing.T) {
 		"below zero":   func(in *api.CallInput) { in.AttemptBase = -1 },
 		"lane":         func(in *api.CallInput) { in.Lane = "slow" },
 		"job id":       func(in *api.CallInput) { in.JobID = strings.Repeat("j", 257) },
+		"dimensions":   func(in *api.CallInput) { in.Dimensions = 65537 },
 	} {
 		b := api.CallInput{Principal: in.Principal, Operation: in.Operation, Request: in.Request}
 		bad(&b)
 		res := a.Call(context.Background(), b)
 		if !errors.Is(res.Err, core.ErrInvalid) || res.CallID == "abc" || len(res.Rows) != 1 || res.Rows[0].Status != "refused" ||
-			res.Rows[0].Attempt != 1 || res.Rows[0].Lane != core.LaneSync {
+			res.Rows[0].Attempt != 1 || res.Rows[0].Lane != core.LaneSync || res.Rows[0].Dimensions != 0 {
 			t.Errorf("%s: %v, rows %+v", name, res.Err, res.Rows)
 		}
+	}
+
+	// A refused attempt base drops the caller's call id too: its refused row, numbered 1, would take the id of
+	// the earlier run's first row.
+	taken := core.NewID()
+	res = a.Call(context.Background(), api.CallInput{Principal: in.Principal, Operation: in.Operation, Request: in.Request,
+		CallID: taken, AttemptBase: 101})
+	if !errors.Is(res.Err, core.ErrInvalid) || res.CallID == taken || len(res.Rows) != 1 || res.Rows[0].ID == taken ||
+		res.Rows[0].CallID == taken || res.Rows[0].Attempt != 1 {
+		t.Fatalf("attempt base 101: %v, rows %+v", res.Err, res.Rows)
+	}
+	// Another refused field keeps it, and the refused row is numbered after the earlier run's.
+	kept := core.NewID()
+	res = a.Call(context.Background(), api.CallInput{Principal: in.Principal, Operation: in.Operation, Request: in.Request,
+		CallID: kept, AttemptBase: 2, Lane: "slow"})
+	if !errors.Is(res.Err, core.ErrInvalid) || res.CallID != kept || len(res.Rows) != 1 || res.Rows[0].ID == kept ||
+		res.Rows[0].CallID != kept || res.Rows[0].Attempt != 3 {
+		t.Fatalf("lane slow: %v, rows %+v", res.Err, res.Rows)
 	}
 }
 
@@ -494,13 +526,26 @@ func TestRowsCarryResolvedLabels(t *testing.T) {
 }
 
 func TestEmbeddingsRecordDimensions(t *testing.T) {
-	srv, _ := embedSetup(t)
+	srv, fv := embedSetup(t)
 	resp, body := srv.Do(t, "POST", "/v1/embeddings", `{"model":"embed-1","input":"hi","dimensions":256}`, core.HeaderOperation, "docs.embed")
 	if resp.StatusCode != 200 {
 		t.Fatalf("%d %s", resp.StatusCode, body)
 	}
 	if row := oneRow(t, srv, resp); row.Dimensions != 256 {
 		t.Fatalf("row = %+v", row)
+	}
+
+	// Dimensions past 65536 are refused before any vendor: the one refused row lands in the ledger, without them.
+	for _, dims := range []string{"65537", "3000000000"} {
+		resp, body = srv.Do(t, "POST", "/v1/embeddings", `{"model":"embed-1","input":"hi","dimensions":`+dims+`}`,
+			core.HeaderOperation, "docs.embed")
+		wantOpenAIError(t, resp, body, 400, "invalid", "dimensions must be an integer from 1 to 65536")
+		if row := oneRow(t, srv, resp); row.Status != "refused" || row.Dimensions != 0 {
+			t.Fatalf("dimensions %s: row = %+v", dims, row)
+		}
+	}
+	if n := len(fv.Requests()); n != 1 {
+		t.Fatalf("the vendor got %d requests, want 1", n)
 	}
 }
 
@@ -559,5 +604,120 @@ func TestCacheHitOnAStreamIsBypassed(t *testing.T) {
 	}
 	if rec.count("cache-fill") != 0 || rec.count("observe") != 1 {
 		t.Fatalf("hooks ran %v", rec.got())
+	}
+}
+
+// A thinking level the prompt filler sets is the call's ask, unless the operation sets one: the registry wins.
+func TestFillerSetsThinking(t *testing.T) {
+	rec := &hookRec{thinking: core.ThinkingHigh}
+	srv, fv := slice(t, rec.wire)
+	srv.MustCLI(t, "op", "add", "support.free", "--group", "support", "--model", "small-1")
+	resp, body := chat(t, srv, sayHi, core.HeaderOperation, "support.free")
+	if resp.StatusCode != 200 {
+		t.Fatalf("%d %s", resp.StatusCode, body)
+	}
+	if row := oneRow(t, srv, resp); row.ThinkingAsked != core.ThinkingHigh || row.ThinkingSent != core.ThinkingHigh {
+		t.Fatalf("row = %+v", row)
+	}
+	var sent map[string]any
+	if err := json.Unmarshal(fv.Requests()[0].Body, &sent); err != nil || sent["reasoning_effort"] != "high" {
+		t.Fatalf("vendor body: %s", fv.Requests()[0].Body)
+	}
+
+	resp, body = chat(t, srv, sayHi) // support.reply sets thinking low
+	if resp.StatusCode != 200 {
+		t.Fatalf("%d %s", resp.StatusCode, body)
+	}
+	if row := oneRow(t, srv, resp); row.ThinkingAsked != core.ThinkingLow {
+		t.Fatalf("row = %+v", row)
+	}
+}
+
+// X-Bobr-Overhead-Ms is bobr's own time: the vendor's leaves it out.
+func TestOverheadLeavesOutTheVendor(t *testing.T) {
+	srv, fv := slice(t)
+	const delay = 500 * time.Millisecond
+	fv.Script(fakevendor.Reply{Delay: delay})
+	resp, body := chat(t, srv, sayHi)
+	if resp.StatusCode != 200 {
+		t.Fatalf("%d %s", resp.StatusCode, body)
+	}
+	ms, err := strconv.ParseInt(resp.Header.Get(core.HeaderOverheadMS), 10, 64)
+	if row := oneRow(t, srv, resp); err != nil || ms < 0 || ms >= delay.Milliseconds() || row.LatencyMS < delay.Milliseconds() {
+		t.Fatalf("overhead %q, row latency %d ms", resp.Header.Get(core.HeaderOverheadMS), row.LatencyMS)
+	}
+}
+
+// A chat hit with no stored answer cannot be served: it becomes a bypass, and the vendor answers.
+func TestCacheHitWithoutAnAnswerIsBypassed(t *testing.T) {
+	rec := &hookRec{lookup: core.CacheLookup{Status: core.CacheHit, StoredAt: time.Now(), SourceCallID: "S"}}
+	srv, fv := slice(t, rec.wire)
+	resp, body := chat(t, srv, sayHi)
+	if resp.StatusCode != 200 || len(fv.Requests()) != 1 {
+		t.Fatalf("%d %s", resp.StatusCode, body)
+	}
+	if resp.Header.Get(core.HeaderCache) != "bypass" || resp.Header.Get(core.HeaderCacheReason) != "not_servable" ||
+		resp.Header.Get(core.HeaderCacheAge) != "" || resp.Header.Get(core.HeaderVendor) != "fake-a" {
+		t.Fatalf("headers = %v", resp.Header)
+	}
+	if row := oneRow(t, srv, resp); row.CacheStatus != core.CacheBypass || row.CacheReason != "not_servable" || row.CacheHitOf != "" {
+		t.Fatalf("row = %+v", row)
+	}
+	if rec.count("cache-fill") != 0 || rec.count("plan") != 1 || rec.count("admit") != 1 {
+		t.Fatalf("hooks ran %v", rec.got())
+	}
+}
+
+// An admitter that refuses is still settled, with 0, once per attempt.
+func TestRefusingAdmitterIsSettledWithZero(t *testing.T) {
+	rec := &hookRec{}
+	rec.admission = func(core.AdmitInput) core.Admission {
+		return core.Admission{Refused: &core.VendorError{Kind: core.ErrBudget, Message: "budget b1 is spent"}, Settle: rec.settle}
+	}
+	srv, fv := slice(t, rec.wire)
+	resp, body := chat(t, srv, sayHi)
+	if resp.StatusCode != 429 || len(fv.Requests()) != 0 {
+		t.Fatalf("%d %s", resp.StatusCode, body)
+	}
+	if got := rec.settledWith(); !slices.Equal(got, []float64{0, 0}) { // fake-a, then fake-b
+		t.Fatalf("settled %v, want [0 0]", got)
+	}
+}
+
+// dropReports is a router that reports no attempt to the pipeline.
+type dropReports struct{ core.Router }
+
+func (r dropReports) Do(ctx context.Context, snap *core.Snapshot, res *core.Resolved, h core.RouteHints, send core.Send, _ func(core.Attempt)) error {
+	return r.Router.Do(ctx, snap, res, h, send, func(core.Attempt) {})
+}
+
+// An admitted attempt the router never reports is settled with 0 when the route ends, so no hold is kept.
+func TestUnreportedAttemptIsSettledWithZero(t *testing.T) {
+	rec := &hookRec{}
+	srv, fv := slice(t, rec.wire, func(p *api.Parts) { p.Router = dropReports{p.Router} })
+	resp, body := chat(t, srv, sayHi)
+	if resp.StatusCode != 500 || len(fv.Requests()) != 1 {
+		t.Fatalf("%d %s", resp.StatusCode, body)
+	}
+	if got := rec.settledWith(); !slices.Equal(got, []float64{0}) {
+		t.Fatalf("settled %v, want [0]", got)
+	}
+}
+
+// A budget mark on an attempt that went ahead is answered in X-Bobr-Budget and recorded on its row.
+func TestBudgetMarkOnASuccess(t *testing.T) {
+	rec := &hookRec{admission: func(core.AdmitInput) core.Admission {
+		return core.Admission{Budget: &core.BudgetMark{Action: core.BudgetOver, Budget: "b2", Used: 1.2}}
+	}}
+	srv, _ := slice(t, rec.wire)
+	resp, body := chat(t, srv, sayHi)
+	if resp.StatusCode != 200 {
+		t.Fatalf("%d %s", resp.StatusCode, body)
+	}
+	if b := resp.Header.Get(core.HeaderBudget); b != `name="b2", used=1.2, remaining=0.0, action=over` {
+		t.Fatalf("X-Bobr-Budget = %q", b)
+	}
+	if row := oneRow(t, srv, resp); row.Status != "ok" || row.BudgetAction != core.BudgetOver || row.BudgetName != "b2" {
+		t.Fatalf("row = %+v", row)
 	}
 }
