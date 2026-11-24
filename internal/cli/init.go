@@ -27,13 +27,14 @@ Sends Authorization: Bearer $BOBR_BOOTSTRAP_TOKEN when that is set.
   --json             print the answer as JSON
 `
 
-// runInit is `bobr init`.
+// runInit is `bobr init`. Its failures go through fail, so under --json stdout holds one JSON value.
 func runInit(ctx context.Context, env Env, args []string) int {
+	asJSON := jsonWanted(args)
 	fs := flag.NewFlagSet("bobr init", flag.ContinueOnError)
 	fs.SetOutput(io.Discard)
 	project := fs.String("project", "", "")
 	force := fs.Bool("force", false, "")
-	jsonOut := fs.Bool("json", false, "")
+	fs.Bool("json", false, "") // read with jsonWanted
 	err := fs.Parse(args)
 	switch {
 	case errors.Is(err, flag.ErrHelp):
@@ -45,18 +46,15 @@ func runInit(ctx context.Context, env Env, args []string) int {
 		err = errors.New("--project is required")
 	}
 	if err != nil {
-		fmt.Fprintf(env.Stderr, "bobr init: %v\n\n%s", err, initUsage)
-		return ExitUsage
+		return fail(env, asJSON, ExitUsage, CodeUsage, fmt.Sprintf("bobr init: %v", err), initUsage)
 	}
 
 	path := configPath(env.Getenv)
 	if path == "" {
-		fmt.Fprintln(env.Stderr, "error: HOME is not set, so there is no config file to write; set HOME")
-		return ExitError
+		return fail(env, asJSON, ExitConfig, CodeConfig, "HOME is not set, so there is no config file to write; set HOME", "")
 	}
 	if _, err := os.Stat(path); err == nil && !*force {
-		fmt.Fprintf(env.Stderr, "error: %s exists; pass --force to replace it, or set BOBR_KEY instead\n", path)
-		return ExitError
+		return fail(env, asJSON, ExitError, CodeLocal, fmt.Sprintf("%s exists; pass --force to replace it, or set BOBR_KEY instead", path), "")
 	}
 	c, err := connection(env.Getenv)
 	if err != nil {
@@ -74,41 +72,46 @@ func runInit(ctx context.Context, env Env, args []string) int {
 	// No BOBR_KEY: creating a project takes no key, only the bootstrap token.
 	status, body, err := send(ctx, conn{url: c.url}, req)
 	if err != nil {
-		fmt.Fprintf(env.Stderr, "error: cannot reach bobr at %s: %v\n", c.url, err)
-		return ExitError
+		return fail(env, asJSON, ExitNetwork, CodeUnreachable, fmt.Sprintf("cannot reach bobr at %s: %v", c.url, err), "")
 	}
 	if status >= 400 {
-		return answerError(env, *jsonOut, status, body)
+		return answerError(env, asJSON, status, body)
 	}
 	var created struct {
 		Project string `json:"project"`
 		Key     string `json:"key"`
 	}
 	if err := json.Unmarshal(body, &created); err != nil || created.Key == "" {
-		fmt.Fprintf(env.Stderr, "error: cannot read the answer: %s\n", body)
-		return ExitError
+		return fail(env, asJSON, ExitError, CodeLocal, fmt.Sprintf("cannot read the answer: %s", body), "")
 	}
 
 	saveErr := writeConfig(path, fileConfig{URL: c.url, Key: created.Key})
-	saved := path
-	if saveErr != nil {
-		saved = ""
+	if asJSON {
+		// One JSON value either way: when the key could not be saved, the error rides along with it,
+		// so the key is still shown once.
+		out := struct {
+			Project    string    `json:"project"`
+			Key        string    `json:"key"`
+			ConfigPath string    `json:"config_path"`
+			Error      *failBody `json:"error,omitempty"`
+		}{Project: created.Project, Key: created.Key, ConfigPath: path}
+		if saveErr != nil {
+			out.ConfigPath = ""
+			out.Error = &failBody{Code: CodeLocal, Message: fmt.Sprintf("save %s: %v", path, saveErr)}
+		}
+		writeJSONValue(env.Stdout, out)
+		if saveErr != nil {
+			return ExitError
+		}
+		return ExitOK
 	}
-	if *jsonOut {
-		b, _ := json.Marshal(struct {
-			Project    string `json:"project"`
-			Key        string `json:"key"`
-			ConfigPath string `json:"config_path"`
-		}{created.Project, created.Key, saved})
-		printJSON(env.Stdout, b)
-	} else if saveErr == nil {
+	if saveErr == nil {
 		fmt.Fprintf(env.Stdout, "Created project %s.\nAdmin key (shown once, saved to %s):\n%s\n", created.Project, path, created.Key)
 	} else {
 		fmt.Fprintf(env.Stdout, "Created project %s.\nAdmin key (shown once, and it could not be saved; keep it now):\n%s\n", created.Project, created.Key)
 	}
 	if saveErr != nil {
-		fmt.Fprintf(env.Stderr, "error: save %s: %v\n", path, saveErr)
-		return ExitError
+		return fail(env, false, ExitError, CodeLocal, fmt.Sprintf("save %s: %v", path, saveErr), "")
 	}
 	return ExitOK
 }

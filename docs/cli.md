@@ -1,0 +1,157 @@
+# The bobr CLI: output contract
+
+The `bobr` CLI is built for people and for coding agents. An agent reads stdout as JSON and branches on the exit code, so every command keeps four promises. A test (`internal/cli/contract_test.go`) checks all four for every command in the catalog, so a command added later cannot break them unnoticed.
+
+1. **`--json` gives exactly one JSON value on stdout, whatever happens:** success, an error answer, a usage error, a bad config, a server that cannot be reached. The only exception is `--help`, which prints help text: use `bobr schema` for every command as JSON.
+2. **Every write has a dry run.** A command that changes config takes `--reason`, `--on-behalf-of` and `--dry-run`.
+3. **No prompts.** `bobr` never asks a question, in a terminal or out of one. It reads standard input only for an argument given as `-`, today `bobr vendor key set <vendor> --value -`.
+4. **The exit code says what to do next:** fix the command, fix the config, retry, or stop.
+
+## Exit codes
+
+| Code | Meaning | What to do |
+| -- | -- | -- |
+| 0 | success, a "no change" answer included | go on |
+| 1 | a local or internal error: standard input, printing or saving failed | read the message; fix the local problem |
+| 2 | usage error: unknown command, unknown or missing flag, bad value; nothing was sent | fix the command line; `bobr <command> --help` or `bobr schema` |
+| 3 | no usable config or key, or bobr rejected the key (401) | fix `BOBR_URL`, `BOBR_KEY` or the config file; do not retry as is |
+| 4 | bobr could not be reached or did not answer in time | retry |
+| 5 | bobr answered a 4xx error other than 401 and 429 | do not retry the same command: read `error.code` and change the request |
+| 6 | bobr answered 429 or a 5xx error | retry later |
+
+Nothing is sent on exit 2, and on exit 3 except when bobr itself rejected the key (401). `bobr help` and `bobr` with no arguments list the same codes.
+
+## JSON shapes
+
+Every example below is what `--json` prints on stdout. Under `--json`, stderr stays empty except for a usage error, where it also gets the command's help for a person. Without `--json`, the same failures print one line on stderr (`error: ...`), or for a usage error the problem and the help.
+
+**Success** is the answer body, as bobr sent it (`{}` when the body is empty):
+
+```sh
+bobr op show support.reply --json
+```
+
+```json
+{
+  "kind": "operation",
+  "name": "support.reply",
+  "version": 1,
+  "spec": {"group": "support", "type": "chat", "settings": {"model": "small-1", "thinking": "low", "max_tokens": 512}}
+}
+```
+
+A write whose new spec equals the stored one answers 200 with `"changed": false` and the code `no_change`. It exits 0: nothing needed doing.
+
+**An error answer from bobr** is its body, and the exit code follows its status (3, 5 or 6):
+
+```json
+{"error": {"code": "conflict", "message": "operation support.reply exists"}}
+```
+
+**A usage error** (exit 2), from an unknown command, an unknown flag, a missing argument, a bad value or an unexpected word:
+
+```json
+{"error": {"code": "usage", "message": "bobr group add: flag provided but not defined: -no-such-flag"}}
+```
+
+**No usable config** (exit 3): the config file cannot be read or parsed, `BOBR_URL` names another server than the one the saved key is for and `BOBR_KEY` is unset, or `bobr init` finds `HOME` unset:
+
+```json
+{"error": {"code": "config", "message": "BOBR_URL is http://bobr-b:8080, but the key in /home/dev/.config/bobr/config.json was saved for http://bobr-a:8080; set BOBR_KEY to a key for http://bobr-b:8080, so the saved key is not sent to another server"}}
+```
+
+**bobr cannot be reached** or does not answer in time (exit 4):
+
+```json
+{"error": {"code": "unreachable", "message": "cannot reach bobr at http://127.0.0.1:8080: Get \"http://127.0.0.1:8080/admin/v1/status\": dial tcp 127.0.0.1:8080: connect: connection refused"}}
+```
+
+**A local step failed** (exit 1): standard input cannot be read, the answer cannot be printed, `bobr init` refuses to replace the config file or cannot save it:
+
+```json
+{"error": {"code": "local", "message": "/home/dev/.config/bobr/config.json exists; pass --force to replace it, or set BOBR_KEY instead"}}
+```
+
+When `bobr init` created the project but cannot save the key, the one value is the success body plus the error, so the key is still shown once:
+
+```json
+{"project": "demo", "key": "bobr_...", "config_path": "", "error": {"code": "local", "message": "save /home/dev/.config/bobr/config.json: permission denied"}}
+```
+
+**An error answer that is not JSON** (exit 3, 5 or 6 by its status), such as a proxy's error page. bobr itself always answers JSON, so this usually means a proxy in front of bobr, or a `BOBR_URL` that points at another server:
+
+```json
+{"error": {"code": "http", "message": "HTTP 502: <html><body>Bad Gateway</body></html>"}}
+```
+
+### Error codes
+
+The CLI writes these codes itself, for failures that are not an answer from bobr:
+
+| Code | Exit | When |
+| -- | -- | -- |
+| `usage` | 2 | the command line is wrong |
+| `config` | 3 | no usable connection: the config file, `BOBR_URL` without `BOBR_KEY`, `HOME` |
+| `unreachable` | 4 | no answer from bobr |
+| `local` | 1 | a local step failed: standard input, printing, saving |
+| `http` | 3, 5 or 6 | an error answer whose body is not JSON |
+
+Every other code comes from bobr, as the admin API documents it (`api/openapi.yaml`): `unauthorized` (401, exit 3), `forbidden` (403), `not_found` (404), `invalid` (400, 413) and `conflict` (409), all exit 5; `internal` (500) and `unavailable` (503), exit 6; and `no_change` (200, exit 0).
+
+## Writes: `--dry-run` and `--reason`
+
+Every change to config is audited and can be reverted. A write command takes:
+
+- `--dry-run`: bobr checks the change and answers with what it would write, with change `id` 0, and writes nothing. Run it first when you are not sure; the answer shows the object as it would be.
+- `--reason`: why the change is made. It is stored on the change, and `bobr audit list` shows it. Without it, the reason is the command line, such as `bobr op add support.reply`. An agent should always give a real reason.
+- `--on-behalf-of`: the issue or person the change is made for, such as the ticket an agent works on.
+
+```sh
+bobr op add support.reply --group support --model small-1 --reason "new support flow" --dry-run --json
+bobr op add support.reply --group support --model small-1 --reason "new support flow" --json
+```
+
+A command that sends anything but a `GET` and has no dry run is a decision written down in the contract test (`contractNotAudited`), with the reason it changes no config, like posting ledger rows.
+
+## `--curl`
+
+Every catalog command takes `--curl`: it prints the request the command would send as one `curl` line, and sends nothing. The line has the method, the URL with its query, the headers and the JSON body. The key is never printed: the line sends `"Authorization: Bearer $BOBR_KEY"`, so the shell fills it in when you run the line. Set `BOBR_KEY` in that shell when your key lives in the config file.
+
+```sh
+BOBR_URL=http://127.0.0.1:8080 bobr group add support --curl
+```
+
+```
+curl -sS -X PUT 'http://127.0.0.1:8080/admin/v1/objects/group/support' -H "Authorization: Bearer $BOBR_KEY" -H 'X-Bobr-Reason: bobr group add support' -H 'Content-Type: application/json' --data-binary '{"expected_version":0,"spec":{}}'
+```
+
+Under `--json` it prints `{"curl": "<line>"}`. A command that takes a secret from standard input (today `vendor key set`) refuses `--curl` as a usage error, since the line would hold the secret.
+
+## `bobr schema`
+
+`bobr schema` (the same as `bobr help --json`) prints every command and argument as one JSON object:
+
+```json
+{
+  "commands": [
+    {"words": ["init"], "summary": "create the first project and save its admin key", "write": false, "mcp": false,
+     "usage": "bobr init --project <name> [--force] [--json]", "args": []},
+    {"words": ["op", "show"], "summary": "Show an operation and its config", "write": false, "mcp": true,
+     "args": [
+       {"name": "name", "kind": "string", "help": "operation name", "required": true, "positional": true},
+       {"name": "json", "kind": "bool", "help": "print the answer as JSON"},
+       {"name": "curl", "kind": "bool", "help": "print the request as a curl line and send nothing"}
+     ]}
+  ],
+  "exit_codes": [{"code": 0, "meaning": "success, a \"no change\" answer included"}]
+}
+```
+
+- `mcp: true` marks a catalog command: its `args` are its flags (and the positional word), and the MCP server serves it as a tool with the same arguments.
+- `mcp: false` marks a local command the CLI runs itself, such as `init` or `serve`: its `usage` line shows its flags, and it takes `--json` and `--help` like every other command.
+- `write: true` marks an audited write, which takes `--reason`, `--on-behalf-of` and `--dry-run`.
+- `kind` is `string`, `int`, `float`, `bool` or `list` (a repeatable flag).
+
+## Connection
+
+The CLI reaches bobr at `BOBR_URL` (default `http://localhost:8080`) with the key in `BOBR_KEY`. Whatever is unset comes from `$HOME/.config/bobr/config.json`, which `bobr init` writes. The saved key is sent only to the saved URL: with `BOBR_URL` set to another server, set `BOBR_KEY` too, or the command exits 3.

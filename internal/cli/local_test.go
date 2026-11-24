@@ -121,10 +121,10 @@ func TestLocalCommandHelpers(t *testing.T) {
 		t.Fatalf("localGiven: %d %q", code, stdout)
 	}
 	// An error answer: one line on stderr, or the body on stdout under --json, as a catalog command prints it.
-	if stdout, stderr, code = run(env, "/fail"); code != ExitError || stdout != "" || stderr != "error: conflict: it changed\n" {
+	if stdout, stderr, code = run(env, "/fail"); code != ExitAPI || stdout != "" || stderr != "error: conflict: it changed\n" {
 		t.Fatalf("error answer: %d %q %q", code, stdout, stderr)
 	}
-	if stdout, stderr, code = run(env, "/fail", "--json"); code != ExitError || !strings.Contains(stdout, `"code": "conflict"`) || stderr != "" {
+	if stdout, stderr, code = run(env, "/fail", "--json"); code != ExitAPI || !strings.Contains(stdout, `"code": "conflict"`) || stderr != "" {
 		t.Fatalf("error answer under --json: %d %q %q", code, stdout, stderr)
 	}
 	// Usage: a bad flag is exit 2 with the usage on stderr; --help is exit 0 with it on stdout.
@@ -139,7 +139,7 @@ func TestLocalCommandHelpers(t *testing.T) {
 	}
 	// A server that cannot be reached, in a catalog command's words.
 	_, stderr, code = run(map[string]string{"BOBR_URL": "http://127.0.0.1:9", "BOBR_KEY": "k"}, "/ok")
-	if code != ExitError || !strings.HasPrefix(stderr, "error: cannot reach bobr at http://127.0.0.1:9: ") {
+	if code != ExitNetwork || !strings.HasPrefix(stderr, "error: cannot reach bobr at http://127.0.0.1:9: ") {
 		t.Fatalf("unreachable: %d %q", code, stderr)
 	}
 	// The saved key goes only to the saved URL, for a local command as for any other.
@@ -149,7 +149,7 @@ func TestLocalCommandHelpers(t *testing.T) {
 	}
 	gotAuth = ""
 	_, stderr, code = run(map[string]string{"BOBR_URL": srv.URL, "HOME": home}, "/ok")
-	if code != ExitError || !strings.Contains(stderr, "set BOBR_KEY") || gotAuth != "" {
+	if code != ExitConfig || !strings.Contains(stderr, "set BOBR_KEY") || gotAuth != "" {
 		t.Fatalf("saved key to another server: %d %q, the server got %q", code, stderr, gotAuth)
 	}
 }
