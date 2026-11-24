@@ -78,6 +78,9 @@ type Parts struct {
 	// prompts: the prompt store's parts.
 
 	// evals: the eval runner's parts.
+	Evals    core.EvalRunner // the eval service; nil leaves the eval routes answering "not built"
+	EvalKeys core.EvalKeys   // the keys handlers pass to the eval store's text methods
+	EvalHTTP *http.Client    // outbound calls of eval imports; wire.go sets it
 
 	// ab: the experiments' parts.
 

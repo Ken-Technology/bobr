@@ -8,6 +8,23 @@ project: its name and URL, its license, and the bobr files that hold the port.
 The licenses of the modules and packages bobr links or bundles are in
 THIRD_PARTY_NOTICES.
 
+autoevals
+https://github.com/braintrustdata/autoevals
+MIT License
+Files: internal/eval/judge/template.go, internal/eval/judge/parse.go
+
+Inspect AI
+https://github.com/UKGovernmentBEIS/inspect_ai
+MIT License
+Files: internal/eval/judge/template.go, internal/eval/judge/parse.go,
+internal/eval/judge/panel.go, internal/eval/stats/alpha.go,
+internal/eval/importers/inspect.go
+
+Langfuse (outside ee/)
+https://github.com/langfuse/langfuse
+MIT License
+Files: internal/eval/stats/kappa.go, internal/eval/fromcalls/fromcalls.go
+
 OpenTelemetry Protocol (opentelemetry-proto)
 https://github.com/open-telemetry/opentelemetry-proto
 Apache License 2.0
@@ -19,3 +36,13 @@ https://github.com/open-telemetry/semantic-conventions-genai
 Apache License 2.0
 Files: third_party/semantic-conventions-genai/, and
 internal/otel/semconv/semconv.go, generated from it
+
+promptfoo
+https://github.com/promptfoo/promptfoo
+MIT License
+Files: internal/eval/importers/promptfoo.go
+
+TensorZero
+https://github.com/tensorzero/tensorzero
+Apache License 2.0
+Files: internal/eval/stats/wilson.go, internal/eval/stop_precision.go
