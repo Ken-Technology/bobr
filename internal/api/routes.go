@@ -131,6 +131,38 @@ func (a *API) Routes() []Route {
 
 		{"POST /v1/ledger/calls", core.RoleCall, FormatAdmin, a.ingestCalls},
 
+		// ab: the experiment routes.
+
+		{"GET /admin/v1/experiments", core.RoleRead, FormatAdmin, a.listExperiments},
+
+		{"GET /admin/v1/experiments/{name}", core.RoleRead, FormatAdmin, a.getExperiment},
+
+		{"POST /admin/v1/experiments/{name}/start", core.RoleChange, FormatAdmin, a.startExperiment},
+
+		{"POST /admin/v1/experiments/{name}/ramp", core.RoleChange, FormatAdmin, a.rampExperiment},
+
+		{"POST /admin/v1/experiments/{name}/stop", core.RoleChange, FormatAdmin, a.stopExperiment},
+
+		{"POST /admin/v1/experiments/{name}/conclude", core.RoleChange, FormatAdmin, a.concludeExperiment},
+
+		{"GET /admin/v1/experiments/{name}/report", core.RoleRead, FormatAdmin, a.getExperimentReport},
+
+		{"GET /admin/v1/experiments/{name}/history", core.RoleRead, FormatAdmin, a.getExperimentHistory},
+
+		{"POST /admin/v1/experiments/{name}/replay", core.RoleChange, FormatAdmin, a.replayExperiment},
+
+		{"GET /admin/v1/operations/{name}/plan", core.RoleRead, FormatAdmin, a.planExperiment},
+
+		{"POST /admin/v1/operations/{name}/variants", core.RoleChange, FormatAdmin, a.addVariant},
+
+		{"PATCH /admin/v1/operations/{name}/variants/{variant}", core.RoleChange, FormatAdmin, a.setVariant},
+
+		{"DELETE /admin/v1/operations/{name}/variants/{variant}", core.RoleChange, FormatAdmin, a.removeVariant},
+
+		{"POST /v1/outcomes", core.RoleCall, FormatAdmin, a.postOutcomes},
+
+		{"GET /admin/v1/outcomes", core.RoleRead, FormatAdmin, a.listOutcomes},
+
 		{"POST /mcp", core.RoleCall, FormatAdmin, a.mcpPost}, // each tool's route checks its own role
 
 		// catalog: the catalog workstream's routes; each handler is in internal/api/catalog_<part>.go.

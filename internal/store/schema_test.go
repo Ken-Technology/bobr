@@ -86,6 +86,20 @@ var wantSchema = map[string][]string{
 		"next_at timestamp with time zone NO", "updated_at timestamp with time zone NO",
 	},
 
+	"ab_outcomes": { // 0600
+		"id uuid NO", "project text NO", "name text NO", "unit_key text NO", "tenant text NO", "entity text NO",
+		"call_id text NO", "value double precision NO", "occurred_at timestamp with time zone NO",
+		"received_at timestamp with time zone NO", "external_id text YES",
+	},
+	"ab_reports": { // 0600
+		"project text NO", "experiment text NO", "phase integer NO", "hour timestamp with time zone NO",
+		"computed_at timestamp with time zone NO", "report jsonb NO",
+	},
+	"ab_replays": { // 0600
+		"project text NO", "experiment text NO", "phase integer NO", "run_id text NO", "dataset text NO",
+		"started_at timestamp with time zone NO",
+	},
+
 	// catalog: 0700
 	"catalog_source_state": {
 		"name text NO", "etag text NO", "last_modified text NO",
@@ -150,6 +164,8 @@ var wantIndexes = []string{
 	"calls_call_id", "calls_experiment", "calls_external_id", "calls_job", "calls_project_operation_time",
 	"calls_project_run", "calls_project_time", "calls_tenant_key", "calls_trace",
 	"captures_expires", "registry_changes_object", "registry_changes_project_id",
+
+	"ab_outcomes_external", "ab_outcomes_name_time", "ab_outcomes_unit", "ab_replays_phase", // 0600
 
 	// catalog: 0700
 	"catalog_history_run", "catalog_history_subject", "catalog_models_family", "catalog_models_lab", "catalog_offers_model",
@@ -231,6 +247,12 @@ func TestInitSchema(t *testing.T) {
 	}
 }
 
+// usageNotStoredYet are the usage fields the adapters contract added that have no calls column yet. The task
+// that stores them adds their columns in a migration and deletes this list, and deletes notStoredYet in
+// TestEveryFieldRoundTrips (internal/ledger/writer_test.go) and sets the six fields in its row, so they are
+// round-tripped.
+var usageNotStoredYet = []string{"audio_input_tokens", "image_input_tokens", "audio_output_tokens", "image_output_tokens", "units_counted", "facts"}
+
 // TestCallsTableMatchesCallRow checks that every ledger field has a column:
 // "group" is stored as grp and the usage fields are flattened, the vendor's
 // own usage object (raw) as usage_raw.
@@ -246,6 +268,9 @@ func TestCallsTableMatchesCallRow(t *testing.T) {
 			want = append(want, "grp")
 		case "usage":
 			for _, u := range jsonKeys(core.Usage{}) {
+				if slices.Contains(usageNotStoredYet, u) {
+					continue
+				}
 				if u == "raw" {
 					u = "usage_raw"
 				}

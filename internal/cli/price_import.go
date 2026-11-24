@@ -211,7 +211,7 @@ func runPriceImport(ctx context.Context, env Env, args []string) int {
 				addTo(i, "%s", priceTooHigh(r.field, r.v))
 			}
 		}
-		if e.Vendor != "" && *e.Price != (core.Price{}) && !priceHasRate(*e.Price) {
+		if e.Vendor != "" && !e.Price.IsZero() && !priceHasRate(*e.Price) {
 			addTo(i, "a vendor price needs a rate; price: {} removes the override")
 		}
 	}
@@ -286,7 +286,7 @@ func runPriceImport(ctx context.Context, env Env, args []string) int {
 					if rv.Vendor != e.Vendor {
 						continue
 					}
-					if *e.Price == (core.Price{}) {
+					if e.Price.IsZero() {
 						rv.Price = nil
 					} else {
 						price := *e.Price

@@ -25,6 +25,7 @@ const (
 	PartImage      PartType = "image"
 	PartToolResult PartType = "tool_result"
 	PartThinking   PartType = "thinking"
+	PartDocument   PartType = "document" // a PDF or other document: DocumentURL, Filename
 )
 
 // CacheHint marks a prompt-cache breakpoint.
@@ -32,15 +33,17 @@ type CacheHint struct {
 	TTLSeconds int `json:"ttl_seconds,omitempty"` // 0 means the vendor's default
 }
 
-// ContentPart is one piece of a message: text, an image, a tool result or thinking.
+// ContentPart is one piece of a message: text, an image, a document, a tool result or thinking.
 type ContentPart struct {
-	Type       PartType        `json:"type"`
-	Text       string          `json:"text,omitempty"`
-	ImageURL   string          `json:"image_url,omitempty"` // a URL or a data: URI
-	ToolCallID string          `json:"tool_call_id,omitempty"`
-	Signature  string          `json:"signature,omitempty"` // vendor thinking signature, passed back unchanged
-	Cache      *CacheHint      `json:"cache,omitempty"`     // a prompt-cache breakpoint after this part
-	Raw        json.RawMessage `json:"raw,omitempty"`       // the part as it came in, for a part type or keys bobr does not model; same-format pass-through only
+	Type        PartType        `json:"type"`
+	Text        string          `json:"text,omitempty"`
+	ImageURL    string          `json:"image_url,omitempty"`    // a URL or a data: URI
+	DocumentURL string          `json:"document_url,omitempty"` // a URL or a data: URI
+	Filename    string          `json:"filename,omitempty"`
+	ToolCallID  string          `json:"tool_call_id,omitempty"`
+	Signature   string          `json:"signature,omitempty"` // vendor thinking signature, passed back unchanged
+	Cache       *CacheHint      `json:"cache,omitempty"`     // a prompt-cache breakpoint after this part
+	Raw         json.RawMessage `json:"raw,omitempty"`       // the part as it came in, for a part type or keys bobr does not model; same-format pass-through only
 }
 
 // ToolCall is one tool call a model made.
@@ -130,6 +133,14 @@ type Usage struct {
 	UnitKind             string          `json:"unit_kind,omitempty"`       // what Units counts, as Price.UnitKind; "" for token usage
 	VendorCostUSD        *float64        `json:"vendor_cost_usd,omitempty"` // when the vendor reports a cost
 	Raw                  json.RawMessage `json:"raw,omitempty"`             // the vendor's own usage object, as sent
+
+	// adapters: tokens by modality, counted units, and the facts unit rules match on.
+	AudioInputTokens  int64             `json:"audio_input_tokens,omitempty"`  // part of InputTokens
+	ImageInputTokens  int64             `json:"image_input_tokens,omitempty"`  // part of InputTokens
+	AudioOutputTokens int64             `json:"audio_output_tokens,omitempty"` // part of OutputTokens
+	ImageOutputTokens int64             `json:"image_output_tokens,omitempty"` // part of OutputTokens
+	UnitsCounted      bool              `json:"units_counted,omitempty"`       // bobr counted Units: the vendor reported none
+	Facts             map[string]string `json:"facts,omitempty"`               // set by adapters only, never from request text; see ValidFacts
 }
 
 // Response is the canonical chat response.
