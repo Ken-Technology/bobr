@@ -140,9 +140,8 @@ func TestTenancyStubs(t *testing.T) {
 	_, _, errs["SetTenantKeyMode"] = st.SetTenantKeyMode(ctx, "demo", "acme", "fake-a", core.KeyModeExclusive, a)
 	_, _, errs["RevokeTenantKey"] = st.RevokeTenantKey(ctx, "demo", "acme", "fake-a", a)
 	_, _, errs["ListTenantKeys"] = st.ListTenantKeys(ctx, "demo", "", "", 0, "")
-	_, errs["TenantKeyHealth"] = st.TenantKeyHealth(ctx, "demo", []string{"tk_a"}, time.Now())
-	if len(errs) != 5 {
-		t.Fatalf("checked %d methods, want 5", len(errs))
+	if len(errs) != 4 {
+		t.Fatalf("checked %d methods, want 4", len(errs))
 	}
 	for name, err := range errs {
 		if !errors.Is(err, core.ErrNotFound) || !errors.Is(err, store.ErrNotBuilt) {

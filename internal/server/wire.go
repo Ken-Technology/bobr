@@ -157,8 +157,11 @@ func Wire(cfg config.Config, st core.Store, log *slog.Logger, version string) (a
 	p.Jobs = append(p.Jobs, abjob.Job())
 
 	// catalog: the model catalog.
+	p.Catalog = modelcat.New(modelcat.Options{Store: p.Store, Registry: p.Registry, Box: p.Box, Client: client, Clock: p.Clock, Log: log, Config: cfg})
 
 	// adapters: the vendor adapters beyond openai and anthropic.
+	p.MediaMaxBytes, p.SpeechMaxBytes, p.MediaFetchOff = cfg.MediaMaxBytes, cfg.SpeechMaxBytes, cfg.MediaFetchOff
+	p.MediaClient = outbound.NewClient(true) // caller URLs: private ranges refused, whatever BOBR_OUTBOUND_PRIVATE says
 
 	// observability: the spans and the analytics feed.
 	otelCaptures, _ := p.Capturer.(otel.CaptureReader)
@@ -175,14 +178,14 @@ func Wire(cfg config.Config, st core.Store, log *slog.Logger, version string) (a
 		return api.Parts{}, err
 	}
 	p.TenantKeyBox = tkBox
-	p.KeyVerifier = tenancy.Unverified{}
+	p.KeyVerifier = tenancy.HTTPVerifier{Client: outbound.NewClient(cfg.OutboundPrivate == "deny")}
 
 	// surfaces: the CLI, MCP and web app parts.
 
 	// Hooks. Each is its no-op until a workstream builds it: the workstream that builds a hook changes
 	// that one line to its part.
 
-	p.Prompts = simple.Prompts{}
+	p.Prompts = prompts.Filler{}
 
 	p.Cache = simple.Cache{}
 
