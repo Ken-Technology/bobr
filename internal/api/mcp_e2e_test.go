@@ -224,6 +224,11 @@ func TestMCPHTTPTransport(t *testing.T) {
 		t.Errorf("no Mcp-Method: status %d, answer %v; want 400 and -32020", status, out)
 	}
 
+	// The name ".." makes a path the router redirects before any route runs: a tool error, never a success.
+	if res := mcpTool(t, srv, "group_add", map[string]any{"name": "..", "reason": "r"}); res["isError"] != true || !strings.Contains(mcpText(res), `"not_found"`) {
+		t.Errorf("group_add of ..: %v", res)
+	}
+
 	// A 2025-era client: initialize, the initialized notification, then a tool call, with no session.
 	resp, out = mcpPostRaw(t, srv, `{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18",`+
 		`"capabilities":{},"clientInfo":{"name":"test-agent","version":"1"}}}`)

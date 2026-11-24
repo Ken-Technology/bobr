@@ -13,6 +13,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"strings"
+	"time"
 
 	"github.com/Ken-Technology/bobr/internal/catalog"
 	"github.com/Ken-Technology/bobr/internal/mcp"
@@ -29,14 +30,8 @@ func (a *API) mcpPost(w http.ResponseWriter, r *http.Request) {
 		writeError(w, FormatAdmin, http.StatusForbidden, "forbidden", "origin "+r.Header.Get("Origin")+" is not allowed")
 		return
 	}
-	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, mcpMaxBody))
-	if err != nil {
-		var tooLarge *http.MaxBytesError
-		if errors.As(err, &tooLarge) {
-			writeError(w, FormatAdmin, http.StatusBadRequest, "invalid", "the body is larger than 16 MiB")
-			return
-		}
-		writeError(w, FormatAdmin, http.StatusBadRequest, "invalid", "cannot read the body: "+err.Error())
+	body, ok := a.mcpReadBody(w, r)
+	if !ok {
 		return
 	}
 	reply := mcp.New(catalog.All(), a.p.Version).Handle(r.Context(), a.mcpInProcess(r), body, r.Header)
@@ -47,6 +42,56 @@ func (a *API) mcpPost(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(reply.Status)
 	_, _ = w.Write(reply.Body)
+}
+
+// mcpReadBody reads one MCP message of at most 16 MiB through the budget the call routes' bodies share
+// (Parts.BodyBudget, see readCallBody), so MCP messages cannot hold memory the budget does not count: it
+// takes its share in steps as the bytes arrive, each step waiting up to bodyWait for room, the whole body
+// must arrive within bodyTimeout, and its share is given back when the request ends. When it returns false
+// it has answered: 503 limited for no room, 400 invalid for a body too large or not read.
+func (a *API) mcpReadBody(w http.ResponseWriter, r *http.Request) ([]byte, bool) {
+	var held int64 // the bytes of the budget this body holds
+	refuse := func(status int, code, msg string) ([]byte, bool) {
+		a.bodies.Release(held)
+		writeError(w, FormatAdmin, status, code, msg)
+		return nil, false
+	}
+	const tooLarge = "the body is larger than 16 MiB"
+	if r.ContentLength > mcpMaxBody {
+		return refuse(http.StatusBadRequest, "invalid", tooLarge)
+	}
+	rc := http.NewResponseController(w)
+	_ = rc.SetReadDeadline(time.Now().Add(bodyTimeout))
+	src := http.MaxBytesReader(w, r.Body, mcpMaxBody)
+	var body bytes.Buffer
+	for {
+		step := int64(bodyStep)
+		if r.ContentLength >= 0 {
+			step = min(step, r.ContentLength-int64(body.Len())+1) // what is left, and one byte to see the end
+		}
+		ctx, cancel := context.WithTimeout(r.Context(), bodyWait)
+		err := a.bodies.Acquire(ctx, step)
+		cancel()
+		if err != nil {
+			return refuse(http.StatusServiceUnavailable, "limited", "the server is holding too many request bodies; try again")
+		}
+		held += step
+		if _, err = io.CopyN(&body, src, step); errors.Is(err, io.EOF) {
+			break
+		}
+		if err != nil {
+			var mbe *http.MaxBytesError
+			if errors.As(err, &mbe) {
+				return refuse(http.StatusBadRequest, "invalid", tooLarge)
+			}
+			return refuse(http.StatusBadRequest, "invalid", "cannot read the body: "+err.Error())
+		}
+	}
+	_ = rc.SetReadDeadline(time.Time{})
+	size := int64(body.Len())
+	a.bodies.Release(held - size)
+	context.AfterFunc(r.Context(), func() { a.bodies.Release(size) }) // wrap cancels it when the handler returns
+	return body.Bytes(), true
 }
 
 // mcpNotAllowed answers every other method on /mcp with 405 and Allow: POST. Clients of the 2025 revisions

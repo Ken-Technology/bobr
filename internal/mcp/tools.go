@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"regexp"
 	"slices"
 	"strconv"
@@ -45,14 +46,14 @@ const reasonHelp = "why this change is made; it is stored on the change"
 // stdinHelp ends the description of a Stdin argument, whose help may suggest "-": a tool call never reads standard input.
 const stdinHelp = "Give the value itself; - reads standard input only on the CLI."
 
+// fileHelp ends the description of a File argument: the CLI reads the file it names, a tool call takes the content.
+const fileHelp = "Give the file's content, not a path."
+
 // newTool builds the tool of one command. It panics on a Default its kind cannot parse.
 func newTool(c catalog.Command) Tool {
 	desc := c.Summary
 	if c.Write {
-		if desc != "" && !strings.HasSuffix(desc, ".") {
-			desc += "."
-		}
-		desc = strings.TrimSpace(desc + " " + writeSentence)
+		desc = sentences(desc, writeSentence)
 	}
 	props := map[string]any{}
 	var required []string
@@ -74,8 +75,10 @@ func newTool(c catalog.Command) Tool {
 		switch {
 		case c.Write && a.Name == "reason":
 			help = reasonHelp
+		case a.File:
+			help = sentences(help, fileHelp)
 		case a.Stdin:
-			help = strings.TrimSpace(help + " " + stdinHelp)
+			help = sentences(help, stdinHelp)
 		}
 		if help != "" {
 			p["description"] = help
@@ -105,6 +108,14 @@ func newTool(c catalog.Command) Tool {
 	}
 }
 
+// sentences adds the sentence more to text, ending text with a full stop first when it has none.
+func sentences(text, more string) string {
+	if text != "" && !strings.HasSuffix(text, ".") {
+		text += "."
+	}
+	return strings.TrimSpace(text + " " + more)
+}
+
 // callTool runs one tool call: the arguments to Values, Prepare, the Doer, and the result. A problem with the
 // arguments is a usage error, and then no request is sent.
 func callTool(ctx context.Context, do Doer, c catalog.Command, args map[string]any) map[string]any {
@@ -116,11 +127,32 @@ func callTool(ctx context.Context, do Doer, c catalog.Command, args map[string]a
 	if err != nil {
 		return errorResult("usage", err.Error())
 	}
+	if err := plainHeaders(req.Header); err != nil {
+		return errorResult("usage", err.Error())
+	}
 	status, body, err := do.Do(ctx, req)
-	if err != nil {
+	switch {
+	case err != nil:
 		return errorResult("unreachable", err.Error())
+	case status >= 300 && status < 400:
+		// No admin route answers with a redirect (only the browser's sign-in routes do): one comes from the
+		// router's path cleaning (a name like ".."), before any route ran. The CLI follows it to an error
+		// answer; here it is one at once, never a success.
+		return errorResult("not_found", fmt.Sprintf("no such route: bobr redirected %s %s (HTTP %d)", req.Method, req.Path, status))
 	}
 	return textResult(indentBody(body), status >= 400)
+}
+
+// plainHeaders refuses a header value with a control character other than tab, such as a line break inside
+// reason. net/http refuses to send one, which would read as bobr being unreachable.
+func plainHeaders(h map[string]string) error {
+	names := slices.Sorted(maps.Keys(h))
+	for _, name := range names {
+		if strings.ContainsFunc(h[name], func(r rune) bool { return (r < 0x20 && r != '\t') || r == 0x7f }) {
+			return fmt.Errorf("%s must not hold control characters, such as a line break: write reason and on-behalf-of on one line", name)
+		}
+	}
+	return nil
 }
 
 // toolValues reads a tool call's arguments into Values: each by its argument's kind, a null as absent.
@@ -148,7 +180,7 @@ func toolValues(c catalog.Command, args map[string]any) (catalog.Values, error) 
 		if err != nil {
 			return nil, fmt.Errorf("%s: %v", name, err)
 		}
-		if a.Stdin && x == "-" {
+		if (a.Stdin || a.File) && x == "-" {
 			return nil, fmt.Errorf("%s: give the value itself; - reads standard input only on the CLI", name)
 		}
 		v[name] = x

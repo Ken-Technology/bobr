@@ -60,7 +60,7 @@ One tool per command of the catalog, sorted by name:
 - **inputSchema:** one property per argument, keyed by the flag's name without dashes (`max-tokens`, `on-behalf-of`, `dry-run`). The positional argument is a property too, by its name: `bobr op add support.reply` is `{"name": "support.reply"}`. A string flag takes a string, a number flag a number (a whole number where the CLI wants one), a yes-or-no flag `true` or `false`, and a repeatable flag an array of strings. An argument the schema does not list is refused.
 - **annotations:** `{"readOnlyHint": false, "destructiveHint": true}` on a tool that changes config, `{"readOnlyHint": true, "destructiveHint": false}` on every other. They are hints for the client to show; bobr's checks do not read them.
 
-A tool never reads a file or standard input: a value is taken as given. `vendor_key_set` takes the key itself in `value`; `-` is refused, because on the CLI it means "read standard input".
+A tool never reads a file or standard input: a value is taken as given. `vendor_key_set` takes the key itself in `value`, and `apply` takes the registry file's content itself in `file`, not a path to it. In both, `-` is refused, because on the CLI it means "read standard input".
 
 The commands the CLI runs itself are not tools: `help`, `init`, `serve`, `version`, `mcp`, and the commands that make more than one request, like `bobr price set` and `bobr ledger import`. Use the CLI for those.
 
@@ -136,7 +136,7 @@ The result holds one text block, the admin API's answer as indented JSON (shorte
 A call that fails is still a result, with `isError: true` and the error in the text, in the admin API's format `{"error": {"code", "message"}}`:
 
 - an error answer of the admin API (`not_found`, `conflict`, `forbidden`, ...) as it came;
-- `usage`: the arguments are wrong (a missing `reason`, a string for a number, an unknown argument), and nothing was sent;
+- `usage`: the arguments are wrong (a missing `reason`, a string for a number, an unknown argument, a line break in `reason`), and nothing was sent;
 - `unreachable`: `bobr mcp` could not reach the bobr server.
 
 These are the codes `bobr --json` prints for the same failures, so an agent reads one set of codes. A tool name bobr does not have, or a message it cannot read, is a JSON-RPC error instead.

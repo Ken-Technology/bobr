@@ -8,12 +8,14 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"net/http"
 	"reflect"
 	"regexp"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/Ken-Technology/bobr/internal/catalog"
 	"github.com/Ken-Technology/bobr/internal/mcp"
@@ -35,6 +37,7 @@ func mcpTestCommands() []catalog.Command {
 				{Name: "name", Kind: catalog.ArgString, Positional: true, Required: true},
 				{Name: "max-tokens", Kind: catalog.ArgInt, Default: "512"},
 				{Name: "owner", Kind: catalog.ArgList},
+				{Name: "notes", Kind: catalog.ArgString, File: true, Help: "a file of notes, or - for standard input"},
 			},
 			Build: func(v catalog.Values) (catalog.Request, error) {
 				return catalog.Request{Method: "PUT", Path: "/admin/v1/objects/thing/" + v.String("name"),
@@ -131,6 +134,7 @@ func TestHandleHTTPRules(t *testing.T) {
 		{"call", mcpMessage(7, "tools/call", show), mcpHeaders("tools/call", "Mcp-Name", "thing_show"), 200, 0},
 		{"Mcp-Name in base64", mcpMessage("x-1", "tools/call", show), mcpHeaders("tools/call", "Mcp-Name", "=?base64?dGhpbmdfc2hvdw==?="), 200, 0},
 		{"no Mcp-Name", mcpMessage(7, "tools/call", show), mcpHeaders("tools/call"), 400, -32020},
+		{"Mcp-Name not base64", mcpMessage(7, "tools/call", show), mcpHeaders("tools/call", "Mcp-Name", "=?base64?!!thing_show?="), 400, -32020},
 		{"another Mcp-Name", mcpMessage(7, "tools/call", show), mcpHeaders("tools/call", "Mcp-Name", "thing_add"), 400, -32020},
 		{"no Mcp-Method", mcpMessage(7, "tools/list", list), mcpHeaders("tools/list", "Mcp-Method", ""), 400, -32020},
 		{"another Mcp-Method", mcpMessage(7, "tools/list", list), mcpHeaders("tools/call"), 400, -32020},
@@ -206,6 +210,12 @@ func TestToolCalls(t *testing.T) {
 		{"a fraction for an int", map[string]any{"name": "a", "reason": "r", "max-tokens": 3.5}, "max-tokens"},
 		{"an unknown argument", map[string]any{"name": "a", "reason": "r", "colour": "red"}, "colour"},
 		{"no name", map[string]any{"reason": "r"}, "name"},
+		{"- for a File argument", map[string]any{"name": "a", "reason": "r", "notes": "-"}, "notes"},
+		{"a line break in reason", map[string]any{"name": "a", "reason": "why\nnot"}, "X-Bobr-Reason"},
+		{"a line break in on-behalf-of", map[string]any{"name": "a", "reason": "r", "on-behalf-of": "DEV\r\n7"}, "X-Bobr-On-Behalf-Of"},
+		{"a string for a bool", map[string]any{"name": "a", "reason": "r", "dry-run": "yes"}, "dry-run"},
+		{"a number in a list", map[string]any{"name": "a", "reason": "r", "owner": []any{"x", 1}}, "owner"},
+		{"a string for a list", map[string]any{"name": "a", "reason": "r", "owner": "x"}, "owner"},
 	} {
 		d := &mcpFakeDoer{status: 200, body: `{}`}
 		if isErr, text := call(d, "thing_add", c.args); !isErr || !strings.Contains(text, `"usage"`) || !strings.Contains(text, c.want) || len(d.got) != 0 {
@@ -213,9 +223,31 @@ func TestToolCalls(t *testing.T) {
 		}
 	}
 
+	// A File argument takes the content itself, and its description says so.
+	d = &mcpFakeDoer{status: 200, body: `{}`}
+	if isErr, text := call(d, "thing_add", map[string]any{"name": "a", "reason": "r", "notes": "line one\nline two"}); isErr || len(d.got) != 1 {
+		t.Errorf("a File argument's content: isError %v, text %q, %d requests", isErr, text, len(d.got))
+	}
+	add, _ := s.Tools()[0].InputSchema["properties"].(map[string]any)
+	if notes, _ := add["notes"].(map[string]any); notes["description"] != "a file of notes, or - for standard input. Give the file's content, not a path." {
+		t.Errorf("notes: description %q", notes["description"])
+	}
+
 	d = &mcpFakeDoer{status: 404, body: `{"error":{"code":"not_found","message":"no thing a"}}`}
 	if isErr, text := call(d, "thing_show", map[string]any{"name": "a"}); !isErr || !strings.Contains(text, "not_found") {
 		t.Errorf("an error answer: isError %v, text %q; want a tool error with the body", isErr, text)
+	}
+	// A redirect is the router's, before any route ran: never a success.
+	for _, status := range []int{301, 307, 308} {
+		d = &mcpFakeDoer{status: status}
+		if isErr, text := call(d, "thing_add", map[string]any{"name": "..", "reason": "r"}); !isErr || !strings.Contains(text, `"not_found"`) {
+			t.Errorf("a %d answer: isError %v, text %q; want a not_found tool error", status, isErr, text)
+		}
+	}
+	// An empty answer body is {}.
+	d = &mcpFakeDoer{status: 204}
+	if isErr, text := call(d, "thing_show", map[string]any{"name": "a"}); isErr || text != "{}" {
+		t.Errorf("an empty answer: isError %v, text %q; want {}", isErr, text)
 	}
 	d = &mcpFakeDoer{err: errors.New("cannot reach bobr at http://127.0.0.1:9: connection refused")}
 	if isErr, text := call(d, "thing_show", map[string]any{"name": "a"}); !isErr || !strings.Contains(text, `"unreachable"`) {
@@ -569,8 +601,8 @@ func TestStdinArgument(t *testing.T) {
 	}
 	s := mcp.New([]catalog.Command{cmd}, "test")
 	props, _ := s.Tools()[0].InputSchema["properties"].(map[string]any)
-	if value, _ := props["value"].(map[string]any); !strings.Contains(value["description"].(string), "Give the value itself") {
-		t.Errorf("value: %v", props["value"])
+	if value, _ := props["value"].(map[string]any); value["description"] != "the key; - reads it from standard input. Give the value itself; - reads standard input only on the CLI." {
+		t.Errorf("value: description %q", value["description"])
 	}
 	for _, c := range []struct {
 		value   string
@@ -601,4 +633,103 @@ func TestNewRefusesBadNames(t *testing.T) {
 	cmds := mcpTestCommands()
 	cmds[0].Path = []string{"thing", "show!"}
 	mcp.New(cmds, "test")
+}
+
+// TestToolCallEdges checks the conversions and failures TestToolCalls leaves out: a null argument, a float,
+// a Build that fails or panics. Each failure is a usage error, and no request is sent.
+func TestToolCallEdges(t *testing.T) {
+	cmd := catalog.Command{
+		Path: []string{"thing", "tune"}, Summary: "Tune a thing",
+		Args: []catalog.Arg{
+			{Name: "mode", Kind: catalog.ArgString},
+			{Name: "ratio", Kind: catalog.ArgFloat},
+			{Name: "max-tokens", Kind: catalog.ArgInt, Default: "512"},
+		},
+		Build: func(v catalog.Values) (catalog.Request, error) {
+			switch v.String("mode") {
+			case "panic":
+				panic("a bug in Build")
+			case "fail":
+				return catalog.Request{}, errors.New("mode fail is not a mode")
+			}
+			return catalog.Request{Method: "GET", Path: "/admin/v1/things",
+				Body: map[string]any{"ratio": v["ratio"], "max_tokens": v["max-tokens"]}}, nil
+		},
+	}
+	s := mcp.New([]catalog.Command{cmd}, "test")
+	call := func(d *mcpFakeDoer, args map[string]any) (bool, string) {
+		t.Helper()
+		params := map[string]any{"name": "thing_tune", "arguments": args}
+		_, rpcErr, res := mcpReply(t, s.Handle(context.Background(), d, mcpMessage(1, "tools/call", params), nil))
+		if rpcErr != nil {
+			t.Fatalf("tools/call: %v", rpcErr)
+		}
+		content, _ := res["content"].([]any)
+		block, _ := content[0].(map[string]any)
+		text, _ := block["text"].(string)
+		return res["isError"] == true, text
+	}
+
+	// A null counts as absent, so max-tokens takes its default; a float is stored as float64.
+	d := &mcpFakeDoer{status: 200, body: `{}`}
+	if isErr, text := call(d, map[string]any{"ratio": 0.5, "max-tokens": nil, "mode": nil}); isErr || len(d.got) != 1 {
+		t.Fatalf("null arguments: isError %v, text %q, %d requests", isErr, text, len(d.got))
+	}
+	if body, _ := json.Marshal(d.got[0].Body); string(body) != `{"max_tokens":512,"ratio":0.5}` {
+		t.Errorf("null arguments sent %s", body)
+	}
+	if _, ok := d.got[0].Body.(map[string]any)["ratio"].(float64); !ok {
+		t.Errorf("ratio is %T, want float64", d.got[0].Body.(map[string]any)["ratio"])
+	}
+
+	for _, c := range []struct {
+		name string
+		args map[string]any
+		want string
+	}{
+		{"a string for a float", map[string]any{"ratio": "0.5"}, "ratio"},
+		{"a Build error", map[string]any{"mode": "fail"}, "mode fail is not a mode"},
+		{"a panic in Build", map[string]any{"mode": "panic"}, "a bug in Build"},
+	} {
+		d := &mcpFakeDoer{status: 200, body: `{}`}
+		if isErr, text := call(d, c.args); !isErr || !strings.Contains(text, `"usage"`) || !strings.Contains(text, c.want) || len(d.got) != 0 {
+			t.Errorf("%s: isError %v, text %q, %d requests; want a usage error naming %q and no request", c.name, isErr, text, len(d.got), c.want)
+		}
+	}
+}
+
+// TestServeStdioStopsOnCancel checks that ServeStdio returns when ctx is done, even while standard input
+// is open and sends nothing: bobr mcp must stop on its first SIGTERM.
+func TestServeStdioStopsOnCancel(t *testing.T) {
+	s := mcp.New(mcpTestCommands(), "test")
+	in, w := io.Pipe()
+	t.Cleanup(func() { _ = w.Close() })
+	r := mcpReadSignal{r: in, reads: make(chan struct{}, 1)}
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() { done <- s.ServeStdio(ctx, r, io.Discard, &mcpFakeDoer{}) }()
+	<-r.reads // ServeStdio is reading standard input, which sends nothing
+	cancel()
+	select {
+	case err := <-done:
+		if !errors.Is(err, context.Canceled) {
+			t.Errorf("ServeStdio returned %v, want context.Canceled", err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("ServeStdio did not return after its context was canceled, with standard input open")
+	}
+}
+
+// mcpReadSignal is a reader that sends on reads as each Read starts.
+type mcpReadSignal struct {
+	r     io.Reader
+	reads chan struct{}
+}
+
+func (s mcpReadSignal) Read(p []byte) (int, error) {
+	select {
+	case s.reads <- struct{}{}:
+	default:
+	}
+	return s.r.Read(p)
 }
