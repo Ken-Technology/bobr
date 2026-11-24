@@ -5,7 +5,11 @@ package api
 
 import (
 	"errors"
+	"fmt"
+	"log/slog"
 	"net/http"
+	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/Ken-Technology/bobr/internal/core"
@@ -41,5 +45,22 @@ func TestTenantAllowed(t *testing.T) {
 	}
 	if status, code := callErrorStatus(errTenantBound); status != http.StatusForbidden || code != "forbidden" {
 		t.Errorf("callErrorStatus(errTenantBound) = %d %s", status, code)
+	}
+}
+
+// A *core.Refusal whose Status was left out is a bug in the code that built it: the call answers 500 internal in
+// every format instead of WriteHeader(0) panicking, and the refusal's code is not answered.
+func TestRefusalWithoutStatus(t *testing.T) {
+	err := fmt.Errorf("resolve: %w", &core.Refusal{Code: core.CodePickNotAllowed, Kind: core.ErrBadRequest, Message: "m"})
+	if status, code := callErrorStatus(err); status != http.StatusInternalServerError || code != "internal" {
+		t.Errorf("callErrorStatus = %d %s", status, code)
+	}
+	a := &API{p: Parts{Log: slog.New(slog.DiscardHandler)}}
+	for _, f := range []ErrorFormat{FormatAdmin, FormatOpenAI, FormatAnthropic} {
+		w := httptest.NewRecorder()
+		a.writeCallError(w, f, &CallResult{Err: err})
+		if w.Code != http.StatusInternalServerError || strings.Contains(w.Body.String(), core.CodePickNotAllowed) {
+			t.Errorf("format %d: %d %s", f, w.Code, w.Body)
+		}
 	}
 }
