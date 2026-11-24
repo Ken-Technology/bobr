@@ -1679,7 +1679,7 @@ export interface components {
          */
         Role: "system" | "user" | "assistant" | "tool";
         /** @enum {string} */
-        PartType: "text" | "image" | "tool_result" | "thinking";
+        PartType: "text" | "image" | "tool_result" | "thinking" | "document";
         /**
          * @description Where a row's cost came from. `subscription` is a call billed to a flat subscription, recorded at cost 0.
          * @enum {string}
@@ -1757,9 +1757,9 @@ export interface components {
         /** @description Where and how to reach a vendor's API. */
         VendorSpec: {
             /**
-             * @description The API format the vendor speaks: `openai` or `anthropic` in this
-             *     release; later releases add adapters. A client must accept a value
-             *     it does not know.
+             * @description The API format the vendor speaks: a registered adapter, listed by
+             *     `GET /admin/v1/adapters`. A client must accept a value it does not
+             *     know.
              */
             adapter: string;
             /**
@@ -1782,8 +1782,9 @@ export interface components {
              * @description Sent on every request. Not secret: any read key can read them and
              *     export writes them. They may not set the header that carries the
              *     vendor key (`key_header`, or the adapter's default when it is
-             *     absent), nor a header whose name starts with `X-Bobr-` in any
-             *     case: bobr sets those itself.
+             *     absent), nor `Authorization` when `auth` is a mode other than
+             *     `header` (the mode signs the request with it), nor a header whose
+             *     name starts with `X-Bobr-` in any case: bobr sets those itself.
              */
             headers?: {
                 [key: string]: string;
@@ -1796,6 +1797,52 @@ export interface components {
              */
             max_tokens_field?: "max_completion_tokens";
             catalog?: components["schemas"]["VendorCatalog"];
+            /**
+             * @description How a request is signed: absent or `header` (the key in a header,
+             *     `key_header` or the adapter's default), `aws_sigv4` or
+             *     `google_service_account`. The material is always the vendor's
+             *     secret, never a field here. Only the header mode takes a
+             *     `key_header`. A client must accept a value it does not know.
+             */
+            auth?: string;
+            /** @description The AWS or Google region. Required with auth `aws_sigv4` and with platform `vertex`. */
+            region?: string;
+            /** @description The AWS service a request is signed for, with auth `aws_sigv4` only. Absent means `bedrock`. */
+            service?: string;
+            /**
+             * @description Where a Google-hosted model runs: absent, `ai_studio` or `vertex`
+             *     (Gemini and Claude on Vertex). A client must accept a value it
+             *     does not know.
+             */
+            platform?: string;
+            /**
+             * @description The Google project, with platform `vertex` or auth
+             *     `google_service_account` only. Absent means the service account's
+             *     `project_id`.
+             */
+            project?: string;
+            /**
+             * @description Static query parameters sent on every request. At most 16; a name
+             *     is 1 to 64 characters of A-Z, a-z, 0-9, ".", "_" and "-", and a
+             *     value at most 256 bytes with no control characters.
+             */
+            query?: {
+                [key: string]: string;
+            };
+            dialect?: components["schemas"]["Dialect"];
+            /**
+             * @description The `mapped` adapter's CEL mappings, one per operation type; keys
+             *     are OperationType values. Only the mapped adapter takes a mapping.
+             */
+            mapping?: {
+                [key: string]: components["schemas"]["Mapping"];
+            };
+            /**
+             * @description Recorded vendor answers the mappings are checked on when the
+             *     vendor is written. Each mapped type needs at least one. Only the
+             *     mapped adapter takes samples.
+             */
+            samples?: components["schemas"]["Sample"][];
             /** @description What the vendor offers about where data goes, with evidence. Absent claims nothing. */
             privacy?: components["schemas"]["VendorPrivacy"];
         };
@@ -1815,6 +1862,14 @@ export interface components {
             cache_write_long?: number;
             reasoning?: number;
             output?: number;
+            /** @description USD per million audio input tokens. 0 bills them at `input`, and the cost's source is then `estimate`. */
+            audio_input?: number;
+            /** @description USD per million image input tokens. 0 bills them at `input`, and the cost's source is then `estimate`. */
+            image_input?: number;
+            /** @description USD per million audio output tokens. 0 bills them at `output`, and the cost's source is then `estimate`. */
+            audio_output?: number;
+            /** @description USD per million image output tokens. 0 bills them at `output`, and the cost's source is then `estimate`. */
+            image_output?: number;
             per_unit?: number;
             /**
              * @description What one unit is: `second`, `character`, `image`, `page`,
@@ -1822,6 +1877,16 @@ export interface components {
              *     accept a value it does not know.
              */
             unit_kind?: string;
+            /**
+             * @description Labels `vendor_unit`, such as `billable_tokens` or `credits`; needs
+             *     unit_kind `vendor_unit`. Shown, never priced.
+             */
+            unit_name?: string;
+            /**
+             * @description The first rule whose `when` all equal the call's facts sets the
+             *     unit price in place of `per_unit`.
+             */
+            unit_rules?: components["schemas"]["UnitRule"][];
             /**
              * Format: uri
              * @description Where the price was read, for people; bobr never fetches it.
@@ -1851,6 +1916,14 @@ export interface components {
             max_output_tokens?: number;
             /** @description Input plus output tokens the model takes. 0 or absent means unknown. */
             context_window?: number;
+            /**
+             * @description A Gemini-style token budget per thinking level. Keys are
+             *     ThinkingLevel values in `thinking_levels`; values are 0 to
+             *     1,000,000.
+             */
+            thinking_budgets?: {
+                [key: string]: number;
+            };
         };
         /** @description Caps on traffic to one route vendor. 0 or absent means no limit. */
         Limits: {
@@ -1892,6 +1965,13 @@ export interface components {
              *     of a stream. 0 or absent means only the call's own deadline.
              */
             timeout_ms?: number;
+            dialect?: components["schemas"]["Dialect"];
+            /**
+             * @description `chat`: this chat model serves the model's evaluation or OCR type
+             *     through bobr's bridge. Absent means the vendor serves the type
+             *     itself.
+             */
+            via?: string;
             /** @description What this entry offers about where data goes, over its vendor's `privacy`. */
             privacy?: components["schemas"]["VendorPrivacy"];
             /**
@@ -2016,6 +2096,112 @@ export interface components {
                 [key: string]: "read" | "change" | "admin";
             };
             catalog?: components["schemas"]["CatalogSettings"];
+            /** @description How long verdict rows are kept, in days. 0 means 30. */
+            verdict_days?: number;
+        };
+        /**
+         * @description How an OpenAI-compatible host differs from OpenAI. Set on a vendor of
+         *     an adapter that reads dialects, and overridden field by field on a
+         *     route vendor. An absent field takes the default. The values are
+         *     listed in each description, not as an enum: a client must accept a
+         *     value it does not know.
+         */
+        Dialect: {
+            /**
+             * @description The request field that carries the thinking level:
+             *     `reasoning_effort` (the default), `reasoning`, `thinking_type`,
+             *     `enable_thinking`, `chat_template_kwargs` or `none` (send no
+             *     thinking field). The three toggle forms send off for level `none`
+             *     and on for any other level.
+             */
+            thinking?: string;
+            /**
+             * @description How a stream gets its usage: `include_usage` (the default; asked
+             *     for with `stream_options`), `always` (the host sends it unasked)
+             *     or `none` (the host refuses `stream_options`).
+             */
+            stream_usage?: string;
+            /** @description A cost the host reports in its usage that bobr reads, `openrouter`. Absent means none. */
+            cost_field?: string;
+        };
+        /** @description Prices the units of a call whose facts match. Every `when` entry must equal the call's fact. */
+        UnitRule: {
+            /**
+             * @description 1 to 8 facts. Keys are `bridge`, `diarize`, `language`, `quality`,
+             *     `resolution`, `size` and `voice`; values are 1 to 64 characters.
+             */
+            when: {
+                [key: string]: string;
+            };
+            /** @description USD per unit for a call that matches. */
+            per_unit: number;
+        };
+        /**
+         * @description How the `mapped` adapter speaks one operation type to its vendor: CEL
+         *     expressions over the canonical request (`req`) and the vendor's answer
+         *     (`resp`: status, headers, body).
+         */
+        Mapping: {
+            /** @description The HTTP method, `GET`, `POST` or `PUT`. Absent means `POST`. */
+            method?: string;
+            /** @description Appended to the vendor's base_url. Starts with "/" but not "//", and holds no "?", "#" or control character. */
+            path: string;
+            /** @description Builds the vendor's request body from `req`. At most 16 KiB. */
+            request: string;
+            /** @description Builds the canonical answer from `req` and `resp`. At most 16 KiB. */
+            response: string;
+            /** @description Builds the usage. Absent means none. At most 16 KiB. */
+            usage?: string;
+            /** @description Names the error kind of a non-2xx answer. Absent means the standard table. At most 16 KiB. */
+            error?: string;
+        };
+        /** @description One recorded vendor answer a mapping is checked on when the vendor is written. */
+        Sample: {
+            type: components["schemas"]["OperationType"];
+            /** @description The canonical request, as JSON. At most 64 KiB. */
+            request: unknown;
+            /** @description The vendor's HTTP status. Absent means 200. */
+            status?: number;
+            /** @description The vendor's response headers. At most 32. */
+            headers?: {
+                [key: string]: string;
+            };
+            /** @description The vendor's response body, as JSON. At most 64 KiB. */
+            response: unknown;
+        };
+        /**
+         * @description One verdict of an evaluation call: one question about one item. It
+         *     holds ids and values, never the item's text or a reason.
+         */
+        VerdictRow: {
+            call_id: string;
+            project: string;
+            operation: string;
+            vendor: string;
+            vendor_model: string;
+            item_id: string;
+            question_id: string;
+            /**
+             * @description `boolean`, `choice` or `score`. A client must accept a value it
+             *     does not know.
+             */
+            kind: string;
+            /** @description The choice or level of the answer. */
+            value_text?: string;
+            /** @description A boolean as 0 or 1, or a score. */
+            value_num?: number;
+            probability?: number;
+            confidence?: number;
+            abstained: boolean;
+            /**
+             * @description Where the probability came from: `vendor`, or `stated` when the
+             *     model stated it through bobr's bridge.
+             */
+            probability_source: string;
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            expires_at: string;
         };
         CacheHint: {
             /** @description 0 means the vendor's default. */
@@ -2026,6 +2212,10 @@ export interface components {
             text?: string;
             /** @description A URL or a data URI. */
             image_url?: string;
+            /** @description The document of a `document` part, such as a PDF. A URL or a data URI. */
+            document_url?: string;
+            /** @description The document's file name, when the caller gives one. */
+            filename?: string;
             tool_call_id?: string;
             /** @description The vendor's thinking signature, passed back unchanged. */
             signature?: string;
@@ -2147,6 +2337,36 @@ export interface components {
              */
             raw?: {
                 [key: string]: unknown;
+            };
+            /**
+             * Format: int64
+             * @description Audio input tokens; part of input_tokens.
+             */
+            audio_input_tokens?: number;
+            /**
+             * Format: int64
+             * @description Image input tokens; part of input_tokens.
+             */
+            image_input_tokens?: number;
+            /**
+             * Format: int64
+             * @description Audio output tokens; part of output_tokens.
+             */
+            audio_output_tokens?: number;
+            /**
+             * Format: int64
+             * @description Image output tokens; part of output_tokens.
+             */
+            image_output_tokens?: number;
+            /** @description bobr counted `units` itself because the vendor reported none. */
+            units_counted?: boolean;
+            /**
+             * @description Facts about the call that unit rules match on, such as `size` or
+             *     `voice`. Set by adapters only, never from request text. At most 8
+             *     keys; keys and values are at most 64 characters.
+             */
+            facts?: {
+                [key: string]: string;
             };
         };
         /** @description The canonical chat response. */

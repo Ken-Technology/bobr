@@ -48,7 +48,7 @@ func refsLastChange(t *testing.T, srv *servertest.Server) float64 {
 // refsCorrupt gives a stored object a field this binary does not know, as a rollback past a newer version leaves it.
 func refsCorrupt(t *testing.T, srv *servertest.Server, kind core.Kind, name string) {
 	t.Helper()
-	if _, err := srv.Store.Pool().Exec(context.Background(), `UPDATE registry_objects SET spec = spec || '{"region":"eu"}'
+	if _, err := srv.Store.Pool().Exec(context.Background(), `UPDATE registry_objects SET spec = spec || '{"unknown_field":"eu"}'
 		WHERE project = 'demo' AND kind = $1 AND name = $2`, string(kind), name); err != nil {
 		t.Fatal(err)
 	}
@@ -201,10 +201,10 @@ func TestUndecodableObjectDoesNotFreezeTheProject(t *testing.T) {
 
 	// The object can still be read and exported as stored, so it can be seen and fixed.
 	resp, body = srv.Do(t, "GET", "/admin/v1/objects/vendor", "")
-	if resp.StatusCode != http.StatusOK || !strings.Contains(string(body), `"region":"eu"`) {
+	if resp.StatusCode != http.StatusOK || !strings.Contains(string(body), `"unknown_field":"eu"`) {
 		t.Fatalf("list of vendors with fake-b not decoding: %d %s", resp.StatusCode, body)
 	}
-	if out, stderr, code := srv.CLI(t, "export"); code != 0 || !strings.Contains(out, "region: eu") {
+	if out, stderr, code := srv.CLI(t, "export"); code != 0 || !strings.Contains(out, "unknown_field: eu") {
 		t.Fatalf("export with fake-b not decoding: exit %d, %q\n%s", code, stderr, out)
 	}
 }
