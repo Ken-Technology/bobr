@@ -162,9 +162,6 @@ func TestCatalogRoutesNotBuilt(t *testing.T) {
 	patterns := []string{
 		"GET /admin/v1/families/{name}/status",
 		"GET /admin/v1/families/{name}/moves",
-		"GET /admin/v1/catalog/estimate",
-		"GET /admin/v1/notices",
-		"GET /admin/v1/notices/{id}",
 		"GET /admin/v1/catalog/review",
 		"POST /admin/v1/catalog/review/{id}/accept",
 		"POST /admin/v1/catalog/review/{id}/reject",
