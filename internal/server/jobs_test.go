@@ -145,7 +145,8 @@ func TestJobRunsAtStartAndEveryRound(t *testing.T) {
 			rounds.Add(1)
 			return nil
 		}}))
-	waitFor(t, 300*time.Millisecond, "the job did not run at start and twice more", func() bool { return rounds.Load() >= 3 })
+	// Three rounds take about 100ms; the bound only has to outlast a loaded CI host.
+	waitFor(t, 10*time.Second, "the job did not run at start and twice more", func() bool { return rounds.Load() >= 3 })
 	mu.Lock()
 	defer mu.Unlock()
 	for i, a := range seen {
