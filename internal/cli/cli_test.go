@@ -82,11 +82,11 @@ func TestConnection(t *testing.T) {
 	// No key and no config file: the server refuses.
 	env := map[string]string{"BOBR_URL": srv.URL, "HOME": t.TempDir()}
 	_, stderr, code := run(env, "", "status")
-	if code != 1 || !strings.HasPrefix(stderr, "error: unauthorized: missing API key") {
+	if code != 3 || !strings.HasPrefix(stderr, "error: unauthorized: missing API key") {
 		t.Fatalf("status with no key: exit %d, %q", code, stderr)
 	}
 	stdout, _, code := run(env, "", "status", "--json")
-	if code != 1 || !strings.Contains(stdout, `"unauthorized"`) {
+	if code != 3 || !strings.Contains(stdout, `"unauthorized"`) {
 		t.Fatalf("status --json with no key: exit %d, %q", code, stdout)
 	}
 
@@ -106,7 +106,7 @@ func TestConnection(t *testing.T) {
 	}
 	// BOBR_KEY wins over the file.
 	_, stderr, code = run(map[string]string{"HOME": home, "BOBR_KEY": "bobr_wrong"}, "", "status")
-	if code != 1 || !strings.Contains(stderr, "invalid API key") {
+	if code != 3 || !strings.Contains(stderr, "invalid API key") {
 		t.Fatalf("status with a wrong BOBR_KEY: exit %d, %q", code, stderr)
 	}
 	// BOBR_URL equal to the file's URL takes the file's key.
@@ -127,7 +127,7 @@ func TestConnection(t *testing.T) {
 	}))
 	defer other.Close()
 	_, stderr, code = run(map[string]string{"HOME": home, "BOBR_URL": other.URL}, "", "status")
-	if code != 1 || !strings.Contains(stderr, "set BOBR_KEY") || strings.Contains(stderr, srv.AdminKey) {
+	if code != 3 || !strings.Contains(stderr, "set BOBR_KEY") || strings.Contains(stderr, srv.AdminKey) {
 		t.Fatalf("status with BOBR_URL to another server: exit %d, %q", code, stderr)
 	}
 	if _, _, code = run(map[string]string{"HOME": home, "BOBR_URL": other.URL, "BOBR_KEY": "bobr_other"}, "", "status"); code != 0 {
@@ -139,12 +139,12 @@ func TestConnection(t *testing.T) {
 		t.Fatalf("the other server got Authorization %q, want only BOBR_KEY's", sent)
 	}
 
-	// Nothing listens: exit 1.
+	// Nothing listens: exit 4.
 	ln, _ := net.Listen("tcp", "127.0.0.1:0")
 	dead := "http://" + ln.Addr().String()
 	ln.Close()
 	_, stderr, code = run(map[string]string{"BOBR_URL": dead, "BOBR_KEY": "x"}, "", "status")
-	if code != 1 || !strings.Contains(stderr, "error: cannot reach bobr at "+dead) {
+	if code != 4 || !strings.Contains(stderr, "error: cannot reach bobr at "+dead) {
 		t.Fatalf("unreachable: exit %d, %q", code, stderr)
 	}
 }
@@ -169,7 +169,7 @@ func TestWrites(t *testing.T) {
 		t.Fatalf("group change: %+v", changes)
 	}
 	_, stderr, code := srv.CLI(t, "group", "add", "support")
-	if code != 1 || !strings.HasPrefix(stderr, "error: conflict: ") {
+	if code != 5 || !strings.HasPrefix(stderr, "error: conflict: ") {
 		t.Fatalf("group add twice: exit %d, %q", code, stderr)
 	}
 
@@ -203,7 +203,7 @@ func TestWrites(t *testing.T) {
 
 	// The server's validation comes back as an invalid error.
 	_, stderr, code = srv.CLI(t, "vendor", "add", "fake-c", "--adapter", "openai", "--base-url", "http://127.0.0.1:9", "--header", "Authorization=x")
-	if code != 1 || !strings.HasPrefix(stderr, "error: invalid:") || !strings.Contains(stderr, "headers") {
+	if code != 5 || !strings.HasPrefix(stderr, "error: invalid:") || !strings.Contains(stderr, "headers") {
 		t.Fatalf("vendor add with the key header: exit %d, %q", code, stderr)
 	}
 	srv.MustCLI(t, "vendor", "add", "fake-d", "--adapter", "openai", "--base-url", "http://127.0.0.1:9", "--key-header", "api-key",
@@ -226,7 +226,7 @@ func TestWrites(t *testing.T) {
 		t.Fatalf("op show: %q", out)
 	}
 	_, stderr, code = srv.CLI(t, "op", "show", "nope")
-	if code != 1 || !strings.HasPrefix(stderr, "error: not_found: ") {
+	if code != 5 || !strings.HasPrefix(stderr, "error: not_found: ") {
 		t.Fatalf("op show of a missing operation: exit %d, %q", code, stderr)
 	}
 }
@@ -234,7 +234,7 @@ func TestWrites(t *testing.T) {
 func TestInitWithBootstrapToken(t *testing.T) {
 	srv := servertest.StartEmpty(t, func(p *api.Parts) { p.BootstrapToken = "tok" })
 	_, stderr, code := srv.CLI(t, "init", "--project", "demo")
-	if code != 1 || !strings.Contains(stderr, "error: unauthorized: creating a project needs the bootstrap token") {
+	if code != 3 || !strings.Contains(stderr, "error: unauthorized: creating a project needs the bootstrap token") {
 		t.Fatalf("init without the token: exit %d, %q", code, stderr)
 	}
 	if _, err := os.Stat(filepath.Join(srv.Home, ".config", "bobr", "config.json")); !errors.Is(err, os.ErrNotExist) {

@@ -1,0 +1,3249 @@
+// Copyright 2026 The bobr Authors
+// SPDX-License-Identifier: Apache-2.0
+
+// Generated from api/openapi.yaml by pnpm gen:api (openapi-typescript). Do not edit by hand.
+
+export interface paths {
+    "/healthz": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Liveness check, and how the web app signs in
+         * @description `sign_in` is `oidc` when the server has `BOBR_OIDC_ISSUER`, else `key`.
+         *     Liveness probes use this route, which does not read the database.
+         *     `/admin/v1/status` checks a key, so it fails while the database is down.
+         */
+        get: operations["getHealth"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/status": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Readiness and the registry position of the key's project */
+        get: operations["getStatus"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/projects": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Create a project and its first admin key
+         * @description On a server with no `BOBR_BOOTSTRAP_TOKEN`, a request with no
+         *     credentials creates the first project, and only while no project
+         *     exists: once any project exists every request answers 401. On a server
+         *     with `BOBR_BOOTSTRAP_TOKEN` set, every request needs
+         *     `Authorization: Bearer <BOBR_BOOTSTRAP_TOKEN>`, the first project
+         *     included: without it, or with a wrong one, the answer is 401. With the
+         *     token it creates any number of projects and answers 409 for a taken
+         *     name. Set the token before a server is reachable from outside. The
+         *     admin key is returned once. Creating a project is not a config change:
+         *     it takes no `X-Bobr-Reason` and has no dry run.
+         */
+        post: operations["createProject"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/objects/{kind}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                kind: components["parameters"]["Kind"];
+            };
+            cookie?: never;
+        };
+        /** List the live objects of one kind, by name */
+        get: operations["listObjects"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/objects/{kind}/{name}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                kind: components["parameters"]["Kind"];
+                /** @description 1-128 characters of a-z, 0-9, ".", "_" and "-", starting with a letter or digit. The settings object is named "project". */
+                name: components["parameters"]["ObjectName"];
+            };
+            cookie?: never;
+        };
+        /** Get one live object */
+        get: operations["getObject"];
+        /**
+         * Create or update an object
+         * @description Needs the `change` role, or `admin` for any vendor or settings write and
+         *     any write that changes `sensitive` or a capture setting.
+         *     The spec is validated for its kind; unknown fields are an error. With
+         *     `expected_version`, the write fails with `conflict` unless the stored
+         *     version matches (0 means the object must not exist yet). A create that
+         *     races another create of the same object answers `conflict` (409), even
+         *     without `expected_version`; retry it. With `dry_run=true`, nothing is
+         *     written and the answer holds the object and change as they would be,
+         *     with change `id` 0. An unknown `kind` answers `not_found` (404).
+         */
+        put: operations["putObject"];
+        post?: never;
+        /**
+         * Delete an object
+         * @description Needs the `change` role, or `admin` for any vendor or settings write and
+         *     any write that changes `sensitive` or a capture setting.
+         *     The object is kept as a deleted version, so the delete can be reverted.
+         *     With `dry_run=true`, nothing is written.
+         */
+        delete: operations["deleteObject"];
+        options?: never;
+        head?: never;
+        /**
+         * Change part of an object
+         * @description Applies a JSON merge patch (RFC 7396) to the stored spec: a member set
+         *     to null is removed, an object merges into an object, and anything else
+         *     replaces the stored value. The result is validated for its kind and
+         *     written as a new version, as a PUT is. Without `expected_version`, the
+         *     write expects the version it read, so a write that lands in between
+         *     answers `conflict`. Needs the `change` role, or `admin` for any vendor
+         *     or settings write and any write that changes `sensitive` or a capture
+         *     setting. An object that does not exist answers `not_found`. With `dry_run=true`, nothing is written and the answer
+         *     holds the object and change as they would be, with change `id` 0.
+         */
+        patch: operations["patchObject"];
+        trace?: never;
+    };
+    "/admin/v1/objects/{kind}/{name}/revert": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                kind: components["parameters"]["Kind"];
+                /** @description 1-128 characters of a-z, 0-9, ".", "_" and "-", starting with a letter or digit. The settings object is named "project". */
+                name: components["parameters"]["ObjectName"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Revert an object's newest change
+         * @description Reverts the newest change of this object, as
+         *     `POST /admin/v1/changes/{id}/revert` does with that change's id.
+         *     Reverting twice undoes the first revert. Needs `admin` for any vendor
+         *     or settings write and any write that changes `sensitive` or a capture
+         *     setting. An object with no change answers `not_found`.
+         *     With `dry_run=true`, nothing is written.
+         */
+        post: operations["revertObject"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/changes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List changes, newest first
+         * @description Changes to registry objects, keys and secrets. Without `kind` and
+         *     `name`, every change of the project.
+         */
+        get: operations["listChanges"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/changes/{id}/revert": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Write an object back to the state before a change
+         * @description Writes the change's `before` as a new version, or deletes the object
+         *     when `before` is null. The new change has `revert_of` set. Needs `admin`
+         *     for any vendor or settings write and any write that changes
+         *     `sensitive` or a capture setting. A change of kind
+         *     `key` or `secret` cannot be reverted (`invalid`). With `dry_run=true`,
+         *     nothing is written.
+         */
+        post: operations["revertChange"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/export": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Every live object as a YAML stream
+         * @description One YAML document per object, each with `kind`, `name` and `spec` (see
+         *     the ExportDocument schema). Objects come in the order of the kinds
+         *     settings, vendor, model, group, operation, override, then by name.
+         *     Keys and secrets are not objects and are never exported.
+         *     `POST /admin/v1/apply` takes the same format. With
+         *     `Accept: application/json`, the same documents come as a JSON array.
+         */
+        get: operations["exportRegistry"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/apply": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Apply a YAML stream of objects
+         * @description The body is the format `GET /admin/v1/export` writes. Each object whose
+         *     spec differs is written, one change per object. Objects absent from the
+         *     body are left alone unless `prune=true`, which deletes them. A body
+         *     sent as `application/json` is a JSON array of the same documents.
+         *     Needs `admin` when one of its changes is a vendor or settings write,
+         *     or changes `sensitive` or a capture setting. A file that leaves a name
+         *     pointing nowhere (an operation's group, a route's vendor, a model named
+         *     in settings, a vendor order naming a vendor outside its model's route)
+         *     is refused whole with `invalid`, dry run or not, and the message names
+         *     each one. Every write runs in one transaction: when one fails, nothing
+         *     is written, and an object that changed while apply ran answers
+         *     `conflict`. With `dry_run=true`, nothing is written and the answer
+         *     lists the changes it would make, with `id` 0.
+         */
+        post: operations["applyRegistry"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/keys": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List the project's API keys */
+        get: operations["listKeys"];
+        put?: never;
+        /**
+         * Create an API key
+         * @description Writes a change of kind `key` whose `after` holds only the key's name
+         *     and role. A key's name is never reused in the project, revoked keys
+         *     included: a taken name answers 409. With `dry_run=true`, the request is
+         *     checked the same way, no key is minted, nothing is stored, and the
+         *     answer is 200 with the change the write would make, with `id` 0.
+         */
+        post: operations["createKey"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/keys/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Revoke an API key
+         * @description Writes a change of kind `key` whose `before` holds only the key's name
+         *     and role. Revoking a revoked key writes nothing and answers the key as
+         *     it is, with or without `dry_run`. With `dry_run=true`, nothing is
+         *     written and the answer is the change the revoke would make, with `id`
+         *     0.
+         */
+        delete: operations["revokeKey"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/secrets/{name}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description 1-128 characters of a-z, 0-9, ".", "_" and "-", starting with a letter or digit. The settings object is named "project". */
+                name: components["parameters"]["ObjectName"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Store a vendor key, encrypted
+         * @description Creates or replaces the secret. A vendor's `key_ref` names it. A secret
+         *     is never readable back through the API. A value with a control
+         *     character, such as a line break at its end, is 400 `invalid`. Writes a change of kind
+         *     `secret` whose `after` holds only the secret's name, and so does
+         *     `before` when it replaces one. With `dry_run=true`, the request is
+         *     checked the same way, nothing is stored, and the answer is 200 with the
+         *     change the write would make, with `id` 0.
+         */
+        put: operations["putSecret"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/calls": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List ledger rows, newest first */
+        get: operations["listCalls"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/calls/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /**
+                 * @description A call's `call_id`: the value of `X-Bobr-Call-Id` and of `call_id` in a
+                 *     native response. It is also the `id` of the call's first attempt row.
+                 */
+                id: components["parameters"]["CallID"];
+            };
+            cookie?: never;
+        };
+        /** Get every attempt of one call */
+        get: operations["getCall"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/calls/{id}/capture": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /**
+                 * @description A call's `call_id`: the value of `X-Bobr-Call-Id` and of `call_id` in a
+                 *     native response. It is also the `id` of the call's first attempt row.
+                 */
+                id: components["parameters"]["CallID"];
+            };
+            cookie?: never;
+        };
+        /** Get the stored request and response text of a call */
+        get: operations["getCapture"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/spend": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Calls, cost and tokens, summed by one dimension
+         * @description Rows come ordered by `day`, then by `key`, the others row last of its
+         *     day. With `interval=day`, each row is one key on one UTC day, so one
+         *     request shows spend by group over time. The `limit` keys that cost the
+         *     most over the whole range keep their own rows; every other key is
+         *     summed into one row per day with `others: true` and an empty `key`.
+         */
+        get: operations["getSpend"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/resolve": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The config a call with these inputs would run with, for SDKs
+         * @description The query holds what a call would say about itself (`ResolveInput`).
+         *     `vendors` holds the adapter, base URL, key header and max tokens field
+         *     of every vendor on the model's route, never a key reference or headers,
+         *     so an SDK can call the first vendor directly when the gateway is down.
+         */
+        get: operations["resolve"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/me": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Who the caller is
+         * @description The web app asks this first and shows its sign-in screen when it
+         *     answers 401.
+         */
+        get: operations["getMe"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/auth/login": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Start OpenID Connect sign-in
+         * @description Sign-in is on when the server has `BOBR_OIDC_ISSUER`; otherwise this
+         *     answers 404. A signed-in person gets the role their email, or else its
+         *     `@domain`, has in the project settings' `members`; with
+         *     `BOBR_OIDC_ALLOWED_DOMAINS` set, only emails in those domains may sign
+         *     in. The redirect URI it sends, which the identity provider must have
+         *     registered, is `BOBR_PUBLIC_URL` + `/auth/callback`. The redirect sets
+         *     a short-lived sign-in state cookie that is HttpOnly, Secure and
+         *     SameSite=Lax: the identity provider's redirect back to `/auth/callback`
+         *     is a cross-site navigation, which carries no SameSite=Strict cookie.
+         */
+        get: operations["authLogin"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/auth/callback": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Finish OpenID Connect sign-in
+         * @description Always a redirect to the app root, `BOBR_PUBLIC_URL` + `/`, except the
+         *     404 when sign-in is off. On success it sets the session cookie. When it
+         *     refuses, it sets no session and the redirect carries `?error=<code>`:
+         *     `unauthorized` when the sign-in cannot be verified (a missing or wrong
+         *     `state` or `code`, an error from the identity provider, a failed code
+         *     exchange or token check), or `forbidden` when the person may not sign
+         *     in to the project (an email domain `BOBR_OIDC_ALLOWED_DOMAINS` does not
+         *     allow, or no `members` entry that gives them a role). The app shows its
+         *     sign-in screen with that error.
+         */
+        get: operations["authCallback"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/auth/logout": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Sign out */
+        post: operations["authLogout"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/chat/completions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * OpenAI-compatible chat, with streaming
+         * @description Takes the OpenAI chat completions format. The operation comes from
+         *     `X-Bobr-Operation`; when the registry does not know it or none is
+         *     given, the body's `model` is used. Fields bobr does not model are passed
+         *     through to OpenAI-format vendors, except `service_tier`, which only the
+         *     route sets. `logprobs: true`, `top_logprobs`, `audio` and `modalities`
+         *     with `"audio"` are refused with 400 `invalid`: bobr would drop that
+         *     part of the answer. The body is at most 32 MiB and must arrive within
+         *     60 seconds. Every answer after the key check carries `X-Bobr-Call-Id`
+         *     and leaves a ledger row, a refusal
+         *     included. bobr sends `X-Bobr-Hop` on every vendor request, one above
+         *     the value the call arrived with; a call that arrives with more than 2
+         *     answers 508 `loop`, so a vendor whose base URL points back at bobr
+         *     cannot loop.
+         */
+        post: operations["chatCompletions"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/embeddings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** OpenAI-compatible embeddings */
+        post: operations["embeddings"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/rerank": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Rerank documents by relevance to a query */
+        post: operations["rerank"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/models": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** OpenAI-compatible list of the registry's models */
+        get: operations["listModels"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/messages": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Anthropic-compatible messages, with streaming
+         * @description Takes the Anthropic messages format. The key may come in `x-api-key`
+         *     instead of `Authorization`. The operation comes from `X-Bobr-Operation`;
+         *     when the registry does not know it or none is given, the body's `model`
+         *     is used. Fields bobr does not model are passed through to
+         *     Anthropic-format vendors.
+         */
+        post: operations["messages"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/calls": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Native call in bobr's canonical format
+         * @description The native route answers with one JSON body; it does not stream, and
+         *     `request.stream: true` answers 400 `invalid`. When the registry does
+         *     not know `operation`, the call runs on `model`. `deadline_ms` bounds the
+         *     whole call, every attempt included. The session is `X-Bobr-Session`,
+         *     or `request.session_id` when the header is absent. The body is at most
+         *     32 MiB and must arrive within 60 seconds. Every answer after the key
+         *     check carries `X-Bobr-Call-Id` and leaves a ledger row, a refusal
+         *     included.
+         */
+        post: operations["nativeCall"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/ledger/calls": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Record call rows from another app
+         * @description Rows are stored with `trusted=false` and `source="ingest"`, whatever
+         *     the body says, in the key's project. A row whose `external_id` already
+         *     exists in the project is skipped. Ledger rows are not a config change:
+         *     this takes no `X-Bobr-Reason` and has no dry run.
+         */
+        post: operations["ingestCalls"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/ledger/import": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Import call rows as NDJSON
+         * @description One CallRow JSON object per line. Rows are stored with `trusted=true`
+         *     and `source="import"` in the key's project. A row whose `external_id`
+         *     already exists in the project is skipped. Ledger rows are not a config
+         *     change: this takes no `X-Bobr-Reason` and has no dry run.
+         */
+        post: operations["importCalls"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/mcp": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * The MCP server (Streamable HTTP transport)
+         * @description Takes one JSON-RPC 2.0 message per request. The route itself needs the
+         *     `call` role; each tool then needs the role of the route it maps to, so
+         *     the key's role decides which tools it can call.
+         */
+        post: operations["mcp"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+}
+export interface webhooks {
+    change: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * One change, sent to the project settings' change_webhook_url
+         * @description bobr POSTs each change it writes, of every kind, to the project
+         *     settings' `change_webhook_url`, with the change as the JSON body. A dry
+         *     run sends nothing. When the settings name a `webhook_secret_ref`, the
+         *     request carries `X-Bobr-Signature: sha256=<hex>`, the lowercase hex
+         *     HMAC-SHA256 of the raw body keyed with that secret's value, so the
+         *     receiver can check that bobr sent it. Each request carries
+         *     `X-Bobr-Delivery`, the change id, the same on every try, so a receiver
+         *     can drop a repeat. bobr tries a change up to 3 times on a network
+         *     error, 429 or 5xx, and waits the receiver's `Retry-After` when it is
+         *     under 10 seconds. It never follows a redirect.
+         */
+        post: operations["changeWebhook"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+}
+export interface components {
+    schemas: {
+        /**
+         * @description The kind of a change: a registry object kind (ObjectKind), or `key` or
+         *     `secret` for the audited writes of API keys and secrets.
+         * @enum {string}
+         */
+        Kind: "vendor" | "model" | "group" | "operation" | "override" | "settings" | "key" | "secret";
+        /**
+         * @description The kind of a registry object. Keys and secrets are not objects.
+         * @enum {string}
+         */
+        ObjectKind: "vendor" | "model" | "group" | "operation" | "override" | "settings";
+        /** @enum {string} */
+        OperationType: "chat" | "embedding" | "rerank" | "transcription" | "speech" | "image" | "video" | "ocr" | "evaluation" | "external";
+        /**
+         * @description From lowest to highest. Not set means the field is left out.
+         * @enum {string}
+         */
+        ThinkingLevel: "none" | "minimal" | "low" | "medium" | "high" | "max";
+        /**
+         * @description The class of a failed attempt. `limited` is bobr's own concurrency or
+         *     rate limit. `context_length` is a prompt too long for this vendor's
+         *     model, and `unavailable` a model this vendor does not serve (any
+         *     more): both move on to the next vendor of the route.
+         * @enum {string}
+         */
+        ErrorKind: "rate_limit" | "server_error" | "timeout" | "empty_output" | "bad_output" | "billing" | "refused" | "auth" | "bad_request" | "canceled" | "circuit_open" | "limited" | "context_length" | "unavailable";
+        /**
+         * @description What the route engine does after a failed attempt: `retry` the same vendor
+         *     (honoring Retry-After), try the `next_vendor` in the tier, the `next_tier`,
+         *     or `stop`.
+         * @enum {string}
+         */
+        Action: "retry" | "next_vendor" | "next_tier" | "stop";
+        /**
+         * @description The author of a message.
+         * @enum {string}
+         */
+        Role: "system" | "user" | "assistant" | "tool";
+        /** @enum {string} */
+        PartType: "text" | "image" | "tool_result" | "thinking";
+        /** @enum {string} */
+        CostSource: "vendor_reported" | "price_table" | "estimate" | "none";
+        /**
+         * @description The role of an API key or a signed-in user, from lowest to highest.
+         * @enum {string}
+         */
+        Role4Key: "call" | "read" | "change" | "admin";
+        /** @description One versioned registry object. */
+        Object: {
+            project: string;
+            kind: components["schemas"]["ObjectKind"];
+            name: string;
+            /** Format: int64 */
+            version: number;
+            /** @description The spec for the kind - VendorSpec, ModelSpec, GroupSpec, OperationSpec, OverrideSpec or SettingsSpec. */
+            spec: Record<string, never>;
+            deleted?: boolean;
+            /** Format: date-time */
+            updated_at: string;
+            updated_by: string;
+        };
+        /**
+         * @description One audited write to a registry object, an API key or a secret. For
+         *     kinds `key` and `secret`, `name` is the key's or the secret's name (key
+         *     names are never reused within a project), `before` and `after` hold
+         *     only `{"name", "role"}` for a key and `{"name"}` for a secret, never the
+         *     key or the secret value, and `version` counts the changes of that kind
+         *     and name, this one included. The store computes that `version` after
+         *     writing the key or secret row, so the row's lock orders two concurrent
+         *     writes.
+         */
+        Change: {
+            /** Format: int64 */
+            id: number;
+            project: string;
+            kind: components["schemas"]["Kind"];
+            name: string;
+            /** Format: int64 */
+            version: number;
+            /** @description The spec before the change; null on create. */
+            before?: Record<string, never> | null;
+            /** @description The spec after the change; null on delete. */
+            after?: Record<string, never> | null;
+            reason: string;
+            /** @description Key name, user email, or "bootstrap". */
+            actor: string;
+            /**
+             * @description "bootstrap" only on the change that creates a project's first admin
+             *     key. "system" is bobr itself, such as a scheduled price update.
+             * @enum {string}
+             */
+            actor_kind: "key" | "user" | "system" | "bootstrap";
+            on_behalf_of?: string;
+            /**
+             * Format: int64
+             * @description The change this one reverts.
+             */
+            revert_of?: number;
+            /** Format: date-time */
+            created_at: string;
+        };
+        /** @description Where and how to reach a vendor's API. */
+        VendorSpec: {
+            /** @enum {string} */
+            adapter: "openai" | "anthropic";
+            /**
+             * Format: uri
+             * @description An http or https URL with no user info, query or fragment. A
+             *     literal link-local, unspecified or cloud metadata address is
+             *     refused when it is saved; every address is checked again when bobr
+             *     connects.
+             */
+            base_url: string;
+            /** @description The name of the secret that holds the vendor key. */
+            key_ref?: string;
+            /**
+             * @description The header that carries the vendor key. Absent means the adapter's
+             *     default: `Authorization: Bearer <key>` for openai,
+             *     `x-api-key: <key>` for anthropic. Set sends `<key_header>: <key>`.
+             */
+            key_header?: string;
+            /**
+             * @description Sent on every request. Not secret: any read key can read them and
+             *     export writes them. They may not set the header that carries the
+             *     vendor key (`key_header`, or the adapter's default when it is
+             *     absent), nor a header whose name starts with `X-Bobr-` in any
+             *     case: bobr sets those itself.
+             */
+            headers?: {
+                [key: string]: string;
+            };
+            /**
+             * @description The request field for the output token limit. Absent means
+             *     `max_tokens`; the only other value is `max_completion_tokens`, for
+             *     the openai adapter only.
+             * @enum {string}
+             */
+            max_tokens_field?: "max_completion_tokens";
+        };
+        /**
+         * @description USD per million tokens. `reasoning` 0 means reasoning tokens bill as output.
+         *     A cache price of 0 is not free: `cache_read` and `cache_write` at 0
+         *     bill at `input`, `cache_write_long` at 0 bills at `cache_write`, and
+         *     the row's cost source is then `estimate`.
+         *     For work not billed by token, `per_unit` is USD per unit of `unit_kind`.
+         */
+        Price: {
+            input?: number;
+            cache_read?: number;
+            /** @description Cache writes with the short or default lifetime. */
+            cache_write?: number;
+            /** @description Cache writes with the long lifetime (Anthropic 1h, OpenAI 12h). */
+            cache_write_long?: number;
+            reasoning?: number;
+            output?: number;
+            per_unit?: number;
+            /** @enum {string} */
+            unit_kind?: "second" | "character" | "image" | "page" | "request";
+        };
+        Capabilities: {
+            /** @description The levels the model accepts; empty means no thinking control. */
+            thinking_levels?: components["schemas"]["ThinkingLevel"][];
+            tools?: boolean;
+            json_schema?: boolean;
+            streaming?: boolean;
+            prompt_cache?: boolean;
+            max_output_tokens?: number;
+        };
+        /** @description Caps on traffic to one route vendor. 0 or absent means no limit. */
+        Limits: {
+            concurrency?: number;
+            rpm?: number;
+            tpm?: number;
+        };
+        /**
+         * @description One vendor of a tier. `capabilities` is what this vendor's copy of the
+         *     model accepts, when it differs from the model's own: set, it replaces
+         *     the model's capabilities whole for calls to this vendor, and the
+         *     thinking level is mapped once per vendor.
+         */
+        RouteVendor: {
+            /** @description The name of a vendor object. */
+            vendor: string;
+            /** @description The vendor's own id for this model. */
+            vendor_model: string;
+            /** @description Share of traffic within the tier. 0 means 1. */
+            weight?: number;
+            limits?: components["schemas"]["Limits"];
+            /** @description Overrides the default action per ErrorKind; keys are ErrorKind values. */
+            on?: {
+                [key: string]: components["schemas"]["Action"];
+            };
+            service_tier?: string;
+            batch?: boolean;
+            price?: components["schemas"]["Price"];
+            capabilities?: components["schemas"]["Capabilities"];
+            /**
+             * @description The most one attempt at this vendor may take, up to the first chunk
+             *     of a stream. 0 or absent means only the call's own deadline.
+             */
+            timeout_ms?: number;
+        };
+        Tier: {
+            vendors: components["schemas"]["RouteVendor"][];
+        };
+        /** @description One model identity across vendors, with its route. */
+        ModelSpec: {
+            family?: string;
+            /** @enum {string} */
+            follow?: "" | "latest";
+            types: components["schemas"]["OperationType"][];
+            capabilities?: components["schemas"]["Capabilities"];
+            price?: components["schemas"]["Price"];
+            /** @description Tiers in the order the route engine tries them. */
+            route: components["schemas"]["Tier"][];
+        };
+        CachePolicy: {
+            /** @description Use bobr's own response cache. */
+            response?: boolean;
+            ttl_seconds?: number;
+        };
+        PromptRef: {
+            name: string;
+            label?: string;
+        };
+        /** @description What every level of the registry can set. An absent field means "not set here". */
+        Settings: {
+            model?: string;
+            /**
+             * @description A vendor order for the call. Set, the route is these vendors in
+             *     this order, one per tier, each with its entry in the model's route
+             *     (its vendor model, limits, price, `on` rules, capabilities). Every
+             *     name must be in the route of the model the settings resolve to,
+             *     checked when the object is written (400 `invalid`) and again when
+             *     the call resolves. A level that sets it replaces the level
+             *     above; a level that sets another `model` and no `vendors` drops
+             *     the order of the level above.
+             */
+            vendors?: string[];
+            thinking?: components["schemas"]["ThinkingLevel"];
+            max_tokens?: number;
+            temperature?: number;
+            prompt?: components["schemas"]["PromptRef"];
+            cache?: components["schemas"]["CachePolicy"];
+            capture?: boolean;
+        };
+        GroupSpec: {
+            settings?: components["schemas"]["Settings"];
+            owners?: string[];
+        };
+        Variant: {
+            name: string;
+            weight: number;
+            settings?: components["schemas"]["Settings"];
+        };
+        OperationSpec: {
+            group: string;
+            type: components["schemas"]["OperationType"];
+            /** @description Never store the call's text, whatever else is configured. */
+            sensitive?: boolean;
+            settings?: components["schemas"]["Settings"];
+            /** @description Names are unique and weights add up to more than 0. Empty means one variant named "default" at 100. */
+            variants?: components["schemas"]["Variant"][];
+        };
+        /** @description Settings for one tenant or entity. Set exactly one of operation and group, and at least one of tenant and entity. */
+        OverrideSpec: {
+            tenant?: string;
+            entity?: string;
+            operation?: string;
+            group?: string;
+            settings?: components["schemas"]["Settings"];
+        };
+        /** @description The project's settings object, named "project". */
+        SettingsSpec: {
+            defaults?: components["schemas"]["Settings"];
+            /**
+             * Format: uri
+             * @description Where bobr POSTs each change, as the `change` webhook describes. An
+             *     http or https URL with no user info or fragment; it may carry a
+             *     query. A token in the query is readable by every `read` key, in
+             *     exports and in change events: `webhook_secret_ref` is the place for
+             *     a secret. A literal link-local, unspecified or cloud metadata
+             *     address is refused.
+             */
+            change_webhook_url?: string;
+            /**
+             * @description The name of the secret that signs change webhooks. When set, each
+             *     webhook request carries `X-Bobr-Signature: sha256=<hex>`, the
+             *     HMAC-SHA256 of the raw body keyed with that secret.
+             */
+            webhook_secret_ref?: string;
+            /** @description How long captures are kept. 0 means 30. */
+            capture_days?: number;
+            /**
+             * @description The role each person who signs in to the web app has in this
+             *     project. A key is a lowercase email or "@" and a domain; an email's
+             *     own entry wins over its domain's entry. Someone no entry matches
+             *     cannot sign in to this project. The part before "@" is printable
+             *     ASCII with no uppercase letter and no "@". The domain has at least
+             *     two labels of a-z, 0-9 and "-", each 1 to 63 characters that do not
+             *     start or end with "-", and is at most 253 characters long.
+             */
+            members?: {
+                [key: string]: "read" | "change" | "admin";
+            };
+        };
+        CacheHint: {
+            /** @description 0 means the vendor's default. */
+            ttl_seconds?: number;
+        };
+        ContentPart: {
+            type: components["schemas"]["PartType"];
+            text?: string;
+            /** @description A URL or a data URI. */
+            image_url?: string;
+            tool_call_id?: string;
+            /** @description The vendor's thinking signature, passed back unchanged. */
+            signature?: string;
+            cache?: components["schemas"]["CacheHint"];
+            /** @description A part type bobr does not model; passed through to a vendor of the same format only. */
+            raw?: unknown;
+        };
+        ToolCall: {
+            id: string;
+            name: string;
+            /** @description The arguments as JSON. */
+            arguments: unknown;
+        };
+        /**
+         * @description One fragment of a streamed tool call. `index` says which call of the
+         *     response it belongs to; `id` and `name` come on the first fragment of a
+         *     call only. The `arguments` fragments of one index, joined in order, are
+         *     the call's arguments as JSON.
+         */
+        ToolCallDelta: {
+            index: number;
+            id?: string;
+            name?: string;
+            /** @description A fragment of the arguments' JSON text; not valid JSON on its own. */
+            arguments?: string;
+        };
+        Message: {
+            role: components["schemas"]["Role"];
+            content?: components["schemas"]["ContentPart"][];
+            tool_calls?: components["schemas"]["ToolCall"][];
+            tool_call_id?: string;
+        };
+        Tool: {
+            name: string;
+            description?: string;
+            /** @description JSON Schema of the arguments. */
+            schema?: Record<string, never>;
+            cache?: components["schemas"]["CacheHint"];
+        };
+        ToolChoice: {
+            /** @enum {string} */
+            mode: "auto" | "none" | "required" | "tool";
+            /** @description The tool, when mode is "tool". */
+            name?: string;
+        };
+        ResponseFormat: {
+            /** @enum {string} */
+            type: "text" | "json_object" | "json_schema";
+            name?: string;
+            schema?: Record<string, never>;
+            strict?: boolean;
+        };
+        /** @description The canonical chat request every inbound format is decoded into. */
+        Request: {
+            system?: components["schemas"]["ContentPart"][];
+            messages: components["schemas"]["Message"][];
+            tools?: components["schemas"]["Tool"][];
+            tool_choice?: components["schemas"]["ToolChoice"];
+            response_format?: components["schemas"]["ResponseFormat"];
+            max_tokens?: number;
+            temperature?: number;
+            top_p?: number;
+            stop?: string[];
+            thinking?: components["schemas"]["ThinkingLevel"];
+            stream?: boolean;
+            prompt_cache_key?: string;
+            session_id?: string;
+            /**
+             * @description The inbound format.
+             * @enum {string}
+             */
+            format?: "openai" | "anthropic" | "native";
+            /** @description Inbound fields bobr does not model; an adapter of the same format passes them through. */
+            extra?: {
+                [key: string]: unknown;
+            };
+        };
+        Usage: {
+            /**
+             * Format: int64
+             * @description Not counting cache reads and writes.
+             */
+            input_tokens?: number;
+            /** Format: int64 */
+            cache_read_tokens?: number;
+            /**
+             * Format: int64
+             * @description Cache writes with the short or default lifetime.
+             */
+            cache_write_tokens?: number;
+            /**
+             * Format: int64
+             * @description Cache writes with the long lifetime; not counted in cache_write_tokens.
+             */
+            cache_write_long_tokens?: number;
+            /**
+             * Format: int64
+             * @description Not counted again in output_tokens.
+             */
+            reasoning_tokens?: number;
+            /** Format: int64 */
+            output_tokens?: number;
+            /** @description Units of work not billed by token, in the price's unit_kind. */
+            units?: number;
+            /** @description The cost the vendor reported, when it does. */
+            vendor_cost_usd?: number;
+            /**
+             * @description The vendor's own usage object, as it sent it, kept so a class
+             *     bobr does not count yet can be read later. Left out when it is
+             *     larger than 4 KiB.
+             */
+            raw?: {
+                [key: string]: unknown;
+            };
+        };
+        /** @description The canonical chat response. */
+        Response: {
+            id: string;
+            vendor_model: string;
+            content?: components["schemas"]["ContentPart"][];
+            tool_calls?: components["schemas"]["ToolCall"][];
+            /** @enum {string} */
+            finish_reason: "stop" | "length" | "tool_calls" | "content_filter";
+            usage: components["schemas"]["Usage"];
+            /**
+             * @description The vendor format the answer came in, set by the adapter that read it.
+             * @enum {string}
+             */
+            format?: "openai" | "anthropic";
+            /**
+             * @description Answer fields bobr does not model, as the vendor sent them (from an
+             *     OpenAI-format vendor: `refusal`, `system_fingerprint`,
+             *     `service_tier`). Only a route of the format `format` names writes
+             *     them back to the caller.
+             */
+            extra?: {
+                [key: string]: unknown;
+            };
+        };
+        /** @description One piece of a streamed response. Tool call arguments arrive as fragments. */
+        Chunk: {
+            /** @description The response id; set on the first chunk at least. */
+            id?: string;
+            /** @description Set on the first chunk at least. */
+            vendor_model?: string;
+            content?: components["schemas"]["ContentPart"][];
+            tool_calls?: components["schemas"]["ToolCallDelta"][];
+            finish_reason?: string;
+            usage?: components["schemas"]["Usage"];
+        };
+        EmbedRequest: {
+            input: string[];
+            dimensions?: number;
+        };
+        EmbedResponse: {
+            vectors: number[][];
+            usage: components["schemas"]["Usage"];
+        };
+        RerankRequest: {
+            query: string;
+            documents: string[];
+            top_n?: number;
+        };
+        RerankResult: {
+            /** @description The position of the document in the request. */
+            index: number;
+            score: number;
+        };
+        RerankResponse: {
+            results: components["schemas"]["RerankResult"][];
+            usage: components["schemas"]["Usage"];
+        };
+        /**
+         * @description One ledger row - one vendor attempt, or one refused call with no attempt.
+         *     Rows the server writes always carry the fields without a default. The
+         *     first attempt's row `id` equals its `call_id`. A failed attempt the
+         *     vendor billed (an empty or refused answer) carries its usage and its
+         *     cost: `cost_source` is `none` when the attempt has no usage or no price.
+         */
+        CallRow: {
+            /**
+             * Format: uuid
+             * @description UUIDv7, one per attempt.
+             */
+            id?: string;
+            /**
+             * Format: uuid
+             * @description UUIDv7, shared by the attempts of one call.
+             */
+            call_id?: string;
+            attempt?: number;
+            project?: string;
+            /** Format: date-time */
+            started_at?: string;
+            operation?: string;
+            group?: string;
+            variant?: string;
+            type?: components["schemas"]["OperationType"];
+            /** @description bobr's model name. */
+            model?: string;
+            /**
+             * Format: int64
+             * @description The version of the model object, which is the price-table version.
+             */
+            model_version?: number;
+            vendor?: string;
+            vendor_model?: string;
+            /** @enum {string} */
+            status?: "ok" | "error" | "refused";
+            error_kind?: components["schemas"]["ErrorKind"];
+            /**
+             * @description The vendor's error message, cut to 500 characters (Unicode code
+             *     points, not bytes). Never the request text, and empty when
+             *     `sensitive` is true.
+             */
+            error_message?: string;
+            http_status?: number;
+            /** @description Why the answer ended (stop, length, tool_calls, content_filter); set on a successful chat attempt. */
+            finish_reason?: string;
+            /** @description The tier of the route this attempt ran at; 0 is the first. */
+            tier?: number;
+            /** @description True on an attempt that was not the first. */
+            fell_back?: boolean;
+            stream?: boolean;
+            usage?: components["schemas"]["Usage"];
+            cost_usd?: number;
+            cost_source?: components["schemas"]["CostSource"];
+            /** Format: int64 */
+            latency_ms?: number;
+            /**
+             * Format: int64
+             * @description Time to first chunk, streams only.
+             */
+            ttft_ms?: number;
+            /** @enum {string} */
+            cache_status?: "off" | "hit" | "miss";
+            thinking_asked?: components["schemas"]["ThinkingLevel"];
+            thinking_sent?: components["schemas"]["ThinkingLevel"];
+            prompt_name?: string;
+            /** Format: int64 */
+            prompt_version?: number;
+            tenant?: string;
+            entity?: string;
+            unit_key?: string;
+            config_hash?: string;
+            /** @description False for rows other apps post. */
+            trusted?: boolean;
+            /** @enum {string} */
+            source?: "gateway" | "ingest" | "import";
+            /** @description Unique per project when set. */
+            external_id?: string;
+            sensitive?: boolean;
+            has_capture?: boolean;
+        };
+        /** @description The stored texts of one call, as the server holds them. The API returns them as CaptureText. */
+        Capture: {
+            /** Format: uuid */
+            call_id: string;
+            project: string;
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            expires_at: string;
+            request: string;
+            response: string;
+        };
+        /** @description An API key as listed. The key itself is shown once, at creation. */
+        APIKey: {
+            id: string;
+            project: string;
+            name: string;
+            role: components["schemas"]["Role4Key"];
+            /** @description The first 12 characters of the key. */
+            prefix: string;
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            revoked_at?: string;
+        };
+        /** @description The one config a call runs with. */
+        Resolved: {
+            operation: string;
+            group: string;
+            variant: string;
+            type: components["schemas"]["OperationType"];
+            sensitive: boolean;
+            settings: components["schemas"]["Settings"];
+            model_name: string;
+            /** Format: int64 */
+            model_version: number;
+            model: components["schemas"]["ModelSpec"];
+            config_hash: string;
+            /** @description Every vendor the model's route names, by vendor name. */
+            vendors?: {
+                [key: string]: components["schemas"]["VendorEndpoint"];
+            };
+        };
+        /** @description Where a vendor's API is and how to call it. Never the key reference or the headers. */
+        VendorEndpoint: {
+            /** @enum {string} */
+            adapter: "openai" | "anthropic";
+            /** Format: uri */
+            base_url: string;
+            /**
+             * @description The header that carries the vendor key. Absent means the adapter's
+             *     default: `Authorization: Bearer <key>` for openai,
+             *     `x-api-key: <key>` for anthropic. Set sends `<key_header>: <key>`.
+             */
+            key_header?: string;
+            /**
+             * @description The request field for the output token limit. Absent means
+             *     `max_tokens`; the only other value is `max_completion_tokens`, for
+             *     the openai adapter only.
+             * @enum {string}
+             */
+            max_tokens_field?: "max_completion_tokens";
+        };
+        /** @description Who is making the request. */
+        Principal: {
+            project: string;
+            /** @description Key name or user email. */
+            name: string;
+            /** @enum {string} */
+            kind: "key" | "user";
+            role: components["schemas"]["Role4Key"];
+        };
+        Error: {
+            error: {
+                /**
+                 * @description unauthorized (401), forbidden (403), not_found (404), invalid (400, 413),
+                 *     conflict (409), no_change (200, with "changed": false), internal (500),
+                 *     unavailable (503 with Retry-After 1: bobr cannot check keys right now).
+                 *     Call routes only: vendor_error (with `kind`; its status follows the
+                 *     kind, as `VendorFailed` lists), limited (503: bobr holds too many
+                 *     request bodies), canceled (499), loop (508: the call passed through
+                 *     more than 2 bobr gateways).
+                 * @enum {string}
+                 */
+                code: "unauthorized" | "forbidden" | "not_found" | "invalid" | "conflict" | "no_change" | "internal" | "unavailable" | "vendor_error" | "limited" | "canceled" | "loop";
+                message: string;
+                kind?: components["schemas"]["ErrorKind"];
+            };
+        };
+        Health: {
+            ok: boolean;
+            /**
+             * @description How the web app signs in: `oidc` (OpenID Connect, `/auth/*`) when
+             *     the server has `BOBR_OIDC_ISSUER`, else `key` (an API key sent as
+             *     `Authorization: Bearer <key>`).
+             * @enum {string}
+             */
+            sign_in: "oidc" | "key";
+        };
+        Status: {
+            ready: boolean;
+            version: string;
+            project: string;
+            /** Format: int64 */
+            last_change_id: number;
+        };
+        CreateProjectRequest: {
+            name: string;
+        };
+        CreateProjectResponse: {
+            project: string;
+            /** @description The first admin key, shown once. */
+            key: string;
+        };
+        PutObjectRequest: {
+            /** @description The spec for the kind in the path. */
+            spec: Record<string, never>;
+            /**
+             * Format: int64
+             * @description Write only if the stored version is this; 0 means the object must not exist.
+             */
+            expected_version?: number;
+        };
+        PatchObjectRequest: {
+            /** @description A JSON merge patch (RFC 7396) of the spec for the kind in the path. */
+            patch: Record<string, never>;
+            /**
+             * Format: int64
+             * @description Write only if the stored version is this.
+             */
+            expected_version?: number;
+        };
+        WriteResult: {
+            object: components["schemas"]["Object"];
+            change: components["schemas"]["Change"];
+        };
+        /**
+         * @description The answer to a dry run of a key or secret write: the change the write
+         *     would make, with `id` 0. Nothing was written.
+         */
+        DryRunResult: {
+            change: components["schemas"]["Change"];
+        };
+        /** @description The new spec equals the stored one; nothing was written. `object` is the stored object. */
+        NoChange: {
+            /** @constant */
+            changed: false;
+            object?: components["schemas"]["Object"];
+            error: {
+                /** @constant */
+                code: "no_change";
+                message: string;
+            };
+        };
+        /** @description One document of the YAML stream that export writes and apply reads. */
+        ExportDocument: {
+            kind: components["schemas"]["ObjectKind"];
+            name: string;
+            spec: Record<string, never>;
+        };
+        CreateKeyRequest: {
+            name: string;
+            role: components["schemas"]["Role4Key"];
+        };
+        CreateKeyResponse: {
+            /** @description The key, shown this one time. */
+            key: string;
+            api_key: components["schemas"]["APIKey"];
+        };
+        PutSecretRequest: {
+            value: string;
+        };
+        CallList: {
+            calls: components["schemas"]["CallRow"][];
+            /** @description Pass as `cursor` for the next page; empty on the last page. */
+            next_cursor: string;
+        };
+        /** @description Every ledger row of one call. */
+        CallDetail: {
+            /** Format: uuid */
+            call_id: string;
+            /** @description The rows that share `call_id`, in attempt order. */
+            attempts: components["schemas"]["CallRow"][];
+        };
+        ChangeList: {
+            changes: components["schemas"]["Change"][];
+            /** @description Pass as `cursor` for the next page; empty on the last page. */
+            next_cursor: string;
+        };
+        CaptureText: {
+            request: string;
+            response: string;
+        };
+        SpendReport: {
+            rows: components["schemas"]["SpendRow"][];
+        };
+        SpendRow: {
+            /** @description The value of the `by` dimension. */
+            key: string;
+            /**
+             * Format: date
+             * @description The UTC date as YYYY-MM-DD, with `interval=day` only.
+             */
+            day?: string;
+            /** @description True on the row that sums every key past `limit`; its `key` is empty. */
+            others?: boolean;
+            /**
+             * Format: int64
+             * @description Distinct calls (call ids).
+             */
+            calls: number;
+            cost_usd: number;
+            /** @description The cost of the attempts whose status is not ok, billed failures and fallbacks included. */
+            wasted_cost_usd: number;
+            /**
+             * Format: int64
+             * @description Calls with an attempt that used tokens but had no price (cost source `none`), so it counts as 0 USD.
+             */
+            unpriced_calls: number;
+            /** Format: int64 */
+            input_tokens: number;
+            /** Format: int64 */
+            cache_read_tokens: number;
+            /** Format: int64 */
+            cache_write_tokens: number;
+            /** Format: int64 */
+            cache_write_long_tokens: number;
+            /** Format: int64 */
+            reasoning_tokens: number;
+            /** Format: int64 */
+            output_tokens: number;
+            /**
+             * Format: int64
+             * @description Rows whose status is not ok: failed attempts, not failed calls, so
+             *     `errors` over `calls` is not an error rate.
+             */
+            errors: number;
+        };
+        NativeCallRequest: {
+            operation: string;
+            /** @description The model to run when the registry does not know `operation`. */
+            model?: string;
+            request: components["schemas"]["Request"];
+            tenant?: string;
+            entity?: string;
+            unit?: string;
+            /**
+             * Format: int64
+             * @description At most 10 minutes. 0 or absent means 10 minutes.
+             */
+            deadline_ms?: number;
+        };
+        NativeCallResponse: {
+            /** Format: uuid */
+            call_id: string;
+            response: components["schemas"]["Response"];
+            vendor: string;
+            model: string;
+            variant: string;
+            cost_usd: number;
+        };
+        RerankCallRequest: {
+            model?: string;
+            query: string;
+            documents: string[];
+            top_n?: number;
+        };
+        LedgerCallsRequest: {
+            calls: components["schemas"]["CallRow"][];
+        };
+        LedgerWriteResult: {
+            inserted: number;
+            /** @description Rows whose external_id already existed. */
+            skipped: number;
+        };
+        /** @description A JSON-RPC 2.0 request, notification or response. */
+        JSONRPCMessage: {
+            /** @constant */
+            jsonrpc: "2.0";
+            id?: string | number;
+            method?: string;
+            params?: Record<string, never>;
+            result?: unknown;
+            error?: Record<string, never>;
+        } & {
+            [key: string]: unknown;
+        };
+        OpenAIChatRequest: {
+            model?: string;
+            messages: ({
+                /** @enum {string} */
+                role: "system" | "developer" | "user" | "assistant" | "tool";
+                /** @description A string or an array of content parts. */
+                content?: unknown;
+                name?: string;
+                tool_calls?: Record<string, never>[];
+                tool_call_id?: string;
+            } & {
+                [key: string]: unknown;
+            })[];
+            stream?: boolean;
+            stream_options?: Record<string, never>;
+            max_tokens?: number;
+            max_completion_tokens?: number;
+            temperature?: number;
+            top_p?: number;
+            /** @description A string or an array of strings. */
+            stop?: unknown;
+            tools?: Record<string, never>[];
+            /** @description "auto", "none", "required" or a named tool. */
+            tool_choice?: unknown;
+            response_format?: Record<string, never>;
+            reasoning_effort?: string;
+            prompt_cache_key?: string;
+            user?: string;
+        } & {
+            [key: string]: unknown;
+        };
+        OpenAIChatCompletion: {
+            id: string;
+            /** @constant */
+            object: "chat.completion";
+            /** Format: int64 */
+            created: number;
+            model: string;
+            choices: {
+                index: number;
+                message: {
+                    role: string;
+                    content?: string | null;
+                    tool_calls?: Record<string, never>[];
+                } & {
+                    [key: string]: unknown;
+                };
+                finish_reason: string;
+            }[];
+            usage?: {
+                prompt_tokens?: number;
+                completion_tokens?: number;
+                total_tokens?: number;
+                prompt_tokens_details?: {
+                    cached_tokens?: number;
+                };
+                completion_tokens_details?: {
+                    reasoning_tokens?: number;
+                };
+            } & {
+                [key: string]: unknown;
+            };
+        } & {
+            [key: string]: unknown;
+        };
+        OpenAIEmbeddingRequest: {
+            model?: string;
+            /** @description A string or an array of strings. */
+            input: unknown;
+            dimensions?: number;
+            /** @enum {string} */
+            encoding_format?: "float" | "base64";
+            user?: string;
+        } & {
+            [key: string]: unknown;
+        };
+        OpenAIEmbeddingResponse: {
+            /** @constant */
+            object: "list";
+            data: {
+                /** @constant */
+                object: "embedding";
+                index: number;
+                /** @description An array of numbers, or a base64 string when encoding_format is base64. */
+                embedding: unknown;
+            }[];
+            model: string;
+            usage: {
+                prompt_tokens?: number;
+                total_tokens?: number;
+            };
+        };
+        OpenAIModelList: {
+            /** @constant */
+            object: "list";
+            data: {
+                /** @description bobr's model name. */
+                id: string;
+                /** @constant */
+                object: "model";
+                /** Format: int64 */
+                created: number;
+                owned_by: string;
+            }[];
+        };
+        OpenAIError: {
+            error: {
+                message: string;
+                type: string;
+                param?: string | null;
+                code?: string | null;
+            };
+        };
+        AnthropicMessagesRequest: {
+            model: string;
+            max_tokens: number;
+            messages: {
+                /** @enum {string} */
+                role: "user" | "assistant";
+                /** @description A string or an array of content blocks. */
+                content: unknown;
+            }[];
+            /** @description A string or an array of text blocks. */
+            system?: unknown;
+            stream?: boolean;
+            temperature?: number;
+            top_p?: number;
+            top_k?: number;
+            stop_sequences?: string[];
+            tools?: Record<string, never>[];
+            tool_choice?: Record<string, never>;
+            thinking?: Record<string, never>;
+            metadata?: Record<string, never>;
+        } & {
+            [key: string]: unknown;
+        };
+        AnthropicMessage: {
+            id: string;
+            /** @constant */
+            type: "message";
+            /** @constant */
+            role: "assistant";
+            model: string;
+            content: Record<string, never>[];
+            stop_reason: string | null;
+            stop_sequence?: string | null;
+            usage: {
+                input_tokens?: number;
+                output_tokens?: number;
+                cache_creation_input_tokens?: number;
+                cache_read_input_tokens?: number;
+            } & {
+                [key: string]: unknown;
+            };
+        } & {
+            [key: string]: unknown;
+        };
+        AnthropicError: {
+            /** @constant */
+            type: "error";
+            error: {
+                type: string;
+                message: string;
+            };
+        };
+    };
+    responses: {
+        /** @description No valid credentials. Code `unauthorized`. */
+        Unauthorized: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": components["schemas"]["Error"];
+            };
+        };
+        /** @description The caller's role is too low. Code `forbidden`. */
+        Forbidden: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": components["schemas"]["Error"];
+            };
+        };
+        /** @description No such resource. Code `not_found`. */
+        NotFound: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": components["schemas"]["Error"];
+            };
+        };
+        /** @description The request is malformed or fails validation. Code `invalid`. */
+        Invalid: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": components["schemas"]["Error"];
+            };
+        };
+        /** @description The write conflicts with the stored state. Code `conflict`. */
+        Conflict: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": components["schemas"]["Error"];
+            };
+        };
+        /**
+         * @description Every attempt failed or was refused. Code `vendor_error`, with `kind`
+         *     set to the kind of the last error from a vendor the call was actually
+         *     sent to, or of the last refusal when no vendor was sent to. The status
+         *     follows `kind`, as on the OpenAI-compatible route: 400 for
+         *     `bad_request`, `refused` and `context_length`, 429 for `rate_limit`,
+         *     499 for `canceled`, 503 for `limited` and `circuit_open`, 504 for
+         *     `timeout`, and 502 for `server_error`, `auth`, `billing`,
+         *     `empty_output`, `bad_output` and `unavailable`. `Retry-After` is set
+         *     when `kind` is rate_limit, limited or circuit_open. The message never
+         *     holds an address or a key; for `auth` and `billing` it is fixed text,
+         *     and the vendor's own words stay on the ledger row.
+         */
+        VendorFailed: {
+            headers: {
+                "X-Bobr-Call-Id": components["headers"]["CallId"];
+                "Retry-After": components["headers"]["RetryAfter"];
+                "x-should-retry": components["headers"]["ShouldRetry"];
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": components["schemas"]["Error"];
+            };
+        };
+        /**
+         * @description An error of a native-format call route. It carries `X-Bobr-Call-Id`
+         *     and `x-should-retry` and leaves a ledger row, except the key check's
+         *     503 `unavailable`. The code is `invalid` (400; 413 for a body over 32
+         *     MiB), `not_found` (404: an unknown operation with no `model`, or an
+         *     unknown model), `canceled` (499: the caller went away), `limited`
+         *     (503: bobr holds too many request bodies, with `Retry-After: 1`),
+         *     `unavailable` (503: bobr cannot check keys right now, with
+         *     `Retry-After: 1`), `loop` (508: the call passed through more than 2
+         *     bobr gateways), `internal` (500), or `vendor_error`, whose status
+         *     follows its `kind` as `VendorFailed` lists.
+         */
+        CallError: {
+            headers: {
+                "X-Bobr-Call-Id": components["headers"]["CallId"];
+                "Retry-After": components["headers"]["RetryAfter"];
+                "x-should-retry": components["headers"]["ShouldRetry"];
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": components["schemas"]["Error"];
+            };
+        };
+        /**
+         * @description An error in the OpenAI format. `error.code` is `unauthorized` (401)
+         *     or `unavailable` (503: bobr cannot check keys right now), the key
+         *     check's two answers, which carry no `X-Bobr-Call-Id`; `invalid` (400;
+         *     413 for a body over 32 MiB), `not_found` (404), `limited` (503: bobr
+         *     holds too many request bodies), `canceled` (499), `loop` (508: the call
+         *     passed through more than 2 bobr gateways), `internal` (500); or the
+         *     error kind of the last error from a vendor the call was actually sent
+         *     to (of the last refusal when none was): `bad_request`, `refused` and
+         *     `context_length` (400), `rate_limit` (429), `canceled` (499),
+         *     `limited` and `circuit_open` (503), `timeout` (504), `server_error`, `auth`,
+         *     `billing`, `empty_output`, `bad_output` and `unavailable` (502).
+         */
+        OpenAIError: {
+            headers: {
+                "X-Bobr-Call-Id": components["headers"]["CallId"];
+                "Retry-After": components["headers"]["RetryAfter"];
+                "x-should-retry": components["headers"]["ShouldRetry"];
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": components["schemas"]["OpenAIError"];
+            };
+        };
+        /**
+         * @description An error in the Anthropic format, with the statuses of the OpenAI
+         *     format's errors, except that a vendor error of kind `unavailable`
+         *     answers 404, which Anthropic's SDK never retries.
+         */
+        AnthropicError: {
+            headers: {
+                "X-Bobr-Call-Id": components["headers"]["CallId"];
+                "Retry-After": components["headers"]["RetryAfter"];
+                "x-should-retry": components["headers"]["ShouldRetry"];
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": components["schemas"]["AnthropicError"];
+            };
+        };
+    };
+    parameters: {
+        Kind: components["schemas"]["ObjectKind"];
+        /** @description 1-128 characters of a-z, 0-9, ".", "_" and "-", starting with a letter or digit. The settings object is named "project". */
+        ObjectName: string;
+        /**
+         * @description A call's `call_id`: the value of `X-Bobr-Call-Id` and of `call_id` in a
+         *     native response. It is also the `id` of the call's first attempt row.
+         */
+        CallID: string;
+        /** @description Validate and answer what would happen, without writing. */
+        DryRun: boolean;
+        /** @description Page size. Default 50, max 500. */
+        Limit: number;
+        /** @description Only rows that started at or after this time. */
+        Since: string;
+        /** @description Only rows that started before this time. */
+        Until: string;
+        /** @description Why this write is made. Stored on the change. At most 1,000 bytes of valid UTF-8, with no control characters. */
+        Reason: string;
+        /** @description The issue or person an agent acts for. Stored on the change. At most 1,000 bytes of valid UTF-8, with no control characters. */
+        OnBehalfOf: string;
+        /** @description The registry operation this call is. At most 256 bytes of valid UTF-8, with no control characters. */
+        OperationHeader: string;
+        /** @description The caller's tenant, for overrides and the ledger. At most 256 bytes of valid UTF-8, with no control characters. */
+        TenantHeader: string;
+        /** @description The entity the call is about, for overrides and the ledger. At most 256 bytes of valid UTF-8, with no control characters. */
+        EntityHeader: string;
+        /** @description A stable key for variant assignment, so one unit always gets the same variant. At most 256 bytes of valid UTF-8, with no control characters. */
+        UnitHeader: string;
+        /**
+         * @description A conversation or agent session. The route engine sends the calls of
+         *     one session to the same vendor while it stays healthy, so the vendor's
+         *     prompt cache stays warm. At most 256 bytes of valid UTF-8, with no
+         *     control characters.
+         */
+        SessionHeader: string;
+    };
+    requestBodies: never;
+    headers: {
+        /** @description The call's `call_id` in the ledger. */
+        CallId: string;
+        /** @description The vendor that answered. */
+        Vendor: string;
+        /** @description bobr's model name. */
+        Model: string;
+        /** @description The operation variant the call ran. */
+        Variant: string;
+        /** @description The response cache result. */
+        Cache: "off" | "hit" | "miss";
+        /**
+         * @description The call's cost in USD, as a decimal. Absent on streamed answers,
+         *     whose headers go out before the cost is known.
+         */
+        Cost: string;
+        /** @description "true" when an earlier attempt failed. */
+        FellBack: "true" | "false";
+        /**
+         * @description Seconds to wait before trying again. Set when `kind` is rate_limit,
+         *     limited or circuit_open: for rate_limit the vendor's wait, for limited
+         *     and circuit_open the time until the gate lets the target be tried
+         *     again. Also 1 on a 503 `limited` (bobr holds too many request bodies)
+         *     and a 503 `unavailable` (bobr cannot check keys right now).
+         */
+        RetryAfter: number;
+        /**
+         * @description Whether sending the same call again can help. `true` only when bobr
+         *     itself held the call back (`limited`, `circuit_open`): it waits out
+         *     `Retry-After` and no vendor was billed. `false` on every other error
+         *     of a call: bobr has already tried what its route allows. OpenAI's and
+         *     Anthropic's own SDKs obey this header before their status rules.
+         */
+        ShouldRetry: "true" | "false";
+    };
+    pathItems: never;
+}
+export type $defs = Record<string, never>;
+export interface operations {
+    getHealth: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The server is up. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Health"];
+                };
+            };
+        };
+    };
+    getStatus: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Status of the server for the caller's project. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Status"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    createProject: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateProjectRequest"];
+            };
+        };
+        responses: {
+            /** @description The project and its first admin key. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CreateProjectResponse"];
+                };
+            };
+            400: components["responses"]["Invalid"];
+            401: components["responses"]["Unauthorized"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    listObjects: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                kind: components["parameters"]["Kind"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The live objects of the kind. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Object"][];
+                };
+            };
+            400: components["responses"]["Invalid"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    getObject: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                kind: components["parameters"]["Kind"];
+                /** @description 1-128 characters of a-z, 0-9, ".", "_" and "-", starting with a letter or digit. The settings object is named "project". */
+                name: components["parameters"]["ObjectName"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The object. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Object"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    putObject: {
+        parameters: {
+            query?: {
+                /** @description Validate and answer what would happen, without writing. */
+                dry_run?: components["parameters"]["DryRun"];
+            };
+            header: {
+                /** @description Why this write is made. Stored on the change. At most 1,000 bytes of valid UTF-8, with no control characters. */
+                "X-Bobr-Reason": components["parameters"]["Reason"];
+                /** @description The issue or person an agent acts for. Stored on the change. At most 1,000 bytes of valid UTF-8, with no control characters. */
+                "X-Bobr-On-Behalf-Of"?: components["parameters"]["OnBehalfOf"];
+            };
+            path: {
+                kind: components["parameters"]["Kind"];
+                /** @description 1-128 characters of a-z, 0-9, ".", "_" and "-", starting with a letter or digit. The settings object is named "project". */
+                name: components["parameters"]["ObjectName"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PutObjectRequest"];
+            };
+        };
+        responses: {
+            /** @description The written object and its change, or `no_change`. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WriteResult"] | components["schemas"]["NoChange"];
+                };
+            };
+            400: components["responses"]["Invalid"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    deleteObject: {
+        parameters: {
+            query?: {
+                /** @description Validate and answer what would happen, without writing. */
+                dry_run?: components["parameters"]["DryRun"];
+            };
+            header: {
+                /** @description Why this write is made. Stored on the change. At most 1,000 bytes of valid UTF-8, with no control characters. */
+                "X-Bobr-Reason": components["parameters"]["Reason"];
+                /** @description The issue or person an agent acts for. Stored on the change. At most 1,000 bytes of valid UTF-8, with no control characters. */
+                "X-Bobr-On-Behalf-Of"?: components["parameters"]["OnBehalfOf"];
+            };
+            path: {
+                kind: components["parameters"]["Kind"];
+                /** @description 1-128 characters of a-z, 0-9, ".", "_" and "-", starting with a letter or digit. The settings object is named "project". */
+                name: components["parameters"]["ObjectName"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The deleted object and its change. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WriteResult"];
+                };
+            };
+            400: components["responses"]["Invalid"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    patchObject: {
+        parameters: {
+            query?: {
+                /** @description Validate and answer what would happen, without writing. */
+                dry_run?: components["parameters"]["DryRun"];
+            };
+            header: {
+                /** @description Why this write is made. Stored on the change. At most 1,000 bytes of valid UTF-8, with no control characters. */
+                "X-Bobr-Reason": components["parameters"]["Reason"];
+                /** @description The issue or person an agent acts for. Stored on the change. At most 1,000 bytes of valid UTF-8, with no control characters. */
+                "X-Bobr-On-Behalf-Of"?: components["parameters"]["OnBehalfOf"];
+            };
+            path: {
+                kind: components["parameters"]["Kind"];
+                /** @description 1-128 characters of a-z, 0-9, ".", "_" and "-", starting with a letter or digit. The settings object is named "project". */
+                name: components["parameters"]["ObjectName"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PatchObjectRequest"];
+            };
+        };
+        responses: {
+            /** @description The written object and its change, or `no_change`. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WriteResult"] | components["schemas"]["NoChange"];
+                };
+            };
+            400: components["responses"]["Invalid"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    revertObject: {
+        parameters: {
+            query?: {
+                /** @description Validate and answer what would happen, without writing. */
+                dry_run?: components["parameters"]["DryRun"];
+            };
+            header: {
+                /** @description Why this write is made. Stored on the change. At most 1,000 bytes of valid UTF-8, with no control characters. */
+                "X-Bobr-Reason": components["parameters"]["Reason"];
+                /** @description The issue or person an agent acts for. Stored on the change. At most 1,000 bytes of valid UTF-8, with no control characters. */
+                "X-Bobr-On-Behalf-Of"?: components["parameters"]["OnBehalfOf"];
+            };
+            path: {
+                kind: components["parameters"]["Kind"];
+                /** @description 1-128 characters of a-z, 0-9, ".", "_" and "-", starting with a letter or digit. The settings object is named "project". */
+                name: components["parameters"]["ObjectName"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The written object and its change, or `no_change`. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WriteResult"] | components["schemas"]["NoChange"];
+                };
+            };
+            400: components["responses"]["Invalid"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    listChanges: {
+        parameters: {
+            query?: {
+                kind?: components["schemas"]["Kind"];
+                name?: string;
+                /** @description Page size. Default 50, max 500. */
+                limit?: components["parameters"]["Limit"];
+                /** @description Opaque, the `next_cursor` of the previous page. */
+                cursor?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description One page of changes, newest first. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeList"];
+                };
+            };
+            400: components["responses"]["Invalid"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    revertChange: {
+        parameters: {
+            query?: {
+                /** @description Validate and answer what would happen, without writing. */
+                dry_run?: components["parameters"]["DryRun"];
+            };
+            header: {
+                /** @description Why this write is made. Stored on the change. At most 1,000 bytes of valid UTF-8, with no control characters. */
+                "X-Bobr-Reason": components["parameters"]["Reason"];
+                /** @description The issue or person an agent acts for. Stored on the change. At most 1,000 bytes of valid UTF-8, with no control characters. */
+                "X-Bobr-On-Behalf-Of"?: components["parameters"]["OnBehalfOf"];
+            };
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The written object and its change, or `no_change`. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WriteResult"] | components["schemas"]["NoChange"];
+                };
+            };
+            400: components["responses"]["Invalid"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    exportRegistry: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The YAML stream. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/yaml": string;
+                    "application/json": components["schemas"]["ExportDocument"][];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    applyRegistry: {
+        parameters: {
+            query?: {
+                /** @description Validate and answer what would happen, without writing. */
+                dry_run?: components["parameters"]["DryRun"];
+                prune?: boolean;
+            };
+            header: {
+                /** @description Why this write is made. Stored on the change. At most 1,000 bytes of valid UTF-8, with no control characters. */
+                "X-Bobr-Reason": components["parameters"]["Reason"];
+                /** @description The issue or person an agent acts for. Stored on the change. At most 1,000 bytes of valid UTF-8, with no control characters. */
+                "X-Bobr-On-Behalf-Of"?: components["parameters"]["OnBehalfOf"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/yaml": string;
+                "application/json": components["schemas"]["ExportDocument"][];
+            };
+        };
+        responses: {
+            /** @description The changes made, or that would be made. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Change"][];
+                };
+            };
+            400: components["responses"]["Invalid"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    listKeys: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The keys, revoked ones included. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIKey"][];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    createKey: {
+        parameters: {
+            query?: {
+                /** @description Validate and answer what would happen, without writing. */
+                dry_run?: components["parameters"]["DryRun"];
+            };
+            header: {
+                /** @description Why this write is made. Stored on the change. At most 1,000 bytes of valid UTF-8, with no control characters. */
+                "X-Bobr-Reason": components["parameters"]["Reason"];
+                /** @description The issue or person an agent acts for. Stored on the change. At most 1,000 bytes of valid UTF-8, with no control characters. */
+                "X-Bobr-On-Behalf-Of"?: components["parameters"]["OnBehalfOf"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateKeyRequest"];
+            };
+        };
+        responses: {
+            /** @description A dry run. Nothing was stored. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DryRunResult"];
+                };
+            };
+            /** @description The new key, shown this one time. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CreateKeyResponse"];
+                };
+            };
+            400: components["responses"]["Invalid"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    revokeKey: {
+        parameters: {
+            query?: {
+                /** @description Validate and answer what would happen, without writing. */
+                dry_run?: components["parameters"]["DryRun"];
+            };
+            header: {
+                /** @description Why this write is made. Stored on the change. At most 1,000 bytes of valid UTF-8, with no control characters. */
+                "X-Bobr-Reason": components["parameters"]["Reason"];
+                /** @description The issue or person an agent acts for. Stored on the change. At most 1,000 bytes of valid UTF-8, with no control characters. */
+                "X-Bobr-On-Behalf-Of"?: components["parameters"]["OnBehalfOf"];
+            };
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The revoked key, with `revoked_at` set; or, on a dry run, the change it would make. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIKey"] | components["schemas"]["DryRunResult"];
+                };
+            };
+            400: components["responses"]["Invalid"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            /**
+             * @description The key is the project's last admin key, which cannot be revoked.
+             *     Code `conflict`.
+             */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    putSecret: {
+        parameters: {
+            query?: {
+                /** @description Validate and answer what would happen, without writing. */
+                dry_run?: components["parameters"]["DryRun"];
+            };
+            header: {
+                /** @description Why this write is made. Stored on the change. At most 1,000 bytes of valid UTF-8, with no control characters. */
+                "X-Bobr-Reason": components["parameters"]["Reason"];
+                /** @description The issue or person an agent acts for. Stored on the change. At most 1,000 bytes of valid UTF-8, with no control characters. */
+                "X-Bobr-On-Behalf-Of"?: components["parameters"]["OnBehalfOf"];
+            };
+            path: {
+                /** @description 1-128 characters of a-z, 0-9, ".", "_" and "-", starting with a letter or digit. The settings object is named "project". */
+                name: components["parameters"]["ObjectName"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PutSecretRequest"];
+            };
+        };
+        responses: {
+            /** @description A dry run. Nothing was stored. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DryRunResult"];
+                };
+            };
+            /** @description Stored. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["Invalid"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    listCalls: {
+        parameters: {
+            query?: {
+                operation?: string;
+                group?: string;
+                model?: string;
+                vendor?: string;
+                status?: "ok" | "error" | "refused";
+                tenant?: string;
+                /** @description Only attempts at this tier of the route; 0 is the first. */
+                tier?: number;
+                /** @description Only rows that started at or after this time. */
+                since?: components["parameters"]["Since"];
+                /** @description Only rows that started before this time. */
+                until?: components["parameters"]["Until"];
+                /** @description Page size. Default 50, max 500. */
+                limit?: components["parameters"]["Limit"];
+                /** @description Opaque, the `next_cursor` of the previous page. */
+                cursor?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description One page of rows. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CallList"];
+                };
+            };
+            400: components["responses"]["Invalid"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    getCall: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /**
+                 * @description A call's `call_id`: the value of `X-Bobr-Call-Id` and of `call_id` in a
+                 *     native response. It is also the `id` of the call's first attempt row.
+                 */
+                id: components["parameters"]["CallID"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Every ledger row of the call, in attempt order. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CallDetail"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    getCapture: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /**
+                 * @description A call's `call_id`: the value of `X-Bobr-Call-Id` and of `call_id` in a
+                 *     native response. It is also the `id` of the call's first attempt row.
+                 */
+                id: components["parameters"]["CallID"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The captured texts. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CaptureText"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    getSpend: {
+        parameters: {
+            query?: {
+                /** @description The dimension each row sums. For `day`, the key is the UTC date as YYYY-MM-DD. For `tier`, the key is the tier number, 0 for the first tier. */
+                by?: "group" | "operation" | "model" | "vendor" | "tier" | "status" | "day";
+                /** @description Split every row by UTC day and set its `day`. Not allowed with `by=day` (`invalid`). */
+                interval?: "day";
+                /** @description Only rows that started at or after this time. */
+                since?: components["parameters"]["Since"];
+                /** @description Only rows that started before this time. */
+                until?: components["parameters"]["Until"];
+                group?: string;
+                operation?: string;
+                /** @description The keys kept, the costliest first; the rest is the others row. Not used with `by=day`. */
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description One row per key. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SpendReport"];
+                };
+            };
+            400: components["responses"]["Invalid"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    resolve: {
+        parameters: {
+            query?: {
+                operation?: string;
+                /** @description The model in the request body, used when the registry does not know the operation. */
+                model?: string;
+                /** @description The kind of call, as the call's route would give it. */
+                type?: components["schemas"]["OperationType"];
+                tenant?: string;
+                entity?: string;
+                unit?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The resolved config. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Resolved"];
+                };
+            };
+            400: components["responses"]["Invalid"];
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    getMe: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The caller. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Principal"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    authLogin: {
+        parameters: {
+            query?: {
+                /**
+                 * @description The project to sign in to. Without it, the first project by name
+                 *     whose `members` give the person a role.
+                 */
+                project?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Redirect to the identity provider. */
+            302: {
+                headers: {
+                    Location?: string;
+                    /** @description The sign-in state cookie (HttpOnly, Secure, SameSite=Lax). */
+                    "Set-Cookie"?: string;
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["Invalid"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    authCallback: {
+        parameters: {
+            query?: {
+                /** @description Absent when the identity provider refused; the callback then redirects with `?error=unauthorized`. */
+                code?: string;
+                state?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description To the app root, signed in, or with `?error=unauthorized` or `?error=forbidden`. */
+            302: {
+                headers: {
+                    Location?: string;
+                    /** @description On success, the session cookie `bobr_session`, HttpOnly, Secure and SameSite=Strict. */
+                    "Set-Cookie"?: string;
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            404: components["responses"]["NotFound"];
+        };
+    };
+    authLogout: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Signed out. Clears the session cookie. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    chatCompletions: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The registry operation this call is. At most 256 bytes of valid UTF-8, with no control characters. */
+                "X-Bobr-Operation"?: components["parameters"]["OperationHeader"];
+                /** @description The caller's tenant, for overrides and the ledger. At most 256 bytes of valid UTF-8, with no control characters. */
+                "X-Bobr-Tenant"?: components["parameters"]["TenantHeader"];
+                /** @description The entity the call is about, for overrides and the ledger. At most 256 bytes of valid UTF-8, with no control characters. */
+                "X-Bobr-Entity"?: components["parameters"]["EntityHeader"];
+                /** @description A stable key for variant assignment, so one unit always gets the same variant. At most 256 bytes of valid UTF-8, with no control characters. */
+                "X-Bobr-Unit"?: components["parameters"]["UnitHeader"];
+                /**
+                 * @description A conversation or agent session. The route engine sends the calls of
+                 *     one session to the same vendor while it stays healthy, so the vendor's
+                 *     prompt cache stays warm. At most 256 bytes of valid UTF-8, with no
+                 *     control characters.
+                 */
+                "X-Bobr-Session"?: components["parameters"]["SessionHeader"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OpenAIChatRequest"];
+            };
+        };
+        responses: {
+            /**
+             * @description The completion. With `"stream": true`, a `text/event-stream` of
+             *     `chat.completion.chunk` objects that ends with `data: [DONE]`, and
+             *     no `X-Bobr-Cost` header: a stream's headers go out before its cost
+             *     is known.
+             */
+            200: {
+                headers: {
+                    "X-Bobr-Call-Id": components["headers"]["CallId"];
+                    "X-Bobr-Vendor": components["headers"]["Vendor"];
+                    "X-Bobr-Model": components["headers"]["Model"];
+                    "X-Bobr-Variant": components["headers"]["Variant"];
+                    "X-Bobr-Cache": components["headers"]["Cache"];
+                    "X-Bobr-Cost": components["headers"]["Cost"];
+                    "X-Bobr-Fell-Back": components["headers"]["FellBack"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OpenAIChatCompletion"];
+                    "text/event-stream": string;
+                };
+            };
+            /**
+             * @description The caller went away before the answer. Nobody reads this answer;
+             *     it is the status in bobr's log, and the ledger row says `canceled`.
+             */
+            499: {
+                headers: {
+                    "X-Bobr-Call-Id": components["headers"]["CallId"];
+                    "x-should-retry": components["headers"]["ShouldRetry"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OpenAIError"];
+                };
+            };
+            default: components["responses"]["OpenAIError"];
+        };
+    };
+    embeddings: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The registry operation this call is. At most 256 bytes of valid UTF-8, with no control characters. */
+                "X-Bobr-Operation"?: components["parameters"]["OperationHeader"];
+                /** @description The caller's tenant, for overrides and the ledger. At most 256 bytes of valid UTF-8, with no control characters. */
+                "X-Bobr-Tenant"?: components["parameters"]["TenantHeader"];
+                /** @description The entity the call is about, for overrides and the ledger. At most 256 bytes of valid UTF-8, with no control characters. */
+                "X-Bobr-Entity"?: components["parameters"]["EntityHeader"];
+                /** @description A stable key for variant assignment, so one unit always gets the same variant. At most 256 bytes of valid UTF-8, with no control characters. */
+                "X-Bobr-Unit"?: components["parameters"]["UnitHeader"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OpenAIEmbeddingRequest"];
+            };
+        };
+        responses: {
+            /** @description The embeddings, in input order. */
+            200: {
+                headers: {
+                    "X-Bobr-Call-Id": components["headers"]["CallId"];
+                    "X-Bobr-Vendor": components["headers"]["Vendor"];
+                    "X-Bobr-Model": components["headers"]["Model"];
+                    "X-Bobr-Variant": components["headers"]["Variant"];
+                    "X-Bobr-Cost": components["headers"]["Cost"];
+                    "X-Bobr-Fell-Back": components["headers"]["FellBack"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OpenAIEmbeddingResponse"];
+                };
+            };
+            default: components["responses"]["OpenAIError"];
+        };
+    };
+    rerank: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The registry operation this call is. At most 256 bytes of valid UTF-8, with no control characters. */
+                "X-Bobr-Operation"?: components["parameters"]["OperationHeader"];
+                /** @description The caller's tenant, for overrides and the ledger. At most 256 bytes of valid UTF-8, with no control characters. */
+                "X-Bobr-Tenant"?: components["parameters"]["TenantHeader"];
+                /** @description The entity the call is about, for overrides and the ledger. At most 256 bytes of valid UTF-8, with no control characters. */
+                "X-Bobr-Entity"?: components["parameters"]["EntityHeader"];
+                /** @description A stable key for variant assignment, so one unit always gets the same variant. At most 256 bytes of valid UTF-8, with no control characters. */
+                "X-Bobr-Unit"?: components["parameters"]["UnitHeader"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RerankCallRequest"];
+            };
+        };
+        responses: {
+            /** @description The results, most relevant first. */
+            200: {
+                headers: {
+                    "X-Bobr-Call-Id": components["headers"]["CallId"];
+                    "X-Bobr-Vendor": components["headers"]["Vendor"];
+                    "X-Bobr-Model": components["headers"]["Model"];
+                    "X-Bobr-Variant": components["headers"]["Variant"];
+                    "X-Bobr-Cost": components["headers"]["Cost"];
+                    "X-Bobr-Fell-Back": components["headers"]["FellBack"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RerankResponse"];
+                };
+            };
+            400: components["responses"]["CallError"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["CallError"];
+            413: components["responses"]["CallError"];
+            429: components["responses"]["VendorFailed"];
+            499: components["responses"]["CallError"];
+            502: components["responses"]["VendorFailed"];
+            503: components["responses"]["CallError"];
+            504: components["responses"]["VendorFailed"];
+            508: components["responses"]["CallError"];
+        };
+    };
+    listModels: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The models. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OpenAIModelList"];
+                };
+            };
+            default: components["responses"]["OpenAIError"];
+        };
+    };
+    messages: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The registry operation this call is. At most 256 bytes of valid UTF-8, with no control characters. */
+                "X-Bobr-Operation"?: components["parameters"]["OperationHeader"];
+                /** @description The caller's tenant, for overrides and the ledger. At most 256 bytes of valid UTF-8, with no control characters. */
+                "X-Bobr-Tenant"?: components["parameters"]["TenantHeader"];
+                /** @description The entity the call is about, for overrides and the ledger. At most 256 bytes of valid UTF-8, with no control characters. */
+                "X-Bobr-Entity"?: components["parameters"]["EntityHeader"];
+                /** @description A stable key for variant assignment, so one unit always gets the same variant. At most 256 bytes of valid UTF-8, with no control characters. */
+                "X-Bobr-Unit"?: components["parameters"]["UnitHeader"];
+                /**
+                 * @description A conversation or agent session. The route engine sends the calls of
+                 *     one session to the same vendor while it stays healthy, so the vendor's
+                 *     prompt cache stays warm. At most 256 bytes of valid UTF-8, with no
+                 *     control characters.
+                 */
+                "X-Bobr-Session"?: components["parameters"]["SessionHeader"];
+                "anthropic-version"?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AnthropicMessagesRequest"];
+            };
+        };
+        responses: {
+            /**
+             * @description The message. With `"stream": true`, a `text/event-stream` of
+             *     Anthropic stream events, and no `X-Bobr-Cost` header: a stream's
+             *     headers go out before its cost is known.
+             */
+            200: {
+                headers: {
+                    "X-Bobr-Call-Id": components["headers"]["CallId"];
+                    "X-Bobr-Vendor": components["headers"]["Vendor"];
+                    "X-Bobr-Model": components["headers"]["Model"];
+                    "X-Bobr-Variant": components["headers"]["Variant"];
+                    "X-Bobr-Cache": components["headers"]["Cache"];
+                    "X-Bobr-Cost": components["headers"]["Cost"];
+                    "X-Bobr-Fell-Back": components["headers"]["FellBack"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AnthropicMessage"];
+                    "text/event-stream": string;
+                };
+            };
+            default: components["responses"]["AnthropicError"];
+        };
+    };
+    nativeCall: {
+        parameters: {
+            query?: never;
+            header?: {
+                /**
+                 * @description A conversation or agent session. The route engine sends the calls of
+                 *     one session to the same vendor while it stays healthy, so the vendor's
+                 *     prompt cache stays warm. At most 256 bytes of valid UTF-8, with no
+                 *     control characters.
+                 */
+                "X-Bobr-Session"?: components["parameters"]["SessionHeader"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NativeCallRequest"];
+            };
+        };
+        responses: {
+            /** @description The response and where it came from. */
+            200: {
+                headers: {
+                    "X-Bobr-Call-Id": components["headers"]["CallId"];
+                    "X-Bobr-Vendor": components["headers"]["Vendor"];
+                    "X-Bobr-Model": components["headers"]["Model"];
+                    "X-Bobr-Variant": components["headers"]["Variant"];
+                    "X-Bobr-Cache": components["headers"]["Cache"];
+                    "X-Bobr-Cost": components["headers"]["Cost"];
+                    "X-Bobr-Fell-Back": components["headers"]["FellBack"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NativeCallResponse"];
+                };
+            };
+            400: components["responses"]["CallError"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["CallError"];
+            413: components["responses"]["CallError"];
+            429: components["responses"]["VendorFailed"];
+            499: components["responses"]["CallError"];
+            502: components["responses"]["VendorFailed"];
+            503: components["responses"]["CallError"];
+            504: components["responses"]["VendorFailed"];
+            508: components["responses"]["CallError"];
+        };
+    };
+    ingestCalls: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LedgerCallsRequest"];
+            };
+        };
+        responses: {
+            /** @description How many rows were stored and skipped. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LedgerWriteResult"];
+                };
+            };
+            400: components["responses"]["Invalid"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    importCalls: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/x-ndjson": string;
+            };
+        };
+        responses: {
+            /** @description How many rows were stored and skipped. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LedgerWriteResult"];
+                };
+            };
+            400: components["responses"]["Invalid"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    mcp: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["JSONRPCMessage"];
+            };
+        };
+        responses: {
+            /** @description The JSON-RPC response, as JSON or as a `text/event-stream`. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JSONRPCMessage"];
+                    "text/event-stream": string;
+                };
+            };
+            /** @description Accepted a notification or a response; no body. */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthorized"];
+        };
+    };
+    changeWebhook: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description The change id, the same on every try of that change. */
+                "X-Bobr-Delivery": string;
+                /** @description "sha256=" and the hex HMAC-SHA256 of the raw body. Absent when the settings name no webhook_secret_ref. */
+                "X-Bobr-Signature"?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Change"];
+            };
+        };
+        responses: {
+            /** @description Received. */
+            "2XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+}

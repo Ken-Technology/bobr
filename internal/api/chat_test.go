@@ -65,6 +65,7 @@ func rowsOf(t *testing.T, srv *servertest.Server, resp *http.Response) []core.Ca
 	if id == "" {
 		t.Fatal("no X-Bobr-Call-Id")
 	}
+	srv.Settle(t)
 	rows, _, err := srv.Store.ListCalls(context.Background(), "demo", core.CallFilter{CallID: id})
 	if err != nil {
 		t.Fatal(err)
@@ -258,6 +259,7 @@ func TestChatNeedsAKey(t *testing.T) {
 	srv, fv := slice(t)
 	resp, body := chat(t, srv, sayHi, "Authorization", "")
 	wantOpenAIError(t, resp, body, 401, "unauthorized", "missing API key")
+	srv.Settle(t)
 	rows, _, err := srv.Store.ListCalls(context.Background(), "demo", core.CallFilter{})
 	if err != nil || len(rows) != 0 || len(fv.Requests()) != 0 {
 		t.Fatalf("rows %d, vendor requests %d, %v", len(rows), len(fv.Requests()), err)

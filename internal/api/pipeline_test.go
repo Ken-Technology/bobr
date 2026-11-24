@@ -208,6 +208,7 @@ func (noLedgerStore) InsertCalls(context.Context, []core.CallRow) (int64, error)
 func TestLedgerFailureNeverFailsTheCall(t *testing.T) {
 	logs := &logBuffer{}
 	srv, _ := slice(t, func(p *api.Parts) {
+		_ = p.Ledger.Close(context.Background()) // the writer Wire built; this test uses its own
 		p.Ledger = simple.NewLedger(noLedgerStore{p.Store}, slog.New(slog.NewJSONHandler(logs, nil)))
 	})
 	resp, body := chat(t, srv, `{"model":"small-1","messages":[{"role":"user","content":"a private question"}]}`,
@@ -613,6 +614,7 @@ func TestCallWithDo(t *testing.T) {
 	if got.APIKey != "sk-fake-a" || got.VendorModel != "e-1" || got.Headers[core.HeaderHop] != "1" || len(fv.Requests()) != 0 {
 		t.Fatalf("target = %+v", got)
 	}
+	srv.Settle(t)
 	rows, _, err := srv.Store.ListCalls(context.Background(), "demo", core.CallFilter{CallID: res.CallID})
 	if err != nil || len(rows) != 1 {
 		t.Fatalf("rows: %+v %v", rows, err)

@@ -87,7 +87,7 @@ func (a *API) Routes() []Route {
 
 		{"POST /v1/messages", core.RoleCall, FormatAnthropic, a.messages},
 
-		{"POST /v1/calls", core.RoleCall, FormatAdmin, a.notBuilt},
+		{"POST /v1/calls", core.RoleCall, FormatAdmin, a.nativeCall},
 
 		{"POST /v1/ledger/calls", core.RoleCall, FormatAdmin, a.notBuilt},
 

@@ -2,6 +2,9 @@ module github.com/Ken-Technology/bobr
 
 go 1.27.4
 
+// Some npm packages ship .go files: keep ./... and the go command out of them.
+ignore ./web/node_modules
+
 require (
 	github.com/getkin/kin-openapi v0.153.0
 	github.com/golang-jwt/jwt/v5 v5.3.1

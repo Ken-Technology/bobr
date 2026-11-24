@@ -95,6 +95,7 @@ func Start(t testing.TB, tweaks ...func(*api.Parts)) *Server {
 // header is name, value pairs; a pair for Authorization replaces the key, and an empty value drops it.
 func (s *Server) Do(t testing.TB, method, path, body string, header ...string) (*http.Response, []byte) {
 	t.Helper()
+	s.Settle(t)
 	if len(header)%2 != 0 {
 		t.Fatalf("servertest: Do takes header name, value pairs; got %d strings", len(header))
 	}

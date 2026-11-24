@@ -14,13 +14,16 @@ import (
 	"github.com/Ken-Technology/bobr/internal/config"
 	"github.com/Ken-Technology/bobr/internal/core"
 	"github.com/Ken-Technology/bobr/internal/gate"
+	"github.com/Ken-Technology/bobr/internal/ledger"
 	"github.com/Ken-Technology/bobr/internal/outbound"
 	"github.com/Ken-Technology/bobr/internal/registry"
 	"github.com/Ken-Technology/bobr/internal/route"
 	"github.com/Ken-Technology/bobr/internal/secretbox"
+	"github.com/Ken-Technology/bobr/internal/sessionpin"
 	"github.com/Ken-Technology/bobr/internal/signin"
 	"github.com/Ken-Technology/bobr/internal/simple"
 	"github.com/Ken-Technology/bobr/internal/thinking"
+	"github.com/Ken-Technology/bobr/web"
 )
 
 // Wire builds every part of bobr. It is the only place that constructs a part:
@@ -56,19 +59,24 @@ func Wire(cfg config.Config, st core.Store, log *slog.Logger, version string) (a
 
 	p.Pricer = simple.Pricer{}
 
-	p.Ledger = simple.NewLedger(st, log)
+	p.Ledger = ledger.New(st, log, ledger.Options{SpillPath: cfg.LedgerSpill})
 
 	p.Capturer = simple.Capturer{}
+
+	p.Router = sessionpin.New(p.Router, p.Clock)
 
 	// The one HTTP client for every address the registry names: the adapters share it, and so does the change webhook.
 	client := outbound.NewClient(cfg.OutboundPrivate == "deny")
 
 	p.Adapters = map[string]core.Adapter{
 
-		"openai": openai.New(client),
+		"openai": sessionpin.CacheKeys(openai.New(client)),
 
-		"anthropic": anthropic.New(client),
+		"anthropic": sessionpin.CacheKeys(anthropic.New(client)),
 	}
+
+	p.Web = web.Handler()
+
 	return p, nil
 }
 

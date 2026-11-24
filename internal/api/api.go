@@ -7,6 +7,7 @@ package api
 import (
 	"log/slog"
 	"net/http"
+	"strings"
 
 	"golang.org/x/sync/semaphore"
 
@@ -38,6 +39,8 @@ type Parts struct {
 	Ledger   core.Ledger
 	Capturer core.Capturer
 	Adapters map[string]core.Adapter // keyed by VendorSpec.Adapter: "openai", "anthropic"
+
+	Web http.Handler // the web app, for GET and HEAD on paths outside the API; nil answers the JSON 404
 }
 
 // API serves every route.
@@ -55,7 +58,9 @@ func New(p Parts) *API {
 	return &API{p: p, bodies: semaphore.NewWeighted(budget)}
 }
 
-// Handler returns the mux with every route of Routes, each wrapped by wrap.
+// Handler returns the mux with every route of Routes, each wrapped by wrap, plus a catch-all "/".
+// The catch-all hands a GET or HEAD outside the API to Parts.Web when it is set, and answers
+// anything else 404 not_found in the admin format.
 func (a *API) Handler() http.Handler {
 	mux := http.NewServeMux()
 	for _, rt := range a.Routes() {
@@ -63,7 +68,25 @@ func (a *API) Handler() http.Handler {
 	}
 	mux.Handle("/mcp", a.wrap(Route{Pattern: "/mcp", Role: RoleNone, Format: FormatAdmin, Handler: a.mcpNotAllowed}))
 	mux.Handle("/", a.wrap(Route{Pattern: "/", Role: RoleNone, Format: FormatAdmin, Handler: func(w http.ResponseWriter, r *http.Request) {
+		if a.p.Web != nil && (r.Method == http.MethodGet || r.Method == http.MethodHead) && !isAPIPath(r.URL.Path) {
+			a.p.Web.ServeHTTP(w, r)
+			return
+		}
 		writeError(w, FormatAdmin, http.StatusNotFound, "not_found", "no such route")
 	}}))
 	return mux
+}
+
+// isAPIPath reports whether path belongs to the API: /healthz, /mcp, or under /admin/, /auth/ or /v1/.
+// The bare /admin, /auth and /v1 count too, so they keep the JSON 404 an API client expects.
+func isAPIPath(path string) bool {
+	if path == "/healthz" || path == "/mcp" {
+		return true
+	}
+	for _, root := range []string{"/admin", "/auth", "/v1"} {
+		if path == root || strings.HasPrefix(path, root+"/") {
+			return true
+		}
+	}
+	return false
 }
