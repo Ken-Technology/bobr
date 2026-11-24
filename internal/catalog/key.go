@@ -4,10 +4,12 @@
 package catalog
 
 import (
+	"cmp"
 	"encoding/json"
 	"fmt"
 	"io"
 	"net/url"
+	"strings"
 	"text/tabwriter"
 	"time"
 
@@ -29,11 +31,19 @@ func init() {
 		Args: []Arg{
 			{Name: "name", Kind: ArgString, Positional: true, Required: true, Help: "key name, like ci; never reused in the project"},
 			{Name: "role", Kind: ArgString, Required: true, Help: "call, read, change or admin"},
+			{Name: "tenant", Kind: ArgString, Help: "bind the key to this tenant: it calls only as this tenant (call and change keys only)"},
+			{Name: "grant", Kind: ArgList, Help: "an extra right: tenant_keys lets the key set and revoke tenant keys; repeat for several (call and change keys only)"},
 		},
 		Write: true,
 		Build: func(v Values) (Request, error) {
-			return Request{Method: "POST", Path: "/admin/v1/keys",
-				Body: map[string]string{"name": v.String("name"), "role": v.String("role")}}, nil
+			body := map[string]any{"name": v.String("name"), "role": v.String("role")}
+			if t := v.String("tenant"); t != "" {
+				body["tenant"] = t
+			}
+			if g := v.List("grant"); len(g) > 0 {
+				body["grants"] = g
+			}
+			return Request{Method: "POST", Path: "/admin/v1/keys", Body: body}, nil
 		},
 		Print: printKeyWrite,
 	})
@@ -51,20 +61,21 @@ func init() {
 	})
 }
 
-// printKeys prints the keys as a table; REVOKED is "-" for a live key.
+// printKeys prints the keys as a table; REVOKED is "-" for a live key, TENANT and GRANTS "-" for a key with none.
 func printKeys(w io.Writer, body []byte) error {
 	var keys []core.APIKey
 	if err := json.Unmarshal(body, &keys); err != nil {
 		return err
 	}
 	tw := tabwriter.NewWriter(w, 0, 0, 2, ' ', 0)
-	fmt.Fprintln(tw, "ID\tNAME\tROLE\tPREFIX\tCREATED\tREVOKED")
+	fmt.Fprintln(tw, "ID\tNAME\tROLE\tPREFIX\tCREATED\tREVOKED\tTENANT\tGRANTS")
 	for _, k := range keys {
 		revoked := "-"
 		if k.RevokedAt != nil {
 			revoked = k.RevokedAt.UTC().Format(time.RFC3339)
 		}
-		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t%s\n", k.ID, k.Name, k.Role, k.Prefix, k.CreatedAt.UTC().Format(time.RFC3339), revoked)
+		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n", k.ID, k.Name, k.Role, k.Prefix, k.CreatedAt.UTC().Format(time.RFC3339), revoked,
+			cmp.Or(k.Tenant, "-"), cmp.Or(strings.Join(k.Grants, ","), "-"))
 	}
 	return tw.Flush()
 }
@@ -94,7 +105,14 @@ func printKeyWrite(w io.Writer, body []byte) error {
 	case ans.Change != nil:
 		_, err = fmt.Fprintf(w, "dry run: key %s would be revoked; nothing was written\n", ans.Change.Name)
 	case ans.APIKey != nil:
-		_, err = fmt.Fprintf(w, "Created key %s with role %s.\nKey (shown once):\n%s\n", ans.APIKey.Name, ans.APIKey.Role, ans.Key)
+		binding := ""
+		if ans.APIKey.Tenant != "" {
+			binding += ", bound to tenant " + ans.APIKey.Tenant
+		}
+		if len(ans.APIKey.Grants) > 0 {
+			binding += ", grants " + strings.Join(ans.APIKey.Grants, ",")
+		}
+		_, err = fmt.Fprintf(w, "Created key %s with role %s%s.\nKey (shown once):\n%s\n", ans.APIKey.Name, ans.APIKey.Role, binding, ans.Key)
 	default:
 		_, err = fmt.Fprintf(w, "key %s is revoked\n", ans.Name)
 	}
