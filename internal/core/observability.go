@@ -277,6 +277,7 @@ type QuerySpec struct {
 
 // QueryResult is the answer of a query. Columns lists each by dimension (kind "key"), then the time bucket
 // (kind "time", named after the interval) when there is one, then each measure (kind "measure"), in that order.
+// Columns, Rows and Filters are empty, never null: the contract marks them required arrays.
 type QueryResult struct {
 	Columns     []Column   `json:"columns"`
 	Rows        []QueryRow `json:"rows"`
@@ -288,7 +289,8 @@ type QueryResult struct {
 
 // QueryRow is one row of a result. Keys holds one value per key and time column, in column order ("_other"
 // for the top-N fold; a time key is the bucket's start in RFC 3339, UTC). Values holds one value per measure,
-// in the order of QuerySpec.Measures; null when the measure has no value (a ratio over nothing).
+// in the order of QuerySpec.Measures; null when the measure has no value (a ratio over nothing). Keys and Values
+// are empty, never null (Totals has no keys: []).
 type QueryRow struct {
 	Keys     []string   `json:"keys"`
 	Values   []*float64 `json:"values"`
@@ -601,6 +603,9 @@ func (in IngestSettings) validate(p *problems) {
 func (s *AlertSpec) validate(p *problems) {
 	if _, ok := MeasureByName(s.Measure); !ok {
 		p.add("measure", "unknown measure %q", s.Measure)
+	}
+	if len(s.Where) > 2048 {
+		p.add("where", "must be at most 2048 bytes")
 	}
 	if d, ok := DimensionByName(s.By); s.By != "" && (!ok || d.FilterOnly) {
 		p.add("by", "unknown dimension %q, or one that is only a filter", s.By)

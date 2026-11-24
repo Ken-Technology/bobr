@@ -427,8 +427,10 @@ export interface paths {
          * Delete a secret
          * @description Deletes a secret that nothing uses, and writes a change of kind
          *     `secret` whose `before` holds only the secret's name and whose `after`
-         *     is null. A secret that a live vendor's `key_ref` or the settings'
-         *     `webhook_secret_ref` names is kept: 409 `conflict`, naming each user.
+         *     is null. A secret that a live vendor's `key_ref`, the settings'
+         *     `webhook_secret_ref`, an observability exporter's `headers_ref`, or a
+         *     channel's `url_ref` or `secret_ref` names is kept: 409 `conflict`,
+         *     naming each user.
          *     With `dry_run=true`, the request is checked the same way, nothing is
          *     deleted, and the answer holds the change the delete would make, with
          *     `id` 0.
@@ -3993,10 +3995,10 @@ export interface components {
             /** @description Channel names of the settings' `observability.channels`. */
             notify?: string[];
             /**
-             * @description Absent means `warning`.
+             * @description Absent or empty means `warning`.
              * @enum {string}
              */
-            severity?: "warning" | "critical";
+            severity?: "" | "warning" | "critical";
             /** Format: date-time */
             muted_until?: string | null;
             mute_reason?: string;
@@ -4235,8 +4237,11 @@ export interface components {
         /** @description The OTLP JSON `ExportTraceServiceResponse`. */
         OtlpTraceResponse: {
             partialSuccess?: {
-                /** Format: int64 */
-                rejectedSpans?: number;
+                /**
+                 * @description The spans refused, an int64. OTLP JSON writes an int64 as a
+                 *     decimal string, so a client must accept a string or a number.
+                 */
+                rejectedSpans?: number | string;
                 errorMessage?: string;
             };
         };

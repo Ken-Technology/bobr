@@ -163,6 +163,15 @@ func TestAlertSpec(t *testing.T) {
 	if err != nil || zero.(*AlertSpec).MinCalls == nil || *zero.(*AlertSpec).MinCalls != 0 {
 		t.Fatalf("min_calls 0: %+v %v", zero, err)
 	}
+
+	// where is parsed outside core, but its length is bounded here, as OpenAPI's maxLength says.
+	if _, err := DecodeSpec(KindAlert, with("where", "tenant:"+strings.Repeat("a", 2048-len("tenant:")))); err != nil {
+		t.Fatalf("where of 2048 bytes: %v", err)
+	}
+	long := "tenant:" + strings.Repeat("a", 2049-len("tenant:"))
+	if _, err := DecodeSpec(KindAlert, with("where", long)); err == nil || !strings.Contains(err.Error(), "where: must be at most 2048 bytes") {
+		t.Fatalf("where of 2049 bytes: %v", err)
+	}
 }
 
 // The catalogs hold the spec's measures and dimensions, each once, and the test vectors of the grammar name only

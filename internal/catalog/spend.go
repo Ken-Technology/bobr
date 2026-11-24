@@ -27,7 +27,7 @@ func init() {
 			{Name: "group", Kind: ArgString, Help: "only calls of this group"},
 			{Name: "op", Kind: ArgString, Help: "only calls of this operation"},
 			{Name: "run", Kind: ArgString, Help: "only calls of this eval run or climb (X-Bobr-Run)"},
-			{Name: "source", Kind: ArgString, Help: "only rows from this source: gateway, ingest, import, playground or eval"},
+			{Name: "source", Kind: ArgString, Help: "only rows from this source: gateway, ingest, import, playground, eval or otel"},
 			{Name: "tagged", Kind: ArgBool, Help: "true: only calls with a run tag; false: only calls without one"},
 			{Name: "trusted", Kind: ArgString, Help: "true: only rows bobr wrote or an admin imported; false: only rows apps posted"},
 			{Name: "limit", Kind: ArgInt, Help: "the costliest keys kept, 1 to 1000 (default 10); the rest is one (others) row"},

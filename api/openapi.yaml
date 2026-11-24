@@ -759,8 +759,10 @@ paths:
       description: |
         Deletes a secret that nothing uses, and writes a change of kind
         `secret` whose `before` holds only the secret's name and whose `after`
-        is null. A secret that a live vendor's `key_ref` or the settings'
-        `webhook_secret_ref` names is kept: 409 `conflict`, naming each user.
+        is null. A secret that a live vendor's `key_ref`, the settings'
+        `webhook_secret_ref`, an observability exporter's `headers_ref`, or a
+        channel's `url_ref` or `secret_ref` names is kept: 409 `conflict`,
+        naming each user.
         With `dry_run=true`, the request is checked the same way, nothing is
         deleted, and the answer holds the change the delete would make, with
         `id` 0.
@@ -7547,8 +7549,9 @@ components:
             pattern: "^[a-z0-9][a-z0-9._-]{0,127}$"
         severity:
           type: string
-          description: Absent means `warning`.
+          description: Absent or empty means `warning`.
           enum:
+            - ""
             - warning
             - critical
         muted_until:
@@ -7968,8 +7971,10 @@ components:
           type: object
           properties:
             rejectedSpans:
-              type: integer
-              format: int64
+              type: [integer, string]
+              description: |
+                The spans refused, an int64. OTLP JSON writes an int64 as a
+                decimal string, so a client must accept a string or a number.
             errorMessage:
               type: string
     ViewList:
