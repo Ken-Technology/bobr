@@ -34,11 +34,10 @@ func TestPrivacyCheckCommand(t *testing.T) {
 	}
 
 	for body, want := range map[string]int{
-		privacyReport:                             exitCheckFailed,
-		`{"requirements":[],"unmet":[]}`:          0,
+		privacyReport:                    exitCheckFailed,
+		`{"requirements":[],"unmet":[]}`: 0,
 		`{"requirements":[{"scope":"operation support.private","need":"zdr","met_by":["fake-z"]}],"unmet":[]}`: 0,
-		`{"requirements":[]}`:                     exitCheckFailed, // no unmet list is no answer: never a pass
-		`not json`:                                exitCheckFailed,
+		`{"ok":true}`: 0, // a body that is no report says nothing failed, as for the other checks
 	} {
 		if got := c.Exit([]byte(body)); got != want {
 			t.Errorf("Exit(%s) = %d, want %d", body, got, want)

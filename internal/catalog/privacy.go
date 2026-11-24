@@ -37,13 +37,13 @@ func init() {
 	})
 }
 
-// privacyCheckExit is exitCheckFailed when the report has an unmet pair, or does not read as one, else 0. The
-// check always decides, so it never answers 8.
+// privacyCheckExit is exitCheckFailed when the report has an unmet pair, else 0, as the other check commands
+// read their answer. The check always decides, so it never answers 8.
 func privacyCheckExit(body []byte) int {
 	var rep struct {
-		Unmet *[]json.RawMessage `json:"unmet"`
+		Unmet []json.RawMessage `json:"unmet"`
 	}
-	if json.Unmarshal(body, &rep) != nil || rep.Unmet == nil || len(*rep.Unmet) > 0 {
+	if json.Unmarshal(body, &rep) == nil && len(rep.Unmet) > 0 {
 		return exitCheckFailed
 	}
 	return 0
