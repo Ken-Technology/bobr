@@ -1921,6 +1921,235 @@ paths:
         "403":
           $ref: "#/components/responses/Forbidden"
 
+  # adapters: each route's task fills in its path; until then it answers 404 not built yet.
+  /v1/evaluations:
+    post:
+      operationId: createEvaluation
+      tags: [gateway]
+      summary: Judge items against questions with a model, one verdict per item and question
+      x-bobr-role: call
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+      responses:
+        "200":
+          description: The verdicts. Adapters task 03 fills this in.
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /v1/audio/transcriptions:
+    post:
+      operationId: createTranscription
+      tags: [gateway]
+      summary: Transcribe audio to text, in OpenAI's format
+      x-bobr-role: call
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+          multipart/form-data:
+            schema:
+              type: object
+      responses:
+        "200":
+          description: The transcript. Adapters task 04 fills this in.
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/OpenAIError"
+
+  /v1/audio/speech:
+    post:
+      operationId: createSpeech
+      tags: [gateway]
+      summary: Turn text into speech audio, in OpenAI's format
+      x-bobr-role: call
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+      responses:
+        "200":
+          description: The audio. Adapters task 04 fills this in.
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/OpenAIError"
+
+  /v1/ocr:
+    post:
+      operationId: createOCR
+      tags: [gateway]
+      summary: Read the text of a document or an image
+      x-bobr-role: call
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+      responses:
+        "200":
+          description: The pages' text. Adapters task 05 fills this in.
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/OpenAIError"
+
+  /v1/images/generations:
+    post:
+      operationId: createImage
+      tags: [gateway]
+      summary: Generate images from a prompt, in OpenAI's format
+      x-bobr-role: call
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+      responses:
+        "200":
+          description: The images. Adapters task 05 fills this in.
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/OpenAIError"
+
+  /admin/v1/calls/{id}/verdicts:
+    get:
+      operationId: listCallVerdicts
+      tags: [admin]
+      summary: The verdicts an evaluation call stored
+      x-bobr-role: read
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/CallID"
+      responses:
+        "200":
+          description: The call's verdict rows. Adapters task 06 fills this in.
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /admin/v1/vendors/{name}/test:
+    post:
+      operationId: testVendor
+      tags: [admin]
+      summary: Check a vendor's mappings against its recorded samples
+      x-bobr-role: admin
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: name
+          in: path
+          required: true
+          description: The vendor's name.
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+      responses:
+        "200":
+          description: The result of each sample. Adapters task 07 fills this in.
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /admin/v1/adapters:
+    get:
+      operationId: listAdapters
+      tags: [admin]
+      summary: The registered adapters, with the types and auth modes each serves
+      x-bobr-role: read
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: The adapters. Adapters task 20 fills this in.
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /admin/v1/presets:
+    get:
+      operationId: listPresets
+      tags: [admin]
+      summary: The vendor presets bobr ships
+      x-bobr-role: read
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: The presets. Adapters task 20 fills this in.
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /admin/v1/verdicts/drift:
+    get:
+      operationId: getVerdictDrift
+      tags: [admin]
+      summary: How a question's verdicts moved from day to day
+      x-bobr-role: read
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: The daily verdict sums. Adapters task 21 fills this in.
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
   /admin/v1/ledger/import:
     post:
       operationId: importCalls
@@ -3593,7 +3822,7 @@ paths:
       summary: The expected monthly change of moving calls from one model to another
       description: |
         Needs the `read` role. Reads token sums from the ledger, never call
-        text. A model the project does not have answers `invalid`.
+        text. A model the project does not have answers `not_found`.
       x-bobr-role: read
       parameters:
         - name: from
