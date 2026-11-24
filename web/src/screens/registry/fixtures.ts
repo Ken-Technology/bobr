@@ -84,6 +84,7 @@ const EDITS: Record<ObjectKind, [string, string, unknown, string, unknown]> = {
   vendor: ['key_ref', 'base_url', 'https://fake-old.example.com/v1', 'max_tokens_field', 'max_completion_tokens'],
   group: ['owners', 'settings.max_tokens', 256, 'settings.model', 'small-2'],
   override: ['tenant', 'settings.max_tokens', 256, 'settings.thinking', 'medium'],
+  experiment: ['primary', 'alpha', 0.1, 'unit', 'tenant'],
   settings: ['capture_days', 'defaults.max_tokens', 512, 'defaults.thinking', 'medium'],
 };
 
