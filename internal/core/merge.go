@@ -35,6 +35,11 @@ func MergeSettings(base, over Settings) Settings {
 		base.Capture = over.Capture
 	}
 
+	// batch: a narrower level's flex setting replaces the wider one whole.
+	if over.Flex != nil {
+		base.Flex = over.Flex
+	}
+
 	// tenancy: a privacy requirement only narrows, so a narrower level can never drop a wider one's zdr; a narrower
 	// level's allow-list and tenant_keys setting replace the wider one whole.
 	if over.Privacy != nil {

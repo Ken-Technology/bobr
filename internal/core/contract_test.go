@@ -37,7 +37,7 @@ var (
 	call     = ToolCall{ID: "tc1", Name: "lookup", Arguments: raw}
 	delta    = ToolCallDelta{Index: 1, ID: "tc1", Name: "lookup", Arguments: `{"lo`}
 	endpoint = VendorEndpoint{Adapter: "openai", BaseURL: "https://example.com/v1", KeyHeader: "api-key", MaxTokensField: "max_completion_tokens"}
-	sett     = Settings{Model: "m1", Vendors: []string{"v1"}, Thinking: ThinkingLow, MaxTokens: 100, Temperature: f(0.5), Prompt: &PromptRef{Name: "p", Label: "prod"}, Cache: &CachePolicy{Response: true, TTLSeconds: 60}, Capture: &yes, Privacy: &need, Picks: &picks, TenantKeys: TenantKeysRequired}
+	sett     = Settings{Model: "m1", Vendors: []string{"v1"}, Thinking: ThinkingLow, MaxTokens: 100, Temperature: f(0.5), Prompt: &PromptRef{Name: "p", Label: "prod"}, Cache: &CachePolicy{Response: true, TTLSeconds: 60}, Capture: &yes, Privacy: &need, Picks: &picks, TenantKeys: TenantKeysRequired, Flex: &flex}
 	rv       = RouteVendor{Vendor: "v1", VendorModel: "vm1", Weight: 2, Limits: Limits{Concurrency: 1, RPM: 2, TPM: 3}, On: map[ErrorKind]Action{ErrTimeout: ActionRetry}, ServiceTier: "flex", Lane: LaneBatch, Price: &price, Capabilities: &Capabilities{ThinkingLevels: []ThinkingLevel{ThinkingHigh}}, TimeoutMS: 30000,
 		Dialect: &dialect, Via: TypeChat, Privacy: &vpriv, Credential: "tk_1", Send: &sendExtra}
 	model = ModelSpec{Family: "fam", Catalog: "lab/m1", Types: []OperationType{TypeChat}, Capabilities: Capabilities{ThinkingLevels: []ThinkingLevel{ThinkingLow}, Tools: true, JSONSchema: true, Streaming: true, PromptCache: true, MaxOutputTokens: 8192, ContextWindow: 128000,
@@ -85,8 +85,9 @@ var contractCases = []contractCase{
 	{name: "VendorSpec",
 		value: VendorSpec{Adapter: "openai", BaseURL: "https://example.com/v1", KeyRef: "k", KeyHeader: "api-key", Headers: map[string]string{"h": "v"}, MaxTokensField: "max_completion_tokens", Catalog: &vcat,
 			Auth: AuthSigV4, Region: "us-east-1", Service: "bedrock", Platform: "vertex", Project: "p1", Query: map[string]string{"api-version": "1"},
-			Dialect: &dialect, Mapping: map[OperationType]Mapping{TypeChat: mapping}, Samples: []Sample{sample}, Privacy: &vpriv, OTelProvider: "aws.bedrock"},
-		keys:   "adapter base_url key_ref key_header headers max_tokens_field catalog auth region service platform project query dialect mapping samples privacy otel_provider",
+			Dialect: &dialect, Mapping: map[OperationType]Mapping{TypeChat: mapping}, Samples: []Sample{sample}, Privacy: &vpriv, OTelProvider: "aws.bedrock",
+			Batch: &vbatch},
+		keys:   "adapter base_url key_ref key_header headers max_tokens_field catalog auth region service platform project query dialect mapping samples privacy otel_provider batch",
 		always: "adapter base_url"},
 	{name: "Price", value: price,
 		keys:   "input cache_read cache_write cache_write_long reasoning output audio_input image_input audio_output image_output per_unit unit_kind unit_name unit_rules source_url as_of source",
@@ -105,13 +106,14 @@ var contractCases = []contractCase{
 	{name: "CachePolicy", value: *sett.Cache, keys: "response ttl_seconds", always: ""},
 	{name: "PromptRef", value: PromptRef{Name: "p", Label: "prod", Version: 4}, keys: "name label version", always: "name"},
 	{name: "Settings", value: sett,
-		keys:   "model vendors thinking max_tokens temperature prompt cache capture privacy picks tenant_keys",
+		keys:   "model vendors thinking max_tokens temperature prompt cache capture privacy picks tenant_keys flex",
 		always: ""},
 	{name: "GroupSpec", value: GroupSpec{Settings: sett, Owners: []string{"o"}}, keys: "settings owners", always: ""},
 	{name: "Variant", value: Variant{Name: "a", Weight: 50, Settings: sett}, keys: "name weight settings", always: "name weight"},
 	{name: "OperationSpec",
-		value:  OperationSpec{Group: "g", Type: TypeChat, Sensitive: true, Settings: sett, Variants: []Variant{{Name: "a", Weight: 1}}, BudgetModel: "m2"},
-		keys:   "group type sensitive settings variants budget_model",
+		value: OperationSpec{Group: "g", Type: TypeChat, Sensitive: true, NoBatch: true, Settings: sett, Variants: []Variant{{Name: "a", Weight: 1}},
+			BudgetModel: "m2"},
+		keys:   "group type sensitive no_batch settings variants budget_model",
 		always: "group type"},
 	{name: "OverrideSpec",
 		value:  OverrideSpec{Tenant: "t", Entity: "e", Operation: "o", Group: "g", Settings: sett},
@@ -121,8 +123,9 @@ var contractCases = []contractCase{
 		value: SettingsSpec{Defaults: sett, ChangeWebhookURL: "https://example.com/hook", WebhookSecretRef: "hook.key",
 			CaptureDays: 7, Members: map[string]Role4Key{"@example.com": RoleRead}, AB: &ABSettings{ReportEverySeconds: 60}, Catalog: catSettings,
 			Prompts: &PromptSettings{ProtectedLabels: []string{"production"}, Locked: []string{"billing/"}}, VerdictDays: 60,
-			Observability: &ObservabilitySettings{TraceURL: "https://traces.example.com/trace/{trace_id}"}},
-		keys:   "defaults change_webhook_url webhook_secret_ref capture_days members ab catalog prompts verdict_days observability",
+			Observability: &ObservabilitySettings{TraceURL: "https://traces.example.com/trace/{trace_id}"},
+			Batch:         &batchSettings},
+		keys:   "defaults change_webhook_url webhook_secret_ref capture_days members ab catalog prompts verdict_days observability batch",
 		always: ""},
 	{name: "CacheHint", value: CacheHint{TTLSeconds: 300}, keys: "ttl_seconds", always: ""},
 	{name: "ContentPart", value: part,
@@ -200,9 +203,9 @@ var contractCases = []contractCase{
 		value: Resolved{Operation: "o", Group: "g", Variant: "v", Type: TypeChat, Sensitive: true, Settings: sett,
 			ModelName: "m1", ModelVersion: 3, Prompt: &resolved, PromptLatest: map[string]int64{"support/a": 3},
 			Model: model, ConfigHash: "h", Vendors: map[string]VendorEndpoint{"v1": endpoint},
-			Experiment: "x1", NoDirectFallback: true, BudgetSwitch: &budSwitch, Privacy: &need, Picked: "m2", Dropped: []RouteDrop{drop}},
+			Experiment: "x1", NoDirectFallback: true, BudgetSwitch: &budSwitch, Privacy: &need, Picked: "m2", Dropped: []RouteDrop{drop}, Lane: LaneFlex},
 		keys: "operation group variant type sensitive settings model_name model_version prompt model config_hash vendors experiment no_direct_fallback " +
-			"budget_switch privacy picked dropped",
+			"budget_switch privacy picked dropped lane",
 		always: "operation group variant type sensitive settings model_name model_version model config_hash"},
 	{name: "VendorEndpoint", value: endpoint, keys: "adapter base_url key_header max_tokens_field", always: "adapter base_url"},
 	{name: "Principal",
@@ -509,7 +512,143 @@ var contractCases = []contractCase{
 		keys:   "project operation group tenant entity model set_at set_by",
 		always: "project model set_at set_by"},
 	{name: "RouteDrop", value: drop, keys: "vendor credential reason", always: "vendor reason"},
+
+	// batch: the batch workstream's types (batch*.go).
+	{name: "VendorBatch", value: vbatch,
+		keys:   "api max_rows max_bytes max_active queued_tokens window_hours expected_minutes cancel_minutes",
+		always: ""},
+	{name: "FlexPolicy", value: flex, keys: "min_deadline_ms", always: "min_deadline_ms"},
+	{name: "BatchSettings", value: batchSettings, keys: "notify results_days max_stored_bytes max_running_jobs", always: ""},
+	{name: "BatchJobSpec", value: jobSpec,
+		keys:   "operation within deadline lanes escalate max_cost_usd confidence open min_chunk_rows max_wait_s max_concurrency",
+		always: "operation"},
+	{name: "RowCounts", value: rowCounts, keys: "total queued running succeeded failed canceled", always: "total queued running succeeded failed canceled"},
+	{name: "LaneTotals", value: laneTotals, keys: "rows attempts cost_usd sync_equivalent_usd superseded_usd",
+		always: "rows attempts cost_usd sync_equivalent_usd superseded_usd"},
+	{name: "BatchTotals",
+		value:  BatchTotals{CostUSD: 1.5, SyncEquivalentUSD: 3, SupersededUSD: 0.1, ByLane: map[string]LaneTotals{LaneBatch: laneTotals}},
+		keys:   "cost_usd sync_equivalent_usd superseded_usd by_lane",
+		always: "cost_usd sync_equivalent_usd superseded_usd by_lane"},
+	{name: "BatchJob", value: batchJob,
+		keys: "id project operation state source spec open sensitive created_by created_by_kind deadline_at counts bytes by_lane cost_usd " +
+			"sync_equivalent_usd savings_usd superseded_usd cancel_reason created_at started_at ended_at results_expire_at",
+		always: "id project operation state source spec open sensitive created_by created_by_kind counts bytes by_lane cost_usd " +
+			"sync_equivalent_usd savings_usd superseded_usd created_at"},
+	{name: "BatchRowIn", value: rowIn, keys: "custom_id tenant entity unit request embed", always: "custom_id"},
+	{name: "BatchRowError", value: rowErr, keys: "kind message", always: "kind message"},
+	{name: "BatchRowResult", value: rowResult,
+		keys:   "custom_id state lane response embedding error cost_usd text_deleted attempts",
+		always: "custom_id state cost_usd attempts"},
+	{name: "BatchAttempt", value: attempt,
+		keys: "attempt lane vendor vendor_model tier status error_kind http_status latency_ms usage cost_usd cost_source fell_back " +
+			"schema_mode payer tenant_key_id",
+		always: "attempt lane vendor vendor_model tier status latency_ms usage cost_usd cost_source fell_back"},
+	{name: "TargetKey", value: targetKey, keys: "vendor vendor_model lane", always: "vendor vendor_model lane"},
+	{name: "BatchChunk", value: chunk,
+		keys: "id job_id project lane model vendor vendor_model tier state vendor_batch_id vendor_files rows counts est_usd created_at " +
+			"submitted_at cancel_requested_at ended_at next_poll_at poll_lease_until poll_every_s error",
+		always: "id job_id project lane model vendor vendor_model tier state rows counts est_usd created_at poll_every_s"},
+	{name: "BatchEvent", value: batchEvent, keys: "id job_id at kind chunk_id rows detail node", always: "id job_id at kind"},
+	{name: "BatchExplain",
+		value:  BatchExplain{Job: batchJob, Chunks: []BatchChunk{chunk}, Events: []BatchEvent{batchEvent}, Row: &rowResult, Calls: []CallRow{{ID: "c1", CallID: "c1"}}},
+		keys:   "job chunks events row calls",
+		always: "job chunks events"},
+	{name: "TargetStats", value: targetStats,
+		keys: "source samples turnaround_s turnaround_p50_s turnaround_p95_s cancel_s row_fail_rate latency_p50_ms latency_p95_ms flex_busy_rate",
+		always: "source samples turnaround_s turnaround_p50_s turnaround_p95_s cancel_s row_fail_rate latency_p50_ms latency_p95_ms " +
+			"flex_busy_rate"},
+	{name: "TargetView",
+		value:  TargetView{Target: targetKey, Model: "m1", Tier: 1, Stats: targetStats, InFlight: 2, MaxActive: 20},
+		keys:   "target model tier stats in_flight max_active",
+		always: "target model tier stats in_flight max_active"},
+	{name: "Assignment", value: assignment,
+		keys:   "target model tier rows bytes est_usd est_finish at_risk",
+		always: "target model tier rows bytes est_usd est_finish"},
+	{name: "PlanTotal", value: planTotal,
+		keys:   "target rows at_risk est_usd est_finish stats_source",
+		always: "target rows at_risk est_usd est_finish stats_source"},
+	{name: "PlanNote", value: planNote, keys: "code target rows detail", always: "code"},
+	{name: "BatchPlan",
+		value: BatchPlan{Assignments: []Assignment{assignment}, Targets: []PlanTotal{planTotal}, Rows: 10, AtRisk: 1, EstUSD: 0.5,
+			SyncEquivalentUSD: 1, EstFinish: &t1, StatsSource: "mixed", Notes: []PlanNote{planNote}},
+		keys:   "assignments targets rows at_risk est_usd sync_equivalent_usd est_finish stats_source notes",
+		always: "assignments targets rows at_risk est_usd sync_equivalent_usd stats_source"},
+	{name: "BatchJobCreate", value: BatchJobCreate{Spec: jobSpec, Rows: []BatchRowIn{rowIn}}, keys: "spec rows", always: "spec"},
+	{name: "BatchRowsIn", value: BatchRowsIn{Rows: []BatchRowIn{rowIn}}, keys: "rows", always: "rows"},
+	{name: "BatchRowsAdded", value: BatchRowsAdded{Added: 3, Skipped: 1}, keys: "added skipped", always: "added skipped"},
+	{name: "BatchCancel", value: BatchCancel{Reason: "no longer needed"}, keys: "reason", always: ""},
+	{name: "BatchJobPage", value: BatchJobPage{Jobs: []BatchJob{batchJob}, NextCursor: "c2"}, keys: "jobs next_cursor", always: "jobs"},
+	{name: "BatchResultPage", value: BatchResultPage{Results: []BatchRowResult{rowResult}, NextCursor: "c2"},
+		keys: "results next_cursor", always: "results"},
+	{name: "BatchFile",
+		value:  BatchFile{ID: "file-1", Object: "file", Bytes: 2048, CreatedAt: 1767323045, ExpiresAt: &unix1, Filename: "rows.jsonl", Purpose: "batch"},
+		keys:   "id object bytes created_at expires_at filename purpose",
+		always: "id object bytes created_at filename purpose"},
+	{name: "OpenAIBatchCreate",
+		value: OpenAIBatchCreate{InputFileID: "file-1", Endpoint: "/v1/chat/completions", CompletionWindow: "24h",
+			Metadata: map[string]string{"bobr_operation": "support.reply"}},
+		keys:   "input_file_id endpoint completion_window metadata",
+		always: "input_file_id endpoint completion_window"},
+	{name: "OpenAIRequestCounts", value: oaCounts, keys: "total completed failed", always: "total completed failed"},
+	{name: "OpenAIBatchBobr", value: oaBobr, keys: "job_id by_lane cost_usd savings_usd superseded_usd",
+		always: "job_id by_lane cost_usd savings_usd superseded_usd"},
+	{name: "OpenAIBatch", value: oaBatch,
+		keys: "id object endpoint input_file_id completion_window status output_file_id error_file_id created_at in_progress_at expires_at " +
+			"finalizing_at completed_at failed_at expired_at cancelling_at cancelled_at request_counts metadata bobr",
+		always: "id object endpoint input_file_id completion_window status output_file_id error_file_id created_at in_progress_at expires_at " +
+			"finalizing_at completed_at failed_at expired_at cancelling_at cancelled_at request_counts metadata bobr"},
+	{name: "OpenAIBatchList",
+		value:  OpenAIBatchList{Object: "list", Data: []OpenAIBatch{oaBatch}, FirstID: &fileID, LastID: &fileID, HasMore: true},
+		keys:   "object data first_id last_id has_more",
+		always: "object data first_id last_id has_more"},
 }
+
+// Values of the batch workstream's types the contract cases share.
+var (
+	vbatch = VendorBatch{API: "openai", MaxRows: 50000, MaxBytes: 200 << 20, MaxActive: 10, QueuedTokens: 1000000, WindowHours: 24,
+		ExpectedMinutes: 60, CancelMinutes: 5}
+	flex          = FlexPolicy{MinDeadlineMS: 300000}
+	batchSettings = BatchSettings{Notify: []string{"ops"}, ResultsDays: 3, MaxStoredBytes: 1 << 30, MaxRunningJobs: 50}
+	jobSpec       = BatchJobSpec{Operation: "support.reply", Within: "2h", Deadline: &t1, Lanes: []string{LaneBatch, LaneSync},
+		Escalate: EscalateAuto, MaxCostUSD: 5, Confidence: 0.9, Open: true, MinChunkRows: 500, MaxWaitS: 60, MaxConcurrency: 4}
+	rowCounts  = RowCounts{Total: 6, Queued: 1, Running: 1, Succeeded: 2, Failed: 1, Canceled: 1}
+	laneTotals = LaneTotals{Rows: 2, Attempts: 3, CostUSD: 0.5, SyncEquivalentUSD: 1, SupersededUSD: 0.1}
+	batchJob   = BatchJob{ID: "0190a5b2-0000-7000-8000-000000000001", Project: "p", Operation: "support.reply", State: JobRunning,
+		Source: JobSourceNative, Spec: jobSpec, Open: true, Sensitive: true, CreatedBy: "ci", CreatedByKind: "key", DeadlineAt: &t1,
+		Counts: rowCounts, Bytes: 4096, ByLane: map[string]LaneTotals{LaneBatch: laneTotals}, CostUSD: 0.5, SyncEquivalentUSD: 1,
+		SavingsUSD: 0.5, SupersededUSD: 0.1, CancelReason: "r", CreatedAt: t0, StartedAt: &t0, EndedAt: &t1, ResultsExpireAt: &t1}
+	rowIn = BatchRowIn{CustomID: "row-1", Tenant: "acme", Entity: "e1", Unit: "u1",
+		Request: &Request{Messages: []Message{{Role: RoleUser, Content: []ContentPart{{Type: PartText, Text: "hi"}}}}},
+		Embed:   &EmbedRequest{Input: []string{"hi"}}}
+	rowErr  = BatchRowError{Kind: ErrExpired, Message: "the vendor batch ended without an answer"}
+	attempt = BatchAttempt{Attempt: 1, Lane: LaneBatch, Vendor: "v1", VendorModel: "vm1", Tier: 1, Status: "error", ErrorKind: ErrTimeout,
+		HTTPStatus: 504, LatencyMS: 900, Usage: usage, CostUSD: 0.02, CostSource: CostPriceTable, FellBack: true, SchemaMode: "tool",
+		Payer: PayerTenant, TenantKeyID: "tk1"}
+	rowResult = BatchRowResult{CustomID: "row-1", State: RowSucceeded, Lane: LaneBatch,
+		Response:  &Response{ID: "r1", VendorModel: "vm1", FinishReason: "stop", Usage: usage},
+		Embedding: &EmbedResponse{Vectors: [][]float32{{0.5}}, Usage: usage}, Error: &rowErr, CostUSD: 0.02, TextDeleted: true,
+		Attempts: []BatchAttempt{attempt}}
+	targetKey = TargetKey{Vendor: "v1", VendorModel: "vm1-batch", Lane: LaneBatch}
+	chunk     = BatchChunk{ID: "0190a5b2-0000-7000-8000-000000000002", JobID: batchJob.ID, Project: "p", Lane: LaneBatch, Model: "m1",
+		Vendor: "v1", VendorModel: "vm1", Tier: 1, State: ChunkRunning, VendorBatchID: "batch_1", VendorFiles: []string{"file-in"}, Rows: 6,
+		Counts: rowCounts, EstUSD: 0.4, CreatedAt: t0, SubmittedAt: &t0, CancelRequestedAt: &t1, EndedAt: &t1, NextPollAt: &t1,
+		PollLeaseUntil: &t1, PollEveryS: 60, Error: "x"}
+	batchEvent  = BatchEvent{ID: 7, JobID: batchJob.ID, At: t0, Kind: "submitted", ChunkID: chunk.ID, Rows: 6, Detail: raw, Node: "n1"}
+	targetStats = TargetStats{Source: "measured", Samples: 12, TurnaroundS: 3600, TurnaroundP50S: 1800, TurnaroundP95S: 3000, CancelS: 120,
+		RowFailRate: 0.01, LatencyP50MS: 900, LatencyP95MS: 2000, FlexBusyRate: 0.1}
+	assignment = Assignment{Target: targetKey, Model: "m1", Tier: 1, Rows: []int64{0, 1}, Bytes: 512, EstUSD: 0.1, EstFinish: t1, AtRisk: true}
+	planTotal  = PlanTotal{Target: targetKey, Rows: 2, AtRisk: 1, EstUSD: 0.1, EstFinish: t1, StatsSource: "prior"}
+	planNote   = PlanNote{Code: "batch_too_slow", Target: &targetKey, Rows: 2, Detail: "d"}
+	unix1      = int64(1767323045)
+	fileID     = "file-1"
+	oaCounts   = OpenAIRequestCounts{Total: 6, Completed: 4, Failed: 1}
+	oaBobr     = OpenAIBatchBobr{JobID: batchJob.ID, ByLane: map[string]LaneTotals{LaneBatch: laneTotals}, CostUSD: 0.5, SavingsUSD: 0.5,
+		SupersededUSD: 0.1}
+	oaBatch = OpenAIBatch{ID: batchJob.ID, Object: "batch", Endpoint: "/v1/chat/completions", InputFileID: "file-1", CompletionWindow: "24h",
+		Status: "in_progress", OutputFileID: &fileID, ErrorFileID: &fileID, CreatedAt: unix1, InProgressAt: &unix1, ExpiresAt: &unix1,
+		FinalizingAt: &unix1, CompletedAt: &unix1, FailedAt: &unix1, ExpiredAt: &unix1, CancellingAt: &unix1, CancelledAt: &unix1,
+		RequestCounts: oaCounts, Metadata: map[string]string{"k": "v"}, Bobr: oaBobr}
+)
 
 // Values of the budgets' types the contract cases share.
 var (
