@@ -195,7 +195,7 @@ func runCommand(ctx context.Context, env Env, cmd catalog.Command, args []string
 	}
 	// A request HTTP cannot carry is the command's fault or the config's, never a reason to retry.
 	if p := headerProblem(req.Header); p != "" {
-		return usageError(env, asJSON, cmd, errors.New(p))
+		return usageError(env, asJSON, cmd, fmt.Errorf("%s: check --reason, --on-behalf-of, and the name, which a write's default reason repeats", p))
 	}
 
 	c, err := connection(env.Getenv)

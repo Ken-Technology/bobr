@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // Package catalog declares every bobr command once: its words, its arguments,
-// the admin API call it makes and how to print the answer. The CLI, and the
-// MCP server in later work, are both built from All.
+// the admin API call it makes and how to print the answer. The CLI and the
+// MCP server are both built from All.
 package catalog
 
 import (

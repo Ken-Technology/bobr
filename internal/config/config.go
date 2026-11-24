@@ -24,7 +24,9 @@ type Config struct {
 	MasterKey      []byte // BOBR_MASTER_KEY, base64 of 32 bytes; required by `bobr serve`
 	BootstrapToken string // BOBR_BOOTSTRAP_TOKEN, optional
 	LogLevel       string // BOBR_LOG_LEVEL, default "info"; one of debug, info, warn, error
-	PublicURL      string // BOBR_PUBLIC_URL, used for sign-in redirects; an http or https URL; required when BOBR_OIDC_ISSUER is set
+	// BOBR_PUBLIC_URL, used for sign-in redirects; an http or https URL. Required when BOBR_OIDC_ISSUER is set,
+	// and then an https URL with no path, or http on localhost (see signInURL).
+	PublicURL string
 	// BOBR_SHUTDOWN_TIMEOUT, a Go duration such as "120s" or "5m", default 120s: how long a stopping
 	// `bobr serve` waits for the calls in flight before it cuts them off.
 	ShutdownTimeout time.Duration
@@ -159,8 +161,11 @@ func Load(getenv func(string) string) (Config, error) {
 		if c.OIDCClientID == "" {
 			problems = append(problems, "BOBR_OIDC_CLIENT_ID is required when BOBR_OIDC_ISSUER is set")
 		}
-		if c.PublicURL == "" {
+		switch {
+		case c.PublicURL == "":
 			problems = append(problems, "BOBR_PUBLIC_URL is required when BOBR_OIDC_ISSUER is set")
+		case httpURL(c.PublicURL) && !signInURL(c.PublicURL):
+			problems = append(problems, "BOBR_PUBLIC_URL must be an https URL with no path (http only on localhost) when sign-in is on: the sign-in cookies need it")
 		}
 	case c.OIDCClientID != "" || c.OIDCClientSecret != "" || len(c.AllowedDomains) > 0:
 		problems = append(problems, "BOBR_OIDC_ISSUER is required when BOBR_OIDC_CLIENT_ID, BOBR_OIDC_CLIENT_SECRET or BOBR_OIDC_ALLOWED_DOMAINS is set")
@@ -201,6 +206,21 @@ func size(s string) (int64, bool) {
 func httpURL(s string) bool {
 	u, err := url.Parse(s)
 	return err == nil && (u.Scheme == "http" || u.Scheme == "https") && u.Host != ""
+}
+
+// signInURL reports whether the sign-in cookies work under the public URL s. They are Secure, which a
+// browser drops on plain http except to localhost, and scoped to the path /auth/, which a callback
+// under another path (/bobr/auth/callback) does not match.
+func signInURL(s string) bool {
+	u, err := url.Parse(s)
+	if err != nil || (u.Path != "" && u.Path != "/") {
+		return false
+	}
+	switch strings.ToLower(u.Hostname()) {
+	case "localhost", "127.0.0.1", "::1":
+		return true
+	}
+	return u.Scheme == "https"
 }
 
 // domain reports whether s is a lowercase domain name with at least two labels.

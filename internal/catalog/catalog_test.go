@@ -184,6 +184,34 @@ func TestPrepareDefaultsAndSpecs(t *testing.T) {
 	}
 }
 
+// op set given only empty values would send {"settings":{}} and print "is unchanged": a usage error instead.
+func TestOpSetEmptyPatch(t *testing.T) {
+	set := mustFind(t, "op", "set")
+	const want = "give a value for at least one of --model, --thinking, --max-tokens, --temperature: an empty value or 0 changes nothing"
+	for _, v := range []Values{
+		{"name": "support.reply", "max-tokens": 0},
+		{"name": "support.reply", "model": ""},
+		{"name": "support.reply", "model": "", "thinking": "", "max-tokens": 0},
+	} {
+		if _, err := set.Build(v); err == nil || err.Error() != want {
+			t.Errorf("op set Build(%v) = %v, want %q", v, err, want)
+		}
+	}
+	// No setting at all keeps its own message.
+	if _, err := set.Build(Values{"name": "support.reply"}); err == nil || !strings.HasPrefix(err.Error(), "give at least one of") {
+		t.Errorf("op set Build with no setting = %v", err)
+	}
+	// A temperature of 0 is a value: it is sent.
+	req, err := set.Build(Values{"name": "support.reply", "temperature": 0, "max-tokens": 0})
+	if err != nil {
+		t.Fatal(err)
+	}
+	body, _ := json.Marshal(req.Body)
+	if want := `{"patch":{"settings":{"temperature":0}}}`; string(body) != want {
+		t.Fatalf("op set --temperature 0 body:\n got %s\nwant %s", body, want)
+	}
+}
+
 func TestRegisterPanicsOnDuplicate(t *testing.T) {
 	before := len(commands)
 	defer func() {

@@ -58,6 +58,8 @@ func TestUsageAndLocalCommands(t *testing.T) {
 		{[]string{"vendor", "add", "fake-a", "--adapter", "openai", "--base-url", "x", "extra"}, 2, "", "unexpected"},
 		{[]string{"vendor", "add", "fake-a", "--nope"}, 2, "", "nope"},
 		{[]string{"group", "add", "support", "--max-tokens", "many"}, 2, "", "max-tokens"},
+		// The default reason repeats the name, so a name of two lines fails as a header: the message says where to look.
+		{[]string{"group", "add", "sup\nport"}, 2, "", "check --reason"},
 		{[]string{"op", "show"}, 2, "", "<name> is required"},
 		{[]string{"init"}, 2, "", "--project is required"},
 		{[]string{"serve", "now"}, 2, "", "unexpected"},

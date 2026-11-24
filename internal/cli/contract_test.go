@@ -346,7 +346,7 @@ func TestCLIContractLocalCommands(t *testing.T) {
 		t.Errorf("schema --json: exit %d; want 0 and the same object as help --json", code)
 	}
 
-	// Every local command, those later tasks register included: help on stdout, and a usage error in JSON.
+	// Every local command: help on stdout, and a usage error in JSON.
 	for _, w := range local {
 		line := strings.Fields(w)
 		if out, _, code = contractRun(t, srv.URL, contractWith(line, "--help")...); code != cli.ExitOK || out == "" {
@@ -524,5 +524,31 @@ func TestCLIContractDetails(t *testing.T) {
 				t.Errorf("%s with BOBR_URL %q: exit %d, error code %q; want 3 and config", strings.Join(line, " "), u, code, got)
 			}
 		}
+	}
+
+	// A key or a bootstrap token HTTP cannot carry is the config's fault: exit 3, never a retry, and nothing sent.
+	srv.answer(http.StatusOK, `{"ok": true}`)
+	out, _, code = contractRunWith(t, map[string]string{"BOBR_URL": srv.URL, "BOBR_KEY": "bobr_k\x01x", "HOME": t.TempDir()}, "status", "--json")
+	v = contractJSON(t, "status with a control character in BOBR_KEY", out)
+	if msg, _ := v["error"].(map[string]any)["message"].(string); code != cli.ExitConfig || contractErrorCode(v) != cli.CodeConfig || !strings.Contains(msg, "BOBR_KEY") {
+		t.Errorf("status --json with a control character in BOBR_KEY: exit %d, %v; want 3 and config", code, v)
+	}
+	keyHome := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(keyHome, ".config", "bobr"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(keyHome, ".config", "bobr", "config.json"), []byte(`{"url": "`+srv.URL+`", "key": "bobr_k\nx"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	out, _, code = contractRunWith(t, map[string]string{"HOME": keyHome}, "status", "--json")
+	if got := contractErrorCode(contractJSON(t, "status with a line break in the saved key", out)); code != cli.ExitConfig || got != cli.CodeConfig {
+		t.Errorf("status --json with a line break in the saved key: exit %d, error code %q; want 3 and config", code, got)
+	}
+	out, _, code = contractRunWith(t, map[string]string{"BOBR_URL": srv.URL, "BOBR_BOOTSTRAP_TOKEN": "a\nb", "HOME": t.TempDir()}, "init", "--project", "demo", "--json")
+	if got := contractErrorCode(contractJSON(t, "init with a line break in BOBR_BOOTSTRAP_TOKEN", out)); code != cli.ExitConfig || got != cli.CodeConfig {
+		t.Errorf("init --json with a line break in BOBR_BOOTSTRAP_TOKEN: exit %d, error code %q; want 3 and config", code, got)
+	}
+	if n := len(srv.requests()); n != 0 {
+		t.Errorf("a key or token with a control character sent %d requests, want 0", n)
 	}
 }

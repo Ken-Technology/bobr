@@ -76,6 +76,10 @@ func connection(getenv func(string) string) (conn, error) {
 	if c.url == "" {
 		c.url = defaultURL
 	}
+	// The key goes into the Authorization header, which cannot carry a control character.
+	if headerProblem(map[string]string{"Authorization": c.key}) != "" {
+		return conn{}, errors.New("the bobr key (BOBR_KEY or the config file) cannot hold a line break or another control character")
+	}
 	return c, nil
 }
 

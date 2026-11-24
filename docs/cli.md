@@ -4,7 +4,7 @@ The `bobr` CLI is built for people and for coding agents. An agent reads stdout 
 
 1. **`--json` gives exactly one JSON value on stdout, whatever happens:** success, an error answer, a usage error, a bad config, a server that cannot be reached. The only exception is `--help`, which prints help text: use `bobr schema` for every command as JSON.
 2. **Every write has a dry run.** A command that changes config takes `--reason`, `--on-behalf-of` and `--dry-run`.
-3. **No prompts.** `bobr` never asks a question, in a terminal or out of one. It reads standard input only for an argument given as `-`, today `bobr vendor key set <vendor> --value -`.
+3. **No prompts.** `bobr` never asks a question, in a terminal or out of one. It reads standard input only for an argument given as `-`, today `bobr vendor key set <vendor> --value -`, `bobr apply -` and `bobr ledger import -`.
 4. **The exit code says what to do next:** fix the command, fix the config, retry, or stop.
 
 ## Exit codes
@@ -48,13 +48,13 @@ A write whose new spec equals the stored one answers 200 with `"changed": false`
 {"error": {"code": "conflict", "message": "operation support.reply exists"}}
 ```
 
-**A usage error** (exit 2), from an unknown command, an unknown flag, a missing argument, a bad value, an unexpected word, or a `--reason` or `--on-behalf-of` with a line break, which HTTP cannot carry:
+**A usage error** (exit 2), from an unknown command, an unknown flag, a missing argument, a bad value, an unexpected word, or a `--reason`, an `--on-behalf-of` or a written object's name with a line break, which HTTP cannot carry (a write's default reason repeats the name):
 
 ```json
 {"error": {"code": "usage", "message": "bobr group add: flag provided but not defined: -no-such-flag"}}
 ```
 
-**No usable config** (exit 3): the config file cannot be read or parsed, the bobr URL is not an `http://` or `https://` URL, `BOBR_URL` names another server than the one the saved key is for and `BOBR_KEY` is unset, or `bobr init` finds `HOME` unset:
+**No usable config** (exit 3): the config file cannot be read or parsed, the bobr URL is not an `http://` or `https://` URL, `BOBR_URL` names another server than the one the saved key is for and `BOBR_KEY` is unset, the key (`BOBR_KEY` or the config file) or `BOBR_BOOTSTRAP_TOKEN` holds a line break or another control character, or `bobr init` finds `HOME` unset:
 
 ```json
 {"error": {"code": "config", "message": "BOBR_URL is http://bobr-b:8080, but the key in /home/dev/.config/bobr/config.json was saved for http://bobr-a:8080; set BOBR_KEY to a key for http://bobr-b:8080, so the saved key is not sent to another server"}}
@@ -125,7 +125,7 @@ BOBR_URL=http://127.0.0.1:8080 bobr group add support --curl
 curl -sS -X PUT 'http://127.0.0.1:8080/admin/v1/objects/group/support' -H "Authorization: Bearer $BOBR_KEY" -H 'X-Bobr-Reason: bobr group add support' -H 'Content-Type: application/json' --data-binary '{"expected_version":0,"spec":{}}'
 ```
 
-Under `--json` it prints `{"curl": "<line>"}`. A command that takes a secret from standard input (today `vendor key set`) refuses `--curl` as a usage error, since the line would hold the secret.
+Under `--json` it prints `{"curl": "<line>"}`. A command that takes a secret from standard input (today `vendor key set`) refuses `--curl` as a usage error, since the line would hold the secret. `bobr apply - --curl` holds no secret: it reads the file from standard input and puts it in the line.
 
 ## `bobr schema`
 
