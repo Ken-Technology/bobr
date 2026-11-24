@@ -1,7 +1,7 @@
 // Copyright 2026 The bobr Authors
 // SPDX-License-Identifier: Apache-2.0
 
-// Package api is bobr's HTTP API: the admin routes and, in later work, the gateway routes.
+// Package api is bobr's HTTP API: the gateway routes and the admin routes.
 package api
 
 import (

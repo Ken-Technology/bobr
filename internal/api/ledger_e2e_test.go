@@ -146,8 +146,9 @@ func ingestBody(t *testing.T, rows ...map[string]any) string {
 	return string(b)
 }
 
-// TestIngestCalls: posted rows are stored untrusted in the key's project, empty fields are filled, the
-// vendor's cost wins, a row posted twice is skipped, and one bad row refuses the whole request.
+// TestIngestCalls: posted rows are stored untrusted in the key's project, empty fields are filled, bobr
+// prices each row (these name no model, so they cost 0) while the vendor's cost stays in usage, a row
+// posted twice is skipped, and one bad row refuses the whole request.
 func TestIngestCalls(t *testing.T) {
 	srv := servertest.Start(t)
 	srv.RegisterSlice(t, fakevendor.Start(t), nil)
@@ -183,8 +184,8 @@ func TestIngestCalls(t *testing.T) {
 			t.Errorf("%s: call_id %q, id %q, attempt %d, variant %q, cache_status %q", r.ExternalID, r.CallID, r.ID, r.Attempt, r.Variant, r.CacheStatus)
 		}
 	}
-	if a := byExt["ingest-a"]; a.Group != "support" || a.Type != "chat" || a.CostUSD != 0.001234568 || a.CostSource != core.CostPriceTable {
-		t.Errorf("row A: group %q, type %q, cost %v %q; want support, chat, 0.001234568 price_table", a.Group, a.Type, a.CostUSD, a.CostSource)
+	if a := byExt["ingest-a"]; a.Group != "support" || a.Type != "chat" || a.CostUSD != 0 || a.CostSource != core.CostNone {
+		t.Errorf("row A: group %q, type %q, cost %v %q; want support, chat, 0 none", a.Group, a.Type, a.CostUSD, a.CostSource)
 	}
 	if b := byExt["ingest-b"]; b.Group != "unsorted" || b.Type != "external" || b.CostSource != core.CostNone || b.CostUSD != 0 ||
 		b.ErrorMessage != "" || !b.Sensitive || b.ErrorKind != core.ErrServer {
@@ -192,8 +193,8 @@ func TestIngestCalls(t *testing.T) {
 			b.Group, b.Type, b.CostUSD, b.CostSource, b.ErrorMessage, b.Sensitive, b.ErrorKind)
 	}
 	c := byExt["ingest-c"]
-	if c.CostUSD != 0.002 || c.CostSource != core.CostVendorReported || c.Usage.VendorCostUSD == nil || *c.Usage.VendorCostUSD != 0.002 {
-		t.Errorf("row C: cost %v %q, vendor cost %v; want 0.002 vendor_reported", c.CostUSD, c.CostSource, c.Usage.VendorCostUSD)
+	if c.CostUSD != 0 || c.CostSource != core.CostNone || c.Usage.VendorCostUSD == nil || *c.Usage.VendorCostUSD != 0.002 {
+		t.Errorf("row C: cost %v %q, vendor cost %v; want 0 none, and 0.002 kept in usage", c.CostUSD, c.CostSource, c.Usage.VendorCostUSD)
 	}
 	if c.Usage.InputTokens != 60 || c.Usage.CacheReadTokens != 40 || c.Usage.OutputTokens != 5 || c.FinishReason != "stop" || c.Tier != 1 {
 		t.Errorf("row C: usage %+v, finish_reason %q, tier %d", c.Usage, c.FinishReason, c.Tier)
@@ -291,7 +292,8 @@ func TestIngestCalls(t *testing.T) {
 }
 
 // TestIngestNewFields: the fields later workstreams fill are stored as posted when valid, an empty
-// cache status reads off, and caller is the posting key's name whatever the row says.
+// cache status reads off, and caller is the posting key's name whatever the row says. The cost source
+// is bobr's: the row names no model, so none.
 func TestIngestNewFields(t *testing.T) {
 	srv := servertest.Start(t)
 	var created struct {
@@ -322,7 +324,7 @@ func TestIngestNewFields(t *testing.T) {
 	if r.Caller != "app-1" {
 		t.Errorf("caller %q; want app-1, the posting key, not the row's admin", r.Caller)
 	}
-	if r.CacheStatus != core.CachePartial || r.CostSource != core.CostSubscription || r.SavedUSD != 0.25 || r.CachePlanID != 7 ||
+	if r.CacheStatus != core.CachePartial || r.CostSource != core.CostNone || r.SavedUSD != 0.25 || r.CachePlanID != 7 ||
 		r.BudgetAction != core.BudgetOver || r.Lane != core.LaneFlex || r.Payer != core.PayerTenant || r.Run != "eval-1" ||
 		r.TraceID != trace || r.Dimensions != 256 || r.SchemaMode != "json_schema" || r.Usage.UnitKind != "vendor_unit" ||
 		!r.VariantForced || !r.PrivacyMet || r.CatalogModel != "acme/swift-3" {
@@ -516,5 +518,94 @@ func TestIngestImportLaterBatch(t *testing.T) {
 	}
 	if n := ingestCount(t, srv); n != 4 {
 		t.Fatalf("%d rows stored; want the 4 of the first two batches", n)
+	}
+}
+
+// TestIngestPricedByBobr: a call key cannot make up spend. A posted row is priced from bobr's price
+// table whatever cost it claims, a row naming a model bobr does not know costs 0, an admin's import
+// keeps its own cost, and spend splits the rows by trusted.
+func TestIngestPricedByBobr(t *testing.T) {
+	srv := servertest.Start(t)
+	srv.RegisterSlice(t, fakevendor.Start(t), nil)
+	var created struct {
+		Key string `json:"key"`
+	}
+	if err := json.Unmarshal([]byte(srv.MustCLI(t, "key", "create", "app-1", "--role", "call", "--json")), &created); err != nil {
+		t.Fatal(err)
+	}
+	claim := func(ext, model string) map[string]any {
+		return ingestRow(map[string]any{"external_id": ext, "model": model, "vendor": "fake-a",
+			"usage":    map[string]any{"input_tokens": 12, "output_tokens": 5, "vendor_cost_usd": 250000},
+			"cost_usd": 250000, "cost_source": "vendor_reported"})
+	}
+	resp, got := srv.Do(t, "POST", "/v1/ledger/calls", ingestBody(t, claim("priced-posted", "small-1"), claim("priced-nope", "nope")),
+		"Authorization", "Bearer "+created.Key)
+	if resp.StatusCode != http.StatusOK || strings.TrimSpace(string(got)) != `{"inserted":2,"skipped":0}` {
+		t.Fatalf("ingest: %d %s", resp.StatusCode, got)
+	}
+	stored := func() map[string]core.CallRow {
+		t.Helper()
+		srv.Settle(t)
+		rows, _, err := srv.Store.ListCalls(context.Background(), srv.Project, core.CallFilter{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		byExt := map[string]core.CallRow{}
+		for _, r := range rows {
+			byExt[r.ExternalID] = r
+		}
+		return byExt
+	}
+	rows := stored()
+	if r := rows["priced-posted"]; r.CostUSD != 0.000022 || r.CostSource != core.CostPriceTable ||
+		r.Usage.VendorCostUSD == nil || *r.Usage.VendorCostUSD != 250000 {
+		t.Errorf("posted row: cost %v %q, vendor cost %v; want 0.000022 price_table, and 250000 kept in usage",
+			r.CostUSD, r.CostSource, r.Usage.VendorCostUSD)
+	}
+	if r := rows["priced-nope"]; r.CostUSD != 0 || r.CostSource != core.CostNone {
+		t.Errorf("row of model nope: cost %v %q; want 0 none", r.CostUSD, r.CostSource)
+	}
+	if _, total := spendAnswer(t, srv, ""); total.Calls != 2 || !spendNear(total.CostUSD, 0.000022) {
+		t.Fatalf("spend after the posted rows: %+v; want 2 calls costing 0.000022", total)
+	}
+
+	// Two calls through the gateway, trusted: 0.000044.
+	for range 2 {
+		if code := spendCall(t, srv, "support.reply"); code != http.StatusOK {
+			t.Fatalf("call: status %d", code)
+		}
+	}
+	if s, total := spendAnswer(t, srv, "?by=source&trusted=false"); len(s) != 1 || s[0].Key != core.SourceIngest ||
+		total.Calls != 2 || !spendNear(total.CostUSD, 0.000022) {
+		t.Fatalf("trusted=false: %+v, total %+v; want the 2 posted rows costing 0.000022", s, total)
+	}
+	if s, total := spendAnswer(t, srv, "?by=source&trusted=true"); len(s) != 1 || s[0].Key != core.SourceGateway ||
+		total.Calls != 2 || !spendNear(total.CostUSD, 0.000044) {
+		t.Fatalf("trusted=true: %+v, total %+v; want the 2 gateway calls costing 0.000044", s, total)
+	}
+	var cli struct {
+		Total core.SpendRow `json:"total"`
+	}
+	if out := srv.MustCLI(t, "spend", "--trusted", "false", "--json"); json.Unmarshal([]byte(out), &cli) != nil ||
+		cli.Total.Calls != 2 || !spendNear(cli.Total.CostUSD, 0.000022) {
+		t.Fatalf("bobr spend --trusted false --json:\n%s", out)
+	}
+	resp, got = srv.Do(t, "GET", "/admin/v1/spend?trusted=x", "")
+	if e := ingestReadError(t, got); resp.StatusCode != http.StatusBadRequest || e.Error.Code != "invalid" ||
+		e.Error.Message != "trusted must be true or false" {
+		t.Fatalf("trusted=x: %d %s; want 400 invalid", resp.StatusCode, got)
+	}
+
+	// An admin's import of the same row keeps its cost.
+	line, err := json.Marshal(claim("priced-import", "small-1"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp, got = srv.Do(t, "POST", "/admin/v1/ledger/import", string(line)+"\n", "Content-Type", "application/x-ndjson")
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("import: %d %s", resp.StatusCode, got)
+	}
+	if r := stored()["priced-import"]; r.CostUSD != 250000 || r.CostSource != core.CostVendorReported || !r.Trusted {
+		t.Errorf("imported row: cost %v %q, trusted %v; want 250000 vendor_reported, trusted", r.CostUSD, r.CostSource, r.Trusted)
 	}
 }

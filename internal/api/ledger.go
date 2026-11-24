@@ -19,11 +19,12 @@ import (
 	"unicode"
 
 	"github.com/Ken-Technology/bobr/internal/core"
+	"github.com/Ken-Technology/bobr/internal/pricing"
 )
 
 // Ledger rows from outside the gateway: POST /v1/ledger/calls takes rows another app posts and
-// stores them untrusted; POST /admin/v1/ledger/import takes an admin's NDJSON file and stores
-// them trusted. Every row of a request is checked before any is stored.
+// stores them untrusted, priced by bobr; POST /admin/v1/ledger/import takes an admin's NDJSON file
+// and stores them trusted, with their own cost. Every row of a request is checked before any is stored.
 
 const (
 	ingestMaxBody   = 8 << 20  // POST /v1/ledger/calls
@@ -62,9 +63,9 @@ func (a *API) ingestCalls(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	p, now := principal(r), a.p.Clock.Now()
-	ops := a.ingestOperations(p.Project)
+	snap := a.ingestSnapshot(p.Project)
 	for i := range body.Calls {
-		if err := ingestNormalize(&body.Calls[i], ops, p.Project, p.Name, false, "ingest", now); err != nil {
+		if err := ingestNormalize(&body.Calls[i], snap.Operations, snap.Models, p.Project, p.Name, false, "ingest", now); err != nil {
 			bad(fmt.Sprintf("calls[%d]: %v", i, err))
 			return
 		}
@@ -81,7 +82,7 @@ func (a *API) ingestCalls(w http.ResponseWriter, r *http.Request) {
 func (a *API) importCalls(w http.ResponseWriter, r *http.Request) {
 	bad := func(msg string) { writeError(w, FormatAdmin, http.StatusBadRequest, "invalid", msg) }
 	p, now := principal(r), a.p.Clock.Now()
-	ops := a.ingestOperations(p.Project)
+	snap := a.ingestSnapshot(p.Project)
 	sc := bufio.NewScanner(http.MaxBytesReader(w, r.Body, importMaxBody))
 	// ScanLines drops the line end; the buffer holds the longest line allowed and its CRLF.
 	sc.Buffer(make([]byte, 0, 64<<10), importMaxLine+2)
@@ -112,7 +113,7 @@ func (a *API) importCalls(w http.ResponseWriter, r *http.Request) {
 			bad(fmt.Sprintf("line %d: external_id is required", k))
 			return
 		}
-		if err := ingestNormalize(&row, ops, p.Project, p.Name, true, "import", now); err != nil {
+		if err := ingestNormalize(&row, snap.Operations, snap.Models, p.Project, p.Name, true, "import", now); err != nil {
 			bad(fmt.Sprintf("line %d: %v", k, err))
 			return
 		}
@@ -149,31 +150,34 @@ func (a *API) importCalls(w http.ResponseWriter, r *http.Request) {
 
 // normalizeRow checks one posted row and fills what the server owns: the project, caller,
 // trusted and source, the ids and defaults a row may leave out, the group and type from the
-// registry, and an empty error_message on a sensitive row. It returns the first problem as an
-// error whose text names the field, safe to answer as a 400 invalid message.
+// registry, the cost of an untrusted row from bobr's price table, and an empty error_message on a
+// sensitive row. It returns the first problem as an error whose text names the field, safe to
+// answer as a 400 invalid message.
 //
-// It reads the project's registry snapshot for the row's group and type. The two ledger routes
-// read the snapshot once per request and call ingestNormalize, which holds the rules.
+// It reads the project's registry snapshot for the row's group, type and price. The two ledger
+// routes read the snapshot once per request and call ingestNormalize, which holds the rules.
 func (a *API) normalizeRow(row *core.CallRow, project, caller string, trusted bool, source string, now time.Time) error {
-	return ingestNormalize(row, a.ingestOperations(project), project, caller, trusted, source, now)
+	snap := a.ingestSnapshot(project)
+	return ingestNormalize(row, snap.Operations, snap.Models, project, caller, trusted, source, now)
 }
 
-// ingestOperations returns the operations of the project's registry snapshot, or nil when it
-// cannot be read: a row then gets group unsorted and type external.
-func (a *API) ingestOperations(project string) map[string]core.OperationSpec {
+// ingestSnapshot returns the project's registry snapshot, or an empty one when it cannot be read:
+// a row then gets group unsorted and type external, and an untrusted row costs 0 with source none.
+func (a *API) ingestSnapshot(project string) *core.Snapshot {
 	if a.p.Registry == nil {
-		return nil
+		return &core.Snapshot{}
 	}
 	snap, err := a.p.Registry.Snapshot(project)
 	if err != nil || snap == nil {
-		return nil
+		return &core.Snapshot{}
 	}
-	return snap.Operations
+	return snap
 }
 
-// ingestNormalize is normalizeRow with the project's operations already read. caller is the name of
-// the key or person posting the row.
-func ingestNormalize(row *core.CallRow, ops map[string]core.OperationSpec, project, caller string, trusted bool, source string, now time.Time) error {
+// ingestNormalize is normalizeRow with the project's operations and models already read; either may
+// be nil. caller is the name of the key or person posting the row.
+func ingestNormalize(row *core.CallRow, ops map[string]core.OperationSpec, models map[string]core.ModelSpec,
+	project, caller string, trusted bool, source string, now time.Time) error {
 	// The server owns these, whatever the row says.
 	row.Project, row.Trusted, row.Source, row.HasCapture = project, trusted, source, false
 	// An app cannot claim another caller; an import keeps the caller of each row it carries.
@@ -338,6 +342,12 @@ func ingestNormalize(row *core.CallRow, ops map[string]core.OperationSpec, proje
 	if row.SavedUSD, err = ingestMoney("saved_usd", row.SavedUSD); err != nil {
 		return err
 	}
+	if !trusted {
+		// An app's cost is checked above but not kept: bobr prices the row, so a call key cannot make up spend.
+		if row.CostUSD, row.CostSource, err = ingestPrice(row, models); err != nil {
+			return err
+		}
+	}
 
 	switch row.CacheStatus {
 	case "":
@@ -397,6 +407,38 @@ func ingestNormalize(row *core.CallRow, ops map[string]core.OperationSpec, proje
 		}
 	}
 	return nil
+}
+
+// ingestPrice prices an untrusted row from bobr's price table: the model named by the row's model, and
+// its route entry for the row's vendor (and vendor model, when the row sets one), or no entry and so the
+// model's own price. The row's cost_usd, cost_source and usage.vendor_cost_usd are not used; the vendor's
+// cost stays stored in usage. A model that is not registered, or a row with no usage, costs 0 with source none.
+func ingestPrice(row *core.CallRow, models map[string]core.ModelSpec) (float64, core.CostSource, error) {
+	model, ok := models[row.Model]
+	if !ok {
+		return 0, core.CostNone, nil
+	}
+	u := row.Usage
+	u.VendorCostUSD = nil
+	usd, source := pricing.Pricer{}.Cost(model, ingestRouteEntry(model, row.Vendor, row.VendorModel), u)
+	usd, err := ingestMoney("cost_usd", usd)
+	if err != nil {
+		return 0, "", errors.New("usage prices to 1,000,000,000 USD or more, which the ledger cannot store")
+	}
+	return usd, source, nil
+}
+
+// ingestRouteEntry returns the model's first route entry for vendor, and for vendorModel when it is set,
+// or the zero entry, which prices at the model's own price.
+func ingestRouteEntry(model core.ModelSpec, vendor, vendorModel string) core.RouteVendor {
+	for _, tier := range model.Route {
+		for _, rv := range tier.Vendors {
+			if rv.Vendor == vendor && (vendorModel == "" || rv.VendorModel == vendorModel) {
+				return rv
+			}
+		}
+	}
+	return core.RouteVendor{}
 }
 
 // ingestMoney checks an amount in USD and rounds it to the nine decimals the ledger keeps.

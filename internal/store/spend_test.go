@@ -31,6 +31,24 @@ func spendRow(project, callID string, attempt int, at time.Time, op, group, vend
 		Usage: u, CostUSD: cost, CostSource: src, CacheStatus: "off", Trusted: true, Source: "gateway"}
 }
 
+// spendSplit checks that the last row is the total and no other is, and returns the rows before it and the total.
+func spendSplit(t *testing.T, rows []core.SpendRow) ([]core.SpendRow, core.SpendRow) {
+	t.Helper()
+	if len(rows) == 0 || !rows[len(rows)-1].Total {
+		t.Fatalf("the last row is not the total: %+v", rows)
+	}
+	total := rows[len(rows)-1]
+	if total.Key != "" || total.Day != "" || total.Others {
+		t.Fatalf("the total has a key, day or others: %+v", total)
+	}
+	for _, r := range rows[:len(rows)-1] {
+		if r.Total {
+			t.Fatalf("a total before the last row: %+v", rows)
+		}
+	}
+	return rows[:len(rows)-1], total
+}
+
 func spendKeys(rows []core.SpendRow) []string {
 	var out []string
 	for _, r := range rows {
@@ -69,7 +87,8 @@ func TestSpendStore(t *testing.T) {
 		if err != nil {
 			t.Fatalf("Spend(%s, %+v): %v", project, f, err)
 		}
-		return got
+		rows, _ := spendSplit(t, got)
+		return rows
 	}
 	near := func(a, b float64) bool { return math.Abs(a-b) < 1e-12 }
 
@@ -204,9 +223,19 @@ func TestSpendStore(t *testing.T) {
 		t.Fatalf("p4 limit 2: %v", got)
 	}
 
-	// Nothing matches: an empty, non-nil slice.
-	if r, err := st.Spend(ctx, "spend-none", core.SpendFilter{}); err != nil || r == nil || len(r) != 0 {
-		t.Fatalf("empty project: %v, %v", r, err)
+	// Nothing matches: only the total, all zero.
+	if r, err := st.Spend(ctx, "spend-none", core.SpendFilter{}); err != nil || len(r) != 1 || r[0] != (core.SpendRow{Total: true}) {
+		t.Fatalf("empty project: %+v, %v", r, err)
+	}
+
+	// Trusted: call G was posted by an app, every other row of spend-p1 was written by bobr.
+	no, yes := false, true
+	if r := spend("spend-p1", core.SpendFilter{Trusted: &no}); len(r) != 1 || r[0].Key != "billing" || r[0].Calls != 1 || !near(r[0].CostUSD, 0.00003) {
+		t.Fatalf("trusted false: %+v", r)
+	}
+	if r := spend("spend-p1", core.SpendFilter{Trusted: &yes}); len(r) != 2 || r[0].Calls != 1 || !near(r[0].CostUSD, 0.00002) ||
+		r[1].Calls != 2 || !near(r[1].CostUSD, 0.000015) {
+		t.Fatalf("trusted true: %+v", r)
 	}
 
 	// Invalid filters.
@@ -238,7 +267,8 @@ func TestSpendBySeamColumns(t *testing.T) {
 		if err != nil {
 			t.Fatalf("Spend(%+v): %v", f, err)
 		}
-		return got
+		rows, _ := spendSplit(t, got)
+		return rows
 	}
 	near := func(x, y float64) bool { return math.Abs(x-y) < 1e-12 }
 	no := false
@@ -266,5 +296,63 @@ func TestSpendBySeamColumns(t *testing.T) {
 	if !errors.Is(err, core.ErrInvalid) ||
 		!strings.HasPrefix(err.Error(), "by must be group, operation, model, vendor, tier, status, day, run, lane, experiment or source") {
 		t.Fatalf("by job: %v", err)
+	}
+}
+
+// The total counts a call once whatever the grouping, and a call that ran with no cost and no usage
+// is unpriced unless it was a cache hit or failed.
+func TestSpendTotal(t *testing.T) {
+	st := testdb.Store(t)
+	ctx := context.Background()
+	day := time.Date(2026, 11, 2, 9, 0, 0, 0, time.UTC)
+	spend := func(project string, f core.SpendFilter) ([]core.SpendRow, core.SpendRow) {
+		t.Helper()
+		got, err := st.Spend(ctx, project, f)
+		if err != nil {
+			t.Fatalf("Spend(%s, %+v): %v", project, f, err)
+		}
+		return spendSplit(t, got)
+	}
+	near := func(a, b float64) bool { return math.Abs(a-b) < 1e-12 }
+
+	// One call that fell back from fake-a to fake-b.
+	call := core.NewID()
+	fellBack := []core.CallRow{
+		spendRow("spend-total", call, 1, day, "support.reply", "support", "fake-a", "error", 0.000004, core.Usage{InputTokens: 12}),
+		spendRow("spend-total", call, 2, day.Add(time.Second), "support.reply", "support", "fake-b", "ok", 0.000022,
+			core.Usage{InputTokens: 12, OutputTokens: 5}),
+	}
+	fellBack[1].Tier = 1
+	if n, err := st.InsertCalls(ctx, fellBack); err != nil || n != 2 {
+		t.Fatalf("insert: %d, %v", n, err)
+	}
+	for _, by := range []string{"vendor", "status", "tier"} {
+		rows, total := spend("spend-total", core.SpendFilter{By: by})
+		if len(rows) != 2 || rows[0].Calls != 1 || rows[1].Calls != 1 {
+			t.Fatalf("by %s: %+v", by, rows)
+		}
+		if total.Calls != 1 || !near(total.CostUSD, 0.000026) || !near(total.WastedCostUSD, 0.000004) || total.UnpricedCalls != 0 ||
+			total.InputTokens != 24 || total.OutputTokens != 5 || total.Errors != 1 {
+			t.Fatalf("by %s, total: %+v", by, total)
+		}
+	}
+	if _, total := spend("spend-total", core.SpendFilter{By: "operation", Interval: "day", Limit: 1}); total.Calls != 1 || total.Day != "" {
+		t.Fatalf("by operation per day, total: %+v", total)
+	}
+
+	// Unpriced: an ok row with no usage and no cost is; an ok cache hit and an error row are not.
+	noUsage := spendRow("spend-unpriced", core.NewID(), 1, day, "support.reply", "support", "fake-a", "ok", 0, core.Usage{})
+	hit := spendRow("spend-unpriced", core.NewID(), 1, day, "support.reply", "support", "fake-a", "ok", 0, core.Usage{})
+	hit.CacheStatus = core.CacheHit
+	failed := spendRow("spend-unpriced", core.NewID(), 1, day, "support.reply", "support", "fake-a", "error", 0, core.Usage{})
+	if n, err := st.InsertCalls(ctx, []core.CallRow{noUsage, hit, failed}); err != nil || n != 3 {
+		t.Fatalf("insert: %d, %v", n, err)
+	}
+	rows, total := spend("spend-unpriced", core.SpendFilter{})
+	if len(rows) != 1 || rows[0].Calls != 3 || rows[0].UnpricedCalls != 1 || total.Calls != 3 || total.UnpricedCalls != 1 {
+		t.Fatalf("unpriced: %+v, total %+v", rows, total)
+	}
+	if bs, _ := spend("spend-unpriced", core.SpendFilter{By: "status"}); len(bs) != 2 || bs[0].UnpricedCalls != 0 || bs[1].UnpricedCalls != 1 {
+		t.Fatalf("unpriced by status: %+v", bs)
 	}
 }

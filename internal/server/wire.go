@@ -81,7 +81,7 @@ func Wire(cfg config.Config, st core.Store, log *slog.Logger, version string) (a
 
 	p.Router = sessionpin.New(p.Router, monoClock{})
 
-	// The one HTTP client for every address the registry names: the adapters share it, and so does the change webhook.
+	// The one HTTP client for the vendor adapters. The change webhook has its own (above), so a slow receiver never holds the adapters' connections.
 	client := outbound.NewClient(cfg.OutboundPrivate == "deny")
 
 	p.Adapters = map[string]core.Adapter{

@@ -11,7 +11,8 @@ import (
 	"github.com/Ken-Technology/bobr/internal/core"
 )
 
-// getSpend is GET /admin/v1/spend: calls, cost and tokens of the key's project, summed by one dimension.
+// getSpend is GET /admin/v1/spend: calls, cost and tokens of the key's project, summed by one dimension,
+// and the total over every row the filter keeps.
 func (a *API) getSpend(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	f := core.SpendFilter{By: q.Get("by"), Interval: q.Get("interval"), Group: q.Get("group"), Operation: q.Get("operation")}
@@ -34,6 +35,14 @@ func (a *API) getSpend(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	f.Run, f.Source, f.Tagged = seam.Run, seam.Source, seam.Tagged
+	if v := q.Get("trusted"); v != "" {
+		if v != "true" && v != "false" {
+			bad("trusted must be true or false")
+			return
+		}
+		trusted := v == "true"
+		f.Trusted = &trusted
+	}
 	switch {
 	case f.Interval != "" && f.Interval != "day":
 		bad("interval must be day")
@@ -72,10 +81,23 @@ func (a *API) getSpend(w http.ResponseWriter, r *http.Request) {
 		a.writeStoreError(w, FormatAdmin, err)
 		return
 	}
+	// The store's last row is the total, answered on its own.
+	var total core.SpendRow
+	if n := len(rows); n > 0 && rows[n-1].Total {
+		rows, total = rows[:n-1], rows[n-1]
+	}
 	if rows == nil {
 		rows = []core.SpendRow{}
 	}
 	writeJSON(w, http.StatusOK, struct {
-		Rows []core.SpendRow `json:"rows"`
-	}{rows})
+		Rows  []core.SpendRow `json:"rows"`
+		Total spendTotal      `json:"total"`
+	}{rows, spendTotal{SpendRow: total}})
+}
+
+// spendTotal is the total as answered: a SpendRow without key, day and others. Its own Key, always nil,
+// hides the row's, which is written even when empty; day and others are empty on the total, so left out.
+type spendTotal struct {
+	core.SpendRow
+	Key *string `json:"key,omitempty"`
 }

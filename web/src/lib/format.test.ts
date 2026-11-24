@@ -8,6 +8,10 @@ describe('format', () => {
   it('writes money', () => {
     expect(money(18426.4)).toBe('$18,426.40');
     expect(money(0.0042)).toBe('$0.0042');
+    expect(money(0.000022)).toBe('$0.000022');
+    expect(money(0.00001)).toBe('$0.000010');
+    expect(money(-0.000022)).toBe('-$0.000022');
+    expect(money(0.5)).toBe('$0.5000');
     expect(money(0)).toBe('$0.00');
     expect(money(-3.5)).toBe('-$3.50');
     expect(moneyShort(24180.2)).toBe('$24,180');

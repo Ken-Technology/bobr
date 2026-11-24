@@ -141,7 +141,7 @@ func TestPricesEndToEnd(t *testing.T) {
 
 	// --clear starts from an empty price, so only output is priced, and the 12 input tokens
 	// have no rate even after a fallback: that cost is an estimate. This step pins the wiring:
-	// simple.Pricer calls the same cost price_table.
+	// the gateway prices with pricing.Pricer, which calls this cost an estimate.
 	fakeA.SetDefault(fakevendor.Reply{})
 	srv.MustCLI(t, "price", "set", "small-1", "--clear", "--output", "2")
 	if show := srv.MustCLI(t, "price", "show", "small-1"); !strings.Contains(show, "price: output 2\n") {

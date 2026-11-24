@@ -140,8 +140,9 @@ type Store interface {
 	GetCall(ctx context.Context, project, id string) (*CallRow, error)
 	ListCalls(ctx context.Context, project string, f CallFilter) (rows []CallRow, nextCursor string, err error)
 	// Spend sums ledger rows for GET /admin/v1/spend, ordered by Day, then by
-	// Key. An unknown By or Interval, Interval "day" with By "day", or a Limit
-	// outside 0 to 1000, is ErrInvalid.
+	// Key, and then one more row with Total true: the sums over every row the
+	// filter keeps, each call counted once. An unknown By or Interval, Interval
+	// "day" with By "day", or a Limit outside 0 to 1000, is ErrInvalid.
 	Spend(ctx context.Context, project string, f SpendFilter) ([]SpendRow, error)
 
 	// PutCapture stores c's CallID, Project, CreatedAt and ExpiresAt with the

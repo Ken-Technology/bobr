@@ -30,20 +30,40 @@ func spendCall(t *testing.T, srv *servertest.Server, op string) int {
 	return resp.StatusCode
 }
 
-// spendGet reads GET /admin/v1/spend with query and wants 200.
+// spendGet reads GET /admin/v1/spend with query and wants 200. It returns the rows.
 func spendGet(t *testing.T, srv *servertest.Server, query string) []core.SpendRow {
+	t.Helper()
+	rows, _ := spendAnswer(t, srv, query)
+	return rows
+}
+
+// spendAnswer reads GET /admin/v1/spend with query and wants 200. It returns the rows and the total,
+// and fails when the total is missing or has a key, a day or others.
+func spendAnswer(t *testing.T, srv *servertest.Server, query string) ([]core.SpendRow, core.SpendRow) {
 	t.Helper()
 	resp, body := srv.Do(t, "GET", "/admin/v1/spend"+query, "")
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("GET /admin/v1/spend%s: %d %s", query, resp.StatusCode, body)
 	}
 	var ans struct {
-		Rows []core.SpendRow `json:"rows"`
+		Rows  []core.SpendRow `json:"rows"`
+		Total core.SpendRow   `json:"total"`
 	}
 	if err := json.Unmarshal(body, &ans); err != nil || ans.Rows == nil {
 		t.Fatalf("GET /admin/v1/spend%s: %v, %s", query, err, body)
 	}
-	return ans.Rows
+	var raw struct {
+		Total map[string]any `json:"total"`
+	}
+	if err := json.Unmarshal(body, &raw); err != nil || raw.Total == nil {
+		t.Fatalf("GET /admin/v1/spend%s: no total: %v, %s", query, err, body)
+	}
+	for _, k := range []string{"key", "day", "others"} {
+		if _, ok := raw.Total[k]; ok {
+			t.Fatalf("GET /admin/v1/spend%s: the total has %s: %s", query, k, body)
+		}
+	}
+	return ans.Rows, ans.Total
 }
 
 func spendNear(a, b float64) bool { return math.Abs(a-b) < 1e-12 }
@@ -99,6 +119,13 @@ func TestSpendEndToEnd(t *testing.T) {
 		len(v) == 2 && v[1].Key != "fake-b" {
 		t.Fatalf("by vendor: %+v", v)
 	}
+	// The total is the same whatever the grouping.
+	for _, by := range []string{"group", "vendor", "status", "tier"} {
+		if _, total := spendAnswer(t, srv, "?by="+by); total.Calls != 5 || !spendNear(total.CostUSD, 0.000088) ||
+			!spendNear(total.WastedCostUSD, 0.000022) || total.UnpricedCalls != 1 || total.Errors < 1 {
+			t.Fatalf("by %s, total: %+v", by, total)
+		}
+	}
 	st := spendGet(t, srv, "?by=status")
 	if len(st) != 2 || st[0].Key != "error" || st[0].Calls != 1 || !spendNear(st[0].WastedCostUSD, 0.000022) ||
 		st[1].Key != "ok" || st[1].Calls != 4 || !spendNear(st[1].CostUSD, 0.000066) || st[1].WastedCostUSD != 0 {
@@ -137,13 +164,12 @@ func TestSpendEndToEnd(t *testing.T) {
 		t.Fatalf("limit 1 body: %d %s", resp.StatusCode, body)
 	}
 
-	// A range with no calls is an empty list.
+	// A range with no calls is an empty list and a total of zeros.
 	tomorrow := now.AddDate(0, 0, 1)
 	yesterday := now.AddDate(0, 0, -1)
 	for _, q := range []string{"?since=" + url.QueryEscape(tomorrow.Format(time.RFC3339)), "?until=" + url.QueryEscape(yesterday.Format(time.RFC3339))} {
-		resp, body := srv.Do(t, "GET", "/admin/v1/spend"+q, "")
-		if resp.StatusCode != http.StatusOK || strings.TrimSpace(string(body)) != `{"rows":[]}` {
-			t.Fatalf("GET /admin/v1/spend%s: %d %s", q, resp.StatusCode, body)
+		if rows, total := spendAnswer(t, srv, q); len(rows) != 0 || total != (core.SpendRow{}) {
+			t.Fatalf("GET /admin/v1/spend%s: %+v, total %+v", q, rows, total)
 		}
 	}
 
@@ -160,6 +186,8 @@ func TestSpendEndToEnd(t *testing.T) {
 		"?limit=1001":          "limit",
 		"?group=%ff":           "group",
 		"?operation=%00":       "operation",
+		"?trusted=x":           "trusted",
+		"?trusted=1":           "trusted",
 		"?since=" + url.QueryEscape(midnight.Format(time.RFC3339)) + "&until=" + url.QueryEscape(midnight.AddDate(0, 0, -1).Format(time.RFC3339)): "until",
 		"?since=" + url.QueryEscape(midnight.Format(time.RFC3339)) + "&until=" + url.QueryEscape(midnight.Format(time.RFC3339)):                   "until",
 	} {
@@ -192,5 +220,38 @@ func TestSpendEndToEnd(t *testing.T) {
 	}
 	if _, stderr, code := srv.CLI(t, "spend", "--since", "soon"); code != 2 || !strings.Contains(stderr, "--since") {
 		t.Fatalf("bobr spend --since soon: exit %d, %s", code, stderr)
+	}
+}
+
+// TestSpendTotalCountsACallOnce: a call that fell back from fake-a to fake-b is one call on each vendor's
+// row, and one call in the total, in the API and on the CLI's TOTAL line.
+func TestSpendTotalCountsACallOnce(t *testing.T) {
+	srv := servertest.Start(t)
+	fakeA, fakeB := fakevendor.Start(t), fakevendor.Start(t)
+	srv.RegisterSlice(t, fakeA, fakeB)
+	srv.MustCLI(t, "vendor", "key", "set", "fake-b", "--value", "sk-fake-b")
+	fakeB.Key = "sk-fake-b"
+	fakeA.Script(fakevendor.Reply{Status: 429})
+	resp, body := srv.Do(t, "POST", "/v1/chat/completions", `{"model":"small-1","messages":[{"role":"user","content":"hi"}]}`,
+		core.HeaderOperation, "support.reply")
+	if resp.StatusCode != http.StatusOK || resp.Header.Get(core.HeaderFellBack) != "true" {
+		t.Fatalf("call: %d, fell back %q: %s", resp.StatusCode, resp.Header.Get(core.HeaderFellBack), body)
+	}
+
+	v, total := spendAnswer(t, srv, "?by=vendor")
+	if len(v) != 2 || v[0].Key != "fake-a" || v[0].Calls != 1 || v[1].Key != "fake-b" || v[1].Calls != 1 {
+		t.Fatalf("by vendor: %+v", v)
+	}
+	if total.Calls != 1 || !spendNear(total.CostUSD, v[0].CostUSD+v[1].CostUSD) || total.Errors != 1 {
+		t.Fatalf("by vendor, total: %+v", total)
+	}
+	if _, total := spendAnswer(t, srv, "?by=group"); total.Calls != 1 {
+		t.Fatalf("by group, total: %+v", total)
+	}
+
+	out := srv.MustCLI(t, "spend", "--by", "vendor")
+	lines := strings.Split(strings.TrimSpace(out), "\n")
+	if f := strings.Fields(lines[len(lines)-1]); len(f) < 2 || f[0] != "TOTAL" || f[1] != "1" {
+		t.Fatalf("bobr spend --by vendor: the TOTAL line counts %v calls, want 1:\n%s", f, out)
 	}
 }

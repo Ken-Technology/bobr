@@ -160,9 +160,10 @@ type SpendFilter struct {
 	Operation string
 	Limit     int // the costliest keys kept, 1 to 1000; 0 means 10; the rest is one Others row per day. Not used with By "day"
 
-	Run    string // only rows of this eval run or climb
-	Source string // only rows of this source
-	Tagged *bool  // as in CallFilter
+	Run     string // only rows of this eval run or climb
+	Source  string // only rows of this source
+	Tagged  *bool  // as in CallFilter
+	Trusted *bool  // nil does not filter; true: only rows bobr wrote or an admin imported; false: only rows an app posted
 }
 
 // SpendRow is one line of a spend report: the sums of the ledger rows with one
@@ -174,7 +175,7 @@ type SpendRow struct {
 	Calls                int64   `json:"calls"`            // distinct call ids
 	CostUSD              float64 `json:"cost_usd"`
 	WastedCostUSD        float64 `json:"wasted_cost_usd"` // the cost of the rows whose status is not "ok": failed attempts, billed or not
-	UnpricedCalls        int64   `json:"unpriced_calls"`  // distinct calls with a row of cost source "none" that has usage
+	UnpricedCalls        int64   `json:"unpriced_calls"`  // distinct calls with a row of cost source "none" that has usage, or that is "ok" and no cache hit
 	InputTokens          int64   `json:"input_tokens"`
 	CacheReadTokens      int64   `json:"cache_read_tokens"`
 	CacheWriteTokens     int64   `json:"cache_write_tokens"`
@@ -182,6 +183,9 @@ type SpendRow struct {
 	ReasoningTokens      int64   `json:"reasoning_tokens"`
 	OutputTokens         int64   `json:"output_tokens"`
 	Errors               int64   `json:"errors"` // rows whose status is not "ok": failed attempts, not failed calls
+	// Total marks the last row Store.Spend returns: the sums over every row the filter keeps, with Calls
+	// and UnpricedCalls counting each call once. Its Key, Day and Others are empty.
+	Total bool `json:"-"`
 }
 
 // Capture is the stored request and response text of one call.

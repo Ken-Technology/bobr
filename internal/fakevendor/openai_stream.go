@@ -125,17 +125,9 @@ func answerOpenAIStream(w http.ResponseWriter, req Request, r Reply) {
 		return
 	}
 	if in.StreamOptions.IncludeUsage {
-		u := r.Usage
-		if u == nil {
-			u = &Usage{Prompt: 12, Completion: 5}
-		}
 		c := head
 		c.Choices = []streamChoice{}
-		c.Usage = map[string]any{
-			"prompt_tokens": u.Prompt, "completion_tokens": u.Completion, "total_tokens": u.Prompt + u.Completion,
-			"prompt_tokens_details":     map[string]any{"cached_tokens": u.Cached},
-			"completion_tokens_details": map[string]any{"reasoning_tokens": u.Reasoning},
-		}
+		c.Usage = openAIUsage(r.Usage)
 		b, _ := json.Marshal(c)
 		if !send(b) {
 			return

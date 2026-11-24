@@ -20,6 +20,14 @@ describe('sign-in', () => {
     expect(window.location.search).toBe('?fixture=signed-out');
   });
 
+  it('says that nobody can sign in while no project has members', async () => {
+    renderWithApp({ search: '?fixture=signed-out&error=no_members' });
+    expect(await screen.findByText(
+      'Nobody can sign in yet: no project has members. An admin runs bobr member set <email or @domain> --role admin with an admin key, then you sign in again.',
+    )).toBeTruthy();
+    expect(window.location.search).toBe('?fixture=signed-out');
+  });
+
   it('signs in with a key and sends it on every request', async () => {
     const { calls, user } = renderWithApp({ search: '?fixture=key' });
     await user.type(await screen.findByLabelText('API key'), 'bobr_test_key');

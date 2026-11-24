@@ -22,7 +22,6 @@ const CasesDir = "../cases"
 type Case struct {
 	Name        string            `json:"name"`
 	Description string            `json:"description"`
-	Needs       []string          `json:"needs,omitempty"`       // "stream", "ledger_ingest"
 	Key         string            `json:"key,omitempty"`         // "" means the project's admin key
 	VendorKeys  map[string]string `json:"vendor_keys"`           // nil (absent or null) means {"fake-a": "sk-fake-a"}; {} means none. No omitempty: Run re-encodes the case, and omitempty would turn {} into absent
 	ConfigPath  string            `json:"config_path,omitempty"` // sent in the config message when set
@@ -133,11 +132,6 @@ func loadFile(path string) (Case, error) {
 	}
 	if !caseName.MatchString(c.Name) {
 		return c, fmt.Errorf("name %q must match [a-z0-9_]+", c.Name)
-	}
-	for _, n := range c.Needs {
-		if n != "stream" && n != "ledger_ingest" {
-			return c, fmt.Errorf("needs %q: the features are stream and ledger_ingest", n)
-		}
 	}
 	if len(c.Steps) == 0 {
 		return c, fmt.Errorf("the case has no steps")

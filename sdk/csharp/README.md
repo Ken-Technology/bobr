@@ -58,13 +58,15 @@ using var bobr = new BobrClient(new BobrOptions
 
 A timeout, a 401 and any error bobr itself answers are errors, never a reason to fall back: the gateway may still be calling the vendor.
 
+The client writes the config file with mode 0600, and on Unix it ignores a config file that its group or other users may read, write or run: another local user could plant a `base_url` there that receives your vendor key. The file holds no keys.
+
 ## Errors
 
 Every failure is a `BobrException`:
 
 | Member | What it is |
 | -- | -- |
-| `Code` | the error kind on a call (`rate_limit`, `server_error`, `context_length`, ...), bobr's error code, `http_<status>` when the answer had none, or one of the client's own: `gateway_unreachable`, `vendor_error`, `timeout`, `stream_error` |
+| `Code` | the error kind on a call (`rate_limit`, `server_error`, `context_length`, ...), bobr's error code, `http_<status>` when the answer had none, or one of the client's own: `gateway_unreachable`, `vendor_error`, `timeout`, `stream_error` and `bad_response` (a 200 answer that is not a JSON object) |
 | `Message` | bobr's message, or the status line |
 | `Status` | the HTTP status; 0 when there was no HTTP answer |
 | `RetryAfter` | the `Retry-After` header; `TimeSpan.Zero` when absent |
@@ -78,13 +80,13 @@ The client never retries. An answer with a call id is final: the gateway already
 | `BobrOptions` | Default |
 | -- | -- |
 | `Url` | `BOBR_URL`, else `http://localhost:8080` |
-| `Key` | `BOBR_KEY` |
+| `Key` | `BOBR_KEY`; it must be printable ASCII, or the constructor throws `ArgumentException` |
 | `VendorKeys` | none |
 | `Timeout` | 60 seconds, for the response headers of each request; a stream's body has none |
 | `ResolveTtl` | 5 minutes |
 | `ConfigPath` | none: the config cache lives in memory only |
 
-`new BobrClient(options, http)` takes your own `HttpClient` too. The client never disposes it; give it `Timeout = Timeout.InfiniteTimeSpan`, since the client applies its own timeout.
+`new BobrClient(options, http)` takes your own `HttpClient` too. The client never disposes it; give it `Timeout = Timeout.InfiniteTimeSpan`, since the client applies its own timeout. The client's own `HttpClient` never follows a redirect, so a call is sent once and a custom key header never goes to another host; give yours `AllowAutoRedirect = false` too.
 
 ## Tests
 
