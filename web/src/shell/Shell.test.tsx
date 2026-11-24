@@ -73,9 +73,13 @@ describe('shell', () => {
     await user.click(await screen.findByRole('button', { name: 'Account' }));
     const menu = screen.getByRole('menu');
     expect(within(menu).getByText('demo')).toBeTruthy();
+    // A key another tab kept while this server signed in with keys: signing out removes it too.
+    localStorage.setItem('bobr-key', 'bobr_other_tab');
     await user.click(within(menu).getByRole('menuitem', { name: 'Sign out' }));
     expect(await screen.findByRole('link', { name: 'Continue with single sign-on' })).toBeTruthy();
-    expect(calls.some((c) => c.method === 'POST' && c.path === '/auth/logout')).toBe(true);
+    const logout = calls.find((c) => c.method === 'POST' && c.path === '/auth/logout');
+    expect(logout?.headers['Authorization']).toBeUndefined();
+    expect(localStorage.getItem('bobr-key')).toBeNull();
   });
 
   it('signs out with a key by forgetting it', async () => {

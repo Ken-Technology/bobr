@@ -88,6 +88,9 @@ export function SessionProvider(props: { children: ReactNode }) {
         if (live) setS({ status: 'signed-out', mode: 'oidc', roleKnown: false, message: messageOf(e) });
         return;
       }
+      // In oidc mode the cookie signs in. A key kept from key mode would go on every request, be
+      // checked as a key and never fall back to the cookie, so it is removed.
+      if (mode === 'oidc') forgetKey();
       if (mode === 'key' && !storedKey()) {
         if (live) setS({ status: 'signed-out', mode, roleKnown: false });
         return;
@@ -132,6 +135,12 @@ export function SessionProvider(props: { children: ReactNode }) {
       setS({ status: 'signed-out', mode: 'key', roleKnown: false, message: 'Paste an API key.' });
       return;
     }
+    // A key is printable ASCII. fetch refuses a header with anything else, which would read as
+    // bobr not answering.
+    if (!/^[\x21-\x7e]+$/.test(k)) {
+      setS({ status: 'signed-out', mode: 'key', roleKnown: false, message: KEY_REFUSED });
+      return;
+    }
     storeKey(k, keep);
     try {
       const who = await whoami('key');
@@ -147,11 +156,11 @@ export function SessionProvider(props: { children: ReactNode }) {
 
   const signOut = useCallback(async () => {
     const mode = s.mode;
+    // In either mode: a key kept from key mode must not outlive signing out.
+    forgetKey();
     if (mode === 'oidc') {
       // The server may not have /auth/logout yet; the app signs out all the same.
       await api.send('POST', '/auth/logout').catch(() => undefined);
-    } else {
-      forgetKey();
     }
     setS({ status: 'signed-out', mode, roleKnown: false });
   }, [s.mode]);
