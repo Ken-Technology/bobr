@@ -113,6 +113,22 @@ bobr op add support.reply --group support --model small-1 --reason "new support 
 
 A command that sends anything but a `GET` and has no dry run is a decision written down in the contract test (`contractNotAudited`), with the reason it changes no config, like posting ledger rows.
 
+## Any registry object
+
+Five commands work on an object of any kind: `settings`, `vendor`, `model`, `group`, `operation` or `override`. For `settings` the name is `project`, and it can be left out. Each one is also an MCP tool of the same name, with `kind` and `name` as arguments.
+
+| Command | What it does | Example |
+| -- | -- | -- |
+| `get <kind> <name>` | shows the object and its spec | `bobr get model small-1` |
+| `list <kind>` | lists the objects of a kind, with version and last writer | `bobr list operation` |
+| `set <kind> <name>` | merges a JSON patch into the spec (`--patch`), or writes the whole spec (`--spec`); a write that needs `--reason` | `bobr set model small-1 --patch '{"price":{"input":2}}' --reason "new price"` |
+| `delete <kind> <name>` | deletes the object, which a revert brings back; needs `--reason` | `bobr delete group billing --reason "unused"` |
+| `revert <kind> <name>` | undoes the object's newest change | `bobr revert model small-1` |
+
+`set` and `delete` take `--expected-version N`: the write answers `conflict` unless the object is at version N (0: it must not exist yet). The settings object always reads as existing: before its first write it is version 0 with the spec `{}`, so `bobr set settings --patch ...` creates it.
+
+`bobr member set ana@example.com --role admin --reason "first admin"` lets a person (or, with `@example.com`, everyone of a domain) sign in to the web app with a role; `member delete` and `member list` remove and show them.
+
 ## `--curl`
 
 Every catalog command takes `--curl`: it prints the request the command would send as one `curl` line, and sends nothing. The line has the method, the URL with its query, the headers and the JSON body. The key is never printed: the line sends `"Authorization: Bearer $BOBR_KEY"`, so the shell fills it in when you run the line. Set `BOBR_KEY` in that shell when your key lives in the config file.

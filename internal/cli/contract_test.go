@@ -32,6 +32,12 @@ var contractArgs = map[string][]string{
 	"audit revert": {"7"},
 	// op set needs at least one setting to change.
 	"op set": {"support.reply", "--model", "small-2", "--reason", "test"},
+	// The generic object commands need a kind, and set needs a JSON object.
+	"get":    {"model", "small-1"},
+	"list":   {"model"},
+	"set":    {"model", "small-1", "--patch", `{"price":{"input":2}}`, "--reason", "test"},
+	"delete": {"group", "billing", "--reason", "test"},
+	"revert": {"model", "small-1"},
 }
 
 // contractFile is a registry file TestCLIContract writes, which contractLine passes for a File argument
