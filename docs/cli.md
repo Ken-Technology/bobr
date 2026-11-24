@@ -18,6 +18,10 @@ The `bobr` CLI is built for people and for coding agents. An agent reads stdout 
 | 4 | bobr could not be reached or did not answer in time | retry |
 | 5 | bobr answered a 4xx error other than 401 and 429 | do not retry the same command: read `error.code` and change the request |
 | 6 | bobr answered 429 or a 5xx error | retry later |
+| 7 | a check ran and failed | read what failed; fix it; do not retry as is |
+| 8 | a check could not decide yet | retry later, or decide by hand |
+
+Codes 7 and 8 come only from commands that run a check, and each such command's help says which of them it uses.
 
 Nothing is sent on exit 2, and on exit 3 except when bobr itself rejected the key (401). `bobr help` and `bobr` with no arguments list the same codes.
 

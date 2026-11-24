@@ -124,6 +124,10 @@ type Command struct {
 	Build       func(v Values) (Request, error)
 	// Print writes the human form of a successful response body. Nil prints the body as indented JSON.
 	Print func(w io.Writer, body []byte) error
+	// Exit picks the exit code of a 2xx answer from its body: 0, 7 (a check failed) or 8 (a check
+	// could not decide). Nil exits 0. The CLI calls it after it has printed the body; the MCP server
+	// ignores it, since a tool's answer is the body.
+	Exit func(body []byte) int
 	// CLIOnly keeps the command off MCP: the CLI runs it, and the MCP server neither lists nor serves it.
 	CLIOnly bool
 }
