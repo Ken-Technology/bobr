@@ -1,0 +1,95 @@
+// Copyright 2026 The bobr Authors
+// SPDX-License-Identifier: Apache-2.0
+
+package main
+
+import (
+	"bufio"
+	"context"
+	"encoding/json"
+	"io"
+	"net/http"
+	"strings"
+	"testing"
+	"time"
+)
+
+const chatBody = `{"model":"m-1","messages":[{"role":"user","content":"hi"}]}`
+
+func TestRunMaxInFlight(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	pr, pw := io.Pipe()
+	done := make(chan error, 1)
+	go func() {
+		err := run(ctx, []string{"-listen", "127.0.0.1:0", "-max-inflight", "1", "-delay", "300ms"}, pw)
+		pw.CloseWithError(err)
+		done <- err
+	}()
+	line, err := bufio.NewReader(pr).ReadString('\n')
+	url, ok := strings.CutPrefix(strings.TrimSpace(line), "fake vendor at ")
+	if err != nil || !ok {
+		t.Fatalf("first line %q, err %v", line, err)
+	}
+
+	first := make(chan int, 1)
+	go func() {
+		resp, err := http.Post(url+"/v1/chat/completions", "application/json", strings.NewReader(chatBody))
+		if err != nil {
+			first <- 0
+			return
+		}
+		resp.Body.Close()
+		first <- resp.StatusCode
+	}()
+	// Wait until the first request is logged: from then on it is in flight.
+	for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal("the first request never arrived")
+		}
+		resp, err := http.Get(url + "/_fake/requests")
+		if err != nil {
+			t.Fatal(err)
+		}
+		var log struct {
+			Count int `json:"count"`
+		}
+		err = json.NewDecoder(resp.Body).Decode(&log)
+		resp.Body.Close()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if log.Count > 0 {
+			break
+		}
+	}
+	resp, err := http.Post(url+"/v1/chat/completions", "application/json", strings.NewReader(chatBody))
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != 429 || resp.Header.Get("Retry-After") != "1" {
+		t.Fatalf("second: %d %v", resp.StatusCode, resp.Header)
+	}
+	if got := <-first; got != 200 {
+		t.Fatalf("first: %d", got)
+	}
+
+	cancel()
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatalf("run: %v", err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("run did not return after the context ended")
+	}
+}
+
+func TestRunRefusesBadFlags(t *testing.T) {
+	for _, args := range [][]string{{"-delay", "soon"}, {"-max-inflight", "-1"}, {"extra"}} {
+		if err := run(context.Background(), append(args, "-listen", "127.0.0.1:0"), io.Discard); err == nil {
+			t.Fatalf("%q: no error", args)
+		}
+	}
+}

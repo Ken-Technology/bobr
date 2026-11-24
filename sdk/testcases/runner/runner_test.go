@@ -49,7 +49,7 @@ func TestRunnerReportsMismatch(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	problems := runner.RunCase(t, cases[0], runner.Probe(t), func(t *testing.T) runner.Driver { return newRefDriver(t) })
+	problems := runner.RunCase(t, cases[0], func(t *testing.T) runner.Driver { return newRefDriver(t) })
 	got := strings.Join(problems, "\n")
 	if !strings.Contains(got, "case wrong_text, step 1 (sdk)") || !strings.Contains(got, "$.text") {
 		t.Fatalf("mismatch report = %q", got)

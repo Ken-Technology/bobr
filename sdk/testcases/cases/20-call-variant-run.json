@@ -1,7 +1,6 @@
 {
   "name": "call_variant_run",
   "description": "A call naming a variant runs it through the gateway and, with the gateway down, falls back on that variant's own config, its rows marked variant_forced with the run and the trace id.",
-  "needs": ["ledger_ingest"],
   "steps": [
     {"sdk": {"op": "call", "operation": "support.ab", "variant": "cand", "run": "r1",
              "traceparent": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01",

@@ -4,6 +4,7 @@
 package api
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -68,12 +69,23 @@ func (a *API) getObject(w http.ResponseWriter, r *http.Request) {
 		writeError(w, FormatAdmin, http.StatusNotFound, "not_found", err.Error())
 		return
 	}
-	obj, err := a.p.Store.GetObject(r.Context(), principal(r).Project, kind, r.PathValue("name"))
+	obj, err := a.readObject(r.Context(), principal(r).Project, kind, r.PathValue("name"))
 	if err != nil {
 		a.writeStoreError(w, FormatAdmin, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, obj)
+}
+
+// readObject reads one live object. The settings object always reads as existing: before its first write,
+// or after a delete, it is version 0 with the spec {}, so a GET shows it and a PATCH creates it. Any other
+// object that does not exist is core.ErrNotFound.
+func (a *API) readObject(ctx context.Context, project string, kind core.Kind, name string) (*core.Object, error) {
+	obj, err := a.p.Store.GetObject(ctx, project, kind, name)
+	if errors.Is(err, core.ErrNotFound) && kind == core.KindSettings && name == "project" {
+		return &core.Object{Project: project, Kind: kind, Name: name, Spec: json.RawMessage(`{}`)}, nil
+	}
+	return obj, err
 }
 
 func (a *API) putObject(w http.ResponseWriter, r *http.Request) {
@@ -103,6 +115,14 @@ func (a *API) deleteObject(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	in.Delete = true
+	if v := r.URL.Query().Get("expected_version"); v != "" {
+		n, err := strconv.ParseInt(v, 10, 64)
+		if err != nil || n < 0 {
+			writeError(w, FormatAdmin, http.StatusBadRequest, "invalid", "expected_version must be a whole number, 0 or more")
+			return
+		}
+		in.ExpectedVersion = &n
+	}
 	a.writeObject(w, r, in)
 }
 

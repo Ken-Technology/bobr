@@ -298,6 +298,53 @@ func TestStreamTimeoutBoundsFirstContentOnly(t *testing.T) {
 	}
 }
 
+// On the default wiring the route engine puts timeout_ms on the attempt's context. A stream drops that deadline
+// once it commits, so a long answer is never cut at timeout_ms, and timeout_ms still bounds the first content.
+func TestStreamOutlivesTheRouterTimeout(t *testing.T) {
+	srv := servertest.Start(t)
+	fakeA := fakevendor.Start(t)
+	srv.RegisterSlice(t, fakeA, nil)
+	put(t, srv, "model", "small-1", `{"types":["chat"],"price":{"input":1,"output":2},"capabilities":{"thinking_levels":["low","medium","high"]},
+		"route":[{"vendors":[{"vendor":"fake-a","vendor_model":"small-1","timeout_ms":200}]}]}`)
+
+	// Four pieces 150 ms apart: 450 ms after the first content, well past timeout_ms.
+	fakeA.Script(fakevendor.Reply{Text: "one two three four", Stream: &fakevendor.StreamReply{Gap: 150 * time.Millisecond}})
+	resp := streamPost(t, srv, streamSayHi)
+	events := streamEvents(t, resp)
+	if text, _, _ := streamText(t, events); text != "one two three four" || events[len(events)-2] != "[DONE]" {
+		t.Fatalf("events %q", events)
+	}
+	if row := oneRow(t, srv, resp); row.Status != "ok" || !row.Stream || row.LatencyMS < 400 {
+		t.Fatalf("row = %+v", row)
+	}
+
+	fakeA.Script(fakevendor.Reply{Delay: 2 * time.Second})
+	start := time.Now()
+	resp = streamPost(t, srv, streamSayHi)
+	body, _ := io.ReadAll(resp.Body)
+	if took := time.Since(start); took > 1500*time.Millisecond {
+		t.Fatalf("the answer took %v", took)
+	}
+	wantOpenAIError(t, resp, body, http.StatusGatewayTimeout, "timeout", "")
+	if row := oneRow(t, srv, resp); row.ErrorKind != core.ErrTimeout || !row.Stream {
+		t.Fatalf("row = %+v", row)
+	}
+}
+
+// A streamed call refused before any attempt is still recorded as streamed.
+func TestStreamRefusedBeforeAnAttempt(t *testing.T) {
+	srv, fakeA := streamOneVendor(t)
+	resp, body := chat(t, srv, `{"model":"small-9","stream":true,"messages":[{"role":"user","content":"Say hi"}]}`,
+		core.HeaderOperation, "support.nope")
+	wantOpenAIError(t, resp, body, http.StatusNotFound, "not_found", "model small-9 is not registered")
+	if row := oneRow(t, srv, resp); row.Status != "refused" || !row.Stream || row.Vendor != "" {
+		t.Fatalf("row = %+v", row)
+	}
+	if n := len(fakeA.Requests()); n != 0 {
+		t.Fatalf("fake-a got %d requests", n)
+	}
+}
+
 func TestStreamIdleTimeout(t *testing.T) {
 	srv, fakeA := streamOneVendor(t, func(p *api.Parts) { p.StreamIdleTimeout = 200 * time.Millisecond })
 	hold, _ := streamHold(t)

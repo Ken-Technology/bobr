@@ -10,8 +10,8 @@ import (
 )
 
 func init() {
-	formats["/v1/embeddings"] = format{answer: embedAnswer, fail: openAIFail}
-	formats["/v1/rerank"] = format{answer: rerankAnswer, fail: openAIFail}
+	addFormat("/v1/embeddings", format{answer: embedAnswer, fail: openAIFail, missing: openAIMissing, openAI: true, promptOnly: true})
+	addFormat("/v1/rerank", format{answer: rerankAnswer, fail: openAIFail, promptOnly: true})
 }
 
 // embedAnswer writes an OpenAI embeddings answer: one vector per input (a string input counts as one), each
@@ -42,10 +42,11 @@ func embedAnswer(w http.ResponseWriter, req Request, r Reply) {
 		data = append(data, map[string]any{"object": "embedding", "index": i, "embedding": vec})
 	}
 	prompt := embedPromptTokens(r)
-	writeJSON(w, http.StatusOK, map[string]any{
-		"object": "list", "data": data, "model": in.Model,
-		"usage": map[string]any{"prompt_tokens": prompt, "total_tokens": prompt},
-	})
+	usage := map[string]any{"prompt_tokens": prompt, "total_tokens": prompt}
+	if r.Usage != nil && r.Usage.Cost != nil {
+		usage["cost"] = *r.Usage.Cost
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"object": "list", "data": data, "model": in.Model, "usage": usage})
 }
 
 // rerankAnswer writes a rerank answer in the shape Cohere's v2, Jina's and Together's share: document k

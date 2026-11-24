@@ -135,11 +135,13 @@ func (a *API) sendStream(ctx, call context.Context, ad core.Adapter, t core.Targ
 	}
 
 	for out.Err == nil {
+		// Only the wait on the vendor counts toward the idle timeout, never the time the sink takes to write.
+		idleTimer.Reset(idle)
 		c, err := st.Next(sctx)
+		idleTimer.Stop()
 		if err == nil && lim.Idle > 0 && lim.Idle < idle {
 			idle, callerIdle = lim.Idle, true // the gap between two chunks: it starts at the vendor's first one
 		}
-		idleTimer.Reset(idle)
 		if err == io.EOF {
 			break
 		}
@@ -187,6 +189,10 @@ func (a *API) sendStream(ctx, call context.Context, ad core.Adapter, t core.Targ
 		}
 		if !out.Committed {
 			if !chunkHasContent(c) {
+				// A chunk with nothing a sink uses is not held: a vendor may send empty deltas for minutes.
+				if len(c.Content) == 0 && len(c.ToolCalls) == 0 && c.FinishReason == "" && c.Usage == nil {
+					continue
+				}
 				held = append(held, c)
 				continue
 			}

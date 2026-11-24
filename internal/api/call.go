@@ -26,7 +26,7 @@ import (
 )
 
 // The call pipeline: one fixed chain over the core interfaces, for every call
-// type. A later task replaces a part or a hook behind its interface in wire.go
+// type. A workstream replaces a part or a hook behind its interface in wire.go
 // and never edits this chain. Call's doc comment gives the order.
 
 // CallInput is one call after its inbound format is decoded.
@@ -239,7 +239,6 @@ func (a *API) Call(ctx context.Context, in CallInput) *CallResult {
 		row.Status, row.FinishReason, row.ThinkingAsked = "ok", hit.FinishReason, asked
 		row.CacheHitOf, row.SavedUSD = res.Cache.SourceCallID, round9(res.Cache.SavedUSD)
 		if in.Sink != nil {
-			row.Stream = true
 			var err error
 			firstChunkAt, err = replayStream(in.Sink, StreamStart{CallID: res.CallID, Resolved: rs, ResponseID: hit.ID,
 				Trace: res.Trace, Cache: res.Cache}, &hit, a.p.Clock.Now)
@@ -378,11 +377,11 @@ func (a *API) Call(ctx context.Context, in CallInput) *CallResult {
 	if settle != nil { // an admitted attempt the router never reported
 		settle(0)
 	}
-	if err != nil && attempts == 0 {
-		record(a.refusedRow(ctx, res, in, asked, err))
-	}
 	if err == nil && !succeeded {
 		err = errors.New("the router reported success without an answer")
+	}
+	if err != nil && attempts == 0 {
+		record(a.refusedRow(ctx, res, in, asked, err))
 	}
 	res.Err = err
 	if err == nil {
@@ -430,7 +429,10 @@ func inputTokens(req *core.Request) int {
 // back with an error too, when the vendor billed an answer bobr refused.
 func (a *API) attempt(ctx context.Context, snap *core.Snapshot, t core.Target, hop int,
 	do func(ctx context.Context, ad core.Adapter, t core.Target) (core.Usage, error)) (core.Usage, *core.VendorError) {
-	if ctx.Err() != nil {
+	if err := ctx.Err(); err != nil {
+		if errors.Is(err, context.DeadlineExceeded) {
+			return core.Usage{}, &core.VendorError{Kind: core.ErrTimeout, Message: "timed out"}
+		}
 		return core.Usage{}, &core.VendorError{Kind: core.ErrCanceled, Message: "canceled"}
 	}
 	ad := a.p.Adapters[t.Adapter]
@@ -618,7 +620,7 @@ func (a *API) baseRow(res *CallResult, in CallInput) core.CallRow {
 		Tenant: in.Tenant, Entity: in.Entity, UnitKey: in.Unit, Trusted: true, Source: cmp.Or(in.Source, core.SourceGateway),
 		Run: in.Run, Lane: cmp.Or(in.Lane, core.LaneSync), JobID: in.JobID, Payer: core.PayerOperator,
 		TraceID: res.Trace.TraceID, ParentSpanID: res.Trace.ParentID, SessionID: in.Session, Caller: in.Principal.Name,
-		Dimensions: in.Dimensions, VariantForced: in.Variant != "",
+		Dimensions: in.Dimensions, Variant: in.Variant, VariantForced: in.Variant != "", Stream: in.Sink != nil,
 	}
 	if in.AttemptBase > 0 {
 		row.ID = core.NewID() // an earlier run wrote the row whose id is the call id
@@ -700,7 +702,6 @@ func (a *API) attemptRow(res *CallResult, in CallInput, n int, att core.Attempt,
 	row.Vendor, row.VendorModel = att.Target.Vendor, att.Target.VendorModel
 	row.Status, row.HTTPStatus, row.Usage = "ok", att.HTTPStatus, att.Usage
 	row.LatencyMS, row.ThinkingAsked, row.ThinkingSent = att.Latency.Milliseconds(), asked, att.ThinkingSent
-	row.Stream = in.Sink != nil
 	row.TTFTMS = att.TTFT.Milliseconds()
 	if m := att.Budget; m != nil {
 		row.BudgetAction, row.BudgetName = m.Action, m.Budget

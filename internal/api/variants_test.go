@@ -52,9 +52,10 @@ func TestNamedVariantRuns(t *testing.T) {
 func TestUnknownVariantIs404(t *testing.T) {
 	srv, a, c := abVendors(t)
 
-	resp, body := chat(t, srv, sayHi, core.HeaderOperation, "support.ab", core.HeaderVariant, "v9")
-	wantOpenAIError(t, resp, body, 404, "not_found", "operation support.ab has no variant v9")
-	if row := oneRow(t, srv, resp); row.Status != "refused" || !row.VariantForced || row.Operation != "support.ab" {
+	resp, body := chat(t, srv, sayHi, core.HeaderOperation, "support.ab", core.HeaderVariant, "nope")
+	wantOpenAIError(t, resp, body, 404, "not_found", "operation support.ab has no variant nope")
+	// The row keeps the name the caller sent, so a typo in an eval config shows in the ledger.
+	if row := oneRow(t, srv, resp); row.Status != "refused" || !row.VariantForced || row.Variant != "nope" || row.Operation != "support.ab" {
 		t.Fatalf("row = %+v", row)
 	}
 	if n := len(a.Requests()) + len(c.Requests()); n != 0 {

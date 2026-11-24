@@ -56,15 +56,28 @@ func TestAllIsSortedAndComplete(t *testing.T) {
 		}
 	}
 	for _, c := range All() {
-		positional := 0
+		// At most two positional args, declared before every other arg: the CLI reads them in that order.
+		positional, flags := 0, 0
 		for _, a := range c.AllArgs() {
-			if a.Positional {
+			switch {
+			case !a.Positional:
+				flags++
+			case flags > 0:
+				t.Errorf("%v: positional arg %s is declared after a flag", c.Path, a.Name)
+			default:
 				positional++
 			}
 		}
-		if positional > 1 || c.Summary == "" || c.Build == nil {
+		if positional > 2 || c.Summary == "" || c.Build == nil {
 			t.Errorf("%v: %d positional args, summary %q", c.Path, positional, c.Summary)
 		}
+	}
+}
+
+func TestUsage(t *testing.T) {
+	c := Command{Path: []string{"get"}, Args: []Arg{{Name: "kind", Positional: true}, {Name: "name", Positional: true}, {Name: "x"}}}
+	if got := c.Usage(); got != "get <kind> <name>" {
+		t.Errorf("Usage = %q, want get <kind> <name>", got)
 	}
 }
 
@@ -187,7 +200,7 @@ func TestPrepareDefaultsAndSpecs(t *testing.T) {
 // op set given only empty values would send {"settings":{}} and print "is unchanged": a usage error instead.
 func TestOpSetEmptyPatch(t *testing.T) {
 	set := mustFind(t, "op", "set")
-	const want = "give a value for at least one of --model, --thinking, --max-tokens, --temperature: an empty value or 0 changes nothing"
+	const want = "give a value for at least one of --model, --thinking, --max-tokens, --temperature, --sensitive, --vendors: an empty value or 0 changes nothing"
 	for _, v := range []Values{
 		{"name": "support.reply", "max-tokens": 0},
 		{"name": "support.reply", "model": ""},
@@ -209,6 +222,41 @@ func TestOpSetEmptyPatch(t *testing.T) {
 	body, _ := json.Marshal(req.Body)
 	if want := `{"patch":{"settings":{"temperature":0}}}`; string(body) != want {
 		t.Fatalf("op set --temperature 0 body:\n got %s\nwant %s", body, want)
+	}
+}
+
+// op set --sensitive and --vendors (L2): each is a change on its own, --sensitive=false and an empty --vendors included.
+func TestOpSetSensitiveAndVendors(t *testing.T) {
+	set := mustFind(t, "op", "set")
+	for _, c := range []struct {
+		v    Values
+		want string
+	}{
+		{Values{"sensitive": true}, `{"patch":{"sensitive":true}}`},
+		{Values{"sensitive": false}, `{"patch":{"sensitive":false}}`},
+		{Values{"vendors": []string{"fake-b,fake-a"}}, `{"patch":{"settings":{"vendors":["fake-b","fake-a"]}}}`},
+		{Values{"vendors": []any{"fake-b", " fake-a "}}, `{"patch":{"settings":{"vendors":["fake-b","fake-a"]}}}`},
+		{Values{"vendors": []string{""}}, `{"patch":{"settings":{"vendors":null}}}`},
+		{Values{"vendors": []any{}}, `{"patch":{"settings":{"vendors":null}}}`},
+		{Values{"vendors": []string{"fake-a"}, "model": "small-1", "sensitive": true},
+			`{"patch":{"sensitive":true,"settings":{"model":"small-1","vendors":["fake-a"]}}}`},
+		{Values{"sensitive": false, "max-tokens": 0}, `{"patch":{"sensitive":false}}`},
+	} {
+		c.v["name"], c.v["reason"] = "support.reply", "r"
+		req, err := set.Prepare(c.v)
+		if err != nil {
+			t.Errorf("op set %v: %v", c.v, err)
+			continue
+		}
+		if body, _ := json.Marshal(req.Body); string(body) != c.want {
+			t.Errorf("op set %v body:\n got %s\nwant %s", c.v, body, c.want)
+		}
+	}
+	if _, err := set.Build(Values{"name": "support.reply", "vendors": []string{"fake-a,,fake-b"}}); err == nil || !strings.Contains(err.Error(), "empty vendor") {
+		t.Errorf("op set --vendors fake-a,,fake-b: %v", err)
+	}
+	if _, err := set.Build(Values{"name": "support.reply"}); err == nil || !strings.Contains(err.Error(), "--sensitive, --vendors") {
+		t.Errorf("op set with nothing: %v", err)
 	}
 }
 

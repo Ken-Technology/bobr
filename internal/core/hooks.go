@@ -28,7 +28,8 @@ type PromptFiller interface {
 	// Fill may rewrite req, which is nil for a call that is not a chat. It replaces a slice
 	// instead of writing into it: req shares its slices with the caller's request. reported is
 	// X-Bobr-Prompt as the caller sent it, "" for none. An error refuses the call with one refused
-	// row: an error wrapping ErrInvalid answers 400, ErrNotFound 404.
+	// row: an error wrapping ErrInvalid answers 400, ErrNotFound 404. The operation's thinking level
+	// wins over one Fill sets; the max tokens and temperature Fill sets win over the operation's.
 	Fill(ctx context.Context, r *Resolved, req *Request, reported string) (PromptUse, error)
 }
 
@@ -290,7 +291,7 @@ type CallEnd struct {
 	Resolved        *Resolved // nil when resolution failed
 	StartedAt       time.Time // when the pipeline began, before resolve
 	EndedAt         time.Time // when the pipeline ended; for a stream, after its last chunk
-	FirstChunkAt    time.Time // streams: when the first chunk with content went out; zero otherwise (task 44)
+	FirstChunkAt    time.Time // streams: when the first chunk with content went out; zero otherwise
 	Rows            []CallRow // every row the call recorded, in order
 }
 
