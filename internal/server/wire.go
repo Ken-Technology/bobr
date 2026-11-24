@@ -24,6 +24,7 @@ import (
 	"github.com/Ken-Technology/bobr/internal/outbound"
 	"github.com/Ken-Technology/bobr/internal/pool"
 	"github.com/Ken-Technology/bobr/internal/pricing"
+	"github.com/Ken-Technology/bobr/internal/prompts"
 	"github.com/Ken-Technology/bobr/internal/registry"
 	"github.com/Ken-Technology/bobr/internal/route"
 	"github.com/Ken-Technology/bobr/internal/secretbox"
@@ -51,6 +52,7 @@ func Wire(cfg config.Config, st core.Store, log *slog.Logger, version string) (a
 	// part below is built on the wrapped store.
 
 	// prompts: the prompt guard.
+	st = prompts.Wrap(st, log, prompts.DefaultChecks()...)
 
 	// ab: the experiment state guard.
 	st = ab.Guard(st)
@@ -187,6 +189,7 @@ func Wire(cfg config.Config, st core.Store, log *slog.Logger, version string) (a
 	p.Resolver = assign.Wrap(p.Resolver)
 
 	// prompts: the prompt fill.
+	p.Resolver = prompts.NewResolver(p.Resolver, p.Registry)
 
 	// tenancy: privacy, picks and tenant keys.
 	p.Resolver = tenancy.New(p.Resolver)
