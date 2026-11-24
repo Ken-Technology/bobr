@@ -65,6 +65,12 @@ type CallInput struct {
 
 	Variant  string         // X-Bobr-Variant, or the native body's variant: the variant to run; "" draws one
 	Override *core.Settings // the native body's settings, merged last; nil for none. Needs Run and a change key
+
+	// adapters:
+	// Capture returns the request and the answer of a call Do makes, as JSON, for the capture: their text and
+	// parameters, with a core.CapturedMedia in place of each piece of media. Call calls it once, after the
+	// attempt that answered, and only when Resolved.CaptureOn(). nil captures nothing.
+	Capture func() (request, response []byte)
 }
 
 // CallResult is what the inbound encoder answers with.
@@ -373,6 +379,9 @@ func (a *API) Call(ctx context.Context, in CallInput) *CallResult {
 					respJSON, _ := json.Marshal(resp)
 					row.HasCapture = a.p.Capturer.Capture(ctx, row, reqJSON, respJSON)
 				}
+			} else if in.Capture != nil && rs.CaptureOn() {
+				reqJSON, respJSON := in.Capture()
+				row.HasCapture = a.p.Capturer.Capture(ctx, row, reqJSON, respJSON)
 			}
 			answered = row
 		}

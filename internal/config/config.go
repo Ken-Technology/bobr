@@ -60,6 +60,15 @@ type Config struct {
 	CatalogAdminProject string
 	// CatalogOffline is BOBR_CATALOG_OFFLINE: true fetches no public catalog; the embedded seed still loads.
 	CatalogOffline bool
+
+	// adapters:
+	// BOBR_MEDIA_MAX_BYTES, a size like "100MiB", default 100 MiB or BOBR_BODY_BUDGET when that is smaller,
+	// at least 1 MiB and at most BOBR_BODY_BUDGET: the largest body a media route reads.
+	MediaMaxBytes int64
+	// BOBR_SPEECH_MAX_BYTES, a size like "25MiB", default 25 MiB, from 1 MiB to 1 GiB: the largest speech answer bobr buffers.
+	SpeechMaxBytes int64
+	// BOBR_MEDIA_FETCH, "on" (the default) or "off": whether bobr fetches a media URL for a vendor that needs the bytes.
+	MediaFetchOff bool
 }
 
 // Load reads the environment. It returns an error that names every missing or malformed variable at once.
@@ -143,6 +152,29 @@ func Load(getenv func(string) string) (Config, error) {
 		if c.BodyBudget, ok = size(v); !ok || c.BodyBudget < 32<<20 {
 			problems = append(problems, "BOBR_BODY_BUDGET must be a size of at least 32MiB, in bytes or with a MiB or GiB suffix, like 512MiB")
 		}
+	}
+
+	// adapters: the media limits and the media fetch.
+	c.MediaMaxBytes = min(100<<20, c.BodyBudget)
+	if v := get("BOBR_MEDIA_MAX_BYTES"); v != "" {
+		var ok bool
+		if c.MediaMaxBytes, ok = size(v); !ok || c.MediaMaxBytes < 1<<20 || c.MediaMaxBytes > c.BodyBudget {
+			problems = append(problems, "BOBR_MEDIA_MAX_BYTES must be a size of at least 1MiB and at most BOBR_BODY_BUDGET, in bytes or with a MiB or GiB suffix, like 100MiB")
+		}
+	}
+	c.SpeechMaxBytes = 25 << 20
+	if v := get("BOBR_SPEECH_MAX_BYTES"); v != "" {
+		var ok bool
+		if c.SpeechMaxBytes, ok = size(v); !ok || c.SpeechMaxBytes < 1<<20 || c.SpeechMaxBytes > 1<<30 {
+			problems = append(problems, "BOBR_SPEECH_MAX_BYTES must be a size from 1MiB to 1GiB, in bytes or with a MiB or GiB suffix, like 25MiB")
+		}
+	}
+	switch get("BOBR_MEDIA_FETCH") {
+	case "", "on":
+	case "off":
+		c.MediaFetchOff = true
+	default:
+		problems = append(problems, "BOBR_MEDIA_FETCH must be on or off")
 	}
 
 	if c.PublicURL != "" && !httpURL(c.PublicURL) {

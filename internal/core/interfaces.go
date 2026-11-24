@@ -221,6 +221,7 @@ type Store interface {
 	CatalogStore
 
 	// adapters: the vendor adapters' store interface.
+	VerdictStore
 
 	// observability: the spans' and the analytics feed's store interface.
 	ObservabilityStore

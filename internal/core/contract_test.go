@@ -382,6 +382,9 @@ var contractCases = []contractCase{
 		keys: "call_id project operation vendor vendor_model item_id question_id kind value_text value_num probability confidence " +
 			"abstained probability_source created_at expires_at",
 		always: "call_id project operation vendor vendor_model item_id question_id kind abstained probability_source created_at expires_at"},
+	{name: "CapturedMedia",
+		value: CapturedMedia{Role: "input", MIME: "audio/wav", Size: 3, SHA256: "ba78", Host: "example.com"},
+		keys:  "role mime size sha256 host", always: "role"},
 
 	// tenancy: privacy routing, picks and tenant keys.
 	{name: "PrivacyNeed", value: need, keys: "zdr no_training regions", always: ""},

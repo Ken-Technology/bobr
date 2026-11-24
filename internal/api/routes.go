@@ -97,6 +97,27 @@ func (a *API) Routes() []Route {
 
 		{"POST /v1/ledger/calls", core.RoleCall, FormatAdmin, a.ingestCalls},
 
+		// adapters: each route's task replaces its stub in its own file.
+		{"POST /v1/evaluations", core.RoleCall, FormatAdmin, a.evaluations},
+
+		{"POST /v1/audio/transcriptions", core.RoleCall, FormatOpenAI, a.audioTranscriptions},
+
+		{"POST /v1/audio/speech", core.RoleCall, FormatOpenAI, a.audioSpeech},
+
+		{"POST /v1/ocr", core.RoleCall, FormatOpenAI, a.ocr},
+
+		{"POST /v1/images/generations", core.RoleCall, FormatOpenAI, a.imageGenerations},
+
+		{"GET /admin/v1/calls/{id}/verdicts", core.RoleRead, FormatAdmin, a.callVerdicts},
+
+		{"POST /admin/v1/vendors/{name}/test", core.RoleAdmin, FormatAdmin, a.vendorTest},
+
+		{"GET /admin/v1/adapters", core.RoleRead, FormatAdmin, a.listAdapters},
+
+		{"GET /admin/v1/presets", core.RoleRead, FormatAdmin, a.listPresets},
+
+		{"GET /admin/v1/verdicts/drift", core.RoleRead, FormatAdmin, a.verdictDrift},
+
 		// ab: the experiment routes.
 
 		{"GET /admin/v1/experiments", core.RoleRead, FormatAdmin, a.listExperiments},

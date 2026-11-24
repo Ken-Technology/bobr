@@ -92,6 +92,8 @@ func TestLoadAll(t *testing.T) {
 		OIDCClientID:      "client",
 		OIDCClientSecret:  "secret",
 		AllowedDomains:    []string{"example.com", "example.org"},
+		MediaMaxBytes:     100 << 20,
+		SpeechMaxBytes:    25 << 20,
 	}
 	if !reflect.DeepEqual(c, want) {
 		t.Errorf("got %+v, want %+v", c, want)
