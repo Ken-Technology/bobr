@@ -10,6 +10,7 @@ import (
 	"github.com/Ken-Technology/bobr/internal/adapter/anthropic"
 	"github.com/Ken-Technology/bobr/internal/adapter/openai"
 	"github.com/Ken-Technology/bobr/internal/api"
+	"github.com/Ken-Technology/bobr/internal/capture"
 	"github.com/Ken-Technology/bobr/internal/changehook"
 	"github.com/Ken-Technology/bobr/internal/config"
 	"github.com/Ken-Technology/bobr/internal/core"
@@ -61,7 +62,11 @@ func Wire(cfg config.Config, st core.Store, log *slog.Logger, version string) (a
 
 	p.Ledger = ledger.New(st, log, ledger.Options{SpillPath: cfg.LedgerSpill})
 
-	p.Capturer = simple.Capturer{}
+	capBox, err := secretbox.New(cfg.MasterKey, capture.BoxPurpose)
+	if err != nil {
+		return api.Parts{}, err
+	}
+	p.Capturer = capture.New(st, capBox, p.Registry, p.Clock, log, capture.Options{})
 
 	p.Router = sessionpin.New(p.Router, p.Clock)
 
@@ -74,6 +79,8 @@ func Wire(cfg config.Config, st core.Store, log *slog.Logger, version string) (a
 
 		"anthropic": sessionpin.CacheKeys(anthropic.New(client)),
 	}
+
+	p.StreamIdleTimeout = cfg.StreamIdleTimeout
 
 	p.Web = web.Handler()
 

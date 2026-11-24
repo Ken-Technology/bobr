@@ -136,12 +136,7 @@ func (a *API) writeCallError(w http.ResponseWriter, f ErrorFormat, res *CallResu
 		a.p.Log.Error("call failed", "call_id", res.CallID, "err", res.Err)
 		msg = "internal error; the server log has the details"
 	case errors.As(res.Err, &ve):
-		detail := ve.Message
 		switch ve.Kind {
-		case core.ErrAuth:
-			detail = "the vendor did not accept the key bobr holds for it"
-		case core.ErrBilling:
-			detail = "the vendor account is out of credit or over its quota"
 		case core.ErrRateLimit, core.ErrLimited, core.ErrCircuitOpen:
 			secs := max(1, int64(math.Ceil(ve.RetryAfter.Seconds())))
 			w.Header().Set("Retry-After", strconv.FormatInt(secs, 10))
@@ -149,13 +144,7 @@ func (a *API) writeCallError(w http.ResponseWriter, f ErrorFormat, res *CallResu
 				retry = "true"
 			}
 		}
-		msg = string(ve.Kind)
-		if res.Vendor != "" {
-			msg = "vendor " + res.Vendor + ": " + msg
-		}
-		if detail != "" {
-			msg += ": " + detail
-		}
+		msg = callErrorMessage(res)
 		if f == FormatAnthropic && ve.Kind == core.ErrUnavailable {
 			status = http.StatusNotFound
 		}
@@ -167,6 +156,31 @@ func (a *API) writeCallError(w http.ResponseWriter, f ErrorFormat, res *CallResu
 	}
 	w.Header().Set(core.HeaderShouldRetry, retry)
 	writeError(w, f, status, code, msg)
+}
+
+// callErrorMessage is the message of a failed call whose error is a *core.VendorError:
+// "vendor <vendor>: <kind>: <detail>", where the detail is the vendor's message, or fixed text for auth and
+// billing, so the caller never sees an address or a key. For any other error it is the error's own text.
+func callErrorMessage(res *CallResult) string {
+	var ve *core.VendorError
+	if !errors.As(res.Err, &ve) {
+		return res.Err.Error()
+	}
+	detail := ve.Message
+	switch ve.Kind {
+	case core.ErrAuth:
+		detail = "the vendor did not accept the key bobr holds for it"
+	case core.ErrBilling:
+		detail = "the vendor account is out of credit or over its quota"
+	}
+	msg := string(ve.Kind)
+	if res.Vendor != "" {
+		msg = "vendor " + res.Vendor + ": " + msg
+	}
+	if detail != "" {
+		msg += ": " + detail
+	}
+	return msg
 }
 
 // anthropicType is the Anthropic error type for an HTTP status.

@@ -135,8 +135,8 @@ func TestOpenAIChatEndToEnd(t *testing.T) {
 	}
 	row := list.Calls[0]
 	// The first attempt's row id is the call id, so GET /admin/v1/calls/<X-Bobr-Call-Id> finds it.
-	// simple.Capturer keeps nothing and returns false, so the row says has_capture false.
-	if row.ID != callID || row.ErrorMessage != "" || row.HasCapture {
+	// The capture writer keeps the texts, so the row says has_capture true.
+	if row.ID != callID || row.ErrorMessage != "" || !row.HasCapture {
 		t.Fatalf("row id %q, error message %q, has capture %v; call id %q", row.ID, row.ErrorMessage, row.HasCapture, callID)
 	}
 	if row.CallID != callID || row.Attempt != 1 || row.Status != "ok" || row.Vendor != "fake-a" || row.VendorModel != "small-1" ||
