@@ -138,7 +138,7 @@ type Price struct {
 	Output         float64 `json:"output,omitempty"`
 	// For work not billed by token: USD per unit, and what the unit is.
 	PerUnit  float64 `json:"per_unit,omitempty"`
-	UnitKind string  `json:"unit_kind,omitempty"` // "second" | "character" | "image" | "page" | "request"
+	UnitKind string  `json:"unit_kind,omitempty"` // "second" | "character" | "image" | "page" | "request" | "item" | "vendor_unit"
 }
 
 // Capabilities is what a model can do.
@@ -170,6 +170,10 @@ const (
 
 	ErrContextLength ErrorKind = "context_length" // the input is over this model's limit at this vendor
 	ErrUnavailable   ErrorKind = "unavailable"    // the vendor does not serve this model here: 404 model not found, deprecated, region blocked
+
+	ErrBudget  ErrorKind = "budget"  // a budget or spend cap refused the attempt before it was sent
+	ErrExpired ErrorKind = "expired" // a vendor batch ended without answering the row
+	ErrPrivacy ErrorKind = "privacy" // the target does not meet the call's privacy requirement
 )
 
 // Action is what the route engine does after a failed attempt.
@@ -189,6 +193,13 @@ type Limits struct {
 	TPM         int `json:"tpm,omitempty"`
 }
 
+// The lanes of a route entry. A live call runs on sync entries only.
+const (
+	LaneSync  = "sync"  // a live call; "" means sync
+	LaneFlex  = "flex"  // a live call at the vendor's slower, cheaper tier
+	LaneBatch = "batch" // a row of a vendor batch job
+)
+
 // RouteVendor is one vendor in a route tier.
 type RouteVendor struct {
 	Vendor      string               `json:"vendor"`
@@ -197,7 +208,7 @@ type RouteVendor struct {
 	Limits      Limits               `json:"limits,omitzero"`
 	On          map[ErrorKind]Action `json:"on,omitempty"` // overrides DefaultActions
 	ServiceTier string               `json:"service_tier,omitempty"`
-	Batch       bool                 `json:"batch,omitempty"`
+	Lane        string               `json:"lane,omitempty"`  // "" (sync) | "sync" | "flex" | "batch"; Price is this lane's price
 	Price       *Price               `json:"price,omitempty"` // overrides the model's price
 	// Capabilities replaces the model's Capabilities for this vendor when set.
 	// The pipeline maps the thinking level with it, once per target.
@@ -205,6 +216,14 @@ type RouteVendor struct {
 	// TimeoutMS bounds one attempt at this vendor; 0 means only the call's
 	// deadline. For a stream it runs up to the first chunk.
 	TimeoutMS int `json:"timeout_ms,omitempty"`
+}
+
+// LaneOf is the entry's lane: LaneSync when Lane is "".
+func (rv RouteVendor) LaneOf() string {
+	if rv.Lane == "" {
+		return LaneSync
+	}
+	return rv.Lane
 }
 
 // Tier is one step of a route. The route engine tries the next tier when a tier fails.
@@ -215,7 +234,7 @@ type Tier struct {
 // ModelSpec is the spec of a model object: one model identity across vendors.
 type ModelSpec struct {
 	Family       string          `json:"family,omitempty"`
-	Follow       string          `json:"follow,omitempty"` // "" | "latest"
+	Catalog      string          `json:"catalog,omitempty"` // the catalog identity this model is, such as "acme/swift-3"
 	Types        []OperationType `json:"types"`
 	Capabilities Capabilities    `json:"capabilities,omitzero"`
 	Price        Price           `json:"price,omitzero"`
@@ -312,7 +331,8 @@ var DefaultActions = map[ErrorKind]Action{
 	ErrAuth: ActionNextVendor, ErrCircuitOpen: ActionNextVendor, ErrLimited: ActionNextVendor,
 	ErrContextLength: ActionNextVendor, // another vendor may have a longer window
 	ErrUnavailable:   ActionNextVendor,
-	ErrRefused:       ActionStop, ErrBadRequest: ActionStop, ErrCanceled: ActionStop,
+	ErrBudget:        ActionNextVendor, ErrExpired: ActionNextVendor, ErrPrivacy: ActionNextVendor,
+	ErrRefused: ActionStop, ErrBadRequest: ActionStop, ErrCanceled: ActionStop,
 }
 
 // UnsortedGroup is the group an operation gets when a call names one the registry has never seen.
@@ -436,8 +456,8 @@ func (s *VendorSpec) validate(p *problems) {
 }
 
 func (s *ModelSpec) validate(p *problems) {
-	if s.Follow != "" && s.Follow != "latest" {
-		p.add("follow", "must be empty or latest, got %q", s.Follow)
+	if len(s.Catalog) > 256 {
+		p.add("catalog", "must be at most 256 bytes")
 	}
 	if len(s.Types) == 0 {
 		p.add("types", "needs at least one type")
@@ -452,13 +472,21 @@ func (s *ModelSpec) validate(p *problems) {
 	if len(s.Route) == 0 {
 		p.add("route", "needs at least one tier")
 	}
+	seen := map[[2]string]bool{} // vendor and lane
 	for i, tier := range s.Route {
 		field := fmt.Sprintf("route[%d]", i)
 		if len(tier.Vendors) == 0 {
 			p.add(field+".vendors", "needs at least one vendor")
 		}
 		for j := range tier.Vendors {
-			tier.Vendors[j].validate(p, fmt.Sprintf("%s.vendors[%d]", field, j))
+			rv := &tier.Vendors[j]
+			vfield := fmt.Sprintf("%s.vendors[%d]", field, j)
+			rv.validate(p, vfield)
+			key := [2]string{rv.Vendor, rv.LaneOf()}
+			if seen[key] {
+				p.add(vfield, "vendor %s is in lane %s twice", rv.Vendor, rv.LaneOf())
+			}
+			seen[key] = true
 		}
 	}
 }
@@ -495,6 +523,11 @@ func (rv *RouteVendor) validate(p *problems, field string) {
 	if rv.TimeoutMS < 0 {
 		p.add(field+".timeout_ms", "must be >= 0")
 	}
+	switch rv.Lane {
+	case "", LaneSync, LaneFlex, LaneBatch:
+	default:
+		p.add(field+".lane", "must be sync, flex or batch, got %q", rv.Lane)
+	}
 }
 
 func (c *Capabilities) validate(p *problems, field string) {
@@ -513,9 +546,9 @@ func (pr *Price) validate(p *problems, field string) {
 		p.add(field, "prices must be >= 0")
 	}
 	switch pr.UnitKind {
-	case "", "second", "character", "image", "page", "request":
+	case "", "second", "character", "image", "page", "request", "item", "vendor_unit":
 	default:
-		p.add(field+".unit_kind", "must be second, character, image, page or request, got %q", pr.UnitKind)
+		p.add(field+".unit_kind", "must be second, character, image, page, request, item or vendor_unit, got %q", pr.UnitKind)
 	}
 }
 
@@ -675,20 +708,26 @@ type kindError struct {
 func (e *kindError) Error() string { return e.msg }
 func (e *kindError) Unwrap() error { return e.kind }
 
-// EffectiveRoute returns the route a call runs on. With no vendors it is the
-// model's route. With vendors (Settings.Vendors) it is those vendors in that
-// order, one per tier, each the model's own RouteVendor for that name (the
-// first in route order), so its vendor model, limits, price, on rules and
-// capabilities carry over. A name the model's route does not have is an error
-// wrapping ErrInvalid. The result shares nothing a caller may write to with route.
+// EffectiveRoute returns the route a live call runs on: the model's sync entries
+// (LaneOf() == LaneSync), with tiers left empty dropped. Flex and batch entries
+// serve only their lane's work. With vendors (Settings.Vendors) it is those
+// vendors in that order, one per tier, each the model's own sync RouteVendor for
+// that name (the first in route order), so its vendor model, limits, price, on
+// rules and capabilities carry over. A route with no sync entry, and a name the
+// sync route does not have, are errors wrapping ErrInvalid. The result shares
+// nothing a caller may write to with route.
 func EffectiveRoute(model string, route []Tier, vendors []string) ([]Tier, error) {
+	live := syncRoute(route)
+	if len(live) == 0 {
+		return nil, Errorf(ErrInvalid, "model %s has no sync route entry", model)
+	}
 	if len(vendors) == 0 {
-		return route, nil
+		return live, nil
 	}
 	out := make([]Tier, 0, len(vendors))
 next:
 	for _, name := range vendors {
-		for _, tier := range route {
+		for _, tier := range live {
 			for _, rv := range tier.Vendors {
 				if rv.Vendor == name {
 					out = append(out, Tier{Vendors: []RouteVendor{rv}})
@@ -699,6 +738,32 @@ next:
 		return nil, Errorf(ErrInvalid, "vendors names %s, which is not in the route of model %s", name, model)
 	}
 	return out, nil
+}
+
+// syncRoute is route without its flex and batch entries. It returns route itself when it has none.
+func syncRoute(route []Tier) []Tier {
+	other := false
+	for _, tier := range route {
+		for _, rv := range tier.Vendors {
+			other = other || rv.LaneOf() != LaneSync
+		}
+	}
+	if !other {
+		return route
+	}
+	out := make([]Tier, 0, len(route))
+	for _, tier := range route {
+		var vs []RouteVendor
+		for _, rv := range tier.Vendors {
+			if rv.LaneOf() == LaneSync {
+				vs = append(vs, rv)
+			}
+		}
+		if len(vs) > 0 {
+			out = append(out, Tier{Vendors: vs})
+		}
+	}
+	return out
 }
 
 // NeedsAdmin reports whether a registry write needs the admin role, whatever

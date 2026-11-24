@@ -819,10 +819,14 @@ export interface components {
          * @description The class of a failed attempt. `limited` is bobr's own concurrency or
          *     rate limit. `context_length` is a prompt too long for this vendor's
          *     model, and `unavailable` a model this vendor does not serve (any
-         *     more): both move on to the next vendor of the route.
+         *     more): both move on to the next vendor of the route. `budget` is a
+         *     budget or spend cap that refused the attempt before it was sent,
+         *     `expired` a vendor batch that ended without answering the row, and
+         *     `privacy` a target that does not meet the call's privacy requirement:
+         *     all three move on to the next vendor too.
          * @enum {string}
          */
-        ErrorKind: "rate_limit" | "server_error" | "timeout" | "empty_output" | "bad_output" | "billing" | "refused" | "auth" | "bad_request" | "canceled" | "circuit_open" | "limited" | "context_length" | "unavailable";
+        ErrorKind: "rate_limit" | "server_error" | "timeout" | "empty_output" | "bad_output" | "billing" | "refused" | "auth" | "bad_request" | "canceled" | "circuit_open" | "limited" | "context_length" | "unavailable" | "budget" | "expired" | "privacy";
         /**
          * @description What the route engine does after a failed attempt: `retry` the same vendor
          *     (honoring Retry-After), try the `next_vendor` in the tier, the `next_tier`,
@@ -837,8 +841,11 @@ export interface components {
         Role: "system" | "user" | "assistant" | "tool";
         /** @enum {string} */
         PartType: "text" | "image" | "tool_result" | "thinking";
-        /** @enum {string} */
-        CostSource: "vendor_reported" | "price_table" | "estimate" | "none";
+        /**
+         * @description Where a row's cost came from. `subscription` is a call billed to a flat subscription, recorded at cost 0.
+         * @enum {string}
+         */
+        CostSource: "vendor_reported" | "price_table" | "estimate" | "none" | "subscription";
         /**
          * @description The role of an API key or a signed-in user, from lowest to highest.
          * @enum {string}
@@ -900,8 +907,12 @@ export interface components {
         };
         /** @description Where and how to reach a vendor's API. */
         VendorSpec: {
-            /** @enum {string} */
-            adapter: "openai" | "anthropic";
+            /**
+             * @description The API format the vendor speaks: `openai` or `anthropic` in this
+             *     release; later releases add adapters. A client must accept a value
+             *     it does not know.
+             */
+            adapter: string;
             /**
              * Format: uri
              * @description An http or https URL with no user info, query or fragment. A
@@ -953,8 +964,12 @@ export interface components {
             reasoning?: number;
             output?: number;
             per_unit?: number;
-            /** @enum {string} */
-            unit_kind?: "second" | "character" | "image" | "page" | "request";
+            /**
+             * @description What one unit is: `second`, `character`, `image`, `page`,
+             *     `request`, `item` or `vendor_unit` in this release. A client must
+             *     accept a value it does not know.
+             */
+            unit_kind?: string;
         };
         Capabilities: {
             /** @description The levels the model accepts; empty means no thinking control. */
@@ -990,7 +1005,14 @@ export interface components {
                 [key: string]: components["schemas"]["Action"];
             };
             service_tier?: string;
-            batch?: boolean;
+            /**
+             * @description Empty means sync; the entry's price is this lane's; a live call
+             *     runs on sync entries only. `flex` is a live call at the vendor's
+             *     slower, cheaper tier, and `batch` a row of a vendor batch job. A
+             *     vendor is in each lane of a model's route at most once.
+             * @enum {string}
+             */
+            lane?: "sync" | "flex" | "batch";
             price?: components["schemas"]["Price"];
             capabilities?: components["schemas"]["Capabilities"];
             /**
@@ -1005,12 +1027,16 @@ export interface components {
         /** @description One model identity across vendors, with its route. */
         ModelSpec: {
             family?: string;
-            /** @enum {string} */
-            follow?: "" | "latest";
+            /** @description The catalog identity this model is, such as `acme/swift-3`. */
+            catalog?: string;
             types: components["schemas"]["OperationType"][];
             capabilities?: components["schemas"]["Capabilities"];
             price?: components["schemas"]["Price"];
-            /** @description Tiers in the order the route engine tries them. */
+            /**
+             * @description Tiers in the order the route engine tries them. A live call runs on
+             *     the sync entries only, with tiers left empty dropped; a model with
+             *     no sync entry answers a live call 400 `invalid` when it resolves.
+             */
             route: components["schemas"]["Tier"][];
         };
         CachePolicy: {
@@ -1027,9 +1053,9 @@ export interface components {
             model?: string;
             /**
              * @description A vendor order for the call. Set, the route is these vendors in
-             *     this order, one per tier, each with its entry in the model's route
-             *     (its vendor model, limits, price, `on` rules, capabilities). Every
-             *     name must be in the route of the model the settings resolve to,
+             *     this order, one per tier, each with its sync entry in the model's
+             *     route (its vendor model, limits, price, `on` rules, capabilities).
+             *     Every name must be in the sync route of the model the settings resolve to,
              *     checked when the object is written (400 `invalid`) and again when
              *     the call resolves. A level that sets it replaces the level
              *     above; a level that sets another `model` and no `vendors` drops
@@ -1216,6 +1242,8 @@ export interface components {
             output_tokens?: number;
             /** @description Units of work not billed by token, in the price's unit_kind. */
             units?: number;
+            /** @description What `units` counts, as the price's `unit_kind`; absent for token usage. */
+            unit_kind?: string;
             /** @description The cost the vendor reported, when it does. */
             vendor_cost_usd?: number;
             /**
@@ -1346,8 +1374,11 @@ export interface components {
              * @description Time to first chunk, streams only.
              */
             ttft_ms?: number;
-            /** @enum {string} */
-            cache_status?: "off" | "hit" | "miss";
+            /**
+             * @description What the response cache did for the call; on every row of the call.
+             * @enum {string}
+             */
+            cache_status?: "off" | "hit" | "miss" | "partial" | "bypass" | "refresh";
             thinking_asked?: components["schemas"]["ThinkingLevel"];
             thinking_sent?: components["schemas"]["ThinkingLevel"];
             prompt_name?: string;
@@ -1359,12 +1390,86 @@ export interface components {
             config_hash?: string;
             /** @description False for rows other apps post. */
             trusted?: boolean;
-            /** @enum {string} */
-            source?: "gateway" | "ingest" | "import";
+            /**
+             * @description `gateway` for a call through the gateway, `ingest` for a row an app
+             *     posted, `import` for a row from `bobr ledger import`, `playground`
+             *     for a person's trial run through the gateway, `eval` for a call
+             *     bobr's own eval runner made.
+             * @enum {string}
+             */
+            source?: "gateway" | "ingest" | "import" | "playground" | "eval";
             /** @description Unique per project when set. */
             external_id?: string;
             sensitive?: boolean;
             has_capture?: boolean;
+            /** @description Why the response cache bypassed, refreshed or did not store. */
+            cache_reason?: string;
+            /** @description On a cache hit, the `call_id` whose answer was served. */
+            cache_hit_of?: string;
+            /** @description On a cache hit, what that call cost. */
+            saved_usd?: number;
+            /**
+             * Format: int64
+             * @description The vendor prompt-cache plan in force; 0 for none.
+             */
+            cache_plan_id?: number;
+            /**
+             * @description `rerouted` (a spent budget moved the call off a vendor), `over`
+             *     (every vendor was spent; the call went ahead) or `blocked` (a hard
+             *     budget refused the call); absent for none. When several apply,
+             *     blocked wins over over, which wins over rerouted.
+             * @enum {string}
+             */
+            budget_action?: "rerouted" | "over" | "blocked";
+            /** @description The budget behind `budget_action`. */
+            budget_name?: string;
+            /**
+             * @description The lane of the route entry the attempt ran on; rows written before lanes read `sync`.
+             * @enum {string}
+             */
+            lane?: "sync" | "flex" | "batch";
+            /** @description The batch job the row belongs to. */
+            job_id?: string;
+            /** @description The `X-Bobr-Run` the call came with - the eval run or climb it belongs to. */
+            run?: string;
+            /** @description The caller named the variant instead of drawing one. */
+            variant_forced?: boolean;
+            /** @description The A/B experiment the variant was drawn for. */
+            experiment?: string;
+            /** @description The served model's family (the model spec's `family`). */
+            family?: string;
+            /** @description The served model's catalog identity (the model spec's `catalog`). */
+            catalog_model?: string;
+            /** @description 32 lowercase hex characters - the caller's W3C trace id, else the call id without dashes. */
+            trace_id?: string;
+            /** @description 16 lowercase hex characters - the caller's span id; absent when it sent none. */
+            parent_span_id?: string;
+            /** @description The `X-Bobr-Session` header, else the request's session id. */
+            session_id?: string;
+            /** @description The name of the key or person that made the call. */
+            caller?: string;
+            /**
+             * @description Whose vendor key paid for the attempt - `operator` (the project's) or `tenant` (one the call's tenant stored).
+             * @enum {string}
+             */
+            payer?: "operator" | "tenant";
+            /** @description The tenant key the attempt went out with; absent for the operator's. */
+            tenant_key_id?: string;
+            /** @description The call's privacy requirement; absent for none. */
+            privacy?: string;
+            /** @description With `privacy` set, the attempt went to an entry that meets it. */
+            privacy_met?: boolean;
+            /** @description The model a tenant or the call picked; absent for none. */
+            picked?: string;
+            /** @description Embeddings - the dimensions asked for; 0 for none. */
+            dimensions?: number;
+            /**
+             * @description How a JSON output request was sent: `json_schema` (the vendor's own
+             *     JSON schema), `json_object`, or `tool` (a forced tool); absent when
+             *     no JSON output was asked.
+             * @enum {string}
+             */
+            schema_mode?: "json_schema" | "json_object" | "tool";
         };
         /** @description The stored texts of one call, as the server holds them. The API returns them as CaptureText. */
         Capture: {
@@ -1408,11 +1513,23 @@ export interface components {
             vendors?: {
                 [key: string]: components["schemas"]["VendorEndpoint"];
             };
+            /** @description The A/B experiment the variant was drawn for. Not in `config_hash`. */
+            experiment?: string;
+            /**
+             * @description An SDK never calls a vendor directly for this config, even while
+             *     the gateway is down: a hard budget or a privacy rule would not hold
+             *     there. Not in `config_hash`.
+             */
+            no_direct_fallback?: boolean;
         };
         /** @description Where a vendor's API is and how to call it. Never the key reference or the headers. */
         VendorEndpoint: {
-            /** @enum {string} */
-            adapter: "openai" | "anthropic";
+            /**
+             * @description The API format the vendor speaks: `openai` or `anthropic` in this
+             *     release; later releases add adapters. A client must accept a value
+             *     it does not know.
+             */
+            adapter: string;
             /** Format: uri */
             base_url: string;
             /**
@@ -1447,10 +1564,16 @@ export interface components {
                  *     Call routes only: vendor_error (with `kind`; its status follows the
                  *     kind, as `VendorFailed` lists), limited (503: bobr holds too many
                  *     request bodies), canceled (499), loop (508: the call passed through
-                 *     more than 2 bobr gateways).
+                 *     more than 2 bobr gateways), budget_exceeded (429: a hard budget
+                 *     refused the call), privacy_unmet (400: no route entry meets the
+                 *     call's privacy requirement), pick_not_allowed (the model the
+                 *     call or its tenant picked is not one it may pick),
+                 *     tenant_key_required (the call needs a key its tenant stored, and
+                 *     there is none), tenant_key_rejected (the vendor refused the
+                 *     tenant's key).
                  * @enum {string}
                  */
-                code: "unauthorized" | "forbidden" | "not_found" | "invalid" | "conflict" | "no_change" | "internal" | "unavailable" | "vendor_error" | "limited" | "canceled" | "loop";
+                code: "unauthorized" | "forbidden" | "not_found" | "invalid" | "conflict" | "no_change" | "internal" | "unavailable" | "vendor_error" | "limited" | "canceled" | "loop" | "budget_exceeded" | "privacy_unmet" | "pick_not_allowed" | "tenant_key_required" | "tenant_key_rejected";
                 message: string;
                 kind?: components["schemas"]["ErrorKind"];
             };
@@ -1872,8 +1995,10 @@ export interface components {
          *     follows `kind`, as on the OpenAI-compatible route: 400 for
          *     `bad_request`, `refused` and `context_length`, 429 for `rate_limit`,
          *     499 for `canceled`, 503 for `limited` and `circuit_open`, 504 for
-         *     `timeout`, and 502 for `server_error`, `auth`, `billing`,
-         *     `empty_output`, `bad_output` and `unavailable`. `Retry-After` is set
+         *     `timeout` and `expired`, and 502 for `server_error`, `auth`, `billing`,
+         *     `empty_output`, `bad_output` and `unavailable`. A `budget` kind answers
+         *     429 with code `budget_exceeded`, and a `privacy` kind 400 with code
+         *     `privacy_unmet`. `Retry-After` is set
          *     when `kind` is rate_limit, limited or circuit_open. The message never
          *     holds an address or a key; for `auth` and `billing` it is fixed text,
          *     and the vendor's own words stay on the ledger row.
@@ -1881,6 +2006,7 @@ export interface components {
         VendorFailed: {
             headers: {
                 "X-Bobr-Call-Id": components["headers"]["CallId"];
+                "X-Bobr-Trace-Id": components["headers"]["TraceId"];
                 "Retry-After": components["headers"]["RetryAfter"];
                 "x-should-retry": components["headers"]["ShouldRetry"];
                 [name: string]: unknown;
@@ -1904,6 +2030,7 @@ export interface components {
         CallError: {
             headers: {
                 "X-Bobr-Call-Id": components["headers"]["CallId"];
+                "X-Bobr-Trace-Id": components["headers"]["TraceId"];
                 "Retry-After": components["headers"]["RetryAfter"];
                 "x-should-retry": components["headers"]["ShouldRetry"];
                 [name: string]: unknown;
@@ -1928,6 +2055,7 @@ export interface components {
         OpenAIError: {
             headers: {
                 "X-Bobr-Call-Id": components["headers"]["CallId"];
+                "X-Bobr-Trace-Id": components["headers"]["TraceId"];
                 "Retry-After": components["headers"]["RetryAfter"];
                 "x-should-retry": components["headers"]["ShouldRetry"];
                 [name: string]: unknown;
@@ -1944,6 +2072,7 @@ export interface components {
         AnthropicError: {
             headers: {
                 "X-Bobr-Call-Id": components["headers"]["CallId"];
+                "X-Bobr-Trace-Id": components["headers"]["TraceId"];
                 "Retry-After": components["headers"]["RetryAfter"];
                 "x-should-retry": components["headers"]["ShouldRetry"];
                 [name: string]: unknown;
@@ -1989,6 +2118,28 @@ export interface components {
          *     control characters.
          */
         SessionHeader: string;
+        /**
+         * @description The eval run or climb this call belongs to; recorded on its rows as
+         *     `run`. At most 256 bytes of valid UTF-8, with no control characters.
+         */
+        RunHeader: string;
+        /**
+         * @description The prompt version the app rendered, `name@version`; recorded on the
+         *     rows when the server's prompt store holds that version; a server
+         *     without prompts ignores it. At most 256 bytes of valid UTF-8, with no
+         *     control characters.
+         */
+        PromptHeader: string;
+        /**
+         * @description Comma-separated `no-cache`, `no-store`, `max-age=<seconds>`; unknown
+         *     directives are ignored; with the response cache off it changes
+         *     nothing.
+         */
+        CacheControlHeader: string;
+        /** @description W3C trace context, version `00`; a malformed value counts as absent. */
+        TraceParentHeader: string;
+        /** @description W3C vendor trace state, kept with a valid `traceparent`, at most 512 bytes. */
+        TraceStateHeader: string;
     };
     requestBodies: never;
     headers: {
@@ -2001,7 +2152,24 @@ export interface components {
         /** @description The operation variant the call ran. */
         Variant: string;
         /** @description The response cache result. */
-        Cache: "off" | "hit" | "miss";
+        Cache: "off" | "hit" | "miss" | "partial" | "bypass" | "refresh";
+        /** @description On a cache hit, the stored answer's age in whole seconds. */
+        CacheAge: number;
+        /** @description Why the response cache bypassed, refreshed or did not store the answer. */
+        CacheReason: string;
+        /**
+         * @description An RFC 8941 dictionary for the budget closest to its limit: `name`,
+         *     `bucket`, `used`, `remaining`, `resets`, `action`; absent when no
+         *     budget applies.
+         */
+        Budget: string;
+        /** @description The call's trace id - the caller's W3C trace id, else the call id without dashes. */
+        TraceId: string;
+        /**
+         * @description bobr's own time for the call in milliseconds: before the first vendor
+         *     attempt and after the last.
+         */
+        OverheadMs: number;
         /**
          * @description The call's cost in USD, as a decimal. Absent on streamed answers,
          *     whose headers go out before the cost is known.
@@ -2868,6 +3036,28 @@ export interface operations {
                  *     control characters.
                  */
                 "X-Bobr-Session"?: components["parameters"]["SessionHeader"];
+                /**
+                 * @description The eval run or climb this call belongs to; recorded on its rows as
+                 *     `run`. At most 256 bytes of valid UTF-8, with no control characters.
+                 */
+                "X-Bobr-Run"?: components["parameters"]["RunHeader"];
+                /**
+                 * @description The prompt version the app rendered, `name@version`; recorded on the
+                 *     rows when the server's prompt store holds that version; a server
+                 *     without prompts ignores it. At most 256 bytes of valid UTF-8, with no
+                 *     control characters.
+                 */
+                "X-Bobr-Prompt"?: components["parameters"]["PromptHeader"];
+                /**
+                 * @description Comma-separated `no-cache`, `no-store`, `max-age=<seconds>`; unknown
+                 *     directives are ignored; with the response cache off it changes
+                 *     nothing.
+                 */
+                "X-Bobr-Cache-Control"?: components["parameters"]["CacheControlHeader"];
+                /** @description W3C trace context, version `00`; a malformed value counts as absent. */
+                traceparent?: components["parameters"]["TraceParentHeader"];
+                /** @description W3C vendor trace state, kept with a valid `traceparent`, at most 512 bytes. */
+                tracestate?: components["parameters"]["TraceStateHeader"];
             };
             path?: never;
             cookie?: never;
@@ -2893,6 +3083,11 @@ export interface operations {
                     "X-Bobr-Cache": components["headers"]["Cache"];
                     "X-Bobr-Cost": components["headers"]["Cost"];
                     "X-Bobr-Fell-Back": components["headers"]["FellBack"];
+                    "X-Bobr-Cache-Age": components["headers"]["CacheAge"];
+                    "X-Bobr-Cache-Reason": components["headers"]["CacheReason"];
+                    "X-Bobr-Budget": components["headers"]["Budget"];
+                    "X-Bobr-Trace-Id": components["headers"]["TraceId"];
+                    "X-Bobr-Overhead-Ms": components["headers"]["OverheadMs"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -2907,6 +3102,7 @@ export interface operations {
             499: {
                 headers: {
                     "X-Bobr-Call-Id": components["headers"]["CallId"];
+                    "X-Bobr-Trace-Id": components["headers"]["TraceId"];
                     "x-should-retry": components["headers"]["ShouldRetry"];
                     [name: string]: unknown;
                 };
@@ -2929,6 +3125,28 @@ export interface operations {
                 "X-Bobr-Entity"?: components["parameters"]["EntityHeader"];
                 /** @description A stable key for variant assignment, so one unit always gets the same variant. At most 256 bytes of valid UTF-8, with no control characters. */
                 "X-Bobr-Unit"?: components["parameters"]["UnitHeader"];
+                /**
+                 * @description The eval run or climb this call belongs to; recorded on its rows as
+                 *     `run`. At most 256 bytes of valid UTF-8, with no control characters.
+                 */
+                "X-Bobr-Run"?: components["parameters"]["RunHeader"];
+                /**
+                 * @description The prompt version the app rendered, `name@version`; recorded on the
+                 *     rows when the server's prompt store holds that version; a server
+                 *     without prompts ignores it. At most 256 bytes of valid UTF-8, with no
+                 *     control characters.
+                 */
+                "X-Bobr-Prompt"?: components["parameters"]["PromptHeader"];
+                /**
+                 * @description Comma-separated `no-cache`, `no-store`, `max-age=<seconds>`; unknown
+                 *     directives are ignored; with the response cache off it changes
+                 *     nothing.
+                 */
+                "X-Bobr-Cache-Control"?: components["parameters"]["CacheControlHeader"];
+                /** @description W3C trace context, version `00`; a malformed value counts as absent. */
+                traceparent?: components["parameters"]["TraceParentHeader"];
+                /** @description W3C vendor trace state, kept with a valid `traceparent`, at most 512 bytes. */
+                tracestate?: components["parameters"]["TraceStateHeader"];
             };
             path?: never;
             cookie?: never;
@@ -2948,6 +3166,11 @@ export interface operations {
                     "X-Bobr-Variant": components["headers"]["Variant"];
                     "X-Bobr-Cost": components["headers"]["Cost"];
                     "X-Bobr-Fell-Back": components["headers"]["FellBack"];
+                    "X-Bobr-Cache-Age": components["headers"]["CacheAge"];
+                    "X-Bobr-Cache-Reason": components["headers"]["CacheReason"];
+                    "X-Bobr-Budget": components["headers"]["Budget"];
+                    "X-Bobr-Trace-Id": components["headers"]["TraceId"];
+                    "X-Bobr-Overhead-Ms": components["headers"]["OverheadMs"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -2969,6 +3192,28 @@ export interface operations {
                 "X-Bobr-Entity"?: components["parameters"]["EntityHeader"];
                 /** @description A stable key for variant assignment, so one unit always gets the same variant. At most 256 bytes of valid UTF-8, with no control characters. */
                 "X-Bobr-Unit"?: components["parameters"]["UnitHeader"];
+                /**
+                 * @description The eval run or climb this call belongs to; recorded on its rows as
+                 *     `run`. At most 256 bytes of valid UTF-8, with no control characters.
+                 */
+                "X-Bobr-Run"?: components["parameters"]["RunHeader"];
+                /**
+                 * @description The prompt version the app rendered, `name@version`; recorded on the
+                 *     rows when the server's prompt store holds that version; a server
+                 *     without prompts ignores it. At most 256 bytes of valid UTF-8, with no
+                 *     control characters.
+                 */
+                "X-Bobr-Prompt"?: components["parameters"]["PromptHeader"];
+                /**
+                 * @description Comma-separated `no-cache`, `no-store`, `max-age=<seconds>`; unknown
+                 *     directives are ignored; with the response cache off it changes
+                 *     nothing.
+                 */
+                "X-Bobr-Cache-Control"?: components["parameters"]["CacheControlHeader"];
+                /** @description W3C trace context, version `00`; a malformed value counts as absent. */
+                traceparent?: components["parameters"]["TraceParentHeader"];
+                /** @description W3C vendor trace state, kept with a valid `traceparent`, at most 512 bytes. */
+                tracestate?: components["parameters"]["TraceStateHeader"];
             };
             path?: never;
             cookie?: never;
@@ -2988,6 +3233,11 @@ export interface operations {
                     "X-Bobr-Variant": components["headers"]["Variant"];
                     "X-Bobr-Cost": components["headers"]["Cost"];
                     "X-Bobr-Fell-Back": components["headers"]["FellBack"];
+                    "X-Bobr-Cache-Age": components["headers"]["CacheAge"];
+                    "X-Bobr-Cache-Reason": components["headers"]["CacheReason"];
+                    "X-Bobr-Budget": components["headers"]["Budget"];
+                    "X-Bobr-Trace-Id": components["headers"]["TraceId"];
+                    "X-Bobr-Overhead-Ms": components["headers"]["OverheadMs"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -3047,6 +3297,28 @@ export interface operations {
                  *     control characters.
                  */
                 "X-Bobr-Session"?: components["parameters"]["SessionHeader"];
+                /**
+                 * @description The eval run or climb this call belongs to; recorded on its rows as
+                 *     `run`. At most 256 bytes of valid UTF-8, with no control characters.
+                 */
+                "X-Bobr-Run"?: components["parameters"]["RunHeader"];
+                /**
+                 * @description The prompt version the app rendered, `name@version`; recorded on the
+                 *     rows when the server's prompt store holds that version; a server
+                 *     without prompts ignores it. At most 256 bytes of valid UTF-8, with no
+                 *     control characters.
+                 */
+                "X-Bobr-Prompt"?: components["parameters"]["PromptHeader"];
+                /**
+                 * @description Comma-separated `no-cache`, `no-store`, `max-age=<seconds>`; unknown
+                 *     directives are ignored; with the response cache off it changes
+                 *     nothing.
+                 */
+                "X-Bobr-Cache-Control"?: components["parameters"]["CacheControlHeader"];
+                /** @description W3C trace context, version `00`; a malformed value counts as absent. */
+                traceparent?: components["parameters"]["TraceParentHeader"];
+                /** @description W3C vendor trace state, kept with a valid `traceparent`, at most 512 bytes. */
+                tracestate?: components["parameters"]["TraceStateHeader"];
                 "anthropic-version"?: string;
             };
             path?: never;
@@ -3072,6 +3344,11 @@ export interface operations {
                     "X-Bobr-Cache": components["headers"]["Cache"];
                     "X-Bobr-Cost": components["headers"]["Cost"];
                     "X-Bobr-Fell-Back": components["headers"]["FellBack"];
+                    "X-Bobr-Cache-Age": components["headers"]["CacheAge"];
+                    "X-Bobr-Cache-Reason": components["headers"]["CacheReason"];
+                    "X-Bobr-Budget": components["headers"]["Budget"];
+                    "X-Bobr-Trace-Id": components["headers"]["TraceId"];
+                    "X-Bobr-Overhead-Ms": components["headers"]["OverheadMs"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -3093,6 +3370,28 @@ export interface operations {
                  *     control characters.
                  */
                 "X-Bobr-Session"?: components["parameters"]["SessionHeader"];
+                /**
+                 * @description The eval run or climb this call belongs to; recorded on its rows as
+                 *     `run`. At most 256 bytes of valid UTF-8, with no control characters.
+                 */
+                "X-Bobr-Run"?: components["parameters"]["RunHeader"];
+                /**
+                 * @description The prompt version the app rendered, `name@version`; recorded on the
+                 *     rows when the server's prompt store holds that version; a server
+                 *     without prompts ignores it. At most 256 bytes of valid UTF-8, with no
+                 *     control characters.
+                 */
+                "X-Bobr-Prompt"?: components["parameters"]["PromptHeader"];
+                /**
+                 * @description Comma-separated `no-cache`, `no-store`, `max-age=<seconds>`; unknown
+                 *     directives are ignored; with the response cache off it changes
+                 *     nothing.
+                 */
+                "X-Bobr-Cache-Control"?: components["parameters"]["CacheControlHeader"];
+                /** @description W3C trace context, version `00`; a malformed value counts as absent. */
+                traceparent?: components["parameters"]["TraceParentHeader"];
+                /** @description W3C vendor trace state, kept with a valid `traceparent`, at most 512 bytes. */
+                tracestate?: components["parameters"]["TraceStateHeader"];
             };
             path?: never;
             cookie?: never;
@@ -3113,6 +3412,11 @@ export interface operations {
                     "X-Bobr-Cache": components["headers"]["Cache"];
                     "X-Bobr-Cost": components["headers"]["Cost"];
                     "X-Bobr-Fell-Back": components["headers"]["FellBack"];
+                    "X-Bobr-Cache-Age": components["headers"]["CacheAge"];
+                    "X-Bobr-Cache-Reason": components["headers"]["CacheReason"];
+                    "X-Bobr-Budget": components["headers"]["Budget"];
+                    "X-Bobr-Trace-Id": components["headers"]["TraceId"];
+                    "X-Bobr-Overhead-Ms": components["headers"]["OverheadMs"];
                     [name: string]: unknown;
                 };
                 content: {

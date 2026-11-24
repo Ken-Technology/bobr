@@ -122,6 +122,7 @@ type Usage struct {
 	ReasoningTokens      int64           `json:"reasoning_tokens"`        // not counted again in OutputTokens
 	OutputTokens         int64           `json:"output_tokens"`
 	Units                float64         `json:"units,omitempty"`
+	UnitKind             string          `json:"unit_kind,omitempty"`       // what Units counts, as Price.UnitKind; "" for token usage
 	VendorCostUSD        *float64        `json:"vendor_cost_usd,omitempty"` // when the vendor reports a cost
 	Raw                  json.RawMessage `json:"raw,omitempty"`             // the vendor's own usage object, as sent
 }
@@ -134,6 +135,10 @@ type Response struct {
 	ToolCalls    []ToolCall    `json:"tool_calls,omitempty"`
 	FinishReason string        `json:"finish_reason"` // "stop" | "length" | "tool_calls" | "content_filter"
 	Usage        Usage         `json:"usage"`
+	// SchemaMode is how the adapter sent ResponseFormat: "json_schema" (the vendor's own JSON schema),
+	// "json_object", or "tool" (a forced tool); "" when no JSON output was asked. Internal: the
+	// pipeline copies it onto the row.
+	SchemaMode string `json:"-"`
 	// Format is the vendor format the answer came in: "openai" | "anthropic",
 	// set by the adapter that decoded it.
 	Format string `json:"format,omitempty"`

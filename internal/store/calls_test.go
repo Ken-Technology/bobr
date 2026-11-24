@@ -34,6 +34,7 @@ func callRow(callID string, attempt int, op string, at time.Time) core.CallRow {
 		CostUSD: 0.000022, CostSource: core.CostPriceTable, LatencyMS: 120, TTFTMS: 30, CacheStatus: "off",
 		ThinkingAsked: core.ThinkingLow, ThinkingSent: core.ThinkingLow, PromptName: "reply", PromptVersion: 4,
 		Tenant: "t1", Entity: "e1", UnitKey: "u1", ConfigHash: "h1", Trusted: true, Source: "gateway",
+		Lane: core.LaneSync, Payer: core.PayerOperator, // what the store reads back for ""
 	}
 }
 
@@ -153,6 +154,41 @@ func TestCallsLedger(t *testing.T) {
 	}
 	if got, err := st.GetCall(ctx, ledgerProject, e1.CallID); err != nil || got.ExternalID != "ext-1" || got.Trusted {
 		t.Fatalf("get ext-1: %+v %v", got, err)
+	}
+}
+
+// The columns later workstreams fill round-trip, and a row that sets none of them reads back with the
+// column defaults: lane sync, payer operator, cache status off, the rest zero.
+func TestCallsNewColumnsRoundTrip(t *testing.T) {
+	ctx := context.Background()
+	st := testdb.Store(t)
+	t0 := time.Date(2026, 11, 21, 10, 0, 0, 0, time.UTC)
+
+	full := callRow(core.NewID(), 1, "support.reply", t0)
+	full.CacheStatus, full.CacheReason, full.CacheHitOf, full.SavedUSD, full.CachePlanID = core.CacheBypass, "no-store", core.NewID(), 0.000123456, 9
+	full.BudgetAction, full.BudgetName = core.BudgetRerouted, "monthly"
+	full.Lane, full.JobID, full.Run, full.VariantForced, full.Experiment = core.LaneFlex, "job-1", "run-1", true, "exp-1"
+	full.Family, full.CatalogModel = "small", "acme/small-1"
+	full.TraceID, full.ParentSpanID, full.SessionID, full.Caller = "0af7651916cd43dd8448eb211c80319c", "b7ad6b7169203331", "sess-1", "ci"
+	full.Payer, full.TenantKeyID, full.Privacy, full.PrivacyMet, full.Picked = core.PayerTenant, "tk-1", "zdr", true, "small-2"
+	full.Usage.UnitKind, full.Dimensions, full.SchemaMode = "page", 256, "json_schema"
+
+	zero := callRow(core.NewID(), 1, "support.reply", t0)
+	zero.CacheStatus, zero.Lane, zero.Payer = "", "", ""
+
+	if n, err := st.InsertCalls(ctx, []core.CallRow{full, zero}); err != nil || n != 2 {
+		t.Fatalf("insert: %d %v", n, err)
+	}
+	want := zero
+	want.CacheStatus, want.Lane, want.Payer = core.CacheOff, core.LaneSync, core.PayerOperator
+	for _, w := range []core.CallRow{full, want} {
+		got, err := st.GetCall(ctx, ledgerProject, w.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !reflect.DeepEqual(*got, w) {
+			t.Errorf("round trip:\ngot  %+v\nwant %+v", *got, w)
+		}
 	}
 }
 
