@@ -335,6 +335,23 @@ func TestIngestNewFields(t *testing.T) {
 	}
 }
 
+// TestIngestBudgetSwitched: a row with budget_action switched, which the budgets' call path writes, is
+// accepted and stored, so an exported ledger imports again.
+func TestIngestBudgetSwitched(t *testing.T) {
+	srv := servertest.Start(t)
+	body := ingestBody(t, ingestRow(map[string]any{
+		"external_id": "ingest-switched", "budget_action": "switched", "budget_name": "monthly",
+	}))
+	resp, got := srv.Do(t, "POST", "/v1/ledger/calls", body)
+	if resp.StatusCode != http.StatusOK || strings.TrimSpace(string(got)) != `{"inserted":1,"skipped":0}` {
+		t.Fatalf("ingest: %d %s", resp.StatusCode, got)
+	}
+	rows, _, err := srv.Store.ListCalls(context.Background(), srv.Project, core.CallFilter{})
+	if err != nil || len(rows) != 1 || rows[0].BudgetAction != core.BudgetSwitched || rows[0].BudgetName != "monthly" {
+		t.Fatalf("stored rows: %+v, %v", rows, err)
+	}
+}
+
 // TestIngestImportRefusesBadLine: a bad line stores nothing, and the error names the line in the file.
 func TestIngestImportRefusesBadLine(t *testing.T) {
 	srv := servertest.Start(t)
