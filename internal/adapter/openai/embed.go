@@ -35,6 +35,9 @@ func (a *Adapter) Embed(ctx context.Context, t core.Target, req *core.EmbedReque
 		wire.Input = []string{}
 	}
 	body, err := json.Marshal(wire)
+	if err == nil {
+		body, err = withExtraBody(body, t.ExtraBody)
+	}
 	if err != nil {
 		return nil, &core.VendorError{Kind: core.ErrBadRequest, Message: "bobr: the request could not be encoded"}
 	}
@@ -100,6 +103,9 @@ func (a *Adapter) Rerank(ctx context.Context, t core.Target, req *core.RerankReq
 		wire.Documents = []string{}
 	}
 	body, err := json.Marshal(wire)
+	if err == nil {
+		body, err = withExtraBody(body, t.ExtraBody)
+	}
 	if err != nil {
 		return nil, &core.VendorError{Kind: core.ErrBadRequest, Message: "bobr: the request could not be encoded"}
 	}
@@ -177,6 +183,24 @@ func (a *Adapter) Rerank(ctx context.Context, t core.Target, req *core.RerankReq
 		out.Results = append(out.Results, core.RerankResult{Index: r.Index, Score: r.RelevanceScore})
 	}
 	return out, nil
+}
+
+// withExtraBody adds each field of extra that body's top level does not hold (tenancy: a privacy claim's request
+// fields, never over a field bobr wrote). body is a JSON object; with no extra it comes back as it is.
+func withExtraBody(body []byte, extra map[string]json.RawMessage) ([]byte, error) {
+	if len(extra) == 0 {
+		return body, nil
+	}
+	var top map[string]json.RawMessage
+	if err := json.Unmarshal(body, &top); err != nil {
+		return nil, err
+	}
+	for k, v := range extra {
+		if _, written := top[k]; !written && k != "stream" && k != "service_tier" {
+			top[k] = v
+		}
+	}
+	return json.Marshal(top)
 }
 
 // embedPost sends one JSON POST with the same headers as Chat and returns the status, headers and body (at most
