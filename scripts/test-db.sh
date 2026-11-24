@@ -8,18 +8,19 @@
 #   BOBR_TEST_PG_NAME        the container, default bobr-test-pg
 #   BOBR_TEST_PG_PORT        the 127.0.0.1 port a new container publishes,
 #                            default 54329; 0 lets Docker pick a free one
-#   BOBR_TEST_PG_SOCKET_DIR  when set, a host directory the container mounts at
-#                            /var/run/postgresql, where Postgres creates its
-#                            Unix socket, so tests can connect without going
-#                            through Docker's port forwarding
+#   BOBR_TEST_PG_SOCKET_DIR  when set, the container keeps its Unix socket in a
+#                            host directory, so tests can connect without going
+#                            through Docker's port forwarding: a new container
+#                            mounts this directory at /var/run/postgresql, where
+#                            Postgres creates its socket
 #
-# make test reads the real port back with docker port, so it follows whatever
-# port the container has. The container is a throwaway database on your own
-# Docker daemon: one that exists but does not start, for example because
-# another program took its port, that runs without publishing 5432 on the
-# host, or that does not mount BOBR_TEST_PG_SOCKET_DIR when it is set, is
-# removed and created again. A container made with a socket directory still
-# publishes its port.
+# make test reads the real port back with docker port, and the socket directory
+# with docker container inspect, so it follows whatever the container has. The
+# container is a throwaway database on your own Docker daemon: one that exists
+# but does not start, for example because another program took its port, that
+# runs without publishing 5432 on the host, or that keeps its socket only inside
+# the container when BOBR_TEST_PG_SOCKET_DIR is set, is removed and created
+# again. A container made with a socket directory still publishes its port.
 
 set -eu
 
@@ -28,7 +29,13 @@ port=${BOBR_TEST_PG_PORT:-54329}
 sockdir=${BOBR_TEST_PG_SOCKET_DIR:-}
 sockname=.s.PGSQL.5432
 
-if [ -n "$sockdir" ]; then
+# socket_mount prints the host directory a container mounts at /var/run/postgresql.
+socket_mount() {
+	docker container inspect -f '{{range .Mounts}}{{if eq .Destination "/var/run/postgresql"}}{{.Source}}{{end}}{{end}}' "$1"
+}
+
+# prepare_sockdir checks BOBR_TEST_PG_SOCKET_DIR and creates it for a new container.
+prepare_sockdir() {
 	case $sockdir in
 	/*) ;;
 	*)
@@ -53,11 +60,6 @@ if [ -n "$sockdir" ]; then
 		echo "BOBR_TEST_PG_SOCKET_DIR $sockdir is too long: $sockdir/$sockname must fit in 100 bytes" >&2
 		exit 1
 	fi
-fi
-
-# socket_mount prints the host directory a container mounts at /var/run/postgresql.
-socket_mount() {
-	docker container inspect -f '{{range .Mounts}}{{if eq .Destination "/var/run/postgresql"}}{{.Source}}{{end}}{{end}}' "$1"
 }
 
 # create makes the container and starts it. When the start fails it removes the
@@ -82,6 +84,9 @@ create() {
 # picks a port that is free inside its own network namespace, and with several
 # rootless daemons on one host that port can still be taken on the host.
 start_new() {
+	if [ -n "$sockdir" ]; then
+		prepare_sockdir
+	fi
 	tries=1
 	[ "$port" = 0 ] && tries=5
 	i=0
@@ -102,8 +107,10 @@ if id=$(docker container inspect -f '{{.Id}}' "$name" 2>/dev/null); then
 		echo "$name publishes no host port for 5432; removing it and creating it again" >&2
 		docker rm -f -v "$id" >/dev/null
 		start_new
-	elif [ -n "$sockdir" ] && [ "$(socket_mount "$id")" != "$sockdir" ]; then
-		echo "$name does not keep its socket in $sockdir; removing it and creating it again" >&2
+	elif [ -n "$sockdir" ] && [ -z "$(socket_mount "$id")" ]; then
+		# A container with a socket directory is kept whichever directory it is, so
+		# users who share one Docker daemon share its container too.
+		echo "$name keeps its socket only inside the container; removing it and creating it again" >&2
 		docker rm -f -v "$id" >/dev/null
 		start_new
 	fi
@@ -128,16 +135,17 @@ fi
 if [ -n "$sockdir" ]; then
 	# The server listens on TCP only after its first-start setup, so the socket
 	# it has now is the final server's. Check that this host sees it.
+	dir=$(socket_mount "$name")
 	i=0
-	until [ -S "$sockdir/$sockname" ]; do
+	until [ -S "$dir/$sockname" ]; do
 		i=$((i + 1))
 		if [ "$i" -ge 10 ]; then
-			echo "$name is ready, but its socket does not show in $sockdir on this host; Docker Desktop cannot share a Unix socket with the host, so unset BOBR_TEST_PG_SOCKET there" >&2
+			echo "$name is ready, but its socket does not show in $dir on this host; Docker Desktop cannot share a Unix socket with the host, so unset BOBR_TEST_PG_SOCKET there" >&2
 			exit 1
 		fi
 		sleep 1
 	done
-	echo "test Postgres ready on $sockdir/$sockname and $addr"
+	echo "test Postgres ready on $dir/$sockname and $addr"
 	exit 0
 fi
 echo "test Postgres ready on $addr"
