@@ -61,6 +61,31 @@ var routes = []struct{ method, path, role string }{
 	{"POST", "/v1/ledger/calls", "call"},
 	{"POST", "/admin/v1/ledger/import", "admin"},
 	{"POST", "/mcp", "call"},
+
+	// Each workstream adds its routes under its own slot below, so two branches
+	// that each add some merge cleanly.
+
+	// cache:
+
+	// budgets:
+
+	// batch:
+
+	// prompts:
+
+	// evals:
+
+	// ab:
+
+	// catalog:
+
+	// adapters:
+
+	// observability:
+
+	// tenancy:
+
+	// surfaces:
 }
 
 // coreSchemas maps each component schema named after a core struct to that struct.
@@ -80,11 +105,36 @@ var coreSchemas = map[string]any{
 	"CallRow": core.CallRow{}, "SpendRow": core.SpendRow{}, "Capture": core.Capture{}, "APIKey": core.APIKey{},
 	"Resolved": core.Resolved{}, "VendorEndpoint": core.VendorEndpoint{}, "Principal": core.Principal{},
 	"SecretInfo": core.SecretInfo{},
+
+	// Each workstream adds its schemas under its own slot below, so two branches
+	// that each add some merge cleanly.
+
+	// cache:
+
+	// budgets:
+
+	// batch:
+
+	// prompts:
+
+	// evals:
+
+	// ab:
+
+	// catalog:
+
+	// adapters:
+
+	// observability:
+
+	// tenancy:
+
+	// surfaces:
 }
 
 // coreEnums maps each component schema named after a core string type to its values.
 var coreEnums = map[string][]string{
-	"Kind":       strs(append(slices.Clone(core.AllKinds), core.KindKey, core.KindSecret)),
+	"Kind":       strs(append(slices.Clone(core.AllKinds), core.ChangeOnlyKinds...)),
 	"ObjectKind": strs(core.AllKinds), // the kinds of registry objects, a subset of Kind
 	"OperationType": strs([]core.OperationType{core.TypeChat, core.TypeEmbedding, core.TypeRerank,
 		core.TypeTranscription, core.TypeSpeech, core.TypeImage, core.TypeVideo, core.TypeOCR,
@@ -96,6 +146,31 @@ var coreEnums = map[string][]string{
 	"PartType":      strs([]core.PartType{core.PartText, core.PartImage, core.PartToolResult, core.PartThinking}),
 	"CostSource":    strs([]core.CostSource{core.CostVendorReported, core.CostPriceTable, core.CostEstimate, core.CostNone, core.CostSubscription}),
 	"Role4Key":      strs([]core.Role4Key{core.RoleCall, core.RoleRead, core.RoleChange, core.RoleAdmin}),
+
+	// Each workstream adds its enums under its own slot below, so two branches
+	// that each add some merge cleanly.
+
+	// cache:
+
+	// budgets:
+
+	// batch:
+
+	// prompts:
+
+	// evals:
+
+	// ab:
+
+	// catalog:
+
+	// adapters:
+
+	// observability:
+
+	// tenancy:
+
+	// surfaces:
 }
 
 func loadDoc(t *testing.T) *openapi3.T {

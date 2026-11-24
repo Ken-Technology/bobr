@@ -1,0 +1,9 @@
+bobr
+Copyright 2026 The bobr Authors
+
+This product is licensed under the Apache License, Version 2.0 (see LICENSE).
+
+Code ported or adapted from the projects below is credited here, one section per
+project: its name and URL, its license, and the bobr files that hold the port.
+The licenses of the modules and packages bobr links or bundles are in
+THIRD_PARTY_NOTICES.
