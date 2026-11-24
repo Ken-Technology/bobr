@@ -18,11 +18,15 @@ import (
 )
 
 // The exit codes beyond ExitOK, ExitError (now: a local or internal error) and ExitUsage, in cli.go.
+// Only a command that runs a check exits ExitCheckFailed or ExitUndecided.
 const (
 	ExitConfig   = 3 // no usable config or key, or bobr rejected the key (401)
 	ExitNetwork  = 4 // no answer from bobr: refused, reset, DNS, timeout; retry
 	ExitAPI      = 5 // bobr answered a 4xx other than 401 and 429; do not retry
 	ExitAPIRetry = 6 // bobr answered 429 or a 5xx; retry later
+
+	ExitCheckFailed = 7 // a check ran and failed, such as a regression: do not retry; fix what it found
+	ExitUndecided   = 8 // a check could not decide: too few samples, or what it checks gave no answer; retry later
 )
 
 // Error codes the CLI writes itself, for failures that are not an answer from the server.
