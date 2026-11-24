@@ -92,7 +92,7 @@ public sealed partial class BobrClient
         finally
         {
             row["latency_ms"] = clock.ElapsedMilliseconds;
-            Enqueue(row);
+            await EnqueueAsync(row); // the row is in the queue file before the call returns (R12)
         }
     }
 }

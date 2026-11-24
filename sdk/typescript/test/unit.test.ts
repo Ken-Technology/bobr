@@ -58,6 +58,7 @@ test("a call falls back to the first vendor when the gateway gets no answer", as
   const first = await client.call(ask);
   assert.equal(first.via, "gateway");
   assert.equal(first.costUsd, 0.00002);
+  assert.equal(await client.flush(), 0); // waits for the refresh the call started
   assert.ok(seen.some((s) => s.url.startsWith("http://bobr.test/admin/v1/resolve?")), "no resolve after the first call");
 
   gatewayUp = false;
@@ -91,6 +92,7 @@ test("no key for the first vendor is gateway_unreachable, and nothing is sent to
     }),
   });
   await client.call({ operation: "support.reply", messages: [{ role: "user", content: "hi" }] });
+  await client.flush(); // waits for the refresh the call started
   gatewayUp = false;
   const sent = seen.length;
   await assert.rejects(client.call({ operation: "support.reply", messages: [{ role: "user", content: "hi" }] }),
@@ -100,7 +102,7 @@ test("no key for the first vendor is gateway_unreachable, and nothing is sent to
 
 // rig is a client on a fake fetch: bobr at http://bobr.test, the vendor anywhere else. gateway may
 // answer a request to bobr itself; when it returns undefined, the default answer goes out.
-function rig(o: { options?: BobrOptions; config?: object; gateway?: (url: string, init: RequestInit) => Response | Promise<Response> | undefined; vendor?: Handler } = {}) {
+function rig(o: { options?: BobrOptions; config?: object; gateway?: (url: string, init: RequestInit) => Response | Promise<Response | undefined> | undefined; vendor?: Handler } = {}) {
   const seen: Seen[] = [];
   const state = { up: true };
   const client = new Bobr({
@@ -158,8 +160,9 @@ test("R2: the request carries the operation, the scope headers, the key and the 
     "x-bobr-operation": "support.reply", "x-bobr-tenant": "t1", "x-bobr-entity": "e1", "x-bobr-unit": "u1", "x-bobr-session": "s1",
   })) assert.equal(sent.headers.get(h), v, h);
   assert.deepEqual(sent.body, { model: "small-2", messages: ask.messages, max_tokens: 64, temperature: 0, reasoning_effort: "xhigh" });
+  await r.client.flush();
   const q = new URL(r.resolves()[0].url).searchParams;
-  assert.deepEqual(Object.fromEntries(q), { operation: "support.reply", type: "chat", tenant: "t1", entity: "e1", fallback: "true" });
+  assert.deepEqual(Object.fromEntries(q), { operation: "support.reply", type: "chat", model: "small-2", tenant: "t1", entity: "e1", fallback: "true" });
 
   await r.client.call({ ...ask, tenant: "t1", entity: "e1", unit: "u2" });
   assert.equal(r.resolves().length, 1, "a fresh config for the same operation, tenant and entity is not resolved again");
@@ -502,6 +505,7 @@ test("R7: resolve asks for the named variant, else the stable one, and never sen
   const r = rig({ gateway: echoVariant });
   await r.client.call({ ...ask, unit: "u1" });
   await r.client.call({ ...ask, unit: "u1", variant: "cand" });
+  await r.client.flush();
   assert.equal(r.resolves().length, 2, "a named variant has its own cache entry");
   const [stable, named] = r.resolves().map((s) => new URL(s.url).searchParams);
   assert.deepEqual(Object.fromEntries(stable), { operation: "support.reply", type: "chat", fallback: "true" });
@@ -760,6 +764,7 @@ test("R7, R12: the time-to-live counts from the stored time: an old config is re
     await writeFile(configPath, JSON.stringify({ "support.reply\u0000\u0000\u0000": { resolved, at } }));
     const r = rig({ options: { configPath } });
     assert.equal((await r.client.call(ask)).via, "gateway");
+    await r.client.flush();
     assert.equal(r.resolves().length, resolves, `stored at ${at}`);
     if (at === 0) assert.ok(JSON.parse(await readFile(configPath, "utf8"))["support.reply\u0000\u0000\u0000"].at > 0, "the new resolve is stored with its time");
   }
@@ -778,6 +783,93 @@ test("R7: a failed resolve after a call never fails the call, and the old config
   assert.equal(r.resolves().length, 1);
   r.state.up = false;
   assert.equal((await r.client.call(ask)).via, "direct");
+});
+
+test("R7: the refresh after a call runs in the background with the call's model, one per key, and flush waits for it", async () => {
+  const slow = async (url: string) => {
+    if (!url.includes("/admin/v1/resolve")) return undefined;
+    await new Promise((ok) => setTimeout(ok, 500));
+    return Response.json(resolved);
+  };
+  const r = rig({ gateway: slow });
+  const start = performance.now();
+  assert.equal((await r.client.call({ ...ask, model: "small-2" })).via, "gateway");
+  const took = performance.now() - start;
+  assert.ok(took < 300, `the call took ${took} ms: it waited for the refresh`);
+  assert.equal((await r.client.call({ ...ask, model: "small-2" })).via, "gateway");
+  assert.equal(await r.client.flush(), 0);
+  assert.deepEqual(r.resolves().map((s) => s.url), ["http://bobr.test/admin/v1/resolve?operation=support.reply&type=chat&model=small-2&fallback=true"]);
+
+  r.state.up = false; // after flush the config is cached
+  assert.equal((await r.client.call(ask)).via, "direct");
+  assert.equal(r.resolves().length, 1);
+});
+
+test("R7: a stream through the gateway refreshes in the background too", async () => {
+  const r = rig({
+    gateway: (url) => url.includes("/v1/chat/completions")
+      ? new Response('data: {"choices":[{"delta":{"content":"hi"},"finish_reason":"stop"}]}\n\ndata: [DONE]\n\n', { headers: { "Content-Type": "text/event-stream", ...bobrHeaders } })
+      : undefined,
+  });
+  assert.equal((await collect(r.client.stream({ ...ask, model: "small-2" }))).at(-1)!.result!.via, "gateway");
+  assert.equal(await r.client.flush(), 0);
+  assert.equal(new URL(r.resolves()[0].url).searchParams.get("model"), "small-2");
+  r.state.up = false;
+  assert.equal((await r.client.call(ask)).via, "direct");
+});
+
+// queueFile is a config file path in a new folder, removed after the test, and its queue file.
+async function queueFile(t: { after: (fn: () => Promise<void>) => void }) {
+  const dir = await mkdtemp(join(tmpdir(), "bobr-sdk-test-"));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const configPath = join(dir, "bobr-config.json");
+  return { dir, configPath, queuePath: `${configPath}.queue` };
+}
+
+test("R11, R12: with a config file, a direct call's row is in <config path>.queue, mode 0600, before the call returns", async (t) => {
+  const { dir, configPath, queuePath } = await queueFile(t);
+  const r = rig({ options: { configPath } });
+  await r.client.resolve({ operation: "support.reply" });
+  r.state.up = false;
+  const { callId } = await r.client.call(ask);
+  const rows = JSON.parse(await readFile(queuePath, "utf8"));
+  assert.deepEqual(rows.map((row: any) => row.id), [callId]);
+  assert.equal(rows[0].source, "ingest");
+  assert.equal((await stat(queuePath)).mode & 0o777, 0o600);
+  assert.ok(!JSON.stringify(rows).includes("sk-a"), "the queue file holds no key");
+
+  r.state.up = true;
+  assert.equal(await r.client.flush(), 0);
+  assert.deepEqual(JSON.parse(await readFile(queuePath, "utf8")), [], "the posted row left the file");
+  assert.deepEqual((await readdir(dir)).sort(), ["bobr-config.json", "bobr-config.json.queue"], "no temporary file is left");
+});
+
+test("R11, R12: a client built on a queue file of two rows has them pending while bobr is down, and posts them when it is back", async (t) => {
+  const { configPath, queuePath } = await queueFile(t);
+  await writeFile(queuePath, JSON.stringify([{ id: "r1", source: "ingest" }, { id: "r2", source: "ingest" }]), { mode: 0o600 });
+  const r = rig({ options: { configPath } });
+  r.state.up = false;
+  assert.equal(await r.client.flush(), 2);
+  r.state.up = true;
+  assert.equal(await r.client.flush(), 0);
+  assert.deepEqual(r.posts().at(-1)!.body.calls.map((c: any) => c.id), ["r1", "r2"]);
+  assert.deepEqual(JSON.parse(await readFile(queuePath, "utf8")), []);
+});
+
+test("R12: a queue file that is not a JSON array is ignored, and one of 1001 rows keeps the newest 1000", async (t) => {
+  const { configPath, queuePath } = await queueFile(t);
+  for (const bad of ["not json", '{"id": "r1"}', "null"]) {
+    await writeFile(queuePath, bad);
+    const r = rig({ options: { configPath } });
+    r.state.up = false;
+    assert.equal(await r.client.flush(), 0, bad);
+  }
+  await writeFile(queuePath, JSON.stringify(Array.from({ length: 1001 }, (_, i) => ({ id: `r${i}` }))));
+  const r = rig({ options: { configPath } });
+  assert.equal(await r.client.flush(), 0);
+  const posted = r.posts().flatMap((p) => p.body.calls.map((c: any) => c.id));
+  assert.equal(posted.length, 1000);
+  assert.equal(posted[0], "r1", "the oldest row was dropped");
 });
 
 test("R14: values the SDK does not know are read as strings", async () => {

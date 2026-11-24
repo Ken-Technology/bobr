@@ -6,6 +6,7 @@
              "traceparent": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01",
              "messages": [{"role": "user", "content": "Say hi"}]},
      "expect": {"ok": true, "via": "gateway", "variant": "cand"}},
+    {"sdk": {"op": "flush"}, "expect": {"ok": true, "pending": 0}},
     {"expect_gateway": {"route": "POST /v1/chat/completions", "count": 1,
                         "last_header": {"X-Bobr-Variant": "cand", "X-Bobr-Run": "r1",
                                         "traceparent": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01"}}},

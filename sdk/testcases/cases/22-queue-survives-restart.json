@@ -1,0 +1,17 @@
+{
+  "name": "queue_survives_restart",
+  "description": "With a config file, the row of a direct call made while the gateway is down survives a restart of the client and reaches the ledger once the gateway is back.",
+  "config_path": "{{temp_dir}}/bobr-config.json",
+  "steps": [
+    {"sdk": {"op": "resolve", "operation": "support.reply"}, "expect": {"ok": true}},
+    {"gateway": "stop"},
+    {"sdk": {"op": "call", "operation": "support.reply", "messages": [{"role": "user", "content": "Say hi"}]},
+     "expect": {"ok": true, "via": "direct", "vendor": "fake-a"}},
+    {"sdk_restart": true},
+    {"gateway": "start"},
+    {"sdk": {"op": "flush"}, "expect": {"ok": true, "pending": 0}},
+    {"expect_ledger": {"count": 1, "rows": [
+      {"source": "ingest", "trusted": false, "operation": "support.reply", "vendor": "fake-a", "status": "ok"}]}},
+    {"expect_gateway": {"route": "POST /v1/ledger/calls", "count": 1}}
+  ]
+}

@@ -1,6 +1,7 @@
 // Copyright 2026 The bobr Authors
 // SPDX-License-Identifier: Apache-2.0
 
+using System.Diagnostics;
 using System.Net;
 using System.Text.Json;
 using System.Text.Json.Nodes;
@@ -15,9 +16,9 @@ public class RulesTests
     static CancellationToken Ct => TestContext.Current.CancellationToken;
 
     // FakeBobr is a fake bobr at http://bobr.test in front of the vendor at https://vendor.test: resolve answers
-    // ResolvedBody (ResolvedJson unless a test sets it), with its variant set to the query's variant when it names
-    // one, as bobr answers; the chat route answers gateway(request), the ledger answers ledger(request), and the
-    // vendor answers vendor(request), CompletionJson unless a test sets it.
+    // ResolvedBody (ResolvedJson unless a test sets it) after ResolveDelay, with its variant set to the query's variant
+    // when it names one, as bobr answers; the chat route answers gateway(request), the ledger answers ledger(request),
+    // and the vendor answers vendor(request), CompletionJson unless a test sets it.
     sealed class FakeBobr
     {
         public Func<HttpRequestMessage, CancellationToken, Task<HttpResponseMessage>> Gateway { get; set; } =
@@ -26,6 +27,7 @@ public class RulesTests
         public Func<HttpRequestMessage, HttpResponseMessage> Vendor { get; set; } = _ => FakeHandler.Json(CompletionJson);
         public bool Up { get; set; } = true;
         public string ResolvedBody { get; set; } = ResolvedJson;
+        public TimeSpan ResolveDelay { get; set; }
         public FakeHandler Handler { get; }
 
         public FakeBobr() => Handler = new FakeHandler((request, ct) =>
@@ -50,7 +52,7 @@ public class RulesTests
                     config["variant"] = variant;
                     body = config.ToJsonString();
                 }
-                return Task.FromResult(FakeHandler.Json(body));
+                return Task.Delay(ResolveDelay, ct).ContinueWith(_ => FakeHandler.Json(body), ct, TaskContinuationOptions.OnlyOnRanToCompletion, TaskScheduler.Default);
             }
             return url.Contains("/v1/ledger/calls") ? Task.FromResult(Ledger(request)) : Gateway(request, ct);
         });
@@ -323,6 +325,150 @@ public class RulesTests
     }
 
     [Fact]
+    public async Task TheRefreshAfterACallRunsInTheBackgroundWithTheCallsModel()
+    {
+        var bobr = new FakeBobr { ResolveDelay = TimeSpan.FromMilliseconds(500) };
+        using var client = bobr.Client();
+        await client.CallAsync(Ask with { Operation = "warm.up" }, Ct); // so the timed call below runs code already compiled
+        await client.FlushAsync(Ct);
+
+        var clock = Stopwatch.StartNew();
+        Assert.Equal("gateway", (await client.CallAsync(Ask with { Model = "small-2" }, Ct)).Via);
+        Assert.True(clock.ElapsedMilliseconds < 300, $"the call took {clock.ElapsedMilliseconds} ms: it waited for the refresh");
+        Assert.Equal("gateway", (await client.CallAsync(Ask with { Model = "small-2" }, Ct)).Via);
+        Assert.Equal(0, await client.FlushAsync(Ct));
+        var resolves = bobr.Handler.Seen.Where(s => s.Url.StartsWith("http://bobr.test/admin/v1/resolve?operation=support.reply")).Select(s => s.Url);
+        Assert.Equal(["http://bobr.test/admin/v1/resolve?operation=support.reply&type=chat&model=small-2&fallback=true"], resolves);
+
+        bobr.Up = false; // after the flush the config is cached
+        Assert.Equal("direct", (await client.CallAsync(Ask, Ct)).Via);
+    }
+
+    [Fact]
+    public async Task TheRefreshAfterAStreamRunsInTheBackgroundWithTheCallsModel()
+    {
+        var bobr = new FakeBobr
+        {
+            Gateway = Answer(HttpStatusCode.OK, "data: {\"choices\":[{\"delta\":{\"content\":\"hi\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n", "text/event-stream", BobrHeaders),
+        };
+        using var client = bobr.Client();
+        await foreach (var _ in client.StreamAsync(Ask with { Model = "small-2" }, Ct))
+        {
+        }
+        Assert.Equal(0, await client.FlushAsync(Ct));
+        Assert.Contains(bobr.Handler.Seen, s => s.Url == "http://bobr.test/admin/v1/resolve?operation=support.reply&type=chat&model=small-2&fallback=true");
+        bobr.Up = false;
+        Assert.Equal("direct", (await client.CallAsync(Ask, Ct)).Via);
+    }
+
+    [Fact]
+    public async Task ADirectCallsRowIsInTheQueueFileBeforeTheCallReturns()
+    {
+        var dir = Directory.CreateTempSubdirectory("bobr-sdk-test-");
+        try
+        {
+            var path = Path.Combine(dir.FullName, "bobr-config.json");
+            var bobr = new FakeBobr();
+            using var client = bobr.Client(configPath: path);
+            await client.ResolveAsync(new ResolveQuery { Operation = "support.reply" }, Ct);
+            bobr.Up = false;
+            var callId = (await client.CallAsync(Ask, Ct)).CallId;
+
+            var text = await File.ReadAllTextAsync(path + ".queue", Ct);
+            var rows = JsonNode.Parse(text)!.AsArray();
+            Assert.Equal([callId], rows.Select(r => (string?)r!["id"]));
+            Assert.Equal("ingest", (string?)rows[0]!["source"]);
+            Assert.DoesNotContain("sk-a", text); // the file holds no key
+            if (!OperatingSystem.IsWindows())
+            {
+                Assert.Equal(UnixFileMode.UserRead | UnixFileMode.UserWrite, File.GetUnixFileMode(path + ".queue"));
+            }
+
+            bobr.Up = true;
+            Assert.Equal(0, await client.FlushAsync(Ct));
+            Assert.Equal("[]", await File.ReadAllTextAsync(path + ".queue", Ct)); // the posted row left the file
+            Assert.Equal(["bobr-config.json", "bobr-config.json.queue"], Directory.GetFiles(dir.FullName).Select(Path.GetFileName).Order()); // no temporary file left
+        }
+        finally
+        {
+            dir.Delete(recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task AClientBuiltOnAQueueFileOfTwoRowsHasThemPending()
+    {
+        var dir = Directory.CreateTempSubdirectory("bobr-sdk-test-");
+        try
+        {
+            var path = Path.Combine(dir.FullName, "bobr-config.json");
+            await WriteQueueFile(path + ".queue", """[{"id":"r1","source":"ingest"},{"id":"r2","source":"ingest"}]""");
+            var bobr = new FakeBobr { Up = false };
+            using var client = bobr.Client(configPath: path);
+            Assert.Equal(2, await client.FlushAsync(Ct));
+
+            bobr.Up = true;
+            Assert.Equal(0, await client.FlushAsync(Ct));
+            Assert.Equal(["r1", "r2"], bobr.Handler.Seen[^1].Body!["calls"]!.AsArray().Select(r => (string?)r!["id"]));
+            Assert.Equal("[]", await File.ReadAllTextAsync(path + ".queue", Ct));
+        }
+        finally
+        {
+            dir.Delete(recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task AQueueFileThatIsNotAnArrayIsIgnoredAndOneOf1001RowsKeepsTheNewest1000()
+    {
+        var dir = Directory.CreateTempSubdirectory("bobr-sdk-test-");
+        try
+        {
+            var path = Path.Combine(dir.FullName, "bobr-config.json");
+            foreach (var bad in new[] { "not json", """{"id":"r1"}""", "null" })
+            {
+                await WriteQueueFile(path + ".queue", bad);
+                using var client = new FakeBobr { Up = false }.Client(configPath: path);
+                Assert.Equal(0, await client.FlushAsync(Ct));
+            }
+            if (!OperatingSystem.IsWindows())
+            {
+                await WriteQueueFile(path + ".queue", """[{"id":"r1"}]""");
+                File.SetUnixFileMode(path + ".queue", UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.OtherWrite); // 0602
+                using var client = new FakeBobr { Up = false }.Client(configPath: path);
+                Assert.Equal(0, await client.FlushAsync(Ct)); // a file other users may write is ignored
+            }
+
+            await WriteQueueFile(path + ".queue", "[" + string.Join(",", Enumerable.Range(0, 1001).Select(i => $$"""{"id":"r{{i}}"}""")) + "]");
+            var bobr = new FakeBobr();
+            var posted = new List<string>();
+            bobr.Ledger = _ =>
+            {
+                posted.AddRange(bobr.Handler.Seen[^1].Body!["calls"]!.AsArray().Select(r => (string)r!["id"]!));
+                return FakeHandler.Json("""{"inserted":100,"skipped":0}""");
+            };
+            using var restarted = bobr.Client(configPath: path);
+            Assert.Equal(0, await restarted.FlushAsync(Ct));
+            Assert.Equal(1000, posted.Count);
+            Assert.Equal("r1", posted[0]); // the oldest was dropped
+        }
+        finally
+        {
+            dir.Delete(recursive: true);
+        }
+    }
+
+    // WriteQueueFile writes a queue file as the SDK does, mode 0600.
+    static async Task WriteQueueFile(string path, string text)
+    {
+        await File.WriteAllTextAsync(path, text, Ct);
+        if (!OperatingSystem.IsWindows())
+        {
+            File.SetUnixFileMode(path, UnixFileMode.UserRead | UnixFileMode.UserWrite);
+        }
+    }
+
+    [Fact]
     public async Task AConfigFileThatIsNotJsonIsIgnored()
     {
         var dir = Directory.CreateTempSubdirectory("bobr-sdk-test-");
@@ -475,6 +621,7 @@ public class RulesTests
         Assert.Equal("application/json", request.Content!.Headers.ContentType!.ToString());
         Assert.Equal(("xhigh", 0.2), ((string?)body!["reasoning_effort"], (double?)body["temperature"]));
         Assert.False(body.AsObject().ContainsKey("max_tokens"));
+        await client.FlushAsync(Ct); // waits for the refresh the call started
         Assert.Contains(bobr.Handler.Seen, s => s.Url == "http://bobr.test/admin/v1/resolve?operation=support.reply&type=chat&tenant=t1&entity=e1&fallback=true");
     }
 
@@ -484,7 +631,9 @@ public class RulesTests
         var bobr = new FakeBobr();
         using var client = bobr.Client();
         await client.CallAsync(Ask with { Unit = "u1" }, Ct);
+        await client.FlushAsync(Ct); // waits for the refresh the call started
         await client.CallAsync(Ask with { Unit = "u1", Variant = "cand" }, Ct);
+        await client.FlushAsync(Ct);
 
         // A resolve never sends the unit; a named variant has its own cache entry, so it is resolved too.
         var resolves = bobr.Handler.Seen.Where(s => s.Url.StartsWith("http://bobr.test/admin/v1/resolve")).Select(s => s.Url).ToList();

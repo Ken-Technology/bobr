@@ -58,7 +58,7 @@ using var bobr = new BobrClient(new BobrOptions
 
 A timeout, a 401 and any error bobr itself answers are errors, never a reason to fall back: the gateway may still be calling the vendor.
 
-The client writes the config file with mode 0600, and on Unix it ignores a config file that its group or other users may read, write or run: another local user could plant a `base_url` there that receives your vendor key. The file holds no keys.
+The client writes the config file with mode 0600, and on Unix it ignores a config file that its group or other users may read, write or run: another local user could plant a `base_url` there that receives your vendor key. The file holds no keys. With a config file, the queue of ledger rows for direct calls is kept next to it in `<ConfigPath>.queue`, written the same way before a direct call returns and ignored on the same terms, so the rows survive a restart while the gateway is down.
 
 ## Errors
 
