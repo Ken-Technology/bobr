@@ -152,6 +152,38 @@ func TestStaleFailureDoesNotCount(t *testing.T) {
 	}
 }
 
+// TestStaleTryGivesBackItsSlot: a try that started before the circuit opened gives back its concurrency
+// slot when it ends, though its result no longer counts.
+func TestStaleTryGivesBackItsSlot(t *testing.T) {
+	c := newClock()
+	g := newGate(c)
+	a := target("fake-a")
+	one := limited(a, core.Limits{Concurrency: 1})
+	slow := allow(t, g, one)
+	open(t, g, a) // with no limit set, these tries do not wait for the slot slow holds
+	c.Add(30 * time.Second)
+	if r := try(t, g, a, nil); r != nil { // the trial closes the circuit
+		t.Fatal(r)
+	}
+	slow(core.Usage{}, fail(core.ErrServer))
+	if r := try(t, g, one, nil); r != nil {
+		t.Fatalf("after the stale try ended: %v, want its slot back", r)
+	}
+}
+
+// TestStaleBillingOpensTheVendorCircuit: a billing failure skips every model of the vendor even when it
+// ends a try that started before the route circuit opened: the account failed, whatever the generation.
+func TestStaleBillingOpensTheVendorCircuit(t *testing.T) {
+	c := newClock()
+	g := newGate(c)
+	a, a2 := target("fake-a"), target("fake-a")
+	a2.Model = "small-2"
+	slow := allow(t, g, a)
+	open(t, g, a)
+	slow(core.Usage{}, fail(core.ErrBilling))
+	wantRefused(t, try(t, g, a2, nil), core.ErrCircuitOpen, 5*time.Minute)
+}
+
 // TestVendorCircuit: a billing failure on one model skips every model of that vendor for 5 minutes.
 func TestVendorCircuit(t *testing.T) {
 	c := newClock()
@@ -483,6 +515,23 @@ func TestTPM(t *testing.T) {
 	done(core.Usage{InputTokens: 100, CacheReadTokens: 100, CacheWriteTokens: 100, CacheWriteLongTokens: 100, ReasoningTokens: 100,
 		OutputTokens: 100}, fail(core.ErrBadOutput))
 	wantRefused(t, try(t, g, b, nil), core.ErrLimited, 100*time.Millisecond)
+}
+
+// TestTPMDebtHasAFloor: a vendor that reports absurd usage puts the route at most one hour in debt.
+func TestTPMDebtHasAFloor(t *testing.T) {
+	c := newClock()
+	g := newGate(c)
+	a := limited(target("fake-a"), core.Limits{TPM: 1000})
+	done := allow(t, g, a)
+	done(core.Usage{OutputTokens: 1e12}, nil)
+	_, r := g.Allow(a)
+	if r == nil || r.Kind != core.ErrLimited || r.RetryAfter <= 0 || r.RetryAfter > 61*time.Minute {
+		t.Fatalf("after 1e12 tokens: %+v, want limited for at most 61 minutes", r)
+	}
+	c.Add(61 * time.Minute)
+	if r := try(t, g, a, nil); r != nil {
+		t.Fatalf("after 61 minutes: %v", r)
+	}
 }
 
 func TestLimitChangeKeepsItsCounts(t *testing.T) {

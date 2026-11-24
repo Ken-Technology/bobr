@@ -53,7 +53,7 @@ func Wire(cfg config.Config, st core.Store, log *slog.Logger, version string) (a
 
 	p.Resolver = registry.NewResolver(st, p.Registry, log)
 
-	p.Gate = gate.New(p.Clock, log, gate.Options{})
+	p.Gate = gate.New(monoClock{}, log, gate.Options{})
 
 	p.Router = route.New(p.Gate)
 
@@ -79,7 +79,7 @@ func Wire(cfg config.Config, st core.Store, log *slog.Logger, version string) (a
 
 	p.Observer = simple.Observer{}
 
-	p.Router = sessionpin.New(p.Router, p.Clock)
+	p.Router = sessionpin.New(p.Router, monoClock{})
 
 	// The one HTTP client for every address the registry names: the adapters share it, and so does the change webhook.
 	client := outbound.NewClient(cfg.OutboundPrivate == "deny")
@@ -98,6 +98,15 @@ func Wire(cfg config.Config, st core.Store, log *slog.Logger, version string) (a
 	return p, nil
 }
 
+// systemClock stamps what bobr writes, such as call rows, in UTC.
 type systemClock struct{}
 
 func (systemClock) Now() time.Time { return time.Now().UTC() }
+
+// monoClock is the clock of the gate and the session pin, which only measure how long until something ends.
+// It keeps Go's monotonic reading, which UTC() strips: a system clock set back (an NTP step, a VM resumed)
+// would otherwise hold a circuit open past its one-hour cap and stop the rpm and tpm buckets refilling, and
+// one set forward would end cool-downs early.
+type monoClock struct{}
+
+func (monoClock) Now() time.Time { return time.Now() }

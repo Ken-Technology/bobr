@@ -87,7 +87,7 @@ func New(clock core.Clock, log *slog.Logger, o Options) *Gate {
 
 // Counts reports whether a failure of kind k counts toward opening a circuit:
 // rate_limit, server_error, timeout, empty_output, bad_output, auth, billing and unavailable do.
-// A timeout counts only when its try ran long enough (Requirement 3).
+// A timeout counts only after 5 s, or after the route's timeout_ms when that is shorter.
 func Counts(k core.ErrorKind) bool {
 	switch k {
 	case core.ErrRateLimit, core.ErrServer, core.ErrTimeout, core.ErrEmptyOutput, core.ErrBadOutput,
@@ -189,6 +189,9 @@ func (g *Gate) done(a admitted, u core.Usage, err *core.VendorError) {
 		st.tpm.fill(now, a.lim.TPM)
 		st.tpm.tokens -= float64(u.InputTokens + u.CacheReadTokens + u.CacheWriteTokens + u.CacheWriteLongTokens +
 			u.ReasoningTokens + u.OutputTokens)
+		// At most one hour of debt, as a circuit opens for at most one hour: a vendor that reports absurd usage
+		// must not block the route for years, nor overflow the wait Retry-After reads.
+		st.tpm.tokens = max(st.tpm.tokens, -60*float64(a.lim.TPM))
 	}
 
 	// The account failed: skip every model of the vendor, whatever the generation.
