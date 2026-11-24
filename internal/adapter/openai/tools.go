@@ -140,6 +140,9 @@ func decodeToolCalls(raw json.RawMessage) ([]core.ToolCall, error) {
 	if json.Unmarshal(raw, &calls) != nil {
 		return nil, errors.New("tool_calls must be an array of tool calls")
 	}
+	if len(calls) == 0 {
+		return nil, nil
+	}
 	out := make([]core.ToolCall, 0, len(calls))
 	for _, c := range calls {
 		if c.Type != "" && c.Type != "function" {
