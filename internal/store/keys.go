@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/jackc/pgx/v5"
@@ -244,16 +245,58 @@ func (s *PG) SecretUsers(ctx context.Context, project, name string) ([]string, e
 	return secretUsers(ctx, s.pool, project, name)
 }
 
-// secretUsers is SecretUsers on q: the pool, or the transaction of a delete. It reads the specs as JSON, not
-// decoded, so an object this binary cannot decode still counts.
-func secretUsers(ctx context.Context, q interface {
-	Query(context.Context, string, ...any) (pgx.Rows, error)
-}, project, name string) ([]string, error) {
-	rows, _ := q.Query(ctx, `SELECT kind || ' ' || name || CASE WHEN kind = 'vendor' THEN ' (key_ref)' ELSE ' (webhook_secret_ref)' END
-		FROM registry_objects WHERE project = $1 AND NOT deleted AND
-			((kind = 'vendor' AND spec->>'key_ref' = $2) OR (kind = 'settings' AND spec->>'webhook_secret_ref' = $2))
-		ORDER BY kind = 'settings', name COLLATE "C"`, project, name)
-	return pgx.CollectRows(rows, pgx.RowTo[string])
+// secretUsers is SecretUsers on q: the pool, or the transaction of a delete. It reads the project's live objects as
+// checkRefs does, as JSON, not decoded, so an object this binary cannot decode still counts, and asks every rule of
+// secretUseRules in order.
+func secretUsers(ctx context.Context, q querier, project, name string) ([]string, error) {
+	objs, err := liveObjects(ctx, q, project)
+	if err != nil {
+		return nil, err
+	}
+	var users []string
+	for _, rule := range secretUseRules {
+		users = append(users, rule(objs, name)...)
+	}
+	return users, nil
+}
+
+// secretUseRule names each of a project's live objects that uses the secret, as "<kind> <name> (<field>)".
+type secretUseRule func(objs map[objKey]json.RawMessage, secret string) []string
+
+// secretUseRules are the rules of what still uses a secret, one per line, asked in this order. DeleteSecret refuses
+// a secret any of them names. Each workstream adds its rule under its own slot comment.
+var secretUseRules = []secretUseRule{
+	vendorKeyRefUse,
+	settingsWebhookUse,
+
+	// A kind whose objects name a secret adds a rule here, from its own file, so its secret is not deleted under it.
+
+	// observability: an exporter or a channel that names the secret
+}
+
+// vendorKeyRefUse names each live vendor whose key_ref is the secret, by name.
+func vendorKeyRefUse(objs map[objKey]json.RawMessage, secret string) []string {
+	return secretFieldUsers(objs, core.KindVendor, "key_ref", secret)
+}
+
+// settingsWebhookUse names the settings when its webhook_secret_ref is the secret.
+func settingsWebhookUse(objs map[objKey]json.RawMessage, secret string) []string {
+	return secretFieldUsers(objs, core.KindSettings, "webhook_secret_ref", secret)
+}
+
+// secretFieldUsers names each live object of kind whose top-level string field is the secret, by name, as
+// "<kind> <name> (<field>)". It reads the field from the JSON, so an object that does not decode still counts.
+func secretFieldUsers(objs map[objKey]json.RawMessage, kind core.Kind, field, secret string) []string {
+	var users []string
+	for k, spec := range objs {
+		var fields map[string]json.RawMessage
+		var value string
+		if k.Kind == kind && json.Unmarshal(spec, &fields) == nil && json.Unmarshal(fields[field], &value) == nil && value == secret {
+			users = append(users, fmt.Sprintf("%s (%s)", k, field))
+		}
+	}
+	slices.Sort(users)
+	return users
 }
 
 // DeleteSecret deletes a secret and writes its change row. It refuses a secret that a live vendor's key_ref or the

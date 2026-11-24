@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"slices"
 	"strings"
 	"testing"
 
@@ -217,5 +218,66 @@ func putClean(t *testing.T, st *store.PG, kinds ...core.Kind) {
 				t.Fatalf("put %v: %v", k, err)
 			}
 		}
+	}
+}
+
+// TestRefRules checks the foundation's rules and their order; the prompt binding rule is one of them.
+func TestRefRules(t *testing.T) {
+	want := []string{"modelVendorRule", "settingsModelRule", "promptBindingRule", "vendorOrderRule", "operationGroupRule", "overrideTargetRule"}
+	if got := store.RefRuleNames(); !slices.Equal(got, want) {
+		t.Errorf("refRules: got %q, want %q", got, want)
+	}
+}
+
+// TestModelNameKinds: with a test-only kind in modelNameKinds, a setting may name an object of that kind, and
+// deleting that object while a setting names it is refused as still used. Not parallel: it changes package lists.
+func TestModelNameKinds(t *testing.T) {
+	const alias core.Kind = "test-alias"
+	store.AddModelNameKind(t, alias)
+	key := func(kind core.Kind, name string) store.ObjKey { return store.ObjKey{Kind: kind, Name: name} }
+
+	objs := map[store.ObjKey]json.RawMessage{}
+	for k, spec := range refsClean {
+		objs[k] = json.RawMessage(spec)
+	}
+	objs[key(alias, "swift")] = json.RawMessage(`{}`)
+	objs[key(core.KindSettings, "project")] = json.RawMessage(`{"defaults":{"model":"swift"}}`)
+	if got := store.RefProblems(objs); len(got) != 0 {
+		t.Errorf("a setting that names a test-alias: got %+v, want no problem", got)
+	}
+	// A name no kind holds is one text, as a problem to each kind it could be.
+	delete(objs, key(alias, "swift"))
+	got := store.RefProblems(objs)
+	const text = "settings project names model swift, which does not exist"
+	if len(got) != 2 || got[0].Text != text || got[1].Text != text || got[0].To != key(core.KindModel, "swift") || got[1].To != key(alias, "swift") {
+		t.Errorf("without test-alias swift: got %+v, want %q to model swift and to test-alias swift", got, text)
+	}
+
+	// Through the store: the store takes the kind only while it is in core.AllKinds.
+	allKinds := core.AllKinds
+	core.AllKinds = append(slices.Clone(allKinds), alias)
+	t.Cleanup(func() { core.AllKinds = allKinds })
+	ctx := context.Background()
+	st := refsStore(t)
+	if _, err := st.Pool().Exec(ctx, `INSERT INTO registry_objects (project, kind, name, version, spec, updated_by)
+		VALUES ('demo', $1, 'swift', 1, '{}', 'test')`, string(alias)); err != nil {
+		t.Fatal(err)
+	}
+	put := func(in core.PutObject) error {
+		in.Project, in.Reason, in.Actor, in.ActorKind = "demo", "test", "admin", "key"
+		_, _, err := st.Put(ctx, in)
+		return err
+	}
+	if err := put(core.PutObject{Kind: core.KindSettings, Name: "project", Spec: json.RawMessage(`{"defaults":{"model":"swift"}}`)}); err != nil {
+		t.Fatalf("settings that name test-alias swift: %v", err)
+	}
+	err := put(core.PutObject{Kind: alias, Name: "swift", Delete: true})
+	if want := "test-alias swift is still used by settings project"; !errors.Is(err, core.ErrConflict) || err.Error() != want {
+		t.Fatalf("delete test-alias swift: got %v, want conflict %q", err, want)
+	}
+	// A missing name is named once, though it is a problem to each kind.
+	err = put(core.PutObject{Kind: core.KindGroup, Name: "support", Spec: json.RawMessage(`{"settings":{"model":"nope-9"}}`)})
+	if want := "this change names objects that do not exist: group support names model nope-9, which does not exist"; !errors.Is(err, core.ErrInvalid) || err.Error() != want {
+		t.Fatalf("a group on a missing model: got %v, want invalid %q", err, want)
 	}
 }

@@ -23,6 +23,8 @@ func init() {
 			{Name: "value", Kind: ArgString, Required: true, Stdin: true, Help: "the secret; prefer - to read it from standard input, so it stays out of shell history and the process list"},
 		},
 		Write: true,
+		// A secret typed to an agent over MCP would sit in its transcript and its vendor's logs; the CLI reads it from stdin.
+		CLIOnly: true,
 		Build: func(v Values) (Request, error) {
 			return Request{Method: "PUT", Path: "/admin/v1/secrets/" + url.PathEscape(v.String("name")),
 				Body: map[string]string{"value": v.String("value")}}, nil

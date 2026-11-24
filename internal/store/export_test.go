@@ -3,6 +3,17 @@
 
 package store
 
+import (
+	"encoding/json"
+	"reflect"
+	"runtime"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/Ken-Technology/bobr/internal/core"
+)
+
 // What the store_test package tests of the unexported reference rules.
 type (
 	ObjKey     = objKey
@@ -10,3 +21,27 @@ type (
 )
 
 var RefProblems = refProblems
+
+// RefRuleNames names the rules of refRules in order, by their function names without the package.
+func RefRuleNames() []string {
+	names := make([]string, len(refRules))
+	for i, rule := range refRules {
+		name := runtime.FuncForPC(reflect.ValueOf(rule).Pointer()).Name()
+		names[i] = name[strings.LastIndex(name, ".")+1:]
+	}
+	return names
+}
+
+// AddModelNameKind appends kind to modelNameKinds until t ends. The test must not run in parallel.
+func AddModelNameKind(t testing.TB, kind core.Kind) {
+	old := modelNameKinds
+	modelNameKinds = append(slices.Clone(old), kind)
+	t.Cleanup(func() { modelNameKinds = old })
+}
+
+// AddSecretUseRule appends rule to secretUseRules until t ends. The test must not run in parallel.
+func AddSecretUseRule(t testing.TB, rule func(objs map[ObjKey]json.RawMessage, secret string) []string) {
+	old := secretUseRules
+	secretUseRules = append(slices.Clone(old), rule)
+	t.Cleanup(func() { secretUseRules = old })
+}
