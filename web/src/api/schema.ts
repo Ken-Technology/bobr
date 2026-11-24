@@ -3044,6 +3044,463 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/batch/jobs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List batch jobs, newest first
+         * @description A `call` key lists only the jobs it created; a key or user of role
+         *     `read` or above lists every job of the project.
+         */
+        get: operations["listBatchJobs"];
+        put?: never;
+        /**
+         * Create a draft batch job
+         * @description Creates a draft job from a spec and up to 1,000 inline rows; more
+         *     rows go in with `POST /v1/batch/jobs/{id}/rows`. All rows are checked
+         *     before any is stored. A repeat with the same `Idempotency-Key` by the
+         *     same creator answers 200 with the job the first create made. An
+         *     operation that says `no_batch` answers 400 `batch_refused` and
+         *     nothing is stored; an operation that is not registered answers 404.
+         *     `max_running_jobs` reached or `max_stored_bytes` full answers 409
+         *     `conflict`. A job holds at most 1,000,000 rows and 2 GiB of request
+         *     text. A `call` key sees and acts on only the jobs it created.
+         */
+        post: operations["createBatchJob"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/batch/jobs/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description A batch job's `id`. */
+                id: components["parameters"]["BatchJobID"];
+            };
+            cookie?: never;
+        };
+        /**
+         * One batch job, with its counts and cost
+         * @description Another key's job answers 404 to a `call` key, never 403. `read`
+         *     and above see every job of the project.
+         */
+        get: operations["getBatchJob"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/batch/jobs/{id}/rows": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description A batch job's `id`. */
+                id: components["parameters"]["BatchJobID"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Add rows to an open job
+         * @description At most 10,000 rows and 32 MiB per request, all checked before any
+         *     is stored. A row whose `custom_id` is already in the job, or repeated
+         *     in the request, is skipped and counted in `skipped`. A job that is
+         *     not open answers 409 `conflict`, and so does a full
+         *     `max_stored_bytes`. Too many rows answers 400 `invalid`, a body over
+         *     32 MiB 413 `invalid`.
+         */
+        post: operations["addBatchRows"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/batch/jobs/{id}/start": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description A batch job's `id`. */
+                id: components["parameters"]["BatchJobID"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Start a draft job
+         * @description Starts the job's clock and its rows. A job that is not a draft
+         *     answers 409 `conflict`; a job whose `max_cost_usd` cannot cover its
+         *     rows answers 409 `budget_exceeded`.
+         */
+        post: operations["startBatchJob"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/batch/jobs/{id}/close": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description A batch job's `id`. */
+                id: components["parameters"]["BatchJobID"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Stop an open job from taking rows
+         * @description The job keeps running the rows it has. A job that is not open
+         *     answers 409 `conflict`.
+         */
+        post: operations["closeBatchJob"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/batch/jobs/{id}/cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description A batch job's `id`. */
+                id: components["parameters"]["BatchJobID"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Cancel a job
+         * @description Its vendor batches are cancelled and its rows that had not finished
+         *     end `canceled`; rows already answered keep their answers. Cancelling
+         *     a job another key created needs the `change` role (403 `forbidden`
+         *     below it). The body is optional.
+         */
+        post: operations["cancelBatchJob"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/batch/jobs/{id}/results": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description A batch job's `id`. */
+                id: components["parameters"]["BatchJobID"];
+            };
+            cookie?: never;
+        };
+        /**
+         * A job's row results, in row order
+         * @description Without `state`, only rows in a terminal state (succeeded, failed,
+         *     canceled). A sensitive job's row text is deleted by the first read
+         *     of its result: a later read answers `text_deleted: true` and no
+         *     response. `read` and above see every job's results.
+         */
+        get: operations["batchJobResults"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/batch/plan": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * The plan for rows, without storing them
+         * @description Takes a job create with up to 10,000 rows and answers which lane
+         *     and vendor would run each row, at what estimated cost and finish.
+         *     Stores nothing. An operation that says `no_batch` answers 400
+         *     `batch_refused`.
+         */
+        post: operations["planBatch"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/batch/jobs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List every batch job of the project, newest first
+         * @description The same list as `GET /v1/batch/jobs` for a `read` principal: every
+         *     job of the project. The web app reads it with its session, which
+         *     only admin routes take.
+         */
+        get: operations["listBatchJobsAdmin"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/batch/jobs/{id}/explain": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description A batch job's `id`. */
+                id: components["parameters"]["BatchJobID"];
+            };
+            cookie?: never;
+        };
+        /**
+         * Why a job ran as it did
+         * @description The job, its chunks and its events, and with `custom_id` that row's
+         *     result and its ledger rows. Never row text beyond what the results
+         *     route would show.
+         */
+        get: operations["explainBatchJob"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/batch/targets": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Every target with its measured numbers or priors
+         * @description One entry per route entry (vendor and lane) of every model, with its
+         *     turnaround, failure and latency numbers, and the vendor batches it
+         *     has in flight.
+         */
+        get: operations["batchTargets"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/batch/chunks/{id}/repoll": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description A batch chunk's `id`. */
+                id: components["parameters"]["BatchChunkID"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Poll an abandoned vendor batch again
+         * @description Polls the abandoned chunk's vendor batch again and takes the answers
+         *     the vendor billed, so no billed answer is lost. A chunk that is not
+         *     abandoned answers 409 `conflict`. With `dry_run=true`, it answers the
+         *     chunk and polls nothing.
+         */
+        post: operations["repollBatchChunk"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/files": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * OpenAI-compatible file upload for a batch
+         * @description A `multipart/form-data` upload with `purpose` = `batch` and `file`, up
+         *     to 200 MiB, streamed and checked line by line into a draft job. Each
+         *     line is `{"custom_id", "method": "POST", "url", "body"}`, at most 1
+         *     MiB, with `url` `/v1/chat/completions` or `/v1/embeddings`. The job's
+         *     operation is `X-Bobr-Operation`, else the chat route's rule. An
+         *     operation that says `no_batch` answers 400 `batch_refused`.
+         */
+        post: operations["uploadFile"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/files/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description A file's `id`. */
+                id: components["parameters"]["BatchFileID"];
+            };
+            cookie?: never;
+        };
+        /**
+         * OpenAI-compatible file object
+         * @description Another key's file answers 404 to a `call` key.
+         */
+        get: operations["getFile"];
+        put?: never;
+        post?: never;
+        /**
+         * Delete a file
+         * @description Deletes the file object; another key's file answers 404 to a `call` key.
+         */
+        delete: operations["deleteFile"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/files/{id}/content": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description A file's `id`. */
+                id: components["parameters"]["BatchFileID"];
+            };
+            cookie?: never;
+        };
+        /**
+         * A file's lines
+         * @description An input file's lines, or an output or error file built from the
+         *     job's rows in OpenAI's batch output shape, one JSON object per line.
+         */
+        get: operations["getFileContent"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/batches": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * OpenAI-compatible batch list, newest first
+         * @description A `call` key lists only the batches it created.
+         */
+        get: operations["listBatches"];
+        put?: never;
+        /**
+         * OpenAI-compatible batch create
+         * @description Starts the input file's draft job. The operation is
+         *     `X-Bobr-Operation`, else `metadata.bobr_operation`, else the input
+         *     file's draft job's. `completion_window` is `24h`, or any `<n>m` or
+         *     `<n>h` from 5 minutes to 168 hours. An operation that says
+         *     `no_batch` answers 400 `batch_refused`.
+         */
+        post: operations["createBatch"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/batches/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description A batch's `id`, its job's id. */
+                id: components["parameters"]["OpenAIBatchID"];
+            };
+            cookie?: never;
+        };
+        /**
+         * OpenAI-compatible batch object
+         * @description The job as an OpenAI batch: draft is `validating`, running is
+         *     `in_progress` (`finalizing` once every row is terminal), completed is
+         *     `completed` (`expired` when any row failed with kind `expired`),
+         *     canceling is `cancelling` and canceled is `cancelled`.
+         */
+        get: operations["getBatch"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/batches/{id}/cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description A batch's `id`, its job's id. */
+                id: components["parameters"]["OpenAIBatchID"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Cancel an OpenAI-compatible batch
+         * @description Cancels the batch's job, as `POST /v1/batch/jobs/{id}/cancel` does.
+         */
+        post: operations["cancelBatch"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export interface webhooks {
     change: {
@@ -3292,6 +3749,8 @@ export interface components {
             samples?: components["schemas"]["Sample"][];
             /** @description What the vendor offers about where data goes, with evidence. Absent claims nothing. */
             privacy?: components["schemas"]["VendorPrivacy"];
+            /** @description The vendor's batch API. Absent, the vendor takes no route entries of lane `batch`. */
+            batch?: components["schemas"]["VendorBatch"];
             /**
              * @description The `gen_ai.provider.name` of this vendor's spans, such as
              *     `openai` or `aws.bedrock`. Absent means the adapter's name.
@@ -3495,6 +3954,7 @@ export interface components {
             privacy?: components["schemas"]["PrivacyNeed"];
             picks?: components["schemas"]["PickPolicy"];
             tenant_keys?: components["schemas"]["TenantKeyUse"];
+            flex?: components["schemas"]["FlexPolicy"];
         };
         GroupSpec: {
             settings?: components["schemas"]["Settings"];
@@ -3519,6 +3979,8 @@ export interface components {
              *     Setting, changing or clearing it needs `admin`.
              */
             budget_model?: string;
+            /** @description The operation refuses batch jobs, files and plans with 400 `batch_refused`. */
+            no_batch?: boolean;
         };
         /** @description Settings for one tenant or entity. Set exactly one of operation and group, and at least one of tenant and entity. */
         OverrideSpec: {
@@ -3567,6 +4029,7 @@ export interface components {
             observability?: components["schemas"]["ObservabilitySettings"];
             /** @description How long verdict rows are kept, in days. 0 means 30. */
             verdict_days?: number;
+            batch?: components["schemas"]["BatchSettings"];
         };
         /**
          * @description How an OpenAI-compatible host differs from OpenAI. Set on a vendor of
@@ -3671,6 +4134,548 @@ export interface components {
             created_at: string;
             /** Format: date-time */
             expires_at: string;
+        };
+        /**
+         * @description A batch job's state: `draft` (rows are being added; nothing runs),
+         *     `running` (started; an open job still takes rows), `canceling`
+         *     (cancel asked; its vendor batches are being cancelled), `completed`
+         *     (every row is terminal) and `canceled`.
+         * @enum {string}
+         */
+        BatchJobState: "draft" | "running" | "canceling" | "completed" | "canceled";
+        /**
+         * @description A batch row's state. `succeeded`, `failed` and `canceled` are terminal.
+         * @enum {string}
+         */
+        RowState: "queued" | "running" | "succeeded" | "failed" | "canceled";
+        /**
+         * @description A chunk's state: the rows sent to one target together, as one vendor
+         *     batch or one run of sync or flex calls. `abandoned` is a vendor batch
+         *     bobr stopped polling; `POST /admin/v1/batch/chunks/{id}/repoll` polls
+         *     it again.
+         * @enum {string}
+         */
+        ChunkState: "planned" | "submitting" | "running" | "canceling" | "ended" | "failed" | "abandoned";
+        /**
+         * @description What a job does when its batch rows will finish late: `never` (the
+         *     default: they finish late and cheap) or `auto` (they move to a faster
+         *     lane; needs `max_cost_usd` above 0). Absent means `never`.
+         * @enum {string}
+         */
+        Escalate: "never" | "auto";
+        /**
+         * @description A vendor's batch API. Each number 0 means its default. A vendor with
+         *     this block can take route entries of lane `batch`.
+         */
+        VendorBatch: {
+            /**
+             * @description The vendor's batch API. Absent means the vendor's adapter.
+             * @enum {string}
+             */
+            api?: "openai" | "anthropic";
+            /** @description Rows per vendor batch. 0 means the API's own limit. */
+            max_rows?: number;
+            /**
+             * Format: int64
+             * @description Bytes per vendor batch. 0 means the API's own limit.
+             */
+            max_bytes?: number;
+            /** @description Vendor batches in flight per project. 0 means 20. */
+            max_active?: number;
+            /**
+             * Format: int64
+             * @description Input tokens enqueued per vendor model. 0 means no cap.
+             */
+            queued_tokens?: number;
+            /** @description The completion window, in hours. 0 means 24; the anthropic batch API takes only 24. */
+            window_hours?: number;
+            /** @description The turnaround assumed until 10 batches are measured. 0 means the window. */
+            expected_minutes?: number;
+            /** @description The time a cancel is assumed to take to finish. 0 means 10. */
+            cancel_minutes?: number;
+        };
+        /** @description When a native call runs on the flex lane first. A narrower level's flex replaces the wider one whole. */
+        FlexPolicy: {
+            /** @description A call whose `deadline_ms` is at least this runs on flex first. */
+            min_deadline_ms: number;
+        };
+        /** @description The project's batch settings. Each number 0 means its default. */
+        BatchSettings: {
+            /** @description The channels a job's end is sent to, each listed once. */
+            notify?: string[];
+            /** @description How long a job's results are kept after it ends, in days. 0 means 7. */
+            results_days?: number;
+            /**
+             * Format: int64
+             * @description Request text stored across the project's jobs. 0 means 20 GiB.
+             */
+            max_stored_bytes?: number;
+            /** @description Jobs in draft or running at once. 0 means 100. */
+            max_running_jobs?: number;
+        };
+        BatchJobSpec: {
+            operation: string;
+            /**
+             * @description How long the job may take, counted from its start: a duration such
+             *     as `90m` or `24h`, from 5 minutes to 168 hours. Not with
+             *     `deadline`. Neither set means 24 hours.
+             */
+            within?: string;
+            /**
+             * Format: date-time
+             * @description When every row must be answered, 5 minutes to 168 hours ahead. Not with `within`.
+             */
+            deadline?: string;
+            /** @description The lanes rows may run on. Absent means all three. */
+            lanes?: ("sync" | "flex" | "batch")[];
+            escalate?: components["schemas"]["Escalate"];
+            /** @description The job's cost cap. 0 means no cap. */
+            max_cost_usd?: number;
+            /** @description The quantile turnarounds are read at, from 0.5 to 0.999. 0 means 0.95. */
+            confidence?: number;
+            /** @description The job keeps taking rows after its start, until it is closed. */
+            open?: boolean;
+            /** @description An open job's rows a chunk waits for. 0 means 1,000. */
+            min_chunk_rows?: number;
+            /** @description The longest an open job's oldest queued row waits, in seconds. 0 means 300. */
+            max_wait_s?: number;
+            /** @description The job's sync and flex rows run at once. 0 means 8. */
+            max_concurrency?: number;
+        };
+        RowCounts: {
+            /** Format: int64 */
+            total: number;
+            /** Format: int64 */
+            queued: number;
+            /** Format: int64 */
+            running: number;
+            /** Format: int64 */
+            succeeded: number;
+            /** Format: int64 */
+            failed: number;
+            /** Format: int64 */
+            canceled: number;
+        };
+        /** @description One lane's part of a job. */
+        LaneTotals: {
+            /**
+             * Format: int64
+             * @description Rows whose answer came from this lane.
+             */
+            rows: number;
+            /**
+             * Format: int64
+             * @description Ledger rows recorded on this lane.
+             */
+            attempts: number;
+            cost_usd: number;
+            /** @description The same usage at the sync price. */
+            sync_equivalent_usd: number;
+            /** @description Billed answers that came after their row was answered. */
+            superseded_usd: number;
+        };
+        BatchTotals: {
+            cost_usd: number;
+            /** @description The same usage at the sync price. */
+            sync_equivalent_usd: number;
+            /** @description Billed answers that came after their row was answered. */
+            superseded_usd: number;
+            by_lane: {
+                [key: string]: components["schemas"]["LaneTotals"];
+            };
+        };
+        /** @description A batch job, with its row counts and cost. */
+        BatchJob: {
+            /**
+             * Format: uuid
+             * @description UUIDv7.
+             */
+            id: string;
+            project: string;
+            operation: string;
+            state: components["schemas"]["BatchJobState"];
+            /**
+             * @description The routes that made it.
+             * @enum {string}
+             */
+            source: "native" | "openai";
+            spec: components["schemas"]["BatchJobSpec"];
+            /** @description The job takes rows now - a draft, or a running open job that is not closed. */
+            open: boolean;
+            /** @description Its operation was sensitive when it was created - each row's text is served once. */
+            sensitive: boolean;
+            /** @description Key name or user email. */
+            created_by: string;
+            /** @enum {string} */
+            created_by_kind: "key" | "user";
+            /** Format: date-time */
+            deadline_at?: string;
+            counts: components["schemas"]["RowCounts"];
+            /**
+             * Format: int64
+             * @description Request text stored for its rows.
+             */
+            bytes: number;
+            /** @description Each lane's part, by lane. `{}` before any row ran. */
+            by_lane: {
+                [key: string]: components["schemas"]["LaneTotals"];
+            };
+            cost_usd: number;
+            /** @description The same usage at the sync price. */
+            sync_equivalent_usd: number;
+            /** @description `sync_equivalent_usd` minus `cost_usd` when `sync_equivalent_usd` is above 0, else 0. */
+            savings_usd: number;
+            /** @description Billed answers that came after their row was answered. */
+            superseded_usd: number;
+            cancel_reason?: string;
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            started_at?: string;
+            /** Format: date-time */
+            ended_at?: string;
+            /** Format: date-time */
+            results_expire_at?: string;
+        };
+        /** @description One row of a job - exactly one of `request` (chat) and `embed` (embedding). */
+        BatchRowIn: {
+            /**
+             * @description The caller's id of the row, unique in the job: 1 to 256 bytes of
+             *     text. bobr checks the bytes; `maxLength` counts characters, so a
+             *     shorter id of multi-byte characters can still be too long.
+             */
+            custom_id: string;
+            tenant?: string;
+            entity?: string;
+            unit?: string;
+            request?: components["schemas"]["Request"];
+            embed?: components["schemas"]["EmbedRequest"];
+        };
+        BatchRowError: {
+            kind: components["schemas"]["ErrorKind"];
+            message: string;
+        };
+        /**
+         * @description One row's result. A sensitive row's text is deleted by the first read
+         *     of its result; later reads answer `text_deleted: true` with no
+         *     `response` or `embedding`.
+         */
+        BatchRowResult: {
+            custom_id: string;
+            state: components["schemas"]["RowState"];
+            /** @description The lane that answered, or that tried last. */
+            lane?: string;
+            response?: components["schemas"]["Response"];
+            embedding?: components["schemas"]["EmbedResponse"];
+            error?: components["schemas"]["BatchRowError"];
+            cost_usd: number;
+            text_deleted?: boolean;
+            /** @description Every attempt of the row, in order, across lanes and vendors. */
+            attempts: components["schemas"]["BatchAttempt"][];
+        };
+        /** @description One attempt of a row, as its ledger row records it. */
+        BatchAttempt: {
+            attempt: number;
+            lane: string;
+            vendor: string;
+            vendor_model: string;
+            tier: number;
+            status: string;
+            error_kind?: components["schemas"]["ErrorKind"];
+            http_status?: number;
+            /** Format: int64 */
+            latency_ms: number;
+            usage: components["schemas"]["Usage"];
+            cost_usd: number;
+            cost_source: components["schemas"]["CostSource"];
+            fell_back: boolean;
+            schema_mode?: string;
+            payer?: string;
+            tenant_key_id?: string;
+        };
+        /** @description One route entry rows can be sent to. */
+        TargetKey: {
+            vendor: string;
+            vendor_model: string;
+            lane: string;
+        };
+        /** @description The rows sent to one target together - one vendor batch, or one run of sync or flex calls. */
+        BatchChunk: {
+            /**
+             * Format: uuid
+             * @description UUIDv7, also the vendor batch's `bobr_chunk` metadata.
+             */
+            id: string;
+            /** Format: uuid */
+            job_id: string;
+            project: string;
+            lane: string;
+            model: string;
+            vendor: string;
+            vendor_model: string;
+            tier: number;
+            state: components["schemas"]["ChunkState"];
+            vendor_batch_id?: string;
+            vendor_files?: string[];
+            rows: number;
+            counts: components["schemas"]["RowCounts"];
+            est_usd: number;
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            submitted_at?: string;
+            /** Format: date-time */
+            cancel_requested_at?: string;
+            /** Format: date-time */
+            ended_at?: string;
+            /** Format: date-time */
+            next_poll_at?: string;
+            /** Format: date-time */
+            poll_lease_until?: string;
+            /** @description The current poll interval, in seconds - 30, doubling up to 300. */
+            poll_every_s: number;
+            /** @description The vendor's message when the chunk failed. Never request text. */
+            error?: string;
+        };
+        /** @description One step in a job's history. */
+        BatchEvent: {
+            /** Format: int64 */
+            id: number;
+            /** Format: uuid */
+            job_id: string;
+            /** Format: date-time */
+            at: string;
+            kind: string;
+            chunk_id?: string;
+            rows?: number;
+            /** @description What the step decided, as a JSON object. */
+            detail?: Record<string, never>;
+            /** @description The process that wrote it. */
+            node?: string;
+        };
+        /**
+         * @description Why a job ran as it did. With `custom_id`, also that row's result and
+         *     its ledger rows.
+         */
+        BatchExplain: {
+            job: components["schemas"]["BatchJob"];
+            chunks: components["schemas"]["BatchChunk"][];
+            events: components["schemas"]["BatchEvent"][];
+            row?: components["schemas"]["BatchRowResult"];
+            calls?: components["schemas"]["CallRow"][];
+        };
+        /** @description A target's measured numbers, or its priors until enough are measured. */
+        TargetStats: {
+            /** @enum {string} */
+            source: "measured" | "prior";
+            samples: number;
+            /** @description The turnaround at the confidence asked, in seconds. */
+            turnaround_s: number;
+            turnaround_p50_s: number;
+            turnaround_p95_s: number;
+            /** @description The time a cancel takes at the confidence asked, in seconds. */
+            cancel_s: number;
+            row_fail_rate: number;
+            /** @description Sync and flex. */
+            latency_p50_ms: number;
+            /** @description Sync and flex. */
+            latency_p95_ms: number;
+            flex_busy_rate: number;
+        };
+        TargetView: {
+            target: components["schemas"]["TargetKey"];
+            model: string;
+            tier: number;
+            stats: components["schemas"]["TargetStats"];
+            /** @description Its vendor batches submitting, running or canceling. */
+            in_flight: number;
+            /** @description The vendor's effective `max_active`; 0 for sync and flex. */
+            max_active: number;
+        };
+        BatchTargetList: {
+            targets: components["schemas"]["TargetView"][];
+        };
+        /** @description Rows the plan sends to one target. */
+        Assignment: {
+            target: components["schemas"]["TargetKey"];
+            model: string;
+            tier: number;
+            /** @description The rows' sequence numbers, in send order. */
+            rows: number[];
+            /** Format: int64 */
+            bytes: number;
+            est_usd: number;
+            /** Format: date-time */
+            est_finish: string;
+            /** @description No target could take these rows in time. */
+            at_risk?: boolean;
+        };
+        PlanTotal: {
+            target: components["schemas"]["TargetKey"];
+            rows: number;
+            at_risk: number;
+            est_usd: number;
+            /** Format: date-time */
+            est_finish: string;
+            /** @description The target's `TargetStats.source`. */
+            stats_source: string;
+        };
+        PlanNote: {
+            /**
+             * @description `batch_too_slow`, `no_capacity`, `unpriced_lane`,
+             *     `lane_not_allowed`, `excluded` or `privacy_unmet`. A client must
+             *     accept a code it does not know.
+             */
+            code: string;
+            target?: components["schemas"]["TargetKey"];
+            rows?: number;
+            detail?: string;
+        };
+        /** @description Which target would run each row, at what estimated cost and finish. */
+        BatchPlan: {
+            assignments: components["schemas"]["Assignment"][];
+            targets: components["schemas"]["PlanTotal"][];
+            rows: number;
+            at_risk: number;
+            est_usd: number;
+            /** @description The same rows on the first sync target. */
+            sync_equivalent_usd: number;
+            /** Format: date-time */
+            est_finish?: string;
+            /** @enum {string} */
+            stats_source: "measured" | "prior" | "mixed";
+            notes?: components["schemas"]["PlanNote"][];
+        };
+        BatchJobCreate: {
+            spec: components["schemas"]["BatchJobSpec"];
+            /** @description At most 1,000 rows on create, 10,000 on the plan route. */
+            rows?: components["schemas"]["BatchRowIn"][];
+        };
+        BatchRowsIn: {
+            rows: components["schemas"]["BatchRowIn"][];
+        };
+        BatchRowsAdded: {
+            added: number;
+            /** @description Rows whose `custom_id` was already in the job, or repeated in the request. */
+            skipped: number;
+        };
+        BatchCancel: {
+            reason?: string;
+        };
+        BatchJobPage: {
+            jobs: components["schemas"]["BatchJob"][];
+            /** @description Absent on the last page. */
+            next_cursor?: string;
+        };
+        BatchResultPage: {
+            results: components["schemas"]["BatchRowResult"][];
+            /** @description Absent on the last page. */
+            next_cursor?: string;
+        };
+        /** @description An OpenAI-compatible file object. */
+        BatchFile: {
+            id: string;
+            /** @enum {string} */
+            object: "file";
+            /** Format: int64 */
+            bytes: number;
+            /**
+             * Format: int64
+             * @description Unix seconds.
+             */
+            created_at: number;
+            /**
+             * Format: int64
+             * @description Unix seconds.
+             */
+            expires_at?: number;
+            filename: string;
+            /**
+             * @description `batch`, or `batch_output` for an output or error file.
+             * @enum {string}
+             */
+            purpose: "batch" | "batch_output";
+        };
+        BatchFileDeleted: {
+            id: string;
+            /** @enum {string} */
+            object: "file";
+            deleted: boolean;
+        };
+        OpenAIBatchCreate: {
+            input_file_id: string;
+            /** @enum {string} */
+            endpoint: "/v1/chat/completions" | "/v1/embeddings";
+            /** @description `24h`, or `<n>m` or `<n>h` from 5 minutes to 168 hours. */
+            completion_window: string;
+            /** @description `bobr_operation` names the operation when `X-Bobr-Operation` does not. */
+            metadata?: {
+                [key: string]: string;
+            };
+        };
+        OpenAIRequestCounts: {
+            /** Format: int64 */
+            total: number;
+            /** Format: int64 */
+            completed: number;
+            /** Format: int64 */
+            failed: number;
+        };
+        /** @description What bobr adds to an OpenAI batch object. */
+        OpenAIBatchBobr: {
+            /** Format: uuid */
+            job_id: string;
+            by_lane: {
+                [key: string]: components["schemas"]["LaneTotals"];
+            };
+            cost_usd: number;
+            savings_usd: number;
+            superseded_usd: number;
+        };
+        /** @description A batch job as an OpenAI-compatible batch object. Times are Unix seconds. */
+        OpenAIBatch: {
+            /** @description The job's id. */
+            id: string;
+            /** @enum {string} */
+            object: "batch";
+            endpoint: string;
+            input_file_id: string;
+            completion_window: string;
+            /** @enum {string} */
+            status: "validating" | "in_progress" | "finalizing" | "completed" | "expired" | "cancelling" | "cancelled";
+            output_file_id: string | null;
+            error_file_id: string | null;
+            /** Format: int64 */
+            created_at: number;
+            /** Format: int64 */
+            in_progress_at: number | null;
+            /** Format: int64 */
+            expires_at: number | null;
+            /** Format: int64 */
+            finalizing_at: number | null;
+            /** Format: int64 */
+            completed_at: number | null;
+            /** Format: int64 */
+            failed_at: number | null;
+            /** Format: int64 */
+            expired_at: number | null;
+            /** Format: int64 */
+            cancelling_at: number | null;
+            /** Format: int64 */
+            cancelled_at: number | null;
+            request_counts: components["schemas"]["OpenAIRequestCounts"];
+            metadata: {
+                [key: string]: string;
+            } | null;
+            bobr: components["schemas"]["OpenAIBatchBobr"];
+        };
+        OpenAIBatchList: {
+            /** @enum {string} */
+            object: "list";
+            data: components["schemas"]["OpenAIBatch"][];
+            first_id: string | null;
+            last_id: string | null;
+            has_more: boolean;
         };
         /**
          * @description Where an experiment is in its life. Only the A/B routes and auto-stop change it.
@@ -4576,6 +5581,8 @@ export interface components {
             prompt?: components["schemas"]["ResolvedPrompt"];
             model: components["schemas"]["ModelSpec"];
             config_hash: string;
+            /** @description The lane the config runs on - `flex` or `batch`; absent for sync. */
+            lane?: string;
             /** @description Every vendor the model's route names, by vendor name. */
             vendors?: {
                 [key: string]: components["schemas"]["VendorEndpoint"];
@@ -4750,19 +5757,21 @@ export interface components {
                  *     Call routes only: vendor_error (with `kind`; its status follows the
                  *     kind, as `VendorFailed` lists), limited (503: bobr holds too many
                  *     request bodies), canceled (499), loop (508: the call passed through
-                 *     more than 2 bobr gateways), budget_exceeded (429: a hard budget
-                 *     refused the call), privacy_unmet (400: no route entry meets the
+                 *     more than 2 bobr gateways), budget_exceeded (429 on a call a budget
+                 *     refused; 409 when a job's cost cap refuses its start), privacy_unmet (400: no route entry meets the
                  *     call's privacy requirement), pick_not_allowed (the model the
                  *     call or its tenant picked is not one it may pick),
                  *     tenant_key_required (the call needs a key its tenant stored, and
                  *     there is none), tenant_key_rejected (the vendor refused the
                  *     tenant's key).
+                 *     Batch routes: batch_refused (400: a job, file or plan names an
+                 *     operation that says `no_batch`).
                  *     check_failed (409: a promotion check failed; `checks` lists every check).
                  *     Observability routes only: channel_failed (502: a notification
                  *     channel did not take the test notification).
                  * @enum {string}
                  */
-                code: "unauthorized" | "forbidden" | "not_found" | "invalid" | "conflict" | "no_change" | "internal" | "unavailable" | "vendor_error" | "limited" | "canceled" | "loop" | "budget_exceeded" | "privacy_unmet" | "pick_not_allowed" | "tenant_key_required" | "tenant_key_rejected" | "check_failed" | "channel_failed";
+                code: "unauthorized" | "forbidden" | "not_found" | "invalid" | "conflict" | "no_change" | "internal" | "unavailable" | "vendor_error" | "limited" | "canceled" | "loop" | "budget_exceeded" | "privacy_unmet" | "pick_not_allowed" | "tenant_key_required" | "tenant_key_rejected" | "batch_refused" | "check_failed" | "channel_failed";
                 message: string;
                 kind?: components["schemas"]["ErrorKind"];
                 /** @description With code `check_failed`, every check of the refused move. */
@@ -7318,6 +8327,56 @@ export interface components {
                 "application/json": components["schemas"]["AnthropicError"];
             };
         };
+        /**
+         * @description The request is malformed or fails validation, code `invalid`; or its
+         *     operation says `no_batch`, code `batch_refused`.
+         */
+        BatchInvalid: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": components["schemas"]["Error"];
+            };
+        };
+        /**
+         * @description The job's state does not allow it, `max_running_jobs` is reached or
+         *     `max_stored_bytes` is full, code `conflict`; or the job's
+         *     `max_cost_usd` refuses its start, code `budget_exceeded`.
+         */
+        BatchConflict: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": components["schemas"]["Error"];
+            };
+        };
+        /** @description The body is over its size limit. Code `invalid`. */
+        BatchTooLarge: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": components["schemas"]["Error"];
+            };
+        };
+        /**
+         * @description An error of the OpenAI-compatible file and batch routes, in the OpenAI
+         *     format. `error.code` is `unauthorized` (401), `forbidden` (403),
+         *     `not_found` (404: another key's file or batch too), `invalid` (400;
+         *     413 for a body over its limit), `batch_refused` (400: the operation
+         *     says `no_batch`), `conflict` (409), `budget_exceeded` (409: the job's
+         *     cost cap refuses its start), `unavailable` (503) or `internal` (500).
+         */
+        BatchOpenAIError: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": components["schemas"]["OpenAIError"];
+            };
+        };
     };
     parameters: {
         Kind: components["schemas"]["ObjectKind"];
@@ -7443,6 +8502,27 @@ export interface components {
         /** @description A model inside its lab, the part of a catalog identity after the slash. */
         CatalogModelName: string;
         CatalogID: number;
+        /**
+         * @description The lane this call runs on, instead of the one its settings choose:
+         *     `flex` runs it on its model's flex route entries (a slower, cheaper
+         *     service tier), `sync` on its sync entries. Absent, a call whose
+         *     `deadline_ms` is at least its `flex.min_deadline_ms` runs on flex
+         *     first.
+         */
+        LaneHeader: "flex" | "sync";
+        /**
+         * @description A repeat of a job create with the same key by the same creator
+         *     answers 200 with the job the first create made, and stores nothing.
+         */
+        IdempotencyKey: string;
+        /** @description A batch job's `id`. */
+        BatchJobID: string;
+        /** @description A batch chunk's `id`. */
+        BatchChunkID: string;
+        /** @description A file's `id`. */
+        BatchFileID: string;
+        /** @description A batch's `id`, its job's id. */
+        OpenAIBatchID: string;
     };
     requestBodies: never;
     headers: {
@@ -7518,6 +8598,8 @@ export interface components {
          *     `X-Bobr-Privacy` request header; absent when it had none.
          */
         Privacy: string;
+        /** @description The lane that served the call, `sync` or `flex`. */
+        Lane: "sync" | "flex";
     };
     pathItems: never;
 }
@@ -9179,6 +10261,14 @@ export interface operations {
                  *     to 600000 answers 400 `invalid`.
                  */
                 "X-Bobr-Deadline-Ms"?: components["parameters"]["DeadlineHeader"];
+                /**
+                 * @description The lane this call runs on, instead of the one its settings choose:
+                 *     `flex` runs it on its model's flex route entries (a slower, cheaper
+                 *     service tier), `sync` on its sync entries. Absent, a call whose
+                 *     `deadline_ms` is at least its `flex.min_deadline_ms` runs on flex
+                 *     first.
+                 */
+                "X-Bobr-Lane"?: components["parameters"]["LaneHeader"];
             };
             path?: never;
             cookie?: never;
@@ -9207,6 +10297,7 @@ export interface operations {
                     "X-Bobr-Payer": components["headers"]["Payer"];
                     "X-Bobr-Privacy": components["headers"]["Privacy"];
                     "X-Bobr-Thinking-Override": components["headers"]["ThinkingOverride"];
+                    "X-Bobr-Lane": components["headers"]["Lane"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -12643,6 +13734,630 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
+        };
+    };
+    listBatchJobs: {
+        parameters: {
+            query?: {
+                /** @description Only jobs in this state. */
+                state?: components["schemas"]["BatchJobState"];
+                /** @description Only jobs of this operation. */
+                operation?: string;
+                /** @description Opaque, the `next_cursor` of the previous page. */
+                cursor?: string;
+                /** @description Page size. Default 50, max 500. */
+                limit?: components["parameters"]["Limit"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description One page of jobs. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BatchJobPage"];
+                };
+            };
+            400: components["responses"]["Invalid"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    createBatchJob: {
+        parameters: {
+            query?: never;
+            header?: {
+                /**
+                 * @description A repeat of a job create with the same key by the same creator
+                 *     answers 200 with the job the first create made, and stores nothing.
+                 */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BatchJobCreate"];
+            };
+        };
+        responses: {
+            /** @description The job an earlier create with the same `Idempotency-Key` made. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BatchJob"];
+                };
+            };
+            /** @description The new draft job. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BatchJob"];
+                };
+            };
+            400: components["responses"]["BatchInvalid"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["BatchConflict"];
+            413: components["responses"]["BatchTooLarge"];
+        };
+    };
+    getBatchJob: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description A batch job's `id`. */
+                id: components["parameters"]["BatchJobID"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The job. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BatchJob"];
+                };
+            };
+            400: components["responses"]["Invalid"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    addBatchRows: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description A batch job's `id`. */
+                id: components["parameters"]["BatchJobID"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BatchRowsIn"];
+            };
+        };
+        responses: {
+            /** @description How many rows were added and how many skipped. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BatchRowsAdded"];
+                };
+            };
+            400: components["responses"]["BatchInvalid"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["BatchConflict"];
+            413: components["responses"]["BatchTooLarge"];
+        };
+    };
+    startBatchJob: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description A batch job's `id`. */
+                id: components["parameters"]["BatchJobID"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The started job. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BatchJob"];
+                };
+            };
+            400: components["responses"]["Invalid"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["BatchConflict"];
+        };
+    };
+    closeBatchJob: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description A batch job's `id`. */
+                id: components["parameters"]["BatchJobID"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The closed job. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BatchJob"];
+                };
+            };
+            400: components["responses"]["Invalid"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["BatchConflict"];
+        };
+    };
+    cancelBatchJob: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description A batch job's `id`. */
+                id: components["parameters"]["BatchJobID"];
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["BatchCancel"];
+            };
+        };
+        responses: {
+            /** @description The job, canceling or canceled. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BatchJob"];
+                };
+            };
+            400: components["responses"]["Invalid"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["BatchConflict"];
+        };
+    };
+    batchJobResults: {
+        parameters: {
+            query?: {
+                /** @description Only rows in this state. */
+                state?: components["schemas"]["RowState"];
+                /** @description Opaque, the `next_cursor` of the previous page. */
+                after?: string;
+                /** @description Page size. Default 1,000, max 1,000. */
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                /** @description A batch job's `id`. */
+                id: components["parameters"]["BatchJobID"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description One page of results. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BatchResultPage"];
+                };
+            };
+            400: components["responses"]["Invalid"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    planBatch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BatchJobCreate"];
+            };
+        };
+        responses: {
+            /** @description The plan. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BatchPlan"];
+                };
+            };
+            400: components["responses"]["BatchInvalid"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            413: components["responses"]["BatchTooLarge"];
+        };
+    };
+    listBatchJobsAdmin: {
+        parameters: {
+            query?: {
+                /** @description Only jobs in this state. */
+                state?: components["schemas"]["BatchJobState"];
+                /** @description Only jobs of this operation. */
+                operation?: string;
+                /** @description Opaque, the `next_cursor` of the previous page. */
+                cursor?: string;
+                /** @description Page size. Default 50, max 500. */
+                limit?: components["parameters"]["Limit"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description One page of jobs. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BatchJobPage"];
+                };
+            };
+            400: components["responses"]["Invalid"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    explainBatchJob: {
+        parameters: {
+            query?: {
+                /** @description One row of the job, by the caller's own id. */
+                custom_id?: string;
+            };
+            header?: never;
+            path: {
+                /** @description A batch job's `id`. */
+                id: components["parameters"]["BatchJobID"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The explanation. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BatchExplain"];
+                };
+            };
+            400: components["responses"]["Invalid"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    batchTargets: {
+        parameters: {
+            query?: {
+                /** @description Only the targets of this model. */
+                model?: string;
+                /** @description Only the targets of this vendor. */
+                vendor?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The targets. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BatchTargetList"];
+                };
+            };
+            400: components["responses"]["Invalid"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    repollBatchChunk: {
+        parameters: {
+            query?: {
+                /** @description Validate and answer what would happen, without writing. */
+                dry_run?: components["parameters"]["DryRun"];
+            };
+            header: {
+                /** @description Why this write is made. Stored on the change. At most 1,000 bytes of valid UTF-8, with no control characters. */
+                "X-Bobr-Reason": components["parameters"]["Reason"];
+                /** @description The issue or person an agent acts for. Stored on the change. At most 1,000 bytes of valid UTF-8, with no control characters. */
+                "X-Bobr-On-Behalf-Of"?: components["parameters"]["OnBehalfOf"];
+            };
+            path: {
+                /** @description A batch chunk's `id`. */
+                id: components["parameters"]["BatchChunkID"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The chunk. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BatchChunk"];
+                };
+            };
+            400: components["responses"]["Invalid"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    uploadFile: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The registry operation this call is. At most 256 bytes of valid UTF-8, with no control characters. */
+                "X-Bobr-Operation"?: components["parameters"]["OperationHeader"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": {
+                    /** @enum {string} */
+                    purpose: "batch";
+                    /**
+                     * Format: binary
+                     * @description The JSONL file, one request per line.
+                     */
+                    file: string;
+                };
+            };
+        };
+        responses: {
+            /** @description The file. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BatchFile"];
+                };
+            };
+            default: components["responses"]["BatchOpenAIError"];
+        };
+    };
+    getFile: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description A file's `id`. */
+                id: components["parameters"]["BatchFileID"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The file. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BatchFile"];
+                };
+            };
+            default: components["responses"]["BatchOpenAIError"];
+        };
+    };
+    deleteFile: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description A file's `id`. */
+                id: components["parameters"]["BatchFileID"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The file is deleted. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BatchFileDeleted"];
+                };
+            };
+            default: components["responses"]["BatchOpenAIError"];
+        };
+    };
+    getFileContent: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description A file's `id`. */
+                id: components["parameters"]["BatchFileID"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The file's lines. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/jsonl": string;
+                };
+            };
+            default: components["responses"]["BatchOpenAIError"];
+        };
+    };
+    listBatches: {
+        parameters: {
+            query?: {
+                /** @description The `last_id` of the previous page. */
+                after?: string;
+                /** @description Page size. Default 20, max 100. */
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description One page of batches. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OpenAIBatchList"];
+                };
+            };
+            default: components["responses"]["BatchOpenAIError"];
+        };
+    };
+    createBatch: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The registry operation this call is. At most 256 bytes of valid UTF-8, with no control characters. */
+                "X-Bobr-Operation"?: components["parameters"]["OperationHeader"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OpenAIBatchCreate"];
+            };
+        };
+        responses: {
+            /** @description The batch. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OpenAIBatch"];
+                };
+            };
+            default: components["responses"]["BatchOpenAIError"];
+        };
+    };
+    getBatch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description A batch's `id`, its job's id. */
+                id: components["parameters"]["OpenAIBatchID"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The batch. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OpenAIBatch"];
+                };
+            };
+            default: components["responses"]["BatchOpenAIError"];
+        };
+    };
+    cancelBatch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description A batch's `id`, its job's id. */
+                id: components["parameters"]["OpenAIBatchID"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The batch, `cancelling` or `cancelled`. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OpenAIBatch"];
+                };
+            };
+            default: components["responses"]["BatchOpenAIError"];
         };
     };
     changeWebhook: {

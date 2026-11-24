@@ -61,6 +61,11 @@ type Config struct {
 	// CatalogOffline is BOBR_CATALOG_OFFLINE: true fetches no public catalog; the embedded seed still loads.
 	CatalogOffline bool
 
+	// BOBR_BATCH_TICK, a Go duration, default 10s, at least 1s: how often the batch scheduler runs a round.
+	BatchTick time.Duration
+	// BOBR_BATCH_WORKERS, a whole number, default 32, at least 1: sync and flex batch rows one process runs at once.
+	BatchWorkers int
+
 	// adapters:
 	// BOBR_MEDIA_MAX_BYTES, a size like "100MiB", default 100 MiB or BOBR_BODY_BUDGET when that is smaller,
 	// at least 1 MiB and at most BOBR_BODY_BUDGET: the largest body a media route reads.
@@ -70,6 +75,13 @@ type Config struct {
 	// BOBR_MEDIA_FETCH, "on" (the default) or "off": whether bobr fetches a media URL for a vendor that needs the bytes.
 	MediaFetchOff bool
 }
+
+// The defaults of the batch variables. A Config built by hand, as tests do, leaves both 0: wire.go reads 0 as
+// these.
+const (
+	DefaultBatchTick    = 10 * time.Second
+	DefaultBatchWorkers = 32
+)
 
 // Load reads the environment. It returns an error that names every missing or malformed variable at once.
 func Load(getenv func(string) string) (Config, error) {
@@ -226,6 +238,24 @@ func Load(getenv func(string) string) (Config, error) {
 			problems = append(problems, "BOBR_CATALOG_OFFLINE must be true or false")
 		}
 		c.CatalogOffline = b
+	}
+
+	// The batch scheduler.
+	c.BatchTick = DefaultBatchTick
+	if v := get("BOBR_BATCH_TICK"); v != "" {
+		d, err := time.ParseDuration(v)
+		if err != nil || d < time.Second {
+			problems = append(problems, "BOBR_BATCH_TICK must be a duration of at least 1s, like 10s")
+		}
+		c.BatchTick = d
+	}
+	c.BatchWorkers = DefaultBatchWorkers
+	if v := get("BOBR_BATCH_WORKERS"); v != "" {
+		n, err := strconv.Atoi(v)
+		if err != nil || n < 1 {
+			problems = append(problems, "BOBR_BATCH_WORKERS must be a whole number of at least 1")
+		}
+		c.BatchWorkers = n
 	}
 
 	if len(problems) > 0 {

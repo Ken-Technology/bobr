@@ -4,6 +4,7 @@
 package server
 
 import (
+	"cmp"
 	"log/slog"
 	"time"
 
@@ -13,6 +14,7 @@ import (
 	"github.com/Ken-Technology/bobr/internal/adapter/anthropic"
 	"github.com/Ken-Technology/bobr/internal/adapter/openai"
 	"github.com/Ken-Technology/bobr/internal/api"
+	"github.com/Ken-Technology/bobr/internal/batch"
 	"github.com/Ken-Technology/bobr/internal/budget"
 	"github.com/Ken-Technology/bobr/internal/capture"
 	"github.com/Ken-Technology/bobr/internal/changehook"
@@ -133,6 +135,16 @@ func Wire(cfg config.Config, st core.Store, log *slog.Logger, version string) (a
 	p.Closers = append(p.Closers, bsvc.Close, pl.Close, hl.Close)
 
 	// batch: the batch lane and its scheduler.
+	// A Config built by hand, as tests build one, leaves the tick and the workers 0: those take the defaults.
+	bat, err := batch.New(batch.Deps{Store: p.Store, Registry: p.Registry, MasterKey: cfg.MasterKey, Client: client,
+		Tick: cmp.Or(cfg.BatchTick, config.DefaultBatchTick), Workers: cmp.Or(cfg.BatchWorkers, config.DefaultBatchWorkers),
+		Clock: p.Clock, Log: log})
+	if err != nil {
+		return api.Parts{}, err
+	}
+	p.Batch = bat.Parts
+	p.Jobs = append(p.Jobs, bat.Job())
+	p.Bind = append(p.Bind, bat.Bind)
 
 	// prompts: the prompt store.
 

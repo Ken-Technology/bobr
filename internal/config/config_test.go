@@ -92,8 +92,14 @@ func TestLoadAll(t *testing.T) {
 		OIDCClientID:      "client",
 		OIDCClientSecret:  "secret",
 		AllowedDomains:    []string{"example.com", "example.org"},
-		MediaMaxBytes:     100 << 20,
-		SpeechMaxBytes:    25 << 20,
+
+		// batch: the defaults.
+		BatchTick:    10 * time.Second,
+		BatchWorkers: 32,
+
+		// adapters: the media defaults.
+		MediaMaxBytes:  100 << 20,
+		SpeechMaxBytes: 25 << 20,
 	}
 	if !reflect.DeepEqual(c, want) {
 		t.Errorf("got %+v, want %+v", c, want)
@@ -322,6 +328,38 @@ func TestLoadCatalog(t *testing.T) {
 	} {
 		if _, err := Load(env(base(map[string]string{name: c.value}))); err == nil || !strings.Contains(err.Error(), c.want) {
 			t.Errorf("%s=%s: error %v, want it to say %q", name, c.value, err, c.want)
+		}
+	}
+}
+
+// The batch scheduler's tick and workers have defaults and limits, and a value outside them is named.
+func TestLoadBatch(t *testing.T) {
+	load := func(extra map[string]string) (Config, error) {
+		m := map[string]string{"BOBR_DATABASE_URL": "postgres://u:p@db:5432/bobr", "BOBR_MASTER_KEY": key32}
+		for k, v := range extra {
+			m[k] = v
+		}
+		return Load(env(m))
+	}
+	c, err := load(nil)
+	if err != nil || c.BatchTick != 10*time.Second || c.BatchWorkers != 32 {
+		t.Fatalf("defaults: BatchTick=%v BatchWorkers=%d (%v), want 10s and 32", c.BatchTick, c.BatchWorkers, err)
+	}
+	c, err = load(map[string]string{"BOBR_BATCH_TICK": "2s", "BOBR_BATCH_WORKERS": "4"})
+	if err != nil || c.BatchTick != 2*time.Second || c.BatchWorkers != 4 {
+		t.Fatalf("set: BatchTick=%v BatchWorkers=%d (%v), want 2s and 4", c.BatchTick, c.BatchWorkers, err)
+	}
+	const tick, workers = "BOBR_BATCH_TICK must be a duration of at least 1s, like 10s", "BOBR_BATCH_WORKERS must be a whole number of at least 1"
+	for _, tc := range []struct{ name, value, want string }{
+		{"BOBR_BATCH_TICK", "500ms", tick},
+		{"BOBR_BATCH_TICK", "abc", tick},
+		{"BOBR_BATCH_TICK", "-5s", tick},
+		{"BOBR_BATCH_WORKERS", "0", workers},
+		{"BOBR_BATCH_WORKERS", "x", workers},
+		{"BOBR_BATCH_WORKERS", "-1", workers},
+	} {
+		if _, err := load(map[string]string{tc.name: tc.value}); err == nil || !strings.Contains(err.Error(), tc.want) {
+			t.Errorf("%s=%s: error %v, want it to say %q", tc.name, tc.value, err, tc.want)
 		}
 	}
 }
