@@ -65,7 +65,7 @@ func (a *API) Routes() []Route {
 
 		{"GET /admin/v1/me", core.RoleRead, FormatAdmin, a.notBuilt},
 
-		{"POST /admin/v1/ledger/import", core.RoleAdmin, FormatAdmin, a.notBuilt},
+		{"POST /admin/v1/ledger/import", core.RoleAdmin, FormatAdmin, a.importCalls},
 
 		{"GET /auth/login", RoleNone, FormatAdmin, a.notBuilt},
 
@@ -85,7 +85,7 @@ func (a *API) Routes() []Route {
 
 		{"POST /v1/calls", core.RoleCall, FormatAdmin, a.notBuilt},
 
-		{"POST /v1/ledger/calls", core.RoleCall, FormatAdmin, a.notBuilt},
+		{"POST /v1/ledger/calls", core.RoleCall, FormatAdmin, a.ingestCalls},
 
 		{"POST /mcp", core.RoleCall, FormatAdmin, a.notBuilt}, // the MCP task checks each tool's role
 	}

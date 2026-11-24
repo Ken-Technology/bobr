@@ -1,0 +1,390 @@
+// Copyright 2026 The bobr Authors
+// SPDX-License-Identifier: Apache-2.0
+
+package api
+
+import (
+	"bufio"
+	"bytes"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"maps"
+	"math"
+	"net/http"
+	"slices"
+	"strings"
+	"time"
+	"unicode"
+
+	"github.com/Ken-Technology/bobr/internal/core"
+)
+
+// Ledger rows from outside the gateway: POST /v1/ledger/calls takes rows another app posts and
+// stores them untrusted; POST /admin/v1/ledger/import takes an admin's NDJSON file and stores
+// them trusted. Every row of a request is checked before any is stored.
+
+const (
+	ingestMaxBody   = 8 << 20  // POST /v1/ledger/calls
+	ingestMaxRows   = 1000     // rows per POST /v1/ledger/calls
+	importMaxBody   = 64 << 20 // POST /admin/v1/ledger/import
+	importMaxLine   = 1 << 20  // one line of an import, its line end not counted
+	importChunk     = 1000     // rows per InsertCalls of an import
+	ingestMaxRaw    = 4 << 10  // usage.raw
+	ingestMaxText   = 256      // bytes of vendor_model, prompt_name, tenant, entity, unit_key and external_id
+	ingestMaxErrMsg = 500      // runes of error_message
+	ingestMaxUSD    = 1e9      // numeric(18,9) holds less than this
+)
+
+// ingestResult is the answer of both routes.
+type ingestResult struct {
+	Inserted int64 `json:"inserted"`
+	Skipped  int64 `json:"skipped"`
+}
+
+// ingestCalls is POST /v1/ledger/calls.
+func (a *API) ingestCalls(w http.ResponseWriter, r *http.Request) {
+	bad := func(msg string) { writeError(w, FormatAdmin, http.StatusBadRequest, "invalid", msg) }
+	var body struct {
+		Calls []core.CallRow `json:"calls"`
+	}
+	if err := readJSON(w, r, ingestMaxBody, &body); err != nil {
+		bad(err.Error())
+		return
+	}
+	switch {
+	case len(body.Calls) == 0:
+		bad("calls is empty")
+		return
+	case len(body.Calls) > ingestMaxRows:
+		bad(fmt.Sprintf("calls has %d rows; at most 1,000 per request", len(body.Calls)))
+		return
+	}
+	project, now := principal(r).Project, a.p.Clock.Now()
+	ops := a.ingestOperations(project)
+	for i := range body.Calls {
+		if err := ingestNormalize(&body.Calls[i], ops, project, false, "ingest", now); err != nil {
+			bad(fmt.Sprintf("calls[%d]: %v", i, err))
+			return
+		}
+	}
+	n, err := a.p.Store.InsertCalls(r.Context(), body.Calls)
+	if err != nil {
+		a.writeStoreError(w, FormatAdmin, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, ingestResult{Inserted: n, Skipped: int64(len(body.Calls)) - n})
+}
+
+// importCalls is POST /admin/v1/ledger/import.
+func (a *API) importCalls(w http.ResponseWriter, r *http.Request) {
+	bad := func(msg string) { writeError(w, FormatAdmin, http.StatusBadRequest, "invalid", msg) }
+	project, now := principal(r).Project, a.p.Clock.Now()
+	ops := a.ingestOperations(project)
+	sc := bufio.NewScanner(http.MaxBytesReader(w, r.Body, importMaxBody))
+	// ScanLines drops the line end; the buffer holds the longest line allowed and its CRLF.
+	sc.Buffer(make([]byte, 0, 64<<10), importMaxLine+2)
+	var rows []core.CallRow
+	k := 0 // the number of the line being read, blank lines counted
+	for sc.Scan() {
+		k++
+		line := sc.Bytes()
+		if len(line) > importMaxLine {
+			bad(fmt.Sprintf("line %d: longer than 1 MiB", k))
+			return
+		}
+		if len(bytes.TrimSpace(line)) == 0 {
+			continue
+		}
+		dec := json.NewDecoder(bytes.NewReader(line))
+		dec.DisallowUnknownFields()
+		var row core.CallRow
+		if err := dec.Decode(&row); err != nil {
+			bad(fmt.Sprintf("line %d: %v", k, err))
+			return
+		}
+		if _, err := dec.Token(); err != io.EOF {
+			bad(fmt.Sprintf("line %d: more than one JSON value", k))
+			return
+		}
+		if row.ExternalID == "" {
+			bad(fmt.Sprintf("line %d: external_id is required", k))
+			return
+		}
+		if err := ingestNormalize(&row, ops, project, true, "import", now); err != nil {
+			bad(fmt.Sprintf("line %d: %v", k, err))
+			return
+		}
+		rows = append(rows, row)
+	}
+	if err := sc.Err(); err != nil {
+		var tooLarge *http.MaxBytesError
+		switch {
+		case errors.As(err, &tooLarge):
+			bad("the body is over 64 MiB; bobr ledger import sends a file in batches")
+		case errors.Is(err, bufio.ErrTooLong):
+			bad(fmt.Sprintf("line %d: longer than 1 MiB", k+1))
+		default:
+			bad("the body could not be read")
+		}
+		return
+	}
+	if len(rows) == 0 {
+		bad("the body has no rows")
+		return
+	}
+	// Chunks stored before a failed one stay; their rows are skipped by external_id when the import runs again.
+	var inserted int64
+	for chunk := range slices.Chunk(rows, importChunk) {
+		n, err := a.p.Store.InsertCalls(r.Context(), chunk)
+		if err != nil {
+			a.writeStoreError(w, FormatAdmin, err)
+			return
+		}
+		inserted += n
+	}
+	writeJSON(w, http.StatusOK, ingestResult{Inserted: inserted, Skipped: int64(len(rows)) - inserted})
+}
+
+// normalizeRow applies Requirement 1 to one posted row. It returns the first problem as an
+// error whose text names the field, safe to answer as a 400 invalid message.
+//
+// It reads the project's registry snapshot for the row's group and type. The two ledger routes
+// read the snapshot once per request and call ingestNormalize, which holds the rules.
+func (a *API) normalizeRow(row *core.CallRow, project string, trusted bool, source string, now time.Time) error {
+	return ingestNormalize(row, a.ingestOperations(project), project, trusted, source, now)
+}
+
+// ingestOperations returns the operations of the project's registry snapshot, or nil when it
+// cannot be read: a row then gets group unsorted and type external.
+func (a *API) ingestOperations(project string) map[string]core.OperationSpec {
+	if a.p.Registry == nil {
+		return nil
+	}
+	snap, err := a.p.Registry.Snapshot(project)
+	if err != nil || snap == nil {
+		return nil
+	}
+	return snap.Operations
+}
+
+// ingestNormalize is normalizeRow with the project's operations already read.
+func ingestNormalize(row *core.CallRow, ops map[string]core.OperationSpec, project string, trusted bool, source string, now time.Time) error {
+	// The server owns these, whatever the row says.
+	row.Project, row.Trusted, row.Source, row.HasCapture = project, trusted, source, false
+
+	switch {
+	case row.CallID == "":
+		row.CallID = core.NewID()
+	case !ingestIsUUID(row.CallID):
+		return errors.New("call_id must be a UUID")
+	}
+	if row.Attempt == 0 {
+		row.Attempt = 1
+	}
+	if row.Attempt < 1 || row.Attempt > 100 {
+		return errors.New("attempt must be from 1 to 100")
+	}
+	switch {
+	case row.ID == "" && row.Attempt == 1:
+		row.ID = row.CallID
+	case row.ID == "":
+		row.ID = core.NewID()
+	case !ingestIsUUID(row.ID):
+		return errors.New("id must be a UUID")
+	}
+	if row.StartedAt.IsZero() {
+		return errors.New("started_at is required")
+	}
+	if row.StartedAt.After(now.Add(24 * time.Hour)) {
+		return errors.New("started_at is more than 24 hours after the server's clock")
+	}
+
+	if row.Operation == "" {
+		return errors.New("operation is required")
+	}
+	if row.Variant == "" {
+		row.Variant = core.DefaultVariant
+	}
+	for _, f := range []struct{ name, v string }{
+		{"operation", row.Operation}, {"group", row.Group}, {"model", row.Model}, {"vendor", row.Vendor}, {"variant", row.Variant},
+	} {
+		if f.v != "" && !core.ValidName(f.v) {
+			return fmt.Errorf("%s must be a name: 1-128 characters of a-z, 0-9, '.', '_' and '-', starting with a letter or digit", f.name)
+		}
+	}
+	spec, known := ops[row.Operation]
+	if row.Group == "" {
+		row.Group = core.UnsortedGroup
+		if known && spec.Group != "" {
+			row.Group = spec.Group
+		}
+	}
+	switch {
+	case row.Type == "" && known && spec.Type != "":
+		row.Type = spec.Type
+	case row.Type == "":
+		row.Type = core.TypeExternal
+	case !core.KnownType(row.Type):
+		return errors.New("type must be an operation type, such as chat, embedding or external")
+	}
+
+	switch row.Status {
+	case "ok", "error", "refused":
+	default:
+		return errors.New("status must be ok, error or refused")
+	}
+	if _, ok := core.DefaultActions[row.ErrorKind]; row.ErrorKind != "" && !ok {
+		var kinds []string
+		for _, k := range slices.Sorted(maps.Keys(core.DefaultActions)) {
+			kinds = append(kinds, string(k))
+		}
+		return fmt.Errorf("error_kind must be one of %s", strings.Join(kinds, ", "))
+	}
+	if row.HTTPStatus < 0 || row.HTTPStatus > 599 {
+		return errors.New("http_status must be from 0 to 599")
+	}
+	switch row.FinishReason {
+	case "", "stop", "length", "tool_calls", "content_filter":
+	default:
+		return errors.New("finish_reason must be stop, length, tool_calls or content_filter")
+	}
+	if row.Tier < 0 || row.Tier > 100 {
+		return errors.New("tier must be from 0 to 100")
+	}
+
+	switch msg := []rune(row.ErrorMessage); {
+	case row.Sensitive:
+		row.ErrorMessage = "" // never stored, so its content does not matter
+	case strings.IndexByte(row.ErrorMessage, 0) >= 0:
+		return errors.New("error_message holds a NUL byte, which the ledger cannot store")
+	case len(msg) > ingestMaxErrMsg:
+		row.ErrorMessage = string(msg[:ingestMaxErrMsg])
+	}
+
+	u := &row.Usage
+	for _, f := range []struct {
+		name string
+		v    int64
+	}{
+		{"usage.input_tokens", u.InputTokens}, {"usage.cache_read_tokens", u.CacheReadTokens},
+		{"usage.cache_write_tokens", u.CacheWriteTokens}, {"usage.cache_write_long_tokens", u.CacheWriteLongTokens},
+		{"usage.reasoning_tokens", u.ReasoningTokens}, {"usage.output_tokens", u.OutputTokens},
+		{"latency_ms", row.LatencyMS}, {"ttft_ms", row.TTFTMS}, {"model_version", row.ModelVersion}, {"prompt_version", row.PromptVersion},
+	} {
+		if f.v < 0 {
+			return fmt.Errorf("%s must be >= 0", f.name)
+		}
+	}
+	if !(u.Units >= 0) || math.IsInf(u.Units, 1) {
+		return errors.New("usage.units must be >= 0 and finite")
+	}
+	if raw := bytes.TrimSpace(u.Raw); string(raw) == "null" {
+		u.Raw = nil // "raw": null is not set
+	} else if len(raw) > 0 {
+		switch {
+		case raw[0] != '{':
+			return errors.New("usage.raw must be a JSON object")
+		case len(u.Raw) > ingestMaxRaw:
+			return errors.New("usage.raw is larger than 4 KiB")
+		case bytes.Contains(u.Raw, []byte(`\u0000`)):
+			return errors.New(`usage.raw holds \u0000, which the ledger cannot store`)
+		}
+	}
+
+	if u.VendorCostUSD != nil {
+		cost, err := ingestMoney("usage.vendor_cost_usd", *u.VendorCostUSD)
+		if err != nil {
+			return err
+		}
+		u.VendorCostUSD = &cost
+		row.CostUSD, row.CostSource = cost, core.CostVendorReported // the vendor's cost wins
+	}
+	cost, err := ingestMoney("cost_usd", row.CostUSD)
+	if err != nil {
+		return err
+	}
+	row.CostUSD = cost
+	switch row.CostSource {
+	case core.CostVendorReported, core.CostPriceTable, core.CostEstimate, core.CostNone:
+	case "":
+		if row.CostUSD != 0 {
+			return errors.New("cost_source is required when cost_usd is not 0: vendor_reported, price_table, estimate or none")
+		}
+		row.CostSource = core.CostNone
+	default:
+		return errors.New("cost_source must be vendor_reported, price_table, estimate or none")
+	}
+
+	switch row.CacheStatus {
+	case "":
+		row.CacheStatus = "off"
+	case "off", "hit", "miss":
+	default:
+		return errors.New("cache_status must be off, hit or miss")
+	}
+	for _, f := range []struct {
+		name string
+		v    core.ThinkingLevel
+	}{{"thinking_asked", row.ThinkingAsked}, {"thinking_sent", row.ThinkingSent}} {
+		if f.v != "" && !slices.Contains(core.ThinkingLadder, f.v) {
+			levels := make([]string, len(core.ThinkingLadder))
+			for i, l := range core.ThinkingLadder {
+				levels[i] = string(l)
+			}
+			return fmt.Errorf("%s must be one of %s", f.name, strings.Join(levels, ", "))
+		}
+	}
+
+	for _, f := range []struct {
+		name, v string
+		max     int
+	}{
+		{"vendor_model", row.VendorModel, ingestMaxText}, {"prompt_name", row.PromptName, ingestMaxText},
+		{"tenant", row.Tenant, ingestMaxText}, {"entity", row.Entity, ingestMaxText},
+		{"unit_key", row.UnitKey, ingestMaxText}, {"external_id", row.ExternalID, ingestMaxText},
+		{"config_hash", row.ConfigHash, 128},
+	} {
+		if len(f.v) > f.max {
+			return fmt.Errorf("%s is longer than %d bytes", f.name, f.max)
+		}
+		if strings.IndexFunc(f.v, unicode.IsControl) >= 0 {
+			return fmt.Errorf("%s holds a control character", f.name)
+		}
+	}
+	return nil
+}
+
+// ingestMoney checks an amount in USD and rounds it to the nine decimals the ledger keeps.
+func ingestMoney(field string, usd float64) (float64, error) {
+	bad := fmt.Errorf("%s must be from 0 to below 1,000,000,000", field)
+	if !(usd >= 0 && usd < ingestMaxUSD) { // NaN fails too
+		return 0, bad
+	}
+	if usd = round9(usd); usd >= ingestMaxUSD {
+		return 0, bad
+	}
+	return usd, nil
+}
+
+// ingestIsUUID reports whether s is a UUID: 36 characters, hex digits with '-' at 8, 13, 18 and 23.
+func ingestIsUUID(s string) bool {
+	if len(s) != 36 {
+		return false
+	}
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		switch i {
+		case 8, 13, 18, 23:
+			if c != '-' {
+				return false
+			}
+		default:
+			if !('0' <= c && c <= '9' || 'a' <= c && c <= 'f' || 'A' <= c && c <= 'F') {
+				return false
+			}
+		}
+	}
+	return true
+}
