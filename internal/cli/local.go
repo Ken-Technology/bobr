@@ -30,11 +30,12 @@ type localCommand struct {
 var locals []localCommand
 
 func init() {
-	registerLocal(localCommand{path: []string{"help"}, usage: "help", summary: "list every command",
-		run: func(_ context.Context, env Env, _ []string) int { usage(env.Stdout); return ExitOK }})
+	help := localCommand{path: []string{"help"}, usage: "help [--json]", summary: "list every command"}
+	help.run = func(_ context.Context, env Env, args []string) int { return runHelpDoc(env, help, args, false) }
+	registerLocal(help)
 	registerLocal(localCommand{path: []string{"init"}, usage: "init --project <name> [--force] [--json]",
 		summary: "create the first project and save its admin key", run: runInit})
-	registerLocal(localCommand{path: []string{"serve"}, usage: "serve",
+	registerLocal(localCommand{path: []string{"serve"}, usage: "serve [--json]",
 		summary: "run the bobr server, with settings from BOBR_* variables", run: runServe})
 	registerLocal(localCommand{path: []string{"version"}, usage: "version [--json]", summary: "print the bobr version", run: runVersion})
 }
@@ -97,11 +98,12 @@ func localParse(env Env, c localCommand, fs *flag.FlagSet, args []string) (pos [
 	return append(pos, fs.Args()...), ExitOK, true
 }
 
-// localUsageError prints problem and the command's usage on stderr and returns ExitUsage.
+// localUsageError prints problem and the command's usage on stderr and returns ExitUsage. When the
+// command line asks for JSON, stdout gets {"error": {"code": "usage", ...}} too, as fail prints it.
 func localUsageError(env Env, c localCommand, fs *flag.FlagSet, problem string) int {
-	fmt.Fprintf(env.Stderr, "bobr %s: %s\n\n", strings.Join(c.path, " "), problem)
-	localHelp(env.Stderr, c, fs)
-	return ExitUsage
+	var help strings.Builder
+	localHelp(&help, c, fs)
+	return fail(env, jsonWanted(env.Args), ExitUsage, CodeUsage, fmt.Sprintf("bobr %s: %s", strings.Join(c.path, " "), problem), help.String())
 }
 
 func localHelp(w io.Writer, c localCommand, fs *flag.FlagSet) {
@@ -130,11 +132,15 @@ type localRequest struct {
 
 // localSend sends r to the server every bobr command reaches, with the key every command
 // sends (see connection), and returns the status and the body. err is set only when the
-// connection could not be read, bobr could not be reached or its answer could not be read.
+// connection could not be read or is no http:// or https:// URL (a configError), bobr could
+// not be reached or its answer could not be read.
 func localSend(ctx context.Context, env Env, r localRequest) (status int, body []byte, err error) {
 	c, err := connection(env.Getenv)
 	if err != nil {
-		return 0, nil, err
+		return 0, nil, configError{err}
+	}
+	if p := urlProblem(c.url); p != "" {
+		return 0, nil, configError{errors.New(p)}
 	}
 	u := c.url + r.Path
 	if len(r.Query) > 0 {
@@ -146,7 +152,7 @@ func localSend(ctx context.Context, env Env, r localRequest) (status int, body [
 	}
 	req, err := http.NewRequestWithContext(ctx, r.Method, u, rd)
 	if err != nil {
-		return 0, nil, err
+		return 0, nil, configError{err}
 	}
 	if c.key != "" {
 		req.Header.Set("Authorization", "Bearer "+c.key)
@@ -174,13 +180,17 @@ func localSend(ctx context.Context, env Env, r localRequest) (status int, body [
 	return resp.StatusCode, body, nil
 }
 
-// localUnreachable prints a localSend error and returns ExitError.
+// localUnreachable prints a localSend error through fail, "error: <err>" on stderr or the JSON
+// error on stdout, and returns ExitConfig for a configError, else ExitNetwork.
 func localUnreachable(env Env, err error) int {
-	fmt.Fprintf(env.Stderr, "error: %v\n", err)
-	return ExitError
+	exit, code := ExitNetwork, CodeUnreachable
+	if errors.As(err, new(configError)) {
+		exit, code = ExitConfig, CodeConfig
+	}
+	return fail(env, jsonWanted(env.Args), exit, code, err.Error(), "")
 }
 
-// localFail prints an error answer as a catalog command does and returns ExitError: under
+// localFail prints an error answer as a catalog command does and returns exitFor(status): under
 // --json the body on stdout, otherwise "error: <code>: <message>" on stderr.
 func localFail(env Env, jsonOut bool, status int, body []byte) int {
 	return answerError(env, jsonOut, status, body)
