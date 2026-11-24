@@ -15,6 +15,7 @@ import (
 	"github.com/Ken-Technology/bobr/internal/registry"
 	"github.com/Ken-Technology/bobr/internal/secretbox"
 	"github.com/Ken-Technology/bobr/internal/simple"
+	"github.com/Ken-Technology/bobr/web"
 )
 
 // Wire builds every part of bobr. It is the only place that constructs a part:
@@ -55,6 +56,9 @@ func Wire(cfg config.Config, st core.Store, log *slog.Logger, version string) (a
 
 		"openai": openai.New(client),
 	}
+
+	p.Web = web.Handler()
+
 	return p, nil
 }
 

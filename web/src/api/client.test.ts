@@ -1,0 +1,77 @@
+// Copyright 2026 The bobr Authors
+// SPDX-License-Identifier: Apache-2.0
+
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { api, ApiError, type ApiRequest, isNotBuilt, onUnauthorized, setTransport } from './client';
+
+function record(status: number, body: unknown): ApiRequest[] {
+  const seen: ApiRequest[] = [];
+  setTransport(async (req) => {
+    seen.push(req);
+    return { status, body: body === undefined ? '' : JSON.stringify(body) };
+  });
+  return seen;
+}
+
+describe('api client', () => {
+  afterEach(() => sessionStorage.clear());
+
+  it('puts the reason, the person and dry_run on a write', async () => {
+    const seen = record(200, { changed: true });
+    await api.send('PUT', '/admin/v1/objects/model/small-1', { a: 1 }, { reason: 'try it', onBehalfOf: 'ana@example.com', dryRun: true });
+    expect(seen).toHaveLength(1);
+    expect(seen[0].method).toBe('PUT');
+    expect(seen[0].headers['X-Bobr-Reason']).toBe('try it');
+    expect(seen[0].headers['X-Bobr-On-Behalf-Of']).toBe('ana@example.com');
+    expect(seen[0].headers['Content-Type']).toBe('application/json');
+    expect(seen[0].query.get('dry_run')).toBe('true');
+    expect(seen[0].body).toBe('{"a":1}');
+  });
+
+  it('sends the stored key and the query', async () => {
+    sessionStorage.setItem('bobr-key', 'bobr_k');
+    const seen = record(200, { ok: true });
+    expect(await api.get('/admin/v1/calls', { limit: 5, model: 'small-1', skip: undefined })).toEqual({ ok: true });
+    expect(seen[0].headers['Authorization']).toBe('Bearer bobr_k');
+    expect(seen[0].query.toString()).toBe('limit=5&model=small-1');
+  });
+
+  it('reads an empty answer as undefined', async () => {
+    record(204, undefined);
+    expect(await api.send('POST', '/auth/logout')).toBeUndefined();
+  });
+
+  it('turns an error envelope into an ApiError', async () => {
+    record(409, { error: { code: 'conflict', message: 'it changed' } });
+    const e = await api.get('/admin/v1/objects/model/small-1').catch((x: unknown) => x);
+    expect(e).toBeInstanceOf(ApiError);
+    expect((e as ApiError).status).toBe(409);
+    expect((e as ApiError).code).toBe('conflict');
+    expect((e as ApiError).message).toBe('it changed');
+  });
+
+  it('turns a body that is not an envelope into internal', async () => {
+    setTransport(async () => ({ status: 502, body: '<html>bad gateway</html>' }));
+    const e = (await api.get('/healthz').catch((x: unknown) => x)) as ApiError;
+    expect([e.status, e.code, e.message]).toEqual([502, 'internal', 'HTTP 502']);
+  });
+
+  it('knows a route that is not built yet', async () => {
+    record(404, { error: { code: 'not_found', message: 'GET /admin/v1/me is not built yet' } });
+    expect(isNotBuilt(await api.get('/admin/v1/me').catch((x: unknown) => x))).toBe(true);
+    record(404, { error: { code: 'not_found', message: 'no such route' } });
+    expect(isNotBuilt(await api.get('/admin/v1/nope').catch((x: unknown) => x))).toBe(false);
+    expect(isNotBuilt(new Error('is not built yet'))).toBe(false);
+  });
+
+  it('tells the listeners about a 401 once, until they unsubscribe', async () => {
+    const fn = vi.fn();
+    const off = onUnauthorized(fn);
+    record(401, { error: { code: 'unauthorized', message: 'missing API key' } });
+    await expect(api.get('/admin/v1/status')).rejects.toBeInstanceOf(ApiError);
+    expect(fn).toHaveBeenCalledTimes(1);
+    off();
+    await expect(api.get('/admin/v1/status')).rejects.toBeInstanceOf(ApiError);
+    expect(fn).toHaveBeenCalledTimes(1);
+  });
+});

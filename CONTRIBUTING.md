@@ -11,6 +11,7 @@ You need `make`, `curl` (or `wget`), a C compiler (the race detector needs cgo) 
 | `make test PKG=./internal/core/...` | Runs the tests of one package. |
 | `make lint` | Fails when `gofmt -l` prints a file, when `go vet ./...` fails, or when a file lacks the license header. |
 | `make test-db` | Starts the shared test Postgres and waits until it is ready. |
+| `make web` | Builds the web app into `web/static/app`, so the next `make build` embeds it. Needs Node 24. |
 | `make clean` | Removes `bin/`. |
 
 ### The test database
@@ -33,6 +34,16 @@ postgres://postgres:bobr@127.0.0.1:54329/postgres?sslmode=disable
 Each test run creates its own throwaway database on that server and drops it at the end, so parallel runs do not collide. Do not remove the container on a machine others share.
 
 For local development outside tests, `deploy/compose.yaml` runs a Postgres 17 for `bobr serve`.
+
+### Web app
+
+The web app in `web/` is React and TypeScript, built by Vite. It needs Node 24 (`web/.node-version`) and pnpm, whose version `packageManager` in `web/package.json` pins: Corepack, or a pnpm that reads that field, switches to it by itself.
+
+- `make web`, then `make build`, embeds the app in `bin/bobr`, which serves it at `/`. Without `make web`, the binary serves a page that says how to build it.
+- `cd web && pnpm demo` runs the app on invented fixtures, with no server. `?fixture=signed-out`, `?fixture=key` and `?fixture=no-me` pick other sign-in states.
+- `BOBR_URL=http://127.0.0.1:<port> pnpm dev` runs it against a real bobr.
+- `pnpm gen:api` regenerates `web/src/api/schema.ts` after a change to `api/openapi.yaml`. Never edit that file by hand; CI fails when it is stale.
+- `pnpm typecheck` and `pnpm vitest run <path>` check what you changed.
 
 ### Moving to a new Go release
 
@@ -60,12 +71,12 @@ The folder names are a contract: later work adds files inside them.
 | `internal/testdb/` | The test helper that makes a throwaway database. |
 | `api/openapi.yaml` | The API contract. |
 | `sdk/testcases/` | Shared SDK test cases. |
-| `web/` | The React app. |
+| `web/` | The web app, built into the binary. |
 | `deploy/compose.yaml` | Postgres 17 for local development. |
 | `scripts/bootstrap-go.sh` | Installs the pinned Go toolchain. |
 | `scripts/check-license-headers.sh` | Lists source files without the license header. |
 | `Makefile` | Build, test and lint targets. |
-| `.github/workflows/ci.yml` | CI: lint, build, test database, tests. |
+| `.github/workflows/ci.yml` | CI: lint, build, test database, tests, and the web app's build. |
 
 ## Rules
 
@@ -77,17 +88,19 @@ The folder names are a contract: later work adds files inside them.
 6. **Sensitive means never stored.** No capture, no response cache, no text in logs or spans, whatever else is configured.
 7. **Database changes are forward-only migrations** shipped inside the binary and applied at start. A migration never rewrites a released one.
 8. **Tests come with the change.** Each behavior a caller can see has a test. Vendor behavior is tested against a local fake vendor, never a paid call.
-9. **Every source file carries the Apache-2.0 header.** `.go`, `.sh` and `.sql` files start with:
+9. **Every source file carries the Apache-2.0 header.** `.go`, `.sh`, `.sql`, `.ts`, `.tsx`, `.js` and `.mjs` files start with:
 
    ```
    // Copyright 2026 The bobr Authors
    // SPDX-License-Identifier: Apache-2.0
    ```
 
-   with the comment marker of the language (`//`, `#` or `--`), after the `#!` line in scripts. YAML and Markdown files are exempt. `make lint` checks it.
+   with the comment marker of the language (`//`, `#` or `--`), after the `#!` line in scripts. `.css` files wrap each line in `/* */`. YAML, JSON, HTML, SVG and Markdown files are exempt. `make lint` checks it.
 10. **Releases** are built in CI from a tag, with provenance, signed images and actions pinned by commit.
 11. **Writing:** docs and messages use plain words and simple dashes.
 
 ## Dependencies
 
 Non-test code may use only `github.com/jackc/pgx/v5` and `gopkg.in/yaml.v3`. Tests may also use `github.com/getkin/kin-openapi`, to load and validate `api/openapi.yaml`. HTTP is the standard library: no web framework, no CLI framework, no vendor SDK.
+
+The web app's packages are pinned to exact versions in `web/package.json`, with the lockfile `web/pnpm-lock.yaml`. It uses no component library, CSS framework, router or state library. Each new package is named in the pull request with its license.
