@@ -2,7 +2,96 @@
 # Copyright 2026 The bobr Authors
 # SPDX-License-Identifier: Apache-2.0
 
-# demo.sh will run up, stop <service>, start <service> and down for the demo compose stack.
+# demo.sh runs the demo compose stack: the root compose.yaml with
+# deploy/compose.demo.yaml on top, a fake vendor in front of bobr and the demo
+# data loaded. Needs Docker with Compose 2.24 or later.
+#
+#   scripts/demo.sh up                start it, and print the export line to copy
+#   scripts/demo.sh stop <service>    stop one service, such as bobr
+#   scripts/demo.sh start <service>   start it again
+#   scripts/demo.sh down              remove the stack, its data and .bobr-demo/
+#
+# Its secrets and the admin key live in .bobr-demo/ in the repo root. The compose
+# project is COMPOSE_PROJECT_NAME, bobr-demo by default: never the root
+# compose.yaml's own name, bobr, so down -v cannot remove the volumes of a real
+# bobr started from the same checkout.
 
-echo "demo is not built yet (surfaces task 03)" >&2
-exit 0
+set -eu
+
+cd "$(dirname "$0")/.."
+
+usage() {
+	echo "usage: scripts/demo.sh up | stop <service> | start <service> | down" >&2
+	exit 2
+}
+
+compose() {
+	docker compose -p "${COMPOSE_PROJECT_NAME:-bobr-demo}" --env-file .bobr-demo/.env \
+		-f compose.yaml -f deploy/compose.demo.yaml "$@"
+}
+
+# random prints n random bytes as base64 without / + and =.
+random() {
+	head -c "$1" /dev/urandom | base64 | tr -d '/+=\n'
+}
+
+need_env() {
+	if [ ! -f .bobr-demo/.env ]; then
+		echo "demo: no demo stack is set up here; run scripts/demo.sh up" >&2
+		exit 1
+	fi
+}
+
+case "${1:-}" in
+up)
+	[ $# -eq 1 ] || usage
+	mkdir -p .bobr-demo
+	chmod 700 .bobr-demo
+	if [ ! -f .bobr-demo/.env ]; then
+		(
+			umask 077
+			{
+				echo "BOBR_MASTER_KEY=$(head -c 32 /dev/urandom | base64 | tr -d '\n')"
+				echo "POSTGRES_PASSWORD=$(random 24)"
+				echo "BOBR_BOOTSTRAP_TOKEN=$(random 24)"
+				echo "DEMO_UID=$(id -u)"
+				echo "DEMO_GID=$(id -g)"
+			} >.bobr-demo/.env.new
+			chmod 600 .bobr-demo/.env.new
+			mv .bobr-demo/.env.new .bobr-demo/.env
+		)
+	fi
+	compose up -d --build
+	if ! out=$(compose wait demo-setup 2>&1); then
+		echo "demo: the demo setup failed: $out" >&2
+		echo "Its logs:" >&2
+		compose logs --no-color demo-setup >&2 || true
+		exit 1
+	fi
+	echo
+	echo "The demo is up. Copy this line into your shell:"
+	echo
+	echo "export BOBR_URL=http://localhost:${BOBR_PORT:-8080} BOBR_KEY=\$(cat .bobr-demo/admin.key) BOBR_FAKE_URL=http://localhost:9901"
+	;;
+stop | start)
+	[ $# -eq 2 ] || usage
+	need_env
+	compose "$1" "$2"
+	;;
+down)
+	[ $# -eq 1 ] || usage
+	if [ -f .bobr-demo/.env ]; then
+		compose down -v
+	else
+		# Nothing set up here, or .bobr-demo/ removed by hand: placeholders let compose read
+		# its files, so a stack left behind still goes.
+		POSTGRES_PASSWORD=unused BOBR_MASTER_KEY=unused BOBR_BOOTSTRAP_TOKEN=unused DEMO_UID=0 DEMO_GID=0 \
+			docker compose -p "${COMPOSE_PROJECT_NAME:-bobr-demo}" --env-file /dev/null \
+			-f compose.yaml -f deploy/compose.demo.yaml down -v
+	fi
+	rm -rf .bobr-demo
+	;;
+*)
+	usage
+	;;
+esac

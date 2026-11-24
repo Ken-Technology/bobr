@@ -1,0 +1,52 @@
+# Copyright 2026 The bobr Authors
+# SPDX-License-Identifier: Apache-2.0
+
+# The demo stack: the root compose.yaml with a fake vendor in front of bobr and a
+# one-time setup that loads the demo (examples/demo/setup.sh). Run it with
+# scripts/demo.sh, which passes its own project name and env file:
+#
+#   scripts/demo.sh up
+#
+# bobr and the setup share the fake vendor's network namespace, so
+# http://localhost:9901/v1 reaches the fake vendor from bobr and from this machine
+# alike, and stopping bobr leaves the fake vendor up. Needs Compose 2.24 or later,
+# for !reset.
+
+services:
+  fake-vendor:
+    build: {context: ., target: demo}
+    pull_policy: build
+    command: fakevendor -listen 0.0.0.0:9901 -key sk-demo -rules /demo/fake-rules.json
+    volumes:
+      - ./examples/demo:/demo:ro
+    # bobr's port too: bobr runs in this service's network namespace.
+    ports:
+      - "127.0.0.1:${BOBR_PORT:-8080}:8080"
+      - "127.0.0.1:9901:9901"
+
+  bobr:
+    network_mode: service:fake-vendor
+    ports: !reset []
+    depends_on:
+      fake-vendor:
+        condition: service_started
+
+  demo-setup:
+    build: {context: ., target: demo}
+    pull_policy: build
+    network_mode: service:fake-vendor
+    command: sh /demo/setup.sh
+    # The host user, so the admin key it writes to .bobr-demo/ is the reader's.
+    user: "${DEMO_UID}:${DEMO_GID}"
+    environment:
+      BOBR_URL: http://localhost:8080
+      BOBR_FAKE_URL: http://localhost:9901
+      BOBR_DEMO_DIR: /bobr-demo
+      HOME: /tmp
+      BOBR_BOOTSTRAP_TOKEN: ${BOBR_BOOTSTRAP_TOKEN}
+    volumes:
+      - ./examples/demo:/demo:ro
+      - ./.bobr-demo:/bobr-demo
+    restart: "no"
+    depends_on:
+      - bobr
