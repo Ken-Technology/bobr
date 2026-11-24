@@ -82,6 +82,37 @@ func TestDecodeRequestTools(t *testing.T) {
 	}
 }
 
+// TestToolResultCacheWithNoContent: a tool_result with cache_control and no content keeps its breakpoint, on
+// an empty text part, and it reaches an Anthropic-format vendor on the tool_result block. The prompt is long
+// enough for Anthropic to cache.
+func TestToolResultCacheWithNoContent(t *testing.T) {
+	req, _, err := anthropic.DecodeRequest([]byte(`{"model":"small-1","max_tokens":100,"messages":[` +
+		`{"role":"user","content":"` + strings.Repeat("Where is my order A-1? ", 400) + `"},` +
+		`{"role":"assistant","content":[{"type":"tool_use","id":"toolu_1","name":"lookup_order","input":{}}]},` +
+		`{"role":"user","content":[{"type":"tool_result","tool_use_id":"toolu_1","cache_control":{"type":"ephemeral"}}]}]}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := core.Message{Role: core.RoleTool, ToolCallID: "toolu_1", Content: []core.ContentPart{{Type: core.PartText, Cache: &core.CacheHint{}}}}
+	if last := req.Messages[len(req.Messages)-1]; !reflect.DeepEqual(last, want) {
+		t.Fatalf("tool message %+v", last)
+	}
+	out, err := anthropic.EncodeRequest(req, core.Target{VendorModel: "m"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var body struct {
+		Messages []json.RawMessage `json:"messages"`
+	}
+	if err := json.Unmarshal(out, &body); err != nil {
+		t.Fatal(err)
+	}
+	if got := string(body.Messages[len(body.Messages)-1]); got != `{"role":"user","content":[{"cache_control":{"type":"ephemeral"},`+
+		`"tool_use_id":"toolu_1","type":"tool_result"}]}` {
+		t.Fatalf("tool result %s", got)
+	}
+}
+
 func TestDecodeRequestToolRefusals(t *testing.T) {
 	user := `"messages":[{"role":"user","content":"x"}]`
 	for body, want := range map[string]string{

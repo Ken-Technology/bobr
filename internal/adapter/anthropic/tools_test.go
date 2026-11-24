@@ -135,6 +135,23 @@ func TestEncodeForcedJSONTool(t *testing.T) {
 	anthRefused(t, req, "a tool_result part cannot be sent to an Anthropic-format vendor")
 }
 
+// TestEncodeToolResultImage: an image in a tool result goes in Anthropic's shape, even when its Raw is another
+// format's block.
+func TestEncodeToolResultImage(t *testing.T) {
+	req := anthHello()
+	req.Messages = append(req.Messages,
+		core.Message{Role: core.RoleAssistant, ToolCalls: []core.ToolCall{{ID: "call_1", Name: "lookup_order", Arguments: json.RawMessage(`{}`)}}},
+		core.Message{Role: core.RoleTool, ToolCallID: "call_1", Content: []core.ContentPart{{Type: core.PartImage,
+			ImageURL: "https://example.com/a.png", Raw: json.RawMessage(`{"type":"image_url","image_url":{"url":"https://example.com/a.png"}}`)}}},
+	)
+	msgs, _ := anthEncode(t, req)["messages"].([]any)
+	result, _ := json.Marshal(msgs[len(msgs)-1])
+	if string(result) != `{"content":[{"content":[{"source":{"type":"url","url":"https://example.com/a.png"},"type":"image"}],`+
+		`"tool_use_id":"call_1","type":"tool_result"}],"role":"user"}` {
+		t.Fatalf("tool result %s", result)
+	}
+}
+
 // TestEncodeToolCache: a tool that carries a cache hint gets cache_control, and a tool result's hint goes on
 // its tool_result block, where the cache rules see it. The prompt is long enough for Anthropic to cache.
 func TestEncodeToolCache(t *testing.T) {

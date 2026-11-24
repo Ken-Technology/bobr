@@ -630,7 +630,10 @@ func inToolResult(raw json.RawMessage) (core.Message, error) {
 	if err != nil {
 		return core.Message{}, err
 	}
-	if cache != nil && len(msg.Content) > 0 {
+	if cache != nil {
+		if len(msg.Content) == 0 {
+			msg.Content = []core.ContentPart{{Type: core.PartText}} // a result with no content keeps its breakpoint
+		}
 		msg.Content[len(msg.Content)-1].Cache = cache
 	}
 	return msg, nil

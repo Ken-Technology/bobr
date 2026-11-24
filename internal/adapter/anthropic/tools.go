@@ -120,9 +120,15 @@ func toolBlocks(m core.Message) ([]wireBlock, error) {
 		return blocks, nil
 	case m.Role == core.RoleTool:
 		content := make([]wireBlock, 0, len(m.Content))
+		var hint *core.CacheHint // the last part's hint, which may make no block (empty text)
 		for _, p := range m.Content {
-			if p.Type == core.PartText {
-				p.Raw = nil // a text part's Raw is another format's block: its text is all Anthropic takes
+			if p.Cache != nil {
+				hint = p.Cache
+			}
+			if p.Type == core.PartText || p.ImageURL != "" {
+				// The part's fields say all Anthropic takes, and its Raw may be another format's block. An image
+				// decoded from Anthropic's own format with an ImageURL never has Raw.
+				p.Raw = nil
 			}
 			b, err := wirePartBlock(p, "anthropic")
 			if err != nil {
@@ -141,6 +147,11 @@ func toolBlocks(m core.Message) ([]wireBlock, error) {
 		for _, c := range content {
 			if cc, ok := c["cache_control"]; ok {
 				delete(c, "cache_control")
+				b["cache_control"] = cc
+			}
+		}
+		if _, ok := b["cache_control"]; !ok {
+			if cc := cacheControl(hint); cc != nil {
 				b["cache_control"] = cc
 			}
 		}
