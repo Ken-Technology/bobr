@@ -22,9 +22,12 @@ var privacyCheckKinds = []core.Kind{
 }
 
 // checkPrivacyWrite refuses a registry write that leaves a privacy claim or requirement the project may not hold.
-// before and after are the project's live objects without and with the write; changed are its puts. Only a
-// problem the write adds refuses it, so one already there never blocks an unrelated write. It refuses, with
-// ErrInvalid:
+// before and after are the project's live objects without and with the write; changed are its puts. It refuses
+// with ErrForbidden a write by a caller below admin that loosens an operation's merged requirement
+// (core.LoosenedOperations): NeedsAdmin reads one object, so it cannot see an operation leave its group's
+// requirement by moving to another group or by being deleted. A write bobr makes itself has no role and is not
+// refused. Only a problem the write adds refuses it, so one already there never blocks an unrelated write. It
+// refuses, with ErrInvalid:
 //
 //   - a request claim, on a vendor or a route entry, whose vendor's adapter does not send request fields;
 //   - an operation's or a variant's own requirement (from the project defaults, its group, the operation, the
@@ -36,7 +39,17 @@ func checkPrivacyWrite(before, after map[objKey]json.RawMessage, changed []core.
 	if !slices.ContainsFunc(changed, func(p core.PutObject) bool { return slices.Contains(privacyCheckKinds, p.Kind) }) {
 		return nil
 	}
-	was, is := privacySnapshot(before), privacySnapshot(after)
+	was, wasOverrides := privacySnapshot(before)
+	is, isOverrides := privacySnapshot(after)
+
+	belowAdmin := slices.ContainsFunc(changed, func(p core.PutObject) bool {
+		return p.ActorRole != "" && p.ActorRole != core.RoleAdmin
+	})
+	if belowAdmin {
+		if ops := core.LoosenedOperations(was, is, wasOverrides, isOverrides); len(ops) > 0 {
+			return core.Errorf(core.ErrForbidden, "this change to operation %s needs the admin role", ops[0])
+		}
+	}
 
 	known := map[string]bool{}
 	for _, line := range core.RequestClaimProblems(was) {
@@ -76,14 +89,15 @@ func checkPrivacyWrite(before, after map[objKey]json.RawMessage, changed []core.
 	return nil
 }
 
-// privacySnapshot decodes the objects the privacy check reads into a snapshot: the settings, vendors, models,
-// families, groups and operations. Overrides are left out, since the write-time check skips them. An object that
-// does not decode is left out too: another check refuses it.
-func privacySnapshot(objs map[objKey]json.RawMessage) *core.Snapshot {
+// privacySnapshot decodes the objects the privacy check reads into a snapshot (the settings, vendors, models,
+// families, groups and operations) and the overrides by name, which only the loosening rule reads. An object that
+// does not decode is left out: another check refuses it.
+func privacySnapshot(objs map[objKey]json.RawMessage) (*core.Snapshot, map[string]core.OverrideSpec) {
 	snap := &core.Snapshot{Vendors: map[string]core.VendorSpec{}, Models: map[string]core.ModelSpec{},
 		Families: map[string]core.FamilySpec{}, Groups: map[string]core.GroupSpec{}, Operations: map[string]core.OperationSpec{}}
+	overrides := map[string]core.OverrideSpec{}
 	for k, spec := range objs {
-		if !slices.Contains(privacyCheckKinds, k.Kind) {
+		if k.Kind != core.KindOverride && !slices.Contains(privacyCheckKinds, k.Kind) {
 			continue
 		}
 		decoded, err := core.DecodeSpec(k.Kind, spec)
@@ -103,7 +117,9 @@ func privacySnapshot(objs map[objKey]json.RawMessage) *core.Snapshot {
 			snap.Groups[k.Name] = *v
 		case *core.OperationSpec:
 			snap.Operations[k.Name] = *v
+		case *core.OverrideSpec:
+			overrides[k.Name] = *v
 		}
 	}
-	return snap
+	return snap, overrides
 }

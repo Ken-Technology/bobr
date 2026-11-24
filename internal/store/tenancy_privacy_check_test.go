@@ -237,3 +237,60 @@ func TestPrivacyWriteGroupAndSettings(t *testing.T) {
 		t.Errorf("the refused batch left %d change rows, want %d", n, changes)
 	}
 }
+
+// TestPrivacyWriteLoosenNeedsAdmin: a write by a caller below admin that moves an operation out of a group that
+// requires zdr, or deletes it, is ErrForbidden and writes nothing. The admin's and bobr's own writes go through.
+func TestPrivacyWriteLoosenNeedsAdmin(t *testing.T) {
+	ctx := context.Background()
+	st := privStore(t)
+	for _, p := range []core.PutObject{
+		privPut(core.KindGroup, "support", `{"settings":{"privacy":{"zdr":true}}}`),
+		privPut(core.KindGroup, "misc", `{}`),
+	} {
+		if _, _, err := st.Put(ctx, p); err != nil {
+			t.Fatalf("put %s %s: %v", p.Kind, p.Name, err)
+		}
+	}
+	as := func(role core.Role4Key, p core.PutObject) core.PutObject {
+		p.ActorRole = role
+		return p
+	}
+	move := privPut(core.KindOperation, "support.mixed", `{"group":"misc","type":"chat","settings":{"model":"mixed-1"}}`)
+	del := privPut(core.KindOperation, "support.mixed", ``)
+	del.Delete = true
+
+	changes := changeCount(t, st)
+	const want = "this change to operation support.mixed needs the admin role"
+	for _, p := range []core.PutObject{as(core.RoleChange, move), as(core.RoleChange, del)} {
+		_, _, err := st.Put(ctx, p)
+		if !errors.Is(err, core.ErrForbidden) || err.Error() != want {
+			t.Errorf("a change key's write (delete %v): %v, want forbidden %q", p.Delete, err, want)
+		}
+		if _, _, err := st.PutMany(ctx, []core.PutObject{p}); !errors.Is(err, core.ErrForbidden) {
+			t.Errorf("a change key's batch (delete %v): %v, want forbidden", p.Delete, err)
+		}
+	}
+	if n := changeCount(t, st); n != changes {
+		t.Errorf("the refused writes left %d change rows, want %d", n, changes)
+	}
+	if obj, err := st.GetObject(ctx, "demo", core.KindOperation, "support.mixed"); err != nil || obj.Version != 1 {
+		t.Fatalf("support.mixed after the refusals: %+v %v", obj, err)
+	}
+
+	// The admin may move it, and bobr's own write (no role) may move it back.
+	if _, _, err := st.Put(ctx, as(core.RoleAdmin, move)); err != nil {
+		t.Fatalf("the admin moves support.mixed: %v", err)
+	}
+	back := privPut(core.KindOperation, "support.mixed", `{"group":"support","type":"chat","settings":{"model":"mixed-1"}}`)
+	if _, _, err := st.Put(ctx, back); err != nil {
+		t.Fatalf("a write with no role moves support.mixed back: %v", err)
+	}
+	// A change key may tighten; the admin may delete.
+	if _, _, err := st.Put(ctx, as(core.RoleChange, privPut(core.KindOperation, "support.mixed",
+		`{"group":"support","type":"chat","settings":{"model":"mixed-1","privacy":{"no_training":true}}}`))); err != nil {
+		t.Fatalf("a change key tightens support.mixed: %v", err)
+	}
+	if _, _, err := st.Put(ctx, as(core.RoleAdmin, del)); err != nil {
+		t.Fatalf("the admin deletes support.mixed: %v", err)
+	}
+}

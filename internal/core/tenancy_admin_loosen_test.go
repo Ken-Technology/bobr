@@ -5,6 +5,7 @@ package core
 
 import (
 	"encoding/json"
+	"slices"
 	"testing"
 )
 
@@ -104,5 +105,90 @@ func TestLooser(t *testing.T) {
 		if got := looser(b, a); got != c.want {
 			t.Errorf("looser(%q, %q) = %v, want %v", c.before, c.after, got, c.want)
 		}
+	}
+	// Two region lists with nothing in common narrow to none, which allows no vendor: tighter, not looser.
+	eu := &PrivacyNeed{Regions: []string{"eu"}}
+	if looser(eu, Narrow(eu, &PrivacyNeed{Regions: []string{"us"}})) {
+		t.Error("region=eu narrowed to none counts as looser")
+	}
+	if !looser(Narrow(eu, &PrivacyNeed{Regions: []string{"us"}}), eu) {
+		t.Error("none widened to region=eu does not count as looser")
+	}
+}
+
+// TestLoosenedOperations: the merged requirement an operation loses by leaving its group, or by being deleted,
+// needs admin, which NeedsAdmin cannot see from the one object written.
+func TestLoosenedOperations(t *testing.T) {
+	zdr := &PrivacyNeed{ZDR: true}
+	eu := &PrivacyNeed{Regions: []string{"eu"}}
+	// was is checkSnap with group support requiring zdr; each case changes a copy of it.
+	was := func() *Snapshot {
+		snap := checkSnap()
+		snap.Groups["support"] = GroupSpec{Settings: Settings{Privacy: zdr}}
+		return snap
+	}
+	setOp := func(snap *Snapshot, name string, edit func(*OperationSpec)) *Snapshot {
+		op := snap.Operations[name]
+		edit(&op)
+		snap.Operations[name] = op
+		return snap
+	}
+	toBilling := func(op *OperationSpec) { op.Group = "billing" }
+	deleted := func(snap *Snapshot, name string) *Snapshot { delete(snap.Operations, name); return snap }
+	groupEU := map[string]OverrideSpec{"eu-support": {Tenant: "t-eu", Group: "support", Settings: Settings{Privacy: eu}}}
+	opEU := map[string]OverrideSpec{"eu-mixed": {Tenant: "t-eu", Operation: "support.mixed", Settings: Settings{Privacy: eu}}}
+
+	tests := []struct {
+		name            string
+		was, is         *Snapshot
+		wasOver, isOver map[string]OverrideSpec
+		want            []string
+	}{
+		{"nothing changed", was(), was(), nil, nil, nil},
+		{"an operation leaves a group that requires zdr", was(), setOp(was(), "support.mixed", toBilling), nil, nil, []string{"support.mixed"}},
+		{"an operation with its own zdr leaves it", was(), setOp(was(), "support.private", toBilling), nil, nil, nil},
+		{"an operation is deleted", was(), deleted(was(), "support.mixed"), nil, nil, []string{"support.mixed"}},
+		{"the group's requirement goes", was(), func() *Snapshot { s := was(); s.Groups["support"] = GroupSpec{}; return s }(), nil, nil,
+			[]string{"support.mixed"}},
+		{"to a group that requires the same", was(), func() *Snapshot {
+			s := setOp(was(), "support.mixed", toBilling)
+			s.Groups["billing"] = GroupSpec{Settings: Settings{Privacy: zdr}}
+			return s
+		}(), nil, nil, nil},
+		{"only the model changes", was(), setOp(was(), "support.mixed", func(op *OperationSpec) { op.Settings.Model = "private-1" }), nil, nil, nil},
+		{"a region nothing meets is tighter", func() *Snapshot {
+			s := checkSnap()
+			s.Groups["support"] = GroupSpec{Settings: Settings{Privacy: eu}}
+			return s
+		}(),
+			func() *Snapshot {
+				s := checkSnap()
+				s.Groups["support"] = GroupSpec{Settings: Settings{Privacy: eu}}
+				return setOp(s, "support.mixed", func(op *OperationSpec) { op.Settings.Privacy = &PrivacyNeed{Regions: []string{"us"}} })
+			}(), nil, nil, nil},
+		{"a deleted operation keeps the project defaults", func() *Snapshot { s := checkSnap(); s.Settings.Defaults.Privacy = zdr; return s }(),
+			func() *Snapshot {
+				s := deleted(checkSnap(), "support.mixed")
+				s.Settings.Defaults.Privacy = zdr
+				return s
+			}(), nil, nil, nil},
+		{"a variant with its own requirement is removed", setOp(checkSnap(), "billing.run", func(op *OperationSpec) {
+			op.Variants = []Variant{{Name: "a", Weight: 1}, {Name: "b", Weight: 1, Settings: Settings{Privacy: zdr}}}
+		}), setOp(checkSnap(), "billing.run", func(op *OperationSpec) { op.Variants = []Variant{{Name: "a", Weight: 1}} }), nil, nil,
+			[]string{"billing.run"}},
+		{"a variant with no requirement of its own is removed", setOp(was(), "support.mixed", func(op *OperationSpec) {
+			op.Variants = []Variant{{Name: "a", Weight: 1}, {Name: "b", Weight: 1}}
+		}), setOp(was(), "support.mixed", func(op *OperationSpec) { op.Variants = []Variant{{Name: "a", Weight: 1}} }), nil, nil, nil},
+		{"an operation leaves the group of a group override", checkSnap(), setOp(checkSnap(), "support.mixed", toBilling), groupEU, groupEU,
+			[]string{"support.mixed"}},
+		{"a deleted operation keeps the overrides that name it", checkSnap(), deleted(checkSnap(), "support.mixed"), opEU, opEU, nil},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got := LoosenedOperations(tt.was, tt.is, tt.wasOver, tt.isOver)
+			if !slices.Equal(got, tt.want) {
+				t.Errorf("LoosenedOperations = %q, want %q", got, tt.want)
+			}
+		})
 	}
 }

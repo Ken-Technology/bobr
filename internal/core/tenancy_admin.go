@@ -7,6 +7,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 )
@@ -118,8 +119,51 @@ func needScopes(kind Kind, spec json.RawMessage) (map[string]*PrivacyNeed, bool)
 	return scopes, true
 }
 
+// LoosenedOperations lists, sorted, each operation of was whose privacy requirement is looser in is on some call:
+// on the operation, on one of its variants, or under an override that reaches it. It is the half of the loosening
+// rule that NeedsAdmin, which reads one object, cannot see: an operation that moves to another group, or is
+// deleted, leaves the requirement of that group and of the overrides that reached it through the group. A call to
+// an operation the write removes runs as a new one, in group unsorted; one to a variant the write removes runs as
+// its operation; an override that no longer reaches the operation adds nothing. The overrides are by name.
+func LoosenedOperations(was, is *Snapshot, wasOverrides, isOverrides map[string]OverrideSpec) []string {
+	var out []string
+	for _, name := range slices.Sorted(maps.Keys(was.Operations)) {
+		before := was.Operations[name]
+		after, kept := is.Operations[name]
+		if !kept {
+			after = OperationSpec{Group: UnsortedGroup}
+		}
+		loosens := func(bv, av *Variant, bx, ax *Settings) bool {
+			return looser(mergeOperation(was, before, bv, bx).Privacy, mergeOperation(is, after, av, ax).Privacy)
+		}
+		found := loosens(nil, nil, nil, nil)
+		for i := range before.Variants {
+			var av *Variant
+			if j := slices.IndexFunc(after.Variants, func(v Variant) bool { return v.Name == before.Variants[i].Name }); j >= 0 {
+				av = &after.Variants[j]
+			}
+			found = found || loosens(&before.Variants[i], av, nil, nil)
+		}
+		for oname, o := range wasOverrides {
+			if !overrideReaches(o, name, before.Group) {
+				continue
+			}
+			var ax *Settings
+			if now, ok := isOverrides[oname]; ok && overrideReaches(now, name, after.Group) {
+				ax = &now.Settings
+			}
+			found = found || loosens(nil, nil, &o.Settings, ax)
+		}
+		if found {
+			out = append(out, name)
+		}
+	}
+	return out
+}
+
 // looser reports whether after requires less than before: it drops zdr or no-training, or before allows only
-// some regions and after allows any, or a region before does not allow.
+// some regions and after allows any, or a region before does not allow. The region two lists narrow to when
+// they have none in common allows nothing, so it widens nothing.
 func looser(before, after *PrivacyNeed) bool {
 	if before.Empty() {
 		return false
@@ -137,7 +181,7 @@ func looser(before, after *PrivacyNeed) bool {
 		return true
 	}
 	for _, r := range after.Regions {
-		if !RegionAllowed(r, before.Regions) {
+		if r != regionNone && !RegionAllowed(r, before.Regions) {
 			return true
 		}
 	}

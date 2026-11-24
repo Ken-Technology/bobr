@@ -79,7 +79,7 @@ func PrivacyCheck(snap *Snapshot, overrides map[string]OverrideSpec, f PrivacyCh
 		if f.Tenant != "" && o.Tenant != f.Tenant {
 			continue
 		}
-		if o.Settings.Privacy == nil && o.Settings.Model == "" && len(o.Settings.Vendors) == 0 {
+		if o.Settings.Privacy.Empty() && o.Settings.Model == "" && len(o.Settings.Vendors) == 0 {
 			continue
 		}
 		for _, name := range ops {
@@ -113,24 +113,20 @@ func overrideReaches(o OverrideSpec, op, group string) bool {
 // operationNeed merges the settings of op as a call would, without a resolver: the project defaults, its group,
 // the operation, then variant and then extra (one override's settings) when they are not nil. It answers the
 // merged requirement, the model and the route a live call runs on. ok is false when the model or the route
-// cannot be built. A family name stands for the family's current model, as on the call path.
+// cannot be built. A family name stands for the family's current model, as on the call path. An operation in
+// group unsorted runs the model each call names unless the operation, variant or extra sets one, so its model
+// is not known here: ok is false.
 func operationNeed(snap *Snapshot, op string, variant *Variant, extra *Settings) (need *PrivacyNeed, model string, route []Tier, ok bool) {
 	spec, found := snap.Operations[op]
 	if !found {
 		return nil, "", nil, false
 	}
-	s := snap.Settings.Defaults
-	if g, found := snap.Groups[spec.Group]; found {
-		s = MergeSettings(s, g.Settings)
-	}
-	s = MergeSettings(s, spec.Settings)
-	if variant != nil {
-		s = MergeSettings(s, variant.Settings)
-	}
-	if extra != nil {
-		s = MergeSettings(s, *extra)
-	}
+	s := mergeOperation(snap, spec, variant, extra)
 	need, model = s.Privacy, s.Model
+	if spec.Group == UnsortedGroup && spec.Settings.Model == "" && (variant == nil || variant.Settings.Model == "") &&
+		(extra == nil || extra.Model == "") {
+		return need, model, nil, false
+	}
 	m, found := snap.Models[model]
 	if !found {
 		fam, isFamily := snap.Families[model]
@@ -143,6 +139,23 @@ func operationNeed(snap *Snapshot, op string, variant *Variant, extra *Settings)
 		return need, model, nil, false
 	}
 	return need, model, route, true
+}
+
+// mergeOperation is the settings a call to the operation spec runs with: the project defaults, its group, the
+// operation, then variant and then extra when they are not nil.
+func mergeOperation(snap *Snapshot, spec OperationSpec, variant *Variant, extra *Settings) Settings {
+	s := snap.Settings.Defaults
+	if g, found := snap.Groups[spec.Group]; found {
+		s = MergeSettings(s, g.Settings)
+	}
+	s = MergeSettings(s, spec.Settings)
+	if variant != nil {
+		s = MergeSettings(s, variant.Settings)
+	}
+	if extra != nil {
+		s = MergeSettings(s, *extra)
+	}
+	return s
 }
 
 // meets checks each entry of route against need: an entry's own claims, else its vendor's, on its vendor's

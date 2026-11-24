@@ -258,3 +258,50 @@ func TestTenantKeysSettingNeedsChange(t *testing.T) {
 		t.Errorf("--tenant-keys off with a call key: exit %d, stderr %q", code, stderr)
 	}
 }
+
+// TestChangeKeyCannotLeaveGroupRequirement: an operation that moves out of a group that requires zdr, or is
+// deleted, loses that requirement as surely as one that drops its own, so a change key gets 403 for both, over
+// the CLI and through apply. The admin's same writes go through.
+func TestChangeKeyCannotLeaveGroupRequirement(t *testing.T) {
+	s := newPrivSlice(t)
+	s.srv.MustCLI(t, "op", "set", "support.reply", "--model", "private-1", "--reason", "test")
+	s.srv.MustCLI(t, "set", "group", "support", "--patch", `{"settings":{"privacy":{"zdr":true}}}`, "--reason", "test")
+	s.srv.MustCLI(t, "group", "add", "misc", "--reason", "test")
+	change := tenancyKey(t, s.srv, "agent-1", core.RoleChange)
+
+	refused := "this change to operation support.mixed needs the admin role"
+	_, stderr, code := cliAs(t, s.srv, change, "set", "operation", "support.mixed", "--patch", `{"group":"misc"}`, "--reason", "test")
+	if code != 5 || !strings.Contains(stderr, "error: forbidden") || !strings.Contains(stderr, refused) {
+		t.Errorf("a change key moves support.mixed out of support: exit %d, stderr %q", code, stderr)
+	}
+	_, stderr, code = cliAs(t, s.srv, change, "delete", "operation", "support.mixed", "--reason", "test")
+	if code != 5 || !strings.Contains(stderr, "error: forbidden") || !strings.Contains(stderr, refused) {
+		t.Errorf("a change key deletes support.mixed: exit %d, stderr %q", code, stderr)
+	}
+	apply := `[{"kind":"operation","name":"support.mixed","spec":{"group":"misc","type":"chat","settings":{"model":"mixed-1"}}}]`
+	resp, body := s.srv.Do(t, "POST", "/admin/v1/apply", apply, "Authorization", "Bearer "+change, core.HeaderReason, "test",
+		"Content-Type", "application/json")
+	wantError(t, resp, body, http.StatusForbidden, "forbidden", refused)
+
+	// support.mixed still requires zdr: fake-r serves it with zdr on request.
+	resp, body = s.call(t, "support.mixed", "t1")
+	if resp.StatusCode != http.StatusOK || resp.Header.Get(core.HeaderVendor) != "fake-r" || resp.Header.Get(core.HeaderPrivacy) != "zdr" {
+		t.Fatalf("support.mixed after the refusals: %d %v %s", resp.StatusCode, resp.Header, body)
+	}
+
+	// Moving between groups that require the same is a change key's to do.
+	s.srv.MustCLI(t, "set", "group", "misc", "--patch", `{"settings":{"privacy":{"zdr":true}}}`, "--reason", "test")
+	if _, stderr, code = cliAs(t, s.srv, change, "set", "operation", "support.mixed", "--patch", `{"group":"misc"}`, "--reason", "test"); code != 0 {
+		t.Errorf("a change key moves support.mixed to misc, which requires zdr too: exit %d, stderr %q", code, stderr)
+	}
+
+	// The admin's same writes go through: support.reply leaves support for misc, which no longer requires zdr,
+	// and support.private, still in support, is deleted.
+	s.srv.MustCLI(t, "set", "group", "misc", "--patch", `{"settings":{"privacy":null}}`, "--reason", "test")
+	if _, stderr, code = s.srv.CLI(t, "set", "operation", "support.reply", "--patch", `{"group":"misc"}`, "--reason", "test"); code != 0 {
+		t.Errorf("the admin moves support.reply out of support: exit %d, stderr %q", code, stderr)
+	}
+	if _, stderr, code = s.srv.CLI(t, "delete", "operation", "support.private", "--reason", "test"); code != 0 {
+		t.Errorf("the admin deletes support.private: exit %d, stderr %q", code, stderr)
+	}
+}

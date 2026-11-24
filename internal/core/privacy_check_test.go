@@ -114,6 +114,37 @@ func TestPrivacyCheckUnmetOverride(t *testing.T) {
 	if rep = PrivacyCheck(snap, plain, PrivacyCheckFilter{}); len(rep.Unmet) != 0 {
 		t.Errorf("an override of max_tokens: %+v", rep.Unmet)
 	}
+	// Nor does one with an empty privacy block: it does not repeat an operation's own unmet pair under its name.
+	own := checkSnap()
+	run := own.Operations["billing.run"]
+	run.Settings.Privacy = &PrivacyNeed{ZDR: true}
+	own.Operations["billing.run"] = run
+	empty := map[string]OverrideSpec{"blank": {Tenant: "t1", Settings: Settings{Privacy: &PrivacyNeed{}}}}
+	if got := pairs(PrivacyCheck(own, empty, PrivacyCheckFilter{})); !slices.Equal(got, []string{" billing.run"}) {
+		t.Errorf("an override with privacy {}: %q", got)
+	}
+}
+
+// TestPrivacyCheckUnsorted: an operation in group unsorted that sets no model runs the model each call names, so
+// the check cannot know its route and skips it, even when the project defaults name a model no vendor of which
+// meets the requirement. One that sets a model is checked.
+func TestPrivacyCheckUnsorted(t *testing.T) {
+	snap := checkSnap()
+	snap.Settings.Defaults = Settings{Model: "alt-1", Privacy: &PrivacyNeed{ZDR: true}}
+	snap.Operations = map[string]OperationSpec{"brand.new": {Group: UnsortedGroup, Type: TypeChat}}
+	rep := PrivacyCheck(snap, euTenant, PrivacyCheckFilter{})
+	if len(rep.Requirements) != 0 || len(rep.Unmet) != 0 {
+		t.Errorf("an unsorted operation with no model: %+v", rep)
+	}
+	snap.Operations["brand.set"] = OperationSpec{Group: UnsortedGroup, Type: TypeChat, Settings: Settings{Model: "alt-1"}}
+	if got := pairs(PrivacyCheck(snap, nil, PrivacyCheckFilter{})); !slices.Equal(got, []string{" brand.set"}) {
+		t.Errorf("an unsorted operation on alt-1: %q", got)
+	}
+	// An override that sets the model makes the route known.
+	pin := map[string]OverrideSpec{"pin": {Tenant: "t1", Settings: Settings{Model: "alt-1"}}}
+	if got := pairs(PrivacyCheck(snap, pin, PrivacyCheckFilter{})); !slices.Equal(got, []string{" brand.set", "pin brand.new", "pin brand.set"}) {
+		t.Errorf("an override pins alt-1: %q", got)
+	}
 }
 
 func TestPrivacyCheckFilters(t *testing.T) {
@@ -208,9 +239,10 @@ func TestRequestClaimProblems(t *testing.T) {
 	if got := RequestClaimProblems(snap); len(got) != 0 {
 		t.Fatalf("fake-r on openai: %q", got)
 	}
-	// Decoded by hand: the store refuses such a vendor.
+	// Decoded by hand: the store refuses such a vendor. No test declares this adapter: tenancy_test.go declares
+	// x-test for the rest of the run.
 	r := snap.Vendors["fake-r"]
-	r.Adapter = "x-test"
+	r.Adapter = "x-privacy-check-test"
 	snap.Vendors["fake-x"] = r
 	m := snap.Models["alt-1"]
 	m.Route = append(m.Route, Tier{Vendors: []RouteVendor{{Vendor: "fake-x", VendorModel: "x",
@@ -219,8 +251,8 @@ func TestRequestClaimProblems(t *testing.T) {
 	snap.Models["alt-1"] = m
 	got := RequestClaimProblems(snap)
 	want := []string{
-		"model alt-1, vendor fake-x: a request claim needs adapter x-test to send request fields, and it does not declare that",
-		"vendor fake-x: a request claim needs adapter x-test to send request fields, and it does not declare that",
+		"model alt-1, vendor fake-x: a request claim needs adapter x-privacy-check-test to send request fields, and it does not declare that",
+		"vendor fake-x: a request claim needs adapter x-privacy-check-test to send request fields, and it does not declare that",
 	}
 	if !slices.Equal(got, want) {
 		t.Errorf("RequestClaimProblems:\n got %q\nwant %q", got, want)
@@ -228,10 +260,10 @@ func TestRequestClaimProblems(t *testing.T) {
 	// An account claim on any adapter is fine.
 	snap = checkSnap()
 	z := snap.Vendors["fake-z"]
-	z.Adapter = "x-test"
+	z.Adapter = "x-privacy-check-test"
 	snap.Vendors["fake-z"] = z
 	if got := RequestClaimProblems(snap); len(got) != 0 {
-		t.Errorf("an account claim on x-test: %q", got)
+		t.Errorf("an account claim on x-privacy-check-test: %q", got)
 	}
 }
 
