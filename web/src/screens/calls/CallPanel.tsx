@@ -1,0 +1,240 @@
+// Copyright 2026 The bobr Authors
+// SPDX-License-Identifier: Apache-2.0
+
+// One call's panel: its header and stats, the timeline of vendor attempts, the tokens, and the
+// captured text. Captured text comes from an outside caller: it is only ever React text, never
+// markup, a link or an image source.
+import { useId } from 'react';
+import { ApiError, isNotBuilt } from '../../api/client';
+import type { CallDetail, CallRow, CaptureText } from '../../api/types';
+import { dateShort, duration, money, timeOfDay, tokens } from '../../lib/format';
+import { useApi } from '../../lib/useApi';
+import { EmptyState, ErrorState, Icon, type IconName, Kbd, Panel, Status } from '../../ui/kit';
+import { errorWords, finishNote, statusOf } from './calls';
+import { LIMIT, type Parsed, parseRequest, parseResponse, type Turn } from './capture';
+
+const is404 = (e: unknown) => e instanceof ApiError && e.status === 404;
+const at = (iso?: string) => (iso ? Date.parse(iso) : NaN);
+
+// span is the call's latency: from the first attempt's start to the end of the last one.
+function span(first: CallRow, last: CallRow): number {
+  const ms = at(last.started_at) + (last.latency_ms ?? 0) - at(first.started_at);
+  return Number.isNaN(ms) ? (last.latency_ms ?? 0) : ms;
+}
+
+function Attempt({ a }: { a: CallRow }) {
+  const ok = a.status === 'ok';
+  let line: string;
+  if (ok) line = `Answered in ${duration(a.latency_ms ?? 0)}`;
+  else if (a.status === 'refused') line = a.error_kind ? `Refused: ${errorWords(a.error_kind)}` : 'Refused';
+  else {
+    const http = a.http_status && a.http_status !== 200 ? ` (${a.http_status})` : '';
+    line = `${a.error_kind ? errorWords(a.error_kind) : 'Failed'}${http} after ${duration(a.latency_ms ?? 0)}`;
+  }
+  const note = ok ? finishNote(a.finish_reason) : a.error_message;
+  return (
+    <div className="at">
+      <span className={ok ? 'nd ok' : 'nd x'}><Icon name={ok ? 'check' : 'x'} size={12} /></span>
+      <div>
+        <div className="t1">
+          {a.vendor} <span className="mono muted vm">{a.vendor_model}</span> <span className="tr">Tier {(a.tier ?? 0) + 1}</span>
+        </div>
+        <div className="t2">{line}</div>
+        {note && <div className={ok ? 't2 fn' : 't2 em'}>{note}</div>}
+      </div>
+      <div className="t3">{money(a.cost_usd ?? 0)}</div>
+    </div>
+  );
+}
+
+function Tokens({ a }: { a: CallRow }) {
+  const u = a.usage ?? {};
+  const writes = (u.cache_write_tokens ?? 0) + (u.cache_write_long_tokens ?? 0);
+  const boxes: [string, number][] = [
+    ['Input', u.input_tokens ?? 0],
+    ['Cached', u.cache_read_tokens ?? 0],
+    ['Output', u.output_tokens ?? 0],
+    ['Thinking', u.reasoning_tokens ?? 0],
+  ];
+  if (writes > 0) boxes.push(['Cache writes', writes]);
+  return (
+    <div className="tk">
+      <div className="toks">
+        {boxes.map(([label, n]) => <div key={label}><small>{label}</small><b>{tokens(n)}</b></div>)}
+      </div>
+      {u.raw && (
+        <details className="vusage">
+          <summary>Vendor's usage</summary>
+          <pre className="mono">{JSON.stringify(u.raw, null, 2)}</pre>
+        </details>
+      )}
+    </div>
+  );
+}
+
+// pretty indents a tool call's arguments when they are JSON, and keeps any other text as it is.
+// bobr re-encodes the arguments anyway; a tool result is shown exactly as it was sent.
+function pretty(text: string): string {
+  try {
+    const v: unknown = JSON.parse(text);
+    return typeof v === 'object' && v !== null ? JSON.stringify(v, null, 2) : text;
+  } catch {
+    return text;
+  }
+}
+
+function TurnView({ t }: { t: Turn }) {
+  switch (t.kind) {
+    case 'thinking':
+      return (
+        <div className="tn">
+          <span className="role">{t.role}</span>
+          <details className="think">
+            <summary>Thinking</summary>
+            <div className="think-t">{t.text}</div>
+          </details>
+        </div>
+      );
+    case 'tool_call':
+    case 'tool_result':
+      return (
+        <div className="tn">
+          <span className="role">{t.role}</span>
+          <div className="tool">
+            <div className="lbl">{t.kind === 'tool_call' ? <>Calls <span className="mono">{t.name}</span></> : 'Tool result'}</div>
+            <pre className="mono">{t.kind === 'tool_call' ? pretty(t.text) : t.text}</pre>
+          </div>
+        </div>
+      );
+    default:
+      return <div className="tn"><span className="role">{t.role}</span>{t.text}</div>;
+  }
+}
+
+function TextBox({ label, parsed }: { label: string; parsed: Parsed }) {
+  let body;
+  if ('raw' in parsed) {
+    body = (
+      <>
+        {parsed.raw ? <pre className="raw mono">{parsed.raw}</pre> : <div className="tn muted">Empty.</div>}
+        {parsed.cut && <div className="cut">Cut at {LIMIT.toLocaleString('en-US')} characters.</div>}
+      </>
+    );
+  } else if (!parsed.turns.length) {
+    body = <div className="tn muted">Empty.</div>;
+  } else {
+    body = parsed.turns.map((t, i) => <TurnView key={i} t={t} />);
+  }
+  return (
+    <div className="txt">
+      <div className="lbl">{label}</div>
+      {body}
+    </div>
+  );
+}
+
+function Note({ icon, title, children }: { icon: IconName; title: string; children?: string }) {
+  return (
+    <div className="ns">
+      <Icon name={icon} size={14} />
+      <div>
+        <b>{title}</b>
+        {children && <span className="muted">{children}</span>}
+      </div>
+    </div>
+  );
+}
+
+// Captured asks for the text only when no attempt is sensitive and one kept text.
+function Captured({ id, attempts }: { id: string; attempts: CallRow[] }) {
+  const sensitive = attempts.find((a) => a.sensitive);
+  const kept = attempts.some((a) => a.has_capture);
+  const capture = useApi<CaptureText & { truncated?: boolean }>(
+    !sensitive && kept ? `/admin/v1/calls/${encodeURIComponent(id)}/capture` : null,
+  );
+
+  if (sensitive) {
+    return (
+      <Note icon="lock" title="Not stored">
+        {`${sensitive.operation} is marked sensitive. bobr keeps tokens, cost and timing for it, but never the request or response text.`}
+      </Note>
+    );
+  }
+  if (!kept) return <Note icon="info" title="No text was kept">Capture was off for this call.</Note>;
+  if (capture.error) {
+    if (isNotBuilt(capture.error)) return <Note icon="info" title="This server does not keep text yet." />;
+    if (is404(capture.error)) {
+      return <Note icon="info" title="The text has expired">Captured text is kept for the number of days in the project's settings.</Note>;
+    }
+    return <ErrorState className="cerr" error={capture.error} onRetry={capture.reload} />;
+  }
+  if (!capture.data) return null;
+  return (
+    <>
+      <TextBox label="Request" parsed={parseRequest(capture.data.request ?? '')} />
+      <TextBox label="Response" parsed={parseResponse(capture.data.response ?? '')} />
+      {capture.data.truncated && <p className="trunc">Cut to the capture size limit: the start was kept.</p>}
+    </>
+  );
+}
+
+function Detail({ id, attempts }: { id: string; attempts: CallRow[] }) {
+  const first = attempts[0];
+  const last = attempts[attempts.length - 1];
+  const cost = attempts.reduce((sum, a) => sum + (a.cost_usd ?? 0), 0);
+  return (
+    <>
+      <div className="pmeta">
+        {first.started_at && <span>{`${dateShort(first.started_at)}, ${timeOfDay(first.started_at)}`}</span>}
+        <span className="mono">{first.call_id || id}</span>
+        {last.tenant && <span>Tenant <span className="mono">{last.tenant}</span></span>}
+        {last.entity && <span>Entity <span className="mono">{last.entity}</span></span>}
+      </div>
+      <div className="pstats">
+        <div><small>Cost</small><b>{money(cost)}</b></div>
+        <div><small>Latency</small><b>{duration(span(first, last))}</b></div>
+        <div>
+          <small>Variant</small>
+          <b>{last.variant || 'default'}</b>
+          {last.prompt_name && <span className="pv">prompt {last.prompt_name} v{last.prompt_version}</span>}
+        </div>
+      </div>
+      <h3 className="ps-h">Attempts</h3>
+      <div className="att">{attempts.map((a, i) => <Attempt key={a.id || i} a={a} />)}</div>
+      <h3 className="ps-h">Tokens</h3>
+      <Tokens a={last} />
+      <h3 className="ps-h">Captured text</h3>
+      <Captured id={id} attempts={attempts} />
+    </>
+  );
+}
+
+export function CallPanel({ id, onClose }: { id: string; onClose(): void }) {
+  const detail = useApi<CallDetail>(`/admin/v1/calls/${encodeURIComponent(id)}`);
+  const titleId = useId();
+  const attempts = detail.data?.attempts ?? [];
+  const last = attempts[attempts.length - 1];
+  const missing = (detail.data && !attempts.length) || (is404(detail.error) && !isNotBuilt(detail.error));
+
+  let body;
+  if (missing) body = <EmptyState title="No call with this id." />;
+  else if (detail.error) body = <ErrorState error={detail.error} onRetry={detail.reload} />;
+  else if (last) body = <Detail id={id} attempts={attempts} />;
+
+  const st = last && statusOf(last);
+  return (
+    <Panel
+      className="cpanel"
+      aria-labelledby={titleId}
+      onClose={onClose}
+      actions={<Kbd className="hide-phone">Esc</Kbd>}
+      title={
+        <span id={titleId} className="cp-t">
+          {last ? <><span className="mono">{last.operation}</span><Status tone={st!.tone}>{st!.text}</Status></> : 'Call'}
+        </span>
+      }
+    >
+      {body}
+    </Panel>
+  );
+}

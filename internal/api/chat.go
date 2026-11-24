@@ -12,7 +12,8 @@ import (
 	"github.com/Ken-Technology/bobr/internal/core"
 )
 
-// chatCompletions is POST /v1/chat/completions, not streamed: OpenAI's format in and out.
+// chatCompletions is POST /v1/chat/completions: OpenAI's format in and out. A request with "stream": true is
+// answered by chatCompletionsStream.
 func (a *API) chatCompletions(w http.ResponseWriter, r *http.Request) {
 	body, ok := a.readCallBody(w, r, FormatOpenAI, core.TypeChat)
 	if !ok {
@@ -26,7 +27,7 @@ func (a *API) chatCompletions(w http.ResponseWriter, r *http.Request) {
 	}
 	in.Request, in.Model = req, model
 	if req.Stream {
-		a.refuse(w, FormatOpenAI, in, http.StatusBadRequest, "invalid", "streaming arrives in a later release")
+		a.chatCompletionsStream(w, r, in)
 		return
 	}
 	res := a.Call(r.Context(), in)

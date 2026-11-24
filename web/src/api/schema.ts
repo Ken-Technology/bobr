@@ -707,9 +707,17 @@ export interface paths {
         /**
          * Record call rows from another app
          * @description Rows are stored with `trusted=false` and `source="ingest"`, whatever
-         *     the body says, in the key's project. A row whose `external_id` already
-         *     exists in the project is skipped. Ledger rows are not a config change:
-         *     this takes no `X-Bobr-Reason` and has no dry run.
+         *     the body says, in the key's project, and never count toward a budget
+         *     or a limit. A row whose `external_id` already exists in the project is
+         *     skipped. When `usage.vendor_cost_usd` is set it is the row's cost, with
+         *     `cost_source="vendor_reported"`. Usage buckets do not overlap: an
+         *     OpenAI usage with `prompt_tokens` 100 of which `cached_tokens` 40 is
+         *     sent as `input_tokens` 60 and `cache_read_tokens` 40, and reasoning
+         *     tokens are taken out of `output_tokens`. At most 1,000 rows and 8 MiB
+         *     per request. Every row is checked before any is stored; the first
+         *     problem answers `invalid` and names the row as `calls[i]`. Ledger rows
+         *     are not a config change: this takes no `X-Bobr-Reason` and has
+         *     no dry run.
          */
         post: operations["ingestCalls"];
         delete?: never;
@@ -729,10 +737,16 @@ export interface paths {
         put?: never;
         /**
          * Import call rows as NDJSON
-         * @description One CallRow JSON object per line. Rows are stored with `trusted=true`
-         *     and `source="import"` in the key's project. A row whose `external_id`
-         *     already exists in the project is skipped. Ledger rows are not a config
-         *     change: this takes no `X-Bobr-Reason` and has no dry run.
+         * @description One CallRow JSON object per line, LF or CRLF, blank lines skipped. Every
+         *     line needs `external_id`, so an import can run again: a row whose
+         *     `external_id` already exists in the project is skipped. Rows are stored
+         *     with `trusted=true` and `source="import"` in the key's project, by the
+         *     same rules as `POST /v1/ledger/calls`. At most 64 MiB and 1 MiB per
+         *     line. Every line is checked before any is stored; the first problem
+         *     answers `invalid` and names the line as `line k`. An old ledger's
+         *     vendor 404 (the vendor does not serve that model) is recorded as
+         *     `error_kind` `unavailable`, as the gateway records it. Ledger rows are
+         *     not a config change: this takes no `X-Bobr-Reason` and has no dry run.
          */
         post: operations["importCalls"];
         delete?: never;
@@ -1570,6 +1584,8 @@ export interface components {
         CaptureText: {
             request: string;
             response: string;
+            /** @description true when a text was cut to the capture size limit; the start was kept */
+            truncated: boolean;
         };
         SpendReport: {
             rows: components["schemas"]["SpendRow"][];

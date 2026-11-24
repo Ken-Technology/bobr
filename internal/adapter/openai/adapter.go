@@ -45,21 +45,9 @@ func (a *Adapter) Chat(ctx context.Context, t core.Target, req *core.Request) (*
 	if err != nil {
 		return nil, &core.VendorError{Kind: core.ErrBadRequest, Message: "bobr: " + err.Error()}
 	}
-	hr, err := http.NewRequestWithContext(ctx, http.MethodPost, strings.TrimRight(t.BaseURL, "/")+"/chat/completions", bytes.NewReader(body))
+	hr, err := newRequest(ctx, t, body, "application/json")
 	if err != nil {
-		return nil, &core.VendorError{Kind: core.ErrServer, Message: "bobr: the vendor's base URL is not valid"}
-	}
-	hr.Header.Set("Content-Type", "application/json")
-	hr.Header.Set("Accept", "application/json")
-	if t.APIKey != "" {
-		if t.KeyHeader != "" {
-			hr.Header.Set(t.KeyHeader, t.APIKey)
-		} else {
-			hr.Header.Set("Authorization", "Bearer "+t.APIKey)
-		}
-	}
-	for k, v := range t.Headers {
-		hr.Header.Set(k, v)
+		return nil, err
 	}
 	resp, err := a.hc.Do(hr)
 	if err != nil {
@@ -81,6 +69,29 @@ func (a *Adapter) Chat(ctx context.Context, t core.Target, req *core.Request) (*
 		return nil, err // never a nil *core.Response beside a nil error
 	}
 	return out, err
+}
+
+// newRequest builds the POST of body to t.BaseURL (trailing "/" trimmed) + "/chat/completions", with
+// Content-Type, the given Accept, the vendor key and t.Headers. Chat and ChatStream both build their request
+// with it, so the two never send different headers. Its error is a *core.VendorError.
+func newRequest(ctx context.Context, t core.Target, body []byte, accept string) (*http.Request, error) {
+	hr, err := http.NewRequestWithContext(ctx, http.MethodPost, strings.TrimRight(t.BaseURL, "/")+"/chat/completions", bytes.NewReader(body))
+	if err != nil {
+		return nil, &core.VendorError{Kind: core.ErrServer, Message: "bobr: the vendor's base URL is not valid"}
+	}
+	hr.Header.Set("Content-Type", "application/json")
+	hr.Header.Set("Accept", accept)
+	if t.APIKey != "" {
+		if t.KeyHeader != "" {
+			hr.Header.Set(t.KeyHeader, t.APIKey)
+		} else {
+			hr.Header.Set("Authorization", "Bearer "+t.APIKey)
+		}
+	}
+	for k, v := range t.Headers {
+		hr.Header.Set(k, v)
+	}
+	return hr, nil
 }
 
 // classify turns a vendor's error answer into a VendorError.

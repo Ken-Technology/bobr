@@ -4,14 +4,160 @@
 package openai
 
 import (
+	"bufio"
+	"bytes"
 	"context"
+	"encoding/json"
+	"errors"
+	"io"
+	"net/http"
+	"strings"
 
 	"github.com/Ken-Technology/bobr/internal/core"
 )
 
-// The streaming task replaces this file.
+// maxEvent is the largest server-sent event a stream reads.
+const maxEvent = 8 << 20
 
-// ChatStream is not supported yet.
+// ChatStream posts req with "stream": true and "stream_options": {"include_usage": true} to t.BaseURL + "/chat/completions"
+// and returns the stream. A failure before the first event is a *core.VendorError, by the same rules as Chat's.
 func (a *Adapter) ChatStream(ctx context.Context, t core.Target, req *core.Request) (core.Stream, error) {
-	return nil, core.ErrUnsupported
+	body, err := encodeStreamRequest(req, t)
+	if err != nil {
+		return nil, &core.VendorError{Kind: core.ErrBadRequest, Message: "bobr: " + err.Error()}
+	}
+	hr, err := newRequest(ctx, t, body, "text/event-stream")
+	if err != nil {
+		return nil, err
+	}
+	resp, err := a.hc.Do(hr)
+	if err != nil {
+		return nil, transportError(ctx, err, false)
+	}
+	if resp.StatusCode != http.StatusOK {
+		defer resp.Body.Close()
+		raw, _ := io.ReadAll(io.LimitReader(resp.Body, maxAnswer))
+		return nil, classify(resp.StatusCode, resp.Header, raw)
+	}
+	if !strings.HasPrefix(strings.ToLower(strings.TrimSpace(resp.Header.Get("Content-Type"))), "text/event-stream") {
+		resp.Body.Close()
+		return nil, &core.VendorError{Kind: core.ErrBadOutput, HTTPStatus: http.StatusOK, Message: "the vendor did not answer with a stream"}
+	}
+	sc := bufio.NewScanner(resp.Body)
+	// A line holds at most one event's data, its field name and a \r.
+	sc.Buffer(make([]byte, 0, 64<<10), maxEvent+64)
+	return &chatStream{ctx: ctx, body: resp.Body, sc: sc}, nil
+}
+
+// encodeStreamRequest is EncodeRequest with "stream": true and "stream_options": {"include_usage": true} set,
+// replacing a stream_options the caller sent in Extra, so the vendor reports usage in its last chunk.
+func encodeStreamRequest(req *core.Request, t core.Target) ([]byte, error) {
+	body, err := EncodeRequest(req, t)
+	if err != nil {
+		return nil, err
+	}
+	var m map[string]json.RawMessage
+	if err := json.Unmarshal(body, &m); err != nil {
+		return nil, err
+	}
+	m["stream"] = json.RawMessage(`true`)
+	m["stream_options"] = json.RawMessage(`{"include_usage":true}`)
+	return json.Marshal(m)
+}
+
+// chatStream reads server-sent events from a vendor's answer, by the rules of the HTML standard: lines end
+// at \n (a trailing \r dropped), a line starting with ":" is a comment, the data lines of one event are joined
+// with \n, a blank line ends the event, other fields are ignored, and an event with no data is skipped.
+type chatStream struct {
+	ctx       context.Context // the context the request was made with
+	body      io.ReadCloser
+	sc        *bufio.Scanner
+	sawFinish bool // a chunk had a finish reason: a body that ends without [DONE] after it ended well
+	done      bool // [DONE] came: every later Next is io.EOF
+	closed    bool
+}
+
+var _ core.Stream = (*chatStream)(nil)
+
+// eventTooLarge is the error of an event over maxEvent.
+func eventTooLarge() *core.VendorError {
+	return &core.VendorError{Kind: core.ErrBadOutput, HTTPStatus: http.StatusOK, Message: "the vendor sent an event larger than 8 MiB"}
+}
+
+// Next returns the next chunk; io.EOF after data: [DONE], or when the body ends after a chunk with a finish reason.
+// Every other error is a *core.VendorError.
+func (s *chatStream) Next(ctx context.Context) (*core.Chunk, error) {
+	if s.done {
+		return nil, io.EOF
+	}
+	// A read in progress ends when ctx does, even when it is not the context the request was made with.
+	stop := context.AfterFunc(ctx, func() { _ = s.body.Close() })
+	defer stop()
+	var data bytes.Buffer
+	has := false
+	for s.sc.Scan() {
+		line := s.sc.Bytes()
+		if len(line) == 0 {
+			if !has {
+				continue
+			}
+			return s.event(data.Bytes())
+		}
+		if line[0] == ':' {
+			continue
+		}
+		field, value, _ := bytes.Cut(line, []byte(":"))
+		if string(field) != "data" {
+			continue
+		}
+		value = bytes.TrimPrefix(value, []byte(" "))
+		if has {
+			data.WriteByte('\n')
+		}
+		data.Write(value)
+		has = true
+		if data.Len() > maxEvent {
+			return nil, eventTooLarge()
+		}
+	}
+	if err := s.sc.Err(); err != nil {
+		if errors.Is(err, bufio.ErrTooLong) {
+			return nil, eventTooLarge()
+		}
+		if ctx.Err() == nil {
+			ctx = s.ctx // the request's own context may be what ended the read
+		}
+		return nil, transportError(ctx, err, true)
+	}
+	// The body ended. An event with no blank line after it is dropped, as the standard says.
+	if s.sawFinish {
+		s.done = true
+		return nil, io.EOF
+	}
+	return nil, &core.VendorError{Kind: core.ErrServer, Message: "the answer ended early"}
+}
+
+// event handles the data of one event.
+func (s *chatStream) event(data []byte) (*core.Chunk, error) {
+	if string(data) == "[DONE]" {
+		s.done = true
+		return nil, io.EOF
+	}
+	c, err := DecodeChunk(data)
+	if err != nil {
+		return nil, err
+	}
+	if c.FinishReason != "" {
+		s.sawFinish = true
+	}
+	return c, nil
+}
+
+// Close closes the body. It is safe to call twice.
+func (s *chatStream) Close() error {
+	if s.closed {
+		return nil
+	}
+	s.closed = true
+	return s.body.Close()
 }
