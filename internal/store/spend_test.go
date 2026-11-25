@@ -239,7 +239,7 @@ func TestSpendStore(t *testing.T) {
 	}
 
 	// Invalid filters.
-	for _, f := range []core.SpendFilter{{By: "tenant"}, {Interval: "week"}, {By: "day", Interval: "day"}, {Limit: -1}, {Limit: 1001}} {
+	for _, f := range []core.SpendFilter{{By: "key"}, {Interval: "week"}, {By: "day", Interval: "day"}, {Limit: -1}, {Limit: 1001}} {
 		if _, err := st.Spend(ctx, "spend-p1", f); !errors.Is(err, core.ErrInvalid) {
 			t.Errorf("Spend(%+v) = %v, want ErrInvalid", f, err)
 		}
@@ -294,7 +294,7 @@ func TestSpendBySeamColumns(t *testing.T) {
 	}
 	_, err := st.Spend(ctx, "spend-seams", core.SpendFilter{By: "job"})
 	if !errors.Is(err, core.ErrInvalid) ||
-		!strings.HasPrefix(err.Error(), "by must be group, operation, model, vendor, tier, status, day, run, lane, experiment or source") {
+		!strings.HasPrefix(err.Error(), "by must be group, operation, model, vendor, tier, status, day, run, lane, experiment, source, payer or tenant") {
 		t.Fatalf("by job: %v", err)
 	}
 }
