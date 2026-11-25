@@ -28,6 +28,7 @@ import (
 	"github.com/Ken-Technology/bobr/internal/hold"
 	"github.com/Ken-Technology/bobr/internal/ledger"
 	"github.com/Ken-Technology/bobr/internal/modelcat"
+	"github.com/Ken-Technology/bobr/internal/notify"
 	"github.com/Ken-Technology/bobr/internal/otel"
 	"github.com/Ken-Technology/bobr/internal/outbound"
 	"github.com/Ken-Technology/bobr/internal/pool"
@@ -200,6 +201,14 @@ func Wire(cfg config.Config, st core.Store, log *slog.Logger, version string) (a
 	p.Jobs = append(p.Jobs, api.Job{Name: "observability.export", Every: time.Second, PerProcess: true,
 		Run:   func(ctx context.Context, _ *api.API) error { return otelExporter.Flush(ctx) },
 		Drain: otelExporter.Drain})
+	channels := notify.New(p.Store, p.Box, client, p.Log)
+	p.Metrics = append(p.Metrics, channels)
+	health := notify.NewHealth(p.Log)
+	p.Jobs = append(p.Jobs, api.Job{Name: "observability.health", Every: time.Minute, PerProcess: true,
+		Run: func(ctx context.Context, a *api.API) error {
+			ap := a.Parts()
+			return health.Round(ctx, ap.Store, ap.Notifier, ap.Metrics, ap.Clock.Now())
+		}})
 
 	// tenancy: the tenants.
 	tkBox, err := secretbox.New(cfg.MasterKey, secretbox.PurposeTenantKeys)
@@ -220,7 +229,7 @@ func Wire(cfg config.Config, st core.Store, log *slog.Logger, version string) (a
 
 	p.Planner = cachePlanner
 
-	p.Notifier = simple.Notifier{}
+	p.Notifier = channels
 
 	p.Observer = simple.Observers{
 		// observability: spans and the analytics feed.
