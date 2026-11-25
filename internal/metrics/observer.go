@@ -1,0 +1,217 @@
+// Copyright 2026 The bobr Authors
+// SPDX-License-Identifier: Apache-2.0
+
+package metrics
+
+import (
+	"slices"
+	"sort"
+	"sync"
+	"time"
+
+	"github.com/Ken-Technology/bobr/internal/core"
+)
+
+// MaxOperations is how many distinct operation label values a project keeps; any later one is OtherOperation.
+const MaxOperations = 200
+
+// OtherOperation is the operation label of a project's operations past its first MaxOperations.
+const OtherOperation = "_other"
+
+// The histogram bounds, in seconds.
+var (
+	durationBounds = []float64{0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10, 30, 60, 120, 300}
+	overheadBounds = []float64{0.0005, 0.001, 0.0025, 0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1}
+)
+
+type callKey struct{ project, operation, status string }
+
+type attemptKey struct{ project, vendor, model, status, errorKind string }
+
+type costKey struct{ project, operation, vendor string }
+
+type tokenKey struct{ project, vendor, kind string }
+
+// hist is one histogram series: counts[i] holds the observations above bounds[i-1] and at or below bounds[i].
+type hist struct {
+	counts []uint64
+	sum    float64
+	count  uint64
+}
+
+// histFamily is one histogram metric, one series per project.
+type histFamily struct {
+	name, help string
+	bounds     []float64
+	byProject  map[string]*hist
+}
+
+func newHistFamily(name, help string, bounds []float64) *histFamily {
+	return &histFamily{name: name, help: help, bounds: bounds, byProject: map[string]*hist{}}
+}
+
+func (f *histFamily) observe(project string, v float64) {
+	h := f.byProject[project]
+	if h == nil {
+		h = &hist{counts: make([]uint64, len(f.bounds))}
+		f.byProject[project] = h
+	}
+	if i := sort.SearchFloat64s(f.bounds, v); i < len(f.bounds) {
+		h.counts[i]++
+	}
+	h.sum += v
+	h.count++
+}
+
+// Observer counts every call in memory for GET /metrics. It is a core.CallObserver and a core.MetricsSource.
+type Observer struct {
+	mu       sync.Mutex
+	ops      map[string]map[string]struct{} // project: the operations that keep their name
+	calls    map[callKey]float64
+	attempts map[attemptKey]float64
+	cost     map[costKey]float64
+	tokens   map[tokenKey]float64
+	callDur  *histFamily
+	attDur   *histFamily
+	ttft     *histFamily
+	overhead *histFamily
+}
+
+var (
+	_ core.CallObserver  = (*Observer)(nil)
+	_ core.MetricsSource = (*Observer)(nil)
+)
+
+// NewObserver answers an Observer with nothing counted.
+func NewObserver() *Observer {
+	return &Observer{
+		ops:      map[string]map[string]struct{}{},
+		calls:    map[callKey]float64{},
+		attempts: map[attemptKey]float64{},
+		cost:     map[costKey]float64{},
+		tokens:   map[tokenKey]float64{},
+		callDur: newHistFamily("bobr_call_duration_seconds",
+			"Call duration in seconds, from the start of the pipeline to its end", durationBounds),
+		attDur: newHistFamily("bobr_attempt_duration_seconds",
+			"Duration of each attempt sent to a vendor, in seconds", durationBounds),
+		ttft: newHistFamily("bobr_ttft_seconds",
+			"Time to the first chunk of each ok streamed attempt, in seconds", durationBounds),
+		overhead: newHistFamily("bobr_gateway_overhead_seconds",
+			"Time bobr added to a call outside its vendor attempts, in seconds", overheadBounds),
+	}
+}
+
+// sent reports whether row had a vendor request: every row except a refused one, and one bobr stopped
+// before sending it (circuit open, its own limit, a budget or privacy) with no HTTP status.
+func sent(row core.CallRow) bool {
+	if row.Status == "refused" {
+		return false
+	}
+	switch row.ErrorKind {
+	case core.ErrCircuitOpen, core.ErrLimited, core.ErrBudget, core.ErrPrivacy:
+		return row.HTTPStatus != 0
+	}
+	return true
+}
+
+// seconds is d in seconds, clamped at 0.
+func seconds(d time.Duration) float64 { return max(d, 0).Seconds() }
+
+// operation is op as a label of project: its name for the project's first MaxOperations, else OtherOperation.
+// The caller holds o.mu.
+func (o *Observer) operation(project, op string) string {
+	named := o.ops[project]
+	if named == nil {
+		named = map[string]struct{}{}
+		o.ops[project] = named
+	}
+	if _, ok := named[op]; ok {
+		return op
+	}
+	if len(named) >= MaxOperations {
+		return OtherOperation
+	}
+	named[op] = struct{}{}
+	return op
+}
+
+// CallEnded counts e under one mutex, with no I/O. A CallEnd with no rows is ignored.
+func (o *Observer) CallEnded(e core.CallEnd) {
+	if len(e.Rows) == 0 {
+		return
+	}
+	p := e.Project
+	o.mu.Lock()
+	defer o.mu.Unlock()
+
+	last := e.Rows[len(e.Rows)-1]
+	o.calls[callKey{p, o.operation(p, last.Operation), last.Status}]++
+	o.callDur.observe(p, seconds(e.EndedAt.Sub(e.StartedAt)))
+
+	var first, final *core.CallRow // the first and last sent attempts
+	for i := range e.Rows {
+		row := &e.Rows[i]
+		o.attempts[attemptKey{p, row.Vendor, row.Model, row.Status, string(row.ErrorKind)}]++
+		o.cost[costKey{p, o.operation(p, row.Operation), row.Vendor}] += row.CostUSD
+		for _, t := range [...]struct {
+			kind string
+			n    int64
+		}{
+			{"input", row.Usage.InputTokens}, {"cache_read", row.Usage.CacheReadTokens},
+			{"cache_write", row.Usage.CacheWriteTokens}, {"cache_write_long", row.Usage.CacheWriteLongTokens},
+			{"reasoning", row.Usage.ReasoningTokens}, {"output", row.Usage.OutputTokens},
+		} {
+			if t.n != 0 {
+				o.tokens[tokenKey{p, row.Vendor, t.kind}] += float64(t.n)
+			}
+		}
+		if row.Status == "ok" && row.TTFTMS > 0 {
+			o.ttft.observe(p, float64(row.TTFTMS)/1000)
+		}
+		if sent(*row) {
+			o.attDur.observe(p, float64(row.LatencyMS)/1000)
+			if first == nil {
+				first = row
+			}
+			final = row
+		}
+	}
+	if first != nil {
+		before := first.StartedAt.Sub(e.StartedAt)
+		after := e.EndedAt.Sub(final.StartedAt.Add(time.Duration(final.LatencyMS) * time.Millisecond))
+		o.overhead.observe(p, seconds(before+after))
+	}
+}
+
+// Metrics answers a copy of every series, taken under the mutex.
+func (o *Observer) Metrics() []core.Metric {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	out := make([]core.Metric, 0, len(o.calls)+len(o.attempts)+len(o.cost)+len(o.tokens))
+	counter := func(name, help string, v float64, labels map[string]string) {
+		out = append(out, core.Metric{Name: name, Help: help, Type: "counter", Labels: labels, Value: v})
+	}
+	for k, v := range o.calls {
+		counter("bobr_calls_total", "Calls, by the operation and status of their last attempt", v,
+			map[string]string{"project": k.project, "operation": k.operation, "status": k.status})
+	}
+	for k, v := range o.attempts {
+		counter("bobr_attempts_total", "Attempts, one per ledger row", v,
+			map[string]string{"project": k.project, "vendor": k.vendor, "model": k.model, "status": k.status, "error_kind": k.errorKind})
+	}
+	for k, v := range o.cost {
+		counter("bobr_cost_usd_total", "Cost in USD, summed over attempts", v,
+			map[string]string{"project": k.project, "operation": k.operation, "vendor": k.vendor})
+	}
+	for k, v := range o.tokens {
+		counter("bobr_tokens_total", "Tokens, by kind", v,
+			map[string]string{"project": k.project, "vendor": k.vendor, "kind": k.kind})
+	}
+	for _, f := range []*histFamily{o.callDur, o.attDur, o.ttft, o.overhead} {
+		for project, h := range f.byProject {
+			out = append(out, core.Metric{Name: f.name, Help: f.help, Type: "histogram", Labels: map[string]string{"project": project},
+				Buckets: slices.Clone(f.bounds), Counts: slices.Clone(h.counts), Sum: h.sum, Count: h.count})
+		}
+	}
+	return out
+}

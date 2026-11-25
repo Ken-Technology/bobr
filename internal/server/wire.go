@@ -24,6 +24,7 @@ import (
 	"github.com/Ken-Technology/bobr/internal/gate"
 	"github.com/Ken-Technology/bobr/internal/hold"
 	"github.com/Ken-Technology/bobr/internal/ledger"
+	"github.com/Ken-Technology/bobr/internal/metrics"
 	"github.com/Ken-Technology/bobr/internal/modelcat"
 	"github.com/Ken-Technology/bobr/internal/otel"
 	"github.com/Ken-Technology/bobr/internal/outbound"
@@ -172,6 +173,12 @@ func Wire(cfg config.Config, st core.Store, log *slog.Logger, version string) (a
 		Run:   func(ctx context.Context, _ *api.API) error { return otelExporter.Flush(ctx) },
 		Drain: otelExporter.Drain})
 
+	callMetrics := metrics.NewObserver()
+	p.Metrics = append(p.Metrics, callMetrics)
+	if lw, ok := p.Ledger.(interface{ Stats() ledger.Stats }); ok {
+		p.Metrics = append(p.Metrics, metrics.Ledger{Stats: lw.Stats})
+	}
+
 	// tenancy: the tenants.
 	tkBox, err := secretbox.New(cfg.MasterKey, secretbox.PurposeTenantKeys)
 	if err != nil {
@@ -196,6 +203,7 @@ func Wire(cfg config.Config, st core.Store, log *slog.Logger, version string) (a
 	p.Observer = simple.Observers{
 		// observability: spans and the analytics feed.
 		otelExporter,
+		callMetrics,
 	}
 
 	p.Admitter = simple.Admitters{
