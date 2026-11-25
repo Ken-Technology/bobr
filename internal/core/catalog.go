@@ -306,6 +306,7 @@ type UsageSum struct {
 	OutputTokens         int64
 	Units                float64
 	VendorCostUSD        float64   // the vendor-reported cost, where rows have one
+	CostUSD              float64   // the summed cost_usd of the rows
 	First                time.Time // the oldest row in the sum
 }
 
