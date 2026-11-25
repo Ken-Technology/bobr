@@ -200,7 +200,10 @@ func Wire(cfg config.Config, st core.Store, log *slog.Logger, version string) (a
 			fetchStarted = true
 			return nil
 		}
-		return a.Parts().Catalog.FetchDue(ctx, a)
+		if cat := a.Parts().Catalog; cat != nil {
+			return cat.FetchDue(ctx, a)
+		}
+		return nil
 	}})
 
 	// adapters: the vendor adapters beyond openai and anthropic.
