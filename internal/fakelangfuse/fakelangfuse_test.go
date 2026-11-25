@@ -123,6 +123,14 @@ func TestFakeList(t *testing.T) {
 	if len(pages[0]) != 2 || len(pages[1]) != 1 || pages[1][0] != "onboarding/footer" {
 		t.Errorf("limit=2 pages %v", pages)
 	}
+	// A page past the end is empty, however far past.
+	for _, page := range []string{"3", "9223372036854775807"} {
+		status, body = get(t, s, "/api/public/v2/prompts?limit=2&page="+page, "pk-test", "sk-test")
+		var l langfuse.PromptList
+		if err := json.Unmarshal(body, &l); err != nil || status != 200 || len(l.Data) != 0 {
+			t.Errorf("page %s: %d %s", page, status, body)
+		}
+	}
 
 	empty := Start(t, WithFixture(Fixture{}))
 	_, body = get(t, empty, "/api/public/v2/prompts", "pk-test", "sk-test")

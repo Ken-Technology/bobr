@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"net/url"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/Ken-Technology/bobr/internal/core"
 	"github.com/Ken-Technology/bobr/internal/promptimport"
@@ -27,6 +28,9 @@ func init() {
 		run:     runPromptImportLangfuse,
 	})
 }
+
+// maxOnBehalfOf is the most bytes bobr takes in X-Bobr-On-Behalf-Of.
+const maxOnBehalfOf = 1000
 
 // listFlag is a flag that may be given more than once.
 type listFlag []string
@@ -62,6 +66,11 @@ func runPromptImportLangfuse(ctx context.Context, env Env, args []string) int {
 	if *publicKey == "" {
 		return localUsageError(env, c, fs, "--public-key is required")
 	}
+	// bobr's rule for X-Bobr-On-Behalf-Of, checked here so a bad value stops before Langfuse is read.
+	who := strings.TrimSpace(*onBehalfOf)
+	if len(who) > maxOnBehalfOf || !utf8.ValidString(who) || strings.ContainsFunc(who, func(r rune) bool { return r < 0x20 || r == 0x7f }) {
+		return localUsageError(env, c, fs, fmt.Sprintf("--on-behalf-of must be at most %d bytes of valid UTF-8, with no control characters", maxOnBehalfOf))
+	}
 	opts := promptimport.Options{Renames: map[string]string{}, Reason: strings.TrimSpace(*reason), DryRun: *dryRun}
 	for _, r := range renames {
 		i := strings.LastIndex(r, "=")
@@ -82,32 +91,51 @@ func runPromptImportLangfuse(ctx context.Context, env Env, args []string) int {
 	}
 
 	src := &promptimport.Client{BaseURL: *base, PublicKey: *publicKey, SecretKey: secret}
-	dst := &bobrTarget{env: env, onBehalfOf: strings.TrimSpace(*onBehalfOf)}
+	dst := &bobrTarget{env: env, onBehalfOf: who}
 	sum, err := promptimport.Import(ctx, src, dst, opts)
 	var answer *bobrAnswer
 	var send bobrSendError
+	var unreadable bobrUnreadable
 	switch {
 	case err == nil:
 		printImportSummary(env, *jsonOut, sum)
 		return ExitOK
 	case errors.As(err, &answer):
 		if *jsonOut {
-			localWriteJSON(env.Stdout, struct {
-				*promptimport.Summary
-				Error json.RawMessage `json:"error"`
-			}{sum, answer.errorJSON()})
+			printStoppedJSON(env, sum, answer.errorJSON())
 			return exitFor(answer.status)
 		}
-		fmt.Fprintf(env.Stdout, "stopped after %d versions imported and %d labels moved\n", sum.VersionsImported, sum.LabelsMoved)
+		printStopped(env, sum)
 		return localFail(env, false, answer.status, answer.body)
+	case errors.As(err, &unreadable):
+		if *jsonOut {
+			raw, _ := json.Marshal(failBody{Code: CodeLocal, Message: err.Error()})
+			printStoppedJSON(env, sum, raw)
+			return ExitError
+		}
+		printStopped(env, sum)
+		return fail(env, false, ExitError, CodeLocal, err.Error(), "")
 	case errors.As(err, &send):
 		if !*jsonOut {
-			fmt.Fprintf(env.Stdout, "stopped after %d versions imported and %d labels moved\n", sum.VersionsImported, sum.LabelsMoved)
+			printStopped(env, sum)
 		}
 		return localUnreachable(env, send.error)
 	}
 	// Langfuse could not be read, or what it holds does not convert: nothing was written.
 	return fail(env, *jsonOut, ExitError, CodeLocal, err.Error(), "")
+}
+
+// printStopped says what an import wrote before bobr stopped it.
+func printStopped(env Env, sum *promptimport.Summary) {
+	fmt.Fprintf(env.Stdout, "stopped after %d versions imported and %d labels moved\n", sum.VersionsImported, sum.LabelsMoved)
+}
+
+// printStoppedJSON prints the summary of an import bobr stopped, with the error in it: one JSON object.
+func printStoppedJSON(env Env, sum *promptimport.Summary, errJSON json.RawMessage) {
+	localWriteJSON(env.Stdout, struct {
+		*promptimport.Summary
+		Error json.RawMessage `json:"error"`
+	}{sum, errJSON})
 }
 
 // printImportSummary prints a finished import: under --dry-run the plan first, then the counts, the renames
@@ -160,6 +188,12 @@ func (e *bobrAnswer) errorJSON() json.RawMessage {
 	return raw
 }
 
+// bobrUnreadable is a 2xx answer of bobr that is not the JSON the import expects. Writes may have been made
+// before it, so the CLI says what was written.
+type bobrUnreadable struct{ error }
+
+func (e bobrUnreadable) Unwrap() error { return e.error }
+
 // bobrSendError is a localSend error: bobr could not be reached, or the connection does not work.
 type bobrSendError struct{ error }
 
@@ -181,7 +215,7 @@ func (b *bobrTarget) send(ctx context.Context, r localRequest, v any) error {
 		return &bobrAnswer{status: status, body: body}
 	}
 	if err := json.Unmarshal(body, v); err != nil {
-		return fmt.Errorf("cannot read the answer of bobr to %s %s: %v", r.Method, r.Path, err)
+		return bobrUnreadable{fmt.Errorf("cannot read the answer of bobr to %s %s: %v", r.Method, r.Path, err)}
 	}
 	return nil
 }

@@ -104,8 +104,11 @@ func Handler(f Fixture, publicKey, secretKey string) http.Handler {
 		list := langfuse.PromptList{Data: []langfuse.PromptMeta{}, Meta: langfuse.PageMeta{
 			Page: page, Limit: limit, TotalItems: len(prompts), TotalPages: max(1, (len(prompts)+limit-1)/limit),
 		}}
-		for i := (page - 1) * limit; i < len(prompts) && i < page*limit; i++ {
-			list.Data = append(list.Data, meta(prompts[i]))
+		// A page past the end is empty; page-1 is compared before it is multiplied, so a huge page cannot overflow.
+		if page-1 < list.Meta.TotalPages {
+			for i := (page - 1) * limit; i < len(prompts) && i < page*limit; i++ {
+				list.Data = append(list.Data, meta(prompts[i]))
+			}
 		}
 		writeJSON(w, http.StatusOK, list)
 	})

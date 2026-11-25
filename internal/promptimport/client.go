@@ -22,7 +22,7 @@ import (
 // header of requests to BaseURL; no error message holds it.
 type Client struct {
 	BaseURL, PublicKey, SecretKey string
-	HTTP                          *http.Client // nil: a client of its own
+	HTTP                          *http.Client // nil: a client of its own; either way no redirect is followed
 }
 
 // SourceError is a failure to read Langfuse: no answer, or an error answer.
@@ -78,10 +78,13 @@ func (c *Client) get(ctx context.Context, path string, q url.Values, what string
 	}
 	req.SetBasicAuth(c.PublicKey, c.SecretKey)
 	req.Header.Set("Accept", "application/json")
-	hc := c.HTTP
-	if hc == nil {
-		hc = &http.Client{}
+	// A redirect is not followed: Go would send the Basic auth header on to the same host, even from https
+	// to http. A 3xx answer is an error answer like any other.
+	var hc http.Client
+	if c.HTTP != nil {
+		hc = *c.HTTP
 	}
+	hc.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
 	resp, err := hc.Do(req)
 	if err != nil {
 		return c.fail("cannot reach Langfuse at %s: %v", base, err)

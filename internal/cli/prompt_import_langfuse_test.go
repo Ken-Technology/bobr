@@ -6,9 +6,12 @@ package cli_test
 import (
 	"encoding/json"
 	"net/http"
+	"net/http/httptest"
+	"net/http/httputil"
 	"net/url"
 	"reflect"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/Ken-Technology/bobr/internal/core"
@@ -200,6 +203,42 @@ func TestImportLangfuseNoIncludes(t *testing.T) {
 	if out = s.MustCLI(t, importArgs(lf, "--reason", "import")...); !strings.Contains(out, "0 versions imported") {
 		t.Errorf("rerun: %q", out)
 	}
+
+	// A prompt deleted in bobr after the import is imported again, numbered after the delete.
+	for _, kind := range []core.Kind{core.KindPromptLabels, core.KindPrompt} {
+		if resp, body := s.Do(t, "DELETE", "/admin/v1/objects/"+string(kind)+"/onboarding%2Ffooter", "", core.HeaderReason, "test"); resp.StatusCode != http.StatusOK {
+			t.Fatalf("delete %s: %d %s", kind, resp.StatusCode, body)
+		}
+	}
+	if out = s.MustCLI(t, importArgs(lf, "--reason", "import")...); !strings.Contains(out, "3 prompts read, 1 versions imported, 1 labels moved") {
+		t.Errorf("rerun after a delete: %q", out)
+	}
+	if footer, found := importObject(t, s, core.KindPrompt, "onboarding/footer"); !found || footer.Version != 3 {
+		t.Errorf("footer after the rerun: found %v, %+v", found, footer)
+	}
+	if got := importLabels(t, s, "onboarding/footer"); !reflect.DeepEqual(got, map[string]int64{"production": 3}) {
+		t.Errorf("footer labels %v", got)
+	}
+}
+
+// TestImportLangfuseRerunAfterNoChange: bobr already holds Langfuse v1's text, so the first run's write of v1
+// is a no_change, which leaves no marker. The rerun writes nothing, and bobr keeps Langfuse's newest text.
+func TestImportLangfuseRerunAfterNoChange(t *testing.T) {
+	f := fakelangfuse.Fixture{Prompts: []fakelangfuse.FixturePrompt{{Name: "seeded/one", Versions: []langfuse.Prompt{
+		{Type: "text", Prompt: json.RawMessage(`"Text A."`)}, {Type: "text", Prompt: json.RawMessage(`"Text B."`)},
+	}}}}
+	s, lf := importStart(t, fakelangfuse.WithFixture(f))
+	if resp, body := s.Do(t, "PUT", "/admin/v1/objects/prompt/seeded%2Fone", `{"spec":{"type":"text","text":"Text A."}}`, core.HeaderReason, "by hand"); resp.StatusCode != http.StatusOK {
+		t.Fatalf("seed: %d %s", resp.StatusCode, body)
+	}
+	for i, want := range []string{"1 versions imported", "0 versions imported", "0 versions imported"} {
+		if out := s.MustCLI(t, importArgs(lf)...); !strings.Contains(out, want) {
+			t.Errorf("run %d: %q, want %q", i+1, out, want)
+		}
+	}
+	if obj, _ := importObject(t, s, core.KindPrompt, "seeded/one"); obj.Version != 2 || !strings.Contains(string(obj.Spec), "Text B.") {
+		t.Errorf("seeded/one %d %s, want v2 with Text B.", obj.Version, obj.Spec)
+	}
 }
 
 func TestImportLangfuseErrors(t *testing.T) {
@@ -243,6 +282,13 @@ func TestImportLangfuseErrors(t *testing.T) {
 		t.Errorf("%d prompt changes after the failures, want 0", n)
 	}
 
+	// A bad --on-behalf-of stops before Langfuse is read.
+	n := len(lf.Requests())
+	_, errOut, code = s.CLI(t, importArgs(lf, "--on-behalf-of", "line\nbreak")...)
+	if code != 2 || !strings.Contains(errOut, "--on-behalf-of must be at most 1000 bytes of valid UTF-8, with no control characters") || len(lf.Requests()) != n {
+		t.Errorf("--on-behalf-of with a line break: exit %d, %d requests to Langfuse\nstderr: %s", code, len(lf.Requests())-n, errOut)
+	}
+
 	f := importNoIncludes(t)
 	f.Prompts = append(f.Prompts, fakelangfuse.FixturePrompt{Name: "bad?name", Versions: []langfuse.Prompt{{Type: "text", Prompt: json.RawMessage(`"Fixed text."`)}}})
 	bad := fakelangfuse.Start(t, fakelangfuse.WithFixture(f))
@@ -281,6 +327,47 @@ func TestImportLangfuseRefused(t *testing.T) {
 		} `json:"error"`
 	}
 	if err := json.Unmarshal([]byte(out), &v); err != nil || code != 5 || v.PromptsRead != 3 || v.Error.Code == "" {
+		t.Errorf("--json: exit %d, stdout %s", code, out)
+	}
+}
+
+// TestImportLangfuseUnreadableAnswer: bobr answers a write 200 with something that is not JSON. The import
+// stops there, says what it wrote before, and exits 1.
+func TestImportLangfuseUnreadableAnswer(t *testing.T) {
+	s, lf := importStart(t, fakelangfuse.WithFixture(importNoIncludes(t)))
+	bobr, err := url.Parse(s.Env["BOBR_URL"])
+	if err != nil {
+		t.Fatal(err)
+	}
+	proxy := httputil.NewSingleHostReverseProxy(bobr)
+	var puts atomic.Int32
+	hs := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == "PUT" && puts.Add(1) == 2 {
+			_, _ = w.Write([]byte("<html>not JSON</html>"))
+			return
+		}
+		proxy.ServeHTTP(w, r)
+	}))
+	defer hs.Close()
+	s.Env["BOBR_URL"] = hs.URL
+
+	// footer v1 is written; the footer labels write gets the answer that is not JSON.
+	out, errOut, code := s.CLI(t, importArgs(lf)...)
+	if code != 1 || !strings.Contains(out, "stopped after 1 versions imported and 0 labels moved") || !strings.Contains(errOut, "cannot read the answer of bobr") {
+		t.Errorf("text: exit %d\nstdout: %s\nstderr: %s", code, out, errOut)
+	}
+
+	// The rerun writes the footer labels, then gets the answer that is not JSON for chat v1.
+	puts.Store(0)
+	out, _, code = s.CLI(t, importArgs(lf, "--json")...)
+	var v struct {
+		VersionsImported int `json:"versions_imported"`
+		LabelsMoved      int `json:"labels_moved"`
+		Error            struct {
+			Code string `json:"code"`
+		} `json:"error"`
+	}
+	if err := json.Unmarshal([]byte(out), &v); err != nil || code != 1 || v.VersionsImported != 0 || v.LabelsMoved != 1 || v.Error.Code != "local" {
 		t.Errorf("--json: exit %d, stdout %s", code, out)
 	}
 }

@@ -14,6 +14,7 @@ import (
 	"reflect"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/Ken-Technology/bobr/internal/core"
@@ -95,6 +96,17 @@ func (m *memTarget) write(kind core.Kind, name string, raw json.RawMessage, expe
 		m.changes[name] = append(m.changes[name], core.Change{Kind: kind, Name: name, Version: m.last[key], After: raw, Reason: reason})
 	}
 	return m.last[key], true, nil
+}
+
+// remove deletes an object as another writer would: the delete takes a version number, and a prompt's
+// delete is a change row with no after.
+func (m *memTarget) remove(kind core.Kind, name, reason string) {
+	key := string(kind) + "/" + name
+	m.last[key]++
+	delete(m.objects, key)
+	if kind == core.KindPrompt {
+		m.changes[name] = append(m.changes[name], core.Change{Kind: kind, Name: name, Version: m.last[key], Reason: reason})
+	}
 }
 
 // seed writes an object as another writer would, with no Put recorded.
@@ -257,6 +269,134 @@ func TestImportEqualVersion(t *testing.T) {
 	}
 }
 
+// TestImportRerunAfterNoChange: bobr already held Langfuse v1's content, so the first run's write of v1 was a
+// no_change and left no marker. The rerun must not write v1 again on top of v2.
+func TestImportRerunAfterNoChange(t *testing.T) {
+	f := fakelangfuse.Fixture{Prompts: []fakelangfuse.FixturePrompt{{Name: "seeded/one", Versions: []langfuse.Prompt{
+		fixtureVersion("Text A.", "production"), fixtureVersion("Text B.", "staging"),
+	}}}}
+	src := clientFor(fakelangfuse.Start(t, fakelangfuse.WithFixture(f)))
+	dst := newTarget()
+	dst.seed(t, core.KindPrompt, "seeded/one", `{"type":"text","text":"Text A."}`, "by hand")
+	want := []VersionSummary{{1, 1, false}, {2, 2, true}}
+
+	// The dry run plans what the write does: v1 is bobr's live content, so it makes no version.
+	plan, err := Import(context.Background(), src, dst, Options{DryRun: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if plan.VersionsImported != 1 || !reflect.DeepEqual(plan.Prompts[0].Versions, want) {
+		t.Errorf("dry run %+v", plan.Prompts)
+	}
+
+	sum, err := Import(context.Background(), src, dst, Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if sum.VersionsImported != 1 || !reflect.DeepEqual(sum.Prompts[0].Versions, want) {
+		t.Errorf("import %+v", sum.Prompts)
+	}
+	if got := dst.labels(t, "seeded/one"); !reflect.DeepEqual(got, map[string]int64{"production": 1, "staging": 2}) {
+		t.Errorf("labels %v", got)
+	}
+
+	n := len(dst.puts)
+	for _, dry := range []bool{true, false} {
+		sum, err = Import(context.Background(), src, dst, Options{DryRun: dry})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(dst.puts) != n || sum.VersionsImported != 0 || sum.LabelsMoved != 0 ||
+			!reflect.DeepEqual(sum.Prompts[0].Versions, []VersionSummary{{1, 1, false}, {2, 2, false}}) {
+			t.Errorf("rerun (dry run %v): %d more puts, %+v", dry, len(dst.puts)-n, sum.Prompts)
+		}
+	}
+	if got := dst.prompt(t, "seeded/one"); got.Text != "Text B." {
+		t.Errorf("live text %q, want Langfuse's newest", got.Text)
+	}
+}
+
+// TestImportAfterDelete: a prompt deleted in bobr after an import is imported again, numbered after the delete.
+func TestImportAfterDelete(t *testing.T) {
+	f := fakelangfuse.Fixture{Prompts: []fakelangfuse.FixturePrompt{{Name: "footer", Versions: []langfuse.Prompt{
+		fixtureVersion("Bye.", "production"),
+	}}}}
+	src := clientFor(fakelangfuse.Start(t, fakelangfuse.WithFixture(f)))
+	dst := newTarget()
+	if _, err := Import(context.Background(), src, dst, Options{}); err != nil {
+		t.Fatal(err)
+	}
+	dst.remove(core.KindPromptLabels, "footer", "by hand")
+	dst.remove(core.KindPrompt, "footer", "by hand")
+
+	sum, err := Import(context.Background(), src, dst, Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if sum.VersionsImported != 1 || sum.LabelsMoved != 1 || !reflect.DeepEqual(sum.Prompts[0].Versions, []VersionSummary{{1, 3, true}}) {
+		t.Errorf("summary %+v", sum)
+	}
+	if got := dst.prompt(t, "footer"); got.Text != "Bye." {
+		t.Errorf("footer %+v", got)
+	}
+	if got := dst.labels(t, "footer"); !reflect.DeepEqual(got, map[string]int64{"production": 3}) {
+		t.Errorf("labels %v", got)
+	}
+	n := len(dst.puts)
+	if sum, err = Import(context.Background(), src, dst, Options{}); err != nil || len(dst.puts) != n || sum.VersionsImported != 0 {
+		t.Errorf("rerun: %v, %d more puts", err, len(dst.puts)-n)
+	}
+}
+
+// TestImportIncludeByLabel: a tag by label becomes an include of the label as Labels converts it; latest stays
+// latest; a label bobr does not accept stops the import before any write.
+func TestImportIncludeByLabel(t *testing.T) {
+	parent := func(label string) fakelangfuse.FixturePrompt {
+		return fakelangfuse.FixturePrompt{Name: "parent", Versions: []langfuse.Prompt{fixtureVersion(
+			"Hi. @@@langfusePrompt:name=Shared/Footer|label=" + label + "@@@ @@@langfusePrompt:name=Shared/Footer|label=latest@@@")}}
+	}
+	footer := fakelangfuse.FixturePrompt{Name: "Shared/Footer", Versions: []langfuse.Prompt{fixtureVersion("Bye.", "Production")}}
+
+	dst := newTarget()
+	f := fakelangfuse.Fixture{Prompts: []fakelangfuse.FixturePrompt{parent("Production"), footer}}
+	if _, err := Import(context.Background(), clientFor(fakelangfuse.Start(t, fakelangfuse.WithFixture(f))), dst, Options{}); err != nil {
+		t.Fatal(err)
+	}
+	if got := putList(dst.puts); !reflect.DeepEqual(got, []string{"prompt shared/footer", "prompt_labels shared/footer", "prompt parent"}) {
+		t.Errorf("puts %v", got)
+	}
+	if got := dst.prompt(t, "parent").Text; got != "Hi. {{> shared/footer@production}} {{> shared/footer@latest}}" {
+		t.Errorf("parent text %q", got)
+	}
+
+	dst = newTarget()
+	f = fakelangfuse.Fixture{Prompts: []fakelangfuse.FixturePrompt{parent("v2"), footer}}
+	_, err := Import(context.Background(), clientFor(fakelangfuse.Start(t, fakelangfuse.WithFixture(f))), dst, Options{})
+	if want := `Langfuse prompt parent v1 includes Shared/Footer with label "v2", which bobr does not accept`; err == nil || err.Error() != want || len(dst.puts) != 0 {
+		t.Errorf("label v2: %v, %d puts\nwant %s", err, len(dst.puts), want)
+	}
+}
+
+func TestMarkers(t *testing.T) {
+	spec := json.RawMessage(`{"type":"text","text":"x"}`)
+	changes := []core.Change{ // newest first
+		{Version: 6, After: spec, Reason: "langfuse import x v10: ten"},
+		{Version: 5, After: spec, Reason: "langfuse import x v1x"},
+		{Version: 4, After: spec, Reason: "langfuse import x v01"},
+		{Version: 3, After: spec, Reason: "langfuse import xy v1"},
+		{Version: 2, After: spec, Reason: "langfuse import x v2 (import)"},
+		{Version: 1, After: spec, Reason: "langfuse import x v1"},
+	}
+	if got := markers("x", changes); !reflect.DeepEqual(got, map[int64]int64{10: 6, 2: 2, 1: 1}) {
+		t.Errorf("markers %v", got)
+	}
+	// Only the changes since the newest delete count.
+	changes = append([]core.Change{{Version: 8, After: spec, Reason: "langfuse import x v3"}, {Version: 7, Reason: "deleted"}}, changes...)
+	if got := markers("x", changes); !reflect.DeepEqual(got, map[int64]int64{3: 8}) {
+		t.Errorf("markers after a delete %v", got)
+	}
+}
+
 func TestImportLabelsMerge(t *testing.T) {
 	dst := newTarget()
 	dst.seed(t, core.KindPrompt, "onboarding/welcome", `{"type":"text","text":"Written by hand."}`, "by hand")
@@ -415,6 +555,21 @@ func TestClient(t *testing.T) {
 	_, err = (&Client{BaseURL: echo.URL + "/", PublicKey: "pk", SecretKey: secret}).ReadAll(context.Background())
 	if err == nil || strings.Contains(err.Error(), secret) || !strings.Contains(err.Error(), "answered 502") || !strings.Contains(err.Error(), "Langfuse at "+echo.URL+" ") {
 		t.Errorf("echo: %v", err)
+	}
+
+	// A redirect is an error answer: the Basic auth header goes nowhere else.
+	var followed atomic.Bool
+	redirect := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/api/public/v2/prompts" {
+			followed.Store(true)
+			return
+		}
+		http.Redirect(w, r, "/elsewhere", http.StatusFound)
+	}))
+	defer redirect.Close()
+	_, err = (&Client{BaseURL: redirect.URL, PublicKey: "pk", SecretKey: secret}).ReadAll(context.Background())
+	if err == nil || !strings.Contains(err.Error(), "answered 302 for the prompt list, page 1") || followed.Load() {
+		t.Errorf("redirect: %v, followed %v", err, followed.Load())
 	}
 
 	down := fakelangfuse.Start(t)

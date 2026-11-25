@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"maps"
+	"reflect"
 	"slices"
 	"strconv"
 	"strings"
@@ -175,12 +176,19 @@ func (im *importer) prompt(ctx context.Context, lf string, versions []*langfuse.
 	if err != nil {
 		return err
 	}
-	mapped := markers(lf, changes)
+	live := sinceDelete(changes)
+	mapped := markers(lf, live)
 	im.mapped[lf] = map[int64]int64{}
 	ps := PromptSummary{Langfuse: lf, Name: name, Versions: []VersionSummary{}, Labels: []LabelMove{}}
-	var newest int64 // the newest bobr version, for numbering a dry run
+	var newest int64 // the newest bobr version, a delete's included, for numbering a dry run
 	for _, c := range changes {
 		newest = max(newest, c.Version)
+	}
+	// A dry run follows bobr's live spec, so a version equal to it is a no_change, as the write would be.
+	var cur json.RawMessage
+	var curBobr int64
+	if len(live) > 0 {
+		cur, curBobr = live[0].After, live[0].Version
 	}
 
 	var prev []byte // the previous Langfuse version's spec, as JSON
@@ -202,14 +210,21 @@ func (im *importer) prompt(ctx context.Context, lf string, versions []*langfuse.
 		}
 		raw, _ := json.Marshal(spec)
 		vs := VersionSummary{Langfuse: p.Version}
-		switch v, ok := mapped[p.Version]; {
-		case ok:
-			vs.Bobr = v
+		marked, isMarked := mapped[p.Version]
+		past, isPast := passed(p.Version, mapped, live, raw)
+		switch {
+		case isMarked:
+			vs.Bobr = marked
 		case prev != nil && bytes.Equal(raw, prev):
 			vs.Bobr = prevBobr
+		case isPast:
+			vs.Bobr = past
+		case im.opts.DryRun && sameJSON(raw, cur):
+			vs.Bobr = curBobr
 		case im.opts.DryRun:
 			newest++
 			vs.Bobr, vs.Imported = newest, true
+			cur, curBobr = raw, newest
 		default:
 			v, changed, err := im.dst.Put(ctx, core.KindPrompt, name, spec, nil, Reason(lf, p.Version, p.CommitMessage, im.opts.Reason))
 			if err != nil {
@@ -231,13 +246,54 @@ func (im *importer) prompt(ctx context.Context, lf string, versions []*langfuse.
 	return err
 }
 
+// sinceDelete is changes, newest first, down to the newest delete: what was written before the prompt was
+// deleted is gone, so a rerun imports those versions again.
+func sinceDelete(changes []core.Change) []core.Change {
+	for i, c := range changes {
+		if len(c.After) == 0 || string(c.After) == "null" {
+			return changes[:i]
+		}
+	}
+	return changes
+}
+
+// passed reports whether an earlier run went past Langfuse version n without writing it, and the bobr version
+// it mapped n to. bobr answers no_change for content it already holds, which leaves no change row
+// and so no marker. When a later Langfuse version carries a marker, that run got past n, and n then equaled
+// bobr's live content: the newest change before the later version's. Writing n again would put old content
+// on top of the newer versions.
+func passed(n int64, mapped map[int64]int64, live []core.Change, raw []byte) (int64, bool) {
+	var next int64 // the oldest bobr version a later Langfuse version is mapped to
+	for lv, bv := range mapped {
+		if lv > n && (next == 0 || bv < next) {
+			next = bv
+		}
+	}
+	if next == 0 {
+		return 0, false
+	}
+	for _, c := range live {
+		if c.Version < next {
+			return c.Version, sameJSON(c.After, raw)
+		}
+	}
+	return 0, false
+}
+
+// sameJSON reports whether a and b hold the same JSON value, as bobr compares a spec with the stored one.
+func sameJSON(a, b []byte) bool {
+	var x, y any
+	return json.Unmarshal(a, &x) == nil && json.Unmarshal(b, &y) == nil && reflect.DeepEqual(x, y)
+}
+
 // markers maps each Langfuse version of lf that a change of the prompt names in its reason to that change's
 // version: the reason starts with Marker(lf, N), then ends or goes on with ":" or " ". The newest change wins.
+// Only the changes since the newest delete count.
 func markers(lf string, changes []core.Change) map[int64]int64 {
 	prefix := clean("langfuse import " + lf + " v")
 	out := map[int64]int64{}
-	for _, c := range changes {
-		if len(c.After) == 0 || string(c.After) == "null" || !strings.HasPrefix(c.Reason, prefix) {
+	for _, c := range sinceDelete(changes) {
+		if !strings.HasPrefix(c.Reason, prefix) {
 			continue
 		}
 		rest := c.Reason[len(prefix):]
