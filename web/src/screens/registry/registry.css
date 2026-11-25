@@ -29,8 +29,9 @@
 .rg .rg-lock{display:inline-flex;color:var(--muted)}
 .rg .rg-op{grid-template-columns:minmax(0,1.3fr) 96px minmax(0,1fr) 72px 64px}
 .rg .rg-model{grid-template-columns:minmax(0,1fr) 110px minmax(0,1.3fr) minmax(0,1fr)}
-.rg .rg-vendor{grid-template-columns:minmax(0,120px) 80px minmax(0,1.4fr) minmax(0,1fr) 116px}
-.rg .rg-vendor.ed{grid-template-columns:minmax(0,120px) 80px minmax(0,1.4fr) minmax(0,1fr) 116px 52px}
+.rg .rg-vendor{grid-template-columns:minmax(0,120px) 80px minmax(0,1.4fr) minmax(0,1fr) 116px minmax(0,1.4fr)}
+.rg .rg-vendor.ed{grid-template-columns:minmax(0,120px) 80px minmax(0,1.4fr) minmax(0,1fr) 116px minmax(0,1.4fr) 128px}
+.rg .rg-badges{display:flex;flex-wrap:wrap;gap:4px;padding:4px 0;min-width:0}
 .rg .rg-member,.rg .rg-user{grid-template-columns:minmax(0,1fr) auto}
 .rg .rg-ov{grid-template-columns:minmax(0,1fr) minmax(0,1.2fr) auto}
 .rg .rg-more{display:flex;align-items:center;gap:10px;padding:8px 16px 12px;border-top:1px solid var(--line)}
@@ -162,6 +163,8 @@
   .rg .rg-vendor,.rg .rg-vendor.ed{grid-template-columns:minmax(0,1fr) minmax(0,1.4fr)}
   .rg .rg-vendor.ed{grid-template-columns:minmax(0,1fr) minmax(0,1.4fr) auto}
   .rg .rg-vendor > :nth-child(2),.rg .rg-vendor > :nth-child(4),.rg .rg-vendor > :nth-child(5){display:none}
+  .rg .rg-vendor > .rg-priv{grid-column:1 / -1;order:1;padding-bottom:8px}
+  .rg .rg-vendor.th > .rg-priv{display:none}
   .rg .rg-ov{grid-template-columns:minmax(0,1fr) auto}
   .rg .rg-ov > :nth-child(2){display:none}
 }

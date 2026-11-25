@@ -2,7 +2,13 @@
 # Copyright 2026 The bobr Authors
 # SPDX-License-Identifier: Apache-2.0
 
-# docs-lint.sh will lint every page and skill.
+# docs-lint.sh lints every docs page and skill against bin/bobr schema and
+# internal/core/headers.go (internal/doclint). make docs-lint runs make docs
+# and make build first. It exits 1 when the lint finds a problem.
 
-echo "docs-lint is not built yet (surfaces task 04)" >&2
-exit 0
+set -eu
+
+cd "$(dirname "$0")/.."
+
+GO=$(./scripts/bootstrap-go.sh)
+GOTOOLCHAIN=local exec "$GO" run ./internal/doclint/cmd/doclint -root .
