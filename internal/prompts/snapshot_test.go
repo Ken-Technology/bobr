@@ -336,9 +336,7 @@ func TestOperationsUsing(t *testing.T) {
 }
 
 func TestStubs(t *testing.T) {
-	if locked(&core.PromptSettings{Locked: []string{"a"}}, "a") || locked(nil, "a") {
-		t.Error("locked answers true")
-	}
+	// locked is built (locks.go, TestLocked).
 	if !protected(nil, "production") || protected(nil, "staging") {
 		t.Error("protected with no settings")
 	}
@@ -368,9 +366,7 @@ func TestStubs(t *testing.T) {
 	if err := checkIncludes(&state{}, "p", plain); err != nil {
 		t.Errorf("checkIncludes(plain) = %v", err)
 	}
-	if checks := DefaultChecks(); checks != nil {
-		t.Errorf("DefaultChecks = %d checks", len(checks))
-	}
+	// DefaultChecks is built (checks.go, TestDefaultChecksOrder).
 }
 
 func isHex16(s string) bool {

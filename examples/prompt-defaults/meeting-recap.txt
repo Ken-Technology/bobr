@@ -1,0 +1,5 @@
+Summarize a Kettlewick Tea team meeting about {{meeting_topic}}.
+
+Start with the decisions, then the open questions.
+End with this next step: {{next_step}}, owned by {{owner}}.
+Keep the whole recap under 150 words.
