@@ -1,0 +1,117 @@
+/* Copyright 2026 The bobr Authors */
+/* SPDX-License-Identifier: Apache-2.0 */
+
+/* The budget detail. The root also carries .bud, the list's class, so the edit drawer and the bar
+   look as on the list; every rule here sits under .bdt. */
+.bdt .bdt-page{display:flex;flex-direction:column;gap:16px}
+.bdt .bdt-quiet{margin:0;padding:0 16px 16px;font-size:13px;color:var(--muted)}
+.bdt .bdt-page > .bdt-quiet{padding:0}
+.bdt .bdt-badges{display:inline-flex;align-items:center;gap:10px;margin-left:10px}
+.bdt .bdt-card .card-h{padding-bottom:10px}
+.bdt .bdt-card > .empty{padding:16px 16px 24px}
+
+/* the summary: what it counts and its facts on the left, what it spent on the right */
+.bdt .bdt-sum{display:grid;grid-template-columns:minmax(0,1fr) 260px;gap:24px;padding:18px 20px}
+.bdt .bdt-sentence{margin:0 0 10px;font-size:14.5px;font-weight:500;line-height:1.45;overflow-wrap:anywhere}
+.bdt .bdt-facts{margin:0;padding:0;list-style:none;display:flex;flex-wrap:wrap;gap:6px 18px;font-size:13px;color:var(--text-2)}
+.bdt .bdt-asked{display:flex;flex-wrap:wrap;align-items:center;gap:6px 12px;margin:12px 0 0;font-size:13px;overflow-wrap:anywhere}
+.bdt .bdt-asked a{color:var(--violet)}
+.bdt .bdt-sum-used .lb{font-size:13px;color:var(--muted)}
+.bdt .bdt-sum-used .big{font-size:28px;font-weight:600;letter-spacing:-.02em;line-height:1.2;margin:2px 0 10px}
+.bdt .bdt-sum-used .dl{margin-top:8px;font-size:12.5px;color:var(--muted)}
+
+/* the burn chart, drawn as the spend chart */
+.bdt .bdt-legend{display:flex;gap:16px;font-size:12px;color:var(--muted)}
+.bdt .bdt-legend span{display:inline-flex;align-items:center;gap:6px}
+.bdt .bdt-legend i{display:inline-block;width:14px;height:2px;border-radius:2px;background:var(--violet)}
+.bdt .bdt-legend i.fc{background:none;border-top:2px dashed var(--violet);height:0;opacity:.7}
+.bdt .bdt-caption{margin:0;padding:0 16px 6px;font-size:12.5px;color:var(--muted);overflow-wrap:anywhere}
+.bdt .bdt-burn .bdt-caption:last-child{padding-bottom:14px}
+.bdt .bdt-chart-wrap{position:relative;padding:4px 12px 8px 4px}
+.bdt .bdt-chart svg{display:block;width:100%;overflow:visible;touch-action:pan-y}
+.bdt .bdt-chart text{font-family:var(--sans);font-size:11px;fill:var(--faint)}
+.bdt .g-line{stroke:var(--line);stroke-width:1;shape-rendering:crispEdges}
+.bdt .g-alert{stroke:var(--amber-dot);stroke-width:1;stroke-opacity:.45;shape-rendering:crispEdges}
+.bdt .g-limit{stroke:var(--red-dot);stroke-width:1.5;stroke-opacity:.8}
+.bdt .bdt-chart text.g-limit-t{fill:var(--red);font-weight:500}
+.bdt .g-burn{fill:none;stroke:var(--violet);stroke-width:2;stroke-linejoin:round;stroke-linecap:round}
+.bdt .g-area{fill:var(--violet);opacity:.09}
+.bdt .g-fc{fill:none;stroke:var(--violet);stroke-width:1.75;stroke-linecap:round;opacity:.65}
+.bdt .g-dot{fill:var(--violet);stroke:var(--surface);stroke-width:2.5}
+.bdt .g-dot2{fill:var(--surface);stroke:var(--violet);stroke-width:1.5}
+.bdt .g-hair{stroke:var(--text);stroke-opacity:.18;stroke-width:1}
+.bdt .bdt-tip{position:absolute;pointer-events:none;background:var(--raised);box-shadow:var(--sh-menu);border-radius:10px;padding:8px 10px;font-size:12px;min-width:150px;opacity:0;transition:opacity 150ms var(--ease);z-index:3}
+.bdt .bdt-tip.on{opacity:1}
+.bdt .bdt-tip .d{font-weight:500;margin-bottom:4px}
+.bdt .bdt-tip .r{display:flex;align-items:center;gap:8px;justify-content:space-between}
+.bdt .bdt-tip .r span:first-child{display:inline-flex;align-items:center;gap:6px;color:var(--muted)}
+.bdt .bdt-tip .r b{font-weight:500}
+.bdt .bdt-tip .k1,.bdt .bdt-tip .k2{width:8px;height:2px;border-radius:2px;background:var(--violet)}
+.bdt .bdt-tip .k2{opacity:.5}
+
+/* buckets: a grid per row, as the list */
+.bdt .bdt-count{font-size:12px;color:var(--muted)}
+.bdt .bdt-search{padding:0 16px 12px;max-width:420px}
+.bdt .bdt-tr{display:grid;grid-template-columns:minmax(0,1.6fr) 90px 90px minmax(150px,1.2fr) 100px;gap:14px;align-items:center;min-height:44px;padding:6px 16px;border-top:1px solid var(--line);font-size:13.5px}
+.bdt .bdt-th{min-height:34px;padding-top:0;padding-bottom:0;font-size:12px;color:var(--muted)}
+.bdt .bdt-tr:not(.bdt-th):hover{background:var(--hover)}
+.bdt .bdt-tr.on,.bdt .bdt-tr.on:hover{background:var(--violet-row);box-shadow:inset 2px 0 0 var(--violet)}
+.bdt .bdt-tr:last-child{border-radius:0 0 10px 10px}
+.bdt .bdt-b{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.bdt .bdt-b a{color:var(--text);text-decoration:none}
+.bdt .bdt-b a:hover{text-decoration:underline;text-underline-offset:3px;text-decoration-thickness:1px}
+.bdt .bdt-n{text-align:right;font-variant-numeric:tabular-nums}
+.bdt .bdt-u{display:flex;align-items:center;gap:10px;min-width:0}
+.bdt .bdt-u .bud-bar{flex:1}
+.bdt .bdt-pct{width:42px;text-align:right;font-size:12px;color:var(--muted);font-variant-numeric:tabular-nums}
+.bdt .bdt-more{display:flex;align-items:center;gap:12px;padding:12px 16px 16px;border-top:1px solid var(--line)}
+.bdt .bdt-more .bdt-quiet{padding:0}
+
+/* alerts and explain side by side */
+.bdt .bdt-cols{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:16px;align-items:start}
+.bdt .bdt-side{display:flex;flex-direction:column;gap:16px;min-width:0}
+.bdt .bdt-tl{margin:0;padding:0 16px 8px;list-style:none}
+.bdt .bdt-ev{display:grid;grid-template-columns:96px minmax(0,1fr);gap:12px;padding:10px 0;border-top:1px solid var(--line);font-size:13px}
+.bdt .bdt-ev time{color:var(--muted);font-size:12.5px;font-variant-numeric:tabular-nums}
+.bdt .bdt-ev-k{display:flex;flex-wrap:wrap;align-items:center;gap:8px;font-weight:500}
+.bdt .bdt-ev-m{display:flex;flex-wrap:wrap;gap:4px 10px;margin-top:3px;color:var(--text-2);overflow-wrap:anywhere}
+.bdt .bdt-ev-d{margin-top:3px;font-size:12.5px;overflow-wrap:anywhere}
+.bdt .bdt-ev-d.ok{color:var(--green)}
+.bdt .bdt-ev-d.warn{color:var(--amber)}
+.bdt .bdt-ev-d.muted{color:var(--muted)}
+.bdt .bdt-explain{display:flex;flex-direction:column;gap:12px;padding:0 16px 16px}
+.bdt .bdt-explain .bdt-quiet{padding:0}
+.bdt .bdt-stats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin:0}
+.bdt .bdt-stats dt{font-size:12px;color:var(--muted)}
+.bdt .bdt-stats dd{margin:2px 0 0;font-size:16px;font-weight:500;font-variant-numeric:tabular-nums}
+.bdt .bdt-drift{margin:0;font-size:13px}
+.bdt .bdt-drift.ok{color:var(--green)}
+.bdt .bdt-drift.warn{padding:8px 10px;border-radius:8px;background:var(--amber-bg);color:var(--amber)}
+.bdt .bdt-sql{margin:0;padding:10px 12px;max-height:260px;overflow:auto;border-radius:8px;background:var(--well);box-shadow:inset 0 0 0 1px var(--line);font-size:12px;line-height:1.55;white-space:pre}
+.bdt .bdt-copy{display:flex;align-items:center;gap:10px}
+.bdt .bdt-copy .bdt-quiet{padding:0}
+.bdt .bdt-lines{margin:0;padding:0 16px 16px;list-style:none;display:flex;flex-direction:column;gap:6px;font-size:13px}
+.bdt .bdt-line{margin:0;padding:0 16px 16px;font-size:13px}
+.bdt .bdt-line.muted{color:var(--muted)}
+
+/* narrower: the sections stack */
+@media (max-width:959px){
+  .bdt .bdt-cols{grid-template-columns:minmax(0,1fr)}
+}
+
+/* a phone: the summary stacks, and each bucket is a card */
+@media (max-width:767px){
+  .bdt .bdt-badges{margin-left:6px;gap:6px}
+  .bdt .bdt-sum{grid-template-columns:minmax(0,1fr);gap:16px;padding:16px}
+  .bdt .bdt-search{max-width:none}
+  .bdt .bdt-th{display:none}
+  .bdt .bdt-table{padding:0 12px 4px}
+  .bdt .bdt-tr{grid-template-columns:minmax(0,1fr) auto;grid-template-areas:"b s" "n n" "u u";gap:6px 12px;margin-bottom:10px;padding:10px 12px;border:1px solid var(--line);border-radius:10px}
+  .bdt .bdt-tr:last-child{border-radius:10px}
+  .bdt .bdt-b{grid-area:b;font-weight:500}
+  .bdt .bdt-s{grid-area:s}
+  .bdt .bdt-n{grid-area:n;text-align:left}
+  .bdt .bdt-lim{display:none}
+  .bdt .bdt-u{grid-area:u}
+  .bdt .bdt-ev{grid-template-columns:minmax(0,1fr);gap:2px}
+}
