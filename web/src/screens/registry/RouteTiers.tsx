@@ -7,6 +7,7 @@ import type { ModelSpec, RouteVendor } from '../../api/types';
 import { count, duration, percent } from '../../lib/format';
 import { Icon, Pill } from '../../ui/kit';
 import { effectiveRoute, type Source } from './registry';
+import { PrivacyBadges } from './Vendors';
 
 type Capabilities = NonNullable<RouteVendor['capabilities']>;
 type Limits = NonNullable<RouteVendor['limits']>;
@@ -93,6 +94,7 @@ export function RouteTiers({ model, name, vendors, from }: { model?: ModelSpec; 
                         <span className="vm">
                           <span className="mono">{v.vendor_model}</span>
                           {v.capabilities && <Pill tone="neutral" title={capabilitiesText(v.capabilities)}>Own capabilities</Pill>}
+                          <PrivacyBadges p={v.privacy} />
                         </span>
                         <span className="lim">{limitsText(v.limits, v.timeout_ms)}</span>
                         <span className="w">{percent(weight(v) / total)}</span>

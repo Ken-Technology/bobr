@@ -6,6 +6,7 @@
 import type { ApiRequest } from '../../api/client';
 import type { ApiObject, Change, ChangeList, NoChange, ObjectKind, WriteResult } from '../../api/types';
 import type { FixtureRoute } from '../../fixtures/transport';
+import type { PrivacyCheck } from './registry';
 
 const HOUR = 3600e3;
 const LOADED = Date.now();
@@ -18,7 +19,8 @@ const SEEDS: [ObjectKind, string, unknown][] = [
   ['group', 'search', { owners: ['ana@example.com'] }],
   ['group', 'agents', { owners: ['ana@example.com'] }],
   ['operation', 'support.reply', {
-    group: 'support', type: 'chat', settings: { model: 'large-1', thinking: 'medium', max_tokens: 1024 },
+    group: 'support', type: 'chat',
+    settings: { model: 'large-1', thinking: 'medium', max_tokens: 1024, privacy: { zdr: true }, picks: { models: [{ model: 'small-2' }] } },
     variants: [{ name: 'a', weight: 50 }, { name: 'b', weight: 50, settings: { model: 'small-2' } }],
   }],
   ['operation', 'support.classify', { group: 'support', type: 'chat' }],
@@ -36,7 +38,10 @@ const SEEDS: [ObjectKind, string, unknown][] = [
         { vendor: 'fake-a', vendor_model: 'fake-a/large-1', weight: 3, timeout_ms: 30000 },
         { vendor: 'fake-b', vendor_model: 'large-1-b', weight: 1, limits: { concurrency: 10, rpm: 600, tpm: 90000 } },
       ] },
-      { vendors: [{ vendor: 'fake-c', vendor_model: 'c-large-1', capabilities: { thinking_levels: ['low', 'high'], tools: true, streaming: true } }] },
+      { vendors: [{
+        vendor: 'fake-c', vendor_model: 'c-large-1', capabilities: { thinking_levels: ['low', 'high'], tools: true, streaming: true },
+        privacy: { regions: ['eu-west-1'] },
+      }] },
     ],
   }],
   ['model', 'small-1', {
@@ -50,10 +55,16 @@ const SEEDS: [ObjectKind, string, unknown][] = [
     route: [{ vendors: [{ vendor: 'fake-a', vendor_model: 'fake-a/small-2', weight: 1 }, { vendor: 'fake-b', vendor_model: 'small-2-b', weight: 1 }] }],
   }],
   ['model', 'embed-1', { types: ['embedding'], price: { input: 0.02 }, route: [{ vendors: [{ vendor: 'fake-a', vendor_model: 'fake-a/embed-1' }] }] }],
-  ['vendor', 'fake-a', vendor('a', 'openai')],
-  ['vendor', 'fake-b', { ...vendor('b', 'openai'), headers: { 'X-Region': 'one' } }],
+  ['vendor', 'fake-a', {
+    ...vendor('a', 'openai'), privacy: { zdr: 'account', no_training: 'account', regions: ['eu-west-1'], evidence: 'Demo DPA, section 4' },
+  }],
+  ['vendor', 'fake-b', {
+    ...vendor('b', 'openai'), headers: { 'X-Region': 'one' },
+    privacy: { zdr: 'request', no_training: 'request', regions: ['us'], request: { body: { zdr: true } } },
+  }],
   ['vendor', 'fake-c', vendor('c', 'anthropic')],
   ['override', 'tenant-7.support.reply', { tenant: 'tenant-7', operation: 'support.reply', settings: { thinking: 'low' } }],
+  ['override', 'tenant-ap.support.reply', { tenant: 'tenant-ap', operation: 'support.reply', settings: { privacy: { regions: ['ap'] } } }],
   ['settings', 'project', {
     defaults: { thinking: 'low' }, capture_days: 14, members: { 'ana@example.com': 'admin', '@example.com': 'read' },
   }],
@@ -162,6 +173,16 @@ const notFound = (what: string) => ({ status: 404, body: { error: { code: 'not_f
 const invalid = (message: string) => ({ status: 400, body: { error: { code: 'invalid', message } } });
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 
+// PRIVACY_CHECK is the privacy check of support.reply: its zdr requirement, which two vendors meet, and
+// an override that asks for a region no vendor of its route declares.
+const PRIVACY_CHECK: PrivacyCheck = {
+  requirements: [{ scope: 'operation support.reply', need: { zdr: true }, met_by: ['fake-a', 'fake-b'] }],
+  unmet: [{
+    override: 'tenant-ap.support.reply', operation: 'support.reply', need: { zdr: true, regions: ['ap'] },
+    reasons: ['fake-a (region: eu-west-1 is not in ap)', 'fake-b (region: us is not in ap)', 'fake-c (zdr: not declared)'],
+  }],
+};
+
 // write answers a PUT or a revert as the server would: a dry run writes nothing and its change
 // has id 0; a real write stores the new version and adds the change to the object's history.
 function write(req: ApiRequest, kind: ObjectKind, name: string, spec: unknown, revertOf?: number) {
@@ -233,6 +254,11 @@ export const fixtures: FixtureRoute[] = [
       if (c.before === null && !store.has(keyOf(c.kind, c.name))) return invalid(`${c.kind} ${c.name} is already gone`);
       return write(req, c.kind as ObjectKind, c.name, c.before ?? null, c.id);
     },
+  },
+  {
+    method: 'GET',
+    path: '/admin/v1/privacy/check',
+    reply: (req) => ({ body: req.query.get('operation') === 'support.reply' ? PRIVACY_CHECK : { requirements: [], unmet: [] } }),
   },
   {
     method: 'GET',

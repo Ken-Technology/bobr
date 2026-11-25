@@ -56,7 +56,7 @@ func TestAllIsSortedAndComplete(t *testing.T) {
 		}
 	}
 	for _, c := range All() {
-		// At most two positional args, declared before every other arg: the CLI reads them in that order.
+		// At most three positional args, declared before every other arg: the CLI reads them in that order.
 		positional, flags := 0, 0
 		for _, a := range c.AllArgs() {
 			switch {
@@ -68,7 +68,7 @@ func TestAllIsSortedAndComplete(t *testing.T) {
 				positional++
 			}
 		}
-		if positional > 2 || c.Summary == "" || c.Build == nil {
+		if positional > 3 || c.Summary == "" || c.Build == nil {
 			t.Errorf("%v: %d positional args, summary %q", c.Path, positional, c.Summary)
 		}
 	}

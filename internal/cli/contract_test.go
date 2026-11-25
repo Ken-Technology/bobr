@@ -50,6 +50,8 @@ var contractArgs = map[string][]string{
 	"query": {"--measure", "calls"},
 	// view save needs a measure.
 	"view save": {"errs", "--measure", "calls"},
+	// prompts: prompt set needs one of --text and --file. The name has no / so the --curl check finds the path.
+	"prompt set": {"support-a", "--text", "Hi {{name}}"},
 }
 
 // contractFile is a registry file TestCLIContract writes, which contractLine passes for a File argument
