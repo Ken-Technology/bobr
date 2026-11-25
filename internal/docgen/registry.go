@@ -50,6 +50,37 @@ type registryGen struct {
 	pkgs         map[string]*goPkg // by import path
 	queue        []typeKey         // the struct types the specs reach, in the order first reached
 	queued       map[typeKey]bool
+	visiting     map[typeKey]bool // the named types other than structs being written, so one that holds itself ends
+}
+
+// enums are the values, each in inline code, of the constants of the named types a field's type leads to: those of
+// its map's keys, and those of its map's values or of the type itself.
+type enums struct {
+	keys, vals []string
+	mapped     bool // the type is a map, so the description names keys and values
+}
+
+// note is the sentence enums adds to a field's description, or "".
+func (e enums) note() string {
+	if !e.mapped {
+		return oneOf("One of", e.vals)
+	}
+	return strings.TrimSpace(oneOf("Keys: one of", e.keys) + " " + oneOf("Values: one of", e.vals))
+}
+
+// oneOf is lead and the values, comma separated, as a sentence, or "" when there are none.
+func oneOf(lead string, vals []string) string {
+	if len(vals) == 0 {
+		return ""
+	}
+	return lead + " " + strings.Join(vals, ", ") + "."
+}
+
+// fieldRow is a struct's row for one JSON field, and how deep in embedded structs the field is.
+type fieldRow struct {
+	name  string
+	depth int
+	cells []string
 }
 
 // regKind is one kind of AllKinds.
@@ -64,7 +95,7 @@ func registryPage(root, dir string) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	r := &registryGen{root: root, module: module, pkgs: map[string]*goPkg{}, queued: map[typeKey]bool{}}
+	r := &registryGen{root: root, module: module, pkgs: map[string]*goPkg{}, queued: map[typeKey]bool{}, visiting: map[typeKey]bool{}}
 	r.first = path.Join(module, filepath.ToSlash(dir))
 	core, err := r.load(r.first)
 	if err != nil {
@@ -396,9 +427,23 @@ func (r *registryGen) structSection(t typeKey) (string, error) {
 	if doc := pkg.docs[t.name]; doc != "" {
 		b.WriteString(text(doc) + "\n\n")
 	}
-	var rows [][]string
-	if err := r.fields(pkg, pkg.in[t.name], st, &rows); err != nil {
+	var found []fieldRow
+	if err := r.fields(pkg, pkg.in[t.name], st, 0, &found); err != nil {
 		return "", fmt.Errorf("%s: %w", t.name, err)
+	}
+	// Of the fields with one JSON name, encoding/json keeps the least deep: a field of the struct hides one an
+	// embedded struct promotes.
+	least := map[string]int{}
+	for _, f := range found {
+		if d, ok := least[f.name]; !ok || f.depth < d {
+			least[f.name] = f.depth
+		}
+	}
+	var rows [][]string
+	for _, f := range found {
+		if f.depth == least[f.name] {
+			rows = append(rows, f.cells)
+		}
 	}
 	if len(rows) == 0 {
 		b.WriteString("No fields.\n")
@@ -408,9 +453,9 @@ func (r *registryGen) structSection(t typeKey) (string, error) {
 	return b.String(), nil
 }
 
-// fields adds a row per JSON field of st, a struct of pkg declared in file; an embedded struct with no JSON name
-// adds its fields in its place.
-func (r *registryGen) fields(pkg *goPkg, file *ast.File, st *ast.StructType, rows *[][]string) error {
+// fields adds a row per JSON field of st, a struct of pkg declared in file at depth embedded structs deep; an
+// embedded struct with no JSON name adds its fields in its place, one deeper.
+func (r *registryGen) fields(pkg *goPkg, file *ast.File, st *ast.StructType, depth int, rows *[]fieldRow) error {
 	for _, f := range st.Fields.List {
 		tag := ""
 		if f.Tag != nil {
@@ -426,7 +471,7 @@ func (r *registryGen) fields(pkg *goPkg, file *ast.File, st *ast.StructType, row
 			if jsonName == "" {
 				epkg, efile, est := r.embedded(pkg, file, f.Type)
 				if est != nil {
-					if err := r.fields(epkg, efile, est, rows); err != nil {
+					if err := r.fields(epkg, efile, est, depth+1, rows); err != nil {
 						return err
 					}
 					continue
@@ -439,11 +484,11 @@ func (r *registryGen) fields(pkg *goPkg, file *ast.File, st *ast.StructType, row
 			return err
 		}
 		desc := oneLine(f.Doc.Text() + " " + f.Comment.Text())
-		if len(enum) > 0 {
+		if note := enum.note(); note != "" {
 			if desc != "" {
 				desc = sentence(desc) + " "
 			}
-			desc += "One of " + strings.Join(enum, ", ") + "."
+			desc += note
 		}
 		for _, n := range names {
 			if !ast.IsExported(n.Name) {
@@ -453,7 +498,7 @@ func (r *registryGen) fields(pkg *goPkg, file *ast.File, st *ast.StructType, row
 			if name == "" {
 				name = n.Name
 			}
-			*rows = append(*rows, []string{code(name), typ, Cell(desc)})
+			*rows = append(*rows, fieldRow{name, depth, []string{code(name), typ, Cell(desc)}})
 		}
 	}
 	return nil
@@ -505,9 +550,9 @@ var basicTypes = map[string]string{
 	"byte": "integer", "rune": "integer", "uintptr": "integer",
 }
 
-// typeText writes the type e, of a field of pkg in file, and the values of the constants of the named type it
-// leads to, each in inline code. A struct type of the module it names joins the queue of ## Types.
-func (r *registryGen) typeText(pkg *goPkg, file *ast.File, e ast.Expr) (string, []string, error) {
+// typeText writes the type e, of a field of pkg in file, and the values of the constants of the named types it
+// leads to. A struct type of the module it names joins the queue of ## Types.
+func (r *registryGen) typeText(pkg *goPkg, file *ast.File, e ast.Expr) (string, enums, error) {
 	switch t := e.(type) {
 	case *ast.StarExpr:
 		return r.typeText(pkg, file, t.X)
@@ -515,18 +560,18 @@ func (r *registryGen) typeText(pkg *goPkg, file *ast.File, e ast.Expr) (string, 
 		elem, enum, err := r.typeText(pkg, file, t.Elt)
 		return "list of " + elem, enum, err
 	case *ast.MapType:
-		key, _, err := r.typeText(pkg, file, t.Key)
+		key, keys, err := r.typeText(pkg, file, t.Key)
 		if err != nil {
-			return "", nil, err
+			return "", enums{}, err
 		}
-		val, enum, err := r.typeText(pkg, file, t.Value)
-		return "map of " + key + " to " + val, enum, err
+		val, vals, err := r.typeText(pkg, file, t.Value)
+		return "map of " + key + " to " + val, enums{keys: keys.vals, vals: vals.vals, mapped: true}, err
 	case *ast.SelectorExpr:
 		switch types.ExprString(t) {
 		case "json.RawMessage":
-			return "JSON", nil, nil
+			return "JSON", enums{}, nil
 		case "time.Time":
-			return "time (RFC 3339)", nil, nil
+			return "time (RFC 3339)", enums{}, nil
 		}
 		x, ok := t.X.(*ast.Ident)
 		if !ok {
@@ -541,55 +586,56 @@ func (r *registryGen) typeText(pkg *goPkg, file *ast.File, e ast.Expr) (string, 
 			if name == x.Name && (p == r.module || strings.HasPrefix(p, r.module+"/")) {
 				other, err := r.load(p)
 				if err != nil {
-					return "", nil, err
+					return "", enums{}, err
 				}
 				return r.named(other, t.Sel.Name, e)
 			}
 		}
 	case *ast.Ident:
 		if w, ok := basicTypes[t.Name]; ok {
-			return w, nil, nil
+			return w, enums{}, nil
 		}
 		if pkg.types[t.Name] != nil {
 			return r.named(pkg, t.Name, e)
 		}
 	}
-	return code(types.ExprString(e)), nil, nil
+	return code(types.ExprString(e)), enums{}, nil
 }
 
 // named writes the type name declared in pkg: a struct as its name, a type over a basic type as that type with
-// the values of its constants, an alias or another type as what it stands for. e is how the field wrote it.
-func (r *registryGen) named(pkg *goPkg, name string, e ast.Expr) (string, []string, error) {
+// the values of its constants, an alias or another type as what it stands for. e is how the field wrote it, and
+// what a type that holds itself is written as where it comes back.
+func (r *registryGen) named(pkg *goPkg, name string, e ast.Expr) (string, enums, error) {
 	spec := pkg.types[name]
 	if spec == nil {
-		return code(types.ExprString(e)), nil, nil
+		return code(types.ExprString(e)), enums{}, nil
 	}
-	file := pkg.in[name]
+	key := typeKey{pkg.path, name}
 	switch u := spec.Type.(type) {
 	case *ast.StructType:
-		key := typeKey{pkg.path, name}
 		if !r.queued[key] {
 			r.queued[key] = true
 			r.queue = append(r.queue, key)
 		}
-		return code(r.typeName(key)), nil, nil
+		return code(r.typeName(key)), enums{}, nil
 	case *ast.Ident:
 		if w, ok := basicTypes[u.Name]; ok {
-			var enum []string
+			var vals []string
 			for _, v := range pkg.enums[name] {
-				enum = append(enum, code(v))
+				vals = append(vals, code(v))
 			}
-			return w, enum, nil
-		}
-		if spec.TypeParams == nil {
-			return r.typeText(pkg, file, u)
+			return w, enums{vals: vals}, nil
 		}
 	case *ast.ArrayType, *ast.MapType, *ast.StarExpr, *ast.SelectorExpr:
-		if spec.TypeParams == nil {
-			return r.typeText(pkg, file, u)
-		}
+	default:
+		return code(types.ExprString(e)), enums{}, nil
 	}
-	return code(types.ExprString(e)), nil, nil
+	if spec.TypeParams != nil || r.visiting[key] {
+		return code(types.ExprString(e)), enums{}, nil
+	}
+	r.visiting[key] = true
+	defer delete(r.visiting, key)
+	return r.typeText(pkg, pkg.in[name], spec.Type)
 }
 
 // literal is the value of a constant's literal: a string unquoted, written "" when it is empty.

@@ -22,7 +22,11 @@ const (
 // Base holds the fields every spec shares.
 type Base struct {
 	Owner string `json:"owner,omitempty"` // who owns it
+	Note  string `json:"note,omitempty"`  // hidden by the note of the spec that embeds it
 }
+
+// Tree is a map type that holds itself.
+type Tree map[string]Tree
 
 // ASpec is the spec of an a object.
 type ASpec struct {
@@ -38,6 +42,9 @@ type ASpec struct {
 	Raw    json.RawMessage `json:"raw,omitempty"`
 	Wait   time.Duration   `json:"wait,omitempty"`
 	Extra  *other.Extra    `json:"extra,omitempty"`
+	Note   string          `json:"note,omitempty"`  // the a's own note
+	Swaps  map[Color]Color `json:"swaps,omitempty"` // what each color turns into
+	Tree   Tree            `json:"tree,omitempty"`
 	hidden string
 }
 

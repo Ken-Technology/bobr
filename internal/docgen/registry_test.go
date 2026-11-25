@@ -57,7 +57,10 @@ func TestRegistryFixture(t *testing.T) {
 			"| `when` | time (RFC 3339) |  |\n" +
 			"| `raw` | JSON |  |\n" +
 			"| `wait` | `time.Duration` |  |\n" +
-			"| `extra` | `other.Extra` |  |\n",
+			"| `extra` | `other.Extra` |  |\n" +
+			"| `note` | string | the a's own note |\n" +
+			"| `swaps` | map of string to string | What each color turns into. Keys: one of `\"\"`, `red`, `blue`. Values: one of `\"\"`, `red`, `blue`. |\n" +
+			"| `tree` | map of string to `Tree` |  |\n",
 	} {
 		if !strings.Contains(a, want) {
 			t.Errorf("## a has no\n%s\nin\n%s", want, a)
@@ -65,6 +68,9 @@ func TestRegistryFixture(t *testing.T) {
 	}
 	if strings.Contains(a, "Secret") || strings.Contains(a, "| `-`") || strings.Contains(a, "hidden") {
 		t.Errorf("## a lists a field json leaves out:\n%s", a)
+	}
+	if strings.Count(a, "| `note` |") != 1 {
+		t.Errorf("## a lists note other than once, though its own note hides Base's:\n%s", a)
 	}
 	b := section(t, page, "## b")
 	for _, want := range []string{"Spec type `BSpec`.\n\nBSpec is the spec of a b object.", "| `level` | integer |  |", "| `ratio` | number |  |", "| `item` | `Item` |  |"} {
@@ -128,6 +134,36 @@ func TestRegistryErrors(t *testing.T) {
 	}
 }
 
+func TestRegistryOtherPackageSpec(t *testing.T) {
+	kinds, err := os.ReadFile(filepath.Join(registryFixture, "core", "kinds.go"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	src := string(kinds)
+	for old, new := range map[string]string{
+		`import "encoding/json"`: "import (\n\t\"encoding/json\"\n\n\t\"example.com/fixture/other\"\n)",
+		"v = &BSpec{}":           "v = &other.Extra{}",
+	} {
+		if !strings.Contains(src, old) {
+			t.Fatalf("kinds.go has no %q", old)
+		}
+		src = strings.Replace(src, old, new, 1)
+	}
+	data, err := registryPage(registryCopy(t, map[string]string{"core/kinds.go": src}), "core")
+	if err != nil {
+		t.Fatal(err)
+	}
+	page := string(data)
+	b := section(t, page, "## b")
+	want := "Spec type `other.Extra`.\n\nExtra lives in another package of the module.\n\n| Field | Type | Description |\n| -- | -- | -- |\n| `note` | string |  |\n"
+	if !strings.Contains(b, want) {
+		t.Errorf("## b has no\n%s\nin\n%s", want, b)
+	}
+	if got := headings(page, "### "); !slices.Equal(got, []string{"Item"}) {
+		t.Errorf("### headings %q, want Item alone: a spec type is not under ## Types", got)
+	}
+}
+
 func TestRegistryRealCore(t *testing.T) {
 	data, err := registryPage(repoRoot, filepath.Join("internal", "core"))
 	if err != nil {
@@ -157,6 +193,18 @@ func TestRegistryRealCore(t *testing.T) {
 	}
 	if !strings.Contains(page, "| `thinking` | string | "+thinking+". |") {
 		t.Errorf("no thinking field with %s", thinking)
+	}
+	// RouteVendor.On is a map[ErrorKind]Action: its row names the values of both.
+	on := "| `on` | map of string to string | "
+	at := strings.Index(page, on)
+	if at < 0 {
+		t.Fatalf("no row %q", on)
+	}
+	row := page[at : at+strings.Index(page[at:], "\n")]
+	for _, want := range []string{"Keys: one of `" + string(core.ErrRateLimit) + "`", "Values: one of `" + string(core.ActionRetry) + "`"} {
+		if !strings.Contains(row, want) {
+			t.Errorf("the on row has no %q:\n%s", want, row)
+		}
 	}
 	last := page[strings.LastIndex(page, "\n## "):]
 	for _, k := range core.ChangeOnlyKinds {

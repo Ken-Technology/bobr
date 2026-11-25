@@ -121,6 +121,7 @@ func TestOpenAPIPagePerTag(t *testing.T) {
 		"Role: `none` - no key needed.\n\nNo authentication.",
 		"Role: `bootstrap` - the bootstrap token, or the first-project rule the description gives.",
 		"| `204` | Pong. | none |  |",
+		"Request body (application/json): object, optional. Fields: `name`: string.",
 	} {
 		if !strings.Contains(plain, want) {
 			t.Errorf("plain page has no %q:\n%s", want, plain)
@@ -185,7 +186,7 @@ func TestOpenAPISchemas(t *testing.T) {
 			names = append(names, name)
 		}
 	}
-	want := []string{"Base", "Error", "Event", "Part", "Thing", "ThingID", "ThingInput"}
+	want := []string{"Base", "Error", "Event", "Label", "Part", "Shape", "Thing", "ThingID", "ThingInput"}
 	if !slices.Equal(names, want) {
 		t.Errorf("schemas %v, want %v", names, want)
 	}
@@ -200,9 +201,17 @@ func TestOpenAPISchemas(t *testing.T) {
 		"### Part\n\nA part of a thing.\n\nAll of `Base`, object.",
 		"### ThingID\n\nA lowercase id.\n\nType: string.",
 		"| `kind` | one of `created`, `deleted` | no |  |",
+		"| `shape` | `Shape` | no |  |",
+		"### Shape\n\nA shape, by name or by parts.\n\nOne of string, `Part`.\n",
+		"### Label\n\nAny of string, integer.\n",
 	} {
 		if !strings.Contains(got, want) {
 			t.Errorf("schemas have no %q:\n%s", want, got)
+		}
+	}
+	for path, page := range pages {
+		if strings.Contains(page, "\n\n\n") {
+			t.Errorf("%s has two blank lines in a row:\n%s", path, page)
 		}
 	}
 	if strings.Count(got, "No other fields.") != 1 {
@@ -211,6 +220,44 @@ func TestOpenAPISchemas(t *testing.T) {
 	plain := headingSection(t, pages["reference/api/plain.md"], "## Schemas")
 	if plain != "## Schemas\n\n### Error\n\n| Field | Type | Required | Description |\n| -- | -- | -- | -- |\n| `code` | string | no |  |\n" {
 		t.Errorf("the plain page's schemas:\n%q", plain)
+	}
+}
+
+func TestOpenAPINoSchemas(t *testing.T) {
+	// Without its 400, no route of the plain page reaches a schema.
+	root := apiFixture(t, func(src string) string {
+		return strings.Replace(src, "        \"400\":\n          $ref: \"#/components/responses/Invalid\"\n", "", 1)
+	})
+	files, err := generate([]Generator{registered(t, "openapi")}, Input{Root: root})
+	if err != nil {
+		t.Fatal(err)
+	}
+	plain := fileContent(t, files, "reference/api/plain.md")
+	if strings.Contains(plain, "Invalid") || strings.Contains(plain, "## Schemas") {
+		t.Errorf("a page whose routes reach no schema has a ## Schemas:\n%s", plain)
+	}
+}
+
+func TestOpenAPIPathItemRef(t *testing.T) {
+	ref := func(target string) func(string) string {
+		return func(src string) string {
+			src = strings.Replace(src, "\nwebhooks:\n", "\n  /parts:\n    $ref: \""+target+"\"\nwebhooks:\n", 1)
+			return strings.Replace(src, "\ncomponents:\n", "\ncomponents:\n  pathItems:\n    Parts:\n      get:\n"+
+				"        operationId: listParts\n        tags: [plain]\n        x-bobr-role: read\n"+
+				"        responses:\n          \"204\":\n            description: None.\n", 1)
+		}
+	}
+	files, err := generate([]Generator{registered(t, "openapi")}, Input{Root: apiFixture(t, ref("#/components/pathItems/Parts"))})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := headingSection(t, fileContent(t, files, "reference/api/plain.md"), "## GET /parts")
+	if !strings.Contains(got, "\n`listParts`\n") {
+		t.Errorf("the path item's $ref is not followed:\n%s", got)
+	}
+	_, err = generate([]Generator{registered(t, "openapi")}, Input{Root: apiFixture(t, ref("#/components/pathItems/Nope"))})
+	if want := `/parts: unknown $ref "#/components/pathItems/Nope"`; err == nil || !strings.Contains(err.Error(), want) {
+		t.Errorf("error %v, want one with %q", err, want)
 	}
 }
 
@@ -234,6 +281,20 @@ func TestOpenAPIErrors(t *testing.T) {
 		_, err := generate([]Generator{registered(t, "openapi")}, Input{Root: root})
 		if err == nil || !strings.Contains(err.Error(), c.want) {
 			t.Errorf("%s: error %v, want one with %q", name, err, c.want)
+		}
+	}
+	// A file with no tags or no paths makes no pages, and says why.
+	for name, c := range map[string]struct{ src, want string }{
+		"empty":           {"", "not a mapping"},
+		"a list":          {"[]", "not a mapping"},
+		"tags not a list": {"tags: 5\npaths: {/a: {}}\n", "tags: is not a list"},
+		"no tags":         {"paths: {/a: {}}\n", "tags: is not a list"},
+		"no paths":        {"tags: [{name: a}]\n", "paths: is not a mapping"},
+		"empty paths":     {"tags: [{name: a}]\npaths: {}\n", "paths: is not a mapping"},
+	} {
+		files, err := apiPages([]byte(c.src))
+		if err == nil || !strings.Contains(err.Error(), c.want) {
+			t.Errorf("%s: %d files and error %v, want one with %q", name, len(files), err, c.want)
 		}
 	}
 }

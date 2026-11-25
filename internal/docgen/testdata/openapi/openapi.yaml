@@ -106,6 +106,14 @@ paths:
       summary: Make the first project
       description: The bootstrap token, or no credentials while no project exists.
       x-bobr-role: bootstrap
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                name:
+                  type: string
       responses:
         "201":
           description: Made.
@@ -218,6 +226,19 @@ components:
         kind:
           type: string
           enum: [created, deleted]
+        shape:
+          $ref: "#/components/schemas/Shape"
+        label:
+          $ref: "#/components/schemas/Label"
+    Shape:
+      description: A shape, by name or by parts.
+      oneOf:
+        - type: string
+        - $ref: "#/components/schemas/Part"
+    Label:
+      anyOf:
+        - type: string
+        - type: integer
     Error:
       type: object
       properties:

@@ -61,7 +61,15 @@ func apiPages(data []byte) ([]File, error) {
 	}
 	var top *yaml.Node
 	if len(doc.Content) == 1 {
-		top = doc.Content[0]
+		top = yamlUnalias(doc.Content[0])
+	}
+	switch {
+	case top == nil || top.Kind != yaml.MappingNode:
+		return nil, fmt.Errorf("api/openapi.yaml: not a mapping of OpenAPI's top-level keys")
+	case len(yamlItems(yamlGet(top, "tags"))) == 0:
+		return nil, fmt.Errorf("api/openapi.yaml: tags: is not a list with at least one tag")
+	case len(yamlPairs(yamlGet(top, "paths"))) == 0:
+		return nil, fmt.Errorf("api/openapi.yaml: paths: is not a mapping with at least one path")
 	}
 	g := &apiGen{comps: yamlGet(top, "components")}
 	var pages []*apiPage
@@ -98,7 +106,8 @@ func apiPages(data []byte) ([]File, error) {
 		return byTag[tags[0].Value]
 	}
 	for _, kv := range yamlPairs(yamlGet(top, "paths")) {
-		route, item := kv[0].Value, kv[1]
+		route := kv[0].Value
+		item, _ := g.deref(kv[1], route) // a path item may be a $ref to components/pathItems
 		for _, m := range yamlPairs(item) {
 			if !slices.Contains(httpMethods, m[0].Value) {
 				continue
@@ -111,7 +120,8 @@ func apiPages(data []byte) ([]File, error) {
 		}
 	}
 	for _, kv := range yamlPairs(yamlGet(top, "webhooks")) {
-		name, item := kv[0].Value, kv[1]
+		name := kv[0].Value
+		item, _ := g.deref(kv[1], "webhook "+name)
 		for _, m := range yamlPairs(item) {
 			if !slices.Contains(httpMethods, m[0].Value) {
 				continue
@@ -129,7 +139,10 @@ func apiPages(data []byte) ([]File, error) {
 	for _, p := range pages {
 		body := "This tag has no routes."
 		if len(p.sections) > 0 {
-			body = strings.Join(p.sections, "\n") + "\n" + g.schemaSection(p)
+			body = strings.Join(p.sections, "\n")
+			if len(p.schemas) > 0 {
+				body += "\n" + g.schemaSection(p)
+			}
 		}
 		files = append(files, File{
 			Path:    "reference/api/" + p.tag + ".md",
@@ -354,9 +367,9 @@ func (g *apiGen) schemaSection(p *apiPage) string {
 	for _, name := range names {
 		s := yamlGet(yamlGet(g.comps, "schemas"), name)
 		where := "schema " + name
-		b.WriteString("\n### " + name + "\n\n")
+		var blocks []string // each a paragraph or a table, with no line break at its end
 		if d := strings.TrimSpace(yamlStr(s, "description")); d != "" {
-			b.WriteString(d + "\n\n")
+			blocks = append(blocks, d)
 		}
 		wrote := false
 		if props := yamlPairs(yamlGet(s, "properties")); len(props) > 0 {
@@ -372,14 +385,14 @@ func (g *apiGen) schemaSection(p *apiPage) string {
 				}
 				rows = append(rows, []string{code(kv[0].Value), g.cellType(kv[1], where), req, g.describe(kv[1], kv[1], where)})
 			}
-			b.WriteString(table([]string{"Field", "Type", "Required", "Description"}, rows) + "\n")
+			blocks = append(blocks, strings.TrimSuffix(table([]string{"Field", "Type", "Required", "Description"}, rows), "\n"))
 			if ap := yamlGet(s, "additionalProperties"); ap != nil && ap.Value == "false" {
-				b.WriteString("No other fields.\n\n")
+				blocks = append(blocks, "No other fields.")
 			}
 			wrote = true
 		}
 		if e := yamlGet(s, "enum"); e != nil {
-			b.WriteString("One of " + enumValues(e) + ".\n\n")
+			blocks = append(blocks, "One of "+enumValues(e)+".")
 			wrote = true
 		}
 		for _, c := range []struct{ key, word string }{{"allOf", "All of"}, {"oneOf", "One of"}, {"anyOf", "Any of"}} {
@@ -388,13 +401,14 @@ func (g *apiGen) schemaSection(p *apiPage) string {
 				for _, part := range parts {
 					types = append(types, g.cellType(part, where))
 				}
-				b.WriteString(c.word + " " + strings.Join(types, ", ") + ".\n\n")
+				blocks = append(blocks, c.word+" "+strings.Join(types, ", ")+".")
 				wrote = true
 			}
 		}
 		if !wrote {
-			b.WriteString("Type: " + g.cellType(s, where) + ".\n\n")
+			blocks = append(blocks, "Type: "+g.cellType(s, where)+".")
 		}
+		b.WriteString("\n### " + name + "\n\n" + strings.Join(blocks, "\n\n") + "\n")
 	}
 	return b.String()
 }
