@@ -997,7 +997,7 @@ paths:
       parameters:
         - name: by
           in: query
-          description: The dimension each row sums. For `day`, the key is the UTC date as YYYY-MM-DD. For `tier`, the key is the tier number, 0 for the first tier. For `run` and `experiment`, rows without one sum under an empty key. The server answers `variant` with `invalid` until the budgets workstream builds it (its task 16).
+          description: The dimension each row sums. For `day`, the key is the UTC date as YYYY-MM-DD. For `tier`, the key is the tier number, 0 for the first tier. For `run` and `experiment`, rows without one sum under an empty key.
           schema:
             type: string
             enum:
@@ -2360,7 +2360,15 @@ paths:
         - $ref: "#/components/parameters/CallID"
       responses:
         "200":
-          description: The call's verdict rows. Adapters task 06 fills this in.
+          description: |
+            The call's verdict rows, one per item and question, ordered by
+            item id, then question id. A call with none (sensitive, failed,
+            not an evaluation, unknown, or another project's) answers an empty
+            list.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CallVerdicts"
         "401":
           $ref: "#/components/responses/Unauthorized"
         "403":
@@ -11026,6 +11034,19 @@ components:
               - read
               - change
               - admin
+        admin_only:
+          type: array
+          description: |
+            Operation and group names that only an admin may change. Below
+            admin, a write to a listed operation, to an operation in a listed
+            group, to a listed group, or to an override that reaches one (an
+            override that names no operation and no group included) answers
+            403 forbidden. A name that matches nothing is allowed, so an
+            operation can be locked before it exists.
+          maxItems: 200
+          items:
+            type: string
+            pattern: "^[a-z0-9][a-z0-9._-]{0,127}$"
         ab:
           $ref: "#/components/schemas/ABSettings"
         catalog:
@@ -11281,6 +11302,18 @@ components:
         expires_at:
           type: string
           format: date-time
+
+    CallVerdicts:
+      type: object
+      description: The verdict rows of one call.
+      required: [call_id, verdicts]
+      properties:
+        call_id:
+          type: string
+        verdicts:
+          type: array
+          items:
+            $ref: "#/components/schemas/VerdictRow"
 
     # adapters: the evaluation call (internal/core/evaluation.go).
     EvalItem:
@@ -13521,7 +13554,7 @@ components:
           description: Image output tokens; part of output_tokens.
         units_counted:
           type: boolean
-          description: bobr counted `units` itself because the vendor reported none.
+          description: bobr counted this usage (units or tokens) itself because the vendor reported none; the cost is an estimate.
         facts:
           type: object
           description: |
