@@ -1,15 +1,583 @@
 // Copyright 2026 The bobr Authors
 // SPDX-License-Identifier: Apache-2.0
 
+// One experiment: its header, a phase picker, and two tabs. Results reads the report of one phase
+// (the split check, the metrics with their intervals, the guardrails and the newest replay); History
+// is task 15's. A person with the change role can ramp, stop or conclude it, each time with a reason.
+import './page.css';
+import { type HTMLAttributes, useState } from 'react';
+import { api, ApiError } from '../../api/client';
+import type { components } from '../../api/schema';
+import { ago, count, dateShort, delta, duration } from '../../lib/format';
+import { useApi } from '../../lib/useApi';
+import { can, useSession } from '../../session/session';
+import { href, navigate, useRoute } from '../../shell/route';
+import { Button, Card, CardHeader, EmptyState, ErrorState, Field, PageHeader, Panel, Pill, Segmented, Tabs } from '../../ui/kit';
+import { headerProblem } from '../registry/registry';
 import { History } from './History';
 
-// One experiment. Task 14 replaces the body; keep the exported signature and the History import.
+type S = components['schemas'];
+type Detail = S['ExperimentDetail'];
+type Metric = S['MetricResult'];
+type Comparison = S['Comparison'];
+type Guard = S['GuardrailResult'];
+type Tone = 'outline' | 'violet' | 'amber' | 'green' | 'neutral' | 'red';
+
+// Replay is the newest replay as the page reads it. The API leaves summary and gate as free
+// objects, filled by the evals workstream: summary.diffs names the arm in variant (or candidate).
+export type Replay = Omit<S['ReplaySummary'], 'summary' | 'gate'> & {
+  summary?: {
+    status?: string;
+    diffs?: { variant?: string; candidate?: string; diff?: number | null; low?: number | null; high?: number | null; n?: number }[];
+  };
+  gate?: { answer?: S['GateAnswer']; reasons?: string[]; need_more?: number };
+};
+type Report = Omit<S['Report'], 'replay'> & { replay?: Replay };
+
+const cx = (...n: (string | false | undefined)[]) => n.filter(Boolean).join(' ');
+const fin = (v: number | null | undefined): v is number => typeof v === 'number' && Number.isFinite(v);
+
+// Chip is a Pill; red is the page's own tone, since the kit has none.
+function Chip({ tone, className, ...rest }: { tone: Tone } & HTMLAttributes<HTMLSpanElement>) {
+  return <Pill {...rest} tone={tone === 'red' ? 'neutral' : tone} className={cx(tone === 'red' && 'exp-red', className)} />;
+}
+
+const STATE_TONE: Record<string, Tone> = { running: 'green', draft: 'neutral', stopped: 'amber', concluded: 'violet' };
+const SPLIT_TONE: Record<string, Tone> = { ok: 'green', too_few: 'neutral', mismatch: 'red', leak: 'red' };
+const VERDICT_TONE: Record<string, Tone> = { better: 'green', worse: 'red' };
+const GATE_TONE: Record<string, Tone> = { pass: 'green', regression: 'red' };
+
+// Values. A metric's unit comes from its name.
+type Unit = 'usd' | 'ms' | 'pct' | 'count' | 'num';
+const DURATIONS = ['latency_p50', 'latency_p95', 'ttft_p95'];
+const RATES = ['error_rate', 'fallback_rate', 'cache_read_share', 'response_cache_hit_rate'];
+const sig4 = new Intl.NumberFormat('en-US', { maximumSignificantDigits: 4 });
+const sig3 = new Intl.NumberFormat('en-US', { maximumSignificantDigits: 3 });
+const diffFmt = new Intl.NumberFormat('en-US', { minimumSignificantDigits: 2, maximumSignificantDigits: 3, signDisplay: 'exceptZero' });
+
+function unitOf(metric: string): Unit {
+  if (metric.startsWith('cost')) return 'usd';
+  if (metric.endsWith('_ms') || DURATIONS.includes(metric)) return 'ms';
+  if (RATES.includes(metric) || metric.startsWith('outcome:')) return 'pct';
+  if (metric.endsWith('_tokens')) return 'count';
+  return 'num';
+}
+
+function body(unit: Unit, a: number): string {
+  switch (unit) {
+    case 'usd': return '$' + sig4.format(a);
+    case 'ms': return duration(a);
+    case 'pct': return (a * 100).toFixed(1) + '%';
+    case 'count': return count(a);
+    default: return sig4.format(a);
+  }
+}
+
+// value is a metric's value in its unit; change is a difference, with its sign. Missing is "-".
+const value = (metric: string, v?: number) => (fin(v) ? (v < 0 ? '-' : '') + body(unitOf(metric), Math.abs(v)) : '-');
+const change = (metric: string, v?: number) => (fin(v) ? (v > 0 ? '+' : v < 0 ? '-' : '') + body(unitOf(metric), Math.abs(v)) : '-');
+
+// alertNum writes a number as bobr's alerts do: 3 significant digits, signed, in percent when
+// relative: 0.25 is "+0.25", a relative 0.25 is "+25%".
+function alertNum(v: number | undefined, relative?: boolean): string {
+  if (!fin(v)) return '-';
+  const x = relative ? v * 100 : v;
+  let s = x === 0 ? '0' : x.toFixed(Math.max(0, 2 - Math.floor(Math.log10(Math.abs(x)))));
+  if (s.includes('.')) s = s.replace(/\.?0+$/, '');
+  if (Number(s) === 0) s = '0';
+  return (Number(s) >= 0 ? '+' : '') + s + (relative ? '%' : '');
+}
+
+// share is a fraction as a percent with one decimal, without a trailing ".0": "54.7%", "50%".
+const share = (f: number) => (f * 100).toFixed(1).replace(/\.0$/, '') + '%';
+const diffNum = (v: number | null | undefined) => (fin(v) ? diffFmt.format(v) : '-');
+
+const VERB = { ramp: 'Ramp', stop: 'Stop', conclude: 'Conclude' } as const;
+type Action = keyof typeof VERB;
+
+// The page itself, keyed by name so another experiment starts with its forms closed.
 export function Page({ name, query }: { name: string; query: URLSearchParams }) {
-  void query;
+  return <ExperimentPage key={name} name={name} query={query} />;
+}
+
+function ExperimentPage({ name, query }: { name: string; query: URLSearchParams }) {
+  const session = useSession();
+  const tab = useRoute().rest[1] === 'history' ? 'history' : 'results';
+  const asked = /^[1-9]\d*$/.test(query.get('phase') ?? '') ? Number(query.get('phase')) : undefined;
+  const path = `/admin/v1/experiments/${encodeURIComponent(name)}`;
+  const exp = useApi<Detail>(path);
+  const d = exp.data;
+  const draft = d?.spec.state === 'draft';
+  // A draft has no report: it waits for the experiment before asking.
+  const report = useApi<Report>(d && !draft ? `${path}/report` : null, asked ? { phase: asked } : undefined);
+  const [action, setAction] = useState<Action | null>(null);
+  const reload = () => {
+    exp.reload();
+    report.reload();
+  };
+
+  const state = d?.spec.state ?? 'draft';
+  const actions = d && can(session, 'change') && (
+    <>
+      {state === 'running' && <Button size="sm" onClick={() => setAction('ramp')}>Ramp</Button>}
+      {state === 'running' && <Button size="sm" onClick={() => setAction('stop')}>Stop</Button>}
+      {(state === 'running' || state === 'stopped') && <Button size="sm" onClick={() => setAction('conclude')}>Conclude</Button>}
+    </>
+  );
+  const header = (
+    <PageHeader
+      icon="flask"
+      crumbs={[{ label: 'Experiments', href: href('experiments') }]}
+      title={<span className="mono">{name}</span>}
+      actions={actions}
+    />
+  );
+  if (exp.error) return <div className="exp-page">{header}<ErrorState error={exp.error} onRetry={exp.reload} /></div>;
+  if (!d) return <div className="exp-page">{header}</div>;
+
+  const newest = d.phases.reduce((n, p) => Math.max(n, p.number), 0);
+  const shown = asked ?? newest;
+  const keep = asked ? `?phase=${asked}` : '';
+  const at = (t: string) => (t === 'history' ? href('experiments', name, 'history') : href('experiments', name));
+  const r = report.data;
   return (
-    <section>
-      <h1>{name}</h1>
-      <History name={name} />
-    </section>
+    <div className="exp-page">
+      {header}
+      <div className="scroll">
+        <div className="content">
+          <Info d={d} />
+          {draft ? (
+            <EmptyState title="Not started yet">
+              A draft is started from the CLI: <code className="mono">bobr ab start {name}</code>
+            </EmptyState>
+          ) : (
+            <>
+              {r && <Banner r={r} />}
+              {r && <StateLines r={r} />}
+              <div className="exp-nav">
+                <Tabs
+                  value={tab}
+                  tabs={[
+                    { value: 'results', label: 'Results', href: at('results') + keep },
+                    { value: 'history', label: 'History', href: at('history') + keep },
+                  ]}
+                />
+                <span className="sp" />
+                <Segmented
+                  label="Phase"
+                  className="exp-phases"
+                  value={String(shown)}
+                  options={d.phases.map((p) => ({ value: String(p.number), label: `Phase ${p.number}` }))}
+                  onChange={(n) => navigate(`${at(tab)}?phase=${n}`)}
+                />
+              </div>
+              {tab === 'history' ? (
+                <History name={name} />
+              ) : report.error ? (
+                <ErrorState error={report.error} onRetry={report.reload} />
+              ) : (
+                r && <Results r={r} name={name} />
+              )}
+            </>
+          )}
+        </div>
+      </div>
+      {action && (
+        <ActionForm
+          action={action}
+          d={d}
+          onClose={() => setAction(null)}
+          onDone={() => {
+            setAction(null);
+            reload();
+          }}
+        />
+      )}
+    </div>
+  );
+}
+
+// Info is the line under the header: the operation, control, unit, state, and how it ended.
+function Info({ d }: { d: Detail }) {
+  const s = d.spec;
+  const state = s.state ?? 'draft';
+  return (
+    <div className="exp-info">
+      <span className="mono">{s.operation}</span>
+      <span>Control {s.control ?? 'default'}</span>
+      <span>Unit {s.unit ?? 'unit'}</span>
+      <Chip tone={STATE_TONE[state] ?? 'neutral'}>{state}</Chip>
+      {s.ended_at && <span>{`Ended ${dateShort(s.ended_at)}${s.end_reason ? `, ${s.end_reason}` : ''}`}</span>}
+      {s.shipped && <span>{`shipped ${s.shipped}`}</span>}
+    </div>
+  );
+}
+
+// Banner warns, from the experiment's verdict, when the split cannot be trusted or a guardrail broke.
+function Banner({ r }: { r: Report }) {
+  if (r.verdict.status === 'untrustworthy') {
+    return (
+      <div className="exp-banner exp-bad" role="status">
+        {`Untrustworthy: the split check says ${r.split_check.status}. Do not read the metrics until the cause is found.`}
+      </div>
+    );
+  }
+  const g = r.guardrails?.find((x) => x.broken);
+  if (r.verdict.status === 'guardrail' && g) {
+    const n = (v?: number) => alertNum(v, g.relative);
+    return (
+      <div className="exp-banner exp-warn" role="status">
+        {`Guardrail broken: ${g.metric} on ${g.variant}, change ${n(g.change)} [${n(g.low)}, ${n(g.high)}], limit ${n(g.max_worse)}.`}
+      </div>
+    );
+  }
+  return null;
+}
+
+// StateLines say which phase the report reads, when it was computed, and what may make it wrong.
+function StateLines({ r }: { r: Report }) {
+  return (
+    <div className="exp-lines">
+      <p>{`Phase ${r.phase}, ${dateShort(r.start)} to ${r.end ? dateShort(r.end) : 'now'}. Verdict: ${r.verdict.status}${r.verdict.winner ? `, winner ${r.verdict.winner}` : ''}.`}</p>
+      <p>{`Computed ${ago(r.computed_at)}`}</p>
+      {r.stale && <p className="exp-warn-t">This report is stale: the last two runs did not finish.</p>}
+      {r.no_control && <p className="exp-warn-t">No control: the control has weight 0 in this phase.</p>}
+      {r.not_in_force && <p className="exp-warn-t">Not in force: another experiment runs on this operation.</p>}
+    </div>
+  );
+}
+
+function Results({ r, name }: { r: Report; name: string }) {
+  // The arms in the report's order, control first when the report lists it so.
+  const arms = r.arms.length ? r.arms.map((a) => a.variant) : Object.keys(r.split_check.units);
+  return (
+    <>
+      <SplitCard r={r} arms={arms} />
+      <MetricsCard r={r} arms={arms} />
+      <GuardrailsCard r={r} />
+      <ReplayCard r={r} name={name} />
+    </>
+  );
+}
+
+function SplitCard({ r, arms }: { r: Report; arms: string[] }) {
+  const sc = r.split_check;
+  const total = Object.values(sc.units).reduce((n, u) => n + u, 0);
+  return (
+    <Card className="exp-card">
+      <CardHeader title="Split check">
+        <Chip tone={SPLIT_TONE[sc.status] ?? 'neutral'}>{sc.status}</Chip>
+      </CardHeader>
+      <table className="exp-table">
+        <thead>
+          <tr><th>Arm</th><th>Units</th><th>Observed</th><th>Expected</th></tr>
+        </thead>
+        <tbody>
+          {arms.map((a) => (
+            <tr key={a}>
+              <td className="mono" data-label="Arm">{a}</td>
+              <td data-label="Units">{count(sc.units[a] ?? 0)}</td>
+              <td data-label="Observed">{total ? share((sc.units[a] ?? 0) / total) : '-'}</td>
+              <td data-label="Expected">{fin(sc.expected[a]) ? share(sc.expected[a]) : '-'}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      <div className="exp-cb">
+        <dl className="exp-kv">
+          <dt>Crossovers</dt><dd>{count(sc.crossovers)}</dd>
+          {sc.leak_units > 0 && <><dt>Units in an arm of weight 0</dt><dd>{count(sc.leak_units)}</dd></>}
+          <dt>Calls without a unit key</dt><dd>{count(sc.no_unit_calls)}</dd>
+        </dl>
+        <p className="exp-foot">
+          {fin(sc.evidence) ? `evidence ${sig3.format(sc.evidence)}; mismatch at 1,000 or more` : 'No evidence under 100 units.'}
+        </p>
+      </div>
+    </Card>
+  );
+}
+
+// scaleOf is the half-width of a row's interval bars: the largest absolute low, high or change of
+// its comparisons, times 1.1.
+function scaleOf(m: Metric): number {
+  const vals = (m.comparisons ?? []).flatMap((c) => [c.low, c.high, c.change]).filter(fin).map(Math.abs);
+  const s = Math.max(0, ...vals) * 1.1;
+  return s > 0 ? s : 1;
+}
+
+// IntervalBar draws a comparison's interval on its row's scale, or says it has none. It never
+// draws an interval the report did not give, nor a zero-width one.
+function IntervalBar({ m, c, scale, gray }: { m: Metric; c: Comparison; scale: number; gray: boolean }) {
+  if (!fin(c.low) || !fin(c.high) || !(c.high > c.low)) return <span className="exp-none">no interval</span>;
+  const x = (v: number) => 60 + (60 * v) / scale;
+  const tone = gray ? 'exp-gray' : c.verdict === 'better' ? 'exp-better' : c.verdict === 'worse' ? 'exp-worse' : 'exp-gray';
+  return (
+    <svg
+      className={cx('exp-bar', tone)}
+      width={120}
+      height={16}
+      viewBox="0 0 120 16"
+      role="img"
+      aria-label={`change ${change(m.metric, c.change)}, interval ${change(m.metric, c.low)} to ${change(m.metric, c.high)}`}
+    >
+      <line className="exp-zero" x1={60} x2={60} y1={1} y2={15} />
+      <rect className="exp-ci" x={x(c.low)} y={6} width={x(c.high) - x(c.low)} height={4} rx={2} />
+      {fin(c.change) && <circle className="exp-dot" cx={x(c.change)} cy={8} r={3} />}
+    </svg>
+  );
+}
+
+function CompareCell({ m, c, scale }: { m: Metric; c?: Comparison; scale: number }) {
+  if (!c) return <span className="muted">-</span>;
+  const descriptive = m.role === 'descriptive';
+  const advisory = m.role === 'advisory';
+  return (
+    <div className="exp-cmp">
+      <div className="exp-chg">
+        <span title="Change against the control">{change(m.metric, c.change)}</span>
+        {fin(c.relative) && <span className="muted" title="Relative change">{delta(c.relative)}</span>}
+      </div>
+      {!descriptive && (
+        <div className="exp-chg">
+          <IntervalBar m={m} c={c} scale={scale} gray={advisory} />
+          {advisory ? (
+            <Chip tone="outline" className="exp-verdict exp-muted" title="Shown only: a judge below gate does not decide">{c.verdict}</Chip>
+          ) : (
+            <Chip tone={VERDICT_TONE[c.verdict] ?? 'neutral'} className="exp-verdict">{c.verdict}</Chip>
+          )}
+        </div>
+      )}
+      {!descriptive && c.verdict === 'undecided' && (c.units_needed_over_10x || fin(c.units_needed)) && (
+        <div className="exp-need">
+          {c.units_needed_over_10x ? 'more than 10x the current count' : `about ${count(c.units_needed!)} units per arm to decide`}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function MetricsCard({ r, arms }: { r: Report; arms: string[] }) {
+  const treatments = arms.filter((a) => a !== r.control);
+  return (
+    <Card className="exp-card">
+      <CardHeader title="Metrics" />
+      {r.metrics.length ? (
+        <div className="exp-wrap">
+          <table className="exp-table exp-metrics">
+            <thead>
+              <tr>
+                <th>Metric</th>
+                {arms.map((a) => <th key={a} className="mono">{a}</th>)}
+                {treatments.map((t) => <th key={`vs-${t}`}>{`${t} vs ${r.control}`}</th>)}
+              </tr>
+            </thead>
+            <tbody>
+              {r.metrics.map((m, i) => {
+                const scale = scaleOf(m);
+                return (
+                  <tr key={m.metric} className={cx(m.role !== 'decides' && 'exp-quiet')}>
+                    <th scope="row">
+                      <span className="mono">{m.metric}</span>
+                      <span className="exp-tags">
+                        {i === 0 && <Chip tone="violet">primary</Chip>}
+                        {m.role !== 'decides' && <Chip tone="outline">{m.role}</Chip>}
+                      </span>
+                    </th>
+                    {arms.map((a) => {
+                      const v = m.arms.find((x) => x.variant === a);
+                      return (
+                        <td key={a} data-label={a}>
+                          <div>{value(m.metric, v?.value)}</div>
+                          {v && <div className="exp-n">{`n=${count(v.n)}`}</div>}
+                        </td>
+                      );
+                    })}
+                    {treatments.map((t) => (
+                      <td key={`vs-${t}`} data-label={`${t} vs ${r.control}`}>
+                        <CompareCell m={m} c={m.comparisons?.find((c) => c.variant === t)} scale={scale} />
+                      </td>
+                    ))}
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      ) : (
+        <p className="exp-note">No metrics in this report.</p>
+      )}
+    </Card>
+  );
+}
+
+function GuardrailsCard({ r }: { r: Report }) {
+  const rows: Guard[] = r.guardrails ?? [];
+  return (
+    <Card className="exp-card">
+      <CardHeader title="Guardrails" />
+      {rows.length ? (
+        <table className="exp-table">
+          <thead>
+            <tr><th>Metric</th><th>Arm</th><th>Limit</th><th>Change</th><th>Status</th></tr>
+          </thead>
+          <tbody>
+            {rows.map((g) => {
+              const n = (v?: number) => alertNum(v, g.relative);
+              const interval = fin(g.low) && fin(g.high);
+              return (
+                <tr key={`${g.metric}/${g.variant}`}>
+                  <td className="mono" data-label="Metric">{g.metric}</td>
+                  <td className="mono" data-label="Arm">{g.variant}</td>
+                  <td data-label="Limit">{n(g.max_worse)}</td>
+                  <td data-label="Change">
+                    <span>{n(g.change)}</span>{' '}
+                    {interval ? <span className="muted">{`[${n(g.low)}, ${n(g.high)}]`}</span> : <span className="exp-none">no interval</span>}
+                  </td>
+                  <td data-label="Status">{g.broken ? <Chip tone="red">broken</Chip> : <Chip tone="green">holding</Chip>}</td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      ) : (
+        <p className="exp-note">No guardrails.</p>
+      )}
+    </Card>
+  );
+}
+
+function ReplayCard({ r, name }: { r: Report; name: string }) {
+  const p = r.replay;
+  if (!p) {
+    return (
+      <Card className="exp-card">
+        <CardHeader title="Replay" />
+        <p className="exp-note">
+          No replay of this phase yet. Run <code className="mono">{`bobr ab replay ${name} --phase ${r.phase} --suite <suite>`}</code>.
+        </p>
+      </Card>
+    );
+  }
+  const diffs = p.summary?.diffs ?? [];
+  return (
+    <Card className="exp-card">
+      <CardHeader title="Replay">
+        {p.gate?.answer && <Chip tone={GATE_TONE[p.gate.answer] ?? 'neutral'}>{p.gate.answer}</Chip>}
+      </CardHeader>
+      <div className="exp-cb">
+        <dl className="exp-kv">
+          <dt>Run</dt><dd className="mono">{p.run_id}</dd>
+          <dt>Dataset</dt><dd>{p.dataset}</dd>
+          <dt>Started</dt><dd>{ago(p.started_at)}</dd>
+          <dt>Status</dt><dd>{p.summary?.status ?? '-'}</dd>
+        </dl>
+      </div>
+      {diffs.length > 0 && (
+        <table className="exp-table">
+          <thead>
+            <tr><th>Arm</th><th>Paired diff</th><th>Interval</th><th>Cases</th></tr>
+          </thead>
+          <tbody>
+            {diffs.map((x, i) => (
+              <tr key={i}>
+                <td className="mono" data-label="Arm">{x.variant ?? x.candidate ?? '-'}</td>
+                <td data-label="Paired diff">{diffNum(x.diff)}</td>
+                <td data-label="Interval">{fin(x.low) && fin(x.high) ? `[${diffNum(x.low)}, ${diffNum(x.high)}]` : 'no interval'}</td>
+                <td data-label="Cases">{fin(x.n) ? count(x.n) : '-'}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+      {(p.gate?.reasons?.length || p.changed?.length) ? (
+        <div className="exp-cb">
+          {p.gate?.reasons?.map((why, i) => <p key={`r${i}`} className="exp-line">{why}</p>)}
+          {p.changed?.map((a) => (
+            <p key={`c${a}`} className="exp-line exp-warn-t">{`${a}'s settings changed since this phase; the replay ran its current settings.`}</p>
+          ))}
+        </div>
+      ) : null}
+    </Card>
+  );
+}
+
+// ActionForm ramps, stops or concludes the experiment, with a reason in X-Bobr-Reason. A refusal
+// stays in the form; success closes it and the page reads the experiment and the report again.
+function ActionForm({ action, d, onClose, onDone }: { action: Action; d: Detail; onClose(): void; onDone(): void }) {
+  const current = d.phases.find((p) => p.number === Math.max(...d.phases.map((x) => x.number)));
+  const [weights, setWeights] = useState<[string, string][]>(() => Object.entries(current?.weights ?? {}).map(([k, v]) => [k, String(v)]));
+  const [ship, setShip] = useState('');
+  const [reason, setReason] = useState('');
+  const [error, setError] = useState<string>();
+  const [busy, setBusy] = useState(false);
+  const arms = [...new Set(d.phases.flatMap((p) => p.arms))];
+
+  const go = async () => {
+    let payload: unknown;
+    if (action === 'ramp') {
+      if (weights.some(([, w]) => !/^\d+$/.test(w.trim()))) return setError('Weights are whole numbers of 0 or more.');
+      const w = Object.fromEntries(weights.map(([k, v]) => [k, Number(v.trim())]));
+      if (Object.values(w).every((n) => n === 0)) return setError('At least one weight must be above 0.');
+      payload = { weights: w };
+    }
+    if (action === 'conclude') {
+      if (!ship) return setError('Pick the variant to ship.');
+      payload = { ship };
+    }
+    const why = reason.trim() ? headerProblem(reason) : `Say why you ${action} this experiment.`;
+    if (why) return setError(why);
+    setBusy(true);
+    setError(undefined);
+    try {
+      await api.send('POST', `/admin/v1/experiments/${encodeURIComponent(d.name)}/${action}`, payload, { reason: reason.trim() });
+      onDone();
+    } catch (e) {
+      setError(e instanceof ApiError ? e.message : 'Something went wrong.');
+      setBusy(false);
+    }
+  };
+
+  return (
+    <Panel title={`${VERB[action]} ${d.name}`} onClose={onClose} className="exp-panel">
+      <form
+        className="exp-form"
+        onSubmit={(e) => {
+          e.preventDefault();
+          void go();
+        }}
+      >
+        {action === 'ramp' && (
+          <>
+            <p className="muted exp-hint">A ramp starts a new phase.</p>
+            {weights.map(([k, v], i) => (
+              <Field key={k} label={k}>
+                <input
+                  className="input mono"
+                  inputMode="numeric"
+                  autoComplete="off"
+                  value={v}
+                  onChange={(e) => setWeights((ws) => ws.map((x, j) => (j === i ? [x[0], e.target.value] : x)))}
+                />
+              </Field>
+            ))}
+          </>
+        )}
+        {action === 'conclude' && (
+          <Field label="Ship">
+            <select className="input" value={ship} onChange={(e) => setShip(e.target.value)}>
+              <option value="">Pick a variant</option>
+              {arms.map((a) => <option key={a} value={a}>{a}</option>)}
+            </select>
+          </Field>
+        )}
+        <Field label="Reason">
+          <input className="input" value={reason} autoComplete="off" autoFocus onChange={(e) => setReason(e.target.value)} />
+        </Field>
+        <div className="exp-acts">
+          <Button type="submit" variant="primary" disabled={busy}>{VERB[action]}</Button>
+        </div>
+        {error && <p className="exp-err" role="alert">{error}</p>}
+      </form>
+    </Panel>
   );
 }
