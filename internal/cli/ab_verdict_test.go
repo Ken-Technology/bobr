@@ -187,7 +187,7 @@ func TestABVerdictExitCodes(t *testing.T) {
 	tools := map[string]bool{}
 	for _, tool := range mcp.New(catalog.All(), "test").Tools() {
 		tools[tool.Name] = true
-		if strings.Contains(tool.Name, "verdict") {
+		if tool.Name == "ab_verdict" { // calls_verdicts, the verdict rows of an evaluation call, is a tool
 			t.Errorf("MCP tool %s: ab verdict is CLI-only", tool.Name)
 		}
 	}
