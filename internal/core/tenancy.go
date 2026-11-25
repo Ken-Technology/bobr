@@ -156,12 +156,6 @@ func HasGrant(p Principal, grant string) bool {
 }
 
 const (
-	HeaderPick    = "X-Bobr-Pick"
-	HeaderPrivacy = "X-Bobr-Privacy"
-	HeaderPayer   = "X-Bobr-Payer"
-)
-
-const (
 	MaxTenantKeys     = 10000 // live tenant keys per project
 	MaxPicks          = 10000 // stored picks per project
 	MaxPickModels     = 50    // models per allow-list

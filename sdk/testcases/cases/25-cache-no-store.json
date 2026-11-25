@@ -1,0 +1,20 @@
+{
+  "name": "cache_no_store",
+  "description": "A call with no_store leaves nothing stored, and the cache options travel as one X-Bobr-Cache-Control header.",
+  "steps": [
+    {"sdk": {"op": "call", "operation": "support.cached", "tenant": "t1", "messages": [{"role": "user", "content": "Say hi"}],
+             "cache": {"no_store": true}},
+     "expect": {"ok": true, "via": "gateway", "cache": {"status": "miss"}}},
+    {"expect_gateway": {"route": "POST /v1/chat/completions", "count": 1, "last_header": {"X-Bobr-Cache-Control": "no-store"}}},
+    {"sdk": {"op": "call", "operation": "support.cached", "tenant": "t1", "messages": [{"role": "user", "content": "Say hi"}]},
+     "expect": {"ok": true, "via": "gateway", "cache": {"status": "miss"}}},
+    {"expect_gateway": {"route": "POST /v1/chat/completions", "count": 2, "last_header": {"X-Bobr-Cache-Control": ""}}},
+    {"expect_vendor": {"count": 2}},
+    {"sdk": {"op": "call", "operation": "support.cached", "tenant": "t1", "messages": [{"role": "user", "content": "Say hi"}],
+             "cache": {"no_cache": true, "max_age_seconds": 60}},
+     "expect": {"ok": true, "via": "gateway", "cache": {"status": "refresh", "reason": "no_cache"}}},
+    {"expect_gateway": {"route": "POST /v1/chat/completions", "count": 3,
+                        "last_header": {"X-Bobr-Cache-Control": "no-cache, max-age=60"}}},
+    {"expect_vendor": {"count": 3}}
+  ]
+}
