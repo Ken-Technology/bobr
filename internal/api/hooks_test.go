@@ -19,6 +19,7 @@ import (
 	"github.com/Ken-Technology/bobr/internal/api"
 	"github.com/Ken-Technology/bobr/internal/core"
 	"github.com/Ken-Technology/bobr/internal/fakevendor"
+	"github.com/Ken-Technology/bobr/internal/simple"
 )
 
 // hookRec records what the fake call hooks were asked, in one shared log, in the order they were called.
@@ -334,10 +335,11 @@ func TestPromptFillErrorRefuses(t *testing.T) {
 }
 
 // With no prompt store, an operation that binds a prompt is refused, not sent without it. The write of a binding
-// is refused too, so the binding here is one stored before that check.
+// is refused too, so the binding here is one stored before that check. The server wires the prompt filler, so
+// the test puts the no-op back.
 func TestBoundPromptWithoutAStoreRefuses(t *testing.T) {
 	ctx := context.Background()
-	srv, fv := slice(t)
+	srv, fv := slice(t, func(p *api.Parts) { p.Prompts = simple.Prompts{} })
 	resp, body := srv.Do(t, "PUT", "/admin/v1/objects/operation/support.prompted",
 		`{"spec":{"group":"support","type":"chat","settings":{"model":"small-1","prompt":{"name":"p1"}}}}`, core.HeaderReason, "test")
 	wantError(t, resp, body, http.StatusBadRequest, "invalid",

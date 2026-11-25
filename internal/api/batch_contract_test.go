@@ -62,11 +62,22 @@ func batchRequest(t *testing.T, srv *servertest.Server, pattern, auth string) (*
 	return srv.Do(t, method, path, body, "Authorization", auth, core.HeaderReason, "r")
 }
 
+// batchBuilt are the batch routes whose tasks have merged: they no longer answer not built.
+var batchBuilt = map[string]bool{
+	// batch jobs (task 02): the eight job routes and the admin job list.
+	"POST /v1/batch/jobs": true, "GET /v1/batch/jobs": true, "GET /v1/batch/jobs/{id}": true,
+	"POST /v1/batch/jobs/{id}/rows": true, "POST /v1/batch/jobs/{id}/start": true, "POST /v1/batch/jobs/{id}/close": true,
+	"POST /v1/batch/jobs/{id}/cancel": true, "GET /v1/batch/jobs/{id}/results": true, "GET /admin/v1/batch/jobs": true,
+}
+
 // Every batch route answers 404 not_found "<pattern> is not built yet" until its task merges, in the error
 // format of its route: the admin shape on the native routes, the OpenAI shape on /v1/files and /v1/batches.
 func TestBatchRoutesNotBuilt(t *testing.T) {
 	srv := servertest.Start(t)
 	for _, rt := range batchRoutes {
+		if batchBuilt[rt.pattern] {
+			continue
+		}
 		resp, body := batchRequest(t, srv, rt.pattern, "Bearer "+srv.AdminKey)
 		v := decode(t, body)
 		msg := rt.pattern + " is not built yet"
@@ -128,7 +139,9 @@ func TestBatchJobsAdminListTakesSession(t *testing.T) {
 	}
 	withSession := []string{"Authorization", "", "Cookie", signin.SessionCookie + "=" + session.Value}
 	resp, body := srv.Do(t, "GET", "/admin/v1/batch/jobs", "", withSession...)
-	wantError(t, resp, body, http.StatusNotFound, "not_found", "GET /admin/v1/batch/jobs is not built yet")
+	if resp.StatusCode != http.StatusOK || strings.TrimSpace(string(body)) != `{"jobs":[]}` {
+		t.Errorf("the admin job list with a session: %d %s, want 200 and no jobs", resp.StatusCode, body)
+	}
 	resp, body = srv.Do(t, "GET", "/v1/batch/jobs", "", withSession...)
 	wantError(t, resp, body, http.StatusUnauthorized, "unauthorized", "missing API key")
 }

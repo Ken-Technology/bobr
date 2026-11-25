@@ -336,7 +336,6 @@ func TestOperationsUsing(t *testing.T) {
 }
 
 func TestStubs(t *testing.T) {
-	ctx := context.Background()
 	if locked(&core.PromptSettings{Locked: []string{"a"}}, "a") || locked(nil, "a") {
 		t.Error("locked answers true")
 	}
@@ -383,13 +382,6 @@ func TestStubs(t *testing.T) {
 	}
 	if checks := DefaultChecks(); checks != nil {
 		t.Errorf("DefaultChecks = %d checks", len(checks))
-	}
-	if results, err := CheckMove(ctx, nil, "demo", "a", "production", 1); results != nil || err != nil {
-		t.Errorf("CheckMove = %+v %v", results, err)
-	}
-	puts := []core.PutObject{putObj(core.KindPrompt, "a", `{"type":"text","text":"Hi"}`)}
-	if got, err := (&store{}).guard(ctx, puts); err != nil || !reflect.DeepEqual(got, puts) {
-		t.Errorf("guard = %+v %v", got, err)
 	}
 }
 
