@@ -34,6 +34,12 @@ func Run(t *testing.T, dir string, newDriver func(t *testing.T) Driver) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	runCases(t, cases, newDriver)
+}
+
+// runCases runs each case as a subtest.
+func runCases(t *testing.T, cases []Case, newDriver func(t *testing.T) Driver) {
+	t.Helper()
 	for _, c := range cases {
 		t.Run(c.Name, func(t *testing.T) {
 			for _, p := range RunCase(t, c, newDriver) {
@@ -65,6 +71,9 @@ func RunCase(t *testing.T, c Case, newDriver func(t *testing.T) Driver) []string
 	if problems := r.start(); len(problems) > 0 {
 		return r.label(0, "config", problems)
 	}
+	if c.Feature != "" && !slices.Contains(r.features, c.Feature) {
+		t.Skipf("driver does not list feature %q in its config answer; see sdk/testcases/README.md", c.Feature)
+	}
 	for _, need := range c.Needs {
 		if !slices.Contains(r.features, need) {
 			t.Skipf("needs %s, which this driver does not list in features", need)
@@ -94,6 +103,7 @@ func placeholders(c Case, with map[string]string) (Case, error) {
 	if err := json.Unmarshal([]byte(s), &out); err != nil {
 		return c, fmt.Errorf("replace the placeholders: %v", err)
 	}
+	out.Feature = c.Feature // not in JSON
 	return out, nil
 }
 
@@ -119,7 +129,7 @@ type caseRun struct {
 	answers   []map[string]any  // every SDK answer of this case run, oldest first, for {{answer.<key>}}
 	key       string            // the key of the last sdk_key step; "" means the case's key, else the admin key
 	keys      int               // how many keys sdk_key steps made
-	features  []string          // what the driver listed in features when it was configured
+	features  []string          // the features of the driver's last config answer
 	saved     map[string]string // the values save kept, by name, for {{<name>}}
 }
 
@@ -146,19 +156,32 @@ func (r *caseRun) start() []string {
 	if r.c.ConfigPath != "" {
 		msg["config_path"] = r.c.ConfigPath
 	}
+	if r.c.PromptTTLMS != nil {
+		msg["prompt_ttl_ms"] = *r.c.PromptTTLMS
+	}
+	if r.c.PromptCacheDir != "" {
+		msg["prompt_cache_dir"] = r.c.PromptCacheDir
+	}
 	ans, err := r.d.Send(msg)
 	if err != nil {
 		return []string{err.Error()}
 	}
+	if out := matchAnswer(map[string]any{"ok": true}, ans); len(out) > 0 {
+		return out
+	}
 	r.features = nil
-	if list, ok := ans["features"].([]any); ok {
-		for _, f := range list {
-			if s, ok := f.(string); ok {
-				r.features = append(r.features, s)
-			}
+	if f := ans["features"]; f != nil { // absent means none
+		list, ok := f.([]any)
+		for _, v := range list {
+			s, isString := v.(string)
+			ok = ok && isString
+			r.features = append(r.features, s)
+		}
+		if !ok {
+			return []string{"features must be an array of strings", "the driver answered " + cut(show(ans), 2000)}
 		}
 	}
-	return matchAnswer(map[string]any{"ok": true}, ans)
+	return nil
 }
 
 // matchAnswer is Match, then the whole answer when it differs: it shows what went wrong, an SDK error's message included.
@@ -327,6 +350,30 @@ func (r *caseRun) step(s Step) []string {
 		return r.expectGateway(s.ExpectGateway)
 	case s.ExpectLedger != nil:
 		return r.expectLedger(s.ExpectLedger)
+	case s.Admin != nil:
+		return r.admin(s.Admin)
+	}
+	return nil
+}
+
+// admin sends one request to bobr with the admin key and X-Bobr-Reason. An answer other than the status asked
+// (any 2xx when 0) is a problem.
+func (r *caseRun) admin(a *AdminStep) []string {
+	body := ""
+	if a.Body != nil {
+		b, err := json.Marshal(a.Body)
+		if err != nil {
+			return []string{fmt.Sprintf("encode the admin body: %v", err)}
+		}
+		body = string(b)
+	}
+	resp, b := r.srv.Do(r.t, a.Method, a.Path, body, core.HeaderReason, "sdk cases")
+	if ok := resp.StatusCode == a.Status || a.Status == 0 && resp.StatusCode >= 200 && resp.StatusCode < 300; !ok {
+		want := "a 2xx"
+		if a.Status != 0 {
+			want = fmt.Sprint(a.Status)
+		}
+		return []string{fmt.Sprintf("%s %s answered %d, want %s: %s", a.Method, a.Path, resp.StatusCode, want, cut(string(b), 500))}
 	}
 	return nil
 }
@@ -368,7 +415,7 @@ func (r *caseRun) expectGateway(e *GatewayExpect) []string {
 	if len(hits) != e.Count {
 		out = append(out, fmt.Sprintf("the gateway received %d requests on %s, want %d", len(hits), e.Route, e.Count))
 	}
-	if e.LastHeader == nil && e.LastQuery == nil {
+	if e.LastHeader == nil && e.LastQuery == nil && e.LastStatus == 0 {
 		return out
 	}
 	if len(hits) == 0 {
@@ -376,6 +423,9 @@ func (r *caseRun) expectGateway(e *GatewayExpect) []string {
 	}
 	last := hits[len(hits)-1]
 	out = append(out, headerProblems("last request", last.Header, e.LastHeader)...)
+	if e.LastStatus != 0 && last.Status != e.LastStatus {
+		out = append(out, fmt.Sprintf("last request status: want %d, got %d", e.LastStatus, last.Status))
+	}
 	for _, k := range sortedKeys(e.LastQuery) {
 		if got := last.Query.Get(k); got != e.LastQuery[k] {
 			out = append(out, fmt.Sprintf("last request query %s: want %q, got %q", k, e.LastQuery[k], got))
@@ -427,10 +477,23 @@ func (r *caseRun) ledgerProblems(e *LedgerExpect) []string {
 	return out
 }
 
-// headerProblems checks that h holds each value of want; names are compared without case.
+// headerProblems checks that h holds each value of want; names are compared without case. The value "<any>"
+// wants the header present with any value, "<absent>" wants it missing.
 func headerProblems(what string, h http.Header, want map[string]string) []string {
 	var out []string
 	for _, k := range sortedKeys(want) {
+		switch present := len(h.Values(k)) > 0; want[k] {
+		case AnyValue:
+			if !present {
+				out = append(out, fmt.Sprintf("%s header %s: want a value, got none", what, k))
+			}
+			continue
+		case AbsentValue:
+			if present {
+				out = append(out, fmt.Sprintf("%s header %s: want none, got %q", what, k, h.Get(k)))
+			}
+			continue
+		}
 		if got := h.Get(k); got != want[k] {
 			out = append(out, fmt.Sprintf("%s header %s: want %q, got %q", what, k, want[k], got))
 		}

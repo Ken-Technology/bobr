@@ -4,6 +4,7 @@
 package runner_test
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -20,6 +21,7 @@ import (
 // refdriver_test.go, so the cases are proven on every CI run before any SDK exists.
 func TestCasesWithReferenceDriver(t *testing.T) {
 	runner.Run(t, runner.CasesDir, func(t *testing.T) runner.Driver { return newRefDriver(t) })
+	runner.RunPrompts(t, runner.PromptsDir, func(t *testing.T) runner.Driver { return newRefDriver(t) })
 }
 
 // TestCasesWithSDKDriver runs every shared case against the driver command in BOBR_SDK_DRIVER,
@@ -34,6 +36,84 @@ func TestCasesWithSDKDriver(t *testing.T) {
 		t.Fatal(err)
 	}
 	runner.Run(t, runner.CasesDir, func(t *testing.T) runner.Driver { return runner.StartProcess(t, cmd, root) })
+	runner.RunPrompts(t, runner.PromptsDir, func(t *testing.T) runner.Driver { return runner.StartProcess(t, cmd, root) })
+}
+
+// TestLoadPrompts proves the prompt folder loads, every case needs the feature prompts, and the render vectors
+// case has one step per vector of render.json.
+func TestLoadPrompts(t *testing.T) {
+	cases, err := runner.LoadPrompts(runner.PromptsDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := os.ReadFile(filepath.Join(runner.PromptsDir, "render.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var vectors struct {
+		Cases []json.RawMessage `json:"cases"`
+	}
+	if err := json.Unmarshal(b, &vectors); err != nil {
+		t.Fatal(err)
+	}
+	found := false
+	for _, c := range cases {
+		if c.Feature != runner.PromptsFeature {
+			t.Errorf("case %s: feature %q, want %q", c.Name, c.Feature, runner.PromptsFeature)
+		}
+		if !strings.HasPrefix(c.Name, "prompt_") {
+			t.Errorf("case %s: a prompt case name starts with prompt_", c.Name)
+		}
+		if c.Name == runner.RenderVectorsCase {
+			found = true
+			if len(c.Steps) != len(vectors.Cases) || len(vectors.Cases) == 0 {
+				t.Errorf("the vectors case has %d steps, want %d", len(c.Steps), len(vectors.Cases))
+			}
+		}
+	}
+	if !found || len(cases) < 2 {
+		t.Fatalf("LoadPrompts gave %d cases, the vectors case found: %v", len(cases), found)
+	}
+}
+
+// noFeatures is a driver whose config answer lists no features, as an SDK driver built before the prompt rules.
+type noFeatures struct{ runner.Driver }
+
+func (d noFeatures) Send(m map[string]any) (map[string]any, error) {
+	ans, err := d.Driver.Send(m)
+	if m["op"] == "config" {
+		delete(ans, "features")
+	}
+	return ans, err
+}
+
+// TestPromptCasesSkipWithoutFeature proves a driver that does not list the feature prompts skips a prompt case
+// instead of failing it, and still passes an old case.
+func TestPromptCasesSkipWithoutFeature(t *testing.T) {
+	newDriver := func(t *testing.T) runner.Driver { return noFeatures{newRefDriver(t)} }
+	prompts, err := runner.LoadPrompts(runner.PromptsDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var sub *testing.T
+	t.Run("prompt_case", func(t *testing.T) {
+		sub = t
+		problems := runner.RunCase(t, prompts[0], newDriver)
+		t.Errorf("case %s ran instead of skipping: %v", prompts[0].Name, problems)
+	})
+	if !sub.Skipped() {
+		t.Fatalf("case %s was not skipped", prompts[0].Name)
+	}
+
+	old, err := runner.Load(runner.CasesDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Run("old_case", func(t *testing.T) {
+		for _, p := range runner.RunCase(t, old[0], newDriver) {
+			t.Error(p)
+		}
+	})
 }
 
 // TestRunnerReportsMismatch proves a wrong expectation fails the case and names the case, the step and the path.
