@@ -55,7 +55,8 @@ func (a *API) checkRole(w http.ResponseWriter, rt Route, p core.Principal) bool 
 }
 
 // checkAdmin answers 403 and returns false when core.NeedsAdmin says the write in needs admin
-// (its before is the live object's spec) and the caller is below admin. It writes nothing,
+// (its before is the live object's spec) and the caller is below admin, except a write budgetGrantWrite
+// allows, which answers 409 instead when it expects another version than the one read here. It writes nothing,
 // dry run or not. A store error is answered too, and returns false. version is the version of
 // the object it read, 0 when there is none; an admin skips the read and gets 0.
 func (a *API) checkAdmin(w http.ResponseWriter, r *http.Request, in core.PutObject) (version int64, ok bool) {
@@ -75,6 +76,9 @@ func (a *API) checkAdmin(w http.ResponseWriter, r *http.Request, in core.PutObje
 	}
 	if !core.NeedsAdmin(in.Kind, before, after) {
 		return version, true
+	}
+	if budgetGrantWrite(r, in, before, after) { // budgets: a budget-limits grant, held to the version read here
+		return version, a.budgetGrantPinned(w, in, version)
 	}
 	writeError(w, FormatAdmin, http.StatusForbidden, "forbidden",
 		fmt.Sprintf("this change to %s %s needs the admin role", in.Kind, in.Name))
