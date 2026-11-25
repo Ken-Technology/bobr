@@ -17,7 +17,27 @@ import (
 // The query builder: the one place an analytics query becomes SQL. Later measures, filters and grains extend it;
 // there is never a second builder.
 
-// Runner runs one read statement and returns its rows, each a slice of scanned values.
+// Scope is what every statement of one query shares. post.go builds its own statements from it.
+type Scope struct {
+	Project string
+	Spec    core.QuerySpec // normalized: grain, measures, by, window, interval, limit, order
+	// Rows is a parenthesized SQL subquery yielding the window's attempt rows with the filters applied (at the
+	// calls grain: the attempt rows of the calls that pass them). Each row has every column of ledgerColumns,
+	// then k1, k2 (the by keys, as text) and bucket (the start of its time bucket), as Keys names them.
+	Rows string
+	Args []any // its parameters, numbered from 1
+	// Keys is one SQL expression per key column, in Columns order (each by, then the time bucket), over the
+	// subquery aliased r: post writes FROM <Rows> AS r. At the calls grain they are the call's keys, from its
+	// last attempt.
+	Keys []string
+	// Top holds the joined keys (Keys values, each as keyString writes it, joined with "\x00") of the rows of this
+	// window that are not _other; nil when there is no breakdown.
+	Top  map[string]bool
+	Prev *Scope // the comparison window, when Spec.Compare is set
+}
+
+// Runner runs one read statement in the query's transaction (so the 15-second limit applies) and returns its
+// rows, each a slice of scanned values.
 type Runner func(ctx context.Context, sql string, args []any) ([][]any, error)
 
 // Column kinds of a result.
@@ -27,71 +47,201 @@ const (
 	columnMeasure = "measure"
 )
 
-// Limits of a query.
+// Defaults of a query.
 const (
 	defaultLimit = 10
-	maxLimit     = 50
-	maxBy        = 2
 	defaultSpan  = 24 * time.Hour // since, when only until is given (or neither)
 )
+
+// window is one window a query reads: the current one, or the comparison window.
+type window struct {
+	plan Plan
+	// shift is added to started_at before it is bucketed: the comparison window's offset, so its buckets come
+	// out as the current window's buckets they compare with. 0 for the current window.
+	shift time.Duration
+}
+
+// builder holds one normalized query while its statements are written.
+type builder struct {
+	project string
+	q       core.QuerySpec
+	filters []core.Filter
+	order   string // the measure that ranks the keys
+	byDelta bool   // ranked by the change of order against the comparison window
+	desc    bool   // highest first
+	windows []window
+}
 
 // Run answers q for project: it normalizes q, plans the window, builds the statements, runs them
 // through run and puts the result together. An error that is the caller's fault wraps core.ErrInvalid.
 //
-// The statements: with neither by nor an interval, one, whose one row is both the totals and the only row of
-// Rows. Otherwise two: the rows (the top-N fold with by, the buckets with only an interval), then the totals
-// over every row of the window, with no keys, so calls in the totals counts each call once.
+// The statements, per window (the current one, then the comparison window with compare): with neither by nor an
+// interval, one, whose one row is both the totals and the only row of Rows. Otherwise two: the rows (the top-N
+// fold with by, the buckets with only an interval), then the totals over every row of the window, with no keys,
+// so calls in the totals counts each call once. Then post, when a measure is computed after the SQL.
 func Run(ctx context.Context, project string, q core.QuerySpec, now time.Time, run Runner) (*core.QueryResult, error) {
+	b, err := prepare(project, q, now)
+	if err != nil {
+		return nil, err
+	}
+	q = b.q
+
+	res := &core.QueryResult{Columns: columns(q), Rows: []core.QueryRow{}, Filters: b.filters, Source: b.windows[0].plan.Source}
+	if len(b.windows) > 1 && b.windows[1].plan.Source != res.Source {
+		res.Source = SourceMixed
+	}
+	grouped := len(q.By) > 0 || q.Interval != ""
+	rows := make([][]row, len(b.windows))
+	totals := make([][]*float64, len(b.windows))
+	for i := range b.windows {
+		if grouped {
+			var args []any
+			sql, err := b.groupedSQL(i, &args)
+			if err != nil {
+				return nil, err
+			}
+			scanned, err := run(ctx, sql, args)
+			if err != nil {
+				return nil, err
+			}
+			if rows[i], err = readRows(q, scanned); err != nil {
+				return nil, err
+			}
+		}
+		var args []any
+		source, err := b.rowSource(i, false, &args)
+		if err != nil {
+			return nil, err
+		}
+		scanned, err := run(ctx, "SELECT "+measureList(q.Grain, q.Measures)+"\nFROM "+source+" AS r", args)
+		if err != nil {
+			return nil, err
+		}
+		if len(scanned) != 1 {
+			return nil, fmt.Errorf("analytics: the totals statement gave %d rows, want 1", len(scanned))
+		}
+		if totals[i], err = readValues(q.Measures, scanned[0]); err != nil {
+			return nil, err
+		}
+	}
+
+	compared := len(b.windows) > 1
+	res.Totals = core.QueryRow{Keys: []string{}, Values: totals[0]}
+	if compared {
+		res.Totals.Previous = totals[1]
+	}
+	if grouped {
+		all := rows[0]
+		if compared {
+			all = mergeWindows(rows[0], rows[1], len(q.Measures))
+		}
+		orderRows(all)
+		for _, r := range all {
+			res.Rows = append(res.Rows, r.queryRow(q.Interval != ""))
+		}
+	} else {
+		r := core.QueryRow{Keys: []string{}, Values: copyValues(totals[0])}
+		if compared {
+			r.Previous = copyValues(totals[1])
+		}
+		res.Rows = append(res.Rows, r)
+	}
+
+	if slices.ContainsFunc(q.Measures, isAfterAggregation) {
+		sc, err := b.scope(0, rows)
+		if err != nil {
+			return nil, err
+		}
+		if err := post(ctx, sc, run, res); err != nil {
+			return nil, err
+		}
+	}
+	if compared {
+		fillDeltas(res)
+	}
+	return res, nil
+}
+
+// prepare normalizes q and plans its windows: the current one, then the comparison window with compare.
+func prepare(project string, q core.QuerySpec, now time.Time) (*builder, error) {
 	q, err := normalize(q, now)
 	if err != nil {
 		return nil, err
 	}
-	plan := PlanWindow(q, q.Since, q.Until, now)
-	res := &core.QueryResult{Columns: columns(q), Rows: []core.QueryRow{}, Filters: []core.Filter{}, Source: plan.Source}
-
-	grouped := len(q.By) > 0 || q.Interval != ""
-	var rows []row
-	if grouped {
-		var args []any
-		var sql string
-		if len(q.By) > 0 {
-			sql = topNSQL(plan, project, q, &args)
-		} else {
-			sql = "SELECT r.bucket, " + measureList(q.Measures) + "\nFROM " + rowSource(plan, project, q.Interval, nil, &args) +
-				" AS r\nGROUP BY 1"
-		}
-		scanned, err := run(ctx, sql, args)
+	b := &builder{project: project, q: q}
+	if b.filters, err = ParseWhere(q.Where); err != nil {
+		return nil, err
+	}
+	if b.order, b.byDelta, b.desc, err = parseOrder(q.Order, q.Measures, q.Compare); err != nil {
+		return nil, err
+	}
+	b.windows = []window{{plan: PlanWindow(q, q.Since, q.Until, now)}}
+	if q.Compare != "" {
+		since, until, err := compareWindow(q.Compare, q.Since, q.Until)
 		if err != nil {
 			return nil, err
 		}
-		if rows, err = readRows(q, scanned); err != nil {
-			return nil, err
-		}
-		orderRows(rows)
+		b.windows = append(b.windows, window{plan: PlanWindow(q, since, until, now), shift: q.Since.Sub(since)})
 	}
+	return b, nil
+}
 
-	var args []any
-	sql := "SELECT " + measureList(q.Measures) + "\nFROM " + rowSource(plan, project, "", nil, &args) + " AS r"
-	scanned, err := run(ctx, sql, args)
-	if err != nil {
-		return nil, err
+// isAfterAggregation reports whether measure m is computed after the SQL (post).
+func isAfterAggregation(m string) bool {
+	def, _ := core.MeasureByName(m)
+	return def.AfterAggregation
+}
+
+// measureIndex is the index of measure name in each row's Values, or -1 when the query does not ask for it.
+func measureIndex(res *core.QueryResult, name string) int {
+	i := 0
+	for _, c := range res.Columns {
+		if c.Kind != columnMeasure {
+			continue
+		}
+		if c.Name == name {
+			return i
+		}
+		i++
 	}
-	if len(scanned) != 1 {
-		return nil, fmt.Errorf("analytics: the totals statement gave %d rows, want 1", len(scanned))
+	return -1
+}
+
+// scope is the Scope of window i, with the comparison window's as Prev when i is 0 and the query compares.
+// rows are each window's scanned rows, for Top.
+func (b *builder) scope(i int, rows [][]row) (Scope, error) {
+	spec := b.q
+	w := b.windows[i]
+	if i > 0 {
+		spec.Since, spec.Until, spec.Compare = w.plan.Since, w.plan.Until, ""
 	}
-	totals, err := readValues(q.Measures, scanned[0])
-	if err != nil {
-		return nil, err
+	sc := Scope{Project: b.project, Spec: spec}
+	var err error
+	if sc.Rows, err = b.postRows(i, &sc.Args); err != nil {
+		return Scope{}, err
 	}
-	res.Totals = core.QueryRow{Keys: []string{}, Values: totals}
-	if !grouped {
-		res.Rows = append(res.Rows, core.QueryRow{Keys: []string{}, Values: copyValues(totals)})
-		return res, nil
+	for k := range b.q.By {
+		sc.Keys = append(sc.Keys, "r.k"+strconv.Itoa(k+1))
 	}
-	for _, r := range rows {
-		res.Rows = append(res.Rows, r.queryRow(q.Interval != ""))
+	if b.q.Interval != "" {
+		sc.Keys = append(sc.Keys, "r.bucket")
 	}
-	return res, nil
+	if len(b.q.By) > 0 {
+		sc.Top = map[string]bool{}
+		for _, r := range rows[i] {
+			if !r.other {
+				sc.Top[strings.Join(r.queryRow(b.q.Interval != "").Keys, "\x00")] = true
+			}
+		}
+	}
+	if i == 0 && len(b.windows) > 1 {
+		prev, err := b.scope(1, rows)
+		if err != nil {
+			return Scope{}, err
+		}
+		sc.Prev = &prev
+	}
+	return sc, nil
 }
 
 // normalize checks q and fills its defaults. Every error wraps core.ErrInvalid.
@@ -99,31 +249,28 @@ func normalize(q core.QuerySpec, now time.Time) (core.QuerySpec, error) {
 	bad := func(format string, args ...any) (core.QuerySpec, error) {
 		return core.QuerySpec{}, core.Errorf(core.ErrInvalid, format, args...)
 	}
-	switch q.Grain {
-	case "", core.GrainAttempts:
-		q.Grain = core.GrainAttempts
-	case core.GrainCalls:
-		return bad("grain calls is not built yet")
-	default:
-		return bad("grain must be attempts or calls, got %q", q.Grain)
-	}
-
 	if len(q.Measures) == 0 {
 		return bad("measures needs at least one measure")
 	}
 	for i, m := range q.Measures {
-		if _, ok := core.MeasureByName(m); !ok {
+		def, ok := core.MeasureByName(m)
+		if !ok {
 			return bad("unknown measure %q", m)
 		}
-		if _, ok := measureSQL[m]; !ok {
+		if _, ok := measureSQL[m]; !ok && !(def.AfterAggregation && postBuilt) {
 			return bad("measure %s is not built yet", m)
 		}
 		if slices.Contains(q.Measures[:i], m) {
 			return bad("measure %s is asked twice", m)
 		}
 	}
+	grain, err := grainOf(q)
+	if err != nil {
+		return core.QuerySpec{}, err
+	}
+	q.Grain = grain
 
-	if len(q.By) > maxBy {
+	if len(q.By) > MaxBy {
 		return bad("by takes at most two dimensions")
 	}
 	for i, b := range q.By {
@@ -138,11 +285,13 @@ func normalize(q core.QuerySpec, now time.Time) (core.QuerySpec, error) {
 		}
 	}
 
-	if q.Where != "" {
-		return bad("where is not built yet")
+	if _, err := ParseWhere(q.Where); err != nil {
+		return core.QuerySpec{}, err
 	}
 	if q.Compare != "" {
-		return bad("compare is not built yet")
+		if _, _, err := compareWindow(q.Compare, q.Since, q.Until); err != nil {
+			return core.QuerySpec{}, err
+		}
 	}
 
 	if q.Interval != "" && !slices.Contains(core.Intervals, q.Interval) {
@@ -159,23 +308,22 @@ func normalize(q core.QuerySpec, now time.Time) (core.QuerySpec, error) {
 	if !q.Since.Before(q.Until) {
 		return bad("since must be before until")
 	}
-
-	switch {
-	case q.Order == "":
-		q.Order = "-" + q.Measures[0]
-	case strings.HasPrefix(q.Order, "delta:"):
-		return bad("order delta is not built yet")
-	default:
-		if m := strings.TrimPrefix(q.Order, "-"); !slices.Contains(q.Measures, m) {
-			return bad("order names %s, which is not a measure of this query", m)
-		}
+	if err := checkLimits(q); err != nil {
+		return core.QuerySpec{}, err
 	}
 
-	switch {
-	case q.Limit == 0:
+	measure, _, _, err := parseOrder(q.Order, q.Measures, q.Compare)
+	if err != nil {
+		return core.QuerySpec{}, err
+	}
+	if q.Order == "" {
+		q.Order = "-" + q.Measures[0]
+	} else if isAfterAggregation(measure) {
+		return bad("order cannot rank by %s: it is computed after the SQL", measure)
+	}
+
+	if q.Limit == 0 {
 		q.Limit = defaultLimit
-	case q.Limit < 1 || q.Limit > maxLimit:
-		return bad("limit must be from 1 to 50, got %d", q.Limit)
 	}
 
 	// Raw is accepted and changes nothing: the planner reads raw.
@@ -202,26 +350,111 @@ func columns(q core.QuerySpec) []core.Column {
 	return out
 }
 
-// rowSource writes the FROM clause of a window: the calls of project in [since, until), with the key
-// expressions and the columns the measures need. The one place a plan picks the relation (task 13).
-//
-// keys are by dimension names, each selected as its catalog Column cast to text, aliased k1, k2. A non-empty
-// interval (one of core.Intervals) adds the start of each row's bucket as bucket. project and the window are
-// parameters appended to args.
-func rowSource(plan Plan, project, interval string, keys []string, args *[]any) string {
-	sel := make([]string, 0, len(keys)+len(measureColumns)+1)
-	for i, k := range keys {
-		d, _ := core.DimensionByName(k)
-		sel = append(sel, "("+d.Column+")::text AS k"+strconv.Itoa(i+1))
-	}
-	sel = append(sel, measureColumns...)
-	if interval != "" {
-		sel = append(sel, timeBucket(interval, "started_at")+" AS bucket")
-	}
-	*args = append(*args, project, plan.Since, plan.Until)
+// windowParams appends project and window i's bounds to args and returns their three placeholders.
+func (b *builder) windowParams(i int, args *[]any) (project, since, until string) {
+	p := b.windows[i].plan
+	*args = append(*args, b.project, p.Since, p.Until)
 	n := len(*args)
-	return "(SELECT " + strings.Join(sel, ", ") + " FROM calls WHERE project = " + placeholder(n-2) +
-		" AND started_at >= " + placeholder(n-1) + " AND started_at < " + placeholder(n) + ")"
+	return placeholder(n - 2), placeholder(n - 1), placeholder(n)
+}
+
+// keyColumns are the key columns of window i over bare ledger columns, as SQL expressions and their aliases:
+// each by dimension as its catalog Column cast to text (k1, k2), then, with an interval, the start of the row's
+// bucket after the window's shift (bucket). Each is a catalog name or a number, never caller text.
+func (b *builder) keyColumns(i int) (exprs, aliases []string) {
+	for k, name := range b.q.By {
+		d, _ := core.DimensionByName(name)
+		exprs, aliases = append(exprs, "("+d.Column+")::text"), append(aliases, "k"+strconv.Itoa(k+1))
+	}
+	if b.q.Interval != "" {
+		at := "started_at"
+		if shift := b.windows[i].shift; shift != 0 {
+			at += " + interval '" + strconv.FormatInt(shift.Microseconds(), 10) + " microseconds'"
+		}
+		exprs, aliases = append(exprs, timeBucket(b.q.Interval, at)), append(aliases, "bucket")
+	}
+	return exprs, aliases
+}
+
+// selectKeys is the select list of the key columns of window i, each "<expr> AS <alias>".
+func (b *builder) selectKeys(i int) []string {
+	exprs, aliases := b.keyColumns(i)
+	out := make([]string, len(exprs))
+	for k := range exprs {
+		out[k] = exprs[k] + " AS " + aliases[k]
+	}
+	return out
+}
+
+// rowSource writes the FROM clause of window i: the rows of project in the window at the query's grain (one per
+// attempt, or one per call as grain_calls.go builds them), with the where filters applied, each with every column
+// of ledgerColumns (and failed_attempts at the calls grain). keyed adds the key columns (keyColumns). The one
+// place a plan picks the relation (task 13). Every parameter is appended to args.
+func (b *builder) rowSource(i int, keyed bool, args *[]any) (string, error) {
+	project, since, until := b.windowParams(i, args)
+	cond, err := b.where(args)
+	if err != nil {
+		return "", err
+	}
+	var keys []string
+	if keyed {
+		keys = b.selectKeys(i)
+	}
+	if b.q.Grain == core.GrainCalls {
+		if cond != "" {
+			cond = " WHERE " + cond
+		}
+		return "(" + callsCTE(project, since, until) + "SELECT " + strings.Join(append([]string{"c.*"}, keys...), ", ") +
+			" FROM c" + cond + ")", nil
+	}
+	if cond != "" {
+		cond = " AND " + cond
+	}
+	return "(SELECT " + strings.Join(append(slices.Clone(ledgerColumns), keys...), ", ") + " FROM calls WHERE project = " + project +
+		" AND started_at >= " + since + " AND started_at < " + until + cond + ")", nil
+}
+
+// postRows is Scope.Rows of window i: its attempt rows with the filters applied and the key columns; at the calls
+// grain, the attempt rows of the calls that pass the filters, each with its call's key columns.
+func (b *builder) postRows(i int, args *[]any) (string, error) {
+	if b.q.Grain != core.GrainCalls {
+		return b.rowSource(i, true, args)
+	}
+	project, since, until := b.windowParams(i, args)
+	cond, err := b.where(args)
+	if err != nil {
+		return "", err
+	}
+	if cond != "" {
+		cond = " WHERE " + cond
+	}
+	sel := []string{"w.*"}
+	_, aliases := b.keyColumns(i)
+	for _, a := range aliases {
+		sel = append(sel, "f."+a)
+	}
+	return "(" + callsCTE(project, since, until) + "SELECT " + strings.Join(sel, ", ") + " FROM w JOIN (SELECT " +
+		strings.Join(append([]string{"call_id"}, b.selectKeys(i)...), ", ") + " FROM c" + cond + ") AS f USING (call_id))", nil
+}
+
+// where is the condition of the where filters over bare ledger columns, or "" without filters.
+func (b *builder) where(args *[]any) (string, error) {
+	if len(b.filters) == 0 {
+		return "", nil
+	}
+	return WhereSQL("", b.filters, args)
+}
+
+// groupedSQL is the rows statement of window i: the top-N fold with by (topNSQL), else one row per bucket.
+func (b *builder) groupedSQL(i int, args *[]any) (string, error) {
+	if len(b.q.By) > 0 {
+		return b.topNSQL(i, args)
+	}
+	source, err := b.rowSource(i, true, args)
+	if err != nil {
+		return "", err
+	}
+	return "SELECT r.bucket, " + measureList(b.q.Grain, b.q.Measures) + "\nFROM " + source + " AS r\nGROUP BY 1", nil
 }
 
 // row is one scanned row of a grouped statement, before it becomes a core.QueryRow.
@@ -231,15 +464,17 @@ type row struct {
 	other  bool      // the folded row
 	bucket time.Time // the bucket's start; zero without an interval
 	values []*float64
+	prev   []*float64 // with compare: the comparison window's values; nil without compare
 }
 
-// queryRow is r as the answer holds it: its keys, then its bucket in RFC 3339 when withTime, then its values.
+// queryRow is r as the answer holds it: its keys, then its bucket in RFC 3339 when withTime, then its values (and
+// its previous values with compare).
 func (r row) queryRow(withTime bool) core.QueryRow {
 	keys := append(make([]string, 0, len(r.keys)+1), r.keys...)
 	if withTime {
 		keys = append(keys, keyString(r.bucket))
 	}
-	return core.QueryRow{Keys: keys, Values: r.values}
+	return core.QueryRow{Keys: keys, Values: r.values, Previous: r.prev}
 }
 
 // readRows turns the scanned rows of a grouped statement into rows: with by, the rank (null is the fold) and the

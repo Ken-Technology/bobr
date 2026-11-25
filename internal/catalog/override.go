@@ -38,7 +38,7 @@ func init() {
 				Group: v.String("group"), Settings: settings}
 			return putObject(core.KindOverride, v.String("name"), spec, true), nil
 		},
-		Print: printWrite,
+		Print: printSettingsWrite,
 	})
 	register(Command{
 		Path:    []string{"override", "list"},

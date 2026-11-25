@@ -325,7 +325,10 @@ func TestPromptLabelRouteRunsChecks(t *testing.T) {
 	resp, body := srv.Do(t, "PUT", "/admin/v1/prompts/support%2Freply-system/labels/production", `{"version":1}`,
 		core.HeaderReason, "ship")
 	wantError(t, resp, body, http.StatusConflict, "check_failed", "")
-	if !sameJSON(t, at(decode(t, body), "error", "checks"), `[{"name":"always","ok":false,"message":"always fails"}]`) {
+	// The server's own checks (wire.go) run first, in the guard inside this one.
+	if !sameJSON(t, at(decode(t, body), "error", "checks"), `[{"name":"render","ok":true,"message":"1 example renders"},`+
+		`{"name":"variables","ok":true,"message":"new label"},{"name":"includes","ok":true,"message":"no includes"},`+
+		`{"name":"always","ok":false,"message":"always fails"}]`) {
 		t.Fatalf("the refusal's checks: %s", body)
 	}
 	if labels := admLabels(t, srv); labels != nil {
