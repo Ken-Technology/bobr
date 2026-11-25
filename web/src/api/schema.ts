@@ -1015,7 +1015,17 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Check a vendor's mappings against its recorded samples */
+        /**
+         * Check a vendor's mappings against its recorded samples
+         * @description Runs a `mapped` vendor's samples through its mappings and answers each
+         *     sample's mapped request, canonical answer and result: the stored
+         *     vendor's spec, or the unsaved `spec` in the body. It calls no vendor
+         *     and writes nothing, so it takes no `X-Bobr-Reason` and has no dry run.
+         *     Role admin, because it runs expressions from a spec the caller may
+         *     send. An empty body is `{}`. A vendor whose adapter is not `mapped`, a
+         *     `type` the vendor has no mapping for, and a type with no sample answer
+         *     400.
+         */
         post: operations["testVendor"];
         delete?: never;
         options?: never;
@@ -5640,6 +5650,40 @@ export interface components {
             };
             /** @description The vendor's response body, as JSON. At most 64 KiB. */
             response: unknown;
+        };
+        /** @description What `POST /admin/v1/vendors/{name}/test` runs. */
+        VendorTestRequest: {
+            /** @description The operation type whose samples to run, like `evaluation`. Absent means every type. */
+            type?: string;
+            /** @description An unsaved vendor spec to run in place of the stored one. */
+            spec?: components["schemas"]["VendorSpec"];
+        };
+        /** @description The samples one vendor test ran. */
+        VendorTestAnswer: {
+            vendor: string;
+            /** @description True when every sample passed. */
+            passed: boolean;
+            samples: components["schemas"]["VendorSampleResult"][];
+        };
+        /** @description One sample run through its type's mapping, with no vendor call. */
+        VendorSampleResult: {
+            /** @description The sample's place in the vendor's samples list, from 1. */
+            index: number;
+            /** @description The sample's operation type. */
+            type: string;
+            passed: boolean;
+            /** @description The body the request mapping built, which bobr would send. */
+            request?: unknown;
+            /** @description The canonical answer the response mapping built, on a 2xx sample. */
+            answer?: unknown;
+            usage?: components["schemas"]["Usage"];
+            /**
+             * @description On a non-2xx sample, the error kind bobr would answer: the one the
+             *     `error` mapping named, else the standard table's.
+             */
+            error_kind?: string;
+            /** @description Why the sample failed, as `mapping.<type>.<field>: sample <n>: <what>`. */
+            error?: string;
         };
         /**
          * @description One verdict of an evaluation call: one question about one item. It
@@ -14458,19 +14502,22 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody: {
+        requestBody?: {
             content: {
-                "application/json": Record<string, never>;
+                "application/json": components["schemas"]["VendorTestRequest"];
             };
         };
         responses: {
-            /** @description The result of each sample. Adapters task 07 fills this in. */
+            /** @description The result of each sample. `passed` is true when every sample passed. */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["VendorTestAnswer"];
+                };
             };
+            400: components["responses"]["Invalid"];
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
