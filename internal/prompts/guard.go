@@ -18,8 +18,19 @@ import (
 // batch, whatever the role and protection, puts the results in the mark and refuses nothing for a failed check.
 type checkAllKey struct{}
 
-// checkAll is the mark: the results of every check the guard ran for CheckMove's write.
-type checkAll struct{ results []core.CheckResult }
+// checkAll is the mark: the results of every check the guard ran for CheckMove's write. ran holds each guard and
+// project whose results are in: a guard inside another runs on the outer guard's dry run and again on its write,
+// and adds its results once.
+type checkAll struct {
+	results []core.CheckResult
+	ran     map[checkRun]bool
+}
+
+// checkRun is one guard's checks on one project, for checkAll.ran.
+type checkRun struct {
+	guard   *store
+	project string
+}
 
 // guard checks a batch and returns the batch to write: the same puts in the same order, each that had no
 // ExpectedVersion pinned to the version the check read.
@@ -117,6 +128,16 @@ func (w *store) dryRun(ctx context.Context, puts []core.PutObject) ([]core.Chang
 // keeps every result in the mark. Otherwise it runs them on each move of a protected label by a caller below
 // admin that is not a revert, and refuses a move with a failed result that is not advisory, listing every result.
 func (w *store) runChecks(ctx context.Context, b *batch, mark *checkAll) error {
+	if mark != nil {
+		run := checkRun{guard: w, project: b.project}
+		if mark.ran[run] {
+			return nil
+		}
+		if mark.ran == nil {
+			mark.ran = map[checkRun]bool{}
+		}
+		mark.ran[run] = true
+	}
 	for _, m := range b.moves() {
 		if mark == nil && (!protected(b.after.settings, m.label) || m.put.ActorRole == core.RoleAdmin || m.put.RevertOf != nil) {
 			continue

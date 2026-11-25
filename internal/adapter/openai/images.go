@@ -1,0 +1,186 @@
+// Copyright 2026 The bobr Authors
+// SPDX-License-Identifier: Apache-2.0
+
+package openai
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"io"
+	"net/http"
+	"strings"
+
+	"github.com/Ken-Technology/bobr/internal/core"
+)
+
+// imageMaxAnswer is the most of an image answer the adapter reads: base64 images are large. A var, so a test
+// can lower it.
+var imageMaxAnswer = 100 << 20
+
+var _ core.Imager = (*Adapter)(nil)
+
+func init() {
+	core.AddAdapterType("openai", core.TypeImage)
+}
+
+// imageRequest is the body of POST /images/generations. It holds only the fields the caller set: gpt-image-1
+// refuses response_format, and dall-e-3 refuses background.
+type imageRequest struct {
+	Model          string `json:"model"`
+	Prompt         string `json:"prompt"`
+	N              int    `json:"n,omitempty"`
+	Size           string `json:"size,omitempty"`
+	Quality        string `json:"quality,omitempty"`
+	ResponseFormat string `json:"response_format,omitempty"`
+	Background     string `json:"background,omitempty"`
+	OutputFormat   string `json:"output_format,omitempty"`
+}
+
+// imageAnswer is the part of an image answer bobr reads. Other fields are ignored.
+type imageAnswer struct {
+	Created int64           `json:"created"`
+	Data    *[]imageDatum   `json:"data"` // nil: not an image answer
+	Size    string          `json:"size"`
+	Quality string          `json:"quality"`
+	Usage   json.RawMessage `json:"usage"`
+}
+
+// imageDatum is one image of an answer.
+type imageDatum struct {
+	URL           string `json:"url"`
+	B64JSON       string `json:"b64_json"`
+	RevisedPrompt string `json:"revised_prompt"`
+}
+
+// imageUsage is the usage object of a gpt-image answer. dall-e answers have none.
+type imageUsage struct {
+	InputTokens  int64 `json:"input_tokens"`
+	OutputTokens int64 `json:"output_tokens"`
+	InputDetails struct {
+		ImageTokens int64 `json:"image_tokens"`
+	} `json:"input_tokens_details"`
+	OutputDetails *struct {
+		ImageTokens int64 `json:"image_tokens"`
+	} `json:"output_tokens_details"`
+}
+
+// Image posts to t.BaseURL (trailing "/" trimmed) + "/images/generations", the image API of OpenAI and of every
+// host that copies it. Every failure is a *core.VendorError. A 200 answer with no image comes back as the
+// response, which carries the usage, together with an empty_output error. An image the vendor answers by URL is
+// passed on as that URL, never fetched.
+func (a *Adapter) Image(ctx context.Context, t core.Target, req *core.ImageRequest) (*core.ImageResponse, error) {
+	body, err := json.Marshal(imageRequest{
+		Model: t.VendorModel, Prompt: req.Prompt, N: max(0, req.N), Size: req.Size, Quality: req.Quality,
+		ResponseFormat: req.ResponseFormat, Background: req.Background, OutputFormat: req.OutputFormat,
+	})
+	if err == nil {
+		body, err = withExtraBody(body, t.ExtraBody) // a "request" privacy claim's fields, never over bobr's
+	}
+	if err != nil {
+		return nil, &core.VendorError{Kind: core.ErrBadRequest, Message: "bobr: the request could not be encoded"}
+	}
+	hr, err := imageNewRequest(ctx, t, body)
+	if err != nil {
+		return nil, err
+	}
+	resp, err := a.hc.Do(hr)
+	if err != nil {
+		return nil, transportError(ctx, err, false)
+	}
+	defer resp.Body.Close()
+	raw, err := io.ReadAll(io.LimitReader(resp.Body, int64(imageMaxAnswer)+1))
+	if err != nil {
+		return nil, transportError(ctx, err, true)
+	}
+	if len(raw) > imageMaxAnswer {
+		return nil, &core.VendorError{Kind: core.ErrBadOutput, HTTPStatus: resp.StatusCode, Message: "the vendor's answer is larger than 100 MiB"}
+	}
+	if resp.StatusCode < 200 || resp.StatusCode > 299 {
+		return nil, imageClassify(resp.StatusCode, resp.Header, raw)
+	}
+	return imageDecode(resp.StatusCode, raw, req)
+}
+
+// imageNewRequest builds the POST of body to t.BaseURL (trailing "/" trimmed) + "/images/generations", with the
+// headers newRequest sends: Content-Type and Accept application/json, the vendor key and t.Headers. Its error is
+// a *core.VendorError.
+func imageNewRequest(ctx context.Context, t core.Target, body []byte) (*http.Request, error) {
+	hr, err := http.NewRequestWithContext(ctx, http.MethodPost, strings.TrimRight(t.BaseURL, "/")+"/images/generations", bytes.NewReader(body))
+	if err != nil {
+		return nil, &core.VendorError{Kind: core.ErrServer, Message: "bobr: the vendor's base URL is not valid"}
+	}
+	hr.Header.Set("Content-Type", "application/json")
+	hr.Header.Set("Accept", "application/json")
+	if t.APIKey != "" {
+		if t.KeyHeader != "" {
+			hr.Header.Set(t.KeyHeader, t.APIKey)
+		} else {
+			hr.Header.Set("Authorization", "Bearer "+t.APIKey)
+		}
+	}
+	for k, v := range t.Headers {
+		hr.Header.Set(k, v)
+	}
+	return hr, nil
+}
+
+// imageClassify is classify, with one more rule: error.code moderation_blocked, what gpt-image-1 answers to a
+// prompt its safety system blocks, is refused rather than bad_request.
+func imageClassify(status int, h http.Header, body []byte) *core.VendorError {
+	ve := classify(status, h, body)
+	var e struct {
+		Error struct {
+			Code any `json:"code"`
+		} `json:"error"`
+	}
+	if ve.Kind == core.ErrBadRequest && json.Unmarshal(body, &e) == nil && e.Error.Code == "moderation_blocked" {
+		ve.Kind = core.ErrRefused
+	}
+	return ve
+}
+
+// imageDecode reads a 2xx image answer: one canonical image for each data element, as the vendor gave it.
+func imageDecode(status int, raw []byte, req *core.ImageRequest) (*core.ImageResponse, error) {
+	var answer imageAnswer
+	if err := json.Unmarshal(raw, &answer); err != nil || answer.Data == nil {
+		return nil, &core.VendorError{Kind: core.ErrBadOutput, HTTPStatus: status, Message: "the vendor's answer is not an image answer"}
+	}
+	data := *answer.Data
+	out := &core.ImageResponse{Created: max(0, answer.Created), Images: make([]core.ImageData, 0, len(data))}
+	for _, d := range data {
+		out.Images = append(out.Images, core.ImageData{URL: d.URL, B64JSON: d.B64JSON, RevisedPrompt: d.RevisedPrompt})
+	}
+	out.Usage = imageUsageOf(&answer, req)
+	if len(out.Images) == 0 {
+		return out, &core.VendorError{Kind: core.ErrEmptyOutput, HTTPStatus: status, Message: "the vendor answered no image"}
+	}
+	return out, nil
+}
+
+// imageUsageOf is the usage of an answer: one unit per image, the size and quality facts (the answer's, else the
+// request's), and the tokens when the answer reports them. Each count is at least 0, and a modality's count at
+// most its total. Facts never come from the prompt.
+func imageUsageOf(answer *imageAnswer, req *core.ImageRequest) core.Usage {
+	size, quality := answer.Size, answer.Quality
+	if size == "" {
+		size = req.Size
+	}
+	if quality == "" {
+		quality = req.Quality
+	}
+	u := core.Usage{Units: float64(len(*answer.Data)), UnitKind: core.UnitImage, Facts: core.ImageFacts(size, quality)}
+	var wire imageUsage
+	if !present(answer.Usage) || json.Unmarshal(answer.Usage, &wire) != nil {
+		return u
+	}
+	u.InputTokens = max(0, wire.InputTokens)
+	u.ImageInputTokens = min(max(0, wire.InputDetails.ImageTokens), u.InputTokens)
+	u.OutputTokens = max(0, wire.OutputTokens)
+	u.ImageOutputTokens = u.OutputTokens // image models answer only image tokens
+	if wire.OutputDetails != nil {
+		u.ImageOutputTokens = min(max(0, wire.OutputDetails.ImageTokens), u.OutputTokens)
+	}
+	u.Raw = keepRaw(answer.Usage)
+	return u
+}
