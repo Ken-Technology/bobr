@@ -121,33 +121,88 @@ func TestCancelErrorRetries(t *testing.T) {
 	}
 }
 
-// A chunk planned but never sent ends at once when its job is canceled: abandoned with its end set, its rows
-// canceled, nothing sent and no ledger row.
+// A chunk planned but never sent ends at once when its job is canceled, while a vendor batch of the job is still
+// in flight: abandoned with its end set, its rows canceled, nothing more sent and no ledger row.
 func TestCancelPlannedChunk(t *testing.T) {
-	h := newSched(t, `{}`)
-	job := h.start(t, replySpec, chatRows("a", "b", "c")...)
-	planned, err := h.srv.Store.CreateChunk(context.Background(), core.BatchChunk{ID: core.NewID(), JobID: job.ID, Project: job.Project,
-		Lane: core.LaneBatch, Model: "small-1", Vendor: "fake-a", VendorModel: "small-1"}, []int64{0, 1, 2})
-	if err != nil || planned == nil || planned.State != core.ChunkPlanned {
-		t.Fatalf("CreateChunk: %+v, %v", planned, err)
+	h := newSched(t, `{"max_active":1,"max_rows":2}`)
+	h.mem.setScript(memStatus{st: core.VendorBatchStatus{State: "running", Total: 2}})
+	job := h.start(t, replySpec, chatRows("a", "b", "c", "d", "e")...)
+	h.round(t)
+	running := h.onlyChunk(t, job.ID)
+	if running.State != core.ChunkRunning || running.Rows != 2 {
+		t.Fatalf("chunk %+v", running)
 	}
+	var queued []int64
+	rows, err := h.srv.Store.Pool().Query(context.Background(), `SELECT seq FROM batch_rows WHERE job_id = $1 AND state = 'queued'`, job.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for rows.Next() {
+		var seq int64
+		if err := rows.Scan(&seq); err != nil {
+			t.Fatal(err)
+		}
+		queued = append(queued, seq)
+	}
+	rows.Close()
+	planned, err := h.srv.Store.CreateChunk(context.Background(), core.BatchChunk{ID: core.NewID(), JobID: job.ID, Project: job.Project,
+		Lane: core.LaneBatch, Model: "small-1", Vendor: "fake-a", VendorModel: "small-1"}, queued)
+	if err != nil || planned == nil || planned.State != core.ChunkPlanned || planned.Rows != 3 {
+		t.Fatalf("CreateChunk of %v: %+v, %v", queued, planned, err)
+	}
+
 	h.cancelJob(t, job.ID)
 	h.round(t)
-	c := h.onlyChunk(t, job.ID)
-	if c.State != core.ChunkAbandoned || c.EndedAt == nil {
-		t.Fatalf("chunk %+v", c)
+	for _, c := range h.chunks(t, job.ID) {
+		switch {
+		case c.ID == planned.ID && (c.State != core.ChunkAbandoned || c.EndedAt == nil):
+			t.Fatalf("the planned chunk %+v", c)
+		case c.ID == running.ID && c.State != core.ChunkCanceling:
+			t.Fatalf("the vendor batch %+v", c)
+		}
 	}
 	if n := h.rowsIn(t, job.ID, core.RowCanceled); n != 3 {
 		t.Fatalf("%d rows canceled, want 3", n)
 	}
-	if j := h.getJob(t, job.ID); j.State != core.JobCanceled || j.Counts.Canceled != 3 || j.Counts.Running != 0 {
+	if j := h.getJob(t, job.ID); j.State != core.JobCanceling || j.Counts.Canceled != 3 || j.Counts.Running != 2 {
 		t.Fatalf("job %+v", j)
 	}
-	if len(h.mem.submitted()) != 0 {
+	if len(h.mem.submitted()) != 1 {
 		t.Fatal("a canceled chunk was sent")
 	}
 	h.srv.Settle(t)
 	if n := sqlInt(t, h.srv, `SELECT count(*) FROM calls WHERE job_id = $1`, job.ID); n != 0 {
 		t.Fatalf("%d ledger rows, want 0", n)
+	}
+}
+
+// A vendor batch that ended but whose results could not be read yet has nothing to cancel: the job's cancel
+// does not ask the vendor each round, and the next read ingests it and ends the job.
+func TestCancelSkipsEndedVendorBatch(t *testing.T) {
+	h := newSched(t, `{}`)
+	h.mem.setResults(func(memBatch) ([]core.BatchResult, error) {
+		return nil, &core.VendorError{Kind: core.ErrServer, HTTPStatus: 503, Message: "the output file is not ready"}
+	})
+	job := h.start(t, replySpec, chatRows("a", "b")...)
+	h.round(t)
+	if c := h.pollAgain(t, job.ID); c.State != core.ChunkRunning || c.EndedAt == nil {
+		t.Fatalf("chunk after a failed read %+v", c)
+	}
+	h.cancelJob(t, job.ID)
+	h.round(t)
+	h.nextTick()
+	h.round(t)
+	if calls, _, _ := h.mem.counts(); calls != 0 {
+		t.Fatalf("Cancel called %d times on a vendor batch that ended", calls)
+	}
+	h.mem.setResults(nil)
+	if c := h.pollAgain(t, job.ID); c.State != core.ChunkEnded {
+		t.Fatalf("chunk after the read again %+v", c)
+	}
+	if j := h.getJob(t, job.ID); j.State != core.JobCanceled || j.Counts.Succeeded != 2 {
+		t.Fatalf("job %+v", j)
+	}
+	if calls, _, _ := h.mem.counts(); calls != 0 {
+		t.Fatalf("Cancel called %d times", calls)
 	}
 }

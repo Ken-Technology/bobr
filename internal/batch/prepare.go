@@ -8,6 +8,7 @@ import (
 	"errors"
 
 	"github.com/Ken-Technology/bobr/internal/core"
+	"github.com/Ken-Technology/bobr/internal/registry"
 )
 
 // Preparing a row: its request made ready for a vendor batch by the same rules (*api.API).Call applies to a live
@@ -89,20 +90,27 @@ func errClass(err error) string {
 	return "other"
 }
 
-// groups resolves each (tenant, entity, unit) group of a job's rows once, for one round.
+// msgConfigChanged is the error of a row whose group no longer resolves to the model its chunk was planned on.
+const msgConfigChanged = "the row's config changed after it was planned"
+
+// groups resolves each (tenant, entity, unit) group of a chunk's rows once, for one round, on the chunk's model.
 type groups struct {
-	tk   *Tick
-	job  *core.BatchJob
-	snap *core.Snapshot
-	res  map[groupKey]*core.Resolved
-	errs map[groupKey]error
+	tk    *Tick
+	job   *core.BatchJob
+	snap  *core.Snapshot
+	model string // the chunk's
+	res   map[groupKey]*core.Resolved
+	errs  map[groupKey]error
 }
 
-func newGroups(tk *Tick, job *core.BatchJob, snap *core.Snapshot) *groups {
-	return &groups{tk: tk, job: job, snap: snap, res: map[groupKey]*core.Resolved{}, errs: map[groupKey]error{}}
+func newGroups(tk *Tick, job *core.BatchJob, snap *core.Snapshot, model string) *groups {
+	return &groups{tk: tk, job: job, snap: snap, model: model, res: map[groupKey]*core.Resolved{}, errs: map[groupKey]error{}}
 }
 
-// of is the resolve of the row's group; its error never holds row text.
+// of is the resolve of the row's group on the chunk's model; its error never holds row text. A resolve draws its
+// variant anew for rows with no unit, so a draw may pick a variant on another model than the plan's: the group
+// then runs the operation's first live variant on the chunk's model, keeping the draw's experiment, and a group
+// with none fails with msgConfigChanged. So a row is prepared, admitted and recorded as the model the vendor runs.
 func (g *groups) of(ctx context.Context, r core.BatchRow) (*core.Resolved, error) {
 	k := groupKey{r.Tenant, r.Entity, r.Unit}
 	if res, ok := g.res[k]; ok {
@@ -112,10 +120,32 @@ func (g *groups) of(ctx context.Context, r core.BatchRow) (*core.Resolved, error
 		return nil, err
 	}
 	res, err := resolveGroup(ctx, g.tk, g.job, g.snap, k)
+	if err == nil && res.ModelName != g.model {
+		res, err = g.onModel(ctx, k, res)
+	}
 	if err != nil {
 		g.errs[k] = err
 		return nil, err
 	}
 	g.res[k] = res
 	return res, nil
+}
+
+// onModel is the group's resolve under the operation's first live variant, other than the drawn one, that runs
+// the chunk's model, with the draw's experiment.
+func (g *groups) onModel(ctx context.Context, k groupKey, drawn *core.Resolved) (*core.Resolved, error) {
+	op := g.snap.Operations[g.job.Operation]
+	for _, v := range op.Variants {
+		if v.Weight <= 0 || v.Name == drawn.Variant {
+			continue
+		}
+		in := core.ResolveInput{Project: g.job.Project, Operation: g.job.Operation, Type: opType(op), Tenant: k.Tenant,
+			Entity: k.Entity, UnitKey: k.Unit, Variant: v.Name}
+		res, err := g.tk.Parts.Resolver.Resolve(registry.WithoutRegistering(ctx), g.snap, in)
+		if err == nil && res.ModelName == g.model {
+			res.Experiment = drawn.Experiment // a named variant leaves the experiment's draw: the row is still in it
+			return res, nil
+		}
+	}
+	return nil, &core.VendorError{Kind: core.ErrBadRequest, Message: msgConfigChanged}
 }

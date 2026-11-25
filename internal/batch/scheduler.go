@@ -244,7 +244,7 @@ func (t *Tick) pollChunk(ctx context.Context, job *core.BatchJob, snap *core.Sna
 		if err != nil {
 			return ignoreConflict(err)
 		}
-		return t.failChunkRows(ctx, job, snap, moved, tg, nil, core.ErrServer, msg)
+		return t.failChunkRows(ctx, job, snap, moved, tg, core.ErrServer, msg, nil)
 	}
 	changed := c.Counts == (core.RowCounts{}) || int64(st.Done) != c.Counts.Succeeded // the first read counts as a change
 	if counts != c.Counts {
@@ -272,24 +272,23 @@ func vendorCounts(st core.VendorBatchStatus, rows int) core.RowCounts {
 	return c
 }
 
-// failChunkRows records a failed attempt, with kind and msg and cost 0, for each of rows of a failed chunk (nil:
-// every row still running in it) and hands them to the Outcome step; in a canceling job they are canceled
-// instead. Every admission left for the chunk is settled with 0.
+// failChunkRows records a failed attempt, with kind and msg and cost 0, for each row still running in a failed
+// chunk and hands them to the Outcome step; in a canceling job they are canceled instead. ve, when set, is the
+// vendor's own answer (failRows). Every admission left for the chunk is settled with 0.
 func (t *Tick) failChunkRows(ctx context.Context, job *core.BatchJob, snap *core.Snapshot, c *core.BatchChunk, tg core.Target,
-	rows []core.BatchRow, kind core.ErrorKind, msg string) error {
+	kind core.ErrorKind, msg string, ve *core.VendorError) error {
 	defer settleRest(c.ID)
-	if rows == nil {
-		all, err := t.store().ChunkRows(ctx, c.ID)
-		if err != nil {
-			return err
-		}
-		for _, r := range all {
-			if r.State == core.RowRunning && r.ChunkID == c.ID {
-				rows = append(rows, r)
-			}
+	all, err := t.store().ChunkRows(ctx, c.ID)
+	if err != nil {
+		return err
+	}
+	var rows []core.BatchRow
+	for _, r := range all {
+		if r.State == core.RowRunning && r.ChunkID == c.ID {
+			rows = append(rows, r)
 		}
 	}
-	return newRecorder(t, job, snap, c, tg, rows).failRows(ctx, rows, kind, msg)
+	return newRecorder(t, job, snap, c, tg, rows).failRows(ctx, rows, kind, msg, ve)
 }
 
 // escalate gives the job's running vendor batches to the Escalator.
@@ -423,21 +422,23 @@ func (t *Tick) submitBatch(ctx context.Context, job *core.BatchJob, snap *core.S
 	c = *moved
 	vb, a := batchAPI(t.Env, snap.Vendors[c.Vendor])
 	if a == nil {
-		return t.failSubmit(ctx, job, snap, c, core.Target{}, nil, core.ErrBadRequest, "vendor "+c.Vendor+" has no batch API bobr can use")
+		return t.failSubmit(ctx, job, snap, c, core.Target{}, &core.VendorError{Kind: core.ErrBadRequest,
+			Message: "vendor " + c.Vendor + " has no batch API bobr can use"})
 	}
 	tg, err := vendorTarget(t, snap, c)
 	if err != nil {
-		return t.failSubmit(ctx, job, snap, c, core.Target{}, nil, kindOf(err), errText(err))
+		return t.failSubmit(ctx, job, snap, c, core.Target{}, err)
 	}
 	rows, err := t.store().ChunkRows(ctx, c.ID)
 	if err != nil {
 		return err
 	}
-	sends, err := newRecorder(t, job, snap, &c, tg, rows).admit(ctx, vb, rows)
-	if err != nil {
-		return err
-	}
+	// A refused row whose record failed does not stop the others: they are sent, and the error is told.
+	sends, admitErr := newRecorder(t, job, snap, &c, tg, rows).admit(ctx, vb, rows)
 	if len(sends) == 0 {
+		if admitErr != nil {
+			return admitErr // its refused rows are not all recorded: the chunk stays submitting for recovery
+		}
 		_, err := t.store().MoveChunk(ctx, c.ID, core.ChunkSubmitting, core.ChunkEnded, core.ChunkMove{EndedAt: &t.Now})
 		return ignoreConflict(err)
 	}
@@ -450,18 +451,18 @@ func (t *Tick) submitBatch(ctx context.Context, job *core.BatchJob, snap *core.S
 	ref, err := a.Submit(ctx, tg, vb, c.ID, items)
 	if err != nil {
 		if ctx.Err() != nil {
-			return nil // stopped mid-send: the chunk stays submitting for recovery to find
+			return admitErr // stopped mid-send: the chunk stays submitting for recovery to find
 		}
-		return t.failSubmit(ctx, job, snap, c, tg, sent, kindOf(err), errText(err))
+		return errors.Join(admitErr, t.failSubmit(ctx, job, snap, c, tg, err))
 	}
 	now := t.clock().Now().UTC()
 	next, every := now.Add(pollFirst), int(pollFirst/time.Second)
 	if _, err := t.store().MoveChunk(ctx, c.ID, core.ChunkSubmitting, core.ChunkRunning, core.ChunkMove{VendorBatchID: &ref.ID,
 		VendorFiles: ref.Files, SubmittedAt: &now, NextPollAt: &next, PollEveryS: &every}); err != nil {
-		return fmt.Errorf("chunk %s: its vendor batch was sent but not recorded; recovery finds it: %w", c.ID, err)
+		return errors.Join(admitErr, fmt.Errorf("chunk %s: its vendor batch was sent but not recorded; recovery finds it: %w", c.ID, err))
 	}
 	t.event(ctx, job.ID, eventSubmitted, len(items), map[string]string{"vendor_batch_id": ref.ID}, c.ID)
-	return nil
+	return admitErr
 }
 
 // order is sends in the order the Orderer answers; in their own order when its answer is not a permutation.
@@ -487,17 +488,21 @@ func (t *Tick) order(job *core.BatchJob, sends []prepared) []prepared {
 	return out
 }
 
-// failSubmit moves a chunk whose submit failed to failed, with the message redacted with the target's key, and
-// records a failed attempt for each of rows (nil: every row still running in it) before the Outcome step.
-func (t *Tick) failSubmit(ctx context.Context, job *core.BatchJob, snap *core.Snapshot, c core.BatchChunk, tg core.Target,
-	rows []core.BatchRow, kind core.ErrorKind, msg string) error {
-	msg = cut(redact.Text(msg, tg.APIKey), maxMessage)
+// failSubmit moves a chunk whose submit failed to failed, with err's message redacted with the target's key, and
+// records a failed attempt of err's kind for every row still running in it before the Outcome step. A vendor's
+// own answer (a *core.VendorError with an HTTP status) reaches each row's ledger row as the call pipeline keeps it.
+func (t *Tick) failSubmit(ctx context.Context, job *core.BatchJob, snap *core.Snapshot, c core.BatchChunk, tg core.Target, err error) error {
+	kind, msg := kindOf(err), cut(redact.Text(errText(err), tg.APIKey), maxMessage)
 	t.log().Warn("batch: a vendor batch was not sent", "job", job.ID, "chunk", c.ID, "vendor", c.Vendor, "kind", kind, "err", msg)
-	moved, err := t.store().MoveChunk(ctx, c.ID, core.ChunkSubmitting, core.ChunkFailed, core.ChunkMove{Error: &msg, EndedAt: &t.Now})
-	if err != nil {
-		return ignoreConflict(err)
+	moved, mErr := t.store().MoveChunk(ctx, c.ID, core.ChunkSubmitting, core.ChunkFailed, core.ChunkMove{Error: &msg, EndedAt: &t.Now})
+	if mErr != nil {
+		return ignoreConflict(mErr)
 	}
-	return t.failChunkRows(ctx, job, snap, moved, tg, rows, kind, msg)
+	var ve *core.VendorError
+	if !errors.As(err, &ve) || ve.HTTPStatus == 0 {
+		ve = nil
+	}
+	return t.failChunkRows(ctx, job, snap, moved, tg, kind, msg, ve)
 }
 
 // finish completes a running job that takes no more rows and whose rows are all terminal.

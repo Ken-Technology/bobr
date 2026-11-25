@@ -27,6 +27,8 @@ const (
 	msgEmptyAnswer   = "the vendor batch answered the row with nothing"
 	msgJobCanceled   = "the job was canceled"
 	msgBatchCanceled = "the vendor batch was cancelled before it answered the row"
+	msgNotTaken      = "the vendor did not take the batch"
+	msgAttemptFailed = "the row's attempt in the vendor batch failed"
 )
 
 // ingest reads an ended vendor batch's results into its rows (the Spec's requirement 4). An error from
@@ -86,21 +88,24 @@ func ingest(ctx context.Context, tk *Tick, job *core.BatchJob, c core.BatchChunk
 	if job.State == core.JobCanceling {
 		kind, msg = core.ErrCanceled, msgBatchCanceled
 	}
-	if err := rc.failRows(ctx, unanswered, kind, msg); err != nil {
+	if err := rc.failRows(ctx, unanswered, kind, msg, nil); err != nil {
 		return errors.New("chunk " + c.ID + ": the rows the vendor did not answer were not recorded: " + err.Error())
 	}
 	settleRest(c.ID)
-	if err := a.Delete(ctx, tg, ref); err != nil && ctx.Err() == nil {
-		tk.log().Warn("batch: the files of a vendor batch were not deleted", "job", job.ID, "chunk", c.ID, "vendor", c.Vendor,
-			"err", redact.Text(err.Error(), tg.APIKey))
-	}
 	rc.counts.Total = int64(c.Rows)
 	m := core.ChunkMove{Counts: &rc.counts}
 	if c.EndedAt == nil {
 		m.EndedAt = &tk.Now
 	}
-	_, err = tk.store().MoveChunk(ctx, c.ID, c.State, core.ChunkEnded, m)
-	return ignoreConflict(err)
+	if _, err := tk.store().MoveChunk(ctx, c.ID, c.State, core.ChunkEnded, m); err != nil {
+		return ignoreConflict(err) // read again at the next poll; another process that ended it deletes the files
+	}
+	// The files go once the chunk is ended, so a delete never comes before a read that may still be needed.
+	if err := a.Delete(ctx, tg, ref); err != nil && ctx.Err() == nil {
+		tk.log().Warn("batch: the files of a vendor batch were not deleted", "job", job.ID, "chunk", c.ID, "vendor", c.Vendor,
+			"err", redact.Text(err.Error(), tg.APIKey))
+	}
+	return nil
 }
 
 // recorder records the attempts of one chunk's rows: an ingest, a submit's refused rows, a failed vendor batch.
@@ -119,7 +124,7 @@ type recorder struct {
 
 // newRecorder is a recorder of chunk c's rows, their text dropped.
 func newRecorder(tk *Tick, job *core.BatchJob, snap *core.Snapshot, c *core.BatchChunk, tg core.Target, rows []core.BatchRow) *recorder {
-	rc := &recorder{tk: tk, job: job, c: c, tg: tg, g: newGroups(tk, job, snap), snap: snap,
+	rc := &recorder{tk: tk, job: job, c: c, tg: tg, g: newGroups(tk, job, snap, c.Model), snap: snap,
 		rows: make(map[int64]core.BatchRow, len(rows)), seen: map[int64]bool{}, started: tk.Now}
 	if c.SubmittedAt != nil {
 		rc.started = *c.SubmittedAt
@@ -192,30 +197,67 @@ func (rc *recorder) attemptOf(ctx context.Context, row core.BatchRow, r core.Bat
 	lane := core.LaneBatch
 	a.Status, a.HTTP = "ok", 200
 	a.Move = core.RowMove{From: core.RowRunning, To: core.RowSucceeded, Result: sealed, Lane: &lane}
-	rc.take(&a)
 	return a, nil
 }
 
 // failRows records a failed attempt of kind, with no usage, for each of rows, a page at a time, and hands them
-// to the Outcome step; in a canceling job they are canceled instead.
-func (rc *recorder) failRows(ctx context.Context, rows []core.BatchRow, kind core.ErrorKind, msg string) error {
-	for len(rows) > 0 {
-		n := min(len(rows), ingestPage)
+// to the Outcome step; in a canceling job they are canceled instead. ve, when set, is the vendor's own answer
+// (an HTTP status): each row keeps its message as the call pipeline keeps it (vendorMessage), and its status.
+// A row whose last attempt is already one here (triedHere) gets no other: it goes to the Outcome step as it is,
+// and in a canceling job is left for the job's end to cancel.
+func (rc *recorder) failRows(ctx context.Context, rows []core.BatchRow, kind core.ErrorKind, msg string, ve *core.VendorError) error {
+	var fresh []core.BatchRow
+	var again []RowFailure
+	for _, row := range rows {
+		last, ok := rc.triedHere(row)
+		switch {
+		case !ok:
+			fresh = append(fresh, row)
+		case rc.job.State == core.JobCanceling:
+			rc.counts.Canceled++
+		default:
+			rc.counts.Failed++
+			m := msg
+			if last.ErrorKind != kind {
+				m = msgAttemptFailed
+			}
+			again = append(again, rc.failure(row, last.ErrorKind, m))
+		}
+	}
+	for len(fresh) > 0 {
+		n := min(len(fresh), ingestPage)
 		as := make([]attempt, n)
-		for i, row := range rows[:n] {
+		for i, row := range fresh[:n] {
 			as[i] = rc.attempt(ctx, row)
-			rc.fail(&as[i], kind, msg)
+			m := msg
+			if ve != nil {
+				m, as[i].HTTP = cmp.Or(vendorMessage(as[i].Res, row, ve, rc.tg.APIKey), msgNotTaken), ve.HTTPStatus
+			}
+			rc.fail(&as[i], kind, m)
 		}
 		if err := rc.record(ctx, as, nil); err != nil {
 			return err
 		}
-		rows = rows[n:]
+		fresh = fresh[n:]
 	}
-	return nil
+	return rc.record(ctx, nil, again)
+}
+
+// triedHere reports whether a running row's last attempt is already one on this chunk's target that billed
+// nothing: refused at the chunk's submit, or failed by an earlier read of its results, with the Outcome step not
+// run after it (its write failed). Such a row was never sent, or its attempt here is recorded.
+func (rc *recorder) triedHere(row core.BatchRow) (core.BatchAttempt, bool) {
+	if len(row.AttemptLog) == 0 {
+		return core.BatchAttempt{}, false
+	}
+	last := row.AttemptLog[len(row.AttemptLog)-1]
+	return last, last.Attempt == row.Attempts && last.Status != "ok" && last.Lane == core.LaneBatch && last.Vendor == rc.c.Vendor &&
+		last.VendorModel == rc.c.VendorModel && last.Tier == rc.c.Tier && !hasUsage(last.Usage)
 }
 
 // record records the attempts in one store write, then hands the failed rows whose attempt it recorded, and
-// again, to the Outcome step together.
+// again, to the Outcome step together. A row's admission leaves the book only once its move applied: a failed
+// write leaves it, with its Settle, for the retry.
 func (rc *recorder) record(ctx context.Context, as []attempt, again []RowFailure) error {
 	moved, err := recordAttempts(ctx, rc.tk, as)
 	if err != nil {
@@ -223,7 +265,11 @@ func (rc *recorder) record(ctx context.Context, as []attempt, again []RowFailure
 	}
 	failed := again
 	for _, a := range as {
-		if a.Move.To == core.RowRunning && moved[a.Row.Seq] {
+		if !moved[a.Row.Seq] {
+			continue
+		}
+		book.take(rc.c.ID, a.Row.Seq) // settled by recordAttempts
+		if a.Move.To == core.RowRunning {
 			failed = append(failed, rc.failure(a.Row, a.Kind, a.Message))
 		}
 	}
@@ -233,16 +279,25 @@ func (rc *recorder) record(ctx context.Context, as []attempt, again []RowFailure
 	return rc.tk.Env.Steps.Outcome.RowsFailed(ctx, rc.tk, rc.job, failed)
 }
 
-// attempt is the attempt of one of the chunk's rows, with no result yet. A row whose group no longer resolves
-// is recorded under the chunk's model.
+// attempt is the attempt of one of the chunk's rows, with no result yet, and the row's admission from the book:
+// its Settle, its budget mark, what preparing it gave, and the resolve it was sent under. A row the book does not
+// hold (another process sent it) is resolved again on the chunk's model; one whose group no longer resolves is
+// recorded under the chunk's model.
 func (rc *recorder) attempt(ctx context.Context, row core.BatchRow) attempt {
 	row.Request = nil // no step after the submit needs the text
+	a := attempt{Job: rc.job, Chunk: rc.c, Target: rc.tg, Row: row, Attempt: row.Attempts + 1, Started: rc.started, Ended: rc.tk.Now}
+	e, ok := book.peek(rc.c.ID, row.Seq)
+	a.Budget, a.Settle = e.Budget, e.Settle
+	if ok && e.Res != nil {
+		a.Res, a.Prepared = e.Res, &e.Prepared
+		return a
+	}
 	res, err := rc.g.of(ctx, row)
 	if err != nil {
 		res = chunkResolved(rc.job, rc.snap, rc.c)
 	}
-	return attempt{Job: rc.job, Res: res, Chunk: rc.c, Target: rc.tg, Row: row, Attempt: row.Attempts + 1,
-		Started: rc.started, Ended: rc.tk.Now}
+	a.Res = res
+	return a
 }
 
 // fail makes a a failed attempt of kind: its row stays running for the Outcome step, or in a canceling job is
@@ -255,7 +310,6 @@ func (rc *recorder) fail(a *attempt, kind core.ErrorKind, msg string) {
 	} else {
 		rc.counts.Failed++
 	}
-	rc.take(a)
 }
 
 // countDone counts, for the chunk, a row an earlier read of the results already recorded: a repeat read gives
@@ -268,15 +322,6 @@ func (rc *recorder) countDone(row core.BatchRow) {
 		rc.counts.Canceled++
 	default:
 		rc.counts.Failed++
-	}
-}
-
-// take puts the row's admission in a: its budget mark, what preparing it gave, and its Settle.
-func (rc *recorder) take(a *attempt) {
-	e, ok := book.take(rc.c.ID, a.Row.Seq)
-	a.Budget, a.Settle = e.Budget, e.Settle
-	if ok {
-		a.Prepared = &e.Prepared
 	}
 }
 

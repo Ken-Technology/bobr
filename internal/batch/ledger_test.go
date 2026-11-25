@@ -5,6 +5,7 @@ package batch
 
 import (
 	"context"
+	"log/slog"
 	"reflect"
 	"slices"
 	"strings"
@@ -15,6 +16,7 @@ import (
 	"github.com/Ken-Technology/bobr/internal/api"
 	"github.com/Ken-Technology/bobr/internal/core"
 	"github.com/Ken-Technology/bobr/internal/pricing"
+	"github.com/Ken-Technology/bobr/internal/registry"
 	"github.com/Ken-Technology/bobr/internal/store"
 	"github.com/Ken-Technology/bobr/internal/testdb"
 )
@@ -293,5 +295,25 @@ func TestRecordAttemptOrder(t *testing.T) {
 	}
 	if !slices.Equal(f.rec.log, []string{"record", "ended", "settle"}) {
 		t.Fatalf("order %v", f.rec.log)
+	}
+}
+
+// An attempt recorded under a resolve of another model than its chunk's is priced at the chunk's model, which the
+// vendor ran, when the batch entry has no price of its own. A money rule.
+func TestRecordAttemptPricesChunkModel(t *testing.T) {
+	f := newLedgerFixture(t)
+	snap := &core.Snapshot{Project: "p1", Models: map[string]core.ModelSpec{"small-1": prepResolved().Model}}
+	f.tk.Parts.Registry = registry.New(snapStore{snap: snap}, time.Hour, slog.New(slog.DiscardHandler))
+	a := f.okAttempt(0)
+	a.Target.Route.Price = nil
+	other := prepResolved()
+	other.ModelName, other.Model.Price = "small-2", core.Price{Input: 10, Output: 20}
+	a.Res = other
+	if err := recordAttempt(context.Background(), f.tk, a); err != nil {
+		t.Fatal(err)
+	}
+	want, _ := pricing.Pricer{}.Cost(prepResolved().Model, a.Target.Route, a.Usage)
+	if len(f.rec.rows) != 1 || f.rec.rows[0].CostUSD != want || want != 0.002 {
+		t.Fatalf("ledger rows %+v, want cost %v", f.rec.rows, want)
 	}
 }

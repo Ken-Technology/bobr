@@ -13,6 +13,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -39,6 +40,9 @@ type recAdmitter struct {
 }
 
 func (a *recAdmitter) Admit(_ context.Context, in core.AdmitInput) core.Admission {
+	if in.Request != nil {
+		in.Request = cloneRequest(in.Request) // lent for the time of Admit only: the copy is what is kept
+	}
 	a.mu.Lock()
 	a.inputs = append(a.inputs, in)
 	a.mu.Unlock()
@@ -69,6 +73,19 @@ func (a *recAdmitter) settles(callID string) []float64 {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	return slices.Clone(a.settled[callID])
+}
+
+// cloneRequest is a deep copy of r.
+func cloneRequest(r *core.Request) *core.Request {
+	b, err := json.Marshal(r)
+	if err != nil {
+		panic(err)
+	}
+	var out core.Request
+	if err := json.Unmarshal(b, &out); err != nil {
+		panic(err)
+	}
+	return &out
 }
 
 // textOf is the text of an admitted chat request; "" for none.
@@ -674,5 +691,346 @@ func TestNoRowTextInLedgerOrEvents(t *testing.T) {
 	}
 	if j := h.getJob(t, job.ID); j.State != core.JobCompleted || j.Counts.Failed != 2 || j.Counts.Succeeded != 1 {
 		t.Fatalf("job %+v", j)
+	}
+}
+
+// rowChunks maps each of the job's row ids to its chunk id.
+func rowChunks(t *testing.T, h *sched, jobID string) map[string]string {
+	t.Helper()
+	rows, err := h.srv.Store.Pool().Query(context.Background(), `SELECT id::text, coalesce(chunk_id::text, '') FROM batch_rows
+		WHERE job_id = $1`, jobID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+	out := map[string]string{}
+	for rows.Next() {
+		var id, chunk string
+		if err := rows.Scan(&id, &chunk); err != nil {
+			t.Fatal(err)
+		}
+		out[id] = chunk
+	}
+	return out
+}
+
+// An operation whose two variants run two models, with rows that have no unit, so that every resolve draws a
+// variant anew: each row is sent, admitted and recorded under the variant that runs its vendor batch's model,
+// and priced at that model's batch entry. A money rule: the ledger names what the vendor ran.
+func TestVariantsOnTwoModelsAgree(t *testing.T) {
+	adm := &recAdmitter{}
+	h := newSched(t, `{}`, func(p *api.Parts) { p.Admitter = adm })
+	h.srv.MustCLI(t, "model", "add", "small-2", "--tier", "fake-a", "--price-input", "3", "--price-output", "6",
+		"--thinking-levels", "low,medium,high")
+	h.srv.MustCLI(t, "set", "model", "small-2", "--patch", `{"route":[{"vendors":[{"vendor":"fake-a","vendor_model":"small-2"},`+
+		`{"vendor":"fake-a","vendor_model":"small-2","lane":"batch","price":{"input":1.5,"output":3}}]}]}`, "--reason", "r")
+	h.srv.MustCLI(t, "set", "operation", "support.reply", "--patch", `{"variants":[{"name":"a","weight":1,"settings":{"max_tokens":100}},`+
+		`{"name":"b","weight":1,"settings":{"model":"small-2","max_tokens":200}}]}`, "--reason", "r")
+	var rows []string
+	for i := range 10 {
+		rows = append(rows, row(fmt.Sprintf("row-%d", i), fmt.Sprintf("tenant-%d", i), ""))
+	}
+	job := h.start(t, replySpec, rows...)
+	h.round(t)
+	h.clock.add(time.Minute) // past every vendor batch's first poll
+	h.round(t)
+	if j := h.getJob(t, job.ID); j.Counts.Succeeded != 10 {
+		t.Fatalf("job %+v", j)
+	}
+
+	type runs struct {
+		variant   string
+		maxTokens int
+		cost      float64
+	}
+	want := map[string]runs{"small-1": {"a", 100, batchCost}, "small-2": {"b", 200, 3 * batchCost}}
+	chunks := map[string]core.BatchChunk{}
+	for _, c := range h.chunks(t, job.ID) {
+		if _, ok := want[c.Model]; !ok || c.VendorModel != c.Model {
+			t.Fatalf("chunk %+v", c)
+		}
+		chunks[c.ID] = c
+	}
+	for _, b := range h.mem.submitted() {
+		w := want[chunks[b.ChunkID].Model]
+		for _, it := range b.Items {
+			if it.Request == nil || it.Request.MaxTokens != w.maxTokens {
+				t.Errorf("item %s of a vendor batch on %s was prepared as another variant: %+v", it.CustomID, chunks[b.ChunkID].Model, it.Request)
+			}
+		}
+	}
+	chunkOf := rowChunks(t, h, job.ID)
+	for _, in := range adm.asked() {
+		c := chunks[chunkOf[in.CallID]]
+		w := want[c.Model]
+		if in.Resolved == nil || in.Resolved.ModelName != c.Model || in.Resolved.Variant != w.variant || in.Request == nil ||
+			in.Request.MaxTokens != w.maxTokens {
+			t.Errorf("row %s on %s was admitted as %+v", in.CallID, c.Model, in.Resolved)
+		}
+	}
+	h.srv.Settle(t)
+	ledger := h.ledger(t, job.ID)
+	if len(ledger) != 10 {
+		t.Fatalf("ledger rows of %d calls, want 10", len(ledger))
+	}
+	for id, rs := range ledger {
+		c := chunks[chunkOf[id]]
+		w := want[c.Model]
+		if len(rs) != 1 || rs[0].Model != c.Model || rs[0].VendorModel != c.VendorModel || rs[0].Variant != w.variant ||
+			!near(rs[0].CostUSD, w.cost) {
+			t.Errorf("row %s on %s was recorded as %+v", id, c.Model, rs)
+		}
+	}
+}
+
+// failingWrites is a store whose AppendAttempts fails while fail is set, as a write that does not reach the
+// database.
+type failingWrites struct {
+	core.Store
+	fail atomic.Bool
+}
+
+func (s *failingWrites) AppendAttempts(ctx context.Context, jobID string, moves []core.RowMove) ([]int64, error) {
+	if s.fail.Load() {
+		return nil, errors.New("the database went away")
+	}
+	return s.Store.AppendAttempts(ctx, jobID, moves)
+}
+
+// recObserver keeps each call end it is told.
+type recObserver struct {
+	core.CallObserver
+	mu   sync.Mutex
+	ends []core.CallEnd
+}
+
+func (o *recObserver) CallEnded(e core.CallEnd) {
+	o.mu.Lock()
+	o.ends = append(o.ends, e)
+	o.mu.Unlock()
+	if o.CallObserver != nil {
+		o.CallObserver.CallEnded(e)
+	}
+}
+
+// A write of an ingest page that fails keeps each row's admission for the read that follows: each row's Settle
+// runs once, with its cost, and its observed ledger row still carries what preparing it gave. A money rule.
+func TestIngestWriteErrorKeepsSettle(t *testing.T) {
+	adm, st, obs := &recAdmitter{}, &failingWrites{}, &recObserver{}
+	h := newSched(t, `{}`, func(p *api.Parts) {
+		st.Store, p.Store, p.Admitter = p.Store, st, adm
+		obs.CallObserver, p.Observer = p.Observer, obs
+	})
+	job := h.start(t, replySpec, chatRows("a", "b", "c")...)
+	h.round(t)
+	st.fail.Store(true)
+	if c := h.pollAgain(t, job.ID); c.State != core.ChunkRunning || h.rowsIn(t, job.ID, core.RowRunning) != 3 {
+		t.Fatalf("chunk after a failed write %+v", c)
+	}
+	ids := rowIDs(t, h, job.ID)
+	for custom, id := range ids {
+		if got := adm.settles(id); len(got) != 0 {
+			t.Fatalf("row %s settled %v before its write", custom, got)
+		}
+	}
+	st.fail.Store(false)
+	if c := h.pollAgain(t, job.ID); c.State != core.ChunkEnded || h.rowsIn(t, job.ID, core.RowSucceeded) != 3 {
+		t.Fatalf("chunk after the read again %+v", c)
+	}
+	for custom, id := range ids {
+		if got := adm.settles(id); len(got) != 1 || !near(got[0], batchCost) {
+			t.Errorf("row %s settled %v, want once with %v", custom, got, batchCost)
+		}
+	}
+	obs.mu.Lock()
+	defer obs.mu.Unlock()
+	if len(obs.ends) != 3 {
+		t.Fatalf("%d call ends, want 3", len(obs.ends))
+	}
+	for _, e := range obs.ends {
+		if len(e.Rows) != 1 || e.Rows[0].ThinkingAsked != core.ThinkingLow || e.Rows[0].Variant == "" {
+			t.Errorf("call end %+v", e.Rows)
+		}
+	}
+}
+
+// A submit the vendor answers with an HTTP status: each row's ledger row carries the status, and the vendor's
+// text, which may quote the rows, only where the operation's text may be kept. A security rule.
+func TestSubmitErrorVendorText(t *testing.T) {
+	const marker = "MARKER-ROW-TEXT"
+	h := newSched(t, `{}`)
+	h.srv.MustCLI(t, "set", "operation", "support.reply", "--patch", `{"settings":{"capture":false}}`, "--reason", "r")
+	h.mem.submitErr = &core.VendorError{Kind: core.ErrBadRequest, HTTPStatus: 400, Message: "invalid content: " + marker}
+	job := h.start(t, replySpec, rowText("a", "", "", marker+" one"), rowText("b", "", "", marker+" two"))
+	h.round(t)
+	h.srv.Settle(t)
+	ledger := h.ledger(t, job.ID)
+	for custom, id := range rowIDs(t, h, job.ID) {
+		rs := ledger[id]
+		if len(rs) != 1 || rs[0].ErrorKind != core.ErrBadRequest || rs[0].HTTPStatus != 400 || rs[0].ErrorMessage == "" ||
+			strings.Contains(rs[0].ErrorMessage, marker) {
+			t.Errorf("ledger rows of %s: %+v", custom, rs)
+		}
+	}
+	if n := sqlInt(t, h.srv, `SELECT count(*) FROM batch_rows WHERE job_id = $1 AND state = 'failed' AND strpos(error_message, $2) = 0`,
+		job.ID, marker); n != 2 {
+		t.Fatalf("%d rows failed without the vendor's text, want 2", n)
+	}
+}
+
+// failOnceOutcome is the default Outcome step whose first RowsFailed fails, as a write that does not reach the
+// database.
+type failOnceOutcome struct {
+	batch.Outcome
+	failed atomic.Bool
+}
+
+func (o *failOnceOutcome) RowsFailed(ctx context.Context, t *batch.Tick, job *core.BatchJob, failed []batch.RowFailure) error {
+	if o.failed.CompareAndSwap(false, true) {
+		return errors.New("the database went away")
+	}
+	return o.Outcome.RowsFailed(ctx, t, job, failed)
+}
+
+// A refused row whose Outcome step fails at the submit does not stop the others: they are sent. When the vendor
+// batch ends, the refused row goes to the Outcome step without a second attempt, which it never sent.
+func TestRefusedRowOutcomeFails(t *testing.T) {
+	out := &failOnceOutcome{}
+	batch.SetStep(t, func(s *batch.Steps, _ batch.Deps) { out.Outcome = s.Outcome; s.Outcome = out })
+	adm := &recAdmitter{refuse: func(in core.AdmitInput) *core.Admission {
+		if textOf(in.Request) == "text of b" {
+			return &core.Admission{Refused: &core.VendorError{Kind: core.ErrBudget, Message: "budget b1 is spent"},
+				Budget: &core.BudgetMark{Action: core.BudgetBlocked, Budget: "b1"}}
+		}
+		return nil
+	}}
+	h := newSched(t, `{}`, func(p *api.Parts) { p.Admitter = adm })
+	job := h.start(t, replySpec, chatRows("a", "b", "c")...)
+	h.round(t)
+	c := h.onlyChunk(t, job.ID)
+	if sent := h.mem.submitted(); c.State != core.ChunkRunning || len(sent) != 1 || len(sent[0].Items) != 2 {
+		t.Fatalf("chunk %+v, vendor batches %+v", c, sent)
+	}
+	if state, _, _, attempts, _ := rowOf(t, h, job.ID, "b"); state != string(core.RowRunning) || attempts != 1 {
+		t.Fatalf("row b after its Outcome step failed: %s, %d attempts", state, attempts)
+	}
+	h.pollAgain(t, job.ID)
+	if state, kind, _, attempts, logged := rowOf(t, h, job.ID, "b"); state != string(core.RowFailed) || kind != string(core.ErrBudget) ||
+		attempts != 1 || logged != 1 {
+		t.Fatalf("row b: %s %s, %d attempts, %d logged", state, kind, attempts, logged)
+	}
+	h.srv.Settle(t)
+	if rs := h.ledger(t, job.ID)[rowIDs(t, h, job.ID)["b"]]; len(rs) != 1 || rs[0].ErrorKind != core.ErrBudget {
+		t.Fatalf("ledger rows of b: %+v", rs)
+	}
+	if j := h.getJob(t, job.ID); j.Counts.Succeeded != 2 || j.Counts.Failed != 1 || j.Counts.Running != 0 {
+		t.Fatalf("job %+v", j)
+	}
+}
+
+// endFails is a store whose MoveChunk to ended fails while fail is set.
+type endFails struct {
+	core.Store
+	fail atomic.Bool
+}
+
+func (s *endFails) MoveChunk(ctx context.Context, chunkID string, from, to core.ChunkState, m core.ChunkMove) (*core.BatchChunk, error) {
+	if to == core.ChunkEnded && s.fail.Load() {
+		return nil, errors.New("the database went away")
+	}
+	return s.Store.MoveChunk(ctx, chunkID, from, to, m)
+}
+
+// The vendor's files are deleted only once the chunk is ended: in a canceling job, which waits for its vendor
+// batches, a move to ended that fails leaves them for the read that follows, which ends the chunk, deletes them
+// once and ends the job.
+func TestIngestDeletesAfterEnd(t *testing.T) {
+	st := &endFails{}
+	h := newSched(t, `{}`, func(p *api.Parts) { st.Store, p.Store = p.Store, st })
+	h.mem.setScript(memStatus{st: core.VendorBatchStatus{State: "running", Total: 2}})
+	h.mem.afterCancel = []memStatus{{st: core.VendorBatchStatus{State: "canceled", Total: 2, Done: 2}}}
+	job := h.start(t, replySpec, chatRows("a", "b")...)
+	h.round(t)
+	h.cancelJob(t, job.ID)
+	h.round(t)
+	if c := h.onlyChunk(t, job.ID); c.State != core.ChunkCanceling {
+		t.Fatalf("chunk after the cancel %+v", c)
+	}
+	st.fail.Store(true)
+	if c := h.pollAgain(t, job.ID); c.State != core.ChunkCanceling {
+		t.Fatalf("chunk after a failed move %+v", c)
+	}
+	if _, _, deletes := h.mem.counts(); deletes != 0 {
+		t.Fatalf("the files were deleted %d times while the chunk is still in flight", deletes)
+	}
+	st.fail.Store(false)
+	if c := h.pollAgain(t, job.ID); c.State != core.ChunkEnded {
+		t.Fatalf("chunk after the read again %+v", c)
+	}
+	if _, _, deletes := h.mem.counts(); deletes != 1 {
+		t.Fatalf("the files were deleted %d times, want 1", deletes)
+	}
+	if j := h.getJob(t, job.ID); j.State != core.JobCanceled || j.Counts.Succeeded != 2 {
+		t.Fatalf("job %+v", j)
+	}
+}
+
+// A vendor batch the vendor reports failed records one ledger row per row, with kind server_error and cost 0,
+// and settles each row's admission with 0. A money rule.
+func TestFailedVendorBatchRecordsRows(t *testing.T) {
+	adm := &recAdmitter{}
+	h := newSched(t, `{}`, func(p *api.Parts) { p.Admitter = adm })
+	h.mem.setScript(memStatus{st: core.VendorBatchStatus{State: "failed", Total: 3, Message: "quota"}})
+	job := h.start(t, replySpec, chatRows("a", "b", "c")...)
+	h.round(t)
+	if c := h.pollAgain(t, job.ID); c.State != core.ChunkFailed {
+		t.Fatalf("chunk %+v", c)
+	}
+	h.srv.Settle(t)
+	ledger := h.ledger(t, job.ID)
+	for custom, id := range rowIDs(t, h, job.ID) {
+		rs := ledger[id]
+		if len(rs) != 1 || rs[0].Status != "error" || rs[0].ErrorKind != core.ErrServer || rs[0].CostUSD != 0 ||
+			rs[0].Lane != core.LaneBatch || rs[0].Attempt != 1 {
+			t.Errorf("ledger rows of %s: %+v", custom, rs)
+		}
+		if got := adm.settles(id); !slices.Equal(got, []float64{0}) {
+			t.Errorf("row %s settled %v, want [0]", custom, got)
+		}
+	}
+}
+
+// A chunk planned on one model whose operation runs another by the time it is sent (a registry edit, with no
+// variant on the chunk's model): its rows are not sent under the other model's settings; each fails with
+// bad_request and its own message, with a ledger row under the chunk's model. A money rule.
+func TestConfigChangedAfterPlan(t *testing.T) {
+	h := newSched(t, `{}`)
+	h.srv.MustCLI(t, "model", "add", "small-2", "--tier", "fake-a", "--price-input", "3", "--price-output", "6",
+		"--thinking-levels", "low,medium,high")
+	job := h.start(t, replySpec, chatRows("a", "b")...)
+	planned, err := h.srv.Store.CreateChunk(context.Background(), core.BatchChunk{ID: core.NewID(), JobID: job.ID, Project: job.Project,
+		Lane: core.LaneBatch, Model: "small-1", Vendor: "fake-a", VendorModel: "small-1"}, []int64{0, 1})
+	if err != nil || planned == nil || planned.Rows != 2 {
+		t.Fatalf("CreateChunk: %+v, %v", planned, err)
+	}
+	h.srv.MustCLI(t, "set", "operation", "support.reply", "--patch", `{"settings":{"model":"small-2"}}`, "--reason", "r")
+	h.round(t)
+	if sent := h.mem.submitted(); len(sent) != 0 {
+		t.Fatalf("vendor batches %+v", sent)
+	}
+	if c := h.onlyChunk(t, job.ID); c.State != core.ChunkEnded {
+		t.Fatalf("chunk %+v", c)
+	}
+	h.srv.Settle(t)
+	ledger := h.ledger(t, job.ID)
+	for _, custom := range []string{"a", "b"} {
+		state, kind, msg, attempts, _ := rowOf(t, h, job.ID, custom)
+		if state != string(core.RowFailed) || kind != string(core.ErrBadRequest) || msg != "the row's config changed after it was planned" ||
+			attempts != 1 {
+			t.Errorf("row %s: %s %s %q, %d attempts", custom, state, kind, msg, attempts)
+		}
+		if rs := ledger[rowIDs(t, h, job.ID)[custom]]; len(rs) != 1 || rs[0].Model != "small-1" || rs[0].ErrorKind != core.ErrBadRequest {
+			t.Errorf("ledger rows of %s: %+v", custom, rs)
+		}
 	}
 }

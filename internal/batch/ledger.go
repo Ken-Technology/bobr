@@ -51,7 +51,8 @@ func recordAttempt(ctx context.Context, tk *Tick, a attempt) error {
 // recordAttempts records attempts of one job's rows as recordAttempt records one, with every row's move in
 // one store write: an ingest page is one write. It answers the seqs whose move applied; a seq named twice
 // counts for its first attempt only. A failed write still records every ledger row (a billed answer is never
-// dropped, and a repeat is a no-op) and skips the observer and settle, which run when the write is retried.
+// dropped, and a repeat is a no-op) and skips the observer and settle, which run when the write is retried (the
+// book keeps a row's admission until its move applied).
 func recordAttempts(ctx context.Context, tk *Tick, as []attempt) (map[int64]bool, error) {
 	if len(as) == 0 {
 		return map[int64]bool{}, nil
@@ -117,6 +118,11 @@ func callRow(tk *Tick, a attempt) core.CallRow {
 		row.Model, row.ModelVersion, row.ConfigHash, row.Experiment = res.ModelName, res.ModelVersion, res.ConfigHash, res.Experiment
 		row.Family, row.CatalogModel, row.Sensitive = res.Model.Family, res.Model.Catalog, row.Sensitive || res.Sensitive
 		model = res.Model
+		if res.ModelName != c.Model { // the vendor ran the chunk's model: its price is the one billed
+			if spec, ok := chunkModel(tk, a.Job.Project, c.Model); ok {
+				model = spec
+			}
+		}
 	}
 	if p := a.Prepared; p != nil {
 		row.ThinkingAsked, row.ThinkingSent = p.ThinkingAsked, p.ThinkingSent
@@ -134,6 +140,20 @@ func callRow(tk *Tick, a attempt) core.CallRow {
 		row.CostUSD, row.CostSource = round9(usd), src
 	}
 	return row
+}
+
+// chunkModel is the snapshot's spec of a chunk's model; false when there is none to read.
+func chunkModel(tk *Tick, project, model string) (core.ModelSpec, bool) {
+	reg := tk.registry()
+	if reg == nil {
+		return core.ModelSpec{}, false
+	}
+	snap, err := reg.Snapshot(project)
+	if err != nil {
+		return core.ModelSpec{}, false
+	}
+	spec, ok := snap.Models[model]
+	return spec, ok
 }
 
 // hasUsage reports whether the vendor billed anything for an attempt, as the call pipeline counts it.

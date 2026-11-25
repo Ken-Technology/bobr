@@ -16,7 +16,9 @@ import (
 // The admitter, asked once per row before its vendor batch is sent, and the book that keeps what each admitted
 // row needs at ingest: its Settle, its budget mark and what preparing it gave its ledger row.
 
-// admitRow asks the admitter for one prepared row (the Spec's AdmitInput, the target's APIKey cleared).
+// admitRow asks the admitter for one prepared row (the Spec's AdmitInput, the target's APIKey cleared). The
+// admitter borrows the request for the time of Admit: it gets a copy that is emptied when Admit returns, so a
+// Settle that keeps its input (the book holds it for the vendor's window) never keeps the row's text.
 func admitRow(ctx context.Context, tk *Tick, job *core.BatchJob, res *core.Resolved, t core.Target, vb core.VendorBatch, p prepared) core.Admission {
 	t.APIKey = "" // the admitter never sees a key
 	window := vb.WindowHours
@@ -24,18 +26,23 @@ func admitRow(ctx context.Context, tk *Tick, job *core.BatchJob, res *core.Resol
 		window = 24
 	}
 	in := core.AdmitInput{CallID: p.Row.ID, Project: job.Project, Tenant: p.Row.Tenant, Entity: p.Row.Entity, UnitKey: p.Row.Unit,
-		Resolved: res, Target: t, Request: p.Item.Request, InputTokens: p.Row.EstInputTokens,
+		Resolved: res, Target: t, InputTokens: p.Row.EstInputTokens,
 		HoldFor: time.Duration(window)*time.Hour + time.Hour} // the vendor's window, and an hour to read the results
+	var lent core.Request
 	if p.Item.Request != nil {
-		in.MaxTokens = p.Item.Request.MaxTokens
+		lent = *p.Item.Request
+		in.Request, in.MaxTokens = &lent, lent.MaxTokens
 	}
-	return tk.Parts.Admitter.Admit(ctx, in)
+	adm := tk.Parts.Admitter.Admit(ctx, in)
+	lent = core.Request{} // what a kept input points at holds no text
+	return adm
 }
 
 // admitted is what the book keeps of one admitted row until its chunk is ingested. It never holds row text.
 type admitted struct {
 	Settle   func(float64)    // nil for none
 	Budget   *core.BudgetMark // the admission's mark
+	Res      *core.Resolved   // the resolve the row was prepared and admitted under; its ledger row is recorded under it
 	Prepared prepared         // its Row and Item cleared
 }
 
@@ -64,17 +71,24 @@ func (s *settles) put(chunkID string, seq int64, a admitted) {
 	s.by[chunkID][seq] = a
 }
 
-// take answers the row's entry once and forgets it; false, with a no-op Settle, when there is none.
-func (s *settles) take(chunkID string, seq int64) (admitted, bool) {
+// peek answers the row's entry and keeps it, so a write that fails leaves it for the retry; false, with a
+// no-op Settle, when there is none.
+func (s *settles) peek(chunkID string, seq int64) (admitted, bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	a, ok := s.by[chunkID][seq]
-	if ok {
-		delete(s.by[chunkID], seq)
-	}
 	if a.Settle == nil {
 		a.Settle = func(float64) {}
 	}
+	return a, ok
+}
+
+// take answers the row's entry once and forgets it; false, with a no-op Settle, when there is none.
+func (s *settles) take(chunkID string, seq int64) (admitted, bool) {
+	a, ok := s.peek(chunkID, seq)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	delete(s.by[chunkID], seq)
 	return a, ok
 }
 
@@ -100,9 +114,9 @@ func settleRest(chunkID string) {
 }
 
 // admit prepares and admits each of the chunk's running rows for its vendor batch, the Spec's AdmitInput once per
-// row. A row whose group does not resolve, whose text does not prepare, or that the admitter refuses gets its
-// ledger row and goes to the Outcome step. It answers the admitted rows, in seq order; the book keeps each one's
-// admission until the chunk is ingested.
+// row. A row whose group does not resolve on the chunk's model, whose text does not prepare, or that the admitter
+// refuses gets its ledger row and goes to the Outcome step. It answers the admitted rows, in seq order, also when
+// recording the others failed (with that error); the book keeps each one's admission until the chunk is ingested.
 func (rc *recorder) admit(ctx context.Context, vb core.VendorBatch, rows []core.BatchRow) ([]prepared, error) {
 	var sends []prepared
 	var refused []attempt
@@ -135,7 +149,7 @@ func (rc *recorder) admit(ctx context.Context, vb core.VendorBatch, rows []core.
 			refused = append(refused, a)
 			continue
 		}
-		book.put(rc.c.ID, r.Seq, admitted{Settle: adm.Settle, Budget: adm.Budget, Prepared: p})
+		book.put(rc.c.ID, r.Seq, admitted{Settle: adm.Settle, Budget: adm.Budget, Res: res, Prepared: p})
 		sends = append(sends, p)
 	}
 	return sends, rc.record(ctx, refused, nil)

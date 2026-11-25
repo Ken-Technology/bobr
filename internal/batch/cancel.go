@@ -32,7 +32,7 @@ func cancelJob(ctx context.Context, tk *Tick, job *core.BatchJob) error {
 		switch {
 		case c.State == core.ChunkPlanned:
 			errs = append(errs, endPlanned(ctx, tk, job, c))
-		case c.Lane == core.LaneBatch:
+		case c.Lane == core.LaneBatch && c.EndedAt == nil: // an ended vendor batch has nothing to cancel: its results are read
 			errs = append(errs, cancelVendorBatch(ctx, tk, job, snap, c))
 		}
 	}
