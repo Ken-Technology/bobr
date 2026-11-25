@@ -1,0 +1,16 @@
+{
+  "name": "privacy_option",
+  "description": "A privacy requirement is sent as X-Bobr-Privacy in its header form, comes back on the answer, and travels with the refresh.",
+  "steps": [
+    {"sdk": {"op": "call", "operation": "support.reply", "privacy": {"zdr": true, "no_training": true, "regions": ["eu"]},
+             "messages": [{"role": "user", "content": "Say hi"}]},
+     "expect": {"ok": true, "via": "gateway", "vendor": "fake-a", "privacy": "zdr, no-training, region=eu", "payer": "operator"}},
+    {"expect_gateway": {"route": "POST /v1/chat/completions", "count": 1, "last_header": {"X-Bobr-Privacy": "zdr, no-training, region=eu"}}},
+    {"sdk": {"op": "flush"}, "expect": {"ok": true, "pending": 0}},
+    {"expect_gateway": {"route": "GET /admin/v1/resolve", "count": 1, "last_query": {"privacy": "zdr, no-training, region=eu"}}},
+    {"expect_ledger": {"count": 1, "rows": [{"privacy": "zdr, no-training, region=eu", "privacy_met": true, "payer": "operator"}]}},
+    {"sdk": {"op": "call", "operation": "support.reply", "privacy": {"regions": ["EU,zdr"]}, "messages": [{"role": "user", "content": "Say hi"}]},
+     "expect": {"ok": false, "error": {"code": "invalid", "status": 0}}},
+    {"expect_gateway": {"route": "POST /v1/chat/completions", "count": 1}}
+  ]
+}

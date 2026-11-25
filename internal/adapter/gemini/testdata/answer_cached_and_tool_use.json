@@ -1,0 +1,19 @@
+{
+  "status": 200,
+  "body": {
+    "candidates": [{"content": {"role": "model", "parts": [{"text": "Done."}]}, "finishReason": "STOP", "index": 0}],
+    "usageMetadata": {"promptTokenCount": 100, "cachedContentTokenCount": 40, "toolUsePromptTokenCount": 10,
+      "candidatesTokenCount": 20, "totalTokenCount": 130,
+      "promptTokensDetails": [{"modality": "TEXT", "tokenCount": 100}], "cacheTokensDetails": [{"modality": "TEXT", "tokenCount": 40}],
+      "toolUsePromptTokensDetails": [{"modality": "TEXT", "tokenCount": 10}]},
+    "modelVersion": "gemini-2.5-pro",
+    "responseId": "resp-cached"
+  },
+  "answer": {
+    "id": "resp-cached", "vendor_model": "gemini-2.5-pro", "format": "gemini",
+    "content": [{"type": "text", "text": "Done."}],
+    "finish_reason": "stop",
+    "usage": {"input_tokens": 70, "cache_read_tokens": 40, "output_tokens": 20}
+  },
+  "error_kind": ""
+}
