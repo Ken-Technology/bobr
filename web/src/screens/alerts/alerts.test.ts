@@ -3,8 +3,8 @@
 
 import { describe, expect, it } from 'vitest';
 import {
-  type AlertSpec, type AlertState, type AlertStatus, buckets, chartQuery, formatValue, lastChange, ruleText, seriesFrom, stateOf,
-  windowWords, worstState,
+  type AlertSpec, type AlertState, type AlertStatus, buckets, chartQuery, formatValue, lastChange, ruleText, seriesFrom, sortAlerts, stateOf,
+  valueText, windowWords, worstState,
 } from './alerts';
 
 const spec = (over: Partial<AlertSpec>): AlertSpec => ({ measure: 'error_rate', window: '5m', condition: { op: '>', value: 0.2 }, ...over });
@@ -79,6 +79,34 @@ describe('formatValue', () => {
     expect(formatValue(12.5, 'cost_usd')).toBe('$12.50');
     expect(formatValue(1840, 'latency_p95_ms')).toBe('1.8 s');
     expect(formatValue(1204, 'calls')).toBe('1,204');
+  });
+});
+
+describe('valueText', () => {
+  it('writes a percent change with at most one decimal, as the server sends it unrounded', () => {
+    const compare = spec({ measure: 'cost_usd', compare: 'previous', condition: { op: '>', value: 50 } });
+    expect(valueText(89.19934640522876, compare)).toBe('89.2%');
+    expect(valueText(-12.04, compare)).toBe('-12%');
+    expect(valueText(50, compare)).toBe('50%');
+    expect(ruleText(spec({ measure: 'cost_usd', window: '1h', compare: 'previous', condition: { op: '>', value: 33.333333 } })))
+      .toBe('cost change above 33.3% against the previous 1 hour');
+  });
+});
+
+describe('sortAlerts', () => {
+  it('puts firing first, then pending, ok and the rest, muted after unmuted, by name within', () => {
+    const muted = spec({ muted_until: '2026-11-25T13:00:00Z' });
+    const order = sortAlerts([
+      status({ name: 'a-ok', states: [st('ok')] }),
+      status({ name: 'b-off', spec: spec({ disabled: true }), states: [st('firing')] }),
+      status({ name: 'c-muted', spec: muted, states: [st('firing')] }),
+      status({ name: 'd-pending', states: [st('pending')] }),
+      status({ name: 'e-none' }),
+      status({ name: 'f-firing', states: [st('ok'), st('firing')] }),
+      status({ name: 'a-bad', where_error: 'unknown key' }),
+      status({ name: 'a-firing', states: [st('firing')] }),
+    ], NOW).map((a) => a.name);
+    expect(order).toEqual(['a-firing', 'f-firing', 'c-muted', 'a-bad', 'd-pending', 'a-ok', 'b-off', 'e-none']);
   });
 });
 
