@@ -168,7 +168,6 @@ func TestCatalogRoutesNotBuilt(t *testing.T) {
 		"POST /admin/v1/families/{name}/revert",
 		"GET /admin/v1/catalog/retiring",
 		"GET /admin/v1/catalog/drift",
-		"POST /admin/v1/catalog/models/{lab}/{model}/import",
 	}
 	fill := strings.NewReplacer("{lab}", "acme", "{model}", "swift-3", "{line}", "swift", "{name}", "swift", "{id}", "1")
 	for _, pattern := range patterns {
