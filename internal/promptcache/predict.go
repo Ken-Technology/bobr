@@ -32,21 +32,26 @@ const (
 	predictMaxWindow   = 31 * predictDay // the longest refresh window
 	predictReportDays  = 7 * predictDay  // the report's default window
 	predictOpBudget    = 10 * time.Second
-	predictMinCalls    = 50     // fewer history calls than this: the window stands in, the tier is unknown
-	predictMaxCalls    = 50000  // calls per read, the newest kept
-	predictAlertGap    = 0.10   // achieved this far below predicted raises cache.below_prediction
-	predictAlertCalls  = 200    // ... on at least this many calls
+	predictMinCalls    = 50    // fewer history calls than this: the window stands in, the tier is unknown
+	predictMaxCalls    = 50000 // calls per read, the newest kept
+	predictAlertGap    = 0.10  // achieved this far below predicted raises cache.below_prediction
+	predictAlertCalls  = 200   // ... on at least this many calls
 	predictJobEvery    = 10 * time.Minute
 )
 
 // predictErrSkip marks a failure of one operation that is not the store's: it is logged and the operation skipped.
 var predictErrSkip = errors.New("prediction skipped")
 
+// predictRegistry is the registry's one method the reporter reads.
+type predictRegistry interface {
+	Snapshot(project string) (*core.Snapshot, error)
+}
+
 // Reporter writes the prediction rows, grades tiers, raises their alerts and serves the report. It is
 // core.CacheReporter.
 type Reporter struct {
 	store   core.Store
-	reg     interface{ Snapshot(project string) (*core.Snapshot, error) }
+	reg     predictRegistry
 	alerter Alerter
 	clock   core.Clock
 	log     *slog.Logger
@@ -57,7 +62,9 @@ type Reporter struct {
 var _ core.CacheReporter = (*Reporter)(nil)
 
 // NewReporter builds it. reg is the registry; alerter is the one the cache jobs raise their events through.
-func NewReporter(st core.Store, reg interface{ Snapshot(project string) (*core.Snapshot, error) },
+func NewReporter(st core.Store, reg interface {
+	Snapshot(project string) (*core.Snapshot, error)
+},
 	alerter Alerter, clock core.Clock, log *slog.Logger) *Reporter {
 	if log == nil {
 		log = slog.New(slog.DiscardHandler)

@@ -173,7 +173,11 @@ func Wire(cfg config.Config, st core.Store, log *slog.Logger, version string) (a
 	}
 	// The alerter the cache jobs raise their events through: cache task 22 replaces this line, 16 and 21 take it.
 	var cacheAlerter promptcache.Alerter = promptcache.NoAlerter{}
-	_ = cacheAlerter // the first of cache tasks 16 and 21 to merge removes this line
+	// Cache task 16: prediction rows, tiers, the report and the job cache.predict.
+	cacheReporter := promptcache.NewReporter(p.Store, p.Registry, cacheAlerter, p.Clock, p.Log)
+	p.CacheReporter = cacheReporter
+	p.Jobs = append(p.Jobs, cacheReporter.Job())
+	p.Bind = append(p.Bind, cacheReporter.Bind)
 
 	// budgets: the budget tracker and its jobs.
 	node := budget.NewNodeID()

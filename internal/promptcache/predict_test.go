@@ -39,7 +39,9 @@ type predictFakeStore struct {
 	delay   time.Duration          // PrefixCalls waits this long, or until its context ends
 }
 
-func (s *predictFakeStore) ListProjects(context.Context) ([]string, error) { return []string{"demo"}, nil }
+func (s *predictFakeStore) ListProjects(context.Context) ([]string, error) {
+	return []string{"demo"}, nil
+}
 
 func (s *predictFakeStore) PrefixCalls(ctx context.Context, q core.PrefixQuery) ([]core.PrefixCall, error) {
 	if s.delay > 0 {

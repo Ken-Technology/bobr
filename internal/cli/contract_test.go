@@ -109,6 +109,8 @@ var contractNotAudited = map[string]string{
 
 	// adapters task 07
 	"vendor test": "runs a mapped vendor's samples; changes nothing and calls no vendor",
+
+	"cache refresh": "computes prediction rows, which are derived state: no change row and no dry run",
 }
 
 // budgets 07: budget preview needs a JSON spec and budget recount a reason; both post without being Write commands.
