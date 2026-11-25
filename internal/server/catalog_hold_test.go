@@ -49,8 +49,8 @@ const waitingSwift2 = `{"catalog": "acme/swift-2", "types": ["chat"], "capabilit
 	"route": [{"vendors": [{"vendor": "fake-a", "vendor_model": "swift-2"}]}, {"vendors": [{"vendor": "fake-b", "vendor_model": "swift-2"}]}]}`
 
 // waitingEnv is the acceptance setup: the demo catalog from a file source, the slice on two fake vendors, fake-a
-// bound to demo-a and fake-b to demo-b (listed with the OpenAI-compatible lister, the one a fake vendor answers),
-// model swift-2 on fake-a then fake-b, and family swift on swift-2 following latest.
+// bound to demo-a and fake-b to demo-b, each listed by its adapter's lister, model swift-2 on fake-a then fake-b,
+// and family swift on swift-2 following latest.
 type waitingEnv struct {
 	*servertest.Server
 	dir   string
@@ -70,8 +70,7 @@ func waitingStart(t *testing.T) *waitingEnv {
 	e.a, e.b = fakevendor.Start(t), fakevendor.Start(t)
 	e.RegisterSlice(t, e.a, e.b)
 	e.MustCLI(t, "set", "vendor", "fake-a", "--patch", `{"catalog": {"provider": "demo-a"}}`, "--reason", "test")
-	e.MustCLI(t, "set", "vendor", "fake-b", "--patch", `{"base_url": "`+e.b.URL+`/v1", "catalog": {"provider": "demo-b", "list": "openai"}}`,
-		"--reason", "test")
+	e.MustCLI(t, "set", "vendor", "fake-b", "--patch", `{"catalog": {"provider": "demo-b"}}`, "--reason", "test")
 	e.MustCLI(t, "set", "model", "swift-2", "--spec", waitingSwift2, "--reason", "test")
 	e.MustCLI(t, "set", "family", "swift", "--spec", `{"catalog_family": "acme/swift", "current": "swift-2", "follow": "latest"}`,
 		"--reason", "test")
