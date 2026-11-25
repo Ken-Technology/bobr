@@ -39,8 +39,9 @@ func halfWidth(sp core.ExperimentSpec, v float64, n int64, alpha, nStar float64)
 //  1. A descriptive metric, or a comparison with no interval: undecided.
 //  2. Fixed mode before the planned size (minUnits, the smaller arm's units, below planned_units), or
 //     fixed mode with no planned_units: undecided. The fixed interval is valid only when read once, at
-//     that size. judge cannot reach the metric's note ("fixed mode reads once, at <planned_units> units
-//     per arm"): the report sets it.
+//     that size. The note that says so ("fixed mode reads once, at <planned_units> units per arm", or
+//     "fixed mode needs planned_units") belongs on the metric, which judge cannot reach: it is left to
+//     report.go.
 //  3. The whole interval [c.Low, c.High] on the good side of 0 (strictly): better. On the bad side: worse.
 //  4. With mde set, the whole relative interval inside [-mde, +mde]: equivalent.
 //  5. Else undecided and, when d is not 0, the units per arm it would need: c.UnitsNeeded, or
