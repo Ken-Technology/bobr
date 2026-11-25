@@ -26,7 +26,7 @@ func main() {
 	preset := fs.String("preset", "", "the bobr skills install preset, one of "+strings.Join(skillset.Agents, ", ")+
 		" (default: the agent command's first word when it is one, else claude)")
 	timeout := fs.Duration("timeout", skilltrial.DefaultTimeout, "how long the agent may run")
-	out := fs.String("out", "", "the folder for the logs, the project and result.json (default $TMPDIR/bobr-trial-<skill>-<unix seconds>, /tmp when TMPDIR is unset)")
+	out := fs.String("out", "", "a new folder for the logs, the project and result.json (default $TMPDIR/bobr-trial-<skill>-<unix seconds>, /tmp when TMPDIR is unset)")
 	root := fs.String("root", ".", "the repo root, which holds bin/bobr and bin/fakevendor")
 	if err := fs.Parse(os.Args[1:]); err != nil {
 		os.Exit(2)

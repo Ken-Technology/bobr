@@ -7,6 +7,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -178,7 +179,8 @@ func TestRunAgentEnv(t *testing.T) {
 		t.Errorf("PATH=%q, want it to start with %q", vars["PATH"], want)
 	}
 	p := readFile(t, filepath.Join(o.Out, "project", "prompt.txt"))
-	for _, want := range []string{"non-interactive trial of the skill bobr", "BOBR_URL and BOBR_KEY are set", ".claude/skills/bobr/", "Switch it for OPS-17."} {
+	for _, want := range []string{"non-interactive trial of the skill bobr", "Where the skill says to ask a person, skip that step",
+		"BOBR_URL and BOBR_KEY are set", ".claude/skills/bobr/", "Switch it for OPS-17."} {
 		if !strings.Contains(p, want) {
 			t.Errorf("the prompt has no %q:\n%s", want, p)
 		}
@@ -204,6 +206,51 @@ func TestRunAgentTimeout(t *testing.T) {
 	}
 }
 
+func TestRunAgentKillsLeftovers(t *testing.T) {
+	o := Options{
+		Agent:   `sh -c 'sleep 60 & echo $! > child.pid'`,
+		Timeout: time.Minute,
+		Out:     t.TempDir(),
+		Root:    t.TempDir(),
+		Stack:   &Stack{URL: "http://127.0.0.1:1"},
+	}
+	if c := checkAgentExit(runAgent(context.Background(), o, "k", "go")); !c.OK {
+		t.Fatalf("agent-exit: %+v", c)
+	}
+	pid := strings.TrimSpace(readFile(t, filepath.Join(o.Out, "project", "child.pid")))
+	for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(50 * time.Millisecond) {
+		stat, err := os.ReadFile("/proc/" + pid + "/stat")
+		// Gone, or a zombie its new parent has not reaped yet.
+		if err != nil || strings.Contains(string(stat), ") Z ") {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("the agent's child %s still runs after the agent ended", pid)
+		}
+	}
+}
+
+func TestRunOutExists(t *testing.T) {
+	root := t.TempDir()
+	for _, f := range []string{"skills/trials/demo.md", "bin/bobr", "bin/fakevendor"} {
+		path := filepath.Join(root, filepath.FromSlash(f))
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte("# T\n\n## Task\n\nGo.\n\n## Expected on the server\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	out := t.TempDir()
+	_, err := Run(context.Background(), Options{
+		Skill: "demo", Agent: "true", Root: root, Out: out, Stdout: io.Discard,
+		Stack: &Stack{URL: "http://127.0.0.1:1"},
+	})
+	if err == nil || !strings.Contains(err.Error(), "already exists") {
+		t.Errorf("an out folder that exists: %v, want an error saying so", err)
+	}
+}
+
 func TestTrialEndToEnd(t *testing.T) {
 	for _, bin := range []string{"../../bin/bobr", "../../bin/fakevendor"} {
 		if _, err := os.Stat(bin); err != nil {
@@ -221,7 +268,7 @@ func TestTrialEndToEnd(t *testing.T) {
 		t.Helper()
 		var out bytes.Buffer
 		res, err := Run(context.Background(), Options{
-			Skill: "bobr", Agent: "sh " + filepath.Join(dir, agent), Root: "../..", Out: t.TempDir(), Timeout: 2 * time.Minute, Stdout: &out,
+			Skill: "bobr", Agent: "sh " + filepath.Join(dir, agent), Root: "../..", Out: filepath.Join(t.TempDir(), "out"), Timeout: 2 * time.Minute, Stdout: &out,
 		})
 		if err != nil {
 			t.Fatalf("%s: %v\n%s", agent, err, out.String())

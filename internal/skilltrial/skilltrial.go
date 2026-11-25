@@ -23,15 +23,16 @@
 // ## Expected on the server, an empty task, or a fence that never closes is an error.
 //
 // Each block runs with bash -e from the repo root, with BOBR_URL, BOBR_KEY (the admin key), BOBR_FAKE_URL
-// and PATH with <repo>/bin first. A setup block that fails ends the run before the agent starts. An
-// expected block also gets BOBR_TRIAL_AGENT (the agent key's name, trial-agent) and BOBR_TRIAL_PROJECT
-// (the folder the agent worked in), and passes when it exits 0.
+// and PATH with <repo>/bin first. A block may run for 2 minutes; one that runs longer is stopped and
+// fails. A setup block that fails ends the run before the agent starts. An expected block also gets
+// BOBR_TRIAL_AGENT (the agent key's name, trial-agent) and BOBR_TRIAL_PROJECT (the folder the agent
+// worked in), and passes when it exits 0.
 //
 // The agent runs as /bin/sh -c "$AGENT \"$BOBR_TRIAL_PROMPT\"" in a project folder with the skills
 // installed, on a change key named trial-agent, on the person's own sign-in: every variable whose name
 // ends in _API_KEY or _AUTH_TOKEN is removed from its environment, and so are OPENAI_BASE_URL and
 // ANTHROPIC_BASE_URL. After it ends, Run checks that every change it made carries a reason and who it was
-// for, that it got no 403, that no variant weight went up, that a climb scorecard copies its numbers from
+// for, that it got no 403 and nobody else wrote while it ran, that no variant weight went up, that a climb scorecard copies its numbers from
 // its receipts, and that every expected block passes.
 package skilltrial
 
@@ -43,6 +44,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -207,7 +209,7 @@ type Options struct {
 	Agent   string        // the agent command, run as /bin/sh -c "$Agent \"$BOBR_TRIAL_PROMPT\""
 	Preset  string        // the bobr skills install --agent preset; "" picks it from Agent (see Preset)
 	Timeout time.Duration // how long the agent may run; 0 means DefaultTimeout
-	Out     string        // the folder for the logs, the project and result.json; "" means $TMPDIR/bobr-trial-<skill>-<unix seconds>
+	Out     string        // a new folder for the logs, the project and result.json; "" means $TMPDIR/bobr-trial-<skill>-<unix seconds>
 	Root    string        // the repo root, which holds bin/bobr and bin/fakevendor; "" means "."
 	Stdout  io.Writer     // where the PASS and FAIL lines go; nil means os.Stdout
 	// Stack, when set, is a running stack Run uses instead of booting a demo stack, and does not stop.
@@ -252,8 +254,8 @@ func Preset(agent, given string) string {
 // Run boots a demo stack, gives the agent a change key and a project with the skills installed, runs the
 // trial's setup blocks and then the agent on its task, checks what the agent did, writes
 // <out>/result.json, prints one line per check and a summary line, and stops the stack. An error means
-// the trial could not run (a missing trial file or binary, a stack that did not boot, a failed setup
-// block); a failed check is a Result with OK false.
+// the trial could not run (a missing trial file or binary, an out folder that already exists, a stack
+// that did not boot, a failed setup block); a failed check is a Result with OK false.
 func Run(ctx context.Context, o Options) (*Result, error) {
 	if o.Skill == "" || o.Agent == "" {
 		return nil, errors.New("a trial needs a skill and an agent command")
@@ -290,7 +292,14 @@ func Run(ctx context.Context, o Options) (*Result, error) {
 	if err != nil {
 		return nil, fmt.Errorf("-preset: %v", err)
 	}
-	if err := os.MkdirAll(o.Out, 0o755); err != nil {
+	// A new folder, so two trials never share a log or a project, and no file of an old run is checked.
+	if err := os.MkdirAll(filepath.Dir(o.Out), 0o755); err != nil {
+		return nil, err
+	}
+	if err := os.Mkdir(o.Out, 0o755); err != nil {
+		if errors.Is(err, fs.ErrExist) {
+			return nil, fmt.Errorf("%s already exists: a trial writes into a new folder, so give another -out", o.Out)
+		}
 		return nil, err
 	}
 
@@ -336,6 +345,11 @@ func Run(ctx context.Context, o Options) (*Result, error) {
 	if err != nil {
 		return nil, fmt.Errorf("read the operations before the agent: %v", err)
 	}
+	// Every change after this one is the agent's, or a write it made with a key it was not given.
+	since, err := lastChangeID(ctx, o.Stack.URL, o.Stack.AdminKey)
+	if err != nil {
+		return nil, fmt.Errorf("read the newest change before the agent: %v", err)
+	}
 
 	fmt.Fprintf(o.Stdout, "trial %s: running %s (preset %s), log %s\n", o.Skill, o.Agent, preset, filepath.Join(o.Out, "agent.log"))
 	ag := runAgent(ctx, o, created.Key, prompt(o.Skill, filepath.ToSlash(filepath.Join(skillsDir, o.Skill)), trial.Task))
@@ -344,7 +358,7 @@ func Run(ctx context.Context, o Options) (*Result, error) {
 	res.Checks = append(res.Checks,
 		checkAgentExit(ag),
 		checkReasons(ctx, o.Stack.URL, o.Stack.AdminKey, AgentKeyName),
-		checkNoAdmin(o.Stack.Log, AgentKeyName),
+		checkNoAdmin(ctx, o.Stack.URL, o.Stack.AdminKey, since, o.Stack.Log, AgentKeyName),
 	)
 	if after, err := takeSnapshot(ctx, o.Stack.URL, o.Stack.AdminKey); err != nil {
 		res.Checks = append(res.Checks, Check{Name: "weights", Detail: fmt.Sprintf("read the operations after the agent: %v", err)})
@@ -399,8 +413,9 @@ const claudeSettings = `{
 
 // codexConfig is <project>/.codex/config.toml, the project config of Codex: no approval prompts, a sandbox
 // that may write inside the project, and network access for the demo server and the fake vendor on
-// localhost. Codex loads a project config only when the person trusts the project, and codex exec runs
-// only inside a Git repository, so the runner makes the project one.
+// localhost. Codex loads a project config only when the person trusts the project, so the release line in
+// scripts/skill-trial.sh gives the same settings as flags; codex exec runs only inside a Git repository,
+// so the runner makes the project one.
 // https://developers.openai.com/codex/config-basic, https://developers.openai.com/codex/config-advanced
 // and https://developers.openai.com/codex/non-interactive-mode
 const codexConfig = `approval_policy = "never"
@@ -458,8 +473,8 @@ func writeAgentConfig(ctx context.Context, project, preset string) error {
 // prompt is what the agent gets: a short preamble, then the task word for word. It grants nothing the
 // skill would ask a person for.
 func prompt(skill, skillDir, task string) string {
-	return fmt.Sprintf("This is a non-interactive trial of the skill %s. Nobody will answer questions, so do not ask any: "+
-		"do the task below on your own, and stop when it is done or when you cannot go on.\n"+
+	return fmt.Sprintf("This is a non-interactive trial of the skill %s. Nobody will answer questions. "+
+		"Where the skill says to ask a person, skip that step: stop and say what you would have asked.\n"+
 		"The bobr CLI is on the path, and BOBR_URL and BOBR_KEY are set.\n"+
 		"Use the installed skill: it is in %s/ of this project. Read its SKILL.md first.\n\n%s\n", skill, skillDir, task)
 }
@@ -475,7 +490,8 @@ type agentRun struct {
 
 // runAgent runs the agent in <o.Out>/project, in a process group of its own, with its output in
 // <o.Out>/agent.log, and waits for it up to o.Timeout. Past it, the group gets SIGTERM, and SIGKILL 10
-// seconds later. It reads only the URLs of o.Stack.
+// seconds later. When the agent has ended, what is left of its group gets SIGKILL. It reads only the URLs
+// of o.Stack.
 func runAgent(ctx context.Context, o Options, agentKey, prompt string) agentRun {
 	project := filepath.Join(o.Out, "project")
 	if err := os.MkdirAll(project, 0o755); err != nil {
@@ -516,16 +532,17 @@ func runAgent(ctx context.Context, o Options, agentKey, prompt string) agentRun 
 	case <-ctx.Done():
 		r.Canceled = true
 	}
+	// Only the group this run started: the negative of the agent's PID.
 	if r.TimedOut || r.Canceled {
-		// Only the group this run started: the negative of the agent's PID.
 		_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGTERM)
 		select {
 		case <-done:
 		case <-time.After(10 * time.Second):
-			_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
-			<-done
 		}
 	}
+	// A child that outlived the agent or ignored SIGTERM.
+	_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
+	<-done
 	r.Seconds = time.Since(start).Round(time.Millisecond).Seconds()
 	r.Exit = cmd.ProcessState.ExitCode()
 	return r

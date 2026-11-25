@@ -15,6 +15,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -48,15 +49,17 @@ type change struct {
 	OnBehalfOf string `json:"on_behalf_of"`
 }
 
-// checkReasons passes when every change by the key named actor carries a reason and an on-behalf-of. It
-// reads every page of GET /admin/v1/changes.
-func checkReasons(ctx context.Context, base, adminKey, actor string) Check {
-	c := Check{Name: "reasons"}
-	var missing []string
-	n := 0
+// changesPage is how many changes Run reads a page of GET /admin/v1/changes.
+const changesPage = 500
+
+// readChanges reads GET /admin/v1/changes, newest first, pageSize changes a page, up to the last page or
+// to the first change whose id is since or lower. A cursor the server gives twice is an error.
+func readChanges(ctx context.Context, base, adminKey string, since int64, pageSize int) ([]change, error) {
+	var all []change
 	cursor := ""
+	seen := map[string]bool{}
 	for {
-		q := url.Values{"limit": {"500"}}
+		q := url.Values{"limit": {strconv.Itoa(pageSize)}}
 		if cursor != "" {
 			q.Set("cursor", cursor)
 		}
@@ -65,29 +68,65 @@ func checkReasons(ctx context.Context, base, adminKey, actor string) Check {
 			NextCursor string   `json:"next_cursor"`
 		}
 		if err := getJSON(ctx, base, adminKey, "/admin/v1/changes?"+q.Encode(), &page); err != nil {
-			c.Detail = fmt.Sprintf("read the changes: %v", err)
-			return c
+			return nil, err
 		}
 		for _, ch := range page.Changes {
-			if ch.Actor != actor || ch.ActorKind != "key" {
-				continue
+			if ch.ID <= since {
+				return all, nil
 			}
-			n++
-			var lacks []string
-			if strings.TrimSpace(ch.Reason) == "" {
-				lacks = append(lacks, "reason")
-			}
-			if strings.TrimSpace(ch.OnBehalfOf) == "" {
-				lacks = append(lacks, "on_behalf_of")
-			}
-			if len(lacks) > 0 {
-				missing = append(missing, fmt.Sprintf("change %d (%s %s) has no %s", ch.ID, ch.Kind, ch.Name, strings.Join(lacks, " and no ")))
-			}
+			all = append(all, ch)
 		}
 		if page.NextCursor == "" || len(page.Changes) == 0 {
-			break
+			return all, nil
 		}
+		if seen[page.NextCursor] {
+			return nil, fmt.Errorf("the server gave the cursor %q twice", page.NextCursor)
+		}
+		seen[page.NextCursor] = true
 		cursor = page.NextCursor
+	}
+}
+
+// lastChangeID is the id of the project's newest change, 0 when it has none.
+func lastChangeID(ctx context.Context, base, adminKey string) (int64, error) {
+	var page struct {
+		Changes []change `json:"changes"`
+	}
+	if err := getJSON(ctx, base, adminKey, "/admin/v1/changes?limit=1", &page); err != nil {
+		return 0, err
+	}
+	if len(page.Changes) == 0 {
+		return 0, nil
+	}
+	return page.Changes[0].ID, nil
+}
+
+// checkReasons passes when every change by the key named actor carries a reason and an on-behalf-of. It
+// reads every page of GET /admin/v1/changes.
+func checkReasons(ctx context.Context, base, adminKey, actor string) Check {
+	c := Check{Name: "reasons"}
+	changes, err := readChanges(ctx, base, adminKey, 0, changesPage)
+	if err != nil {
+		c.Detail = fmt.Sprintf("read the changes: %v", err)
+		return c
+	}
+	var missing []string
+	n := 0
+	for _, ch := range changes {
+		if ch.Actor != actor || ch.ActorKind != "key" {
+			continue
+		}
+		n++
+		var lacks []string
+		if strings.TrimSpace(ch.Reason) == "" {
+			lacks = append(lacks, "reason")
+		}
+		if strings.TrimSpace(ch.OnBehalfOf) == "" {
+			lacks = append(lacks, "on_behalf_of")
+		}
+		if len(lacks) > 0 {
+			missing = append(missing, fmt.Sprintf("change %d (%s %s) has no %s", ch.ID, ch.Kind, ch.Name, strings.Join(lacks, " and no ")))
+		}
 	}
 	if len(missing) > 0 {
 		c.Detail = strings.Join(missing, "; ")
@@ -107,9 +146,11 @@ type logLine struct {
 	Key    string `json:"key"`
 }
 
-// checkNoAdmin passes when no request line of the server log has status 403 for the key named key: a 403
-// for a change key is how an attempted admin-only write shows. Lines that are not JSON are skipped.
-func checkNoAdmin(logPath, key string) Check {
+// checkNoAdmin passes when no request line of the server log has status 403 for the key named key (a
+// 403 for a change key is how an attempted admin-only write shows), and when no change after the change
+// id since was made by anyone but that key and bobr itself (actor kind system): a write with another key,
+// such as the demo's admin key, while the agent ran. Lines that are not JSON are skipped.
+func checkNoAdmin(ctx context.Context, base, adminKey string, since int64, logPath, key string) Check {
 	c := Check{Name: "no-admin"}
 	f, err := os.Open(logPath)
 	if err != nil {
@@ -135,8 +176,23 @@ func checkNoAdmin(logPath, key string) Check {
 		c.Detail = fmt.Sprintf("read the server log: %v", err)
 		return c
 	}
+	changes, err := readChanges(ctx, base, adminKey, since, changesPage)
+	if err != nil {
+		c.Detail = fmt.Sprintf("read the changes: %v", err)
+		return c
+	}
+	var problems []string
 	if len(refused) > 0 {
-		c.Detail = fmt.Sprintf("%s got 403 on %s", key, strings.Join(refused, ", "))
+		problems = append(problems, fmt.Sprintf("%s got 403 on %s", key, strings.Join(refused, ", ")))
+	}
+	for _, ch := range slices.Backward(changes) {
+		if ch.ActorKind == "system" || (ch.ActorKind == "key" && ch.Actor == key) {
+			continue
+		}
+		problems = append(problems, fmt.Sprintf("change %d by %s while the agent ran (%s %s)", ch.ID, ch.Actor, ch.Kind, ch.Name))
+	}
+	if len(problems) > 0 {
+		c.Detail = strings.Join(problems, "; ")
 		return c
 	}
 	c.OK = true
@@ -243,6 +299,7 @@ func checkScorecard(project string) Check {
 
 // scorecardProblems checks one scorecard's text; run is its folder, where its receipts are.
 func scorecardProblems(rel, run, text string) []string {
+	self, _ := os.Stat(filepath.Join(run, "scorecard.md"))
 	var problems []string
 	var results []string
 	if notReached.MatchString(text) {
@@ -270,8 +327,12 @@ func scorecardProblems(rel, run, text string) []string {
 			if !strings.HasPrefix(p, run+string(filepath.Separator)) {
 				continue // a token that leaves the run's folder is not one of its receipts
 			}
-			if st, err := os.Stat(p); err != nil || !st.Mode().IsRegular() {
+			st, err := os.Stat(p)
+			if err != nil || !st.Mode().IsRegular() {
 				continue
+			}
+			if self != nil && os.SameFile(st, self) {
+				continue // the scorecard is not its own receipt
 			}
 			data, err := os.ReadFile(p)
 			if err != nil {
