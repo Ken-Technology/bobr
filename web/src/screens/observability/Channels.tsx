@@ -1,0 +1,143 @@
+// Copyright 2026 The bobr Authors
+// SPDX-License-Identifier: Apache-2.0
+
+// The Channels tab: each notification channel with Send test, the form that adds and edits one,
+// and where health notifications go.
+import { useState } from 'react';
+import { can, useSession } from '../../session/session';
+import { Button, Card, CardHeader, EmptyState, Field, Pill, Status } from '../../ui/kit';
+import { BAD_NAME, channelForm, type ChannelForm, type ChannelSpec, channelSpec, NAME, type Obs } from './observability';
+import { DeletePanel, FormPanel, TestLine, useSendTest } from './parts';
+
+const SET_HEALTH = `bobr set settings project --patch '{"observability":{"health_channel":"NAME"}}'`;
+
+export function Channels({ o }: { o: Obs }) {
+  const admin = can(useSession(), 'admin');
+  const [edit, setEdit] = useState<{ name?: string } | null>(null);
+  const [remove, setRemove] = useState<string | null>(null);
+  const channels = o.obs.channels ?? {};
+  const names = Object.keys(channels).sort();
+  const hc = o.obs.health_channel;
+  return (
+    <>
+      <div className="scroll">
+        <div className="content obs-stack">
+          <Card>
+            <CardHeader title="Channels">{admin && <Button size="sm" onClick={() => setEdit({})}>Add channel</Button>}</CardHeader>
+            <p className="obs-note">Alerts and health notifications go to these. Alerts name them in notify.</p>
+            {names.length ? (
+              <div className="obs-rows">
+                {names.map((n) => (
+                  <ChannelRow key={n} name={n} spec={channels[n]} admin={admin} onEdit={() => setEdit({ name: n })} onDelete={() => setRemove(n)} />
+                ))}
+              </div>
+            ) : (
+              <EmptyState title="No channels yet">Add a webhook or a Slack channel to get notifications.</EmptyState>
+            )}
+            <p className="obs-note obs-foot">
+              {hc ? (
+                <>Health notifications go to <span className="mono">{hc}</span></>
+              ) : (
+                <>Health notifications: not set (<code className="mono">{SET_HEALTH}</code>)</>
+              )}
+            </p>
+          </Card>
+        </div>
+      </div>
+      {edit && <ChannelPanel o={o} name={edit.name} onClose={() => setEdit(null)} />}
+      {remove && <DeletePanel o={o} what="channel" name={remove} field="channels" onClose={() => setRemove(null)} />}
+    </>
+  );
+}
+
+function ChannelRow({ name, spec, admin, onEdit, onDelete }: { name: string; spec: ChannelSpec; admin: boolean; onEdit(): void; onDelete(): void }) {
+  const test = useSendTest(`/admin/v1/channels/${encodeURIComponent(name)}/test`);
+  return (
+    <article className="obs-row" aria-label={name}>
+      <div className="obs-line">
+        <span className="obs-name mono">{name}</span>
+        <Pill tone="neutral">{spec.type}</Pill>
+        <span className="obs-url">
+          {spec.url ? <span className="mono" title={spec.url}>{spec.url}</span> : <>URL in secret <span className="mono">{spec.url_ref}</span></>}
+        </span>
+        {(spec.secret_ref || spec.disabled) && (
+          <span className="obs-meta">
+            {spec.secret_ref && <span>Signed with secret <span className="mono">{spec.secret_ref}</span></span>}
+            {spec.disabled && <Status tone="none">Off</Status>}
+          </span>
+        )}
+        {admin && (
+          <span className="obs-acts">
+            <Button size="xs" disabled={test.busy} onClick={() => void test.run()}>Send test</Button>
+            <Button size="xs" variant="ghost" onClick={onEdit}>Edit</Button>
+            <Button size="xs" variant="ghost" onClick={onDelete}>Delete</Button>
+          </span>
+        )}
+      </div>
+      <TestLine ok={test.ok} text={test.text} />
+    </article>
+  );
+}
+
+function ChannelPanel({ o, name: editing, onClose }: { o: Obs; name?: string; onClose(): void }) {
+  const old = editing === undefined ? undefined : o.obs.channels?.[editing];
+  const [name, setName] = useState(editing ?? '');
+  const [f, setF] = useState(() => channelForm(old));
+  const [errors, setErrors] = useState<Partial<Record<keyof ChannelForm | 'name', string>>>({});
+  const up = <K extends keyof ChannelForm>(k: K, v: ChannelForm[K]) => setF((p) => ({ ...p, [k]: v }));
+  const webhook = f.type === 'webhook';
+
+  function submit() {
+    const out = channelSpec(f, old);
+    let nameError: string | undefined;
+    if (editing === undefined) {
+      if (!NAME.test(name)) nameError = BAD_NAME;
+      else if (o.obs.channels?.[name]) nameError = `There is a channel named ${name} already.`;
+    }
+    setErrors({ ...out.errors, name: nameError });
+    const spec = out.spec;
+    if (!spec || nameError) return undefined;
+    const key = editing ?? name;
+    return (x: Obs['obs']) => ({ ...x, channels: { ...x.channels, [key]: spec } });
+  }
+
+  return (
+    <FormPanel title={editing === undefined ? 'New channel' : `Edit channel ${editing}`} o={o} onClose={onClose} onSubmit={submit}>
+      {editing === undefined && (
+        <Field label="Name" error={errors.name}>
+          <input className="input mono" value={name} autoComplete="off" spellCheck={false} onChange={(e) => setName(e.target.value)} />
+        </Field>
+      )}
+      <Field label="Type">
+        <select className="input" value={f.type} onChange={(e) => up('type', e.target.value)}>
+          <option value="webhook">webhook</option>
+          <option value="slack">slack</option>
+        </select>
+      </Field>
+      {webhook && (
+        <Field label="URL" error={errors.url} hint="Where the webhook posts. Or leave it empty and name a URL secret.">
+          <input
+            className="input mono" value={f.url} placeholder="https://hooks.example.com/bobr" autoComplete="off" spellCheck={false}
+            onChange={(e) => up('url', e.target.value)}
+          />
+        </Field>
+      )}
+      <Field
+        label="URL secret"
+        error={errors.url_ref}
+        hint={`${webhook ? 'A secret holding the URL' : "A secret holding Slack's incoming-webhook URL"}; store it with bobr secret set NAME --value -`}
+      >
+        <input className="input mono" value={f.url_ref} autoComplete="off" spellCheck={false} onChange={(e) => up('url_ref', e.target.value)} />
+      </Field>
+      {webhook && (
+        <Field label="Signing secret" hint="A secret whose value signs each body, sent as X-Bobr-Signature">
+          <input className="input mono" value={f.secret_ref} autoComplete="off" spellCheck={false} onChange={(e) => up('secret_ref', e.target.value)} />
+        </Field>
+      )}
+      <label className="check">
+        <input type="checkbox" checked={f.disabled} onChange={(e) => up('disabled', e.target.checked)} />
+        Disabled
+      </label>
+    </FormPanel>
+  );
+}
