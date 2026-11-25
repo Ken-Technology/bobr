@@ -102,7 +102,7 @@ Every other code comes from bobr: `unauthorized` (401, exit 3); `forbidden` (403
 - **Symptom:** `bobr serve` exits at once, or the container keeps restarting. `docker compose logs bobr` shows why.
 - **Cause and fix:**
   - A `config:` line names each missing or malformed variable, and bobr exits 2: set them ([Configuration](configuration.md)). `BOBR_MASTER_KEY` must be the base64 of exactly 32 bytes.
-  - `database:` means bobr could not connect. It retries for 30 seconds while the database is still starting, and fails at once on a wrong password or host: check `BOBR_DATABASE_URL`.
+  - `database:` means bobr could not connect. While it cannot reach the database, or the database answers that it is still starting, it retries once a second for 30 seconds, so a wrong host fails only after those 30 seconds. An error Postgres answers with, such as a wrong password, fails at once. Check `BOBR_DATABASE_URL`.
   - `migrate:` names the migration that failed ([Upgrades and migrations](upgrades-and-migrations.md#migrations)).
   - An address already in use: another process holds the port of `BOBR_LISTEN`.
 

@@ -38,7 +38,7 @@ The proxy sends each request to either process, and stops sending to one whose h
 
 ## A Compose example
 
-This file runs two bobr services, `bobr-a` and `bobr-b`, next to one Postgres, with the `.env` of the release `compose.yaml` ([Install](../install.md)). Each publishes its port on `127.0.0.1`, and each has its own home volume, so each has its own spill file. Take the bobr and Postgres `image` lines from your release's `compose.yaml`, which pin each image by digest:
+This file runs two bobr services, `bobr-a` and `bobr-b`, next to one Postgres, with the `.env` of the release `compose.yaml` ([Install](../install.md)). Each publishes its port on `127.0.0.1`, and each has its own home volume, so each has its own spill file. The `environment` block and the catalog mount are the release file's, so every line of your `.env` applies to both. `bobr-b` takes the environment from `bobr-a` through the YAML anchor, but its own `volumes:` replaces the list, so it names the catalog mount again. Take the bobr and Postgres `image` lines from your release's `compose.yaml`, which pin each image by digest:
 
 ```yaml
 name: bobr
@@ -57,11 +57,32 @@ services:
       - /tmp
     volumes:
       - bobr-a-home:/home/nonroot
+      - ./catalog:/catalog:ro
     stop_grace_period: 170s
     environment:
-      BOBR_DATABASE_URL: postgres://bobr:${POSTGRES_PASSWORD:?put it in .env}@postgres:5432/bobr?sslmode=disable
-      BOBR_MASTER_KEY: ${BOBR_MASTER_KEY:?put it in .env}
+      BOBR_DATABASE_URL: postgres://bobr:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is not set; put it in .env next to compose.yaml, see the README}@postgres:5432/bobr?sslmode=disable
+      BOBR_MASTER_KEY: ${BOBR_MASTER_KEY:?BOBR_MASTER_KEY is not set; put it in .env next to compose.yaml, see the README}
       BOBR_LEDGER_SPILL: /home/nonroot/ledger-spill.ndjson
+      # Optional. Empty means unset.
+      BOBR_PUBLIC_URL: ${BOBR_PUBLIC_URL:-}
+      BOBR_OIDC_ISSUER: ${BOBR_OIDC_ISSUER:-}
+      BOBR_OIDC_CLIENT_ID: ${BOBR_OIDC_CLIENT_ID:-}
+      BOBR_OIDC_CLIENT_SECRET: ${BOBR_OIDC_CLIENT_SECRET:-}
+      BOBR_OIDC_ALLOWED_DOMAINS: ${BOBR_OIDC_ALLOWED_DOMAINS:-}
+      BOBR_BOOTSTRAP_TOKEN: ${BOBR_BOOTSTRAP_TOKEN:-}
+      BOBR_SHUTDOWN_TIMEOUT: ${BOBR_SHUTDOWN_TIMEOUT:-}
+      BOBR_STREAM_IDLE_TIMEOUT: ${BOBR_STREAM_IDLE_TIMEOUT:-}
+      BOBR_OUTBOUND_PRIVATE: ${BOBR_OUTBOUND_PRIVATE:-}
+      BOBR_BODY_BUDGET: ${BOBR_BODY_BUDGET:-}
+      BOBR_MEDIA_MAX_BYTES: ${BOBR_MEDIA_MAX_BYTES:-}
+      BOBR_SPEECH_MAX_BYTES: ${BOBR_SPEECH_MAX_BYTES:-}
+      BOBR_MEDIA_FETCH: ${BOBR_MEDIA_FETCH:-}
+      BOBR_LOG_LEVEL: ${BOBR_LOG_LEVEL:-}
+      BOBR_BATCH_TICK: ${BOBR_BATCH_TICK:-}
+      BOBR_BATCH_WORKERS: ${BOBR_BATCH_WORKERS:-}
+      BOBR_CATALOG_DIR: /catalog
+      BOBR_CATALOG_OFFLINE: ${BOBR_CATALOG_OFFLINE:-}
+      BOBR_CATALOG_ADMIN_PROJECT: ${BOBR_CATALOG_ADMIN_PROJECT:-}
 
   bobr-b:
     <<: *bobr
@@ -69,6 +90,7 @@ services:
       - "127.0.0.1:8082:8080"
     volumes:
       - bobr-b-home:/home/nonroot
+      - ./catalog:/catalog:ro
 
   postgres:
     image: postgres:17
@@ -95,9 +117,11 @@ Put your proxy in front of `127.0.0.1:8081` and `127.0.0.1:8082`, with TLS ([Sec
 
 ```sh
 docker compose up -d --no-deps bobr-a
-curl -fsS http://127.0.0.1:8081/healthz
+until curl -fsS http://127.0.0.1:8081/healthz; do sleep 1; done
 docker compose up -d --no-deps bobr-b
 ```
+
+Until you recreate `bobr-b`, it runs the old version on the schema the new `bobr-a` migrated when it started. bobr does not check that the old code works with a newer schema ([Upgrades and migrations](upgrades-and-migrations.md#migrations)).
 
 ## How the two work on one database
 

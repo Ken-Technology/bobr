@@ -38,7 +38,7 @@ Compose publishes bobr's port on `127.0.0.1` only, so only this machine reaches 
 
 ## A release binary and your own Postgres
 
-You need a Postgres 17 database and a user that may create tables in it. Each release has one archive per system, named `bobr_<version>_<os>_<arch>.tar.gz`: `linux` and `darwin`, each on `amd64` and `arm64`. Each archive holds `bobr`, `fakevendor` (the fake vendor of the [Quickstart](quickstart.md)), `LICENSE` and `THIRD_PARTY_NOTICES`.
+You need a Postgres 17 database and a user that may create tables in it. Each release has one archive per system, named `bobr_<version>_<os>_<arch>.tar.gz`: `linux` and `darwin`, each on `amd64` and `arm64`. Each archive holds `bobr`, `fakevendor` (the fake vendor of the [Quickstart](quickstart.md)), `README.md`, `LICENSE`, `NOTICE` and `THIRD_PARTY_NOTICES`.
 
 `bobr serve` runs the server. It needs `BOBR_DATABASE_URL` and `BOBR_MASTER_KEY`, and it listens on `:8080`, every interface, unless `BOBR_LISTEN` says otherwise:
 

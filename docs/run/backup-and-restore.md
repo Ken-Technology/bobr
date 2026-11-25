@@ -47,17 +47,17 @@ With your own Postgres, run `pg_dump` against it with the same flags and the con
 Restore into an empty database, then start bobr on it with the same `BOBR_MASTER_KEY`. On a new machine with Compose, put the old `.env` next to `compose.yaml` (the master key must be the old one; `POSTGRES_PASSWORD` may be new), start Postgres alone, restore, then start bobr:
 
 ```sh
-docker compose up -d postgres
-docker compose exec -T postgres pg_restore -U bobr -d bobr --no-owner < bobr-2026-01-31.dump
+docker compose up -d --wait postgres
+docker compose exec -T postgres pg_restore -U bobr -d bobr --no-owner --single-transaction --exit-on-error < bobr-2026-01-31.dump
 docker compose up -d
-docker compose exec bobr bobr status --json   # "ready": true
+docker compose exec -e BOBR_KEY="<your admin key>" bobr bobr status --json   # "ready": true
 ```
 
-A new Postgres volume starts with an empty `bobr` database, which is what `pg_restore` needs. bobr applies any migration the restored database lacks when it starts, so a dump from an older release restores into a newer one ([Upgrades and migrations](upgrades-and-migrations.md)).
+A new Postgres volume starts with an empty `bobr` database, which is what `pg_restore` needs. `--wait` returns once Postgres answers its health check, since a new volume takes a few seconds to set up. `--single-transaction` and `--exit-on-error` restore all of the dump or nothing, so a failed restore leaves the database empty to try again, and you start bobr only after it succeeds. bobr applies any migration the restored database lacks when it starts, so a dump from an older release restores into a newer one ([Upgrades and migrations](upgrades-and-migrations.md)).
 
-A plain SQL dump works too: `pg_dump -U bobr -d bobr > bobr.sql` to take it, and `psql -U bobr -d bobr < bobr.sql` to restore it into an empty database.
+A plain SQL dump works too: `docker compose exec -T postgres pg_dump -U bobr -d bobr > bobr.sql` to take it, and `docker compose exec -T postgres psql -U bobr -d bobr --single-transaction -v ON_ERROR_STOP=1 < bobr.sql` to restore it into an empty database.
 
-The keys you had work again after the restore, since they are in the database. The CLI's config file is in the home volume: on a new machine, set `BOBR_KEY` to your admin key, or copy the backup of the volume back.
+The keys you had work again after the restore, since they are in the database. The CLI's config file, with the admin key `bobr init` saved, is in the home volume, which is empty on a new machine: pass your admin key in `BOBR_KEY`, as the last line above does.
 
 ## The registry alone, as a file
 
