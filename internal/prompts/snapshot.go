@@ -227,11 +227,15 @@ func (s *state) lookup(ref core.PromptRef) (core.PromptSpec, int64, error) {
 
 // resolve expands one version of prompt name into the prompt the call path serves.
 func (s *state) resolve(name string, version int64, spec core.PromptSpec) (*core.ResolvedPrompt, error) {
-	text, messages, includes, err := expand(spec, s.lookup)
+	// One walk expands spec and merges the included prompts' variables in; the hash covers them.
+	text, messages, includes, vars, err := expandWithVariables(versionName(name, version), spec, s.lookup)
 	if err != nil {
 		return nil, err
 	}
-	return buildResolved(name, version, spec, text, messages, includes), nil
+	p := buildResolved(name, version, spec, text, messages, includes)
+	p.Variables = vars
+	p.Hash = hashPrompt(p)
+	return p, nil
 }
 
 // fill sets the snapshot's three prompt maps: every version read, expanded, under "name@vN", and each label and

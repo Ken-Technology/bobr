@@ -391,7 +391,7 @@ type HistoryQuery struct {
 type ReviewQuery struct {
 	Project string
 	ID      int64  // one item, when set
-	Status  string // "" means open
+	Status  string // "" means open, "all" any status
 	Kind    string // "" means any
 }
 

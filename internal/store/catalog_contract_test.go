@@ -28,6 +28,8 @@ var catalogBuilt = map[string]bool{
 	"OldestProject": true, "ApplyBatch": true, "GetCatalogModel": true, "ListCatalogModels": true, "FamilyMembers": true,
 	"OffersFor": true, "PutListings": true, "ListListings": true, "AddReview": true,
 	"UsageSums": true, "ListNotices": true, "GetNotice": true, // catalog task 04: catalog_message.go
+	"AddMove": true, "ListMoves": true, "UpdateMove": true, "AddNotice": true, "HasNotice": true, // catalog task 03: catalog_moves.go
+	"ListReview": true, "ResolveReview": true, // catalog task 07: catalog_review.go
 }
 
 // TestCatalogStubsAnswerNotBuilt calls each method of core.CatalogStore on a PG with no pool: every stub answers

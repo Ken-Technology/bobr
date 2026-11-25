@@ -45,7 +45,10 @@ public sealed partial class BobrClient : IDisposable
     /// <param name="options">The connection (R1); null takes every default.</param>
     /// <param name="http">When given, the client uses it as is and never disposes it. Give it
     /// Timeout = InfiniteTimeSpan: the client applies its own timeout. When null, the client makes and owns one,
-    /// which never follows a redirect: a redirected call would be sent twice (R13), and a custom key header would go along.</param>
+    /// which never follows a redirect: a redirected call would be sent twice (R13), and a custom key header would go along.
+    /// Nor does it add trace headers of its own: the client sends exactly the trace context of R15. A given client whose
+    /// handler propagates the current activity (the .NET default) may add its tracestate beside your own traceparent;
+    /// set SocketsHttpHandler.ActivityHeadersPropagator to null to prevent that.</param>
     /// <exception cref="ArgumentException">The key is not printable ASCII.</exception>
     public BobrClient(BobrOptions? options = null, HttpClient? http = null)
     {
@@ -63,7 +66,7 @@ public sealed partial class BobrClient : IDisposable
         _configPath = string.IsNullOrEmpty(options.ConfigPath) ? null : options.ConfigPath;
         _queuePath = _configPath is null ? null : _configPath + ".queue";
         _ownsHttp = http is null;
-        _http = http ?? new HttpClient(new SocketsHttpHandler { AllowAutoRedirect = false }) { Timeout = Timeout.InfiniteTimeSpan };
+        _http = http ?? new HttpClient(new SocketsHttpHandler { AllowAutoRedirect = false, ActivityHeadersPropagator = null }) { Timeout = Timeout.InfiniteTimeSpan };
         LoadConfigFile();
         LoadQueueFile();
     }
@@ -73,6 +76,7 @@ public sealed partial class BobrClient : IDisposable
     public async Task<CallResult> CallAsync(CallRequest request, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(request);
+        request = ActiveTrace.Apply(request); // R15: the current activity's trace context
         var (response, failure) = await SendAsync(GatewayCall(request, stream: false), cancellationToken);
         if (Down(response, failure) is { } down)
         {
@@ -99,6 +103,7 @@ public sealed partial class BobrClient : IDisposable
     public async IAsyncEnumerable<StreamEvent> StreamAsync(CallRequest request, [EnumeratorCancellation] CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(request);
+        request = ActiveTrace.Apply(request); // R15: read when the stream starts, on the consumer's first MoveNextAsync
         var (response, direct) = await OpenStreamAsync(request, cancellationToken);
         if (direct is not null)
         {
@@ -348,6 +353,7 @@ public sealed partial class BobrClient : IDisposable
             ("X-Bobr-Operation", request.Operation), ("X-Bobr-Tenant", request.Tenant), ("X-Bobr-Entity", request.Entity),
             ("X-Bobr-Unit", request.Unit), ("X-Bobr-Session", request.Session), ("X-Bobr-Run", request.Run),
             ("traceparent", request.TraceParent), ("X-Bobr-Variant", request.Variant),
+            ("tracestate", string.IsNullOrEmpty(request.TraceParent) ? null : request.TraceState), // never without a traceparent (R15)
         };
         foreach (var (name, value) in headers)
         {

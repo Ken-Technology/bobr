@@ -269,6 +269,7 @@ type QuerySpec struct {
 	Where    string    `json:"where,omitempty"`    // the filter grammar (see Filter)
 	Since    time.Time `json:"since,omitzero"`
 	Until    time.Time `json:"until,omitzero"`
+	Window   string    `json:"window,omitempty"`   // a saved view only: from that long ago until now, like "24h"
 	Interval string    `json:"interval,omitempty"` // "" | "hour" | "day" | "week": a series over time
 	Compare  string    `json:"compare,omitempty"`  // "" | "previous" | "week"
 	Order    string    `json:"order,omitempty"`    // "<measure>" lowest first, "-<measure>" highest first, "delta:<measure>" most grown first

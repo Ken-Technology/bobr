@@ -315,6 +315,7 @@ func TestExporterSetReplaces(t *testing.T) {
 }
 
 func TestCallUnaffectedByDeadExporter(t *testing.T) {
+	otel.ShortWaits(t) // the dead exporter's tries end within flushNow's 10 seconds
 	srv, _ := exportSlice(t)
 	l, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {

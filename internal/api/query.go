@@ -24,6 +24,10 @@ func (a *API) postQuery(w http.ResponseWriter, r *http.Request) {
 		writeError(w, FormatAdmin, http.StatusBadRequest, "invalid", err.Error())
 		return
 	}
+	if q.Window != "" {
+		writeError(w, FormatAdmin, http.StatusBadRequest, "invalid", "window is only for a saved view")
+		return
+	}
 	p := principal(r)
 	if q.Saved != "" {
 		var err error
