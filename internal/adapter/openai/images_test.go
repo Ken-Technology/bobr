@@ -1,0 +1,302 @@
+// Copyright 2026 The bobr Authors
+// SPDX-License-Identifier: Apache-2.0
+
+package openai
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"reflect"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/Ken-Technology/bobr/internal/core"
+	"github.com/Ken-Technology/bobr/internal/sessionpin"
+)
+
+// The golden files in testdata/images are recorded from OpenAI's public image API reference
+// (POST /v1/images/generations): request_*.json is a canonical request and the body bobr must send,
+// answer_*.json a vendor answer and the canonical answer it must give, error_*.json a vendor error and its kind.
+
+// imageGot is one request an imageServer received.
+type imageGot struct {
+	Method, Path string
+	Header       http.Header
+	Body         []byte
+}
+
+// imageServer answers every request with status, headers and body, and sends each request it gets on the
+// returned channel.
+func imageServer(t *testing.T, status int, headers map[string]string, body []byte) (*httptest.Server, chan imageGot) {
+	t.Helper()
+	got := make(chan imageGot, 8)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		b, _ := io.ReadAll(r.Body)
+		got <- imageGot{r.Method, r.URL.Path, r.Header.Clone(), b}
+		for k, v := range headers {
+			w.Header().Set(k, v)
+		}
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(status)
+		_, _ = w.Write(body)
+	}))
+	t.Cleanup(srv.Close)
+	return srv, got
+}
+
+// imageTarget is a target on srv's base URL + "/v1/" (a trailing "/" the adapter trims), with key k.
+func imageTarget(srv *httptest.Server, vendorModel string) core.Target {
+	return core.Target{Adapter: "openai", Vendor: "v", BaseURL: srv.URL + "/v1/", APIKey: "k", VendorModel: vendorModel}
+}
+
+// imageGoldens returns the golden files that match pattern, failing the test when none does.
+func imageGoldens(t *testing.T, pattern string) []string {
+	t.Helper()
+	files, err := filepath.Glob(filepath.Join("testdata", "images", pattern))
+	if err != nil || len(files) == 0 {
+		t.Fatalf("no golden files %s: %v", pattern, err)
+	}
+	return files
+}
+
+// imageReadGolden decodes a golden file into v, refusing a field v does not have.
+func imageReadGolden(t *testing.T, file string, v any) {
+	t.Helper()
+	raw, err := os.ReadFile(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(v); err != nil {
+		t.Fatalf("%s: %v", file, err)
+	}
+}
+
+// imageJSONEqual reports whether a and b hold the same JSON value.
+func imageJSONEqual(t *testing.T, a, b []byte) bool {
+	t.Helper()
+	var x, y any
+	if err := json.Unmarshal(a, &x); err != nil {
+		t.Fatalf("%v: %s", err, a)
+	}
+	if err := json.Unmarshal(b, &y); err != nil {
+		t.Fatalf("%v: %s", err, b)
+	}
+	return reflect.DeepEqual(x, y)
+}
+
+// imageOK is a minimal answer the request tests are served.
+var imageOK = []byte(`{"created":1,"data":[{"b64_json":"aGk="}]}`)
+
+func TestImageGoldenRequests(t *testing.T) {
+	for _, file := range imageGoldens(t, "request_*.json") {
+		t.Run(filepath.Base(file), func(t *testing.T) {
+			var g struct {
+				Request     core.ImageRequest `json:"request"`
+				VendorModel string            `json:"vendor_model"`
+				Body        json.RawMessage   `json:"body"`
+			}
+			imageReadGolden(t, file, &g)
+			srv, got := imageServer(t, 200, nil, imageOK)
+			if _, err := New(srv.Client()).Image(context.Background(), imageTarget(srv, g.VendorModel), &g.Request); err != nil {
+				t.Fatal(err)
+			}
+			r := <-got
+			if r.Method != http.MethodPost || r.Path != "/v1/images/generations" {
+				t.Errorf("%s %s, want POST /v1/images/generations", r.Method, r.Path)
+			}
+			if r.Header.Get("Authorization") != "Bearer k" || r.Header.Get("Content-Type") != "application/json" ||
+				r.Header.Get("Accept") != "application/json" {
+				t.Errorf("headers %v", r.Header)
+			}
+			if !imageJSONEqual(t, r.Body, g.Body) {
+				t.Errorf("body\n got %s\nwant %s", r.Body, g.Body)
+			}
+		})
+	}
+}
+
+func TestImageGoldenAnswers(t *testing.T) {
+	for _, file := range imageGoldens(t, "answer_*.json") {
+		t.Run(filepath.Base(file), func(t *testing.T) {
+			var g struct {
+				Status  int                `json:"status"`
+				Request core.ImageRequest  `json:"request"`
+				Body    json.RawMessage    `json:"body"`
+				Answer  core.ImageResponse `json:"answer"`
+			}
+			imageReadGolden(t, file, &g)
+			srv, _ := imageServer(t, g.Status, nil, g.Body)
+			out, err := New(srv.Client()).Image(context.Background(), imageTarget(srv, "m"), &g.Request)
+			if err != nil {
+				t.Fatal(err)
+			}
+			got, _ := json.Marshal(out)
+			want, _ := json.Marshal(g.Answer)
+			if !imageJSONEqual(t, got, want) {
+				t.Errorf("answer\n got %s\nwant %s", got, want)
+			}
+			if err := core.ValidFacts(out.Usage.Facts); err != nil {
+				t.Errorf("facts: %v", err)
+			}
+		})
+	}
+}
+
+func TestImageGoldenErrors(t *testing.T) {
+	for _, file := range imageGoldens(t, "error_*.json") {
+		t.Run(filepath.Base(file), func(t *testing.T) {
+			var g struct {
+				Status      int               `json:"status"`
+				Headers     map[string]string `json:"headers"`
+				Body        json.RawMessage   `json:"body"`
+				Kind        core.ErrorKind    `json:"kind"`
+				RetryAfterS int               `json:"retry_after_s"`
+			}
+			imageReadGolden(t, file, &g)
+			srv, _ := imageServer(t, g.Status, g.Headers, g.Body)
+			out, err := New(srv.Client()).Image(context.Background(), imageTarget(srv, "m"), &core.ImageRequest{Prompt: "p"})
+			var ve *core.VendorError
+			if out != nil || !errors.As(err, &ve) {
+				t.Fatalf("got %+v, %v; want only a *core.VendorError", out, err)
+			}
+			if ve.Kind != g.Kind || ve.HTTPStatus != g.Status || ve.RetryAfter != time.Duration(g.RetryAfterS)*time.Second {
+				t.Errorf("got kind %s, status %d, retry after %v; want %s, %d, %ds", ve.Kind, ve.HTTPStatus, ve.RetryAfter, g.Kind, g.Status, g.RetryAfterS)
+			}
+			if ve.Message == "" {
+				t.Error("no message")
+			}
+		})
+	}
+}
+
+// An empty data array is billed but serves nothing: the response, which holds the usage, and an empty_output
+// error, together.
+func TestImageEmptyData(t *testing.T) {
+	srv, _ := imageServer(t, 200, nil, []byte(`{"created": 1, "data": [], "quality": "high",
+		"usage": {"input_tokens": 20, "output_tokens": 0, "input_tokens_details": {"image_tokens": 0}}}`))
+	out, err := New(srv.Client()).Image(context.Background(), imageTarget(srv, "m"), &core.ImageRequest{Prompt: "p", Size: "1024x1024"})
+	var ve *core.VendorError
+	if !errors.As(err, &ve) || ve.Kind != core.ErrEmptyOutput || ve.Message != "the vendor answered no image" || ve.HTTPStatus != 200 {
+		t.Fatalf("error %v, want empty_output: the vendor answered no image", err)
+	}
+	if out == nil || out.Usage.InputTokens != 20 || out.Usage.Units != 0 || out.Usage.UnitKind != core.UnitImage ||
+		len(out.Images) != 0 || out.Usage.Raw == nil ||
+		!reflect.DeepEqual(out.Usage.Facts, map[string]string{"size": "1024x1024", "quality": "high"}) {
+		t.Fatalf("response %+v, want the usage kept", out)
+	}
+}
+
+func TestImageNotAnAnswer(t *testing.T) {
+	for _, body := range []string{`{"id": "x"}`, `{"data": null}`, `not json`, `[]`, `{"data": {"url": "x"}}`} {
+		srv, _ := imageServer(t, 200, nil, []byte(body))
+		out, err := New(srv.Client()).Image(context.Background(), imageTarget(srv, "m"), &core.ImageRequest{Prompt: "p"})
+		var ve *core.VendorError
+		if out != nil || !errors.As(err, &ve) || ve.Kind != core.ErrBadOutput || ve.Message != "the vendor's answer is not an image answer" {
+			t.Errorf("%s: got %+v, %v; want bad_output", body, out, err)
+		}
+	}
+}
+
+func TestImageAnswerTooLarge(t *testing.T) {
+	old := imageMaxAnswer
+	imageMaxAnswer = 64
+	t.Cleanup(func() { imageMaxAnswer = old })
+	prefix, suffix := `{"created":1,"data":[{"b64_json":"`, `"}]}`
+	body := []byte(prefix + strings.Repeat("A", 100-len(prefix)-len(suffix)) + suffix)
+	srv, _ := imageServer(t, 200, nil, body)
+	out, err := New(srv.Client()).Image(context.Background(), imageTarget(srv, "m"), &core.ImageRequest{Prompt: "p"})
+	var ve *core.VendorError
+	if out != nil || !errors.As(err, &ve) || ve.Kind != core.ErrBadOutput || ve.HTTPStatus != 200 ||
+		ve.Message != "the vendor's answer is larger than 100 MiB" {
+		t.Fatalf("got %+v, %v; want bad_output", out, err)
+	}
+
+	// An answer of exactly the cap is read.
+	imageMaxAnswer = len(imageOK)
+	srv, _ = imageServer(t, 200, nil, imageOK)
+	if _, err := New(srv.Client()).Image(context.Background(), imageTarget(srv, "m"), &core.ImageRequest{Prompt: "p"}); err != nil {
+		t.Fatalf("an answer of exactly the cap: %v", err)
+	}
+}
+
+func TestImageKeyHeader(t *testing.T) {
+	srv, got := imageServer(t, 200, nil, imageOK)
+	tg := imageTarget(srv, "m")
+	tg.KeyHeader = "api-key"
+	tg.Headers = map[string]string{"X-Extra": "yes", "OpenAI-Organization": "org-1"}
+	if _, err := New(srv.Client()).Image(context.Background(), tg, &core.ImageRequest{Prompt: "p"}); err != nil {
+		t.Fatal(err)
+	}
+	r := <-got
+	if r.Header.Get("api-key") != "k" || r.Header.Get("Authorization") != "" {
+		t.Errorf("api-key %q, Authorization %q; want k and none", r.Header.Get("api-key"), r.Header.Get("Authorization"))
+	}
+	if r.Header.Get("X-Extra") != "yes" || r.Header.Get("OpenAI-Organization") != "org-1" {
+		t.Errorf("the target's headers did not arrive: %v", r.Header)
+	}
+}
+
+// A "request" privacy claim's body fields are sent, never over a field bobr wrote: the openai adapter is declared
+// to send them for every type it serves.
+func TestImageExtraBody(t *testing.T) {
+	srv, got := imageServer(t, 200, nil, imageOK)
+	tg := imageTarget(srv, "dall-e-3")
+	tg.ExtraBody = map[string]json.RawMessage{"zdr": json.RawMessage(`true`), "model": json.RawMessage(`"other"`)}
+	if _, err := New(srv.Client()).Image(context.Background(), tg, &core.ImageRequest{Prompt: "p"}); err != nil {
+		t.Fatal(err)
+	}
+	if r := <-got; !imageJSONEqual(t, r.Body, []byte(`{"model":"dall-e-3","prompt":"p","zdr":true}`)) {
+		t.Errorf("body %s", r.Body)
+	}
+}
+
+// A negative n and token counts out of range never reach the vendor or the row.
+func TestImageClamps(t *testing.T) {
+	srv, got := imageServer(t, 200, nil, []byte(`{"created": -5, "data": [{"url": "https://images.example/a.png"}],
+		"usage": {"input_tokens": -3, "output_tokens": 10, "input_tokens_details": {"image_tokens": 7},
+		"output_tokens_details": {"image_tokens": 99}}}`))
+	out, err := New(srv.Client()).Image(context.Background(), imageTarget(srv, "m"), &core.ImageRequest{Prompt: "p", N: -2})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r := <-got; !imageJSONEqual(t, r.Body, []byte(`{"model":"m","prompt":"p"}`)) {
+		t.Errorf("body %s", r.Body)
+	}
+	u := out.Usage
+	if out.Created != 0 || u.InputTokens != 0 || u.ImageInputTokens != 0 || u.OutputTokens != 10 || u.ImageOutputTokens != 10 {
+		t.Errorf("created %d, usage %+v", out.Created, u)
+	}
+}
+
+// A request that gets no answer goes through transportError: a fixed message, never the address dialed.
+func TestImageTransportError(t *testing.T) {
+	srv, _ := imageServer(t, 200, nil, imageOK)
+	tg := imageTarget(srv, "m")
+	srv.Close()
+	_, err := New(srv.Client()).Image(context.Background(), tg, &core.ImageRequest{Prompt: "p"})
+	var ve *core.VendorError
+	if !errors.As(err, &ve) || ve.Kind != core.ErrServer || ve.Message != "connection failed" {
+		t.Fatalf("got %v, want server_error: connection failed", err)
+	}
+}
+
+func TestImageRegistered(t *testing.T) {
+	if !slices.Contains(core.ServedTypes(core.VendorSpec{Adapter: "openai"}), core.TypeImage) {
+		t.Errorf("the openai adapter serves %v, want image among them", core.ServedTypes(core.VendorSpec{Adapter: "openai"}))
+	}
+	im, ok := core.AdapterAs[core.Imager](sessionpin.CacheKeys(New(http.DefaultClient)))
+	if !ok || im == nil {
+		t.Fatal("core.AdapterAs[core.Imager] does not find Image under sessionpin.CacheKeys")
+	}
+}
