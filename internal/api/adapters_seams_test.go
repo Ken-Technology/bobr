@@ -59,8 +59,6 @@ func TestAdaptersStubRoutes(t *testing.T) {
 		role    core.Role4Key
 		openai  bool
 	}{
-		{"POST /v1/ocr", core.RoleCall, true},
-		{"POST /v1/images/generations", core.RoleCall, true},
 		{"GET /admin/v1/calls/{id}/verdicts", core.RoleRead, false},
 		{"POST /admin/v1/vendors/{name}/test", core.RoleAdmin, false},
 		{"GET /admin/v1/adapters", core.RoleRead, false},

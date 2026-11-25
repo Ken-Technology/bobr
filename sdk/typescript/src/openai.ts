@@ -85,6 +85,7 @@ export function headerResult(h: Headers, via: CallResult["via"]): CallResult {
     costUsd: Number.isFinite(usd) ? usd : null,
     fellBack: h.get("x-bobr-fell-back") === "true",
     via,
+    traceId: h.get("x-bobr-trace-id") ?? "",
   };
 }
 
