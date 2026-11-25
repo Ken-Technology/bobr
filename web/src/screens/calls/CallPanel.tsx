@@ -9,8 +9,9 @@ import { ApiError } from '../../api/client';
 import type { CallDetail, CallRow, CaptureText } from '../../api/types';
 import { dateShort, duration, money, timeOfDay, tokens } from '../../lib/format';
 import { useApi } from '../../lib/useApi';
-import { EmptyState, ErrorState, Icon, type IconName, Kbd, Panel, Status } from '../../ui/kit';
-import { errorWords, finishNote, statusOf } from './calls';
+import { EmptyState, ErrorState, Icon, type IconName, Kbd, Panel, Pill, Status } from '../../ui/kit';
+import type { TenantKeyList } from '../registry/registry';
+import { errorWords, finishNote, pickOf, statusOf } from './calls';
 import { LIMIT, type Parsed, parseRequest, parseResponse, type Turn } from './capture';
 
 const is404 = (e: unknown) => e instanceof ApiError && e.status === 404;
@@ -145,6 +146,19 @@ function Note({ icon, title, children }: { icon: IconName; title: string; childr
   );
 }
 
+// KeyHint shows a tenant key as its id and, when the tenant's key list still has it, its hint.
+// It never shows more: the list holds no key.
+function KeyHint({ tenant, id }: { tenant?: string; id?: string }) {
+  const list = useApi<TenantKeyList>(id && tenant ? `/admin/v1/tenants/${encodeURIComponent(tenant)}/keys` : null, { limit: 500 });
+  if (!id) return null;
+  // Loading, a failed or not yet built list, and a revoked key (no longer listed) all show the id alone.
+  const key = list.error ? undefined : list.data?.keys?.find((k) => k.id === id);
+  return <span className="mono">{key ? `key ${id}, hint ...${key.hint}` : `key ${id}`}</span>;
+}
+
+// zeroRetention reports whether a row's privacy requirement, as the ledger writes it, holds zdr.
+const zeroRetention = (r: CallRow) => (r.privacy ?? '').split(', ').includes('zdr');
+
 // Captured asks for the text only when no attempt is sensitive and one kept text.
 function Captured({ id, attempts }: { id: string; attempts: CallRow[] }) {
   const sensitive = attempts.find((a) => a.sensitive);
@@ -156,7 +170,9 @@ function Captured({ id, attempts }: { id: string; attempts: CallRow[] }) {
   if (sensitive) {
     return (
       <Note icon="lock" title="Not stored">
-        {`${sensitive.operation} is marked sensitive. bobr keeps tokens, cost and timing for it, but never the request or response text.`}
+        {zeroRetention(sensitive)
+          ? 'This call required zero retention. bobr keeps tokens, cost and timing for it, but never the request or response text.'
+          : `${sensitive.operation} is marked sensitive. bobr keeps tokens, cost and timing for it, but never the request or response text.`}
       </Note>
     );
   }
@@ -181,6 +197,7 @@ function Detail({ id, attempts }: { id: string; attempts: CallRow[] }) {
   const first = attempts[0];
   const last = attempts[attempts.length - 1];
   const cost = attempts.reduce((sum, a) => sum + (a.cost_usd ?? 0), 0);
+  const pick = pickOf(last);
   return (
     <>
       <div className="pmeta">
@@ -188,6 +205,20 @@ function Detail({ id, attempts }: { id: string; attempts: CallRow[] }) {
         <span className="mono">{first.call_id || id}</span>
         {last.tenant && <span>Tenant <span className="mono">{last.tenant}</span></span>}
         {last.entity && <span>Entity <span className="mono">{last.entity}</span></span>}
+        {last.payer === 'tenant'
+          ? <span>Paid by tenant <KeyHint tenant={last.tenant} id={last.tenant_key_id} /></span>
+          : <span>Paid by operator</span>}
+        {last.privacy && (
+          <span>
+            Privacy <span className="mono">{last.privacy}</span> <Status tone={last.privacy_met ? 'ok' : 'fail'}>{last.privacy_met ? 'met' : 'not met'}</Status>
+          </span>
+        )}
+        {pick && (
+          <span>
+            Picked <span className="mono">{pick.picked}</span>
+            {pick.stale && <> <Pill tone="amber" title={`${last.model} ran: the pick is no longer allowed`}>stale</Pill></>}
+          </span>
+        )}
       </div>
       <div className="pstats">
         <div><small>Cost</small><b>{money(cost)}</b></div>
