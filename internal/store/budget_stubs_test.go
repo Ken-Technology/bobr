@@ -44,13 +44,6 @@ func TestBudgetStubs(t *testing.T) {
 		}},
 		{"ListCapacity", func() error { _, err := st.ListCapacity(ctx, "demo", "", ""); return err }},
 		{"CapacityUsage", func() error { _, err := st.CapacityUsage(ctx, "demo", now); return err }},
-		// budgets 12
-		{"SetHold", func() error { return st.SetHold(ctx, core.VendorHold{}) }},
-		{"Holds", func() error { _, err := st.Holds(ctx); return err }},
-		{"ReleaseHold", func() error {
-			_, err := st.ReleaseHold(ctx, "demo", core.HoldRelease{Vendor: "fake-a"}, audit, true)
-			return err
-		}},
 		// budgets 13
 		{"PutBills", func() error { _, err := st.PutBills(ctx, "demo", nil, audit, true); return err }},
 		{"ReconcileBills", func() error { _, err := st.ReconcileBills(ctx, core.BillFilter{Project: "demo"}); return err }},
