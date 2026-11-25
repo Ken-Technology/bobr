@@ -88,7 +88,9 @@ func (v HTTPVerifier) Verify(ctx context.Context, vendor core.VendorSpec, key st
 }
 
 // modelsRequest answers the model list's URL and the headers that carry key, and false when bobr
-// does not know how this vendor takes a key (another adapter, no key_header).
+// does not know how this vendor takes a key (another adapter, no key_header), or when the key is not a header
+// key (another auth mode, a service-account key say) or the vendor is on a platform: such a secret is never
+// sent as a key.
 //
 // The URL is the base URL, trailing "/" trimmed, + "/v1/models" for anthropic (whose base URL has no /v1, as
 // the adapter posts to /v1/messages) and + "/models" for any other adapter (an openai base URL holds /v1). The
@@ -96,6 +98,9 @@ func (v HTTPVerifier) Verify(ctx context.Context, vendor core.VendorSpec, key st
 // call, then the key, which wins over a vendor header of the same name: "<key_header>: <key>" when key_header
 // is set, else "Authorization: Bearer <key>" for openai and "x-api-key: <key>" for anthropic.
 func modelsRequest(v core.VendorSpec, key string) (url string, h http.Header, ok bool) {
+	if (v.Auth != "" && v.Auth != core.AuthHeader) || v.Platform != "" {
+		return "", nil, false
+	}
 	base := strings.TrimRight(v.BaseURL, "/")
 	h = http.Header{}
 	url = base + "/models"
