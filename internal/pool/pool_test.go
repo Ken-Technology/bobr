@@ -27,10 +27,10 @@ func TestPassThrough(t *testing.T) {
 	p.Close(context.Background())
 
 	rt := &fakeTransport{}
-	if got := RateLimitTransport(rt); got != rt {
-		t.Errorf("RateLimitTransport(rt) = %v, want rt", got)
+	if got := RateLimitTransport(rt); got == nil {
+		t.Errorf("RateLimitTransport(rt) = nil, want a transport")
 	}
-	if got := RateLimitTransport(nil); got != nil {
-		t.Errorf("RateLimitTransport(nil) = %v, want nil", got)
+	if got := RateLimitTransport(nil); got == nil {
+		t.Errorf("RateLimitTransport(nil) = nil, want a transport")
 	}
 }

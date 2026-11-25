@@ -362,14 +362,33 @@ func (s *PG) MoveRows(ctx context.Context, jobID string, moves []core.RowMove) (
 	if len(moves) == 0 {
 		return 0, nil
 	}
-	moved := 0
+	var moved []int64
 	err := s.writeTx(ctx, nil, func(tx pgx.Tx) error {
 		var err error
-		moved, err = moveRows(ctx, tx, jobID, moves)
+		moved, err = moveRows(ctx, tx, jobID, moves, false)
 		return err
 	})
 	if err != nil {
 		return 0, err
+	}
+	return len(moved), nil
+}
+
+func (s *PG) AppendAttempts(ctx context.Context, jobID string, moves []core.RowMove) ([]int64, error) {
+	if !isUUID(jobID) {
+		return nil, jobNotFound(jobID)
+	}
+	if len(moves) == 0 {
+		return []int64{}, nil
+	}
+	var moved []int64
+	err := s.writeTx(ctx, nil, func(tx pgx.Tx) error {
+		var err error
+		moved, err = moveRows(ctx, tx, jobID, moves, true)
+		return err
+	})
+	if err != nil {
+		return nil, err
 	}
 	return moved, nil
 }
@@ -383,9 +402,11 @@ type oldRow struct {
 
 // moveRows applies moves in tx under the job's row lock: the rows are read and locked, the moves whose row is in
 // From are applied in one statement, and the job's counts, totals and bytes change by what moved in one more.
-func moveRows(ctx context.Context, tx pgx.Tx, jobID string, moves []core.RowMove) (int, error) {
+// With onceEach, a move whose Attempt is set applies only while the row's attempts are below its number. It
+// answers the seqs that moved, in seq order.
+func moveRows(ctx context.Context, tx pgx.Tx, jobID string, moves []core.RowMove, onceEach bool) ([]int64, error) {
 	if err := lockJob(ctx, tx, jobID); err != nil {
-		return 0, err
+		return nil, err
 	}
 	bySeq := make(map[int64]core.RowMove, len(moves))
 	seqs := make([]int64, 0, len(moves))
@@ -399,7 +420,7 @@ func moveRows(ctx context.Context, tx pgx.Tx, jobID string, moves []core.RowMove
 	rows, err := tx.Query(ctx, `SELECT seq, state, request IS NOT NULL, bytes FROM batch_rows
 		WHERE job_id = $1 AND seq = ANY($2) ORDER BY seq FOR UPDATE`, jobID, seqs)
 	if err != nil {
-		return 0, err
+		return nil, err
 	}
 	for rows.Next() {
 		var seq int64
@@ -407,26 +428,26 @@ func moveRows(ctx context.Context, tx pgx.Tx, jobID string, moves []core.RowMove
 		var state string
 		if err := rows.Scan(&seq, &state, &o.hasText, &o.bytes); err != nil {
 			rows.Close()
-			return 0, err
+			return nil, err
 		}
 		o.state = core.RowState(state)
 		old[seq] = o
 	}
 	rows.Close()
 	if err := rows.Err(); err != nil {
-		return 0, err
+		return nil, err
 	}
 
 	var a rowMoveArrays
 	for _, seq := range seqs {
 		if o, ok := old[seq]; ok && o.state == bySeq[seq].From {
 			if err := a.add(bySeq[seq]); err != nil {
-				return 0, err
+				return nil, err
 			}
 		}
 	}
 	if len(a.seq) == 0 {
-		return 0, nil
+		return []int64{}, nil
 	}
 	updated, err := tx.Query(ctx, `UPDATE batch_rows r SET
 			state = m.to_state,
@@ -447,28 +468,30 @@ func moveRows(ctx context.Context, tx pgx.Tx, jobID string, moves []core.RowMove
 			AS m(seq, from_state, to_state, set_chunk, chunk_id, set_lane, lane, exclude, attempt, cost, result, set_error,
 				error_kind, error_message, drop_text, sensitive)
 		WHERE r.job_id = $1 AND r.seq = m.seq AND r.state = m.from_state
+			AND (NOT $18 OR m.attempt IS NULL OR r.attempts < (m.attempt::jsonb->>'attempt')::int)
 		RETURNING r.seq, r.lane`,
 		jobID, a.seq, a.from, a.to, a.setChunk, a.chunk, a.setLane, a.lane, a.exclude, a.attempt, a.cost, a.result,
-		a.setError, a.errorKind, a.errorMessage, a.drop, a.sensitive)
+		a.setError, a.errorKind, a.errorMessage, a.drop, a.sensitive, onceEach)
 	if err != nil {
-		return 0, err
+		return nil, err
 	}
 	var d jobDelta
-	moved := 0
+	moved := []int64{}
 	for updated.Next() {
 		var seq int64
 		var lane string
 		if err := updated.Scan(&seq, &lane); err != nil {
 			updated.Close()
-			return 0, err
+			return nil, err
 		}
-		moved++
+		moved = append(moved, seq)
 		d.row(bySeq[seq], old[seq], lane)
 	}
 	updated.Close()
 	if err := updated.Err(); err != nil {
-		return 0, err
+		return nil, err
 	}
+	slices.Sort(moved)
 	return moved, d.apply(ctx, tx, jobID)
 }
 

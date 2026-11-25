@@ -16,12 +16,15 @@ import (
 // The operations the variant cases use, on top of the acceptance slice. support.ab has three variants:
 // default and b at weight 50 (b with max tokens 64), and cand at weight 0 (max tokens 32), which only a
 // call naming it runs. support.locked has none; lockResolver marks its config no_direct_fallback.
+// support.cached, for the cache cases, has the response cache on at temperature 0, so an identical
+// call with a tenant is a hit.
 const (
 	abOperation     = "support.ab"
 	lockedOperation = "support.locked"
+	cachedOperation = "support.cached"
 )
 
-// registerCaseOperations writes support.ab and support.locked through the admin API.
+// registerCaseOperations writes support.ab, support.locked and support.cached through the admin API.
 func registerCaseOperations(t *testing.T, srv *servertest.Server) {
 	t.Helper()
 	specs := map[string]string{
@@ -29,8 +32,9 @@ func registerCaseOperations(t *testing.T, srv *servertest.Server) {
 			`{"name":"default","weight":50},{"name":"b","weight":50,"settings":{"max_tokens":64}},` +
 			`{"name":"cand","weight":0,"settings":{"max_tokens":32}}]}`,
 		lockedOperation: `{"group":"support","type":"chat","settings":{"model":"small-1","max_tokens":512}}`,
+		cachedOperation: `{"group":"support","type":"chat","settings":{"model":"small-1","max_tokens":512,"temperature":0,"cache":{"response":true}}}`,
 	}
-	for _, name := range []string{abOperation, lockedOperation} {
+	for _, name := range []string{abOperation, lockedOperation, cachedOperation} {
 		resp, body := srv.Do(t, "PUT", "/admin/v1/objects/operation/"+name, `{"spec":`+specs[name]+`}`, core.HeaderReason, "sdk cases")
 		if resp.StatusCode != http.StatusOK {
 			t.Fatalf("register %s: %d %s", name, resp.StatusCode, body)
