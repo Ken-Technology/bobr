@@ -12,7 +12,15 @@
     "build": "tsc -p tsconfig.json",
     "test": "node --test dist/test/unit.test.js"
   },
+  "peerDependencies": {
+    "@opentelemetry/api": ">=1.1.0 <2.0.0"
+  },
+  "peerDependenciesMeta": {
+    "@opentelemetry/api": { "optional": true }
+  },
   "devDependencies": {
+    "@opentelemetry/api": "1.10.0",
+    "@opentelemetry/context-async-hooks": "3.1.1",
     "@types/node": "26.6.6",
     "typescript": "7.0.2"
   }

@@ -50,9 +50,13 @@ func TestNotBuilt(t *testing.T) {
 			msg := tc.pattern + " is not built yet"
 			e, _ := v["error"].(map[string]any)
 			switch tc.format {
-			case FormatAdmin, FormatLangfuse: // the Langfuse format is written as the admin one until its task builds it
+			case FormatAdmin:
 				if len(v) != 1 || e["code"] != "not_found" || e["message"] != msg {
 					t.Fatalf("admin format: %v", v)
+				}
+			case FormatLangfuse:
+				if len(v) != 2 || v["error"] != "LangfuseNotFoundError" || v["message"] != msg {
+					t.Fatalf("langfuse format: %v", v)
 				}
 			case FormatOpenAI:
 				if e["code"] != "not_found" || e["type"] != "invalid_request_error" || e["message"] != msg {

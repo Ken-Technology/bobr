@@ -1,0 +1,79 @@
+# Copyright 2026 The bobr Authors
+# SPDX-License-Identifier: Apache-2.0
+
+# The batch demo: Postgres, bobr with a one-second batch tick, and two fake vendors that take any key:
+# fake-a answers like OpenAI on port 9901 and fake-b like Anthropic on port 9902. Everything is published
+# on 127.0.0.1 only. Put the two lines the root compose.yaml asks for in examples/batch/.env:
+#
+#   BOBR_MASTER_KEY=<the output of: openssl rand -base64 32>
+#   POSTGRES_PASSWORD=<the output of: openssl rand -hex 16>
+#
+# then, from the repo root:
+#
+#   docker compose -f examples/batch/compose.yaml up -d --build
+#
+# README.md next to this file has the steps after that.
+
+name: bobr-batch-demo
+
+services:
+  postgres:
+    # postgres:17, as the root compose.yaml pins it
+    image: postgres:17@sha256:223efeb196329b55b3b9a13db144956411dbc18e727e59f681c3e0aede6475cf
+    environment:
+      POSTGRES_USER: bobr
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is not set; put it in examples/batch/.env, see this file's top}
+      POSTGRES_DB: bobr
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "bobr", "-d", "bobr"]
+      interval: 2s
+      timeout: 5s
+      retries: 30
+
+  bobr:
+    build: ../..
+    pull_policy: build
+    depends_on:
+      postgres:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:${BOBR_PORT:-8080}:8080"
+    read_only: true
+    tmpfs:
+      - /tmp
+    volumes:
+      # bobr init writes its config file here, and the ledger keeps its spill file here.
+      - bobr-home:/home/nonroot
+    environment:
+      BOBR_DATABASE_URL: postgres://bobr:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is not set; put it in examples/batch/.env, see this file's top}@postgres:5432/bobr?sslmode=disable
+      BOBR_MASTER_KEY: ${BOBR_MASTER_KEY:?BOBR_MASTER_KEY is not set; put it in examples/batch/.env, see this file's top}
+      BOBR_LEDGER_SPILL: /home/nonroot/ledger-spill.ndjson
+      # One scheduler round a second, so a demo job moves while you watch.
+      BOBR_BATCH_TICK: 1s
+
+  # bobr reaches the fakes by their service names: demo.yaml names http://fake-a:9901/v1 and http://fake-b:9902.
+  fake-a:
+    build:
+      context: ../..
+      dockerfile: examples/batch/fakevendor.Dockerfile
+    pull_policy: build
+    command: ["-listen", "0.0.0.0:9901"]
+    ports:
+      - "127.0.0.1:9901:9901"
+    read_only: true
+
+  fake-b:
+    build:
+      context: ../..
+      dockerfile: examples/batch/fakevendor.Dockerfile
+    pull_policy: build
+    command: ["-listen", "0.0.0.0:9902"]
+    ports:
+      - "127.0.0.1:9902:9902"
+    read_only: true
+
+volumes:
+  bobr-home:
+  postgres-data:

@@ -1920,7 +1920,10 @@ export interface paths {
             };
             cookie?: never;
         };
-        /** How many units and days a test on this operation needs */
+        /**
+         * How many units and days a test on this operation needs
+         * @description Reads one call metric's baseline mean and per-unit variance from the operation's trusted gateway calls since the start of the window, with any experiment, then answers the smallest units per arm at which a 50/50 test finds the relative change mde, for a fixed test and for a sequential one, and the days each takes at the traffic share. Outcome and score metrics answer 400.
+         */
         get: operations["planExperiment"];
         put?: never;
         post?: never;
@@ -2544,7 +2547,8 @@ export interface paths {
          * Reject a review item
          * @description Needs the `change` role. Closes the item and changes nothing else. An
          *     item that is not open answers `conflict`. With `dry_run=true`,
-         *     nothing is written.
+         *     nothing is written. With `undo=true`, a rejected `unmatched` item
+         *     opens again and any other item answers `conflict`.
          */
         post: operations["rejectReview"];
         delete?: never;
@@ -3099,7 +3103,8 @@ export interface paths {
          * One prompt in Langfuse's shape
          * @description Langfuse's public prompt API, so a Langfuse SDK can fetch prompts
          *     from bobr: `label` (default `production`) or `version`; with
-         *     `resolve=false`, includes stay as dependency tags. Errors are
+         *     `resolve=false`, includes stay as dependency tags. With
+         *     `If-None-Match` equal to its `ETag`, answers 304. Errors are
          *     Langfuse's `{"message", "error"}`.
          */
         get: operations["langfuseGetPrompt"];
@@ -3192,7 +3197,8 @@ export interface paths {
         };
         /**
          * List the saved views
-         * @description The project's shared views and the caller's own, by name.
+         * @description Every preset, then the project's shared views, then the caller's own,
+         *     each by name.
          */
         get: operations["listViews"];
         put?: never;
@@ -3206,7 +3212,11 @@ export interface paths {
     "/admin/v1/views/{name}": {
         parameters: {
             query?: {
-                /** @description `true`: the shared view of this name. `false` or absent: the caller's own. */
+                /**
+                 * @description `true`: the shared view of this name, or the preset. `false` or
+                 *     absent: the caller's own; GET falls back to the shared view, then
+                 *     the preset.
+                 */
                 shared?: boolean;
             };
             header?: never;
@@ -6670,8 +6680,15 @@ export interface components {
             share: number;
             /** Format: date-time */
             since: string;
+            /**
+             * Format: int64
+             * @description The units the baseline read.
+             */
+            units: number;
             baseline: number;
+            /** @description The variance of one unit's contribution, n times the variance of the baseline. */
             unit_variance: number;
+            /** @description The units over the days with calls, at least 1. */
             units_per_day: number;
             units_per_arm: components["schemas"]["PlanCounts"];
             /**
@@ -9674,6 +9691,16 @@ export interface components {
             change_id: number;
             /** Format: date-time */
             created_at: string;
+            /**
+             * Format: int64
+             * @description The change this version's change reverted, when it was a revert.
+             */
+            revert_of?: number;
+            /**
+             * @description The prompt's type at this version; absent for a delete.
+             * @enum {string}
+             */
+            type?: "text" | "chat";
         };
         PromptDiff: {
             name: string;
@@ -9751,6 +9778,12 @@ export interface components {
             /** @description How many UTF-8 bytes (not characters) at the start of the rendered prompt hold no variable, so a vendor prompt cache can keep them. */
             cacheable_prefix: number;
             includes?: components["schemas"]["PromptVersionRef"][];
+            /** @description The label rendered; absent for a version or a draft. */
+            label?: string;
+            /** @description The variables of the whole expanded template. */
+            variables?: components["schemas"]["PromptVariable"][];
+            /** @description The rendered version's hash, as ResolvedPrompt has it. */
+            hash?: string;
         };
         PushPromptsRequest: {
             prompts: components["schemas"]["PushPrompt"][];
@@ -9836,6 +9869,8 @@ export interface components {
         };
         FetchedPromptList: {
             prompts: components["schemas"]["ResolvedPrompt"][];
+            /** @description The label asked, production when none was. */
+            label?: string;
         };
         /** @description One prompt version in the shape of Langfuse's public API. */
         LangfusePrompt: {
@@ -10836,6 +10871,8 @@ export interface components {
             since?: string;
             /** Format: date-time */
             until?: string;
+            /** @description Only in a saved view: from that long ago until now, a whole number followed by m, h or d (a day is 24 hours). A view takes window or since, not both. POST /admin/v1/query refuses it in its body. */
+            window?: string;
             /**
              * @description A series over time, in UTC buckets. Absent means one row per key.
              * @enum {string}
@@ -11020,6 +11057,16 @@ export interface components {
             calls: number;
             /** Format: int64 */
             spans: number;
+        };
+        /**
+         * @description The OTLP error body, a `google.rpc.Status`: the gRPC code of the HTTP
+         *     status (3 for 400, 413 and 415; 5 for 404; 8 for 429; 14 for 503;
+         *     13 otherwise) and why.
+         */
+        OtlpStatus: {
+            /** Format: int32 */
+            code: number;
+            message: string;
         };
         /** @description The OTLP JSON `ExportTraceServiceResponse`. */
         OtlpTraceResponse: {
@@ -11694,6 +11741,20 @@ export interface components {
             };
             content: {
                 "application/json": components["schemas"]["Error"];
+            };
+        };
+        /**
+         * @description An error of `POST /otlp/v1/traces`: an OTLP `google.rpc.Status`, in
+         *     the encoding of the request (JSON when its `Content-Type` was
+         *     neither).
+         */
+        OtlpError: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": components["schemas"]["OtlpStatus"];
+                "application/x-protobuf": string;
             };
         };
         /**
@@ -15834,15 +15895,16 @@ export interface operations {
     };
     planExperiment: {
         parameters: {
-            query?: {
-                metric?: string;
+            query: {
+                /** @description A call metric, such as cost_per_call. */
+                metric: string;
                 /** @description The smallest relative change worth finding. */
-                mde?: number;
+                mde: number;
                 alpha?: number;
                 power?: number;
                 /** @description The share of the operation's traffic the test gets, both arms together. */
                 share?: number;
-                /** @description Read the baseline from calls at or after this time. */
+                /** @description Read the baseline from calls at or after this time: an RFC 3339 time, a number of days back from now such as 14d, or a duration back from now such as 36h. 14 days back when left out. */
                 since?: string;
                 /** @description Read the baseline from this variant's calls; every variant when left out. */
                 variant?: string;
@@ -16828,8 +16890,8 @@ export interface operations {
     catalogReview: {
         parameters: {
             query?: {
-                /** @description Absent means open. */
-                status?: "open" | "accepted" | "rejected" | "closed";
+                /** @description Absent means all. */
+                status?: "open" | "accepted" | "rejected" | "closed" | "all";
                 kind?: "unmatched" | "conflict" | "tie" | "hold" | "probe" | "guard";
             };
             header?: never;
@@ -16897,6 +16959,8 @@ export interface operations {
             query?: {
                 /** @description Validate and answer what would happen, without writing. */
                 dry_run?: components["parameters"]["DryRun"];
+                /** @description Reopen a rejected `unmatched` item instead of rejecting. */
+                undo?: boolean;
             };
             header: {
                 /** @description Why this write is made. Stored on the change. At most 1,000 bytes of valid UTF-8, with no control characters. */
@@ -17690,7 +17754,10 @@ export interface operations {
                 version?: number;
                 resolve?: boolean;
             };
-            header?: never;
+            header?: {
+                /** @description The `ETag` of an earlier answer; the route answers 304 while it still holds. */
+                "If-None-Match"?: components["parameters"]["IfNoneMatch"];
+            };
             path: {
                 /** @description A prompt name, 1-256 characters of segments of a-z, 0-9, ".", "_" and "-", each starting with a letter or digit, joined by "/" and sent as %2F, with no "..". */
                 name: components["parameters"]["PromptName"];
@@ -17702,11 +17769,20 @@ export interface operations {
             /** @description The prompt. */
             200: {
                 headers: {
+                    ETag: components["headers"]["ETag"];
                     [name: string]: unknown;
                 };
                 content: {
                     "application/json": components["schemas"]["LangfusePrompt"];
                 };
+            };
+            /** @description The prompt has not changed since the `ETag` sent; no body. */
+            304: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             400: components["responses"]["LangfuseFailed"];
             401: components["responses"]["LangfuseFailed"];
@@ -17747,8 +17823,8 @@ export interface operations {
         parameters: {
             query?: never;
             header?: {
-                /** @description `gzip` when the body is gzipped. */
-                "Content-Encoding"?: "gzip";
+                /** @description `gzip` when the body is gzipped; none or `identity` when it is not. */
+                "Content-Encoding"?: "gzip" | "identity";
             };
             path?: never;
             cookie?: never;
@@ -17773,28 +17849,35 @@ export interface operations {
                     "application/x-protobuf": string;
                 };
             };
-            400: components["responses"]["Invalid"];
+            /**
+             * @description The body is not an OTLP trace export or not gzip, or it holds more
+             *     than 10,000 spans, more than 1,000,000 OTLP objects (spans,
+             *     events, links, attributes and their values), or more spans than
+             *     the project takes in a minute; send smaller batches. gRPC code 3
+             *     (`INVALID_ARGUMENT`).
+             */
+            400: components["responses"]["OtlpError"];
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
-            /** @description OTLP ingest is not built in this server. Code `not_found`. */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Error"];
-                };
-            };
-            /** @description The body, or the body once unzipped, is too large. Code `invalid`. */
-            413: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Error"];
-                };
-            };
-            /** @description The project sent more spans this minute than its limit. Try again after `Retry-After`. */
+            /** @description OTLP ingest is not built in this server. gRPC code 5 (`NOT_FOUND`). */
+            404: components["responses"]["OtlpError"];
+            /**
+             * @description The body is larger than 8 MiB as sent, or 64 MiB once unzipped.
+             *     gRPC code 3 (`INVALID_ARGUMENT`).
+             */
+            413: components["responses"]["OtlpError"];
+            /**
+             * @description `Content-Type` is not `application/x-protobuf` or
+             *     `application/json`, or `Content-Encoding` is not `gzip` or none.
+             *     gRPC code 3 (`INVALID_ARGUMENT`).
+             */
+            415: components["responses"]["OtlpError"];
+            /**
+             * @description The project sent more spans this minute than its limit
+             *     (`observability.ingest.max_spans_per_minute`, 60,000 by default).
+             *     Nothing of the request was taken; send it again after
+             *     `Retry-After`. gRPC code 8 (`RESOURCE_EXHAUSTED`).
+             */
             429: {
                 headers: {
                     /** @description Seconds to wait before trying again. */
@@ -17802,18 +17885,27 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Error"];
+                    "application/json": components["schemas"]["OtlpStatus"];
+                    "application/x-protobuf": string;
                 };
             };
-            /** @description bobr cannot take spans in right now. Try again after `Retry-After`. */
+            /**
+             * @description The database did not take the spans in time, or the server was
+             *     already ingesting two requests for a second, with `Retry-After`
+             *     (gRPC code 14, `UNAVAILABLE`, in the request's encoding): nothing
+             *     of the request was taken; send it again. Or bobr cannot check keys
+             *     right now (code
+             *     `unavailable` with `Retry-After`, as on every route).
+             */
             503: {
                 headers: {
-                    /** @description Seconds to wait before trying again. */
+                    /** @description Seconds to wait before trying again, when set. */
                     "Retry-After"?: number;
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Error"];
+                    "application/json": components["schemas"]["OtlpStatus"] | components["schemas"]["Error"];
+                    "application/x-protobuf": string;
                 };
             };
         };
@@ -17890,7 +17982,11 @@ export interface operations {
     getView: {
         parameters: {
             query?: {
-                /** @description `true`: the shared view of this name. `false` or absent: the caller's own. */
+                /**
+                 * @description `true`: the shared view of this name, or the preset. `false` or
+                 *     absent: the caller's own; GET falls back to the shared view, then
+                 *     the preset.
+                 */
                 shared?: boolean;
             };
             header?: never;
@@ -17911,6 +18007,7 @@ export interface operations {
                     "application/json": components["schemas"]["View"];
                 };
             };
+            400: components["responses"]["Invalid"];
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
@@ -17919,7 +18016,11 @@ export interface operations {
     putView: {
         parameters: {
             query?: {
-                /** @description `true`: the shared view of this name. `false` or absent: the caller's own. */
+                /**
+                 * @description `true`: the shared view of this name, or the preset. `false` or
+                 *     absent: the caller's own; GET falls back to the shared view, then
+                 *     the preset.
+                 */
                 shared?: boolean;
             };
             header?: never;
@@ -17952,7 +18053,11 @@ export interface operations {
     deleteView: {
         parameters: {
             query?: {
-                /** @description `true`: the shared view of this name. `false` or absent: the caller's own. */
+                /**
+                 * @description `true`: the shared view of this name, or the preset. `false` or
+                 *     absent: the caller's own; GET falls back to the shared view, then
+                 *     the preset.
+                 */
                 shared?: boolean;
             };
             header?: never;
@@ -17973,6 +18078,7 @@ export interface operations {
                     "application/json": components["schemas"]["ViewDeleted"];
                 };
             };
+            400: components["responses"]["Invalid"];
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
@@ -17980,7 +18086,10 @@ export interface operations {
     };
     listAlerts: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description Only this alert. No live alert of that name answers 404. */
+                name?: string;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -17998,6 +18107,7 @@ export interface operations {
             };
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
         };
     };
     listAlertEvents: {

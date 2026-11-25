@@ -1,0 +1,125 @@
+// Copyright 2026 The bobr Authors
+// SPDX-License-Identifier: Apache-2.0
+
+// The Diff tab: two versions side by side in a read-only MergeView, the variables the newer one
+// adds and removes, and both versions' measured stats next to it. @codemirror/merge loads on first
+// use, as the rest of CodeMirror does.
+import { useEffect, useRef } from 'react';
+import { count, duration, money, percent } from '../../lib/format';
+import { useApi } from '../../lib/useApi';
+import { navigate } from '../../shell/route';
+import { Card, EmptyState, ErrorState, Field } from '../../ui/kit';
+import { detailHref, perCall } from './Detail';
+import { loadCodeMirror, shadowParent } from './shared/CodeEditor';
+import type { PromptDiff, PromptSpec, PromptStats, PromptVersion } from './shared/types';
+
+// sorted is v with every object's keys in order, so the JSON of two versions lines up.
+function sorted(v: unknown): unknown {
+  if (Array.isArray(v)) return v.map(sorted);
+  if (v && typeof v === 'object') return Object.fromEntries(Object.keys(v).sort().map((k) => [k, sorted((v as Record<string, unknown>)[k])]));
+  return v;
+}
+
+// diffDocument is what the diff compares: a text prompt's text, a chat prompt's messages as
+// indented JSON with sorted keys.
+export function diffDocument(spec: PromptSpec): string {
+  return spec.type === 'chat' ? JSON.stringify(sorted(spec.messages ?? []), null, 2) : (spec.text ?? '');
+}
+
+// MergeDiff is a read-only MergeView of a and b, mounted in a shadow root as every editor is.
+function MergeDiff({ a, b, labelA, labelB }: { a: string; b: string; labelA: string; labelB: string }) {
+  const host = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    let live = true;
+    let made: { view: { destroy(): void }; parent: HTMLElement } | undefined;
+    void Promise.all([loadCodeMirror(), import('@codemirror/merge')]).then(([cm, merge]) => {
+      if (!live || !host.current) return;
+      const { root, parent } = shadowParent(host.current);
+      const side = (label: string) => [
+        cm.state.EditorState.readOnly.of(true),
+        cm.view.EditorView.lineWrapping,
+        cm.view.EditorView.contentAttributes.of({ 'aria-label': label }),
+        cm.templateMarks,
+        cm.editorTheme,
+      ];
+      const view = new merge.MergeView({ a: { doc: a, extensions: side(labelA) }, b: { doc: b, extensions: side(labelB) }, parent, root, gutter: true });
+      made = { view, parent };
+    });
+    return () => {
+      live = false;
+      made?.view.destroy();
+      made?.parent.remove();
+    };
+  }, [a, b, labelA, labelB]);
+  return <div ref={host} className="pr-merge" />;
+}
+
+function Stats({ from, to, stats }: { from: number; to: number; stats?: PromptStats }) {
+  const [a, b] = [from, to].map((v) => stats?.versions.find((s) => s.version === v));
+  const rows: [string, (s: NonNullable<typeof a>) => string][] = [
+    ['Calls, 7 days', (s) => count(s.calls)],
+    ['Errors per call', (s) => percent(s.errors / s.calls)],
+    ['Cost per call', (s) => money(s.cost_usd / s.calls)],
+    ['p50 latency', (s) => duration(s.p50_ms)],
+    ['p95 latency', (s) => duration(s.p95_ms)],
+  ];
+  return (
+    <Card className="pr-dstats">
+      <table className="pr-table" aria-label="Stats of both versions">
+        <thead><tr><th>Measured</th><th className="mono">v{from}</th><th className="mono">v{to}</th></tr></thead>
+        <tbody>
+          {rows.map(([label, f]) => (
+            <tr key={label}><td>{label}</td><td>{perCall(a, f)}</td><td>{perCall(b, f)}</td></tr>
+          ))}
+        </tbody>
+      </table>
+    </Card>
+  );
+}
+
+export function DiffTab({ name, newest, query, stats }: { name: string; newest: number; query: URLSearchParams; stats?: PromptStats }) {
+  const path = `/admin/v1/prompts/${encodeURIComponent(name)}`;
+  const to = Number(query.get('to')) || newest;
+  const from = Number(query.get('from')) || Math.max(1, to - 1);
+  const one = newest < 2;
+  const a = useApi<PromptVersion>(one ? null : path, { version: from });
+  const b = useApi<PromptVersion>(one ? null : path, { version: to });
+  const d = useApi<PromptDiff>(one ? null : `${path}/diff`, { from, to });
+  if (one) return <EmptyState title="This prompt has one version: there is nothing to compare yet." />;
+
+  const versions = Array.from({ length: newest }, (_, i) => newest - i);
+  const pick = (label: string, value: number, set: (v: number) => string) => (
+    <Field label={label}>
+      <select className="input mono" value={value} onChange={(e) => navigate(set(Number(e.target.value)))}>
+        {versions.map((v) => <option key={v} value={v}>v{v}</option>)}
+      </select>
+    </Field>
+  );
+  const error = a.error ?? b.error;
+  return (
+    <div className="pr-stack">
+      <div className="pr-picks">
+        {pick('From', from, (v) => detailHref(name, { tab: 'diff', from: v, to }))}
+        {pick('To', to, (v) => detailHref(name, { tab: 'diff', from, to: v }))}
+        {d.data && (
+          <dl className="pr-vardiff">
+            <div><dt>variables added</dt><dd className="mono">{d.data.variables_added.join(', ') || '-'}</dd></div>
+            <div><dt>variables removed</dt><dd className="mono">{d.data.variables_removed.join(', ') || '-'}</dd></div>
+          </dl>
+        )}
+        {d.error !== undefined && <span className="pr-err">{d.error instanceof Error ? d.error.message : 'The diff did not load.'}</span>}
+      </div>
+      <div className="pr-diff">
+        {error ? (
+          <ErrorState error={error} onRetry={() => { a.reload(); b.reload(); }} />
+        ) : a.data && b.data ? (
+          <Card className="pr-dcard">
+            <div className="pr-dhead"><span className="mono">v{from}</span><span className="mono">v{to}</span></div>
+            <MergeDiff a={diffDocument(a.data.spec)} b={diffDocument(b.data.spec)} labelA={`Version ${from}`} labelB={`Version ${to}`} />
+          </Card>
+        ) : <div />}
+        <Stats from={from} to={to} stats={stats} />
+      </div>
+    </div>
+  );
+}

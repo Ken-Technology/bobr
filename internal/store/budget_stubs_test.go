@@ -25,23 +25,6 @@ func TestBudgetStubs(t *testing.T) {
 		name string
 		call func() error
 	}{
-		// budgets 04
-		{"RecentTryCosts", func() error { _, err := st.RecentTryCosts(ctx, now, 200); return err }},
-		// budgets 05
-		{"ClaimAlert", func() error { _, _, err := st.ClaimAlert(ctx, core.BudgetAlert{}); return err }},
-		{"MarkAlertDelivered", func() error { return st.MarkAlertDelivered(ctx, 1, &now, "") }},
-		{"ListBudgetAlerts", func() error { _, err := st.ListBudgetAlerts(ctx, core.BudgetAlertFilter{Project: "demo"}); return err }},
-		// budgets 06
-		{"BudgetForecast", func() error {
-			_, err := st.BudgetForecast(ctx, "demo", map[string]core.BudgetSpec{"b1": spec}, now)
-			return err
-		}},
-		// budgets 07
-		{"BudgetDefs", func() error { _, err := st.BudgetDefs(ctx, "demo"); return err }},
-		{"Recount", func() error { return st.Recount(ctx, "demo", "b1", spec, now) }},
-		{"LedgerSum", func() error { _, _, err := st.LedgerSum(ctx, "demo", spec, now); return err }},
-		{"PreviewBudget", func() error { _, err := st.PreviewBudget(ctx, "demo", spec, now); return err }},
-		{"UntrustedSpend", func() error { _, err := st.UntrustedSpend(ctx, "demo", spec, now); return err }},
 		// budgets 08
 		{"ListBudgets", func() error { _, err := st.ListBudgets(ctx, "demo", now); return err }},
 		{"BudgetBuckets", func() error { _, _, err := st.BudgetBuckets(ctx, core.BudgetBucketFilter{Project: "demo"}); return err }},
