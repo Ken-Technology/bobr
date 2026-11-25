@@ -204,6 +204,9 @@ func (j *jobs) Start(ctx context.Context, p core.Principal, jobID string) (*core
 		}
 		deadline = now.Add(d)
 	}
+	if err := j.e.Steps.Capper.AtStart(ctx, j.e.tick(now), job); err != nil {
+		return nil, err
+	}
 	open := job.Spec.Open
 	moved, err := j.e.Store.MoveBatchJob(ctx, p.Project, job.ID, core.JobDraft, core.JobRunning,
 		core.JobMove{Open: &open, StartedAt: &now, DeadlineAt: &deadline, NextTickAt: &now})
