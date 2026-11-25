@@ -13,6 +13,7 @@ import (
 	"strconv"
 
 	"github.com/Ken-Technology/bobr/internal/core"
+	"github.com/Ken-Technology/bobr/internal/langfuse"
 )
 
 // ErrorFormat is how a route writes its errors.
@@ -22,7 +23,7 @@ const (
 	FormatAdmin     ErrorFormat = iota // {"error": {"code", "message"}}
 	FormatOpenAI                       // {"error": {"message", "type", "param": null, "code"}}
 	FormatAnthropic                    // {"type": "error", "error": {"type", "message"}}
-	FormatLangfuse                     // Langfuse's {"message", "error"}; until the Langfuse API task builds it, written as FormatAdmin
+	FormatLangfuse                     // Langfuse's {"message", "error"}; its key check also reads Basic auth
 )
 
 type adminError struct {
@@ -82,6 +83,8 @@ func writeError(w http.ResponseWriter, f ErrorFormat, status int, code, message 
 		var e anthropicError
 		e.Type, e.Error.Type, e.Error.Message = "error", anthropicType(status), message
 		writeJSON(w, status, e)
+	case FormatLangfuse: // code is not sent: Langfuse names an error by its status
+		writeJSON(w, status, langfuse.Error{Message: message, Error: langfuseErrorName(status)})
 	default:
 		writeJSON(w, status, adminError{Error: errorDetail{Code: code, Message: message}})
 	}
@@ -293,6 +296,30 @@ func anthropicType(status int) string {
 		return "api_error"
 	}
 	return "invalid_request_error"
+}
+
+// langfuseErrorName is the name Langfuse gives an error of this status.
+func langfuseErrorName(status int) string {
+	switch status {
+	case http.StatusBadRequest:
+		return "InvalidRequestError"
+	case http.StatusUnauthorized:
+		return "UnauthorizedError"
+	case http.StatusForbidden:
+		return "ForbiddenError"
+	case http.StatusNotFound:
+		return "LangfuseNotFoundError"
+	case http.StatusMethodNotAllowed:
+		return "MethodNotAllowedError"
+	case http.StatusConflict:
+		return "LangfuseConflictError"
+	case http.StatusServiceUnavailable:
+		return "ServiceUnavailableError"
+	}
+	if status >= 500 {
+		return "InternalServerError"
+	}
+	return "InvalidRequestError"
 }
 
 // writeStoreError maps a store error: a *core.CheckError 409 check_failed with its checks in the admin

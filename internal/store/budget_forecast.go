@@ -4,15 +4,196 @@
 package store
 
 import (
+	"cmp"
 	"context"
+	"slices"
+	"strings"
 	"time"
 
 	"github.com/Ken-Technology/bobr/internal/core"
 )
 
-// Forecasts: the budget store method task 06 of the budgets workstream builds. It answers ErrNotBuilt until
-// then.
+// Forecasts: when each bucket of a budget runs out at its recent rate. The forecast is a straight line on
+// purpose: it is easy to explain, and a daily pattern evens out over 7 days.
 
+// forecastHorizon caps how far ahead a run-out time goes, so a tiny rate never overflows a time.Duration.
+const forecastHorizon = 100 * 365 * 24 * time.Hour
+
+// forecastBudget is one budget being forecast.
+type forecastBudget struct {
+	name, hash string
+	spec       core.BudgetSpec    // with defaults
+	start, end time.Time          // the current window; end is zero for total
+	since      time.Time          // the start of the period the rate is measured over
+	period     map[string]float64 // each bucket's spend in the period, in the budget's metric
+}
+
+// forecastGroup is one group of the period's ledger rows that share every field a budget matches on.
+type forecastGroup struct {
+	row    core.CallRow
+	usd    float64
+	tokens float64
+	calls  int64
+}
+
+// BudgetForecast says when each bucket of each budget given runs out at its recent rate, by budget name.
+//
+// The period runs from since to now: since is the later of now - 7 days and the window's start, and
+// now - 24 hours when that leaves less than a day. The rate is the bucket's spend in the period, matched
+// by the same rules counting uses, over the period's length in days. Remaining is the bucket's limit
+// minus its counted spend in the current window, at least 0, and the bucket runs out remaining / rate
+// days from now: in the window when that is before the window ends, or for total within 7 days. A
+// bucket with nothing remaining runs out now and is not in the window: the exhausted alert covers it.
+//
+// Only buckets with spend in the period are forecast. Each budget's list is sorted by run-out time, then
+// bucket, and a budget with no forecast has no key. A total budget that has not started is skipped.
 func (s *PG) BudgetForecast(ctx context.Context, project string, budgets map[string]core.BudgetSpec, now time.Time) (map[string][]core.BudgetForecast, error) {
-	return nil, ErrNotBuilt
+	now = now.UTC()
+	out := map[string][]core.BudgetForecast{}
+	bySince := map[time.Time][]*forecastBudget{} // every key is UTC, so equal times are equal keys
+	all := make([]*forecastBudget, 0, len(budgets))
+	for name, spec := range budgets {
+		spec = spec.Defaults()
+		start, end := spec.WindowAt(now)
+		if spec.Window == core.BudgetTotal && start.After(now) {
+			continue
+		}
+		since := now.Add(-7 * 24 * time.Hour)
+		if start.After(since) {
+			since = start
+		}
+		if now.Sub(since) < 24*time.Hour {
+			since = now.Add(-24 * time.Hour)
+		}
+		b := &forecastBudget{name: name, hash: spec.CountHash(), spec: spec, start: start, end: end, since: since, period: map[string]float64{}}
+		bySince[since] = append(bySince[since], b)
+		all = append(all, b)
+	}
+	if len(all) == 0 {
+		return out, nil
+	}
+
+	// The period's spend: one query per distinct since, matched in Go so counting and forecasting share
+	// one matching rule.
+	for since, group := range bySince {
+		groups, err := s.forecastGroups(ctx, project, since, now)
+		if err != nil {
+			return nil, err
+		}
+		for _, b := range group {
+			for _, g := range groups {
+				if !b.spec.MatchesRow(g.row) {
+					continue
+				}
+				bucket, ok := b.spec.BucketOfRow(g.row)
+				if !ok {
+					continue
+				}
+				switch b.spec.Metric {
+				case core.BudgetTokens:
+					b.period[bucket] += g.tokens
+				case core.BudgetCalls:
+					b.period[bucket] += float64(g.calls) * b.spec.RowAmount(g.row)
+				default:
+					b.period[bucket] += g.usd
+				}
+			}
+		}
+	}
+
+	counted, err := s.forecastSpent(ctx, project, all)
+	if err != nil {
+		return nil, err
+	}
+
+	for _, b := range all {
+		days := now.Sub(b.since).Hours() / 24
+		var list []core.BudgetForecast
+		for bucket, sum := range b.period {
+			if !(sum > 0) {
+				continue
+			}
+			rate := sum / days
+			spent := counted[b.name][bucket]
+			remaining := max(0, b.spec.LimitFor(bucket)-spent)
+			f := core.BudgetForecast{Bucket: bucket, Spent: spent, Remaining: remaining, RatePerDay: rate, Since: b.since}
+			at := now
+			if remaining > 0 {
+				d := remaining / rate * 24 * float64(time.Hour)
+				if !(d < float64(forecastHorizon)) {
+					d = float64(forecastHorizon)
+				}
+				at = now.Add(time.Duration(d))
+				if b.end.IsZero() {
+					f.RunsOutInWindow = at.Before(now.Add(7 * 24 * time.Hour))
+				} else {
+					f.RunsOutInWindow = at.Before(b.end)
+				}
+			}
+			f.RunsOutAt = &at
+			list = append(list, f)
+		}
+		if len(list) == 0 {
+			continue
+		}
+		slices.SortFunc(list, func(x, y core.BudgetForecast) int {
+			return cmp.Or(x.RunsOutAt.Compare(*y.RunsOutAt), strings.Compare(x.Bucket, y.Bucket))
+		})
+		out[b.name] = list
+	}
+	return out, nil
+}
+
+// forecastGroups reads the project's trusted ledger rows from since to now, grouped by every field a
+// budget matches on, buckets by or counts by.
+func (s *PG) forecastGroups(ctx context.Context, project string, since, now time.Time) ([]forecastGroup, error) {
+	rows, _ := s.pool.Query(ctx, `
+		SELECT vendor, model, grp, operation, tenant, payer, status, error_kind,
+			SUM(cost_usd)::float8,
+			SUM(input_tokens + cache_read_tokens + cache_write_tokens + cache_write_long_tokens + reasoning_tokens + output_tokens)::float8,
+			COUNT(*)
+		FROM calls
+		WHERE project = $1 AND trusted AND started_at >= $2 AND started_at < $3
+		GROUP BY 1, 2, 3, 4, 5, 6, 7, 8`, project, since, now)
+	defer rows.Close()
+	var out []forecastGroup
+	for rows.Next() {
+		g := forecastGroup{row: core.CallRow{Trusted: true}}
+		r := &g.row
+		var errorKind string
+		if err := rows.Scan(&r.Vendor, &r.Model, &r.Group, &r.Operation, &r.Tenant, &r.Payer, &r.Status, &errorKind,
+			&g.usd, &g.tokens, &g.calls); err != nil {
+			return nil, err
+		}
+		r.ErrorKind = core.ErrorKind(errorKind)
+		out = append(out, g)
+	}
+	return out, rows.Err()
+}
+
+// forecastSpent reads the counted spend of each budget's current window: spent by budget, then bucket.
+func (s *PG) forecastSpent(ctx context.Context, project string, budgets []*forecastBudget) (map[string]map[string]float64, error) {
+	bs, hs, ws := make([]string, len(budgets)), make([]string, len(budgets)), make([]time.Time, len(budgets))
+	for i, b := range budgets {
+		bs[i], hs[i], ws[i] = b.name, b.hash, b.start
+	}
+	rows, _ := s.pool.Query(ctx, `
+		SELECT s.budget, s.bucket, s.spent::float8 FROM budget_spend s
+		JOIN unnest($2::text[], $3::text[], $4::timestamptz[]) AS k(b, h, w)
+			ON s.budget = k.b AND s.def_hash = k.h AND s.window_start = k.w
+		WHERE s.project = $1`, project, bs, hs, ws)
+	defer rows.Close()
+	out := map[string]map[string]float64{}
+	for rows.Next() {
+		var budget, bucket string
+		var spent float64
+		if err := rows.Scan(&budget, &bucket, &spent); err != nil {
+			return nil, err
+		}
+		if out[budget] == nil {
+			out[budget] = map[string]float64{}
+		}
+		out[budget][bucket] = spent
+	}
+	return out, rows.Err()
 }

@@ -5,27 +5,297 @@ package api
 
 import (
 	"context"
+	"errors"
+	"math"
 	"net/http"
+	"strconv"
+	"strings"
+	"time"
 
+	"github.com/Ken-Technology/bobr/internal/analytics"
 	"github.com/Ken-Technology/bobr/internal/core"
 )
 
-// Saved views: named queries, personal or shared. Observability task 15 fills them.
+// Saved views: named queries and the page they open. A personal view belongs to the caller (Principal.Name); a
+// shared one has owner "" and needs change to write. The presets are built-in shared views that are never stored
+// and cannot be changed or deleted. A view is not config: its writes change no call and have no audit row.
 
-// listViews answers the shared views and the caller's own.
-func (a *API) listViews(w http.ResponseWriter, r *http.Request) { a.notBuilt(w, r) }
+// viewBodyLimit is the most a PUT /admin/v1/views/{name} body may hold.
+const viewBodyLimit = 64 << 10
 
-// getView answers one view.
-func (a *API) getView(w http.ResponseWriter, r *http.Request) { a.notBuilt(w, r) }
+// viewTarget reads the name and shared of a view route, and answers 400 and false when either is bad.
+func viewTarget(w http.ResponseWriter, r *http.Request) (name string, shared, ok bool) {
+	if q := r.URL.Query(); q.Has("shared") {
+		switch q.Get("shared") {
+		case "true":
+			shared = true
+		case "false":
+		default:
+			writeError(w, FormatAdmin, http.StatusBadRequest, "invalid", "shared must be true or false")
+			return "", false, false
+		}
+	}
+	name = r.PathValue("name")
+	if !core.ValidName(name) {
+		writeError(w, FormatAdmin, http.StatusBadRequest, "invalid",
+			"a view name is 1 to 128 characters of a-z, 0-9, '.', '_' and '-', starting with a letter or digit")
+		return "", false, false
+	}
+	return name, shared, true
+}
 
-// putView creates or replaces a view; a shared one needs change.
-func (a *API) putView(w http.ResponseWriter, r *http.Request) { a.notBuilt(w, r) }
+// canWriteShared answers 403 and false when shared is set and p's role is below change.
+func canWriteShared(w http.ResponseWriter, p core.Principal, shared bool) bool {
+	if shared && !RoleAtLeast(p.Role, core.RoleChange) {
+		writeError(w, FormatAdmin, http.StatusForbidden, "forbidden", "a shared view needs the change role; the caller has "+string(p.Role))
+		return false
+	}
+	return true
+}
 
-// deleteView deletes a view; a shared one needs change.
-func (a *API) deleteView(w http.ResponseWriter, r *http.Request) { a.notBuilt(w, r) }
+// presetsOf returns the presets as views of project, in Presets order.
+func presetsOf(project string) []core.View {
+	out := make([]core.View, len(analytics.Presets))
+	for i, v := range analytics.Presets {
+		v.Project = project
+		out[i] = v
+	}
+	return out
+}
+
+// findView returns the view name means for p: p's own, else the shared one, else the preset. With sharedOnly, only
+// the shared one or the preset. None: ErrNotFound "view NAME not found".
+func (a *API) findView(ctx context.Context, p core.Principal, name string, sharedOnly bool) (core.View, error) {
+	owner := p.Name
+	if sharedOnly {
+		owner = ""
+	}
+	stored, err := a.p.Store.ListViews(ctx, p.Project, owner)
+	if err != nil {
+		return core.View{}, err
+	}
+	var shared *core.View
+	for i, v := range stored {
+		switch {
+		case v.Name != name:
+		case v.Owner != "":
+			return v, nil
+		default:
+			shared = &stored[i]
+		}
+	}
+	if shared != nil {
+		return *shared, nil
+	}
+	if v, ok := analytics.Preset(name); ok {
+		v.Project = p.Project
+		return v, nil
+	}
+	return core.View{}, core.Errorf(core.ErrNotFound, "view %s not found", name)
+}
+
+// listViews answers every preset, then the project's shared views, then the caller's own.
+func (a *API) listViews(w http.ResponseWriter, r *http.Request) {
+	p := principal(r)
+	stored, err := a.p.Store.ListViews(r.Context(), p.Project, p.Name)
+	if err != nil {
+		a.writeStoreError(w, FormatAdmin, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string][]core.View{"views": append(presetsOf(p.Project), stored...)})
+}
+
+// getView answers one view: the caller's own, else the shared one, else the preset; with shared=true, only the
+// shared one or the preset.
+func (a *API) getView(w http.ResponseWriter, r *http.Request) {
+	name, shared, ok := viewTarget(w, r)
+	if !ok {
+		return
+	}
+	v, err := a.findView(r.Context(), principal(r), name, shared)
+	if err != nil {
+		a.writeStoreError(w, FormatAdmin, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, v)
+}
+
+// viewInput is the body of PUT /admin/v1/views/{name}.
+type viewInput struct {
+	Page  string         `json:"page"`
+	Query core.QuerySpec `json:"query"`
+}
+
+// putView creates or replaces a view: the caller's own, or with shared=true the shared one, which needs change.
+func (a *API) putView(w http.ResponseWriter, r *http.Request) {
+	name, shared, ok := viewTarget(w, r)
+	if !ok {
+		return
+	}
+	p := principal(r)
+	if !canWriteShared(w, p, shared) {
+		return
+	}
+	if _, isPreset := analytics.Preset(name); shared && isPreset {
+		writeError(w, FormatAdmin, http.StatusForbidden, "forbidden", "presets cannot be changed")
+		return
+	}
+	var in viewInput
+	if err := readJSON(w, r, viewBodyLimit, &in); err != nil {
+		writeError(w, FormatAdmin, http.StatusBadRequest, "invalid", err.Error())
+		return
+	}
+	if err := checkViewInput(in); err != nil {
+		writeError(w, FormatAdmin, http.StatusBadRequest, "invalid", err.Error())
+		return
+	}
+	v := core.View{Project: p.Project, Name: name, Owner: p.Name, Page: in.Page, Query: in.Query,
+		UpdatedAt: a.p.Clock.Now().UTC().Truncate(time.Microsecond), UpdatedBy: p.Name}
+	if shared {
+		v.Owner = ""
+	}
+	if err := a.p.Store.PutView(r.Context(), v); err != nil {
+		a.writeStoreError(w, FormatAdmin, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, v)
+}
+
+// checkViewInput checks a view's page and query. The where text is stored as written: the query parses it.
+func checkViewInput(in viewInput) error {
+	q := in.Query
+	if in.Page != "analytics" && in.Page != "calls" {
+		return errors.New("page must be analytics or calls")
+	}
+	if q.Saved != "" {
+		return errors.New("a view cannot name another view (query.saved)")
+	}
+	if len(q.Measures) == 0 {
+		return errors.New("query.measures needs at least one measure")
+	}
+	for _, m := range q.Measures {
+		if _, ok := core.MeasureByName(m); !ok {
+			return errors.New("unknown measure " + m)
+		}
+	}
+	if len(q.By) > 2 {
+		return errors.New("query.by takes at most two dimensions")
+	}
+	for _, by := range q.By {
+		if d, ok := core.DimensionByName(by); !ok || d.FilterOnly {
+			return errors.New("unknown dimension " + by)
+		}
+	}
+	if _, ok := windowDuration(q.Window); q.Window != "" && !ok {
+		return errors.New("query.window takes a duration like 1h or 7d")
+	}
+	if q.Window != "" && !q.Since.IsZero() {
+		return errors.New("a view takes window or since, not both")
+	}
+	return nil
+}
+
+// deleteView deletes the caller's own view, or with shared=true the shared one, which needs change. A preset
+// cannot be deleted; without shared, a preset's name deletes the caller's own view of that name when there is one.
+func (a *API) deleteView(w http.ResponseWriter, r *http.Request) {
+	name, shared, ok := viewTarget(w, r)
+	if !ok {
+		return
+	}
+	p := principal(r)
+	if !canWriteShared(w, p, shared) {
+		return
+	}
+	_, isPreset := analytics.Preset(name)
+	if shared && isPreset {
+		writeError(w, FormatAdmin, http.StatusForbidden, "forbidden", "presets cannot be deleted")
+		return
+	}
+	owner := p.Name
+	if shared {
+		owner = ""
+	}
+	if err := a.p.Store.DeleteView(r.Context(), p.Project, owner, name); err != nil {
+		if isPreset && errors.Is(err, core.ErrNotFound) {
+			writeError(w, FormatAdmin, http.StatusForbidden, "forbidden", "presets cannot be deleted")
+			return
+		}
+		a.writeStoreError(w, FormatAdmin, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"name": name, "deleted": true})
+}
 
 // savedQuery returns the query of the view q.Saved names for p (own, then shared, then preset), with every
-// field q sets laid over it and Saved cleared. No such view: an error wrapping core.ErrNotFound.
+// field q sets laid over it and Saved cleared. A view's window becomes a since of now minus the window, unless q
+// sets since; Window is cleared either way. No such view: an error wrapping core.ErrNotFound.
 func (a *API) savedQuery(ctx context.Context, p core.Principal, q core.QuerySpec) (core.QuerySpec, error) {
-	return q, core.Errorf(core.ErrNotFound, "saved views are not built yet")
+	v, err := a.findView(ctx, p, q.Saved, false)
+	if err != nil {
+		return q, err
+	}
+	out := v.Query
+	for _, f := range []struct{ dst, src *string }{
+		{&out.Grain, &q.Grain}, {&out.Where, &q.Where}, {&out.Interval, &q.Interval},
+		{&out.Compare, &q.Compare}, {&out.Order, &q.Order},
+	} {
+		if *f.src != "" {
+			*f.dst = *f.src
+		}
+	}
+	if len(q.Measures) > 0 {
+		out.Measures = q.Measures
+	}
+	if len(q.By) > 0 {
+		out.By = q.By
+	}
+	if !q.Since.IsZero() {
+		out.Since = q.Since
+	}
+	if !q.Until.IsZero() {
+		out.Until = q.Until
+	}
+	if q.Limit != 0 {
+		out.Limit = q.Limit
+	}
+	if q.Raw {
+		out.Raw = true
+	}
+	if q.Since.IsZero() && out.Window != "" {
+		d, ok := windowDuration(out.Window)
+		if !ok {
+			return q, core.Errorf(core.ErrInvalid, "view %s: query.window takes a duration like 1h or 7d", v.Name)
+		}
+		out.Since = a.p.Clock.Now().UTC().Add(-d)
+	}
+	out.Saved, out.Window = "", ""
+	return out, nil
+}
+
+// windowDuration reads a view's window: a whole number followed by m, h or d, a day being 24 hours, the form the
+// CLI's --since takes. ok is false for anything else.
+func windowDuration(s string) (d time.Duration, ok bool) {
+	if len(s) < 2 {
+		return 0, false
+	}
+	var unit time.Duration
+	switch s[len(s)-1] {
+	case 'm':
+		unit = time.Minute
+	case 'h':
+		unit = time.Hour
+	case 'd':
+		unit = 24 * time.Hour
+	default:
+		return 0, false
+	}
+	digits := s[:len(s)-1]
+	if strings.Trim(digits, "0123456789") != "" {
+		return 0, false // a sign, a fraction or a space is not a whole number
+	}
+	n, err := strconv.ParseInt(digits, 10, 64)
+	if err != nil || n > math.MaxInt64/int64(unit) {
+		return 0, false
+	}
+	return time.Duration(n) * unit, true
 }

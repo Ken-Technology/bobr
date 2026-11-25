@@ -1,0 +1,467 @@
+// Copyright 2026 The bobr Authors
+// SPDX-License-Identifier: Apache-2.0
+
+package api_test
+
+import (
+	"context"
+	"encoding/json"
+	"net/http"
+	"reflect"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/Ken-Technology/bobr/internal/analytics"
+	"github.com/Ken-Technology/bobr/internal/cli"
+	"github.com/Ken-Technology/bobr/internal/core"
+	"github.com/Ken-Technology/bobr/internal/fakevendor"
+	"github.com/Ken-Technology/bobr/internal/server/servertest"
+)
+
+// viewsKey creates a key of the demo project with that name and role, and returns it.
+func viewsKey(t *testing.T, srv *servertest.Server, name string, role core.Role4Key) string {
+	t.Helper()
+	resp, body := srv.Do(t, "POST", "/admin/v1/keys", `{"name":"`+name+`","role":"`+string(role)+`"}`, core.HeaderReason, "test")
+	if resp.StatusCode != http.StatusCreated {
+		t.Fatalf("create key %s: %d %s", name, resp.StatusCode, body)
+	}
+	var out struct {
+		Key string `json:"key"`
+	}
+	if err := json.Unmarshal(body, &out); err != nil || out.Key == "" {
+		t.Fatalf("create key %s: %v %s", name, err, body)
+	}
+	return out.Key
+}
+
+// viewsAs sends one request with key.
+func viewsAs(t *testing.T, srv *servertest.Server, key, method, path, body string) (*http.Response, []byte) {
+	t.Helper()
+	return srv.Do(t, method, path, body, "Authorization", "Bearer "+key)
+}
+
+// viewDo sends one request with key and decodes its answer, which must be 200 and one view.
+func viewDo(t *testing.T, srv *servertest.Server, key, method, path, body string) core.View {
+	t.Helper()
+	resp, b := viewsAs(t, srv, key, method, path, body)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("%s %s: status %d, want 200: %s", method, path, resp.StatusCode, b)
+	}
+	var v core.View
+	if err := json.Unmarshal(b, &v); err != nil {
+		t.Fatalf("%s %s: not a view: %v: %s", method, path, err, b)
+	}
+	return v
+}
+
+// viewsList is GET /admin/v1/views with key, as owner/name.
+func viewsList(t *testing.T, srv *servertest.Server, key string) []string {
+	t.Helper()
+	resp, body := viewsAs(t, srv, key, "GET", "/admin/v1/views", "")
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("list views: %d %s", resp.StatusCode, body)
+	}
+	var out struct {
+		Views []core.View `json:"views"`
+	}
+	if err := json.Unmarshal(body, &out); err != nil {
+		t.Fatalf("list views: %v: %s", err, body)
+	}
+	names := []string{}
+	for _, v := range out.Views {
+		names = append(names, v.Owner+"/"+v.Name)
+	}
+	return names
+}
+
+// presetNames are the presets as viewsList lists them.
+func presetNames() []string {
+	var out []string
+	for _, v := range analytics.Presets {
+		out = append(out, "/"+v.Name)
+	}
+	return out
+}
+
+// A read key saves its own view, which it lists after the presets and nobody else sees.
+func TestViewsPersonal(t *testing.T) {
+	srv := servertest.Start(t)
+	ana, bob := viewsKey(t, srv, "ana", core.RoleRead), viewsKey(t, srv, "bob", core.RoleRead)
+
+	before := time.Now().UTC().Add(-time.Second)
+	v := viewDo(t, srv, ana, "PUT", "/admin/v1/views/errs",
+		`{"page":"analytics","query":{"measures":["errors","calls"],"by":["vendor"],"window":"24h"}}`)
+	want := core.QuerySpec{Measures: []string{"errors", "calls"}, By: []string{"vendor"}, Window: "24h"}
+	if v.Project != "demo" || v.Name != "errs" || v.Owner != "ana" || v.Page != "analytics" || v.UpdatedBy != "ana" ||
+		v.UpdatedAt.Before(before) || !reflect.DeepEqual(v.Query, want) {
+		t.Fatalf("PUT errs answered %+v", v)
+	}
+	if got := viewDo(t, srv, ana, "GET", "/admin/v1/views/errs", ""); !reflect.DeepEqual(got, v) {
+		t.Fatalf("GET errs: %+v, want %+v", got, v)
+	}
+
+	if got, want := viewsList(t, srv, ana), append(presetNames(), "ana/errs"); !reflect.DeepEqual(got, want) {
+		t.Fatalf("ana's list %q, want %q", got, want)
+	}
+	if got, want := viewsList(t, srv, bob), presetNames(); !reflect.DeepEqual(got, want) {
+		t.Fatalf("bob's list %q, want %q", got, want)
+	}
+	resp, body := viewsAs(t, srv, bob, "GET", "/admin/v1/views/errs", "")
+	wantError(t, resp, body, http.StatusNotFound, "not_found", "view errs not found")
+	resp, body = viewsAs(t, srv, bob, "DELETE", "/admin/v1/views/errs", "")
+	wantError(t, resp, body, http.StatusNotFound, "not_found", "view errs not found")
+
+	resp, body = viewsAs(t, srv, ana, "DELETE", "/admin/v1/views/errs", "")
+	if resp.StatusCode != http.StatusOK || !sameJSON(t, decode(t, body), `{"name":"errs","deleted":true}`) {
+		t.Fatalf("DELETE errs: %d %s", resp.StatusCode, body)
+	}
+	if got, want := viewsList(t, srv, ana), presetNames(); !reflect.DeepEqual(got, want) {
+		t.Fatalf("ana's list after the delete %q, want %q", got, want)
+	}
+}
+
+// A shared view needs the change role to write; everyone reads it.
+func TestViewsSharedNeedsChange(t *testing.T) {
+	srv := servertest.Start(t)
+	reader, changer := viewsKey(t, srv, "reader", core.RoleRead), viewsKey(t, srv, "changer", core.RoleChange)
+	const team = `{"page":"calls","query":{"measures":["calls"],"by":["operation"]}}`
+
+	resp, body := viewsAs(t, srv, reader, "PUT", "/admin/v1/views/team?shared=true", team)
+	wantError(t, resp, body, http.StatusForbidden, "forbidden", "a shared view needs the change role; the caller has read")
+	if got, want := viewsList(t, srv, reader), presetNames(); !reflect.DeepEqual(got, want) {
+		t.Fatalf("a refused PUT stored something: %q", got)
+	}
+
+	v := viewDo(t, srv, changer, "PUT", "/admin/v1/views/team?shared=true", team)
+	if v.Owner != "" || v.UpdatedBy != "changer" || v.Page != "calls" {
+		t.Fatalf("PUT team?shared=true answered %+v", v)
+	}
+	if got, want := viewsList(t, srv, reader), append(presetNames(), "/team"); !reflect.DeepEqual(got, want) {
+		t.Fatalf("the reader's list %q, want %q", got, want)
+	}
+	if got := viewDo(t, srv, reader, "GET", "/admin/v1/views/team", ""); !reflect.DeepEqual(got, v) {
+		t.Fatalf("GET team as the reader: %+v, want %+v", got, v)
+	}
+
+	resp, body = viewsAs(t, srv, reader, "DELETE", "/admin/v1/views/team?shared=true", "")
+	wantError(t, resp, body, http.StatusForbidden, "forbidden", "a shared view needs the change role; the caller has read")
+	resp, body = viewsAs(t, srv, reader, "DELETE", "/admin/v1/views/team", "")
+	wantError(t, resp, body, http.StatusNotFound, "not_found", "view team not found") // not the reader's own
+	resp, body = viewsAs(t, srv, changer, "DELETE", "/admin/v1/views/team?shared=true", "")
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("DELETE team?shared=true as changer: %d %s", resp.StatusCode, body)
+	}
+	if got, want := viewsList(t, srv, reader), presetNames(); !reflect.DeepEqual(got, want) {
+		t.Fatalf("the list after the delete %q, want %q", got, want)
+	}
+}
+
+// The presets cannot be changed or deleted, by any role.
+func TestViewsPresetsStay(t *testing.T) {
+	srv := servertest.Start(t)
+	changer := viewsKey(t, srv, "changer", core.RoleChange)
+
+	resp, body := viewsAs(t, srv, changer, "DELETE", "/admin/v1/views/cost-by-operation?shared=true", "")
+	wantError(t, resp, body, http.StatusForbidden, "forbidden", "presets cannot be deleted")
+	resp, body = viewsAs(t, srv, changer, "DELETE", "/admin/v1/views/cost-by-operation", "")
+	wantError(t, resp, body, http.StatusForbidden, "forbidden", "presets cannot be deleted")
+	resp, body = viewsAs(t, srv, changer, "PUT", "/admin/v1/views/cost-by-operation?shared=true",
+		`{"page":"analytics","query":{"measures":["calls"]}}`)
+	wantError(t, resp, body, http.StatusForbidden, "forbidden", "presets cannot be changed")
+	resp, body = srv.Do(t, "DELETE", "/admin/v1/views/errors-by-vendor", "") // the admin key
+	wantError(t, resp, body, http.StatusForbidden, "forbidden", "presets cannot be deleted")
+
+	if got, want := viewsList(t, srv, changer), presetNames(); !reflect.DeepEqual(got, want) {
+		t.Fatalf("the list %q, want the presets %q", got, want)
+	}
+	v := viewDo(t, srv, changer, "GET", "/admin/v1/views/cost-by-operation", "")
+	want := core.View{Project: "demo", Name: "cost-by-operation", Page: "analytics", UpdatedBy: "bobr",
+		Query: core.QuerySpec{Measures: []string{"cost_usd"}, By: []string{"operation"}}}
+	if !reflect.DeepEqual(v, want) {
+		t.Fatalf("GET cost-by-operation: %+v, want %+v", v, want)
+	}
+}
+
+// Each bad request answers 400 invalid with its message, and the checks run in their order.
+func TestViewsChecks(t *testing.T) {
+	srv := servertest.Start(t)
+	reader, changer := viewsKey(t, srv, "reader", core.RoleRead), viewsKey(t, srv, "changer", core.RoleChange)
+	const nameRule = "a view name is 1 to 128 characters of a-z, 0-9, '.', '_' and '-', starting with a letter or digit"
+	query := func(q string) string { return `{"page":"analytics","query":` + q + `}` }
+	for _, c := range []struct {
+		key, method, path, body string
+		status                  int
+		code, msg               string
+	}{
+		{reader, "PUT", "/admin/v1/views/Errs", query(`{"measures":["calls"]}`), 400, "invalid", nameRule},
+		{reader, "PUT", "/admin/v1/views/-errs", query(`{"measures":["calls"]}`), 400, "invalid", nameRule},
+		{reader, "GET", "/admin/v1/views/" + strings.Repeat("a", 129), "", 400, "invalid", nameRule},
+		{reader, "PUT", "/admin/v1/views/errs", `{"page":"charts","query":{"measures":["calls"]}}`, 400, "invalid", "page must be analytics or calls"},
+		{reader, "PUT", "/admin/v1/views/errs", `{"query":{"measures":["calls"]}}`, 400, "invalid", "page must be analytics or calls"},
+		{reader, "PUT", "/admin/v1/views/errs", query(`{}`), 400, "invalid", "query.measures needs at least one measure"},
+		{reader, "PUT", "/admin/v1/views/errs", query(`{"measures":["calls","nope"]}`), 400, "invalid", "unknown measure nope"},
+		{reader, "PUT", "/admin/v1/views/errs", query(`{"measures":["calls"],"by":["vendor","model","operation"]}`), 400, "invalid",
+			"query.by takes at most two dimensions"},
+		{reader, "PUT", "/admin/v1/views/errs", query(`{"measures":["calls"],"by":["nope"]}`), 400, "invalid", "unknown dimension nope"},
+		{reader, "PUT", "/admin/v1/views/errs", query(`{"measures":["calls"],"by":["trace_id"]}`), 400, "invalid", "unknown dimension trace_id"},
+		{reader, "PUT", "/admin/v1/views/errs", query(`{"measures":["calls"],"saved":"other"}`), 400, "invalid",
+			"a view cannot name another view (query.saved)"},
+		{reader, "PUT", "/admin/v1/views/errs", query(`{"measures":["calls"],"window":"1w"}`), 400, "invalid",
+			"query.window takes a duration like 1h or 7d"},
+		{reader, "PUT", "/admin/v1/views/errs", query(`{"measures":["calls"],"window":"-1h"}`), 400, "invalid",
+			"query.window takes a duration like 1h or 7d"},
+		{reader, "PUT", "/admin/v1/views/errs", query(`{"measures":["calls"],"window":"24h","since":"2026-11-01T00:00:00Z"}`), 400, "invalid",
+			"a view takes window or since, not both"},
+		{reader, "PUT", "/admin/v1/views/errs", query(`{"measures":["calls"],"nope":1}`), 400, "invalid",
+			`the body is not the JSON this route takes: json: unknown field "nope"`},
+		{reader, "PUT", "/admin/v1/views/errs?shared=yes", query(`{"measures":["calls"]}`), 400, "invalid", "shared must be true or false"},
+		{reader, "GET", "/admin/v1/views/errs?shared=", "", 400, "invalid", "shared must be true or false"},
+		{reader, "DELETE", "/admin/v1/views/errs?shared=1", "", 400, "invalid", "shared must be true or false"},
+		// The order: shared, then the name, then the role, then the preset, then the body.
+		{reader, "PUT", "/admin/v1/views/Errs?shared=yes", "", 400, "invalid", "shared must be true or false"},
+		{reader, "PUT", "/admin/v1/views/Errs?shared=true", "", 400, "invalid", nameRule},
+		{reader, "PUT", "/admin/v1/views/cost-by-operation?shared=true", "", 403, "forbidden",
+			"a shared view needs the change role; the caller has read"},
+		{changer, "PUT", "/admin/v1/views/cost-by-operation?shared=true", `{"page":"charts"}`, 403, "forbidden", "presets cannot be changed"},
+		{reader, "DELETE", "/admin/v1/views/cost-by-operation?shared=true", "", 403, "forbidden",
+			"a shared view needs the change role; the caller has read"},
+	} {
+		resp, body := viewsAs(t, srv, c.key, c.method, c.path, c.body)
+		if resp.StatusCode != c.status || at(decode(t, body), "error", "code") != c.code || at(decode(t, body), "error", "message") != c.msg {
+			t.Errorf("%s %s %s: %d %s, want %d %s %q", c.method, c.path, c.body, resp.StatusCode, body, c.status, c.code, c.msg)
+		}
+	}
+
+	// Two by dimensions are the most a view takes, and 64 KiB the most a body holds.
+	viewDo(t, srv, reader, "PUT", "/admin/v1/views/two", query(`{"measures":["calls"],"by":["vendor","model"],"window":"7d"}`))
+	padded := func(size int) string {
+		body := query(`{"measures":["calls"],"where":"operation:x"}`)
+		return strings.Replace(body, "operation:x", "operation:"+strings.Repeat("x", size-len(body)+1), 1)
+	}
+	viewDo(t, srv, reader, "PUT", "/admin/v1/views/big", padded(64<<10))
+	resp, body := viewsAs(t, srv, reader, "PUT", "/admin/v1/views/bigger", padded(64<<10+1))
+	wantError(t, resp, body, http.StatusBadRequest, "invalid", "the body is larger than 65536 bytes")
+	if got, want := viewsList(t, srv, reader), append(presetNames(), "reader/big", "reader/two"); !reflect.DeepEqual(got, want) {
+		t.Fatalf("after the checks the list is %q, want %q", got, want)
+	}
+}
+
+// GET finds the caller's own view first, then the shared one, then the preset; shared=true skips the own one.
+func TestViewsGetOrder(t *testing.T) {
+	srv := servertest.Start(t)
+	ana, changer := viewsKey(t, srv, "ana", core.RoleRead), viewsKey(t, srv, "changer", core.RoleChange)
+
+	own := viewDo(t, srv, ana, "PUT", "/admin/v1/views/cost-by-operation", `{"page":"calls","query":{"measures":["calls"]}}`)
+	if own.Owner != "ana" {
+		t.Fatalf("ana's own cost-by-operation: %+v", own)
+	}
+	if got := viewDo(t, srv, ana, "GET", "/admin/v1/views/cost-by-operation", ""); !reflect.DeepEqual(got, own) {
+		t.Fatalf("GET cost-by-operation as ana: %+v, want her own", got)
+	}
+	if got := viewDo(t, srv, ana, "GET", "/admin/v1/views/cost-by-operation?shared=true", ""); got.Owner != "" || got.UpdatedBy != "bobr" {
+		t.Fatalf("GET cost-by-operation?shared=true as ana: %+v, want the preset", got)
+	}
+	if got := viewDo(t, srv, changer, "GET", "/admin/v1/views/cost-by-operation", ""); got.UpdatedBy != "bobr" {
+		t.Fatalf("GET cost-by-operation as changer: %+v, want the preset", got)
+	}
+
+	shared := viewDo(t, srv, changer, "PUT", "/admin/v1/views/team?shared=true", `{"page":"analytics","query":{"measures":["errors"]}}`)
+	mine := viewDo(t, srv, ana, "PUT", "/admin/v1/views/team", `{"page":"analytics","query":{"measures":["attempts"]}}`)
+	if got := viewDo(t, srv, ana, "GET", "/admin/v1/views/team", ""); !reflect.DeepEqual(got, mine) {
+		t.Fatalf("GET team as ana: %+v, want her own", got)
+	}
+	if got := viewDo(t, srv, ana, "GET", "/admin/v1/views/team?shared=true", ""); !reflect.DeepEqual(got, shared) {
+		t.Fatalf("GET team?shared=true as ana: %+v, want the shared one", got)
+	}
+	if got, want := viewsList(t, srv, ana), append(presetNames(), "/team", "ana/cost-by-operation", "ana/team"); !reflect.DeepEqual(got, want) {
+		t.Fatalf("ana's list %q, want %q", got, want)
+	}
+
+	// Without shared, a preset's name deletes the caller's own view of it; then only the preset is left.
+	if resp, body := viewsAs(t, srv, ana, "DELETE", "/admin/v1/views/cost-by-operation", ""); resp.StatusCode != http.StatusOK {
+		t.Fatalf("DELETE ana's cost-by-operation: %d %s", resp.StatusCode, body)
+	}
+	if got := viewDo(t, srv, ana, "GET", "/admin/v1/views/cost-by-operation", ""); got.UpdatedBy != "bobr" {
+		t.Fatalf("GET cost-by-operation after the delete: %+v, want the preset", got)
+	}
+	resp, body := viewsAs(t, srv, ana, "DELETE", "/admin/v1/views/cost-by-operation", "")
+	wantError(t, resp, body, http.StatusForbidden, "forbidden", "presets cannot be deleted")
+}
+
+// viewsQuery posts one query and returns its rows and totals.
+func viewsQuery(t *testing.T, srv *servertest.Server, body string) (rows, totals any) {
+	t.Helper()
+	resp, b := srv.Do(t, "POST", "/admin/v1/query", body)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("query %s: %d %s", body, resp.StatusCode, b)
+	}
+	v := decode(t, b)
+	return v["rows"], v["totals"]
+}
+
+// viewsTime is now plus d, in RFC 3339.
+func viewsTime(d time.Duration) string {
+	return time.Now().UTC().Add(d).Format(time.RFC3339)
+}
+
+// POST /admin/v1/query with saved runs the view's query, with the fields sent beside it laid over it, and a view's
+// window covers that long back from now.
+func TestQuerySaved(t *testing.T) {
+	srv := servertest.Start(t)
+	srv.RegisterSlice(t, fakevendor.Start(t), nil)
+	queryCall(t, srv, "support.reply")
+	queryCall(t, srv, "support.reply")
+	viewDo(t, srv, srv.AdminKey, "PUT", "/admin/v1/views/errs", `{"page":"analytics","query":{"measures":["calls"],"by":["vendor"]}}`)
+
+	since, until := viewsTime(-time.Hour), viewsTime(time.Minute)
+	rows, totals := viewsQuery(t, srv, `{"saved":"errs","since":"`+since+`","until":"`+until+`"}`)
+	wantRows, wantTotals := viewsQuery(t, srv, `{"measures":["calls"],"by":["vendor"],"since":"`+since+`","until":"`+until+`"}`)
+	if !reflect.DeepEqual(rows, wantRows) || !reflect.DeepEqual(totals, wantTotals) || !sameJSON(t, totals, `{"keys":[],"values":[2]}`) {
+		t.Fatalf("saved errs: rows %v totals %v, want rows %v totals %v with 2 calls", rows, totals, wantRows, wantTotals)
+	}
+	rows, totals = viewsQuery(t, srv, `{"saved":"errs","by":["operation"]}`)
+	wantRows, wantTotals = viewsQuery(t, srv, `{"measures":["calls"],"by":["operation"]}`)
+	if !reflect.DeepEqual(rows, wantRows) || !reflect.DeepEqual(totals, wantTotals) || !sameJSON(t, rows, `[{"keys":["support.reply"],"values":[2]}]`) {
+		t.Fatalf("saved errs by operation: rows %v totals %v, want rows %v totals %v", rows, totals, wantRows, wantTotals)
+	}
+	resp, body := srv.Do(t, "POST", "/admin/v1/query", `{"saved":"nope"}`)
+	wantError(t, resp, body, http.StatusNotFound, "not_found", "view nope not found")
+	// A preset runs too: errors-by-vendor is the query written out.
+	rows, totals = viewsQuery(t, srv, `{"saved":"errors-by-vendor"}`)
+	wantRows, wantTotals = viewsQuery(t, srv, `{"measures":["errors"],"by":["vendor"]}`)
+	if !reflect.DeepEqual(rows, wantRows) || !reflect.DeepEqual(totals, wantTotals) {
+		t.Fatalf("saved errors-by-vendor: rows %v totals %v, want rows %v totals %v", rows, totals, wantRows, wantTotals)
+	}
+
+	// A row like the two calls that started 3 hours ago: inside the default 24 hours, outside a 1h window.
+	var list struct {
+		Calls []core.CallRow `json:"calls"`
+	}
+	if err := json.Unmarshal([]byte(srv.MustCLI(t, "calls", "list", "--json")), &list); err != nil || len(list.Calls) != 2 {
+		t.Fatalf("calls list: %v, %d calls", err, len(list.Calls))
+	}
+	old := list.Calls[0]
+	old.ID, old.CallID, old.Attempt, old.Project = core.NewID(), core.NewID(), 1, "demo"
+	old.StartedAt = time.Now().UTC().Add(-3 * time.Hour)
+	if n, err := srv.Store.InsertCalls(context.Background(), []core.CallRow{old}); err != nil || n != 1 {
+		t.Fatalf("insert the old row: %d %v", n, err)
+	}
+	if _, totals := viewsQuery(t, srv, `{"measures":["calls"],"by":["vendor"]}`); !sameJSON(t, totals, `{"keys":[],"values":[3]}`) {
+		t.Fatalf("the default window counts %v, want 3 calls", totals)
+	}
+
+	recent := viewDo(t, srv, srv.AdminKey, "PUT", "/admin/v1/views/recent", `{"page":"analytics","query":{"measures":["calls"],"by":["vendor"],"window":"1h"}}`)
+	if recent.Query.Window != "1h" || !recent.Query.Since.IsZero() {
+		t.Fatalf("PUT recent answered %+v", recent)
+	}
+	rows, totals = viewsQuery(t, srv, `{"saved":"recent"}`)
+	wantRows, wantTotals = viewsQuery(t, srv, `{"measures":["calls"],"by":["vendor"],"since":"`+viewsTime(-time.Hour)+`"}`)
+	if !reflect.DeepEqual(rows, wantRows) || !reflect.DeepEqual(totals, wantTotals) || !sameJSON(t, totals, `{"keys":[],"values":[2]}`) {
+		t.Fatalf("saved recent: rows %v totals %v, want rows %v totals %v with 2 calls", rows, totals, wantRows, wantTotals)
+	}
+	// The request's since wins over the view's window.
+	if _, totals := viewsQuery(t, srv, `{"saved":"recent","since":"`+viewsTime(-4*time.Hour)+`"}`); !sameJSON(t, totals, `{"keys":[],"values":[3]}`) {
+		t.Fatalf("saved recent with since 4 hours ago counts %v, want 3 calls", totals)
+	}
+
+	for _, b := range []string{`{"measures":["calls"],"window":"1h"}`, `{"saved":"recent","window":"1h"}`} {
+		resp, body := srv.Do(t, "POST", "/admin/v1/query", b)
+		wantError(t, resp, body, http.StatusBadRequest, "invalid", "window is only for a saved view")
+	}
+}
+
+// bobr view save, list, show and delete, and bobr query --view: acceptance step 19.
+func TestViewCLI(t *testing.T) {
+	srv := servertest.Start(t)
+	srv.RegisterSlice(t, fakevendor.Start(t), nil)
+	queryCall(t, srv, "support.reply")
+	queryCall(t, srv, "support.reply")
+
+	if out := srv.MustCLI(t, "view", "save", "errs", "--measure", "calls", "--by", "vendor", "--since", "24h"); out != "saved view errs (personal)\n" {
+		t.Fatalf("view save errs printed %q", out)
+	}
+	var shown core.View
+	out := srv.MustCLI(t, "view", "show", "errs", "--json")
+	if err := json.Unmarshal([]byte(out), &shown); err != nil {
+		t.Fatalf("view show errs --json: %v: %s", err, out)
+	}
+	var raw struct {
+		Query map[string]any `json:"query"`
+	}
+	if err := json.Unmarshal([]byte(out), &raw); err != nil {
+		t.Fatal(err)
+	}
+	if _, hasSince := raw.Query["since"]; hasSince || raw.Query["window"] != "24h" || shown.Owner != "admin" ||
+		!reflect.DeepEqual(shown.Query, core.QuerySpec{Measures: []string{"calls"}, By: []string{"vendor"}, Window: "24h"}) {
+		t.Fatalf("view show errs: %s, want the window 24h, no since, owner admin", out)
+	}
+	stored, err := srv.Store.ListViews(context.Background(), "demo", "admin")
+	if err != nil || len(stored) != 1 || stored[0].Query.Window != "24h" || !stored[0].Query.Since.IsZero() {
+		t.Fatalf("the stored views: %+v %v, want errs with the window 24h and no since", stored, err)
+	}
+
+	var listed struct {
+		Views []core.View `json:"views"`
+	}
+	if err := json.Unmarshal([]byte(srv.MustCLI(t, "view", "list", "--json")), &listed); err != nil {
+		t.Fatal(err)
+	}
+	if n := len(listed.Views); n != len(analytics.Presets)+1 || listed.Views[n-1].Name != "errs" || listed.Views[n-1].Owner != "admin" {
+		t.Fatalf("view list --json: %+v, want the presets then errs owned by admin", listed.Views)
+	}
+	text := srv.MustCLI(t, "view", "list")
+	lines := strings.Split(strings.TrimSpace(text), "\n")
+	if len(lines) != len(analytics.Presets)+2 || strings.Join(strings.Fields(lines[0]), " ") != "NAME PAGE OWNER QUERY" ||
+		strings.Join(strings.Fields(lines[1]), " ") != "cost-by-operation analytics shared cost_usd by operation" ||
+		strings.Join(strings.Fields(lines[len(lines)-1]), " ") != "errs analytics admin calls by vendor last 24h" {
+		t.Fatalf("view list printed:\n%s", text)
+	}
+
+	byView := queryResult(t, srv.MustCLI(t, "query", "--view", "errs", "--json"))
+	written := queryResult(t, srv.MustCLI(t, "query", "--measure", "calls", "--by", "vendor", "--since", "24h", "--json"))
+	if !reflect.DeepEqual(byView.Rows, written.Rows) || len(byView.Rows) != 1 || *byView.Rows[0].Values[0] != 2 {
+		t.Fatalf("query --view errs rows %+v, written out %+v", byView.Rows, written.Rows)
+	}
+
+	// An RFC 3339 --since is a fixed since; --until is saved as a time.
+	srv.MustCLI(t, "view", "save", "fixed", "--measure", "calls,errors", "--since", "2026-11-01T00:00:00Z", "--until", "1h", "--page", "calls")
+	var fixed core.View
+	if err := json.Unmarshal([]byte(srv.MustCLI(t, "view", "show", "fixed", "--json")), &fixed); err != nil {
+		t.Fatal(err)
+	}
+	if !fixed.Query.Since.Equal(time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC)) || fixed.Query.Window != "" || fixed.Query.Until.IsZero() ||
+		fixed.Page != "calls" {
+		t.Fatalf("view show fixed: %+v, want a fixed since and until on the calls page", fixed)
+	}
+	_, errOut, code := srv.CLI(t, "view", "save", "bad", "--measure", "calls", "--since", "1w")
+	if code != cli.ExitUsage || !strings.Contains(errOut, "--since takes an RFC 3339 time or a duration like 1h or 7d") {
+		t.Fatalf("view save --since 1w: exit %d, stderr %q", code, errOut)
+	}
+
+	// A read key may not save a shared view; the admin key may.
+	var created struct {
+		Key string `json:"key"`
+	}
+	if err := json.Unmarshal([]byte(srv.MustCLI(t, "key", "create", "reader", "--role", "read", "--json")), &created); err != nil {
+		t.Fatal(err)
+	}
+	admin := srv.Env["BOBR_KEY"]
+	srv.Env["BOBR_KEY"] = created.Key
+	out, errOut, code = srv.CLI(t, "view", "save", "team", "--shared", "--measure", "calls")
+	srv.Env["BOBR_KEY"] = admin
+	if code != cli.ExitAPI || !strings.Contains(out+errOut, "a shared view needs the change role") {
+		t.Fatalf("view save team --shared with a read key: exit %d\nstdout: %s\nstderr: %s", code, out, errOut)
+	}
+	if out := srv.MustCLI(t, "view", "save", "team", "--shared", "--measure", "calls"); out != "saved view team (shared)\n" {
+		t.Fatalf("view save team --shared printed %q", out)
+	}
+
+	if out := srv.MustCLI(t, "view", "delete", "errs"); out != "deleted view errs\n" {
+		t.Fatalf("view delete errs printed %q", out)
+	}
+	srv.MustCLI(t, "view", "delete", "team", "--shared")
+	if _, _, code := srv.CLI(t, "view", "show", "errs"); code != cli.ExitAPI {
+		t.Fatalf("view show errs after the delete: exit %d, want %d", code, cli.ExitAPI)
+	}
+}
