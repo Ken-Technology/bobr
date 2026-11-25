@@ -317,6 +317,19 @@ describe('spend', () => {
     expect(await screen.findByText('No calls in November yet.')).toBeTruthy();
   });
 
+  it('says when the filter matches nothing, and links to the month without it', async () => {
+    const { user } = renderWithApp({ routes: [{ ...spend, reply: () => ({ body: { rows: [] } }) }], hash: '#/spend?by=operation&group=nope' });
+    expect(await screen.findByText('No calls in November match this filter.')).toBeTruthy();
+    expect(screen.getByText('Nothing spent in October by Oct 23')).toBeTruthy();  // not "by Oct 23" alone, read as November
+    const clear = screen.getByRole('link', { name: 'Clear the filter' });
+    expect(clear.getAttribute('href')).toBe('#/spend?by=operation');
+
+    await user.click(clear);
+    expect(window.location.hash).toBe('#/spend?by=operation');
+    expect(await screen.findByText('No calls in November yet.')).toBeTruthy();
+    expect(screen.queryByRole('link', { name: 'Clear the filter' })).toBeNull();
+  });
+
   it('counts one unpriced call in the singular', async () => {
     const one: FixtureRoute = {
       method: 'GET',
