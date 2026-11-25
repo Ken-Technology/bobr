@@ -4,6 +4,7 @@
 // Invented registry objects and changes for `pnpm demo`. Times are relative to when the page
 // loaded. Only fixtures mode imports this file; the production bundle leaves it out.
 import type { ApiRequest } from '../../api/client';
+import type { components } from '../../api/schema';
 import type { ApiObject, Change, ChangeList, NoChange, ObjectKind, WriteResult } from '../../api/types';
 import type { FixtureRoute } from '../../fixtures/transport';
 import type { PrivacyCheck } from './registry';
@@ -277,3 +278,111 @@ export const fixtures: FixtureRoute[] = [
     },
   },
 ];
+
+// ---- Vendor presets, the adapter list and the mapped vendor fake-j, with its test route. The presets are the
+// ones bobr ships, with their public URLs; fake-j is the example of the mapped adapter.
+type S = components['schemas'];
+type VendorSpec = S['VendorSpec'];
+const preset = (name: string, adapter: string, base_url: string, types: S['OperationType'][], docs_url: string, more: Partial<S['Preset']> = {}): S['Preset'] => ({
+  name, adapter, base_url, ...more, types, docs_url,
+});
+export const PRESETS: S['Preset'][] = [
+  preset('anthropic', 'anthropic', 'https://api.anthropic.com', ['chat'], 'https://docs.anthropic.com/en/api/overview'),
+  preset('azure-openai', 'openai', '', ['chat', 'embedding'], 'https://learn.microsoft.com/azure/ai-foundry/openai/reference', { key_header: 'api-key' }),
+  preset('bedrock', 'bedrock', 'https://bedrock-runtime.{region}.amazonaws.com', ['chat'], 'https://docs.aws.amazon.com/bedrock/latest/APIReference/API_runtime_Converse.html', { auth: 'aws_sigv4' }),
+  preset('cerebras', 'openai', 'https://api.cerebras.ai/v1', ['chat'], 'https://inference-docs.cerebras.ai/api-reference/chat-completions', { dialect: { thinking: 'reasoning_effort' } }),
+  preset('deepgram', 'deepgram', 'https://api.deepgram.com', ['transcription', 'speech'], 'https://developers.deepgram.com/reference'),
+  preset('deepseek', 'openai', 'https://api.deepseek.com', ['chat'], 'https://api-docs.deepseek.com/', { dialect: { thinking: 'none' } }),
+  preset('elevenlabs', 'elevenlabs', 'https://api.elevenlabs.io', ['speech', 'transcription'], 'https://elevenlabs.io/docs/api-reference'),
+  preset('fireworks', 'openai', 'https://api.fireworks.ai/inference/v1', ['chat', 'embedding'], 'https://docs.fireworks.ai/api-reference', { dialect: { thinking: 'reasoning_effort' } }),
+  preset('gemini', 'gemini', 'https://generativelanguage.googleapis.com/v1beta', ['chat', 'embedding'], 'https://ai.google.dev/api', { platform: 'ai_studio' }),
+  preset('groq', 'openai', 'https://api.groq.com/openai/v1', ['chat', 'transcription'], 'https://console.groq.com/docs/api-reference', { dialect: { thinking: 'reasoning_effort' } }),
+  preset('lmstudio', 'openai', 'http://localhost:1234/v1', ['chat', 'embedding'], 'https://lmstudio.ai/docs/app/api/endpoints/openai', { dialect: { thinking: 'none' } }),
+  preset('mistral', 'mistral', 'https://api.mistral.ai', ['ocr'], 'https://docs.mistral.ai/api/'),
+  preset('ollama', 'openai', 'http://localhost:11434/v1', ['chat', 'embedding'], 'https://github.com/ollama/ollama/blob/main/docs/openai.md', { dialect: { thinking: 'none' } }),
+  preset('openai', 'openai', 'https://api.openai.com/v1', ['chat', 'embedding', 'transcription', 'speech', 'image'], 'https://platform.openai.com/docs/api-reference'),
+  preset('openrouter', 'openai', 'https://openrouter.ai/api/v1', ['chat'], 'https://openrouter.ai/docs/api-reference/overview', { dialect: { thinking: 'reasoning', cost_field: 'openrouter' } }),
+  preset('together', 'openai', 'https://api.together.xyz/v1', ['chat', 'embedding', 'rerank'], 'https://docs.together.ai/reference'),
+  preset('vertex-anthropic', 'anthropic', 'https://{region}-aiplatform.googleapis.com', ['chat'], 'https://cloud.google.com/vertex-ai/generative-ai/docs/partner-models/claude', {
+    auth: 'google_service_account', platform: 'vertex',
+  }),
+  preset('vertex-gemini', 'gemini', 'https://{region}-aiplatform.googleapis.com', ['chat', 'embedding'], 'https://cloud.google.com/vertex-ai/generative-ai/docs/model-reference/inference', {
+    auth: 'google_service_account', platform: 'vertex',
+  }),
+  preset('vllm', 'openai', 'http://localhost:8000/v1', ['chat', 'embedding', 'rerank'], 'https://docs.vllm.ai/en/latest/serving/openai_compatible_server.html', { dialect: { thinking: 'chat_template_kwargs' } }),
+  preset('xai', 'openai', 'https://api.x.ai/v1', ['chat', 'image'], 'https://docs.x.ai/docs/api-reference', { dialect: { thinking: 'reasoning_effort' } }),
+];
+const adapter = (name: string, types: S['OperationType'][], auth: string[], key_header: string, dialects = false): S['AdapterInfo'] => ({ name, types, auth, key_header, dialects });
+export const ADAPTERS: S['AdapterInfo'][] = [
+  adapter('anthropic', ['chat'], ['header', 'google_service_account'], 'x-api-key'),
+  adapter('bedrock', ['chat'], ['header', 'aws_sigv4'], 'Authorization'),
+  adapter('deepgram', ['transcription', 'speech'], ['header'], 'Authorization'),
+  adapter('elevenlabs', ['speech', 'transcription'], ['header'], 'xi-api-key'),
+  adapter('gemini', ['chat', 'embedding'], ['header', 'google_service_account'], 'x-goog-api-key'),
+  adapter('mapped', [], ['header'], 'Authorization'),
+  adapter('mistral', ['ocr'], ['header'], 'Authorization'),
+  adapter('openai', ['chat', 'embedding', 'rerank'], ['header'], '', true),
+];
+export const FAKE_J: VendorSpec = {
+  adapter: 'mapped', base_url: 'http://127.0.0.1:9923', key_header: 'X-Judge-Key',
+  mapping: {
+    evaluation: {
+      method: 'POST', path: '/score',
+      request: '{"subjects": req.items.map(i, {"ref": i.id, "text": i.text}),\n "checks": req.questions.map(q, {"name": q.id, "ask": q.instructions})}',
+      response: '{"verdicts": req.items.map(i, {"item": i.id, "answers":\n  resp.body.results.filter(r, r.ref == i.id).map(r,\n    {"question": r.name, "kind": "boolean", "boolean": r.p >= 0.5, "probability": r.p})})}',
+      usage: '{"units": double(resp.body.billing.credits), "unit_kind": "vendor_unit"}',
+    },
+  },
+  samples: [{
+    type: 'evaluation', status: 200,
+    request: { items: [{ id: 'a', text: 'hello' }], questions: [{ id: 'q1', kind: 'boolean', instructions: 'Is it a greeting?' }] },
+    response: { results: [{ ref: 'a', name: 'q1', p: 0.8 }], billing: { credits: 1 } },
+  }],
+};
+logs.set(keyOf('vendor', 'fake-j'), history('vendor', 'fake-j', FAKE_J));
+store.set(keyOf('vendor', 'fake-j'), { kind: 'vendor', name: 'fake-j', version: 4, spec: clone(FAKE_J), updated_at: at(5), updated_by: 'ops-agent' });
+
+// judgeSample runs one fake-j sample the way fake-j's mapping does, in JavaScript: the demo has no CEL, so an
+// edited expression does not change the answer, while an edited sample does.
+function judgeSample(s: S['Sample'], index: number): S['VendorSampleResult'] {
+  type Req = { items: { id: string; text: string }[]; questions: { id: string; instructions: string }[] };
+  type Body = { results: { ref: string; name: string; p: number }[]; billing: { credits: number } };
+  const req = s.request as Req;
+  const body = s.response as Body;
+  const out: S['VendorSampleResult'] = { index, type: s.type, passed: false };
+  try {
+    out.request = { subjects: req.items.map((i) => ({ ref: i.id, text: i.text })), checks: req.questions.map((q) => ({ name: q.id, ask: q.instructions })) };
+  } catch {
+    return { ...out, error: `mapping.${s.type}.request: sample ${index}: no such key: items` };
+  }
+  try {
+    out.answer = { verdicts: req.items.map((i) => ({ item: i.id, answers: body.results.filter((r) => r.ref === i.id).map((r) => ({
+      question: r.name, kind: 'boolean', boolean: r.p >= 0.5, probability: r.p,
+    })) })) };
+    out.usage = { units: Number(body.billing.credits), unit_kind: 'vendor_unit' };
+  } catch {
+    return { ...out, error: `mapping.${s.type}.response: sample ${index}: no such key: results` };
+  }
+  return { ...out, passed: true };
+}
+
+fixtures.push(
+  { method: 'GET', path: '/admin/v1/presets', reply: () => ({ body: PRESETS }) },
+  { method: 'GET', path: '/admin/v1/adapters', reply: () => ({ body: ADAPTERS }) },
+  {
+    method: 'POST',
+    path: /^\/admin\/v1\/vendors\/([^/]+)\/test$/,
+    reply: (req, m) => {
+      const name = decodeURIComponent(m![1]);
+      const body = JSON.parse(req.body || '{}') as S['VendorTestRequest'];
+      const spec = (body.spec ?? store.get(keyOf('vendor', name))?.spec) as VendorSpec | undefined;
+      if (!spec) return notFound(`vendor ${name}`);
+      if (spec.adapter !== 'mapped') return invalid(`vendor ${name}: the ${spec.adapter} adapter has no samples to run`);
+      if (body.type && !spec.mapping?.[body.type]) return invalid(`vendor ${name} has no mapping for type ${body.type}`);
+      const samples = (spec.samples ?? []).map((s, i) => [s, i + 1] as const).filter(([s]) => !body.type || s.type === body.type);
+      if (!samples.length) return invalid(`vendor ${name} has no sample to run`);
+      const results = samples.map(([s, i]) => judgeSample(s, i));
+      return { body: { vendor: name, passed: results.every((r) => r.passed), samples: results } satisfies S['VendorTestAnswer'] };
+    },
+  },
+);
