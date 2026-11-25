@@ -1015,7 +1015,17 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Check a vendor's mappings against its recorded samples */
+        /**
+         * Check a vendor's mappings against its recorded samples
+         * @description Runs a `mapped` vendor's samples through its mappings and answers each
+         *     sample's mapped request, canonical answer and result: the stored
+         *     vendor's spec, or the unsaved `spec` in the body. It calls no vendor
+         *     and writes nothing, so it takes no `X-Bobr-Reason` and has no dry run.
+         *     Role admin, because it runs expressions from a spec the caller may
+         *     send. An empty body is `{}`. A vendor whose adapter is not `mapped`, a
+         *     `type` the vendor has no mapping for, and a type with no sample answer
+         *     400.
+         */
         post: operations["testVendor"];
         delete?: never;
         options?: never;
@@ -1137,9 +1147,13 @@ export interface paths {
         /** Get a dataset */
         get: operations["getDataset"];
         /**
-         * Create a dataset or change its description
+         * Create a dataset of cases
          * @description Writes a change of kind `dataset`. With `dry_run=true`, nothing is
-         *     written and the answer holds the change with `id` 0.
+         *     written and the answer holds the change with `id` 0. Creating a
+         *     dataset that exists with the same kind, operation, rubric and
+         *     description answers it with `change` null; with any of them
+         *     different it answers 409 `conflict`. Only a `cases` dataset is
+         *     created here.
          */
         put: operations["putDataset"];
         post?: never;
@@ -4472,9 +4486,10 @@ export interface paths {
         put?: never;
         /**
          * Release a billing hold
-         * @description Needs the `admin` role. Ends the billing holds on the vendor, or on
-         *     one of its keys, so calls go to it again. Writes a change of kind
-         *     `hold`. With `dry_run=true`, nothing is written.
+         * @description Needs the `admin` role. Ends the billing hold on the vendor's
+         *     operator key, or on one tenant key with `key_id`, so calls go to it
+         *     again. Writes a change of kind `hold`. With `dry_run=true`, nothing
+         *     is written.
          */
         post: operations["releaseHold"];
         delete?: never;
@@ -4516,8 +4531,13 @@ export interface paths {
         /**
          * Vendor bills against the ledger, per vendor and day
          * @description Needs the `read` role. Compares each day a vendor billed with the
-         *     ledger's trusted rows for that vendor and day, and flags the days
-         *     whose difference is above the tolerance.
+         *     ledger's rows for that vendor and UTC day, and flags the days whose
+         *     difference is above the tolerance. The difference is taken against
+         *     every ledger row, trusted or not: the vendor bills every call made
+         *     with its key, including an SDK's direct calls while the gateway was
+         *     down, whose rows arrive untrusted. The trusted cost is shown next to
+         *     it. A day with ledger rows and no bill has no `billed_usd` and is not
+         *     flagged.
          */
         get: operations["reconcileBills"];
         put?: never;
@@ -5542,6 +5562,15 @@ export interface components {
             members?: {
                 [key: string]: "read" | "change" | "admin";
             };
+            /**
+             * @description Operation and group names that only an admin may change. Below
+             *     admin, a write to a listed operation, to an operation in a listed
+             *     group, to a listed group, or to an override that reaches one (an
+             *     override that names no operation and no group included) answers
+             *     403 forbidden. A name that matches nothing is allowed, so an
+             *     operation can be locked before it exists.
+             */
+            admin_only?: string[];
             ab?: components["schemas"]["ABSettings"];
             catalog?: components["schemas"]["CatalogSettings"];
             prompts?: components["schemas"]["PromptSettings"];
@@ -5642,6 +5671,40 @@ export interface components {
             /** @description The vendor's response body, as JSON. At most 64 KiB. */
             response: unknown;
         };
+        /** @description What `POST /admin/v1/vendors/{name}/test` runs. */
+        VendorTestRequest: {
+            /** @description The operation type whose samples to run, like `evaluation`. Absent means every type. */
+            type?: string;
+            /** @description An unsaved vendor spec to run in place of the stored one. */
+            spec?: components["schemas"]["VendorSpec"];
+        };
+        /** @description The samples one vendor test ran. */
+        VendorTestAnswer: {
+            vendor: string;
+            /** @description True when every sample passed. */
+            passed: boolean;
+            samples: components["schemas"]["VendorSampleResult"][];
+        };
+        /** @description One sample run through its type's mapping, with no vendor call. */
+        VendorSampleResult: {
+            /** @description The sample's place in the vendor's samples list, from 1. */
+            index: number;
+            /** @description The sample's operation type. */
+            type: string;
+            passed: boolean;
+            /** @description The body the request mapping built, which bobr would send. */
+            request?: unknown;
+            /** @description The canonical answer the response mapping built, on a 2xx sample. */
+            answer?: unknown;
+            usage?: components["schemas"]["Usage"];
+            /**
+             * @description On a non-2xx sample, the error kind bobr would answer: the one the
+             *     `error` mapping named, else the standard table's.
+             */
+            error_kind?: string;
+            /** @description Why the sample failed, as `mapping.<type>.<field>: sample <n>: <what>`. */
+            error?: string;
+        };
         /**
          * @description One verdict of an evaluation call: one question about one item. It
          *     holds ids and values, never the item's text or a reason.
@@ -5675,6 +5738,11 @@ export interface components {
             created_at: string;
             /** Format: date-time */
             expires_at: string;
+        };
+        /** @description The verdict rows of one call. */
+        CallVerdicts: {
+            call_id: string;
+            verdicts: components["schemas"]["VerdictRow"][];
         };
         /** @description One item to judge. It has exactly one of `text`, `json` and `parts`. */
         EvalItem: {
@@ -6927,7 +6995,7 @@ export interface components {
              * @description Image output tokens; part of output_tokens.
              */
             image_output_tokens?: number;
-            /** @description bobr counted `units` itself because the vendor reported none. */
+            /** @description bobr counted this usage (units or tokens) itself because the vendor reported none; the cost is an estimate. */
             units_counted?: boolean;
             /**
              * @description Facts about the call that unit rules match on, such as `size` or
@@ -9453,7 +9521,7 @@ export interface components {
         BudgetCheck: {
             operation: string;
             tenant?: string;
-            /** @description False when a hard bucket the call would add to has nothing left and no switch applies. */
+            /** @description False when every route entry is covered by a row whose would_admit is false and whose budget did not switch the call. */
             would_admit: boolean;
             /** @description The model the call would run on, when a switch applies. */
             switch_to?: string;
@@ -9562,7 +9630,7 @@ export interface components {
         };
         HoldRelease: {
             vendor: string;
-            /** @description Only this key. Absent means every hold on the vendor. */
+            /** @description The tenant key's id. Absent means the operator's key only, not every key of the vendor. */
             key_id?: string;
         };
         BillsImport: {
@@ -9577,9 +9645,9 @@ export interface components {
             ledger_usd: number;
             /** @description Absent when the vendor's bill for the day was not imported. */
             billed_usd?: number;
-            /** @description billed - trusted. */
+            /** @description billed_usd - ledger_usd (all rows), rounded to 6 decimals. 0 when there is no bill. */
             diff: number;
-            /** @description diff / trusted, 0 when trusted is 0. */
+            /** @description diff / the larger of billed_usd and ledger_usd, rounded to 4 decimals. 0 when both are 0 or there is no bill. */
             diff_pct: number;
             /** @description The absolute diff_pct is above the tolerance. */
             flag: boolean;
@@ -9607,13 +9675,16 @@ export interface components {
             change: components["schemas"]["Change"];
         };
         BillsImportResult: {
-            /** @description The bills stored, or with `dry_run=true` that would be. */
+            /** @description The bills stored, or with `dry_run=true` that would be. A vendor whose rows all equal the stored ones is not written. */
             imported: number;
-            change: components["schemas"]["Change"];
+            /** @description The one change of kind `bills` the import wrote, with `id` 0 on a dry run. Absent when the import changed nothing. */
+            change?: components["schemas"]["Change"];
         };
         BillReconcileList: {
             /** @description By vendor, then by day. */
             rows: components["schemas"]["BillReconcileRow"][];
+            /** @description The tolerance the rows were flagged with. */
+            tolerance: number;
             /** @description Empty on the last page. */
             next_cursor?: string;
         };
@@ -12940,7 +13011,7 @@ export interface operations {
     getSpend: {
         parameters: {
             query?: {
-                /** @description The dimension each row sums. For `day`, the key is the UTC date as YYYY-MM-DD. For `tier`, the key is the tier number, 0 for the first tier. For `run` and `experiment`, rows without one sum under an empty key. The server answers `variant` with `invalid` until the budgets workstream builds it (its task 16). */
+                /** @description The dimension each row sums. For `day`, the key is the UTC date as YYYY-MM-DD. For `tier`, the key is the tier number, 0 for the first tier. For `run` and `experiment`, rows without one sum under an empty key. */
                 by?: "group" | "operation" | "model" | "vendor" | "tier" | "status" | "day" | "run" | "lane" | "experiment" | "source" | "variant" | "payer" | "tenant";
                 /** @description Split every row by UTC day and set its `day`. Not allowed with `by=day` (`invalid`). */
                 interval?: "day";
@@ -14438,12 +14509,19 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The call's verdict rows. Adapters task 06 fills this in. */
+            /**
+             * @description The call's verdict rows, one per item and question, ordered by
+             *     item id, then question id. A call with none (sensitive, failed,
+             *     not an evaluation, unknown, or another project's) answers an empty
+             *     list.
+             */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["CallVerdicts"];
+                };
             };
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
@@ -14460,19 +14538,22 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody: {
+        requestBody?: {
             content: {
-                "application/json": Record<string, never>;
+                "application/json": components["schemas"]["VendorTestRequest"];
             };
         };
         responses: {
-            /** @description The result of each sample. Adapters task 07 fills this in. */
+            /** @description The result of each sample. `passed` is true when every sample passed. */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["VendorTestAnswer"];
+                };
             };
+            400: components["responses"]["Invalid"];
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
@@ -14654,6 +14735,7 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
         };
     };
     deleteDataset: {
@@ -14700,7 +14782,7 @@ export interface operations {
                 include_holdout?: boolean;
                 /** @description Answer the cases after this case id. */
                 cursor?: string;
-                /** @description Page size. Absent means every case. */
+                /** @description Page size, 1 to 5000. Absent means 100. */
                 limit?: number;
             };
             header?: never;
@@ -19843,13 +19925,13 @@ export interface operations {
     reconcileBills: {
         parameters: {
             query?: {
-                /** @description Only days on or after this one, YYYY-MM-DD. */
+                /** @description Only days on or after this one, YYYY-MM-DD. Default 31 days before `until`. */
                 since?: string;
-                /** @description Only days before this one, YYYY-MM-DD. */
+                /** @description Only days before this one, YYYY-MM-DD. Default tomorrow (UTC), so today is in. At most 366 days after `since`. */
                 until?: string;
                 /** @description Only this vendor. */
                 vendor?: string;
-                /** @description The share of the trusted ledger cost a day's difference may reach before it is flagged. Default 0.05. */
+                /** @description The share of the larger of the bill and the ledger cost a day's difference may reach before it is flagged. Default 0.05; 0 also means 0.05. */
                 tolerance?: number;
             };
             header?: never;

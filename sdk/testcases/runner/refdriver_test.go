@@ -21,6 +21,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -68,6 +69,16 @@ type msg struct {
 		TraceParent string `json:"traceparent"`
 		TraceState  string `json:"tracestate"`
 	} `json:"active_span"` // the driver runs the call inside a child of this span
+	Cache *struct {
+		NoCache       bool `json:"no_cache"`
+		NoStore       bool `json:"no_store"`
+		MaxAgeSeconds *int `json:"max_age_seconds"`
+	} `json:"cache"` // the call's response cache options, sent as X-Bobr-Cache-Control
+	Name       string   `json:"name"`
+	CallID     string   `json:"call_id"`
+	Value      *float64 `json:"value"` // a pointer, so a 0 is kept
+	At         string   `json:"at"`
+	ExternalID string   `json:"external_id"`
 }
 
 type chatMessage struct {
@@ -132,6 +143,13 @@ func (d *refDriver) dispatch(m msg) any {
 		return out
 	case "flush":
 		return map[string]any{"ok": true, "pending": d.c.flush()}
+	case "outcome":
+		out, err := d.c.outcome(m)
+		if err != nil {
+			return fail(err)
+		}
+		out["ok"] = true
+		return out
 	}
 	return fail(&sdkError{Code: "driver", Message: "unknown op " + strconv.Quote(m.Op)})
 }
@@ -326,7 +344,8 @@ func (c *refClient) call(m msg, stream bool) (map[string]any, []string, *sdkErro
 	for h, v := range map[string]string{
 		core.HeaderTenant: m.Tenant, core.HeaderEntity: m.Entity, core.HeaderUnit: m.Unit, core.HeaderSession: m.Session,
 		core.HeaderVariant: m.Variant, core.HeaderRun: m.Run, core.HeaderTraceParent: m.TraceParent,
-		core.HeaderTraceState: m.TraceState, // withTrace keeps it only beside a traceparent
+		core.HeaderTraceState:   m.TraceState, // withTrace keeps it only beside a traceparent
+		core.HeaderCacheControl: cacheControl(m),
 	} {
 		if v != "" {
 			req.Header.Set(h, v)
@@ -379,6 +398,26 @@ func (c *refClient) call(m msg, stream bool) (map[string]any, []string, *sdkErro
 	return res, events, nil
 }
 
+// cacheControl is the X-Bobr-Cache-Control value of a call's cache options: no-cache, no-store and
+// max-age=<n>, in that order, joined by ", ". max-age goes only when it is a whole number from 0 to
+// 31536000. Nothing set is "", and no header goes.
+func cacheControl(m msg) string {
+	if m.Cache == nil {
+		return ""
+	}
+	var d []string
+	if m.Cache.NoCache {
+		d = append(d, "no-cache")
+	}
+	if m.Cache.NoStore {
+		d = append(d, "no-store")
+	}
+	if n := m.Cache.MaxAgeSeconds; n != nil && *n >= 0 && *n <= 31536000 {
+		d = append(d, "max-age="+strconv.Itoa(*n))
+	}
+	return strings.Join(d, ", ")
+}
+
 // effort is the thinking level as reasoning_effort: max is written xhigh.
 func effort(level string) string {
 	if level == "max" {
@@ -412,14 +451,34 @@ func readResult(b []byte, h http.Header) (map[string]any, *sdkError) {
 	return res, nil
 }
 
-// result is a call answer with the fields the headers give, and every other field empty.
+// result is a call answer with the fields the headers give, and every other field empty. Empty headers (a
+// direct call) give the cache status off.
 func result(h http.Header) map[string]any {
 	return map[string]any{
 		"text": "", "finish_reason": "", "usage": normalize(nil), "call_id": h.Get(core.HeaderCallID),
 		"vendor": h.Get(core.HeaderVendor), "model": h.Get(core.HeaderModel), "variant": h.Get(core.HeaderVariant),
 		"cost_usd": nil, "fell_back": h.Get(core.HeaderFellBack) == "true", "via": "gateway",
-		"trace_id": h.Get(core.HeaderTraceID),
+		"trace_id": h.Get(core.HeaderTraceID), "cache": cacheResult(h),
 	}
+}
+
+// digits is a whole number of digits, as X-Bobr-Cache-Age must be to count.
+var digits = regexp.MustCompile(`^[0-9]+$`)
+
+// cacheResult is the cache result of R2: the status (trimmed, off when absent or empty), the reason, and the
+// age in seconds when X-Bobr-Cache-Age is a whole number of digits, else 0.
+func cacheResult(h http.Header) map[string]any {
+	status := strings.TrimSpace(h.Get(core.HeaderCache))
+	if status == "" {
+		status = "off"
+	}
+	age := 0
+	if a := h.Get(core.HeaderCacheAge); digits.MatchString(a) {
+		if n, err := strconv.Atoi(a); err == nil {
+			age = n
+		}
+	}
+	return map[string]any{"status": status, "reason": h.Get(core.HeaderCacheReason), "age_seconds": age}
 }
 
 // contentText is a message content: a string, or the text parts of an array joined.
@@ -931,6 +990,39 @@ func (c *refClient) report(rows []map[string]any) (map[string]any, *sdkError) {
 	return map[string]any{"inserted": out.Inserted, "skipped": out.Skipped}, nil
 }
 
+// outcome is R16: one outcome posted to POST /v1/outcomes, its empty fields left out, sent once (R13).
+func (c *refClient) outcome(m msg) (map[string]any, *sdkError) {
+	o := map[string]any{}
+	for k, v := range map[string]string{
+		"name": m.Name, "unit": m.Unit, "tenant": m.Tenant, "entity": m.Entity, "call_id": m.CallID, "at": m.At, "external_id": m.ExternalID,
+	} {
+		if v != "" {
+			o[k] = v
+		}
+	}
+	if m.Value != nil {
+		o["value"] = *m.Value
+	}
+	req, err := c.newRequest("POST", "/v1/outcomes", map[string]any{"outcomes": []map[string]any{o}})
+	if err != nil {
+		return nil, err
+	}
+	resp, _, err := c.do(req)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return nil, readError(resp)
+	}
+	var out struct {
+		Inserted   int `json:"inserted"`
+		Duplicates int `json:"duplicates"`
+	}
+	_ = json.NewDecoder(resp.Body).Decode(&out)
+	return map[string]any{"inserted": out.Inserted, "duplicates": out.Duplicates}, nil
+}
+
 // TestRefDriverRequestNotSent proves a request the reference driver cannot send is its own error (code
 // driver): never a gateway that is down (R5), never a fallback, and never a crash of the test binary.
 func TestRefDriverRequestNotSent(t *testing.T) {
@@ -994,8 +1086,10 @@ func TestRefCostCases(t *testing.T) {
 		t.Fatal(err)
 	}
 	ran := 0
+	// The SDKs price chat only: unit, modality and counted cases are the gateway's.
+	skipKeys := []string{"units", "vendor_cost_usd", "audio_input_tokens", "image_input_tokens", "audio_output_tokens", "image_output_tokens", "units_counted"}
 	for _, c := range file.Cases {
-		if c.Usage["units"] != nil || c.Usage["vendor_cost_usd"] != nil {
+		if slices.ContainsFunc(skipKeys, func(k string) bool { return c.Usage[k] != nil }) {
 			continue
 		}
 		p := c.Price

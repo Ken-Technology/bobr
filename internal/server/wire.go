@@ -16,6 +16,8 @@ import (
 	"github.com/Ken-Technology/bobr/internal/adapter/anthropic"
 	"github.com/Ken-Technology/bobr/internal/adapter/deepgram"
 	"github.com/Ken-Technology/bobr/internal/adapter/elevenlabs"
+	"github.com/Ken-Technology/bobr/internal/adapter/mapped"
+	"github.com/Ken-Technology/bobr/internal/adapter/mistral"
 	"github.com/Ken-Technology/bobr/internal/adapter/openai"
 	"github.com/Ken-Technology/bobr/internal/adapter/wire"
 	obsalerts "github.com/Ken-Technology/bobr/internal/alerts"
@@ -51,6 +53,7 @@ import (
 	"github.com/Ken-Technology/bobr/internal/simple"
 	"github.com/Ken-Technology/bobr/internal/tenancy"
 	"github.com/Ken-Technology/bobr/internal/thinking"
+	"github.com/Ken-Technology/bobr/internal/verdict"
 	"github.com/Ken-Technology/bobr/web"
 )
 
@@ -140,7 +143,10 @@ func Wire(cfg config.Config, st core.Store, log *slog.Logger, version string) (a
 
 	// cache: the response cache.
 	// The response cache (internal/respcache). Cache tasks 03 (single flight) and 05 (buckets) each add one option line.
-	cacheOpts := []respcache.Option{}
+	cacheOpts := []respcache.Option{
+		respcache.WithSingleFlight(0),
+		respcache.WithBuckets(),
+	}
 	respCache, err := respcache.New(respcache.Config{Store: p.Store, Registry: p.Registry, Master: cfg.MasterKey,
 		Clock: p.Clock, Log: log}, cacheOpts...)
 	if err != nil {
@@ -148,13 +154,22 @@ func Wire(cfg config.Config, st core.Store, log *slog.Logger, version string) (a
 	}
 	p.Jobs = append(p.Jobs, respCache.HitsJob())
 	p.Closers = append(p.Closers, respCache.Close)
+	p.CacheAdmin = respcache.NewAdmin(p.Store, p.Clock)
+	p.Jobs = append(p.Jobs, respcache.SweepJob())
+	// The plan in force per operation variant, reloaded every minute (cache task 12).
+	cachePlanSource := promptcache.NewPlanCache(p.Store, log)
+	p.Jobs = append(p.Jobs, cachePlanSource.Job())
+	cacheKeyer, err := respcache.NewKeyer(cfg.MasterKey)
+	if err != nil {
+		return api.Parts{}, err
+	}
 	// The cache planner (internal/promptcache): one step per line. Cache tasks 07 (Fingerprint, Record),
 	// 12 (Source, Apply) and 13 (Hold) each change their own lines.
 	cachePlanner := promptcache.Chain{
 		Fingerprint: promptcache.NoFingerprint{},
-		Source:      promptcache.NoSource{},
-		Apply:       promptcache.NoApply{},
-		Hold:        promptcache.NoHold{},
+		Source:      cachePlanSource,
+		Apply:       promptcache.NewApplier(cacheKeyer.NewMAC),
+		Hold:        promptcache.NewHold(p.Clock, p.Log),
 		Record:      promptcache.NoRecord{},
 	}
 	// The alerter the cache jobs raise their events through: cache task 22 replaces this line, 16 and 21 take it.
@@ -203,6 +218,20 @@ func Wire(cfg config.Config, st core.Store, log *slog.Logger, version string) (a
 
 	// catalog: the model catalog.
 	p.Catalog = modelcat.New(modelcat.Options{Store: p.Store, Registry: p.Registry, Box: p.Box, Client: client, Clock: p.Clock, Log: log, Config: cfg})
+	// catalog: the scheduler runs every source that is due, one process at a time. A process's first round, at
+	// start, does nothing: the first fetch waits a minute, so a process that is starting (or a test server whose
+	// project is being made) fetches nothing before it is up.
+	fetchStarted := false // rounds of one job never overlap in a process
+	p.Jobs = append(p.Jobs, api.Job{Name: "catalog.fetch", Every: time.Minute, Run: func(ctx context.Context, a *api.API) error {
+		if !fetchStarted {
+			fetchStarted = true
+			return nil
+		}
+		if cat := a.Parts().Catalog; cat != nil {
+			return cat.FetchDue(ctx, a)
+		}
+		return nil
+	}})
 
 	// adapters: the vendor adapters beyond openai and anthropic.
 	p.MediaMaxBytes, p.SpeechMaxBytes, p.MediaFetchOff = cfg.MediaMaxBytes, cfg.SpeechMaxBytes, cfg.MediaFetchOff
@@ -212,6 +241,18 @@ func Wire(cfg config.Config, st core.Store, log *slog.Logger, version string) (a
 
 	p.Adapters["deepgram"] = deepgram.New(client)
 	p.Adapters["elevenlabs"] = elevenlabs.New(client)
+
+	p.Adapters["mistral"] = mistral.New(client)
+
+	p.Adapters["mapped"] = mapped.New(client)
+
+	verdicts := verdict.New(p.Store, p.Registry, p.Clock, log, verdict.Options{})
+	p.Verdicts = verdicts
+	p.Closers = append(p.Closers, func(ctx context.Context) { _ = verdicts.Close(ctx) }) // Close logs what it could not store
+	p.Jobs = append(p.Jobs, api.Job{Name: verdict.SweepJobName, Every: verdict.SweepEvery,
+		Run: func(ctx context.Context, a *api.API) error {
+			return verdict.Sweep(ctx, a.Parts().Store, a.Parts().Clock.Now(), log)
+		}})
 
 	// observability: the spans and the analytics feed.
 	otelCaptures, _ := p.Capturer.(otel.CaptureReader)

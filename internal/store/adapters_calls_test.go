@@ -124,17 +124,13 @@ func TestAdaptersMigration(t *testing.T) {
 	}
 }
 
-// The verdict store methods answer store.ErrNotBuilt until tasks 06 and 21 fill them.
+// The verdict store methods answer store.ErrNotBuilt until tasks 06 and 21 fill them: task 06 built
+// InsertVerdicts, ListVerdicts and SweepVerdicts.
 func TestAdaptersVerdictStubs(t *testing.T) {
 	ctx := context.Background()
 	st := testdb.Store(t)
-	_, listErr := st.ListVerdicts(ctx, "demo", core.NewID())
-	_, sweepErr := st.SweepVerdicts(ctx, time.Now())
 	_, dailyErr := st.ListVerdictDaily(ctx, core.VerdictFilter{Project: "demo"})
 	for name, err := range map[string]error{
-		"InsertVerdicts":   st.InsertVerdicts(ctx, []core.VerdictRow{{CallID: core.NewID()}}),
-		"ListVerdicts":     listErr,
-		"SweepVerdicts":    sweepErr,
 		"ListVerdictDaily": dailyErr,
 	} {
 		if !errors.Is(err, store.ErrNotBuilt) {

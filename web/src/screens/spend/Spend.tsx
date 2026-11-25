@@ -2,9 +2,10 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // The spend screen: this month against the same days of last month, day by day, and split by group,
-// operation, model or vendor. It reads GET /admin/v1/spend twice, once per month, and sums the rows,
-// except for calls: a call that fell back is on two vendors' rows, so the count comes from the total.
-import { type ReactNode, useRef, useState } from 'react';
+// operation, model, vendor, tenant or variant. It reads GET /admin/v1/spend twice, once per month, and
+// sums the rows, except for calls: a call that fell back is on two vendors' rows, so the count comes from
+// the total.
+import { type ReactNode, useRef, useState, useSyncExternalStore } from 'react';
 import type { SpendReport } from '../../api/types';
 import { count, dateShort, delta, money, moneyShort, percent } from '../../lib/format';
 import { useApi } from '../../lib/useApi';
@@ -12,21 +13,39 @@ import { navigate } from '../../shell/route';
 import { FilterBar } from '../../ui/FilterBar';
 import { type Facet, type Filters, filtersFrom } from '../../ui/filter';
 import { Button, Card, CardHeader, EmptyState, ErrorState, Icon, IconButton, PageHeader, Segmented } from '../../ui/kit';
+import { CALL_FACETS } from '../calls/calls';
 import { Chart } from './Chart';
 import { callsLink, dailyCost, isoMidnight, type KeyTotal, type Month, monthOf, nextMonth, previousMonth, type Row, totalsByKey } from './data';
 
-type By = 'group' | 'operation' | 'model' | 'vendor';
+type By = 'group' | 'operation' | 'model' | 'vendor' | 'tenant' | 'variant';
 const BY: { value: By; label: string }[] = [
   { value: 'group', label: 'Group' },
   { value: 'operation', label: 'Operation' },
   { value: 'model', label: 'Model' },
   { value: 'vendor', label: 'Vendor' },
+  { value: 'tenant', label: 'Tenant' },
+  { value: 'variant', label: 'Variant' },
 ];
+// A key opens its calls only when the calls screen filters by its dimension: variant is not one of them.
+const opens = (b: By) => CALL_FACETS.some((f) => f.key === b);
 const FACETS: Facet[] = [
   { key: 'group', label: 'group' },
   { key: 'operation', label: 'operation' },
 ];
 const DAY = 86_400_000;
+const PHONE = '(max-width: 767px)';
+
+// usePhone is true on a phone's width, as the calls screen reads it.
+function usePhone(): boolean {
+  return useSyncExternalStore(
+    (fn) => {
+      const m = window.matchMedia?.(PHONE);
+      m?.addEventListener('change', fn);
+      return () => m?.removeEventListener('change', fn);
+    },
+    () => window.matchMedia?.(PHONE).matches ?? false,
+  );
+}
 
 function sum<T>(items: T[], f: (t: T) => number): number {
   return items.reduce((s, t) => s + f(t), 0);
@@ -153,6 +172,7 @@ interface ViewProps {
 }
 
 function View({ month, prevMonth, isCurrent, now, by, segBy, selected, filters, cur, curTotal, prev, onBy, onKey }: ViewProps) {
+  const phone = usePhone();
   const today = isCurrent ? now.getUTCDate() : undefined;
   const total = sum(cur, (r) => r.cost_usd);
   const prevTotal = sum(prev, (r) => r.cost_usd);
@@ -232,7 +252,7 @@ function View({ month, prevMonth, isCurrent, now, by, segBy, selected, filters, 
           previousName={prevMonth.name}
           today={today}
           ariaLabel={`Daily spend${key === undefined ? '' : ` of ${key}`}, ${month.long} against ${prevMonth.long}`}
-          onOpen={(d) => {
+          onOpen={key !== undefined && !opens(by) ? undefined : (d) => {
             const since = new Date(month.start.getTime() + (d - 1) * DAY);
             navigate(callsLink(since, new Date(since.getTime() + DAY), key === undefined ? filters : { ...filters, [by]: key }));
           }}
@@ -243,7 +263,14 @@ function View({ month, prevMonth, isCurrent, now, by, segBy, selected, filters, 
 
       <Card>
         <CardHeader title="Breakdown">
-          <Segmented<By> label="Break down by" value={segBy} options={BY} onChange={onBy} />
+          {phone ? (
+            // Six options do not fit a phone's width as a pill: there the picker is a select.
+            <select className="input" aria-label="Break down by" value={segBy} onChange={(e) => onBy(e.target.value as By)}>
+              {BY.map((b) => <option key={b.value} value={b.value}>{b.label}</option>)}
+            </select>
+          ) : (
+            <Segmented<By> label="Break down by" value={segBy} options={BY} onChange={onBy} />
+          )}
         </CardHeader>
         <Breakdown
           by={by}
@@ -252,7 +279,7 @@ function View({ month, prevMonth, isCurrent, now, by, segBy, selected, filters, 
           total={total}
           prevShort={prevShort}
           selected={key}
-          link={(k) => callsLink(month.start, month.end, { ...filters, [by]: k })}
+          link={opens(by) ? (k) => callsLink(month.start, month.end, { ...filters, [by]: k }) : undefined}
           onKey={onKey}
           empty={isCurrent ? `No calls in ${month.name} yet.` : `No calls in ${month.long}.`}
         />
@@ -272,7 +299,7 @@ function Breakdown({ by, rows, prev, total, prevShort, selected, link, onKey, em
   total: number;
   prevShort: string;
   selected?: string;
-  link(key: string): string;
+  link?: (key: string) => string; // none when the calls screen cannot filter by the dimension
   onKey(key: string): void;
   empty: string;
 }) {
@@ -305,7 +332,7 @@ function Breakdown({ by, rows, prev, total, prevShort, selected, link, onKey, em
               </span>
             )}
             <span className="muted">
-              {plain ? count(t.calls) : <a className="spend-num" href={link(t.key)} aria-label={`Calls of ${t.key}`}>{count(t.calls)}</a>}
+              {plain || !link ? count(t.calls) : <a className="spend-num" href={link(t.key)} aria-label={`Calls of ${t.key}`}>{count(t.calls)}</a>}
             </span>
             <span>{money(t.cost)}</span>
             <span className="share"><span className="bar"><i style={{ width: `${Math.min(100, share * 100)}%` }} /></span>{percent(share)}</span>
