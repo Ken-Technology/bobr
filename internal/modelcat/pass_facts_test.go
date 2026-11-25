@@ -4,9 +4,11 @@
 package modelcat
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
+	"log/slog"
 	"math"
 	"os"
 	"path/filepath"
@@ -634,7 +636,7 @@ func TestFactsErrorAndConflict(t *testing.T) {
 	}
 }
 
-// A pass whose context ends stops at the next model and says why.
+// A pass whose context ends stops at the next model, with no warning for each model left, and says why.
 func TestFactsStopsWhenCanceled(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
@@ -644,8 +646,13 @@ func TestFactsStopsWhenCanceled(t *testing.T) {
 		}
 		return nil
 	})
+	var logs bytes.Buffer
+	e.s.log = slog.New(slog.NewTextHandler(&logs, &slog.HandlerOptions{Level: slog.LevelWarn}))
 	if err := factsPass(ctx, e.s, "demo", &RunResult{Run: core.CatalogRun{Status: "ok"}}, RunOptions{}); !errors.Is(err, context.Canceled) {
 		t.Fatalf("the pass answered %v, want context canceled", err)
+	}
+	if out := logs.String(); strings.Contains(out, "model=b-3") || strings.Contains(out, "model=c-3") {
+		t.Errorf("the pass went on after its context ended:\n%s", out)
 	}
 	for _, name := range []string{"b-3", "c-3"} {
 		if _, v := factsModel(t, e, name); v != 1 {
