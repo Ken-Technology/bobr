@@ -3,10 +3,86 @@
 
 package api
 
-import "net/http"
+import (
+	"errors"
+	"net/http"
 
-// Family move and revert: the catalog routes task 17 of the catalog workstream builds. Each answers 404 not built yet until then.
+	"github.com/Ken-Technology/bobr/internal/core"
+	"github.com/Ken-Technology/bobr/internal/modelcat"
+)
 
-func (a *API) moveFamily(w http.ResponseWriter, r *http.Request) { a.notBuilt(w, r) }
+// Family move and revert: a person moves a family now, or moves it back from its last move. Each needs the change
+// role, or admin on a locked family, and a reason, and is one audited write of the family with the caller as actor.
 
-func (a *API) revertFamily(w http.ResponseWriter, r *http.Request) { a.notBuilt(w, r) }
+// moveFamily answers POST /admin/v1/families/{name}/move with {"to": "<model or identity>"}.
+func (a *API) moveFamily(w http.ResponseWriter, r *http.Request) {
+	cat := a.catalogService(w, r)
+	if cat == nil {
+		return
+	}
+	in, obj, ok := a.manualFamilyWrite(w, r)
+	if !ok {
+		return
+	}
+	var body struct {
+		To string `json:"to"`
+	}
+	if err := readJSON(w, r, 1<<16, &body); err != nil {
+		writeError(w, FormatAdmin, http.StatusBadRequest, "invalid", err.Error())
+		return
+	}
+	res, err := cat.MoveTo(r.Context(), modelcat.MoveRequest{Project: in.Project, Family: in.Name, To: body.To, Version: obj.Version,
+		Reason: in.Reason, Actor: in.Actor, ActorKind: in.ActorKind, OnBehalfOf: in.OnBehalfOf, DryRun: in.DryRun, Prober: a})
+	if err != nil {
+		a.writeStoreError(w, FormatAdmin, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, res)
+}
+
+// revertFamily answers POST /admin/v1/families/{name}/revert. It takes no body.
+func (a *API) revertFamily(w http.ResponseWriter, r *http.Request) {
+	cat := a.catalogService(w, r)
+	if cat == nil {
+		return
+	}
+	in, obj, ok := a.manualFamilyWrite(w, r)
+	if !ok {
+		return
+	}
+	res, err := cat.Revert(r.Context(), modelcat.RevertRequest{Project: in.Project, Family: in.Name, Version: obj.Version,
+		Reason: in.Reason, Actor: in.Actor, ActorKind: in.ActorKind, OnBehalfOf: in.OnBehalfOf, DryRun: in.DryRun})
+	if err != nil {
+		a.writeStoreError(w, FormatAdmin, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, res)
+}
+
+// manualFamilyWrite reads what a move and a revert share: the audit headers, the family as stored, and the lock
+// check the object routes make for a family write. A move or a revert writes only current, so locked is the same
+// before and after and the stored spec decides. It answers the error itself and returns false on a bad request.
+func (a *API) manualFamilyWrite(w http.ResponseWriter, r *http.Request) (core.PutObject, *core.Object, bool) {
+	reason, onBehalfOf, dryRun, err := audited(r)
+	if err != nil {
+		writeError(w, FormatAdmin, http.StatusBadRequest, "invalid", err.Error())
+		return core.PutObject{}, nil, false
+	}
+	p := principal(r)
+	in := core.PutObject{Project: p.Project, Kind: core.KindFamily, Name: r.PathValue("name"), Reason: reason,
+		Actor: p.Name, ActorKind: p.Kind, ActorRole: p.Role, OnBehalfOf: onBehalfOf, DryRun: dryRun}
+	obj, err := a.p.Store.GetObject(r.Context(), in.Project, core.KindFamily, in.Name)
+	switch {
+	case errors.Is(err, core.ErrNotFound):
+		writeError(w, FormatAdmin, http.StatusNotFound, "not_found", "family "+in.Name+" does not exist")
+		return core.PutObject{}, nil, false
+	case err != nil:
+		a.writeStoreError(w, FormatAdmin, err)
+		return core.PutObject{}, nil, false
+	}
+	in.Spec = obj.Spec
+	if _, ok := a.checkAdmin(w, r, in); !ok {
+		return core.PutObject{}, nil, false
+	}
+	return in, obj, true
+}
