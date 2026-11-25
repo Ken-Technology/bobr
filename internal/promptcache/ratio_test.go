@@ -29,7 +29,7 @@ func TestRatios(t *testing.T) {
 		{Operation: "support.summary", Model: "small-1-2026", PromptBytes: 100, PromptTokens: 500},
 		{Operation: "support.tiny", Model: "small-1-2026", PromptBytes: 10000, PromptTokens: 1},
 	}}
-	r, err := LoadRatios(context.Background(), st, "demo", t0)
+	r, err := LoadRatios(context.Background(), st, "demo", fpT0)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -51,7 +51,7 @@ func TestRatios(t *testing.T) {
 	if got := (Ratios{}).TokensPerByte("support.reply", "small-1-2026"); got != DefaultTokensPerByte {
 		t.Errorf("the zero Ratios: %v, want %v", got, DefaultTokensPerByte)
 	}
-	if _, err := LoadRatios(context.Background(), fakeRatios{err: errors.New("down")}, "demo", t0); err == nil {
+	if _, err := LoadRatios(context.Background(), fakeRatios{err: errors.New("down")}, "demo", fpT0); err == nil {
 		t.Error("a store error is not returned")
 	}
 }

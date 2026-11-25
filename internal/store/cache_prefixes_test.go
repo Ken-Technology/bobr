@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/Ken-Technology/bobr/internal/core"
+	"github.com/Ken-Technology/bobr/internal/store"
 	"github.com/Ken-Technology/bobr/internal/testdb"
 )
 
@@ -212,6 +213,40 @@ func TestDeleteFingerprintsBefore(t *testing.T) {
 	}
 	if want := []string{elsewhere.CallID, fps[1].CallID, fps[2].CallID}; !reflect.DeepEqual(left, want) {
 		t.Errorf("left %v, want %v", left, want)
+	}
+}
+
+func TestDeleteFingerprintsBeforeInBatches(t *testing.T) {
+	ctx := context.Background()
+	st := testdb.Store(t)
+	store.SetFingerprintDeleteBatch(t, 2)
+	var fps []core.Fingerprint
+	for i := range 6 {
+		fps = append(fps, fingerprintOf(core.NewID(), prefixT0.Add(time.Duration(i)*time.Minute)))
+	}
+	if err := st.PutFingerprints(ctx, fps); err != nil {
+		t.Fatal(err)
+	}
+	// Five old rows go in three statements of at most two; the last comes back short and ends the loop.
+	n, err := st.DeleteFingerprintsBefore(ctx, ledgerProject, prefixT0.Add(5*time.Minute))
+	if err != nil || n != 5 {
+		t.Fatalf("deleted %d, %v; want 5", n, err)
+	}
+	var left int
+	if err := st.Pool().QueryRow(ctx, `SELECT count(*) FROM call_prefixes`).Scan(&left); err != nil || left != 1 {
+		t.Fatalf("%d rows left, %v; want the newest", left, err)
+	}
+	// Exactly a batch: the next statement deletes none and ends the loop.
+	if err := st.PutFingerprints(ctx, []core.Fingerprint{fingerprintOf(core.NewID(), prefixT0)}); err != nil {
+		t.Fatal(err)
+	}
+	if n, err := st.DeleteFingerprintsBefore(ctx, ledgerProject, prefixT0.Add(time.Hour)); err != nil || n != 2 {
+		t.Fatalf("deleted %d, %v; want 2", n, err)
+	}
+	cancelled, cancel := context.WithCancel(ctx)
+	cancel()
+	if _, err := st.DeleteFingerprintsBefore(cancelled, ledgerProject, prefixT0.Add(time.Hour)); err == nil {
+		t.Error("an ended context gives no error")
 	}
 }
 

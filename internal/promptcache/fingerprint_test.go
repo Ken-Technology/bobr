@@ -17,26 +17,27 @@ import (
 	"time"
 
 	"github.com/Ken-Technology/bobr/internal/core"
+	"github.com/Ken-Technology/bobr/internal/respcache"
 )
 
 var (
 	testKey = []byte("a test key for prompt fingerprints")
-	t0      = time.Date(2026, 11, 20, 10, 0, 0, 0, time.UTC)
+	fpT0    = time.Date(2026, 11, 20, 10, 0, 0, 0, time.UTC)
 	stubSet = core.ComponentHashes{System: 1, Messages: 2, Parameters: 3, Extra: 4, Model: 5}
 )
 
-type fixedClock struct{ t time.Time }
+type fpFixedClock struct{ t time.Time }
 
-func (c fixedClock) Now() time.Time { return c.t }
+func (c fpFixedClock) Now() time.Time { return c.t }
 
-// keyed is a fingerprinter keyed with key, with stub component hashes and a clock fixed at at.
-func keyed(key []byte, at time.Time) *KeyedFingerprinter {
+// fpKeyed is a fingerprinter keyed with key, with stub component hashes and a clock fixed at at.
+func fpKeyed(key []byte, at time.Time) *KeyedFingerprinter {
 	return NewFingerprinter(func() hash.Hash { return hmac.New(sha256.New, key) },
-		func(*core.Resolved, *core.Request) core.ComponentHashes { return stubSet }, fixedClock{at})
+		func(*core.Resolved, *core.Request) core.ComponentHashes { return stubSet }, fpFixedClock{at})
 }
 
-// planInput is one call of support.reply on small-1.
-func planInput() core.PlanInput {
+// fpInput is one call of support.reply on small-1.
+func fpInput() core.PlanInput {
 	return core.PlanInput{CallID: "0193a000-0000-7000-8000-000000000001", Project: "demo", Tenant: "t1",
 		Resolved: &core.Resolved{Operation: "support.reply", Variant: "default", ModelName: "small-1"}}
 }
@@ -84,7 +85,7 @@ func markAt(fp *core.Fingerprint, offset int) int {
 }
 
 func TestFingerprintSharedPrefix(t *testing.T) {
-	f, in := keyed(testKey, t0), planInput()
+	f, in := fpKeyed(testKey, fpT0), fpInput()
 	system := prose("sys", 3000)
 	reqA, reqB := chatRequest(system, "A: "+prose("one", 1500)), chatRequest(system, "B: "+prose("two", 1500))
 	a, b := f.Fingerprint(context.Background(), in, reqA), f.Fingerprint(context.Background(), in, reqB)
@@ -140,12 +141,12 @@ func TestFingerprintSharedPrefix(t *testing.T) {
 }
 
 func TestFingerprintSeedBreaksPrefix(t *testing.T) {
-	f := keyed(testKey, t0)
+	f := fpKeyed(testKey, fpT0)
 	base := func() (core.PlanInput, *core.Request) {
 		req := chatRequest(prose("sys", 2000), "hello")
 		req.Thinking = core.ThinkingLow
 		req.ResponseFormat = &core.ResponseFormat{Type: "json_object"}
-		return planInput(), req
+		return fpInput(), req
 	}
 	in, req := base()
 	want := f.Fingerprint(context.Background(), in, req)
@@ -171,7 +172,7 @@ func TestFingerprintSeedBreaksPrefix(t *testing.T) {
 }
 
 func TestFingerprintHints(t *testing.T) {
-	f, in := keyed(testKey, t0), planInput()
+	f, in := fpKeyed(testKey, fpT0), fpInput()
 	build := func(hinted bool) *core.Request {
 		req := &core.Request{
 			System: []core.ContentPart{textPart(prose("rules", 900)), textPart(prose("facts", 900))},
@@ -224,7 +225,7 @@ func checkMarks(t *testing.T, fp *core.Fingerprint) {
 }
 
 func TestFingerprintMarkCounts(t *testing.T) {
-	f, in := keyed(testKey, t0), planInput()
+	f, in := fpKeyed(testKey, fpT0), fpInput()
 
 	small := f.Fingerprint(context.Background(), in, chatRequest(prose("sys", 7800), "hi"))
 	checkMarks(t, small)
@@ -264,10 +265,24 @@ func TestFingerprintMarkCounts(t *testing.T) {
 			t.Errorf("breakpoint %d does not sit on its part's end %d", i, end)
 		}
 	}
+	// The other part ends are thinned to every k-th, not dropped: the seed, the system part, the last part and
+	// the first 16 hinted parts are required; k is the others over the room the required leave.
+	required := 3 + len(many.Breakpoints)
+	others := len(ends) - required
+	k := (others + maxPartEnds - required - 1) / (maxPartEnds - required)
+	partEndMarks := 0
+	for _, m := range many.Marks {
+		if m.PartEnd {
+			partEndMarks++
+		}
+	}
+	if want := required + others/k; partEndMarks != want {
+		t.Errorf("%d part-end marks, want %d: the %d required and one in %d of the %d others", partEndMarks, want, required, k, others)
+	}
 }
 
 func TestFingerprintNoText(t *testing.T) {
-	f, in := keyed(testKey, t0), planInput()
+	f, in := fpKeyed(testKey, fpT0), fpInput()
 	req := chatRequest("You are zebracorn support. "+prose("sys", 3000), "zebracorn zebracorn, where is my order?")
 	req.Tools = []core.Tool{{Name: "zebracorn_lookup", Description: "finds a zebracorn", Schema: json.RawMessage(`{"type":"object"}`)}}
 	req.PromptCacheKey = "zebracorn-session"
@@ -283,9 +298,9 @@ func TestFingerprintNoText(t *testing.T) {
 }
 
 func TestFingerprintKeyed(t *testing.T) {
-	in, req := planInput(), chatRequest(prose("sys", 3000), "hello")
-	a := keyed(testKey, t0).Fingerprint(context.Background(), in, req)
-	b := keyed([]byte("another key"), t0).Fingerprint(context.Background(), in, req)
+	in, req := fpInput(), chatRequest(prose("sys", 3000), "hello")
+	a := fpKeyed(testKey, fpT0).Fingerprint(context.Background(), in, req)
+	b := fpKeyed([]byte("another key"), fpT0).Fingerprint(context.Background(), in, req)
 	if a.Signature == b.Signature {
 		t.Error("two keys give one signature")
 	}
@@ -297,7 +312,7 @@ func TestFingerprintKeyed(t *testing.T) {
 }
 
 func TestFingerprintAffinityAndFields(t *testing.T) {
-	f, in := keyed(testKey, t0), planInput()
+	f, in := fpKeyed(testKey, fpT0), fpInput()
 	withKey := func(key string) *core.Fingerprint {
 		req := chatRequest("rules", "hello")
 		req.PromptCacheKey = key
@@ -308,7 +323,7 @@ func TestFingerprintAffinityAndFields(t *testing.T) {
 		t.Errorf("affinity: %x, again %x, another key %x, none %x", one.Affinity, again.Affinity, other.Affinity, none.Affinity)
 	}
 	if one.CallID != in.CallID || one.Project != "demo" || one.Operation != "support.reply" || one.Variant != "default" ||
-		!one.StartedAt.Equal(t0) || one.Parts != stubSet {
+		!one.StartedAt.Equal(fpT0) || one.Parts != stubSet {
 		t.Errorf("fields: %+v", one)
 	}
 	if f.Fingerprint(context.Background(), in, nil) != nil {
@@ -323,8 +338,75 @@ func TestFingerprintAffinityAndFields(t *testing.T) {
 	}
 }
 
+// fpRealKeyed is the fingerprint step as wire.go builds it: the response cache's keyer, so the real component hashes.
+func fpRealKeyed(t testing.TB) *KeyedFingerprinter {
+	t.Helper()
+	k, err := respcache.NewKeyer(bytes.Repeat([]byte{7}, 32))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return NewFingerprinter(k.NewMAC, k.ComponentHashes, fpFixedClock{fpT0})
+}
+
+// fpImage is a data: URI of n base64 bytes, its last one last.
+func fpImage(n int, last byte) string {
+	b := bytes.Repeat([]byte("QUJD"), n/4+1)[:n]
+	b[n-1] = last
+	return "data:image/png;base64," + string(b)
+}
+
+func TestFingerprintLargeMedia(t *testing.T) {
+	f, in := fpRealKeyed(t), fpInput()
+	withImage := func(uri string) *core.Request {
+		req := chatRequest(prose("sys", 3000), "what is in this picture?")
+		req.Messages[0].Content = append(req.Messages[0].Content, core.ContentPart{Type: core.PartImage, ImageURL: uri})
+		return req
+	}
+	reqA, reqB := withImage(fpImage(30<<20, 'A')), withImage(fpImage(30<<20, 'B'))
+
+	// The step stays far inside the planner's 100 ms with a 30 MiB image; the best of three runs, so a busy
+	// machine does not fail it.
+	var a *core.Fingerprint
+	took := time.Hour
+	for range 3 {
+		start := time.Now()
+		a = f.Fingerprint(context.Background(), in, reqA)
+		took = min(took, time.Since(start))
+	}
+	t.Logf("a 30 MiB image: %v, the best of three", took)
+	if took > 50*time.Millisecond {
+		t.Errorf("a 30 MiB image fingerprints in %v, want under 50 ms", took)
+	}
+	b := f.Fingerprint(context.Background(), in, reqB)
+	if a.Marks[len(a.Marks)-1].Hash == b.Marks[len(b.Marks)-1].Hash {
+		t.Error("two different images give the same last mark")
+	}
+	if a.Signature != b.Signature {
+		t.Error("two images after the same system text give two signatures")
+	}
+	if again := f.Fingerprint(context.Background(), in, withImage(fpImage(30<<20, 'A'))); !reflect.DeepEqual(again, a) {
+		t.Error("the same image gives two fingerprints")
+	}
+	if a.PromptBytes > 10_000 {
+		t.Errorf("the prompt is %d bytes: the image is in the bytes, not its digest", a.PromptBytes)
+	}
+	if a.Parts != (core.ComponentHashes{}) {
+		t.Errorf("parts %+v over 1 MiB of inline data, want none computed", a.Parts)
+	}
+	if small := f.Fingerprint(context.Background(), in, withImage(fpImage(1000, 'A'))); small.Parts == (core.ComponentHashes{}) {
+		t.Error("a small inline image skips the component hashes")
+	}
+	if j := joined(in, withImage(fpImage(1000, 'A'))); bytes.Contains(j, []byte("base64")) || !bytes.Contains(j, []byte(`"image_url":"data:crc,1022,`)) {
+		t.Errorf("an inline image is not written as its digest: %.200s", j[len(j)-200:])
+	}
+	if j := joined(in, withImage("https://example.com/a.png")); !bytes.Contains(j, []byte(`"image_url":"https://example.com/a.png"`)) {
+		t.Error("an image URL is not written as it is")
+	}
+}
+
+// BenchmarkFingerprint100KB is the step as wire.go builds it, the real component hashes included.
 func BenchmarkFingerprint100KB(b *testing.B) {
-	f, in := keyed(testKey, t0), planInput()
+	f, in := fpRealKeyed(b), fpInput()
 	req := &core.Request{System: []core.ContentPart{textPart(prose("sys", 60_000))}}
 	for i := range 20 {
 		role := core.RoleUser

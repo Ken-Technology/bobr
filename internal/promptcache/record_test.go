@@ -7,21 +7,25 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	"crypto/hmac"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
+	"hash"
 	"log/slog"
 	"reflect"
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/Ken-Technology/bobr/internal/core"
 )
 
-// fakeStore is the recorder's store. Put calls are kept; block makes Put wait until it is closed or ctx ends.
-type fakeStore struct {
+// fpFakeStore is the recorder's store. Put calls are kept; block makes Put wait until it is closed or ctx ends.
+type fpFakeStore struct {
 	mu        sync.Mutex
 	puts      [][]core.Fingerprint
 	putErr    error
@@ -32,9 +36,9 @@ type fakeStore struct {
 	deleteErr map[string]error
 }
 
-func (s *fakeStore) ListProjects(context.Context) ([]string, error) { return s.projects, nil }
+func (s *fpFakeStore) ListProjects(context.Context) ([]string, error) { return s.projects, nil }
 
-func (s *fakeStore) PutFingerprints(ctx context.Context, fps []core.Fingerprint) error {
+func (s *fpFakeStore) PutFingerprints(ctx context.Context, fps []core.Fingerprint) error {
 	s.mu.Lock()
 	s.puts = append(s.puts, slices.Clone(fps))
 	s.mu.Unlock()
@@ -54,11 +58,11 @@ func (s *fakeStore) PutFingerprints(ctx context.Context, fps []core.Fingerprint)
 	return s.putErr
 }
 
-func (s *fakeStore) DeleteFingerprintsBefore(_ context.Context, project string, before time.Time) (int64, error) {
+func (s *fpFakeStore) DeleteFingerprintsBefore(_ context.Context, project string, before time.Time) (int64, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if err := s.deleteErr[project]; err != nil {
-		return 0, err
+		return 1, err // a batched delete cut short: some rows went
 	}
 	if s.deleted == nil {
 		s.deleted = map[string]time.Time{}
@@ -68,7 +72,7 @@ func (s *fakeStore) DeleteFingerprintsBefore(_ context.Context, project string, 
 }
 
 // stored is every fingerprint Put got, in order.
-func (s *fakeStore) stored() []core.Fingerprint {
+func (s *fpFakeStore) stored() []core.Fingerprint {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	var out []core.Fingerprint
@@ -78,10 +82,28 @@ func (s *fakeStore) stored() []core.Fingerprint {
 	return out
 }
 
-func (s *fakeStore) putCalls() int {
+func (s *fpFakeStore) putCalls() int {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return len(s.puts)
+}
+
+// fpMovingClock is a clock the test moves.
+type fpMovingClock struct {
+	mu sync.Mutex
+	t  time.Time
+}
+
+func (c *fpMovingClock) Now() time.Time {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.t
+}
+
+func (c *fpMovingClock) add(d time.Duration) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.t = c.t.Add(d)
 }
 
 // fakeRegistry answers a snapshot per project, or err for one it does not hold.
@@ -142,12 +164,12 @@ func newLog() (*slog.Logger, *logBuffer) {
 
 // sentTo is an attempt that reached vendor.
 func sentTo(vendor string) core.Attempt {
-	return core.Attempt{Target: core.Target{Vendor: vendor}, StartedAt: t0}
+	return core.Attempt{Target: core.Target{Vendor: vendor}, StartedAt: fpT0}
 }
 
-// recordInput is planInput with call id id.
+// recordInput is fpInput with call id id.
 func recordInput(id string) core.PlanInput {
-	in := planInput()
+	in := fpInput()
 	in.CallID = id
 	return in
 }
@@ -160,9 +182,9 @@ func closeNow(t *testing.T, r *FingerprintRecorder) {
 }
 
 func TestRecordWrites(t *testing.T) {
-	st := &fakeStore{}
-	r := NewRecorder(RecorderConfig{Store: st, Clock: fixedClock{t0}, FlushEvery: 10 * time.Millisecond})
-	f := keyed(testKey, t0)
+	st := &fpFakeStore{}
+	r := NewRecorder(RecorderConfig{Store: st, Clock: fpFixedClock{fpT0}, FlushEvery: 10 * time.Millisecond})
+	f := fpKeyed(testKey, fpT0)
 	ids := []string{core.NewID(), core.NewID(), core.NewID()}
 	for _, id := range ids {
 		in, req := recordInput(id), chatRequest("rules", "hello")
@@ -185,9 +207,9 @@ func TestRecordWrites(t *testing.T) {
 }
 
 func TestRecordSkips(t *testing.T) {
-	st := &fakeStore{}
-	r := NewRecorder(RecorderConfig{Store: st, Clock: fixedClock{t0}, FlushEvery: 10 * time.Millisecond})
-	f := keyed(testKey, t0)
+	st := &fpFakeStore{}
+	r := NewRecorder(RecorderConfig{Store: st, Clock: fpFixedClock{fpT0}, FlushEvery: 10 * time.Millisecond})
+	f := fpKeyed(testKey, fpT0)
 	off := false
 
 	in, req := recordInput(core.NewID()), chatRequest("rules", "hello")
@@ -207,10 +229,16 @@ func TestRecordSkips(t *testing.T) {
 }
 
 func TestRecordAfterPlan(t *testing.T) {
-	st := &fakeStore{}
-	later := t0.Add(time.Minute)
-	r := NewRecorder(RecorderConfig{Store: st, Clock: fixedClock{later}, Fingerprint: keyed(testKey, later), FlushEvery: 10 * time.Millisecond})
-	f := keyed(testKey, t0)
+	st := &fpFakeStore{}
+	later := fpT0.Add(time.Minute)
+	var partsCalls atomic.Int64 // the recompute keeps the first Parts, so it never computes them
+	again := NewFingerprinter(func() hash.Hash { return hmac.New(sha256.New, testKey) },
+		func(*core.Resolved, *core.Request) core.ComponentHashes {
+			partsCalls.Add(1)
+			return core.ComponentHashes{System: 99}
+		}, fpFixedClock{later})
+	r := NewRecorder(RecorderConfig{Store: st, Clock: fpFixedClock{later}, Fingerprint: again, FlushEvery: 10 * time.Millisecond})
+	f := fpKeyed(testKey, fpT0)
 
 	in, req := recordInput(core.NewID()), chatRequest(prose("sys", 2000), "hello")
 	before := f.Fingerprint(context.Background(), in, req)
@@ -233,8 +261,11 @@ func TestRecordAfterPlan(t *testing.T) {
 	if len(planned.Breakpoints) != 1 || planned.Breakpoints[0].TTL != core.CacheTTLLong || planned.Affinity == 0 {
 		t.Errorf("after a plan: breakpoints %+v affinity %x, want the hint and the key sent", planned.Breakpoints, planned.Affinity)
 	}
-	if !reflect.DeepEqual(planned.Marks, before.Marks) || planned.Signature != before.Signature || !planned.StartedAt.Equal(t0) {
+	if !reflect.DeepEqual(planned.Marks, before.Marks) || planned.Signature != before.Signature || !planned.StartedAt.Equal(fpT0) {
 		t.Errorf("after a plan: the marks, the signature or StartedAt %v changed", planned.StartedAt)
+	}
+	if planned.Parts != before.Parts || partsCalls.Load() != 0 {
+		t.Errorf("after a plan: parts %+v computed %d times, want the first fingerprint's %+v kept", planned.Parts, partsCalls.Load(), before.Parts)
 	}
 	if !reflect.DeepEqual(got[1], *plain) {
 		t.Errorf("with no plan: stored %+v, want the fingerprint given", got[1])
@@ -244,10 +275,10 @@ func TestRecordAfterPlan(t *testing.T) {
 func TestRecordNeverBlocks(t *testing.T) {
 	block := make(chan struct{})
 	t.Cleanup(func() { close(block) })
-	st := &fakeStore{block: block, putting: make(chan struct{}, 1)}
+	st := &fpFakeStore{block: block, putting: make(chan struct{}, 1)}
 	log, buf := newLog()
-	r := NewRecorder(RecorderConfig{Store: st, Clock: fixedClock{t0}, Log: log, QueueSize: 2, FlushEvery: 10 * time.Millisecond})
-	f := keyed(testKey, t0)
+	r := NewRecorder(RecorderConfig{Store: st, Clock: fpFixedClock{fpT0}, Log: log, QueueSize: 2, FlushEvery: 10 * time.Millisecond})
+	f := fpKeyed(testKey, fpT0)
 	in, req := recordInput(core.NewID()), chatRequest(prose("sys", 1000), "hello")
 	fp := f.Fingerprint(context.Background(), in, req)
 
@@ -278,10 +309,10 @@ func TestRecordNeverBlocks(t *testing.T) {
 }
 
 func TestRecordWriteErrorDropped(t *testing.T) {
-	st := &fakeStore{putErr: errors.New("the database is down")}
+	st := &fpFakeStore{putErr: errors.New("the database is down")}
 	log, buf := newLog()
-	r := NewRecorder(RecorderConfig{Store: st, Clock: fixedClock{t0}, Log: log, FlushEvery: 10 * time.Millisecond})
-	f := keyed(testKey, t0)
+	r := NewRecorder(RecorderConfig{Store: st, Clock: fpFixedClock{fpT0}, Log: log, FlushEvery: 10 * time.Millisecond})
+	f := fpKeyed(testKey, fpT0)
 	var ids []string
 	for range 3 {
 		in, req := recordInput(core.NewID()), chatRequest("rules", "hello")
@@ -312,9 +343,80 @@ func TestRecordWriteErrorDropped(t *testing.T) {
 	}
 }
 
+func TestRecordWarnsOnceAMinute(t *testing.T) {
+	st := &fpFakeStore{putErr: errors.New("the database is down")}
+	log, buf := newLog()
+	clock := &fpMovingClock{t: fpT0}
+	r := NewRecorder(RecorderConfig{Store: st, Clock: clock, Log: log, FlushEvery: 10 * time.Millisecond})
+	f := fpKeyed(testKey, fpT0)
+	record := func() {
+		in, req := recordInput(core.NewID()), chatRequest("rules", "hello")
+		r.Record(in, f.Fingerprint(context.Background(), in, req), req, 0, sentTo("fake-a"))
+	}
+	waitWarnings := func(n int) {
+		t.Helper()
+		deadline := time.Now().Add(5 * time.Second)
+		for {
+			if _, e := buf.warnings(t); len(e) >= n || time.Now().After(deadline) {
+				return
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
+	}
+	waitPuts := func(n int) {
+		t.Helper()
+		deadline := time.Now().Add(5 * time.Second)
+		for st.putCalls() < n && time.Now().Before(deadline) {
+			time.Sleep(10 * time.Millisecond)
+		}
+		time.Sleep(50 * time.Millisecond) // a few more flushes: a warning per flush would show here
+	}
+
+	record()
+	waitWarnings(1) // the first warning comes at once
+	record()
+	waitPuts(2)
+	record()
+	waitPuts(3)
+	if _, e := buf.warnings(t); !reflect.DeepEqual(e, []int64{1}) {
+		t.Fatalf("within a minute: warnings write_errors %v, want one line of 1; log:\n%s", e, buf)
+	}
+	clock.add(warnEvery)
+	waitWarnings(2)
+	closeNow(t, r)
+	if _, e := buf.warnings(t); !reflect.DeepEqual(e, []int64{1, 2}) {
+		t.Errorf("a minute later: warnings write_errors %v, want 1 then the 2 held back; log:\n%s", e, buf)
+	}
+}
+
+func TestRecordSensitive(t *testing.T) {
+	st := &fpFakeStore{}
+	r := NewRecorder(RecorderConfig{Store: st, Clock: fpFixedClock{fpT0}, FlushEvery: 10 * time.Millisecond})
+	f := fpKeyed(testKey, fpT0)
+	in, req := recordInput(core.NewID()), chatRequest("zebracorn rules "+prose("sys", 1000), "zebracorn?")
+	in.Resolved.Sensitive = true // a fingerprint holds keyed hashes, offsets and lengths, no text: sensitive calls are fingerprinted too
+	fp := f.Fingerprint(context.Background(), in, req)
+	if fp == nil {
+		t.Fatal("a sensitive call has no fingerprint")
+	}
+	r.Record(in, fp, req, 0, sentTo("fake-a"))
+	closeNow(t, r)
+	got := st.stored()
+	if len(got) != 1 || got[0].CallID != in.CallID {
+		t.Fatalf("stored %d fingerprints, want the sensitive call's", len(got))
+	}
+	out, err := json.Marshal(got[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	if bytes.Contains(out, []byte("zebracorn")) || bytes.Contains(core.MarksBytes(got[0].Marks), []byte("zebracorn")) {
+		t.Error("the sensitive call's fingerprint holds its text")
+	}
+}
+
 func TestPrefixesJob(t *testing.T) {
 	now := time.Date(2026, 11, 25, 3, 0, 0, 0, time.UTC)
-	st := &fakeStore{projects: []string{"a", "b", "c", "d", "e"}, deleteErr: map[string]error{"d": errors.New("timeout")}}
+	st := &fpFakeStore{projects: []string{"a", "b", "c", "d", "e"}, deleteErr: map[string]error{"d": errors.New("timeout")}}
 	reg := fakeRegistry{
 		"a": {Settings: core.SettingsSpec{CacheFingerprintDays: 1}},
 		"b": {},
@@ -322,7 +424,7 @@ func TestPrefixesJob(t *testing.T) {
 		"e": {Settings: core.SettingsSpec{CacheFingerprintDays: 30}},
 	} // c: the snapshot fails
 	log, buf := newLog()
-	r := NewRecorder(RecorderConfig{Store: st, Registry: reg, Clock: fixedClock{now}, Log: log})
+	r := NewRecorder(RecorderConfig{Store: st, Registry: reg, Clock: fpFixedClock{now}, Log: log})
 	defer closeNow(t, r)
 
 	job := r.Job()
@@ -340,5 +442,8 @@ func TestPrefixesJob(t *testing.T) {
 	}
 	if !strings.Contains(buf.String(), `"project":"a","rows":3`) {
 		t.Errorf("no info line for the rows deleted; log:\n%s", buf)
+	}
+	if !strings.Contains(buf.String(), `"project":"d","rows":1`) {
+		t.Errorf("no info line for the rows a failed project deleted before its error; log:\n%s", buf)
 	}
 }

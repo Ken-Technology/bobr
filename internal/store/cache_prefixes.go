@@ -170,13 +170,26 @@ func (s *PG) PrefixCalls(ctx context.Context, q core.PrefixQuery) ([]core.Prefix
 	return out, nil
 }
 
-// DeleteFingerprintsBefore deletes a project's fingerprints started before a time and returns how many.
+// fingerprintDeleteBatch is the rows one statement of DeleteFingerprintsBefore deletes at most.
+var fingerprintDeleteBatch int64 = 10000
+
+// DeleteFingerprintsBefore deletes a project's fingerprints started before a time and returns how many. It
+// deletes in batches, each committed on its own, until one comes back short or ctx ends, so a busy project's
+// cleanup cut short by its deadline still makes progress; then it returns the rows deleted so far and the error.
 func (s *PG) DeleteFingerprintsBefore(ctx context.Context, project string, before time.Time) (int64, error) {
-	tag, err := s.pool.Exec(ctx, `DELETE FROM call_prefixes WHERE project = $1 AND started_at < $2`, project, before)
-	if err != nil {
-		return 0, pgError(err, "", "")
+	var total int64
+	for {
+		tag, err := s.pool.Exec(ctx, `DELETE FROM call_prefixes WHERE call_id IN (
+			SELECT call_id FROM call_prefixes WHERE project = $1 AND started_at < $2 LIMIT $3)`,
+			project, before, fingerprintDeleteBatch)
+		if err != nil {
+			return total, pgError(err, "", "")
+		}
+		total += tag.RowsAffected()
+		if tag.RowsAffected() < fingerprintDeleteBatch {
+			return total, nil
+		}
 	}
-	return tag.RowsAffected(), nil
 }
 
 // PromptTokenRatios sums, per operation and vendor model, the prompt bytes fingerprinted since a time and

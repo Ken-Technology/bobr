@@ -69,7 +69,7 @@ func NewRecorder(cfg RecorderConfig) *FingerprintRecorder {
 		cfg.Log = slog.New(slog.DiscardHandler)
 	}
 	if cfg.Clock == nil {
-		cfg.Clock = systemClock{}
+		cfg.Clock = fpSystemClock{}
 	}
 	if cfg.QueueSize <= 0 {
 		cfg.QueueSize = defaultQueueSize
@@ -92,7 +92,8 @@ func NewRecorder(cfg RecorderConfig) *FingerprintRecorder {
 //
 // When a plan was applied (planID not 0), the apply step may have added cache hints and a prompt-cache key,
 // so the fingerprint is computed again from the request as sent: the marks come out the same (hints are not
-// in the bytes), the breakpoints and the affinity are now what was sent, and the first StartedAt is kept.
+// in the bytes), the breakpoints and the affinity are now what was sent, and the first StartedAt and Parts
+// are kept (the component hashes leave out hints and the key, so they cannot have changed).
 // A key the session pin (sessionpin.CacheKeys, from X-Bobr-Session) adds inside the adapter is set after this
 // step sees the request, so it is not in Affinity.
 func (r *FingerprintRecorder) Record(in core.PlanInput, fp *core.Fingerprint, req *core.Request, planID int64, last core.Attempt) {
@@ -100,11 +101,16 @@ func (r *FingerprintRecorder) Record(in core.PlanInput, fp *core.Fingerprint, re
 		return
 	}
 	if planID != 0 && r.cfg.Fingerprint != nil {
-		again := r.cfg.Fingerprint.Fingerprint(context.Background(), in, req)
+		var again *core.Fingerprint
+		if k, ok := r.cfg.Fingerprint.(*KeyedFingerprinter); ok {
+			again, _ = k.shape(in, req) // Parts is kept from fp: computing it again would decode the request again
+		} else {
+			again = r.cfg.Fingerprint.Fingerprint(context.Background(), in, req)
+		}
 		if again == nil {
 			return
 		}
-		again.StartedAt = fp.StartedAt
+		again.StartedAt, again.Parts = fp.StartedAt, fp.Parts
 		fp = again
 	}
 	if r.closed.Load() {
@@ -243,18 +249,17 @@ func (r *FingerprintRecorder) deleteOld(ctx context.Context) error {
 		pctx, cancel := context.WithTimeout(ctx, deleteTimeout)
 		n, err := r.cfg.Store.DeleteFingerprintsBefore(pctx, project, now.Add(-time.Duration(days)*24*time.Hour))
 		cancel()
+		if n > 0 { // a round cut short still reports the rows it deleted
+			r.cfg.Log.Info("prompt cache fingerprints deleted", "project", project, "rows", n)
+		}
 		if err != nil {
 			errs = append(errs, fmt.Errorf("cache.prefixes: project %s: %w", project, err))
-			continue
-		}
-		if n > 0 {
-			r.cfg.Log.Info("prompt cache fingerprints deleted", "project", project, "rows", n)
 		}
 	}
 	return errors.Join(errs...)
 }
 
-// systemClock is the wall clock, for a config with no Clock.
-type systemClock struct{}
+// fpSystemClock is the wall clock, for a config with no Clock.
+type fpSystemClock struct{}
 
-func (systemClock) Now() time.Time { return time.Now() }
+func (fpSystemClock) Now() time.Time { return time.Now() }
