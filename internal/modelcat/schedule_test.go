@@ -284,7 +284,8 @@ func TestFetchDueStaleOncePerEpisode(t *testing.T) {
 	}
 
 	// A good run ends the episode; three more failures start the next one.
-	if err := os.WriteFile(filepath.Join(e.dir, "missing.yaml"), []byte("version: 1\nmodels: []\n"), 0o644); err != nil {
+	// One model: an empty batch is guarded, not ok.
+	if err := os.WriteFile(filepath.Join(e.dir, "missing.yaml"), []byte("version: 1\nmodels:\n  - id: acme/broken-1\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	e.round(t)
@@ -369,6 +370,12 @@ func TestFetchDueNoProject(t *testing.T) {
 	}
 }
 
+// onlinePayloads are one-offer payloads of the public sources TestFetchDuePublicSourceOnline can run: an empty
+// batch is guarded, not ok.
+var onlinePayloads = map[string]string{
+	"litellm": `{"openai/swift-1": {"litellm_provider": "openai", "input_cost_per_token": 3e-06}}`,
+}
+
 // TestFetchDuePublicSourceOnline runs the first public source whose reader is built against a local server.
 func TestFetchDuePublicSourceOnline(t *testing.T) {
 	e := fetchEnv(t, true)
@@ -379,19 +386,19 @@ func TestFetchDuePublicSourceOnline(t *testing.T) {
 	}
 	public := ""
 	for _, in := range infos {
-		if (in.Name == "modelsdev" || in.Name == "litellm") && in.Skipped != "not built yet" {
+		if _, ok := onlinePayloads[in.Name]; ok && in.Skipped != "not built yet" {
 			public = in.Name
 			break
 		}
 	}
 	if public == "" {
-		t.Skip("neither the modelsdev nor the litellm reader is built yet")
+		t.Skip("the litellm reader is not built yet")
 	}
 	var hits atomic.Int32
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		hits.Add(1)
 		w.Header().Set("Content-Type", "application/json")
-		_, _ = w.Write([]byte(`{}`))
+		_, _ = w.Write([]byte(onlinePayloads[public]))
 	}))
 	t.Cleanup(srv.Close)
 	for _, name := range []string{"modelsdev", "litellm", "openrouter", "vercel"} {
