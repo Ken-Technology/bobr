@@ -1229,3 +1229,91 @@ test("cache: a direct call's result is off, and it sends the vendor no cache hea
   const events = await collect(r.client.stream({ ...ask, cache: { noStore: true } }));
   assert.deepEqual(events.at(-1)?.result?.cache, { status: "off", reason: "", ageSeconds: 0 });
 });
+
+// outcomes answers POST /v1/outcomes with answer, and records the method of each request to it.
+function outcomes(answer: () => Response) {
+  const methods: string[] = [];
+  const r = rig({
+    gateway: (url, init) => {
+      if (!url.endsWith("/v1/outcomes")) return undefined;
+      methods.push(String(init.method));
+      return answer();
+    },
+  });
+  return { ...r, methods, sent: () => r.seen.filter((s) => s.url === "http://bobr.test/v1/outcomes") };
+}
+
+const unavailable = () =>
+  Response.json({ error: { code: "unavailable", message: "bobr cannot store outcomes right now; try again" } }, { status: 503 });
+
+test("outcome posts one outcome in snake_case", async () => {
+  const r = outcomes(() => Response.json({ inserted: 1, duplicates: 0 }));
+  const out = await r.client.outcome({ name: "reply", unit: "u0042", value: 0, at: new Date("2026-11-24T10:03:00Z"), externalId: "reply-8812" });
+  assert.deepEqual(out, { inserted: 1, duplicates: 0 });
+  assert.equal(r.seen.length, 1);
+  assert.deepEqual(r.methods, ["POST"]);
+  const [s] = r.sent();
+  assert.equal(s.headers.get("authorization"), "Bearer k");
+  assert.equal(s.headers.get("content-type"), "application/json");
+  assert.deepEqual(s.body, { outcomes: [{ name: "reply", unit: "u0042", value: 0, at: "2026-11-24T10:03:00.000Z", external_id: "reply-8812" }] });
+});
+
+test("outcome leaves out empty fields", async () => {
+  const r = outcomes(() => Response.json({ inserted: 1, duplicates: 0 }));
+  await r.client.outcome({ name: "reply", callId: "c1", tenant: "" });
+  assert.deepEqual(r.sent()[0].body, { outcomes: [{ name: "reply", call_id: "c1" }] });
+});
+
+test("outcome returns, never throws, when bobr is unreachable", async (t) => {
+  const warn = t.mock.method(console, "warn", () => {});
+  const r = outcomes(unavailable);
+  r.state.up = false;
+  const out = await r.client.outcome({ name: "reply", unit: "u0042", externalId: "reply-8812" });
+  assert.equal(out.inserted, 0);
+  assert.equal(out.duplicates, 0);
+  assert.ok(out.error instanceof BobrError);
+  assert.equal(out.error.code, "gateway_unreachable");
+  assert.equal(out.error.status, 0);
+  assert.equal(warn.mock.callCount(), 1);
+  const line = warn.mock.calls[0].arguments.join(" ");
+  assert.equal(line, "bobr: outcome not stored: gateway_unreachable (status 0)");
+  assert.doesNotMatch(line, /u0042|reply/);
+});
+
+test("outcome returns bobr's error", async (t) => {
+  const warn = t.mock.method(console, "warn", () => {});
+  const r = outcomes(unavailable);
+  const out = await r.client.outcome({ name: "reply", unit: "u0042" });
+  assert.equal(out.inserted, 0);
+  assert.equal(out.duplicates, 0);
+  assert.ok(out.error instanceof BobrError);
+  assert.equal(out.error.code, "unavailable");
+  assert.equal(out.error.status, 503);
+  assert.deepEqual(warn.mock.calls.map((c) => c.arguments.join(" ")), ["bobr: outcome not stored: unavailable (status 503)"]);
+});
+
+test("outcome sends once", async (t) => {
+  t.mock.method(console, "warn", () => {});
+  const r = outcomes(unavailable);
+  await r.client.outcome({ name: "reply", unit: "u0042", externalId: "reply-8812" });
+  assert.equal(r.seen.length, 1);
+});
+
+test("outcome returns a timeout as timeout, and any other failure as client_error", async (t) => {
+  const warn = t.mock.method(console, "warn", () => {});
+  const slow = rig({
+    options: { timeoutMs: 50 },
+    gateway: (_, init) => new Promise<Response>((_, reject) => init.signal!.addEventListener("abort", () => reject(new DOMException("aborted", "AbortError")))),
+  });
+  const late = await slow.client.outcome({ name: "reply", unit: "u0042" });
+  assert.deepEqual([late.inserted, late.duplicates, late.error?.code, late.error?.status], [0, 0, "timeout", 0]);
+  const broken = rig({ options: { key: "k\nx" } }); // a key fetch cannot send as a header
+  const failed = await broken.client.outcome({ name: "reply", unit: "u0042" });
+  assert.deepEqual([failed.inserted, failed.duplicates, failed.error?.code, failed.error?.status], [0, 0, "client_error", 0]);
+  const r = outcomes(() => Response.json({ inserted: 1, duplicates: 0 }));
+  const nan = await r.client.outcome({ name: "reply", unit: "u0042", value: NaN }); // JSON has no NaN
+  assert.deepEqual([nan.inserted, nan.duplicates, nan.error?.code, nan.error?.status], [0, 0, "client_error", 0]);
+  assert.equal(r.seen.length, 0);
+  assert.deepEqual(warn.mock.calls.map((c) => c.arguments.join(" ")),
+    ["bobr: outcome not stored: timeout (status 0)", "bobr: outcome not stored: client_error (status 0)", "bobr: outcome not stored: client_error (status 0)"]);
+});
