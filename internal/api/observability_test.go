@@ -17,7 +17,6 @@ import (
 
 // observabilityRoutes are the workstream's routes, each answered by a stub until its task lands.
 var observabilityRoutes = []string{
-	"POST /otlp/v1/traces",
 	"GET /admin/v1/alerts",
 	"GET /admin/v1/alerts/{name}/events",
 	"GET /admin/v1/otel/status",
@@ -59,8 +58,10 @@ func TestObservabilityRoutesNotBuilt(t *testing.T) {
 			t.Errorf("%s with a %s key: %d %s, want 403", c.pattern, c.role, resp.StatusCode, body)
 		}
 	}
-	resp, body := do("POST /otlp/v1/traces", core.RoleCall)
-	wantError(t, resp, body, http.StatusNotFound, "not_found", "POST /otlp/v1/traces is not built yet")
+	// POST /otlp/v1/traces is built (task 08), behind role call: an empty export from a call key is taken.
+	if resp, body := do("POST /otlp/v1/traces", core.RoleCall); resp.StatusCode != http.StatusOK {
+		t.Errorf("POST /otlp/v1/traces with a call key: %d %s, want 200", resp.StatusCode, body)
+	}
 
 	var got []string
 	for _, rt := range api.New(srv.Parts).Routes() {

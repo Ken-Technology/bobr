@@ -54,6 +54,9 @@ public sealed record CallRequest
     /// <summary>Sent as traceparent: the W3C trace context of the caller's span.</summary>
     public string? TraceParent { get; init; }
 
+    /// <summary>Sent as tracestate with a traceparent: the W3C trace state of the caller's span.</summary>
+    public string? TraceState { get; init; }
+
     /// <summary>Sent as X-Bobr-Variant: run this variant of the operation instead of drawing one.</summary>
     public string? Variant { get; init; }
 }
@@ -83,6 +86,9 @@ public sealed record CallResult
 
     /// <summary>"gateway", or "direct" when the client called the vendor itself because the gateway was down.</summary>
     public required string Via { get; init; }
+
+    /// <summary>bobr's X-Bobr-Trace-Id ("" when absent); on a direct call, the trace_id of its ledger row.</summary>
+    public string TraceId { get; init; } = "";
 }
 
 /// <summary>A stream yields text events as they arrive, then exactly one event with Result and no Text.</summary>

@@ -1,0 +1,123 @@
+# Copyright 2026 The bobr Authors
+# SPDX-License-Identifier: Apache-2.0
+
+# The batch demo registry: two fake vendors, fake-a (OpenAI-shaped) and fake-b (Anthropic-shaped), a chat
+# model on every lane (sync, flex and the vendors' batch APIs), an embedding model, and three operations.
+# The vendors are the fakes examples/batch/compose.yaml runs, which take any key. Prices are USD per million
+# tokens, and invented: each flex and batch entry runs at half its sync price. Apply it with an admin key:
+#
+#   bobr apply examples/batch/demo.yaml --reason "batch demo"
+#
+# Applying it replaces the project settings: a job's end goes to the channel ops.
+
+kind: vendor
+name: fake-a
+spec:
+  adapter: openai
+  base_url: http://fake-a:9901/v1
+  batch:
+    expected_minutes: 1
+    cancel_minutes: 1
+---
+kind: vendor
+name: fake-b
+spec:
+  adapter: anthropic
+  base_url: http://fake-b:9902
+  batch:
+    api: anthropic
+    expected_minutes: 1
+    cancel_minutes: 1
+---
+kind: model
+name: small-1
+spec:
+  types: [chat]
+  price:
+    input: 1.00
+    output: 4.00
+  route:
+    - vendors:
+        - vendor: fake-a
+          vendor_model: s1
+          lane: sync
+        - vendor: fake-a
+          vendor_model: s1
+          lane: flex
+          service_tier: flex
+          price:
+            input: 0.50
+            output: 2.00
+        - vendor: fake-a
+          vendor_model: s1
+          lane: batch
+          price:
+            input: 0.50
+            output: 2.00
+    - vendors:
+        - vendor: fake-b
+          vendor_model: small-one
+          lane: sync
+        - vendor: fake-b
+          vendor_model: small-one
+          lane: batch
+          price:
+            input: 0.50
+            output: 2.00
+---
+kind: model
+name: emb-1
+spec:
+  types: [embedding]
+  price:
+    input: 0.10
+  route:
+    - vendors:
+        - vendor: fake-a
+          vendor_model: e1
+          lane: sync
+        - vendor: fake-a
+          vendor_model: e1
+          lane: batch
+          price:
+            input: 0.05
+---
+kind: group
+name: support
+spec: {}
+---
+kind: group
+name: docs
+spec: {}
+---
+kind: operation
+name: support.summarize
+spec:
+  group: support
+  type: chat
+  settings:
+    model: small-1
+    max_tokens: 256
+---
+kind: operation
+name: support.private
+spec:
+  group: support
+  type: chat
+  sensitive: true
+  settings:
+    model: small-1
+---
+kind: operation
+name: docs.embed
+spec:
+  group: docs
+  type: embedding
+  settings:
+    model: emb-1
+---
+kind: settings
+name: project
+spec:
+  batch:
+    notify: [ops]
