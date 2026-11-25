@@ -333,7 +333,9 @@ func TestRunStopsWhenContextEnds(t *testing.T) {
 	defer cancel()
 	g.answer = func(n int) int {
 		if n == 3 {
-			cancel() // the third call may or may not get its answer
+			// With 2 workers, the third call goes out only after one answer was read and counted. The other
+			// worker's call and the third may or may not get their answers before the cut.
+			cancel()
 		}
 		return http.StatusOK
 	}
@@ -343,8 +345,8 @@ func TestRunStopsWhenContextEnds(t *testing.T) {
 	if !errors.Is(err, context.Canceled) {
 		t.Fatalf("error %v, want context.Canceled", err)
 	}
-	if sum.Calls < 2 || sum.Calls > 4 || sum.Errors != 0 || sum.Statuses[200] != sum.Calls {
-		t.Errorf("summary %+v, want 2 to 4 calls answered 200 and none cut off counted", sum)
+	if sum.Calls < 1 || sum.Calls > 4 || sum.Errors != 0 || sum.Statuses[200] != sum.Calls {
+		t.Errorf("summary %+v, want 1 to 4 calls answered 200 and none cut off counted", sum)
 	}
 }
 
