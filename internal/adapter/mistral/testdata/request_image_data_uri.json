@@ -1,0 +1,10 @@
+{
+  "request": {
+    "document": {"type": "image_url", "image_url": "data:image/png;base64,iVBORw0KGgo="}
+  },
+  "vendor_model": "mistral-ocr-latest",
+  "body": {
+    "model": "mistral-ocr-latest",
+    "document": {"type": "image_url", "image_url": "data:image/png;base64,iVBORw0KGgo="}
+  }
+}

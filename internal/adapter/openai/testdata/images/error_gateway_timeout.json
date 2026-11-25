@@ -1,0 +1,13 @@
+{
+  "status": 504,
+  "headers": {},
+  "body": {
+    "error": {
+      "message": "Gateway timeout.",
+      "type": "server_error",
+      "param": null,
+      "code": null
+    }
+  },
+  "kind": "timeout"
+}
