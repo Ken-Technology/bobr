@@ -1,0 +1,20 @@
+{"custom_id": "b-001", "request": {"messages": [{"role": "user", "content": [{"type": "text", "text": "Summarize in one line: The parking gate was fixed by the night crew."}]}], "max_tokens": 64}}
+{"custom_id": "b-002", "request": {"messages": [{"role": "user", "content": [{"type": "text", "text": "Summarize in one line: A wall calendar stopped working after the storm."}]}], "max_tokens": 64}}
+{"custom_id": "b-003", "request": {"messages": [{"role": "user", "content": [{"type": "text", "text": "Summarize in one line: The lobby plant is back in service since Tuesday."}]}], "max_tokens": 64}}
+{"custom_id": "b-004", "request": {"messages": [{"role": "user", "content": [{"type": "text", "text": "Summarize in one line: A weekly newsletter was moved to the second floor."}]}], "max_tokens": 64}}
+{"custom_id": "b-005", "request": {"messages": [{"role": "user", "content": [{"type": "text", "text": "Summarize in one line: The meeting room screen needs a new part next week."}]}], "max_tokens": 64}}
+{"custom_id": "b-006", "request": {"messages": [{"role": "user", "content": [{"type": "text", "text": "Summarize in one line: A box of pencils arrived two days late."}]}], "max_tokens": 64}}
+{"custom_id": "b-007", "request": {"messages": [{"role": "user", "content": [{"type": "text", "text": "Summarize in one line: The back stairs light was left open over the weekend."}]}], "max_tokens": 64}}
+{"custom_id": "b-008", "request": {"messages": [{"role": "user", "content": [{"type": "text", "text": "Summarize in one line: A shared notebook made a loud noise all morning."}]}], "max_tokens": 64}}
+{"custom_id": "b-009", "request": {"messages": [{"role": "user", "content": [{"type": "text", "text": "Summarize in one line: The garden hose got good reviews from the staff."}]}], "max_tokens": 64}}
+{"custom_id": "b-010", "request": {"messages": [{"role": "user", "content": [{"type": "text", "text": "Summarize in one line: The hallway lamp needs a new part next week."}]}], "max_tokens": 64}}
+{"custom_id": "b-011", "request": {"messages": [{"role": "user", "content": [{"type": "text", "text": "Summarize in one line: A parcel from the north depot arrived two days late."}]}], "max_tokens": 64}}
+{"custom_id": "b-012", "request": {"messages": [{"role": "user", "content": [{"type": "text", "text": "Summarize in one line: The new kettle was left open over the weekend."}]}], "max_tokens": 64}}
+{"custom_id": "b-013", "request": {"messages": [{"role": "user", "content": [{"type": "text", "text": "Summarize in one line: The bike shed door made a loud noise all morning."}]}], "max_tokens": 64}}
+{"custom_id": "b-014", "request": {"messages": [{"role": "user", "content": [{"type": "text", "text": "Summarize in one line: A rooftop garden got good reviews from the staff."}]}], "max_tokens": 64}}
+{"custom_id": "b-015", "request": {"messages": [{"role": "user", "content": [{"type": "text", "text": "Summarize in one line: The morning train was fixed by the night crew."}]}], "max_tokens": 64}}
+{"custom_id": "b-016", "request": {"messages": [{"role": "user", "content": [{"type": "text", "text": "Summarize in one line: A spare laptop charger stopped working after the storm."}]}], "max_tokens": 64}}
+{"custom_id": "b-017", "request": {"messages": [{"role": "user", "content": [{"type": "text", "text": "Summarize in one line: The office coffee machine is back in service since Tuesday."}]}], "max_tokens": 64}}
+{"custom_id": "b-018", "request": {"messages": [{"role": "user", "content": [{"type": "text", "text": "Summarize in one line: A blue umbrella was moved to the second floor."}]}], "max_tokens": 64}}
+{"custom_id": "b-019", "request": {"messages": [{"role": "user", "content": [{"type": "text", "text": "Summarize in one line: The library printer needs a new part next week."}]}], "max_tokens": 64}}
+{"custom_id": "b-020", "request": {"messages": [{"role": "user", "content": [{"type": "text", "text": "Summarize in one line: A team picnic arrived two days late."}]}], "max_tokens": 64}}
