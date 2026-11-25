@@ -29,19 +29,20 @@ var operations = []string{"load.chat", "load.search", "load.summarize", "load.cl
 	"load.rewrite", "load.answer"}
 
 func main() {
-	if err := run(os.Args[1:], os.Stdout, time.Now()); err != nil {
-		fmt.Fprintln(os.Stderr, "gen-rows:", err)
+	if err := run(os.Args[1:], os.Stdout, os.Stderr, time.Now()); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
 			os.Exit(0)
 		}
+		fmt.Fprintln(os.Stderr, "gen-rows:", err)
 		os.Exit(2)
 	}
 }
 
-// run parses args and writes the rows to out. now is the clock --end defaults from.
-func run(args []string, out io.Writer, now time.Time) error {
+// run parses args and writes the rows to out; -h and a flag it cannot parse print the usage to errOut. now is the
+// clock --end defaults from.
+func run(args []string, out, errOut io.Writer, now time.Time) error {
 	fs := flag.NewFlagSet("gen-rows", flag.ContinueOnError)
-	fs.SetOutput(io.Discard)
+	fs.SetOutput(errOut)
 	count := fs.Int("count", 1000, "the rows to write")
 	days := fs.Int("days", 7, "the days back from --end the rows spread over")
 	end := fs.String("end", "", "the end of the range, RFC 3339 (default: now rounded down to the hour)")

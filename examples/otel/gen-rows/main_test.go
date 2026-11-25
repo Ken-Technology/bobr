@@ -7,6 +7,8 @@ import (
 	"bufio"
 	"bytes"
 	"encoding/json"
+	"errors"
+	"flag"
 	"os"
 	"path/filepath"
 	"strings"
@@ -20,7 +22,7 @@ import (
 func genRows(t *testing.T, args ...string) []byte {
 	t.Helper()
 	var out bytes.Buffer
-	if err := run(args, &out, time.Date(2026, 11, 25, 9, 41, 0, 0, time.UTC)); err != nil {
+	if err := run(args, &out, &bytes.Buffer{}, time.Date(2026, 11, 25, 9, 41, 0, 0, time.UTC)); err != nil {
 		t.Fatalf("gen-rows %v: %v", args, err)
 	}
 	return out.Bytes()
@@ -120,8 +122,18 @@ func TestGenRows(t *testing.T) {
 		t.Fatalf("default count: %d rows", n)
 	}
 	for _, args := range [][]string{{"--end", "tomorrow"}, {"--days", "0"}, {"--count", "-1"}, {"extra"}} {
-		if err := run(args, &bytes.Buffer{}, time.Now()); err == nil {
+		if err := run(args, &bytes.Buffer{}, &bytes.Buffer{}, time.Now()); err == nil {
 			t.Errorf("gen-rows %v: no error", args)
+		}
+	}
+	// -h prints the usage, every flag with its help.
+	var rows, errOut bytes.Buffer
+	if err := run([]string{"-h"}, &rows, &errOut, time.Now()); !errors.Is(err, flag.ErrHelp) || rows.Len() != 0 {
+		t.Fatalf("gen-rows -h: %v, %d bytes of rows", err, rows.Len())
+	}
+	for _, part := range []string{"-count", "the rows to write", "-days", "-end", "-seed"} {
+		if !strings.Contains(errOut.String(), part) {
+			t.Errorf("gen-rows -h: the usage lacks %q:\n%s", part, errOut.String())
 		}
 	}
 }

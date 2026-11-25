@@ -11,7 +11,8 @@ import (
 )
 
 // bobr analytics rebuild marks a window's hours for the rollup job to recompute from the ledger. A rollup is derived
-// data, not config, so it is not a Write command.
+// data, not config, so it is not a Write command; it stores the marks, so it Mutates and its MCP tool is not
+// read-only.
 
 func init() {
 	register(Command{
@@ -21,8 +22,9 @@ func init() {
 			{Name: "since", Kind: ArgString, Required: true, Help: "the start of the window: an RFC 3339 time or a duration back from now like 1h or 60d; at most 400 days before --until"},
 			{Name: "until", Kind: ArgString, Help: "the end of the window, in the same forms (default: now)"},
 		},
-		Build: buildRebuild,
-		Print: printRebuild,
+		Build:   buildRebuild,
+		Print:   printRebuild,
+		Mutates: true,
 	})
 }
 
