@@ -2,7 +2,9 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // Package gate decides whether a route vendor may be tried now: a circuit breaker and the route's limits,
-// kept per project, model and vendor, and a circuit per project and vendor, in this process's memory.
+// kept per project, model and vendor, and a circuit per project and vendor, in this process's memory. Each is
+// also kept per credential: a tenant key's own (Route.Credential) apart from the operator's key (""), so one
+// tenant's dead key never blocks the vendor for the operator or another tenant.
 //
 // Two server processes each keep their own state, so a deployment with two copies sets each limit at half.
 package gate
@@ -42,9 +44,9 @@ type Gate struct {
 
 var _ core.Gate = (*Gate)(nil)
 
-type key struct{ project, model, vendor string }
+type key struct{ project, model, vendor, credential string }
 
-type vendorKey struct{ project, vendor string }
+type vendorKey struct{ project, vendor, credential string }
 
 // circuit is one circuit breaker.
 type circuit struct {
@@ -105,7 +107,7 @@ func (g *Gate) Allow(t core.Target) (done func(u core.Usage, err *core.VendorErr
 	now := g.clock.Now()
 	lim := t.Route.Limits
 
-	vk := vendorKey{t.Project, t.Vendor}
+	vk := vendorKey{t.Project, t.Vendor, t.Route.Credential}
 	vc := g.vendors[vk]
 	if vc == nil {
 		vc = &circuit{}
@@ -113,10 +115,10 @@ func (g *Gate) Allow(t core.Target) (done func(u core.Usage, err *core.VendorErr
 	}
 	if now.Before(vc.openUntil) {
 		return nil, &core.VendorError{Kind: core.ErrCircuitOpen, RetryAfter: vc.openUntil.Sub(now),
-			Message: "bobr: circuit open for every model of " + t.Vendor}
+			Message: "bobr: circuit open for every model of " + t.Vendor + onKey(t)}
 	}
 
-	k := key{t.Project, t.Model, t.Vendor}
+	k := key{t.Project, t.Model, t.Vendor, t.Route.Credential}
 	st := g.states[k]
 	if st == nil {
 		st = &state{}
@@ -164,7 +166,23 @@ func (g *Gate) Allow(t core.Target) (done func(u core.Usage, err *core.VendorErr
 
 // refusal is a refusal of kind k for t, with what refused it in the message.
 func refusal(k core.ErrorKind, after time.Duration, what string, t core.Target) *core.VendorError {
-	return &core.VendorError{Kind: k, RetryAfter: after, Message: "bobr: " + what + " for " + t.Vendor + " on " + t.Model}
+	return &core.VendorError{Kind: k, RetryAfter: after, Message: "bobr: " + what + " for " + t.Vendor + " on " + t.Model + onKey(t)}
+}
+
+// onKey is " on tenant key <id>" for a target on a tenant's key, and "" on the operator's. A key id is not a secret.
+func onKey(t core.Target) string {
+	if id := t.Route.Credential; id != "" {
+		return " on tenant key " + id
+	}
+	return ""
+}
+
+// logArgs is args, then the tenant key id for a target on a tenant's key.
+func logArgs(t core.Target, args ...any) []any {
+	if id := t.Route.Credential; id != "" {
+		return append(args, "key_id", id)
+	}
+	return args
 }
 
 // admitted is what Allow hands to its done.
@@ -197,11 +215,11 @@ func (g *Gate) done(a admitted, u core.Usage, err *core.VendorError) {
 	// The account failed: skip every model of the vendor, whatever the generation.
 	if err != nil && (err.Kind == core.ErrBilling || err.Kind == core.ErrAuth) {
 		d := min(max(g.o.VendorCoolDown, err.RetryAfter), maxOpen)
-		vc := g.vendors[vendorKey{t.Project, t.Vendor}]
+		vc := g.vendors[vendorKey{t.Project, t.Vendor, t.Route.Credential}]
 		if until := now.Add(d); until.After(vc.openUntil) {
 			vc.openUntil = until
-			g.log.Warn("vendor circuit open", "project", t.Project, "vendor", t.Vendor, "kind", string(err.Kind),
-				"cool_down", d.String())
+			g.log.Warn("vendor circuit open", logArgs(t, "project", t.Project, "vendor", t.Vendor, "kind", string(err.Kind),
+				"cool_down", d.String())...)
 		}
 	}
 
@@ -213,7 +231,7 @@ func (g *Gate) done(a admitted, u core.Usage, err *core.VendorError) {
 		st.failures = 0
 		if !st.openUntil.IsZero() {
 			st.openUntil = time.Time{}
-			g.log.Info("circuit closed", "project", t.Project, "model", t.Model, "vendor", t.Vendor)
+			g.log.Info("circuit closed", logArgs(t, "project", t.Project, "model", t.Model, "vendor", t.Vendor)...)
 		}
 		st.trial = false
 	case g.counts(err, now.Sub(a.start), t.Route.TimeoutMS):
@@ -229,8 +247,8 @@ func (g *Gate) done(a admitted, u core.Usage, err *core.VendorError) {
 			}
 		}
 		d = st.open(now, d)
-		g.log.Warn("circuit open", "project", t.Project, "model", t.Model, "vendor", t.Vendor, "kind", string(err.Kind),
-			"cool_down", d.String())
+		g.log.Warn("circuit open", logArgs(t, "project", t.Project, "model", t.Model, "vendor", t.Vendor, "kind", string(err.Kind),
+			"cool_down", d.String())...)
 	default:
 		st.trial = false // a neutral end: the next try is the trial
 	}

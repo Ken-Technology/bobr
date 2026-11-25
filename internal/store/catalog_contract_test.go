@@ -20,8 +20,13 @@ import (
 // The catalog's store methods are all on *PG, so the set stays complete as tasks fill them.
 var _ core.CatalogStore = (*PG)(nil)
 
-// catalogBuilt names the methods of core.CatalogStore a task has built: TestCatalogStubsAnswerNotBuilt skips them.
+// catalogBuilt names the core.CatalogStore methods a task has built. They need a database, so
+// TestCatalogStubsAnswerNotBuilt leaves them out; their own tests are in catalog_<part>_test.go.
 var catalogBuilt = map[string]bool{
+	// task 02, catalog in (catalog.go):
+	"GetSourceState": true, "PutSourceState": true, "StartRun": true, "FinishRun": true, "ListRuns": true, "GetRun": true,
+	"OldestProject": true, "ApplyBatch": true, "GetCatalogModel": true, "ListCatalogModels": true, "FamilyMembers": true,
+	"OffersFor": true, "PutListings": true, "ListListings": true, "AddReview": true,
 	"UsageSums": true, "ListNotices": true, "GetNotice": true, // catalog task 04: catalog_message.go
 }
 

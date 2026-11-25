@@ -89,6 +89,45 @@ var wantSchema = map[string][]string{
 		"project text NO", "change_id bigint NO", "tries integer NO",
 		"next_at timestamp with time zone NO", "updated_at timestamp with time zone NO",
 	},
+	"response_cache": { // 0100
+		"key bytea NO", "base_key bytea NO", "project text NO", "scope text NO",
+		"operation text NO", "variant text NO", "parts bytea NO", "answer bytea NO",
+		"size_bytes integer NO", "source_call_id uuid NO", "vendor text NO", "vendor_model text NO",
+		"cost_usd numeric NO", "tokens bigint NO", "latency_ms bigint NO",
+		"created_at timestamp with time zone NO", "expires_at timestamp with time zone NO",
+		"hits bigint NO", "last_hit_at timestamp with time zone YES",
+	},
+	"call_prefixes": { // 0100
+		"call_id uuid NO", "project text NO", "operation text NO", "variant text NO",
+		"started_at timestamp with time zone NO", "prompt_bytes integer NO",
+		"signature bigint NO", "affinity bigint NO",
+		"breakpoints jsonb NO", "key_parts bytea NO", "marks bytea NO",
+	},
+	"cache_predictions": { // 0100
+		"project text NO", "operation text NO", "variant text NO", "vendor text NO",
+		"vendor_model text NO", "day date NO", "calls bigint NO",
+		"predicted_read double precision YES", "predicted_write double precision YES", "modeled_read double precision YES",
+		"achieved_read double precision YES", "achieved_write double precision YES",
+		"tier text NO", "plan_id bigint NO", "calibration_id bigint NO",
+		"computed_at timestamp with time zone NO",
+	},
+	"cache_calibrations": { // 0100
+		"id bigint NO", "project text NO", "vendor text NO", "vendor_model text NO",
+		"replicas integer NO", "stickiness double precision NO", "error double precision NO",
+		"calls bigint NO", "window_start timestamp with time zone NO", "window_end timestamp with time zone NO",
+		"computed_at timestamp with time zone NO",
+	},
+	"cache_plans": { // 0100
+		"id bigint NO", "project text NO", "operation text NO", "variant text NO",
+		"plan jsonb NO", "expected_read_share double precision NO", "saving_usd_day double precision NO",
+		"levers jsonb NO", "reason text NO", "active boolean NO",
+		"created_at timestamp with time zone NO", "ended_at timestamp with time zone YES", "end_reason text NO",
+	},
+	"cache_alerts": { // 0100
+		"id bigint NO", "project text NO", "type text NO", "operation text NO",
+		"variant text NO", "day date NO", "body jsonb NO",
+		"created_at timestamp with time zone NO", "delivered jsonb NO",
+	},
 
 	// budgets: 0300
 	"budget_defs": {
@@ -374,6 +413,10 @@ var wantIndexes = []string{
 	"calls_call_id", "calls_experiment", "calls_external_id", "calls_job", "calls_project_operation_time",
 	"calls_project_run", "calls_project_time", "calls_tenant_key", "calls_trace",
 	"captures_expires", "registry_changes_object", "registry_changes_project_id",
+	// 0100
+	"cache_alerts_project_created", "cache_calibrations_vendor", "cache_plans_history", "cache_plans_one_active",
+	"call_prefixes_project_operation_started", "response_cache_base_key", "response_cache_expires",
+	"response_cache_project_operation", "response_cache_project_scope",
 
 	// budgets: 0300
 	"budget_alerts_project_id", "budget_leases_node", "calls_project_tenant_time", "calls_project_vendor_time",
