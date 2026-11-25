@@ -4,11 +4,13 @@
 package fakevendor
 
 import (
+	"bufio"
 	"encoding/json"
 	"io"
 	"net/http"
 	"reflect"
 	"strings"
+	"sync"
 	"testing"
 )
 
@@ -139,6 +141,56 @@ func TestGeminiFakeStream(t *testing.T) {
 	}
 	if status, _, body := gemRaw(t, v, gemStreamPath, gemBody); status != 401 || !strings.Contains(body, `"UNAUTHENTICATED"`) {
 		t.Errorf("no key: %d %s", status, body)
+	}
+}
+
+// Hold stops the stream after the first piece and before the finish reason, even when that piece is the whole
+// reply: the finish and the usage come after the hold, in an event of their own.
+func TestGeminiFakeStreamHold(t *testing.T) {
+	v := Start(t)
+	v.Key = "k"
+	hold := make(chan struct{})
+	release := sync.OnceFunc(func() { close(hold) })
+	defer release()
+	v.Script(Reply{Stream: &StreamReply{Hold: hold}})
+	req, err := http.NewRequest("POST", v.URL+gemStreamPath+"?alt=sse&key=k", strings.NewReader(gemBody))
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	br := bufio.NewReader(resp.Body)
+	// event reads one event's data line and the blank line after it.
+	event := func() gemEvent {
+		t.Helper()
+		line, err := br.ReadString('\n')
+		if err != nil {
+			t.Fatalf("reading an event: %v", err)
+		}
+		if blank, err := br.ReadString('\n'); err != nil || blank != "\r\n" {
+			t.Fatalf("after the event: %q, %v", blank, err)
+		}
+		var e gemEvent
+		if err := json.Unmarshal([]byte(strings.TrimSuffix(strings.TrimPrefix(line, "data: "), "\r\n")), &e); err != nil || len(e.Candidates) != 1 {
+			t.Fatalf("event %q: %v", line, err)
+		}
+		return e
+	}
+	first := event() // read while the fake holds
+	release()
+	if c := first.Candidates[0]; len(c.Content.Parts) != 1 || c.Content.Parts[0].Text != "hello" || c.FinishReason != "" || first.UsageMetadata != nil {
+		t.Errorf("event before the hold ends = %+v", first)
+	}
+	last := event()
+	if c := last.Candidates[0]; len(c.Content.Parts) != 0 || c.FinishReason != "STOP" || !reflect.DeepEqual(last.UsageMetadata, gemDefaultUsage) ||
+		last.ResponseID != first.ResponseID {
+		t.Errorf("event after the hold = %+v", last)
+	}
+	if rest, _ := io.ReadAll(br); len(rest) != 0 {
+		t.Errorf("after the finish event: %q", rest)
 	}
 }
 

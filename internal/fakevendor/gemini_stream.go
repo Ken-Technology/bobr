@@ -20,8 +20,10 @@ func init() {
 
 // geminiStream writes a streamGenerateContent?alt=sse answer: one event per piece of the reply's text (else
 // "hello"), each one GenerateContentResponse, the last adding the finish reason and the usage of a
-// generateContent answer. Events end with \r\n\r\n, as Google's do. BreakAfter ends the body after that many
-// pieces with no finish event; Raw is written as the body.
+// generateContent answer. Events end with \r\n\r\n, as Google's do. Hold stops the stream after the first
+// piece, before the finish reason: when that piece is the last, the finish and usage come after the hold, in an
+// event with no text. BreakAfter ends the body after that many pieces with no finish event; Raw is written as
+// the body.
 func geminiStream(w http.ResponseWriter, req Request, r Reply, model string) {
 	var sr StreamReply
 	if r.Stream != nil {
@@ -59,17 +61,21 @@ func geminiStream(w http.ResponseWriter, req Request, r Reply, model string) {
 		}
 		return rc.Flush() == nil
 	}
+	finished := false
 	for i, p := range pieces {
 		if i > 0 && sr.Gap > 0 {
 			time.Sleep(sr.Gap)
 		}
-		if !event([]any{map[string]any{"text": p}}, sr.BreakAfter <= 0 && i == len(pieces)-1) {
+		hold := i == 0 && sr.Hold != nil
+		last := sr.BreakAfter <= 0 && i == len(pieces)-1 && !hold
+		if !event([]any{map[string]any{"text": p}}, last) {
 			return
 		}
+		finished = last
 		if sr.BreakAfter > 0 && i+1 >= sr.BreakAfter {
 			return
 		}
-		if i == 0 && sr.Hold != nil {
+		if hold {
 			select {
 			case <-sr.Hold:
 			case <-req.in.Context().Done():
@@ -77,7 +83,7 @@ func geminiStream(w http.ResponseWriter, req Request, r Reply, model string) {
 			}
 		}
 	}
-	if len(pieces) == 0 && sr.BreakAfter <= 0 {
+	if !finished && sr.BreakAfter <= 0 {
 		event([]any{}, true)
 	}
 }

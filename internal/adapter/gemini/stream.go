@@ -96,6 +96,11 @@ type geminiStream struct {
 	done      bool  // [DONE] or the end of the body after a finish reason: every later Next is io.EOF
 	err       error // the error that ended the stream: every later Next returns it
 	closed    bool
+	// pending holds the usage of the last event that carried one, not yet delivered, as a chunk of its own.
+	// Gemini puts usage on many events and its input count drops when the cached count first appears, while the
+	// pipeline keeps the highest of each count it is sent. So the usage goes out once: on the chunk that ends the
+	// answer, or alone just before the error or io.EOF that ends the stream.
+	pending *core.Chunk
 }
 
 var _ core.Stream = (*geminiStream)(nil)
@@ -115,10 +120,22 @@ func (s *geminiStream) Next(ctx context.Context) (*core.Chunk, error) {
 		return nil, io.EOF
 	}
 	c, err := s.next(ctx)
-	if err != nil && err != io.EOF {
+	if err == nil {
+		return c, nil
+	}
+	if err == io.EOF {
+		s.done = true
+	} else {
 		s.err = err
 	}
-	return c, err
+	// The stream ends here. A usage not yet delivered comes first, alone, and the error or io.EOF on the next
+	// call, so the attempt's row records what the vendor billed: the pipeline keeps no chunk returned beside an
+	// error.
+	if p := s.pending; p != nil {
+		s.pending = nil
+		return p, nil
+	}
+	return nil, err
 }
 
 func (s *geminiStream) next(ctx context.Context) (*core.Chunk, error) {
@@ -210,28 +227,20 @@ func (s *geminiStream) event(data []byte) (*core.Chunk, error) {
 		c.VendorModel = s.model
 	}
 	if present(e.UsageMetadata) {
-		u := decodeUsage(e.UsageMetadata)
-		c.Usage = &u
+		u := decodeUsage(e.UsageMetadata) // the latest replaces the one before: the last event's usage is complete
+		s.pending = &core.Chunk{ID: c.ID, VendorModel: c.VendorModel, Usage: &u}
 	}
-	// fail ends the stream with ve. A chunk with the event's usage comes first, so the attempt's row records
-	// what the vendor billed: the pipeline keeps no chunk that Next returns beside an error.
-	fail := func(ve *core.VendorError) (*core.Chunk, error) {
-		if c.Usage == nil {
-			return nil, ve
-		}
-		s.err = ve
-		return &core.Chunk{ID: c.ID, VendorModel: c.VendorModel, Usage: c.Usage}, nil
-	}
+	// A failure here ends the stream: Next sends the pending usage before it.
 	bad := func(kind core.ErrorKind, msg string) *core.VendorError {
 		return &core.VendorError{Kind: kind, HTTPStatus: http.StatusOK, Message: msg}
 	}
 
 	if r := e.PromptFeedback.BlockReason; r != "" {
 		if !s.sentText {
-			return fail(bad(core.ErrRefused, "the vendor blocked the prompt: "+cut(r, 64)))
+			return nil, bad(core.ErrRefused, "the vendor blocked the prompt: "+cut(r, 64))
 		}
 		c.FinishReason = "content_filter"
-		s.sawFinish = true
+		s.end(c)
 		return c, nil
 	}
 
@@ -292,24 +301,32 @@ func (s *geminiStream) event(data []byte) (*core.Chunk, error) {
 		c.FinishReason = "length"
 	case refusedReasons[reason]:
 		if !s.sentText {
-			return fail(bad(core.ErrRefused, "the vendor stopped the answer: "+cut(reason, 64)))
+			return nil, bad(core.ErrRefused, "the vendor stopped the answer: "+cut(reason, 64))
 		}
 		c.FinishReason = "content_filter"
 	case reason == "MALFORMED_FUNCTION_CALL", reason == "UNEXPECTED_TOOL_CALL":
-		return fail(bad(core.ErrBadOutput, "the vendor's answer ended with "+reason+": its tool call cannot be used"))
+		return nil, bad(core.ErrBadOutput, "the vendor's answer ended with "+reason+": its tool call cannot be used")
 	default:
 		c.FinishReason = "stop"
 	}
 	if c.FinishReason != "" {
-		s.sawFinish = true
+		s.end(c)
 	}
-	if len(c.Content) == 0 && len(c.ToolCalls) == 0 && c.FinishReason == "" && c.Usage == nil {
+	if len(c.Content) == 0 && len(c.ToolCalls) == 0 && c.FinishReason == "" { // its usage, if any, is pending
 		return nil, nil
 	}
 	if len(c.ToolCalls) > 0 || hasText(c.Content) {
 		s.sentText = true
 	}
 	return c, nil
+}
+
+// end marks c as the chunk that ends the answer and puts the pending usage on it.
+func (s *geminiStream) end(c *core.Chunk) {
+	s.sawFinish = true
+	if s.pending != nil {
+		c.Usage, s.pending = s.pending.Usage, nil
+	}
 }
 
 // hasText reports whether parts hold text: with a function call, what makes the pipeline begin the answer.

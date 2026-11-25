@@ -274,6 +274,10 @@ func mergeUsage(u *core.Usage, c core.Usage) {
 	u.ReasoningTokens = max(u.ReasoningTokens, c.ReasoningTokens)
 	u.OutputTokens = max(u.OutputTokens, c.OutputTokens)
 	u.Units = max(u.Units, c.Units)
+	u.AudioInputTokens = max(u.AudioInputTokens, c.AudioInputTokens)
+	u.ImageInputTokens = max(u.ImageInputTokens, c.ImageInputTokens)
+	u.AudioOutputTokens = max(u.AudioOutputTokens, c.AudioOutputTokens)
+	u.ImageOutputTokens = max(u.ImageOutputTokens, c.ImageOutputTokens)
 	if c.VendorCostUSD != nil {
 		cost := *c.VendorCostUSD
 		u.VendorCostUSD = &cost

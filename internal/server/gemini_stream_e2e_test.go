@@ -109,6 +109,33 @@ func TestGeminiStreamEndToEnd(t *testing.T) {
 	}
 }
 
+// The row of a stream keeps the last usage Gemini sent. Gemini puts usage on many events, and its input count
+// drops when the cached count first appears: the row has the input less the cache read, the cache read once,
+// and the modality counts.
+func TestGeminiStreamUsageEndToEnd(t *testing.T) {
+	srv := servertest.Start(t)
+	fake := gemStreamSetup(t, srv, true)
+	fake.Script(fakevendor.Reply{Stream: &fakevendor.StreamReply{Raw: `data: {"candidates": [{"content": {"parts": [{"text": "The fox"}], "role": "model"}, "index": 0}], ` +
+		`"usageMetadata": {"promptTokenCount": 40, "candidatesTokenCount": 2, "totalTokenCount": 42}, "modelVersion": "gemini-2.5-flash", "responseId": "r1"}` + "\r\n\r\n" +
+		`data: {"candidates": [{"content": {"parts": [{"text": " jumps."}], "role": "model"}, "finishReason": "STOP", "index": 0}], ` +
+		`"usageMetadata": {"promptTokenCount": 40, "cachedContentTokenCount": 10, "candidatesTokenCount": 7, "thoughtsTokenCount": 3, "totalTokenCount": 50, ` +
+		`"promptTokensDetails": [{"modality": "TEXT", "tokenCount": 30}, {"modality": "IMAGE", "tokenCount": 6}, {"modality": "AUDIO", "tokenCount": 4}], ` +
+		`"cacheTokensDetails": [{"modality": "TEXT", "tokenCount": 10}]}, "modelVersion": "gemini-2.5-flash", "responseId": "r1"}` + "\r\n\r\n"}})
+
+	if _, _, text := gemStream(t, srv, "support.gem"); text != "The fox jumps." {
+		t.Fatalf("answer %q", text)
+	}
+	rows := gemRows(t, srv, "support.gem")
+	if len(rows) != 1 {
+		t.Fatalf("%d rows, want 1", len(rows))
+	}
+	u := rows[0].Usage
+	if rows[0].Status != "ok" || u.InputTokens != 30 || u.CacheReadTokens != 10 || u.ReasoningTokens != 3 || u.OutputTokens != 7 ||
+		u.AudioInputTokens != 4 || u.ImageInputTokens != 6 {
+		t.Fatalf("row: status %s usage %+v, want input 30, cache read 10, reasoning 3, output 7, audio 4, image 6", rows[0].Status, u)
+	}
+}
+
 // Acceptance step 22, second half: embeddings on the Gemini vendor, counted by bobr.
 func TestGeminiEmbeddingsEndToEnd(t *testing.T) {
 	srv := servertest.Start(t)

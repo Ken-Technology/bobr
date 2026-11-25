@@ -216,13 +216,9 @@ func TestGeminiStreamText(t *testing.T) {
 	if chunks[1].FinishReason != "" || chunks[2].FinishReason != "stop" {
 		t.Errorf("finish reasons %q, %q", chunks[1].FinishReason, chunks[2].FinishReason)
 	}
-	for i, c := range chunks {
-		if c.Usage == nil {
-			t.Fatalf("chunk %d has no usage", i)
-		}
-	}
-	if u := chunks[0].Usage; u.InputTokens != 40 || u.OutputTokens != 2 {
-		t.Errorf("first usage = %+v", u)
+	// The usage comes once, on the last chunk: the earlier events' usage is replaced, not sent.
+	if chunks[0].Usage != nil || chunks[1].Usage != nil || chunks[2].Usage == nil {
+		t.Fatalf("usage on chunks: %v, %v, %v", chunks[0].Usage, chunks[1].Usage, chunks[2].Usage)
 	}
 	u := *chunks[2].Usage
 	if len(u.Raw) == 0 {
@@ -232,6 +228,55 @@ func TestGeminiStreamText(t *testing.T) {
 	want := core.Usage{InputTokens: 30, CacheReadTokens: 10, ReasoningTokens: 3, OutputTokens: 7, AudioInputTokens: 4, ImageInputTokens: 6}
 	if !reflect.DeepEqual(u, want) {
 		t.Errorf("last usage = %+v, want %+v", u, want)
+	}
+}
+
+// Gemini puts usage on many events, and its input count drops when the cached count first appears; the
+// pipeline keeps the highest of each count it is sent. So the stream sends one usage, the last the vendor sent:
+// on the chunk that ends the answer, or alone just before whatever else ends the stream.
+func TestGeminiStreamUsageOnce(t *testing.T) {
+	events := strings.Split(golden(t, "stream_text.sse"), "\r\n\r\n")
+	ev := func(i int) string { return events[i] + "\r\n\r\n" }
+	usageOnly := `data: {"usageMetadata":{"promptTokenCount":40,"cachedContentTokenCount":10,"candidatesTokenCount":9},"responseId":"stream-text-1"}` + "\r\n\r\n"
+	noUsage := func(i int) string { // event i without its usageMetadata
+		return strings.Replace(ev(i), events[i][strings.Index(events[i], `"usageMetadata"`):strings.Index(events[i], `"modelVersion"`)], "", 1)
+	}
+	for _, c := range []struct {
+		name  string
+		body  string
+		input int64 // the one usage sent
+		cache int64
+		kind  core.ErrorKind // "" for io.EOF
+	}{
+		{"finish", golden(t, "stream_text.sse"), 30, 10, ""},
+		{"usage after the finish", noUsage(0) + noUsage(1) + noUsage(2) + usageOnly, 30, 10, ""},
+		{"[DONE] before a finish", ev(0) + ev(1) + "data: [DONE]\r\n\r\n", 40, 0, ""},
+		{"ended early", ev(0) + ev(1), 40, 0, core.ErrServer},
+		{"error event", ev(0) + ev(1) + `data: {"error":{"code":503,"status":"UNAVAILABLE"}}` + "\r\n\r\n", 40, 0, core.ErrServer},
+		{"event not JSON", ev(0) + "data: {\r\n\r\n", 40, 0, core.ErrBadOutput},
+		{"event too large", ev(0) + "data: " + strings.Repeat("x", maxEvent+1) + "\r\n\r\n", 40, 0, core.ErrBadOutput},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			chunks, err := readAll(t, streamOf(t, c.body))
+			if c.kind == "" && err != nil {
+				t.Fatal(err)
+			}
+			if c.kind != "" {
+				wantKind(t, err, c.kind)
+			}
+			var got []core.Usage
+			for _, ch := range chunks {
+				if ch.Usage != nil {
+					got = append(got, *ch.Usage)
+				}
+			}
+			if len(got) != 1 || got[0].InputTokens != c.input || got[0].CacheReadTokens != c.cache {
+				t.Fatalf("usages sent = %+v, want one with input %d and cache read %d", got, c.input, c.cache)
+			}
+			if last := chunks[len(chunks)-1]; last.Usage == nil || last.ID != "stream-text-1" {
+				t.Errorf("the usage is not on the last chunk: %+v", last)
+			}
+		})
 	}
 }
 
@@ -320,7 +365,8 @@ func TestGeminiStreamEndedEarly(t *testing.T) {
 	events := strings.Split(golden(t, "stream_text.sse"), "\r\n\r\n")
 	st := streamOf(t, events[0]+"\r\n\r\n"+events[1]+"\r\n\r\n")
 	chunks, err := readAll(t, st)
-	if got := texts(chunks); !reflect.DeepEqual(got, []string{"The fox", " jumps over"}) {
+	// The two text chunks, then the last usage the vendor sent, alone, before the error.
+	if got := texts(chunks); !reflect.DeepEqual(got, []string{"The fox", " jumps over", ""}) || chunks[2].Usage == nil {
 		t.Errorf("texts = %q", got)
 	}
 	if ve := wantKind(t, err, core.ErrServer); ve.Message != "the answer ended early" {
@@ -336,7 +382,7 @@ func TestGeminiStreamEndedEarly(t *testing.T) {
 
 	// A proxy's [DONE] ends the stream even with no finish reason.
 	chunks, err = readAll(t, streamOf(t, events[0]+"\r\n\r\ndata: [DONE]\r\n\r\n"+events[1]+"\r\n\r\n"))
-	if err != nil || len(chunks) != 1 {
+	if err != nil || len(chunks) != 2 || texts(chunks)[0] != "The fox" || chunks[1].Usage == nil {
 		t.Errorf("[DONE]: %d chunks, %v", len(chunks), err)
 	}
 }
@@ -390,8 +436,8 @@ func TestGeminiStreamSafetyAfterText(t *testing.T) {
 
 func TestGeminiStreamErrorEvent(t *testing.T) {
 	chunks, err := readAll(t, streamOf(t, golden(t, "stream_error.sse")))
-	if got := texts(chunks); !reflect.DeepEqual(got, []string{"Once upon"}) {
-		t.Errorf("texts = %q", got)
+	if got := texts(chunks); !reflect.DeepEqual(got, []string{"Once upon", ""}) || chunks[1].Usage == nil || chunks[1].Usage.InputTokens != 9 {
+		t.Errorf("chunks = %+v", chunks)
 	}
 	if ve := wantKind(t, err, core.ErrRateLimit); ve.Message != "Resource has been exhausted (e.g. check quota)." {
 		t.Errorf("message = %q", ve.Message)
@@ -508,13 +554,22 @@ func TestGeminiStreamContextEnds(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	time.AfterFunc(50*time.Millisecond, cancel)
 	done := make(chan error, 1)
+	var held *core.Chunk
 	go func() {
-		_, err := st.Next(ctx)
+		// The usage of the first event comes alone before the error.
+		c, err := st.Next(ctx)
+		if err == nil {
+			held = c
+			_, err = st.Next(ctx)
+		}
 		done <- err
 	}()
 	select {
 	case err := <-done:
 		wantKind(t, err, core.ErrCanceled)
+		if held == nil || held.Usage == nil || held.Usage.InputTokens != 40 || len(held.Content) != 0 {
+			t.Errorf("chunk before the error = %+v", held)
+		}
 	case <-time.After(10 * time.Second):
 		t.Fatal("Next did not end when its context did")
 	}
