@@ -32,6 +32,7 @@ import (
 	"github.com/Ken-Technology/bobr/internal/promptcache"
 	"github.com/Ken-Technology/bobr/internal/prompts"
 	"github.com/Ken-Technology/bobr/internal/registry"
+	"github.com/Ken-Technology/bobr/internal/respcache"
 	"github.com/Ken-Technology/bobr/internal/route"
 	"github.com/Ken-Technology/bobr/internal/secretbox"
 	"github.com/Ken-Technology/bobr/internal/sessionpin"
@@ -127,6 +128,15 @@ func Wire(cfg config.Config, st core.Store, log *slog.Logger, version string) (a
 	// of the store from before the wrappers.
 
 	// cache: the response cache.
+	// The response cache (internal/respcache). Cache tasks 03 (single flight) and 05 (buckets) each add one option line.
+	cacheOpts := []respcache.Option{}
+	respCache, err := respcache.New(respcache.Config{Store: p.Store, Registry: p.Registry, Master: cfg.MasterKey,
+		Clock: p.Clock, Log: log}, cacheOpts...)
+	if err != nil {
+		return api.Parts{}, err
+	}
+	p.Jobs = append(p.Jobs, respCache.HitsJob())
+	p.Closers = append(p.Closers, respCache.Close)
 	// The cache planner (internal/promptcache): one step per line. Cache tasks 07 (Fingerprint, Record),
 	// 12 (Source, Apply) and 13 (Hold) each change their own lines.
 	cachePlanner := promptcache.Chain{
@@ -200,7 +210,7 @@ func Wire(cfg config.Config, st core.Store, log *slog.Logger, version string) (a
 
 	p.Prompts = prompts.Filler{}
 
-	p.Cache = simple.Cache{}
+	p.Cache = respCache
 
 	p.Planner = cachePlanner
 
