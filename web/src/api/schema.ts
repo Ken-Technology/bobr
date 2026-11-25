@@ -11120,8 +11120,11 @@ export interface components {
         AnalyticsRebuildInput: {
             /** Format: date-time */
             since: string;
-            /** Format: date-time */
-            until: string;
+            /**
+             * Format: date-time
+             * @description The end of the window. Left out, the server's now. At most 400 days after `since`.
+             */
+            until?: string;
         };
         AnalyticsRebuildResult: {
             /** Format: date-time */

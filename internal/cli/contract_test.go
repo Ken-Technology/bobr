@@ -110,6 +110,12 @@ func init() {
 	contractNotAudited["budget preview"] = "posts a spec to replay over the ledger; it reads only"
 }
 
+// observability 13: analytics rebuild posts without being a Write command, and its --since must be a time or a duration.
+func init() {
+	contractArgs["analytics rebuild"] = []string{"--since", "1h"}
+	contractNotAudited["analytics rebuild"] = "recomputes the rollups from the ledger: it changes no config"
+}
+
 type contractRequest struct {
 	Method string
 	Path   string

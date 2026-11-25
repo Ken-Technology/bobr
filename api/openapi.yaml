@@ -20904,7 +20904,7 @@ components:
     AnalyticsRebuildInput:
       type: object
       additionalProperties: false
-      required: [since, until]
+      required: [since]
       properties:
         since:
           type: string
@@ -20912,6 +20912,7 @@ components:
         until:
           type: string
           format: date-time
+          description: The end of the window. Left out, the server's now. At most 400 days after `since`.
     AnalyticsRebuildResult:
       type: object
       required: [since, until, hours]

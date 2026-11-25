@@ -70,6 +70,7 @@ type builder struct {
 	byDelta bool   // ranked by the change of order against the comparison window
 	desc    bool   // highest first
 	windows []window
+	rollup  bool // the windows read the rollup (rollup or mixed plans): the measures take their rollup formulas
 }
 
 // Run answers q for project: it normalizes q, plans the window, builds the statements, runs them
@@ -90,6 +91,7 @@ func Run(ctx context.Context, project string, q core.QuerySpec, now time.Time, r
 	if len(b.windows) > 1 && b.windows[1].plan.Source != res.Source {
 		res.Source = SourceMixed
 	}
+	res.Approximate = b.rollup && slices.ContainsFunc(q.Measures, func(m string) bool { return slices.Contains(rollupPercentiles, m) })
 	grouped := len(q.By) > 0 || q.Interval != ""
 	rows := make([][]row, len(b.windows))
 	totals := make([][]*float64, len(b.windows))
@@ -113,7 +115,7 @@ func Run(ctx context.Context, project string, q core.QuerySpec, now time.Time, r
 		if err != nil {
 			return nil, err
 		}
-		scanned, err := run(ctx, "SELECT "+measureList(q.Grain, q.Measures)+"\nFROM "+source+" AS r", args)
+		scanned, err := run(ctx, "SELECT "+b.measureList()+"\nFROM "+source+" AS r", args)
 		if err != nil {
 			return nil, err
 		}
@@ -182,6 +184,13 @@ func prepare(project string, q core.QuerySpec, now time.Time) (*builder, error) 
 			return nil, err
 		}
 		b.windows = append(b.windows, window{plan: PlanWindow(q, since, until, now), shift: q.Since.Sub(since)})
+	}
+	// Every window reads with one set of formulas: the rollup's when each reads the rollup, else the ledger's.
+	b.rollup = !slices.ContainsFunc(b.windows, func(w window) bool { return w.plan.Source == SourceRaw })
+	if !b.rollup {
+		for i := range b.windows {
+			b.windows[i].plan = Plan{Source: SourceRaw, Since: b.windows[i].plan.Since, Until: b.windows[i].plan.Until}
+		}
 	}
 	return b, nil
 }
@@ -326,7 +335,7 @@ func normalize(q core.QuerySpec, now time.Time) (core.QuerySpec, error) {
 		q.Limit = defaultLimit
 	}
 
-	// Raw is accepted and changes nothing: the planner reads raw.
+	// Raw is kept for the planner, which then reads the ledger rows (PlanWindow).
 	if q.Saved != "" {
 		return bad("saved is resolved by the route")
 	}
@@ -389,8 +398,12 @@ func (b *builder) selectKeys(i int) []string {
 // rowSource writes the FROM clause of window i: the rows of project in the window at the query's grain (one per
 // attempt, or one per call as grain_calls.go builds them), with the where filters applied, each with every column
 // of ledgerColumns (and failed_attempts at the calls grain). keyed adds the key columns (keyColumns). The one
-// place a plan picks the relation (task 13). Every parameter is appended to args.
+// place a plan picks the relation: a rollup or mixed plan reads rollupSource instead, at either grain, with no
+// per-call step. Every parameter is appended to args.
 func (b *builder) rowSource(i int, keyed bool, args *[]any) (string, error) {
+	if b.windows[i].plan.Source != SourceRaw {
+		return b.rollupSource(i, keyed, args)
+	}
 	project, since, until := b.windowParams(i, args)
 	cond, err := b.where(args)
 	if err != nil {
@@ -454,7 +467,7 @@ func (b *builder) groupedSQL(i int, args *[]any) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	return "SELECT r.bucket, " + measureList(b.q.Grain, b.q.Measures) + "\nFROM " + source + " AS r\nGROUP BY 1", nil
+	return "SELECT r.bucket, " + b.measureList() + "\nFROM " + source + " AS r\nGROUP BY 1", nil
 }
 
 // row is one scanned row of a grouped statement, before it becomes a core.QueryRow.
@@ -582,4 +595,22 @@ func keyString(v any) string {
 	default:
 		return fmt.Sprint(x)
 	}
+}
+
+// measureExpr is the SQL of measure m in this query: its rollup formula when the windows read the rollup
+// (rollupExpr), else its formula over the ledger rows (measureExpr).
+func (b *builder) measureExpr(m string) string {
+	if b.rollup {
+		return rollupExpr(b.q.Grain, m)
+	}
+	return measureExpr(b.q.Grain, m)
+}
+
+// measureList is the SQL of the query's measures, in order, separated by commas (b.measureExpr of each).
+func (b *builder) measureList() string {
+	sql := make([]string, len(b.q.Measures))
+	for i, m := range b.q.Measures {
+		sql[i] = b.measureExpr(m)
+	}
+	return strings.Join(sql, ", ")
 }
