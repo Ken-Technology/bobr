@@ -404,8 +404,9 @@ func TestGuardLockCalled(t *testing.T) {
 	st := demoStore(t)
 	w := guardedStore(st)
 	write(t, w, as(core.RoleAdmin, putObj(core.KindSettings, "project", `{"prompts":{"locked":["a"]}}`)))
-	// The locks stub answers false, so the change write passes until locks are built.
-	write(t, w, as(core.RoleChange, text("a", "A1")))
+	// A change key may not write a locked prompt; an admin may.
+	wantRefused(t, put(w, as(core.RoleChange, text("a", "A1"))), core.ErrForbidden,
+		"prompt a is locked; only an admin may change it or its labels")
 	write(t, w, as(core.RoleAdmin, text("a", "A2")))
 }
 
