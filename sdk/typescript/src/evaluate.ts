@@ -1,7 +1,7 @@
 // Copyright 2026 The bobr Authors
 // SPDX-License-Identifier: Apache-2.0
 
-// The evaluation call of R17: the body of POST /v1/evaluations and the reader of its answer.
+// The evaluation call of R18: the body of POST /v1/evaluations and the reader of its answer.
 import { headerResult, isObject, str } from "./openai.js";
 import type { CallInfo, EvalAnswer, EvalItem, EvalQuestion, EvalRequest, EvalResult } from "./types.js";
 
@@ -41,7 +41,7 @@ function questionBody(q: EvalQuestion): Json {
   return out;
 }
 
-// evalBody is the body of POST /v1/evaluations (R17): snake_case, and only the fields that are set. The model
+// evalBody is the body of POST /v1/evaluations (R18): snake_case, and only the fields that are set. The model
 // is added with the headers.
 export function evalBody(req: EvalRequest): Json {
   const body: Json = { items: req.items.map(itemBody), questions: req.questions.map(questionBody) };
@@ -73,7 +73,7 @@ function list(v: unknown): Json[] {
   return Array.isArray(v) ? v.filter(isObject) : [];
 }
 
-// readEvaluation is R17's evaluation result: each field read with its own type, unknown fields ignored.
+// readEvaluation is R18's evaluation result: each field read with its own type, unknown fields ignored.
 export function readEvaluation(json: Json, h: Headers): EvalResult {
   const usage = isObject(json.usage) ? json.usage : {};
   return {

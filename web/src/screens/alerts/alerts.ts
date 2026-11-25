@@ -57,8 +57,9 @@ export function formatValue(v: number, measure: string): string {
   }
 }
 
-// compareValue writes a value of a compare alert, a percent change as written: "50%".
-const compareValue = (v: number) => `${v}%`;
+// compareValue writes a value of a compare alert, a percent change with at most one decimal: "50%",
+// "73.5%". The server sends the change unrounded.
+const compareValue = (v: number) => `${Math.round(v * 10) / 10}%`;
 
 // valueText writes an alert's value or threshold: a percent change with compare, else by unit.
 export function valueText(v: number, spec: AlertSpec): string {
@@ -129,6 +130,18 @@ export function stateOf(a: AlertStatus, now: Date): { text: string; tone: Tone; 
   if (a.over_limit) return { text: 'Not evaluated', tone: 'none', muted };
   if (a.where_error) return { text: 'Bad filter', tone: 'warn', muted };
   return { ...WORDS[worstState(a.states)], muted };
+}
+
+const TONE_RANK: Record<Tone, number> = { fail: 0, warn: 1, ok: 2, none: 3 };
+
+// sortAlerts is the list's order: firing first, then pending and a bad filter, then ok, then no
+// data, not evaluated and off, a muted alert after the others of its state, and by name within.
+export function sortAlerts(alerts: AlertStatus[], now: Date): AlertStatus[] {
+  const rank = (a: AlertStatus) => {
+    const s = stateOf(a, now);
+    return TONE_RANK[s.tone] * 2 + (s.muted ? 1 : 0);
+  };
+  return [...alerts].sort((x, y) => rank(x) - rank(y) || (x.name < y.name ? -1 : x.name > y.name ? 1 : 0));
 }
 
 // iso is a time in RFC 3339 UTC without milliseconds: "2026-11-24T11:00:00Z".

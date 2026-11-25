@@ -10,7 +10,10 @@ import { ocrBody, readOcr } from "./ocr.js";
 import { cacheControl, chatBody, errorFrom, headerResult, isObject, readJson, readResult, readUsage, sse } from "./openai.js";
 import { Picks, privacyHeader, TenantKeys, type AdminSend, type AuditOptions } from "./tenancy.js";
 import { withTrace } from "./trace.js";
-import type { BobrOptions, CallRequest, CallResult, LedgerRow, OutcomeInput, OutcomeResult, ReportResult, ResolveQuery, Resolved, StreamEvent } from "./types.js";
+import type {
+  BobrOptions, BudgetCheck, BudgetCheckQuery, CallRequest, CallResult, LedgerRow, OutcomeInput, OutcomeResult, ReportResult, ResolveQuery, Resolved,
+  StreamEvent,
+} from "./types.js";
 import type { CallScope, EvalRequest, EvalResult, OcrRequest, OcrResult } from "./types.js";
 import { uuidv7 } from "./uuid.js";
 
@@ -92,8 +95,8 @@ async function replaceFile(path: string, data: string): Promise<void> {
   }
 }
 
-// Bobr is a thin client for one bobr gateway: call, stream, resolve, report and flush, with the
-// fallback to the operation's first vendor when the gateway is down. See sdk/testcases/README.md.
+// Bobr is a thin client for one bobr gateway: call, stream, resolve, report, flush, outcome and checkBudgets, with
+// the fallback to the operation's first vendor when the gateway is down. See sdk/testcases/README.md.
 export class Bobr {
   private readonly url: string;
   private readonly key: string;
@@ -184,20 +187,20 @@ export class Bobr {
     yield { result };
   }
 
-  // evaluate sends one evaluation call through the gateway (R17). It never falls back: with the
+  // evaluate sends one evaluation call through the gateway (R18). It never falls back: with the
   // gateway down it throws gateway_unreachable, and it queues no row.
   async evaluate(req: EvalRequest): Promise<EvalResult> {
     const { json, headers } = await this.postType("/v1/evaluations", evalBody(req), req, "an evaluation");
     return readEvaluation(json, headers);
   }
 
-  // ocr sends one OCR call through the gateway (R17), with the same rules as evaluate.
+  // ocr sends one OCR call through the gateway (R18), with the same rules as evaluate.
   async ocr(req: OcrRequest): Promise<OcrResult> {
     const { json, headers } = await this.postType("/v1/ocr", ocrBody(req), req, "an OCR answer");
     return readOcr(json, headers);
   }
 
-  // postType is R17's request: one POST to a type's route with R2's headers, read as JSON. It starts no
+  // postType is R18's request: one POST to a type's route with R2's headers, read as JSON. It starts no
   // refresh of R7 and no post of R11.
   private async postType(path: string, body: Record<string, unknown>, req: CallScope, what: string): Promise<{ json: Record<string, unknown>; headers: Headers }> {
     const headers = this.headers(true);
@@ -295,6 +298,21 @@ export class Bobr {
     await this.post();
     await this.savingQueue;
     return this.queue.length;
+  }
+
+  // checkBudgets asks bobr how its budgets would treat one call of the operation now (R17): the buckets the call
+  // would add to, what each has left, and whether bobr would admit it. It returns bobr's answer as sent, or fails
+  // by R4. It is sent once (R13), never falls back (a check needs bobr) and posts no queued rows.
+  async checkBudgets(q: BudgetCheckQuery): Promise<BudgetCheck> {
+    const query = new URLSearchParams({ operation: q.operation });
+    if (q.tenant) query.set("tenant", q.tenant);
+    if (q.entity) query.set("entity", q.entity);
+    const res = await this.send(`${this.url}/admin/v1/budget-check?${query}`, { method: "GET", headers: this.headers(false) });
+    if (res instanceof NoAnswer) throw this.unreachable(res);
+    if (res.status !== 200) throw await errorFrom(res);
+    const check = await readJson(res);
+    if (!isObject(check)) throw new BobrError("bad_response", "bobr's budget check answer is not a JSON object", 200);
+    return check as unknown as BudgetCheck;
   }
 
   // chat sends the call of R2, or of R3 when stream is true.

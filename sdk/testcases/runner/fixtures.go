@@ -20,10 +20,21 @@ import (
 // call naming it runs. support.locked has none; lockResolver marks its config no_direct_fallback.
 // support.cached, for the cache cases, has the response cache on at temperature 0, so an identical
 // call with a tenant is a hit.
+//
+// The budget cases add two operations, each under a budget of one call a month. support.capped is
+// under capped-hard, a hard budget: budget_blocked_is_final's second call is blocked, and
+// budget_check reads its bucket before and after one call. support.soft is under soft-cap, a soft
+// budget: budget_header's second call goes ahead and carries X-Bobr-Budget with action over. With a
+// limit of one call, the second call is over whatever the hold estimate: the first call's attempt
+// counts 1 from the moment it is admitted until its row is counted.
 const (
 	abOperation     = "support.ab"
 	lockedOperation = "support.locked"
 	cachedOperation = "support.cached"
+	cappedOperation = "support.capped"
+	softOperation   = "support.soft"
+	hardBudget      = "capped-hard"
+	softBudget      = "soft-cap"
 )
 
 // The tenancy cases' fixtures (registerTenancyFixtures): model alt-1, a copy of small-1; operation support.pickable on
@@ -35,24 +46,37 @@ const (
 	deadTenant        = "t-dead"
 )
 
-// registerCaseOperations writes support.ab, support.locked and support.cached through the admin API.
+// registerCaseOperations writes support.ab, support.locked, support.cached, support.capped and
+// support.soft through the admin API, then the budgets capped-hard and soft-cap (a budget may name
+// only operations that exist), then the tenancy cases' fixtures.
 func registerCaseOperations(t *testing.T, srv *servertest.Server) {
 	t.Helper()
+	plain := `{"group":"support","type":"chat","settings":{"model":"small-1","max_tokens":512}}`
 	specs := map[string]string{
 		abOperation: `{"group":"support","type":"chat","settings":{"model":"small-1","max_tokens":512},"variants":[` +
 			`{"name":"default","weight":50},{"name":"b","weight":50,"settings":{"max_tokens":64}},` +
 			`{"name":"cand","weight":0,"settings":{"max_tokens":32}}]}`,
-		lockedOperation: `{"group":"support","type":"chat","settings":{"model":"small-1","max_tokens":512}}`,
+		lockedOperation: plain,
 		cachedOperation: `{"group":"support","type":"chat","settings":{"model":"small-1","max_tokens":512,"temperature":0,"cache":{"response":true}}}`,
+		cappedOperation: plain,
+		softOperation:   plain,
 	}
-	for _, name := range []string{abOperation, lockedOperation, cachedOperation} {
-		resp, body := srv.Do(t, "PUT", "/admin/v1/objects/operation/"+name, `{"spec":`+specs[name]+`}`, core.HeaderReason, "sdk cases")
-		if resp.StatusCode != http.StatusOK {
-			t.Fatalf("register %s: %d %s", name, resp.StatusCode, body)
-		}
+	for _, name := range []string{abOperation, lockedOperation, cachedOperation, cappedOperation, softOperation} {
+		putObject(t, srv, "operation", name, specs[name])
 	}
+	putObject(t, srv, "budget", hardBudget, `{"match":{"operation":["`+cappedOperation+`"]},"metric":"calls","limit":1,"hard":true}`)
+	putObject(t, srv, "budget", softBudget, `{"match":{"operation":["`+softOperation+`"]},"metric":"calls","limit":1}`)
 	registerTenancyFixtures(t, srv)
 	registerAdapterFixtures(t, srv)
+}
+
+// putObject writes one registry object through the admin API, with the reason every config write needs.
+func putObject(t *testing.T, srv *servertest.Server, kind, name, spec string) {
+	t.Helper()
+	resp, body := srv.Do(t, "PUT", "/admin/v1/objects/"+kind+"/"+name, `{"spec":`+spec+`}`, core.HeaderReason, "sdk cases")
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("register %s %s: %d %s", kind, name, resp.StatusCode, body)
+	}
 }
 
 // registerTenancyFixtures writes the tenancy cases' fixtures through the admin API: model alt-1 with small-1's spec,
