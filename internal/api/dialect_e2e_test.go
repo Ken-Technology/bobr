@@ -107,7 +107,8 @@ func TestDialectStreamUsageNoneEndToEnd(t *testing.T) {
 	if u := row.Usage; !u.UnitsCounted || u.InputTokens != 8 || u.OutputTokens != 7 {
 		t.Fatalf("row usage %+v", u)
 	}
-	if row.CostUSD <= 0 {
+	// The pricer (adapters task 15) bills a usage bobr counted as an estimate.
+	if row.CostUSD <= 0 || row.CostSource != core.CostEstimate {
 		t.Fatalf("row cost %v (%s)", row.CostUSD, row.CostSource)
 	}
 }
