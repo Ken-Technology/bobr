@@ -1,0 +1,15 @@
+{
+  "name": "prompt_cache_fresh",
+  "description": "A second get within the prompt time-to-live returns the cached copy and sends nothing.",
+  "steps": [
+    {"admin": {"method": "PUT", "path": "/admin/v1/objects/prompt/support%2Freply-system",
+               "body": {"spec": {"type": "text", "text": "You answer for {{product}}. The customer is {{customer_name}}.",
+                                 "variables": [{"name": "customer_name"}, {"name": "product"},
+                                               {"name": "plan", "required": false, "default": "free"}]}}}},
+    {"admin": {"method": "PUT", "path": "/admin/v1/objects/prompt_labels/support%2Freply-system",
+               "body": {"spec": {"labels": {"production": 1}}}}},
+    {"sdk": {"op": "prompt_get", "name": "support/reply-system"}, "expect": {"ok": true, "version": 1}},
+    {"sdk": {"op": "prompt_get", "name": "support/reply-system"}, "expect": {"ok": true, "version": 1, "is_fallback": false}},
+    {"expect_gateway": {"route": "GET /v1/prompts/support/reply-system", "count": 1}}
+  ]
+}
