@@ -3,8 +3,10 @@
 
 // The driver for the shared SDK cases (sdk/testcases): one JSON message per stdin line,
 // one JSON answer per stdout line, in order. Logs go to stderr only.
+using System.Diagnostics;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using System.Text.RegularExpressions;
 using Bobr;
 
 BobrClient? client = null;
@@ -66,25 +68,30 @@ async Task<JsonObject> Handle(JsonObject m)
     switch (op)
     {
         case "call":
-            return Ok(Wire(await client.CallAsync(Request(m))));
+            var c = client;
+            return await InSpan(m, async () => Ok(Wire(await c.CallAsync(Request(m)))));
         case "stream":
-            var events = 0;
-            var text = "";
-            CallResult? result = null;
-            await foreach (var ev in client.StreamAsync(Request(m)))
+            var s = client;
+            return await InSpan(m, async () => // the whole loop runs inside the span
             {
-                if (ev.Text is not null)
+                var events = 0;
+                var text = "";
+                CallResult? result = null;
+                await foreach (var ev in s.StreamAsync(Request(m)))
                 {
-                    events++;
-                    text += ev.Text;
+                    if (ev.Text is not null)
+                    {
+                        events++;
+                        text += ev.Text;
+                    }
+                    result = ev.Result ?? result;
                 }
-                result = ev.Result ?? result;
-            }
-            if (result is null)
-            {
-                throw new InvalidOperationException("the stream ended without a result");
-            }
-            return new JsonObject { ["ok"] = true, ["events"] = events, ["text"] = text, ["result"] = Wire(result) };
+                if (result is null)
+                {
+                    throw new InvalidOperationException("the stream ended without a result");
+                }
+                return new JsonObject { ["ok"] = true, ["events"] = events, ["text"] = text, ["result"] = Wire(result) };
+            });
         case "resolve":
             var resolved = await client.ResolveAsync(new ResolveQuery
             {
@@ -118,6 +125,7 @@ static CallRequest Request(JsonObject m) => new()
     Run = (string?)m["run"],
     Variant = (string?)m["variant"],
     TraceParent = (string?)m["traceparent"],
+    TraceState = (string?)m["tracestate"],
 };
 
 static JsonObject Wire(CallResult r) => new()
@@ -137,7 +145,40 @@ static JsonObject Wire(CallResult r) => new()
     ["cost_usd"] = r.CostUsd,
     ["fell_back"] = r.FellBack,
     ["via"] = r.Via,
+    ["trace_id"] = r.TraceId,
 };
+
+// InSpan runs run inside a new activity that is a child of m["active_span"] (R15): the same trace id and flags, its
+// trace state and a new span id. It answers run's answer with the child's span id as active_span_id. An activity
+// cannot be given its own span id, which is why the driver makes a child and reports its id.
+static async Task<JsonObject> InSpan(JsonObject m, Func<Task<JsonObject>> run)
+{
+    if (m["active_span"] is not JsonObject active)
+    {
+        return await run();
+    }
+    var traceparent = (string?)active["traceparent"] ?? "";
+    if (!Regex.IsMatch(traceparent, "^00-[0-9a-f]{32}-[0-9a-f]{16}-[0-9a-f]{2}$"))
+    {
+        throw new ArgumentException("active_span.traceparent is not a valid version-00 traceparent");
+    }
+    var span = new Activity("bobr.driver");
+    span.SetIdFormat(ActivityIdFormat.W3C);
+    span.SetParentId(traceparent);
+    span.ActivityTraceFlags = (ActivityTraceFlags)Convert.ToByte(traceparent[^2..], 16);
+    span.TraceStateString = (string?)active["tracestate"];
+    span.Start();
+    try
+    {
+        var answer = await run();
+        answer["active_span_id"] = span.SpanId.ToHexString();
+        return answer;
+    }
+    finally
+    {
+        span.Stop();
+    }
+}
 
 static JsonObject Ok(JsonObject o)
 {

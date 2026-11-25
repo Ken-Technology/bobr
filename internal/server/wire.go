@@ -28,8 +28,11 @@ import (
 	"github.com/Ken-Technology/bobr/internal/gate"
 	"github.com/Ken-Technology/bobr/internal/hold"
 	"github.com/Ken-Technology/bobr/internal/ledger"
+	"github.com/Ken-Technology/bobr/internal/media"
 	"github.com/Ken-Technology/bobr/internal/modelcat"
+	"github.com/Ken-Technology/bobr/internal/notify"
 	"github.com/Ken-Technology/bobr/internal/otel"
+	"github.com/Ken-Technology/bobr/internal/otlp"
 	"github.com/Ken-Technology/bobr/internal/outbound"
 	"github.com/Ken-Technology/bobr/internal/pool"
 	"github.com/Ken-Technology/bobr/internal/pricing"
@@ -211,6 +214,20 @@ func Wire(cfg config.Config, st core.Store, log *slog.Logger, version string) (a
 			return alerts.Pass(ctx, ap.Store, ap.Notifier, ap.Clock.Now(), ap.Log)
 		}})
 
+	channels := notify.New(p.Store, p.Box, client, p.Log)
+	p.Metrics = append(p.Metrics, channels)
+	health := notify.NewHealth(p.Log)
+	p.Jobs = append(p.Jobs, api.Job{Name: "observability.health", Every: time.Minute, PerProcess: true,
+		Run: func(ctx context.Context, a *api.API) error {
+			ap := a.Parts()
+			return health.Round(ctx, ap.Store, ap.Notifier, ap.Metrics, ap.Clock.Now())
+		}})
+
+	// observability: OTLP ingest (task 08)
+	ingest := otlp.New(p.Store, p.Registry, p.Capturer, p.Clock, log, otlp.Options{PublicURL: cfg.PublicURL})
+	p.Ingest = ingest
+	p.Metrics = append(p.Metrics, ingest)
+
 	// tenancy: the tenants.
 	tkBox, err := secretbox.New(cfg.MasterKey, secretbox.PurposeTenantKeys)
 	if err != nil {
@@ -230,7 +247,7 @@ func Wire(cfg config.Config, st core.Store, log *slog.Logger, version string) (a
 
 	p.Planner = cachePlanner
 
-	p.Notifier = simple.Notifier{}
+	p.Notifier = channels
 
 	p.Observer = simple.Observers{
 		// observability: spans and the analytics feed.
@@ -264,6 +281,7 @@ func Wire(cfg config.Config, st core.Store, log *slog.Logger, version string) (a
 	// batch: the lane.
 
 	// adapters: media timeout defaults.
+	p.Resolver = media.TimeoutDefaults(p.Resolver)
 
 	// budgets: the budget filter.
 	p.Resolver = bsvc.Resolver(p.Resolver)
