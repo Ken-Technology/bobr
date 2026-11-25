@@ -88,6 +88,9 @@ type Parts struct {
 	// prompts: the prompt store's parts.
 
 	// evals: the eval runner's parts.
+	Evals    core.EvalRunner // the eval service; nil leaves the eval routes answering "not built"
+	EvalKeys core.EvalKeys   // the keys handlers pass to the eval store's text methods
+	EvalHTTP *http.Client    // outbound calls of eval imports; wire.go sets it
 
 	// ab: the experiments' parts.
 
@@ -118,6 +121,7 @@ type Parts struct {
 type API struct {
 	p      Parts
 	bodies *semaphore.Weighted // the bytes of call bodies being held; see readCallBody
+	otlp   *semaphore.Weighted // the OTLP requests being unzipped and ingested; see otlpTraces
 }
 
 // New returns the API on p. Each call hook and the notifier left nil is its no-op from internal/simple,
@@ -156,6 +160,7 @@ func New(p Parts) *API {
 		p.MediaClient = outbound.NewClient(true)
 	}
 	a := &API{p: p, bodies: semaphore.NewWeighted(budget)}
+	a.otlp = semaphore.NewWeighted(otlpInFlight)
 	for _, bind := range p.Bind {
 		bind(a)
 	}

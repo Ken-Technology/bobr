@@ -112,7 +112,7 @@ func TestGuardDeletePrompt(t *testing.T) {
 		t.Fatalf("delete the labels and the prompt: %v", err)
 	}
 
-	// An include is a use too: b is written past the guard, which refuses includes until they are built.
+	// An include is a use too: b is written past the guard, which refuses it while a has no label production.
 	write(t, w, as(core.RoleAdmin, text("a", "A3")))
 	write(t, st, text("b", "Start {{> a}}"))
 	wantRefused(t, put(w, as(core.RoleAdmin, del(core.KindPrompt, "a"))), core.ErrConflict,
@@ -149,13 +149,14 @@ func TestGuardRemoveLabel(t *testing.T) {
 	}
 }
 
-func TestGuardRefusesIncludes(t *testing.T) {
+func TestGuardChecksIncludes(t *testing.T) {
 	st := demoStore(t)
 	w := guardedStore(st)
 	write(t, w, as(core.RoleAdmin, text("a", "A1")))
-	wantRefused(t, put(w, as(core.RoleAdmin, text("p", "Start {{> a}}"))), core.ErrInvalid, "includes are not built yet")
-	wantRefused(t, put(w, as(core.RoleChange, putObj(core.KindPrompt, "q",
-		`{"type":"chat","messages":[{"role":"system","content":"{{> a@v1}}"}]}`))), core.ErrInvalid, "includes are not built yet")
+	wantRefused(t, put(w, as(core.RoleAdmin, text("p", "Start {{> a}}"))), core.ErrInvalid,
+		"include {{> a}}: prompt a has no label production")
+	write(t, w, as(core.RoleChange, putObj(core.KindPrompt, "q",
+		`{"type":"chat","messages":[{"role":"system","content":"{{> a@v1}}"}]}`)))
 }
 
 // testChecks are the checks pass, always OK, and notThree, which fails a move to version 3 (advisory when

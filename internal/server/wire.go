@@ -10,10 +10,13 @@ import (
 	"time"
 
 	"github.com/Ken-Technology/bobr/internal/ab"
+	"github.com/Ken-Technology/bobr/internal/ab/alerts"
 	"github.com/Ken-Technology/bobr/internal/ab/assign"
 	abjob "github.com/Ken-Technology/bobr/internal/ab/job"
 	"github.com/Ken-Technology/bobr/internal/adapter/anthropic"
 	"github.com/Ken-Technology/bobr/internal/adapter/openai"
+	"github.com/Ken-Technology/bobr/internal/adapter/wire"
+	obsalerts "github.com/Ken-Technology/bobr/internal/alerts"
 	"github.com/Ken-Technology/bobr/internal/api"
 	"github.com/Ken-Technology/bobr/internal/batch"
 	"github.com/Ken-Technology/bobr/internal/budget"
@@ -21,11 +24,17 @@ import (
 	"github.com/Ken-Technology/bobr/internal/changehook"
 	"github.com/Ken-Technology/bobr/internal/config"
 	"github.com/Ken-Technology/bobr/internal/core"
+	"github.com/Ken-Technology/bobr/internal/eval"
+	"github.com/Ken-Technology/bobr/internal/eval/testspend"
 	"github.com/Ken-Technology/bobr/internal/gate"
 	"github.com/Ken-Technology/bobr/internal/hold"
 	"github.com/Ken-Technology/bobr/internal/ledger"
+	"github.com/Ken-Technology/bobr/internal/media"
+	"github.com/Ken-Technology/bobr/internal/metrics"
 	"github.com/Ken-Technology/bobr/internal/modelcat"
+	"github.com/Ken-Technology/bobr/internal/notify"
 	"github.com/Ken-Technology/bobr/internal/otel"
+	"github.com/Ken-Technology/bobr/internal/otlp"
 	"github.com/Ken-Technology/bobr/internal/outbound"
 	"github.com/Ken-Technology/bobr/internal/pool"
 	"github.com/Ken-Technology/bobr/internal/pricing"
@@ -165,9 +174,20 @@ func Wire(cfg config.Config, st core.Store, log *slog.Logger, version string) (a
 	// prompts: the prompt store.
 
 	// evals: the eval runner.
+	evalBox, err := secretbox.New(cfg.MasterKey, "evals")
+	if err != nil {
+		return api.Parts{}, err
+	}
+	p.EvalKeys = core.NewEvalKeys(evalBox, cfg.MasterKey)
+	p.EvalHTTP = outbound.NewClient(cfg.OutboundPrivate == "deny")
+	evalsvc := eval.New(eval.Options{Store: p.Store, Registry: p.Registry, Ledger: p.Ledger, Pricer: p.Pricer,
+		Box: evalBox, MasterKey: cfg.MasterKey, Clock: p.Clock, Log: log})
+	p.Evals = evalsvc
+	p.Bind = append(p.Bind, evalsvc.Bind)
+	p.Jobs = append(p.Jobs, evalsvc.Jobs()...)
 
 	// ab: the experiments.
-	p.Jobs = append(p.Jobs, abjob.Job())
+	p.Jobs = append(p.Jobs, abjob.Job(alerts.Notify{}, alerts.AutoStop{}))
 
 	// catalog: the model catalog.
 	p.Catalog = modelcat.New(modelcat.Options{Store: p.Store, Registry: p.Registry, Box: p.Box, Client: client, Clock: p.Clock, Log: log, Config: cfg})
@@ -175,6 +195,8 @@ func Wire(cfg config.Config, st core.Store, log *slog.Logger, version string) (a
 	// adapters: the vendor adapters beyond openai and anthropic.
 	p.MediaMaxBytes, p.SpeechMaxBytes, p.MediaFetchOff = cfg.MediaMaxBytes, cfg.SpeechMaxBytes, cfg.MediaFetchOff
 	p.MediaClient = outbound.NewClient(true) // caller URLs: private ranges refused, whatever BOBR_OUTBOUND_PRIVATE says
+
+	p.Adapters["wire"] = wire.New(client)
 
 	// observability: the spans and the analytics feed.
 	otelCaptures, _ := p.Capturer.(otel.CaptureReader)
@@ -184,6 +206,43 @@ func Wire(cfg config.Config, st core.Store, log *slog.Logger, version string) (a
 	p.Jobs = append(p.Jobs, api.Job{Name: "observability.export", Every: time.Second, PerProcess: true,
 		Run:   func(ctx context.Context, _ *api.API) error { return otelExporter.Flush(ctx) },
 		Drain: otelExporter.Drain})
+	// Drains run side by side, so this one drains the exporter itself first: the last health row comes after the last send.
+	p.Jobs = append(p.Jobs, api.Job{Name: "observability.export_health", Every: time.Minute, PerProcess: true,
+		Run: func(ctx context.Context, _ *api.API) error { return otelExporter.WriteHealth(ctx) },
+		Drain: func(ctx context.Context) {
+			otelExporter.Drain(ctx)
+			_ = otelExporter.WriteHealth(ctx)
+		}})
+	p.Metrics = append(p.Metrics, otelExporter)
+	// The alerts: one pass a minute in one process at a time (the job lock), with the notifier read on each pass,
+	// and the firing gauge every process reports from the stored states.
+	firing := &obsalerts.Firing{Store: p.Store}
+	p.Metrics = append(p.Metrics, firing)
+	p.Jobs = append(p.Jobs, api.Job{Name: "observability.alerts", Every: time.Minute,
+		Run: func(ctx context.Context, a *api.API) error {
+			ap := a.Parts()
+			return obsalerts.Pass(ctx, ap.Store, ap.Notifier, ap.Clock.Now(), ap.Log)
+		}})
+
+	channels := notify.New(p.Store, p.Box, client, p.Log)
+	p.Metrics = append(p.Metrics, channels)
+	health := notify.NewHealth(p.Log)
+	p.Jobs = append(p.Jobs, api.Job{Name: "observability.health", Every: time.Minute, PerProcess: true,
+		Run: func(ctx context.Context, a *api.API) error {
+			ap := a.Parts()
+			return health.Round(ctx, ap.Store, ap.Notifier, ap.Metrics, ap.Clock.Now())
+		}})
+
+	callMetrics := metrics.NewObserver()
+	p.Metrics = append(p.Metrics, callMetrics)
+	if lw, ok := p.Ledger.(interface{ Stats() ledger.Stats }); ok {
+		p.Metrics = append(p.Metrics, metrics.Ledger{Stats: lw.Stats})
+	}
+
+	// observability: OTLP ingest (task 08)
+	ingest := otlp.New(p.Store, p.Registry, p.Capturer, p.Clock, log, otlp.Options{PublicURL: cfg.PublicURL})
+	p.Ingest = ingest
+	p.Metrics = append(p.Metrics, ingest)
 
 	// tenancy: the tenants.
 	tkBox, err := secretbox.New(cfg.MasterKey, secretbox.PurposeTenantKeys)
@@ -204,15 +263,17 @@ func Wire(cfg config.Config, st core.Store, log *slog.Logger, version string) (a
 
 	p.Planner = cachePlanner
 
-	p.Notifier = simple.Notifier{}
+	p.Notifier = channels
 
 	p.Observer = simple.Observers{
 		// observability: spans and the analytics feed.
 		otelExporter,
+		callMetrics,
 	}
 
 	p.Admitter = simple.Admitters{
 		// evals: the test spend admitter, first: a test run's own cap answers before any budget.
+		testspend.New(testspend.Options{Store: p.Store, Registry: p.Registry, Pricer: p.Pricer, Clock: p.Clock, Log: log}),
 
 		// budgets: the budget admitter, second.
 		bsvc.Admitter(),
@@ -237,6 +298,7 @@ func Wire(cfg config.Config, st core.Store, log *slog.Logger, version string) (a
 	// batch: the lane.
 
 	// adapters: media timeout defaults.
+	p.Resolver = media.TimeoutDefaults(p.Resolver)
 
 	// budgets: the budget filter.
 	p.Resolver = bsvc.Resolver(p.Resolver)

@@ -42,8 +42,6 @@ func wantResult(t *testing.T, r core.CheckResult, name string, ok bool, message 
 	}
 }
 
-func optional() *bool { f := false; return &f }
-
 func TestRenderCheck(t *testing.T) {
 	ctx := context.Background()
 	v3 := core.PromptSpec{Type: "text", Text: "Help {{customer_name}} with {{product}} on the {{plan}} plan.",
@@ -75,7 +73,7 @@ func TestRenderCheck(t *testing.T) {
 	vs.specs[3] = second
 	wantResult(t, renderCheck(ctx, moveTo(vs, 1, 3)), "render", false, "example short: v3 needs variable customer_name, product, plan")
 
-	empty := core.PromptSpec{Type: "text", Text: "{{note}}", Variables: []core.PromptVariable{{Name: "note", Required: optional()}},
+	empty := core.PromptSpec{Type: "text", Text: "{{note}}", Variables: []core.PromptVariable{optional("note", "")},
 		Examples: []core.PromptExample{{Name: "basic"}}}
 	vs.specs[3] = empty
 	wantResult(t, renderCheck(ctx, moveTo(vs, 1, 3)), "render", false, "example basic renders empty")
@@ -88,7 +86,7 @@ func TestRenderCheck(t *testing.T) {
 
 	// A default fills an optional variable the example leaves out.
 	withDefault := core.PromptSpec{Type: "text", Text: "{{note}}",
-		Variables: []core.PromptVariable{{Name: "note", Required: optional(), Default: "Hello"}}, Examples: []core.PromptExample{{Name: "basic"}}}
+		Variables: []core.PromptVariable{optional("note", "Hello")}, Examples: []core.PromptExample{{Name: "basic"}}}
 	vs.specs[3] = withDefault
 	wantResult(t, renderCheck(ctx, moveTo(vs, 1, 3)), "render", true, "1 example renders")
 
@@ -100,7 +98,7 @@ func TestRenderCheck(t *testing.T) {
 		{Role: core.RoleSystem, Content: "{{intro}}"},
 		{Placeholder: "history"},
 		{Role: core.RoleUser, Content: "{{question}}"},
-	}, Variables: []core.PromptVariable{{Name: "intro", Required: optional()}, {Name: "question", Required: optional()}},
+	}, Variables: []core.PromptVariable{optional("intro", ""), optional("question", "")},
 		Examples: []core.PromptExample{{Name: "asks", Variables: map[string]string{"question": "Where is my order?"}}}}
 	vs.specs[3] = chat
 	wantResult(t, renderCheck(ctx, moveTo(vs, 1, 3)), "render", true, "1 example renders")
@@ -133,12 +131,12 @@ func TestVariablesCheck(t *testing.T) {
 		"v3 needs variable account, which v1 does not declare; v3 needs variable tier, which v1 does not declare")
 
 	optionalNew := core.PromptSpec{Type: "text", Text: "{{customer_name}} {{product}} {{plan}}",
-		Variables: []core.PromptVariable{{Name: "customer_name"}, {Name: "product"}, {Name: "plan", Required: optional(), Default: "free"}}}
+		Variables: []core.PromptVariable{{Name: "customer_name"}, {Name: "product"}, optional("plan", "free")}}
 	vs.specs[3] = optionalNew
 	wantResult(t, variablesCheck(ctx, moveTo(vs, 1, 3)), "variables", true, "v3 needs no variable v1 does not declare")
 
 	optionalBare := optionalNew
-	optionalBare.Variables = []core.PromptVariable{{Name: "customer_name"}, {Name: "product"}, {Name: "plan", Required: optional()}}
+	optionalBare.Variables = []core.PromptVariable{{Name: "customer_name"}, {Name: "product"}, optional("plan", "")}
 	vs.specs[3] = optionalBare
 	wantResult(t, variablesCheck(ctx, moveTo(vs, 1, 3)), "variables", true, "v3 needs no variable v1 does not declare")
 
@@ -151,7 +149,7 @@ func TestVariablesCheck(t *testing.T) {
 
 	// v1 declares plan as optional in its own list: declared counts, required or not.
 	v1Optional := replyV1
-	v1Optional.Variables = append(v1Optional.Variables, core.PromptVariable{Name: "plan", Required: optional()})
+	v1Optional.Variables = append(v1Optional.Variables, optional("plan", ""))
 	vs.specs[1], vs.specs[3] = v1Optional, v3
 	wantResult(t, variablesCheck(ctx, moveTo(vs, 1, 3)), "variables", true, "v3 needs no variable v1 does not declare")
 

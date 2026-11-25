@@ -32,7 +32,8 @@ func principal(r *http.Request) core.Principal {
 }
 
 // wrap is the per-route chain: recover a panic (500 internal, logged), check the key unless rt.Role is RoleNone,
-// then the route's role (checkRole) and a bound key's tenant query (boundQuery), call rt.Handler, then log one line.
+// then the route's role (checkRole, on the route budgetGrantRoute lowers for a budget-limits grant) and a bound key's
+// tenant query (boundQuery), call rt.Handler, then log one line.
 func (a *API) wrap(rt Route) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		start := time.Now()
@@ -63,7 +64,7 @@ func (a *API) wrap(rt Route) http.Handler {
 			if p, ok = a.authenticate(rec, r, rt.Format); !ok {
 				return
 			}
-			if !a.checkRole(rec, rt, p) {
+			if !a.checkRole(rec, budgetGrantRoute(r, rt, p), p) { // budgets: a budget-limits grant opens one PATCH
 				return
 			}
 			if !boundQuery(rec, r, rt, p) { // tenancy: a bound key's tenant query, on the routes that take one
@@ -83,6 +84,12 @@ func (a *API) authenticate(w http.ResponseWriter, r *http.Request, f ErrorFormat
 	key := bearer(r)
 	if key == "" && f == FormatAnthropic {
 		key = strings.TrimSpace(r.Header.Get("x-api-key"))
+	}
+	if key == "" && f == FormatLangfuse {
+		// Langfuse SDKs send the key as the Basic auth password; the user name is their public key.
+		if _, password, ok := r.BasicAuth(); ok {
+			key = strings.TrimSpace(password)
+		}
 	}
 	if key == "" {
 		msg := "missing API key"

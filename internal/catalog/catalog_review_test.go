@@ -1,0 +1,124 @@
+// Copyright 2026 The bobr Authors
+// SPDX-License-Identifier: Apache-2.0
+
+package catalog
+
+import (
+	"bytes"
+	"encoding/json"
+	"strings"
+	"testing"
+
+	"github.com/Ken-Technology/bobr/internal/core"
+)
+
+func TestCatalogReviewCommands(t *testing.T) {
+	prepare := func(args ...string) Request {
+		t.Helper()
+		c, rest, ok := Find(args)
+		if !ok {
+			t.Fatalf("no command for %q", args)
+		}
+		v := Values{}
+		for i := 0; i < len(rest); i++ {
+			switch rest[i] {
+			case "--status", "--kind", "--identity", "--reason":
+				v[strings.TrimPrefix(rest[i], "--")] = rest[i+1]
+				i++
+			case "--undo":
+				v["undo"] = true
+			default:
+				v["id"] = rest[i]
+			}
+		}
+		req, err := c.Prepare(v)
+		if err != nil {
+			t.Fatalf("%q: %v", args, err)
+		}
+		return req
+	}
+	body := func(req Request) string {
+		if req.Body == nil {
+			return ""
+		}
+		b, _ := json.Marshal(req.Body)
+		return string(b)
+	}
+
+	req := prepare("catalog", "review", "list")
+	if req.Method != "GET" || req.Path != "/admin/v1/catalog/review" || req.Query.Encode() != "status=open" || req.Body != nil {
+		t.Errorf("list: %+v", req)
+	}
+	req = prepare("catalog", "review", "list", "--status", "all", "--kind", "guard")
+	if req.Query.Encode() != "kind=guard&status=all" {
+		t.Errorf("list --status all --kind guard: %s", req.Query.Encode())
+	}
+
+	req = prepare("catalog", "review", "accept", "12")
+	if req.Method != "POST" || req.Path != "/admin/v1/catalog/review/12/accept" || req.Body != nil || len(req.Query) != 0 ||
+		req.Header[core.HeaderReason] != "bobr catalog review accept 12" {
+		t.Errorf("accept with no identity: %+v", req)
+	}
+	req = prepare("catalog", "review", "accept", "12", "--identity", "acme/swift-2", "--reason", "Swift-2 is swift-2")
+	if body(req) != `{"identity":"acme/swift-2"}` || req.Header[core.HeaderReason] != "Swift-2 is swift-2" {
+		t.Errorf("accept --identity: %+v body %s", req, body(req))
+	}
+
+	req = prepare("catalog", "review", "reject", "12")
+	if req.Method != "POST" || req.Path != "/admin/v1/catalog/review/12/reject" || req.Body != nil || len(req.Query) != 0 ||
+		req.Header[core.HeaderReason] != "bobr catalog review reject 12" {
+		t.Errorf("reject: %+v", req)
+	}
+	req = prepare("catalog", "review", "reject", "12", "--undo", "--reason", "t")
+	if req.Query.Encode() != "undo=true" || req.Body != nil || req.Header[core.HeaderReason] != "t" {
+		t.Errorf("reject --undo: %+v", req)
+	}
+}
+
+func TestCatalogReviewPrint(t *testing.T) {
+	render := func(f func(w *bytes.Buffer) error) string {
+		t.Helper()
+		var b bytes.Buffer
+		if err := f(&b); err != nil {
+			t.Fatal(err)
+		}
+		return b.String()
+	}
+	list := `{"items": [
+		{"id": 12, "project": "demo", "kind": "unmatched", "subject": "fake-a/Swift-2", "status": "open",
+		 "details": {"vendor": "fake-a", "id": "Swift-2", "reason": "no rule matched", "suggestions": ["acme/swift-2"]}},
+		{"id": 11, "project": "demo", "kind": "unmatched", "subject": "fake-a/swift-latest", "status": "open",
+		 "details": {"vendor": "fake-a", "id": "swift-latest", "reason": "moving alias"}},
+		{"id": 10, "project": "", "kind": "guard", "subject": "demo:source:demo", "status": "open",
+		 "details": {"run_id": 7, "source": "demo", "guard": "price", "text": "a price fell by 90%"}}]}`
+	got := render(func(w *bytes.Buffer) error { return printReviewList(w, []byte(list)) })
+	for _, want := range []string{
+		"12  unmatched  fake-a/Swift-2       open    suggest: acme/swift-2",
+		"11  unmatched  fake-a/swift-latest  open    moving alias",
+		"10  guard      demo:source:demo     open    a price fell by 90%",
+	} {
+		if !strings.Contains(got, want) {
+			t.Errorf("list printed:\n%s\nwant a line %q", got, want)
+		}
+	}
+	if got := render(func(w *bytes.Buffer) error { return printReviewList(w, []byte(`{"items": []}`)) }); got != "no review items\n" {
+		t.Errorf("an empty list printed %q", got)
+	}
+
+	accept := `{"item": {"id": 12, "status": "accepted"}, "run": null, "change": {"id": 30, "kind": "vendor", "name": "fake-a",
+		"before": {"adapter": "openai", "catalog": {"provider": "demo-a"}},
+		"after": {"adapter": "openai", "catalog": {"provider": "demo-a", "map": {"Swift-2": "acme/swift-2"}}}}}`
+	if got := render(func(w *bytes.Buffer) error { return printReviewAccept(w, []byte(accept)) }); got != "accepted review item 12\nvendor fake-a now maps Swift-2 to acme/swift-2\n" {
+		t.Errorf("accept of an unmatched id printed %q", got)
+	}
+	guard := `{"item": {"id": 10, "status": "accepted"}, "change": null, "run": {"id": 9, "source": "demo", "status": "ok"}}`
+	if got := render(func(w *bytes.Buffer) error { return printReviewAccept(w, []byte(guard)) }); got != "accepted review item 10\nran demo again: run 9 ok\n" {
+		t.Errorf("accept of a guard printed %q", got)
+	}
+	for status, want := range map[string]string{"rejected": "rejected review item 12\n", "open": "reopened review item 12\n"} {
+		body := `{"item": {"id": 12, "status": "` + status + `"}, "change": null, "run": null}`
+		if got := render(func(w *bytes.Buffer) error { return printReviewReject(w, []byte(body)) }); got != want {
+			t.Errorf("reject answering %s printed %q, want %q", status, got, want)
+		}
+	}
+}
