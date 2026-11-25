@@ -38,6 +38,7 @@ default_rules=examples/demo/fake-rules.json
 
 pid=
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/demo-check.XXXXXX")
+# shellcheck disable=SC2317 # the EXIT trap runs it
 cleanup() {
 	status=$?
 	if [ -n "$pid" ]; then
@@ -57,6 +58,7 @@ def answer: .choices[0].message.content // "";
 '
 
 # gen makes the rules from the tickets, slurped: one compact object per rule.
+# shellcheck disable=SC2016 # a jq program, not shell
 gen=$defs'
 def confused: {billing: "account", account: "billing", bug: "other", other: "bug"}[.];
 def topic: {
@@ -275,8 +277,8 @@ fi
 jq -cn --slurpfile t "$tickets" --slurpfile a "$tmp/low" "$defs"'
 	range(0; $t | length) as $i | ($t[$i] | text) + "\nLabel: " + ($a[$i] | answer)' >"$tmp/judge-in"
 run judge-1 '' "$tmp/judge-in" "$tmp/judge"
-# missing, then yes and right, yes and wrong, no and right, no and wrong
-set -- $(jq -rn --slurpfile t "$tickets" --slurpfile a "$tmp/low" --slurpfile j "$tmp/judge" "$defs"'
+# answers without a verdict, then yes and right, yes and wrong, no and right, no and wrong
+counts=$(jq -rn --slurpfile t "$tickets" --slurpfile a "$tmp/low" --slurpfile j "$tmp/judge" "$defs"'
 	[range(0; $t | length) as $i
 	 | {right: (($a[$i] | answer) == $t[$i].expected),
 	    verdict: ([$j[$i] | answer | split("\n")[] | select(test("^GRADE correct: (yes|no)$"))] | last
@@ -285,12 +287,15 @@ set -- $(jq -rn --slurpfile t "$tickets" --slurpfile a "$tmp/low" --slurpfile j 
 	   (map(select(.verdict == "yes" and .right)) | length), (map(select(.verdict == "yes" and (.right | not))) | length),
 	   (map(select(.verdict == "no" and .right)) | length), (map(select(.verdict == "no" and (.right | not))) | length)]
 	| map(tostring) | join(" ")')
-if [ "$1" -eq 0 ]; then
+read -r none yes_right yes_wrong no_right no_wrong <<EOF
+$counts
+EOF
+if [ "$none" -eq 0 ]; then
 	pass "every judge-1 answer has a GRADE correct: yes or no line"
 else
-	fail "$1 of $n judge-1 answers have no GRADE correct: yes or no line"
+	fail "$none of $n judge-1 answers have no GRADE correct: yes or no line"
 fi
-if line=$(awk -v a="$2" -v b="$3" -v c="$4" -v d="$5" 'BEGIN {
+if line=$(awk -v a="$yes_right" -v b="$yes_wrong" -v c="$no_right" -v d="$no_wrong" 'BEGIN {
 	t = a + b + c + d
 	po = t > 0 ? (a + d) / t : 0
 	pe = t > 0 ? ((a + b) * (a + c) + (c + d) * (b + d)) / (t * t) : 1
