@@ -1,0 +1,167 @@
+// Copyright 2026 The bobr Authors
+// SPDX-License-Identifier: Apache-2.0
+
+package api_test
+
+import (
+	"encoding/json"
+	"io"
+	"net/http"
+	"net/url"
+	"strings"
+	"testing"
+
+	"github.com/Ken-Technology/bobr/internal/core"
+	"github.com/Ken-Technology/bobr/internal/fakevendor"
+	"github.com/Ken-Technology/bobr/internal/server/servertest"
+)
+
+// dgSetup starts bobr and a fake vendor that demands key k-dg, and registers vendor fake-dg (adapter
+// deepgram, static query mip_opt_out=true) and group support.
+func dgSetup(t *testing.T) (*servertest.Server, *fakevendor.Vendor) {
+	t.Helper()
+	srv := servertest.Start(t)
+	fake := fakevendor.Start(t)
+	fake.Key = "k-dg"
+	srv.MustCLI(t, "vendor", "add", "fake-dg", "--adapter", "deepgram", "--base-url", fake.URL, "--query", "mip_opt_out=true")
+	srv.MustCLI(t, "vendor", "key", "set", "fake-dg", "--value", "k-dg")
+	srv.MustCLI(t, "group", "add", "support")
+	return srv, fake
+}
+
+// dgFakeRequest is one request as the fake vendor's GET /_fake/requests lists it.
+type dgFakeRequest struct {
+	Method  string            `json:"method"`
+	Path    string            `json:"path"`
+	Query   string            `json:"query"`
+	Headers map[string]string `json:"headers"`
+	Body    json.RawMessage   `json:"body"`
+}
+
+// dgFakeRequests reads the fake vendor's request log over its control route.
+func dgFakeRequests(t *testing.T, fake *fakevendor.Vendor) []dgFakeRequest {
+	t.Helper()
+	resp, err := http.Get(fake.URL + "/_fake/requests")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	b, _ := io.ReadAll(resp.Body)
+	var out struct {
+		Requests []dgFakeRequest `json:"requests"`
+	}
+	if err := json.Unmarshal(b, &out); err != nil {
+		t.Fatalf("%v: %s", err, b)
+	}
+	return out.Requests
+}
+
+// dgOneRow returns the one ledger row of the call resp answered.
+func dgOneRow(t *testing.T, srv *servertest.Server, resp *http.Response) core.CallRow {
+	t.Helper()
+	r, body := srv.Do(t, "GET", "/admin/v1/calls/"+resp.Header.Get(core.HeaderCallID), "")
+	if r.StatusCode != http.StatusOK {
+		t.Fatalf("get call: %d %s", r.StatusCode, body)
+	}
+	var out struct {
+		Attempts []core.CallRow `json:"attempts"`
+	}
+	if err := json.Unmarshal(body, &out); err != nil || len(out.Attempts) != 1 {
+		t.Fatalf("attempts %s (%v)", body, err)
+	}
+	return out.Attempts[0]
+}
+
+// dgQuery parses a raw query, failing the test when it is not one.
+func dgQuery(t *testing.T, raw string) url.Values {
+	t.Helper()
+	q, err := url.ParseQuery(raw)
+	if err != nil {
+		t.Fatalf("query %q: %v", raw, err)
+	}
+	return q
+}
+
+func TestDeepgramTranscriptionByURL(t *testing.T) {
+	srv, fake := dgSetup(t)
+	srv.MustCLI(t, "model", "add", "nova-x", "--type", "transcription", "--tier", "fake-dg=nova-3")
+	srv.MustCLI(t, "price", "set", "nova-x", "--per-unit", "0.0001", "--unit-kind", "second")
+	srv.MustCLI(t, "op", "add", "call.dg", "--group", "support", "--type", "transcription", "--model", "nova-x")
+
+	resp, raw := srv.Do(t, "POST", "/v1/audio/transcriptions", `{"url": "https://example.com/call.mp3", "model": "any", "diarize": true}`,
+		core.HeaderOperation, "call.dg")
+	if resp.StatusCode != http.StatusOK || resp.Header.Get(core.HeaderVendor) != "fake-dg" {
+		t.Fatalf("status %d vendor %q: %s", resp.StatusCode, resp.Header.Get(core.HeaderVendor), raw)
+	}
+	var out struct {
+		Text string `json:"text"`
+	}
+	if err := json.Unmarshal(raw, &out); err != nil || out.Text != "hello world" {
+		t.Fatalf("answer %s (%v)", raw, err)
+	}
+
+	// The fake got the URL to fetch itself: bobr fetched nothing and sent no bytes.
+	got := dgFakeRequests(t, fake)
+	if len(got) != 1 {
+		t.Fatalf("the fake got %d requests", len(got))
+	}
+	q := dgQuery(t, got[0].Query)
+	if got[0].Method != "POST" || got[0].Path != "/v1/listen" || q.Get("model") != "nova-3" || q.Get("diarize") != "true" ||
+		q.Get("mip_opt_out") != "true" || q.Get("utterances") != "true" || q.Get("smart_format") != "true" {
+		t.Fatalf("the fake got %s %s?%s", got[0].Method, got[0].Path, got[0].Query)
+	}
+	if got[0].Headers["Authorization"] != "Token k-dg" || string(got[0].Body) != `{"url":"https://example.com/call.mp3"}` {
+		t.Fatalf("the fake got headers %v, body %s", got[0].Headers, got[0].Body)
+	}
+
+	row := dgOneRow(t, srv, resp)
+	if row.Type != core.TypeTranscription || row.Status != "ok" || row.Vendor != "fake-dg" || row.Usage.Units != 12.5 ||
+		row.Usage.UnitKind != core.UnitSecond || row.Usage.UnitsCounted || row.CostUSD != 0.00125 || row.Usage.Facts["diarize"] != "true" {
+		t.Fatalf("row = %+v", row)
+	}
+
+	// verbose_json carries the diarized segments and words.
+	resp, raw = srv.Do(t, "POST", "/v1/audio/transcriptions",
+		`{"url": "https://example.com/call.mp3", "diarize": true, "response_format": "verbose_json"}`, core.HeaderOperation, "call.dg")
+	if resp.StatusCode != http.StatusOK || !strings.Contains(string(raw), `{"id":1,"start":0.6,"end":1,"text":"world.","speaker":"1"}`) ||
+		!strings.Contains(string(raw), `{"word":"Hello","start":0,"end":0.5,"speaker":"0"}`) {
+		t.Fatalf("verbose: %d %s", resp.StatusCode, raw)
+	}
+}
+
+func TestDeepgramSpeech(t *testing.T) {
+	srv, fake := dgSetup(t)
+	srv.MustCLI(t, "model", "add", "aura-x", "--type", "speech", "--tier", "fake-dg=aura-2")
+	srv.MustCLI(t, "price", "set", "aura-x", "--per-unit", "0.00005", "--unit-kind", "character")
+	srv.MustCLI(t, "op", "add", "call.dgvoice", "--group", "support", "--type", "speech", "--model", "aura-x")
+
+	resp, raw := srv.Do(t, "POST", "/v1/audio/speech",
+		`{"model": "any", "input": "Hello there, this is a test.", "voice": "aura-2-thalia-en"}`, core.HeaderOperation, "call.dgvoice")
+	if resp.StatusCode != http.StatusOK || len(raw) != 1024 || resp.Header.Get("Content-Type") != "audio/mpeg" {
+		t.Fatalf("status %d, %d bytes, headers %v", resp.StatusCode, len(raw), resp.Header)
+	}
+	got := dgFakeRequests(t, fake)
+	if len(got) != 1 {
+		t.Fatalf("the fake got %d requests", len(got))
+	}
+	q := dgQuery(t, got[0].Query)
+	if got[0].Path != "/v1/speak" || q.Get("model") != "aura-2-thalia-en" || q.Get("encoding") != "mp3" || q.Get("mip_opt_out") != "true" ||
+		got[0].Headers["Authorization"] != "Token k-dg" || string(got[0].Body) != `{"text":"Hello there, this is a test."}` {
+		t.Fatalf("the fake got %s?%s, headers %v, body %s", got[0].Path, got[0].Query, got[0].Headers, got[0].Body)
+	}
+
+	// Billed by dg-char-count, not counted by bobr.
+	row := dgOneRow(t, srv, resp)
+	if row.Type != core.TypeSpeech || row.Status != "ok" || row.Usage.Units != 28 || row.Usage.UnitKind != core.UnitCharacter ||
+		row.Usage.UnitsCounted || row.CostUSD != 0.0014 || row.Usage.Facts["voice"] != "aura-2-thalia-en" {
+		t.Fatalf("row = %+v", row)
+	}
+}
+
+func TestDeepgramWrongTypeRefused(t *testing.T) {
+	srv, _ := dgSetup(t)
+	_, stderr, code := srv.CLI(t, "model", "add", "emb-x", "--type", "embedding", "--tier", "fake-dg=nova-3")
+	if code == 0 || !strings.Contains(stderr, "adapter deepgram") || !strings.Contains(stderr, "embedding") {
+		t.Fatalf("exit %d, stderr %q", code, stderr)
+	}
+}
