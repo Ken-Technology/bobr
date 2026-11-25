@@ -41,7 +41,8 @@ func New(hc *http.Client) *Adapter {
 // Name is "anthropic".
 func (a *Adapter) Name() string { return "anthropic" }
 
-// Chat posts to t.BaseURL (trailing "/" trimmed) + "/v1/messages". Every failure is a *core.VendorError.
+// Chat posts to t.BaseURL (trailing "/" trimmed) + "/v1/messages", or to Vertex AI's rawPredict for a vendor
+// with platform vertex (platformPost). Every failure is a *core.VendorError.
 // A 200 answer the vendor billed but bobr refuses (no text, or a refusal) comes back as the response, which
 // carries the usage, together with the error.
 func (a *Adapter) Chat(ctx context.Context, t core.Target, req *core.Request) (*core.Response, error) {
@@ -86,8 +87,11 @@ func (a *Adapter) Rerank(ctx context.Context, t core.Target, req *core.RerankReq
 
 // wirePost sends body to the Messages endpoint of t with the headers of the adapter, in this order:
 // Content-Type, Accept, anthropic-version, the key, then t.Headers, so a vendor spec can replace any of
-// the first three. The error is a *core.VendorError.
+// the first three. A vendor with a platform goes to platformPost instead. The error is a *core.VendorError.
 func (a *Adapter) wirePost(ctx context.Context, t core.Target, body []byte, accept string) (*http.Response, error) {
+	if t.VendorSpec.Platform != "" {
+		return a.platformPost(ctx, t, body, accept)
+	}
 	hr, err := http.NewRequestWithContext(ctx, http.MethodPost, strings.TrimRight(t.BaseURL, "/")+"/v1/messages", bytes.NewReader(body))
 	if err != nil {
 		return nil, &core.VendorError{Kind: core.ErrServer, Message: "bobr: the vendor's base URL is not valid"}

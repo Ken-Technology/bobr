@@ -1,0 +1,241 @@
+// Copyright 2026 The bobr Authors
+// SPDX-License-Identifier: Apache-2.0
+
+package cli_test
+
+import (
+	"encoding/json"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"reflect"
+	"strings"
+	"sync"
+	"testing"
+
+	"github.com/Ken-Technology/bobr/internal/cli"
+	"github.com/Ken-Technology/bobr/internal/core"
+)
+
+// priceSetModel is the stored model img-x: an image model priced per image, with one route vendor.
+const priceSetModel = `{"version": 3, "spec": {"types": ["image"], "price": {"per_unit": 0.04, "unit_kind": "image"},
+	"route": [{"vendors": [{"vendor": "fake-a", "vendor_model": "dall-e-3"}]}]}}`
+
+// priceSetServer answers GET /admin/v1/objects/model/img-x with a stored model and records the body of each PUT.
+type priceSetServer struct {
+	url  string
+	mu   sync.Mutex
+	puts [][]byte
+}
+
+// priceSetPut is the body price set writes back.
+type priceSetPut struct {
+	Spec            core.ModelSpec `json:"spec"`
+	ExpectedVersion int64          `json:"expected_version"`
+}
+
+func priceSetStart(t *testing.T, model string) *priceSetServer {
+	t.Helper()
+	s := &priceSetServer{}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/admin/v1/objects/model/img-x" {
+			http.NotFound(w, r)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		switch r.Method {
+		case http.MethodGet:
+			_, _ = io.WriteString(w, model)
+		case http.MethodPut:
+			body, _ := io.ReadAll(r.Body)
+			s.mu.Lock()
+			s.puts = append(s.puts, body)
+			s.mu.Unlock()
+			_, _ = io.WriteString(w, `{"object": {"version": 4}, "change": {"id": 9}}`)
+		default:
+			w.WriteHeader(http.StatusMethodNotAllowed)
+		}
+	}))
+	t.Cleanup(srv.Close)
+	s.url = srv.URL
+	return s
+}
+
+// run runs bobr price set img-x with args against the server.
+func (s *priceSetServer) run(t *testing.T, args ...string) (stdout, stderr string, code int) {
+	env := map[string]string{"BOBR_URL": s.url, "BOBR_KEY": "bobr_test", "HOME": t.TempDir()}
+	return run(env, "", append([]string{"price", "set", "img-x"}, args...)...)
+}
+
+// put returns the PUTs sent so far and the last one, decoded.
+func (s *priceSetServer) put(t *testing.T) (int, priceSetPut) {
+	t.Helper()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var p priceSetPut
+	if len(s.puts) == 0 {
+		return 0, p
+	}
+	if err := json.Unmarshal(s.puts[len(s.puts)-1], &p); err != nil {
+		t.Fatalf("PUT body: %v\n%s", err, s.puts[len(s.puts)-1])
+	}
+	return len(s.puts), p
+}
+
+func TestPriceSetRules(t *testing.T) {
+	s := priceSetStart(t, priceSetModel)
+	out, errOut, code := s.run(t, "--rule", "size=1024x1792:0.08", "--rule", "size=1024x1024, quality=hd:0.08")
+	if code != cli.ExitOK || !strings.Contains(out, "model img-x is now version 4 (change 9)") {
+		t.Fatalf("exit %d\n%s%s", code, out, errOut)
+	}
+	n, p := s.put(t)
+	want := []core.UnitRule{
+		{When: map[string]string{"size": "1024x1792"}, PerUnit: 0.08},
+		{When: map[string]string{"size": "1024x1024", "quality": "hd"}, PerUnit: 0.08},
+	}
+	if n != 1 || !reflect.DeepEqual(p.Spec.Price.UnitRules, want) {
+		t.Fatalf("%d PUTs, unit_rules %+v, want %+v", n, p.Spec.Price.UnitRules, want)
+	}
+	if p.Spec.Price.PerUnit != 0.04 || p.Spec.Price.UnitKind != core.UnitImage || p.ExpectedVersion != 3 {
+		t.Fatalf("per_unit %v, unit_kind %q, expected_version %d; want 0.04, image, 3", p.Spec.Price.PerUnit, p.Spec.Price.UnitKind, p.ExpectedVersion)
+	}
+}
+
+func TestPriceSetRuleReplacesList(t *testing.T) {
+	stored := strings.Replace(priceSetModel, `"unit_kind": "image"}`,
+		`"unit_kind": "image", "unit_rules": [{"when": {"size": "1024x1792"}, "per_unit": 0.08}]}`, 1)
+	s := priceSetStart(t, stored)
+	if out, errOut, code := s.run(t, "--rule", "quality=hd:0.1"); code != cli.ExitOK {
+		t.Fatalf("exit %d\n%s%s", code, out, errOut)
+	}
+	_, p := s.put(t)
+	want := []core.UnitRule{{When: map[string]string{"quality": "hd"}, PerUnit: 0.1}}
+	if !reflect.DeepEqual(p.Spec.Price.UnitRules, want) {
+		t.Fatalf("unit_rules %+v, want %+v", p.Spec.Price.UnitRules, want)
+	}
+}
+
+func TestPriceSetBadRule(t *testing.T) {
+	for _, v := range []string{
+		"size=1:x", "=1:0.1", "size:0.1", "size=1,size=2:0.1", "size=1:-1",
+		"size=1", "size=:0.1", "size=1,:0.1", ":0.1", "size=1:NaN", "size=1:Inf", "size=1:",
+		"size=" + strings.Repeat("x", 65) + ":0.1", strings.Repeat("k", 65) + "=1:0.1",
+	} {
+		s := priceSetStart(t, priceSetModel)
+		out, errOut, code := s.run(t, "--rule", v)
+		want := `--rule "` + v + `": want k=v[,k=v...]:<USD per unit>`
+		if n, _ := s.put(t); code != cli.ExitUsage || !strings.Contains(errOut, want) || n != 0 {
+			t.Errorf("--rule %q: exit %d, %d PUTs, want exit %d and %q\n%s%s", v, code, n, cli.ExitUsage, want, out, errOut)
+		}
+	}
+
+	// The split is at the last ':', so a fact may hold one.
+	s := priceSetStart(t, priceSetModel)
+	if out, errOut, code := s.run(t, "--rule", "time=10:30:0.5"); code != cli.ExitOK {
+		t.Fatalf("exit %d\n%s%s", code, out, errOut)
+	}
+	_, p := s.put(t)
+	want := []core.UnitRule{{When: map[string]string{"time": "10:30"}, PerUnit: 0.5}}
+	if !reflect.DeepEqual(p.Spec.Price.UnitRules, want) {
+		t.Fatalf("unit_rules %+v, want %+v", p.Spec.Price.UnitRules, want)
+	}
+
+	// At most 32 rules.
+	var args []string
+	for range 33 {
+		args = append(args, "--rule", "size=1:0.1")
+	}
+	s = priceSetStart(t, priceSetModel)
+	if out, errOut, code := s.run(t, args...); code != cli.ExitUsage || !strings.Contains(errOut, "--rule: at most 32 rules") {
+		t.Fatalf("33 rules: exit %d\n%s%s", code, out, errOut)
+	}
+	if n, _ := s.put(t); n != 0 {
+		t.Fatalf("33 rules: %d PUTs, want 0", n)
+	}
+}
+
+func TestPriceSetModalityRates(t *testing.T) {
+	s := priceSetStart(t, priceSetModel)
+	if out, errOut, code := s.run(t, "--image-input", "10", "--image-output", "40", "--audio-input", "1", "--audio-output", "2"); code != cli.ExitOK {
+		t.Fatalf("exit %d\n%s%s", code, out, errOut)
+	}
+	_, p := s.put(t)
+	if pr := p.Spec.Price; pr.ImageInput != 10 || pr.ImageOutput != 40 || pr.AudioInput != 1 || pr.AudioOutput != 2 || pr.PerUnit != 0.04 {
+		t.Fatalf("price %+v", pr)
+	}
+
+	s = priceSetStart(t, priceSetModel)
+	out, errOut, code := s.run(t, "--image-output", "2000")
+	if n, _ := s.put(t); code != cli.ExitUsage || !strings.Contains(errOut, "--image-output 2000 is above") || !strings.Contains(errOut, "--force") || n != 0 {
+		t.Fatalf("--image-output 2000: exit %d, %d PUTs\n%s%s", code, n, out, errOut)
+	}
+	if out, errOut, code = s.run(t, "--image-output", "2000", "--force"); code != cli.ExitOK {
+		t.Fatalf("--image-output 2000 --force: exit %d\n%s%s", code, out, errOut)
+	}
+	if _, p = s.put(t); p.Spec.Price.ImageOutput != 2000 {
+		t.Fatalf("image_output %v, want 2000", p.Spec.Price.ImageOutput)
+	}
+
+	for _, name := range []string{"--audio-input", "--image-input", "--audio-output", "--image-output"} {
+		s = priceSetStart(t, priceSetModel)
+		out, errOut, code := s.run(t, name, "-1")
+		if n, _ := s.put(t); code != cli.ExitUsage || !strings.Contains(errOut, name+" must be a number >= 0") || n != 0 {
+			t.Errorf("%s -1: exit %d, %d PUTs\n%s%s", name, code, n, out, errOut)
+		}
+	}
+}
+
+func TestPriceSetUnitName(t *testing.T) {
+	s := priceSetStart(t, priceSetModel)
+	if out, errOut, code := s.run(t, "--unit-kind", "vendor_unit", "--unit-name", "billable_tokens"); code != cli.ExitOK {
+		t.Fatalf("exit %d\n%s%s", code, out, errOut)
+	}
+	if _, p := s.put(t); p.Spec.Price.UnitKind != core.UnitVendorUnit || p.Spec.Price.UnitName != "billable_tokens" {
+		t.Fatalf("unit_kind %q, unit_name %q", p.Spec.Price.UnitKind, p.Spec.Price.UnitName)
+	}
+
+	// --unit-name alone is a price flag: the command runs.
+	s = priceSetStart(t, priceSetModel)
+	if out, errOut, code := s.run(t, "--unit-name", "credits"); code != cli.ExitOK {
+		t.Fatalf("--unit-name alone: exit %d\n%s%s", code, out, errOut)
+	}
+	if _, p := s.put(t); p.Spec.Price.UnitName != "credits" {
+		t.Fatalf("unit_name %q, want credits", p.Spec.Price.UnitName)
+	}
+}
+
+func TestPriceSetVendorRulesOnly(t *testing.T) {
+	s := priceSetStart(t, priceSetModel)
+	if out, errOut, code := s.run(t, "--vendor", "fake-a", "--clear", "--rule", "size=1024x1024:0.05"); code != cli.ExitOK {
+		t.Fatalf("exit %d\n%s%s", code, out, errOut)
+	}
+	_, p := s.put(t)
+	want := &core.Price{UnitRules: []core.UnitRule{{When: map[string]string{"size": "1024x1024"}, PerUnit: 0.05}}}
+	if got := p.Spec.Route[0].Vendors[0].Price; !reflect.DeepEqual(got, want) {
+		t.Fatalf("vendor price %+v, want %+v", got, want)
+	}
+	if p.Spec.Price.PerUnit != 0.04 || len(p.Spec.Price.UnitRules) != 0 {
+		t.Fatalf("model price changed: %+v", p.Spec.Price)
+	}
+}
+
+func TestPriceSetHelp(t *testing.T) {
+	out, _, code := run(map[string]string{"HOME": t.TempDir()}, "", "price", "set", "--help")
+	if code != cli.ExitOK {
+		t.Fatalf("exit %d\n%s", code, out)
+	}
+	for _, want := range []string{
+		"[--rule 'k=v,k=v:N']", "[--unit-name S]",
+		"\n  --rule value ", "a unit price rule: facts that must all match, then USD per unit; repeat for more rules, first match wins",
+		"\n  --unit-name string ", "what a vendor_unit is called, for people (billable_tokens, credits); never priced",
+		"\n  --audio-input float ", "USD per million audio input tokens",
+		"\n  --image-input float ", "USD per million image input tokens",
+		"\n  --audio-output float ", "USD per million audio output tokens",
+		"\n  --image-output float ", "USD per million image output tokens",
+		"what one unit is: second, character, image, page, request, item or vendor_unit",
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("price set --help has no %q:\n%s", want, out)
+		}
+	}
+}

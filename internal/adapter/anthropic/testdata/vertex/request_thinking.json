@@ -1,0 +1,44 @@
+{
+  "anthropic_version": "vertex-2023-10-16",
+  "max_tokens": 4096,
+  "messages": [
+    {
+      "content": [
+        {
+          "text": "Say hi",
+          "type": "text"
+        }
+      ],
+      "role": "user"
+    },
+    {
+      "content": [
+        {
+          "signature": "sig-1",
+          "thinking": "They want a greeting.",
+          "type": "thinking"
+        },
+        {
+          "text": "Hi!",
+          "type": "text"
+        }
+      ],
+      "role": "assistant"
+    },
+    {
+      "content": [
+        {
+          "text": "Again, louder",
+          "type": "text"
+        }
+      ],
+      "role": "user"
+    }
+  ],
+  "output_config": {
+    "effort": "high"
+  },
+  "thinking": {
+    "type": "adaptive"
+  }
+}
