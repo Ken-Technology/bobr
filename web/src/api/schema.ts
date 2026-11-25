@@ -7093,7 +7093,7 @@ export interface components {
              *     expired: false when the capture failed to store or was removed.
              */
             has_capture?: boolean;
-            /** @description Why the response cache bypassed, refreshed or did not store. */
+            /** @description Why the response cache answered as it did: set for off, bypass, refresh and miss; empty on a hit. */
             cache_reason?: string;
             /** @description On a cache hit, the `call_id` whose answer was served. */
             cache_hit_of?: string;
@@ -12106,7 +12106,7 @@ export interface components {
         Cache: "off" | "hit" | "miss" | "partial" | "bypass" | "refresh";
         /** @description On a cache hit, the stored answer's age in whole seconds. */
         CacheAge: number;
-        /** @description Why the response cache bypassed, refreshed or did not store the answer. */
+        /** @description Why the response cache answered as it did: set for off, bypass, refresh and miss; empty on a hit. */
         CacheReason: string;
         /**
          * @description An RFC 8941 dictionary for the budget closest to its limit: `name`,
