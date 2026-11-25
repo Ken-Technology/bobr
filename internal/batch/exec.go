@@ -33,10 +33,13 @@ const (
 	flexBusyWait     = 30 * time.Second // the wait before a busy flex row is sent again, when the vendor names none
 	escalateMargin   = 30 * time.Second // the least margin before a job's deadline; else 5% of the time left
 	slotPoll         = 50 * time.Millisecond
-	storeTimeout     = 10 * time.Second // a store write after a call, which a stop does not cut off
-	backOffFor       = time.Minute      // how long a limited refusal halves an entry's cap
-	maxTargetRetries = 2                // the retries of one target a rule "retry" allows a row
-	maxCallMS        = 600_000          // the largest deadline Call takes
+	storeTimeout     = 10 * time.Second       // a store write after a call, which a stop does not cut off
+	storeTries       = 3                      // the tries of a row's store write, so a billed answer is not lost
+	storeRetryWait   = 500 * time.Millisecond // the wait before the second try, doubled before each next one
+	backOffFor       = time.Minute            // how long a limited refusal halves an entry's cap
+	limitedHold      = time.Second            // the least time a limited refusal holds an entry
+	maxTargetRetries = 2                      // the retries of one target a rule "retry" allows a row
+	maxCallMS        = 600_000                // the largest deadline Call takes
 )
 
 // The errors the executor gives rows itself: bobr's own words, never the row's.
@@ -58,11 +61,12 @@ type executor struct {
 	entries  map[string]int         // rows holding a slot, by entry
 	starts   map[string][]time.Time // slots taken in the last minute, by entry
 	halved   map[string]time.Time   // until when a limited refusal halves an entry's cap
-	busy     map[string]*busySpell  // flex entries the vendor said were busy
+	busy     map[string]*busySpell  // entries held: a busy flex vendor, or a limited refusal
 }
 
-// busySpell is a flex entry the vendor said was busy: no row starts on it until until, and then one probe
-// row alone until it answers, as the gate lets one trial through a circuit that opened.
+// busySpell is an entry held back: a flex entry the vendor said was busy, or any entry bobr's own limits refused.
+// No row starts on it until until, and then one probe row alone until it answers, as the gate lets one trial
+// through a circuit that opened.
 type busySpell struct {
 	until time.Time
 	probe bool // a probe row is in flight
@@ -94,10 +98,10 @@ type chunkRun struct {
 // Run starts a sync or flex chunk's rows in the executor's own goroutines and returns at once. The calls run
 // under ctx, the round's context, which ends at stop.
 func (x *executor) Run(ctx context.Context, t *Tick, job *core.BatchJob, c core.BatchChunk) error {
-	if t.API == nil {
-		return errors.New("batch: the executor needs the server's API")
-	}
 	st := t.store()
+	if t.API == nil {
+		return replan(ctx, st, c, errors.New("batch: the executor needs the server's API"))
+	}
 	if c.State == core.ChunkPlanned {
 		moved, err := st.MoveChunk(ctx, c.ID, core.ChunkPlanned, core.ChunkRunning, core.ChunkMove{SubmittedAt: &t.Now})
 		if err != nil {
@@ -107,11 +111,11 @@ func (x *executor) Run(ctx context.Context, t *Tick, job *core.BatchJob, c core.
 	}
 	rows, err := st.ChunkRows(ctx, c.ID)
 	if err != nil {
-		return err
+		return replan(ctx, st, c, err)
 	}
 	snap, err := t.registry().Snapshot(job.Project)
 	if err != nil {
-		return err
+		return replan(ctx, st, c, err)
 	}
 	r := &chunkRun{x: x, tk: *t, st: st, log: t.log(), clock: t.clock(), job: *job, c: c, snap: snap,
 		spec: snap.Models[c.Model], entry: entryKey(c.Vendor, c.VendorModel, c.Lane),
@@ -130,6 +134,17 @@ func (x *executor) Run(ctx context.Context, t *Tick, job *core.BatchJob, c core.
 	}
 	x.goroutine(r, func() { r.run(ctx, rows) })
 	return nil
+}
+
+// replan puts a running chunk whose rows or snapshot could not be read back to planned, so the next round's
+// submit runs it again: no chunk is left running with no goroutine of its own.
+func replan(ctx context.Context, st core.Store, c core.BatchChunk, err error) error {
+	wctx, cancel := storeCtx(ctx)
+	defer cancel()
+	if _, merr := st.MoveChunk(wctx, c.ID, core.ChunkRunning, core.ChunkPlanned, core.ChunkMove{}); ignoreConflict(merr) != nil {
+		return errors.Join(err, merr)
+	}
+	return err
 }
 
 // Wait returns when every goroutine the executor started has returned, or ctx ended.
@@ -225,10 +240,13 @@ func (r *chunkRun) runRow(ctx context.Context, row core.BatchRow, probe bool) {
 	for {
 		// The first answer wins: a row answered meanwhile is never sent.
 		if ok, err := r.st.ExecRowRunning(ctx, r.job.ID, row.Seq, r.c.ID); err != nil || !ok {
-			if ctx.Err() != nil {
+			// A stop, or a state that could not be read: back to queued (by compare-and-set, so an answered row
+			// stays answered), to be planned again rather than left running with nothing to send it.
+			if err != nil && ctx.Err() == nil {
+				r.log.Warn("batch: a row's state could not be read; it goes back to queued", "job", r.job.ID, "chunk", r.c.ID, "err", err)
+			}
+			if err != nil || ctx.Err() != nil {
 				r.store(ctx, row, nil, outcome{to: core.RowQueued})
-			} else if err != nil {
-				r.log.Warn("batch: a row's state could not be read; it is not sent", "job", r.job.ID, "chunk", r.c.ID, "err", err)
 			}
 			return
 		}
@@ -238,7 +256,7 @@ func (r *chunkRun) runRow(ctx context.Context, row core.BatchRow, probe bool) {
 		}
 		res, embed := r.call(ctx, row, txt)
 		o := r.decide(ctx, row, res, embed)
-		r.x.flexBusy(r, o, res)
+		r.x.hold(r, o, res, probe)
 		if !r.store(ctx, row, res, o) || o.to != core.RowRunning {
 			return
 		}
@@ -325,11 +343,14 @@ func (r *chunkRun) decide(ctx context.Context, row core.BatchRow, res *api.CallR
 	switch {
 	case ctx.Err() != nil: // the server stops: the call was cut off
 		return outcome{to: core.RowQueued, kind: kind, msg: msg}
-	case kind == core.ErrLimited: // back-pressure from bobr's own limits
+	case kind == core.ErrLimited: // back-pressure from bobr's own limits; the entry is held meanwhile (hold)
 		r.x.backOff(r, res.Rows)
+		if attempts >= core.BatchMaxAttempts {
+			return outcome{to: core.RowFailed, kind: kind, msg: msg}
+		}
 		return outcome{to: core.RowQueued, kind: kind, msg: msg}
 	case flex && kind == core.ErrPrivacy: // a privacy requirement runs on sync only
-		return r.requeue(row, res, kind, msg, r.flexTargets(), true)
+		return r.requeue(ctx, row, kind, msg, r.flexTargets())
 	case flex && busyKind(kind) && attempts < core.BatchMaxAttempts:
 		wait := flexBusyWait
 		var ve *core.VendorError
@@ -338,7 +359,7 @@ func (r *chunkRun) decide(ctx context.Context, row core.BatchRow, res *api.CallR
 		}
 		now := r.clock.Now()
 		if last, ok := r.lastMoment(now); ok && !now.Add(wait).Before(last) {
-			return r.requeue(row, res, kind, msg, r.flexTargets(), false) // escalated to sync
+			return r.requeue(ctx, row, kind, msg, r.flexTargets()) // escalated to sync
 		}
 		return outcome{to: core.RowRunning, kind: kind, msg: msg, wait: wait}
 	}
@@ -359,34 +380,52 @@ func (r *chunkRun) decide(ctx context.Context, row core.BatchRow, res *api.CallR
 			exclude = append(exclude, k)
 		}
 	}
-	return r.requeue(row, res, kind, msg, exclude, false)
+	return r.requeue(ctx, row, kind, msg, exclude)
 }
 
 // requeue sends a row back to queued with exclude added to its excluded targets; it fails with kind when that
-// leaves it no target in the job's lanes (syncOnly: on sync only).
-func (r *chunkRun) requeue(row core.BatchRow, res *api.CallResult, kind core.ErrorKind, msg string, exclude []string, syncOnly bool) outcome {
-	excluded := append(slices.Clone(row.Excluded), exclude...)
-	var vendors []string
-	if res.Resolved != nil {
-		vendors = res.Resolved.Settings.Vendors
-		syncOnly = syncOnly || !res.Resolved.Privacy.Empty()
+// leaves it no target the planner would place it on.
+func (r *chunkRun) requeue(ctx context.Context, row core.BatchRow, kind core.ErrorKind, msg string, exclude []string) outcome {
+	to := core.RowQueued
+	if !r.targetLeft(ctx, row, append(slices.Clone(row.Excluded), exclude...)) {
+		to = core.RowFailed
+	}
+	return outcome{to: to, kind: kind, msg: msg, exclude: exclude}
+}
+
+// targetLeft reports whether the planner has a target for the row that is not in excluded. It reads the targets
+// as targetBuilder.targets builds them, from the row's own resolve: on sync its resolved route (tenancy's filter
+// and tenant keys applied), on flex and batch the snapshot model's lane route when LaneAllowed lets the resolve
+// use the lane, a batch entry only with a batch API for the operation's type. A resolve that fails answers true:
+// the planner fails the row with its error.
+func (r *chunkRun) targetLeft(ctx context.Context, row core.BatchRow, excluded []string) bool {
+	res, err := resolveGroup(ctx, &r.tk, &r.job, r.snap, groupKey{row.Tenant, row.Entity, row.Unit})
+	if err != nil {
+		return true
 	}
 	for _, lane := range jobLanes(&r.job) {
-		if syncOnly && lane != core.LaneSync {
+		if LaneAllowed(res, lane) != nil {
 			continue
 		}
-		for _, tier := range LaneRoute(r.spec.Route, vendors, lane) {
+		route := res.Model.Route
+		if lane != core.LaneSync {
+			route = r.snap.Models[res.ModelName].Route
+		}
+		for _, tier := range LaneRoute(route, laneVendors(res, lane), lane) {
 			for _, rv := range tier.Vendors {
-				if _, a := batchAPI(r.tk.Env, r.snap.Vendors[rv.Vendor]); lane == core.LaneBatch && a == nil {
-					continue
+				if lane == core.LaneBatch {
+					_, a := batchAPI(r.tk.Env, r.snap.Vendors[rv.Vendor])
+					if a == nil || !slices.Contains(a.Types(), opType(r.snap.Operations[r.job.Operation])) {
+						continue
+					}
 				}
-				if k := (core.TargetKey{Vendor: rv.Vendor, VendorModel: rv.VendorModel, Lane: lane}); !slices.Contains(excluded, k.String()) {
-					return outcome{to: core.RowQueued, kind: kind, msg: msg, exclude: exclude}
+				if !slices.Contains(excluded, core.TargetKey{Vendor: rv.Vendor, VendorModel: rv.VendorModel, Lane: lane}.String()) {
+					return true
 				}
 			}
 		}
 	}
-	return outcome{to: core.RowFailed, kind: kind, msg: msg, exclude: exclude}
+	return false
 }
 
 // store applies a row's outcome in one store write, while the row is running in the chunk: each of the call's
@@ -418,14 +457,29 @@ func (r *chunkRun) store(ctx context.Context, row core.BatchRow, res *api.CallRe
 		m.ChunkID = &none
 		moves = append(moves, m)
 	}
-	wctx, cancel := storeCtx(ctx)
-	defer cancel()
-	moved, err := r.st.ExecMoveRow(wctx, r.job.ID, r.c.ID, row.Seq, moves)
+	// A failed write is tried again, so a billed answer is not lost to a store that blinked.
+	var moved bool
+	var err error
+	try := 0
+	for ; try < storeTries; try++ {
+		if try > 0 {
+			time.Sleep(storeRetryWait << (try - 1))
+		}
+		wctx, cancel := storeCtx(ctx)
+		moved, err = r.st.ExecMoveRow(wctx, r.job.ID, r.c.ID, row.Seq, moves)
+		cancel()
+		if err == nil {
+			break
+		}
+		r.log.Warn("batch: a row's move was not stored", "job", r.job.ID, "chunk", r.c.ID, "seq", row.Seq, "try", try+1, "err", err)
+	}
 	if err != nil {
-		r.log.Warn("batch: a row's move was not stored", "job", r.job.ID, "chunk", r.c.ID, "seq", row.Seq, "err", err)
 		return false
 	}
-	if !moved && n > 0 {
+	// After a failed try, a row found moved may be that try's own write, which answered an error: not hedge tax.
+	if !moved && n > 0 && try == 0 {
+		wctx, cancel := storeCtx(ctx)
+		defer cancel()
 		lt := core.LaneTotals{Attempts: int64(n), CostUSD: res.CostUSD, SupersededUSD: res.CostUSD}
 		if err := r.st.AddJobTotals(wctx, r.job.ID, r.c.Lane, lt); err != nil {
 			r.log.Warn("batch: the cost of a superseded call was not added to the job", "job", r.job.ID, "err", err)
@@ -434,7 +488,8 @@ func (r *chunkRun) store(ctx context.Context, row core.BatchRow, res *api.CallRe
 	return moved
 }
 
-// syncEquivalent is what an attempt would have cost on sync: its own cost on sync, else the Accountant's price.
+// syncEquivalent is what an attempt would have cost on sync: its own cost on sync, else the Accountant's price,
+// which it reads from the model's sync route: a flex call's resolved route holds flex entries only.
 func (r *chunkRun) syncEquivalent(res *api.CallResult, cr core.CallRow) float64 {
 	if cr.Lane == "" || cr.Lane == core.LaneSync {
 		return cr.CostUSD
@@ -442,7 +497,9 @@ func (r *chunkRun) syncEquivalent(res *api.CallResult, cr core.CallRow) float64 
 	if res.Resolved == nil || !hasUsage(cr.Usage) {
 		return 0
 	}
-	usd, _ := r.tk.Env.Steps.Accountant.SyncEquivalent(&r.tk, res.Resolved, cr.Vendor, cr.Usage)
+	onSync := *res.Resolved
+	onSync.Model.Route = LaneRoute(r.spec.Route, res.Resolved.Settings.Vendors, core.LaneSync)
+	usd, _ := r.tk.Env.Steps.Accountant.SyncEquivalent(&r.tk, &onSync, cr.Vendor, cr.Usage)
 	return usd
 }
 
@@ -546,7 +603,7 @@ func (x *executor) capOf(entry string, limit int, now time.Time) int {
 	return max(c, 1)
 }
 
-// release gives back a slot; a probe's end leaves the entry's busy spell to its answer (flexBusy).
+// release gives back a slot; a probe's end leaves the entry's spell to its answer (hold).
 func (x *executor) release(r *chunkRun, probe bool) {
 	x.mu.Lock()
 	defer x.mu.Unlock()
@@ -562,31 +619,40 @@ func (x *executor) release(r *chunkRun, probe bool) {
 	}
 }
 
-// flexBusy starts or extends a busy spell of a flex chunk's entry when a row found the vendor busy (for the
-// vendor's Retry-After, else 30 seconds), and ends it when a row was answered.
-func (x *executor) flexBusy(r *chunkRun, o outcome, res *api.CallResult) {
-	if r.c.Lane != core.LaneFlex {
-		return
+// hold starts or extends a spell on the chunk's entry when a row found it busy: a flex vendor's busy answer (for
+// its Retry-After, else 30 seconds), or a limited refusal on any lane (for its Retry-After, at least 1 second),
+// so the chunk's other rows wait for the entry instead of each being refused. A row answered ends the spell, and
+// so does any other answer of the spell's probe row.
+func (x *executor) hold(r *chunkRun, o outcome, res *api.CallResult, probe bool) {
+	var after time.Duration
+	var ve *core.VendorError
+	if errors.As(res.Err, &ve) {
+		after = ve.RetryAfter
+	}
+	var wait time.Duration
+	switch {
+	case res.Err != nil && o.kind == core.ErrLimited:
+		wait = max(after, limitedHold)
+	case res.Err != nil && r.c.Lane == core.LaneFlex && busyKind(o.kind):
+		wait = flexBusyWait
+		if after > 0 {
+			wait = after
+		}
 	}
 	x.mu.Lock()
 	defer x.mu.Unlock()
 	switch {
-	case o.to == core.RowSucceeded:
-		delete(x.busy, r.entry)
-	case busyKind(o.kind):
+	case wait > 0:
 		b := x.busy[r.entry]
 		if b == nil {
 			b = &busySpell{}
 			x.busy[r.entry] = b
 		}
-		wait := flexBusyWait
-		var ve *core.VendorError
-		if errors.As(res.Err, &ve) && ve.RetryAfter > 0 {
-			wait = ve.RetryAfter
-		}
 		if until := r.clock.Now().Add(wait); until.After(b.until) {
 			b.until = until
 		}
+	case o.to == core.RowSucceeded || probe:
+		delete(x.busy, r.entry)
 	}
 }
 

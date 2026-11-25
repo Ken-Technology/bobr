@@ -36,8 +36,11 @@ func laneSnap() *core.Snapshot {
 }
 
 // syncNext resolves as the registry does: the model's sync route, its vendors' endpoints and the hash. privacy,
-// when set, is the requirement tenancy would put on the result.
-type syncNext struct{ privacy *core.PrivacyNeed }
+// when set, is the requirement tenancy would put on the result; vendors, the operation's Settings.Vendors.
+type syncNext struct {
+	privacy *core.PrivacyNeed
+	vendors []string
+}
 
 func (n syncNext) Resolve(_ context.Context, snap *core.Snapshot, in core.ResolveInput) (*core.Resolved, error) {
 	spec := snap.Models["small-1"]
@@ -48,6 +51,7 @@ func (n syncNext) Resolve(_ context.Context, snap *core.Snapshot, in core.Resolv
 	spec.Route = route
 	res := &core.Resolved{Operation: in.Operation, ModelName: "small-1", Model: spec, Privacy: n.privacy,
 		Vendors: map[string]core.VendorEndpoint{"vendor-a": {Adapter: "openai"}, "vendor-b": {Adapter: "anthropic"}}}
+	res.Settings.Vendors = n.vendors
 	res.ConfigHash = registry.ConfigHash(res)
 	return res, nil
 }
@@ -89,6 +93,26 @@ func TestLaneResolverFlexRoute(t *testing.T) {
 	batch, err := l.Resolve(context.Background(), snap, core.ResolveInput{Operation: "op.reply", Lane: core.LaneBatch})
 	if err != nil || routeOf(batch.Model.Route) != "[vendor-a@batch] [vendor-b@batch]" || batch.Lane != core.LaneBatch {
 		t.Fatalf("batch route %v %+v", err, batch)
+	}
+}
+
+// With the operation's Settings.Vendors set, a lane's route is each named vendor's entry in the lane, one per
+// tier, in that order; a named vendor with no entry in the lane is left out.
+func TestLaneResolverSettingsVendors(t *testing.T) {
+	snap := laneSnap()
+	l := LaneResolver{Next: syncNext{vendors: []string{"vendor-b", "vendor-a"}}}
+	res, err := l.Resolve(context.Background(), snap, core.ResolveInput{Operation: "op.reply", Lane: core.LaneBatch})
+	if err != nil || routeOf(res.Model.Route) != "[vendor-b@batch] [vendor-a@batch]" {
+		t.Fatalf("batch route %v %+v", err, res)
+	}
+	if res, err = l.Resolve(context.Background(), snap, core.ResolveInput{Operation: "op.reply", Lane: core.LaneFlex}); err != nil ||
+		routeOf(res.Model.Route) != "[vendor-a@flex]" {
+		t.Fatalf("flex route %v %+v", err, res)
+	}
+	l = LaneResolver{Next: syncNext{vendors: []string{"vendor-b"}}}
+	if _, err := l.Resolve(context.Background(), snap, core.ResolveInput{Operation: "op.reply", Lane: core.LaneFlex}); !errors.Is(err, core.ErrInvalid) ||
+		!strings.Contains(err.Error(), "model small-1 has no flex entry") {
+		t.Fatalf("flex with vendor-b only: %v", err)
 	}
 }
 

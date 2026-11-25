@@ -6,10 +6,12 @@ package batch_test
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"slices"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -37,6 +39,9 @@ func onlyARoute(limits string) string {
 	return `{"route":[{"vendors":[{"vendor":"fake-a","vendor_model":"small-1"` + l + `},` +
 		`{"vendor":"fake-a","vendor_model":"small-1","lane":"flex","service_tier":"flex","price":{"input":0.5,"output":1}}]}]}`
 }
+
+// retryRoute is small-1 on fake-a alone, on sync only, with the rule retry for server_error.
+const retryRoute = `{"route":[{"vendors":[{"vendor":"fake-a","vendor_model":"small-1","on":{"server_error":"retry"}}]}]}`
 
 // The flex price of one fake answer (12 input and 5 output tokens at 0.5 and 1 per million), and the sync price.
 const (
@@ -316,7 +321,8 @@ func TestExecutorPrivacyOnFlex(t *testing.T) {
 }
 
 // The failure table: bad_request fails the row; server_error on the only sync target sends it back to queued
-// with that target excluded (flex is left); the 4th attempt fails it with its kind.
+// with that target excluded, and the next round runs it on flex, the target left; the 4th attempt fails it with
+// its kind.
 func TestExecutorFailureTable(t *testing.T) {
 	h := newExec(t, onlyARoute(""))
 	spec := `{"operation":"support.reply","lanes":["sync","flex"]}`
@@ -336,6 +342,13 @@ func TestExecutorFailureTable(t *testing.T) {
 	if n := sqlInt(t, h.srv, `SELECT count(*) FROM batch_rows WHERE job_id = $1 AND state = 'queued' AND attempts = 1
 		AND excluded = ARRAY['fake-a@sync'] AND attempt_log->0->>'error_kind' = 'server_error'`, srvErr.ID); n != 1 {
 		t.Fatal("server_error: the row did not go back to queued with fake-a@sync excluded")
+	}
+	h.nextTick()
+	h.round(t)
+	h.settle(t, srvErr.ID)
+	if r := h.rowsByID(t, srvErr.ID)["b"]; r.State != core.RowSucceeded || r.Lane != core.LaneFlex || len(r.Attempts) != 2 ||
+		r.Attempts[1].Lane != core.LaneFlex || r.Attempts[1].Status != "ok" {
+		t.Fatalf("server_error: the row did not run on flex next: %+v", r)
 	}
 
 	h.a.Script(fakevendor.Reply{Status: http.StatusInternalServerError, Path: "/v1/chat/completions"})
@@ -390,21 +403,29 @@ func TestExecutorFirstAnswerWins(t *testing.T) {
 	}
 }
 
-// limitOnce refuses one admission with kind limited when armed.
-type limitOnce struct {
-	next  core.Admitter
-	armed atomic.Bool
+// limiter refuses admissions with kind limited and a Retry-After of 1 second: the next one when armed, every one
+// while always is set. refused counts its refusals.
+type limiter struct {
+	next    core.Admitter
+	armed   atomic.Bool
+	always  atomic.Bool
+	refused atomic.Int64
 }
 
-func (l *limitOnce) Admit(ctx context.Context, in core.AdmitInput) core.Admission {
-	if l.armed.CompareAndSwap(true, false) {
+func (l *limiter) Admit(ctx context.Context, in core.AdmitInput) core.Admission {
+	if l.always.Load() || l.armed.CompareAndSwap(true, false) {
+		l.refused.Add(1)
 		return core.Admission{Refused: &core.VendorError{Kind: core.ErrLimited, RetryAfter: time.Second, Message: "bobr: limited for this test"}}
 	}
 	return l.next.Admit(ctx, in)
 }
 
+// wrap puts l in front of the server's admitter.
+func (l *limiter) wrap(p *api.Parts) { l.next, p.Admitter = p.Admitter, l }
+
 // The executor's caps: Workers 2 keeps two calls in flight at most; an entry with concurrency 4 keeps two; a
-// limited refusal sends the row back to queued and halves the entry's cap for a minute of the clock.
+// limited refusal sends the row back to queued and halves the entry's cap for a minute of the clock; an entry
+// with rpm 4 starts two rows a minute.
 func TestExecutorLimits(t *testing.T) {
 	t.Run("workers", func(t *testing.T) {
 		batch.SetStep(t, func(s *batch.Steps, _ batch.Deps) { s.Executor = batch.NewExecutor(2) })
@@ -422,8 +443,8 @@ func TestExecutorLimits(t *testing.T) {
 	})
 
 	t.Run("entry", func(t *testing.T) {
-		lim := &limitOnce{}
-		h := newExec(t, onlyARoute(`{"concurrency":4}`), func(p *api.Parts) { lim.next = p.Admitter; p.Admitter = lim })
+		lim := &limiter{}
+		h := newExec(t, onlyARoute(`{"concurrency":4}`), lim.wrap)
 		h.a.SetDefault(fakevendor.Reply{Delay: 200 * time.Millisecond})
 		job := h.start(t, `{"operation":"support.reply","lanes":["sync"]}`, manyRows(6)...)
 		h.round(t)
@@ -460,6 +481,261 @@ func TestExecutorLimits(t *testing.T) {
 			t.Fatalf("the limited row, sent again: %+v", r)
 		}
 	})
+
+	t.Run("rpm", func(t *testing.T) {
+		h := newExec(t, onlyARoute(`{"rpm":4}`))
+		job := h.start(t, `{"operation":"support.reply","lanes":["sync"]}`, manyRows(4)...)
+		h.round(t)
+		waitChats(t, h.a, 2)
+		time.Sleep(300 * time.Millisecond)
+		if n := len(chats(h.a)); n != 2 {
+			t.Fatalf("%d rows started in a minute, want 2: half the entry's rpm", n)
+		}
+		h.clock.add(61 * time.Second)
+		h.settle(t, job.ID)
+		if n := h.rowsIn(t, job.ID, core.RowSucceeded); n != 4 || len(chats(h.a)) != 4 {
+			t.Fatalf("%d rows succeeded, %d chat requests, want 4 and 4", n, len(chats(h.a)))
+		}
+	})
+}
+
+// A limited refusal holds the chunk's entry for its Retry-After, so the chunk's next row waits for it instead of
+// being refused too; a row refused on its 4th attempt fails with kind limited.
+func TestExecutorLimitedBackPressure(t *testing.T) {
+	t.Run("hold", func(t *testing.T) {
+		lim := &limiter{}
+		h := newExec(t, onlyARoute(""), lim.wrap) // one sync entry: one admission per call
+		lim.always.Store(true)
+		job := h.start(t, `{"operation":"support.reply","lanes":["sync"],"max_concurrency":1}`, manyRows(3)...)
+		h.round(t)
+		for deadline := time.Now().Add(30 * time.Second); lim.refused.Load() == 0; time.Sleep(10 * time.Millisecond) {
+			if time.Now().After(deadline) {
+				t.Fatal("no admission was refused")
+			}
+		}
+		time.Sleep(300 * time.Millisecond) // within the second the refusal holds the entry
+		if n := lim.refused.Load(); n != 1 {
+			t.Fatalf("%d refusals while the entry was held, want 1", n)
+		}
+		lim.always.Store(false)
+		h.settle(t, job.ID)
+		if q, s := h.rowsIn(t, job.ID, core.RowQueued), h.rowsIn(t, job.ID, core.RowSucceeded); q != 1 || s != 2 {
+			t.Fatalf("%d rows queued and %d succeeded, want 1 and 2", q, s)
+		}
+	})
+
+	t.Run("attempts", func(t *testing.T) {
+		lim := &limiter{}
+		h := newExec(t, onlyARoute(""), lim.wrap)
+		lim.always.Store(true)
+		job := h.start(t, `{"operation":"support.reply","lanes":["sync"]}`, row("a", "", ""))
+		for range core.BatchMaxAttempts {
+			h.round(t)
+			h.settle(t, job.ID)
+			h.nextTick()
+		}
+		r := h.rowsByID(t, job.ID)["a"]
+		if r.State != core.RowFailed || r.Error == nil || r.Error.Kind != core.ErrLimited || len(r.Attempts) != core.BatchMaxAttempts {
+			t.Fatalf("row %+v", r)
+		}
+	})
+}
+
+// A row whose own resolve leaves it one sync target fails with its kind when that target fails it: tenancy keeps
+// only fake-a for tenant t1, which requires no-training, so the planner would never place the row on fake-b@sync,
+// though the model's route holds it, nor on flex.
+func TestExecutorNoTargetLeftForTenant(t *testing.T) {
+	h := newExec(t, execRoute)
+	h.srv.MustCLI(t, "set", "vendor", "fake-a", "--patch", `{"privacy":{"no_training":"account","evidence":"assumed for this test, not proven"}}`, "--reason", "r")
+	h.srv.MustCLI(t, "override", "add", "t1-private", "--tenant", "t1", "--op", "support.reply", "--privacy", "no-training")
+	h.a.Script(fakevendor.Reply{Status: http.StatusInternalServerError, Path: "/v1/chat/completions"})
+	job := h.start(t, `{"operation":"support.reply","lanes":["sync","flex"]}`, row("a", "t1", ""))
+	h.round(t)
+	h.settle(t, job.ID)
+	if r := h.rowsByID(t, job.ID)["a"]; r.State != core.RowFailed || r.Error == nil || r.Error.Kind != core.ErrServer ||
+		len(r.Attempts) != 1 || r.Attempts[0].Vendor != "fake-a" {
+		t.Fatalf("row %+v", r)
+	}
+}
+
+// The rule retry: after its first and second failure on a target the row goes back to queued with the target
+// allowed; the third excludes it, and with no target left in the job's lanes the row fails with its last kind.
+func TestExecutorRetryRule(t *testing.T) {
+	h := newExec(t, retryRoute)
+	for range 3 {
+		// A Retry-After above the route engine's longest wait: the call does not retry itself, one attempt each.
+		h.a.Script(fakevendor.Reply{Status: http.StatusInternalServerError, RetryAfter: "11", Path: "/v1/chat/completions"})
+	}
+	job := h.start(t, `{"operation":"support.reply","lanes":["sync"]}`, row("a", "", ""))
+	for i := 1; i <= 2; i++ {
+		h.round(t)
+		h.settle(t, job.ID)
+		if n := sqlInt(t, h.srv, `SELECT count(*) FROM batch_rows WHERE job_id = $1 AND state = 'queued' AND attempts = $2
+			AND excluded = '{}'`, job.ID, i); n != 1 {
+			t.Fatalf("failure %d: the row did not go back to queued with fake-a@sync allowed", i)
+		}
+		h.nextTick()
+	}
+	h.round(t)
+	h.settle(t, job.ID)
+	if r := h.rowsByID(t, job.ID)["a"]; r.State != core.RowFailed || r.Error == nil || r.Error.Kind != core.ErrServer || len(r.Attempts) != 3 {
+		t.Fatalf("row %+v", r)
+	}
+	if n := len(chats(h.a)); n != 3 {
+		t.Fatalf("%d chat requests, want 3", n)
+	}
+}
+
+// A row with attempts made already: the call numbers its ledger rows from them, under the row id, and marks
+// fell_back only on its own second attempt (here the route engine's retry of a 500).
+func TestExecutorAttemptBase(t *testing.T) {
+	h := newExec(t, retryRoute)
+	h.a.Script(fakevendor.Reply{Status: http.StatusInternalServerError, Path: "/v1/chat/completions"})
+	job := h.start(t, `{"operation":"support.reply","lanes":["sync"]}`, row("a", "", ""))
+	sqlExec(t, h.srv, `UPDATE batch_rows SET attempts = 1 WHERE job_id = $1`, job.ID)
+	h.round(t)
+	h.settle(t, job.ID)
+	r := h.rowsByID(t, job.ID)["a"]
+	if r.State != core.RowSucceeded || len(r.Attempts) != 2 || r.Attempts[0].Attempt != 2 || r.Attempts[0].ErrorKind != core.ErrServer ||
+		r.Attempts[1].Attempt != 3 || r.Attempts[1].Status != "ok" {
+		t.Fatalf("row %+v", r)
+	}
+	if n := sqlInt(t, h.srv, `SELECT count(*) FROM calls c JOIN batch_rows r ON r.id = c.call_id AND r.job_id::text = c.job_id
+		WHERE c.job_id = $1 AND (c.attempt = 2 AND NOT c.fell_back AND c.status <> 'ok' OR c.attempt = 3 AND c.fell_back AND c.status = 'ok')`,
+		job.ID); n != 2 {
+		t.Fatalf("%d ledger rows numbered as wanted, want 2", n)
+	}
+}
+
+// flakyStore fails the next calls of each method it is armed for, then answers as the store does.
+type flakyStore struct {
+	core.Store
+	chunkRows, rowRunning, moveRow atomic.Int32
+}
+
+var errBlink = errors.New("the store blinked")
+
+// blink reports whether a call of a method armed n times fails, and counts it down.
+func blink(n *atomic.Int32) bool {
+	for {
+		v := n.Load()
+		if v <= 0 {
+			return false
+		}
+		if n.CompareAndSwap(v, v-1) {
+			return true
+		}
+	}
+}
+
+func (s *flakyStore) ChunkRows(ctx context.Context, chunkID string) ([]core.BatchRow, error) {
+	if blink(&s.chunkRows) {
+		return nil, errBlink
+	}
+	return s.Store.ChunkRows(ctx, chunkID)
+}
+
+func (s *flakyStore) ExecRowRunning(ctx context.Context, jobID string, seq int64, chunkID string) (bool, error) {
+	if blink(&s.rowRunning) {
+		return false, errBlink
+	}
+	return s.Store.ExecRowRunning(ctx, jobID, seq, chunkID)
+}
+
+func (s *flakyStore) ExecMoveRow(ctx context.Context, jobID, chunkID string, seq int64, moves []core.RowMove) (bool, error) {
+	if blink(&s.moveRow) {
+		return false, errBlink
+	}
+	return s.Store.ExecMoveRow(ctx, jobID, chunkID, seq, moves)
+}
+
+// A store error strands no row: a chunk whose rows could not be read goes back to planned and runs at the next
+// round; a row whose state could not be read goes back to queued; the move after an answer is tried again, so
+// the answer is kept.
+func TestExecutorStoreErrors(t *testing.T) {
+	st := &flakyStore{}
+	h := newExec(t, execRoute, func(p *api.Parts) { st.Store, p.Store = p.Store, st })
+	spec := `{"operation":"support.reply","lanes":["sync"]}`
+
+	st.chunkRows.Store(1)
+	rowsJob := h.start(t, spec, row("a", "", ""))
+	h.round(t)
+	if c := h.onlyChunk(t, rowsJob.ID); c.State != core.ChunkPlanned || h.rowsIn(t, rowsJob.ID, core.RowRunning) != 1 {
+		t.Fatalf("after a failed rows read: chunk %+v", c)
+	}
+	h.nextTick()
+	h.round(t)
+	h.settle(t, rowsJob.ID)
+	if r := h.rowsByID(t, rowsJob.ID)["a"]; r.State != core.RowSucceeded || len(r.Attempts) != 1 {
+		t.Fatalf("after a failed rows read, the next round: %+v", r)
+	}
+
+	st.rowRunning.Store(1)
+	readJob := h.start(t, spec, row("b", "", ""))
+	h.round(t)
+	h.settle(t, readJob.ID)
+	if n := sqlInt(t, h.srv, `SELECT count(*) FROM batch_rows WHERE job_id = $1 AND state = 'queued' AND chunk_id IS NULL
+		AND attempts = 0`, readJob.ID); n != 1 {
+		t.Fatal("a row whose state could not be read did not go back to queued")
+	}
+	if n := len(chats(h.a)); n != 1 {
+		t.Fatalf("%d chat requests, want 1: the unread row is not sent", n)
+	}
+
+	st.moveRow.Store(storeBlinks)
+	moveJob := h.start(t, spec, row("c", "", ""))
+	h.round(t)
+	h.settle(t, moveJob.ID)
+	if r := h.rowsByID(t, moveJob.ID)["c"]; r.State != core.RowSucceeded || r.Response == nil || len(r.Attempts) != 1 {
+		t.Fatalf("after failed moves: %+v", r)
+	}
+	if j := h.getJob(t, moveJob.ID); j.SupersededUSD != 0 {
+		t.Fatalf("superseded %v after failed moves, want 0", j.SupersededUSD)
+	}
+}
+
+// storeBlinks is how many writes in a row TestExecutorStoreErrors fails: one less than the executor's tries.
+const storeBlinks = 2
+
+// recAccountant answers 1 USD for every sync equivalent it is asked for, and keeps the routes it was given.
+type recAccountant struct {
+	mu     sync.Mutex
+	routes [][]core.Tier
+}
+
+func (a *recAccountant) SyncEquivalent(_ *batch.Tick, res *core.Resolved, _ string, _ core.Usage) (float64, bool) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.routes = append(a.routes, res.Model.Route)
+	return 1, true
+}
+
+// A flex attempt's sync equivalent is priced by the Accountant on the model's sync route, not on the flex route
+// the call resolved.
+func TestExecutorFlexSyncEquivalent(t *testing.T) {
+	acc := &recAccountant{}
+	batch.SetStep(t, func(s *batch.Steps, _ batch.Deps) { s.Accountant = acc })
+	h := newExec(t, execRoute)
+	job := h.start(t, `{"operation":"support.reply","lanes":["flex","sync"]}`, row("a", "", ""))
+	h.flexChunk(t, job.ID)
+	h.round(t)
+	h.settle(t, job.ID)
+	acc.mu.Lock()
+	defer acc.mu.Unlock()
+	if len(acc.routes) == 0 {
+		t.Fatal("the Accountant was not asked")
+	}
+	for _, route := range acc.routes {
+		var got []string
+		for _, tier := range route {
+			for _, rv := range tier.Vendors {
+				got = append(got, rv.Vendor+"@"+rv.LaneOf())
+			}
+		}
+		if strings.Join(got, " ") != "fake-a@sync fake-b@sync" {
+			t.Fatalf("the Accountant got the route %v, want the sync route", got)
+		}
+	}
 }
 
 // At stop the round's context ends: every call in flight returns, its row goes back to queued with the ledger row
