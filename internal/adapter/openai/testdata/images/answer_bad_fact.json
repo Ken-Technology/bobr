@@ -1,0 +1,26 @@
+{
+  "status": 200,
+  "request": {
+    "prompt": "A tiny house on a hill",
+    "size": "1024x1024",
+    "quality": "low"
+  },
+  "body": {
+    "created": 1713833800,
+    "data": [
+      {"b64_json": "aGk="}
+    ],
+    "size": "1024x1024-and-a-size-the-vendor-made-up-that-is-far-longer-than-sixty-four-chars"
+  },
+  "answer": {
+    "created": 1713833800,
+    "images": [
+      {"b64_json": "aGk="}
+    ],
+    "usage": {
+      "units": 1,
+      "unit_kind": "image",
+      "facts": {"quality": "low"}
+    }
+  }
+}
