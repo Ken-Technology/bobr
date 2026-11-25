@@ -1,36 +1,60 @@
 // Copyright 2026 The bobr Authors
 // SPDX-License-Identifier: Apache-2.0
 
-// Invented spend for `pnpm demo`. Every row comes from five operations, so the six dimensions add up
-// to the same totals. Each operation serves one tenant or none; support.reply runs a variant b on a
-// third of its spend. The numbers are deterministic: the same day gives the same rows.
+// Invented spend for `pnpm demo`. Every row comes from five operations, so the dimensions add up to the
+// same totals. An operation's calls are split among the tenants the tenants and calls screens show, and
+// the calls that name no tenant; a tenant's calls on its key's vendor are paid by that key from the UTC day
+// after it was stored. support.reply runs a variant b on a third of its spend. The numbers are
+// deterministic: the same day gives the same rows.
 import type { SpendRow } from '../../api/types';
 import type { FixtureRoute } from '../../fixtures/transport';
 
-const OPS = [
-  { operation: 'support.reply', group: 'support', model: 'large-1', vendor: 'fake-a', tenant: 't-acme', b: 1 / 3, base: 310 },
-  { operation: 'support.classify', group: 'support', model: 'small-1', vendor: 'fake-b', tenant: 't-globex', b: 0, base: 64 },
-  { operation: 'search.embed', group: 'search', model: 'embed-1', vendor: 'fake-c', tenant: '', b: 0, base: 41 },
-  { operation: 'search.rerank', group: 'search', model: 'small-2', vendor: 'fake-b', tenant: 't-acme', b: 0, base: 92 },
-  { operation: 'agents.plan', group: 'agents', model: 'large-1', vendor: 'fake-c', tenant: 't-globex', b: 0, base: 175 },
+// TENANT_KEYS are the demo's tenant keys, which the tenants screen's fixtures list: days is how long ago
+// each was stored.
+export const TENANT_KEYS = [
+  { tenant: 'tenant-a', vendor: 'fake-a', days: 9 },
+  { tenant: 'tenant-b', vendor: 'fake-a', days: 3 },
 ];
-type Dim = 'group' | 'operation' | 'model' | 'vendor' | 'tenant' | 'variant';
-const DIMS: Dim[] = ['group', 'operation', 'model', 'vendor', 'tenant', 'variant'];
+
+// tenants is each tenant's share of the operation's calls; the rest name no tenant.
+const OPS = [
+  { operation: 'support.reply', group: 'support', model: 'large-1', vendor: 'fake-a', b: 1 / 3, base: 310,
+    tenants: { 'tenant-a': 0.45, 'tenant-b': 0.1, 'tenant-7': 0.15 } },
+  { operation: 'support.classify', group: 'support', model: 'small-1', vendor: 'fake-b', b: 0, base: 64, tenants: { 'tenant-7': 0.25 } },
+  { operation: 'search.embed', group: 'search', model: 'embed-1', vendor: 'fake-c', b: 0, base: 41, tenants: {} },
+  { operation: 'search.rerank', group: 'search', model: 'small-2', vendor: 'fake-b', b: 0, base: 92, tenants: { 'tenant-a': 0.4 } },
+  { operation: 'agents.plan', group: 'agents', model: 'large-1', vendor: 'fake-c', b: 0, base: 175, tenants: {} },
+];
+type OpDim = 'group' | 'operation' | 'model' | 'vendor';
+type Dim = OpDim | 'tenant' | 'payer' | 'variant';
+const DIMS: Dim[] = ['group', 'operation', 'model', 'vendor', 'tenant', 'payer', 'variant'];
 const DAY = 86_400_000;
+
+const SUMS = ['calls', 'cost_usd', 'wasted_cost_usd', 'unpriced_calls', 'input_tokens', 'cache_read_tokens', 'cache_write_tokens',
+  'cache_write_long_tokens', 'reasoning_tokens', 'output_tokens', 'errors'] as const;
+type Sums = Pick<SpendRow, (typeof SUMS)[number]>;
+interface Part extends Sums { tenant: string; payer: string; variant: string }
 
 function invalid(message: string) {
   return { status: 400, body: { error: { code: 'invalid', message } } };
 }
 
-// rowFor is one operation's row on the UTC day that starts at t; today's counts the part of the day gone.
-function rowFor(index: number, t: number, now: number): Omit<SpendRow, 'key'> {
+function zero(): Sums {
+  return Object.fromEntries(SUMS.map((k) => [k, 0])) as unknown as Sums;
+}
+
+function add(a: Sums, b: Sums): void {
+  for (const k of SUMS) a[k] += b[k];
+}
+
+// rowFor is one operation's calls on the UTC day that starts at t; today's counts the part of the day gone.
+function rowFor(index: number, t: number, now: number): Sums {
   const n = Math.floor(t / DAY);
   const weekday = new Date(t).getUTCDay();
   const gone = Math.min(1, (now - t) / DAY);
   const cost = OPS[index].base * (weekday === 0 || weekday === 6 ? 0.62 : 1) * (1 + 0.08 * Math.sin(n * 1.7 + index)) * gone;
   const failing = n % 9 === 0;
   return {
-    day: new Date(t).toISOString().slice(0, 10),
     calls: Math.round(cost * 12),
     cost_usd: cost,
     wasted_cost_usd: failing ? cost * 0.03 : 0,
@@ -45,53 +69,76 @@ function rowFor(index: number, t: number, now: number): Omit<SpendRow, 'key'> {
   };
 }
 
-const SUMS = ['calls', 'cost_usd', 'wasted_cost_usd', 'unpriced_calls', 'input_tokens', 'cache_read_tokens', 'cache_write_tokens',
-  'cache_write_long_tokens', 'reasoning_tokens', 'output_tokens', 'errors'] as const;
-
-function add(a: SpendRow, b: Omit<SpendRow, 'key'>): void {
-  for (const k of SUMS) a[k] += b[k];
+// split cuts r into the shares (whole counts rounded down) and what is left, so the parts add up to r.
+function split(r: Sums, shares: number[]): Sums[] {
+  const rest = { ...r };
+  const out = shares.map((s) => {
+    const p = zero();
+    for (const k of SUMS) {
+      p[k] = k.endsWith('_usd') ? r[k] * s : Math.floor(r[k] * s);
+      rest[k] -= p[k];
+    }
+    return p;
+  });
+  return [...out, rest];
 }
 
-// parts are an operation's row split by key: by variant, an operation with a b arm gives that share of
-// its row to b (whole counts rounded) and the rest to default, so the two add up to the row.
-function parts(op: (typeof OPS)[number], r: Omit<SpendRow, 'key'>, by: Dim): [string, Omit<SpendRow, 'key'>][] {
-  if (by !== 'variant') return [[op[by], r]];
-  if (!op.b) return [['default', r]];
-  const b = { ...r };
-  const rest = { ...r };
-  for (const k of SUMS) {
-    b[k] = k.endsWith('_usd') ? r[k] * op.b : Math.round(r[k] * op.b);
-    rest[k] = r[k] - b[k];
+// parts are one operation's calls on the UTC day that starts at t, split by tenant, payer and variant.
+function parts(index: number, t: number, now: number): Part[] {
+  const op = OPS[index];
+  const tenants = Object.keys(op.tenants);
+  const out: Part[] = [];
+  split(rowFor(index, t, now), Object.values(op.tenants)).forEach((r, i) => {
+    const tenant = tenants[i] ?? '';
+    const key = TENANT_KEYS.find((k) => k.tenant === tenant && k.vendor === op.vendor);
+    const payer = key && t >= (Math.floor((now - key.days * DAY) / DAY) + 1) * DAY ? 'tenant' : 'operator';
+    const [b, rest] = op.b ? split(r, [op.b]) : [null, r];
+    if (b) out.push({ ...b, tenant, payer, variant: 'b' });
+    out.push({ ...rest, tenant, payer, variant: 'default' });
+  });
+  return out;
+}
+
+// spend answers GET /admin/v1/spend as the server does, from since (required here) to until or now: one row
+// per key, or per key and day with interval=day, ordered by day then key, and the total. It keeps every key,
+// so it never sends an others row.
+function spend(q: URLSearchParams, now: number) {
+  const by = (q.get('by') || 'group') as Dim;
+  if (!DIMS.includes(by)) return invalid('the demo answers by group, operation, model, vendor, tenant, payer or variant');
+  const since = Date.parse(q.get('since') ?? '');
+  if (Number.isNaN(since)) return invalid('the demo needs since');
+  const until = q.get('until') ? Date.parse(q.get('until')!) : now;
+  if (Number.isNaN(until)) return invalid('until must be an RFC 3339 time');
+  const daily = q.get('interval') === 'day';
+  const keep = (op: (typeof OPS)[number], p: Part) => ['group', 'operation'].every((f) => !q.get(f) || q.get(f) === op[f as OpDim])
+    && ['tenant', 'payer'].every((f) => !q.get(f) || q.get(f) === p[f as 'tenant' | 'payer']);
+
+  const rows = new Map<string, SpendRow>();
+  const total = zero();
+  for (let t = Math.floor(since / DAY) * DAY; t < Math.min(until, now); t += DAY) {
+    const day = new Date(t).toISOString().slice(0, 10);
+    OPS.forEach((op, i) => {
+      for (const p of parts(i, t, now)) {
+        if (!keep(op, p)) continue;
+        const key = by === 'tenant' || by === 'payer' || by === 'variant' ? p[by] : op[by];
+        const id = `${daily ? day : ''}\u0000${key}`;
+        let row = rows.get(id);
+        if (!row) rows.set(id, (row = { key, ...(daily && { day }), ...zero() }));
+        add(row, p);
+        add(total, p);
+      }
+    });
   }
-  return [['default', rest], ['b', b]];
+  const sorted = [...rows.entries()].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)).map(([, r]) => r);
+  return { body: { rows: sorted, total } };
+}
+
+// tenantPaidCalls is the calls of tenant its own keys paid in the last 30 days.
+export function tenantPaidCalls(tenant: string, now = Date.now()): number {
+  const q = new URLSearchParams({ by: 'payer', tenant, payer: 'tenant', since: new Date(now - 30 * DAY).toISOString() });
+  return (spend(q, now).body as { total: Sums }).total.calls;
 }
 
 export const fixtures: FixtureRoute[] = [
-  {
-    method: 'GET',
-    path: '/admin/v1/spend',
-    reply: (req) => {
-      const q = req.query;
-      const by = (q.get('by') ?? 'group') as Dim;
-      if (!DIMS.includes(by)) return invalid('the demo answers by group, operation, model, vendor, tenant or variant');
-      const since = Date.parse(q.get('since') ?? '');
-      const until = Date.parse(q.get('until') ?? '');
-      if (Number.isNaN(since) || Number.isNaN(until)) return invalid('the demo needs since and until');
-      const now = Date.now();
-      const rows: SpendRow[] = [];
-      for (let t = Math.floor(since / DAY) * DAY; t < Math.min(until, now); t += DAY) {
-        const day = new Map<string, SpendRow>();
-        OPS.forEach((op, i) => {
-          if ((q.get('group') && q.get('group') !== op.group) || (q.get('operation') && q.get('operation') !== op.operation)) return;
-          for (const [key, r] of parts(op, rowFor(i, t, now), by)) {
-            const sum = day.get(key);
-            if (sum) add(sum, r);
-            else day.set(key, { key, ...r });
-          }
-        });
-        rows.push(...[...day.values()].sort((a, b) => (a.key < b.key ? -1 : 1)));
-      }
-      return { body: { rows } };
-    },
-  },
+  { method: 'GET', path: '/admin/v1/spend', reply: (req) => spend(req.query, Date.now()) },
 ];

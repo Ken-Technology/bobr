@@ -12,6 +12,7 @@ import { Card, EmptyState, ErrorState, PageHeader, Pill, Status } from '../../ui
 import { isNotBuilt, type Pick, refusal, since30, summarize, type TenantKeyItem, type TenantRow, useAll, useStale } from './tenants';
 
 const usd = (n?: number) => (n === undefined ? '-' : money(n));
+const counted = (n: number, what: string) => `${count(n)} ${what}${n === 1 ? '' : 's'}`;
 
 function keysText(r: TenantRow, known: boolean): ReactNode {
   if (!known) return '-';
@@ -89,7 +90,12 @@ export function Tenants() {
             <span className="tn-r tn-tenant">{usd(r.tenantUSD)}</span>
             <span className="tn-keys">{keysText(r, !keys.error)}</span>
             <span className="tn-picks">{picksText(r, !picks.error)}</span>
-            <span className="tn-flags">{r.privacy && <Pill tone="violet" title="An override for this tenant sets a privacy requirement">privacy</Pill>}</span>
+            <span className="tn-flags">
+              {r.privacy && <Pill tone="violet" title="An override for this tenant sets a privacy requirement">privacy</Pill>}
+              {/* A phone hides the keys and picks columns; there, their problems show here. */}
+              {r.failingKeys > 0 && <Status tone="warn" className="only-phone">{counted(r.failingKeys, 'failing key')}</Status>}
+              {r.stalePicks > 0 && <Pill tone="amber" className="only-phone">{counted(r.stalePicks, 'stale pick')}</Pill>}
+            </span>
           </div>
         ))}
       </Card>
