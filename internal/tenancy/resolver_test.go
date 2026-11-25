@@ -354,3 +354,39 @@ func TestUnverified(t *testing.T) {
 		t.Fatalf("Verify = %q, %v", got, err)
 	}
 }
+
+// TestResolverKeepsThePool: a pool tier keeps its pool block through the wrapper, so the pool router downstream
+// sees it, and the config hash stays the inner's. A privacy requirement that drops an entry keeps the pool too.
+func TestResolverKeepsThePool(t *testing.T) {
+	snap := privacySnap()
+	pool := &core.PoolSpec{Initial: 2, QueueMS: 500}
+	snap.Models["pooled-1"] = core.ModelSpec{Types: []core.OperationType{core.TypeChat}, Route: []core.Tier{{Pool: pool,
+		Vendors: []core.RouteVendor{{Vendor: "fake-a", VendorModel: "m-1"}, {Vendor: "fake-z", VendorModel: "m-1"}}}}}
+	snap.ModelVersion["pooled-1"] = 1
+	snap.Operations["support.pooled"] = core.OperationSpec{Group: "support", Type: core.TypeChat, Settings: core.Settings{Model: "pooled-1"}}
+	rec := &recorder{}
+	in := core.ResolveInput{Project: "demo", Operation: "support.pooled", Type: core.TypeChat}
+
+	res, err := New(rec).Resolve(context.Background(), snap, in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := res.Model.Route[0].Pool; got != pool {
+		t.Errorf("pool = %+v, want the model's %+v", got, pool)
+	}
+	if got := mustJSON(res); !bytes.Equal(got, rec.json) {
+		t.Errorf("the answer changed:\n got  %s\n want %s", got, rec.json)
+	}
+	if res.ConfigHash != rec.last.ConfigHash {
+		t.Errorf("config hash %s, the inner's %s", res.ConfigHash, rec.last.ConfigHash)
+	}
+
+	in.Privacy = &core.PrivacyNeed{ZDR: true}
+	res, err = New(rec).Resolve(context.Background(), snap, in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if v := res.Model.Route[0].Vendors; len(v) != 1 || v[0].Vendor != "fake-z" || res.Model.Route[0].Pool != pool {
+		t.Errorf("with zdr required, tier = %+v, want fake-z alone, still the pool", res.Model.Route[0])
+	}
+}
