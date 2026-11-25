@@ -43,7 +43,7 @@ func init() {
 			}
 			return Request{Method: "GET", Path: "/admin/v1/cache/report", Query: q}, nil
 		},
-		Print: printCacheReport,
+		Print: cacheReportPrint,
 	})
 	register(Command{
 		Path:    []string{"cache", "refresh"},
@@ -86,10 +86,10 @@ func cacheReportShare(p *float64) string {
 	return fmt.Sprintf("%.1f%%", *p*100)
 }
 
-// printCacheReport prints core.CacheReport as a text/tabwriter table, one line per row in the answer's order:
+// cacheReportPrint prints core.CacheReport as a text/tabwriter table, one line per row in the answer's order:
 // OPERATION, VARIANT, VENDOR, CALLS, PREDICTED, MODELED, ACHIEVED (the read shares), TIER and ERROR 30D, each share
 // a percentage with one decimal or "-" for null. No rows prints "no prediction rows in this period".
-func printCacheReport(w io.Writer, body []byte) error {
+func cacheReportPrint(w io.Writer, body []byte) error {
 	var ans core.CacheReport
 	if err := json.Unmarshal(body, &ans); err != nil {
 		return err

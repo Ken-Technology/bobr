@@ -15,6 +15,7 @@ import (
 	"log/slog"
 	"math"
 	"slices"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -57,6 +58,15 @@ type Reporter struct {
 	log     *slog.Logger
 	budget  time.Duration // per operation
 	bound   atomic.Pointer[api.API]
+
+	emptyMu sync.Mutex
+	empty   map[predictDayRef]bool // closed days the job recomputed and found nothing to write: later rounds skip them
+}
+
+// predictDayRef is one operation's day in one project.
+type predictDayRef struct {
+	project, op string
+	day         time.Time
 }
 
 var _ core.CacheReporter = (*Reporter)(nil)
@@ -335,13 +345,17 @@ func (r *Reporter) load(ctx context.Context, project string) (*predictProject, e
 	return &predictProject{name: project, snap: snap, fits: fits, plans: map[[2]string]int64{}, limits: snap.Settings.CacheLimits()}, nil
 }
 
-// calls reads the counted calls of op that started in [since, until).
-func (r *Reporter) calls(ctx context.Context, project, op string, since, until time.Time) ([]core.PrefixCall, error) {
+// calls reads the counted calls of op that started in [since, until). When the read hit predictMaxCalls, so the
+// store kept only the newest calls, cutAt is the start of the oldest call read; else it is zero.
+func (r *Reporter) calls(ctx context.Context, project, op string, since, until time.Time) (kept []core.PrefixCall, cutAt time.Time, err error) {
 	got, err := r.store.PrefixCalls(ctx, core.PrefixQuery{Project: project, Operation: op, Since: since, Until: until, Limit: predictMaxCalls})
 	if err != nil {
-		return nil, err
+		return nil, time.Time{}, err
 	}
-	return slices.DeleteFunc(got, func(pc core.PrefixCall) bool { return !predictKeep(pc) }), nil
+	if len(got) >= predictMaxCalls {
+		cutAt = slices.MinFunc(got, func(a, b core.PrefixCall) int { return a.StartedAt.Compare(b.StartedAt) }).StartedAt
+	}
+	return slices.DeleteFunc(got, func(pc core.PrefixCall) bool { return !predictKeep(pc) }), cutAt, nil
 }
 
 // predictKey is the unique key of a row within one project and operation.
@@ -353,6 +367,30 @@ type predictKey struct {
 
 func predictKeyOf(p core.CachePrediction) predictKey {
 	return predictKey{p.Variant, p.Vendor, p.VendorModel, p.Day.UTC(), p.PlanID}
+}
+
+// predictCallKey is the key of the row a call counts in.
+func predictCallKey(pc core.PrefixCall) predictKey {
+	return predictKey{pc.Variant, pc.Vendor, pc.VendorModel, predictDayOf(pc.StartedAt), pc.CachePlanID}
+}
+
+// predictIndex is stored rows by key.
+func predictIndex(stored []core.CachePrediction) map[predictKey]core.CachePrediction {
+	by := make(map[predictKey]core.CachePrediction, len(stored))
+	for _, s := range stored {
+		by[predictKeyOf(s)] = s
+	}
+	return by
+}
+
+// predictFillStored gives each row with no predicted share the one stored for its key, as the store's upsert
+// keeps it, so the row's alerts see the share the database holds.
+func predictFillStored(rows []core.CachePrediction, storedBy map[predictKey]core.CachePrediction) {
+	for i := range rows {
+		if s, ok := storedBy[predictKeyOf(rows[i])]; ok && rows[i].PredictedRead == nil {
+			rows[i].PredictedRead, rows[i].PredictedWrite = s.PredictedRead, s.PredictedWrite
+		}
+	}
 }
 
 // predictNewest is the newest row: the newest day, then the newest computed_at, then the most calls. ok is
@@ -440,33 +478,61 @@ func predictTierOf(pp *predictProject, op string, counted int, reach bool, share
 
 // predictOut is what predictOp computed for one window.
 type predictOut struct {
-	rows  []core.CachePrediction
-	tier  core.CacheTier
-	calls int // counted calls in the window
+	rows    []core.CachePrediction
+	calls   int       // counted calls the rows describe
+	from    time.Time // the first day the rows describe: the window's first day, unless its read was cut
+	counted int       // counted calls in the 7 days before the window's end, for the tier
+	reach   bool      // a call of the window reaches its vendor's minimum
 }
 
-// predictOp computes op's rows for the window [since, until): one per variant, vendor, vendor model, UTC day and
-// plan of the window's calls, with calls, modeled and achieved from the window and predicted from the 7 days
-// before it (the window itself when those hold under 50 calls of the variant), and the operation's tier.
-func (r *Reporter) predictOp(ctx context.Context, pp *predictProject, op string, since, until time.Time) (predictOut, error) {
-	window, err := r.calls(ctx, pp.name, op, since, until)
-	if err != nil {
-		return predictOut{}, err
-	}
-	before, err := r.calls(ctx, pp.name, op, since.Add(-predictHistory), since)
-	if err != nil {
-		return predictOut{}, err
-	}
-	now := r.clock.Now()
-	out := predictOut{calls: len(window)}
-	reach, counted := false, 0
-	for _, set := range [][]core.PrefixCall{before, window} {
-		for _, pc := range set {
-			if !pc.StartedAt.Before(until.Add(-predictHistory)) {
-				counted++
+// grade is the operation's tier from the rows: the calls-weighted predicted read share of the newest day's rows.
+func (o predictOut) grade(pp *predictProject, op string) core.CacheTier {
+	var share predictMean
+	if newest, ok := predictNewest(o.rows); ok {
+		for _, row := range o.rows {
+			if row.Day.Equal(newest.Day) {
+				share.add(row.PredictedRead, float64(row.Calls))
 			}
 		}
 	}
+	return predictTierOf(pp, op, o.counted, o.reach, share.value())
+}
+
+// predictOp computes op's rows for the window [since, until), computed at now: one per variant, vendor, vendor
+// model, UTC day and plan of the window's calls, with calls, modeled and achieved from the window and predicted
+// from the 7 days before it (the window itself when those hold under 50 calls of the variant), and what the
+// tier needs (predictOut.grade). A row whose key known reports true gets no predicted share (one is stored),
+// and the 7 days before are read only when a row needs one; known nil means none is known.
+//
+// A read cut at predictMaxCalls holds only the newest calls: the days before its oldest call are not read at all
+// and that day only in part. Then the rows describe the days after it (out.from), and the days before stay as
+// stored, unless that day is the window's first, which the window describes as read.
+func (r *Reporter) predictOp(ctx context.Context, pp *predictProject, op string, since, until, now time.Time, known func(predictKey) bool) (predictOut, error) {
+	window, cutAt, err := r.calls(ctx, pp.name, op, since, until)
+	if err != nil {
+		return predictOut{}, err
+	}
+	out := predictOut{from: predictDayOf(since)}
+	countRecent := func(calls []core.PrefixCall) {
+		for _, pc := range calls {
+			if !pc.StartedAt.Before(until.Add(-predictHistory)) {
+				out.counted++
+			}
+		}
+	}
+	countRecent(window)
+	if d := predictDayOf(cutAt); !cutAt.IsZero() && d.After(out.from) {
+		out.from = d.Add(predictDay)
+		window = slices.DeleteFunc(window, func(pc core.PrefixCall) bool { return pc.StartedAt.Before(out.from) })
+	}
+	out.calls = len(window)
+	var before []core.PrefixCall
+	if known == nil || slices.ContainsFunc(window, func(pc core.PrefixCall) bool { return !known(predictCallKey(pc)) }) {
+		if before, _, err = r.calls(ctx, pp.name, op, since.Add(-predictHistory), since); err != nil {
+			return predictOut{}, err
+		}
+	}
+	countRecent(before)
 
 	names, byVariant := predictByVariant(window)
 	_, histByVariant := predictByVariant(before)
@@ -485,7 +551,7 @@ func (r *Reporter) predictOp(ctx context.Context, pp *predictProject, op string,
 			hcalls = wcalls
 		}
 		for _, pc := range wcalls {
-			reach = reach || predictReaches(pc, vendors)
+			out.reach = out.reach || predictReaches(pc, vendors)
 		}
 		modeled, err := predictRun(wcalls, vendors)
 		if err != nil {
@@ -498,7 +564,7 @@ func (r *Reporter) predictOp(ctx context.Context, pp *predictProject, op string,
 		groups := map[predictKey]*group{}
 		var keys []predictKey
 		for i, pc := range wcalls {
-			k := predictKey{variant, pc.Vendor, pc.VendorModel, predictDayOf(pc.StartedAt), pc.CachePlanID}
+			k := predictCallKey(pc)
 			g := groups[k]
 			if g == nil {
 				g = &group{}
@@ -512,33 +578,22 @@ func (r *Reporter) predictOp(ctx context.Context, pp *predictProject, op string,
 		runs := map[int64]map[string][2]*float64{}
 		for _, k := range keys {
 			g := groups[k]
-			pred, err := predictPredicted(hcalls, k.plan, vendors, runs)
-			if err != nil {
-				return predictOut{}, err
+			var p [2]*float64
+			if known == nil || !known(k) {
+				pred, err := predictPredicted(hcalls, k.plan, vendors, runs)
+				if err != nil {
+					return predictOut{}, err
+				}
+				p = pred[k.vendor]
 			}
 			modeledRead, _ := g.sim.shares()
 			achRead, achWrite := g.usage.shares()
-			p := pred[k.vendor]
 			out.rows = append(out.rows, core.CachePrediction{
 				Project: pp.name, Operation: op, Variant: variant, Vendor: k.vendor, VendorModel: k.model, Day: k.day,
 				Calls: g.calls, PredictedRead: p[0], PredictedWrite: p[1], ModeledRead: modeledRead,
 				AchievedRead: achRead, AchievedWrite: achWrite, PlanID: k.plan, CalibrationID: ids[k.vendor], ComputedAt: now,
 			})
 		}
-	}
-
-	// The tier: the calls-weighted predicted read share of the newest day's rows.
-	var share predictMean
-	if newest, ok := predictNewest(out.rows); ok {
-		for _, row := range out.rows {
-			if row.Day.Equal(newest.Day) {
-				share.add(row.PredictedRead, float64(row.Calls))
-			}
-		}
-	}
-	out.tier = predictTierOf(pp, op, counted, reach, share.value())
-	for i := range out.rows {
-		out.rows[i].Tier = out.tier
 	}
 	return out, nil
 }
@@ -619,7 +674,9 @@ func (r *Reporter) predictAlerts(ctx context.Context, n core.Notifier, project, 
 
 // ---- Refresh ----
 
-// Refresh recomputes the rows of a window now, for one operation or every operation, and raises their alerts.
+// Refresh recomputes the rows of a window now, for one operation or every operation, and raises their alerts. A
+// day of the window that has closed is recomputed whole: a row computed after its day's end is final, so the job
+// would never redo a closed day refreshed in part.
 func (r *Reporter) Refresh(ctx context.Context, in core.CacheRefreshInput) (*core.CacheRefreshResult, error) {
 	now := r.clock.Now()
 	until, since := in.Until, in.Since
@@ -634,6 +691,13 @@ func (r *Reporter) Refresh(ctx context.Context, in core.CacheRefreshInput) (*cor
 		return nil, core.Errorf(core.ErrInvalid, "until must be after since")
 	case until.Sub(since) > predictMaxWindow:
 		return nil, core.Errorf(core.ErrInvalid, "the window is at most 31 days")
+	}
+	end := until // the tier alert's day is the requested end's
+	if d := predictDayOf(since); !d.Add(predictDay).After(now) {
+		since = d
+	}
+	if d := predictDayOf(until); !d.Equal(until) && !d.Add(predictDay).After(now) {
+		until = d.Add(predictDay)
 	}
 	snap, err := r.reg.Snapshot(in.Project)
 	if err != nil {
@@ -670,7 +734,7 @@ func (r *Reporter) Refresh(ctx context.Context, in core.CacheRefreshInput) (*cor
 			return nil, err
 		}
 		res.Rows += len(rows)
-		res.Alerts += r.predictAlerts(ctx, n, pp.name, op, rows, oldTier, newTier, until)
+		res.Alerts += r.predictAlerts(ctx, n, pp.name, op, rows, oldTier, newTier, end)
 	}
 	return res, nil
 }
@@ -678,7 +742,8 @@ func (r *Reporter) Refresh(ctx context.Context, in core.CacheRefreshInput) (*cor
 // skipped logs at Warn and reports true when err is one operation's own failure: its time ran out, or a
 // failure that is not the store's. Any other error is the caller's to return.
 func (r *Reporter) skipped(ctx, opCtx context.Context, project, op string, err error) bool {
-	timedOut := opCtx.Err() != nil && ctx.Err() == nil
+	// opCtx is cancelled by now, so only the deadline it reached (Err keeps it after cancel) is a timeout.
+	timedOut := errors.Is(opCtx.Err(), context.DeadlineExceeded) && ctx.Err() == nil
 	if !timedOut && !errors.Is(err, predictErrSkip) {
 		return false
 	}
@@ -690,6 +755,7 @@ func (r *Reporter) skipped(ctx, opCtx context.Context, project, op string, err e
 // refreshOp computes and writes op's rows of the window, with the stored rows of the days it touches that it
 // does not rewrite written again with calls 0. It returns the rows written and the old and new tiers.
 func (r *Reporter) refreshOp(ctx context.Context, pp *predictProject, op string, since, until time.Time) ([]core.CachePrediction, core.CacheTier, core.CacheTier, error) {
+	now := r.clock.Now() // one time for every row of the pass, so none looks newer than another
 	from := since
 	if t := until.Add(-predictErrorWindow); t.Before(from) {
 		from = t
@@ -702,15 +768,19 @@ func (r *Reporter) refreshOp(ctx context.Context, pp *predictProject, op string,
 	if newest, ok := predictNewest(stored); ok {
 		oldTier = newest.Tier
 	}
-	got, err := r.predictOp(ctx, pp, op, since, until)
+	got, err := r.predictOp(ctx, pp, op, since, until, now, nil)
 	if err != nil {
 		return nil, "", "", err
 	}
-	tier := got.tier
+	predictFillStored(got.rows, predictIndex(stored))
+	tier := got.grade(pp, op)
 	if got.calls == 0 && oldTier != "" {
 		tier = oldTier // nothing ran in the window: nothing to grade
 	}
-	rows := append(got.rows, predictZeroRows(stored, got.rows, since, until, tier, r.clock.Now())...)
+	for i := range got.rows {
+		got.rows[i].Tier = tier
+	}
+	rows := append(got.rows, predictZeroRows(stored, got.rows, got.from, until, tier, now)...)
 	if err := ctx.Err(); err != nil {
 		return nil, "", "", err
 	}
@@ -738,6 +808,13 @@ func (r *Reporter) round(ctx context.Context, n core.Notifier) error {
 		return err
 	}
 	now := r.clock.Now()
+	r.emptyMu.Lock()
+	for ref := range r.empty {
+		if ref.day.Before(predictDayOf(now).Add(-predictHistory)) {
+			delete(r.empty, ref)
+		}
+	}
+	r.emptyMu.Unlock()
 	for _, project := range projects {
 		if err := ctx.Err(); err != nil {
 			return err
@@ -791,88 +868,119 @@ func (r *Reporter) roundProject(ctx context.Context, n core.Notifier, project st
 		opCtx, cancel := context.WithTimeout(ctx, r.budget)
 		closed, oldTier, newTier, err := r.dayPasses(opCtx, pp, op, today, days[op])
 		cancel()
+		// What was written before an error stays, so its alerts are raised either way.
+		r.predictAlerts(ctx, n, project, op, closed, oldTier, newTier, today)
 		if err != nil {
 			if r.skipped(ctx, opCtx, project, op, err) {
 				continue
 			}
 			return err
 		}
-		r.predictAlerts(ctx, n, project, op, closed, oldTier, newTier, today)
 	}
 	return nil
 }
 
-// dayPasses writes what is due for op: today's predicted rows (predictAhead), and each closed day of the 7
-// before today that has ledger calls and no row computed at or after its end, recomputed whole, a predicted
-// share already stored kept. Every row written carries the tier of today's predicted share. It returns the
-// closed days' rows written, for their alerts, and the old and new tiers (new is "" when nothing was written).
-func (r *Reporter) dayPasses(ctx context.Context, pp *predictProject, op string, today time.Time, days map[time.Time]bool) ([]core.CachePrediction, core.CacheTier, core.CacheTier, error) {
+// predictWasEmpty reports whether the job recomputed op's closed day and found nothing to write.
+func (r *Reporter) predictWasEmpty(ref predictDayRef) bool {
+	r.emptyMu.Lock()
+	defer r.emptyMu.Unlock()
+	return r.empty[ref]
+}
+
+// predictMarkEmpty records that the job recomputed op's closed day and found nothing to write: no fingerprinted
+// call it counts (an operation that is not chat, or gone, or a vendor that left) and no stored row.
+func (r *Reporter) predictMarkEmpty(ref predictDayRef) {
+	r.emptyMu.Lock()
+	defer r.emptyMu.Unlock()
+	if r.empty == nil {
+		r.empty = map[predictDayRef]bool{}
+	}
+	r.empty[ref] = true
+}
+
+// dayPasses writes what is due for op: today's predicted rows (predictAhead), then each closed day of the 7
+// before today, newest first, that has ledger calls and no row computed at or after its end, recomputed whole, a
+// predicted share already stored kept (and not computed again). Every row written carries the tier of today's
+// predicted share. Each day is its own write, so what is done when the budget runs out stays and the next round
+// goes on from there. It returns the closed days' rows written, for their alerts, and the old and new tiers (new
+// is "" when nothing was written), with what was written before an error.
+func (r *Reporter) dayPasses(ctx context.Context, pp *predictProject, op string, today time.Time, days map[time.Time]bool) (closed []core.CachePrediction, oldTier, newTier core.CacheTier, err error) {
 	stored, err := r.store.ListCachePredictions(ctx, core.CachePredictionQuery{Project: pp.name, Operation: op,
 		Since: today.Add(-predictErrorWindow), Until: today.Add(predictDay)})
 	if err != nil {
 		return nil, "", "", err
 	}
-	oldTier := core.CacheTier("")
 	if newest, ok := predictNewest(stored); ok {
 		oldTier = newest.Tier
 	}
-	storedBy := make(map[predictKey]core.CachePrediction, len(stored))
-	for _, s := range stored {
-		storedBy[predictKeyOf(s)] = s
-	}
-	hist, err := r.calls(ctx, pp.name, op, today.Add(-predictHistory), today)
+	storedBy := predictIndex(stored)
+	hist, _, err := r.calls(ctx, pp.name, op, today.Add(-predictHistory), today)
 	if err != nil {
-		return nil, "", "", err
+		return nil, oldTier, "", err
 	}
-	ahead, share, reach, err := r.predictAhead(pp, op, today, hist, stored)
+	now := r.clock.Now()
+	ahead, share, reach, err := r.predictAhead(pp, op, today, hist, stored, now)
 	if err != nil {
-		return nil, "", "", err
+		return nil, oldTier, "", err
+	}
+	tier := predictTierOf(pp, op, len(hist), reach, share.value())
+	put := func(rows []core.CachePrediction) error {
+		for i := range rows {
+			rows[i].Tier = tier
+		}
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		if err := r.store.PutCachePredictions(ctx, rows); err != nil {
+			return err
+		}
+		newTier = tier
+		return nil
+	}
+	if len(ahead) > 0 {
+		if err := put(ahead); err != nil {
+			return nil, oldTier, "", err
+		}
 	}
 
-	now := r.clock.Now()
-	var closed []core.CachePrediction
-	for d := today.Add(-predictHistory); d.Before(today); d = d.Add(predictDay) {
-		if !days[d] || slices.ContainsFunc(stored, func(s core.CachePrediction) bool {
+	known := func(k predictKey) bool {
+		s, ok := storedBy[k]
+		return ok && s.PredictedRead != nil
+	}
+	for d := today.Add(-predictDay); !d.Before(today.Add(-predictHistory)); d = d.Add(-predictDay) {
+		ref := predictDayRef{pp.name, op, d}
+		if !days[d] || r.predictWasEmpty(ref) || slices.ContainsFunc(stored, func(s core.CachePrediction) bool {
 			return s.Day.Equal(d) && !s.ComputedAt.Before(d.Add(predictDay))
 		}) {
 			continue
 		}
-		got, err := r.predictOp(ctx, pp, op, d, d.Add(predictDay))
+		if err := ctx.Err(); err != nil {
+			return closed, oldTier, newTier, err
+		}
+		got, err := r.predictOp(ctx, pp, op, d, d.Add(predictDay), now, known)
 		if err != nil {
-			return nil, "", "", err
+			return closed, oldTier, newTier, err
 		}
-		for i := range got.rows {
-			if s, ok := storedBy[predictKeyOf(got.rows[i])]; ok && s.PredictedRead != nil {
-				got.rows[i].PredictedRead, got.rows[i].PredictedWrite = s.PredictedRead, s.PredictedWrite
-			}
+		predictFillStored(got.rows, storedBy)
+		rows := append(got.rows, predictZeroRows(stored, got.rows, got.from, d.Add(predictDay), "", now)...)
+		if len(rows) == 0 {
+			r.predictMarkEmpty(ref)
+			continue
 		}
-		closed = append(closed, got.rows...)
-		closed = append(closed, predictZeroRows(stored, got.rows, d, d.Add(predictDay), "", now)...)
+		if err := put(rows); err != nil {
+			return closed, oldTier, newTier, err
+		}
+		closed = append(closed, rows...)
 	}
-	rows := append(ahead, closed...)
-	if len(rows) == 0 {
-		return nil, oldTier, "", nil
-	}
-	tier := predictTierOf(pp, op, len(hist), reach, share.value())
-	for i := range rows {
-		rows[i].Tier = tier
-	}
-	if err := ctx.Err(); err != nil {
-		return nil, "", "", err
-	}
-	if err := r.store.PutCachePredictions(ctx, rows); err != nil {
-		return nil, "", "", err
-	}
-	return rows[len(ahead):], oldTier, tier, nil
+	return closed, oldTier, newTier, nil
 }
 
 // predictAhead computes the new day's predicted rows: for each variant and vendor of hist (the 7 days before
 // day), when day has no row of that vendor under the variant's plan in force with a predicted share, one row
 // predicted from hist under that plan, with calls 0 (or the stored row's). share is day's predicted read share,
 // written now or stored, weighted by each vendor's calls in hist; reach says whether a call of hist reaches its
-// vendor's minimum.
-func (r *Reporter) predictAhead(pp *predictProject, op string, day time.Time, hist []core.PrefixCall, stored []core.CachePrediction) ([]core.CachePrediction, predictMean, bool, error) {
-	now := r.clock.Now()
+// vendor's minimum. Rows are computed at now.
+func (r *Reporter) predictAhead(pp *predictProject, op string, day time.Time, hist []core.PrefixCall, stored []core.CachePrediction, now time.Time) ([]core.CachePrediction, predictMean, bool, error) {
 	var rows []core.CachePrediction
 	var share predictMean
 	reach := false
@@ -927,7 +1035,7 @@ func (r *Reporter) predictAhead(pp *predictProject, op string, day time.Time, hi
 
 // ---- The report ----
 
-// Report sums the rows of a window (default the last 7 days) per operation, variant and vendor, with each
+// Report sums the rows of a window (default the last 7 UTC days) per operation, variant and vendor, with each
 // operation and vendor's error over the 30 days before the window's end.
 func (r *Reporter) Report(ctx context.Context, in core.CacheReportInput) (*core.CacheReport, error) {
 	until, since := in.Until, in.Since
@@ -935,7 +1043,8 @@ func (r *Reporter) Report(ctx context.Context, in core.CacheReportInput) (*core.
 		until = r.clock.Now()
 	}
 	if since.IsZero() {
-		since = until.Add(-predictReportDays)
+		// The 7 days that end with until's: rows are by day, so a since mid-day would bring an eighth.
+		since = predictDayOf(until.Add(-time.Nanosecond)).Add(predictDay - predictReportDays)
 	}
 	if !until.After(since) {
 		return nil, core.Errorf(core.ErrInvalid, "until must be after since")

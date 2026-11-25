@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"math"
 	"slices"
 	"strings"
@@ -28,15 +29,18 @@ var predictT0 = time.Date(2026, 11, 10, 10, 0, 0, 0, time.UTC)
 // predictFakeStore is the store methods the reporter reads, over memory. Any other method panics.
 type predictFakeStore struct {
 	core.Store
-	mu      sync.Mutex
-	calls   []core.PrefixCall
-	fits    []core.CacheCalibration
-	fitsErr error
-	plans   []core.CachePlanRecord
-	rows    []core.CachePrediction
-	usage   []core.DailyCacheUsage // added to what the calls give
-	puts    int                    // PutCachePredictions calls with at least one row
-	delay   time.Duration          // PrefixCalls waits this long, or until its context ends
+	mu       sync.Mutex
+	calls    []core.PrefixCall
+	fits     []core.CacheCalibration
+	fitsErr  error
+	plans    []core.CachePlanRecord
+	rows     []core.CachePrediction
+	usage    []core.DailyCacheUsage // added to what the calls give
+	puts     int                    // PutCachePredictions calls with at least one row
+	delay    time.Duration          // PrefixCalls waits this long, or until its context ends
+	callsErr error                  // PrefixCalls answers it
+	stall    time.Time              // PrefixCalls of a window starting then waits until its context ends
+	queries  []core.PrefixQuery     // every PrefixCalls query
 }
 
 func (s *predictFakeStore) ListProjects(context.Context) ([]string, error) {
@@ -44,6 +48,17 @@ func (s *predictFakeStore) ListProjects(context.Context) ([]string, error) {
 }
 
 func (s *predictFakeStore) PrefixCalls(ctx context.Context, q core.PrefixQuery) ([]core.PrefixCall, error) {
+	s.mu.Lock()
+	s.queries = append(s.queries, q)
+	err, stall := s.callsErr, !s.stall.IsZero() && q.Since.Equal(s.stall)
+	s.mu.Unlock()
+	if err != nil {
+		return nil, err
+	}
+	if stall {
+		<-ctx.Done()
+		return nil, ctx.Err()
+	}
 	if s.delay > 0 {
 		select {
 		case <-ctx.Done():
@@ -167,6 +182,22 @@ func (s *predictFakeStore) DailyCacheUsage(_ context.Context, q core.CachePredic
 	return out, nil
 }
 
+// read reports whether a PrefixCalls query read a window starting at since.
+func (s *predictFakeStore) read(since time.Time) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return slices.ContainsFunc(s.queries, func(q core.PrefixQuery) bool { return q.Since.Equal(since) })
+}
+
+// byDay is every stored row by day; the tests that use it store one row a day.
+func (s *predictFakeStore) byDay() map[time.Time]core.CachePrediction {
+	out := map[time.Time]core.CachePrediction{}
+	for _, r := range s.list() {
+		out[r.Day] = r
+	}
+	return out
+}
+
 // list is every stored row, sorted as ListCachePredictions sorts.
 func (s *predictFakeStore) list() []core.CachePrediction {
 	got, _ := s.ListCachePredictions(context.Background(), core.CachePredictionQuery{Project: "demo",
@@ -227,16 +258,19 @@ type predictNotifier struct{}
 
 func (predictNotifier) Notify(context.Context, string, string, core.Notification) error { return nil }
 
-// predictClock is a settable clock.
+// predictClock is a settable clock that moves step forward on each read.
 type predictClock struct {
-	mu sync.Mutex
-	t  time.Time
+	mu   sync.Mutex
+	t    time.Time
+	step time.Duration
 }
 
 func (c *predictClock) Now() time.Time {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	return c.t
+	t := c.t
+	c.t = c.t.Add(c.step)
+	return t
 }
 
 func (c *predictClock) set(t time.Time) {
@@ -701,6 +735,10 @@ func TestJobDayPasses(t *testing.T) {
 	e.store.rows = []core.CachePrediction{{Project: "demo", Operation: "support.reply", Variant: core.DefaultVariant, Vendor: "fake-a",
 		VendorModel: "small-1", Day: dayBefore, PredictedRead: new(0.42), PredictedWrite: new(0.05), Tier: core.TierWarm,
 		ComputedAt: dayBefore.Add(5 * time.Minute)}}
+	// A day the ledger has calls of the operation on, but no fingerprinted call: read once, then skipped.
+	empty := today.AddDate(0, 0, -5)
+	e.store.usage = []core.DailyCacheUsage{{Operation: "support.reply", Variant: core.DefaultVariant, Vendor: "fake-a",
+		VendorModel: "small-1", Lane: core.LaneSync, Day: empty, Calls: 3, InputTokens: 300}}
 	job := e.r.Job()
 	if job.Name != "cache.predict" || job.Every != 10*time.Minute || job.PerProcess {
 		t.Fatalf("job %+v", job)
@@ -742,11 +780,19 @@ func TestJobDayPasses(t *testing.T) {
 		t.Errorf("alerts %+v, want one tier change on today", got)
 	}
 
+	if !e.store.read(empty) {
+		t.Errorf("the day with ledger calls and no fingerprint was not read")
+	}
+
 	puts := e.store.puts
+	e.store.queries = nil
 	e.clock.set(today.Add(15 * time.Minute))
 	run()
 	if e.store.puts != puts || len(e.store.list()) != 4 {
 		t.Fatalf("a second round wrote %d times, rows %d: want nothing new", e.store.puts-puts, len(e.store.list()))
+	}
+	if e.store.read(empty) {
+		t.Errorf("a second round read the day it found nothing on again")
 	}
 
 	e.store.plans = []core.CachePlanRecord{{ID: 5, Project: "demo", Operation: "support.reply", Variant: core.DefaultVariant, Active: true}}
@@ -794,5 +840,279 @@ func TestRefreshTimeout(t *testing.T) {
 	}
 	if NewReporter(e.store, nil, nil, e.clock, nil).budget != 10*time.Second {
 		t.Fatal("NewReporter's budget per operation is not 10 s")
+	}
+}
+
+func TestRefreshReturnsStoreError(t *testing.T) {
+	for _, want := range []error{errors.New("connection refused"), store.ErrNotBuilt} {
+		t.Run(want.Error(), func(t *testing.T) {
+			e := predictNewEnv(t, nil, core.SettingsSpec{})
+			var logged strings.Builder
+			e.r.log = slog.New(slog.NewTextHandler(&logged, &slog.HandlerOptions{Level: slog.LevelWarn}))
+			e.store.calls = predictCalls(120, 1, time.Second, predictT0, 0.6)
+			e.store.callsErr = want
+			res, err := e.r.Refresh(context.Background(), core.CacheRefreshInput{Project: "demo", Operation: "support.reply",
+				Since: predictT0, Until: predictT0.Add(time.Hour)})
+			if !errors.Is(err, want) || res != nil {
+				t.Fatalf("result %+v, %v: want the store's error, not a skipped operation", res, err)
+			}
+			if e.store.puts != 0 {
+				t.Fatalf("%d writes: want none", e.store.puts)
+			}
+
+			// The job logs the project and goes on: at Warn for a store that fails, at Debug for one not built yet.
+			logged.Reset()
+			if err := e.r.Job().Run(context.Background(), e.a); err != nil {
+				t.Fatal(err)
+			}
+			notBuilt := errors.Is(want, store.ErrNotBuilt)
+			if got := logged.String(); notBuilt != (got == "") || strings.Contains(got, "timed_out=true") {
+				t.Fatalf("job log at Warn: %q", got)
+			}
+		})
+	}
+}
+
+func TestRefreshOneTimePerPass(t *testing.T) {
+	e := predictNewEnv(t, nil, core.SettingsSpec{})
+	e.clock.step = time.Millisecond // every read of the clock is later than the one before
+	calls := predictCalls(120, 1, time.Second, predictT0, 0.6)
+	for i := range calls {
+		calls[i].CachePlanID = 7
+	}
+	e.store.calls = calls
+	day := predictDayOf(predictT0)
+	e.store.rows = []core.CachePrediction{{Project: "demo", Operation: "support.reply", Variant: core.DefaultVariant, Vendor: "fake-a",
+		VendorModel: "small-1", Day: day, Calls: 40, AchievedRead: new(0.3), Tier: core.TierWarm, ComputedAt: predictT0.Add(30 * time.Minute)}}
+	e.refresh(t, predictT0, predictT0.Add(time.Hour))
+
+	rows := e.store.list()
+	if len(rows) != 2 || rows[0].PlanID != 0 || rows[0].Calls != 0 || rows[1].PlanID != 7 || !rows[0].ComputedAt.Equal(rows[1].ComputedAt) {
+		t.Fatalf("rows %+v: want plan 0 with calls 0 and plan 7, computed at one time", rows)
+	}
+	rep, err := e.r.Report(context.Background(), core.CacheReportInput{Project: "demo", Operation: "support.reply",
+		Since: predictT0, Until: predictT0.Add(time.Hour)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(rep.Rows) != 1 || rep.Rows[0].PlanID != 7 || rep.Rows[0].Calls != 120 {
+		t.Fatalf("report %+v: want plan 7, the plan the window's calls ran under", rep.Rows)
+	}
+}
+
+// predictMany is n copies of one call of predictCalls, gap apart from start, sharing its marks.
+func predictMany(n int, start time.Time, gap time.Duration) []core.PrefixCall {
+	one := predictCalls(1, 1, gap, start, 0.6)[0]
+	out := make([]core.PrefixCall, n)
+	for i := range out {
+		pc := one
+		pc.CallID = fmt.Sprintf("many-%d-%d", start.Unix(), i)
+		pc.StartedAt = start.Add(time.Duration(i) * gap)
+		pc.AttemptAt = pc.StartedAt
+		out[i] = pc
+	}
+	return out
+}
+
+func TestRefreshCutRead(t *testing.T) {
+	e := predictNewEnv(t, nil, core.SettingsSpec{})
+	e.r.budget = time.Minute // so the time a replay of 50,000 calls takes skips nothing
+	today := predictDayOf(predictT0)
+	d1, d2 := today.AddDate(0, 0, -1), today.AddDate(0, 0, -2)
+	// 50,011 calls in the window: the read keeps the newest 50,000, which drops d2's call and d1's first 10.
+	e.store.calls = slices.Concat(predictCalls(1, 1, time.Second, d2.Add(10*time.Hour), 0.6),
+		predictMany(49990, d1.Add(time.Second), time.Second), predictCalls(20, 1, time.Second, predictT0, 0.6))
+	stored := func(day time.Time, calls int64) core.CachePrediction {
+		return core.CachePrediction{Project: "demo", Operation: "support.reply", Variant: core.DefaultVariant, Vendor: "fake-a",
+			VendorModel: "small-1", Day: day, Calls: calls, PredictedRead: new(0.9), ModeledRead: new(0.9), AchievedRead: new(0.6),
+			Tier: core.TierHot, ComputedAt: day.Add(25 * time.Hour)}
+	}
+	e.store.rows = []core.CachePrediction{stored(d2, 1000), stored(d1, 49990)}
+	res := e.refresh(t, d2, e.clock.Now())
+
+	got := e.store.byDay()
+	if r := got[d2]; r.Calls != 1000 || !r.ComputedAt.Equal(d2.Add(25*time.Hour)) {
+		t.Errorf("d2, which the read did not reach: %+v, want its stored row left alone", r)
+	}
+	if r := got[d1]; r.Calls != 49990 || !r.ComputedAt.Equal(d1.Add(25*time.Hour)) {
+		t.Errorf("d1, which the read reached in part: %+v, want its stored row left alone", r)
+	}
+	if r := got[today]; r.Calls != 20 || res.Rows != 1 {
+		t.Errorf("today: %+v, result %+v: want today's 20 calls written, and only them", r, res)
+	}
+}
+
+func TestJobKeepsDoneDays(t *testing.T) {
+	e := predictNewEnv(t, nil, core.SettingsSpec{})
+	e.r.budget = 2 * time.Second
+	today := time.Date(2026, 11, 20, 0, 0, 0, 0, time.UTC)
+	d1, d2, d3 := today.AddDate(0, 0, -1), today.AddDate(0, 0, -2), today.AddDate(0, 0, -3)
+	e.clock.set(today.Add(5 * time.Minute))
+	for _, d := range []time.Time{d3, d2, d1} {
+		e.store.calls = append(e.store.calls, predictCalls(60, 1, time.Minute, d.Add(10*time.Hour), 0.7)...)
+	}
+	// What the job wrote at the start of d2: its prediction stays, and is not computed again.
+	e.store.rows = []core.CachePrediction{{Project: "demo", Operation: "support.reply", Variant: core.DefaultVariant, Vendor: "fake-a",
+		VendorModel: "small-1", Day: d2, PredictedRead: new(0.42), PredictedWrite: new(0.05), Tier: core.TierHot,
+		ComputedAt: d2.Add(5 * time.Minute)}}
+	run := func() {
+		t.Helper()
+		if err := e.r.Job().Run(context.Background(), e.a); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	e.store.stall = d2 // reading d2 runs past the budget
+	run()
+	got := e.store.byDay()
+	if r, ok := got[today]; !ok || r.PredictedRead == nil {
+		t.Errorf("today: %+v, want its predicted row kept though the budget ran out later", r)
+	}
+	if r, ok := got[d1]; !ok || r.Calls != 60 || r.ModeledRead == nil {
+		t.Errorf("d1: %+v, want it written before the budget ran out", r)
+	}
+	if r := got[d2]; r.Calls != 0 || !r.ComputedAt.Equal(d2.Add(5*time.Minute)) {
+		t.Errorf("d2: %+v, want the stored row untouched", r)
+	}
+	if r, ok := got[d3]; ok {
+		t.Errorf("d3: %+v, want nothing: the budget ran out at d2", r)
+	}
+
+	// The next round goes on with d2 and d3, and does not replay d2's history: its prediction is stored.
+	e.store.stall, e.store.queries = time.Time{}, nil
+	puts := e.store.puts
+	e.clock.set(today.Add(15 * time.Minute))
+	run()
+	got = e.store.byDay()
+	if r := got[d2]; r.Calls != 60 || !predictNear(r.PredictedRead, 0.42) || r.ModeledRead == nil {
+		t.Errorf("d2: %+v, want it recomputed with its stored prediction", r)
+	}
+	if r := got[d3]; r.Calls != 60 || r.PredictedRead == nil {
+		t.Errorf("d3: %+v, want it recomputed", r)
+	}
+	if e.store.puts-puts != 2 {
+		t.Errorf("%d writes, want one for each of d2 and d3", e.store.puts-puts)
+	}
+	if e.store.read(d2.Add(-predictHistory)) {
+		t.Errorf("d2's history was read, though every row of d2 has a stored prediction")
+	}
+	if !e.store.read(d3.Add(-predictHistory)) {
+		t.Errorf("d3's history was not read, though d3 has no stored prediction")
+	}
+}
+
+func TestRefreshAlertsSeeStoredPrediction(t *testing.T) {
+	e := predictNewEnv(t, nil, core.SettingsSpec{})
+	snap := predictSnap(nil, core.SettingsSpec{})
+	snap.Vendors["fake-b"] = core.VendorSpec{Adapter: "openai", BaseURL: "http://127.0.0.1:9/v1"}
+	e.r = NewReporter(e.store, predictFakeRegistry{snap}, e.alerts, e.clock, nil)
+	e.r.Bind(e.a)
+	// The 7 days before hold 60 calls, all on fake-b, so the pass predicts nothing for fake-a ...
+	history := predictCalls(60, 1, time.Minute, predictT0.Add(-predictDay), 0.9)
+	for i := range history {
+		history[i].Vendor = "fake-b"
+	}
+	e.store.calls = append(history, predictCalls(250, 1, time.Second, predictT0, 0.2)...)
+	// ... while the job stored a prediction for fake-a at the day's start.
+	day := predictDayOf(predictT0)
+	e.store.rows = []core.CachePrediction{{Project: "demo", Operation: "support.reply", Variant: core.DefaultVariant, Vendor: "fake-a",
+		VendorModel: "small-1", Day: day, PredictedRead: new(0.9), PredictedWrite: new(0.05), Tier: core.TierHot, ComputedAt: day.Add(5 * time.Minute)}}
+	res := e.refresh(t, predictT0, predictT0.Add(time.Hour))
+
+	got := e.alerts.got()
+	if len(got) != 1 || res.Alerts != 1 || got[0].Type != core.AlertBelowPrediction {
+		t.Fatalf("result %+v, alerts %+v: want one below_prediction from the stored 0.9", res, got)
+	}
+	var body struct {
+		PredictedRead float64 `json:"predicted_read"`
+	}
+	if err := json.Unmarshal(got[0].Body, &body); err != nil || body.PredictedRead != 0.9 {
+		t.Fatalf("body %s: want predicted_read 0.9", got[0].Body)
+	}
+	if rows := e.store.list(); len(rows) != 1 || rows[0].Tier != core.TierHot {
+		t.Fatalf("rows %+v: want one row graded by the stored prediction", rows)
+	}
+}
+
+func TestRefreshCountsOnlyKeptCalls(t *testing.T) {
+	e := predictNewEnv(t, nil, core.SettingsSpec{})
+	odd := predictCalls(30, 1, time.Second, predictT0.Add(30*time.Minute), 0)
+	for i := range odd {
+		switch i % 3 {
+		case 0:
+			odd[i].Status = "error"
+		case 1:
+			odd[i].Vendor = "" // answered from the response cache
+		case 2:
+			odd[i].Lane = core.LaneBatch
+		}
+	}
+	e.store.calls = append(predictCalls(120, 1, time.Second, predictT0, 0.6), odd...)
+	e.refresh(t, predictT0, predictT0.Add(time.Hour))
+	rows := e.store.list()
+	if len(rows) != 1 || rows[0].Calls != 120 || !predictNear(rows[0].AchievedRead, 0.6) {
+		t.Fatalf("rows %+v: want the 120 ok calls on a vendor off the batch lane, and only them", rows)
+	}
+}
+
+func TestRefreshPredictsUnderPlan(t *testing.T) {
+	e := predictNewEnv(t, nil, core.SettingsSpec{})
+	dayBefore := predictT0.Add(-predictDay)
+	under7 := predictCalls(60, 1, time.Minute, dayBefore, 0.5) // one prompt again and again: it reads
+	for i := range under7 {
+		under7[i].CachePlanID = 7
+	}
+	under0 := predictCalls(60, 60, time.Minute, dayBefore.Add(4*time.Hour), 0.5) // each its own prompt: it does not
+	window := predictCalls(30, 1, time.Second, predictT0, 0.5)
+	for i := range window {
+		window[i].CachePlanID = []int64{7, 0, 3}[i/10]
+	}
+	e.store.calls = slices.Concat(under7, under0, window)
+	e.refresh(t, predictT0, predictT0.Add(time.Hour))
+
+	rows := e.store.list()
+	if len(rows) != 3 {
+		t.Fatalf("rows %+v: want plans 0, 3 and 7", rows)
+	}
+	p0, p3, p7 := rows[0].PredictedRead, rows[1].PredictedRead, rows[2].PredictedRead
+	if p7 == nil || *p7 <= 0.8 {
+		t.Errorf("plan 7: predicted %s, want above 0.8 from its own 60 history calls", predictF(p7))
+	}
+	if p0 == nil || *p0 >= 0.1 {
+		t.Errorf("plan 0: predicted %s, want below 0.1 from its own 60 history calls", predictF(p0))
+	}
+	if p3 == nil || *p3 <= 0.3 || *p3 >= 0.7 {
+		t.Errorf("plan 3: predicted %s, want about half from all 120 history calls (none ran under it)", predictF(p3))
+	}
+}
+
+func TestRefreshClosedDayWhole(t *testing.T) {
+	e := predictNewEnv(t, nil, core.SettingsSpec{})
+	dayBefore := predictDayOf(predictT0).Add(-predictDay)
+	e.store.calls = append(predictCalls(60, 1, time.Second, dayBefore.Add(6*time.Hour), 0.6),
+		predictCalls(60, 1, time.Second, dayBefore.Add(18*time.Hour), 0.6)...)
+	// The default window, the 24 hours to now, starts in the middle of the day before, which has closed.
+	if _, err := e.r.Refresh(context.Background(), core.CacheRefreshInput{Project: "demo", Operation: "support.reply"}); err != nil {
+		t.Fatal(err)
+	}
+	if rows := e.store.list(); len(rows) != 1 || rows[0].Calls != 120 {
+		t.Fatalf("rows %+v: want the closed day recomputed whole, 120 calls", rows)
+	}
+}
+
+func TestReportDefaultWindow(t *testing.T) {
+	e := predictNewEnv(t, nil, core.SettingsSpec{})
+	today := predictDayOf(e.clock.Now())
+	row := func(day time.Time, calls int64) core.CachePrediction {
+		return core.CachePrediction{Project: "demo", Operation: "support.reply", Variant: core.DefaultVariant, Vendor: "fake-a",
+			VendorModel: "small-1", Day: day, Calls: calls, AchievedRead: new(0.5), Tier: core.TierWarm, ComputedAt: day.Add(25 * time.Hour)}
+	}
+	e.store.rows = []core.CachePrediction{row(today.AddDate(0, 0, -7), 100), row(today.AddDate(0, 0, -6), 10)}
+	rep, err := e.r.Report(context.Background(), core.CacheReportInput{Project: "demo"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(rep.Rows) != 1 || rep.Rows[0].Calls != 10 {
+		t.Fatalf("report %+v: want today and the 6 days before, 7 days in all", rep.Rows)
 	}
 }
