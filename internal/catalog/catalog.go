@@ -35,7 +35,7 @@ type Arg struct {
 	Help       string
 	Required   bool
 	Default    string // parsed by Kind when the caller gives no value; "" means no default
-	Positional bool   // a bare word: up to two per command, first in Args; the CLI reads them in order from the bare words right after the command's words
+	Positional bool   // a bare word: up to three per command, first in Args; the CLI reads them in order from the bare words right after the command's words
 	Stdin      bool   // the CLI reads the value from standard input when it is "-"
 	File       bool   // the CLI passes the content of the file this names, or of standard input for "-"; the MCP server takes the content itself
 }
@@ -132,9 +132,10 @@ type Command struct {
 	CLIOnly bool
 }
 
-// ToolName is the MCP tool name of c: its words joined by "_". It is the only place a tool name is built.
+// ToolName is the MCP tool name of c: its words joined by "_", each "-" in a word made "_" too, so every tool name
+// has one style: "tenant-key mode" is tenant_key_mode. It is the only place a tool name is built.
 func ToolName(c Command) string {
-	return strings.Join(c.Path, "_")
+	return strings.ReplaceAll(strings.Join(c.Path, "_"), "-", "_")
 }
 
 // Usage is c's words and its positional arguments: "get <kind> <name>".
