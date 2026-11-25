@@ -29,6 +29,7 @@ import (
 	"github.com/Ken-Technology/bobr/internal/hold"
 	"github.com/Ken-Technology/bobr/internal/ledger"
 	"github.com/Ken-Technology/bobr/internal/media"
+	"github.com/Ken-Technology/bobr/internal/metrics"
 	"github.com/Ken-Technology/bobr/internal/modelcat"
 	"github.com/Ken-Technology/bobr/internal/notify"
 	"github.com/Ken-Technology/bobr/internal/otel"
@@ -213,6 +214,12 @@ func Wire(cfg config.Config, st core.Store, log *slog.Logger, version string) (a
 			return health.Round(ctx, ap.Store, ap.Notifier, ap.Metrics, ap.Clock.Now())
 		}})
 
+	callMetrics := metrics.NewObserver()
+	p.Metrics = append(p.Metrics, callMetrics)
+	if lw, ok := p.Ledger.(interface{ Stats() ledger.Stats }); ok {
+		p.Metrics = append(p.Metrics, metrics.Ledger{Stats: lw.Stats})
+	}
+
 	// observability: OTLP ingest (task 08)
 	ingest := otlp.New(p.Store, p.Registry, p.Capturer, p.Clock, log, otlp.Options{PublicURL: cfg.PublicURL})
 	p.Ingest = ingest
@@ -242,6 +249,7 @@ func Wire(cfg config.Config, st core.Store, log *slog.Logger, version string) (a
 	p.Observer = simple.Observers{
 		// observability: spans and the analytics feed.
 		otelExporter,
+		callMetrics,
 	}
 
 	p.Admitter = simple.Admitters{
