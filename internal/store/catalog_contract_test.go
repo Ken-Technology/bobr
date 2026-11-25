@@ -31,6 +31,7 @@ var catalogBuilt = map[string]bool{
 	"AddMove": true, "ListMoves": true, "UpdateMove": true, "AddNotice": true, "HasNotice": true, // catalog task 03: catalog_moves.go
 	"ListReview": true, "ResolveReview": true, // catalog task 07: catalog_review.go
 	"AddHistory": true, "History": true, // catalog task 14: catalog_history.go
+	"InputTokenP99": true, // catalog task 16: catalog_capability.go
 }
 
 // TestCatalogStubsAnswerNotBuilt calls each method of core.CatalogStore on a PG with no pool: every stub answers

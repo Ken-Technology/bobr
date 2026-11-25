@@ -20,6 +20,7 @@ import (
 	"github.com/Ken-Technology/bobr/internal/adapter/openai"
 	"github.com/Ken-Technology/bobr/internal/adapter/wire"
 	obsalerts "github.com/Ken-Technology/bobr/internal/alerts"
+	"github.com/Ken-Technology/bobr/internal/analytics"
 	"github.com/Ken-Technology/bobr/internal/api"
 	"github.com/Ken-Technology/bobr/internal/batch"
 	"github.com/Ken-Technology/bobr/internal/budget"
@@ -155,12 +156,19 @@ func Wire(cfg config.Config, st core.Store, log *slog.Logger, version string) (a
 	p.Closers = append(p.Closers, respCache.Close)
 	p.CacheAdmin = respcache.NewAdmin(p.Store, p.Clock)
 	p.Jobs = append(p.Jobs, respcache.SweepJob())
+	// The plan in force per operation variant, reloaded every minute (cache task 12).
+	cachePlanSource := promptcache.NewPlanCache(p.Store, log)
+	p.Jobs = append(p.Jobs, cachePlanSource.Job())
+	cacheKeyer, err := respcache.NewKeyer(cfg.MasterKey)
+	if err != nil {
+		return api.Parts{}, err
+	}
 	// The cache planner (internal/promptcache): one step per line. Cache tasks 07 (Fingerprint, Record),
 	// 12 (Source, Apply) and 13 (Hold) each change their own lines.
 	cachePlanner := promptcache.Chain{
 		Fingerprint: promptcache.NoFingerprint{},
-		Source:      promptcache.NoSource{},
-		Apply:       promptcache.NoApply{},
+		Source:      cachePlanSource,
+		Apply:       promptcache.NewApplier(cacheKeyer.NewMAC),
 		Hold:        promptcache.NewHold(p.Clock, p.Log),
 		Record:      promptcache.NoRecord{},
 	}
@@ -290,6 +298,10 @@ func Wire(cfg config.Config, st core.Store, log *slog.Logger, version string) (a
 	ingest := otlp.New(p.Store, p.Registry, p.Capturer, p.Clock, log, otlp.Options{PublicURL: cfg.PublicURL})
 	p.Ingest = ingest
 	p.Metrics = append(p.Metrics, ingest)
+
+	// observability: the hourly rollups (task 13), recomputed in one process at a time (the job lock).
+	p.Jobs = append(p.Jobs, api.Job{Name: "observability.rollups", Every: time.Minute,
+		Run: func(ctx context.Context, a *api.API) error { return analytics.RefreshRound(ctx, a.Parts().Store) }})
 
 	// tenancy: the tenants.
 	tkBox, err := secretbox.New(cfg.MasterKey, secretbox.PurposeTenantKeys)

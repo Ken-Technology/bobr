@@ -73,8 +73,9 @@ var measureSQL = map[string]string{
 		"sum(r.vendor_cost_usd) FILTER (WHERE "+driftSQL+")"),
 }
 
-// afterAggregation is the value the SQL gives a measure post computes: 0 until post fills it.
-const afterAggregation = "0::float8"
+// afterAggregation is the value the SQL gives a measure post computes: 0 until post fills it. It is an aggregate,
+// so a statement whose measures are all computed by post still gives one row: the totals statement has no GROUP BY.
+const afterAggregation = "(0 * count(*))::float8"
 
 // measureExpr is the SQL of measure m at grain: at the calls grain each row is one call, so calls is count(*).
 // A measure post computes is 0 in the SQL.
