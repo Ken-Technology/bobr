@@ -50,6 +50,9 @@ func (s *PG) checkVendors(ctx context.Context, tx pgx.Tx, in core.PutObject, bat
 	if err != nil {
 		return nil // check already refused it
 	}
+	if err := s.checkAdapterTypes(ctx, tx, in, decoded, batch); err != nil {
+		return err
+	}
 	// read decodes a live object's spec into dst, and leaves dst alone when the object does not exist.
 	read := func(kind core.Kind, name string, dst any) error {
 		if name == "" {

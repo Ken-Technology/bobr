@@ -176,9 +176,9 @@ const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
 // PRIVACY_CHECK is the privacy check of support.reply: its zdr requirement, which two vendors meet, and
 // an override that asks for a region no vendor of its route declares.
 const PRIVACY_CHECK: PrivacyCheck = {
-  requirements: [{ scope: 'operation support.reply', need: { zdr: true }, met_by: ['fake-a', 'fake-b'] }],
+  requirements: [{ scope: 'operation support.reply', need: 'zdr', met_by: ['fake-a', 'fake-b'] }],
   unmet: [{
-    override: 'tenant-ap.support.reply', operation: 'support.reply', need: { zdr: true, regions: ['ap'] },
+    override: 'tenant-ap.support.reply', operation: 'support.reply', need: 'zdr, region=ap',
     reasons: ['fake-a (region: eu-west-1 is not in ap)', 'fake-b (region: us is not in ap)', 'fake-c (zdr: not declared)'],
   }],
 };

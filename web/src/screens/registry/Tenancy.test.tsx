@@ -298,8 +298,8 @@ describe('tenancy: the operation card', () => {
       path: '/admin/v1/privacy/check',
       reply: () => ({
         body: {
-          requirements: [{ scope: 'operation support.private', need: { zdr: true }, met_by: null }],
-          unmet: [{ override: 'eu-tenant', operation: 'support.private', need: { regions: ['eu'] }, reasons: null }],
+          requirements: [{ scope: 'operation support.private', need: 'zdr', met_by: null }],
+          unmet: [{ override: 'eu-tenant', operation: 'support.private', need: 'region=eu', reasons: null }],
         },
       }),
     };
@@ -316,8 +316,8 @@ describe('tenancy: the operation card', () => {
       path: '/admin/v1/privacy/check',
       reply: () => ({
         body: {
-          requirements: [{ scope: 'operation support.private', need: { zdr: true }, met_by: ['fake-z'] }],
-          unmet: [{ override: 'eu-tenant', operation: 'support.private', need: { regions: ['eu'] }, reasons: ['fake-z (region: eu-west-1 is not in eu)'] }],
+          requirements: [{ scope: 'operation support.private', need: 'zdr', met_by: ['fake-z'] }],
+          unmet: [{ override: 'eu-tenant', operation: 'support.private', need: 'region=eu', reasons: ['fake-z (region: eu-west-1 is not in eu)'] }],
         },
       }),
     };
@@ -330,6 +330,23 @@ describe('tenancy: the operation card', () => {
     expect(within(c).queryByText('No requirement to check.')).toBeNull();
     const asked = calls.find((x) => x.path === '/admin/v1/privacy/check')!;
     expect(asked.query.get('operation')).toBe('support.private');
+  });
+
+  it("names the operation for an unmet pair of its own requirement", async () => {
+    const check: FixtureRoute = {
+      method: 'GET',
+      path: '/admin/v1/privacy/check',
+      reply: () => ({
+        body: {
+          requirements: [{ scope: 'operation support.private', need: 'zdr', met_by: [] }],
+          unmet: [{ override: '', operation: 'support.private', need: 'zdr', reasons: ['fake-a (zdr: not declared)'] }],
+        },
+      }),
+    };
+    renderWithApp({ routes: [check, ...routes([])], hash: '#/operations/support.private' });
+    const c = await card();
+    const unmet = await within(c).findByText(/^Operation support.private/);
+    expect(unmet.textContent).toBe('Operation support.private: zdr - no vendor meets it (fake-a (zdr: not declared))');
   });
 
   it('the check not built yet', async () => {
