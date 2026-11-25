@@ -1,0 +1,52 @@
+[
+  {"in": "status:error", "out": [{"key": "status", "op": "eq", "values": ["error"]}]},
+  {"in": "tool:refund,lookup_order", "out": [{"key": "tool", "op": "eq", "values": ["refund", "lookup_order"]}]},
+  {"in": "-tag:beta", "out": [{"key": "tag", "op": "eq", "values": ["beta"], "negate": true}]},
+  {"in": "env:staging", "out": [{"key": "environment", "op": "eq", "values": ["staging"]}]},
+  {"in": "meta.plan:pro", "out": [{"key": "meta.plan", "op": "eq", "values": ["pro"]}]},
+  {"in": "name:invoke*", "out": [{"key": "name", "op": "prefix", "values": ["invoke"]}]},
+  {"in": "cost:>0.5", "out": [{"key": "cost", "op": "gt", "values": ["0.5"]}]},
+  {"in": "duration:>=1000 steps:<10", "out": [
+    {"key": "duration", "op": "gte", "values": ["1000"]},
+    {"key": "steps", "op": "lt", "values": ["10"]}
+  ]},
+  {"in": "calls:<=3 tokens:>100", "out": [
+    {"key": "calls", "op": "lte", "values": ["3"]},
+    {"key": "tokens", "op": "gt", "values": ["100"]}
+  ]},
+  {"in": "sensitive:true", "out": [{"key": "sensitive", "op": "eq", "values": ["true"]}]},
+  {"in": "user:\"user 7\"", "out": [{"key": "user", "op": "eq", "values": ["user 7"]}]},
+  {"in": "trace_id:0af7651916cd43dd8448eb211c80319c type:tool", "out": [
+    {"key": "trace_id", "op": "eq", "values": ["0af7651916cd43dd8448eb211c80319c"]},
+    {"key": "type", "op": "eq", "values": ["tool"]}
+  ]},
+  {"in": "status:error tool:refund failed:refund env:staging tag:vip meta.plan:pro", "out": [
+    {"key": "status", "op": "eq", "values": ["error"]},
+    {"key": "tool", "op": "eq", "values": ["refund"]},
+    {"key": "failed", "op": "eq", "values": ["refund"]},
+    {"key": "environment", "op": "eq", "values": ["staging"]},
+    {"key": "tag", "op": "eq", "values": ["vip"]},
+    {"key": "meta.plan", "op": "eq", "values": ["pro"]}
+  ]},
+  {"in": "user:user-7 cost:>0", "out": [
+    {"key": "user", "op": "eq", "values": ["user-7"]},
+    {"key": "cost", "op": "gt", "values": ["0"]}
+  ]},
+  {"in": "step:lookup_order operation:support.reply model:small-1 agent:support-bot session:sess-42 tenant:t1 release:1.4.0", "out": [
+    {"key": "step", "op": "eq", "values": ["lookup_order"]},
+    {"key": "operation", "op": "eq", "values": ["support.reply"]},
+    {"key": "model", "op": "eq", "values": ["small-1"]},
+    {"key": "agent", "op": "eq", "values": ["support-bot"]},
+    {"key": "session", "op": "eq", "values": ["sess-42"]},
+    {"key": "tenant", "op": "eq", "values": ["t1"]},
+    {"key": "release", "op": "eq", "values": ["1.4.0"]}
+  ]},
+  {"in": "colour:red", "error": "unknown key colour"},
+  {"in": "meta.:x", "error": "unknown key meta."},
+  {"in": "tool:>3", "error": "only cost, duration, steps, calls and tokens take >, >=, < and <="},
+  {"in": "cost:>abc", "error": "cost takes a number"},
+  {"in": "sensitive:maybe", "error": "sensitive takes true or false"},
+  {"in": "tool:", "error": "tool needs a value"},
+  {"in": "name:\"open", "error": "unclosed quote"},
+  {"in": "tool:a*,b", "error": "tool mixes exact and prefix values"}
+]

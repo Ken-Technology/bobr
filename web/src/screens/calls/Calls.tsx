@@ -10,9 +10,9 @@ import { dateShort, duration, money, timeOfDay } from '../../lib/format';
 import { navigate } from '../../shell/route';
 import { FilterBar } from '../../ui/FilterBar';
 import { type Filters, filterHref, filtersFrom } from '../../ui/filter';
-import { Button, EmptyState, ErrorState, Icon, PageHeader, Segmented, Status } from '../../ui/kit';
+import { Button, EmptyState, ErrorState, Icon, PageHeader, Pill, Segmented, Status } from '../../ui/kit';
 import { CallPanel } from './CallPanel';
-import { CALL_FACETS, type CallGroup, callQuery, groupCalls, statusOf } from './calls';
+import { CALL_FACETS, type CallGroup, callQuery, groupCalls, pickOf, statusOf } from './calls';
 import './calls.css';
 
 const PAGE = 100;
@@ -95,9 +95,13 @@ function Row({ g, open, filters, now }: { g: CallGroup; open: boolean; filters: 
         <span className="mono">{r.operation}</span>
         {r.sensitive && <span className="lk" title="Sensitive: text never stored"><Icon name="lock" size={12} /></span>}
       </span>
-      <span className="cell c-model"><span className="mono">{r.model}</span></span>
+      <span className="cell c-model">
+        <span className="mono">{r.model}</span>
+        {pickOf(r)?.stale && <Pill tone="amber" title={`Picked ${r.picked}; ${r.model} ran`}>stale</Pill>}
+      </span>
       <span className="cell c-vendor">
         <span className="mono">{r.vendor}</span>
+        {r.payer === 'tenant' && <Pill tone="outline" title="Paid by the tenant's own key">tenant key</Pill>}
         {tries > 1 && <span className="fbk" title={`Fell back after ${tries} attempts`}><Icon name="fallback" size={14} /></span>}
       </span>
       <span className="r c-cost">{money(g.cost)}</span>

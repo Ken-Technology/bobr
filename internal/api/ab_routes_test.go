@@ -22,7 +22,6 @@ var abRoutes = []struct {
 	{"GET /admin/v1/experiments", core.RoleRead},
 	{"POST /admin/v1/experiments/{name}/stop", core.RoleChange},
 	{"POST /admin/v1/experiments/{name}/conclude", core.RoleChange},
-	{"GET /admin/v1/experiments/{name}/report", core.RoleRead},
 	{"GET /admin/v1/experiments/{name}/history", core.RoleRead},
 	{"POST /admin/v1/experiments/{name}/replay", core.RoleChange},
 	{"GET /admin/v1/operations/{name}/plan", core.RoleRead},
