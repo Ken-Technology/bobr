@@ -32,6 +32,7 @@ type nativeCallRequest struct {
 	Variables json.RawMessage `json:"variables,omitempty"`
 
 	Privacy *core.PrivacyNeed `json:"privacy,omitempty"` // tenancy: as X-Bobr-Privacy
+	Pick    string            `json:"pick,omitempty"`    // tenancy: as X-Bobr-Pick
 }
 
 // nativeCallResponse is the 200 body of POST /v1/calls (NativeCallResponse in api/openapi.yaml).
@@ -60,6 +61,8 @@ type nativeAttempt struct {
 	CostSource  core.CostSource `json:"cost_source"`
 	FellBack    bool            `json:"fell_back"`
 	SchemaMode  string          `json:"schema_mode,omitempty"`
+	Payer       string          `json:"payer,omitempty"`         // tenancy: as the row's
+	TenantKeyID string          `json:"tenant_key_id,omitempty"` // tenancy: as the row's; absent for the operator's key
 }
 
 // nativeAttempts lists the rows of a call, in order, each usage without the vendor's raw object.
@@ -70,7 +73,8 @@ func nativeAttempts(rows []core.CallRow) []nativeAttempt {
 		u.Raw = nil
 		out = append(out, nativeAttempt{Attempt: r.Attempt, Vendor: r.Vendor, VendorModel: r.VendorModel, Tier: r.Tier,
 			Status: r.Status, ErrorKind: r.ErrorKind, HTTPStatus: r.HTTPStatus, LatencyMS: r.LatencyMS, Usage: u,
-			CostUSD: r.CostUSD, CostSource: r.CostSource, FellBack: r.FellBack, SchemaMode: r.SchemaMode})
+			CostUSD: r.CostUSD, CostSource: r.CostSource, FellBack: r.FellBack, SchemaMode: r.SchemaMode,
+			Payer: r.Payer, TenantKeyID: r.TenantKeyID})
 	}
 	return out
 }
@@ -112,6 +116,13 @@ func (a *API) nativeCall(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	in.Variant, in.Run = cmp.Or(bv, in.Variant), cmp.Or(br, in.Run)
+	// tenancy: the body's pick as variant is: both set with different values is refused; the pipeline checks the value.
+	bp := strings.TrimSpace(body.Pick)
+	if bp != "" && in.Pick != "" && bp != in.Pick {
+		bad(http.StatusBadRequest, "invalid", "pick is set in the body and in X-Bobr-Pick with different values")
+		return
+	}
+	in.Pick = cmp.Or(bp, in.Pick)
 	// prompts: the top-level variables go on the request, where the fill step reads them. A number or a
 	// boolean is written as JSON writes it; request.variables takes strings only.
 	if v := bytes.TrimSpace(body.Variables); len(v) > 0 && string(v) != "null" {
