@@ -181,6 +181,18 @@ A job of another `call` key answers `not_found`. The flags of `batch create` set
 
 A request that fails exits with its code (3 to 6, as above). When the job was already created, stderr also says `job <id> is left as it is; cancel it with: bobr batch cancel <id>`. Ctrl-C exits 1 and, once the job is created, names it as above; a job it stops waiting for runs on.
 
+## `bobr privacy check`
+
+`bobr privacy check` lists each operation and variant that requires privacy, with the vendors of its route that meet it, and every pair no vendor meets: an override and an operation it reaches, or an operation whose own requirement nothing meets. A call of such a pair fails closed with `privacy_unmet`. `--op <operation>` keeps only that operation and its variants, and `--tenant <tenant>` only the overrides of that tenant. It is also the MCP tool `privacy_check`.
+
+```
+operation support.private: zdr, met by fake-z
+eu-tenant: support.mixed needs region=eu; no vendor meets it: fake-a (region: none declared); fake-r (region: us is not in eu)
+1 requirements, 1 unmet
+```
+
+It exits 0 when nothing is unmet and 7 when something is. It always decides, so it never exits 8; any other failure keeps the codes above. `--json` prints the report as `GET /admin/v1/privacy/check` answers it.
+
 ## `--curl`
 
 Every catalog command takes `--curl`: it prints the request the command would send as one `curl` line, and sends nothing. The line has the method, the URL with its query, the headers and the JSON body. The key is never printed: the line sends `"Authorization: Bearer $BOBR_KEY"`, so the shell fills it in when you run the line. Set `BOBR_KEY` in that shell when your key lives in the config file.

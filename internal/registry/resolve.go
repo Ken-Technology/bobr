@@ -243,8 +243,10 @@ func ResolveFrom(snap *core.Snapshot, in core.ResolveInput) (*core.Resolved, err
 	return res, nil
 }
 
-// overrideRank orders overrides from the widest to the narrowest: who*2 + target, where who is 1 for a
-// tenant, 2 for an entity and 3 for both, and target is 0 for a group and 1 for an operation.
+// overrideRank orders overrides from the widest to the narrowest: who*3 + target, where who is 1 for a
+// tenant, 2 for an entity and 3 for both, and target is 0 for none (the override applies across the project),
+// 1 for a group and 2 for an operation. A project-wide override ranks below a group or operation override of
+// the same tenant and entity, and above every override of a narrower who.
 func overrideRank(o core.OverrideSpec) int {
 	who := 0
 	if o.Tenant != "" {
@@ -254,10 +256,13 @@ func overrideRank(o core.OverrideSpec) int {
 		who += 2
 	}
 	target := 0
-	if o.Operation != "" {
+	switch {
+	case o.Operation != "":
+		target = 2
+	case o.Group != "":
 		target = 1
 	}
-	return who*2 + target
+	return who*3 + target
 }
 
 // overrideMatches reports whether every field the override sets equals the call's. An override that names
