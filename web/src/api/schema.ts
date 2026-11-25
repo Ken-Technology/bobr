@@ -9312,7 +9312,8 @@ export interface components {
         /**
          * @description One row. `keys` holds one value per key and time column (`_other` for
          *     the folded rest; a time key is the bucket's start in RFC 3339, UTC).
-         *     `values` holds one value per measure, null when it has none.
+         *     `values` holds one value per measure, in the order of `measures`; a
+         *     ratio or a percentile over no rows is 0.
          */
         QueryRow: {
             keys: string[];

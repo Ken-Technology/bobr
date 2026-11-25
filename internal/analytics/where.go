@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/Ken-Technology/bobr/internal/core"
 )
@@ -25,6 +26,10 @@ var wholeFilterKeys = []string{"latency", "ttft", "tokens", "attempt", "tier"}
 var tokenColumns = []string{"input_tokens", "cache_read_tokens", "cache_write_tokens", "cache_write_long_tokens",
 	"reasoning_tokens", "output_tokens"}
 
+// maxNumberLen is the longest number a filter takes: a cost goes to Postgres as written, and a numeric with
+// thousands of digits overflows there. A ledger cost has at most 18 digits.
+const maxNumberLen = 40
+
 var (
 	decimalNumber = regexp.MustCompile(`^[+-]?([0-9]+(\.[0-9]*)?|\.[0-9]+)$`)
 	wholeNumber   = regexp.MustCompile(`^[+-]?[0-9]+$`)
@@ -32,8 +37,11 @@ var (
 )
 
 // ParseWhere reads the filter grammar of spec 3.6 into filters. An empty string gives no filters. Every error
-// wraps core.ErrInvalid.
+// wraps core.ErrInvalid. Text Postgres cannot hold (a NUL byte, bytes that are not UTF-8) is refused here.
 func ParseWhere(s string) ([]core.Filter, error) {
+	if strings.ContainsRune(s, 0) || !utf8.ValidString(s) {
+		return nil, invalid("a filter holds a NUL byte or text that is not UTF-8")
+	}
 	terms, err := splitTerms(s)
 	if err != nil {
 		return nil, err
@@ -218,7 +226,7 @@ func parseTerm(t string) (core.Filter, error) {
 
 // checkNumber checks one value of a numeric key: a decimal number for cost, a whole number for the others.
 func checkNumber(key, name, v string) error {
-	if !decimalNumber.MatchString(v) {
+	if len(v) > maxNumberLen || !decimalNumber.MatchString(v) {
 		return invalid("%s takes a number", key)
 	}
 	if slices.Contains(wholeFilterKeys, name) {
@@ -238,9 +246,10 @@ func checkNumber(key, name, v string) error {
 //
 // Per filter: eq is col = ANY($n) with one array parameter of the column's type (text, bigint, numeric or
 // boolean); prefix is (col LIKE $n ESCAPE '\' OR ...), each value with \, % and _ escaped and % added; gt, gte,
-// lt and lte are col > $n and so on; Negate wraps the condition in NOT (...). prompt is name@version, tagged is
-// run <> ” (true) or run = ” (false), tokens the sum of the six token columns. Filters are joined with AND;
-// no filters give TRUE.
+// lt and lte are col > $n and so on; Negate wraps the condition in NOT (...). prompt is name@version, or ""
+// for a row with no prompt, as the prompt dimension groups it; tagged is run <> ” (true) or run = ” (false),
+// tokens the sum of the six token columns. A cost goes as text cast to numeric, so it compares to the
+// nano-dollar. Filters are joined with AND; no filters give TRUE.
 func WhereSQL(alias string, filters []core.Filter, args *[]any) (string, error) {
 	if len(filters) == 0 {
 		return "TRUE", nil
@@ -269,7 +278,9 @@ func filterColumn(alias, key string) (string, string, error) {
 	}
 	switch key {
 	case "prompt":
-		return "(" + col("prompt_name") + " || '@' || " + col("prompt_version") + "::text)", "text", nil
+		// The prompt dimension's own expression (core.Dimensions), so a by prompt key filters back to its rows.
+		return "(CASE WHEN " + col("prompt_name") + " = '' THEN '' ELSE " + col("prompt_name") + " || '@' || " +
+			col("prompt_version") + "::text END)", "text", nil
 	case "call_id":
 		return col("call_id") + "::text", "text", nil
 	case "tokens":
@@ -280,7 +291,7 @@ func filterColumn(alias, key string) (string, string, error) {
 		return "(" + strings.Join(sum, " + ") + ")", "bigint", nil
 	case "cost":
 		return col("cost_usd"), "numeric", nil
-	case "latency", "ttft", "attempt", "tier":
+	case "latency", "ttft", "attempt", "tier", "model_version":
 		d, _ := core.DimensionByName(key)
 		return col(d.Column), "bigint", nil
 	case "stream", "trusted":
@@ -359,7 +370,7 @@ func filterSQL(alias string, f core.Filter, args *[]any) (string, error) {
 		switch x := v.(type) {
 		case []int64:
 			one = x[0]
-		case []float64:
+		case []string:
 			one = x[0]
 		}
 		return col + " " + ops[f.Op] + " " + param(one) + castOf(typ, ""), nil
@@ -368,15 +379,20 @@ func filterSQL(alias string, f core.Filter, args *[]any) (string, error) {
 }
 
 // castOf is the cast a parameter of typ gets, so its type never depends on the column's: numbers are bigint or
-// numeric whatever the column's own width. Text and boolean take the column's type.
+// numeric whatever the column's own width. A numeric is sent as text and cast in SQL, so it keeps every digit.
+// Text and boolean take the column's type.
 func castOf(typ, suffix string) string {
-	if typ == "bigint" || typ == "numeric" {
-		return "::" + typ + suffix
+	switch typ {
+	case "bigint":
+		return "::bigint" + suffix
+	case "numeric":
+		return "::text" + suffix + "::numeric" + suffix
 	}
 	return ""
 }
 
-// typedValues turns the values of a filter into one Go slice of the column's type.
+// typedValues turns the values of a filter into one Go slice of the column's type. A numeric stays text, as
+// written: castOf casts it in SQL.
 func typedValues(key, typ string, values []string) (any, error) {
 	switch typ {
 	case "bigint":
@@ -390,15 +406,12 @@ func typedValues(key, typ string, values []string) (any, error) {
 		}
 		return out, nil
 	case "numeric":
-		out := make([]float64, len(values))
-		for i, v := range values {
-			n, err := strconv.ParseFloat(v, 64)
-			if err != nil || !decimalNumber.MatchString(v) {
+		for _, v := range values {
+			if len(v) > maxNumberLen || !decimalNumber.MatchString(v) {
 				return nil, invalid("%s takes a number", key)
 			}
-			out[i] = n
 		}
-		return out, nil
+		return slices.Clone(values), nil
 	case "boolean":
 		out := make([]bool, len(values))
 		for i, v := range values {

@@ -277,3 +277,21 @@ func TestSQLHelpers(t *testing.T) {
 		}
 	}
 }
+
+// TestMeasureIndex: measureIndex counts only the measure columns, so it skips each by key and the time bucket,
+// and answers -1 for a measure the query does not ask for, a key column and the time column.
+func TestMeasureIndex(t *testing.T) {
+	q := core.QuerySpec{Measures: []string{"calls", "cost_usd", "cache_share"}, By: []string{"operation", "vendor"}, Interval: "hour"}
+	res := &core.QueryResult{Columns: columns(q)}
+	for name, want := range map[string]int{
+		"calls": 0, "cost_usd": 1, "cache_share": 2,
+		"errors": -1, "operation": -1, "vendor": -1, "hour": -1,
+	} {
+		if got := measureIndex(res, name); got != want {
+			t.Errorf("measureIndex(%s) = %d, want %d", name, got, want)
+		}
+	}
+	if got := measureIndex(&core.QueryResult{Columns: columns(core.QuerySpec{Measures: []string{"calls"}})}, "calls"); got != 0 {
+		t.Errorf("without keys: measureIndex(calls) = %d, want 0", got)
+	}
+}

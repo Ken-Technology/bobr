@@ -123,6 +123,9 @@ func TestQueryRouteRefusals(t *testing.T) {
 		{`{"measures":["calls"],"limit":51}`, "limit must be from 1 to 50, got 51"},
 		{`{"measures":["error_rate"],"grain":"attempts"}`, "error_rate reads calls: use grain calls (bobr query --calls)"},
 		{`{"measures":["calls"],"order":"delta:calls"}`, "order delta:calls needs compare: a delta is the change against the earlier window"},
+		{`{"measures":["calls"],"where":"model_version:abc"}`, "model_version takes a whole number"},
+		{`{"measures":["calls"],"where":"model_version:1*"}`, "model_version takes no prefix"},
+		{`{"measures":["calls"],"where":"tenant:a\u0000b"}`, "a filter holds a NUL byte or text that is not UTF-8"},
 	} {
 		resp, body := srv.Do(t, "POST", "/admin/v1/query", c.body)
 		wantError(t, resp, body, http.StatusBadRequest, "invalid", c.msg)

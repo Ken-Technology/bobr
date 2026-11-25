@@ -690,6 +690,111 @@ func TestQueryEchoesFilters(t *testing.T) {
 	}
 }
 
+// TestQueryFilterEveryKey: a filter on every key of the catalog, with values of every shape, runs against
+// Postgres at both grains and answers rows or an ErrInvalid (400), never a database error (500): each parameter
+// has its column's type, and text Postgres refuses is refused before it gets there.
+func TestQueryFilterEveryKey(t *testing.T) {
+	ctx := context.Background()
+	st := testdb.Store(t)
+	queryFive(t, st)
+	values := []string{"x", "1", "-1", "1.5", "x*", "1*", "true", ">1", "<=0.5", `""`, `"a b"`, "9223372036854775808",
+		"a\x00b", "\xff"}
+	for _, d := range core.Dimensions {
+		for _, v := range values {
+			for _, grain := range []string{core.GrainAttempts, core.GrainCalls} {
+				where := d.Name + ":" + v
+				q := queryWindow(core.QuerySpec{Grain: grain, Measures: []string{"calls"}, By: []string{"vendor"}, Where: where})
+				if _, err := st.Query(ctx, ledgerProject, q); err != nil && !errors.Is(err, core.ErrInvalid) {
+					t.Errorf("%q at %s: %v, want rows or an ErrInvalid", where, grain, err)
+				}
+			}
+		}
+	}
+
+	// model_version is a bigint: a whole number matches, anything else is a 400 with its message.
+	v := queryValues(t, st, queryWindow(core.QuerySpec{Measures: []string{"calls"}, Where: "model_version:2"}))
+	if v["calls"] != 3 {
+		t.Fatalf("model_version:2: %v calls, want 3", v["calls"])
+	}
+	for where, want := range map[string]string{
+		"model_version:abc": "model_version takes a whole number",
+		"model_version:1*":  "model_version takes no prefix",
+		"tenant:a\x00b":     "a filter holds a NUL byte or text that is not UTF-8",
+	} {
+		_, err := st.Query(ctx, ledgerProject, queryWindow(core.QuerySpec{Measures: []string{"calls"}, Where: where}))
+		if !errors.Is(err, core.ErrInvalid) || err.Error() != want {
+			t.Errorf("%q: %v, want an ErrInvalid %q", where, err, want)
+		}
+	}
+}
+
+// TestQueryFilterPrompt: prompt:"" finds the calls a by prompt breakdown shows under "", and each key of that
+// breakdown filters back to its own calls, so a chip taken from a row finds the row's calls.
+func TestQueryFilterPrompt(t *testing.T) {
+	st := testdb.Store(t)
+	bare := func(m int) core.CallRow {
+		r := queryAttempt(core.NewID(), 1, "support.reply", "fake-a", "ok", 0.000001, queryT0.Add(time.Duration(m)*time.Minute))
+		r.PromptName, r.PromptVersion = "", 0
+		return r
+	}
+	queryInsert(t, st,
+		queryAttempt(core.NewID(), 1, "support.reply", "fake-a", "ok", 0.000001, queryT0.Add(1*time.Minute)), // reply@4
+		bare(2), bare(3),
+	)
+	res := queryRun(t, st, queryWindow(core.QuerySpec{Measures: []string{"calls"}, By: []string{"prompt"}}))
+	got := map[string]float64{}
+	for _, r := range res.Rows {
+		got[r.Keys[0]] = *r.Values[0]
+	}
+	if want := map[string]float64{"reply@4": 1, "": 2}; !reflect.DeepEqual(got, want) {
+		t.Fatalf("by prompt: %v, want %v", got, want)
+	}
+	for key, n := range got {
+		for _, grain := range []string{core.GrainAttempts, core.GrainCalls} {
+			v := queryValues(t, st, queryWindow(core.QuerySpec{Grain: grain, Measures: []string{"calls"}, Where: `prompt:"` + key + `"`}))
+			if v["calls"] != n {
+				t.Errorf("prompt:%q at %s: %v calls, want %v", key, grain, v["calls"], n)
+			}
+		}
+	}
+	v := queryValues(t, st, queryWindow(core.QuerySpec{Measures: []string{"calls"}, Where: `-prompt:""`}))
+	if v["calls"] != 1 {
+		t.Fatalf(`-prompt:"": %v calls, want 1`, v["calls"])
+	}
+}
+
+// TestQueryFilterCostExact: a cost filter compares to the nano-dollar at 18 digits, where a float64 would round
+// two costs a nano-dollar apart to one number.
+func TestQueryFilterCostExact(t *testing.T) {
+	ctx := context.Background()
+	st := testdb.Store(t)
+	a, b := core.NewID(), core.NewID()
+	queryInsert(t, st,
+		queryAttempt(a, 1, "support.reply", "fake-a", "ok", 0, queryT0.Add(1*time.Minute)),
+		queryAttempt(b, 1, "support.reply", "fake-a", "ok", 0, queryT0.Add(2*time.Minute)),
+	)
+	for id, cost := range map[string]string{a: "123456789.123456789", b: "123456789.123456788"} {
+		if _, err := st.Pool().Exec(ctx, "UPDATE calls SET cost_usd = $1::numeric WHERE call_id = $2::uuid", cost, id); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for where, want := range map[string]float64{
+		"cost:123456789.123456789":                     1,
+		"cost:123456789.123456789,123456789.123456788": 2,
+		"cost:>123456789.123456788":                    1,
+		"cost:>=123456789.123456788":                   2,
+		"cost:<123456789.123456789":                    1,
+		"cost:<=123456789.123456787":                   0,
+	} {
+		for _, grain := range []string{core.GrainAttempts, core.GrainCalls} {
+			v := queryValues(t, st, queryWindow(core.QuerySpec{Grain: grain, Measures: []string{"calls"}, Where: where}))
+			if v["calls"] != want {
+				t.Errorf("%s at %s: %v calls, want %v", where, grain, v["calls"], want)
+			}
+		}
+	}
+}
+
 // TestQueryStatementTimeout: a statement past the timeout answers the 15-second message as ErrInvalid; the
 // timeout is set on the query's transaction only.
 func TestQueryStatementTimeout(t *testing.T) {
