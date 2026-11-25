@@ -42,5 +42,38 @@
   {"n": [510, 240, 250], "p": [0.5, 0.25, 0.25], "bf": 0.11993961378649384},
   {"n": [951, 49], "p": [0.95, 0.05], "bf": 0.30247158916253153},
   {"n": [5000, 5200], "p": [0.5, 0.5], "bf": 0.6853798947554111}
+ ],
+ "fixed": [
+  {"v": 1.0, "alpha": 0.05, "h": 1.959963984540054},
+  {"v": 1.0, "alpha": 0.025, "h": 2.241402727604947},
+  {"v": 2.5e-07, "alpha": 0.05, "h": 0.000979981992270027},
+  {"v": 0.3, "alpha": 0.025, "h": 1.2276668343628365},
+  {"v": 1.3e-05, "alpha": 0.05, "h": 0.007066750644321874},
+  {"v": 12.0, "alpha": 0.025, "h": 7.764446808870464},
+  {"v": 0.004, "alpha": 0.0125, "h": 0.15796876446829028},
+  {"v": 1.0, "alpha": 0.2, "h": 1.2815515655446004}
+ ],
+ "equivalent": [
+  {"low": -0.03, "high": 0.02, "mde": 0.05, "ok": true},
+  {"low": -0.05, "high": 0.05, "mde": 0.05, "ok": true},
+  {"low": -0.051, "high": 0.02, "mde": 0.05, "ok": false},
+  {"low": -0.02, "high": 0.0501, "mde": 0.05, "ok": false},
+  {"low": -0.2, "high": 0.2, "mde": 0.05, "ok": false},
+  {"low": 0.06, "high": 0.08, "mde": 0.05, "ok": false},
+  {"low": -0.01, "high": 0.01, "mde": 0.0, "ok": false},
+  {"low": -0.001, "high": 0.004, "mde": 0.01, "ok": true}
+ ],
+ "needed": [
+  {"d": -0.0005, "v": 1.2e-07, "n": 500, "alpha": 0.05, "n_star": 5000, "fixed": false, "units": 2214, "over10x": false},
+  {"d": -0.0005, "v": 1.2e-07, "n": 500, "alpha": 0.05, "n_star": 5000, "fixed": true, "units": 922, "over10x": false},
+  {"d": 0.008, "v": 1.333e-05, "n": 500, "alpha": 0.025, "n_star": 20000, "fixed": false, "units": 1474, "over10x": false},
+  {"d": 0.008, "v": 1.333e-05, "n": 500, "alpha": 0.025, "n_star": 20000, "fixed": true, "units": 524, "over10x": false},
+  {"d": 0.02, "v": 0.00031, "n": 1010, "alpha": 0.05, "n_star": 2000, "fixed": false, "units": 8084, "over10x": false},
+  {"d": -0.0031, "v": 2.2e-06, "n": 990, "alpha": 0.025, "n_star": 5000, "fixed": true, "units": 1139, "over10x": false},
+  {"d": 0.0001, "v": 1e-05, "n": 1000, "alpha": 0.05, "n_star": 5000, "fixed": false, "units": 0, "over10x": true},
+  {"d": 0.0001, "v": 1e-05, "n": 100, "alpha": 0.05, "n_star": 5000, "fixed": true, "units": 0, "over10x": true},
+  {"d": 0.0, "v": 1e-05, "n": 1000, "alpha": 0.05, "n_star": 5000, "fixed": false, "units": 0, "over10x": false},
+  {"d": 0.01, "v": 1e-05, "n": 0, "alpha": 0.05, "n_star": 5000, "fixed": true, "units": 0, "over10x": false},
+  {"d": 1.0, "v": 0.01, "n": 1000, "alpha": 0.05, "n_star": 5000, "fixed": false, "units": 1000, "over10x": false}
  ]
 }

@@ -56,6 +56,10 @@ const bobr = new Bobr({
 
 With no cached config, or no key for that vendor, the call fails with `gateway_unreachable`. So does a call whose config bobr marked `no_direct_fallback` (a rule that must hold even while the gateway is down): it never goes to the vendor directly. A call that names a variant falls back only on that variant's own config. Only vendors with an OpenAI-compatible API (`openai` adapter) can be called directly for now. The direct call goes only to an https endpoint or one on this machine: the app's vendor key never travels over plain http. The config file holds no keys. On Unix the client ignores a config file that its group or other users may read, write or run: another local user could plant a `base_url` there that receives your vendor key. With a config file, the queue of ledger rows for direct calls is kept next to it in `<configPath>.queue`, written before a direct call returns and ignored on the same terms, so the rows survive a restart while the gateway is down. Give each process its own `configPath`: processes that share one overwrite each other's queue.
 
+## Traces
+
+When your app traces with OpenTelemetry, a call or stream made inside a span joins that span's trace with no code change. When you set no `traceparent`, the client sends the active span's `traceparent`, and its `tracestate` when that is printable ASCII of at most 512 bytes, so bobr's spans for the call land in your trace. This needs `@opentelemetry/api` 1.1 or later, an optional peer dependency the client loads on its first call, and a registered context manager, which any OpenTelemetry SDK sets up. Without them a call carries no trace context and works as before. A `traceparent` you set yourself, with your `tracestate` when you set one, overrides the active span; a `tracestate` without a `traceparent` is never sent. Every result carries `traceId`: bobr's `X-Bobr-Trace-Id` (`""` when absent), or on a direct call the trace id of its ledger row.
+
 ## Errors
 
 Every error is a `BobrError` with these fields:

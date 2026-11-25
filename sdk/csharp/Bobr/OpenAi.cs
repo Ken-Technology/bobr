@@ -77,6 +77,7 @@ static class OpenAi
         CostUsd = double.TryParse(Header(headers, "X-Bobr-Cost"), NumberStyles.Float, CultureInfo.InvariantCulture, out var cost) && double.IsFinite(cost) ? cost : null,
         FellBack = Header(headers, "X-Bobr-Fell-Back") == "true",
         Via = via,
+        TraceId = Header(headers, "X-Bobr-Trace-Id"),
     };
 
     // ContentText is a message content: a string, or the text parts of an array joined.

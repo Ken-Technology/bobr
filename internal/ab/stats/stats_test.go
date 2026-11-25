@@ -37,6 +37,27 @@ type vectors struct {
 		P  []float64 `json:"p"`
 		BF float64   `json:"bf"`
 	} `json:"split"`
+	Fixed []struct {
+		V     float64 `json:"v"`
+		Alpha float64 `json:"alpha"`
+		H     float64 `json:"h"`
+	} `json:"fixed"`
+	Equivalent []struct {
+		Low  float64 `json:"low"`
+		High float64 `json:"high"`
+		MDE  float64 `json:"mde"`
+		OK   bool    `json:"ok"`
+	} `json:"equivalent"`
+	Needed []struct {
+		D       float64 `json:"d"`
+		V       float64 `json:"v"`
+		N       int64   `json:"n"`
+		Alpha   float64 `json:"alpha"`
+		NStar   float64 `json:"n_star"`
+		Fixed   bool    `json:"fixed"`
+		Units   int64   `json:"units"`
+		Over10x bool    `json:"over10x"`
+	} `json:"needed"`
 }
 
 type halfWidthCase struct {
@@ -193,5 +214,48 @@ func TestSplitStatus(t *testing.T) {
 		if got := stats.SplitStatus(c.units, c.leak, c.crossovers, c.bf); got != c.want {
 			t.Errorf("SplitStatus(%d, %d, %d, %v) = %s, want %s", c.units, c.leak, c.crossovers, c.bf, got, c.want)
 		}
+	}
+}
+
+// TestFixedEquivNeededVectors: the fixed half-width, the equivalence check and the units still needed match the
+// reference, whole numbers exactly, and Z(0.975) is 1.959964.
+func TestFixedEquivNeededVectors(t *testing.T) {
+	v := readVectors(t)
+	if len(v.Fixed) < 6 || len(v.Equivalent) < 6 || len(v.Needed) < 6 {
+		t.Fatalf("%d fixed, %d equivalent and %d needed cases, want at least 6 each", len(v.Fixed), len(v.Equivalent), len(v.Needed))
+	}
+	for _, c := range v.Fixed {
+		if got := stats.FixedHalfWidth(c.V, c.Alpha); !near(got, c.H) {
+			t.Errorf("FixedHalfWidth(%v, %v) = %v, want %v", c.V, c.Alpha, got, c.H)
+		}
+	}
+	for _, c := range v.Equivalent {
+		if got := stats.Equivalent(c.Low, c.High, c.MDE); got != c.OK {
+			t.Errorf("Equivalent(%v, %v, %v) = %v, want %v", c.Low, c.High, c.MDE, got, c.OK)
+		}
+	}
+	modes := map[bool]int{}
+	for _, c := range v.Needed {
+		units, over := stats.UnitsNeeded(c.D, c.V, c.N, c.Alpha, c.NStar, c.Fixed)
+		if units != c.Units || over != c.Over10x {
+			t.Errorf("UnitsNeeded(%v, %v, %d, %v, %v, fixed %v) = %d, %v; want %d, %v",
+				c.D, c.V, c.N, c.Alpha, c.NStar, c.Fixed, units, over, c.Units, c.Over10x)
+		}
+		if c.Units > 0 {
+			modes[c.Fixed]++
+		}
+	}
+	if modes[true] == 0 || modes[false] == 0 {
+		t.Errorf("the needed cases with an answer by mode (fixed true/false): %v, want both", modes)
+	}
+
+	if got := strconv.FormatFloat(stats.Z(0.975), 'f', 6, 64); got != "1.959964" {
+		t.Errorf("Z(0.975) = %s, want 1.959964", got)
+	}
+	if got := stats.Z(0.5); got != 0 {
+		t.Errorf("Z(0.5) = %v, want 0", got)
+	}
+	if got, want := stats.FixedHalfWidth(4, 0.05), 2*stats.Z(0.975); got != want {
+		t.Errorf("FixedHalfWidth(4, 0.05) = %v, want 2·Z(0.975) = %v", got, want)
 	}
 }

@@ -3,9 +3,468 @@
 
 package budget
 
-import "github.com/Ken-Technology/bobr/internal/core"
+import (
+	"cmp"
+	"context"
+	"fmt"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/Ken-Technology/bobr/internal/core"
+	"github.com/Ken-Technology/bobr/internal/simple"
+)
 
 // Router wraps inner with the budget filter: it skips spent vendors, lets a call go ahead when
-// nothing else is left, or blocks it for a hard budget. Until the budgets workstream builds it, it
-// returns inner.
-func (s *Service) Router(inner core.Router) core.Router { return inner }
+// nothing else is left, or blocks it for a hard budget. With no store it returns inner.
+func (s *Service) Router(inner core.Router) core.Router {
+	if s.store == nil {
+		return inner
+	}
+	return &router{s: s, inner: inner}
+}
+
+// router is the budget filter around the route engine.
+type router struct {
+	s     *Service
+	inner core.Router
+}
+
+// routePlan is what the budgets do to one call's route.
+type routePlan struct {
+	Route []core.Tier       // the copy for the inner router (step 7)
+	Mark  *core.BudgetMark  // nil for none; rerouted, over or blocked
+	Block *core.VendorError // set when no entry is left (step 5)
+	// Cover is set when Mark is over or blocked: the spent budgets that match every entry of
+	// the route, sorted by name. It is empty when any budget's state was unreadable for this call.
+	Cover []string
+
+	alert    *core.BudgetAlert // the over or blocked alert Do fires; nil for none
+	alertEnd time.Time         // the end of alert's window; zero for total
+	first    *routeEntry       // the route's first entry: the refused attempt of a block names it
+}
+
+// routeEntry is one entry of a route, with its tier.
+type routeEntry struct {
+	tier int
+	rv   core.RouteVendor
+}
+
+// testPlanHook, when set, is called with each matching budget's name, and whether planning treats every
+// state as unavailable, before planning names the budget's bucket. Tests set it to make planning panic,
+// or to make one budget's state unavailable by answering an error.
+var testPlanHook func(budget string, unreadable bool) error
+
+// Do plans the call's route with the budgets, then either reports one refused attempt and returns its
+// error (a block), or runs inner on the planned copy of the route, with each attempt marked.
+func (rt *router) Do(ctx context.Context, snap *core.Snapshot, r *core.Resolved, h core.RouteHints, send core.Send, onAttempt func(core.Attempt)) error {
+	if r == nil || !hasEnforced(snap) {
+		return rt.inner.Do(ctx, snap, r, h, send, onAttempt)
+	}
+	cp, mark, blocked, ok := rt.s.prepare(snap, r, h)
+	if !ok {
+		return rt.inner.Do(ctx, snap, r, h, send, onAttempt)
+	}
+	if blocked != nil {
+		onAttempt(*blocked)
+		return blocked.Err
+	}
+	wrapped := onAttempt
+	if mark != nil {
+		wrapped = func(a core.Attempt) {
+			if rank(a.Budget) < rank(mark) {
+				m := *mark
+				a.Budget = &m
+			}
+			onAttempt(a)
+		}
+	}
+	return rt.inner.Do(ctx, snap, cp, h, send, wrapped)
+}
+
+// prepare plans the call and fires its alerts. It answers the copy of r to run, the mark for its
+// attempts, or the one refused attempt of a block. ok is false when planning panicked twice: the call
+// then runs unchanged.
+func (s *Service) prepare(snap *core.Snapshot, r *core.Resolved, h core.RouteHints) (cp *core.Resolved, mark *core.BudgetMark, blocked *core.Attempt, ok bool) {
+	defer func() {
+		if p := recover(); p != nil {
+			s.log.Error("budget: the router wrapper panicked; the call runs unchanged", "call_id", h.CallID, "panic", fmt.Sprint(p))
+			cp, mark, blocked, ok = nil, nil, nil, false
+		}
+	}()
+	now := s.clock.Now()
+	plan, err := s.planRoute(snap, r, h.Tenant, now)
+	if err != nil {
+		if s.logs.ok("plan-panic", now) {
+			s.log.Error("budget: planning the route panicked; every budget's state counts as unavailable for this call",
+				"project", snap.Project, "call_id", h.CallID)
+		}
+		if plan, err = s.planUnreadable(snap, r, h.Tenant, now); err != nil {
+			return nil, nil, nil, false
+		}
+	}
+	if plan.alert != nil {
+		s.fire(*plan.alert, plan.alertEnd)
+	}
+	if plan.Block != nil {
+		return nil, nil, &core.Attempt{Target: blockTarget(snap, r.ModelName, plan.first), Err: plan.Block, Budget: plan.Mark}, true
+	}
+	mark = plan.Mark
+	if r.BudgetSwitch != nil && (mark == nil || mark.Action == core.BudgetRerouted) {
+		mark = s.switched(snap, r, h.Tenant, now)
+	}
+	c := *r
+	c.Model.Route = plan.Route
+	return &c, mark, nil, true
+}
+
+// planRoute is what the budgets do to one call's route, with no side effect: it fires nothing,
+// reports no attempt, and logs only the once-a-minute Warn of a soft budget whose state is
+// unavailable. A panic answers errUnreadable.
+func (s *Service) planRoute(snap *core.Snapshot, r *core.Resolved, tenant string, now time.Time) (p routePlan, err error) {
+	defer func() {
+		if v := recover(); v != nil {
+			p, err = routePlan{}, errUnreadable
+		}
+	}()
+	return s.plan(snap, r, tenant, now, false), nil
+}
+
+// planUnreadable is planRoute with every budget's state unavailable: soft budgets pass, and a hard one
+// follows its fail setting.
+func (s *Service) planUnreadable(snap *core.Snapshot, r *core.Resolved, tenant string, now time.Time) (p routePlan, err error) {
+	defer func() {
+		if v := recover(); v != nil {
+			p, err = routePlan{}, errUnreadable
+		}
+	}()
+	return s.plan(snap, r, tenant, now, true), nil
+}
+
+// planBudget is one budget the plan reads.
+type planBudget struct {
+	name, hash string
+	spec       core.BudgetSpec
+}
+
+// bucketState is one budget's bucket on one route entry, when it acts there: spent, or unavailable
+// for a hard budget that fails closed.
+type bucketState struct {
+	planBudget
+	bucket       string
+	spent, limit float64
+	start, end   time.Time
+	unavailable  bool
+}
+
+func (b bucketState) used() float64 {
+	if b.unavailable || !(b.limit > 0) {
+		return 0
+	}
+	return b.spent / b.limit
+}
+
+// closer reports whether b is closer to its limit than o: a higher used share, then the lower name and bucket.
+func (b bucketState) closer(o bucketState) bool {
+	return cmp.Or(cmp.Compare(o.used(), b.used()), strings.Compare(b.name, o.name), strings.Compare(b.bucket, o.bucket)) < 0
+}
+
+// planEntry is one route entry as the budgets see it.
+type planEntry struct {
+	tier, idx   int
+	rv          core.RouteVendor
+	hard        bool // a hard budget is spent
+	unavailable bool // a hard budget's state is unavailable and it fails closed
+	soft        int  // soft budgets spent
+	acting      []bucketState
+}
+
+// plan is planRoute's body; unreadable treats every budget's state as unavailable.
+func (s *Service) plan(snap *core.Snapshot, r *core.Resolved, tenant string, now time.Time, unreadable bool) routePlan {
+	route := r.Model.Route
+	budgets := s.actingBudgets(snap, r)
+	scope := core.CallScope{Project: snap.Project, Group: r.Group, Operation: r.Operation, Variant: r.Variant, Model: r.ModelName, Tenant: tenant}
+	var entries []planEntry
+	anyUnreadable := false
+	for i, tr := range route {
+		for j, rv := range tr.Vendors {
+			e := planEntry{tier: i, idx: j, rv: rv}
+			payer, _ := core.PayerOf(rv)
+			for _, b := range budgets {
+				if !b.spec.MatchesCall(scope, rv.Vendor, payer) {
+					continue
+				}
+				var hookErr error
+				if testPlanHook != nil {
+					hookErr = testPlanHook(b.name, unreadable)
+				}
+				bucket, ok := b.spec.BucketOf(scope, rv.Vendor)
+				if !ok {
+					continue
+				}
+				start, end := b.spec.WindowAt(now)
+				st := bucketState{planBudget: b, bucket: bucket, limit: b.spec.LimitFor(bucket), start: start, end: end}
+				err := errUnreadable
+				if !unreadable && hookErr == nil {
+					var v bucketView
+					v, err = s.viewOf(snap.Project, b.name, b.spec, b.hash, bucket, now)
+					st.spent = v.Spent()
+				}
+				if err != nil {
+					anyUnreadable = true
+					switch {
+					case !b.spec.Hard:
+						if s.logs.ok("unreadable "+snap.Project+" "+b.name, now) {
+							s.log.Warn("budget "+b.name+": state is unavailable, letting calls through", "project", snap.Project)
+						}
+					case b.spec.Fail == core.BudgetFailOpen:
+					default:
+						st.spent, st.unavailable, e.unavailable = 0, true, true
+						e.acting = append(e.acting, st)
+					}
+					continue
+				}
+				if st.spent < st.limit {
+					continue
+				}
+				if b.spec.Hard {
+					e.hard = true
+				} else {
+					e.soft++
+				}
+				e.acting = append(e.acting, st)
+			}
+			entries = append(entries, e)
+		}
+	}
+	if len(entries) == 0 {
+		return routePlan{Route: copyRoute(route, func(int, int) bool { return true })}
+	}
+	p := routePlan{first: &routeEntry{tier: entries[0].tier, rv: entries[0].rv}}
+
+	// Cover: the budgets spent on every entry, when every state was readable.
+	cover := func() []string {
+		if anyUnreadable {
+			return nil
+		}
+		n := map[string]int{}
+		for _, e := range entries {
+			for _, st := range e.acting {
+				if !st.unavailable {
+					n[st.name]++
+				}
+			}
+		}
+		var out []string
+		for name, c := range n {
+			if c == len(entries) {
+				out = append(out, name)
+			}
+		}
+		slices.Sort(out)
+		return out
+	}
+	// best is the acting state closest to its limit among the entries, of those keep accepts.
+	best := func(es []planEntry, keep func(bucketState) bool) (bucketState, bool) {
+		var b bucketState
+		found := false
+		for _, e := range es {
+			for _, st := range e.acting {
+				if keep(st) && (!found || st.closer(b)) {
+					b, found = st, true
+				}
+			}
+		}
+		return b, found
+	}
+	spent := func(st bucketState) bool { return !st.unavailable }
+
+	// Drop every entry with a spent or unavailable hard budget; nothing left blocks the call.
+	var left, dropped []planEntry
+	for _, e := range entries {
+		if e.hard || e.unavailable {
+			dropped = append(dropped, e)
+		} else {
+			left = append(left, e)
+		}
+	}
+	if len(left) == 0 {
+		p.Route = copyRoute(route, func(int, int) bool { return false })
+		if act, ok := best(entries, func(st bucketState) bool { return st.spec.Hard && !st.unavailable }); ok {
+			msg := "budget " + act.name + " is spent"
+			if act.bucket != "" {
+				msg += " for bucket " + act.bucket
+			}
+			var retry time.Duration
+			if !act.end.IsZero() {
+				retry = max(0, act.end.Sub(now))
+			}
+			p.Block = &core.VendorError{Kind: core.ErrBudget, Message: msg, RetryAfter: retry}
+			p.Mark, p.alert, p.alertEnd = markOf(core.BudgetBlocked, act), alertOf(snap.Project, core.BudgetAlertBlocked, act), act.end
+		} else {
+			act, _ = best(entries, func(st bucketState) bool { return st.unavailable })
+			p.Block = &core.VendorError{Kind: core.ErrBudget, Message: errUnreadable.Error(), RetryAfter: 5 * time.Second}
+			p.Mark, p.alert, p.alertEnd = markOf(core.BudgetBlocked, act), alertOf(snap.Project, core.BudgetAlertBlocked, act), act.end
+		}
+		p.Cover = cover()
+		return p
+	}
+
+	// Keep the least soft-spent entries.
+	m := left[0].soft
+	for _, e := range left {
+		m = min(m, e.soft)
+	}
+	var kept []planEntry
+	for _, e := range left {
+		if e.soft == m {
+			kept = append(kept, e)
+		} else {
+			dropped = append(dropped, e)
+		}
+	}
+	type at struct{ tier, idx int }
+	keep := map[at]bool{}
+	for _, e := range kept {
+		keep[at{e.tier, e.idx}] = true
+	}
+	p.Route = copyRoute(route, func(tier, idx int) bool { return keep[at{tier, idx}] })
+	switch {
+	case m > 0:
+		act, _ := best(kept, func(st bucketState) bool { return !st.spec.Hard && spent(st) })
+		p.Mark, p.alert, p.alertEnd = markOf(core.BudgetOver, act), alertOf(snap.Project, core.BudgetAlertOver, act), act.end
+		p.Cover = cover()
+	case len(dropped) > 0:
+		act, ok := best(dropped, spent)
+		if !ok {
+			act, _ = best(dropped, func(bucketState) bool { return true })
+		}
+		p.Mark = markOf(core.BudgetRerouted, act)
+	}
+	return p
+}
+
+// actingBudgets answers the budgets the plan reads, by name: the enforced budgets of snap less the
+// ones the resolver switched the call for. Those count the call's rows and never act on it.
+func (s *Service) actingBudgets(snap *core.Snapshot, r *core.Resolved) []planBudget {
+	var switched []string
+	if r.BudgetSwitch != nil {
+		switched = r.BudgetSwitch.Budgets
+	}
+	hashes := s.hashesOf(snap)
+	var out []planBudget
+	for name, spec := range snap.Budgets {
+		if enforced(spec) && !slices.Contains(switched, name) {
+			out = append(out, planBudget{name: name, hash: hashes[name], spec: spec})
+		}
+	}
+	slices.SortFunc(out, func(a, b planBudget) int { return strings.Compare(a.name, b.name) })
+	return out
+}
+
+// copyRoute is a new route with the same tiers, each with its pool and a new slice of the entries keep
+// accepts. A tier keep empties stays, so tier numbers hold.
+func copyRoute(route []core.Tier, keep func(tier, idx int) bool) []core.Tier {
+	out := make([]core.Tier, len(route))
+	for i, tr := range route {
+		vs := make([]core.RouteVendor, 0, len(tr.Vendors))
+		for j, rv := range tr.Vendors {
+			if keep(i, j) {
+				vs = append(vs, rv)
+			}
+		}
+		out[i] = core.Tier{Vendors: vs, Pool: tr.Pool}
+	}
+	return out
+}
+
+// markOf is the mark of a budget acting on a call.
+func markOf(action string, st bucketState) *core.BudgetMark {
+	m := &core.BudgetMark{Action: action, Budget: st.name, Bucket: st.bucket}
+	if !st.unavailable {
+		m.Used, m.Remaining = st.used(), max(0, st.limit-st.spent)
+	}
+	if !st.end.IsZero() {
+		end := st.end
+		m.ResetsAt = &end
+	}
+	return m
+}
+
+// alertOf is the alert of a budget acting on a call.
+func alertOf(project string, kind core.BudgetAlertKind, st bucketState) *core.BudgetAlert {
+	return &core.BudgetAlert{Project: project, Budget: st.name, DefHash: st.hash, Bucket: st.bucket, WindowStart: st.start,
+		Kind: kind, Spent: st.spent, Limit: st.limit, Metric: st.spec.Metric, Mode: st.spec.Mode}
+}
+
+// switched is the mark of a call the resolver switched to a cheaper model: it names the first budget
+// switched for, with its bucket for the route's first entry. It fires one switched alert per budget.
+func (s *Service) switched(snap *core.Snapshot, r *core.Resolved, tenant string, now time.Time) *core.BudgetMark {
+	sw := r.BudgetSwitch
+	scope := core.CallScope{Project: snap.Project, Group: r.Group, Operation: r.Operation, Variant: r.Variant, Model: r.ModelName, Tenant: tenant}
+	vendor := ""
+	for _, tr := range r.Model.Route {
+		if len(tr.Vendors) > 0 {
+			vendor = tr.Vendors[0].Vendor
+			break
+		}
+	}
+	hashes := s.hashesOf(snap)
+	mark := &core.BudgetMark{Action: core.BudgetSwitched}
+	for i, name := range sw.Budgets {
+		spec, ok := snap.Budgets[name]
+		if !ok {
+			if i == 0 {
+				mark.Budget = name
+			}
+			continue
+		}
+		bucket, ok := spec.BucketOf(scope, vendor)
+		if !ok {
+			bucket = ""
+		}
+		v, err := s.viewOf(snap.Project, name, spec, hashes[name], bucket, now)
+		s.fire(core.BudgetAlert{Project: snap.Project, Budget: name, DefHash: hashes[name], Bucket: bucket, WindowStart: v.WindowStart,
+			Kind: core.BudgetAlertSwitched, Spent: v.Spent(), Limit: v.Limit, Metric: spec.Metric, Mode: spec.Mode, Model: sw.To}, v.WindowEnd)
+		if i > 0 {
+			continue
+		}
+		mark.Budget, mark.Bucket = name, bucket
+		if err == nil && v.Limit > 0 {
+			mark.Used, mark.Remaining = v.Spent()/v.Limit, max(0, v.Limit-v.Spent())
+		}
+		if !v.WindowEnd.IsZero() {
+			end := v.WindowEnd
+			mark.ResetsAt = &end
+		}
+	}
+	return mark
+}
+
+// blockTarget is the target of a block's one refused attempt: the route's first entry, built as the
+// route engine builds it, or as it reports a vendor that is not registered.
+func blockTarget(snap *core.Snapshot, model string, e *routeEntry) core.Target {
+	t, err := simple.TargetFor(snap, model, e.tier, e.rv)
+	if err != nil {
+		return core.Target{Project: snap.Project, Model: model, Vendor: e.rv.Vendor, VendorModel: e.rv.VendorModel, Route: e.rv, Tier: e.tier}
+	}
+	return t
+}
+
+// rank orders the marks: none 0, rerouted 1, switched 2, over 3, blocked 4.
+func rank(m *core.BudgetMark) int {
+	if m == nil {
+		return 0
+	}
+	switch m.Action {
+	case core.BudgetRerouted:
+		return 1
+	case core.BudgetSwitched:
+		return 2
+	case core.BudgetOver:
+		return 3
+	case core.BudgetBlocked:
+		return 4
+	}
+	return 0
+}
