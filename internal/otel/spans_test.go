@@ -339,12 +339,13 @@ func TestBuildSpansSensitive(t *testing.T) {
 	if a := refs(okEnd(), "https://bobr.example.com/"); a["gen_ai.input.messages_ref"] != "https://bobr.example.com"+ref {
 		t.Errorf("ref with a public URL: %v", a["gen_ai.input.messages_ref"])
 	}
-	for _, mode := range []string{core.ContentNone, core.ContentFull, ""} {
+	// The default mode writes references; none, and full with no capture to read, write nothing.
+	for mode, want := range map[string]any{"": ref, core.ContentNone: nil, core.ContentFull: nil} {
 		end := okEnd()
 		spans := BuildSpans(end, SpanInput{})
 		applyContent(context.Background(), mode, end, spans, "", nil)
-		if attrsOf(spans[1])["gen_ai.input.messages_ref"] != ref {
-			t.Errorf("mode %q: no reference", mode)
+		if got := attrsOf(spans[1])["gen_ai.input.messages_ref"]; got != want {
+			t.Errorf("mode %q: reference %v, want %v", mode, got, want)
 		}
 	}
 

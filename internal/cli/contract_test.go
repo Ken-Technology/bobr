@@ -50,6 +50,8 @@ var contractArgs = map[string][]string{
 	"query": {"--measure", "calls"},
 	// otel replay's --since must be a time or a duration.
 	"otel replay": {"local", "--since", "1h"},
+	// prompts: prompt set needs one of --text and --file. The name has no / so the --curl check finds the path.
+	"prompt set": {"support-a", "--text", "Hi {{name}}"},
 }
 
 // contractFile is a registry file TestCLIContract writes, which contractLine passes for a File argument
