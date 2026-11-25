@@ -41,7 +41,7 @@ func (a *API) langfuseGetPrompt(w http.ResponseWriter, r *http.Request) {
 	var version int64
 	if v := q.Get("version"); v != "" {
 		n, err := strconv.ParseInt(v, 10, 64)
-		if err != nil || n < 1 {
+		if err != nil || n < 1 || v[0] < '0' || v[0] > '9' { // ParseInt takes a sign: refuse +1
 			writeError(w, FormatLangfuse, http.StatusBadRequest, "invalid", "version must be a whole number from 1")
 			return
 		}
@@ -102,7 +102,6 @@ func (a *API) langfuseGetPrompt(w http.ResponseWriter, r *http.Request) {
 	if reason := changes[0].Reason; reason != "" {
 		out.CommitMessage = &reason
 	}
-	var etag string
 	if resolve {
 		rp := snap.Prompt(core.PromptRef{Name: name, Version: version})
 		if rp == nil { // a version the snapshot does not hold: an old one no label or binding names
@@ -112,13 +111,19 @@ func (a *API) langfuseGetPrompt(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		out.Prompt = langfuseTemplate(rp.Type, rp.Text, rp.Messages, false)
-		etag = `"` + rp.Hash + `"`
 	} else {
 		out.Prompt = langfuseTemplate(spec.Type, spec.Text, spec.Messages, true)
-		sum := sha256.Sum256([]byte(spec.Type + "\n" + string(out.Prompt)))
-		etag = `"` + hex.EncodeToString(sum[:8]) + `-raw"`
 	}
 
+	// The ETag is a hash of the whole answer, so a new version, label, config, tag or commit message changes it
+	// even when the text stays the same. The resolve=false form ends in -raw, so the two forms never share one.
+	body, _ := json.Marshal(out) // strings, numbers and JSON values always marshal
+	sum := sha256.Sum256(body)
+	etag := `"` + hex.EncodeToString(sum[:8])
+	if !resolve {
+		etag += "-raw"
+	}
+	etag += `"`
 	w.Header().Set("ETag", etag)
 	if langfuseNotModified(r.Header.Get("If-None-Match"), etag) {
 		w.WriteHeader(http.StatusNotModified)

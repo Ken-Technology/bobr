@@ -17,7 +17,7 @@ In the path, the `/` of a prompt name is written `%2F`, as both SDKs write it: `
 
 For a text prompt, `prompt` is the template as a string. For a chat prompt, it is a list: each message is `{"type": "chatmessage", "role", "content"}` and each placeholder `{"type": "placeholder", "name"}`.
 
-The single-prompt route sends an `ETag` header. A request with `If-None-Match` set to it answers 304 with no body while the prompt has not changed.
+The single-prompt route sends an `ETag` header. A request with `If-None-Match` set to it answers 304 with no body while nothing in the answer has changed: the `ETag` covers the version, its labels, `config`, `tags` and `commitMessage` as well as the text.
 
 Each entry of the list holds `name`, `type`, `versions` (every version number, oldest first), `labels`, `tags`, `lastUpdatedAt` (when the newest version was written) and `lastConfig` (the newest version's config). The list is sorted by name. `name` keeps prompts with that exact name, `label` the prompts that have that label, and `tag` the prompts whose newest version has that tag. `page` starts at 1, and `limit` is 1 to 100, 50 by default. Other query fields are ignored.
 
@@ -77,7 +77,7 @@ An `Authorization: Bearer <key>` header works on these routes too.
 
 With no `label` and no `version`, the route answers the version the `production` label names, as Langfuse does. `latest` always names the newest version: bobr never stores it, and it is in the `labels` of the newest version.
 
-Version numbers are bobr's: 1, 2, 3 and so on, one per write of new content. A prompt brought over from Langfuse by bobr's import starts again at v1 in bobr, so a number an app pinned in Langfuse can name other content in bobr. Pin by label, or check the numbers after the import.
+Version numbers are bobr's: 1, 2, 3 and so on, one per write of new content. A delete also uses a number, so the list can skip one. A prompt brought over from Langfuse by bobr's import starts again at v1 in bobr, so a number an app pinned in Langfuse can name other content in bobr. Pin by label, or check the numbers after the import.
 
 `commitMessage` is the reason of the change that wrote the version (its `X-Bobr-Reason`).
 

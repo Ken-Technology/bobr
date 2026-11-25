@@ -161,6 +161,39 @@ func TestLangfusePythonDefault(t *testing.T) {
 	}
 }
 
+// The ETag covers the whole answer, not only the text: after production moves to a version with the same text and
+// another config, or a label moves, the old ETag answers 200 with the new answer, in both forms.
+func TestLangfuseETagCoversTheAnswer(t *testing.T) {
+	srv, key := langfuseServer(t)
+	const path = "/api/public/v2/prompts/support%2Freply-system"
+	resp, _ := langfuseGet(t, srv, path, key)
+	oldTag := resp.Header.Get("ETag")
+	resp, _ = langfuseGet(t, srv, path+"?resolve=false", key)
+	oldRawTag := resp.Header.Get("ETag")
+	resp, _ = langfuseGet(t, srv, path+"?version=1", key)
+	oldV1Tag := resp.Header.Get("ETag")
+
+	// v3: v1's text with another config; production moves to it.
+	langfuseWrite(t, srv, "PUT", "/admin/v1/objects/prompt/support%2Freply-system", "warmer",
+		`{"spec":{"type":"text","text":`+jsonText(replySystemV1)+`,"tags":["support"],"config":{"temperature":0.9}}}`)
+	langfuseWrite(t, srv, "PUT", "/admin/v1/objects/prompt_labels/support%2Freply-system", "labels",
+		`{"spec":{"labels":{"production":3,"staging":2}}}`)
+	for query, tag := range map[string]string{"": oldTag, "?resolve=false": oldRawTag} {
+		resp, body := langfuseGet(t, srv, path+query, key, "If-None-Match", tag)
+		p := langfusePrompt(t, resp, body)
+		if p.Version != 3 || promptText(t, p) != replySystemV1 || !sameRawJSON(t, p.Config, `{"temperature":0.9}`) ||
+			resp.Header.Get("ETag") == tag {
+			t.Fatalf("production %s after the move, with the old ETag %s: %s %q", query, tag, body, resp.Header.Get("ETag"))
+		}
+	}
+
+	// v1 is the same version with the same text, but has lost its production label.
+	resp, body := langfuseGet(t, srv, path+"?version=1", key, "If-None-Match", oldV1Tag)
+	if p := langfusePrompt(t, resp, body); p.Version != 1 || len(p.Labels) != 0 || resp.Header.Get("ETag") == oldV1Tag {
+		t.Fatalf("version 1 after its label moved, with its old ETag: %s %q", body, resp.Header.Get("ETag"))
+	}
+}
+
 // The JS SDK sends the name through encodeURIComponent, label or version only when given, and its own headers.
 func TestLangfuseJSRequest(t *testing.T) {
 	srv, key := langfuseServer(t)
@@ -199,7 +232,7 @@ func TestLangfuseLabelAndVersion(t *testing.T) {
 		t.Fatalf("empty label, version 2: %s", body)
 	}
 
-	for _, query := range []string{"?label=production&version=1", "?version=0", "?version=x", "?version=-1"} {
+	for _, query := range []string{"?label=production&version=1", "?version=0", "?version=x", "?version=-1", "?version=%2B1"} {
 		resp, body = langfuseGet(t, srv, path+query, key)
 		wantLangfuseError(t, resp, body, http.StatusBadRequest, "InvalidRequestError")
 	}
