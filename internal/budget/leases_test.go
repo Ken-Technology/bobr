@@ -6,7 +6,9 @@ package budget
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"log/slog"
+	"math"
 	"strings"
 	"sync"
 	"testing"
@@ -32,19 +34,29 @@ func (oneHold) Observe(c core.TryCost) {}
 
 func (oneHold) Seed(costs []core.TryCost) {}
 
+// fixedHold is an estimator that holds its value for every metric.
+type fixedHold float64
+
+func (h fixedHold) Hold(in core.AdmitInput, metric core.BudgetMetric) float64 { return float64(h) }
+
+func (fixedHold) Observe(c core.TryCost) {}
+
+func (fixedHold) Seed(costs []core.TryCost) {}
+
 // panicHold is an estimator whose Hold panics.
 type panicHold struct{ oneHold }
 
 func (panicHold) Hold(in core.AdmitInput, metric core.BudgetMetric) float64 { panic("hold boom") }
 
-// leaseSpy is a store that counts Lease calls by budget, and can make each one sleep first, panic, or
-// wait for block after it says so on entered.
+// leaseSpy is a store that counts Lease calls by budget, and can make each one sleep first, panic,
+// answer err, or wait for block after it says so on entered.
 type leaseSpy struct {
 	core.Store
 	mu      sync.Mutex
 	calls   map[string]int
 	sleep   time.Duration
 	panics  bool
+	err     error
 	entered chan struct{}
 	block   chan struct{}
 }
@@ -52,10 +64,13 @@ type leaseSpy struct {
 func (l *leaseSpy) Lease(ctx context.Context, req core.LeaseRequest) (core.LeaseGrant, error) {
 	l.mu.Lock()
 	l.calls[req.Budget]++
-	sleep, panics, entered, block := l.sleep, l.panics, l.entered, l.block
+	sleep, panics, err, entered, block := l.sleep, l.panics, l.err, l.entered, l.block
 	l.mu.Unlock()
 	if panics {
 		panic("lease boom")
+	}
+	if err != nil {
+		return core.LeaseGrant{}, err
 	}
 	if block != nil {
 		entered <- struct{}{}
@@ -150,11 +165,60 @@ func (e *leaseEnv) input(t *testing.T, callID string) core.AdmitInput {
 		Target: core.Target{Project: "demo", Model: "small-1", Vendor: "fake-a", VendorModel: "small-1", Route: core.RouteVendor{Vendor: "fake-a", VendorModel: "small-1"}}}
 }
 
+// onFakeB moves an attempt to vendor fake-b.
+func onFakeB(in core.AdmitInput) core.AdmitInput {
+	in.Target.Vendor = "fake-b"
+	in.Target.Route = core.RouteVendor{Vendor: "fake-b", VendorModel: "small-1"}
+	return in
+}
+
 // key is the bucket "" of the named budget in its current window.
 func (e *leaseEnv) key(name string) bucketKey {
+	return e.keyOf(name, "")
+}
+
+// keyOf is the named bucket of the named budget in its current window.
+func (e *leaseEnv) keyOf(name, bucket string) bucketKey {
 	spec := e.budget[name]
 	start, _ := spec.WindowAt(time.Now().UTC())
-	return bucketKey{budget: name, hash: spec.CountHash(), bucket: "", window: start}
+	return bucketKey{budget: name, hash: spec.CountHash(), bucket: bucket, window: start}
+}
+
+// stored reads the node's lease row on the named budget's bucket "": amount, and whether it is live.
+func (e *leaseEnv) stored(t *testing.T, name, node string) (amount float64, live bool) {
+	t.Helper()
+	k := e.key(name)
+	if err := e.st.Pool().QueryRow(context.Background(), `SELECT amount::float8, expires_at > now() FROM budget_leases
+		WHERE project = 'demo' AND budget = $1 AND def_hash = $2 AND window_start = $3 AND bucket = '' AND node = $4`,
+		name, k.hash, k.window, node).Scan(&amount, &live); err != nil {
+		t.Fatal(err)
+	}
+	return amount, live
+}
+
+// holdRenewal starts a budget.leases round on the node and answers once its renewal waits in the
+// store. release lets the renewal through; done answers the round's error. Lease calls after the
+// renewal's do not wait.
+func (n *leaseNode) holdRenewal(t *testing.T) (release func(), done chan error) {
+	t.Helper()
+	n.spy.mu.Lock()
+	n.spy.entered, n.spy.block = make(chan struct{}), make(chan struct{})
+	n.spy.mu.Unlock()
+	done = make(chan error, 1)
+	go func() { done <- n.s.adm.round(context.Background()) }()
+	<-n.spy.entered
+	n.spy.mu.Lock()
+	block := n.spy.block
+	n.spy.entered, n.spy.block = nil, nil
+	n.spy.mu.Unlock()
+	return func() { close(block) }, done
+}
+
+// raiseGrantWait lets an attempt wait up to d on grants, for a test that holds the store on purpose.
+func raiseGrantWait(t *testing.T, d time.Duration) {
+	old := grantWait
+	grantWait = d
+	t.Cleanup(func() { grantWait = old })
 }
 
 // spend sets the named budget's counted spend on bucket "" in the database, and refreshes every node.
@@ -201,11 +265,6 @@ func wantRefused(t *testing.T, adm core.Admission, budget, msg string) {
 }
 
 func TestHardLimitAcrossProcesses(t *testing.T) {
-	// The grants of 8 attempts at once queue on one database row; this test is about exactness, so it
-	// lets them wait. TestGrantTimeout holds the 200 ms.
-	old := grantWait
-	grantWait = 30 * time.Second
-	t.Cleanup(func() { grantWait = old })
 	e := newLeaseEnv(t, map[string]string{"metered-cap": `{"match":{"operation":["support.metered"]},"limit":3,"hard":true}`}, oneHold{}, "n1", "n2")
 
 	admissions := make(chan core.Admission, 8)
@@ -480,44 +539,233 @@ func TestRenewalJob(t *testing.T) {
 	wantRefused(t, n.s.Admitter().Admit(context.Background(), e.input(t, "c2")), "metered-cap", "budget metered-cap is spent")
 }
 
-func TestGrantKeepsDrawsDuringIt(t *testing.T) {
-	e := newLeaseEnv(t, map[string]string{"metered-cap": `{"match":{"operation":["support.metered"]},"limit":100,"hard":true}`}, oneHold{}, "n1")
+func TestGrantBlocksDraws(t *testing.T) {
+	raiseGrantWait(t, 5*time.Second) // the test holds the store
+	e := newLeaseEnv(t, map[string]string{"metered-cap": `{"match":{"operation":["support.metered"]},"limit":10,"hard":true}`}, oneHold{}, "n1")
 	n := e.nodes[0]
 	if adm := n.s.Admitter().Admit(context.Background(), e.input(t, "c1")); adm.Refused != nil {
 		t.Fatalf("refused: %+v", adm.Refused)
 	}
-	if got, _ := n.unused(e, "metered-cap"); got != 5 {
-		t.Fatalf("unused %v after one try, want 5: a hold of 1 plus a slice of 5, less the try", got)
+	if got, _ := n.unused(e, "metered-cap"); got != 2 {
+		t.Fatalf("unused %v after one try, want 2: a hold of 1 plus a slice of 2, less the try", got)
+	}
+	// Another node holds the rest of the limit.
+	k := e.key("metered-cap")
+	if _, err := e.st.Pool().Exec(context.Background(), `
+		INSERT INTO budget_leases (project, budget, def_hash, window_start, bucket, node, amount, unused, in_flight, expires_at)
+		VALUES ('demo', 'metered-cap', $1, $2, '', 'n9', 7, 7, 0, now() + interval '1 hour')`, k.hash, k.window); err != nil {
+		t.Fatal(err)
 	}
 
-	// A renewal reads this process's pending tries (1), then waits in the store while a second try draws.
-	n.spy.mu.Lock()
-	n.spy.entered, n.spy.block = make(chan struct{}), make(chan struct{})
-	n.spy.mu.Unlock()
-	done := make(chan error, 1)
-	go func() { done <- n.s.adm.round(context.Background()) }()
-	<-n.spy.entered
-	n.spy.mu.Lock()
-	block := n.spy.block
-	n.spy.entered, n.spy.block = nil, nil
-	n.spy.mu.Unlock()
-	if adm := n.s.Admitter().Admit(context.Background(), e.input(t, "c2")); adm.Refused != nil {
-		t.Fatalf("the second try was refused: %+v", adm.Refused)
+	// A renewal shrinks n1's lease to one slice (0.5) while two tries arrive: they may not draw the 2
+	// left from the old grant, which the new row no longer covers.
+	release, done := n.holdRenewal(t)
+	admitted := make(chan bool, 2)
+	for _, id := range []string{"c2", "c3"} {
+		in := e.input(t, id)
+		go func() { admitted <- n.s.Admitter().Admit(context.Background(), in).Refused == nil }()
 	}
-	close(block)
+	time.Sleep(100 * time.Millisecond) // the tries reach the lease while the renewal waits
+	release()
 	if err := <-done; err != nil {
 		t.Fatal(err)
 	}
-	// The renewal granted 5 and stored amount 6 (5 unused, 1 pending); the second try came out of the 5.
-	var amount float64
-	k := e.key("metered-cap")
-	if err := e.st.Pool().QueryRow(context.Background(), `SELECT amount::float8 FROM budget_leases
-		WHERE budget = 'metered-cap' AND def_hash = $1 AND window_start = $2 AND node = 'n1'`, k.hash, k.window).Scan(&amount); err != nil {
+	<-admitted
+	<-admitted
+
+	amount, live := e.stored(t, "metered-cap", "n1")
+	unused, _ := n.unused(e, "metered-cap")
+	_, pending := n.s.exp.amount("demo", k, time.Now().UTC())
+	if !live || amount != unused+pending {
+		t.Fatalf("n1's row holds %v (live %v), n1 holds %v unused and %v pending: the row must cover what n1 holds", amount, live, unused, pending)
+	}
+	if amount+7 > 10 {
+		t.Fatalf("n1's row %v and the other node's 7 reserve more than the limit of 10", amount)
+	}
+}
+
+func TestJoinedRenewalGrantsHold(t *testing.T) {
+	raiseGrantWait(t, 5*time.Second) // the test holds the store
+	e := newLeaseEnv(t, map[string]string{"metered-cap": `{"match":{"operation":["support.metered"]},"limit":100,"hard":true}`}, oneHold{}, "n1")
+	e.spend(t, "metered-cap", 98)
+	n := e.nodes[0]
+	if adm := n.s.Admitter().Admit(context.Background(), e.input(t, "c1")); adm.Refused != nil {
+		t.Fatalf("refused: %+v", adm.Refused)
+	}
+	// The renewal asks for no hold, so it grants 0.5 of the 1 left; a try of 1 that waits on it grants
+	// again for its own hold and gets the 1.
+	release, done := n.holdRenewal(t)
+	admitted := make(chan core.Admission, 1)
+	go func() { admitted <- n.s.Admitter().Admit(context.Background(), e.input(t, "c2")) }()
+	time.Sleep(100 * time.Millisecond) // the try joins the renewal
+	release()
+	if err := <-done; err != nil {
 		t.Fatal(err)
 	}
-	unused, _ := n.unused(e, "metered-cap")
-	if _, pending := n.s.exp.amount("demo", k, time.Now().UTC()); amount != 6 || unused != 4 || unused+pending != amount {
-		t.Fatalf("stored amount %v, unused %v, pending %v: want 6, 4 and 2, so the row covers what this process holds", amount, unused, pending)
+	if adm := <-admitted; adm.Refused != nil {
+		t.Fatalf("a try that joined a renewal was refused with room left: %+v", adm.Refused)
+	}
+	if got := n.spy.leases("metered-cap"); got != 3 {
+		t.Fatalf("%d grants, want 3: the first try's, the renewal and the joined try's own", got)
+	}
+}
+
+func TestFallbackAfterWait(t *testing.T) {
+	for _, c := range []struct {
+		fail  string
+		admit bool
+	}{{"", false}, {`,"fail":"open"`, true}} {
+		e := newLeaseEnv(t, map[string]string{"per-vendor": `{"match":{"operation":["support.metered"]},"split_by":["vendor"],"limit":3,"hard":true` + c.fail + `}`}, oneHold{}, "n1", "n2")
+		a, b := e.nodes[0], e.nodes[1]
+		// n2 leases all of vendor=fake-a.
+		if adm := b.s.Admitter().Admit(context.Background(), e.input(t, "b1")); adm.Refused != nil {
+			t.Fatalf("n2 refused: %+v", adm.Refused)
+		}
+
+		// n1's call: fake-a uses the call's one wait and is spent; fake-b, where nothing is spent, is a
+		// lease the attempt may not wait on, so its state is unreadable, never spent.
+		wantRefused(t, a.s.Admitter().Admit(context.Background(), e.input(t, "c1")), "per-vendor", "budget per-vendor is spent for bucket vendor=fake-a")
+		adm := a.s.Admitter().Admit(context.Background(), onFakeB(e.input(t, "c1")))
+		if c.admit {
+			if adm.Refused != nil || adm.Settle == nil {
+				t.Fatalf("fail open: fake-b after fake-a: %+v (refused %+v), want admitted", adm, adm.Refused)
+			}
+		} else {
+			wantRefused(t, adm, "per-vendor", "budget state is unavailable")
+			if adm.Refused.RetryAfter != 5*time.Second {
+				t.Fatalf("fake-b refused with retry after %v, want 5 s", adm.Refused.RetryAfter)
+			}
+		}
+
+		// The fake-b lease is granted in the background, so the next call's fallback finds it.
+		kb := e.keyOf("per-vendor", "vendor=fake-b")
+		deadline := time.Now().Add(5 * time.Second)
+		for {
+			a.s.adm.leases.mu.Lock()
+			l := a.s.adm.leases.m[leaseKey{"demo", kb}]
+			warm := l != nil && l.granting == nil && l.covers(1, time.Now().UTC())
+			a.s.adm.leases.mu.Unlock()
+			if warm {
+				break
+			}
+			if time.Now().After(deadline) {
+				t.Fatal("the fake-b lease was not granted in the background")
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
+		wantRefused(t, a.s.Admitter().Admit(context.Background(), e.input(t, "c2")), "per-vendor", "budget per-vendor is spent for bucket vendor=fake-a")
+		if adm := a.s.Admitter().Admit(context.Background(), onFakeB(e.input(t, "c2"))); adm.Refused != nil || adm.Settle == nil {
+			t.Fatalf("the next call's fallback to fake-b: %+v (refused %+v), want admitted", adm, adm.Refused)
+		}
+	}
+}
+
+func TestUnreadableAfterWait(t *testing.T) {
+	for _, c := range []struct {
+		fail  string
+		admit bool
+	}{{"", false}, {`,"fail":"open"`, true}} {
+		for _, store := range []string{"slow", "failing"} {
+			e := newLeaseEnv(t, map[string]string{"metered-cap": `{"match":{"operation":["support.metered"]},"limit":3,"hard":true` + c.fail + `}`}, oneHold{}, "n1")
+			n := e.nodes[0]
+			if store == "slow" {
+				n.spy.sleep = 500 * time.Millisecond
+			} else {
+				n.spy.err = errors.New("connection refused")
+			}
+			// The second attempt of the call may not wait; its lease was never granted, so the state is
+			// unreadable, as it was for the first.
+			for attempt := 1; attempt <= 2; attempt++ {
+				adm := n.s.Admitter().Admit(context.Background(), e.input(t, "c1"))
+				if c.admit {
+					if adm.Refused != nil || adm.Settle == nil {
+						t.Fatalf("fail open, %s store, attempt %d: %+v (refused %+v), want admitted", store, attempt, adm, adm.Refused)
+					}
+					continue
+				}
+				wantRefused(t, adm, "metered-cap", "budget state is unavailable")
+				if adm.Refused.Message != "budget state is unavailable" || adm.Refused.RetryAfter != 5*time.Second {
+					t.Fatalf("fail closed, %s store, attempt %d: refused %+v, want budget state is unavailable, retry after 5 s", store, attempt, adm.Refused)
+				}
+			}
+		}
+	}
+}
+
+func TestRenewWhileInFlight(t *testing.T) {
+	for _, settled := range []bool{false, true} {
+		e := newLeaseEnv(t, map[string]string{"metered-cap": `{"match":{"operation":["support.metered"]},"limit":3,"hard":true}`}, oneHold{}, "n1", "n2")
+		n1, n2 := e.nodes[0], e.nodes[1]
+		adm := n1.s.Admitter().Admit(context.Background(), e.input(t, "c1"))
+		if adm.Refused != nil {
+			t.Fatalf("refused: %+v", adm.Refused)
+		}
+		idle := 35 * time.Second
+		if settled {
+			// Settled, its row not counted yet: the hold stays in the money in flight.
+			adm.Settle(1)
+			idle = 65 * time.Second
+		}
+		// n1 drew last long ago, and its row has expired.
+		lt := n1.s.adm.leases
+		lt.mu.Lock()
+		lt.m[leaseKey{"demo", e.key("metered-cap")}].used = time.Now().UTC().Add(-idle)
+		lt.mu.Unlock()
+		if _, err := e.st.Pool().Exec(context.Background(), `UPDATE budget_leases SET expires_at = now() - interval '1 second' WHERE node = 'n1'`); err != nil {
+			t.Fatal(err)
+		}
+		if err := n1.s.adm.round(context.Background()); err != nil {
+			t.Fatal(err)
+		}
+		if _, live := e.stored(t, "metered-cap", "n1"); !live {
+			t.Fatalf("settled %v: n1's lease was not renewed while its try is not counted", settled)
+		}
+		admitted := 1
+		for _, id := range []string{"c2", "c3", "c4"} {
+			if n2.s.Admitter().Admit(context.Background(), e.input(t, id)).Refused == nil {
+				admitted++
+			}
+		}
+		if admitted > 3 {
+			t.Fatalf("settled %v: %d tries held against a hard limit of 3", settled, admitted)
+		}
+	}
+}
+
+func TestNonFiniteHold(t *testing.T) {
+	for _, hold := range []float64{math.NaN(), math.Inf(1), -1} {
+		e := newLeaseEnv(t, map[string]string{
+			"metered-cap":  `{"match":{"operation":["support.metered"]},"limit":3,"hard":true}`,
+			"metered-soft": `{"match":{"operation":["support.metered"]},"limit":3}`,
+		}, fixedHold(hold), "n1")
+		n := e.nodes[0]
+		if adm := n.s.Admitter().Admit(context.Background(), e.input(t, "c1")); adm.Refused != nil {
+			t.Fatalf("hold %v: refused %+v", hold, adm.Refused)
+		}
+		for _, name := range []string{"metered-cap", "metered-soft"} {
+			if _, inFlight := n.s.exp.amount("demo", e.key(name), time.Now().UTC()); inFlight != 0 {
+				t.Errorf("hold %v: %s has %v in flight, want 0", hold, name, inFlight)
+			}
+		}
+	}
+}
+
+func TestBucketCapLease(t *testing.T) {
+	e := newLeaseEnv(t, map[string]string{"metered-cap": `{"match":{"operation":["support.metered"]},"limit":3,"hard":true}`}, oneHold{}, "n1")
+	n := e.nodes[0]
+	n.spy.err = core.Errorf(core.ErrConflict, "budget metered-cap has 2 buckets in this window")
+	for attempt := 1; attempt <= 2; attempt++ {
+		wantRefused(t, n.s.Admitter().Admit(context.Background(), e.input(t, "c1")), "metered-cap", "budget metered-cap has too many buckets in this window")
+	}
+	if got := n.spy.leases("metered-cap"); got != 1 {
+		t.Fatalf("%d grants, want 1: the second attempt of the call does not wait", got)
+	}
+	kinds := map[core.BudgetAlertKind]int{}
+	for _, a := range n.alerts.Take() {
+		kinds[a.Kind]++
+	}
+	if kinds[core.BudgetAlertUnbucketed] != 1 || len(kinds) != 1 {
+		t.Fatalf("alerts %v, want one unbucketed alert", kinds)
 	}
 }
 

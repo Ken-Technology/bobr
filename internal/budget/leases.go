@@ -20,7 +20,9 @@ import (
 // Leases for hard budgets: each process draws the holds of its tries from a lease per hard bucket. The
 // store grants a lease in one short transaction against the bucket's counter and the other processes'
 // leases, so the processes together never hold more than the bucket has left. A grant lives 30
-// seconds; the leases job renews every lease drawn from in the last 30 seconds every 10 seconds.
+// seconds; every 10 seconds the leases job renews every lease drawn from in the last 30 seconds or
+// with tries not yet counted. While a grant runs on a lease, nothing draws from it: the grant replaces
+// the stored row, which must cover every try the process holds.
 
 func init() {
 	register("leases", 10*time.Second, true, func(ctx context.Context, s *Service, a *api.API) error { return s.adm.round(ctx) })
@@ -32,11 +34,10 @@ const (
 	forgetAfter      = 60 * time.Second // the job forgets a lease not drawn from this long
 	waitedFor        = 2 * time.Minute  // how long a call id that waited on a grant is kept
 	unavailableRetry = 5 * time.Second  // RetryAfter of a refusal for unreadable state
-	renewTimeout     = 5 * time.Second  // the most one renewal waits on the store
 )
 
-// grantWait is the most one attempt waits on lease grants, for all its short buckets together. A test
-// raises it.
+// grantWait is the most one attempt waits on lease grants, for all its short buckets together, and the
+// most one renewal waits on the store. A test raises it.
 var grantWait = 200 * time.Millisecond
 
 // errGrantPanic is the error of a grant that panicked.
@@ -73,6 +74,7 @@ type lease struct {
 	spent, others float64       // the last grant's counted spend and the other processes' leases, for a refusal's mark
 	drawn         float64       // every draw added and every give-back taken off, so a grant knows what was drawn while it ran
 	granting      chan struct{} // closed when the grant running now ends; nil when none runs
+	grantHold     float64       // the hold the running grant asks for
 	grantErr      error         // the error of the last grant that ended, for the attempts that waited on it
 }
 
@@ -102,33 +104,53 @@ func (t *leaseTable) get(project string, k bucketKey, spec core.BudgetSpec) *lea
 	return l
 }
 
-// covers reports whether l can draw hold now: it has not expired and holds at least hold, and
-// something when hold is 0. The caller holds mu.
+// covers reports whether l can draw hold now: no grant runs on it, it has not expired and holds at
+// least hold, and something when hold is 0. The caller holds mu.
 func (l *lease) covers(hold float64, now time.Time) bool {
-	return now.Before(l.expires) && l.unused >= hold && l.unused > 0
+	return l.granting == nil && now.Before(l.expires) && l.unused >= hold && l.unused > 0
+}
+
+// why answers why l cannot cover a hold now: nil when it holds a live grant, which is then spent; the
+// bucket cap's error when its last grant hit the cap; else errUnreadable, as it was never granted, has
+// expired, failed its last grant or is being granted now. The caller holds mu.
+func (l *lease) why(now time.Time) error {
+	switch {
+	case errors.Is(l.grantErr, core.ErrConflict):
+		return l.grantErr
+	case l.granting != nil || l.grantErr != nil || !now.Before(l.expires):
+		return errUnreadable
+	}
+	return nil
 }
 
 // grant asks the store for this process's lease on k: the hold plus one slice of what is left. When a
-// grant for the lease is already running, it waits for that one instead and answers its error. Draws
-// made while the grant ran come off what it granted: the grant counted them neither as pending nor as
-// unused. A panic answers errGrantPanic.
+// grant for the lease is already running, it waits for that one instead and answers its error, and
+// grants again only when that one asked for a smaller hold (a renewal asks for none) and left the lease
+// short of this one. Nothing draws from the lease while the grant runs (covers), so what it grants is
+// what the process may still draw; the drawn correction below only guards that rule. A panic answers
+// errGrantPanic.
 func (a *admitter) grant(ctx context.Context, project string, k bucketKey, l *lease, hold float64) (err error) {
 	s, lt := a.s, a.leases
 	mine := make(chan struct{})
-	lt.mu.Lock()
-	running := l.granting
-	if running == nil {
-		l.granting = mine
-	}
-	lt.mu.Unlock()
-	if running != nil {
+	for {
+		lt.mu.Lock()
+		running, asked := l.granting, l.grantHold
+		if running == nil {
+			l.granting, l.grantHold = mine, hold
+			lt.mu.Unlock()
+			break
+		}
+		lt.mu.Unlock()
 		select {
 		case <-running:
-			lt.mu.Lock()
-			defer lt.mu.Unlock()
-			return l.grantErr
 		case <-ctx.Done():
 			return ctx.Err()
+		}
+		lt.mu.Lock()
+		joined, covered := l.grantErr, l.covers(hold, s.clock.Now())
+		lt.mu.Unlock()
+		if joined != nil || covered || asked >= hold {
+			return joined
 		}
 	}
 	defer func() {
@@ -209,10 +231,11 @@ func errClass(err error) string {
 }
 
 // round is one run of the budget.leases job: it reads how many processes are live, counts each budget
-// window's buckets, renews every lease drawn from in the last 30 seconds, and forgets the leases not
-// drawn from in 60 seconds and the call ids that waited more than 2 minutes ago. A renewal asks for no
-// hold, so it sets the lease to one slice of what is left: leases shrink as a budget runs out. It
-// answers the first renewal's error.
+// window's buckets, renews every lease drawn from in the last 30 seconds or with tries not yet counted
+// (in flight, or settled and waiting for their row), and forgets the other leases not drawn from in 60
+// seconds, or never drawn from once their grant has expired, and the call ids that waited more than 2
+// minutes ago. A renewal asks for no hold, so it sets the lease to one slice of what is left: leases
+// shrink as a budget runs out. It answers the first renewal's error.
 func (a *admitter) round(ctx context.Context) error {
 	s, lt := a.s, a.leases
 	live := 1
@@ -235,10 +258,12 @@ func (a *admitter) round(ctx context.Context) error {
 	lt.live, lt.buckets = live, counts
 	for lk, l := range lt.m {
 		idle := now.Sub(l.used)
+		_, pending := s.exp.amount(lk.project, lk.key, now)
 		switch {
-		case !l.used.IsZero() && idle < renewWithin:
+		case l.inFlight > 0 || pending > 0 || (!l.used.IsZero() && idle < renewWithin):
 			renew = append(renew, renewal{lk, l})
-		case (l.used.IsZero() || idle >= forgetAfter) && l.inFlight == 0 && l.granting == nil:
+		case l.granting != nil:
+		case l.used.IsZero() && !now.Before(l.expires), !l.used.IsZero() && idle >= forgetAfter:
 			delete(lt.m, lk) // its row expires on its own
 		}
 	}
@@ -252,7 +277,7 @@ func (a *admitter) round(ctx context.Context) error {
 	slices.SortFunc(renew, func(x, y renewal) int { return compareLeaseKeys(x.lk, y.lk) })
 	var first error
 	for _, r := range renew {
-		gctx, cancel := context.WithTimeout(ctx, renewTimeout)
+		gctx, cancel := context.WithTimeout(ctx, grantWait)
 		err := a.grant(gctx, r.lk.project, r.lk.key, r.l, 0)
 		cancel()
 		if err != nil {

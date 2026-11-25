@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"math"
 	"slices"
 	"strings"
 	"time"
@@ -76,12 +77,12 @@ func (a *admitter) Admit(ctx context.Context, in core.AdmitInput) (adm core.Admi
 		}
 		k := bucketKey{budget: name, hash: hashes[name], bucket: bucket, window: start}
 		hold := s.est.Hold(in, spec.Metric)
+		if !(hold >= 0) || math.IsInf(hold, 0) { // NaN, infinite or negative: no money in flight, no store write
+			hold = 0
+		}
 		parts = append(parts, flightPart{key: k, metric: spec.Metric, amount: hold})
 		switch {
 		case spec.Hard && !switchedFor(r, name):
-			if !(hold > 0) {
-				hold = 0
-			}
 			hard = append(hard, hardPart{name: name, spec: spec, key: k, hold: hold, end: end})
 		case a.pastCap(in.Project, k, now):
 			// A soft budget past its bucket cap counts nothing new: it alerts once and lets the attempt go.
@@ -101,8 +102,10 @@ func (a *admitter) Admit(ctx context.Context, in core.AdmitInput) (adm core.Admi
 
 // admitHard is Admit for an attempt that adds to hard buckets: it draws every hold from its lease, all
 // or nothing. When a lease cannot cover its hold, it grants the short leases once per call, within
-// grantWait in all, and draws again. A grant that fails or runs out of time is unreadable state: the
-// part is let through without a draw when its budget fails open, and refuses the attempt otherwise.
+// grantWait in all, and draws again. A part is spent only when its lease holds a live grant that cannot
+// cover it. A grant that fails or runs out of time, or a lease the attempt may not wait on that was
+// never granted, expired, failed its last grant or is being granted, is unreadable state: the part is
+// let through without a draw when its budget fails open, and refuses the attempt otherwise.
 func (a *admitter) admitHard(ctx context.Context, in core.AdmitInput, f *flight, hard []hardPart, now time.Time) core.Admission {
 	slices.SortFunc(hard, func(x, y hardPart) int {
 		return cmp.Or(strings.Compare(x.name, y.name), strings.Compare(x.key.bucket, y.key.bucket))
@@ -121,15 +124,13 @@ func (a *admitter) admitHard(ctx context.Context, in core.AdmitInput, f *flight,
 	errs := make([]error, len(hard))
 	if wait {
 		a.grantAll(ctx, in.Project, hard, short, errs)
-	}
-	optional := make([]bool, len(hard))
-	for i, err := range errs {
-		if err != nil && !errors.Is(err, core.ErrConflict) {
-			a.grantFailed(in.Project, hard[i].name, err, now)
-			optional[i] = failOpen(hard[i].spec)
+		for i, err := range errs {
+			if unreadable(err) {
+				a.grantFailed(in.Project, hard[i].name, err, now)
+			}
 		}
 	}
-	if drew, failed = a.draw(in.Project, fk, f, hard, optional, now); failed < 0 {
+	if drew, failed = a.draw(ctx, in.Project, fk, f, hard, errs, !wait, now); failed < 0 {
 		return core.Admission{Settle: a.settle(in, f, drew, now)}
 	}
 	p := hard[failed]
@@ -176,16 +177,50 @@ func (a *admitter) firstDraw(in core.AdmitInput, fk flightKey, f *flight, hard [
 }
 
 // draw draws every hold, as take does, and registers the attempt's flight when it may go, in one step
-// under mu: a grant then finds every try either in the money in flight or drawn after it looked.
-func (a *admitter) draw(project string, fk flightKey, f *flight, hard []hardPart, optional []bool, now time.Time) (drew []*lease, failed int) {
+// under mu: a grant then finds every try either in the money in flight or drawn after it looked. errs
+// holds each part's grant error; for a part that cannot draw and has none, draw sets why its lease is
+// short (see why). A part whose state is unreadable is let through without a draw when its budget fails
+// open. With warm set (the attempt may not wait), an unreadable lease no grant runs on is granted in
+// the background, so the next call finds it ready.
+func (a *admitter) draw(ctx context.Context, project string, fk flightKey, f *flight, hard []hardPart, errs []error, warm bool, now time.Time) (drew []*lease, failed int) {
 	lt := a.leases
 	lt.mu.Lock()
 	defer lt.mu.Unlock()
-	if drew, failed = lt.take(hard, optional, now); failed < 0 {
-		a.s.exp.add(project, fk, f)
+	optional := make([]bool, len(hard))
+	for i, err := range errs {
+		optional[i] = unreadable(err) && failOpen(hard[i].spec)
 	}
-	return drew, failed
+	for {
+		if drew, failed = lt.take(hard, optional, now); failed < 0 {
+			a.s.exp.add(project, fk, f)
+			return drew, -1
+		}
+		p := hard[failed]
+		if errs[failed] == nil {
+			errs[failed] = p.l.why(now)
+			if warm && errors.Is(errs[failed], errUnreadable) && p.l.granting == nil {
+				go a.warm(ctx, project, p)
+			}
+		}
+		if !unreadable(errs[failed]) || !failOpen(p.spec) {
+			return nil, failed
+		}
+		optional[failed] = true // each round lets one more part go, so this ends
+	}
 }
+
+// warm grants p's lease off the call path, within grantWait, for the attempts that come after one that
+// could not wait on it.
+func (a *admitter) warm(ctx context.Context, project string, p hardPart) {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), grantWait)
+	defer cancel()
+	if err := a.grant(ctx, project, p.key, p.l, p.hold); unreadable(err) {
+		a.grantFailed(project, p.name, err, a.s.clock.Now())
+	}
+}
+
+// unreadable reports whether err makes a bucket's state unreadable: any error but the bucket cap's.
+func unreadable(err error) bool { return err != nil && !errors.Is(err, core.ErrConflict) }
 
 // take draws every part's hold from its lease, all or nothing, and answers the leases drawn from with
 // failed -1. When a part that is not optional cannot draw, it gives back what it took and answers that

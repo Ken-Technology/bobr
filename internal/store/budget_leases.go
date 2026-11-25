@@ -7,6 +7,7 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"math"
 	"slices"
 	"sync"
 	"time"
@@ -29,8 +30,14 @@ const leaseTTL = "30 seconds"
 // processes' live leases - this process's tries not yet counted), at least 0, in one transaction that
 // holds the bucket's budget_spend row lock. The stored row's amount is that unused lease plus
 // req.Pending. A bucket the budget has not counted yet answers ErrConflict when the budget already
-// has maxBuckets buckets in the window, and writes nothing. The caller sets the deadline.
+// has maxBuckets buckets in the window, and writes nothing. A limit, want or pending that is NaN or
+// infinite answers ErrInvalid and writes nothing. The caller sets the deadline.
 func (s *PG) Lease(ctx context.Context, req core.LeaseRequest) (core.LeaseGrant, error) {
+	for _, v := range []float64{req.Limit, req.Want, req.Pending} {
+		if math.IsNaN(v) || math.IsInf(v, 0) {
+			return core.LeaseGrant{}, core.Errorf(core.ErrInvalid, "lease of budget %s: limit, want and pending must be finite", req.Budget)
+		}
+	}
 	var g core.LeaseGrant
 	err := pgx.BeginTxFunc(ctx, s.pool, pgx.TxOptions{IsoLevel: pgx.ReadCommitted}, func(tx pgx.Tx) error {
 		// A recount takes this key alone, so a grant never reads a bucket mid-recount.
@@ -82,8 +89,9 @@ func (s *PG) Lease(ctx context.Context, req core.LeaseRequest) (core.LeaseGrant,
 	return g, nil
 }
 
-// capWarned holds the budget windows countRows found full, keyed by their spendKey with bucket "", so
-// each is logged once per process.
+// capWarned holds, per budget (project, budget and def hash, as a spendKey with zero window and bucket
+// ""), the last window countRows found full, so each budget window is logged once per process and the
+// map holds one entry per budget.
 var capWarned sync.Map
 
 // capBuckets is the bucket cap of countRows: keys, sorted, less the buckets a budget has not counted yet
@@ -133,7 +141,7 @@ func capBuckets(ctx context.Context, tx pgx.Tx, keys []spendKey) ([]spendKey, er
 				kept = append(kept, g)
 				n++
 			default:
-				if _, logged := capWarned.LoadOrStore(spendKey{g.project, g.budget, g.hash, g.window, ""}, true); !logged {
+				if last, logged := capWarned.Swap(spendKey{g.project, g.budget, g.hash, time.Time{}, ""}, g.window); !logged || !last.(time.Time).Equal(g.window) {
 					slog.Warn(fmt.Sprintf("budget %s reached %d buckets in this window; new buckets are not counted", g.budget, n),
 						"project", g.project, "window_start", g.window)
 				}

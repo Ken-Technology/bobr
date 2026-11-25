@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"math"
 	"testing"
 	"time"
 
@@ -124,6 +125,26 @@ func TestLeasePending(t *testing.T) {
 	// The other node sees the pending tries in this node's amount.
 	if g, err := st.Lease(ctx, leaseReq("n2", "", 5, 5, 0)); err != nil || g.Others != 5 || g.Amount != 0 {
 		t.Fatalf("n2: %+v %v, want others 5 and nothing granted", g, err)
+	}
+}
+
+func TestLeaseNonFinite(t *testing.T) {
+	ctx := context.Background()
+	st := leaseTestStore(t, `{"limit":5,"hard":true}`)
+	nan, inf := math.NaN(), math.Inf(1)
+	for _, req := range []core.LeaseRequest{
+		leaseReq("n1", "", 5, nan, 0),
+		leaseReq("n1", "", 5, 1, nan),
+		leaseReq("n1", "", 5, 1, inf),
+		leaseReq("n1", "", inf, 1, 0),
+		leaseReq("n1", "", 5, math.Inf(-1), 0),
+	} {
+		if g, err := st.Lease(ctx, req); !errors.Is(err, core.ErrInvalid) {
+			t.Errorf("limit %v, want %v, pending %v: %+v %v, want ErrInvalid", req.Limit, req.Want, req.Pending, g, err)
+		}
+	}
+	if rows := leasesOf(t, st); len(rows) != 0 {
+		t.Fatalf("lease rows %v after refused requests, want none", rows)
 	}
 }
 
