@@ -77,6 +77,11 @@ var contractNotAudited = map[string]string{
 	"otel test":   "sends one test span to the exporter; changes nothing",
 	"query":       "runs a read-only analytics query; changes nothing",
 	"outcome add": "posts a business outcome, which is data like a ledger row; changes no config",
+
+	"explain cost":   "runs a read-only query: it changes no config",
+	"explain cache":  "runs a read-only query: it changes no config",
+	"explain errors": "runs a read-only query: it changes no config",
+
 	// batch: the job commands.
 	"batch create": "a batch job is not registry config: the job routes have no dry run",
 	"batch add":    "a batch job is not registry config: the job routes have no dry run",
