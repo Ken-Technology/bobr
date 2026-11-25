@@ -143,6 +143,7 @@ func Wire(cfg config.Config, st core.Store, log *slog.Logger, version string) (a
 	// The response cache (internal/respcache). Cache tasks 03 (single flight) and 05 (buckets) each add one option line.
 	cacheOpts := []respcache.Option{
 		respcache.WithSingleFlight(0),
+		respcache.WithBuckets(),
 	}
 	respCache, err := respcache.New(respcache.Config{Store: p.Store, Registry: p.Registry, Master: cfg.MasterKey,
 		Clock: p.Clock, Log: log}, cacheOpts...)
@@ -159,7 +160,7 @@ func Wire(cfg config.Config, st core.Store, log *slog.Logger, version string) (a
 		Fingerprint: promptcache.NoFingerprint{},
 		Source:      promptcache.NoSource{},
 		Apply:       promptcache.NoApply{},
-		Hold:        promptcache.NoHold{},
+		Hold:        promptcache.NewHold(p.Clock, p.Log),
 		Record:      promptcache.NoRecord{},
 	}
 	// The alerter the cache jobs raise their events through: cache task 22 replaces this line, 16 and 21 take it.
