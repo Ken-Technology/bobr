@@ -4,11 +4,15 @@
 package analytics
 
 import (
+	"context"
 	"math"
 	"math/rand/v2"
 	"slices"
 	"strings"
 	"testing"
+	"time"
+
+	"github.com/Ken-Technology/bobr/internal/core"
 )
 
 func TestHistBucket(t *testing.T) {
@@ -98,5 +102,41 @@ func TestRollupSQL(t *testing.T) {
 	}
 	if len(RollupColumns) != 2+len(rollupDims)+1+len(rollupCounts)+2 {
 		t.Errorf("RollupColumns: %v", RollupColumns)
+	}
+}
+
+// TestRollupNoJIT: a query that reads the rollup turns JIT compiling off once, before its first statement, which
+// Postgres would otherwise compile for seconds; a raw query leaves the setting alone.
+func TestRollupNoJIT(t *testing.T) {
+	now := time.Date(2026, 11, 24, 12, 30, 0, 0, time.UTC)
+	q := core.QuerySpec{Measures: []string{"attempts", "cost_usd"}, By: []string{"operation"},
+		Since: time.Date(2026, 11, 24, 6, 0, 0, 0, time.UTC), Until: time.Date(2026, 11, 24, 12, 0, 0, 0, time.UTC)}
+	for _, c := range []struct {
+		raw    bool
+		source string
+		first  bool
+	}{{false, SourceRollup, true}, {true, SourceRaw, false}} {
+		q.Raw = c.raw
+		var sql []string
+		run := func(ctx context.Context, s string, args []any) ([][]any, error) {
+			sql = append(sql, s)
+			switch {
+			case s == rollupNoJIT:
+				return [][]any{{""}}, nil
+			case strings.Contains(s, "GROUP BY"):
+				return nil, nil
+			}
+			return [][]any{{0.0, 0.0}}, nil
+		}
+		res, err := Run(context.Background(), "demo", q, now, run)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if res.Source != c.source {
+			t.Fatalf("raw %v: source %s, want %s", c.raw, res.Source, c.source)
+		}
+		if got := slices.Index(sql, rollupNoJIT); (got == 0) != c.first || slices.Contains(sql[1:], rollupNoJIT) {
+			t.Fatalf("raw %v: the JIT setting at statement %d of %d, want first %v and once", c.raw, got, len(sql), c.first)
+		}
 	}
 }

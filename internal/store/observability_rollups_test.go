@@ -15,6 +15,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5"
+
+	"github.com/Ken-Technology/bobr/internal/analytics"
 	"github.com/Ken-Technology/bobr/internal/core"
 	"github.com/Ken-Technology/bobr/internal/store"
 	"github.com/Ken-Technology/bobr/internal/testdb"
@@ -495,5 +498,177 @@ func TestRefreshRollupsTimeout(t *testing.T) {
 	}
 	if n := rollupRefresh(t, st); n != 1 {
 		t.Fatalf("refreshed %d hours, want 1", n)
+	}
+}
+
+// TestRollupQueryNoJIT: the statements of a query that reads the rollup run without JIT, which Postgres would spend
+// seconds on, since it costs the read by the whole ledger; a raw query keeps the server's setting.
+func TestRollupQueryNoJIT(t *testing.T) {
+	ctx := context.Background()
+	st := testdb.Store(t)
+	h := rollupHour()
+	queryInsert(t, st, cleanAttempt(core.NewID(), 1, "support.reply", "fake-a", "ok", 0.000001, 100, h.Add(time.Minute)))
+	rollupRefresh(t, st)
+	var server string
+	if err := st.Pool().QueryRow(ctx, `SHOW jit`).Scan(&server); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct {
+		raw         bool
+		source, jit string
+	}{{false, "rollup", "off"}, {true, "raw", server}} {
+		run, done := store.QueryRunner(ctx, st)
+		q := core.QuerySpec{Measures: []string{"attempts", "latency_p95_ms"}, By: []string{"operation"}, Since: h,
+			Until: h.Add(time.Hour), Raw: c.raw}
+		res, err := analytics.Run(ctx, ledgerProject, q, time.Now().UTC(), run)
+		if err != nil {
+			t.Fatal(err)
+		}
+		rows, err := run(ctx, `SHOW jit`, nil)
+		done()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if res.Source != c.source || len(rows) != 1 || rows[0][0] != c.jit {
+			t.Fatalf("raw %v: source %s, jit %v, want %s and jit %s", c.raw, res.Source, rows, c.source, c.jit)
+		}
+	}
+}
+
+// rollupOpenInsert begins a transaction that inserts a copy of the ledger row id as a new call at at, and leaves it
+// open: its trigger has run, so it holds the lock of at's hour until the test commits or rolls it back.
+func rollupOpenInsert(t *testing.T, st *store.PG, id string, at time.Time) pgx.Tx {
+	t.Helper()
+	ctx := context.Background()
+	tx, err := st.Pool().Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = tx.Rollback(ctx) })
+	newID := core.NewID()
+	if _, err := tx.Exec(ctx, `INSERT INTO calls SELECT (jsonb_populate_record(NULL::calls, to_jsonb(c) ||
+		jsonb_build_object('id', $2::uuid, 'call_id', $2::uuid, 'attempt', 1, 'external_id', NULL, 'started_at', $3::timestamptz))).*
+		FROM calls c WHERE c.id = $1`, id, newID, at); err != nil {
+		t.Fatal(err)
+	}
+	return tx
+}
+
+// TestRefreshWaitsForOpenInsert: an insert into an hour already marked dirty marks nothing more. While it is still
+// open, a refresh cannot see its row, so it leaves the hour dirty instead of recomputing it without the row and
+// losing it; once the insert commits, the next refresh counts it.
+func TestRefreshWaitsForOpenInsert(t *testing.T) {
+	ctx := context.Background()
+	st := testdb.Store(t)
+	h := rollupHour()
+	first := cleanAttempt(core.NewID(), 1, "support.reply", "fake-a", "ok", 0.000001, 100, h.Add(time.Minute))
+	queryInsert(t, st, first)
+	open := rollupOpenInsert(t, st, first.ID, h.Add(2*time.Minute))
+
+	if n, err := st.RefreshRollups(ctx, 10); err != nil || n != 0 {
+		t.Fatalf("refresh beside the open insert: %d %v, want 0", n, err)
+	}
+	if got := rollupDirty(t, st, ledgerProject); !reflect.DeepEqual(got, []string{h.Format(time.RFC3339)}) {
+		t.Fatalf("dirty beside the open insert: %v", got)
+	}
+	if err := open.Commit(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if n := rollupRefresh(t, st); n != 1 {
+		t.Fatalf("refreshed %d hours, want 1", n)
+	}
+	q := core.QuerySpec{Measures: []string{"attempts", "cost_usd"}, Since: h, Until: h.Add(time.Hour)}
+	if res := rollupCompare(t, st, q, "rollup"); queryVals(res.Totals.Values) != "2.000000000 0.000002000" {
+		t.Fatalf("after the commit: %s, want both rows", queryVals(res.Totals.Values))
+	}
+}
+
+// TestRefreshLeavesHourOfOpenEarlierHour: an hour whose refresh must mark an earlier hour dirty, while an insert into
+// that earlier hour is open, stays dirty and the refresh returns at once: the insert may be waiting for this hour's
+// lock, so waiting for its mark could deadlock.
+func TestRefreshLeavesHourOfOpenEarlierHour(t *testing.T) {
+	ctx := context.Background()
+	st := testdb.Store(t)
+	h1 := rollupHour()
+	h2 := h1.Add(time.Hour)
+	id := core.NewID()
+	first := cleanAttempt(id, 1, "support.reply", "fake-a", "error", 0.000001, 100, h1.Add(59*time.Minute))
+	queryInsert(t, st, first, cleanAttempt(id, 2, "support.reply", "fake-b", "ok", 0.000002, 100, h2.Add(time.Minute)))
+	rollupRefresh(t, st)
+	if err := st.MarkRollupsDirty(ctx, ledgerProject, h2, h2.Add(time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	open := rollupOpenInsert(t, st, first.ID, h1.Add(time.Minute))
+
+	rctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	if n, err := st.RefreshRollups(rctx, 10); err != nil || n != 0 {
+		t.Fatalf("refresh beside the open insert into the earlier hour: %d %v, want 0", n, err)
+	}
+	if got := rollupDirty(t, st, ledgerProject); !reflect.DeepEqual(got, []string{h2.Format(time.RFC3339)}) {
+		t.Fatalf("dirty beside the open insert: %v", got)
+	}
+	if err := open.Commit(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if n := rollupRefresh(t, st); n != 3 { // h1 (the insert), h2, then h1 again, which h2 marked
+		t.Fatalf("refreshed %d hours, want 3", n)
+	}
+	q := core.QuerySpec{Grain: core.GrainCalls, Measures: []string{"calls", "failed_calls"}, Since: h1, Until: h2.Add(time.Hour)}
+	// The inserted copy is a call of one failed attempt; the first call answered on its second attempt.
+	if res := rollupCompare(t, st, q, "rollup"); queryVals(res.Totals.Values) != "2.000000000 1.000000000" {
+		t.Fatalf("after the commit: %s, want 2 calls, 1 failed", queryVals(res.Totals.Values))
+	}
+}
+
+// TestRefreshRollupsGoesOn: an hour whose refresh fails stays dirty, and the refresh goes on with the next hour
+// and returns the first error, so one hour that always fails never stops the others.
+func TestRefreshRollupsGoesOn(t *testing.T) {
+	ctx := context.Background()
+	st := testdb.Store(t)
+	h1 := rollupHour()
+	h2 := h1.Add(time.Hour)
+	queryInsert(t, st, cleanAttempt(core.NewID(), 1, "support.reply", "fake-a", "ok", 0.000001, 100, h1.Add(time.Minute)))
+	rollupRefresh(t, st)
+	queryInsert(t, st, cleanAttempt(core.NewID(), 1, "support.reply", "fake-a", "ok", 0.000002, 100, h1.Add(2*time.Minute)),
+		cleanAttempt(core.NewID(), 1, "support.reply", "fake-a", "ok", 0.000003, 100, h2.Add(time.Minute)))
+	defer store.SetRefreshTimeout(200 * time.Millisecond)()
+
+	// h1's rollup rows are locked, so its refresh runs past its statement timeout.
+	lock, err := st.Pool().Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = lock.Rollback(ctx) }()
+	if _, err := lock.Exec(ctx, `SELECT 1 FROM calls_hourly WHERE project = $1 AND hour = $2 FOR UPDATE`, ledgerProject, h1); err != nil {
+		t.Fatal(err)
+	}
+	n, err := st.RefreshRollups(ctx, 10)
+	if err == nil || !strings.Contains(err.Error(), "statement timeout") || n != 1 {
+		t.Fatalf("refresh with h1 locked: %d %v, want 1 and the statement timeout", n, err)
+	}
+	if got := rollupDirty(t, st, ledgerProject); !reflect.DeepEqual(got, []string{h1.Format(time.RFC3339)}) {
+		t.Fatalf("dirty after the refresh: %v, want h1 only", got)
+	}
+	_ = lock.Rollback(ctx)
+	if n := rollupRefresh(t, st); n != 1 {
+		t.Fatalf("refreshed %d hours, want 1", n)
+	}
+}
+
+// TestRefreshRollupsLimit: one call recomputes at most limit hours, the oldest first, and leaves the rest dirty.
+func TestRefreshRollupsLimit(t *testing.T) {
+	ctx := context.Background()
+	st := testdb.Store(t)
+	h := rollupHour()
+	for i := range 3 {
+		at := h.Add(time.Duration(i)*time.Hour + time.Minute)
+		queryInsert(t, st, cleanAttempt(core.NewID(), 1, "support.reply", "fake-a", "ok", 0.000001, 100, at))
+	}
+	if n, err := st.RefreshRollups(ctx, 2); err != nil || n != 2 {
+		t.Fatalf("refresh with limit 2: %d %v, want 2", n, err)
+	}
+	if got, want := rollupDirty(t, st, ledgerProject), []string{h.Add(2 * time.Hour).Format(time.RFC3339)}; !reflect.DeepEqual(got, want) {
+		t.Fatalf("dirty after the refresh: %v, want %v", got, want)
 	}
 }

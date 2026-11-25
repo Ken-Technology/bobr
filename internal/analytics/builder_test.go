@@ -15,15 +15,21 @@ import (
 )
 
 // fakeRunner records each statement and answers it: a statement with GROUP BY gets grouped, the totals
-// statement (no GROUP BY) gets one row of totals.
+// statement (no GROUP BY) gets one row of totals. It skips rollupNoJIT, a setting rather than a statement of the
+// query, and counts it in noJIT.
 type fakeRunner struct {
 	grouped [][]any
 	totals  []any
 	sql     []string
 	args    [][]any
+	noJIT   int
 }
 
 func (f *fakeRunner) run(ctx context.Context, sql string, args []any) ([][]any, error) {
+	if sql == rollupNoJIT {
+		f.noJIT++
+		return [][]any{{""}}, nil
+	}
 	f.sql = append(f.sql, sql)
 	f.args = append(f.args, args)
 	if strings.Contains(sql, "GROUP BY") {

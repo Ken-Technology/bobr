@@ -232,6 +232,10 @@ func rollupRelation(project, since, until, a, b string) string {
 	return "(SELECT v.* FROM " + params + " CROSS JOIN LATERAL (" + rollup + "\nUNION ALL\n" + raw + ") AS v)"
 }
 
+// rollupNoJIT turns JIT compiling off for the rest of the transaction of the query's statements. A rollup read
+// runs it first.
+const rollupNoJIT = "SELECT set_config('jit', 'off', true)"
+
 // rollupSource is rowSource on a rollup or mixed plan: the rows of rollupRelation over window i with the where
 // filters applied, the key columns added when keyed. The relation names its columns as the ledger does, so the
 // filters, the by columns and the time buckets read it as they read the ledger. Both grains read it as it is: its

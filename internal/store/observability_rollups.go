@@ -41,66 +41,131 @@ func (s *PG) MarkRollupsDirty(ctx context.Context, project string, since, until 
 }
 
 // RefreshRollups recomputes up to limit dirty hours, the oldest first, each in its own transaction, and returns how
-// many it did. It stops early when no dirty hour is left that another refresh is not already recomputing.
+// many it recomputed. Each hour it picks counts toward limit. An hour a ledger insert or another refresh holds stays
+// dirty for a later call, and so does an hour whose refresh fails: the call goes on with the next hour and returns
+// the first error, so one hour that always fails never stops the others. It stops early when no dirty hour is left
+// that it has not tried and another refresh is not already recomputing.
 func (s *PG) RefreshRollups(ctx context.Context, limit int) (hours int, err error) {
-	for hours < limit {
-		done, err := s.refreshHour(ctx)
-		if err != nil || !done {
-			return hours, err
+	var skipProjects []string
+	var skipHours []time.Time
+	for range limit {
+		project, hour, res, herr := s.refreshHour(ctx, skipProjects, skipHours)
+		if err == nil {
+			err = herr
 		}
-		hours++
+		switch res {
+		case hourNone:
+			return hours, err
+		case hourDone:
+			hours++
+		default:
+			skipProjects, skipHours = append(skipProjects, project), append(skipHours, hour)
+		}
 	}
-	return hours, nil
+	return hours, err
 }
 
-// refreshHour recomputes the oldest dirty hour no other refresh holds, in one transaction, with a statement
-// timeout of refreshTimeout. False when there is none.
+// hourResult is what refreshHour did.
+type hourResult int
+
+const (
+	hourNone   hourResult = iota // no dirty hour was left to try, or the pick failed
+	hourDone                     // recomputed
+	hourBusy                     // held by a ledger insert or another refresh: left dirty
+	hourFailed                   // failed: left dirty, with the error
+)
+
+// rollupTryLock is the SQL that tries the exclusive lock of the hour of project $1 whose start is the SQL hour,
+// without waiting: true when it took it (0902_rollup_locks.sql).
+func rollupTryLock(hour string) string {
+	return "pg_try_advisory_xact_lock(hashtext('bobr.rollup'), calls_hour_lock_key($1, " + hour + "))"
+}
+
+// refreshHour recomputes the oldest dirty hour that skip does not name and no other refresh holds, in one
+// transaction, with a statement timeout of refreshTimeout.
 //
-// The order keeps every wait one way. It locks the hour's dirty row (FOR UPDATE SKIP LOCKED, which never makes a
-// ledger insert wait: the trigger's ON CONFLICT DO NOTHING passes a row that is only locked). It marks dirty each
-// earlier hour holding an attempt of a call that has a later attempt in this hour, so that attempt stops counting as
-// its call's last; only earlier hours, so two hours never mark each other forever. Then it deletes the hour's dirty
-// row: a ledger insert into this hour from here on waits for the commit, then marks the hour again, so its rows are
-// recomputed by a later refresh and never lost. It waits on nothing after that. Then it replaces the hour's rollup
-// rows with the groups of RefreshSQL, written with one batch of inserts.
-func (s *PG) refreshHour(ctx context.Context) (bool, error) {
+// It locks the hour's dirty row (FOR UPDATE SKIP LOCKED, which never makes a ledger insert wait: the trigger's ON
+// CONFLICT DO NOTHING passes a row that is only locked), then takes the hour's lock without waiting. A ledger insert
+// holds that lock, shared, from its trigger until it commits, so an hour still being written is left dirty, never
+// recomputed without rows the refresh cannot see yet. From here no row of the hour commits before this transaction
+// does: an insert waits for the lock, then marks the hour again.
+//
+// It marks dirty each earlier hour holding an attempt of a call that has a later attempt in this hour, so that
+// attempt stops counting as its call's last; only earlier hours, so two hours never mark each other forever. It
+// takes those hours' locks too, without waiting, and leaves this hour dirty when one is held: an insert into one of
+// them may be waiting for this hour's lock, so waiting for its mark could deadlock. Holding them, its marks wait on
+// nothing that waits on it. Then it deletes the hour's dirty row and replaces the hour's rollup rows with the
+// groups of RefreshSQL, written with one batch of inserts.
+//
+// A call whose unpriced attempt lands in an earlier hour after a later attempt's hour was recomputed counts in
+// unpriced_calls of both hours until a rebuild recomputes the later one: a refresh marks earlier hours, never later
+// ones. Only an import out of order makes that happen.
+func (s *PG) refreshHour(ctx context.Context, skipProjects []string, skipHours []time.Time) (string, time.Time, hourResult, error) {
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
-		return false, err
+		return "", time.Time{}, hourNone, err
 	}
 	defer func() { _ = tx.Rollback(context.WithoutCancel(ctx)) }()
 	var project string
 	var hour time.Time
-	err = tx.QueryRow(ctx, `SELECT project, hour FROM calls_hourly_dirty ORDER BY hour, project LIMIT 1 FOR UPDATE SKIP LOCKED`).
-		Scan(&project, &hour)
+	err = tx.QueryRow(ctx, `SELECT project, hour FROM calls_hourly_dirty
+		WHERE (project, hour) NOT IN (SELECT * FROM unnest($1::text[], $2::timestamptz[]))
+		ORDER BY hour, project LIMIT 1 FOR UPDATE SKIP LOCKED`, skipProjects, skipHours).Scan(&project, &hour)
 	if errors.Is(err, pgx.ErrNoRows) {
-		return false, nil
+		return "", time.Time{}, hourNone, nil
 	}
 	if err != nil {
-		return false, err
+		return "", time.Time{}, hourNone, err
 	}
+	res, err := refreshLocked(ctx, tx, project, hour)
+	if err != nil {
+		return project, hour, hourFailed, err
+	}
+	return project, hour, res, nil
+}
+
+// refreshLocked is the rest of refreshHour, once it holds the dirty row of the project's hour: hourDone when it
+// committed the hour's rollup, hourBusy when a lock it needs is held.
+func refreshLocked(ctx context.Context, tx pgx.Tx, project string, hour time.Time) (hourResult, error) {
 	ms := strconv.FormatInt(refreshTimeout.Milliseconds(), 10)
 	if _, err := tx.Exec(ctx, "SET LOCAL statement_timeout = '"+ms+"ms'"); err != nil {
-		return false, err
+		return hourFailed, err
 	}
-	if _, err := tx.Exec(ctx, `INSERT INTO calls_hourly_dirty (project, hour)
-		SELECT DISTINCT c1.project, date_trunc('hour', c1.started_at, 'UTC') FROM calls c2
-		JOIN calls c1 ON c1.call_id = c2.call_id AND c1.project = c2.project
-		WHERE c2.project = $1 AND c2.started_at >= $2 AND c2.started_at < $2 + interval '1 hour' AND c2.attempt > 1
-		  AND c1.started_at < $2
-		ORDER BY 1, 2
-		ON CONFLICT DO NOTHING`, project, hour); err != nil {
-		return false, err
+	var locked bool
+	if err := tx.QueryRow(ctx, "SELECT "+rollupTryLock("$2"), project, hour).Scan(&locked); err != nil {
+		return hourFailed, err
+	}
+	if !locked {
+		return hourBusy, nil
+	}
+	var earlier []time.Time
+	if err := tx.QueryRow(ctx, `SELECT coalesce(array_agg(e.hour ORDER BY e.hour), '{}'), coalesce(bool_and(`+
+		rollupTryLock("e.hour")+`), true)
+		FROM (SELECT DISTINCT date_trunc('hour', c1.started_at, 'UTC') AS hour FROM calls c2
+		  JOIN calls c1 ON c1.call_id = c2.call_id AND c1.project = c2.project
+		  WHERE c2.project = $1 AND c2.started_at >= $2 AND c2.started_at < $2 + interval '1 hour' AND c2.attempt > 1
+		    AND c1.started_at < $2) AS e`, project, hour).Scan(&earlier, &locked); err != nil {
+		return hourFailed, err
+	}
+	if !locked {
+		return hourBusy, nil
+	}
+	if len(earlier) > 0 {
+		if _, err := tx.Exec(ctx, `INSERT INTO calls_hourly_dirty (project, hour)
+			SELECT $1, h FROM unnest($2::timestamptz[]) AS h ORDER BY h
+			ON CONFLICT DO NOTHING`, project, earlier); err != nil {
+			return hourFailed, err
+		}
 	}
 	if _, err := tx.Exec(ctx, `DELETE FROM calls_hourly_dirty WHERE project = $1 AND hour = $2`, project, hour); err != nil {
-		return false, err
+		return hourFailed, err
 	}
 	if _, err := tx.Exec(ctx, `DELETE FROM calls_hourly WHERE project = $1 AND hour = $2`, project, hour); err != nil {
-		return false, err
+		return hourFailed, err
 	}
 	groups, err := rollupGroups(ctx, tx, project, hour)
 	if err != nil {
-		return false, err
+		return hourFailed, err
 	}
 	if len(groups) > 0 {
 		cols := analytics.RollupColumns
@@ -114,10 +179,13 @@ func (s *PG) refreshHour(ctx context.Context) (bool, error) {
 			b.Queue(insert, g...)
 		}
 		if err := tx.SendBatch(ctx, b).Close(); err != nil {
-			return false, err
+			return hourFailed, err
 		}
 	}
-	return true, tx.Commit(ctx)
+	if err := tx.Commit(ctx); err != nil {
+		return hourFailed, err
+	}
+	return hourDone, nil
 }
 
 // rollupGroups reads the groups of one hour with analytics.RefreshSQL, each as the values of the columns of

@@ -79,7 +79,8 @@ type builder struct {
 // The statements, per window (the current one, then the comparison window with compare): with neither by nor an
 // interval, one, whose one row is both the totals and the only row of Rows. Otherwise two: the rows (the top-N
 // fold with by, the buckets with only an interval), then the totals over every row of the window, with no keys,
-// so calls in the totals counts each call once. Then post, when a measure is computed after the SQL.
+// so calls in the totals counts each call once. Then post, when a measure is computed after the SQL. A query that
+// reads the rollup runs rollupNoJIT before them. The answer's source is the plan of the query's own window.
 func Run(ctx context.Context, project string, q core.QuerySpec, now time.Time, run Runner) (*core.QueryResult, error) {
 	b, err := prepare(project, q, now)
 	if err != nil {
@@ -88,8 +89,12 @@ func Run(ctx context.Context, project string, q core.QuerySpec, now time.Time, r
 	q = b.q
 
 	res := &core.QueryResult{Columns: columns(q), Rows: []core.QueryRow{}, Filters: b.filters, Source: b.windows[0].plan.Source}
-	if len(b.windows) > 1 && b.windows[1].plan.Source != res.Source {
-		res.Source = SourceMixed
+	if b.rollup {
+		// Postgres costs a rollup read by the whole ledger it may read raw, and would spend seconds compiling it
+		// with JIT to run a statement of milliseconds: the query's statements run without JIT.
+		if _, err := run(ctx, rollupNoJIT, nil); err != nil {
+			return nil, err
+		}
 	}
 	res.Approximate = b.rollup && slices.ContainsFunc(q.Measures, func(m string) bool { return slices.Contains(rollupPercentiles, m) })
 	grouped := len(q.By) > 0 || q.Interval != ""
