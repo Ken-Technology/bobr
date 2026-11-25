@@ -41,7 +41,8 @@ func TestSyncOncePerMinute(t *testing.T) {
 }
 
 func TestSyncEveryEnabledSource(t *testing.T) {
-	e := newDBEnv(t, config.Config{})
+	// Offline, so the public sources that are on by default (litellm, modelsdev) are skipped: a test never fetches.
+	e := newDBEnv(t, config.Config{CatalogOffline: true})
 	res, err := e.s.Sync(context.Background(), "demo", nil, RunOptions{})
 	if err != nil || len(res.Runs) != 2 || res.Runs[0].Source != "demo" || res.Runs[1].Source != "vendors" || res.Runs[1].Project != "demo" {
 		t.Fatalf("every source: %+v %v, want demo then vendors", res.Runs, err)
