@@ -1,6 +1,6 @@
 {
   "name": "prompt_revalidate",
-  "description": "A get of a stale copy returns it at once and revalidates in the background with If-None-Match, which bobr answers 304.",
+  "description": "A get of a stale copy returns it at once and revalidates in the background with If-None-Match: a 304 keeps the copy, and a 200 after the label moved replaces it.",
   "prompt_ttl_ms": 0,
   "steps": [
     {"admin": {"method": "PUT", "path": "/admin/v1/objects/prompt/support%2Freply-system",
@@ -15,6 +15,19 @@
     {"sdk": {"op": "prompt_get", "name": "support/reply-system"}, "expect": {"ok": true, "version": 1, "is_fallback": false}},
     {"sdk": {"op": "flush"}, "expect": {"ok": true, "pending": 0}},
     {"expect_gateway": {"route": "GET /v1/prompts/support/reply-system", "count": 2,
-                        "last_header": {"If-None-Match": "<any>"}, "last_query": {"label": "production"}, "last_status": 304}}
+                        "last_header": {"If-None-Match": "<any>"}, "last_query": {"label": "production"}, "last_status": 304}},
+    {"admin": {"method": "PUT", "path": "/admin/v1/objects/prompt/support%2Freply-system",
+               "body": {"spec": {"type": "text", "text": "You reply for {{product}}."}}}},
+    {"admin": {"method": "PUT", "path": "/admin/v1/objects/prompt_labels/support%2Freply-system",
+               "body": {"spec": {"labels": {"production": 2}}}}},
+    {"sdk": {"op": "prompt_get", "name": "support/reply-system"}, "expect": {"ok": true, "version": 1}},
+    {"sdk": {"op": "flush"}, "expect": {"ok": true, "pending": 0}},
+    {"expect_gateway": {"route": "GET /v1/prompts/support/reply-system", "count": 3,
+                        "last_header": {"If-None-Match": "<any>"}, "last_status": 200}},
+    {"sdk": {"op": "prompt_get", "name": "support/reply-system"},
+     "expect": {"ok": true, "version": 2, "text": "You reply for {{product}}.", "is_fallback": false}},
+    {"sdk": {"op": "flush"}, "expect": {"ok": true, "pending": 0}},
+    {"expect_gateway": {"route": "GET /v1/prompts/support/reply-system", "count": 4,
+                        "last_header": {"If-None-Match": "<any>"}, "last_status": 304}}
   ]
 }

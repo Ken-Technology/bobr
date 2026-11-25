@@ -1,6 +1,6 @@
 {
   "name": "prompt_direct_bound",
-  "description": "With the gateway stopped, a call on an operation that binds a text prompt renders the cached prompt with its variables and calls the vendor directly.",
+  "description": "With the gateway stopped, a call or stream on an operation that binds a text prompt renders the cached prompt with its variables and calls the vendor directly.",
   "steps": [
     {"admin": {"method": "PUT", "path": "/admin/v1/objects/prompt/support%2Freply-system",
                "body": {"spec": {"type": "text", "text": "You answer for {{product}}. The customer is {{customer_name}}.",
@@ -20,12 +20,20 @@
                        "last_body": {"messages": [{"role": "system", "content": "You answer for Widget. The customer is Ana."},
                                                   {"role": "user", "content": "Hi"}],
                                      "bobr_variables": "<absent>"}}},
+    {"sdk": {"op": "stream", "operation": "support.reply", "variables": {"customer_name": "Ana", "product": "Widget"},
+             "messages": [{"role": "user", "content": "Hi"}]},
+     "expect": {"ok": true, "text": "Hello from the fake vendor.", "result": {"via": "direct", "vendor": "fake-a"}}},
+    {"expect_vendor": {"count": 2,
+                       "last_body": {"messages": [{"role": "system", "content": "You answer for Widget. The customer is Ana."},
+                                                  {"role": "user", "content": "Hi"}],
+                                     "bobr_variables": "<absent>"}}},
     {"sdk": {"op": "call", "operation": "support.reply", "variables": {"customer_name": "Ana"},
              "messages": [{"role": "user", "content": "Hi"}]},
      "expect": {"ok": false, "error": {"code": "invalid", "status": 0}}},
-    {"expect_vendor": {"count": 1}},
+    {"expect_vendor": {"count": 2}},
     {"gateway": "start"},
     {"sdk": {"op": "flush"}, "expect": {"ok": true, "pending": 0}},
-    {"expect_ledger": {"count": 1, "rows": [{"source": "ingest", "status": "ok", "prompt_name": "support/reply-system", "prompt_version": 1}]}}
+    {"expect_ledger": {"count": 2, "rows": [{"source": "ingest", "status": "ok", "prompt_name": "support/reply-system", "prompt_version": 1},
+                                            {"source": "ingest", "status": "ok", "prompt_name": "support/reply-system", "prompt_version": 1}]}}
   ]
 }

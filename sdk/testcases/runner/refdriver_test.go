@@ -6,6 +6,7 @@ package runner_test
 import (
 	"bufio"
 	"bytes"
+	"context"
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
@@ -1032,8 +1033,9 @@ type promptVar struct {
 
 // promptCache is P2's memory cache and P4's disk copy. A background refresh holds wg while it runs.
 type promptCache struct {
-	ttl time.Duration
-	dir string // "" for none
+	ttl     time.Duration
+	timeout time.Duration // R6's, which bounds a refresh as a whole (P2)
+	dir     string        // "" for none
 
 	mu         sync.Mutex
 	entries    map[string]promptEntry
@@ -1052,7 +1054,8 @@ type promptEntry struct {
 
 // newPromptCache builds the cache and loads every valid file of the folder (P4).
 func newPromptCache(m msg) *promptCache {
-	pc := &promptCache{ttl: time.Minute, dir: m.PromptCacheDir, entries: map[string]promptEntry{}, refreshing: map[string]bool{}}
+	pc := &promptCache{ttl: time.Minute, timeout: time.Duration(m.TimeoutMS) * time.Millisecond, dir: m.PromptCacheDir,
+		entries: map[string]promptEntry{}, refreshing: map[string]bool{}}
 	if m.PromptTTLMS != nil {
 		pc.ttl = time.Duration(*m.PromptTTLMS) * time.Millisecond
 	}
@@ -1069,6 +1072,9 @@ func newPromptCache(m msg) *promptCache {
 		var e promptEntry
 		if err != nil || json.Unmarshal(b, &e) != nil || e.Key == "" || json.Unmarshal(e.Prompt, &e.decoded) != nil {
 			continue
+		}
+		if e.At.After(time.Now()) {
+			e.At = time.Time{} // written while the clock ran ahead: stale, or it would stay fresh until then
 		}
 		pc.entries[e.Key] = e
 	}
@@ -1166,7 +1172,7 @@ func (c *refClient) getPrompt(name, label string, version int64, fallback json.R
 }
 
 // refreshPrompt is P2's background refresh: a 304 restarts the copy's time-to-live, a 200 replaces it, and
-// anything else is ignored.
+// anything else is ignored. The timeout bounds it as a whole, body included, so flush never waits forever.
 func (c *refClient) refreshPrompt(key, name, label string, version int64, etag string) {
 	pc := c.prompts
 	defer func() {
@@ -1179,7 +1185,9 @@ func (c *refClient) refreshPrompt(key, name, label string, version int64, etag s
 	if err != nil {
 		return
 	}
-	resp, _, err := c.do(req)
+	ctx, cancel := context.WithTimeout(req.Context(), pc.timeout)
+	defer cancel()
+	resp, _, err := c.do(req.WithContext(ctx))
 	if err != nil {
 		return
 	}
@@ -1193,9 +1201,9 @@ func (c *refClient) refreshPrompt(key, name, label string, version int64, etag s
 		}
 		pc.mu.Unlock()
 	case http.StatusOK:
-		b, _ := io.ReadAll(resp.Body)
+		b, err := io.ReadAll(resp.Body)
 		var p refPrompt
-		if json.Unmarshal(b, &p) == nil {
+		if err == nil && json.Unmarshal(b, &p) == nil {
 			pc.store(key, resp.Header.Get("ETag"), b, p)
 		}
 	}
@@ -1421,6 +1429,11 @@ func boundMessages(p refPrompt, values map[string]any, caller []chatMessage) ([]
 	if p.Type == "text" {
 		return append([]chatMessage{{Role: "system", Content: fill(p.Text)}}, caller...), nil
 	}
+	lead := 0 // the caller's leading system messages follow the prompt's, as the gateway moves them into its system part
+	for lead < len(caller) && (caller[lead].Role == "system" || caller[lead].Role == "developer") {
+		lead++
+	}
+	leading, caller := caller[:lead], caller[lead:]
 	var system, rest []chatMessage
 	placed := false
 	for _, m := range p.Messages {
@@ -1437,7 +1450,89 @@ func boundMessages(p refPrompt, values map[string]any, caller []chatMessage) ([]
 	if !placed {
 		rest = append(rest, caller...)
 	}
-	return append(system, rest...), nil
+	return slices.Concat(system, leading, rest), nil
+}
+
+// TestRefPromptRefreshEnds proves the timeout bounds a background refresh as a whole (P2): a bobr that sends
+// the headers of a 200 and then stalls the body never keeps flush waiting past it.
+func TestRefPromptRefreshEnds(t *testing.T) {
+	release := make(chan struct{})
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("ETag", `"h1"`)
+		if r.Header.Get("If-None-Match") == "" {
+			_, _ = io.WriteString(w, `{"name": "a/b", "version": 1, "label": "production", "type": "text", "text": "Hi.", "hash": "h1"}`)
+			return
+		}
+		w.WriteHeader(http.StatusOK)
+		w.(http.Flusher).Flush()
+		select { // the body never comes
+		case <-release:
+		case <-r.Context().Done():
+		}
+	}))
+	defer srv.Close()
+	defer close(release) // before srv.Close, which waits for the handler
+
+	d := newRefDriver(t)
+	config := map[string]any{"op": "config", "url": srv.URL, "key": "k", "timeout_ms": 200, "resolve_ttl_ms": 300000, "prompt_ttl_ms": 0}
+	if ans, err := d.Send(config); err != nil || ans["ok"] != true {
+		t.Fatalf("config = %v, %v", ans, err)
+	}
+	for range 2 { // the first get stores the prompt, the second finds it stale and starts the refresh
+		if ans, err := d.Send(map[string]any{"op": "prompt_get", "name": "a/b"}); err != nil || ans["version"] != 1.0 {
+			t.Fatalf("prompt_get = %v, %v", ans, err)
+		}
+	}
+	done := make(chan map[string]any, 1)
+	go func() {
+		ans, _ := d.Send(map[string]any{"op": "flush"})
+		done <- ans
+	}()
+	select {
+	case ans := <-done:
+		if ans["ok"] != true {
+			t.Errorf("flush = %v", ans)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("flush still waits for a refresh whose body stalls, 5 s after a 200 ms timeout")
+	}
+}
+
+// TestRefPromptFileFromTheFuture proves a cache file whose fetched_at is later than now loads as stale (P4):
+// the first get returns its copy and refreshes it, though the time-to-live is a minute.
+func TestRefPromptFileFromTheFuture(t *testing.T) {
+	hits := make(chan string, 10)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		hits <- r.Header.Get("If-None-Match")
+		w.WriteHeader(http.StatusNotModified)
+	}))
+	defer srv.Close()
+
+	dir, key := t.TempDir(), "a/b@production"
+	b, _ := json.Marshal(map[string]any{"key": key, "etag": `"h1"`, "fetched_at": time.Now().Add(24 * time.Hour).UTC(),
+		"prompt": map[string]any{"name": "a/b", "version": 1, "label": "production", "type": "text", "text": "Hi.", "hash": "h1"}})
+	sum := sha256.Sum256([]byte(key))
+	if err := os.WriteFile(filepath.Join(dir, hex.EncodeToString(sum[:])+".json"), b, 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	d := newRefDriver(t)
+	config := map[string]any{"op": "config", "url": srv.URL, "key": "k", "timeout_ms": 2000, "resolve_ttl_ms": 300000, "prompt_cache_dir": dir}
+	if ans, err := d.Send(config); err != nil || ans["ok"] != true {
+		t.Fatalf("config = %v, %v", ans, err)
+	}
+	if ans, err := d.Send(map[string]any{"op": "prompt_get", "name": "a/b"}); err != nil || ans["version"] != 1.0 {
+		t.Fatalf("prompt_get = %v, %v", ans, err)
+	}
+	if ans, err := d.Send(map[string]any{"op": "flush"}); err != nil || ans["ok"] != true {
+		t.Fatalf("flush = %v, %v", ans, err)
+	}
+	if len(hits) != 1 {
+		t.Fatalf("bobr got %d requests, want 1 refresh of the copy from the future", len(hits))
+	}
+	if got := <-hits; got != `"h1"` {
+		t.Errorf("the refresh sent If-None-Match %q, want %q", got, `"h1"`)
+	}
 }
 
 // TestRefDriverRequestNotSent proves a request the reference driver cannot send is its own error (code
