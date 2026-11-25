@@ -11,6 +11,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Bobr, BobrError, type BobrOptions, type Resolved, type StreamEvent } from "../src/index.js";
 import { cost, keyAllowed, planDirect, traceId } from "../src/direct.js";
+import { cacheControl } from "../src/openai.js";
 import { uuidv7 } from "../src/uuid.js";
 import * as otel from "@opentelemetry/api";
 import { AsyncLocalStorageContextManager } from "@opentelemetry/context-async-hooks";
@@ -367,7 +368,7 @@ test("R3: a stream yields each text event, then the result with the usage and no
   assert.deepEqual(events[3].result, {
     text: "Hello, wörld!", finishReason: "stop", callId: "c4", vendor: "fake-a", model: "small-1", variant: "default",
     usage: { inputTokens: 12, cacheReadTokens: 0, cacheWriteTokens: 0, cacheWriteLongTokens: 0, reasoningTokens: 1, outputTokens: 4 },
-    costUsd: null, fellBack: false, via: "gateway", traceId: "",
+    costUsd: null, fellBack: false, via: "gateway", traceId: "", cache: { status: "off", reason: "", ageSeconds: 0 },
   });
   const sent = r.chats()[0];
   assert.equal(sent.headers.get("accept"), "text/event-stream");
@@ -1166,4 +1167,67 @@ test("R15: no OpenTelemetry API means no trace", async () => {
   } finally {
     setOtelLoaderForTests(() => import("@opentelemetry/api"));
   }
+});
+
+test("cache: cacheControl joins no-cache, no-store and max-age in that order, and leaves out a max-age out of range", () => {
+  assert.equal(cacheControl({ noCache: true, noStore: true, maxAgeSeconds: 60 }), "no-cache, no-store, max-age=60");
+  assert.equal(cacheControl({ noStore: true }), "no-store");
+  assert.equal(cacheControl({ maxAgeSeconds: 0 }), "max-age=0");
+  assert.equal(cacheControl({ maxAgeSeconds: 31536000 }), "max-age=31536000");
+  for (const maxAgeSeconds of [-1, 1.5, 31536001, NaN, Infinity]) assert.equal(cacheControl({ maxAgeSeconds }), "", String(maxAgeSeconds));
+  assert.equal(cacheControl({ noCache: true, maxAgeSeconds: -1 }), "no-cache");
+  assert.equal(cacheControl({ noCache: false, noStore: false }), "");
+  assert.equal(cacheControl({}), "");
+  assert.equal(cacheControl(undefined), "");
+});
+
+test("cache: a call or stream with a cache option sends X-Bobr-Cache-Control, and one with none or nothing set sends no such header", async () => {
+  const r = rig({
+    gateway: (url, init) => url.includes("/chat/") && JSON.parse(String(init.body)).stream
+      ? new Response(sseText, { headers: { "Content-Type": "text/event-stream", "X-Bobr-Call-Id": "c6" } }) : undefined,
+  });
+  await r.client.call({ ...ask, cache: { noCache: true } });
+  await r.client.call(ask);
+  await r.client.call({ ...ask, cache: {} });
+  await collect(r.client.stream({ ...ask, cache: { noStore: true, maxAgeSeconds: 30 } }));
+  const [set, none, empty, stream] = r.chats();
+  assert.equal(set.headers.get("x-bobr-cache-control"), "no-cache");
+  assert.equal(none.headers.has("x-bobr-cache-control"), false);
+  assert.equal(empty.headers.has("x-bobr-cache-control"), false);
+  assert.equal(stream.headers.get("x-bobr-cache-control"), "no-store, max-age=30");
+});
+
+test("cache: the result reads X-Bobr-Cache, its reason and its age; absent is off, an age that is not digits is 0, a new status is kept", async () => {
+  const off = { status: "off", reason: "", ageSeconds: 0 };
+  const answer = (cache: Record<string, string>) => rig({
+    gateway: (url) => url.includes("/chat/") ? Response.json(completion, { headers: { ...bobrHeaders, ...cache } }) : undefined,
+  }).client.call(ask);
+  assert.deepEqual((await answer({ "X-Bobr-Cache": "hit", "X-Bobr-Cache-Age": "3" })).cache, { status: "hit", reason: "", ageSeconds: 3 });
+  assert.deepEqual((await answer({ "X-Bobr-Cache": "miss", "X-Bobr-Cache-Reason": "too_old" })).cache, { status: "miss", reason: "too_old", ageSeconds: 0 });
+  assert.deepEqual((await answer({})).cache, off);
+  assert.deepEqual((await answer({ "X-Bobr-Cache": " " })).cache, off);
+  assert.deepEqual((await answer({ "X-Bobr-Cache": "hit", "X-Bobr-Cache-Age": "soon" })).cache, { status: "hit", reason: "", ageSeconds: 0 });
+  assert.deepEqual((await answer({ "X-Bobr-Cache": "hit", "X-Bobr-Cache-Age": "-2" })).cache, { status: "hit", reason: "", ageSeconds: 0 });
+  assert.deepEqual((await answer({ "X-Bobr-Cache": "someday" })).cache, { status: "someday", reason: "", ageSeconds: 0 });
+
+  const streamed = rig({
+    gateway: (url) => url.includes("/chat/") ? new Response(sseText, {
+      headers: { "Content-Type": "text/event-stream", "X-Bobr-Call-Id": "c5", "X-Bobr-Cache": "hit", "X-Bobr-Cache-Age": "7" },
+    }) : undefined,
+  });
+  const events = await collect(streamed.client.stream(ask));
+  assert.deepEqual(events.at(-1)?.result?.cache, { status: "hit", reason: "", ageSeconds: 7 });
+});
+
+test("cache: a direct call's result is off, and it sends the vendor no cache header", async () => {
+  const r = rig();
+  await r.client.resolve({ operation: "support.reply" });
+  r.state.up = false;
+  const res = await r.client.call({ ...ask, cache: { noCache: true, maxAgeSeconds: 60 } });
+  assert.equal(res.via, "direct");
+  assert.deepEqual(res.cache, { status: "off", reason: "", ageSeconds: 0 });
+  assert.equal(r.vendor().length, 1);
+  assert.equal(r.vendor()[0].headers.has("x-bobr-cache-control"), false);
+  const events = await collect(r.client.stream({ ...ask, cache: { noStore: true } }));
+  assert.deepEqual(events.at(-1)?.result?.cache, { status: "off", reason: "", ageSeconds: 0 });
 });

@@ -1,0 +1,143 @@
+---
+test: demo
+---
+
+# Capture, sensitive and zero-retention calls
+
+bobr can keep the text of a call, its request and its answer, next to the call's row, so you can read what a call sent when its answer looks wrong. This page shows when it keeps the text, how long, who may change that, and the two ways to make sure it keeps none: sensitive operations and zero-retention vendors.
+
+## Capture
+
+Capture is a setting, `capture`, that the project defaults, a group, an operation, a variant or an override can set, like any other setting (see [How a call is resolved](how-a-call-is-resolved.md)). Capture is on unless the resolved settings say `capture` false: bobr then stores the request and the answer of each call that succeeds, encrypted, for the project's `capture_days` (0 means 30 days), and the row says `has_capture` true. Any key with `read` can read a capture back with `bobr calls capture <call-id>`.
+
+Only an admin changes a capture setting, at any level. Turn capture on for `support.triage` itself, so a project default of false cannot turn it off. `bobr op set` has no flag for it, so this uses the generic `bobr set`, which merges a JSON patch into the object's spec:
+
+```sh test
+bobr set operation support.triage --patch '{"settings": {"capture": true}}' --reason "docs: capture triage calls"
+```
+
+```text output
+operation support.triage is now version <any> (change <any>)
+```
+
+Make a call, keep its id from the `X-Bobr-Call-Id` header, and read its capture. bobr stores the capture a moment after the answer, so this waits for it:
+
+```sh test
+id=$(curl -sS -D - -o /dev/null "$BOBR_URL/v1/chat/completions" \
+  -H "Authorization: Bearer $BOBR_KEY" -H "Content-Type: application/json" \
+  -H "X-Bobr-Operation: support.triage" \
+  -d '{"messages": [{"role": "user", "content": "I was charged twice this month."}]}' |
+  tr -d '\r' | sed -n 's/^X-Bobr-Call-Id: //p')
+for i in 1 2 3 4 5 6 7 8 9 10; do
+  bobr calls capture "$id" >/dev/null 2>&1 && break
+  sleep 0.5
+done
+bobr calls capture "$id"
+```
+
+```text output
+request:
+...
+response:
+...
+```
+
+The capture holds the text as the call sent it and as the vendor answered. It stays in bobr: read it there, and do not copy it into tickets, chats or docs.
+
+A key with the `change` role may write operations, but not a write that changes a capture setting or the sensitive flag. Create one and try to turn capture off with it:
+
+```sh test
+editor_key=$(bobr key create editor-1 --role change --reason "docs: a change key" --json | jq -r .key)
+```
+
+```sh test exit=5
+BOBR_KEY="$editor_key" bobr set operation support.triage --patch '{"settings": {"capture": false}}' --reason "docs: stop capture" --json
+```
+
+```text output
+...
+<any>"forbidden"<any>
+...
+```
+
+bobr answered 403 `forbidden`, and the CLI exits 5. With `--json` the error goes to standard output as JSON; without it, to standard error. The same rule covers every level: a group's, a variant's and an override's capture settings, and the project's `capture_days`, are admin writes too.
+
+## Sensitive operations
+
+An operation with `sensitive` true is never stored, whatever else is set: no capture, no response cache, no text in logs or spans. Its rows keep the counts, the cost and the error kind, never an error message that could quote the text. An admin sets the flag with `bobr op add --sensitive` or `bobr op set --sensitive`, and clears it with `--sensitive=false`:
+
+```sh test
+bobr op set support.triage --sensitive --reason "docs: triage reads account details"
+```
+
+```text output
+operation support.triage is now version <any> (change <any>)
+```
+
+`capture` is still true on the operation, and still nothing is kept:
+
+```sh test
+id=$(curl -sS -D - -o /dev/null "$BOBR_URL/v1/chat/completions" \
+  -H "Authorization: Bearer $BOBR_KEY" -H "Content-Type: application/json" \
+  -H "X-Bobr-Operation: support.triage" \
+  -d '{"messages": [{"role": "user", "content": "I was charged twice this month."}]}' |
+  tr -d '\r' | sed -n 's/^X-Bobr-Call-Id: //p')
+for i in 1 2 3 4 5 6 7 8 9 10; do
+  row=$(bobr calls show "$id" --json 2>/dev/null | jq -c '.attempts[0] // empty')
+  [ -n "$row" ] && break
+  sleep 0.5
+done
+echo "$row" | jq -c '{sensitive, has_capture: (.has_capture // false)}'
+```
+
+```text output
+{"sensitive":true,"has_capture":false}
+```
+
+```sh test exit=5
+bobr calls capture "$id"
+```
+
+There is one written exception. A vendor batch job of a sensitive operation must hand the vendor its text, so bobr stores the job's rows sealed and deletes their text at the first read of the results, and the vendor keeps the text for its batch window.
+
+## Zero-retention calls
+
+A privacy requirement says what a vendor must offer before a call may go to it. `zdr` asks for zero data retention: the vendor keeps nothing of the call. Set it with `--privacy zdr` on `bobr op add`, `bobr op set` or `bobr override add` (`privacy` in the settings), and a call can add it to its own config too. Each vendor of the route that does not claim zero retention is dropped for that call. With none left, bobr refuses the call with `privacy_unmet` and sends nothing, and a write that would leave an operation no vendor is refused at once:
+
+```sh test exit=5
+bobr op add support.reply --group support --model small-1 --privacy zdr --reason "docs: replies keep nothing"
+```
+
+A claim lives on the vendor, or on one entry of a model's route, as `privacy`. `zdr` is `account` when the vendor keeps nothing for every call on the account, or `request` when it does so only for requests that carry certain fields, which the claim lists and bobr then adds to each such request. An `account` claim needs `evidence`: the source of the claim and the date someone checked it, such as a contract's section, or a plain statement that it is assumed and not proven. Making a claim is an admin write, and its change row records who made it, when and why:
+
+```sh test
+bobr set vendor fake-a --reason "docs: zero retention in the vendor contract" \
+  --patch '{"privacy": {"zdr": "account", "evidence": "vendor contract, section 4, checked 2026-11-01"}}'
+bobr audit list --kind vendor --name fake-a --limit 1
+```
+
+```text output
+vendor fake-a is now version <any> (change <any>)
+ID<any>ACTOR<any>REASON
+<any>vendor<any>fake-a<any>admin<any>docs: zero retention in the vendor contract
+...
+```
+
+Now the operation can require it:
+
+```sh test
+bobr op add support.reply --group support --model small-1 --privacy zdr --reason "docs: replies keep nothing"
+bobr resolve --op support.reply --json | jq -c '{privacy: .settings.privacy, sensitive, no_direct_fallback}'
+```
+
+```text output
+operation support.reply is now version 1 (change <any>)
+{"privacy":{"zdr":true},"sensitive":true,"no_direct_fallback":true}
+```
+
+A call that requires `zdr` is also sensitive: bobr stores none of its text either. And an SDK never calls a vendor directly for it while the gateway is down (`no_direct_fallback`), since the requirement could not be checked there. A requirement only narrows from wider levels to narrower ones, and a write that loosens one, or changes a vendor's claim, needs the `admin` role.
+
+## Next
+
+- [Sensitive operations](../recipes/sensitive-operations.md): mark an operation sensitive and check that nothing is kept.
+- [Roles and the audit trail](roles-and-the-audit-trail.md): who may write what, and the trail every write leaves.

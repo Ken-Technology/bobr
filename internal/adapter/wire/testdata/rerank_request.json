@@ -1,0 +1,1 @@
+{"model": "rerank-v1", "query": "return policy", "documents": ["Returns within 30 days.", "Shipping is free.", "Gift cards never expire."], "top_n": 2}
