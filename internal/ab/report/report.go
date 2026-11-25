@@ -107,9 +107,9 @@ func Compute(ctx context.Context, env Env, snap *core.Snapshot, experiment strin
 	for i := range r.Arms {
 		r.Arms[i].Models = models[r.Arms[i].Variant]
 	}
-	c.extraCostPerDay(r.Arms, until.Sub(ph.Start))
 	r.NoControl = !slices.Contains(ph.Arms, sp.Control) || c.units[sp.Control] == 0
 	c.noControl = r.NoControl
+	c.extraCostPerDay(r.Arms, until.Sub(ph.Start))
 	r.SplitCheck = splitCheck(ph, r.Arms)
 
 	r.Metrics = []core.MetricResult{}
@@ -193,11 +193,11 @@ func (c *computation) armSummaries(ph core.Phase, sums []core.ArmSums) []core.Ar
 
 // extraCostPerDay sets each treatment arm's extra cost per day at its current traffic: its cost_per_call mean
 // less the control's, times the arm's calls, over the phase's days (at least one hour). It stays nil for the
-// control, and when either arm has no cost_per_call mean.
+// control, when either arm has no cost_per_call mean, and when the report has no control.
 func (c *computation) extraCostPerDay(arms []core.ArmSummary, phase time.Duration) {
 	days := max(phase, time.Hour).Hours() / 24
 	control := stats.RatioFromSums(c.sums[c.sp.Control].Metrics["cost_per_call"])
-	if !control.HasMean {
+	if c.noControl || !control.HasMean {
 		return
 	}
 	for i, a := range arms {
