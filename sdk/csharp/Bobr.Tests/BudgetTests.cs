@@ -6,7 +6,7 @@ using static Bobr.Tests.FallbackTests;
 
 namespace Bobr.Tests;
 
-// BudgetTests covers the budget surface of R16: Budget on a result, read from X-Bobr-Budget (null when it is absent or
+// BudgetTests covers the budget surface of R17: Budget on a result, read from X-Bobr-Budget (null when it is absent or
 // does not parse, and on a direct call), and CheckBudgetsAsync, which sends GET /admin/v1/budget-check and fails by R4.
 public class BudgetTests
 {

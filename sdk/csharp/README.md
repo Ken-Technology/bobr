@@ -1,6 +1,6 @@
 # bobr for C#
 
-A thin C# client for a bobr gateway. It has the six methods every bobr SDK has: call, stream, resolve, report, flush and check budgets. When the gateway is down, it calls the operation's first vendor directly with the last config it resolved. It targets .NET 10 and references no package: `HttpClient` and `System.Text.Json` come with the framework.
+A thin C# client for a bobr gateway. It has the seven methods every bobr SDK has: call, stream, resolve, report, flush, outcome and check budgets. When the gateway is down, it calls the operation's first vendor directly with the last config it resolved. It targets .NET 10 and references no package: `HttpClient` and `System.Text.Json` come with the framework.
 
 It is not on NuGet yet. Reference the project from your app:
 
@@ -132,6 +132,16 @@ Every failure is a `BobrException`:
 | `Retryable` | true only when bobr says a retry may succeed |
 
 The client never retries. An answer with a call id is final: the gateway already tried the route, and a retry would bill the call again. The app reads `Retryable` and `RetryAfter` and decides. A cancelled `CancellationToken` throws `OperationCanceledException` and never falls back.
+
+## Outcomes
+
+`OutcomeAsync` reports a business result for a unit after its calls, such as a reply or a booking, for bobr's A/B reports:
+
+```csharp
+var result = await client.OutcomeAsync(new Outcome("reply") { Unit = "u0042", ExternalId = "reply-8812" });
+```
+
+Set exactly one subject: `Unit`, `Tenant`, `Entity` or `CallId` (a call's `X-Bobr-Call-Id`: bobr copies that call's unit, tenant and entity). `Value` defaults to 1, and `At` to when bobr receives the outcome. `OutcomeAsync` never throws: a failure, no answer from bobr included, comes back in `Error` with `Inserted` and `Duplicates` at 0, and as one `Trace` warning line that names the error code and status and nothing of the outcome. A failure of the client itself, such as a `Value` that is not a finite number, has the code `client_error`. The one exception is `OperationCanceledException` when your own `CancellationToken` asked for it. It is sent once. To retry, send it again with the same `ExternalId`: bobr stores it once. A unit key must never be an email address or a name: hash it in your app if you need to.
 
 ## Options
 

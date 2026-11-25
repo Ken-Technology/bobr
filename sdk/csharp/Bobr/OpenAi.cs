@@ -83,7 +83,7 @@ static partial class OpenAi
         Budget = ParseBudget(Header(headers, "X-Bobr-Budget")),
     };
 
-    // ParseBudget is R16: X-Bobr-Budget as a BudgetMark. No header, or one that does not parse, is null, never an error:
+    // ParseBudget is R17: X-Bobr-Budget as a BudgetMark. No header, or one that does not parse, is null, never an error:
     // name and bucket are strings, action a token or a string, used and remaining numbers, resets a whole number, and a
     // key the SDK does not know is ignored (R14).
     internal static BudgetMark? ParseBudget(string? value)
@@ -204,7 +204,7 @@ static partial class OpenAi
         return null;
     }
 
-    // Of R16: a member's key, a bare value (anything printable but a space or a quote), an action token, a number, and a
+    // Of R17: a member's key, a bare value (anything printable but a space or a quote), an action token, a number, and a
     // whole number of at most 15 digits. \z, not $: $ would also match before a last newline.
     [GeneratedRegex(@"^[a-z*][a-z0-9_.*-]*\z")]
     private static partial Regex SfKey();

@@ -90,6 +90,13 @@ async function handle(m: Msg): Promise<Msg> {
       return { ok: true, pending: await client.flush() };
     case "budget_check":
       return { ok: true, check: await client.checkBudgets({ operation: m.operation, tenant: m.tenant, entity: m.entity }) };
+    case "outcome": {
+      const r = await client.outcome({
+        name: m.name, unit: m.unit, tenant: m.tenant, entity: m.entity, callId: m.call_id, value: m.value, at: m.at, externalId: m.external_id,
+      });
+      if (r.error) throw r.error; // answered as a failed method
+      return { ok: true, inserted: r.inserted, duplicates: r.duplicates };
+    }
     default:
       return { ok: false, error: { code: "driver", message: `unknown op ${m.op}`, status: 0 } };
   }

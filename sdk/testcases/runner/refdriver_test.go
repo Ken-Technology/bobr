@@ -30,7 +30,7 @@ import (
 	"github.com/Ken-Technology/bobr/sdk/testcases/runner"
 )
 
-// The reference driver: an in-process SDK that implements the rules R1 to R16 of sdk/testcases/README.md
+// The reference driver: an in-process SDK that implements the rules R1 to R17 of sdk/testcases/README.md
 // and the driver protocol, with net/http and nothing else of bobr but core.NewID for UUIDv7 ids. It must
 // not call bobr's packages for behavior, so it stays an honest model of an SDK in another language.
 
@@ -73,6 +73,11 @@ type msg struct {
 		NoStore       bool `json:"no_store"`
 		MaxAgeSeconds *int `json:"max_age_seconds"`
 	} `json:"cache"` // the call's response cache options, sent as X-Bobr-Cache-Control
+	Name       string   `json:"name"`
+	CallID     string   `json:"call_id"`
+	Value      *float64 `json:"value"` // a pointer, so a 0 is kept
+	At         string   `json:"at"`
+	ExternalID string   `json:"external_id"`
 }
 
 type chatMessage struct {
@@ -143,6 +148,13 @@ func (d *refDriver) dispatch(m msg) any {
 			return fail(err)
 		}
 		return map[string]any{"ok": true, "check": raw}
+	case "outcome":
+		out, err := d.c.outcome(m)
+		if err != nil {
+			return fail(err)
+		}
+		out["ok"] = true
+		return out
 	}
 	return fail(&sdkError{Code: "driver", Message: "unknown op " + strconv.Quote(m.Op)})
 }
@@ -455,7 +467,7 @@ func result(h http.Header) map[string]any {
 	}
 }
 
-// Of R16: a budget header's member key, a bare value (anything printable but a space or a quote), an action
+// Of R17: a budget header's member key, a bare value (anything printable but a space or a quote), an action
 // token, a number and a whole number of at most 15 digits.
 var (
 	sfKey    = regexp.MustCompile(`^[a-z*][a-z0-9_.*-]*$`)
@@ -465,7 +477,7 @@ var (
 	sfWhole  = regexp.MustCompile(`^-?[0-9]{1,15}$`)
 )
 
-// parseBudget is R16: X-Bobr-Budget as the call answer's budget, or nil (JSON null) when there is none or it does
+// parseBudget is R17: X-Bobr-Budget as the call answer's budget, or nil (JSON null) when there is none or it does
 // not parse. It never fails a call.
 func parseBudget(v string) map[string]any {
 	members, ok := sfMembers(v)
@@ -723,7 +735,7 @@ func (c *refClient) resolve(m msg) (json.RawMessage, *sdkError) {
 	return json.RawMessage(b), nil
 }
 
-// checkBudgets is R16's budget check: GET /admin/v1/budget-check with the operation, and the tenant and entity when
+// checkBudgets is R17's budget check: GET /admin/v1/budget-check with the operation, and the tenant and entity when
 // set. It answers bobr's JSON object as sent, or fails by R4. It is sent once, never falls back and posts no rows.
 func (c *refClient) checkBudgets(m msg) (json.RawMessage, *sdkError) {
 	q := url.Values{"operation": {m.Operation}}
@@ -1131,6 +1143,39 @@ func (c *refClient) report(rows []map[string]any) (map[string]any, *sdkError) {
 	return map[string]any{"inserted": out.Inserted, "skipped": out.Skipped}, nil
 }
 
+// outcome is R16: one outcome posted to POST /v1/outcomes, its empty fields left out, sent once (R13).
+func (c *refClient) outcome(m msg) (map[string]any, *sdkError) {
+	o := map[string]any{}
+	for k, v := range map[string]string{
+		"name": m.Name, "unit": m.Unit, "tenant": m.Tenant, "entity": m.Entity, "call_id": m.CallID, "at": m.At, "external_id": m.ExternalID,
+	} {
+		if v != "" {
+			o[k] = v
+		}
+	}
+	if m.Value != nil {
+		o["value"] = *m.Value
+	}
+	req, err := c.newRequest("POST", "/v1/outcomes", map[string]any{"outcomes": []map[string]any{o}})
+	if err != nil {
+		return nil, err
+	}
+	resp, _, err := c.do(req)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return nil, readError(resp)
+	}
+	var out struct {
+		Inserted   int `json:"inserted"`
+		Duplicates int `json:"duplicates"`
+	}
+	_ = json.NewDecoder(resp.Body).Decode(&out)
+	return map[string]any{"inserted": out.Inserted, "duplicates": out.Duplicates}, nil
+}
+
 // TestRefDriverRequestNotSent proves a request the reference driver cannot send is its own error (code
 // driver): never a gateway that is down (R5), never a fallback, and never a crash of the test binary.
 func TestRefDriverRequestNotSent(t *testing.T) {
@@ -1217,7 +1262,7 @@ func TestRefCostCases(t *testing.T) {
 }
 
 // TestRefParseBudget proves the reference driver reads what bobr writes (core.FormatBudgetHeader), and that a header
-// that does not parse is nil, as R16 says. The SDKs' own tests check the same values.
+// that does not parse is nil, as R17 says. The SDKs' own tests check the same values.
 func TestRefParseBudget(t *testing.T) {
 	resets := time.Unix(1764547200, 0)
 	for _, c := range []struct {

@@ -115,7 +115,7 @@ export function headerResult(h: Headers, via: CallResult["via"]): CallResult {
   };
 }
 
-// Of R16: a member's key, a bare value (anything printable but a space or a quote), an action token, a number,
+// Of R17: a member's key, a bare value (anything printable but a space or a quote), an action token, a number,
 // and a whole number of at most 15 digits.
 const sfKey = /^[a-z*][a-z0-9_.*-]*$/;
 const sfBare = /^[!#-~]+$/;
@@ -164,7 +164,7 @@ function sfValue(v: string): { s: string; quoted: boolean } | null {
   return null;
 }
 
-// parseBudgetHeader is R16: X-Bobr-Budget as a BudgetMark. No header, or one that does not parse, is null, never an
+// parseBudgetHeader is R17: X-Bobr-Budget as a BudgetMark. No header, or one that does not parse, is null, never an
 // error: name and bucket are strings, action a token or a string, used and remaining numbers, resets a whole number,
 // and a key the SDK does not know is ignored (R14).
 export function parseBudgetHeader(v: string | null): BudgetMark | null {

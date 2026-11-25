@@ -1,6 +1,6 @@
 # @bobr-ai/sdk
 
-A TypeScript client for bobr, the self-hosted control plane for AI calls. Every call goes through your bobr gateway, which picks the model and vendor, makes the call and records what it cost. The client is thin: `call`, `stream`, `resolve`, `report`, `flush` and `checkBudgets`, plus a fallback that calls the operation's first vendor directly when the gateway is down.
+A TypeScript client for bobr, the self-hosted control plane for AI calls. Every call goes through your bobr gateway, which picks the model and vendor, makes the call and records what it cost. The client is thin: `call`, `stream`, `resolve`, `report`, `flush`, `outcome` and `checkBudgets`, plus a fallback that calls the operation's first vendor directly when the gateway is down.
 
 It needs Node 22 or later and has no runtime dependencies.
 
@@ -124,6 +124,16 @@ The SDK never retries. bobr already walked the operation's route, and a retry co
 ## Ledger rows
 
 `report(rows)` posts ledger rows made elsewhere (bobr's call row JSON). A row with no `id` gets a new UUIDv7, which is written onto the row, so sending the same row again stores it once. `flush()` posts the rows of direct calls that are still queued and returns how many are left.
+
+## Outcomes
+
+`outcome()` reports a business result for a unit after its calls, such as a reply or a booking, for bobr's A/B reports:
+
+```ts
+const result = await client.outcome({ name: "reply", unit: "u0042", externalId: "reply-8812" });
+```
+
+Name exactly one subject: `unit`, `tenant`, `entity` or `callId` (a call's `X-Bobr-Call-Id`: bobr copies that call's unit, tenant and entity). `value` defaults to 1, and `at` to when bobr receives the outcome. `outcome()` never throws: a failure, no answer from bobr included, comes back in `error` with `inserted` and `duplicates` at 0, and as one `console.warn` line that names the error code and status and nothing of the outcome. A failure of the client itself, such as a `value` that is not a finite number, has the code `client_error`. It is sent once. To retry, send it again with the same `externalId`: bobr stores it once. A unit key must never be an email address or a name: hash it in your app if you need to.
 
 ## Tests
 

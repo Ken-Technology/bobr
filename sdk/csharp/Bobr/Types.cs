@@ -113,18 +113,18 @@ public sealed record CallResult
     /// <summary>What the response cache did: X-Bobr-Cache, its reason and its age; off on a direct call.</summary>
     public CacheResult Cache { get; init; } = CacheResult.Off;
 
-    /// <summary>How a budget acted on the call, from X-Bobr-Budget (R16); null when no budget did, and on a direct call.</summary>
+    /// <summary>How a budget acted on the call, from X-Bobr-Budget (R17); null when no budget did, and on a direct call.</summary>
     public BudgetMark? Budget { get; init; }
 }
 
 /// <summary>
-/// How a budget acted on a call: X-Bobr-Budget, parsed (R16). Bucket is "" when the header has none. Used is the share
+/// How a budget acted on a call: X-Bobr-Budget, parsed (R17). Bucket is "" when the header has none. Used is the share
 /// of the limit used, Remaining is in the budget's metric, Resets is in Unix seconds (null for a total window), and
 /// Action is "rerouted", "switched", "over" or "blocked", read as a plain string (R14).
 /// </summary>
 public sealed record BudgetMark(string Name, string Bucket, double Used, double Remaining, long? Resets, string Action);
 
-/// <summary>What to check: one call of the operation, with the tenant and entity it would carry (R16).</summary>
+/// <summary>What to check: one call of the operation, with the tenant and entity it would carry (R17).</summary>
 public sealed record BudgetCheckQuery
 {
     public required string Operation { get; init; }
@@ -280,6 +280,29 @@ public sealed class VendorEndpoint
 
 /// <summary>What the ledger did with reported rows: a row already stored is skipped.</summary>
 public sealed record ReportResult(int Inserted, int Skipped);
+
+/// <summary>One business result for a unit. Set exactly one subject: Unit, Tenant, Entity or CallId.</summary>
+public sealed record Outcome(string Name)
+{
+    public string? Unit { get; init; }
+    public string? Tenant { get; init; }
+    public string? Entity { get; init; }
+
+    /// <summary>X-Bobr-Call-Id of a call; bobr copies that call's unit, tenant and entity.</summary>
+    public string? CallId { get; init; }
+
+    /// <summary>Default 1 on the server.</summary>
+    public double? Value { get; init; }
+
+    /// <summary>When it happened. Default: when bobr receives it.</summary>
+    public DateTimeOffset? At { get; init; }
+
+    /// <summary>A repeat with the same id is stored once.</summary>
+    public string? ExternalId { get; init; }
+}
+
+/// <summary>What bobr stored. Error is set, and both counts are 0, when the outcome was not stored.</summary>
+public sealed record OutcomeResult(int Inserted, int Duplicates, BobrException? Error = null);
 
 // Wire holds the one JSON setup that reads bobr's snake_case JSON.
 static class Wire
