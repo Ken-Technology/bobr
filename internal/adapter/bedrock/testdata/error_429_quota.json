@@ -1,0 +1,12 @@
+{
+  "status": 429,
+  "headers": {
+    "Content-Type": "application/json",
+    "x-amzn-RequestId": "b2c3d4e5-0000-4000-8000-000000000001",
+    "X-Amzn-ErrorType": "ServiceQuotaExceededException:http://internal.amazon.com/coral/com.amazon.bedrock/"
+  },
+  "body": {
+    "message": "Your request exceeds the service quota for your account."
+  },
+  "kind": "rate_limit"
+}
