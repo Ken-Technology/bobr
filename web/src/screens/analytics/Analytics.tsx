@@ -13,6 +13,7 @@ import { useApi } from '../../lib/useApi';
 import { can, useSession } from '../../session/session';
 import { navigate } from '../../shell/route';
 import { Button, Card, EmptyState, ErrorState, Icon, PageHeader, Segmented } from '../../ui/kit';
+import { byFor, bysOf, TRACE_BYS, TRACE_MEASURES, traceDrillHref, traceMeasure, traceSpecs, traceView } from '../traces/list';
 import {
   buckets,
   BYS,
@@ -60,14 +61,14 @@ const ORDER = [{ value: 'value', label: 'Value' }, { value: 'change', label: 'Ch
 export function Analytics({ query }: { query: URLSearchParams }) {
   const session = useSession();
   const me = session.principal?.name ?? '';
-  const view = viewFrom(query);
+  const view = traceView(viewFrom(query), query);
   const id = viewQuery(view);
   // now moves only with the view or a refresh, so a re-render keeps the window and sends nothing new.
   const [fresh, setFresh] = useState(0);
   const clock = useRef<{ id: string; fresh: number; now: Date } | null>(null);
   if (clock.current?.id !== id || clock.current.fresh !== fresh) clock.current = { id, fresh, now: new Date() };
   const now = clock.current.now;
-  const spec = specs(view, now);
+  const spec = traceSpecs(specs(view, now), view.measure);
   const series = useQuery(spec.series);
   const table = useQuery(spec.table);
   const list = useApi<ViewList>('/admin/v1/views');
@@ -206,9 +207,10 @@ export function Analytics({ query }: { query: URLSearchParams }) {
                 className="input an-select"
                 aria-label="Measure"
                 value={view.measure}
-                onChange={(e) => change({ measure: e.target.value, grain: grainFor(view.grain, e.target.value) })}
+                onChange={(e) => change({ measure: e.target.value, grain: grainFor(view.grain, e.target.value), by: byFor(e.target.value, view.by) })}
               >
                 {MEASURES.map((m) => <option key={m.name} value={m.name}>{m.label}</option>)}
+                {TRACE_MEASURES.map((m) => <option key={m.name} value={m.name}>{m.label}</option>)}
               </select>
               <span aria-hidden="true">by</span>
               <select
@@ -217,7 +219,7 @@ export function Analytics({ query }: { query: URLSearchParams }) {
                 value={view.by}
                 onChange={(e) => change({ by: e.target.value })}
               >
-                {BYS.map((b) => <option key={b.name} value={b.name}>{b.label}</option>)}
+                {(bysOf(view.measure) || BYS).map((b) => <option key={b.name} value={b.name}>{b.label}</option>)}
               </select>
             </div>
             {body}
@@ -241,7 +243,7 @@ function Answer({ shown, title, now, stale, selected, onSelect }: {
   const m = measureOf(view.measure);
   const { unit, additive } = columnOf(shown.table, view.measure);
   const interval = spec.interval as Interval;
-  const by = BYS.find((b) => b.name === view.by)?.label ?? view.by;
+  const by = [...BYS, ...TRACE_BYS].find((b) => b.name === view.by)?.label ?? view.by;
   const bks = buckets(spec.since!, spec.until!, interval);
   const lines = seriesFrom(shown.series, bks);
   const rows = tableFrom(shown.table, additive);
@@ -250,14 +252,16 @@ function Answer({ shown, title, now, stale, selected, onSelect }: {
   // that answers more than limit keys sends, has no line: the chart adds it to Others, so its row has no
   // swatch and selecting it highlights no line.
   const color = new Map(lines.map((s, i) => [s.key, s.key === OTHER ? 'an-other' : `an-s${i + 1}`]));
-  // drill opens the call list of a key, narrowed to a bucket for a chart point.
-  const drill = (key: string, bucket?: string) =>
-    navigate(drillHref({
-      where: view.where, by: [view.by], keys: [key], measure: view.measure, since: spec.since!, until: spec.until!,
-      bucket: bucket ? { start: bucket, interval } : undefined,
-    }));
+  // drill opens the call list of a key, narrowed to a bucket for a chart point; a trace or span measure's
+  // opens the trace list.
+  const trace = traceMeasure(view.measure) !== undefined;
+  const drill = (key: string, bucket?: string) => {
+    const o = { by: [view.by], keys: [key], measure: view.measure, since: spec.since!, until: spec.until!,
+      bucket: bucket ? { start: bucket, interval } : undefined };
+    navigate(trace ? traceDrillHref({ ...o, filters: shown.table.filters }) : drillHref({ ...o, where: view.where }));
+  };
   const viewCalls = (key: string) => (
-    <Button size="xs" className="an-drill" onClick={(e) => { e.stopPropagation(); drill(key); }}>View calls</Button>
+    <Button size="xs" className="an-drill" onClick={(e) => { e.stopPropagation(); drill(key); }}>{trace ? 'View traces' : 'View calls'}</Button>
   );
 
   return (

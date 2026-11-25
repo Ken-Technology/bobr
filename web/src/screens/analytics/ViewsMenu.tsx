@@ -103,11 +103,12 @@ export function ViewsMenu({ views, me, canChange, error, current, onPick, onDele
   );
 }
 
-export function SaveView({ views, me, canChange, query, onSaved, onClose }: {
+export function SaveView({ views, me, canChange, query, page = 'analytics', onSaved, onClose }: {
   views: SavedView[]; // every page's: a name is one view in its group, whatever its page
   me: string;
   canChange: boolean;
   query: QuerySpec; // the page's query, as the view keeps it
+  page?: string; // the page the view opens on: analytics, or traces for the trace list
   onSaved(name: string): void;
   onClose(): void;
 }) {
@@ -134,7 +135,7 @@ export function SaveView({ views, me, canChange, query, onSaved, onClose }: {
     setBusy(true);
     setMessage(undefined);
     try {
-      await api.send('PUT', viewPath(name, shared), { page: 'analytics', query });
+      await api.send('PUT', viewPath(name, shared), { page, query });
       onSaved(name);
     } catch (err) {
       setMessage(messageOf(err, 'The view was not saved.'));

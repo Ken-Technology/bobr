@@ -6,6 +6,7 @@ import { cleanup, screen, waitFor, within } from '@testing-library/react';
 import type { ApiRequest } from '../../api/client';
 import type { FixtureRoute } from '../../fixtures/transport';
 import { renderWithApp } from '../../test/render';
+import { TRACE_MEASURES } from '../traces/list';
 import type { Column, QueryRow, QuerySpec, SavedView } from './analytics';
 import { fixtures, parseWhere } from './fixtures';
 
@@ -899,5 +900,60 @@ describe('analytics, task 20', () => {
     await waitFor(() => expect(within(menu).queryByRole('button', { name: 'My week' })).toBeNull());
     expect(calls.filter((c) => c.method === 'DELETE').map((c) => c.path)).toEqual(['/admin/v1/views/my-week']);
     await waitFor(() => expect(window.location.hash).toBe('#/analytics?by=vendor&range=7d'));
+  });
+});
+
+describe('analytics, trace measures', () => {
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-11-24T10:20:00Z'));
+  });
+  afterEach(() => vi.useRealTimers());
+
+  // userRows answers two keys, user-7 0.42 and user-8 0.18, both in the 09:00 bucket; traceColumns names the trace cost's unit.
+  function userRows(spec: QuerySpec): QueryRow[] {
+    const rows = [{ keys: ['user-7'], values: [0.42] }, { keys: ['user-8'], values: [0.18] }];
+    return spec.interval ? rows.map((r) => ({ ...r, keys: [...r.keys, '2026-11-24T09:00:00Z'] })) : rows;
+  }
+  const traceColumns = (spec: QuerySpec): Column[] =>
+    [{ name: spec.by?.[0] ?? '', kind: 'key' }, { name: spec.measures?.[0] ?? '', kind: 'measure', unit: 'usd', additive: true }];
+  const by = () => screen.getByRole('combobox', { name: 'Break down by' }) as HTMLSelectElement;
+
+  it('a trace measure drills to the trace list', async () => {
+    const { calls, user } = renderWithApp({ routes: [route(userRows, traceColumns), viewsRoute()], hash: '#/analytics' });
+    await screen.findByRole('img', { name: /^Cost by operation/ });
+    const measure = screen.getByRole('combobox', { name: 'Measure' }) as HTMLSelectElement;
+    expect([...measure.options].slice(-24).map((o) => o.value)).toEqual(TRACE_MEASURES.map((m) => m.name));
+    await user.selectOptions(measure, 'trace_cost_usd');
+    await user.selectOptions(by(), 'user');
+    await screen.findByRole('columnheader', { name: 'Trace cost' });
+    const sent = asked(calls).at(-1)!;
+    expect([sent.measures, sent.by, sent.grain]).toEqual([['trace_cost_usd'], ['user'], 'traces']);
+
+    const table = screen.getByRole('table');
+    expect(within(table).getAllByRole('columnheader')[0].textContent).toBe('User');
+    await user.click(within(table).getByRole('button', { name: 'user-7' }));
+    await user.click(within(table).getByRole('button', { name: 'View traces' }));
+    expect(window.location.hash.startsWith('#/traces?q=')).toBe(true);
+    const q = new URLSearchParams(window.location.hash.slice('#/traces?'.length));
+    expect([...q.keys()]).toEqual(['q', 'since', 'until']);
+    expect([q.get('q'), q.get('since'), q.get('until')]).toEqual(['user:user-7', '2026-11-23T11:00:00Z', '2026-11-24T11:00:00Z']);
+  });
+
+  it('the by picker follows the grain', async () => {
+    const { calls, user } = renderWithApp({ routes: [route(userRows), viewsRoute()], hash: '#/analytics?by=vendor_model' });
+    await screen.findByRole('img', { name: /^Cost by vendor model/ });
+    const measure = screen.getByRole('combobox', { name: 'Measure' });
+    await user.selectOptions(measure, 'tool_error_rate');
+    await waitFor(() => expect(by().value).toBe('span_name'));
+    const options = [...by().options].map((o) => o.value);
+    expect(options).toEqual(expect.arrayContaining(['tool', 'span_type']));
+    expect(options).not.toContain('vendor');
+    await waitFor(() => expect(asked(calls).at(-1)).toMatchObject({ measures: ['tool_error_rate'], by: ['span_name'], grain: 'spans' }));
+
+    await user.selectOptions(measure, 'trace_cost_usd');
+    await waitFor(() => expect(by().value).toBe('trace_name'));
+    expect(new URLSearchParams(window.location.hash.split('?')[1]).get('by')).toBe('trace_name');
+    await waitFor(() => expect(asked(calls).at(-1)).toMatchObject({ measures: ['trace_cost_usd'], by: ['trace_name'], grain: 'traces' }));
   });
 });
