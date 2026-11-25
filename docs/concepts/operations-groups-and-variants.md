@@ -32,7 +32,7 @@ operation support.triage, version <any>, updated by admin at <any>
 }
 ```
 
-`bobr op` is the short form for operations. The generic commands work on every kind of registry object, operations included: `bobr get operation support.triage` shows one, `bobr list operation` lists them, and `bobr set`, `bobr delete` and `bobr revert` change them.
+The `bobr op show`, `bobr op add` and `bobr op set` commands are the short forms for operations. The generic commands work on every kind of registry object, operations included: `bobr get operation support.triage` shows one, `bobr list operation` lists them, and `bobr set`, `bobr delete` and `bobr revert` change them.
 
 ## Settings
 
