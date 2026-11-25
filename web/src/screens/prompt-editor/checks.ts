@@ -27,7 +27,8 @@ export function warningsFor(spec: PromptSpec, summaries: Includable[]): Warning[
       if (inc.version > s.newest_version) out.push({ kind: 'include', text: `${inc.text}: ${inc.name} has no version ${inc.version}` });
     } else {
       const label = inc.label || 'production';
-      if (label !== 'latest' && !(label in s.labels)) out.push({ kind: 'include', text: `${inc.text}: ${inc.name} has no label ${label}` });
+      // hasOwn, not "in": a label such as constructor is not a property every object inherits.
+      if (label !== 'latest' && !Object.hasOwn(s.labels, label)) out.push({ kind: 'include', text: `${inc.text}: ${inc.name} has no label ${label}` });
     }
   }
   return out;

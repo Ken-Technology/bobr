@@ -10,6 +10,7 @@ import type { PromptSpec, PromptVariable } from '../prompts/shared/types';
 
 const NAME = /^[A-Za-z0-9_]{1,64}$/;
 const BAD_NAME = 'Variable names use A-Z, a-z, 0-9 and _';
+const REQUIRED_DEFAULT = 'A required variable takes no default: untick Required or clear it';
 
 // without returns v without the empty optional fields, so an untouched field adds nothing to the spec.
 function without(v: PromptVariable): PromptVariable {
@@ -66,6 +67,7 @@ export function VariablesTable({ spec, onChange }: {
           {declared.map((v, i) => {
             const n = i + 1;
             const bad = !NAME.test(v.name);
+            const clash = v.required !== false && !!v.default; // the server refuses a default on a required variable
             return (
               <tr key={i}>
                 <td>
@@ -84,7 +86,15 @@ export function VariablesTable({ spec, onChange }: {
                   <input type="checkbox" aria-label={`Variable ${n} required`} checked={v.required !== false} onChange={(e) => set(i, { required: e.target.checked ? undefined : false })} />
                 </td>
                 <td>
-                  <input className="input" aria-label={`Variable ${n} default`} value={v.default ?? ''} autoComplete="off" onChange={(e) => set(i, { default: e.target.value })} />
+                  <input
+                    className="input"
+                    aria-label={`Variable ${n} default`}
+                    aria-invalid={clash || undefined}
+                    value={v.default ?? ''}
+                    autoComplete="off"
+                    onChange={(e) => set(i, { default: e.target.value })}
+                  />
+                  {clash && <div className="pe-err">{REQUIRED_DEFAULT}</div>}
                 </td>
                 <td>
                   <input className="input" aria-label={`Variable ${n} description`} value={v.description ?? ''} autoComplete="off" onChange={(e) => set(i, { description: e.target.value })} />

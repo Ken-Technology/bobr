@@ -9,6 +9,19 @@ import type { PromptExample, PromptSpec } from '../prompts/shared/types';
 
 const MAX_EXAMPLES = 20;
 
+// columns are the variables an example takes a value for: the draft's, each once, with no empty
+// name. A name typed twice or cleared while the variables are edited gives no second column.
+const columns = (spec: PromptSpec) => [...new Set(declaredOrInferred(spec).map((v) => v.name).filter(Boolean))];
+
+// shownExamples is spec with each example's values cut to the columns the table shows, so the
+// values of a renamed or removed variable, which nobody sees any more, are not saved.
+export function shownExamples(spec: PromptSpec): PromptSpec {
+  if (!spec.examples) return spec;
+  const names = new Set(columns(spec));
+  const examples = spec.examples.map((e) => ({ ...e, variables: Object.fromEntries(Object.entries(e.variables).filter(([k]) => names.has(k))) }));
+  return { ...spec, examples };
+}
+
 // freeName is the first "example <n>" no example has.
 function freeName(examples: PromptExample[]): string {
   const taken = new Set(examples.map((e) => e.name));
@@ -22,7 +35,7 @@ export function Examples({ spec, onChange }: {
   onChange: (examples: PromptExample[] | undefined) => void; // undefined: no examples
 }) {
   const examples = spec.examples ?? [];
-  const names = declaredOrInferred(spec).map((v) => v.name);
+  const names = columns(spec);
   const set = (i: number, e: PromptExample) => onChange(examples.map((x, j) => (j === i ? e : x)));
   const setValue = (i: number, name: string, value: string) => {
     const variables = { ...examples[i].variables };

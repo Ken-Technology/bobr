@@ -2,13 +2,14 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { beforeAll, describe, expect, it } from 'vitest';
-import { act, screen, waitFor, within } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import type { UserEvent } from '@testing-library/user-event';
 import { EditorView } from '@codemirror/view';
 import type { ApiRequest } from '../../api/client';
 import type { FixtureRoute } from '../../fixtures/transport';
 import { navEntries } from '../../shell/screens';
 import { renderWithApp } from '../../test/render';
+import { TemplateEditor } from './ChatRows';
 import { editorFixtures } from './fixtures';
 
 // jsdom has no layout: CodeMirror measures text through ranges, so they answer empty rects.
@@ -21,6 +22,7 @@ beforeAll(() => {
 const REPLY = '#/prompt-edit/support%2Freply-system';
 const V2 = 'You reply for {{product}}. The customer is {{customer_name}}.';
 const VARS = [{ name: 'product', description: 'The product the customer uses' }, { name: 'customer_name' }];
+const SORT = 'Sort the message into billing, bug or question.';
 
 // editorOf is the view of the editor labelled label, once CodeMirror has loaded; editors live in
 // their host's shadow root.
@@ -46,6 +48,7 @@ const button = (name: string) => screen.getByRole<HTMLButtonElement>('button', {
 const variableNames = () => within(screen.getByRole('table', { name: 'Variables' })).queryAllByRole<HTMLInputElement>('textbox', { name: /^Variable \d+ name$/ }).map((i) => i.value);
 const sent = (calls: ApiRequest[], method: string, path?: string) => calls.filter((c) => c.method === method && (!path || c.path === path));
 const renders = (calls: ApiRequest[]) => sent(calls, 'POST', '/admin/v1/prompts/render');
+const headers = (table: string) => within(screen.getByRole('table', { name: table })).getAllByRole('columnheader').map((h) => h.textContent);
 const prefixText = (n: number, total: number) => `${n} characters can be cached before the first variable` + (total > n ? `, of ${total}` : '');
 
 // save opens the save dialog, types message and saves; it waits for the PUT.
@@ -58,6 +61,22 @@ async function save(user: UserEvent, calls: ApiRequest[], message: string) {
   const put = sent(calls, 'PUT')[0];
   return { put, body: JSON.parse(put.body!) as { spec: Record<string, unknown>; expected_version: number } };
 }
+
+describe('TemplateEditor', () => {
+  // In a browser the echo of a key can reach the editor after the next key landed. CodeEditor
+  // writes any value that differs from its text over it, which undid that next key.
+  it('keeps what was typed when the echo of it lags behind', async () => {
+    const typed: string[] = [];
+    const onChange = (v: string) => typed.push(v);
+    const { rerender } = render(<TemplateEditor label="Lagging" value="" onChange={onChange} />);
+    const view = await editorOf('Lagging');
+    write(view, 'a');
+    write(view, 'b');
+    rerender(<TemplateEditor label="Lagging" value="a" onChange={onChange} />);
+    expect(view.state.doc.toString()).toBe('ab');
+    expect(typed).toEqual(['a', 'ab']);
+  });
+});
 
 describe('prompt editor', () => {
   it('loads the newest version', async () => {
@@ -150,8 +169,14 @@ describe('prompt editor', () => {
   it('edits variables', async () => {
     const { user, calls } = renderWithApp({ routes: editorFixtures(), hash: REPLY });
     await editorOf('Template');
+    // The server refuses a default on a required variable, so the table says so.
+    await user.type(input('Variable 1 default'), 'mail');
+    expect(screen.getByText('A required variable takes no default: untick Required or clear it')).toBeTruthy();
+    await user.clear(input('Variable 1 default'));
+    expect(screen.queryByText(/takes no default/)).toBeNull();
     await user.click(screen.getByRole('checkbox', { name: 'Variable 2 required' }));
     await user.type(input('Variable 2 default'), 'there');
+    expect(screen.queryByText(/takes no default/)).toBeNull();
     await user.type(input('Variable 2 description'), 'Who writes in');
     await user.clear(input('Variable 1 name'));
     await user.type(input('Variable 1 name'), 'the product');
@@ -183,6 +208,27 @@ describe('prompt editor', () => {
     expect(input('Example 2 name').value).toBe('example 2');
     await user.click(button('Remove example 2'));
     const { body } = await save(user, calls, 'Add an example');
+    expect(body.spec.examples).toEqual([{ name: 'example 1', variables: { customer_name: 'Ana' } }]);
+  });
+
+  it('keeps example values to the variables it shows', async () => {
+    const { user, calls } = renderWithApp({ routes: editorFixtures(), hash: REPLY });
+    await editorOf('Template');
+    await user.click(button('Add example'));
+    await user.type(input('Example 1 customer_name'), 'Ana');
+    await user.type(input('Example 1 product'), 'Mail');
+    // A cleared name gives no column, and a name typed twice gives one.
+    await user.clear(input('Variable 1 name'));
+    expect(headers('Examples')).toEqual(['Name', 'customer_name', '']);
+    await user.type(input('Variable 1 name'), 'customer_name');
+    expect(headers('Examples')).toEqual(['Name', 'customer_name', '']);
+    expect(input('Example 1 customer_name').value).toBe('Ana');
+    // The value of a renamed variable is not saved under its old name.
+    await user.clear(input('Variable 1 name'));
+    await user.type(input('Variable 1 name'), 'item');
+    expect(headers('Examples')).toEqual(['Name', 'item', 'customer_name', '']);
+    expect(input('Example 1 item').value).toBe('');
+    const { body } = await save(user, calls, 'Rename product');
     expect(body.spec.examples).toEqual([{ name: 'example 1', variables: { customer_name: 'Ana' } }]);
   });
 
@@ -242,6 +288,24 @@ describe('prompt editor', () => {
     await waitFor(() => expect(location.hash).toBe('#/prompts/support%2Fnew'));
   });
 
+  it('starts no prompt before the list of prompts answers', async () => {
+    let release: (() => void) | undefined;
+    const slow: FixtureRoute = {
+      method: 'GET',
+      path: '/admin/v1/prompts',
+      reply: async () => {
+        await new Promise<void>((r) => (release = r));
+        return { body: { prompts: [] } };
+      },
+    };
+    const { user } = renderWithApp({ routes: [slow, ...editorFixtures()], hash: '#/prompt-edit' });
+    await user.type(await screen.findByLabelText('Name'), 'support/tone');
+    await waitFor(() => expect(release).toBeDefined());
+    expect(button('Continue').disabled).toBe(true);
+    await act(async () => release!());
+    expect(button('Continue').disabled).toBe(false);
+  });
+
   it('offers to start a prompt that does not exist', async () => {
     const { user, calls } = renderWithApp({ routes: editorFixtures(), hash: '#/prompt-edit/support%2Fghost' });
     await user.click(await screen.findByRole('button', { name: 'Start support/ghost as a new prompt' }));
@@ -266,6 +330,21 @@ describe('prompt editor', () => {
       messages: [{ placeholder: 'messages' }, { role: 'system', content: 'Sort the message into billing, bug or question.' }, { role: 'assistant', content: '{{message}}' }],
       config: { temperature: 0 },
     });
+  });
+
+  it('moves and removes message rows with their text', async () => {
+    const { user, calls } = renderWithApp({ routes: editorFixtures(), hash: '#/prompt-edit/support%2Ftriage' });
+    await editorOf('Message 1');
+    await user.click(button('Remove message 2'));
+    await user.click(button('Move message 1 down'));
+    expect((await editorOf('Message 1')).state.doc.toString()).toBe('{{message}}');
+    expect((await editorOf('Message 2')).state.doc.toString()).toBe(SORT);
+    await user.click(button('Remove message 1'));
+    const view = await editorOf('Message 1');
+    expect(view.state.doc.toString()).toBe(SORT);
+    write(view, ' Be brief.');
+    const { body } = await save(user, calls, 'One message');
+    expect(body.spec.messages).toEqual([{ role: 'system', content: `${SORT} Be brief.` }]);
   });
 
   it('adds and removes chat rows, keeping one', async () => {

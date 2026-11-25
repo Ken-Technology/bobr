@@ -11,12 +11,11 @@ import { useApi } from '../../lib/useApi';
 import { can, useSession } from '../../session/session';
 import { href, navigate } from '../../shell/route';
 import { Button, Card, CardHeader, EmptyState, ErrorState, Field, PageHeader, Pill, Segmented } from '../../ui/kit';
-import { CodeEditor } from '../prompts/shared/CodeEditor';
 import { SaveVersion } from '../prompts/shared/SaveVersion';
 import type { PromptSpec, PromptVersion, Summaries } from '../prompts/shared/types';
-import { ChatRows } from './ChatRows';
+import { ChatRows, TemplateEditor } from './ChatRows';
 import { warningsFor } from './checks';
-import { Examples } from './Examples';
+import { Examples, shownExamples } from './Examples';
 import { VariablesTable } from './VariablesTable';
 
 type RenderResult = paths['/admin/v1/prompts/render']['post']['responses'][200]['content']['application/json'];
@@ -76,7 +75,8 @@ function NewPrompt() {
                 <Segmented<PromptType> label="Type" value={type} options={TYPES} onChange={setType} />
               </div>
               <div className="pe-acts">
-                <Button variant="primary" type="submit">Continue</Button>
+                {/* Until the list of prompts answers, a name that exists already would open as a new prompt. */}
+                <Button variant="primary" type="submit" disabled={summaries.loading}>Continue</Button>
               </div>
             </form>
           </Card>
@@ -201,7 +201,7 @@ function Draft({ name }: { name: string }) {
                   {draft.type === 'chat' ? (
                     <ChatRows messages={draft.messages ?? []} onChange={allowed ? (messages) => update({ messages }) : undefined} />
                   ) : (
-                    <CodeEditor label="Template" value={draft.text ?? ''} minLines={8} onChange={allowed ? (text) => update({ text }) : undefined} />
+                    <TemplateEditor label="Template" value={draft.text ?? ''} minLines={8} onChange={allowed ? (text) => update({ text }) : undefined} />
                   )}
                   {prefix && <p className="pe-prefix" aria-live="polite">{prefix}</p>}
                 </div>
@@ -231,7 +231,7 @@ function Draft({ name }: { name: string }) {
       {saving && (
         <SaveVersion
           name={name}
-          spec={draft}
+          spec={shownExamples(draft)}
           expectedVersion={expectedVersion}
           onSaved={() => navigate(href('prompts', name))}
           onClose={() => setSaving(false)}

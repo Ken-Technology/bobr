@@ -56,6 +56,13 @@ describe('warningsFor', () => {
     ]);
   });
 
+  it('warns on a missing label that every object has as a property', () => {
+    expect(warningsFor({ type: 'text', text: '{{> support/tone@constructor}} {{> support/tone@__proto__}}' }, SUMMARIES)).toEqual([
+      { kind: 'include', text: '{{> support/tone@constructor}}: support/tone has no label constructor' },
+      { kind: 'include', text: '{{> support/tone@__proto__}}: support/tone has no label __proto__' },
+    ]);
+  });
+
   it('warns on an include of a version above the newest', () => {
     expect(warningsFor({ type: 'text', text: '{{> support/tone@v9}}' }, SUMMARIES)).toEqual([
       { kind: 'include', text: '{{> support/tone@v9}}: support/tone has no version 9' },
