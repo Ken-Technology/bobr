@@ -152,7 +152,7 @@ func Wire(cfg config.Config, st core.Store, log *slog.Logger, version string) (a
 		Fingerprint: promptcache.NoFingerprint{},
 		Source:      promptcache.NoSource{},
 		Apply:       promptcache.NoApply{},
-		Hold:        promptcache.NoHold{},
+		Hold:        promptcache.NewHold(p.Clock, p.Log),
 		Record:      promptcache.NoRecord{},
 	}
 	// The alerter the cache jobs raise their events through: cache task 22 replaces this line, 16 and 21 take it.
