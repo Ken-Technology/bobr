@@ -368,10 +368,10 @@ var contractCases = []contractCase{
 		always: "name version spec phases events"},
 	{name: "PlanCounts", value: PlanCounts{Fixed: 100, Sequential: 140}, keys: "fixed sequential", always: "fixed sequential"},
 	{name: "Plan",
-		value: Plan{Operation: "op1", Metric: "cost_per_call", MDE: 0.05, Alpha: 0.05, Power: 0.8, Share: 0.5, Since: t0, Baseline: 0.01,
+		value: Plan{Operation: "op1", Metric: "cost_per_call", MDE: 0.05, Alpha: 0.05, Power: 0.8, Share: 0.5, Since: t0, Units: 600, Baseline: 0.01,
 			UnitVariance: 0.002, UnitsPerDay: 300, UnitsPerArm: PlanCounts{Fixed: 100, Sequential: 140}, Days: 3, DaysFixed: 2},
-		keys:   "operation metric mde alpha power share since baseline unit_variance units_per_day units_per_arm days days_fixed",
-		always: "operation metric mde alpha power share since baseline unit_variance units_per_day units_per_arm days days_fixed"},
+		keys:   "operation metric mde alpha power share since units baseline unit_variance units_per_day units_per_arm days days_fixed",
+		always: "operation metric mde alpha power share since units baseline unit_variance units_per_day units_per_arm days days_fixed"},
 
 	// catalog: the model catalog's types.
 	{name: "FamilySpec",
