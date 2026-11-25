@@ -60,7 +60,6 @@ func TestAdaptersStubRoutes(t *testing.T) {
 		openai  bool
 	}{
 		{"GET /admin/v1/calls/{id}/verdicts", core.RoleRead, false},
-		{"POST /admin/v1/vendors/{name}/test", core.RoleAdmin, false},
 		{"GET /admin/v1/adapters", core.RoleRead, false},
 		{"GET /admin/v1/presets", core.RoleRead, false},
 		{"GET /admin/v1/verdicts/drift", core.RoleRead, false},
