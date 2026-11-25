@@ -1,0 +1,32 @@
+{
+  "name": "prompt_render",
+  "description": "A fetched prompt renders locally: values filled once, missing variables named in order, numbers and booleans as JSON writes them, and a chat prompt without its placeholder.",
+  "steps": [
+    {"admin": {"method": "PUT", "path": "/admin/v1/objects/prompt/support%2Freply-system",
+               "body": {"spec": {"type": "text", "text": "You answer for {{product}}. The customer is {{customer_name}}.",
+                                 "variables": [{"name": "customer_name"}, {"name": "product"},
+                                               {"name": "plan", "required": false, "default": "free"}]}}}},
+    {"admin": {"method": "PUT", "path": "/admin/v1/objects/prompt_labels/support%2Freply-system",
+               "body": {"spec": {"labels": {"production": 1}}}}},
+    {"admin": {"method": "PUT", "path": "/admin/v1/objects/prompt/support%2Ftriage",
+               "body": {"spec": {"type": "chat", "messages": [{"role": "system", "content": "Sort tickets for {{product}}."},
+                                                              {"placeholder": "messages"},
+                                                              {"role": "assistant", "content": "Category:"}]}}}},
+    {"admin": {"method": "PUT", "path": "/admin/v1/objects/prompt_labels/support%2Ftriage",
+               "body": {"spec": {"labels": {"production": 1}}}}},
+    {"sdk": {"op": "prompt_render", "name": "support/reply-system", "variables": {"customer_name": "Ana", "product": "Widget"}},
+     "expect": {"ok": true, "type": "text", "text": "You answer for Widget. The customer is Ana."}},
+    {"sdk": {"op": "prompt_render", "name": "support/reply-system", "variables": {"customer_name": "{{product}}", "product": "Widget"}},
+     "expect": {"ok": true, "type": "text", "text": "You answer for Widget. The customer is {{product}}."}},
+    {"sdk": {"op": "prompt_render", "name": "support/reply-system", "variables": {"product": "Widget"}},
+     "expect": {"ok": false, "error": {"code": "invalid", "status": 0, "message": "missing variables: customer_name"}}},
+    {"sdk": {"op": "prompt_render", "name": "support/reply-system", "variables": {}},
+     "expect": {"ok": false, "error": {"code": "invalid", "status": 0, "message": "missing variables: customer_name, product"}}},
+    {"sdk": {"op": "prompt_render", "name": "support/reply-system", "variables": {"product": 3, "customer_name": true}},
+     "expect": {"ok": true, "type": "text", "text": "You answer for 3. The customer is true."}},
+    {"sdk": {"op": "prompt_render", "name": "support/triage", "variables": {"product": "Widget"}},
+     "expect": {"ok": true, "type": "chat", "messages": [{"role": "system", "content": "Sort tickets for Widget."},
+                                                        {"role": "assistant", "content": "Category:"}]}},
+    {"expect_gateway": {"route": "GET /v1/prompts/support/reply-system", "count": 1}}
+  ]
+}
