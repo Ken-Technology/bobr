@@ -547,6 +547,46 @@ func TestChangehookKeysAndSecrets(t *testing.T) {
 	}
 }
 
+// purgeStore answers a cache purge with the change row it is given.
+type purgeStore struct {
+	core.Store
+	change *core.Change
+}
+
+func (p purgeStore) PurgeCacheEntries(context.Context, string, core.CachePurgeFilter, bool, core.Audit) (int64, *core.Change, error) {
+	return 3, p.change, nil
+}
+
+// TestPurgeWakesDelivery: a cache purge that writes a change row wakes the delivery right away, as every
+// other audited write does, instead of waiting for the once-a-second pass. A dry run writes none.
+func TestPurgeWakesDelivery(t *testing.T) {
+	for _, c := range []struct {
+		name   string
+		change *core.Change
+		wake   bool
+	}{
+		{"purge", &core.Change{ID: 9, Project: "demo", Kind: core.KindCache, Name: "all"}, true},
+		{"dry run", nil, false},
+	} {
+		st := hookWrap(purgeStore{change: c.change}, nil, &http.Client{}, nil)
+		deleted, ch, err := st.PurgeCacheEntries(context.Background(), "demo", core.CachePurgeFilter{All: true}, c.change == nil,
+			core.Audit{Reason: "test", Actor: "admin", ActorKind: "key"})
+		if err != nil || deleted != 3 || ch != c.change {
+			t.Fatalf("%s: deleted %d, change %v, err %v; want what the store answered", c.name, deleted, ch, err)
+		}
+		select {
+		case <-st.poke:
+			if !c.wake {
+				t.Errorf("%s: woke the delivery with no change row", c.name)
+			}
+		default:
+			if c.wake {
+				t.Errorf("%s: wrote change %d but did not wake the delivery", c.name, c.change.ID)
+			}
+		}
+	}
+}
+
 func TestBackoff(t *testing.T) {
 	s := Wrap(nil, nil, nil, nil)
 	for tries, want := range []time.Duration{time.Second, 2 * time.Second, 4 * time.Second, 8 * time.Second} {
