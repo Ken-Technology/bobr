@@ -19,7 +19,6 @@ func TestBudgetStubs(t *testing.T) {
 	ctx := context.Background()
 	st := new(store.PG)
 	now := time.Now()
-	spec := core.BudgetSpec{Limit: 1}
 	audit := core.Audit{Reason: "test", Actor: "admin", ActorKind: "key"}
 	for _, c := range []struct {
 		name string
