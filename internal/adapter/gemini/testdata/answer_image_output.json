@@ -1,0 +1,21 @@
+{
+  "status": 200,
+  "body": {
+    "candidates": [{"content": {"role": "model", "parts": [
+      {"text": "Here is your cat."},
+      {"inlineData": {"mimeType": "image/png", "data": "iVBORw0KGgo="}}
+    ]}, "finishReason": "STOP", "index": 0}],
+    "usageMetadata": {"promptTokenCount": 8, "candidatesTokenCount": 1295, "totalTokenCount": 1303,
+      "promptTokensDetails": [{"modality": "TEXT", "tokenCount": 8}],
+      "candidatesTokensDetails": [{"modality": "TEXT", "tokenCount": 5}, {"modality": "IMAGE", "tokenCount": 1290}]},
+    "modelVersion": "gemini-2.5-flash-image",
+    "responseId": "resp-image"
+  },
+  "answer": {
+    "id": "resp-image", "vendor_model": "gemini-2.5-flash-image", "format": "gemini",
+    "content": [{"type": "text", "text": "Here is your cat."}, {"type": "image", "image_url": "data:image/png;base64,iVBORw0KGgo="}],
+    "finish_reason": "stop",
+    "usage": {"input_tokens": 8, "output_tokens": 1295, "image_output_tokens": 1290}
+  },
+  "error_kind": ""
+}

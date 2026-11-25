@@ -1,0 +1,70 @@
+/* Copyright 2026 The bobr Authors */
+/* SPDX-License-Identifier: Apache-2.0 */
+
+/* The review page. Every rule sits under .rv, the page's root, so nothing reaches the other screens. */
+.rv{display:flex;flex:1;min-height:0;flex-direction:column}
+.rv .rv-stack{display:flex;flex-direction:column;gap:16px}
+.rv .rv-bar{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.rv .rv-bar .sp{flex:1}
+.rv .rv-plain{margin:0}
+.rv .rv-hint{font-size:13px}
+.rv .rv-err{margin:0;font-size:12.5px;color:var(--red);overflow-wrap:anywhere}
+.rv .rv-ell{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.rv .rv-link:hover{color:var(--violet)}
+
+/* the queue: one row per item, its form under it */
+.rv .rv-item{border-top:1px solid var(--line)}
+.rv .rv-item:first-child{border-top:0}
+.rv .rv-row{display:grid;grid-template-columns:84px minmax(0,1fr) 72px 132px;gap:12px;align-items:start;min-height:40px;padding:10px 16px;font-size:13.5px}
+.rv .rv-kind{justify-self:start;margin-top:1px}
+.rv .rv-main{min-width:0;display:flex;flex-direction:column;gap:2px}
+.rv .rv-subj{display:flex;align-items:center;gap:8px;min-width:0}
+.rv .rv-subject{font-weight:500;min-width:0;overflow-wrap:anywhere}
+.rv .rv-line{font-size:12.5px;overflow-wrap:anywhere}
+.rv .rv-when{font-size:12.5px;text-align:right;white-space:nowrap;padding-top:1px}
+.rv .rv-btns{display:flex;gap:6px;justify-content:flex-end}
+.rv .rv-res{display:flex;align-items:center;flex-wrap:wrap;gap:8px;margin-top:6px;font-size:12.5px}
+.rv .rv-res .st{font-size:12.5px}
+.rv .rv-why{margin-top:6px;padding:8px 12px;border-radius:8px;background:var(--well);box-shadow:inset 0 0 0 1px var(--line);font-size:13px;color:var(--text-2);overflow-wrap:anywhere}
+.rv .rv-undo{margin-top:6px;font-size:12.5px}
+
+/* accept and reject */
+.rv .rv-form{display:flex;flex-direction:column;gap:14px;margin:0 16px 14px 112px;padding:12px;border-radius:8px;box-shadow:inset 0 0 0 1px var(--line)}
+.rv .rv-pick{display:flex;flex-direction:column;gap:8px;margin:0;padding:0;border:0;min-width:0}
+.rv .rv-pick legend{padding:0;margin-bottom:6px;font-size:13px;font-weight:500;color:var(--text-2)}
+.rv .rv-typed{max-width:320px;margin-left:24px}
+.rv .rv-pick .field-err{margin-left:24px}
+.rv .rv-fields{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.rv .rv-acts{display:flex;align-items:center;gap:8px}
+
+/* the retirement map */
+.rv .rv-tr{display:grid;align-items:center;gap:12px;min-height:40px;padding:6px 16px;border-top:1px solid var(--line);font-size:13.5px;transition:background-color 150ms var(--ease)}
+.rv .rv-tr:not(.th):hover{background:var(--hover)}
+.rv .rv-tr.th{min-height:34px;padding:0 16px;font-size:12px;color:var(--muted);border-top:0}
+.rv .card > .rv-tr:last-child{border-radius:0 0 10px 10px}
+.rv .rv-ret{grid-template-columns:minmax(0,.9fr) minmax(0,1fr) 112px minmax(0,1.4fr) 96px 104px minmax(0,1.3fr)}
+.rv .rv-days{display:flex;align-items:baseline;gap:8px;white-space:nowrap}
+.rv .rv-days .muted{font-size:12px}
+.rv .rv-named{display:flex;flex-wrap:wrap;gap:2px 12px;min-width:0}
+.rv .rv-obj,.rv .rv-succ{min-width:0;overflow-wrap:anywhere}
+.rv .rv-num{text-align:right;white-space:nowrap}
+
+@media (max-width:767px){
+  .rv .rv-list{background:transparent;box-shadow:none;display:flex;flex-direction:column;gap:10px}
+  .rv .rv-item{border-top:0;border-radius:10px;background:var(--surface);box-shadow:var(--sh-card)}
+  .rv .rv-row{grid-template-columns:auto minmax(0,1fr);padding:12px 14px}
+  .rv .rv-main{grid-column:1 / -1;grid-row:2}
+  .rv .rv-when{grid-column:2;grid-row:1}
+  .rv .rv-btns{grid-column:1 / -1;justify-content:flex-start}
+  .rv .rv-form{margin:0 14px 14px}
+  .rv .rv-fields{grid-template-columns:1fr}
+  .rv .rv-typed{margin-left:0;max-width:none}
+  .rv .rv-pick .field-err{margin-left:0}
+  .rv .rv-tr{padding:8px 14px}
+  .rv .rv-tr.th{display:none}
+  .rv .rv-ret{grid-template-columns:minmax(0,1fr) auto;gap:6px 12px}
+  .rv .rv-ret > .rv-id,.rv .rv-ret > .rv-calls{display:none}
+  .rv .rv-ret > .rv-succ{grid-column:1 / -1}
+  .rv .rv-ret > .faint:last-child{display:none}
+  .rv .rv-tr.th + .rv-tr{border-top:0}
+}

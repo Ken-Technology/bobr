@@ -1,0 +1,7 @@
+{
+  "status": 429,
+  "body": {"error": {"code": 429, "message": "Quota exceeded.", "status": "RESOURCE_EXHAUSTED",
+    "details": [{"@type": "type.googleapis.com/google.rpc.RetryInfo", "retryDelay": "1.5s"}]}},
+  "kind": "rate_limit",
+  "retry_after_ms": 1500
+}

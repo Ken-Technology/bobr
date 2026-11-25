@@ -1,0 +1,15 @@
+{
+  "request": {
+    "messages": [{"role": "user", "content": [
+      {"type": "document", "document_url": "data:application/pdf;base64,JVBERi0xLjQKJcfsj6IKJSVFT0YK", "filename": "tiny.pdf"},
+      {"type": "text", "text": "What does it say?"}
+    ]}]
+  },
+  "target": {"vendor_model": "gemini-2.5-flash"},
+  "path": "/v1beta/models/gemini-2.5-flash:generateContent",
+  "body": {"contents": [{"role": "user", "parts": [
+    {"inlineData": {"mimeType": "application/pdf", "data": "JVBERi0xLjQKJcfsj6IKJSVFT0YK"}},
+    {"text": "What does it say?"}
+  ]}]},
+  "schema_mode": ""
+}
