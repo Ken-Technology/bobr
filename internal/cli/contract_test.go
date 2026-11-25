@@ -48,6 +48,8 @@ var contractArgs = map[string][]string{
 	"notice show": {"7"},
 	// query needs a measure (or a view).
 	"query": {"--measure", "calls"},
+	// otel replay's --since must be a time or a duration.
+	"otel replay": {"local", "--since", "1h"},
 	// prompts: prompt set needs one of --text and --file. The name has no / so the --curl check finds the path.
 	"prompt set": {"support-a", "--text", "Hi {{name}}"},
 }
@@ -62,6 +64,8 @@ var contractFile string
 var contractNotAudited = map[string]string{
 	"otel test": "sends one test span to the exporter; changes nothing",
 	"query":     "runs a read-only analytics query; changes nothing",
+
+	"otel replay": "exports stored calls again: it changes no config",
 }
 
 // budgets 07: budget preview needs a JSON spec and budget recount a reason; both post without being Write commands.
