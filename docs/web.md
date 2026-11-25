@@ -59,6 +59,7 @@ These are the numbers taken so far. A screen takes its number from this table an
 | 40 | Vendors | `vendor` | `registry` (foundation) |
 | 42 | Tenants | `users` | `tenants` (tenancy) |
 | 50 | Calls | `calls` | `calls` (foundation) |
+| 51 | Traces | `hist` | `traces` (observability) |
 | 52 | Analytics | `chart` | `analytics` (observability) |
 | 54 | Alerts | `bell` | `alerts` (observability) |
 | 56 | Observability | `pulse` | `observability` (observability) |

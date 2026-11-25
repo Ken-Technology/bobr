@@ -20,9 +20,9 @@
 .exh .exh-c3{--exh-c:var(--faint)}
 
 /* chart */
-.exh .exh-chart{display:block;width:100%;height:auto;overflow:visible}
-/* The chart is a 640-unit viewBox drawn at full width, so its text scales with it: 9 units is about 14px on a wide page. */
-.exh .exh-ax{font-family:var(--sans);font-size:9px;fill:var(--faint)}
+/* The chart is drawn at its box's width, one viewBox unit a pixel, so its text is 12px at every width. */
+.exh .exh-chart{display:block;max-width:100%;height:auto;overflow:visible}
+.exh .exh-ax{font-family:var(--sans);font-size:12px;fill:var(--faint)}
 .exh .exh-grid{stroke:var(--line);stroke-width:1;shape-rendering:crispEdges}
 .exh .exh-zero{stroke:var(--muted);stroke-width:1;stroke-dasharray:3 3;shape-rendering:crispEdges}
 .exh .exh-tick{stroke:var(--line);stroke-width:1}
