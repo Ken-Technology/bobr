@@ -62,10 +62,31 @@ describe('experiment page', () => {
     expect(within(header).getByRole('link', { name: 'Experiments' }).getAttribute('href')).toBe('#/experiments');
     expect(await screen.findByText('support.draft')).toBeTruthy();
     expect(screen.getByText('Control default')).toBeTruthy();
-    expect(screen.getByText('Unit unit')).toBeTruthy();
+    expect(screen.getByText('Split by unit')).toBeTruthy();
     expect(screen.getByText('concluded').className).toContain('vi');
     expect(screen.getByText('shipped default')).toBeTruthy();
-    expect(screen.getByText(/^Ended .*concluded$/)).toBeTruthy();
+    // bobr's guardrail stop ended it; the conclude after it keeps that end and its reason.
+    expect(screen.getByText(/^Ended .*, guardrail error_rate$/)).toBeTruthy();
+  });
+
+  it('does not repeat the state as the end reason', async () => {
+    const concluded = patched<S['ExperimentDetail']>('GET', '/admin/v1/experiments/reply-thinking', (d) => ({
+      ...d, spec: { ...d.spec, state: 'concluded', ended_at: '2026-11-24T10:00:00Z', end_reason: 'concluded', shipped: 'low-thinking' },
+    }));
+    open('#/experiments/reply-thinking', [concluded]);
+    expect(await screen.findByText('shipped low-thinking')).toBeTruthy();
+    const info = screen.getByText('support.reply').parentElement as HTMLElement;
+    expect(within(info).getAllByText(/concluded/)).toHaveLength(1);
+    expect(within(info).getByText(/^Ended \w+ \d+$/)).toBeTruthy();
+  });
+
+  it('opens the draft the list links to', async () => {
+    const { calls } = open('#/experiments/classify-small');
+    expect(await screen.findByText('Not started yet')).toBeTruthy();
+    expect(screen.getByText('support.classify')).toBeTruthy();
+    expect(screen.getByText('draft').className).toContain('nt');
+    expect(screen.queryByText(/does not exist/)).toBeNull();
+    expect(reports(calls)).toEqual([]);
   });
 
   it('reads the current phase by default', async () => {
@@ -98,7 +119,8 @@ describe('experiment page', () => {
   it('shows the guardrail banner', async () => {
     open('#/experiments/draft-concise?phase=3');
     const b = await banner(/^Guardrail broken:/);
-    expect(b.textContent).toBe('Guardrail broken: error_rate on concise, change +0.25 [+0.13, +0.37], limit +0.02.');
+    // In the metric's unit, as the metrics table writes error_rate's change: +25.0%, not +0.25.
+    expect(b.textContent).toBe('Guardrail broken: error_rate on concise, change +25.0% [+13.0%, +37.0%], limit +2.0%.');
     expect(screen.queryByText(/^Untrustworthy:/)).toBeNull();
   });
 
@@ -234,9 +256,11 @@ describe('experiment page', () => {
     const guards = await card('Guardrails');
     const row = within(guards).getByText('error_rate').closest('tr') as HTMLElement;
     expect(within(row).getByText('concise')).toBeTruthy();
-    expect(within(row).getByText('+0.02')).toBeTruthy();
-    expect(within(row).getByText('+0.25')).toBeTruthy();
-    expect(within(row).getByText('[+0.13, +0.37]')).toBeTruthy();
+    expect(within(row).getByText('+2.0%')).toBeTruthy();
+    expect(within(row).getByText('+25.0%')).toBeTruthy();
+    expect(within(row).getByText('[+13.0%, +37.0%]')).toBeTruthy();
+    // The same change as the metrics table's.
+    expect(within(await metricRow('error_rate')).getByText('+25.0%')).toBeTruthy();
     expect(within(row).getByText('broken').className).toContain('exp-red');
   });
 
@@ -244,13 +268,13 @@ describe('experiment page', () => {
     open('#/experiments/reply-thinking');
     const guards = await card('Guardrails');
     const row = within(guards).getByText('error_rate').closest('tr') as HTMLElement;
-    expect(within(row).getByText('+25%')).toBeTruthy();
-    expect(within(row).getByText('+4%')).toBeTruthy();
-    expect(within(row).getByText('[-30%, +38%]')).toBeTruthy();
+    expect(within(row).getByText('+25.0%')).toBeTruthy();
+    expect(within(row).getByText('+4.0%')).toBeTruthy();
+    expect(within(row).getByText('[-30.0%, +38.0%]')).toBeTruthy();
     expect(within(row).getByText('holding').className).toContain('gr');
   });
 
-  it('writes guardrail numbers as the alerts do from 1,000 up', async () => {
+  it('writes guardrail numbers in the metric\'s unit, or in percent when relative', async () => {
     const big = patched<ReportBody>('GET', '/admin/v1/experiments/reply-thinking/report', (r) => ({
       ...r,
       guardrails: [
@@ -261,12 +285,13 @@ describe('experiment page', () => {
     open('#/experiments/reply-thinking', [big]);
     const guards = await card('Guardrails');
     const abs = within(guards).getByText('latency_ms').closest('tr') as HTMLElement;
-    expect(within(abs).getByText('+250')).toBeTruthy();
-    expect(within(abs).getByText('+1230')).toBeTruthy();
-    expect(within(abs).getByText('[+1180, +1290]')).toBeTruthy();
+    expect(within(abs).getByText('+250 ms')).toBeTruthy();
+    expect(within(abs).getByText('+1.2 s')).toBeTruthy();
+    expect(within(abs).getByText('[+1.2 s, +1.3 s]')).toBeTruthy();
     const rel = within(guards).getByText('error_rate').closest('tr') as HTMLElement;
-    expect(within(rel).getByText('+1230%')).toBeTruthy();
-    expect(within(rel).getByText('[+1110%, +1360%]')).toBeTruthy();
+    expect(within(rel).getByText('+25.0%')).toBeTruthy();
+    expect(within(rel).getByText('+1234.5%')).toBeTruthy();
+    expect(within(rel).getByText('[+1110.0%, +1360.0%]')).toBeTruthy();
   });
 
   it('shows no zero-width interval on a guardrail', async () => {
@@ -276,9 +301,9 @@ describe('experiment page', () => {
     open('#/experiments/draft-concise?phase=2', [flat]);
     const guards = await card('Guardrails');
     const row = within(guards).getByText('error_rate').closest('tr') as HTMLElement;
-    expect(within(row).getByText('+0')).toBeTruthy();
+    expect(within(row).getByText('0.0%')).toBeTruthy();
     expect(within(row).getByText('no interval')).toBeTruthy();
-    expect(within(row).queryByText('[+0, +0]')).toBeNull();
+    expect(within(row).queryByText('[0.0%, 0.0%]')).toBeNull();
   });
 
   it('shows the newest replay', async () => {
@@ -386,6 +411,11 @@ describe('experiment page', () => {
     expect(low.value).toBe('20');
     await user.type(within(form).getByLabelText('Reason'), 'ramp');
 
+    // The current weights would start no phase: the server writes nothing for them.
+    await user.click(within(form).getByRole('button', { name: 'Ramp' }));
+    expect(within(form).getByRole('alert').textContent).toBe('These are the current weights. Change one to start a new phase.');
+    expect(posts(calls)).toEqual([]);
+
     await user.clear(def);
     await user.type(def, '0');
     await user.clear(low);
@@ -409,6 +439,16 @@ describe('experiment page', () => {
     expect(sent.path).toBe('/admin/v1/experiments/reply-thinking/ramp');
     expect(JSON.parse(sent.body!)).toEqual({ weights: { default: 50, 'low-thinking': 50 } });
     expect(sent.headers['X-Bobr-Reason']).toBe('ramp');
+  });
+
+  it('closes a form with Cancel, sending nothing', async () => {
+    const { calls, user } = open('#/experiments/reply-thinking', [signedInAs('change')]);
+    await user.click(await screen.findByRole('button', { name: 'Ramp' }));
+    const form = panel('Ramp reply-thinking');
+    await user.type(within(form).getByLabelText('Reason'), 'ramp');
+    await user.click(within(form).getByRole('button', { name: 'Cancel' }));
+    expect(screen.queryByRole('complementary', { name: 'Ramp reply-thinking' })).toBeNull();
+    expect(posts(calls)).toEqual([]);
   });
 
   it('lists the ramp weights in the phase order, control first', async () => {
@@ -489,7 +529,7 @@ describe('experiment page', () => {
     };
     const { calls } = open('#/experiments/reply-long', [signedInAs('admin'), draft]);
     expect(await screen.findByText('Not started yet')).toBeTruthy();
-    expect(screen.getByText('Unit tenant')).toBeTruthy();
+    expect(screen.getByText('Split by tenant')).toBeTruthy();
     expect(screen.getByText('draft').className).toContain('nt');
     expect(screen.getByText(/bobr ab start reply-long/)).toBeTruthy();
     expect(screen.queryByRole('group', { name: 'Phase' })).toBeNull();
