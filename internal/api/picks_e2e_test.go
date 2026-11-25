@@ -17,7 +17,7 @@ import (
 	"github.com/Ken-Technology/bobr/internal/server/servertest"
 )
 
-const pickChat = `{"model":"small-1","messages":[{"role":"user","content":"Where is my order?"}]}`
+// pickChat, the chat body these tests send, is declared in pick_input_e2e_test.go.
 
 // newPickSlice is the slice of the stored-pick tests: RegisterSlice, then models alt-1, byok-1 and private-1 on tier
 // fake-a, own-1 on tier fake-b and emb-1 serving embedding; operation support.pickable on small-1 with the list
