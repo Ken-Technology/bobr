@@ -9452,7 +9452,7 @@ export interface components {
         BudgetCheck: {
             operation: string;
             tenant?: string;
-            /** @description False when a hard bucket the call would add to has nothing left and no switch applies. */
+            /** @description False when every route entry is covered by a row whose would_admit is false and whose budget did not switch the call. */
             would_admit: boolean;
             /** @description The model the call would run on, when a switch applies. */
             switch_to?: string;
