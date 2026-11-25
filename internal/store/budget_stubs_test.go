@@ -29,9 +29,6 @@ func TestBudgetStubs(t *testing.T) {
 		{"Lease", func() error { _, err := st.Lease(ctx, core.LeaseRequest{}); return err }},
 		{"DropLeases", func() error { return st.DropLeases(ctx, "n1") }},
 		{"BudgetBounds", func() error { _, err := st.BudgetBounds(ctx, "demo", "b1", spec, now); return err }},
-		// budgets 08
-		{"ListBudgets", func() error { _, err := st.ListBudgets(ctx, "demo", now); return err }},
-		{"BudgetBuckets", func() error { _, _, err := st.BudgetBuckets(ctx, core.BudgetBucketFilter{Project: "demo"}); return err }},
 		// budgets 12
 		{"SetHold", func() error { return st.SetHold(ctx, core.VendorHold{}) }},
 		{"Holds", func() error { _, err := st.Holds(ctx); return err }},
