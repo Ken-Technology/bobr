@@ -1,0 +1,17 @@
+{
+  "name": "prompt_no_fallback_on_error",
+  "description": "An error answer from bobr, such as 404 for an unknown prompt or label, is an error even when the get names a fallback.",
+  "steps": [
+    {"admin": {"method": "PUT", "path": "/admin/v1/objects/prompt/support%2Freply-system",
+               "body": {"spec": {"type": "text", "text": "You answer for {{product}}. The customer is {{customer_name}}.",
+                                 "variables": [{"name": "customer_name"}, {"name": "product"},
+                                               {"name": "plan", "required": false, "default": "free"}]}}}},
+    {"admin": {"method": "PUT", "path": "/admin/v1/objects/prompt_labels/support%2Freply-system",
+               "body": {"spec": {"labels": {"production": 1}}}}},
+    {"sdk": {"op": "prompt_get", "name": "support/missing", "fallback": "Default."},
+     "expect": {"ok": false, "error": {"code": "not_found", "status": 404}}},
+    {"sdk": {"op": "prompt_get", "name": "support/reply-system", "label": "staging", "fallback": "Default."},
+     "expect": {"ok": false, "error": {"code": "not_found", "status": 404}}},
+    {"expect_gateway": {"route": "GET /v1/prompts/support/missing", "count": 1, "last_status": 404}}
+  ]
+}

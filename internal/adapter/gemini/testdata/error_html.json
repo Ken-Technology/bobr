@@ -1,0 +1,6 @@
+{
+  "status": 502,
+  "body": "<html><head><title>502 Bad Gateway</title></head><body><h1>Bad Gateway</h1></body></html>",
+  "kind": "server_error",
+  "message": "Bad Gateway"
+}
