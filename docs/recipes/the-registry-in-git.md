@@ -8,7 +8,7 @@ Keep bobr's registry in a file in your repo, review changes to it in pull reques
 
 ## You need
 
-The demo stack of the [quickstart](../quickstart.md), and curl and jq. From a checkout of the repo:
+The demo stack of the [quickstart](../quickstart.md), and jq. From a checkout of the repo:
 
 ```sh test setup
 make build

@@ -8,7 +8,7 @@ Keep the official OpenAI client in your app and point it at bobr, so every call 
 
 ## You need
 
-The demo stack of the [quickstart](../quickstart.md), and curl and jq. From a checkout of the repo:
+The demo stack of the [quickstart](../quickstart.md), jq, and Python with the `openai` package: from the repo, `scripts/uv.sh run --project sdk/python python -` brings both and reads the code on standard input. From a checkout of the repo:
 
 ```sh test setup
 make build

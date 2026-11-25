@@ -110,7 +110,7 @@ A field that is empty or false is left out of the JSON, so `//` fills it in.
 
 bobr sorts each failed try into an error kind, and the kind decides what happens next. By default:
 
-- These move the call on to another vendor of the tier, and to the next tier when the tier has none left: a server error (5xx), a rate limit (429), a timeout, an empty or broken answer, a vendor that refuses the key or wants payment, a vendor that does not serve the model, an input longer than the vendor takes, and bobr's own limits, budgets and privacy rules.
+- These move the call on to another vendor of the tier, and to the next tier when the tier has none left: a server error (5xx), a rate limit (429), a timeout, an empty or broken answer, a vendor that refuses the key or wants payment, a vendor that does not serve the model, and an input longer than the vendor takes. So do bobr's own refusals before it sends: an open circuit breaker, its own rate limit, a spent budget, and a vendor that does not meet the call's privacy need.
 - These stop the call and return the error: a bad request (a 400 or another 4xx the other kinds do not cover), a refusal by the vendor's content filter, and a call the app canceled. Another vendor would answer them the same way, so trying again only costs more.
 
 No error retries the same vendor by default. A route vendor's `on` field changes what happens for one error kind, with the actions `retry`, `next_vendor`, `next_tier` or `stop`.

@@ -8,7 +8,7 @@ Let a coding agent tune bobr for you with a `change` key: it can switch models a
 
 ## You need
 
-The demo stack of the [quickstart](../quickstart.md), and curl and jq. From a checkout of the repo:
+The demo stack of the [quickstart](../quickstart.md), and jq. From a checkout of the repo:
 
 ```sh test setup
 make build

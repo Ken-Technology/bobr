@@ -19,7 +19,7 @@ scripts/demo.sh up &&
 
 ## 1. Turn capture on
 
-Capture keeps each call's request and answer text for a while, so a person can read a call later. It is on unless a level of the config turns it off; setting it on the operation makes it explicit, so a group or project default does not change it. Keep the change's id, to undo the page in one step at the end:
+Capture keeps each call's request and answer text, 30 days by default, so a person can read a call later. It is on unless a level of the config turns it off; setting it on the operation makes it explicit, so a group or project default does not change it. Keep the change's id, to undo the page in one step at the end:
 
 ```sh test
 first=$(bobr set operation support.triage --patch '{"settings": {"capture": true}}' --reason "keep triage texts for review" --json | jq -r .change.id)
@@ -32,7 +32,7 @@ bobr op show support.triage --json | jq -c .spec.settings
 
 ## 2. Make a call and read its row
 
-The call's id comes back in the `X-Bobr-Call-Id` header. `bobr calls show` lists the call's rows, one per try, and `has_capture` says whether bobr holds the call's text. bobr writes the row and stores the text a moment after the answer, so this waits for both:
+The call's id comes back in the `X-Bobr-Call-Id` header (`%header{}` needs curl 7.84 or later). `bobr calls show` lists the call's rows, one per try, and `has_capture` says whether bobr holds the call's text. bobr writes the row and stores the text a moment after the answer, so this waits for both:
 
 ```sh test
 call=$(curl -sS -o /dev/null -w '%header{x-bobr-call-id}' "$BOBR_URL/v1/chat/completions" \
@@ -54,6 +54,8 @@ A field that is false is left out of the JSON, so `// false` fills it in. The te
 
 ## 3. Mark the operation sensitive
 
+Say the tickets now hold card numbers, so their text must never be stored. One flag says so:
+
 ```sh test
 bobr op set support.triage --sensitive --reason "triage tickets hold card numbers" --on-behalf-of OPS-4
 ```
@@ -65,6 +67,8 @@ operation support.triage is now version 3 (change <any>)
 Sensitive wins over every other setting. For a sensitive operation bobr keeps no capture, stores no answer in its response cache, and puts no text in its logs or trace spans, even where capture is on, as it is here. The call still leaves its row, with its tokens and cost and no error text from the vendor.
 
 ## 4. Make a call and read its row
+
+The same call as in step 2, after the switch:
 
 ```sh test
 call=$(curl -sS -o /dev/null -w '%header{x-bobr-call-id}' "$BOBR_URL/v1/chat/completions" \

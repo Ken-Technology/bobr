@@ -110,7 +110,7 @@ Any app with a `call` key can post rows, and bobr cannot check what an app says 
 
 ## Undo
 
-Ledger rows are records of calls, not config, and nothing deletes them. On the demo, revoke the app's key and remove the file:
+Ledger rows are records of calls, not config: they are not changes you revert, and the CLI has no command that deletes them. On the demo, revoke the app's key and remove the file:
 
 ```sh test
 bobr key revoke "$(bobr key list --json | jq -r '.[] | select(.name == "app-2") | .id')" --reason "app-2 is done"

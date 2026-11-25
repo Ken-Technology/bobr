@@ -75,6 +75,8 @@ X-Bobr-Model: small-1
 
 ## 4. List the overrides
 
+An override changes calls while the operation itself stays as it was, so when one tenant's calls look different, look here. The list shows each override, whom it applies to and what it sets:
+
 ```sh test
 bobr override list
 ```
