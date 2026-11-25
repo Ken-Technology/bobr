@@ -26,6 +26,14 @@ def stream(state: State, req: call.CallRequest) -> Generator[Effect, Any, Result
         stream=True,
     )
     answer = _http_answer((yield request))  # sent once, never retried (R13)
+    if (
+        isinstance(answer, HTTPResponse)
+        and call.gateway_down(answer)
+        and "json" in answer.headers.get("content-type", "")
+    ):
+        # R5 reads a JSON body of a proxy's status: one with a final code is bobr's own error, never a fallback.
+        # bobr's errors are always JSON, so a proxy's page is let go of unread.
+        answer = HTTPResponse(answer.status, answer.headers, (yield from _read_all()))
     if call.gateway_down(answer):
         if isinstance(answer, HTTPResponse):  # a proxy's 502, 503 or 504: let go of its body first
             yield CloseBody()
@@ -37,7 +45,7 @@ def stream(state: State, req: call.CallRequest) -> Generator[Effect, Any, Result
     if isinstance(answer, NoAnswer):  # a timeout: never a fallback (R5, R6)
         raise call.read_error(answer)
     if answer.status != 200 or not answer.headers.get("content-type", "").startswith("text/event-stream"):
-        body = yield from _read_all()
+        body = answer.body or (yield from _read_all())
         raise call.read_error(HTTPResponse(answer.status, answer.headers, body))
 
     h = answer.headers
@@ -94,6 +102,8 @@ def stream(state: State, req: call.CallRequest) -> Generator[Effect, Any, Result
         cost_usd=None,  # bobr sends no cost on a stream
         fell_back=h.get("x-bobr-fell-back", "").strip() == "true",
         via="gateway",
+        payer=h.get("x-bobr-payer", ""),  # bobr leaves it out of a stream: its headers go out before any attempt ends
+        privacy=h.get("x-bobr-privacy", ""),
     )
     yield from call.after_success(state, req)
     return result

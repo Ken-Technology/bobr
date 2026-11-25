@@ -179,7 +179,7 @@ def caught(e: BaseException) -> BaseException:
     return e
 
 
-def create(oa: openai.OpenAI, **headers: str | None) -> Any:
+def create(oa: openai.OpenAI, **headers: Any) -> Any:
     """One chat completion of OP through oa, with the raw response."""
     return oa.chat.completions.with_raw_response.create(
         model="small-1",

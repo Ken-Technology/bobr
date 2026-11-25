@@ -13,11 +13,11 @@ from collections.abc import Generator, Mapping
 from typing import Any, cast
 from urllib.parse import urlencode
 
-from bobr._core import call, ledger
+from bobr._core import call, ledger, tenancy
 from bobr._core.effects import Effect, HTTPRequest, HTTPResponse, NoAnswer, Spawn, WriteFile
 from bobr._core.state import CachedConfig, State
 from bobr._errors import BadResponse
-from bobr._types import Resolved
+from bobr._types import Privacy, Resolved
 
 
 def _now_ms() -> int:
@@ -25,9 +25,24 @@ def _now_ms() -> int:
     return int(time.time() * 1000)
 
 
-def cache_key(operation: str, tenant: str | None, entity: str | None, variant: str | None) -> str:
-    """R7's cache key: the four values joined by "\\u0000"."""
-    return "\u0000".join([operation, tenant or "", entity or "", variant or ""])
+def cache_key(
+    operation: str,
+    tenant: str | None,
+    entity: str | None,
+    variant: str | None,
+    pick: str | None = None,
+    privacy: str = "",
+) -> str:
+    """R7's cache key: the four values joined by "\\u0000", then the pick and the privacy requirement's header form
+    only when either is set. A config file written before picks and privacy holds four-value keys, which still
+    read: a call with neither has the same key (R12)."""
+    key = "\u0000".join([operation, tenant or "", entity or "", variant or ""])
+    return f"{key}\u0000{pick or ''}\u0000{privacy}" if pick or privacy else key
+
+
+def call_key(req: call.CallRequest) -> str:
+    """The cache key of a call's config: its scope, its pick and its privacy requirement."""
+    return cache_key(req.operation, req.tenant, req.entity, req.variant, req.pick, tenancy.privacy_header(req.privacy))
 
 
 def resolve(
@@ -38,10 +53,14 @@ def resolve(
     tenant: str | None = None,
     entity: str | None = None,
     variant: str | None = None,
+    pick: str | None = None,
+    privacy: Privacy | None = None,
 ) -> Generator[Effect, Any, Resolved]:
     """Ask bobr for an operation's config and cache it (R7)."""
+    need = tenancy.privacy_header(privacy)  # a bad region raises here, before anything is sent
     pairs = [("operation", operation), ("type", "chat")]
     pairs += [(name, value) for name, value in (("model", model), ("tenant", tenant), ("entity", entity)) if value]
+    pairs += [(name, value) for name, value in (("pick", pick), ("privacy", need)) if value]
     # Never a unit: the answer is the config an outage runs, the named variant or the stable one. bobr takes
     # only a lower-case true or false.
     pairs.append(("variant", variant) if variant else ("fallback", "true"))
@@ -59,7 +78,9 @@ def resolve(
         raise BadResponse("bad_response", "bobr's resolve answer is not a JSON object", status=200)
     resolved = cast(Resolved, body)
     with state.lock:
-        state.configs[cache_key(operation, tenant, entity, variant)] = CachedConfig(resolved, at_ms=_now_ms())
+        state.configs[cache_key(operation, tenant, entity, variant, pick, need)] = CachedConfig(
+            resolved, at_ms=_now_ms()
+        )
         snapshot = dict(state.configs)
     if state.config_path:
         with contextlib.suppress(Exception):  # a failed write never fails a resolve (R12)
@@ -71,7 +92,7 @@ def resolve(
 
 def maybe_refresh(state: State, req: call.CallRequest) -> Generator[Effect, Any, None]:
     """R7's refresh after a call: start a resolve when the cached config is missing or old."""
-    key = cache_key(req.operation, req.tenant, req.entity, req.variant)
+    key = call_key(req)
     with state.lock:
         if key in state.resolving:
             return  # at most one resolve per key at a time
@@ -92,7 +113,14 @@ def _refresh(state: State, req: call.CallRequest, key: str) -> Generator[Effect,
     try:
         with contextlib.suppress(Exception):
             yield from resolve(
-                state, req.operation, model=req.model, tenant=req.tenant, entity=req.entity, variant=req.variant
+                state,
+                req.operation,
+                model=req.model,
+                tenant=req.tenant,
+                entity=req.entity,
+                variant=req.variant,
+                pick=req.pick,
+                privacy=req.privacy,
             )
     finally:
         with state.lock:

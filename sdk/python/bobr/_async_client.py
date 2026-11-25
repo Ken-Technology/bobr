@@ -47,7 +47,8 @@ from bobr._core.effects import (
     WriteFile,
 )
 from bobr._core.state import State, new_state
-from bobr._types import CallRow, Message, ReportResult, Resolved, Result
+from bobr._tenancy import AsyncPicks, AsyncTenantKeys
+from bobr._types import CallRow, Message, Privacy, ReportResult, Resolved, Result
 
 T = TypeVar("T")
 
@@ -57,6 +58,8 @@ class AsyncClient:
 
     url: str  # no trailing slash
     key: str
+    tenant_keys: AsyncTenantKeys  # a tenant's own vendor keys: set, list, revoke
+    picks: AsyncPicks  # stored picks: set, list, delete
     _state: State
     _http: httpx.AsyncClient
 
@@ -76,6 +79,8 @@ class AsyncClient:
         self.url = self._state.url
         self.key = self._state.key
         _load_files(self._state)
+        self.tenant_keys = AsyncTenantKeys(self)
+        self.picks = AsyncPicks(self)
         # One timeout bounds connect, write, pool and each read, so it bounds the wait for the headers (R6).
         self._http = httpx.AsyncClient(transport=transport, timeout=httpx.Timeout(self._state.timeout))
 
@@ -95,6 +100,8 @@ class AsyncClient:
         variant: str | None = None,
         run: str | None = None,
         traceparent: str | None = None,
+        pick: str | None = None,
+        privacy: Privacy | None = None,
     ) -> Result:
         """Call an operation through the gateway (R2), or directly while it is down (R8)."""
         req = CallRequest(
@@ -111,6 +118,8 @@ class AsyncClient:
             variant=variant,
             run=run,
             traceparent=traceparent,
+            pick=pick,
+            privacy=privacy,
         )
         return await self._run(core.call(self._state, req))
 
@@ -130,6 +139,8 @@ class AsyncClient:
         variant: str | None = None,
         run: str | None = None,
         traceparent: str | None = None,
+        pick: str | None = None,
+        privacy: Privacy | None = None,
     ) -> AsyncStream:
         """Stream a call (R3): iterate the Stream for its text."""
         req = CallRequest(
@@ -146,6 +157,8 @@ class AsyncClient:
             variant=variant,
             run=run,
             traceparent=traceparent,
+            pick=pick,
+            privacy=privacy,
         )
         return AsyncStream(self, req)
 
@@ -157,9 +170,20 @@ class AsyncClient:
         tenant: str | None = None,
         entity: str | None = None,
         variant: str | None = None,
+        pick: str | None = None,
+        privacy: Privacy | None = None,
     ) -> Resolved:
         """The config a call of operation runs with while the gateway is down (R7)."""
-        gen = resolve.resolve(self._state, operation, model=model, tenant=tenant, entity=entity, variant=variant)
+        gen = resolve.resolve(
+            self._state,
+            operation,
+            model=model,
+            tenant=tenant,
+            entity=entity,
+            variant=variant,
+            pick=pick,
+            privacy=privacy,
+        )
         return await self._run(gen)
 
     async def report(self, rows: list[CallRow]) -> ReportResult:
@@ -185,6 +209,8 @@ class AsyncClient:
         variant: str | None = None,
         run: str | None = None,
         traceparent: str | None = None,
+        pick: str | None = None,
+        privacy: Privacy | None = None,
     ) -> AsyncOperation:
         """An operation with these options bound."""
         return AsyncOperation(
@@ -201,6 +227,8 @@ class AsyncClient:
             variant=variant,
             run=run,
             traceparent=traceparent,
+            pick=pick,
+            privacy=privacy,
         )
 
     def http_client(self) -> httpx.AsyncClient:
@@ -428,6 +456,8 @@ class AsyncOperation:
         variant: str | None = None,
         run: str | None = None,
         traceparent: str | None = None,
+        pick: str | None = None,
+        privacy: Privacy | None = None,
     ) -> None:
         self._client = client
         self._operation = operation
@@ -443,6 +473,8 @@ class AsyncOperation:
             "variant": variant,
             "run": run,
             "traceparent": traceparent,
+            "pick": pick,
+            "privacy": privacy,
         }
 
     async def call(
@@ -460,6 +492,8 @@ class AsyncOperation:
         variant: str | None = None,
         run: str | None = None,
         traceparent: str | None = None,
+        pick: str | None = None,
+        privacy: Privacy | None = None,
     ) -> Result:
         """Call the operation with the bound options."""
         return await self._client.call(
@@ -479,6 +513,8 @@ class AsyncOperation:
                     "variant": variant,
                     "run": run,
                     "traceparent": traceparent,
+                    "pick": pick,
+                    "privacy": privacy,
                 },
             ),
         )
@@ -498,6 +534,8 @@ class AsyncOperation:
         variant: str | None = None,
         run: str | None = None,
         traceparent: str | None = None,
+        pick: str | None = None,
+        privacy: Privacy | None = None,
     ) -> AsyncStream:
         """Stream the operation with the bound options."""
         return self._client.stream(
@@ -517,6 +555,8 @@ class AsyncOperation:
                     "variant": variant,
                     "run": run,
                     "traceparent": traceparent,
+                    "pick": pick,
+                    "privacy": privacy,
                 },
             ),
         )
