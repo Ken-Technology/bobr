@@ -18,3 +18,8 @@ fallback_uses_stable_variant
 stream
 no_direct_fallback
 report
+stream_fallback
+fallback_reports_when_back
+call_variant_run
+queue_drops_a_bad_row
+queue_survives_restart
