@@ -287,3 +287,25 @@ func TestUnverifiedStillAnswersUnverified(t *testing.T) {
 		t.Errorf("the server got %d requests, want none", n)
 	}
 }
+
+// TestHTTPVerifierSendsOnlyHeaderKeys: a vendor whose secret is not a header key (a Vertex service account, say)
+// or that is on a platform is "unverified" with no request, so a tenant's service-account key is never sent as
+// x-api-key.
+func TestHTTPVerifierSendsOnlyHeaderKeys(t *testing.T) {
+	srv := record(t, http.StatusOK)
+	const saKey = `{"type":"service_account","private_key":"-----BEGIN PRIVATE KEY-----\nMII\n-----END PRIVATE KEY-----\n"}`
+	for _, spec := range []core.VendorSpec{
+		{Adapter: "anthropic", BaseURL: srv.URL, Platform: "vertex", Region: "us-east5", Auth: core.AuthGoogleServiceAccount},
+		{Adapter: "anthropic", BaseURL: srv.URL, Platform: "vertex", Region: "us-east5", Project: "p1"},
+		{Adapter: "anthropic", BaseURL: srv.URL, Auth: core.AuthGoogleServiceAccount},
+		{Adapter: "anthropic", BaseURL: srv.URL, Auth: core.AuthGoogleServiceAccount, KeyHeader: "X-Key"},
+	} {
+		got, err := testVerifier().Verify(context.Background(), spec, saKey)
+		if got != "unverified" || err != nil {
+			t.Errorf("%+v: Verify = %q, %v, want unverified", spec, got, err)
+		}
+	}
+	if n := len(srv.requests()); n != 0 {
+		t.Fatalf("the vendor got %d requests, want none", n)
+	}
+}

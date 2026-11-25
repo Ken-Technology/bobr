@@ -1,0 +1,19 @@
+{
+  "status": 200,
+  "body": {
+    "candidates": [{"content": {"role": "model", "parts": [{"text": "A dog barks in a park."}]}, "finishReason": "STOP", "index": 0}],
+    "usageMetadata": {"promptTokenCount": 100, "cachedContentTokenCount": 5, "candidatesTokenCount": 10, "totalTokenCount": 110,
+      "promptTokensDetails": [{"modality": "TEXT", "tokenCount": 50}, {"modality": "IMAGE", "tokenCount": 30}, {"modality": "AUDIO", "tokenCount": 20}],
+      "cacheTokensDetails": [{"modality": "AUDIO", "tokenCount": 5}],
+      "candidatesTokensDetails": [{"modality": "TEXT", "tokenCount": 10}]},
+    "modelVersion": "gemini-2.5-flash",
+    "responseId": "resp-modalities"
+  },
+  "answer": {
+    "id": "resp-modalities", "vendor_model": "gemini-2.5-flash", "format": "gemini",
+    "content": [{"type": "text", "text": "A dog barks in a park."}],
+    "finish_reason": "stop",
+    "usage": {"input_tokens": 95, "cache_read_tokens": 5, "output_tokens": 10, "audio_input_tokens": 15, "image_input_tokens": 30}
+  },
+  "error_kind": ""
+}

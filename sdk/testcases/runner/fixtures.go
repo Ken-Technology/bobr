@@ -26,6 +26,15 @@ const (
 	cachedOperation = "support.cached"
 )
 
+// The tenancy cases' fixtures (registerTenancyFixtures): model alt-1, a copy of small-1; operation support.pickable on
+// small-1, whose allow-list lets a call pick alt-1; and tenant t-dead, whose own key for fake-a (sk-dead) fake-a refuses.
+// The key is exclusive, so a call for t-dead never moves on to the operator's key: it ends tenant_key_rejected.
+const (
+	pickableOperation = "support.pickable"
+	altModel          = "alt-1"
+	deadTenant        = "t-dead"
+)
+
 // registerCaseOperations writes support.ab, support.locked and support.cached through the admin API.
 func registerCaseOperations(t *testing.T, srv *servertest.Server) {
 	t.Helper()
@@ -42,7 +51,35 @@ func registerCaseOperations(t *testing.T, srv *servertest.Server) {
 			t.Fatalf("register %s: %d %s", name, resp.StatusCode, body)
 		}
 	}
+	registerTenancyFixtures(t, srv)
 	registerAdapterFixtures(t, srv)
+}
+
+// registerTenancyFixtures writes the tenancy cases' fixtures through the admin API: model alt-1 with small-1's spec,
+// operation support.pickable, fake-a's privacy claims (zdr and no training for the whole account, region eu-west-1),
+// and t-dead's exclusive key sk-dead for fake-a, stored without a check.
+func registerTenancyFixtures(t *testing.T, srv *servertest.Server) {
+	t.Helper()
+	do := func(method, path, body string) []byte {
+		t.Helper()
+		resp, b := srv.Do(t, method, path, body, core.HeaderReason, "sdk cases")
+		if resp.StatusCode != http.StatusOK {
+			t.Fatalf("%s %s: %d %s", method, path, resp.StatusCode, b)
+		}
+		return b
+	}
+	var small struct {
+		Spec json.RawMessage `json:"spec"`
+	}
+	if err := json.Unmarshal(do("GET", "/admin/v1/objects/model/small-1", ""), &small); err != nil || len(small.Spec) == 0 {
+		t.Fatalf("read model small-1: %v", err)
+	}
+	do("PUT", "/admin/v1/objects/model/"+altModel, `{"spec":`+string(small.Spec)+`}`)
+	do("PUT", "/admin/v1/objects/operation/"+pickableOperation, `{"spec":{"group":"support","type":"chat",`+
+		`"settings":{"model":"small-1","max_tokens":512,"picks":{"models":[{"model":"`+altModel+`"}]}}}}`)
+	do("PATCH", "/admin/v1/objects/vendor/fake-a", `{"patch":{"privacy":{"zdr":"account","no_training":"account",`+
+		`"regions":["eu-west-1"],"evidence":"invented for the sdk cases"}}}`)
+	do("PUT", "/admin/v1/tenants/"+deadTenant+"/keys/fake-a", `{"key":"sk-dead","verify":false,"mode":"exclusive"}`)
 }
 
 // registerAdapterFixtures writes the evaluation and OCR objects of the adapters cases: a wire vendor

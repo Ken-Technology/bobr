@@ -7,7 +7,7 @@ import { randomBytes } from "node:crypto";
 import { createInterface } from "node:readline";
 import * as otel from "@opentelemetry/api";
 import { AsyncLocalStorageContextManager } from "@opentelemetry/context-async-hooks";
-import { Bobr, BobrError, type CallInfo, type CallRequest, type CallResult, type CallScope, type EvalItem } from "../src/index.js";
+import { Bobr, BobrError, type CallInfo, type CallRequest, type CallResult, type CallScope, type EvalItem, type PrivacyNeed } from "../src/index.js";
 
 // A context manager makes the active span real, as an app's OpenTelemetry SDK does (R15).
 otel.context.setGlobalContextManager(new AsyncLocalStorageContextManager().enable());
@@ -20,8 +20,14 @@ function request(m: Msg): CallRequest {
     operation: m.operation, messages: m.messages ?? [], model: m.model, maxTokens: m.max_tokens,
     temperature: m.temperature, thinking: m.thinking, tenant: m.tenant, entity: m.entity, unit: m.unit, session: m.session,
     run: m.run, variant: m.variant, traceparent: m.traceparent, tracestate: m.tracestate,
+    pick: m.pick, privacy: privacy(m.privacy),
     cache: m.cache ? { noCache: m.cache.no_cache, noStore: m.cache.no_store, maxAgeSeconds: m.cache.max_age_seconds } : undefined,
   };
+}
+
+// privacy is the protocol's privacy requirement (snake_case) as the SDK's PrivacyNeed.
+function privacy(p: Msg | undefined): PrivacyNeed | undefined {
+  return p ? { zdr: p.zdr, noTraining: p.no_training, regions: p.regions } : undefined;
 }
 
 function wire(r: CallResult): Msg {
@@ -32,7 +38,8 @@ function wire(r: CallResult): Msg {
       cache_write_long_tokens: r.usage.cacheWriteLongTokens, reasoning_tokens: r.usage.reasoningTokens, output_tokens: r.usage.outputTokens,
     },
     call_id: r.callId, vendor: r.vendor, model: r.model, variant: r.variant, cost_usd: r.costUsd, fell_back: r.fellBack, via: r.via,
-    trace_id: r.traceId, cache: { status: r.cache.status, reason: r.cache.reason, age_seconds: r.cache.ageSeconds },
+    trace_id: r.traceId, payer: r.payer, privacy: r.privacy,
+    cache: { status: r.cache.status, reason: r.cache.reason, age_seconds: r.cache.ageSeconds },
   };
 }
 
@@ -103,7 +110,12 @@ async function handle(m: Msg): Promise<Msg> {
       });
     }
     case "resolve":
-      return { ok: true, resolved: await client.resolve({ operation: m.operation, model: m.model, tenant: m.tenant, entity: m.entity, variant: m.variant }) };
+      return {
+        ok: true,
+        resolved: await client.resolve({
+          operation: m.operation, model: m.model, tenant: m.tenant, entity: m.entity, variant: m.variant, pick: m.pick, privacy: privacy(m.privacy),
+        }),
+      };
     case "report":
       return { ok: true, ...(await client.report(m.rows ?? [])) };
     case "flush":

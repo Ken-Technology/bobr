@@ -4486,9 +4486,10 @@ export interface paths {
         put?: never;
         /**
          * Release a billing hold
-         * @description Needs the `admin` role. Ends the billing holds on the vendor, or on
-         *     one of its keys, so calls go to it again. Writes a change of kind
-         *     `hold`. With `dry_run=true`, nothing is written.
+         * @description Needs the `admin` role. Ends the billing hold on the vendor's
+         *     operator key, or on one tenant key with `key_id`, so calls go to it
+         *     again. Writes a change of kind `hold`. With `dry_run=true`, nothing
+         *     is written.
          */
         post: operations["releaseHold"];
         delete?: never;
@@ -5561,6 +5562,15 @@ export interface components {
             members?: {
                 [key: string]: "read" | "change" | "admin";
             };
+            /**
+             * @description Operation and group names that only an admin may change. Below
+             *     admin, a write to a listed operation, to an operation in a listed
+             *     group, to a listed group, or to an override that reaches one (an
+             *     override that names no operation and no group included) answers
+             *     403 forbidden. A name that matches nothing is allowed, so an
+             *     operation can be locked before it exists.
+             */
+            admin_only?: string[];
             ab?: components["schemas"]["ABSettings"];
             catalog?: components["schemas"]["CatalogSettings"];
             prompts?: components["schemas"]["PromptSettings"];
@@ -5729,6 +5739,11 @@ export interface components {
             /** Format: date-time */
             expires_at: string;
         };
+        /** @description The verdict rows of one call. */
+        CallVerdicts: {
+            call_id: string;
+            verdicts: components["schemas"]["VerdictRow"][];
+        };
         /** @description One item to judge. It has exactly one of `text`, `json` and `parts`. */
         EvalItem: {
             /** @description Unique among the call's items. */
@@ -5813,6 +5828,61 @@ export interface components {
             id: string;
             verdicts: components["schemas"]["EvalVerdict"][];
             usage: components["schemas"]["Usage"];
+        };
+        /** @description One adapter registered in this binary, as `GET /admin/v1/adapters` lists it. */
+        AdapterInfo: {
+            /** @description The adapter name a vendor's `adapter` field takes. */
+            name: string;
+            /**
+             * @description The operation types the adapter serves for every vendor. Empty for
+             *     an adapter whose types come from each vendor's spec (mapped).
+             */
+            types: components["schemas"]["OperationType"][];
+            /**
+             * @description The auth modes the adapter signs with: `header` always, and
+             *     `aws_sigv4` or `google_service_account` when it takes them.
+             */
+            auth: string[];
+            /**
+             * @description The header that carries the key in header mode when the vendor sets
+             *     no `key_header`. Empty means `Authorization: Bearer <key>`.
+             */
+            key_header: string;
+            /** @description Whether the adapter reads a vendor's `dialect`. */
+            dialects: boolean;
+        };
+        /**
+         * @description Where a vendor's API is and how bobr talks to it, shipped in the
+         *     binary. `bobr vendor add <name> --preset <preset>` starts a vendor from
+         *     one. A preset holds no model, price, key or privacy claim.
+         */
+        Preset: {
+            name: string;
+            /** @description The adapter. It may be one this binary does not register. */
+            adapter: string;
+            /**
+             * @description The API base URL. `{region}` in it is replaced by the vendor's
+             *     region. Empty means the user gives one.
+             */
+            base_url: string;
+            /** @description The auth mode. Absent means `header`. */
+            auth?: string;
+            /** @description The header that carries the key. Absent means the adapter's default. */
+            key_header?: string;
+            /** @description `ai_studio` or `vertex`, for the gemini and anthropic adapters. */
+            platform?: string;
+            dialect?: components["schemas"]["Dialect"];
+            /** @description Static query parameters sent on every request. */
+            query?: {
+                [key: string]: string;
+            };
+            /** @description The operation types the vendor serves. */
+            types: components["schemas"]["OperationType"][];
+            /**
+             * Format: uri
+             * @description The vendor's public API docs.
+             */
+            docs_url: string;
         };
         /**
          * @description A batch job's state: `draft` (rows are being added; nothing runs),
@@ -6980,7 +7050,7 @@ export interface components {
              * @description Image output tokens; part of output_tokens.
              */
             image_output_tokens?: number;
-            /** @description bobr counted `units` itself because the vendor reported none. */
+            /** @description bobr counted this usage (units or tokens) itself because the vendor reported none; the cost is an estimate. */
             units_counted?: boolean;
             /**
              * @description Facts about the call that unit rules match on, such as `size` or
@@ -9242,9 +9312,18 @@ export interface components {
                 reported_usd: number;
                 list_usd: number;
                 ratio: number;
+                /** @description The ratio is outside 0.9 to 1.1 over at least 10 calls. */
+                drifting?: boolean;
             }[];
             /** @description Why there are no rows. */
             note?: string;
+            /** @description The days looked back, 1 to 90. */
+            days?: number;
+            /**
+             * Format: int64
+             * @description Calls whose model version has no price bobr can find. They are in no row.
+             */
+            unpriced_calls?: number;
         };
         CatalogImport: {
             /** @description The model object's name. */
@@ -9269,6 +9348,8 @@ export interface components {
         NoticeList: {
             /** @description Newest first. */
             notices: components["schemas"]["Notice"][];
+            /** @description Empty on the last page. */
+            next_cursor: string;
         };
         /**
          * @description A dimension a budget splits its count by. A bucket name lists its dimensions in this order, such as `tenant=t1,vendor=fake-a`.
@@ -9615,7 +9696,7 @@ export interface components {
         };
         HoldRelease: {
             vendor: string;
-            /** @description Only this key. Absent means every hold on the vendor. */
+            /** @description The tenant key's id. Absent means the operator's key only, not every key of the vendor. */
             key_id?: string;
         };
         BillsImport: {
@@ -11176,8 +11257,11 @@ export interface components {
         AnalyticsRebuildInput: {
             /** Format: date-time */
             since: string;
-            /** Format: date-time */
-            until: string;
+            /**
+             * Format: date-time
+             * @description The end of the window. Left out, the server's now. At most 400 days after `since`.
+             */
+            until?: string;
         };
         AnalyticsRebuildResult: {
             /** Format: date-time */
@@ -12996,7 +13080,7 @@ export interface operations {
     getSpend: {
         parameters: {
             query?: {
-                /** @description The dimension each row sums. For `day`, the key is the UTC date as YYYY-MM-DD. For `tier`, the key is the tier number, 0 for the first tier. For `run` and `experiment`, rows without one sum under an empty key. The server answers `variant` with `invalid` until the budgets workstream builds it (its task 16). */
+                /** @description The dimension each row sums. For `day`, the key is the UTC date as YYYY-MM-DD. For `tier`, the key is the tier number, 0 for the first tier. For `run` and `experiment`, rows without one sum under an empty key. */
                 by?: "group" | "operation" | "model" | "vendor" | "tier" | "status" | "day" | "run" | "lane" | "experiment" | "source" | "variant" | "payer" | "tenant";
                 /** @description Split every row by UTC day and set its `day`. Not allowed with `by=day` (`invalid`). */
                 interval?: "day";
@@ -14494,12 +14578,19 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The call's verdict rows. Adapters task 06 fills this in. */
+            /**
+             * @description The call's verdict rows, one per item and question, ordered by
+             *     item id, then question id. A call with none (sensitive, failed,
+             *     not an evaluation, unknown, or another project's) answers an empty
+             *     list.
+             */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["CallVerdicts"];
+                };
             };
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
@@ -14546,12 +14637,14 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The adapters. Adapters task 20 fills this in. */
+            /** @description Every adapter registered in this binary, sorted by name. */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["AdapterInfo"][];
+                };
             };
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
@@ -14567,12 +14660,14 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The presets. Adapters task 20 fills this in. */
+            /** @description Every vendor preset, sorted by name. */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["Preset"][];
+                };
             };
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];

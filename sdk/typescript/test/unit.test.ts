@@ -368,7 +368,8 @@ test("R3: a stream yields each text event, then the result with the usage and no
   assert.deepEqual(events[3].result, {
     text: "Hello, wörld!", finishReason: "stop", callId: "c4", vendor: "fake-a", model: "small-1", variant: "default",
     usage: { inputTokens: 12, cacheReadTokens: 0, cacheWriteTokens: 0, cacheWriteLongTokens: 0, reasoningTokens: 1, outputTokens: 4 },
-    costUsd: null, fellBack: false, via: "gateway", traceId: "", cache: { status: "off", reason: "", ageSeconds: 0 },
+    costUsd: null, fellBack: false, via: "gateway", traceId: "", payer: "", privacy: "",
+    cache: { status: "off", reason: "", ageSeconds: 0 },
   });
   const sent = r.chats()[0];
   assert.equal(sent.headers.get("accept"), "text/event-stream");
@@ -1007,8 +1008,10 @@ test("R9: the shared cost cases of testdata/cost-cases.json", async (t) => {
   }
   const file = JSON.parse(text);
   let ran = 0;
+  // The SDKs price chat only: unit, modality and counted cases are the gateway's.
+  const skipKeys = ["audio_input_tokens", "image_input_tokens", "audio_output_tokens", "image_output_tokens", "units_counted"];
   for (const c of file.cases) {
-    if (c.usage.units != null || c.usage.vendor_cost_usd != null) continue;
+    if (c.usage.units != null || c.usage.vendor_cost_usd != null || skipKeys.some((k) => c.usage[k] != null)) continue;
     const u = c.usage;
     const got = cost({
       inputTokens: u.input_tokens ?? 0, cacheReadTokens: u.cache_read_tokens ?? 0, cacheWriteTokens: u.cache_write_tokens ?? 0,

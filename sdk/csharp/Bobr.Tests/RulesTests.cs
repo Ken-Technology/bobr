@@ -581,10 +581,13 @@ public class RulesTests
         var file = JsonSerializer.Deserialize<JsonElement>(File.ReadAllText(path));
         var tolerance = file.GetProperty("tolerance_usd").GetDouble();
         var ran = 0;
+        // The SDKs price chat only: unit, modality and counted cases are the gateway's.
+        string[] skipKeys = ["audio_input_tokens", "image_input_tokens", "audio_output_tokens", "image_output_tokens", "units_counted"];
         foreach (var c in file.GetProperty("cases").EnumerateArray())
         {
             var u = c.GetProperty("usage");
-            if (u.TryGetProperty("units", out _) || u.TryGetProperty("vendor_cost_usd", out var vc) && vc.ValueKind != JsonValueKind.Null)
+            if (u.TryGetProperty("units", out _) || u.TryGetProperty("vendor_cost_usd", out var vc) && vc.ValueKind != JsonValueKind.Null ||
+                skipKeys.Any(k => u.TryGetProperty(k, out var v) && v.ValueKind != JsonValueKind.Null))
             {
                 continue;
             }

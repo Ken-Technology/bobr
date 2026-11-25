@@ -59,7 +59,8 @@ func TestCompareWindow(t *testing.T) {
 	}
 }
 
-// queueRunner answers each statement with the next answer in order, and records the statements.
+// queueRunner answers each statement with the next answer in order, and records the statements. It skips
+// rollupNoJIT, a setting rather than a statement of the query.
 type queueRunner struct {
 	answers [][][]any
 	sql     []string
@@ -67,6 +68,9 @@ type queueRunner struct {
 }
 
 func (f *queueRunner) run(ctx context.Context, sql string, args []any) ([][]any, error) {
+	if sql == rollupNoJIT {
+		return [][]any{{""}}, nil
+	}
 	f.sql, f.args = append(f.sql, sql), append(f.args, args)
 	if len(f.answers) == 0 {
 		return nil, errors.New("no answer left")
@@ -217,5 +221,30 @@ func TestScope(t *testing.T) {
 		if grain == core.GrainCalls {
 			t.Log(sc.Rows)
 		}
+	}
+}
+
+// TestFillDeltasRoundsUSD: the delta of a sum in USD is rounded to the 9 decimals its amounts are kept at, so two
+// rounded values give no float noise; the delta of any other measure, a USD ratio included, is left as it is.
+func TestFillDeltasRoundsUSD(t *testing.T) {
+	v := func(x float64) *float64 { return &x }
+	ratio, ratioPrev := 3e-10, 1e-10
+	res := &core.QueryResult{
+		Columns: columns(core.QuerySpec{Measures: []string{"cost_usd", MeasureCacheSavings, "cost_per_call_usd"}, By: []string{"vendor"}}),
+		Rows: []core.QueryRow{{Keys: []string{"fake-a"},
+			Values: []*float64{v(0.008675), v(0.008675), v(ratio)}, Previous: []*float64{v(0.00175), v(0.00175), v(ratioPrev)}}},
+		Totals: core.QueryRow{Values: []*float64{v(0.008675), nil, v(ratio)}, Previous: []*float64{v(0.00175), v(0.00175), v(ratioPrev)}},
+	}
+	fillDeltas(res)
+	for name, d := range map[string][]*float64{"row": res.Rows[0].Delta, "totals": res.Totals.Delta} {
+		if *d[0] != 0.006925 || *d[2] != ratio-ratioPrev {
+			t.Errorf("%s deltas %v and %v, want 0.006925 and %v", name, *d[0], *d[2], ratio-ratioPrev)
+		}
+	}
+	if d := res.Rows[0].Delta[1]; *d != 0.006925 {
+		t.Errorf("cache savings delta %v, want 0.006925", *d)
+	}
+	if res.Totals.Delta[1] != nil {
+		t.Errorf("a null value's delta is %v, want null", *res.Totals.Delta[1])
 	}
 }

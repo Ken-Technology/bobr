@@ -11,7 +11,6 @@ import (
 	"testing"
 
 	"github.com/Ken-Technology/bobr/internal/config"
-	"github.com/Ken-Technology/bobr/internal/simple"
 	"github.com/Ken-Technology/bobr/internal/testdb"
 )
 
@@ -27,9 +26,6 @@ func TestAdaptersWireSettings(t *testing.T) {
 	p := srv.API.Parts()
 	if p.MediaMaxBytes != 64<<20 || p.SpeechMaxBytes != 8<<20 || !p.MediaFetchOff {
 		t.Errorf("parts: media %d, speech %d, fetch off %v", p.MediaMaxBytes, p.SpeechMaxBytes, p.MediaFetchOff)
-	}
-	if p.Verdicts != (simple.Verdicts{}) {
-		t.Errorf("Verdicts = %T, want simple.Verdicts", p.Verdicts)
 	}
 	if p.MediaClient == nil {
 		t.Fatal("MediaClient is nil")

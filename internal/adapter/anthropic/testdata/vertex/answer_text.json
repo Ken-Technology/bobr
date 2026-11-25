@@ -1,0 +1,18 @@
+{
+  "id": "msg_vrtx_01AbCdEfGhIjKlMnOpQrStUv",
+  "type": "message",
+  "role": "assistant",
+  "model": "claude-x",
+  "content": [
+    {
+      "type": "text",
+      "text": "Hello from Claude on Vertex."
+    }
+  ],
+  "stop_reason": "end_turn",
+  "stop_sequence": null,
+  "usage": {
+    "input_tokens": 12,
+    "output_tokens": 5
+  }
+}

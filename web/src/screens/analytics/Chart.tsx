@@ -3,9 +3,11 @@
 
 // The analytics chart: one line per series over the buckets, the top series in their colors and
 // Others dashed and muted. Hovering shows a hairline at the nearest bucket and a tooltip with every
-// series' value there; a legend under the chart names each line.
-import { type PointerEvent, useLayoutEffect, useRef, useState } from 'react';
-import { count, dateShort, money, timeOfDay, tokens } from '../../lib/format';
+// series' value there; a legend under the chart names each line. A click on a point calls onPoint
+// with its series (the selected one, else the line nearest the pointer) and its bucket; on a touch
+// screen the first tap shows the bucket and a second tap there clicks it.
+import { type MouseEvent, useLayoutEffect, useRef, useState } from 'react';
+import { count, dateShort, duration, money, percent, timeOfDay, tokens } from '../../lib/format';
 import { formatValue, type Interval, labelFor, niceMax, OTHER, type Series, type Unit } from './analytics';
 
 export interface ChartProps {
@@ -15,14 +17,18 @@ export interface ChartProps {
   interval: Interval;
   selected?: string; // a key the table selected: its line is drawn on top, the others faded
   ariaLabel: string;
+  onPoint?(seriesKey: string, bucketStart: string): void;
 }
 
 const R = 6;
 const T = 10;
 const B = 26;
 
-// axis is a y label: "$0", "$400", "$1.2k" for money, "0", "400", "1.2k" for counts.
+// axis is a y label: "$0", "$400", "$1.2k" for money, "0", "400", "1.2k" for counts, "20%" for a
+// ratio and "400 ms" or "1.2 s" for a duration.
 function axis(v: number, unit: Unit): string {
+  if (unit === 'ratio') return percent(v);
+  if (unit === 'ms') return duration(v);
   if (v >= 1000) return (unit === 'usd' ? '$' : '') + tokens(v);
   if (unit === 'count') return count(v);
   return Number.isInteger(v) ? '$' + count(v) : money(v);
@@ -49,8 +55,9 @@ function lineClass(s: Series, i: number): string {
   return s.key === OTHER ? 'an-other' : `an-s${i + 1}`;
 }
 
-export function Chart({ buckets, series, unit, interval, selected, ariaLabel }: ChartProps) {
+export function Chart({ buckets, series, unit, interval, selected, ariaLabel, onPoint }: ChartProps) {
   const box = useRef<HTMLDivElement>(null);
+  const down = useRef<{ touch: boolean; shown: boolean }>({ touch: false, shown: false });
   const [width, setWidth] = useState(720);
   const [hover, setHover] = useState<number | null>(null);
   const empty = !series.length || !buckets.length;
@@ -92,10 +99,21 @@ export function Chart({ buckets, series, unit, interval, selected, ariaLabel }: 
   // The selected line is drawn last, so it sits on top.
   const drawn = has ? [...ranked.filter((r) => r.s.key !== selected), ...ranked.filter((r) => r.s.key === selected)] : ranked;
 
-  const bucketAt = (e: PointerEvent<SVGRectElement>) => {
+  const bucketAt = (e: { currentTarget: Element; clientX: number }) => {
     const r = e.currentTarget.getBoundingClientRect();
     const i = r.width > 0 ? Math.round(((e.clientX - r.left) / r.width) * span) : 0;
     return Math.max(0, Math.min(n - 1, i));
+  };
+
+  // point is the clicked line: the selected one, else the one whose value at the bucket is nearest the pointer.
+  const point = (e: MouseEvent<SVGRectElement>) => {
+    if (!onPoint || (down.current.touch && !down.current.shown)) return;
+    const r = e.currentTarget.getBoundingClientRect();
+    const i = bucketAt(e);
+    const py = r.height > 0 ? ((e.clientY - r.top) / r.height) * H : 0;
+    const near = (s: Series) => Math.abs(y(s.values[i] ?? 0) - py);
+    const s = has ? series.find((x) => x.key === selected)! : series.reduce((a, b) => (near(b) < near(a) ? b : a));
+    onPoint(s.key, buckets[i]);
   };
 
   const h = hover !== null && hover < n ? hover : null;
@@ -127,15 +145,20 @@ export function Chart({ buckets, series, unit, interval, selected, ariaLabel }: 
           ))}
           {h !== null && <line className="an-hair" x1={x(h)} x2={x(h)} y1={T} y2={y(0)} />}
           <rect
-            className="an-hit"
+            className={onPoint ? 'an-hit an-click' : 'an-hit'}
             x={L}
             y={0}
             width={Math.max(0, W - L - R)}
             height={H}
             fill="transparent"
             onPointerMove={(e) => setHover(bucketAt(e))}
-            onPointerDown={(e) => setHover(bucketAt(e))}
+            onPointerDown={(e) => {
+              const i = bucketAt(e);
+              down.current = { touch: e.pointerType === 'touch', shown: hover === i };
+              setHover(i);
+            }}
             onPointerLeave={(e) => e.pointerType !== 'touch' && setHover(null)}
+            onClick={point}
           />
         </svg>
       </div>

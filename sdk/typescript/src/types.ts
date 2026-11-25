@@ -38,6 +38,16 @@ export interface CallRequest {
   tracestate?: string; // sent as tracestate with a traceparent: the W3C trace state of the caller's span
   cache?: CacheOptions; // sent as X-Bobr-Cache-Control: steers the gateway's response cache for this call
   signal?: AbortSignal; // aborting rejects with the signal's reason, never falls back
+  pick?: string; // sent as X-Bobr-Pick: a model from the operation's allow-list
+  privacy?: PrivacyNeed; // sent as X-Bobr-Privacy
+}
+
+// What a call requires of the vendor that serves it. No vendor that meets it is a refusal (privacy_unmet), never a
+// fallback. Sent as X-Bobr-Privacy: zdr, no-training, then region=<label> for each region in the order given.
+export interface PrivacyNeed {
+  zdr?: boolean; // zero data retention
+  noTraining?: boolean; // the vendor never trains on the prompt
+  regions?: string[]; // the regions the vendor may process it in: each 1 to 64 of a-z, 0-9 and -, starting with a letter or digit
 }
 
 // Per-call response cache controls, sent as X-Bobr-Cache-Control on calls through the gateway.
@@ -77,6 +87,8 @@ export interface CallResult {
   fellBack: boolean;
   via: "gateway" | "direct";
   traceId: string; // bobr's X-Bobr-Trace-Id ("" when absent); on a direct call, the trace_id of its row
+  payer: string; // operator or tenant, from X-Bobr-Payer; "" on a stream and a direct call
+  privacy: string; // the requirement met, from X-Bobr-Privacy; "" for none
   cache: CacheResult; // what the response cache did: X-Bobr-Cache, its reason and age; off on a direct call
 }
 
@@ -94,6 +106,8 @@ export interface ResolveQuery {
   tenant?: string;
   entity?: string;
   variant?: string;
+  pick?: string; // sent as pick=: the config of a call that picks this model
+  privacy?: PrivacyNeed; // sent as privacy= in its header form: the config of a call with this requirement
 }
 
 // bobr's JSON, snake_case, as GET /admin/v1/resolve sends it (core.Resolved).

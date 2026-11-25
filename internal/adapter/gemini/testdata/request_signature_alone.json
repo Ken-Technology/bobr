@@ -1,0 +1,26 @@
+{
+  "request": {
+    "messages": [
+      {"role": "user", "content": [{"type": "text", "text": "Hi"}]},
+      {"role": "assistant", "content": [
+        {"type": "thinking", "signature": "Zmlyc3Q="}, {"type": "thinking", "signature": "c2Vjb25k"},
+        {"type": "text", "text": "Hello!"}, {"type": "thinking", "signature": "bGFzdA=="}
+      ]},
+      {"role": "user", "content": [{"type": "text", "text": "How are you?"}]}
+    ]
+  },
+  "target": {"vendor_model": "gemini-3-pro-preview"},
+  "path": "/v1beta/models/gemini-3-pro-preview:generateContent",
+  "body": {
+    "contents": [
+      {"role": "user", "parts": [{"text": "Hi"}]},
+      {"role": "model", "parts": [
+        {"text": "", "thoughtSignature": "Zmlyc3Q="},
+        {"text": "Hello!", "thoughtSignature": "c2Vjb25k"},
+        {"text": "", "thoughtSignature": "bGFzdA=="}
+      ]},
+      {"role": "user", "parts": [{"text": "How are you?"}]}
+    ]
+  },
+  "schema_mode": ""
+}

@@ -1,0 +1,231 @@
+// Copyright 2026 The bobr Authors
+// SPDX-License-Identifier: Apache-2.0
+
+// One family: where it stands now, the timeline of its moves with the messages each sent, and
+// Move and Revert.
+import { useEffect, useState } from 'react';
+import { api, ApiError } from '../../api/client';
+import { ago } from '../../lib/format';
+import { useApi } from '../../lib/useApi';
+import { can, useSession } from '../../session/session';
+import { href } from '../../shell/route';
+import { Button, Card, CardHeader, ErrorState, PageHeader, Pill, Status, Tabs } from '../../ui/kit';
+import {
+  byMove, CATALOG_TABS, catalogFamilyHref, catalogHref, changeText, editRole, evalText, familyNotices, familyPath, familySpec, objectPath,
+} from './families';
+import { FollowPanel, FollowSwitch, MovePanel, RevertPanel } from './Forms';
+import type { ApiObject, FamilyStatus, Follow, Move, MoveList, Notice, NoticeList } from './types';
+
+const PAGE = 100;
+
+const messageOf = (e: unknown) => (e instanceof ApiError ? e.message : 'Something went wrong.');
+
+interface Pages { notices: Notice[]; next: string; error?: unknown; more?: unknown }
+
+// useNotices reads the project's notices a page at a time; more appends the next page while the
+// server gives a next_cursor. reload starts again from the newest.
+function useNotices(): { pages: Pages | null; busy: boolean; more(): void; reload(): void } {
+  const [pages, setPages] = useState<Pages | null>(null);
+  const [tick, setTick] = useState(0);
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    let live = true;
+    api.get<NoticeList>('/admin/v1/notices', { limit: PAGE }).then(
+      (l) => live && setPages({ notices: l.notices ?? [], next: l.next_cursor ?? '' }),
+      (error: unknown) => live && setPages({ notices: [], next: '', error }),
+    );
+    return () => {
+      live = false;
+    };
+  }, [tick]);
+  const more = async () => {
+    if (!pages?.next) return;
+    setBusy(true);
+    try {
+      const l = await api.get<NoticeList>('/admin/v1/notices', { limit: PAGE, cursor: pages.next });
+      setPages((p) => p && { ...p, notices: [...p.notices, ...(l.notices ?? [])], next: l.next_cursor ?? '', more: undefined });
+    } catch (e) {
+      setPages((p) => p && { ...p, more: e });
+    } finally {
+      setBusy(false);
+    }
+  };
+  return { pages, busy, more: () => void more(), reload: () => setTick((t) => t + 1) };
+}
+
+// Message is one notice: its type, when, and its plain text as it was sent.
+function Message({ n }: { n: Notice }) {
+  return (
+    <div className="fm-m">
+      <div className="fm-meta"><span className="mono">{n.type}</span><span>{ago(n.created_at)}</span></div>
+      <pre className="fm-msg">{n.text}</pre>
+    </div>
+  );
+}
+
+// MoveEntry is one move; current marks the move the family runs now.
+function MoveEntry({ m, current, notices }: { m: Move; current: boolean; notices: Notice[] }) {
+  const evals = m.evals ?? [];
+  return (
+    <div className="fm-move">
+      <span className={current ? 'fm-dot on' : 'fm-dot'} aria-hidden="true" />
+      <div className="fm-move-b">
+        <div className="fm-move-h">
+          <span className="mono fm-move-t">{`${m.from_model} -> ${m.to_model}`}</span>
+          <a className="mono fm-a" href={catalogHref(m.to_catalog)}>{m.to_catalog}</a>
+          <Pill tone={m.status === 'moved' ? 'green' : 'amber'}>{m.status}</Pill>
+        </div>
+        <div className="fm-meta">
+          <span>{m.trigger === 'catalog' ? 'Moved by the catalog' : 'Moved by a person'}</span>
+          <span>{ago(m.created_at)}</span>
+        </div>
+        <ul className="fm-facts">
+          <li>{`Predicted: ${changeText(m.predicted)}`}</li>
+          <li>{m.measured_at ? `Measured: ${changeText(m.measured)}` : 'Measured: 7 days after the move'}</li>
+          {evals.length ? (
+            <li>
+              Evals:
+              <ul className="fm-evals">{evals.map((e, i) => <li key={i} className="mono">{evalText(e)}</li>)}</ul>
+            </li>
+          ) : (
+            <li>Evals: none started</li>
+          )}
+        </ul>
+        {notices.map((n) => <Message key={n.id} n={n} />)}
+      </div>
+    </div>
+  );
+}
+
+type Open = { what: 'follow'; to: Follow } | { what: 'move' } | { what: 'revert'; last: Move };
+
+export function FamilyPage({ name }: { name: string }) {
+  const session = useSession();
+  const object = useApi<ApiObject>(objectPath(name));
+  const status = useApi<FamilyStatus>(familyPath(name, 'status'));
+  const moves = useApi<MoveList>(familyPath(name, 'moves'));
+  const notices = useNotices();
+  const [open, setOpen] = useState<Open | null>(null);
+
+  const o = object.data;
+  const spec = o && familySpec(o);
+  const list = moves.data?.moves ?? [];
+  const last = list[0];
+  const editor = spec !== undefined && can(session, editRole(spec));
+  const reloadAll = () => {
+    object.reload();
+    status.reload();
+    moves.reload();
+    notices.reload();
+  };
+
+  const header = (
+    <PageHeader
+      icon="book"
+      className="fm-page-hdr"
+      crumbs={[{ label: 'Families', href: href('families') }]}
+      title={<span className="mono">{name}</span>}
+      tabs={<Tabs value="families" tabs={CATALOG_TABS} />}
+      actions={editor && (
+        <>
+          <Button size="sm" onClick={() => setOpen({ what: 'move' })}>Move</Button>
+          {last?.status === 'moved' && <Button size="sm" icon="undo" onClick={() => setOpen({ what: 'revert', last })}>Revert</Button>}
+        </>
+      )}
+    />
+  );
+  const failed = object.error ?? status.error;
+  if (failed) return <>{header}<ErrorState error={failed} onRetry={reloadAll} /></>;
+  const s = status.data;
+  if (!o || !spec || !s) return header;
+
+  const mine = familyNotices(notices.pages?.notices ?? [], name);
+  const grouped = byMove(list, mine);
+  let timeline;
+  if (moves.error) timeline = <p className="fm-note fm-bad">{messageOf(moves.error)}</p>;
+  else if (!moves.data) timeline = null;
+  else if (!list.length) timeline = <p className="fm-note">No moves yet.</p>;
+  else timeline = list.map((m, i) => <MoveEntry key={m.id} m={m} current={i === 0 && m.status === 'moved'} notices={grouped.of.get(m.id) ?? []} />);
+
+  return (
+    <>
+      {header}
+      <div className="scroll">
+        <div className="content">
+          <Card>
+            <CardHeader title="Now" />
+            <dl className="fm-kv">
+              <div><dt>Current model</dt><dd><a className="mono fm-a" href={href('models', spec.current)}>{spec.current}</a></dd></div>
+              <div><dt>Catalog family</dt><dd><a className="fm-a" href={catalogFamilyHref(spec.catalog_family)}>{spec.catalog_family}</a></dd></div>
+              <div>
+                <dt>Follow</dt>
+                <dd>
+                  <FollowSwitch name={name} spec={spec} onPick={(to) => setOpen({ what: 'follow', to })} />
+                  {spec.locked && <p className="fm-sub">Locked: only an admin changes, moves or reverts it.</p>}
+                </dd>
+              </div>
+              <div>
+                <dt>Newest served</dt>
+                <dd>{s.newest_served ? <a className="mono fm-a" href={catalogHref(s.newest_served)}>{s.newest_served}</a> : <span className="muted">None</span>}</dd>
+              </div>
+              <div>
+                <dt>Waiting</dt>
+                <dd>
+                  {s.waiting ? (
+                    <>
+                      <Status tone="warn"><a className="mono fm-a" href={catalogHref(s.waiting.model)}>{s.waiting.model}</a></Status>
+                      <p className="fm-sub">{s.waiting.reason}</p>
+                    </>
+                  ) : <span className="muted">Nothing waits</span>}
+                </dd>
+              </div>
+              <div>
+                <dt>Skipped</dt>
+                <dd>
+                  {s.skipped?.length ? (
+                    <>
+                      <span className="fm-ids">
+                        {s.skipped.map((id) => <a key={id} className="mono fm-a" href={catalogHref(id)}>{id}</a>)}
+                      </span>
+                      <p className="fm-sub">The catalog never moves back to these by itself.</p>
+                    </>
+                  ) : <span className="muted">None</span>}
+                </dd>
+              </div>
+            </dl>
+          </Card>
+          <Card className="fm-gap">
+            <CardHeader title="Moves" />
+            <div className="fm-line">{timeline}</div>
+            {notices.pages?.error !== undefined && <p className="fm-note fm-bad">{messageOf(notices.pages.error)}</p>}
+            {notices.pages?.next && (
+              <div className="fm-more">
+                <Button size="sm" variant="ghost" disabled={notices.busy} onClick={notices.more}>Load more messages</Button>
+                {notices.pages.more !== undefined && <span className="fm-bad">{messageOf(notices.pages.more)}</span>}
+              </div>
+            )}
+          </Card>
+          {grouped.before.length > 0 && (
+            <Card className="fm-gap">
+              <CardHeader title="Before any move" />
+              <div className="fm-before">{grouped.before.map((n) => <Message key={n.id} n={n} />)}</div>
+            </Card>
+          )}
+        </div>
+      </div>
+      {open?.what === 'follow' && (
+        <FollowPanel
+          object={o}
+          follow={open.to}
+          onClose={() => setOpen(null)}
+          onDone={() => {
+            object.reload();
+            status.reload();
+          }}
+        />
+      )}
+      {open?.what === 'move' && <MovePanel name={name} onClose={() => setOpen(null)} onDone={reloadAll} />}
+      {open?.what === 'revert' && <RevertPanel name={name} last={open.last} onClose={() => setOpen(null)} onDone={reloadAll} />}
+    </>
+  );
+}

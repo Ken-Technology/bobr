@@ -69,7 +69,15 @@ public sealed partial class BobrClient : IDisposable
         _http = http ?? new HttpClient(new SocketsHttpHandler { AllowAutoRedirect = false, ActivityHeadersPropagator = null }) { Timeout = Timeout.InfiniteTimeSpan };
         LoadConfigFile();
         LoadQueueFile();
+        TenantKeys = new TenantKeys(AdminAsync);
+        Picks = new Picks(AdminAsync);
     }
+
+    /// <summary>Sets, lists and revokes tenants' own vendor keys: one request to bobr's admin API each, never retried.</summary>
+    public TenantKeys TenantKeys { get; }
+
+    /// <summary>Stores, lists and deletes picks: one request to bobr's admin API each, never retried.</summary>
+    public Picks Picks { get; }
 
     /// <summary>Calls the operation through the gateway, or its first vendor directly when the gateway is down.</summary>
     /// <exception cref="BobrException">bobr, the vendor or the client refused or failed the call.</exception>
@@ -78,7 +86,7 @@ public sealed partial class BobrClient : IDisposable
         ArgumentNullException.ThrowIfNull(request);
         request = ActiveTrace.Apply(request); // R15: the current activity's trace context
         var (response, failure) = await SendAsync(GatewayCall(request, stream: false), cancellationToken);
-        if (Down(response, failure) is { } down)
+        if (await DownAsync(response, failure, cancellationToken) is { } down)
         {
             response?.Dispose();
             return await DirectAsync(request, down, cancellationToken);
@@ -154,7 +162,7 @@ public sealed partial class BobrClient : IDisposable
     async Task<(HttpResponseMessage? Response, CallResult? Direct)> OpenStreamAsync(CallRequest request, CancellationToken cancellationToken)
     {
         var (response, failure) = await SendAsync(GatewayCall(request, stream: true), cancellationToken);
-        if (Down(response, failure) is { } down)
+        if (await DownAsync(response, failure, cancellationToken) is { } down)
         {
             response?.Dispose();
             return (null, await DirectAsync(request, down, cancellationToken));
@@ -184,8 +192,9 @@ public sealed partial class BobrClient : IDisposable
 
     async Task<Resolved> ResolveAndCacheAsync(ResolveQuery query, CancellationToken cancellationToken)
     {
+        var privacy = Tenancy.PrivacyHeader(query.Privacy);
         var path = new StringBuilder("/admin/v1/resolve?operation=").Append(Uri.EscapeDataString(query.Operation)).Append("&type=chat");
-        foreach (var (name, value) in new[] { ("model", query.Model), ("tenant", query.Tenant), ("entity", query.Entity) })
+        foreach (var (name, value) in new[] { ("model", query.Model), ("tenant", query.Tenant), ("entity", query.Entity), ("pick", query.Pick), ("privacy", privacy) })
         {
             if (!string.IsNullOrEmpty(value))
             {
@@ -209,7 +218,7 @@ public sealed partial class BobrClient : IDisposable
         }
         lock (_lock)
         {
-            _cache[CacheKey(query.Operation, query.Tenant, query.Entity, query.Variant)] = new Cached(resolved, DateTimeOffset.UtcNow);
+            _cache[CacheKey(query.Operation, query.Tenant, query.Entity, query.Variant, query.Pick, privacy)] = new Cached(resolved, DateTimeOffset.UtcNow);
         }
         await SaveConfigFileAsync();
         return resolved;
@@ -331,11 +340,75 @@ public sealed partial class BobrClient : IDisposable
         _ => null,
     };
 
+    // DownAsync is Down with bobr's final codes: the body of a 502, 503 or 504 without X-Bobr-Call-Id is read first, and
+    // one with a final code is bobr's own error, thrown as R4 reads it, never a fallback. bobr's tenant_key_rejected
+    // should carry X-Bobr-Call-Id, but if it does not, a fallback would send the tenant's prompt on the app's vendor key.
+    static async Task<string?> DownAsync(HttpResponseMessage? response, string failure, CancellationToken cancellationToken)
+    {
+        var down = Down(response, failure);
+        if (down is null || response is null)
+        {
+            return down;
+        }
+        var error = await OpenAi.ErrorFrom(response, cancellationToken);
+        if (Tenancy.FinalCodes.Contains(error.Code))
+        {
+            response.Dispose();
+            throw error;
+        }
+        return down;
+    }
+
     BobrException Unreachable(string failure) => new("gateway_unreachable", $"no answer from bobr at {_url}: {failure}", 0);
+
+    // AdminAsync sends one request to bobr's admin API for the tenancy helpers: once (R13), never to a vendor, never
+    // queued, cached or logged. A write (audit set) without a reason is refused before anything is sent. It answers
+    // bobr's JSON object, or throws R4's error; no answer is gateway_unreachable.
+    internal async Task<JsonElement> AdminAsync(HttpMethod method, string pathAndQuery, JsonNode? body, Audit? audit, CancellationToken cancellationToken)
+    {
+        if (audit is not null && string.IsNullOrWhiteSpace(audit.Reason))
+        {
+            throw new BobrException("invalid", "a reason is required", 0);
+        }
+        var headers = new[] { ("X-Bobr-Reason", audit?.Reason), ("X-Bobr-On-Behalf-Of", audit?.OnBehalfOf) };
+        foreach (var (name, value) in headers)
+        {
+            if (!string.IsNullOrEmpty(value) && !Printable(value))
+            {
+                throw new BobrException("invalid", $"{name} must be printable ASCII: it travels as a header", 0);
+            }
+        }
+        if (audit is { DryRun: true })
+        {
+            pathAndQuery += (pathAndQuery.Contains('?') ? "&" : "?") + "dry_run=true";
+        }
+        var message = ToBobr(method, pathAndQuery, body?.ToJsonString());
+        foreach (var (name, value) in headers)
+        {
+            if (!string.IsNullOrEmpty(value))
+            {
+                message.Headers.TryAddWithoutValidation(name, value);
+            }
+        }
+        var (response, failure) = await SendAsync(message, cancellationToken);
+        if (response is null)
+        {
+            throw Unreachable(failure);
+        }
+        using (response)
+        {
+            if ((int)response.StatusCode is < 200 or > 299)
+            {
+                throw await OpenAi.ErrorFrom(response, cancellationToken);
+            }
+            return await ReadJsonAsync(response, root => root.ValueKind == JsonValueKind.Object ? root.Clone() : throw new JsonException("not a JSON object"), cancellationToken);
+        }
+    }
 
     // GatewayCall is R2's request, or R3's when stream is set.
     HttpRequestMessage GatewayCall(CallRequest request, bool stream)
     {
+        var privacy = Tenancy.PrivacyHeader(request.Privacy); // a bad region throws before anything is sent
         var body = OpenAi.ChatBody(request, null, request.Model, "max_tokens");
         if (stream)
         {
@@ -355,6 +428,7 @@ public sealed partial class BobrClient : IDisposable
             ("traceparent", request.TraceParent), ("X-Bobr-Variant", request.Variant),
             ("X-Bobr-Cache-Control", OpenAi.CacheControl(request.Cache)), // "" when nothing is set: not sent
             ("tracestate", string.IsNullOrEmpty(request.TraceParent) ? null : request.TraceState), // never without a traceparent (R15)
+            ("X-Bobr-Pick", request.Pick), ("X-Bobr-Privacy", privacy),
         };
         foreach (var (name, value) in headers)
         {
@@ -416,8 +490,12 @@ public sealed partial class BobrClient : IDisposable
     // FlushAsync, which waits for it, never waits on a resolve that stalled. A failure keeps the old config.
     void StartRefresh(CallRequest request)
     {
-        var key = CacheKey(request.Operation, request.Tenant, request.Entity, request.Variant);
-        var query = new ResolveQuery { Operation = request.Operation, Model = request.Model, Tenant = request.Tenant, Entity = request.Entity, Variant = request.Variant };
+        var key = CacheKey(request.Operation, request.Tenant, request.Entity, request.Variant, request.Pick, Tenancy.PrivacyHeader(request.Privacy));
+        var query = new ResolveQuery
+        {
+            Operation = request.Operation, Model = request.Model, Tenant = request.Tenant, Entity = request.Entity, Variant = request.Variant,
+            Pick = request.Pick, Privacy = request.Privacy,
+        };
         lock (_lock)
         {
             if (_refreshing.ContainsKey(key) || (_cache.TryGetValue(key, out var c) && DateTimeOffset.UtcNow - c.At <= _ttl))
@@ -447,14 +525,19 @@ public sealed partial class BobrClient : IDisposable
         }
     }
 
-    // CacheKey is R7's key: the whole operation, tenant, entity and variant, joined by a character none of them holds.
-    static string CacheKey(string operation, string? tenant, string? entity, string? variant) => $"{operation}\0{tenant}\0{entity}\0{variant}";
+    // CacheKey is R7's key: the whole operation, tenant, entity and variant, joined by a character none of them holds,
+    // then the pick and the privacy requirement's header form only when either is set, so a config file of four-value
+    // keys keeps working.
+    static string CacheKey(string operation, string? tenant, string? entity, string? variant, string? pick, string? privacy) =>
+        string.IsNullOrEmpty(pick) && string.IsNullOrEmpty(privacy)
+            ? $"{operation}\0{tenant}\0{entity}\0{variant}"
+            : $"{operation}\0{tenant}\0{entity}\0{variant}\0{pick}\0{privacy}";
 
-    Resolved? CachedConfig(string operation, string? tenant, string? entity, string? variant)
+    Resolved? CachedConfig(string operation, string? tenant, string? entity, string? variant, string? pick, string? privacy)
     {
         lock (_lock)
         {
-            return _cache.GetValueOrDefault(CacheKey(operation, tenant, entity, variant))?.Resolved;
+            return _cache.GetValueOrDefault(CacheKey(operation, tenant, entity, variant, pick, privacy))?.Resolved;
         }
     }
 

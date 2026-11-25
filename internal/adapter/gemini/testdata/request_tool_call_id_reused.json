@@ -1,0 +1,25 @@
+{
+  "request": {
+    "tools": [{"name": "first"}, {"name": "second"}],
+    "messages": [
+      {"role": "user", "content": [{"type": "text", "text": "Run first, then second."}]},
+      {"role": "assistant", "tool_calls": [{"id": "call_0", "name": "first", "arguments": {}}]},
+      {"role": "tool", "tool_call_id": "call_0", "content": [{"type": "text", "text": "one"}]},
+      {"role": "assistant", "tool_calls": [{"id": "call_0", "name": "second", "arguments": {}}]},
+      {"role": "tool", "tool_call_id": "call_0", "content": [{"type": "text", "text": "two"}]}
+    ]
+  },
+  "target": {"vendor_model": "gemini-2.5-flash"},
+  "path": "/v1beta/models/gemini-2.5-flash:generateContent",
+  "body": {
+    "contents": [
+      {"role": "user", "parts": [{"text": "Run first, then second."}]},
+      {"role": "model", "parts": [{"functionCall": {"name": "first", "args": {}}}]},
+      {"role": "user", "parts": [{"functionResponse": {"name": "first", "response": {"result": "one"}}}]},
+      {"role": "model", "parts": [{"functionCall": {"name": "second", "args": {}}}]},
+      {"role": "user", "parts": [{"functionResponse": {"name": "second", "response": {"result": "two"}}}]}
+    ],
+    "tools": [{"functionDeclarations": [{"name": "first"}, {"name": "second"}]}]
+  },
+  "schema_mode": ""
+}
