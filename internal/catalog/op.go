@@ -32,7 +32,7 @@ func init() {
 				Sensitive: v.Bool("sensitive"), Settings: settings}
 			return putObject(core.KindOperation, v.String("name"), spec, true), nil
 		},
-		Print: printWrite,
+		Print: printSettingsWrite,
 	})
 	register(Command{
 		Path:    []string{"op", "show"},
