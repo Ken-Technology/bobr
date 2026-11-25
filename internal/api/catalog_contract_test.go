@@ -161,8 +161,6 @@ func TestCatalogRoutesNotBuilt(t *testing.T) {
 	srv := refsSlice(t)
 	patterns := []string{
 		"GET /admin/v1/catalog/status",
-		"GET /admin/v1/catalog/runs/{id}",
-		"GET /admin/v1/catalog/diff",
 		"GET /admin/v1/catalog/retiring",
 		"GET /admin/v1/catalog/drift",
 		"POST /admin/v1/catalog/models/{lab}/{model}/import",
