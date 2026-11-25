@@ -50,6 +50,8 @@ var contractArgs = map[string][]string{
 	"query": {"--measure", "calls"},
 	// prompts: prompt set needs one of --text and --file. The name has no / so the --curl check finds the path.
 	"prompt set": {"support-a", "--text", "Hi {{name}}"},
+	// prompt check takes a version number as its second word. The name has no / so the --curl check finds the path.
+	"prompt check": {"support-a", "3"},
 }
 
 // contractFile is a registry file TestCLIContract writes, which contractLine passes for a File argument
@@ -62,6 +64,8 @@ var contractFile string
 var contractNotAudited = map[string]string{
 	"otel test": "sends one test span to the exporter; changes nothing",
 	"query":     "runs a read-only analytics query; changes nothing",
+	// prompts
+	"prompt check": "runs the promotion checks and writes nothing",
 }
 
 type contractRequest struct {

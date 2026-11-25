@@ -192,6 +192,38 @@ func TestIncludesCheck(t *testing.T) {
 	wantResult(t, includesCheck(ctx, in), "includes", true, "includes resolve")
 }
 
+// TestCheckMoveStackedGuards: with one guard inside another, as when a test or another workstream wraps the store
+// again with one more check, CheckMove lists each guard's results once: the inner guard's, then the outer's.
+func TestCheckMoveStackedGuards(t *testing.T) {
+	ctx := context.Background()
+	st := demoStore(t)
+	inner := guardedStore(st, DefaultChecks()...)
+	extra := func(context.Context, MoveInput) core.CheckResult {
+		return core.CheckResult{Name: "evals", Message: "score fell", Advisory: true}
+	}
+	outer := guardedStore(outerStore{inner}, extra)
+	write(t, inner, as(core.RoleAdmin, text("a", "Hello {{name}}")), as(core.RoleAdmin, text("a", "Hello {{name}} on {{plan}}")),
+		as(core.RoleAdmin, labels("a", `{"production":1}`)))
+	results, err := CheckMove(ctx, outer, "demo", "a", "production", 2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []core.CheckResult{
+		{Name: "render", OK: true, Message: "no examples"},
+		{Name: "variables", Message: "v2 needs variable plan, which v1 does not declare"},
+		{Name: "includes", OK: true, Message: "no includes"},
+		{Name: "evals", Message: "score fell", Advisory: true},
+	}
+	if len(results) != len(want) {
+		t.Fatalf("CheckMove through two guards = %+v, want %+v", results, want)
+	}
+	for i := range want {
+		if results[i] != want[i] {
+			t.Errorf("result %d = %+v, want %+v", i, results[i], want[i])
+		}
+	}
+}
+
 func TestDefaultChecksOrder(t *testing.T) {
 	ctx := context.Background()
 	vs := checkVersions{specs: map[int64]core.PromptSpec{1: replyV1, 3: replyV1}}
