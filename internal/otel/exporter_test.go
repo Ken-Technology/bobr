@@ -391,6 +391,10 @@ func TestSlowExporterDoesNotHoldOthers(t *testing.T) {
 	if c := countsOf(laneOf(e, "slow")); c.sent != 0 {
 		t.Fatalf("the slow exporter sent %d spans already; the test proves nothing", c.sent)
 	}
+	// The receiver keeps the spans before it answers, and the lane counts them when the answer comes.
+	for wait := time.Now(); countsOf(laneOf(e, "fast")).sent != 100 && time.Since(wait) < 500*time.Millisecond; {
+		time.Sleep(2 * time.Millisecond)
+	}
 	if c := countsOf(laneOf(e, "fast")); c.sent != 100 {
 		t.Errorf("the fast exporter counted %d spans sent, want 100", c.sent)
 	}
@@ -419,7 +423,23 @@ func TestRetries(t *testing.T) {
 			!strings.Contains(lastError(l), "429") {
 			t.Errorf("%d requests, counts %+v, last error %q; want 4, 2 spans failed and 429", n, c, lastError(l))
 		}
+		// Each retry waits its own delay: 10, 20, then 40 ms.
+		times := rcv.requests()
+		for i := 1; i < len(times) && i <= len(retryDelays); i++ {
+			if gap := times[i].Sub(times[i-1]); gap < retryDelays[i-1] {
+				t.Errorf("try %d came %s after the one before, want at least %s", i+1, gap, retryDelays[i-1])
+			}
+		}
 	})
+	for _, status := range []int{502, 504} {
+		t.Run(fmt.Sprintf("%d then 200", status), func(t *testing.T) {
+			rcv := startScript(t, answer{status: status})
+			_, l := run(t, rcv.URL)
+			if n, c := len(rcv.requests()), countsOf(l); n != 2 || c.sent != 2 || c.failed != 0 {
+				t.Errorf("%d requests, counts %+v; want 2 and 2 spans sent", n, c)
+			}
+		})
+	}
 	t.Run("400 once", func(t *testing.T) {
 		rcv := startScript(t, answer{status: 400})
 		_, l := run(t, rcv.URL)
@@ -523,12 +543,62 @@ func TestFlushAndDrain(t *testing.T) {
 		t.Errorf("CallEnded after Drain queued %d calls", n)
 	}
 	e2.Drain(ctx) // a second Drain does nothing more
+
+	// At stop a batch gets one try: a backend answering 503 does not hold Drain for the spec's delays, whether
+	// the batch was already waiting to try again or is taken at the stop. Its spans count as failed.
+	for _, held := range []bool{true, false} {
+		rcv3 := oteltest.Start(t)
+		rcv3.Answer(http.StatusServiceUnavailable)
+		e3, _, _ := newTestExporter(t, map[string]core.ExporterSpec{"local": {Endpoint: rcv3.URL}}, nil)
+		e3.q.w.retries = []time.Duration{time.Second, 4 * time.Second, 16 * time.Second}
+		if !held {
+			e3.q.w.batch = time.Minute
+		}
+		e3.CallEnded(okEnd())
+		for wait := time.Now(); held && len(rcv3.Requests()) == 0; time.Sleep(2 * time.Millisecond) {
+			if time.Since(wait) > 2*time.Second {
+				t.Fatal("the first try never came")
+			}
+		}
+		ctx3, cancel3 := context.WithTimeout(context.Background(), 5*time.Second)
+		start = time.Now()
+		e3.Drain(ctx3)
+		took := time.Since(start)
+		cancel3()
+		if n, c := len(rcv3.Requests()), countsOf(laneOf(e3, "local")); took > time.Second || n != 1 || c.failed != 2 || queued(e3) != 0 {
+			t.Errorf("held %v: Drain took %s after %d tries, counts %+v; want under 1s, 1 try and 2 spans failed", held, took, n, c)
+		}
+	}
+}
+
+// TestDrainDeadlineCounts: when Drain's ctx ends first, a call still queued counts as dropped and the batch
+// being sent as failed, so every span is counted once.
+func TestDrainDeadlineCounts(t *testing.T) {
+	rcv := startScript(t, answer{status: 200, delay: 5 * time.Second})
+	e, _, _ := newTestExporter(t, map[string]core.ExporterSpec{"local": {Endpoint: rcv.URL}}, nil)
+	e.q.w.post = 10 * time.Second
+	e.CallEnded(okEnd())
+	for wait := time.Now(); len(rcv.requests()) == 0; time.Sleep(2 * time.Millisecond) {
+		if time.Since(wait) > 2*time.Second {
+			t.Fatal("the first POST never came")
+		}
+	}
+	for range 3 { // queued behind the POST the receiver holds
+		e.CallEnded(okEnd())
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
+	defer cancel()
+	e.Drain(ctx)
+	e.q.wg.Wait()
+	if c := countsOf(laneOf(e, "local")); c.dropped != 6 || c.totalDropped != 6 || c.failed != 2 || c.sent != 0 || queued(e) != 0 {
+		t.Errorf("counts %+v, %d calls held; want 6 spans dropped, 2 failed and none held", c, queued(e))
+	}
 }
 
 // TestHealthAndMetrics: Health is today's counts and the last times; Metrics the running totals and the queue.
 func TestHealthAndMetrics(t *testing.T) {
 	rcv := oteltest.Start(t)
-	e, _, _ := newTestExporter(t, map[string]core.ExporterSpec{"local": {Endpoint: rcv.URL}}, nil)
+	e, snaps, _ := newTestExporter(t, map[string]core.ExporterSpec{"local": {Endpoint: rcv.URL}}, nil)
 	clock := &testClock{now: t0}
 	e.d.Clock = clock
 	for range 3 {
@@ -581,6 +651,21 @@ func TestHealthAndMetrics(t *testing.T) {
 		t.Errorf("Health the next day: %+v", r)
 	}
 	wantMetrics("the next day", 6, 2)
+
+	// An exporter disabled or deleted since gets no row, so its last one ages out rather than staying fresh.
+	exporters := snaps["demo"].Settings.Observability.Exporters
+	snaps["demo"].Settings.Observability.Exporters = map[string]core.ExporterSpec{"local": {Endpoint: rcv.URL, Disabled: true}}
+	if h := e.Health(); len(h) != 0 {
+		t.Errorf("Health with the exporter disabled: %+v, want no row", h)
+	}
+	snaps["demo"].Settings.Observability.Exporters = map[string]core.ExporterSpec{}
+	if h := e.Health(); len(h) != 0 {
+		t.Errorf("Health with the exporter deleted: %+v, want no row", h)
+	}
+	snaps["demo"].Settings.Observability.Exporters = exporters
+	if h := e.Health(); len(h) != 1 {
+		t.Errorf("Health with the exporter back: %+v, want its row", h)
+	}
 }
 
 func TestExportFailureLogged(t *testing.T) {

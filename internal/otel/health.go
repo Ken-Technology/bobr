@@ -5,17 +5,28 @@ package otel
 
 import (
 	"context"
+	"slices"
 
 	"github.com/Ken-Technology/bobr/internal/core"
 )
 
 // Health returns this process's view of every lane, as export_health rows: today's counts, the last success
-// and the last error. A lane whose day is not today (UTC) reports zero counts and keeps its last times.
+// and the last error. A lane whose day is not today (UTC) reports zero counts and keeps its last times. An
+// exporter deleted or disabled since gets no row, so its last one stops being refreshed and ages out.
 func (e *Exporter) Health() []core.ExportHealth {
 	now := e.d.Clock.Now()
 	lanes := e.q.sortedLanes()
 	out := make([]core.ExportHealth, 0, len(lanes))
+	enabled := map[string][]string{} // each project's enabled exporters, read once
 	for _, l := range lanes {
+		names, ok := enabled[l.key.Project]
+		if !ok {
+			names = e.enabledExporters(l.key.Project)
+			enabled[l.key.Project] = names
+		}
+		if !slices.Contains(names, l.key.Exporter) {
+			continue
+		}
 		l.mu.Lock()
 		l.roll(now)
 		out = append(out, core.ExportHealth{

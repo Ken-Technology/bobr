@@ -107,24 +107,23 @@ func (e *Exporter) CallEnded(end core.CallEnd) {
 	end.Rows = slices.Clone(end.Rows)
 	shared := &end
 	spans := int64(len(end.Rows) + 1) // the call span and one per attempt
+	// q.mu is held over the sends, which never wait: a call is queued before Drain closes the queue or not at
+	// all, so none lands in a lane whose worker has stopped.
+	q := e.q
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	if q.closed {
+		return
+	}
 	for _, name := range names {
-		l := e.q.lane(laneKey{end.Project, name})
-		if l == nil {
-			return // drained
-		}
+		l := q.lane(laneKey{end.Project, name})
 		l.mu.Lock()
 		l.busy++
 		l.mu.Unlock()
 		select {
 		case l.ch <- shared:
 		default:
-			now := e.d.Clock.Now()
-			l.mu.Lock()
-			l.busy--
-			l.roll(now)
-			l.dropped += spans
-			l.totalDropped += spans
-			l.mu.Unlock()
+			l.drop(e.d.Clock.Now(), spans)
 		}
 	}
 }
@@ -145,13 +144,8 @@ func (e *Exporter) enabledExporters(project string) []string {
 	return out
 }
 
-// lane returns the lane of k, making it and starting its worker the first time; nil after Drain.
+// lane returns the lane of k, making it and starting its worker the first time. The caller holds q.mu.
 func (q *queue) lane(k laneKey) *lane {
-	q.mu.Lock()
-	defer q.mu.Unlock()
-	if q.closed {
-		return nil
-	}
 	l := q.lanes[k]
 	if l == nil {
 		l = &lane{key: k, ch: make(chan *core.CallEnd, queueSize)}
@@ -297,7 +291,8 @@ func (q *queue) send(l *lane, b *laneBatch) {
 
 // post sends one POST, with postTimeout, and tries again after each of retryDelays when the exporter answered
 // 429, 502, 503 or 504 or did not answer: after the delay, or the Retry-After when longer, up to maxRetryAfter.
-// Then, or at once on any other answer, it gives up: the spans count as failed.
+// Then, or at once on any other answer, it gives up: the spans count as failed. Once Drain began, a failed try
+// is not tried again, so a dead backend does not hold the stop for the delays.
 func (q *queue) post(l *lane, t target, spans []*tracepb.Span) {
 	rs := q.e.batchFor(l.key.Project, t.Spec, spans)
 	for try := 0; ; try++ {
@@ -314,7 +309,7 @@ func (q *queue) post(l *lane, t target, spans []*tracepb.Span) {
 			l.mu.Unlock()
 			return
 		}
-		if try >= len(q.w.retries) || !retryStatus(status) {
+		if try >= len(q.w.retries) || !retryStatus(status) || q.draining() {
 			q.giveUp(l, len(spans), status, err)
 			return
 		}
@@ -322,7 +317,7 @@ func (q *queue) post(l *lane, t target, spans []*tracepb.Span) {
 		if ra := min(retryAfter, q.w.maxRetryAfter); ra > wait {
 			wait = ra
 		}
-		if !sleepCtx(q.ctx, wait) {
+		if !q.wait(wait) {
 			q.giveUp(l, len(spans), status, err)
 			return
 		}
@@ -352,14 +347,16 @@ func (q *queue) giveUp(l *lane, spans, status int, err error) {
 		"status", status, "spans", spans, "error", err)
 }
 
-// sleepCtx waits d, or until ctx ends: false then.
-func sleepCtx(ctx context.Context, d time.Duration) bool {
+// wait waits d before the next try: false, at once, when Drain begins or q.ctx ends first.
+func (q *queue) wait(d time.Duration) bool {
 	t := time.NewTimer(d)
 	defer t.Stop()
 	select {
 	case <-t.C:
 		return true
-	case <-ctx.Done():
+	case <-q.drain:
+		return false
+	case <-q.ctx.Done():
 		return false
 	}
 }
@@ -368,6 +365,28 @@ func sleepCtx(ctx context.Context, d time.Duration) bool {
 func (l *lane) roll(now time.Time) {
 	if day := now.UTC().Format(time.DateOnly); day != l.day {
 		l.day, l.sent, l.dropped, l.failed = day, 0, 0, 0
+	}
+}
+
+// drop counts a call that will not be sent as dropped: its spans, and one call fewer in busy.
+func (l *lane) drop(now time.Time, spans int64) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.busy--
+	l.roll(now)
+	l.dropped += spans
+	l.totalDropped += spans
+}
+
+// dropQueued takes every call left in the lane's queue and counts it as dropped.
+func (l *lane) dropQueued(now time.Time) {
+	for {
+		select {
+		case end := <-l.ch:
+			l.drop(now, int64(len(end.Rows)+1))
+		default:
+			return
+		}
 	}
 }
 
@@ -398,8 +417,9 @@ func (e *Exporter) Flush(ctx context.Context) error {
 }
 
 // Drain is the stop: CallEnded queues nothing more, the workers send what they hold without waiting for
-// batchWait, Flush waits for them within ctx, then the workers stop. A call still queued or a batch still
-// retrying when ctx ends is given up. Drain may be called more than once, and at once from two goroutines.
+// batchWait and give each batch one try, Flush waits for them within ctx, then the workers stop. When ctx ends
+// first, a call still queued counts as dropped and a batch still being sent as failed. Drain may be called
+// more than once, and at once from two goroutines.
 func (e *Exporter) Drain(ctx context.Context) {
 	q := e.q
 	q.mu.Lock()
@@ -408,6 +428,12 @@ func (e *Exporter) Drain(ctx context.Context) {
 	q.drainOnce.Do(func() { close(q.drain) })
 	_ = e.Flush(ctx)
 	q.cancel()
+	// A worker may take some of these calls at the same time: each goes to one of the two, and a worker
+	// gives up at once on a batch once q.ctx ended.
+	now := e.d.Clock.Now()
+	for _, l := range q.sortedLanes() {
+		l.dropQueued(now)
+	}
 	done := make(chan struct{})
 	go func() {
 		q.wg.Wait()

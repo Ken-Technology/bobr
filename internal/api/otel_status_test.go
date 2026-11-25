@@ -17,12 +17,16 @@ import (
 func TestOtelStatusRoute(t *testing.T) {
 	srv := servertest.Start(t)
 	keys := rolesKeys(t, srv)
+	srv.MustCLI(t, "otel", "exporter", "set", "local", "--endpoint", "http://127.0.0.1:4318/v1/traces", "--reason", "setup")
 	now := time.Now().UTC().Truncate(time.Second)
 	rows := []core.ExportHealth{
 		{Project: srv.Project, Exporter: "local", Instance: "inst-a", LastSuccessAt: now.Add(-time.Minute), Sent: 4, UpdatedAt: now},
 		{Project: srv.Project, Exporter: "local", Instance: "inst-b", LastErrorAt: now.Add(-time.Minute),
 			LastError: "the exporter answered 503", Failed: 2, UpdatedAt: now},
 		{Project: "elsewhere", Exporter: "local", Instance: "inst-a", Sent: 9, UpdatedAt: now},
+		// An exporter deleted from the settings: its fresh row is left out.
+		{Project: srv.Project, Exporter: "gone", Instance: "inst-a", LastErrorAt: now, LastError: "the exporter answered 503",
+			Failed: 2, UpdatedAt: now},
 	}
 	if err := srv.Store.PutExportHealth(context.Background(), rows); err != nil {
 		t.Fatal(err)
@@ -37,7 +41,7 @@ func TestOtelStatusRoute(t *testing.T) {
 		t.Fatal(err)
 	}
 	if len(st.Exporters) != 2 {
-		t.Fatalf("exporters %+v, want the project's two rows", st.Exporters)
+		t.Fatalf("exporters %+v, want the project's two rows of exporter local", st.Exporters)
 	}
 	for i, want := range rows[:2] {
 		got := st.Exporters[i]
