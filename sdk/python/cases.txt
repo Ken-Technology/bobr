@@ -4,4 +4,17 @@
 call
 call_vendor_refuses
 call_bad_key
+call_scope
+resolve
+fallback_direct
+fallback_gateway_unavailable
+fallback_no_key
+fallback_no_config
+no_fallback_on_bobr_error
+cache_key_exact
+config_survives_restart
+usage_cache_classes
+fallback_uses_stable_variant
 stream
+no_direct_fallback
+report
