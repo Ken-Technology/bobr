@@ -15,6 +15,7 @@ import (
 	abjob "github.com/Ken-Technology/bobr/internal/ab/job"
 	"github.com/Ken-Technology/bobr/internal/adapter/anthropic"
 	"github.com/Ken-Technology/bobr/internal/adapter/deepgram"
+	"github.com/Ken-Technology/bobr/internal/adapter/gemini"
 	"github.com/Ken-Technology/bobr/internal/adapter/mapped"
 	"github.com/Ken-Technology/bobr/internal/adapter/mistral"
 	"github.com/Ken-Technology/bobr/internal/adapter/openai"
@@ -244,6 +245,8 @@ func Wire(cfg config.Config, st core.Store, log *slog.Logger, version string) (a
 	p.Adapters["mistral"] = mistral.New(client)
 
 	p.Adapters["mapped"] = mapped.New(client)
+
+	p.Adapters["gemini"] = gemini.New(client)
 
 	verdicts := verdict.New(p.Store, p.Registry, p.Clock, log, verdict.Options{})
 	p.Verdicts = verdicts
