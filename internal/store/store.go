@@ -202,7 +202,7 @@ func (s *PG) CreateProject(ctx context.Context, name string, admin core.APIKey, 
 		var err error
 		ch, err = insertChange(ctx, tx, core.Change{
 			Project: name, Kind: core.KindKey, Name: admin.Name, Version: 1,
-			After:  keyJSON(admin.Name, admin.Role),
+			After:  keyJSON(admin),
 			Reason: "project created", Actor: "bootstrap", ActorKind: "bootstrap",
 		})
 		return err

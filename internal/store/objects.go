@@ -542,12 +542,13 @@ func (s *PG) LoadSnapshot(ctx context.Context, project string) (*core.Snapshot, 
 		keys, _ := tx.Query(ctx, `SELECT sha256, `+keyColumns+` FROM api_keys WHERE project = $1 AND revoked_at IS NULL`, project)
 		defer keys.Close()
 		for keys.Next() {
-			var hash, role string
+			var hash, role, grants string
 			var k core.APIKey
-			if err := keys.Scan(&hash, &k.ID, &k.Project, &k.Name, &role, &k.Prefix, &k.CreatedAt, &k.RevokedAt); err != nil {
+			if err := keys.Scan(&hash, &k.ID, &k.Project, &k.Name, &role, &k.Prefix, &k.CreatedAt, &k.RevokedAt,
+				&k.Tenant, &grants); err != nil { // tenancy: the key's tenant and grants, in keyColumns' order
 				return err
 			}
-			k.Role, k.CreatedAt = core.Role4Key(role), k.CreatedAt.UTC()
+			k.Role, k.CreatedAt, k.Grants = core.Role4Key(role), k.CreatedAt.UTC(), splitGrants(grants)
 			snap.Keys[hash] = k
 		}
 		if err := keys.Err(); err != nil {
