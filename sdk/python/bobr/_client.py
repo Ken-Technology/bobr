@@ -8,15 +8,28 @@ from __future__ import annotations
 import contextlib
 import threading
 from collections.abc import Generator, Iterator, Mapping, Sequence
-from typing import Any, TypeVar
+from typing import Any, TypeVar, cast
 
 import httpx
 
 from bobr import _configfile
 from bobr._core import call as core
 from bobr._core import ledger, resolve
+from bobr._core import stream as core_stream
 from bobr._core.call import CallRequest
-from bobr._core.effects import Answer, Effect, HTTPRequest, HTTPResponse, NoAnswer, Spawn, WaitBackground, WriteFile
+from bobr._core.effects import (
+    Answer,
+    CloseBody,
+    Effect,
+    HTTPRequest,
+    HTTPResponse,
+    NoAnswer,
+    ReadBody,
+    Spawn,
+    TextEvent,
+    WaitBackground,
+    WriteFile,
+)
 from bobr._core.state import State, new_state
 from bobr._types import CallRow, Message, ReportResult, Resolved, Result
 
@@ -65,6 +78,22 @@ def _unsendable(name: str) -> ValueError:
     """The error for a request httpx would not send. It holds only the class name of httpx's error, whose
     message holds the header value (a key, maybe). Raise it after the except clause, so it chains nothing."""
     return ValueError(f"the request could not be sent as given ({name})")
+
+
+def _no_body_timeout(resp: httpx.Response) -> None:
+    """R6: lift the read timeout for the body of a response whose headers have arrived.
+
+    httpcore takes the body's read timeout from request.extensions["timeout"] when the first body read
+    starts, and httpx hands it that same dict, so the timeout still bounded the wait for the headers.
+    """
+    timeout: object = resp.request.extensions.get("timeout")
+    if isinstance(timeout, dict):
+        cast(dict[str, float | None], timeout)["read"] = None
+
+
+def _body_broke(e: Exception) -> NoAnswer:
+    """A body that broke after the headers (a reset, or bytes httpx cannot decode) as a NoAnswer."""
+    return NoAnswer(timeout=isinstance(e, httpx.TimeoutException), detail=type(e).__name__)
 
 
 def _not_here(effect: Effect) -> RuntimeError:
@@ -157,7 +186,22 @@ class Client:
         traceparent: str | None = None,
     ) -> Stream:
         """Stream a call (R3): iterate the Stream for its text."""
-        raise NotImplementedError
+        req = CallRequest(
+            operation,
+            _messages(messages),
+            model=model,
+            max_tokens=max_tokens,
+            temperature=temperature,
+            thinking=thinking,
+            tenant=tenant,
+            entity=entity,
+            unit=unit,
+            session=session,
+            variant=variant,
+            run=run,
+            traceparent=traceparent,
+        )
+        return Stream(self, req)
 
     def resolve(
         self,
@@ -313,25 +357,102 @@ class Stream:
     """A streamed call. Iterate it for the text events; result holds the Result after the end."""
 
     def __init__(self, client: Client, req: CallRequest) -> None:
-        raise NotImplementedError
+        self._client = client
+        self._gen = core_stream.stream(client._state, req)  # pyright: ignore[reportPrivateUsage]
+        self._events = self._drive()
+        self._response: httpx.Response | None = None
+        self._chunks: Iterator[bytes] | None = None
+        self._result: Result | None = None
 
     def __enter__(self) -> Stream:
-        raise NotImplementedError
+        return self
 
     def __exit__(self, *exc: object) -> None:
-        raise NotImplementedError
+        self.close()
 
     def __iter__(self) -> Iterator[str]:
-        raise NotImplementedError
+        return self._events  # one run: the first next sends the request, a second iteration gives nothing
 
     @property
     def result(self) -> Result:
         """The call's Result, once the text has ended."""
-        raise NotImplementedError
+        if self._result is None:
+            raise RuntimeError("the stream has not ended")
+        return self._result
 
     def close(self) -> None:
         """Stop reading and close the response."""
-        raise NotImplementedError
+        self._events.close()  # runs _drive's finally when it started
+        self._close_response()
+        self._gen.close()
+
+    def _drive(self) -> Generator[str, None, None]:
+        """Run the core generator: each TextEvent goes to the reader, every other effect is performed."""
+        gen = self._gen
+        try:
+            effect = next(gen)
+            while True:
+                if isinstance(effect, TextEvent):
+                    yield effect.text
+                    effect = gen.send(None)
+                    continue
+                try:
+                    answer = self._perform(effect)
+                except Exception as e:
+                    effect = gen.throw(e)
+                else:
+                    effect = gen.send(answer)
+        except StopIteration as stop:
+            self._result = stop.value
+        finally:
+            self._close_response()
+            gen.close()
+
+    def _perform(self, effect: Effect) -> Answer:
+        """Perform the effects of the open body here, and every other one with the client."""
+        if isinstance(effect, HTTPRequest) and effect.stream:
+            return self._open(effect)
+        if isinstance(effect, ReadBody):
+            return self._read()
+        if isinstance(effect, CloseBody):
+            self._close_response()
+            return None
+        return self._client._perform(effect)  # pyright: ignore[reportPrivateUsage]
+
+    def _open(self, effect: HTTPRequest) -> HTTPResponse | NoAnswer:
+        """Send the request and keep its body open. The client's timeout bounds the wait for the headers."""
+        http = self._client._http  # pyright: ignore[reportPrivateUsage]
+        try:
+            resp = http.send(_request(http, effect), stream=True)
+        except _UNSENDABLE as e:
+            refused = type(e).__name__
+        except httpx.TransportError as e:
+            return _no_answer(e)
+        else:
+            _no_body_timeout(resp)  # before the first read: the body has no timeout (R6)
+            self._close_response()
+            self._response, self._chunks = resp, resp.iter_bytes()
+            return _response(resp, b"")
+        raise _unsendable(refused)
+
+    def _read(self) -> bytes | NoAnswer:
+        """The next bytes of the open body; b"" at its end."""
+        if self._chunks is None:
+            return b""
+        try:
+            for chunk in self._chunks:
+                if chunk:
+                    return chunk
+        except httpx.RequestError as e:
+            return _body_broke(e)
+        return b""
+
+    def _close_response(self) -> None:
+        """Close the open response, if any."""
+        resp, self._response, self._chunks = self._response, None, None
+        if resp is not None:
+            with contextlib.suppress(httpx.HTTPError):
+                resp.close()
 
 
 class Operation:
