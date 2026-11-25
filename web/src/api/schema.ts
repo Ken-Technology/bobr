@@ -852,7 +852,30 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Judge items against questions with a model, one verdict per item and question */
+        /**
+         * Judge items against questions with a model, one verdict per item and question
+         * @description Answers one verdict per (item, question) pair. An item has an `id` and
+         *     exactly one of `text`, `json` and `parts` (text and image parts). A
+         *     question is `boolean`, `choice` (with 2 to 32 `options`) or `score`
+         *     (with 2 to 32 `levels`, lowest first). Limits: 1 to 100 items, 1 to 32
+         *     questions, at most 1000 pairs, ids of 1 to 128 characters. `extra` goes
+         *     to the vendor as it is.
+         *
+         *     bobr checks every answer before it accepts the attempt: every pair is
+         *     answered exactly once; the kind matches; a choice is one of the
+         *     options; a score is within 0 and the number of levels minus 1;
+         *     probabilities are within 0 and 1, and a distribution sums to 1 within
+         *     0.02; a boolean is true exactly when its probability is 0.5 or more;
+         *     `abstained` only when `allow_abstain` is true. An answer that fails is
+         *     `bad_output`: the attempt's row keeps the usage the vendor billed, and
+         *     the call falls back to the next vendor. When every vendor fails this
+         *     way the call answers 502 with kind `bad_output`.
+         *
+         *     `id` is the call id. `boolean`: `probability` is P(true). `choice`:
+         *     `probabilities` over the options, `confidence` is P(chosen). `score`:
+         *     `score` is the expected level index (0 is the first level), `level`
+         *     the most likely level. Errors use bobr's admin format.
+         */
         post: operations["createEvaluation"];
         delete?: never;
         options?: never;
@@ -1072,6 +1095,605 @@ export interface paths {
          *     not a config change: this takes no `X-Bobr-Reason` and has no dry run.
          */
         post: operations["importCalls"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/eval/datasets": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List the project's datasets */
+        get: operations["listDatasets"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/eval/datasets/{name}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The dataset's name. */
+                name: string;
+            };
+            cookie?: never;
+        };
+        /** Get a dataset */
+        get: operations["getDataset"];
+        /**
+         * Create a dataset or change its description
+         * @description Writes a change of kind `dataset`. With `dry_run=true`, nothing is
+         *     written and the answer holds the change with `id` 0.
+         */
+        put: operations["putDataset"];
+        post?: never;
+        /**
+         * Delete a dataset
+         * @description Writes a change of kind `dataset`. With `dry_run=true`, nothing is
+         *     deleted and the answer holds the change with `id` 0.
+         */
+        delete: operations["deleteDataset"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/eval/datasets/{name}/cases": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The dataset's name. */
+                name: string;
+            };
+            cookie?: never;
+        };
+        /**
+         * List a dataset's cases
+         * @description Held-out cases are left out unless `include_holdout` is true, which
+         *     only a signed-in person or an `admin` key may ask for.
+         */
+        get: operations["listCases"];
+        put?: never;
+        /**
+         * Add or change a dataset's cases
+         * @description Writes a change of kind `dataset`. With `dry_run=true`, nothing is
+         *     written and the answer holds the counts the write would make.
+         */
+        post: operations["putCases"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/eval/datasets/{name}/cases/{case}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The dataset's name. */
+                name: string;
+                /** @description The case's id. */
+                case: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Delete a case
+         * @description Writes a change of kind `dataset`. With `dry_run=true`, nothing is
+         *     deleted and the answer holds the change with `id` 0.
+         */
+        delete: operations["deleteCase"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/eval/datasets/{name}/from-calls": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The dataset's name. */
+                name: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Add cases from recorded calls
+         * @description Writes a change of kind `dataset`. With `dry_run=true`, nothing is
+         *     written and the answer holds the counts the write would make.
+         */
+        post: operations["addCasesFromCalls"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/eval/datasets/{name}/revert": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The dataset's name. */
+                name: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Put a dataset's cases back as they were at a time
+         * @description Writes a change of kind `dataset`. With `dry_run=true`, nothing is
+         *     written and the answer holds the counts the revert would make.
+         */
+        post: operations["revertDataset"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/eval/runs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List eval runs, newest first */
+        get: operations["listRuns"];
+        put?: never;
+        /**
+         * Start an eval run
+         * @description Every call the run makes goes through the gateway with the run's id as
+         *     its run tag, under the project's test spend caps. A run is not a
+         *     config change: this takes no `X-Bobr-Reason` and has no dry run.
+         */
+        post: operations["startRun"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/eval/runs/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The run's id. */
+                id: string;
+            };
+            cookie?: never;
+        };
+        /** Get an eval run */
+        get: operations["getRun"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/eval/runs/{id}/stop": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The run's id. */
+                id: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Stop an eval run */
+        post: operations["stopRun"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/eval/runs/{id}/results": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The run's id. */
+                id: string;
+            };
+            cookie?: never;
+        };
+        /** List a run's results */
+        get: operations["listResults"];
+        put?: never;
+        /**
+         * Record results of a client run
+         * @description A run with executor `client` records its results and the call rows of
+         *     its calls here. Results are not a config change: this takes no
+         *     `X-Bobr-Reason` and has no dry run.
+         */
+        post: operations["postResults"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/eval/runs/{id}/results/{case}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The run's id. */
+                id: string;
+                /** @description The case's id. */
+                case: string;
+            };
+            cookie?: never;
+        };
+        /** Explain one case of a run */
+        get: operations["explainResult"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/eval/runs/{id}/diff": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The run's id. */
+                id: string;
+            };
+            cookie?: never;
+        };
+        /** Compare a run's candidates with its baseline */
+        get: operations["diffRun"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/eval/runs/{id}/gate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The run's id. */
+                id: string;
+            };
+            cookie?: never;
+        };
+        /** Decide the suite's gate for a candidate */
+        get: operations["gateRun"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/eval/runs/{id}/rescore": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The run's id. */
+                id: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Score a run's outputs again in a new run */
+        post: operations["rescoreRun"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/eval/runs/{id}/finish": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The run's id. */
+                id: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** End a client run */
+        post: operations["finishRun"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/eval/runs/{id}/export": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The run's id. */
+                id: string;
+            };
+            cookie?: never;
+        };
+        /** Export a run in the bobr import format */
+        get: operations["exportRun"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/eval/import": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Import eval results from a file
+         * @description Each imported run is a run of kind `import`. Imported scores never
+         *     decide a gate.
+         */
+        post: operations["importResults"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/eval/labels/import": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Import people's labels from a file */
+        post: operations["importLabels"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/eval/import/langfuse": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Import datasets, runs and scores from Langfuse
+         * @description Reads from the Langfuse server at `url` with the keys in the two named
+         *     secrets.
+         */
+        post: operations["importLangfuse"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/eval/judges/{name}/calibration": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The judge's name. */
+                name: string;
+            };
+            cookie?: never;
+        };
+        /** Get a judge's status and calibrations */
+        get: operations["getCalibration"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/eval/judges/{name}/calibrate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The judge's name. */
+                name: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Calibrate a judge against people's labels */
+        post: operations["calibrateJudge"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/eval/labels": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List the label queues */
+        get: operations["listLabelQueues"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/eval/labels/enqueue": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Put outputs in a rubric's label queue */
+        post: operations["enqueueLabels"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/eval/labels/next": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Take the next item to label
+         * @description Labels come only from people, so only a signed-in person takes an item.
+         */
+        post: operations["nextLabel"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/eval/labels/{item}/submit": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The label item's id. */
+                item: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Submit a label */
+        post: operations["submitLabel"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/eval/labels/{item}/skip": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The label item's id. */
+                item: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Skip a label item */
+        post: operations["skipLabel"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/scores": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Record scores on calls
+         * @description An app's own scores and feedback on its calls, at most 100 per
+         *     request. Scores are not a config change: this takes no
+         *     `X-Bobr-Reason` and has no dry run.
+         */
+        post: operations["postScores"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/calls/{id}/scores": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /**
+                 * @description A call's `call_id`: the value of `X-Bobr-Call-Id` and of `call_id` in a
+                 *     native response. It is also the `id` of the call's first attempt row.
+                 */
+                id: components["parameters"]["CallID"];
+            };
+            cookie?: never;
+        };
+        /** List the scores on a call */
+        get: operations["listCallScores"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -5036,6 +5658,91 @@ export interface components {
             created_at: string;
             /** Format: date-time */
             expires_at: string;
+        };
+        /** @description One item to judge. It has exactly one of `text`, `json` and `parts`. */
+        EvalItem: {
+            /** @description Unique among the call's items. */
+            id: string;
+            text?: string;
+            /** @description Any JSON value. `null` counts as absent. */
+            json?: unknown;
+            /** @description Text and image parts only. */
+            parts?: components["schemas"]["ContentPart"][];
+        };
+        /** @description One question every item is judged on. */
+        EvalQuestion: {
+            /** @description Unique among the call's questions. */
+            id: string;
+            /** @enum {string} */
+            kind: "boolean" | "choice" | "score";
+            instructions: string;
+            /** @description A choice question's options, 2 to 32, distinct and non-empty. Only for `choice`. */
+            options?: string[];
+            /** @description A score question's levels, lowest first, 2 to 32, distinct and non-empty. Only for `score`. */
+            levels?: string[];
+            criteria?: string;
+        };
+        EvalRequest: {
+            items: components["schemas"]["EvalItem"][];
+            questions: components["schemas"]["EvalQuestion"][];
+            /** @description Text every question shares. */
+            context?: string;
+            /** @description Whether an answer may abstain. Absent means false. */
+            allow_abstain?: boolean;
+            /** @description Passed to the vendor as it is. */
+            extra?: {
+                [key: string]: unknown;
+            };
+        };
+        /**
+         * @description One verdict on one question. Each kind has its own typed fields:
+         *     `boolean` with `probability` (P(true)); `choice` with `probabilities`
+         *     over the options and `confidence` (P(chosen)); `score` (the expected
+         *     level index, 0 is the first) with `level` and `probabilities` over the
+         *     levels.
+         */
+        EvalAnswer: {
+            /** @description The question's id. */
+            question: string;
+            /**
+             * @description `boolean`, `choice` or `score`. A client must accept a value it
+             *     does not know.
+             */
+            kind: string;
+            boolean?: boolean;
+            probability?: number;
+            choice?: string;
+            probabilities?: {
+                [key: string]: number;
+            };
+            confidence?: number;
+            score?: number;
+            level?: string;
+            /** @description The model gave no answer. Only when the request sets `allow_abstain`. */
+            abstained?: boolean;
+            /** @description The model's reason, when it gave one. Never stored in verdict rows. */
+            reason?: string;
+        };
+        EvalVerdict: {
+            /** @description The item's id. */
+            item: string;
+            /** @description One answer per question. */
+            answers: components["schemas"]["EvalAnswer"][];
+        };
+        /** @description The body of POST /v1/evaluations. */
+        EvaluationCallRequest: components["schemas"]["EvalRequest"] & {
+            /** @description The model to run, as in the rerank body. */
+            model?: string;
+        };
+        /** @description The answer of POST /v1/evaluations. */
+        EvaluationResponse: {
+            /**
+             * Format: uuid
+             * @description The call id, the same as X-Bobr-Call-Id.
+             */
+            id: string;
+            verdicts: components["schemas"]["EvalVerdict"][];
+            usage: components["schemas"]["Usage"];
         };
         /**
          * @description A batch job's state: `draft` (rows are being added; nothing runs),
@@ -9109,6 +9816,763 @@ export interface components {
             output_days?: number;
         };
         /**
+         * @description A dataset of cases to run, or of a rubric's labelled examples.
+         * @enum {string}
+         */
+        DatasetKind: "cases" | "labels";
+        /**
+         * @description A case's split, or the split a run or gate reads (`all` means both).
+         * @enum {string}
+         */
+        EvalSplit: "dev" | "holdout" | "all";
+        /** @enum {string} */
+        CandidateKind: "variant" | "stable" | "settings" | "file" | "runner" | "recorded" | "recorded_run";
+        /** @enum {string} */
+        ScorerType: "regex" | "exact" | "contains" | "json_valid" | "json_schema" | "json_fields" | "numeric" | "length" | "judge" | "pairwise";
+        /** @enum {string} */
+        JudgeKind: "classify" | "pairwise";
+        /** @enum {string} */
+        RunKind: "run" | "calibration" | "backfill" | "online" | "rescore" | "import";
+        /** @enum {string} */
+        RunStatus: "running" | "paused" | "done" | "stopped" | "failed";
+        /**
+         * @description Who makes a run's calls - the server, or a client that posts its results.
+         * @enum {string}
+         */
+        RunExecutor: "server" | "client";
+        /** @enum {string} */
+        ResultStatus: "ok" | "error" | "reused" | "skipped";
+        /** @enum {string} */
+        ScoreState: "scored" | "unscored" | "grader_error";
+        /** @enum {string} */
+        ScoreSource: "code" | "judge" | "human" | "feedback" | "imported";
+        /** @enum {string} */
+        GateAnswer: "pass" | "regression" | "undecided";
+        /**
+         * @description A judge decides a gate only at status `gate`.
+         * @enum {string}
+         */
+        JudgeStatus: "uncalibrated" | "advisory" | "gate";
+        /** @enum {string} */
+        LabelStatus: "pending" | "done" | "skipped" | "expired";
+        /** @description A rubric object - the questions a judge and people answer about an output. */
+        RubricSpec: {
+            instructions?: string;
+            criteria: components["schemas"]["Criterion"][];
+            codes?: components["schemas"]["Code"][];
+            calibration?: components["schemas"]["CalibrationBar"];
+        };
+        /** @description One question of a rubric, answered with one of its choices. */
+        Criterion: {
+            name: string;
+            question: string;
+            choices: components["schemas"]["Choice"][];
+            ordinal?: boolean;
+            /** @description Absent or 0 means 1. */
+            weight?: number;
+        };
+        /** @description One answer to a criterion and its score in [0, 1]. */
+        Choice: {
+            key: string;
+            score: number;
+        };
+        /** @description A tag a labeller may add, such as invented_fact. */
+        Code: {
+            key: string;
+            description?: string;
+        };
+        /** @description What a judge of the rubric must reach to decide a gate. */
+        CalibrationBar: {
+            /** @description Held-out labels per criterion. Absent or 0 means 30. */
+            min_labels?: number;
+            /** @description The lowest kappa lower bound. Absent means 0.6. */
+            min_kappa?: number | null;
+            /** @description The share of items a second person labels. */
+            double_label_share?: number;
+        };
+        /** @description A judge object. Exactly one of `model`, `runner` and `panel` is set. */
+        JudgeSpec: {
+            rubric: string;
+            kind: components["schemas"]["JudgeKind"];
+            model?: string;
+            /** @description A subscription runner such as "claude/sonnet", for the CLI only. */
+            runner?: string;
+            /** @description 2 to 5 registry models. */
+            panel?: string[];
+            thinking?: components["schemas"]["ThinkingLevel"];
+            max_tokens?: number;
+            temperature?: number | null;
+            reasoning?: boolean;
+            /** @description Absent uses the built-in template of the kind. */
+            template?: string;
+        };
+        /** @description A suite object - what good means for one operation. */
+        SuiteSpec: {
+            operation: string;
+            dataset: string;
+            scorers: components["schemas"]["ScorerSpec"][];
+            /** @description Absent or 0 means 0.5. */
+            item_pass?: number;
+            /** @description Absent or 0 means 1. */
+            repeats?: number;
+            /** @description Absent or 0 means the project's `tests.run_cap_usd`. */
+            cap_usd?: number;
+            gate?: components["schemas"]["GateSpec"];
+            online?: components["schemas"]["OnlineSpec"] | null;
+            default?: boolean;
+            promotes?: string[];
+            /** @description The operation's quality floor in [0, 1]. Absent or 0 means none. */
+            floor?: number;
+        };
+        /** @description One scorer of a suite, run in suite order. */
+        ScorerSpec: {
+            name: string;
+            type: components["schemas"]["ScorerType"];
+            required?: boolean;
+            sufficient?: boolean;
+            /** @description Absent or 0 means 1. */
+            weight?: number;
+            /** @description The pattern of a regex scorer. */
+            pattern?: string;
+            /** @description The value of an exact or contains scorer. Absent compares with the case's expected answer. */
+            value?: string;
+            /** @description The JSON schema of a json_schema scorer. */
+            schema?: unknown;
+            /** @description The fields of a json_fields scorer. Absent means all. */
+            fields?: string[];
+            /** @description The lower bound of a numeric or length scorer. */
+            min?: number | null;
+            /** @description The upper bound of a numeric or length scorer. */
+            max?: number | null;
+            /** @description The judge of a judge or pairwise scorer. */
+            judge?: string;
+        };
+        /** @description A suite's gate rule. */
+        GateSpec: {
+            split?: components["schemas"]["EvalSplit"];
+            max_drop?: number;
+            min?: number | null;
+            /** @description Absent or 0 means 20. */
+            min_n?: number;
+            /** @description Absent means 0.1. */
+            max_grader_errors?: number | null;
+            /** @description Absent means 0.1. */
+            max_errors?: number | null;
+            /** @description The candidate's cost per generated item. Absent or 0 means no limit. */
+            max_cost_usd?: number;
+            /**
+             * Format: int64
+             * @description The candidate's p95 latency. Absent or 0 means no limit.
+             */
+            max_latency_ms?: number;
+            /** @description Absent or 0 means every case of the split. */
+            sample?: number;
+            /** Format: int64 */
+            seed?: number;
+        };
+        /** @description Scores a share of the operation's live calls every period. */
+        OnlineSpec: {
+            share: number;
+            /** @description A Go duration such as "1h", at least 1m. */
+            every: string;
+            label_per_day?: number;
+        };
+        /** @description A named set of cases. `cases`, `dev` and `holdout` count its live cases. */
+        Dataset: {
+            name: string;
+            kind: components["schemas"]["DatasetKind"];
+            operation?: string;
+            rubric?: string;
+            description?: string;
+            /** Format: date-time */
+            created_at: string;
+            cases: number;
+            dev: number;
+            holdout: number;
+        };
+        /**
+         * @description One input with an optional expected answer and recorded output. `split`
+         *     and `valid_from` are set on read and ignored on write.
+         */
+        Case: {
+            id: string;
+            split?: components["schemas"]["EvalSplit"];
+            input: components["schemas"]["Request"];
+            /** @description Any JSON - a string, an object, a Response, or an array of CaseLabel in a labels dataset. */
+            expected?: unknown;
+            recorded?: components["schemas"]["Response"] | null;
+            meta?: components["schemas"]["CaseMeta"];
+            /** Format: date-time */
+            valid_from?: string;
+        };
+        /** @description Where a case came from. Tenant, entity and unit go on its calls. */
+        CaseMeta: {
+            tenant?: string;
+            entity?: string;
+            unit?: string;
+            call_id?: string;
+            /** @description A labelled example's case id or call id, whose output it answered. */
+            source_case?: string;
+        };
+        /** @description One person's labels of a labelled example. */
+        CaseLabel: {
+            labeler: string;
+            /** @description Criterion name to choice key. */
+            choices: {
+                [key: string]: string;
+            };
+            codes?: string[];
+            /** Format: date-time */
+            at: string;
+        };
+        /** @description What a case write did. */
+        CaseCounts: {
+            added: number;
+            changed: number;
+            unchanged: number;
+        };
+        /** @description One way to produce an output, parsed from its string. Results name it by `raw`. */
+        Candidate: {
+            kind: components["schemas"]["CandidateKind"];
+            raw: string;
+            variant?: string;
+            override?: components["schemas"]["Settings"] | null;
+            file?: string;
+            operation?: string;
+            runner?: string;
+            model?: string;
+            recorded_run?: string;
+            recorded_candidate?: string;
+        };
+        /**
+         * @description What starting a run asks for. `files` holds, by name, the text of each
+         *     file a candidate names (`file:` and `settings:<file>`).
+         */
+        StartRun: {
+            kind?: components["schemas"]["RunKind"];
+            suite?: string;
+            /** @description A calibration run's judge. */
+            judge?: string;
+            candidates?: string[];
+            baseline?: string;
+            split?: components["schemas"]["EvalSplit"];
+            repeats?: number;
+            cap_usd?: number;
+            sample?: number;
+            /** Format: int64 */
+            seed?: number;
+            precision?: number;
+            fresh?: boolean;
+            executor?: components["schemas"]["RunExecutor"];
+            files?: {
+                [key: string]: string;
+            };
+            calls?: components["schemas"]["RunCalls"] | null;
+            parent?: string;
+        };
+        /** @description The calls a backfill or online run scores. */
+        RunCalls: {
+            /** Format: date-time */
+            since: string;
+            /** Format: date-time */
+            until?: string;
+            /** @description Absent or 0 means 1. */
+            share?: number;
+        };
+        /** @description One eval run. */
+        EvalRun: {
+            id: string;
+            project: string;
+            kind: components["schemas"]["RunKind"];
+            suite?: string;
+            /** Format: int64 */
+            suite_version?: number;
+            specs: components["schemas"]["RunSpecs"];
+            dataset?: string;
+            /** Format: date-time */
+            dataset_as_of?: string | null;
+            split: components["schemas"]["EvalSplit"];
+            sample_n?: number;
+            /** Format: int64 */
+            sample_seed?: number;
+            repeats: number;
+            fresh?: boolean;
+            stop_precision?: number;
+            candidates: components["schemas"]["Candidate"][];
+            baseline?: string;
+            call_filter?: components["schemas"]["RunCalls"] | null;
+            executor: components["schemas"]["RunExecutor"];
+            status: components["schemas"]["RunStatus"];
+            stop_reason?: string;
+            /** Format: date-time */
+            resume_at?: string | null;
+            cap_usd: number;
+            spent_usd: number;
+            parent_run?: string;
+            /** @description What a run kind keeps of its own, such as the online watermark. */
+            context?: unknown;
+            summary?: components["schemas"]["RunSummary"] | null;
+            created_by: string;
+            created_by_kind: string;
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            finished_at?: string | null;
+        };
+        /** @description The specs a run copied at its start. */
+        RunSpecs: {
+            suite?: components["schemas"]["SuiteSpec"] | null;
+            /** @description By judge name. */
+            judges?: {
+                [key: string]: components["schemas"]["RunJudge"];
+            };
+        };
+        /** @description One judge as a run copied it. */
+        RunJudge: {
+            /** Format: int64 */
+            version: number;
+            spec: components["schemas"]["JudgeSpec"];
+            rubric: components["schemas"]["RubricSpec"];
+            /** Format: int64 */
+            rubric_version: number;
+            /** @description The judge's model or panel models' versions, by name. */
+            model_versions?: {
+                [key: string]: number;
+            };
+        };
+        /**
+         * @description One (case, candidate, repeat) of a run. `state` is empty for an error
+         *     or a skipped item.
+         */
+        EvalResult: {
+            id: string;
+            run_id: string;
+            case_id: string;
+            /** Format: date-time */
+            case_valid_from?: string | null;
+            call_id?: string;
+            candidate: string;
+            repeat: number;
+            split: components["schemas"]["EvalSplit"];
+            config_hash?: string;
+            status: components["schemas"]["ResultStatus"];
+            error_kind?: string;
+            gen_call_id?: string;
+            score: number | null;
+            /** @description The score of the code scorers alone; null when the suite has none. */
+            code_score: number | null;
+            state: components["schemas"]["ScoreState"] | "";
+            decided_by?: string;
+            /** @description Generation plus scorers. */
+            cost_usd: number;
+            /** @description Generation only. */
+            gen_cost_usd: number;
+            /** Format: int64 */
+            latency_ms: number;
+            reused_from?: string;
+            output?: components["schemas"]["Response"] | null;
+            scores?: components["schemas"]["Score"][];
+            /** Format: date-time */
+            created_at: string;
+        };
+        /** @description One number or choice on a result or on a call. */
+        Score: {
+            id: string;
+            result_id?: string;
+            call_id?: string;
+            run_id?: string;
+            name: string;
+            criterion?: string;
+            source: components["schemas"]["ScoreSource"];
+            rubric?: string;
+            /** Format: int64 */
+            rubric_version?: number;
+            judge?: string;
+            /** Format: int64 */
+            judge_version?: number;
+            /** Format: int64 */
+            judge_model_version?: number;
+            labeler?: string;
+            state: components["schemas"]["ScoreState"];
+            choice?: string;
+            codes?: string[];
+            value?: number | null;
+            reason?: string;
+            comment?: string;
+            external_id?: string;
+            /** Format: date-time */
+            created_at: string;
+        };
+        /** @description What a run reports. */
+        RunSummary: {
+            candidates: components["schemas"]["CandidateSummary"][];
+            diffs?: components["schemas"]["PairedDiff"][];
+            /** @description The same pairs on the code score. */
+            code_diffs?: components["schemas"]["PairedDiff"][];
+            pairwise?: components["schemas"]["PairwiseSummary"][];
+            /** @description Judge name to Krippendorff's alpha inside its panel. */
+            panel_alpha?: {
+                [key: string]: number;
+            };
+            funnel?: components["schemas"]["Funnel"] | null;
+        };
+        /**
+         * @description One candidate's numbers. `score` is the mean over scored items, with a
+         *     95% interval [`low`, `high`]; `interval` names the method.
+         */
+        CandidateSummary: {
+            candidate: string;
+            n: number;
+            scored: number;
+            passed: number;
+            grader_errors: number;
+            unscored: number;
+            errors: number;
+            skipped: number;
+            reused: number;
+            score: number | null;
+            low: number | null;
+            high: number | null;
+            /** @description "wilson" or "bootstrap". */
+            interval?: string;
+            /** @description The mean spread across repeats. */
+            noise?: number | null;
+            code_scored: number;
+            code_score: number | null;
+            code_low: number | null;
+            code_high: number | null;
+            cost_usd: number;
+            generated: number;
+            gen_cost_per_item_usd: number;
+            /** Format: int64 */
+            latency_p50_ms: number;
+            /** Format: int64 */
+            latency_p95_ms: number;
+        };
+        /** @description The candidate minus the baseline over the cases both scored, with a 95% interval. */
+        PairedDiff: {
+            candidate: string;
+            baseline: string;
+            n: number;
+            diff: number | null;
+            low: number | null;
+            high: number | null;
+            flips?: components["schemas"]["Flip"][];
+            holdout_flips?: number;
+        };
+        /** @description A case that passes on one side of a diff and fails on the other. */
+        Flip: {
+            case_id: string;
+            split: components["schemas"]["EvalSplit"];
+            /** @description The candidate that passes. */
+            passes: string;
+        };
+        /** @description One pairwise judge's comparison of a candidate with the baseline. */
+        PairwiseSummary: {
+            judge: string;
+            candidate: string;
+            baseline: string;
+            pairs: number;
+            wins: number;
+            losses: number;
+            ties: number;
+            flips: number;
+            flip_rate: number | null;
+            grader_errors: number;
+        };
+        /** @description What a backfill or online run did with the calls it read. */
+        Funnel: {
+            sampled: number;
+            skipped_sampling: number;
+            skipped_no_capture: number;
+        };
+        /** @description The gate's answer for a candidate against the run's baseline. */
+        GateDecision: {
+            answer: components["schemas"]["GateAnswer"];
+            reasons?: string[];
+            /** @description About how many more scored cases would settle it. */
+            need_more?: number;
+        };
+        /** @description One output waiting for people's labels on one rubric. */
+        LabelItem: {
+            id: string;
+            rubric: string;
+            subject_key: string;
+            result_id?: string;
+            call_id?: string;
+            priority: number;
+            reason: string;
+            labels_needed: number;
+            labels_done: number;
+            labelers?: string[];
+            locked_by?: string;
+            /** Format: date-time */
+            locked_until?: string | null;
+            status: components["schemas"]["LabelStatus"];
+            /** Format: date-time */
+            created_at: string;
+        };
+        /** @description One rubric's counts of label items. */
+        LabelQueue: {
+            rubric: string;
+            pending: number;
+            done: number;
+            skipped: number;
+            locked: number;
+        };
+        /** @description An item to label, with its text. It never holds the judge's choice. */
+        LabelTask: {
+            id: string;
+            rubric: string;
+            reason: string;
+            input: components["schemas"]["Request"];
+            output: string;
+            call_id?: string;
+            run_id?: string;
+            case_id?: string;
+            operation?: string;
+            variant?: string;
+            model?: string;
+            /** Format: date-time */
+            locked_until: string;
+        };
+        /** @description One measurement of one judge version against people's labels. */
+        Calibration: {
+            id: string;
+            judge: string;
+            /** Format: int64 */
+            judge_version: number;
+            /** Format: int64 */
+            rubric_version: number;
+            /** Format: int64 */
+            judge_model_version: number;
+            run_id?: string;
+            metrics: components["schemas"]["CalibrationMetrics"];
+            status: components["schemas"]["JudgeStatus"];
+            reason?: string;
+            /** Format: date-time */
+            created_at: string;
+        };
+        /** @description A calibration's numbers. `choice_keys` holds each criterion's choice keys as calibrated. */
+        CalibrationMetrics: {
+            criteria: components["schemas"]["CriterionMetrics"][];
+            people_alpha: number | null;
+            people_items: number;
+            bias: components["schemas"]["CalibrationBias"];
+            dev: components["schemas"]["CalibrationDev"];
+            choice_keys: {
+                [key: string]: string[];
+            };
+        };
+        /**
+         * @description One criterion's numbers on held-out labels. `confusion` rows are the
+         *     people's choice and columns the judge's, both in `choices` order.
+         */
+        CriterionMetrics: {
+            criterion: string;
+            held_out: number;
+            weighted: boolean;
+            kappa: number | null;
+            kappa_lower: number | null;
+            kappa_upper: number | null;
+            accuracy: number | null;
+            choices: string[];
+            confusion: number[][];
+            precision: {
+                [key: string]: number | null;
+            };
+            recall: {
+                [key: string]: number | null;
+            };
+            codes?: {
+                [key: string]: number | null;
+            };
+        };
+        /** @description The bias checks. */
+        CalibrationBias: {
+            length_corr_diff: number | null;
+            same_family: boolean | null;
+            flip_rate: number | null;
+        };
+        /** @description The judge against people on dev labels. */
+        CalibrationDev: {
+            pairs: number;
+            disagreements: number;
+            grader_errors: number;
+        };
+        DatasetList: {
+            datasets: components["schemas"]["Dataset"][];
+        };
+        PutDatasetRequest: {
+            kind: components["schemas"]["DatasetKind"];
+            operation?: string;
+            rubric?: string;
+            description?: string;
+        };
+        DatasetWrite: {
+            dataset: components["schemas"]["Dataset"];
+            /** @description The write's change, with `id` 0 on a dry run; null when nothing changed. */
+            change: components["schemas"]["Change"] | null;
+        };
+        ChangeResult: {
+            /** @description The write's change, with `id` 0 on a dry run; null when nothing changed. */
+            change: components["schemas"]["Change"] | null;
+        };
+        CaseList: {
+            cases: components["schemas"]["Case"][];
+            /** @description Pass as `cursor` for the next page; absent on the last. */
+            next_cursor?: string;
+        };
+        /** @description Picks the recorded calls whose inputs become cases. */
+        FromCallsRequest: {
+            operation?: string;
+            variant?: string;
+            tenant?: string;
+            status?: string;
+            experiment?: string;
+            /** Format: date-time */
+            since?: string;
+            /** Format: date-time */
+            until?: string;
+            sample?: number;
+            /**
+             * @description "recorded" makes each call's output the case's expected answer.
+             * @enum {string}
+             */
+            expected?: "" | "recorded";
+        };
+        RevertDatasetRequest: {
+            /** Format: date-time */
+            to: string;
+        };
+        RunList: {
+            runs: components["schemas"]["EvalRun"][];
+            /** @description Pass as `cursor` for the next page; absent on the last. */
+            next_cursor?: string;
+        };
+        ResultList: {
+            results: components["schemas"]["EvalResult"][];
+            /** @description Pass as `cursor` for the next page; absent on the last. */
+            next_cursor?: string;
+        };
+        CaseExplain: {
+            case: components["schemas"]["Case"];
+            results: components["schemas"]["EvalResult"][];
+        };
+        RunDiff: {
+            diffs: components["schemas"]["PairedDiff"][];
+            pairwise: components["schemas"]["PairwiseSummary"][];
+        };
+        RescoreRequest: {
+            cap_usd?: number;
+        };
+        PostResultsRequest: {
+            results: components["schemas"]["EvalResult"][];
+            calls?: components["schemas"]["CallRow"][];
+        };
+        PostResultsResponse: {
+            inserted: number;
+        };
+        FinishRunRequest: {
+            /** @enum {string} */
+            status: "done" | "failed";
+            stop_reason?: string;
+        };
+        ImportRequest: {
+            /** @description The file's text; base64 when `encoding` is base64. */
+            file: string;
+            /** @enum {string} */
+            encoding?: "" | "base64";
+            /** @description The mapping YAML of the json format. */
+            map?: string;
+        };
+        ImportResult: {
+            runs: components["schemas"]["EvalRun"][];
+            results: number;
+            scores: number;
+            labels: number;
+        };
+        LangfuseImportRequest: {
+            /** Format: uri */
+            url: string;
+            /** @description The name of the secret that holds the Langfuse public key. */
+            public_key_secret: string;
+            /** @description The name of the secret that holds the Langfuse secret key. */
+            secret_key_secret: string;
+            datasets?: string[];
+            /** Format: date-time */
+            since?: string;
+        };
+        CalibrationAnswer: {
+            judge: string;
+            /** Format: int64 */
+            version: number;
+            status: components["schemas"]["JudgeStatus"];
+            reason?: string;
+            calibration: components["schemas"]["Calibration"] | null;
+            history: components["schemas"]["Calibration"][];
+        };
+        LabelQueueList: {
+            queues: components["schemas"]["LabelQueue"][];
+        };
+        /** @description The outputs to label - a run's results, or the operation's calls. */
+        EnqueueLabelsRequest: {
+            rubric: string;
+            run?: string;
+            calls?: components["schemas"]["EnqueueCalls"];
+        };
+        EnqueueCalls: {
+            operation?: string;
+            /** Format: date-time */
+            since?: string;
+            /** Format: date-time */
+            until?: string;
+            n?: number;
+        };
+        EnqueueLabelsResult: {
+            added: number;
+        };
+        NextLabelRequest: {
+            rubric: string;
+        };
+        NextLabelAnswer: {
+            item: components["schemas"]["LabelTask"] | null;
+        };
+        SubmitLabelRequest: {
+            /** @description Criterion name to choice key. */
+            choices: {
+                [key: string]: string;
+            };
+            codes?: string[];
+        };
+        SubmitLabelAnswer: {
+            judge: components["schemas"]["JudgeChoice"] | null;
+        };
+        /** @description What the judge chose on the same output. */
+        JudgeChoice: {
+            judge: string;
+            /** Format: int64 */
+            version: number;
+            choices: {
+                [key: string]: string;
+            };
+        };
+        PostScoresRequest: {
+            scores: components["schemas"]["ScoreInput"][];
+        };
+        /** @description One score on a call. Set `value`, `choice` or both. */
+        ScoreInput: {
+            call_id: string;
+            name: string;
+            value?: number;
+            choice?: string;
+            comment?: string;
+            external_id?: string;
+        };
+        ScoreList: {
+            scores: components["schemas"]["Score"][];
+        };
+        /**
          * @description The observability block of the settings object: where spans go, where
          *     notifications go, how OTLP ingest works, the trace link and the health
          *     channel. Only `admin` writes the settings, so only `admin` can send
@@ -12299,26 +13763,110 @@ export interface operations {
     createEvaluation: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description The registry operation this call is. At most 256 bytes of valid UTF-8, with no control characters. */
+                "X-Bobr-Operation"?: components["parameters"]["OperationHeader"];
+                /** @description The caller's tenant, for overrides and the ledger. At most 256 bytes of valid UTF-8, with no control characters. */
+                "X-Bobr-Tenant"?: components["parameters"]["TenantHeader"];
+                /** @description The entity the call is about, for overrides and the ledger. At most 256 bytes of valid UTF-8, with no control characters. */
+                "X-Bobr-Entity"?: components["parameters"]["EntityHeader"];
+                /** @description A stable key for variant assignment, so one unit always gets the same variant. At most 256 bytes of valid UTF-8, with no control characters. */
+                "X-Bobr-Unit"?: components["parameters"]["UnitHeader"];
+                /**
+                 * @description The eval run or climb this call belongs to; recorded on its rows as
+                 *     `run`. At most 256 bytes of valid UTF-8, with no control characters.
+                 */
+                "X-Bobr-Run"?: components["parameters"]["RunHeader"];
+                /**
+                 * @description The variant to run instead of drawing one, including a variant of
+                 *     weight 0. An operation with no variant of that name answers 404
+                 *     `not_found`. Recorded on the rows as `variant_forced`. A call that
+                 *     names no operation answers 400. At most 256 bytes of valid UTF-8,
+                 *     with no control characters.
+                 */
+                "X-Bobr-Variant"?: components["parameters"]["VariantHeader"];
+                /**
+                 * @description The prompt version the app rendered, `name@version`; recorded on the
+                 *     rows when the server's prompt store holds that version; a server
+                 *     without prompts ignores it. At most 256 bytes of valid UTF-8, with no
+                 *     control characters.
+                 */
+                "X-Bobr-Prompt"?: components["parameters"]["PromptHeader"];
+                /**
+                 * @description Comma-separated `no-cache`, `no-store`, `max-age=<seconds>`; unknown
+                 *     directives are ignored; with the response cache off it changes
+                 *     nothing.
+                 */
+                "X-Bobr-Cache-Control"?: components["parameters"]["CacheControlHeader"];
+                /** @description W3C trace context, version `00`; a malformed value counts as absent. */
+                traceparent?: components["parameters"]["TraceParentHeader"];
+                /** @description W3C vendor trace state, kept with a valid `traceparent`, at most 512 bytes. */
+                tracestate?: components["parameters"]["TraceStateHeader"];
+                /**
+                 * @description The model this call runs, instead of the one the registry resolves:
+                 *     one of the models the operation's `picks` lists, else 400
+                 *     `pick_not_allowed`. It wins over a stored pick. At most 256 bytes of
+                 *     valid UTF-8, with no control characters.
+                 */
+                "X-Bobr-Pick"?: components["parameters"]["PickHeader"];
+                /**
+                 * @description What this call requires of its vendor, on top of what its operation
+                 *     and tenant require: comma-separated items, `zdr`, `no-training` and
+                 *     `region=<region>` once per allowed region, at most 16 items. Every
+                 *     route entry that does not meet it is left out; when none is left the
+                 *     call answers 400 `privacy_unmet` and nothing is sent. A malformed
+                 *     value answers 400 `invalid`.
+                 */
+                "X-Bobr-Privacy"?: components["parameters"]["PrivacyHeader"];
+                /**
+                 * @description The whole call's deadline, every attempt included; on `/v1/calls` the
+                 *     body's `deadline_ms` wins. Any other value than a whole number from 1
+                 *     to 600000 answers 400 `invalid`.
+                 */
+                "X-Bobr-Deadline-Ms"?: components["parameters"]["DeadlineHeader"];
+            };
             path?: never;
             cookie?: never;
         };
         requestBody: {
             content: {
-                "application/json": Record<string, never>;
+                "application/json": components["schemas"]["EvaluationCallRequest"];
             };
         };
         responses: {
-            /** @description The verdicts. Adapters task 03 fills this in. */
+            /** @description The verdicts, one per item in request order. */
             200: {
                 headers: {
+                    "X-Bobr-Call-Id": components["headers"]["CallId"];
+                    "X-Bobr-Vendor": components["headers"]["Vendor"];
+                    "X-Bobr-Model": components["headers"]["Model"];
+                    "X-Bobr-Variant": components["headers"]["Variant"];
+                    "X-Bobr-Cost": components["headers"]["Cost"];
+                    "X-Bobr-Fell-Back": components["headers"]["FellBack"];
+                    "X-Bobr-Cache-Age": components["headers"]["CacheAge"];
+                    "X-Bobr-Cache-Reason": components["headers"]["CacheReason"];
+                    "X-Bobr-Budget": components["headers"]["Budget"];
+                    "X-Bobr-Trace-Id": components["headers"]["TraceId"];
+                    "X-Bobr-Overhead-Ms": components["headers"]["OverheadMs"];
+                    "X-Bobr-Payer": components["headers"]["Payer"];
+                    "X-Bobr-Privacy": components["headers"]["Privacy"];
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["EvaluationResponse"];
+                };
             };
+            400: components["responses"]["CallError"];
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
-            404: components["responses"]["NotFound"];
+            404: components["responses"]["CallError"];
+            413: components["responses"]["CallError"];
+            429: components["responses"]["VendorFailed"];
+            499: components["responses"]["CallError"];
+            502: components["responses"]["VendorFailed"];
+            503: components["responses"]["CallError"];
+            504: components["responses"]["VendorFailed"];
+            508: components["responses"]["CallError"];
         };
     };
     createTranscription: {
@@ -12719,6 +14267,1010 @@ export interface operations {
             400: components["responses"]["Invalid"];
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
+        };
+    };
+    listDatasets: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Every dataset, with its counts of live cases. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DatasetList"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    getDataset: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The dataset's name. */
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The dataset, with its counts of live cases. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Dataset"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    putDataset: {
+        parameters: {
+            query?: {
+                /** @description Validate and answer what would happen, without writing. */
+                dry_run?: components["parameters"]["DryRun"];
+            };
+            header: {
+                /** @description Why this write is made. Stored on the change. At most 1,000 bytes of valid UTF-8, with no control characters. */
+                "X-Bobr-Reason": components["parameters"]["Reason"];
+                /** @description The issue or person an agent acts for. Stored on the change. At most 1,000 bytes of valid UTF-8, with no control characters. */
+                "X-Bobr-On-Behalf-Of"?: components["parameters"]["OnBehalfOf"];
+            };
+            path: {
+                /** @description The dataset's name. */
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PutDatasetRequest"];
+            };
+        };
+        responses: {
+            /** @description The dataset and the write's change. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DatasetWrite"];
+                };
+            };
+            400: components["responses"]["Invalid"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    deleteDataset: {
+        parameters: {
+            query?: {
+                /** @description Validate and answer what would happen, without writing. */
+                dry_run?: components["parameters"]["DryRun"];
+            };
+            header: {
+                /** @description Why this write is made. Stored on the change. At most 1,000 bytes of valid UTF-8, with no control characters. */
+                "X-Bobr-Reason": components["parameters"]["Reason"];
+                /** @description The issue or person an agent acts for. Stored on the change. At most 1,000 bytes of valid UTF-8, with no control characters. */
+                "X-Bobr-On-Behalf-Of"?: components["parameters"]["OnBehalfOf"];
+            };
+            path: {
+                /** @description The dataset's name. */
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The delete's change. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeResult"];
+                };
+            };
+            400: components["responses"]["Invalid"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    listCases: {
+        parameters: {
+            query?: {
+                /** @description The cases as they were at this time. Absent means now. */
+                as_of?: string;
+                split?: components["schemas"]["EvalSplit"];
+                include_holdout?: boolean;
+                /** @description Answer the cases after this case id. */
+                cursor?: string;
+                /** @description Page size. Absent means every case. */
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                /** @description The dataset's name. */
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The cases, by id. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CaseList"];
+                };
+            };
+            400: components["responses"]["Invalid"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    putCases: {
+        parameters: {
+            query?: {
+                /** @description Validate and answer what would happen, without writing. */
+                dry_run?: components["parameters"]["DryRun"];
+            };
+            header: {
+                /** @description Why this write is made. Stored on the change. At most 1,000 bytes of valid UTF-8, with no control characters. */
+                "X-Bobr-Reason": components["parameters"]["Reason"];
+                /** @description The issue or person an agent acts for. Stored on the change. At most 1,000 bytes of valid UTF-8, with no control characters. */
+                "X-Bobr-On-Behalf-Of"?: components["parameters"]["OnBehalfOf"];
+            };
+            path: {
+                /** @description The dataset's name. */
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/x-ndjson": string;
+                "application/json": components["schemas"]["Case"][];
+            };
+        };
+        responses: {
+            /** @description How many cases were added, changed and left unchanged. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CaseCounts"];
+                };
+            };
+            400: components["responses"]["Invalid"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    deleteCase: {
+        parameters: {
+            query?: {
+                /** @description Validate and answer what would happen, without writing. */
+                dry_run?: components["parameters"]["DryRun"];
+            };
+            header: {
+                /** @description Why this write is made. Stored on the change. At most 1,000 bytes of valid UTF-8, with no control characters. */
+                "X-Bobr-Reason": components["parameters"]["Reason"];
+                /** @description The issue or person an agent acts for. Stored on the change. At most 1,000 bytes of valid UTF-8, with no control characters. */
+                "X-Bobr-On-Behalf-Of"?: components["parameters"]["OnBehalfOf"];
+            };
+            path: {
+                /** @description The dataset's name. */
+                name: string;
+                /** @description The case's id. */
+                case: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The delete's change. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeResult"];
+                };
+            };
+            400: components["responses"]["Invalid"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    addCasesFromCalls: {
+        parameters: {
+            query?: {
+                /** @description Validate and answer what would happen, without writing. */
+                dry_run?: components["parameters"]["DryRun"];
+            };
+            header: {
+                /** @description Why this write is made. Stored on the change. At most 1,000 bytes of valid UTF-8, with no control characters. */
+                "X-Bobr-Reason": components["parameters"]["Reason"];
+                /** @description The issue or person an agent acts for. Stored on the change. At most 1,000 bytes of valid UTF-8, with no control characters. */
+                "X-Bobr-On-Behalf-Of"?: components["parameters"]["OnBehalfOf"];
+            };
+            path: {
+                /** @description The dataset's name. */
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FromCallsRequest"];
+            };
+        };
+        responses: {
+            /** @description How many cases were added, changed and left unchanged. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CaseCounts"];
+                };
+            };
+            400: components["responses"]["Invalid"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    revertDataset: {
+        parameters: {
+            query?: {
+                /** @description Validate and answer what would happen, without writing. */
+                dry_run?: components["parameters"]["DryRun"];
+            };
+            header: {
+                /** @description Why this write is made. Stored on the change. At most 1,000 bytes of valid UTF-8, with no control characters. */
+                "X-Bobr-Reason": components["parameters"]["Reason"];
+                /** @description The issue or person an agent acts for. Stored on the change. At most 1,000 bytes of valid UTF-8, with no control characters. */
+                "X-Bobr-On-Behalf-Of"?: components["parameters"]["OnBehalfOf"];
+            };
+            path: {
+                /** @description The dataset's name. */
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RevertDatasetRequest"];
+            };
+        };
+        responses: {
+            /** @description How many cases the revert added, changed and left unchanged. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CaseCounts"];
+                };
+            };
+            400: components["responses"]["Invalid"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    listRuns: {
+        parameters: {
+            query?: {
+                suite?: string;
+                kind?: components["schemas"]["RunKind"];
+                status?: components["schemas"]["RunStatus"];
+                /** @description Answer the runs older than the run with this id. */
+                cursor?: string;
+                /** @description Page size. Default 50, max 200. */
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The runs. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RunList"];
+                };
+            };
+            400: components["responses"]["Invalid"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    startRun: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["StartRun"];
+            };
+        };
+        responses: {
+            /** @description The run, as started. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EvalRun"];
+                };
+            };
+            400: components["responses"]["Invalid"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    getRun: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The run's id. */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The run, with its summary once it has ended. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EvalRun"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    stopRun: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The run's id. */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The run, stopped. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EvalRun"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    listResults: {
+        parameters: {
+            query?: {
+                candidate?: string;
+                split?: components["schemas"]["EvalSplit"];
+                status?: components["schemas"]["ResultStatus"];
+                /** @description Answer the results after the result with this id. */
+                cursor?: string;
+                /** @description Page size. Absent means every result. */
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                /** @description The run's id. */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The results, by case id, then candidate, then repeat. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ResultList"];
+                };
+            };
+            400: components["responses"]["Invalid"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    postResults: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The run's id. */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PostResultsRequest"];
+            };
+        };
+        responses: {
+            /** @description How many results were inserted. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PostResultsResponse"];
+                };
+            };
+            400: components["responses"]["Invalid"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    explainResult: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The run's id. */
+                id: string;
+                /** @description The case's id. */
+                case: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The case and every result of it in the run. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CaseExplain"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    diffRun: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The run's id. */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The paired diffs and the pairwise judges' comparisons. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RunDiff"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    gateRun: {
+        parameters: {
+            query?: {
+                /** @description The candidate to decide against the run's baseline. */
+                candidate?: string;
+            };
+            header?: never;
+            path: {
+                /** @description The run's id. */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The gate's answer. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GateDecision"];
+                };
+            };
+            400: components["responses"]["Invalid"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    rescoreRun: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The run's id. */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["RescoreRequest"];
+            };
+        };
+        responses: {
+            /** @description The rescore run, as started. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EvalRun"];
+                };
+            };
+            400: components["responses"]["Invalid"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    finishRun: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The run's id. */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FinishRunRequest"];
+            };
+        };
+        responses: {
+            /** @description The run, ended, with its summary. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EvalRun"];
+                };
+            };
+            400: components["responses"]["Invalid"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    exportRun: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The run's id. */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The run, its cases and its results, one JSON object per line. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/x-ndjson": string;
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    importResults: {
+        parameters: {
+            query: {
+                format: "bobr" | "json" | "promptfoo" | "inspect";
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ImportRequest"];
+            };
+        };
+        responses: {
+            /** @description The runs made and how many results, scores and labels were read. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ImportResult"];
+                };
+            };
+            400: components["responses"]["Invalid"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    importLabels: {
+        parameters: {
+            query?: {
+                format?: "csv" | "ndjson";
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ImportRequest"];
+            };
+        };
+        responses: {
+            /** @description How many labels were read. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ImportResult"];
+                };
+            };
+            400: components["responses"]["Invalid"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    importLangfuse: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LangfuseImportRequest"];
+            };
+        };
+        responses: {
+            /** @description The runs made and how many results, scores and labels were read. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ImportResult"];
+                };
+            };
+            400: components["responses"]["Invalid"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    getCalibration: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The judge's name. */
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The judge's status, its latest calibration and the ones before it. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CalibrationAnswer"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    calibrateJudge: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The judge's name. */
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The calibration finished while the request waited. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CalibrationAnswer"];
+                };
+            };
+            /** @description The calibration run is still going. */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EvalRun"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    listLabelQueues: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Each rubric's counts of label items. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LabelQueueList"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    enqueueLabels: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EnqueueLabelsRequest"];
+            };
+        };
+        responses: {
+            /** @description How many items were added. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EnqueueLabelsResult"];
+                };
+            };
+            400: components["responses"]["Invalid"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    nextLabel: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NextLabelRequest"];
+            };
+        };
+        responses: {
+            /** @description The item, locked for the caller, or null when none is free. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NextLabelAnswer"];
+                };
+            };
+            400: components["responses"]["Invalid"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    submitLabel: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The label item's id. */
+                item: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SubmitLabelRequest"];
+            };
+        };
+        responses: {
+            /** @description The judge's choices on the same output, shown once the label is in. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SubmitLabelAnswer"];
+                };
+            };
+            400: components["responses"]["Invalid"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    skipLabel: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The label item's id. */
+                item: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Skipped. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    postScores: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PostScoresRequest"];
+            };
+        };
+        responses: {
+            /** @description The scores as stored. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ScoreList"];
+                };
+            };
+            400: components["responses"]["Invalid"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    listCallScores: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /**
+                 * @description A call's `call_id`: the value of `X-Bobr-Call-Id` and of `call_id` in a
+                 *     native response. It is also the `id` of the call's first attempt row.
+                 */
+                id: components["parameters"]["CallID"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The call's scores. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ScoreList"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
         };
     };
     listExperiments: {
