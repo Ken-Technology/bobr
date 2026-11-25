@@ -26,14 +26,16 @@ import (
 // by the batch vendor's learned factor. It never calls a vendor and writes nothing. The requests are
 // fingerprinted and dropped: never stored, never logged.
 type Lanes struct {
-	st    core.Store
-	reg   interface{ Snapshot(project string) (*core.Snapshot, error) }
+	st  core.Store
+	reg interface {
+		Snapshot(project string) (*core.Snapshot, error)
+	}
 	chain Chain
 	clock core.Clock
 	log   *slog.Logger
 
 	mu      sync.Mutex
-	timings map[[2]string]laneKept[laneTimes] // by project, operation
+	timings map[[2]string]laneKept[laneTimes]  // by project, operation
 	factors map[[2]string]laneKept[laneFactor] // by project, vendor
 }
 
@@ -76,7 +78,9 @@ type laneTokens struct{ read, write int64 }
 
 // NewLanes builds the predictor. reg is the registry (p.Registry in wire.go); chain is the cache
 // planner, whose Fingerprint, Source and Apply steps it uses.
-func NewLanes(st core.Store, reg interface{ Snapshot(project string) (*core.Snapshot, error) }, chain Chain, clock core.Clock, log *slog.Logger) *Lanes {
+func NewLanes(st core.Store, reg interface {
+	Snapshot(project string) (*core.Snapshot, error)
+}, chain Chain, clock core.Clock, log *slog.Logger) *Lanes {
 	if chain.Fingerprint == nil {
 		chain.Fingerprint = NoFingerprint{}
 	}
