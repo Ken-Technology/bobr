@@ -65,9 +65,27 @@ func (w *store) Put(ctx context.Context, in core.PutObject) (*core.Object, *core
 	return w.Store.Put(ctx, puts[0])
 }
 
-// PutMany writes a batch, after the guard when it reads any of its kinds.
+// uncheckedKey marks a context that Unchecked returned.
+type uncheckedKey struct{}
+
+// Unchecked returns ctx marked so that a PutMany whose every put is a dry run skips the guard and runs on the
+// store beneath alone: the store's own checks still answer, and nothing is written. A batch with a put that
+// writes is guarded as always. The push route plans with it: its plan holds a push's prompt puts without the
+// label moves of the same push, so the rules would read a state the push never leaves, and the batch the route
+// then sends goes through the guard whole.
+func Unchecked(ctx context.Context) context.Context {
+	return context.WithValue(ctx, uncheckedKey{}, true)
+}
+
+// unchecked reports whether ctx carries Unchecked's mark and every put is a dry run.
+func unchecked(ctx context.Context, puts []core.PutObject) bool {
+	marked, _ := ctx.Value(uncheckedKey{}).(bool)
+	return marked && !slices.ContainsFunc(puts, func(p core.PutObject) bool { return !p.DryRun })
+}
+
+// PutMany writes a batch, after the guard when it reads any of its kinds and the batch is not an Unchecked dry run.
 func (w *store) PutMany(ctx context.Context, puts []core.PutObject) ([]core.Object, []core.Change, error) {
-	if !guarded(puts) {
+	if !guarded(puts) || unchecked(ctx, puts) {
 		return w.Store.PutMany(ctx, puts)
 	}
 	puts, err := w.guard(ctx, puts)
