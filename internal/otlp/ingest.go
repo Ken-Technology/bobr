@@ -34,7 +34,8 @@ const (
 
 // Ingester is the OTLP ingest part: it decodes an export, skips what is not a new model call, writes one
 // untrusted row per model-call span and counts what it did. It never writes the registry, and its rows go
-// straight to the store, not through the ledger writer, so no budget or observer sees them.
+// straight to the store, not through the ledger writer, so no budget or observer sees them. Every span it
+// takes in is also kept in the trace store (spans_keep.go), unless observability.traces.disabled.
 type Ingester struct {
 	st         core.Store
 	reg        Registry
@@ -43,6 +44,7 @@ type Ingester struct {
 	log        *slog.Logger
 	o          Options
 	publicHost string
+	media      core.SecretBox // seals trace media (task 44); nil keeps no media
 
 	limit minuteLimit
 
@@ -106,46 +108,73 @@ func (in *Ingester) Ingest(ctx context.Context, req core.IngestInput) core.Inges
 		return core.IngestOutput{Status: http.StatusBadRequest, Message: err.Error()}
 	}
 
-	var rows []core.CallRow
-	firstRejection := ""
-	reject := func(i int, why string) {
+	// Pass 1: task 08's check, loop guard and classification; a model call's row up to its sensitivity.
+	raws, resources, owns := walk(export)
+	if n := spanCount(export); len(raws) != n {
+		panic(fmt.Sprintf("otlp: walk read %d spans, spans() reads %d", len(raws), n))
+	}
+	list := make([]*spanIn, 0, len(raws))
+	firstAt, firstRejection := -1, ""
+	reject := func(i int, why string) { // the message of the lowest span index
 		counts[OutcomeRejectedInvalid]++
-		if firstRejection == "" {
-			firstRejection = fmt.Sprintf("span %d: %s", i, why)
+		if firstAt < 0 || i < firstAt {
+			firstAt, firstRejection = i, fmt.Sprintf("span %d: %s", i, why)
 		}
 	}
-	for i, s := range eachSpan(export) {
-		if why := check(s.raw); why != "" {
+	for i, sp := range eachSpan(export) {
+		if why := check(sp.raw); why != "" {
 			reject(i, why)
 			continue
 		}
-		if in.fromGateway(s, settings.GatewayHosts) {
+		s := &spanIn{i: i, span: sp, raw: raws[i], resource: resources[i], own: owns[i]}
+		list = append(list, s)
+		if in.fromGateway(sp, settings.GatewayHosts) {
 			counts[OutcomeSkippedGateway]++
+			s.gateway = true
+			_, s.ownCall = sp.Attrs[attrBobrCallID]
+		} else {
+			switch verdict, family := classify(sp); verdict {
+			case NotModel, NotMine:
+				counts[OutcomeSkippedNotModel]++
+			case OuterSpan:
+				counts[OutcomeSkippedOuterSpan]++
+			default:
+				s.m = mapSpan(sp, family)
+				row := buildRow(req.Project, s.m)
+				in.resolve(snap, s.m, &row)
+				s.row = &row
+			}
+		}
+		sp.Attrs = nil // s.attrs() builds them again when a step needs them
+	}
+
+	if err := in.spanSensitivity(ctx, req.Project, snap, list); err != nil {
+		in.limit.give(req.Project, sh.spans, now)
+		in.log.Warn("otel ingest: sensitivity not decided", "project", req.Project, "err", err)
+		return core.IngestOutput{Status: http.StatusServiceUnavailable, Message: "the database did not take the spans in time; retry"}
+	}
+
+	// Pass 2: each model call's row, in order.
+	var rows []core.CallRow
+	for _, s := range list {
+		row := s.row
+		if row == nil {
 			continue
 		}
-		verdict, family := classify(s)
-		switch verdict {
-		case NotModel, NotMine:
-			counts[OutcomeSkippedNotModel]++
-			continue
-		case OuterSpan:
-			counts[OutcomeSkippedOuterSpan]++
-			continue
-		}
-		m := mapSpan(s, family)
-		row := buildRow(req.Project, m)
-		in.resolve(snap, m, &row)
-		if snap.Operations[row.Operation].Sensitive {
+		if s.sensitive || snap.Operations[row.Operation].Sensitive {
 			row.Sensitive = true
 		}
-		if err := ledger.Normalize(&row, snap.Operations, snap.Models, req.Project, req.Caller, false, core.SourceOTel, now); err != nil {
-			reject(i, err.Error())
+		if err := ledger.Normalize(row, snap.Operations, snap.Models, req.Project, req.Caller, false, core.SourceOTel, now); err != nil {
+			reject(s.i, err.Error())
+			s.row = nil // the span is still kept, with no call id
 			continue
 		}
-		if in.captureText(ctx, snap, m, &row) {
+		s.span.Attrs = s.attrs()
+		if in.captureText(ctx, snap, s.m, row) {
 			counts[OutcomeTextDroppedSensitive]++
 		}
-		rows = append(rows, row)
+		s.span.Attrs = nil
+		rows = append(rows, *row)
 	}
 
 	if len(rows) > 0 {
@@ -159,6 +188,14 @@ func (in *Ingester) Ingest(ctx context.Context, req core.IngestInput) core.Inges
 		}
 		counts[OutcomeAccepted] += n
 		counts[OutcomeDuplicate] += int64(len(rows)) - n
+	}
+	if ts := core.EffectiveTraces(snap.Settings.Observability); !ts.Disabled {
+		if err := in.keepSpans(ctx, req, snap, ts, now, list, counts); err != nil {
+			in.limit.give(req.Project, sh.spans, now) // the app sends the batch again; its rows count as duplicates
+			in.log.Warn("otel ingest: spans not stored", "project", req.Project, "err", err)
+			in.record(ctx, req.Project, now, counts) // the rows are written: their counts stand
+			return core.IngestOutput{Status: http.StatusServiceUnavailable, Message: "the database did not take the spans in time; retry"}
+		}
 	}
 	rejected := counts[OutcomeRejectedInvalid]
 	in.record(ctx, req.Project, now, counts)

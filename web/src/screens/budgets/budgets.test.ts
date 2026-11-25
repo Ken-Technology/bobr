@@ -53,6 +53,14 @@ describe('budgets: words', () => {
     expect(usedText(byName('watch'))).toBe('2M of 2M tokens');
   });
 
+  it('gives each demo budget the state its bar shows', () => {
+    const tone = { ok: '', alert: 'warn', exhausted: 'fail', over: 'fail' } as const;
+    for (const b of budgetList()) {
+      if (b.state !== 'counting') expect([b.name, fillTone(b.used, ticks(b.spec))]).toEqual([b.name, tone[b.state]]);
+    }
+    expect(budgetList().map((b) => b.state).sort()).toEqual(['alert', 'counting', 'exhausted', 'exhausted', 'ok', 'over']);
+  });
+
   it('sorts by state, worst first, then by the used share', () => {
     const b = (name: string, state: BudgetStatus['state'], used: number) => ({ ...budgetList()[0], name, state, used });
     expect(sortBudgets([b('a', 'ok', 0.7), b('b', 'alert', 0.81), b('c', 'over', 1.1), b('d', 'alert', 0.95), b('e', 'counting', 0)]).map((x) => x.name))
