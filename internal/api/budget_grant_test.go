@@ -4,11 +4,15 @@
 package api_test
 
 import (
+	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"strings"
+	"sync/atomic"
 	"testing"
 
+	"github.com/Ken-Technology/bobr/internal/api"
 	"github.com/Ken-Technology/bobr/internal/core"
 	"github.com/Ken-Technology/bobr/internal/server/servertest"
 )
@@ -18,9 +22,9 @@ const bgStartSpec = `{"split_by":["tenant"],"limit":50}`
 
 // bgStart writes budgets ai-allowance and other as admin, and creates the keys the grant tests act as: acme-limits
 // (call, grant budget-limits:ai-allowance), agent (change, no grant) and app (call, no grant).
-func bgStart(t *testing.T) (srv *servertest.Server, limits, agent, app string) {
+func bgStart(t *testing.T, tweaks ...func(*api.Parts)) (srv *servertest.Server, limits, agent, app string) {
 	t.Helper()
-	srv = servertest.Start(t)
+	srv = servertest.Start(t, tweaks...)
 	for _, name := range []string{"ai-allowance", "other"} {
 		tbStatus(t, srv, http.StatusOK, "PUT", "/admin/v1/objects/budget/"+name, `{"spec":`+bgStartSpec+`}`, core.HeaderReason, "test")
 	}
@@ -109,6 +113,15 @@ func TestBudgetGrantRefusedOnOtherRoutes(t *testing.T) {
 		wantError(t, resp, body, http.StatusForbidden, "forbidden", "needs the change role; the caller has call")
 	}
 
+	// The grant names a budget, not a name: a group of the same name, which a change key may patch, stays closed.
+	tbStatus(t, srv, http.StatusOK, "PUT", "/admin/v1/objects/group/ai-allowance", `{"spec":{}}`, core.HeaderReason, "test")
+	resp, body := srv.Do(t, "PATCH", "/admin/v1/objects/group/ai-allowance", `{"patch":{"owners":["acme"]}}`,
+		rolesAs(limits, core.HeaderReason, "r")...)
+	wantError(t, resp, body, http.StatusForbidden, "forbidden", "needs the change role; the caller has call")
+	if obj := tbStatus(t, srv, http.StatusOK, "GET", "/admin/v1/objects/group/ai-allowance", ""); at(decode(t, obj), "spec", "owners") != nil {
+		t.Fatalf("group ai-allowance changed: %s", obj)
+	}
+
 	// A change key with the grant reaches the handlers, and the write rule refuses all but PATCH.
 	tbStatus(t, srv, http.StatusOK, "PATCH", "/admin/v1/objects/budget/ai-allowance", `{"patch":{"bucket_limits":{"acme":60}}}`,
 		rolesAs(limitsAgent, core.HeaderReason, "plan change")...)
@@ -122,6 +135,54 @@ func TestBudgetGrantRefusedOnOtherRoutes(t *testing.T) {
 		wantError(t, resp, body, http.StatusForbidden, "forbidden", "this change to budget ai-allowance needs the admin role")
 	}
 	bgUnchanged(t, srv, "ai-allowance", version, spec)
+}
+
+// bgRacer is a store whose next Put, once armed, first writes budget ai-allowance with limit 10: an admin write
+// that lands between checkAdmin's read and the grant's write.
+type bgRacer struct {
+	core.Store
+	armed atomic.Bool
+}
+
+func (s *bgRacer) Put(ctx context.Context, in core.PutObject) (*core.Object, *core.Change, error) {
+	if s.armed.CompareAndSwap(true, false) {
+		if _, _, err := s.Store.Put(ctx, core.PutObject{Project: in.Project, Kind: core.KindBudget, Name: "ai-allowance",
+			Spec: json.RawMessage(`{"split_by":["tenant"],"limit":10}`), Reason: "race", Actor: "racer", ActorKind: "system"}); err != nil {
+			return nil, nil, err
+		}
+	}
+	return s.Store.Put(ctx, in)
+}
+
+// The grant's write lands on the version its check read, or not at all. Aimed at the next version, it would land on
+// an admin write made in between and put the old limit back, so it answers 409 before it writes. With no version
+// sent, it is pinned to the one it read, and the admin's write in between stands.
+func TestBudgetGrantHeldToTheVersionChecked(t *testing.T) {
+	racer := &bgRacer{}
+	srv, limits, _, _ := bgStart(t, func(p *api.Parts) { racer.Store, p.Store = p.Store, racer })
+	patchAt := func(version int64) string {
+		return fmt.Sprintf(`{"patch":{"bucket_limits":{"acme":80}},"expected_version":%d}`, version)
+	}
+
+	version, spec := bgObject(t, srv, "ai-allowance")
+	racer.armed.Store(true)
+	resp, body := srv.Do(t, "PATCH", "/admin/v1/objects/budget/ai-allowance", patchAt(version+1), rolesAs(limits, core.HeaderReason, "plan change")...)
+	wantError(t, resp, body, http.StatusConflict, "conflict",
+		fmt.Sprintf("budget ai-allowance is at version %d; the write expected version %d", version, version+1))
+	bgUnchanged(t, srv, "ai-allowance", version, spec)
+	racer.armed.Store(false)
+
+	tbStatus(t, srv, http.StatusOK, "PATCH", "/admin/v1/objects/budget/ai-allowance", patchAt(version), rolesAs(limits, core.HeaderReason, "plan change")...)
+
+	racer.armed.Store(true)
+	resp, body = bgPatch(t, srv, limits, "ai-allowance", `{"bucket_limits":{"acme":90}}`)
+	wantError(t, resp, body, http.StatusConflict, "conflict", "")
+	if racer.armed.Load() {
+		t.Fatal("the admin write never landed")
+	}
+	if _, spec := bgObject(t, srv, "ai-allowance"); decode(t, spec)["limit"] != 10.0 || hasKey(decode(t, spec), "bucket_limits") {
+		t.Fatalf("after the race: %s, want the admin's spec", spec)
+	}
 }
 
 // Without the grant, setting bucket_limits stays an admin write: a change key reaches the write rule and is

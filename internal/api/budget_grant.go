@@ -44,6 +44,18 @@ func budgetGrantWrite(r *http.Request, in core.PutObject, before, after json.Raw
 	return okB && okA && reflect.DeepEqual(b, a)
 }
 
+// budgetGrantPinned answers 409 conflict and returns false when a write budgetGrantWrite allows expects a version
+// other than version, the one checkAdmin compared it with. A PATCH always sends its expected version to the store, so
+// without this a key could aim at the next version and undo an admin write that lands between the check and the write.
+func (a *API) budgetGrantPinned(w http.ResponseWriter, in core.PutObject, version int64) bool {
+	if in.ExpectedVersion == nil || *in.ExpectedVersion == version {
+		return true // nil: writeObject pins a write below admin to version itself
+	}
+	a.writeStoreError(w, FormatAdmin, core.Errorf(core.ErrVersionConflict, "%s %s is at version %d; the write expected version %d",
+		in.Kind, in.Name, version, *in.ExpectedVersion))
+	return false
+}
+
 // specOutsideBucketLimits decodes a spec object with its numbers as written, and drops bucket_limits.
 // ok is false when spec is not one JSON object.
 func specOutsideBucketLimits(spec json.RawMessage) (map[string]any, bool) {

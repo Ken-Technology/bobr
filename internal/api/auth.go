@@ -32,7 +32,8 @@ func principal(r *http.Request) core.Principal {
 }
 
 // wrap is the per-route chain: recover a panic (500 internal, logged), check the key unless rt.Role is RoleNone,
-// then the route's role (checkRole) and a bound key's tenant query (boundQuery), call rt.Handler, then log one line.
+// then the route's role (checkRole, on the route budgetGrantRoute lowers for a budget-limits grant) and a bound key's
+// tenant query (boundQuery), call rt.Handler, then log one line.
 func (a *API) wrap(rt Route) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		start := time.Now()
