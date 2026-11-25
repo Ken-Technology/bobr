@@ -59,7 +59,8 @@ func TestCompareWindow(t *testing.T) {
 	}
 }
 
-// queueRunner answers each statement with the next answer in order, and records the statements.
+// queueRunner answers each statement with the next answer in order, and records the statements. It skips
+// rollupNoJIT, a setting rather than a statement of the query.
 type queueRunner struct {
 	answers [][][]any
 	sql     []string
@@ -67,6 +68,9 @@ type queueRunner struct {
 }
 
 func (f *queueRunner) run(ctx context.Context, sql string, args []any) ([][]any, error) {
+	if sql == rollupNoJIT {
+		return [][]any{{""}}, nil
+	}
 	f.sql, f.args = append(f.sql, sql), append(f.args, args)
 	if len(f.answers) == 0 {
 		return nil, errors.New("no answer left")

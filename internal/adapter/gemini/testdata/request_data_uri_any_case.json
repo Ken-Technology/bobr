@@ -1,0 +1,17 @@
+{
+  "request": {
+    "messages": [{"role": "user", "content": [
+      {"type": "text", "text": "What is in this picture?"},
+      {"type": "image", "image_url": "DATA:image/png;BASE64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg=="},
+      {"type": "document", "document_url": "Data:application/pdf;Base64,JVBERi0xLjQKJcfsj6IKJSVFT0YK"}
+    ]}]
+  },
+  "target": {"vendor_model": "gemini-2.5-flash"},
+  "path": "/v1beta/models/gemini-2.5-flash:generateContent",
+  "body": {"contents": [{"role": "user", "parts": [
+    {"text": "What is in this picture?"},
+    {"inlineData": {"mimeType": "image/png", "data": "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg=="}},
+    {"inlineData": {"mimeType": "application/pdf", "data": "JVBERi0xLjQKJcfsj6IKJSVFT0YK"}}
+  ]}]},
+  "schema_mode": ""
+}
