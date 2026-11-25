@@ -50,6 +50,46 @@ func TestOpSetCacheFlags(t *testing.T) {
 	}
 }
 
+// TestVariantSetCacheFlags: variant set's merge patch holds exactly the cache flags given, false, 0 and a cleared
+// list written out, so it can turn a variant's cache off.
+func TestVariantSetCacheFlags(t *testing.T) {
+	for _, c := range []struct {
+		flags Values
+		want  string
+	}{
+		{Values{"cache-response": "off"}, `{"settings":{"cache":{"response":false}}}`},
+		{Values{"cache-hold": "0"}, `{"settings":{"cache":{"hold_ms":0}}}`},
+		{Values{"cache-ttl": "0"}, `{"settings":{"cache":{"ttl_seconds":0}}}`},
+		{Values{"cache-ignore": []string{""}}, `{"settings":{"cache":{"ignore_fields":null}}}`},
+		{Values{"cache-response": "on", "cache-ttl": "1h", "temperature": 0},
+			`{"settings":{"cache":{"response":true,"ttl_seconds":3600},"temperature":0}}`},
+	} {
+		v := Values{"op": "support.reply", "name": "b"}
+		for k, x := range c.flags {
+			v[k] = x
+		}
+		req, err := mustFind(t, "variant", "set").Prepare(v)
+		if err != nil {
+			t.Errorf("variant set %v: %v", c.flags, err)
+			continue
+		}
+		if body, _ := json.Marshal(req.Body); string(body) != c.want {
+			t.Errorf("variant set %v:\n got %s\nwant %s", c.flags, body, c.want)
+		}
+	}
+	if _, err := mustFind(t, "variant", "set").Prepare(Values{"op": "support.reply", "name": "b", "cache-response": "maybe"}); err == nil ||
+		!strings.Contains(err.Error(), "--cache-response") {
+		t.Errorf("variant set --cache-response maybe: %v, want an error naming the flag", err)
+	}
+	// With no flag, the message names the cache flags too.
+	_, err := mustFind(t, "variant", "set").Prepare(Values{"op": "support.reply", "name": "b"})
+	for _, name := range cacheArgs {
+		if err == nil || !strings.Contains(err.Error(), "--"+name) {
+			t.Errorf("variant set with no flag leaves out --%s: %v", name, err)
+		}
+	}
+}
+
 func TestCacheFlagErrors(t *testing.T) {
 	for _, c := range []struct {
 		flag, value string

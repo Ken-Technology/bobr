@@ -15,7 +15,8 @@ import (
 // The response cache's entries (response_cache, an unlogged table). Answers are sealed by the caller; the
 // store never sees their text.
 
-// GetCacheEntry reads one entry by key, pinned to its project and scope; ErrNotFound when there is none.
+// GetCacheEntry reads one entry by key, pinned to its project and scope; ErrNotFound when there is none, and
+// ErrInvalid when its component hashes do not decode (the cache deletes such an entry).
 func (s *PG) GetCacheEntry(ctx context.Context, project, scope string, key []byte) (*core.CacheEntry, error) {
 	var e core.CacheEntry
 	var parts []byte

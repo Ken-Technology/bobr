@@ -145,3 +145,20 @@ func TestDeleteCacheEntry(t *testing.T) {
 		t.Errorf("a second delete: %v", err)
 	}
 }
+
+// TestGetCacheEntryBadParts: a row whose component hashes do not decode is ErrInvalid, which the cache reads as a
+// bad entry to delete, not as a store error.
+func TestGetCacheEntryBadParts(t *testing.T) {
+	ctx := context.Background()
+	st := testdb.Store(t)
+	e := testCacheEntry(1)
+	if err := st.PutCacheEntries(ctx, []core.CacheEntry{e}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.Pool().Exec(ctx, `UPDATE response_cache SET parts = '\x01' WHERE key = $1`, e.Key); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.GetCacheEntry(ctx, e.Project, e.Scope, e.Key); !errors.Is(err, core.ErrInvalid) {
+		t.Errorf("a corrupt parts column: %v, want ErrInvalid", err)
+	}
+}

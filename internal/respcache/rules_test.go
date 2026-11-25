@@ -5,9 +5,12 @@ package respcache
 
 import (
 	"encoding/json"
+	"fmt"
 	"strings"
 	"testing"
 
+	"github.com/Ken-Technology/bobr/internal/adapter/anthropic"
+	"github.com/Ken-Technology/bobr/internal/adapter/openai"
 	"github.com/Ken-Technology/bobr/internal/core"
 )
 
@@ -70,7 +73,15 @@ func TestDecide(t *testing.T) {
 		{"raw part", func(q *core.CacheQuery) {
 			q.Request.Messages[0].Content = append(q.Request.Messages[0].Content, core.ContentPart{Type: "file", Raw: json.RawMessage(`{"type":"file"}`)})
 		}, core.CacheBypass, ReasonRemoteContent, false},
+		{"https image with n 2", func(q *core.CacheQuery) {
+			q.Request.Messages[0].Content = append(q.Request.Messages[0].Content, core.ContentPart{Type: core.PartImage, ImageURL: "https://example.com/a.png"})
+			q.Request.Extra = map[string]json.RawMessage{"n": json.RawMessage(`2`)}
+		}, core.CacheBypass, ReasonRemoteContent, false},
 		{"n 2", func(q *core.CacheQuery) { q.Request.Extra = map[string]json.RawMessage{"n": json.RawMessage(`2`)} }, core.CacheBypass, ReasonUnsupportedField, false},
+		{"n 2 with no-cache", func(q *core.CacheQuery) {
+			q.Request.Extra = map[string]json.RawMessage{"n": json.RawMessage(`2`)}
+			q.Control.NoCache = true
+		}, core.CacheBypass, ReasonUnsupportedField, false},
 		{"n 1", func(q *core.CacheQuery) { q.Request.Extra = map[string]json.RawMessage{"n": json.RawMessage(`1`)} }, "", "", true},
 		{"logprobs true", func(q *core.CacheQuery) {
 			q.Request.Extra = map[string]json.RawMessage{"logprobs": json.RawMessage(`true`)}
@@ -91,6 +102,49 @@ func TestDecide(t *testing.T) {
 		status, reason, ok := Decide(q)
 		if status != c.status || reason != c.reason || ok != c.ok {
 			t.Errorf("%s: Decide = %q %q %v, want %q %q %v", c.name, status, reason, ok, c.status, c.reason, c.ok)
+		}
+	}
+}
+
+// TestRemoteContentAcrossShapes decodes each request through its inbound decoder: an inline image is not remote in
+// any shape, though the OpenAI decoder keeps every image_url part in Raw; an image at a URL, an image source bobr
+// does not read and a part type it does not model are.
+func TestRemoteContentAcrossShapes(t *testing.T) {
+	const (
+		oaMsgs = `{"model":"small-1","temperature":0,"messages":[{"role":"user","content":[{"type":"text","text":"Describe it"},%s]}]}`
+		anMsgs = `{"model":"small-1","max_tokens":512,"temperature":0,"messages":[{"role":"user","content":[{"type":"text","text":"Describe it"},%s]}]}`
+	)
+	for _, c := range []struct {
+		name, shape, part string
+		remote            bool
+	}{
+		{"openai data image", "openai", `{"type":"image_url","image_url":{"url":"data:image/png;base64,AAAA","detail":"low"}}`, false},
+		{"openai https image", "openai", `{"type":"image_url","image_url":{"url":"https://example.com/a.png"}}`, true},
+		{"openai text with a cache hint", "openai", `{"type":"text","text":"more","cache_control":{"type":"ephemeral"}}`, false},
+		{"openai file part", "openai", `{"type":"file","file":{"file_id":"file-1"}}`, true},
+		{"anthropic data image", "anthropic", `{"type":"image","source":{"type":"base64","media_type":"image/png","data":"AAAA"}}`, false},
+		{"anthropic url image", "anthropic", `{"type":"image","source":{"type":"url","url":"https://example.com/a.png"}}`, true},
+		{"anthropic file image", "anthropic", `{"type":"image","source":{"type":"file","file_id":"file-1"}}`, true},
+		{"anthropic document", "anthropic", `{"type":"document","source":{"type":"url","url":"https://example.com/a.pdf"}}`, true},
+	} {
+		var req *core.Request
+		var err error
+		if c.shape == "openai" {
+			req, _, err = openai.DecodeRequest([]byte(fmt.Sprintf(oaMsgs, c.part)))
+		} else {
+			req, _, err = anthropic.DecodeRequest([]byte(fmt.Sprintf(anMsgs, c.part)))
+		}
+		if err != nil {
+			t.Fatalf("%s: decode: %v", c.name, err)
+		}
+		q := testQuery()
+		q.Request = req
+		status, reason, ok := Decide(q)
+		switch {
+		case c.remote && (status != core.CacheBypass || reason != ReasonRemoteContent):
+			t.Errorf("%s: Decide = %q %q %v, want bypass %s", c.name, status, reason, ok, ReasonRemoteContent)
+		case !c.remote && !ok:
+			t.Errorf("%s: Decide = %q %q %v, want a lookup", c.name, status, reason, ok)
 		}
 	}
 }

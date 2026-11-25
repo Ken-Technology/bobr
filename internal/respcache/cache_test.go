@@ -130,10 +130,17 @@ func (s *fakeStore) DeleteCacheEntry(ctx context.Context, project string, key []
 	return nil
 }
 
+// AddCacheHits records the call and, as the store does, adds the hits of the keys it has and skips the rest.
 func (s *fakeStore) AddCacheHits(ctx context.Context, hits []core.CacheHitCount) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.hits = append(s.hits, hits)
+	for _, h := range hits {
+		if e, ok := s.entries[string(h.Key)]; ok {
+			e.Hits += h.Hits
+			s.entries[string(h.Key)] = e
+		}
+	}
 	return nil
 }
 
@@ -586,6 +593,41 @@ func TestReadBudget(t *testing.T) {
 	}
 }
 
+// TestCallerGoneIsNoStoreError: a read that fails because the caller hung up is a miss but no store error.
+func TestCallerGoneIsNoStoreError(t *testing.T) {
+	h := newHarness(t, nil)
+	h.st.getHook = func(ctx context.Context) error { return ctx.Err() }
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if l := h.c.Lookup(ctx, cacheQuery("Say hi to Ana")); l.Status != core.CacheMiss || l.Reason != ReasonStoreError {
+		t.Fatalf("lookup of a gone caller: %+v", l)
+	}
+	if n := h.c.storeErrors.Load(); n != 0 {
+		t.Errorf("store errors %d, want 0", n)
+	}
+}
+
+// TestBadPartsDeleted: an entry the store cannot decode (ErrInvalid) is a bad entry: a miss, counted, and deleted.
+func TestBadPartsDeleted(t *testing.T) {
+	h := newHarness(t, nil)
+	q := cacheQuery("bad parts")
+	key := h.c.keyer.Key("demo", "t:t1", q.Resolved, q.Request)
+	h.st.mu.Lock()
+	h.st.entries[string(key)] = core.CacheEntry{Key: key, Project: "demo", Scope: "t:t1"}
+	h.st.mu.Unlock()
+	h.st.getHook = func(context.Context) error {
+		return core.Errorf(core.ErrInvalid, "component hashes must be 40 bytes, got 1")
+	}
+	h.wantMiss(t, q, ReasonNotFound)
+	h.written(t)
+	if _, ok := h.st.stored(key); ok {
+		t.Error("the entry that does not decode was not deleted")
+	}
+	if b, s := h.c.badEntries.Load(), h.c.storeErrors.Load(); b != 1 || s != 0 {
+		t.Errorf("bad entries %d, store errors %d, want 1 and 0", b, s)
+	}
+}
+
 func TestBadEntryDeleted(t *testing.T) {
 	h := newHarness(t, nil)
 	for i, answer := range []func(key []byte) []byte{
@@ -681,6 +723,30 @@ func TestHitsJob(t *testing.T) {
 	}
 	if len(h.st.hits) != 1 {
 		t.Errorf("%d AddCacheHits calls, want 1", len(h.st.hits))
+	}
+}
+
+// TestHitsOfAQueuedAnswer: a hit served from the write-behind buffer waits for its entry's write, so a round that
+// runs first does not lose it (the store skips a key it does not have).
+func TestHitsOfAQueuedAnswer(t *testing.T) {
+	h := newHarness(t, nil)
+	release := h.blockPuts()
+	q := cacheQuery("Say hi to Ana")
+	h.fill(t, q, "Hi Ana")
+	h.wantHit(t, again(q), "Hi Ana") // from the buffer
+	job := h.c.HitsJob()
+	if err := job.Run(context.Background(), nil); err != nil {
+		t.Fatal(err)
+	}
+	release()
+	h.written(t)
+	h.wantHit(t, again(q), "Hi Ana") // from the store
+	if err := job.Run(context.Background(), nil); err != nil {
+		t.Fatal(err)
+	}
+	key := h.c.keyer.Key("demo", "t:t1", q.Resolved, q.Request)
+	if e, ok := h.st.stored(key); !ok || e.Hits != 2 {
+		t.Fatalf("stored hits %d (stored %v), want 2", e.Hits, ok)
 	}
 }
 

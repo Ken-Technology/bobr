@@ -98,18 +98,24 @@ func usesTools(req *core.Request) bool {
 	return false
 }
 
-// remoteContent reports whether a system or message part is an image at an http or https URL, or has Raw set:
-// what such a part holds can change behind the same request.
+// remoteContent reports whether a system or message part is an image at an http or https URL, an image whose
+// source bobr does not read (Raw and no ImageURL), or a part of another type with Raw set: what such a part holds
+// can change behind the same request. Raw on a text part, or on an image with an inline URL (the OpenAI decoder
+// keeps every image_url part), holds no content from elsewhere; it stays in the key.
 func remoteContent(req *core.Request) bool {
 	remote := func(p core.ContentPart) bool {
-		if len(p.Raw) > 0 {
-			return true
-		}
-		if p.Type != core.PartImage {
+		switch p.Type {
+		case core.PartText:
 			return false
+		case core.PartImage:
+			if p.ImageURL == "" {
+				return len(p.Raw) > 0
+			}
+			u := strings.ToLower(p.ImageURL[:min(len(p.ImageURL), len("https://"))])
+			return strings.HasPrefix(u, "http://") || strings.HasPrefix(u, "https://")
+		default:
+			return len(p.Raw) > 0
 		}
-		u := strings.ToLower(p.ImageURL[:min(len(p.ImageURL), len("https://"))])
-		return strings.HasPrefix(u, "http://") || strings.HasPrefix(u, "https://")
 	}
 	for _, p := range req.System {
 		if remote(p) {

@@ -192,7 +192,9 @@ func (c *Cache) Lookup(ctx context.Context, q core.CacheQuery) core.CacheLookup 
 		serve, slot, h, err := c.slots.Pick(rctx, q.Project, scope, base, pol.Buckets, fresh)
 		switch {
 		case err != nil:
-			c.storeErrors.Add(1)
+			if ctx.Err() == nil { // a caller who hung up is no store error
+				c.storeErrors.Add(1)
+			}
 			handled, reason = true, ReasonStoreError
 		case h:
 			handled, found = true, serve
@@ -207,8 +209,15 @@ func (c *Cache) Lookup(ctx context.Context, q core.CacheQuery) core.CacheLookup 
 			found, err = c.cfg.Store.GetCacheEntry(rctx, q.Project, scope, base)
 			if err != nil {
 				found = nil
-				if !errors.Is(err, core.ErrNotFound) {
-					c.storeErrors.Add(1)
+				switch {
+				case errors.Is(err, core.ErrNotFound):
+				case errors.Is(err, core.ErrInvalid): // a row that does not decode: a bad entry, deleted
+					c.badEntries.Add(1)
+					c.enqueue(write{project: q.Project, key: base})
+				default:
+					if ctx.Err() == nil { // a caller who hung up is no store error
+						c.storeErrors.Add(1)
+					}
 					reason = ReasonStoreError
 				}
 			}
@@ -485,12 +494,36 @@ func (c *Cache) HitsJob() api.Job {
 		}}
 }
 
-// writeHits swaps the hit counts for an empty map and writes them; on an error they are dropped.
+// writeHits swaps the hit counts for an empty map and writes them; on an error they are dropped. The counts of
+// an answer still in the write-behind buffer go back to the next round: the store skips a key it does not have.
 func (c *Cache) writeHits(ctx context.Context) {
 	c.hitMu.Lock()
 	hits := c.hits
 	c.hits = map[string]*core.CacheHitCount{}
 	c.hitMu.Unlock()
+	var later []*core.CacheHitCount
+	c.mu.Lock()
+	for k, h := range hits {
+		if c.pending[k] != nil {
+			later = append(later, h)
+			delete(hits, k)
+		}
+	}
+	c.mu.Unlock()
+	if len(later) > 0 {
+		c.hitMu.Lock()
+		for _, h := range later {
+			if cur := c.hits[string(h.Key)]; cur != nil {
+				cur.Hits += h.Hits
+				if h.LastHitAt.After(cur.LastHitAt) {
+					cur.LastHitAt = h.LastHitAt
+				}
+			} else {
+				c.hits[string(h.Key)] = h
+			}
+		}
+		c.hitMu.Unlock()
+	}
 	if len(hits) == 0 {
 		return
 	}

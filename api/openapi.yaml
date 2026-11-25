@@ -9817,7 +9817,7 @@ components:
         type: integer
         minimum: 0
     CacheReason:
-      description: Why the response cache bypassed, refreshed or did not store the answer.
+      description: "Why the response cache answered as it did: set for off, bypass, refresh and miss; empty on a hit."
       schema:
         type: string
     Budget:
@@ -13629,7 +13629,7 @@ components:
             expired: false when the capture failed to store or was removed.
         cache_reason:
           type: string
-          description: Why the response cache bypassed, refreshed or did not store.
+          description: "Why the response cache answered as it did: set for off, bypass, refresh and miss; empty on a hit."
         cache_hit_of:
           type: string
           description: On a cache hit, the `call_id` whose answer was served.
