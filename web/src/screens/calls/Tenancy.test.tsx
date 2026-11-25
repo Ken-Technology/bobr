@@ -72,7 +72,8 @@ describe('calls: tenancy', () => {
     renderWithApp({ routes: [list([paid, stale, fresh])], hash: '#/calls' });
 
     const p = await screen.findByRole('link', { name: /support\.paid/ });
-    expect(within(p).getByText('tenant key').getAttribute('title')).toBe("Paid by the tenant's own key");
+    expect(within(p.querySelector<HTMLElement>('.c-vendor')!).getByText('tenant key').getAttribute('title')).toBe("Paid by the tenant's own key");
+    expect(within(p.querySelector<HTMLElement>('.c-meta')!).getByText('tenant key')).toBeTruthy(); // the phone's line keeps it too
     expect(within(p).queryByText('stale')).toBeNull();
     const s = screen.getByRole('link', { name: /support\.stale/ });
     expect(within(s).getByText('stale').getAttribute('title')).toBe('Picked alt-1; small-1 ran');

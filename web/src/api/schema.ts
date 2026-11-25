@@ -1074,7 +1074,30 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** How a question's verdicts moved from day to day */
+        /**
+         * How a question's verdicts moved from day to day
+         * @description Needs the `read` role. Reads the key's project's daily verdict sums of
+         *     one operation and, per question, kind and vendor, compares each day's
+         *     value with the 14 days before it, pooled (their answers summed, so a
+         *     day with more answers weighs more), and with the other vendors of the
+         *     same question on the same day. A vendor's models add up. A day's
+         *     value is the share of true for a boolean question (0 to 1), the mean
+         *     level index for a score question, and the total variation distance
+         *     from the baseline's distribution for a choice question (0 to 1, with
+         *     a baseline of 0).
+         *
+         *     A score question's value and baseline are its mean level index, from
+         *     0 to levels - 1, not scaled to 0 to 1: the stored sums keep no level
+         *     count. `threshold` applies to that number as is.
+         *
+         *     Flags, each when both sides have at least `min` answers: `shift`
+         *     when the value moved `threshold` or more from its baseline;
+         *     `abstain` when the abstain rate rose by 0.1 or more; `disagree` when
+         *     two vendors' values on the same day differ by `threshold` or more
+         *     (for a choice question, the total variation distance between their
+         *     two distributions). `shift` and `disagree` count answered verdicts;
+         *     `abstain` counts every answer.
+         */
         get: operations["getVerdictDrift"];
         put?: never;
         post?: never;
@@ -4486,9 +4509,10 @@ export interface paths {
         put?: never;
         /**
          * Release a billing hold
-         * @description Needs the `admin` role. Ends the billing holds on the vendor, or on
-         *     one of its keys, so calls go to it again. Writes a change of kind
-         *     `hold`. With `dry_run=true`, nothing is written.
+         * @description Needs the `admin` role. Ends the billing hold on the vendor's
+         *     operator key, or on one tenant key with `key_id`, so calls go to it
+         *     again. Writes a change of kind `hold`. With `dry_run=true`, nothing
+         *     is written.
          */
         post: operations["releaseHold"];
         delete?: never;
@@ -5561,6 +5585,15 @@ export interface components {
             members?: {
                 [key: string]: "read" | "change" | "admin";
             };
+            /**
+             * @description Operation and group names that only an admin may change. Below
+             *     admin, a write to a listed operation, to an operation in a listed
+             *     group, to a listed group, or to an override that reaches one (an
+             *     override that names no operation and no group included) answers
+             *     403 forbidden. A name that matches nothing is allowed, so an
+             *     operation can be locked before it exists.
+             */
+            admin_only?: string[];
             ab?: components["schemas"]["ABSettings"];
             catalog?: components["schemas"]["CatalogSettings"];
             prompts?: components["schemas"]["PromptSettings"];
@@ -5729,6 +5762,76 @@ export interface components {
             /** Format: date-time */
             expires_at: string;
         };
+        /** @description The verdict rows of one call. */
+        CallVerdicts: {
+            call_id: string;
+            verdicts: components["schemas"]["VerdictRow"][];
+        };
+        /**
+         * @description One vendor's answers to one question on one day, against the 14 days
+         *     before it and against the other vendors of the same question. It
+         *     holds names, days, counts and values, never item text.
+         */
+        DriftRow: {
+            operation: string;
+            /** @description The question id. */
+            question: string;
+            /**
+             * @description `boolean`, `choice` or `score`. A question id seen with two kinds
+             *     has a row for each. A client must accept a value it does not know.
+             */
+            kind: string;
+            vendor: string;
+            /**
+             * Format: date
+             * @description The UTC day.
+             */
+            day: string;
+            /**
+             * Format: int64
+             * @description The answers that day, abstained ones included.
+             */
+            n: number;
+            /**
+             * Format: int64
+             * @description The abstained answers that day.
+             */
+            abstained: number;
+            /**
+             * @description The share of true (boolean), the mean level index from 0 to
+             *     levels - 1 (score), or the total variation distance from the
+             *     baseline's distribution (choice). Null when every answer
+             *     abstained, and for a choice question when the baseline has no
+             *     answered verdict. Rounded to 6 decimals.
+             */
+            value: number | null;
+            /**
+             * Format: int64
+             * @description The answers in the 14 days before, abstained ones included.
+             */
+            baseline_n: number;
+            /**
+             * @description The value of the 14 days before, pooled; 0 for a choice question.
+             *     Null when those days hold no answered verdict.
+             */
+            baseline: number | null;
+            /** @description abstained / n. */
+            abstain_rate: number;
+            /** @description The abstain rate of the 14 days before. Null when baseline_n is 0. */
+            baseline_abstain_rate: number | null;
+            /** @description Choice only. Each option's share of the day's answered verdicts. */
+            distribution?: {
+                [key: string]: number;
+            };
+            /** @description Choice only. Each option's share of the baseline's answered verdicts. */
+            baseline_distribution?: {
+                [key: string]: number;
+            };
+            /** @description Empty when no flag applies, never null. */
+            flags: ("shift" | "abstain" | "disagree")[];
+            /** @description The vendors it disagrees with on that day, sorted. */
+            disagree_with?: string[];
+        };
         /** @description One item to judge. It has exactly one of `text`, `json` and `parts`. */
         EvalItem: {
             /** @description Unique among the call's items. */
@@ -5813,6 +5916,61 @@ export interface components {
             id: string;
             verdicts: components["schemas"]["EvalVerdict"][];
             usage: components["schemas"]["Usage"];
+        };
+        /** @description One adapter registered in this binary, as `GET /admin/v1/adapters` lists it. */
+        AdapterInfo: {
+            /** @description The adapter name a vendor's `adapter` field takes. */
+            name: string;
+            /**
+             * @description The operation types the adapter serves for every vendor. Empty for
+             *     an adapter whose types come from each vendor's spec (mapped).
+             */
+            types: components["schemas"]["OperationType"][];
+            /**
+             * @description The auth modes the adapter signs with: `header` always, and
+             *     `aws_sigv4` or `google_service_account` when it takes them.
+             */
+            auth: string[];
+            /**
+             * @description The header that carries the key in header mode when the vendor sets
+             *     no `key_header`. Empty means `Authorization: Bearer <key>`.
+             */
+            key_header: string;
+            /** @description Whether the adapter reads a vendor's `dialect`. */
+            dialects: boolean;
+        };
+        /**
+         * @description Where a vendor's API is and how bobr talks to it, shipped in the
+         *     binary. `bobr vendor add <name> --preset <preset>` starts a vendor from
+         *     one. A preset holds no model, price, key or privacy claim.
+         */
+        Preset: {
+            name: string;
+            /** @description The adapter. It may be one this binary does not register. */
+            adapter: string;
+            /**
+             * @description The API base URL. `{region}` in it is replaced by the vendor's
+             *     region. Empty means the user gives one.
+             */
+            base_url: string;
+            /** @description The auth mode. Absent means `header`. */
+            auth?: string;
+            /** @description The header that carries the key. Absent means the adapter's default. */
+            key_header?: string;
+            /** @description `ai_studio` or `vertex`, for the gemini and anthropic adapters. */
+            platform?: string;
+            dialect?: components["schemas"]["Dialect"];
+            /** @description Static query parameters sent on every request. */
+            query?: {
+                [key: string]: string;
+            };
+            /** @description The operation types the vendor serves. */
+            types: components["schemas"]["OperationType"][];
+            /**
+             * Format: uri
+             * @description The vendor's public API docs.
+             */
+            docs_url: string;
         };
         /**
          * @description A batch job's state: `draft` (rows are being added; nothing runs),
@@ -6980,7 +7138,7 @@ export interface components {
              * @description Image output tokens; part of output_tokens.
              */
             image_output_tokens?: number;
-            /** @description bobr counted `units` itself because the vendor reported none. */
+            /** @description bobr counted this usage (units or tokens) itself because the vendor reported none; the cost is an estimate. */
             units_counted?: boolean;
             /**
              * @description Facts about the call that unit rules match on, such as `size` or
@@ -9257,9 +9415,18 @@ export interface components {
                 reported_usd: number;
                 list_usd: number;
                 ratio: number;
+                /** @description The ratio is outside 0.9 to 1.1 over at least 10 calls. */
+                drifting?: boolean;
             }[];
             /** @description Why there are no rows. */
             note?: string;
+            /** @description The days looked back, 1 to 90. */
+            days?: number;
+            /**
+             * Format: int64
+             * @description Calls whose model version has no price bobr can find. They are in no row.
+             */
+            unpriced_calls?: number;
         };
         CatalogImport: {
             /** @description The model object's name. */
@@ -9284,6 +9451,8 @@ export interface components {
         NoticeList: {
             /** @description Newest first. */
             notices: components["schemas"]["Notice"][];
+            /** @description Empty on the last page. */
+            next_cursor: string;
         };
         /**
          * @description A dimension a budget splits its count by. A bucket name lists its dimensions in this order, such as `tenant=t1,vendor=fake-a`.
@@ -9630,7 +9799,7 @@ export interface components {
         };
         HoldRelease: {
             vendor: string;
-            /** @description Only this key. Absent means every hold on the vendor. */
+            /** @description The tenant key's id. Absent means the operator's key only, not every key of the vendor. */
             key_id?: string;
         };
         BillsImport: {
@@ -11191,8 +11360,11 @@ export interface components {
         AnalyticsRebuildInput: {
             /** Format: date-time */
             since: string;
-            /** Format: date-time */
-            until: string;
+            /**
+             * Format: date-time
+             * @description The end of the window. Left out, the server's now. At most 400 days after `since`.
+             */
+            until?: string;
         };
         AnalyticsRebuildResult: {
             /** Format: date-time */
@@ -13011,7 +13183,7 @@ export interface operations {
     getSpend: {
         parameters: {
             query?: {
-                /** @description The dimension each row sums. For `day`, the key is the UTC date as YYYY-MM-DD. For `tier`, the key is the tier number, 0 for the first tier. For `run` and `experiment`, rows without one sum under an empty key. The server answers `variant` with `invalid` until the budgets workstream builds it (its task 16). */
+                /** @description The dimension each row sums. For `day`, the key is the UTC date as YYYY-MM-DD. For `tier`, the key is the tier number, 0 for the first tier. For `run` and `experiment`, rows without one sum under an empty key. */
                 by?: "group" | "operation" | "model" | "vendor" | "tier" | "status" | "day" | "run" | "lane" | "experiment" | "source" | "variant" | "payer" | "tenant";
                 /** @description Split every row by UTC day and set its `day`. Not allowed with `by=day` (`invalid`). */
                 interval?: "day";
@@ -14509,12 +14681,19 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The call's verdict rows. Adapters task 06 fills this in. */
+            /**
+             * @description The call's verdict rows, one per item and question, ordered by
+             *     item id, then question id. A call with none (sensitive, failed,
+             *     not an evaluation, unknown, or another project's) answers an empty
+             *     list.
+             */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["CallVerdicts"];
+                };
             };
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
@@ -14561,12 +14740,14 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The adapters. Adapters task 20 fills this in. */
+            /** @description Every adapter registered in this binary, sorted by name. */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["AdapterInfo"][];
+                };
             };
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
@@ -14582,12 +14763,14 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The presets. Adapters task 20 fills this in. */
+            /** @description Every vendor preset, sorted by name. */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["Preset"][];
+                };
             };
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
@@ -14596,20 +14779,43 @@ export interface operations {
     };
     getVerdictDrift: {
         parameters: {
-            query?: never;
+            query: {
+                /** @description The operation. */
+                operation: string;
+                /** @description One question id. Empty is every question. */
+                question?: string;
+                /** @description How many days the report shows, ending today (UTC). */
+                days?: number;
+                /** @description The answers both sides need for a flag. */
+                min?: number;
+                /**
+                 * @description How far a value must move from its baseline, or from another
+                 *     vendor's, to be flagged. A score question's value is its mean
+                 *     level index, not 0 to 1.
+                 */
+                threshold?: number;
+            };
             header?: never;
             path?: never;
             cookie?: never;
         };
         requestBody?: never;
         responses: {
-            /** @description The daily verdict sums. Adapters task 21 fills this in. */
+            /**
+             * @description One row per question, kind, vendor and day shown that has
+             *     answers, sorted by question, kind, vendor and day.
+             */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": {
+                        rows: components["schemas"]["DriftRow"][];
+                    };
+                };
             };
+            400: components["responses"]["Invalid"];
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];

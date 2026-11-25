@@ -1,0 +1,66 @@
+/* Copyright 2026 The bobr Authors */
+/* SPDX-License-Identifier: Apache-2.0 */
+
+/* The capacity screen. Every rule sits under .cap, the screen's root, so nothing reaches another screen. */
+.cap{display:flex;flex-direction:column;flex:1;min-height:0}
+.cap .cap-saved{margin:0 0 14px;font-size:13px;color:var(--muted)}
+.cap .cap-bar{display:flex;align-items:flex-start;gap:10px;margin-bottom:20px}
+.cap .cap-bar .filter{flex:1;max-width:440px}
+.cap .cap-bar .seg{margin:2px 0 0 auto}
+.cap .cap-hint{margin:-14px 0 20px;font-size:12.5px;color:var(--muted)}
+.cap .cap-note{margin:14px 0 0;font-size:12.5px;color:var(--muted)}
+.cap .cap-muted{color:var(--muted)}
+.cap code{font-size:12px;color:var(--text-2);background:var(--well);padding:1px 5px;border-radius:4px;box-shadow:inset 0 0 0 1px var(--line)}
+.cap .cap-card + .cap-card{margin-top:16px}
+.cap > .scroll .empty{min-height:200px}
+
+/* a card's members */
+.cap .cap-r{display:grid;grid-template-columns:minmax(0,1fr) 204px 64px 200px 104px 56px;gap:12px;align-items:center;min-height:52px;padding:0 16px;border-top:1px solid var(--line);font-size:13.5px}
+.cap .cap-th{min-height:34px;margin-top:6px;font-size:12px;color:var(--muted);border-top:0}
+.cap .cap-r:last-child{border-radius:0 0 10px 10px}
+.cap .cap-r:not(.cap-th):hover{background:var(--hover)}
+.cap .cap-r .r{text-align:right}
+.cap .cap-nm{display:flex;flex-direction:column;align-items:flex-start;gap:1px;min-width:0;padding:8px 0}
+.cap .cap-name{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.cap .cap-sub{display:block;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12px;color:var(--muted)}
+.cap .cap-held{margin-top:3px;font-size:12px;color:var(--red)}
+.cap .cap-u{display:none}
+.cap .cap-rates{display:flex;align-items:center;justify-content:space-between;gap:8px;min-width:0}
+.cap .cap-rt{display:flex;flex-direction:column;font-size:13px;line-height:1.35;white-space:nowrap}
+.cap .cap-429{display:flex;flex-direction:column;align-items:flex-end}
+
+/* the learned-limit bar: the fill is the limit, the line the tries in flight, the number its scale */
+.cap .cap-lim{display:flex;align-items:center;gap:10px;min-width:0}
+.cap .cap-meter{position:relative;display:block;flex:1;min-width:56px}
+.cap .cap-track{position:relative;display:block;height:6px;border-radius:6px;background:var(--track)}
+.cap .cap-track i{display:block;height:100%;max-width:100%;border-radius:6px;background:var(--violet)}
+.cap .cap-track b{position:absolute;top:-3px;bottom:-3px;width:2px;margin-left:-1px;border-radius:2px;background:var(--text)}
+.cap .cap-scale{position:absolute;right:0;top:9px;font-size:10.5px;line-height:1;color:var(--faint)}
+.cap .cap-lt{flex:none;min-width:72px;font-size:13px;color:var(--text-2);white-space:nowrap}
+
+/* holds */
+.cap .cap-holds{margin:6px 0 0;padding:0;list-style:none}
+.cap .cap-holds li{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr) 90px 130px 110px;gap:12px;align-items:center;min-height:40px;padding:0 16px;border-top:1px solid var(--line);font-size:13.5px}
+.cap .cap-holds li > *{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.cap .cap-release{margin:0;padding:10px 16px 14px;border-top:1px solid var(--line);font-size:12.5px;color:var(--muted);line-height:1.7}
+
+@media (max-width:767px){
+  .cap .cap-bar{flex-wrap:wrap}
+  .cap .cap-bar .filter{flex-basis:100%;max-width:none}
+  .cap .cap-bar .seg{margin:0}
+  .cap .cap-th{display:none}
+  .cap .cap-r{grid-template-columns:minmax(0,1fr) 108px;grid-template-areas:"nm src" "lim fl";gap:6px 12px;padding:10px 14px 14px}
+  .cap .cap-nm{grid-area:nm;padding:0}
+  .cap .cap-lim{grid-area:lim}
+  .cap .cap-fl{grid-area:fl;font-size:12.5px;color:var(--muted);white-space:nowrap;text-align:right}
+  .cap .cap-u{display:inline}
+  .cap .cap-rates{grid-area:src;justify-content:flex-end}
+  .cap .cap-rt,.cap .cap-429,.cap .cap-share{display:none}
+  .cap .cap-holds li{grid-template-columns:auto auto minmax(0,1fr) auto;grid-template-areas:"hv hv hv st" "hk hr hs hs";gap:2px 10px;padding:9px 14px}
+  .cap .cap-holds li > :nth-child(1){grid-area:hv}
+  .cap .cap-holds li > :nth-child(2){grid-area:hk;font-size:12.5px}
+  .cap .cap-holds li > :nth-child(3){grid-area:hr;font-size:12.5px}
+  .cap .cap-holds li > :nth-child(4){grid-area:hs;font-size:12.5px}
+  .cap .cap-holds li > :nth-child(5){grid-area:st;justify-self:end}
+  .cap .cap-release{padding:10px 14px 14px}
+}

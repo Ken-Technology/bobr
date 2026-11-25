@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"io"
 	"net/url"
-	"strings"
 
 	"github.com/Ken-Technology/bobr/internal/core"
 )
@@ -19,8 +18,9 @@ func init() {
 		Summary: "Add a vendor: a company that serves models through an adapter",
 		Args: []Arg{
 			{Name: "name", Kind: ArgString, Positional: true, Required: true, Help: "vendor name, like fake-a"},
-			{Name: "adapter", Kind: ArgString, Required: true, Help: "the adapter: openai, anthropic, or another registered adapter"},
-			{Name: "base-url", Kind: ArgString, Required: true, Help: "the vendor's API base URL"},
+			{Name: "preset", Kind: ArgString, Help: "start from this preset (bobr vendor presets); every other flag overrides its field"},
+			{Name: "adapter", Kind: ArgString, Help: "the adapter: openai, anthropic, or another registered adapter; required without --preset"},
+			{Name: "base-url", Kind: ArgString, Help: "the vendor's API base URL; required without --preset"},
 			{Name: "key-header", Kind: ArgString, Help: "the header that carries the vendor key; default: the adapter's own, Authorization: Bearer <key> for openai, x-api-key: <key> for anthropic"},
 			{Name: "max-tokens-field", Kind: ArgString, Help: "max_completion_tokens for a vendor that refuses max_tokens"},
 			{Name: "header", Kind: ArgList, Help: "an extra header to send, Name=Value; repeat for more; never the vendor key"},
@@ -34,49 +34,10 @@ func init() {
 		},
 		Write: true,
 		Build: func(v Values) (Request, error) {
-			spec := core.VendorSpec{Adapter: v.String("adapter"), BaseURL: v.String("base-url"), KeyRef: v.String("name"),
-				KeyHeader: v.String("key-header"), MaxTokensField: v.String("max-tokens-field")}
-			for _, h := range v.List("header") {
-				k, val, ok := strings.Cut(h, "=")
-				if !ok || k == "" {
-					return Request{}, fmt.Errorf("--header %q: want Name=Value", h)
-				}
-				if spec.Headers == nil {
-					spec.Headers = map[string]string{}
-				}
-				spec.Headers[k] = val
-			}
-			// adapters: auth, where requests go, and the dialect. The server checks the values.
-			spec.Auth, spec.Platform, spec.Region = v.String("auth"), v.String("platform"), v.String("region")
-			spec.Service, spec.Project = v.String("service"), v.String("project")
-			for _, q := range v.List("query") {
-				k, val, ok := strings.Cut(q, "=")
-				if !ok || k == "" {
-					return Request{}, fmt.Errorf("--query %q: want name=value", q)
-				}
-				if spec.Query == nil {
-					spec.Query = map[string]string{}
-				}
-				spec.Query[k] = val
-			}
-			for _, d := range v.List("dialect") {
-				if spec.Dialect == nil {
-					spec.Dialect = &core.Dialect{}
-				}
-				k, val, ok := strings.Cut(d, "=")
-				if !ok {
-					k = "" // a key with no = is refused
-				}
-				switch k {
-				case "thinking":
-					spec.Dialect.Thinking = val
-				case "stream_usage":
-					spec.Dialect.StreamUsage = val
-				case "cost_field":
-					spec.Dialect.CostField = val
-				default:
-					return Request{}, fmt.Errorf("--dialect %q: want thinking=, stream_usage= or cost_field=", d)
-				}
+			// adapters: the preset's fields, then every flag given (presets.go).
+			spec, err := presetSpec(v)
+			if err != nil {
+				return Request{}, err
 			}
 			return putObject(core.KindVendor, v.String("name"), spec, true), nil
 		},

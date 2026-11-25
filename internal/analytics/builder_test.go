@@ -15,15 +15,21 @@ import (
 )
 
 // fakeRunner records each statement and answers it: a statement with GROUP BY gets grouped, the totals
-// statement (no GROUP BY) gets one row of totals.
+// statement (no GROUP BY) gets one row of totals. It skips rollupNoJIT, a setting rather than a statement of the
+// query, and counts it in noJIT.
 type fakeRunner struct {
 	grouped [][]any
 	totals  []any
 	sql     []string
 	args    [][]any
+	noJIT   int
 }
 
 func (f *fakeRunner) run(ctx context.Context, sql string, args []any) ([][]any, error) {
+	if sql == rollupNoJIT {
+		f.noJIT++
+		return [][]any{{""}}, nil
+	}
 	f.sql = append(f.sql, sql)
 	f.args = append(f.args, args)
 	if strings.Contains(sql, "GROUP BY") {
@@ -69,7 +75,6 @@ func TestNormalize(t *testing.T) {
 		{"grain unknown", core.QuerySpec{Grain: "rows", Measures: calls}, `grain must be attempts or calls, got "rows"`},
 		{"no measures", core.QuerySpec{}, "measures needs at least one measure"},
 		{"unknown measure", core.QuerySpec{Measures: []string{"calls", "nope"}}, `unknown measure "nope"`},
-		{"measure not built", core.QuerySpec{Measures: []string{"cache_savings_usd"}}, "measure cache_savings_usd is not built yet"},
 		{"measure twice", core.QuerySpec{Measures: []string{"calls", "errors", "calls"}}, "measure calls is asked twice"},
 		{"three by", core.QuerySpec{Measures: calls, By: []string{"operation", "vendor", "model"}}, "by takes at most two dimensions"},
 		{"unknown by", core.QuerySpec{Measures: calls, By: []string{"vendor; DROP TABLE calls"}}, `unknown dimension "vendor; DROP TABLE calls"`},
