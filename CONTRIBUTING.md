@@ -91,7 +91,8 @@ The folder names are a contract: later work adds files inside them.
 | `scripts/test-db.sh` | Starts the shared test Postgres for `make test-db`. |
 | `scripts/third-party-notices.sh`, `THIRD_PARTY_NOTICES` | Write and hold the licenses of the code the binary bundles, shipped in the image and the archives. |
 | `Makefile` | Build, test and lint targets. |
-| `.github/workflows/ci.yml` | CI: lint, build, test database, tests, and the web app's build. |
+| `scripts/ci-changes.sh` | Decides from a change's files which CI jobs it needs: a job runs unless every changed file is one it never reads. |
+| `.github/workflows/ci.yml` | CI: lint, build, test database, tests, the SDKs and their shared cases, the docs and the web app's build. Its first job, changes, lints the whole repo and runs `scripts/ci-changes.sh`; a job the change cannot affect is skipped, which counts as passed. |
 | `.github/workflows/release.yml` | Releases: images, archives, checksums and the GitHub release. |
 
 ## Releasing
