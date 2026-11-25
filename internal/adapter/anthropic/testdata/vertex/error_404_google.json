@@ -1,0 +1,7 @@
+{
+  "error": {
+    "code": 404,
+    "message": "Publisher Model `projects/p1/locations/us-east5/publishers/anthropic/models/claude-x@20250101` not found.",
+    "status": "NOT_FOUND"
+  }
+}
