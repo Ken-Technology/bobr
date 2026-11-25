@@ -97,7 +97,8 @@ func init() {
 }
 
 // variantSettingFlags names the settings flags of variant set for its error.
-const variantSettingFlags = "--model, --thinking, --max-tokens, --temperature, --prompt, --privacy, --pick, --no-picks, --tenant-keys"
+const variantSettingFlags = "--model, --thinking, --max-tokens, --temperature, --prompt, --privacy, --pick, --no-picks, --tenant-keys, " +
+	"--cache-response, --cache-ttl, --cache-scope, --cache-sampling, --cache-buckets, --cache-ignore, --cache-plan, --cache-hold, --cache-predict"
 
 // variantsPath is the route that adds a variant to operation op; variantPath is the route of its variant name.
 func variantsPath(op string) string {
@@ -154,6 +155,14 @@ func variantSettingsPatch(v Values) (map[string]any, error) {
 	}
 	if v.Has("privacy") {
 		patch["privacy"] = privacyPatch(s.Privacy)
+	}
+	// cache: exactly the cache flags given, false and 0 written out, as op set sends them.
+	cache, err := cachePatch(v)
+	if err != nil {
+		return nil, err
+	}
+	if cache != nil {
+		patch["cache"] = cache
 	}
 	return patch, nil
 }

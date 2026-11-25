@@ -131,11 +131,11 @@ func TestQueryRouteErrors(t *testing.T) {
 	for _, c := range []struct{ body, msg string }{
 		{`{"measures":["calls"],"nope":1}`, `the body is not the JSON this route takes: json: unknown field "nope"`},
 		{`{"measures":["calls"],"limit":51}`, "limit must be from 1 to 50, got 51"},
-		{`{"measures":["calls"],"grain":"calls"}`, "grain calls is not built yet"},
-		{`{"measures":["calls"],"where":"vendor:a"}`, "where is not built yet"},
-		{`{"measures":["calls"],"compare":"week"}`, "compare is not built yet"},
-		{`{"measures":["calls"],"order":"delta:calls"}`, "order delta is not built yet"},
-		{`{"measures":["error_rate"]}`, "measure error_rate is not built yet"},
+		{`{"measures":["latency_p95_ms"],"grain":"calls"}`, "latency_p95_ms reads attempts: use grain attempts (bobr query without --calls)"},
+		{`{"measures":["calls"],"where":"vendor:"}`, "vendor needs a value"},
+		{`{"measures":["calls"],"compare":"month"}`, `compare must be previous or week, got "month"`},
+		{`{"measures":["calls"],"order":"delta:calls"}`, "order delta:calls needs compare: a delta is the change against the earlier window"},
+		{`{"measures":["cache_savings_usd"]}`, "measure cache_savings_usd is not built yet"},
 		{`{"measures":["calls"],"by":["trace_id"]}`, "trace_id is only a filter, not a breakdown"},
 	} {
 		resp, body := srv.Do(t, "POST", "/admin/v1/query", c.body)
