@@ -79,16 +79,9 @@ const signed = (sign: string, text: string) => (/[1-9]/.test(text) ? sign + text
 const value = (metric: string, v?: number) => (fin(v) ? signed(v < 0 ? '-' : '', body(unitOf(metric), Math.abs(v))) : '-');
 const change = (metric: string, v?: number) => (fin(v) ? signed(v > 0 ? '+' : v < 0 ? '-' : '', body(unitOf(metric), Math.abs(v))) : '-');
 
-// alertNum writes a number as bobr's alerts do (signed in internal/ab/alerts): 3 significant digits,
-// signed, no grouping, in percent when relative: 0.25 is "+0.25", 1234 is "+1230", a relative 0.25
-// is "+25%". Ties round to even, as Go's strconv does.
-const alertFmt = new Intl.NumberFormat('en-US', {
-  maximumSignificantDigits: 3, useGrouping: false, signDisplay: 'always', roundingMode: 'halfEven',
-});
-function alertNum(v: number | undefined, relative?: boolean): string {
-  if (!fin(v)) return '-';
-  return alertFmt.format((relative ? v * 100 : v) || 0) + (relative ? '%' : ''); // || 0: no "-0"
-}
+// guardNum writes a guardrail's number as the metrics table writes its metric: in the metric's unit, or in percent
+// of the control's value when the guardrail is relative. An error_rate change of 0.25 is "+25.0%", as in the table.
+const guardNum = (g: Guard, v?: number) => (!fin(v) ? '-' : g.relative ? delta(v) : change(g.metric, v));
 
 // share is a fraction as a percent with one decimal, without a trailing ".0": "54.7%", "50%".
 const share = (f: number) => (f * 100).toFixed(1).replace(/\.0$/, '') + '%';
@@ -198,17 +191,20 @@ function ExperimentPage({ name, query }: { name: string; query: URLSearchParams 
   );
 }
 
-// Info is the line under the header: the operation, control, unit, state, and how it ended.
+// Info is the line under the header: the operation, control, what the split randomizes on, state, and how it
+// ended. The end's reason is left out when it only repeats the state: a running experiment's conclude says
+// "concluded".
 function Info({ d }: { d: Detail }) {
   const s = d.spec;
   const state = s.state ?? 'draft';
+  const why = s.end_reason && s.end_reason !== state ? `, ${s.end_reason}` : '';
   return (
     <div className="exp-info">
       <span className="mono">{s.operation}</span>
       <span>Control {s.control ?? 'default'}</span>
-      <span>Unit {s.unit ?? 'unit'}</span>
+      <span>Split by {s.unit ?? 'unit'}</span>
       <Chip tone={STATE_TONE[state] ?? 'neutral'}>{state}</Chip>
-      {s.ended_at && <span>{`Ended ${dateShort(s.ended_at)}${s.end_reason ? `, ${s.end_reason}` : ''}`}</span>}
+      {s.ended_at && <span>{`Ended ${dateShort(s.ended_at)}${why}`}</span>}
       {s.shipped && <span>{`shipped ${s.shipped}`}</span>}
     </div>
   );
@@ -225,7 +221,7 @@ function Banner({ r }: { r: Report }) {
   }
   const g = r.guardrails?.find((x) => x.broken);
   if (r.verdict.status === 'guardrail' && g) {
-    const n = (v?: number) => alertNum(v, g.relative);
+    const n = (v?: number) => guardNum(g, v);
     return (
       <div className="exp-banner exp-warn" role="status">
         {`Guardrail broken: ${g.metric} on ${g.variant}, change ${n(g.change)} [${n(g.low)}, ${n(g.high)}], limit ${n(g.max_worse)}.`}
@@ -423,7 +419,7 @@ function GuardrailsCard({ r }: { r: Report }) {
           </thead>
           <tbody>
             {rows.map((g) => {
-              const n = (v?: number) => alertNum(v, g.relative);
+              const n = (v?: number) => guardNum(g, v);
               const interval = fin(g.low) && fin(g.high) && g.high > g.low; // never a zero-width interval
               return (
                 <tr key={`${g.metric}/${g.variant}`}>
@@ -524,6 +520,10 @@ function ActionForm({ action, d, onClose, onDone }: { action: Action; d: Detail;
       if (weights.some(([, w]) => !/^\d+$/.test(w.trim()))) return setError('Weights are whole numbers of 0 or more.');
       const w = Object.fromEntries(weights.map(([k, v]) => [k, Number(v.trim())]));
       if (Object.values(w).every((n) => n === 0)) return setError('At least one weight must be above 0.');
+      // The server writes nothing for the current weights and starts no phase, so the form does not send them.
+      if (current && Object.entries(w).every(([k, n]) => current.weights[k] === n)) {
+        return setError('These are the current weights. Change one to start a new phase.');
+      }
       payload = { weights: w };
     }
     if (action === 'conclude') {
@@ -581,6 +581,7 @@ function ActionForm({ action, d, onClose, onDone }: { action: Action; d: Detail;
         </Field>
         <div className="exp-acts">
           <Button type="submit" variant="primary" disabled={busy}>{VERB[action]}</Button>
+          <Button variant="ghost" onClick={onClose}>Cancel</Button>
         </div>
         {error && <p className="exp-err" role="alert">{error}</p>}
       </form>
