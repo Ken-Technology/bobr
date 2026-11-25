@@ -1,0 +1,13 @@
+{
+  "status": 400,
+  "headers": {},
+  "body": {
+    "error": {
+      "code": "content_policy_violation",
+      "message": "Your request was rejected as a result of our safety system. Your prompt may contain text that is not allowed by our safety system.",
+      "param": null,
+      "type": "invalid_request_error"
+    }
+  },
+  "kind": "refused"
+}
