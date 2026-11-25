@@ -6,10 +6,14 @@ export { Bobr } from "./client.js";
 export { BobrError } from "./errors.js";
 export type {
   BobrOptions,
+  CacheOptions,
+  CacheResult,
   CallRequest,
   CallResult,
   LedgerRow,
   Message,
+  OutcomeInput,
+  OutcomeResult,
   Price,
   ReportResult,
   ResolveQuery,

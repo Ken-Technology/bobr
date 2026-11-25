@@ -20,6 +20,7 @@ function request(m: Msg): CallRequest {
     operation: m.operation, messages: m.messages ?? [], model: m.model, maxTokens: m.max_tokens,
     temperature: m.temperature, thinking: m.thinking, tenant: m.tenant, entity: m.entity, unit: m.unit, session: m.session,
     run: m.run, variant: m.variant, traceparent: m.traceparent, tracestate: m.tracestate,
+    cache: m.cache ? { noCache: m.cache.no_cache, noStore: m.cache.no_store, maxAgeSeconds: m.cache.max_age_seconds } : undefined,
   };
 }
 
@@ -31,7 +32,7 @@ function wire(r: CallResult): Msg {
       cache_write_long_tokens: r.usage.cacheWriteLongTokens, reasoning_tokens: r.usage.reasoningTokens, output_tokens: r.usage.outputTokens,
     },
     call_id: r.callId, vendor: r.vendor, model: r.model, variant: r.variant, cost_usd: r.costUsd, fell_back: r.fellBack, via: r.via,
-    trace_id: r.traceId,
+    trace_id: r.traceId, cache: { status: r.cache.status, reason: r.cache.reason, age_seconds: r.cache.ageSeconds },
   };
 }
 
@@ -86,6 +87,13 @@ async function handle(m: Msg): Promise<Msg> {
       return { ok: true, ...(await client.report(m.rows ?? [])) };
     case "flush":
       return { ok: true, pending: await client.flush() };
+    case "outcome": {
+      const r = await client.outcome({
+        name: m.name, unit: m.unit, tenant: m.tenant, entity: m.entity, callId: m.call_id, value: m.value, at: m.at, externalId: m.external_id,
+      });
+      if (r.error) throw r.error; // answered as a failed method
+      return { ok: true, inserted: r.inserted, duplicates: r.duplicates };
+    }
     default:
       return { ok: false, error: { code: "driver", message: `unknown op ${m.op}`, status: 0 } };
   }
