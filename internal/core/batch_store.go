@@ -74,6 +74,76 @@ type JobMove struct {
 	DropText bool
 }
 
-// BatchSchedulerStore holds what the scheduler moves: leases, chunks and row moves. Methods: task 04
-// (scheduler); task 05 (submit and ingest) may add.
-type BatchSchedulerStore interface{}
+// BatchSchedulerStore holds what the scheduler moves: leases, chunks and row moves. Every move is a
+// compare-and-set. Task 05 may add methods.
+type BatchSchedulerStore interface {
+	// TakeDueJobs leases up to limit jobs in running or canceling whose next_tick_at <= now and whose
+	// lease lapsed (lease_until < now or null) or is node's: SELECT ... ORDER BY next_tick_at LIMIT ...
+	// FOR UPDATE SKIP LOCKED, then lease_node = node, lease_until = now + lease, in one transaction.
+	TakeDueJobs(ctx context.Context, node string, now time.Time, lease time.Duration, limit int) ([]LeasedJob, error)
+	// RenewJobLease sets lease_until = now + lease and next_tick_at = next while node holds the lease;
+	// false when another node holds it.
+	RenewJobLease(ctx context.Context, jobID, node string, now time.Time, lease time.Duration, next time.Time) (bool, error)
+	// QueuedRows answers up to limit queued rows of a job in seq order, without Request and Result.
+	QueuedRows(ctx context.Context, jobID string, limit int) ([]BatchRow, error)
+	// ChunkRows answers a chunk's rows in seq order, with their sealed Request.
+	ChunkRows(ctx context.Context, chunkID string) ([]BatchRow, error)
+	// CreateChunk inserts c in state planned and moves the rows seqs from queued to running with
+	// chunk_id = c.ID and lane = c.Lane, by compare-and-set, updating the job's counts, in one
+	// transaction. Rows no longer queued are left out; c.Rows is the number moved. When none moved it
+	// inserts nothing and answers nil.
+	CreateChunk(ctx context.Context, c BatchChunk, seqs []int64) (*BatchChunk, error)
+	// MoveChunk moves a chunk by compare-and-set and applies m; ErrConflict when it is not in from.
+	MoveChunk(ctx context.Context, chunkID string, from, to ChunkState, m ChunkMove) (*BatchChunk, error)
+	// ListChunks answers a job's chunks in the given states (every state when none), oldest first.
+	ListChunks(ctx context.Context, jobID string, states ...ChunkState) ([]BatchChunk, error)
+	// TakePollableChunks takes up to limit batch-lane chunks of a job in running or canceling whose
+	// next_poll_at <= now and whose poll lease lapsed, and sets poll_lease_until = now + lease.
+	TakePollableChunks(ctx context.Context, jobID string, now time.Time, lease time.Duration, limit int) ([]BatchChunk, error)
+	// SetChunkPoll sets next_poll_at and poll_every_s, and clears poll_lease_until.
+	SetChunkPoll(ctx context.Context, chunkID string, next time.Time, everyS int) error
+	// MoveRows applies each move by compare-and-set (WHERE job_id AND seq AND state = From) and updates
+	// the job's counts and totals in the same transaction. It answers how many rows moved.
+	MoveRows(ctx context.Context, jobID string, moves []RowMove) (int, error)
+	// AddJobTotals adds d to the job's totals and to totals.by_lane[lane]: money recorded with no row move.
+	AddJobTotals(ctx context.Context, jobID, lane string, d LaneTotals) error
+	// ActiveChunks counts the project's vendor batches (batch-lane chunks) in submitting, running or
+	// canceling, by vendor.
+	ActiveChunks(ctx context.Context, project string) (map[string]int, error)
+}
+
+// LeasedJob is a job this process now leases. From is the node whose lapsed lease it took over; ""
+// when it held none, or held it itself.
+type LeasedJob struct {
+	Job  BatchJob
+	From string
+}
+
+// ChunkMove is what a chunk move also writes. A nil field is left as it is.
+type ChunkMove struct {
+	VendorBatchID     *string
+	VendorFiles       []string // nil leaves them
+	SubmittedAt       *time.Time
+	CancelRequestedAt *time.Time
+	EndedAt           *time.Time
+	NextPollAt        *time.Time
+	PollEveryS        *int
+	Counts            *RowCounts
+	Error             *string
+}
+
+// RowMove moves one row. Fields set to their zero value are left as they are, except where noted.
+type RowMove struct {
+	Seq          int64
+	From, To     RowState
+	ChunkID      *string // "" clears it
+	Lane         *string
+	Exclude      string        // a TargetKey.String() appended to excluded
+	Attempt      *BatchAttempt // appended to attempt_log (jsonb ||); attempts + 1; cost_usd + Attempt.CostUSD
+	SyncEquivUSD float64       // added to the job's totals with the attempt
+	Result       []byte        // sealed answer; set when not nil
+	ErrorKind    ErrorKind     // set, with ErrorMessage, when To is failed or canceled
+	ErrorMessage string
+	DropText     bool // request = NULL, and the job's bytes less the row's bytes
+	Sensitive    bool // sets sensitive = true; false leaves it
+}
