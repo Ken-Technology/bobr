@@ -2360,7 +2360,15 @@ paths:
         - $ref: "#/components/parameters/CallID"
       responses:
         "200":
-          description: The call's verdict rows. Adapters task 06 fills this in.
+          description: |
+            The call's verdict rows, one per item and question, ordered by
+            item id, then question id. A call with none (sensitive, failed,
+            not an evaluation, unknown, or another project's) answers an empty
+            list.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CallVerdicts"
         "401":
           $ref: "#/components/responses/Unauthorized"
         "403":
@@ -11282,6 +11290,18 @@ components:
         expires_at:
           type: string
           format: date-time
+
+    CallVerdicts:
+      type: object
+      description: The verdict rows of one call.
+      required: [call_id, verdicts]
+      properties:
+        call_id:
+          type: string
+        verdicts:
+          type: array
+          items:
+            $ref: "#/components/schemas/VerdictRow"
 
     # adapters: the evaluation call (internal/core/evaluation.go).
     EvalItem:
