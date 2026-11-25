@@ -1,0 +1,55 @@
+// Copyright 2026 The bobr Authors
+// SPDX-License-Identifier: Apache-2.0
+
+package core
+
+import "context"
+
+// Imager is an adapter that makes images from a prompt.
+type Imager interface {
+	Image(ctx context.Context, t Target, req *ImageRequest) (*ImageResponse, error)
+}
+
+// MaxImages is the most images one call may ask for.
+const MaxImages = 10
+
+// ImageRequest is the canonical image request. The model is the target's, never a field here.
+type ImageRequest struct {
+	Prompt         string `json:"prompt"`
+	N              int    `json:"n,omitempty"`    // 0: the vendor's default
+	Size           string `json:"size,omitempty"` // "1024x1024", ...
+	Quality        string `json:"quality,omitempty"`
+	ResponseFormat string `json:"response_format,omitempty"` // "url" | "b64_json"
+	Background     string `json:"background,omitempty"`
+	OutputFormat   string `json:"output_format,omitempty"`
+}
+
+// ImageResponse is the canonical image answer.
+type ImageResponse struct {
+	Created int64       `json:"created,omitempty"` // Unix seconds, as the vendor answered; 0 for none
+	Images  []ImageData `json:"images"`
+	Usage   Usage       `json:"usage"`
+}
+
+// ImageData is one image of an answer: a URL or base64 bytes, as the vendor gave it.
+type ImageData struct {
+	URL           string `json:"url,omitempty"`
+	B64JSON       string `json:"b64_json,omitempty"`
+	RevisedPrompt string `json:"revised_prompt,omitempty"`
+}
+
+// ImageFacts is the facts of an image call for Usage.Facts: "size" and "quality", each set only when it is
+// 1 to MaxFactLen characters with no control characters. nil when neither is set. Adapters call it with
+// the values the vendor answered, else the ones the request asked for.
+func ImageFacts(size, quality string) map[string]string {
+	var f map[string]string
+	for _, kv := range [...]struct{ key, value string }{{FactSize, size}, {FactQuality, quality}} {
+		if factText(kv.value, 1) {
+			if f == nil {
+				f = map[string]string{}
+			}
+			f[kv.key] = kv.value
+		}
+	}
+	return f
+}

@@ -80,6 +80,81 @@ Only chat calls use a prompt. A call of another type, such as an embedding, igno
 
 The gateway fills the bound prompt into every call, before the response cache and before any vendor attempt. A text prompt becomes the first system part; the caller's own system text, if any, follows it. The caller's messages follow as they are.
 
+## Chat prompts
+
+A `chat` prompt is a list of messages. A message is a role, `system`, `user` or `assistant`, with its content, or a placeholder. A placeholder has a name and no role or content. Its name follows the variable name rule, and each name appears at most once. Variables in the content of every message are filled as in a text prompt.
+
+```json
+{"type": "chat", "messages": [
+  {"role": "system", "content": "Sort the ticket for {{product}}."},
+  {"placeholder": "messages"},
+  {"role": "assistant", "content": "Category:"}
+]}
+```
+
+The gateway builds a call from a chat prompt this way:
+
+1. The prompt's system messages go first into the system text, in their order, before the caller's own system text. A system message goes there wherever it sits in the list.
+2. The prompt's other messages keep their order. The placeholder `messages` takes the caller's messages, at its place.
+3. With no `messages` placeholder, the caller's messages come after the prompt's.
+4. Any other placeholder is removed: nothing fills it at the gateway.
+
+So with `support.triage` bound to the prompt above, this call:
+
+```json
+{"operation": "support.triage",
+ "variables": {"product": "Widget"},
+ "request": {"messages": [
+   {"role": "user", "content": [{"type": "text", "text": "Order 1 is late"}]},
+   {"role": "user", "content": [{"type": "text", "text": "And order 2"}]}]}}
+```
+
+sends the vendor these messages, in this order:
+
+```text
+system:    Sort the ticket for Widget.
+user:      Order 1 is late
+user:      And order 2
+assistant: Category:
+```
+
+A missing required variable in any message refuses the call, as with a text prompt. Like a text prompt, a chat prompt fills only chat calls: a call of another operation type, such as an embedding, ignores it.
+
+### The chat prompt file
+
+A chat prompt file is a `.prompt.md` file whose front matter has `type: chat`. Its body is sections, which read well on GitHub. Each section opens with a line that is exactly one of these:
+
+- `## system`
+- `## user`
+- `## assistant`
+- `## placeholder: <name>`
+
+The lines after it, up to the next section line, are the message's content. A placeholder section is empty. Any other line is content, so `## tool` and `## System` are text. Text before the first section line must be blank.
+
+```markdown
+---
+name: support/triage
+type: chat
+---
+## system
+Sort the ticket for {{product}}.
+
+## placeholder: messages
+
+## assistant
+Category:
+```
+
+One blank line between sections is a separator, not content, and the file's last line end is not content either. A file with no blank line between sections reads the same. So a file bobr writes reads back as the prompt it was written from, and pushing it unchanged makes no new version. `bobr prompt set support/triage --file triage.prompt.md --reason "first version"` sets a prompt from the file.
+
+A chat prompt file cannot hold three things, and bobr refuses to write a prompt that has one, naming the message by its position:
+
+- a line in a message that reads as a section line, such as `## user` or `## placeholder: history`;
+- a carriage return: a file's `\r\n` line ends read as `\n`;
+- a message with a role other than `system`, `user` and `assistant`.
+
+The file form follows the idea of Prompty's file format (MIT). No code is taken from it.
+
 ## Sending variables
 
 Each call route takes the variables in its own place.

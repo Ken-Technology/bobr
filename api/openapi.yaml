@@ -2208,24 +2208,72 @@ paths:
     post:
       operationId: createOCR
       tags: [gateway]
-      summary: Read the text of a document or an image
+      summary: Read the text of a document or an image, in Mistral's format
+      description: >-
+        Reads the text of a document or an image, page by page, in Mistral's OCR format, so Mistral's own client
+        works against bobr. The document is a URL or a base64 data URI, and goes to the vendor as it is: bobr
+        fetches nothing. The vendor counts the pages; the call is priced per page. A call is captured when a chat
+        call of the same operation would be: the capture holds the parameters and each page's markdown, and a
+        descriptor (a data URI's media type, size and SHA-256, or a URL's host only) in place of the document and
+        of each page image.
       x-bobr-role: call
       security:
         - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/OperationHeader"
+        - $ref: "#/components/parameters/TenantHeader"
+        - $ref: "#/components/parameters/EntityHeader"
+        - $ref: "#/components/parameters/UnitHeader"
+        - $ref: "#/components/parameters/RunHeader"
+        - $ref: "#/components/parameters/VariantHeader"
+        - $ref: "#/components/parameters/PromptHeader"
+        - $ref: "#/components/parameters/CacheControlHeader"
+        - $ref: "#/components/parameters/TraceParentHeader"
+        - $ref: "#/components/parameters/TraceStateHeader"
+        - $ref: "#/components/parameters/PickHeader"
+        - $ref: "#/components/parameters/PrivacyHeader"
+        - $ref: "#/components/parameters/DeadlineHeader"
       requestBody:
         required: true
         content:
           application/json:
             schema:
-              type: object
+              $ref: "#/components/schemas/OCRCallRequest"
       responses:
         "200":
-          description: The pages' text. Adapters task 05 fills this in.
-        "401":
-          $ref: "#/components/responses/Unauthorized"
-        "403":
-          $ref: "#/components/responses/Forbidden"
-        "404":
+          description: The pages' text, in page order.
+          headers:
+            X-Bobr-Call-Id:
+              $ref: "#/components/headers/CallId"
+            X-Bobr-Vendor:
+              $ref: "#/components/headers/Vendor"
+            X-Bobr-Model:
+              $ref: "#/components/headers/Model"
+            X-Bobr-Variant:
+              $ref: "#/components/headers/Variant"
+            X-Bobr-Cost:
+              $ref: "#/components/headers/Cost"
+            X-Bobr-Fell-Back:
+              $ref: "#/components/headers/FellBack"
+            X-Bobr-Cache-Age:
+              $ref: "#/components/headers/CacheAge"
+            X-Bobr-Cache-Reason:
+              $ref: "#/components/headers/CacheReason"
+            X-Bobr-Budget:
+              $ref: "#/components/headers/Budget"
+            X-Bobr-Trace-Id:
+              $ref: "#/components/headers/TraceId"
+            X-Bobr-Overhead-Ms:
+              $ref: "#/components/headers/OverheadMs"
+            X-Bobr-Payer:
+              $ref: "#/components/headers/Payer"
+            X-Bobr-Privacy:
+              $ref: "#/components/headers/Privacy"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OCRCallResponse"
+        default:
           $ref: "#/components/responses/OpenAIError"
 
   /v1/images/generations:
@@ -2233,23 +2281,71 @@ paths:
       operationId: createImage
       tags: [gateway]
       summary: Generate images from a prompt, in OpenAI's format
+      description: >-
+        Generates images from a prompt in OpenAI's format. An image comes back as the vendor gave it, a URL or
+        base64; bobr never fetches a URL. The call is priced per image. A timeout stops the call rather than
+        sending it to the next vendor, since an image vendor that timed out may still be generating and billing,
+        unless the route vendor sets its own action for timeout in its on map. A call is captured when a chat call
+        of the same operation would be: the capture holds the prompt and the parameters, and a descriptor (a
+        base64 image's media type, size and SHA-256, or a URL's host only) in place of each image.
       x-bobr-role: call
       security:
         - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/OperationHeader"
+        - $ref: "#/components/parameters/TenantHeader"
+        - $ref: "#/components/parameters/EntityHeader"
+        - $ref: "#/components/parameters/UnitHeader"
+        - $ref: "#/components/parameters/RunHeader"
+        - $ref: "#/components/parameters/VariantHeader"
+        - $ref: "#/components/parameters/PromptHeader"
+        - $ref: "#/components/parameters/CacheControlHeader"
+        - $ref: "#/components/parameters/TraceParentHeader"
+        - $ref: "#/components/parameters/TraceStateHeader"
+        - $ref: "#/components/parameters/PickHeader"
+        - $ref: "#/components/parameters/PrivacyHeader"
+        - $ref: "#/components/parameters/DeadlineHeader"
       requestBody:
         required: true
         content:
           application/json:
             schema:
-              type: object
+              $ref: "#/components/schemas/ImageCallRequest"
       responses:
         "200":
-          description: The images. Adapters task 05 fills this in.
-        "401":
-          $ref: "#/components/responses/Unauthorized"
-        "403":
-          $ref: "#/components/responses/Forbidden"
-        "404":
+          description: The images, in the order the vendor answered them.
+          headers:
+            X-Bobr-Call-Id:
+              $ref: "#/components/headers/CallId"
+            X-Bobr-Vendor:
+              $ref: "#/components/headers/Vendor"
+            X-Bobr-Model:
+              $ref: "#/components/headers/Model"
+            X-Bobr-Variant:
+              $ref: "#/components/headers/Variant"
+            X-Bobr-Cost:
+              $ref: "#/components/headers/Cost"
+            X-Bobr-Fell-Back:
+              $ref: "#/components/headers/FellBack"
+            X-Bobr-Cache-Age:
+              $ref: "#/components/headers/CacheAge"
+            X-Bobr-Cache-Reason:
+              $ref: "#/components/headers/CacheReason"
+            X-Bobr-Budget:
+              $ref: "#/components/headers/Budget"
+            X-Bobr-Trace-Id:
+              $ref: "#/components/headers/TraceId"
+            X-Bobr-Overhead-Ms:
+              $ref: "#/components/headers/OverheadMs"
+            X-Bobr-Payer:
+              $ref: "#/components/headers/Payer"
+            X-Bobr-Privacy:
+              $ref: "#/components/headers/Privacy"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ImageCallResponse"
+        default:
           $ref: "#/components/responses/OpenAIError"
 
   /admin/v1/calls/{id}/verdicts:
@@ -15330,6 +15426,146 @@ components:
               type: integer
             total_tokens:
               type: integer
+    OCRCallRequest:
+      type: object
+      required: [document]
+      additionalProperties: true
+      properties:
+        model:
+          type: string
+        document:
+          $ref: "#/components/schemas/OCRCallDocument"
+        pages:
+          type: array
+          description: 0-based page indexes, each once; leave it out for every page.
+          maxItems: 1000
+          items:
+            type: integer
+            minimum: 0
+        include_image_base64:
+          type: boolean
+    OCRCallDocument:
+      type: object
+      required: [type]
+      additionalProperties: true
+      properties:
+        type:
+          type: string
+          enum:
+            - document_url
+            - image_url
+        document_url:
+          type: string
+          description: An http or https URL, or a base64 data URI. Required when type is document_url.
+        image_url:
+          description: An http or https URL, or a base64 data URI, as a string or as an object with url. Required when type is image_url.
+          oneOf:
+            - type: string
+            - type: object
+              required: [url]
+              additionalProperties: true
+              properties:
+                url:
+                  type: string
+        document_name:
+          type: string
+          maxLength: 255
+    OCRCallResponse:
+      type: object
+      required: [pages, model, usage_info]
+      properties:
+        pages:
+          type: array
+          items:
+            $ref: "#/components/schemas/OCRCallPage"
+        model:
+          type: string
+          description: The vendor's model, as it answered.
+        usage_info:
+          type: object
+          required: [pages_processed]
+          properties:
+            pages_processed:
+              type: integer
+    OCRCallPage:
+      type: object
+      required: [index, markdown, images, dimensions]
+      properties:
+        index:
+          type: integer
+        markdown:
+          type: string
+        images:
+          type: array
+          description: The vendor's image objects, as it sent them.
+          items:
+            type: object
+        dimensions:
+          description: The vendor's dimensions object, as it sent it; null when it sent none.
+          type: [object, "null"]
+    ImageCallRequest:
+      type: object
+      required: [prompt]
+      additionalProperties: true
+      properties:
+        model:
+          type: string
+        prompt:
+          type: string
+          minLength: 1
+        n:
+          type: integer
+          minimum: 1
+          maximum: 10
+        size:
+          type: string
+          maxLength: 32
+        quality:
+          type: string
+          maxLength: 32
+        response_format:
+          type: string
+          enum:
+            - url
+            - b64_json
+        background:
+          type: string
+          maxLength: 32
+        output_format:
+          type: string
+          maxLength: 32
+    ImageCallResponse:
+      type: object
+      required: [created, data]
+      properties:
+        created:
+          type: integer
+          format: int64
+          description: Unix seconds.
+        data:
+          type: array
+          items:
+            $ref: "#/components/schemas/ImageCallData"
+        usage:
+          type: object
+          description: Present when the vendor reported tokens.
+          properties:
+            input_tokens:
+              type: integer
+            output_tokens:
+              type: integer
+            total_tokens:
+              type: integer
+    ImageCallData:
+      type: object
+      properties:
+        url:
+          type: string
+          description: The vendor's URL, passed on as it is; bobr never fetches it.
+        b64_json:
+          type: string
+        revised_prompt:
+          type: string
     TranscriptionForm:
       type: object
       description: OpenAI's multipart transcription form. Other fields (temperature, include[], ...) are ignored; stream set to true is refused.
