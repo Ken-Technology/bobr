@@ -50,6 +50,8 @@ var contractArgs = map[string][]string{
 	"query": {"--measure", "calls"},
 	// channel set needs a valid type, and a webhook needs a URL.
 	"channel set": {"hook", "--type", "webhook", "--url", "http://127.0.0.1:9/hook", "--reason", "test"},
+	// prompts: prompt set needs one of --text and --file. The name has no / so the --curl check finds the path.
+	"prompt set": {"support-a", "--text", "Hi {{name}}"},
 }
 
 // contractFile is a registry file TestCLIContract writes, which contractLine passes for a File argument

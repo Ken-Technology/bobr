@@ -49,6 +49,7 @@ export const CALL_FACETS: Facet[] = [
   { key: 'status', label: 'status', values: ['ok', 'error', 'refused'] },
   { key: 'tier', label: 'tier', check: (v) => (/^[1-9]\d*$/.test(v) ? undefined : 'tier takes a whole number from 1.') },
   { key: 'tenant', label: 'tenant' },
+  { key: 'payer', label: 'payer', values: ['operator', 'tenant'] },
   { key: 'since', label: 'since', check: when('since') },
   { key: 'until', label: 'until', check: when('until') },
 ];
@@ -81,6 +82,7 @@ const ERROR_WORDS: Record<string, string> = {
   limited: "Over bobr's limit",
   context_length: 'Too long for this model',
   unavailable: 'Not served here',
+  privacy: 'No vendor meets the privacy need',
 };
 
 // errorWords is an error kind in words; a kind it does not know stays as it is.
@@ -93,6 +95,11 @@ export function statusOf(r: CallRow): { tone: 'ok' | 'fail' | 'warn'; text: stri
   if (r.status === 'ok') return { tone: 'ok', text: 'Success' };
   if (r.status === 'refused') return { tone: 'warn', text: 'Refused' };
   return { tone: 'fail', text: r.error_kind ? errorWords(r.error_kind) : 'Failed' };
+}
+
+// pickOf says what a row's pick did: undefined for none, stale when the model that ran is not the pick.
+export function pickOf(r: CallRow): { picked: string; stale: boolean } | undefined {
+  return r.picked ? { picked: r.picked, stale: r.picked !== r.model } : undefined;
 }
 
 // finishNote is the note under an answer that did not end on its own, or undefined.

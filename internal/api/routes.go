@@ -232,6 +232,55 @@ func (a *API) Routes() []Route {
 
 		{"GET /metrics", core.RoleRead, FormatAdmin, a.serveMetrics},
 
+		// observability: agent traces.
+		{"GET /admin/v1/traces", core.RoleRead, FormatAdmin, a.listTraces},
+
+		{"GET /admin/v1/traces/{trace_id}", core.RoleRead, FormatAdmin, a.getTrace},
+
+		{"GET /admin/v1/traces/{trace_id}/spans/{span_id}", core.RoleRead, FormatAdmin, a.getSpan},
+
+		{"GET /admin/v1/traces/{trace_id}/otlp", core.RoleRead, FormatAdmin, a.getTraceOTLP},
+
+		{"GET /admin/v1/traces/{trace_id}/scores", core.RoleRead, FormatAdmin, a.listTraceScores},
+
+		{"POST /admin/v1/traces/send", core.RoleAdmin, FormatAdmin, a.sendTraces},
+
+		{"DELETE /admin/v1/traces/{trace_id}", core.RoleAdmin, FormatAdmin, a.deleteTrace},
+
+		{"POST /admin/v1/traces/delete", core.RoleAdmin, FormatAdmin, a.deleteTraces},
+
+		{"GET /admin/v1/sessions", core.RoleRead, FormatAdmin, a.listSessions},
+
+		{"GET /admin/v1/sessions/{session_id}", core.RoleRead, FormatAdmin, a.getSession},
+
+		{"GET /admin/v1/sessions/{session_id}/scores", core.RoleRead, FormatAdmin, a.listSessionScores},
+
+		{"GET /admin/v1/users", core.RoleRead, FormatAdmin, a.listUsers},
+
+		{"GET /admin/v1/users/{user_id}", core.RoleRead, FormatAdmin, a.getUser},
+
+		{"GET /admin/v1/comments", core.RoleRead, FormatAdmin, a.listComments},
+
+		{"POST /admin/v1/comments", core.RoleChange, FormatAdmin, a.postComment},
+
+		{"DELETE /admin/v1/comments/{id}", core.RoleChange, FormatAdmin, a.deleteComment}, // own comments; admin deletes any (task 51)
+
+		{"GET /admin/v1/media/{id}", core.RoleRead, FormatAdmin, a.getMedia},
+
+		{"POST /api/public/otel/v1/traces", core.RoleCall, FormatLangfuse, a.langfuseOTLP},
+
+		{"GET /api/public/projects", core.RoleCall, FormatLangfuse, a.langfuseProjects},
+
+		{"POST /api/public/scores", core.RoleCall, FormatLangfuse, a.langfuseScores},
+
+		{"POST /api/public/ingestion", core.RoleCall, FormatLangfuse, a.langfuseIngestion},
+
+		{"POST /api/public/media", core.RoleCall, FormatLangfuse, a.langfuseMediaStart},
+
+		{"PUT /api/public/media/{id}/upload", RoleNone, FormatLangfuse, a.langfuseMediaUpload}, // no key: a signed token (task 53)
+
+		{"PATCH /api/public/media/{id}", core.RoleCall, FormatLangfuse, a.langfuseMediaPatch},
+
 		{"POST /mcp", core.RoleCall, FormatAdmin, a.mcpPost}, // each tool's route checks its own role
 
 		// budgets: the budgets workstream's routes; each handler is in its owner's file in internal/api.

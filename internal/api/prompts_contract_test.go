@@ -84,17 +84,12 @@ func TestPromptObjectWrite(t *testing.T) {
 func TestPromptRoutesNotBuilt(t *testing.T) {
 	srv := servertest.Start(t)
 	for _, c := range []struct{ pattern, path, body string }{
-		{"GET /admin/v1/prompts", "/admin/v1/prompts", ""},
-		{"GET /admin/v1/prompts/{name}", "/admin/v1/prompts/support%2Fa", ""},
 		{"GET /admin/v1/prompts/{name}/versions", "/admin/v1/prompts/support%2Fa/versions", ""},
 		{"GET /admin/v1/prompts/{name}/diff", "/admin/v1/prompts/support%2Fa/diff?from=1&to=2", ""},
 		{"GET /admin/v1/prompts/{name}/stats", "/admin/v1/prompts/support%2Fa/stats", ""},
-		{"PUT /admin/v1/prompts/{name}/labels/{label}", "/admin/v1/prompts/support%2Fa/labels/production", `{"version":1}`},
-		{"DELETE /admin/v1/prompts/{name}/labels/{label}", "/admin/v1/prompts/support%2Fa/labels/production", ""},
 		{"POST /admin/v1/prompts/{name}/check", "/admin/v1/prompts/support%2Fa/check", `{"version":1}`},
 		{"POST /admin/v1/prompts/render", "/admin/v1/prompts/render", `{"name":"support/a"}`},
 		{"POST /admin/v1/prompts/push", "/admin/v1/prompts/push", `{"prompts":[]}`},
-		{"PUT /admin/v1/operations/{name}/prompt", "/admin/v1/operations/support.reply/prompt", `{"prompt":null}`},
 		{"POST /admin/v1/playground/runs", "/admin/v1/playground/runs", `{"columns":[{"operation":"support.reply"}]}`},
 		{"GET /v1/prompts/{name}", "/v1/prompts/support%2Fa", ""},
 		{"GET /v1/prompts", "/v1/prompts", ""},
