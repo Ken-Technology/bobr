@@ -43,6 +43,27 @@ Besides `Tenant`, a `CallRequest` can set `Entity`, `Unit`, `Session`, `Run` (th
 
 `ResolveAsync` returns the config a direct call would run with: the named `Variant`, or, when none is named, the operation's stable variant (bobr's `fallback=true`), never an A/B arm. A `ResolveQuery` takes no unit. The answer has the typed fields, and `Raw`, bobr's JSON as it was sent. `ReportAsync` posts ledger rows made elsewhere, as `JsonObject`s in bobr's `CallRow` shape. `FlushAsync` posts the rows of direct calls that are still queued and returns how many are left.
 
+## Response cache
+
+When the operation's settings turn the gateway's response cache on, a call may be answered from a stored answer. A `CallRequest` can steer it with `Cache`, a `CacheOptions` sent as `X-Bobr-Cache-Control`:
+
+- `NoCache = true` - skip the stored answer, call the vendor and store the fresh one.
+- `NoStore = true` - do not store this answer.
+- `MaxAgeSeconds` - accept only a stored answer younger than this many seconds, from 0 to 31536000 (any other is not sent).
+
+```csharp
+var reply = await bobr.CallAsync(new CallRequest
+{
+    Operation = "support.reply",
+    Messages = [new Message("user", "Where is my order?")],
+    Tenant = "acme",
+    Cache = new CacheOptions { NoStore = true },
+});
+Console.WriteLine($"{reply.Cache.Status} {reply.Cache.Reason} {reply.Cache.AgeSeconds}");
+```
+
+Every call and stream result has `Cache`, a `CacheResult`: `Status` (`off`, `hit`, `miss`, `partial`, `bypass`, `refresh`, or a value added later), `Reason` (why, such as `not_found`, `too_old`, `no_cache` or `no_tenant`; `""` when there is none) and `AgeSeconds` (on a hit, how old the stored answer is; else 0). A hit costs 0 and has no vendor. A direct call while the gateway is down has no response cache: its status is `off`.
+
 ## When the gateway is down
 
 The gateway is down when a request gets no HTTP answer, or a 502, 503 or 504 without an `X-Bobr-Call-Id` header. Then, if the app holds a key for the operation's first vendor and that vendor speaks the OpenAI format, the client calls it directly with the last config it resolved for that operation, tenant, entity and variant (the stable variant for a call that names none, never the A/B arm one unit drew), and posts the call's ledger row once the gateway answers again. With no key, no cached config or another kind of vendor, the call fails with `gateway_unreachable`. So does a call whose config bobr marked `no_direct_fallback` (a rule that must hold even while the gateway is down): it never goes to the vendor directly. A call that names a variant falls back only on that variant's own config. The direct call goes only to an https endpoint or one on this machine: the app's vendor key never travels over plain http.

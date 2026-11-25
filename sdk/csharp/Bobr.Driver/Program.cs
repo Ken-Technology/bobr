@@ -139,6 +139,9 @@ static CallRequest Request(JsonObject m) => new()
     Variant = (string?)m["variant"],
     TraceParent = (string?)m["traceparent"],
     TraceState = (string?)m["tracestate"],
+    Cache = m["cache"] is JsonObject cache
+        ? new CacheOptions { NoCache = (bool?)cache["no_cache"] ?? false, NoStore = (bool?)cache["no_store"] ?? false, MaxAgeSeconds = (int?)cache["max_age_seconds"] }
+        : null,
 };
 
 static JsonObject Wire(CallResult r) => new()
@@ -159,6 +162,7 @@ static JsonObject Wire(CallResult r) => new()
     ["fell_back"] = r.FellBack,
     ["via"] = r.Via,
     ["trace_id"] = r.TraceId,
+    ["cache"] = new JsonObject { ["status"] = r.Cache.Status, ["reason"] = r.Cache.Reason, ["age_seconds"] = r.Cache.AgeSeconds },
 };
 
 // InSpan runs run inside a new activity that is a child of m["active_span"] (R15): the same trace id and flags, its

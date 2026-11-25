@@ -1,0 +1,13 @@
+{
+  "status": 404,
+  "headers": {},
+  "body": {
+    "error": {
+      "message": "The model `dall-e-4` does not exist or you do not have access to it.",
+      "type": "invalid_request_error",
+      "param": null,
+      "code": "model_not_found"
+    }
+  },
+  "kind": "unavailable"
+}
