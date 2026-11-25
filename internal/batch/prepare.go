@@ -1,0 +1,121 @@
+// Copyright 2026 The bobr Authors
+// SPDX-License-Identifier: Apache-2.0
+
+package batch
+
+import (
+	"context"
+	"errors"
+
+	"github.com/Ken-Technology/bobr/internal/core"
+)
+
+// Preparing a row: its request made ready for a vendor batch by the same rules (*api.API).Call applies to a live
+// request, in the same order.
+
+// msgPromptFill is the error of a row whose prompt fill failed. It is fixed text: a filler's error may quote
+// the row's variables.
+const msgPromptFill = "the operation's prompt could not be filled for the row"
+
+// prepared is one row ready for a vendor batch.
+type prepared struct {
+	Row           core.BatchRow
+	Item          core.BatchItem // CustomID customID(seq, attempts+1)
+	Attempt       int
+	ThinkingAsked core.ThinkingLevel
+	ThinkingSent  core.ThinkingLevel
+	Prompt        core.PromptUse
+}
+
+// prepareRow opens the row's text and prepares it as Call prepares a request for target t. A failure
+// answers a RowFailure (kind bad_request) and, for a prompt fill error, refused true; its message never
+// holds the row's text.
+func prepareRow(ctx context.Context, tk *Tick, job *core.BatchJob, res *core.Resolved, t core.Target, row core.BatchRow) (p prepared, fail *RowFailure, refused bool) {
+	key := core.TargetKey{Vendor: t.Vendor, VendorModel: t.VendorModel, Lane: core.LaneBatch}
+	failed := func(msg string) *RowFailure {
+		r := row
+		r.Request = nil // the Outcome step never needs the text
+		return &RowFailure{Row: r, Target: key, Kind: core.ErrBadRequest, Message: msg}
+	}
+	text, err := tk.Env.OpenText(job.ID, row.ID, row.Request)
+	if err != nil || text.Request == nil && text.Embed == nil {
+		return p, failed(msgRowNotOpened), false
+	}
+	p = prepared{Row: row, Attempt: row.Attempts + 1}
+	id := customID(row.Seq, p.Attempt)
+	if text.Request == nil {
+		p.Item = core.BatchItem{CustomID: id, Type: core.TypeEmbedding, Embed: text.Embed} // sent as it is
+		return p, nil, false
+	}
+
+	// The registry wins over the request: Call's rules, in Call's order.
+	req := *text.Request
+	if res.Settings.MaxTokens > 0 {
+		req.MaxTokens = res.Settings.MaxTokens
+	}
+	if res.Settings.Temperature != nil {
+		temp := *res.Settings.Temperature
+		req.Temperature = &temp
+	}
+	asked := res.Settings.Thinking
+	if asked == core.ThinkingUnset {
+		asked = req.Thinking
+	}
+	if p.Prompt, err = tk.Parts.Prompts.Fill(ctx, res, &req, ""); err != nil {
+		tk.log().Debug("batch: a row's prompt fill failed", "job", job.ID, "row", row.ID, "class", errClass(err))
+		return prepared{}, failed(msgPromptFill), true
+	}
+	if res.Settings.Thinking == core.ThinkingUnset {
+		asked = req.Thinking // the filler may set it; the registry still wins
+	}
+	caps := res.Model.Capabilities
+	if t.Route.Capabilities != nil {
+		caps = *t.Route.Capabilities
+	}
+	req.Thinking = tk.Parts.Thinking.Map(caps, asked)
+	p.ThinkingAsked, p.ThinkingSent = asked, req.Thinking
+	p.Item = core.BatchItem{CustomID: id, Type: core.TypeChat, Request: &req}
+	return p, nil, false
+}
+
+// errClass names an error by its class only, for a log line: a prompt filler's text may quote row variables.
+func errClass(err error) string {
+	switch {
+	case errors.Is(err, core.ErrNotFound):
+		return "not_found"
+	case errors.Is(err, core.ErrInvalid):
+		return "invalid"
+	}
+	return "other"
+}
+
+// groups resolves each (tenant, entity, unit) group of a job's rows once, for one round.
+type groups struct {
+	tk   *Tick
+	job  *core.BatchJob
+	snap *core.Snapshot
+	res  map[groupKey]*core.Resolved
+	errs map[groupKey]error
+}
+
+func newGroups(tk *Tick, job *core.BatchJob, snap *core.Snapshot) *groups {
+	return &groups{tk: tk, job: job, snap: snap, res: map[groupKey]*core.Resolved{}, errs: map[groupKey]error{}}
+}
+
+// of is the resolve of the row's group; its error never holds row text.
+func (g *groups) of(ctx context.Context, r core.BatchRow) (*core.Resolved, error) {
+	k := groupKey{r.Tenant, r.Entity, r.Unit}
+	if res, ok := g.res[k]; ok {
+		return res, nil
+	}
+	if err, ok := g.errs[k]; ok {
+		return nil, err
+	}
+	res, err := resolveGroup(ctx, g.tk, g.job, g.snap, k)
+	if err != nil {
+		g.errs[k] = err
+		return nil, err
+	}
+	g.res[k] = res
+	return res, nil
+}
