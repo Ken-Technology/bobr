@@ -1,0 +1,80 @@
+/* Copyright 2026 The bobr Authors */
+/* SPDX-License-Identifier: Apache-2.0 */
+
+/* The catalog screen. Every rule sits under .ct, the screen's root, so nothing reaches another screen. */
+.ct{display:flex;flex:1;min-height:0;flex-direction:column}
+.ct .content{max-width:1240px}
+.ct .ct-stack{display:flex;flex-direction:column;gap:16px}
+.ct .ct-two{display:grid;grid-template-columns:1fr 1fr;gap:16px;align-items:start}
+.ct .ct-note{margin:0;padding:4px 16px 16px;font-size:13.5px;color:var(--muted)}
+.ct .ct-note p{margin:0}
+.ct .ct-note p + p{margin-top:8px}
+.ct .ct-cmd{color:var(--text-2);overflow-wrap:anywhere}
+.ct .ct-err{font-size:12.5px;color:var(--red)}
+.ct .ct-note.ct-err{font-size:13.5px}
+.ct .ct-hint{font-size:12.5px}
+.ct .ct-r{text-align:right}
+.ct .ct-ell{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ct .ct-link{color:var(--violet)}
+.ct .ct-link:hover{text-decoration:underline;text-underline-offset:3px}
+.ct .ct-name{font-weight:500;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ct a.ct-name:hover{color:var(--violet)}
+
+/* the week's changes and the filter */
+.ct .ct-week{margin-bottom:16px}
+.ct .ct-lines{margin:0;padding:2px 16px 14px;list-style:none;display:flex;flex-direction:column;gap:6px;font-size:13.5px}
+.ct .ct-lines li{overflow-wrap:anywhere}
+.ct .ct-lines + .ct-note{margin-top:-6px}
+.ct .ct-filter{margin-bottom:16px}
+
+/* list rows, edge to edge, as the registry's */
+.ct .ct-tr{display:grid;align-items:center;gap:12px;min-height:40px;padding:0 16px;border-top:1px solid var(--line);font-size:13.5px;transition:background-color 150ms var(--ease)}
+.ct .ct-tr:not(.th):hover{background:var(--hover)}
+.ct .ct-tr.th{min-height:34px;font-size:12px;color:var(--muted);border-top:0}
+.ct .ct-list > .ct-tr:last-child,.ct .ct-offers > .ct-tr:last-child{border-radius:0 0 10px 10px}
+.ct .ct-model{grid-template-columns:minmax(0,1.4fr) minmax(0,1fr) 104px 112px 80px}
+.ct .ct-more{display:flex;align-items:center;gap:10px;padding:8px 16px 12px;border-top:1px solid var(--line)}
+
+/* one identity */
+.ct .ct-facts{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px 24px;margin:0;padding:6px 16px 16px;font-size:13.5px}
+.ct .ct-facts dt{font-size:12px;color:var(--muted)}
+.ct .ct-facts dd{margin:2px 0 0;font-weight:500;overflow-wrap:anywhere}
+.ct .ct-offer{grid-template-columns:minmax(0,96px) minmax(0,1.1fr) 68px 68px 72px 60px minmax(0,1fr) 108px minmax(0,1.3fr) 76px;padding:6px 16px}
+.ct .ct-offer > *{min-width:0;overflow-wrap:anywhere}
+.ct .ct-offer > :nth-child(n+3):nth-child(-n+6){text-align:right}
+.ct .ct-offer.th{padding:0 16px}
+.ct .ct-names{margin:0;padding:4px 16px 16px;list-style:none;display:flex;flex-direction:column;gap:8px;font-size:13.5px}
+
+/* the family timeline: a line through one dot per member, this model's dot filled */
+.ct .ct-tl{margin:0;padding:2px 16px 12px;list-style:none}
+.ct .ct-tl li{position:relative;display:grid;grid-template-columns:84px 12px minmax(0,1fr) auto;gap:12px;align-items:center;min-height:38px;font-size:13.5px}
+.ct .ct-tl li::before{content:"";position:absolute;left:101.5px;top:0;bottom:0;width:1px;background:var(--line)}
+.ct .ct-tl li:first-child::before{top:50%}
+.ct .ct-tl li:last-child::before{bottom:50%}
+.ct .ct-tl li:only-child::before{display:none}
+.ct .ct-tl i{position:relative;z-index:1;display:block;justify-self:center;width:9px;height:9px;border-radius:9px;background:var(--surface);box-shadow:inset 0 0 0 1.5px var(--faint)}
+.ct .ct-tl li.on i{background:var(--violet);box-shadow:none}
+.ct .ct-tl li.on .ct-name{color:var(--violet)}
+.ct .ct-date{font-size:12.5px;font-variant-numeric:tabular-nums;white-space:nowrap}
+.ct .ct-tl-end{display:flex;align-items:center;justify-content:flex-end;gap:10px}
+
+@media (max-width:767px){
+  .ct .ct-two{grid-template-columns:1fr}
+  .ct .ct-facts{grid-template-columns:repeat(2,minmax(0,1fr));gap:12px 16px;padding:6px 14px 14px}
+  .ct .ct-note,.ct .ct-lines,.ct .ct-names,.ct .ct-tl{padding-left:14px;padding-right:14px}
+  .ct .ct-tr{padding:0 14px}
+  .ct .ct-tr.th{display:none}
+  .ct .ct-list > .ct-tr:nth-child(2),.ct .ct-offers > .ct-tr:nth-child(2){border-top:0}
+  /* a model is a short card: identity and status, then the release date */
+  .ct .ct-model{grid-template-columns:minmax(0,1fr) auto;gap:2px 12px;padding:10px 14px}
+  .ct .ct-model > .ct-name{grid-row:1;grid-column:1}
+  .ct .ct-model > .ct-st{grid-row:1;grid-column:2}
+  .ct .ct-model > .ct-rel{grid-row:2;grid-column:1;font-size:12.5px}
+  .ct .ct-model > .ct-fam,.ct .ct-model > .ct-ctx{display:none}
+  /* an offer is a card of labelled values */
+  .ct .ct-offer{grid-template-columns:1fr 1fr;gap:10px 16px;padding:12px 14px}
+  .ct .ct-offer > :nth-child(n+3):nth-child(-n+6){text-align:left}
+  .ct .ct-offer > [data-label]::before{content:attr(data-label);display:block;margin-bottom:1px;font-size:12px;color:var(--muted)}
+  .ct .ct-tl li{grid-template-columns:84px 12px minmax(0,1fr);row-gap:0;padding:6px 0}
+  .ct .ct-tl-end{grid-column:3;justify-content:flex-start}
+}

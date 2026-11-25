@@ -173,7 +173,7 @@ type CallFilter struct {
 // SpendFilter selects and groups ledger rows for a spend report. It mirrors
 // the query of GET /admin/v1/spend. A zero field does not filter.
 type SpendFilter struct {
-	By        string // "group" | "operation" | "model" | "vendor" | "tier" | "status" | "day" | "run" | "lane" | "experiment" | "source" | "payer" | "tenant"; "" means "group"
+	By        string // "group" | "operation" | "model" | "vendor" | "tier" | "status" | "day" | "run" | "lane" | "experiment" | "source" | "payer" | "tenant" | "variant"; "" means "group"
 	Interval  string // "" | "day": "day" splits every row by UTC day and sets SpendRow.Day; not allowed with By "day"
 	Since     time.Time
 	Until     time.Time
