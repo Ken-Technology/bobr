@@ -223,6 +223,29 @@ public sealed class VendorEndpoint
 /// <summary>What the ledger did with reported rows: a row already stored is skipped.</summary>
 public sealed record ReportResult(int Inserted, int Skipped);
 
+/// <summary>One business result for a unit. Set exactly one subject: Unit, Tenant, Entity or CallId.</summary>
+public sealed record Outcome(string Name)
+{
+    public string? Unit { get; init; }
+    public string? Tenant { get; init; }
+    public string? Entity { get; init; }
+
+    /// <summary>X-Bobr-Call-Id of a call; bobr copies that call's unit, tenant and entity.</summary>
+    public string? CallId { get; init; }
+
+    /// <summary>Default 1 on the server.</summary>
+    public double? Value { get; init; }
+
+    /// <summary>When it happened. Default: when bobr receives it.</summary>
+    public DateTimeOffset? At { get; init; }
+
+    /// <summary>A repeat with the same id is stored once.</summary>
+    public string? ExternalId { get; init; }
+}
+
+/// <summary>What bobr stored. Error is set, and both counts are 0, when the outcome was not stored.</summary>
+public sealed record OutcomeResult(int Inserted, int Duplicates, BobrException? Error = null);
+
 // Wire holds the one JSON setup that reads bobr's snake_case JSON.
 static class Wire
 {
