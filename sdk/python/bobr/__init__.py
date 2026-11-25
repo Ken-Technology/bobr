@@ -7,6 +7,7 @@ from __future__ import annotations
 
 from bobr._async_client import AsyncClient, AsyncOperation, AsyncStream
 from bobr._client import Client, Operation, Stream
+from bobr._core.call import scope_headers
 from bobr._errors import (
     APIError,
     AuthError,
@@ -84,5 +85,18 @@ def headers(
     run: str | None = None,
     traceparent: str | None = None,
 ) -> dict[str, str]:
-    """R2's X-Bobr-* and traceparent headers as a dict, for a request sent another way."""
-    raise NotImplementedError
+    """R2's X-Bobr-* and traceparent headers as a dict, for a request sent another way.
+
+    X-Bobr-Operation first, then each of the others that is set (None and "" are not). The native client
+    sends the same headers: both come from the core's scope_headers.
+    """
+    return scope_headers(
+        operation,
+        tenant=tenant,
+        entity=entity,
+        unit=unit,
+        session=session,
+        variant=variant,
+        run=run,
+        traceparent=traceparent,
+    )
