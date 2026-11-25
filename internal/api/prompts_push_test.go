@@ -13,6 +13,7 @@ import (
 	"github.com/Ken-Technology/bobr/internal/api"
 	"github.com/Ken-Technology/bobr/internal/core"
 	"github.com/Ken-Technology/bobr/internal/fakevendor"
+	"github.com/Ken-Technology/bobr/internal/prompts"
 	"github.com/Ken-Technology/bobr/internal/server/servertest"
 )
 
@@ -225,6 +226,28 @@ func TestPushIncludeByLabel(t *testing.T) {
 	pushOK(t, srv, "", body, want)
 	if got := pushLabels(t, srv, "copy/tone"); got != `{"production":1}` {
 		t.Fatalf("copy/tone labels %s, want production on v1", got)
+	}
+}
+
+// TestPushProtectedLabel: a push by a change key that moves a protected label runs the guard's promotion checks
+// through this route. v2 needs a variable v1 does not declare, so moving production to it is refused, and nothing
+// is written. While no promotion check is built (prompts.DefaultChecks is empty), the test skips.
+func TestPushProtectedLabel(t *testing.T) {
+	if len(prompts.DefaultChecks()) == 0 {
+		t.Skip("no promotion check is built yet")
+	}
+	srv := servertest.Start(t)
+	pushOK(t, srv, "", `{"prompts":[{"name":"app/a","spec":{"type":"text","text":"A {{x}}"},"labels":["production"]}]}`,
+		"app/a created v1 production")
+	changeKey, _ := rolesNewKey(t, srv, "agent", core.RoleChange)
+	before := pushChangeCount(t, srv)
+	for _, query := range []string{"?dry_run=true", ""} {
+		resp, body := pushPost(t, srv, query, `{"prompts":[{"name":"app/a","spec":{"type":"text","text":"A {{x}} {{y}}"},`+
+			`"base_version":1,"labels":["production"]}]}`, "Authorization", "Bearer "+changeKey)
+		wantError(t, resp, body, http.StatusConflict, "check_failed", "")
+	}
+	if pushChangeCount(t, srv) != before || pushLabels(t, srv, "app/a") != `{"production":1}` {
+		t.Fatal("a refused push wrote")
 	}
 }
 
