@@ -130,8 +130,8 @@ func batchFinish(now time.Time, t core.PlanTarget, w int) time.Time {
 }
 
 // emit adds a group's chunks to the plan as assignments: target by target in the group's order, each target's
-// chunks in time before its at-risk ones. With StartNow, a batch chunk of a wave after 0 is left out. It returns the group's rows priced at its first sync target, or at
-// their own price when it has none.
+// chunks in time before its at-risk ones. With StartNow, a batch chunk of a wave after 0 is left out. It returns
+// the group's rows priced at its first sync target, or at their own price when it has none.
 func (p *planner) emit(gp *groupPlan) float64 {
 	var firstSync *core.PlanTarget
 	for i := range gp.g.Targets {
