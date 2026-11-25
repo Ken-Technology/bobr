@@ -236,6 +236,9 @@ func TestGoogleCheckSecret(t *testing.T) {
 	withProject.Project = "other-proj"
 
 	const tokenURIMsg = "token_uri must be https://oauth2.googleapis.com/... or on the vendor's base_url (same scheme, host and port)"
+	if googleTokenURIMsg != tokenURIMsg {
+		t.Fatalf("googleTokenURIMsg is %q", googleTokenURIMsg)
+	}
 	for _, tc := range []struct {
 		name   string
 		spec   core.VendorSpec
@@ -264,6 +267,9 @@ func TestGoogleCheckSecret(t *testing.T) {
 		{"token_uri google port", base, googleTestKey(t, map[string]any{"token_uri": "https://oauth2.googleapis.com:8443/token"}), tokenURIMsg},
 		{"token_uri user info", base, googleTestKey(t, map[string]any{"token_uri": "https://u:p@oauth2.googleapis.com/token"}), tokenURIMsg},
 		{"token_uri relative", base, googleTestKey(t, map[string]any{"token_uri": "/token"}), tokenURIMsg},
+		{"token_uri a number", base, googleTestKey(t, map[string]any{"token_uri": 5}), tokenURIMsg},
+		{"token_uri null", base, googleTestKey(t, map[string]any{"token_uri": json.RawMessage("null")}), tokenURIMsg},
+		{"token_uri an object", base, googleTestKey(t, map[string]any{"token_uri": map[string]string{"u": "x"}}), tokenURIMsg},
 		{"token_uri on base", local, googleTestKey(t, map[string]any{"token_uri": "http://127.0.0.1:9935/token"}), ""},
 		{"token_uri other port", local, googleTestKey(t, map[string]any{"token_uri": "http://127.0.0.1:9901/token"}), tokenURIMsg},
 		{"token_uri other scheme", local, googleTestKey(t, map[string]any{"token_uri": "https://127.0.0.1:9935/token"}), tokenURIMsg},
@@ -350,6 +356,35 @@ func TestGoogleSignerRefreshesBeforeExpiry(t *testing.T) {
 	sign(54*time.Minute, "ya29.t1", 1)
 	sign(56*time.Minute, "ya29.t2", 2)
 	sign(0, "ya29.t2", 2) // the new token is kept
+
+	// A token is kept at most an hour, whatever expires_in says: refreshed 55 minutes on.
+	ep3 := googleTestStart(t, googleTestGrant(10*365*24*3600))
+	googleNow = time.Now
+	t3 := googleTestTarget("google-ten-years", ep3.URL, googleTestKey(t, map[string]any{"token_uri": ep3.URL + "/token"}))
+	for _, step := range []struct {
+		ahead time.Duration
+		want  int
+	}{{0, 1}, {54 * time.Minute, 1}, {56 * time.Minute, 2}} {
+		googleNow = func() time.Time { return time.Now().Add(step.ahead) }
+		if _, err := googleTestSign(context.Background(), t3); err != nil {
+			t.Fatal(err)
+		}
+		if n := len(ep3.forms()); n != step.want {
+			t.Errorf("expires_in ten years, %v ahead: %d token requests, want %d", step.ahead, n, step.want)
+		}
+	}
+	// An expires_in that overflows a time.Duration is kept an hour too, not dropped.
+	ep4 := googleTestStart(t, googleTestGrant(10_000_000_000))
+	googleNow = time.Now
+	t4 := googleTestTarget("google-overflow", ep4.URL, googleTestKey(t, map[string]any{"token_uri": ep4.URL + "/token"}))
+	for range 2 {
+		if _, err := googleTestSign(context.Background(), t4); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if n := len(ep4.forms()); n != 1 {
+		t.Errorf("expires_in 1e10: %d token requests, want 1", n)
+	}
 
 	// A token with no expiry is never kept.
 	ep2 := googleTestStart(t, googleTestGrant(0))
@@ -442,6 +477,42 @@ func TestGoogleSignerNewSecretNewToken(t *testing.T) {
 	}
 }
 
+// TestGoogleCacheDropsIdleEntries: making an entry drops every entry unused for googleIdle (a deleted vendor's,
+// say), parsed key and all, and keeps the ones in use.
+func TestGoogleCacheDropsIdleEntries(t *testing.T) {
+	t.Cleanup(func() { googleNow = time.Now })
+	ep := googleTestStart(t, nil)
+	key := googleTestKey(t, map[string]any{"token_uri": ep.URL + "/token"})
+	entries := func(vendor string) int {
+		googleCache.mu.Lock()
+		defer googleCache.mu.Unlock()
+		n := 0
+		for k := range googleCache.m {
+			if k.slot.vendor == vendor {
+				n++
+			}
+		}
+		return n
+	}
+	sign := func(ahead time.Duration, vendor string) {
+		t.Helper()
+		googleNow = func() time.Time { return time.Now().Add(ahead) }
+		if _, err := googleTestSign(context.Background(), googleTestTarget(vendor, ep.URL, key)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	sign(0, "google-idle-gone")
+	sign(0, "google-idle-kept")
+	sign(googleIdle-time.Minute, "google-idle-kept") // used again: not idle
+	sign(googleIdle+time.Minute, "google-idle-new")  // a new entry sweeps
+	if n := entries("google-idle-gone"); n != 0 {
+		t.Errorf("the idle vendor has %d cache entries, want 0", n)
+	}
+	if entries("google-idle-kept") != 1 || entries("google-idle-new") != 1 {
+		t.Errorf("entries in use were dropped: kept %d, new %d", entries("google-idle-kept"), entries("google-idle-new"))
+	}
+}
+
 func TestGoogleSignerErrors(t *testing.T) {
 	answer := func(status int, body string) func(http.ResponseWriter, *http.Request, url.Values, int) {
 		return func(w http.ResponseWriter, _ *http.Request, form url.Values, _ int) {
@@ -483,16 +554,18 @@ func TestGoogleSignerErrors(t *testing.T) {
 		{"503", `{"error":"backend_error"}`, 503, core.ErrServer, "the token exchange failed"},
 		{"200 with no token", `{"token_type":"Bearer","expires_in":3600}`, 200, core.ErrServer, "the token exchange failed"},
 		{"200 not json", `ya29.half ASSERTION`, 200, core.ErrServer, "the token exchange failed"},
+		{"200 token over 8 KiB", `{"access_token":"ya29.` + strings.Repeat("a", 8<<10) + `","expires_in":3600}`, 200, core.ErrServer, "the token exchange failed"},
+		{"200 token with a newline", `{"access_token":"ya29.a\nX-Evil: 1","expires_in":3600}`, 200, core.ErrServer, "the token exchange failed"},
+		{"200 token not ASCII", `{"access_token":"ya29.é","expires_in":3600}`, 200, core.ErrServer, "the token exchange failed"},
 	} {
 		ep := googleTestStart(t, answer(tc.status, tc.body))
 		target := googleTestTarget("google-err-"+tc.name, ep.URL, googleTestKey(t, map[string]any{"token_uri": ep.URL + "/token"}))
 		_, err := googleTestSign(context.Background(), target)
 		check(tc.name, ep, err, tc.kind, tc.msg)
-		if tc.status != 200 {
-			var ve *core.VendorError
-			if errors.As(err, &ve) && ve.HTTPStatus != tc.status {
-				t.Errorf("%s: HTTPStatus %d", tc.name, ve.HTTPStatus)
-			}
+		// The status is the token endpoint's, not the vendor's: the error carries none.
+		var ve *core.VendorError
+		if errors.As(err, &ve) && ve.HTTPStatus != 0 {
+			t.Errorf("%s: HTTPStatus %d, want 0", tc.name, ve.HTTPStatus)
 		}
 		// A failed exchange is tried again by the next caller.
 		_, _ = googleTestSign(context.Background(), target)

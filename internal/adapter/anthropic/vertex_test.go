@@ -396,6 +396,8 @@ func TestVertexConfigErrors(t *testing.T) {
 		{"a secret that is not a service account", func(t *core.Target) {
 			t.VendorSpec.Auth, t.APIKey = core.AuthGoogleServiceAccount, "sk-plain"
 		}, "bobr: the vendor's secret is not a service-account key"},
+		// auth.Apply's own error (not a *core.VendorError) is a server_error with "bobr: " and its text.
+		{"an auth mode that is not built", func(t *core.Target) { t.VendorSpec.Auth = "nope" }, "bobr: auth mode nope is not built"},
 	} {
 		target := vertexTarget(ep.URL)
 		tc.change(&target)

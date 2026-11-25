@@ -28,8 +28,8 @@ import (
 // The google_service_account auth mode. The vendor's secret is a Google service-account key (the JSON file
 // Google hands out). It is checked and stored compact when it is set. At call time it is turned into an OAuth
 // access token: a signed RS256 assertion for the cloud-platform scope, exchanged at the key's token_uri. The
-// token is kept in memory only, until 5 minutes before it expires, and only one exchange runs at a time for
-// each vendor and secret.
+// token is kept in memory only, until 5 minutes before it expires (an hour at most), and only one exchange runs
+// at a time for each vendor and secret.
 //
 // Only the jwt package of golang.org/x/oauth2 is used, never its google package, which reads the machine's
 // metadata server and default credentials. The outbound client's rules (no redirects, no private ranges unless
@@ -49,6 +49,14 @@ const (
 	googleScope = "https://www.googleapis.com/auth/cloud-platform"
 	// googleEarly is how long before its expiry a token is refreshed.
 	googleEarly = 5 * time.Minute
+	// googleMaxAge is the longest a token is kept, whatever expires_in says.
+	googleMaxAge = time.Hour
+	// googleMaxToken is the longest access token taken, in bytes.
+	googleMaxToken = 8 << 10
+	// googleIdle is how long an entry may go unused before a new entry drops it.
+	googleIdle = 2 * time.Hour
+	// googleTokenURIMsg refuses a token_uri the rule does not allow.
+	googleTokenURIMsg = "token_uri must be https://oauth2.googleapis.com/... or on the vendor's base_url (same scheme, host and port)"
 )
 
 // googleNow is the clock the token cache reads. A test moves it.
@@ -68,8 +76,8 @@ type googleKey struct {
 func googleInvalid(msg string) error { return core.Errorf(core.ErrInvalid, "%s", msg) }
 
 // googleParse reads a service-account key and checks the fields every use needs: a JSON object, type
-// service_account, a client_email and an RSA private key in PEM. A field that is not a string counts as
-// missing. The error never holds any part of the secret.
+// service_account, a client_email, an RSA private key in PEM, and a token_uri that is a string when it is
+// there. Any other field that is not a string counts as missing. The error never holds any part of the secret.
 func googleParse(secret []byte) (googleKey, error) {
 	var fields map[string]json.RawMessage
 	if err := json.Unmarshal(secret, &fields); err != nil || fields == nil {
@@ -82,6 +90,7 @@ func googleParse(secret []byte) (googleKey, error) {
 	}
 	k := googleKey{Type: str("type"), ProjectID: str("project_id"), PrivateKeyID: str("private_key_id"),
 		PrivateKey: str("private_key"), ClientEmail: str("client_email"), TokenURI: str("token_uri")}
+	uri, hasURI := fields["token_uri"]
 	switch {
 	case k.Type != "service_account":
 		return googleKey{}, googleInvalid("type must be service_account")
@@ -89,6 +98,8 @@ func googleParse(secret []byte) (googleKey, error) {
 		return googleKey{}, googleInvalid("client_email is required")
 	case !googleRSAKey(k.PrivateKey):
 		return googleKey{}, googleInvalid("private_key must be an RSA private key in PEM")
+	case hasURI && (len(uri) == 0 || uri[0] != '"'): // a number or null would quietly mean Google's endpoint
+		return googleKey{}, googleInvalid(googleTokenURIMsg)
 	}
 	return k, nil
 }
@@ -116,7 +127,7 @@ func checkGoogleSecret(spec core.VendorSpec, secret []byte) ([]byte, error) {
 		return nil, err
 	}
 	if _, ok := googleTokenURL(k.TokenURI, spec.BaseURL); !ok {
-		return nil, googleInvalid("token_uri must be https://oauth2.googleapis.com/... or on the vendor's base_url (same scheme, host and port)")
+		return nil, googleInvalid(googleTokenURIMsg)
 	}
 	if spec.Project == "" && k.ProjectID == "" {
 		return nil, googleInvalid("project_id is required when the vendor sets no project")
@@ -182,6 +193,7 @@ type googleCacheKey struct {
 type googleEntry struct {
 	key  googleKey     // the secret, parsed once
 	lock chan struct{} // one slot: who holds it may exchange
+	used time.Time     // the last time a caller looked it up; guarded by googleCache.mu
 
 	mu     sync.Mutex
 	token  string
@@ -195,11 +207,15 @@ var googleCache = struct {
 }{m: map[googleCacheKey]*googleEntry{}}
 
 // googleEntryFor returns the cache entry of t's vendor and secret, making it when there is none. A secret
-// that does not parse makes no entry.
+// that does not parse makes no entry. Making an entry drops the other entries of its slot, and every entry
+// unused for googleIdle (a deleted vendor's, project's or tenant key's), so the parsed keys do not pile up.
 func googleEntryFor(t core.Target) (*googleEntry, error) {
 	key := googleCacheKey{slot: googleSlot{t.Project, t.Vendor, t.Route.Credential}, sum: sha256.Sum256([]byte(t.APIKey))}
 	googleCache.mu.Lock()
 	e, ok := googleCache.m[key]
+	if ok {
+		e.used = googleNow()
+	}
 	googleCache.mu.Unlock()
 	if ok {
 		return e, nil
@@ -210,15 +226,17 @@ func googleEntryFor(t core.Target) (*googleEntry, error) {
 	}
 	googleCache.mu.Lock()
 	defer googleCache.mu.Unlock()
+	now := googleNow()
 	if e, ok := googleCache.m[key]; ok { // another caller made it meanwhile
+		e.used = now
 		return e, nil
 	}
-	for other := range googleCache.m {
-		if other.slot == key.slot {
+	for other, oe := range googleCache.m {
+		if other.slot == key.slot || now.Sub(oe.used) > googleIdle {
 			delete(googleCache.m, other)
 		}
 	}
-	e = &googleEntry{key: k, lock: make(chan struct{}, 1)}
+	e = &googleEntry{key: k, lock: make(chan struct{}, 1), used: now}
 	googleCache.m[key] = e
 	return e, nil
 }
@@ -272,12 +290,23 @@ func (e *googleEntry) get(ctx context.Context, hc *http.Client, tokenURL string)
 	if err != nil {
 		return "", err
 	}
-	if !tok.Expiry.IsZero() { // a token with no expiry is used once, never kept
+	if expiry := googleExpiry(tok); !expiry.IsZero() { // a token with no expiry is used once, never kept
 		e.mu.Lock()
-		e.token, e.expiry = tok.AccessToken, tok.Expiry
+		e.token, e.expiry = tok.AccessToken, expiry
 		e.mu.Unlock()
 	}
 	return tok.AccessToken, nil
+}
+
+// googleExpiry is when tok expires: its expires_in from now, at most googleMaxAge, or zero when the answer gave
+// no positive expires_in. It reads expires_in from the answer, not tok.Expiry, which overflows for a value of
+// centuries.
+func googleExpiry(tok *oauth2.Token) time.Time {
+	secs, _ := tok.Extra("expires_in").(float64)
+	if secs <= 0 {
+		return time.Time{}
+	}
+	return googleNow().Add(time.Duration(min(secs, googleMaxAge.Seconds())) * time.Second)
 }
 
 // googleExchange trades a signed assertion for an access token at tokenURL, through hc. The error is a
@@ -289,7 +318,10 @@ func googleExchange(ctx context.Context, hc *http.Client, k googleKey, tokenURL 
 	if err != nil {
 		return nil, googleExchangeError(ctx, err)
 	}
-	if tok.AccessToken == "" {
+	// The token goes in a header: refuse an empty one, one over googleMaxToken, and one with a byte outside
+	// printable ASCII.
+	if tok.AccessToken == "" || len(tok.AccessToken) > googleMaxToken ||
+		strings.ContainsFunc(tok.AccessToken, func(r rune) bool { return r < 0x20 || r > 0x7e }) {
 		return nil, &core.VendorError{Kind: core.ErrServer, Message: "the token exchange failed"}
 	}
 	return tok, nil
@@ -322,17 +354,19 @@ func (t googleCtxTransport) RoundTrip(req *http.Request) (*http.Response, error)
 // googleExchangeError maps a failed exchange onto the foundation's kinds: a token endpoint that refused (400,
 // 401, 403) is auth, naming its error code; 429 is rate_limit; any other status server_error. With no answer, a
 // context past its deadline is timeout, a cancelled one canceled, anything else server_error.
+//
+// HTTPStatus stays 0: the status is the token endpoint's, not the vendor's, so the ledger keeps the message as
+// bobr's own text and the pool does not read it as the vendor's answer.
 func googleExchangeError(ctx context.Context, err error) *core.VendorError {
 	var re *oauth2.RetrieveError
 	if errors.As(err, &re) && re.Response != nil {
-		status := re.Response.StatusCode
-		switch {
-		case status == http.StatusBadRequest || status == http.StatusUnauthorized || status == http.StatusForbidden:
-			return &core.VendorError{Kind: core.ErrAuth, HTTPStatus: status, Message: "the token exchange was refused: " + googleErrorCode(re)}
-		case status == http.StatusTooManyRequests:
-			return &core.VendorError{Kind: core.ErrRateLimit, HTTPStatus: status, Message: "the token exchange was rate limited"}
+		switch re.Response.StatusCode {
+		case http.StatusBadRequest, http.StatusUnauthorized, http.StatusForbidden:
+			return &core.VendorError{Kind: core.ErrAuth, Message: "the token exchange was refused: " + googleErrorCode(re)}
+		case http.StatusTooManyRequests:
+			return &core.VendorError{Kind: core.ErrRateLimit, Message: "the token exchange was rate limited"}
 		}
-		return &core.VendorError{Kind: core.ErrServer, HTTPStatus: status, Message: "the token exchange failed"}
+		return &core.VendorError{Kind: core.ErrServer, Message: "the token exchange failed"}
 	}
 	switch {
 	case errors.Is(ctx.Err(), context.DeadlineExceeded), errors.Is(err, context.DeadlineExceeded):
