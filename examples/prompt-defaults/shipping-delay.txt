@@ -1,0 +1,7 @@
+Dear {{ customer_name }},
+
+Your Kettlewick Tea parcel is running late. The courier now expects to deliver it on {{new_date}}.
+We are sorry for the wait, {{ customer_name }}, and we have added a free sample tin to your next order.
+
+Warm regards,
+The Kettlewick Tea team
