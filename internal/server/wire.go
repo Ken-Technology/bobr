@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/Ken-Technology/bobr/internal/ab"
+	"github.com/Ken-Technology/bobr/internal/ab/alerts"
 	"github.com/Ken-Technology/bobr/internal/ab/assign"
 	abjob "github.com/Ken-Technology/bobr/internal/ab/job"
 	"github.com/Ken-Technology/bobr/internal/adapter/anthropic"
@@ -167,7 +168,7 @@ func Wire(cfg config.Config, st core.Store, log *slog.Logger, version string) (a
 	// evals: the eval runner.
 
 	// ab: the experiments.
-	p.Jobs = append(p.Jobs, abjob.Job())
+	p.Jobs = append(p.Jobs, abjob.Job(alerts.Notify{}, alerts.AutoStop{}))
 
 	// catalog: the model catalog.
 	p.Catalog = modelcat.New(modelcat.Options{Store: p.Store, Registry: p.Registry, Box: p.Box, Client: client, Clock: p.Clock, Log: log, Config: cfg})
