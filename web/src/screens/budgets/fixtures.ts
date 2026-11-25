@@ -1,0 +1,244 @@
+// Copyright 2026 The bobr Authors
+// SPDX-License-Identifier: Apache-2.0
+
+// Invented budgets for `pnpm demo` and the tests: one in each state, a split one, an observe one and
+// one with a forecast. Times are relative to now. budgetFixtures() makes a fresh store, so a test's
+// writes stay in that test. Only fixtures mode and the tests import this file.
+import type { ApiRequest } from '../../api/client';
+import type { ApiObject, Change, NoChange, WriteResult } from '../../api/types';
+import type { FixtureRoute } from '../../fixtures/transport';
+import {
+  type BudgetLevel, type BudgetList, type BudgetPreview, type BudgetPreviewBucket, type BudgetSpec, type BudgetStatus, bucketTotal, scopeWords, ticks,
+} from './budgets';
+
+const DAY = 86_400_000;
+
+// at is now plus days, as an ISO time.
+const at = (now: Date, days: number) => new Date(now.getTime() + days * DAY).toISOString();
+
+// windowOf is a window's start and end in UTC: back 0 is the current one, 1 the one before. A total
+// window runs from starts_at and has no end.
+export function windowOf(spec: BudgetSpec, now: Date, back = 0): { start: Date; end?: Date } {
+  const y = now.getUTCFullYear();
+  const m = now.getUTCMonth();
+  const d = now.getUTCDate();
+  switch (spec.window || 'month') {
+    case 'total':
+      return { start: new Date(spec.starts_at ?? now.toISOString()) };
+    case 'day':
+      return { start: new Date(Date.UTC(y, m, d - back)), end: new Date(Date.UTC(y, m, d - back + 1)) };
+    case 'week': {
+      const monday = d - ((now.getUTCDay() + 6) % 7) - 7 * back;
+      return { start: new Date(Date.UTC(y, m, monday)), end: new Date(Date.UTC(y, m, monday + 7)) };
+    }
+    default:
+      return { start: new Date(Date.UTC(y, m - back, 1)), end: new Date(Date.UTC(y, m - back + 1, 1)) };
+  }
+}
+
+// withDefaults is a spec as the list answers it, its defaults filled.
+export function withDefaults(spec: BudgetSpec): BudgetSpec {
+  return {
+    metric: 'usd', window: 'month', timezone: 'UTC', hard: false, mode: 'enforce', fail: '', ...spec,
+    alert_at: spec.alert_at?.length ? spec.alert_at : [0.8],
+  };
+}
+
+// storedBudgets are the budget objects as an admin wrote them, with their versions.
+export function storedBudgets(now = new Date()): Record<string, { version: number; spec: BudgetSpec }> {
+  return {
+    'fake-a-monthly': {
+      version: 3,
+      spec: { match: { vendor: ['fake-a'] }, limit: 5, alert_at: [0.8], notify: ['ops-hook'], note: 'Caps the fake-a account' },
+    },
+    'metered-op': { version: 1, spec: { match: { operation: ['support.metered'] }, metric: 'calls', limit: 7, alert_at: [0.5, 0.8] } },
+    'tenant-cap': {
+      version: 2,
+      spec: { match: { operation: ['support.reply'] }, split_by: ['tenant'], limit: 3, hard: true, notify: ['ops-hook'], note: 'Per-customer cap' },
+    },
+    watch: { version: 1, spec: { match: { group: ['search'] }, metric: 'tokens', limit: 2_000_000, window: 'week', mode: 'observe' } },
+    fc: {
+      version: 1,
+      spec: {
+        match: { group: ['agents'] }, limit: 500, window: 'total', timezone: 'Europe/Berlin',
+        starts_at: new Date(Math.floor(now.getTime() / DAY - 10) * DAY).toISOString(), alert_at: [0.5, 0.9],
+      },
+    },
+    'new-one': { version: 1, spec: { match: { model: ['large-1'] }, exclude: { vendor: ['fake-c'] }, limit: 100, window: 'week' } },
+  };
+}
+
+// status is one row of the list.
+function status(name: string, spec: BudgetSpec, now: Date, s: { state: BudgetLevel; spent: number; used: number; counts: Record<string, number> }): BudgetStatus {
+  const full = withDefaults(spec);
+  const w = windowOf(full, now);
+  return {
+    name, spec: full, def_hash: `h-${name}`, state: s.state, window_start: w.start.toISOString(),
+    ...(w.end ? { resets_at: w.end.toISOString() } : {}),
+    spent: s.spent, limit: spec.limit, used: s.used, bucket_counts: s.counts,
+  };
+}
+
+// budgetList is the list the screen reads, by name. A test changes one budget and keeps the rest.
+export function budgetList(now = new Date()): BudgetStatus[] {
+  const st = storedBudgets(now);
+  const fc = status('fc', st.fc.spec, now, { state: 'ok', spent: 300, used: 0.6, counts: { ok: 1 } });
+  fc.forecast = {
+    bucket: '', spent: 300, remaining: 200, rate_per_day: 200 / 3, since: at(now, -3), runs_out_at: at(now, 3), runs_out_in_window: true,
+  };
+  return [
+    status('fake-a-monthly', st['fake-a-monthly'].spec, now, { state: 'alert', spent: 4.1, used: 0.82, counts: { alert: 1 } }),
+    fc,
+    status('metered-op', st['metered-op'].spec, now, { state: 'over', spent: 9, used: 9 / 7, counts: { over: 1 } }),
+    status('new-one', st['new-one'].spec, now, { state: 'counting', spent: 12, used: 0.12, counts: { counting: 1 } }),
+    status('tenant-cap', st['tenant-cap'].spec, now, { state: 'exhausted', spent: 4.6, used: 1, counts: { ok: 2, exhausted: 1 } }),
+    status('watch', st.watch.spec, now, { state: 'exhausted', spent: 2_000_000, used: 1, counts: { exhausted: 1 } }),
+  ];
+}
+
+// budgetObject is a stored budget as GET /admin/v1/objects/budget/{name} answers it.
+export function budgetObject(name: string, spec: BudgetSpec, version: number): ApiObject {
+  return {
+    project: 'demo', kind: 'budget', name, version, spec: spec as unknown as ApiObject['spec'],
+    updated_at: '2026-11-20T10:00:00Z', updated_by: 'ana@example.com',
+  };
+}
+
+const WEIGHTS = [0.3, 0.2, 0.12, 0.09, 0.07, 0.06, 0.05, 0.04, 0.03, 0.02, 0.01, 0.01];
+const DEFAULT_SPEND: Record<string, number> = { usd: 64, tokens: 1_600_000, calls: 480 };
+
+// previewOf replays spec over two invented windows: the current one spent `current` so far, the
+// previous one a quarter more, spread over n buckets when the spec splits.
+export function previewOf(spec: BudgetSpec, now: Date, current?: number, n = 12): BudgetPreview {
+  const full = withDefaults(spec);
+  const total = current ?? DEFAULT_SPEND[full.metric ?? 'usd'];
+  const dims = full.split_by ?? [];
+  const weights = dims.length ? WEIGHTS.slice(0, Math.max(1, Math.min(n, WEIGHTS.length))) : [1];
+  const sum = weights.reduce((s, w) => s + w, 0);
+  const windows = full.window === 'total' ? [0] : [0, 1];
+  return {
+    windows: windows.map((back) => {
+      const w = windowOf(full, now, back);
+      const from = w.start.getTime();
+      const to = back === 0 ? now.getTime() : (w.end ?? now).getTime();
+      const spent = back === 0 ? total : total * 1.25;
+      return {
+        start: w.start.toISOString(),
+        ...(w.end ? { end: w.end.toISOString() } : {}),
+        buckets: weights.map((wt, i): BudgetPreviewBucket => {
+          const value = `${dims[0]?.[0] ?? 'x'}-${i + 1}`;
+          const bucket = dims.map((d) => `${d}=${d[0]}-${i + 1}`).join(',');
+          const limit = (dims.length === 1 ? full.bucket_limits?.[value] : undefined) ?? full.limit;
+          const s = (spent * wt) / sum;
+          const when = (share: number) => new Date(from + Math.min(1, (share * limit) / s) * (to - from)).toISOString();
+          return {
+            bucket,
+            spent: s,
+            limit,
+            crossed: ticks(full).filter((f) => s >= f * limit).map((f) => ({ fraction: f, at: when(f) })),
+            days: [],
+            ...(s >= limit ? { exhausted_at: when(1) } : {}),
+            calls_after_limit: s > limit ? Math.max(1, Math.round((s / limit - 1) * 40)) : 0,
+          };
+        }),
+      };
+    }),
+  };
+}
+
+function invalid(message: string) {
+  return { status: 400, body: { error: { code: 'invalid', message } } };
+}
+
+const clone = <T>(v: T): T => JSON.parse(JSON.stringify(v)) as T;
+
+// levelOf is the state a budget reads after a write, from what it spent.
+function levelOf(spec: BudgetSpec, used: number): BudgetLevel {
+  if (used >= 1) return spec.hard || used === 1 ? 'exhausted' : 'over';
+  return used >= Math.min(...ticks(spec)) ? 'alert' : 'ok';
+}
+
+// budgetFixtures answers the list, the objects, their writes and the preview from a fresh store.
+// A PUT answers as the server does: a reason is required, a stale expected_version is 409, the same
+// spec is no change, and a dry run writes nothing.
+export function budgetFixtures(now = new Date()): FixtureRoute[] {
+  const objects = new Map(Object.entries(storedBudgets(now)));
+  const list = budgetList(now);
+  let nextChange = 400;
+  const nameOf = (m: RegExpMatchArray | null) => decodeURIComponent(m![1]);
+
+  return [
+    { method: 'GET', path: '/admin/v1/budgets', reply: () => ({ body: { budgets: clone(list) } satisfies BudgetList }) },
+    {
+      method: 'GET',
+      path: /^\/admin\/v1\/objects\/budget\/([^/]+)$/,
+      reply: (_req, m) => {
+        const o = objects.get(nameOf(m));
+        if (!o) return { status: 404, body: { error: { code: 'not_found', message: `budget ${nameOf(m)} not found` } } };
+        return { body: budgetObject(nameOf(m), clone(o.spec), o.version) };
+      },
+    },
+    {
+      method: 'PUT',
+      path: /^\/admin\/v1\/objects\/budget\/([^/]+)$/,
+      reply: (req: ApiRequest, m) => {
+        const name = nameOf(m);
+        const reason = req.headers['X-Bobr-Reason'] ?? '';
+        if (!reason.trim()) return invalid('X-Bobr-Reason is required');
+        const body = JSON.parse(req.body ?? '{}') as { spec?: BudgetSpec; expected_version?: number };
+        const spec = body.spec;
+        if (typeof spec !== 'object' || spec === null || Array.isArray(spec)) return invalid('spec must be an object');
+        if (typeof spec.limit !== 'number' || spec.limit <= 0) return invalid(`budget ${name}: limit must be above 0`);
+        const stored = objects.get(name);
+        const version = stored?.version ?? 0;
+        if (body.expected_version !== undefined && body.expected_version !== version) {
+          return { status: 409, body: { error: { code: 'conflict', message: `budget ${name} is at version ${version}, not ${body.expected_version}` } } };
+        }
+        if (stored && JSON.stringify(stored.spec) === JSON.stringify(spec)) {
+          return {
+            body: {
+              changed: false, error: { code: 'no_change', message: 'the spec is the same' }, object: budgetObject(name, stored.spec, version),
+            } satisfies NoChange,
+          };
+        }
+        const dry = req.query.get('dry_run') === 'true';
+        const change: Change = {
+          id: dry ? 0 : nextChange++, project: 'demo', kind: 'budget', name, version: version + 1,
+          before: (stored ? clone(stored.spec) : null) as Change['before'], after: clone(spec) as unknown as Change['after'],
+          reason, actor: 'ana@example.com', actor_kind: 'user', created_at: new Date().toISOString(),
+        };
+        if (!dry) {
+          objects.set(name, { version: version + 1, spec: clone(spec) });
+          const i = list.findIndex((b) => b.name === name);
+          const was = list[i];
+          const full = withDefaults(spec);
+          const w = windowOf(full, now);
+          const spent = was?.spent ?? 0;
+          const used = spent / spec.limit;
+          const next: BudgetStatus = {
+            name, spec: full, def_hash: `h-${name}-${version + 1}`, window_start: w.start.toISOString(),
+            ...(w.end ? { resets_at: w.end.toISOString() } : {}),
+            state: was ? levelOf(full, used) : 'counting', spent, limit: spec.limit, used, bucket_counts: was ? was.bucket_counts : { counting: 1 },
+          };
+          if (i >= 0) list[i] = next;
+          else list.push(next);
+          list.sort((a, b) => (a.name < b.name ? -1 : 1));
+        }
+        return { body: { object: budgetObject(name, clone(spec), version + 1), change } satisfies WriteResult };
+      },
+    },
+    {
+      // The preview replays the posted spec; a budget with the same scope lends its spend so far.
+      method: 'POST',
+      path: '/admin/v1/budget-preview',
+      reply: (req) => {
+        const spec = JSON.parse(req.body ?? '{}') as BudgetSpec;
+        if (typeof spec.limit !== 'number' || spec.limit <= 0) return invalid('limit must be above 0');
+        const same = list.find((b) => scopeWords(b.spec) === scopeWords(spec));
+        return { body: previewOf(spec, now, same?.spent, same ? bucketTotal(same.bucket_counts) : undefined) };
+      },
+    },
+  ];
+}
+
+export const fixtures: FixtureRoute[] = budgetFixtures();
