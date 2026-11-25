@@ -390,8 +390,8 @@ func (c *refClient) call(m msg, stream bool) (map[string]any, []string, *sdkErro
 	for h, v := range map[string]string{
 		core.HeaderTenant: m.Tenant, core.HeaderEntity: m.Entity, core.HeaderUnit: m.Unit, core.HeaderSession: m.Session,
 		core.HeaderVariant: m.Variant, core.HeaderRun: m.Run, core.HeaderTraceParent: m.TraceParent,
-		core.HeaderTraceState: m.TraceState, // withTrace keeps it only beside a traceparent
 		core.HeaderPick: m.Pick, core.HeaderPrivacy: privacy,
+		core.HeaderTraceState: m.TraceState, // withTrace keeps it only beside a traceparent
 	} {
 		if v != "" {
 			req.Header.Set(h, v)
