@@ -72,6 +72,11 @@ func replayable(source string) bool {
 // when the group's first attempt started in the window, and is remembered in seen until the listing has gone
 // past that first attempt, so no row of the group builds it twice.
 func (e *Exporter) replay(ctx context.Context, project string, in core.ReplayInput) (core.ReplayResult, error) {
+	return e.replayPaced(ctx, project, in, &pacer{perSecond: replayPerSecond, now: time.Now, sleep: replaySleep})
+}
+
+// replayPaced is replay with its pacer given, so a test can count the waits of a run.
+func (e *Exporter) replayPaced(ctx context.Context, project string, in core.ReplayInput, pace *pacer) (core.ReplayResult, error) {
 	until := in.Until
 	if until.IsZero() {
 		until = e.d.Clock.Now()
@@ -106,22 +111,20 @@ func (e *Exporter) replay(ctx context.Context, project string, in core.ReplayInp
 		return res, core.Errorf(core.ErrInvalid, "where is not built yet: replay with a filter needs the filter grammar (observability tasks 11 and 14)")
 	}
 
-	pace := &pacer{perSecond: replayPerSecond, now: time.Now, sleep: sleepCtx}
 	var pending []*tracepb.Span
 	var failed int64
-	send := func() {
-		if len(pending) == 0 {
+	send := func(batch []*tracepb.Span) {
+		if len(batch) == 0 {
 			return
 		}
 		bctx, cancel := context.WithTimeout(ctx, 10*time.Second)
-		status, _, err := e.export(bctx, t.Spec, t.Headers, e.batchFor(project, t.Spec, pending))
+		status, _, err := e.export(bctx, t.Spec, t.Headers, e.batchFor(project, t.Spec, batch))
 		cancel()
 		if err != nil {
 			e.d.Log.Warn("otel replay batch failed", "project", project, "exporter", t.Name, "status", status,
-				"spans", len(pending), "err", err)
-			failed += int64(len(pending))
+				"spans", len(batch), "err", err)
+			failed += int64(len(batch))
 		}
-		pending = nil
 	}
 	// one builds one call's spans and sends them, or counts them on a dry run.
 	one := func(rows []core.CallRow) error {
@@ -139,9 +142,11 @@ func (e *Exporter) replay(ctx context.Context, project string, in core.ReplayInp
 		if in.DryRun {
 			return nil
 		}
+		// Every batch but the last holds exactly replayBatch spans, as the live path cuts them.
 		pending = append(pending, spans...)
-		if len(pending) >= replayBatch {
-			send()
+		for len(pending) >= replayBatch {
+			send(pending[:replayBatch])
+			pending = pending[replayBatch:]
 		}
 		return nil
 	}
@@ -183,6 +188,9 @@ func (e *Exporter) replay(ctx context.Context, project string, in core.ReplayInp
 			if err != nil {
 				return res, err
 			}
+			// The group read takes every source: a row an app posted under a gateway call's id must not join
+			// the export, nor set its trace id, parent or first start.
+			rows = slices.DeleteFunc(rows, func(r core.CallRow) bool { return !replayable(r.Source) })
 			if len(rows) == 0 {
 				rows = []core.CallRow{row}
 			}
@@ -205,7 +213,7 @@ func (e *Exporter) replay(ctx context.Context, project string, in core.ReplayInp
 		}
 		cursor = next
 	}
-	send()
+	send(pending)
 	if failed > 0 {
 		e.d.Log.Warn("otel replay: some batches failed", "project", project, "exporter", t.Name, "spans", failed)
 	}
@@ -260,8 +268,8 @@ func (p *pacer) take(ctx context.Context) error {
 	return nil
 }
 
-// sleepCtx waits d, or until ctx ends.
-func sleepCtx(ctx context.Context, d time.Duration) error {
+// replaySleep waits d, or until ctx ends.
+func replaySleep(ctx context.Context, d time.Duration) error {
 	t := time.NewTimer(d)
 	defer t.Stop()
 	select {

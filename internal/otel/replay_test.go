@@ -112,8 +112,12 @@ func newReplayFixture(t *testing.T, rcv *oteltest.Receiver) replayFixture {
 	c2.Lane, c3.Lane = core.LaneBatch, core.LaneBatch
 	otelRow, importRow := row(f.otelCall, 1, at(40*time.Minute)), row(f.importCall, 1, at(41*time.Minute))
 	otelRow.Source, importRow.Source = core.SourceOTel, core.SourceImport
+	// An app key learns call A's id from X-Bobr-Call-Id and posts a row of its own under it: attempt 1, later
+	// than A's, with its own trace. Sorted by attempt it would come first and lend A its trace and parent.
+	injected := row(f.a, 1, at(10*time.Minute+5*time.Second))
+	injected.ID, injected.Source, injected.TraceID, injected.ParentSpanID = core.NewID(), core.SourceIngest, injectedTrace, "00f067aa0ba902b7"
 	rows := []core.CallRow{
-		row(f.a, 1, at(10*time.Minute)), row(f.a, 2, at(10*time.Minute+2*time.Second)),
+		row(f.a, 1, at(10*time.Minute)), row(f.a, 2, at(10*time.Minute+2*time.Second)), injected,
 		row(f.b, 1, at(20*time.Minute)),
 		c2, c3,
 		row(f.d, 1, at(-time.Minute)), row(f.d, 2, at(time.Minute)),
@@ -123,12 +127,17 @@ func newReplayFixture(t *testing.T, rcv *oteltest.Receiver) replayFixture {
 	if n, err := st.InsertCalls(ctx, rows); err != nil || n != int64(len(rows)) {
 		t.Fatalf("insert: %d %v", n, err)
 	}
+	f.exp, f.log = newReplayExporter(st, rcv)
+	return f
+}
+
+// newReplayExporter is an exporter on st whose project p1 has exporter local at rcv.
+func newReplayExporter(st core.Store, rcv *oteltest.Receiver) (*Exporter, *syncBuffer) {
 	snaps := fakeSnaps{"p1": {Project: "p1", Vendors: testVendors, Settings: core.SettingsSpec{Observability: &core.ObservabilitySettings{
 		Exporters: map[string]core.ExporterSpec{"local": {Endpoint: rcv.URL}}}}}}
-	f.log = &syncBuffer{}
-	f.exp = New(Deps{Store: st, Snapshots: snaps, Client: &http.Client{}, Clock: fixedClock{},
-		Log: slog.New(slog.NewTextHandler(f.log, nil)), Version: "1.2.3", Instance: "inst-1"})
-	return f
+	log := &syncBuffer{}
+	return New(Deps{Store: st, Snapshots: snaps, Client: &http.Client{}, Clock: fixedClock{},
+		Log: slog.New(slog.NewTextHandler(log, nil)), Version: "1.2.3", Instance: "inst-1"}), log
 }
 
 func (f replayFixture) run(t *testing.T, dryRun bool) core.ReplayResult {
@@ -141,6 +150,9 @@ func (f replayFixture) run(t *testing.T, dryRun bool) core.ReplayResult {
 }
 
 func trace(callID string) string { return strings.ReplaceAll(callID, "-", "") }
+
+// injectedTrace is the trace id of the ingested row an app posts under call A's id.
+const injectedTrace = "deadbeefdeadbeefdeadbeefdeadbeef"
 
 func TestReplayGroupsAndWindow(t *testing.T) {
 	rcv := oteltest.Start(t)
@@ -171,7 +183,8 @@ func TestReplayGroupsAndWindow(t *testing.T) {
 	if s := rcv.Trace(trace(f.e)); len(s) != 3 {
 		t.Errorf("call E: %d spans, want 3", len(s))
 	}
-	for name, id := range map[string]string{"D": f.d, "the otel row": f.otelCall, "the import row": f.importCall} {
+	for name, id := range map[string]string{"D": f.d, "the otel row": f.otelCall, "the import row": f.importCall,
+		"the ingested row on A": injectedTrace} {
 		if s := rcv.Trace(trace(id)); len(s) != 0 {
 			t.Errorf("%s was exported: %+v", name, s)
 		}
@@ -216,6 +229,7 @@ func TestReplayLimits(t *testing.T) {
 	e, _, _ := newTestExporter(t, map[string]core.ExporterSpec{
 		"local": {Endpoint: "http://127.0.0.1:9/v1/traces"},
 		"off":   {Endpoint: "http://127.0.0.1:9/v1/traces", Disabled: true},
+		"nokey": {Endpoint: "http://127.0.0.1:9/v1/traces", HeadersRef: "missing"},
 	}, nil)
 	ctx := context.Background()
 	for _, c := range []struct {
@@ -232,6 +246,8 @@ func TestReplayLimits(t *testing.T) {
 		{"a missing exporter", core.ReplayInput{Exporter: "nope", Since: t0.Add(-time.Hour)}, core.ErrNotFound, `exporter "nope" does not exist`},
 		{"a disabled exporter", core.ReplayInput{Exporter: "off", Since: t0.Add(-time.Hour)}, core.ErrInvalid,
 			`exporter "off" is disabled; enable it with bobr otel exporter set first`},
+		{"a headers secret that does not exist", core.ReplayInput{Exporter: "nokey", Since: t0.Add(-time.Hour)}, core.ErrInvalid,
+			`exporter "nokey": secret missing does not exist`},
 	} {
 		_, err := e.Replay(ctx, "demo", c.in)
 		if !errors.Is(err, c.kind) || err == nil || !strings.Contains(err.Error(), c.msg) {
@@ -280,11 +296,51 @@ func TestPacerOneThousandASecond(t *testing.T) {
 
 	cancelled, cancel := context.WithCancel(ctx)
 	cancel()
-	p = &pacer{perSecond: replayPerSecond, now: time.Now, sleep: sleepCtx}
+	p = &pacer{perSecond: replayPerSecond, now: time.Now, sleep: replaySleep}
 	if err := p.take(cancelled); !errors.Is(err, context.Canceled) {
 		t.Errorf("a cancelled context: %v, want context.Canceled", err)
 	}
-	if err := sleepCtx(cancelled, time.Hour); !errors.Is(err, context.Canceled) {
-		t.Errorf("sleepCtx on a cancelled context: %v", err)
+	if err := replaySleep(cancelled, time.Hour); !errors.Is(err, context.Canceled) {
+		t.Errorf("replaySleep on a cancelled context: %v", err)
+	}
+}
+
+// A run cuts its spans into POSTs of at most replayBatch, and takes the pacer once per call it sends.
+func TestReplayBatchesAndPace(t *testing.T) {
+	ctx := context.Background()
+	st := testdb.Store(t)
+	since := time.Now().UTC().Add(-2 * time.Hour).Truncate(time.Second)
+	// 200 calls of two attempts: 3 spans each, 600 in all, so a batch of 510 meets a call of 3.
+	var rows []core.CallRow
+	for i := range 200 {
+		id := core.NewID()
+		for attempt := 1; attempt <= 2; attempt++ {
+			r := okRow(core.NewID(), attempt)
+			r.CallID, r.Project, r.Lane, r.Payer = id, "p1", core.LaneSync, core.PayerOperator
+			r.StartedAt = since.Add(time.Duration(i)*time.Second + time.Duration(attempt)*time.Millisecond)
+			rows = append(rows, r)
+		}
+	}
+	if n, err := st.InsertCalls(ctx, rows); err != nil || n != int64(len(rows)) {
+		t.Fatalf("insert: %d %v", n, err)
+	}
+	rcv := oteltest.Start(t)
+	e, _ := newReplayExporter(st, rcv)
+	var slept []time.Duration
+	pace := &pacer{perSecond: 100, now: func() time.Time { return t0 },
+		sleep: func(_ context.Context, d time.Duration) error { slept = append(slept, d); return nil }}
+	res, err := e.replayPaced(ctx, "p1", core.ReplayInput{Exporter: "local", Since: since, Until: since.Add(time.Hour)}, pace)
+	if err != nil || res.Calls != 200 || res.Spans != 600 {
+		t.Fatalf("replay %+v %v, want 200 calls and 600 spans", res, err)
+	}
+	var sizes []int
+	for _, r := range rcv.Requests() {
+		sizes = append(sizes, r.Spans)
+	}
+	if len(sizes) != 2 || sizes[0] != replayBatch || sizes[1] != 600-replayBatch {
+		t.Errorf("POSTs of %v spans, want [%d %d]", sizes, replayBatch, 600-replayBatch)
+	}
+	if len(slept) != 2 {
+		t.Errorf("200 calls at 100 a second waited %d times, want 2", len(slept))
 	}
 }
