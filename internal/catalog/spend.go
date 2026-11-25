@@ -18,9 +18,9 @@ import (
 func init() {
 	register(Command{
 		Path:    []string{"spend"},
-		Summary: "Show calls, cost and tokens, summed by group, operation, model, vendor, tier, status, day, run, lane, experiment, source, payer or tenant",
+		Summary: "Show calls, cost and tokens, summed by group, operation, model, vendor, tier, status, day, run, lane, experiment, source, payer, tenant or variant",
 		Args: []Arg{
-			{Name: "by", Kind: ArgString, Default: "group", Help: "what each row sums: group, operation, model, vendor, tier, status, day, run, lane, experiment, source, payer or tenant"},
+			{Name: "by", Kind: ArgString, Default: "group", Help: "what each row sums: group, operation, model, vendor, tier, status, day, run, lane, experiment, source, payer, tenant or variant"},
 			{Name: "interval", Kind: ArgString, Help: "day: split every row by UTC day (not with --by day)"},
 			{Name: "since", Kind: ArgString, Help: "only calls started at or after this date (2026-10-01, midnight UTC) or RFC 3339 time"},
 			{Name: "until", Kind: ArgString, Help: "only calls started before this date (2026-11-01, midnight UTC) or RFC 3339 time"},

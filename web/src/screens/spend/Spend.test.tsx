@@ -21,6 +21,14 @@ const ROWS: Record<string, Record<string, ReturnType<typeof row>[]>> = {
     '2026-11': [row('search.embed', '2026-11-01', 200), row('support.reply', '2026-11-01', 300)],
     '2026-10': [],
   },
+  tenant: {
+    '2026-11': [row('', '2026-11-01', 50, 2), row('t-acme', '2026-11-01', 300, 7), row('t-globex', '2026-11-22', 150, 4)],
+    '2026-10': [],
+  },
+  variant: {
+    '2026-11': [row('b', '2026-11-02', 100, 3), row('default', '2026-11-01', 400, 12)],
+    '2026-10': [],
+  },
 };
 
 const spend: FixtureRoute = {
@@ -72,6 +80,71 @@ describe('spend', () => {
     await user.click(reply);
     expect(screen.getByRole('button', { name: 'support.reply' }).getAttribute('aria-pressed')).toBe('true');
     expect(screen.getByRole('img', { name: /Daily spend of support\.reply/ })).toBeTruthy();
+  });
+
+  it('breaks spend down by tenant and by variant', async () => {
+    const { calls, user } = renderWithApp({ routes: [spend], hash: '#/spend' });
+    await screen.findByText('$500.00');
+    const picker = screen.getByRole('group', { name: 'Break down by' });
+    expect([...picker.querySelectorAll('button')].map((b) => b.textContent))
+      .toEqual(['Group', 'Operation', 'Model', 'Vendor', 'Tenant', 'Variant']);
+
+    await user.click(screen.getByRole('button', { name: 'Variant' }));
+    expect(window.location.hash).toBe('#/spend?by=variant');
+    const b = (await screen.findByRole('button', { name: 'b' })).closest('.tr')!;
+    expect(calls.some((c) => c.path === '/admin/v1/spend' && c.query.get('by') === 'variant')).toBe(true);
+    expect(b.textContent).toContain('$100.00');
+    expect(screen.getByRole('button', { name: 'default' }).closest('.tr')!.textContent).toContain('$400.00');
+    expect(screen.getByText('Variant', { selector: '.th span' })).toBeTruthy();
+
+    await user.click(screen.getByRole('button', { name: 'Tenant' }));
+    expect(window.location.hash).toBe('#/spend?by=tenant');
+    expect((await screen.findByRole('button', { name: 't-acme' })).closest('.tr')!.textContent).toContain('$300.00');
+    expect(calls.some((c) => c.path === '/admin/v1/spend' && c.query.get('by') === 'tenant')).toBe(true);
+    expect(screen.getByText('No tenant')).toBeTruthy();                     // calls with no tenant
+  });
+
+  it('offers the dimensions as a select on a phone', async () => {
+    const matchMedia = vi.fn((query: string) => ({ matches: query === '(max-width: 767px)', addEventListener() {}, removeEventListener() {} }));
+    vi.stubGlobal('matchMedia', matchMedia);
+    try {
+      const { calls, user } = renderWithApp({ routes: [spend], hash: '#/spend' });
+      await screen.findByText('$500.00');
+      expect(screen.queryByRole('group', { name: 'Break down by' })).toBeNull();
+      const select = screen.getByRole('combobox', { name: 'Break down by' }) as HTMLSelectElement;
+      expect([...select.options].map((o) => o.textContent)).toEqual(['Group', 'Operation', 'Model', 'Vendor', 'Tenant', 'Variant']);
+      expect(select.value).toBe('group');
+
+      await user.selectOptions(select, 'Variant');
+      expect(window.location.hash).toBe('#/spend?by=variant');
+      await screen.findByRole('button', { name: 'default' });
+      expect(calls.some((c) => c.path === '/admin/v1/spend' && c.query.get('by') === 'variant')).toBe(true);
+      expect((screen.getByRole('combobox', { name: 'Break down by' }) as HTMLSelectElement).value).toBe('variant');
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('links a tenant row to its calls but not a variant row', async () => {
+    const { user } = renderWithApp({ routes: [spend], hash: '#/spend?by=tenant' });
+    expect((await screen.findByRole('link', { name: 'Calls of t-acme' })).getAttribute('href'))
+      .toBe('#/calls?tenant=t-acme&since=2026-11-01&until=2026-12-01');
+    expect(screen.getByText('No tenant').closest('.tr')!.querySelector('a')).toBeNull();
+
+    // The calls screen has no variant filter: a variant row keeps its key button, and its count is plain text.
+    await user.click(screen.getByRole('button', { name: 'Variant' }));
+    const b = (await screen.findByRole('button', { name: 'b' })).closest('.tr')!;
+    expect(b.querySelector('a')).toBeNull();
+    expect(b.children[1].textContent).toBe('3');
+    expect(screen.queryAllByRole('link', { name: /^Calls of/ })).toEqual([]);
+
+    // Selecting a variant follows it in the chart, and a day of it opens nothing.
+    await user.click(screen.getByRole('button', { name: 'b' }));
+    expect(window.location.hash).toBe('#/spend?by=variant&key=b');
+    const plot = screen.getByRole('img', { name: 'Daily spend of b, November 2026 against October 2026' }).querySelector('rect')!;
+    plot.getBoundingClientRect = () => ({ left: 0, width: 29 * 29, top: 0, height: 236, right: 841, bottom: 236, x: 0, y: 0, toJSON: () => ({}) });
+    await user.pointer({ keys: '[MouseLeft]', target: plot, coords: { clientX: 1 * 29 } });
+    expect(window.location.hash).toBe('#/spend?by=variant&key=b');
   });
 
   it('shows a past month with no projection', async () => {

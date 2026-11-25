@@ -504,7 +504,17 @@ type SettingsSpec struct {
 
 	// batch: the project's batch settings.
 	Batch *BatchSettings `json:"batch,omitempty"` // the project's batch settings
+
+	// tenancy: admin_only.
+	// AdminOnly lists operation and group names that only an admin may change. Below admin, a write
+	// to a listed operation, to an operation in a listed group, to a listed group, or to an override
+	// that reaches one (a project-wide override included) is refused. A name that matches nothing is
+	// allowed, so an operation can be locked before it exists.
+	AdminOnly []string `json:"admin_only,omitempty"`
 }
+
+// MaxAdminOnly is the most names SettingsSpec.AdminOnly holds.
+const MaxAdminOnly = 200
 
 // DefaultActions is what the route engine does for a failure kind a RouteVendor does not override.
 var DefaultActions = map[ErrorKind]Action{
@@ -1059,6 +1069,16 @@ func (s *SettingsSpec) validate(p *problems) {
 	// batch: the project's batch settings.
 	if s.Batch != nil {
 		s.Batch.validate(p)
+	}
+
+	// tenancy: admin_only.
+	if len(s.AdminOnly) > MaxAdminOnly {
+		p.add("admin_only", "lists at most %d names, got %d", MaxAdminOnly, len(s.AdminOnly))
+	}
+	for i, n := range s.AdminOnly {
+		if !ValidName(n) {
+			p.add(fmt.Sprintf("admin_only[%d]", i), "must be an operation or group name, got %q", n)
+		}
 	}
 }
 
