@@ -1324,6 +1324,8 @@ test("R17: checkBudgets sends operation, tenant and entity and returns the answe
   assert.equal(checks().length, 6, "each check is sent once, the one bobr did not answer included");
   assert.equal(r.posts().length, posts, "a check posts no queued rows");
   assert.equal(r.vendor().length, 1, "only the direct call reached the vendor");
+});
+
 // outcomes answers POST /v1/outcomes with answer, and records the method of each request to it.
 function outcomes(answer: () => Response) {
   const methods: string[] = [];
