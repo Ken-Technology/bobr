@@ -1930,23 +1930,106 @@ paths:
       tags: [gateway]
       summary: Judge items against questions with a model, one verdict per item and question
       x-bobr-role: call
+      description: |
+        Answers one verdict per (item, question) pair. An item has an `id` and
+        exactly one of `text`, `json` and `parts` (text and image parts). A
+        question is `boolean`, `choice` (with 2 to 32 `options`) or `score`
+        (with 2 to 32 `levels`, lowest first). Limits: 1 to 100 items, 1 to 32
+        questions, at most 1000 pairs, ids of 1 to 128 characters. `extra` goes
+        to the vendor as it is.
+
+        bobr checks every answer before it accepts the attempt: every pair is
+        answered exactly once; the kind matches; a choice is one of the
+        options; a score is within 0 and the number of levels minus 1;
+        probabilities are within 0 and 1, and a distribution sums to 1 within
+        0.02; a boolean is true exactly when its probability is 0.5 or more;
+        `abstained` only when `allow_abstain` is true. An answer that fails is
+        `bad_output`: the attempt's row keeps the usage the vendor billed, and
+        the call falls back to the next vendor. When every vendor fails this
+        way the call answers 502 with kind `bad_output`.
+
+        `id` is the call id. `boolean`: `probability` is P(true). `choice`:
+        `probabilities` over the options, `confidence` is P(chosen). `score`:
+        `score` is the expected level index (0 is the first level), `level`
+        the most likely level. Errors use bobr's admin format.
       security:
         - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/OperationHeader"
+        - $ref: "#/components/parameters/TenantHeader"
+        - $ref: "#/components/parameters/EntityHeader"
+        - $ref: "#/components/parameters/UnitHeader"
+        - $ref: "#/components/parameters/RunHeader"
+        - $ref: "#/components/parameters/VariantHeader"
+        - $ref: "#/components/parameters/PromptHeader"
+        - $ref: "#/components/parameters/CacheControlHeader"
+        - $ref: "#/components/parameters/TraceParentHeader"
+        - $ref: "#/components/parameters/TraceStateHeader"
+        - $ref: "#/components/parameters/PickHeader"
+        - $ref: "#/components/parameters/PrivacyHeader"
+        - $ref: "#/components/parameters/DeadlineHeader"
       requestBody:
         required: true
         content:
           application/json:
             schema:
-              type: object
+              $ref: "#/components/schemas/EvaluationCallRequest"
       responses:
         "200":
-          description: The verdicts. Adapters task 03 fills this in.
+          description: The verdicts, one per item in request order.
+          headers:
+            X-Bobr-Call-Id:
+              $ref: "#/components/headers/CallId"
+            X-Bobr-Vendor:
+              $ref: "#/components/headers/Vendor"
+            X-Bobr-Model:
+              $ref: "#/components/headers/Model"
+            X-Bobr-Variant:
+              $ref: "#/components/headers/Variant"
+            X-Bobr-Cost:
+              $ref: "#/components/headers/Cost"
+            X-Bobr-Fell-Back:
+              $ref: "#/components/headers/FellBack"
+            X-Bobr-Cache-Age:
+              $ref: "#/components/headers/CacheAge"
+            X-Bobr-Cache-Reason:
+              $ref: "#/components/headers/CacheReason"
+            X-Bobr-Budget:
+              $ref: "#/components/headers/Budget"
+            X-Bobr-Trace-Id:
+              $ref: "#/components/headers/TraceId"
+            X-Bobr-Overhead-Ms:
+              $ref: "#/components/headers/OverheadMs"
+            X-Bobr-Payer:
+              $ref: "#/components/headers/Payer"
+            X-Bobr-Privacy:
+              $ref: "#/components/headers/Privacy"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EvaluationResponse"
+        "400":
+          $ref: "#/components/responses/CallError"
         "401":
           $ref: "#/components/responses/Unauthorized"
         "403":
           $ref: "#/components/responses/Forbidden"
         "404":
-          $ref: "#/components/responses/NotFound"
+          $ref: "#/components/responses/CallError"
+        "413":
+          $ref: "#/components/responses/CallError"
+        "429":
+          $ref: "#/components/responses/VendorFailed"
+        "499":
+          $ref: "#/components/responses/CallError"
+        "502":
+          $ref: "#/components/responses/VendorFailed"
+        "503":
+          $ref: "#/components/responses/CallError"
+        "504":
+          $ref: "#/components/responses/VendorFailed"
+        "508":
+          $ref: "#/components/responses/CallError"
 
   /v1/audio/transcriptions:
     post:
@@ -9806,6 +9889,170 @@ components:
         expires_at:
           type: string
           format: date-time
+
+    # adapters: the evaluation call (internal/core/evaluation.go).
+    EvalItem:
+      type: object
+      description: One item to judge. It has exactly one of `text`, `json` and `parts`.
+      required: [id]
+      properties:
+        id:
+          type: string
+          minLength: 1
+          maxLength: 128
+          description: Unique among the call's items.
+        text:
+          type: string
+        json:
+          description: Any JSON value. `null` counts as absent.
+        parts:
+          type: array
+          description: Text and image parts only.
+          items:
+            $ref: "#/components/schemas/ContentPart"
+    EvalQuestion:
+      type: object
+      description: One question every item is judged on.
+      required: [id, kind, instructions]
+      properties:
+        id:
+          type: string
+          minLength: 1
+          maxLength: 128
+          description: Unique among the call's questions.
+        kind:
+          type: string
+          enum:
+            - boolean
+            - choice
+            - score
+        instructions:
+          type: string
+        options:
+          type: array
+          description: A choice question's options, 2 to 32, distinct and non-empty. Only for `choice`.
+          minItems: 2
+          maxItems: 32
+          items:
+            type: string
+        levels:
+          type: array
+          description: A score question's levels, lowest first, 2 to 32, distinct and non-empty. Only for `score`.
+          minItems: 2
+          maxItems: 32
+          items:
+            type: string
+        criteria:
+          type: string
+    EvalRequest:
+      type: object
+      required: [items, questions]
+      properties:
+        items:
+          type: array
+          minItems: 1
+          maxItems: 100
+          items:
+            $ref: "#/components/schemas/EvalItem"
+        questions:
+          type: array
+          minItems: 1
+          maxItems: 32
+          items:
+            $ref: "#/components/schemas/EvalQuestion"
+        context:
+          type: string
+          description: Text every question shares.
+        allow_abstain:
+          type: boolean
+          description: Whether an answer may abstain. Absent means false.
+        extra:
+          type: object
+          description: Passed to the vendor as it is.
+          additionalProperties: true
+    EvalAnswer:
+      type: object
+      description: |
+        One verdict on one question. Each kind has its own typed fields:
+        `boolean` with `probability` (P(true)); `choice` with `probabilities`
+        over the options and `confidence` (P(chosen)); `score` (the expected
+        level index, 0 is the first) with `level` and `probabilities` over the
+        levels.
+      required: [question, kind]
+      properties:
+        question:
+          type: string
+          description: The question's id.
+        kind:
+          type: string
+          description: |
+            `boolean`, `choice` or `score`. A client must accept a value it
+            does not know.
+        boolean:
+          type: boolean
+        probability:
+          type: number
+          minimum: 0
+          maximum: 1
+        choice:
+          type: string
+        probabilities:
+          type: object
+          additionalProperties:
+            type: number
+            minimum: 0
+            maximum: 1
+        confidence:
+          type: number
+          minimum: 0
+          maximum: 1
+        score:
+          type: number
+          minimum: 0
+        level:
+          type: string
+        abstained:
+          type: boolean
+          description: The model gave no answer. Only when the request sets `allow_abstain`.
+        reason:
+          type: string
+          description: The model's reason, when it gave one. Never stored in verdict rows.
+    EvalVerdict:
+      type: object
+      required: [item, answers]
+      properties:
+        item:
+          type: string
+          description: The item's id.
+        answers:
+          type: array
+          description: One answer per question.
+          items:
+            $ref: "#/components/schemas/EvalAnswer"
+    EvaluationCallRequest:
+      description: The body of POST /v1/evaluations.
+      allOf:
+        - $ref: "#/components/schemas/EvalRequest"
+        - type: object
+          properties:
+            model:
+              type: string
+              description: The model to run, as in the rerank body.
+    EvaluationResponse:
+      type: object
+      description: The answer of POST /v1/evaluations.
+      required: [id, verdicts, usage]
+      properties:
+        id:
+          type: string
+          format: uuid
+          description: The call id, the same as X-Bobr-Call-Id.
+        verdicts:
+          type: array
+          items:
+            $ref: "#/components/schemas/EvalVerdict"
+        usage:
+          $ref: "#/components/schemas/Usage"
 
     # ---- Batch (internal/core: batch.go, batch_plan.go, batch_services.go) ----
     BatchJobState:
