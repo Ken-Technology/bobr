@@ -1,0 +1,110 @@
+{
+  "_prices": "Model small-1 as acceptance step 2 registers it: 1 USD per million input tokens, 2 USD per million output tokens, no cache or reasoning price. So cache read and write tokens are priced as input and reasoning tokens as output, and every row here is an estimate: cost_usd = (input + cache read + cache write) x 1e-6 + (output + reasoning) x 2e-6, rounded to 9 decimals. vendor_cost_usd is the cost the span reported, null when it reported none.",
+  "vercel-ai.json": {
+    "_note": "gen_ai.usage.input_tokens (900, the gen_ai family) wins the input and counts the cache (600), as the AI SDK's ai.usage.inputTokens does for OpenAI: 300.",
+    "spans": 2,
+    "outcomes": { "accepted": 1, "skipped_outer_span": 1 },
+    "row": {
+      "operation": "recommend-products",
+      "model": "small-1",
+      "input_tokens": 300,
+      "cache_read_tokens": 600,
+      "cache_write_tokens": 0,
+      "reasoning_tokens": 0,
+      "output_tokens": 120,
+      "vendor_cost_usd": null,
+      "cost_source": "estimate",
+      "cost_usd": 0.00114,
+      "finish_reason": "stop",
+      "session_id": "",
+      "unit_key": "",
+      "tenant": ""
+    }
+  },
+  "openinference.json": {
+    "_note": "llm.token_count.prompt (2000) counts the cache read (1500), and llm.token_count.completion (80) the reasoning (30).",
+    "spans": 2,
+    "outcomes": { "accepted": 1, "skipped_not_model": 1 },
+    "row": {
+      "operation": "support-bot.chat",
+      "model": "small-1",
+      "input_tokens": 500,
+      "cache_read_tokens": 1500,
+      "cache_write_tokens": 0,
+      "reasoning_tokens": 30,
+      "output_tokens": 50,
+      "vendor_cost_usd": null,
+      "cost_source": "estimate",
+      "cost_usd": 0.00216,
+      "finish_reason": "",
+      "session_id": "sess-0077",
+      "unit_key": "user-0007",
+      "tenant": ""
+    }
+  },
+  "langfuse.json": {
+    "_note": "usage_details as Langfuse's JS SDK writes OpenAI usage: input (400) already leaves out input_cached_tokens (300).",
+    "spans": 2,
+    "outcomes": { "accepted": 1, "skipped_not_model": 1 },
+    "row": {
+      "operation": "billing-worker.generation",
+      "model": "small-1",
+      "input_tokens": 400,
+      "cache_read_tokens": 300,
+      "cache_write_tokens": 0,
+      "reasoning_tokens": 0,
+      "output_tokens": 90,
+      "vendor_cost_usd": 0.00088,
+      "cost_source": "estimate",
+      "cost_usd": 0.00088,
+      "finish_reason": "",
+      "session_id": "sess-0100",
+      "unit_key": "user-0100",
+      "tenant": "",
+      "prompt_name": "invoice-summary",
+      "prompt_version": 3
+    }
+  },
+  "openllmetry-legacy.json": {
+    "_note": "gen_ai.usage.prompt_tokens (1500) counts the cache read (1000) and the cache creation (200).",
+    "spans": 2,
+    "outcomes": { "accepted": 1, "skipped_not_model": 1 },
+    "row": {
+      "operation": "docs-indexer.chat",
+      "model": "small-1",
+      "input_tokens": 300,
+      "cache_read_tokens": 1000,
+      "cache_write_tokens": 200,
+      "reasoning_tokens": 0,
+      "output_tokens": 40,
+      "vendor_cost_usd": null,
+      "cost_source": "estimate",
+      "cost_usd": 0.00158,
+      "finish_reason": "stop",
+      "session_id": "",
+      "unit_key": "",
+      "tenant": "cust-0005"
+    }
+  },
+  "bobr-sdk.json": {
+    "_note": "bobr's own counts are disjoint already.",
+    "spans": 1,
+    "outcomes": { "accepted": 1 },
+    "row": {
+      "operation": "reports.summarize",
+      "model": "small-1",
+      "input_tokens": 400,
+      "cache_read_tokens": 100,
+      "cache_write_tokens": 0,
+      "reasoning_tokens": 0,
+      "output_tokens": 60,
+      "vendor_cost_usd": 0.00072,
+      "cost_source": "estimate",
+      "cost_usd": 0.00062,
+      "finish_reason": "",
+      "session_id": "",
+      "unit_key": "",
+      "tenant": "tenant-0001"
+    }
+  }
+}
