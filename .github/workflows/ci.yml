@@ -190,14 +190,33 @@ jobs:
       - name: Start the test database
         # Jobs on one self-hosted runner can race to create bobr-test-pg; the second try finds it.
         run: make test-db || make test-db
-      - name: Shared SDK cases
-        run: scripts/py-cases.sh
-      - name: Shared SDK cases, async
-        run: scripts/py-cases.sh --async
-      - name: Shared SDK cases, through the OpenAI client
-        run: scripts/py-cases.sh --via openai
-      - name: Shared SDK cases, async, through the OpenAI client
-        run: scripts/py-cases.sh --async --via openai
+      - name: Shared SDK cases, sync and async, direct and through the OpenAI client
+        # The four passes run at once, each a go test process with its own
+        # databases, and their logs print in order when the last one ends.
+        run: |
+          out=$(mktemp -d)
+          set -- '' '--async' '--via openai' '--async --via openai'
+          i=0
+          for args in "$@"; do
+            i=$((i + 1))
+            # shellcheck disable=SC2086 # the arguments split into words
+            (if scripts/py-cases.sh $args >"$out/$i.log" 2>&1; then echo 0; else echo $?; fi >"$out/$i.exit") &
+          done
+          wait
+          fail=0
+          i=0
+          for args in "$@"; do
+            i=$((i + 1))
+            code=$(cat "$out/$i.exit")
+            echo "::group::scripts/py-cases.sh $args: exit $code"
+            cat "$out/$i.log"
+            echo "::endgroup::"
+            if [ "$code" != 0 ]; then
+              echo "::error::scripts/py-cases.sh $args failed with exit $code; its log is in the group above."
+              fail=1
+            fi
+          done
+          exit "$fail"
 
   web:
     name: web
