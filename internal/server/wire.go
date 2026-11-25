@@ -234,6 +234,17 @@ func Wire(cfg config.Config, st core.Store, log *slog.Logger, version string) (a
 		}
 		return nil
 	}})
+	// Notice delivery: one round at a time across processes; the notifier is read when the round runs.
+	p.Jobs = append(p.Jobs, api.Job{
+		Name:  "catalog.notices",
+		Every: 10 * time.Second,
+		Run: func(ctx context.Context, a *api.API) error {
+			if a.Parts().Catalog == nil {
+				return nil
+			}
+			return a.Parts().Catalog.Deliver(ctx, a.Parts().Notifier)
+		},
+	})
 
 	// adapters: the vendor adapters beyond openai and anthropic.
 	p.MediaMaxBytes, p.SpeechMaxBytes, p.MediaFetchOff = cfg.MediaMaxBytes, cfg.SpeechMaxBytes, cfg.MediaFetchOff
