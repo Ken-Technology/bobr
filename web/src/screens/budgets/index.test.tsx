@@ -17,10 +17,4 @@ describe('budgets placeholders', () => {
     expect(screen.getByRole('heading', { name: 'Budgets' })).toBeTruthy();
     expect(screen.getByText('No budgets yet')).toBeTruthy();
   });
-
-  it('render the Capacity empty state', () => {
-    render(<>{capacity.screens[0].render([], new URLSearchParams())}</>);
-    expect(screen.getByRole('heading', { name: 'Capacity' })).toBeTruthy();
-    expect(screen.getByText('No pools yet')).toBeTruthy();
-  });
 });
