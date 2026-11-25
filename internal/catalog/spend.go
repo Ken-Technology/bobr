@@ -18,14 +18,16 @@ import (
 func init() {
 	register(Command{
 		Path:    []string{"spend"},
-		Summary: "Show calls, cost and tokens, summed by group, operation, model, vendor, tier, status, day, run, lane, experiment or source",
+		Summary: "Show calls, cost and tokens, summed by group, operation, model, vendor, tier, status, day, run, lane, experiment, source, payer or tenant",
 		Args: []Arg{
-			{Name: "by", Kind: ArgString, Default: "group", Help: "what each row sums: group, operation, model, vendor, tier, status, day, run, lane, experiment or source"},
+			{Name: "by", Kind: ArgString, Default: "group", Help: "what each row sums: group, operation, model, vendor, tier, status, day, run, lane, experiment, source, payer or tenant"},
 			{Name: "interval", Kind: ArgString, Help: "day: split every row by UTC day (not with --by day)"},
 			{Name: "since", Kind: ArgString, Help: "only calls started at or after this date (2026-10-01, midnight UTC) or RFC 3339 time"},
 			{Name: "until", Kind: ArgString, Help: "only calls started before this date (2026-11-01, midnight UTC) or RFC 3339 time"},
 			{Name: "group", Kind: ArgString, Help: "only calls of this group"},
 			{Name: "op", Kind: ArgString, Help: "only calls of this operation"},
+			{Name: "payer", Kind: ArgString, Help: "only calls paid by: operator or tenant"},
+			{Name: "tenant", Kind: ArgString, Help: "only calls for this tenant"},
 			{Name: "run", Kind: ArgString, Help: "only calls of this eval run or climb (X-Bobr-Run)"},
 			{Name: "source", Kind: ArgString, Help: "only rows from this source: gateway, ingest, import, playground, eval or otel"},
 			{Name: "tagged", Kind: ArgBool, Help: "true: only calls with a run tag; false: only calls without one"},
@@ -53,7 +55,7 @@ func init() {
 			if s := v.String("op"); s != "" {
 				q.Set("operation", s)
 			}
-			for _, k := range []string{"run", "source"} {
+			for _, k := range []string{"run", "source", "payer", "tenant"} {
 				if s := v.String(k); s != "" {
 					q.Set(k, s)
 				}

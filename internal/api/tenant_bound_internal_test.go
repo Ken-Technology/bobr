@@ -30,13 +30,14 @@ func TestTenantAllowed(t *testing.T) {
 		}
 	}
 
-	// The stubs task 10 fills: nothing is refused yet.
+	// Task 10 filled the stubs: another tenant is refused and the call keeps the key's, and a route off the
+	// allow-list is refused (tenant_bound_rules_internal_test.go has the rest).
 	in := CallInput{Principal: bound, Tenant: "beta"}
-	if err := checkTenantBound(&in); err != nil || in.Tenant != "beta" {
+	if err := checkTenantBound(&in); !errors.Is(err, errTenantBound) || in.Tenant != "acme" {
 		t.Errorf("checkTenantBound = %v, tenant %q", err, in.Tenant)
 	}
-	if !tenantBoundRoute(Route{Pattern: "GET /admin/v1/tenant-keys", Role: core.RoleRead}, bound) {
-		t.Error("tenantBoundRoute refuses a route")
+	if tenantBoundRoute(Route{Pattern: "GET /admin/v1/tenant-keys", Role: core.RoleRead}, bound) {
+		t.Error("tenantBoundRoute lets a bound key reach a route off the allow-list")
 	}
 
 	var rf *core.Refusal

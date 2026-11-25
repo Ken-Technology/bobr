@@ -66,6 +66,19 @@ var routes = []struct{ method, path, role string }{
 	// that each add some merge cleanly.
 
 	// cache:
+	{"GET", "/admin/v1/cache/stats", "read"},
+	{"POST", "/admin/v1/cache/purge", "change"},
+	{"GET", "/admin/v1/cache/report", "read"},
+	{"POST", "/admin/v1/cache/refresh", "change"},
+	{"POST", "/admin/v1/cache/simulate", "read"},
+	{"GET", "/admin/v1/cache/plans", "read"},
+	{"GET", "/admin/v1/cache/plans/history", "read"},
+	{"POST", "/admin/v1/cache/plans/compute", "change"},
+	{"GET", "/admin/v1/cache/calibrations", "read"},
+	{"POST", "/admin/v1/cache/calibrate", "change"},
+	{"POST", "/admin/v1/cache/predict", "read"},
+	{"GET", "/admin/v1/calls/{id}/cache", "read"},
+	{"GET", "/admin/v1/cache/alerts", "read"},
 
 	// budgets:
 	{"GET", "/admin/v1/budgets", "read"},
@@ -235,6 +248,14 @@ var coreSchemas = map[string]any{
 	// that each add some merge cleanly.
 
 	// cache:
+	"PromptCacheRules": core.PromptCacheRules{}, "CachePlan": core.CachePlan{}, "CacheLeverResult": core.CacheLeverResult{},
+	"CachePlanRecord": core.CachePlanRecord{}, "CacheCalibration": core.CacheCalibration{}, "LanePrediction": core.LanePrediction{},
+	"CacheAlert": core.CacheAlert{}, "CacheAlertDelivery": core.CacheAlertDelivery{}, "CacheStats": core.CacheStats{},
+	"CacheOperationStats": core.CacheOperationStats{}, "CachePurgeResult": core.CachePurgeResult{}, "CacheReport": core.CacheReport{},
+	"CacheReportRow": core.CacheReportRow{}, "CacheRefreshResult": core.CacheRefreshResult{},
+	"CacheSimulateResult": core.CacheSimulateResult{}, "CacheSimulatedRun": core.CacheSimulatedRun{},
+	"CacheExplanation": core.CacheExplanation{}, "ResponseCacheExplanation": core.ResponseCacheExplanation{},
+	"CacheNearestEntry": core.CacheNearestEntry{}, "PromptCacheExplanation": core.PromptCacheExplanation{},
 
 	// budgets:
 	"BudgetScope":         core.BudgetScope{},
@@ -368,6 +389,11 @@ var coreEnums = map[string][]string{
 	// that each add some merge cleanly.
 
 	// cache:
+	"CacheTier": strs([]core.CacheTier{core.TierHot, core.TierWarm, core.TierCold, core.TierNone, core.TierUnknown}),
+	"CacheMissCause": strs([]core.CacheMissCause{core.CauseFirstCall, core.CauseExpired, core.CauseInFlight, core.CauseOtherVendor,
+		core.CauseOtherReplica, core.CauseBelowMinimum, core.CausePrefixChanged, core.CauseNoCache, core.CauseHit}),
+	"CacheAlertType": strs([]core.CacheAlertType{core.AlertBelowPrediction, core.AlertTierChanged, core.AlertPlanChanged,
+		core.AlertPlanReverted}),
 
 	// budgets:
 	"BudgetDim":    strs(core.BudgetDims),
@@ -640,13 +666,14 @@ func TestOpenAPIDryRun(t *testing.T) {
 	}
 	// Object put, patch, delete and revert, change revert, apply, key create and revoke, secret put and delete.
 	// The catalog's: sync, the source write, import, review accept and reject, family move and revert.
+	// The cache's: purge and calibrate.
 	// The budgets': recount, capacity reset, hold release, bills import.
 	// The A/B workstream's: experiment start, ramp, stop and conclude, variant add, set and remove.
 	// The prompts': label put and delete, push, and the operation prompt bind.
 	// The tenancy's: the tenant key put, patch and delete, the pick put and delete.
 	// The batch workstream's: chunk repoll.
-	if audited != 38 {
-		t.Errorf("%d routes take %s, want 38", audited, core.HeaderReason)
+	if audited != 40 {
+		t.Errorf("%d routes take %s, want 40", audited, core.HeaderReason)
 	}
 	for _, key := range []string{"POST /admin/v1/projects", "POST /v1/ledger/calls", "POST /admin/v1/ledger/import",
 		"POST /admin/v1/budgets/{name}/recount"} {
