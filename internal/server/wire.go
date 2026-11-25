@@ -141,7 +141,9 @@ func Wire(cfg config.Config, st core.Store, log *slog.Logger, version string) (a
 
 	// cache: the response cache.
 	// The response cache (internal/respcache). Cache tasks 03 (single flight) and 05 (buckets) each add one option line.
-	cacheOpts := []respcache.Option{}
+	cacheOpts := []respcache.Option{
+		respcache.WithSingleFlight(0),
+	}
 	respCache, err := respcache.New(respcache.Config{Store: p.Store, Registry: p.Registry, Master: cfg.MasterKey,
 		Clock: p.Clock, Log: log}, cacheOpts...)
 	if err != nil {
