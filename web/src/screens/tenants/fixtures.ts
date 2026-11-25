@@ -1,32 +1,35 @@
 // Copyright 2026 The bobr Authors
 // SPDX-License-Identifier: Apache-2.0
 
-// Invented tenants for `pnpm demo`: acme has a healthy key, beta a failing one, t2 two stored picks
-// of which one is stale. Writes change these lists until the page reloads.
+// Invented tenants for `pnpm demo`, named as the calls and the registry's overrides name them: tenant-a
+// has a healthy key, tenant-b a failing one, tenant-7 two stored picks of which one is stale. A key's calls
+// are the spend fixture's calls that tenant's key paid. Writes change these lists until the page reloads.
 import type { ApiObject } from '../../api/types';
 import type { FixtureRoute } from '../../fixtures/transport';
+import { TENANT_KEYS, tenantPaidCalls } from '../spend/fixtures';
 import type { Pick, TenantKeyItem } from './tenants';
 
 const ago = (hours: number) => new Date(Date.now() - hours * 3_600_000).toISOString();
+const storedAgo = (tenant: string) => 24 * TENANT_KEYS.find((k) => k.tenant === tenant)!.days;
 
 const keys: TenantKeyItem[] = [
   {
-    id: 'tk_demo_acme', project: 'demo', tenant: 'acme', vendor: 'fake-k', hint: 'me-1', verified: 'ok', mode: 'fallback',
+    id: 'tk_demo00000000000000000000000', project: 'demo', tenant: 'tenant-a', vendor: 'fake-a', hint: 'me-1', verified: 'ok', mode: 'fallback',
     privacy: { zdr: 'account', no_training: 'account', regions: ['eu'], evidence: 'The tenant signed the vendor terms' },
-    created_at: ago(24 * 9), created_by: 'ana@example.com',
-    health: { last_ok_at: ago(0.05), calls_30d: 1204 },
+    created_at: ago(storedAgo('tenant-a')), created_by: 'ana@example.com',
+    health: { last_ok_at: ago(0.05), calls_30d: 0 },
   },
   {
-    id: 'tk_demo_beta', project: 'demo', tenant: 'beta', vendor: 'fake-k', hint: 'b-77', verified: 'unverified', mode: 'exclusive',
-    created_at: ago(24 * 3), created_by: 'ana@example.com',
-    health: { last_ok_at: ago(30), last_error_at: ago(2), last_error_kind: 'auth', calls_30d: 41 },
+    id: 'tk_demo00000000000000000000001', project: 'demo', tenant: 'tenant-b', vendor: 'fake-a', hint: 'b-77', verified: 'unverified', mode: 'exclusive',
+    created_at: ago(storedAgo('tenant-b')), created_by: 'ana@example.com',
+    health: { last_ok_at: ago(2), last_error_at: ago(0.1), last_error_kind: 'auth', calls_30d: 0 },
   },
 ];
 
 const picks: Pick[] = [
-  { project: 'demo', operation: 'support.reply', tenant: 't2', model: 'alt-1', set_at: ago(24 * 6), set_by: 'bo@example.com' },
-  { project: 'demo', operation: 'support.classify', tenant: 't2', entity: 'e9', model: 'small-2', set_at: ago(24 * 2), set_by: 'bo@example.com' },
-  { project: 'demo', group: 'support', tenant: 'beta', model: 'large-1', set_at: ago(24 * 4), set_by: 'bo@example.com' },
+  { project: 'demo', operation: 'support.reply', tenant: 'tenant-7', model: 'alt-1', set_at: ago(24 * 6), set_by: 'bo@example.com' },
+  { project: 'demo', operation: 'support.classify', tenant: 'tenant-7', entity: 'e9', model: 'small-2', set_at: ago(24 * 2), set_by: 'bo@example.com' },
+  { project: 'demo', group: 'support', tenant: 'tenant-b', model: 'large-1', set_at: ago(24 * 4), set_by: 'bo@example.com' },
 ];
 
 const overrides: ApiObject[] = [
@@ -40,7 +43,11 @@ const overrides: ApiObject[] = [
 const STALE = 'support.reply';
 
 const tenantOf = (m: RegExpMatchArray | null) => decodeURIComponent(m![1]);
-const list = (items: TenantKeyItem[]) => ({ body: { keys: items, next_cursor: '' } });
+// list answers keys with their calls of the last 30 days: each tenant has one key, so its key's calls
+// are the calls its own keys paid.
+const list = (items: TenantKeyItem[]) => ({
+  body: { keys: items.map((k) => (k.health ? { ...k, health: { ...k.health, calls_30d: tenantPaidCalls(k.tenant) } } : k)), next_cursor: '' },
+});
 
 export const fixtures: FixtureRoute[] = [
   { method: 'GET', path: '/admin/v1/tenant-keys', reply: () => list(keys) },
