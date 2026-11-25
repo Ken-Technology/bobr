@@ -1,0 +1,153 @@
+// Copyright 2026 The bobr Authors
+// SPDX-License-Identifier: Apache-2.0
+
+package deepgram
+
+import (
+	"cmp"
+	"context"
+	"encoding/json"
+	"errors"
+	"net/http"
+	"net/url"
+	"strconv"
+	"strings"
+
+	"github.com/Ken-Technology/bobr/internal/core"
+)
+
+// listenPath is Deepgram's prerecorded transcription endpoint.
+const listenPath = "/v1/listen"
+
+// listenAnswer holds the fields of a /v1/listen answer the adapter reads. Deepgram adds fields often, so the
+// decode is not strict.
+type listenAnswer struct {
+	Metadata struct {
+		Duration float64 `json:"duration"`
+	} `json:"metadata"`
+	Results struct {
+		Channels []struct {
+			DetectedLanguage string `json:"detected_language"`
+			Alternatives     []struct {
+				Transcript string `json:"transcript"`
+				Words      []struct {
+					Word           string  `json:"word"`
+					PunctuatedWord string  `json:"punctuated_word"`
+					Start          float64 `json:"start"`
+					End            float64 `json:"end"`
+					Speaker        *int    `json:"speaker"`
+				} `json:"words"`
+			} `json:"alternatives"`
+		} `json:"channels"`
+		Utterances []struct {
+			Start      float64 `json:"start"`
+			End        float64 `json:"end"`
+			Transcript string  `json:"transcript"`
+			Speaker    *int    `json:"speaker"`
+		} `json:"utterances"`
+	} `json:"results"`
+}
+
+// Transcribe posts to {base_url}/v1/listen. An http or https media URL goes to Deepgram as {"url": ...}, for
+// Deepgram to fetch: bobr never fetches it. Other media goes as its bytes, with its MIME type. The request's
+// prompt and timestamp granularities are not sent: Deepgram's prerecorded API has no prompt, and word timings
+// always come back. The usage is the seconds Deepgram reports. Every failure is a *core.VendorError; an
+// answer with no transcript comes back as the response, which carries the usage, together with the error.
+func (a *Adapter) Transcribe(ctx context.Context, t core.Target, req *core.TranscribeRequest) (*core.TranscribeResponse, error) {
+	pairs := [][2]string{{"model", t.VendorModel}, {"smart_format", "true"}}
+	if req.Language != "" {
+		pairs = append(pairs, [2]string{"language", req.Language})
+	}
+	if req.Diarize {
+		pairs = append(pairs, [2]string{"diarize", "true"}, [2]string{"utterances", "true"})
+	}
+	q := query(t, pairs...)
+
+	var body []byte
+	var contentType string
+	if httpURL(req.Media.URL) {
+		body, _ = json.Marshal(struct {
+			URL string `json:"url"`
+		}{req.Media.URL})
+		contentType = "application/json"
+	} else {
+		data, err := req.Media.Bytes(ctx)
+		if err != nil {
+			return nil, mediaError(err)
+		}
+		body, contentType = data, cmp.Or(req.Media.MIME, "application/octet-stream")
+	}
+
+	status, h, raw, err := a.send(ctx, t, listenPath, q, contentType, body, maxAnswer)
+	if errors.Is(err, errOverCap) {
+		return nil, &core.VendorError{Kind: core.ErrBadOutput, HTTPStatus: status, Message: "the vendor's answer is larger than 32 MiB"}
+	}
+	if err != nil {
+		return nil, err
+	}
+	if status != http.StatusOK {
+		return nil, classify(status, h, raw)
+	}
+
+	var answer listenAnswer
+	if err := json.Unmarshal(raw, &answer); err != nil {
+		return nil, &core.VendorError{Kind: core.ErrBadOutput, HTTPStatus: status, Message: "the vendor's answer is not a JSON transcription"}
+	}
+	if answer.Metadata.Duration < 0 {
+		return nil, &core.VendorError{Kind: core.ErrBadOutput, HTTPStatus: status, Message: "the vendor's answer holds a negative duration"}
+	}
+	out := &core.TranscribeResponse{
+		Duration: answer.Metadata.Duration,
+		Usage:    core.Usage{Units: answer.Metadata.Duration, UnitKind: core.UnitSecond},
+	}
+	// The fact follows what Deepgram was sent, which bills it: a static query may set diarize itself.
+	if q.Get("diarize") == "true" {
+		out.Usage.Facts = map[string]string{"diarize": "true"}
+	}
+	channels := answer.Results.Channels
+	if len(channels) == 0 || len(channels[0].Alternatives) == 0 {
+		return out, &core.VendorError{Kind: core.ErrBadOutput, HTTPStatus: status, Message: "the vendor's answer holds no transcript"}
+	}
+	alt := channels[0].Alternatives[0]
+	out.Text = alt.Transcript // an empty transcript is valid: silence
+	out.Language = cmp.Or(channels[0].DetectedLanguage, req.Language)
+	speaker := func(s *int) string {
+		if !req.Diarize || s == nil {
+			return ""
+		}
+		return strconv.Itoa(*s)
+	}
+	for _, w := range alt.Words {
+		out.Words = append(out.Words, core.TranscribeWord{
+			Word: cmp.Or(w.PunctuatedWord, w.Word), Start: w.Start, End: w.End, Speaker: speaker(w.Speaker),
+		})
+	}
+	if req.Diarize {
+		for i, u := range answer.Results.Utterances {
+			out.Segments = append(out.Segments, core.TranscribeSegment{
+				ID: i, Start: u.Start, End: u.End, Text: u.Transcript, Speaker: speaker(u.Speaker),
+			})
+		}
+	}
+	return out, nil
+}
+
+// httpURL reports whether s is an absolute http or https URL with a host.
+func httpURL(s string) bool {
+	u, err := url.Parse(s)
+	if err != nil || u.Host == "" {
+		return false
+	}
+	scheme := strings.ToLower(u.Scheme)
+	return scheme == "http" || scheme == "https"
+}
+
+// mediaError is the error of media that could not be read: bad_request, the caller's input, so final.
+func mediaError(err error) *core.VendorError {
+	msg := err.Error()
+	var ve *core.VendorError
+	if errors.As(err, &ve) {
+		msg = ve.Message
+	}
+	return &core.VendorError{Kind: core.ErrBadRequest, Message: "bobr: the media could not be read: " + strings.TrimPrefix(msg, "bobr: ")}
+}

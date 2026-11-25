@@ -1,0 +1,1 @@
+{"status": 422, "headers": {}, "body": {"detail": [{"loc": ["body", "document"], "msg": "Field required", "type": "missing"}]}, "kind": "bad_request", "retry_after_ms": 0, "message": "Field required"}
