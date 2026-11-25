@@ -7,11 +7,12 @@ using System.Runtime.CompilerServices;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using System.Text.RegularExpressions;
 
 namespace Bobr;
 
 // OpenAi reads and writes OpenAI's chat completions format, which bobr's gateway and an openai vendor both speak.
-static class OpenAi
+static partial class OpenAi
 {
     internal const string CallIdHeader = "X-Bobr-Call-Id";
 
@@ -78,8 +79,149 @@ static class OpenAi
         FellBack = Header(headers, "X-Bobr-Fell-Back") == "true",
         Via = via,
         TraceId = Header(headers, "X-Bobr-Trace-Id"),
+        Payer = Header(headers, "X-Bobr-Payer"),
+        Privacy = Header(headers, "X-Bobr-Privacy"),
         Cache = ReadCache(headers),
+        Budget = ParseBudget(Header(headers, "X-Bobr-Budget")),
     };
+
+    // ParseBudget is R17: X-Bobr-Budget as a BudgetMark. No header, or one that does not parse, is null, never an error:
+    // name and bucket are strings, action a token or a string, used and remaining numbers, resets a whole number, and a
+    // key the SDK does not know is ignored (R14).
+    internal static BudgetMark? ParseBudget(string? value)
+    {
+        if (value is null || SfMembers(value) is not { } members)
+        {
+            return null;
+        }
+        string name = "", bucket = "", action = "";
+        double? used = null, remaining = null;
+        long? resets = null;
+        foreach (var member in members)
+        {
+            var eq = member.IndexOf('=');
+            if (eq < 0 || !SfKey().IsMatch(member[..eq]) || SfValue(member[(eq + 1)..]) is not { } v)
+            {
+                return null;
+            }
+            var (key, (s, quoted)) = (member[..eq], v);
+            switch (key)
+            {
+                case "name" or "bucket" when !quoted:
+                case "action" when !quoted && !SfToken().IsMatch(s):
+                case "used" or "remaining" when quoted || !SfNumber().IsMatch(s):
+                case "resets" when quoted || !SfWhole().IsMatch(s):
+                    return null;
+                case "name":
+                    name = s;
+                    break;
+                case "bucket":
+                    bucket = s;
+                    break;
+                case "action":
+                    action = s;
+                    break;
+                case "used" or "remaining":
+                    var n = double.Parse(s, NumberStyles.AllowLeadingSign | NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture);
+                    if (!double.IsFinite(n))
+                    {
+                        return null; // too many digits for a double
+                    }
+                    if (key == "used")
+                    {
+                        used = n;
+                    }
+                    else
+                    {
+                        remaining = n;
+                    }
+                    break;
+                case "resets":
+                    resets = long.Parse(s, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture);
+                    break;
+            }
+        }
+        return name.Length > 0 && action.Length > 0 && used is { } u && remaining is { } r ? new BudgetMark(name, bucket, u, r, resets, action) : null;
+    }
+
+    // SfMembers splits a header value into its members on the commas outside double quotes, each trimmed of spaces and
+    // tabs. An empty member or a quote left open does not parse: null.
+    static List<string>? SfMembers(string value)
+    {
+        var members = new List<string>();
+        var (start, quoted) = (0, false);
+        for (var i = 0; i < value.Length; i++)
+        {
+            if (quoted && value[i] == '\\')
+            {
+                i++; // the escaped character
+            }
+            else if (value[i] == '"')
+            {
+                quoted = !quoted;
+            }
+            else if (!quoted && value[i] == ',')
+            {
+                members.Add(value[start..i].Trim(' ', '\t'));
+                start = i + 1;
+            }
+        }
+        members.Add(value[start..].Trim(' ', '\t'));
+        return quoted || members.Contains("") ? null : members;
+    }
+
+    // SfValue reads a member's value: a string in double quotes, with \" and \\ unescaped and nothing after the closing
+    // quote, or a bare value (a token or a number). null when it does not parse.
+    static (string Value, bool Quoted)? SfValue(string value)
+    {
+        if (!value.StartsWith('"'))
+        {
+            return SfBare().IsMatch(value) ? (value, false) : null;
+        }
+        var s = new StringBuilder();
+        for (var i = 1; i < value.Length; i++)
+        {
+            var c = value[i];
+            if (c == '\\')
+            {
+                if (i + 1 == value.Length || value[i + 1] is not ('"' or '\\'))
+                {
+                    return null;
+                }
+                s.Append(value[++i]);
+            }
+            else if (c == '"')
+            {
+                return i == value.Length - 1 ? (s.ToString(), true) : null;
+            }
+            else if (c < ' ' || c > '~')
+            {
+                return null;
+            }
+            else
+            {
+                s.Append(c);
+            }
+        }
+        return null;
+    }
+
+    // Of R17: a member's key, a bare value (anything printable but a space or a quote), an action token, a number, and a
+    // whole number of at most 15 digits. \z, not $: $ would also match before a last newline.
+    [GeneratedRegex(@"^[a-z*][a-z0-9_.*-]*\z")]
+    private static partial Regex SfKey();
+
+    [GeneratedRegex(@"^[!#-~]+\z")]
+    private static partial Regex SfBare();
+
+    [GeneratedRegex(@"^[A-Za-z*][!#$%&'*+.^_`|~0-9A-Za-z:/-]*\z")]
+    private static partial Regex SfToken();
+
+    [GeneratedRegex(@"^-?[0-9]+(\.[0-9]+)?\z")]
+    private static partial Regex SfNumber();
+
+    [GeneratedRegex(@"^-?[0-9]{1,15}\z")]
+    private static partial Regex SfWhole();
 
     // CacheControl is the X-Bobr-Cache-Control value of a call's cache options (R2): no-cache, no-store and
     // max-age=<n>, in that order, joined by ", ". max-age goes only from 0 to 31536000, as the gateway ignores any
@@ -156,7 +298,7 @@ static class OpenAi
         }
         var retryAfter = response.Headers.RetryAfter?.Delta is { } delta && delta > TimeSpan.Zero ? delta : TimeSpan.Zero;
         return new BobrException(code, message, status, retryAfter, Header(response.Headers, CallIdHeader),
-            Header(response.Headers, "x-should-retry") == "true");
+            !Tenancy.FinalCodes.Contains(code) && Header(response.Headers, "x-should-retry") == "true");
     }
 
     // ErrorMessage is error.message of a JSON error body, or "".

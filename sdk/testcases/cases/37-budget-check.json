@@ -1,0 +1,15 @@
+{
+  "name": "budget_check",
+  "description": "The budget check lists the matching buckets, what each has left, and whether a call would be admitted now.",
+  "steps": [
+    {"sdk": {"op": "budget_check", "operation": "support.capped"},
+     "expect": {"ok": true, "check": {"would_admit": true, "budgets": [{"budget": "capped-hard", "bucket": "", "remaining": 1, "hard": true}]}}},
+    {"sdk": {"op": "call", "operation": "support.capped", "messages": [{"role": "user", "content": "Say hi"}]},
+     "expect": {"ok": true}},
+    {"expect_ledger": {"count": 1, "rows": [{"status": "ok", "operation": "support.capped"}]}},
+    {"sdk": {"op": "budget_check", "operation": "support.capped"},
+     "expect": {"ok": true, "check": {"would_admit": false, "budgets": [{"budget": "capped-hard", "bucket": "", "remaining": 0, "hard": true}]}}},
+    {"sdk": {"op": "budget_check", "operation": "support.reply"},
+     "expect": {"ok": true, "check": {"would_admit": true, "budgets": []}}}
+  ]
+}

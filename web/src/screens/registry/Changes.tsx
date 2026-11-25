@@ -29,7 +29,8 @@ function refusal(e: unknown): string {
   return e instanceof ApiError ? e.message : 'Something went wrong.';
 }
 
-// Revert asks for a reason, then posts the revert; the server writes the change's before.
+// Revert asks for a reason, then posts the revert; the server writes the change's before, or
+// deletes the object when the change created it.
 function Revert({ c, onDone }: { c: Change; onDone(): void }) {
   const [reason, setReason] = useState('');
   const [error, setError] = useState<string>();
@@ -58,6 +59,9 @@ function Revert({ c, onDone }: { c: Change; onDone(): void }) {
         void go();
       }}
     >
+      {(c.before === null || c.before === undefined) && (
+        <p className="rg-plain rg-warn">This change created {c.kind} {c.name}, so reverting it deletes the {c.kind}.</p>
+      )}
       <Field label="Reason">
         <input className="input" value={reason} autoComplete="off" autoFocus onChange={(e) => setReason(e.target.value)} />
       </Field>

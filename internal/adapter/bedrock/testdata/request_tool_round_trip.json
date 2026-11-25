@@ -1,0 +1,219 @@
+{
+  "request": {
+    "messages": [
+      {
+        "role": "user",
+        "content": [
+          {
+            "type": "text",
+            "text": "Weather in Paris and Rome, and the time?"
+          }
+        ]
+      },
+      {
+        "role": "assistant",
+        "content": [
+          {
+            "type": "thinking",
+            "text": "I need two calls.",
+            "signature": "EqoBCkgIARABGAIiQL"
+          },
+          {
+            "type": "thinking",
+            "text": "A thought from another vendor."
+          },
+          {
+            "type": "text",
+            "text": "Let me check."
+          }
+        ],
+        "tool_calls": [
+          {
+            "id": "tooluse_1",
+            "name": "get_weather",
+            "arguments": {
+              "city": "Paris"
+            }
+          },
+          {
+            "id": "tooluse_2",
+            "name": "now"
+          }
+        ]
+      },
+      {
+        "role": "tool",
+        "tool_call_id": "tooluse_1",
+        "content": [
+          {
+            "type": "text",
+            "text": "{\"temp_c\": 18, \"sky\": \"clear\"}"
+          }
+        ]
+      },
+      {
+        "role": "tool",
+        "tool_call_id": "tooluse_2",
+        "content": [
+          {
+            "type": "text",
+            "text": "12:00"
+          }
+        ]
+      },
+      {
+        "role": "tool",
+        "tool_call_id": "tooluse_3",
+        "is_error": true,
+        "content": [
+          {
+            "type": "text",
+            "text": "city not found"
+          }
+        ]
+      }
+    ],
+    "tools": [
+      {
+        "name": "get_weather",
+        "description": "Get the current weather in a city.",
+        "schema": {
+          "type": "object",
+          "properties": {
+            "city": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "city"
+          ]
+        }
+      },
+      {
+        "name": "now",
+        "description": "The time."
+      }
+    ]
+  },
+  "target": {
+    "vendor_model": "anthropic.claude-x-v1:0"
+  },
+  "body": {
+    "messages": [
+      {
+        "role": "user",
+        "content": [
+          {
+            "text": "Weather in Paris and Rome, and the time?"
+          }
+        ]
+      },
+      {
+        "role": "assistant",
+        "content": [
+          {
+            "reasoningContent": {
+              "reasoningText": {
+                "text": "I need two calls.",
+                "signature": "EqoBCkgIARABGAIiQL"
+              }
+            }
+          },
+          {
+            "text": "Let me check."
+          },
+          {
+            "toolUse": {
+              "toolUseId": "tooluse_1",
+              "name": "get_weather",
+              "input": {
+                "city": "Paris"
+              }
+            }
+          },
+          {
+            "toolUse": {
+              "toolUseId": "tooluse_2",
+              "name": "now",
+              "input": {}
+            }
+          }
+        ]
+      },
+      {
+        "role": "user",
+        "content": [
+          {
+            "toolResult": {
+              "toolUseId": "tooluse_1",
+              "content": [
+                {
+                  "json": {
+                    "temp_c": 18,
+                    "sky": "clear"
+                  }
+                }
+              ]
+            }
+          },
+          {
+            "toolResult": {
+              "toolUseId": "tooluse_2",
+              "content": [
+                {
+                  "text": "12:00"
+                }
+              ]
+            }
+          },
+          {
+            "toolResult": {
+              "toolUseId": "tooluse_3",
+              "content": [
+                {
+                  "text": "city not found"
+                }
+              ],
+              "status": "error"
+            }
+          }
+        ]
+      }
+    ],
+    "toolConfig": {
+      "tools": [
+        {
+          "toolSpec": {
+            "name": "get_weather",
+            "description": "Get the current weather in a city.",
+            "inputSchema": {
+              "json": {
+                "type": "object",
+                "properties": {
+                  "city": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "city"
+                ]
+              }
+            }
+          }
+        },
+        {
+          "toolSpec": {
+            "name": "now",
+            "description": "The time.",
+            "inputSchema": {
+              "json": {
+                "type": "object",
+                "properties": {}
+              }
+            }
+          }
+        }
+      ]
+    }
+  }
+}
