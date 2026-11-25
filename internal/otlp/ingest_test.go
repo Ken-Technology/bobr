@@ -168,6 +168,7 @@ func TestIngestGenAIChat(t *testing.T) {
 	if out.Status != http.StatusOK || out.RejectedSpans != 0 || out.Message != "" || out.RetryAfter != 0 {
 		t.Fatalf("first post: %+v", out)
 	}
+	srv.Settle(t) // has_capture reads true once the capture is stored
 	rows := otelRows(t, srv)
 	if len(rows) != 1 {
 		t.Fatalf("%d rows, want 1", len(rows))
@@ -186,7 +187,7 @@ func TestIngestGenAIChat(t *testing.T) {
 	if r.Trusted || r.Source != core.SourceOTel || r.Caller != "app-1" || r.TraceID != "5b8efff798038103d269b633813fc60c" ||
 		r.ParentSpanID != "eee19b7ec3c1b173" || r.ExternalID != "otel:5b8efff798038103d269b633813fc60c:eee19b7ec3c1b174" ||
 		r.ErrorMessage != "" || r.ErrorKind != "" || r.Group != core.UnsortedGroup || r.Attempt != 1 || r.ID != r.CallID ||
-		!r.StartedAt.Equal(spanStart) || r.LatencyMS != 1200 {
+		!r.StartedAt.Equal(spanStart) || r.LatencyMS != 1200 || !r.HasCapture {
 		t.Errorf("row: %+v", r)
 	}
 	wantStats(t, "first post", stats(t, srv, clk.Now()), map[string]int64{"accepted": 1, "skipped_not_model": 1})

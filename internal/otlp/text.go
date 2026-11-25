@@ -12,6 +12,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/Ken-Technology/bobr/internal/core"
+	"github.com/Ken-Technology/bobr/internal/registry"
 )
 
 // The messages on a span. Each family's Text table says where its instrumentation writes them; they become
@@ -21,12 +22,15 @@ import (
 const (
 	maxTextSide = 1 << 20 // bytes of text kept per side
 	maxIndexed  = 1000    // messages read of one TextIndexed source
+	// maxCaptureSide is the most bytes of JSON the capture writer keeps of a side (capture.Options.MaxTextBytes
+	// by default). It cuts a longer side mid-JSON, and the call detail then shows it as plain text.
+	maxCaptureSide = 2 << 20
 )
 
 // captureText stores the span's messages as the row's capture and reports whether a sensitive
 // operation's text was dropped.
 func (in *Ingester) captureText(ctx context.Context, snap *core.Snapshot, m *mapped, row *core.CallRow) (dropped bool) {
-	sensitive := row.Sensitive || sensitiveOperation(snap, row.Operation)
+	sensitive := row.Sensitive || sensitiveOperation(snap, row.Project, row.Operation)
 	if !sensitive && (in.capturer == nil || !captureOn(snap, row)) {
 		return false // nothing would be stored or counted: the text is not read
 	}
@@ -39,19 +43,41 @@ func (in *Ingester) captureText(ctx context.Context, snap *core.Snapshot, m *map
 	}
 	var req, resp []byte
 	if len(system) > 0 || len(input) > 0 {
-		req = marshal(core.Request{System: system, Messages: input})
+		req = fitJSON(textBytes(system)+textBytes(messageParts(input)), func(left int) any {
+			system, input = cutParts(system, &left), cutMessages(input, &left)
+			if input == nil {
+				input = []core.Message{} // the call detail reads a request only with a list of messages
+			}
+			return core.Request{System: system, Messages: input}
+		})
 	}
 	if len(output) > 0 {
-		resp = marshal(core.Response{Content: output, FinishReason: finish})
+		resp = fitJSON(textBytes(output), func(left int) any {
+			output = cutParts(output, &left)
+			return core.Response{Content: output, FinishReason: finish}
+		})
 	}
 	row.HasCapture = in.capturer.Capture(ctx, *row, req, resp)
 	return false
 }
 
+// fitJSON is build(n) as JSON, where n is the bytes of text a side holds and build cuts the side's text to left
+// bytes. While the JSON is longer than maxCaptureSide (text JSON escapes, such as newlines and quotes, takes more
+// bytes), the text is cut further by what is over: each byte of text takes at least one byte of JSON.
+func fitJSON(n int, build func(left int) any) []byte {
+	b := marshal(build(n))
+	for len(b) > maxCaptureSide && n > 0 {
+		n = max(n-(len(b)-maxCaptureSide), 0)
+		b = marshal(build(n))
+	}
+	return b
+}
+
 // captureOn reports whether capture is on for the row as the gateway merges settings: the project's
-// defaults, then the group, then the operation. An unknown operation has no settings of its own, so its
-// defaults and the settings of the group its row lands in (unsorted, or bobr.group) decide. Variants and
-// overrides are per call and are not applied.
+// defaults, then the group, then the operation, then the overrides that match the row's operation, group,
+// tenant and entity. An unknown operation has no settings of its own, so its defaults and the settings of the
+// group its row lands in (unsorted, or bobr.group) decide. Variants and the per-call override are chosen per
+// call and are not applied.
 func captureOn(snap *core.Snapshot, row *core.CallRow) bool {
 	s := snap.Settings.Defaults
 	op, known := snap.Operations[row.Operation]
@@ -64,6 +90,9 @@ func captureOn(snap *core.Snapshot, row *core.CallRow) bool {
 	}
 	if known {
 		s = core.MergeSettings(s, op.Settings)
+	}
+	for _, o := range registry.MatchingOverrides(snap, row.Operation, group, row.Tenant, row.Entity) {
+		s = core.MergeSettings(s, o.Settings)
 	}
 	return s.Capture == nil || *s.Capture
 }
@@ -144,20 +173,44 @@ func texts(s *Span) (system []core.ContentPart, input []core.Message, output []c
 		}
 	}
 	left := maxTextSide
-	system = cutParts(system, &left)
-	for i := range input {
-		input[i].Content = cutParts(input[i].Content, &left)
-		if len(input[i].Content) == 0 {
-			input = input[:i]
+	system, input = cutParts(system, &left), cutMessages(input, &left)
+	left = maxTextSide
+	output = cutParts(output, &left)
+	return system, input, output, finish
+}
+
+// cutMessages cuts each message's parts with cutParts and drops the messages from the first one left with no
+// text; nil when none is left.
+func cutMessages(msgs []core.Message, left *int) []core.Message {
+	for i := range msgs {
+		msgs[i].Content = cutParts(msgs[i].Content, left)
+		if len(msgs[i].Content) == 0 {
+			msgs = msgs[:i]
 			break
 		}
 	}
-	left = maxTextSide
-	output = cutParts(output, &left)
-	if len(input) == 0 {
-		input = nil
+	if len(msgs) == 0 {
+		return nil
 	}
-	return system, input, output, finish
+	return msgs
+}
+
+// messageParts is every part of msgs, in order.
+func messageParts(msgs []core.Message) []core.ContentPart {
+	var out []core.ContentPart
+	for _, m := range msgs {
+		out = append(out, m.Content...)
+	}
+	return out
+}
+
+// textBytes is the bytes of text parts hold.
+func textBytes(parts []core.ContentPart) int {
+	n := 0
+	for _, p := range parts {
+		n += len(p.Text)
+	}
+	return n
 }
 
 // cutParts keeps parts in order while *left bytes of text remain, cuts the part that passes the limit at a
@@ -326,12 +379,13 @@ func contentParts(list []any) []core.ContentPart {
 	return out
 }
 
-// role maps a message's role to bobr's: developer is system, an unknown role is user.
+// role maps a message's role to bobr's: developer is system, model (as Gemini writes it) is assistant, an
+// unknown role is user.
 func role(r string) core.Role {
 	switch strings.ToLower(strings.TrimSpace(r)) {
 	case "system", "developer":
 		return core.RoleSystem
-	case "assistant":
+	case "assistant", "model":
 		return core.RoleAssistant
 	case "tool":
 		return core.RoleTool

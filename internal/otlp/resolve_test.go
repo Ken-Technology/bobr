@@ -12,6 +12,7 @@ import (
 	"math"
 	"net/http"
 	"slices"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -70,6 +71,7 @@ func (r fixedSnapshot) Snapshot(string) (*core.Snapshot, error) { return r.snap,
 // and model chat-large routed fake-a as vendor-large-2025, then fake-b as claude-ish-9.
 func vendorSnap() *core.Snapshot {
 	return &core.Snapshot{
+		Project: "demo",
 		Vendors: map[string]core.VendorSpec{
 			"fake-a": {Adapter: "openai"},
 			"fake-b": {Adapter: "anthropic"},
@@ -193,6 +195,24 @@ func TestResolveModel(t *testing.T) {
 	if m, v, ok := modelFor(snap, "claude-ish-9", nil); !ok || m != "chat-large" || v != "fake-b" {
 		t.Errorf("modelFor any vendor: %q %q %v", m, v, ok)
 	}
+	// Two models with an entry for one vendor model: the first by name.
+	for _, name := range []string{"chat-a", "chat-z"} {
+		snap.Models[name] = core.ModelSpec{Route: []core.Tier{{Vendors: []core.RouteVendor{{Vendor: "fake-b", VendorModel: "claude-ish-9"}}}}}
+	}
+	for range 20 {
+		if m, _, _ := modelFor(snap, "claude-ish-9", []string{"fake-b"}); m != "chat-a" {
+			t.Fatalf("two models: %q, want chat-a", m)
+		}
+	}
+
+	// A model id longer than the ledger keeps, or with a control character, is clipped, not refused.
+	st := &rowStore{}
+	in = testIngester(st, snap, &testClock{t: time.Date(2026, 1, 1, 0, 10, 0, 0, time.UTC)})
+	long := strings.Repeat("m", 300) + "\x01"
+	rows := post(t, in, st, map[string]string{"gen_ai.operation.name": "chat", "gen_ai.request.model": long})
+	if len(rows) != 1 || rows[0].VendorModel != strings.Repeat("m", maxText) || rows[0].Model != strings.Repeat("m", 128) {
+		t.Errorf("a long model id: %+v", rows)
+	}
 }
 
 // A route entry's own price prices the row of its vendor model: the row names bobr's vendor, and the
@@ -297,6 +317,15 @@ func TestNewOperationCap(t *testing.T) {
 	if got := op("demo", "new.op-1000"); got != "new.op-1000" {
 		t.Errorf("the next UTC day: %q", got)
 	}
+
+	// A span the ledger refuses (it starts more than a day after the clock) uses up no name.
+	early := testIngester(nil, snap, &testClock{t: time.Date(2025, 12, 1, 0, 0, 0, 0, time.UTC)})
+	if got := resolveSpan(early, snap, "demo", Attrs{"bobr.operation": "refused.op"}).Operation; got != "refused.op" {
+		t.Errorf("a refused span: %q", got)
+	}
+	if n := len(opsFor(early).seen["demo"]); n != 0 {
+		t.Errorf("a refused span used up %d names", n)
+	}
 }
 
 // A registered operation takes the registry's group whatever bobr.group says; an unknown one takes bobr.group
@@ -349,5 +378,15 @@ func TestResolveSensitive(t *testing.T) {
 	snap.SkippedNames = map[core.Kind][]string{core.KindSettings: {"project"}}
 	if !row("shop.open").Sensitive {
 		t.Error("skipped settings")
+	}
+
+	// The empty snapshot the engine uses when the registry could not be read, or another project's: every
+	// call may be sensitive.
+	snap.SkippedNames = nil
+	if !resolveSpan(in, &core.Snapshot{}, "demo", Attrs{"bobr.operation": "shop.open"}).Sensitive {
+		t.Error("an unreadable registry")
+	}
+	if !resolveSpan(in, snap, "other", Attrs{"bobr.operation": "shop.open"}).Sensitive {
+		t.Error("another project's snapshot")
 	}
 }

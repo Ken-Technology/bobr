@@ -12,6 +12,7 @@ import (
 	"log/slog"
 	"net/http"
 	"reflect"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -59,7 +60,7 @@ func (s *keepStore) InsertCalls(ctx context.Context, rows []core.CallRow) (int64
 func captureOne(t *testing.T, extra ...*commonpb.KeyValue) (core.Request, core.Response) {
 	t.Helper()
 	c := &recordCapturer{}
-	in := otlp.New(&keepStore{}, (*snapshotOf)(&core.Snapshot{}), c, &fixedClock{t: spanStart}, slog.New(slog.DiscardHandler), otlp.Options{})
+	in := otlp.New(&keepStore{}, (*snapshotOf)(&core.Snapshot{Project: "demo"}), c, &fixedClock{t: spanStart}, slog.New(slog.DiscardHandler), otlp.Options{})
 	if out := memIngest(in, export(t, chatSpan(0, extra...))); out.Status != http.StatusOK {
 		t.Fatalf("post: %+v", out)
 	}
@@ -109,7 +110,7 @@ func TestTextsShapes(t *testing.T) {
 
 	// The GenAI parts shape, as genai-chat.json writes it.
 	c := &recordCapturer{}
-	in := otlp.New(&keepStore{}, (*snapshotOf)(&core.Snapshot{}), c, &fixedClock{t: spanStart}, slog.New(slog.DiscardHandler), otlp.Options{})
+	in := otlp.New(&keepStore{}, (*snapshotOf)(&core.Snapshot{Project: "demo"}), c, &fixedClock{t: spanStart}, slog.New(slog.DiscardHandler), otlp.Options{})
 	if out := in.Ingest(context.Background(), core.IngestInput{Project: "demo", JSON: true, Body: fixture(t)}); out.Status != http.StatusOK {
 		t.Fatalf("fixture: %+v", out)
 	}
@@ -131,9 +132,10 @@ func TestTextsShapes(t *testing.T) {
 		{"openai", []*commonpb.KeyValue{attr("gen_ai.input.messages", `[{"role":"user","content":"hi"}]`)},
 			core.Request{Messages: []core.Message{textMsg(core.RoleUser, "hi")}}, nil},
 		{"messages object", []*commonpb.KeyValue{attr("gen_ai.input.messages",
-			`{"messages":[{"role":"developer","content":"Be brief."},{"role":"user","content":"hello"},{"role":"assistant","content":"hey"},{"role":"critic","content":"ok"}]}`)},
+			`{"messages":[{"role":"developer","content":"Be brief."},{"role":"user","content":"hello"},{"role":"assistant","content":"hey"},{"role":"critic","content":"ok"},{"role":"model","content":"noted"}]}`)},
 			core.Request{System: []core.ContentPart{textPart("Be brief.")},
-				Messages: []core.Message{textMsg(core.RoleUser, "hello"), textMsg(core.RoleAssistant, "hey"), textMsg(core.RoleUser, "ok")}}, nil},
+				Messages: []core.Message{textMsg(core.RoleUser, "hello"), textMsg(core.RoleAssistant, "hey"), textMsg(core.RoleUser, "ok"),
+					textMsg(core.RoleAssistant, "noted")}}, nil},
 		{"plain string", []*commonpb.KeyValue{attr("gen_ai.input.messages", `"just one question"`)},
 			core.Request{Messages: []core.Message{textMsg(core.RoleUser, "just one question")}}, nil},
 		{"indexed", []*commonpb.KeyValue{
@@ -159,9 +161,22 @@ func TestTextsShapes(t *testing.T) {
 		})
 	}
 
+	// A span with only system text still has a list of messages: the call detail shows turns only with one.
+	c = &recordCapturer{}
+	in = otlp.New(&keepStore{}, (*snapshotOf)(&core.Snapshot{Project: "demo"}), c, &fixedClock{t: spanStart}, slog.New(slog.DiscardHandler), otlp.Options{})
+	if out := memIngest(in, export(t, chatSpan(0, attr("gen_ai.system_instructions", `[{"type":"text","content":"Be kind."}]`)))); out.Status != http.StatusOK {
+		t.Fatalf("system only: %+v", out)
+	}
+	if len(c.got) != 1 {
+		t.Fatalf("system only: %d captures", len(c.got))
+	}
+	if got := string(c.got[0].req); got != `{"system":[{"type":"text","text":"Be kind."}],"messages":[]}` {
+		t.Errorf("system only: request %s", got)
+	}
+
 	// A span whose text does not parse, or holds no text part, makes no capture.
 	c = &recordCapturer{}
-	in = otlp.New(&keepStore{}, (*snapshotOf)(&core.Snapshot{}), c, &fixedClock{t: spanStart}, slog.New(slog.DiscardHandler), otlp.Options{})
+	in = otlp.New(&keepStore{}, (*snapshotOf)(&core.Snapshot{Project: "demo"}), c, &fixedClock{t: spanStart}, slog.New(slog.DiscardHandler), otlp.Options{})
 	if out := memIngest(in, export(t, chatSpan(0, attr("gen_ai.input.messages", "[not json")),
 		chatSpan(1, attr("gen_ai.input.messages", `[{"role":"user","content":[{"type":"image_url"}]}]`)))); out.Status != http.StatusOK {
 		t.Fatalf("no text: %+v", out)
@@ -211,6 +226,24 @@ func TestTextCutAtOneMiB(t *testing.T) {
 	req, _ = captureOne(t, attr("gen_ai.input.messages", messages(strings.Repeat("a", mib-1)+strings.Repeat("é", mib/4))))
 	if n, valid := textLen(req); n != mib-1 || !valid {
 		t.Errorf("multi-byte cut: %d bytes, valid UTF-8 %v; want 1,048,575", n, valid)
+	}
+
+	// 1 MiB of newlines is 2 MiB of JSON: the text is cut further so the request fits the capture writer's
+	// 2 MiB whole, and stays JSON the call detail reads as messages.
+	c := &recordCapturer{}
+	in := otlp.New(&keepStore{}, (*snapshotOf)(&core.Snapshot{Project: "demo"}), c, &fixedClock{t: spanStart}, slog.New(slog.DiscardHandler), otlp.Options{})
+	if out := memIngest(in, export(t, chatSpan(0, attr("gen_ai.input.messages", messages(strings.Repeat("\n", mib)))))); out.Status != http.StatusOK {
+		t.Fatalf("escaped text: %+v", out)
+	}
+	if len(c.got) != 1 {
+		t.Fatalf("escaped text: %d captures", len(c.got))
+	}
+	if n := len(c.got[0].req); n > 2*mib {
+		t.Errorf("escaped text: request %d bytes, want at most 2 MiB", n)
+	}
+	req, _ = decodeCapture(t, c.got[0].req, nil)
+	if n, _ := textLen(req); n < mib-100 || n >= mib {
+		t.Errorf("escaped text: %d bytes of text kept, want just under 1 MiB", n)
 	}
 }
 
@@ -395,5 +428,59 @@ func TestIngestSensitiveDropsText(t *testing.T) {
 		if strings.Contains(line, "7731") {
 			t.Errorf("the text is in a log line: %s", line)
 		}
+	}
+}
+
+// brokenRegistry is a registry that reads no snapshot, as when the database does not answer.
+type brokenRegistry struct{}
+
+func (brokenRegistry) Snapshot(string) (*core.Snapshot, error) {
+	return nil, errors.New("registry: the database did not answer")
+}
+
+// When the registry cannot be read the operation may be sensitive: the span's text is stored nowhere, the row
+// is sensitive, and the span is counted text_dropped_sensitive.
+func TestIngestUnreadableRegistryDropsText(t *testing.T) {
+	c := &recordCapturer{}
+	st := &keepStore{}
+	in := otlp.New(st, brokenRegistry{}, c, &fixedClock{t: spanStart}, slog.New(slog.DiscardHandler), otlp.Options{})
+	sp := chatSpan(0, attr("gen_ai.input.messages", `[{"role":"user","content":"card 4242 secret"}]`))
+	if out := memIngest(in, export(t, sp)); out.Status != http.StatusOK || out.RejectedSpans != 0 {
+		t.Fatalf("post: %+v", out)
+	}
+	if len(c.got) != 0 {
+		t.Errorf("%d captures, want none", len(c.got))
+	}
+	if len(st.rows) != 1 || !st.rows[0].Sensitive || st.rows[0].HasCapture {
+		t.Errorf("rows: %+v", st.rows)
+	}
+	if st.stats["text_dropped_sensitive"] != 1 || st.stats["accepted"] != 1 {
+		t.Errorf("counts %v, want text_dropped_sensitive 1 and accepted 1", st.stats)
+	}
+}
+
+// An override that matches the row's tenant turns capture off for it, as the gateway applies overrides; a
+// narrower one turns it on again, and another tenant is not touched.
+func TestCaptureOverrides(t *testing.T) {
+	off, on := false, true
+	snap := &core.Snapshot{Project: "demo", Overrides: []core.OverrideSpec{
+		{Tenant: "tenant-a", Settings: core.Settings{Capture: &off}},
+		{Tenant: "tenant-b", Settings: core.Settings{Capture: &off}},
+		{Tenant: "tenant-b", Operation: "shop-api.chat", Settings: core.Settings{Capture: &on}},
+	}}
+	c := &recordCapturer{}
+	in := otlp.New(&keepStore{}, (*snapshotOf)(snap), c, &fixedClock{t: spanStart}, slog.New(slog.DiscardHandler), otlp.Options{})
+	text := attr("gen_ai.input.messages", `[{"role":"user","content":"hello"}]`)
+	if out := memIngest(in, export(t, chatSpan(0, text, attr("bobr.tenant", "tenant-a")),
+		chatSpan(1, text, attr("bobr.tenant", "tenant-b")), chatSpan(2, text, attr("bobr.tenant", "tenant-c")))); out.Status != http.StatusOK {
+		t.Fatalf("post: %+v", out)
+	}
+	var tenants []string
+	for _, g := range c.got {
+		tenants = append(tenants, g.row.Tenant)
+	}
+	slices.Sort(tenants)
+	if !slices.Equal(tenants, []string{"tenant-b", "tenant-c"}) {
+		t.Errorf("captured tenants %v, want tenant-b and tenant-c", tenants)
 	}
 }
