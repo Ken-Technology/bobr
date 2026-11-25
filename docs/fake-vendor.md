@@ -351,6 +351,56 @@ curl 127.0.0.1:9901/_fake/cache
 
 **What it does not model.** One cache per replica, with no spreading of a busy prefix to other replicas when one overflows, and no size limit. The 20-block lookback counts every block, marked or not. Tokens are bytes divided by 4, not a real tokenizer. A call that answers out of order (it arrived before another but answers after it) reads the cache as the other calls left it, so it can miss an entry another call rewrote meanwhile. Every 1,000 requests the fake drops the entries that have expired.
 
+## Batches
+
+The fake runs vendor batches the way a vendor's batch API does, so a test of bobr's batch scheduler makes no paid call. Each vendor keeps its own batch state: the scripts queued for the next batches, every batch it received and the files it holds. OpenAI's file and batch endpoints are below; other batch formats share the same state and scripts.
+
+A batch runs on the wall clock. Each batch takes the oldest queued script when it is created; with none queued it ends at once, every row answered, so its first status read finds it ended. Each answered row gets the fake's own answer for the row's `url` and `body`, as if it had been sent alone: a chat row the chat answer, an embeddings row the embeddings answer, a model `PUT /_fake/missing` names its 404, and a url the fake does not serve a 404. A row's usage is the vendor's (`Vendor.UsageFor`, the [prompt cache](#prompt-cache)); scripted replies and rules do not answer rows.
+
+| Route | Body | Does |
+| -- | -- | -- |
+| `POST /_fake/batch` | one script | queues the script for the next batch created; answers `{"queued": <scripts queued>}` |
+| `GET /_fake/batch` | none | answers `{"batches": [<record>, ...]}`, oldest first |
+
+`POST /_fake/reset` empties the scripts, the batches and the files. Any other method on `/_fake/batch` answers 405. In Go, `Vendor.ScriptBatch(fakevendor.BatchScript{...})` and `Vendor.Batches()` do the same.
+
+A script has six fields, each optional:
+
+| Field | Meaning |
+| -- | -- |
+| `delay_s` | seconds from the create until the batch ends; `0` ends it at once |
+| `expire` | this many rows, the last in file order, end expired and unanswered, and the batch ends `expired` |
+| `fail` | `create_500`: the create answers 500 and makes no batch. `failed`: the batch is failed from the start, with no results |
+| `hang` | `true`: the batch never ends on its own; only a cancel ends it |
+| `cancel_delay_s` | seconds from a cancel until the batch is canceled; until then it is canceling |
+| `finish_on_cancel` | when the batch is canceled, this many rows, the first in file order, end answered (billed); the rest are canceled |
+
+A cancel that reaches a batch after it ended only counts. A script with another `fail`, or a number below 0 or above 2592000 (30 days), answers 400.
+
+A record lists one batch as the fake received it: `id`, `format` (`openai`), `endpoint`, `completion_window`, `metadata`, `rows`, `custom_ids`, `urls` and `bodies` (each row's, in the order received), `status` (its state now: `running`, `canceling`, `ended`, `canceled`, `expired` or `failed`), `cancels` (cancel requests received), `deleted_files` (the ids of its files deleted) and `created_at`.
+
+```sh
+curl -X POST 127.0.0.1:9901/_fake/batch -d '{"delay_s": 2, "expire": 1}'
+curl 127.0.0.1:9901/_fake/batch
+```
+
+**OpenAI's endpoints.** Each checks the key, is recorded and answers in OpenAI's shapes, under the base URL `/v1`:
+
+| Path | Answer |
+| -- | -- |
+| `POST /v1/files` | multipart with `purpose` (must be `batch`, else 400) and `file`; stores the file and answers `{id: "file-<n>", object: "file", bytes, created_at, filename, purpose}` |
+| `GET /v1/files/{id}` | the file object, or 404 |
+| `GET /v1/files/{id}/content` | the file's bytes, as `application/jsonl`; an output or error file is built from its batch's rows |
+| `DELETE /v1/files/{id}` | `{id, object: "file", deleted: true}`, and the id is added to its batch's `deleted_files`; 404 when unknown |
+| `POST /v1/batches` | `{input_file_id, endpoint, completion_window, metadata}`. Every line of the input file must have its own `custom_id`, `method` `POST`, a `body` and the batch's `endpoint` as its `url`, else 400. Makes a batch `batch_<n>` with the next script and answers its object, `validating` |
+| `GET /v1/batches` | `limit` (1 to 100, default 20) and `after` (a batch id); newest first; `{object: "list", data, first_id, last_id, has_more}` |
+| `GET /v1/batches/{id}` | the batch object, or 404 |
+| `POST /v1/batches/{id}/cancel` | counts the cancel; the batch object |
+
+The batch object has `id`, `object` `batch`, `endpoint`, `input_file_id`, `completion_window`, `status` (`in_progress` while it runs, `cancelling`, `completed` when it ended, `cancelled`, `expired`, `failed`), `output_file_id`, `error_file_id`, `request_counts` (`total`, `completed`, `failed`), `metadata`, `created_at` and `errors` (`{"data": [{"code": "server_error", "message": "the fake batch failed"}]}` when it failed). Once the batch ended, expired or was canceled, the output file holds a line for each row answered 200 and the error file one for each other row; each id is null while its file would be empty. An answered line is `{"id": "batch_req_<n>", "custom_id", "response": {"status_code", "request_id", "body"}, "error": null}`; an expired or canceled row's line is `{"id", "custom_id", "response": null, "error": {"code": "batch_expired" | "batch_cancelled", "message"}}`.
+
+**Queued replies.** The file and batch endpoints are vendor paths: each takes the next queued reply for its path, else the first [rule](#rules) it matches, as chat does. While a test runs batches, queue each reply with a `path`, so a reply meant for a chat call is not taken by a batch request; a reply with a `body` or a status other than 200 answers a batch endpoint in its place.
+
 ## Adding vendor emulation (contributors)
 
 A workstream adds what it emulates as a new file in `internal/fakevendor`, without editing the router or the control code. Each vendor gets its own `http.ServeMux`, built by `New` from what the files register in `init()`.
