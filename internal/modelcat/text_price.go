@@ -91,7 +91,9 @@ func priceTextAmounts(changes []priceTextChange) string {
 }
 
 // priceTextPerUnit reports whether a change is of the price per unit: its amount or its unit kind.
-func priceTextPerUnit(c priceTextChange) bool { return c.Field == "per_unit" || c.Field == priceTextUnitKind }
+func priceTextPerUnit(c priceTextChange) bool {
+	return c.Field == "per_unit" || c.Field == priceTextUnitKind
+}
 
 // priceTextByWhere groups changes by where, each where in the order it first appears.
 func priceTextByWhere(changes []priceTextChange) (order []string, by map[string][]priceTextChange) {
