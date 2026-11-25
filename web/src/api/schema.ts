@@ -3193,7 +3193,8 @@ export interface paths {
         };
         /**
          * List the saved views
-         * @description The project's shared views and the caller's own, by name.
+         * @description Every preset, then the project's shared views, then the caller's own,
+         *     each by name.
          */
         get: operations["listViews"];
         put?: never;
@@ -3207,7 +3208,11 @@ export interface paths {
     "/admin/v1/views/{name}": {
         parameters: {
             query?: {
-                /** @description `true`: the shared view of this name. `false` or absent: the caller's own. */
+                /**
+                 * @description `true`: the shared view of this name, or the preset. `false` or
+                 *     absent: the caller's own; GET falls back to the shared view, then
+                 *     the preset.
+                 */
                 shared?: boolean;
             };
             header?: never;
@@ -10845,6 +10850,8 @@ export interface components {
             since?: string;
             /** Format: date-time */
             until?: string;
+            /** @description Only in a saved view: from that long ago until now, a whole number followed by m, h or d (a day is 24 hours). A view takes window or since, not both. POST /admin/v1/query refuses it in its body. */
+            window?: string;
             /**
              * @description A series over time, in UTC buckets. Absent means one row per key.
              * @enum {string}
@@ -17951,7 +17958,11 @@ export interface operations {
     getView: {
         parameters: {
             query?: {
-                /** @description `true`: the shared view of this name. `false` or absent: the caller's own. */
+                /**
+                 * @description `true`: the shared view of this name, or the preset. `false` or
+                 *     absent: the caller's own; GET falls back to the shared view, then
+                 *     the preset.
+                 */
                 shared?: boolean;
             };
             header?: never;
@@ -17972,6 +17983,7 @@ export interface operations {
                     "application/json": components["schemas"]["View"];
                 };
             };
+            400: components["responses"]["Invalid"];
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
@@ -17980,7 +17992,11 @@ export interface operations {
     putView: {
         parameters: {
             query?: {
-                /** @description `true`: the shared view of this name. `false` or absent: the caller's own. */
+                /**
+                 * @description `true`: the shared view of this name, or the preset. `false` or
+                 *     absent: the caller's own; GET falls back to the shared view, then
+                 *     the preset.
+                 */
                 shared?: boolean;
             };
             header?: never;
@@ -18013,7 +18029,11 @@ export interface operations {
     deleteView: {
         parameters: {
             query?: {
-                /** @description `true`: the shared view of this name. `false` or absent: the caller's own. */
+                /**
+                 * @description `true`: the shared view of this name, or the preset. `false` or
+                 *     absent: the caller's own; GET falls back to the shared view, then
+                 *     the preset.
+                 */
                 shared?: boolean;
             };
             header?: never;
@@ -18034,6 +18054,7 @@ export interface operations {
                     "application/json": components["schemas"]["ViewDeleted"];
                 };
             };
+            400: components["responses"]["Invalid"];
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
