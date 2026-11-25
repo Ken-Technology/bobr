@@ -5,6 +5,7 @@ package catalog
 
 import (
 	"fmt"
+	"strconv"
 	"strings"
 
 	"github.com/Ken-Technology/bobr/internal/core"
@@ -23,6 +24,7 @@ func init() {
 			{Name: "price-cache-read", Kind: ArgFloat, Help: "USD per million tokens read from the prompt cache"},
 			{Name: "price-cache-write", Kind: ArgFloat, Help: "USD per million tokens written to the prompt cache"},
 			{Name: "thinking-levels", Kind: ArgString, Help: "the thinking levels the model accepts, comma-separated, like low,medium,high; leave it out and no thinking level is sent"},
+			{Name: "thinking-budgets", Kind: ArgString, Help: "thinking token budgets per level, comma-separated level=tokens, like low=1024,high=24576; for vendors that take a budget (Gemini 2.5)"},
 			{Name: "family", Kind: ArgString, Help: "the model family"},
 			{Name: "catalog", Kind: ArgString, Help: "the catalog identity this model is, <lab>/<model>, such as acme/swift-3"},
 		},
@@ -42,6 +44,23 @@ func init() {
 				if l = strings.TrimSpace(l); l != "" {
 					spec.Capabilities.ThinkingLevels = append(spec.Capabilities.ThinkingLevels, core.ThinkingLevel(l))
 				}
+			}
+			// adapters: the budgets; the server checks the levels and the numbers.
+			budgets := v.String("thinking-budgets")
+			for _, pair := range strings.Split(budgets, ",") {
+				if pair = strings.TrimSpace(pair); pair == "" {
+					continue
+				}
+				level, n, ok := strings.Cut(pair, "=")
+				level, n = strings.TrimSpace(level), strings.TrimSpace(n)
+				tokens, err := strconv.Atoi(n)
+				if !ok || level == "" || strings.Trim(n, "0123456789") != "" || err != nil {
+					return Request{}, fmt.Errorf("--thinking-budgets %q: want level=tokens[,level=tokens]...", budgets)
+				}
+				if spec.Capabilities.ThinkingBudgets == nil {
+					spec.Capabilities.ThinkingBudgets = map[core.ThinkingLevel]int{}
+				}
+				spec.Capabilities.ThinkingBudgets[core.ThinkingLevel(level)] = tokens
 			}
 			for _, t := range v.List("tier") {
 				var tier core.Tier

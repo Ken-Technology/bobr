@@ -1,0 +1,17 @@
+{
+  "request": {
+    "messages": [{"role": "user", "content": [
+      {"type": "document", "document_url": "https://example.com/reports/q3.pdf", "filename": "q3.pdf"},
+      {"type": "document", "document_url": "https://example.com/download?id=9"},
+      {"type": "text", "text": "Summarize both."}
+    ]}]
+  },
+  "target": {"vendor_model": "gemini-2.5-flash"},
+  "path": "/v1beta/models/gemini-2.5-flash:generateContent",
+  "body": {"contents": [{"role": "user", "parts": [
+    {"fileData": {"mimeType": "application/pdf", "fileUri": "https://example.com/reports/q3.pdf"}},
+    {"fileData": {"mimeType": "application/pdf", "fileUri": "https://example.com/download?id=9"}},
+    {"text": "Summarize both."}
+  ]}]},
+  "schema_mode": ""
+}

@@ -55,11 +55,12 @@ The sidebar lists these screens, in this order, with Settings as the fixed link 
 | Calls | every call through the gateway, newest first, its vendor attempts grouped under it | filter the list; open a call: its attempts on a timeline, its tokens and cost, and its captured text when capture kept some and the call was not sensitive |
 | Analytics | one measure broken down by one dimension over a time range: a chart of the top series and a table | pick the measure, the dimension and the range; the view lives in the address, so a link to it opens the same view |
 | Alerts | the project's alerts and their state | open one: its rule, a 24-hour chart against its threshold and its events; mute, disable or edit it |
+| Observability | three tabs: Exporters, where bobr sends each call as spans, with each exporter's health today; Channels, where notifications go; Ingest, what apps that skip the gateway send it | send a test to an exporter or a channel; an admin adds, edits and deletes them and sets the trace link |
 | Settings | the project's defaults, how long captured text is kept, the change webhook and the members | edit the settings |
 
 Edits of operations, groups, overrides, models, vendors and settings end in one editor: the object's spec as JSON, checked with a dry run that shows what would change, then saved with a reason. It saves only if the object is still at the version you opened, and otherwise asks you to open it again. Revoking a tenant key, switching its mode and deleting a pick are audited but final: nothing reverts them.
 
-Two screens are not in the sidebar yet. `#/observability`, which keeps Settings highlighted, has the tabs Exporters, Channels and Ingest: where bobr sends its traces and notifications, and what apps that skip the gateway send it. `#/experiments` lists the A/B experiments.
+Experiments (`#/experiments`) lists the A/B experiments.
 
 ## Roles
 
