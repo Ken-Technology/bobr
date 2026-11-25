@@ -1,0 +1,1 @@
+{"error": {"message": "Rate limit reached for whisper-1 on requests per min (RPM): Limit 50, Used 50, Requested 1. Please try again in 1.2s.", "type": "requests", "param": null, "code": "rate_limit_exceeded"}}
