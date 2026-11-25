@@ -45,6 +45,11 @@ const FALLBACKS: { kind: ErrorKind; http: number; ms: number; message: string }[
 ];
 
 const TIMEOUTS = new Set([12, 28]);
+// Tenancy: three support.reply calls required zero retention (so their text was never kept), one ran
+// on its tenant's own key, and one ran large-1 though its stored pick was small-2 (a stale pick).
+const ZERO_RETENTION = new Set([11, 17, 23]);
+const TENANT_PAID = 5;
+const STALE_PICK = 18;
 const CUT_OFF = 6;
 const TRUNCATED = 30;
 const COUNT = 40;
@@ -104,6 +109,10 @@ function makeCall(i: number): CallRow[] {
     variant: reply ? (i % 2 ? 'b' : 'a') : 'default', cost_source: 'price_table', cache_status: 'off', trusted: true, source: 'gateway',
     ...(reply && { prompt_name: 'reply', prompt_version: i % 2 ? 8 : 7, tenant: i % 3 ? 'tenant-a' : 'tenant-b', entity: `ticket-${5200 + i}` }),
     ...(o.sensitive && { sensitive: true }),
+    payer: i === TENANT_PAID ? 'tenant' : 'operator',
+    ...(i === TENANT_PAID && { tenant_key_id: 'tk_demo00000000000000000000000' }),
+    ...(ZERO_RETENTION.has(i) && { privacy: 'zdr', privacy_met: true, sensitive: true }),
+    ...(i === STALE_PICK && { picked: 'small-2' }),
   };
   let t = NOW - (i * 180 + ((i * 37) % 120) + 20) * 1000;
   const rows: CallRow[] = [];
@@ -132,7 +141,7 @@ function makeCall(i: number): CallRow[] {
     rows.push({
       ...last, status: 'ok', usage: withRaw(vendor, done), cost_usd: cost(o.model, done), latency_ms: o.ms + ((i * 97) % Math.ceil(o.ms * 0.6)),
       ...(o.type === 'chat' && { finish_reason: i === CUT_OFF ? 'length' : 'stop' }),
-      ...(o.group === 'support' && { has_capture: true }),
+      ...(o.group === 'support' && !ZERO_RETENTION.has(i) && { has_capture: true }),
     });
   }
   return rows;
@@ -184,7 +193,7 @@ const BY_ID = new Map(CALLS.map((rows) => [rows[0].call_id!, rows]));
 const CAPTURES = new Map(CALLS.map((rows, i) => [rows[0].call_id!, captureOf(i, rows)]));
 const ROWS = CALLS.flat().sort((a, b) => Date.parse(b.started_at!) - Date.parse(a.started_at!));
 
-const EXACT = ['operation', 'group', 'model', 'vendor', 'status', 'tenant'] as const;
+const EXACT = ['operation', 'group', 'model', 'vendor', 'status', 'tenant', 'payer'] as const;
 
 // listCalls answers GET /admin/v1/calls: newest first, with the API's filters, limit and cursor (an index).
 function listCalls(req: ApiRequest) {

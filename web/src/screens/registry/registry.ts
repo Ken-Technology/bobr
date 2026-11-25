@@ -4,6 +4,8 @@
 // The registry screens' data and rules: the six object lists, what an operation runs (the same
 // merge the server does, computed here for reading only), the route a call runs on, and the
 // lines a change shows.
+import { ApiError } from '../../api/client';
+import type { components } from '../../api/schema';
 import { useApi } from '../../lib/useApi';
 import type {
   ApiObject, GroupSpec, ModelSpec, ObjectKind, OperationSpec, Role4Key, RouteVendor, Settings, SettingsSpec, ThinkingLevel, Tier, Variant,
@@ -255,4 +257,107 @@ export function initials(name: string): string {
   const words = name.split('@')[0].split(/[^\p{L}\p{N}]+/u).filter(Boolean);
   const two = words.length > 1 ? words[0][0] + words[1][0] : (words[0] ?? '?').slice(0, 2);
   return two.toUpperCase();
+}
+
+// Tenancy: privacy claims and requirements, picks and the tenant_keys setting.
+type Schemas = components['schemas'];
+export type VendorPrivacy = Schemas['VendorPrivacy'];
+export type PrivacyNeed = Schemas['PrivacyNeed'];
+export type PickPolicy = Schemas['PickPolicy'];
+export type TenantKeyUse = Schemas['TenantKeyUse'];
+export type PrivacyCheck = Schemas['PrivacyCheck'];
+export type TenantKeyList = Schemas['TenantKeyList'];
+
+export interface Badge { text: string; title?: string }
+
+const ON_REQUEST = 'Asked for on each call that needs it';
+
+// claimBadges are the badges of what a vendor, route entry or key declares: zdr, then no training,
+// then one per region. An account claim's title is its evidence.
+export function claimBadges(p: VendorPrivacy | undefined): Badge[] {
+  if (!p) return [];
+  const out: Badge[] = [];
+  const claim = (level: string | undefined, words: string) => {
+    if (level === 'account') out.push({ text: `${words} account`, title: p.evidence ? `Evidence: ${p.evidence}` : undefined });
+    else if (level === 'request') out.push({ text: `${words} on request`, title: ON_REQUEST });
+  };
+  claim(p.zdr, 'ZDR');
+  claim(p.no_training, 'no training');
+  for (const r of p.regions ?? []) out.push({ text: `region ${r}` });
+  return out;
+}
+
+// allows reports whether a region list lets label through: one of its labels is label, or label
+// starts with one and a dash (eu allows eu-west-1).
+const allows = (list: string[], label: string) => list.some((r) => label === r || label.startsWith(`${r}-`));
+
+// narrow merges two requirements so that each can only narrow: booleans OR, two non-empty region
+// lists keep each label of either list that the other allows (equal, or starting with it and a
+// dash), and two with nothing in common give ['none'], which no vendor meets.
+export function narrow(a: PrivacyNeed | undefined, b: PrivacyNeed | undefined): PrivacyNeed {
+  const out: PrivacyNeed = {};
+  if (a?.zdr || b?.zdr) out.zdr = true;
+  if (a?.no_training || b?.no_training) out.no_training = true;
+  const ra = a?.regions ?? [];
+  const rb = b?.regions ?? [];
+  if (ra.length && rb.length) {
+    const kept = [...ra.filter((r) => allows(rb, r)), ...rb.filter((r) => allows(ra, r))];
+    out.regions = kept.length ? [...new Set(kept)].sort() : ['none'];
+  } else if (ra.length || rb.length) {
+    out.regions = [...new Set(ra.length ? ra : rb)].sort();
+  }
+  return out;
+}
+
+// privacyText is a requirement as the X-Bobr-Privacy header and the ledger write it:
+// "zdr, no-training, region=eu"; "" for none.
+export function privacyText(n: PrivacyNeed | undefined): string {
+  const items: string[] = [];
+  if (n?.zdr) items.push('zdr');
+  if (n?.no_training) items.push('no-training');
+  for (const r of n?.regions ?? []) items.push(`region=${r}`);
+  return items.join(', ');
+}
+
+// levelsOf are the settings of each level an operation (or one variant) reads, widest first.
+function levelsOf(v: OpView, variant?: Variant): [Source, Settings | undefined][] {
+  return [['project', v.project?.defaults], ['group', v.group?.settings], ['operation', v.spec.settings], ['variant', variant?.settings]];
+}
+
+// effectivePrivacy is what an operation (or one variant) requires, narrowed over project, group,
+// operation and variant, with each level that sets something.
+export function effectivePrivacy(v: OpView, variant?: Variant): { need: PrivacyNeed; levels: { source: Source; need: PrivacyNeed }[] } {
+  let need: PrivacyNeed = {};
+  const levels: { source: Source; need: PrivacyNeed }[] = [];
+  for (const [source, s] of levelsOf(v, variant)) {
+    const own = narrow(s?.privacy, undefined);
+    if (!Object.keys(own).length) continue;
+    levels.push({ source, need: own });
+    need = narrow(need, own);
+  }
+  return { need, levels };
+}
+
+// effectivePicks is the narrowest level's allow-list, or undefined when no level sets one. A stored
+// picks: {} reads back as models null, which is an empty list (picks off).
+export function effectivePicks(v: OpView, variant?: Variant): { policy: PickPolicy; source: Source } | undefined {
+  let out: { policy: PickPolicy; source: Source } | undefined;
+  for (const [source, s] of levelsOf(v, variant)) {
+    if (s?.picks !== undefined && s.picks !== null) out = { policy: { ...s.picks, models: s.picks.models ?? [] }, source };
+  }
+  return out;
+}
+
+// effectiveUse is the narrowest level's tenant_keys setting; with none set, use and no source.
+export function effectiveUse(v: OpView, variant?: Variant): { use: TenantKeyUse; source?: Source } {
+  let out: { use: TenantKeyUse; source?: Source } = { use: 'use' };
+  for (const [source, s] of levelsOf(v, variant)) {
+    if (typeof s?.tenant_keys === 'string' && s.tenant_keys !== '') out = { use: s.tenant_keys, source };
+  }
+  return out;
+}
+
+// isNotBuilt tells a stub route's answer from a real error.
+export function isNotBuilt(e: unknown): boolean {
+  return e instanceof ApiError && e.status === 404 && e.code === 'not_found' && e.message.endsWith('is not built yet');
 }
