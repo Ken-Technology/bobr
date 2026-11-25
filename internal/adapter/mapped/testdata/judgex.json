@@ -1,0 +1,22 @@
+{
+  "adapter": "mapped",
+  "base_url": "https://api.judge-x.example",
+  "key_header": "X-Judge-Key",
+  "mapping": {
+    "evaluation": {
+      "method": "POST",
+      "path": "/score",
+      "request": "{\"subjects\": req.items.map(i, {\"ref\": i.id, \"text\": i.text}),\n \"checks\": req.questions.map(q, {\"name\": q.id, \"ask\": q.instructions})}",
+      "response": "{\"verdicts\": req.items.map(i, {\"item\": i.id, \"answers\":\n  resp.body.results.filter(r, r.ref == i.id).map(r,\n    {\"question\": r.name, \"kind\": \"boolean\", \"boolean\": r.p >= 0.5, \"probability\": r.p})})}",
+      "usage": "{\"units\": double(resp.body.billing.credits), \"unit_kind\": \"vendor_unit\"}"
+    }
+  },
+  "samples": [
+    {
+      "type": "evaluation",
+      "request": {"items": [{"id": "a", "text": "hello"}], "questions": [{"id": "q1", "kind": "boolean", "instructions": "Is it a greeting?"}]},
+      "status": 200,
+      "response": {"results": [{"ref": "a", "name": "q1", "p": 0.8}], "billing": {"credits": 1}}
+    }
+  ]
+}
