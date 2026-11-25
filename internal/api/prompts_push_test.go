@@ -208,6 +208,26 @@ func TestPushForce(t *testing.T) {
 	pushOK(t, srv, "", forced, "app/a updated v3, app/c created v1")
 }
 
+// TestPushIncludeByLabel: one push of a prompt and of another that includes it by the label the same push sets
+// is written whole, as a dry run and for real. The plan holds the prompts without the push's label moves, so it
+// must not run the guard's include rule on that state. While the store refuses every include (includes are not
+// built), the test skips.
+func TestPushIncludeByLabel(t *testing.T) {
+	srv := servertest.Start(t)
+	body := `{"prompts":[{"name":"copy/reply","spec":{"type":"text","text":"Hello. {{> copy/tone}}"},"labels":["production"]},` +
+		`{"name":"copy/tone","spec":{"type":"text","text":"Be kind."},"labels":["production"]}]}`
+	if resp, got := pushPost(t, srv, "?dry_run=true", body); resp.StatusCode == http.StatusBadRequest &&
+		strings.Contains(string(got), "includes are not built yet") {
+		t.Skip("includes are not built yet, so no push may hold one")
+	}
+	const want = "copy/reply created v1 production, copy/tone created v1 production"
+	pushOK(t, srv, "?dry_run=true", body, want)
+	pushOK(t, srv, "", body, want)
+	if got := pushLabels(t, srv, "copy/tone"); got != `{"production":1}` {
+		t.Fatalf("copy/tone labels %s, want production on v1", got)
+	}
+}
+
 func TestPushDryRun(t *testing.T) {
 	srv := servertest.Start(t)
 	pushOK(t, srv, "", `{"prompts":[{"name":"app/a","spec":{"type":"text","text":"Hello {{x}}\nBye\n"}},`+

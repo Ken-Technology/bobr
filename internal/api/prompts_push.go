@@ -13,6 +13,7 @@ import (
 	"strings"
 
 	"github.com/Ken-Technology/bobr/internal/core"
+	"github.com/Ken-Technology/bobr/internal/prompts"
 	"github.com/Ken-Technology/bobr/internal/textdiff"
 )
 
@@ -113,16 +114,18 @@ func (a *API) pushPrompts(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// Plan: the prompt puts alone, as a dry run. A prompt with an object in the answer changes, and the object
-	// holds its new version; one with none is unchanged.
-	var prompts []core.PutObject
+	// holds its new version; one with none is unchanged. The plan skips the guard (prompts.Unchecked): without
+	// this push's label moves the rules would read a state the push never leaves, such as an include of a
+	// pushed prompt by a label the same push sets. The batch below goes through the guard whole.
+	var plan []core.PutObject
 	for i, pp := range body.Prompts {
 		in := put(core.KindPrompt, pp.Name, states[i].version)
 		in.Spec, in.DryRun = pp.Spec, true
-		prompts = append(prompts, in)
+		plan = append(plan, in)
 	}
 	planned := map[string]core.Object{}
-	if len(prompts) > 0 {
-		objs, _, err := a.p.Store.PutMany(ctx, prompts)
+	if len(plan) > 0 {
+		objs, _, err := a.p.Store.PutMany(prompts.Unchecked(ctx), plan)
 		if err != nil {
 			a.writeStoreError(w, FormatAdmin, err)
 			return
@@ -160,7 +163,7 @@ func (a *API) pushPrompts(w http.ResponseWriter, r *http.Request) {
 		res := pushResult{Name: pp.Name, Status: "unchanged", Version: s.version, BaseVersion: pp.BaseVersion}
 		after := s.spec
 		if o, ok := planned[pp.Name]; ok {
-			in := prompts[i]
+			in := plan[i]
 			in.DryRun = dryRun
 			batch = append(batch, in)
 			res.Version, after = o.Version, o.Spec
