@@ -1147,9 +1147,13 @@ export interface paths {
         /** Get a dataset */
         get: operations["getDataset"];
         /**
-         * Create a dataset or change its description
+         * Create a dataset of cases
          * @description Writes a change of kind `dataset`. With `dry_run=true`, nothing is
-         *     written and the answer holds the change with `id` 0.
+         *     written and the answer holds the change with `id` 0. Creating a
+         *     dataset that exists with the same kind, operation, rubric and
+         *     description answers it with `change` null; with any of them
+         *     different it answers 409 `conflict`. Only a `cases` dataset is
+         *     created here.
          */
         put: operations["putDataset"];
         post?: never;
@@ -14709,6 +14713,7 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
         };
     };
     deleteDataset: {
@@ -14755,7 +14760,7 @@ export interface operations {
                 include_holdout?: boolean;
                 /** @description Answer the cases after this case id. */
                 cursor?: string;
-                /** @description Page size. Absent means every case. */
+                /** @description Page size, 1 to 5000. Absent means 100. */
                 limit?: number;
             };
             header?: never;
