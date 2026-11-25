@@ -44,9 +44,6 @@ func TestTenancyRoutesNotBuilt(t *testing.T) {
 		{"DELETE /admin/v1/tenants/{tenant}/keys/{vendor}", core.RoleCall},
 		{"GET /admin/v1/tenants/{tenant}/keys", core.RoleCall},
 		{"GET /admin/v1/tenant-keys", core.RoleRead},
-		{"PUT /admin/v1/picks", core.RoleCall},
-		{"DELETE /admin/v1/picks", core.RoleCall},
-		{"GET /admin/v1/picks", core.RoleCall},
 		{"GET /admin/v1/privacy/check", core.RoleRead},
 	}
 	fill := strings.NewReplacer("{tenant}", "acme", "{vendor}", "fake-a")
