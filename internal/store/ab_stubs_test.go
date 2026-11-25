@@ -19,7 +19,6 @@ func TestABStoreStubsAnswerNotBuilt(t *testing.T) {
 	st := testdb.Store(t)
 	var q core.SumsQuery
 	calls := map[string]func() error{
-		"ab_sums.go":         func() error { _, err := st.ArmModels(ctx, "demo", q); return err },
 		"ab_reports.go":      func() error { _, err := st.LatestReport(ctx, "demo", "", 0); return err },
 		"ab_outcomes.go":     func() error { _, _, err := st.InsertOutcomes(ctx, "demo", nil); return err },
 		"ab_outcome_sums.go": func() error { _, err := st.OutcomeSums(ctx, "demo", q, "reply"); return err },
