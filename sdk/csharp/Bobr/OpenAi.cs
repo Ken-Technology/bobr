@@ -78,6 +78,8 @@ static class OpenAi
         FellBack = Header(headers, "X-Bobr-Fell-Back") == "true",
         Via = via,
         TraceId = Header(headers, "X-Bobr-Trace-Id"),
+        Payer = Header(headers, "X-Bobr-Payer"),
+        Privacy = Header(headers, "X-Bobr-Privacy"),
     };
 
     // ContentText is a message content: a string, or the text parts of an array joined.
@@ -122,7 +124,7 @@ static class OpenAi
         }
         var retryAfter = response.Headers.RetryAfter?.Delta is { } delta && delta > TimeSpan.Zero ? delta : TimeSpan.Zero;
         return new BobrException(code, message, status, retryAfter, Header(response.Headers, CallIdHeader),
-            Header(response.Headers, "x-should-retry") == "true");
+            !Tenancy.FinalCodes.Contains(code) && Header(response.Headers, "x-should-retry") == "true");
     }
 
     // ErrorMessage is error.message of a JSON error body, or "".
