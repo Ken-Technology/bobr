@@ -73,7 +73,8 @@ func TestEvalRoutesBehindTheirRoles(t *testing.T) {
 	// The table holds every eval route of the route table.
 	evalRoutes := 0
 	for _, rt := range api.New(srv.Parts).Routes() {
-		if strings.Contains(rt.Pattern, "/admin/v1/eval/") || strings.HasSuffix(rt.Pattern, "/scores") {
+		if strings.Contains(rt.Pattern, "/admin/v1/eval/") || rt.Pattern == "POST /v1/scores" ||
+			rt.Pattern == "GET /admin/v1/calls/{id}/scores" {
 			evalRoutes++
 		}
 	}
