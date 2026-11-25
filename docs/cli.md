@@ -7,14 +7,19 @@ The `bobr` CLI drives a bobr server from a terminal or a script: it reads and ch
 
 ## Install
 
-The CLI is the same `bobr` binary as the server: `bobr serve` runs the server, and every other command talks to one. Get it one of two ways:
+The CLI is the same `bobr` binary as the server: `bobr serve` runs the server, and most other commands talk to one. Get it one of two ways:
 
 - **A release archive.** Each release of `Ken-Technology/bobr` on GitHub has an archive `bobr_<version>_<os>_<arch>.tar.gz` for Linux and macOS (`linux` or `darwin`) on `amd64` and `arm64`, and `checksums.txt` with the SHA-256 of each. The archive holds `bobr` and `fakevendor` at its top, with `LICENSE`, `THIRD_PARTY_NOTICES` and `README.md`.
 - **From a checkout.** `make build` writes `bin/bobr` and `bin/fakevendor`. It fetches the pinned Go version by itself.
 
+Download the archive and `checksums.txt`, check the archive's SHA-256, then unpack `bobr` (on macOS, `shasum -a 256` in place of `sha256sum`):
+
 ```sh
 version=1.2.3
-curl -fsSLO "https://github.com/Ken-Technology/bobr/releases/download/v$version/bobr_${version}_linux_amd64.tar.gz"
+base="https://github.com/Ken-Technology/bobr/releases/download/v$version"
+curl -fsSLO "$base/bobr_${version}_linux_amd64.tar.gz"
+curl -fsSLO "$base/checksums.txt"
+sha256sum --ignore-missing -c checksums.txt
 tar -xzf "bobr_${version}_linux_amd64.tar.gz" bobr
 ```
 

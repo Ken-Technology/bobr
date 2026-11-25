@@ -26,7 +26,7 @@ Key (shown once):
 bobr_...
 ```
 
-A `change` key can do what an agent needs to tune an operation, always with a reason: switch its model, thinking level or vendor order, add and weigh variants, and add overrides. It cannot touch vendors, keys, secrets or the project's settings, and it cannot change a sensitive flag or a capture setting at any level: those writes stay with admins (`core.NeedsAdmin` decides, as for the CLI), and bobr answers them with `forbidden`. A key per agent also keeps the audit trail readable, since each change row names the key that made it, and `bobr key revoke <name>` ends one agent's access without touching the others. [Roles and the audit trail](concepts/roles-and-the-audit-trail.md) has the whole table.
+A `change` key can do what an agent needs to tune an operation, always with a reason: switch its model, thinking level or vendor order, add and weigh variants, and add overrides. It cannot touch vendors, keys, secrets or the project's settings, and it cannot change a sensitive flag or a capture setting at any level: those writes stay with admins (`core.NeedsAdmin` decides, as for the CLI), and bobr answers them with `forbidden`. A key per agent also keeps the audit trail readable, since each change row names the key that made it, and `bobr key revoke <id>`, with the id from `bobr key list`, ends one agent's access without touching the others ([Revoke an agent's key](#revoke-an-agents-key)). [Roles and the audit trail](concepts/roles-and-the-audit-trail.md) has the whole table.
 
 On the demo, create one and keep it in `AGENT_KEY` instead of on the screen, then check its role:
 
@@ -114,6 +114,8 @@ To add it for yourself only, in one project, run `claude mcp add`. It stores the
 ```sh
 claude mcp add --transport http bobr "$BOBR_URL/mcp" --header "Authorization: Bearer $BOBR_KEY"
 ```
+
+The shell expands `$BOBR_KEY` before `claude` starts, so the key is on the command line, where other users of the machine can see it in the process list while it runs, and it stays in `~/.claude.json` in plain text. The `.mcp.json` form above keeps it out of both.
 
 `claude mcp get bobr` shows whether Claude Code connected.
 
@@ -351,6 +353,32 @@ true
 ```
 
 A change to a capture setting or a sensitive flag through `set` or `op_set` comes back the same way.
+
+## Revoke an agent's key
+
+When an agent is done, or its key leaks, an admin revokes the key. `bobr key revoke` takes the key's id, which `bobr key list` shows, not its name: `bobr key revoke triage-agent` answers `not_found`, and the key keeps working.
+
+```sh test
+id=$(bobr key list --json | jq -r '.[] | select(.name == "triage-agent") | .id')
+bobr key revoke "$id" --reason "docs: the triage agent is done"
+```
+
+```text output
+key triage-agent is revoked
+```
+
+The key stops working at once: its next MCP request gets `401`.
+
+```sh test
+curl -sS -o /dev/null -w '%{http_code}\n' "$BOBR_URL/mcp" \
+  -H "Authorization: Bearer $AGENT_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{"jsonrpc": "2.0", "id": 5, "method": "tools/list"}'
+```
+
+```text output
+401
+```
 
 ## Tools
 
