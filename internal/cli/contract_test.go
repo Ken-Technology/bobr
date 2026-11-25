@@ -66,6 +66,8 @@ var contractArgs = map[string][]string{
 	"prompt check": {"support-a", "3"},
 	// outcome add needs exactly one subject.
 	"outcome add": {"--name", "reply", "--unit", "u0001"},
+	// cache purge needs exactly one of --op, --tenant and --all.
+	"cache purge": {"--all", "--reason", "test"},
 }
 
 // contractFile is a registry file TestCLIContract writes, which contractLine passes for a File argument
@@ -104,6 +106,9 @@ var contractNotAudited = map[string]string{
 
 	// prompts task 10
 	"prompt render": "renders a prompt and writes nothing",
+
+	// adapters task 07
+	"vendor test": "runs a mapped vendor's samples; changes nothing and calls no vendor",
 }
 
 // budgets 07: budget preview needs a JSON spec and budget recount a reason; both post without being Write commands.
