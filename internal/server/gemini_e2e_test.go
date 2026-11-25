@@ -37,6 +37,15 @@ func gemChat(t *testing.T, srv *servertest.Server, op string) (*http.Response, s
 	return resp, out.Choices[0].Message.Content
 }
 
+// gemPaths lists the method and path of each request the fake got, for a failure message.
+func gemPaths(reqs []fakevendor.Request) string {
+	out := make([]string, len(reqs))
+	for i, q := range reqs {
+		out[i] = q.Method + " " + q.Path
+	}
+	return strings.Join(out, ", ")
+}
+
 // gemRows returns the ledger rows of operation op, by attempt.
 func gemRows(t *testing.T, srv *servertest.Server, op string) []core.CallRow {
 	t.Helper()
@@ -67,7 +76,7 @@ func TestGeminiEndToEnd(t *testing.T) {
 	}
 	reqs := fake.Requests()
 	if len(reqs) != 1 {
-		t.Fatalf("the fake got %d requests, want 1", len(reqs))
+		t.Fatalf("the fake got %d requests, want 1: %s", len(reqs), gemPaths(reqs))
 	}
 	got := reqs[0]
 	if got.Path != "/v1beta/models/gemini-2.5-flash:generateContent" || got.Header.Get("x-goog-api-key") != "k-g" ||
@@ -132,7 +141,7 @@ func TestGeminiVertexHeaderEndToEnd(t *testing.T) {
 	}
 	reqs := fake.Requests()
 	if len(reqs) != 1 {
-		t.Fatalf("the fake got %d requests, want 1", len(reqs))
+		t.Fatalf("the fake got %d requests, want 1: %s", len(reqs), gemPaths(reqs))
 	}
 	got := reqs[0]
 	if got.Path != "/v1/projects/demo-proj/locations/us-central1/publishers/google/models/gemini-2.5-flash:generateContent" ||
