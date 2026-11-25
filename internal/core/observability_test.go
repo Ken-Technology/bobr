@@ -329,7 +329,7 @@ func init() {
 	channel := ChannelSpec{Type: ChannelWebhook, URL: "https://hooks.example.com/x", URLRef: "hook-url", SecretRef: "hook-key", Disabled: true}
 	ingest := IngestSettings{GatewayHosts: []string{"bobr.example.com"}, OperationAttributes: []string{"app.operation"}, MaxSpansPerMinute: 10}
 	query := QuerySpec{Grain: GrainCalls, Measures: []string{"calls"}, By: []string{"vendor"}, Where: "status:ok", Since: t0, Until: t1,
-		Interval: "day", Compare: "previous", Order: "-calls", Limit: 5, Raw: true, Saved: "v1"}
+		Window: "24h", Interval: "day", Compare: "previous", Order: "-calls", Limit: 5, Raw: true, Saved: "v1"}
 	row := QueryRow{Keys: []string{"fake-a"}, Values: []*float64{f(1)}, Previous: []*float64{f(0.5)}, Delta: []*float64{f(0.5)}}
 	health := ExportHealth{Project: "p", Exporter: "local", Instance: "i1", LastSuccessAt: t0, LastErrorAt: t1, LastError: "timeout",
 		Sent: 3, Dropped: 2, Failed: 1, UpdatedAt: t1}
@@ -383,7 +383,7 @@ func init() {
 		contractCase{name: "ReplayResult", value: ReplayResult{Exporter: "local", Since: t0, Until: t1, DryRun: true, Calls: 3, Spans: 6},
 			keys: "exporter since until dry_run calls spans", always: "exporter since until dry_run calls spans"},
 		contractCase{name: "QuerySpec", value: query,
-			keys:   "grain measures by where since until interval compare order limit raw saved",
+			keys:   "grain measures by where since until window interval compare order limit raw saved",
 			always: ""},
 		contractCase{name: "QueryResult",
 			value: QueryResult{Columns: []Column{{Name: "calls", Kind: "measure"}}, Rows: []QueryRow{row}, Totals: row,
