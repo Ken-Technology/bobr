@@ -867,7 +867,27 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Transcribe audio to text, in OpenAI's format */
+        /**
+         * Transcribe audio to text, in OpenAI's format
+         * @description OpenAI's transcription route, so the official OpenAI clients work against
+         *     bobr. The body is OpenAI's multipart form with the audio in `file`, or
+         *     bobr's JSON with the audio as a `url` or as `data` (base64 or a base64
+         *     data URI). The answer is OpenAI's, in the `response_format` asked:
+         *     `json` (the default), `text`, or `verbose_json` with the duration, the
+         *     segments (each with its `speaker` when the call asked to diarize) and
+         *     the words. The call is priced by the seconds the vendor reports.
+         *
+         *     Limits: the body is read up to `BOBR_MEDIA_MAX_BYTES` (100 MiB by
+         *     default, never above `BOBR_BODY_BUDGET`); a larger body answers 413.
+         *     Send large audio as a URL. A URL goes to the vendor as it is when the
+         *     vendor takes URLs; otherwise bobr fetches it, with no redirects, never
+         *     from a private, loopback or link-local address, and up to
+         *     `BOBR_MEDIA_MAX_BYTES`. With `BOBR_MEDIA_FETCH=off` bobr fetches
+         *     nothing, and a URL the vendor cannot take is refused. A URL that cannot
+         *     be fetched, or audio over the cap, is `bad_request` and final. The
+         *     audio is never stored: a capture keeps its type, size and SHA-256, or
+         *     only the URL's host.
+         */
         post: operations["createTranscription"];
         delete?: never;
         options?: never;
@@ -884,7 +904,19 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Turn text into speech audio, in OpenAI's format */
+        /**
+         * Turn text into speech audio, in OpenAI's format
+         * @description OpenAI's speech route, so the official OpenAI clients work against
+         *     bobr. The answer is the whole audio, buffered, not streamed. The call
+         *     is priced by the characters the vendor reports, or, when it reports
+         *     none, by the characters of `input` as bobr counts them.
+         *
+         *     Limits: the body is JSON text of at most 1 MiB; a larger body answers
+         *     413. The audio is buffered up to `BOBR_SPEECH_MAX_BYTES` (25 MiB by
+         *     default); more is `bad_request`, and the attempt's row keeps what the
+         *     vendor billed. The audio is never stored: a capture keeps the input
+         *     text and the audio's type, size and SHA-256.
+         */
         post: operations["createSpeech"];
         delete?: never;
         options?: never;
@@ -7458,6 +7490,90 @@ export interface components {
                 total_tokens?: number;
             };
         };
+        /** @description OpenAI's multipart transcription form. Other fields (temperature, include[], ...) are ignored; stream set to true is refused. */
+        TranscriptionForm: {
+            /**
+             * Format: binary
+             * @description The audio file. Its type is the part's Content-Type, else the one of its file name's extension.
+             */
+            file: string;
+            model?: string;
+            language?: string;
+            prompt?: string;
+            /** @enum {string} */
+            response_format?: "json" | "text" | "verbose_json";
+            "timestamp_granularities[]"?: ("segment" | "word")[];
+            /** @description Ask the vendor to tell the speakers apart (a bobr extension). */
+            diarize?: boolean;
+        } & {
+            [key: string]: unknown;
+        };
+        /** @description bobr's JSON transcription request. Give exactly one of url and data. */
+        TranscriptionJSONRequest: {
+            /** @description An http or https URL of the audio, with no user info. */
+            url?: string;
+            /** @description The audio as standard base64 (padded or not), or as a base64 data URI. */
+            data?: string;
+            /** @description The audio's media type, such as audio/wav. It wins over a data URI's own type. */
+            mime?: string;
+            /** @description The audio's file name. */
+            name?: string;
+            model?: string;
+            language?: string;
+            prompt?: string;
+            /** @enum {string} */
+            response_format?: "json" | "text" | "verbose_json";
+            timestamp_granularities?: ("segment" | "word")[];
+            diarize?: boolean;
+        } & {
+            [key: string]: unknown;
+        };
+        Transcription: {
+            text: string;
+        };
+        TranscriptionVerbose: {
+            /** @constant */
+            task: "transcribe";
+            language: string;
+            /** @description Seconds. */
+            duration: number;
+            text: string;
+            segments: components["schemas"]["TranscriptionSegment"][];
+            /** @description Present when the answer has words. */
+            words?: components["schemas"]["TranscriptionWord"][];
+        };
+        TranscriptionSegment: {
+            id: number;
+            start: number;
+            end: number;
+            text: string;
+            /** @description Set when the call asked to diarize. */
+            speaker?: string;
+        };
+        TranscriptionWord: {
+            word: string;
+            start: number;
+            end: number;
+            speaker?: string;
+        };
+        SpeechRequest: {
+            model?: string;
+            input: string;
+            voice?: string | {
+                id: string;
+            };
+            /** @enum {string} */
+            response_format?: "mp3" | "opus" | "aac" | "flac" | "wav" | "pcm";
+            speed?: number;
+            instructions?: string;
+            /**
+             * @description Only audio; bobr answers the whole audio, never server-sent events.
+             * @enum {string}
+             */
+            stream_format?: "audio";
+        } & {
+            [key: string]: unknown;
+        };
         OpenAIModelList: {
             /** @constant */
             object: "list";
@@ -12196,52 +12312,206 @@ export interface operations {
     createTranscription: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description The registry operation this call is. At most 256 bytes of valid UTF-8, with no control characters. */
+                "X-Bobr-Operation"?: components["parameters"]["OperationHeader"];
+                /** @description The caller's tenant, for overrides and the ledger. At most 256 bytes of valid UTF-8, with no control characters. */
+                "X-Bobr-Tenant"?: components["parameters"]["TenantHeader"];
+                /** @description The entity the call is about, for overrides and the ledger. At most 256 bytes of valid UTF-8, with no control characters. */
+                "X-Bobr-Entity"?: components["parameters"]["EntityHeader"];
+                /** @description A stable key for variant assignment, so one unit always gets the same variant. At most 256 bytes of valid UTF-8, with no control characters. */
+                "X-Bobr-Unit"?: components["parameters"]["UnitHeader"];
+                /**
+                 * @description The eval run or climb this call belongs to; recorded on its rows as
+                 *     `run`. At most 256 bytes of valid UTF-8, with no control characters.
+                 */
+                "X-Bobr-Run"?: components["parameters"]["RunHeader"];
+                /**
+                 * @description The variant to run instead of drawing one, including a variant of
+                 *     weight 0. An operation with no variant of that name answers 404
+                 *     `not_found`. Recorded on the rows as `variant_forced`. A call that
+                 *     names no operation answers 400. At most 256 bytes of valid UTF-8,
+                 *     with no control characters.
+                 */
+                "X-Bobr-Variant"?: components["parameters"]["VariantHeader"];
+                /**
+                 * @description The prompt version the app rendered, `name@version`; recorded on the
+                 *     rows when the server's prompt store holds that version; a server
+                 *     without prompts ignores it. At most 256 bytes of valid UTF-8, with no
+                 *     control characters.
+                 */
+                "X-Bobr-Prompt"?: components["parameters"]["PromptHeader"];
+                /**
+                 * @description Comma-separated `no-cache`, `no-store`, `max-age=<seconds>`; unknown
+                 *     directives are ignored; with the response cache off it changes
+                 *     nothing.
+                 */
+                "X-Bobr-Cache-Control"?: components["parameters"]["CacheControlHeader"];
+                /** @description W3C trace context, version `00`; a malformed value counts as absent. */
+                traceparent?: components["parameters"]["TraceParentHeader"];
+                /** @description W3C vendor trace state, kept with a valid `traceparent`, at most 512 bytes. */
+                tracestate?: components["parameters"]["TraceStateHeader"];
+                /**
+                 * @description The model this call runs, instead of the one the registry resolves:
+                 *     one of the models the operation's `picks` lists, else 400
+                 *     `pick_not_allowed`. It wins over a stored pick. At most 256 bytes of
+                 *     valid UTF-8, with no control characters.
+                 */
+                "X-Bobr-Pick"?: components["parameters"]["PickHeader"];
+                /**
+                 * @description What this call requires of its vendor, on top of what its operation
+                 *     and tenant require: comma-separated items, `zdr`, `no-training` and
+                 *     `region=<region>` once per allowed region, at most 16 items. Every
+                 *     route entry that does not meet it is left out; when none is left the
+                 *     call answers 400 `privacy_unmet` and nothing is sent. A malformed
+                 *     value answers 400 `invalid`.
+                 */
+                "X-Bobr-Privacy"?: components["parameters"]["PrivacyHeader"];
+                /**
+                 * @description The whole call's deadline, every attempt included; on `/v1/calls` the
+                 *     body's `deadline_ms` wins. Any other value than a whole number from 1
+                 *     to 600000 answers 400 `invalid`.
+                 */
+                "X-Bobr-Deadline-Ms"?: components["parameters"]["DeadlineHeader"];
+            };
             path?: never;
             cookie?: never;
         };
         requestBody: {
             content: {
-                "application/json": Record<string, never>;
-                "multipart/form-data": Record<string, never>;
+                "multipart/form-data": components["schemas"]["TranscriptionForm"];
+                "application/json": components["schemas"]["TranscriptionJSONRequest"];
             };
         };
         responses: {
-            /** @description The transcript. Adapters task 04 fills this in. */
+            /** @description The transcript, in the response_format asked. */
             200: {
                 headers: {
+                    "X-Bobr-Call-Id": components["headers"]["CallId"];
+                    "X-Bobr-Vendor": components["headers"]["Vendor"];
+                    "X-Bobr-Model": components["headers"]["Model"];
+                    "X-Bobr-Variant": components["headers"]["Variant"];
+                    "X-Bobr-Cost": components["headers"]["Cost"];
+                    "X-Bobr-Fell-Back": components["headers"]["FellBack"];
+                    "X-Bobr-Cache-Age": components["headers"]["CacheAge"];
+                    "X-Bobr-Cache-Reason": components["headers"]["CacheReason"];
+                    "X-Bobr-Budget": components["headers"]["Budget"];
+                    "X-Bobr-Trace-Id": components["headers"]["TraceId"];
+                    "X-Bobr-Overhead-Ms": components["headers"]["OverheadMs"];
+                    "X-Bobr-Payer": components["headers"]["Payer"];
+                    "X-Bobr-Privacy": components["headers"]["Privacy"];
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["Transcription"] | components["schemas"]["TranscriptionVerbose"];
+                    "text/plain": string;
+                };
             };
-            401: components["responses"]["Unauthorized"];
-            403: components["responses"]["Forbidden"];
-            404: components["responses"]["OpenAIError"];
+            default: components["responses"]["OpenAIError"];
         };
     };
     createSpeech: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description The registry operation this call is. At most 256 bytes of valid UTF-8, with no control characters. */
+                "X-Bobr-Operation"?: components["parameters"]["OperationHeader"];
+                /** @description The caller's tenant, for overrides and the ledger. At most 256 bytes of valid UTF-8, with no control characters. */
+                "X-Bobr-Tenant"?: components["parameters"]["TenantHeader"];
+                /** @description The entity the call is about, for overrides and the ledger. At most 256 bytes of valid UTF-8, with no control characters. */
+                "X-Bobr-Entity"?: components["parameters"]["EntityHeader"];
+                /** @description A stable key for variant assignment, so one unit always gets the same variant. At most 256 bytes of valid UTF-8, with no control characters. */
+                "X-Bobr-Unit"?: components["parameters"]["UnitHeader"];
+                /**
+                 * @description The eval run or climb this call belongs to; recorded on its rows as
+                 *     `run`. At most 256 bytes of valid UTF-8, with no control characters.
+                 */
+                "X-Bobr-Run"?: components["parameters"]["RunHeader"];
+                /**
+                 * @description The variant to run instead of drawing one, including a variant of
+                 *     weight 0. An operation with no variant of that name answers 404
+                 *     `not_found`. Recorded on the rows as `variant_forced`. A call that
+                 *     names no operation answers 400. At most 256 bytes of valid UTF-8,
+                 *     with no control characters.
+                 */
+                "X-Bobr-Variant"?: components["parameters"]["VariantHeader"];
+                /**
+                 * @description The prompt version the app rendered, `name@version`; recorded on the
+                 *     rows when the server's prompt store holds that version; a server
+                 *     without prompts ignores it. At most 256 bytes of valid UTF-8, with no
+                 *     control characters.
+                 */
+                "X-Bobr-Prompt"?: components["parameters"]["PromptHeader"];
+                /**
+                 * @description Comma-separated `no-cache`, `no-store`, `max-age=<seconds>`; unknown
+                 *     directives are ignored; with the response cache off it changes
+                 *     nothing.
+                 */
+                "X-Bobr-Cache-Control"?: components["parameters"]["CacheControlHeader"];
+                /** @description W3C trace context, version `00`; a malformed value counts as absent. */
+                traceparent?: components["parameters"]["TraceParentHeader"];
+                /** @description W3C vendor trace state, kept with a valid `traceparent`, at most 512 bytes. */
+                tracestate?: components["parameters"]["TraceStateHeader"];
+                /**
+                 * @description The model this call runs, instead of the one the registry resolves:
+                 *     one of the models the operation's `picks` lists, else 400
+                 *     `pick_not_allowed`. It wins over a stored pick. At most 256 bytes of
+                 *     valid UTF-8, with no control characters.
+                 */
+                "X-Bobr-Pick"?: components["parameters"]["PickHeader"];
+                /**
+                 * @description What this call requires of its vendor, on top of what its operation
+                 *     and tenant require: comma-separated items, `zdr`, `no-training` and
+                 *     `region=<region>` once per allowed region, at most 16 items. Every
+                 *     route entry that does not meet it is left out; when none is left the
+                 *     call answers 400 `privacy_unmet` and nothing is sent. A malformed
+                 *     value answers 400 `invalid`.
+                 */
+                "X-Bobr-Privacy"?: components["parameters"]["PrivacyHeader"];
+                /**
+                 * @description The whole call's deadline, every attempt included; on `/v1/calls` the
+                 *     body's `deadline_ms` wins. Any other value than a whole number from 1
+                 *     to 600000 answers 400 `invalid`.
+                 */
+                "X-Bobr-Deadline-Ms"?: components["parameters"]["DeadlineHeader"];
+            };
             path?: never;
             cookie?: never;
         };
         requestBody: {
             content: {
-                "application/json": Record<string, never>;
+                "application/json": components["schemas"]["SpeechRequest"];
             };
         };
         responses: {
-            /** @description The audio. Adapters task 04 fills this in. */
+            /**
+             * @description The audio bytes, with a Content-Length. The Content-Type is the
+             *     vendor's, else the one of `response_format`: `audio/mpeg` for mp3
+             *     (the default), `audio/opus`, `audio/aac`, `audio/flac`, `audio/wav`
+             *     or `audio/pcm`.
+             */
             200: {
                 headers: {
+                    "X-Bobr-Call-Id": components["headers"]["CallId"];
+                    "X-Bobr-Vendor": components["headers"]["Vendor"];
+                    "X-Bobr-Model": components["headers"]["Model"];
+                    "X-Bobr-Variant": components["headers"]["Variant"];
+                    "X-Bobr-Cost": components["headers"]["Cost"];
+                    "X-Bobr-Fell-Back": components["headers"]["FellBack"];
+                    "X-Bobr-Cache-Age": components["headers"]["CacheAge"];
+                    "X-Bobr-Cache-Reason": components["headers"]["CacheReason"];
+                    "X-Bobr-Budget": components["headers"]["Budget"];
+                    "X-Bobr-Trace-Id": components["headers"]["TraceId"];
+                    "X-Bobr-Overhead-Ms": components["headers"]["OverheadMs"];
+                    "X-Bobr-Payer": components["headers"]["Payer"];
+                    "X-Bobr-Privacy": components["headers"]["Privacy"];
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/octet-stream": string;
+                };
             };
-            401: components["responses"]["Unauthorized"];
-            403: components["responses"]["Forbidden"];
-            404: components["responses"]["OpenAIError"];
+            default: components["responses"]["OpenAIError"];
         };
     };
     createOCR: {
