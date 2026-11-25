@@ -95,6 +95,7 @@ func TestCreateKeyBindingRules(t *testing.T) {
 		"grant given twice":   {Role: core.RoleCall, Grants: []string{core.GrantTenantKeys, core.GrantTenantKeys}},
 		"tenant line break":   {Role: core.RoleCall, Tenant: "ac\nme"},
 		"tenant of 257 bytes": {Role: core.RoleCall, Tenant: strings.Repeat("t", 257)},
+		"read budget-limits":  {Role: core.RoleRead, Grants: []string{core.BudgetLimitsGrant("ai-allowance")}},
 	} {
 		k.ID, k.Project, k.Name, k.Prefix = core.NewID(), "demo", "refused", "bobr_refused"
 		if _, err := st.CreateKey(ctx, k, "hash-"+k.ID, audit); !errors.Is(err, core.ErrInvalid) {
@@ -107,10 +108,10 @@ func TestCreateKeyBindingRules(t *testing.T) {
 	}
 
 	msgs := map[string]core.APIKey{
-		"tenant must be at most 256 bytes of plain text":             {Role: core.RoleCall, Tenant: "a\x7f"},
-		`grant must be tenant_keys, not "bogus"`:                     {Role: core.RoleCall, Grants: []string{"bogus"}},
-		"grant tenant_keys is given twice":                           {Role: core.RoleChange, Grants: []string{core.GrantTenantKeys, core.GrantTenantKeys}},
-		"tenant and grants are allowed only on call and change keys": {Role: core.RoleRead, Grants: []string{core.GrantTenantKeys}},
+		"tenant must be at most 256 bytes of plain text":                   {Role: core.RoleCall, Tenant: "a\x7f"},
+		`grant must be tenant_keys or budget-limits:<budget>, not "bogus"`: {Role: core.RoleCall, Grants: []string{"bogus"}},
+		"grant tenant_keys is given twice":                                 {Role: core.RoleChange, Grants: []string{core.GrantTenantKeys, core.GrantTenantKeys}},
+		"tenant and grants are allowed only on call and change keys":       {Role: core.RoleRead, Grants: []string{core.GrantTenantKeys}},
 	}
 	for want, k := range msgs {
 		k.ID, k.Project, k.Name, k.Prefix = core.NewID(), "demo", "refused", "bobr_refused"
@@ -127,6 +128,16 @@ func TestCreateKeyBindingRules(t *testing.T) {
 	found, err := st.FindKey(ctx, "hash-acme-agent")
 	if err != nil || found.Role != core.RoleChange || found.Tenant != "acme" || !slices.Equal(found.Grants, []string{core.GrantTenantKeys}) {
 		t.Fatalf("change key: %+v %v", found, err)
+	}
+
+	limits := core.APIKey{ID: core.NewID(), Project: "demo", Name: "acme-limits", Role: core.RoleCall, Prefix: "bobr_acmelim",
+		Grants: []string{core.BudgetLimitsGrant("ai-allowance")}}
+	if _, err := st.CreateKey(ctx, limits, "hash-acme-limits", audit); err != nil {
+		t.Fatal(err)
+	}
+	found, err = st.FindKey(ctx, "hash-acme-limits")
+	if err != nil || found.Role != core.RoleCall || !slices.Equal(found.Grants, []string{"budget-limits:ai-allowance"}) {
+		t.Fatalf("budget-limits key: %+v %v", found, err)
 	}
 }
 
