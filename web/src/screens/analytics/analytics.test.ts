@@ -4,18 +4,30 @@
 import { describe, expect, it } from 'vitest';
 import {
   buckets,
+  drillHref,
+  type Filter,
+  fixView,
   formatValue,
+  fromSaved,
+  measureLabel,
+  openSaved,
   type QueryResult,
   type QueryRow,
+  type SavedView,
+  savedNamed,
+  saveQuery,
   seriesFrom,
   specs,
   tableFrom,
+  termOf,
   titleFor,
+  titleOf,
+  type View,
   viewFrom,
   viewQuery,
   windowFor,
 } from './analytics';
-import { answer } from './fixtures';
+import { answer, viewFixtures } from './fixtures';
 
 function result(rows: QueryRow[], total?: number): QueryResult {
   return {
@@ -33,7 +45,7 @@ const NOW = new Date('2026-11-24T10:20:00Z');
 describe('the view in the address', () => {
   it('falls back to cost by operation over 24 hours, and writes only what differs', () => {
     expect(viewFrom(new URLSearchParams(''))).toEqual({ measure: 'cost_usd', by: 'operation', range: '24h' });
-    expect(viewFrom(new URLSearchParams('measure=latency&by=tenant&range=1y'))).toEqual({ measure: 'cost_usd', by: 'operation', range: '24h' });
+    expect(viewFrom(new URLSearchParams('measure=latency&by=nope&range=1y'))).toEqual({ measure: 'cost_usd', by: 'operation', range: '24h' });
     expect(viewFrom(new URLSearchParams('measure=errors&by=vendor&range=7d'))).toEqual({ measure: 'errors', by: 'vendor', range: '7d' });
 
     expect(viewQuery({ measure: 'cost_usd', by: 'operation', range: '24h' })).toBe('');
@@ -67,6 +79,16 @@ describe('the queries of a view', () => {
     expect(table).toEqual(both);
     expect(series).toEqual({ ...both, interval: 'hour' });
     expect(specs({ measure: 'calls', by: 'model', range: '30d' }, NOW).series.interval).toBe('day');
+  });
+
+  it('end a window that is not a whole number of buckets at now', () => {
+    const at = (range: string) => windowFor({ measure: 'calls', by: 'vendor', range }, NOW);
+    expect(at('30m')).toEqual({ since: '2026-11-24T09:50:00Z', until: '2026-11-24T10:20:00Z' });
+    expect(at('90m')).toEqual({ since: '2026-11-24T08:50:00Z', until: '2026-11-24T10:20:00Z' });
+    expect(at('50h')).toEqual({ since: '2026-11-22T08:20:00Z', until: '2026-11-24T10:20:00Z' });
+    // A whole number of buckets still ends at the next bucket start.
+    expect(at('2h')).toEqual({ since: '2026-11-24T09:00:00Z', until: '2026-11-24T11:00:00Z' });
+    expect(at('3d')).toEqual({ since: '2026-11-22T00:00:00Z', until: '2026-11-25T00:00:00Z' });
   });
 
   it('list every bucket start in the window, the end left out', () => {
@@ -157,10 +179,303 @@ describe('the demo fixture', () => {
     expect(s.totals.values[0]).toBeCloseTo(t.totals.values[0]!, 4);
   });
 
-  it('refuses a measure the server does not answer yet', () => {
-    expect(answer({ measures: ['latency_p95_ms'] }, now)).toEqual({
+  it('refuses a measure the catalog does not have', () => {
+    expect(answer({ measures: ['latency'] }, now)).toEqual({
       status: 400,
-      body: { error: { code: 'invalid', message: 'measure latency_p95_ms is not built yet' } },
+      body: { error: { code: 'invalid', message: 'unknown measure "latency"' } },
     });
+  });
+});
+
+const BASE: View = { measure: 'cost_usd', by: 'operation', range: '24h' };
+
+function saved(name: string, query: SavedView['query'], extra: Partial<SavedView> = {}): SavedView {
+  return { project: 'demo', name, owner: '', page: 'analytics', query, updated_at: '2026-11-20T10:00:00Z', updated_by: 'bobr', ...extra };
+}
+
+describe('the filter terms', () => {
+  const f = (key: string, op: Filter['op'], values: string[], negate?: boolean): Filter => ({ key, op, values, negate });
+
+  it('writes each echoed filter back as a term of the grammar', () => {
+    expect(termOf(f('vendor', 'eq', ['fake-a', 'fake-b']))).toBe('vendor:fake-a,fake-b');
+    expect(termOf(f('status', 'eq', ['ok'], true))).toBe('-status:ok');
+    expect(termOf(f('operation', 'prefix', ['support.']))).toBe('operation:support.*');
+    expect(termOf(f('cost', 'gt', ['0.01']))).toBe('cost:>0.01');
+    expect(termOf(f('latency', 'lte', ['250']))).toBe('latency:<=250');
+    expect(termOf(f('ttft', 'gte', ['10']))).toBe('ttft:>=10');
+    expect(termOf(f('tokens', 'lt', ['5000'], true))).toBe('-tokens:<5000');
+    expect(termOf(f('tenant', 'eq', ['acme corp']))).toBe('tenant:"acme corp"');
+  });
+
+  it('quotes a value the parser would read otherwise, as where.json reads quotes', () => {
+    expect(termOf(f('tenant', 'eq', ['a,b']))).toBe('tenant:"a,b"');
+    expect(termOf(f('tenant', 'eq', ['say "hi"']))).toBe('tenant:"say \\"hi\\""');
+    expect(termOf(f('tenant', 'eq', ['a b\\c']))).toBe('tenant:"a b\\\\c"');
+    expect(termOf(f('tenant', 'eq', ['a\\b']))).toBe('tenant:a\\b'); // outside quotes a backslash is a plain character
+    expect(termOf(f('tenant', 'eq', ['']))).toBe('tenant:""');
+    expect(termOf(f('tenant', 'eq', ['big*']))).toBe('tenant:"big*"'); // not a prefix
+    expect(termOf(f('tenant', 'eq', ['>1']))).toBe('tenant:">1"'); // not a comparison
+    expect(termOf(f('tenant', 'prefix', ['acme co']))).toBe('tenant:"acme co"*');
+    // Every value of a prefix term ends in *, or the parser reads a mix of exact and prefix values.
+    expect(termOf(f('operation', 'prefix', ['support.', 'shop.']))).toBe('operation:support.*,shop.*');
+  });
+});
+
+describe('the title', () => {
+  it('builds the title from the pickers, or takes a matching view in words', () => {
+    expect(titleOf(BASE, [])).toBe('Cost by operation');
+    expect(titleOf({ ...BASE, measure: 'latency_p95_ms', by: 'error_kind' }, [])).toBe('Latency p95 by error kind');
+    expect(measureLabel('error_rate')).toBe('Error rate');
+    expect(measureLabel('cost_per_call_usd')).toBe('Cost per call');
+
+    const views = [
+      saved('calls-only', { measures: ['cost_usd'], by: ['operation'] }, { page: 'calls' }),
+      saved('support_costs-weekly', { measures: ['cost_usd'], by: ['operation'], where: 'operation:support.*', compare: '' }),
+      saved('cost-by-operation', { measures: ['cost_usd'], by: ['operation'] }),
+      saved('later-match', { measures: ['cost_usd'], by: ['operation'], where: '' }),
+    ];
+    expect(titleOf(BASE, views)).toBe('Cost by operation');
+    expect(titleOf({ ...BASE, where: 'operation:support.*' }, views)).toBe('Support costs weekly');
+    // A view of another grain or compare is another query.
+    expect(titleOf({ ...BASE, where: 'operation:support.*', compare: 'previous' }, views)).toBe('Cost by operation');
+    expect(titleOf({ ...BASE, grain: 'calls' }, views)).toBe('Cost by operation');
+    expect(titleOf({ ...BASE, grain: 'calls' }, [saved('per-call', { measures: ['cost_usd'], by: ['operation'], grain: 'calls' })])).toBe('Per call');
+  });
+});
+
+describe('the drill-through link', () => {
+  const W = { since: '2026-11-23T11:00:00Z', until: '2026-11-24T11:00:00Z' };
+  const read = (h: string) => {
+    expect(h.startsWith('#/calls?')).toBe(true);
+    const q = new URLSearchParams(h.slice('#/calls?'.length));
+    return { q: q.get('q'), since: q.get('since'), until: q.get('until'), keys: [...q.keys()] };
+  };
+
+  it("adds the row's key and the measure's failure term to the page's where", () => {
+    const h = drillHref({ where: 'operation:support.*', by: ['vendor'], keys: ['fake-a'], measure: 'errors', ...W });
+    expect(read(h)).toEqual({ q: 'operation:support.* vendor:fake-a -status:ok', ...W, keys: ['q', 'since', 'until'] });
+    expect(h).toBe('#/calls?q=operation%3Asupport.*%20vendor%3Afake-a%20-status%3Aok&since=2026-11-23T11%3A00%3A00Z&until=2026-11-24T11%3A00%3A00Z');
+
+    expect(read(drillHref({ by: ['vendor'], keys: ['_other'], measure: 'cost_usd', ...W })).q).toBe('');
+    expect(read(drillHref({ where: 'op:a', by: ['vendor'], keys: ['_other'], measure: 'wasted_cost_usd', ...W })).q).toBe('op:a -status:ok');
+    expect(read(drillHref({ by: ['model'], keys: ['large-1'], measure: 'truncated_share', ...W })).q).toBe('model:large-1 finish_reason:length');
+    expect(read(drillHref({ by: ['tenant'], keys: ['acme corp'], measure: 'error_rate', ...W })).q).toBe('tenant:"acme corp" -status:ok');
+    expect(read(drillHref({ by: ['operation'], keys: ['x'], measure: 'failed_calls', ...W })).q).toBe('operation:x -status:ok');
+    expect(read(drillHref({ by: ['operation', 'vendor'], keys: ['x', 'fake-b'], measure: 'calls', ...W })).q).toBe('operation:x vendor:fake-b');
+  });
+
+  it('narrows the window to a chart point, or to a time key', () => {
+    const point = read(drillHref({ by: ['vendor'], keys: ['fake-a'], measure: 'calls', ...W, bucket: { start: '2026-11-24T09:00:00Z', interval: 'hour' } }));
+    expect(point).toEqual({ q: 'vendor:fake-a', since: '2026-11-24T09:00:00Z', until: '2026-11-24T10:00:00Z', keys: ['q', 'since', 'until'] });
+    const day = read(drillHref({ by: ['vendor'], keys: ['fake-a'], measure: 'calls', ...W, bucket: { start: '2026-11-20T00:00:00Z', interval: 'day' } }));
+    expect([day.since, day.until]).toEqual(['2026-11-20T00:00:00Z', '2026-11-21T00:00:00Z']);
+    const timed = read(drillHref({ by: ['vendor', 'day'], keys: ['fake-a', '2026-11-20T00:00:00Z'], measure: 'calls', ...W }));
+    expect(timed).toEqual({ q: 'vendor:fake-a', since: '2026-11-20T00:00:00Z', until: '2026-11-21T00:00:00Z', keys: ['q', 'since', 'until'] });
+    // Only hour, day and week are time keys, not a name every object has.
+    expect(read(drillHref({ by: ['constructor'], keys: ['x'], measure: 'calls', ...W }))).toEqual({ q: 'constructor:x', ...W, keys: ['q', 'since', 'until'] });
+  });
+});
+
+describe('the page state of task 20', () => {
+  it('reads and writes where, compare, order, grain, view and a fixed range', () => {
+    const v = viewFrom(new URLSearchParams('where=vendor%3Afake-a+-status%3Aok&compare=previous&order=change&grain=calls&view=mine'));
+    expect(v).toEqual({ ...BASE, where: 'vendor:fake-a -status:ok', compare: 'previous', order: 'change', grain: 'calls', view: 'mine' });
+    expect(viewFrom(new URLSearchParams(viewQuery(v)))).toEqual(v);
+    // order means something only with compare; unknown values fall back.
+    expect(viewFrom(new URLSearchParams('order=change&compare=month&grain=spans'))).toEqual(BASE);
+    // A window the switch has no button for, and a fixed range.
+    expect(viewFrom(new URLSearchParams('range=2h')).range).toBe('2h');
+    const fixed = viewFrom(new URLSearchParams('since=2026-11-20T00:00:00Z&until=2026-11-22T00:00:00Z&range=7d'));
+    expect(fixed).toEqual({ ...BASE, since: '2026-11-20T00:00:00Z', until: '2026-11-22T00:00:00Z' });
+    expect(viewQuery(fixed)).toBe('since=2026-11-20T00%3A00%3A00Z&until=2026-11-22T00%3A00%3A00Z');
+  });
+
+  it('sends where, compare and the order, or the saved view with the window', () => {
+    const { table, series } = specs({ ...BASE, where: 'vendor:fake-a', compare: 'week', order: 'change', grain: 'attempts' }, NOW);
+    expect(table).toEqual({
+      measures: ['cost_usd'], by: ['operation'], where: 'vendor:fake-a', grain: 'attempts', compare: 'week', order: 'delta:cost_usd',
+      since: '2026-11-23T11:00:00Z', until: '2026-11-24T11:00:00Z', limit: 8,
+    });
+    expect(series).toEqual({ ...table, interval: 'hour' });
+    expect(specs({ ...BASE, compare: 'previous' }, NOW).table.order).toBe('-cost_usd');
+
+    const s = specs({ ...BASE, range: '7d', view: 'cost-by-operation' }, NOW);
+    expect(s.table).toEqual({ saved: 'cost-by-operation', since: '2026-11-18T00:00:00Z', until: '2026-11-25T00:00:00Z', limit: 8 });
+    expect(s.series).toEqual({ ...s.table, interval: 'day' });
+
+    const custom = specs({ ...BASE, range: '2h' }, NOW).series;
+    expect([custom.since, custom.until, custom.interval]).toEqual(['2026-11-24T09:00:00Z', '2026-11-24T11:00:00Z', 'hour']);
+    const fixed = specs({ ...BASE, since: '2026-11-01T00:00:00Z', until: '2026-11-11T00:00:00Z' }, NOW).series;
+    expect([fixed.since, fixed.until, fixed.interval]).toEqual(['2026-11-01T00:00:00Z', '2026-11-11T00:00:00Z', 'day']);
+  });
+
+  it('saves a relative range as window and a fixed range as since and until', () => {
+    expect(saveQuery({ ...BASE, range: '7d', where: 'op:a', compare: 'previous', view: 'old' }))
+      .toEqual({ measures: ['cost_usd'], by: ['operation'], where: 'op:a', compare: 'previous', order: '-cost_usd', window: '7d' });
+    expect(saveQuery({ ...BASE, since: '2026-11-01T00:00:00Z', until: '2026-11-11T00:00:00Z' }))
+      .toEqual({ measures: ['cost_usd'], by: ['operation'], since: '2026-11-01T00:00:00Z', until: '2026-11-11T00:00:00Z' });
+  });
+
+  it("opens a saved view with its query and its range", () => {
+    const cur: View = { ...BASE, measure: 'calls', by: 'model', where: 'op:x', compare: 'previous', range: '30d' };
+    expect(fromSaved(saved('errors-by-vendor', { measures: ['errors'], by: ['vendor'] }), cur))
+      .toEqual({ measure: 'errors', by: 'vendor', range: '30d', view: 'errors-by-vendor' });
+    expect(fromSaved(saved('w', { measures: ['cost_usd'], by: ['vendor'], window: '7d', where: 'op:a', compare: 'week', order: 'delta:cost_usd', grain: 'calls' }), cur))
+      .toEqual({ measure: 'cost_usd', by: 'vendor', range: '7d', where: 'op:a', compare: 'week', order: 'change', grain: 'calls', view: 'w' });
+    expect(fromSaved(saved('odd', { measures: ['calls'], by: ['vendor'], window: '90m' }), cur).range).toBe('90m');
+    expect(fromSaved(saved('f', { measures: ['calls'], by: ['vendor'], since: '2026-11-01T00:00:00Z', until: '2026-11-02T00:00:00Z' }), cur))
+      .toEqual({ measure: 'calls', by: 'vendor', range: '30d', since: '2026-11-01T00:00:00Z', until: '2026-11-02T00:00:00Z', view: 'f' });
+    // The page draws one measure by one dimension: a view of two opens as its first, without saved.
+    expect(fromSaved(saved('two', { measures: ['calls', 'errors'], by: ['vendor', 'model'] }), cur))
+      .toEqual({ measure: 'calls', by: 'vendor', range: '30d' });
+    // So does a view with an interval (sent by name, the table would come back split by time), and one whose
+    // measure, dimension or grain the pickers do not have.
+    expect(fromSaved(saved('hourly', { measures: ['calls'], by: ['vendor'], interval: 'hour' }), cur))
+      .toEqual({ measure: 'calls', by: 'vendor', range: '30d' });
+    for (const q of [
+      { measures: ['nope'], by: ['vendor'] },
+      { measures: ['calls'], by: ['nope'] },
+      { measures: ['calls'], by: ['vendor'], grain: 'traces' },
+    ] satisfies SavedView['query'][]) expect(fromSaved(saved('odd', q), cur).view).toBeUndefined();
+    expect(fromSaved(saved('g', { measures: ['calls'], by: ['vendor'], grain: 'calls' }), cur).view).toBe('g');
+  });
+
+  it('opens a shared view a view of yours hides as a plain query', () => {
+    const preset = saved('cost-by-operation', { measures: ['cost_usd'], by: ['operation'] });
+    const mine = saved('cost-by-operation', { measures: ['errors'], by: ['vendor'] }, { owner: 'ana@example.com' });
+    const views = [preset, saved('errors-by-vendor', { measures: ['errors'], by: ['vendor'] }), mine];
+    expect(savedNamed('cost-by-operation', views)).toBe(mine); // the server runs yours: own, then shared
+    expect(savedNamed('errors-by-vendor', views)?.owner).toBe('');
+    expect(savedNamed('nope', views)).toBeUndefined();
+    expect(openSaved(preset, views, BASE)).toEqual({ measure: 'cost_usd', by: 'operation', range: '24h' });
+    expect(openSaved(mine, views, BASE)).toEqual({ measure: 'errors', by: 'vendor', range: '24h', view: 'cost-by-operation' });
+    expect(openSaved(views[1], views, BASE).view).toBe('errors-by-vendor');
+  });
+
+  it("makes an address's view match the view the server runs", () => {
+    const views = [
+      saved('errors-by-vendor', { measures: ['errors'], by: ['vendor'] }),
+      saved('my-week', { measures: ['cost_usd'], by: ['vendor'], window: '7d' }, { owner: 'ana@example.com' }),
+      saved('calls-only', { measures: ['calls'], by: ['vendor'] }, { page: 'calls' }),
+      saved('hourly', { measures: ['calls'], by: ['vendor'], interval: 'hour' }),
+    ];
+    // The pickers of another view: the page takes the view's.
+    expect(fixView({ ...BASE, view: 'errors-by-vendor' }, views)).toEqual({ measure: 'errors', by: 'vendor', range: '24h', view: 'errors-by-vendor' });
+    expect(fixView({ measure: 'errors', by: 'vendor', range: '24h', where: 'op:x', view: 'errors-by-vendor' }, views))
+      .toEqual({ measure: 'errors', by: 'vendor', range: '24h', view: 'errors-by-vendor' });
+    // Already the view's, with the page's own range: nothing to do.
+    expect(fixView({ measure: 'errors', by: 'vendor', range: '7d', view: 'errors-by-vendor' }, views)).toBeNull();
+    expect(fixView({ measure: 'cost_usd', by: 'vendor', range: '24h', view: 'my-week' }, views)).toBeNull();
+    expect(fixView(BASE, views)).toBeNull();
+    // No analytics view of that name: view is dropped. One the page cannot draw opens as a plain query.
+    expect(fixView({ ...BASE, view: 'nope' }, views)).toEqual(BASE);
+    expect(fixView({ ...BASE, view: 'calls-only' }, views)).toEqual(BASE);
+    expect(fixView({ measure: 'calls', by: 'vendor', range: '24h', view: 'hourly' }, views)).toEqual({ measure: 'calls', by: 'vendor', range: '24h' });
+  });
+});
+
+describe('the table of task 20', () => {
+  it('adds previous and change with compare, and leaves share blank for a measure that does not add up', () => {
+    const res = result([
+      { keys: ['a'], values: [0.2], previous: [0.1], delta: [0.1] },
+      { keys: ['b'], values: [0.4], previous: [0], delta: [0.4] },
+    ], 0.3);
+    expect(tableFrom(res, false)).toEqual([
+      { key: 'a', label: 'a', value: 0.2, previous: 0.1, delta: 0.1, share: null },
+      { key: 'b', label: 'b', value: 0.4, previous: 0, delta: 0.4, share: null },
+    ]);
+    expect(formatValue(0.075, 'ratio')).toBe('7.5%');
+    expect(formatValue(1420, 'ms')).toBe('1.4 s');
+  });
+});
+
+describe('the demo fixture of task 20', () => {
+  const now = NOW.getTime();
+  const ask = (spec: Parameters<typeof answer>[0]) => answer({ since: '2026-11-23T11:00:00Z', until: '2026-11-24T11:00:00Z', ...spec }, now);
+
+  it('answers every measure by every dimension', () => {
+    const measures = ['calls', 'attempts', 'errors', 'failed_calls', 'error_rate', 'fallback_rate', 'cost_usd', 'wasted_cost_usd',
+      'cost_per_call_usd', 'input_tokens', 'cache_read_tokens', 'cache_write_tokens', 'cache_write_long_tokens', 'reasoning_tokens',
+      'output_tokens', 'units', 'cache_share', 'cache_savings_usd', 'cache_write_premium_usd', 'latency_p50_ms', 'latency_p95_ms',
+      'latency_p99_ms', 'call_latency_p95_ms', 'ttft_p50_ms', 'ttft_p95_ms', 'truncated_share', 'unpriced_calls', 'price_drift'];
+    const dims = ['operation', 'group', 'variant', 'model', 'vendor', 'vendor_model', 'tier', 'attempt', 'status', 'error_kind',
+      'cache_status', 'thinking_sent', 'prompt', 'finish_reason', 'stream', 'tenant', 'entity', 'caller', 'source', 'trusted',
+      'session_id', 'run', 'experiment', 'lane', 'payer', 'family'];
+    for (const m of measures) {
+      const r = ask({ measures: [m], by: ['vendor'] });
+      expect(r.status, m).toBeUndefined();
+      const body = r.body as QueryResult;
+      expect(body.rows.length, m).toBeGreaterThan(0);
+      expect(body.rows.some((x) => (x.values[0] ?? 0) > 0), m).toBe(true);
+    }
+    for (const d of dims) {
+      const r = ask({ measures: ['calls'], by: [d] });
+      expect(r.status, d).toBeUndefined();
+      expect((r.body as QueryResult).rows.length, d).toBeGreaterThan(0);
+    }
+    const ratio = ask({ measures: ['error_rate'], by: ['vendor'] }).body as QueryResult;
+    expect(ratio.columns[1]).toEqual({ name: 'error_rate', kind: 'measure', unit: 'ratio', additive: false });
+    // Two by, and an alerts-style query with no by and an hour interval.
+    expect((ask({ measures: ['calls'], by: ['vendor', 'status'] }).body as QueryResult).rows[0].keys).toHaveLength(2);
+    const alert = ask({ measures: ['error_rate'], by: [], where: '', interval: 'hour', grain: 'calls' }).body as QueryResult;
+    expect(alert.rows[0].keys).toHaveLength(1);
+  });
+
+  it('folds past limit, compares, orders, and echoes the filters', () => {
+    const folded = ask({ measures: ['calls'], by: ['operation'], limit: 3 }).body as QueryResult;
+    expect(folded.rows.map((r) => r.keys[0])).toHaveLength(4);
+    expect(folded.rows[3].keys).toEqual(['_other']);
+
+    const cmp = ask({ measures: ['cost_usd'], by: ['vendor'], compare: 'previous' }).body as QueryResult;
+    for (const r of cmp.rows) {
+      expect(r.previous).toHaveLength(1);
+      expect(r.delta![0]).toBeCloseTo(r.values[0]! - r.previous![0]!, 5);
+    }
+    const asc = ask({ measures: ['cost_usd'], by: ['vendor'], order: 'cost_usd' }).body as QueryResult;
+    const values = asc.rows.map((r) => r.values[0]!);
+    expect(values).toEqual([...values].sort((a, b) => a - b));
+    const grown = ask({ measures: ['cost_usd'], by: ['operation'], compare: 'week', order: 'delta:cost_usd', limit: 50 }).body as QueryResult;
+    const deltas = grown.rows.map((r) => r.delta![0]!);
+    expect(deltas).toEqual([...deltas].sort((a, b) => b - a));
+
+    const f = ask({ measures: ['calls'], by: ['vendor'], where: 'op:support.* vendor:fake-a,fake-b -status:ok cost:>0.0001 tenant:"blue fox"' }).body as QueryResult;
+    expect(f.filters).toEqual([
+      { key: 'operation', op: 'prefix', values: ['support.'] },
+      { key: 'vendor', op: 'eq', values: ['fake-a', 'fake-b'] },
+      { key: 'status', op: 'eq', values: ['ok'], negate: true },
+      { key: 'cost', op: 'gt', values: ['0.0001'] },
+      { key: 'tenant', op: 'eq', values: ['blue fox'] },
+    ]);
+    const only = ask({ measures: ['calls'], by: ['vendor'], where: 'vendor:fake-a' }).body as QueryResult;
+    expect(only.rows.map((r) => r.keys[0])).toEqual(['fake-a']);
+
+    const bad = ask({ measures: ['calls'], where: 'nope:1' });
+    expect(bad.status).toBe(400);
+    expect(JSON.stringify(bad.body)).toContain('unknown key nope; the keys are ');
+  });
+
+  it('keeps a list of views that PUT and DELETE change, and refuses to delete a preset', async () => {
+    const routes = viewFixtures();
+    const call = async (method: string, path: string, body?: unknown) => {
+      const r = routes.find((x) => x.method === method && (typeof x.path === 'string' ? x.path === path : x.path.test(path)))!;
+      const m = typeof r.path === 'string' ? null : path.match(r.path);
+      const req = { method, path, query: new URLSearchParams(), headers: {}, body: body === undefined ? undefined : JSON.stringify(body) };
+      return r.reply(req, m);
+    };
+    const list = async () => ((await call('GET', '/admin/v1/views')).body as { views: SavedView[] }).views;
+    const first = await list();
+    expect(first.filter((v) => v.owner === '')).toHaveLength(8);
+    expect(first.filter((v) => v.owner === 'ana@example.com')).toHaveLength(2);
+
+    expect((await call('PUT', '/admin/v1/views/my-costs', { page: 'analytics', query: { measures: ['cost_usd'], by: ['model'], window: '7d' } })).status).toBeUndefined();
+    expect((await list()).find((v) => v.name === 'my-costs')).toMatchObject({ owner: 'ana@example.com', query: { window: '7d' } });
+    expect((await call('PUT', '/admin/v1/views/team?shared=true', { page: 'analytics', query: { measures: ['calls'], by: ['vendor'] } })).status).toBeUndefined();
+    expect((await list()).find((v) => v.name === 'team')!.owner).toBe('');
+
+    expect((await call('DELETE', '/admin/v1/views/my-costs')).status).toBeUndefined();
+    expect((await list()).some((v) => v.name === 'my-costs')).toBe(false);
+    const refused = await call('DELETE', `/admin/v1/views/${first[0].name}?shared=true`);
+    expect(refused).toEqual({ status: 403, body: { error: { code: 'forbidden', message: 'presets cannot be deleted' } } });
+    expect(await list()).toHaveLength(11);
   });
 });
