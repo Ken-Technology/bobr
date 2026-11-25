@@ -13352,7 +13352,7 @@ components:
           description: Image output tokens; part of output_tokens.
         units_counted:
           type: boolean
-          description: bobr counted `units` itself because the vendor reported none.
+          description: bobr counted this usage (units or tokens) itself because the vendor reported none; the cost is an estimate.
         facts:
           type: object
           description: |
