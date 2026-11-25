@@ -25,7 +25,6 @@ var observabilityRoutes = []string{
 	"GET /admin/v1/alerts/{name}/events",
 	"GET /admin/v1/otel/status",
 	"POST /admin/v1/analytics/rebuild",
-	"GET /metrics",
 }
 
 // Each new route answers 404 not_found "<pattern> is not built yet", behind its role.
