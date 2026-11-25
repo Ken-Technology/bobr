@@ -338,7 +338,7 @@ func langfuseList(t *testing.T, srv *servertest.Server, query, key string) langf
 	return out
 }
 
-func listNames(l langfuse.PromptList) []string {
+func langfuseNames(l langfuse.PromptList) []string {
 	out := []string{}
 	for _, m := range l.Data {
 		out = append(out, m.Name)
@@ -350,7 +350,7 @@ func listNames(l langfuse.PromptList) []string {
 func TestLangfuseList(t *testing.T) {
 	srv, key := langfuseServer(t)
 	l := langfuseList(t, srv, "", key)
-	if !slices.Equal(listNames(l), []string{"support/reply-system", "support/tone"}) ||
+	if !slices.Equal(langfuseNames(l), []string{"support/reply-system", "support/tone"}) ||
 		l.Meta != (langfuse.PageMeta{Page: 1, Limit: 50, TotalItems: 2, TotalPages: 1}) {
 		t.Fatalf("list: %+v", l)
 	}
@@ -381,7 +381,7 @@ func TestLangfuseList(t *testing.T) {
 		"?limit=100&page=1":     {"support/reply-system", "support/tone"},
 		"?label=staging&page=1": {"support/reply-system"},
 	} {
-		if got := listNames(langfuseList(t, srv, query, key)); !slices.Equal(got, want) {
+		if got := langfuseNames(langfuseList(t, srv, query, key)); !slices.Equal(got, want) {
 			t.Errorf("list%s: %v, want %v", query, got, want)
 		}
 	}
@@ -403,7 +403,7 @@ func TestLangfuseList(t *testing.T) {
 	langfuseWrite(t, srv, "DELETE", "/admin/v1/objects/prompt/scratch%2Fagain", "delete", "")
 	langfuseWrite(t, srv, "PUT", "/admin/v1/objects/prompt/scratch%2Fagain", "three", `{"spec":{"type":"text","text":"Three."}}`)
 	l = langfuseList(t, srv, "", key)
-	if !slices.Equal(listNames(l), []string{"scratch/again", "support/reply-system", "support/tone"}) || l.Meta.TotalItems != 3 {
+	if !slices.Equal(langfuseNames(l), []string{"scratch/again", "support/reply-system", "support/tone"}) || l.Meta.TotalItems != 3 {
 		t.Fatalf("list after the deletes: %+v", l)
 	}
 	if m = l.Data[0]; !slices.Equal(m.Versions, []int64{1, 3}) || !slices.Equal(m.Labels, []string{"latest"}) {
