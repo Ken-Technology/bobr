@@ -141,7 +141,9 @@ func findTarget(snap *core.Snapshot, res *core.Resolved, vendor string) (core.Ta
 }
 
 // okSend answers every target with a success.
-func okSend(_ context.Context, t core.Target) core.Attempt { return core.Attempt{Target: t, HTTPStatus: 200} }
+func okSend(_ context.Context, t core.Target) core.Attempt {
+	return core.Attempt{Target: t, HTTPStatus: 200}
+}
 
 func noAttempt(core.Attempt) {}
 
@@ -158,7 +160,9 @@ func memberOf(p *Pool, snap *core.Snapshot, res *core.Resolved, j int) *member {
 	rv := tier.Vendors[j]
 	cred := p.keys.credential(snap, rv)
 	var m *member
-	p.locked(func() { m = p.memberLocked(cred, targetModel(res.ModelName, rv), *tier.Pool, rv, snap.Project, p.now()) })
+	p.locked(func() {
+		m = p.memberLocked(cred, targetModel(res.ModelName, rv), *tier.Pool, rv, snap.Project, p.now())
+	})
 	return m
 }
 
@@ -349,7 +353,7 @@ func TestWaitForAFreeSlot(t *testing.T) {
 	}
 
 	// 4 x the total limit (2) callers already wait: one more does not.
-	p.locked(func() { p.waiters["demo\x00m-pooled"] = 8 })
+	p.locked(func() { p.queues["demo\x00m-pooled"] = make([]*waiter, 8) })
 	start = time.Now()
 	if err := p.Wrap(inner).Do(context.Background(), snap, res, core.RouteHints{}, okSend, noAttempt); err != nil {
 		t.Fatal(err)
@@ -361,8 +365,8 @@ func TestWaitForAFreeSlot(t *testing.T) {
 		t.Errorf("past the waiters' cap: route = %+v, want it as configured", got.Model.Route)
 	}
 	p.locked(func() {
-		if p.waiters["demo\x00m-pooled"] != 8 {
-			t.Errorf("waiters = %d, want the 8 the test set", p.waiters["demo\x00m-pooled"])
+		if n := len(p.queues["demo\x00m-pooled"]); n != 8 {
+			t.Errorf("waiters = %d, want the 8 the test set", n)
 		}
 	})
 }

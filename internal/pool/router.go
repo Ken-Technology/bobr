@@ -7,13 +7,18 @@ import (
 	"context"
 	"fmt"
 	"math"
+	"slices"
+	"sync"
 	"time"
 
 	"github.com/Ken-Technology/bobr/internal/core"
+	"github.com/Ken-Technology/bobr/internal/route"
 )
 
-// defaultInitial is where a member starts when its pool sets no initial and nothing was saved.
-const defaultInitial = 4
+const (
+	defaultInitial = 4 // where a member starts when its pool sets no initial and nothing was saved
+	maxPasses      = 8 // runs of one call at most: the last goes as configured
+)
 
 // member is one (vendor credential, vendor model) of this process's pools. Every pool entry that goes out
 // with the same credential to the same vendor model is this one member, whatever model or project it is in.
@@ -28,6 +33,8 @@ type member struct {
 	// Guarded by Pool.mu.
 	learner         *Learner
 	inFlight        int
+	coolUntil       time.Time // a vendor 429 asked to wait until then: the gate holds the member's circuit open
+	halfOpen        bool      // after a cool-down the gate lets one try through until one succeeds
 	lastUsed        time.Time // the last try or wait, or when the member was made
 	project, vendor string    // of the last try: a saved row names them
 	saved           bool      // a round saved this member: a later round that finds no row of it saw a reset
@@ -45,20 +52,45 @@ type router struct {
 
 var _ core.Router = (*router)(nil)
 
-// Do hands the call to the inner router: unchanged when its route has no pool tier, else with a copy of
-// the route where each pool tier holds its members with room, weighted by their free share, with the
-// learned limits. A panic or error while building the copy hands the call on unchanged.
+// Do hands the call to the inner router: unchanged when its route has no pool tier, else on a copy of the
+// route where each pool tier holds its members with room, weighted by their free share, with the learned
+// limits. A panic or error while building the copy hands the call on unchanged.
+//
+// When a run on the copy fails before anything was committed, with a pool member it never sent to and a
+// failure the engine would move past (a vendor 429 while learning, say), the call runs again on a fresh
+// copy, waiting for a free slot in what is left of its queue_ms, and its last run goes as configured: a
+// pool never makes a call fail that its route as configured would have served. A call waits queue_ms at
+// most over all its runs, and runs maxPasses times at most.
 func (r *router) Do(ctx context.Context, snap *core.Snapshot, res *core.Resolved, h core.RouteHints,
 	send core.Send, onAttempt func(core.Attempt)) error {
 	if !hasPool(res.Model.Route) {
 		return r.inner.Do(ctx, snap, res, h, send, onAttempt)
 	}
-	run, members, err := r.p.plan(ctx, snap, res)
-	if err != nil {
-		r.p.warn(res.ModelName, err)
-		return r.inner.Do(ctx, snap, res, h, send, onAttempt)
+	var queue time.Duration // what the call may still wait for a free slot, over all its runs
+	if first := res.Model.Route[0].Pool; first != nil {
+		queue = time.Duration(first.QueueMS) * time.Millisecond
 	}
-	return r.inner.Do(ctx, snap, run, h, r.p.watch(members, send), onAttempt)
+	var members map[entry]*member
+	for pass := 1; ; pass++ {
+		run, tr := res, &tracker{sent: map[*member]bool{}}
+		if pass < maxPasses {
+			var err error
+			start := time.Now()
+			run, members, err = r.p.plan(ctx, snap, res, start.Add(queue), tr)
+			queue -= time.Since(start)
+			if err != nil {
+				r.p.locked(func() { r.p.unreserveLocked(tr) })
+				r.p.warn(res.ModelName, err)
+				return r.inner.Do(ctx, snap, res, h, send, onAttempt)
+			}
+		}
+		err := r.inner.Do(ctx, snap, run, h, r.p.watch(members, send, tr), r.p.observe(members, tr, onAttempt))
+		r.p.locked(func() { r.p.unreserveLocked(tr) })
+		if err == nil || run == res || ctx.Err() != nil || !r.p.rescue(tr, members) {
+			return err
+		}
+		r.p.log.Debug("pool: the call runs again", "model", res.ModelName, "pass", pass+1)
+	}
 }
 
 // hasPool reports whether a tier of route is a pool.
@@ -80,11 +112,12 @@ func targetModel(model string, rv core.RouteVendor) string {
 	return model
 }
 
-// plan builds the route copy one call runs with, and the members its targets map to. Each pool tier keeps
-// its members with room (spill); a tier whose members are all full is put back as configured. When the
-// first tier is a full pool with a queue_ms, plan waits for a free slot first. It writes nothing into
-// res: the route's slices are shared with the registry snapshot.
-func (p *Pool) plan(ctx context.Context, snap *core.Snapshot, res *core.Resolved) (run *core.Resolved, byEntry map[entry]*member, err error) {
+// plan builds the route copy one run of a call goes with, and the members its targets map to. Each pool
+// tier keeps its members with room (spill); a tier whose members are all full is put back as configured.
+// When the first tier is a pool, the call first waits its turn for a free slot (take). It answers res
+// itself when every pool tier went back as configured. It writes nothing into res: the route's slices are
+// shared with the registry snapshot.
+func (p *Pool) plan(ctx context.Context, snap *core.Snapshot, res *core.Resolved, until time.Time, tr *tracker) (run *core.Resolved, byEntry map[entry]*member, err error) {
 	defer func() {
 		if v := recover(); v != nil {
 			run, byEntry, err = nil, nil, fmt.Errorf("pool: panic while building the route: %v", v)
@@ -93,11 +126,11 @@ func (p *Pool) plan(ctx context.Context, snap *core.Snapshot, res *core.Resolved
 	if p.buildHook != nil {
 		p.buildHook()
 	}
-	route := res.Model.Route
+	rt := res.Model.Route
 
 	// The credentials first, outside p.mu: the key cache opens keys under its own lock.
-	creds := make([][]string, len(route))
-	for i, tier := range route {
+	creds := make([][]string, len(rt))
+	for i, tier := range rt {
 		if tier.Pool == nil {
 			continue
 		}
@@ -107,13 +140,11 @@ func (p *Pool) plan(ctx context.Context, snap *core.Snapshot, res *core.Resolved
 		}
 	}
 
-	tiers := make([][]*member, len(route)) // each pool tier's members, by entry; nil for a tier that is not a pool
+	tiers := make([][]*member, len(rt)) // each pool tier's members, by entry; nil for a tier that is not a pool
 	byEntry = map[entry]*member{}
-	var out []core.Tier
-	var full []bool
 	p.locked(func() {
 		now := p.now()
-		for i, tier := range route {
+		for i, tier := range rt {
 			if tier.Pool == nil {
 				continue
 			}
@@ -125,19 +156,19 @@ func (p *Pool) plan(ctx context.Context, snap *core.Snapshot, res *core.Resolved
 				byEntry[entry{rv.Vendor, vm, rv.Credential}] = m
 			}
 		}
-		out, full = buildLocked(route, tiers)
 	})
-
-	if len(route) > 0 && full[0] && route[0].Pool.QueueMS > 0 {
-		wait := time.Duration(route[0].Pool.QueueMS) * time.Millisecond
-		if p.wait(ctx, snap.Project+"\x00"+res.ModelName, wait, route[0].Vendors, tiers[0]) {
-			p.locked(func() { out, full = buildLocked(route, tiers) })
+	out, full := p.take(ctx, snap.Project+"\x00"+res.ModelName, until, rt, tiers, tr)
+	narrowed := false
+	for i := range out {
+		switch {
+		case full[i]:
+			out[i] = rt[i] // as configured: the call goes on as it would without the pool
+		case rt[i].Pool != nil:
+			narrowed = true
 		}
 	}
-	for i := range out {
-		if full[i] {
-			out[i] = route[i] // as configured: the call goes on as it would without the pool
-		}
+	if !narrowed {
+		return res, byEntry, nil
 	}
 	cp := *res
 	cp.Model.Route = out
@@ -168,22 +199,33 @@ func (p *Pool) memberLocked(credential, vm string, spec core.PoolSpec, rv core.R
 }
 
 // limitOf is m's learned limit L for the entry rv, never above rv's own limits.concurrency, and the whole
-// number of tries it may have in flight: max(1, floor(L)). p.mu is held.
+// number of tries it may have in flight: max(1, floor(L)), or 1 while the gate holds its circuit half open.
+// p.mu is held.
 func limitOf(m *member, rv core.RouteVendor) (l float64, slots int) {
 	l = m.learner.Limit()
 	if c := rv.Limits.Concurrency; c > 0 {
 		l = min(l, float64(c))
 	}
+	if m.halfOpen {
+		return l, 1
+	}
 	return l, max(1, int(math.Floor(l)))
+}
+
+// hasRoom reports whether m may take one more try of the entry rv now: its tries in flight are under its
+// learned limit, and it is not cooling down after a vendor 429. p.mu is held.
+func hasRoom(m *member, rv core.RouteVendor, now time.Time) bool {
+	_, slots := limitOf(m, rv)
+	return m.inFlight < slots && !now.Before(m.coolUntil)
 }
 
 // buildLocked is route with each pool tier's members that have room, each weighted by its free share and
 // given its learned limits, and which pool tiers have none left. tiers holds each pool tier's members.
 // p.mu is held.
-func buildLocked(route []core.Tier, tiers [][]*member) (out []core.Tier, full []bool) {
-	out = make([]core.Tier, len(route))
-	full = make([]bool, len(route))
-	for i, tier := range route {
+func buildLocked(rt []core.Tier, tiers [][]*member, now time.Time) (out []core.Tier, full []bool) {
+	out = make([]core.Tier, len(rt))
+	full = make([]bool, len(rt))
+	for i, tier := range rt {
 		if tier.Pool == nil {
 			out[i] = tier
 			continue
@@ -191,10 +233,10 @@ func buildLocked(route []core.Tier, tiers [][]*member) (out []core.Tier, full []
 		vendors := make([]core.RouteVendor, 0, len(tier.Vendors))
 		for j, rv := range tier.Vendors {
 			m := tiers[i][j]
-			l, slots := limitOf(m, rv)
-			if m.inFlight >= slots {
+			if !hasRoom(m, rv, now) {
 				continue // spill: the member is full
 			}
+			l, slots := limitOf(m, rv)
 			free := (l - float64(m.inFlight)) / l
 			cp := rv
 			cp.Weight = max(1, int(math.Round(1000*float64(max(rv.Weight, 1))*free)))
@@ -220,60 +262,183 @@ func learnedLimits(cfg core.Limits, slots int, st LearnerState) core.Limits {
 	return out
 }
 
-// wait waits up to d, and never past ctx, for a member of a full pool tier to have room. At most 4 times
-// the members' total slots wait at once per pool (key); past that it does not wait. It reports whether it
-// waited, so the caller builds the copy once more.
-func (p *Pool) wait(ctx context.Context, key string, d time.Duration, vendors []core.RouteVendor, ms []*member) bool {
-	waiting := false
-	p.locked(func() {
-		total := 0
-		for j, m := range ms {
-			_, slots := limitOf(m, vendors[j])
-			total += slots
-		}
-		if p.waiters[key] >= 4*total {
-			return
-		}
-		p.waiters[key]++
-		waiting = true
-		now := p.now()
-		for _, m := range ms {
-			m.lastUsed = now
-		}
-	})
-	if !waiting {
-		return false
-	}
-	defer p.locked(func() {
-		if p.waiters[key]--; p.waiters[key] <= 0 {
-			delete(p.waiters, key)
-		}
-	})
+// waiter is one call in a pool's queue for a free slot.
+type waiter struct{ _ byte }
 
-	timer := time.NewTimer(d)
-	defer timer.Stop()
+// take builds the route copy of one run of a call. When the first tier is a pool, its free slots go first
+// come, first served: a call whose turn has not come (the slots free now, less those reserved, are no more
+// than the calls queued before it) joins the pool's queue (key), and waits for a slot to free or a
+// cool-down to end, until until and never past ctx. At most 4 times the members' total slots wait per
+// pool: past that, and when its wait is over, a call goes on with what the tier has now, its members with
+// room, or the tier as configured when none has.
+//
+// A call that goes on with the pool's first tier reserves one of its slots, in tr, until the run's first
+// attempt: calls planned at the same moment, or woken by the same free slot, then see each other, instead
+// of all taking one slot the gate then refuses to all but one.
+func (p *Pool) take(ctx context.Context, key string, until time.Time, rt []core.Tier, tiers [][]*member, tr *tracker) (out []core.Tier, full []bool) {
+	me := &waiter{}
+	queued := false
+	defer func() {
+		if queued {
+			p.locked(func() { p.dequeueLocked(key, me) })
+		}
+	}()
 	for {
-		var room bool
 		var freed chan struct{}
+		var wake time.Duration
 		p.locked(func() {
-			for j, m := range ms {
-				if _, slots := limitOf(m, vendors[j]); m.inFlight < slots {
-					room = true
+			now := p.now()
+			wake = time.Until(until)
+			if rt[0].Pool != nil {
+				q := p.queues[key]
+				ahead := len(q)
+				if i := slices.Index(q, me); i >= 0 {
+					ahead = i
+				}
+				room, slots, cool := roomLocked(rt[0].Vendors, tiers[0], now)
+				room -= p.reserved[key]
+				wake = min(wake, cool)
+				if room <= ahead && wake > 0 && ctx.Err() == nil && (queued || ahead < 4*slots) {
+					if !queued {
+						p.queues[key], queued = append(q, me), true
+					}
+					for _, m := range tiers[0] {
+						m.lastUsed = now
+					}
+					freed = p.freed
+					return
 				}
 			}
-			freed = p.freed
+			if queued {
+				p.dequeueLocked(key, me)
+				queued = false
+			}
+			out, full = buildLocked(rt, tiers, now)
+			if rt[0].Pool != nil && !full[0] && tr.key == "" {
+				p.reserved[key]++
+				tr.key = key
+			}
 		})
-		if room {
-			return true
+		if freed == nil {
+			return out, full
 		}
+		timer := time.NewTimer(wake)
 		select {
 		case <-freed:
 		case <-timer.C:
-			return true
 		case <-ctx.Done():
+		}
+		timer.Stop()
+	}
+}
+
+// roomLocked is the free slots of a pool tier's members now (a member cooling down has none), their total
+// slots, and how long until the first cool-down ends (a day when none does). p.mu is held.
+func roomLocked(vendors []core.RouteVendor, ms []*member, now time.Time) (room, slots int, cool time.Duration) {
+	cool = 24 * time.Hour
+	for j, m := range ms {
+		_, s := limitOf(m, vendors[j])
+		slots += s
+		if d := m.coolUntil.Sub(now); d > 0 {
+			cool = min(cool, d)
+			continue
+		}
+		room += max(0, s-m.inFlight)
+	}
+	return room, slots, cool
+}
+
+// dequeueLocked takes me out of the pool's queue (key), and wakes the calls behind it. p.mu is held.
+func (p *Pool) dequeueLocked(key string, me *waiter) {
+	q := slices.DeleteFunc(p.queues[key], func(w *waiter) bool { return w == me })
+	if len(q) == 0 {
+		delete(p.queues, key)
+	} else {
+		p.queues[key] = q
+	}
+	p.wakeLocked()
+}
+
+// tracker is what one run of a call did with its pool members: the slot it reserved, the members it sent
+// to, whether a stream committed, and the last attempt's failure.
+type tracker struct {
+	key string // the pool whose slot the run holds until its first attempt; "" for none. Guarded by Pool.mu
+
+	mu        sync.Mutex
+	sent      map[*member]bool
+	committed bool
+	failed    bool
+	lastKind  core.ErrorKind
+	lastRoute core.RouteVendor
+}
+
+// unreserveLocked gives back the slot tr holds, and wakes the waiters when it held one. p.mu is held.
+func (p *Pool) unreserveLocked(tr *tracker) {
+	if tr.key == "" {
+		return
+	}
+	if p.reserved[tr.key]--; p.reserved[tr.key] <= 0 {
+		delete(p.reserved, tr.key)
+	}
+	tr.key = ""
+	p.wakeLocked()
+}
+
+// wakeLocked wakes every caller waiting for a free slot. p.mu is held.
+func (p *Pool) wakeLocked() {
+	close(p.freed)
+	p.freed = make(chan struct{})
+}
+
+// observe passes each attempt on to onAttempt unchanged, after noting how it ended. The run's first
+// attempt, sent or refused, ends its reservation. A pool member the gate refused with its circuit open
+// cools down for the refusal's Retry-After, so the next copy waits for a member the gate takes instead of
+// failing on this one. It moves no learned limit: bobr's own refusals never do.
+func (p *Pool) observe(byEntry map[entry]*member, tr *tracker, onAttempt func(core.Attempt)) func(core.Attempt) {
+	return func(att core.Attempt) {
+		p.locked(func() {
+			p.unreserveLocked(tr)
+			if e := att.Err; e != nil && e.Kind == core.ErrCircuitOpen && e.RetryAfter > 0 {
+				if m := byEntry[entry{att.Target.Vendor, att.Target.VendorModel, att.Target.Route.Credential}]; m != nil {
+					p.coolLocked(m, e.RetryAfter)
+				}
+			}
+		})
+		tr.mu.Lock()
+		tr.committed = tr.committed || att.Committed
+		tr.failed, tr.lastRoute = att.Err != nil, att.Target.Route
+		if att.Err != nil {
+			tr.lastKind = att.Err.Kind
+		}
+		tr.mu.Unlock()
+		onAttempt(att)
+	}
+}
+
+// rescue reports whether a failed run of a call runs again: nothing was committed, the last failure is one
+// the engine moves past (not a stop, and not bobr's own budget, privacy or expiry), and a pool member got
+// no try in the run. A panic answers false.
+func (p *Pool) rescue(tr *tracker, members map[entry]*member) (again bool) {
+	defer func() {
+		if recover() != nil {
+			again = false
+		}
+	}()
+	tr.mu.Lock()
+	defer tr.mu.Unlock()
+	if tr.committed || !tr.failed || route.ActionFor(tr.lastRoute, tr.lastKind) == core.ActionStop {
+		return false
+	}
+	switch tr.lastKind {
+	case core.ErrBudget, core.ErrPrivacy, core.ErrExpired:
+		return false
+	}
+	for _, m := range members {
+		if !tr.sent[m] {
 			return true
 		}
 	}
+	return false
 }
 
 // watch wraps send to count the tries in flight of each pool member and feed its learner with each try
@@ -283,26 +448,33 @@ func (p *Pool) wait(ctx context.Context, key string, d time.Duration, vendors []
 //
 // A target is matched by its vendor, vendor model and tenant key id, not by Target.Tier: session pinning,
 // inside this wrapper, hands send the tier of its reordered route.
-func (p *Pool) watch(byEntry map[entry]*member, send core.Send) core.Send {
+func (p *Pool) watch(byEntry map[entry]*member, send core.Send, tr *tracker) core.Send {
 	return func(ctx context.Context, t core.Target) core.Attempt {
 		m := byEntry[entry{t.Vendor, t.VendorModel, t.Route.Credential}]
 		if m == nil {
 			return send(ctx, t)
 		}
+		tr.mu.Lock()
+		tr.sent[m] = true
+		tr.mu.Unlock()
 		var before, live int
 		var l *Learner
+		trial := false // the gate's one try after a cool-down
 		p.locked(func() {
+			p.unreserveLocked(tr) // the reserved slot becomes this try's, with no gap a planner could see
+			now := p.now()
 			before = m.inFlight
 			m.inFlight++
-			m.lastUsed = p.now()
+			m.lastUsed = now
 			m.project, m.vendor = t.Project, t.Vendor
 			l, live = m.learner, p.live
+			trial = m.halfOpen && !now.Before(m.coolUntil)
 		})
 		defer p.release(m) // also when send panics
 
 		wctx, read := core.WatchRateLimit(ctx)
 		att := send(wctx, t)
-		p.learn(l, att, before, read, live)
+		p.learn(m, l, att, before, read, live, trial)
 		return att
 	}
 }
@@ -311,14 +483,14 @@ func (p *Pool) watch(byEntry map[entry]*member, send core.Send) core.Send {
 func (p *Pool) release(m *member) {
 	p.locked(func() {
 		m.inFlight--
-		close(p.freed)
-		p.freed = make(chan struct{})
+		p.wakeLocked()
 	})
 }
 
-// learn feeds one sent attempt and its rate-limit headers to l. A panic is logged and dropped: learning
-// never fails a call.
-func (p *Pool) learn(l *Learner, att core.Attempt, before int, read func() (core.VendorRateLimit, bool), live int) {
+// learn feeds one sent attempt and its rate-limit headers to l, and cools m down for a vendor 429's
+// Retry-After, as the gate holds the circuit open for it. A trial that succeeded closes the circuit, and
+// m takes its full slots again. A panic is logged and dropped: learning never fails a call.
+func (p *Pool) learn(m *member, l *Learner, att core.Attempt, before int, read func() (core.VendorRateLimit, bool), live int, trial bool) {
 	defer func() {
 		if v := recover(); v != nil {
 			p.warn(att.Target.Model, fmt.Errorf("pool: panic while learning: %v", v))
@@ -328,6 +500,21 @@ func (p *Pool) learn(l *Learner, att core.Attempt, before int, read func() (core
 	if rl, ok := read(); ok {
 		l.RateLimit(rl, live)
 	}
+	switch e := att.Err; {
+	case e == nil && trial:
+		p.locked(func() { m.halfOpen = false })
+	case e != nil && e.Kind == core.ErrRateLimit && e.RetryAfter > 0:
+		p.locked(func() { p.coolLocked(m, e.RetryAfter) })
+	}
+}
+
+// coolLocked keeps m out of the copies for d from now, or longer when it already cools longer, and then
+// lets one try at a time through until one succeeds, as the gate does with an open circuit. p.mu is held.
+func (p *Pool) coolLocked(m *member, d time.Duration) {
+	if until := p.now().Add(d); until.After(m.coolUntil) {
+		m.coolUntil = until
+	}
+	m.halfOpen = true
 }
 
 // warn logs a pool failure at Warn, at most once a minute, with the model and the error and nothing else.

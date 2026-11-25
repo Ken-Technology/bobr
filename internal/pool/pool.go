@@ -44,15 +44,16 @@ type Pool struct {
 
 	buildHook func() // tests: runs at the start of each route copy
 
-	mu      sync.Mutex
-	members map[string]*member // by credential + "\x00" + vendor model
-	freed   chan struct{}      // closed and replaced each time a try of a member ends
-	waiters map[string]int     // the callers waiting for a free slot, by project and model
-	seed    map[string]float64 // where a new member starts, by member key: the first round's load
-	loaded  bool               // the first round's load is done
-	live    int                // the live processes, this one included; at least 1
-	warnAt  time.Time          // the last Warn of a failed route copy
-	closed  bool
+	mu       sync.Mutex
+	members  map[string]*member   // by credential + "\x00" + vendor model
+	freed    chan struct{}        // closed and replaced each time a try of a member ends
+	queues   map[string][]*waiter // the calls waiting for a free slot, first come first, by project and model
+	reserved map[string]int       // the calls given a slot that have not made their first attempt, likewise
+	seed     map[string]float64   // where a new member starts, by member key: the first round's load
+	loaded   bool                 // the first round's load is done
+	live     int                  // the live processes, this one included; at least 1
+	warnAt   time.Time            // the last Warn of a failed route copy
+	closed   bool
 }
 
 // New returns a Pool. It starts nothing: its job does the rounds.
@@ -62,7 +63,7 @@ func New(o Options) *Pool {
 		log = slog.New(slog.DiscardHandler)
 	}
 	return &Pool{o: o, log: log, keys: keyCache{box: o.Box}, members: map[string]*member{}, freed: make(chan struct{}),
-		waiters: map[string]int{}, live: 1}
+		queues: map[string][]*waiter{}, reserved: map[string]int{}, live: 1}
 }
 
 // Wrap returns a router that spreads each pool tier of a call's route over its members with room before
