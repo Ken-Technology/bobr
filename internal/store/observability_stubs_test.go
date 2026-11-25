@@ -21,9 +21,6 @@ func TestObservabilityStubs(t *testing.T) {
 	var st *store.PG // the stubs touch nothing
 	now := time.Now()
 	for name, call := range map[string]func() error{
-		"AlertStates":      func() error { _, err := st.AlertStates(ctx, "demo", ""); return err },
-		"PutAlertStates":   func() error { return st.PutAlertStates(ctx, nil, nil) },
-		"ListAlertEvents":  func() error { _, err := st.ListAlertEvents(ctx, "demo", "a1", 0, 50); return err },
 		"PutExportHealth":  func() error { return st.PutExportHealth(ctx, nil) },
 		"ExportHealth":     func() error { _, err := st.ExportHealth(ctx, "demo"); return err },
 		"MarkRollupsDirty": func() error { return st.MarkRollupsDirty(ctx, "demo", now.Add(-time.Hour), now) },
