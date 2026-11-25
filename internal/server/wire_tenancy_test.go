@@ -8,21 +8,26 @@ import (
 	"testing"
 
 	"github.com/Ken-Technology/bobr/internal/config"
+	"github.com/Ken-Technology/bobr/internal/core"
 	"github.com/Ken-Technology/bobr/internal/tenancy"
 	"github.com/Ken-Technology/bobr/internal/testdb"
 )
 
 // TestWireTenancy: the built parts carry the tenancy resolver wrapper, the tenant key box and the verifier stub.
-// No resolver wrapper sits outside the tenancy one on main, so the outermost resolver is it; a workstream that
-// adds an outer wrapper unwraps it here.
+// The adapters wrapper (media timeout defaults) sits outside the tenancy one, so the test unwraps it first; a
+// workstream that adds another outer wrapper unwraps it here.
 func TestWireTenancy(t *testing.T) {
 	st := testdb.Store(t)
 	p, err := Wire(config.Config{MasterKey: make([]byte, 32)}, st, slog.New(slog.DiscardHandler), "test")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, ok := p.Resolver.(*tenancy.Resolver); !ok {
-		t.Errorf("Parts.Resolver is %T, want *tenancy.Resolver", p.Resolver)
+	resolver := p.Resolver
+	if u, ok := resolver.(interface{ Unwrap() core.Resolver }); ok { // adapters: media timeout defaults
+		resolver = u.Unwrap()
+	}
+	if _, ok := resolver.(*tenancy.Resolver); !ok {
+		t.Errorf("Parts.Resolver is %T, want *tenancy.Resolver", resolver)
 	}
 	if p.TenantKeyBox == nil {
 		t.Error("Parts.TenantKeyBox is nil")
