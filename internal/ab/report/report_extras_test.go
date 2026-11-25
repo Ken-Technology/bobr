@@ -114,6 +114,52 @@ func TestReportLedgerMetricsDemo(t *testing.T) {
 	t.Logf("phase 2 arms: %s", b)
 }
 
+// wantNoExtraCost checks that no arm of r has an extra cost per day.
+func wantNoExtraCost(t *testing.T, r *core.Report, why string) {
+	t.Helper()
+	for _, a := range r.Arms {
+		if a.ExtraCostPerDayUSD != nil {
+			t.Errorf("phase %d, %s: %s extra cost per day = %v, want none", r.Phase, why, a.Variant, *a.ExtraCostPerDayUSD)
+		}
+	}
+}
+
+// TestReportExtraCostPerDayNone: no arm has an extra cost per day when cost_per_call is not registered, or when
+// the report has no control, even one whose control still has calls and a cost per call.
+func TestReportExtraCostPerDayNone(t *testing.T) {
+	d := newDemo(t, demoDraft)
+	start := d.start(demoDraft, 50, 50)
+	last := d.calls(1, 40, 50, 50, start.CreatedAt, nil)
+	if r := d.report(metrics.Default, 0); len(r.Arms) != 2 || r.Arms[1].ExtraCostPerDayUSD == nil {
+		t.Fatalf("phase 1 arms = %+v, want concise with an extra cost per day", r.Arms)
+	}
+	set := &ab.MetricSet{}
+	set.Register(metrics.Call("error_rate", core.BetterLower, core.UnitColErrorCalls, core.UnitColCalls))
+	wantNoExtraCost(t, d.report(set, 0), "without cost_per_call")
+
+	// Phase 2: the control ramped to 0, so the report has no control. First it has no calls, then a few leak in,
+	// which give it a cost per call.
+	ramp := d.write(d.put(core.KindOperation, "support.draft", operation(0, 100)))
+	if !ramp.CreatedAt.After(last) {
+		t.Fatalf("the ramp at %s is not after phase 1's last call at %s", ramp.CreatedAt, last)
+	}
+	last = d.calls(1, 30, 0, 100, ramp.CreatedAt, nil)
+	r := d.report(metrics.Default, 0)
+	if r.Phase != 2 || !r.NoControl {
+		t.Fatalf("phase %d: no_control %v, want phase 2 with no control", r.Phase, r.NoControl)
+	}
+	wantNoExtraCost(t, r, "a control with no units")
+
+	d.calls(41, 80, 50, 50, last, func(arm string) bool { return arm == "default" })
+	r = d.report(metrics.Default, 0)
+	if !r.NoControl || len(r.Arms) != 2 || r.Arms[0].Variant != "default" || r.Arms[0].Units == 0 ||
+		armOf(t, metricOf(t, r, "cost_per_call"), "default").Value == nil {
+		t.Fatalf("phase %d: no_control %v, arms %+v; want a control with units and a cost per call, and no control",
+			r.Phase, r.NoControl, r.Arms)
+	}
+	wantNoExtraCost(t, r, "a control ramped to 0 that still has calls")
+}
+
 // TestReportErrorRateBreaksGuardrail: one concise call in four fails, with no other vendor to fall back to.
 func TestReportErrorRateBreaksGuardrail(t *testing.T) {
 	d := newDemo(t, demoDraft)

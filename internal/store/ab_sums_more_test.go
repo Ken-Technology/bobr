@@ -13,6 +13,7 @@ import (
 	"testing"
 
 	"github.com/Ken-Technology/bobr/internal/core"
+	"github.com/Ken-Technology/bobr/internal/store"
 	"github.com/Ken-Technology/bobr/internal/testdb"
 )
 
@@ -114,10 +115,7 @@ func TestLatencySample(t *testing.T) {
 
 	// At most 2 units per arm: in concise, the two of smallest SHA-256, sorted by name, the same on every read.
 	units := []string{"b1", "b2", "b3"}
-	slices.SortFunc(units, func(a, b string) int {
-		ha, hb := sha256.Sum256([]byte(a)), sha256.Sum256([]byte(b))
-		return bytes.Compare(ha[:], hb[:])
-	})
+	bySHA256(units)
 	kept := units[:2]
 	slices.Sort(kept)
 	for range 2 {
@@ -141,5 +139,70 @@ func TestLatencySample(t *testing.T) {
 	}
 	if _, err := st.LatencySample(cancelled, "demo", sumsQuery("household"), 10); !errors.Is(err, core.ErrInvalid) {
 		t.Errorf("an unknown unit: %v, want invalid", err)
+	}
+}
+
+// bySHA256 sorts xs by the SHA-256 of each.
+func bySHA256(xs []string) {
+	slices.SortFunc(xs, func(a, b string) int {
+		ha, hb := sha256.Sum256([]byte(a)), sha256.Sum256([]byte(b))
+		return bytes.Compare(ha[:], hb[:])
+	})
+}
+
+// TestLatencySampleCallBudget: an arm stops adding units once the calls of the units before them reach the call
+// budget, and a unit keeps at most the budget's calls, the ones of smallest SHA-256 of the call id. Both are the
+// same on every read.
+func TestLatencySampleCallBudget(t *testing.T) {
+	store.SetLatencySampleCalls(t, 5)
+	ctx := context.Background()
+	st := testdb.Store(t)
+	var rows []core.CallRow
+
+	// default: four units of three calls each. The first two in SHA-256 order are kept, with 0 and 3 calls
+	// before them; the third has 6 before it, past the budget of 5.
+	units := []string{"a1", "a2", "a3", "a4"}
+	lat := map[string][]float64{}
+	for i, u := range units {
+		for j := range 3 {
+			r := sumsRow(core.NewID(), 1, "default", u, float64(10*i+j), 0.001)
+			r.LatencyMS = int64(100*(i+1) + j)
+			rows = append(rows, r)
+			lat[u] = append(lat[u], float64(r.LatencyMS))
+		}
+	}
+	bySHA256(units)
+	var def []core.UnitSample
+	for _, u := range slices.Sorted(slices.Values(units[:2])) {
+		def = append(def, core.UnitSample{Unit: u, LatencyMS: lat[u], TTFTMS: []float64{}})
+	}
+
+	// concise: one unit of eight calls, kept with the five calls of smallest SHA-256 of the call id, oldest first.
+	var ids []string
+	latOf := map[string]float64{}
+	for j := range 8 {
+		r := sumsRow(core.NewID(), 1, "concise", "b1", float64(50+j), 0.0005)
+		r.LatencyMS = int64(500 + j) // grows with the start
+		rows = append(rows, r)
+		ids = append(ids, r.CallID)
+		latOf[r.CallID] = float64(r.LatencyMS)
+	}
+	bySHA256(ids)
+	var b1 []float64
+	for _, id := range ids[:5] {
+		b1 = append(b1, latOf[id])
+	}
+	slices.Sort(b1)
+	insertRows(t, st, rows...)
+
+	want := map[string][]core.UnitSample{"default": def, "concise": {{Unit: "b1", LatencyMS: b1, TTFTMS: []float64{}}}}
+	for range 2 {
+		got, err := st.LatencySample(ctx, "demo", sumsQuery(core.UnitUnit), 100)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !reflect.DeepEqual(got, want) {
+			t.Errorf("with a call budget of 5:\n%+v\nwant\n%+v", got, want)
+		}
 	}
 }

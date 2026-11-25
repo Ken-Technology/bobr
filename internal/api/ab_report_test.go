@@ -145,13 +145,39 @@ func (timeoutStore) ArmSums(context.Context, string, core.SumsQuery) ([]core.Arm
 	return nil, fmt.Errorf("%w: experiment draft-concise", core.ErrReportTimeout)
 }
 
+// modelsTimeoutStore answers the models query with the report timeout.
+type modelsTimeoutStore struct{ core.Store }
+
+func (modelsTimeoutStore) ArmModels(context.Context, string, core.SumsQuery) (map[string]map[string]int64, error) {
+	return nil, fmt.Errorf("%w: experiment draft-concise", core.ErrReportTimeout)
+}
+
+// sampleTimeoutStore answers the latency sample with the report timeout.
+type sampleTimeoutStore struct{ core.Store }
+
+func (sampleTimeoutStore) LatencySample(context.Context, string, core.SumsQuery, int) (map[string][]core.UnitSample, error) {
+	return nil, fmt.Errorf("%w: experiment draft-concise", core.ErrReportTimeout)
+}
+
+// TestGetExperimentReportTimeout: the report timeout of any of the report's reads answers 503.
 func TestGetExperimentReportTimeout(t *testing.T) {
-	srv := reportSlice(t, func(p *api.Parts) { p.Store = timeoutStore{p.Store} })
-	if status, v := abPost(t, srv, "/admin/v1/experiments/draft-concise/start", `{"weights":{"default":50,"concise":50}}`); status != http.StatusOK {
-		t.Fatalf("start: %d %v", status, v)
+	for _, tc := range []struct {
+		read string
+		wrap func(core.Store) core.Store
+	}{
+		{"sums", func(s core.Store) core.Store { return timeoutStore{s} }},
+		{"models", func(s core.Store) core.Store { return modelsTimeoutStore{s} }},
+		{"sample", func(s core.Store) core.Store { return sampleTimeoutStore{s} }},
+	} {
+		t.Run(tc.read, func(t *testing.T) {
+			srv := reportSlice(t, func(p *api.Parts) { p.Store = tc.wrap(p.Store) })
+			if status, v := abPost(t, srv, "/admin/v1/experiments/draft-concise/start", `{"weights":{"default":50,"concise":50}}`); status != http.StatusOK {
+				t.Fatalf("start: %d %v", status, v)
+			}
+			resp, body := srv.Do(t, "GET", "/admin/v1/experiments/draft-concise/report", "")
+			wantError(t, resp, body, http.StatusServiceUnavailable, "unavailable", "the report query ran past its 60-second limit; try again later")
+		})
 	}
-	resp, body := srv.Do(t, "GET", "/admin/v1/experiments/draft-concise/report", "")
-	wantError(t, resp, body, http.StatusServiceUnavailable, "unavailable", "the report query ran past its 60-second limit; try again later")
 }
 
 // TestIngestedRowDoesNotCount: a row an app posts is untrusted, so the report never reads it, even one that

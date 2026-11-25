@@ -213,7 +213,7 @@ func (c *computation) extraCostPerDay(arms []core.ArmSummary, phase time.Duratio
 // percentiles is latency_p50, latency_p95 and ttft_p95 of each arm, over at most sampleUnits units per arm,
 // with bootstrap intervals from one generator seeded by the experiment and phase, the arms in the report's
 // order. They are descriptive: each comparison is the difference of the point values, with no interval and no
-// verdict. An arm under 2 units has no interval.
+// verdict. An arm under 2 units has no interval. It stops before an arm's bootstrap once ctx is done.
 func (c *computation) percentiles(experiment string, phase int) ([]core.MetricResult, error) {
 	sample, err := c.env.Store.LatencySample(c.ctx, c.project, c.q, sampleUnits)
 	if err != nil {
@@ -222,6 +222,9 @@ func (c *computation) percentiles(experiment string, phase int) ([]core.MetricRe
 	rng := rand.New(rand.NewPCG(stats.Seed(experiment, phase)))
 	byArm := map[string]stats.Percentiles{}
 	for _, a := range c.arms {
+		if err := c.ctx.Err(); err != nil {
+			return nil, err
+		}
 		byArm[a] = stats.BootstrapPercentiles(sample[a], resamples, rng)
 	}
 	// est is arm's estimate of the i-th of percentileNames.

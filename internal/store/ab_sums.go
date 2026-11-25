@@ -244,26 +244,42 @@ SELECT variant, model, count(*) FROM c GROUP BY 1, 2`
 	return out, nil
 }
 
-// latencySampleSQL is the rest of the sample query, after phaseCallsSQL. $5 is the most units per arm.
+// latencySampleCalls is the call budget per arm of LatencySample, so a few units with many calls each (unit
+// tenant or entity) cannot make the sample, and the bootstrap over it, unbounded. A var so a test can lower it.
+var latencySampleCalls = 100000
+
+// latencySampleSQL is the rest of the sample query, after phaseCallsSQL. $5 is the most units per arm and $6
+// the call budget per arm.
 //
-//   - k: the units kept per arm: the ones with the smallest SHA-256 of the unit, so a read keeps the same ones.
+//   - d: each unit's calls.
+//   - k: the units kept per arm, in order of the SHA-256 of the unit, so a read keeps the same ones: at most $5,
+//     and only while the calls of the units before stay under $6.
+//   - s: the kept units' calls, each numbered within its unit in order of the SHA-256 of its call id. A unit
+//     keeps at most $6 calls, the same ones on every read.
 //   - then each kept unit's call latencies and the ttft of its streamed ok calls, oldest call first.
-const latencySampleSQL = `, k AS (
+const latencySampleSQL = `, d AS (
+	SELECT variant, unit, count(*) AS calls FROM c GROUP BY 1, 2
+), k AS (
 	SELECT variant, unit FROM (
-		SELECT variant, unit,
-			row_number() OVER (PARTITION BY variant ORDER BY sha256(convert_to(unit, 'UTF8')), unit) AS rn
-		FROM (SELECT DISTINCT variant, unit FROM c) d
-	) ranked WHERE rn <= $5
+		SELECT variant, unit, row_number() OVER w AS rn, sum(calls) OVER w - calls AS before FROM d
+		WINDOW w AS (PARTITION BY variant ORDER BY sha256(convert_to(unit, 'UTF8')), unit ROWS UNBOUNDED PRECEDING)
+	) ranked WHERE rn <= $5 AND before < $6::bigint
+), s AS (
+	SELECT c.variant, c.unit, c.call_id, c.first_at, c.latency_ms, c.ttft_ms, c.streamed_ok,
+		row_number() OVER (PARTITION BY c.variant, c.unit ORDER BY sha256(convert_to(c.call_id::text, 'UTF8')), c.call_id) AS cn
+	FROM c JOIN k ON k.variant = c.variant AND k.unit = c.unit
 )
-SELECT c.variant, c.unit, array_agg(c.latency_ms ORDER BY c.first_at, c.call_id),
-	coalesce(array_agg(c.ttft_ms::float8 ORDER BY c.first_at, c.call_id) FILTER (WHERE c.streamed_ok), '{}')
-FROM c JOIN k ON k.variant = c.variant AND k.unit = c.unit
+SELECT variant, unit, array_agg(latency_ms ORDER BY first_at, call_id),
+	coalesce(array_agg(ttft_ms::float8 ORDER BY first_at, call_id) FILTER (WHERE streamed_ok), '{}')
+FROM s WHERE cn <= $6::bigint
 GROUP BY 1, 2`
 
 // LatencySample answers per arm, per unit (the unit rule of ArmSums), the unit's call latencies and the time to
 // first token of its streamed ok calls, over the rows ArmSums reads: map[variant][]UnitSample, units sorted by
-// name. It keeps at most maxUnits units per arm, the ones with the smallest SHA-256 of the unit. It runs in its
-// own read-only transaction under the report statement timeout; running past it answers core.ErrReportTimeout.
+// name. It keeps at most maxUnits units per arm, the ones with the smallest SHA-256 of the unit, and stops adding
+// units once the arm's kept calls reach latencySampleCalls; a unit keeps at most that many calls, the ones with
+// the smallest SHA-256 of the call id. It runs in its own read-only transaction under the report statement
+// timeout; running past it answers core.ErrReportTimeout.
 func (s *PG) LatencySample(ctx context.Context, project string, q core.SumsQuery, maxUnits int) (map[string][]core.UnitSample, error) {
 	ukey, err := unitKey(q)
 	if err != nil {
@@ -276,7 +292,7 @@ func (s *PG) LatencySample(ctx context.Context, project string, q core.SumsQuery
 
 	out := map[string][]core.UnitSample{}
 	err = s.reportRead(ctx, q.Experiment, "latency sample", func(tx pgx.Tx) error {
-		rows, err := tx.Query(ctx, query, project, q.Experiment, q.Since, q.Until, maxUnits)
+		rows, err := tx.Query(ctx, query, project, q.Experiment, q.Since, q.Until, maxUnits, latencySampleCalls)
 		if err != nil {
 			return err
 		}
