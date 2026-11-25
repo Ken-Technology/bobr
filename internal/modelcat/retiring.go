@@ -229,10 +229,10 @@ type retiringRead struct {
 	s        *Service
 	snap     *core.Snapshot
 	all      []core.Listing
-	listings map[string]core.Listing             // by vendor + "\x00" + vendor model
-	offers   map[string][]core.Offer             // by identity
-	idents   map[string]*core.CatalogModel       // by identity; nil when the catalog has none
-	members  map[string][]core.CatalogModel      // by catalog family
+	listings map[string]core.Listing        // by vendor + "\x00" + vendor model
+	offers   map[string][]core.Offer        // by identity
+	idents   map[string]*core.CatalogModel  // by identity; nil when the catalog has none
+	members  map[string][]core.CatalogModel // by catalog family
 }
 
 // identity reads one identity, nil when the catalog does not have it. A store method that is not built yet is
