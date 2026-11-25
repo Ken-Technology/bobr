@@ -5115,14 +5115,16 @@ paths:
       parameters:
         - name: status
           in: query
-          description: Absent means open.
+          description: Absent means all.
           schema:
             type: string
+            default: all
             enum:
               - open
               - accepted
               - rejected
               - closed
+              - all
         - name: kind
           in: query
           schema:
@@ -5199,12 +5201,19 @@ paths:
       description: |
         Needs the `change` role. Closes the item and changes nothing else. An
         item that is not open answers `conflict`. With `dry_run=true`,
-        nothing is written.
+        nothing is written. With `undo=true`, a rejected `unmatched` item
+        opens again and any other item answers `conflict`.
       x-bobr-role: change
       parameters:
         - $ref: "#/components/parameters/Reason"
         - $ref: "#/components/parameters/OnBehalfOf"
         - $ref: "#/components/parameters/DryRun"
+        - name: undo
+          in: query
+          description: Reopen a rejected `unmatched` item instead of rejecting.
+          schema:
+            type: boolean
+            default: false
       responses:
         "200":
           description: The item.
@@ -13072,7 +13081,7 @@ components:
             $ref: "#/components/schemas/OutcomeInput"
     OutcomeInput:
       type: object
-      description: One outcome to store. Name at least one of unit, tenant, entity and call_id.
+      description: One outcome to store. Name exactly one of unit, tenant, entity and call_id.
       required: [name]
       properties:
         name:
