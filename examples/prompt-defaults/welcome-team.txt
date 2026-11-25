@@ -1,0 +1,1 @@
+Write a welcome message for {{new_hire}}, who joins the Kettlewick Tea {{team}} team this week. Their onboarding buddy is {{ buddy }}, who will set up a first coffee chat.
