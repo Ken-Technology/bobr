@@ -1,0 +1,22 @@
+--bobr-golden-boundary
+Content-Disposition: form-data; name="model"
+
+whisper-1
+--bobr-golden-boundary
+Content-Disposition: form-data; name="file"; filename="a.wav"
+Content-Type: audio/wav
+
+RIFF....
+--bobr-golden-boundary
+Content-Disposition: form-data; name="language"
+
+en
+--bobr-golden-boundary
+Content-Disposition: form-data; name="response_format"
+
+verbose_json
+--bobr-golden-boundary
+Content-Disposition: form-data; name="timestamp_granularities[]"
+
+word
+--bobr-golden-boundary--
