@@ -1,0 +1,17 @@
+{
+  "name": "privacy_unmet_is_final",
+  "description": "A requirement no vendor meets is a final error, and a config cached without that requirement never serves it directly.",
+  "steps": [
+    {"sdk": {"op": "resolve", "operation": "support.reply"}, "expect": {"ok": true}},
+    {"sdk": {"op": "call", "operation": "support.reply", "privacy": {"regions": ["us"]}, "messages": [{"role": "user", "content": "Say hi"}]},
+     "expect": {"ok": false, "error": {"code": "privacy_unmet", "status": 400, "retryable": false}}},
+    {"expect_vendor": {"count": 0}},
+    {"expect_gateway": {"route": "POST /v1/chat/completions", "count": 1}},
+    {"gateway": "stop"},
+    {"sdk": {"op": "call", "operation": "support.reply", "privacy": {"zdr": true}, "messages": [{"role": "user", "content": "Say hi"}]},
+     "expect": {"ok": false, "error": {"code": "gateway_unreachable", "status": 0}}},
+    {"sdk": {"op": "call", "operation": "support.reply", "messages": [{"role": "user", "content": "Say hi"}]},
+     "expect": {"ok": true, "via": "direct", "vendor": "fake-a"}},
+    {"expect_vendor": {"count": 1}}
+  ]
+}

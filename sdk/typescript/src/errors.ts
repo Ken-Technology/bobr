@@ -12,7 +12,7 @@ export class BobrError extends Error {
   readonly status: number; // the HTTP status; 0 when there was no HTTP answer
   readonly retryAfterMs: number; // Retry-After in whole seconds times 1000; 0 when absent
   readonly callId: string; // X-Bobr-Call-Id; "" when absent
-  readonly retryable: boolean; // true only when the answer carried x-should-retry: true
+  readonly retryable: boolean; // true only when the answer carried x-should-retry: true; never for a final code (FINAL_CODES)
 
   constructor(code: string, message: string, status: number, opts: { retryAfterMs?: number; callId?: string; retryable?: boolean } = {}) {
     super(message);
@@ -24,6 +24,12 @@ export class BobrError extends Error {
     this.retryable = opts.retryable ?? false;
   }
 }
+
+// FINAL_CODES are bobr's answers that end a call for good: privacy_unmet (no vendor meets the call's requirement),
+// pick_not_allowed, tenant_key_required and tenant_key_rejected (the tenant's own key was refused). For these,
+// retryable is always false, whatever x-should-retry says, and an answer with one is never the gateway being down:
+// falling back would send the prompt to a vendor that does not meet the requirement, or on the app's key.
+export const FINAL_CODES: ReadonlySet<string> = new Set(["privacy_unmet", "pick_not_allowed", "tenant_key_required", "tenant_key_rejected"]);
 
 // NoAnswer is a request that got no HTTP answer: the connection was refused or reset, the name did
 // not resolve, or TLS failed. It is not exported from the package.
