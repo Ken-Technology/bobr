@@ -94,8 +94,8 @@ func vendorErr(t *testing.T, err error) *core.VendorError {
 	return ve
 }
 
-// chatRequest has a system part, a user message, a tool, extra and raw parts: what the golden file holds, and
-// the fields a wire vendor never gets.
+// chatRequest has a system part, a user message, a tool, extra, raw parts, prompt variables and a session id:
+// what the golden file holds, and the fields a wire vendor never gets.
 func chatRequest() *core.Request {
 	temp := 0.2
 	return &core.Request{
@@ -111,6 +111,8 @@ func chatRequest() *core.Request {
 		Stream:      true,
 		Format:      "openai",
 		Extra:       map[string]json.RawMessage{"user": json.RawMessage(`"u-1"`), "service_tier": json.RawMessage(`"flex"`)},
+		Variables:   map[string]string{"name": "Ada", "note": "x"},
+		SessionID:   "s-1",
 	}
 }
 
@@ -135,7 +137,8 @@ func TestChatGolden(t *testing.T) {
 		t.Fatalf("headers %v", h)
 	}
 	// The caller's request is not changed.
-	if req.Extra == nil || req.Format != "openai" || !req.Stream || req.System[0].Raw == nil || req.Messages[0].Content[0].Raw == nil {
+	if req.Extra == nil || req.Format != "openai" || !req.Stream || req.System[0].Raw == nil || req.Messages[0].Content[0].Raw == nil ||
+		req.Variables == nil || req.SessionID != "s-1" {
 		t.Fatalf("the request was changed: %+v", req)
 	}
 
@@ -254,7 +257,8 @@ func TestChatStream(t *testing.T) {
 	var sent map[string]any
 	_ = json.Unmarshal(body, &sent)
 	if path != "/chat/stream" || h.Get("Accept") != "text/event-stream" || h.Get("X-Bobr-Wire") != "1" ||
-		sent["stream"] != true || sent["model"] != "chat-v1" || sent["extra"] != nil || sent["format"] != nil {
+		sent["stream"] != true || sent["model"] != "chat-v1" || sent["extra"] != nil || sent["format"] != nil ||
+		sent["variables"] != nil || sent["session_id"] != nil {
 		t.Fatalf("request %s %v %s", path, h, body)
 	}
 

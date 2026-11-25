@@ -37,10 +37,17 @@ const maxUsageRaw = 4 << 10
 // default of BOBR_SPEECH_MAX_BYTES.
 const defaultSpeechMax = 25 << 20
 
-// readUsage reads a wire answer's usage object: strictly, with no negative count, unit or cost, facts within
-// core.ValidFacts and a unit kind of at most 64 characters with no control characters, else bad_output. UnitsCounted is always
-// cleared (only bobr counts), and Raw is the object as sent when it is at most 4 KiB and holds no \u0000. An
-// absent or null usage is the zero usage.
+// maxCostUSD bounds a vendor's cost: the ledger's numeric(18,9) column holds less.
+const maxCostUSD = 1e9
+
+// unitKinds are the unit kinds a price can name; "" is none.
+var unitKinds = map[string]bool{"": true, core.UnitSecond: true, core.UnitCharacter: true, core.UnitImage: true,
+	core.UnitPage: true, core.UnitRequest: true, core.UnitItem: true, core.UnitVendorUnit: true}
+
+// readUsage reads a wire answer's usage object: strictly, with no negative count or unit, a cost from 0 to below
+// 1,000,000,000 USD, facts within core.ValidFacts and a unit kind a price can name, else bad_output.
+// UnitsCounted is always cleared (only bobr counts), and Raw is the object as sent when it is at most 4 KiB and
+// holds no \u0000. An absent or null usage is the zero usage.
 func readUsage(raw json.RawMessage) (core.Usage, error) {
 	if len(raw) == 0 || string(raw) == "null" {
 		return core.Usage{}, nil
@@ -61,11 +68,11 @@ func readUsage(raw json.RawMessage) (core.Usage, error) {
 	if u.Units < 0 {
 		return bad("has negative units")
 	}
-	if u.VendorCostUSD != nil && *u.VendorCostUSD < 0 {
-		return bad("has a negative cost")
+	if c := u.VendorCostUSD; c != nil && !(*c >= 0 && *c < maxCostUSD) {
+		return bad("has a cost below 0 or of 1,000,000,000 USD or more")
 	}
-	if utf8.RuneCountInString(u.UnitKind) > core.MaxFactLen || cleanMessage(u.UnitKind, len(u.UnitKind)) != u.UnitKind {
-		return bad("has a unit_kind over 64 characters or with control characters")
+	if !unitKinds[u.UnitKind] {
+		return bad("has a unit_kind that is not second, character, image, page, request, item or vendor_unit")
 	}
 	if err := core.ValidFacts(u.Facts); err != nil {
 		return bad(err.Error())
@@ -132,6 +139,9 @@ func (a *Adapter) Transcribe(ctx context.Context, t core.Target, req *core.Trans
 	}
 	resp := &ans.TranscribeResponse
 	resp.Usage = usage
+	if ans.Duration < 0 {
+		return resp, badOutput(core.ErrBadOutput, "bobr: the wire answer's duration is negative")
+	}
 	return resp, nil
 }
 
@@ -142,7 +152,8 @@ type speakBody struct {
 }
 
 // Speak posts the request to {base_url}/speak and reads the audio bytes, at most req.MaxBytes of them. The usage
-// is the X-Bobr-Wire-Usage header's; with no header, bobr counts the input's characters.
+// is the X-Bobr-Wire-Usage header's; with no header, or one with no count, units or cost, bobr counts the
+// input's characters.
 func (a *Adapter) Speak(ctx context.Context, t core.Target, req *core.SpeakRequest) (*core.SpeakResponse, error) {
 	resp, err := a.send(ctx, t, Paths[core.TypeSpeech], "*/*", speakBody{Model: t.VendorModel, SpeakRequest: req})
 	if err != nil {
@@ -157,8 +168,9 @@ func (a *Adapter) Speak(ctx context.Context, t core.Target, req *core.SpeakReque
 		if usage, err = readUsage(json.RawMessage(h)); err != nil {
 			return nil, err
 		}
-	} else {
-		usage = core.Usage{Units: float64(utf8.RuneCountInString(req.Input)), UnitKind: core.UnitCharacter, UnitsCounted: true}
+	}
+	if !billed(usage) {
+		usage.Units, usage.UnitKind, usage.UnitsCounted = float64(utf8.RuneCountInString(req.Input)), core.UnitCharacter, true
 	}
 	limit := req.MaxBytes
 	if limit <= 0 {
@@ -180,6 +192,13 @@ func (a *Adapter) Speak(ctx context.Context, t core.Target, req *core.SpeakReque
 	}
 	out.Audio = audio
 	return out, nil
+}
+
+// billed reports whether u holds anything a price bills: a token count, units or the vendor's own cost.
+func billed(u core.Usage) bool {
+	return u.InputTokens != 0 || u.CacheReadTokens != 0 || u.CacheWriteTokens != 0 || u.CacheWriteLongTokens != 0 ||
+		u.ReasoningTokens != 0 || u.OutputTokens != 0 || u.AudioInputTokens != 0 || u.ImageInputTokens != 0 ||
+		u.AudioOutputTokens != 0 || u.ImageOutputTokens != 0 || u.Units != 0 || u.VendorCostUSD != nil
 }
 
 // audioType is the answer's Content-Type, cleaned, else the speech format's.
@@ -241,7 +260,7 @@ type imageAnswer struct {
 }
 
 // Image posts the request to {base_url}/image. An answer with no image is empty_output; one with no units is
-// billed by its image count.
+// billed by its image count, and one with no facts takes the request's size and quality.
 func (a *Adapter) Image(ctx context.Context, t core.Target, req *core.ImageRequest) (*core.ImageResponse, error) {
 	var ans imageAnswer
 	if err := a.post(ctx, t, Paths[core.TypeImage], imageBody{Model: t.VendorModel, ImageRequest: req}, &ans); err != nil {
@@ -253,6 +272,9 @@ func (a *Adapter) Image(ctx context.Context, t core.Target, req *core.ImageReque
 	}
 	if usage.Units == 0 && len(ans.Images) > 0 {
 		usage.Units, usage.UnitKind = float64(len(ans.Images)), core.UnitImage
+	}
+	if len(usage.Facts) == 0 {
+		usage.Facts = core.ImageFacts(req.Size, req.Quality)
 	}
 	resp := &ans.ImageResponse
 	resp.Usage = usage

@@ -79,10 +79,12 @@ type rerankAnswer struct {
 }
 
 // wireRequest is req as a wire vendor gets it: without Extra, Format and any part's Raw (only an adapter of the
-// caller's own format passes those on), and with Stream as given. req is not changed.
+// caller's own format passes those on), without the prompt's Variables and the SessionID (no adapter encodes
+// them), and with Stream as given. req is not changed.
 func wireRequest(req *core.Request, stream bool) *core.Request {
 	r := *req
 	r.Extra, r.Format, r.Stream = nil, "", stream
+	r.Variables, r.SessionID = nil, ""
 	r.System = withoutRaw(req.System)
 	if req.Messages != nil {
 		r.Messages = make([]core.Message, len(req.Messages))

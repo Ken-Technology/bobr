@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -66,6 +67,13 @@ func TestTranscribeBytes(t *testing.T) {
 	}
 	if _, _, _, after := g.get(); !bytes.Equal(after, before) {
 		t.Fatal("the vendor got a request")
+	}
+
+	// A negative duration: bad_output, with the usage the vendor sent.
+	srv, _ = wireServer(t, answerJSON(200, `{"text":"hi","duration":-12.5,"usage":{"input_tokens":4}}`))
+	resp, err = ad.Transcribe(context.Background(), testTarget(srv.URL, "stt-v1"), req)
+	if ve := vendorErr(t, err); ve.Kind != core.ErrBadOutput || resp == nil || resp.Usage.InputTokens != 4 || resp.Usage.Units != 0 {
+		t.Fatalf("negative duration: %+v %+v", resp, ve)
 	}
 
 	// An unknown field: bad_output.
@@ -128,6 +136,26 @@ func TestSpeakUsageHeader(t *testing.T) {
 		t.Fatalf("runes: %+v %v", resp, err)
 	}
 
+	// A usage header that bills nothing: bobr counts the characters too. One with only tokens, or with the
+	// vendor's own cost (0 included), is the vendor's.
+	for header, want := range map[string]core.Usage{
+		`{}`:                                     {Units: 28, UnitKind: core.UnitCharacter, UnitsCounted: true},
+		`{"unit_kind": "character", "units": 0}`: {Units: 28, UnitKind: core.UnitCharacter, UnitsCounted: true},
+		`{"input_tokens": 7}`:                    {InputTokens: 7},
+		`{"vendor_cost_usd": 0}`:                 {VendorCostUSD: new(float64)},
+	} {
+		url, _ = speechServer(t, 10, "audio/mpeg", header)
+		resp, err = ad.Speak(context.Background(), testTarget(url, "tts-v1"), req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got := resp.Usage
+		got.Raw = nil
+		if !reflect.DeepEqual(got, want) {
+			t.Fatalf("header %s: %+v, want %+v", header, got, want)
+		}
+	}
+
 	// A usage header that is not the protocol's: bad_output.
 	for _, bad := range []string{`{"units": -1}`, `{"units": 2, "tokens": 3}`, `not json`} {
 		url, _ = speechServer(t, 10, "audio/mpeg", bad)
@@ -181,7 +209,8 @@ func TestOCRAndImage(t *testing.T) {
 	imgReq := &core.ImageRequest{Prompt: "A red bicycle against a white wall", N: 2, Size: "1024x1024", Quality: "high", ResponseFormat: "b64_json"}
 	srv, g = wireServer(t, answerJSON(200, `{"created":1767225600,"images":[{"b64_json":"aGk="},{"url":"https://example.com/b.png"}]}`))
 	img, err := ad.Image(ctx, testTarget(srv.URL, "image-v1"), imgReq)
-	if err != nil || len(img.Images) != 2 || img.Created != 1767225600 || img.Usage.Units != 2 || img.Usage.UnitKind != core.UnitImage {
+	if err != nil || len(img.Images) != 2 || img.Created != 1767225600 || img.Usage.Units != 2 || img.Usage.UnitKind != core.UnitImage ||
+		!reflect.DeepEqual(img.Usage.Facts, map[string]string{"size": "1024x1024", "quality": "high"}) {
 		t.Fatalf("image: %+v %v", img, err)
 	}
 	_, path, _, body = g.get()
@@ -200,6 +229,12 @@ func TestOCRAndImage(t *testing.T) {
 	img, err = ad.Image(ctx, testTarget(srv.URL, "image-v1"), imgReq)
 	if err != nil || img.Usage.Units != 3 || img.Usage.UnitKind != core.UnitVendorUnit {
 		t.Fatalf("image units: %+v %v", img, err)
+	}
+	// The vendor's own facts win over the request's.
+	srv, _ = wireServer(t, answerJSON(200, `{"images":[{"b64_json":"aGk="}],"usage":{"facts":{"size":"512x512"}}}`))
+	img, err = ad.Image(ctx, testTarget(srv.URL, "image-v1"), imgReq)
+	if err != nil || !reflect.DeepEqual(img.Usage.Facts, map[string]string{"size": "512x512"}) {
+		t.Fatalf("vendor facts: %+v %v", img, err)
 	}
 	srv, _ = wireServer(t, answerJSON(200, `{"images":[]}`))
 	if _, err = ad.Image(ctx, testTarget(srv.URL, "image-v1"), imgReq); vendorErr(t, err).Kind != core.ErrEmptyOutput {
@@ -221,6 +256,8 @@ func TestUsageIsUntrusted(t *testing.T) {
 		`{"facts": {"size": "` + strings.Repeat("x", 65) + `"}}`,
 		`{"unit_kind": "` + strings.Repeat("x", 65) + `"}`,
 		`{"unit_kind": "char\nacter"}`,
+		`{"units": 2, "unit_kind": "pages"}`,
+		`{"vendor_cost_usd": 1e9}`,
 		`{"input_tokens": 1, "cost": 2}`,
 		`[1]`,
 	} {
@@ -233,6 +270,12 @@ func TestUsageIsUntrusted(t *testing.T) {
 	u, err := readUsage(json.RawMessage(`{"units": 3, "unit_kind": "page", "units_counted": true, "facts": {"size": "a4"}}`))
 	if err != nil || u.UnitsCounted || u.Units != 3 || u.Facts["size"] != "a4" || u.Raw == nil {
 		t.Fatalf("counted: %+v %v", u, err)
+	}
+	// Every unit kind a price can name is taken, and a cost just under the ledger's bound.
+	for _, kind := range []string{"", "second", "character", "image", "page", "request", "item", "vendor_unit"} {
+		if _, err := readUsage(json.RawMessage(`{"units": 1, "unit_kind": "` + kind + `", "vendor_cost_usd": 999999999.5}`)); err != nil {
+			t.Fatalf("unit_kind %q: %v", kind, err)
+		}
 	}
 	if u, err = readUsage(nil); err != nil || !reflect0(u) {
 		t.Fatalf("absent: %+v %v", u, err)
