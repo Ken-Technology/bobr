@@ -10985,6 +10985,19 @@ components:
               - read
               - change
               - admin
+        admin_only:
+          type: array
+          description: |
+            Operation and group names that only an admin may change. Below
+            admin, a write to a listed operation, to an operation in a listed
+            group, to a listed group, or to an override that reaches one (an
+            override that names no operation and no group included) answers
+            403 forbidden. A name that matches nothing is allowed, so an
+            operation can be locked before it exists.
+          maxItems: 200
+          items:
+            type: string
+            pattern: "^[a-z0-9][a-z0-9._-]{0,127}$"
         ab:
           $ref: "#/components/schemas/ABSettings"
         catalog:
