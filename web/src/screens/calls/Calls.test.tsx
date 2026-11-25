@@ -187,8 +187,8 @@ describe('calls', () => {
     renderWithApp({ routes: [failed], hash: '#/calls' });
 
     const f = await screen.findByRole('link', { name: /support\.failed/ });
-    expect(f.querySelector('.c-meta .c-why.fail')?.textContent).toBe('Timeout');
-    expect(screen.getByRole('link', { name: /support\.classify/ }).querySelector('.c-meta .c-why')).toBeNull();
+    expect(f.querySelector('.c-op .c-why.fail')?.textContent).toBe('Timeout');
+    expect(screen.getByRole('link', { name: /support\.classify/ }).querySelector('.c-why')).toBeNull();
   });
 
   it('loads more, grouping a new attempt under a call already shown', async () => {

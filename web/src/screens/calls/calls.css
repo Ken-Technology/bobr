@@ -21,7 +21,7 @@
 .calls-page .ctr .c-st .st.warn{color:var(--amber)}
 .calls-page .ctr .fbk{display:inline-flex;color:var(--amber)}
 .calls-page .ctr .lk{display:inline-flex;color:var(--muted)}
-.calls-page .c-meta,.calls-page .c-dot{display:none}
+.calls-page .c-meta,.calls-page .c-dot,.calls-page .c-why{display:none}
 .calls-page .c-meta .dt{color:var(--faint)}
 .calls-page .calls-more{display:flex;justify-content:center;padding:12px 20px;border-bottom:1px solid var(--line)}
 .calls-page .legend2{display:flex;gap:18px;padding:12px 20px;font-size:12px;color:var(--muted)}
@@ -93,6 +93,7 @@
   .calls-page .ctr .c-dot{display:inline-block;width:6px;height:6px;border-radius:9px;background:var(--green-dot);flex:none;margin-right:2px}
   .calls-page .ctr .c-dot.fail{background:var(--red-dot)}
   .calls-page .ctr .c-dot.warn{background:var(--amber-dot)}
+  .calls-page .ctr .c-why{display:block;flex:0 100 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;font-size:12.5px}
   .calls-page .ctr .c-why.fail{color:var(--red)}
   .calls-page .ctr .c-why.warn{color:var(--amber)}
   .calls-page .calls-more{padding:12px 16px}

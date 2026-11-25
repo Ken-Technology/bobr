@@ -94,6 +94,7 @@ function Row({ g, open, filters, now }: { g: CallGroup; open: boolean; filters: 
       <span className="cell c-op">
         <span className="mono">{r.operation}</span>
         {r.sensitive && <span className="lk" title="Sensitive: text never stored"><Icon name="lock" size={12} /></span>}
+        {st.tone !== 'ok' && <span className={`c-why ${st.tone}`}>{st.text}</span>}
       </span>
       <span className="cell c-model">
         <span className="mono">{r.model}</span>
@@ -109,7 +110,6 @@ function Row({ g, open, filters, now }: { g: CallGroup; open: boolean; filters: 
       <span className="c-st"><Status tone={st.tone}>{st.text}</Status></span>
       <span className="c-meta">
         <span className={`c-dot ${st.tone}`} />
-        {st.tone !== 'ok' && <><span className={`c-why ${st.tone}`}>{st.text}</span><span className="dt">·</span></>}
         <span className="mono">{r.model}</span>
         <span className="dt">·</span>
         <span className="mono">{r.vendor}</span>
