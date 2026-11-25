@@ -4,36 +4,93 @@
 package otel
 
 import (
+	"cmp"
 	"context"
+	"maps"
 	"slices"
-	"sync/atomic"
+	"strings"
+	"sync"
 	"time"
 
 	"github.com/Ken-Technology/bobr/internal/core"
 	tracepb "github.com/Ken-Technology/bobr/third_party/opentelemetry-proto/gen/trace/v1"
 )
 
-// The live queue: one per process, no retries. Task 05 replaces this file.
+// The live queue: one lane per exporter of a project in this process, each with its own bounded queue and
+// worker, so a slow backend never holds up another. The limits are spec 3.4's.
 
-// queueSize is how many calls wait to be exported per process; a call that finds it full is dropped and counted.
-const queueSize = 10000
+const (
+	queueSize  = 10000 // calls waiting per exporter and process
+	batchSpans = 512   // spans per POST at most
+)
 
-// batchSpans is the most spans one POST carries.
-const batchSpans = 512
+// The waits. Tests shorten them before New: a queue reads them once, when it is made.
+var (
+	batchWait     = time.Second // a batch goes out this long after its first call at most
+	postTimeout   = 10 * time.Second
+	retryDelays   = []time.Duration{time.Second, 4 * time.Second, 16 * time.Second} // after a 429, 502, 503, 504 or no answer
+	maxRetryAfter = 60 * time.Second                                                // the longest Retry-After honored
+)
+
+// laneWaits are the package's waits as a queue read them.
+type laneWaits struct {
+	batch, post, maxRetryAfter time.Duration
+	retries                    []time.Duration
+}
+
+type laneKey struct{ Project, Exporter string }
+
+// lane is one exporter of one project in this process: its queue, its worker and its counts.
+type lane struct {
+	key laneKey
+	// queueSize calls. A pointer each, so the buffer is 80 KB rather than 2 MB; the lanes of one call share
+	// one copy of it, which no one changes.
+	ch chan *core.CallEnd
+
+	mu sync.Mutex
+	// Today's counts, for export_health (they start again at 0 when the UTC day changes), and the running
+	// totals, for /metrics. All count spans.
+	day                                  string // YYYY-MM-DD of today's counts
+	sent, dropped, failed                int64
+	totalSent, totalDropped, totalFailed int64
+	lastSuccessAt, lastErrorAt           time.Time
+	lastError                            string
+	// busy counts the calls queued or taken from ch whose batch is not yet sent or given up: Flush waits for 0.
+	// CallEnded counts a call before it queues it, so Flush never misses one on its way to the worker.
+	busy int
+}
 
 type queue struct {
-	e       *Exporter
-	ch      chan core.CallEnd
-	dropped atomic.Int64 // calls dropped because the queue was full
+	e *Exporter
+	w laneWaits
+
+	mu     sync.Mutex
+	lanes  map[laneKey]*lane
+	closed bool // set by Drain: CallEnded queues nothing from then on
+
+	ctx       context.Context // the workers'; Drain ends it
+	cancel    context.CancelFunc
+	drain     chan struct{} // closed by Drain: workers send what they hold without waiting for batchWait
+	drainOnce sync.Once
+	wg        sync.WaitGroup
 }
 
+// newQueue makes the queue. It starts no goroutine: a lane's worker starts with the lane's first call.
 func newQueue(e *Exporter) *queue {
-	return &queue{e: e, ch: make(chan core.CallEnd, queueSize)}
+	ctx, cancel := context.WithCancel(context.Background())
+	return &queue{
+		e:     e,
+		w:     laneWaits{batch: batchWait, post: postTimeout, maxRetryAfter: maxRetryAfter, retries: slices.Clone(retryDelays)},
+		lanes: map[laneKey]*lane{},
+		ctx:   ctx, cancel: cancel,
+		drain: make(chan struct{}),
+	}
 }
 
-// CallEnded queues the call for export and returns at once. It skips a call with no rows, one whose first row's
-// source is not gateway, playground or eval, and one whose project has no enabled exporter (a snapshot read
-// from memory). A full queue drops the call and counts it.
+// CallEnded queues the call for each enabled exporter of its project and returns at once. It skips a call
+// with no rows, one whose first row's source is not gateway, playground or eval, and one whose project has no
+// enabled exporter (a snapshot read from memory). An exporter whose queue is full drops the call and counts
+// its spans. After Drain it queues nothing.
 func (e *Exporter) CallEnded(end core.CallEnd) {
 	if len(end.Rows) == 0 || end.Project == "" {
 		return
@@ -43,107 +100,321 @@ func (e *Exporter) CallEnded(end core.CallEnd) {
 	default:
 		return
 	}
-	if !e.hasExporter(end.Project) {
+	names := e.enabledExporters(end.Project)
+	if len(names) == 0 {
 		return
 	}
 	end.Rows = slices.Clone(end.Rows)
-	select {
-	case e.q.ch <- end:
-	default:
-		e.q.dropped.Add(1)
+	shared := &end
+	spans := int64(len(end.Rows) + 1) // the call span and one per attempt
+	for _, name := range names {
+		l := e.q.lane(laneKey{end.Project, name})
+		if l == nil {
+			return // drained
+		}
+		l.mu.Lock()
+		l.busy++
+		l.mu.Unlock()
+		select {
+		case l.ch <- shared:
+		default:
+			now := e.d.Clock.Now()
+			l.mu.Lock()
+			l.busy--
+			l.roll(now)
+			l.dropped += spans
+			l.totalDropped += spans
+			l.mu.Unlock()
+		}
 	}
 }
 
-// hasExporter reports whether the project has an enabled exporter.
-func (e *Exporter) hasExporter(project string) bool {
+// enabledExporters returns the names of the project's enabled exporters, sorted. It opens no secret: the call path
+// reads only the snapshot.
+func (e *Exporter) enabledExporters(project string) []string {
 	snap, err := e.d.Snapshots.Snapshot(project)
-	if err != nil || snap.Settings.Observability == nil {
+	if err != nil || snap == nil || snap.Settings.Observability == nil {
+		return nil
+	}
+	var out []string
+	for _, name := range slices.Sorted(maps.Keys(snap.Settings.Observability.Exporters)) {
+		if !snap.Settings.Observability.Exporters[name].Disabled {
+			out = append(out, name)
+		}
+	}
+	return out
+}
+
+// lane returns the lane of k, making it and starting its worker the first time; nil after Drain.
+func (q *queue) lane(k laneKey) *lane {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	if q.closed {
+		return nil
+	}
+	l := q.lanes[k]
+	if l == nil {
+		l = &lane{key: k, ch: make(chan *core.CallEnd, queueSize)}
+		q.lanes[k] = l
+		q.wg.Add(1)
+		go q.work(l)
+	}
+	return l
+}
+
+// sortedLanes returns every lane, sorted by project, then exporter.
+func (q *queue) sortedLanes() []*lane {
+	q.mu.Lock()
+	out := slices.Collect(maps.Values(q.lanes))
+	q.mu.Unlock()
+	slices.SortFunc(out, func(a, b *lane) int {
+		return cmp.Or(strings.Compare(a.key.Project, b.key.Project), strings.Compare(a.key.Exporter, b.key.Exporter))
+	})
+	return out
+}
+
+func (q *queue) draining() bool {
+	select {
+	case <-q.drain:
+		return true
+	default:
 		return false
 	}
-	for _, spec := range snap.Settings.Observability.Exporters {
-		if !spec.Disabled {
-			return true
+}
+
+// laneBatch is what a worker holds for one POST: the spans of the calls it took and the exporter as the last of
+// them read it.
+type laneBatch struct {
+	t     target
+	ok    bool // t is set: some call found the exporter enabled
+	spans []*tracepb.Span
+	calls int // calls taken, kept or not
+}
+
+// laneCall is one call taken from a lane: its spans for the exporter, and the exporter as it read it.
+type laneCall struct {
+	t     target
+	ok    bool // the exporter is still there and enabled
+	spans []*tracepb.Span
+}
+
+// work is a lane's worker: it takes calls into a batch until the batch holds batchSpans spans or batchWait
+// has passed since its first call, then sends it. A call whose spans would pass batchSpans starts the next
+// batch. It returns when q.ctx ends.
+func (q *queue) work(l *lane) {
+	defer q.wg.Done()
+	var carry *laneCall // a call taken that starts the next batch
+	for {
+		var b laneBatch
+		if carry != nil {
+			b.add(carry)
+			carry = nil
+		} else {
+			if q.ctx.Err() != nil {
+				return
+			}
+			select {
+			case <-q.ctx.Done():
+				return
+			case end := <-l.ch:
+				b.add(q.prepare(l, end))
+			}
 		}
+		timer := time.NewTimer(q.w.batch)
+	fill:
+		for len(b.spans) < batchSpans {
+			var end *core.CallEnd
+			if q.draining() {
+				select {
+				case end = <-l.ch:
+				default:
+					break fill
+				}
+			} else {
+				select {
+				case end = <-l.ch:
+				case <-timer.C:
+					break fill
+				case <-q.drain:
+					continue // take what is queued without waiting
+				case <-q.ctx.Done():
+					break fill
+				}
+			}
+			p := q.prepare(l, end)
+			if len(b.spans) > 0 && len(b.spans)+len(p.spans) > batchSpans {
+				carry = p // still counted in busy: it is not in b.calls
+				break fill
+			}
+			b.add(p)
+		}
+		timer.Stop()
+		q.send(l, &b)
+		l.mu.Lock()
+		l.busy -= b.calls
+		l.mu.Unlock()
+	}
+}
+
+func (b *laneBatch) add(p *laneCall) {
+	b.calls++
+	if !p.ok {
+		return
+	}
+	b.t, b.ok = p.t, true
+	b.spans = append(b.spans, p.spans...)
+}
+
+// prepare reads the lane's exporter again and builds the call's spans for it. An exporter that is gone or
+// disabled now, or a project whose snapshot cannot be read, keeps nothing; so does a call prepare does not keep.
+func (q *queue) prepare(l *lane, end *core.CallEnd) *laneCall {
+	ts, snap, err := q.e.targets(l.key.Project, false)
+	if err != nil {
+		return &laneCall{}
+	}
+	i := slices.IndexFunc(ts, func(t target) bool { return t.Name == l.key.Exporter })
+	if i < 0 {
+		return &laneCall{}
+	}
+	t := ts[i]
+	return &laneCall{t: t, ok: true, spans: q.e.prepare(q.ctx, l.key.Project, t.Spec, *end, snap)}
+}
+
+// send POSTs the batch's spans, at most batchSpans per POST. An exporter whose headers secret is not usable
+// fails the batch with that error.
+func (q *queue) send(l *lane, b *laneBatch) {
+	if !b.ok || len(b.spans) == 0 {
+		return
+	}
+	if b.t.HeadersErr != nil {
+		q.giveUp(l, len(b.spans), 0, b.t.HeadersErr)
+		return
+	}
+	for spans := range slices.Chunk(b.spans, batchSpans) {
+		q.post(l, b.t, spans)
+	}
+}
+
+// post sends one POST, with postTimeout, and tries again after each of retryDelays when the exporter answered
+// 429, 502, 503 or 504 or did not answer: after the delay, or the Retry-After when longer, up to maxRetryAfter.
+// Then, or at once on any other answer, it gives up: the spans count as failed.
+func (q *queue) post(l *lane, t target, spans []*tracepb.Span) {
+	rs := q.e.batchFor(l.key.Project, t.Spec, spans)
+	for try := 0; ; try++ {
+		ctx, cancel := context.WithTimeout(q.ctx, q.w.post)
+		status, retryAfter, err := q.e.export(ctx, t.Spec, t.Headers, rs)
+		cancel()
+		if err == nil {
+			now := q.e.d.Clock.Now()
+			l.mu.Lock()
+			l.roll(now)
+			l.sent += int64(len(spans))
+			l.totalSent += int64(len(spans))
+			l.lastSuccessAt = now
+			l.mu.Unlock()
+			return
+		}
+		if try >= len(q.w.retries) || !retryStatus(status) {
+			q.giveUp(l, len(spans), status, err)
+			return
+		}
+		wait := q.w.retries[try]
+		if ra := min(retryAfter, q.w.maxRetryAfter); ra > wait {
+			wait = ra
+		}
+		if !sleepCtx(q.ctx, wait) {
+			q.giveUp(l, len(spans), status, err)
+			return
+		}
+	}
+}
+
+// retryStatus reports whether an answer means "try again": 429, 502, 503, 504, or none at all (status 0: the
+// backend is down, refused or timed out).
+func retryStatus(status int) bool {
+	switch status {
+	case 0, 429, 502, 503, 504:
+		return true
 	}
 	return false
 }
 
-// Flush exports every call queued when it starts: for each, prepare per enabled exporter of its project, then
-// POST each exporter's spans in batches of at most batchSpans, each with 10 seconds. A failed batch is logged at
-// Warn with the project, the exporter and the error (never the endpoint) and dropped. It returns ctx.Err() only.
-func (e *Exporter) Flush(ctx context.Context) error {
-	type key struct{ project, exporter string }
-	type pending struct {
-		t     target
-		spans []*tracepb.Span
-	}
-	type project struct {
-		targets []target
-		snap    *core.Snapshot
-	}
-	var order []key
-	groups := map[key]*pending{}
-	projects := map[string]project{}
-take:
-	for n := len(e.q.ch); n > 0; n-- {
-		var end core.CallEnd
-		select {
-		case end = <-e.q.ch:
-		default:
-			break take // another Flush took the rest
-		}
-		p, seen := projects[end.Project]
-		if !seen {
-			ts, snap, err := e.targets(end.Project, false)
-			if err != nil {
-				e.d.Log.Warn("otel: cannot read the project's exporters; its calls are dropped", "project", end.Project, "error", err)
-			}
-			for _, t := range ts {
-				if t.HeadersErr != nil {
-					e.d.Log.Warn("otel: the exporter's headers secret is not usable; its spans are dropped",
-						"project", end.Project, "exporter", t.Name, "error", t.HeadersErr)
-				}
-			}
-			p = project{targets: ts, snap: snap}
-			projects[end.Project] = p
-		}
-		for _, t := range p.targets {
-			if t.HeadersErr != nil {
-				continue
-			}
-			spans := e.prepare(ctx, end.Project, t.Spec, end, p.snap)
-			if len(spans) == 0 {
-				continue
-			}
-			k := key{end.Project, t.Name}
-			g := groups[k]
-			if g == nil {
-				g = &pending{t: t}
-				groups[k] = g
-				order = append(order, k)
-			}
-			g.spans = append(g.spans, spans...)
-		}
-	}
-	for _, k := range order {
-		g := groups[k]
-		for spans := range slices.Chunk(g.spans, batchSpans) {
-			if ctx.Err() != nil {
-				return ctx.Err()
-			}
-			bctx, cancel := context.WithTimeout(ctx, 10*time.Second)
-			_, _, err := e.export(bctx, g.t.Spec, g.t.Headers, e.batchFor(k.project, g.t.Spec, spans))
-			cancel()
-			if err != nil {
-				e.d.Log.Warn("otel: export failed; the batch is dropped", "project", k.project, "exporter", k.exporter,
-					"spans", len(spans), "error", err)
-			}
-		}
-	}
-	return ctx.Err()
+// giveUp counts the spans as failed and logs one warning. err never holds the endpoint or a header.
+func (q *queue) giveUp(l *lane, spans, status int, err error) {
+	now := q.e.d.Clock.Now()
+	l.mu.Lock()
+	l.roll(now)
+	l.failed += int64(spans)
+	l.totalFailed += int64(spans)
+	l.lastErrorAt, l.lastError = now, err.Error()
+	l.mu.Unlock()
+	q.e.d.Log.Warn("otel: export failed; the batch is dropped", "project", l.key.Project, "exporter", l.key.Exporter,
+		"status", status, "spans", spans, "error", err)
 }
 
-// Drain exports what is still queued at stop: Flush within ctx.
+// sleepCtx waits d, or until ctx ends: false then.
+func sleepCtx(ctx context.Context, d time.Duration) bool {
+	t := time.NewTimer(d)
+	defer t.Stop()
+	select {
+	case <-t.C:
+		return true
+	case <-ctx.Done():
+		return false
+	}
+}
+
+// roll starts today's counts again at 0 when the UTC day of now is not the lane's. The caller holds l.mu.
+func (l *lane) roll(now time.Time) {
+	if day := now.UTC().Format(time.DateOnly); day != l.day {
+		l.day, l.sent, l.dropped, l.failed = day, 0, 0, 0
+	}
+}
+
+// Flush waits until every lane has sent or given up on every call queued, or ctx ends. It returns ctx.Err() or nil.
+func (e *Exporter) Flush(ctx context.Context) error {
+	tick := time.NewTicker(10 * time.Millisecond)
+	defer tick.Stop()
+	for {
+		idle := true
+		for _, l := range e.q.sortedLanes() {
+			l.mu.Lock()
+			busy := l.busy
+			l.mu.Unlock()
+			if busy > 0 {
+				idle = false
+				break
+			}
+		}
+		if idle {
+			return nil
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-tick.C:
+		}
+	}
+}
+
+// Drain is the stop: CallEnded queues nothing more, the workers send what they hold without waiting for
+// batchWait, Flush waits for them within ctx, then the workers stop. A call still queued or a batch still
+// retrying when ctx ends is given up. Drain may be called more than once, and at once from two goroutines.
 func (e *Exporter) Drain(ctx context.Context) {
+	q := e.q
+	q.mu.Lock()
+	q.closed = true
+	q.mu.Unlock()
+	q.drainOnce.Do(func() { close(q.drain) })
 	_ = e.Flush(ctx)
+	q.cancel()
+	done := make(chan struct{})
+	go func() {
+		q.wg.Wait()
+		close(done)
+	}()
+	select {
+	case <-done:
+	case <-ctx.Done():
+	}
 }
