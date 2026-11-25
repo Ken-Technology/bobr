@@ -4486,9 +4486,10 @@ export interface paths {
         put?: never;
         /**
          * Release a billing hold
-         * @description Needs the `admin` role. Ends the billing holds on the vendor, or on
-         *     one of its keys, so calls go to it again. Writes a change of kind
-         *     `hold`. With `dry_run=true`, nothing is written.
+         * @description Needs the `admin` role. Ends the billing hold on the vendor's
+         *     operator key, or on one tenant key with `key_id`, so calls go to it
+         *     again. Writes a change of kind `hold`. With `dry_run=true`, nothing
+         *     is written.
          */
         post: operations["releaseHold"];
         delete?: never;
@@ -5737,6 +5738,11 @@ export interface components {
             created_at: string;
             /** Format: date-time */
             expires_at: string;
+        };
+        /** @description The verdict rows of one call. */
+        CallVerdicts: {
+            call_id: string;
+            verdicts: components["schemas"]["VerdictRow"][];
         };
         /** @description One item to judge. It has exactly one of `text`, `json` and `parts`. */
         EvalItem: {
@@ -6989,7 +6995,7 @@ export interface components {
              * @description Image output tokens; part of output_tokens.
              */
             image_output_tokens?: number;
-            /** @description bobr counted `units` itself because the vendor reported none. */
+            /** @description bobr counted this usage (units or tokens) itself because the vendor reported none; the cost is an estimate. */
             units_counted?: boolean;
             /**
              * @description Facts about the call that unit rules match on, such as `size` or
@@ -9624,7 +9630,7 @@ export interface components {
         };
         HoldRelease: {
             vendor: string;
-            /** @description Only this key. Absent means every hold on the vendor. */
+            /** @description The tenant key's id. Absent means the operator's key only, not every key of the vendor. */
             key_id?: string;
         };
         BillsImport: {
@@ -14503,12 +14509,19 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The call's verdict rows. Adapters task 06 fills this in. */
+            /**
+             * @description The call's verdict rows, one per item and question, ordered by
+             *     item id, then question id. A call with none (sensitive, failed,
+             *     not an evaluation, unknown, or another project's) answers an empty
+             *     list.
+             */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["CallVerdicts"];
+                };
             };
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
