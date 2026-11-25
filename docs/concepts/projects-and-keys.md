@@ -1,0 +1,126 @@
+---
+test: demo
+---
+
+# Projects and keys
+
+A project holds one registry, its API keys, its ledger and its settings. Every key belongs to one project and has one of four roles, and everything a key reads or writes stays inside that project.
+
+## Projects
+
+`bobr init --project <name>` creates a project and its first admin key, named `admin`. It prints the key once and saves it, with the server's URL, to `$HOME/.config/bobr/config.json` (mode 0600). The CLI reads the URL and the key from `BOBR_URL` and `BOBR_KEY` first, and from that file for whatever they leave unset.
+
+```sh
+export BOBR_URL=http://localhost:8080
+bobr init --project acme
+```
+
+One server can hold more than one project. A server started without a bootstrap token creates its first project for anyone who asks and refuses every one after it. A server started with `BOBR_BOOTSTRAP_TOKEN` creates a project for every request that carries that token, the first one included; `bobr init` sends it when the same variable is set in your shell. A key never reads or writes another project's registry, ledger or settings.
+
+Ask bobr who your key is:
+
+```sh test
+bobr whoami
+```
+
+```text output
+admin (key) in project demo, role admin
+```
+
+## Roles
+
+Each role includes the one before it:
+
+| Role | What it may do |
+| -- | -- |
+| `call` | gateway calls only, plus the two things an SDK needs: reporting calls to the ledger and reading the config it keeps for an outage |
+| `read` | also every admin read: the registry, the ledger, spend and the audit trail; listing keys and secrets needs `admin` |
+| `change` | also writes to models, groups, operations and overrides (and prompts, experiments, eval suites and alerts), except capture and sensitive settings |
+| `admin` | everything: vendors, vendor keys, API keys, secrets, project settings, members, and capture and sensitive settings |
+
+The server checks the role on every request, so the CLI, the MCP server and the web app get the same answer. A `change` key whose write would change a capture setting or the sensitive flag gets 403 `forbidden`: see [Capture, sensitive and zero-retention calls](capture-and-sensitive-calls.md). `bobr whoami` itself needs `read`, so a `call` key gets `forbidden` there too.
+
+## Keys
+
+Create a key for an agent that may change operations but not vendors or keys. The answer holds the key this once: bobr stores only its SHA-256.
+
+```sh test
+out=$(bobr key create agent-1 --role change --reason "docs: a key for an agent" --json)
+agent_key=$(echo "$out" | jq -r .key)
+agent_id=$(echo "$out" | jq -r .api_key.id)
+echo "$out" | jq -r '.api_key.name, .api_key.role, (.key | startswith("bobr_"))'
+```
+
+```text output
+agent-1
+change
+true
+```
+
+The new key is in the same project, with its own name and role:
+
+```sh test
+BOBR_KEY="$agent_key" bobr whoami
+```
+
+```text output
+agent-1 (key) in project demo, role change
+```
+
+`bobr key list` shows every key of the project, revoked ones included, with its prefix: the first 12 characters, enough to tell keys apart and never enough to use one.
+
+```sh test
+bobr key list
+```
+
+```text output
+ID<any>NAME<any>ROLE<any>PREFIX<any>
+<any>admin<any>admin<any>bobr_<any>
+<any>agent-1<any>change<any>bobr_<any>
+```
+
+A key name is never reused in the project, not even after its key is revoked, so a name in the audit trail always means one key:
+
+```sh test exit=5
+bobr key create agent-1 --role read --reason "docs: the same name again" --json
+```
+
+```text output
+...
+    "code": "conflict",
+...
+```
+
+`bobr key revoke <id>` stops a key at once. Revoke the agent's key, with the id the create printed:
+
+```sh test
+bobr key revoke "$agent_id" --reason "docs: the agent is done"
+```
+
+```text output
+key agent-1 is revoked
+```
+
+The next request with it gets 401, which the CLI exits with 3:
+
+```sh test exit=3
+BOBR_KEY="$agent_key" bobr whoami
+```
+
+`bobr key create` also takes `--tenant`, which binds a `call` or `change` key to one tenant. Every key flag is in the [CLI reference](../reference/cli.md).
+
+## People
+
+People sign in to the web app with the admin key or, once OpenID Connect is set up, as members. A member is an email or a whole email domain with a role in the project, `read`, `change` or `admin`; an email's own entry wins over its domain's. Members live in the project settings, so only an admin sets them:
+
+```sh
+bobr member set ana@example.com --role change --reason "joins the support team"
+bobr member set @example.com --role read --reason "everyone at example.com may look"
+```
+
+Someone no entry matches cannot sign in to the project. [Security](../run/security.md) shows how to set up the sign-in.
+
+## Next
+
+- [Roles and the audit trail](roles-and-the-audit-trail.md): what each write records, and how to undo it.
+- [Give an agent access](../recipes/give-an-agent-access.md): a key and a skill for a coding agent.
