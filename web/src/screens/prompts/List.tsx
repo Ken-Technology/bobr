@@ -99,7 +99,7 @@ function Row({ p, depth, calls }: { p: PromptSummary; depth: number; calls: numb
         {ago(p.updated_at)} <span className="muted">by {p.updated_by}</span>
       </span>
       <span className="pr-ell mono" title={bound.join(', ')}>{bound.length ? bound.join(', ') : <span className="faint">-</span>}</span>
-      <span className="pr-num" aria-label={`Calls of ${p.name} in the last 7 days`}>
+      <span className="pr-num" title={`Calls of ${p.name} in the last 7 days`}>
         {calls === undefined ? '' : calls === null ? '-' : count(calls)}
       </span>
     </div>

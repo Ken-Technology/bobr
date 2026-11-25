@@ -38,7 +38,7 @@ const versionLink = (n: number) => document.querySelector<HTMLAnchorElement>(`a.
 describe('prompt detail', () => {
   it('lists the versions, newest first, with reasons and authors, and shows the newest', async () => {
     renderWithApp({ routes: promptFixtures(), hash: REPLY });
-    const list = await screen.findByLabelText('Versions');
+    const list = await screen.findByRole('region', { name: 'Versions' });
     await waitFor(() => expect(list.querySelectorAll('.pr-ver')).toHaveLength(3));
     const entries = [...list.querySelectorAll('.pr-ver')].map((e) => e.textContent);
     expect(entries[0]).toBe("v35 h agoName the customer's planana@example.com");
@@ -62,7 +62,7 @@ describe('prompt detail', () => {
     await waitFor(async () => expect(await editorText('Template')).toBe(V1));
     const vars = screen.getByRole('table', { name: 'Variables' });
     expect([...vars.querySelectorAll('tbody tr')].map((r) => r.textContent)).toEqual(['productYesThe product the customer uses', 'customer_nameYes']);
-    expect(screen.getByLabelText('Last 7 days').textContent).toBe('Last 7 days: 1,200 calls, 12 errors (1.0%), $0.0020 per call, p50 950 ms');
+    expect(screen.getByText(/^Last 7 days:/).textContent).toBe('Last 7 days: 1,200 calls, 12 errors (1.0%), $0.0020 per call, p50 950 ms');
 
     await user.click(versionLink(2));
     await waitFor(async () => expect(await editorText('Template')).toBe(V2));
@@ -86,7 +86,7 @@ describe('prompt detail', () => {
       },
     };
     const { user, calls } = renderWithApp({ routes: [paged, ...promptFixtures()], hash: REPLY });
-    const list = await screen.findByLabelText('Versions');
+    const list = await screen.findByRole('region', { name: 'Versions' });
     await user.click(await within(list).findByRole('button', { name: 'More' }));
     expect(await within(list).findByText('Reason 1')).toBeTruthy();
     expect(calls.find((c) => c.query.get('before'))!.query.get('before')).toBe('2');
@@ -138,7 +138,7 @@ describe('prompt detail', () => {
 
   it('shows Edit and Try only when the editor and the playground exist', async () => {
     renderWithApp({ routes: promptFixtures(), hash: REPLY });
-    await screen.findByLabelText('Versions');
+    await screen.findByRole('region', { name: 'Versions' });
     await waitFor(() => expect(document.querySelector('.pr-title')!.textContent).toContain('production v1'));
     expect(!!screen.queryByRole('link', { name: 'Edit' })).toBe(!!findScreen('prompt-edit'));
     expect(!!screen.queryByRole('link', { name: 'Try' })).toBe(!!findScreen('playground'));

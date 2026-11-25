@@ -69,7 +69,7 @@ function VersionList({ name, selected }: { name: string; selected?: number }) {
     }
   };
   return (
-    <div className="pr-vlist" aria-label="Versions">
+    <section className="pr-vlist" aria-label="Versions">
       {all.map((v) => {
         const body = (
           <>
@@ -98,7 +98,7 @@ function VersionList({ name, selected }: { name: string; selected?: number }) {
           {more.error !== undefined && <span className="pr-err">{messageOf(more.error)}</span>}
         </div>
       )}
-    </div>
+    </section>
   );
 }
 
@@ -144,7 +144,7 @@ function VersionView({ v, stats, onPromote }: { v: PromptVersion; stats?: Prompt
             </tbody>
           </table>
         )}
-        <p className="muted pr-plain" aria-label="Last 7 days">
+        <p className="muted pr-plain">
           {stats && stats.calls > 0
             ? `Last 7 days: ${count(stats.calls)} calls, ${count(stats.errors)} errors (${percent(stats.errors / stats.calls)}), ${money(stats.cost_usd / stats.calls)} per call, p50 ${duration(stats.p50_ms)}`
             : 'No calls in the last 7 days.'}

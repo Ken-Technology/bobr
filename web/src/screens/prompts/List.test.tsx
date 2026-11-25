@@ -46,7 +46,7 @@ describe('prompts list', () => {
   it('shows the calls of the last 7 days, the sum over every version', async () => {
     renderWithApp({ routes: promptFixtures(), hash: '#/prompts' });
     await screen.findByRole('link', { name: 'reply-system' });
-    const calls = (name: string) => screen.getByLabelText(`Calls of ${name} in the last 7 days`).textContent;
+    const calls = (name: string) => screen.getByTitle(`Calls of ${name} in the last 7 days`).textContent;
     await waitFor(() => expect(calls('support/reply-system')).toBe('1,500'));
     expect(calls('support/triage')).toBe('860');
     expect(calls('support/tone')).toBe('0');
@@ -58,8 +58,8 @@ describe('prompts list', () => {
     };
     renderWithApp({ routes: [failing, ...promptFixtures()], hash: '#/prompts' });
     await screen.findByRole('link', { name: 'tone' });
-    await waitFor(() => expect(screen.getByLabelText('Calls of support/tone in the last 7 days').textContent).toBe('-'));
-    await waitFor(() => expect(screen.getByLabelText('Calls of support/reply-system in the last 7 days').textContent).toBe('1,500'));
+    await waitFor(() => expect(screen.getByTitle('Calls of support/tone in the last 7 days').textContent).toBe('-'));
+    await waitFor(() => expect(screen.getByTitle('Calls of support/reply-system in the last 7 days').textContent).toBe('1,500'));
   });
 
   it('sends label: to the route, and filters type: on the screen with no new request', async () => {
