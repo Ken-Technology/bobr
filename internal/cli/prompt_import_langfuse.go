@@ -1,0 +1,251 @@
+// Copyright 2026 The bobr Authors
+// SPDX-License-Identifier: Apache-2.0
+
+package cli
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"flag"
+	"fmt"
+	"net/url"
+	"strings"
+
+	"github.com/Ken-Technology/bobr/internal/core"
+	"github.com/Ken-Technology/bobr/internal/promptimport"
+)
+
+// `bobr prompt import langfuse` reads every prompt, version and label of a Langfuse project through
+// Langfuse's public API, then writes them into bobr through the admin API (internal/promptimport). The
+// secret key comes from LANGFUSE_SECRET_KEY and goes only to Langfuse, in the Basic auth header.
+func init() {
+	registerLocal(localCommand{
+		path:    []string{"prompt", "import", "langfuse"},
+		usage:   "prompt import langfuse --url U --public-key P [--rename old=new]... [--reason R] [--on-behalf-of X] [--dry-run] [--json]",
+		summary: "Import every prompt, version and label from a Langfuse project",
+		run:     runPromptImportLangfuse,
+	})
+}
+
+// listFlag is a flag that may be given more than once.
+type listFlag []string
+
+func (l *listFlag) String() string     { return strings.Join(*l, ",") }
+func (l *listFlag) Set(v string) error { *l = append(*l, v); return nil }
+
+func runPromptImportLangfuse(ctx context.Context, env Env, args []string) int {
+	c, _, _ := findLocal([]string{"prompt", "import", "langfuse"})
+	fs := flag.NewFlagSet("bobr prompt import langfuse", flag.ContinueOnError)
+	base := fs.String("url", "", "the address of Langfuse, like http://127.0.0.1:3100")
+	publicKey := fs.String("public-key", "", "the Langfuse project's public key (the secret key is read from LANGFUSE_SECRET_KEY)")
+	var renames listFlag
+	fs.Var(&renames, "rename", "the bobr name of one Langfuse prompt, as `old=new`; give it once per prompt")
+	reason := fs.String("reason", "", "why this import is made; it is added to the reason of each change")
+	onBehalfOf := fs.String("on-behalf-of", "", "the issue or person this import is made for")
+	dryRun := fs.Bool("dry-run", false, "read Langfuse and show what would be written, without writing anything")
+	jsonOut := fs.Bool("json", false, "print the answer as JSON")
+	pos, code, ok := localParse(env, c, fs, args)
+	if !ok {
+		return code
+	}
+
+	if len(pos) > 0 {
+		return localUsageError(env, c, fs, fmt.Sprintf("takes no positional words, got %q", pos[0]))
+	}
+	if *base == "" {
+		return localUsageError(env, c, fs, "--url is required: the address of Langfuse")
+	}
+	if u, err := url.Parse(*base); err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
+		return localUsageError(env, c, fs, fmt.Sprintf("--url must be an http:// or https:// URL with a host, not %q", *base))
+	}
+	if *publicKey == "" {
+		return localUsageError(env, c, fs, "--public-key is required")
+	}
+	opts := promptimport.Options{Renames: map[string]string{}, Reason: strings.TrimSpace(*reason), DryRun: *dryRun}
+	for _, r := range renames {
+		i := strings.LastIndex(r, "=")
+		if i <= 0 || i == len(r)-1 {
+			return localUsageError(env, c, fs, fmt.Sprintf("--rename must be old=new, not %q", r))
+		}
+		opts.Renames[r[:i]] = r[i+1:]
+	}
+	secret := env.Getenv("LANGFUSE_SECRET_KEY")
+	if secret == "" {
+		return localUsageError(env, c, fs, "LANGFUSE_SECRET_KEY is not set: put the Langfuse secret key in it")
+	}
+	// A bobr connection that cannot work stops the import before Langfuse is read.
+	if conn, err := connection(env.Getenv); err != nil {
+		return localUnreachable(env, configError{err})
+	} else if p := urlProblem(conn.url); p != "" {
+		return localUnreachable(env, configError{errors.New(p)})
+	}
+
+	src := &promptimport.Client{BaseURL: *base, PublicKey: *publicKey, SecretKey: secret}
+	dst := &bobrTarget{env: env, onBehalfOf: strings.TrimSpace(*onBehalfOf)}
+	sum, err := promptimport.Import(ctx, src, dst, opts)
+	var answer *bobrAnswer
+	var send bobrSendError
+	switch {
+	case err == nil:
+		printImportSummary(env, *jsonOut, sum)
+		return ExitOK
+	case errors.As(err, &answer):
+		if *jsonOut {
+			localWriteJSON(env.Stdout, struct {
+				*promptimport.Summary
+				Error json.RawMessage `json:"error"`
+			}{sum, answer.errorJSON()})
+			return exitFor(answer.status)
+		}
+		fmt.Fprintf(env.Stdout, "stopped after %d versions imported and %d labels moved\n", sum.VersionsImported, sum.LabelsMoved)
+		return localFail(env, false, answer.status, answer.body)
+	case errors.As(err, &send):
+		if !*jsonOut {
+			fmt.Fprintf(env.Stdout, "stopped after %d versions imported and %d labels moved\n", sum.VersionsImported, sum.LabelsMoved)
+		}
+		return localUnreachable(env, send.error)
+	}
+	// Langfuse could not be read, or what it holds does not convert: nothing was written.
+	return fail(env, *jsonOut, ExitError, CodeLocal, err.Error(), "")
+}
+
+// printImportSummary prints a finished import: under --dry-run the plan first, then the counts, the renames
+// and the warnings; under --json the summary.
+func printImportSummary(env Env, jsonOut bool, sum *promptimport.Summary) {
+	if jsonOut {
+		localWriteJSON(env.Stdout, sum)
+		return
+	}
+	prefix := ""
+	if sum.DryRun {
+		prefix = "dry run: "
+		for _, p := range sum.Prompts {
+			for _, v := range p.Versions {
+				if v.Imported {
+					fmt.Fprintf(env.Stdout, "would import %s v%d as %s v%d\n", p.Langfuse, v.Langfuse, p.Name, v.Bobr)
+				}
+			}
+			for _, l := range p.Labels {
+				fmt.Fprintf(env.Stdout, "would move %s label %s to v%d\n", p.Name, l.Label, l.Version)
+			}
+		}
+	}
+	fmt.Fprintf(env.Stdout, "%s%d prompts read, %d versions imported, %d labels moved\n", prefix, sum.PromptsRead, sum.VersionsImported, sum.LabelsMoved)
+	for _, r := range sum.Renames {
+		fmt.Fprintf(env.Stdout, "renamed %s to %s\n", r.From, r.To)
+	}
+	for _, w := range sum.Warnings {
+		fmt.Fprintf(env.Stdout, "warning: %s\n", w)
+	}
+}
+
+// bobrAnswer is an error answer of bobr, outside 2xx.
+type bobrAnswer struct {
+	status int
+	body   []byte
+}
+
+func (e *bobrAnswer) Error() string { return httpAnswerText(e.status, e.body) }
+
+// errorJSON is the answer's error object, or an http error that holds the body when it has none.
+func (e *bobrAnswer) errorJSON() json.RawMessage {
+	var b struct {
+		Error json.RawMessage `json:"error"`
+	}
+	if json.Unmarshal(e.body, &b) == nil && len(b.Error) > 0 && b.Error[0] == '{' {
+		return b.Error
+	}
+	raw, _ := json.Marshal(failBody{Code: CodeHTTP, Message: httpAnswerText(e.status, e.body)})
+	return raw
+}
+
+// bobrSendError is a localSend error: bobr could not be reached, or the connection does not work.
+type bobrSendError struct{ error }
+
+func (e bobrSendError) Unwrap() error { return e.error }
+
+// bobrTarget is promptimport.Target over bobr's admin API, with the CLI's connection.
+type bobrTarget struct {
+	env        Env
+	onBehalfOf string
+}
+
+// send sends one request and reads a 2xx answer into v; any other answer is a *bobrAnswer.
+func (b *bobrTarget) send(ctx context.Context, r localRequest, v any) error {
+	status, body, err := localSend(ctx, b.env, r)
+	if err != nil {
+		return bobrSendError{err}
+	}
+	if status < 200 || status > 299 {
+		return &bobrAnswer{status: status, body: body}
+	}
+	if err := json.Unmarshal(body, v); err != nil {
+		return fmt.Errorf("cannot read the answer of bobr to %s %s: %v", r.Method, r.Path, err)
+	}
+	return nil
+}
+
+func objectsPath(kind core.Kind, name string) string {
+	return "/admin/v1/objects/" + string(kind) + "/" + url.PathEscape(name)
+}
+
+func (b *bobrTarget) Changes(ctx context.Context, name string) ([]core.Change, error) {
+	var out []core.Change
+	cursor := ""
+	for {
+		q := url.Values{"kind": {string(core.KindPrompt)}, "name": {name}, "limit": {"500"}}
+		if cursor != "" {
+			q.Set("cursor", cursor)
+		}
+		var page struct {
+			Changes    []core.Change `json:"changes"`
+			NextCursor string        `json:"next_cursor"`
+		}
+		if err := b.send(ctx, localRequest{Method: "GET", Path: "/admin/v1/changes", Query: q}, &page); err != nil {
+			return nil, err
+		}
+		out = append(out, page.Changes...)
+		if page.NextCursor == "" {
+			return out, nil
+		}
+		cursor = page.NextCursor
+	}
+}
+
+func (b *bobrTarget) Get(ctx context.Context, kind core.Kind, name string) (int64, json.RawMessage, bool, error) {
+	var obj core.Object
+	err := b.send(ctx, localRequest{Method: "GET", Path: objectsPath(kind, name)}, &obj)
+	var answer *bobrAnswer
+	if errors.As(err, &answer) && answer.status == 404 {
+		return 0, nil, false, nil
+	}
+	if err != nil {
+		return 0, nil, false, err
+	}
+	return obj.Version, obj.Spec, true, nil
+}
+
+func (b *bobrTarget) Put(ctx context.Context, kind core.Kind, name string, spec any, expected *int64, reason string) (int64, bool, error) {
+	body, err := json.Marshal(struct {
+		Spec     any    `json:"spec"`
+		Expected *int64 `json:"expected_version,omitempty"`
+	}{spec, expected})
+	if err != nil {
+		return 0, false, err
+	}
+	header := map[string]string{core.HeaderReason: reason}
+	if b.onBehalfOf != "" {
+		header[core.HeaderOnBehalf] = b.onBehalfOf
+	}
+	var answer struct {
+		Object core.Object `json:"object"`
+		Error  struct {
+			Code string `json:"code"`
+		} `json:"error"`
+	}
+	if err := b.send(ctx, localRequest{Method: "PUT", Path: objectsPath(kind, name), Header: header, Body: body}, &answer); err != nil {
+		return 0, false, err
+	}
+	return answer.Object.Version, answer.Error.Code != "no_change", nil
+}

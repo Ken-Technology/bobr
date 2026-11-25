@@ -38,8 +38,8 @@ type memObject struct {
 // memTarget is bobr's admin API in memory: versions numbered as bobr numbers them, no_change for equal
 // content, and every Put recorded with its reason. It accepts includes and runs no guard.
 type memTarget struct {
-	objects  map[string]*memObject   // kind/name -> the live object
-	last     map[string]int64        // kind/name -> the newest version ever written
+	objects  map[string]*memObject    // kind/name -> the live object
+	last     map[string]int64         // kind/name -> the newest version ever written
 	changes  map[string][]core.Change // prompt name -> its change rows, oldest first
 	puts     []memPut
 	refuseAt int // the Put number (1-based) to refuse; 0 for none

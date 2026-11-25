@@ -1,0 +1,107 @@
+---
+test: none
+---
+
+# Import prompts from Langfuse
+
+`bobr prompt import langfuse` copies every prompt of a Langfuse project into bobr: every version, in order, and every label. It reads Langfuse through Langfuse's public API and writes through bobr's admin API, so every version it writes is an audited change with a reason, like any other write.
+
+```sh
+export LANGFUSE_SECRET_KEY=sk-lf-...
+bobr prompt import langfuse --url https://langfuse.example.com --public-key pk-lf-... --reason "move prompts to bobr"
+```
+
+```text
+3 prompts read, 5 versions imported, 4 labels moved
+renamed Onboarding/Welcome to onboarding/welcome
+```
+
+## Flags
+
+| Flag | What it does |
+| -- | -- |
+| `--url` | The address of Langfuse, `http://` or `https://`. Required. |
+| `--public-key` | The Langfuse project's public key. Required. |
+| `--rename old=new` | The bobr name of one Langfuse prompt. Give it once per prompt. |
+| `--reason` | Why the import is made. It is added to the reason of every change. |
+| `--on-behalf-of` | The issue or person the import is made for. |
+| `--dry-run` | Read Langfuse and print what would be written, without writing anything. |
+| `--json` | Print the summary as JSON. |
+
+bobr's address and key come from the same place as for every other command: `BOBR_URL` and `BOBR_KEY`, or the config file `bobr init` writes.
+
+## Where the secret key goes
+
+The Langfuse secret key is read from `LANGFUSE_SECRET_KEY`, never from a flag, so it does not end up in your shell history. It goes only to Langfuse, in the Basic auth header of each request. It is never printed, never logged, and never sent to bobr: no reason, spec or error message holds it.
+
+## What it reads
+
+The command lists every prompt of the project and reads every version of each one, with `resolve=false`, so a dependency tag comes back as a tag and not as the text of the prompt it names. It reads everything before it writes anything: when Langfuse cannot be reached or answers an error, the command stops with exit 1 and a message that names Langfuse, and nothing is written.
+
+Then it converts every version and checks it as bobr would. A name bobr does not accept, a broken dependency tag, a message role bobr does not take, or prompts that include each other stop the import here, with nothing written.
+
+## What converts, and how
+
+- **Text prompts** become text prompts. **Chat prompts** become chat prompts with the same messages, in the same order. bobr takes the roles `system`, `user` and `assistant`; any other role stops the import. Templates are stored with `\n` line endings.
+- **Placeholders** in a chat prompt are kept by name. bobr fills only a placeholder named `messages` with the messages the caller sends. A Langfuse placeholder by another name, like `history`, should be renamed `messages` in bobr after the import, or the caller's messages will not go there.
+- **Tags** are kept.
+- **Config** is kept as it is, in the version's `config`. An empty config (`{}`) is left out.
+- **Commit messages** go into the reason of the change that writes the version.
+- **Dependency tags** become includes. `@@@langfusePrompt:name=shared/footer|label=production@@@` becomes `{{> shared/footer@production}}`. A tag pinned to a version, `|version=2`, becomes `{{> shared/footer@vN}}`, where N is the bobr version that Langfuse version 2 became. Prompts are written children first, so a prompt's includes are always there when it is written.
+
+## Names and labels
+
+A Langfuse name bobr does not accept is lowercased, with spaces as `-`: `Onboarding/Welcome` becomes `onboarding/welcome` and `Sales Emails/First Touch` becomes `sales-emails/first-touch`. Every such change is printed as `renamed <from> to <to>`. When the name is still not valid, or two Langfuse names end as the same bobr name, the import stops and says which `--rename` to add:
+
+```sh
+bobr prompt import langfuse --url https://langfuse.example.com --public-key pk-lf-... --rename "drafts?old=drafts/old"
+```
+
+Labels convert the same way: `Production` becomes `production`. A label bobr does not accept, like `v2` (which reads as a version in bobr) or `a/b`, is skipped with a warning. `latest` is skipped with no warning: in bobr it always names the newest version. When Langfuse has one label on two versions, the newer one wins.
+
+Labels already in bobr are kept: the import adds its labels to the prompt's `prompt_labels` object and moves only the ones Langfuse sets.
+
+## Version numbers
+
+bobr numbers a prompt's versions from 1, whatever Langfuse's numbers were. A Langfuse version whose content equals the version before it makes no bobr version: it maps to that version, and its labels land there. When bobr already holds versions of the prompt, the imported ones come after them.
+
+## Running it again
+
+Every version's reason starts with a marker: `langfuse import <Langfuse name> v<N>`, then the commit message and your `--reason`, like `langfuse import Onboarding/Welcome v1: first draft (move prompts to bobr)`. A second run reads the reasons of each prompt's changes, finds every version it wrote, and writes nothing again:
+
+```text
+3 prompts read, 0 versions imported, 0 labels moved
+```
+
+When bobr refuses a write partway, the import stops at that write, prints `stopped after <v> versions imported and <l> labels moved` and exits with bobr's error code (5, or 6 for a 429 or a 5xx). Fix the cause and run it again: it picks up where it stopped.
+
+## Dry run
+
+`--dry-run` reads Langfuse and bobr, converts and checks everything, and writes nothing. It prints the plan, then the summary:
+
+```text
+would import Onboarding/Welcome v1 as onboarding/welcome v1
+would move onboarding/welcome label production to v2
+dry run: 3 prompts read, 5 versions imported, 4 labels moved
+```
+
+## Protected labels
+
+A label move goes through bobr's prompt guard like any other write. When a key below `admin` moves a protected label (by default `production`), bobr runs its promotion checks first and refuses the move when one fails. Import with an admin key, or expect a refused label move.
+
+## Try it with the fake Langfuse
+
+The repo has a fake Langfuse that serves a small fixture of invented prompts, with no network:
+
+```sh
+go run ./internal/fakelangfuse/cmd/fakelangfuse --addr 127.0.0.1:3100
+```
+
+In another terminal:
+
+```sh
+LANGFUSE_SECRET_KEY=sk-test bobr prompt import langfuse --url http://127.0.0.1:3100 --public-key pk-test --reason "import"
+bobr prompt show onboarding/welcome --label production
+```
+
+The fake takes `--public-key`, `--secret-key` and `--fixture <file>`, a JSON file of prompts and their versions, to serve your own.
