@@ -60,6 +60,12 @@ A timeout, a 401 and any error bobr itself answers are errors, never a reason to
 
 The client writes the config file with mode 0600, and on Unix it ignores a config file that its group or other users may read, write or run: another local user could plant a `base_url` there that receives your vendor key. The file holds no keys. With a config file, the queue of ledger rows for direct calls is kept next to it in `<ConfigPath>.queue`, written the same way before a direct call returns and ignored on the same terms, so the rows survive a restart while the gateway is down. Give each process its own `ConfigPath`: processes that share one overwrite each other's queue.
 
+## Traces
+
+A call or stream made while an `Activity` is current joins that activity's trace with no code change. When you set no `TraceParent`, the client sends the current activity's `traceparent`, and its `tracestate` when that is printable ASCII of at most 512 bytes, so bobr's spans for the call land in your trace. Only a W3C activity counts (the .NET default); with none, the call carries no trace context. The client reads `Activity.Current` and needs no package. A `TraceParent` you set yourself, with your `TraceState` when you set one, overrides the activity; a `TraceState` without a `TraceParent` is never sent. Every result carries `TraceId`: bobr's `X-Bobr-Trace-Id` (`""` when absent), or on a direct call the trace id of its ledger row.
+
+The client's own `HttpClient` adds no trace headers of its own (its handler's `ActivityHeadersPropagator` is null), so bobr gets exactly that pair. Give an `HttpClient` you pass in the same, or .NET may add the current activity's `tracestate` beside a `TraceParent` you set.
+
 ## Errors
 
 Every failure is a `BobrException`:

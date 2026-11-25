@@ -4,4 +4,5 @@
 call
 call_vendor_refuses
 call_bad_key
+stream
 report

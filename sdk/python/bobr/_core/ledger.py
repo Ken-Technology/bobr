@@ -37,12 +37,18 @@ _TRACEPARENT = re.compile(r"00-([0-9a-f]{32})-([0-9a-f]{16})-[0-9a-f]{2}")
 _BAD_ROW = re.compile(r"calls\[([0-9]+)\]:")
 
 
-def trace_id(traceparent: str | None, call_id: str) -> str:
-    """R11: the trace id of a valid traceparent, else the call id without dashes."""
+def _trace_ids(traceparent: str | None) -> tuple[str, str] | None:
+    """The trace id and span id of a valid version 00 traceparent, else None (R11)."""
     m = _TRACEPARENT.fullmatch(traceparent or "")
     if m and m[1] != "0" * 32 and m[2] != "0" * 16:
-        return m[1]
-    return call_id.replace("-", "")
+        return m[1], m[2]
+    return None
+
+
+def trace_id(traceparent: str | None, call_id: str) -> str:
+    """R11: the trace id of a valid traceparent, else the call id without dashes."""
+    ids = _trace_ids(traceparent)
+    return ids[0] if ids else call_id.replace("-", "")
 
 
 def error_kind(status: int, code: str) -> str:
@@ -117,6 +123,11 @@ def direct_row(
         row["run"] = req.run
     if req.variant:
         row["variant_forced"] = True
+    ids = _trace_ids(req.traceparent)
+    if ids:
+        row["parent_span_id"] = ids[1]
+    if req.session:
+        row["session_id"] = req.session
     return row
 
 

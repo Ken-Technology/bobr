@@ -12,6 +12,9 @@ import { join } from "node:path";
 import { Bobr, BobrError, type BobrOptions, type Resolved, type StreamEvent } from "../src/index.js";
 import { cost, keyAllowed, planDirect, traceId } from "../src/direct.js";
 import { uuidv7 } from "../src/uuid.js";
+import * as otel from "@opentelemetry/api";
+import { AsyncLocalStorageContextManager } from "@opentelemetry/context-async-hooks";
+import { setOtelLoaderForTests } from "../src/trace.js";
 
 type Seen = { url: string; headers: Headers; body: any };
 type Handler = (url: string, init: RequestInit) => Response | Promise<Response>;
@@ -364,7 +367,7 @@ test("R3: a stream yields each text event, then the result with the usage and no
   assert.deepEqual(events[3].result, {
     text: "Hello, wörld!", finishReason: "stop", callId: "c4", vendor: "fake-a", model: "small-1", variant: "default",
     usage: { inputTokens: 12, cacheReadTokens: 0, cacheWriteTokens: 0, cacheWriteLongTokens: 0, reasoningTokens: 1, outputTokens: 4 },
-    costUsd: null, fellBack: false, via: "gateway",
+    costUsd: null, fellBack: false, via: "gateway", traceId: "",
   });
   const sent = r.chats()[0];
   assert.equal(sent.headers.get("accept"), "text/event-stream");
@@ -1022,4 +1025,143 @@ test("uuidv7: the time in the first 48 bits, version 7, variant 10, and no two a
   assert.match(id, /^01234567-89ab-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
   const ids = new Set(Array.from({ length: 1000 }, () => uuidv7()));
   assert.equal(ids.size, 1000);
+});
+
+// R15: the trace context of the span active when a call starts. A context manager makes context.active() real, as
+// an app's OpenTelemetry SDK does; without one the API's context is always empty.
+otel.context.setGlobalContextManager(new AsyncLocalStorageContextManager().enable());
+
+const spanTrace = "4bf92f3577b34da6a3ce929d0e0e4736";
+const spanId = "00f067aa0ba902b7";
+
+// inSpan runs fn with a span context active: the trace and span above, sampled, with trace state vendor1=abc.
+function inSpan<T>(fn: () => T, sc: Partial<otel.SpanContext> = {}): T {
+  const span: otel.SpanContext = { traceId: spanTrace, spanId, traceFlags: 1, traceState: otel.createTraceState("vendor1=abc"), ...sc };
+  return otel.context.with(otel.trace.setSpanContext(otel.context.active(), span), fn);
+}
+
+test("R15: active span fills traceparent and tracestate", async () => {
+  const r = rig();
+  await inSpan(() => r.client.call(ask));
+  const sent = r.chats()[0].headers;
+  assert.equal(sent.get("traceparent"), `00-${spanTrace}-${spanId}-01`);
+  assert.equal(sent.get("tracestate"), "vendor1=abc");
+});
+
+test("R15: caller traceparent wins over the active span", async () => {
+  const r = rig();
+  const own = "00-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-01";
+  await inSpan(() => r.client.call({ ...ask, traceparent: own }));
+  await inSpan(() => r.client.call({ ...ask, traceparent: own, tracestate: "mine=1" }));
+  const [plain, withState] = r.chats();
+  assert.equal(plain.headers.get("traceparent"), own);
+  assert.equal(plain.headers.has("tracestate"), false);
+  assert.equal(withState.headers.get("traceparent"), own);
+  assert.equal(withState.headers.get("tracestate"), "mine=1");
+});
+
+test("R15: no active span sends no traceparent, and a caller's tracestate never goes alone", async () => {
+  const r = rig();
+  await r.client.call(ask);
+  await r.client.call({ ...ask, tracestate: "mine=1" });
+  await inSpan(() => r.client.call({ ...ask, tracestate: "mine=1" }), { traceState: undefined });
+  const [none, alone, spanOwn] = r.chats();
+  for (const s of [none, alone]) {
+    assert.equal(s.headers.has("traceparent"), false);
+    assert.equal(s.headers.has("tracestate"), false);
+  }
+  assert.equal(spanOwn.headers.get("traceparent"), `00-${spanTrace}-${spanId}-01`);
+  assert.equal(spanOwn.headers.has("tracestate"), false, "the span's own trace state goes, not the caller's");
+});
+
+test("R15: invalid span context sends nothing", async () => {
+  const r = rig();
+  await inSpan(() => r.client.call(ask), { traceId: "00000000000000000000000000000000" });
+  await inSpan(() => r.client.call(ask), { spanId: "0000000000000000" });
+  for (const s of r.chats()) {
+    assert.equal(s.headers.has("traceparent"), false);
+    assert.equal(s.headers.has("tracestate"), false);
+  }
+});
+
+test("R15: stream reads the span when it starts, and its result carries traceId", async () => {
+  const r = rig({
+    gateway: (url) => url.includes("/chat/") ? new Response(
+      'data: {"choices":[{"delta":{"content":"hi"}}]}\n\ndata: [DONE]\n\n',
+      { headers: { ...bobrHeaders, "Content-Type": "text/event-stream", "X-Bobr-Trace-Id": spanTrace } }) : undefined,
+  });
+  const events = r.client.stream(ask); // the body runs on the first next(), inside the span
+  const got: StreamEvent[] = await inSpan(async () => {
+    const out: StreamEvent[] = [];
+    for await (const ev of events) out.push(ev);
+    return out;
+  }, { traceFlags: 0 });
+  const sent = r.chats()[0].headers;
+  assert.equal(sent.get("traceparent"), `00-${spanTrace}-${spanId}-00`);
+  assert.equal(sent.get("tracestate"), "vendor1=abc");
+  assert.equal(got.at(-1)?.result?.traceId, spanTrace);
+});
+
+test("R15: tracestate over 512 bytes, or not printable ASCII, is dropped and never throws", async () => {
+  const r = rig();
+  // The API's own trace state stops at 512 bytes; another implementation may not.
+  const raw = (s: string): otel.TraceState => ({ set: () => raw(s), unset: () => raw(s), get: () => undefined, serialize: () => s });
+  await inSpan(() => r.client.call(ask), { traceState: raw(`a=${"x".repeat(510)}`) }); // 512 bytes
+  await inSpan(() => r.client.call(ask), { traceState: raw(`a=${"x".repeat(511)}`) }); // 513 bytes
+  await inSpan(() => r.client.call(ask), { traceState: raw("a=\u00e9") });
+  await inSpan(() => r.client.call(ask), { traceState: raw("a=1\nb=2") });
+  const [fits, long, accented, newline] = r.chats();
+  assert.equal(fits.headers.get("tracestate"), `a=${"x".repeat(510)}`);
+  for (const s of [long, accented, newline]) {
+    assert.equal(s.headers.get("traceparent"), `00-${spanTrace}-${spanId}-01`);
+    assert.equal(s.headers.has("tracestate"), false);
+  }
+});
+
+test("R15: result carries traceId", async () => {
+  let traced = true;
+  const r = rig({
+    gateway: (url) => url.includes("/chat/")
+      ? Response.json(completion, { headers: traced ? { ...bobrHeaders, "X-Bobr-Trace-Id": spanTrace } : bobrHeaders })
+      : undefined,
+  });
+  assert.equal((await r.client.call(ask)).traceId, spanTrace);
+  traced = false;
+  assert.equal((await r.client.call(ask)).traceId, "");
+});
+
+test("R11, R15: a direct call in a span answers the row's trace id, with the span as parent and the session", async () => {
+  const r = rig();
+  await r.client.resolve({ operation: "support.reply" });
+  r.state.up = false;
+  const traced = await inSpan(() => r.client.call({ ...ask, session: "s1" }));
+  const plain = await r.client.call(ask);
+  r.state.up = true;
+  assert.equal(await r.client.flush(), 0);
+  const [a, b] = r.posts().flatMap((p) => p.body.calls);
+  assert.equal(traced.traceId, spanTrace);
+  assert.equal(a.trace_id, spanTrace);
+  assert.equal(a.parent_span_id, spanId);
+  assert.equal(a.session_id, "s1");
+  assert.equal(plain.traceId, plain.callId.replaceAll("-", ""));
+  assert.equal(b.trace_id, plain.traceId);
+  assert.equal("parent_span_id" in b, false);
+  assert.equal("session_id" in b, false);
+});
+
+test("R15: no OpenTelemetry API means no trace", async () => {
+  let loads = 0;
+  setOtelLoaderForTests(() => {
+    loads++;
+    return Promise.reject(new Error("Cannot find package '@opentelemetry/api'"));
+  });
+  try {
+    const r = rig();
+    await inSpan(() => r.client.call(ask));
+    await inSpan(() => r.client.call(ask));
+    for (const s of r.chats()) assert.equal(s.headers.has("traceparent"), false);
+    assert.equal(loads, 1, "a failed import is cached, never retried");
+  } finally {
+    setOtelLoaderForTests(() => import("@opentelemetry/api"));
+  }
 });

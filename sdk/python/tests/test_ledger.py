@@ -284,6 +284,7 @@ def test_direct_row_ok() -> None:
         "trusted": False,
         "source": "ingest",
         "trace_id": TRACE,
+        "parent_span_id": PARENT,
     }
     json.dumps(row)  # the row is JSON as it is
 
@@ -384,6 +385,19 @@ def test_direct_row_run_and_variant_forced() -> None:
     row = row_of(0, variant="b")
     assert "run" not in row
     assert row["variant_forced"] is True
+
+
+def test_direct_row_parent_span_and_session() -> None:
+    row = row_of(200, traceparent=f"00-{TRACE}-{PARENT}-01", session="sess-1")
+    assert row["trace_id"] == TRACE
+    assert row["parent_span_id"] == PARENT
+    assert row["session_id"] == "sess-1"
+    row = row_of(429, traceparent=f"00-{TRACE}-{'0' * 16}-01")
+    assert "parent_span_id" not in row
+    assert "session_id" not in row
+    row = row_of(200)
+    assert "parent_span_id" not in row
+    assert "session_id" not in row
 
 
 # The posting.

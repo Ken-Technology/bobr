@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/Ken-Technology/bobr/internal/core"
 )
@@ -44,4 +45,12 @@ func AddSecretUseRule(t testing.TB, rule func(objs map[ObjKey]json.RawMessage, s
 	old := secretUseRules
 	secretUseRules = append(slices.Clone(old), rule)
 	t.Cleanup(func() { secretUseRules = old })
+}
+
+// SetPreviewCaps sets the statement timeout of a preview and of a ledger sum, and the preview's row cap,
+// until t ends. The test must not run in parallel.
+func SetPreviewCaps(t testing.TB, timeout time.Duration, maxRows int) {
+	oldTimeout, oldRows := previewTimeout, previewMaxRows
+	previewTimeout, previewMaxRows = timeout, maxRows
+	t.Cleanup(func() { previewTimeout, previewMaxRows = oldTimeout, oldRows })
 }
