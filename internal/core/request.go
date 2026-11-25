@@ -139,7 +139,7 @@ type Usage struct {
 	ImageInputTokens  int64             `json:"image_input_tokens,omitempty"`  // part of InputTokens
 	AudioOutputTokens int64             `json:"audio_output_tokens,omitempty"` // part of OutputTokens
 	ImageOutputTokens int64             `json:"image_output_tokens,omitempty"` // part of OutputTokens
-	UnitsCounted      bool              `json:"units_counted,omitempty"`       // bobr counted Units: the vendor reported none
+	UnitsCounted      bool              `json:"units_counted,omitempty"`       // bobr counted this usage (units or tokens): the vendor reported none
 	Facts             map[string]string `json:"facts,omitempty"`               // set by adapters only, never from request text; see ValidFacts
 }
 
