@@ -6,6 +6,7 @@ package api
 import (
 	"bytes"
 	"compress/gzip"
+	"context"
 	"encoding/json"
 	"errors"
 	"io"
@@ -30,6 +31,12 @@ import (
 const (
 	otlpMaxBody     = 8 << 20  // as sent
 	otlpMaxInflated = 64 << 20 // after gunzip
+	// otlpInFlight is how many requests the process unzips and ingests at once. One can hold a few hundred
+	// MiB while its spans are decoded, and the gateway's calls share the process's memory.
+	otlpInFlight = 2
+	// otlpWait is how long a request waits for its turn before it is answered 503 with Retry-After: 1,
+	// which OTLP exporters retry.
+	otlpWait = time.Second
 )
 
 // otlpTraces takes OTLP spans from an app that skips the gateway and turns model calls into ledger rows.
@@ -65,6 +72,14 @@ func (a *API) otlpTraces(w http.ResponseWriter, r *http.Request) {
 		}
 		return
 	}
+	ctx, cancel := context.WithTimeout(r.Context(), otlpWait)
+	err = a.otlp.Acquire(ctx, 1)
+	cancel()
+	if err != nil {
+		otlpError(w, isJSON, http.StatusServiceUnavailable, "the server is ingesting other spans; retry", time.Second)
+		return
+	}
+	defer a.otlp.Release(1)
 	if gzipped {
 		zr, err := gzip.NewReader(bytes.NewReader(body))
 		if err != nil {

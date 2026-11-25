@@ -29,6 +29,9 @@ const (
 var Outcomes = []string{OutcomeAccepted, OutcomeDuplicate, OutcomeSkippedGateway, OutcomeSkippedNotModel,
 	OutcomeSkippedOuterSpan, OutcomeTextDroppedSensitive, OutcomeRejectedInvalid, OutcomeRejectedLimit}
 
+// statsTimeout is the most the write of one request's counts to ingest_stats may take.
+const statsTimeout = 5 * time.Second
+
 // record adds one request's counts to the process counters and to ingest_stats for the UTC day of now.
 // A store error is logged at Warn and does not change the answer: the rows are already written.
 // Counts of 0 are left out.
@@ -45,6 +48,9 @@ func (in *Ingester) record(ctx context.Context, project string, now time.Time, c
 		in.counts[project][o] += n
 	}
 	in.mu.Unlock()
+	// Not the request's context: an app that hangs up after its rows were written still has them counted.
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), statsTimeout)
+	defer cancel()
 	if err := in.st.AddIngestStats(ctx, project, now, counts); err != nil {
 		in.log.Warn("otlp ingest: the funnel counts were not stored", "project", project, "err", err)
 	}

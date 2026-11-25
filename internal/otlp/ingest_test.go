@@ -8,13 +8,16 @@ import (
 	"compress/gzip"
 	"context"
 	"encoding/binary"
+	"errors"
 	"fmt"
 	"log/slog"
 	"math"
 	"net/http"
 	"os"
+	"runtime"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -24,6 +27,7 @@ import (
 	"github.com/Ken-Technology/bobr/internal/fakevendor"
 	"github.com/Ken-Technology/bobr/internal/otlp"
 	"github.com/Ken-Technology/bobr/internal/server/servertest"
+	"github.com/Ken-Technology/bobr/internal/simple"
 	coltracepb "github.com/Ken-Technology/bobr/third_party/opentelemetry-proto/gen/collector/trace/v1"
 	commonpb "github.com/Ken-Technology/bobr/third_party/opentelemetry-proto/gen/common/v1"
 	resourcepb "github.com/Ken-Technology/bobr/third_party/opentelemetry-proto/gen/resource/v1"
@@ -419,4 +423,212 @@ func TestOutcomesMatchCore(t *testing.T) {
 	if fmt.Sprint(otlp.Outcomes) != fmt.Sprint(core.IngestOutcomes) {
 		t.Fatalf("otlp.Outcomes %v, core.IngestOutcomes %v", otlp.Outcomes, core.IngestOutcomes)
 	}
+}
+
+// memStore is a store with no database: it counts the rows it takes and adds up what ingest_stats would get,
+// and fails InsertCalls while fail is set.
+type memStore struct {
+	core.Store
+	mu    sync.Mutex
+	fail  bool
+	rows  int64
+	stats map[string]int64
+}
+
+func (s *memStore) InsertCalls(_ context.Context, rows []core.CallRow) (int64, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.fail {
+		return 0, errors.New("the database is down")
+	}
+	s.rows += int64(len(rows))
+	return int64(len(rows)), nil
+}
+
+func (s *memStore) AddIngestStats(_ context.Context, _ string, _ time.Time, counts map[string]int64) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.stats == nil {
+		s.stats = map[string]int64{}
+	}
+	for o, n := range counts {
+		s.stats[o] += n
+	}
+	return nil
+}
+
+func (s *memStore) setFail(fail bool) {
+	s.mu.Lock()
+	s.fail = fail
+	s.mu.Unlock()
+}
+
+// snapshotOf is a registry that answers the same snapshot for every project.
+type snapshotOf core.Snapshot
+
+func (s *snapshotOf) Snapshot(string) (*core.Snapshot, error) { return (*core.Snapshot)(s), nil }
+
+// memIngester is an ingester on st and a registry of snap, with no database.
+func memIngester(st core.Store, snap *core.Snapshot) *otlp.Ingester {
+	return otlp.New(st, (*snapshotOf)(snap), simple.Capturer{}, &fixedClock{t: spanStart.Add(10 * time.Minute)},
+		slog.New(slog.DiscardHandler), otlp.Options{})
+}
+
+// perMinute is a snapshot whose project takes at most n spans a minute.
+func perMinute(n int) *core.Snapshot {
+	return &core.Snapshot{Settings: core.SettingsSpec{Observability: &core.ObservabilitySettings{
+		Ingest: core.IngestSettings{MaxSpansPerMinute: n}}}}
+}
+
+func memIngest(in *otlp.Ingester, body []byte) core.IngestOutput {
+	return in.Ingest(context.Background(), core.IngestInput{Project: "demo", Caller: "app-1", Body: body})
+}
+
+func chatSpans(from, n int) []*tracepb.Span {
+	var sps []*tracepb.Span
+	for i := range n {
+		sps = append(sps, chatSpan(from+i))
+	}
+	return sps
+}
+
+// A request of more than 1,000,000 OTLP objects is refused before it is decoded, and its spans are counted
+// rejected_limit: 2 MB of empty attribute values would decode into about 100 MB.
+func TestIngestObjectLimit(t *testing.T) {
+	values := make([]*commonpb.AnyValue, 100_000)
+	for i := range values {
+		values[i] = &commonpb.AnyValue{}
+	}
+	list := &commonpb.KeyValue{Key: "app.list", Value: &commonpb.AnyValue{Value: &commonpb.AnyValue_ArrayValue{
+		ArrayValue: &commonpb.ArrayValue{Values: values}}}}
+	var sps []*tracepb.Span
+	for i := range 10 {
+		sps = append(sps, chatSpan(i, list))
+	}
+	st := &memStore{}
+	out := memIngest(memIngester(st, &core.Snapshot{}), export(t, sps...))
+	if out.Status != http.StatusBadRequest ||
+		!strings.HasPrefix(out.Message, "a request holds at most 1,000,000 OTLP objects") ||
+		!strings.HasSuffix(out.Message, "; send smaller batches") {
+		t.Fatalf("post: %+v", out)
+	}
+	if st.rows != 0 || len(st.stats) != 1 || st.stats["rejected_limit"] != 10 {
+		t.Fatalf("%d rows, counts %v", st.rows, st.stats)
+	}
+}
+
+// probeHeap is the live heap when the probe family classified a span with test.probe.
+var (
+	probeOnce sync.Once
+	probeHeap atomic.Uint64
+)
+
+// registerProbe adds a family that knows only spans with test.probe, and measures the live heap at one.
+func registerProbe() {
+	probeOnce.Do(func() {
+		otlp.Register(otlp.Family{Name: "test_probe", Rank: 90, Classify: func(s *otlp.Span) otlp.Verdict {
+			if s.Attrs["test.probe"] == "" {
+				return otlp.NotMine
+			}
+			runtime.GC()
+			var m runtime.MemStats
+			runtime.ReadMemStats(&m)
+			probeHeap.Store(m.HeapAlloc)
+			return otlp.NotModel
+		}})
+	})
+}
+
+// Ingest builds one span's attributes at a time: 512 resource attributes copied into a list of 2,000 spans
+// would hold about 60 MB while the last span is read (370 MB at 10,000 spans).
+func TestIngestOneSpanAtATime(t *testing.T) {
+	registerProbe()
+	res := &resourcepb.Resource{}
+	for i := range 512 {
+		res.Attributes = append(res.Attributes, attr(fmt.Sprintf("app.resource.%03d", i), "v"))
+	}
+	sps := chatSpans(0, 2000)
+	for _, sp := range sps {
+		sp.Attributes = nil
+	}
+	sps[len(sps)-1].Attributes = []*commonpb.KeyValue{attr("test.probe", "1")}
+	body, err := proto.Marshal(&coltracepb.ExportTraceServiceRequest{ResourceSpans: []*tracepb.ResourceSpans{{
+		Resource: res, ScopeSpans: []*tracepb.ScopeSpans{{Spans: sps}}}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	sps, res = nil, nil
+	st := &memStore{}
+	in := memIngester(st, &core.Snapshot{})
+	runtime.GC()
+	var before runtime.MemStats
+	runtime.ReadMemStats(&before)
+	if out := memIngest(in, body); out.Status != http.StatusOK {
+		t.Fatalf("post: %+v", out)
+	}
+	if grown := int64(probeHeap.Load()) - int64(before.HeapAlloc); grown > 20<<20 {
+		t.Fatalf("the live heap grew %d MiB by the last span", grown>>20)
+	}
+	if st.stats["skipped_not_model"] != 2000 {
+		t.Fatalf("counts %v", st.stats)
+	}
+}
+
+// A batch above the project's minute limit answers 400, not a 429 that no minute would end, and takes
+// nothing from the minute.
+func TestIngestBatchAboveMinuteLimit(t *testing.T) {
+	st := &memStore{}
+	in := memIngester(st, perMinute(5))
+	out := memIngest(in, export(t, chatSpans(0, 6)...))
+	if out.Status != http.StatusBadRequest || out.RetryAfter != 0 ||
+		out.Message != "this project takes at most 5 spans a minute; this request holds 6; send smaller batches" {
+		t.Fatalf("6 spans: %+v", out)
+	}
+	if out := memIngest(in, export(t, chatSpans(10, 5)...)); out.Status != http.StatusOK {
+		t.Fatalf("5 spans: %+v", out)
+	}
+	if st.rows != 5 || st.stats["rejected_limit"] != 6 || st.stats["accepted"] != 5 {
+		t.Fatalf("%d rows, counts %v", st.rows, st.stats)
+	}
+}
+
+// A request the database did not take gives its spans back to the minute, so the app's retry is not refused.
+func TestIngestDatabaseDownKeepsTheMinute(t *testing.T) {
+	st := &memStore{fail: true}
+	in := memIngester(st, perMinute(5))
+	if out := memIngest(in, export(t, chatSpans(0, 3)...)); out.Status != http.StatusServiceUnavailable {
+		t.Fatalf("database down: %+v", out)
+	}
+	st.setFail(false)
+	if out := memIngest(in, export(t, chatSpans(0, 3)...)); out.Status != http.StatusOK {
+		t.Fatalf("the retry: %+v", out)
+	}
+	if st.rows != 3 || st.stats["accepted"] != 3 || st.stats["rejected_limit"] != 0 {
+		t.Fatalf("%d rows, counts %v", st.rows, st.stats)
+	}
+}
+
+// hangUpStore ends the request's context once the rows are written, as an exporter that gave up does.
+type hangUpStore struct {
+	core.Store
+	hangUp context.CancelFunc
+}
+
+func (s hangUpStore) InsertCalls(ctx context.Context, rows []core.CallRow) (int64, error) {
+	n, err := s.Store.InsertCalls(ctx, rows)
+	s.hangUp()
+	return n, err
+}
+
+// An app that hangs up after its rows are written still has them counted in ingest_stats.
+func TestIngestCountsAfterHangUp(t *testing.T) {
+	srv := slice(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	in, clk := newIngester(srv, hangUpStore{srv.Store, cancel}, otlp.Options{})
+	out := in.Ingest(ctx, core.IngestInput{Project: srv.Project, Caller: "app-1", JSON: true, Body: fixture(t)})
+	if out.Status != http.StatusOK {
+		t.Fatalf("post: %+v", out)
+	}
+	wantStats(t, "after the hang-up", stats(t, srv, clk.Now()), map[string]int64{"accepted": 1, "skipped_not_model": 1})
 }

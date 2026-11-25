@@ -73,25 +73,37 @@ func (in *Ingester) Ingest(ctx context.Context, req core.IngestInput) core.Inges
 		settings = o.Ingest
 	}
 
-	export, err := Decode(req.Body, req.JSON)
+	// Every limit is checked on scan's counts, before the body is decoded: decoding is what takes memory.
+	sh, err := scan(req.Body, req.JSON)
 	if err != nil {
 		return core.IngestOutput{Status: http.StatusBadRequest, Message: err.Error()}
 	}
 	counts := map[string]int64{}
-	if n := spanCount(export); n > maxSpansPerRequest {
-		counts[OutcomeRejectedLimit] = int64(n)
+	refuse := func(out core.IngestOutput) core.IngestOutput {
+		counts[OutcomeRejectedLimit] = int64(sh.spans)
 		in.record(ctx, req.Project, now, counts)
-		return core.IngestOutput{Status: http.StatusBadRequest,
-			Message: fmt.Sprintf("a request holds at most 10,000 spans; this one holds %d; send smaller batches", n)}
+		return out
 	}
-	list := spans(export)
-
 	perMinute := cmp.Or(settings.MaxSpansPerMinute, defaultMaxSpansPerMinute)
-	if ok, wait := in.limit.take(req.Project, len(list), perMinute, now); !ok {
-		counts[OutcomeRejectedLimit] = int64(len(list))
-		in.record(ctx, req.Project, now, counts)
-		return core.IngestOutput{Status: http.StatusTooManyRequests, RetryAfter: wait,
-			Message: fmt.Sprintf("this project sent more than %d spans this minute; retry after the minute", perMinute)}
+	switch {
+	case sh.spans > maxSpansPerRequest:
+		return refuse(core.IngestOutput{Status: http.StatusBadRequest,
+			Message: fmt.Sprintf("a request holds at most 10,000 spans; this one holds %d; send smaller batches", sh.spans)})
+	case sh.objects > maxObjects:
+		return refuse(core.IngestOutput{Status: http.StatusBadRequest, Message: tooManyObjects(sh.objects).Error()})
+	case sh.spans > perMinute: // 429 would never end: no minute takes this batch
+		return refuse(core.IngestOutput{Status: http.StatusBadRequest,
+			Message: fmt.Sprintf("this project takes at most %d spans a minute; this request holds %d; send smaller batches", perMinute, sh.spans)})
+	}
+	if ok, wait := in.limit.take(req.Project, sh.spans, perMinute, now); !ok {
+		return refuse(core.IngestOutput{Status: http.StatusTooManyRequests, RetryAfter: wait,
+			Message: fmt.Sprintf("this project sent more than %d spans this minute; retry after the minute", perMinute)})
+	}
+	export, err := unmarshal(sh.body, req.JSON)
+	req.Body, sh.body = nil, nil // decoded: what is left of the body is garbage
+	if err != nil {
+		in.limit.give(req.Project, sh.spans, now)
+		return core.IngestOutput{Status: http.StatusBadRequest, Message: err.Error()}
 	}
 
 	var rows []core.CallRow
@@ -102,8 +114,7 @@ func (in *Ingester) Ingest(ctx context.Context, req core.IngestInput) core.Inges
 			firstRejection = fmt.Sprintf("span %d: %s", i, why)
 		}
 	}
-	for i := range list {
-		s := &list[i]
+	for i, s := range eachSpan(export) {
 		if why := check(s.raw); why != "" {
 			reject(i, why)
 			continue
@@ -142,6 +153,7 @@ func (in *Ingester) Ingest(ctx context.Context, req core.IngestInput) core.Inges
 		n, err := in.st.InsertCalls(insertCtx, rows)
 		cancel()
 		if err != nil {
+			in.limit.give(req.Project, sh.spans, now) // the app sends the batch again
 			in.log.Warn("otlp ingest: the rows were not stored", "project", req.Project, "err", err)
 			return core.IngestOutput{Status: http.StatusServiceUnavailable, Message: "the database did not take the spans in time; retry"}
 		}
@@ -178,4 +190,14 @@ func (l *minuteLimit) take(project string, n, max int, now time.Time) (bool, tim
 	}
 	l.counts[project] += n
 	return true, 0
+}
+
+// give returns n spans take added for project at now, while now's window lasts: a request refused after its
+// take, because its body did not decode or the database did not take its rows, does not use up the minute.
+func (l *minuteLimit) give(project string, n int, now time.Time) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if now.Unix()/60 == l.minute && l.counts != nil {
+		l.counts[project] = max(0, l.counts[project]-n)
+	}
 }

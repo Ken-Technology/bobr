@@ -14723,7 +14723,10 @@ export interface operations {
             };
             /**
              * @description The body is not an OTLP trace export or not gzip, or it holds more
-             *     than 10,000 spans. gRPC code 3 (`INVALID_ARGUMENT`).
+             *     than 10,000 spans, more than 1,000,000 OTLP objects (spans,
+             *     events, links, attributes and their values), or more spans than
+             *     the project takes in a minute; send smaller batches. gRPC code 3
+             *     (`INVALID_ARGUMENT`).
              */
             400: components["responses"]["OtlpError"];
             401: components["responses"]["Unauthorized"];
@@ -14759,9 +14762,11 @@ export interface operations {
                 };
             };
             /**
-             * @description The database did not take the spans in time (gRPC code 14,
-             *     `UNAVAILABLE`, in the request's encoding): nothing of the request
-             *     was taken; send it again. Or bobr cannot check keys right now (code
+             * @description The database did not take the spans in time, or the server was
+             *     already ingesting two requests for a second, with `Retry-After`
+             *     (gRPC code 14, `UNAVAILABLE`, in the request's encoding): nothing
+             *     of the request was taken; send it again. Or bobr cannot check keys
+             *     right now (code
              *     `unavailable` with `Retry-After`, as on every route).
              */
             503: {

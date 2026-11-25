@@ -10,6 +10,7 @@ import (
 	"strings"
 	"testing"
 
+	"google.golang.org/protobuf/encoding/protowire"
 	"google.golang.org/protobuf/proto"
 
 	coltracepb "github.com/Ken-Technology/bobr/third_party/opentelemetry-proto/gen/collector/trace/v1"
@@ -178,4 +179,89 @@ func wrap(sps ...*tracepb.Span) *coltracepb.ExportTraceServiceRequest {
 	return &coltracepb.ExportTraceServiceRequest{ResourceSpans: []*tracepb.ResourceSpans{{
 		ScopeSpans: []*tracepb.ScopeSpans{{Spans: sps}},
 	}}}
+}
+
+// scan counts the same spans and objects in an export's JSON and in its protobuf, without decoding either.
+func TestScanCounts(t *testing.T) {
+	js, err := scan(readFixture(t), true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req, err := DecodeJSON(readFixture(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := proto.Marshal(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pb, err := scan(b, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if js.spans != 2 || pb.spans != 2 || js.objects != pb.objects || js.objects < 30 {
+		t.Fatalf("JSON %d spans %d objects, protobuf %d spans %d objects", js.spans, js.objects, pb.spans, pb.objects)
+	}
+
+	for body, want := range map[string]shape{
+		`{"a":"{[\"x","b":[]}`:                                             {objects: 1},
+		`{"spans":[{},{"spans":"x"}],"x":["a","b"]}`:                       {spans: 2, objects: 5},
+		`{"resourceSpans":[{"scopeSpans":[{"spans" : [{"name":"[{"}]}]}]}`: {spans: 1, objects: 4},
+		`{"x":[{"spans":1},[{}]]}`:                                         {objects: 3},
+	} {
+		got, err := scan([]byte(body), true)
+		if err != nil || got.spans != want.spans || got.objects != want.objects {
+			t.Errorf("%s: %d spans %d objects %v, want %d %d", body, got.spans, got.objects, err, want.spans, want.objects)
+		}
+	}
+	// An id key or value written with escapes reads as what the escapes say.
+	got, err := scan([]byte(`{"traceId" : "5B8EFFF798038103D269B633813FC60C","name":"5b8efff798038103"}`), true)
+	if err != nil || string(got.body) != `{"traceId" : "W47/95gDgQPSabYzgT/GDA==","name":"5b8efff798038103"}` {
+		t.Fatalf("escaped id: %s %v", got.body, err)
+	}
+}
+
+// A body of more than 1,000,000 objects is refused before it is decoded: 2 MB of empty messages decode into
+// about 100 MB, and 64 MiB of them into more than 3 GB.
+func TestDecodeObjectLimit(t *testing.T) {
+	var pb []byte
+	for range maxObjects {
+		pb = protowire.AppendTag(pb, 1, protowire.BytesType)
+		pb = protowire.AppendVarint(pb, 0)
+	}
+	js := []byte(`{"resourceSpans":[{}` + strings.Repeat(`,{}`, maxObjects-1) + `]}`)
+	for name, c := range map[string]struct {
+		body []byte
+		json bool
+	}{"protobuf": {pb, false}, "JSON": {js, true}} {
+		_, err := Decode(c.body, c.json)
+		if err == nil || err.Error() != "a request holds at most 1,000,000 OTLP objects (spans, events, links, "+
+			"attributes and their values); this one holds 1000001; send smaller batches" {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+	// A list of strings counts each string.
+	ids := []byte(`{"resourceSpans":[{"resource":{"entityRefs":[{"idKeys":[""` + strings.Repeat(`,""`, maxObjects) + `]}]}}]}`)
+	if _, err := Decode(ids, true); err == nil || !strings.Contains(err.Error(), "send smaller batches") {
+		t.Errorf("a long string list: %v", err)
+	}
+	// Nesting deeper than the decoders read is refused by the scan.
+	deep := []byte(strings.Repeat("[", 10001) + strings.Repeat("]", 10001))
+	if _, err := Decode(deep, true); err == nil || !strings.HasPrefix(err.Error(), "the body is not an OTLP trace export: ") {
+		t.Errorf("too deep: %v", err)
+	}
+}
+
+// OTLP JSON is read without a tree of the whole body: a list of 100,000 numbers in an unknown field costs a
+// few allocations, not one or more per number.
+func TestDecodeJSONHoldsNoTree(t *testing.T) {
+	body := []byte(`{"x":[0` + strings.Repeat(`,0`, 100_000) + `],"resourceSpans":[]}`)
+	allocs := testing.AllocsPerRun(1, func() {
+		if _, err := DecodeJSON(body); err != nil {
+			t.Fatal(err)
+		}
+	})
+	if allocs > 100 {
+		t.Fatalf("%v allocations", allocs)
+	}
 }

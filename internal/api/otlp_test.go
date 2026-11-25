@@ -13,6 +13,7 @@ import (
 	"os"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -240,4 +241,80 @@ func (s *stubIngest) Ingest(context.Context, core.IngestInput) core.IngestOutput
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.out
+}
+
+// gateIngest holds the first two requests until release is closed, and answers any other at once.
+type gateIngest struct {
+	n       atomic.Int32
+	entered chan struct{}
+	release chan struct{}
+}
+
+func (g *gateIngest) Ingest(context.Context, core.IngestInput) core.IngestOutput {
+	if g.n.Add(1) <= 2 {
+		g.entered <- struct{}{}
+		<-g.release
+	}
+	return core.IngestOutput{}
+}
+
+// The process unzips and ingests two requests at once: a third waits a second for its turn and is answered
+// 503 with Retry-After: 1, which OTLP exporters retry.
+func TestOTLPRouteInFlight(t *testing.T) {
+	g := &gateIngest{entered: make(chan struct{}, 2), release: make(chan struct{})}
+	srv := servertest.Start(t, func(p *api.Parts) { p.Ingest = g })
+	release := sync.OnceFunc(func() { close(g.release) })
+	t.Cleanup(release) // before the server stops: it waits for the held requests
+	post := func() (int, error) {
+		req, err := http.NewRequest("POST", srv.URL+"/otlp/v1/traces", strings.NewReader("x"))
+		if err != nil {
+			return 0, err
+		}
+		req.Header.Set("Authorization", "Bearer "+srv.AdminKey)
+		req.Header.Set("Content-Type", "application/x-protobuf")
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			return 0, err
+		}
+		resp.Body.Close()
+		return resp.StatusCode, nil
+	}
+	held := make(chan int, 2)
+	for range 2 {
+		go func() {
+			status, err := post()
+			if err != nil {
+				t.Error(err)
+			}
+			held <- status
+		}()
+	}
+	for range 2 {
+		select {
+		case <-g.entered:
+		case <-time.After(10 * time.Second):
+			t.Fatal("the first two requests did not reach ingest")
+		}
+	}
+
+	started := time.Now()
+	resp, body := srv.Do(t, "POST", "/otlp/v1/traces", "x", "Content-Type", "application/x-protobuf")
+	code, message := otlpStatus(t, body)
+	if resp.StatusCode != http.StatusServiceUnavailable || code != 14 || message != "the server is ingesting other spans; retry" ||
+		resp.Header.Get("Retry-After") != "1" {
+		t.Fatalf("a third request: %d code %d %q Retry-After %q", resp.StatusCode, code, message, resp.Header.Get("Retry-After"))
+	}
+	if waited := time.Since(started); waited < 900*time.Millisecond {
+		t.Errorf("answered after %v, before its second of waiting", waited)
+	}
+
+	release()
+	for range 2 {
+		if status := <-held; status != http.StatusOK {
+			t.Errorf("a held request: %d", status)
+		}
+	}
+	if status, err := post(); err != nil || status != http.StatusOK {
+		t.Fatalf("after the two: %d %v", status, err)
+	}
 }
