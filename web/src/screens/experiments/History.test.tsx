@@ -364,10 +364,10 @@ describe('experiment history', () => {
     expect(historyCalls(calls)).toHaveLength(0);
   });
 
-  // The experiment page shows a draft as not started before any tab, so the history tab never opens for one.
   it('shows a draft as not started', async () => {
     const draft = { ...DETAIL, phases: [], events: [],
       spec: { ...SPEC, state: 'draft', started_at: undefined, ended_at: undefined, end_reason: undefined, shipped: undefined } } satisfies S['ExperimentDetail'];
+    // The page answers a draft itself, with no tabs, so the history tab is never mounted.
     const { calls } = renderWithApp({ routes: routes(draft), hash: '#/experiments/draft-concise/history' });
     expect(await screen.findByText('Not started yet')).toBeTruthy();
     expect(screen.queryByTestId('exh')).toBeNull();
