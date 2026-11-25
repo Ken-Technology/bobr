@@ -110,6 +110,42 @@ const { keys } = await bobr.tenantKeys.list("acme"); // each with hint, mode and
 await bobr.picks.set({ operation: "support.reply", tenant: "acme", model: "small-2", reason: "acme asked for small-2" });
 ```
 
+## Prompts
+
+A prompt is a versioned template in bobr's registry, with labels such as `production` and `staging` that point at its versions. `bobr.prompts` fetches one, caches it, and renders it locally with the template language every bobr SDK shares:
+
+```ts
+const bobr = new Bobr({ cacheDir: "/var/lib/my-app/bobr-prompts", promptTtlMs: 60_000 });
+
+const p = await bobr.prompts.get("support/reply-system", { label: "production", fallback: "You answer support questions for {{product}}." });
+p.version; p.hash; p.isFallback;
+const system = p.render({ product: "Widget", seats: 3 }); // a string for a text prompt, the messages for a chat prompt
+
+await bobr.prompts.preload({ label: "production" }); // every production prompt, in one request
+```
+
+- `get(name, { label?, version?, fallback? })` asks for a label (default `production`) or a version, never both. The answer is a `Prompt`: `name`, `version`, `label`, `type` (`text` or `chat`), `text`, `messages`, `variables`, `hash`, `isFallback` and `raw` (bobr's JSON). An unknown prompt or label is an error (`not_found`), fallback or not.
+- `render(values)` fills each `{{ name }}` once, left to right: a value is inserted as it is and never read as a template again. Values are strings, numbers or booleans (numbers and booleans written as JSON writes them). A variable takes the value given, else its default; one error names every missing required variable (`missing variables: plan, product`), and a missing optional one is empty. Errors name variables, never their values. There is no logic: no conditions, loops or filters.
+- `preload({ label? })` fetches every prompt at the label (default `production`) and returns how many it stored.
+
+Caching: each prompt is kept in memory under its exact name and label or version. Within `promptTtlMs` (default 60000) a get sends nothing. After that, a get returns the cached copy at once and refreshes it in the background with `If-None-Match`, one refresh per prompt at a time; `flush()` waits for the refreshes in flight. With `cacheDir`, the last good copy of each prompt is also written there (mode 0600, the folder 0700), so a restart while bobr is down still has every prompt it fetched before. On Unix a file in it that group or other users may read, write or run is ignored.
+
+While bobr is down (no answer, or a 502, 503 or 504 without `X-Bobr-Call-Id`), a get returns the cached copy of any age. With nothing cached it returns the `fallback` (a text, or chat messages) with `isFallback` true, `version` 0 and every variable it uses required; with no fallback it throws `gateway_unreachable`. A fallback is never cached. A timeout is an error, never a reason to use the fallback.
+
+A prompt reaches a call in two ways:
+
+```ts
+// Bound: the operation names a prompt, and the gateway renders it with the call's variables (sent as bobr_variables).
+await bobr.call({ operation: "support.reply", variables: { product: "Widget" }, messages });
+
+// Fetched: the app renders the prompt itself and passes it, so the call's ledger row names its version (X-Bobr-Prompt).
+await bobr.call({ operation: "support.triage", messages: [{ role: "system", content: system as string }, ...messages], prompt: p });
+```
+
+While the gateway is down, a call on an operation with a bound prompt renders the prompt from the cached config, as the gateway would have, and sends the result to the vendor directly; the variables themselves never reach the vendor. A missing variable fails the call before anything is sent. The ledger row names the prompt version.
+
+Prompt text is configuration that bobr stores, serves and caches on disk: keep secrets out of it, and pass anything private as a variable.
+
 ## Errors
 
 Every error is a `BobrError` with these fields:
