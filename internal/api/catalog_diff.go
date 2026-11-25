@@ -3,10 +3,53 @@
 
 package api
 
-import "net/http"
+import (
+	"net/http"
+	"strconv"
+)
 
-// One run and the catalog diff: the catalog routes task 14 of the catalog workstream builds. Each answers 404 not built yet until then.
+// One run and the catalog diff: what each run changed in the catalog, field by field.
 
-func (a *API) catalogRun(w http.ResponseWriter, r *http.Request) { a.notBuilt(w, r) }
+// catalogRun shows one run and its changes: GET /admin/v1/catalog/runs/{id}. A run of another project does not
+// exist for the caller.
+func (a *API) catalogRun(w http.ResponseWriter, r *http.Request) {
+	cat := a.catalogService(w, r)
+	if cat == nil {
+		return
+	}
+	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	if err != nil || id < 1 {
+		writeError(w, FormatAdmin, http.StatusBadRequest, "invalid", "catalog run id must be a positive whole number")
+		return
+	}
+	detail, err := cat.GetRunDetail(r.Context(), principal(r).Project, id)
+	if err != nil {
+		a.writeStoreError(w, FormatAdmin, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, detail)
+}
 
-func (a *API) catalogDiff(w http.ResponseWriter, r *http.Request) { a.notBuilt(w, r) }
+// catalogDiff answers every catalog change since a time or a run, newest first: GET /admin/v1/catalog/diff.
+func (a *API) catalogDiff(w http.ResponseWriter, r *http.Request) {
+	cat := a.catalogService(w, r)
+	if cat == nil {
+		return
+	}
+	q := r.URL.Query()
+	limit := 0
+	if v := q.Get("limit"); v != "" {
+		n, err := strconv.Atoi(v)
+		if err != nil || n < 1 || n > 500 {
+			writeError(w, FormatAdmin, http.StatusBadRequest, "invalid", "limit must be a whole number from 1 to 500")
+			return
+		}
+		limit = n
+	}
+	diff, err := cat.Diff(r.Context(), q.Get("since"), limit)
+	if err != nil {
+		a.writeStoreError(w, FormatAdmin, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, diff)
+}
