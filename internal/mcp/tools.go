@@ -27,9 +27,9 @@ type Tool struct {
 	Annotations ToolAnnotations `json:"annotations"`
 }
 
-// ToolAnnotations are hints a client may show, set from the command's Write flag.
+// ToolAnnotations are hints a client may show, set from the command's Write and Mutates flags.
 type ToolAnnotations struct {
-	ReadOnlyHint    bool `json:"readOnlyHint"`    // !Write
+	ReadOnlyHint    bool `json:"readOnlyHint"`    // neither Write nor Mutates
 	DestructiveHint bool `json:"destructiveHint"` // Write
 }
 
@@ -104,7 +104,7 @@ func newTool(c catalog.Command) Tool {
 		Title:       "bobr " + strings.Join(c.Path, " "),
 		Description: desc,
 		InputSchema: schema,
-		Annotations: ToolAnnotations{ReadOnlyHint: !c.Write, DestructiveHint: c.Write},
+		Annotations: ToolAnnotations{ReadOnlyHint: !c.Write && !c.Mutates, DestructiveHint: c.Write},
 	}
 }
 
