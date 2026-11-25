@@ -18,6 +18,7 @@ import (
 	"github.com/getkin/kin-openapi/openapi3"
 	"gopkg.in/yaml.v3"
 
+	"github.com/Ken-Technology/bobr/internal/adapter/presets"
 	"github.com/Ken-Technology/bobr/internal/core"
 	"github.com/Ken-Technology/bobr/internal/verdict"
 )
@@ -419,6 +420,7 @@ var coreSchemas = map[string]any{
 	"DriftRow":   verdict.DriftRow{},
 	"EvalItem":   core.EvalItem{}, "EvalQuestion": core.EvalQuestion{}, "EvalRequest": core.EvalRequest{},
 	"EvalAnswer": core.EvalAnswer{}, "EvalVerdict": core.EvalVerdict{},
+	"Preset": presets.Preset{},
 
 	// observability:
 	"ObservabilitySettings": core.ObservabilitySettings{}, "ExporterSpec": core.ExporterSpec{}, "ChannelSpec": core.ChannelSpec{},

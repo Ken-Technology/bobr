@@ -1,0 +1,175 @@
+# Copyright 2026 The bobr Authors
+# SPDX-License-Identifier: Apache-2.0
+#
+# The vendor presets bobr ships. A preset says where a vendor's API is and how
+# bobr talks to it: the adapter, the base URL, the auth mode, the key header,
+# the platform, the dialect of an OpenAI-compatible host, static query
+# parameters, the operation types the vendor serves and its API docs.
+# `bobr vendor add <name> --preset <preset>` starts from one, and every other
+# flag overrides its field.
+#
+# A preset holds no model, price, key or privacy claim. Models and prices
+# belong to the catalog. A privacy claim (zero retention, no training, regions)
+# describes the operator's own account with a vendor, so the operator declares
+# it on the vendor, with its evidence. A preset is added only for a vendor with
+# public API docs.
+#
+# - `{region}` in a base URL is replaced by the vendor's region (--region).
+# - An empty base_url means the user gives one (--base-url).
+# - The Vertex presets use a regional endpoint. For the `global` location, pass
+#   --base-url https://aiplatform.googleapis.com
+# - The mistral preset is Mistral's OCR, on the mistral adapter. Mistral's chat
+#   is OpenAI-compatible: add it with
+#   --adapter openai --base-url https://api.mistral.ai/v1
+# - ollama, vllm and lmstudio run on your own machine. bobr reaches them only
+#   when the server allows private addresses (the outbound client's denyPrivate
+#   is off).
+#
+# Each entry: name, adapter, base_url, and when set auth, key_header, platform,
+# dialect, query; then types and docs_url. Keep the list sorted by name.
+
+- name: anthropic
+  adapter: anthropic
+  base_url: https://api.anthropic.com
+  types: [chat]
+  docs_url: https://docs.anthropic.com/en/api/overview
+
+- name: azure-openai
+  adapter: openai
+  base_url: ""
+  key_header: api-key
+  types: [chat, embedding]
+  docs_url: https://learn.microsoft.com/azure/ai-foundry/openai/reference
+
+- name: bedrock
+  adapter: bedrock
+  base_url: https://bedrock-runtime.{region}.amazonaws.com
+  auth: aws_sigv4
+  types: [chat]
+  docs_url: https://docs.aws.amazon.com/bedrock/latest/APIReference/API_runtime_Converse.html
+
+- name: cerebras
+  adapter: openai
+  base_url: https://api.cerebras.ai/v1
+  dialect:
+    thinking: reasoning_effort
+  types: [chat]
+  docs_url: https://inference-docs.cerebras.ai/api-reference/chat-completions
+
+- name: deepgram
+  adapter: deepgram
+  base_url: https://api.deepgram.com
+  types: [transcription, speech]
+  docs_url: https://developers.deepgram.com/reference
+
+- name: deepseek
+  adapter: openai
+  base_url: https://api.deepseek.com
+  dialect:
+    thinking: none
+  types: [chat]
+  docs_url: https://api-docs.deepseek.com/
+
+- name: elevenlabs
+  adapter: elevenlabs
+  base_url: https://api.elevenlabs.io
+  types: [speech, transcription]
+  docs_url: https://elevenlabs.io/docs/api-reference
+
+- name: fireworks
+  adapter: openai
+  base_url: https://api.fireworks.ai/inference/v1
+  dialect:
+    thinking: reasoning_effort
+  types: [chat, embedding]
+  docs_url: https://docs.fireworks.ai/api-reference
+
+- name: gemini
+  adapter: gemini
+  base_url: https://generativelanguage.googleapis.com/v1beta
+  platform: ai_studio
+  types: [chat, embedding]
+  docs_url: https://ai.google.dev/api
+
+- name: groq
+  adapter: openai
+  base_url: https://api.groq.com/openai/v1
+  dialect:
+    thinking: reasoning_effort
+  types: [chat, transcription]
+  docs_url: https://console.groq.com/docs/api-reference
+
+- name: lmstudio
+  adapter: openai
+  base_url: http://localhost:1234/v1
+  dialect:
+    thinking: none
+  types: [chat, embedding]
+  docs_url: https://lmstudio.ai/docs/app/api/endpoints/openai
+
+- name: mistral
+  adapter: mistral
+  base_url: https://api.mistral.ai
+  types: [ocr]
+  docs_url: https://docs.mistral.ai/api/
+
+- name: ollama
+  adapter: openai
+  base_url: http://localhost:11434/v1
+  dialect:
+    thinking: none
+  types: [chat, embedding]
+  docs_url: https://github.com/ollama/ollama/blob/main/docs/openai.md
+
+- name: openai
+  adapter: openai
+  base_url: https://api.openai.com/v1
+  types: [chat, embedding, transcription, speech, image]
+  docs_url: https://platform.openai.com/docs/api-reference
+
+- name: openrouter
+  adapter: openai
+  base_url: https://openrouter.ai/api/v1
+  dialect:
+    thinking: reasoning
+    cost_field: openrouter
+  types: [chat]
+  docs_url: https://openrouter.ai/docs/api-reference/overview
+
+- name: together
+  adapter: openai
+  base_url: https://api.together.xyz/v1
+  types: [chat, embedding, rerank]
+  docs_url: https://docs.together.ai/reference
+
+- name: vertex-anthropic
+  adapter: anthropic
+  base_url: https://{region}-aiplatform.googleapis.com
+  auth: google_service_account
+  platform: vertex
+  types: [chat]
+  docs_url: https://cloud.google.com/vertex-ai/generative-ai/docs/partner-models/claude
+
+- name: vertex-gemini
+  adapter: gemini
+  base_url: https://{region}-aiplatform.googleapis.com
+  auth: google_service_account
+  platform: vertex
+  types: [chat, embedding]
+  docs_url: https://cloud.google.com/vertex-ai/generative-ai/docs/model-reference/inference
+
+- name: vllm
+  adapter: openai
+  base_url: http://localhost:8000/v1
+  dialect:
+    thinking: chat_template_kwargs
+  types: [chat, embedding, rerank]
+  docs_url: https://docs.vllm.ai/en/latest/serving/openai_compatible_server.html
+
+- name: xai
+  adapter: openai
+  base_url: https://api.x.ai/v1
+  dialect:
+    thinking: reasoning_effort
+  types: [chat, image]
+  docs_url: https://docs.x.ai/docs/api-reference
