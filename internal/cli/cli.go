@@ -315,9 +315,17 @@ func commandHelp(w io.Writer, cmd catalog.Command) {
 	fmt.Fprint(w, b.String())
 }
 
-// writeFlagHelp writes one flag's line of a command's help: "  --name kind   help".
+// flagColumn is the width of the flag names in a command's help; the help starts after it.
+const flagColumn = 28
+
+// writeFlagHelp writes one flag's line of a command's help: "  --name kind   help". A name wider than the
+// column puts its help on the next line, at the column.
 func writeFlagHelp(b *strings.Builder, name, help string) {
-	b.WriteString(strings.TrimRight(fmt.Sprintf("  %-28s %s", name, help), " ") + "\n")
+	if len(name) > flagColumn && help != "" {
+		b.WriteString("  " + name + "\n")
+		name = ""
+	}
+	b.WriteString(strings.TrimRight(fmt.Sprintf("  %-*s %s", flagColumn, name, help), " ") + "\n")
 }
 
 const versionUsageLine = "Usage: bobr version [--json]\n"

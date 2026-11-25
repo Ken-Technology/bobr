@@ -200,7 +200,9 @@ func TestPrepareDefaultsAndSpecs(t *testing.T) {
 // op set given only empty values would send {"settings":{}} and print "is unchanged": a usage error instead.
 func TestOpSetEmptyPatch(t *testing.T) {
 	set := mustFind(t, "op", "set")
-	const want = "give a value for at least one of --model, --thinking, --max-tokens, --temperature, --sensitive, --vendors: an empty value or 0 changes nothing"
+	const want = "give a value for at least one of --model, --thinking, --max-tokens, --temperature, --sensitive, --vendors, " +
+		"--cache-response, --cache-ttl, --cache-scope, --cache-sampling, --cache-buckets, --cache-ignore, --cache-plan, --cache-hold, " +
+		"--cache-predict: an empty value or 0 changes nothing"
 	for _, v := range []Values{
 		{"name": "support.reply", "max-tokens": 0},
 		{"name": "support.reply", "model": ""},
