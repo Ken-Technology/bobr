@@ -13,6 +13,8 @@ import { EmptyState, ErrorState, Icon, type IconName, Kbd, Panel, Pill, Status }
 import type { TenantKeyList } from '../registry/registry';
 import { errorWords, finishNote, pickOf, span, statusOf } from './calls';
 import { LIMIT, type Parsed, parseRequest, parseResponse, type Turn } from './capture';
+import { MediaFacts } from './MediaFacts';
+import { Verdicts } from './Verdicts';
 
 const is404 = (e: unknown) => e instanceof ApiError && e.status === 404;
 
@@ -226,6 +228,15 @@ function Detail({ id, attempts }: { id: string; attempts: CallRow[] }) {
       <div className="att">{attempts.map((a, i) => <Attempt key={a.id || i} a={a} />)}</div>
       <h3 className="ps-h">Tokens</h3>
       <Tokens a={last} />
+      <MediaFacts a={last} />
+      {last.type === 'evaluation' && last.status === 'ok' && (
+        <>
+          <h3 className="ps-h">Verdicts</h3>
+          {last.sensitive
+            ? <Note icon="lock" title="Not stored">{`${last.operation} is marked sensitive. bobr keeps no verdicts for it.`}</Note>
+            : <Verdicts callId={last.call_id || id} />}
+        </>
+      )}
       <h3 className="ps-h">Captured text</h3>
       <Captured id={id} attempts={attempts} />
     </>
