@@ -17,7 +17,7 @@ scripts/demo.sh up &&
 
 ## Keys and the operation
 
-Every route takes a bobr key in `Authorization: Bearer <key>`. A key of any role works: `call`, `read`, `change` or `admin`. `POST /v1/messages` also takes the key in `x-api-key`, the header Anthropic's clients send. Give each app its own `call` key: the lowest role, enough to make calls and report rows. The examples below use `$BOBR_KEY`, the demo's admin key; a `call` key works the same everywhere on this page except for `settings` on the native route.
+Every route takes a bobr key in `Authorization: Bearer <key>`. A key of any role works: `call`, `read`, `change` or `admin`. `POST /v1/messages` also takes the key in `x-api-key`, the header Anthropic's clients send. Give each app its own `call` key: the lowest role, enough to make calls and report rows. The examples below use `$BOBR_KEY`, the demo's admin key; a `call` key works the same on every route of this page, except for `settings` on the native route.
 
 ```sh test
 APP_KEY=$(bobr key create my-app --role call --reason "the support app's key" --json | jq -r .key)
@@ -31,7 +31,7 @@ curl -s -o /dev/null -w '%{http_code}\n' "$BOBR_URL/v1/chat/completions" \
 200
 ```
 
-`X-Bobr-Operation` names the operation the call is. When the registry knows it, the registry decides the model, the vendor and the settings, and a `model` in the body changes nothing once the operation has a model of its own. When the registry does not know the name, or the call names none, the call runs on the body's `model`. A name the registry has not seen is registered under the group `unsorted` with no settings, so its calls keep their own model until someone sets one. A call with a run tag (`X-Bobr-Run`) registers nothing. A call with neither an operation nor a model answers 400 `invalid`.
+`X-Bobr-Operation` names the operation the call is. When the registry knows the operation, the registry decides the model, the vendor and the settings, and the body's `model` counts only when the registry sets no model. When the registry does not know the name, or the call names none, the call runs on the body's `model`. A name the registry has not seen is registered under the group `unsorted` with no settings, so its calls keep running on their own model until someone sets one. A call with a run tag (`X-Bobr-Run`) registers nothing. A call with neither an operation nor a model answers 400 `invalid`.
 
 ```sh test
 curl -sS -o /dev/null -D - "$BOBR_URL/v1/chat/completions" \
