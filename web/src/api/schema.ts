@@ -7093,7 +7093,7 @@ export interface components {
              *     expired: false when the capture failed to store or was removed.
              */
             has_capture?: boolean;
-            /** @description Why the response cache bypassed, refreshed or did not store. */
+            /** @description Why the response cache answered as it did: set for off, bypass, refresh and miss; empty on a hit. */
             cache_reason?: string;
             /** @description On a cache hit, the `call_id` whose answer was served. */
             cache_hit_of?: string;
@@ -10911,7 +10911,8 @@ export interface components {
         /**
          * @description One row. `keys` holds one value per key and time column (`_other` for
          *     the folded rest; a time key is the bucket's start in RFC 3339, UTC).
-         *     `values` holds one value per measure, null when it has none.
+         *     `values` holds one value per measure, in the order of `measures`; a
+         *     ratio or a percentile over no rows is 0.
          */
         QueryRow: {
             keys: string[];
@@ -12105,7 +12106,7 @@ export interface components {
         Cache: "off" | "hit" | "miss" | "partial" | "bypass" | "refresh";
         /** @description On a cache hit, the stored answer's age in whole seconds. */
         CacheAge: number;
-        /** @description Why the response cache bypassed, refreshed or did not store the answer. */
+        /** @description Why the response cache answered as it did: set for off, bypass, refresh and miss; empty on a hit. */
         CacheReason: string;
         /**
          * @description An RFC 8941 dictionary for the budget closest to its limit: `name`,
