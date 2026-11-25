@@ -27,6 +27,6 @@ func init() {
 			spec := core.GroupSpec{Settings: settings, Owners: v.List("owner")}
 			return putObject(core.KindGroup, v.String("name"), spec, true), nil
 		},
-		Print: printWrite,
+		Print: printSettingsWrite,
 	})
 }
