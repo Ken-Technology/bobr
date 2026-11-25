@@ -1,0 +1,131 @@
+// Copyright 2026 The bobr Authors
+// SPDX-License-Identifier: Apache-2.0
+
+import { describe, expect, it } from 'vitest';
+import { ApiError } from '../../api/client';
+import type { ApiObject, GroupSpec, OperationSpec } from '../../api/types';
+import { claimBadges, effectivePicks, effectivePrivacy, effectiveUse, isNotBuilt, narrow, type OpView, type PickPolicy, privacyText } from './registry';
+
+// view is an operation's OpView with its own settings and its group's.
+function view(op: OperationSpec['settings'], group?: GroupSpec['settings']): OpView {
+  const spec: OperationSpec = { group: 'support', type: 'chat', settings: op };
+  const object = { project: 'demo', kind: 'operation', name: 'support.private', version: 1, spec } as unknown as ApiObject;
+  return { object, name: 'support.private', spec, group: group ? { settings: group } : undefined, settings: {} };
+}
+
+describe('claimBadges', () => {
+  it('lists zdr, no training and each region, with the evidence on an account claim', () => {
+    expect(claimBadges({ zdr: 'account', no_training: 'account', regions: ['eu-west-1'], evidence: 'test DPA' })).toEqual([
+      { text: 'ZDR account', title: 'Evidence: test DPA' },
+      { text: 'no training account', title: 'Evidence: test DPA' },
+      { text: 'region eu-west-1' },
+    ]);
+  });
+
+  it('says on request for a request claim, and nothing for none', () => {
+    expect(claimBadges({ zdr: 'request' })).toEqual([{ text: 'ZDR on request', title: 'Asked for on each call that needs it' }]);
+    expect(claimBadges({ no_training: 'request', zdr: '' })).toEqual([{ text: 'no training on request', title: 'Asked for on each call that needs it' }]);
+    expect(claimBadges({})).toEqual([]);
+    expect(claimBadges(undefined)).toEqual([]);
+  });
+
+  it('leaves the title out of an account claim without evidence', () => {
+    expect(claimBadges({ zdr: 'account' })).toEqual([{ text: 'ZDR account', title: undefined }]);
+  });
+});
+
+describe('narrow', () => {
+  it('only narrows', () => {
+    expect(narrow({ zdr: true }, { regions: ['eu'] })).toEqual({ zdr: true, regions: ['eu'] });
+    expect(narrow({ regions: ['eu', 'us'] }, { regions: ['eu'] })).toEqual({ regions: ['eu'] });
+    expect(narrow({ regions: ['eu'] }, { regions: ['eu-west-1'] })).toEqual({ regions: ['eu-west-1'] });
+    expect(narrow({ regions: ['us'] }, { regions: ['eu'] })).toEqual({ regions: ['none'] });
+    expect(narrow(undefined, undefined)).toEqual({});
+  });
+
+  it('ORs the booleans and drops what is false or empty', () => {
+    expect(narrow({ zdr: false, no_training: true, regions: [] }, { zdr: true })).toEqual({ zdr: true, no_training: true });
+  });
+
+  it('copies one side\'s regions, and keeps a sorted list without duplicates', () => {
+    const a = { regions: ['us'] };
+    const out = narrow(a, {});
+    expect(out).toEqual({ regions: ['us'] });
+    expect(out.regions).not.toBe(a.regions);
+    expect(narrow({ regions: ['eu-west-1', 'eu'] }, { regions: ['eu'] })).toEqual({ regions: ['eu', 'eu-west-1'] });
+  });
+
+  it('sorts and dedupes one side\'s regions, as the server and the ledger write them', () => {
+    expect(narrow({ regions: ['us', 'eu', 'us'] }, undefined)).toEqual({ regions: ['eu', 'us'] });
+    expect(narrow(undefined, { regions: ['us', 'eu'] })).toEqual({ regions: ['eu', 'us'] });
+    expect(privacyText(effectivePrivacy(view({ privacy: { regions: ['us', 'eu'] } })).need)).toBe('region=eu, region=us');
+  });
+
+  it('does not take a label that only starts with the other without a dash', () => {
+    expect(narrow({ regions: ['eu'] }, { regions: ['europe'] })).toEqual({ regions: ['none'] });
+  });
+});
+
+describe('privacyText', () => {
+  it('writes a requirement as the header does', () => {
+    expect(privacyText({ regions: ['eu'], no_training: true, zdr: true })).toBe('zdr, no-training, region=eu');
+    expect(privacyText({ regions: ['eu', 'us'] })).toBe('region=eu, region=us');
+    expect(privacyText({})).toBe('');
+    expect(privacyText(undefined)).toBe('');
+  });
+});
+
+describe('effectivePrivacy', () => {
+  it('narrows over the levels and names each level that sets something', () => {
+    const got = effectivePrivacy(view({ privacy: { regions: ['eu'] } }, { privacy: { zdr: true } }));
+    expect(got.need).toEqual({ zdr: true, regions: ['eu'] });
+    expect(got.levels).toEqual([
+      { source: 'group', need: { zdr: true } },
+      { source: 'operation', need: { regions: ['eu'] } },
+    ]);
+  });
+
+  it('skips a level whose privacy sets nothing, and adds the variant', () => {
+    const got = effectivePrivacy(view({ privacy: { zdr: false, regions: [] } }), { name: 'a', weight: 1, settings: { privacy: { no_training: true } } });
+    expect(got.need).toEqual({ no_training: true });
+    expect(got.levels.map((l) => l.source)).toEqual(['variant']);
+  });
+});
+
+describe('effectivePicks', () => {
+  it('takes the narrowest level that sets a list, an empty one included', () => {
+    const got = effectivePicks(view({ picks: { models: [] } }, { picks: { models: [{ model: 'alt-1' }] } }));
+    expect(got).toEqual({ policy: { models: [] }, source: 'operation' });
+  });
+
+  it('is undefined when no level sets one', () => {
+    expect(effectivePicks(view({}))).toBeUndefined();
+  });
+
+  it('reads a stored picks: {} (models null) as an empty list', () => {
+    const stored = { models: null } as unknown as PickPolicy;
+    expect(effectivePicks(view({ picks: stored }))).toEqual({ policy: { models: [] }, source: 'operation' });
+    expect(effectivePicks(view({}, { picks: stored }))).toEqual({ policy: { models: [] }, source: 'group' });
+  });
+});
+
+describe('effectiveUse', () => {
+  it('is use with no source when no level sets it', () => {
+    expect(effectiveUse(view({}))).toEqual({ use: 'use' });
+    expect(effectiveUse(view({ tenant_keys: '' }))).toEqual({ use: 'use' });
+  });
+
+  it('takes the narrowest level that sets it', () => {
+    expect(effectiveUse(view({ tenant_keys: 'required' }, { tenant_keys: 'off' }))).toEqual({ use: 'required', source: 'operation' });
+  });
+});
+
+describe('isNotBuilt', () => {
+  it('tells a stub route from a real error', () => {
+    expect(isNotBuilt(new ApiError(404, 'not_found', 'GET /admin/v1/privacy/check is not built yet'))).toBe(true);
+    expect(isNotBuilt(new ApiError(404, 'not_found', 'operation x does not exist'))).toBe(false);
+    expect(isNotBuilt(new ApiError(500, 'not_found', 'GET /admin/v1/privacy/check is not built yet'))).toBe(false);
+    expect(isNotBuilt(new ApiError(500, 'internal', 'GET /admin/v1/privacy/check is not built yet'))).toBe(false);
+    expect(isNotBuilt(new Error('GET /admin/v1/privacy/check is not built yet'))).toBe(false);
+  });
+});

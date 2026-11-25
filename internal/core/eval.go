@@ -817,8 +817,8 @@ type DatasetStore interface {
 // RunStore holds runs, results and scores, the run leases and the reuse lookups.
 type RunStore interface {
 	CreateRun(ctx context.Context, r *EvalRun) error
-	GetRun(ctx context.Context, project, id string) (*EvalRun, error)
-	ListRuns(ctx context.Context, project string, f RunFilter) (runs []EvalRun, nextCursor string, err error)
+	GetEvalRun(ctx context.Context, project, id string) (*EvalRun, error)
+	ListEvalRuns(ctx context.Context, project string, f RunFilter) (runs []EvalRun, nextCursor string, err error)
 	// UpdateRun writes r's Status, StopReason, ResumeAt, CapUSD, SpentUSD, Context, Summary and
 	// FinishedAt. With ifStatus, it writes only when the stored status is one of them, else it
 	// answers an error wrapping ErrConflict.
@@ -831,7 +831,7 @@ type RunStore interface {
 	PutScores(ctx context.Context, k EvalKeys, scores []Score) error
 	ListScores(ctx context.Context, k EvalKeys, project string, f ScoreFilter) ([]Score, error)
 	ClaimRun(ctx context.Context, project, id, owner string, staleAfter time.Duration) (claimed bool, err error)
-	Heartbeat(ctx context.Context, project, id, owner string) (held bool, err error)
+	HeartbeatRun(ctx context.Context, project, id, owner string) (held bool, err error)
 	FindReusable(ctx context.Context, k EvalKeys, project string, key ReuseKey) (*EvalResult, error)
 	FindVerdict(ctx context.Context, k EvalKeys, project string, key VerdictKey) ([]Score, error)
 	ExpireOutputs(ctx context.Context, now time.Time) (deleted int64, err error)
