@@ -210,8 +210,7 @@ export class Bobr {
     if (req.model) body.model = req.model;
     const res = await this.send(`${this.url}${path}`, { method: "POST", headers, body: JSON.stringify(body) }, req.signal);
     if (res instanceof NoAnswer) throw this.unreachable(res);
-    if (proxyAnswered(res)) {
-      res.body?.cancel().catch(() => {});
+    if (await proxyDown(res)) {
       throw new BobrError("gateway_unreachable", `bobr at ${this.url} answered ${res.status} with no X-Bobr-Call-Id, and ${what} never falls back to a vendor`, 0);
     }
     if (res.status !== 200) throw await errorFrom(res);

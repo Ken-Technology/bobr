@@ -2,6 +2,7 @@
   "name": "adapters_evaluate_gateway_down",
   "description": "With the gateway down, evaluation and OCR answer gateway_unreachable and call no vendor.",
   "steps": [
+    {"sdk": {"op": "resolve", "operation": "support.reply"}, "expect": {"ok": true}},
     {"gateway": "stop"},
     {"sdk": {"op": "evaluate", "operation": "lead.fit",
              "items": [{"id": "c1", "text": "A payroll tool for mid-size firms."}, {"id": "c2", "text": "A bakery open since 1998."}],
@@ -10,6 +11,10 @@
                            {"id": "intent", "kind": "score", "instructions": "Buying intent", "levels": ["low", "medium", "high"]}]},
      "expect": {"ok": false, "error": {"code": "gateway_unreachable", "status": 0, "call_id": "", "retryable": false}}},
     {"sdk": {"op": "ocr", "operation": "doc.read", "document": {"type": "document_url", "document_url": "https://example.com/deck.pdf"}},
+     "expect": {"ok": false, "error": {"code": "gateway_unreachable", "status": 0, "call_id": "", "retryable": false}}},
+    {"sdk": {"op": "evaluate", "operation": "support.reply",
+             "items": [{"id": "c1", "text": "A payroll tool for mid-size firms."}],
+             "questions": [{"id": "b2b", "kind": "boolean", "instructions": "Does it sell to businesses?"}]},
      "expect": {"ok": false, "error": {"code": "gateway_unreachable", "status": 0, "call_id": "", "retryable": false}}},
     {"gateway": "start"},
     {"gateway": "unavailable"},

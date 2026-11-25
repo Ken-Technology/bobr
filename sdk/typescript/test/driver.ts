@@ -56,9 +56,9 @@ function info(r: CallInfo): Msg {
   return { call_id: r.callId, vendor: r.vendor, model: r.model, variant: r.variant, cost_usd: r.costUsd, fell_back: r.fellBack, via: r.via };
 }
 
-// items maps the message's items to the SDK's: each part's image_url is imageUrl.
-function items(list: Msg[] = []): EvalItem[] {
-  return list.map((it) => ({
+// items maps the message's items to the SDK's: each part's image_url is imageUrl. Absent or null is none.
+function items(list: Msg[] | null | undefined): EvalItem[] {
+  return (list ?? []).map((it) => ({
     id: it.id, text: it.text, json: it.json,
     parts: it.parts?.map((p: Msg) => ({ type: p.type, text: p.text, imageUrl: p.image_url })),
   }));
@@ -134,7 +134,8 @@ async function handle(m: Msg): Promise<Msg> {
         ...scope(m), pages: m.pages, includeImageBase64: m.include_image_base64,
         document: { type: d.type, documentUrl: d.document_url, imageUrl: d.image_url, documentName: d.document_name },
       });
-      return { ok: true, pages: r.pages, pages_processed: r.pagesProcessed, ...info(r) };
+      const pages = r.pages.map((p) => ({ index: p.index, markdown: p.markdown })); // the driver table's fields
+      return { ok: true, pages, pages_processed: r.pagesProcessed, ...info(r) };
     }
     case "outcome": {
       const r = await client.outcome({

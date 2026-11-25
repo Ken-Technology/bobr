@@ -1275,7 +1275,10 @@ test("R17: evaluate sends snake_case with R2's headers, reads each answer field 
 
 test("R17: ocr sends Mistral's document shape and reads the pages, with pages_processed 0 when absent", async () => {
   const seen: Seen[] = [];
-  const answer = { pages: [{ index: 0, markdown: "# Page 1", images: [], dimensions: null }, { index: "1", markdown: 2 }], model: "m" };
+  const answer = {
+    pages: [{ index: 0, markdown: "# Page 1", images: [{ id: "img-0", image_base64: "data:image/png;base64,AA==" }, 3], dimensions: null }, { index: "1", markdown: 2 }],
+    model: "m",
+  };
   const client = new Bobr({ url: "http://bobr.test", key: "k", fetch: fakeFetch(seen, () => Response.json(answer, { headers: bobrHeaders })) });
   const r = await client.ocr({
     operation: "doc.read", pages: [0, 1], includeImageBase64: true,
@@ -1285,7 +1288,10 @@ test("R17: ocr sends Mistral's document shape and reads the pages, with pages_pr
   assert.deepEqual(seen[0].body, {
     document: { type: "document_url", document_url: "https://example.com/a.pdf", document_name: "a.pdf" }, pages: [0, 1], include_image_base64: true,
   });
-  assert.deepEqual(r.pages, [{ index: 0, markdown: "# Page 1" }, { index: 0, markdown: "" }]);
+  assert.deepEqual(r.pages, [
+    { index: 0, markdown: "# Page 1", images: [{ id: "img-0", image_base64: "data:image/png;base64,AA==" }] },
+    { index: 0, markdown: "", images: [] },
+  ]);
   assert.equal(r.pagesProcessed, 0);
   assert.equal(r.callId, "c1");
 });
@@ -1311,6 +1317,19 @@ test("R17: with the gateway down, evaluate and ocr throw gateway_unreachable and
     assert.equal(seen.length, 2);
     assert.ok(seen.every((s) => s.url.startsWith("http://bobr.test/v1/")));
     assert.equal(await client.flush(), 0);
+  }
+});
+
+test("R17, R5: a 502 or 503 with a final code and no call id is bobr's own error, not gateway_unreachable", async () => {
+  for (const [status, code] of [[502, "tenant_key_rejected"], [503, "privacy_unmet"]] as const) {
+    const seen: Seen[] = [];
+    const client = new Bobr({ url: "http://bobr.test", key: "k", fetch: fakeFetch(seen, () =>
+      Response.json({ error: { code, message: `bobr said ${code}` } }, { status, headers: { "x-should-retry": "true" } })) });
+    await assert.rejects(client.evaluate({ operation: "lead.fit", items: [{ id: "c1", text: "a" }], questions: [{ id: "q", kind: "boolean", instructions: "?" }] }),
+      isError(code, status, (e) => !e.retryable && e.callId === ""));
+    await assert.rejects(client.ocr({ operation: "doc.read", document: { type: "document_url", documentUrl: "https://example.com/a.pdf" } }),
+      isError(code, status, (e) => !e.retryable));
+    assert.equal(seen.length, 2);
   }
 });
 

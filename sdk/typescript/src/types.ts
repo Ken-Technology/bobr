@@ -280,6 +280,7 @@ export interface OcrRequest extends CallScope {
 export interface OcrPage {
   index: number;
   markdown: string;
+  images: Record<string, unknown>[]; // the vendor's image objects, as bobr sent them; with includeImageBase64 they carry the images
 }
 
 export interface OcrResult extends CallInfo {

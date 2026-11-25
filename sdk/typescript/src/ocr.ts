@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // The OCR call of R17: the body of POST /v1/ocr, in Mistral's shape, and the reader of its answer.
-import { callInfo, num, str } from "./evaluate.js";
-import { isObject } from "./openai.js";
+import { callInfo, num } from "./evaluate.js";
+import { isObject, str } from "./openai.js";
 import type { OcrRequest, OcrResult } from "./types.js";
 
 // ocrBody is the body of POST /v1/ocr (R17): snake_case, and only the fields that are set. The model is added
@@ -20,14 +20,14 @@ export function ocrBody(req: OcrRequest): Record<string, unknown> {
   return body;
 }
 
-// readOcr is R17's OCR result: each page's index and markdown, and pages_processed from usage_info (0 when
-// absent). Each field is read with its own type; unknown fields are ignored.
+// readOcr is R17's OCR result: each page's index, markdown and images (as bobr sent them), and pages_processed
+// from usage_info (0 when absent). Each field is read with its own type; unknown fields are ignored.
 export function readOcr(json: Record<string, unknown>, h: Headers): OcrResult {
   const pages = Array.isArray(json.pages) ? json.pages.filter(isObject) : [];
   const info = isObject(json.usage_info) ? json.usage_info : {};
   return {
     ...callInfo(h),
-    pages: pages.map((p) => ({ index: num(p.index) ?? 0, markdown: str(p.markdown) })),
+    pages: pages.map((p) => ({ index: num(p.index) ?? 0, markdown: str(p.markdown), images: Array.isArray(p.images) ? p.images.filter(isObject) : [] })),
     pagesProcessed: num(info.pages_processed) ?? 0,
   };
 }

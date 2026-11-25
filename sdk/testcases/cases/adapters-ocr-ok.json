@@ -10,6 +10,13 @@
                        "last_body": {"model": "mistral-ocr-latest", "document": {"type": "document_url", "document_url": "https://example.com/deck.pdf"}}}},
     {"expect_gateway": {"route": "POST /v1/ocr", "count": 1, "last_header": {"X-Bobr-Operation": "doc.read"}}},
     {"expect_ledger": {"count": 1, "rows": [{"operation": "doc.read", "vendor": "fake-mi", "type": "ocr", "status": "ok",
-                                             "usage": {"units": 3, "unit_kind": "page"}}]}}
+                                             "usage": {"units": 3, "unit_kind": "page"}}]}},
+    {"sdk": {"op": "ocr", "operation": "doc.new", "model": "ocr-x", "tenant": "t1", "entity": "e1", "unit": "u1", "session": "s1", "run": "r1",
+             "traceparent": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01",
+             "document": {"type": "document_url", "document_url": "https://example.com/deck.pdf"}},
+     "expect": {"ok": true, "via": "gateway", "vendor": "fake-mi", "model": "ocr-x", "pages_processed": 3}},
+    {"expect_gateway": {"route": "POST /v1/ocr", "count": 2,
+                        "last_header": {"X-Bobr-Operation": "doc.new", "X-Bobr-Tenant": "t1", "X-Bobr-Entity": "e1", "X-Bobr-Unit": "u1",
+                                        "X-Bobr-Session": "s1", "X-Bobr-Run": "r1", "traceparent": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01"}}}
   ]
 }

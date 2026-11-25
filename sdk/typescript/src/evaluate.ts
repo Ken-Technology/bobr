@@ -2,14 +2,10 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // The evaluation call of R17: the body of POST /v1/evaluations and the reader of its answer.
-import { headerResult, isObject } from "./openai.js";
+import { headerResult, isObject, str } from "./openai.js";
 import type { CallInfo, EvalAnswer, EvalItem, EvalQuestion, EvalRequest, EvalResult } from "./types.js";
 
 type Json = Record<string, unknown>;
-
-export function str(v: unknown): string {
-  return typeof v === "string" ? v : "";
-}
 
 // num is v when it is a finite number, else undefined.
 export function num(v: unknown): number | undefined {

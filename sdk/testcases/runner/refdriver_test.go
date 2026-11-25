@@ -1232,7 +1232,7 @@ func (c *refClient) typeCall(m msg) (map[string]any, *sdkError) {
 		return nil, &sdkError{Code: "bad_response", Message: "bobr's answer is not a JSON object", Status: 200, CallID: resp.Header.Get(core.HeaderCallID)}
 	}
 	res := result(resp.Header)
-	for _, k := range []string{"text", "finish_reason", "usage", "trace_id", "cache"} {
+	for _, k := range []string{"text", "finish_reason", "usage", "trace_id", "payer", "privacy", "cache"} {
 		delete(res, k)
 	}
 	if cost, err := strconv.ParseFloat(resp.Header.Get(core.HeaderCost), 64); err == nil {
@@ -1242,7 +1242,10 @@ func (c *refClient) typeCall(m msg) (map[string]any, *sdkError) {
 		pages := []any{}
 		list, _ := out["pages"].([]any)
 		for _, p := range list {
-			p, _ := p.(map[string]any)
+			p, ok := p.(map[string]any)
+			if !ok {
+				continue // as the TypeScript SDK reads it: an entry that is not an object is skipped
+			}
 			index, _ := p["index"].(float64)
 			markdown, _ := p["markdown"].(string)
 			pages = append(pages, map[string]any{"index": index, "markdown": markdown})
@@ -1252,18 +1255,25 @@ func (c *refClient) typeCall(m msg) (map[string]any, *sdkError) {
 		res["pages"], res["pages_processed"] = pages, processed
 		return res, nil
 	}
-	verdicts, _ := out["verdicts"].([]any)
-	for _, v := range verdicts {
-		v, _ := v.(map[string]any)
-		answers, _ := v["answers"].([]any)
-		for _, a := range answers {
-			if a, ok := a.(map[string]any); ok && a["abstained"] == nil { // bobr leaves it out when false
-				a["abstained"] = false
+	verdicts := []any{} // each verdict and answer that is an object, as the TypeScript SDK reads them
+	list, _ := out["verdicts"].([]any)
+	for _, v := range list {
+		v, ok := v.(map[string]any)
+		if !ok {
+			continue
+		}
+		answers := []any{}
+		all, _ := v["answers"].([]any)
+		for _, a := range all {
+			if a, ok := a.(map[string]any); ok {
+				if a["abstained"] == nil { // bobr leaves it out when false
+					a["abstained"] = false
+				}
+				answers = append(answers, a)
 			}
 		}
-	}
-	if verdicts == nil {
-		verdicts = []any{}
+		v["answers"] = answers
+		verdicts = append(verdicts, v)
 	}
 	usage, _ := out["usage"].(map[string]any)
 	units, _ := usage["units"].(float64)
@@ -1874,6 +1884,62 @@ func TestRefDriverRequestNotSent(t *testing.T) {
 		}
 		if e, _ := ans["error"].(map[string]any); ans["ok"] != false || e["code"] != "driver" {
 			t.Errorf("%s: call = %v, want the error code driver", c.name, ans)
+		}
+	}
+}
+
+// TestRefTypeCallAnswers pins the reference driver's evaluate and ocr answers (R17) to the fields of the driver
+// table: none of the other call fields bobr's headers carry (trace_id, payer, privacy, cache). In a malformed
+// answer, a verdict, answer or page that is not an object is skipped, as the TypeScript SDK skips it.
+func TestRefTypeCallAnswers(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		for k, v := range map[string]string{
+			core.HeaderCallID: "c1", core.HeaderVendor: "v", core.HeaderModel: "m", core.HeaderVariant: "default", core.HeaderCost: "0.5",
+			core.HeaderTraceID: "t1", core.HeaderPayer: "operator", core.HeaderPrivacy: "zdr", core.HeaderCache: "miss",
+		} {
+			w.Header().Set(k, v)
+		}
+		w.Header().Set("Content-Type", "application/json")
+		if r.URL.Path == "/v1/ocr" {
+			_, _ = io.WriteString(w, `{"pages": [{"index": 0, "markdown": "# Page 1"}, 7, null], "usage_info": {"pages_processed": 1}}`)
+			return
+		}
+		_, _ = io.WriteString(w, `{"id": "c1", "verdicts": [{"item": "a", "answers": [{"question": "q", "kind": "boolean", "boolean": true}, "x"]}, 3],`+
+			`"usage": {"units": 1, "unit_kind": "vendor_unit"}}`)
+	}))
+	defer srv.Close()
+	d := newRefDriver(t)
+	if ans, err := d.Send(map[string]any{"op": "config", "url": srv.URL, "key": "k", "timeout_ms": 2000, "resolve_ttl_ms": 300000}); err != nil || ans["ok"] != true {
+		t.Fatalf("config = %v, %v", ans, err)
+	}
+	info := []string{"ok", "call_id", "vendor", "model", "variant", "cost_usd", "fell_back", "via"}
+	for _, c := range []struct {
+		msg        map[string]any
+		keys       []string
+		field, out string // one field of the answer, as JSON
+	}{
+		{map[string]any{"op": "evaluate", "operation": "lead.fit", "items": []any{}, "questions": []any{}},
+			append([]string{"id", "verdicts", "usage"}, info...),
+			"verdicts", `[{"answers":[{"abstained":false,"boolean":true,"kind":"boolean","question":"q"}],"item":"a"}]`},
+		{map[string]any{"op": "ocr", "operation": "doc.read", "document": map[string]any{"type": "document_url", "document_url": "https://example.com/a.pdf"}},
+			append([]string{"pages", "pages_processed"}, info...),
+			"pages", `[{"index":0,"markdown":"# Page 1"}]`},
+	} {
+		ans, err := d.Send(c.msg)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var keys []string
+		for k := range ans {
+			keys = append(keys, k)
+		}
+		slices.Sort(keys)
+		slices.Sort(c.keys)
+		if !slices.Equal(keys, c.keys) {
+			t.Errorf("%s answers the fields %v, want %v: %v", c.msg["op"], keys, c.keys, ans)
+		}
+		if b, _ := json.Marshal(ans[c.field]); string(b) != c.out {
+			t.Errorf("%s: %s = %s, want %s", c.msg["op"], c.field, b, c.out)
 		}
 	}
 }
