@@ -1,0 +1,10 @@
+{
+  "name": "cache_bypass",
+  "description": "A call the response cache must not serve goes to the vendor, and the result gives the reason.",
+  "steps": [
+    {"sdk": {"op": "call", "operation": "support.cached", "messages": [{"role": "user", "content": "Say hi"}]},
+     "expect": {"ok": true, "via": "gateway", "cache": {"status": "bypass", "reason": "no_tenant"}}},
+    {"expect_vendor": {"count": 1}},
+    {"expect_ledger": {"count": 1, "rows": [{"cache_status": "bypass", "cache_reason": "no_tenant"}]}}
+  ]
+}

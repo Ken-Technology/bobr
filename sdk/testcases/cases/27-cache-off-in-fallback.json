@@ -1,0 +1,14 @@
+{
+  "name": "cache_off_in_fallback",
+  "description": "A direct call while the gateway is down has no response cache: its result says off.",
+  "steps": [
+    {"sdk": {"op": "call", "operation": "support.cached", "tenant": "t1", "messages": [{"role": "user", "content": "Say hi"}]},
+     "expect": {"ok": true, "via": "gateway", "cache": {"status": "miss"}}},
+    {"sdk": {"op": "flush"}, "expect": {"ok": true, "pending": 0}},
+    {"gateway": "stop"},
+    {"sdk": {"op": "call", "operation": "support.cached", "tenant": "t1", "messages": [{"role": "user", "content": "Say hi"}],
+             "cache": {"no_cache": true}},
+     "expect": {"ok": true, "via": "direct", "vendor": "fake-a", "cache": {"status": "off", "reason": "", "age_seconds": 0}}},
+    {"expect_vendor": {"count": 2, "last_header": {"X-Bobr-Cache-Control": ""}, "last_body": {"stream": "<absent>"}}}
+  ]
+}

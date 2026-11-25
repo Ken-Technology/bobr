@@ -4516,8 +4516,13 @@ export interface paths {
         /**
          * Vendor bills against the ledger, per vendor and day
          * @description Needs the `read` role. Compares each day a vendor billed with the
-         *     ledger's trusted rows for that vendor and day, and flags the days
-         *     whose difference is above the tolerance.
+         *     ledger's rows for that vendor and UTC day, and flags the days whose
+         *     difference is above the tolerance. The difference is taken against
+         *     every ledger row, trusted or not: the vendor bills every call made
+         *     with its key, including an SDK's direct calls while the gateway was
+         *     down, whose rows arrive untrusted. The trusted cost is shown next to
+         *     it. A day with ledger rows and no bill has no `billed_usd` and is not
+         *     flagged.
          */
         get: operations["reconcileBills"];
         put?: never;
@@ -9577,9 +9582,9 @@ export interface components {
             ledger_usd: number;
             /** @description Absent when the vendor's bill for the day was not imported. */
             billed_usd?: number;
-            /** @description billed - trusted. */
+            /** @description billed_usd - ledger_usd (all rows), rounded to 6 decimals. 0 when there is no bill. */
             diff: number;
-            /** @description diff / trusted, 0 when trusted is 0. */
+            /** @description diff / the larger of billed_usd and ledger_usd, rounded to 4 decimals. 0 when both are 0 or there is no bill. */
             diff_pct: number;
             /** @description The absolute diff_pct is above the tolerance. */
             flag: boolean;
@@ -9607,13 +9612,16 @@ export interface components {
             change: components["schemas"]["Change"];
         };
         BillsImportResult: {
-            /** @description The bills stored, or with `dry_run=true` that would be. */
+            /** @description The bills stored, or with `dry_run=true` that would be. A vendor whose rows all equal the stored ones is not written. */
             imported: number;
-            change: components["schemas"]["Change"];
+            /** @description The one change of kind `bills` the import wrote, with `id` 0 on a dry run. Absent when the import changed nothing. */
+            change?: components["schemas"]["Change"];
         };
         BillReconcileList: {
             /** @description By vendor, then by day. */
             rows: components["schemas"]["BillReconcileRow"][];
+            /** @description The tolerance the rows were flagged with. */
+            tolerance: number;
             /** @description Empty on the last page. */
             next_cursor?: string;
         };
@@ -19843,13 +19851,13 @@ export interface operations {
     reconcileBills: {
         parameters: {
             query?: {
-                /** @description Only days on or after this one, YYYY-MM-DD. */
+                /** @description Only days on or after this one, YYYY-MM-DD. Default 31 days before `until`. */
                 since?: string;
-                /** @description Only days before this one, YYYY-MM-DD. */
+                /** @description Only days before this one, YYYY-MM-DD. Default tomorrow (UTC), so today is in. At most 366 days after `since`. */
                 until?: string;
                 /** @description Only this vendor. */
                 vendor?: string;
-                /** @description The share of the trusted ledger cost a day's difference may reach before it is flagged. Default 0.05. */
+                /** @description The share of the larger of the bill and the ledger cost a day's difference may reach before it is flagged. Default 0.05; 0 also means 0.05. */
                 tolerance?: number;
             };
             header?: never;
