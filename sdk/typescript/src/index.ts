@@ -12,6 +12,8 @@ export type {
   CallResult,
   LedgerRow,
   Message,
+  OutcomeInput,
+  OutcomeResult,
   Price,
   ReportResult,
   ResolveQuery,

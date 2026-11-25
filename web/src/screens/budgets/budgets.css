@@ -1,0 +1,69 @@
+/* Copyright 2026 The bobr Authors */
+/* SPDX-License-Identifier: Apache-2.0 */
+
+/* The budgets screen. Every rule sits under .bud, the screen's root, so nothing reaches another screen. */
+.bud{display:flex;flex-direction:column;flex:1;min-height:0}
+.bud > .empty{padding-bottom:64px}
+.bud .content{max-width:1200px}
+.bud .muted{color:var(--muted)}
+
+/* the state filter */
+.bud .bud-filter{margin-bottom:16px;max-width:100%;overflow-x:auto}
+.bud .bud-n{color:var(--faint);font-variant-numeric:tabular-nums}
+.bud .seg button.on .bud-n{color:var(--muted)}
+.bud .bud-none{min-height:160px}
+
+/* the table: a grid per row, as the spend breakdown */
+.bud .bud-table{width:100%}
+.bud .bud-tr{display:grid;grid-template-columns:minmax(110px,1fr) minmax(0,1.5fr) 150px minmax(170px,1.4fr) 92px 72px 64px;gap:14px;align-items:center;min-height:52px;padding:8px 16px;border-top:1px solid var(--line);font-size:13.5px}
+.bud .bud-table.admin .bud-tr{grid-template-columns:minmax(110px,1fr) minmax(0,1.5fr) 150px minmax(170px,1.4fr) 92px 72px 64px 44px}
+.bud .bud-th{min-height:34px;padding-top:0;padding-bottom:0;font-size:12px;color:var(--muted);border-top:0}
+.bud .bud-tr:not(.bud-th):hover{background:var(--hover)}
+.bud .bud-tr:last-child{border-radius:0 0 10px 10px}
+.bud .bud-name{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.bud .bud-name a{color:var(--text);text-decoration:none}
+.bud .bud-name a:hover{text-decoration:underline;text-underline-offset:3px;text-decoration-thickness:1px}
+.bud .bud-scope{min-width:0;color:var(--text-2);overflow-wrap:anywhere}
+.bud .bud-window,.bud .bud-out{color:var(--muted)}
+.bud .bud-out,.bud .bud-acts{text-align:right}
+.bud .bud-used{display:flex;flex-direction:column;gap:5px;min-width:0}
+.bud .bud-amt{font-size:12px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+
+/* the bar: a track, its fill, and a tick at each alert_at */
+.bud .bud-bar{position:relative;display:block;height:6px;border-radius:4px;background:var(--track)}
+.bud .bud-fill{position:absolute;left:0;top:0;bottom:0;border-radius:4px;background:color-mix(in srgb,var(--text) 40%,var(--track))}
+.bud .bud-fill.warn{background:var(--amber-dot)}
+.bud .bud-fill.fail{background:var(--red-dot)}
+.bud .bud-tick{position:absolute;top:-3px;bottom:-3px;width:1.5px;margin-left:-.75px;border-radius:1px;background:var(--text);opacity:.45}
+
+/* the drawer */
+.bud .bud-form{display:flex;flex-direction:column;gap:14px}
+.bud .bud-acts-row{display:flex;align-items:center;gap:8px}
+.bud textarea.bud-spec{min-height:280px;resize:vertical;font-size:12.5px;line-height:1.55;white-space:pre;tab-size:2}
+.bud .bud-note{margin:0;font-size:13px;color:var(--muted)}
+.bud .bud-answer{margin:0;padding:10px 12px;border-radius:8px;background:var(--well);box-shadow:inset 0 0 0 1px var(--line);font-size:13px}
+.bud .bud-answer.stale{opacity:.6}
+.bud .bud-answer-h{margin-bottom:6px;font-size:12.5px;color:var(--muted)}
+.bud .bud-lines{margin:0;padding:0;list-style:none;display:flex;flex-direction:column;gap:4px;overflow-wrap:anywhere}
+.bud .bud-answer.bud-err{background:var(--red-bg);box-shadow:none;color:var(--red)}
+.bud .bud-pw + .bud-pw{margin-top:12px;padding-top:10px;border-top:1px solid var(--line)}
+.bud .bud-pw h3{margin:0 0 6px;font-size:13px;font-weight:500}
+.bud .bud-pw ul{margin:0;padding:0;list-style:none;display:flex;flex-direction:column;gap:8px}
+.bud .bud-pw p{margin:6px 0 0}
+.bud .bud-pl{display:flex;justify-content:space-between;gap:10px;overflow-wrap:anywhere}
+
+/* a phone: one card per budget, with its name, state, bar and badge */
+@media (max-width:767px){
+  .bud .bud-table{background:transparent;box-shadow:none}
+  .bud .bud-th{display:none}
+  .bud .bud-tr,.bud .bud-table.admin .bud-tr{
+    grid-template-columns:minmax(0,1fr) auto;grid-template-areas:"name state" "used used" "kind acts";
+    gap:8px 12px;margin-bottom:10px;padding:12px 14px;border-top:0;border-radius:10px;box-shadow:var(--sh-card);background:var(--surface)}
+  .bud .bud-tr:last-child{border-radius:10px}
+  .bud .bud-name{grid-area:name;font-weight:500}
+  .bud .bud-state{grid-area:state}
+  .bud .bud-used{grid-area:used}
+  .bud .bud-kind{grid-area:kind}
+  .bud .bud-acts{grid-area:acts}
+  .bud .bud-scope,.bud .bud-window,.bud .bud-out{display:none}
+}

@@ -141,15 +141,15 @@ func (st *state) finish() error {
 	return nil
 }
 
-// cloneRoute copies the tiers and their entry slices; entry values are copied, nested maps shared and never written.
-// A nil route or entry slice stays nil, so the copy marshals as the original does.
+// cloneRoute copies the tiers and their entry slices; entry values are copied, nested maps and a tier's pool shared
+// and never written. A nil route or entry slice stays nil, so the copy marshals as the original does.
 func cloneRoute(route []core.Tier) []core.Tier {
 	if route == nil {
 		return nil
 	}
 	out := make([]core.Tier, len(route))
 	for i, tier := range route {
-		out[i] = core.Tier{Vendors: slices.Clone(tier.Vendors)}
+		out[i] = core.Tier{Vendors: slices.Clone(tier.Vendors), Pool: tier.Pool}
 	}
 	return out
 }
