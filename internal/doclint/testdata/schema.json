@@ -1,0 +1,47 @@
+{
+  "commands": [
+    {"words": ["help"], "summary": "list every command", "write": false, "mcp": false, "usage": "bobr help [--json]", "args": []},
+    {"words": ["init"], "summary": "create the first project", "write": false, "mcp": false, "usage": "bobr init --project <name> [--force] [--json]", "args": []},
+    {"words": ["price", "set"], "summary": "Change a model's price", "write": false, "mcp": false, "usage": "bobr price set <model> [--vendor V] [--force] [--json]", "args": []},
+    {"words": ["audit", "revert"], "summary": "Revert a change", "write": true, "mcp": true, "args": [
+      {"name": "change-id", "kind": "string", "help": "the change", "required": true, "positional": true},
+      {"name": "reason", "kind": "string", "help": "why"},
+      {"name": "on-behalf-of", "kind": "string", "help": "for whom"},
+      {"name": "dry-run", "kind": "bool", "help": "check only"},
+      {"name": "json", "kind": "bool", "help": "JSON"},
+      {"name": "curl", "kind": "bool", "help": "curl"}]},
+    {"words": ["calls", "list"], "summary": "List calls", "write": false, "mcp": true, "args": [
+      {"name": "op", "kind": "string", "help": "operation"},
+      {"name": "limit", "kind": "int", "help": "how many"},
+      {"name": "json", "kind": "bool", "help": "JSON"},
+      {"name": "curl", "kind": "bool", "help": "curl"}]},
+    {"words": ["get"], "summary": "Show one object", "write": false, "mcp": true, "args": [
+      {"name": "kind", "kind": "string", "help": "kind", "required": true, "positional": true},
+      {"name": "name", "kind": "string", "help": "name", "required": true, "positional": true},
+      {"name": "json", "kind": "bool", "help": "JSON"},
+      {"name": "curl", "kind": "bool", "help": "curl"}]},
+    {"words": ["op", "set"], "summary": "Change an operation", "write": true, "mcp": true, "args": [
+      {"name": "name", "kind": "string", "help": "operation", "required": true, "positional": true},
+      {"name": "model", "kind": "string", "help": "model"},
+      {"name": "thinking", "kind": "string", "help": "thinking level"},
+      {"name": "reason", "kind": "string", "help": "why"},
+      {"name": "on-behalf-of", "kind": "string", "help": "for whom"},
+      {"name": "dry-run", "kind": "bool", "help": "check only"},
+      {"name": "json", "kind": "bool", "help": "JSON"},
+      {"name": "curl", "kind": "bool", "help": "curl"}]},
+    {"words": ["op", "show"], "summary": "Show an operation", "write": false, "mcp": true, "args": [
+      {"name": "name", "kind": "string", "help": "operation", "required": true, "positional": true},
+      {"name": "json", "kind": "bool", "help": "JSON"},
+      {"name": "curl", "kind": "bool", "help": "curl"}]},
+    {"words": ["status"], "summary": "Show the server", "write": false, "mcp": true, "args": [
+      {"name": "json", "kind": "bool", "help": "JSON"},
+      {"name": "curl", "kind": "bool", "help": "curl"}]},
+    {"words": ["whoami"], "summary": "Show the caller", "write": false, "mcp": true, "args": [
+      {"name": "json", "kind": "bool", "help": "JSON"},
+      {"name": "curl", "kind": "bool", "help": "curl"}]}
+  ],
+  "exit_codes": [
+    {"code": 0, "meaning": "success"},
+    {"code": 2, "meaning": "usage error"}
+  ]
+}
