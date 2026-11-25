@@ -1,0 +1,506 @@
+// Copyright 2026 The bobr Authors
+// SPDX-License-Identifier: Apache-2.0
+
+import { describe, expect, it } from 'vitest';
+import { screen, waitFor, within } from '@testing-library/react';
+import type { ApiRequest } from '../../api/client';
+import type { components } from '../../api/schema';
+import type { FixtureRoute } from '../../fixtures/transport';
+import { renderWithApp } from '../../test/render';
+import { pageFixtures } from './fixtures.page';
+import type { Replay } from './Page';
+
+type S = components['schemas'];
+type ReportBody = Omit<S['Report'], 'replay'> & { replay?: Replay };
+
+// signedInAs answers /admin/v1/me with a person of role, before the base fixtures do.
+const signedInAs = (role: 'read' | 'change' | 'admin'): FixtureRoute => ({
+  method: 'GET', path: '/admin/v1/me', reply: () => ({ body: { project: 'demo', name: 'bo@example.com', kind: 'user', role } }),
+});
+
+const reports = (calls: ApiRequest[]) => calls.filter((c) => c.method === 'GET' && c.path.endsWith('/report'));
+const posts = (calls: ApiRequest[]) => calls.filter((c) => c.method === 'POST' && c.path.startsWith('/admin/v1/experiments/'));
+const reads = (calls: ApiRequest[], name: string) => calls.filter((c) => c.method === 'GET' && c.path === `/admin/v1/experiments/${name}`);
+
+// card is the card under the heading title.
+const card = async (title: string) => (await screen.findByRole('heading', { name: title })).closest('.card') as HTMLElement;
+
+// metricRow is the metrics table's row of one metric.
+async function metricRow(metric: string): Promise<HTMLElement> {
+  const table = await card('Metrics');
+  return within(table).getByText(metric).closest('tr') as HTMLElement;
+}
+
+// banner is the status banner that starts with text.
+async function banner(text: RegExp): Promise<HTMLElement> {
+  return (await screen.findByText(text)).closest('[role="status"]') as HTMLElement;
+}
+
+// patched answers method and path as the page fixtures do, with the body changed by edit.
+function patched<T>(method: string, path: string, edit: (body: T) => T): FixtureRoute {
+  return {
+    method,
+    path,
+    reply: async (req) => {
+      const f = pageFixtures.find((r) => r.method === method && (r.path as RegExp).test(req.path))!;
+      const out = await f.reply(req, req.path.match(f.path as RegExp));
+      return { ...out, body: edit(out.body as T) };
+    },
+  };
+}
+
+const open = (hash: string, routes: FixtureRoute[] = []) => renderWithApp({ routes: [...routes, ...pageFixtures], hash });
+
+// panel is the open action form.
+const panel = (title: string) => screen.getByRole('complementary', { name: title });
+
+describe('experiment page', () => {
+  it('shows the header', async () => {
+    open('#/experiments/draft-concise');
+    const title = await screen.findByRole('heading', { level: 1, name: 'draft-concise' });
+    const header = title.closest('header') as HTMLElement;
+    expect(within(header).getByRole('link', { name: 'Experiments' }).getAttribute('href')).toBe('#/experiments');
+    expect(await screen.findByText('support.draft')).toBeTruthy();
+    expect(screen.getByText('Control default')).toBeTruthy();
+    expect(screen.getByText('Unit unit')).toBeTruthy();
+    expect(screen.getByText('concluded').className).toContain('vi');
+    expect(screen.getByText('shipped default')).toBeTruthy();
+    expect(screen.getByText(/^Ended .*concluded$/)).toBeTruthy();
+  });
+
+  it('reads the current phase by default', async () => {
+    const { calls } = open('#/experiments/draft-concise');
+    const phase3 = await screen.findByRole('button', { name: 'Phase 3' });
+    expect(phase3.getAttribute('aria-pressed')).toBe('true');
+    await waitFor(() => expect(reports(calls).length).toBe(1));
+    expect(reports(calls)[0].query.has('phase')).toBe(false);
+    expect(await screen.findByText(/^Phase 3, /)).toBeTruthy();
+  });
+
+  it('reads the phase in the address and the one picked', async () => {
+    const { calls, user } = open('#/experiments/draft-concise?phase=2');
+    await waitFor(() => expect(reports(calls).length).toBe(1));
+    expect(reports(calls)[0].query.get('phase')).toBe('2');
+    expect((await screen.findByRole('button', { name: 'Phase 2' })).getAttribute('aria-pressed')).toBe('true');
+    await user.click(screen.getByRole('button', { name: 'Phase 1' }));
+    await waitFor(() => expect(window.location.hash).toBe('#/experiments/draft-concise?phase=1'));
+    await waitFor(() => expect(reports(calls).at(-1)!.query.get('phase')).toBe('1'));
+    expect((await screen.findByRole('button', { name: 'Phase 1' })).getAttribute('aria-pressed')).toBe('true');
+  });
+
+  it('shows the untrustworthy banner', async () => {
+    open('#/experiments/draft-concise?phase=2');
+    const b = await banner(/^Untrustworthy:/);
+    expect(b.textContent).toContain('the split check says mismatch');
+    expect(b.textContent).toContain('Do not read the metrics until the cause is found.');
+  });
+
+  it('shows the guardrail banner', async () => {
+    open('#/experiments/draft-concise?phase=3');
+    const b = await banner(/^Guardrail broken:/);
+    expect(b.textContent).toBe('Guardrail broken: error_rate on concise, change +0.25 [+0.13, +0.37], limit +0.02.');
+    expect(screen.queryByText(/^Untrustworthy:/)).toBeNull();
+  });
+
+  it('shows the split check against expected shares', async () => {
+    open('#/experiments/draft-concise?phase=2');
+    const split = await card('Split check');
+    const def = within(split).getByText('default').closest('tr') as HTMLElement;
+    expect(within(def).getByText('1,194')).toBeTruthy();
+    expect(within(def).getByText('54.7%')).toBeTruthy();
+    expect(within(def).getByText('50%')).toBeTruthy();
+    const con = within(split).getByText('concise').closest('tr') as HTMLElement;
+    expect(within(con).getByText('990')).toBeTruthy();
+    expect(within(con).getByText('45.3%')).toBeTruthy();
+    expect(within(con).getByText('50%')).toBeTruthy();
+    expect(within(split).getByText('Crossovers').nextElementSibling?.textContent).toBe('0');
+    expect(within(split).getByText('Calls without a unit key').nextElementSibling?.textContent).toBe('4');
+    expect(within(split).getByText('mismatch').className).toContain('exp-red');
+    expect(within(split).getByText('evidence 1,920; mismatch at 1,000 or more')).toBeTruthy();
+  });
+
+  it('shows each metric with values, change, bar and verdict', async () => {
+    open('#/experiments/draft-concise?phase=2');
+    const row = await metricRow('cost_per_call');
+    const rows = within(row.closest('table')!).getAllByRole('row');
+    expect(rows[1]).toBe(row); // the first row under the column names
+    expect(within(row).getByText('primary')).toBeTruthy();
+    expect(within(row).getByText('$0.004218')).toBeTruthy();
+    expect(within(row).getByText('$0.0003587')).toBeTruthy();
+    expect(within(row).getByText('n=1,194')).toBeTruthy();
+    expect(within(row).getByText('-$0.003859')).toBeTruthy();
+    expect(within(row).getByText('-91.5%')).toBeTruthy();
+    expect(within(row).getByRole('img').getAttribute('aria-label')).toBe('change -$0.003859, interval -$0.003961 to -$0.003757');
+    expect(within(row).getByText('better').className).toContain('gr');
+    expect(within(await metricRow('latency_ms')).queryByText('primary')).toBeNull();
+  });
+
+  it('formats each metric by its name', async () => {
+    open('#/experiments/draft-concise?phase=2');
+    const latency = await metricRow('latency_ms');
+    expect(within(latency).getByText('1.8 s')).toBeTruthy();
+    expect(within(latency).getByText('-200 ms')).toBeTruthy();
+    const reply = await metricRow('outcome:reply');
+    expect(within(reply).getByText('20.3%')).toBeTruthy();
+    expect(within(reply).getByText('34.0%')).toBeTruthy();
+    expect(within(reply).getByText('n=1,010')).toBeTruthy();
+    expect(within(reply).getByText('+13.7%')).toBeTruthy();
+    expect(within(reply).getByRole('img').getAttribute('aria-label')).toBe('change +13.7%, interval +7.6% to +19.9%');
+    expect(within(await metricRow('error_rate')).getAllByText('0.0%').length).toBe(3); // both arms and the change
+    expect(within(await metricRow('score:helpful')).getByText('3.912')).toBeTruthy();
+    expect(within(await metricRow('latency_p95')).getByText('4.1 s')).toBeTruthy();
+  });
+
+  it('formats tokens as counts and other numbers with 4 significant digits', async () => {
+    open('#/experiments/reply-thinking');
+    expect(within(await metricRow('output_tokens')).getByText('612')).toBeTruthy();
+    expect(within(await metricRow('calls_per_unit')).getByText('2.103')).toBeTruthy();
+  });
+
+  it('marks advisory and descriptive rows', async () => {
+    open('#/experiments/draft-concise?phase=2');
+    const advisory = await metricRow('score:helpful');
+    expect(within(advisory).getByText('advisory')).toBeTruthy();
+    const chip = within(advisory).getByText('undecided');
+    expect(chip.getAttribute('title')).toBe('Shown only: a judge below gate does not decide');
+    expect(chip.className).toContain('exp-muted');
+    const descriptive = await metricRow('latency_p95');
+    expect(within(descriptive).getByText('descriptive')).toBeTruthy();
+    expect(within(descriptive).queryByRole('img')).toBeNull();
+    expect(within(descriptive).queryByText(/^(better|worse|equivalent|undecided)$/)).toBeNull();
+    expect(within(descriptive).queryByText('no interval')).toBeNull();
+  });
+
+  it('shows no interval instead of a zero-width bar', async () => {
+    open('#/experiments/draft-concise?phase=2');
+    const row = await metricRow('error_rate');
+    expect(within(row).getByText('no interval')).toBeTruthy();
+    expect(within(row).queryByRole('img')).toBeNull();
+  });
+
+  it('shows no interval when the report gives a zero-width one', async () => {
+    const flat = patched<ReportBody>('GET', '/admin/v1/experiments/draft-concise/report', (r) => ({
+      ...r,
+      metrics: r.metrics.map((m) => (m.metric === 'error_rate' ? { ...m, comparisons: m.comparisons!.map((c) => ({ ...c, change: 0, low: 0, high: 0 })) } : m)),
+    }));
+    open('#/experiments/draft-concise?phase=2', [flat]);
+    const row = await metricRow('error_rate');
+    expect(within(row).getByText('no interval')).toBeTruthy();
+    expect(within(row).queryByRole('img')).toBeNull();
+  });
+
+  it('writes no sign on a change that rounds to zero', async () => {
+    const tiny = patched<ReportBody>('GET', '/admin/v1/experiments/reply-thinking/report', (r) => ({
+      ...r,
+      metrics: r.metrics.map((m) => (m.metric === 'latency_ms' ? { ...m, comparisons: m.comparisons!.map((c) => ({ ...c, change: -0.12 })) } : m)),
+    }));
+    open('#/experiments/reply-thinking', [tiny]);
+    const row = await metricRow('latency_ms');
+    expect(within(row).getByText('0 ms')).toBeTruthy();
+    expect(within(row).queryByText('-0 ms')).toBeNull();
+    expect(within(row).getByRole('img').getAttribute('aria-label')).toBe('change 0 ms, interval -180 ms to +60 ms');
+  });
+
+  it('draws one scale per row, with the bar colored by the verdict', async () => {
+    open('#/experiments/draft-concise?phase=3');
+    const bar = within(await metricRow('error_rate')).getByRole('img');
+    expect(bar.getAttribute('width')).toBe('120');
+    expect(bar.getAttribute('height')).toBe('16');
+    expect(bar.getAttribute('class')).toContain('exp-worse');
+    // s = 0.37 * 1.1, so 0 sits at 60, the change at 60 + 60 * 0.25 / s and the bar from 0.13 to 0.37.
+    const s = 0.37 * 1.1;
+    const x = (v: number) => 60 + (60 * v) / s;
+    expect(Number(bar.querySelector('circle')!.getAttribute('cx'))).toBeCloseTo(x(0.25), 3);
+    const rect = bar.querySelector('rect')!;
+    expect(Number(rect.getAttribute('x'))).toBeCloseTo(x(0.13), 3);
+    expect(Number(rect.getAttribute('width'))).toBeCloseTo(x(0.37) - x(0.13), 3);
+    expect(within(await metricRow('cost_per_call')).getByRole('img').getAttribute('class')).toContain('exp-better');
+    expect(within(await metricRow('outcome:reply')).getByRole('img').getAttribute('class')).not.toMatch(/exp-(better|worse)/);
+  });
+
+  it('says how many units an undecided metric needs', async () => {
+    open('#/experiments/draft-concise?phase=2');
+    expect(within(await metricRow('score:helpful')).getByText('about 2,400 units per arm to decide')).toBeTruthy();
+    expect(within(await metricRow('cost_per_call')).queryByText(/units per arm/)).toBeNull();
+  });
+
+  it('says when an undecided metric needs more than 10x the units', async () => {
+    open('#/experiments/draft-concise?phase=3');
+    expect(within(await metricRow('outcome:reply')).getByText('more than 10x the current count')).toBeTruthy();
+  });
+
+  it('shows guardrails with their limits', async () => {
+    open('#/experiments/draft-concise?phase=3');
+    const guards = await card('Guardrails');
+    const row = within(guards).getByText('error_rate').closest('tr') as HTMLElement;
+    expect(within(row).getByText('concise')).toBeTruthy();
+    expect(within(row).getByText('+0.02')).toBeTruthy();
+    expect(within(row).getByText('+0.25')).toBeTruthy();
+    expect(within(row).getByText('[+0.13, +0.37]')).toBeTruthy();
+    expect(within(row).getByText('broken').className).toContain('exp-red');
+  });
+
+  it('writes a relative guardrail in percent, holding', async () => {
+    open('#/experiments/reply-thinking');
+    const guards = await card('Guardrails');
+    const row = within(guards).getByText('error_rate').closest('tr') as HTMLElement;
+    expect(within(row).getByText('+25%')).toBeTruthy();
+    expect(within(row).getByText('+4%')).toBeTruthy();
+    expect(within(row).getByText('[-30%, +38%]')).toBeTruthy();
+    expect(within(row).getByText('holding').className).toContain('gr');
+  });
+
+  it('writes guardrail numbers as the alerts do from 1,000 up', async () => {
+    const big = patched<ReportBody>('GET', '/admin/v1/experiments/reply-thinking/report', (r) => ({
+      ...r,
+      guardrails: [
+        { metric: 'latency_ms', max_worse: 250, variant: 'low-thinking', change: 1234, low: 1180.6, high: 1287.5, bound: 1180.6, broken: true },
+        { metric: 'error_rate', max_worse: 0.25, relative: true, variant: 'low-thinking', change: 12.345, low: 11.1, high: 13.6, bound: 11.1, broken: true },
+      ],
+    }));
+    open('#/experiments/reply-thinking', [big]);
+    const guards = await card('Guardrails');
+    const abs = within(guards).getByText('latency_ms').closest('tr') as HTMLElement;
+    expect(within(abs).getByText('+250')).toBeTruthy();
+    expect(within(abs).getByText('+1230')).toBeTruthy();
+    expect(within(abs).getByText('[+1180, +1290]')).toBeTruthy();
+    const rel = within(guards).getByText('error_rate').closest('tr') as HTMLElement;
+    expect(within(rel).getByText('+1230%')).toBeTruthy();
+    expect(within(rel).getByText('[+1110%, +1360%]')).toBeTruthy();
+  });
+
+  it('shows no zero-width interval on a guardrail', async () => {
+    const flat = patched<ReportBody>('GET', '/admin/v1/experiments/draft-concise/report', (r) => ({
+      ...r, guardrails: r.guardrails!.map((g) => ({ ...g, change: 0, low: 0, high: 0, bound: 0, broken: false })),
+    }));
+    open('#/experiments/draft-concise?phase=2', [flat]);
+    const guards = await card('Guardrails');
+    const row = within(guards).getByText('error_rate').closest('tr') as HTMLElement;
+    expect(within(row).getByText('+0')).toBeTruthy();
+    expect(within(row).getByText('no interval')).toBeTruthy();
+    expect(within(row).queryByText('[+0, +0]')).toBeNull();
+  });
+
+  it('shows the newest replay', async () => {
+    open('#/experiments/draft-concise?phase=2');
+    const replay = await card('Replay');
+    expect(within(replay).getByText('run_7f3k2m9q').className).toContain('mono');
+    expect(within(replay).getByText('support-draft-phase-2')).toBeTruthy();
+    expect(within(replay).getByText('done')).toBeTruthy();
+    const diff = within(replay).getByText('-1.0').closest('tr') as HTMLElement;
+    expect(within(diff).getByText('concise')).toBeTruthy();
+    expect(within(diff).getByText('[-1.4, -0.60]')).toBeTruthy();
+    expect(within(replay).getByText('regression').className).toContain('exp-red');
+    expect(within(replay).getByText('helpful: concise -1.0 [-1.4, -0.6] below default')).toBeTruthy();
+    expect(within(replay).getByText("concise's settings changed since this phase; the replay ran its current settings.")).toBeTruthy();
+  });
+
+  it('reads a replay summary as the evals run writes it', async () => {
+    const evals = patched<ReportBody>('GET', '/admin/v1/experiments/draft-concise/report', (r) => ({
+      ...r, replay: { ...r.replay!, summary: { diffs: [{ candidate: 'variant:concise', diff: -1.0, low: -1.4, high: -0.6, n: 120 }] } },
+    }));
+    open('#/experiments/draft-concise?phase=2', [evals]);
+    const replay = await card('Replay');
+    const diff = within(replay).getByText('-1.0').closest('tr') as HTMLElement;
+    expect(within(diff).getByText('concise')).toBeTruthy();
+    expect(within(replay).queryByText('variant:concise')).toBeNull();
+    expect(within(replay).queryByText('Status')).toBeNull();
+    expect(within(replay).getByText('Run')).toBeTruthy();
+  });
+
+  it('says when there is no replay', async () => {
+    open('#/experiments/draft-concise?phase=1');
+    const replay = await card('Replay');
+    expect(replay.textContent).toContain('No replay of this phase yet. Run bobr ab replay draft-concise --phase 1 --suite <suite>.');
+  });
+
+  it('shows the report state lines', async () => {
+    const odd = patched<S['Report']>('GET', '/admin/v1/experiments/reply-thinking/report', (r) => ({ ...r, stale: true, no_control: true, not_in_force: true }));
+    open('#/experiments/reply-thinking', [odd]);
+    expect(await screen.findByText(/^Computed /)).toBeTruthy();
+    expect(screen.getByText('This report is stale: the last two runs did not finish.')).toBeTruthy();
+    expect(screen.getByText('No control: the control has weight 0 or no units in this phase.')).toBeTruthy();
+    expect(screen.getByText('Not in force: another experiment runs on this operation.')).toBeTruthy();
+  });
+
+  it('hides actions below change', async () => {
+    open('#/experiments/reply-thinking', [signedInAs('read')]);
+    await screen.findByRole('heading', { name: 'Metrics' });
+    for (const name of ['Ramp', 'Stop', 'Conclude']) expect(screen.queryByRole('button', { name })).toBeNull();
+  });
+
+  it('offers only conclude on a stopped experiment, and nothing on a concluded one', async () => {
+    const stopped = patched<S['ExperimentDetail']>('GET', '/admin/v1/experiments/reply-thinking', (d) => ({
+      ...d, spec: { ...d.spec, state: 'stopped', ended_at: '2026-11-24T10:00:00Z', end_reason: 'stopped by bo@example.com' },
+    }));
+    open('#/experiments/reply-thinking', [signedInAs('change'), stopped]);
+    expect(await screen.findByRole('button', { name: 'Conclude' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Ramp' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Stop' })).toBeNull();
+    expect(screen.getByText('stopped').className).toContain('am');
+  });
+
+  it('leaves no empty actions box on a concluded experiment', async () => {
+    open('#/experiments/draft-concise', [signedInAs('change')]);
+    const header = (await screen.findByRole('heading', { level: 1, name: 'draft-concise' })).closest('header') as HTMLElement;
+    await screen.findByText('shipped default');
+    expect(header.querySelector('.acts')).toBeNull();
+  });
+
+  it('asks for a reason before it stops', async () => {
+    const { calls, user } = open('#/experiments/reply-thinking', [signedInAs('change')]);
+    await user.click(await screen.findByRole('button', { name: 'Stop' }));
+    const form = panel('Stop reply-thinking');
+    await user.click(within(form).getByRole('button', { name: 'Stop' }));
+    expect(within(form).getByRole('alert').textContent).toBe('Say why you stop this experiment.');
+    expect(posts(calls)).toEqual([]);
+    const before = reads(calls, 'reply-thinking').length;
+    await user.type(within(form).getByLabelText('Reason'), 'enough data');
+    await user.click(within(form).getByRole('button', { name: 'Stop' }));
+    await waitFor(() => expect(posts(calls).length).toBe(1));
+    const sent = posts(calls)[0];
+    expect(sent.path).toBe('/admin/v1/experiments/reply-thinking/stop');
+    expect(sent.headers['X-Bobr-Reason']).toBe('enough data');
+    expect(sent.body).toBeUndefined();
+    await waitFor(() => expect(reads(calls, 'reply-thinking').length).toBe(before + 1));
+    expect(screen.queryByRole('complementary', { name: 'Stop reply-thinking' })).toBeNull();
+  });
+
+  it('refuses a reason a header cannot carry', async () => {
+    const { calls, user } = open('#/experiments/reply-thinking', [signedInAs('change')]);
+    await user.click(await screen.findByRole('button', { name: 'Stop' }));
+    const form = panel('Stop reply-thinking');
+    await user.type(within(form).getByLabelText('Reason'), 'bad\u0007');
+    await user.click(within(form).getByRole('button', { name: 'Stop' }));
+    expect(within(form).getByRole('alert').textContent).toContain('A request header cannot carry');
+    expect(posts(calls)).toEqual([]);
+  });
+
+  it('ramps with the weights given', async () => {
+    const { calls, user } = open('#/experiments/reply-thinking', [signedInAs('change')]);
+    await user.click(await screen.findByRole('button', { name: 'Ramp' }));
+    const form = panel('Ramp reply-thinking');
+    const def = within(form).getByLabelText('default') as HTMLInputElement;
+    const low = within(form).getByLabelText('low-thinking') as HTMLInputElement;
+    expect(def.value).toBe('80');
+    expect(low.value).toBe('20');
+    await user.type(within(form).getByLabelText('Reason'), 'ramp');
+
+    await user.clear(def);
+    await user.type(def, '0');
+    await user.clear(low);
+    await user.type(low, '0');
+    await user.click(within(form).getByRole('button', { name: 'Ramp' }));
+    expect(within(form).getByRole('alert').textContent).toBe('At least one weight must be above 0.');
+
+    await user.clear(low);
+    await user.type(low, '1.5');
+    await user.click(within(form).getByRole('button', { name: 'Ramp' }));
+    expect(within(form).getByRole('alert').textContent).toBe('Weights are whole numbers of 0 or more.');
+    expect(posts(calls)).toEqual([]);
+
+    await user.clear(def);
+    await user.type(def, '50');
+    await user.clear(low);
+    await user.type(low, '50');
+    await user.click(within(form).getByRole('button', { name: 'Ramp' }));
+    await waitFor(() => expect(posts(calls).length).toBe(1));
+    const sent = posts(calls)[0];
+    expect(sent.path).toBe('/admin/v1/experiments/reply-thinking/ramp');
+    expect(JSON.parse(sent.body!)).toEqual({ weights: { default: 50, 'low-thinking': 50 } });
+    expect(sent.headers['X-Bobr-Reason']).toBe('ramp');
+  });
+
+  it('lists the ramp weights in the phase order, control first', async () => {
+    const three = patched<S['ExperimentDetail']>('GET', '/admin/v1/experiments/reply-thinking', (d) => ({
+      ...d,
+      phases: d.phases.map((p) => ({
+        ...p,
+        weights: { 'a-low': 10, 'low-thinking': 20, default: 70 },
+        arms: ['a-low', 'default', 'low-thinking'],
+        variants: [{ name: 'low-thinking', weight: 20 }, { name: 'default', weight: 70 }, { name: 'a-low', weight: 10 }],
+      })),
+    }));
+    const { user } = open('#/experiments/reply-thinking', [signedInAs('change'), three]);
+    await user.click(await screen.findByRole('button', { name: 'Ramp' }));
+    const form = panel('Ramp reply-thinking');
+    const labels = Array.from(form.querySelectorAll('.field > label')).map((l) => l.textContent);
+    expect(labels).toEqual(['default', 'low-thinking', 'a-low', 'Reason']);
+  });
+
+  it('concludes with the variant chosen', async () => {
+    const { calls, user } = open('#/experiments/reply-thinking', [signedInAs('change')]);
+    await user.click(await screen.findByRole('button', { name: 'Conclude' }));
+    const form = panel('Conclude reply-thinking');
+    await user.type(within(form).getByLabelText('Reason'), 'done');
+    await user.click(within(form).getByRole('button', { name: 'Conclude' }));
+    expect(within(form).getByRole('alert').textContent).toBe('Pick the variant to ship.');
+    await user.clear(within(form).getByLabelText('Reason'));
+    await user.selectOptions(within(form).getByLabelText('Ship'), 'default');
+    await user.click(within(form).getByRole('button', { name: 'Conclude' }));
+    expect(within(form).getByRole('alert').textContent).toBe('Say why you conclude this experiment.');
+    expect(posts(calls)).toEqual([]);
+    await user.type(within(form).getByLabelText('Reason'), 'done');
+    await user.click(within(form).getByRole('button', { name: 'Conclude' }));
+    await waitFor(() => expect(posts(calls).length).toBe(1));
+    const sent = posts(calls)[0];
+    expect(sent.path).toBe('/admin/v1/experiments/reply-thinking/conclude');
+    expect(JSON.parse(sent.body!)).toEqual({ ship: 'default' });
+    expect(sent.headers['X-Bobr-Reason']).toBe('done');
+  });
+
+  it("shows the server's refusal", async () => {
+    const refuse: FixtureRoute = {
+      method: 'POST', path: '/admin/v1/experiments/reply-thinking/stop',
+      reply: () => ({ status: 409, body: { error: { code: 'conflict', message: 'concluded: experiment reply-thinking is concluded' } } }),
+    };
+    const { user } = open('#/experiments/reply-thinking', [signedInAs('change'), refuse]);
+    await user.click(await screen.findByRole('button', { name: 'Stop' }));
+    const form = panel('Stop reply-thinking');
+    await user.type(within(form).getByLabelText('Reason'), 'enough data');
+    await user.click(within(form).getByRole('button', { name: 'Stop' }));
+    await waitFor(() => expect(within(form).getByRole('alert').textContent).toBe('concluded: experiment reply-thinking is concluded'));
+    expect(panel('Stop reply-thinking')).toBe(form);
+  });
+
+  it('switches to the History tab', async () => {
+    const { user } = open('#/experiments/draft-concise?phase=2');
+    await card('Split check');
+    const results = screen.getByRole('link', { name: 'Results' });
+    expect(results.getAttribute('href')).toBe('#/experiments/draft-concise?phase=2');
+    await user.click(screen.getByRole('link', { name: 'History' }));
+    await waitFor(() => expect(window.location.hash).toBe('#/experiments/draft-concise/history?phase=2'));
+    await waitFor(() => expect(screen.getByRole('link', { name: 'History' }).getAttribute('aria-current')).toBe('page'));
+    expect(screen.getByRole('link', { name: 'Results' }).getAttribute('aria-current')).toBeNull();
+    expect(screen.queryByRole('heading', { name: 'Split check' })).toBeNull();
+    expect((screen.getByRole('button', { name: 'Phase 2' })).getAttribute('aria-pressed')).toBe('true');
+  });
+
+  it('shows a draft as not started', async () => {
+    const draft: FixtureRoute = {
+      method: 'GET', path: '/admin/v1/experiments/reply-long',
+      reply: () => ({
+        body: {
+          name: 'reply-long', version: 1, phases: [], events: [],
+          // The server leaves state out for a draft.
+          spec: { operation: 'support.reply', control: 'default', unit: 'tenant', primary: { metric: 'outcome:reply' } },
+        } satisfies S['ExperimentDetail'],
+      }),
+    };
+    const { calls } = open('#/experiments/reply-long', [signedInAs('admin'), draft]);
+    expect(await screen.findByText('Not started yet')).toBeTruthy();
+    expect(screen.getByText('Unit tenant')).toBeTruthy();
+    expect(screen.getByText('draft').className).toContain('nt');
+    expect(screen.getByText(/bobr ab start reply-long/)).toBeTruthy();
+    expect(screen.queryByRole('group', { name: 'Phase' })).toBeNull();
+    expect(screen.queryByRole('link', { name: 'History' })).toBeNull();
+    for (const name of ['Ramp', 'Stop', 'Conclude']) expect(screen.queryByRole('button', { name })).toBeNull();
+    expect(reports(calls)).toEqual([]);
+  });
+
+  it('says when no experiment has the name', async () => {
+    const { calls } = open('#/experiments/nothing-here');
+    expect(await screen.findByText('experiment nothing-here does not exist')).toBeTruthy();
+    expect(reports(calls)).toEqual([]);
+  });
+});
