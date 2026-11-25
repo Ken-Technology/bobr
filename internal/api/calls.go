@@ -5,6 +5,7 @@ package api
 
 import (
 	"net/http"
+	"net/url"
 	"slices"
 	"strconv"
 	"time"
@@ -30,6 +31,11 @@ func (a *API) listCalls(w http.ResponseWriter, r *http.Request) {
 	case "", "ok", "error", "refused":
 	default:
 		bad("status must be ok, error or refused")
+		return
+	}
+	var ok bool
+	if f.Payer, ok = payerFilter(q); !ok {
+		bad("payer must be operator or tenant")
 		return
 	}
 	seam, msg := seamFilters(q, "run", "source", "experiment", "lane", "job_id", "trace_id", "tagged")
@@ -80,6 +86,15 @@ func (a *API) listCalls(w http.ResponseWriter, r *http.Request) {
 		Calls      []core.CallRow `json:"calls"`
 		NextCursor string         `json:"next_cursor"`
 	}{rows, next})
+}
+
+// payerFilter reads the payer query: "" (no filter), operator or tenant. ok is false for any other value.
+func payerFilter(q url.Values) (payer string, ok bool) {
+	switch v := q.Get("payer"); v {
+	case "", core.PayerOperator, core.PayerTenant:
+		return v, true
+	}
+	return "", false
 }
 
 // getCall is GET /admin/v1/calls/{id}: every attempt of one call, by its call id.

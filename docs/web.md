@@ -1,3 +1,6 @@
+---
+test: none
+---
 # The web app: screens and the navigation
 
 Each screen of the web app is a folder `web/src/screens/<name>/`. Adding a screen, or a line in the sidebar, edits only that folder: no shared file changes.

@@ -5,9 +5,7 @@ package api_test
 
 import (
 	"context"
-	"crypto/sha256"
 	"encoding/base64"
-	"encoding/hex"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -99,11 +97,6 @@ func mediaList(t *testing.T, captured string) []core.CapturedMedia {
 		t.Fatalf("captured %s: %v", captured, err)
 	}
 	return v.Media
-}
-
-func sha256Hex(b []byte) string {
-	sum := sha256.Sum256(b)
-	return hex.EncodeToString(sum[:])
 }
 
 func ocrPages(n int) []core.OCRPage {

@@ -1,0 +1,87 @@
+# Copyright 2026 The bobr Authors
+# SPDX-License-Identifier: Apache-2.0
+
+# The cache workstream's demo registry: apply it after the foundation's slice. The fake vendors listen at 127.0.0.1:9901 and :9902.
+kind: settings
+name: project
+spec:
+  cache_notify:
+    - hook
+---
+kind: vendor
+name: fake-a
+spec:
+  adapter: openai
+  base_url: http://127.0.0.1:9901/v1
+---
+kind: vendor
+name: fake-b
+spec:
+  adapter: anthropic
+  base_url: http://127.0.0.1:9902
+---
+kind: model
+name: small-1
+spec:
+  types:
+    - chat
+  capabilities:
+    thinking_levels:
+      - low
+      - medium
+      - high
+    prompt_cache: true
+  price:
+    input: 1
+    cache_read: 0.1
+    cache_write: 1.25
+    output: 2
+  route:
+    - vendors:
+        - vendor: fake-a
+          vendor_model: small-1
+          prompt_cache_rules:
+            mode: auto
+            block_tokens: 64
+            min_tokens: 256
+            ttl_seconds: 2
+            affinity: prompt_cache_key
+    - vendors:
+        - vendor: fake-b
+          vendor_model: small-1
+          prompt_cache_rules:
+            mode: breakpoints
+            min_tokens: 256
+            ttl_seconds: 1
+            long_ttl_seconds: 10
+            readable_at: end
+            affinity: none
+---
+kind: model
+name: small-b
+spec:
+  types:
+    - chat
+  capabilities:
+    thinking_levels:
+      - low
+      - medium
+      - high
+    prompt_cache: true
+  price:
+    input: 3
+    cache_read: 0.3
+    cache_write: 3.75
+    cache_write_long: 6
+    output: 15
+  route:
+    - vendors:
+        - vendor: fake-b
+          vendor_model: small-b
+          prompt_cache_rules:
+            mode: breakpoints
+            min_tokens: 256
+            ttl_seconds: 1
+            long_ttl_seconds: 10
+            readable_at: end
+            affinity: none
