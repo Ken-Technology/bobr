@@ -283,28 +283,45 @@ var mimeByExt = map[string]string{
 	".heic": "image/heic", ".pdf": "application/pdf",
 }
 
-// mediaPart is an image or a document: a data URI goes inline, a URL as fileData, which Gemini fetches itself
-// (bobr never does). fallback is the media type of a URL whose extension says none.
+// mediaPart is an image or a document: a base64 data URI goes inline, an http or https URL as fileData, which
+// Gemini fetches itself (bobr never does). Any other URL is refused: Vertex reads gs:// objects with the
+// operator's credentials, so a caller must never name one. fallback is the media type of a URL whose extension
+// says none.
 func mediaPart(uri, fallback string, kind core.PartType) (part, error) {
 	if uri == "" {
 		return part{}, badRequest("a %s part with no URL cannot be sent to a Gemini vendor", kind)
 	}
-	if rest, ok := strings.CutPrefix(uri, "data:"); ok {
-		meta, data, ok := strings.Cut(rest, ",")
-		media, b64 := strings.CutSuffix(meta, ";base64")
-		media, _, _ = strings.Cut(media, ";")
+	if hasPrefixFold(uri, "data:") {
+		meta, data, ok := strings.Cut(uri[len("data:"):], ",")
+		b64 := hasSuffixFold(meta, ";base64")
+		if b64 {
+			meta = meta[:len(meta)-len(";base64")]
+		}
+		media, _, _ := strings.Cut(meta, ";")
 		if !ok || !b64 || media == "" {
 			return part{}, badRequest("a %s data URI must be base64 with a media type", kind)
 		}
 		return part{InlineData: &blob{MimeType: media, Data: data}}, nil
 	}
+	u, err := url.Parse(uri)
+	if err != nil || u.Host == "" || (!strings.EqualFold(u.Scheme, "http") && !strings.EqualFold(u.Scheme, "https")) {
+		return part{}, badRequest("a %s URL must be http or https, or a base64 data URI", kind)
+	}
 	media := fallback
-	if u, err := url.Parse(uri); err == nil {
-		if m, ok := mimeByExt[strings.ToLower(path.Ext(u.Path))]; ok {
-			media = m
-		}
+	if m, ok := mimeByExt[strings.ToLower(path.Ext(u.Path))]; ok {
+		media = m
 	}
 	return part{FileData: &fileData{MimeType: media, FileURI: uri}}, nil
+}
+
+// hasPrefixFold and hasSuffixFold are strings.HasPrefix and HasSuffix in any case, as a URI scheme and a data
+// URI's ";base64" are.
+func hasPrefixFold(s, prefix string) bool {
+	return len(s) >= len(prefix) && strings.EqualFold(s[:len(prefix)], prefix)
+}
+
+func hasSuffixFold(s, suffix string) bool {
+	return len(s) >= len(suffix) && strings.EqualFold(s[len(s)-len(suffix):], suffix)
 }
 
 // toolResult is a tool message as a functionResponse part: the text when it is a JSON object, else

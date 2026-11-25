@@ -150,7 +150,8 @@ func hi() *core.Request {
 func TestGeminiGoldenRequests(t *testing.T) {
 	files := goldenFiles(t, "request", "text", "vertex_path", "merge_same_role", "tools_auto", "tool_named", "tool_none",
 		"tool_required", "tool_round_trip", "json_object", "json_schema", "image_data_uri", "image_url_png",
-		"document_pdf_url", "document_data_uri", "budget_medium", "budget_none", "level_high", "level_max", "level_none")
+		"document_pdf_url", "document_data_uri", "budget_medium", "budget_none", "level_high", "level_max", "level_none",
+		"data_uri_any_case", "tool_call_id_reused")
 	for name, b := range files {
 		t.Run(name, func(t *testing.T) {
 			var g struct {
@@ -187,7 +188,8 @@ func TestGeminiGoldenRequests(t *testing.T) {
 
 func TestGeminiGoldenAnswers(t *testing.T) {
 	files := goldenFiles(t, "answer", "text", "cached_and_tool_use", "modalities", "function_call", "function_call_id",
-		"thought_summary", "max_tokens", "safety", "prompt_blocked", "no_candidates", "malformed_function_call")
+		"thought_summary", "max_tokens", "safety", "prompt_blocked", "no_candidates", "malformed_function_call",
+		"function_call_then_text", "modalities_capped")
 	for name, b := range files {
 		t.Run(name, func(t *testing.T) {
 			var g struct {

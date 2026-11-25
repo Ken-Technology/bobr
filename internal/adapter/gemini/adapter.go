@@ -16,8 +16,10 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 
 	"github.com/Ken-Technology/bobr/internal/adapter/auth"
@@ -77,6 +79,23 @@ func checkSpec(s core.VendorSpec) error {
 	for _, f := range []struct{ name, value string }{{"region", s.Region}, {"project", s.Project}} {
 		if f.value != "" && !googleName(f.value) {
 			problems = append(problems, f.name+" must be lowercase letters, digits and dashes")
+		}
+	}
+	// A key or token in the spec would replace the stored secret, and any read key can read a spec. The shared
+	// check guards x-goog-api-key; on Vertex in header mode the key travels in Authorization, and Google reads a
+	// key or a token from the query on either platform.
+	if s.Platform == platformVertex && (s.Auth == "" || s.Auth == core.AuthHeader) && s.KeyHeader == "" {
+		for _, name := range slices.Sorted(maps.Keys(s.Headers)) {
+			if strings.EqualFold(name, "Authorization") {
+				problems = append(problems, "headers must not set "+name+
+					", which carries the vendor key on the vertex platform; store the key as a secret and name it in key_ref")
+			}
+		}
+	}
+	for _, name := range slices.Sorted(maps.Keys(s.Query)) {
+		if strings.EqualFold(name, "key") || strings.EqualFold(name, "access_token") {
+			problems = append(problems, "query must not set "+name+
+				", which carries a Google key or token; store the key as a secret and name it in key_ref")
 		}
 	}
 	if len(problems) == 0 {
@@ -173,6 +192,10 @@ func vertexProject(t core.Target) (string, error) {
 			ProjectID string `json:"project_id"`
 		}
 		if json.Unmarshal([]byte(t.APIKey), &sa) == nil && sa.ProjectID != "" {
+			if !googleName(sa.ProjectID) { // the secret is not checked on write as the spec is
+				return "", &core.VendorError{Kind: core.ErrServer,
+					Message: "bobr: the project_id in the secret of vendor " + t.Vendor + " must be lowercase letters, digits and dashes"}
+			}
 			return sa.ProjectID, nil
 		}
 	}
@@ -204,7 +227,8 @@ func (a *Adapter) post(ctx context.Context, t core.Target, u string, body []byte
 	}
 	if !header {
 		if err := auth.Apply(ctx, a.hc, hr, t); err != nil {
-			if ve, ok := err.(*core.VendorError); ok {
+			var ve *core.VendorError
+			if errors.As(err, &ve) { // a signer may wrap its VendorError
 				return nil, ve
 			}
 			return nil, &core.VendorError{Kind: core.ErrServer, Message: "bobr: " + err.Error()}

@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"slices"
 	"strings"
@@ -82,6 +83,10 @@ func registerTestSigners() {
 		auth.Register("test_fail_vendor", func(context.Context, *http.Client, *http.Request, core.Target) error {
 			return &core.VendorError{Kind: core.ErrAuth, HTTPStatus: 400, Message: "the token endpoint refused the service account"}
 		})
+		auth.Register("test_fail_wrapped", func(context.Context, *http.Client, *http.Request, core.Target) error {
+			return fmt.Errorf("google_service_account: %w",
+				&core.VendorError{Kind: core.ErrAuth, HTTPStatus: 400, Message: "the token endpoint refused the service account"})
+		})
 	})
 }
 
@@ -120,6 +125,7 @@ func TestGeminiSignsThroughAuthApply(t *testing.T) {
 	}{
 		{"test_fail", core.ErrServer, "bobr: the token exchange failed"},
 		{"test_fail_vendor", core.ErrAuth, "the token endpoint refused the service account"},
+		{"test_fail_wrapped", core.ErrAuth, "the token endpoint refused the service account"},
 	} {
 		tg.VendorSpec.Auth = c.mode
 		resp, err := chat(t, tg, hi())
@@ -158,6 +164,15 @@ func TestGeminiVertexProject(t *testing.T) {
 		ve, ok := err.(*core.VendorError)
 		if !ok || ve.Kind != core.ErrServer || ve.Message != "bobr: vendor vx on the vertex platform has no project" {
 			t.Errorf("vertexProject(%+v) = %v, want server_error with no project", c.VendorSpec, err)
+		}
+	}
+	// The secret's project_id goes in the path only when it is a Google name, as the spec's project must be.
+	for _, id := range []string{"../../other", "My_Proj", "p1?alt=sse", strings.Repeat("p", 64)} {
+		key, _ := json.Marshal(map[string]string{"type": "service_account", "project_id": id})
+		_, err := vertexProject(core.Target{Vendor: "vx", APIKey: string(key), VendorSpec: core.VendorSpec{Auth: core.AuthGoogleServiceAccount}})
+		ve, ok := err.(*core.VendorError)
+		if !ok || ve.Kind != core.ErrServer || ve.Message != "bobr: the project_id in the secret of vendor vx must be lowercase letters, digits and dashes" {
+			t.Errorf("vertexProject with project_id %q = %v, want server_error", id, err)
 		}
 	}
 
@@ -215,6 +230,19 @@ func TestGeminiRequestRefusals(t *testing.T) {
 			"bobr: a image data URI must be base64 with a media type"},
 		{"an image with no URL", core.Request{Messages: []core.Message{{Role: core.RoleUser,
 			Content: []core.ContentPart{{Type: core.PartImage}}}}}, nil, "bobr: a image part with no URL cannot be sent to a Gemini vendor"},
+		// Vertex reads gs:// with the operator's credentials: only http(s) URLs and data URIs go to the vendor.
+		{"a gs:// document", core.Request{Messages: []core.Message{{Role: core.RoleUser,
+			Content: []core.ContentPart{{Type: core.PartDocument, DocumentURL: "gs://b/a.pdf"}}}}}, nil,
+			"bobr: a document URL must be http or https, or a base64 data URI"},
+		{"a file:// image", core.Request{Messages: []core.Message{{Role: core.RoleUser,
+			Content: []core.ContentPart{{Type: core.PartImage, ImageURL: "file:///etc/passwd"}}}}}, nil,
+			"bobr: a image URL must be http or https, or a base64 data URI"},
+		{"an https URL with no host", core.Request{Messages: []core.Message{{Role: core.RoleUser,
+			Content: []core.ContentPart{{Type: core.PartImage, ImageURL: "https:///a.png"}}}}}, nil,
+			"bobr: a image URL must be http or https, or a base64 data URI"},
+		{"a URL with no scheme", core.Request{Messages: []core.Message{{Role: core.RoleUser,
+			Content: []core.ContentPart{{Type: core.PartImage, ImageURL: "//example.com/a.png"}}}}}, nil,
+			"bobr: a image URL must be http or https, or a base64 data URI"},
 		{"an unknown tool choice", core.Request{Messages: []core.Message{user}, ToolChoice: &core.ToolChoice{Mode: "some"}}, nil,
 			"bobr: tool_choice mode must be auto, none, required or tool"},
 		{"an unknown role", core.Request{Messages: []core.Message{{Role: "developer", Content: text("x")}}}, nil,
@@ -247,6 +275,10 @@ func TestGeminiCheckSpec(t *testing.T) {
 		{Platform: "vertex", Region: "us-central1"},
 		{Platform: "vertex", Region: "global", Auth: core.AuthGoogleServiceAccount},
 		{Platform: "vertex", Region: "europe-west4", Project: "my-proj-123"},
+		// Authorization carries no key on AI Studio, nor on Vertex with a key_header.
+		{Headers: map[string]string{"Authorization": "x"}},
+		{Platform: "vertex", Region: "us-central1", KeyHeader: "X-Key", Headers: map[string]string{"Authorization": "x"}},
+		{Query: map[string]string{"alt": "json", "keys": "x"}},
 	} {
 		if err := checkSpec(s); err != nil {
 			t.Errorf("checkSpec(%+v) = %v, want nil", s, err)
@@ -267,6 +299,15 @@ func TestGeminiCheckSpec(t *testing.T) {
 		{core.VendorSpec{Platform: "vertex", Region: "us-central1", Project: strings.Repeat("p", 64)}, "project must be lowercase letters, digits and dashes"},
 		{core.VendorSpec{Platform: "vertex", Project: "my_proj"},
 			"region is required on the vertex platform; project must be lowercase letters, digits and dashes"},
+		{core.VendorSpec{Platform: "vertex", Region: "us-central1", Headers: map[string]string{"authorization": "Bearer t"}},
+			"headers must not set authorization, which carries the vendor key on the vertex platform; store the key as a secret and name it in key_ref"},
+		{core.VendorSpec{Platform: "vertex", Region: "us-central1", Auth: core.AuthHeader, Headers: map[string]string{"Authorization": "Bearer t"}},
+			"headers must not set Authorization, which carries the vendor key on the vertex platform; store the key as a secret and name it in key_ref"},
+		{core.VendorSpec{Query: map[string]string{"key": "k"}},
+			"query must not set key, which carries a Google key or token; store the key as a secret and name it in key_ref"},
+		{core.VendorSpec{Platform: "vertex", Region: "us-central1", Query: map[string]string{"access_token": "t", "KEY": "k"}},
+			"query must not set KEY, which carries a Google key or token; store the key as a secret and name it in key_ref; " +
+				"query must not set access_token, which carries a Google key or token; store the key as a secret and name it in key_ref"},
 	} {
 		if err := checkSpec(c.spec); err == nil || err.Error() != c.msg {
 			t.Errorf("checkSpec(%+v) = %v, want %q", c.spec, err, c.msg)
