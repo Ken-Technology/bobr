@@ -172,11 +172,11 @@ A job of another `call` key answers `not_found`. The flags of `batch create` set
 
 1. It reads the whole file before it sends anything. With `--format native` (the default) each non-empty line is a row as above; with `--format openai` each is an OpenAI batch line, `{"custom_id": ..., "method": "POST", "url": "/v1/chat/completions" or "/v1/embeddings", "body": {...}}`, whose chat body becomes the row's `request` and whose embeddings body's `input` and `dimensions` become its `embed`. A bad line exits 2 with `<file>:<line>: <why>`, and so does a file with no rows.
 2. It creates the job with the spec and no rows.
-3. It reads the file again and adds the rows in pages of at most 10,000 rows and 30 MiB.
+3. It reads the file again and adds the rows in pages of at most 10,000 rows and 30 MiB. bobr skips a row whose `custom_id` the job already holds or the file repeats; without `--json`, stderr says how many.
 4. It starts the job, and without `--wait` prints it and exits 0.
 5. With `--wait` it reads the job every 2 seconds until it is `completed` or `canceled`, then prints it and exits 0, whatever its rows did: the job's `counts` say how many succeeded, failed or were canceled. Without `--json`, each read prints a progress line on stderr.
 
-A request that fails exits with its code (3 to 6, as above). When the job was already created, stderr also says `job <id> is left as it is; cancel it with: bobr batch cancel <id>`. Ctrl-C while waiting exits 1 and names the job, which runs on.
+A request that fails exits with its code (3 to 6, as above). When the job was already created, stderr also says `job <id> is left as it is; cancel it with: bobr batch cancel <id>`. Ctrl-C exits 1 and, once the job is created, names it as above; a job it stops waiting for runs on.
 
 ## `--curl`
 

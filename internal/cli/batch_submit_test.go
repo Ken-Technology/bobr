@@ -32,6 +32,14 @@ type jobRecorder struct {
 	mu    sync.Mutex
 	calls []string // "create <rows>", "add <rows>", "start"
 	rows  []core.BatchRowIn
+	onAdd func() // when set, runs at each add before it is passed on
+}
+
+// setOnAdd sets the function each add runs.
+func (r *jobRecorder) setOnAdd(f func()) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.onAdd = f
 }
 
 func (r *jobRecorder) record(call string, rows []core.BatchRowIn) {
@@ -54,6 +62,12 @@ func (r *jobRecorder) Create(ctx context.Context, p core.Principal, in core.Batc
 
 func (r *jobRecorder) AddRows(ctx context.Context, p core.Principal, jobID string, rows []core.BatchRowIn) (core.BatchRowsAdded, error) {
 	r.record(fmt.Sprintf("add %d", len(rows)), rows)
+	r.mu.Lock()
+	onAdd := r.onAdd
+	r.mu.Unlock()
+	if onAdd != nil {
+		onAdd()
+	}
 	return r.Jobs.AddRows(ctx, p, jobID, rows)
 }
 
@@ -184,11 +198,20 @@ func TestSubmitCreatesAddsStarts(t *testing.T) {
 	}
 }
 
-// TestSubmitPagesByBytes proves a page is also cut at 30 MiB of JSON, under the add route's 32 MiB body cap.
+// smallPages makes one add of submit carry at most 30 KiB of JSON for the test, not 30 MiB.
+func smallPages(t *testing.T) {
+	old := *cli.SubmitPageBytes
+	*cli.SubmitPageBytes = 30 << 10
+	t.Cleanup(func() { *cli.SubmitPageBytes = old })
+}
+
+// TestSubmitPagesByBytes proves a page is also cut at its byte cap (30 MiB of JSON, under the add route's
+// 32 MiB body cap; 30 KiB here).
 func TestSubmitPagesByBytes(t *testing.T) {
 	srv, rec := submitServer(t)
-	// 50 rows of 700 KiB each: 43 make 29.4 MiB, and a 44th would pass 30 MiB.
-	const size = 700 << 10
+	smallPages(t)
+	// 50 rows of 701 bytes each: 43 make a page of 30,196 bytes, and a 44th would pass 30 KiB.
+	const size = 700
 	var b strings.Builder
 	for i := 1; i <= 50; i++ {
 		row := nativeRow(fmt.Sprintf("big-%02d", i))
@@ -205,6 +228,24 @@ func TestSubmitPagesByBytes(t *testing.T) {
 	calls, _ := rec.seen()
 	if want := []string{"create 0", "add 43", "add 7", "start"}; !slices.Equal(calls, want) {
 		t.Errorf("calls %q, want %q", calls, want)
+	}
+}
+
+// TestSubmitRowTooLarge proves a row that grows past the page cap when an OpenAI line is turned into it
+// is a bad line: exit 2 naming the line, and nothing is sent.
+func TestSubmitRowTooLarge(t *testing.T) {
+	srv, rec := submitServer(t)
+	smallPages(t)
+	// 6,000 bytes of "<" in the line become 36,000 in the row, which writes each one as \u003c.
+	line := fmt.Sprintf(`{"custom_id": "big-1", "method": "POST", "url": "/v1/chat/completions", "body": {"messages": [{"role": "user", "content": %q}]}}`,
+		strings.Repeat("<", 6000))
+	path := submitFile(t, "big.jsonl", line+"\n")
+	if _, errOut, code := srv.CLI(t, "batch", "submit", path, "--op", "support.reply", "--format", "openai"); code != cli.ExitUsage ||
+		!strings.Contains(errOut, path+":1: the row is larger than") {
+		t.Errorf("submit of a line whose row passes the page cap: exit %d, stderr %q; want 2 naming line 1", code, errOut)
+	}
+	if calls, _ := rec.seen(); len(calls) != 0 {
+		t.Errorf("calls %q, want none", calls)
 	}
 }
 
@@ -320,6 +361,9 @@ func TestSubmitOpenAIFormat(t *testing.T) {
 		`{"custom_id": "x-1", "method": "GET", "url": "/v1/chat/completions", "body": {}}`,
 		`{"custom_id": "x-1", "method": "POST", "url": "/v1/chat/completions", "body": {"messages": "nope"}}`,
 		`{"custom_id": "x-1", "method": "POST", "url": "/v1/embeddings", "body": {"input": [1, 2]}}`,
+		`{"custom_id": "x-1", "method": "POST", "url": "/v1/embeddings", "body": {"input": null}}`,
+		`{"custom_id": "x-1", "method": "POST", "url": "/v1/embeddings", "body": {"input": ""}}`,
+		`{"custom_id": "x-1", "method": "POST", "url": "/v1/embeddings", "body": {"input": ["one", ""]}}`,
 		`{"method": "POST", "url": "/v1/chat/completions", "body": {"messages": [{"role": "user", "content": "x"}]}}`,
 	} {
 		good := `{"custom_id": "ok-1", "method": "POST", "url": "/v1/chat/completions", "body": ` + bodies[0] + `}`
@@ -435,6 +479,44 @@ func TestSubmitWaitInterrupted(t *testing.T) {
 	}
 	if jobs := submitJobs(t, srv); len(jobs) != 1 || jobs[0].State != core.JobRunning {
 		t.Errorf("jobs %+v, want the one job still running", jobs)
+	}
+}
+
+// TestSubmitInterruptedWhileAdding proves Ctrl-C while the rows are being added exits 1, not 4 (bobr not
+// reached, which a caller may retry), and names the job it leaves.
+func TestSubmitInterruptedWhileAdding(t *testing.T) {
+	srv, rec := submitServer(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	rec.setOnAdd(cancel)
+	run := <-submitStart(ctx, srv, "batch", "submit", submitFile(t, "rows.jsonl", nativeRows(3)), "--op", "support.reply")
+	jobs := submitJobs(t, srv)
+	if len(jobs) != 1 {
+		t.Fatalf("%d jobs stored, want 1", len(jobs))
+	}
+	id := jobs[0].ID
+	if run.code != cli.ExitError || !strings.Contains(run.stderr, "job "+id+" is left as it is; cancel it with: bobr batch cancel "+id) {
+		t.Errorf("submit interrupted while adding: exit %d, stderr %q; want 1 and the cancel line for %s", run.code, run.stderr, id)
+	}
+	if jobs[0].State != core.JobDraft {
+		t.Errorf("job state %s, want draft: the start was never sent", jobs[0].State)
+	}
+}
+
+// TestSubmitReportsSkipped proves submit says on stderr how many rows the server skipped for a custom_id
+// already in the job or repeated in the file, and keeps stderr empty under --json.
+func TestSubmitReportsSkipped(t *testing.T) {
+	srv, _ := submitServer(t)
+	path := submitFile(t, "rows.jsonl", nativeRows(3)+nativeRow("r-2")+"\n")
+	out, errOut, code := srv.CLI(t, "batch", "submit", path, "--op", "support.reply")
+	if code != cli.ExitOK || !strings.Contains(errOut, "1 of 4 rows skipped: custom_id already in the job or repeated in the file") {
+		t.Errorf("submit of a repeated custom_id: exit %d, stderr %q; want 0 and 1 of 4 rows skipped", code, errOut)
+	}
+	if job := oneJob(t, out); job.Counts.Total != 3 {
+		t.Errorf("job total %d, want 3", job.Counts.Total)
+	}
+	if _, errOut, code = srv.CLI(t, "batch", "submit", path, "--op", "support.reply", "--json"); code != cli.ExitOK || errOut != "" {
+		t.Errorf("submit --json of a repeated custom_id: exit %d, stderr %q; want 0 and no stderr", code, errOut)
 	}
 }
 

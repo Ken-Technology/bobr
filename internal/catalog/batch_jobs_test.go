@@ -195,11 +195,13 @@ func TestBatchQueries(t *testing.T) {
 }
 
 // TestBatchToolNames proves the eight commands are MCP tools by their words, none CLI-only and none an
-// audited write, and each summary is one plain line under 80 characters.
+// audited write, and each summary is one plain line under 80 characters. Other batch commands may exist
+// (later tasks add some): only these eight are checked.
 func TestBatchToolNames(t *testing.T) {
+	want := []string{"batch_add", "batch_cancel", "batch_close", "batch_create", "batch_list", "batch_results", "batch_show", "batch_start"}
 	var got []string
 	for _, c := range All() {
-		if len(c.Path) != 2 || c.Path[0] != "batch" {
+		if !slices.Contains(want, ToolName(c)) {
 			continue
 		}
 		got = append(got, ToolName(c))
@@ -211,7 +213,6 @@ func TestBatchToolNames(t *testing.T) {
 		}
 	}
 	slices.Sort(got)
-	want := []string{"batch_add", "batch_cancel", "batch_close", "batch_create", "batch_list", "batch_results", "batch_show", "batch_start"}
 	if !slices.Equal(got, want) {
 		t.Errorf("batch tools %q, want %q", got, want)
 	}

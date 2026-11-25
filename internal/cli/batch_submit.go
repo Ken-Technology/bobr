@@ -14,6 +14,7 @@ import (
 	"io"
 	"net/url"
 	"os"
+	"slices"
 	"time"
 
 	"github.com/Ken-Technology/bobr/internal/adapter/openai"
@@ -36,11 +37,11 @@ func init() {
 var submitPollEvery = 2 * time.Second
 
 // One add of batch submit sends at most submitPageRows rows (the add route's cap) and submitPageBytes of
-// JSON, under the route's 32 MiB body cap. A line longer than submitPageBytes fits no add.
-const (
-	submitPageRows  = core.BatchMaxAddRows
-	submitPageBytes = 30 << 20
-)
+// JSON, under the route's 32 MiB body cap. A line or row longer than submitPageBytes fits no add. The
+// tests shrink submitPageBytes.
+const submitPageRows = core.BatchMaxAddRows
+
+var submitPageBytes = 30 << 20
 
 // badRowLine is a line of a row file that does not parse; its text is "<file>:<line>: <why>".
 type badRowLine struct{ msg string }
@@ -114,6 +115,8 @@ func runBatchSubmit(ctx context.Context, env Env, args []string) int {
 	send := func(r localRequest) ([]byte, bool) {
 		status, body, err := localSend(ctx, env, r)
 		switch {
+		case ctx.Err() != nil: // Ctrl-C: a local stop, not bobr out of reach
+			exit = fail(env, *jsonOut, ExitError, CodeLocal, "interrupted", "")
 		case err != nil:
 			exit = localUnreachable(env, err)
 		case status >= 400:
@@ -153,17 +156,22 @@ func runBatchSubmit(ctx context.Context, env Env, args []string) int {
 		return code
 	}
 
-	// 3. Add the rows in pages.
+	// 3. Add the rows in pages. The server skips a row whose custom_id the job already holds or the page repeats.
 	errStop := errors.New("stop")
 	var page bytes.Buffer
-	inPage := 0
+	inPage, skipped := 0, 0
 	flush := func() error {
 		if inPage == 0 {
 			return nil
 		}
 		page.WriteString("]}")
-		if _, ok := send(localRequest{Method: "POST", Path: jobPath + "/rows", Body: page.Bytes()}); !ok {
+		body, ok := send(localRequest{Method: "POST", Path: jobPath + "/rows", Body: page.Bytes()})
+		if !ok {
 			return errStop
+		}
+		var added core.BatchRowsAdded
+		if json.Unmarshal(body, &added) == nil {
+			skipped += added.Skipped
 		}
 		page.Reset()
 		inPage = 0
@@ -192,6 +200,9 @@ func runBatchSubmit(ctx context.Context, env Env, args []string) int {
 		return left(exit)
 	case err != nil: // the file changed since the first read
 		return left(fail(env, *jsonOut, ExitError, CodeLocal, err.Error(), ""))
+	}
+	if skipped > 0 && !*jsonOut {
+		fmt.Fprintf(env.Stderr, "%d of %d rows skipped: custom_id already in the job or repeated in the file\n", skipped, rows)
 	}
 
 	// 4. Start it.
@@ -267,6 +278,9 @@ func readRowFile(path, format string, each func(row json.RawMessage) error) erro
 		row, err := parse(line)
 		if err != nil {
 			return &badRowLine{fmt.Sprintf("%s:%d: %v", path, n, err)}
+		}
+		if len(row) > submitPageBytes { // an OpenAI line can grow when it is turned into a row
+			return &badRowLine{fmt.Sprintf("%s:%d: the row is larger than 30 MiB, the most one add takes", path, n)}
 		}
 		if err := each(row); err != nil {
 			return err
@@ -349,11 +363,11 @@ func openAIRow(line []byte) (json.RawMessage, error) {
 		var one string
 		var list []string
 		switch {
-		case json.Unmarshal(body.Input, &one) == nil:
+		case json.Unmarshal(body.Input, &one) == nil && one != "": // null decodes as ""
 			list = []string{one}
-		case json.Unmarshal(body.Input, &list) == nil && len(list) > 0:
+		case json.Unmarshal(body.Input, &list) == nil && len(list) > 0 && !slices.Contains(list, ""):
 		default:
-			return nil, errors.New("body.input must be a string or a list of one or more strings")
+			return nil, errors.New("body.input must be a non-empty string or a list of one or more non-empty strings")
 		}
 		row.Embed = &core.EmbedRequest{Input: list, Dimensions: body.Dimensions}
 	default:
