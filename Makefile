@@ -44,8 +44,9 @@ build:
 	$(GO) build -trimpath -ldflags "-X main.version=$(VERSION)" -o bin/bobr ./cmd/bobr
 	$(GO) build -trimpath -o bin/fakevendor ./internal/fakevendor/cmd/fakevendor
 
+# go test -race on PKG; scripts/go-test.sh splits the slowest packages across processes.
 test:
-	BOBR_TEST_DATABASE_URL='$(BOBR_TEST_DATABASE_URL)' $(GO) test -race -p 4 -timeout 20m $(PKG)
+	BOBR_TEST_DATABASE_URL='$(BOBR_TEST_DATABASE_URL)' ./scripts/go-test.sh '$(GO)' $(PKG)
 
 # Runs the shared SDK test cases against an SDK's driver: make sdk-cases DRIVER="<command>".
 # The command runs with sh -c from the repo root; see sdk/testcases/README.md. CASES, a
