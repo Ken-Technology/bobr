@@ -846,19 +846,22 @@ func TestRenewWhileInFlight(t *testing.T) {
 }
 
 func TestRetryOnFullLease(t *testing.T) {
-	e := newLeaseEnv(t, map[string]string{"metered-cap": `{"match":{"operation":["support.metered"]},"limit":3,"hard":true}`}, oneHold{}, "n1")
-	n := e.nodes[0]
-	// One grant of 3 takes all the room of the limit of 3, and three calls draw it.
-	for _, id := range []string{"c1", "c2", "c3"} {
-		if adm := n.s.Admitter().Admit(context.Background(), e.input(t, id)); adm.Refused != nil {
-			t.Fatalf("%s refused: %+v", id, adm.Refused)
+	// Fail open too: a spent bucket is not unreadable state, so it never lets a try through unheld.
+	for _, fail := range []string{"", `,"fail":"open"`} {
+		e := newLeaseEnv(t, map[string]string{"metered-cap": `{"match":{"operation":["support.metered"]},"limit":3,"hard":true` + fail + `}`}, oneHold{}, "n1")
+		n := e.nodes[0]
+		// One grant of 3 takes all the room of the limit of 3, and three calls draw it.
+		for _, id := range []string{"c1", "c2", "c3"} {
+			if adm := n.s.Admitter().Admit(context.Background(), e.input(t, id)); adm.Refused != nil {
+				t.Fatalf("fail %q: %s refused: %+v", fail, id, adm.Refused)
+			}
 		}
-	}
-	// c1's fallback may not wait, and the grant left the bucket nothing: spent, with no grant on the call
-	// path.
-	wantRefused(t, n.s.Admitter().Admit(context.Background(), onFakeB(e.input(t, "c1"))), "metered-cap", "budget metered-cap is spent")
-	if got := n.spy.leases("metered-cap"); got != 1 {
-		t.Fatalf("%d grants, want 1", got)
+		// c1's fallback may not wait, and the grant left the bucket nothing: spent, with no grant on the
+		// call path.
+		wantRefused(t, n.s.Admitter().Admit(context.Background(), onFakeB(e.input(t, "c1"))), "metered-cap", "budget metered-cap is spent")
+		if got := n.spy.leases("metered-cap"); got != 1 {
+			t.Fatalf("fail %q: %d grants, want 1", fail, got)
+		}
 	}
 }
 
