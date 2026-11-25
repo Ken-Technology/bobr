@@ -214,9 +214,75 @@ func TestIngestedRowDoesNotCount(t *testing.T) {
 		t.Fatalf("the ingested row = %+v, %v; want one untrusted row of u9999 in the phase", rows, err)
 	}
 
-	after := getReport(t, srv, "")
+	after := getReport(t, srv, "?fresh=true") // a plain read would answer the report stored before the ingest
 	if unitsOf(after)["concise"] != unitsOf(before)["concise"] || after.Arms[1].Calls != before.Arms[1].Calls {
 		t.Fatalf("concise units %d, calls %d after the ingest; were %d, %d",
 			unitsOf(after)["concise"], after.Arms[1].Calls, unitsOf(before)["concise"], before.Arms[1].Calls)
+	}
+}
+
+// TestReportStoredAndFresh: a plain read answers the stored report, fresh computes and stores one, a stored alert
+// carries into a fresh report, an old report of the running phase reads stale, and an ended phase's final report
+// is stored on its first read.
+func TestReportStoredAndFresh(t *testing.T) {
+	ctx := context.Background()
+	clock := &abClock{}
+	srv := reportSlice(t, noReportJob(clock))
+	arms := reportCalls(t, srv, 8)
+
+	first := getReport(t, srv, "")
+	stored, err := srv.Store.LatestReport(ctx, "demo", "draft-concise", 1)
+	if err != nil || !stored.ComputedAt.Equal(first.ComputedAt) || first.Stale {
+		t.Fatalf("after the first read: %v, %+v; want it stored", err, stored)
+	}
+
+	// Rows after it do not change a plain read; fresh counts them and stores the result.
+	for i := 9; i <= 12; i++ {
+		resp, body := chat(t, srv, sayHi, core.HeaderOperation, "support.draft", core.HeaderUnit, fmt.Sprintf("u%04d", i))
+		if resp.StatusCode != http.StatusOK {
+			t.Fatalf("call: %d %s", resp.StatusCode, body)
+		}
+	}
+	second := getReport(t, srv, "")
+	if !second.ComputedAt.Equal(first.ComputedAt) || unitsOf(second)["default"] != arms["default"] || second.Stale {
+		t.Fatalf("a second read computed at %s with units %v; want the stored report", second.ComputedAt, unitsOf(second))
+	}
+
+	// An alert recorded on the stored report carries into the fresh one.
+	stored.Alerts = []core.ReportAlert{{Type: core.AlertSRM, At: stored.ComputedAt, Channels: []core.AlertDelivery{{Channel: "ops", Sent: true}}}}
+	if err := srv.Store.SaveReport(ctx, "demo", stored); err != nil {
+		t.Fatal(err)
+	}
+	fresh := getReport(t, srv, "?fresh=true")
+	if u := unitsOf(fresh); u["default"]+u["concise"] != 12 || !fresh.ComputedAt.After(first.ComputedAt) {
+		t.Fatalf("fresh units %v at %s, want 12 units after %s", u, fresh.ComputedAt, first.ComputedAt)
+	}
+	if len(fresh.Alerts) != 1 || fresh.Alerts[0].Type != core.AlertSRM || !fresh.Alerts[0].At.Equal(stored.ComputedAt) {
+		t.Fatalf("fresh alerts = %+v, want the stored ab.srm", fresh.Alerts)
+	}
+	if again := getReport(t, srv, ""); !again.ComputedAt.Equal(fresh.ComputedAt) || len(again.Alerts) != 1 {
+		t.Fatalf("a read after fresh computed at %s, want the fresh report of %s", again.ComputedAt, fresh.ComputedAt)
+	}
+
+	// Two report intervals (300 s by default) later, the stored report of the running phase reads stale.
+	clock.advance(601 * time.Second)
+	if stale := getReport(t, srv, ""); !stale.Stale || !stale.ComputedAt.Equal(fresh.ComputedAt) {
+		t.Fatalf("after 601 s: stale %v, computed at %s; want the stored report, stale", stale.Stale, stale.ComputedAt)
+	}
+
+	// After a ramp, phase 1's first read computes and stores its final report; a later read answers it.
+	if status, v := abPost(t, srv, "/admin/v1/experiments/draft-concise/ramp", `{"weights":{"default":20,"concise":80}}`); status != http.StatusOK {
+		t.Fatalf("ramp: %d %v", status, v)
+	}
+	final := getReport(t, srv, "?phase=1")
+	if final.Phase != 1 || final.End == nil || final.Phases != 2 || final.Stale || len(final.Alerts) != 1 {
+		t.Fatalf("phase 1 after the ramp: %+v, want its final report with the alert", final)
+	}
+	if !final.ComputedAt.After(fresh.ComputedAt) {
+		t.Fatalf("phase 1's final report computed at %s, want after %s", final.ComputedAt, fresh.ComputedAt)
+	}
+	clock.advance(time.Hour)
+	if later := getReport(t, srv, "?phase=1"); !later.ComputedAt.Equal(final.ComputedAt) || later.End == nil || later.Stale {
+		t.Fatalf("a later read of phase 1 computed at %s, want the stored final report of %s", later.ComputedAt, final.ComputedAt)
 	}
 }

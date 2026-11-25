@@ -175,6 +175,10 @@ func TestABVerdictExitCodes(t *testing.T) {
 	if extra != 184 {
 		t.Fatalf("%d of u2001 to u2400 draw default, want 184", extra)
 	}
+	// A plain read answers the stored report, so compute it again now, as the report job's next round would.
+	if resp, body := srv.Do(t, "GET", "/admin/v1/experiments/draft-concise/report?fresh=true", ""); resp.StatusCode != http.StatusOK {
+		t.Fatalf("fresh report: %d %s", resp.StatusCode, body)
+	}
 	if v := verdictRun(t, srv, cli.ExitUndecided, "draft-concise"); v.Verdict.Status != core.StatusUntrustworthy || v.Verdict.Decided || v.Verdict.Winner != "" {
 		t.Fatalf("after 184 extra units: %+v, want untrustworthy", v)
 	}

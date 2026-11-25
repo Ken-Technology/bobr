@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
-from collections.abc import AsyncIterator, Generator, Mapping, Sequence
+from collections.abc import AsyncGenerator, AsyncIterator, Generator, Mapping, Sequence
 from typing import Any, TypeVar, cast
 
 import httpx
@@ -19,9 +19,11 @@ from bobr import _configfile
 from bobr._client import (
     _UNSENDABLE,
     _bind,
+    _body_broke,
     _load_files,
     _messages,
     _no_answer,
+    _no_body_timeout,
     _not_here,
     _request,
     _response,
@@ -29,8 +31,21 @@ from bobr._client import (
 )
 from bobr._core import call as core
 from bobr._core import ledger, resolve
+from bobr._core import stream as core_stream
 from bobr._core.call import CallRequest
-from bobr._core.effects import Answer, Effect, HTTPRequest, HTTPResponse, NoAnswer, Spawn, WaitBackground, WriteFile
+from bobr._core.effects import (
+    Answer,
+    CloseBody,
+    Effect,
+    HTTPRequest,
+    HTTPResponse,
+    NoAnswer,
+    ReadBody,
+    Spawn,
+    TextEvent,
+    WaitBackground,
+    WriteFile,
+)
 from bobr._core.state import State, new_state
 from bobr._types import CallRow, Message, ReportResult, Resolved, Result
 
@@ -117,7 +132,22 @@ class AsyncClient:
         traceparent: str | None = None,
     ) -> AsyncStream:
         """Stream a call (R3): iterate the Stream for its text."""
-        raise NotImplementedError
+        req = CallRequest(
+            operation,
+            _messages(messages),
+            model=model,
+            max_tokens=max_tokens,
+            temperature=temperature,
+            thinking=thinking,
+            tenant=tenant,
+            entity=entity,
+            unit=unit,
+            session=session,
+            variant=variant,
+            run=run,
+            traceparent=traceparent,
+        )
+        return AsyncStream(self, req)
 
     async def resolve(
         self,
@@ -272,25 +302,102 @@ class AsyncStream:
     """A streamed call. Iterate it with async for, for the text events; result holds the Result after the end."""
 
     def __init__(self, client: AsyncClient, req: CallRequest) -> None:
-        raise NotImplementedError
+        self._client = client
+        self._gen = core_stream.stream(client._state, req)  # nothing is sent until the first anext
+        self._events = self._drive()
+        self._response: httpx.Response | None = None
+        self._chunks: AsyncIterator[bytes] | None = None
+        self._result: Result | None = None
 
     async def __aenter__(self) -> AsyncStream:
-        raise NotImplementedError
+        return self
 
     async def __aexit__(self, *exc: object) -> None:
-        raise NotImplementedError
+        await self.aclose()
 
     def __aiter__(self) -> AsyncIterator[str]:
-        raise NotImplementedError
+        return self._events
 
     @property
     def result(self) -> Result:
         """The call's Result, once the text has ended."""
-        raise NotImplementedError
+        if self._result is None:
+            raise RuntimeError("the stream has not ended")
+        return self._result
 
     async def aclose(self) -> None:
         """Stop reading and close the response."""
-        raise NotImplementedError
+        await self._events.aclose()  # runs _drive's finally when it started
+        await self._close_response()
+        self._gen.close()
+
+    async def _drive(self) -> AsyncGenerator[str, None]:
+        """Run the core generator: each TextEvent goes to the reader, every other effect is performed."""
+        gen = self._gen
+        try:
+            effect = next(gen)
+            while True:
+                if isinstance(effect, TextEvent):
+                    yield effect.text
+                    effect = gen.send(None)
+                    continue
+                try:
+                    answer = await self._perform(effect)
+                except Exception as e:
+                    effect = gen.throw(e)
+                else:
+                    effect = gen.send(answer)
+        except StopIteration as stop:
+            self._result = stop.value
+        finally:
+            await self._close_response()
+            gen.close()
+
+    async def _perform(self, effect: Effect) -> Answer:
+        """Perform the effects of the open body here, and every other one with the client."""
+        if isinstance(effect, HTTPRequest) and effect.stream:
+            return await self._open(effect)
+        if isinstance(effect, ReadBody):
+            return await self._read()
+        if isinstance(effect, CloseBody):
+            await self._close_response()
+            return None
+        return await self._client._perform(effect)
+
+    async def _open(self, effect: HTTPRequest) -> HTTPResponse | NoAnswer:
+        """Send the request and keep its body open. The client's timeout bounds the wait for the headers."""
+        http = self._client._http
+        try:
+            resp = await http.send(_request(http, effect), stream=True)
+        except _UNSENDABLE as e:
+            refused = type(e).__name__
+        except httpx.TransportError as e:
+            return _no_answer(e)
+        else:
+            _no_body_timeout(resp)  # before the first read: the body has no timeout (R6)
+            await self._close_response()
+            self._response, self._chunks = resp, resp.aiter_bytes()
+            return _response(resp, b"")
+        raise _unsendable(refused)
+
+    async def _read(self) -> bytes | NoAnswer:
+        """The next bytes of the open body; b"" at its end."""
+        if self._chunks is None:
+            return b""
+        try:
+            async for chunk in self._chunks:
+                if chunk:
+                    return chunk
+        except httpx.RequestError as e:
+            return _body_broke(e)
+        return b""
+
+    async def _close_response(self) -> None:
+        """Close the open response, if any."""
+        resp, self._response, self._chunks = self._response, None, None
+        if resp is not None:
+            with contextlib.suppress(httpx.HTTPError):
+                await resp.aclose()
 
 
 class AsyncOperation:
