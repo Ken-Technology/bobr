@@ -1,0 +1,7 @@
+{
+  "request": {"messages": [{"role": "user", "content": [{"type": "text", "text": "Hi"}]}]},
+  "target": {"vendor_model": "gemini-2.5-flash", "platform": "vertex", "region": "us-central1", "project": "p1"},
+  "path": "/v1/projects/p1/locations/us-central1/publishers/google/models/gemini-2.5-flash:generateContent",
+  "body": {"contents": [{"role": "user", "parts": [{"text": "Hi"}]}]},
+  "schema_mode": ""
+}
