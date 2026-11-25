@@ -495,7 +495,8 @@ paths:
         One YAML document per object, each with `kind`, `name` and `spec` (see
         the ExportDocument schema). Objects come in the order of the kinds
         settings, vendor, model, family, prompt, prompt_labels, group,
-        operation, override, catalog_source, then by name.
+        operation, override, rubric, judge, suite, catalog_source, then by
+        name.
         Keys and secrets are not objects and are never exported.
         `POST /admin/v1/apply` takes the same format. With
         `Accept: application/json`, the same documents come as a JSON array.
@@ -1919,6 +1920,235 @@ paths:
           $ref: "#/components/responses/Unauthorized"
         "403":
           $ref: "#/components/responses/Forbidden"
+
+  # adapters: each route's task fills in its path; until then it answers 404 not built yet.
+  /v1/evaluations:
+    post:
+      operationId: createEvaluation
+      tags: [gateway]
+      summary: Judge items against questions with a model, one verdict per item and question
+      x-bobr-role: call
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+      responses:
+        "200":
+          description: The verdicts. Adapters task 03 fills this in.
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /v1/audio/transcriptions:
+    post:
+      operationId: createTranscription
+      tags: [gateway]
+      summary: Transcribe audio to text, in OpenAI's format
+      x-bobr-role: call
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+          multipart/form-data:
+            schema:
+              type: object
+      responses:
+        "200":
+          description: The transcript. Adapters task 04 fills this in.
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/OpenAIError"
+
+  /v1/audio/speech:
+    post:
+      operationId: createSpeech
+      tags: [gateway]
+      summary: Turn text into speech audio, in OpenAI's format
+      x-bobr-role: call
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+      responses:
+        "200":
+          description: The audio. Adapters task 04 fills this in.
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/OpenAIError"
+
+  /v1/ocr:
+    post:
+      operationId: createOCR
+      tags: [gateway]
+      summary: Read the text of a document or an image
+      x-bobr-role: call
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+      responses:
+        "200":
+          description: The pages' text. Adapters task 05 fills this in.
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/OpenAIError"
+
+  /v1/images/generations:
+    post:
+      operationId: createImage
+      tags: [gateway]
+      summary: Generate images from a prompt, in OpenAI's format
+      x-bobr-role: call
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+      responses:
+        "200":
+          description: The images. Adapters task 05 fills this in.
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/OpenAIError"
+
+  /admin/v1/calls/{id}/verdicts:
+    get:
+      operationId: listCallVerdicts
+      tags: [admin]
+      summary: The verdicts an evaluation call stored
+      x-bobr-role: read
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/CallID"
+      responses:
+        "200":
+          description: The call's verdict rows. Adapters task 06 fills this in.
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /admin/v1/vendors/{name}/test:
+    post:
+      operationId: testVendor
+      tags: [admin]
+      summary: Check a vendor's mappings against its recorded samples
+      x-bobr-role: admin
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: name
+          in: path
+          required: true
+          description: The vendor's name.
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+      responses:
+        "200":
+          description: The result of each sample. Adapters task 07 fills this in.
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /admin/v1/adapters:
+    get:
+      operationId: listAdapters
+      tags: [admin]
+      summary: The registered adapters, with the types and auth modes each serves
+      x-bobr-role: read
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: The adapters. Adapters task 20 fills this in.
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /admin/v1/presets:
+    get:
+      operationId: listPresets
+      tags: [admin]
+      summary: The vendor presets bobr ships
+      x-bobr-role: read
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: The presets. Adapters task 20 fills this in.
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /admin/v1/verdicts/drift:
+    get:
+      operationId: getVerdictDrift
+      tags: [admin]
+      summary: How a question's verdicts moved from day to day
+      x-bobr-role: read
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: The daily verdict sums. Adapters task 21 fills this in.
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
 
   /admin/v1/ledger/import:
     post:
@@ -3589,7 +3819,7 @@ paths:
       summary: The expected monthly change of moving calls from one model to another
       description: |
         Needs the `read` role. Reads token sums from the ledger, never call
-        text. A model the project does not have answers `invalid`.
+        text. A model the project does not have answers `not_found`.
       x-bobr-role: read
       parameters:
         - name: from
@@ -4968,6 +5198,485 @@ paths:
           $ref: "#/components/responses/Unauthorized"
         "403":
           $ref: "#/components/responses/Forbidden"
+
+  # cache: the response cache and cache prediction.
+
+  /admin/v1/cache/stats:
+    get:
+      operationId: getCacheStats
+      tags: [admin]
+      summary: Response cache numbers per operation
+      description: |
+        For each operation, its calls by cache status, its hit rate, why calls
+        bypassed the cache, what hits saved in money and time, and the entries
+        and bytes it holds now. The calls come from the ledger.
+      x-bobr-role: read
+      parameters:
+        - name: operation
+          in: query
+          description: Only this operation; left out, every operation.
+          schema:
+            type: string
+        - $ref: "#/components/parameters/Since"
+        - $ref: "#/components/parameters/Until"
+      responses:
+        "200":
+          description: The numbers per operation.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CacheStats"
+        "400":
+          $ref: "#/components/responses/Invalid"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFoundOrNotBuilt"
+
+  /admin/v1/cache/purge:
+    post:
+      operationId: purgeCache
+      tags: [admin]
+      summary: Delete response cache entries
+      description: |
+        Deletes the project's entries of one operation, of one tenant, or all
+        of them. A tenant purge also deletes the entries the project's tenants
+        share whose answer came from that tenant's call. It deletes the rows,
+        so a tenant's text is really gone, and writes a change row of kind
+        `cache` with the reason. With
+        `dry_run=true`, nothing is deleted: the answer counts what would be,
+        with `change_id` 0.
+      x-bobr-role: change
+      parameters:
+        - $ref: "#/components/parameters/Reason"
+        - $ref: "#/components/parameters/OnBehalfOf"
+        - $ref: "#/components/parameters/DryRun"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CachePurgeRequest"
+      responses:
+        "200":
+          description: What was deleted, or on a dry run what would be.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CachePurgeResult"
+        "400":
+          $ref: "#/components/responses/Invalid"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFoundOrNotBuilt"
+
+  /admin/v1/cache/report:
+    get:
+      operationId: getCacheReport
+      tags: [admin]
+      summary: Predicted, modeled and achieved prompt cache shares
+      description: |
+        For each operation, variant and vendor, the share of input tokens the
+        vendor's prompt cache read and wrote over the window, as predicted,
+        as modeled and as achieved, with the operation's tier and how old the
+        numbers are.
+      x-bobr-role: read
+      parameters:
+        - name: operation
+          in: query
+          description: Only this operation; left out, every operation.
+          schema:
+            type: string
+        - $ref: "#/components/parameters/Since"
+        - $ref: "#/components/parameters/Until"
+      responses:
+        "200":
+          description: The report.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CacheReport"
+        "400":
+          $ref: "#/components/responses/Invalid"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFoundOrNotBuilt"
+
+  /admin/v1/cache/refresh:
+    post:
+      operationId: refreshCache
+      tags: [admin]
+      summary: Recompute the prediction report for a window
+      description: |
+        Recomputes the prediction rows of the window now, instead of at the
+        next background run, and raises the alerts they call for. It changes derived
+        state, not config: it takes no reason, has no dry run and writes no
+        change row.
+      x-bobr-role: change
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CacheWindowRequest"
+      responses:
+        "200":
+          description: The rows written and the alerts raised.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CacheRefreshResult"
+        "400":
+          $ref: "#/components/responses/Invalid"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFoundOrNotBuilt"
+
+  /admin/v1/cache/simulate:
+    post:
+      operationId: simulateCache
+      tags: [admin]
+      summary: Simulate prompt cache plans on recorded calls
+      description: |
+        Replays a window of an operation's recorded calls, by the shape of
+        their prompts and never their text, against a model of each vendor's
+        prompt cache: once as the calls were sent, then once per plan. It
+        calls no vendor and changes nothing.
+      x-bobr-role: read
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CacheSimulateRequest"
+      responses:
+        "200":
+          description: The baseline and each plan's run.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CacheSimulateResult"
+        "400":
+          $ref: "#/components/responses/Invalid"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFoundOrNotBuilt"
+        "429":
+          description: One simulation at a time per project, 10 a minute.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+
+  /admin/v1/cache/plans:
+    get:
+      operationId: listCachePlans
+      tags: [admin]
+      summary: List the prompt cache plans in force
+      description: The active plan of each operation variant that has one.
+      x-bobr-role: read
+      parameters:
+        - name: operation
+          in: query
+          description: Only this operation; left out, every operation.
+          schema:
+            type: string
+      responses:
+        "200":
+          description: The active plans.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [plans]
+                properties:
+                  plans:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/CachePlanRecord"
+        "400":
+          $ref: "#/components/responses/Invalid"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFoundOrNotBuilt"
+
+  /admin/v1/cache/plans/history:
+    get:
+      operationId: listCachePlanHistory
+      tags: [admin]
+      summary: List an operation's plans, newest first
+      description: Every plan of the operation, active and ended, with why each ended.
+      x-bobr-role: read
+      parameters:
+        - name: operation
+          in: query
+          required: true
+          schema:
+            type: string
+        - name: variant
+          in: query
+          description: Only this variant; left out, every variant.
+          schema:
+            type: string
+      responses:
+        "200":
+          description: The plans, newest first.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [plans]
+                properties:
+                  plans:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/CachePlanRecord"
+        "400":
+          $ref: "#/components/responses/Invalid"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFoundOrNotBuilt"
+
+  /admin/v1/cache/plans/compute:
+    post:
+      operationId: computeCachePlans
+      tags: [admin]
+      summary: Choose plans for an operation now
+      description: |
+        Chooses the plan of each variant of the operation now, instead of at
+        the next background run, and puts it in force when it beats the one in force.
+        It changes derived state, not config: it takes no reason, has no dry
+        run and writes no change row.
+      x-bobr-role: change
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CachePlansComputeRequest"
+      responses:
+        "200":
+          description: The plans in force after the run.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [plans]
+                properties:
+                  plans:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/CachePlanRecord"
+        "400":
+          $ref: "#/components/responses/Invalid"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFoundOrNotBuilt"
+
+  /admin/v1/cache/calibrations:
+    get:
+      operationId: listCacheCalibrations
+      tags: [admin]
+      summary: List the fitted vendor caches
+      description: The newest fit of each vendor and vendor model of the project.
+      x-bobr-role: read
+      responses:
+        "200":
+          description: The fits.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [calibrations]
+                properties:
+                  calibrations:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/CacheCalibration"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFoundOrNotBuilt"
+
+  /admin/v1/cache/calibrate:
+    post:
+      operationId: calibrateCache
+      tags: [admin]
+      summary: Fit each vendor's cache to recorded calls now
+      description: |
+        Fits each vendor model's replica count and affinity stickiness to a
+        window of recorded calls, and stores the fits. The reason is required
+        like every audited write's, but it is stored on no change row, since a
+        fit is derived state. With `dry_run=true`, the fits are computed and
+        answered, and nothing is stored.
+      x-bobr-role: change
+      parameters:
+        - $ref: "#/components/parameters/Reason"
+        - $ref: "#/components/parameters/OnBehalfOf"
+        - $ref: "#/components/parameters/DryRun"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CacheCalibrateRequest"
+      responses:
+        "200":
+          description: The fits, stored or, on a dry run, only computed.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [calibrations]
+                properties:
+                  calibrations:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/CacheCalibration"
+        "400":
+          $ref: "#/components/responses/Invalid"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFoundOrNotBuilt"
+
+  /admin/v1/cache/predict:
+    post:
+      operationId: predictCache
+      tags: [admin]
+      summary: Predict a run's prompt cache share, lane by lane
+      description: |
+        Predicts the share of a run's input the vendor's prompt cache would
+        read in each lane asked, and what the input would cost, before the
+        run is sent. It calls no vendor and stores nothing.
+      x-bobr-role: read
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CachePredictRequest"
+      responses:
+        "200":
+          description: One prediction per lane asked.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [lanes]
+                properties:
+                  lanes:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/LanePrediction"
+        "400":
+          $ref: "#/components/responses/Invalid"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFoundOrNotBuilt"
+        "429":
+          description: One prediction at a time per project, 10 a minute.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+
+  /admin/v1/calls/{id}/cache:
+    parameters:
+      - $ref: "#/components/parameters/CallID"
+    get:
+      operationId: getCallCache
+      tags: [admin]
+      summary: Explain one call's cache outcome
+      description: |
+        What the response cache did for the call and, on a miss, the nearest
+        stored entry and which parts of the request differ from it; and for a
+        fingerprinted call, what the vendor's prompt cache read against what
+        it could have, and why. Positions, counts and hashes only, never text.
+      x-bobr-role: read
+      responses:
+        "200":
+          description: The explanation.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CacheExplanation"
+        "400":
+          $ref: "#/components/responses/Invalid"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFoundOrNotBuilt"
+
+  /admin/v1/cache/alerts:
+    get:
+      operationId: listCacheAlerts
+      tags: [admin]
+      summary: List cache alerts, newest first
+      description: |
+        The project's cache alert events and what each channel answered, so an
+        alert that could not be delivered still shows here.
+      x-bobr-role: read
+      parameters:
+        - name: operation
+          in: query
+          description: Only this operation; left out, every operation.
+          schema:
+            type: string
+        - $ref: "#/components/parameters/Since"
+      responses:
+        "200":
+          description: The alerts, newest first.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [alerts]
+                properties:
+                  alerts:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/CacheAlert"
+        "400":
+          $ref: "#/components/responses/Invalid"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFoundOrNotBuilt"
 
   # surfaces: the agent skills the binary carries (internal/skillset).
 
@@ -6805,6 +7514,12 @@ components:
         application/json:
           schema:
             $ref: "#/components/schemas/LangfuseError"
+    NotFoundOrNotBuilt:
+      description: No such resource, or this route is not built yet on this server. Code `not_found`.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
     VendorFailed:
       description: |
         Every attempt failed or was refused. Code `vendor_error`, with `kind`
@@ -6961,9 +7676,12 @@ components:
     Kind:
       type: string
       description: |
-        The kind of a change: a registry object kind (ObjectKind), or `key`,
+        The kind of a change: a registry object kind (ObjectKind); `key`,
         `secret`, `pick` or `tenant_key` for the audited writes of API keys,
-        secrets, stored picks and tenant keys.
+        secrets, stored picks and tenant keys; or `dataset` or `judge_status`
+        for the writes of eval datasets and judge statuses. `cache` is a
+        response cache purge, which only writes a change row and cannot be
+        reverted.
       enum:
         - vendor
         - model
@@ -6978,10 +7696,16 @@ components:
         - secret
         - family
         - catalog_source
+        - cache
         - budget
         - capacity
         - hold
         - bills
+        - rubric
+        - judge
+        - suite
+        - dataset
+        - judge_status
         - pick
         - tenant_key
         - alert
@@ -7001,6 +7725,9 @@ components:
         - family
         - budget
         - catalog_source
+        - rubric
+        - judge
+        - suite
         - alert
     OperationType:
       type: string
@@ -7507,6 +8234,8 @@ components:
           description: |
             The most one attempt at this vendor may take, up to the first chunk
             of a stream. 0 or absent means only the call's own deadline.
+        prompt_cache_rules:
+          $ref: "#/components/schemas/PromptCacheRules"
         dialect:
           $ref: "#/components/schemas/Dialect"
         via:
@@ -7572,6 +8301,10 @@ components:
             $ref: "#/components/schemas/Tier"
     CachePolicy:
       type: object
+      description: |
+        bobr's own response cache, and how bobr plans each vendor's prompt
+        cache for the operation. A level that sets `cache` sets the whole
+        block when settings merge.
       additionalProperties: false
       properties:
         response:
@@ -7580,6 +8313,48 @@ components:
         ttl_seconds:
           type: integer
           minimum: 0
+          description: How long an entry lives. 0 means 7 days.
+        scope:
+          type: string
+          description: |
+            Who shares entries: `tenant` (the default) keeps each tenant's
+            apart; `project` shares them across every tenant of the project.
+          enum:
+            - tenant
+            - project
+        sampling:
+          type: boolean
+          description: Identical sampled calls (temperature above 0) may share one answer.
+        buckets:
+          type: integer
+          minimum: 0
+          maximum: 20
+          description: 0, or 2 to 20 answers kept per key.
+        ignore_fields:
+          type: array
+          maxItems: 32
+          description: Top-level request `extra` fields left out of the cache key, at most 32 names.
+          items:
+            type: string
+            pattern: "^[A-Za-z0-9_-]{1,64}$"
+        plan:
+          type: string
+          description: |
+            Whether bobr applies prompt-cache plans to this operation: `auto`
+            (the default) or `off`.
+          enum:
+            - auto
+            - "off"
+        hold_ms:
+          type: integer
+          minimum: 0
+          maximum: 60000
+          description: |
+            Warm first: the longest a call waits, in milliseconds, for the first
+            call of its prompt to warm the vendor's cache. 0 means no wait.
+        predict:
+          type: boolean
+          description: Record the shape of each call's prompt for cache prediction. Unset means true.
     PromptRef:
       type: object
       description: |
@@ -7757,8 +8532,46 @@ components:
           $ref: "#/components/schemas/CatalogSettings"
         prompts:
           $ref: "#/components/schemas/PromptSettings"
+        tests:
+          $ref: "#/components/schemas/TestSettings"
         observability:
           $ref: "#/components/schemas/ObservabilitySettings"
+        cache_max_bytes:
+          type: integer
+          format: int64
+          minimum: 0
+          description: The most bytes of response cache entries the project keeps; the least recently used go first. 0 means 1 GiB.
+        cache_max_ttl_seconds:
+          type: integer
+          minimum: 0
+          description: The longest an operation's response cache entries may live. 0 means 30 days.
+        cache_hot_share:
+          type: number
+          minimum: 0
+          maximum: 1
+          description: The share of input tokens read from the vendor's cache from which an operation is hot. 0 means 0.80.
+        cache_warm_share:
+          type: number
+          minimum: 0
+          maximum: 1
+          description: |
+            The share from which an operation is warm. 0 means 0.50. It must be
+            at most the hot share, each read with its default when 0.
+        cache_fingerprint_days:
+          type: integer
+          minimum: 0
+          maximum: 90
+          description: How long the shape of each call's prompt is kept for cache prediction. 0 means 14.
+        cache_notify:
+          type: array
+          maxItems: 8
+          uniqueItems: true
+          description: |
+            The notification channels cache alerts go to, at most 8, none
+            twice. The names are not checked against the project's channels.
+          items:
+            type: string
+            pattern: "^[a-z0-9][a-z0-9._-]{0,127}$"
         verdict_days:
           type: integer
           minimum: 0
@@ -10667,6 +11480,651 @@ components:
           type: number
         mean_output_tokens:
           type: number
+
+    # ---- Cache (internal/core/cache.go) ----
+
+    CacheTier:
+      type: string
+      description: |
+        How much of an operation's input the vendor's prompt cache reads:
+        `hot` and `warm` from the project's shares, `cold` below them, `none`
+        when its vendors have no prompt cache or its prompts are under the
+        minimum, `unknown` under 50 calls in 7 days.
+      enum:
+        - hot
+        - warm
+        - cold
+        - none
+        - unknown
+    CacheMissCause:
+      type: string
+      description: Why a call read less of the vendor's prompt cache than it could have, or `hit`.
+      enum:
+        - first_call
+        - expired
+        - in_flight
+        - other_vendor
+        - other_replica
+        - below_minimum
+        - prefix_changed
+        - no_cache
+        - hit
+    CacheAlertType:
+      type: string
+      enum:
+        - cache.below_prediction
+        - cache.tier_changed
+        - cache.plan_changed
+        - cache.plan_reverted
+    PromptCacheRules:
+      type: object
+      description: |
+        How a vendor's own prompt cache behaves, for cache prediction. Unset on
+        a route vendor means the defaults of the vendor's adapter. It is apart
+        from `capabilities.prompt_cache`, which only says whether the model
+        caches at all.
+      additionalProperties: false
+      required: [mode]
+      properties:
+        mode:
+          type: string
+          description: |
+            `auto` caches every block of a finished prompt, `breakpoints` only
+            at marked positions, `none` nothing.
+          enum:
+            - auto
+            - breakpoints
+            - none
+        block_tokens:
+          type: integer
+          minimum: 0
+          description: The granularity in auto mode, in tokens.
+        min_tokens:
+          type: integer
+          minimum: 0
+          description: The shortest prefix the vendor caches, in tokens.
+        ttl_seconds:
+          type: integer
+          minimum: 0
+          description: How long the vendor keeps an entry by default.
+        long_ttl_seconds:
+          type: integer
+          minimum: 0
+          description: The vendor's longer lifetime, priced as `cache_write_long`; 0 or at least `ttl_seconds`. 0 means none.
+        max_breakpoints:
+          type: integer
+          minimum: 0
+          description: The most marked positions a call may send, in breakpoint mode.
+        lookback_blocks:
+          type: integer
+          minimum: 0
+          description: How many blocks before a marked position the vendor looks for an entry, in breakpoint mode.
+        readable_at:
+          type: string
+          description: When a new entry can be read by the next call; empty means `end`.
+          enum:
+            - end
+            - first_byte
+        affinity:
+          type: string
+          description: |
+            How a caller keeps calls on one cache: `prompt_cache_key` (the body
+            field), `header:<name>` (the key in that header too, a name of 1 to
+            64 HTTP token characters) or `none`. Empty means none. The header
+            may not be `Authorization`, `x-api-key`, `api-key`, `Host`,
+            `Content-Length` or an `X-Bobr-*` header, in any case.
+          pattern: "^(prompt_cache_key|none|header:[A-Za-z0-9!#$%&'*+.^_`|~-]{1,64})$"
+        overflow_rpm:
+          type: integer
+          minimum: 0
+          description: Calls a minute per affinity key above which the vendor spreads them. 0 means none.
+    CachePlan:
+      type: object
+      description: What bobr does to an operation variant's calls for the vendor's prompt cache.
+      additionalProperties: false
+      required: [affinity_split]
+      properties:
+        ttl:
+          type: string
+          description: The lifetime class of the entries the plan marks; empty means short.
+          enum:
+            - short
+            - long
+        breakpoints:
+          type: array
+          maxItems: 4
+          description: |
+            Where the plan marks the prompt: `tools`, `system`, or `message:N`
+            with N from 1 to 1000 counted from the start, or -1 to -1000 from
+            the end. None twice.
+          items:
+            type: string
+            pattern: "^(tools|system|message:-?([1-9][0-9]{0,2}|1000))$"
+        affinity:
+          type: string
+          description: What keeps calls on one vendor cache; empty means none.
+          enum:
+            - none
+            - signature
+            - tenant
+            - entity
+            - session
+        affinity_split:
+          type: integer
+          minimum: 0
+          maximum: 64
+          description: 0 or 1 means no split; k spreads one affinity key over k sub-keys.
+        warm_first:
+          type: boolean
+          description: Shown, never chosen by bobr; on when the operation sets `hold_ms`.
+    CacheLeverResult:
+      type: object
+      description: One row of the levers table a plan was chosen from.
+      required: [lever, value, read_share, usd_day]
+      properties:
+        lever:
+          type: string
+          enum:
+            - ttl
+            - breakpoints
+            - affinity
+            - affinity_split
+            - warm_first
+        value:
+          type: string
+        read_share:
+          type: number
+        usd_day:
+          type: number
+          description: The simulated input cost a day, in USD.
+    CachePlanRecord:
+      type: object
+      description: One plan of an operation variant, active or ended.
+      required: [id, project, operation, variant, plan, expected_read_share, saving_usd_day, levers, reason, active, created_at]
+      properties:
+        id:
+          type: integer
+          format: int64
+        project:
+          type: string
+        operation:
+          type: string
+        variant:
+          type: string
+        plan:
+          $ref: "#/components/schemas/CachePlan"
+        expected_read_share:
+          type: number
+        saving_usd_day:
+          type: number
+        levers:
+          type: array
+          items:
+            $ref: "#/components/schemas/CacheLeverResult"
+        reason:
+          type: string
+        active:
+          type: boolean
+        created_at:
+          type: string
+          format: date-time
+        ended_at:
+          type: string
+          format: date-time
+        end_reason:
+          type: string
+          enum:
+            - replaced
+            - reverted
+            - "off"
+    CacheCalibration:
+      type: object
+      description: A vendor model's fitted cache, from a window of recorded calls.
+      required: [id, project, vendor, vendor_model, replicas, stickiness, error, calls, window_start, window_end, computed_at]
+      properties:
+        id:
+          type: integer
+          format: int64
+        project:
+          type: string
+        vendor:
+          type: string
+        vendor_model:
+          type: string
+        replicas:
+          type: integer
+          description: The fitted number of cache replicas.
+        stickiness:
+          type: number
+          description: The fitted share of calls with one affinity key that reach the same replica.
+        error:
+          type: number
+          description: How far the fit's predicted read share is from the achieved one.
+        calls:
+          type: integer
+          format: int64
+        window_start:
+          type: string
+          format: date-time
+        window_end:
+          type: string
+          format: date-time
+        computed_at:
+          type: string
+          format: date-time
+    LanePrediction:
+      type: object
+      description: One lane's predicted share of a run's input read from the vendor's cache.
+      required: [lane, calls, read_share, write_share, prompt_tokens, read_tokens, write_tokens, input_cost_usd, estimate]
+      properties:
+        lane:
+          type: string
+          enum:
+            - sync
+            - flex
+            - batch
+        calls:
+          type: integer
+        read_share:
+          type: number
+        write_share:
+          type: number
+        prompt_tokens:
+          type: integer
+          format: int64
+        read_tokens:
+          type: integer
+          format: int64
+        write_tokens:
+          type: integer
+          format: int64
+        input_cost_usd:
+          type: [number, "null"]
+          description: Null when the price table has no price for this lane.
+        estimate:
+          type: boolean
+          description: The batch factor is the 0.5 default.
+    CacheAlert:
+      type: object
+      description: One cache alert event, at most one per project, type, operation, variant and day.
+      required: [id, project, type, operation, variant, day, body, created_at, delivered]
+      properties:
+        id:
+          type: integer
+          format: int64
+        project:
+          type: string
+        type:
+          $ref: "#/components/schemas/CacheAlertType"
+        operation:
+          type: string
+        variant:
+          type: string
+        day:
+          type: string
+          format: date-time
+          description: The UTC day, at midnight.
+        body:
+          type: object
+          description: The notification's data. Never text, keys or headers.
+          additionalProperties: true
+        created_at:
+          type: string
+          format: date-time
+        delivered:
+          type: object
+          description: What each channel answered, by channel name.
+          additionalProperties:
+            $ref: "#/components/schemas/CacheAlertDelivery"
+    CacheAlertDelivery:
+      type: object
+      required: [state, at]
+      properties:
+        state:
+          type: string
+          enum:
+            - sent
+            - not_found
+            - failed
+        error:
+          type: string
+        at:
+          type: string
+          format: date-time
+    CacheStats:
+      type: object
+      description: The response cache's numbers per operation over a window.
+      required: [since, until, operations]
+      properties:
+        since:
+          type: string
+          format: date-time
+        until:
+          type: string
+          format: date-time
+        operations:
+          type: array
+          items:
+            $ref: "#/components/schemas/CacheOperationStats"
+    CacheOperationStats:
+      type: object
+      required: [operation, calls, statuses, hit_rate, bypass_reasons, saved_usd, saved_ms, entries, bytes]
+      properties:
+        operation:
+          type: string
+        calls:
+          type: integer
+          format: int64
+        statuses:
+          type: object
+          description: Calls per cache status (`off`, `hit`, `miss`, `partial`, `bypass`, `refresh`).
+          additionalProperties:
+            type: integer
+        hit_rate:
+          type: number
+          description: Hits over hits, misses and refreshes; 0 when there are none.
+        bypass_reasons:
+          type: object
+          description: Bypassed calls per reason.
+          additionalProperties:
+            type: integer
+        saved_usd:
+          type: number
+        saved_ms:
+          type: integer
+          format: int64
+        entries:
+          type: integer
+          format: int64
+        bytes:
+          type: integer
+          format: int64
+    CachePurgeResult:
+      type: object
+      required: [deleted, change_id]
+      properties:
+        deleted:
+          type: integer
+          format: int64
+          description: The entries deleted, or on a dry run the entries that would be.
+        change_id:
+          type: integer
+          format: int64
+          description: The purge's change row, of kind `cache`; 0 on a dry run.
+    CacheReport:
+      type: object
+      required: [rows]
+      properties:
+        rows:
+          type: array
+          items:
+            $ref: "#/components/schemas/CacheReportRow"
+    CacheReportRow:
+      type: object
+      description: |
+        One operation, variant and vendor summed over the window: the shares of
+        input tokens read from or written to the vendor's cache, as predicted,
+        modeled and achieved. A null share is not computed yet.
+      required: [operation, variant, vendor, vendor_model, calls, predicted_read, predicted_write, modeled_read, achieved_read,
+        achieved_write, tier, error_30d, plan_id, calibration_id, computed_at]
+      properties:
+        operation:
+          type: string
+        variant:
+          type: string
+        vendor:
+          type: string
+        vendor_model:
+          type: string
+        calls:
+          type: integer
+          format: int64
+        predicted_read:
+          type: [number, "null"]
+        predicted_write:
+          type: [number, "null"]
+        modeled_read:
+          type: [number, "null"]
+        achieved_read:
+          type: [number, "null"]
+        achieved_write:
+          type: [number, "null"]
+        tier:
+          $ref: "#/components/schemas/CacheTier"
+        error_30d:
+          type: [number, "null"]
+          description: How far predictions were from what was achieved over the last 30 days.
+        plan_id:
+          type: integer
+          format: int64
+        calibration_id:
+          type: integer
+          format: int64
+        computed_at:
+          type: [string, "null"]
+          format: date-time
+          description: When the newest row was computed; reports show its age.
+    CacheRefreshResult:
+      type: object
+      required: [rows, alerts]
+      properties:
+        rows:
+          type: integer
+          description: Prediction rows written.
+        alerts:
+          type: integer
+          description: Alerts raised.
+    CacheSimulateResult:
+      type: object
+      required: [calls, baseline, plans]
+      properties:
+        calls:
+          type: integer
+          format: int64
+          description: The recorded calls replayed.
+        baseline:
+          $ref: "#/components/schemas/CacheSimulatedRun"
+        plans:
+          type: array
+          description: One run per plan asked for, in the same order.
+          items:
+            $ref: "#/components/schemas/CacheSimulatedRun"
+    CacheSimulatedRun:
+      type: object
+      required: [read_share, write_share, input_cost_usd_day, added_wait_ms]
+      properties:
+        plan:
+          $ref: "#/components/schemas/CachePlan"
+        read_share:
+          type: number
+        write_share:
+          type: number
+        input_cost_usd_day:
+          type: number
+        added_wait_ms:
+          type: integer
+          format: int64
+    CacheExplanation:
+      type: object
+      description: One call's cache outcome, with positions and counts, never text.
+      required: [call_id, response_cache]
+      properties:
+        call_id:
+          type: string
+        response_cache:
+          $ref: "#/components/schemas/ResponseCacheExplanation"
+        prompt_cache:
+          $ref: "#/components/schemas/PromptCacheExplanation"
+    ResponseCacheExplanation:
+      type: object
+      required: [status]
+      properties:
+        status:
+          type: string
+          enum:
+            - "off"
+            - hit
+            - miss
+            - partial
+            - bypass
+            - refresh
+        reason:
+          type: string
+        nearest:
+          $ref: "#/components/schemas/CacheNearestEntry"
+    CacheNearestEntry:
+      type: object
+      description: The stored entry nearest a missed call in its scope, operation and variant.
+      required: [source_call_id, stored_at, differs]
+      properties:
+        source_call_id:
+          type: string
+        stored_at:
+          type: string
+          format: date-time
+        differs:
+          type: array
+          description: The parts of the request that differ.
+          items:
+            type: string
+            enum:
+              - system
+              - messages
+              - parameters
+              - extra
+              - model
+    PromptCacheExplanation:
+      type: object
+      required: [vendor, read_tokens, modeled_tokens, shared_tokens, first_difference, cause]
+      properties:
+        vendor:
+          type: string
+        read_tokens:
+          type: integer
+          format: int64
+          description: What the vendor reported reading from its cache.
+        modeled_tokens:
+          type: integer
+          format: int64
+          description: What the model of the vendor's cache says the call could have read.
+        previous_call_id:
+          type: string
+          description: The previous call that shares the longest prefix with this one.
+        shared_tokens:
+          type: integer
+          format: int64
+        first_difference:
+          type: integer
+          description: The byte offset where the two prompts part ways; -1 when they do not.
+        cause:
+          $ref: "#/components/schemas/CacheMissCause"
+    CachePurgeRequest:
+      type: object
+      description: What to purge. Set exactly one of `operation`, `tenant` and `all`.
+      additionalProperties: false
+      properties:
+        operation:
+          type: string
+          description: Every entry of this operation.
+        tenant:
+          type: string
+          description: Every entry of this tenant, in every operation, and every shared entry whose answer came from this tenant's call.
+        all:
+          type: boolean
+          description: Every entry of the project.
+    CacheWindowRequest:
+      type: object
+      description: The window to recompute; each field left out means its default.
+      additionalProperties: false
+      properties:
+        operation:
+          type: string
+          description: Only this operation; left out, every operation.
+        since:
+          type: string
+          format: date-time
+          description: An RFC 3339 time; the window starts at it.
+        until:
+          type: string
+          format: date-time
+          description: An RFC 3339 time; the window ends before it.
+    CacheSimulateRequest:
+      type: object
+      description: Plans to replay on a window of an operation variant's recorded calls.
+      additionalProperties: false
+      required: [operation, plans]
+      properties:
+        operation:
+          type: string
+        variant:
+          type: string
+          description: Left out, the operation's every variant.
+        since:
+          type: string
+          format: date-time
+          description: An RFC 3339 time.
+        until:
+          type: string
+          format: date-time
+          description: An RFC 3339 time.
+        plans:
+          type: array
+          minItems: 1
+          maxItems: 24
+          items:
+            $ref: "#/components/schemas/CachePlan"
+    CachePlansComputeRequest:
+      type: object
+      additionalProperties: false
+      required: [operation]
+      properties:
+        operation:
+          type: string
+        variant:
+          type: string
+          description: Left out, every variant of the operation.
+    CacheCalibrateRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        vendor:
+          type: string
+          description: Only this vendor; left out, every vendor of the project.
+        since:
+          type: string
+          format: date-time
+          description: An RFC 3339 time.
+        until:
+          type: string
+          format: date-time
+          description: An RFC 3339 time.
+    CachePredictRequest:
+      type: object
+      description: A run to predict, lane by lane, before it is sent.
+      additionalProperties: false
+      required: [operation, requests, lanes]
+      properties:
+        operation:
+          type: string
+        variant:
+          type: string
+        requests:
+          type: array
+          minItems: 1
+          maxItems: 10000
+          items:
+            $ref: "#/components/schemas/Request"
+        lanes:
+          type: array
+          minItems: 1
+          maxItems: 3
+          uniqueItems: true
+          items:
+            type: string
+            enum:
+              - sync
+              - flex
+              - batch
 
     # ---- Route bodies ----
 
@@ -14228,6 +15686,31 @@ components:
           type: string
         error:
           type: string
+
+    # ---- Evals (internal/core/eval.go, and its kinds in internal/core/registry.go) ----
+
+    TestSettings:
+      type: object
+      description: |
+        The project's test spend caps and how long eval outputs are kept. Each
+        cap is the project's own setting; a default is only the value a new
+        project starts with.
+      additionalProperties: false
+      properties:
+        run_cap_usd:
+          type: number
+          description: The most one run tag spends. Absent, 0 or below means 5.
+        daily_cap_usd:
+          type: number
+          description: The most all test calls spend in one UTC day. Absent, 0 or below means 50.
+        playground_daily_cap_usd:
+          type: number
+          description: |
+            The most the playground's calls (run tags that start with
+            `playground-`) spend in one UTC day. Absent, 0 or below means 5.
+        output_days:
+          type: integer
+          description: How many days eval outputs are kept. Absent, 0 or below means 90.
 
     # ---- observability ----
 

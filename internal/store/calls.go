@@ -8,6 +8,7 @@ import (
 	"cmp"
 	"context"
 	"encoding/base64"
+	"encoding/json"
 	"fmt"
 	"math"
 	"slices"
@@ -31,7 +32,8 @@ const callColumns = `id, call_id, attempt, project, started_at, operation, grp, 
 	prompt_name, prompt_version, tenant, entity, unit_key, config_hash, trusted, source, external_id, sensitive, has_capture,
 	cache_reason, cache_hit_of, saved_usd, cache_plan_id, budget_action, budget_name, lane, job_id,
 	run, variant_forced, experiment, family, catalog_model, trace_id, parent_span_id, session_id, caller,
-	payer, tenant_key_id, privacy, privacy_met, picked, unit_kind, dimensions, schema_mode, thinking_caller`
+	payer, tenant_key_id, privacy, privacy_met, picked, unit_kind, dimensions, schema_mode, thinking_caller,
+	facts, units_counted, audio_input_tokens, image_input_tokens, audio_output_tokens, image_output_tokens`
 
 // hasCaptureRead is has_capture as every query reads it: true only while the capture can be read. The
 // pipeline sets has_capture when it queues a capture, which may then fail to be stored, and a capture is
@@ -91,7 +93,25 @@ func callArgs(r core.CallRow) []any {
 		text(cmp.Or(r.Lane, core.LaneSync)), indexed(r.JobID), indexed(r.Run), r.VariantForced, indexed(r.Experiment), text(r.Family),
 		text(r.CatalogModel), indexed(r.TraceID), text(r.ParentSpanID), text(r.SessionID), text(r.Caller),
 		text(cmp.Or(r.Payer, core.PayerOperator)), indexed(r.TenantKeyID), text(r.Privacy), r.PrivacyMet, text(r.Picked),
-		text(u.UnitKind), dimensions, text(r.SchemaMode), text(string(r.ThinkingCaller))}
+		text(u.UnitKind), dimensions, text(r.SchemaMode), text(string(r.ThinkingCaller)),
+		factsJSON(u.Facts, text), u.UnitsCounted, u.AudioInputTokens, u.ImageInputTokens, u.AudioOutputTokens, u.ImageOutputTokens}
+}
+
+// factsJSON is a usage's facts as the facts column stores them: each key and value cleaned like the other text
+// columns, and {} for no facts. Facts that fail core.ValidFacts are written as {}, so a row never fails on them.
+func factsJSON(f map[string]string, text func(string) string) []byte {
+	if len(f) == 0 || core.ValidFacts(f) != nil {
+		return []byte("{}")
+	}
+	clean := make(map[string]string, len(f))
+	for k, v := range f {
+		clean[text(k)] = text(v)
+	}
+	b, err := json.Marshal(clean)
+	if err != nil {
+		return []byte("{}")
+	}
+	return b
 }
 
 // maxIndexedText is the most bytes callArgs writes to a text column an index holds: job_id, run,
@@ -114,6 +134,7 @@ func scanCall(row pgx.Row) (core.CallRow, error) {
 	var typ, errorKind, costSource, cacheStatus, asked, sent, caller string
 	var externalID *string
 	var usageRaw []byte
+	var facts map[string]string // nil for the column's {}, so the row's JSON leaves facts out
 	u := &r.Usage
 	err := row.Scan(&r.ID, &r.CallID, &r.Attempt, &r.Project, &r.StartedAt, &r.Operation, &r.Group, &r.Variant, &typ, &r.Model, &r.ModelVersion,
 		&r.Vendor, &r.VendorModel, &r.Status, &errorKind, &r.ErrorMessage, &r.HTTPStatus, &r.FinishReason, &r.Tier, &r.FellBack, &r.Stream,
@@ -122,7 +143,8 @@ func scanCall(row pgx.Row) (core.CallRow, error) {
 		&r.PromptName, &r.PromptVersion, &r.Tenant, &r.Entity, &r.UnitKey, &r.ConfigHash, &r.Trusted, &r.Source, &externalID, &r.Sensitive, &r.HasCapture,
 		&r.CacheReason, &r.CacheHitOf, &r.SavedUSD, &r.CachePlanID, &r.BudgetAction, &r.BudgetName, &r.Lane, &r.JobID,
 		&r.Run, &r.VariantForced, &r.Experiment, &r.Family, &r.CatalogModel, &r.TraceID, &r.ParentSpanID, &r.SessionID, &r.Caller,
-		&r.Payer, &r.TenantKeyID, &r.Privacy, &r.PrivacyMet, &r.Picked, &u.UnitKind, &r.Dimensions, &r.SchemaMode, &caller)
+		&r.Payer, &r.TenantKeyID, &r.Privacy, &r.PrivacyMet, &r.Picked, &u.UnitKind, &r.Dimensions, &r.SchemaMode, &caller,
+		&facts, &u.UnitsCounted, &u.AudioInputTokens, &u.ImageInputTokens, &u.AudioOutputTokens, &u.ImageOutputTokens)
 	r.Type, r.ErrorKind, r.CostSource = core.OperationType(typ), core.ErrorKind(errorKind), core.CostSource(costSource)
 	r.CacheStatus = core.CacheStatus(cacheStatus)
 	r.ThinkingAsked, r.ThinkingSent, r.ThinkingCaller = core.ThinkingLevel(asked), core.ThinkingLevel(sent), core.ThinkingLevel(caller)
@@ -132,6 +154,9 @@ func scanCall(row pgx.Row) (core.CallRow, error) {
 	}
 	if externalID != nil {
 		r.ExternalID = *externalID
+	}
+	if len(facts) > 0 {
+		u.Facts = facts
 	}
 	return r, err
 }
@@ -206,6 +231,7 @@ func (s *PG) ListCalls(ctx context.Context, project string, f core.CallFilter) (
 		{"status", f.Status}, {"tenant", f.Tenant}, {"call_id", f.CallID},
 		{"run", f.Run}, {"source", f.Source}, {"experiment", f.Experiment}, {"lane", f.Lane},
 		{"job_id", f.JobID}, {"trace_id", f.TraceID},
+		{"payer", f.Payer},
 	} {
 		if eq.v != "" {
 			cond(eq.col+" = $%d", eq.v)

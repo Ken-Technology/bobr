@@ -272,6 +272,7 @@ type Store interface {
 	// each add their line merge cleanly.
 
 	// cache: the response cache's store interface.
+	CacheStore
 
 	// budgets: the budgets' store interface.
 	BudgetStore
@@ -291,6 +292,7 @@ type Store interface {
 	CatalogStore
 
 	// adapters: the vendor adapters' store interface.
+	VerdictStore
 
 	// observability: the spans' and the analytics feed's store interface.
 	ObservabilityStore

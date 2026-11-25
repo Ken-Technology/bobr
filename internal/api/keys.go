@@ -5,8 +5,10 @@ package api
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"slices"
+	"strings"
 
 	"github.com/Ken-Technology/bobr/internal/core"
 )
@@ -22,7 +24,8 @@ func (a *API) listKeys(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, keys)
 }
 
-// createKey mints a key with one role. The key is answered this once; only its SHA-256 is stored.
+// createKey mints a key with one role, and on a call or change key a tenant it is bound to and grants. The key is
+// answered this once; only its SHA-256 is stored.
 func (a *API) createKey(w http.ResponseWriter, r *http.Request) {
 	reason, onBehalfOf, dryRun, err := audited(r)
 	if err != nil {
@@ -30,8 +33,10 @@ func (a *API) createKey(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var body struct {
-		Name string        `json:"name"`
-		Role core.Role4Key `json:"role"`
+		Name   string        `json:"name"`
+		Role   core.Role4Key `json:"role"`
+		Tenant string        `json:"tenant"`
+		Grants []string      `json:"grants"`
 	}
 	if err := readJSON(w, r, 64<<10, &body); err != nil {
 		writeError(w, FormatAdmin, http.StatusBadRequest, "invalid", err.Error())
@@ -46,11 +51,15 @@ func (a *API) createKey(w http.ResponseWriter, r *http.Request) {
 		writeError(w, FormatAdmin, http.StatusBadRequest, "invalid", "role must be call, read, change or admin")
 		return
 	}
+	if msg := keyBindingProblem(body.Role, body.Tenant, body.Grants); msg != "" {
+		writeError(w, FormatAdmin, http.StatusBadRequest, "invalid", msg)
+		return
+	}
 	p := principal(r)
 	audit := core.Audit{Reason: reason, Actor: p.Name, ActorKind: p.Kind, OnBehalfOf: onBehalfOf}
 
 	if dryRun {
-		ch, err := a.keyDryRun(r, p.Project, body.Name, body.Role, true, audit)
+		ch, err := a.keyDryRun(r, p.Project, core.APIKey{Name: body.Name, Role: body.Role, Tenant: body.Tenant, Grants: body.Grants}, true, audit)
 		if err != nil {
 			a.writeStoreError(w, FormatAdmin, err)
 			return
@@ -66,7 +75,8 @@ func (a *API) createKey(w http.ResponseWriter, r *http.Request) {
 		a.writeStoreError(w, FormatAdmin, err)
 		return
 	}
-	key := core.APIKey{ID: core.NewID(), Project: p.Project, Name: body.Name, Role: body.Role, Prefix: prefix}
+	key := core.APIKey{ID: core.NewID(), Project: p.Project, Name: body.Name, Role: body.Role, Prefix: prefix,
+		Tenant: body.Tenant, Grants: body.Grants}
 	if _, err := a.p.Store.CreateKey(r.Context(), key, sha256Hex, audit); err != nil {
 		a.writeStoreError(w, FormatAdmin, err)
 		return
@@ -76,7 +86,14 @@ func (a *API) createKey(w http.ResponseWriter, r *http.Request) {
 		a.writeStoreError(w, FormatAdmin, err)
 		return
 	}
-	a.p.Log.Info("key created", "project", p.Project, "name", body.Name, "role", body.Role)
+	attrs := []any{"project", p.Project, "name", body.Name, "role", body.Role}
+	if body.Tenant != "" {
+		attrs = append(attrs, "tenant", body.Tenant)
+	}
+	if len(body.Grants) > 0 {
+		attrs = append(attrs, "grants", strings.Join(body.Grants, ","))
+	}
+	a.p.Log.Info("key created", attrs...)
 	a.refresh(r, p.Project) // keys are served from memory: without it the new key answers 401 until the next poll
 	writeJSON(w, http.StatusCreated, struct {
 		Key    string       `json:"key"`
@@ -111,7 +128,7 @@ func (a *API) revokeKey(w http.ResponseWriter, r *http.Request) {
 	audit := core.Audit{Reason: reason, Actor: p.Name, ActorKind: p.Kind, OnBehalfOf: onBehalfOf}
 
 	if dryRun {
-		ch, err := a.keyDryRun(r, p.Project, key.Name, key.Role, false, audit)
+		ch, err := a.keyDryRun(r, p.Project, key, false, audit)
 		if err != nil {
 			a.writeStoreError(w, FormatAdmin, err)
 			return
@@ -132,17 +149,42 @@ func (a *API) revokeKey(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, revoked)
 }
 
-// keyDryRun is the change CreateKey (create) or RevokeKey would write, with ID 0, and refuses what they
+// keyBindingProblem is the message refusing a tenant or grants a key of role may not carry, or "": the tenant must
+// be plain text of at most 256 bytes, the only grant is tenant_keys, given once, and only call and change keys
+// carry either. The store's CreateKey checks the same rules with the same messages.
+func keyBindingProblem(role core.Role4Key, tenant string, grants []string) string {
+	if !plainText(tenant, maxCallField) {
+		return "tenant must be at most 256 bytes of plain text"
+	}
+	for i, g := range grants {
+		if g != core.GrantTenantKeys {
+			return fmt.Sprintf("grant must be tenant_keys, not %q", g)
+		}
+		if slices.Contains(grants[:i], g) {
+			return fmt.Sprintf("grant %s is given twice", g)
+		}
+	}
+	if (tenant != "" || len(grants) > 0) && role != core.RoleCall && role != core.RoleChange {
+		return "tenant and grants are allowed only on call and change keys"
+	}
+	return ""
+}
+
+// keyDryRun is the change CreateKey (create) or RevokeKey would write for key, with ID 0, and refuses what they
 // would refuse: a taken name (ErrExists) or the project's last live admin key (ErrConflict). It writes nothing.
-func (a *API) keyDryRun(r *http.Request, project, name string, role core.Role4Key, create bool, audit core.Audit) (*core.Change, error) {
+// The change holds the key's name and role, and its tenant and grants when it has them, as the store writes it.
+func (a *API) keyDryRun(r *http.Request, project string, key core.APIKey, create bool, audit core.Audit) (*core.Change, error) {
 	keys, err := a.p.Store.ListKeys(r.Context(), project)
 	if err != nil {
 		return nil, err
 	}
+	name, role := key.Name, key.Role
 	nameRole, _ := json.Marshal(struct {
-		Name string        `json:"name"`
-		Role core.Role4Key `json:"role"`
-	}{name, role})
+		Name   string        `json:"name"`
+		Role   core.Role4Key `json:"role"`
+		Tenant string        `json:"tenant,omitempty"`
+		Grants []string      `json:"grants,omitempty"`
+	}{name, role, key.Tenant, key.Grants})
 	ch := &core.Change{Project: project, Kind: core.KindKey, Name: name, Version: 1,
 		Reason: audit.Reason, Actor: audit.Actor, ActorKind: audit.ActorKind, OnBehalfOf: audit.OnBehalfOf,
 		CreatedAt: a.p.Clock.Now()}

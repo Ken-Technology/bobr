@@ -140,12 +140,8 @@ func TestTenancyStubs(t *testing.T) {
 	_, _, errs["SetTenantKeyMode"] = st.SetTenantKeyMode(ctx, "demo", "acme", "fake-a", core.KeyModeExclusive, a)
 	_, _, errs["RevokeTenantKey"] = st.RevokeTenantKey(ctx, "demo", "acme", "fake-a", a)
 	_, _, errs["ListTenantKeys"] = st.ListTenantKeys(ctx, "demo", "", "", 0, "")
-	_, errs["TenantKeyHealth"] = st.TenantKeyHealth(ctx, "demo", []string{"tk_a"}, time.Now())
-	_, _, errs["PutPick"] = st.PutPick(ctx, core.Pick{Project: "demo", Operation: "support.reply", Tenant: "acme", Model: "large-1"}, a)
-	_, _, errs["DeletePick"] = st.DeletePick(ctx, core.Pick{Project: "demo", Operation: "support.reply", Tenant: "acme"}, a)
-	_, _, errs["ListPicks"] = st.ListPicks(ctx, "demo", core.PickFilter{})
-	if len(errs) != 8 {
-		t.Fatalf("checked %d methods, want 8", len(errs))
+	if len(errs) != 4 {
+		t.Fatalf("checked %d methods, want 4", len(errs))
 	}
 	for name, err := range errs {
 		if !errors.Is(err, core.ErrNotFound) || !errors.Is(err, store.ErrNotBuilt) {
@@ -164,7 +160,7 @@ func TestCheckTenancyRunsOnWrites(t *testing.T) {
 	}
 	for _, p := range []core.PutObject{
 		put(core.KindVendor, "fake-a", `{"adapter":"openai","base_url":"http://127.0.0.1:9/v1","privacy":{"zdr":"account","evidence":"contract"}}`),
-		put(core.KindModel, "small-1", `{"types":["chat"],"route":[{"vendors":[{"vendor":"fake-a","vendor_model":"a-1","privacy":{"no_training":"account"}}]}]}`),
+		put(core.KindModel, "small-1", `{"types":["chat"],"route":[{"vendors":[{"vendor":"fake-a","vendor_model":"a-1","privacy":{"no_training":"account","evidence":"contract"}}]}]}`),
 		put(core.KindOperation, "support.reply", `{"group":"support","type":"chat","settings":{"model":"small-1","privacy":{"zdr":true},"tenant_keys":"off"}}`),
 	} {
 		if _, _, err := st.Put(ctx, p); err != nil {

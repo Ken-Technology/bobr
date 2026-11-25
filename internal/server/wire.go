@@ -5,6 +5,7 @@ package server
 
 import (
 	"cmp"
+	"context"
 	"log/slog"
 	"time"
 
@@ -24,9 +25,11 @@ import (
 	"github.com/Ken-Technology/bobr/internal/hold"
 	"github.com/Ken-Technology/bobr/internal/ledger"
 	"github.com/Ken-Technology/bobr/internal/modelcat"
+	"github.com/Ken-Technology/bobr/internal/otel"
 	"github.com/Ken-Technology/bobr/internal/outbound"
 	"github.com/Ken-Technology/bobr/internal/pool"
 	"github.com/Ken-Technology/bobr/internal/pricing"
+	"github.com/Ken-Technology/bobr/internal/promptcache"
 	"github.com/Ken-Technology/bobr/internal/prompts"
 	"github.com/Ken-Technology/bobr/internal/registry"
 	"github.com/Ken-Technology/bobr/internal/route"
@@ -124,6 +127,18 @@ func Wire(cfg config.Config, st core.Store, log *slog.Logger, version string) (a
 	// of the store from before the wrappers.
 
 	// cache: the response cache.
+	// The cache planner (internal/promptcache): one step per line. Cache tasks 07 (Fingerprint, Record),
+	// 12 (Source, Apply) and 13 (Hold) each change their own lines.
+	cachePlanner := promptcache.Chain{
+		Fingerprint: promptcache.NoFingerprint{},
+		Source:      promptcache.NoSource{},
+		Apply:       promptcache.NoApply{},
+		Hold:        promptcache.NoHold{},
+		Record:      promptcache.NoRecord{},
+	}
+	// The alerter the cache jobs raise their events through: cache task 22 replaces this line, 16 and 21 take it.
+	var cacheAlerter promptcache.Alerter = promptcache.NoAlerter{}
+	_ = cacheAlerter // the first of cache tasks 16 and 21 to merge removes this line
 
 	// budgets: the budget tracker and its jobs.
 	node := budget.NewNodeID()
@@ -155,10 +170,20 @@ func Wire(cfg config.Config, st core.Store, log *slog.Logger, version string) (a
 	p.Jobs = append(p.Jobs, abjob.Job())
 
 	// catalog: the model catalog.
+	p.Catalog = modelcat.New(modelcat.Options{Store: p.Store, Registry: p.Registry, Box: p.Box, Client: client, Clock: p.Clock, Log: log, Config: cfg})
 
 	// adapters: the vendor adapters beyond openai and anthropic.
+	p.MediaMaxBytes, p.SpeechMaxBytes, p.MediaFetchOff = cfg.MediaMaxBytes, cfg.SpeechMaxBytes, cfg.MediaFetchOff
+	p.MediaClient = outbound.NewClient(true) // caller URLs: private ranges refused, whatever BOBR_OUTBOUND_PRIVATE says
 
 	// observability: the spans and the analytics feed.
+	otelCaptures, _ := p.Capturer.(otel.CaptureReader)
+	otelExporter := otel.New(otel.Deps{Store: p.Store, Snapshots: p.Registry, Box: box, Client: client, Captures: otelCaptures,
+		Clock: p.Clock, Log: log, PublicURL: cfg.PublicURL, Version: version, Instance: core.NewID()})
+	p.Spans = otelExporter
+	p.Jobs = append(p.Jobs, api.Job{Name: "observability.export", Every: time.Second, PerProcess: true,
+		Run:   func(ctx context.Context, _ *api.API) error { return otelExporter.Flush(ctx) },
+		Drain: otelExporter.Drain})
 
 	// tenancy: the tenants.
 	tkBox, err := secretbox.New(cfg.MasterKey, secretbox.PurposeTenantKeys)
@@ -166,23 +191,24 @@ func Wire(cfg config.Config, st core.Store, log *slog.Logger, version string) (a
 		return api.Parts{}, err
 	}
 	p.TenantKeyBox = tkBox
-	p.KeyVerifier = tenancy.Unverified{}
+	p.KeyVerifier = tenancy.HTTPVerifier{Client: outbound.NewClient(cfg.OutboundPrivate == "deny")}
 
 	// surfaces: the CLI, MCP and web app parts.
 
 	// Hooks. Each is its no-op until a workstream builds it: the workstream that builds a hook changes
 	// that one line to its part.
 
-	p.Prompts = simple.Prompts{}
+	p.Prompts = prompts.Filler{}
 
 	p.Cache = simple.Cache{}
 
-	p.Planner = simple.Planner{}
+	p.Planner = cachePlanner
 
 	p.Notifier = simple.Notifier{}
 
 	p.Observer = simple.Observers{
 		// observability: spans and the analytics feed.
+		otelExporter,
 	}
 
 	p.Admitter = simple.Admitters{

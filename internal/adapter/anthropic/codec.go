@@ -133,16 +133,22 @@ func wireEncode(req *core.Request, t core.Target, stream bool) ([]byte, error) {
 	if err != nil {
 		return nil, badRequest("the request could not be written as JSON")
 	}
-	if req.Format != "anthropic" || len(req.Extra) == 0 {
+	if (req.Format != "anthropic" || len(req.Extra) == 0) && len(t.ExtraBody) == 0 {
 		return body, nil
 	}
 	var top map[string]json.RawMessage
 	if err := json.Unmarshal(body, &top); err != nil {
 		return nil, badRequest("the request could not be written as JSON")
 	}
+	// tenancy: a privacy claim's request fields go before the caller's Extra, which then cannot undo them.
+	for k, v := range t.ExtraBody {
+		if _, written := top[k]; !written && k != "stream" && k != "service_tier" && json.Valid(v) {
+			top[k] = v
+		}
+	}
 	for k, v := range req.Extra {
 		// stream is the adapter's to set, and only the route sets the service tier a call is billed at.
-		if _, written := top[k]; !written && k != "stream" && k != "service_tier" && json.Valid(v) {
+		if _, written := top[k]; !written && req.Format == "anthropic" && k != "stream" && k != "service_tier" && json.Valid(v) {
 			top[k] = v
 		}
 	}

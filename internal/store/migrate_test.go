@@ -29,17 +29,20 @@ func TestMigrateTwiceIsANoOp(t *testing.T) {
 	}
 	rows, _ := st.Pool().Query(ctx, `SELECT version FROM schema_migrations ORDER BY version`)
 	versions, err := pgx.CollectRows(rows, pgx.RowTo[int32])
-	if err != nil || !slices.Equal(versions, []int32{1, 2, 3, 300, 400, 600, 700, 900, 1000, 1100}) {
+	if err != nil || !slices.Equal(versions, []int32{1, 2, 3, 100, 300, 400, 500, 600, 700, 800, 900, 1000, 1100}) {
 		t.Fatalf("schema_migrations: %v %v", versions, err)
 	}
 	rows, _ = st.Pool().Query(ctx, `SELECT table_name::text FROM information_schema.tables WHERE table_schema = 'public' ORDER BY 1`)
 	tables, err := pgx.CollectRows(rows, pgx.RowTo[string])
 	want := []string{"ab_outcomes", "ab_replays", "ab_reports", "alert_events", "alert_states", "api_keys", "batch_chunks",
-		"batch_events", "batch_files", "batch_jobs", "batch_rows", "budget_alerts", "budget_defs", "budget_leases", "budget_nodes",
-		"budget_spend", "calls", "calls_hourly", "calls_hourly_dirty", "captures", "catalog_history", "catalog_models",
-		"catalog_offers", "catalog_runs", "catalog_source_state", "change_webhook_cursors", "export_health", "family_moves",
-		"ingest_stats", "notices", "picks", "projects", "registry_changes", "registry_objects", "review_items", "schema_migrations",
-		"secrets", "tenant_keys", "vendor_bills", "vendor_capacity", "vendor_holds", "vendor_listings", "views"}
+		"batch_events", "batch_files", "batch_jobs", "batch_rows", "budget_alerts", "budget_defs", "budget_leases",
+		"budget_nodes", "budget_spend", "cache_alerts", "cache_calibrations", "cache_plans", "cache_predictions",
+		"call_prefixes", "call_verdicts", "calls", "calls_hourly", "calls_hourly_dirty", "captures", "catalog_history",
+		"catalog_models", "catalog_offers", "catalog_runs", "catalog_source_state", "change_webhook_cursors",
+		"eval_calibrations", "eval_cases", "eval_datasets", "eval_label_items", "eval_results", "eval_runs", "eval_scores",
+		"export_health", "family_moves", "ingest_stats", "notices", "picks", "projects", "registry_changes", "registry_objects",
+		"response_cache", "review_items", "schema_migrations", "secrets", "tenant_keys", "test_spend_days", "test_spend_runs",
+		"vendor_bills", "vendor_capacity", "vendor_holds", "vendor_listings", "verdict_daily", "views"}
 	if err != nil || !slices.Equal(tables, want) {
 		t.Fatalf("tables %v (%v), want %v", tables, err, want)
 	}

@@ -65,6 +65,16 @@ type CallInput struct {
 
 	Variant  string         // X-Bobr-Variant, or the native body's variant: the variant to run; "" draws one
 	Override *core.Settings // the native body's settings, merged last; nil for none. Needs Run and a change key
+
+	// adapters:
+	// Capture returns the request and the answer of a call Do makes, as JSON, for the capture: their text and
+	// parameters, with a core.CapturedMedia in place of each piece of media. Call calls it once, after the
+	// attempt that answered, and only when Resolved.CaptureOn(). nil captures nothing.
+	Capture func() (request, response []byte)
+
+	// tenancy: the call's own privacy requirement in header form: X-Bobr-Privacy, or the native body's privacy.
+	Privacy string
+	Pick    string // tenancy: X-Bobr-Pick, or the native body's pick; "" for none
 }
 
 // CallResult is what the inbound encoder answers with.
@@ -182,10 +192,12 @@ func (a *API) Call(ctx context.Context, in CallInput) *CallResult {
 		if in.Run != "" {
 			rctx = registry.WithoutRegistering(ctx) // a tagged call is an experiment: it registers nothing
 		}
+		privacy, _ := core.ParsePrivacy(in.Privacy) // tenancy: checkCallInput refused a bad one
 		res.Resolved, err = a.p.Resolver.Resolve(rctx, snap, core.ResolveInput{
 			Project: project, Operation: in.Operation, RequestedModel: in.Model, Type: in.Type,
 			Tenant: in.Tenant, Entity: in.Entity, UnitKey: in.Unit, Lane: in.Lane,
 			Variant: in.Variant, Override: in.Override,
+			Privacy: privacy, Pick: in.Pick,
 		})
 	}
 	if err != nil {
@@ -378,6 +390,9 @@ func (a *API) Call(ctx context.Context, in CallInput) *CallResult {
 					respJSON, _ := json.Marshal(resp)
 					row.HasCapture = a.p.Capturer.Capture(ctx, row, reqJSON, respJSON)
 				}
+			} else if in.Capture != nil && rs.CaptureOn() {
+				reqJSON, respJSON := in.Capture()
+				row.HasCapture = a.p.Capturer.Capture(ctx, row, reqJSON, respJSON)
 			}
 			answered = row
 		}
@@ -452,10 +467,25 @@ func (a *API) attempt(ctx context.Context, snap *core.Snapshot, t core.Target, h
 	if ad == nil {
 		return core.Usage{}, &core.VendorError{Kind: core.ErrServer, Message: fmt.Sprintf("bobr: no %s adapter is built", t.Adapter)}
 	}
-	key, err := a.vendorKey(snap, t.Vendor)
-	if err != nil {
-		a.p.Log.Warn("vendor key not readable", "project", t.Project, "vendor", t.Vendor, "err", err)
-		return core.Usage{}, &core.VendorError{Kind: core.ErrServer, Message: "bobr: the vendor key could not be read"}
+	var key string
+	if id := t.Route.Credential; id != "" { // tenancy: an entry on a tenant's key opens that key, never the vendor's
+		tk, err := a.tenantKey(snap, id)
+		if err == nil && snap.TenantKeys[id].Vendor != t.Vendor {
+			err = errors.New("the tenant key belongs to another vendor") // a key goes only to its own vendor
+		}
+		if err != nil {
+			// The id is enough: the error is left out, so no byte of the key can reach the log.
+			a.p.Log.Warn("tenant key not readable", "project", t.Project, "vendor", t.Vendor, "key_id", id)
+			return core.Usage{}, &core.VendorError{Kind: core.ErrServer, Message: "bobr: the tenant key could not be read"}
+		}
+		key = tk
+	} else {
+		vk, err := a.vendorKey(snap, t.Vendor)
+		if err != nil {
+			a.p.Log.Warn("vendor key not readable", "project", t.Project, "vendor", t.Vendor, "err", err)
+			return core.Usage{}, &core.VendorError{Kind: core.ErrServer, Message: "bobr: the vendor key could not be read"}
+		}
+		key = vk
 	}
 	t.APIKey = key
 	headers := maps.Clone(t.Headers)
@@ -463,6 +493,14 @@ func (a *API) attempt(ctx context.Context, snap *core.Snapshot, t core.Target, h
 		headers = map[string]string{}
 	}
 	headers[core.HeaderHop] = strconv.Itoa(hop + 1)
+	if send := t.Route.Send; send != nil { // tenancy: the fields of a "request" privacy claim the call relies on
+		for k, v := range send.Headers {
+			if !strings.EqualFold(k, core.HeaderHop) && !strings.EqualFold(k, t.KeyHeader) {
+				headers[k] = v
+			}
+		}
+		t.ExtraBody = send.Body
+	}
 	t.Headers = headers
 
 	usage, err := do(ctx, ad, t)
@@ -489,6 +527,25 @@ func (a *API) vendorKey(snap *core.Snapshot, vendor string) (string, error) {
 	plain, err := a.p.Box.Open(sealed, secretbox.SecretAAD(snap.Project, keyRef))
 	if err != nil {
 		return "", err
+	}
+	return string(plain), nil
+}
+
+// tenantKey opens the tenant key id from the snapshot. It never logs or returns the key in an error.
+// The associated data binds the sealed value to its row: the project, the key's tenant and vendor, and its id.
+// It is an error when the snapshot holds no live key with that id, when no tenant key box is set, and when
+// the sealed value does not open or opens empty.
+func (a *API) tenantKey(snap *core.Snapshot, id string) (string, error) {
+	k, ok := snap.TenantKeys[id]
+	switch {
+	case !ok:
+		return "", errors.New("the snapshot holds no live tenant key with that id")
+	case a.p.TenantKeyBox == nil:
+		return "", errors.New("no tenant key box is set")
+	}
+	plain, err := a.p.TenantKeyBox.Open(k.Sealed, secretbox.TenantKeyAAD(snap.Project, k.Tenant, k.Vendor, k.ID))
+	if err != nil || len(plain) == 0 {
+		return "", errors.New("the sealed tenant key did not open")
 	}
 	return string(plain), nil
 }
@@ -559,9 +616,9 @@ func plainText(v string, limit int) bool {
 // checkCallInput refuses a call whose X-Bobr-* values, model name or job id are over 256 bytes, are not
 // valid UTF-8 or hold control characters; an in-process call whose call id is not a UUID, whose attempt
 // base is outside 0 to 100 or whose lane is unknown; dimensions outside 0 to 65536; a deadline that is not a
-// whole number from 1 to 600000 (0 is none); and one that has passed through too many gateways. It empties
-// each field it refuses, so the refused row never stores it, and the call id with a refused attempt base, so
-// the refused row never takes an id an earlier run holds.
+// whole number from 1 to 600000 (0 is none); a pick that is not a model name; and one that has passed through
+// too many gateways. It empties each field it refuses, so the refused row never stores it, and the call id
+// with a refused attempt base, so the refused row never takes an id an earlier run holds.
 // The error wraps core.ErrInvalid, or is errHops.
 func checkCallInput(in *CallInput) error {
 	var err error
@@ -577,12 +634,16 @@ func checkCallInput(in *CallInput) error {
 		{core.HeaderOperation, &in.Operation}, {core.HeaderTenant, &in.Tenant}, {core.HeaderEntity, &in.Entity},
 		{core.HeaderUnit, &in.Unit}, {core.HeaderSession, &in.Session}, {"model", &in.Model},
 		{core.HeaderRun, &in.Run}, {core.HeaderPrompt, &in.Prompt}, {"job id", &in.JobID},
-		{core.HeaderVariant, &in.Variant},
+		{core.HeaderVariant, &in.Variant}, {core.HeaderPick, &in.Pick},
 	} {
 		if !plainText(*f.value, maxCallField) {
 			*f.value = ""
 			refuse("%s must be at most %d bytes of valid UTF-8, with no control characters", f.name, maxCallField)
 		}
+	}
+	if in.Pick != "" && !core.ValidName(in.Pick) { // tenancy: a bad pick is refused, never ignored
+		in.Pick = ""
+		refuse("%s must be a model name", core.HeaderPick)
 	}
 	if in.CallID != "" && !core.ValidID(in.CallID) {
 		in.CallID = ""
@@ -612,6 +673,12 @@ func checkCallInput(in *CallInput) error {
 	default:
 		in.Lane = ""
 		refuse("lane must be sync, flex or batch")
+	}
+	if _, perr := core.ParsePrivacy(in.Privacy); perr != nil { // tenancy: a bad requirement is refused, never ignored
+		in.Privacy = ""
+		if err == nil {
+			err = perr
+		}
 	}
 	if tbErr := checkTenantBound(in); err == nil { // tenancy: it always runs, so the row keeps the key's tenant
 		err = tbErr
@@ -645,6 +712,8 @@ func (a *API) baseRow(res *CallResult, in CallInput) core.CallRow {
 		row.Operation, row.Group, row.Variant, row.Type = rs.Operation, rs.Group, rs.Variant, rs.Type
 		row.Model, row.ModelVersion, row.ConfigHash, row.Sensitive = rs.ModelName, rs.ModelVersion, rs.ConfigHash, rs.Sensitive
 		row.Experiment, row.Family, row.CatalogModel = rs.Experiment, rs.Model.Family, rs.Model.Catalog
+		row.Privacy = rs.Privacy.String() // tenancy
+		row.Picked = rs.Picked            // tenancy: the model picked; "" for none
 	}
 	return row
 }
@@ -672,6 +741,10 @@ func (a *API) refusedRow(ctx context.Context, res *CallResult, in CallInput, ask
 	}
 	if !row.Sensitive {
 		row.ErrorMessage = cutRunes(err.Error(), 500)
+	}
+	var pu *core.PrivacyUnmet
+	if errors.As(err, &pu) { // tenancy: the refusal carries the requirement, since res.Resolved is nil
+		row.Privacy = pu.Need
 	}
 	return row
 }
@@ -734,6 +807,8 @@ func (a *API) attemptRow(res *CallResult, in CallInput, n int, att core.Attempt,
 	row.Status, row.HTTPStatus, row.Usage = "ok", att.HTTPStatus, att.Usage
 	row.LatencyMS, row.ThinkingAsked, row.ThinkingSent = att.Latency.Milliseconds(), asked, att.ThinkingSent
 	row.TTFTMS = att.TTFT.Milliseconds()
+	row.PrivacyMet = res.Resolved != nil && res.Resolved.Privacy != nil // tenancy: only entries that meet it are left
+	row.Payer, row.TenantKeyID = core.PayerOf(att.Target.Route)         // tenancy: whose key the attempt went out with
 	if m := att.Budget; m != nil {
 		row.BudgetAction, row.BudgetName = m.Action, m.Budget
 	}
@@ -766,6 +841,8 @@ func callInputFrom(r *http.Request) CallInput {
 		DeadlineMS:   deadlineHeader(h(core.HeaderDeadline)),
 		FirstTokenMS: deadlineHeader(h(core.HeaderFirstTokenDeadline)),
 		IdleMS:       deadlineHeader(h(core.HeaderIdleDeadline)),
+		Privacy:      h(core.HeaderPrivacy), // tenancy
+		Pick:         h(core.HeaderPick),    // tenancy
 	}
 }
 
@@ -787,8 +864,8 @@ func deadlineHeader(v string) int64 {
 
 // setCallHeaders writes the X-Bobr-* response headers for res: the call id, the vendor, the model and
 // the variant, the cache status (with its reason, and its age on a hit), the cost, fell-back, the last
-// attempt's budget mark, the trace id, bobr's overhead and the thinking override. The error answer's own
-// headers (Retry-After, x-should-retry) come from writeCallError and refuse.
+// attempt's budget mark, the trace id, bobr's overhead, the thinking override and the last attempt's payer.
+// The error answer's own headers (Retry-After, x-should-retry) come from writeCallError and refuse.
 func setCallHeaders(w http.ResponseWriter, res *CallResult) {
 	h := w.Header()
 	h.Set(core.HeaderCallID, res.CallID)
@@ -798,6 +875,9 @@ func setCallHeaders(w http.ResponseWriter, res *CallResult) {
 	if res.Resolved != nil {
 		h.Set(core.HeaderModel, res.Resolved.ModelName)
 		h.Set(core.HeaderVariant, res.Resolved.Variant)
+		if p := res.Resolved.Privacy; !p.Empty() { // tenancy: the requirement the call ran with
+			h.Set(core.HeaderPrivacy, p.String())
+		}
 	}
 	h.Set(core.HeaderCache, string(cmp.Or(res.Cache.Status, core.CacheOff)))
 	if res.Cache.Reason != "" {
@@ -819,6 +899,12 @@ func setCallHeaders(w http.ResponseWriter, res *CallResult) {
 	h.Set(core.HeaderOverheadMS, strconv.FormatInt(res.Overhead.Milliseconds(), 10))
 	if v := thinkingOverride(res.ThinkingCaller, res.ThinkingRegistry); v != "" {
 		h.Set(core.HeaderThinkingOverride, v)
+	}
+	// tenancy: who paid for the last attempt. A streamed answer leaves it out: sseSink.Begin in chat_stream.go
+	// builds its CallResult from stream state, with no rows, and its headers go out before any attempt ends. A
+	// stream that never began answers as a call that is not streamed, after its attempts, and carries it.
+	if n := len(res.Rows); n > 0 && res.Rows[n-1].Vendor != "" {
+		h.Set(core.HeaderPayer, res.Rows[n-1].Payer)
 	}
 }
 

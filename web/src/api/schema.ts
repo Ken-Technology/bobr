@@ -273,7 +273,8 @@ export interface paths {
          * @description One YAML document per object, each with `kind`, `name` and `spec` (see
          *     the ExportDocument schema). Objects come in the order of the kinds
          *     settings, vendor, model, family, prompt, prompt_labels, group,
-         *     operation, override, catalog_source, then by name.
+         *     operation, override, rubric, judge, suite, catalog_source, then by
+         *     name.
          *     Keys and secrets are not objects and are never exported.
          *     `POST /admin/v1/apply` takes the same format. With
          *     `Accept: application/json`, the same documents come as a JSON array.
@@ -834,6 +835,176 @@ export interface paths {
          *     no dry run.
          */
         post: operations["ingestCalls"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/evaluations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Judge items against questions with a model, one verdict per item and question */
+        post: operations["createEvaluation"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/audio/transcriptions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Transcribe audio to text, in OpenAI's format */
+        post: operations["createTranscription"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/audio/speech": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Turn text into speech audio, in OpenAI's format */
+        post: operations["createSpeech"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/ocr": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Read the text of a document or an image */
+        post: operations["createOCR"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/images/generations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Generate images from a prompt, in OpenAI's format */
+        post: operations["createImage"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/calls/{id}/verdicts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The verdicts an evaluation call stored */
+        get: operations["listCallVerdicts"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/vendors/{name}/test": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Check a vendor's mappings against its recorded samples */
+        post: operations["testVendor"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/adapters": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The registered adapters, with the types and auth modes each serves */
+        get: operations["listAdapters"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/presets": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The vendor presets bobr ships */
+        get: operations["listPresets"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/verdicts/drift": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** How a question's verdicts moved from day to day */
+        get: operations["getVerdictDrift"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -1747,7 +1918,7 @@ export interface paths {
         /**
          * The expected monthly change of moving calls from one model to another
          * @description Needs the `read` role. Reads token sums from the ledger, never call
-         *     text. A model the project does not have answers `invalid`.
+         *     text. A model the project does not have answers `not_found`.
          */
         get: operations["catalogEstimate"];
         put?: never;
@@ -2567,6 +2738,302 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/v1/cache/stats": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Response cache numbers per operation
+         * @description For each operation, its calls by cache status, its hit rate, why calls
+         *     bypassed the cache, what hits saved in money and time, and the entries
+         *     and bytes it holds now. The calls come from the ledger.
+         */
+        get: operations["getCacheStats"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/cache/purge": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Delete response cache entries
+         * @description Deletes the project's entries of one operation, of one tenant, or all
+         *     of them. A tenant purge also deletes the entries the project's tenants
+         *     share whose answer came from that tenant's call. It deletes the rows,
+         *     so a tenant's text is really gone, and writes a change row of kind
+         *     `cache` with the reason. With
+         *     `dry_run=true`, nothing is deleted: the answer counts what would be,
+         *     with `change_id` 0.
+         */
+        post: operations["purgeCache"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/cache/report": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Predicted, modeled and achieved prompt cache shares
+         * @description For each operation, variant and vendor, the share of input tokens the
+         *     vendor's prompt cache read and wrote over the window, as predicted,
+         *     as modeled and as achieved, with the operation's tier and how old the
+         *     numbers are.
+         */
+        get: operations["getCacheReport"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/cache/refresh": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Recompute the prediction report for a window
+         * @description Recomputes the prediction rows of the window now, instead of at the
+         *     next background run, and raises the alerts they call for. It changes derived
+         *     state, not config: it takes no reason, has no dry run and writes no
+         *     change row.
+         */
+        post: operations["refreshCache"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/cache/simulate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Simulate prompt cache plans on recorded calls
+         * @description Replays a window of an operation's recorded calls, by the shape of
+         *     their prompts and never their text, against a model of each vendor's
+         *     prompt cache: once as the calls were sent, then once per plan. It
+         *     calls no vendor and changes nothing.
+         */
+        post: operations["simulateCache"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/cache/plans": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List the prompt cache plans in force
+         * @description The active plan of each operation variant that has one.
+         */
+        get: operations["listCachePlans"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/cache/plans/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List an operation's plans, newest first
+         * @description Every plan of the operation, active and ended, with why each ended.
+         */
+        get: operations["listCachePlanHistory"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/cache/plans/compute": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Choose plans for an operation now
+         * @description Chooses the plan of each variant of the operation now, instead of at
+         *     the next background run, and puts it in force when it beats the one in force.
+         *     It changes derived state, not config: it takes no reason, has no dry
+         *     run and writes no change row.
+         */
+        post: operations["computeCachePlans"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/cache/calibrations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List the fitted vendor caches
+         * @description The newest fit of each vendor and vendor model of the project.
+         */
+        get: operations["listCacheCalibrations"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/cache/calibrate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Fit each vendor's cache to recorded calls now
+         * @description Fits each vendor model's replica count and affinity stickiness to a
+         *     window of recorded calls, and stores the fits. The reason is required
+         *     like every audited write's, but it is stored on no change row, since a
+         *     fit is derived state. With `dry_run=true`, the fits are computed and
+         *     answered, and nothing is stored.
+         */
+        post: operations["calibrateCache"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/cache/predict": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Predict a run's prompt cache share, lane by lane
+         * @description Predicts the share of a run's input the vendor's prompt cache would
+         *     read in each lane asked, and what the input would cost, before the
+         *     run is sent. It calls no vendor and stores nothing.
+         */
+        post: operations["predictCache"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/calls/{id}/cache": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /**
+                 * @description A call's `call_id`: the value of `X-Bobr-Call-Id` and of `call_id` in a
+                 *     native response. It is also the `id` of the call's first attempt row.
+                 */
+                id: components["parameters"]["CallID"];
+            };
+            cookie?: never;
+        };
+        /**
+         * Explain one call's cache outcome
+         * @description What the response cache did for the call and, on a miss, the nearest
+         *     stored entry and which parts of the request differ from it; and for a
+         *     fingerprinted call, what the vendor's prompt cache read against what
+         *     it could have, and why. Positions, counts and hashes only, never text.
+         */
+        get: operations["getCallCache"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/cache/alerts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List cache alerts, newest first
+         * @description The project's cache alert events and what each channel answered, so an
+         *     alert that could not be delivered still shows here.
+         */
+        get: operations["listCacheAlerts"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/v1/skills": {
         parameters: {
             query?: never;
@@ -3370,17 +3837,20 @@ export interface webhooks {
 export interface components {
     schemas: {
         /**
-         * @description The kind of a change: a registry object kind (ObjectKind), or `key`,
+         * @description The kind of a change: a registry object kind (ObjectKind); `key`,
          *     `secret`, `pick` or `tenant_key` for the audited writes of API keys,
-         *     secrets, stored picks and tenant keys.
+         *     secrets, stored picks and tenant keys; or `dataset` or `judge_status`
+         *     for the writes of eval datasets and judge statuses. `cache` is a
+         *     response cache purge, which only writes a change row and cannot be
+         *     reverted.
          * @enum {string}
          */
-        Kind: "vendor" | "model" | "prompt" | "prompt_labels" | "group" | "operation" | "override" | "experiment" | "settings" | "key" | "secret" | "family" | "catalog_source" | "budget" | "capacity" | "hold" | "bills" | "pick" | "tenant_key" | "alert";
+        Kind: "vendor" | "model" | "prompt" | "prompt_labels" | "group" | "operation" | "override" | "experiment" | "settings" | "key" | "secret" | "family" | "catalog_source" | "cache" | "budget" | "capacity" | "hold" | "bills" | "rubric" | "judge" | "suite" | "dataset" | "judge_status" | "pick" | "tenant_key" | "alert";
         /**
          * @description The kind of a registry object. Keys and secrets are not objects.
          * @enum {string}
          */
-        ObjectKind: "vendor" | "model" | "prompt" | "prompt_labels" | "group" | "operation" | "override" | "experiment" | "settings" | "family" | "budget" | "catalog_source" | "alert";
+        ObjectKind: "vendor" | "model" | "prompt" | "prompt_labels" | "group" | "operation" | "override" | "experiment" | "settings" | "family" | "budget" | "catalog_source" | "rubric" | "judge" | "suite" | "alert";
         /** @enum {string} */
         OperationType: "chat" | "embedding" | "rerank" | "transcription" | "speech" | "image" | "video" | "ocr" | "evaluation" | "external";
         /**
@@ -3706,6 +4176,7 @@ export interface components {
              *     of a stream. 0 or absent means only the call's own deadline.
              */
             timeout_ms?: number;
+            prompt_cache_rules?: components["schemas"]["PromptCacheRules"];
             dialect?: components["schemas"]["Dialect"];
             /**
              * @description `chat`: this chat model serves the model's evaluation or OCR type
@@ -3745,10 +4216,41 @@ export interface components {
              */
             route: components["schemas"]["Tier"][];
         };
+        /**
+         * @description bobr's own response cache, and how bobr plans each vendor's prompt
+         *     cache for the operation. A level that sets `cache` sets the whole
+         *     block when settings merge.
+         */
         CachePolicy: {
             /** @description Use bobr's own response cache. */
             response?: boolean;
+            /** @description How long an entry lives. 0 means 7 days. */
             ttl_seconds?: number;
+            /**
+             * @description Who shares entries: `tenant` (the default) keeps each tenant's
+             *     apart; `project` shares them across every tenant of the project.
+             * @enum {string}
+             */
+            scope?: "tenant" | "project";
+            /** @description Identical sampled calls (temperature above 0) may share one answer. */
+            sampling?: boolean;
+            /** @description 0, or 2 to 20 answers kept per key. */
+            buckets?: number;
+            /** @description Top-level request `extra` fields left out of the cache key, at most 32 names. */
+            ignore_fields?: string[];
+            /**
+             * @description Whether bobr applies prompt-cache plans to this operation: `auto`
+             *     (the default) or `off`.
+             * @enum {string}
+             */
+            plan?: "auto" | "off";
+            /**
+             * @description Warm first: the longest a call waits, in milliseconds, for the first
+             *     call of its prompt to warm the vendor's cache. 0 means no wait.
+             */
+            hold_ms?: number;
+            /** @description Record the shape of each call's prompt for cache prediction. Unset means true. */
+            predict?: boolean;
         };
         /**
          * @description A stored prompt, by label or by one pinned version. An absent label
@@ -3856,7 +4358,29 @@ export interface components {
             ab?: components["schemas"]["ABSettings"];
             catalog?: components["schemas"]["CatalogSettings"];
             prompts?: components["schemas"]["PromptSettings"];
+            tests?: components["schemas"]["TestSettings"];
             observability?: components["schemas"]["ObservabilitySettings"];
+            /**
+             * Format: int64
+             * @description The most bytes of response cache entries the project keeps; the least recently used go first. 0 means 1 GiB.
+             */
+            cache_max_bytes?: number;
+            /** @description The longest an operation's response cache entries may live. 0 means 30 days. */
+            cache_max_ttl_seconds?: number;
+            /** @description The share of input tokens read from the vendor's cache from which an operation is hot. 0 means 0.80. */
+            cache_hot_share?: number;
+            /**
+             * @description The share from which an operation is warm. 0 means 0.50. It must be
+             *     at most the hot share, each read with its default when 0.
+             */
+            cache_warm_share?: number;
+            /** @description How long the shape of each call's prompt is kept for cache prediction. 0 means 14. */
+            cache_fingerprint_days?: number;
+            /**
+             * @description The notification channels cache alerts go to, at most 8, none
+             *     twice. The names are not checked against the project's channels.
+             */
+            cache_notify?: string[];
             /** @description How long verdict rows are kept, in days. 0 means 30. */
             verdict_days?: number;
             batch?: components["schemas"]["BatchSettings"];
@@ -5575,6 +6099,391 @@ export interface components {
             p95_ms: number;
             mean_input_tokens: number;
             mean_output_tokens: number;
+        };
+        /**
+         * @description How much of an operation's input the vendor's prompt cache reads:
+         *     `hot` and `warm` from the project's shares, `cold` below them, `none`
+         *     when its vendors have no prompt cache or its prompts are under the
+         *     minimum, `unknown` under 50 calls in 7 days.
+         * @enum {string}
+         */
+        CacheTier: "hot" | "warm" | "cold" | "none" | "unknown";
+        /**
+         * @description Why a call read less of the vendor's prompt cache than it could have, or `hit`.
+         * @enum {string}
+         */
+        CacheMissCause: "first_call" | "expired" | "in_flight" | "other_vendor" | "other_replica" | "below_minimum" | "prefix_changed" | "no_cache" | "hit";
+        /** @enum {string} */
+        CacheAlertType: "cache.below_prediction" | "cache.tier_changed" | "cache.plan_changed" | "cache.plan_reverted";
+        /**
+         * @description How a vendor's own prompt cache behaves, for cache prediction. Unset on
+         *     a route vendor means the defaults of the vendor's adapter. It is apart
+         *     from `capabilities.prompt_cache`, which only says whether the model
+         *     caches at all.
+         */
+        PromptCacheRules: {
+            /**
+             * @description `auto` caches every block of a finished prompt, `breakpoints` only
+             *     at marked positions, `none` nothing.
+             * @enum {string}
+             */
+            mode: "auto" | "breakpoints" | "none";
+            /** @description The granularity in auto mode, in tokens. */
+            block_tokens?: number;
+            /** @description The shortest prefix the vendor caches, in tokens. */
+            min_tokens?: number;
+            /** @description How long the vendor keeps an entry by default. */
+            ttl_seconds?: number;
+            /** @description The vendor's longer lifetime, priced as `cache_write_long`; 0 or at least `ttl_seconds`. 0 means none. */
+            long_ttl_seconds?: number;
+            /** @description The most marked positions a call may send, in breakpoint mode. */
+            max_breakpoints?: number;
+            /** @description How many blocks before a marked position the vendor looks for an entry, in breakpoint mode. */
+            lookback_blocks?: number;
+            /**
+             * @description When a new entry can be read by the next call; empty means `end`.
+             * @enum {string}
+             */
+            readable_at?: "end" | "first_byte";
+            /**
+             * @description How a caller keeps calls on one cache: `prompt_cache_key` (the body
+             *     field), `header:<name>` (the key in that header too, a name of 1 to
+             *     64 HTTP token characters) or `none`. Empty means none. The header
+             *     may not be `Authorization`, `x-api-key`, `api-key`, `Host`,
+             *     `Content-Length` or an `X-Bobr-*` header, in any case.
+             */
+            affinity?: string;
+            /** @description Calls a minute per affinity key above which the vendor spreads them. 0 means none. */
+            overflow_rpm?: number;
+        };
+        /** @description What bobr does to an operation variant's calls for the vendor's prompt cache. */
+        CachePlan: {
+            /**
+             * @description The lifetime class of the entries the plan marks; empty means short.
+             * @enum {string}
+             */
+            ttl?: "short" | "long";
+            /**
+             * @description Where the plan marks the prompt: `tools`, `system`, or `message:N`
+             *     with N from 1 to 1000 counted from the start, or -1 to -1000 from
+             *     the end. None twice.
+             */
+            breakpoints?: string[];
+            /**
+             * @description What keeps calls on one vendor cache; empty means none.
+             * @enum {string}
+             */
+            affinity?: "none" | "signature" | "tenant" | "entity" | "session";
+            /** @description 0 or 1 means no split; k spreads one affinity key over k sub-keys. */
+            affinity_split: number;
+            /** @description Shown, never chosen by bobr; on when the operation sets `hold_ms`. */
+            warm_first?: boolean;
+        };
+        /** @description One row of the levers table a plan was chosen from. */
+        CacheLeverResult: {
+            /** @enum {string} */
+            lever: "ttl" | "breakpoints" | "affinity" | "affinity_split" | "warm_first";
+            value: string;
+            read_share: number;
+            /** @description The simulated input cost a day, in USD. */
+            usd_day: number;
+        };
+        /** @description One plan of an operation variant, active or ended. */
+        CachePlanRecord: {
+            /** Format: int64 */
+            id: number;
+            project: string;
+            operation: string;
+            variant: string;
+            plan: components["schemas"]["CachePlan"];
+            expected_read_share: number;
+            saving_usd_day: number;
+            levers: components["schemas"]["CacheLeverResult"][];
+            reason: string;
+            active: boolean;
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            ended_at?: string;
+            /** @enum {string} */
+            end_reason?: "replaced" | "reverted" | "off";
+        };
+        /** @description A vendor model's fitted cache, from a window of recorded calls. */
+        CacheCalibration: {
+            /** Format: int64 */
+            id: number;
+            project: string;
+            vendor: string;
+            vendor_model: string;
+            /** @description The fitted number of cache replicas. */
+            replicas: number;
+            /** @description The fitted share of calls with one affinity key that reach the same replica. */
+            stickiness: number;
+            /** @description How far the fit's predicted read share is from the achieved one. */
+            error: number;
+            /** Format: int64 */
+            calls: number;
+            /** Format: date-time */
+            window_start: string;
+            /** Format: date-time */
+            window_end: string;
+            /** Format: date-time */
+            computed_at: string;
+        };
+        /** @description One lane's predicted share of a run's input read from the vendor's cache. */
+        LanePrediction: {
+            /** @enum {string} */
+            lane: "sync" | "flex" | "batch";
+            calls: number;
+            read_share: number;
+            write_share: number;
+            /** Format: int64 */
+            prompt_tokens: number;
+            /** Format: int64 */
+            read_tokens: number;
+            /** Format: int64 */
+            write_tokens: number;
+            /** @description Null when the price table has no price for this lane. */
+            input_cost_usd: number | null;
+            /** @description The batch factor is the 0.5 default. */
+            estimate: boolean;
+        };
+        /** @description One cache alert event, at most one per project, type, operation, variant and day. */
+        CacheAlert: {
+            /** Format: int64 */
+            id: number;
+            project: string;
+            type: components["schemas"]["CacheAlertType"];
+            operation: string;
+            variant: string;
+            /**
+             * Format: date-time
+             * @description The UTC day, at midnight.
+             */
+            day: string;
+            /** @description The notification's data. Never text, keys or headers. */
+            body: {
+                [key: string]: unknown;
+            };
+            /** Format: date-time */
+            created_at: string;
+            /** @description What each channel answered, by channel name. */
+            delivered: {
+                [key: string]: components["schemas"]["CacheAlertDelivery"];
+            };
+        };
+        CacheAlertDelivery: {
+            /** @enum {string} */
+            state: "sent" | "not_found" | "failed";
+            error?: string;
+            /** Format: date-time */
+            at: string;
+        };
+        /** @description The response cache's numbers per operation over a window. */
+        CacheStats: {
+            /** Format: date-time */
+            since: string;
+            /** Format: date-time */
+            until: string;
+            operations: components["schemas"]["CacheOperationStats"][];
+        };
+        CacheOperationStats: {
+            operation: string;
+            /** Format: int64 */
+            calls: number;
+            /** @description Calls per cache status (`off`, `hit`, `miss`, `partial`, `bypass`, `refresh`). */
+            statuses: {
+                [key: string]: number;
+            };
+            /** @description Hits over hits, misses and refreshes; 0 when there are none. */
+            hit_rate: number;
+            /** @description Bypassed calls per reason. */
+            bypass_reasons: {
+                [key: string]: number;
+            };
+            saved_usd: number;
+            /** Format: int64 */
+            saved_ms: number;
+            /** Format: int64 */
+            entries: number;
+            /** Format: int64 */
+            bytes: number;
+        };
+        CachePurgeResult: {
+            /**
+             * Format: int64
+             * @description The entries deleted, or on a dry run the entries that would be.
+             */
+            deleted: number;
+            /**
+             * Format: int64
+             * @description The purge's change row, of kind `cache`; 0 on a dry run.
+             */
+            change_id: number;
+        };
+        CacheReport: {
+            rows: components["schemas"]["CacheReportRow"][];
+        };
+        /**
+         * @description One operation, variant and vendor summed over the window: the shares of
+         *     input tokens read from or written to the vendor's cache, as predicted,
+         *     modeled and achieved. A null share is not computed yet.
+         */
+        CacheReportRow: {
+            operation: string;
+            variant: string;
+            vendor: string;
+            vendor_model: string;
+            /** Format: int64 */
+            calls: number;
+            predicted_read: number | null;
+            predicted_write: number | null;
+            modeled_read: number | null;
+            achieved_read: number | null;
+            achieved_write: number | null;
+            tier: components["schemas"]["CacheTier"];
+            /** @description How far predictions were from what was achieved over the last 30 days. */
+            error_30d: number | null;
+            /** Format: int64 */
+            plan_id: number;
+            /** Format: int64 */
+            calibration_id: number;
+            /**
+             * Format: date-time
+             * @description When the newest row was computed; reports show its age.
+             */
+            computed_at: string | null;
+        };
+        CacheRefreshResult: {
+            /** @description Prediction rows written. */
+            rows: number;
+            /** @description Alerts raised. */
+            alerts: number;
+        };
+        CacheSimulateResult: {
+            /**
+             * Format: int64
+             * @description The recorded calls replayed.
+             */
+            calls: number;
+            baseline: components["schemas"]["CacheSimulatedRun"];
+            /** @description One run per plan asked for, in the same order. */
+            plans: components["schemas"]["CacheSimulatedRun"][];
+        };
+        CacheSimulatedRun: {
+            plan?: components["schemas"]["CachePlan"];
+            read_share: number;
+            write_share: number;
+            input_cost_usd_day: number;
+            /** Format: int64 */
+            added_wait_ms: number;
+        };
+        /** @description One call's cache outcome, with positions and counts, never text. */
+        CacheExplanation: {
+            call_id: string;
+            response_cache: components["schemas"]["ResponseCacheExplanation"];
+            prompt_cache?: components["schemas"]["PromptCacheExplanation"];
+        };
+        ResponseCacheExplanation: {
+            /** @enum {string} */
+            status: "off" | "hit" | "miss" | "partial" | "bypass" | "refresh";
+            reason?: string;
+            nearest?: components["schemas"]["CacheNearestEntry"];
+        };
+        /** @description The stored entry nearest a missed call in its scope, operation and variant. */
+        CacheNearestEntry: {
+            source_call_id: string;
+            /** Format: date-time */
+            stored_at: string;
+            /** @description The parts of the request that differ. */
+            differs: ("system" | "messages" | "parameters" | "extra" | "model")[];
+        };
+        PromptCacheExplanation: {
+            vendor: string;
+            /**
+             * Format: int64
+             * @description What the vendor reported reading from its cache.
+             */
+            read_tokens: number;
+            /**
+             * Format: int64
+             * @description What the model of the vendor's cache says the call could have read.
+             */
+            modeled_tokens: number;
+            /** @description The previous call that shares the longest prefix with this one. */
+            previous_call_id?: string;
+            /** Format: int64 */
+            shared_tokens: number;
+            /** @description The byte offset where the two prompts part ways; -1 when they do not. */
+            first_difference: number;
+            cause: components["schemas"]["CacheMissCause"];
+        };
+        /** @description What to purge. Set exactly one of `operation`, `tenant` and `all`. */
+        CachePurgeRequest: {
+            /** @description Every entry of this operation. */
+            operation?: string;
+            /** @description Every entry of this tenant, in every operation, and every shared entry whose answer came from this tenant's call. */
+            tenant?: string;
+            /** @description Every entry of the project. */
+            all?: boolean;
+        };
+        /** @description The window to recompute; each field left out means its default. */
+        CacheWindowRequest: {
+            /** @description Only this operation; left out, every operation. */
+            operation?: string;
+            /**
+             * Format: date-time
+             * @description An RFC 3339 time; the window starts at it.
+             */
+            since?: string;
+            /**
+             * Format: date-time
+             * @description An RFC 3339 time; the window ends before it.
+             */
+            until?: string;
+        };
+        /** @description Plans to replay on a window of an operation variant's recorded calls. */
+        CacheSimulateRequest: {
+            operation: string;
+            /** @description Left out, the operation's every variant. */
+            variant?: string;
+            /**
+             * Format: date-time
+             * @description An RFC 3339 time.
+             */
+            since?: string;
+            /**
+             * Format: date-time
+             * @description An RFC 3339 time.
+             */
+            until?: string;
+            plans: components["schemas"]["CachePlan"][];
+        };
+        CachePlansComputeRequest: {
+            operation: string;
+            /** @description Left out, every variant of the operation. */
+            variant?: string;
+        };
+        CacheCalibrateRequest: {
+            /** @description Only this vendor; left out, every vendor of the project. */
+            vendor?: string;
+            /**
+             * Format: date-time
+             * @description An RFC 3339 time.
+             */
+            since?: string;
+            /**
+             * Format: date-time
+             * @description An RFC 3339 time.
+             */
+            until?: string;
+        };
+        /** @description A run to predict, lane by lane, before it is sent. */
+        CachePredictRequest: {
+            operation: string;
+            variant?: string;
+            requests: components["schemas"]["Request"][];
+            lanes: ("sync" | "flex" | "batch")[];
         };
         Error: {
             error: {
@@ -7543,6 +8452,24 @@ export interface components {
             error: string;
         };
         /**
+         * @description The project's test spend caps and how long eval outputs are kept. Each
+         *     cap is the project's own setting; a default is only the value a new
+         *     project starts with.
+         */
+        TestSettings: {
+            /** @description The most one run tag spends. Absent, 0 or below means 5. */
+            run_cap_usd?: number;
+            /** @description The most all test calls spend in one UTC day. Absent, 0 or below means 50. */
+            daily_cap_usd?: number;
+            /**
+             * @description The most the playground's calls (run tags that start with
+             *     `playground-`) spend in one UTC day. Absent, 0 or below means 5.
+             */
+            playground_daily_cap_usd?: number;
+            /** @description How many days eval outputs are kept. Absent, 0 or below means 90. */
+            output_days?: number;
+        };
+        /**
          * @description The observability block of the settings object: where spans go, where
          *     notifications go, how OTLP ingest works, the trace link and the health
          *     channel. Only `admin` writes the settings, so only `admin` can send
@@ -8051,6 +8978,15 @@ export interface components {
             };
             content: {
                 "application/json": components["schemas"]["LangfuseError"];
+            };
+        };
+        /** @description No such resource, or this route is not built yet on this server. Code `not_found`. */
+        NotFoundOrNotBuilt: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": components["schemas"]["Error"];
             };
         };
         /**
@@ -10172,6 +11108,250 @@ export interface operations {
             400: components["responses"]["Invalid"];
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
+        };
+    };
+    createEvaluation: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": Record<string, never>;
+            };
+        };
+        responses: {
+            /** @description The verdicts. Adapters task 03 fills this in. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    createTranscription: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": Record<string, never>;
+                "multipart/form-data": Record<string, never>;
+            };
+        };
+        responses: {
+            /** @description The transcript. Adapters task 04 fills this in. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["OpenAIError"];
+        };
+    };
+    createSpeech: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": Record<string, never>;
+            };
+        };
+        responses: {
+            /** @description The audio. Adapters task 04 fills this in. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["OpenAIError"];
+        };
+    };
+    createOCR: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": Record<string, never>;
+            };
+        };
+        responses: {
+            /** @description The pages' text. Adapters task 05 fills this in. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["OpenAIError"];
+        };
+    };
+    createImage: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": Record<string, never>;
+            };
+        };
+        responses: {
+            /** @description The images. Adapters task 05 fills this in. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["OpenAIError"];
+        };
+    };
+    listCallVerdicts: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /**
+                 * @description A call's `call_id`: the value of `X-Bobr-Call-Id` and of `call_id` in a
+                 *     native response. It is also the `id` of the call's first attempt row.
+                 */
+                id: components["parameters"]["CallID"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The call's verdict rows. Adapters task 06 fills this in. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    testVendor: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The vendor's name. */
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": Record<string, never>;
+            };
+        };
+        responses: {
+            /** @description The result of each sample. Adapters task 07 fills this in. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    listAdapters: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The adapters. Adapters task 20 fills this in. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    listPresets: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The presets. Adapters task 20 fills this in. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    getVerdictDrift: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The daily verdict sums. Adapters task 21 fills this in. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
         };
     };
     importCalls: {
@@ -12889,6 +14069,421 @@ export interface operations {
             };
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
+        };
+    };
+    getCacheStats: {
+        parameters: {
+            query?: {
+                /** @description Only this operation; left out, every operation. */
+                operation?: string;
+                /** @description Only rows that started at or after this time. */
+                since?: components["parameters"]["Since"];
+                /** @description Only rows that started before this time. */
+                until?: components["parameters"]["Until"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The numbers per operation. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CacheStats"];
+                };
+            };
+            400: components["responses"]["Invalid"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFoundOrNotBuilt"];
+        };
+    };
+    purgeCache: {
+        parameters: {
+            query?: {
+                /** @description Validate and answer what would happen, without writing. */
+                dry_run?: components["parameters"]["DryRun"];
+            };
+            header: {
+                /** @description Why this write is made. Stored on the change. At most 1,000 bytes of valid UTF-8, with no control characters. */
+                "X-Bobr-Reason": components["parameters"]["Reason"];
+                /** @description The issue or person an agent acts for. Stored on the change. At most 1,000 bytes of valid UTF-8, with no control characters. */
+                "X-Bobr-On-Behalf-Of"?: components["parameters"]["OnBehalfOf"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CachePurgeRequest"];
+            };
+        };
+        responses: {
+            /** @description What was deleted, or on a dry run what would be. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CachePurgeResult"];
+                };
+            };
+            400: components["responses"]["Invalid"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFoundOrNotBuilt"];
+        };
+    };
+    getCacheReport: {
+        parameters: {
+            query?: {
+                /** @description Only this operation; left out, every operation. */
+                operation?: string;
+                /** @description Only rows that started at or after this time. */
+                since?: components["parameters"]["Since"];
+                /** @description Only rows that started before this time. */
+                until?: components["parameters"]["Until"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The report. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CacheReport"];
+                };
+            };
+            400: components["responses"]["Invalid"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFoundOrNotBuilt"];
+        };
+    };
+    refreshCache: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CacheWindowRequest"];
+            };
+        };
+        responses: {
+            /** @description The rows written and the alerts raised. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CacheRefreshResult"];
+                };
+            };
+            400: components["responses"]["Invalid"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFoundOrNotBuilt"];
+        };
+    };
+    simulateCache: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CacheSimulateRequest"];
+            };
+        };
+        responses: {
+            /** @description The baseline and each plan's run. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CacheSimulateResult"];
+                };
+            };
+            400: components["responses"]["Invalid"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFoundOrNotBuilt"];
+            /** @description One simulation at a time per project, 10 a minute. */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    listCachePlans: {
+        parameters: {
+            query?: {
+                /** @description Only this operation; left out, every operation. */
+                operation?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The active plans. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        plans: components["schemas"]["CachePlanRecord"][];
+                    };
+                };
+            };
+            400: components["responses"]["Invalid"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFoundOrNotBuilt"];
+        };
+    };
+    listCachePlanHistory: {
+        parameters: {
+            query: {
+                operation: string;
+                /** @description Only this variant; left out, every variant. */
+                variant?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The plans, newest first. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        plans: components["schemas"]["CachePlanRecord"][];
+                    };
+                };
+            };
+            400: components["responses"]["Invalid"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFoundOrNotBuilt"];
+        };
+    };
+    computeCachePlans: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CachePlansComputeRequest"];
+            };
+        };
+        responses: {
+            /** @description The plans in force after the run. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        plans: components["schemas"]["CachePlanRecord"][];
+                    };
+                };
+            };
+            400: components["responses"]["Invalid"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFoundOrNotBuilt"];
+        };
+    };
+    listCacheCalibrations: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The fits. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        calibrations: components["schemas"]["CacheCalibration"][];
+                    };
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFoundOrNotBuilt"];
+        };
+    };
+    calibrateCache: {
+        parameters: {
+            query?: {
+                /** @description Validate and answer what would happen, without writing. */
+                dry_run?: components["parameters"]["DryRun"];
+            };
+            header: {
+                /** @description Why this write is made. Stored on the change. At most 1,000 bytes of valid UTF-8, with no control characters. */
+                "X-Bobr-Reason": components["parameters"]["Reason"];
+                /** @description The issue or person an agent acts for. Stored on the change. At most 1,000 bytes of valid UTF-8, with no control characters. */
+                "X-Bobr-On-Behalf-Of"?: components["parameters"]["OnBehalfOf"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CacheCalibrateRequest"];
+            };
+        };
+        responses: {
+            /** @description The fits, stored or, on a dry run, only computed. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        calibrations: components["schemas"]["CacheCalibration"][];
+                    };
+                };
+            };
+            400: components["responses"]["Invalid"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFoundOrNotBuilt"];
+        };
+    };
+    predictCache: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CachePredictRequest"];
+            };
+        };
+        responses: {
+            /** @description One prediction per lane asked. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        lanes: components["schemas"]["LanePrediction"][];
+                    };
+                };
+            };
+            400: components["responses"]["Invalid"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFoundOrNotBuilt"];
+            /** @description One prediction at a time per project, 10 a minute. */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    getCallCache: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /**
+                 * @description A call's `call_id`: the value of `X-Bobr-Call-Id` and of `call_id` in a
+                 *     native response. It is also the `id` of the call's first attempt row.
+                 */
+                id: components["parameters"]["CallID"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The explanation. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CacheExplanation"];
+                };
+            };
+            400: components["responses"]["Invalid"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFoundOrNotBuilt"];
+        };
+    };
+    listCacheAlerts: {
+        parameters: {
+            query?: {
+                /** @description Only this operation; left out, every operation. */
+                operation?: string;
+                /** @description Only rows that started at or after this time. */
+                since?: components["parameters"]["Since"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The alerts, newest first. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        alerts: components["schemas"]["CacheAlert"][];
+                    };
+                };
+            };
+            400: components["responses"]["Invalid"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFoundOrNotBuilt"];
         };
     };
     listSkills: {

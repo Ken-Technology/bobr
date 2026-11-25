@@ -4,6 +4,7 @@
 package api
 
 import (
+	"errors"
 	"net/http"
 
 	"github.com/Ken-Technology/bobr/internal/core"
@@ -24,6 +25,21 @@ func (a *API) resolve(w http.ResponseWriter, r *http.Request) {
 		writeError(w, FormatAdmin, http.StatusBadRequest, "invalid", msg)
 		return
 	}
+	// tenancy: the call's own pick and privacy requirement, as X-Bobr-Pick and X-Bobr-Privacy give them.
+	if msg := textFilters(q, "pick"); msg != "" {
+		writeError(w, FormatAdmin, http.StatusBadRequest, "invalid", msg)
+		return
+	}
+	if p := q.Get("pick"); p != "" && !core.ValidName(p) { // a bad pick is refused, never ignored
+		writeError(w, FormatAdmin, http.StatusBadRequest, "invalid", "pick must be a model name")
+		return
+	}
+	need, err := core.ParsePrivacy(q.Get("privacy"))
+	if err != nil {
+		writeError(w, FormatAdmin, http.StatusBadRequest, "invalid", err.Error())
+		return
+	}
+	in.Pick, in.Privacy = q.Get("pick"), need
 	switch q.Get("fallback") {
 	case "", "false":
 	case "true":
@@ -50,7 +66,18 @@ func (a *API) resolve(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	res, err := a.p.Resolver.Resolve(registry.WithoutRegistering(r.Context()), snap, in)
-	if err != nil {
+	var ve *core.VendorError
+	switch {
+	case err == nil:
+	case refusalOf(err) != nil: // tenancy: a refusal (a pick, a tenant key) is answered as the call would be
+		status, code := callErrorStatus(err)
+		writeError(w, FormatAdmin, status, code, err.Error())
+		return
+	case errors.As(err, &ve): // tenancy: privacy_unmet, with the requirement, each vendor and its reason
+		status, code := callErrorStatus(err)
+		writeError(w, FormatAdmin, status, code, ve.Message)
+		return
+	default:
 		a.writeStoreError(w, FormatAdmin, err)
 		return
 	}

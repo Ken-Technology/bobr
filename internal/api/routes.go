@@ -131,6 +131,27 @@ func (a *API) Routes() []Route {
 
 		{"POST /v1/ledger/calls", core.RoleCall, FormatAdmin, a.ingestCalls},
 
+		// adapters: each route's task replaces its stub in its own file.
+		{"POST /v1/evaluations", core.RoleCall, FormatAdmin, a.evaluations},
+
+		{"POST /v1/audio/transcriptions", core.RoleCall, FormatOpenAI, a.audioTranscriptions},
+
+		{"POST /v1/audio/speech", core.RoleCall, FormatOpenAI, a.audioSpeech},
+
+		{"POST /v1/ocr", core.RoleCall, FormatOpenAI, a.ocr},
+
+		{"POST /v1/images/generations", core.RoleCall, FormatOpenAI, a.imageGenerations},
+
+		{"GET /admin/v1/calls/{id}/verdicts", core.RoleRead, FormatAdmin, a.callVerdicts},
+
+		{"POST /admin/v1/vendors/{name}/test", core.RoleAdmin, FormatAdmin, a.vendorTest},
+
+		{"GET /admin/v1/adapters", core.RoleRead, FormatAdmin, a.listAdapters},
+
+		{"GET /admin/v1/presets", core.RoleRead, FormatAdmin, a.listPresets},
+
+		{"GET /admin/v1/verdicts/drift", core.RoleRead, FormatAdmin, a.verdictDrift},
+
 		// ab: the experiment routes.
 
 		{"GET /admin/v1/experiments", core.RoleRead, FormatAdmin, a.listExperiments},
@@ -286,6 +307,33 @@ func (a *API) Routes() []Route {
 		{"GET /admin/v1/catalog/drift", core.RoleRead, FormatAdmin, a.catalogDrift},
 
 		{"POST /admin/v1/catalog/models/{lab}/{model}/import", core.RoleChange, FormatAdmin, a.importCatalogModel},
+
+		// cache: the response cache and cache prediction.
+		{"GET /admin/v1/cache/stats", core.RoleRead, FormatAdmin, a.cacheStats},
+
+		{"POST /admin/v1/cache/purge", core.RoleChange, FormatAdmin, a.cachePurge},
+
+		{"GET /admin/v1/cache/report", core.RoleRead, FormatAdmin, a.cacheReport},
+
+		{"POST /admin/v1/cache/refresh", core.RoleChange, FormatAdmin, a.cacheRefresh},
+
+		{"POST /admin/v1/cache/simulate", core.RoleRead, FormatAdmin, a.cacheSimulate},
+
+		{"GET /admin/v1/cache/plans", core.RoleRead, FormatAdmin, a.cachePlans},
+
+		{"GET /admin/v1/cache/plans/history", core.RoleRead, FormatAdmin, a.cachePlanHistory},
+
+		{"POST /admin/v1/cache/plans/compute", core.RoleChange, FormatAdmin, a.cachePlansCompute},
+
+		{"GET /admin/v1/cache/calibrations", core.RoleRead, FormatAdmin, a.cacheCalibrations},
+
+		{"POST /admin/v1/cache/calibrate", core.RoleChange, FormatAdmin, a.cacheCalibrate},
+
+		{"POST /admin/v1/cache/predict", core.RoleRead, FormatAdmin, a.cachePredict},
+
+		{"GET /admin/v1/calls/{id}/cache", core.RoleRead, FormatAdmin, a.callCache},
+
+		{"GET /admin/v1/cache/alerts", core.RoleRead, FormatAdmin, a.cacheAlerts},
 
 		// batch: the batch workstream's routes; each handler is in internal/api/batch_<part>.go.
 		{"POST /v1/batch/jobs", core.RoleCall, FormatAdmin, a.createBatchJob},
