@@ -1,0 +1,146 @@
+// Copyright 2026 The bobr Authors
+// SPDX-License-Identifier: Apache-2.0
+
+package api_test
+
+import (
+	"encoding/json"
+	"net/http"
+	"strings"
+	"testing"
+
+	"github.com/Ken-Technology/bobr/internal/api"
+	"github.com/Ken-Technology/bobr/internal/core"
+	"github.com/Ken-Technology/bobr/internal/fakevendor"
+	"github.com/Ken-Technology/bobr/internal/route"
+	"github.com/Ken-Technology/bobr/internal/server/servertest"
+)
+
+// bridgeEvalBody is two items and one boolean question.
+const bridgeEvalBody = `{
+	"items": [
+		{"id": "c1", "text": "Acme sells payroll software to mid-size firms."},
+		{"id": "c2", "json": {"name": "Bob's Bakery", "founded": 1998}}
+	],
+	"questions": [{"id": "b2b", "kind": "boolean", "instructions": "Does the company sell to businesses?"}]
+}`
+
+// bridgeEvalAnswer is a chat model's verdicts JSON for bridgeEvalBody: c1 true at 0.8, c2 false at 0.3.
+const bridgeEvalAnswer = `{"verdicts":[
+	{"item":"c1","answers":[{"question":"b2b","kind":"boolean","boolean":true,"probability":0.8}]},
+	{"item":"c2","answers":[{"question":"b2b","kind":"boolean","boolean":false,"probability":0.3}]}]}`
+
+// bridgeEvalSetup registers model judge-chat (type evaluation, json_schema, 1 USD per million input and 2 per
+// million output tokens) on the route vendors, group leads, and operation lead.chat on judge-chat.
+func bridgeEvalSetup(t *testing.T, srv *servertest.Server, vendors string) {
+	t.Helper()
+	put(t, srv, "model", "judge-chat", `{"types":["evaluation"],"capabilities":{"json_schema":true},"price":{"input":1,"output":2},
+		"route":[{"vendors":`+vendors+`}]}`)
+	srv.MustCLI(t, "group", "add", "leads")
+	srv.MustCLI(t, "op", "add", "lead.chat", "--group", "leads", "--type", "evaluation", "--model", "judge-chat")
+}
+
+func TestBridgeEvalEndToEnd(t *testing.T) {
+	sink := &evalSink{}
+	srv := servertest.Start(t, func(p *api.Parts) { p.Verdicts = sink })
+	fakeA := fakevendor.Start(t)
+	srv.RegisterSlice(t, fakeA, nil)
+	bridgeEvalSetup(t, srv, `[{"vendor":"fake-a","vendor_model":"small-x","via":"chat"}]`)
+
+	fakeA.Script(fakevendor.Reply{Text: bridgeEvalAnswer, Usage: &fakevendor.Usage{Prompt: 120, Completion: 40}})
+	resp, body := srv.Do(t, "POST", "/v1/evaluations", bridgeEvalBody, core.HeaderOperation, "lead.chat")
+	if resp.StatusCode != http.StatusOK || resp.Header.Get(core.HeaderVendor) != "fake-a" || resp.Header.Get(core.HeaderFellBack) == "true" {
+		t.Fatalf("%d vendor %q: %s", resp.StatusCode, resp.Header.Get(core.HeaderVendor), body)
+	}
+	var out evalRouteAnswer
+	if err := json.Unmarshal(body, &out); err != nil {
+		t.Fatalf("%v: %s", err, body)
+	}
+	if len(out.Verdicts) != 2 || out.Verdicts[0].Item != "c1" || len(out.Verdicts[0].Answers) != 1 {
+		t.Fatalf("answer %s", body)
+	}
+	if a := out.Verdicts[0].Answers[0]; a.Question != "b2b" || a.Boolean == nil || !*a.Boolean || a.Probability == nil || *a.Probability != 0.8 {
+		t.Fatalf("c1 b2b %+v", a)
+	}
+	if a := out.Verdicts[1].Answers[0]; a.Boolean == nil || *a.Boolean || *a.Probability != 0.3 {
+		t.Fatalf("c2 b2b %+v", a)
+	}
+	if out.Usage["input_tokens"] != float64(120) || out.Usage["output_tokens"] != float64(40) {
+		t.Fatalf("usage %v", out.Usage)
+	}
+
+	// The fake got one chat request for small-x, asking for the verdicts JSON schema, with no thinking field.
+	got := fakeA.Requests()
+	if len(got) != 1 || got[0].Path != "/v1/chat/completions" {
+		t.Fatalf("fake-a got %+v", got)
+	}
+	var sent map[string]any
+	if err := json.Unmarshal(got[0].Body, &sent); err != nil {
+		t.Fatal(err)
+	}
+	if sent["model"] != "small-x" || at(sent, "response_format", "type") != "json_schema" ||
+		at(sent, "response_format", "json_schema", "name") != "verdicts" || at(sent, "response_format", "json_schema", "strict") != false ||
+		sent["temperature"] != float64(0) {
+		t.Fatalf("fake-a body %s", got[0].Body)
+	}
+	if _, ok := sent["reasoning_effort"]; ok {
+		t.Fatalf("a thinking field was sent: %s", got[0].Body)
+	}
+	if !strings.Contains(string(got[0].Body), `[1] id: c1\nAcme sells payroll software`) {
+		t.Fatalf("the item is not in its block: %s", got[0].Body)
+	}
+
+	// The row: the chat tokens, the bridge fact, and the model's chat price: 120 x 1 + 40 x 2 per million.
+	rows := embedAttempts(t, srv, resp.Header.Get(core.HeaderCallID))
+	if len(rows) != 1 {
+		t.Fatalf("rows %+v", rows)
+	}
+	if r := rows[0]; r.Type != core.TypeEvaluation || r.Status != "ok" || r.Vendor != "fake-a" || r.VendorModel != "small-x" ||
+		r.Usage.InputTokens != 120 || r.Usage.OutputTokens != 40 || r.Usage.Facts[core.FactBridge] != "eval/v1" ||
+		r.Usage.Units != 0 || r.CostUSD != 0.0002 || r.CostSource != core.CostPriceTable {
+		t.Fatalf("row %+v", r)
+	}
+
+	// The verdicts go out with source stated.
+	batches := sink.take()
+	if len(batches) != 1 {
+		t.Fatalf("batches %+v", batches)
+	}
+	if b := batches[0]; b.Source != core.ProbabilityStated || b.Vendor != "fake-a" || b.VendorModel != "small-x" || len(b.Rows) != 2 ||
+		b.Rows[0].Source != core.ProbabilityStated || *b.Rows[0].Probability != 0.8 {
+		t.Fatalf("batch %+v", b)
+	}
+}
+
+func TestBridgeEvalBadAnswerFallsBack(t *testing.T) {
+	// The route engine with a pick that always draws the first vendor not yet tried, so fake-a goes first.
+	srv := servertest.Start(t, func(p *api.Parts) { p.Router = &route.Engine{Gate: p.Gate, Rand: func() float64 { return 0 }} })
+	fakeA, fakeB := fakevendor.Start(t), fakevendor.Start(t)
+	srv.RegisterSlice(t, fakeA, fakeB)
+	bridgeEvalSetup(t, srv, `[{"vendor":"fake-a","vendor_model":"small-x","via":"chat"},{"vendor":"fake-b","vendor_model":"small-y","via":"chat"}]`)
+
+	missing := `{"verdicts":[{"item":"c1","answers":[{"question":"b2b","kind":"boolean","boolean":true}]}]}`
+	fakeA.Script(fakevendor.Reply{Text: missing, Usage: &fakevendor.Usage{Prompt: 50, Completion: 10}})
+	fakeB.Script(fakevendor.Reply{Text: bridgeEvalAnswer, Usage: &fakevendor.Usage{Prompt: 120, Completion: 40}})
+	resp, body := srv.Do(t, "POST", "/v1/evaluations", bridgeEvalBody, core.HeaderOperation, "lead.chat")
+	if resp.StatusCode != http.StatusOK || resp.Header.Get(core.HeaderVendor) != "fake-b" || resp.Header.Get(core.HeaderFellBack) != "true" {
+		t.Fatalf("%d vendor %q fell back %q: %s", resp.StatusCode, resp.Header.Get(core.HeaderVendor), resp.Header.Get(core.HeaderFellBack), body)
+	}
+	if len(fakeA.Requests()) != 1 || len(fakeB.Requests()) != 1 {
+		t.Fatalf("fake-a got %d requests, fake-b %d", len(fakeA.Requests()), len(fakeB.Requests()))
+	}
+
+	rows := embedAttempts(t, srv, resp.Header.Get(core.HeaderCallID))
+	if len(rows) != 2 {
+		t.Fatalf("rows %+v", rows)
+	}
+	if r := rows[0]; r.Vendor != "fake-a" || r.Status != "error" || r.ErrorKind != core.ErrBadOutput ||
+		r.Usage.InputTokens != 50 || r.Usage.OutputTokens != 10 || r.Usage.Facts[core.FactBridge] != "eval/v1" || r.CostUSD != 0.00007 ||
+		!strings.Contains(r.ErrorMessage, "item 2 question 1 has no answer") {
+		t.Fatalf("fake-a row %+v", r)
+	}
+	if r := rows[1]; r.Vendor != "fake-b" || r.Status != "ok" || !r.FellBack || r.Usage.InputTokens != 120 || r.Usage.OutputTokens != 40 ||
+		r.Usage.Facts[core.FactBridge] != "eval/v1" || r.CostUSD != 0.0002 {
+		t.Fatalf("fake-b row %+v", r)
+	}
+}
