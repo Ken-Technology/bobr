@@ -321,10 +321,10 @@ func TestPromptFillLabelMoveAndRevert(t *testing.T) {
 // attempt.
 func TestPromptFillNotServed(t *testing.T) {
 	srv, fv := fillSlice(t, true)
-	// srv.Store is the store under the wrappers, so no prompt guard reads this write. The include is not
-	// built yet, so the snapshot leaves the only version of support/x out.
+	// srv.Store is the store under the wrappers, so no prompt guard reads this write. The include names a prompt
+	// that does not exist, so the snapshot leaves the only version of support/x out.
 	if _, _, err := srv.Store.Put(context.Background(), core.PutObject{Project: "demo", Kind: core.KindPrompt, Name: "support/x",
-		Spec: json.RawMessage(`{"type":"text","text":"A {{> support/reply-system}}"}`), Reason: "test", Actor: "admin", ActorKind: "key"}); err != nil {
+		Spec: json.RawMessage(`{"type":"text","text":"A {{> support/missing}}"}`), Reason: "test", Actor: "admin", ActorKind: "key"}); err != nil {
 		t.Fatal(err)
 	}
 	promptWrite(t, srv, "PATCH", "/admin/v1/objects/operation/support.reply",
