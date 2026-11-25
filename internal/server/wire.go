@@ -20,6 +20,7 @@ import (
 	"github.com/Ken-Technology/bobr/internal/adapter/openai"
 	"github.com/Ken-Technology/bobr/internal/adapter/wire"
 	obsalerts "github.com/Ken-Technology/bobr/internal/alerts"
+	"github.com/Ken-Technology/bobr/internal/analytics"
 	"github.com/Ken-Technology/bobr/internal/api"
 	"github.com/Ken-Technology/bobr/internal/batch"
 	"github.com/Ken-Technology/bobr/internal/budget"
@@ -297,6 +298,10 @@ func Wire(cfg config.Config, st core.Store, log *slog.Logger, version string) (a
 	ingest := otlp.New(p.Store, p.Registry, p.Capturer, p.Clock, log, otlp.Options{PublicURL: cfg.PublicURL})
 	p.Ingest = ingest
 	p.Metrics = append(p.Metrics, ingest)
+
+	// observability: the hourly rollups (task 13), recomputed in one process at a time (the job lock).
+	p.Jobs = append(p.Jobs, api.Job{Name: "observability.rollups", Every: time.Minute,
+		Run: func(ctx context.Context, a *api.API) error { return analytics.RefreshRound(ctx, a.Parts().Store) }})
 
 	// tenancy: the tenants.
 	tkBox, err := secretbox.New(cfg.MasterKey, secretbox.PurposeTenantKeys)
