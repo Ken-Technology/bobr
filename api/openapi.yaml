@@ -318,7 +318,9 @@ paths:
         A write whose result names an object that does not exist answers 400
         `invalid`; deleting an object that something still uses answers 409
         `conflict` and names the users. Problems already in the registry do
-        not block a write.
+        not block a write. A key below admin that holds the grant
+        `budget-limits:<name>` may patch budget `<name>` when the patch
+        changes only `bucket_limits`.
       x-bobr-role: change
       parameters:
         - $ref: "#/components/parameters/Reason"
@@ -12230,8 +12232,8 @@ components:
           description: What the key may do beyond its role.
           items:
             type: string
-            enum:
-              - tenant_keys
+            pattern: '^(tenant_keys|budget-limits:[a-z0-9][a-z0-9._-]{0,127})$'
+            description: A grant. `tenant_keys` lets the key set and revoke tenant keys; `budget-limits:<budget>` lets it set that budget's `bucket_limits` with a PATCH of the budget.
 
     # ---- Interfaces (internal/core/interfaces.go) ----
 
@@ -12348,8 +12350,8 @@ components:
           description: What the key may do beyond its role.
           items:
             type: string
-            enum:
-              - tenant_keys
+            pattern: '^(tenant_keys|budget-limits:[a-z0-9][a-z0-9._-]{0,127})$'
+            description: A grant. `tenant_keys` lets the key set and revoke tenant keys; `budget-limits:<budget>` lets it set that budget's `bucket_limits` with a PATCH of the budget.
 
     # ---- Prompts (internal/core/prompt.go) ----
 
@@ -13407,11 +13409,11 @@ components:
           description: Binds the key to this tenant, so it acts only for it. Absent leaves it unbound.
         grants:
           type: array
-          description: What the key may do beyond its role. `tenant_keys` lets it store its tenant's vendor keys.
+          description: What the key may do beyond its role; call and change keys only.
           items:
             type: string
-            enum:
-              - tenant_keys
+            pattern: '^(tenant_keys|budget-limits:[a-z0-9][a-z0-9._-]{0,127})$'
+            description: A grant. `tenant_keys` lets the key set and revoke tenant keys; `budget-limits:<budget>` lets it set that budget's `bucket_limits` with a PATCH of the budget.
     CreateKeyResponse:
       type: object
       required: [key, api_key]
