@@ -283,11 +283,11 @@ func TestBedrockStreamEndedEarly(t *testing.T) {
 	frames := streamGolden(t, "text")
 	third := frames[2]
 	for name, body := range map[string][]byte{
-		"after one delta":            bytes.Join(frames[:2], nil),
-		"inside a frame's prelude":   append(bytes.Join(frames[:2], nil), third[:6]...),
-		"inside a frame's payload":   append(bytes.Join(frames[:2], nil), third[:len(third)-10]...),
-		"inside a frame's CRC":       append(bytes.Join(frames[:2], nil), third[:len(third)-2]...),
-		"after the last content":     bytes.Join(frames[:4], nil),
+		"after one delta":          bytes.Join(frames[:2], nil),
+		"inside a frame's prelude": append(bytes.Join(frames[:2], nil), third[:6]...),
+		"inside a frame's payload": append(bytes.Join(frames[:2], nil), third[:len(third)-10]...),
+		"inside a frame's CRC":     append(bytes.Join(frames[:2], nil), third[:len(third)-2]...),
+		"after the last content":   bytes.Join(frames[:4], nil),
 		// The decoder reads a payload cut short as io.EOF at the frame's CRC: the stream counts the frame's bytes.
 		"inside metadata's headers after stop": append(bytes.Join(frames[:5], nil), frames[5][:20]...),
 		"inside metadata's payload after stop": append(bytes.Join(frames[:5], nil), frames[5][:len(frames[5])-10]...),
