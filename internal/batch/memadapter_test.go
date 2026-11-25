@@ -15,7 +15,8 @@ import (
 
 // memAdapter is an in-memory core.BatchAdapter. It keeps each submitted batch, answers Status from a script
 // (ended at once by default; else one status per read, the last one again after the script ends; or an error),
-// records cancels, and answers Results with one succeeded result per item.
+// records cancels, and answers Results with one succeeded result per item (memUsage billed), or from a result
+// script.
 type memAdapter struct {
 	mu          sync.Mutex
 	submitErr   error       // set: Submit answers it
@@ -23,6 +24,31 @@ type memAdapter struct {
 	batches     []*memBatch
 	statusReads int
 	cancels     []string
+
+	// task 05: results, cancels and deletes.
+	results     func(b memBatch) ([]core.BatchResult, error) // set: what Results answers; else memAnswers
+	afterCancel []memStatus                                  // set: what Status answers once the batch was cancelled
+	cancelErrs  []error                                      // what Cancel answers, one per call, before it succeeds
+	cancelCalls int
+	deletes     []string
+}
+
+// memUsage is what the vendor bills for each row memAdapter answers by default.
+var memUsage = core.Usage{InputTokens: 1000, OutputTokens: 500}
+
+// memAnswer is the default answer of one item.
+func memAnswer(it core.BatchItem) core.BatchResult {
+	return core.BatchResult{CustomID: it.CustomID, Status: "succeeded", Usage: memUsage,
+		Response: &core.Response{Content: []core.ContentPart{{Type: "text", Text: "answer"}}, FinishReason: "stop"}}
+}
+
+// memAnswers answers every item of b.
+func memAnswers(b memBatch) []core.BatchResult {
+	out := make([]core.BatchResult, len(b.Items))
+	for i, it := range b.Items {
+		out[i] = memAnswer(it)
+	}
+	return out
 }
 
 // memStatus is one scripted status read: st, or err when set.
@@ -39,6 +65,8 @@ type memBatch struct {
 	ChunkID string
 	Items   []core.BatchItem
 	reads   int
+
+	readsCanceled int
 }
 
 var _ core.BatchAdapter = (*memAdapter)(nil)
@@ -72,6 +100,11 @@ func (m *memAdapter) Status(_ context.Context, _ core.Target, ref core.VendorBat
 	if b == nil {
 		return core.VendorBatchStatus{}, &core.VendorError{Kind: core.ErrBadRequest, Message: "no such batch"}
 	}
+	if slices.Contains(m.cancels, b.ID) && len(m.afterCancel) > 0 {
+		s := m.afterCancel[min(b.readsCanceled, len(m.afterCancel)-1)]
+		b.readsCanceled++
+		return s.st, s.err
+	}
 	i := b.reads
 	b.reads++
 	if len(m.script) == 0 {
@@ -84,13 +117,20 @@ func (m *memAdapter) Status(_ context.Context, _ core.Target, ref core.VendorBat
 func (m *memAdapter) Results(_ context.Context, _ core.Target, ref core.VendorBatchRef, each func(core.BatchResult) error) error {
 	m.mu.Lock()
 	b := m.find(ref.ID)
+	script := m.results
 	m.mu.Unlock()
 	if b == nil {
 		return &core.VendorError{Kind: core.ErrBadRequest, Message: "no such batch"}
 	}
-	for _, it := range b.Items {
-		if err := each(core.BatchResult{CustomID: it.CustomID, Status: "succeeded",
-			Response: &core.Response{Content: []core.ContentPart{{Type: "text", Text: "answer"}}}}); err != nil {
+	results := memAnswers(*b)
+	if script != nil {
+		var err error
+		if results, err = script(*b); err != nil {
+			return err
+		}
+	}
+	for _, r := range results {
+		if err := each(r); err != nil {
 			return err
 		}
 	}
@@ -100,6 +140,12 @@ func (m *memAdapter) Results(_ context.Context, _ core.Target, ref core.VendorBa
 func (m *memAdapter) Cancel(_ context.Context, _ core.Target, ref core.VendorBatchRef) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	m.cancelCalls++
+	if len(m.cancelErrs) > 0 {
+		err := m.cancelErrs[0]
+		m.cancelErrs = m.cancelErrs[1:]
+		return err
+	}
 	m.cancels = append(m.cancels, ref.ID)
 	return nil
 }
@@ -108,7 +154,12 @@ func (m *memAdapter) Find(context.Context, core.Target, string, time.Time, int) 
 	return nil, nil
 }
 
-func (m *memAdapter) Delete(context.Context, core.Target, core.VendorBatchRef) error { return nil }
+func (m *memAdapter) Delete(_ context.Context, _ core.Target, ref core.VendorBatchRef) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.deletes = append(m.deletes, ref.ID)
+	return nil
+}
 
 func (m *memAdapter) find(id string) *memBatch {
 	for _, b := range m.batches {
@@ -142,4 +193,18 @@ func (m *memAdapter) setScript(s ...memStatus) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.script = s
+}
+
+// counts is how many Cancel calls, cancels taken and Delete calls the adapter saw.
+func (m *memAdapter) counts() (cancelCalls, cancels, deletes int) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.cancelCalls, len(m.cancels), len(m.deletes)
+}
+
+// setResults replaces the result script.
+func (m *memAdapter) setResults(f func(b memBatch) ([]core.BatchResult, error)) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.results = f
 }

@@ -1,0 +1,132 @@
+{
+  "additionalProperties": false,
+  "properties": {
+    "verdicts": {
+      "items": {
+        "additionalProperties": false,
+        "properties": {
+          "answers": {
+            "items": {
+              "anyOf": [
+                {
+                  "additionalProperties": false,
+                  "properties": {
+                    "boolean": {
+                      "type": "boolean"
+                    },
+                    "kind": {
+                      "enum": [
+                        "boolean"
+                      ],
+                      "type": "string"
+                    },
+                    "probability": {
+                      "description": "0 to 1, P(true)",
+                      "type": "number"
+                    },
+                    "question": {
+                      "enum": [
+                        "b2b"
+                      ],
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "question",
+                    "kind",
+                    "boolean"
+                  ],
+                  "type": "object"
+                },
+                {
+                  "additionalProperties": false,
+                  "properties": {
+                    "choice": {
+                      "enum": [
+                        "small",
+                        "mid",
+                        "large"
+                      ],
+                      "type": "string"
+                    },
+                    "confidence": {
+                      "description": "0 to 1",
+                      "type": "number"
+                    },
+                    "kind": {
+                      "enum": [
+                        "choice"
+                      ],
+                      "type": "string"
+                    },
+                    "question": {
+                      "enum": [
+                        "size"
+                      ],
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "question",
+                    "kind",
+                    "choice"
+                  ],
+                  "type": "object"
+                },
+                {
+                  "additionalProperties": false,
+                  "properties": {
+                    "kind": {
+                      "enum": [
+                        "score"
+                      ],
+                      "type": "string"
+                    },
+                    "level": {
+                      "enum": [
+                        "low",
+                        "medium",
+                        "high"
+                      ],
+                      "type": "string"
+                    },
+                    "question": {
+                      "enum": [
+                        "intent"
+                      ],
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "question",
+                    "kind",
+                    "level"
+                  ],
+                  "type": "object"
+                }
+              ]
+            },
+            "type": "array"
+          },
+          "item": {
+            "enum": [
+              "c1",
+              "c2"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "item",
+          "answers"
+        ],
+        "type": "object"
+      },
+      "type": "array"
+    }
+  },
+  "required": [
+    "verdicts"
+  ],
+  "type": "object"
+}

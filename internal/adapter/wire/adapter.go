@@ -52,8 +52,9 @@ func init() {
 	core.RegisterAdapter(core.AdapterInfo{Name: "wire", Types: []core.OperationType{core.TypeEvaluation}})
 }
 
-// maxAnswer is the largest answer body read from a wire vendor. A variable so a test can lower it.
-var maxAnswer int64 = 16 << 20
+// maxAnswer is the largest answer body read from a wire vendor: 32 MiB, the cap on every answer but speech. A
+// variable so a test can lower it.
+var maxAnswer int64 = 32 << 20
 
 // maxRetryAfter caps the wait a vendor asks for.
 const maxRetryAfter = time.Hour
@@ -107,7 +108,7 @@ func (a *Adapter) post(ctx context.Context, t core.Target, path string, body, ou
 		return transportError(ctx, err)
 	}
 	if int64(len(data)) > maxAnswer {
-		return &core.VendorError{Kind: core.ErrBadOutput, HTTPStatus: resp.StatusCode, Message: "bobr: the wire answer is larger than 16 MiB"}
+		return &core.VendorError{Kind: core.ErrBadOutput, HTTPStatus: resp.StatusCode, Message: "bobr: the wire answer is larger than 32 MiB"}
 	}
 	if resp.StatusCode < 200 || resp.StatusCode > 299 {
 		return classify(resp.StatusCode, resp.Header, data)
