@@ -208,7 +208,9 @@ func capabilityContext(m core.CatalogModel, offers []core.Offer) int {
 // window against the ledger, then every vendor order that applies to the family. A store error other than a method
 // not built yet answers later, so the next run decides.
 func capabilityGate(ctx context.Context, s *Service, p *famPlan, m core.CatalogModel) verdict {
-	hold := func(format string, args ...any) verdict { return verdict{Kind: "hold", Reason: fmt.Sprintf(format, args...)} }
+	hold := func(format string, args ...any) verdict {
+		return verdict{Kind: "hold", Reason: fmt.Sprintf(format, args...)}
+	}
 	uses := capabilityUsers(p.Snap, p.Name, capabilityOverrideNames(ctx, s, p))
 
 	// 1. Each operation type in use: unknown modalities pass.
