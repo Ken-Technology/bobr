@@ -45,14 +45,13 @@ type Pool struct {
 	buildHook func() // tests: runs at the start of each route copy
 
 	mu       sync.Mutex
-	members  map[string]*member   // by credential + "\x00" + vendor model
-	freed    chan struct{}        // closed and replaced each time a try of a member ends
-	queues   map[string][]*waiter // the calls waiting for a free slot, first come first, by project and model
-	reserved map[string]int       // the calls given a slot that have not made their first attempt, likewise
-	seed     map[string]float64   // where a new member starts, by member key: the first round's load
-	loaded   bool                 // the first round's load is done
-	live     int                  // the live processes, this one included; at least 1
-	warnAt   time.Time            // the last Warn of a failed route copy
+	members  map[string]*member // by credential + "\x00" + vendor model
+	queues   map[string]*queue  // the calls waiting for a free slot, first come first, by queueKey of their members
+	reserved map[string]int     // the calls given a slot that have not made their first attempt, likewise
+	seed     map[string]float64 // where a new member starts, by member key: the first round's load
+	loaded   bool               // the first round's load is done
+	live     int                // the live processes, this one included; at least 1
+	warnAt   time.Time          // the last Warn of a failed route copy
 	closed   bool
 }
 
@@ -62,8 +61,8 @@ func New(o Options) *Pool {
 	if log == nil {
 		log = slog.New(slog.DiscardHandler)
 	}
-	return &Pool{o: o, log: log, keys: keyCache{box: o.Box}, members: map[string]*member{}, freed: make(chan struct{}),
-		queues: map[string][]*waiter{}, reserved: map[string]int{}, live: 1}
+	return &Pool{o: o, log: log, keys: keyCache{box: o.Box}, members: map[string]*member{},
+		queues: map[string]*queue{}, reserved: map[string]int{}, live: 1}
 }
 
 // Wrap returns a router that spreads each pool tier of a call's route over its members with room before
@@ -146,8 +145,10 @@ func (p *Pool) round(ctx context.Context) (err error) {
 
 // load takes the saved rows. The first time, it builds the seed: for each (credential, vendor model), the
 // sum of the live processes' limits (this one left out) divided by their number plus one; with no live
-// process, the newest row's limit. After that, a member this process saved that has no row of this
-// process any more was reset: its learner starts again at its initial, with no seed.
+// process, the newest row's limit. After that, a (credential, vendor model) was reset when it has no row
+// left: the store keeps the newest row of each until a reset deletes them all. Its seed is dropped, so a
+// member made later starts at its initial; and a member this process saved that has no row of this process
+// any more, or one that started from a seed whose rows are gone, starts again at its initial.
 func (p *Pool) load(rows []core.VendorCapacity, nodes []core.NodeInfo) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
@@ -156,17 +157,23 @@ func (p *Pool) load(rows []core.VendorCapacity, nodes []core.NodeInfo) {
 		p.loaded = true
 		return
 	}
-	mine := map[string]bool{}
+	mine, kept := map[string]bool{}, map[string]bool{}
 	for _, r := range rows {
+		key := r.Credential + "\x00" + r.VendorModel
+		kept[key] = true
 		if r.Node == p.o.Node {
-			mine[r.Credential+"\x00"+r.VendorModel] = true
+			mine[key] = true
+		}
+	}
+	for key := range p.seed {
+		if !kept[key] {
+			delete(p.seed, key)
 		}
 	}
 	for key, m := range p.members {
-		if m.saved && !mine[key] {
+		if (m.saved && !mine[key]) || (m.seeded && !kept[key]) {
 			m.learner = NewLearner(m.initial, m.min, m.ceiling, p.o.Clock)
-			m.saved = false
-			delete(p.seed, key)
+			m.saved, m.seeded = false, false
 			p.log.Info("pool: learned limit reset", "credential", m.credential, "vendor_model", m.vendorModel)
 		}
 	}

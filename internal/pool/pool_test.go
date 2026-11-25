@@ -300,6 +300,69 @@ func TestResetIsForgotten(t *testing.T) {
 	}
 }
 
+func TestResetBeforeTheMemberIsMade(t *testing.T) {
+	cred := Fingerprint("http://alpha.test/v1", "sk-alpha")
+	saved := []core.VendorCapacity{{Credential: cred, VendorModel: "m-1", Node: "n-old", Concurrency: 9}}
+	call := func(t *testing.T, p *Pool) {
+		t.Helper()
+		snap, res := testSnap(), poolRes(core.PoolSpec{Initial: 2}, alpha(), beta())
+		if err := p.Wrap(&fakeInner{}).Do(context.Background(), snap, res, core.RouteHints{}, okSend, noAttempt); err != nil {
+			t.Fatal(err)
+		}
+	}
+	reset := func(s *fakeStore) { s.rows = nil } // bobr capacity reset deletes every process's rows
+	for _, c := range []struct {
+		name  string
+		steps []func(t *testing.T, p *Pool, st *fakeStore)
+	}{
+		// Round one loads alpha's 9, the reset comes, round two runs, and only then does a call make alpha.
+		{"reset before the first call", []func(*testing.T, *Pool, *fakeStore){
+			func(_ *testing.T, _ *Pool, st *fakeStore) { st.set(reset) },
+			func(t *testing.T, p *Pool, _ *fakeStore) { mustRound(t, p) },
+			func(t *testing.T, p *Pool, _ *fakeStore) { call(t, p) },
+		}},
+		// Round one loads alpha's 9, a call makes alpha at 9, and the reset comes before alpha is saved.
+		{"reset before the first save", []func(*testing.T, *Pool, *fakeStore){
+			func(t *testing.T, p *Pool, _ *fakeStore) { call(t, p) },
+			func(_ *testing.T, _ *Pool, st *fakeStore) { st.set(reset) },
+		}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			st := &fakeStore{nodes: []core.NodeInfo{{ID: "n-self"}}, rows: saved}
+			p, _ := storePool(st, &logCount{})
+			mustRound(t, p) // the seed: alpha starts at 9
+			for _, step := range c.steps {
+				step(t, p, st)
+			}
+			mustRound(t, p)
+			snap, res := testSnap(), poolRes(core.PoolSpec{Initial: 2}, alpha(), beta())
+			if l := limitNow(p, memberOf(p, snap, res, 0)); l != 2 {
+				t.Errorf("after the reset alpha's L = %v, want its initial 2", l)
+			}
+			if r := st.lastSave(t)["alpha"]; r.Concurrency != 2 {
+				t.Errorf("the round saved %+v, want 2, not the 9 loaded before the reset", r)
+			}
+		})
+	}
+
+	// With its rows kept, a member made from the seed keeps it.
+	st := &fakeStore{nodes: []core.NodeInfo{{ID: "n-self"}}, rows: saved}
+	p, _ := storePool(st, &logCount{})
+	mustRound(t, p)
+	call(t, p)
+	mustRound(t, p)
+	if r := st.lastSave(t)["alpha"]; r.Concurrency != 9 {
+		t.Errorf("with no reset the round saved %+v, want the seed 9", r)
+	}
+}
+
+func mustRound(t *testing.T, p *Pool) {
+	t.Helper()
+	if err := runJob(t, p); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestIdleMembersAreForgotten(t *testing.T) {
 	st := &fakeStore{}
 	p, clk := storePool(st, &logCount{})
