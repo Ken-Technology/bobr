@@ -11,7 +11,7 @@ import json
 import math
 import time
 from collections.abc import Generator, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any, cast
 from urllib.parse import urlsplit
 
@@ -41,7 +41,7 @@ class _Plan:
     endpoint: dict[str, Any]
     model_price: Price | None
     vendor_price: Price | None  # the route vendor's price, which replaces the model's (R9)
-    key: str
+    key: str = field(repr=False)  # never in a repr (constraint 14)
 
 
 def _now_ms() -> int:
@@ -114,7 +114,14 @@ def _plan(state: State, req: call.CallRequest, resolved: Resolved | None) -> _Pl
         _ = parts.port  # raises ValueError for a port that is not a number
     except ValueError:
         parts, host = None, ""
-    if parts is None or parts.scheme not in ("http", "https") or not host or "@" in parts.netloc:
+    if (
+        parts is None
+        or parts.scheme not in ("http", "https")
+        or not host
+        or "@" in parts.netloc
+        or "?" in base_url  # a query or a fragment would swallow the /chat/completions the request adds
+        or "#" in base_url
+    ):
         raise refuse(f"the cached config's endpoint for vendor {vendor} is not a valid http or https URL")
     if parts.scheme != "https" and not _loopback(host):
         shown = f"[{host}]" if ":" in host else host

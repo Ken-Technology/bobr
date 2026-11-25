@@ -183,6 +183,9 @@ def test_refusals_send_nothing(book: Ledger) -> None:
         (state(config(endpoint={"base_url": "vendor.test/v1"})), req(), ["not a valid http or https URL"]),
         (state(config(endpoint={"base_url": "https://u:p@vendor.test"})), req(), ["not a valid http or https URL"]),
         (state(config(endpoint={"base_url": "https://vendor.test:x/v1"})), req(), ["not a valid http or https URL"]),
+        (state(config(endpoint={"base_url": "https://vendor.test/v1?x=1"})), req(), ["not a valid http or https URL"]),
+        (state(config(endpoint={"base_url": "https://vendor.test#x"})), req(), ["not a valid http or https URL"]),
+        (state(config(endpoint={"base_url": "https://vendor.test/v1?"})), req(), ["not a valid http or https URL"]),
         (
             state(config(endpoint={"base_url": "http://vendor.test/v1"})),
             req(),
@@ -206,6 +209,12 @@ def test_refusals_send_nothing(book: Ledger) -> None:
             assert word in e.message, (word, e.message)
         assert KEY not in e.message and KEY not in str(e)
     assert book.rows == [] and book.queued == []
+
+
+def test_plan_repr_hides_key() -> None:
+    plan = fallback._plan(state(), req(), cast(Resolved, CONFIG))  # pyright: ignore[reportPrivateUsage]
+    assert plan.key == KEY
+    assert KEY not in repr(plan)
 
 
 def test_loopback_hosts(book: Ledger) -> None:
