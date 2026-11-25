@@ -73,6 +73,15 @@ type msg struct {
 		NoStore       bool `json:"no_store"`
 		MaxAgeSeconds *int `json:"max_age_seconds"`
 	} `json:"cache"` // the call's response cache options, sent as X-Bobr-Cache-Control
+	// evaluate and ocr (R16): the evaluation's items and questions as bobr's JSON, and the OCR document.
+	Items              json.RawMessage `json:"items"`
+	Questions          json.RawMessage `json:"questions"`
+	Context            string          `json:"context"`
+	AllowAbstain       bool            `json:"allow_abstain"`
+	Extra              json.RawMessage `json:"extra"`
+	Document           *ocrDocument    `json:"document"`
+	Pages              []int           `json:"pages"`
+	IncludeImageBase64 bool            `json:"include_image_base64"`
 }
 
 type chatMessage struct {
@@ -137,6 +146,13 @@ func (d *refDriver) dispatch(m msg) any {
 		return out
 	case "flush":
 		return map[string]any{"ok": true, "pending": d.c.flush()}
+	case "evaluate", "ocr":
+		res, err := d.c.typeCall(m)
+		if err != nil {
+			return fail(err)
+		}
+		res["ok"] = true
+		return res
 	}
 	return fail(&sdkError{Code: "driver", Message: "unknown op " + strconv.Quote(m.Op)})
 }
@@ -975,6 +991,130 @@ func (c *refClient) report(rows []map[string]any) (map[string]any, *sdkError) {
 	}
 	_ = json.NewDecoder(resp.Body).Decode(&out)
 	return map[string]any{"inserted": out.Inserted, "skipped": out.Skipped}, nil
+}
+
+// ocrDocument is the document of an ocr message, in bobr's JSON.
+type ocrDocument struct {
+	Type         string `json:"type"`
+	DocumentURL  string `json:"document_url"`
+	ImageURL     string `json:"image_url"`
+	DocumentName string `json:"document_name"`
+}
+
+// typeCall is R16: an evaluate or ocr message sent once to its route through the gateway, with R2's headers.
+// It never falls back: with the gateway down (R5) it is gateway_unreachable, and it resolves nothing and
+// queues no row.
+func (c *refClient) typeCall(m msg) (map[string]any, *sdkError) {
+	path, body := "/v1/evaluations", map[string]any{"items": m.Items, "questions": m.Questions}
+	if m.Op == "ocr" {
+		path, body = "/v1/ocr", map[string]any{}
+		doc := map[string]any{}
+		if d := m.Document; d != nil {
+			doc["type"] = d.Type
+			if d.DocumentURL != "" {
+				doc["document_url"] = d.DocumentURL
+			}
+			if d.ImageURL != "" {
+				doc["image_url"] = d.ImageURL
+			}
+			if d.DocumentName != "" {
+				doc["document_name"] = d.DocumentName
+			}
+		}
+		body["document"] = doc
+		if len(m.Pages) > 0 {
+			body["pages"] = m.Pages
+		}
+		if m.IncludeImageBase64 {
+			body["include_image_base64"] = true
+		}
+	} else {
+		if m.Context != "" {
+			body["context"] = m.Context
+		}
+		if m.AllowAbstain {
+			body["allow_abstain"] = true
+		}
+		if len(m.Extra) > 0 && string(m.Extra) != "null" {
+			body["extra"] = m.Extra
+		}
+	}
+	if m.Model != "" {
+		body["model"] = m.Model
+	}
+	req, err := c.newRequest("POST", path, body)
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set(core.HeaderOperation, m.Operation)
+	for h, v := range map[string]string{
+		core.HeaderTenant: m.Tenant, core.HeaderEntity: m.Entity, core.HeaderUnit: m.Unit, core.HeaderSession: m.Session,
+		core.HeaderVariant: m.Variant, core.HeaderRun: m.Run, core.HeaderTraceParent: m.TraceParent,
+	} {
+		if v != "" {
+			req.Header.Set(h, v)
+		}
+	}
+	resp, down, err := c.do(req)
+	if down {
+		if resp != nil {
+			resp.Body.Close()
+		}
+		return nil, &sdkError{Code: "gateway_unreachable", Message: "bobr did not answer, and evaluation and OCR never fall back to a vendor"}
+	}
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return nil, readError(resp)
+	}
+	var out map[string]any
+	if err := json.NewDecoder(resp.Body).Decode(&out); err != nil || out == nil {
+		return nil, &sdkError{Code: "bad_response", Message: "bobr's answer is not a JSON object", Status: 200, CallID: resp.Header.Get(core.HeaderCallID)}
+	}
+	res := result(resp.Header)
+	for _, k := range []string{"text", "finish_reason", "usage", "trace_id", "cache"} {
+		delete(res, k)
+	}
+	if cost, err := strconv.ParseFloat(resp.Header.Get(core.HeaderCost), 64); err == nil {
+		res["cost_usd"] = cost
+	}
+	if m.Op == "ocr" {
+		pages := []any{}
+		list, _ := out["pages"].([]any)
+		for _, p := range list {
+			p, _ := p.(map[string]any)
+			index, _ := p["index"].(float64)
+			markdown, _ := p["markdown"].(string)
+			pages = append(pages, map[string]any{"index": index, "markdown": markdown})
+		}
+		info, _ := out["usage_info"].(map[string]any)
+		processed, _ := info["pages_processed"].(float64)
+		res["pages"], res["pages_processed"] = pages, processed
+		return res, nil
+	}
+	verdicts, _ := out["verdicts"].([]any)
+	for _, v := range verdicts {
+		v, _ := v.(map[string]any)
+		answers, _ := v["answers"].([]any)
+		for _, a := range answers {
+			if a, ok := a.(map[string]any); ok && a["abstained"] == nil { // bobr leaves it out when false
+				a["abstained"] = false
+			}
+		}
+	}
+	if verdicts == nil {
+		verdicts = []any{}
+	}
+	usage, _ := out["usage"].(map[string]any)
+	units, _ := usage["units"].(float64)
+	unitKind, _ := usage["unit_kind"].(string)
+	counted, _ := usage["units_counted"].(bool)
+	id, _ := out["id"].(string)
+	res["id"], res["verdicts"] = id, verdicts
+	res["usage"] = map[string]any{"units": units, "unit_kind": unitKind, "units_counted": counted}
+	return res, nil
 }
 
 // TestRefDriverRequestNotSent proves a request the reference driver cannot send is its own error (code

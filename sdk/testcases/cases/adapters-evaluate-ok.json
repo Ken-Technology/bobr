@@ -1,0 +1,25 @@
+{
+  "name": "adapters_evaluate_ok",
+  "description": "An evaluation through the gateway returns typed answers, the call headers and the cost, and leaves one ledger row.",
+  "steps": [
+    {"sdk": {"op": "evaluate", "operation": "lead.fit",
+             "items": [{"id": "c1", "text": "A payroll tool for mid-size firms."}, {"id": "c2", "text": "A bakery open since 1998."}],
+             "questions": [{"id": "b2b", "kind": "boolean", "instructions": "Does it sell to businesses?"},
+                           {"id": "size", "kind": "choice", "instructions": "Company size", "options": ["small", "mid", "large"]},
+                           {"id": "intent", "kind": "score", "instructions": "Buying intent", "levels": ["low", "medium", "high"]}]},
+     "expect": {"ok": true, "via": "gateway", "id": "<any>", "call_id": "<any>", "vendor": "fake-w", "model": "judge-1",
+                "cost_usd": 0.012, "fell_back": false,
+                "usage": {"units": 600, "unit_kind": "vendor_unit", "units_counted": false},
+                "verdicts": [{"item": "c1", "answers": [{"question": "b2b", "kind": "boolean", "boolean": true, "probability": 0.9, "abstained": false},
+                                                        {"question": "size", "kind": "choice", "choice": "small", "confidence": 0.7},
+                                                        {"question": "intent", "kind": "score", "score": 1, "level": "medium"}]},
+                             {"item": "c2", "answers": ["<any>", "<any>", "<any>"]}]}},
+    {"expect_vendor": {"count": 1, "last_header": {"Authorization": "Bearer sk-fake-a", "X-Bobr-Wire": "1"},
+                       "last_body": {"model": "judge-large", "items": [{"id": "c1"}, {"id": "c2"}]}}},
+    {"expect_gateway": {"route": "POST /v1/evaluations", "count": 1,
+                        "last_header": {"X-Bobr-Operation": "lead.fit", "Content-Type": "application/json"}}},
+    {"expect_ledger": {"count": 1, "rows": [{"operation": "lead.fit", "vendor": "fake-w", "type": "evaluation", "status": "ok", "source": "gateway",
+                                             "usage": {"units": 600, "unit_kind": "vendor_unit"}}]}},
+    {"sdk": {"op": "flush"}, "expect": {"ok": true, "pending": 0}}
+  ]
+}

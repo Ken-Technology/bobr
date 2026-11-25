@@ -7,7 +7,7 @@ import { randomBytes } from "node:crypto";
 import { createInterface } from "node:readline";
 import * as otel from "@opentelemetry/api";
 import { AsyncLocalStorageContextManager } from "@opentelemetry/context-async-hooks";
-import { Bobr, BobrError, type CallRequest, type CallResult } from "../src/index.js";
+import { Bobr, BobrError, type CallInfo, type CallRequest, type CallResult, type CallScope, type EvalItem } from "../src/index.js";
 
 // A context manager makes the active span real, as an app's OpenTelemetry SDK does (R15).
 otel.context.setGlobalContextManager(new AsyncLocalStorageContextManager().enable());
@@ -34,6 +34,27 @@ function wire(r: CallResult): Msg {
     call_id: r.callId, vendor: r.vendor, model: r.model, variant: r.variant, cost_usd: r.costUsd, fell_back: r.fellBack, via: r.via,
     trace_id: r.traceId, cache: { status: r.cache.status, reason: r.cache.reason, age_seconds: r.cache.ageSeconds },
   };
+}
+
+// scope is the operation and scope fields of an evaluate or ocr message (R16).
+function scope(m: Msg): CallScope {
+  return {
+    operation: m.operation, model: m.model, tenant: m.tenant, entity: m.entity, unit: m.unit, session: m.session,
+    run: m.run, variant: m.variant, traceparent: m.traceparent,
+  };
+}
+
+// info is the call fields of an evaluate or ocr answer.
+function info(r: CallInfo): Msg {
+  return { call_id: r.callId, vendor: r.vendor, model: r.model, variant: r.variant, cost_usd: r.costUsd, fell_back: r.fellBack, via: r.via };
+}
+
+// items maps the message's items to the SDK's: each part's image_url is imageUrl.
+function items(list: Msg[] = []): EvalItem[] {
+  return list.map((it) => ({
+    id: it.id, text: it.text, json: it.json,
+    parts: it.parts?.map((p: Msg) => ({ type: p.type, text: p.text, imageUrl: p.image_url })),
+  }));
 }
 
 // inSpan runs fn inside a new span that is a child of m.active_span: its trace id, flags and trace state, and a new
@@ -87,6 +108,22 @@ async function handle(m: Msg): Promise<Msg> {
       return { ok: true, ...(await client.report(m.rows ?? [])) };
     case "flush":
       return { ok: true, pending: await client.flush() };
+    case "evaluate": {
+      const r = await client.evaluate({
+        ...scope(m), items: items(m.items), questions: m.questions ?? [], context: m.context, allowAbstain: m.allow_abstain, extra: m.extra,
+      });
+      // The answer keys are single words, so the verdicts go out as they are.
+      const usage = { units: r.usage.units, unit_kind: r.usage.unitKind, units_counted: r.usage.unitsCounted };
+      return { ok: true, id: r.id, verdicts: r.verdicts, usage, ...info(r) };
+    }
+    case "ocr": {
+      const d = m.document ?? {};
+      const r = await client.ocr({
+        ...scope(m), pages: m.pages, includeImageBase64: m.include_image_base64,
+        document: { type: d.type, documentUrl: d.document_url, imageUrl: d.image_url, documentName: d.document_name },
+      });
+      return { ok: true, pages: r.pages, pages_processed: r.pagesProcessed, ...info(r) };
+    }
     default:
       return { ok: false, error: { code: "driver", message: `unknown op ${m.op}`, status: 0 } };
   }

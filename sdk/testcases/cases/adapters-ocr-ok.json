@@ -1,0 +1,15 @@
+{
+  "name": "adapters_ocr_ok",
+  "description": "An OCR call through the gateway returns the pages, the call headers and the cost, and leaves one ledger row.",
+  "steps": [
+    {"sdk": {"op": "ocr", "operation": "doc.read", "document": {"type": "document_url", "document_url": "https://example.com/deck.pdf"}},
+     "expect": {"ok": true, "via": "gateway", "call_id": "<any>", "vendor": "fake-mi", "model": "ocr-x", "cost_usd": 0.003, "fell_back": false,
+                "pages_processed": 3,
+                "pages": [{"index": 0, "markdown": "# Page 1"}, {"index": 1, "markdown": "# Page 2"}, {"index": 2, "markdown": "# Page 3"}]}},
+    {"expect_vendor": {"count": 1, "last_header": {"Authorization": "Bearer sk-fake-a"},
+                       "last_body": {"model": "mistral-ocr-latest", "document": {"type": "document_url", "document_url": "https://example.com/deck.pdf"}}}},
+    {"expect_gateway": {"route": "POST /v1/ocr", "count": 1, "last_header": {"X-Bobr-Operation": "doc.read"}}},
+    {"expect_ledger": {"count": 1, "rows": [{"operation": "doc.read", "vendor": "fake-mi", "type": "ocr", "status": "ok",
+                                             "usage": {"units": 3, "unit_kind": "page"}}]}}
+  ]
+}

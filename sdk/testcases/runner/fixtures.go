@@ -5,7 +5,9 @@ package runner
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
+	"strings"
 	"testing"
 
 	"github.com/Ken-Technology/bobr/internal/api"
@@ -40,6 +42,44 @@ func registerCaseOperations(t *testing.T, srv *servertest.Server) {
 			t.Fatalf("register %s: %d %s", name, resp.StatusCode, body)
 		}
 	}
+	registerAdapterFixtures(t, srv)
+}
+
+// registerAdapterFixtures writes the evaluation and OCR objects of the adapters cases: a wire vendor
+// fake-w and a mistral vendor fake-mi on fake-a's process (the fake routes by path, so expect_vendor
+// sees their requests too), their keys (fake-a's), models judge-1 and ocr-x, and operations lead.fit
+// and doc.read.
+func registerAdapterFixtures(t *testing.T, srv *servertest.Server) {
+	t.Helper()
+	resp, body := srv.Do(t, "GET", "/admin/v1/objects/vendor/fake-a", "")
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("read fake-a: %d %s", resp.StatusCode, body)
+	}
+	var a struct {
+		Spec struct {
+			BaseURL string `json:"base_url"`
+		} `json:"spec"`
+	}
+	if err := json.Unmarshal(body, &a); err != nil || a.Spec.BaseURL == "" {
+		t.Fatalf("fake-a has no base_url: %v %s", err, body)
+	}
+	root := strings.TrimSuffix(a.Spec.BaseURL, "/v1")
+	put := func(path, payload string) {
+		resp, body := srv.Do(t, "PUT", path, payload, core.HeaderReason, "sdk cases")
+		if resp.StatusCode != http.StatusOK && resp.StatusCode != http.StatusNoContent { // a secret answers 204
+			t.Fatalf("PUT %s: %d %s", path, resp.StatusCode, body)
+		}
+	}
+	put("/admin/v1/objects/vendor/fake-w", `{"spec":{"adapter":"wire","base_url":"`+root+`/wire","key_ref":"fake-w"}}`)
+	put("/admin/v1/objects/vendor/fake-mi", `{"spec":{"adapter":"mistral","base_url":"`+root+`","key_ref":"fake-mi"}}`)
+	put("/admin/v1/secrets/fake-w", `{"value":"sk-fake-a"}`)
+	put("/admin/v1/secrets/fake-mi", `{"value":"sk-fake-a"}`)
+	put("/admin/v1/objects/model/judge-1", `{"spec":{"types":["evaluation"],"price":{"per_unit":0.00002,"unit_kind":"vendor_unit"},`+
+		`"route":[{"vendors":[{"vendor":"fake-w","vendor_model":"judge-large"}]}]}}`)
+	put("/admin/v1/objects/model/ocr-x", `{"spec":{"types":["ocr"],"price":{"per_unit":0.001,"unit_kind":"page"},`+
+		`"route":[{"vendors":[{"vendor":"fake-mi","vendor_model":"mistral-ocr-latest"}]}]}}`)
+	put("/admin/v1/objects/operation/lead.fit", `{"spec":{"group":"support","type":"evaluation","settings":{"model":"judge-1"}}}`)
+	put("/admin/v1/objects/operation/doc.read", `{"spec":{"group":"support","type":"ocr","settings":{"model":"ocr-x"}}}`)
 }
 
 // lockResolver is a servertest tweak: configs of support.locked come back with NoDirectFallback set,

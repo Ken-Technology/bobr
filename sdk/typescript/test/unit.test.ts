@@ -1229,3 +1229,94 @@ test("cache: a direct call's result is off, and it sends the vendor no cache hea
   const events = await collect(r.client.stream({ ...ask, cache: { noStore: true } }));
   assert.deepEqual(events.at(-1)?.result?.cache, { status: "off", reason: "", ageSeconds: 0 });
 });
+
+test("R16: evaluate sends snake_case with R2's headers, reads each answer field by its type, and resolves nothing", async () => {
+  const seen: Seen[] = [];
+  const answer = {
+    id: "e1", extra_field: 1,
+    verdicts: [{ item: "c1", answers: [
+      { question: "b2b", kind: "boolean", boolean: true, probability: 0.9 },
+      { question: "size", kind: "choice", choice: "small", confidence: "0.7", probabilities: { small: 0.7, mid: "x", large: 0.1 } },
+      { question: "intent", kind: "rank", score: 1.2, level: "medium", abstained: true, reason: "thin" },
+    ] }],
+    usage: { units: 300, unit_kind: "vendor_unit" },
+  };
+  const client = new Bobr({ url: "http://bobr.test", key: "k", fetch: fakeFetch(seen, () => Response.json(answer, { headers: bobrHeaders })) });
+  const r = await client.evaluate({
+    operation: "lead.fit", model: "judge-1", tenant: "t1", traceparent: "00-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-01",
+    items: [{ id: "c1", parts: [{ type: "text", text: "a" }, { type: "image_url", imageUrl: "data:image/png;base64,AA==" }] }],
+    questions: [{ id: "b2b", kind: "boolean", instructions: "B2B?" }], allowAbstain: true, context: "ctx",
+  });
+  assert.equal(seen.length, 1);
+  assert.equal(seen[0].url, "http://bobr.test/v1/evaluations");
+  assert.equal(seen[0].headers.get("x-bobr-operation"), "lead.fit");
+  assert.equal(seen[0].headers.get("x-bobr-tenant"), "t1");
+  assert.equal(seen[0].headers.get("traceparent"), "00-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-01");
+  assert.equal(seen[0].headers.get("content-type"), "application/json");
+  assert.deepEqual(seen[0].body, {
+    items: [{ id: "c1", parts: [{ type: "text", text: "a" }, { type: "image_url", image_url: "data:image/png;base64,AA==" }] }],
+    questions: [{ id: "b2b", kind: "boolean", instructions: "B2B?" }], context: "ctx", allow_abstain: true, model: "judge-1",
+  });
+  assert.deepEqual(r, {
+    callId: "c1", vendor: "fake-a", model: "small-1", variant: "default", costUsd: 0.00002, fellBack: false, via: "gateway", id: "e1",
+    verdicts: [{ item: "c1", answers: [
+      { question: "b2b", kind: "boolean", abstained: false, boolean: true, probability: 0.9 },
+      { question: "size", kind: "choice", abstained: false, choice: "small", probabilities: { small: 0.7, large: 0.1 } },
+      { question: "intent", kind: "rank", abstained: true, score: 1.2, level: "medium", reason: "thin" },
+    ] }],
+    usage: { units: 300, unitKind: "vendor_unit", unitsCounted: false },
+  });
+  assert.equal(await client.flush(), 0);
+  assert.equal(seen.length, 1); // no resolve and no post of the ledger queue
+});
+
+test("R16: ocr sends Mistral's document shape and reads the pages, with pages_processed 0 when absent", async () => {
+  const seen: Seen[] = [];
+  const answer = { pages: [{ index: 0, markdown: "# Page 1", images: [], dimensions: null }, { index: "1", markdown: 2 }], model: "m" };
+  const client = new Bobr({ url: "http://bobr.test", key: "k", fetch: fakeFetch(seen, () => Response.json(answer, { headers: bobrHeaders })) });
+  const r = await client.ocr({
+    operation: "doc.read", pages: [0, 1], includeImageBase64: true,
+    document: { type: "document_url", documentUrl: "https://example.com/a.pdf", documentName: "a.pdf" },
+  });
+  assert.equal(seen[0].url, "http://bobr.test/v1/ocr");
+  assert.deepEqual(seen[0].body, {
+    document: { type: "document_url", document_url: "https://example.com/a.pdf", document_name: "a.pdf" }, pages: [0, 1], include_image_base64: true,
+  });
+  assert.deepEqual(r.pages, [{ index: 0, markdown: "# Page 1" }, { index: 0, markdown: "" }]);
+  assert.equal(r.pagesProcessed, 0);
+  assert.equal(r.callId, "c1");
+});
+
+test("R16: with the gateway down, evaluate and ocr throw gateway_unreachable and call no vendor", async () => {
+  for (const down of [() => { throw new TypeError("fetch failed"); }, () => new Response("gateway unavailable", { status: 503 })]) {
+    const seen: Seen[] = [];
+    let up = true;
+    const client = new Bobr({
+      url: "http://bobr.test", key: "k", vendorKeys: { "fake-a": "sk-a" },
+      fetch: fakeFetch(seen, (url) => (url.startsWith("http://bobr.test") && !up ? down() : Response.json(resolved))),
+    });
+    for (const operation of ["lead.fit", "doc.read"]) await client.resolve({ operation }); // an openai vendor and its key, cached
+    up = false;
+    seen.length = 0;
+    const calls = [
+      () => client.evaluate({ operation: "lead.fit", items: [{ id: "c1", text: "a" }], questions: [{ id: "q", kind: "boolean", instructions: "?" }] }),
+      () => client.ocr({ operation: "doc.read", document: { type: "image_url", imageUrl: "https://example.com/a.png" } }),
+    ];
+    for (const call of calls) {
+      await assert.rejects(call(), (e: unknown) => e instanceof BobrError && e.code === "gateway_unreachable" && e.status === 0 && e.callId === "");
+    }
+    assert.equal(seen.length, 2);
+    assert.ok(seen.every((s) => s.url.startsWith("http://bobr.test/v1/")));
+    assert.equal(await client.flush(), 0);
+  }
+});
+
+test("R16: a bobr error is read by R4, and an answer that is not a JSON object is bad_response", async () => {
+  const err = new Bobr({ url: "http://bobr.test", key: "k", fetch: fakeFetch([], () =>
+    Response.json({ error: { code: "not_found", message: "no operation" } }, { status: 404, headers: { "X-Bobr-Call-Id": "c9" } })) });
+  await assert.rejects(err.ocr({ operation: "x", document: { type: "document_url", documentUrl: "https://example.com/a.pdf" } }),
+    (e: unknown) => e instanceof BobrError && e.code === "not_found" && e.status === 404 && e.callId === "c9");
+  const bad = new Bobr({ url: "http://bobr.test", key: "k", fetch: fakeFetch([], () => new Response("[1]", { headers: bobrHeaders })) });
+  await assert.rejects(bad.evaluate({ operation: "x", items: [], questions: [] }),
+    (e: unknown) => e instanceof BobrError && e.code === "bad_response" && e.status === 200 && e.callId === "c1");
+});
