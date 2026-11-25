@@ -3,10 +3,41 @@
 
 package api
 
-import "net/http"
+import (
+	"net/http"
 
-// Family status and moves: the catalog routes task 03 of the catalog workstream builds. Each answers 404 not built yet until then.
+	"github.com/Ken-Technology/bobr/internal/core"
+)
 
-func (a *API) familyStatus(w http.ResponseWriter, r *http.Request) { a.notBuilt(w, r) }
+// Family status and moves: where a family stands, and the moves it made. Both only read.
 
-func (a *API) familyMoves(w http.ResponseWriter, r *http.Request) { a.notBuilt(w, r) }
+// familyStatus answers GET /admin/v1/families/{name}/status.
+func (a *API) familyStatus(w http.ResponseWriter, r *http.Request) {
+	cat := a.catalogService(w, r)
+	if cat == nil {
+		return
+	}
+	st, err := cat.FamilyStatus(r.Context(), principal(r).Project, r.PathValue("name"))
+	if err != nil {
+		a.writeStoreError(w, FormatAdmin, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, st)
+}
+
+// familyMoves answers GET /admin/v1/families/{name}/moves: {"moves": [...]}, newest first.
+func (a *API) familyMoves(w http.ResponseWriter, r *http.Request) {
+	cat := a.catalogService(w, r)
+	if cat == nil {
+		return
+	}
+	moves, err := cat.FamilyMoves(r.Context(), principal(r).Project, r.PathValue("name"))
+	if err != nil {
+		a.writeStoreError(w, FormatAdmin, err)
+		return
+	}
+	if moves == nil {
+		moves = []core.Move{}
+	}
+	writeJSON(w, http.StatusOK, map[string][]core.Move{"moves": moves})
+}

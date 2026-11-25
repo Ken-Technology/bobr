@@ -176,7 +176,7 @@ func TestSnapshotDeletedVersion(t *testing.T) {
 	}
 }
 
-func TestSnapshotLeavesOutIncludes(t *testing.T) {
+func TestSnapshotLeavesOutBrokenInclude(t *testing.T) {
 	st := demoStore(t)
 	write(t, st, text("a", "Plain words"), text("d", "Start {{> a}}"))
 	var buf bytes.Buffer
@@ -350,10 +350,6 @@ func TestStubs(t *testing.T) {
 	}
 
 	plain := core.PromptSpec{Type: "chat", Messages: []core.PromptMessage{{Role: core.RoleSystem, Content: "Hi {{name}}"}}}
-	withInclude := core.PromptSpec{Type: "chat", Messages: []core.PromptMessage{{Role: core.RoleSystem, Content: "Hi {{> a/b@v2}}"}}}
-	if refs := includeRefs(withInclude); refs != nil {
-		t.Errorf("includeRefs = %+v", refs)
-	}
 	lookup := func(core.PromptRef) (core.PromptSpec, int64, error) {
 		t.Error("expand looked an include up")
 		return core.PromptSpec{}, 0, core.ErrNotFound
@@ -368,14 +364,6 @@ func TestStubs(t *testing.T) {
 	}
 	if got, _, _, err := expand(core.PromptSpec{Type: "text", Text: "Hi {{name}}"}, lookup); err != nil || got != "Hi {{name}}" {
 		t.Errorf("expand(text) = %q %v", got, err)
-	}
-	for _, spec := range []core.PromptSpec{withInclude, {Type: "text", Text: "Start {{> a}}"}} {
-		if _, _, _, err := expand(spec, lookup); !errors.Is(err, core.ErrInvalid) || err.Error() != "includes are not built yet" {
-			t.Errorf("expand(%+v) = %v", spec, err)
-		}
-		if err := checkIncludes(&state{}, "p", spec); !errors.Is(err, core.ErrInvalid) || err.Error() != "includes are not built yet" {
-			t.Errorf("checkIncludes(%+v) = %v", spec, err)
-		}
 	}
 	if err := checkIncludes(&state{}, "p", plain); err != nil {
 		t.Errorf("checkIncludes(plain) = %v", err)
