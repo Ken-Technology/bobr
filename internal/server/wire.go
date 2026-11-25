@@ -14,6 +14,7 @@ import (
 	"github.com/Ken-Technology/bobr/internal/ab/assign"
 	abjob "github.com/Ken-Technology/bobr/internal/ab/job"
 	"github.com/Ken-Technology/bobr/internal/adapter/anthropic"
+	"github.com/Ken-Technology/bobr/internal/adapter/deepgram"
 	"github.com/Ken-Technology/bobr/internal/adapter/mistral"
 	"github.com/Ken-Technology/bobr/internal/adapter/openai"
 	"github.com/Ken-Technology/bobr/internal/adapter/wire"
@@ -208,6 +209,8 @@ func Wire(cfg config.Config, st core.Store, log *slog.Logger, version string) (a
 	p.MediaClient = outbound.NewClient(true) // caller URLs: private ranges refused, whatever BOBR_OUTBOUND_PRIVATE says
 
 	p.Adapters["wire"] = wire.New(client)
+
+	p.Adapters["deepgram"] = deepgram.New(client)
 
 	p.Adapters["mistral"] = mistral.New(client)
 
