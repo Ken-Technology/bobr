@@ -44,6 +44,8 @@ var contractArgs = map[string][]string{
 	"otel trace-url": {"http://localhost:16686/trace/{trace_id}", "--reason", "test"},
 	// ab ramp needs weights as name=weight pairs.
 	"ab ramp": {"draft-concise", "--weights", "default=50,concise=50"},
+	// variant set needs a weight or a setting to change.
+	"variant set": {"support.reply", "concise", "--weight", "10"},
 	// The notice id must be a positive number.
 	"notice show": {"7"},
 	// query needs a measure (or a view).
