@@ -8,7 +8,7 @@ import { useState } from 'react';
 import type { paths } from '../../api/schema';
 import type { VendorSpec } from '../../api/types';
 import { useApi } from '../../lib/useApi';
-import { ErrorState, Field, Panel } from '../../ui/kit';
+import { EmptyState, ErrorState, Field, Panel } from '../../ui/kit';
 import { NAME } from './registry';
 import { SaveBar } from './VendorSave';
 
@@ -113,6 +113,7 @@ export function VendorPresetPanel({ onClose, onSaved }: { onClose(): void; onSav
   return (
     <Panel title="Add a vendor from a preset" onClose={onClose} className="rg-editor">
       {error ? <ErrorState error={error} onRetry={() => { presets.reload(); adapters.reload(); }} />
+        : presets.data?.length === 0 ? <EmptyState title="The server lists no presets." />
         : presets.data && adapters.data && <PresetFields presets={presets.data} adapters={adapters.data} onSaved={() => { onSaved(); onClose(); }} />}
     </Panel>
   );
@@ -151,7 +152,7 @@ function PresetFields({ presets, adapters, onSaved }: { presets: Preset[]; adapt
           setForm(formOf(presets.find((p) => p.name === v)!));
         })}
         <p className="vf-about">
-          Types: {preset.types.join(', ') || 'none'}. <a href={preset.docs_url} target="_blank" rel="noreferrer">API docs</a>
+          Types: {preset.types.join(', ') || 'none'}. Docs: <a href={preset.docs_url} target="_blank" rel="noreferrer">{preset.docs_url}</a>
         </p>
       </div>
       <Field label="Name" hint="The vendor's name, also the name of the secret that holds its key">

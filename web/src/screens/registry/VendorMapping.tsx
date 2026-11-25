@@ -125,7 +125,7 @@ export function VendorMappingPanel({ object, onClose, onSaved }: { object: ApiOb
   return (
     <Panel title={`Mapping of ${object.name}`} onClose={onClose} className="rg-editor vf-wide">
       <div className="rg-form">
-        <Segmented label="Mapping type" value={type} options={types.map((t) => ({ value: t, label: t }))} onChange={setType} />
+        <Segmented className="vf-types" label="Mapping type" value={type} options={types.map((t) => ({ value: t, label: t }))} onChange={setType} />
         <div className="vf-row vf-route">
           <Field label="Method">
             <select className="input" value={m.method || 'POST'} onChange={(e) => setMap({ method: e.target.value })}>

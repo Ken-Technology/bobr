@@ -65,7 +65,7 @@ describe('vendors: add from a preset', () => {
     expect(options.map((o) => o.value)).toEqual(PRESETS.map((p) => p.name));
     expect(options).toHaveLength(20);
     expect(options.find((o) => o.value === 'groq')?.textContent).toBe('groq - openai');
-    const docs = screen.getByRole('link', { name: 'API docs' });
+    const docs = screen.getByRole('link', { name: 'https://docs.anthropic.com/en/api/overview' });
     expect(docs.getAttribute('href')).toBe('https://docs.anthropic.com/en/api/overview');
     expect(docs.getAttribute('target')).toBe('_blank');
     expect(docs.getAttribute('rel')).toBe('noreferrer');
@@ -77,7 +77,7 @@ describe('vendors: add from a preset', () => {
     const { user, calls } = await open(writes, 'groq');
     expect(value('Base URL')).toBe('https://api.groq.com/openai/v1');
     expect(screen.getByText(/Types: chat, transcription/)).toBeTruthy();
-    expect(screen.getByRole('link', { name: 'API docs' }).getAttribute('href')).toBe('https://console.groq.com/docs/api-reference');
+    expect(screen.getByRole('link', { name: 'https://console.groq.com/docs/api-reference' }).getAttribute('href')).toBe('https://console.groq.com/docs/api-reference');
     expect(value('Thinking field')).toBe('reasoning_effort'); // the preset's dialect
     await user.type(screen.getByLabelText('Name'), 'my-groq');
     expect(screen.getByText(/bobr vendor key set my-groq --value -/)).toBeTruthy();
