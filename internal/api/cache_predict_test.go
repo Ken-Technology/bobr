@@ -6,6 +6,8 @@ package api_test
 import (
 	"context"
 	"encoding/json"
+	"fmt"
+	"io"
 	"net/http"
 	"reflect"
 	"slices"
@@ -110,6 +112,13 @@ func TestCachePredictRoute(t *testing.T) {
 	f.setErr(core.Errorf(core.ErrNotFound, "operation support.nope does not exist"))
 	resp, body = srv.Do(t, "POST", "/admin/v1/cache/predict", cachePredictBody)
 	wantError(t, resp, body, http.StatusNotFound, "not_found", "operation support.nope does not exist")
+
+	// A caller gone or out of time is not a server error.
+	for _, err := range []error{context.Canceled, fmt.Errorf("list calls: %w", context.DeadlineExceeded)} {
+		f.setErr(err)
+		resp, body = srv.Do(t, "POST", "/admin/v1/cache/predict", cachePredictBody)
+		wantError(t, resp, body, 499, "canceled", "the request was canceled")
+	}
 }
 
 func TestCachePredictLimits(t *testing.T) {
@@ -130,10 +139,16 @@ func TestCachePredictLimits(t *testing.T) {
 	if got := resp.Header.Get("Retry-After"); got != "1" {
 		t.Errorf("Retry-After %q, want 1", got)
 	}
+	// The refusal comes before the body is read: a 32 MiB body that never arrives is refused at once.
+	resp, body = cachePredictStalled(t, srv)
+	wantError(t, resp, body, http.StatusTooManyRequests, "limited", "one prediction at a time per project: try again in a second")
 	close(f.wait)
 	if code := <-first; code != http.StatusOK {
 		t.Fatalf("the first prediction answered %d, want 200", code)
 	}
+	// A body that does not decode gives the slot back and does not count toward the 10 a minute.
+	resp, body = srv.Do(t, "POST", "/admin/v1/cache/predict", "not json")
+	wantError(t, resp, body, http.StatusBadRequest, "invalid", "")
 	for i := range 9 {
 		if resp, body := srv.Do(t, "POST", "/admin/v1/cache/predict", cachePredictBody); resp.StatusCode != http.StatusOK {
 			t.Fatalf("prediction %d after the first: %d %s, want 200", i+2, resp.StatusCode, body)
@@ -147,6 +162,31 @@ func TestCachePredictLimits(t *testing.T) {
 	if n := len(f.inputs()); n != 10 {
 		t.Errorf("the predictor ran %d times, want 10: a refused request must not reach it", n)
 	}
+}
+
+// cachePredictStalled sends a prediction that declares a 32 MiB body and sends none of it, and answers what the
+// server answered within 10 seconds.
+func cachePredictStalled(t *testing.T, srv *servertest.Server) (*http.Response, []byte) {
+	t.Helper()
+	pr, pw := io.Pipe()
+	defer pw.Close()
+	req, err := http.NewRequest("POST", srv.URL+"/admin/v1/cache/predict", pr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.ContentLength = 32 << 20
+	req.Header.Set("Authorization", "Bearer "+srv.AdminKey)
+	req.Header.Set("Content-Type", "application/json")
+	resp, err := (&http.Client{Timeout: 10 * time.Second}).Do(req)
+	if err != nil {
+		t.Fatalf("a body that never arrives got no answer: %v", err)
+	}
+	defer resp.Body.Close()
+	body, err := io.ReadAll(resp.Body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return resp, body
 }
 
 func TestCachePredictNotBuiltWhenNil(t *testing.T) {

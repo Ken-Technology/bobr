@@ -8,6 +8,7 @@ import (
 	"errors"
 	"log/slog"
 	"math"
+	"reflect"
 	"strconv"
 	"strings"
 	"sync"
@@ -16,15 +17,17 @@ import (
 
 	"github.com/Ken-Technology/bobr/internal/core"
 	"github.com/Ken-Technology/bobr/internal/promptcache/sim"
+	"github.com/Ken-Technology/bobr/internal/registry"
 	"github.com/Ken-Technology/bobr/internal/testdb"
 )
 
 // laneNow is the clock of every lanes test: fixed, never the wall clock.
 var laneNow = time.Date(2026, 11, 2, 12, 0, 0, 0, time.UTC)
 
+// laneClock is a clock a test moves by setting now.
 type laneClock struct{ now time.Time }
 
-func (c laneClock) Now() time.Time { return c.now }
+func (c *laneClock) Now() time.Time { return c.now }
 
 // laneRegistry answers the snapshot of project demo.
 type laneRegistry struct{ snap *core.Snapshot }
@@ -136,22 +139,74 @@ func (a *laneApplier) Apply(_ context.Context, _ core.PlanInput, plan *core.Cach
 	return plan.ID
 }
 
-// laneFixture is a predictor on a fresh ledger, with the fakes it was built on.
+// laneStore is a fresh ledger whose reads of cache tasks 07 and 17 answer ratios and fits when set (else the
+// ledger's own), counting the reads, and whose ListCalls calls onList first when set.
+type laneStore struct {
+	core.Store
+	mu                   sync.Mutex
+	ratios               []core.PromptTokenRatio
+	fits                 []core.CacheCalibration
+	ratioReads, fitReads int
+	ratioSince           time.Time
+	onList               func()
+}
+
+func (s *laneStore) PromptTokenRatios(ctx context.Context, project string, since time.Time) ([]core.PromptTokenRatio, error) {
+	s.mu.Lock()
+	s.ratioReads++
+	s.ratioSince = since
+	ratios := s.ratios
+	s.mu.Unlock()
+	if ratios == nil {
+		return s.Store.PromptTokenRatios(ctx, project, since)
+	}
+	return ratios, nil
+}
+
+func (s *laneStore) ListCacheCalibrations(ctx context.Context, project string) ([]core.CacheCalibration, error) {
+	s.mu.Lock()
+	s.fitReads++
+	fits := s.fits
+	s.mu.Unlock()
+	if fits == nil {
+		return s.Store.ListCacheCalibrations(ctx, project)
+	}
+	return fits, nil
+}
+
+func (s *laneStore) ListCalls(ctx context.Context, project string, f core.CallFilter) ([]core.CallRow, string, error) {
+	if s.onList != nil {
+		s.onList()
+	}
+	return s.Store.ListCalls(ctx, project, f)
+}
+
+// reads is how many times the ratios and the fits were read.
+func (s *laneStore) reads() (ratios, fits int) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.ratioReads, s.fitReads
+}
+
+// laneFixture is a predictor on a fresh ledger, with the fakes, the snapshot and the clock it was built on.
 type laneFixture struct {
-	st    core.Store
+	st    *laneStore
 	fp    *laneFingerprinter
 	apply *laneApplier
 	src   laneSource
+	snap  *core.Snapshot
+	clock *laneClock
 }
 
-func newLaneFixture(t *testing.T) *laneFixture {
-	return &laneFixture{st: testdb.Store(t), fp: &laneFingerprinter{}, apply: &laneApplier{}}
+func laneNewFixture(t *testing.T) *laneFixture {
+	return &laneFixture{st: &laneStore{Store: testdb.Store(t)}, fp: &laneFingerprinter{}, apply: &laneApplier{},
+		snap: laneSnapshot(), clock: &laneClock{laneNow}}
 }
 
 // lanes builds a new predictor, so nothing it kept from an earlier one carries over.
 func (f *laneFixture) lanes() *Lanes {
 	chain := Chain{Fingerprint: f.fp, Source: f.src, Apply: f.apply, Hold: NoHold{}, Record: NoRecord{}}
-	return NewLanes(f.st, laneRegistry{laneSnapshot()}, chain, laneClock{laneNow}, slog.New(slog.DiscardHandler))
+	return NewLanes(f.st, laneRegistry{f.snap}, chain, f.clock, slog.New(slog.DiscardHandler))
 }
 
 // laneRequests is n requests, each with its own text.
@@ -189,17 +244,38 @@ func lanePredict(t *testing.T, l *Lanes, n int, lanes ...string) []core.LanePred
 // summed over the calls and rounded once.
 func laneWantSim(t *testing.T, n, slots int, latency time.Duration) (read, write int64) {
 	t.Helper()
-	calls := make([]sim.Call, n)
+	return laneWantSimRun(t, laneSimRun{n: n, slots: slots, latency: latency})
+}
+
+// laneSimRun is one run of laneWantSimRun.
+type laneSimRun struct {
+	n, slots   int
+	latency    time.Duration
+	tpb        float64       // tokens per byte; 0 is sim's default
+	replicas   int           // 0 is 1
+	stickiness float64       // used when replicas is set
+	hold       time.Duration // above 0: warm first, held at most this long
+}
+
+// laneWantSimRun is laneWantSim with r's tokens per byte, fit and hold.
+func laneWantSimRun(t *testing.T, r laneSimRun) (read, write int64) {
+	t.Helper()
+	calls := make([]sim.Call, r.n)
 	for i := range calls {
-		calls[i] = sim.Call{ID: strconv.Itoa(i + 1), Vendor: "fake-a", Latency: latency, PromptBytes: 4096,
-			Marks: laneMarks(i + 1), Signature: 1}
+		calls[i] = sim.Call{ID: strconv.Itoa(i + 1), Vendor: "fake-a", Latency: r.latency, PromptBytes: 4096,
+			TokensPerByte: r.tpb, Marks: laneMarks(i + 1), Signature: 1}
 	}
-	r, err := sim.Run(sim.Input{Calls: calls, Options: sim.Options{Mode: sim.ModeSchedule, Slots: slots},
-		Vendors: map[string]sim.Vendor{"fake-a": {Adapter: "openai", Rules: laneRules, Replicas: 1, Stickiness: 1}}})
+	replicas, stickiness := 1, 1.0
+	if r.replicas > 0 {
+		replicas, stickiness = r.replicas, r.stickiness
+	}
+	res, err := sim.Run(sim.Input{Calls: calls,
+		Options: sim.Options{Mode: sim.ModeSchedule, Slots: r.slots, WarmFirst: r.hold > 0, Hold: r.hold},
+		Vendors: map[string]sim.Vendor{"fake-a": {Adapter: "openai", Rules: laneRules, Replicas: replicas, Stickiness: stickiness}}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	return int64(math.Round(r.ReadTokens)), int64(math.Round(r.WriteTokens + r.WriteLongTokens))
+	return int64(math.Round(res.ReadTokens)), int64(math.Round(res.WriteTokens + res.WriteLongTokens))
 }
 
 // laneWantCost is the cost formula with a short write.
@@ -209,10 +285,15 @@ func laneWantCost(p core.Price, prompt, read, write int64) float64 {
 
 func laneNear(a, b float64) bool { return math.Abs(a-b) <= 1e-12 }
 
-// laneWantRow checks a row's tokens, shares and cost.
+// laneWantRow checks a row's tokens, shares and cost, at 1,024 prompt tokens a call.
 func laneWantRow(t *testing.T, r core.LanePrediction, calls int, read, write int64, cost *float64) {
 	t.Helper()
-	prompt := int64(calls) * 1024
+	laneWantRowPrompt(t, r, calls, int64(calls)*1024, read, write, cost)
+}
+
+// laneWantRowPrompt is laneWantRow with the run's prompt tokens.
+func laneWantRowPrompt(t *testing.T, r core.LanePrediction, calls int, prompt, read, write int64, cost *float64) {
+	t.Helper()
 	if r.Calls != calls || r.PromptTokens != prompt || r.ReadTokens != read || r.WriteTokens != write {
 		t.Errorf("%s: calls %d prompt %d read %d write %d, want %d %d %d %d", r.Lane, r.Calls, r.PromptTokens,
 			r.ReadTokens, r.WriteTokens, calls, prompt, read, write)
@@ -230,7 +311,7 @@ func laneWantRow(t *testing.T, r core.LanePrediction, calls int, read, write int
 }
 
 func TestLanesValidate(t *testing.T) {
-	l := newLaneFixture(t).lanes()
+	l := laneNewFixture(t).lanes()
 	withNil := laneRequests(5)
 	withNil[3] = nil
 	for _, c := range []struct {
@@ -248,6 +329,8 @@ func TestLanesValidate(t *testing.T) {
 			`lanes: "fast" is not sync, flex or batch`},
 		{"a lane twice", core.CachePredictInput{Operation: "support.reply", Requests: laneRequests(1), Lanes: []string{"sync", "batch", "sync"}},
 			"lanes: sync is listed twice"},
+		{"a lane twice before an unknown one", core.CachePredictInput{Operation: "support.reply", Requests: laneRequests(1),
+			Lanes: []string{"sync", "sync", "fast"}}, `lanes: "fast" is not sync, flex or batch`},
 	} {
 		c.in.Project = "demo"
 		_, err := l.Predict(context.Background(), c.in)
@@ -263,10 +346,23 @@ func TestLanesValidate(t *testing.T) {
 			t.Errorf("operation %s variant %q: %v, want not found", in.Operation, in.Variant, err)
 		}
 	}
+	// The resolver answers first: a name that is not an operation name is its 400, not a 404.
+	_, err := l.Predict(context.Background(), core.CachePredictInput{Project: "demo", Operation: "Support Reply",
+		Requests: laneRequests(1), Lanes: []string{"sync"}})
+	if !errors.Is(err, core.ErrInvalid) || !strings.Contains(err.Error(), "must be 1-128 characters") {
+		t.Errorf("an invalid operation name: %v, want the resolver's invalid name error", err)
+	}
+	f := laneNewFixture(t)
+	f.snap.SkippedNames = map[core.Kind][]string{core.KindOperation: {"support.hidden"}}
+	_, err = f.lanes().Predict(context.Background(), core.CachePredictInput{Project: "demo", Operation: "support.hidden",
+		Requests: laneRequests(1), Lanes: []string{"sync"}})
+	if !errors.Is(err, core.ErrUnreadable) {
+		t.Errorf("an operation this server cannot read: %v, want the resolver's unreadable error", err)
+	}
 }
 
 func TestLanesNoFingerprint(t *testing.T) {
-	l := newLaneFixture(t).lanes()
+	l := laneNewFixture(t).lanes()
 	in := core.CachePredictInput{Project: "demo", Operation: "support.reply", Lanes: []string{"sync"},
 		Requests: []*core.Request{laneRequest("skip"), laneRequest("skip")}}
 	_, err := l.Predict(context.Background(), in)
@@ -282,7 +378,7 @@ func TestLanesNoFingerprint(t *testing.T) {
 }
 
 func TestLanesSync(t *testing.T) {
-	r := lanePredict(t, newLaneFixture(t).lanes(), 20, core.LaneSync)[0]
+	r := lanePredict(t, laneNewFixture(t).lanes(), 20, core.LaneSync)[0]
 	read, write := laneWantSim(t, 20, 1, 2000*time.Millisecond)
 	// By hand: the first call writes its 1,024 tokens; each next one starts as the last ends, reads the
 	// 768 shared tokens and writes its own 256.
@@ -312,15 +408,22 @@ func laneInsert(t *testing.T, st core.Store, rows []core.CallRow) {
 	}
 }
 
-func TestLanesRecordedTiming(t *testing.T) {
-	f := newLaneFixture(t)
+// laneTimingRows is 40 ok sync calls of support.reply in the last hour: 4 at once, a group every 2 seconds,
+// 800 ms each.
+func laneTimingRows() []core.CallRow {
 	var rows []core.CallRow
 	start := laneNow.Add(-50 * time.Minute)
-	for g := range 10 { // 40 calls: 4 at once, a group every 2 seconds, 800 ms each
+	for g := range 10 {
 		for range 4 {
 			rows = append(rows, laneRow(start.Add(time.Duration(g)*2*time.Second), 800))
 		}
 	}
+	return rows
+}
+
+func TestLanesRecordedTiming(t *testing.T) {
+	f := laneNewFixture(t)
+	rows := laneTimingRows()
 	// Rows that would change the timing if they counted: each a burst of 50 at once, 5 s long.
 	burst := func(at time.Time, edit func(*core.CallRow)) {
 		for range 50 {
@@ -344,14 +447,14 @@ func TestLanesRecordedTiming(t *testing.T) {
 	read, write := laneWantSim(t, 20, 4, 800*time.Millisecond)
 	cost := laneWantCost(core.Price{Input: 1, CacheRead: 0.1, CacheWrite: 1.25}, 20*1024, read, write)
 	laneWantRow(t, r, 20, read, write, &cost)
-	if empty := newLaneFixture(t).lanes().laneTiming(context.Background(), "demo", "support.reply"); empty.slots != 1 ||
+	if empty := laneNewFixture(t).lanes().laneTiming(context.Background(), "demo", "support.reply"); empty.slots != 1 ||
 		empty.latency != 2000*time.Millisecond {
 		t.Errorf("empty ledger timing %+v, want 1 slot and 2,000 ms", empty)
 	}
 }
 
 func TestLanesFlex(t *testing.T) {
-	rows := lanePredict(t, newLaneFixture(t).lanes(), 20, core.LaneFlex, core.LaneSync)
+	rows := lanePredict(t, laneNewFixture(t).lanes(), 20, core.LaneFlex, core.LaneSync)
 	read, write := laneWantSim(t, 20, 1, 4000*time.Millisecond)
 	cost := laneWantCost(core.Price{Input: 0.5, CacheRead: 0.05, CacheWrite: 0.625}, 20*1024, read, write)
 	laneWantRow(t, rows[0], 20, read, write, &cost)
@@ -373,7 +476,7 @@ func laneUsageRows(n int, lane string, read int64) []core.CallRow {
 }
 
 func TestLanesBatchFactor(t *testing.T) {
-	f := newLaneFixture(t)
+	f := laneNewFixture(t)
 	rows := lanePredict(t, f.lanes(), 20, core.LaneBatch, core.LaneSync)
 	batch, syncRow := rows[0], rows[1]
 	read := int64(math.Round(float64(syncRow.ReadTokens) * 0.5))
@@ -396,21 +499,39 @@ func TestLanesBatchFactor(t *testing.T) {
 		t.Error("with 250 batch rows, estimate is true")
 	}
 	// Under 200 batch rows the factor stays the default.
-	g := newLaneFixture(t)
+	g := laneNewFixture(t)
 	laneInsert(t, g.st, append(laneUsageRows(199, core.LaneBatch, 240), laneUsageRows(250, core.LaneSync, 600)...))
 	if f := g.lanes().laneBatchFactor(context.Background(), "demo", "fake-b"); f.factor != 0.5 || !f.estimate {
 		t.Errorf("199 batch rows: factor %g estimate %v, want 0.5 and true", f.factor, f.estimate)
 	}
 }
 
+// laneLongPrice is the model's price with a long write price, for the plan tests.
+var laneLongPrice = core.Price{Input: 1, CacheRead: 0.1, CacheWrite: 1.25, CacheWriteLong: 2}
+
+// laneWithPrice sets the model's price in f's snapshot.
+func (f *laneFixture) laneWithPrice(p core.Price) {
+	m := f.snap.Models["small-1"]
+	m.Price = p
+	f.snap.Models["small-1"] = m
+}
+
 func TestLanesPlanInForce(t *testing.T) {
-	f := newLaneFixture(t)
+	f := laneNewFixture(t)
+	f.laneWithPrice(laneLongPrice)
 	f.src = laneSource{rec: core.CachePlanRecord{ID: 7, Project: "demo", Operation: "support.reply",
 		Variant: core.DefaultVariant, Plan: core.CachePlan{TTL: core.CacheTTLLong}, Active: true}, ok: true}
 	reqs := laneRequests(3)
-	if _, err := f.lanes().Predict(context.Background(), core.CachePredictInput{Project: "demo", Operation: "support.reply",
-		Requests: reqs, Lanes: []string{core.LaneSync}}); err != nil {
+	rows, err := f.lanes().Predict(context.Background(), core.CachePredictInput{Project: "demo", Operation: "support.reply",
+		Requests: reqs, Lanes: []string{core.LaneSync}})
+	if err != nil {
 		t.Fatal(err)
+	}
+	// A plan applied with the long lifetime bills the writes at CacheWriteLong.
+	r := rows[0]
+	long := (float64(r.PromptTokens-r.ReadTokens-r.WriteTokens)*1 + float64(r.ReadTokens)*0.1 + float64(r.WriteTokens)*2) / 1e6
+	if r.WriteTokens == 0 || r.InputCostUSD == nil || !laneNear(*r.InputCostUSD, long) {
+		t.Errorf("a long plan: cost %v with %d written, want %g at the long write price", r.InputCostUSD, r.WriteTokens, long)
 	}
 	if len(f.apply.calls) != 3 || len(f.fp.seen) != 6 {
 		t.Fatalf("%d applies and %d fingerprints, want 3 and 6", len(f.apply.calls), len(f.fp.seen))
@@ -432,10 +553,15 @@ func TestLanesPlanInForce(t *testing.T) {
 		}
 	}
 
-	g := newLaneFixture(t)
-	lanePredict(t, g.lanes(), 3, core.LaneSync)
+	g := laneNewFixture(t)
+	g.laneWithPrice(laneLongPrice)
+	r = lanePredict(t, g.lanes(), 3, core.LaneSync)[0]
 	if len(g.apply.calls) != 0 || len(g.fp.seen) != 3 {
 		t.Errorf("no plan: %d applies and %d fingerprints, want 0 and 3", len(g.apply.calls), len(g.fp.seen))
+	}
+	if short := laneWantCost(laneLongPrice, r.PromptTokens, r.ReadTokens, r.WriteTokens); r.InputCostUSD == nil ||
+		!laneNear(*r.InputCostUSD, short) {
+		t.Errorf("no plan: cost %v, want %g at the short write price", r.InputCostUSD, short)
 	}
 }
 
@@ -464,12 +590,216 @@ func TestLanesFast(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()
 	start := time.Now()
-	rows, err := newLaneFixture(t).lanes().Predict(ctx, core.CachePredictInput{Project: "demo", Operation: "support.reply",
+	rows, err := laneNewFixture(t).lanes().Predict(ctx, core.CachePredictInput{Project: "demo", Operation: "support.reply",
 		Requests: laneRequests(100), Lanes: []string{core.LaneSync, core.LaneFlex, core.LaneBatch}})
 	if err != nil || len(rows) != 3 {
 		t.Fatalf("%+v %v, want three rows", rows, err)
 	}
 	if took := time.Since(start); took >= 2*time.Second {
 		t.Errorf("took %s, want under 2 s", took)
+	}
+}
+
+func TestLanesTokensPerByte(t *testing.T) {
+	f := laneNewFixture(t)
+	f.st.ratios = []core.PromptTokenRatio{
+		{Operation: "support.summary", Model: "small-1", PromptBytes: 1000, PromptTokens: 1000},
+		{Operation: "support.reply", Model: "big-1", PromptBytes: 1000, PromptTokens: 1000},
+		{Operation: "support.reply", Model: "small-1", PromptBytes: 1000, PromptTokens: 500},
+	}
+	r := lanePredict(t, f.lanes(), 20, core.LaneSync)[0]
+	if want := laneNow.Add(-7 * 24 * time.Hour); !f.st.ratioSince.Equal(want) {
+		t.Errorf("ratios read since %s, want %s", f.st.ratioSince, want)
+	}
+	read, write := laneWantSimRun(t, laneSimRun{n: 20, slots: 1, latency: 2000 * time.Millisecond, tpb: 0.5})
+	cost := laneWantCost(core.Price{Input: 1, CacheRead: 0.1, CacheWrite: 1.25}, 20*2048, read, write)
+	laneWantRowPrompt(t, r, 20, 20*2048, read, write, &cost)
+
+	// A row with no bytes is no ratio: the default 0.25.
+	g := laneNewFixture(t)
+	g.st.ratios = []core.PromptTokenRatio{{Operation: "support.reply", Model: "small-1", PromptTokens: 500}}
+	if r := lanePredict(t, g.lanes(), 20, core.LaneSync)[0]; r.PromptTokens != 20*1024 {
+		t.Errorf("a ratio with no bytes: %d prompt tokens, want %d", r.PromptTokens, 20*1024)
+	}
+}
+
+func TestLanesCalibration(t *testing.T) {
+	f := laneNewFixture(t)
+	f.st.fits = []core.CacheCalibration{
+		{Vendor: "fake-a", VendorModel: "other-1", Replicas: 1, Stickiness: 1},
+		{Vendor: "fake-a", VendorModel: "small-1", Replicas: 4, Stickiness: 0},
+	}
+	r := lanePredict(t, f.lanes(), 20, core.LaneSync)[0]
+	read, write := laneWantSimRun(t, laneSimRun{n: 20, slots: 1, latency: 2000 * time.Millisecond, replicas: 4})
+	if one, _ := laneWantSim(t, 20, 1, 2000*time.Millisecond); read == one {
+		t.Fatalf("4 replicas, never sticky, read %d, as one replica does: the test cannot tell them apart", read)
+	}
+	cost := laneWantCost(core.Price{Input: 1, CacheRead: 0.1, CacheWrite: 1.25}, 20*1024, read, write)
+	laneWantRow(t, r, 20, read, write, &cost)
+}
+
+func TestLanesHold(t *testing.T) {
+	f := laneNewFixture(t)
+	op := f.snap.Operations["support.reply"]
+	op.Settings.Cache = &core.CachePolicy{HoldMS: 1000}
+	f.snap.Operations["support.reply"] = op
+	laneInsert(t, f.st, laneTimingRows()) // 4 slots, 800 ms
+	r := lanePredict(t, f.lanes(), 20, core.LaneSync)[0]
+	read, write := laneWantSimRun(t, laneSimRun{n: 20, slots: 4, latency: 800 * time.Millisecond, hold: time.Second})
+	if cold, _ := laneWantSim(t, 20, 4, 800*time.Millisecond); read == cold {
+		t.Fatalf("warm first reads %d, as no hold does: the test cannot tell them apart", read)
+	}
+	cost := laneWantCost(core.Price{Input: 1, CacheRead: 0.1, CacheWrite: 1.25}, 20*1024, read, write)
+	laneWantRow(t, r, 20, read, write, &cost)
+}
+
+func TestLanesKeep(t *testing.T) {
+	f := laneNewFixture(t)
+	f.st.ratios = []core.PromptTokenRatio{{Operation: "support.reply", Model: "small-1", PromptBytes: 1000, PromptTokens: 250}}
+	f.st.fits = []core.CacheCalibration{{Vendor: "fake-a", VendorModel: "small-1", Replicas: 1, Stickiness: 1}}
+	l := f.lanes()
+	ctx := context.Background()
+	if got := l.laneTiming(ctx, "demo", "support.reply"); got.slots != 1 {
+		t.Fatalf("empty ledger: %d slots, want 1", got.slots)
+	}
+	if got := l.laneBatchFactor(ctx, "demo", "fake-b"); !got.estimate {
+		t.Fatal("empty ledger: the factor is not the estimate")
+	}
+	lanePredict(t, l, 2, core.LaneSync)
+	lanePredict(t, l, 2, core.LaneSync)
+	if ratios, fits := f.st.reads(); ratios != 1 || fits != 1 {
+		t.Errorf("two predictions read the ratios %d and the fits %d times, want 1 and 1", ratios, fits)
+	}
+	laneInsert(t, f.st, append(laneTimingRows(),
+		append(laneUsageRows(250, core.LaneBatch, 240), laneUsageRows(250, core.LaneSync, 600)...)...))
+
+	f.clock.now = laneNow.Add(10*time.Minute - time.Second)
+	if got := l.laneTiming(ctx, "demo", "support.reply"); got.slots != 1 {
+		t.Errorf("under 10 minutes on: %d slots, want the kept 1", got.slots)
+	}
+	lanePredict(t, l, 2, core.LaneSync)
+	if ratios, fits := f.st.reads(); ratios != 1 || fits != 1 {
+		t.Errorf("under 10 minutes on: ratios read %d and fits %d times, want 1 and 1", ratios, fits)
+	}
+	f.clock.now = laneNow.Add(10 * time.Minute)
+	if got := l.laneTiming(ctx, "demo", "support.reply"); got.slots != 4 {
+		t.Errorf("10 minutes on: %d slots, want the ledger's 4", got.slots)
+	}
+	lanePredict(t, l, 2, core.LaneSync)
+	if ratios, fits := f.st.reads(); ratios != 2 || fits != 2 {
+		t.Errorf("10 minutes on: ratios read %d and fits %d times, want 2 and 2", ratios, fits)
+	}
+
+	f.clock.now = laneNow.Add(time.Hour - time.Second)
+	if got := l.laneBatchFactor(ctx, "demo", "fake-b"); !got.estimate {
+		t.Errorf("under an hour on: factor %g, want the kept estimate", got.factor)
+	}
+	f.clock.now = laneNow.Add(time.Hour)
+	if got := l.laneBatchFactor(ctx, "demo", "fake-b"); got.estimate || !laneNear(got.factor, 0.4) {
+		t.Errorf("an hour on: factor %g estimate %v, want the ledger's 0.4", got.factor, got.estimate)
+	}
+}
+
+func TestLanesTimingOf(t *testing.T) {
+	at := laneNow.Add(-time.Hour)
+	rows := []core.CallRow{laneRow(at, 800), laneRow(at, 1000), laneRow(at, 600), laneRow(at, 900)}
+	rows[0].TTFTMS, rows[2].TTFTMS, rows[3].TTFTMS = 100, 300, 200 // rows[1] has no first byte
+	got := laneTimingOf(rows)
+	if got.slots != 4 || got.latency != 850*time.Millisecond || got.firstByte != 200*time.Millisecond {
+		t.Errorf("timing %+v, want 4 slots, 850 ms and a first byte of 200 ms", got)
+	}
+}
+
+func TestLanesCanceled(t *testing.T) {
+	f := laneNewFixture(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	f.st.onList = cancel // the caller goes away during the ledger reads
+	_, err := f.lanes().Predict(ctx, core.CachePredictInput{Project: "demo", Operation: "support.reply",
+		Requests: laneRequests(3), Lanes: []string{core.LaneSync, core.LaneBatch}})
+	if !errors.Is(err, context.Canceled) {
+		t.Fatalf("canceled during the ledger reads: %v, want context.Canceled, not rows on the defaults", err)
+	}
+}
+
+func TestLanesVendor(t *testing.T) {
+	resolve := func(t *testing.T, snap *core.Snapshot) *core.Resolved {
+		t.Helper()
+		rs, err := registry.ResolveFrom(snap, core.ResolveInput{Project: "demo", Operation: "support.reply", Fallback: true})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return rs
+	}
+	want := func(t *testing.T, snap *core.Snapshot, rs *core.Resolved, lane, vendor, rvLane string) {
+		t.Helper()
+		rv, err := laneVendor(snap, rs, lane)
+		if err != nil || rv.Vendor != vendor || rv.Lane != rvLane {
+			t.Errorf("%s: %s %q (%v), want %s %q", lane, rv.Vendor, rv.Lane, err, vendor, rvLane)
+		}
+	}
+
+	snap := laneSnapshot()
+	rs := resolve(t, snap)
+	want(t, snap, rs, core.LaneSync, "fake-a", "")
+	want(t, snap, rs, core.LaneFlex, "fake-a", core.LaneFlex)
+	want(t, snap, rs, core.LaneBatch, "fake-b", core.LaneBatch)
+
+	// No flex entry: the flex run is predicted on the sync one.
+	m := snap.Models["small-1"]
+	m.Route = []core.Tier{m.Route[0], {Vendors: []core.RouteVendor{{Vendor: "fake-b", VendorModel: "small-1", Lane: core.LaneBatch}}}}
+	snap.Models["small-1"] = m
+	want(t, snap, resolve(t, snap), core.LaneFlex, "fake-a", "")
+
+	// A vendor order picks each lane's entry as the batch lanes route: that lane's entry of the first vendor
+	// of the order that has one, else the sync one.
+	snap = laneSnapshot()
+	m = snap.Models["small-1"]
+	m.Route = []core.Tier{
+		{Vendors: []core.RouteVendor{{Vendor: "fake-a", VendorModel: "small-1"}, {Vendor: "fake-b", VendorModel: "small-1"}}},
+		{Vendors: []core.RouteVendor{
+			{Vendor: "fake-a", VendorModel: "small-1", Lane: core.LaneFlex},
+			{Vendor: "fake-a", VendorModel: "small-1", Lane: core.LaneBatch},
+			{Vendor: "fake-b", VendorModel: "small-1", Lane: core.LaneBatch},
+		}},
+	}
+	snap.Models["small-1"] = m
+	op := snap.Operations["support.reply"]
+	op.Settings.Vendors = []string{"fake-b", "fake-a"}
+	snap.Operations["support.reply"] = op
+	rs = resolve(t, snap)
+	want(t, snap, rs, core.LaneSync, "fake-b", "")
+	want(t, snap, rs, core.LaneFlex, "fake-a", core.LaneFlex)
+	want(t, snap, rs, core.LaneBatch, "fake-b", core.LaneBatch)
+	op.Settings.Vendors = []string{"fake-b"}
+	snap.Operations["support.reply"] = op
+	rs = resolve(t, snap)
+	want(t, snap, rs, core.LaneFlex, "fake-b", "")
+	want(t, snap, rs, core.LaneBatch, "fake-b", core.LaneBatch)
+}
+
+func TestLanesPrice(t *testing.T) {
+	model := core.Price{Input: 1, CacheRead: 0.1}
+	own := &core.Price{Input: 2, CacheRead: 0.2}
+	rs := &core.Resolved{Model: core.ModelSpec{Price: model}}
+	free := &core.Resolved{Model: core.ModelSpec{Price: core.Price{CacheRead: 0.1}}}
+	for _, c := range []struct {
+		name string
+		rs   *core.Resolved
+		rv   core.RouteVendor
+		lane string
+		want *core.Price
+	}{
+		{"sync, its own price", rs, core.RouteVendor{Price: own}, core.LaneSync, own},
+		{"sync, the model's price", rs, core.RouteVendor{}, core.LaneSync, &model},
+		{"sync, a model price with no input", free, core.RouteVendor{}, core.LaneSync, nil},
+		{"flex, its own price", rs, core.RouteVendor{Lane: core.LaneFlex, Price: own}, core.LaneFlex, own},
+		{"flex, an own price with no input", rs, core.RouteVendor{Lane: core.LaneFlex, Price: &core.Price{CacheRead: 0.1}}, core.LaneFlex, nil},
+		{"batch, no price of its own", rs, core.RouteVendor{Lane: core.LaneBatch}, core.LaneBatch, nil},
+	} {
+		got := lanePrice(c.rs, c.rv, c.lane)
+		if !reflect.DeepEqual(got, c.want) {
+			t.Errorf("%s: %v, want %v", c.name, got, c.want)
+		}
 	}
 }

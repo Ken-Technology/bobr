@@ -5,6 +5,7 @@ package promptcache
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"math"
@@ -35,8 +36,10 @@ type Lanes struct {
 	log   *slog.Logger
 
 	mu      sync.Mutex
-	timings map[[2]string]laneKept[laneTimes]  // by project, operation
-	factors map[[2]string]laneKept[laneFactor] // by project, vendor
+	timings map[[2]string]laneKept[laneTimes]            // by project, operation
+	factors map[[2]string]laneKept[laneFactor]           // by project, vendor
+	ratios  map[string]laneKept[[]core.PromptTokenRatio] // by project
+	fits    map[string]laneKept[[]core.CacheCalibration] // by project
 }
 
 var _ core.CachePredictor = (*Lanes)(nil)
@@ -46,7 +49,7 @@ const (
 	laneMaxSlots       = 256
 	laneDefaultLatency = 2000 * time.Millisecond
 	laneTimingWindow   = 7 * 24 * time.Hour  // the ledger a run's timing and tokens per byte come from
-	laneTimingKeep     = 10 * time.Minute    // how long a timing is kept
+	laneTimingKeep     = 10 * time.Minute    // how long a timing, the tokens per byte and the fits are kept
 	laneFactorWindow   = 30 * 24 * time.Hour // the ledger a batch factor comes from
 	laneFactorKeep     = time.Hour           // how long a batch factor is kept
 	laneFactorMinRows  = 200                 // batch rows needed before the factor is learned
@@ -91,7 +94,8 @@ func NewLanes(st core.Store, reg interface {
 		chain.Apply = NoApply{}
 	}
 	return &Lanes{st: st, reg: reg, chain: chain, clock: clock, log: log,
-		timings: map[[2]string]laneKept[laneTimes]{}, factors: map[[2]string]laneKept[laneFactor]{}}
+		timings: map[[2]string]laneKept[laneTimes]{}, factors: map[[2]string]laneKept[laneFactor]{},
+		ratios: map[string]laneKept[[]core.PromptTokenRatio]{}, fits: map[string]laneKept[[]core.CacheCalibration]{}}
 }
 
 // Predict answers one LanePrediction per lane asked, in the order asked. Bad input is an error
@@ -104,12 +108,14 @@ func (l *Lanes) Predict(ctx context.Context, in core.CachePredictInput) ([]core.
 	if err != nil {
 		return nil, err
 	}
-	// The resolver runs an operation it does not know on the project's defaults; a prediction needs a real one.
-	if _, ok := snap.Operations[in.Operation]; !ok {
-		return nil, core.Errorf(core.ErrNotFound, "operation %s does not exist", in.Operation)
-	}
 	rs, err := registry.ResolveFrom(snap, core.ResolveInput{Project: in.Project, Operation: in.Operation,
 		Variant: in.Variant, Fallback: in.Variant == ""})
+	// The resolver runs an operation it does not know on the project's defaults; a prediction needs a real one.
+	// The resolver's own refusals of the name come first: not an operation name (invalid), or an operation
+	// stored in a form this server cannot read (unreadable).
+	if _, ok := snap.Operations[in.Operation]; !ok && core.ValidName(in.Operation) && !errors.Is(err, core.ErrUnreadable) {
+		return nil, core.Errorf(core.ErrNotFound, "operation %s does not exist", in.Operation)
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -121,13 +127,14 @@ func (l *Lanes) Predict(ctx context.Context, in core.CachePredictInput) ([]core.
 		return nil, err
 	}
 
-	now := l.clock.Now()
-	tpb := l.laneTokensPerByte(ctx, in.Project, in.Operation, rs.ModelName, now)
+	tpb := l.laneTokensPerByte(ctx, in.Project, in.Operation, rs.ModelName)
 	var prompt int64
 	for _, fp := range fps {
 		prompt += int64(math.Round(float64(fp.PromptBytes) * tpb))
 	}
-	fits, err := l.st.ListCacheCalibrations(ctx, in.Project)
+	fits, err := laneRead(l, l.fits, in.Project, laneTimingKeep, func(time.Time) ([]core.CacheCalibration, error) {
+		return l.st.ListCacheCalibrations(ctx, in.Project)
+	})
 	if err != nil {
 		fits = nil // task 17 not built yet, or no fit: one replica, always sticky
 	}
@@ -184,6 +191,10 @@ func (l *Lanes) Predict(ctx context.Context, in core.CachePredictInput) ([]core.
 		}
 		out = append(out, row)
 	}
+	// A deadline or a caller gone during the ledger reads would leave the defaults in the rows: answer it instead.
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	l.log.Debug("cache predict", "project", in.Project, "operation", in.Operation, "variant", rs.Variant,
 		"lanes", in.Lanes, "requests", len(in.Requests), "calls", len(fps), "slots", timing.slots,
 		"latency_ms", timing.latency.Milliseconds())
@@ -206,12 +217,14 @@ func laneValidate(in core.CachePredictInput) error {
 	if n := len(in.Lanes); n < 1 || n > 3 {
 		return core.Errorf(core.ErrInvalid, "lanes: give 1 to 3 of sync, flex, batch")
 	}
-	for i, lane := range in.Lanes {
+	for _, lane := range in.Lanes {
 		switch lane {
 		case core.LaneSync, core.LaneFlex, core.LaneBatch:
 		default:
 			return core.Errorf(core.ErrInvalid, "lanes: %q is not sync, flex or batch", lane)
 		}
+	}
+	for i, lane := range in.Lanes {
 		if slices.Contains(in.Lanes[:i], lane) {
 			return core.Errorf(core.ErrInvalid, "lanes: %s is listed twice", lane)
 		}
@@ -244,8 +257,10 @@ func (l *Lanes) laneFingerprints(ctx context.Context, in core.CachePredictInput,
 	return fps, applied && rec.Plan.TTL == core.CacheTTLLong
 }
 
-// laneVendor is the entry a lane's run is predicted on: for sync the first entry of the effective route,
-// for flex and batch the first entry of that lane in the model's full route, else the sync one.
+// laneVendor is the entry a lane's run is predicted on, the one the run would try first in that lane: for sync
+// the first entry of the effective route; for flex and batch the first entry of that lane in the model's full
+// route or, when the operation sets a vendor order (rs.Settings.Vendors), that lane's entry of the first vendor
+// of the order that has one, as the batch lanes route; else the sync one.
 func laneVendor(snap *core.Snapshot, rs *core.Resolved, lane string) (core.RouteVendor, error) {
 	if len(rs.Model.Route) == 0 || len(rs.Model.Route[0].Vendors) == 0 {
 		return core.RouteVendor{}, core.Errorf(core.ErrInvalid, "model %s has no sync route entry", rs.ModelName)
@@ -254,10 +269,16 @@ func laneVendor(snap *core.Snapshot, rs *core.Resolved, lane string) (core.Route
 	if lane == core.LaneSync {
 		return syncRV, nil
 	}
-	for _, tier := range snap.Models[rs.ModelName].Route {
-		for _, rv := range tier.Vendors {
-			if rv.LaneOf() == lane {
-				return rv, nil
+	order := rs.Settings.Vendors
+	if len(order) == 0 {
+		order = []string{""} // any vendor
+	}
+	for _, name := range order {
+		for _, tier := range snap.Models[rs.ModelName].Route {
+			for _, rv := range tier.Vendors {
+				if rv.LaneOf() == lane && (name == "" || rv.Vendor == name) {
+					return rv, nil
+				}
 			}
 		}
 	}
@@ -298,9 +319,11 @@ func laneOr(rate, fallback float64) float64 {
 }
 
 // laneTokensPerByte is the operation's prompt tokens over its fingerprinted bytes on model in the last 7 days,
-// else sim.DefaultTokensPerByte.
-func (l *Lanes) laneTokensPerByte(ctx context.Context, project, operation, model string, now time.Time) float64 {
-	ratios, err := l.st.PromptTokenRatios(ctx, project, now.Add(-laneTimingWindow))
+// else sim.DefaultTokensPerByte. The project's ratios read from the ledger are kept for 10 minutes.
+func (l *Lanes) laneTokensPerByte(ctx context.Context, project, operation, model string) float64 {
+	ratios, err := laneRead(l, l.ratios, project, laneTimingKeep, func(now time.Time) ([]core.PromptTokenRatio, error) {
+		return l.st.PromptTokenRatios(ctx, project, now.Add(-laneTimingWindow))
+	})
 	if err != nil {
 		return sim.DefaultTokensPerByte
 	}
@@ -353,23 +376,17 @@ func laneSimulate(fps []*core.Fingerprint, tpb float64, rv core.RouteVendor, ada
 // start. No rows, or an error: 1 slot and 2,000 ms, no first byte. A timing read from the ledger is kept for
 // 10 minutes.
 func (l *Lanes) laneTiming(ctx context.Context, project, operation string) laneTimes {
-	now := l.clock.Now()
-	key := [2]string{project, operation}
-	l.mu.Lock()
-	kept, ok := l.timings[key]
-	l.mu.Unlock()
-	if ok && !now.Before(kept.at) && now.Sub(kept.at) < laneTimingKeep {
-		return kept.v
-	}
-	rows, _, err := l.st.ListCalls(ctx, project, core.CallFilter{Operation: operation, Lane: core.LaneSync, Status: "ok",
-		Since: now.Add(-laneTimingWindow), Until: now, Limit: lanePage})
+	t, err := laneRead(l, l.timings, [2]string{project, operation}, laneTimingKeep, func(now time.Time) (laneTimes, error) {
+		rows, _, err := l.st.ListCalls(ctx, project, core.CallFilter{Operation: operation, Lane: core.LaneSync, Status: "ok",
+			Since: now.Add(-laneTimingWindow), Until: now, Limit: lanePage})
+		if err != nil {
+			return laneTimes{}, err
+		}
+		return laneTimingOf(rows), nil
+	})
 	if err != nil {
 		return laneTimes{slots: 1, latency: laneDefaultLatency}
 	}
-	t := laneTimingOf(rows)
-	l.mu.Lock()
-	l.timings[key] = laneKept[laneTimes]{at: now, v: t}
-	l.mu.Unlock()
 	return t
 }
 
@@ -418,38 +435,51 @@ func laneMedian(v []int64) int64 {
 // to 1. Fewer than 200 batch rows, a sync share of 0, or an error: 0.5, an estimate. A factor read from the
 // ledger is kept for an hour.
 func (l *Lanes) laneBatchFactor(ctx context.Context, project, vendor string) laneFactor {
-	now := l.clock.Now()
-	key := [2]string{project, vendor}
-	l.mu.Lock()
-	kept, ok := l.factors[key]
-	l.mu.Unlock()
-	if ok && !now.Before(kept.at) && now.Sub(kept.at) < laneFactorKeep {
-		return kept.v
-	}
 	def := laneFactor{factor: laneDefaultFactor, estimate: true}
-	page := func(lane string) ([]core.CallRow, error) {
-		rows, _, err := l.st.ListCalls(ctx, project, core.CallFilter{Vendor: vendor, Lane: lane, Status: "ok",
-			Since: now.Add(-laneFactorWindow), Until: now, Limit: lanePage})
-		return rows, err
-	}
-	batch, err := page(core.LaneBatch)
+	f, err := laneRead(l, l.factors, [2]string{project, vendor}, laneFactorKeep, func(now time.Time) (laneFactor, error) {
+		page := func(lane string) ([]core.CallRow, error) {
+			rows, _, err := l.st.ListCalls(ctx, project, core.CallFilter{Vendor: vendor, Lane: lane, Status: "ok",
+				Since: now.Add(-laneFactorWindow), Until: now, Limit: lanePage})
+			return rows, err
+		}
+		batch, err := page(core.LaneBatch)
+		if err != nil || len(batch) < laneFactorMinRows {
+			return def, err
+		}
+		syncRows, err := page(core.LaneSync)
+		if err != nil {
+			return def, err
+		}
+		if s := laneReadShare(syncRows); s > 0 {
+			return laneFactor{factor: min(max(laneReadShare(batch)/s, 0), 1)}, nil
+		}
+		return def, nil
+	})
 	if err != nil {
 		return def
 	}
-	f := def
-	if len(batch) >= laneFactorMinRows {
-		syncRows, err := page(core.LaneSync)
-		if err != nil {
-			return def
-		}
-		if s := laneReadShare(syncRows); s > 0 {
-			f = laneFactor{factor: min(max(laneReadShare(batch)/s, 0), 1)}
-		}
+	return f
+}
+
+// laneRead is m's value at key when it was read less than keep ago on the clock, else what read answers, which
+// is kept when it answers no error.
+func laneRead[K comparable, T any](l *Lanes, m map[K]laneKept[T], key K, keep time.Duration, read func(now time.Time) (T, error)) (T, error) {
+	now := l.clock.Now()
+	l.mu.Lock()
+	kept, ok := m[key]
+	l.mu.Unlock()
+	if ok && !now.Before(kept.at) && now.Sub(kept.at) < keep {
+		return kept.v, nil
+	}
+	v, err := read(now)
+	if err != nil {
+		var zero T
+		return zero, err
 	}
 	l.mu.Lock()
-	l.factors[key] = laneKept[laneFactor]{at: now, v: f}
+	m[key] = laneKept[T]{at: now, v: v}
 	l.mu.Unlock()
-	return f
+	return v, nil
 }
 
 // laneReadShare is the rows' cache read tokens over their prompt tokens, 0 when they have none.
