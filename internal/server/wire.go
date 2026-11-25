@@ -246,6 +246,17 @@ func Wire(cfg config.Config, st core.Store, log *slog.Logger, version string) (a
 			return a.Parts().Catalog.Deliver(ctx, a.Parts().Notifier)
 		},
 	})
+	// The 7-day measure: each hour, in one process at a time, the moves made 7 days ago or more and not measured yet.
+	p.Jobs = append(p.Jobs, api.Job{
+		Name:  "catalog.measure",
+		Every: time.Hour,
+		Run: func(ctx context.Context, a *api.API) error {
+			if c := a.Parts().Catalog; c != nil {
+				return c.Measure(ctx)
+			}
+			return nil
+		},
+	})
 
 	// adapters: the vendor adapters beyond openai and anthropic.
 	p.MediaMaxBytes, p.SpeechMaxBytes, p.MediaFetchOff = cfg.MediaMaxBytes, cfg.SpeechMaxBytes, cfg.MediaFetchOff
