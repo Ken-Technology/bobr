@@ -5,6 +5,7 @@ package alerts
 
 import (
 	"context"
+	"encoding/json"
 	"slices"
 	"sync"
 	"time"
@@ -18,8 +19,8 @@ const (
 	firingTimeout = 2 * time.Second
 )
 
-// Firing is the metrics source of the alerts: one gauge per project and alert that has states, the number of its
-// series firing now. It reads the stored states, so every process reports the same truth whichever one ran the
+// Firing is the metrics source of the alerts: one gauge per project and live alert that has states, the number of
+// its series firing now. It reads the stored states, so every process reports the same truth whichever one ran the
 // pass. It reads the store at most once every 15 seconds and answers its last good result in between and on an
 // error.
 type Firing struct {
@@ -52,7 +53,9 @@ func (f *Firing) Metrics() []core.Metric {
 	return slices.Clone(f.last)
 }
 
-// read counts the firing series of each alert of each project.
+// read counts the firing series of each live alert of each project. A deleted alert's states stay in the store, so
+// only alerts the registry still holds have a gauge; a disabled one, which no pass evaluates, reads 0. A series an
+// alert no longer has (see Belongs) is not counted.
 func (f *Firing) read(ctx context.Context) ([]core.Metric, error) {
 	projects, err := f.Store.ListProjects(ctx)
 	if err != nil {
@@ -60,6 +63,23 @@ func (f *Firing) read(ctx context.Context) ([]core.Metric, error) {
 	}
 	out := []core.Metric{}
 	for _, project := range projects {
+		objs, err := f.Store.ListObjects(ctx, project, core.KindAlert)
+		if err != nil {
+			return nil, err
+		}
+		if len(objs) == 0 {
+			continue
+		}
+		type live struct {
+			By       string `json:"by"`
+			Disabled bool   `json:"disabled"`
+		}
+		specs := make(map[string]live, len(objs))
+		for _, obj := range objs {
+			var s live
+			_ = json.Unmarshal(obj.Spec, &s) // the registry checked it on write
+			specs[obj.Name] = s
+		}
 		states, err := f.Store.AlertStates(ctx, project, "")
 		if err != nil {
 			return nil, err
@@ -67,11 +87,15 @@ func (f *Firing) read(ctx context.Context) ([]core.Metric, error) {
 		firing := map[string]int{}
 		var alerts []string
 		for _, s := range states {
+			spec, ok := specs[s.Alert]
+			if !ok || !Belongs(spec.By, s.Series) {
+				continue
+			}
 			if _, ok := firing[s.Alert]; !ok {
 				firing[s.Alert] = 0
 				alerts = append(alerts, s.Alert)
 			}
-			if s.State == StateFiring {
+			if s.State == StateFiring && !spec.Disabled {
 				firing[s.Alert]++
 			}
 		}

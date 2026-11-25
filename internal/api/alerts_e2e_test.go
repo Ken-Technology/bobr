@@ -198,6 +198,21 @@ func TestAlertsRoute(t *testing.T) {
 		resp, body := srv.Do(t, "GET", "/admin/v1/alerts/support-errors/events"+q, "")
 		wantError(t, resp, body, http.StatusBadRequest, "invalid", "before must be an event id")
 	}
+	// A name no alert can have has no history either: an empty list, not a database error.
+	for _, name := range []string{"%00bad", "%ff"} {
+		if none := alertsEvents(t, srv, name, ""); len(none) != 0 {
+			t.Fatalf("events of %s: %+v", name, none)
+		}
+	}
+
+	// A series written while spend had by is not one of spend's now: the route leaves it out.
+	stale := core.AlertState{Project: srv.Project, Alert: "spend", Series: "fake-z", State: "firing", Since: now}
+	if err := srv.Store.PutAlertStates(ctx, []core.AlertState{stale}, nil); err != nil {
+		t.Fatal(err)
+	}
+	if spend := alertsList(t, srv, "?name=spend"); len(spend.Alerts[0].States) != 0 {
+		t.Fatalf("spend has no by, so series fake-z is not its: %+v", spend.Alerts[0].States)
+	}
 }
 
 func TestAlertsOverLimit(t *testing.T) {

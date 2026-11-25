@@ -59,13 +59,18 @@ func (a *API) listAlerts(w http.ResponseWriter, r *http.Request) {
 	now := a.p.Clock.Now().UTC()
 	for i := range out {
 		s := &out[i]
+		var spec struct {
+			Where string `json:"where"`
+			By    string `json:"by"`
+		}
+		_ = json.Unmarshal(s.Spec, &spec) // the registry checked it on write
 		for _, st := range states {
-			if st.Alert == s.Name {
+			if st.Alert == s.Name && alerts.Belongs(spec.By, st.Series) {
 				s.States = append(s.States, st)
 			}
 		}
 		if !s.OverLimit {
-			s.WhereError = a.whereError(r, project, s.Spec, now)
+			s.WhereError = a.whereError(r, project, spec.Where, now)
 		}
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"alerts": out})
@@ -74,14 +79,11 @@ func (a *API) listAlerts(w http.ResponseWriter, r *http.Request) {
 // whereError is why the alert's where does not parse: the message of the error Store.Query answers for a check
 // query over the last minute when it wraps core.ErrInvalid. "" when where is empty or parses, and on any other
 // error.
-func (a *API) whereError(r *http.Request, project string, spec json.RawMessage, now time.Time) string {
-	var s struct {
-		Where string `json:"where"`
-	}
-	if json.Unmarshal(spec, &s) != nil || s.Where == "" {
+func (a *API) whereError(r *http.Request, project, where string, now time.Time) string {
+	if where == "" {
 		return ""
 	}
-	_, err := a.p.Store.Query(r.Context(), project, core.QuerySpec{Measures: []string{"calls"}, Where: s.Where,
+	_, err := a.p.Store.Query(r.Context(), project, core.QuerySpec{Measures: []string{"calls"}, Where: where,
 		Since: now.Add(-time.Minute), Until: now})
 	if errors.Is(err, core.ErrInvalid) {
 		return err.Error()
@@ -111,7 +113,12 @@ func (a *API) listAlertEvents(w http.ResponseWriter, r *http.Request) {
 		}
 		before = n
 	}
-	events, err := a.p.Store.ListAlertEvents(r.Context(), principal(r).Project, r.PathValue("name"), before, limit)
+	name := r.PathValue("name")
+	if !core.ValidName(name) { // no alert ever had it, so it has no history
+		writeJSON(w, http.StatusOK, map[string]any{"events": []core.AlertEvent{}})
+		return
+	}
+	events, err := a.p.Store.ListAlertEvents(r.Context(), principal(r).Project, name, before, limit)
 	if err != nil {
 		a.writeStoreError(w, FormatAdmin, err)
 		return

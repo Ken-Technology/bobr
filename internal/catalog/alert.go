@@ -146,7 +146,7 @@ func printAlertStatus(w io.Writer, body []byte) error {
 		}
 		for _, s := range a.States {
 			fmt.Fprintf(tw, "%s\t%s%s\t%s\t%s\t%d\t%s\n", a.Name, s.State, muted, dash(s.Series),
-				strconv.FormatFloat(s.Value, 'g', 6, 64), s.Calls, s.Since.UTC().Format(time.RFC3339))
+				alertNumber(s.Value), s.Calls, s.Since.UTC().Format(time.RFC3339))
 		}
 	}
 	return tw.Flush()
@@ -169,7 +169,13 @@ func printAlertEvents(w io.Writer, body []byte) error {
 		}
 		slices.Sort(channels)
 		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t%s\t%s\n", e.At.UTC().Format(time.RFC3339), dash(e.Series), e.From, e.To,
-			strconv.FormatFloat(e.Value, 'g', 6, 64), strconv.FormatFloat(e.Threshold, 'g', 6, 64), dash(strings.Join(channels, ",")))
+			alertNumber(e.Value), alertNumber(e.Threshold), dash(strings.Join(channels, ",")))
 	}
 	return tw.Flush()
+}
+
+// alertNumber writes a value short and without an exponent: at most six significant digits, so 5200000, not 5.2e+06.
+func alertNumber(v float64) string {
+	short, _ := strconv.ParseFloat(strconv.FormatFloat(v, 'g', 6, 64), 64)
+	return strconv.FormatFloat(short, 'f', -1, 64)
 }

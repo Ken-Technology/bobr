@@ -100,3 +100,24 @@ func TestAlertStatesStore(t *testing.T) {
 		t.Fatalf("project other states: %+v %v", states, err)
 	}
 }
+
+// PutAlertStates is one transaction: when an event cannot be written, the states of the same put are not either, so
+// a pass never keeps a new state without the event that records its change.
+func TestPutAlertStatesOneTransaction(t *testing.T) {
+	ctx := context.Background()
+	st := testdb.Store(t)
+	at := time.Date(2026, 3, 4, 10, 0, 0, 0, time.UTC)
+	firing := core.AlertState{Project: "demo", Alert: "support-errors", Series: "", State: "firing", Since: at, Value: 0.8, Calls: 10}
+	// Postgres refuses a NUL byte in jsonb, so this event's insert fails after the state's upsert ran.
+	bad := core.AlertEvent{Project: "demo", Alert: "support-errors", From: "ok", To: "firing", Value: 0.8, Threshold: 0.5, At: at,
+		Channels: map[string]string{"hook": "bad\x00answer"}}
+	if err := st.PutAlertStates(ctx, []core.AlertState{firing}, []core.AlertEvent{bad}); err == nil {
+		t.Fatal("an event Postgres refuses was written")
+	}
+	if states, err := st.AlertStates(ctx, "demo", ""); err != nil || len(states) != 0 {
+		t.Fatalf("states after the failed put: %+v %v; want none", states, err)
+	}
+	if events, err := st.ListAlertEvents(ctx, "demo", "support-errors", 0, 50); err != nil || len(events) != 0 {
+		t.Fatalf("events after the failed put: %+v %v; want none", events, err)
+	}
+}

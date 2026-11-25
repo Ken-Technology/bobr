@@ -95,3 +95,11 @@ func TestPrintAlertEvents(t *testing.T) {
 		t.Fatalf("events:\n%s", out.String())
 	}
 }
+
+func TestAlertNumber(t *testing.T) {
+	for v, want := range map[float64]string{0.8: "0.8", 5.2e6: "5200000", 1234567: "1234570", 0.000012345678: "0.0000123457"} {
+		if got := alertNumber(v); got != want {
+			t.Errorf("alertNumber(%v) = %q, want %q", v, got, want)
+		}
+	}
+}

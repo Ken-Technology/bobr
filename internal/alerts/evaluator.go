@@ -13,6 +13,7 @@ import (
 	"net/url"
 	"slices"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/Ken-Technology/bobr/internal/core"
@@ -26,6 +27,13 @@ const (
 
 // otherKey is the key of the query's folded row, which is never a series.
 const otherKey = "_other"
+
+// writeTimeout bounds the write of an alert's states and events. The write does not end with the pass's context:
+// once a notification is out, a shutdown must not lose the state that says so, or the next process sends it again.
+const writeTimeout = 10 * time.Second
+
+// maxAnswer caps a channel's answer as an event keeps it, in bytes.
+const maxAnswer = 500
 
 // Pass evaluates every alert of every project once, at now. Each alert is its own failure boundary: a spec that
 // does not decode, a query error or a store error is logged at Warn and the pass goes on with the next alert. Pass
@@ -157,7 +165,16 @@ func evaluate(ctx context.Context, st core.Store, n core.Notifier, project strin
 	if len(states) == 0 {
 		return nil
 	}
-	return st.PutAlertStates(ctx, states, events)
+	wctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), writeTimeout)
+	defer cancel()
+	return st.PutAlertStates(wctx, states, events)
+}
+
+// Belongs reports whether a stored series is one of an alert whose by is by: without by only the series "", with by
+// any series ("" too: a call with no value for the by dimension has the key ""). A series written before by was
+// removed no longer belongs: a pass never evaluates it, so the route and the gauge leave it out.
+func Belongs(by, series string) bool {
+	return by != "" || series == ""
 }
 
 // readings are one alert's query results: the current window's series and, with compare, the earlier window's.
@@ -266,10 +283,20 @@ func send(ctx context.Context, n core.Notifier, project, name string, spec core.
 		}
 		answers[ch] = "ok"
 		if err := n.Notify(ctx, project, ch, msg); err != nil {
-			answers[ch] = err.Error()
+			answers[ch] = answerOf(err)
 		}
 	}
 	return answers
+}
+
+// answerOf is a channel's error as an event keeps it: valid UTF-8 with no NUL byte, which Postgres refuses in
+// jsonb, and at most maxAnswer bytes.
+func answerOf(err error) string {
+	s := strings.ReplaceAll(strings.ToValidUTF8(err.Error(), "\uFFFD"), "\x00", "")
+	if len(s) > maxAnswer {
+		s = strings.ToValidUTF8(s[:maxAnswer], "") // drops a rune the cut split
+	}
+	return s
 }
 
 // describe is the rule in words, the value and the threshold:
@@ -300,7 +327,8 @@ func describe(spec core.AlertSpec, series string, value float64) string {
 		spec.Condition.Op, threshold)
 }
 
-// number writes a value short: at most six significant digits.
+// number writes a value short and without an exponent: at most six significant digits, so 5200000, not 5.2e+06.
 func number(v float64) string {
-	return strconv.FormatFloat(v, 'g', 6, 64)
+	short, _ := strconv.ParseFloat(strconv.FormatFloat(v, 'g', 6, 64), 64)
+	return strconv.FormatFloat(short, 'f', -1, 64)
 }

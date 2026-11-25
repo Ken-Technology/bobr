@@ -14,6 +14,7 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"github.com/Ken-Technology/bobr/internal/core"
 )
@@ -30,6 +31,8 @@ type fakeStore struct {
 	puts       int
 	events     []core.AlertEvent
 	statesRead int
+	statesErr  map[string]error // AlertStates of a project answers it
+	putErr     map[string]error // PutAlertStates of an alert answers it and writes nothing
 }
 
 func (f *fakeStore) ListProjects(context.Context) ([]string, error) { return f.projects, f.listErr }
@@ -46,6 +49,9 @@ func (f *fakeStore) ListObjects(_ context.Context, project string, kind core.Kin
 
 func (f *fakeStore) AlertStates(_ context.Context, project, alert string) ([]core.AlertState, error) {
 	f.statesRead++
+	if err := f.statesErr[project]; err != nil {
+		return nil, err
+	}
 	var out []core.AlertState
 	for _, s := range f.states[project] {
 		if alert == "" || s.Alert == alert {
@@ -55,8 +61,14 @@ func (f *fakeStore) AlertStates(_ context.Context, project, alert string) ([]cor
 	return out, nil
 }
 
-func (f *fakeStore) PutAlertStates(_ context.Context, states []core.AlertState, events []core.AlertEvent) error {
+func (f *fakeStore) PutAlertStates(ctx context.Context, states []core.AlertState, events []core.AlertEvent) error {
 	f.puts++
+	if err := ctx.Err(); err != nil { // as a database driver does
+		return err
+	}
+	if err := f.putErr[states[0].Alert]; err != nil {
+		return err
+	}
 	if f.states == nil {
 		f.states = map[string][]core.AlertState{}
 	}
@@ -94,14 +106,18 @@ type sent struct {
 	n                core.Notification
 }
 
-// fakeNotifier records each notification and answers errs[channel].
+// fakeNotifier records each notification and answers errs[channel]. onNotify, when set, runs before it answers.
 type fakeNotifier struct {
-	sent []sent
-	errs map[string]error
+	sent     []sent
+	errs     map[string]error
+	onNotify func()
 }
 
 func (f *fakeNotifier) Notify(_ context.Context, project, channel string, n core.Notification) error {
 	f.sent = append(f.sent, sent{project, channel, n})
+	if f.onNotify != nil {
+		f.onNotify()
+	}
 	return f.errs[channel]
 }
 
@@ -420,5 +436,94 @@ func TestPassMuted(t *testing.T) {
 	}
 	if s := st.stateOf("demo", "support-errors", ""); s.State != "firing" || !s.LastNotifiedAt.IsZero() {
 		t.Fatalf("state %+v", s)
+	}
+}
+
+// A shutdown that lands while a channel delivers does not lose the state: the write does not end with the pass's
+// context, so the next process reads firing and does not send the notification again.
+func TestPassWritesAfterShutdown(t *testing.T) {
+	st := &fakeStore{projects: []string{"demo"}, objects: map[string][]core.Object{"demo": {alertObject("support-errors", errorSpec)}},
+		answer: func(core.QuerySpec) (*core.QueryResult, error) { return result(row("", num(0.8), num(10))), nil }}
+	ctx, stop := context.WithCancel(context.Background())
+	defer stop()
+	n := &fakeNotifier{onNotify: stop}
+	if err := Pass(ctx, st, n, t0, discard()); err != nil {
+		t.Fatal(err)
+	}
+	if len(n.sent) != 2 || len(st.events) != 1 {
+		t.Fatalf("sent %d, events %+v; want both channels sent and the event written", len(n.sent), st.events)
+	}
+	if s := st.stateOf("demo", "support-errors", ""); s.State != "firing" || !s.LastNotifiedAt.Equal(t0) {
+		t.Fatalf("state %+v, want firing and notified", s)
+	}
+	next := &fakeNotifier{}
+	if err := Pass(context.Background(), st, next, t0.Add(time.Minute), discard()); err != nil || len(next.sent) != 0 {
+		t.Fatalf("the next pass sent %+v (%v), want nothing", next.sent, err)
+	}
+}
+
+// A channel's answer is kept as valid UTF-8 with no NUL byte, which Postgres refuses in jsonb, and at most 500 bytes,
+// cut on a rune boundary.
+func TestPassCleansAnswers(t *testing.T) {
+	st := &fakeStore{projects: []string{"demo"}, objects: map[string][]core.Object{"demo": {alertObject("support-errors", errorSpec)}},
+		answer: func(core.QuerySpec) (*core.QueryResult, error) { return result(row("", num(0.8), num(10))), nil }}
+	long := "bad\x00answers\xff" + strings.Repeat("é", 400)
+	n := &fakeNotifier{errs: map[string]error{"a": errors.New(long), "b": errors.New("b answered 500")}}
+	if err := Pass(context.Background(), st, n, t0, discard()); err != nil {
+		t.Fatal(err)
+	}
+	if len(st.events) != 1 {
+		t.Fatalf("events %+v", st.events)
+	}
+	a := st.events[0].Channels["a"]
+	if strings.ContainsRune(a, 0) || !utf8.ValidString(a) || len(a) > 500 || !strings.HasPrefix(a, "badanswers\uFFFDéé") ||
+		len(a) < 498 {
+		t.Fatalf("answer of a %q (%d bytes)", a, len(a))
+	}
+	if b := st.events[0].Channels["b"]; b != "b answered 500" {
+		t.Fatalf("answer of b %q", b)
+	}
+}
+
+// A store error on one alert's write or on a project's states skips only that alert or project.
+func TestPassStoreErrors(t *testing.T) {
+	spec := `{"measure":"errors","window":"5m","condition":{"op":">","value":2},"min_calls":0,"notify":["a"]}`
+	five := func(core.QuerySpec) (*core.QueryResult, error) { return result(row("", num(5), num(5))), nil }
+	st := &fakeStore{projects: []string{"demo"}, objects: map[string][]core.Object{"demo": {
+		alertObject("a-write-fails", spec), alertObject("b-good", spec)}},
+		putErr: map[string]error{"a-write-fails": errors.New("database down")}, answer: five}
+	var logs bytes.Buffer
+	if err := Pass(context.Background(), st, &fakeNotifier{}, t0, slog.New(slog.NewJSONHandler(&logs, nil))); err != nil {
+		t.Fatal(err)
+	}
+	if st.stateOf("demo", "b-good", "").State != "firing" || st.stateOf("demo", "a-write-fails", "").State != "" {
+		t.Fatalf("states %+v, want b-good written after a-write-fails failed", st.states)
+	}
+	if !strings.Contains(logs.String(), `"alert":"a-write-fails"`) {
+		t.Errorf("no warning for a-write-fails in %s", logs.String())
+	}
+
+	// A project whose states cannot be read is skipped; the next project still runs.
+	st = &fakeStore{projects: []string{"blind", "demo"}, objects: map[string][]core.Object{
+		"blind": {alertObject("b-good", spec)}, "demo": {alertObject("b-good", spec)}},
+		statesErr: map[string]error{"blind": errors.New("database down")}, answer: five}
+	logs.Reset()
+	if err := Pass(context.Background(), st, &fakeNotifier{}, t0, slog.New(slog.NewJSONHandler(&logs, nil))); err != nil {
+		t.Fatal(err)
+	}
+	if len(st.queries) != 1 || st.stateOf("demo", "b-good", "").State != "firing" || len(st.states["blind"]) != 0 {
+		t.Fatalf("%d queries, states %+v; want only demo evaluated", len(st.queries), st.states)
+	}
+	if !strings.Contains(logs.String(), `"project":"blind"`) {
+		t.Errorf("no warning for project blind in %s", logs.String())
+	}
+}
+
+func TestNumber(t *testing.T) {
+	for v, want := range map[float64]string{0.8: "0.8", 5.2e6: "5200000", 1234567: "1234570", 0.000012345678: "0.0000123457",
+		-45: "-45", 0: "0"} {
+		if got := number(v); got != want {
+			t.Errorf("number(%v) = %q, want %q", v, got, want)
+		}
 	}
 }

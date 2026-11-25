@@ -13,17 +13,28 @@ import (
 	"github.com/Ken-Technology/bobr/internal/core"
 )
 
-// metricsStore answers the stored states, or err, and counts its reads.
+// metricsStore answers the live alerts and the stored states, or err, and counts its reads.
 type metricsStore struct {
 	core.Store
-	states []core.AlertState
-	err    error
-	reads  int
+	objects []core.Object // demo's live alerts
+	states  []core.AlertState
+	err     error
+	reads   int
 }
 
 func (m *metricsStore) ListProjects(context.Context) ([]string, error) {
 	m.reads++
 	return []string{"demo", "empty"}, m.err
+}
+
+func (m *metricsStore) ListObjects(_ context.Context, project string, kind core.Kind) ([]core.Object, error) {
+	if kind != core.KindAlert {
+		return nil, errors.New("want alerts")
+	}
+	if project != "demo" {
+		return nil, nil
+	}
+	return m.objects, nil
 }
 
 func (m *metricsStore) AlertStates(_ context.Context, project, alert string) ([]core.AlertState, error) {
@@ -40,7 +51,7 @@ func (m *metricsStore) AlertStates(_ context.Context, project, alert string) ([]
 }
 
 func TestFiringMetrics(t *testing.T) {
-	st := &metricsStore{states: []core.AlertState{
+	st := &metricsStore{objects: []core.Object{alertObject("spend", `{}`), alertObject("support-errors", `{"by":"vendor"}`)}, states: []core.AlertState{
 		{Project: "demo", Alert: "support-errors", Series: "fake-a", State: StateFiring},
 		{Project: "demo", Alert: "support-errors", Series: "fake-b", State: StateFiring},
 		{Project: "demo", Alert: "support-errors", Series: "fake-c", State: StatePending},
@@ -82,5 +93,32 @@ func TestFiringMetrics(t *testing.T) {
 	now = t0.Add(31 * time.Second)
 	if fresh := f.Metrics(); st.reads != 3 || len(fresh) != 0 {
 		t.Fatalf("after the error: %d reads, %+v; want no gauges", st.reads, fresh)
+	}
+}
+
+// Only live alerts have a gauge: a deleted alert's states stay in the store, and its gauge would read firing for good.
+// A disabled alert reads 0, and a series an alert without by no longer has is not counted.
+func TestFiringMetricsLiveAlerts(t *testing.T) {
+	st := &metricsStore{
+		objects: []core.Object{
+			alertObject("off", `{"disabled":true}`),
+			alertObject("spend", `{}`),
+		},
+		states: []core.AlertState{
+			{Project: "demo", Alert: "deleted", Series: "", State: StateFiring},
+			{Project: "demo", Alert: "off", Series: "", State: StateFiring},
+			{Project: "demo", Alert: "spend", Series: "", State: StateOK},
+			{Project: "demo", Alert: "spend", Series: "fake-a", State: StateFiring}, // written while spend had by
+		},
+	}
+	got := (&Firing{Store: st}).Metrics()
+	want := map[string]float64{"off": 0, "spend": 0}
+	if len(got) != len(want) {
+		t.Fatalf("metrics %+v, want gauges for off and spend only", got)
+	}
+	for _, m := range got {
+		if v, ok := want[m.Labels["alert"]]; !ok || m.Value != v {
+			t.Errorf("gauge %+v, want %v", m, want)
+		}
 	}
 }
