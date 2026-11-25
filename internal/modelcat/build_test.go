@@ -325,12 +325,15 @@ func TestBuildSpecPrices(t *testing.T) {
 		t.Errorf("vendorPrice(fake-b) = %+v", p)
 	}
 
-	// The catalog's price is the standard one: a flex entry and a service-tier entry carry their own.
+	// The catalog's price is the standard one: a flex entry and a service-tier entry with a price of their own carry
+	// it; an entry with no price billed at the model's price and still does.
 	from = swift2()
 	from.Route = []core.Tier{{Vendors: []core.RouteVendor{
 		{Vendor: "fake-a", VendorModel: "swift-2"},
 		{Vendor: "fake-a", VendorModel: "swift-2", Lane: core.LaneFlex, Price: &core.Price{Input: 1, Output: 4}},
 		{Vendor: "fake-a", VendorModel: "swift-2", ServiceTier: "priority"},
+		{Vendor: "fake-a", VendorModel: "swift-2", ServiceTier: "priority", Price: &core.Price{Input: 5, Output: 20}},
+		{Vendor: "fake-a", VendorModel: "swift-2", Lane: core.LaneBatch},
 	}}}
 	got, err = s.buildSpec(context.Background(), st.snap, from, swift3(), map[string]core.Listing{"fake-a": listing("fake-a", "swift-3", "acme/swift-3")})
 	if err != nil {
@@ -340,14 +343,20 @@ func TestBuildSpecPrices(t *testing.T) {
 		t.Errorf("lanes: model price %+v, want the sync entry's %+v", got.Price, wantA)
 	}
 	vs := got.Route[0].Vendors
-	if len(vs) != 3 || vs[0].Price != nil {
-		t.Fatalf("lanes: route %+v, want three entries, the sync one on the model's price", vs)
+	if len(vs) != 5 || vs[0].Price != nil {
+		t.Fatalf("lanes: route %+v, want five entries, the sync one on the model's price", vs)
 	}
 	if want := (core.Price{Input: 1, Output: 4, Source: "carried"}); vs[1].Price == nil || !reflect.DeepEqual(*vs[1].Price, want) {
 		t.Errorf("flex entry price %+v, want %+v", vs[1].Price, want)
 	}
-	if want := (core.Price{Input: 2, Output: 8, Source: "carried"}); vs[2].Price == nil || !reflect.DeepEqual(*vs[2].Price, want) {
-		t.Errorf("priority entry price %+v, want %+v", vs[2].Price, want)
+	if vs[2].Price != nil {
+		t.Errorf("priority entry with no price: price %+v, want none (the model's)", vs[2].Price)
+	}
+	if want := (core.Price{Input: 5, Output: 20, Source: "carried"}); vs[3].Price == nil || !reflect.DeepEqual(*vs[3].Price, want) {
+		t.Errorf("priority entry with a price: price %+v, want %+v", vs[3].Price, want)
+	}
+	if vs[4].Price != nil {
+		t.Errorf("batch entry with no price: price %+v, want none (the model's)", vs[4].Price)
 	}
 
 	// A vendor bound to no provider and a listing with no price carry the old model's price.

@@ -353,6 +353,31 @@ func TestAfterMoveHooks(t *testing.T) {
 	}
 }
 
+// A carried price on any entry of a vendor makes its price line unknown, not only one on the vendor's first entry.
+func TestMovePriceLineCarried(t *testing.T) {
+	onlyGates(t, basicAndBuild)
+	onlySteps(t)
+	s, st, p := swiftPlan(t, listing("fake-a", "swift-3", "acme/swift-3"))
+	s.Estimator = unknownEstimator{}
+	st.offers = []core.Offer{{Provider: "demo-a", ProviderModel: "swift-3", ModelID: "acme/swift-3", Price: core.Price{Input: 3, Output: 12}}}
+	p.FromSpec.Route = []core.Tier{{Vendors: []core.RouteVendor{
+		{Vendor: "fake-a", VendorModel: "swift-2"},
+		{Vendor: "fake-a", VendorModel: "swift-2", Lane: core.LaneBatch, Price: &core.Price{Input: 1, Output: 4}},
+	}}}
+	if err := s.planFamily(context.Background(), p, &RunResult{}); err != nil {
+		t.Fatal(err)
+	}
+	var msg core.MoveMessage
+	if len(st.notices) != 1 || json.Unmarshal(st.notices[0].Data, &msg) != nil {
+		t.Fatalf("notices %+v, want one family.moved", st.notices)
+	}
+	want := []core.PriceLine{{Vendor: "fake-a", Old: core.Price{Input: 2, Output: 8}, New: core.Price{Input: 3, Output: 12, Source: "catalog"},
+		Unknown: true}}
+	if !reflect.DeepEqual(msg.Prices, want) {
+		t.Errorf("price lines %+v, want %+v", msg.Prices, want)
+	}
+}
+
 // A caller that goes away once the family is written still gets the whole move: the move row and the notice.
 func TestMoveFinishesWhenCallerGone(t *testing.T) {
 	onlyGates(t, basicAndBuild)

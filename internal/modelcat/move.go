@@ -77,9 +77,8 @@ func (s *Service) move(ctx context.Context, p *famPlan, m core.CatalogModel, rr 
 		if _, ok := routeVendor(p.ToSpec, v.Vendor); !ok {
 			continue
 		}
-		next := vendorPrice(p.ToSpec, v.Vendor)
-		msg.Prices = append(msg.Prices, core.PriceLine{Vendor: v.Vendor, Old: vendorPrice(p.FromSpec, v.Vendor), New: next,
-			Unknown: next.Source == "carried"})
+		msg.Prices = append(msg.Prices, core.PriceLine{Vendor: v.Vendor, Old: vendorPrice(p.FromSpec, v.Vendor),
+			New: vendorPrice(p.ToSpec, v.Vendor), Unknown: carried(p.ToSpec, v.Vendor)})
 	}
 	msg.Moved, msg.Pinned = familyUsers(before, p.Name, members)
 
@@ -111,6 +110,19 @@ func (s *Service) move(ctx context.Context, p *famPlan, m core.CatalogModel, rr 
 		}
 	}
 	return stored, change, notice, nil
+}
+
+// carried reports whether any entry of the vendor in the spec's route bills at a carried price: its own, or the
+// model's when it has none. A flex, batch or service-tier entry after the vendor's first can carry one.
+func carried(spec core.ModelSpec, vendor string) bool {
+	for _, tier := range spec.Route {
+		for _, rv := range tier.Vendors {
+			if rv.Vendor == vendor && (rv.Price == nil && spec.Price.Source == "carried" || rv.Price != nil && rv.Price.Source == "carried") {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // followReason is the reason of a move the planner writes: "follow latest: acme/swift-3 served by fake-a since

@@ -167,9 +167,10 @@ func (s *Service) buildSpec(ctx context.Context, snap *core.Snapshot, from core.
 // buildPrice is one kept route entry's price: the offer's (source catalog) when the vendor's prices may come from
 // the catalog and the offer has one; else a price the listing carries (source listing); else, and always for a
 // vendor whose prices are manual, the old entry's own price or the old model's (source carried). The catalog and
-// a listing give one standard price, so a flex, batch or service-tier entry always carries its own.
+// a listing give one standard price, so a flex, batch or service-tier entry with a price of its own carries it; one
+// with no price billed at the model's price and so takes the standard price, like the vendor's sync entry.
 func buildPrice(vc *core.VendorCatalog, offer core.Offer, hasOffer bool, l core.Listing, from core.ModelSpec, rv core.RouteVendor) core.Price {
-	carry := vc != nil && vc.Prices == "manual" || rv.LaneOf() != core.LaneSync || rv.ServiceTier != ""
+	carry := vc != nil && vc.Prices == "manual" || rv.Price != nil && (rv.LaneOf() != core.LaneSync || rv.ServiceTier != "")
 	if !carry && hasOffer && priced(offer.Price) {
 		p := offer.Price
 		p.Source = "catalog"
