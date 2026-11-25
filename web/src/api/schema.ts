@@ -9690,6 +9690,16 @@ export interface components {
             change_id: number;
             /** Format: date-time */
             created_at: string;
+            /**
+             * Format: int64
+             * @description The change this version's change reverted, when it was a revert.
+             */
+            revert_of?: number;
+            /**
+             * @description The prompt's type at this version; absent for a delete.
+             * @enum {string}
+             */
+            type?: "text" | "chat";
         };
         PromptDiff: {
             name: string;
