@@ -2653,14 +2653,24 @@ paths:
       operationId: planExperiment
       tags: [admin]
       summary: How many units and days a test on this operation needs
+      description: >-
+        Reads one call metric's baseline mean and per-unit variance from the
+        operation's trusted gateway calls since the start of the window, with
+        any experiment, then answers the smallest units per arm at which a
+        50/50 test finds the relative change mde, for a fixed test and for a
+        sequential one, and the days each takes at the traffic share. Outcome
+        and score metrics answer 400.
       x-bobr-role: read
       parameters:
         - name: metric
           in: query
+          required: true
+          description: A call metric, such as cost_per_call.
           schema:
             type: string
         - name: mde
           in: query
+          required: true
           description: The smallest relative change worth finding.
           schema:
             type: number
@@ -2672,12 +2682,14 @@ paths:
             type: number
             exclusiveMinimum: 0
             maximum: 0.2
+            default: 0.05
         - name: power
           in: query
           schema:
             type: number
-            exclusiveMinimum: 0
-            exclusiveMaximum: 1
+            minimum: 0.5
+            maximum: 0.99
+            default: 0.8
         - name: share
           in: query
           description: The share of the operation's traffic the test gets, both arms together.
@@ -2688,10 +2700,12 @@ paths:
             default: 1
         - name: since
           in: query
-          description: Read the baseline from calls at or after this time.
+          description: >-
+            Read the baseline from calls at or after this time: an RFC 3339
+            time, a number of days back from now such as 14d, or a duration
+            back from now such as 36h. 14 days back when left out.
           schema:
             type: string
-            format: date-time
         - name: variant
           in: query
           description: Read the baseline from this variant's calls; every variant when left out.
@@ -11389,7 +11403,7 @@ components:
     Plan:
       type: object
       description: How many units and days a test needs.
-      required: [operation, metric, mde, alpha, power, share, since, baseline, unit_variance, units_per_day, units_per_arm, days, days_fixed]
+      required: [operation, metric, mde, alpha, power, share, since, units, baseline, unit_variance, units_per_day, units_per_arm, days, days_fixed]
       properties:
         operation:
           type: string
@@ -11406,12 +11420,18 @@ components:
         since:
           type: string
           format: date-time
+        units:
+          type: integer
+          format: int64
+          description: The units the baseline read.
         baseline:
           type: number
         unit_variance:
           type: number
+          description: The variance of one unit's contribution, n times the variance of the baseline.
         units_per_day:
           type: number
+          description: The units over the days with calls, at least 1.
         units_per_arm:
           $ref: "#/components/schemas/PlanCounts"
         days:
