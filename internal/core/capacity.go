@@ -141,8 +141,8 @@ type BillReconcileRow struct {
 	LedgerTrustedUSD float64  `json:"ledger_trusted_usd"`
 	LedgerUSD        float64  `json:"ledger_usd"`
 	BilledUSD        *float64 `json:"billed_usd,omitempty"`
-	Diff             float64  `json:"diff"`     // billed - trusted
-	DiffPct          float64  `json:"diff_pct"` // diff / trusted, 0 when trusted is 0
+	Diff             float64  `json:"diff"`     // billed - ledger_usd (all rows)
+	DiffPct          float64  `json:"diff_pct"` // diff / max(billed, ledger_usd), 0 when both are 0
 	Flag             bool     `json:"flag"`     // |diff_pct| above the tolerance
 }
 
