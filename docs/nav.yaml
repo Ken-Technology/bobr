@@ -77,5 +77,6 @@ pages:
   - {path: catalog-file.md, section: Reference, title: The catalog file format, owner: catalog}
   - {path: prompts.md, section: Concepts, title: Prompts, owner: prompts 04}
   - {path: prompts-git.md, section: Concepts, title: Prompts in git, owner: prompts 12}
+  - {path: prompts-promotion.md, section: Concepts, title: Promoting prompts, owner: prompts 08}
   - {path: prompts-langfuse.md, section: Surfaces, title: Prompts from a Langfuse SDK, owner: prompts 11}
   - {path: prompts-import.md, section: Recipes, title: Import prompts from Langfuse, owner: prompts 13}

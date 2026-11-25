@@ -14,8 +14,8 @@ import (
 )
 
 // TestWireTenancy: the built parts carry the tenancy resolver wrapper, the tenant key box and the verifier stub.
-// The adapters wrapper (media timeout defaults) sits outside the tenancy one, so the test unwraps it first; a
-// workstream that adds another outer wrapper unwraps it here.
+// The adapters wrapper (media timeout defaults) and the budgets wrapper sit outside the tenancy one, so the test
+// unwraps every outer wrapper first; a workstream that adds another gives it an Unwrap method.
 func TestWireTenancy(t *testing.T) {
 	st := testdb.Store(t)
 	p, err := Wire(config.Config{MasterKey: make([]byte, 32)}, st, slog.New(slog.DiscardHandler), "test")
@@ -23,7 +23,11 @@ func TestWireTenancy(t *testing.T) {
 		t.Fatal(err)
 	}
 	resolver := p.Resolver
-	if u, ok := resolver.(interface{ Unwrap() core.Resolver }); ok { // adapters: media timeout defaults
+	for { // budgets: the budget resolver step; adapters: media timeout defaults
+		u, ok := resolver.(interface{ Unwrap() core.Resolver })
+		if !ok {
+			break
+		}
 		resolver = u.Unwrap()
 	}
 	if _, ok := resolver.(*tenancy.Resolver); !ok {

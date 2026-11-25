@@ -1,0 +1,13 @@
+{
+  "status": 400,
+  "headers": {},
+  "body": {
+    "error": {
+      "message": "Invalid value: 'hd'. Supported values are: 'low', 'medium', 'high', and 'auto'.",
+      "type": "invalid_request_error",
+      "param": "quality",
+      "code": "invalid_value"
+    }
+  },
+  "kind": "bad_request"
+}
