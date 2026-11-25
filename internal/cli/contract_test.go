@@ -50,6 +50,8 @@ var contractArgs = map[string][]string{
 	"notice show": {"7"},
 	// query needs a measure (or a view).
 	"query": {"--measure", "calls"},
+	// batch add's --rows is JSONL, which contractFile, a registry file, is not.
+	"batch add": {"sample-1", "--rows", "testdata/batch-rows.jsonl"},
 	// channel set needs a valid type, and a webhook needs a URL.
 	"channel set": {"hook", "--type", "webhook", "--url", "http://127.0.0.1:9/hook", "--reason", "test"},
 	// otel replay's --since must be a time or a duration.
@@ -68,6 +70,12 @@ var contractFile string
 var contractNotAudited = map[string]string{
 	"otel test": "sends one test span to the exporter; changes nothing",
 	"query":     "runs a read-only analytics query; changes nothing",
+	// batch: the job commands.
+	"batch create": "a batch job is not registry config: the job routes have no dry run",
+	"batch add":    "a batch job is not registry config: the job routes have no dry run",
+	"batch start":  "a batch job is not registry config: the job routes have no dry run",
+	"batch close":  "a batch job is not registry config: the job routes have no dry run",
+	"batch cancel": "a batch job is not registry config: the job routes have no dry run",
 
 	"otel replay": "exports stored calls again: it changes no config",
 
