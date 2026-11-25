@@ -16,6 +16,7 @@ import (
 	"github.com/Ken-Technology/bobr/internal/adapter/anthropic"
 	"github.com/Ken-Technology/bobr/internal/adapter/openai"
 	"github.com/Ken-Technology/bobr/internal/adapter/wire"
+	obsalerts "github.com/Ken-Technology/bobr/internal/alerts"
 	"github.com/Ken-Technology/bobr/internal/api"
 	"github.com/Ken-Technology/bobr/internal/batch"
 	"github.com/Ken-Technology/bobr/internal/budget"
@@ -29,6 +30,7 @@ import (
 	"github.com/Ken-Technology/bobr/internal/hold"
 	"github.com/Ken-Technology/bobr/internal/ledger"
 	"github.com/Ken-Technology/bobr/internal/media"
+	"github.com/Ken-Technology/bobr/internal/metrics"
 	"github.com/Ken-Technology/bobr/internal/modelcat"
 	"github.com/Ken-Technology/bobr/internal/notify"
 	"github.com/Ken-Technology/bobr/internal/otel"
@@ -204,6 +206,16 @@ func Wire(cfg config.Config, st core.Store, log *slog.Logger, version string) (a
 	p.Jobs = append(p.Jobs, api.Job{Name: "observability.export", Every: time.Second, PerProcess: true,
 		Run:   func(ctx context.Context, _ *api.API) error { return otelExporter.Flush(ctx) },
 		Drain: otelExporter.Drain})
+	// The alerts: one pass a minute in one process at a time (the job lock), with the notifier read on each pass,
+	// and the firing gauge every process reports from the stored states.
+	firing := &obsalerts.Firing{Store: p.Store}
+	p.Metrics = append(p.Metrics, firing)
+	p.Jobs = append(p.Jobs, api.Job{Name: "observability.alerts", Every: time.Minute,
+		Run: func(ctx context.Context, a *api.API) error {
+			ap := a.Parts()
+			return obsalerts.Pass(ctx, ap.Store, ap.Notifier, ap.Clock.Now(), ap.Log)
+		}})
+
 	channels := notify.New(p.Store, p.Box, client, p.Log)
 	p.Metrics = append(p.Metrics, channels)
 	health := notify.NewHealth(p.Log)
@@ -212,6 +224,12 @@ func Wire(cfg config.Config, st core.Store, log *slog.Logger, version string) (a
 			ap := a.Parts()
 			return health.Round(ctx, ap.Store, ap.Notifier, ap.Metrics, ap.Clock.Now())
 		}})
+
+	callMetrics := metrics.NewObserver()
+	p.Metrics = append(p.Metrics, callMetrics)
+	if lw, ok := p.Ledger.(interface{ Stats() ledger.Stats }); ok {
+		p.Metrics = append(p.Metrics, metrics.Ledger{Stats: lw.Stats})
+	}
 
 	// observability: OTLP ingest (task 08)
 	ingest := otlp.New(p.Store, p.Registry, p.Capturer, p.Clock, log, otlp.Options{PublicURL: cfg.PublicURL})
@@ -242,6 +260,7 @@ func Wire(cfg config.Config, st core.Store, log *slog.Logger, version string) (a
 	p.Observer = simple.Observers{
 		// observability: spans and the analytics feed.
 		otelExporter,
+		callMetrics,
 	}
 
 	p.Admitter = simple.Admitters{
