@@ -503,12 +503,3 @@ func TestFamilyStatusRoute(t *testing.T) {
 		t.Errorf("bobr family status printed:\n%s", out)
 	}
 }
-
-func mustJSON(t *testing.T, v any) string {
-	t.Helper()
-	b, err := json.Marshal(v)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return string(b)
-}
