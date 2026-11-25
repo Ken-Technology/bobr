@@ -15,6 +15,7 @@ import (
 	abjob "github.com/Ken-Technology/bobr/internal/ab/job"
 	"github.com/Ken-Technology/bobr/internal/adapter/anthropic"
 	"github.com/Ken-Technology/bobr/internal/adapter/deepgram"
+	"github.com/Ken-Technology/bobr/internal/adapter/mapped"
 	"github.com/Ken-Technology/bobr/internal/adapter/mistral"
 	"github.com/Ken-Technology/bobr/internal/adapter/openai"
 	"github.com/Ken-Technology/bobr/internal/adapter/wire"
@@ -141,7 +142,9 @@ func Wire(cfg config.Config, st core.Store, log *slog.Logger, version string) (a
 
 	// cache: the response cache.
 	// The response cache (internal/respcache). Cache tasks 03 (single flight) and 05 (buckets) each add one option line.
-	cacheOpts := []respcache.Option{}
+	cacheOpts := []respcache.Option{
+		respcache.WithSingleFlight(0),
+	}
 	respCache, err := respcache.New(respcache.Config{Store: p.Store, Registry: p.Registry, Master: cfg.MasterKey,
 		Clock: p.Clock, Log: log}, cacheOpts...)
 	if err != nil {
@@ -149,6 +152,8 @@ func Wire(cfg config.Config, st core.Store, log *slog.Logger, version string) (a
 	}
 	p.Jobs = append(p.Jobs, respCache.HitsJob())
 	p.Closers = append(p.Closers, respCache.Close)
+	p.CacheAdmin = respcache.NewAdmin(p.Store, p.Clock)
+	p.Jobs = append(p.Jobs, respcache.SweepJob())
 	// The cache planner (internal/promptcache): one step per line. Cache tasks 07 (Fingerprint, Record),
 	// 12 (Source, Apply) and 13 (Hold) each change their own lines.
 	cachePlanner := promptcache.Chain{
@@ -204,6 +209,20 @@ func Wire(cfg config.Config, st core.Store, log *slog.Logger, version string) (a
 
 	// catalog: the model catalog.
 	p.Catalog = modelcat.New(modelcat.Options{Store: p.Store, Registry: p.Registry, Box: p.Box, Client: client, Clock: p.Clock, Log: log, Config: cfg})
+	// catalog: the scheduler runs every source that is due, one process at a time. A process's first round, at
+	// start, does nothing: the first fetch waits a minute, so a process that is starting (or a test server whose
+	// project is being made) fetches nothing before it is up.
+	fetchStarted := false // rounds of one job never overlap in a process
+	p.Jobs = append(p.Jobs, api.Job{Name: "catalog.fetch", Every: time.Minute, Run: func(ctx context.Context, a *api.API) error {
+		if !fetchStarted {
+			fetchStarted = true
+			return nil
+		}
+		if cat := a.Parts().Catalog; cat != nil {
+			return cat.FetchDue(ctx, a)
+		}
+		return nil
+	}})
 
 	// adapters: the vendor adapters beyond openai and anthropic.
 	p.MediaMaxBytes, p.SpeechMaxBytes, p.MediaFetchOff = cfg.MediaMaxBytes, cfg.SpeechMaxBytes, cfg.MediaFetchOff
@@ -214,6 +233,8 @@ func Wire(cfg config.Config, st core.Store, log *slog.Logger, version string) (a
 	p.Adapters["deepgram"] = deepgram.New(client)
 
 	p.Adapters["mistral"] = mistral.New(client)
+
+	p.Adapters["mapped"] = mapped.New(client)
 
 	// observability: the spans and the analytics feed.
 	otelCaptures, _ := p.Capturer.(otel.CaptureReader)
