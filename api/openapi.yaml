@@ -2992,7 +2992,20 @@ paths:
         tenant's keys.
       x-bobr-role: call
       parameters:
-        - $ref: "#/components/parameters/Limit"
+        - name: vendor
+          in: query
+          description: Only keys for this vendor.
+          schema:
+            type: string
+            maxLength: 256
+        - name: limit
+          in: query
+          description: Keys per page. Default 100, max 500.
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 500
+            default: 100
         - name: cursor
           in: query
           description: Opaque, the `next_cursor` of the previous page.
@@ -3028,7 +3041,14 @@ paths:
           schema:
             type: string
             maxLength: 256
-        - $ref: "#/components/parameters/Limit"
+        - name: limit
+          in: query
+          description: Keys per page. Default 100, max 500.
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 500
+            default: 100
         - name: cursor
           in: query
           description: Opaque, the `next_cursor` of the previous page.

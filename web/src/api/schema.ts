@@ -13173,8 +13173,10 @@ export interface operations {
     listTenantKeys: {
         parameters: {
             query?: {
-                /** @description Page size. Default 50, max 500. */
-                limit?: components["parameters"]["Limit"];
+                /** @description Only keys for this vendor. */
+                vendor?: string;
+                /** @description Keys per page. Default 100, max 500. */
+                limit?: number;
                 /** @description Opaque, the `next_cursor` of the previous page. */
                 cursor?: string;
             };
@@ -13207,8 +13209,8 @@ export interface operations {
             query?: {
                 /** @description Only keys for this vendor. */
                 vendor?: string;
-                /** @description Page size. Default 50, max 500. */
-                limit?: components["parameters"]["Limit"];
+                /** @description Keys per page. Default 100, max 500. */
+                limit?: number;
                 /** @description Opaque, the `next_cursor` of the previous page. */
                 cursor?: string;
             };
