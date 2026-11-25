@@ -81,6 +81,12 @@ func (a *API) authenticate(w http.ResponseWriter, r *http.Request, f ErrorFormat
 	if key == "" && f == FormatAnthropic {
 		key = strings.TrimSpace(r.Header.Get("x-api-key"))
 	}
+	if key == "" && f == FormatLangfuse {
+		// Langfuse SDKs send the key as the Basic auth password; the user name is their public key.
+		if _, password, ok := r.BasicAuth(); ok {
+			key = strings.TrimSpace(password)
+		}
+	}
 	if key == "" {
 		msg := "missing API key"
 		// The web app's session, on admin routes only, and never for a request that sent Authorization.

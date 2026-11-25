@@ -93,8 +93,6 @@ func TestPromptRoutesNotBuilt(t *testing.T) {
 		{"POST /admin/v1/playground/runs", "/admin/v1/playground/runs", `{"columns":[{"operation":"support.reply"}]}`},
 		{"GET /v1/prompts/{name}", "/v1/prompts/support%2Fa", ""},
 		{"GET /v1/prompts", "/v1/prompts", ""},
-		{"GET /api/public/v2/prompts/{name}", "/api/public/v2/prompts/support%2Fa", ""},
-		{"GET /api/public/v2/prompts", "/api/public/v2/prompts", ""},
 	} {
 		method, _, _ := strings.Cut(c.pattern, " ")
 		resp, body := srv.Do(t, method, c.path, c.body, core.HeaderReason, "test")

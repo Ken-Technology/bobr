@@ -4678,7 +4678,8 @@ paths:
       description: |
         Langfuse's public prompt API, so a Langfuse SDK can fetch prompts
         from bobr: `label` (default `production`) or `version`; with
-        `resolve=false`, includes stay as dependency tags. Errors are
+        `resolve=false`, includes stay as dependency tags. With
+        `If-None-Match` equal to its `ETag`, answers 304. Errors are
         Langfuse's `{"message", "error"}`.
       x-bobr-role: call
       security:
@@ -4700,13 +4701,22 @@ paths:
           schema:
             type: boolean
             default: true
+        - $ref: "#/components/parameters/IfNoneMatch"
       responses:
         "200":
           description: The prompt.
+          headers:
+            ETag:
+              $ref: "#/components/headers/ETag"
           content:
             application/json:
               schema:
                 $ref: "#/components/schemas/LangfusePrompt"
+        "304":
+          description: The prompt has not changed since the `ETag` sent; no body.
+          headers:
+            ETag:
+              $ref: "#/components/headers/ETag"
         "400":
           $ref: "#/components/responses/LangfuseFailed"
         "401":
@@ -4752,6 +4762,7 @@ paths:
           schema:
             type: integer
             minimum: 1
+            maximum: 100
             default: 50
       responses:
         "200":

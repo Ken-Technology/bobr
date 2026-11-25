@@ -2434,7 +2434,8 @@ export interface paths {
          * One prompt in Langfuse's shape
          * @description Langfuse's public prompt API, so a Langfuse SDK can fetch prompts
          *     from bobr: `label` (default `production`) or `version`; with
-         *     `resolve=false`, includes stay as dependency tags. Errors are
+         *     `resolve=false`, includes stay as dependency tags. With
+         *     `If-None-Match` equal to its `ETag`, answers 304. Errors are
          *     Langfuse's `{"message", "error"}`.
          */
         get: operations["langfuseGetPrompt"];
@@ -14620,7 +14621,10 @@ export interface operations {
                 version?: number;
                 resolve?: boolean;
             };
-            header?: never;
+            header?: {
+                /** @description The `ETag` of an earlier answer; the route answers 304 while it still holds. */
+                "If-None-Match"?: components["parameters"]["IfNoneMatch"];
+            };
             path: {
                 /** @description A prompt name, 1-256 characters of segments of a-z, 0-9, ".", "_" and "-", each starting with a letter or digit, joined by "/" and sent as %2F, with no "..". */
                 name: components["parameters"]["PromptName"];
@@ -14632,11 +14636,20 @@ export interface operations {
             /** @description The prompt. */
             200: {
                 headers: {
+                    ETag: components["headers"]["ETag"];
                     [name: string]: unknown;
                 };
                 content: {
                     "application/json": components["schemas"]["LangfusePrompt"];
                 };
+            };
+            /** @description The prompt has not changed since the `ETag` sent; no body. */
+            304: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             400: components["responses"]["LangfuseFailed"];
             401: components["responses"]["LangfuseFailed"];
