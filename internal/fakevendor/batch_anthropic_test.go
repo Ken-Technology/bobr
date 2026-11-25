@@ -259,7 +259,8 @@ func TestMessageBatchScript(t *testing.T) {
 	}
 
 	// A cancel of a batch that ended only counts.
-	again := fakeJSON(t, func() []byte { _, _, b := msgCall(t, v, "POST", fmt.Sprintf("/v1/messages/batches/%s/cancel", id), ""); return b }())
+	_, _, b = msgCall(t, v, "POST", fmt.Sprintf("/v1/messages/batches/%s/cancel", id), "")
+	again := fakeJSON(t, b)
 	if again["processing_status"] != "ended" || again["cancel_initiated_at"] != canceled["cancel_initiated_at"] || v.Batches()[len(recs)-1].Cancels != 2 {
 		t.Fatalf("cancel after the end: %v", again)
 	}

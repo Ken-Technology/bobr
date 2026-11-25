@@ -410,7 +410,9 @@ func TestBatchResultMap(t *testing.T) {
 		t.Fatalf("%d results, want %d", len(got), len(lines))
 	}
 	billed := core.Usage{InputTokens: 10, OutputTokens: 3}
-	usageIs := func(u core.Usage, want core.Usage) bool { return u.InputTokens == want.InputTokens && u.OutputTokens == want.OutputTokens }
+	usageIs := func(u core.Usage, want core.Usage) bool {
+		return u.InputTokens == want.InputTokens && u.OutputTokens == want.OutputTokens
+	}
 
 	if r := got["ok"]; r.Status != "succeeded" || r.Err != nil || r.Response == nil || r.Response.Content[0].Text != "Fine." || !usageIs(r.Usage, billed) {
 		t.Errorf("ok: %+v", r)
