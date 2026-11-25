@@ -67,7 +67,9 @@ func (s *memStore) stored() []core.VerdictRow {
 	return append([]core.VerdictRow(nil), s.rows...)
 }
 
-func (s *memStore) ListVerdicts(context.Context, string, string) ([]core.VerdictRow, error) { return nil, nil }
+func (s *memStore) ListVerdicts(context.Context, string, string) ([]core.VerdictRow, error) {
+	return nil, nil
+}
 
 func (s *memStore) SweepVerdicts(_ context.Context, now time.Time) (int64, error) {
 	s.mu.Lock()
@@ -121,8 +123,8 @@ type logLine struct {
 }
 
 func (h *logLines) Enabled(context.Context, slog.Level) bool { return true }
-func (h *logLines) WithAttrs([]slog.Attr) slog.Handler        { return h }
-func (h *logLines) WithGroup(string) slog.Handler             { return h }
+func (h *logLines) WithAttrs([]slog.Attr) slog.Handler       { return h }
+func (h *logLines) WithGroup(string) slog.Handler            { return h }
 func (h *logLines) Handle(_ context.Context, r slog.Record) error {
 	h.mu.Lock()
 	defer h.mu.Unlock()

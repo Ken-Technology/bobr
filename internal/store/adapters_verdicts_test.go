@@ -267,7 +267,7 @@ func TestVerdictStoreSweep(t *testing.T) {
 	}
 	expired := row("c1", now.Add(-time.Hour), now.Add(-time.Second))
 	kept := row("c2", now.Add(-time.Hour), now.Add(time.Second))
-	old := row("c3", now.AddDate(0, 0, -401), now.Add(time.Hour))     // its rollup day is deleted
+	old := row("c3", now.AddDate(0, 0, -401), now.Add(time.Hour))    // its rollup day is deleted
 	recent := row("c4", now.AddDate(0, 0, -399), now.Add(time.Hour)) // its rollup day is kept
 	if err := st.InsertVerdicts(ctx, []core.VerdictRow{expired, kept, old, recent}); err != nil {
 		t.Fatal(err)
