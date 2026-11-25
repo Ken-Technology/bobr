@@ -5561,6 +5561,15 @@ export interface components {
             members?: {
                 [key: string]: "read" | "change" | "admin";
             };
+            /**
+             * @description Operation and group names that only an admin may change. Below
+             *     admin, a write to a listed operation, to an operation in a listed
+             *     group, to a listed group, or to an override that reaches one (an
+             *     override that names no operation and no group included) answers
+             *     403 forbidden. A name that matches nothing is allowed, so an
+             *     operation can be locked before it exists.
+             */
+            admin_only?: string[];
             ab?: components["schemas"]["ABSettings"];
             catalog?: components["schemas"]["CatalogSettings"];
             prompts?: components["schemas"]["PromptSettings"];
@@ -5728,6 +5737,11 @@ export interface components {
             created_at: string;
             /** Format: date-time */
             expires_at: string;
+        };
+        /** @description The verdict rows of one call. */
+        CallVerdicts: {
+            call_id: string;
+            verdicts: components["schemas"]["VerdictRow"][];
         };
         /** @description One item to judge. It has exactly one of `text`, `json` and `parts`. */
         EvalItem: {
@@ -6980,7 +6994,7 @@ export interface components {
              * @description Image output tokens; part of output_tokens.
              */
             image_output_tokens?: number;
-            /** @description bobr counted `units` itself because the vendor reported none. */
+            /** @description bobr counted this usage (units or tokens) itself because the vendor reported none; the cost is an estimate. */
             units_counted?: boolean;
             /**
              * @description Facts about the call that unit rules match on, such as `size` or
@@ -14494,12 +14508,19 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The call's verdict rows. Adapters task 06 fills this in. */
+            /**
+             * @description The call's verdict rows, one per item and question, ordered by
+             *     item id, then question id. A call with none (sensitive, failed,
+             *     not an evaluation, unknown, or another project's) answers an empty
+             *     list.
+             */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["CallVerdicts"];
+                };
             };
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];

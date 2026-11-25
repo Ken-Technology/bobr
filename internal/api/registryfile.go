@@ -146,6 +146,18 @@ func (a *API) applyRegistry(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if p.Role != core.RoleAdmin {
+			// tenancy: what the project's admin_only setting locks, before NeedsAdmin so its message wins.
+			snap, err := a.p.Registry.Snapshot(p.Project)
+			if err != nil {
+				a.writeStoreError(w, FormatAdmin, err)
+				return
+			}
+			for _, c := range changes {
+				if msg := adminOnlyRefusal(snap, c.Kind, c.Name, c.Before, c.After); msg != "" {
+					writeError(w, FormatAdmin, http.StatusForbidden, "forbidden", msg)
+					return
+				}
+			}
 			for _, c := range changes {
 				if core.NeedsAdmin(c.Kind, c.Before, c.After) {
 					writeError(w, FormatAdmin, http.StatusForbidden, "forbidden",

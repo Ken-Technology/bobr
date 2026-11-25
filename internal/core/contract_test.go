@@ -126,10 +126,11 @@ var contractCases = []contractCase{
 			Prompts: &PromptSettings{ProtectedLabels: []string{"production"}, Locked: []string{"billing/"}},
 			Tests:   &TestSettings{RunCapUSD: 2}, VerdictDays: 60,
 			Observability: &ObservabilitySettings{TraceURL: "https://traces.example.com/trace/{trace_id}"},
-			Batch:         &batchSettings},
+			Batch:         &batchSettings,
+			AdminOnly:     []string{"support.private"}},
 		keys: "defaults change_webhook_url webhook_secret_ref capture_days members ab catalog " +
 			"cache_max_bytes cache_max_ttl_seconds cache_hot_share cache_warm_share cache_fingerprint_days cache_notify " +
-			"prompts tests verdict_days observability batch",
+			"prompts tests verdict_days observability batch admin_only",
 		always: ""},
 	{name: "CacheHint", value: CacheHint{TTLSeconds: 300}, keys: "ttl_seconds", always: ""},
 	{name: "ContentPart", value: part,
