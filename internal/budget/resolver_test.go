@@ -134,6 +134,9 @@ func TestResolverCallsInnerOnce(t *testing.T) {
 	if inner.calls != 1 {
 		t.Errorf("the inner resolver was called %d times, want 1", inner.calls)
 	}
+	if u, ok := s.Resolver(inner).(interface{ Unwrap() core.Resolver }); !ok || u.Unwrap() != core.Resolver(inner) {
+		t.Error("the wrapper does not unwrap to the resolver it wraps")
+	}
 
 	boom := errors.New("boom")
 	inner = &stubResolver{err: boom}

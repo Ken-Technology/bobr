@@ -27,6 +27,9 @@ type resolver struct {
 	inner core.Resolver
 }
 
+// Unwrap is the resolver it wraps.
+func (r *resolver) Unwrap() core.Resolver { return r.inner }
+
 // testResolverHook, when set, is called by the wrapper's own step before it reads the budgets. Tests set
 // it to make the step panic.
 var testResolverHook func()
