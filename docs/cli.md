@@ -138,7 +138,7 @@ Five commands work on an object of any kind: `settings`, `vendor`, `model`, `gro
 
 ## `bobr privacy check`
 
-`bobr privacy check [--op O] [--tenant T]` lists each operation and variant that requires privacy, with the vendors of its route that meet it, and every pair no vendor meets: an override and an operation it reaches, or an operation whose own requirement nothing meets. A call of such a pair fails closed with `privacy_unmet`. It is also the MCP tool `privacy_check`.
+`bobr privacy check` lists each operation and variant that requires privacy, with the vendors of its route that meet it, and every pair no vendor meets: an override and an operation it reaches, or an operation whose own requirement nothing meets. A call of such a pair fails closed with `privacy_unmet`. `--op <operation>` keeps only that operation and its variants, and `--tenant <tenant>` only the overrides of that tenant. It is also the MCP tool `privacy_check`.
 
 ```
 operation support.private: zdr, met by fake-z
