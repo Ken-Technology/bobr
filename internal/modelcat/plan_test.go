@@ -5,6 +5,8 @@ package modelcat
 
 import (
 	"context"
+	"encoding/json"
+	"errors"
 	"reflect"
 	"slices"
 	"strings"
@@ -24,6 +26,17 @@ func onlyGates(t *testing.T, keep func(order int) bool) {
 }
 
 func basicGates(order int) bool { return order <= 30 }
+
+// basicAndBuild is the basic gates and gate 60, which builds the model.
+func basicAndBuild(order int) bool { return order <= 30 || order == gateFrom }
+
+// onlySteps keeps no registered pass or after-move hook for one test, but those it registers itself.
+func onlySteps(t *testing.T) {
+	t.Helper()
+	savedPasses, savedHooks := passes, afterMoves
+	passes, afterMoves = nil, nil
+	t.Cleanup(func() { passes, afterMoves = savedPasses, savedHooks })
+}
 
 // swiftPlan is family swift's plan on newCatStore, members acme/swift-1 to acme/swift-3 and the listings given.
 func swiftPlan(t *testing.T, listings ...core.Listing) (*Service, *catStore, *famPlan) {
@@ -155,6 +168,7 @@ func TestBasicGates(t *testing.T) {
 }
 
 func TestManualSkipsGates(t *testing.T) {
+	onlyGates(t, basicGates)
 	s, _, p := swiftPlan(t)
 	p.Manual = true
 	if v := s.selectMember(context.Background(), p, swift3()); v.Kind != "pass" {
@@ -241,5 +255,140 @@ func TestRegisterGateTwicePanics(t *testing.T) {
 			}()
 			registerGate(c.order, c.name, noop)
 		}()
+	}
+}
+
+// A member released the same day as the current one is one tie review item, and the family does not move.
+func TestPlanTieOnAnchorDate(t *testing.T) {
+	onlyGates(t, basicAndBuild)
+	same := core.CatalogModel{ID: "acme/swift-2b", Lab: "acme", Name: "swift-2b", Family: "acme/swift", ReleaseDate: "2026-06-01", Status: "ga"}
+	s, st, p := swiftPlan(t, listing("fake-a", "swift-2b", "acme/swift-2b"))
+	p.Members = slices.Insert(p.Members, 2, same)
+	if err := s.planFamily(context.Background(), p, &RunResult{}); err != nil {
+		t.Fatal(err)
+	}
+	if len(st.reviews) != 1 || st.reviews[0].Kind != "tie" || st.reviews[0].Subject != "family:swift:acme/swift-2b" {
+		t.Fatalf("review items %+v, want one tie for acme/swift-2b", st.reviews)
+	}
+	var details map[string]string
+	if err := json.Unmarshal(st.reviews[0].Details, &details); err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]string{"family": "swift", "current": "swift-2", "model": "acme/swift-2b", "release_date": "2026-06-01",
+		"reason": "acme/swift-2b has the same release date as swift-2 (acme/swift-2), 2026-06-01"}
+	if !reflect.DeepEqual(details, want) {
+		t.Errorf("tie details %v, want %v", details, want)
+	}
+	if len(st.puts) != 0 || p.To != "" {
+		t.Errorf("a tie wrote %+v", st.puts)
+	}
+}
+
+// The passes run by order before the families are planned, and one that fails does not stop the rest.
+func TestPlanPasses(t *testing.T) {
+	onlyGates(t, basicAndBuild)
+	onlySteps(t)
+	s, st, _ := swiftPlan(t)
+	s.Estimator = unknownEstimator{}
+	var ran []string
+	registerPass(20, "list", func(_ context.Context, _ *Service, project string, _ *RunResult, _ RunOptions) error {
+		ran = append(ran, "list:"+project)
+		st.listings = append(st.listings, listing("fake-a", "swift-3", "acme/swift-3"))
+		return nil
+	})
+	registerPass(10, "broken", func(context.Context, *Service, string, *RunResult, RunOptions) error {
+		ran = append(ran, "broken")
+		return errors.New("the pass failed")
+	})
+	rr := &RunResult{}
+	if err := s.plan(context.Background(), "demo", rr, RunOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(ran, []string{"broken", "list:demo"}) {
+		t.Errorf("passes ran %v, want broken then list, by order", ran)
+	}
+	// The planner saw the listing the pass added: the family moved.
+	if len(rr.Moves) != 1 || rr.Moves[0].ToCatalog != "acme/swift-3" || st.snap.Families["swift"].Current != "swift-3" {
+		t.Errorf("moves %+v, family %+v", rr.Moves, st.snap.Families["swift"])
+	}
+}
+
+// The after-move hooks run by order once the move row is stored. Evals a hook adds are stored with UpdateMove and
+// go out in the notice; a hook that fails does not stop the rest.
+func TestAfterMoveHooks(t *testing.T) {
+	onlyGates(t, basicAndBuild)
+	onlySteps(t)
+	s, st, p := swiftPlan(t, listing("fake-a", "swift-3", "acme/swift-3"))
+	s.Estimator = unknownEstimator{}
+	var ran []string
+	registerAfterMove(20, "evals", func(_ context.Context, _ *Service, ms *moveState) error {
+		ran = append(ran, "evals")
+		if ms.Move.ID == 0 || ms.Plan != p || ms.Msg.MoveID != ms.Move.ID {
+			t.Errorf("hook got move %+v, message %+v", ms.Move, ms.Msg)
+		}
+		ms.Move.Evals = append(ms.Move.Evals, core.CompareResult{ID: "cmp-1", Operation: "support.reply", Done: true})
+		ms.Msg.Evals = append(ms.Msg.Evals, "support.reply: no change")
+		return nil
+	})
+	registerAfterMove(10, "broken", func(context.Context, *Service, *moveState) error {
+		ran = append(ran, "broken")
+		return errors.New("the hook failed")
+	})
+	rr := &RunResult{}
+	if err := s.planFamily(context.Background(), p, rr); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(ran, []string{"broken", "evals"}) {
+		t.Errorf("hooks ran %v, want broken then evals, by order", ran)
+	}
+	if len(st.updates) != 1 || len(st.moves) != 1 || len(st.moves[0].Evals) != 1 || st.moves[0].Evals[0].ID != "cmp-1" {
+		t.Errorf("stored moves %+v after updates %+v, want one with the eval", st.moves, st.updates)
+	}
+	if len(rr.Moves) != 1 || len(rr.Moves[0].Evals) != 1 {
+		t.Errorf("run moves %+v", rr.Moves)
+	}
+	var msg core.MoveMessage
+	if len(st.notices) != 1 || json.Unmarshal(st.notices[0].Data, &msg) != nil || !slices.Equal(msg.Evals, []string{"support.reply: no change"}) {
+		t.Errorf("notices %+v, want one family.moved with the eval line", st.notices)
+	}
+}
+
+// A caller that goes away once the family is written still gets the whole move: the move row and the notice.
+func TestMoveFinishesWhenCallerGone(t *testing.T) {
+	onlyGates(t, basicAndBuild)
+	onlySteps(t)
+	s, st, p := swiftPlan(t, listing("fake-a", "swift-3", "acme/swift-3"))
+	s.Estimator = unknownEstimator{}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	st.afterPut = func(in core.PutObject) {
+		if in.Kind == core.KindFamily {
+			cancel()
+		}
+	}
+	rr := &RunResult{}
+	if err := s.planFamily(ctx, p, rr); err != nil {
+		t.Fatalf("caller gone after the family write: %v", err)
+	}
+	if st.snap.Families["swift"].Current != "swift-3" || len(st.moves) != 1 || len(rr.Moves) != 1 || len(st.updates) != 0 {
+		t.Errorf("family %+v, stored moves %+v, run moves %+v", st.snap.Families["swift"], st.moves, rr.Moves)
+	}
+	if len(st.notices) != 1 || st.notices[0].Type != "family.moved" || len(rr.Notices) != 1 {
+		t.Errorf("notices %+v, want one family.moved", st.notices)
+	}
+}
+
+// A planner that holds a notice's lock is sending it: another sends nothing, and sends it once the lock is free.
+func TestNoticeOnceLocked(t *testing.T) {
+	onlyGates(t, basicGates)
+	s, st, p := swiftPlan(t)
+	lock := "catalog.notice:demo:family.waiting:family:swift:acme/swift-3"
+	st.locked = map[string]bool{lock: true}
+	if err := s.planFamily(context.Background(), p, nil); err != nil || len(st.notices) != 0 {
+		t.Fatalf("lock held elsewhere: %v, notices %+v", err, st.notices)
+	}
+	delete(st.locked, lock)
+	if err := s.planFamily(context.Background(), p, nil); err != nil || len(st.notices) != 1 || len(st.locked) != 0 {
+		t.Errorf("lock free: %v, notices %+v, locks held %v", err, st.notices, st.locked)
 	}
 }

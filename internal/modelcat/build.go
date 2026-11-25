@@ -43,8 +43,12 @@ func gateBuild(ctx context.Context, s *Service, p *famPlan, m core.CatalogModel)
 		return verdict{Kind: "hold", Reason: fmt.Sprintf("model name %s is taken by family %s", name, name)}
 	}
 	spec, err := s.buildSpec(ctx, p.Snap, p.FromSpec, m, firstListings(p.Listed[m.ID]))
-	if err != nil {
+	switch {
+	case errors.Is(err, core.ErrInvalid): // no route vendor serves it: a person decides
 		return verdict{Kind: "hold", Reason: err.Error()}
+	case err != nil: // the store failed: the next run tries again
+		s.log.Warn("family model not built", "project", p.Project, "family", p.Name, "model", name, "err", err)
+		return verdict{Kind: "later"}
 	}
 	spec.Family = p.Name
 	raw, err := json.Marshal(spec)
@@ -162,10 +166,11 @@ func (s *Service) buildSpec(ctx context.Context, snap *core.Snapshot, from core.
 
 // buildPrice is one kept route entry's price: the offer's (source catalog) when the vendor's prices may come from
 // the catalog and the offer has one; else a price the listing carries (source listing); else, and always for a
-// vendor whose prices are manual, the old entry's own price or the old model's (source carried).
+// vendor whose prices are manual, the old entry's own price or the old model's (source carried). The catalog and
+// a listing give one standard price, so a flex, batch or service-tier entry always carries its own.
 func buildPrice(vc *core.VendorCatalog, offer core.Offer, hasOffer bool, l core.Listing, from core.ModelSpec, rv core.RouteVendor) core.Price {
-	manual := vc != nil && vc.Prices == "manual"
-	if !manual && hasOffer && priced(offer.Price) {
+	carry := vc != nil && vc.Prices == "manual" || rv.LaneOf() != core.LaneSync || rv.ServiceTier != ""
+	if !carry && hasOffer && priced(offer.Price) {
 		p := offer.Price
 		p.Source = "catalog"
 		if p.SourceURL == "" {
@@ -173,7 +178,7 @@ func buildPrice(vc *core.VendorCatalog, offer core.Offer, hasOffer bool, l core.
 		}
 		return p
 	}
-	if !manual {
+	if !carry {
 		var facts struct {
 			Price *core.Price `json:"price"`
 		}
@@ -189,6 +194,7 @@ func buildPrice(vc *core.VendorCatalog, offer core.Offer, hasOffer bool, l core.
 	}
 	p.UnitRules = slices.Clone(p.UnitRules)
 	p.Source = "carried"
+	p.SourceURL, p.AsOf = "", "" // where and when the old model's price was read says nothing of this model's
 	return p
 }
 
@@ -230,6 +236,15 @@ func buildCapabilities(from core.ModelSpec, m core.CatalogModel, kept []core.Off
 		for _, level := range core.ThinkingLadder {
 			if !slices.ContainsFunc(withCaps, func(oc core.Capabilities) bool { return !slices.Contains(oc.ThinkingLevels, level) }) {
 				c.ThinkingLevels = append(c.ThinkingLevels, level)
+			}
+		}
+		// The old model's token budget of each level the new one still accepts.
+		for _, level := range c.ThinkingLevels {
+			if b, ok := from.Capabilities.ThinkingBudgets[level]; ok {
+				if c.ThinkingBudgets == nil {
+					c.ThinkingBudgets = map[core.ThinkingLevel]int{}
+				}
+				c.ThinkingBudgets[level] = b
 			}
 		}
 	}

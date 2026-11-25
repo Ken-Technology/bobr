@@ -6,8 +6,10 @@ package modelcat
 import (
 	"cmp"
 	"context"
+	"encoding/json"
 	"errors"
 	"log/slog"
+	"maps"
 	"net/http"
 	"reflect"
 	"slices"
@@ -19,16 +21,99 @@ import (
 )
 
 // catStore is an in-memory catalog for the planner's tests: project demo's snapshot, catalog models, offers,
-// listings and moves, and the review items and notices it is given. Any other method panics.
+// listings and moves, the model and family writes, and the review items and notices it is given. Any other
+// method panics. A write and a stored move or notice answer the context's error once it is done.
 type catStore struct {
 	core.Store
-	snap     *core.Snapshot
-	models   []core.CatalogModel
-	offers   []core.Offer
-	listings []core.Listing
-	moves    []core.Move
-	reviews  []core.ReviewItem
-	notices  []core.Notice
+	snap      *core.Snapshot
+	models    []core.CatalogModel
+	offers    []core.Offer
+	offersErr error // OffersFor answers it when set
+	listings  []core.Listing
+	moves     []core.Move // newest first
+	updates   []core.Move // what UpdateMove was given
+	reviews   []core.ReviewItem
+	notices   []core.Notice
+	puts      []core.PutObject
+	afterPut  func(in core.PutObject) // called after each write that did not fail
+	locked    map[string]bool         // the locks held
+}
+
+// Put writes a model or a family into a new snapshot, expecting the version given.
+func (f *catStore) Put(ctx context.Context, in core.PutObject) (*core.Object, *core.Change, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, nil, err
+	}
+	version := int64(0)
+	if _, ok := f.snap.Models[in.Name]; ok && in.Kind == core.KindModel {
+		version = 1
+	}
+	if in.Kind == core.KindFamily {
+		version = f.snap.FamilyVersion[in.Name]
+	}
+	if in.ExpectedVersion != nil && *in.ExpectedVersion != version {
+		return nil, nil, core.Errorf(core.ErrVersionConflict, "%s %s is at version %d", in.Kind, in.Name, version)
+	}
+	f.puts = append(f.puts, in)
+	change := &core.Change{ID: int64(len(f.puts)), Project: in.Project, Kind: in.Kind, Name: in.Name, Version: version + 1}
+	if !in.DryRun {
+		snap := *f.snap
+		snap.Models, snap.Families, snap.FamilyVersion = maps.Clone(snap.Models), maps.Clone(snap.Families), maps.Clone(snap.FamilyVersion)
+		snap.LastChangeID++
+		var err error
+		switch in.Kind {
+		case core.KindModel:
+			var spec core.ModelSpec
+			err = json.Unmarshal(in.Spec, &spec)
+			snap.Models[in.Name] = spec
+		case core.KindFamily:
+			var spec core.FamilySpec
+			err = json.Unmarshal(in.Spec, &spec)
+			snap.Families[in.Name], snap.FamilyVersion[in.Name] = spec, version+1
+		}
+		if err != nil {
+			return nil, nil, err
+		}
+		f.snap = &snap
+	}
+	if f.afterPut != nil {
+		f.afterPut(in)
+	}
+	return &core.Object{Project: in.Project, Kind: in.Kind, Name: in.Name, Version: version + 1, Spec: in.Spec}, change, nil
+}
+
+func (f *catStore) AddMove(ctx context.Context, m core.Move) (core.Move, error) {
+	if err := ctx.Err(); err != nil {
+		return core.Move{}, err
+	}
+	m.ID = int64(len(f.moves) + 1)
+	f.moves = append([]core.Move{m}, f.moves...)
+	return m, nil
+}
+
+func (f *catStore) UpdateMove(ctx context.Context, m core.Move) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	for i := range f.moves {
+		if f.moves[i].Project == m.Project && f.moves[i].ID == m.ID {
+			f.moves[i].Status, f.moves[i].Measured, f.moves[i].MeasuredAt, f.moves[i].Evals = m.Status, m.Measured, m.MeasuredAt, m.Evals
+			f.updates = append(f.updates, m)
+			return nil
+		}
+	}
+	return core.Errorf(core.ErrNotFound, "move %d does not exist", m.ID)
+}
+
+func (f *catStore) TryLock(_ context.Context, name string) (func(), bool, error) {
+	if f.locked[name] {
+		return nil, false, nil
+	}
+	if f.locked == nil {
+		f.locked = map[string]bool{}
+	}
+	f.locked[name] = true
+	return func() { delete(f.locked, name) }, true, nil
 }
 
 func (f *catStore) LoadSnapshot(_ context.Context, project string) (*core.Snapshot, error) {
@@ -61,6 +146,9 @@ func (f *catStore) FamilyMembers(_ context.Context, family string) ([]core.Catal
 }
 
 func (f *catStore) OffersFor(_ context.Context, provider, modelID string) ([]core.Offer, error) {
+	if f.offersErr != nil {
+		return nil, f.offersErr
+	}
 	var out []core.Offer
 	for _, o := range f.offers {
 		if (provider == "" || o.Provider == provider) && (modelID == "" || o.ModelID == modelID) {
@@ -101,7 +189,10 @@ func (f *catStore) AddReview(_ context.Context, it core.ReviewItem) (core.Review
 	return it, true, nil
 }
 
-func (f *catStore) AddNotice(_ context.Context, n core.Notice) (core.Notice, error) {
+func (f *catStore) AddNotice(ctx context.Context, n core.Notice) (core.Notice, error) {
+	if err := ctx.Err(); err != nil {
+		return core.Notice{}, err
+	}
 	n.ID = int64(len(f.notices) + 1)
 	f.notices = append(f.notices, n)
 	return n, nil
@@ -212,7 +303,8 @@ func TestBuildSpecPrices(t *testing.T) {
 	}
 	s := newCatService(t, st)
 	from := swift2()
-	from.Route[1].Vendors[0].Price = &core.Price{Input: 2.5, Output: 9, Source: "manual"}
+	from.Route[1].Vendors[0].Price = &core.Price{Input: 2.5, Output: 9, Source: "manual", SourceURL: "https://example.com/b/prices",
+		AsOf: "2026-06-01"}
 	listed := map[string]core.Listing{"fake-a": listing("fake-a", "swift-3", "acme/swift-3"), "fake-b": listing("fake-b", "swift-3", "acme/swift-3")}
 	got, err := s.buildSpec(context.Background(), st.snap, from, swift3(), listed)
 	if err != nil {
@@ -231,6 +323,31 @@ func TestBuildSpecPrices(t *testing.T) {
 	}
 	if p := vendorPrice(got, "fake-b"); p.Source != "carried" {
 		t.Errorf("vendorPrice(fake-b) = %+v", p)
+	}
+
+	// The catalog's price is the standard one: a flex entry and a service-tier entry carry their own.
+	from = swift2()
+	from.Route = []core.Tier{{Vendors: []core.RouteVendor{
+		{Vendor: "fake-a", VendorModel: "swift-2"},
+		{Vendor: "fake-a", VendorModel: "swift-2", Lane: core.LaneFlex, Price: &core.Price{Input: 1, Output: 4}},
+		{Vendor: "fake-a", VendorModel: "swift-2", ServiceTier: "priority"},
+	}}}
+	got, err = s.buildSpec(context.Background(), st.snap, from, swift3(), map[string]core.Listing{"fake-a": listing("fake-a", "swift-3", "acme/swift-3")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(got.Price, wantA) {
+		t.Errorf("lanes: model price %+v, want the sync entry's %+v", got.Price, wantA)
+	}
+	vs := got.Route[0].Vendors
+	if len(vs) != 3 || vs[0].Price != nil {
+		t.Fatalf("lanes: route %+v, want three entries, the sync one on the model's price", vs)
+	}
+	if want := (core.Price{Input: 1, Output: 4, Source: "carried"}); vs[1].Price == nil || !reflect.DeepEqual(*vs[1].Price, want) {
+		t.Errorf("flex entry price %+v, want %+v", vs[1].Price, want)
+	}
+	if want := (core.Price{Input: 2, Output: 8, Source: "carried"}); vs[2].Price == nil || !reflect.DeepEqual(*vs[2].Price, want) {
+		t.Errorf("priority entry price %+v, want %+v", vs[2].Price, want)
 	}
 
 	// A vendor bound to no provider and a listing with no price carry the old model's price.
@@ -267,12 +384,15 @@ func TestBuildSpecCapabilities(t *testing.T) {
 	}
 	s := newCatService(t, st)
 	listed := map[string]core.Listing{"fake-a": listing("fake-a", "swift-3", "acme/swift-3"), "fake-b": listing("fake-b", "swift-3", "acme/swift-3")}
-	got, err := s.buildSpec(context.Background(), st.snap, swift2(), swift3(), listed)
+	from := swift2()
+	from.Capabilities.ThinkingBudgets = map[core.ThinkingLevel]int{core.ThinkingLow: 1024, core.ThinkingHigh: 8192}
+	got, err := s.buildSpec(context.Background(), st.snap, from, swift3(), listed)
 	if err != nil {
 		t.Fatal(err)
 	}
+	// The old model's budget of each level the new one keeps: high, not low.
 	want := core.Capabilities{ThinkingLevels: levels(core.ThinkingMedium, core.ThinkingHigh), JSONSchema: true, Streaming: true,
-		ContextWindow: 64000, MaxOutputTokens: 8192}
+		ContextWindow: 64000, MaxOutputTokens: 8192, ThinkingBudgets: map[core.ThinkingLevel]int{core.ThinkingHigh: 8192}}
 	if !reflect.DeepEqual(got.Capabilities, want) {
 		t.Errorf("capabilities %+v, want %+v", got.Capabilities, want)
 	}
@@ -291,5 +411,42 @@ func TestBuildSpecCapabilities(t *testing.T) {
 	want = core.Capabilities{ThinkingLevels: old.ThinkingLevels, Tools: true, ContextWindow: 32000, MaxOutputTokens: 4096}
 	if !reflect.DeepEqual(got.Capabilities, want) {
 		t.Errorf("zero offer capabilities: %+v, want %+v", got.Capabilities, want)
+	}
+}
+
+// Gate 60's holds: a model id that is not a model name, a name another model or a family has, and no route vendor
+// that serves it. A store that fails is not a hold: the next run tries again.
+func TestGateBuildHolds(t *testing.T) {
+	ctx := context.Background()
+	s, st, p := swiftPlan(t, listing("fake-a", "swift-3", "acme/swift-3"))
+	odd := swift3()
+	odd.Name = "Swift 3"
+	if v := gateBuild(ctx, s, p, odd); v.Kind != "hold" || v.Reason != "acme/swift-3's model id is not a model name" {
+		t.Errorf("not a model name: %+v", v)
+	}
+	snap := *p.Snap
+	snap.Families = map[string]core.FamilySpec{"swift": p.Family, "swift-3": {CatalogFamily: "acme/other", Current: "swift-2"}}
+	p.Snap = &snap
+	if v := gateBuild(ctx, s, p, swift3()); v.Kind != "hold" || v.Reason != "model name swift-3 is taken by family swift-3" {
+		t.Errorf("taken by a family: %+v", v)
+	}
+	snap.Families = map[string]core.FamilySpec{"swift": p.Family}
+	snap.Models = map[string]core.ModelSpec{"swift-2": swift2(), "swift-3": {Types: []core.OperationType{core.TypeChat}}}
+	if v := gateBuild(ctx, s, p, swift3()); v.Kind != "hold" || v.Reason != "model name swift-3 is taken by a model that is not acme/swift-3" {
+		t.Errorf("taken by a model: %+v", v)
+	}
+	snap.Models = map[string]core.ModelSpec{"swift-2": swift2()}
+
+	st.offersErr = errors.New("connection refused")
+	if v := gateBuild(ctx, s, p, swift3()); v.Kind != "later" {
+		t.Errorf("a store error: %+v, want later", v)
+	}
+	st.offersErr = nil
+	p.Listed = map[string][]core.Listing{}
+	if v := gateBuild(ctx, s, p, swift3()); v.Kind != "hold" || v.Reason != "no vendor in the route serves acme/swift-3" {
+		t.Errorf("no route vendor: %+v", v)
+	}
+	if len(st.puts) != 0 {
+		t.Errorf("a hold wrote %+v", st.puts)
 	}
 }

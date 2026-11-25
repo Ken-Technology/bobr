@@ -43,6 +43,8 @@ func (s *Service) move(ctx context.Context, p *famPlan, m core.CatalogModel, rr 
 	if err != nil {
 		return core.Move{}, nil, core.Notice{}, err
 	}
+	// The family has moved: the refresh, the move row, the hooks and the notice finish even when the caller has gone.
+	ctx = context.WithoutCancel(ctx)
 	mv := core.Move{Project: p.Project, Family: p.Name, ChangeID: change.ID, FromModel: p.From, ToModel: p.To, ToCatalog: m.ID,
 		Trigger: p.Trigger, TemplateRoute: slices.Clone(p.FromSpec.Route), Predicted: est, Evals: []core.CompareResult{},
 		Status: "moved", CreatedAt: s.clock.Now()}

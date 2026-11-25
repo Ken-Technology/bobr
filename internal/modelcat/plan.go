@@ -340,8 +340,18 @@ func (s *Service) holdOrWait(ctx context.Context, p *famPlan, m core.CatalogMode
 	}
 }
 
-// noticeOnce sends a notice of that type and subject unless the project has one.
+// noticeOnce sends a notice of that type and subject unless the project has one. Two planners of one project
+// (a server source's run and a vendors run) can run at once: the one that holds the notice's lock sends it.
 func (s *Service) noticeOnce(ctx context.Context, p *famPlan, rr *RunResult, typ, subject string, data map[string]string) {
+	unlock, ok, err := s.store.TryLock(ctx, "catalog.notice:"+p.Project+":"+typ+":"+subject)
+	if err != nil {
+		s.log.Warn("family notice not sent", "project", p.Project, "family", p.Name, "type", typ, "subject", subject, "err", err)
+		return
+	}
+	if !ok {
+		return // another planner is sending it now
+	}
+	defer unlock()
 	had, err := s.store.HasNotice(ctx, p.Project, typ, subject)
 	if err != nil {
 		s.log.Warn("family notice not sent", "project", p.Project, "family", p.Name, "type", typ, "subject", subject, "err", err)
