@@ -92,6 +92,15 @@ describe('budgets screen', () => {
     expect(meter.querySelector('.bud-fill')!.className).toContain('warn');
   });
 
+  it('labels a run-out date for the phone card, and only a budget that has one', async () => {
+    const now = new Date();
+    renderWithApp({ hash: '#/budgets', routes: budgetFixtures(now) });
+    expect(await screen.findByRole('link', { name: 'fc' })).toBeTruthy();
+    const out = within(rowOf('fc')).getByText(dateShort(new Date(now.getTime() + 3 * DAY).toISOString()));
+    expect(out.getAttribute('data-k')).toBe('Runs out');
+    expect(within(rowOf('new-one')).getByText('-').hasAttribute('data-k')).toBe(false);
+  });
+
   it('filters by state and keeps the filter in the address', async () => {
     const { user } = renderWithApp({ hash: '#/budgets', routes: budgetFixtures() });
     await user.click(await screen.findByRole('button', { name: 'Over 1' }));

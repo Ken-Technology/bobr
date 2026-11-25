@@ -1,0 +1,12 @@
+{
+  "status": 400,
+  "headers": {
+    "Content-Type": "application/json",
+    "x-amzn-RequestId": "b2c3d4e5-0000-4000-8000-000000000001"
+  },
+  "body": {
+    "__type": "com.amazonaws.bedrock#ThrottlingException",
+    "Message": "Rate exceeded"
+  },
+  "kind": "rate_limit"
+}
