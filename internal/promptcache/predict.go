@@ -742,7 +742,11 @@ func (r *Reporter) round(ctx context.Context, n core.Notifier) error {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		if err := r.roundProject(ctx, n, project, plans, now); err != nil {
+		switch err := r.roundProject(ctx, n, project, plans, now); {
+		case errors.Is(err, store.ErrNotBuilt):
+			// A store this pass reads is not built yet (cache task 07's fingerprints): nothing to predict from.
+			r.log.Debug("cache predictions: project skipped this round", "project", project, "err", err)
+		case err != nil:
 			r.log.Warn("cache predictions: project skipped this round", "project", project, "err", err)
 		}
 	}
