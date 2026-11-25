@@ -10,6 +10,7 @@ import (
 	"cmp"
 	"context"
 	"fmt"
+	"math/rand/v2"
 	"slices"
 	"time"
 
@@ -23,6 +24,15 @@ import (
 // noteNotBuilt is the note of a metric no task has registered yet.
 const noteNotBuilt = "not built yet"
 
+// The latency percentiles: computed from a sample of units with a seeded bootstrap, not from sums. Descriptive,
+// they never decide.
+var percentileNames = []string{"latency_p50", "latency_p95", "ttft_p95"}
+
+const (
+	sampleUnits = 20000 // the most units per arm the percentiles read
+	resamples   = 1000  // the bootstrap's resamples per arm
+)
+
 // Env is what Compute reads.
 type Env struct {
 	Store   core.Store
@@ -32,7 +42,8 @@ type Env struct {
 }
 
 // Compute computes the report of one phase of experiment (0 means the current phase) from snap.
-// It reads the ledger once per call metric set, plus once per unit metric. It stores nothing.
+// It reads the ledger once for the sums of every call metric, once for the models, once for the latency
+// sample, plus once per unit metric. It stores nothing.
 func Compute(ctx context.Context, env Env, snap *core.Snapshot, experiment string, phase int) (*core.Report, error) {
 	stored, ok := snap.Experiments[experiment]
 	if !ok {
@@ -88,18 +99,41 @@ func Compute(ctx context.Context, env Env, snap *core.Snapshot, experiment strin
 		Start: ph.Start, End: ph.End, ComputedAt: now, State: sp.State, Control: sp.Control, Unit: sp.Unit, Mode: sp.Mode,
 		Alpha: sp.Alpha, NotInForce: sp.State == core.ExperimentRunning && inForce != "" && inForce != experiment}
 	r.Arms = c.armSummaries(ph, sums)
+	// Each arm's calls per model: a scope override or a family move shows here.
+	models, err := env.Store.ArmModels(ctx, project, c.q)
+	if err != nil {
+		return nil, err
+	}
+	for i := range r.Arms {
+		r.Arms[i].Models = models[r.Arms[i].Variant]
+	}
+	c.extraCostPerDay(r.Arms, until.Sub(ph.Start))
 	r.NoControl = !slices.Contains(ph.Arms, sp.Control) || c.units[sp.Control] == 0
 	c.noControl = r.NoControl
 	r.SplitCheck = splitCheck(ph, r.Arms)
 
 	r.Metrics = []core.MetricResult{}
+	after := 0 // where the percentiles go: after the last call metric
 	for _, name := range metricNames(sp, env.Metrics) {
+		if slices.Contains(percentileNames, name) {
+			continue // computed below, once, wherever the spec names it
+		}
 		mr, err := c.metric(name)
 		if err != nil {
 			return nil, err
 		}
 		r.Metrics = append(r.Metrics, mr)
+		m, _ := env.Metrics.Lookup(name)
+		if _, call := m.(ab.CallMetric); call || slices.Contains(core.CallMetricNames, name) {
+			after = len(r.Metrics)
+		}
 	}
+	percentiles, err := c.percentiles(experiment, ph.Number)
+	if err != nil {
+		return nil, err
+	}
+	// Never before the primary: Decide reads the first metric.
+	r.Metrics = slices.Insert(r.Metrics, max(after, min(1, len(r.Metrics))), percentiles...)
 	r.Guardrails = c.guardrails(r.Metrics)
 
 	events, err := abphase.Events(ctx, env.Store, project, experiment, stored, phases)
@@ -155,6 +189,73 @@ func (c *computation) armSummaries(ph core.Phase, sums []core.ArmSums) []core.Ar
 			Calls: s.Calls, SpendUSD: s.SpendUSD, Crossovers: s.Crossovers, NoUnitCalls: s.NoUnitCalls})
 	}
 	return out
+}
+
+// extraCostPerDay sets each treatment arm's extra cost per day at its current traffic: its cost_per_call mean
+// less the control's, times the arm's calls, over the phase's days (at least one hour). It stays nil for the
+// control, and when either arm has no cost_per_call mean.
+func (c *computation) extraCostPerDay(arms []core.ArmSummary, phase time.Duration) {
+	days := max(phase, time.Hour).Hours() / 24
+	control := stats.RatioFromSums(c.sums[c.sp.Control].Metrics["cost_per_call"])
+	if !control.HasMean {
+		return
+	}
+	for i, a := range arms {
+		if !slices.Contains(c.treatments, a.Variant) {
+			continue
+		}
+		if m := stats.RatioFromSums(c.sums[a.Variant].Metrics["cost_per_call"]); m.HasMean {
+			arms[i].ExtraCostPerDayUSD = ptr((m.Mean - control.Mean) * float64(a.Calls) / days)
+		}
+	}
+}
+
+// percentiles is latency_p50, latency_p95 and ttft_p95 of each arm, over at most sampleUnits units per arm,
+// with bootstrap intervals from one generator seeded by the experiment and phase, the arms in the report's
+// order. They are descriptive: each comparison is the difference of the point values, with no interval and no
+// verdict. An arm under 2 units has no interval.
+func (c *computation) percentiles(experiment string, phase int) ([]core.MetricResult, error) {
+	sample, err := c.env.Store.LatencySample(c.ctx, c.project, c.q, sampleUnits)
+	if err != nil {
+		return nil, err
+	}
+	rng := rand.New(rand.NewPCG(stats.Seed(experiment, phase)))
+	byArm := map[string]stats.Percentiles{}
+	for _, a := range c.arms {
+		byArm[a] = stats.BootstrapPercentiles(sample[a], resamples, rng)
+	}
+	// est is arm's estimate of the i-th of percentileNames.
+	est := func(arm string, i int) stats.Estimate {
+		p := byArm[arm]
+		return [...]stats.Estimate{p.LatencyP50, p.LatencyP95, p.TTFTP95}[i]
+	}
+	out := make([]core.MetricResult, 0, len(percentileNames))
+	for i, name := range percentileNames {
+		mr := core.MetricResult{Metric: name, Better: core.BetterLower, Role: core.MetricDescriptive, Arms: []core.ArmValue{}}
+		for _, a := range c.arms {
+			e := est(a, i)
+			v := core.ArmValue{Variant: a, N: e.N}
+			if e.OK {
+				v.Value = ptr(e.Value)
+				if e.N >= 2 {
+					v.Low, v.High = ptr(e.Low), ptr(e.High)
+				}
+			}
+			mr.Arms = append(mr.Arms, v)
+		}
+		if !c.noControl {
+			control := est(c.sp.Control, i)
+			for _, t := range c.treatments {
+				cm := core.Comparison{Variant: t, Verdict: core.VerdictUndecided, Alpha: c.alpha}
+				if e := est(t, i); e.OK && control.OK {
+					cm.Change = ptr(e.Value - control.Value)
+				}
+				mr.Comparisons = append(mr.Comparisons, cm)
+			}
+		}
+		out = append(out, mr)
+	}
+	return out, nil
 }
 
 func btoi(b bool) int {

@@ -18,7 +18,6 @@ import (
 )
 
 // The A/B store's sums of one phase: the per-arm sums, the calls per model and the latency samples.
-// Task 05 replaces the bodies of ArmModels and LatencySample; keep the exported signatures.
 
 // reportTimeout is the statement timeout of a report query.
 const reportTimeout = "60s"
@@ -51,34 +50,43 @@ var unitKeys = map[core.UnitKind]string{
 	core.UnitCall:   "''",
 }
 
-// armSumsSQL is the sums query (spec section 6). %[1]s is the ledger column of the unit key; %[2]s the
-// per-metric select list over u, six columns per metric. The arguments are the project, the experiment and
-// the phase's start and end.
+// phaseCallsSQL is the start of every report query over one phase: the CTEs r and c. ukey is the ledger
+// column of the unit key, from unitKeys; extra adds columns to c, each after a comma. The arguments are the
+// project, the experiment and the phase's start and end.
 //
 //   - r: the phase's rows that count: trusted gateway rows of the experiment, with no run tag and no named
 //     variant. Its test that experiment is not empty lets the planner use the partial index calls_experiment.
-//   - c: one line per call, over its attempts.
-//   - u: one line per (arm, unit). A call with no unit key is a unit of its own.
-//   - f: each unit's arm of first call; x: the units seen in more than one arm.
-const armSumsSQL = `
+//   - c: one line per call, over its attempts. Its unit is the unit key, or the call's id when it has none:
+//     such a call is a unit of its own.
+func phaseCallsSQL(ukey, extra string) string {
+	return `
 WITH r AS (
-	SELECT call_id, variant, started_at, status, stream, cost_usd, latency_ms, ttft_ms, cache_status,
-		input_tokens, output_tokens, reasoning_tokens, cache_read_tokens, %[1]s AS ukey
+	SELECT call_id, attempt, variant, model, started_at, status, stream, cost_usd, latency_ms, ttft_ms, cache_status,
+		input_tokens, output_tokens, reasoning_tokens, cache_read_tokens, ` + ukey + ` AS ukey
 	FROM calls
 	WHERE project = $1 AND experiment = $2 AND experiment <> '' AND started_at >= $3 AND started_at < $4
 		AND source = 'gateway' AND trusted AND run = '' AND NOT variant_forced
 ), c AS (
-	SELECT call_id, min(variant) AS variant, min(ukey) AS ukey, min(started_at) AS first_at,
+	SELECT call_id, min(variant) AS variant, min(ukey) AS ukey,
+		CASE WHEN min(ukey) = '' THEN call_id::text ELSE min(ukey) END AS unit, min(started_at) AS first_at,
 		sum(cost_usd)::float8 AS cost, bool_or(status = 'ok') AS ok, count(*) AS attempts,
 		extract(epoch FROM max(started_at + latency_ms * interval '1 millisecond') - min(started_at))::float8 * 1000 AS latency_ms,
 		max(ttft_ms) FILTER (WHERE status = 'ok' AND stream) AS ttft_ms,
 		bool_or(status = 'ok' AND stream) AS streamed_ok,
 		sum(input_tokens) AS input_tokens, sum(output_tokens) AS output_tokens,
 		sum(reasoning_tokens) AS reasoning_tokens, sum(cache_read_tokens) AS cache_read_tokens,
-		bool_or(cache_status = 'hit') AS cache_hit
+		bool_or(cache_status = 'hit') AS cache_hit` + extra + `
 	FROM r GROUP BY call_id
-), u AS (
-	SELECT variant, CASE WHEN ukey = '' THEN call_id::text ELSE ukey END AS unit,
+)`
+}
+
+// armSumsSQL is the rest of the sums query (spec section 6), after phaseCallsSQL. %[1]s is the per-metric
+// select list over u, six columns per metric, and %[2]s the outer one.
+//
+//   - u: one line per (arm, unit).
+//   - f: each unit's arm of first call; x: the units seen in more than one arm.
+const armSumsSQL = `, u AS (
+	SELECT variant, unit,
 		count(*)::float8 AS calls,
 		count(*) FILTER (WHERE ok)::float8 AS ok_calls,
 		count(*) FILTER (WHERE NOT ok)::float8 AS error_calls,
@@ -109,16 +117,44 @@ LEFT JOIN (
 	SELECT f.variant, count(*) AS units, count(x.unit) AS crossovers FROM f LEFT JOIN x ON x.unit = f.unit GROUP BY f.variant
 ) fu ON fu.variant = cc.variant
 LEFT JOIN (
-	SELECT variant%[3]s FROM u GROUP BY variant
+	SELECT variant%[1]s FROM u GROUP BY variant
 ) um ON um.variant = cc.variant`
+
+// reportRead runs read in a read-only transaction under the report statement timeout. Running past it answers
+// core.ErrReportTimeout; any other error is wrapped with what the read was, such as "arm sums".
+func (s *PG) reportRead(ctx context.Context, experiment, what string, read func(tx pgx.Tx) error) error {
+	err := pgx.BeginTxFunc(ctx, s.pool, pgx.TxOptions{AccessMode: pgx.ReadOnly}, func(tx pgx.Tx) error {
+		if _, err := tx.Exec(ctx, "SET LOCAL statement_timeout = '"+reportTimeout+"'"); err != nil {
+			return err
+		}
+		return read(tx)
+	})
+	if err != nil {
+		var pgErr *pgconn.PgError
+		if errors.As(err, &pgErr) && pgErr.Code == "57014" && ctx.Err() == nil {
+			return fmt.Errorf("%w: experiment %s", core.ErrReportTimeout, experiment)
+		}
+		return fmt.Errorf("%s of experiment %s: %w", what, experiment, err)
+	}
+	return nil
+}
+
+// unitKey is the ledger column of q's unit, or core.ErrInvalid.
+func unitKey(q core.SumsQuery) (string, error) {
+	ukey, ok := unitKeys[q.Unit]
+	if !ok {
+		return "", core.Errorf(core.ErrInvalid, "unit must be unit, tenant, entity or call, got %q", q.Unit)
+	}
+	return ukey, nil
+}
 
 // ArmSums answers the sums of q's metrics per arm for one phase, sorted by variant name. It runs one statement
 // in a read-only transaction under a 60-second statement timeout; running past it answers core.ErrReportTimeout.
 // A metric naming an unknown unit column, or an unknown unit, answers core.ErrInvalid before any query.
 func (s *PG) ArmSums(ctx context.Context, project string, q core.SumsQuery) ([]core.ArmSums, error) {
-	ukey, ok := unitKeys[q.Unit]
-	if !ok {
-		return nil, core.Errorf(core.ErrInvalid, "unit must be unit, tenant, entity or call, got %q", q.Unit)
+	ukey, err := unitKey(q)
+	if err != nil {
+		return nil, err
 	}
 	var outer, inner strings.Builder
 	for i, m := range q.Metrics {
@@ -133,13 +169,10 @@ func (s *PG) ArmSums(ctx context.Context, project string, q core.SumsQuery) ([]c
 			i, num, den)
 		fmt.Fprintf(&outer, ", um.m%[1]d_n, um.m%[1]d_x, um.m%[1]d_y, um.m%[1]d_xx, um.m%[1]d_yy, um.m%[1]d_xy", i)
 	}
-	query := fmt.Sprintf(armSumsSQL, ukey, outer.String(), inner.String())
+	query := phaseCallsSQL(ukey, "") + fmt.Sprintf(armSumsSQL, inner.String(), outer.String())
 
 	var out []core.ArmSums
-	err := pgx.BeginTxFunc(ctx, s.pool, pgx.TxOptions{AccessMode: pgx.ReadOnly}, func(tx pgx.Tx) error {
-		if _, err := tx.Exec(ctx, "SET LOCAL statement_timeout = '"+reportTimeout+"'"); err != nil {
-			return err
-		}
+	err = s.reportRead(ctx, q.Experiment, "arm sums", func(tx pgx.Tx) error {
 		rows, err := tx.Query(ctx, query, project, q.Experiment, q.Since, q.Until)
 		if err != nil {
 			return err
@@ -168,22 +201,101 @@ func (s *PG) ArmSums(ctx context.Context, project string, q core.SumsQuery) ([]c
 		return rows.Err()
 	})
 	if err != nil {
-		var pgErr *pgconn.PgError
-		if errors.As(err, &pgErr) && pgErr.Code == "57014" && ctx.Err() == nil {
-			return nil, fmt.Errorf("%w: experiment %s", core.ErrReportTimeout, q.Experiment)
-		}
-		return nil, fmt.Errorf("arm sums of experiment %s: %w", q.Experiment, err)
+		return nil, err
 	}
 	slices.SortFunc(out, func(a, b core.ArmSums) int { return cmp.Compare(a.Variant, b.Variant) })
 	return out, nil
 }
 
-// ArmModels answers calls per model per arm (task 05).
+// ArmModels answers calls per model per arm, as map[variant]map[model]calls, over the rows ArmSums reads. A
+// call's model is the model of its last attempt. It runs in its own read-only transaction under the report
+// statement timeout; running past it answers core.ErrReportTimeout.
 func (s *PG) ArmModels(ctx context.Context, project string, q core.SumsQuery) (map[string]map[string]int64, error) {
-	return nil, ErrNotBuilt
+	ukey, err := unitKey(q)
+	if err != nil {
+		return nil, err
+	}
+	query := phaseCallsSQL(ukey, ",\n\t\t(array_agg(model ORDER BY attempt DESC))[1] AS model") + `
+SELECT variant, model, count(*) FROM c GROUP BY 1, 2`
+
+	out := map[string]map[string]int64{}
+	err = s.reportRead(ctx, q.Experiment, "arm models", func(tx pgx.Tx) error {
+		rows, err := tx.Query(ctx, query, project, q.Experiment, q.Since, q.Until)
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+		for rows.Next() {
+			var variant, model string
+			var calls int64
+			if err := rows.Scan(&variant, &model, &calls); err != nil {
+				return err
+			}
+			if out[variant] == nil {
+				out[variant] = map[string]int64{}
+			}
+			out[variant][model] = calls
+		}
+		return rows.Err()
+	})
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
 }
 
-// LatencySample answers per-unit latencies per arm, at most maxUnits units per arm (task 05).
+// latencySampleSQL is the rest of the sample query, after phaseCallsSQL. $5 is the most units per arm.
+//
+//   - k: the units kept per arm: the ones with the smallest SHA-256 of the unit, so a read keeps the same ones.
+//   - then each kept unit's call latencies and the ttft of its streamed ok calls, oldest call first.
+const latencySampleSQL = `, k AS (
+	SELECT variant, unit FROM (
+		SELECT variant, unit,
+			row_number() OVER (PARTITION BY variant ORDER BY sha256(convert_to(unit, 'UTF8')), unit) AS rn
+		FROM (SELECT DISTINCT variant, unit FROM c) d
+	) ranked WHERE rn <= $5
+)
+SELECT c.variant, c.unit, array_agg(c.latency_ms ORDER BY c.first_at, c.call_id),
+	coalesce(array_agg(c.ttft_ms::float8 ORDER BY c.first_at, c.call_id) FILTER (WHERE c.streamed_ok), '{}')
+FROM c JOIN k ON k.variant = c.variant AND k.unit = c.unit
+GROUP BY 1, 2`
+
+// LatencySample answers per arm, per unit (the unit rule of ArmSums), the unit's call latencies and the time to
+// first token of its streamed ok calls, over the rows ArmSums reads: map[variant][]UnitSample, units sorted by
+// name. It keeps at most maxUnits units per arm, the ones with the smallest SHA-256 of the unit. It runs in its
+// own read-only transaction under the report statement timeout; running past it answers core.ErrReportTimeout.
 func (s *PG) LatencySample(ctx context.Context, project string, q core.SumsQuery, maxUnits int) (map[string][]core.UnitSample, error) {
-	return nil, ErrNotBuilt
+	ukey, err := unitKey(q)
+	if err != nil {
+		return nil, err
+	}
+	if maxUnits < 1 {
+		return nil, core.Errorf(core.ErrInvalid, "the most units per arm must be at least 1, got %d", maxUnits)
+	}
+	query := phaseCallsSQL(ukey, "") + latencySampleSQL
+
+	out := map[string][]core.UnitSample{}
+	err = s.reportRead(ctx, q.Experiment, "latency sample", func(tx pgx.Tx) error {
+		rows, err := tx.Query(ctx, query, project, q.Experiment, q.Since, q.Until, maxUnits)
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+		for rows.Next() {
+			var variant string
+			var u core.UnitSample
+			if err := rows.Scan(&variant, &u.Unit, &u.LatencyMS, &u.TTFTMS); err != nil {
+				return err
+			}
+			out[variant] = append(out[variant], u)
+		}
+		return rows.Err()
+	})
+	if err != nil {
+		return nil, err
+	}
+	for _, units := range out {
+		slices.SortFunc(units, func(a, b core.UnitSample) int { return cmp.Compare(a.Unit, b.Unit) })
+	}
+	return out, nil
 }

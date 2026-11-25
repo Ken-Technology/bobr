@@ -1,0 +1,145 @@
+// Copyright 2026 The bobr Authors
+// SPDX-License-Identifier: Apache-2.0
+
+package store_test
+
+import (
+	"bytes"
+	"context"
+	"crypto/sha256"
+	"errors"
+	"reflect"
+	"slices"
+	"testing"
+
+	"github.com/Ken-Technology/bobr/internal/core"
+	"github.com/Ken-Technology/bobr/internal/testdb"
+)
+
+// excludedRows are rows of unit z9 in concise that a report never reads: untrusted, run-tagged and of a named
+// variant. Each has model m-x, latency 999 ms and a streamed ttft.
+func excludedRows() []core.CallRow {
+	var out []core.CallRow
+	for _, change := range []func(r *core.CallRow){
+		func(r *core.CallRow) { r.Trusted = false },
+		func(r *core.CallRow) { r.Run = "r1" },
+		func(r *core.CallRow) { r.VariantForced = true },
+	} {
+		r := sumsRow(core.NewID(), 1, "concise", "z9", 30, 0.5)
+		r.Model, r.LatencyMS, r.Stream, r.TTFTMS = "m-x", 999, true, 99
+		change(&r)
+		out = append(out, r)
+	}
+	return out
+}
+
+// TestArmModels: a call counts once, under the model of its last attempt; each arm has its own map; rows a
+// report never reads count nowhere.
+func TestArmModels(t *testing.T) {
+	ctx := context.Background()
+	st := testdb.Store(t)
+	call := core.NewID()
+	first := sumsRow(call, 1, "default", "a1", 1, 0.001)
+	first.Model, first.Status = "m-a", "error"
+	second := sumsRow(call, 2, "default", "a1", 1.5, 0.002)
+	second.Model = "m-b"
+	single := sumsRow(core.NewID(), 1, "default", "a2", 2, 0.003)
+	single.Model = "m-a"
+	c1 := sumsRow(core.NewID(), 1, "concise", "b1", 3, 0.0005)
+	c2 := sumsRow(core.NewID(), 1, "concise", "b2", 4, 0.0005)
+	c1.Model, c2.Model = "m-c", "m-c"
+	insertRows(t, st, append([]core.CallRow{first, second, single, c1, c2}, excludedRows()...)...)
+
+	got, err := st.ArmModels(ctx, "demo", sumsQuery(core.UnitUnit))
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]map[string]int64{"default": {"m-a": 1, "m-b": 1}, "concise": {"m-c": 2}}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("models = %v, want %v: the two-attempt call under m-b only", got, want)
+	}
+
+	// An unknown unit answers invalid before any query.
+	cancelled, cancel := context.WithCancel(ctx)
+	cancel()
+	if _, err := st.ArmModels(cancelled, "demo", sumsQuery("household")); !errors.Is(err, core.ErrInvalid) {
+		t.Errorf("an unknown unit: %v, want invalid", err)
+	}
+}
+
+// TestLatencySample: per unit, the call latencies (first start to last end) and the ttft of streamed ok calls
+// only; with a cap, the units of smallest SHA-256, the same ones every time, sorted by name.
+func TestLatencySample(t *testing.T) {
+	ctx := context.Background()
+	st := testdb.Store(t)
+	// a1: a call of 300 ms at 1 s, and a streamed call of 400 ms with ttft 120 at 4 s.
+	a1 := sumsRow(core.NewID(), 1, "default", "a1", 1, 0.001)
+	a1s := sumsRow(core.NewID(), 1, "default", "a1", 4, 0.001)
+	a1s.Stream, a1s.TTFTMS, a1s.LatencyMS = true, 120, 400
+	// a2: a streamed call whose first attempt failed (2.0 s, 200 ms) and whose second answered (2.5 s, 300 ms,
+	// ttft 90): 800 ms; then a streamed call that failed at 3 s, 200 ms, whose ttft does not count.
+	call := core.NewID()
+	a2e := sumsRow(call, 1, "default", "a2", 2, 0.001)
+	a2e.Status, a2e.LatencyMS, a2e.Stream, a2e.TTFTMS = "error", 200, true, 30
+	a2ok := sumsRow(call, 2, "default", "a2", 2.5, 0.002)
+	a2ok.Stream, a2ok.TTFTMS = true, 90
+	a2f := sumsRow(core.NewID(), 1, "default", "a2", 3, 0.001)
+	a2f.Status, a2f.LatencyMS, a2f.Stream, a2f.TTFTMS = "error", 200, true, 50
+	var concise []core.CallRow
+	for i, u := range []string{"b1", "b2", "b3"} {
+		r := sumsRow(core.NewID(), 1, "concise", u, 5+float64(i), 0.0005)
+		r.LatencyMS = int64(100 + 10*i)
+		concise = append(concise, r)
+	}
+	insertRows(t, st, append(append([]core.CallRow{a1, a1s, a2e, a2ok, a2f}, concise...), excludedRows()...)...)
+
+	got, err := st.LatencySample(ctx, "demo", sumsQuery(core.UnitUnit), 100)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := map[string][]core.UnitSample{
+		"default": {
+			{Unit: "a1", LatencyMS: []float64{300, 400}, TTFTMS: []float64{120}},
+			{Unit: "a2", LatencyMS: []float64{800, 200}, TTFTMS: []float64{90}},
+		},
+		"concise": {
+			{Unit: "b1", LatencyMS: []float64{100}, TTFTMS: []float64{}},
+			{Unit: "b2", LatencyMS: []float64{110}, TTFTMS: []float64{}},
+			{Unit: "b3", LatencyMS: []float64{120}, TTFTMS: []float64{}},
+		},
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("sample =\n%+v\nwant\n%+v", got, want)
+	}
+
+	// At most 2 units per arm: in concise, the two of smallest SHA-256, sorted by name, the same on every read.
+	units := []string{"b1", "b2", "b3"}
+	slices.SortFunc(units, func(a, b string) int {
+		ha, hb := sha256.Sum256([]byte(a)), sha256.Sum256([]byte(b))
+		return bytes.Compare(ha[:], hb[:])
+	})
+	kept := units[:2]
+	slices.Sort(kept)
+	for range 2 {
+		got, err := st.LatencySample(ctx, "demo", sumsQuery(core.UnitUnit), 2)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var names []string
+		for _, u := range got["concise"] {
+			names = append(names, u.Unit)
+		}
+		if !slices.Equal(names, kept) || len(got["default"]) != 2 {
+			t.Errorf("with a cap of 2: concise %v, want %v; default %d units, want 2", names, kept, len(got["default"]))
+		}
+	}
+
+	cancelled, cancel := context.WithCancel(ctx)
+	cancel()
+	if _, err := st.LatencySample(cancelled, "demo", sumsQuery(core.UnitUnit), 0); !errors.Is(err, core.ErrInvalid) {
+		t.Errorf("a cap of 0: %v, want invalid", err)
+	}
+	if _, err := st.LatencySample(cancelled, "demo", sumsQuery("household"), 10); !errors.Is(err, core.ErrInvalid) {
+		t.Errorf("an unknown unit: %v, want invalid", err)
+	}
+}
