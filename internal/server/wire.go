@@ -206,6 +206,14 @@ func Wire(cfg config.Config, st core.Store, log *slog.Logger, version string) (a
 	p.Jobs = append(p.Jobs, api.Job{Name: "observability.export", Every: time.Second, PerProcess: true,
 		Run:   func(ctx context.Context, _ *api.API) error { return otelExporter.Flush(ctx) },
 		Drain: otelExporter.Drain})
+	// Drains run side by side, so this one drains the exporter itself first: the last health row comes after the last send.
+	p.Jobs = append(p.Jobs, api.Job{Name: "observability.export_health", Every: time.Minute, PerProcess: true,
+		Run: func(ctx context.Context, _ *api.API) error { return otelExporter.WriteHealth(ctx) },
+		Drain: func(ctx context.Context) {
+			otelExporter.Drain(ctx)
+			_ = otelExporter.WriteHealth(ctx)
+		}})
+	p.Metrics = append(p.Metrics, otelExporter)
 	// The alerts: one pass a minute in one process at a time (the job lock), with the notifier read on each pass,
 	// and the firing gauge every process reports from the stored states.
 	firing := &obsalerts.Firing{Store: p.Store}
