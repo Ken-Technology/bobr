@@ -6,9 +6,8 @@ import { rename, rm, writeFile } from "node:fs/promises";
 import { callDirect, planDirect } from "./direct.js";
 import { BobrError, FINAL_CODES, NoAnswer, sendable } from "./errors.js";
 import { chatBody, errorFrom, headerResult, isObject, readJson, readResult, readUsage, sse } from "./openai.js";
-import { Picks, privacyHeader, TenantKeys, type AdminSend } from "./tenancy.js";
+import { Picks, privacyHeader, TenantKeys, type AdminSend, type AuditOptions } from "./tenancy.js";
 import { withTrace } from "./trace.js";
-import type { AuditOptions } from "./tenancy.js";
 import type { BobrOptions, CallRequest, CallResult, LedgerRow, ReportResult, ResolveQuery, Resolved, StreamEvent } from "./types.js";
 import { uuidv7 } from "./uuid.js";
 
