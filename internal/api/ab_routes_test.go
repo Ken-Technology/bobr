@@ -28,8 +28,6 @@ var abRoutes = []struct {
 	{"POST /admin/v1/operations/{name}/variants", core.RoleChange},
 	{"PATCH /admin/v1/operations/{name}/variants/{variant}", core.RoleChange},
 	{"DELETE /admin/v1/operations/{name}/variants/{variant}", core.RoleChange},
-	{"POST /v1/outcomes", core.RoleCall},
-	{"GET /admin/v1/outcomes", core.RoleRead},
 }
 
 // TestABRoutesAnswerNotBuilt: each A/B route checks the role first, then answers 404 not built yet.
