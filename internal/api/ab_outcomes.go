@@ -4,6 +4,7 @@
 package api
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"math"
@@ -19,43 +20,53 @@ import (
 const (
 	outcomesMaxBody = 1 << 20 // POST /v1/outcomes
 	outcomesMaxRows = 500     // outcomes per POST /v1/outcomes
+	// outcomesFlushWait bounds how long POST /v1/outcomes waits for the ledger to write the calls its
+	// outcomes name.
+	outcomesFlushWait = 2 * time.Second
 )
 
 // outcomeInput is one outcome of POST /v1/outcomes, as the OpenAPI file's OutcomeInput.
 type outcomeInput struct {
-	Name       string     `json:"name"`
-	Unit       string     `json:"unit"`
-	Tenant     string     `json:"tenant"`
-	Entity     string     `json:"entity"`
-	CallID     string     `json:"call_id"`
-	Value      *float64   `json:"value"`
-	At         *time.Time `json:"at"`
-	ExternalID string     `json:"external_id"`
+	Name       string   `json:"name"`
+	Unit       string   `json:"unit"`
+	Tenant     string   `json:"tenant"`
+	Entity     string   `json:"entity"`
+	CallID     string   `json:"call_id"`
+	Value      *float64 `json:"value"`
+	At         *string  `json:"at"` // parsed by check, so a bad one is refused without being repeated
+	ExternalID string   `json:"external_id"`
 }
 
-// check returns the first problem of o as text that names the field and never its value, or "".
-func (o outcomeInput) check() string {
+// check returns o's time (zero when o has none) and the first problem of o as text that names the field and
+// never its value, or "".
+func (o outcomeInput) check() (time.Time, string) {
 	if !core.ValidName(o.Name) {
-		return "name must be 1 to 128 of a-z, 0-9, '.', '_' and '-'"
+		return time.Time{}, "name must be 1 to 128 of a-z, 0-9, '.', '_' and '-'"
 	}
 	set := 0
 	for _, f := range []struct{ name, v string }{
 		{"unit", o.Unit}, {"tenant", o.Tenant}, {"entity", o.Entity}, {"call_id", o.CallID}, {"external_id", o.ExternalID},
 	} {
 		if !plainText(f.v, maxCallField) {
-			return fmt.Sprintf("%s must be at most %d bytes of plain text", f.name, maxCallField)
+			return time.Time{}, fmt.Sprintf("%s must be at most %d bytes of plain text", f.name, maxCallField)
 		}
 		if f.v != "" && f.name != "external_id" {
 			set++
 		}
 	}
 	if set != 1 {
-		return "set exactly one of unit, tenant, entity and call_id"
+		return time.Time{}, "set exactly one of unit, tenant, entity and call_id"
 	}
 	if o.Value != nil && (math.IsNaN(*o.Value) || math.IsInf(*o.Value, 0)) {
-		return "value must be a finite number"
+		return time.Time{}, "value must be a finite number"
 	}
-	return ""
+	var at time.Time
+	if o.At != nil {
+		if err := at.UnmarshalText([]byte(*o.At)); err != nil {
+			return time.Time{}, "at must be an RFC 3339 time, like 2026-11-24T10:03:00Z"
+		}
+	}
+	return at.UTC(), ""
 }
 
 // postOutcomes answers POST /v1/outcomes: stores the business outcomes an app reports. Every outcome is
@@ -76,8 +87,10 @@ func (a *API) postOutcomes(w http.ResponseWriter, r *http.Request) {
 	}
 	now := a.p.Clock.Now().UTC()
 	outs := make([]core.Outcome, len(body.Outcomes))
+	byCall := false
 	for i, in := range body.Outcomes {
-		if msg := in.check(); msg != "" {
+		at, msg := in.check()
+		if msg != "" {
 			bad(fmt.Sprintf("outcomes[%d]: %s", i, msg))
 			return
 		}
@@ -87,9 +100,18 @@ func (a *API) postOutcomes(w http.ResponseWriter, r *http.Request) {
 			o.Value = *in.Value
 		}
 		if in.At != nil {
-			o.At = in.At.UTC()
+			o.At = at
 		}
+		byCall = byCall || core.ValidID(in.CallID)
 		outs[i] = o
+	}
+	// A call's ledger row is written up to 200 ms after the call answers. Flush first, so an outcome posted
+	// right after its call finds that row and takes its unit, tenant and entity. Best effort: when the ledger
+	// is slower than outcomesFlushWait, the outcome is stored with only its call id.
+	if f, ok := a.p.Ledger.(interface{ Flush(context.Context) error }); ok && byCall {
+		ctx, cancel := context.WithTimeout(r.Context(), outcomesFlushWait)
+		_ = f.Flush(ctx)
+		cancel()
 	}
 	project := principal(r).Project
 	inserted, duplicates, err := a.p.Store.InsertOutcomes(r.Context(), project, outs)

@@ -8,8 +8,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -99,7 +101,8 @@ func TestPostOutcomesValidation(t *testing.T) {
 		{"empty list", `{"outcomes":[]}`, "outcomes must hold 1 to 500 outcomes"},
 		{"no list", `{}`, "outcomes must hold 1 to 500 outcomes"},
 		{"unknown field", `{"outcomes":[{"name":"reply","unit":"u1","text":"hello"}]}`, "unknown field"},
-		{"bad time", `{"outcomes":[{"name":"reply","unit":"u1","at":"yesterday"}]}`, "the body is not the JSON"},
+		{"bad time", third(`{"name":"reply","unit":"u3","at":"secret-text-here"}`), "outcomes[2]: at must be an RFC 3339 time"},
+		{"time not a string", third(`{"name":"reply","unit":"u3","at":5}`), "the body is not the JSON"},
 		{"not JSON", `outcomes`, "the body is not the JSON"},
 	} {
 		resp, body := srv.Do(t, "POST", "/v1/outcomes", tc.body)
@@ -109,6 +112,9 @@ func TestPostOutcomesValidation(t *testing.T) {
 		}
 		if msg, _ := at(decode(t, body), "error", "message").(string); !strings.Contains(msg, tc.msg) {
 			t.Errorf("%s: message %q, want it to hold %q", tc.name, msg, tc.msg)
+		}
+		if strings.Contains(string(body), "secret-text-here") {
+			t.Errorf("%s: the answer repeats a value of the request: %s", tc.name, body)
 		}
 	}
 	if got := listOutcomesOK(t, srv, "").Outcomes; len(got) != 0 {
@@ -121,16 +127,61 @@ func TestPostOutcomesValidation(t *testing.T) {
 	}
 }
 
+// heldLedger holds the rows calls record until Flush, like a ledger writer that has not written them yet.
+type heldLedger struct {
+	core.Ledger // the real writer
+	mu          sync.Mutex
+	rows        []core.CallRow
+}
+
+func (l *heldLedger) Record(row core.CallRow) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.rows = append(l.rows, row)
+}
+
+// Flush passes the held rows to the real writer and waits until it has written them.
+func (l *heldLedger) Flush(ctx context.Context) error {
+	l.mu.Lock()
+	rows := l.rows
+	l.rows = nil
+	l.mu.Unlock()
+	for _, row := range rows {
+		l.Ledger.Record(row)
+	}
+	return l.Ledger.(interface{ Flush(context.Context) error }).Flush(ctx)
+}
+
+func (l *heldLedger) Close(ctx context.Context) error {
+	_ = l.Flush(ctx)
+	return l.Ledger.Close(ctx)
+}
+
+// TestPostOutcomesByCallID posts an outcome by call id before the ledger has written the call's row, the way
+// an app posts right after its call: the post waits for the ledger, so the outcome takes the call's unit.
 func TestPostOutcomesByCallID(t *testing.T) {
-	srv, _ := nativeStart(t)
+	srv, _ := nativeStart(t, func(p *api.Parts) { p.Ledger = &heldLedger{Ledger: p.Ledger} })
 	resp, body := srv.Do(t, "POST", "/v1/calls", nativeBody("support.reply", "", ""), core.HeaderUnit, "u0042")
 	callID := resp.Header.Get(core.HeaderCallID)
 	if resp.StatusCode != http.StatusOK || !core.ValidID(callID) {
 		t.Fatalf("native call: %d %q %s", resp.StatusCode, callID, body)
 	}
-	resp, body = srv.Do(t, "POST", "/v1/outcomes", `{"outcomes":[{"name":"reply","call_id":"`+callID+`"}]}`)
-	if resp.StatusCode != http.StatusOK || !sameJSON(t, decode(t, body), `{"inserted":1,"duplicates":0}`) {
-		t.Fatalf("post: %d %s", resp.StatusCode, body)
+	// Not srv.Do, which settles the ledger first: the call's row is still held.
+	req, err := http.NewRequest("POST", srv.URL+"/v1/outcomes",
+		strings.NewReader(`{"outcomes":[{"name":"reply","call_id":"`+callID+`"}]}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set("Authorization", "Bearer "+srv.AdminKey)
+	req.Header.Set("Content-Type", "application/json")
+	resp, err = http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	body, err = io.ReadAll(resp.Body)
+	_ = resp.Body.Close()
+	if err != nil || resp.StatusCode != http.StatusOK || !sameJSON(t, decode(t, body), `{"inserted":1,"duplicates":0}`) {
+		t.Fatalf("post: %d %s %v", resp.StatusCode, body, err)
 	}
 	got := listOutcomesOK(t, srv, "?unit=u0042").Outcomes
 	if len(got) != 1 || got[0].CallID != callID || got[0].Unit != "u0042" {

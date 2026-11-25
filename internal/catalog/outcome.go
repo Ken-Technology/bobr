@@ -30,10 +30,11 @@ type outcomeInput struct {
 }
 
 func init() {
-	// An outcome is data, not a registry change: neither command is a Write.
+	// An outcome is data, not a registry change: neither command is a Write. outcome add Mutates.
 	register(Command{
 		Path:    []string{"outcome", "add"},
 		Summary: "Report one business outcome of a unit, tenant, entity or call by hand, for tests and backfills",
+		Mutates: true,
 		Args: []Arg{
 			{Name: "name", Kind: ArgString, Required: true, Help: "the outcome's name, such as reply or booked"},
 			{Name: "unit", Kind: ArgString, Help: "the unit it happened to (X-Bobr-Unit)"},

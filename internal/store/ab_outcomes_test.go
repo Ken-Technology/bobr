@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -98,7 +99,8 @@ func TestInsertOutcomesCopiesCallSubject(t *testing.T) {
 		{Name: "reply", CallID: call, Value: 1, At: outcomeAt(10)},
 		{Name: "booked", CallID: otherCall, Value: 1, At: outcomeAt(11)},
 		{Name: "deal", CallID: "abc", Value: 1, At: outcomeAt(12)},
-	}, 3, 0)
+		{Name: "won", CallID: strings.ToUpper(call), Value: 1, At: outcomeAt(13)},
+	}, 4, 0)
 
 	byName := map[string]core.Outcome{}
 	for _, o := range allOutcomes(t, st, "demo", core.OutcomeFilter{}) {
@@ -113,9 +115,12 @@ func TestInsertOutcomesCopiesCallSubject(t *testing.T) {
 	if o := byName["deal"]; o.Unit != "" || o.Tenant != "" || o.Entity != "" || o.CallID != "abc" {
 		t.Errorf("by a call id that is not a UUID: %+v, want it stored as given", o)
 	}
-	// The unit filter finds the outcome by call: the server filled its unit.
-	if got := allOutcomes(t, st, "demo", core.OutcomeFilter{Unit: "u1"}); len(got) != 1 || got[0].Name != "reply" {
-		t.Errorf("unit u1: %+v, want the reply", got)
+	if o := byName["won"]; o.Unit != "u1" || o.Tenant != "t1" || o.Entity != "e1" || o.CallID != call {
+		t.Errorf("by the call id in upper case: %+v, want it lower case with unit u1, tenant t1 and entity e1", o)
+	}
+	// The unit filter finds the outcomes by call: the server filled their unit.
+	if got := allOutcomes(t, st, "demo", core.OutcomeFilter{Unit: "u1"}); len(got) != 2 || got[0].Name != "won" || got[1].Name != "reply" {
+		t.Errorf("unit u1: %+v, want the won and the reply", got)
 	}
 }
 
