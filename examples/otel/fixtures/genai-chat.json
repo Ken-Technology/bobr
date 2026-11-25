@@ -1,0 +1,58 @@
+{
+  "resourceSpans": [
+    {
+      "resource": {
+        "attributes": [
+          { "key": "service.name", "value": { "stringValue": "shop-api" } }
+        ]
+      },
+      "scopeSpans": [
+        {
+          "scope": { "name": "opentelemetry.instrumentation.openai" },
+          "spans": [
+            {
+              "traceId": "5b8efff798038103d269b633813fc60c",
+              "spanId": "eee19b7ec3c1b173",
+              "parentSpanId": "",
+              "name": "invoke_agent support-bot",
+              "kind": 1,
+              "startTimeUnixNano": "1767225599900000000",
+              "endTimeUnixNano": "1767225601500000000",
+              "attributes": [
+                { "key": "gen_ai.operation.name", "value": { "stringValue": "invoke_agent" } },
+                { "key": "gen_ai.agent.name", "value": { "stringValue": "support-bot" } }
+              ],
+              "status": {}
+            },
+            {
+              "traceId": "5b8efff798038103d269b633813fc60c",
+              "spanId": "eee19b7ec3c1b174",
+              "parentSpanId": "eee19b7ec3c1b173",
+              "name": "chat small-1",
+              "kind": 3,
+              "startTimeUnixNano": "1767225600000000000",
+              "endTimeUnixNano": "1767225601200000000",
+              "attributes": [
+                { "key": "gen_ai.operation.name", "value": { "stringValue": "chat" } },
+                { "key": "gen_ai.provider.name", "value": { "stringValue": "openai" } },
+                { "key": "gen_ai.request.model", "value": { "stringValue": "small-1" } },
+                { "key": "gen_ai.response.model", "value": { "stringValue": "small-1" } },
+                { "key": "gen_ai.usage.input_tokens", "value": { "intValue": "1200" } },
+                { "key": "gen_ai.usage.cache_read.input_tokens", "value": { "intValue": "800" } },
+                { "key": "gen_ai.usage.cache_write.input_tokens", "value": { "intValue": "100" } },
+                { "key": "gen_ai.usage.output_tokens", "value": { "intValue": "50" } },
+                { "key": "gen_ai.usage.cost", "value": { "doubleValue": 0.0021 } },
+                { "key": "gen_ai.response.finish_reasons", "value": { "arrayValue": { "values": [ { "stringValue": "stop" } ] } } },
+                { "key": "gen_ai.conversation.id", "value": { "stringValue": "conv-0001" } },
+                { "key": "user.id", "value": { "stringValue": "user-0042" } },
+                { "key": "gen_ai.input.messages", "value": { "stringValue": "[{\"role\":\"user\",\"parts\":[{\"type\":\"text\",\"content\":\"Where is my order 1234?\"}]}]" } },
+                { "key": "gen_ai.output.messages", "value": { "stringValue": "[{\"role\":\"assistant\",\"parts\":[{\"type\":\"text\",\"content\":\"Order 1234 ships today.\"}],\"finish_reason\":\"stop\"}]" } }
+              ],
+              "status": {}
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}
