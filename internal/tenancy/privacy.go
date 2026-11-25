@@ -41,7 +41,7 @@ func (st *state) privacy() error {
 			kept = append(kept, rv)
 		}
 		if len(kept) > 0 {
-			route = append(route, core.Tier{Vendors: kept})
+			route = append(route, core.Tier{Vendors: kept, Pool: tier.Pool})
 		}
 	}
 	st.res.Model.Route = route
