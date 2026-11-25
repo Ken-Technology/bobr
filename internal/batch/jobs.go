@@ -204,6 +204,7 @@ func (j *jobs) Start(ctx context.Context, p core.Principal, jobID string) (*core
 		}
 		deadline = now.Add(d)
 	}
+	job.DeadlineAt = &deadline // the Capper plans the start's estimate against the deadline the start sets
 	if err := j.e.Steps.Capper.AtStart(ctx, j.e.tick(now), job); err != nil {
 		return nil, err
 	}
