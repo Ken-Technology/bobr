@@ -231,7 +231,15 @@ func (s *state) resolve(name string, version int64, spec core.PromptSpec) (*core
 	if err != nil {
 		return nil, err
 	}
-	return buildResolved(name, version, spec, text, messages, includes), nil
+	// The variables of the whole expanded template, the included prompts' merged in; the hash covers them.
+	vars, err := variablesOf(spec, s.lookup)
+	if err != nil {
+		return nil, err
+	}
+	p := buildResolved(name, version, spec, text, messages, includes)
+	p.Variables = vars
+	p.Hash = hashPrompt(p)
+	return p, nil
 }
 
 // fill sets the snapshot's three prompt maps: every version read, expanded, under "name@vN", and each label and
