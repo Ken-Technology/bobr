@@ -10,6 +10,7 @@ A local stack to try batch jobs with no vendor account: Postgres, bobr with a on
 | `rows-100.jsonl` | 100 chat rows, `doc-001` to `doc-100` |
 | `rows-50.jsonl`, `rows-20.jsonl` | 50 and 20 chat rows |
 | `rows-20a.jsonl` to `rows-20d.jsonl` | 20 chat rows each, custom ids that never repeat across the four |
+| `embed-50.jsonl` | 50 embedding rows, `e-00` to `e-49`, for `docs.embed` |
 
 `small-1` has five route entries. Tier 0 is `fake-a` on three lanes: sync, flex (service tier `flex`) and batch, the last two at half the sync price. Tier 1 is `fake-b` on sync and batch, batch at half price.
 

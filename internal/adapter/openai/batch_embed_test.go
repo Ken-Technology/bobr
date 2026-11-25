@@ -4,6 +4,7 @@
 package openai
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"encoding/json"
@@ -182,11 +183,15 @@ func TestEmbedDecodeMatchesSync(t *testing.T) {
 	}
 }
 
-// The encoder table's embeddings entry goes to /v1/embeddings.
+// The encoder table's embeddings entry goes to /v1/embeddings, and reads a results line up to Embed's cap; chat
+// keeps the 32 MiB cap.
 func TestEmbedLineURL(t *testing.T) {
 	c, ok := batchCodecs[core.TypeEmbedding]
-	if !ok || c.URL != "/v1/embeddings" || c.Encode == nil || c.Decode == nil || c.Item == nil || c.Error == nil {
+	if !ok || c.URL != "/v1/embeddings" || c.Encode == nil || c.Decode == nil || c.Item == nil || c.Error == nil || c.MaxLine != maxEmbedAnswer {
 		t.Fatalf("the embeddings entry is %+v (held %v)", c, ok)
+	}
+	if c := batchCodecs[core.TypeChat]; c.MaxLine != 0 {
+		t.Fatalf("the chat entry reads lines of %d bytes", c.MaxLine)
 	}
 }
 
@@ -317,6 +322,69 @@ func TestEmbedResultsCheckInputCount(t *testing.T) {
 	err = b.Results(context.Background(), tg, ref, func(core.BatchResult) error { t.Fatal("a result was read"); return nil })
 	if ve := vendorError(t, err); ve.HTTPStatus != 404 {
 		t.Fatalf("an input file gone: %+v", ve)
+	}
+}
+
+// An embeddings answer is far larger than a chat one: one row of 1,200 inputs at 3,072 dimensions makes a results
+// line of about 40 MB, over the 32 MiB a chat line may hold. It is read whole, as Embed reads it, so the batch's
+// other rows and the usage the vendor billed are not held back by it. A line over its type's limit names the limit.
+func TestEmbedResultsReadLargeLine(t *testing.T) {
+	_, tg := batchVendor(t)
+	tg.VendorModel = "e1"
+	b := NewBatch(http.DefaultClient)
+	big := embedItem("r0-1", slices.Repeat([]string{"How to reset a password"}, 1200)...)
+	big.Embed.Dimensions = 3072
+	ref, err := b.Submit(context.Background(), tg, batchLimits, "chunk-l", []core.BatchItem{big, embedItem("r1-1", "a")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	waitEnded(t, b, tg, ref)
+	got := byID(results(t, b, tg, ref))
+	if r := got["r0-1"]; r.Status != "succeeded" || r.Embed == nil || len(r.Embed.Vectors) != 1200 || r.Usage.InputTokens <= 0 {
+		t.Fatalf("the large row: status %s err %+v", r.Status, r.Err)
+	}
+	for i, vec := range got["r0-1"].Embed.Vectors {
+		if len(vec) != 3072 || vec[0] != float32(i+1)/2 {
+			t.Fatalf("vector %d has %d dimensions, first %v", i, len(vec), vec[0])
+		}
+	}
+	if r := got["r1-1"]; r.Status != "succeeded" || r.Embed == nil || len(r.Embed.Vectors) != 1 {
+		t.Fatalf("the small row: status %s err %+v", r.Status, r.Err)
+	}
+
+	_, err = readLine(bufio.NewReader(strings.NewReader(strings.Repeat("x", 2<<20)+"\n")), 1<<20)
+	if ve := vendorError(t, err); ve.Kind != core.ErrBadOutput || ve.Message != "a line of the vendor's results file is larger than 1 MiB" {
+		t.Fatalf("a line over 1 MiB: %+v", ve)
+	}
+}
+
+// Only a 200 line, which is in the output file, is checked against its row's inputs. A batch with no output file
+// is read without its input file, so an input file the vendor no longer serves does not hold back its expired rows.
+func TestEmbedResultsWithNoOutputFile(t *testing.T) {
+	v, tg := batchVendor(t)
+	tg.VendorModel = "e1"
+	b := NewBatch(http.DefaultClient)
+	v.ScriptBatch(fakevendor.BatchScript{Expire: 2})
+	ref, err := b.Submit(context.Background(), tg, batchLimits, "chunk-x", []core.BatchItem{embedItem("r0-1", "a"), embedItem("r1-1", "b", "c")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	obj, err := b.batch(context.Background(), tg, ref.ID)
+	if err != nil || obj.Status != "expired" || obj.OutputFileID != "" || obj.ErrorFileID == "" {
+		t.Fatalf("batch %+v: %v", obj, err)
+	}
+	input := "/v1/files/" + ref.Files[0] + "/content"
+	v.Script(fakevendor.Reply{Path: input, Status: 404, Body: `{"error":{"message":"No such File object"}}`})
+	got := byID(results(t, b, tg, ref))
+	for _, id := range []string{"r0-1", "r1-1"} {
+		if r := got[id]; len(got) != 2 || r.Status != "expired" || r.Err == nil || r.Err.Kind != core.ErrExpired {
+			t.Fatalf("%s: result %+v err %+v", id, r, r.Err)
+		}
+	}
+	for _, req := range v.Requests() {
+		if req.Path == input {
+			t.Fatal("the input file was read for a batch with no output file")
+		}
 	}
 }
 

@@ -14,11 +14,12 @@ import (
 
 // The embeddings entry of the OpenAI batch encoder table. Its body is what Embed sends, and its answer is
 // checked as Embed checks one; embed.go is read, never edited, so the two are kept equal by
-// TestEmbedLineMatchesSync and TestEmbedDecodeMatchesSync.
+// TestEmbedLineMatchesSync and TestEmbedDecodeMatchesSync. A results line is read up to the cap Embed reads an
+// answer to, since a full row of large vectors is far over a chat line's.
 
 func init() {
 	addBatchCodec(core.TypeEmbedding, batchCodec{URL: "/v1/embeddings", Encode: encodeEmbedLine, Decode: decodeEmbedLine,
-		Item: embedLineItem, Error: embedLineError})
+		Item: embedLineItem, Error: embedLineError, MaxLine: maxEmbedAnswer})
 }
 
 // encodeEmbedLine is the body of one embeddings line: Embed's wire struct for it.Embed, with the target's extra
@@ -91,16 +92,16 @@ func decodeEmbedLine(it core.BatchItem, body []byte, r *core.BatchResult) {
 	r.Status, r.Embed = "succeeded", &core.EmbedResponse{Vectors: vectors, Usage: r.Usage}
 }
 
-// embedLineItem is the item of an embeddings line's body as decodeEmbedLine reads it: as many inputs as the line
-// holds, their text not kept.
-func embedLineItem(body []byte) (core.BatchItem, error) {
+// embedLineItem is how many inputs an embeddings line's body holds: the count decodeEmbedLine checks the answer
+// against. Only the count is kept, not the text.
+func embedLineItem(body []byte) (int, error) {
 	var line struct {
 		Input []json.RawMessage `json:"input"`
 	}
 	if err := json.Unmarshal(body, &line); err != nil {
-		return core.BatchItem{}, err
+		return 0, err
 	}
-	return core.BatchItem{Embed: &core.EmbedRequest{Input: make([]string, len(line.Input))}}, nil
+	return len(line.Input), nil
 }
 
 // embedLineError is Embed's rule over an error answer: a bad_request whose status is 413 or whose message says the

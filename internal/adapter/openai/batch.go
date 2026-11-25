@@ -6,9 +6,11 @@ package openai
 import (
 	"bufio"
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"mime/multipart"
 	"net/http"
@@ -39,15 +41,17 @@ func NewBatch(hc *http.Client) *Batch {
 // batchCodec is one operation type's entry in the encoder table.
 //
 // At results time the adapter does not hold the items: Decode gets a BatchItem with only CustomID and Type
-// set (the type from the batch's endpoint), unless the entry has an Item, which reads each line of the batch's
-// input file back into what Decode needs of the row's request. A Response it answers has no SchemaMode, which
-// the live adapter takes from the request; the caller, which holds the row's request, sets it.
+// set (the type from the batch's endpoint), unless the entry has an Item, which reads from each line of the
+// batch's input file how many inputs the row holds: Decode is then given an embedding item of that many inputs,
+// their text not kept. A Response it answers has no SchemaMode, which the live adapter takes from the request;
+// the caller, which holds the row's request, sets it.
 type batchCodec struct {
-	URL    string                                                    // the line's url and the batch's endpoint
-	Encode func(it core.BatchItem, t core.Target) ([]byte, error)    // the line's body
-	Decode func(it core.BatchItem, body []byte, r *core.BatchResult) // a 200 body into r.Response or r.Embed, r.Usage, r.Status and r.Err
-	Item   func(body []byte) (core.BatchItem, error)                 // optional: a line's body back into the item Decode is given
-	Error  func(status int, ve *core.VendorError)                    // optional: the type's own rule over classify's error of a line that is not 200
+	URL     string                                                    // the line's url and the batch's endpoint
+	Encode  func(it core.BatchItem, t core.Target) ([]byte, error)    // the line's body
+	Decode  func(it core.BatchItem, body []byte, r *core.BatchResult) // a 200 body into r.Response or r.Embed, r.Usage, r.Status and r.Err
+	Item    func(body []byte) (int, error)                            // optional: how many inputs a line's body holds, for the item Decode is given
+	Error   func(status int, ve *core.VendorError)                    // optional: the type's own rule over classify's error of a line that is not 200
+	MaxLine int                                                       // optional: the longest line of an output or error file the type reads; 0 is maxAnswer
 }
 
 // batchCodecs is the encoder table, by operation type. Entries are added from init().
@@ -270,7 +274,8 @@ func (b *Batch) batch(ctx context.Context, t core.Target, id string) (batchObjec
 // Results reads an ended batch's output file and then its error file, always both when set (some vendors
 // shaped like OpenAI put errors in the error file of a completed batch), line by line, and calls each with
 // every row's result. An error from each stops the read and is answered. For a type whose entry has an Item
-// (embeddings, whose answer is checked against the row's input count) it reads the batch's input file first.
+// (embeddings, whose answer is checked against the row's input count) it reads the batch's input file first,
+// when there is an output file: only a 200 line, which is in it, is checked.
 func (b *Batch) Results(ctx context.Context, t core.Target, ref core.VendorBatchRef, each func(core.BatchResult) error) error {
 	obj, err := b.batch(ctx, t, ref.ID)
 	if err != nil {
@@ -292,37 +297,38 @@ func (b *Batch) Results(ctx context.Context, t core.Target, ref core.VendorBatch
 	if !found {
 		return badAnswer(core.ErrBadOutput, "bobr: the vendor batch's endpoint is not one this adapter reads")
 	}
-	if codec.Item != nil {
+	if codec.Item != nil && obj.OutputFileID != "" {
 		input := obj.InputFileID
 		if input == "" && len(ref.Files) > 0 {
 			input = ref.Files[0]
 		}
-		items, err := b.readItems(ctx, t, input, codec, typ)
+		counts, err := b.readItems(ctx, t, input, codec.Item)
 		if err != nil {
 			return err
 		}
 		decode := codec.Decode
 		codec.Decode = func(it core.BatchItem, body []byte, r *core.BatchResult) {
-			if in, ok := items[it.CustomID]; ok {
-				it = in
+			if n, ok := counts[it.CustomID]; ok {
+				it.Embed = &core.EmbedRequest{Input: make([]string, n)}
 			}
 			decode(it, body, r)
 		}
 	}
+	limit := cmp.Or(codec.MaxLine, maxAnswer)
 	for _, id := range []string{obj.OutputFileID, obj.ErrorFileID} {
 		if id == "" {
 			continue
 		}
-		if err := b.readResults(ctx, t, id, codec, typ, each); err != nil {
+		if err := b.readResults(ctx, t, id, limit, codec, typ, each); err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
-// readResults streams one output or error file through resultLine and each.
-func (b *Batch) readResults(ctx context.Context, t core.Target, fileID string, codec batchCodec, typ core.OperationType, each func(core.BatchResult) error) error {
-	return b.eachLine(ctx, t, fileID, func(line []byte) error {
+// readResults streams one output or error file, lines of at most limit bytes, through resultLine and each.
+func (b *Batch) readResults(ctx context.Context, t core.Target, fileID string, limit int, codec batchCodec, typ core.OperationType, each func(core.BatchResult) error) error {
+	return b.eachLine(ctx, t, fileID, limit, func(line []byte) error {
 		r, err := resultLine(codec, typ, line)
 		if err != nil {
 			return err
@@ -331,13 +337,14 @@ func (b *Batch) readResults(ctx context.Context, t core.Target, fileID string, c
 	})
 }
 
-// readItems reads the batch's input file back into the item of each line, by custom_id, as codec.Item makes it.
-func (b *Batch) readItems(ctx context.Context, t core.Target, fileID string, codec batchCodec, typ core.OperationType) (map[string]core.BatchItem, error) {
+// readItems reads the batch's input file into how many inputs each line holds, by custom_id, as count reads it
+// from the line's body. Only the counts are kept. The file is bobr's own, so its lines are within maxAnswer.
+func (b *Batch) readItems(ctx context.Context, t core.Target, fileID string, count func(body []byte) (int, error)) (map[string]int, error) {
 	if fileID == "" {
 		return nil, badAnswer(core.ErrBadOutput, "bobr: the vendor batch names no input file")
 	}
-	items := map[string]core.BatchItem{}
-	err := b.eachLine(ctx, t, fileID, func(line []byte) error {
+	counts := map[string]int{}
+	err := b.eachLine(ctx, t, fileID, maxAnswer, func(line []byte) error {
 		var l struct {
 			CustomID string          `json:"custom_id"`
 			Body     json.RawMessage `json:"body"`
@@ -345,20 +352,19 @@ func (b *Batch) readItems(ctx context.Context, t core.Target, fileID string, cod
 		if err := json.Unmarshal(line, &l); err != nil || l.CustomID == "" {
 			return badAnswer(core.ErrBadOutput, "a line of the vendor batch's input file is not a batch request")
 		}
-		it, err := codec.Item(l.Body)
+		n, err := count(l.Body)
 		if err != nil {
 			return badAnswer(core.ErrBadOutput, "a line of the vendor batch's input file is not a batch request")
 		}
-		it.CustomID, it.Type = l.CustomID, typ
-		items[l.CustomID] = it
+		counts[l.CustomID] = n
 		return nil
 	})
-	return items, err
+	return counts, err
 }
 
-// eachLine streams one vendor file and calls fn with each line that is not blank. An error from fn stops the
-// read and is answered.
-func (b *Batch) eachLine(ctx context.Context, t core.Target, fileID string, fn func(line []byte) error) error {
+// eachLine streams one vendor file and calls fn with each line that is not blank; a line over limit bytes fails
+// the read. An error from fn stops the read and is answered.
+func (b *Batch) eachLine(ctx context.Context, t core.Target, fileID string, limit int, fn func(line []byte) error) error {
 	resp, err := b.do(ctx, t, http.MethodGet, "/files/"+url.PathEscape(fileID)+"/content", "", nil)
 	if err != nil {
 		return err
@@ -373,7 +379,7 @@ func (b *Batch) eachLine(ctx context.Context, t core.Target, fileID string, fn f
 	}
 	br := bufio.NewReaderSize(resp.Body, 64<<10)
 	for {
-		line, readErr := readLine(br, maxAnswer)
+		line, readErr := readLine(br, limit)
 		if readErr != nil && !errors.Is(readErr, io.EOF) {
 			var ve *core.VendorError
 			if errors.As(readErr, &ve) {
@@ -398,7 +404,7 @@ func readLine(br *bufio.Reader, limit int) ([]byte, error) {
 	for {
 		chunk, err := br.ReadSlice('\n')
 		if len(line)+len(chunk) > limit+1 {
-			return nil, badAnswer(core.ErrBadOutput, "a line of the vendor's results file is larger than 32 MiB")
+			return nil, badAnswer(core.ErrBadOutput, fmt.Sprintf("a line of the vendor's results file is larger than %d MiB", limit>>20))
 		}
 		line = append(line, chunk...)
 		if !errors.Is(err, bufio.ErrBufferFull) {
