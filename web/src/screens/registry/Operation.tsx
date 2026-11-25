@@ -4,6 +4,7 @@
 // One operation: what it runs (Overview), the route its calls run on (Route), and its history
 // (Changes).
 import { type CSSProperties, type ReactNode, useState } from 'react';
+import type { components } from '../../api/schema';
 import type { ApiObject, ModelSpec, OverrideSpec, Settings, ThinkingLevel } from '../../api/types';
 import { can, useSession } from '../../session/session';
 import { href } from '../../shell/route';
@@ -31,12 +32,23 @@ const TAG = ['a', 'b', 'c'];
 const tag = (i: number) => TAG[Math.min(i, 2)];
 const letter = (i: number) => String.fromCharCode(65 + (i % 26));
 
+// RunningExperiments links each running experiment on the operation to its page, as links in a
+// card header, or on a line of its own. With none, or when the request fails, nothing shows.
+function RunningExperiments({ name, line }: { name: string; line?: boolean }) {
+  const running = useApi<components['schemas']['ExperimentList']>('/admin/v1/experiments', { operation: name, state: 'running' });
+  const list = running.data?.experiments ?? [];
+  if (!list.length) return null;
+  const links = list.map((e) => <a key={e.name} className="link" href={href('experiments', e.name)}>{`Experiment ${e.name}`}</a>);
+  return line ? <div className="rg-acts">{links}</div> : <>{links}</>;
+}
+
 function ABTest({ v }: { v: OpView }) {
   const variants = v.spec.variants ?? [];
   const total = variants.reduce((n, x) => n + x.weight, 0) || 1;
   return (
     <Card className="rg-ab">
       <CardHeader title="A/B test">
+        <RunningExperiments name={v.name} />
         <span className="muted rg-hint hide-phone">Weights {variants.map((x) => x.weight).join(' / ')}</span>
       </CardHeader>
       <div className="wbar" title={variants.map((x, i) => `${letter(i)} ${percent(x.weight / total)}`).join(', ')}>
@@ -372,7 +384,7 @@ function Overview({ r, v, onEdit, onTenancy }: { r: Registry; v: OpView; onEdit?
   const model = byName(r.models, name) ? specOf<ModelSpec>(byName(r.models, name)) : undefined;
   return (
     <>
-      {(v.spec.variants?.length ?? 0) > 1 && <ABTest v={v} />}
+      {(v.spec.variants?.length ?? 0) > 1 ? <ABTest v={v} /> : <RunningExperiments name={v.name} line />}
       <div className="two">
         <ModelCard v={v} model={model} />
         <ThinkingCard v={v} model={model} />

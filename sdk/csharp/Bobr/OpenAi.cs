@@ -78,7 +78,41 @@ static class OpenAi
         FellBack = Header(headers, "X-Bobr-Fell-Back") == "true",
         Via = via,
         TraceId = Header(headers, "X-Bobr-Trace-Id"),
+        Cache = ReadCache(headers),
     };
+
+    // CacheControl is the X-Bobr-Cache-Control value of a call's cache options (R2): no-cache, no-store and
+    // max-age=<n>, in that order, joined by ", ". max-age goes only from 0 to 31536000, as the gateway ignores any
+    // other. "" when nothing is set: then no header goes.
+    internal static string CacheControl(CacheOptions? o)
+    {
+        var directives = new List<string>(3);
+        if (o is { NoCache: true })
+        {
+            directives.Add("no-cache");
+        }
+        if (o is { NoStore: true })
+        {
+            directives.Add("no-store");
+        }
+        if (o?.MaxAgeSeconds is int n and >= 0 and <= 31536000)
+        {
+            directives.Add("max-age=" + n.ToString(CultureInfo.InvariantCulture));
+        }
+        return string.Join(", ", directives);
+    }
+
+    // ReadCache is what the response cache did, from bobr's headers (R2): the status trimmed, or off when there is none
+    // (a direct call reads no headers); the reason; the age when it is a whole number of digits, else 0.
+    static CacheResult ReadCache(HttpResponseHeaders? headers)
+    {
+        var status = Header(headers, "X-Bobr-Cache").Trim();
+        var age = Header(headers, "X-Bobr-Cache-Age").Trim();
+        return new CacheResult(
+            status.Length > 0 ? status : "off",
+            Header(headers, "X-Bobr-Cache-Reason"),
+            age.Length > 0 && age.All(char.IsAsciiDigit) && int.TryParse(age, NumberStyles.None, CultureInfo.InvariantCulture, out var n) ? n : 0);
+    }
 
     // ContentText is a message content: a string, or the text parts of an array joined.
     static string ContentText(JsonElement content) => content.ValueKind switch
