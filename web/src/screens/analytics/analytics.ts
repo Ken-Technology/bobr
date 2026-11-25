@@ -2,37 +2,64 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // The analytics screen's data side: the view in the address, the two queries a view sends to
-// POST /admin/v1/query, and what the chart and the table draw from the answers. Everything but
-// useQuery is pure, so the page only renders what these functions return.
+// POST /admin/v1/query, what the chart and the table draw from the answers, the filter terms the
+// server echoes, saved views and the link to the call list. Everything but useQuery is pure, so the
+// page only renders what these functions return.
 import { useCallback, useEffect, useState } from 'react';
 import { api } from '../../api/client';
 import type { components } from '../../api/schema';
-import { count, money } from '../../lib/format';
+import { count, dateShort, delta, duration, money, percent, timeOfDay } from '../../lib/format';
 
 type S = components['schemas'];
 export type QuerySpec = S['QuerySpec'];
 export type QueryResult = S['QueryResult'];
 export type QueryRow = S['QueryRow'];
+export type Column = S['Column'];
+export type Filter = S['Filter'];
+export type SavedView = S['View']; // View is the page's own state below
+export type ViewList = S['ViewList'];
 
-export type Unit = 'count' | 'usd';
+export type Unit = 'count' | 'usd' | 'ratio' | 'ms';
 export type RangeName = '24h' | '7d' | '30d';
-export type Interval = 'hour' | 'day';
+export type Interval = 'hour' | 'day' | 'week';
+export type Compare = 'previous' | 'week';
+type Grain = 'attempts' | 'calls' | 'both';
 
-// The measures and breakdowns the page offers: what the server answers today (task 03). Task 20 adds more.
-export const MEASURES: { name: string; label: string; unit: Unit }[] = [
-  { name: 'cost_usd', label: 'Cost', unit: 'usd' },
-  { name: 'calls', label: 'Calls', unit: 'count' },
-  { name: 'errors', label: 'Errors', unit: 'count' },
-  { name: 'attempts', label: 'Attempts', unit: 'count' },
+export interface Measure { name: string; label: string; unit: Unit; grain: Grain; additive: boolean }
+
+// measureLabel is how a measure reads: _usd and _ms dropped, _ a space, the first letter upper case.
+export function measureLabel(name: string): string {
+  return words(name.replace(/_(usd|ms)$/, ''));
+}
+
+// words is a name as words: - and _ as spaces, the first letter upper case. "cost-by-operation" is "Cost by operation".
+export function words(name: string): string {
+  const w = name.replace(/[-_]/g, ' ');
+  return w.charAt(0).toUpperCase() + w.slice(1);
+}
+
+// The measure catalog of spec 3.6 (internal/core/observability.go): name, unit, grain, adds up.
+const CATALOG: [string, Unit, Grain, boolean][] = [
+  ['cost_usd', 'usd', 'both', true], ['calls', 'count', 'both', true], ['errors', 'count', 'attempts', true],
+  ['attempts', 'count', 'attempts', true], ['failed_calls', 'count', 'calls', true], ['error_rate', 'ratio', 'calls', false],
+  ['fallback_rate', 'ratio', 'calls', false], ['wasted_cost_usd', 'usd', 'attempts', true], ['cost_per_call_usd', 'usd', 'calls', false],
+  ['input_tokens', 'count', 'attempts', true], ['cache_read_tokens', 'count', 'attempts', true],
+  ['cache_write_tokens', 'count', 'attempts', true], ['cache_write_long_tokens', 'count', 'attempts', true],
+  ['reasoning_tokens', 'count', 'attempts', true], ['output_tokens', 'count', 'attempts', true], ['units', 'count', 'attempts', true],
+  ['cache_share', 'ratio', 'attempts', false], ['cache_savings_usd', 'usd', 'attempts', true],
+  ['cache_write_premium_usd', 'usd', 'attempts', true], ['latency_p50_ms', 'ms', 'attempts', false],
+  ['latency_p95_ms', 'ms', 'attempts', false], ['latency_p99_ms', 'ms', 'attempts', false], ['call_latency_p95_ms', 'ms', 'calls', false],
+  ['ttft_p50_ms', 'ms', 'attempts', false], ['ttft_p95_ms', 'ms', 'attempts', false], ['truncated_share', 'ratio', 'attempts', false],
+  ['unpriced_calls', 'count', 'attempts', true], ['price_drift', 'ratio', 'attempts', false],
 ];
-export const BYS: { name: string; label: string }[] = [
-  { name: 'operation', label: 'operation' },
-  { name: 'group', label: 'group' },
-  { name: 'model', label: 'model' },
-  { name: 'vendor', label: 'vendor' },
-];
-// The time ranges and the bucket each draws with.
-export const RANGES: { name: RangeName; label: string; hours: number; interval: Interval }[] = [
+export const MEASURES: Measure[] = CATALOG.map(([name, unit, grain, additive]) => ({ name, label: measureLabel(name), unit, grain, additive }));
+// The dimensions a query breaks down by; the label is the name with _ as a space.
+export const BYS: { name: string; label: string }[] = ['operation', 'group', 'variant', 'model', 'vendor', 'vendor_model', 'tier',
+  'attempt', 'status', 'error_kind', 'cache_status', 'thinking_sent', 'prompt', 'finish_reason', 'stream', 'tenant', 'entity', 'caller',
+  'source', 'trusted', 'session_id', 'run', 'experiment', 'lane', 'payer', 'family'].map((name) => ({ name, label: name.replace(/_/g, ' ') }));
+export interface Range { name: string; label: string; hours: number; interval: Interval }
+// The time ranges the switch offers and the bucket each draws with. A saved view can bring another window.
+export const RANGES: (Range & { name: RangeName })[] = [
   { name: '24h', label: '24 hours', hours: 24, interval: 'hour' },
   { name: '7d', label: '7 days', hours: 168, interval: 'day' },
   { name: '30d', label: '30 days', hours: 720, interval: 'day' },
@@ -41,23 +68,60 @@ export const SERIES = 8; // the chart's top series; the rest is Others
 export const OTHER = '_other'; // the key of the row that folds the rest
 
 const HOUR = 3_600_000;
-const STEP: Record<Interval, number> = { hour: HOUR, day: 24 * HOUR };
+const STEP: Record<Interval, number> = { hour: HOUR, day: 24 * HOUR, week: 168 * HOUR };
 const DEFAULT: View = { measure: 'cost_usd', by: 'operation', range: '24h' };
+// WINDOW is a relative range as a saved view keeps it: a whole number of minutes, hours or days.
+const WINDOW = /^([1-9]\d{0,5})([mhd])$/;
 
-// View is what the page shows, read from and written to the hash query (measure, by, range).
-export interface View { measure: string; by: string; range: RangeName }
+// View is what the page shows, read from and written to the hash query: measure, by and range (a
+// window, "24h"), and where, compare, order ("change"), grain, view (a saved view's name) and a fixed
+// since and until, each left out when absent.
+export interface View {
+  measure: string;
+  by: string;
+  range: string;
+  where?: string;
+  compare?: Compare;
+  order?: 'change';
+  grain?: 'attempts' | 'calls';
+  view?: string;
+  since?: string;
+  until?: string;
+}
 
-// viewFrom reads the view; unknown or missing values fall back to cost_usd, operation, 24h.
+const isTime = (s: string | null): s is string => !!s && !Number.isNaN(Date.parse(s));
+
+// viewFrom reads the view; unknown or missing values fall back to cost_usd, operation, 24h and nothing else.
 export function viewFrom(query: URLSearchParams): View {
   const pick = <T extends string>(key: string, names: T[], fallback: T): T => {
     const v = query.get(key);
     return names.find((n) => n === v) ?? fallback;
   };
-  return {
+  const range = query.get('range') ?? '';
+  const v: View = {
     measure: pick('measure', MEASURES.map((m) => m.name), DEFAULT.measure),
     by: pick('by', BYS.map((b) => b.name), DEFAULT.by),
-    range: pick('range', RANGES.map((r) => r.name), DEFAULT.range),
+    range: WINDOW.test(range) ? range : DEFAULT.range,
   };
+  const where = query.get('where');
+  if (where) v.where = where;
+  const compare = pick<Compare | ''>('compare', ['previous', 'week'], '');
+  if (compare) {
+    v.compare = compare;
+    if (query.get('order') === 'change') v.order = 'change';
+  }
+  const grain = pick<'attempts' | 'calls' | ''>('grain', ['attempts', 'calls'], '');
+  if (grain) v.grain = grain;
+  const name = query.get('view');
+  if (name) v.view = name;
+  const since = query.get('since');
+  const until = query.get('until');
+  if (isTime(since)) {
+    v.range = DEFAULT.range;
+    v.since = since;
+    if (isTime(until) && Date.parse(until) > Date.parse(since)) v.until = until;
+  }
+  return v;
 }
 
 // viewQuery writes the view as a hash query, defaults left out: "measure=errors&by=vendor&range=7d".
@@ -65,21 +129,52 @@ export function viewQuery(v: View): string {
   const q = new URLSearchParams();
   if (v.measure !== DEFAULT.measure) q.set('measure', v.measure);
   if (v.by !== DEFAULT.by) q.set('by', v.by);
-  if (v.range !== DEFAULT.range) q.set('range', v.range);
+  if (!v.since && v.range !== DEFAULT.range) q.set('range', v.range);
+  if (v.where) q.set('where', v.where);
+  if (v.compare) q.set('compare', v.compare);
+  if (v.compare && v.order) q.set('order', v.order);
+  if (v.grain) q.set('grain', v.grain);
+  if (v.view) q.set('view', v.view);
+  if (v.since) q.set('since', v.since);
+  if (v.since && v.until) q.set('until', v.until);
   return q.toString();
 }
 
-export function measureOf(name: string): { name: string; label: string; unit: Unit } {
-  return MEASURES.find((m) => m.name === name) ?? { name, label: name, unit: 'count' };
+export function measureOf(name: string): Measure {
+  return MEASURES.find((m) => m.name === name) ?? { name, label: measureLabel(name), unit: 'count', grain: 'both', additive: true };
 }
 
-export function rangeOf(name: RangeName): (typeof RANGES)[number] {
-  return RANGES.find((r) => r.name === name) ?? RANGES[0];
+// grainFor is the grain to keep when the measure changes: one the new measure reads, else none (the server picks).
+export function grainFor(grain: View['grain'], measure: string): View['grain'] {
+  const g = measureOf(measure).grain;
+  return g === 'both' || g === grain ? grain : undefined;
 }
 
-// titleFor is the page title: "Cost by operation", "Errors by vendor".
+// rangeOf is a range by its window: one of RANGES, or another window ("2h", "90d"); a bad one is 24 hours.
+export function rangeOf(name: string): Range {
+  const known = RANGES.find((r) => r.name === name);
+  const m = WINDOW.exec(name);
+  if (known || !m) return known ?? RANGES[0];
+  const n = Number(m[1]);
+  const hours = m[2] === 'm' ? n / 60 : m[2] === 'h' ? n : 24 * n;
+  const unit = { m: 'minute', h: 'hour', d: 'day' }[m[2] as 'm' | 'h' | 'd'];
+  return { name, label: `${n} ${unit}${n === 1 ? '' : 's'}`, hours, interval: hours <= 48 ? 'hour' : 'day' };
+}
+
+// titleFor is the title built from the pickers: "Cost by operation", "Errors by vendor".
 export function titleFor(v: View): string {
   return `${measureOf(v.measure).label} by ${BYS.find((b) => b.name === v.by)?.label ?? v.by}`;
+}
+
+const same = (a: string | undefined, b: string | undefined) => (a ?? '') === (b ?? '');
+const sameList = (a: string[] | undefined, b: string[]) => (a ?? []).join(' ') === b.join(' ');
+
+// titleOf is the page title: the words of the first analytics view whose query has the page's
+// measures, by, where, grain and compare (empty and absent equal), else titleFor.
+export function titleOf(v: View, views: SavedView[]): string {
+  const match = views.find(({ page, query: q }) => page === 'analytics' && sameList(q.measures, [v.measure]) && sameList(q.by, [v.by]) &&
+    same(q.where, v.where) && same(q.grain, v.grain) && same(q.compare, v.compare));
+  return match ? words(match.name) : titleFor(v);
 }
 
 // iso is a time in RFC 3339 UTC without milliseconds: "2026-11-24T11:00:00Z".
@@ -87,27 +182,144 @@ function iso(ms: number): string {
   return new Date(ms).toISOString().replace(/\.\d{3}Z$/, 'Z');
 }
 
-// windowFor is the query window: until is now rounded up to the next bucket start, since is until minus the range.
+// windowFor is the query window. A fixed range is its since and until (until now's next hour when it
+// has none); a relative one ends at now rounded up to the next bucket start and starts its length before.
 export function windowFor(v: View, now: Date): { since: string; until: string } {
+  if (v.since) {
+    return { since: iso(Date.parse(v.since)), until: iso(v.until ? Date.parse(v.until) : Math.floor(now.getTime() / HOUR) * HOUR + HOUR) };
+  }
   const r = rangeOf(v.range);
   const step = STEP[r.interval];
   const until = Math.floor(now.getTime() / step) * step + step;
   return { since: iso(until - r.hours * HOUR), until: iso(until) };
 }
 
-// specs are the two queries of a view: the series (with interval) and the table (without), both
-// { measures: [measure], by: [by], since, until, limit: SERIES }.
-export function specs(v: View, now: Date): { series: QuerySpec; table: QuerySpec } {
+// intervalOf is the chart's bucket: hours up to 48 hours, days past that.
+export function intervalOf(v: View, now: Date): Interval {
+  if (!v.since) return rangeOf(v.range).interval;
   const { since, until } = windowFor(v, now);
-  const table: QuerySpec = { measures: [v.measure], by: [v.by], since, until, limit: SERIES };
-  return { series: { ...table, interval: rangeOf(v.range).interval }, table };
+  return Date.parse(until) - Date.parse(since) <= 48 * HOUR ? 'hour' : 'day';
 }
 
-// buckets lists every bucket start in [since, until) for the interval, in RFC 3339 UTC.
+// rangeText says the window in words: "last 24 hours", or a fixed range "Nov 1 - Nov 11".
+export function rangeText(v: View, now: Date): string {
+  if (!v.since) return `last ${rangeOf(v.range).label}`;
+  const { since, until } = windowFor(v, now);
+  const at = (t: string) => (intervalOf(v, now) === 'hour' ? `${dateShort(t)} ${timeOfDay(t).slice(0, 5)}` : dateShort(t));
+  return `${at(since)} - ${at(until)}`;
+}
+
+// queryOf is the page's query without a window: one measure by one dimension, where, grain, and
+// compare with its order (-<measure> for Value, delta:<measure> for Change).
+export function queryOf(v: View): QuerySpec {
+  const q: QuerySpec = { measures: [v.measure], by: [v.by] };
+  if (v.where) q.where = v.where;
+  if (v.grain) q.grain = v.grain;
+  if (v.compare) {
+    q.compare = v.compare;
+    q.order = (v.order === 'change' ? 'delta:' : '-') + v.measure;
+  }
+  return q;
+}
+
+// specs are the two queries of a view: the series (with interval) and the table (without), both the
+// page's query, or { saved } when a saved view is open, with since, until and limit: SERIES.
+export function specs(v: View, now: Date): { series: QuerySpec; table: QuerySpec } {
+  const { since, until } = windowFor(v, now);
+  const table: QuerySpec = { ...(v.view ? { saved: v.view } : queryOf(v)), since, until, limit: SERIES };
+  return { series: { ...table, interval: intervalOf(v, now) }, table };
+}
+
+// saveQuery is the query a saved view keeps: the page's, with a relative range as window ("7d"), so
+// the view keeps showing the last 7 days, or a fixed range as since and until.
+export function saveQuery(v: View): QuerySpec {
+  const q = queryOf(v);
+  if (!v.since) q.window = v.range;
+  else {
+    q.since = iso(Date.parse(v.since));
+    if (v.until) q.until = iso(Date.parse(v.until));
+  }
+  return q;
+}
+
+// fromSaved is the page a saved view opens: its measure, by, where, grain, compare and order, and its
+// range (a window, or a fixed since and until; with neither the page keeps its own). The page draws one
+// measure by one dimension, so a view of more opens as its first measure by its first dimension,
+// without saved.
+export function fromSaved(s: SavedView, cur: View): View {
+  const q = s.query;
+  const v: View = { measure: q.measures?.[0] ?? cur.measure, by: q.by?.[0] ?? cur.by, range: cur.range };
+  if (q.where) v.where = q.where;
+  if (q.grain === 'attempts' || q.grain === 'calls') v.grain = q.grain;
+  if (q.compare) v.compare = q.compare;
+  if (q.compare && q.order?.startsWith('delta:')) v.order = 'change';
+  if (q.measures?.length === 1 && q.by?.length === 1) v.view = s.name;
+  if (q.window && WINDOW.test(q.window)) v.range = q.window;
+  else if (q.since || cur.since) {
+    v.since = q.since ?? cur.since;
+    v.until = q.since ? q.until : cur.until;
+    if (!v.until) delete v.until;
+  }
+  return v;
+}
+
+const OP: Record<Filter['op'], string> = { eq: '', prefix: '', gt: '>', gte: '>=', lt: '<', lte: '<=' };
+
+// quote writes a value as the parser (internal/analytics/where.go) reads it back: in double quotes when
+// it is empty or holds a space, a comma or a quote, ends in * or starts with > or <, with \ and " escaped
+// by a backslash inside them. Outside quotes a backslash is a plain character.
+export function quote(v: string): string {
+  return v === '' || /[\s,"]|^[<>]|\*$/.test(v) ? `"${v.replace(/[\\"]/g, '\\$&')}"` : v;
+}
+
+// termOf writes an echoed filter back as one term: "-status:ok", "cost:>0.01", "operation:support.*".
+export function termOf(f: Filter): string {
+  const star = f.op === 'prefix' ? '*' : '';
+  return (f.negate ? '-' : '') + f.key + ':' + OP[f.op] + f.values.map((v) => quote(v) + star).join(',');
+}
+
+// FAILS is the term a measure that counts failures or cuts adds to a drill-through.
+const FAILS: Record<string, string> = {
+  errors: '-status:ok', failed_calls: '-status:ok', error_rate: '-status:ok', wasted_cost_usd: '-status:ok',
+  truncated_share: 'finish_reason:length',
+};
+
+// drillHref is the call list of a row or a chart point: #/calls?q=<grammar>&since=<RFC 3339>&until=<RFC 3339>.
+// q is the page's where, a term per by dimension of the row (none for _other), and the measure's
+// failure term. A chart point, or a time key in by, narrows the window to its bucket.
+export function drillHref(o: {
+  where?: string;
+  by: string[];
+  keys: string[];
+  measure: string;
+  since: string;
+  until: string;
+  bucket?: { start: string; interval: Interval };
+}): string {
+  let { since, until } = o;
+  const narrow = (start: string, interval: Interval) => {
+    const t = Date.parse(start);
+    since = iso(t);
+    until = iso(t + STEP[interval]);
+  };
+  const terms = o.where?.trim() ? [o.where.trim()] : [];
+  o.by.forEach((dim, i) => {
+    const key = o.keys[i] ?? '';
+    if (dim in STEP) narrow(key, dim as Interval);
+    else if (key !== OTHER) terms.push(`${dim}:${quote(key)}`);
+  });
+  if (FAILS[o.measure]) terms.push(FAILS[o.measure]);
+  if (o.bucket) narrow(o.bucket.start, o.bucket.interval);
+  const e = encodeURIComponent;
+  return `#/calls?q=${e(terms.join(' '))}&since=${e(since)}&until=${e(until)}`;
+}
+
+// buckets lists every bucket start in [since, until) for the interval, in RFC 3339 UTC, from the
+// start of the bucket since is in (a window of a saved view need not start on one).
 export function buckets(since: string, until: string, interval: Interval): string[] {
   const out: string[] = [];
   const end = Date.parse(until);
-  for (let t = Date.parse(since); t < end; t += STEP[interval]) out.push(iso(t));
+  for (let t = Math.floor(Date.parse(since) / STEP[interval]) * STEP[interval]; t < end; t += STEP[interval]) out.push(iso(t));
   return out;
 }
 
@@ -146,9 +358,10 @@ export function seriesFrom(res: QueryResult, buckets: string[]): Series[] {
   return out;
 }
 
-// TableRow is one line of the table: the key, its value, and its share of the total (null when the
-// total is 0). label shows "_other" as "Others" and "" as "(none)".
-export interface TableRow { key: string; label: string; value: number; share: number | null }
+// TableRow is one line of the table: the key, its value, with compare the earlier window's value and
+// the change, and its share of the total (null when the total is 0 or the measure does not add up).
+// label shows "_other" as "Others" and "" as "(none)".
+export interface TableRow { key: string; label: string; value: number; previous?: number; delta?: number; share: number | null }
 
 // labelFor is how a key reads: "_other" is "Others" and "" is "(none)".
 export function labelFor(key: string): string {
@@ -157,20 +370,40 @@ export function labelFor(key: string): string {
 
 // tableFrom turns the table answer, rows of [key], into the table's lines in the answer's order, Others
 // last. The total is the answer's totals, or the sum of the rows when it has none.
-export function tableFrom(res: QueryResult): TableRow[] {
+export function tableFrom(res: QueryResult, additive = true): TableRow[] {
   const rows = [...res.rows].sort((a, b) => Number(a.keys[0] === OTHER) - Number(b.keys[0] === OTHER));
   const sum = rows.reduce((s, r) => s + (r.values[0] ?? 0), 0);
   const total = res.totals?.values?.[0] ?? sum;
   return rows.map((r) => {
     const key = r.keys[0] ?? '';
     const value = r.values[0] ?? 0;
-    return { key, label: labelFor(key), value, share: total ? value / total : null };
+    const row: TableRow = { key, label: labelFor(key), value, share: additive && total ? value / total : null };
+    if (r.previous) row.previous = r.previous[0] ?? undefined;
+    if (r.delta) row.delta = r.delta[0] ?? undefined;
+    return row;
   });
 }
 
-// formatValue writes a value in its unit: money for usd, count for count.
+// columnOf is the answer's column of the measure: its unit and whether it adds up, the catalog's when
+// the answer names none.
+export function columnOf(res: QueryResult, measure: string): { unit: Unit; additive: boolean } {
+  const m = measureOf(measure);
+  const c = res.columns.find((x) => x.kind === 'measure' && x.name === measure);
+  const unit = ['count', 'usd', 'ratio', 'ms'].includes(c?.unit ?? '') ? (c!.unit as Unit) : m.unit;
+  return { unit, additive: c?.additive ?? m.additive };
+}
+
+// formatValue writes a value in its unit: money for usd, percent for ratio, duration for ms, count for count.
 export function formatValue(v: number, unit: Unit): string {
-  return unit === 'usd' ? money(v) : count(v);
+  return unit === 'usd' ? money(v) : unit === 'ratio' ? percent(v) : unit === 'ms' ? duration(v) : count(v);
+}
+
+// changeText is the Change cell: the change as a fraction of the earlier value, or, when that is 0,
+// the change itself in the measure's unit.
+export function changeText(r: TableRow, unit: Unit): string {
+  if (r.delta === undefined) return '';
+  if (r.previous) return delta(r.delta / r.previous);
+  return (r.delta > 0 ? '+' : '') + formatValue(r.delta, unit);
 }
 
 const STEPS = [1, 2, 2.5, 4, 5, 10];
