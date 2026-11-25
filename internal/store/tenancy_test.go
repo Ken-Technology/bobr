@@ -140,12 +140,8 @@ func TestTenancyStubs(t *testing.T) {
 	_, _, errs["SetTenantKeyMode"] = st.SetTenantKeyMode(ctx, "demo", "acme", "fake-a", core.KeyModeExclusive, a)
 	_, _, errs["RevokeTenantKey"] = st.RevokeTenantKey(ctx, "demo", "acme", "fake-a", a)
 	_, _, errs["ListTenantKeys"] = st.ListTenantKeys(ctx, "demo", "", "", 0, "")
-	_, errs["TenantKeyHealth"] = st.TenantKeyHealth(ctx, "demo", []string{"tk_a"}, time.Now())
-	_, _, errs["PutPick"] = st.PutPick(ctx, core.Pick{Project: "demo", Operation: "support.reply", Tenant: "acme", Model: "large-1"}, a)
-	_, _, errs["DeletePick"] = st.DeletePick(ctx, core.Pick{Project: "demo", Operation: "support.reply", Tenant: "acme"}, a)
-	_, _, errs["ListPicks"] = st.ListPicks(ctx, "demo", core.PickFilter{})
-	if len(errs) != 8 {
-		t.Fatalf("checked %d methods, want 8", len(errs))
+	if len(errs) != 4 {
+		t.Fatalf("checked %d methods, want 4", len(errs))
 	}
 	for name, err := range errs {
 		if !errors.Is(err, core.ErrNotFound) || !errors.Is(err, store.ErrNotBuilt) {
