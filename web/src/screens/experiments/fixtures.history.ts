@@ -58,7 +58,7 @@ const HISTORY: Record<string, Record<string, Record<number, S['ReportPoint'][]>>
       // Phase 1, at 90/10: the first hour has one concise unit, so no interval.
       1: points(1, {
         ...cost,
-        start: '2026-11-20T09:00:00Z',
+        start: '2026-11-10T09:00:00Z',
         hours: [
           { change: -0.0042, controlUnits: 14, armUnits: 1 },
           { change: -0.0038, low: -0.006, high: -0.0016, controlUnits: 41, armUnits: 5 },
@@ -71,7 +71,7 @@ const HISTORY: Record<string, Record<string, Record<number, S['ReportPoint'][]>>
       // Phase 2, at 50/50.
       2: points(2, {
         ...cost,
-        start: '2026-11-20T16:00:00Z',
+        start: '2026-11-13T09:00:00Z',
         hours: [
           { change: -0.0036, low: -0.0058, high: -0.0014, controlUnits: 9, armUnits: 8 },
           { change: -0.0039, low: -0.005, high: -0.0027, controlUnits: 31, armUnits: 30 },
@@ -86,7 +86,7 @@ const HISTORY: Record<string, Record<string, Record<number, S['ReportPoint'][]>>
       // Phase 3, concise on a new model: two hours so far.
       3: points(3, {
         ...cost,
-        start: '2026-11-21T01:00:00Z',
+        start: '2026-11-18T09:00:00Z',
         hours: [
           { change: -0.0021, low: -0.0049, high: 0.0007, controlUnits: 12, armUnits: 11 },
           { change: -0.0024, low: -0.0038, high: -0.001, controlUnits: 37, armUnits: 39 },
@@ -103,7 +103,7 @@ const HISTORY: Record<string, Record<string, Record<number, S['ReportPoint'][]>>
         arm: 'low-thinking',
         controlValue: 2140,
         better: 'lower',
-        start: '2026-11-22T08:00:00Z',
+        start: '2026-11-22T10:00:00Z',
         hours: [
           { change: -210, low: -980, high: 560, controlUnits: 6, armUnits: 5 },
           { change: -120, low: -720, high: 480, controlUnits: 15, armUnits: 14 },

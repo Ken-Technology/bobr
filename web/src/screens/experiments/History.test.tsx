@@ -12,27 +12,31 @@ import { historyFixtures } from './fixtures.history';
 
 type S = components['schemas'];
 
-// draft-concise: concluded after a guardrail stop, three phases. Phase 1 at 90/10, phase 2 at 50/50, phase 3 at
-// 50/50 with concise on a new model.
+// draft-concise: concluded after a guardrail stop, three phases at the demo fixtures' times. Phase 1 at 90/10,
+// phase 2 at 50/50, phase 3 at 50/50 with concise on a new model. As on the real server, the drain and the stop
+// rows come a few milliseconds after the experiment's end, and the conclude an hour later; the end stays at the
+// stop's.
 const variants = (control: number, concise: number, model: string) => [
   { name: 'default', weight: control, settings: { model: 'ab-large' } },
   { name: 'concise', weight: concise, settings: { model } },
 ] satisfies S['Variant'][];
 
+const ENDED = '2026-11-20T14:00:00.000Z';
+
 const PHASES = [
-  { number: 1, start: '2026-11-20T09:00:00Z', end: '2026-11-20T16:00:00Z', change_id: 11, weights: { default: 90, concise: 10 },
+  { number: 1, start: '2026-11-10T09:00:00Z', end: '2026-11-13T09:00:00Z', change_id: 11, weights: { default: 90, concise: 10 },
     arms: ['default', 'concise'], variants: variants(90, 10, 'ab-small') },
-  { number: 2, start: '2026-11-20T16:00:00Z', end: '2026-11-21T01:00:00Z', change_id: 12, weights: { default: 50, concise: 50 },
+  { number: 2, start: '2026-11-13T09:00:00Z', end: '2026-11-18T09:00:00Z', change_id: 12, weights: { default: 50, concise: 50 },
     arms: ['default', 'concise'], variants: variants(50, 50, 'ab-small') },
-  { number: 3, start: '2026-11-21T01:00:00Z', end: '2026-11-21T03:00:00Z', change_id: 13, weights: { default: 50, concise: 50 },
+  { number: 3, start: '2026-11-18T09:00:00Z', end: ENDED, change_id: 13, weights: { default: 50, concise: 50 },
     arms: ['default', 'concise'], variants: variants(50, 50, 'ab-flaky') },
 ] satisfies S['Phase'][];
 
 const EVENTS = [
-  { at: '2026-11-21T03:00:00Z', type: 'drain', phase: 3, change_id: 14, kind: 'operation', name: 'demo.summarize',
+  { at: '2026-11-20T14:00:00.010Z', type: 'drain', phase: 3, change_id: 14, kind: 'operation', name: 'demo.summarize',
     detail: 'arm=concise guardrail=error_rate' },
-  { at: '2026-11-21T03:00:01Z', type: 'stop', phase: 3, change_id: 15, kind: 'experiment', name: 'draft-concise' },
-  { at: '2026-11-21T04:00:00Z', type: 'conclude', phase: 3, change_id: 16, kind: 'experiment', name: 'draft-concise' },
+  { at: '2026-11-20T14:00:00.010Z', type: 'stop', phase: 3, change_id: 15, kind: 'experiment', name: 'draft-concise' },
+  { at: '2026-11-20T15:00:00Z', type: 'conclude', phase: 3, change_id: 16, kind: 'experiment', name: 'draft-concise' },
 ] satisfies S['PhaseEvent'][];
 
 const SPEC = {
@@ -41,8 +45,8 @@ const SPEC = {
   primary: { metric: 'cost_per_call' },
   mode: 'sequential',
   state: 'concluded',
-  started_at: '2026-11-20T09:00:00Z',
-  ended_at: '2026-11-21T04:00:00Z',
+  started_at: '2026-11-10T09:00:00Z',
+  ended_at: ENDED,
   end_reason: 'guardrail error_rate',
   shipped: 'default',
 } satisfies S['ExperimentSpec'];
@@ -53,14 +57,14 @@ const DETAIL = { name: 'draft-concise', version: 7, spec: SPEC, phases: PHASES, 
 function report(phase: number, alerts: S['ReportAlert'][] = []): S['Report'] {
   return {
     project: 'demo', experiment: 'draft-concise', operation: 'demo.summarize', phase, phases: 3,
-    start: PHASES[phase - 1]?.start ?? PHASES[0].start, computed_at: '2026-11-21T04:00:00Z', state: 'concluded',
+    start: PHASES[phase - 1]?.start ?? PHASES[0].start, computed_at: '2026-11-20T15:00:00Z', state: 'concluded',
     control: 'default', unit: 'unit', mode: 'sequential', alpha: 0.05,
     split_check: { status: 'ok', units: {}, expected: {}, crossovers: 0, leak_units: 0, no_unit_calls: 0 },
     arms: [], metrics: [], verdict: { status: 'undecided', decided: false }, alerts,
   } satisfies S['Report'];
 }
 
-const ALERT = { type: 'ab.guardrail', at: '2026-11-21T03:00:00Z',
+const ALERT = { type: 'ab.guardrail', at: ENDED,
   channels: [{ channel: 'ops', sent: false, error: 'channel ops does not exist' }] } satisfies S['ReportAlert'];
 
 // routes answers the experiment with detail, its report by phase (phase 3, the current one, has the alert), and
@@ -146,8 +150,8 @@ describe('experiment history', () => {
     const rows = tableRows(root);
     expect(rows).toHaveLength(8);
     expect(rows.every((r) => r[1] === 'concise')).toBe(true);
-    expect(rows[0][0]).toBe(hourText('2026-11-20T16:00:00Z'));
-    expect(rows[7][0]).toBe(hourText('2026-11-20T23:00:00Z'));
+    expect(rows[0][0]).toBe(hourText('2026-11-13T09:00:00Z'));
+    expect(rows[7][0]).toBe(hourText('2026-11-13T16:00:00Z'));
     expect(rows[7][2]).toBe('-$0.003850');
     expect(rows[7][3]).toBe('[-$0.003900, -$0.003800]');
   });
@@ -160,6 +164,29 @@ describe('experiment history', () => {
     const rows = tableRows(root);
     expect(rows).toHaveLength(10);
     expect(rows[9].slice(1)).toEqual(['low-thinking', '-150 ms', '[-300 ms, +10 ms]']);
+  });
+
+  it('writes a value that rounds to zero with no sign', async () => {
+    const point = { hour: PHASES[1].start, computed_at: PHASES[1].start, phase: 2, metric: 'latency_ms',
+      arms: [{ variant: 'default', n: 10 }, { variant: 'concise', n: 10 }],
+      comparisons: [{ variant: 'concise', change: -150, low: -300, high: -0.3, verdict: 'undecided', alpha: 0.05 }] } satisfies S['ReportPoint'];
+    const history: FixtureRoute = { method: 'GET', path: '/admin/v1/experiments/draft-concise/history',
+      reply: () => ({ body: { points: [point] } satisfies S['ReportHistory'] }) };
+    const detail = { ...DETAIL, spec: { ...SPEC, primary: { metric: 'latency_ms' } } } satisfies S['ExperimentDetail'];
+    const { root } = await shown('#/experiments/draft-concise/history?phase=2', detail, history);
+    await within(root).findByRole('table');
+    expect(tableRows(root)[0].slice(2)).toEqual(['-150 ms', '[-300 ms, 0 ms]']);
+  });
+
+  it('says when a phase has no comparison against the control', async () => {
+    const point = { hour: PHASES[1].start, computed_at: PHASES[1].start, phase: 2, metric: 'cost_per_call',
+      arms: [{ variant: 'concise', n: 10 }], comparisons: [] } satisfies S['ReportPoint'];
+    const history: FixtureRoute = { method: 'GET', path: '/admin/v1/experiments/draft-concise/history',
+      reply: () => ({ body: { points: [point] } satisfies S['ReportHistory'] }) };
+    const { root } = await shown('#/experiments/draft-concise/history?phase=2', DETAIL, history);
+    expect(await within(root).findByText('No comparison against default in this phase.')).toBeTruthy();
+    expect(within(root).queryByRole('img')).toBeNull();
+    expect(within(root).queryByRole('table')).toBeNull();
   });
 
   it('breaks the band where an hour has no interval', async () => {
@@ -176,7 +203,7 @@ describe('experiment history', () => {
   });
 
   it('draws a band per run of hours with an interval, never across an hour without one', async () => {
-    const at = (h: number) => `2026-11-20T${String(16 + h).padStart(2, '0')}:00:00Z`;
+    const at = (h: number) => `2026-11-13T${String(9 + h).padStart(2, '0')}:00:00Z`;
     const cmp = (change: number, low?: number, high?: number) =>
       ({ variant: 'concise', change, low, high, verdict: 'undecided', alpha: 0.05 }) satisfies S['Comparison'];
     const point = (h: number, c: S['Comparison']) => ({ hour: at(h), computed_at: at(h), phase: 2, metric: 'cost_per_call',
@@ -206,6 +233,13 @@ describe('experiment history', () => {
     expect(within(root).queryByText('Fixed interval: read it once, at the planned size.')).toBeNull();
   });
 
+  it('takes the control as default and the mode as sequential when the spec leaves them out', async () => {
+    const bare = { ...DETAIL, spec: { ...SPEC, control: undefined, mode: undefined } } satisfies S['ExperimentDetail'];
+    const { root } = await shown('#/experiments/draft-concise/history?phase=2', bare);
+    expect(await within(root).findByRole('img', { name: 'cost_per_call change against default by hour, phase 2' })).toBeTruthy();
+    expect(within(root).getByText('Sequential intervals: valid however often you look.')).toBeTruthy();
+  });
+
   it('names a fixed interval', async () => {
     const fixed = { ...DETAIL, spec: { ...SPEC, mode: 'fixed' } } satisfies S['ExperimentDetail'];
     const { root } = await shown('#/experiments/draft-concise/history?phase=2', fixed);
@@ -222,8 +256,8 @@ describe('experiment history', () => {
       'Started: default 90 / concise 10',
       'Phase 2 started: default 50 / concise 50',
       'Phase 3 started: concise model ab-small to ab-flaky',
-      'concise drained to 0 by bobr (guardrail error_rate)',
       'Alert ab.guardrail: not sent to ops (channel ops does not exist)',
+      'concise drained to 0 by bobr (guardrail error_rate)',
       'Stopped: guardrail error_rate',
       'Concluded: shipped default',
     ]);
@@ -240,11 +274,11 @@ describe('experiment history', () => {
 
   it('words each kind of event', async () => {
     const events = [
-      { at: '2026-11-20T10:00:00Z', type: 'model', phase: 1, kind: 'model', name: 'ab-small', detail: 'arm=concise' },
-      { at: '2026-11-20T11:00:00Z', type: 'family', phase: 1, kind: 'family', name: 'ab-fast', detail: 'arm=concise from=ab-small to=ab-small-2' },
-      { at: '2026-11-20T12:00:00Z', type: 'label', phase: 1, kind: 'prompt_labels', name: 'demo/summary', detail: 'arm=concise label=live from=3 to=4' },
-      { at: '2026-11-20T13:00:00Z', type: 'drain', phase: 1, kind: 'operation', name: 'demo.summarize', detail: 'arm=concise' },
-      { at: '2026-11-20T14:00:00Z', type: 'not_in_force', phase: 1, kind: 'experiment', name: 'other-test' },
+      { at: '2026-11-10T10:00:00Z', type: 'model', phase: 1, kind: 'model', name: 'ab-small', detail: 'arm=concise' },
+      { at: '2026-11-10T11:00:00Z', type: 'family', phase: 1, kind: 'family', name: 'ab-fast', detail: 'arm=concise from=ab-small to=ab-small-2' },
+      { at: '2026-11-10T12:00:00Z', type: 'label', phase: 1, kind: 'prompt_labels', name: 'demo/summary', detail: 'arm=concise label=live from=3 to=4' },
+      { at: '2026-11-10T13:00:00Z', type: 'drain', phase: 1, kind: 'operation', name: 'demo.summarize', detail: 'arm=concise' },
+      { at: '2026-11-10T14:00:00Z', type: 'not_in_force', phase: 1, kind: 'experiment', name: 'other-test' },
     ] satisfies S['PhaseEvent'][];
     const { root } = await shown('#/experiments/draft-concise/history?phase=1', { ...DETAIL, events });
     expect(await within(root).findByText('Model ab-small changed for concise')).toBeTruthy();
@@ -261,8 +295,8 @@ describe('experiment history', () => {
 
   it('words a sent alert and one with no channel', async () => {
     const alerts = [
-      { type: 'ab.srm', at: '2026-11-20T17:00:00Z', channels: [{ channel: 'ops', sent: true }, { channel: 'pager', sent: false }] },
-      { type: 'ab.decided', at: '2026-11-20T22:00:00Z', channels: [] },
+      { type: 'ab.srm', at: '2026-11-13T10:00:00Z', channels: [{ channel: 'ops', sent: true }, { channel: 'pager', sent: false }] },
+      { type: 'ab.decided', at: '2026-11-13T15:00:00Z', channels: [] },
     ] satisfies S['ReportAlert'][];
     const withAlerts: FixtureRoute = { method: 'GET', path: '/admin/v1/experiments/draft-concise/report', reply: () => ({ body: report(2, alerts) }) };
     renderWithApp({ routes: [withAlerts, ...routes()], hash: '#/experiments/draft-concise/history?phase=2' });
@@ -280,21 +314,41 @@ describe('experiment history', () => {
     expect(entry('Phase 2 started: default 50 / concise 50').classList.contains('exh-on')).toBe(true);
     expect(entry('Started: default 90 / concise 10').hasAttribute('aria-current')).toBe(false);
     expect(entry('Phase 3 started: concise model ab-small to ab-flaky').hasAttribute('aria-current')).toBe(false);
+    expect(entry('concise drained to 0 by bobr (guardrail error_rate)').hasAttribute('aria-current')).toBe(false);
+    expect(entry('Stopped: guardrail error_rate').hasAttribute('aria-current')).toBe(false);
     expect(entry('Concluded: shipped default').hasAttribute('aria-current')).toBe(false);
   });
 
-  it('marks the last phase up to the experiment\'s end', async () => {
-    const { root } = await shown('#/experiments/draft-concise/history?phase=3');
-    await within(root).findByText('Concluded: shipped default');
+  it('marks the last phase\'s drain, stop and conclude, written after the experiment\'s end', async () => {
+    // The default view, the current phase: the newest.
+    const { root } = await shown('#/experiments/draft-concise/history');
+    await within(root).findByText(/^Alert ab\.guardrail/);
     const entry = (text: string) => within(root).getByText(text).closest('li')!;
-    expect(entry('Phase 3 started: concise model ab-small to ab-flaky').getAttribute('aria-current')).toBe('true');
-    expect(entry('concise drained to 0 by bobr (guardrail error_rate)').getAttribute('aria-current')).toBe('true');
-    expect(entry('Concluded: shipped default').getAttribute('aria-current')).toBe('true');
+    for (const text of [
+      'Phase 3 started: concise model ab-small to ab-flaky',
+      'Alert ab.guardrail: not sent to ops (channel ops does not exist)',
+      'concise drained to 0 by bobr (guardrail error_rate)',
+      'Stopped: guardrail error_rate',
+      'Concluded: shipped default',
+    ]) {
+      expect(entry(text).getAttribute('aria-current'), text).toBe('true');
+      expect(entry(text).classList.contains('exh-on'), text).toBe(true);
+    }
     expect(entry('Phase 2 started: default 50 / concise 50').hasAttribute('aria-current')).toBe(false);
   });
 
+  it('marks an event in the phase the server gives it, not by its time', async () => {
+    // A manual drain that starts phase 3 sits on the boundary between phases 2 and 3; the server puts it in 3.
+    const events = [{ at: PHASES[2].start, type: 'drain', phase: 3, change_id: 13, kind: 'operation', name: 'demo.summarize',
+      detail: 'arm=concise' }] satisfies S['PhaseEvent'][];
+    const { root } = await shown('#/experiments/draft-concise/history?phase=2', { ...DETAIL, events });
+    const drain = (await within(root).findByText('concise drained to 0')).closest('li')!;
+    expect(drain.hasAttribute('aria-current')).toBe(false);
+    expect(drain.classList.contains('exh-off')).toBe(true);
+  });
+
   it('shows an event type it does not know', async () => {
-    const events = [{ at: '2026-11-20T18:00:00Z', type: 'something_new', phase: 2, kind: 'operation', name: 'demo.summarize',
+    const events = [{ at: '2026-11-14T09:00:00Z', type: 'something_new', phase: 2, kind: 'operation', name: 'demo.summarize',
       detail: 'arm=concise' }] as unknown as S['PhaseEvent'][];
     const { root } = await shown('#/experiments/draft-concise/history?phase=2', { ...DETAIL, events });
     const entry = await within(root).findByText(/something_new/);

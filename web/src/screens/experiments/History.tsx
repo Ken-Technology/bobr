@@ -67,7 +67,7 @@ export function History({ name }: { name: string }) {
         </Card>
         <Card className="exh-card">
           <CardHeader title="Timeline" />
-          <Timeline entries={timeline(exp, phases, report.data, shown, new Date())} />
+          <Timeline entries={timeline(exp, phases, report.data, shown)} />
           {report.error !== undefined && !report.data && <p className="exh-note">The alerts of phase {shown} could not be read.</p>}
         </Card>
       </>
@@ -87,7 +87,9 @@ function addressPhase(query: URLSearchParams): number | undefined {
 const sig4 = new Intl.NumberFormat('en-US', { minimumSignificantDigits: 4, maximumSignificantDigits: 4 });
 const PERCENT = ['error_rate', 'fallback_rate', 'cache_read_share', 'response_cache_hit_rate'];
 
+// signed puts v's sign before body, unless body rounds to zero ("0", "0 ms"), which carries no sign.
 function signed(v: number, body: string): string {
+  if (!/[1-9]/.test(body)) return body;
   return (v > 0 ? '+' : v < 0 ? '-' : '') + body;
 }
 
@@ -140,6 +142,8 @@ function MetricHistory({ points, metric, control, phase, start }:
   { points: S['ReportPoint'][]; metric: string; control: string; phase: number; start?: string }) {
   const sorted = [...points].sort((a, b) => Date.parse(a.hour) - Date.parse(b.hour));
   const arms = treatments(sorted, control);
+  // The server sends no comparisons when the control is not an arm of the phase (at weight 0) or has no units in it.
+  if (arms.length === 0) return <p className="exh-none">No comparison against {control} in this phase.</p>;
   return (
     <>
       <ul className="exh-legend" aria-label="Arms">
@@ -264,7 +268,7 @@ function PointTable({ points, arms, metric, phase }: { points: S['ReportPoint'][
 
 // ---- timeline -----------------------------------------------------------------------------------------------
 
-interface Entry { at: string; what: string; start?: number /* the phase this entry starts */ }
+interface Entry { at: string; what: string; on: boolean /* in the shown phase */ }
 
 // kv reads an event's detail, key=value pairs joined by one space.
 function kv(detail?: string): Record<string, string> {
@@ -339,10 +343,11 @@ function eventText(e: S['PhaseEvent'], spec: S['ExperimentSpec']): string | null
   }
 }
 
-// timeline is every entry, oldest first, each marked when it falls in the shown phase: from its start to the next
-// phase's start, or the experiment's end, or now. A phase's start belongs to that phase alone.
-function timeline(exp: S['ExperimentDetail'], phases: S['Phase'][], report: S['Report'] | undefined, shown: number, now: Date):
-  (Entry & { on: boolean })[] {
+// timeline is every entry, oldest first, each marked when it belongs to the shown phase: that phase's start, the
+// events the server places in it (its `phase`, which keeps the stop, a drain in the stop's write and the conclude
+// in the last phase even though their rows come after the experiment's end), and the alerts of the shown phase's
+// report.
+function timeline(exp: S['ExperimentDetail'], phases: S['Phase'][], report: S['Report'] | undefined, shown: number): Entry[] {
   const out: Entry[] = [];
   phases.forEach((p, i) => {
     let what: string;
@@ -352,31 +357,27 @@ function timeline(exp: S['ExperimentDetail'], phases: S['Phase'][], report: S['R
       const changed = settingsChanges(phases[i - 1], p);
       what = `Phase ${p.number} started: ${changed.length ? changed.join(', ') : "the arms' settings changed"}`;
     }
-    out.push({ at: p.start, what, start: p.number });
+    out.push({ at: p.start, what, on: p.number === shown });
   });
   for (const e of exp.events) {
     const what = eventText(e, exp.spec);
-    if (what !== null) out.push({ at: e.at, what });
+    if (what !== null) out.push({ at: e.at, what, on: e.phase === shown });
   }
   for (const a of report?.alerts ?? []) {
     const channels = a.channels ?? [];
-    if (!channels.length) out.push({ at: a.at, what: `Alert ${a.type}: recorded, no channel set` });
+    if (!channels.length) out.push({ at: a.at, what: `Alert ${a.type}: recorded, no channel set`, on: true });
     for (const c of channels) {
-      out.push({ at: a.at, what: c.sent ? `Alert ${a.type}: sent to ${c.channel}` : `Alert ${a.type}: not sent to ${c.channel}${c.error ? ` (${c.error})` : ''}` });
+      out.push({
+        at: a.at,
+        what: c.sent ? `Alert ${a.type}: sent to ${c.channel}` : `Alert ${a.type}: not sent to ${c.channel}${c.error ? ` (${c.error})` : ''}`,
+        on: true,
+      });
     }
   }
-  out.sort((a, b) => Date.parse(a.at) - Date.parse(b.at));
-
-  const i = phases.findIndex((p) => p.number === shown);
-  const from = i >= 0 ? Date.parse(phases[i].start) : NaN;
-  const to = i < 0 ? NaN : Date.parse(phases[i + 1]?.start ?? exp.spec.ended_at ?? now.toISOString());
-  return out.map((e) => {
-    const t = Date.parse(e.at);
-    return { ...e, on: e.start !== undefined ? e.start === shown : t >= from && t <= to };
-  });
+  return out.sort((a, b) => Date.parse(a.at) - Date.parse(b.at));
 }
 
-function Timeline({ entries }: { entries: (Entry & { on: boolean })[] }) {
+function Timeline({ entries }: { entries: Entry[] }) {
   return (
     <ol className="exh-tl" aria-label="Timeline">
       {entries.map((e, i) => (
