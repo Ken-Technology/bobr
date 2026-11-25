@@ -286,7 +286,7 @@ The family's `spec.current` is the model its operations run now, and `resolve` s
 
 ## Undo
 
-Step 9 put `support.triage` back on `small-1`, and step 7 deleted the canary override. The two keys of step 1 stay; revoke them when you are done.
+Step 9 put `support.triage` back on `small-1`, and step 7 deleted the canary override. The two keys of step 1 stay: when you are done, find their ids with `bobr key list` and revoke each with `bobr key revoke <id>`, using the admin key.
 
 ## See also
 
