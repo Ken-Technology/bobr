@@ -4,7 +4,7 @@
 // The OpenAI chat completions format: the request body, the result of R2, the stream reader of R3,
 // the usage of R10 and the error answer of R4.
 import { BobrError } from "./errors.js";
-import type { CallRequest, CallResult, Usage } from "./types.js";
+import type { CacheOptions, CacheResult, CallRequest, CallResult, Usage } from "./types.js";
 
 type Json = Record<string, unknown>;
 
@@ -70,6 +70,30 @@ function str(v: unknown): string {
   return typeof v === "string" ? v : "";
 }
 
+// cacheControl is the X-Bobr-Cache-Control value of a call's cache options (R2): no-cache, no-store and
+// max-age=<n>, in that order, joined by ", ". max-age goes only when it is a whole number from 0 to
+// 31536000, as the gateway ignores any other. "" when nothing is set: then no header goes.
+export function cacheControl(o?: CacheOptions): string {
+  const d: string[] = [];
+  if (o?.noCache) d.push("no-cache");
+  if (o?.noStore) d.push("no-store");
+  const n = o?.maxAgeSeconds;
+  if (typeof n === "number" && Number.isInteger(n) && n >= 0 && n <= 31536000) d.push(`max-age=${n}`);
+  return d.join(", ");
+}
+
+// cacheResult is what the response cache did, from bobr's headers (R2): the status trimmed, or off when
+// there is none (a direct call reads empty headers); the reason; the age when it is a whole number of digits.
+function cacheResult(h: Headers): CacheResult {
+  const age = h.get("x-bobr-cache-age")?.trim() ?? "";
+  const n = /^\d+$/.test(age) ? Number(age) : 0;
+  return {
+    status: h.get("x-bobr-cache")?.trim() || "off",
+    reason: h.get("x-bobr-cache-reason") ?? "",
+    ageSeconds: Number.isSafeInteger(n) ? n : 0,
+  };
+}
+
 // headerResult is a result with the fields bobr's headers give (R2) and every other field empty.
 export function headerResult(h: Headers, via: CallResult["via"]): CallResult {
   const cost = h.get("x-bobr-cost")?.trim() ?? "";
@@ -86,6 +110,7 @@ export function headerResult(h: Headers, via: CallResult["via"]): CallResult {
     fellBack: h.get("x-bobr-fell-back") === "true",
     via,
     traceId: h.get("x-bobr-trace-id") ?? "",
+    cache: cacheResult(h),
   };
 }
 
