@@ -1,0 +1,64 @@
+{
+  "sample_spec": {
+    "litellm_provider": "one of the providers LiteLLM names",
+    "max_input_tokens": "max input tokens, if the provider specifies it",
+    "input_cost_per_token": 0.0,
+    "deprecation_date": "date when the model becomes deprecated in the format YYYY-MM-DD"
+  },
+  "swift-2": {
+    "litellm_provider": "openai",
+    "mode": "chat",
+    "deprecation_date": "2027-01-31",
+    "successor_model": "swift-3",
+    "source": "https://example.com/openai/swift-2",
+    "max_input_tokens": 200000,
+    "max_output_tokens": 32000,
+    "input_cost_per_token": 0.000002,
+    "output_cost_per_token": 0.000008,
+    "supports_function_calling": true
+  },
+  "azure/swift-2": {
+    "litellm_provider": "azure",
+    "deprecation_source": "https://example.com/azure/retire",
+    "source": "https://example.com/azure/swift-2",
+    "successor_model": "azure/swift-3"
+  },
+  "bedrock/acme.swift-3-v1": {
+    "litellm_provider": "bedrock",
+    "max_input_tokens": 300000
+  },
+  "bedrock/converse/acme.swift-3-v1": {
+    "litellm_provider": "bedrock_converse",
+    "max_input_tokens": 100000
+  },
+  "openai/swift-1": {
+    "litellm_provider": "openai",
+    "input_cost_per_token": 3e-06
+  },
+  "openai/swift-cross": {
+    "litellm_provider": "openai",
+    "successor_model": "azure/swift-9"
+  },
+  "openai/odd-date": {
+    "litellm_provider": "openai",
+    "deprecation_date": "soon"
+  },
+  "openai/swift-latest": {
+    "litellm_provider": "openai"
+  },
+  "swift-pointer": {
+    "litellm_provider": "openai",
+    "alias_of": "swift-2"
+  },
+  "mystery/x": {
+    "litellm_provider": "mystery"
+  },
+  "openai/bad": {
+    "litellm_provider": "openai",
+    "max_input_tokens": "many"
+  },
+  "openai/ftp-source": {
+    "litellm_provider": "openai",
+    "source": "ftp://example.com/x"
+  }
+}
