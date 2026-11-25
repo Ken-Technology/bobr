@@ -1,0 +1,12 @@
+# Copyright 2026 The bobr Authors
+# SPDX-License-Identifier: Apache-2.0
+
+# The docs map of the lint's test tree.
+strict: false
+sections:
+  - Start
+  - Guides
+pages:
+  - {path: page.md, section: Start, title: A page, owner: test 01}
+  - {path: guide/other.md, section: Guides, title: Another page, owner: test 01}
+  - {path: later.md, section: Guides, title: A page not written yet, owner: test 02}

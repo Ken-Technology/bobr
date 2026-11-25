@@ -4,7 +4,7 @@ test: none
 
 # Prompts
 
-Prompts live in bobr and change in bobr: in the app, with `bobr prompt set`, or through an agent on the MCP server. A change takes effect on the next call, with no pull request and no deploy. Every change writes an audit row and can be reverted. A git copy of the prompt files is an optional export, described in [Prompts in git](prompts-git.md); bobr never reads prompts back from it.
+Prompts live in bobr and change in bobr: in the app, with `bobr set prompt`, or through an agent on the MCP server. A change takes effect on the next call, with no pull request and no deploy. Every change writes an audit row and can be reverted. A git copy of the prompt files is an optional export, described in [Prompts in git](prompts-git.md); bobr never reads prompts back from it.
 
 ## What a prompt is
 
