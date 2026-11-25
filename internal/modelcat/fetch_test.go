@@ -131,3 +131,30 @@ func TestFetchErrorStatus(t *testing.T) {
 		t.Fatalf("an HTTP 500: %v", err)
 	}
 }
+
+// TestFetchListingSendsOnlyHeaderKeys: a vendor whose secret is not a header key (a Vertex service account, say)
+// or that is on a platform is refused before any request, so the secret is never sent as x-api-key.
+func TestFetchListingSendsOnlyHeaderKeys(t *testing.T) {
+	rec := newRecorder(t, func(int, *http.Request) (int, string) { return http.StatusOK, `{"data":[]}` })
+	const saKey = `{"type":"service_account","private_key":"-----BEGIN PRIVATE KEY-----\nMII\n-----END PRIVATE KEY-----\n"}`
+	for _, tc := range []struct {
+		name string
+		spec core.VendorSpec
+	}{
+		{"vertex service account", core.VendorSpec{Adapter: "anthropic", Platform: "vertex", Region: "us-east5", Auth: core.AuthGoogleServiceAccount}},
+		{"vertex header key", core.VendorSpec{Adapter: "anthropic", Platform: "vertex", Region: "us-east5", Project: "p1"}},
+		{"service account, no platform", core.VendorSpec{Adapter: "anthropic", Auth: core.AuthGoogleServiceAccount}},
+	} {
+		tc.spec.BaseURL, tc.spec.Catalog = rec.srv.URL, &core.VendorCatalog{Provider: "anthropic", Prices: "catalog"}
+		tg := core.Target{Vendor: "fake-va", Adapter: "anthropic", BaseURL: rec.srv.URL, APIKey: saKey, VendorSpec: tc.spec}
+		for _, ln := range []string{"anthropic", "openai"} {
+			_, err := listers[ln](fetchService(t, config.Config{})).List(context.Background(), tg)
+			if err == nil || !strings.HasSuffix(err.Error(), "bobr lists only vendors whose key goes in a header") || strings.Contains(err.Error(), "PRIVATE") {
+				t.Errorf("%s, lister %s: %v", tc.name, ln, err)
+			}
+		}
+	}
+	if n := len(rec.requests()); n != 0 {
+		t.Fatalf("the vendor got %d requests, want none", n)
+	}
+}

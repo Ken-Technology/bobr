@@ -16,6 +16,9 @@ from bobr._types import Price, Usage
 
 COST_CASES = Path(__file__).resolve().parents[3] / "testdata" / "cost-cases.json"
 
+# The SDKs price chat only: cases with modality token counts or counted usage are the gateway's.
+SKIP_KEYS = ("audio_input_tokens", "image_input_tokens", "audio_output_tokens", "image_output_tokens", "units_counted")
+
 
 def test_cost_cases_file() -> None:
     if not COST_CASES.exists():
@@ -27,6 +30,8 @@ def test_cost_cases_file() -> None:
         usage = cast(Usage, case["usage"])
         if "units" in usage or "vendor_cost_usd" in usage:
             continue  # a direct call counts no units and gets no vendor cost
+        if any(cast(dict[str, Any], case["usage"]).get(k) is not None for k in SKIP_KEYS):
+            continue
         usd, source = cost.cost(cast(Price, case["price"]), cast("Price | None", case.get("vendor_price")), usage)
         name = case["name"]
         assert abs(usd - float(case["cost_usd"])) <= tolerance, f"{name}: cost {usd}, want {case['cost_usd']}"

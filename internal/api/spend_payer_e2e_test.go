@@ -137,7 +137,7 @@ func TestPayerAndTenantChecks(t *testing.T) {
 		{"/admin/v1/spend?payer=customer", payer},
 		{"/admin/v1/spend?tenant=" + strings.Repeat("x", 257), tenant},
 		{"/admin/v1/spend?tenant=a%0Ab", tenant},
-		{"/admin/v1/spend?by=key", "by must be group, operation, model, vendor, tier, status, day, run, lane, experiment, source, payer or tenant"},
+		{"/admin/v1/spend?by=key", "by must be group, operation, model, vendor, tier, status, day, run, lane, experiment, source, payer, tenant or variant"},
 	} {
 		t.Run(c.path, func(t *testing.T) {
 			resp, body := srv.Do(t, "GET", c.path, "")
