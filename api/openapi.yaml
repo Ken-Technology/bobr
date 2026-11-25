@@ -2475,12 +2475,90 @@ paths:
       operationId: getVerdictDrift
       tags: [admin]
       summary: How a question's verdicts moved from day to day
+      description: |
+        Needs the `read` role. Reads the key's project's daily verdict sums of
+        one operation and, per question, kind and vendor, compares each day's
+        value with the 14 days before it, pooled (their answers summed, so a
+        day with more answers weighs more), and with the other vendors of the
+        same question on the same day. A vendor's models add up. A day's
+        value is the share of true for a boolean question (0 to 1), the mean
+        level index for a score question, and the total variation distance
+        from the baseline's distribution for a choice question (0 to 1, with
+        a baseline of 0).
+
+        A score question's value and baseline are its mean level index, from
+        0 to levels - 1, not scaled to 0 to 1: the stored sums keep no level
+        count. `threshold` applies to that number as is.
+
+        Flags, each when both sides have at least `min` answers: `shift`
+        when the value moved `threshold` or more from its baseline;
+        `abstain` when the abstain rate rose by 0.1 or more; `disagree` when
+        two vendors' values on the same day differ by `threshold` or more
+        (for a choice question, the total variation distance between their
+        two distributions). `shift` and `disagree` count answered verdicts;
+        `abstain` counts every answer.
       x-bobr-role: read
       security:
         - bearerAuth: []
+      parameters:
+        - name: operation
+          in: query
+          required: true
+          description: The operation.
+          schema:
+            type: string
+            maxLength: 256
+        - name: question
+          in: query
+          description: One question id. Empty is every question.
+          schema:
+            type: string
+            maxLength: 256
+        - name: days
+          in: query
+          description: How many days the report shows, ending today (UTC).
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 90
+            default: 14
+        - name: min
+          in: query
+          description: The answers both sides need for a flag.
+          schema:
+            type: integer
+            format: int64
+            minimum: 1
+            maximum: 1000000
+            default: 50
+        - name: threshold
+          in: query
+          description: |
+            How far a value must move from its baseline, or from another
+            vendor's, to be flagged. A score question's value is its mean
+            level index, not 0 to 1.
+          schema:
+            type: number
+            exclusiveMinimum: 0
+            maximum: 1
+            default: 0.15
       responses:
         "200":
-          description: The daily verdict sums. Adapters task 21 fills this in.
+          description: |
+            One row per question, kind, vendor and day shown that has
+            answers, sorted by question, kind, vendor and day.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [rows]
+                properties:
+                  rows:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/DriftRow"
+        "400":
+          $ref: "#/components/responses/Invalid"
         "401":
           $ref: "#/components/responses/Unauthorized"
         "403":
@@ -11343,6 +11421,87 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/VerdictRow"
+
+    # adapters: the verdict drift report (internal/verdict/drift.go).
+    DriftRow:
+      type: object
+      description: |
+        One vendor's answers to one question on one day, against the 14 days
+        before it and against the other vendors of the same question. It
+        holds names, days, counts and values, never item text.
+      required: [operation, question, kind, vendor, day, n, abstained, value, baseline_n, baseline, abstain_rate, baseline_abstain_rate, flags]
+      properties:
+        operation:
+          type: string
+        question:
+          type: string
+          description: The question id.
+        kind:
+          type: string
+          description: |
+            `boolean`, `choice` or `score`. A question id seen with two kinds
+            has a row for each. A client must accept a value it does not know.
+        vendor:
+          type: string
+        day:
+          type: string
+          format: date
+          description: The UTC day.
+        n:
+          type: integer
+          format: int64
+          description: The answers that day, abstained ones included.
+        abstained:
+          type: integer
+          format: int64
+          description: The abstained answers that day.
+        value:
+          type: [number, "null"]
+          description: |
+            The share of true (boolean), the mean level index from 0 to
+            levels - 1 (score), or the total variation distance from the
+            baseline's distribution (choice). Null when every answer
+            abstained, and for a choice question when the baseline has no
+            answered verdict. Rounded to 6 decimals.
+        baseline_n:
+          type: integer
+          format: int64
+          description: The answers in the 14 days before, abstained ones included.
+        baseline:
+          type: [number, "null"]
+          description: |
+            The value of the 14 days before, pooled; 0 for a choice question.
+            Null when those days hold no answered verdict.
+        abstain_rate:
+          type: number
+          description: abstained / n.
+        baseline_abstain_rate:
+          type: [number, "null"]
+          description: The abstain rate of the 14 days before. Null when baseline_n is 0.
+        distribution:
+          type: object
+          description: Choice only. Each option's share of the day's answered verdicts.
+          additionalProperties:
+            type: number
+        baseline_distribution:
+          type: object
+          description: Choice only. Each option's share of the baseline's answered verdicts.
+          additionalProperties:
+            type: number
+        flags:
+          type: array
+          description: Empty when no flag applies, never null.
+          items:
+            type: string
+            enum:
+              - shift
+              - abstain
+              - disagree
+        disagree_with:
+          type: array
+          description: The vendors it disagrees with on that day, sorted.
+          items:
+            type: string
 
     # adapters: the evaluation call (internal/core/evaluation.go).
     EvalItem:
