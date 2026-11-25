@@ -770,7 +770,15 @@ func TestQueuesAreByMembers(t *testing.T) {
 			_ = p.Wrap(&fakeInner{}).Do(context.Background(), snap, resA, core.RouteHints{}, okSend, noAttempt)
 		}()
 	}
-	waitFor(t, "tenant A's waiters", func() bool { return queued(p, keyA) == 4 })
+	waitFor(t, "tenant A's waiters", func() bool {
+		n := 0
+		p.locked(func() {
+			for _, q := range p.queues {
+				n += len(q.waiters)
+			}
+		})
+		return n == 4
+	})
 
 	// Tenant B's key has 4 free slots: its call on the same model goes at once, on its own member.
 	inner := &fakeInner{}
