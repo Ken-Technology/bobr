@@ -199,6 +199,22 @@ function routes(detail: S['ExperimentDetail'] = DETAIL, history?: FixtureRoute):
   ];
 }
 
+// sized stands in for ResizeObserver, which jsdom lacks: it reports width() as soon as it observes a box.
+function sized(width: () => number) {
+  class Sized {
+    cb: ResizeObserverCallback;
+    constructor(cb: ResizeObserverCallback) {
+      this.cb = cb;
+    }
+    observe() {
+      this.cb([{ contentRect: { width: width() } } as ResizeObserverEntry], this as unknown as ResizeObserver);
+    }
+    unobserve() {}
+    disconnect() {}
+  }
+  vi.stubGlobal('ResizeObserver', Sized);
+}
+
 const historyCalls = (calls: ApiRequest[]) => calls.filter((c) => c.path === '/admin/v1/experiments/draft-concise/history');
 
 async function shown(hash: string, detail?: S['ExperimentDetail'], history?: FixtureRoute) {
@@ -278,19 +294,7 @@ describe('experiment history', () => {
 
   it('draws the chart at the width it gets, so a phone keeps its text size', async () => {
     let width = 912;
-    // jsdom has no ResizeObserver: this one reports the box's width as soon as it observes it.
-    class Sized {
-      cb: ResizeObserverCallback;
-      constructor(cb: ResizeObserverCallback) {
-        this.cb = cb;
-      }
-      observe() {
-        this.cb([{ contentRect: { width } } as ResizeObserverEntry], this as unknown as ResizeObserver);
-      }
-      unobserve() {}
-      disconnect() {}
-    }
-    vi.stubGlobal('ResizeObserver', Sized);
+    sized(() => width);
     try {
       const ticks = (chart: HTMLElement) => chart.querySelectorAll('.exh-tick').length;
       const wide = await within((await shown('#/experiments/draft-concise/history?phase=2')).root).findByRole('img');
@@ -306,6 +310,33 @@ describe('experiment history', () => {
       expect(phone.getAttribute('width')).toBe('326');
       // Fewer hours on the x axis, so their labels do not run into each other.
       expect(ticks(phone)).toBe(2);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('leaves out the filled dots where the hours run together', async () => {
+    // Sixty hours, the first with no interval.
+    const at = (h: number) => new Date(Date.parse(PHASES[1].start) + h * 3600_000).toISOString();
+    const points = Array.from({ length: 60 }, (_, h) => ({
+      hour: at(h), computed_at: at(h), phase: 2, metric: 'cost_per_call',
+      arms: [{ variant: 'default', n: 10 + h }, { variant: 'concise', n: 10 + h }],
+      comparisons: [h ? { variant: 'concise', change: -1, low: -2, high: 0, verdict: 'undecided', alpha: 0.05 }
+        : { variant: 'concise', change: -1, verdict: 'undecided', alpha: 0.05 }],
+    }) satisfies S['ReportPoint']);
+    const history: FixtureRoute = { method: 'GET', path: '/admin/v1/experiments/draft-concise/history',
+      reply: () => ({ body: { points } satisfies S['ReportHistory'] }) };
+    let width = 912;
+    sized(() => width);
+    try {
+      const dots = async () => [...(await within((await shown('#/experiments/draft-concise/history?phase=2', DETAIL, history)).root)
+        .findByRole('img')).querySelectorAll('circle')].map((c) => c.getAttribute('class'));
+      // About 14px apart: a dot per hour.
+      expect(await dots()).toHaveLength(60);
+      cleanup();
+      // About 4px apart: the line alone, and the open dot of the hour with no interval.
+      width = 326;
+      expect(await dots()).toEqual(['exh-dot exh-open']);
     } finally {
       vi.unstubAllGlobals();
     }

@@ -214,6 +214,9 @@ function Chart({ points, arms, metric, control, phase, start }:
   const half = 4 * CHAR;
   const step = Math.ceil(hours.length / Math.max(2, Math.min(8, Math.floor((W - L - R) / (3 * half)))));
   const ticks = hours.filter((_, i) => i % step === 0);
+  // Where hours sit under 8px apart, a dot per hour would run together: the line alone shows them, and only an hour
+  // with no interval keeps its open dot.
+  const dense = (W - L - R) * (3600_000 / (t1 - t0)) < 8;
 
   return (
     <div ref={box} className="exh-plot">
@@ -240,7 +243,7 @@ function Chart({ points, arms, metric, control, phase, start }:
         })}
         {arms.map((arm, i) => {
           const series: Hour[] = points.map((p, k) => ({ ...hours[k], c: p.comparisons?.find((c) => c.variant === arm) }));
-          const withChange = series.filter((h) => finite(h.c?.change));
+          const dots = series.filter((h) => finite(h.c?.change) && (!dense || !hasInterval(h.c)));
           return (
             <g key={arm} className={`exh-arm exh-c${Math.min(i, 3)}`} data-arm={arm}>
               {runs(series, (h) => hasInterval(h.c)).map((run) => {
@@ -258,7 +261,7 @@ function Chart({ points, arms, metric, control, phase, start }:
                   .map((run) => run.map((h, k) => `${k ? 'L' : 'M'}${f(x(h.at))} ${f(y(h.c!.change!))}`).join(''))
                   .join('')}
               />
-              {withChange.map((h) => (
+              {dots.map((h) => (
                 <circle key={h.iso} className={hasInterval(h.c) ? 'exh-dot' : 'exh-dot exh-open'} r={3} cx={x(h.at)} cy={y(h.c!.change!)} />
               ))}
             </g>
