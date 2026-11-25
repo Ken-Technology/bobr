@@ -1,0 +1,320 @@
+// Copyright 2026 The bobr Authors
+// SPDX-License-Identifier: Apache-2.0
+
+package mapped
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/http"
+	"slices"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/Ken-Technology/bobr/internal/core"
+)
+
+// SampleResult is one sample run: what bobr would send, what it would answer, and whether it passed.
+type SampleResult struct {
+	Index     int                `json:"index"` // 1-based, over the vendor's whole samples list
+	Type      core.OperationType `json:"type"`
+	Passed    bool               `json:"passed"`
+	Request   json.RawMessage    `json:"request,omitempty"` // the mapped body
+	Answer    json.RawMessage    `json:"answer,omitempty"`  // the canonical answer
+	Usage     *core.Usage        `json:"usage,omitempty"`
+	ErrorKind string             `json:"error_kind,omitempty"` // a non-2xx sample: the kind bobr would answer, the error mapping's or the standard table's
+	Error     string             `json:"error,omitempty"`      // why it failed: "mapping.<type>.<field>: <what>"
+}
+
+// checkTimeout bounds the samples of one check.
+const checkTimeout = 10 * time.Second
+
+// vendorKinds are the error kinds a vendor may name. bobr's own kinds (budget, circuit_open, limited, canceled,
+// privacy, expired) are never taken from a vendor.
+var vendorKinds = map[core.ErrorKind]bool{
+	core.ErrRateLimit: true, core.ErrServer: true, core.ErrTimeout: true, core.ErrEmptyOutput: true,
+	core.ErrBadOutput: true, core.ErrBilling: true, core.ErrRefused: true, core.ErrAuth: true,
+	core.ErrBadRequest: true, core.ErrContextLength: true, core.ErrUnavailable: true,
+}
+
+// passed holds the hashes of the mappings and samples that passed check, so a snapshot load does not run them again.
+// Only a pass is kept: a failure may have been a deadline.
+var passed = struct {
+	sync.Mutex
+	m map[[32]byte]bool
+}{m: map[[32]byte]bool{}}
+
+// check is the mapped adapter's AdapterInfo.Check. It runs after core's validateMapping, which already refuses the
+// shape problems (an empty mapping, a type that cannot be mapped, a bad method or path, a missing expression, a
+// sample of a type with no mapping, a mapped type with no sample). It compiles every expression and runs every
+// sample, and returns every problem joined by "; ".
+func check(spec core.VendorSpec) error {
+	raw, _ := json.Marshal(struct {
+		Mapping map[core.OperationType]core.Mapping `json:"mapping"`
+		Samples []core.Sample                       `json:"samples"`
+	}{spec.Mapping, spec.Samples})
+	key := sha256.Sum256(raw)
+	passed.Lock()
+	ok := passed.m[key]
+	passed.Unlock()
+	if ok {
+		return nil
+	}
+
+	var problems []string
+	broken := map[core.OperationType]bool{}
+	for _, t := range sortedTypes(spec.Mapping) {
+		m, field := spec.Mapping[t], "mapping."+string(t)
+		if _, ok := kinds[t]; !ok {
+			problems = append(problems, fmt.Sprintf("%s: %s needs a wire vendor or a built-in adapter", field, t))
+			broken[t] = true
+			continue
+		}
+		if p := strings.ReplaceAll(m.Path, "{model}", ""); strings.ContainsAny(p, "{}") {
+			problems = append(problems, field+".path: the only placeholder is {model}")
+		}
+		if _, err := compileMapping(m); err != nil {
+			problems = append(problems, mappingProblems(t, "", err)...)
+			broken[t] = true
+		}
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), checkTimeout)
+	defer cancel()
+	for i, s := range spec.Samples {
+		if broken[s.Type] {
+			continue
+		}
+		if r := runSample(ctx, spec, i+1, s); !r.Passed {
+			problems = append(problems, r.Error)
+		}
+	}
+	if len(problems) > 0 {
+		return errors.New(strings.Join(problems, "; "))
+	}
+
+	passed.Lock()
+	defer passed.Unlock()
+	if len(passed.m) >= maxCached {
+		clear(passed.m)
+	}
+	passed.m[key] = true
+	return nil
+}
+
+// mappingProblems is a compile error of type t's mapping as problems, each "mapping.<t>.<field>: <sample><what>".
+func mappingProblems(t core.OperationType, sample string, err error) []string {
+	var fe fieldErrors
+	if !errors.As(err, &fe) {
+		return []string{fmt.Sprintf("mapping.%s: %s%v", t, sample, err)}
+	}
+	out := make([]string, len(fe))
+	for i, f := range fe {
+		out[i] = fmt.Sprintf("mapping.%s.%s: %s%v", t, f.field, sample, f.err)
+	}
+	return out
+}
+
+// served is the types a mapped vendor serves: the keys of its mapping that are served types, sorted.
+func served(spec core.VendorSpec) []core.OperationType {
+	var out []core.OperationType
+	for _, t := range sortedTypes(spec.Mapping) {
+		if _, ok := kinds[t]; ok {
+			out = append(out, t)
+		}
+	}
+	return out
+}
+
+func sortedTypes(m map[core.OperationType]core.Mapping) []core.OperationType {
+	out := make([]core.OperationType, 0, len(m))
+	for t := range m {
+		out = append(out, t)
+	}
+	slices.Sort(out)
+	return out
+}
+
+// RunSamples runs the samples of typ ("" for every type) through the vendor's mappings with no vendor call.
+// Its error is for a spec it cannot run at all: not mapped, or no sample of typ.
+func RunSamples(ctx context.Context, spec core.VendorSpec, typ core.OperationType) ([]SampleResult, error) {
+	if spec.Adapter != core.AdapterMapped {
+		return nil, fmt.Errorf("the vendor uses adapter %s; only a mapped vendor has samples to test", spec.Adapter)
+	}
+	if len(spec.Samples) > core.MaxSamples {
+		return nil, fmt.Errorf("samples: at most %d samples", core.MaxSamples)
+	}
+	var out []SampleResult
+	for i, s := range spec.Samples {
+		if typ == "" || s.Type == typ {
+			out = append(out, runSample(ctx, spec, i+1, s))
+		}
+	}
+	switch {
+	case len(out) > 0:
+		return out, nil
+	case typ == "":
+		return nil, errors.New("the vendor has no samples")
+	}
+	return nil, fmt.Errorf("the vendor has no sample of type %s", typ)
+}
+
+// runSample runs sample n (1-based) through its type's mapping.
+func runSample(ctx context.Context, spec core.VendorSpec, n int, s core.Sample) SampleResult {
+	res := SampleResult{Index: n, Type: s.Type}
+	at := fmt.Sprintf("sample %d: ", n)
+	fail := func(field, what string) SampleResult {
+		res.Error = fmt.Sprintf("mapping.%s.%s: %s%s", s.Type, field, at, what)
+		return res
+	}
+	k, ok := kinds[s.Type]
+	if !ok {
+		res.Error = fmt.Sprintf("mapping.%s: %s needs a wire vendor or a built-in adapter", s.Type, s.Type)
+		return res
+	}
+	m, ok := spec.Mapping[s.Type]
+	if !ok {
+		res.Error = fmt.Sprintf("samples: %s%s has no mapping", at, s.Type)
+		return res
+	}
+	p, err := compileMapping(m)
+	if err != nil {
+		res.Error = strings.Join(mappingProblems(s.Type, at, err), "; ")
+		return res
+	}
+	req := k.newReq()
+	if err := decodeStrictBytes(s.Request, req); err != nil {
+		res.Error = fmt.Sprintf("samples: %sthe request is not a %s request: %v", at, s.Type, err)
+		return res
+	}
+	rv, err := k.reqVar(ctx, req)
+	if err != nil {
+		res.Error = fmt.Sprintf("samples: %s%v", at, err)
+		return res
+	}
+	vars := map[string]any{"req": rv, "model": ""}
+	body, err := mapRequest(ctx, p, vars)
+	if err != nil {
+		return fail("request", err.Error())
+	}
+	res.Request = body
+
+	status := s.Status
+	if status == 0 {
+		status = http.StatusOK
+	}
+	vars["resp"] = respVar(status, s.Headers, s.Response)
+	if status < 200 || status > 299 {
+		kind := statusKind(status)
+		if p.error != nil {
+			named, err := vendorKind(ctx, p, vars)
+			if err != nil {
+				return fail("error", err.Error())
+			}
+			if named != "" {
+				kind = named
+			}
+		}
+		res.ErrorKind, res.Passed = string(kind), true
+		return res
+	}
+
+	out, field, err := mapAnswer(ctx, k, p, req, vars)
+	if out != nil {
+		res.Answer, _ = json.Marshal(out)
+		res.Usage = k.usage(out)
+	}
+	if err != nil {
+		return fail(field, message(err))
+	}
+	res.Passed = true
+	return res
+}
+
+// mapRequest runs the request mapping: the body to send, which must be a JSON object.
+func mapRequest(ctx context.Context, p *programs, vars map[string]any) ([]byte, error) {
+	v, err := eval(ctx, p.request, vars)
+	if err != nil {
+		return nil, err
+	}
+	if _, ok := v.(map[string]any); !ok {
+		return nil, errors.New("must give a JSON object")
+	}
+	return json.Marshal(v)
+}
+
+// mapAnswer builds the canonical answer of a 2xx vendor answer: the usage mapping first, so a later failure keeps
+// what the vendor billed, then the response mapping and the type's decode and check. On a failure it returns the
+// answer it has (a zero one when none decoded) carrying the usage, the field that failed, and the error.
+func mapAnswer(ctx context.Context, k kind, p *programs, req any, vars map[string]any) (any, string, error) {
+	var usage *core.Usage
+	if p.usage != nil {
+		v, err := eval(ctx, p.usage, vars)
+		if err != nil {
+			return k.zero(core.Usage{}), "usage", err
+		}
+		u, err := decodeUsage(v)
+		if err != nil {
+			return k.zero(core.Usage{}), "usage", err
+		}
+		usage = &u
+	}
+	v, err := eval(ctx, p.response, vars)
+	if err != nil {
+		u := core.Usage{}
+		if usage != nil {
+			u = *usage
+		}
+		return k.zero(u), "response", err
+	}
+	out, err := k.decode(req, v, usage)
+	return out, "response", err
+}
+
+// vendorKind runs the error mapping: the kind it names, or "" for the standard table. A failure, a value that is
+// not a string, and a kind a vendor may not name are errors.
+func vendorKind(ctx context.Context, p *programs, vars map[string]any) (core.ErrorKind, error) {
+	v, err := eval(ctx, p.error, vars)
+	if err != nil {
+		return "", err
+	}
+	s, ok := v.(string)
+	if !ok {
+		return "", errors.New("must give a string")
+	}
+	if k := core.ErrorKind(s); s == "" || vendorKinds[k] {
+		return k, nil
+	}
+	return "", fmt.Errorf("gave %q, which is not a kind a vendor may name; the kinds are rate_limit, server_error, "+
+		"timeout, empty_output, bad_output, billing, refused, auth, bad_request, context_length and unavailable, or \"\"", cut(s, 32))
+}
+
+// statusKind is the kind of a non-2xx status by the standard table: 429 rate_limit, 408 and 504 timeout, other 5xx
+// server_error, 401 and 403 auth, 404 unavailable, every other 4xx bad_request. Any other status is server_error.
+func statusKind(status int) core.ErrorKind {
+	switch {
+	case status == http.StatusTooManyRequests:
+		return core.ErrRateLimit
+	case status == http.StatusRequestTimeout, status == http.StatusGatewayTimeout:
+		return core.ErrTimeout
+	case status == http.StatusUnauthorized, status == http.StatusForbidden:
+		return core.ErrAuth
+	case status == http.StatusNotFound:
+		return core.ErrUnavailable
+	case status >= 400 && status < 500:
+		return core.ErrBadRequest
+	}
+	return core.ErrServer
+}
+
+// message is an error's text without the VendorError wrapping: the message alone.
+func message(err error) string {
+	var ve *core.VendorError
+	if errors.As(err, &ve) {
+		return ve.Message
+	}
+	return err.Error()
+}
