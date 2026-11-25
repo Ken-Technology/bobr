@@ -107,6 +107,9 @@ func stats(t *testing.T, srv *servertest.Server, day time.Time) map[string]int64
 
 func wantStats(t *testing.T, step string, got map[string]int64, want map[string]int64) {
 	t.Helper()
+	for _, o := range core.SpanOutcomes { // the trace store's counts (task 41) are checked in spans_keep_test.go
+		delete(got, o)
+	}
 	if len(got) != len(want) {
 		t.Errorf("%s: counts %v, want %v", step, got, want)
 		return
@@ -443,6 +446,11 @@ func (s *memStore) InsertCalls(_ context.Context, rows []core.CallRow) (int64, e
 	}
 	s.rows += int64(len(rows))
 	return int64(len(rows)), nil
+}
+
+// PutSpans takes every span (task 41): this store keeps no trace.
+func (s *memStore) PutSpans(_ context.Context, spans []core.SpanRecord) (int, error) {
+	return len(spans), nil
 }
 
 func (s *memStore) AddIngestStats(_ context.Context, _ string, _ time.Time, counts map[string]int64) error {
