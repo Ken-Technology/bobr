@@ -28,7 +28,7 @@ func TestCallFilterChecks(t *testing.T) {
 		{"/admin/v1/calls?group=%ff", "group must be at most 256 bytes of plain text"},
 		{"/admin/v1/calls?operation=%00", "operation must be at most 256 bytes of plain text"},
 		{"/admin/v1/calls?tenant=%ff", "tenant must be at most 256 bytes of plain text"},
-		{"/admin/v1/spend?by=job", "by must be group, operation, model, vendor, tier, status, day, run, lane, experiment or source"},
+		{"/admin/v1/spend?by=job", "by must be group, operation, model, vendor, tier, status, day, run, lane, experiment, source, payer or tenant"},
 		{"/admin/v1/spend?source=web", source},
 		{"/admin/v1/spend?tagged=1", tagged},
 	} {

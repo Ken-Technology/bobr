@@ -5321,6 +5321,1414 @@ paths:
         "403":
           $ref: "#/components/responses/Forbidden"
 
+  # ---- observability: traces ----
+
+  /admin/v1/traces:
+    get:
+      operationId: listTraces
+      tags: [admin]
+      summary: List traces from the trace store
+      description: |
+        One page of trace summaries, newest first unless `order` says
+        otherwise. `q` takes the trace filter: the call list's grammar over
+        the trace keys (`name`, `user`, `session`, `tenant`, `environment`
+        (`env`), `release`, `tag`, `status`, `operation`, `model`, `tool`,
+        `agent`, `step`, `failed`, `type`, `cost`, `duration`, `steps`,
+        `calls`, `tokens`, `trace_id`, `sensitive`) and `meta.<key>`. A read:
+        it changes nothing.
+      x-bobr-role: read
+      parameters:
+        - name: q
+          in: query
+          description: The trace filter, like `status:error tool:refund env:staging`.
+          schema:
+            type: string
+            maxLength: 2048
+        - name: since
+          in: query
+          description: Only traces that started at or after this time.
+          schema:
+            type: string
+            format: date-time
+        - name: until
+          in: query
+          description: Only traces that started before this time.
+          schema:
+            type: string
+            format: date-time
+        - name: order
+          in: query
+          description: The order of the page. `-` sorts highest or newest first.
+          schema:
+            type: string
+            default: "-started_at"
+            enum:
+              - "-started_at"
+              - started_at
+              - "-cost_usd"
+              - "-duration_ms"
+              - "-errors"
+        - name: limit
+          in: query
+          description: Page size.
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 200
+            default: 50
+        - name: cursor
+          in: query
+          description: Opaque, the `next_cursor` of the previous page.
+          schema:
+            type: string
+      responses:
+        "200":
+          description: One page of traces.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TraceList"
+        "400":
+          $ref: "#/components/responses/Invalid"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+
+  /admin/v1/traces/{trace_id}:
+    parameters:
+      - name: trace_id
+        in: path
+        required: true
+        description: The trace id, 32 lowercase hex.
+        schema:
+          type: string
+          pattern: "^[0-9a-f]{32}$"
+    get:
+      operationId: getTrace
+      tags: [admin]
+      summary: One trace with its spans, calls and steps
+      description: |
+        The trace's summary, its spans with what each subtree cost, its
+        gateway calls as nodes with their attempts, its steps summed by type
+        and name, and the steps that failed. Cost comes from the ledger rows,
+        never from spans. A read: it changes nothing.
+      x-bobr-role: read
+      responses:
+        "200":
+          description: The trace.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TraceDetail"
+        "400":
+          $ref: "#/components/responses/Invalid"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+    delete:
+      operationId: deleteTrace
+      tags: [admin]
+      summary: Delete one trace and everything of it
+      description: |
+        Deletes the trace's spans, summary, comments, media, scores and the
+        captures of its spans' text, and writes one change of kind
+        `trace_deletion` with the reason, the trace and the counts. Ledger
+        rows stay. With `dry_run=true`, nothing is deleted and the answer
+        counts what would be.
+      x-bobr-role: admin
+      parameters:
+        - $ref: "#/components/parameters/Reason"
+        - $ref: "#/components/parameters/OnBehalfOf"
+        - $ref: "#/components/parameters/DryRun"
+      responses:
+        "200":
+          description: What was deleted, or on a dry run what would be.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TraceDeletion"
+        "400":
+          $ref: "#/components/responses/Invalid"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /admin/v1/traces/{trace_id}/spans/{span_id}:
+    parameters:
+      - name: trace_id
+        in: path
+        required: true
+        description: The trace id, 32 lowercase hex.
+        schema:
+          type: string
+          pattern: "^[0-9a-f]{32}$"
+      - name: span_id
+        in: path
+        required: true
+        description: The span id, 16 lowercase hex.
+        schema:
+          type: string
+          pattern: "^[0-9a-f]{16}$"
+    get:
+      operationId: getSpan
+      tags: [admin]
+      summary: One span with its text
+      description: |
+        The span and its text: the span's own stored text (`text_format`
+        `span`), the capture of the call it became (`call`), or none. A
+        sensitive span has no text. A read: it changes nothing.
+      x-bobr-role: read
+      responses:
+        "200":
+          description: The span.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SpanDetail"
+        "400":
+          $ref: "#/components/responses/Invalid"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /admin/v1/traces/{trace_id}/otlp:
+    parameters:
+      - name: trace_id
+        in: path
+        required: true
+        description: The trace id, 32 lowercase hex.
+        schema:
+          type: string
+          pattern: "^[0-9a-f]{32}$"
+    get:
+      operationId: getTraceOTLP
+      tags: [admin]
+      summary: One trace as OTLP JSON
+      description: |
+        The trace's spans as one OTLP `ExportTraceServiceRequest` in the
+        OTLP JSON encoding. `content` says how much text the spans carry, as
+        an exporter's `content` does; a sensitive span carries none. A read:
+        it changes nothing.
+      x-bobr-role: read
+      parameters:
+        - name: content
+          in: query
+          schema:
+            type: string
+            default: ref
+            enum:
+              - none
+              - ref
+              - full
+      responses:
+        "200":
+          description: The trace.
+          content:
+            application/json:
+              schema:
+                type: object
+                description: An OTLP `ExportTraceServiceRequest` in the OTLP JSON encoding.
+        "400":
+          $ref: "#/components/responses/Invalid"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /admin/v1/traces/{trace_id}/scores:
+    parameters:
+      - name: trace_id
+        in: path
+        required: true
+        description: The trace id, 32 lowercase hex.
+        schema:
+          type: string
+          pattern: "^[0-9a-f]{32}$"
+    get:
+      operationId: listTraceScores
+      tags: [admin]
+      summary: The scores of a trace, or of one span of it
+      x-bobr-role: read
+      parameters:
+        - name: span
+          in: query
+          description: Only the scores of this span, 16 lowercase hex.
+          schema:
+            type: string
+            pattern: "^[0-9a-f]{16}$"
+      responses:
+        "200":
+          description: The scores.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TraceScoreList"
+        "400":
+          $ref: "#/components/responses/Invalid"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+
+  /admin/v1/traces/send:
+    post:
+      operationId: sendTraces
+      tags: [admin]
+      summary: Send a window of stored traces to one exporter
+      description: |
+        Sends the stored spans of the traces that started in the window and
+        match `where` (the trace filter) to the exporter of
+        `observability.exporters` with that name, with its content mode.
+        With `dry_run`, answers how many traces and spans would be sent and
+        sends nothing. Otherwise answers 202 and goes on sending after the
+        answer. Only `admin` sends data out.
+      x-bobr-role: admin
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/TraceSendInput"
+      responses:
+        "200":
+          description: A dry run, with what would be sent.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TraceSendResult"
+        "202":
+          description: The send started; it goes on after this answer.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TraceSendResult"
+        "400":
+          $ref: "#/components/responses/Invalid"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /admin/v1/traces/delete:
+    post:
+      operationId: deleteTraces
+      tags: [admin]
+      summary: Delete the traces a filter selects
+      description: |
+        Deletes every trace that started in the window and matches `where`
+        (the trace filter), with everything of it, as
+        `DELETE /admin/v1/traces/{trace_id}` does, and writes one change of
+        kind `trace_deletion` with `reason`, the filter and the counts. With
+        `dry_run`, nothing is deleted and the answer counts what would be.
+      x-bobr-role: admin
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/TraceDeleteInput"
+      responses:
+        "200":
+          description: What was deleted, or on a dry run what would be.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TraceDeletion"
+        "400":
+          $ref: "#/components/responses/Invalid"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+
+  /admin/v1/sessions:
+    get:
+      operationId: listSessions
+      tags: [admin]
+      summary: List sessions, the traces and calls that share a session id
+      description: |
+        One page of sessions, the most recent first. `q` takes the trace
+        filter. A read: it changes nothing.
+      x-bobr-role: read
+      parameters:
+        - name: q
+          in: query
+          description: The trace filter, as on `GET /admin/v1/traces`.
+          schema:
+            type: string
+            maxLength: 2048
+        - name: since
+          in: query
+          description: Only sessions active at or after this time.
+          schema:
+            type: string
+            format: date-time
+        - name: until
+          in: query
+          description: Only sessions active before this time.
+          schema:
+            type: string
+            format: date-time
+        - name: limit
+          in: query
+          description: Page size.
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 200
+            default: 50
+        - name: cursor
+          in: query
+          description: Opaque, the `next_cursor` of the previous page.
+          schema:
+            type: string
+      responses:
+        "200":
+          description: One page of sessions.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SessionList"
+        "400":
+          $ref: "#/components/responses/Invalid"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+
+  /admin/v1/sessions/{session_id}:
+    parameters:
+      - name: session_id
+        in: path
+        required: true
+        schema:
+          type: string
+          maxLength: 256
+    get:
+      operationId: getSession
+      tags: [admin]
+      summary: One session with its traces and the calls outside them
+      x-bobr-role: read
+      responses:
+        "200":
+          description: The session.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SessionDetail"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /admin/v1/sessions/{session_id}/scores:
+    parameters:
+      - name: session_id
+        in: path
+        required: true
+        schema:
+          type: string
+          maxLength: 256
+    get:
+      operationId: listSessionScores
+      tags: [admin]
+      summary: The scores whose target is a session
+      x-bobr-role: read
+      responses:
+        "200":
+          description: The scores.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TraceScoreList"
+        "400":
+          $ref: "#/components/responses/Invalid"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+
+  /admin/v1/users:
+    get:
+      operationId: listUsers
+      tags: [admin]
+      summary: List the user ids traces carry
+      description: One page of users, the most recent first. A read; it changes nothing.
+      x-bobr-role: read
+      parameters:
+        - name: since
+          in: query
+          description: Only users active at or after this time.
+          schema:
+            type: string
+            format: date-time
+        - name: until
+          in: query
+          description: Only users active before this time.
+          schema:
+            type: string
+            format: date-time
+        - name: limit
+          in: query
+          description: Page size.
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 200
+            default: 50
+        - name: cursor
+          in: query
+          description: Opaque, the `next_cursor` of the previous page.
+          schema:
+            type: string
+      responses:
+        "200":
+          description: One page of users.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UserList"
+        "400":
+          $ref: "#/components/responses/Invalid"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+
+  /admin/v1/users/{user_id}:
+    parameters:
+      - name: user_id
+        in: path
+        required: true
+        schema:
+          type: string
+          maxLength: 256
+    get:
+      operationId: getUser
+      tags: [admin]
+      summary: One user with their sessions
+      x-bobr-role: read
+      responses:
+        "200":
+          description: The user.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UserDetail"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /admin/v1/comments:
+    get:
+      operationId: listComments
+      tags: [admin]
+      summary: The comments on a trace, a span of it, or a session
+      description: Set `trace` (and optionally `span`), or `session`.
+      x-bobr-role: read
+      parameters:
+        - name: trace
+          in: query
+          description: A trace id, 32 lowercase hex.
+          schema:
+            type: string
+            pattern: "^[0-9a-f]{32}$"
+        - name: span
+          in: query
+          description: A span id of that trace, 16 lowercase hex.
+          schema:
+            type: string
+            pattern: "^[0-9a-f]{16}$"
+        - name: session
+          in: query
+          description: A session id.
+          schema:
+            type: string
+            maxLength: 256
+      responses:
+        "200":
+          description: The comments, oldest first.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CommentList"
+        "400":
+          $ref: "#/components/responses/Invalid"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+    post:
+      operationId: postComment
+      tags: [admin]
+      summary: Comment on a trace, a span of it, or a session
+      description: |
+        The text is sealed at rest; the author is the key's or person's
+        name. A comment is not a config change: this takes no
+        `X-Bobr-Reason` and has no dry run.
+      x-bobr-role: change
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CommentInput"
+      responses:
+        "201":
+          description: The comment as stored.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TraceComment"
+        "400":
+          $ref: "#/components/responses/Invalid"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+
+  /admin/v1/comments/{id}:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+    delete:
+      operationId: deleteComment
+      tags: [admin]
+      summary: Delete a comment
+      description: |
+        A `change` key or person deletes their own comments; `admin` deletes
+        any. Not a config change: this takes no `X-Bobr-Reason` and has no
+        dry run.
+      x-bobr-role: change
+      responses:
+        "200":
+          description: Deleted.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CommentDeleted"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /admin/v1/media/{id}:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+    get:
+      operationId: getMedia
+      tags: [admin]
+      summary: A media item of a span's text
+      description: The item's bytes, opened from their sealed copy, with its real type in `Content-Type`.
+      x-bobr-role: read
+      responses:
+        "200":
+          description: The bytes.
+          content:
+            application/octet-stream:
+              schema:
+                type: string
+                format: binary
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /api/public/otel/v1/traces:
+    post:
+      operationId: langfuseOTLP
+      tags: [ledger]
+      summary: Take in OTLP spans on Langfuse's path
+      description: |
+        `POST /otlp/v1/traces` on the path a Langfuse SDK sends its OTLP
+        spans to: the same body, the same answer. Errors are Langfuse's
+        `{"message", "error"}`.
+      x-bobr-role: call
+      security:
+        - basicAuth: []
+        - bearerAuth: []
+      parameters:
+        - name: Content-Encoding
+          in: header
+          description: "`gzip` when the body is gzipped."
+          schema:
+            type: string
+            enum:
+              - gzip
+      requestBody:
+        required: true
+        content:
+          application/x-protobuf:
+            schema:
+              type: string
+              format: binary
+              description: An OTLP `ExportTraceServiceRequest`, protobuf-encoded.
+          application/json:
+            schema:
+              type: object
+              description: An OTLP `ExportTraceServiceRequest` in the OTLP JSON encoding.
+      responses:
+        "200":
+          description: Taken in, as on `POST /otlp/v1/traces`. The answer is in the encoding of the request.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OtlpTraceResponse"
+            application/x-protobuf:
+              schema:
+                type: string
+                format: binary
+                description: An OTLP `ExportTraceServiceResponse`, protobuf-encoded.
+        "400":
+          $ref: "#/components/responses/LangfuseFailed"
+        "401":
+          $ref: "#/components/responses/LangfuseFailed"
+        "403":
+          $ref: "#/components/responses/LangfuseFailed"
+        "404":
+          $ref: "#/components/responses/LangfuseFailed"
+        "413":
+          $ref: "#/components/responses/LangfuseFailed"
+        "429":
+          $ref: "#/components/responses/LangfuseFailed"
+        "503":
+          $ref: "#/components/responses/LangfuseFailed"
+
+  /api/public/projects:
+    get:
+      operationId: langfuseProjects
+      tags: [ledger]
+      summary: The key's project in Langfuse's shape
+      description: |
+        What a Langfuse SDK's auth check reads: the key's project, with an
+        `organization`. Errors are Langfuse's `{"message", "error"}`.
+      x-bobr-role: call
+      security:
+        - basicAuth: []
+        - bearerAuth: []
+      responses:
+        "200":
+          description: The project.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LangfuseProjects"
+        "401":
+          $ref: "#/components/responses/LangfuseFailed"
+        "403":
+          $ref: "#/components/responses/LangfuseFailed"
+
+  /api/public/scores:
+    post:
+      operationId: langfuseScores
+      tags: [ledger]
+      summary: Take in Langfuse scores
+      description: |
+        One score, or a list of them, in Langfuse's shape, on a trace, an
+        observation (span) or a session. Errors are Langfuse's
+        `{"message", "error"}`.
+      x-bobr-role: call
+      security:
+        - basicAuth: []
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              oneOf:
+                - $ref: "#/components/schemas/LangfuseScore"
+                - type: array
+                  items:
+                    $ref: "#/components/schemas/LangfuseScore"
+      responses:
+        "200":
+          description: The score was stored.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LangfuseScoreResult"
+        "202":
+          description: The score was taken in and is stored after the answer.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LangfuseScoreResult"
+        "207":
+          description: A list of scores, with what happened to each.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LangfuseIngestionResult"
+        "400":
+          $ref: "#/components/responses/LangfuseFailed"
+        "401":
+          $ref: "#/components/responses/LangfuseFailed"
+        "403":
+          $ref: "#/components/responses/LangfuseFailed"
+
+  /api/public/ingestion:
+    post:
+      operationId: langfuseIngestion
+      tags: [ledger]
+      summary: Take in a Langfuse ingestion batch
+      description: |
+        The batch an older Langfuse SDK sends: traces, observations and
+        scores as events. Each event is answered on its own. Errors are
+        Langfuse's `{"message", "error"}`.
+      x-bobr-role: call
+      security:
+        - basicAuth: []
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/LangfuseIngestion"
+      responses:
+        "207":
+          description: What happened to each event.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LangfuseIngestionResult"
+        "400":
+          $ref: "#/components/responses/LangfuseFailed"
+        "401":
+          $ref: "#/components/responses/LangfuseFailed"
+        "403":
+          $ref: "#/components/responses/LangfuseFailed"
+
+  /api/public/media:
+    post:
+      operationId: langfuseMediaStart
+      tags: [ledger]
+      summary: Start a Langfuse media upload
+      description: |
+        Answers the media id of the bytes with this SHA-256 and, when the
+        project has no copy of them yet, the URL to upload them to. Errors
+        are Langfuse's `{"message", "error"}`.
+      x-bobr-role: call
+      security:
+        - basicAuth: []
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/LangfuseMediaStart"
+      responses:
+        "200":
+          description: The media id, and the upload URL when the bytes are new.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LangfuseMediaStartResult"
+        "400":
+          $ref: "#/components/responses/LangfuseFailed"
+        "401":
+          $ref: "#/components/responses/LangfuseFailed"
+        "403":
+          $ref: "#/components/responses/LangfuseFailed"
+
+  /api/public/media/{id}/upload:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+    put:
+      operationId: langfuseMediaUpload
+      tags: [ledger]
+      summary: Upload a media item's bytes
+      description: |
+        The upload URL `POST /api/public/media` answers. It takes no key:
+        `project`, `expires` and `token` sign it. Errors are Langfuse's
+        `{"message", "error"}`.
+      x-bobr-role: none
+      security: []
+      parameters:
+        - name: project
+          in: query
+          required: true
+          schema:
+            type: string
+        - name: expires
+          in: query
+          required: true
+          schema:
+            type: string
+        - name: token
+          in: query
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/octet-stream:
+            schema:
+              type: string
+              format: binary
+      responses:
+        "200":
+          description: Stored; no body.
+        "400":
+          $ref: "#/components/responses/LangfuseFailed"
+        "403":
+          $ref: "#/components/responses/LangfuseFailed"
+        "404":
+          $ref: "#/components/responses/LangfuseFailed"
+        "413":
+          $ref: "#/components/responses/LangfuseFailed"
+
+  /api/public/media/{id}:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+    patch:
+      operationId: langfuseMediaPatch
+      tags: [ledger]
+      summary: Record how a media upload went
+      description: Errors are Langfuse's `{"message", "error"}`.
+      x-bobr-role: call
+      security:
+        - basicAuth: []
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/LangfuseMediaPatch"
+      responses:
+        "204":
+          description: Recorded; no body.
+        "400":
+          $ref: "#/components/responses/LangfuseFailed"
+        "401":
+          $ref: "#/components/responses/LangfuseFailed"
+        "403":
+          $ref: "#/components/responses/LangfuseFailed"
+        "404":
+          $ref: "#/components/responses/LangfuseFailed"
+
+  # cache: the response cache and cache prediction.
+
+  /admin/v1/cache/stats:
+    get:
+      operationId: getCacheStats
+      tags: [admin]
+      summary: Response cache numbers per operation
+      description: |
+        For each operation, its calls by cache status, its hit rate, why calls
+        bypassed the cache, what hits saved in money and time, and the entries
+        and bytes it holds now. The calls come from the ledger.
+      x-bobr-role: read
+      parameters:
+        - name: operation
+          in: query
+          description: Only this operation; left out, every operation.
+          schema:
+            type: string
+        - $ref: "#/components/parameters/Since"
+        - $ref: "#/components/parameters/Until"
+      responses:
+        "200":
+          description: The numbers per operation.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CacheStats"
+        "400":
+          $ref: "#/components/responses/Invalid"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFoundOrNotBuilt"
+
+  /admin/v1/cache/purge:
+    post:
+      operationId: purgeCache
+      tags: [admin]
+      summary: Delete response cache entries
+      description: |
+        Deletes the project's entries of one operation, of one tenant, or all
+        of them. A tenant purge also deletes the entries the project's tenants
+        share whose answer came from that tenant's call. It deletes the rows,
+        so a tenant's text is really gone, and writes a change row of kind
+        `cache` with the reason. With
+        `dry_run=true`, nothing is deleted: the answer counts what would be,
+        with `change_id` 0.
+      x-bobr-role: change
+      parameters:
+        - $ref: "#/components/parameters/Reason"
+        - $ref: "#/components/parameters/OnBehalfOf"
+        - $ref: "#/components/parameters/DryRun"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CachePurgeRequest"
+      responses:
+        "200":
+          description: What was deleted, or on a dry run what would be.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CachePurgeResult"
+        "400":
+          $ref: "#/components/responses/Invalid"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFoundOrNotBuilt"
+
+  /admin/v1/cache/report:
+    get:
+      operationId: getCacheReport
+      tags: [admin]
+      summary: Predicted, modeled and achieved prompt cache shares
+      description: |
+        For each operation, variant and vendor, the share of input tokens the
+        vendor's prompt cache read and wrote over the window, as predicted,
+        as modeled and as achieved, with the operation's tier and how old the
+        numbers are.
+      x-bobr-role: read
+      parameters:
+        - name: operation
+          in: query
+          description: Only this operation; left out, every operation.
+          schema:
+            type: string
+        - $ref: "#/components/parameters/Since"
+        - $ref: "#/components/parameters/Until"
+      responses:
+        "200":
+          description: The report.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CacheReport"
+        "400":
+          $ref: "#/components/responses/Invalid"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFoundOrNotBuilt"
+
+  /admin/v1/cache/refresh:
+    post:
+      operationId: refreshCache
+      tags: [admin]
+      summary: Recompute the prediction report for a window
+      description: |
+        Recomputes the prediction rows of the window now, instead of at the
+        next background run, and raises the alerts they call for. It changes derived
+        state, not config: it takes no reason, has no dry run and writes no
+        change row.
+      x-bobr-role: change
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CacheWindowRequest"
+      responses:
+        "200":
+          description: The rows written and the alerts raised.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CacheRefreshResult"
+        "400":
+          $ref: "#/components/responses/Invalid"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFoundOrNotBuilt"
+
+  /admin/v1/cache/simulate:
+    post:
+      operationId: simulateCache
+      tags: [admin]
+      summary: Simulate prompt cache plans on recorded calls
+      description: |
+        Replays a window of an operation's recorded calls, by the shape of
+        their prompts and never their text, against a model of each vendor's
+        prompt cache: once as the calls were sent, then once per plan. It
+        calls no vendor and changes nothing.
+      x-bobr-role: read
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CacheSimulateRequest"
+      responses:
+        "200":
+          description: The baseline and each plan's run.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CacheSimulateResult"
+        "400":
+          $ref: "#/components/responses/Invalid"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFoundOrNotBuilt"
+        "429":
+          description: One simulation at a time per project, 10 a minute.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+
+  /admin/v1/cache/plans:
+    get:
+      operationId: listCachePlans
+      tags: [admin]
+      summary: List the prompt cache plans in force
+      description: The active plan of each operation variant that has one.
+      x-bobr-role: read
+      parameters:
+        - name: operation
+          in: query
+          description: Only this operation; left out, every operation.
+          schema:
+            type: string
+      responses:
+        "200":
+          description: The active plans.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [plans]
+                properties:
+                  plans:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/CachePlanRecord"
+        "400":
+          $ref: "#/components/responses/Invalid"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFoundOrNotBuilt"
+
+  /admin/v1/cache/plans/history:
+    get:
+      operationId: listCachePlanHistory
+      tags: [admin]
+      summary: List an operation's plans, newest first
+      description: Every plan of the operation, active and ended, with why each ended.
+      x-bobr-role: read
+      parameters:
+        - name: operation
+          in: query
+          required: true
+          schema:
+            type: string
+        - name: variant
+          in: query
+          description: Only this variant; left out, every variant.
+          schema:
+            type: string
+      responses:
+        "200":
+          description: The plans, newest first.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [plans]
+                properties:
+                  plans:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/CachePlanRecord"
+        "400":
+          $ref: "#/components/responses/Invalid"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFoundOrNotBuilt"
+
+  /admin/v1/cache/plans/compute:
+    post:
+      operationId: computeCachePlans
+      tags: [admin]
+      summary: Choose plans for an operation now
+      description: |
+        Chooses the plan of each variant of the operation now, instead of at
+        the next background run, and puts it in force when it beats the one in force.
+        It changes derived state, not config: it takes no reason, has no dry
+        run and writes no change row.
+      x-bobr-role: change
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CachePlansComputeRequest"
+      responses:
+        "200":
+          description: The plans in force after the run.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [plans]
+                properties:
+                  plans:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/CachePlanRecord"
+        "400":
+          $ref: "#/components/responses/Invalid"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFoundOrNotBuilt"
+
+  /admin/v1/cache/calibrations:
+    get:
+      operationId: listCacheCalibrations
+      tags: [admin]
+      summary: List the fitted vendor caches
+      description: The newest fit of each vendor and vendor model of the project.
+      x-bobr-role: read
+      responses:
+        "200":
+          description: The fits.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [calibrations]
+                properties:
+                  calibrations:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/CacheCalibration"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFoundOrNotBuilt"
+
+  /admin/v1/cache/calibrate:
+    post:
+      operationId: calibrateCache
+      tags: [admin]
+      summary: Fit each vendor's cache to recorded calls now
+      description: |
+        Fits each vendor model's replica count and affinity stickiness to a
+        window of recorded calls, and stores the fits. The reason is required
+        like every audited write's, but it is stored on no change row, since a
+        fit is derived state. With `dry_run=true`, the fits are computed and
+        answered, and nothing is stored.
+      x-bobr-role: change
+      parameters:
+        - $ref: "#/components/parameters/Reason"
+        - $ref: "#/components/parameters/OnBehalfOf"
+        - $ref: "#/components/parameters/DryRun"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CacheCalibrateRequest"
+      responses:
+        "200":
+          description: The fits, stored or, on a dry run, only computed.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [calibrations]
+                properties:
+                  calibrations:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/CacheCalibration"
+        "400":
+          $ref: "#/components/responses/Invalid"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFoundOrNotBuilt"
+
+  /admin/v1/cache/predict:
+    post:
+      operationId: predictCache
+      tags: [admin]
+      summary: Predict a run's prompt cache share, lane by lane
+      description: |
+        Predicts the share of a run's input the vendor's prompt cache would
+        read in each lane asked, and what the input would cost, before the
+        run is sent. It calls no vendor and stores nothing.
+      x-bobr-role: read
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CachePredictRequest"
+      responses:
+        "200":
+          description: One prediction per lane asked.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [lanes]
+                properties:
+                  lanes:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/LanePrediction"
+        "400":
+          $ref: "#/components/responses/Invalid"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFoundOrNotBuilt"
+        "429":
+          description: One prediction at a time per project, 10 a minute.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+
+  /admin/v1/calls/{id}/cache:
+    parameters:
+      - $ref: "#/components/parameters/CallID"
+    get:
+      operationId: getCallCache
+      tags: [admin]
+      summary: Explain one call's cache outcome
+      description: |
+        What the response cache did for the call and, on a miss, the nearest
+        stored entry and which parts of the request differ from it; and for a
+        fingerprinted call, what the vendor's prompt cache read against what
+        it could have, and why. Positions, counts and hashes only, never text.
+      x-bobr-role: read
+      responses:
+        "200":
+          description: The explanation.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CacheExplanation"
+        "400":
+          $ref: "#/components/responses/Invalid"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFoundOrNotBuilt"
+
+  /admin/v1/cache/alerts:
+    get:
+      operationId: listCacheAlerts
+      tags: [admin]
+      summary: List cache alerts, newest first
+      description: |
+        The project's cache alert events and what each channel answered, so an
+        alert that could not be delivered still shows here.
+      x-bobr-role: read
+      parameters:
+        - name: operation
+          in: query
+          description: Only this operation; left out, every operation.
+          schema:
+            type: string
+        - $ref: "#/components/parameters/Since"
+      responses:
+        "200":
+          description: The alerts, newest first.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [alerts]
+                properties:
+                  alerts:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/CacheAlert"
+        "400":
+          $ref: "#/components/responses/Invalid"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFoundOrNotBuilt"
+
   # surfaces: the agent skills the binary carries (internal/skillset).
 
   /admin/v1/skills:
@@ -7157,6 +8565,12 @@ components:
         application/json:
           schema:
             $ref: "#/components/schemas/LangfuseError"
+    NotFoundOrNotBuilt:
+      description: No such resource, or this route is not built yet on this server. Code `not_found`.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
     VendorFailed:
       description: |
         Every attempt failed or was refused. Code `vendor_error`, with `kind`
@@ -7315,8 +8729,10 @@ components:
       description: |
         The kind of a change: a registry object kind (ObjectKind); `key`,
         `secret`, `pick` or `tenant_key` for the audited writes of API keys,
-        secrets, stored picks and tenant keys; or `dataset` or `judge_status`
-        for the writes of eval datasets and judge statuses.
+        secrets, stored picks and tenant keys; `dataset` or `judge_status`
+        for the writes of eval datasets and judge statuses; or
+        `trace_deletion` for trace deletions. `cache` is a response cache
+        purge, which only writes a change row and cannot be reverted.
       enum:
         - vendor
         - model
@@ -7331,6 +8747,7 @@ components:
         - secret
         - family
         - catalog_source
+        - cache
         - budget
         - capacity
         - hold
@@ -7343,6 +8760,7 @@ components:
         - pick
         - tenant_key
         - alert
+        - trace_deletion
     ObjectKind:
       type: string
       description: The kind of a registry object. Keys and secrets are not objects.
@@ -7868,6 +9286,8 @@ components:
           description: |
             The most one attempt at this vendor may take, up to the first chunk
             of a stream. 0 or absent means only the call's own deadline.
+        prompt_cache_rules:
+          $ref: "#/components/schemas/PromptCacheRules"
         dialect:
           $ref: "#/components/schemas/Dialect"
         via:
@@ -7933,6 +9353,10 @@ components:
             $ref: "#/components/schemas/Tier"
     CachePolicy:
       type: object
+      description: |
+        bobr's own response cache, and how bobr plans each vendor's prompt
+        cache for the operation. A level that sets `cache` sets the whole
+        block when settings merge.
       additionalProperties: false
       properties:
         response:
@@ -7941,6 +9365,48 @@ components:
         ttl_seconds:
           type: integer
           minimum: 0
+          description: How long an entry lives. 0 means 7 days.
+        scope:
+          type: string
+          description: |
+            Who shares entries: `tenant` (the default) keeps each tenant's
+            apart; `project` shares them across every tenant of the project.
+          enum:
+            - tenant
+            - project
+        sampling:
+          type: boolean
+          description: Identical sampled calls (temperature above 0) may share one answer.
+        buckets:
+          type: integer
+          minimum: 0
+          maximum: 20
+          description: 0, or 2 to 20 answers kept per key.
+        ignore_fields:
+          type: array
+          maxItems: 32
+          description: Top-level request `extra` fields left out of the cache key, at most 32 names.
+          items:
+            type: string
+            pattern: "^[A-Za-z0-9_-]{1,64}$"
+        plan:
+          type: string
+          description: |
+            Whether bobr applies prompt-cache plans to this operation: `auto`
+            (the default) or `off`.
+          enum:
+            - auto
+            - "off"
+        hold_ms:
+          type: integer
+          minimum: 0
+          maximum: 60000
+          description: |
+            Warm first: the longest a call waits, in milliseconds, for the first
+            call of its prompt to warm the vendor's cache. 0 means no wait.
+        predict:
+          type: boolean
+          description: Record the shape of each call's prompt for cache prediction. Unset means true.
     PromptRef:
       type: object
       description: |
@@ -8122,6 +9588,42 @@ components:
           $ref: "#/components/schemas/TestSettings"
         observability:
           $ref: "#/components/schemas/ObservabilitySettings"
+        cache_max_bytes:
+          type: integer
+          format: int64
+          minimum: 0
+          description: The most bytes of response cache entries the project keeps; the least recently used go first. 0 means 1 GiB.
+        cache_max_ttl_seconds:
+          type: integer
+          minimum: 0
+          description: The longest an operation's response cache entries may live. 0 means 30 days.
+        cache_hot_share:
+          type: number
+          minimum: 0
+          maximum: 1
+          description: The share of input tokens read from the vendor's cache from which an operation is hot. 0 means 0.80.
+        cache_warm_share:
+          type: number
+          minimum: 0
+          maximum: 1
+          description: |
+            The share from which an operation is warm. 0 means 0.50. It must be
+            at most the hot share, each read with its default when 0.
+        cache_fingerprint_days:
+          type: integer
+          minimum: 0
+          maximum: 90
+          description: How long the shape of each call's prompt is kept for cache prediction. 0 means 14.
+        cache_notify:
+          type: array
+          maxItems: 8
+          uniqueItems: true
+          description: |
+            The notification channels cache alerts go to, at most 8, none
+            twice. The names are not checked against the project's channels.
+          items:
+            type: string
+            pattern: "^[a-z0-9][a-z0-9._-]{0,127}$"
         verdict_days:
           type: integer
           minimum: 0
@@ -11030,6 +12532,651 @@ components:
           type: number
         mean_output_tokens:
           type: number
+
+    # ---- Cache (internal/core/cache.go) ----
+
+    CacheTier:
+      type: string
+      description: |
+        How much of an operation's input the vendor's prompt cache reads:
+        `hot` and `warm` from the project's shares, `cold` below them, `none`
+        when its vendors have no prompt cache or its prompts are under the
+        minimum, `unknown` under 50 calls in 7 days.
+      enum:
+        - hot
+        - warm
+        - cold
+        - none
+        - unknown
+    CacheMissCause:
+      type: string
+      description: Why a call read less of the vendor's prompt cache than it could have, or `hit`.
+      enum:
+        - first_call
+        - expired
+        - in_flight
+        - other_vendor
+        - other_replica
+        - below_minimum
+        - prefix_changed
+        - no_cache
+        - hit
+    CacheAlertType:
+      type: string
+      enum:
+        - cache.below_prediction
+        - cache.tier_changed
+        - cache.plan_changed
+        - cache.plan_reverted
+    PromptCacheRules:
+      type: object
+      description: |
+        How a vendor's own prompt cache behaves, for cache prediction. Unset on
+        a route vendor means the defaults of the vendor's adapter. It is apart
+        from `capabilities.prompt_cache`, which only says whether the model
+        caches at all.
+      additionalProperties: false
+      required: [mode]
+      properties:
+        mode:
+          type: string
+          description: |
+            `auto` caches every block of a finished prompt, `breakpoints` only
+            at marked positions, `none` nothing.
+          enum:
+            - auto
+            - breakpoints
+            - none
+        block_tokens:
+          type: integer
+          minimum: 0
+          description: The granularity in auto mode, in tokens.
+        min_tokens:
+          type: integer
+          minimum: 0
+          description: The shortest prefix the vendor caches, in tokens.
+        ttl_seconds:
+          type: integer
+          minimum: 0
+          description: How long the vendor keeps an entry by default.
+        long_ttl_seconds:
+          type: integer
+          minimum: 0
+          description: The vendor's longer lifetime, priced as `cache_write_long`; 0 or at least `ttl_seconds`. 0 means none.
+        max_breakpoints:
+          type: integer
+          minimum: 0
+          description: The most marked positions a call may send, in breakpoint mode.
+        lookback_blocks:
+          type: integer
+          minimum: 0
+          description: How many blocks before a marked position the vendor looks for an entry, in breakpoint mode.
+        readable_at:
+          type: string
+          description: When a new entry can be read by the next call; empty means `end`.
+          enum:
+            - end
+            - first_byte
+        affinity:
+          type: string
+          description: |
+            How a caller keeps calls on one cache: `prompt_cache_key` (the body
+            field), `header:<name>` (the key in that header too, a name of 1 to
+            64 HTTP token characters) or `none`. Empty means none. The header
+            may not be `Authorization`, `x-api-key`, `api-key`, `Host`,
+            `Content-Length` or an `X-Bobr-*` header, in any case.
+          pattern: "^(prompt_cache_key|none|header:[A-Za-z0-9!#$%&'*+.^_`|~-]{1,64})$"
+        overflow_rpm:
+          type: integer
+          minimum: 0
+          description: Calls a minute per affinity key above which the vendor spreads them. 0 means none.
+    CachePlan:
+      type: object
+      description: What bobr does to an operation variant's calls for the vendor's prompt cache.
+      additionalProperties: false
+      required: [affinity_split]
+      properties:
+        ttl:
+          type: string
+          description: The lifetime class of the entries the plan marks; empty means short.
+          enum:
+            - short
+            - long
+        breakpoints:
+          type: array
+          maxItems: 4
+          description: |
+            Where the plan marks the prompt: `tools`, `system`, or `message:N`
+            with N from 1 to 1000 counted from the start, or -1 to -1000 from
+            the end. None twice.
+          items:
+            type: string
+            pattern: "^(tools|system|message:-?([1-9][0-9]{0,2}|1000))$"
+        affinity:
+          type: string
+          description: What keeps calls on one vendor cache; empty means none.
+          enum:
+            - none
+            - signature
+            - tenant
+            - entity
+            - session
+        affinity_split:
+          type: integer
+          minimum: 0
+          maximum: 64
+          description: 0 or 1 means no split; k spreads one affinity key over k sub-keys.
+        warm_first:
+          type: boolean
+          description: Shown, never chosen by bobr; on when the operation sets `hold_ms`.
+    CacheLeverResult:
+      type: object
+      description: One row of the levers table a plan was chosen from.
+      required: [lever, value, read_share, usd_day]
+      properties:
+        lever:
+          type: string
+          enum:
+            - ttl
+            - breakpoints
+            - affinity
+            - affinity_split
+            - warm_first
+        value:
+          type: string
+        read_share:
+          type: number
+        usd_day:
+          type: number
+          description: The simulated input cost a day, in USD.
+    CachePlanRecord:
+      type: object
+      description: One plan of an operation variant, active or ended.
+      required: [id, project, operation, variant, plan, expected_read_share, saving_usd_day, levers, reason, active, created_at]
+      properties:
+        id:
+          type: integer
+          format: int64
+        project:
+          type: string
+        operation:
+          type: string
+        variant:
+          type: string
+        plan:
+          $ref: "#/components/schemas/CachePlan"
+        expected_read_share:
+          type: number
+        saving_usd_day:
+          type: number
+        levers:
+          type: array
+          items:
+            $ref: "#/components/schemas/CacheLeverResult"
+        reason:
+          type: string
+        active:
+          type: boolean
+        created_at:
+          type: string
+          format: date-time
+        ended_at:
+          type: string
+          format: date-time
+        end_reason:
+          type: string
+          enum:
+            - replaced
+            - reverted
+            - "off"
+    CacheCalibration:
+      type: object
+      description: A vendor model's fitted cache, from a window of recorded calls.
+      required: [id, project, vendor, vendor_model, replicas, stickiness, error, calls, window_start, window_end, computed_at]
+      properties:
+        id:
+          type: integer
+          format: int64
+        project:
+          type: string
+        vendor:
+          type: string
+        vendor_model:
+          type: string
+        replicas:
+          type: integer
+          description: The fitted number of cache replicas.
+        stickiness:
+          type: number
+          description: The fitted share of calls with one affinity key that reach the same replica.
+        error:
+          type: number
+          description: How far the fit's predicted read share is from the achieved one.
+        calls:
+          type: integer
+          format: int64
+        window_start:
+          type: string
+          format: date-time
+        window_end:
+          type: string
+          format: date-time
+        computed_at:
+          type: string
+          format: date-time
+    LanePrediction:
+      type: object
+      description: One lane's predicted share of a run's input read from the vendor's cache.
+      required: [lane, calls, read_share, write_share, prompt_tokens, read_tokens, write_tokens, input_cost_usd, estimate]
+      properties:
+        lane:
+          type: string
+          enum:
+            - sync
+            - flex
+            - batch
+        calls:
+          type: integer
+        read_share:
+          type: number
+        write_share:
+          type: number
+        prompt_tokens:
+          type: integer
+          format: int64
+        read_tokens:
+          type: integer
+          format: int64
+        write_tokens:
+          type: integer
+          format: int64
+        input_cost_usd:
+          type: [number, "null"]
+          description: Null when the price table has no price for this lane.
+        estimate:
+          type: boolean
+          description: The batch factor is the 0.5 default.
+    CacheAlert:
+      type: object
+      description: One cache alert event, at most one per project, type, operation, variant and day.
+      required: [id, project, type, operation, variant, day, body, created_at, delivered]
+      properties:
+        id:
+          type: integer
+          format: int64
+        project:
+          type: string
+        type:
+          $ref: "#/components/schemas/CacheAlertType"
+        operation:
+          type: string
+        variant:
+          type: string
+        day:
+          type: string
+          format: date-time
+          description: The UTC day, at midnight.
+        body:
+          type: object
+          description: The notification's data. Never text, keys or headers.
+          additionalProperties: true
+        created_at:
+          type: string
+          format: date-time
+        delivered:
+          type: object
+          description: What each channel answered, by channel name.
+          additionalProperties:
+            $ref: "#/components/schemas/CacheAlertDelivery"
+    CacheAlertDelivery:
+      type: object
+      required: [state, at]
+      properties:
+        state:
+          type: string
+          enum:
+            - sent
+            - not_found
+            - failed
+        error:
+          type: string
+        at:
+          type: string
+          format: date-time
+    CacheStats:
+      type: object
+      description: The response cache's numbers per operation over a window.
+      required: [since, until, operations]
+      properties:
+        since:
+          type: string
+          format: date-time
+        until:
+          type: string
+          format: date-time
+        operations:
+          type: array
+          items:
+            $ref: "#/components/schemas/CacheOperationStats"
+    CacheOperationStats:
+      type: object
+      required: [operation, calls, statuses, hit_rate, bypass_reasons, saved_usd, saved_ms, entries, bytes]
+      properties:
+        operation:
+          type: string
+        calls:
+          type: integer
+          format: int64
+        statuses:
+          type: object
+          description: Calls per cache status (`off`, `hit`, `miss`, `partial`, `bypass`, `refresh`).
+          additionalProperties:
+            type: integer
+        hit_rate:
+          type: number
+          description: Hits over hits, misses and refreshes; 0 when there are none.
+        bypass_reasons:
+          type: object
+          description: Bypassed calls per reason.
+          additionalProperties:
+            type: integer
+        saved_usd:
+          type: number
+        saved_ms:
+          type: integer
+          format: int64
+        entries:
+          type: integer
+          format: int64
+        bytes:
+          type: integer
+          format: int64
+    CachePurgeResult:
+      type: object
+      required: [deleted, change_id]
+      properties:
+        deleted:
+          type: integer
+          format: int64
+          description: The entries deleted, or on a dry run the entries that would be.
+        change_id:
+          type: integer
+          format: int64
+          description: The purge's change row, of kind `cache`; 0 on a dry run.
+    CacheReport:
+      type: object
+      required: [rows]
+      properties:
+        rows:
+          type: array
+          items:
+            $ref: "#/components/schemas/CacheReportRow"
+    CacheReportRow:
+      type: object
+      description: |
+        One operation, variant and vendor summed over the window: the shares of
+        input tokens read from or written to the vendor's cache, as predicted,
+        modeled and achieved. A null share is not computed yet.
+      required: [operation, variant, vendor, vendor_model, calls, predicted_read, predicted_write, modeled_read, achieved_read,
+        achieved_write, tier, error_30d, plan_id, calibration_id, computed_at]
+      properties:
+        operation:
+          type: string
+        variant:
+          type: string
+        vendor:
+          type: string
+        vendor_model:
+          type: string
+        calls:
+          type: integer
+          format: int64
+        predicted_read:
+          type: [number, "null"]
+        predicted_write:
+          type: [number, "null"]
+        modeled_read:
+          type: [number, "null"]
+        achieved_read:
+          type: [number, "null"]
+        achieved_write:
+          type: [number, "null"]
+        tier:
+          $ref: "#/components/schemas/CacheTier"
+        error_30d:
+          type: [number, "null"]
+          description: How far predictions were from what was achieved over the last 30 days.
+        plan_id:
+          type: integer
+          format: int64
+        calibration_id:
+          type: integer
+          format: int64
+        computed_at:
+          type: [string, "null"]
+          format: date-time
+          description: When the newest row was computed; reports show its age.
+    CacheRefreshResult:
+      type: object
+      required: [rows, alerts]
+      properties:
+        rows:
+          type: integer
+          description: Prediction rows written.
+        alerts:
+          type: integer
+          description: Alerts raised.
+    CacheSimulateResult:
+      type: object
+      required: [calls, baseline, plans]
+      properties:
+        calls:
+          type: integer
+          format: int64
+          description: The recorded calls replayed.
+        baseline:
+          $ref: "#/components/schemas/CacheSimulatedRun"
+        plans:
+          type: array
+          description: One run per plan asked for, in the same order.
+          items:
+            $ref: "#/components/schemas/CacheSimulatedRun"
+    CacheSimulatedRun:
+      type: object
+      required: [read_share, write_share, input_cost_usd_day, added_wait_ms]
+      properties:
+        plan:
+          $ref: "#/components/schemas/CachePlan"
+        read_share:
+          type: number
+        write_share:
+          type: number
+        input_cost_usd_day:
+          type: number
+        added_wait_ms:
+          type: integer
+          format: int64
+    CacheExplanation:
+      type: object
+      description: One call's cache outcome, with positions and counts, never text.
+      required: [call_id, response_cache]
+      properties:
+        call_id:
+          type: string
+        response_cache:
+          $ref: "#/components/schemas/ResponseCacheExplanation"
+        prompt_cache:
+          $ref: "#/components/schemas/PromptCacheExplanation"
+    ResponseCacheExplanation:
+      type: object
+      required: [status]
+      properties:
+        status:
+          type: string
+          enum:
+            - "off"
+            - hit
+            - miss
+            - partial
+            - bypass
+            - refresh
+        reason:
+          type: string
+        nearest:
+          $ref: "#/components/schemas/CacheNearestEntry"
+    CacheNearestEntry:
+      type: object
+      description: The stored entry nearest a missed call in its scope, operation and variant.
+      required: [source_call_id, stored_at, differs]
+      properties:
+        source_call_id:
+          type: string
+        stored_at:
+          type: string
+          format: date-time
+        differs:
+          type: array
+          description: The parts of the request that differ.
+          items:
+            type: string
+            enum:
+              - system
+              - messages
+              - parameters
+              - extra
+              - model
+    PromptCacheExplanation:
+      type: object
+      required: [vendor, read_tokens, modeled_tokens, shared_tokens, first_difference, cause]
+      properties:
+        vendor:
+          type: string
+        read_tokens:
+          type: integer
+          format: int64
+          description: What the vendor reported reading from its cache.
+        modeled_tokens:
+          type: integer
+          format: int64
+          description: What the model of the vendor's cache says the call could have read.
+        previous_call_id:
+          type: string
+          description: The previous call that shares the longest prefix with this one.
+        shared_tokens:
+          type: integer
+          format: int64
+        first_difference:
+          type: integer
+          description: The byte offset where the two prompts part ways; -1 when they do not.
+        cause:
+          $ref: "#/components/schemas/CacheMissCause"
+    CachePurgeRequest:
+      type: object
+      description: What to purge. Set exactly one of `operation`, `tenant` and `all`.
+      additionalProperties: false
+      properties:
+        operation:
+          type: string
+          description: Every entry of this operation.
+        tenant:
+          type: string
+          description: Every entry of this tenant, in every operation, and every shared entry whose answer came from this tenant's call.
+        all:
+          type: boolean
+          description: Every entry of the project.
+    CacheWindowRequest:
+      type: object
+      description: The window to recompute; each field left out means its default.
+      additionalProperties: false
+      properties:
+        operation:
+          type: string
+          description: Only this operation; left out, every operation.
+        since:
+          type: string
+          format: date-time
+          description: An RFC 3339 time; the window starts at it.
+        until:
+          type: string
+          format: date-time
+          description: An RFC 3339 time; the window ends before it.
+    CacheSimulateRequest:
+      type: object
+      description: Plans to replay on a window of an operation variant's recorded calls.
+      additionalProperties: false
+      required: [operation, plans]
+      properties:
+        operation:
+          type: string
+        variant:
+          type: string
+          description: Left out, the operation's every variant.
+        since:
+          type: string
+          format: date-time
+          description: An RFC 3339 time.
+        until:
+          type: string
+          format: date-time
+          description: An RFC 3339 time.
+        plans:
+          type: array
+          minItems: 1
+          maxItems: 24
+          items:
+            $ref: "#/components/schemas/CachePlan"
+    CachePlansComputeRequest:
+      type: object
+      additionalProperties: false
+      required: [operation]
+      properties:
+        operation:
+          type: string
+        variant:
+          type: string
+          description: Left out, every variant of the operation.
+    CacheCalibrateRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        vendor:
+          type: string
+          description: Only this vendor; left out, every vendor of the project.
+        since:
+          type: string
+          format: date-time
+          description: An RFC 3339 time.
+        until:
+          type: string
+          format: date-time
+          description: An RFC 3339 time.
+    CachePredictRequest:
+      type: object
+      description: A run to predict, lane by lane, before it is sent.
+      additionalProperties: false
+      required: [operation, requests, lanes]
+      properties:
+        operation:
+          type: string
+        variant:
+          type: string
+        requests:
+          type: array
+          minItems: 1
+          maxItems: 10000
+          items:
+            $ref: "#/components/schemas/Request"
+        lanes:
+          type: array
+          minItems: 1
+          maxItems: 3
+          uniqueItems: true
+          items:
+            type: string
+            enum:
+              - sync
+              - flex
+              - batch
 
     # ---- Route bodies ----
 
@@ -14820,6 +16967,8 @@ components:
         health_channel:
           type: string
           description: The channel of `channels` that health notifications go to.
+        traces:
+          $ref: "#/components/schemas/TraceSettings"
     ExporterSpec:
       type: object
       description: |
@@ -15039,10 +17188,14 @@ components:
           description: |
             `attempts` (the default) reads one row per ledger row; `calls`
             one row per call, with its dimensions and status from its last
-            attempt and its cost over every attempt.
+            attempt and its cost over every attempt. `traces` reads one row
+            per trace summary and `spans` one row per span, each with its own
+            measures and dimensions.
           enum:
             - attempts
             - calls
+            - traces
+            - spans
         measures:
           type: array
           description: Measures of the catalog, like `calls`, `cost_usd` or `latency_p95_ms`.
@@ -15213,6 +17366,7 @@ components:
           enum:
             - analytics
             - calls
+            - traces
         query:
           $ref: "#/components/schemas/QuerySpec"
         updated_at:
@@ -15426,6 +17580,7 @@ components:
           enum:
             - analytics
             - calls
+            - traces
         query:
           $ref: "#/components/schemas/QuerySpec"
     ViewDeleted:
@@ -15509,6 +17664,993 @@ components:
         hours:
           type: integer
           description: The hours marked for recomputing.
+
+    # ---- observability: traces ----
+
+    TraceSettings:
+      type: object
+      description: |
+        observability.traces: how the trace store keeps the spans apps send
+        to `POST /otlp/v1/traces`.
+      additionalProperties: false
+      properties:
+        disabled:
+          type: boolean
+          description: When true, ingest keeps no spans and only turns model spans into ledger rows.
+        keep_days:
+          type: integer
+          minimum: 0
+          maximum: 3650
+          description: |
+            How long spans, summaries, comments and media rows are kept, 1 to
+            3650. 0 or absent means 90. Text expires earlier when
+            `capture_days` is shorter.
+        sample:
+          type: number
+          minimum: 0
+          maximum: 1
+          description: The share of traces whose spans are kept. Absent means 1; 0 keeps none.
+        max_spans_per_trace:
+          type: integer
+          minimum: 0
+          maximum: 100000
+          description: Spans of a trace past this many are dropped and counted, 1 to 100,000. 0 or absent means 10,000.
+    SpanRecord:
+      type: object
+      description: One span an app sent, as the trace store keeps it. It never holds text.
+      required: [id, trace_id, span_id, parent_span_id, name, type, kind, started_at, ended_at, latency_ms, status, level,
+        has_text, sensitive, received_at]
+      properties:
+        id:
+          type: string
+          format: uuid
+          description: Keys the span's text in the captures.
+        trace_id:
+          type: string
+          pattern: "^[0-9a-f]{32}$"
+        span_id:
+          type: string
+          pattern: "^[0-9a-f]{16}$"
+        parent_span_id:
+          type: string
+          description: Empty for a root span.
+        name:
+          type: string
+          maxLength: 256
+        type:
+          type: string
+          enum:
+            - span
+            - generation
+            - embedding
+            - agent
+            - tool
+            - retriever
+            - chain
+            - evaluator
+            - guardrail
+            - event
+        kind:
+          type: string
+          description: The OTel span kind; unspecified is `internal`.
+          enum:
+            - internal
+            - server
+            - client
+            - producer
+            - consumer
+        started_at:
+          type: string
+          format: date-time
+        ended_at:
+          type: string
+          format: date-time
+        latency_ms:
+          type: integer
+          format: int64
+        status:
+          type: string
+          enum:
+            - ok
+            - error
+            - unset
+        error_type:
+          type: string
+        level:
+          type: string
+          enum:
+            - debug
+            - default
+            - warning
+            - error
+        service:
+          type: string
+        operation:
+          type: string
+        tool:
+          type: string
+        agent:
+          type: string
+        model:
+          type: string
+        call_id:
+          type: string
+          format: uuid
+          description: The ledger row's id when the span became one.
+        via_gateway:
+          type: boolean
+          description: The app's own client span around a call to bobr.
+        trace_name:
+          type: string
+        user_id:
+          type: string
+        session_id:
+          type: string
+        tenant:
+          type: string
+        environment:
+          type: string
+        release:
+          type: string
+        version:
+          type: string
+        tags:
+          type: array
+          items:
+            type: string
+        trace_metadata:
+          type: object
+          additionalProperties:
+            type: string
+        attributes:
+          type: object
+          additionalProperties:
+            type: string
+        events:
+          type: array
+          items:
+            $ref: "#/components/schemas/SpanEvent"
+        has_text:
+          type: boolean
+          description: The span has text in the captures.
+        sensitive:
+          type: boolean
+          description: A sensitive span keeps no text.
+        caller:
+          type: string
+          description: The name of the key that sent the span.
+        received_at:
+          type: string
+          format: date-time
+    SpanEvent:
+      type: object
+      description: One event of a span, with a short allow-list of attributes.
+      required: [name, at]
+      properties:
+        name:
+          type: string
+        at:
+          type: string
+          format: date-time
+        attributes:
+          type: object
+          additionalProperties:
+            type: string
+    SpanText:
+      type: object
+      description: |
+        A span's text in the stored shape: each side an object keyed by the
+        attribute the value came from. `output` also holds `status_message`
+        and `exceptions` (`SpanException`). `truncated` is set when a side
+        was cut to fit 1 MiB.
+      properties:
+        input:
+          type: object
+          additionalProperties: true
+        output:
+          type: object
+          additionalProperties: true
+        truncated:
+          type: boolean
+    SpanException:
+      type: object
+      description: One exception event of a span, as its text holds it.
+      required: [time]
+      properties:
+        type:
+          type: string
+        message:
+          type: string
+        stacktrace:
+          type: string
+        time:
+          type: string
+          format: date-time
+    TraceSummary:
+      type: object
+      description: |
+        One trace, summed over its spans and its ledger rows. Cost and tokens
+        come from every attempt of every call in the trace, never from spans.
+        `stale` is set when the summary was built on the spot because the
+        summary job has not run yet.
+      required: [trace_id, name, started_at, ended_at, duration_ms, status, errors, spans, calls, cost_usd, input_tokens,
+        cache_read_tokens, cache_write_tokens, reasoning_tokens, output_tokens, unpriced_calls, tags, metadata, operations,
+        models, names, tools, agents, failed_steps, truncated, sensitive, updated_at]
+      properties:
+        trace_id:
+          type: string
+          pattern: "^[0-9a-f]{32}$"
+        name:
+          type: string
+        root_span_id:
+          type: string
+        started_at:
+          type: string
+          format: date-time
+        ended_at:
+          type: string
+          format: date-time
+        duration_ms:
+          type: integer
+          format: int64
+        status:
+          type: string
+          enum:
+            - ok
+            - error
+        errors:
+          type: integer
+          format: int64
+        spans:
+          type: integer
+          format: int64
+        calls:
+          type: integer
+          format: int64
+        cost_usd:
+          type: number
+        input_tokens:
+          type: integer
+          format: int64
+        cache_read_tokens:
+          type: integer
+          format: int64
+        cache_write_tokens:
+          type: integer
+          format: int64
+        reasoning_tokens:
+          type: integer
+          format: int64
+        output_tokens:
+          type: integer
+          format: int64
+        unpriced_calls:
+          type: integer
+          format: int64
+        user_id:
+          type: string
+        session_id:
+          type: string
+        tenant:
+          type: string
+        environment:
+          type: string
+        release:
+          type: string
+        tags:
+          type: array
+          maxItems: 20
+          items:
+            type: string
+        metadata:
+          type: object
+          maxProperties: 50
+          additionalProperties:
+            type: string
+        operations:
+          type: array
+          maxItems: 200
+          items:
+            type: string
+        models:
+          type: array
+          maxItems: 200
+          items:
+            type: string
+        names:
+          type: array
+          maxItems: 200
+          items:
+            type: string
+        tools:
+          type: array
+          maxItems: 200
+          items:
+            type: string
+        agents:
+          type: array
+          maxItems: 200
+          items:
+            type: string
+        failed_steps:
+          type: array
+          maxItems: 200
+          items:
+            type: string
+        truncated:
+          type: boolean
+          description: The trace reached `max_spans_per_trace`, so later spans were dropped.
+        sensitive:
+          type: boolean
+          description: A span or ledger row of the trace is sensitive.
+        updated_at:
+          type: string
+          format: date-time
+        stale:
+          type: boolean
+    SessionSummary:
+      type: object
+      description: One session, the traces and calls that share a session id.
+      required: [session_id, first_at, last_at, traces, calls, cost_usd, errors]
+      properties:
+        session_id:
+          type: string
+        first_at:
+          type: string
+          format: date-time
+        last_at:
+          type: string
+          format: date-time
+        traces:
+          type: integer
+          format: int64
+        calls:
+          type: integer
+          format: int64
+          description: The calls in the session, in traces or not.
+        cost_usd:
+          type: number
+        errors:
+          type: integer
+          format: int64
+        user_id:
+          type: string
+    UserSummary:
+      type: object
+      description: One user id across its traces and sessions.
+      required: [user_id, traces, sessions, cost_usd, errors, first_at, last_at]
+      properties:
+        user_id:
+          type: string
+        traces:
+          type: integer
+          format: int64
+        sessions:
+          type: integer
+          format: int64
+        cost_usd:
+          type: number
+        errors:
+          type: integer
+          format: int64
+        first_at:
+          type: string
+          format: date-time
+        last_at:
+          type: string
+          format: date-time
+    TraceComment:
+      type: object
+      description: A person's comment on a trace, a span of it, or a session. The text is sealed at rest.
+      required: [id, author, text, created_at]
+      properties:
+        id:
+          type: string
+          format: uuid
+        trace_id:
+          type: string
+        span_id:
+          type: string
+        session_id:
+          type: string
+        author:
+          type: string
+        text:
+          type: string
+        created_at:
+          type: string
+          format: date-time
+    TraceMedia:
+      type: object
+      description: One media item of a span's text, one copy per project by SHA-256. Its bytes are sealed.
+      required: [id, content_type, size, sha256, source, created_at, expires_at]
+      properties:
+        id:
+          type: string
+          format: uuid
+        trace_id:
+          type: string
+        span_id:
+          type: string
+        content_type:
+          type: string
+        size:
+          type: integer
+          format: int64
+        sha256:
+          type: string
+          pattern: "^[0-9a-f]{64}$"
+        source:
+          type: string
+          enum:
+            - data_uri
+            - upload
+        created_at:
+          type: string
+          format: date-time
+        uploaded_at:
+          type: string
+          format: date-time
+        expires_at:
+          type: string
+          format: date-time
+    TraceDeletion:
+      type: object
+      description: What a trace deletion removed, or on a dry run would remove. An absent count is 0.
+      properties:
+        traces:
+          type: integer
+          format: int64
+        spans:
+          type: integer
+          format: int64
+        comments:
+          type: integer
+          format: int64
+        media:
+          type: integer
+          format: int64
+        scores:
+          type: integer
+          format: int64
+        captures:
+          type: integer
+          format: int64
+    TraceList:
+      type: object
+      required: [traces]
+      properties:
+        traces:
+          type: array
+          items:
+            $ref: "#/components/schemas/TraceSummary"
+        next_cursor:
+          type: string
+          description: Absent on the last page.
+    TraceDetail:
+      type: object
+      description: One trace with its spans, its gateway calls, its steps and the steps that failed.
+      required: [trace, spans, calls, steps, failing]
+      properties:
+        trace:
+          $ref: "#/components/schemas/TraceSummary"
+        spans:
+          type: array
+          items:
+            $ref: "#/components/schemas/TraceSpan"
+        calls:
+          type: array
+          items:
+            $ref: "#/components/schemas/CallNode"
+        steps:
+          type: array
+          items:
+            $ref: "#/components/schemas/TraceStep"
+        failing:
+          type: array
+          items:
+            $ref: "#/components/schemas/FailingStep"
+    TraceSpan:
+      description: A span with the sums over its subtree, from the ledger rows of the calls in it.
+      allOf:
+        - $ref: "#/components/schemas/SpanRecord"
+        - type: object
+          required: [cost_usd, input_tokens, cache_read_tokens, cache_write_tokens, reasoning_tokens, output_tokens, calls]
+          properties:
+            cost_usd:
+              type: number
+            input_tokens:
+              type: integer
+              format: int64
+            cache_read_tokens:
+              type: integer
+              format: int64
+            cache_write_tokens:
+              type: integer
+              format: int64
+            reasoning_tokens:
+              type: integer
+              format: int64
+            output_tokens:
+              type: integer
+              format: int64
+            calls:
+              type: integer
+              format: int64
+    CallNode:
+      type: object
+      description: |
+        One gateway call of a trace, with its attempts. Its fields come from
+        the call's last attempt; cost and tokens are over every attempt.
+      additionalProperties: true
+      required: [node_id, parent_span_id, call_id, operation, status, cost_usd, input_tokens, cache_read_tokens,
+        cache_write_tokens, reasoning_tokens, output_tokens, latency_ms, attempts]
+      properties:
+        node_id:
+          type: string
+        parent_span_id:
+          type: string
+        call_id:
+          type: string
+          format: uuid
+        operation:
+          type: string
+        group:
+          type: string
+        variant:
+          type: string
+        model:
+          type: string
+        status:
+          type: string
+        fell_back:
+          type: boolean
+        cache_status:
+          type: string
+        prompt:
+          type: string
+          description: "`name@version`, when the call used a prompt."
+        experiment:
+          type: string
+        payer:
+          type: string
+        privacy:
+          type: string
+        cost_usd:
+          type: number
+        input_tokens:
+          type: integer
+          format: int64
+        cache_read_tokens:
+          type: integer
+          format: int64
+        cache_write_tokens:
+          type: integer
+          format: int64
+        reasoning_tokens:
+          type: integer
+          format: int64
+        output_tokens:
+          type: integer
+          format: int64
+        latency_ms:
+          type: integer
+          format: int64
+        ttft_ms:
+          type: integer
+          format: int64
+        attempts:
+          type: array
+          items:
+            $ref: "#/components/schemas/CallNodeAttempt"
+    CallNodeAttempt:
+      type: object
+      description: One attempt of a call node, one ledger row.
+      required: [span_id, row_id, tier, vendor, vendor_model, status, latency_ms, cost_usd]
+      properties:
+        span_id:
+          type: string
+        row_id:
+          type: string
+          format: uuid
+        tier:
+          type: integer
+        vendor:
+          type: string
+        vendor_model:
+          type: string
+        status:
+          type: string
+        error_kind:
+          type: string
+        latency_ms:
+          type: integer
+          format: int64
+        cost_usd:
+          type: number
+    TraceStep:
+      type: object
+      description: The spans of one type and name in a trace, summed.
+      required: [type, name, count, errors, p95_ms, total_ms, cost_usd]
+      properties:
+        type:
+          type: string
+        name:
+          type: string
+        count:
+          type: integer
+          format: int64
+        errors:
+          type: integer
+          format: int64
+        p95_ms:
+          type: integer
+          format: int64
+        total_ms:
+          type: integer
+          format: int64
+        cost_usd:
+          type: number
+    FailingStep:
+      type: object
+      description: A step of the trace that failed. `error_text` is never set on a sensitive step.
+      required: [id, kind, type, name, error_type, depth]
+      properties:
+        id:
+          type: string
+          description: A span id, or a call node's `node_id`.
+        kind:
+          type: string
+          enum:
+            - span
+            - call
+        type:
+          type: string
+        name:
+          type: string
+        error_type:
+          type: string
+        depth:
+          type: integer
+        error_text:
+          type: string
+    SpanDetail:
+      type: object
+      description: |
+        One span and its text. With `text_format` `span`, `input` and
+        `output` are the stored shape (`SpanText`); with `call`, the capture's
+        request and response strings; with `none`, null.
+      required: [span, text_format, input, output, truncated, media]
+      properties:
+        span:
+          $ref: "#/components/schemas/SpanRecord"
+        text_format:
+          type: string
+          enum:
+            - span
+            - call
+            - none
+        input:
+          description: Any JSON, or null.
+        output:
+          description: Any JSON, or null.
+        truncated:
+          type: boolean
+        media:
+          type: array
+          description: The ids of the span's media items.
+          items:
+            type: string
+    TraceScoreList:
+      type: object
+      required: [scores]
+      properties:
+        scores:
+          type: array
+          items:
+            type: object
+            description: A score, as the evals workstream defines it.
+    TraceSendInput:
+      type: object
+      additionalProperties: false
+      required: [exporter, since]
+      properties:
+        exporter:
+          type: string
+        since:
+          type: string
+          format: date-time
+        until:
+          type: string
+          format: date-time
+          description: Absent means now.
+        where:
+          type: string
+          maxLength: 2048
+          description: The trace filter, as on `GET /admin/v1/traces`.
+        dry_run:
+          type: boolean
+    TraceSendResult:
+      type: object
+      description: What a send sent, or on a dry run would send.
+      required: [traces, spans, dry_run]
+      properties:
+        traces:
+          type: integer
+          format: int64
+        spans:
+          type: integer
+          format: int64
+        dry_run:
+          type: boolean
+    TraceDeleteInput:
+      type: object
+      additionalProperties: false
+      required: [where, since]
+      properties:
+        where:
+          type: string
+          maxLength: 2048
+          description: The trace filter, as on `GET /admin/v1/traces`.
+        since:
+          type: string
+          format: date-time
+        until:
+          type: string
+          format: date-time
+          description: Absent means now.
+        reason:
+          type: string
+          maxLength: 1000
+          description: Stored on the `trace_deletion` change.
+        dry_run:
+          type: boolean
+    SessionList:
+      type: object
+      required: [sessions]
+      properties:
+        sessions:
+          type: array
+          items:
+            $ref: "#/components/schemas/SessionSummary"
+        next_cursor:
+          type: string
+          description: Absent on the last page.
+    SessionDetail:
+      type: object
+      description: One session, its traces, and its calls that are in no app span.
+      required: [session, traces, calls]
+      properties:
+        session:
+          $ref: "#/components/schemas/SessionSummary"
+        traces:
+          type: array
+          items:
+            $ref: "#/components/schemas/SessionTrace"
+        calls:
+          type: array
+          items:
+            $ref: "#/components/schemas/CallRow"
+    SessionTrace:
+      description: |
+        A trace of a session with its root span's text, each side cut to 2,000
+        characters; null when there is none or the trace is sensitive.
+      allOf:
+        - $ref: "#/components/schemas/TraceSummary"
+        - type: object
+          required: [input, output]
+          properties:
+            input:
+              type: [string, "null"]
+            output:
+              type: [string, "null"]
+    UserList:
+      type: object
+      required: [users]
+      properties:
+        users:
+          type: array
+          items:
+            $ref: "#/components/schemas/UserSummary"
+        next_cursor:
+          type: string
+          description: Absent on the last page.
+    UserDetail:
+      type: object
+      required: [user, sessions]
+      properties:
+        user:
+          $ref: "#/components/schemas/UserSummary"
+        sessions:
+          type: array
+          items:
+            $ref: "#/components/schemas/SessionSummary"
+    CommentList:
+      type: object
+      required: [comments]
+      properties:
+        comments:
+          type: array
+          items:
+            $ref: "#/components/schemas/TraceComment"
+    CommentInput:
+      type: object
+      description: A comment on a trace (`trace_id`, optionally `span_id`) or a session (`session_id`).
+      additionalProperties: false
+      required: [text]
+      properties:
+        trace_id:
+          type: string
+          pattern: "^[0-9a-f]{32}$"
+        span_id:
+          type: string
+          pattern: "^[0-9a-f]{16}$"
+        session_id:
+          type: string
+          maxLength: 256
+        text:
+          type: string
+          minLength: 1
+    CommentDeleted:
+      type: object
+      required: [id, deleted]
+      properties:
+        id:
+          type: string
+          format: uuid
+        deleted:
+          type: boolean
+    LangfuseProjects:
+      type: object
+      description: The key's project in Langfuse's shape.
+      required: [data]
+      properties:
+        data:
+          type: array
+          items:
+            type: object
+            required: [id, name, metadata, organization]
+            properties:
+              id:
+                type: string
+              name:
+                type: string
+              metadata:
+                type: object
+                additionalProperties: true
+              organization:
+                type: object
+                description: The Langfuse Python SDK's auth check needs it.
+                required: [id, name]
+                properties:
+                  id:
+                    type: string
+                  name:
+                    type: string
+    LangfuseScore:
+      type: object
+      description: One score in Langfuse's shape. Fields bobr does not read are ignored, not refused.
+      additionalProperties: true
+      properties:
+        id:
+          type: string
+        traceId:
+          type: string
+        observationId:
+          type: string
+        sessionId:
+          type: string
+        name:
+          type: string
+        value:
+          type: [number, string]
+        stringValue:
+          type: string
+        dataType:
+          type: string
+          enum:
+            - NUMERIC
+            - CATEGORICAL
+            - BOOLEAN
+        comment:
+          type: string
+    LangfuseScoreResult:
+      type: object
+      required: [id]
+      properties:
+        id:
+          type: string
+    LangfuseIngestion:
+      type: object
+      description: A Langfuse ingestion batch.
+      required: [batch]
+      properties:
+        batch:
+          type: array
+          items:
+            type: object
+            required: [id, type, timestamp, body]
+            properties:
+              id:
+                type: string
+              type:
+                type: string
+                description: The event type, like `trace-create` or `score-create`.
+              timestamp:
+                type: string
+                format: date-time
+              body:
+                type: object
+                additionalProperties: true
+    LangfuseIngestionResult:
+      type: object
+      description: What happened to each event of a batch.
+      required: [successes, errors]
+      properties:
+        successes:
+          type: array
+          items:
+            type: object
+            required: [id, status]
+            properties:
+              id:
+                type: string
+              status:
+                type: integer
+        errors:
+          type: array
+          items:
+            type: object
+            required: [id, status, message]
+            properties:
+              id:
+                type: string
+              status:
+                type: integer
+              message:
+                type: string
+              error:
+                type: string
+    LangfuseMediaStart:
+      type: object
+      required: [traceId, contentType, contentLength, sha256Hash, field]
+      properties:
+        traceId:
+          type: string
+        observationId:
+          type: string
+        contentType:
+          type: string
+        contentLength:
+          type: integer
+          format: int64
+          minimum: 0
+        sha256Hash:
+          type: string
+          description: The base64 SHA-256 of the bytes, as the Langfuse SDKs send it.
+        field:
+          type: string
+          description: "`input`, `output` or `metadata`."
+    LangfuseMediaStartResult:
+      type: object
+      required: [mediaId, uploadUrl]
+      properties:
+        mediaId:
+          type: string
+        uploadUrl:
+          type: [string, "null"]
+          description: Null when the project already has the bytes.
+    LangfuseMediaPatch:
+      type: object
+      required: [uploadedAt, uploadHttpStatus]
+      properties:
+        uploadedAt:
+          type: string
+          format: date-time
+        uploadHttpStatus:
+          type: integer
+        uploadHttpError:
+          type: [string, "null"]
 
     # ---- Skills (internal/skillset) ----
 

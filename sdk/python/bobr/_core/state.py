@@ -5,9 +5,11 @@
 
 from __future__ import annotations
 
+import os
 import threading
 from collections.abc import Mapping
 from dataclasses import dataclass, field
+from urllib.parse import urlsplit
 
 from bobr._types import CallRow, Resolved
 
@@ -49,5 +51,26 @@ def new_state(
     config_path: str | None,
     environ: Mapping[str, str] | None = None,
 ) -> State:
-    """A State with the defaults of R1 (environ defaults to os.environ). Loads no file."""
-    raise NotImplementedError
+    """A State with the defaults of R1 (environ defaults to os.environ). Loads no file.
+
+    Raises ValueError when timeout or resolve_ttl is not above 0, or when the URL is not an absolute http or
+    https URL: every request to it would fail before it went out.
+    """
+    env = os.environ if environ is None else environ
+    if not timeout > 0:  # also catches NaN
+        raise ValueError("timeout must be above 0 seconds")
+    if not resolve_ttl > 0:
+        raise ValueError("resolve_ttl must be above 0 seconds")
+    base = (url or env.get("BOBR_URL") or "http://localhost:8080").rstrip("/")
+    parts = urlsplit(base)
+    if parts.scheme not in ("http", "https") or not parts.hostname:  # the message never holds the URL
+        raise ValueError("bobr's URL must be an absolute http or https URL, like http://localhost:8080")
+    return State(
+        url=base,
+        key=key if key is not None else env.get("BOBR_KEY", ""),
+        vendor_keys=dict(vendor_keys or {}),
+        vendor_hosts=dict(vendor_hosts or {}),
+        timeout=timeout,
+        resolve_ttl=resolve_ttl,
+        config_path=config_path,
+    )

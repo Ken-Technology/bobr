@@ -89,6 +89,45 @@ var wantSchema = map[string][]string{
 		"project text NO", "change_id bigint NO", "tries integer NO",
 		"next_at timestamp with time zone NO", "updated_at timestamp with time zone NO",
 	},
+	"response_cache": { // 0100
+		"key bytea NO", "base_key bytea NO", "project text NO", "scope text NO",
+		"operation text NO", "variant text NO", "parts bytea NO", "answer bytea NO",
+		"size_bytes integer NO", "source_call_id uuid NO", "vendor text NO", "vendor_model text NO",
+		"cost_usd numeric NO", "tokens bigint NO", "latency_ms bigint NO",
+		"created_at timestamp with time zone NO", "expires_at timestamp with time zone NO",
+		"hits bigint NO", "last_hit_at timestamp with time zone YES",
+	},
+	"call_prefixes": { // 0100
+		"call_id uuid NO", "project text NO", "operation text NO", "variant text NO",
+		"started_at timestamp with time zone NO", "prompt_bytes integer NO",
+		"signature bigint NO", "affinity bigint NO",
+		"breakpoints jsonb NO", "key_parts bytea NO", "marks bytea NO",
+	},
+	"cache_predictions": { // 0100
+		"project text NO", "operation text NO", "variant text NO", "vendor text NO",
+		"vendor_model text NO", "day date NO", "calls bigint NO",
+		"predicted_read double precision YES", "predicted_write double precision YES", "modeled_read double precision YES",
+		"achieved_read double precision YES", "achieved_write double precision YES",
+		"tier text NO", "plan_id bigint NO", "calibration_id bigint NO",
+		"computed_at timestamp with time zone NO",
+	},
+	"cache_calibrations": { // 0100
+		"id bigint NO", "project text NO", "vendor text NO", "vendor_model text NO",
+		"replicas integer NO", "stickiness double precision NO", "error double precision NO",
+		"calls bigint NO", "window_start timestamp with time zone NO", "window_end timestamp with time zone NO",
+		"computed_at timestamp with time zone NO",
+	},
+	"cache_plans": { // 0100
+		"id bigint NO", "project text NO", "operation text NO", "variant text NO",
+		"plan jsonb NO", "expected_read_share double precision NO", "saving_usd_day double precision NO",
+		"levers jsonb NO", "reason text NO", "active boolean NO",
+		"created_at timestamp with time zone NO", "ended_at timestamp with time zone YES", "end_reason text NO",
+	},
+	"cache_alerts": { // 0100
+		"id bigint NO", "project text NO", "type text NO", "operation text NO",
+		"variant text NO", "day date NO", "body jsonb NO",
+		"created_at timestamp with time zone NO", "delivered jsonb NO",
+	},
 
 	// budgets: 0300
 	"budget_defs": {
@@ -323,6 +362,44 @@ var wantSchema = map[string][]string{
 		"sum_num double precision NO", "sum_num_sq double precision NO",
 	},
 
+	// observability: 0901
+	"spans": {
+		"project text NO", "trace_id text NO", "span_id text NO", "id uuid NO", "parent_span_id text NO",
+		"name text NO", "type text NO", "kind text NO",
+		"started_at timestamp with time zone NO", "ended_at timestamp with time zone NO",
+		"latency_ms bigint NO", "status text NO", "error_type text NO", "level text NO",
+		"service text NO", "operation text NO", "tool text NO", "agent text NO", "model text NO",
+		"call_id uuid YES", "via_gateway boolean NO", "trace_name text NO", "user_id text NO", "session_id text NO",
+		"tenant text NO", "environment text NO", "release text NO", "version text NO", "tags ARRAY NO",
+		"trace_metadata jsonb NO", "attributes jsonb NO", "events jsonb NO", "has_text boolean NO",
+		"sensitive boolean NO", "caller text NO", "received_at timestamp with time zone NO",
+	},
+	"traces": {
+		"project text NO", "trace_id text NO", "name text NO", "root_span_id text NO",
+		"started_at timestamp with time zone NO", "ended_at timestamp with time zone NO",
+		"duration_ms bigint NO", "status text NO", "errors bigint NO", "spans bigint NO", "calls bigint NO",
+		"cost_usd numeric NO", "input_tokens bigint NO", "cache_read_tokens bigint NO",
+		"cache_write_tokens bigint NO", "reasoning_tokens bigint NO", "output_tokens bigint NO",
+		"unpriced_calls bigint NO", "user_id text NO", "session_id text NO", "tenant text NO",
+		"environment text NO", "release text NO", "tags ARRAY NO", "metadata jsonb NO",
+		"operations ARRAY NO", "models ARRAY NO", "names ARRAY NO", "tools ARRAY NO", "agents ARRAY NO",
+		"failed_steps ARRAY NO", "truncated boolean NO", "sensitive boolean NO",
+		"updated_at timestamp with time zone NO",
+	},
+	"traces_dirty": {
+		"project text NO", "trace_id text NO", "marked_at timestamp with time zone NO",
+	},
+	"trace_comments": {
+		"id uuid NO", "project text NO", "trace_id text NO", "span_id text NO", "session_id text NO",
+		"author text NO", "body bytea NO", "created_at timestamp with time zone NO",
+	},
+	"trace_media": {
+		"id uuid NO", "project text NO", "trace_id text NO", "span_id text NO", "content_type text NO",
+		"size bigint NO", "sha256 text NO", "source text NO", "data bytea YES",
+		"created_at timestamp with time zone NO", "uploaded_at timestamp with time zone YES",
+		"expires_at timestamp with time zone NO",
+	},
+
 	// batch: 1000
 	"batch_jobs": {
 		"id uuid NO", "project text NO", "operation text NO", "state text NO", "source text NO", "spec jsonb NO",
@@ -374,6 +451,10 @@ var wantIndexes = []string{
 	"calls_call_id", "calls_experiment", "calls_external_id", "calls_job", "calls_project_operation_time",
 	"calls_project_run", "calls_project_time", "calls_tenant_key", "calls_trace",
 	"captures_expires", "registry_changes_object", "registry_changes_project_id",
+	// 0100
+	"cache_alerts_project_created", "cache_calibrations_vendor", "cache_plans_history", "cache_plans_one_active",
+	"call_prefixes_project_operation_started", "response_cache_base_key", "response_cache_expires",
+	"response_cache_project_operation", "response_cache_project_scope",
 
 	// budgets: 0300
 	"budget_alerts_project_id", "budget_leases_node", "calls_project_tenant_time", "calls_project_vendor_time",
@@ -397,6 +478,12 @@ var wantIndexes = []string{
 
 	// observability: 0900
 	"alert_events_alert", "calls_hourly_project_hour",
+
+	// observability: 0901
+	"spans_id", "spans_project_time", "spans_call", "traces_project_time", "traces_session", "traces_user",
+	"traces_tags", "traces_tools", "traces_failed_steps", "traces_operations", "traces_models", "traces_metadata",
+	"traces_dirty_marked", "trace_comments_trace", "trace_comments_session", "trace_media_sha256",
+	"trace_media_trace", "trace_media_expires", "calls_session",
 
 	// batch: 1000
 	"batch_jobs_project", "batch_jobs_due", "batch_jobs_idempotency", "batch_rows_custom_id", "batch_rows_state", "batch_rows_chunk",
