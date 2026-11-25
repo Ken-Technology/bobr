@@ -1,0 +1,15 @@
+{
+  "name": "batch_other_key",
+  "description": "A call key sees only its own jobs: another call key's job is not found (404, never 403), and a read key sees it.",
+  "needs": ["batch"],
+  "steps": [
+    {"sdk_key": "call"},
+    {"sdk": {"op": "batch_submit", "operation": "support.reply", "within": "4h", "rows": [
+               {"custom_id": "r1", "request": {"messages": [{"role": "user", "content": [{"type": "text", "text": "Say hi"}]}]}}]},
+     "expect": {"ok": true, "added": 1}, "save": {"job": "job_id"}},
+    {"sdk_key": "call"},
+    {"sdk": {"op": "batch_show", "job_id": "{{job}}"}, "expect": {"ok": false, "error": {"code": "not_found", "status": 404}}},
+    {"sdk_key": "read"},
+    {"sdk": {"op": "batch_show", "job_id": "{{job}}"}, "expect": {"ok": true, "job_id": "{{job}}", "job": {"id": "{{job}}"}}}
+  ]
+}

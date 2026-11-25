@@ -20,7 +20,7 @@ make sdk-cases DRIVER="<command>"              # the cases with your SDK's drive
 
 ## The SDK rules
 
-An SDK is a thin client for one bobr gateway. It has five methods: call, stream, resolve, report and flush. These rules are what the shared cases check.
+An SDK is a thin client for one bobr gateway. It has five methods: call, stream, resolve, report and flush, plus outcome (R16) and the batch job methods (R17). These rules are what the shared cases check.
 
 - **R1. Connection.** The client takes a URL (default: the `BOBR_URL` environment variable, else `http://localhost:8080`), a key (default: `BOBR_KEY`), a map of vendor keys the app holds (vendor name to key, default empty), a timeout (default 60 seconds), a resolve time-to-live (default 300 seconds) and a config file path (default none, R12). Every request to bobr sends `Authorization: Bearer <key>`.
 - **R2. Call.** `POST <url>/v1/chat/completions` with `Content-Type: application/json` and `Accept: application/json`, the header `X-Bobr-Operation: <operation>`, and `X-Bobr-Tenant`, `X-Bobr-Entity`, `X-Bobr-Unit` and `X-Bobr-Session` for each of tenant, entity, unit and session that is set. `X-Bobr-Run` and `traceparent` are sent, as given, when the call sets `run` or `traceparent` (and `tracestate` with it when set; both may come from the active span, R15), and `X-Bobr-Variant` when the call names a variant: bobr then runs that variant instead of drawing one. The body is `{"messages": [{"role", "content"}]}` plus, when set, `"model"`, `"max_tokens"`, `"temperature"` and `"reasoning_effort"` (the thinking level, with `max` written `xhigh`). Messages are text: role `system`, `user` or `assistant`, content a string. A 200 answer gives the result: `text` is `choices[0].message.content` (a string, or the text parts of an array joined); `finish_reason`; `usage` normalized by R10; `call_id`, `vendor`, `model` and `variant` from `X-Bobr-Call-Id`, `X-Bobr-Vendor`, `X-Bobr-Model` and `X-Bobr-Variant`; `cost_usd` from `X-Bobr-Cost` (null when absent); `fell_back` true when `X-Bobr-Fell-Back` is `true`; `via` `gateway`; and `cache`, what the gateway's response cache did: `status` from `X-Bobr-Cache` (trimmed), or `off` when the header is absent or empty; `reason` from `X-Bobr-Cache-Reason`, or `""`; `age_seconds` from `X-Bobr-Cache-Age` when it is a whole number of digits, else 0. The status is read as a plain string (R14): `off`, `hit`, `miss`, `partial`, `bypass`, `refresh` or a value added later. When the call's `cache` option sets any of `no_cache`, `no_store` and `max_age_seconds`, the client sends `X-Bobr-Cache-Control` with the directives set, in this order, joined by `, `: `no-cache`, `no-store`, `max-age=<n>`. `max-age` is sent only when `max_age_seconds` is a whole number from 0 to 31536000 (the gateway would ignore any other). No option, or one with nothing set, sends no header. The header goes on calls and streams through the gateway only; a direct call (R8) sends it nowhere.
@@ -46,6 +46,14 @@ An SDK is a thin client for one bobr gateway. It has five methods: call, stream,
 - **R14. Unknown values.** Every value bobr sends as a string (an adapter, a unit kind, an error code, a cache status, a source) is read as a plain string, and a field the SDK does not know is ignored: a value added to bobr after the SDK was built never fails a read.
 - **R15. Trace context.** A call or stream whose caller set no `traceparent` takes it from the span active when it starts: TypeScript from `@opentelemetry/api` when the app has it (`trace.getSpanContext(context.active())`), C# from `Activity.Current` when its id format is W3C. A valid span gives `traceparent` = `00-<trace id>-<span id>-<flags as 2 lowercase hex>`, and `tracestate` = the span's trace state when it is not empty, printable ASCII and at most 512 bytes. No active span, an invalid one (an all-zero id) or no OpenTelemetry API: no `traceparent`, and the call goes on. A caller's `traceparent` always wins and is sent as given, with the caller's `tracestate` when set; a `tracestate` without a `traceparent` is never sent. Every step of the call uses the same pair: the headers of R2 and R3, the direct call of R8 and the row of R11. The result's `trace_id` is bobr's `X-Bobr-Trace-Id` (`""` when absent), or on a direct call the row's `trace_id`.
 - **R16. Outcomes.** `outcome()` posts one outcome to `POST /v1/outcomes` as `{"outcomes": [...]}` with `name`, one subject (`unit`, `tenant`, `entity` or `call_id`), and optionally `value`, `at` (RFC 3339) and `external_id`, leaving out empty fields. It never throws into the app: any failure, including no answer, is returned with `inserted` and `duplicates` at 0 and logged as one warning line that names the error code and status and nothing of the outcome. It sends once and never retries (R13); `external_id` is what makes the app's own retry safe.
+- **R17. Batch jobs.** A client's batch methods use bobr's job routes and nothing else, with the bobr key in `Authorization` and JSON bodies:
+  - `submit(spec, rows)` creates the job with `POST /v1/batch/jobs` and the body `{"spec": <the job spec>}`, with no rows, then adds the rows with `POST /v1/batch/jobs/{id}/rows` in pages of at most `page_rows` rows (default 10,000) and at most 32 MiB of JSON body, in order, then starts it with `POST /v1/batch/jobs/{id}/start`. It returns the job bobr answered to the start, the job id, and `added` and `skipped` summed over the pages. When an add or the start fails, it sends `POST /v1/batch/jobs/{id}/cancel` once with the reason `submit failed`, ignores how that ends, and throws the first error. A row bobr skipped (a `custom_id` already in the job) is not an error: it counts in `skipped`.
+  - `open(spec)` creates the job with `"open": true` in its spec and starts it; `add(rows)` adds rows in pages as above and returns `added` and `skipped`; `close()` sends `POST /v1/batch/jobs/{id}/close`.
+  - `wait()` reads `GET /v1/batch/jobs/{id}` after 1 second, then after each wait doubled up to 30 seconds, until the job's `state` is `completed` or `canceled`, and returns that job. A failed read throws (R4, R5): it is not retried (R13).
+  - `results(state?, limit?)` reads `GET /v1/batch/jobs/{id}/results` with `limit` (default 1,000, at most 1,000) and `state` when given, then again with `after` set to each answer's `next_cursor`, until an answer has no `next_cursor` or an empty one, and yields every result in the order bobr sent them.
+  - `cancel(reason?)` sends `POST /v1/batch/jobs/{id}/cancel` with `{"reason": ...}` when a reason is given, else `{}`. `plan(spec, rows)` sends `POST /v1/batch/plan` with `{"spec", "rows"}` and returns bobr's answer as it came.
+  - Every error is read by R4. When bobr is down (R5), the method throws `code` `gateway_unreachable` with `status` 0: there is no fallback, nothing is sent to a vendor and no ledger row is queued.
+  - Values are read by R14: a job state, a row state or a lane the client does not know is kept as a plain string.
 
 ## The driver protocol
 
@@ -69,12 +77,15 @@ The other messages, each mapped to one SDK method:
 | `report` | `rows`: an array of ledger rows, bobr's `CallRow` JSON | report | `{"ok": true, "inserted", "skipped"}` |
 | `flush` | none | flush | `{"ok": true, "pending": <rows still queued>}` |
 | `outcome` | `name`, and optionally `unit`, `tenant`, `entity`, `call_id`, `value`, `at`, `external_id` | outcome | `{"ok": true, "inserted", "duplicates"}` |
+| `batch_submit` | `operation`, `rows` (an array of `BatchRowIn` JSON objects), and optionally `within`, `deadline`, `lanes`, `escalate`, `max_cost_usd`, `confidence`, `max_concurrency`, `page_rows`, `wait` (true: wait for the job to end before answering) | submit, then wait when `wait` is true | `{"ok": true, "job_id", "job": <the BatchJob JSON>, "added", "skipped"}` |
+| `batch_show` | `job_id` | the job read | `{"ok": true, "job_id", "job": <the BatchJob JSON>}` |
+| `batch_results` | `job_id`, and optionally `state`, `limit` | results, read to the end | `{"ok": true, "results": [<BatchRowResult JSON>, ...]}`, sorted by `custom_id` |
 
 When `outcome` returns an error, the driver answers it as a failed method: `{"ok": false, "error": {...}}`.
 
 With `active_span`, the driver runs the operation (a stream: its whole loop, until the stream ends) inside a new span that is a child of `active_span.traceparent`: the same trace id and flags, `active_span.tracestate` (optional) as its trace state, and a new random span id, which it answers as `active_span_id` (16 lowercase hex). A .NET `Activity` cannot be given its own span id, which is why the driver makes a child and reports its id.
 
-`config` answers `{"ok": true}`. A method that fails answers `{"ok": false, "error": {"code", "message", "status", "retry_after_ms", "call_id", "retryable"}}` with the SDK error's fields (R4). An unknown `op`, or a failure of the driver itself, answers `{"ok": false, "error": {"code": "driver", "message": "...", "status": 0}}`. `cost_usd` is a number or `null`. Every field of a call answer is present, with "" and 0 for what is unknown.
+`config` answers `{"ok": true}`, plus `"features": ["batch"]` when the driver has the batch ops; the runner skips a case that needs a feature the driver does not list. A method that fails answers `{"ok": false, "error": {"code", "message", "status", "retry_after_ms", "call_id", "retryable"}}` with the SDK error's fields (R4). An unknown `op`, or a failure of the driver itself, answers `{"ok": false, "error": {"code": "driver", "message": "...", "status": 0}}`. `cost_usd` is a number or `null`. Every field of a call answer is present, with "" and 0 for what is unknown.
 
 ## The case files
 
@@ -84,6 +95,7 @@ A case is one JSON object in `cases/`, one per file; the runner reads them in fi
 | -- | -- |
 | `name` | unique, `[a-z0-9_]+`; the subtest name |
 | `description` | one sentence |
+| `needs` | optional: the features the case needs. `batch`: the runner skips the case when the driver does not list `batch` in its `features` |
 | `key` | optional: the key the driver gets instead of the project's admin key |
 | `vendor_keys` | optional: the app's vendor keys; absent means `{"fake-a": "sk-fake-a"}` |
 | `config_path` | optional: sent as `config_path` in the `config` message |
@@ -93,17 +105,20 @@ A step is one of:
 
 | Step | What the runner does |
 | -- | -- |
-| `{"sdk": {...}, "expect": <pattern>}` | sends the `sdk` object to the driver and matches its answer against `expect` (no `expect`: any answer) |
+| `{"sdk": {...}, "expect": <pattern>, "save": {"<name>": "<field>"}}` | sends the `sdk` object to the driver and matches its answer against `expect` (no `expect`: any answer). Then `save`, when set, keeps each named top-level string field of the answer (`<name>` matching `[a-z0-9_]+`), and `{{<name>}}` in every string of every later step is replaced by it; a field the answer does not hold as a string fails the step |
 | `{"gateway": "stop"}` | closes the gateway's listener: connections are refused |
 | `{"gateway": "start"}` | listens again on the same address and proxies to bobr |
 | `{"gateway": "unavailable"}` | the gateway answers every request 503 `gateway unavailable` (text/plain) with no `X-Bobr-*` header, as a proxy in front of a stopped bobr would |
 | `{"sdk_restart": true}` | closes the driver, starts a new one and sends it the same `config` message: a new client, as after the app restarts |
+| `{"sdk_key": "<role>"}` | creates a new key of that role (`call`, `read`, `change` or `admin`) in project `demo` with the admin key, then closes the driver, starts a new one and configures it with the new key, as `sdk_restart` does. Later steps use that key until the next `sdk_key` |
 | `{"vendor_script": [{"status", "retry_after", "body", "text", "delay_ms"}]}` | queues those replies on `fake-a` (each field optional) |
 | `{"expect_vendor": {"count", "last_header", "last_body"}}` | `fake-a` received exactly `count` requests; the last one's headers hold each `last_header` value (names compared without case) and its JSON body matches `last_body` |
 | `{"expect_gateway": {"route", "count", "last_header", "last_query"}}` | the gateway received exactly `count` requests with that method and path (`"POST /v1/chat/completions"`); the last one's headers hold each `last_header` value and its query each `last_query` value |
 | `{"expect_ledger": {"count", "rows"}}` | project `demo` holds exactly `count` ledger rows, and row `i` (newest first) matches `rows[i]`; the runner retries for up to 5 seconds, since a later ledger writer may write rows after the answer |
 
 Three placeholders are replaced in every string of a case before it runs: `{{fake_a_url}}` (the fake vendor's root URL), `{{gateway_url}}` and `{{temp_dir}}` (an empty folder of the case's own). A step's strings may also hold `{{answer.<key>}}` (`<key>` matching `[a-z_]+`): just before the step runs, each is replaced by the string value at the top-level key `<key>` of the newest SDK answer of this case run that has that key as a non-empty string. When none has it, the step fails with the problem `no earlier answer has <key>`.
+
+In every case bobr runs its batch scheduler every second instead of every `BOBR_BATCH_TICK`, so a case's job is taken within a second of its start. The runner's `support.reply` model `small-1` has only sync route entries, so a case's job runs its rows on the sync lane and needs no batch vendor.
 
 The gateway counts only the requests it received while it was listening: a request the SDK sent while it was stopped is not counted.
 

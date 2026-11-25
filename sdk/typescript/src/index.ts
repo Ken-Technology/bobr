@@ -3,6 +3,8 @@
 
 // @bobr-ai/sdk: a thin client for one bobr gateway. See README.md.
 export { Bobr } from "./client.js";
+export { Batch, BatchJobHandle } from "./batch.js";
+export type { BatchAdded, BatchJob, BatchOpen, BatchRow, BatchRowResult, BatchSpec, BatchSubmit } from "./batch.js";
 export { BobrError } from "./errors.js";
 export type {
   BobrOptions,
