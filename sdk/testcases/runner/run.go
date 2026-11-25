@@ -13,6 +13,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -98,6 +99,7 @@ type caseRun struct {
 	gw        *Gateway
 	newDriver func(t *testing.T) Driver
 	d         Driver
+	answers   []map[string]any // every SDK answer of this case run, oldest first, for {{answer.<key>}}
 }
 
 func (r *caseRun) label(n int, kind string, problems []string) []string {
@@ -152,14 +154,56 @@ func (r *caseRun) closeDriver() {
 	r.d = nil
 }
 
+// answerPlaceholder is {{answer.<key>}}: the string at <key> of the newest earlier SDK answer that has it.
+var answerPlaceholder = regexp.MustCompile(`\{\{answer\.([a-z_]+)\}\}`)
+
+// withAnswers replaces each {{answer.<key>}} in the strings of s by the string value at the top-level key <key> of
+// the newest SDK answer of this case run that has it as a non-empty string. A key no answer has is a problem.
+func (r *caseRun) withAnswers(s Step) (Step, []string) {
+	b, err := json.Marshal(s)
+	if err != nil {
+		return s, []string{fmt.Sprintf("encode the step: %v", err)}
+	}
+	if !strings.Contains(string(b), "{{answer.") {
+		return s, nil
+	}
+	var problems []string
+	replaced := answerPlaceholder.ReplaceAllStringFunc(string(b), func(m string) string {
+		key := answerPlaceholder.FindStringSubmatch(m)[1]
+		for i := len(r.answers) - 1; i >= 0; i-- {
+			if v, ok := r.answers[i][key].(string); ok && v != "" {
+				quoted, _ := json.Marshal(v) // the value as it sits inside a JSON string
+				return string(quoted[1 : len(quoted)-1])
+			}
+		}
+		if p := "no earlier answer has " + key; !slices.Contains(problems, p) {
+			problems = append(problems, p)
+		}
+		return m
+	})
+	if len(problems) > 0 {
+		return s, problems
+	}
+	var out Step
+	if err := json.Unmarshal([]byte(replaced), &out); err != nil {
+		return s, []string{fmt.Sprintf("replace the answer placeholders: %v", err)}
+	}
+	return out, nil
+}
+
 // step runs one step and returns its problems.
 func (r *caseRun) step(s Step) []string {
+	s, problems := r.withAnswers(s)
+	if len(problems) > 0 {
+		return problems
+	}
 	switch {
 	case s.SDK != nil:
 		ans, err := r.d.Send(s.SDK)
 		if err != nil {
 			return []string{err.Error()}
 		}
+		r.answers = append(r.answers, ans)
 		if s.Expect == nil {
 			return nil
 		}

@@ -1,0 +1,80 @@
+/* Copyright 2026 The bobr Authors */
+/* SPDX-License-Identifier: Apache-2.0 */
+
+/* The observability screen. Every rule sits under .obs, the screen's root, so nothing reaches the other screens. */
+.obs{display:flex;flex:1;min-height:0;flex-direction:column}
+.obs .obs-subtabs{display:none}
+.obs .obs-stack{display:flex;flex-direction:column;gap:16px}
+.obs .obs-two{display:grid;grid-template-columns:1fr 1fr;gap:16px;align-items:start}
+.obs .obs-cb{padding:4px 16px 16px;font-size:13.5px}
+.obs .obs-cb.obs-top{padding-top:16px}
+.obs .obs-label{margin-bottom:6px;font-size:13px;font-weight:500;color:var(--text-2)}
+.obs .obs-note{margin:0;padding:4px 16px 12px;font-size:13px;color:var(--muted)}
+.obs .obs-foot{padding-top:12px;border-top:1px solid var(--line)}
+.obs .obs-plain{margin:0;font-size:13px}
+.obs .obs-hint{margin:8px 0 0;font-size:12.5px;color:var(--muted)}
+.obs .obs-small{font-size:12.5px}
+.obs .obs-err{margin:0;font-size:12.5px;color:var(--red)}
+.obs .obs-warn{margin:4px 0 0;padding:8px 10px;border-radius:8px;background:var(--amber-bg);color:var(--amber);font-size:12.5px}
+.obs .obs-wrap{word-break:break-all}
+.obs code.mono{word-break:break-word}
+
+/* list rows, edge to edge */
+.obs .obs-row{padding:10px 16px;border-top:1px solid var(--line);font-size:13.5px}
+.obs .obs-rows > .obs-row:last-child{border-radius:0 0 10px 10px}
+.obs .obs-line{display:flex;align-items:center;gap:12px;min-height:28px;min-width:0}
+.obs .obs-name{flex:0 0 120px;min-width:0;font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.obs .obs-st{flex:0 0 auto}
+.obs .obs-url{flex:1 1 0;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--text-2)}
+.obs .obs-meta{display:flex;align-items:center;gap:10px;flex:none;font-size:12.5px;color:var(--muted);white-space:nowrap}
+.obs .obs-acts{display:flex;align-items:center;gap:6px;flex:none}
+.obs .obs-sub{display:flex;flex-wrap:wrap;gap:2px 16px;margin-top:4px;font-size:12.5px;color:var(--muted)}
+.obs .obs-error{margin-top:6px;font-size:12.5px;color:var(--red);word-break:break-word}
+.obs .obs-error.old{color:var(--muted)}
+.obs .obs-test{margin-top:6px;font-size:12.5px}
+.obs .obs-test.ok{color:var(--green)}
+.obs .obs-test.fail{color:var(--red)}
+
+/* forms */
+.obs .obs-fields{display:flex;flex-direction:column;gap:14px}
+.obs .obs-choice{display:flex;flex-direction:column;gap:8px;margin:0;padding:0;border:0;min-width:0}
+.obs .obs-choice legend{padding:0;margin-bottom:6px;font-size:13px;font-weight:500;color:var(--text-2)}
+.obs .obs-choice .check{gap:8px}
+.obs .obs-choice .check .mono{min-width:36px}
+
+/* ingest */
+.obs .obs-copy{display:flex;align-items:center;gap:8px;min-height:36px;padding:4px 4px 4px 10px;border-radius:8px;background:var(--well);box-shadow:inset 0 0 0 1px var(--line)}
+.obs .obs-copy code{flex:1;min-width:0;overflow-x:auto;white-space:nowrap;user-select:all;font-size:12.5px}
+.obs .obs-funnel{list-style:none;margin:0;padding:0 16px 12px}
+.obs .obs-funnel li{display:flex;justify-content:space-between;gap:12px;padding:6px 0;border-top:1px solid var(--line);font-size:13px}
+.obs .obs-funnel li:first-child{border-top:0}
+.obs .obs-funnel li.zero{color:var(--muted)}
+.obs .obs-ops{list-style:none;margin:0;padding:0 16px 8px}
+.obs .obs-ops li{display:flex;justify-content:space-between;gap:12px;padding:6px 0;border-top:1px solid var(--line);font-size:13px}
+.obs .obs-ops li:first-child{border-top:0}
+.obs .obs-ops a{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--violet)}
+.obs .obs-ops a:hover{text-decoration:underline;text-underline-offset:3px}
+.obs .obs-ops .muted{flex:none;font-size:12.5px}
+.obs .obs-kv{display:grid;grid-template-columns:auto 1fr;gap:6px 16px;margin:0}
+.obs .obs-kv dt{color:var(--muted)}
+.obs .obs-kv dd{margin:0;word-break:break-word}
+
+@media (max-width:767px){
+  .obs .obs-subtabs{display:flex;gap:20px;height:40px;padding:0 16px;margin:0;border-bottom:1px solid var(--line);flex:none;overflow-x:auto;scrollbar-width:none}
+  .obs .obs-subtabs::-webkit-scrollbar{display:none}
+  .obs .obs-two{grid-template-columns:1fr}
+  .obs .obs-cb{padding:4px 14px 14px}
+  .obs .obs-cb.obs-top{padding-top:14px}
+  .obs .obs-note{padding:4px 14px 12px}
+  .obs .card-h{flex-wrap:wrap;padding:12px 14px 4px}
+  .obs .obs-row{padding:12px 14px}
+  .obs .obs-line{flex-wrap:wrap;gap:6px 10px}
+  .obs .obs-name{flex:1 1 auto}
+  .obs .obs-url{flex:1 1 100%;order:3;white-space:normal;word-break:break-all}
+  .obs .obs-meta{flex:1 1 100%;order:4;flex-wrap:wrap;white-space:normal}
+  .obs .obs-acts{flex:1 1 100%;order:5;margin-top:4px}
+  .obs .obs-copy{align-items:flex-start}
+  .obs .obs-copy code{white-space:normal;word-break:break-all;padding:4px 0}
+  .obs .obs-kv{grid-template-columns:1fr;gap:2px}
+  .obs .obs-kv dd{margin-bottom:8px}
+}
