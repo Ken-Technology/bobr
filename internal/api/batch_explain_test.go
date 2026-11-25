@@ -117,10 +117,27 @@ func bxEventKinds(es []core.BatchEvent) []string {
 
 func bxPath(jobID string) string { return "/admin/v1/batch/jobs/" + jobID + "/explain" }
 
+// TestBatchExplain runs the route's cases on one server: each case stores its own job, so they share it
+// and the package starts fewer servers.
+func TestBatchExplain(t *testing.T) {
+	srv := servertest.Start(t)
+	for _, tc := range []struct {
+		name string
+		run  func(*testing.T, *servertest.Server)
+	}{
+		{"Route", bxExplainRoute},
+		{"NeedsRead", bxExplainNeedsRead},
+		{"NotFound", bxExplainNotFound},
+		{"RowQuery", bxExplainRowQuery},
+		{"CLIAndTool", bxExplainCLIAndTool},
+	} {
+		t.Run(tc.name, func(t *testing.T) { tc.run(t, srv) })
+	}
+}
+
 // A read key and an admin key each get the job's events in order, the plan and the escalations, as JSON whose
 // lists are never null.
-func TestBatchExplainRoute(t *testing.T) {
-	srv := servertest.Start(t)
+func bxExplainRoute(t *testing.T, srv *servertest.Server) {
 	jobID, _ := bxJob(t, srv, srv.Project, "a")
 	for _, key := range []string{bxKey(t, srv, "reader", core.RoleRead), ""} {
 		status, body := bxGet(t, srv, key, bxPath(jobID))
@@ -156,8 +173,7 @@ func bxSameJSON(got []byte, want string) bool {
 
 // A call key gets what every read route answers a role below read: the same status and code as GET
 // /admin/v1/calls, 403 forbidden.
-func TestBatchExplainNeedsRead(t *testing.T) {
-	srv := servertest.Start(t)
+func bxExplainNeedsRead(t *testing.T, srv *servertest.Server) {
 	jobID, _ := bxJob(t, srv, srv.Project)
 	key := bxKey(t, srv, "caller", core.RoleCall)
 	refStatus, refBody := bxGet(t, srv, key, "/admin/v1/calls")
@@ -170,8 +186,7 @@ func TestBatchExplainNeedsRead(t *testing.T) {
 }
 
 // An unknown job, an id that is not a UUID and another project's job are each 404 not_found.
-func TestBatchExplainNotFound(t *testing.T) {
-	srv := servertest.Start(t)
+func bxExplainNotFound(t *testing.T, srv *servertest.Server) {
 	admin := core.APIKey{ID: core.NewID(), Project: "p2", Name: "admin", Role: core.RoleAdmin, Prefix: "bobr_p2"}
 	if _, err := srv.Store.CreateProject(context.Background(), "p2", admin, "hash-p2", false); err != nil {
 		t.Fatal(err)
@@ -197,8 +212,7 @@ func TestBatchExplainNotFound(t *testing.T) {
 
 // ?custom_id= answers that row's id and its ledger rows in attempt order; an unknown one is 404 naming it; one
 // over 256 bytes or with a control character is 400 invalid.
-func TestBatchExplainRowQuery(t *testing.T) {
-	srv := servertest.Start(t)
+func bxExplainRowQuery(t *testing.T, srv *servertest.Server) {
 	jobID, ids := bxJob(t, srv, srv.Project, "a/b c", "d")
 	start := time.Now().UTC().Add(-time.Hour).Truncate(time.Millisecond)
 	ledger := func(attempt int, lane, status string, at time.Time) core.CallRow {
@@ -253,8 +267,7 @@ func TestBatchExplainNotBuilt(t *testing.T) {
 
 // Acceptance step 21: bobr batch explain --json, the MCP tool batch_explain and the route answer the same events;
 // the CLI's table lists them by kind, and --row adds the row's attempts.
-func TestBatchExplainCLIAndTool(t *testing.T) {
-	srv := servertest.Start(t)
+func bxExplainCLIAndTool(t *testing.T, srv *servertest.Server) {
 	jobID, _ := bxJob(t, srv, srv.Project, "r1")
 	status, body := bxGet(t, srv, "", bxPath(jobID))
 	route := bxExplain(t, status, body)
