@@ -29,6 +29,10 @@ const A1 = row({ id: A, call_id: A, status: 'error', error_kind: 'empty_output',
 const A2 = row({ id: '0193a1b2-0000-7000-8000-0000000000a2', call_id: A, attempt: 2, fell_back: true, tier: 1, vendor: 'fake-b', vendor_model: 'b-large', started_at: '2026-11-23T11:58:00.200Z', finish_reason: 'length', has_capture: true });
 const B1 = row({ id: B, call_id: B, operation: 'support.classify', model: 'small-1', vendor: 'fake-b', started_at: '2026-11-23T11:50:00Z' });
 const C1 = row({ id: C, call_id: C, operation: 'agents.plan', sensitive: true, started_at: '2026-11-23T11:40:00Z' });
+// Call F failed on both vendors: a rate limit from fake-a, then a timeout from fake-b.
+const F = '0193a1b2-0000-7000-8000-00000000000f';
+const F1 = row({ id: F, call_id: F, operation: 'support.failed', status: 'error', error_kind: 'rate_limit', http_status: 429, finish_reason: '', latency_ms: 180, cost_usd: 0, started_at: '2026-11-23T11:30:00Z' });
+const F2 = row({ id: '0193a1b2-0000-7000-8000-0000000000f2', call_id: F, operation: 'support.failed', attempt: 2, fell_back: true, vendor: 'fake-b', status: 'error', error_kind: 'timeout', finish_reason: '', latency_ms: 30000, cost_usd: 0, started_at: '2026-11-23T11:30:00.220Z' });
 
 const CAPTURE = {
   request: JSON.stringify({ system: [{ type: 'text', text: 'Answer in one short paragraph.' }], messages: [{ role: 'user', content: [{ type: 'text', text: 'Where is my order 1042?' }] }] }),
@@ -57,6 +61,7 @@ describe('calls', () => {
     expect(rows).toHaveLength(3);                                   // four attempt rows, three calls
     expect(screen.getByTitle('Fell back after 2 attempts')).toBeTruthy();
     expect(rows[0].textContent).toContain('$0.0163');               // both attempts' cost: 0.004 + 0.0123
+    expect(rows[0].querySelector('.c-lat')?.textContent).toBe('1.7 s'); // the whole call, as its panel says: 200 ms + 1530 ms
 
     await user.click(rows[0]);
     expect(window.location.hash).toBe(`#/calls/${A}`);
@@ -67,7 +72,8 @@ describe('calls', () => {
     await screen.findAllByRole('link', { name: /support\.reply/ });
 
     await user.click(screen.getByRole('button', { name: 'Failed' }));
-    expect(calls.some((c) => c.path === '/admin/v1/calls' && c.query.get('status') === 'error')).toBe(true);
+    expect(window.location.hash).toBe('#/calls?outcome=failed');
+    expect(calls.filter((c) => c.path === '/admin/v1/calls').every((c) => !c.query.has('status') && !c.query.has('outcome'))).toBe(true);
 
     const filter = screen.getByLabelText('Filter or call id');
     await user.clear(filter);
@@ -124,15 +130,65 @@ describe('calls', () => {
   });
 
   it('shows all calls again on All, keeping the other filters', async () => {
-    const { user, calls } = renderWithApp({ routes, hash: '#/calls?status=error&model=large-1' });
-    await screen.findAllByRole('link', { name: /support\.reply/ });
+    const failed: FixtureRoute = { method: 'GET', path: '/admin/v1/calls', reply: () => ({ body: { calls: [A2, A1, B1, F2, F1], next_cursor: '' } }) };
+    const { user, calls } = renderWithApp({ routes: [failed], hash: '#/calls?outcome=failed&model=large-1' });
+    await screen.findAllByRole('link', { name: /support\.failed/ });
     expect(screen.getByRole('button', { name: 'Failed' }).getAttribute('aria-pressed')).toBe('true');
 
     await user.click(screen.getByRole('button', { name: 'All' }));
     expect(window.location.hash).toBe('#/calls?model=large-1');
-    await waitFor(() => expect(calls.filter((c) => c.path === '/admin/v1/calls').at(-1)!.query.get('status')).toBeNull());
+    expect(await screen.findByRole('link', { name: /support\.reply/ })).toBeTruthy();
     expect(calls.filter((c) => c.path === '/admin/v1/calls').at(-1)!.query.get('model')).toBe('large-1');
     expect(screen.getByRole('button', { name: 'All' }).getAttribute('aria-pressed')).toBe('true');
+  });
+
+  it('shows the calls that failed on Failed, not a failed attempt a later vendor recovered', async () => {
+    const failed: FixtureRoute = { method: 'GET', path: '/admin/v1/calls', reply: () => ({ body: { calls: [A2, A1, B1, F2, F1], next_cursor: '' } }) };
+    const { user, calls } = renderWithApp({ routes: [failed], hash: '#/calls' });
+    await screen.findAllByRole('link', { name: /support\.reply/ });
+
+    await user.click(screen.getByRole('button', { name: 'Failed' }));
+    const name = /support\.(reply|classify|failed)/;
+    await waitFor(() => expect(screen.getAllByRole('link', { name })).toHaveLength(1)); // call A fell back and answered: not failed
+    const rows = screen.getAllByRole('link', { name });
+    expect(rows[0].textContent).toContain('support.failed');
+    expect(rows[0].querySelector('.c-st')?.textContent).toBe('Timeout'); // its last attempt's
+    expect(rows[0].querySelector('.c-lat')?.textContent).toBe('30 s');
+    expect(within(rows[0]).getByTitle('Fell back after 2 attempts')).toBeTruthy();
+    expect(calls.filter((c) => c.path === '/admin/v1/calls').every((c) => !c.query.has('status'))).toBe(true);
+  });
+
+  it('keeps a failed attempt as asked by status:error, which is an attempt\'s', async () => {
+    const { calls } = renderWithApp({ routes, hash: '#/calls?status=error' });
+    await screen.findAllByRole('link', { name: /support\.reply/ });
+    expect(calls.filter((c) => c.path === '/admin/v1/calls').at(-1)!.query.get('status')).toBe('error');
+    expect(screen.getByRole('button', { name: 'Failed' }).getAttribute('aria-pressed')).toBe('false');
+    expect(screen.getByRole('button', { name: 'All' }).getAttribute('aria-pressed')).toBe('false');
+  });
+
+  it('loads more when no call loaded so far failed', async () => {
+    const paged: FixtureRoute = {
+      method: 'GET',
+      path: '/admin/v1/calls',
+      reply: (req) => req.query.get('cursor') === 'p2'
+        ? { body: { calls: [F2, F1], next_cursor: '' } }
+        : { body: { calls: [A2, A1, B1], next_cursor: 'p2' } },
+    };
+    const { user } = renderWithApp({ routes: [paged], hash: '#/calls?outcome=failed' });
+
+    expect(await screen.findByText('None of the latest 2 calls failed.')).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: 'Load more' }));
+    expect(await screen.findByRole('link', { name: /support\.failed/ })).toBeTruthy();
+    expect(screen.queryByText('None of the latest 2 calls failed.')).toBeNull();
+  });
+
+  it('says why a call failed on the phone\'s line too', async () => {
+    const failed: FixtureRoute = { method: 'GET', path: '/admin/v1/calls', reply: () => ({ body: { calls: [B1, F2, F1], next_cursor: '' } }) };
+    renderWithApp({ routes: [failed], hash: '#/calls' });
+
+    const f = await screen.findByRole('link', { name: /support\.failed/ });
+    expect(f.querySelector('.c-meta .c-why.fail')?.textContent).toBe('Timeout');
+    expect(screen.getByRole('link', { name: /support\.classify/ }).querySelector('.c-meta .c-why')).toBeNull();
   });
 
   it('loads more, grouping a new attempt under a call already shown', async () => {

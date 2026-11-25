@@ -93,6 +93,8 @@
   .calls-page .ctr .c-dot{display:inline-block;width:6px;height:6px;border-radius:9px;background:var(--green-dot);flex:none;margin-right:2px}
   .calls-page .ctr .c-dot.fail{background:var(--red-dot)}
   .calls-page .ctr .c-dot.warn{background:var(--amber-dot)}
+  .calls-page .ctr .c-why.fail{color:var(--red)}
+  .calls-page .ctr .c-why.warn{color:var(--amber)}
   .calls-page .calls-more{padding:12px 16px}
   .calls-page .legend2{padding:12px 16px;flex-wrap:wrap;gap:8px 16px}
   .calls-page .pstats{grid-template-columns:1fr 1fr 1.4fr}
