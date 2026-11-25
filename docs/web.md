@@ -61,13 +61,13 @@ These are the numbers taken so far. A screen takes its number from this table an
 | 50 | Calls | `calls` | `calls` (foundation) |
 | 52 | Analytics | `chart` | `analytics` (observability) |
 | 54 | Alerts | `bell` | `alerts` (observability) |
+| 56 | Observability | `pulse` | `observability` (observability) |
 | 60 | Cache | `layers` | `cache` (cache) |
 | 62 | Batch | `stack` | `batch-jobs` (batch) |
 | 70 | Agents | `bot` | `agents` (surfaces) |
 
 Screens that are not entries highlight one with `ScreenDef.nav`:
 
-- observability's `#/observability` highlights Settings (`nav: 'settings'`), with the icon `pulse` in its header;
 - the adapters' `#/drift` highlights Vendors;
 - the catalog's family and review pages highlight Catalog;
 - the prompt editor and playground highlight Prompts.

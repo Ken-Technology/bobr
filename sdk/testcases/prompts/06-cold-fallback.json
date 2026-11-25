@@ -1,0 +1,28 @@
+{
+  "name": "prompt_cold_fallback",
+  "description": "With bobr down and nothing cached, a get returns its fallback marked is_fallback, and with no fallback fails gateway_unreachable.",
+  "steps": [
+    {"admin": {"method": "PUT", "path": "/admin/v1/objects/prompt/support%2Freply-system",
+               "body": {"spec": {"type": "text", "text": "You answer for {{product}}. The customer is {{customer_name}}.",
+                                 "variables": [{"name": "customer_name"}, {"name": "product"},
+                                               {"name": "plan", "required": false, "default": "free"}]}}}},
+    {"admin": {"method": "PUT", "path": "/admin/v1/objects/prompt_labels/support%2Freply-system",
+               "body": {"spec": {"labels": {"production": 1}}}}},
+    {"gateway": "stop"},
+    {"sdk": {"op": "prompt_get", "name": "support/reply-system", "fallback": "Hi {{customer_name}}."},
+     "expect": {"ok": true, "name": "support/reply-system", "version": 0, "label": "production", "type": "text",
+                "text": "Hi {{customer_name}}.", "messages": [], "variables": [{"name": "customer_name"}],
+                "hash": "", "is_fallback": true}},
+    {"sdk": {"op": "prompt_get", "name": "support/reply-system"},
+     "expect": {"ok": false, "error": {"code": "gateway_unreachable", "status": 0}}},
+    {"gateway": "unavailable"},
+    {"sdk": {"op": "prompt_get", "name": "support/reply-system", "fallback": "Hi {{customer_name}}."},
+     "expect": {"ok": true, "version": 0, "type": "text", "text": "Hi {{customer_name}}.",
+                "variables": [{"name": "customer_name"}], "hash": "", "is_fallback": true}},
+    {"sdk": {"op": "prompt_get", "name": "support/reply-system"},
+     "expect": {"ok": false, "error": {"code": "gateway_unreachable", "status": 0}}},
+    {"sdk": {"op": "prompt_get", "name": "support/reply-system", "fallback": [{"role": "system", "content": "Be brief."}]},
+     "expect": {"ok": true, "name": "support/reply-system", "version": 0, "label": "production", "type": "chat", "text": "",
+                "messages": [{"role": "system", "content": "Be brief."}], "variables": [], "hash": "", "is_fallback": true}}
+  ]
+}

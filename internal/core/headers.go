@@ -27,6 +27,8 @@ const (
 	HeaderTraceParent  = "traceparent"          // W3C trace context: version-traceid-parentid-flags
 	HeaderTraceState   = "tracestate"           // W3C vendor trace state, kept with a valid traceparent
 
+	// "X-Bobr-Lane" is HeaderLane, in batch.go with the batch workstream's contract: it forces a call's lane.
+
 	HeaderDeadline           = "X-Bobr-Deadline-Ms"             // the whole call's deadline in milliseconds, 1 to 600000
 	HeaderFirstTokenDeadline = "X-Bobr-First-Token-Deadline-Ms" // streams: per attempt, the most milliseconds until the first content
 	HeaderIdleDeadline       = "X-Bobr-Idle-Deadline-Ms"        // streams: per attempt, the longest gap between chunks in milliseconds
@@ -56,6 +58,7 @@ const (
 
 	// Webhook headers.
 	HeaderSignature = "X-Bobr-Signature" // change webhooks: "sha256=" and the hex HMAC-SHA256 of the raw body, when the settings name a webhook_secret_ref
+	HeaderDelivery  = "X-Bobr-Delivery"  // change webhooks: the change id, the same on every try of that change
 )
 
 // The tenancy headers. They are in this file because internal/doclint reads the header names that exist from it.

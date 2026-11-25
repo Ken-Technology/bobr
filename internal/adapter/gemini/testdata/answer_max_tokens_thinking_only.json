@@ -1,0 +1,15 @@
+{
+  "status": 200,
+  "body": {
+    "candidates": [{"content": {"role": "model"}, "finishReason": "MAX_TOKENS", "index": 0}],
+    "usageMetadata": {"promptTokenCount": 9, "totalTokenCount": 109, "thoughtsTokenCount": 100},
+    "modelVersion": "gemini-2.5-flash",
+    "responseId": "resp-thinking-only"
+  },
+  "answer": {
+    "id": "resp-thinking-only", "vendor_model": "gemini-2.5-flash", "format": "gemini",
+    "finish_reason": "length",
+    "usage": {"input_tokens": 9, "reasoning_tokens": 100}
+  },
+  "error_kind": "empty_output"
+}

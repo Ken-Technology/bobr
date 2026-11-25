@@ -12,6 +12,9 @@ import type { OtelStatus } from './observability';
 
 const LOADED = Date.now();
 const minutesAgo = (m: number) => new Date(LOADED - m * 60e3).toISOString();
+// todayAgo is n when m minutes ago is still today in UTC, else 0: the server's counts start again
+// at 0 each UTC day, while the last success and last error carry over.
+const todayAgo = (m: number, n: number) => (minutesAgo(m).slice(0, 10) === minutesAgo(0).slice(0, 10) ? n : 0);
 const clone = <T>(v: T): T => JSON.parse(JSON.stringify(v)) as T;
 
 // The registry fixture's settings seed, plus observability.
@@ -78,10 +81,17 @@ export const fixtures: FixtureRoute[] = [
     reply: () => ({
       body: {
         exporters: [
-          health('local', 'bobr-7f2c', { sent: 1204, dropped: 2, last_success_at: minutesAgo(0.5), last_error_at: minutesAgo(400), last_error: 'timeout after 10s' }),
+          health('local', 'bobr-7f2c', {
+            sent: 1204, dropped: 2, failed: todayAgo(400, 12), last_success_at: minutesAgo(0.5), last_error_at: minutesAgo(400), last_error: 'timeout after 10s',
+          }),
           health('local', 'bobr-a91e', { sent: 980, last_success_at: minutesAgo(1) }),
-          health('tempo', 'bobr-7f2c', { failed: 37, last_success_at: minutesAgo(190), last_error_at: minutesAgo(2), last_error: 'the endpoint answered HTTP 401' }),
-          health('tempo', 'bobr-a91e', { failed: 29, last_success_at: minutesAgo(185), last_error_at: minutesAgo(3), last_error: 'the endpoint answered HTTP 401' }),
+          // tempo sent until its key stopped working about 3 hours ago, and has failed since.
+          health('tempo', 'bobr-7f2c', {
+            sent: todayAgo(190, 286), failed: 37, last_success_at: minutesAgo(190), last_error_at: minutesAgo(2), last_error: 'the endpoint answered HTTP 401',
+          }),
+          health('tempo', 'bobr-a91e', {
+            sent: todayAgo(185, 241), failed: 29, last_success_at: minutesAgo(185), last_error_at: minutesAgo(3), last_error: 'the endpoint answered HTTP 401',
+          }),
         ],
         ingest: {
           day: new Date(LOADED).toISOString().slice(0, 10),
