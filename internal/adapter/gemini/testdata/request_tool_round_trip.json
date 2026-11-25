@@ -1,0 +1,40 @@
+{
+  "request": {
+    "tools": [{"name": "get_weather", "schema": {"type": "object", "properties": {"city": {"type": "string"}}}}],
+    "messages": [
+      {"role": "user", "content": [{"type": "text", "text": "What is the weather in Paris, Rome and Oslo?"}]},
+      {"role": "assistant",
+       "content": [{"type": "thinking", "signature": "Q2lRQjBlMkthQ2hp"}, {"type": "text", "text": "Checking three cities."}],
+       "tool_calls": [
+         {"id": "call_a", "name": "get_weather", "arguments": {"city": "Paris"}},
+         {"id": "call_b", "name": "get_weather", "arguments": {"city": "Rome"}},
+         {"id": "call_c", "name": "get_weather", "arguments": null}
+       ]},
+      {"role": "tool", "tool_call_id": "call_a", "content": [{"type": "text", "text": "{\"temp_c\": 18, \"sky\": \"cloudy\"}"}]},
+      {"role": "tool", "tool_call_id": "call_b", "content": [{"type": "text", "text": "sunny, 24 C"}]},
+      {"role": "tool", "tool_call_id": "call_c", "is_error": true, "content": [{"type": "text", "text": "city not found"}]}
+    ]
+  },
+  "target": {"vendor_model": "gemini-2.5-flash"},
+  "path": "/v1beta/models/gemini-2.5-flash:generateContent",
+  "body": {
+    "contents": [
+      {"role": "user", "parts": [{"text": "What is the weather in Paris, Rome and Oslo?"}]},
+      {"role": "model", "parts": [
+        {"text": "Checking three cities.", "thoughtSignature": "Q2lRQjBlMkthQ2hp"},
+        {"functionCall": {"name": "get_weather", "args": {"city": "Paris"}}},
+        {"functionCall": {"name": "get_weather", "args": {"city": "Rome"}}},
+        {"functionCall": {"name": "get_weather", "args": {}}}
+      ]},
+      {"role": "user", "parts": [
+        {"functionResponse": {"name": "get_weather", "response": {"temp_c": 18, "sky": "cloudy"}}},
+        {"functionResponse": {"name": "get_weather", "response": {"result": "sunny, 24 C"}}},
+        {"functionResponse": {"name": "get_weather", "response": {"error": "city not found"}}}
+      ]}
+    ],
+    "tools": [{"functionDeclarations": [
+      {"name": "get_weather", "parametersJsonSchema": {"type": "object", "properties": {"city": {"type": "string"}}}}
+    ]}]
+  },
+  "schema_mode": ""
+}

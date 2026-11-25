@@ -5854,6 +5854,61 @@ export interface components {
             verdicts: components["schemas"]["EvalVerdict"][];
             usage: components["schemas"]["Usage"];
         };
+        /** @description One adapter registered in this binary, as `GET /admin/v1/adapters` lists it. */
+        AdapterInfo: {
+            /** @description The adapter name a vendor's `adapter` field takes. */
+            name: string;
+            /**
+             * @description The operation types the adapter serves for every vendor. Empty for
+             *     an adapter whose types come from each vendor's spec (mapped).
+             */
+            types: components["schemas"]["OperationType"][];
+            /**
+             * @description The auth modes the adapter signs with: `header` always, and
+             *     `aws_sigv4` or `google_service_account` when it takes them.
+             */
+            auth: string[];
+            /**
+             * @description The header that carries the key in header mode when the vendor sets
+             *     no `key_header`. Empty means `Authorization: Bearer <key>`.
+             */
+            key_header: string;
+            /** @description Whether the adapter reads a vendor's `dialect`. */
+            dialects: boolean;
+        };
+        /**
+         * @description Where a vendor's API is and how bobr talks to it, shipped in the
+         *     binary. `bobr vendor add <name> --preset <preset>` starts a vendor from
+         *     one. A preset holds no model, price, key or privacy claim.
+         */
+        Preset: {
+            name: string;
+            /** @description The adapter. It may be one this binary does not register. */
+            adapter: string;
+            /**
+             * @description The API base URL. `{region}` in it is replaced by the vendor's
+             *     region. Empty means the user gives one.
+             */
+            base_url: string;
+            /** @description The auth mode. Absent means `header`. */
+            auth?: string;
+            /** @description The header that carries the key. Absent means the adapter's default. */
+            key_header?: string;
+            /** @description `ai_studio` or `vertex`, for the gemini and anthropic adapters. */
+            platform?: string;
+            dialect?: components["schemas"]["Dialect"];
+            /** @description Static query parameters sent on every request. */
+            query?: {
+                [key: string]: string;
+            };
+            /** @description The operation types the vendor serves. */
+            types: components["schemas"]["OperationType"][];
+            /**
+             * Format: uri
+             * @description The vendor's public API docs.
+             */
+            docs_url: string;
+        };
         /**
          * @description A batch job's state: `draft` (rows are being added; nothing runs),
          *     `running` (started; an open job still takes rows), `canceling`
@@ -9282,9 +9337,18 @@ export interface components {
                 reported_usd: number;
                 list_usd: number;
                 ratio: number;
+                /** @description The ratio is outside 0.9 to 1.1 over at least 10 calls. */
+                drifting?: boolean;
             }[];
             /** @description Why there are no rows. */
             note?: string;
+            /** @description The days looked back, 1 to 90. */
+            days?: number;
+            /**
+             * Format: int64
+             * @description Calls whose model version has no price bobr can find. They are in no row.
+             */
+            unpriced_calls?: number;
         };
         CatalogImport: {
             /** @description The model object's name. */
@@ -9309,6 +9373,8 @@ export interface components {
         NoticeList: {
             /** @description Newest first. */
             notices: components["schemas"]["Notice"][];
+            /** @description Empty on the last page. */
+            next_cursor: string;
         };
         /**
          * @description A dimension a budget splits its count by. A bucket name lists its dimensions in this order, such as `tenant=t1,vendor=fake-a`.
@@ -11216,8 +11282,11 @@ export interface components {
         AnalyticsRebuildInput: {
             /** Format: date-time */
             since: string;
-            /** Format: date-time */
-            until: string;
+            /**
+             * Format: date-time
+             * @description The end of the window. Left out, the server's now. At most 400 days after `since`.
+             */
+            until?: string;
         };
         AnalyticsRebuildResult: {
             /** Format: date-time */
@@ -14593,12 +14662,14 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The adapters. Adapters task 20 fills this in. */
+            /** @description Every adapter registered in this binary, sorted by name. */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["AdapterInfo"][];
+                };
             };
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
@@ -14614,12 +14685,14 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The presets. Adapters task 20 fills this in. */
+            /** @description Every vendor preset, sorted by name. */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["Preset"][];
+                };
             };
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];

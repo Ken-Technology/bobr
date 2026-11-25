@@ -2432,7 +2432,13 @@ paths:
         - bearerAuth: []
       responses:
         "200":
-          description: The adapters. Adapters task 20 fills this in.
+          description: Every adapter registered in this binary, sorted by name.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/AdapterInfo"
         "401":
           $ref: "#/components/responses/Unauthorized"
         "403":
@@ -2450,7 +2456,13 @@ paths:
         - bearerAuth: []
       responses:
         "200":
-          description: The presets. Adapters task 20 fills this in.
+          description: Every vendor preset, sorted by name.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Preset"
         "401":
           $ref: "#/components/responses/Unauthorized"
         "403":
@@ -11496,6 +11508,81 @@ components:
         usage:
           $ref: "#/components/schemas/Usage"
 
+    # adapters: the adapter list and the vendor presets (internal/api/adapters.go, internal/adapter/presets).
+    AdapterInfo:
+      type: object
+      description: One adapter registered in this binary, as `GET /admin/v1/adapters` lists it.
+      required: [name, types, auth, key_header, dialects]
+      properties:
+        name:
+          type: string
+          description: The adapter name a vendor's `adapter` field takes.
+        types:
+          type: array
+          description: |
+            The operation types the adapter serves for every vendor. Empty for
+            an adapter whose types come from each vendor's spec (mapped).
+          items:
+            $ref: "#/components/schemas/OperationType"
+        auth:
+          type: array
+          description: |
+            The auth modes the adapter signs with: `header` always, and
+            `aws_sigv4` or `google_service_account` when it takes them.
+          items:
+            type: string
+        key_header:
+          type: string
+          description: |
+            The header that carries the key in header mode when the vendor sets
+            no `key_header`. Empty means `Authorization: Bearer <key>`.
+        dialects:
+          type: boolean
+          description: Whether the adapter reads a vendor's `dialect`.
+    Preset:
+      type: object
+      description: |
+        Where a vendor's API is and how bobr talks to it, shipped in the
+        binary. `bobr vendor add <name> --preset <preset>` starts a vendor from
+        one. A preset holds no model, price, key or privacy claim.
+      required: [name, adapter, base_url, types, docs_url]
+      properties:
+        name:
+          type: string
+        adapter:
+          type: string
+          description: The adapter. It may be one this binary does not register.
+        base_url:
+          type: string
+          description: |
+            The API base URL. `{region}` in it is replaced by the vendor's
+            region. Empty means the user gives one.
+        auth:
+          type: string
+          description: The auth mode. Absent means `header`.
+        key_header:
+          type: string
+          description: The header that carries the key. Absent means the adapter's default.
+        platform:
+          type: string
+          description: "`ai_studio` or `vertex`, for the gemini and anthropic adapters."
+        dialect:
+          $ref: "#/components/schemas/Dialect"
+        query:
+          type: object
+          description: Static query parameters sent on every request.
+          additionalProperties:
+            type: string
+        types:
+          type: array
+          description: The operation types the vendor serves.
+          items:
+            $ref: "#/components/schemas/OperationType"
+        docs_url:
+          type: string
+          format: uri
+          description: The vendor's public API docs.
+
     # ---- Batch (internal/core: batch.go, batch_plan.go, batch_services.go) ----
     BatchJobState:
       type: string
@@ -17447,9 +17534,19 @@ components:
                 type: number
               ratio:
                 type: number
+              drifting:
+                type: boolean
+                description: The ratio is outside 0.9 to 1.1 over at least 10 calls.
         note:
           type: string
           description: Why there are no rows.
+        days:
+          type: integer
+          description: The days looked back, 1 to 90.
+        unpriced_calls:
+          type: integer
+          format: int64
+          description: Calls whose model version has no price bobr can find. They are in no row.
     CatalogImport:
       type: object
       additionalProperties: false
@@ -17507,6 +17604,9 @@ components:
           description: Newest first.
           items:
             $ref: "#/components/schemas/Notice"
+        next_cursor:
+          type: string
+          description: Empty on the last page.
 
     # ---- budgets: the budget kind, pools, learned capacity, billing holds and vendor bills ----
 
@@ -21052,7 +21152,7 @@ components:
     AnalyticsRebuildInput:
       type: object
       additionalProperties: false
-      required: [since, until]
+      required: [since]
       properties:
         since:
           type: string
@@ -21060,6 +21160,7 @@ components:
         until:
           type: string
           format: date-time
+          description: The end of the window. Left out, the server's now. At most 400 days after `since`.
     AnalyticsRebuildResult:
       type: object
       required: [since, until, hours]

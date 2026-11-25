@@ -1,0 +1,20 @@
+{
+  "status": 200,
+  "body": {
+    "candidates": [{"content": {"role": "model", "parts": [
+      {"functionCall": {"name": "get_weather", "args": {"city": "Paris"}}, "thoughtSignature": "CiQB0e2Kb7PZ8LhqV9vH"},
+      {"text": "B"}
+    ]}, "finishReason": "STOP", "index": 0}],
+    "usageMetadata": {"promptTokenCount": 60, "candidatesTokenCount": 15, "thoughtsTokenCount": 40, "totalTokenCount": 115},
+    "modelVersion": "gemini-2.5-flash",
+    "responseId": "resp-call-text"
+  },
+  "answer": {
+    "id": "resp-call-text", "vendor_model": "gemini-2.5-flash", "format": "gemini",
+    "content": [{"type": "text", "text": "B"}, {"type": "thinking", "signature": "CiQB0e2Kb7PZ8LhqV9vH"}],
+    "tool_calls": [{"id": "call_0", "name": "get_weather", "arguments": {"city": "Paris"}}],
+    "finish_reason": "tool_calls",
+    "usage": {"input_tokens": 60, "reasoning_tokens": 40, "output_tokens": 15}
+  },
+  "error_kind": ""
+}

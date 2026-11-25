@@ -1,0 +1,21 @@
+{
+  "request": {
+    "messages": [{"role": "user", "content": [
+      {"type": "image", "image_url": "https://example.com/photo?id=7"},
+      {"type": "image", "image_url": "https://example.com/a.webp"},
+      {"type": "image", "image_url": "https://example.com/b.jpeg"},
+      {"type": "image", "image_url": "https://example.com/c.gif"},
+      {"type": "image", "image_url": "https://example.com/d.heic"}
+    ]}]
+  },
+  "target": {"vendor_model": "gemini-2.5-flash"},
+  "path": "/v1beta/models/gemini-2.5-flash:generateContent",
+  "body": {"contents": [{"role": "user", "parts": [
+    {"fileData": {"mimeType": "image/jpeg", "fileUri": "https://example.com/photo?id=7"}},
+    {"fileData": {"mimeType": "image/webp", "fileUri": "https://example.com/a.webp"}},
+    {"fileData": {"mimeType": "image/jpeg", "fileUri": "https://example.com/b.jpeg"}},
+    {"fileData": {"mimeType": "image/gif", "fileUri": "https://example.com/c.gif"}},
+    {"fileData": {"mimeType": "image/heic", "fileUri": "https://example.com/d.heic"}}
+  ]}]},
+  "schema_mode": ""
+}

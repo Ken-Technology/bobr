@@ -34,6 +34,7 @@ type SeenRequest struct {
 	Route  string // "METHOD /path"
 	Header http.Header
 	Query  url.Values
+	Status int // the status the gateway answered; 0 while it has not answered yet
 }
 
 // StartGateway proxies to target (bobr's URL) on 127.0.0.1 and a free port. It is stopped when the test ends.
@@ -131,6 +132,7 @@ func (g *Gateway) handle(w http.ResponseWriter, r *http.Request) {
 	route := r.Method + " " + r.URL.Path
 	g.mu.Lock()
 	g.seen = append(g.seen, SeenRequest{Route: route, Header: r.Header.Clone(), Query: r.URL.Query()})
+	w = &statusWriter{ResponseWriter: w, g: g, i: len(g.seen) - 1}
 	unavailable := g.unavailable
 	g.mu.Unlock()
 	if unavailable {
@@ -140,4 +142,40 @@ func (g *Gateway) handle(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	g.proxy.ServeHTTP(w, r)
+}
+
+// statusWriter records the status of the answer on entry i of g.seen when it is written, before any of it
+// reaches the client: so the runner, which checks after the SDK has the answer, always sees it.
+type statusWriter struct {
+	http.ResponseWriter
+	g     *Gateway
+	i     int
+	wrote bool
+}
+
+func (s *statusWriter) WriteHeader(code int) {
+	if !s.wrote && code >= 200 { // a 1xx is not the answer
+		s.wrote = true
+		s.g.mu.Lock()
+		s.g.seen[s.i].Status = code
+		s.g.mu.Unlock()
+	}
+	s.ResponseWriter.WriteHeader(code)
+}
+
+func (s *statusWriter) Write(b []byte) (int, error) {
+	if !s.wrote {
+		s.WriteHeader(http.StatusOK)
+	}
+	return s.ResponseWriter.Write(b)
+}
+
+// Unwrap lets http.ResponseController reach the connection's writer, so a stream's chunks are flushed at once.
+func (s *statusWriter) Unwrap() http.ResponseWriter { return s.ResponseWriter }
+
+func (s *statusWriter) Flush() {
+	if !s.wrote {
+		s.WriteHeader(http.StatusOK)
+	}
+	_ = http.NewResponseController(s.ResponseWriter).Flush()
 }
