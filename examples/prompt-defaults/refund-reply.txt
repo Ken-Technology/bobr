@@ -1,0 +1,1 @@
+Write a short reply to {{customer_name}} confirming a refund of {{amount}} for their Kettlewick Tea order. Say the money reaches their account within {{days}} working days.
