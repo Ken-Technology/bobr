@@ -643,7 +643,9 @@ func targetOf(cr core.CallRow) string {
 }
 
 // entryKey names a route entry in the executor's counters: vendor/vendor_model@lane.
-func entryKey(vendor, vendorModel, lane string) string { return vendor + "/" + vendorModel + "@" + lane }
+func entryKey(vendor, vendorModel, lane string) string {
+	return vendor + "/" + vendorModel + "@" + lane
+}
 
 // storeCtx is ctx without its cancel, for 10 seconds: a store write after a call that a stop does not cut off.
 func storeCtx(ctx context.Context) (context.Context, context.CancelFunc) {
