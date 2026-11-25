@@ -6752,7 +6752,7 @@ export interface components {
         PostOutcomesRequest: {
             outcomes: components["schemas"]["OutcomeInput"][];
         };
-        /** @description One outcome to store. Name at least one of unit, tenant, entity and call_id. */
+        /** @description One outcome to store. Name exactly one of unit, tenant, entity and call_id. */
         OutcomeInput: {
             name: string;
             unit?: string;
