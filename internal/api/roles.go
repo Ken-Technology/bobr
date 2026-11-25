@@ -74,6 +74,16 @@ func (a *API) checkAdmin(w http.ResponseWriter, r *http.Request, in core.PutObje
 	if !in.Delete {
 		after = in.Spec
 	}
+	// tenancy: what the project's admin_only setting locks, before NeedsAdmin so its message wins.
+	snap, err := a.p.Registry.Snapshot(in.Project)
+	if err != nil {
+		a.writeStoreError(w, FormatAdmin, err)
+		return 0, false
+	}
+	if msg := adminOnlyRefusal(snap, in.Kind, in.Name, before, after); msg != "" {
+		writeError(w, FormatAdmin, http.StatusForbidden, "forbidden", msg)
+		return 0, false
+	}
 	if !core.NeedsAdmin(in.Kind, before, after) {
 		return version, true
 	}
