@@ -83,7 +83,7 @@ type lease struct {
 	granting      chan struct{} // closed when the grant running now ends; nil when none runs
 	grantHold     float64       // the hold the running grant asks for
 	grantErr      error         // the error of the last grant that ended, for the attempts that waited on it
-	cut           bool          // the last grant got less than it asked for, or nothing: the bucket, not this process's draws, left it short
+	cut           bool          // the last grant took all the room the bucket had for this process: once drawn, the bucket, not this process's draws, left it short
 	joiners       int           // attempts waiting on the running grant; a test reads it
 }
 
@@ -200,9 +200,9 @@ func (a *admitter) grant(ctx context.Context, project string, k bucketKey, l *le
 	if err != nil {
 		return err
 	}
-	want := hold + slice(limit-v.Counted, hold, limit, live)
 	g, err := s.store.Lease(ctx, core.LeaseRequest{Project: project, Budget: k.budget, DefHash: k.hash, Bucket: k.bucket,
-		WindowStart: k.window, Node: s.node, Limit: limit, Want: want, Pending: pending, InFlight: inFlight})
+		WindowStart: k.window, Node: s.node, Limit: limit, Want: hold + slice(limit-v.Counted, hold, limit, live),
+		Pending: pending, InFlight: inFlight})
 	if err != nil {
 		return err
 	}
@@ -210,9 +210,9 @@ func (a *admitter) grant(ctx context.Context, project string, k bucketKey, l *le
 	defer lt.mu.Unlock()
 	l.unused = max(0, g.Amount-(l.drawn-drawn))
 	l.spent, l.others = g.Spent, g.Others
-	// The store answers min(want, room), so an amount below want is the bucket's cut. A grant of nothing
-	// is cut too: a want of 0 means the counted spend already reached the limit.
-	l.cut = g.Amount < want || g.Amount <= 0
+	// The store answers min(want, room), at least 0, with room computed as here: a grant that reached the
+	// room took all the bucket had for this process, so another grant now would add nothing.
+	l.cut = g.Amount >= limit-g.Spent-g.Others-pending
 	// The database's clock sets expires_at; the earlier of it and this clock's 30 seconds keeps a lease
 	// from outliving its row when the two clocks differ.
 	l.expires = now.Add(leaseLife)
