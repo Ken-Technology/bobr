@@ -129,6 +129,9 @@ static CallRequest Request(JsonObject m) => new()
     TraceState = (string?)m["tracestate"],
     Pick = (string?)m["pick"],
     Privacy = Privacy(m["privacy"]),
+    Cache = m["cache"] is JsonObject cache
+        ? new CacheOptions { NoCache = (bool?)cache["no_cache"] ?? false, NoStore = (bool?)cache["no_store"] ?? false, MaxAgeSeconds = (int?)cache["max_age_seconds"] }
+        : null,
 };
 
 // Privacy is the protocol's privacy requirement (snake_case) as the client's PrivacyNeed.
@@ -160,6 +163,7 @@ static JsonObject Wire(CallResult r) => new()
     ["trace_id"] = r.TraceId,
     ["payer"] = r.Payer,
     ["privacy"] = r.Privacy,
+    ["cache"] = new JsonObject { ["status"] = r.Cache.Status, ["reason"] = r.Cache.Reason, ["age_seconds"] = r.Cache.AgeSeconds },
 };
 
 // InSpan runs run inside a new activity that is a child of m["active_span"] (R15): the same trace id and flags, its

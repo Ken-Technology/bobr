@@ -65,6 +65,9 @@ public sealed record CallRequest
 
     /// <summary>Sent as X-Bobr-Privacy: what the vendor that serves the call must meet.</summary>
     public PrivacyNeed? Privacy { get; init; }
+
+    /// <summary>Sent as X-Bobr-Cache-Control: steers the gateway's response cache for this call.</summary>
+    public CacheOptions? Cache { get; init; }
 }
 
 /// <summary>
@@ -81,6 +84,23 @@ public sealed record PrivacyNeed
 
     /// <summary>The regions the vendor may process it in: each 1 to 64 of a-z, 0-9 and -, starting with a letter or digit.</summary>
     public IReadOnlyList<string>? Regions { get; init; }
+}
+
+/// <summary>Per-call response cache controls, sent as X-Bobr-Cache-Control on calls through the gateway.</summary>
+public sealed record CacheOptions
+{
+    /// <summary>Skip the stored answer and store the fresh one.</summary>
+    public bool NoCache { get; init; }
+    /// <summary>Do not store this answer.</summary>
+    public bool NoStore { get; init; }
+    /// <summary>Accept only a stored answer younger than this; a whole number from 0 to 31536000.</summary>
+    public int? MaxAgeSeconds { get; init; }
+}
+
+/// <summary>What the gateway's response cache did. Status is "off" when the gateway did not say (a direct call).</summary>
+public sealed record CacheResult(string Status, string Reason, int AgeSeconds)
+{
+    public static readonly CacheResult Off = new("off", "", 0);
 }
 
 /// <summary>Token counts in six disjoint classes: a token is in exactly one of them (R10).</summary>
@@ -117,6 +137,9 @@ public sealed record CallResult
 
     /// <summary>The requirement met, from X-Bobr-Privacy; "" for none.</summary>
     public string Privacy { get; init; } = "";
+
+    /// <summary>What the response cache did: X-Bobr-Cache, its reason and its age; off on a direct call.</summary>
+    public CacheResult Cache { get; init; } = CacheResult.Off;
 }
 
 /// <summary>A stream yields text events as they arrive, then exactly one event with Result and no Text.</summary>

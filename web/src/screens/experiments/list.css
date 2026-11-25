@@ -1,0 +1,43 @@
+/* Copyright 2026 The bobr Authors */
+/* SPDX-License-Identifier: Apache-2.0 */
+
+/* The experiment list. Every rule sits under .exl, the list's root, so nothing reaches another screen. */
+.exl{display:flex;flex:1;min-height:0;flex-direction:column}
+.exl .exl-stack{display:flex;flex-direction:column;gap:16px;max-width:1160px}
+.exl .exl-sub{font-size:12.5px;color:var(--muted);min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.exl .pill.exl-red{background:var(--red-bg);color:var(--red);box-shadow:none}
+
+/* rows, edge to edge in one card */
+.exl .exl-tr{display:grid;grid-template-columns:minmax(0,1.2fr) 92px minmax(0,1.1fr) 84px 116px minmax(0,1.9fr);align-items:center;gap:12px;min-height:56px;padding:8px 16px;border-top:1px solid var(--line);font-size:13.5px;transition:background-color 150ms var(--ease)}
+.exl .exl-tr:not(.th):hover{background:var(--hover)}
+.exl .exl-tr.th{min-height:34px;padding:0 16px;font-size:12px;color:var(--muted);border-top:0}
+.exl .exl-list > .exl-tr:last-child{border-radius:0 0 10px 10px}
+.exl .exl-name,.exl .exl-phase,.exl .exl-metric{display:flex;flex-direction:column;gap:3px;min-width:0}
+.exl .exl-link{font-weight:500;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.exl a.exl-link:hover{color:var(--violet)}
+.exl .exl-sub.exl-w{white-space:normal}
+.exl .exl-nw{white-space:nowrap}
+.exl .exl-split{display:flex;align-items:center;gap:6px}
+.exl .exl-lab{display:none}
+
+/* the primary metric: its name, then one line per treatment arm */
+.exl .exl-metric-name{color:var(--text-2)}
+.exl .exl-cmp{display:flex;align-items:center;gap:8px;min-width:0}
+.exl .exl-lines{display:flex;flex-direction:column;gap:3px;min-width:0}
+.exl .exl-line{display:flex;align-items:center;flex-wrap:wrap;gap:2px 8px}
+.exl .exl-arm{color:var(--muted)}
+.exl .exl-chg{font-weight:500;font-variant-numeric:tabular-nums}
+.exl .exl-ci{font-size:12.5px;color:var(--muted);font-variant-numeric:tabular-nums}
+
+@media (max-width:767px){
+  .exl .exl-tr{grid-template-columns:minmax(0,1fr) auto;grid-template-areas:"name state" "phase days" "split split" "metric metric";gap:8px 12px;padding:12px 14px}
+  .exl .exl-tr.th{display:none}
+  .exl .exl-tr.th + .exl-tr{border-top:0}
+  .exl .exl-name{grid-area:name}
+  .exl .exl-state{grid-area:state;justify-self:end}
+  .exl .exl-phase{grid-area:phase}
+  .exl .exl-days{grid-area:days;justify-self:end;align-self:start;color:var(--muted);font-size:12.5px}
+  .exl .exl-split{grid-area:split}
+  .exl .exl-metric{grid-area:metric}
+  .exl .exl-lab{display:inline;font-size:12.5px;color:var(--muted)}
+}

@@ -7,6 +7,8 @@ export { BobrError } from "./errors.js";
 export type { AuditOptions, Picks, PickList, StoredPick, TenantKey, TenantKeyList, TenantKeyMode, TenantKeys, TenantKeyWrite } from "./tenancy.js";
 export type {
   BobrOptions,
+  CacheOptions,
+  CacheResult,
   CallRequest,
   CallResult,
   LedgerRow,

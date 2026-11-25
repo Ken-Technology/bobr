@@ -21,6 +21,7 @@ function request(m: Msg): CallRequest {
     temperature: m.temperature, thinking: m.thinking, tenant: m.tenant, entity: m.entity, unit: m.unit, session: m.session,
     run: m.run, variant: m.variant, traceparent: m.traceparent, tracestate: m.tracestate,
     pick: m.pick, privacy: privacy(m.privacy),
+    cache: m.cache ? { noCache: m.cache.no_cache, noStore: m.cache.no_store, maxAgeSeconds: m.cache.max_age_seconds } : undefined,
   };
 }
 
@@ -38,6 +39,7 @@ function wire(r: CallResult): Msg {
     },
     call_id: r.callId, vendor: r.vendor, model: r.model, variant: r.variant, cost_usd: r.costUsd, fell_back: r.fellBack, via: r.via,
     trace_id: r.traceId, payer: r.payer, privacy: r.privacy,
+    cache: { status: r.cache.status, reason: r.cache.reason, age_seconds: r.cache.ageSeconds },
   };
 }
 
