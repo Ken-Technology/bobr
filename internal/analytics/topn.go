@@ -69,7 +69,7 @@ func (b *builder) topNSQL(i int, args *[]any) (string, error) {
 		dir = "DESC"
 	}
 	// A measure post computes has no SQL to rank by: its keys rank by their rows, most first.
-	rankBy := measureExpr(q.Grain, b.order)
+	rankBy := b.measureExpr(b.order)
 	if isAfterAggregation(b.order) {
 		rankBy, dir = "count(*)::float8", "DESC"
 	}
@@ -95,7 +95,7 @@ func (b *builder) topNSQL(i int, args *[]any) (string, error) {
 		from = "prev"
 	}
 	return with + ",\n" + top + "\n" +
-		"SELECT " + strings.Join(shown, ", ") + ", " + measureList(q.Grain, q.Measures) + "\n" +
+		"SELECT " + strings.Join(shown, ", ") + ", " + b.measureList() + "\n" +
 		"FROM " + from + " AS r LEFT JOIN top ON " + strings.Join(join, " AND ") + "\n" +
 		"GROUP BY " + strings.Join(group, ", "), nil
 }

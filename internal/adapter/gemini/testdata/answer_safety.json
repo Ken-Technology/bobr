@@ -1,0 +1,18 @@
+{
+  "status": 200,
+  "body": {
+    "candidates": [{"finishReason": "SAFETY", "index": 0, "safetyRatings": [
+      {"category": "HARM_CATEGORY_DANGEROUS_CONTENT", "probability": "HIGH", "blocked": true},
+      {"category": "HARM_CATEGORY_HARASSMENT", "probability": "NEGLIGIBLE"}
+    ]}],
+    "usageMetadata": {"promptTokenCount": 14, "candidatesTokenCount": 3, "totalTokenCount": 17},
+    "modelVersion": "gemini-2.5-flash",
+    "responseId": "resp-safety"
+  },
+  "answer": {
+    "id": "resp-safety", "vendor_model": "gemini-2.5-flash", "format": "gemini",
+    "finish_reason": "content_filter",
+    "usage": {"input_tokens": 14, "output_tokens": 3}
+  },
+  "error_kind": "refused"
+}
