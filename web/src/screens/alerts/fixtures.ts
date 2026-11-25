@@ -1,102 +1,220 @@
 // Copyright 2026 The bobr Authors
 // SPDX-License-Identifier: Apache-2.0
 
-// Invented alerts for `pnpm demo`: five alerts with their series' states, a few state changes
-// each, paged by before, and the alert objects behind them. A PUT of an object checks
-// expected_version, bumps the version and changes what the list answers. There is no query
-// fixture here: the analytics screen's answers the chart. Only fixtures mode loads this file.
+// Invented alerts for `pnpm demo`: five alerts, the alert objects behind them, and the chart each
+// one's panel asks for. Each alert's series is invented minute by minute over the last week, and a
+// copy of the evaluator's state machine (internal/alerts/state.go) runs over it once a minute, so its
+// states, its events and its chart come from the same numbers. A chart query of an alert is answered
+// here; any other query goes to the analytics screen's fixture. A PUT of an object checks
+// expected_version, bumps the version and changes what the list answers. Only fixtures mode loads this file.
 import type { FixtureRoute } from '../../fixtures/transport';
-import type { AlertEvent, AlertSpec, AlertState, AlertStatus } from './alerts';
+import { fixtures as analytics, parseWhere } from '../analytics/fixtures';
+import { type AlertEvent, type AlertSpec, type AlertState, type AlertStatus, iso, type QueryResult, type QuerySpec, unitOf } from './alerts';
 
 interface Stored extends AlertStatus { updated_at: string; updated_by: string }
 
 const NOW = Date.now();
 const MIN = 60_000;
+const HOUR = 60 * MIN;
+const WEEK = 7 * 24 * 60; // the minutes the evaluator has run over
+const ON = -Infinity; // the end of an incident still on
 const at = (min: number) => new Date(NOW - min * MIN).toISOString();
 
-function state(alert: string, series: string, s: AlertState['state'], value: number, sinceMin: number, calls: number): AlertState {
-  return { project: 'demo', alert, series, state: s, since: at(sinceMin), value, calls, ...(s === 'firing' ? { last_notified_at: at(sinceMin - 2) } : {}) };
-}
+// Track is one series of an alert, minute by minute: its calls and its level, the measure's value in
+// that minute (for a measure that adds up, its amount), which is base but for the incidents, each
+// [from, to, level] in minutes ago. stopped is when its calls ended, minutes ago.
+interface Track { series: string; calls: number; base: number; incidents: [number, number, number][]; stopped?: number }
 
-function stored(name: string, version: number, spec: AlertSpec, states: AlertState[]): Stored {
-  return { name, version, spec, states, updated_at: at(60 * 24 * 3), updated_by: 'ana@example.com' };
-}
+// Def is an alert with its tracks. changed is when its object was last written, minutes ago: that
+// write muted it when muted_until is set, and disabled it when disabled is.
+interface Def { name: string; version: number; changed: number; spec: AlertSpec; tracks: Track[] }
 
-const ALERTS: Stored[] = [
-  stored('support-errors', 6, {
-    measure: 'error_rate', where: 'operation:support.reply', by: 'vendor', window: '5m', condition: { op: '>', value: 0.2 }, min_calls: 20,
-    for: '2m', repeat: '4h', notify: ['ops-hook'], severity: 'critical', muted_until: null, mute_reason: '', disabled: false,
-  }, [state('support-errors', 'fake-a', 'firing', 0.34, 18, 140), state('support-errors', 'fake-b', 'ok', 0.012, 300, 96)]),
-  stored('shop-latency', 3, {
-    measure: 'latency_p95_ms', where: 'operation:shop.*', window: '10m', condition: { op: '>', value: 4000 }, for: '5m', notify: ['ops-hook'],
-    severity: 'warning',
-  }, [state('shop-latency', '', 'pending', 4650, 3, 210)]),
-  stored('nightly-traffic', 2, {
-    measure: 'calls', where: 'operation:batch.nightly', window: '1h', condition: { op: '<', value: 1 }, min_calls: 0,
-    notify: ['ops-hook', 'oncall-mail'],
-  }, [state('nightly-traffic', '', 'ok', 42, 720, 42)]),
-  stored('cost-spike', 5, {
-    measure: 'cost_usd', window: '1h', compare: 'previous', condition: { op: '>', value: 50 }, for: '10m', repeat: '1h', notify: ['oncall-mail'],
-    muted_until: new Date(NOW + 240 * MIN).toISOString(), mute_reason: 'The monthly backfill runs tonight',
-  }, [state('cost-spike', '', 'firing', 71.5, 25, 310)]),
-  stored('old-check', 9, {
-    measure: 'errors', where: 'operation:legacy.*', window: '15m', condition: { op: '>=', value: 10 }, notify: ['ops-hook'], disabled: true,
-  }, [state('old-check', '', 'ok', 0, 4000, 12)]),
+const DEFS: Def[] = [
+  {
+    name: 'support-errors', version: 6, changed: 3 * 24 * 60,
+    spec: {
+      measure: 'error_rate', where: 'operation:support.reply', by: 'vendor', window: '5m', condition: { op: '>', value: 0.2 }, min_calls: 20,
+      for: '2m', repeat: '4h', notify: ['ops-hook'], severity: 'critical', muted_until: null, mute_reason: '', disabled: false,
+    },
+    tracks: [
+      { series: 'fake-a', calls: 28, base: 0.015, incidents: [[9500, 9440, 0.4], [5800, 5730, 0.45], [2890, 2830, 0.38], [700, 600, 0.42], [95, ON, 0.36]] },
+      { series: 'fake-b', calls: 19, base: 0.012, incidents: [[7200, 7150, 0.31], [4300, 4240, 0.29], [2165, 2110, 0.33], [1020, 920, 0.3]] },
+    ],
+  },
+  {
+    name: 'shop-latency', version: 3, changed: 3 * 24 * 60,
+    spec: { measure: 'latency_p95_ms', where: 'operation:shop.*', window: '10m', condition: { op: '>', value: 4000 }, for: '5m', notify: ['ops-hook'], severity: 'warning' },
+    tracks: [{ series: '', calls: 21, base: 2100, incidents: [[1500, 1410, 6000], [7, ON, 6200]] }],
+  },
+  {
+    name: 'nightly-traffic', version: 2, changed: 3 * 24 * 60,
+    spec: { measure: 'calls', where: 'operation:batch.nightly', window: '1h', condition: { op: '<', value: 1 }, min_calls: 0, notify: ['ops-hook', 'team-slack'] },
+    tracks: [{ series: '', calls: 0.7, base: 0.7, incidents: [[960, 860, 0], [860, 857, 3]] }],
+  },
+  {
+    name: 'cost-spike', version: 5, changed: 10,
+    spec: {
+      measure: 'cost_usd', where: 'operation:batch.*', window: '1h', compare: 'previous', condition: { op: '>', value: 50 }, for: '10m', repeat: '1h',
+      notify: ['team-slack'], muted_until: new Date(NOW + 230 * MIN).toISOString(), mute_reason: 'The monthly backfill is running',
+    },
+    tracks: [{ series: '', calls: 8, base: 0.5, incidents: [[62, ON, 0.9]] }],
+  },
+  {
+    name: 'old-check', version: 9, changed: 4000,
+    spec: { measure: 'errors', where: 'operation:legacy.*', window: '15m', condition: { op: '>=', value: 10 }, notify: ['ops-hook'], disabled: true },
+    tracks: [{ series: '', calls: 3, base: 0.1, incidents: [[9000, 8999, 12]], stopped: 4200 }],
+  },
 ];
 
-// Each alert's story, oldest first: [series, from, to, value, minutes ago, channels].
-type Step = [string, string, string, number, number, Record<string, string>];
-const ok = { 'ops-hook': 'ok' };
-const STORIES: Record<string, Step[]> = {
-  'support-errors': [
-    ...[2880, 2160, 1440, 720].flatMap((m, i): Step[] => {
-      const series = i % 2 ? 'fake-b' : 'fake-a';
-      return [
-        [series, 'ok', 'pending', 0.22 + i * 0.01, m, {}],
-        [series, 'pending', 'firing', 0.27, m - 3, i === 1 ? { 'ops-hook': 'HTTP 502 from the hook' } : ok],
-        [series, 'firing', 'ok', 0.08, m - 40, ok],
-      ];
-    }),
-    ...[600, 540, 480, 420, 360, 300].flatMap((m): Step[] => [
-      ['fake-b', 'ok', 'pending', 0.21, m, {}],
-      ['fake-b', 'pending', 'ok', 0.15, m - 1, {}],
-    ]),
-    ['fake-a', 'ok', 'pending', 0.24, 21, {}],
-    ['fake-a', 'pending', 'firing', 0.34, 18, ok],
-  ],
-  'shop-latency': [
-    ['', 'ok', 'pending', 4300, 1500, {}],
-    ['', 'pending', 'firing', 5200, 1494, ok],
-    ['', 'firing', 'ok', 2100, 1420, ok],
-    ['', 'ok', 'pending', 4650, 3, {}],
-  ],
-  'nightly-traffic': [
-    ['', 'ok', 'pending', 0, 2200, {}],
-    ['', 'pending', 'firing', 0, 2200, { 'ops-hook': 'ok', 'oncall-mail': 'ok' }],
-    ['', 'firing', 'ok', 38, 2140, { 'ops-hook': 'ok', 'oncall-mail': '' }],
-  ],
-  'cost-spike': [
-    ['', 'ok', 'pending', 62, 35, {}],
-    ['', 'pending', 'firing', 71.5, 25, { 'oncall-mail': '' }],
-  ],
-  'old-check': [
-    ['', 'ok', 'pending', 12, 9000, {}],
-    ['', 'pending', 'firing', 14, 8985, ok],
-    ['', 'firing', 'ok', 3, 8900, ok],
-  ],
+// DOWN is when a channel failed every try, [from, to] minutes ago, and what it answered then.
+const DOWN: Record<string, [number, number, string]> = { 'ops-hook': [2170, 2140, 'channel ops-hook: answered HTTP 502 after 3 tries'] };
+const answer = (channel: string, t: number) => {
+  const d = DOWN[channel];
+  return d && t <= d[0] && t >= d[1] ? d[2] : 'ok';
 };
+
+const adds = (spec: AlertSpec) => ['count', 'usd'].includes(unitOf(spec.measure));
+// minutes reads a duration of the specs here, "5m" or "1h", in minutes; none is 0.
+function minutes(d?: string): number {
+  const m = /^(\d+)([mh])$/.exec(d ?? '');
+  return m ? Number(m[1]) * (m[2] === 'h' ? 60 : 1) : 0;
+}
+
+// minute is one track's calls and amount t minutes ago: the level times the calls for a rate or a
+// latency, the level itself for a measure that adds up. A slow wave keeps the lines from being flat.
+function minute(spec: AlertSpec, k: Track, seed: number, t: number): [number, number] {
+  if (k.stopped !== undefined && t < k.stopped) return [0, 0];
+  const hit = k.incidents.find(([from, to]) => t <= from && t > to);
+  const level = (hit ? hit[2] : k.base) * (1 + (hit ? 0.04 : 0.12) * Math.sin(t / 23 + seed));
+  const calls = spec.measure === 'calls' ? level : k.calls * (1 + 0.1 * Math.sin(t / 31 + seed));
+  return [calls, adds(spec) ? level : level * calls];
+}
+
+// reading is a sum of calls and amount as the query answers it: the value null without calls for a
+// rate, a count whole and money in cents.
+function reading(spec: AlertSpec, calls: number, amount: number): { value: number | null; calls: number } {
+  const unit = unitOf(spec.measure);
+  if (!adds(spec)) return { value: calls ? amount / calls : null, calls: Math.round(calls) };
+  return { value: unit === 'count' ? Math.round(amount) : Math.round(amount * 100) / 100, calls: Math.round(calls) };
+}
+
+// run is what the evaluator stored for one alert after a pass a minute over the last week: each
+// series' state and every state change, oldest first.
+function run(d: Def): { states: AlertState[]; events: Omit<AlertEvent, 'id'>[] } {
+  const { spec } = d;
+  const w = minutes(spec.window);
+  const span = WEEK + 2 * w + 1;
+  // pre[i].c[t] and pre[i].a[t] are track i's calls and amount over the t minutes before now, so a window is a difference.
+  const pre = d.tracks.map((k, i) => {
+    const c = [0];
+    const a = [0];
+    for (let t = 0; t < span; t++) {
+      const [calls, amount] = minute(spec, k, i, t);
+      c.push(c[t] + calls);
+      a.push(a[t] + amount);
+    }
+    return { c, a };
+  });
+  const window = (i: number, t: number) => reading(spec, pre[i].c[t + w] - pre[i].c[t], pre[i].a[t + w] - pre[i].a[t]);
+  const minCalls = spec.min_calls ?? 20;
+  const holdFor = minutes(spec.for);
+  const repeat = minutes(spec.repeat);
+  const states = new Map<string, { state: AlertState['state']; since: number; value: number; calls: number; notified?: number }>();
+  const events: Omit<AlertEvent, 'id'>[] = [];
+  for (let t = WEEK; t >= 0; t--) {
+    if (spec.disabled && t <= d.changed) break;
+    const muted = !!spec.muted_until && t <= d.changed;
+    d.tracks.forEach((k, i) => {
+      // The reading, a percent change with compare (none against 0), and no decision under min_calls.
+      const r = window(i, t);
+      let value = r.value;
+      if (spec.compare && value !== null) {
+        const p = window(i, t + w).value;
+        value = p ? ((value - p) / p) * 100 : null;
+      }
+      if (value === null || r.calls < minCalls) return;
+      const prev = states.get(k.series) ?? { state: 'ok' as const, since: t, value, calls: r.calls };
+      const c = spec.condition;
+      const holds = { '>': value > c.value, '>=': value >= c.value, '<': value < c.value, '<=': value <= c.value }[c.op];
+      let to = prev.state;
+      let event = '';
+      let notify = false;
+      if (prev.state === 'ok' && holds) [to, event, notify] = holdFor ? ['pending', 'pending', false] : ['firing', 'firing', true];
+      else if (prev.state === 'pending' && holds && prev.since - t >= holdFor) [to, event, notify] = ['firing', 'firing', true];
+      else if (prev.state === 'pending' && !holds) [to, event] = ['ok', 'ok'];
+      else if (prev.state === 'firing' && holds) notify = repeat > 0 && (prev.notified === undefined || prev.notified - t >= repeat);
+      else if (prev.state === 'firing' && !holds) [to, event, notify] = ['ok', 'resolved', true];
+      const channels: Record<string, string> = {};
+      if (notify) for (const ch of spec.notify ?? []) channels[ch] = muted ? 'muted' : answer(ch, t);
+      if (event) events.push({ project: 'demo', alert: d.name, series: k.series, from: prev.state, to: event, value, threshold: c.value, at: at(t), channels });
+      states.set(k.series, { state: to, since: to === prev.state ? prev.since : t, value, calls: r.calls, notified: notify && !muted ? t : prev.notified });
+    });
+  }
+  return {
+    states: [...states].map(([series, s]) => ({
+      project: 'demo', alert: d.name, series, state: s.state, since: at(s.since), value: s.value, calls: s.calls,
+      ...(s.notified === undefined ? {} : { last_notified_at: at(s.notified) }),
+    })),
+    events,
+  };
+}
+
+// chart answers an alert's chart query from its tracks: one row per series and hour of [since, until).
+function chart(d: Def, q: QuerySpec): QueryResult {
+  const { spec } = d;
+  const since = Date.parse(q.since!);
+  const until = Date.parse(q.until!);
+  const rows: QueryResult['rows'] = [];
+  let all: [number, number] = [0, 0];
+  d.tracks.forEach((k, i) => {
+    for (let b = Math.floor(since / HOUR) * HOUR; b < until; b += HOUR) {
+      let calls = 0;
+      let amount = 0;
+      for (let ts = Math.max(b, since); ts < Math.min(b + HOUR, until); ts += MIN) {
+        const [c, a] = minute(spec, k, i, Math.round((NOW - ts) / MIN));
+        calls += c;
+        amount += a;
+      }
+      all = [all[0] + calls, all[1] + amount];
+      const { value } = reading(spec, calls, amount);
+      if (calls) rows.push({ keys: [...(spec.by ? [k.series] : []), iso(b)], values: [value] });
+    }
+  });
+  const filters = parseWhere(spec.where ?? '');
+  return {
+    columns: [
+      ...(spec.by ? [{ name: spec.by, kind: 'key' as const }] : []),
+      { name: 'hour', kind: 'time' },
+      { name: spec.measure, kind: 'measure', unit: unitOf(spec.measure), additive: adds(spec) },
+    ],
+    rows,
+    totals: { keys: [], values: [reading(spec, ...all).value] },
+    filters: typeof filters === 'string' ? [] : filters,
+    source: 'raw',
+    approximate: false,
+  };
+}
+
+const RUNS = new Map(DEFS.map((d) => [d.name, run(d)]));
+const ALERTS: Stored[] = DEFS.map((d) => ({
+  name: d.name, version: d.version, spec: d.spec, states: RUNS.get(d.name)!.states, updated_at: at(d.changed), updated_by: 'ana@example.com',
+}));
 
 // EVENTS holds each alert's events newest first; ids grow with time across alerts.
 const EVENTS = new Map<string, AlertEvent[]>();
-{
-  const all = Object.entries(STORIES).flatMap(([alert, steps]) => steps.map((s) => ({ alert, s })));
-  all.sort((a, b) => b.s[4] - a.s[4]);
-  all.forEach(({ alert, s: [series, from, to, value, min, channels] }, i) => {
-    const threshold = ALERTS.find((a) => a.name === alert)!.spec.condition.value;
-    const e: AlertEvent = { id: 1000 + i, project: 'demo', alert, series, from, to, value, threshold, at: at(min), channels };
-    EVENTS.set(alert, [e, ...(EVENTS.get(alert) ?? [])]);
-  });
+[...RUNS.values()]
+  .flatMap((r) => r.events)
+  .sort((a, b) => Date.parse(a.at) - Date.parse(b.at))
+  .forEach((e, i) => EVENTS.set(e.alert, [{ id: 1000 + i, ...e }, ...(EVENTS.get(e.alert) ?? [])]));
+
+// chartOf is the alert whose chart q asks for: its measure, filter and by, by hour.
+function chartOf(q: QuerySpec): Def | undefined {
+  if (q.interval !== 'hour' || q.saved || q.compare || q.measures?.length !== 1 || !q.since || !q.until) return undefined;
+  const a = ALERTS.find((x) => x.spec.measure === q.measures![0] && (x.spec.where ?? '') === (q.where ?? '') &&
+    JSON.stringify(x.spec.by ? [x.spec.by] : []) === JSON.stringify(q.by ?? []));
+  return a && DEFS.find((d) => d.name === a.name);
 }
+const query = analytics.find((r) => r.method === 'POST' && r.path === '/admin/v1/query')!;
 
 let nextChange = 5000;
 const clone = <T>(v: T): T => JSON.parse(JSON.stringify(v)) as T;
@@ -107,6 +225,20 @@ const find = (m: RegExpMatchArray | null) => ALERTS.find((a) => a.name === decod
 const objectOf = (a: Stored) => ({ project: 'demo', kind: 'alert', name: a.name, version: a.version, spec: clone(a.spec), updated_at: a.updated_at, updated_by: a.updated_by });
 
 export const fixtures: FixtureRoute[] = [
+  {
+    method: 'POST',
+    path: '/admin/v1/query',
+    reply: (req, m) => {
+      let q: QuerySpec;
+      try {
+        q = JSON.parse(req.body ?? '{}') as QuerySpec;
+      } catch {
+        return query.reply(req, m);
+      }
+      const d = chartOf(q);
+      return d ? { body: chart(d, q) } : query.reply(req, m);
+    },
+  },
   {
     method: 'GET',
     path: '/admin/v1/alerts',

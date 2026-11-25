@@ -1,0 +1,11 @@
+{
+  "language_code": "en",
+  "language_probability": 0.98,
+  "text": "hello world",
+  "words": [
+    {"text": "hello", "start": 0.0, "end": 0.5, "type": "word", "speaker_id": "speaker_0", "logprob": -0.12},
+    {"text": " ", "start": 0.5, "end": 0.6, "type": "spacing", "speaker_id": "speaker_0", "logprob": 0.0},
+    {"text": "world", "start": 0.6, "end": 12.5, "type": "word", "speaker_id": "speaker_1", "logprob": -0.31}
+  ],
+  "transcription_id": "tr-golden-1"
+}
