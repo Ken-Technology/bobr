@@ -58,7 +58,8 @@ describe('experiment list', () => {
 
     const concluded = within(rowOf('draft-concise'));
     expect(weightsOf('draft-concise')).toBe('default 50 / concise 50');
-    for (const text of ['support.draft', 'concluded', 'Phase 3', '3 days', 'ok', 'cost_per_call', '-90.5%', '[-93.0%, -88.0%]', 'guardrail']) {
+    // The same newest report as the experiment's page shows: phase 3, cost_per_call -90.3%.
+    for (const text of ['support.draft', 'concluded', 'Phase 3', '10 days', 'ok', 'cost_per_call', '-90.3%', '[-94.2%, -86.4%]', 'guardrail']) {
       expect(concluded.getByText(text), text).toBeTruthy();
     }
     expect(concluded.getByText('concluded').className).toContain('vi');
@@ -70,8 +71,9 @@ describe('experiment list', () => {
     const running = within(rowOf('reply-thinking'));
     expect(running.getByText('running').className).toContain('gr');
     expect(weightsOf('reply-thinking')).toBe('default 80 / low-thinking 20');
-    expect(running.getByText('-12.0%')).toBeTruthy();
-    expect(running.getByText('[-30.0%, +6.0%]')).toBeTruthy();
+    // latency_ms -60 ms on the page, -2.7% of the control's 2.2 s.
+    expect(running.getByText('-2.7%')).toBeTruthy();
+    expect(running.getByText('[-8.1%, +2.7%]')).toBeTruthy();
     expect(running.getByText('undecided').className).toContain('nt');
 
     const draft = within(rowOf('classify-small'));

@@ -4,6 +4,7 @@
 // The History tab of one experiment: how the primary metric's change against the control and its interval moved
 // hour by hour in the shown phase, as a chart and as a table, and a timeline of everything that happened to the
 // experiment. The address names the phase (?phase=N); without one the server answers the current phase.
+import { useLayoutEffect, useRef, useState } from 'react';
 import type { components } from '../../api/schema';
 import { count, dateShort, delta, duration, timeOfDay } from '../../lib/format';
 import { useApi } from '../../lib/useApi';
@@ -84,7 +85,7 @@ function addressPhase(query: URLSearchParams): number | undefined {
 
 // ---- values -------------------------------------------------------------------------------------------------
 
-const sig4 = new Intl.NumberFormat('en-US', { minimumSignificantDigits: 4, maximumSignificantDigits: 4 });
+const sig4 = new Intl.NumberFormat('en-US', { maximumSignificantDigits: 4 });
 const PERCENT = ['error_rate', 'fallback_rate', 'cache_read_share', 'response_cache_hit_rate'];
 
 // signed puts v's sign before body, unless body rounds to zero ("0", "0 ms"), which carries no sign.
@@ -93,8 +94,8 @@ function signed(v: number, body: string): string {
   return (v > 0 ? '+' : v < 0 ? '-' : '') + body;
 }
 
-// change writes a change of metric with its sign, by the metric's name, as the Results tab does: "-$0.003800",
-// "-150 ms", "+1.2%", "+12", "-0.4100".
+// change writes a change of metric with its sign, by the metric's name, as the Results tab does: "-$0.0038",
+// "-150 ms", "+1.2%", "+12", "-0.41".
 function change(metric: string, v: number): string {
   const a = Math.abs(v);
   if (metric.startsWith('cost')) return signed(v, '$' + sig4.format(a));
@@ -159,14 +160,35 @@ function MetricHistory({ points, metric, control, phase, start }:
   );
 }
 
-const W = 640;
-const H = 220;
+// The chart is drawn at the width it gets, so its 12px text stays 12px on a phone. Until measured (and in tests,
+// which have no ResizeObserver) it is 640 wide. Its height keeps the 640 by 220 shape, from 200 to 320.
 const T = 12;
 const R = 12;
-const B = 32;
+const B = 36;
+const CHAR = 7.2; // about the width of one 12px character of the axis text
+
+// useWidth is the width of the element ref points at, kept up to date as it resizes.
+function useWidth(fallback: number) {
+  const ref = useRef<HTMLDivElement>(null);
+  const [width, setWidth] = useState(fallback);
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el || typeof ResizeObserver === 'undefined') return;
+    if (el.clientWidth) setWidth(el.clientWidth);
+    const ro = new ResizeObserver(([e]) => {
+      const w = Math.round(e.contentRect.width);
+      if (w > 0) setWidth(w);
+    });
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+  return [ref, width] as const;
+}
 
 function Chart({ points, arms, metric, control, phase, start }:
   { points: S['ReportPoint'][]; arms: string[]; metric: string; control: string; phase: number; start?: string }) {
+  const [box, W] = useWidth(640);
+  const H = Math.round(Math.min(320, Math.max(200, (W * 220) / 640)));
   const hours = points.map((p) => ({ at: Date.parse(p.hour), iso: p.hour }));
   const first = hours[0].at;
   const t0 = start ? Math.min(Date.parse(start), first) : first;
@@ -181,65 +203,69 @@ function Chart({ points, arms, metric, control, phase, start }:
 
   const top = change(metric, s);
   const bottom = change(metric, -s);
-  // The y labels end 8 units left of the plot, at about 5.4 units a character of the 9-unit font.
-  const L = Math.max(32, Math.ceil(14 + 5.4 * Math.max(top.length, bottom.length)));
+  // The y labels end 8px left of the plot.
+  const L = Math.max(32, Math.ceil(14 + CHAR * Math.max(top.length, bottom.length)));
   const x = (t: number) => L + ((t - t0) / (t1 - t0)) * (W - L - R);
   const y = (v: number) => T + ((s - v) / (2 * s)) * (H - T - B);
   const f = (n: number) => n.toFixed(1);
 
-  // At most 8 hours on the x axis, the date under the first and under each where the day changes.
-  const step = Math.ceil(hours.length / 8);
+  // At most 8 hours on the x axis, and fewer where an hour's label would not fit, the date under the first and under
+  // each where the day changes. A label is about 8 characters wide, and half that apart.
+  const half = 4 * CHAR;
+  const step = Math.ceil(hours.length / Math.max(2, Math.min(8, Math.floor((W - L - R) / (3 * half)))));
   const ticks = hours.filter((_, i) => i % step === 0);
 
   return (
-    <svg className="exh-chart" width="100%" viewBox={`0 0 ${W} ${H}`} role="img"
-      aria-label={`${metric} change against ${control} by hour, phase ${phase}`}>
-      <line className="exh-grid" x1={L} x2={W - R} y1={y(s)} y2={y(s)} />
-      <line className="exh-grid" x1={L} x2={W - R} y1={y(-s)} y2={y(-s)} />
-      <line className="exh-zero" x1={L} x2={W - R} y1={y(0)} y2={y(0)} />
-      <text className="exh-ax" x={L - 8} y={y(s) + 4} textAnchor="end">{top}</text>
-      <text className="exh-ax" x={L - 8} y={y(0) + 4} textAnchor="end">0</text>
-      <text className="exh-ax" x={L - 8} y={y(-s) + 4} textAnchor="end">{bottom}</text>
-      {ticks.map((h, i) => {
-        const cx = x(h.at);
-        const anchor = cx - 22 < L ? 'start' : cx + 22 > W - R ? 'end' : 'middle';
-        const day = dateShort(h.iso);
-        const newDay = i === 0 || day !== dateShort(ticks[i - 1].iso);
-        return (
-          <g key={h.iso}>
-            <line className="exh-tick" x1={cx} x2={cx} y1={H - B} y2={H - B + 4} />
-            <text className="exh-ax" x={cx} y={H - B + 14} textAnchor={anchor}>{timeOfDay(h.iso)}</text>
-            {newDay && <text className="exh-ax" x={cx} y={H - B + 26} textAnchor={anchor}>{day}</text>}
-          </g>
-        );
-      })}
-      {arms.map((arm, i) => {
-        const series: Hour[] = points.map((p, k) => ({ ...hours[k], c: p.comparisons?.find((c) => c.variant === arm) }));
-        const withChange = series.filter((h) => finite(h.c?.change));
-        return (
-          <g key={arm} className={`exh-arm exh-c${Math.min(i, 3)}`} data-arm={arm}>
-            {runs(series, (h) => hasInterval(h.c)).map((run) => {
-              const lows = run.map((h) => [x(h.at), y(h.c!.low!)]);
-              const highs = run.map((h) => [x(h.at), y(h.c!.high!)]);
-              // One hour alone still shows its interval, as a narrow bar.
-              const pts = run.length === 1
-                ? [[lows[0][0] - 3, highs[0][1]], [lows[0][0] + 3, highs[0][1]], [lows[0][0] + 3, lows[0][1]], [lows[0][0] - 3, lows[0][1]]]
-                : [...lows, ...highs.reverse()];
-              return <polygon key={run[0].iso} className="exh-band" points={pts.map(([a, b]) => `${f(a)},${f(b)}`).join(' ')} />;
-            })}
-            <path
-              className="exh-line"
-              d={runs(series, (h) => finite(h.c?.change))
-                .map((run) => run.map((h, k) => `${k ? 'L' : 'M'}${f(x(h.at))} ${f(y(h.c!.change!))}`).join(''))
-                .join('')}
-            />
-            {withChange.map((h) => (
-              <circle key={h.iso} className={hasInterval(h.c) ? 'exh-dot' : 'exh-dot exh-open'} r={3} cx={x(h.at)} cy={y(h.c!.change!)} />
-            ))}
-          </g>
-        );
-      })}
-    </svg>
+    <div ref={box} className="exh-plot">
+      <svg className="exh-chart" width={W} height={H} viewBox={`0 0 ${W} ${H}`} role="img"
+        aria-label={`${metric} change against ${control} by hour, phase ${phase}`}>
+        <line className="exh-grid" x1={L} x2={W - R} y1={y(s)} y2={y(s)} />
+        <line className="exh-grid" x1={L} x2={W - R} y1={y(-s)} y2={y(-s)} />
+        <line className="exh-zero" x1={L} x2={W - R} y1={y(0)} y2={y(0)} />
+        <text className="exh-ax" x={L - 8} y={y(s) + 4} textAnchor="end">{top}</text>
+        <text className="exh-ax" x={L - 8} y={y(0) + 4} textAnchor="end">0</text>
+        <text className="exh-ax" x={L - 8} y={y(-s) + 4} textAnchor="end">{bottom}</text>
+        {ticks.map((h, i) => {
+          const cx = x(h.at);
+          const anchor = cx - half < L ? 'start' : cx + half > W - R ? 'end' : 'middle';
+          const day = dateShort(h.iso);
+          const newDay = i === 0 || day !== dateShort(ticks[i - 1].iso);
+          return (
+            <g key={h.iso}>
+              <line className="exh-tick" x1={cx} x2={cx} y1={H - B} y2={H - B + 4} />
+              <text className="exh-ax" x={cx} y={H - B + 16} textAnchor={anchor}>{timeOfDay(h.iso)}</text>
+              {newDay && <text className="exh-ax" x={cx} y={H - B + 31} textAnchor={anchor}>{day}</text>}
+            </g>
+          );
+        })}
+        {arms.map((arm, i) => {
+          const series: Hour[] = points.map((p, k) => ({ ...hours[k], c: p.comparisons?.find((c) => c.variant === arm) }));
+          const withChange = series.filter((h) => finite(h.c?.change));
+          return (
+            <g key={arm} className={`exh-arm exh-c${Math.min(i, 3)}`} data-arm={arm}>
+              {runs(series, (h) => hasInterval(h.c)).map((run) => {
+                const lows = run.map((h) => [x(h.at), y(h.c!.low!)]);
+                const highs = run.map((h) => [x(h.at), y(h.c!.high!)]);
+                // One hour alone still shows its interval, as a narrow bar.
+                const pts = run.length === 1
+                  ? [[lows[0][0] - 3, highs[0][1]], [lows[0][0] + 3, highs[0][1]], [lows[0][0] + 3, lows[0][1]], [lows[0][0] - 3, lows[0][1]]]
+                  : [...lows, ...highs.reverse()];
+                return <polygon key={run[0].iso} className="exh-band" points={pts.map(([a, b]) => `${f(a)},${f(b)}`).join(' ')} />;
+              })}
+              <path
+                className="exh-line"
+                d={runs(series, (h) => finite(h.c?.change))
+                  .map((run) => run.map((h, k) => `${k ? 'L' : 'M'}${f(x(h.at))} ${f(y(h.c!.change!))}`).join(''))
+                  .join('')}
+              />
+              {withChange.map((h) => (
+                <circle key={h.iso} className={hasInterval(h.c) ? 'exh-dot' : 'exh-dot exh-open'} r={3} cx={x(h.at)} cy={y(h.c!.change!)} />
+              ))}
+            </g>
+          );
+        })}
+      </svg>
+    </div>
   );
 }
 
