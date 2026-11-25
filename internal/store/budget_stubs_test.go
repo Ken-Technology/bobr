@@ -4,38 +4,17 @@
 package store_test
 
 import (
-	"context"
-	"errors"
 	"testing"
 
 	"github.com/Ken-Technology/bobr/internal/core"
 	"github.com/Ken-Technology/bobr/internal/store"
 )
 
-// TestBudgetStubs calls each budget store method that is not built yet, on a store with no database: each answers
-// store.ErrNotBuilt. The task that builds a method deletes its row here.
+// TestBudgetStubs held a row for each budget store method that was not built yet, and the task that built a
+// method deleted its row. Every one is built now. SetCountHook, built from the start, keeps the hook, and a nil
+// hook clears it, on a store with no database.
 func TestBudgetStubs(t *testing.T) {
-	ctx := context.Background()
 	st := new(store.PG)
-	audit := core.Audit{Reason: "test", Actor: "admin", ActorKind: "key"}
-	for _, c := range []struct {
-		name string
-		call func() error
-	}{
-		// budgets 12
-		{"SetHold", func() error { return st.SetHold(ctx, core.VendorHold{}) }},
-		{"Holds", func() error { _, err := st.Holds(ctx); return err }},
-		{"ReleaseHold", func() error {
-			_, err := st.ReleaseHold(ctx, "demo", core.HoldRelease{Vendor: "fake-a"}, audit, true)
-			return err
-		}},
-	} {
-		if err := c.call(); !errors.Is(err, store.ErrNotBuilt) {
-			t.Errorf("%s answered %v, want store.ErrNotBuilt", c.name, err)
-		}
-	}
-
-	// SetCountHook is built: it keeps the hook, and a nil hook clears it.
 	st.SetCountHook(func([]core.CallRow) {})
 	st.SetCountHook(nil)
 }
