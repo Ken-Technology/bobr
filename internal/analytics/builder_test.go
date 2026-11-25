@@ -65,23 +65,23 @@ func TestNormalize(t *testing.T) {
 		q    core.QuerySpec
 		msg  string
 	}{
-		{"grain calls", core.QuerySpec{Grain: "calls", Measures: calls}, "grain calls is not built yet"},
+		{"grain calls", core.QuerySpec{Grain: "calls", Measures: []string{"errors"}}, "errors reads attempts: use grain attempts (bobr query without --calls)"},
 		{"grain unknown", core.QuerySpec{Grain: "rows", Measures: calls}, `grain must be attempts or calls, got "rows"`},
 		{"no measures", core.QuerySpec{}, "measures needs at least one measure"},
 		{"unknown measure", core.QuerySpec{Measures: []string{"calls", "nope"}}, `unknown measure "nope"`},
-		{"measure not built", core.QuerySpec{Measures: []string{"error_rate"}}, "measure error_rate is not built yet"},
+		{"measure not built", core.QuerySpec{Measures: []string{"cache_savings_usd"}}, "measure cache_savings_usd is not built yet"},
 		{"measure twice", core.QuerySpec{Measures: []string{"calls", "errors", "calls"}}, "measure calls is asked twice"},
 		{"three by", core.QuerySpec{Measures: calls, By: []string{"operation", "vendor", "model"}}, "by takes at most two dimensions"},
 		{"unknown by", core.QuerySpec{Measures: calls, By: []string{"vendor; DROP TABLE calls"}}, `unknown dimension "vendor; DROP TABLE calls"`},
 		{"filter-only by", core.QuerySpec{Measures: calls, By: []string{"cost"}}, "cost is only a filter, not a breakdown"},
 		{"by twice", core.QuerySpec{Measures: calls, By: []string{"vendor", "vendor"}}, "by vendor is asked twice"},
-		{"where", core.QuerySpec{Measures: calls, Where: "vendor:a"}, "where is not built yet"},
-		{"compare", core.QuerySpec{Measures: calls, Compare: "previous"}, "compare is not built yet"},
+		{"where", core.QuerySpec{Measures: calls, Where: "vendor:"}, "vendor needs a value"},
+		{"compare", core.QuerySpec{Measures: calls, Compare: "month"}, `compare must be previous or week, got "month"`},
 		{"interval", core.QuerySpec{Measures: calls, Interval: "minute"}, `interval must be hour, day or week, got "minute"`},
 		{"since after until", core.QuerySpec{Measures: calls, Since: now, Until: since}, "since must be before until"},
 		{"since at until", core.QuerySpec{Measures: calls, Since: now, Until: now}, "since must be before until"},
 		{"since after now", core.QuerySpec{Measures: calls, Since: now.Add(time.Minute)}, "since must be before until"},
-		{"order delta", core.QuerySpec{Measures: calls, Order: "delta:calls"}, "order delta is not built yet"},
+		{"order delta", core.QuerySpec{Measures: calls, Order: "delta:calls"}, "order delta:calls needs compare: a delta is the change against the earlier window"},
 		{"order elsewhere", core.QuerySpec{Measures: calls, Order: "-errors"}, "order names errors, which is not a measure of this query"},
 		{"order unknown", core.QuerySpec{Measures: calls, Order: "cost_usd"}, "order names cost_usd, which is not a measure of this query"},
 		{"limit 51", core.QuerySpec{Measures: calls, Limit: 51}, "limit must be from 1 to 50, got 51"},
@@ -275,5 +275,23 @@ func TestSQLHelpers(t *testing.T) {
 		if _, ok := core.MeasureByName(name); !ok {
 			t.Errorf("measureSQL has %s, which the catalog lacks", name)
 		}
+	}
+}
+
+// TestMeasureIndex: measureIndex counts only the measure columns, so it skips each by key and the time bucket,
+// and answers -1 for a measure the query does not ask for, a key column and the time column.
+func TestMeasureIndex(t *testing.T) {
+	q := core.QuerySpec{Measures: []string{"calls", "cost_usd", "cache_share"}, By: []string{"operation", "vendor"}, Interval: "hour"}
+	res := &core.QueryResult{Columns: columns(q)}
+	for name, want := range map[string]int{
+		"calls": 0, "cost_usd": 1, "cache_share": 2,
+		"errors": -1, "operation": -1, "vendor": -1, "hour": -1,
+	} {
+		if got := measureIndex(res, name); got != want {
+			t.Errorf("measureIndex(%s) = %d, want %d", name, got, want)
+		}
+	}
+	if got := measureIndex(&core.QueryResult{Columns: columns(core.QuerySpec{Measures: []string{"calls"}})}, "calls"); got != 0 {
+		t.Errorf("without keys: measureIndex(calls) = %d, want 0", got)
 	}
 }

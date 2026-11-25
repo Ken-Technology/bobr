@@ -57,3 +57,10 @@ const (
 	// Webhook headers.
 	HeaderSignature = "X-Bobr-Signature" // change webhooks: "sha256=" and the hex HMAC-SHA256 of the raw body, when the settings name a webhook_secret_ref
 )
+
+// The tenancy headers. They are in this file because internal/doclint reads the header names that exist from it.
+const (
+	HeaderPick    = "X-Bobr-Pick"    // the model a call picks
+	HeaderPrivacy = "X-Bobr-Privacy" // a call's own privacy requirement: zdr, no-training, region=<label>, comma-separated
+	HeaderPayer   = "X-Bobr-Payer"   // on a call's answer: who paid for its last attempt, operator or tenant
+)
