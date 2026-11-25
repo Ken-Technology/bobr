@@ -44,20 +44,29 @@ func cacheMoney(p core.Price, cacheRead, cacheWrite, cacheWriteLong int64) (savi
 	return savings, premium
 }
 
-// routePrice is the price a row of model spec m on vendor and vendorModel is billed at: the route entry's price
-// when the first entry for that vendor (and that vendor model, when set) has one, else m.Price. An entry's price
+// routePrice is the price a row of model spec m on vendor, vendorModel and lane is billed at: the route entry's
+// price when the entry it ran on has one, else m.Price. That entry is the first for that vendor (and that vendor
+// model, when set) in the row's lane ("" is sync), since each lane's entry carries that lane's price as the gateway
+// bills it; with none in that lane, the first for that vendor and vendor model in any lane. An entry's price
 // replaces the model's whole, as pricing.Pricer reads it.
-func routePrice(m core.ModelSpec, vendor, vendorModel string) core.Price {
+func routePrice(m core.ModelSpec, vendor, vendorModel, lane string) core.Price {
+	if lane == "" {
+		lane = core.LaneSync
+	}
+	var entry *core.RouteVendor
 	for _, tier := range m.Route {
-		for _, rv := range tier.Vendors {
+		for i := range tier.Vendors {
+			rv := &tier.Vendors[i]
 			if rv.Vendor != vendor || (vendorModel != "" && rv.VendorModel != vendorModel) {
 				continue
 			}
-			if rv.Price != nil {
-				return *rv.Price
+			if entry == nil || rv.LaneOf() == lane && entry.LaneOf() != lane {
+				entry = rv
 			}
-			return m.Price
 		}
+	}
+	if entry != nil && entry.Price != nil {
+		return *entry.Price
 	}
 	return m.Price
 }

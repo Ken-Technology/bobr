@@ -7,9 +7,11 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"strings"
 	"testing"
 	"time"
 
+	"github.com/Ken-Technology/bobr/internal/analytics"
 	"github.com/Ken-Technology/bobr/internal/core"
 	"github.com/Ken-Technology/bobr/internal/store"
 	"github.com/Ken-Technology/bobr/internal/testdb"
@@ -136,5 +138,74 @@ func TestCacheMoneyTopNAndCompare(t *testing.T) {
 			t.Errorf("%s by hour: rows sum to %.9f and %.9f, totals %.9f and %.9f", measures[i], cur, prev,
 				*res.Totals.Values[i], *res.Totals.Previous[i])
 		}
+	}
+}
+
+// TestCacheMoneyByLane: a row is priced at its lane's route entry. lane-1 has a sync entry on fake-a with no price
+// (the model's: input 1, cache read 0.1) and a batch entry on the same vendor model at half that; a sync and a batch
+// row of 1000 cache reads each save 0.0009 and 0.00045.
+func TestCacheMoneyByLane(t *testing.T) {
+	st := cacheStore(t)
+	in := core.PutObject{Project: ledgerProject, Kind: core.KindModel, Name: "lane-1", Reason: "test", Actor: "admin", ActorKind: "key",
+		Spec: json.RawMessage(`{"types":["chat"],"price":{"input":1,"cache_read":0.1},"route":[` +
+			`{"vendors":[{"vendor":"fake-a","vendor_model":"lane-1"}]},` +
+			`{"vendors":[{"vendor":"fake-a","vendor_model":"lane-1","lane":"batch","price":{"input":0.5,"cache_read":0.05}}]}]}`)}
+	if _, _, err := st.Put(context.Background(), in); err != nil {
+		t.Fatalf("put lane-1: %v", err)
+	}
+	syncRow := cacheRow("cache.lanes", "lane-1", 1, "fake-a", 1000, 0, queryT0.Add(time.Minute))
+	batchRow := cacheRow("cache.lanes", "lane-1", 1, "fake-a", 1000, 0, queryT0.Add(2*time.Minute))
+	batchRow.Lane = core.LaneBatch
+	queryInsert(t, st, syncRow, batchRow)
+
+	res := queryRun(t, st, queryWindow(core.QuerySpec{Measures: []string{"cache_savings_usd"}, Where: "operation:cache.lanes"}))
+	if got := queryVals(res.Totals.Values); got != "0.001350000" {
+		t.Errorf("totals %s, want 0.001350000: 0.0009 for the sync row and 0.00045 for the batch row", got)
+	}
+}
+
+// TestCacheMoneyFoldsInSQL: with a breakdown the cache statement folds the keys outside the top N in the database,
+// so it returns at most limit + 1 keys however many the window holds, and the folded keys land on _other even when a
+// top key is "" (as a folded key's null scans). Tenant "" has 5 rows and is the one top key; 30 other tenants have
+// one row each. Each row saves 0.0009.
+func TestCacheMoneyFoldsInSQL(t *testing.T) {
+	st := cacheStore(t, `{"input":1,"cache_read":0.1}`)
+	var rows []core.CallRow
+	for i := range 35 {
+		r := cacheRow("cache.fold", "small-1", 1, "fake-a", 1000, 0, queryT0.Add(time.Duration(i)*time.Minute))
+		r.Tenant = ""
+		if i >= 5 {
+			r.Tenant = fmt.Sprintf("t%02d", i)
+		}
+		rows = append(rows, r)
+	}
+	queryInsert(t, st, rows...)
+
+	ctx := context.Background()
+	run, done := st.QueryRunner(ctx)
+	defer done()
+	cacheRows := -1
+	counted := func(ctx context.Context, sql string, args []any) ([][]any, error) {
+		out, err := run(ctx, sql, args)
+		if strings.Contains(sql, "WHERE r.cache_read_tokens > 0") {
+			cacheRows = len(out)
+		}
+		return out, err
+	}
+	q := queryWindow(core.QuerySpec{Measures: []string{"cache_savings_usd"}, By: []string{"tenant"}, Limit: 1, Where: "operation:cache.fold"})
+	res, err := analytics.Run(ctx, ledgerProject, q, time.Now().UTC(), counted)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cacheRows < 1 || cacheRows > 2 {
+		t.Errorf("the cache statement returned %d rows, want at most limit + 1 = 2", cacheRows)
+	}
+	got := map[string]string{"totals": queryVals(res.Totals.Values)}
+	for _, r := range res.Rows {
+		got[r.Keys[0]] = queryVals(r.Values)
+	}
+	want := map[string]string{"": "0.004500000", "_other": "0.027000000", "totals": "0.031500000"}
+	if fmt.Sprint(got) != fmt.Sprint(want) {
+		t.Errorf("rows %v, want %v", got, want)
 	}
 }

@@ -42,8 +42,9 @@ func TestCacheMoney(t *testing.T) {
 	}
 }
 
-// TestRoutePrice: the first route entry for the row's vendor (and vendor model) bills at its own price, whole,
-// when it has one; otherwise the model's price applies.
+// TestRoutePrice: the first route entry for the row's vendor (and vendor model) in the row's lane bills at its own
+// price, whole, when it has one; otherwise the model's price applies. With no entry in the row's lane, the first
+// entry for the vendor in any lane decides.
 func TestRoutePrice(t *testing.T) {
 	model := core.Price{Input: 1, CacheRead: 0.1}
 	entry := core.Price{Input: 3, Output: 4}
@@ -51,24 +52,57 @@ func TestRoutePrice(t *testing.T) {
 		{Vendors: []core.RouteVendor{{Vendor: "fake-a", VendorModel: "small-1"}}},
 		{Vendors: []core.RouteVendor{{Vendor: "fake-b", VendorModel: "small-1-b", Price: &entry}}},
 	}}
-	if got := routePrice(m, "fake-b", "small-1-b"); !reflect.DeepEqual(got, entry) {
+	if got := routePrice(m, "fake-b", "small-1-b", core.LaneSync); !reflect.DeepEqual(got, entry) {
 		t.Errorf("fake-b: %+v, want the entry's price %+v", got, entry)
 	}
 	// Whole: the entry's cache read of 0 falls back to its own input, not to the model's cache read.
-	if s, _ := cacheMoney(routePrice(m, "fake-b", "small-1-b"), 1000, 0, 0); s != 0 {
+	if s, _ := cacheMoney(routePrice(m, "fake-b", "small-1-b", core.LaneSync), 1000, 0, 0); s != 0 {
 		t.Errorf("fake-b savings %v, want 0", s)
 	}
-	if got := routePrice(m, "fake-a", "small-1"); !reflect.DeepEqual(got, model) {
+	if got := routePrice(m, "fake-a", "small-1", core.LaneSync); !reflect.DeepEqual(got, model) {
 		t.Errorf("fake-a with no entry price: %+v, want the model's %+v", got, model)
 	}
-	if got := routePrice(m, "fake-b", "other-model"); !reflect.DeepEqual(got, model) {
+	if got := routePrice(m, "fake-b", "other-model", core.LaneSync); !reflect.DeepEqual(got, model) {
 		t.Errorf("fake-b on another vendor model: %+v, want the model's %+v", got, model)
 	}
-	if got := routePrice(m, "fake-b", ""); !reflect.DeepEqual(got, entry) {
+	if got := routePrice(m, "fake-b", "", core.LaneSync); !reflect.DeepEqual(got, entry) {
 		t.Errorf("fake-b with no vendor model: %+v, want the entry's %+v", got, entry)
 	}
-	if got := routePrice(m, "fake-c", "small-1"); !reflect.DeepEqual(got, model) {
+	if got := routePrice(m, "fake-c", "small-1", core.LaneSync); !reflect.DeepEqual(got, model) {
 		t.Errorf("a vendor off the route: %+v, want the model's %+v", got, model)
+	}
+	// A batch row of a vendor whose only entry is sync: that entry decides.
+	if got := routePrice(m, "fake-b", "small-1-b", core.LaneBatch); !reflect.DeepEqual(got, entry) {
+		t.Errorf("fake-b batch with no batch entry: %+v, want the sync entry's %+v", got, entry)
+	}
+
+	// One vendor and vendor model in two lanes, each lane's entry with its own price or none.
+	batch, flex := core.Price{Input: 0.5, CacheRead: 0.05}, core.Price{Input: 0.7, CacheRead: 0.07}
+	lanes := core.ModelSpec{Price: model, Route: []core.Tier{
+		{Vendors: []core.RouteVendor{{Vendor: "fake-a", VendorModel: "small-1"}}},
+		{Vendors: []core.RouteVendor{{Vendor: "fake-a", VendorModel: "small-1", Lane: core.LaneBatch, Price: &batch}}},
+	}}
+	flexFirst := core.ModelSpec{Price: model, Route: []core.Tier{
+		{Vendors: []core.RouteVendor{{Vendor: "fake-a", VendorModel: "small-1", Lane: core.LaneFlex, Price: &flex}}},
+		{Vendors: []core.RouteVendor{{Vendor: "fake-a", VendorModel: "small-1", Lane: core.LaneSync}}},
+	}}
+	for _, c := range []struct {
+		name string
+		m    core.ModelSpec
+		lane string
+		want core.Price
+	}{
+		{"a batch row bills at the batch entry's price", lanes, core.LaneBatch, batch},
+		{"a sync row bills at the sync entry, which has no price", lanes, core.LaneSync, model},
+		{"a row with no lane is sync", lanes, "", model},
+		{"a flex row with no flex entry: the first entry", lanes, core.LaneFlex, model},
+		{"a sync row after a flex entry: the sync entry", flexFirst, core.LaneSync, model},
+		{"a flex row: the flex entry", flexFirst, core.LaneFlex, flex},
+		{"a batch row with no batch entry: the first entry, flex", flexFirst, core.LaneBatch, flex},
+	} {
+		if got := routePrice(c.m, "fake-a", "small-1", c.lane); !reflect.DeepEqual(got, c.want) {
+			t.Errorf("%s: %+v, want %+v", c.name, got, c.want)
+		}
 	}
 }
 
@@ -100,7 +134,8 @@ func (c *cacheRunner) run(ctx context.Context, sql string, args []any) ([][]any,
 
 // TestCacheMoneyNoCacheMeasure: a query without the two measures runs no extra statement; one with them over no
 // cache rows runs one more and reads no registry; with cache rows it reads each table once, and a version with no
-// change row is priced at the current spec.
+// change row is priced at the current spec. With compare, the comparison window reads no version the current
+// window already read.
 func TestCacheMoneyNoCacheMeasure(t *testing.T) {
 	now := time.Date(2026, 11, 24, 12, 0, 0, 0, time.UTC)
 	ctx := context.Background()
@@ -121,9 +156,9 @@ func TestCacheMoneyNoCacheMeasure(t *testing.T) {
 
 	r = &cacheRunner{width: 2,
 		groups: [][]any{
-			{"small-1", int64(1), "fake-a", "small-1", int64(1000), int64(0), int64(0)},
-			{"small-1", int64(7), "fake-a", "small-1", int64(1000), int64(100), int64(0)}, // no change row: current spec
-			{"ghost-1", int64(0), "fake-a", "ghost-1", int64(1000), int64(0), int64(0)},   // no registry object: 0
+			{"small-1", int64(1), "fake-a", "small-1", "sync", int64(1000), int64(0), int64(0)},
+			{"small-1", int64(7), "fake-a", "small-1", "sync", int64(1000), int64(100), int64(0)}, // no change row: current spec
+			{"ghost-1", int64(0), "fake-a", "ghost-1", "sync", int64(1000), int64(0), int64(0)},   // no registry object: 0
 		},
 		versions: [][]any{{"small-1", int64(1), `{"price":{"input":1,"cache_read":0.1},"route":[]}`}},
 		current:  [][]any{{"small-1", `{"price":{"input":2,"cache_read":0.5,"cache_write":2.5},"route":[]}`}},
@@ -138,5 +173,16 @@ func TestCacheMoneyNoCacheMeasure(t *testing.T) {
 	}
 	if p, s := *res.Rows[0].Values[0], *res.Rows[0].Values[1]; p != 0.00005 || s != 0.00235 {
 		t.Errorf("the one row: premium %v savings %v, want the totals", p, s)
+	}
+
+	// Both windows answer the same groups: the totals of each, then the cache statement and both registry tables
+	// for the current window, and only the cache statement for the comparison window.
+	r.sql = nil
+	q.Compare = ComparePrevious
+	if res, err = Run(ctx, "demo", q, now, r.run); err != nil || len(r.sql) != 6 {
+		t.Fatalf("cache rows with compare: %v, %d statements, want 6:\n%s", err, len(r.sql), strings.Join(r.sql, "\n\n"))
+	}
+	if p, s := *res.Totals.Previous[0], *res.Totals.Previous[1]; p != 0.00005 || s != 0.00235 {
+		t.Errorf("totals previous premium %v savings %v, want 0.00005 0.00235", p, s)
 	}
 }
