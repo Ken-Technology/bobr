@@ -62,6 +62,10 @@ var contractArgs = map[string][]string{
 	"otel replay": {"local", "--since", "1h"},
 	// prompts: prompt set needs one of --text and --file. The name has no / so the --curl check finds the path.
 	"prompt set": {"support-a", "--text", "Hi {{name}}"},
+	// prompt check takes a version number as its second word. The name has no / so the --curl check finds the path.
+	"prompt check": {"support-a", "3"},
+	// outcome add needs exactly one subject.
+	"outcome add": {"--name", "reply", "--unit", "u0001"},
 }
 
 // contractFile is a registry file TestCLIContract writes, which contractLine passes for a File argument
@@ -72,8 +76,16 @@ var contractFile string
 // command (so it has no --dry-run), with the reason. Add one only for a request that changes no config,
 // like posting ledger rows.
 var contractNotAudited = map[string]string{
-	"otel test": "sends one test span to the exporter; changes nothing",
-	"query":     "runs a read-only analytics query; changes nothing",
+	"otel test":   "sends one test span to the exporter; changes nothing",
+	"query":       "runs a read-only analytics query; changes nothing",
+	"outcome add": "posts a business outcome, which is data like a ledger row; changes no config",
+	// prompts
+	"prompt check": "runs the promotion checks and writes nothing",
+
+	"explain cost":   "runs a read-only query: it changes no config",
+	"explain cache":  "runs a read-only query: it changes no config",
+	"explain errors": "runs a read-only query: it changes no config",
+
 	// batch: the job commands.
 	"batch create": "a batch job is not registry config: the job routes have no dry run",
 	"batch add":    "a batch job is not registry config: the job routes have no dry run",
