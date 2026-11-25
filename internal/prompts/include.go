@@ -30,12 +30,15 @@ func includeRefs(spec core.PromptSpec) []core.PromptRef {
 	return out
 }
 
-// includeTokens returns the include tokens of spec's template, first use first, the first of equal refs only.
+// includeTokens returns the include tokens of spec's template, first use first, the first of equal refs only. A
+// set keeps it linear: a template may hold thousands of distinct includes before the limits refuse it.
 func includeTokens(spec core.PromptSpec) []core.TemplateToken {
 	var out []core.TemplateToken
+	seen := map[core.PromptRef]bool{}
 	for _, t := range templatesOf(spec) {
 		for _, tok := range core.ScanTemplate(t) {
-			if tok.Kind == core.TokenInclude && !slices.ContainsFunc(out, func(o core.TemplateToken) bool { return refOf(o) == refOf(tok) }) {
+			if ref := refOf(tok); tok.Kind == core.TokenInclude && !seen[ref] {
+				seen[ref] = true
 				out = append(out, tok)
 			}
 		}
@@ -156,10 +159,26 @@ func variablesOf(spec core.PromptSpec, lookup lookupFunc) ([]core.PromptVariable
 
 // mergedVariables is variablesOf, with root naming spec in a refusal.
 func mergedVariables(root string, spec core.PromptSpec, lookup lookupFunc) ([]core.PromptVariable, error) {
+	_, _, _, vars, err := expandWithVariables(root, spec, lookup)
+	return vars, err
+}
+
+// expandWithVariables is expand and mergedVariables in one walk: the snapshot resolves each version it holds with
+// it, so a version's tree is walked once per reload.
+func expandWithVariables(root string, spec core.PromptSpec, lookup lookupFunc) (text string, messages []core.PromptMessage,
+	includes []core.PromptVersionRef, vars []core.PromptVariable, err error) {
 	w := &walker{lookup: lookup}
-	if _, _, err := w.walk(spec); err != nil {
-		return nil, err
+	if text, messages, err = w.walk(spec); err != nil {
+		return "", nil, nil, nil, err
 	}
+	if vars, err = w.variables(root, spec); err != nil {
+		return "", nil, nil, nil, err
+	}
+	return text, messages, w.includes, vars, nil
+}
+
+// variables merges the variables of the tree w walked from spec, root naming spec in a refusal.
+func (w *walker) variables(root string, spec core.PromptSpec) ([]core.PromptVariable, error) {
 	type kept struct {
 		v        core.PromptVariable
 		declared bool
@@ -188,7 +207,7 @@ func mergedVariables(root string, spec core.PromptSpec, lookup lookupFunc) ([]co
 		return nil, err
 	}
 	for i, inc := range w.includes {
-		if err := add(fmt.Sprintf("%s v%d", inc.Name, inc.Version), w.specs[i]); err != nil {
+		if err := add(versionName(inc.Name, inc.Version), w.specs[i]); err != nil {
 			return nil, err
 		}
 	}
@@ -197,6 +216,14 @@ func mergedVariables(root string, spec core.PromptSpec, lookup lookupFunc) ([]co
 		out = append(out, k.v)
 	}
 	return out, nil
+}
+
+// versionName names one version of a prompt in a message: "name vN", or name alone for version 0 (a draft).
+func versionName(name string, version int64) string {
+	if version == 0 {
+		return name
+	}
+	return fmt.Sprintf("%s v%d", name, version)
 }
 
 // checkIncludes decides whether spec, written as a version of prompt name, may be stored against st, the state
@@ -208,8 +235,11 @@ func mergedVariables(root string, spec core.PromptSpec, lookup lookupFunc) ([]co
 // would make one after a move, and a move is checked far less than a write.
 func checkIncludes(st *state, name string, spec core.PromptSpec) error {
 	tokens := includeTokens(spec)
-	if len(tokens) == 0 {
+	switch {
+	case len(tokens) == 0:
 		return nil
+	case len(tokens) > maxIncludes: // before any lookup: each distinct include is at least one expanded
+		return core.Errorf(core.ErrInvalid, "the template has more than %d includes", maxIncludes)
 	}
 	for _, tok := range tokens {
 		if _, _, err := st.lookup(refOf(tok)); err != nil {
@@ -217,21 +247,12 @@ func checkIncludes(st *state, name string, spec core.PromptSpec) error {
 		}
 	}
 
-	edges := map[string][]string{}
-	link := func(from string, s core.PromptSpec) {
-		for _, r := range includeRefs(s) {
-			if !slices.Contains(edges[from], r.Name) {
-				edges[from] = append(edges[from], r.Name)
-			}
+	edges := nameEdges(st)
+	for _, r := range includeRefs(spec) {
+		if !slices.Contains(edges[name], r.Name) {
+			edges[name] = append(edges[name], r.Name)
 		}
 	}
-	for _, pname := range sortedKeys(st.prompts) {
-		p := st.prompts[pname]
-		for _, v := range sortedKeys(p.specs) {
-			link(pname, p.specs[v])
-		}
-	}
-	link(name, spec)
 	for _, tok := range tokens {
 		if path := namePath(edges, tok.Name, name, map[string]bool{}); path != nil {
 			return core.Errorf(core.ErrInvalid, "include %s makes a cycle: %s", tok.Text, strings.Join(append([]string{name}, path...), " -> "))
@@ -240,6 +261,63 @@ func checkIncludes(st *state, name string, spec core.PromptSpec) error {
 
 	_, err := mergedVariables(name, spec, st.lookup) // expands spec too
 	return err
+}
+
+// nameEdges is the graph of prompt names: an edge from each prompt st holds to each prompt that a version st holds
+// of it includes, in order of first use.
+func nameEdges(st *state) map[string][]string {
+	edges := map[string][]string{}
+	for _, name := range sortedKeys(st.prompts) {
+		p := st.prompts[name]
+		for _, v := range sortedKeys(p.specs) {
+			for _, r := range includeRefs(p.specs[v]) {
+				if !slices.Contains(edges[name], r.Name) {
+					edges[name] = append(edges[name], r.Name)
+				}
+			}
+		}
+	}
+	return edges
+}
+
+// checkIncluders decides whether a batch that writes or relabels the prompts in changed leaves every version that
+// st, the state after the batch, holds of them and of the prompts that include them able to expand: a new version,
+// a moved label or a version a label newly names changes what an include of that prompt expands to, and
+// checkIncludes sees only the version written. Each held version of a prompt in changed, and each held version
+// whose includes reach one by name, is resolved as the snapshot resolves it; the first that fails is refused,
+// wrapping core.ErrInvalid.
+func checkIncluders(st *state, changed []string) error {
+	edges := nameEdges(st)
+	into := map[string][]string{} // the edges reversed
+	for _, from := range sortedKeys(edges) {
+		for _, to := range edges[from] {
+			into[to] = append(into[to], from)
+		}
+	}
+	reach := map[string]bool{} // the names with a path to one in changed, those included
+	queue := slices.Clone(changed)
+	for len(queue) > 0 {
+		n := queue[0]
+		queue = queue[1:]
+		if reach[n] {
+			continue
+		}
+		reach[n] = true
+		queue = append(queue, into[n]...)
+	}
+	for _, name := range sortedKeys(st.prompts) {
+		p := st.prompts[name]
+		for _, v := range sortedKeys(p.specs) {
+			spec := p.specs[v]
+			if !slices.Contains(changed, name) && !slices.ContainsFunc(includeRefs(spec), func(r core.PromptRef) bool { return reach[r.Name] }) {
+				continue
+			}
+			if _, err := st.resolve(name, v, spec); err != nil {
+				return core.Errorf(core.ErrInvalid, "prompt %s would no longer expand: %s", versionName(name, v), err.Error())
+			}
+		}
+	}
+	return nil
 }
 
 // namePath returns a path of names from from to to along edges, both ends included; nil when there is none.

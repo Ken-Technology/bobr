@@ -6,7 +6,9 @@ package prompts
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"reflect"
+	"strings"
 	"testing"
 
 	"github.com/Ken-Technology/bobr/internal/core"
@@ -135,4 +137,83 @@ func TestSnapshotIncludedVariables(t *testing.T) {
 	if p.Hash != hashPrompt(p) {
 		t.Fatal("the hash does not cover the merged variables")
 	}
+}
+
+func TestCheckIncludesVariables(t *testing.T) {
+	st := demoStore(t)
+	write(t, st, putObj(core.KindPrompt, "support/tone", `{"type":"text","text":"Be {{plan}}.","variables":[{"name":"plan","required":false,"default":"pro"}]}`),
+		labels("support/tone", `{"production":1}`))
+
+	spec := core.PromptSpec{Type: "text", Text: "On {{plan}}. {{> support/tone}}", Variables: []core.PromptVariable{optional("plan", "free")}}
+	const want = `variable plan has default "free" in support/x and "pro" in support/tone v1`
+	wantInvalid(t, checkWrite(t, st, "support/x", spec), want)
+	b, err := json.Marshal(spec)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantRefused(t, put(guardedStore(st), as(core.RoleAdmin, putObj(core.KindPrompt, "support/x", string(b)))), core.ErrInvalid, want)
+
+	// Equal defaults merge.
+	spec.Variables = []core.PromptVariable{optional("plan", "pro")}
+	if err := checkWrite(t, st, "support/x", spec); err != nil {
+		t.Fatalf("equal defaults: %v", err)
+	}
+}
+
+func TestCheckIncludesCountsFirst(t *testing.T) {
+	// More than 50 distinct includes are refused before any is looked up.
+	many := func(n int) core.PromptSpec {
+		var b strings.Builder
+		for i := range n {
+			fmt.Fprintf(&b, "{{> a/p%d}}", i)
+		}
+		return txt(b.String())
+	}
+	wantInvalid(t, checkIncludes(&state{}, "p", many(51)), "the template has more than 50 includes")
+	wantInvalid(t, checkIncludes(&state{}, "p", many(50)), "include {{> a/p0}}: prompt a/p0 does not exist")
+}
+
+func TestCheckIncluders(t *testing.T) {
+	st := demoStore(t)
+	w := guardedStore(st)
+	admin := func(p core.PutObject) core.PutObject { return as(core.RoleAdmin, p) }
+	refused := func(p core.PutObject, want string) {
+		t.Helper()
+		last := lastChange(t, st)
+		wantRefused(t, put(w, admin(p)), core.ErrInvalid, want)
+		if lastChange(t, st) != last {
+			t.Fatal("a refused write wrote")
+		}
+	}
+	mood := func(name, text, def string) core.PutObject {
+		return putObj(core.KindPrompt, name, `{"type":"text","text":`+quote(text)+`,"variables":[{"name":"mood","required":false,"default":"`+def+`"}]}`)
+	}
+
+	// A label move to a version whose default clashes with an includer's.
+	write(t, w, admin(text("support/tone", "Be brief.")), admin(labels("support/tone", `{"production":1}`)),
+		admin(mood("support/reply-system", "Hi, {{mood}}. {{> support/tone}}", "neutral")),
+		admin(mood("support/tone", "Be {{mood}}.", "calm")))
+	refused(labels("support/tone", `{"production":2}`),
+		`prompt support/reply-system v1 would no longer expand: variable mood has default "neutral" in support/reply-system v1 and "calm" in support/tone v2`)
+	write(t, w, admin(mood("support/tone", "Be {{mood}}.", "neutral")), admin(labels("support/tone", `{"production":3}`)))
+
+	// A label moved back to an old version that closes a cycle no held version made.
+	write(t, w, admin(text("x/a", "A1")), admin(labels("x/a", `{"production":1}`)),
+		admin(text("x/b", "B1 {{> x/a}}")), admin(text("x/b", "B2")), admin(labels("x/b", `{"production":2}`)),
+		admin(text("x/a", "A2 {{> x/b}}")), admin(labels("x/a", `{"production":2}`)))
+	refused(labels("x/b", `{"production":1}`), "prompt x/a v2 would no longer expand: include {{> x/b}} makes a cycle: x/b -> x/a -> x/b")
+
+	// A new version that an include of the newest takes at once.
+	write(t, w, admin(text("y/b", "B1")),
+		admin(putObj(core.KindPrompt, "y/a", `{"type":"text","text":"A {{plan}} {{> y/b@latest}}","variables":[{"name":"plan","required":false,"default":"free"}]}`)))
+	refused(putObj(core.KindPrompt, "y/b", `{"type":"text","text":"B {{plan}}","variables":[{"name":"plan","required":false,"default":"pro"}]}`),
+		`prompt y/a v1 would no longer expand: variable plan has default "free" in y/a v1 and "pro" in y/b v2`)
+
+	// A new version that nests an includer deeper than 5 levels.
+	write(t, w, admin(text("c/p6", "end")), admin(text("c/p5", "5")))
+	for i := 4; i >= 0; i-- {
+		write(t, w, admin(text(fmt.Sprintf("c/p%d", i), fmt.Sprintf("%d {{> c/p%d@latest}}", i, i+1))))
+	}
+	refused(text("c/p5", "5 {{> c/p6@latest}}"),
+		"prompt c/p0 v1 would no longer expand: includes nest deeper than 5 levels: c/p1 -> c/p2 -> c/p3 -> c/p4 -> c/p5 -> c/p6")
 }

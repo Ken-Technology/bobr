@@ -176,7 +176,7 @@ func TestSnapshotDeletedVersion(t *testing.T) {
 	}
 }
 
-func TestSnapshotLeavesOutIncludes(t *testing.T) {
+func TestSnapshotLeavesOutBrokenInclude(t *testing.T) {
 	st := demoStore(t)
 	write(t, st, text("a", "Plain words"), text("d", "Start {{> a}}"))
 	var buf bytes.Buffer

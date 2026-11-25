@@ -60,3 +60,16 @@ func TestLoadDraft(t *testing.T) {
 		}
 	}
 }
+
+func TestLoadDraftPinnedInclude(t *testing.T) {
+	// A draft may pin a version no held version names: an old one, with no label.
+	st := demoStore(t)
+	write(t, st, text("support/footer", "F1"), text("support/footer", "F2"))
+	p, err := LoadDraft(context.Background(), st, "demo", "support/draft", core.PromptSpec{Type: "text", Text: "X {{> support/footer@v1}}"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p.Text != "X F1" || len(p.Includes) != 1 || p.Includes[0] != (core.PromptVersionRef{Name: "support/footer", Version: 1}) {
+		t.Fatalf("draft = %+v", p)
+	}
+}

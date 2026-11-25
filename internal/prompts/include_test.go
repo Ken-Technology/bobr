@@ -5,9 +5,11 @@ package prompts
 
 import (
 	"errors"
+	"fmt"
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/Ken-Technology/bobr/internal/core"
 )
@@ -257,4 +259,22 @@ func TestVariablesOf(t *testing.T) {
 	}
 	_, err = variablesOf(txt("{{> v/none}}"), plan.lookup)
 	wantInvalid(t, err, "include {{> v/none}}: prompt v/none does not exist")
+}
+
+func TestIncludeRefsManyDistinct(t *testing.T) {
+	// A template at the stored maximum can hold some 20,000 distinct includes, which the guard reads before its
+	// limits refuse them: reading them stays linear.
+	const n = 20000
+	var b strings.Builder
+	for i := range n {
+		fmt.Fprintf(&b, "{{>a@v%d}}", i+1)
+	}
+	start := time.Now()
+	refs := includeRefs(txt(b.String()))
+	if elapsed := time.Since(start); elapsed > 2*time.Second {
+		t.Fatalf("includeRefs of %d distinct includes took %s", n, elapsed)
+	}
+	if len(refs) != n || refs[0] != (core.PromptRef{Name: "a", Version: 1}) || refs[n-1] != (core.PromptRef{Name: "a", Version: n}) {
+		t.Fatalf("includeRefs = %d refs, first %+v", len(refs), refs[0])
+	}
 }
