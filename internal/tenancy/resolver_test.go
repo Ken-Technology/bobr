@@ -187,7 +187,9 @@ func TestResolverStubsFailClosed(t *testing.T) {
 		}
 	}
 
-	wantInvalid("a call pick", resolve(call(func(in *core.ResolveInput) { in.Pick = "large-1" })), "picks are not built yet")
+	if err, rf := resolve(call(func(in *core.ResolveInput) { in.Pick = "large-1" })), (*core.Refusal)(nil); !errors.As(err, &rf) || rf.Code != core.CodePickNotAllowed {
+		t.Errorf("a call pick the list does not allow: %v, want a %s refusal", err, core.CodePickNotAllowed)
+	}
 	wantPrivacy("the call's own requirement", resolve(call(func(in *core.ResolveInput) { in.Privacy = &core.PrivacyNeed{Regions: []string{"eu"}} })))
 	wantPrivacy("the operation's requirement", resolve(call(func(in *core.ResolveInput) { in.Operation = "secure.reply" })))
 	wantPrivacy("an override's requirement", resolve(call(func(in *core.ResolveInput) {
@@ -202,8 +204,13 @@ func TestResolverStubsFailClosed(t *testing.T) {
 	}))
 	_, err := settingsPrivacy.Resolve(context.Background(), testSnap(), call())
 	wantPrivacy("Settings.Privacy from the inner resolver", err)
-	wantInvalid("a tenant with a key for a route vendor", resolve(call(func(in *core.ResolveInput) { in.Tenant = "acme" })),
-		"tenant keys are not built yet")
+	{ // tenancy 09: the key step's guard holds until the call path opens tenant keys (task 03)
+		oldOpens := callPathOpensKeys
+		t.Cleanup(func() { callPathOpensKeys = oldOpens })
+		callPathOpensKeys = func() bool { return false }
+		wantInvalid("a tenant with a key for a route vendor", resolve(call(func(in *core.ResolveInput) { in.Tenant = "acme" })),
+			"tenant keys are not built yet")
+	}
 	if err := resolve(call(func(in *core.ResolveInput) { in.Tenant = "beta" })); err != nil {
 		t.Errorf("a tenant whose key is for another vendor: %v", err)
 	}

@@ -14,7 +14,6 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/Ken-Technology/bobr/internal/core"
-	"github.com/Ken-Technology/bobr/internal/store"
 	"github.com/Ken-Technology/bobr/internal/testdb"
 )
 
@@ -126,31 +125,6 @@ func TestLoadTenancy(t *testing.T) {
 	if empty.TenantKeys == nil || empty.TenantKeyIDs == nil || empty.Picks == nil ||
 		len(empty.TenantKeys)+len(empty.TenantKeyIDs)+len(empty.Picks) != 0 {
 		t.Errorf("a project with none: %+v %+v %+v, want three empty maps", empty.TenantKeys, empty.TenantKeyIDs, empty.Picks)
-	}
-}
-
-// TestTenancyStubs: every tenancy store method answers ErrNotBuilt, a not-found error, until its task merges. The
-// PG has no pool: no stub touches the database.
-func TestTenancyStubs(t *testing.T) {
-	ctx := context.Background()
-	st := &store.PG{}
-	a := core.Audit{Reason: "r", Actor: "ci", ActorKind: "key"}
-	errs := map[string]error{}
-	_, _, errs["PutTenantKey"] = st.PutTenantKey(ctx, core.TenantKey{Project: "demo", Tenant: "acme", Vendor: "fake-a"}, a)
-	_, _, errs["SetTenantKeyMode"] = st.SetTenantKeyMode(ctx, "demo", "acme", "fake-a", core.KeyModeExclusive, a)
-	_, _, errs["RevokeTenantKey"] = st.RevokeTenantKey(ctx, "demo", "acme", "fake-a", a)
-	_, _, errs["ListTenantKeys"] = st.ListTenantKeys(ctx, "demo", "", "", 0, "")
-	_, errs["TenantKeyHealth"] = st.TenantKeyHealth(ctx, "demo", []string{"tk_a"}, time.Now())
-	_, _, errs["PutPick"] = st.PutPick(ctx, core.Pick{Project: "demo", Operation: "support.reply", Tenant: "acme", Model: "large-1"}, a)
-	_, _, errs["DeletePick"] = st.DeletePick(ctx, core.Pick{Project: "demo", Operation: "support.reply", Tenant: "acme"}, a)
-	_, _, errs["ListPicks"] = st.ListPicks(ctx, "demo", core.PickFilter{})
-	if len(errs) != 8 {
-		t.Fatalf("checked %d methods, want 8", len(errs))
-	}
-	for name, err := range errs {
-		if !errors.Is(err, core.ErrNotFound) || !errors.Is(err, store.ErrNotBuilt) {
-			t.Errorf("%s answered %v, want ErrNotBuilt", name, err)
-		}
 	}
 }
 

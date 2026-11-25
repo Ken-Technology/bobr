@@ -1,0 +1,62 @@
+// Copyright 2026 The bobr Authors
+// SPDX-License-Identifier: Apache-2.0
+
+package core
+
+import (
+	"context"
+	"time"
+)
+
+// TraceStore is the agent-trace part of core.Store. *store.PG implements it in
+// internal/store/observability_trace*.go; each method answers store.ErrNotBuilt until its task lands.
+// Every method pins project in its predicate.
+type TraceStore interface {
+	// PutSpans stores spans, skipping one whose (project, trace id, span id) is stored (ON CONFLICT DO NOTHING),
+	// and answers how many it stored. Task 41.
+	PutSpans(ctx context.Context, spans []SpanRecord) (inserted int, err error)
+	// TraceSpans answers the stored spans of one trace. Task 41.
+	TraceSpans(ctx context.Context, project, traceID string) ([]SpanRecord, error)
+	// SpanCounts answers the spans stored per trace id. Task 43.
+	SpanCounts(ctx context.Context, project string, traceIDs []string) (map[string]int, error)
+	// SensitiveSpans answers which stored spans, by (trace id, span id), are sensitive. Task 43.
+	SensitiveSpans(ctx context.Context, project string, keys [][2]string) (map[[2]string]bool, error)
+	// PutMedia stores a media item's row and sealed bytes, or answers the id of the project's copy with the same
+	// SHA-256 and existed true. Task 44.
+	PutMedia(ctx context.Context, m TraceMedia, sealed []byte) (id string, existed bool, err error)
+	// GetMedia answers a media item of trace_media and its sealed bytes. Task 44.
+	GetMedia(ctx context.Context, project, id string) (TraceMedia, []byte, error)
+	// MarkMediaUploaded stores an uploaded media item's sealed bytes and its upload time. Task 44.
+	MarkMediaUploaded(ctx context.Context, project, id string, sealed []byte, at time.Time) error
+	// RefreshTraces recomputes up to limit summaries of traces_dirty, oldest marks first, and answers how many. Task 45.
+	RefreshTraces(ctx context.Context, limit int) (n int, err error)
+	// GetTrace answers a trace's summary from traces, or built on the spot (Stale) when it is not there yet. Task 45.
+	GetTrace(ctx context.Context, project, traceID string) (*TraceSummary, error)
+	// DeleteTracesBefore deletes up to batch traces that started before before, with their spans, comments and
+	// media, and answers the rows deleted. Task 45.
+	DeleteTracesBefore(ctx context.Context, project string, before time.Time, batch int) (int64, error)
+	// DeleteCaptures deletes the captures of these ids (spans' text) and answers how many. Task 45.
+	DeleteCaptures(ctx context.Context, project string, ids []string) (int64, error)
+	// DeleteExpiredMedia deletes the trace_media rows that expired by now, in every project, and answers how many. Task 45.
+	DeleteExpiredMedia(ctx context.Context, now time.Time) (int64, error)
+	// ListTraces answers one page of trace summaries and the next page's cursor ("" on the last). Task 46.
+	ListTraces(ctx context.Context, project string, f TraceFilter) ([]TraceSummary, string, error)
+	// ListSessions answers one page of sessions and the next page's cursor. Task 48.
+	ListSessions(ctx context.Context, project string, f ListFilter) ([]SessionSummary, string, error)
+	// GetSession answers a session and its traces. Task 48.
+	GetSession(ctx context.Context, project, sessionID string) (*SessionSummary, []TraceSummary, error)
+	// ListUsers answers one page of users and the next page's cursor. Task 48.
+	ListUsers(ctx context.Context, project string, f ListFilter) ([]UserSummary, string, error)
+	// GetUser answers one user. Task 48.
+	GetUser(ctx context.Context, project, userID string) (*UserSummary, error)
+	// PutComment stores a comment of trace_comments with its sealed text. Task 51.
+	PutComment(ctx context.Context, c TraceComment, sealed []byte) error
+	// ListComments answers the comments on a trace, a span of it, or a session, each with Sealed set. Task 51.
+	ListComments(ctx context.Context, project, traceID, spanID, sessionID string) ([]TraceComment, error)
+	// DeleteComment deletes author's comment, or any author's with any. Task 51.
+	DeleteComment(ctx context.Context, project, id, author string, any bool) error
+	// DeleteTrace deletes one trace and everything of it, and writes one trace_deletion change. Task 52.
+	DeleteTrace(ctx context.Context, project, traceID string, dryRun bool, a Audit) (TraceDeletion, error)
+	// DeleteTraces deletes the traces f selects and everything of them, and writes one trace_deletion change. Task 52.
+	DeleteTraces(ctx context.Context, project string, f TraceFilter, dryRun bool, a Audit) (TraceDeletion, error)
+}

@@ -53,11 +53,16 @@ type anthropicError struct {
 	} `json:"error"`
 }
 
-// writeJSON writes v as JSON with the status and Content-Type: application/json.
+// writeJSON writes v as JSON with the status and Content-Type: application/json. The status goes out first,
+// so a value JSON cannot encode leaves the body empty: the route's log line then carries the error.
 func writeJSON(w http.ResponseWriter, status int, v any) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)
-	_ = json.NewEncoder(w).Encode(v)
+	if err := json.NewEncoder(w).Encode(v); err != nil {
+		if rec, ok := w.(*recorder); ok {
+			rec.err = err
+		}
+	}
 }
 
 // writeError writes one error in format f.
@@ -163,6 +168,11 @@ func callErrorStatus(err error) (status int, code string) {
 // A *core.Refusal (a pick, a tenant key, a key bound to another tenant) is
 // answered with its own status, code and message in every format, its kind in
 // "kind" in FormatAdmin, and x-should-retry: false.
+//
+// A call whose last attempt failed on a tenant's key (tenantKeyRejected) answers
+// 502 tenant_key_rejected in every format, with the row's kind in "kind" in
+// FormatAdmin, x-should-retry: false and no Retry-After: it says whose credential
+// failed, and an SDK never retries it.
 func (a *API) writeCallError(w http.ResponseWriter, f ErrorFormat, res *CallResult) {
 	if rf := refusalOf(res.Err); rf != nil { // tenancy: a refusal is answered with its own status, code, kind and message
 		w.Header().Set(core.HeaderShouldRetry, "false")
@@ -171,6 +181,15 @@ func (a *API) writeCallError(w http.ResponseWriter, f ErrorFormat, res *CallResu
 			return
 		}
 		writeError(w, f, rf.Status, rf.Code, rf.Message)
+		return
+	}
+	if msg, kind, ok := tenantKeyRejected(res); ok { // tenancy: whose credential failed; never retried, nor on the operator's key
+		w.Header().Set(core.HeaderShouldRetry, "false")
+		if f == FormatAdmin {
+			writeJSON(w, http.StatusBadGateway, adminError{Error: errorDetail{Code: core.CodeTenantKeyRejected, Message: msg, Kind: kind}})
+			return
+		}
+		writeError(w, f, http.StatusBadGateway, core.CodeTenantKeyRejected, msg)
 		return
 	}
 	status, code := callErrorStatus(res.Err)
@@ -211,6 +230,22 @@ func (a *API) writeCallError(w http.ResponseWriter, f ErrorFormat, res *CallResu
 	}
 	w.Header().Set(core.HeaderShouldRetry, retry)
 	writeError(w, f, status, code, msg)
+}
+
+// tenantKeyRejected answers the code of a call whose last attempt failed on a tenant's key: the vendor refused
+// the key (auth, billing) or its circuit is open. ok is false for every other call.
+func tenantKeyRejected(res *CallResult) (msg string, kind core.ErrorKind, ok bool) {
+	if len(res.Rows) == 0 {
+		return "", "", false
+	}
+	row := res.Rows[len(res.Rows)-1]
+	switch {
+	case row.TenantKeyID == "":
+		return "", "", false
+	case row.ErrorKind == core.ErrAuth, row.ErrorKind == core.ErrBilling, row.ErrorKind == core.ErrCircuitOpen:
+		return fmt.Sprintf("the tenant's key for %s was refused by the vendor (%s)", row.Vendor, row.ErrorKind), row.ErrorKind, true
+	}
+	return "", "", false
 }
 
 // callErrorMessage is the message of a failed call whose error is a *core.VendorError:

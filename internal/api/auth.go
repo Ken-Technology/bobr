@@ -32,7 +32,7 @@ func principal(r *http.Request) core.Principal {
 }
 
 // wrap is the per-route chain: recover a panic (500 internal, logged), check the key unless rt.Role is RoleNone,
-// then the route's role (checkRole), call rt.Handler, then log one line.
+// then the route's role (checkRole) and a bound key's tenant query (boundQuery), call rt.Handler, then log one line.
 func (a *API) wrap(rt Route) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		start := time.Now()
@@ -48,6 +48,9 @@ func (a *API) wrap(rt Route) http.Handler {
 					writeError(rec, rt.Format, http.StatusInternalServerError, "internal", "internal error; the server log has the details")
 				}
 			}
+			if rec.err != nil {
+				a.p.Log.Error("answer not written", "route", rt.Pattern, "status", rec.code(), "err", rec.err)
+			}
 			// Never a query string, a header value or a body.
 			a.p.Log.Info("http", "method", r.Method, "route", rt.Pattern, "status", rec.code(),
 				"ms", time.Since(start).Milliseconds(), "project", p.Project, "key", p.Name)
@@ -61,6 +64,9 @@ func (a *API) wrap(rt Route) http.Handler {
 				return
 			}
 			if !a.checkRole(rec, rt, p) {
+				return
+			}
+			if !boundQuery(rec, r, rt, p) { // tenancy: a bound key's tenant query, on the routes that take one
 				return
 			}
 			ctx = context.WithValue(ctx, principalKey{}, p)
@@ -115,7 +121,7 @@ func (a *API) authenticate(w http.ResponseWriter, r *http.Request, f ErrorFormat
 		writeError(w, f, http.StatusUnauthorized, "unauthorized", "invalid API key")
 		return core.Principal{}, false
 	}
-	return core.Principal{Project: k.Project, Name: k.Name, Kind: "key", Role: k.Role}, true
+	return core.Principal{Project: k.Project, Name: k.Name, Kind: "key", Role: k.Role, Tenant: k.Tenant, Grants: k.Grants}, true
 }
 
 // bearer returns the token of "Authorization: Bearer <token>", or "".
@@ -156,10 +162,11 @@ func hashKey(plaintext string) string {
 	return hex.EncodeToString(sum[:])
 }
 
-// recorder remembers the status a handler wrote, for the log line.
+// recorder remembers the status a handler wrote, and an answer writeJSON could not write, for the log line.
 type recorder struct {
 	http.ResponseWriter
 	status int
+	err    error
 }
 
 func (r *recorder) WriteHeader(code int) {
