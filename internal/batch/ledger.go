@@ -1,0 +1,166 @@
+// Copyright 2026 The bobr Authors
+// SPDX-License-Identifier: Apache-2.0
+
+package batch
+
+import (
+	"context"
+	"math"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/Ken-Technology/bobr/internal/core"
+	"github.com/Ken-Technology/bobr/internal/redact"
+)
+
+// The one ledger function of the scheduler. Every ledger row it records for a batch row (an answer, a refused
+// admission, a failed vendor batch, a late answer) is built here, and the attempt is appended to the row's
+// attempt list in the same store write as the row's move.
+
+// attempt is one attempt of a batch row to record.
+type attempt struct {
+	Job      *core.BatchJob
+	Res      *core.Resolved
+	Chunk    *core.BatchChunk
+	Target   core.Target
+	Row      core.BatchRow
+	Attempt  int
+	Status   string // "ok" | "error" | "refused"
+	Kind     core.ErrorKind
+	Message  string
+	HTTP     int
+	Usage    core.Usage
+	Started  time.Time
+	Ended    time.Time
+	Prepared *prepared        // nil when the row was never prepared
+	Budget   *core.BudgetMark // from the admission
+	Move     core.RowMove     // the row's move; recordAttempt sets its Attempt and SyncEquivUSD
+	Settle   func(float64)    // nil for none
+}
+
+// recordAttempt builds the attempt's ledger row (the Spec's table), prices it, applies the row's move with
+// the attempt appended in one store write, records the ledger row, calls Observer.CallEnded with that
+// one row, and settles the admission with the cost. When the move moved no row (a repeat), the ledger
+// row is still recorded (its external_id makes it a no-op), and the observer and settle are skipped.
+func recordAttempt(ctx context.Context, tk *Tick, a attempt) error {
+	_, err := recordAttempts(ctx, tk, []attempt{a})
+	return err
+}
+
+// recordAttempts records attempts of one job's rows as recordAttempt records one, with every row's move in
+// one store write: an ingest page is one write. It answers the seqs whose move applied; a seq named twice
+// counts for its first attempt only. A failed write still records every ledger row (a billed answer is never
+// dropped, and a repeat is a no-op) and skips the observer and settle, which run when the write is retried (the
+// book keeps a row's admission until its move applied).
+func recordAttempts(ctx context.Context, tk *Tick, as []attempt) (map[int64]bool, error) {
+	if len(as) == 0 {
+		return map[int64]bool{}, nil
+	}
+	rows := make([]core.CallRow, len(as))
+	moves := make([]core.RowMove, len(as))
+	for i, a := range as {
+		rows[i] = callRow(tk, a)
+		at := core.BatchAttemptOf(rows[i])
+		m := a.Move
+		m.Seq, m.Attempt, m.SyncEquivUSD = a.Row.Seq, &at, 0
+		if a.Res != nil {
+			if usd, ok := tk.Env.Steps.Accountant.SyncEquivalent(tk, a.Res, a.Chunk.Vendor, a.Usage); ok {
+				m.SyncEquivUSD = usd
+			}
+		}
+		moves[i] = m
+	}
+	seqs, err := tk.store().AppendAttempts(ctx, as[0].Job.ID, moves)
+	moved := make(map[int64]bool, len(seqs))
+	for _, seq := range seqs {
+		moved[seq] = true
+	}
+	done := make(map[int64]bool, len(as))
+	for i, a := range as {
+		tk.Parts.Ledger.Record(rows[i]) // returns at once: the writer queues it
+		if err != nil || !moved[a.Row.Seq] || done[a.Row.Seq] {
+			continue
+		}
+		done[a.Row.Seq] = true
+		tk.Parts.Observer.CallEnded(core.CallEnd{CallID: a.Row.ID, Project: a.Job.Project,
+			Trace: core.TraceContext{TraceID: rows[i].TraceID, Sampled: true}, Resolved: a.Res,
+			StartedAt: a.Started, EndedAt: a.Ended, Rows: []core.CallRow{rows[i]}})
+		if a.Settle != nil {
+			a.Settle(rows[i].CostUSD)
+		}
+	}
+	return moved, err
+}
+
+// callRow is the ledger row of one attempt, priced. It never holds row text: a.Message is bobr's own words or
+// the vendor's, and is left out of a sensitive row.
+func callRow(tk *Tick, a attempt) core.CallRow {
+	id := a.Row.ID
+	if a.Attempt > 1 {
+		id = core.NewID() // the first attempt's row holds the call id
+	}
+	c := a.Chunk
+	row := core.CallRow{
+		ID: id, CallID: a.Row.ID, Attempt: a.Attempt, Project: a.Job.Project, StartedAt: a.Started,
+		Operation: a.Job.Operation, Type: core.TypeChat, Model: c.Model,
+		Vendor: c.Vendor, VendorModel: c.VendorModel, Tier: c.Tier, FellBack: a.Attempt > 1,
+		Status: a.Status, ErrorKind: a.Kind, HTTPStatus: a.HTTP, Usage: a.Usage, CostSource: core.CostNone,
+		LatencyMS: max(a.Ended.Sub(a.Started).Milliseconds(), 0), CacheStatus: core.CacheOff,
+		Tenant: a.Row.Tenant, Entity: a.Row.Entity, UnitKey: a.Row.Unit, Trusted: true, Source: core.SourceGateway,
+		ExternalID: "batch:" + c.ID + ":" + strconv.FormatInt(a.Row.Seq, 10), Sensitive: a.Row.Sensitive,
+		Lane: core.LaneBatch, JobID: a.Job.ID, TraceID: strings.ReplaceAll(a.Row.ID, "-", ""), Caller: a.Job.CreatedBy,
+		Payer: core.PayerOperator, // a vendor batch goes out with the vendor's own key, never a tenant's
+	}
+	var model core.ModelSpec
+	if res := a.Res; res != nil {
+		row.Operation, row.Group, row.Variant, row.Type = res.Operation, res.Group, res.Variant, res.Type
+		row.Model, row.ModelVersion, row.ConfigHash, row.Experiment = res.ModelName, res.ModelVersion, res.ConfigHash, res.Experiment
+		row.Family, row.CatalogModel, row.Sensitive = res.Model.Family, res.Model.Catalog, row.Sensitive || res.Sensitive
+		model = res.Model
+		if res.ModelName != c.Model { // the vendor ran the chunk's model: its price is the one billed
+			if spec, ok := chunkModel(tk, a.Job.Project, c.Model); ok {
+				model = spec
+			}
+		}
+	}
+	if p := a.Prepared; p != nil {
+		row.ThinkingAsked, row.ThinkingSent = p.ThinkingAsked, p.ThinkingSent
+		row.PromptName, row.PromptVersion = p.Prompt.Name, p.Prompt.Version
+	}
+	if m := a.Budget; m != nil {
+		row.BudgetAction, row.BudgetName = m.Action, m.Budget
+	}
+	if !row.Sensitive {
+		row.ErrorMessage = cut(redact.Text(a.Message, a.Target.APIKey), maxMessage)
+	}
+	if hasUsage(a.Usage) {
+		// The chunk's batch entry: its price is the batch price.
+		usd, src := tk.Parts.Pricer.Cost(model, a.Target.Route, a.Usage)
+		row.CostUSD, row.CostSource = round9(usd), src
+	}
+	return row
+}
+
+// chunkModel is the snapshot's spec of a chunk's model; false when there is none to read.
+func chunkModel(tk *Tick, project, model string) (core.ModelSpec, bool) {
+	reg := tk.registry()
+	if reg == nil {
+		return core.ModelSpec{}, false
+	}
+	snap, err := reg.Snapshot(project)
+	if err != nil {
+		return core.ModelSpec{}, false
+	}
+	spec, ok := snap.Models[model]
+	return spec, ok
+}
+
+// hasUsage reports whether the vendor billed anything for an attempt, as the call pipeline counts it.
+func hasUsage(u core.Usage) bool {
+	return u.InputTokens != 0 || u.CacheReadTokens != 0 || u.CacheWriteTokens != 0 || u.CacheWriteLongTokens != 0 ||
+		u.ReasoningTokens != 0 || u.OutputTokens != 0 || u.Units != 0 || u.VendorCostUSD != nil
+}
+
+// round9 is usd rounded to 9 decimal places, as the call pipeline rounds a cost.
+func round9(usd float64) float64 { return math.Round(usd*1e9) / 1e9 }
