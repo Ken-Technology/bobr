@@ -36,7 +36,7 @@
 .cap .cap-track i{display:block;height:100%;max-width:100%;border-radius:6px;background:var(--violet)}
 .cap .cap-track b{position:absolute;top:-3px;bottom:-3px;width:2px;margin-left:-1px;border-radius:2px;background:var(--text)}
 .cap .cap-scale{position:absolute;right:0;top:9px;font-size:10.5px;line-height:1;color:var(--faint)}
-.cap .cap-lt{flex:none;min-width:66px;font-size:13px;color:var(--text-2);white-space:nowrap}
+.cap .cap-lt{flex:none;min-width:72px;font-size:13px;color:var(--text-2);white-space:nowrap}
 
 /* holds */
 .cap .cap-holds{margin:6px 0 0;padding:0;list-style:none}
@@ -49,10 +49,10 @@
   .cap .cap-bar .filter{flex-basis:100%;max-width:none}
   .cap .cap-bar .seg{margin:0}
   .cap .cap-th{display:none}
-  .cap .cap-r{grid-template-columns:minmax(0,1fr) auto;grid-template-areas:"nm src" "lim fl";gap:6px 12px;padding:10px 14px 14px}
+  .cap .cap-r{grid-template-columns:minmax(0,1fr) 108px;grid-template-areas:"nm src" "lim fl";gap:6px 12px;padding:10px 14px 14px}
   .cap .cap-nm{grid-area:nm;padding:0}
   .cap .cap-lim{grid-area:lim}
-  .cap .cap-fl{grid-area:fl;font-size:12.5px;color:var(--muted);white-space:nowrap}
+  .cap .cap-fl{grid-area:fl;font-size:12.5px;color:var(--muted);white-space:nowrap;text-align:right}
   .cap .cap-u{display:inline}
   .cap .cap-rates{grid-area:src;justify-content:flex-end}
   .cap .cap-rt,.cap .cap-429,.cap .cap-share{display:none}
