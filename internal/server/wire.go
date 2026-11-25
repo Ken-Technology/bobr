@@ -15,6 +15,7 @@ import (
 	abjob "github.com/Ken-Technology/bobr/internal/ab/job"
 	"github.com/Ken-Technology/bobr/internal/adapter/anthropic"
 	"github.com/Ken-Technology/bobr/internal/adapter/deepgram"
+	"github.com/Ken-Technology/bobr/internal/adapter/mapped"
 	"github.com/Ken-Technology/bobr/internal/adapter/mistral"
 	"github.com/Ken-Technology/bobr/internal/adapter/openai"
 	"github.com/Ken-Technology/bobr/internal/adapter/wire"
@@ -149,6 +150,8 @@ func Wire(cfg config.Config, st core.Store, log *slog.Logger, version string) (a
 	}
 	p.Jobs = append(p.Jobs, respCache.HitsJob())
 	p.Closers = append(p.Closers, respCache.Close)
+	p.CacheAdmin = respcache.NewAdmin(p.Store, p.Clock)
+	p.Jobs = append(p.Jobs, respcache.SweepJob())
 	// The cache planner (internal/promptcache): one step per line. Cache tasks 07 (Fingerprint, Record),
 	// 12 (Source, Apply) and 13 (Hold) each change their own lines.
 	cachePlanner := promptcache.Chain{
@@ -214,6 +217,8 @@ func Wire(cfg config.Config, st core.Store, log *slog.Logger, version string) (a
 	p.Adapters["deepgram"] = deepgram.New(client)
 
 	p.Adapters["mistral"] = mistral.New(client)
+
+	p.Adapters["mapped"] = mapped.New(client)
 
 	verdicts := verdict.New(p.Store, p.Registry, p.Clock, log, verdict.Options{})
 	p.Verdicts = verdicts
