@@ -146,14 +146,24 @@ func Wire(cfg config.Config, st core.Store, log *slog.Logger, version string) (a
 	}
 	p.Jobs = append(p.Jobs, respCache.HitsJob())
 	p.Closers = append(p.Closers, respCache.Close)
+	// Prompt fingerprints (cache task 07): computed on the call path, written off it.
+	cacheKeyer, err := respcache.NewKeyer(cfg.MasterKey)
+	if err != nil {
+		return api.Parts{}, err
+	}
+	cacheFingerprints := promptcache.NewFingerprinter(cacheKeyer.NewMAC, cacheKeyer.ComponentHashes, p.Clock)
+	cacheRecorder := promptcache.NewRecorder(promptcache.RecorderConfig{Store: p.Store, Registry: p.Registry,
+		Fingerprint: cacheFingerprints, Clock: p.Clock, Log: log})
+	p.Jobs = append(p.Jobs, cacheRecorder.Job())
+	p.Closers = append(p.Closers, cacheRecorder.Close)
 	// The cache planner (internal/promptcache): one step per line. Cache tasks 07 (Fingerprint, Record),
 	// 12 (Source, Apply) and 13 (Hold) each change their own lines.
 	cachePlanner := promptcache.Chain{
-		Fingerprint: promptcache.NoFingerprint{},
+		Fingerprint: cacheFingerprints,
 		Source:      promptcache.NoSource{},
 		Apply:       promptcache.NoApply{},
 		Hold:        promptcache.NoHold{},
-		Record:      promptcache.NoRecord{},
+		Record:      cacheRecorder,
 	}
 	// The alerter the cache jobs raise their events through: cache task 22 replaces this line, 16 and 21 take it.
 	var cacheAlerter promptcache.Alerter = promptcache.NoAlerter{}
