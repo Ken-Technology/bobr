@@ -105,10 +105,10 @@ func startMove(t *testing.T, follow string, wrap func(in core.PutObject) error, 
 	return &mvServer{catalogServer: srv, a: a}
 }
 
-// vendorsRun runs the vendors source of project demo.
+// vendorsRun runs the vendors source of project demo, probing with the API as the sync route does.
 func (m *mvServer) vendorsRun(t *testing.T) modelcat.RunResult {
 	t.Helper()
-	rr, err := m.Parts.Catalog.Run(context.Background(), "vendors", "demo", modelcat.RunOptions{})
+	rr, err := m.Parts.Catalog.Run(context.Background(), "vendors", "demo", modelcat.RunOptions{Prober: api.New(m.Parts)})
 	if err != nil || rr.Run.Status != "ok" {
 		t.Fatalf("vendors run: %+v %v", rr.Run, err)
 	}

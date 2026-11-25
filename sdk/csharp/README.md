@@ -1,6 +1,6 @@
 # bobr for C#
 
-A thin C# client for a bobr gateway. It has the five methods every bobr SDK has: call, stream, resolve, report and flush. When the gateway is down, it calls the operation's first vendor directly with the last config it resolved. It targets .NET 10 and references no package: `HttpClient` and `System.Text.Json` come with the framework.
+A thin C# client for a bobr gateway. It has the seven methods every bobr SDK has: call, stream, resolve, report, flush, outcome and check budgets. When the gateway is down, it calls the operation's first vendor directly with the last config it resolved. It targets .NET 10 and references no package: `HttpClient` and `System.Text.Json` come with the framework.
 
 It is not on NuGet yet. Reference the project from your app:
 
@@ -63,6 +63,37 @@ Console.WriteLine($"{reply.Cache.Status} {reply.Cache.Reason} {reply.Cache.AgeSe
 ```
 
 Every call and stream result has `Cache`, a `CacheResult`: `Status` (`off`, `hit`, `miss`, `partial`, `bypass`, `refresh`, or a value added later), `Reason` (why, such as `not_found`, `too_old`, `no_cache` or `no_tenant`; `""` when there is none) and `AgeSeconds` (on a hit, how old the stored answer is; else 0). A hit costs 0 and has no vendor. A direct call while the gateway is down has no response cache: its status is `off`.
+
+## Budgets
+
+When a budget acted on a call, every call and stream result has `Budget`, a `BudgetMark` read from bobr's `X-Bobr-Budget` header; it is null when no budget acted on the call, on a direct call, and when the header does not parse:
+
+```csharp
+var reply = await bobr.CallAsync(new CallRequest { Operation = "support.reply", Messages = [new Message("user", "Hi")], Tenant = "acme" });
+if (reply.Budget is { } b)
+{
+    // BudgetMark { Name = support-tenants, Bucket = tenant=acme, Used = 0.83, Remaining = 51.2, Resets = 1764547200, Action = over }
+    Console.WriteLine($"{b.Name}: {b.Used:P0} used, {b.Action}");
+}
+```
+
+`Used` is the share of the limit used, `Remaining` what is left in the budget's metric (dollars, tokens or calls), `Resets` when the window resets in Unix seconds (null for a total window), and `Action` one of `rerouted`, `switched`, `over` and `blocked`, read as a plain string.
+
+`CheckBudgetsAsync` asks bobr how its budgets would treat one call now, so the app can ask how much a tenant has left before it queues work. A `call` key may use it, as it may `ResolveAsync`. The answer has the typed fields, and `Raw`, bobr's JSON as it was sent:
+
+```csharp
+var check = await bobr.CheckBudgetsAsync(new BudgetCheckQuery { Operation = "support.reply", Tenant = "acme" });
+if (!check.WouldAdmit)
+{
+    Console.WriteLine($"over budget, switching to {check.SwitchTo ?? "nothing"}");
+}
+foreach (var bucket in check.Budgets)
+{
+    Console.WriteLine($"{bucket.Budget} {bucket.Bucket}: {bucket.Remaining} {bucket.Metric} left of {bucket.Limit} ({(bucket.Hard ? "hard" : "soft")})");
+}
+```
+
+A call a hard budget blocks throws a `BobrException` with `Code` `budget_exceeded` (status 429). It is final: do not retry it; wait `RetryAfter`, when the window resets, or ask a person to raise the budget.
 
 ## When the gateway is down
 

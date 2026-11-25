@@ -84,6 +84,9 @@ func TestTraceRoutesNotBuilt(t *testing.T) {
 	srv := servertest.Start(t)
 	keys := rolesKeys(t, srv)
 	for _, pattern := range traceAdminRoutes {
+		if pattern == "GET /admin/v1/traces/{trace_id}" { // built by task 41: traces_test.go
+			continue
+		}
 		resp, body := doPattern(t, srv, pattern, "Authorization", "Bearer "+keys[core.RoleAdmin], core.HeaderReason, "test")
 		wantError(t, resp, body, http.StatusNotFound, "not_found", pattern+" is not built yet")
 	}

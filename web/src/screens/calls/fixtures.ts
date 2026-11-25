@@ -1,50 +1,55 @@
 // Copyright 2026 The bobr Authors
 // SPDX-License-Identifier: Apache-2.0
 
-// Invented calls for `pnpm demo`: about 40 calls over the last two hours. Every seventh call fell
-// back after a failed first attempt, two calls timed out, and one answer hit the token limit. The
-// support calls kept their text; one capture was cut to the size limit. Only fixtures mode loads
-// this file.
+// Invented calls for `pnpm demo`: about 40 calls over the last two hours, on the routes and prices
+// of the registry's demo data (src/screens/registry/fixtures.ts). Every seventh call fell back after
+// a failed first attempt, and one of them failed for good, its model having no other vendor; two
+// more calls failed on every vendor of their route, and one answer hit the token limit. The support
+// calls kept their text; one capture was cut to the size limit. Only fixtures mode loads this file.
 import type { ApiRequest } from '../../api/client';
 import type { CallRow, CaptureText, Usage } from '../../api/types';
 import type { FixtureRoute } from '../../fixtures/transport';
 
 type ErrorKind = NonNullable<CallRow['error_kind']>;
 
-interface Op { op: string; group: string; type: 'chat' | 'embedding' | 'rerank'; model: string; ms: number; sensitive?: boolean }
+// A route entry: the vendor, its name for the model, and the tier (0 is the first).
+type Entry = [vendor: string, vendorModel: string, tier: number];
 
+interface Op { op: string; group: string; type: 'chat' | 'embedding' | 'rerank'; model: string; ms: number; route: Entry[]; sensitive?: boolean }
+
+// Each operation's route, in the order the gateway tries it: its model's route in the registry, less
+// what the operation rules out. support.reply needs zero retention, which fake-c does not offer;
+// agents.plan sets its vendors to fake-c, then fake-a, one per tier.
+const LARGE: Entry[] = [['fake-a', 'fake-a/large-1', 0], ['fake-b', 'large-1-b', 0]];
 const OPS: Op[] = [
-  { op: 'support.reply', group: 'support', type: 'chat', model: 'large-1', ms: 1500 },
-  { op: 'search.embed', group: 'search', type: 'embedding', model: 'embed-1', ms: 90 },
-  { op: 'support.classify', group: 'support', type: 'chat', model: 'small-1', ms: 380 },
-  { op: 'search.rerank', group: 'search', type: 'rerank', model: 'small-2', ms: 210 },
-  { op: 'agents.plan', group: 'agents', type: 'chat', model: 'large-1', ms: 4800, sensitive: true },
-  { op: 'support.reply', group: 'support', type: 'chat', model: 'large-1', ms: 1500 },
+  { op: 'support.reply', group: 'support', type: 'chat', model: 'large-1', ms: 1500, route: LARGE },
+  { op: 'search.embed', group: 'search', type: 'embedding', model: 'embed-1', ms: 90, route: [['fake-a', 'fake-a/embed-1', 0]] },
+  { op: 'support.classify', group: 'support', type: 'chat', model: 'small-1', ms: 380, route: [['fake-b', 'small-1-b', 0], ['fake-a', 'fake-a/small-1', 1]] },
+  { op: 'search.rerank', group: 'search', type: 'rerank', model: 'small-2', ms: 210, route: [['fake-a', 'fake-a/small-2', 0], ['fake-b', 'small-2-b', 0]] },
+  { op: 'agents.plan', group: 'agents', type: 'chat', model: 'large-1', ms: 4800, route: [['fake-c', 'c-large-1', 0], ['fake-a', 'fake-a/large-1', 1]], sensitive: true },
+  { op: 'support.reply', group: 'support', type: 'chat', model: 'large-1', ms: 1500, route: LARGE },
 ];
 
-// Each model's first vendor and the one it falls back to, with the vendor's model name.
-const ROUTES: Record<string, [string, string][]> = {
-  'large-1': [['fake-a', 'a-large'], ['fake-b', 'b-large']],
-  'small-1': [['fake-b', 'b-small'], ['fake-c', 'c-small']],
-  'small-2': [['fake-c', 'c-small-2'], ['fake-a', 'a-small-2']],
-  'embed-1': [['fake-a', 'a-embed'], ['fake-c', 'c-embed']],
+// Each model's price in the registry, in dollars per million tokens.
+interface Price { input: number; cache_read?: number; cache_write?: number; reasoning?: number; output?: number }
+const PRICES: Record<string, Price> = {
+  'large-1': { input: 3, cache_write: 3.75, output: 15 },
+  'small-1': { input: 0.2, cache_read: 0.05, output: 0.8 },
+  'small-2': { input: 0.4, output: 1.6, reasoning: 2 },
+  'embed-1': { input: 0.02 },
 };
 
-// Dollars per million tokens: input, cache read, output.
-const PRICES: Record<string, [number, number, number]> = {
-  'large-1': [3, 0.3, 15],
-  'small-1': [0.15, 0.015, 0.6],
-  'small-2': [0.1, 0.01, 0.4],
-  'embed-1': [0.1, 0, 0],
-};
+interface Failure { kind: ErrorKind; http?: number; ms: number; message: string }
 
-const FALLBACKS: { kind: ErrorKind; http: number; ms: number; message: string }[] = [
-  { kind: 'rate_limit', http: 429, ms: 180, message: 'Too many requests. Try again in 2 seconds.' },
-  { kind: 'server_error', http: 503, ms: 420, message: 'The service is overloaded.' },
-  { kind: 'empty_output', http: 200, ms: 900, message: '' },
-];
+const RATE_LIMIT: Failure = { kind: 'rate_limit', http: 429, ms: 180, message: 'Too many requests. Try again in 2 seconds.' };
+const SERVER_ERROR: Failure = { kind: 'server_error', http: 503, ms: 420, message: 'The service is overloaded.' };
+const EMPTY: Failure = { kind: 'empty_output', http: 200, ms: 900, message: '' };
+const TIMEOUT: Failure = { kind: 'timeout', ms: 30000, message: '' };
+const FALLBACKS = [RATE_LIMIT, SERVER_ERROR, EMPTY];
 
-const TIMEOUTS = new Set([12, 28]);
+// Two calls failed on every vendor of their route.
+const FAILED: Record<number, Failure[]> = { 12: [TIMEOUT, RATE_LIMIT], 28: [SERVER_ERROR, TIMEOUT] };
+
 // Tenancy: three support.reply calls required zero retention (so their text was never kept), one ran
 // on its tenant's own key, and one ran large-1 though its stored pick was small-2 (a stale pick).
 const ZERO_RETENTION = new Set([11, 17, 23]);
@@ -76,11 +81,19 @@ function usage(op: string, i: number): Usage {
   }
 }
 
-function cost(model: string, u: Usage): number {
-  const [input, read, output] = PRICES[model];
-  const tokens = (u.input_tokens ?? 0) * input + (u.cache_read_tokens ?? 0) * read + (u.cache_write_tokens ?? 0) * input * 1.25
-    + ((u.output_tokens ?? 0) + (u.reasoning_tokens ?? 0)) * output;
-  return Math.round(tokens) / 1e6;
+// priced is an attempt's cost as bobr bills it: a cache price of 0 bills at input, and is then an
+// estimate; reasoning at 0 bills at output; no usage costs 0 with source none.
+function priced(model: string, u: Usage): Pick<CallRow, 'cost_usd' | 'cost_source'> {
+  const p = PRICES[model];
+  const read = u.cache_read_tokens ?? 0;
+  const write = u.cache_write_tokens ?? 0;
+  const think = u.reasoning_tokens ?? 0;
+  const out = u.output_tokens ?? 0;
+  if (!(u.input_tokens ?? 0) && !read && !write && !think && !out) return { cost_usd: 0, cost_source: 'none' };
+  const usd = ((u.input_tokens ?? 0) * p.input + read * (p.cache_read || p.input) + write * (p.cache_write || p.input)
+    + think * (p.reasoning || p.output || 0) + out * (p.output ?? 0)) / 1e6;
+  const estimate = (read > 0 && !p.cache_read) || (write > 0 && !p.cache_write);
+  return { cost_usd: Math.round(usd * 1e9) / 1e9, cost_source: estimate ? 'estimate' : 'price_table' };
 }
 
 // raw is the usage object a vendor in OpenAI's shape sends.
@@ -97,16 +110,23 @@ function withRaw(vendor: string, u: Usage): Usage {
   return vendor === 'fake-a' && u.input_tokens ? { ...u, raw: raw(u) } : u;
 }
 
-// makeCall is call i's rows in attempt order; call 0 is the newest.
+// failuresOf is call i's failed attempts, in route order: when there are as many as route entries,
+// the call failed.
+function failuresOf(i: number): Failure[] {
+  if (FAILED[i]) return FAILED[i];
+  return i % 7 === 2 ? [FALLBACKS[Math.floor(i / 7) % FALLBACKS.length]] : [];
+}
+
+// makeCall is call i's rows in attempt order; call 0 is the newest. Each attempt takes the next entry
+// of the operation's route; a call whose route runs out ends on its last failure.
 function makeCall(i: number): CallRow[] {
   const o = OPS[i % OPS.length];
   const id = uuid(i * 16 + 1);
   const u = usage(o.op, i);
-  const [first, backup] = ROUTES[o.model];
   const reply = o.op === 'support.reply';
   const base: CallRow = {
     call_id: id, project: 'demo', operation: o.op, group: o.group, type: o.type, model: o.model, model_version: 3,
-    variant: reply ? (i % 2 ? 'b' : 'a') : 'default', cost_source: 'price_table', cache_status: 'off', trusted: true, source: 'gateway',
+    variant: reply ? (i % 2 ? 'b' : 'a') : 'default', cache_status: 'off', trusted: true, source: 'gateway',
     ...(reply && { prompt_name: 'reply', prompt_version: i % 2 ? 8 : 7, tenant: i % 3 ? 'tenant-a' : 'tenant-b', entity: `ticket-${5200 + i}` }),
     ...(o.sensitive && { sensitive: true }),
     payer: i === TENANT_PAID ? 'tenant' : 'operator',
@@ -116,30 +136,29 @@ function makeCall(i: number): CallRow[] {
   };
   let t = NOW - (i * 180 + ((i * 37) % 120) + 20) * 1000;
   const rows: CallRow[] = [];
+  const failures = failuresOf(i).slice(0, o.route.length);
+  const attempts = Math.min(failures.length + 1, o.route.length);
 
-  const fellBack = i % 7 === 2;
-  if (fellBack) {
-    const f = FALLBACKS[Math.floor(i / 7) % FALLBACKS.length];
-    const billed = f.kind === 'empty_output' ? { ...NONE, input_tokens: u.input_tokens } : NONE;
-    rows.push({
-      ...base, id, attempt: 1, started_at: iso(t), vendor: first[0], vendor_model: first[1], status: 'error', error_kind: f.kind,
-      http_status: f.http, ...(f.message && { error_message: f.message }), tier: 0, usage: withRaw(first[0], billed),
-      cost_usd: cost(o.model, billed), latency_ms: f.ms,
-    });
-    t += f.ms + 40;
-  }
-
-  const [vendor, vendorModel] = fellBack ? backup : first;
-  const last: CallRow = {
-    ...base, id: fellBack ? uuid(i * 16 + 2) : id, attempt: fellBack ? 2 : 1, started_at: iso(t), vendor, vendor_model: vendorModel,
-    tier: fellBack ? 1 : 0, ...(fellBack && { fell_back: true }),
-  };
-  if (TIMEOUTS.has(i)) {
-    rows.push({ ...last, status: 'error', error_kind: 'timeout', usage: NONE, cost_usd: 0, latency_ms: 30000 });
-  } else {
+  for (let n = 0; n < attempts; n++) {
+    const [vendor, vendorModel, tier] = o.route[n];
+    const attempt: CallRow = {
+      ...base, id: n ? uuid(i * 16 + 1 + n) : id, attempt: n + 1, started_at: iso(t), vendor, vendor_model: vendorModel, tier,
+      ...(n > 0 && { fell_back: true }),
+    };
+    const f = failures[n];
+    if (f) {
+      // An empty answer is billed for its input; any other failure has no usage.
+      const billed = f.kind === 'empty_output' ? { ...NONE, input_tokens: u.input_tokens } : NONE;
+      rows.push({
+        ...attempt, status: 'error', error_kind: f.kind, ...(f.http && { http_status: f.http }), ...(f.message && { error_message: f.message }),
+        usage: withRaw(vendor, billed), ...priced(o.model, billed), latency_ms: f.ms,
+      });
+      t += f.ms + 40;
+      continue;
+    }
     const done = i === CUT_OFF ? { ...u, output_tokens: 512 } : u;
     rows.push({
-      ...last, status: 'ok', usage: withRaw(vendor, done), cost_usd: cost(o.model, done), latency_ms: o.ms + ((i * 97) % Math.ceil(o.ms * 0.6)),
+      ...attempt, status: 'ok', usage: withRaw(vendor, done), ...priced(o.model, done), latency_ms: o.ms + ((i * 97) % Math.ceil(o.ms * 0.6)),
       ...(o.type === 'chat' && { finish_reason: i === CUT_OFF ? 'length' : 'stop' }),
       ...(o.group === 'support' && !ZERO_RETENTION.has(i) && { has_capture: true }),
     });
