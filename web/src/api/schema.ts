@@ -1074,7 +1074,30 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** How a question's verdicts moved from day to day */
+        /**
+         * How a question's verdicts moved from day to day
+         * @description Needs the `read` role. Reads the key's project's daily verdict sums of
+         *     one operation and, per question, kind and vendor, compares each day's
+         *     value with the 14 days before it, pooled (their answers summed, so a
+         *     day with more answers weighs more), and with the other vendors of the
+         *     same question on the same day. A vendor's models add up. A day's
+         *     value is the share of true for a boolean question (0 to 1), the mean
+         *     level index for a score question, and the total variation distance
+         *     from the baseline's distribution for a choice question (0 to 1, with
+         *     a baseline of 0).
+         *
+         *     A score question's value and baseline are its mean level index, from
+         *     0 to levels - 1, not scaled to 0 to 1: the stored sums keep no level
+         *     count. `threshold` applies to that number as is.
+         *
+         *     Flags, each when both sides have at least `min` answers: `shift`
+         *     when the value moved `threshold` or more from its baseline;
+         *     `abstain` when the abstain rate rose by 0.1 or more; `disagree` when
+         *     two vendors' values on the same day differ by `threshold` or more
+         *     (for a choice question, the total variation distance between their
+         *     two distributions). `shift` and `disagree` count answered verdicts;
+         *     `abstain` counts every answer.
+         */
         get: operations["getVerdictDrift"];
         put?: never;
         post?: never;
@@ -5743,6 +5766,71 @@ export interface components {
         CallVerdicts: {
             call_id: string;
             verdicts: components["schemas"]["VerdictRow"][];
+        };
+        /**
+         * @description One vendor's answers to one question on one day, against the 14 days
+         *     before it and against the other vendors of the same question. It
+         *     holds names, days, counts and values, never item text.
+         */
+        DriftRow: {
+            operation: string;
+            /** @description The question id. */
+            question: string;
+            /**
+             * @description `boolean`, `choice` or `score`. A question id seen with two kinds
+             *     has a row for each. A client must accept a value it does not know.
+             */
+            kind: string;
+            vendor: string;
+            /**
+             * Format: date
+             * @description The UTC day.
+             */
+            day: string;
+            /**
+             * Format: int64
+             * @description The answers that day, abstained ones included.
+             */
+            n: number;
+            /**
+             * Format: int64
+             * @description The abstained answers that day.
+             */
+            abstained: number;
+            /**
+             * @description The share of true (boolean), the mean level index from 0 to
+             *     levels - 1 (score), or the total variation distance from the
+             *     baseline's distribution (choice). Null when every answer
+             *     abstained, and for a choice question when the baseline has no
+             *     answered verdict. Rounded to 6 decimals.
+             */
+            value: number | null;
+            /**
+             * Format: int64
+             * @description The answers in the 14 days before, abstained ones included.
+             */
+            baseline_n: number;
+            /**
+             * @description The value of the 14 days before, pooled; 0 for a choice question.
+             *     Null when those days hold no answered verdict.
+             */
+            baseline: number | null;
+            /** @description abstained / n. */
+            abstain_rate: number;
+            /** @description The abstain rate of the 14 days before. Null when baseline_n is 0. */
+            baseline_abstain_rate: number | null;
+            /** @description Choice only. Each option's share of the day's answered verdicts. */
+            distribution?: {
+                [key: string]: number;
+            };
+            /** @description Choice only. Each option's share of the baseline's answered verdicts. */
+            baseline_distribution?: {
+                [key: string]: number;
+            };
+            /** @description Empty when no flag applies, never null. */
+            flags: ("shift" | "abstain" | "disagree")[];
+            /** @description The vendors it disagrees with on that day, sorted. */
+            disagree_with?: string[];
         };
         /** @description One item to judge. It has exactly one of `text`, `json` and `parts`. */
         EvalItem: {
@@ -14603,20 +14691,43 @@ export interface operations {
     };
     getVerdictDrift: {
         parameters: {
-            query?: never;
+            query: {
+                /** @description The operation. */
+                operation: string;
+                /** @description One question id. Empty is every question. */
+                question?: string;
+                /** @description How many days the report shows, ending today (UTC). */
+                days?: number;
+                /** @description The answers both sides need for a flag. */
+                min?: number;
+                /**
+                 * @description How far a value must move from its baseline, or from another
+                 *     vendor's, to be flagged. A score question's value is its mean
+                 *     level index, not 0 to 1.
+                 */
+                threshold?: number;
+            };
             header?: never;
             path?: never;
             cookie?: never;
         };
         requestBody?: never;
         responses: {
-            /** @description The daily verdict sums. Adapters task 21 fills this in. */
+            /**
+             * @description One row per question, kind, vendor and day shown that has
+             *     answers, sorted by question, kind, vendor and day.
+             */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": {
+                        rows: components["schemas"]["DriftRow"][];
+                    };
+                };
             };
+            400: components["responses"]["Invalid"];
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
