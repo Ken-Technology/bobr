@@ -7,6 +7,7 @@ import (
 	"math"
 	"strings"
 	"testing"
+	"unicode/utf8"
 
 	"github.com/Ken-Technology/bobr/internal/core"
 )
@@ -84,6 +85,38 @@ y 5
 `
 	if got != want {
 		t.Fatalf("Write:\n%s\nwant:\n%s", got, want)
+	}
+}
+
+// TestWriteDropsTypeMismatch: a sample whose type differs from the first sample of its name is dropped, so a
+// histogram's lines never land under a counter's TYPE line.
+func TestWriteDropsTypeMismatch(t *testing.T) {
+	got := write(t, []core.Metric{
+		{Name: "x", Help: "X", Type: "counter", Labels: map[string]string{"k": "a"}, Value: 1},
+		{Name: "x", Help: "X", Type: "histogram", Labels: map[string]string{"k": "b"}, Buckets: []float64{1}, Counts: []uint64{1}, Count: 1, Sum: 1},
+		{Name: "x", Help: "X", Type: "counter", Labels: map[string]string{"k": "c"}, Value: 3},
+	})
+	want := `# HELP x X
+# TYPE x counter
+x{k="a"} 1
+x{k="c"} 3
+`
+	if got != want {
+		t.Fatalf("Write:\n%s\nwant:\n%s", got, want)
+	}
+}
+
+// TestWriteInvalidUTF8: invalid UTF-8 in help text and label values comes out as U+FFFD, so the scrape parses.
+func TestWriteInvalidUTF8(t *testing.T) {
+	got := write(t, []core.Metric{
+		{Name: "x", Help: "bad \xff help", Type: "gauge", Labels: map[string]string{"k": "a\xffb"}, Value: 1},
+	})
+	want := "# HELP x bad \uFFFD help\n# TYPE x gauge\nx{k=\"a\uFFFDb\"} 1\n"
+	if got != want {
+		t.Fatalf("Write = %q, want %q", got, want)
+	}
+	if !utf8.ValidString(got) {
+		t.Fatalf("Write = %q, not valid UTF-8", got)
 	}
 }
 

@@ -179,27 +179,6 @@ func TestObserverOverhead(t *testing.T) {
 	}
 }
 
-// TestObserverSent: the rows that are not sent attempts.
-func TestObserverSent(t *testing.T) {
-	for _, c := range []struct {
-		row  core.CallRow
-		want bool
-	}{
-		{core.CallRow{Status: "ok", HTTPStatus: 200}, true},
-		{core.CallRow{Status: "error", ErrorKind: core.ErrTimeout}, true},
-		{core.CallRow{Status: "refused", ErrorKind: core.ErrBadRequest}, false},
-		{core.CallRow{Status: "error", ErrorKind: core.ErrCircuitOpen}, false},
-		{core.CallRow{Status: "error", ErrorKind: core.ErrLimited}, false},
-		{core.CallRow{Status: "error", ErrorKind: core.ErrBudget}, false},
-		{core.CallRow{Status: "error", ErrorKind: core.ErrPrivacy}, false},
-		{core.CallRow{Status: "error", ErrorKind: core.ErrLimited, HTTPStatus: 429}, true},
-	} {
-		if got := sent(c.row); got != c.want {
-			t.Errorf("sent(%s %s %d) = %v, want %v", c.row.Status, c.row.ErrorKind, c.row.HTTPStatus, got, c.want)
-		}
-	}
-}
-
 // TestObserverTTFT: an ok streamed row with a TTFT is one observation; a row with TTFT 0 or a failed one is none.
 func TestObserverTTFT(t *testing.T) {
 	o := NewObserver()
@@ -253,6 +232,46 @@ func TestObserverOperationCap(t *testing.T) {
 		t.Errorf("op-000 in a = %v, want 2", m.Value)
 	}
 	find(t, all, "bobr_calls_total", map[string]string{"project": "b", "operation": "op-b", "status": "ok"})
+}
+
+// TestObserverModelCap: a project's first 200 models keep their names on bobr_attempts_total and any later
+// one is _other, so calls refused before they resolve, which carry the model their request named, cannot grow
+// the series without end; another project has its own 200.
+func TestObserverModelCap(t *testing.T) {
+	o := NewObserver()
+	refused := func(project, model string) {
+		o.CallEnded(core.CallEnd{Project: project, StartedAt: ms(0), EndedAt: ms(1), Rows: []core.CallRow{
+			{Operation: "op", Model: model, Status: "refused", ErrorKind: core.ErrBadRequest, StartedAt: ms(0)},
+		}})
+	}
+	for i := range 201 {
+		refused("a", fmt.Sprintf("model-%03d", i))
+	}
+	refused("a", "model-000")
+	refused("a", "model-201")
+	refused("b", "model-b")
+	all := o.Metrics()
+
+	named, other := 0, 0.0
+	for _, m := range series(all, "bobr_attempts_total") {
+		switch {
+		case m.Labels["project"] != "a":
+		case m.Labels["model"] == "_other":
+			other = m.Value
+		default:
+			named++
+		}
+	}
+	if named != 200 || other != 2 {
+		t.Errorf("bobr_attempts_total in a: %d named series and _other %v, want 200 and 2", named, other)
+	}
+	labels := func(project, model string) map[string]string {
+		return map[string]string{"project": project, "vendor": "", "model": model, "status": "refused", "error_kind": "bad_request"}
+	}
+	if m := find(t, all, "bobr_attempts_total", labels("a", "model-000")); m.Value != 2 {
+		t.Errorf("model-000 in a = %v, want 2", m.Value)
+	}
+	find(t, all, "bobr_attempts_total", labels("b", "model-b"))
 }
 
 // TestObserverConcurrent: calls from many goroutines while another reads the metrics, under -race.

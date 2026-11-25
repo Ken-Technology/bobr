@@ -18,6 +18,14 @@ const MaxOperations = 200
 // OtherOperation is the operation label of a project's operations past its first MaxOperations.
 const OtherOperation = "_other"
 
+// MaxModels is how many distinct model label values a project keeps on bobr_attempts_total; any later one is
+// OtherModel. A call refused before it resolves carries the model its request named, so without the cap a
+// caller could grow the series without end.
+const MaxModels = 200
+
+// OtherModel is the model label of a project's models past its first MaxModels.
+const OtherModel = "_other"
+
 // The histogram bounds, in seconds.
 var (
 	durationBounds = []float64{0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10, 30, 60, 120, 300}
@@ -67,6 +75,7 @@ func (f *histFamily) observe(project string, v float64) {
 type Observer struct {
 	mu       sync.Mutex
 	ops      map[string]map[string]struct{} // project: the operations that keep their name
+	models   map[string]map[string]struct{} // project: the models that keep their name
 	calls    map[callKey]float64
 	attempts map[attemptKey]float64
 	cost     map[costKey]float64
@@ -86,6 +95,7 @@ var (
 func NewObserver() *Observer {
 	return &Observer{
 		ops:      map[string]map[string]struct{}{},
+		models:   map[string]map[string]struct{}{},
 		calls:    map[callKey]float64{},
 		attempts: map[attemptKey]float64{},
 		cost:     map[costKey]float64{},
@@ -101,38 +111,37 @@ func NewObserver() *Observer {
 	}
 }
 
-// sent reports whether row had a vendor request: every row except a refused one, and one bobr stopped
-// before sending it (circuit open, its own limit, a budget or privacy) with no HTTP status.
-func sent(row core.CallRow) bool {
-	if row.Status == "refused" {
-		return false
-	}
-	switch row.ErrorKind {
-	case core.ErrCircuitOpen, core.ErrLimited, core.ErrBudget, core.ErrPrivacy:
-		return row.HTTPStatus != 0
-	}
-	return true
-}
-
 // seconds is d in seconds, clamped at 0.
 func seconds(d time.Duration) float64 { return max(d, 0).Seconds() }
+
+// capped is v as a label value of project: v for the first limit distinct values seen holds for the project,
+// else other.
+func capped(seen map[string]map[string]struct{}, project, v string, limit int, other string) string {
+	named := seen[project]
+	if named == nil {
+		named = map[string]struct{}{}
+		seen[project] = named
+	}
+	if _, ok := named[v]; ok {
+		return v
+	}
+	if len(named) >= limit {
+		return other
+	}
+	named[v] = struct{}{}
+	return v
+}
 
 // operation is op as a label of project: its name for the project's first MaxOperations, else OtherOperation.
 // The caller holds o.mu.
 func (o *Observer) operation(project, op string) string {
-	named := o.ops[project]
-	if named == nil {
-		named = map[string]struct{}{}
-		o.ops[project] = named
-	}
-	if _, ok := named[op]; ok {
-		return op
-	}
-	if len(named) >= MaxOperations {
-		return OtherOperation
-	}
-	named[op] = struct{}{}
-	return op
+	return capped(o.ops, project, op, MaxOperations, OtherOperation)
+}
+
+// model is m as a label of project: its name for the project's first MaxModels, else OtherModel.
+// The caller holds o.mu.
+func (o *Observer) model(project, m string) string {
+	return capped(o.models, project, m, MaxModels, OtherModel)
 }
 
 // CallEnded counts e under one mutex, with no I/O. A CallEnd with no rows is ignored.
@@ -151,7 +160,7 @@ func (o *Observer) CallEnded(e core.CallEnd) {
 	var first, final *core.CallRow // the first and last sent attempts
 	for i := range e.Rows {
 		row := &e.Rows[i]
-		o.attempts[attemptKey{p, row.Vendor, row.Model, row.Status, string(row.ErrorKind)}]++
+		o.attempts[attemptKey{p, row.Vendor, o.model(p, row.Model), row.Status, string(row.ErrorKind)}]++
 		o.cost[costKey{p, o.operation(p, row.Operation), row.Vendor}] += row.CostUSD
 		for _, t := range [...]struct {
 			kind string
@@ -168,7 +177,7 @@ func (o *Observer) CallEnded(e core.CallEnd) {
 		if row.Status == "ok" && row.TTFTMS > 0 {
 			o.ttft.observe(p, float64(row.TTFTMS)/1000)
 		}
-		if sent(*row) {
+		if row.Sent() {
 			o.attDur.observe(p, float64(row.LatencyMS)/1000)
 			if first == nil {
 				first = row

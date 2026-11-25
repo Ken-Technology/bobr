@@ -44,12 +44,17 @@ type sample struct {
 
 // Write writes ms in the Prometheus text format, version 0.0.4: names sorted, one HELP and one TYPE line per
 // name from its first sample, then that name's samples sorted by their label text. A sample with the same
-// name and labels as an earlier one is dropped. A histogram's Counts are per bucket (not cumulative):
-// Write adds them up into each bucket's running total.
+// name and labels as an earlier one is dropped, and so is one whose type differs from the first sample of its
+// name. A histogram's Counts are per bucket (not cumulative): Write adds them up into each bucket's running
+// total. Invalid UTF-8 in help text and label values is written as U+FFFD, since Prometheus rejects a scrape
+// that holds any.
 func Write(w io.Writer, ms []core.Metric) error {
 	byName := map[string][]sample{}
 	seen := map[string]bool{}
 	for _, m := range ms {
+		if ss := byName[m.Name]; len(ss) > 0 && ss[0].m.Type != m.Type {
+			continue
+		}
 		s := sample{labels: labelText(m.Labels), m: m}
 		key := m.Name + "\x00" + s.labels
 		if seen[key] {
@@ -145,8 +150,8 @@ var (
 	labelEscaper = strings.NewReplacer(`\`, `\\`, `"`, `\"`, "\n", `\n`)
 )
 
-func escapeHelp(s string) string  { return helpEscaper.Replace(s) }
-func escapeLabel(s string) string { return labelEscaper.Replace(s) }
+func escapeHelp(s string) string  { return helpEscaper.Replace(strings.ToValidUTF8(s, "\uFFFD")) }
+func escapeLabel(s string) string { return labelEscaper.Replace(strings.ToValidUTF8(s, "\uFFFD")) }
 
 // formatValue is v in Go's shortest form; infinities and NaN come out as +Inf, -Inf and NaN.
 func formatValue(v float64) string { return strconv.FormatFloat(v, 'g', -1, 64) }
