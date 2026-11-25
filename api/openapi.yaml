@@ -17303,9 +17303,19 @@ components:
                 type: number
               ratio:
                 type: number
+              drifting:
+                type: boolean
+                description: The ratio is outside 0.9 to 1.1 over at least 10 calls.
         note:
           type: string
           description: Why there are no rows.
+        days:
+          type: integer
+          description: The days looked back, 1 to 90.
+        unpriced_calls:
+          type: integer
+          format: int64
+          description: Calls whose model version has no price bobr can find. They are in no row.
     CatalogImport:
       type: object
       additionalProperties: false
