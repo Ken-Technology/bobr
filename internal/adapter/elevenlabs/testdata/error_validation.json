@@ -1,0 +1,1 @@
+{"detail": [{"loc": ["body", "model_id"], "msg": "field required", "type": "value_error.missing"}, {"loc": ["body", "file"], "msg": "second problem", "type": "value_error"}]}

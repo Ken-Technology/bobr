@@ -1,0 +1,51 @@
+{
+  "status": 200,
+  "headers": {
+    "Content-Type": "application/json"
+  },
+  "body": {
+    "output": {
+      "message": {
+        "role": "assistant",
+        "content": [
+          {
+            "text": ""
+          }
+        ]
+      }
+    },
+    "stopReason": "end_turn",
+    "usage": {
+      "inputTokens": 9,
+      "outputTokens": 0,
+      "totalTokens": 9
+    },
+    "metrics": {
+      "latencyMs": 345
+    }
+  },
+  "answer": {
+    "id": "gen-",
+    "vendor_model": "anthropic.claude-x-v1:0",
+    "finish_reason": "stop",
+    "format": "bedrock",
+    "usage": {
+      "input_tokens": 9,
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "output_tokens": 0,
+      "raw": {
+        "inputTokens": 9,
+        "outputTokens": 0,
+        "totalTokens": 9
+      }
+    },
+    "content": [
+      {
+        "type": "text",
+        "text": ""
+      }
+    ]
+  },
+  "error_kind": "empty_output"
+}

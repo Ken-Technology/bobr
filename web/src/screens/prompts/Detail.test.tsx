@@ -1,7 +1,7 @@
 // Copyright 2026 The bobr Authors
 // SPDX-License-Identifier: Apache-2.0
 
-import { beforeAll, describe, expect, it } from 'vitest';
+import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { screen, waitFor, within } from '@testing-library/react';
 import { EditorView } from '@codemirror/view';
 import { renderWithApp } from '../../test/render';
@@ -132,8 +132,27 @@ describe('prompt detail', () => {
     await user.click(await screen.findByRole('link', { name: 'Bindings' }));
     const table = await screen.findByRole('table', { name: 'Bindings' });
     const rows = [...table.querySelectorAll('tbody tr')].map((r) => r.textContent);
-    expect(rows).toEqual(['support.replyproduction', 'support.replybstaging']);
+    expect(rows).toEqual(['support.reply-production', 'support.replybstaging']);
     expect(within(table).getAllByRole('link', { name: 'support.reply' })[0].getAttribute('href')).toBe('#/operations/support.reply');
+  });
+
+  it('shows the way back, the label chips and the tabs under the header on a phone', async () => {
+    vi.stubGlobal('matchMedia', vi.fn((query: string) => ({ matches: query === '(max-width: 767px)', addEventListener() {}, removeEventListener() {} })));
+    try {
+      const { user } = renderWithApp({ routes: promptFixtures(), hash: REPLY });
+      const nav = await screen.findByRole('navigation', { name: 'support/reply-system' });
+      expect(within(nav).getByRole('link', { name: 'Prompts' }).getAttribute('href')).toBe('#/prompts');
+      expect(within(nav).getAllByRole('link').slice(1).map((a) => a.textContent)).toEqual(['Versions', 'Diff', 'Labels', 'Bindings']);
+      await waitFor(() => expect(nav.textContent).toContain('production v1staging v2'));
+      // The header keeps the name and the type; it has no room for the chips.
+      expect(document.querySelector('.pr-title')!.textContent).toBe('support/reply-systemtext');
+      expect(document.querySelector('.hdr')!.querySelector('.tabs')).toBeNull();
+      await user.click(within(nav).getByRole('link', { name: 'Bindings' }));
+      expect(window.location.hash).toBe(`${REPLY}?tab=bindings`);
+      expect(await screen.findByRole('table', { name: 'Bindings' })).toBeTruthy();
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it('shows Edit and Try only when the editor and the playground exist', async () => {
