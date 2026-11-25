@@ -58,6 +58,18 @@ func TestSpendCommand(t *testing.T) {
 	if _, err := c.Prepare(Values{"until": "soon"}); err == nil || !strings.Contains(err.Error(), "--until") {
 		t.Fatalf("--until soon: %v", err)
 	}
+	// --by variant passes through as by=variant, and the help and summary name it.
+	req, err = c.Prepare(Values{"by": "variant", "op": "support.reply"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if req.Path != "/admin/v1/spend" || req.Query.Encode() != "by=variant&operation=support.reply" {
+		t.Fatalf("--by variant --op support.reply: %s %s", req.Path, req.Query.Encode())
+	}
+	i := slices.IndexFunc(c.Args, func(a Arg) bool { return a.Name == "by" })
+	if i < 0 || !strings.HasSuffix(c.Args[i].Help, "payer, tenant or variant") || !strings.HasSuffix(c.Summary, "payer, tenant or variant") {
+		t.Fatalf("the by help and the summary do not name variant: %+v, %q", c.Args, c.Summary)
+	}
 }
 
 // spendLines is the printed table, each line split into its fields.
