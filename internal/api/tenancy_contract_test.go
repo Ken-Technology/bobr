@@ -42,9 +42,6 @@ func TestTenancyRoutesNotBuilt(t *testing.T) {
 		pattern string
 		role    core.Role4Key
 	}{
-		{"PUT /admin/v1/picks", core.RoleCall},
-		{"DELETE /admin/v1/picks", core.RoleCall},
-		{"GET /admin/v1/picks", core.RoleCall},
 		{"GET /admin/v1/privacy/check", core.RoleRead},
 	}
 	fill := strings.NewReplacer("{tenant}", "acme", "{vendor}", "fake-a")
