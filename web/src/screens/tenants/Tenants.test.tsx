@@ -62,7 +62,10 @@ function spend(req: ApiRequest) {
   return { status: 400, body: { error: { code: 'invalid', message: 'by is not known' } } };
 }
 
-interface Opts { me?: Partial<Principal>; writes?: ApiRequest[]; refuse?: boolean; picksNotBuilt?: boolean; spendFails?: boolean; noHealth?: boolean }
+interface Opts {
+  me?: Partial<Principal>; writes?: ApiRequest[]; refuse?: boolean; picksNotBuilt?: boolean; spendFails?: boolean; paidFails?: boolean;
+  noHealth?: boolean;
+}
 
 function routes(o: Opts = {}): FixtureRoute[] {
   const keys = () => (o.noHealth ? KEYS.map(({ health: _health, ...k }) => k) : KEYS);
@@ -74,7 +77,9 @@ function routes(o: Opts = {}): FixtureRoute[] {
     ...(o.me ? [{ method: 'GET', path: '/admin/v1/me', reply: () => ({ body: { project: 'demo', name: 'bo@example.com', kind: 'user', ...o.me } }) }] : []),
     {
       method: 'GET', path: '/admin/v1/spend',
-      reply: (req) => (o.spendFails ? { status: 400, body: { error: { code: 'invalid', message: 'since is not a time' } } } : spend(req)),
+      reply: (req) => (o.spendFails || (o.paidFails && req.query.get('payer') === 'tenant')
+        ? { status: 400, body: { error: { code: 'invalid', message: 'since is not a time' } } }
+        : spend(req)),
     },
     { method: 'GET', path: '/admin/v1/tenant-keys', reply: () => ({ body: { keys: keys(), next_cursor: '' } }) },
     {
@@ -282,6 +287,12 @@ describe('tenants', () => {
     await user.click(document.querySelector<HTMLAnchorElement>('.hdr .crumb')!);
     await waitFor(() => expect(cell(listRow('t2'), 'picks')).toBe('2 · 1 stale'));
     expect(screen.queryByRole('button', { name: /Revoke|Set key|Delete/ })).toBeNull();
+
+    // t2 has picks, so a Delete button would show here.
+    await user.click(screen.getByRole('link', { name: 't2' }));
+    expect(await screen.findByText('alt-1')).toBeTruthy();
+    expect(screen.getByText('fake-j')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /Revoke|Set key|Delete/ })).toBeNull();
   });
 
   it('stale picks', async () => {
@@ -322,6 +333,50 @@ describe('tenants', () => {
       expect(cell(row, 'tenant')).toBe('-');
     }
     expect(cell(listRow('acme'), 'keys')).toBe('1');
+  });
+
+  it('lists the overrides that apply', async () => {
+    renderWithApp({ routes: routes(), hash: '#/tenants/beta' });
+    const row = (await screen.findByText('beta-private')).closest('.tn-tr') as HTMLElement;
+    expect(cell(row, 'target')).toBe('operation support.reply');
+    expect(within(row).getByRole('link', { name: 'support.reply' }).getAttribute('href')).toBe('#/operations/support.reply');
+    expect(cell(row, 'settings')).toBe('privacy, thinking');
+    expect(cell(row, 'flags')).toBe('privacy');
+  });
+
+  it('says when only the payer split cannot be read', async () => {
+    renderWithApp({ routes: routes({ paidFails: true }), hash: '#/tenants' });
+    expect(await screen.findByText('The payer split could not be read: since is not a time')).toBeTruthy();
+    expect(screen.queryByText(/^Spend by tenant could not be read/)).toBeNull();
+    await screen.findByRole('link', { name: 'acme' });
+    const acme = listRow('acme');
+    expect(cell(acme, 'cost')).toBe('$3.50');
+    expect(cell(acme, 'operator')).toBe('-');
+    expect(cell(acme, 'tenant')).toBe('-');
+  });
+
+  for (const tenant of ['..', '.']) {
+    it(`a tenant named ${tenant} reads no key route`, async () => {
+      // What a browser does: it drops "." and ".." from a path, so ".." reaches GET /admin/v1/keys,
+      // which answers a list of API keys.
+      const browser: FixtureRoute = { method: 'GET', path: /\/\.\.?\//, reply: () => ({ body: [{ name: 'k1' }] }) };
+      const { calls } = renderWithApp({ routes: [browser, ...routes()], hash: `#/tenants/${tenant}` });
+      expect(await screen.findByRole('heading', { name: tenant })).toBeTruthy();
+      expect(await screen.findByText("This tenant's keys cannot be read: its name is a path segment.")).toBeTruthy();
+      expect(await screen.findByText('No stored picks.')).toBeTruthy();
+      expect(await screen.findByText('No overrides name this tenant.')).toBeTruthy();
+      expect(await screen.findByText('No calls in the last 30 days.')).toBeTruthy();
+      expect(calls.filter((c) => /\/keys(\/|$)/.test(new URL(c.path, 'http://h').pathname))).toEqual([]);
+      expect(screen.queryByRole('button', { name: /Revoke|Set key/ })).toBeNull();
+    });
+  }
+
+  it('a keys answer of another shape does not blank the page', async () => {
+    const odd: FixtureRoute = { method: 'GET', path: '/admin/v1/tenants/odd/keys', reply: () => ({ body: [{ name: 'k1' }] }) };
+    renderWithApp({ routes: [odd, ...routes()], hash: '#/tenants/odd' });
+    expect(await screen.findByText('No stored picks.')).toBeTruthy();
+    expect(await screen.findByText(/^No live keys\./)).toBeTruthy();
+    expect(screen.getByRole('heading', { name: 'odd' })).toBeTruthy();
   });
 
   it('shows an empty list', async () => {

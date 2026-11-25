@@ -37,7 +37,6 @@ export function Tenants() {
 
   const keysStub = isNotBuilt(keys.error);
   const picksStub = isNotBuilt(picks.error);
-  const spendError = spend.error ?? paid.error;
   const failed = [
     !keysStub && keys.error && { error: keys.error, retry: keys.reload },
     !picksStub && picks.error && { error: picks.error, retry: picks.reload },
@@ -45,7 +44,8 @@ export function Tenants() {
   ].filter((f): f is { error: unknown; retry: () => void } => !!f);
 
   const notes: string[] = [];
-  if (spendError) notes.push(`Spend by tenant could not be read: ${refusal(spendError)}`);
+  if (spend.error) notes.push(`Spend by tenant could not be read: ${refusal(spend.error)}`);
+  else if (paid.error) notes.push(`The payer split could not be read: ${refusal(paid.error)}`);
   if (keysStub) notes.push('Tenant keys are not built yet.');
   if (picksStub) notes.push('Stored picks are not built yet.');
   if (keys.more) notes.push('Showing the first 10,000 keys.');

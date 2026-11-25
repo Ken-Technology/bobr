@@ -88,94 +88,100 @@ function Claims({ k }: { k: TenantKeyItem }) {
 function KeysCard({ tenant }: { tenant: string }) {
   const session = useSession();
   const mayKeys = can(session, 'admin') || !!session.principal?.grants?.includes('tenant_keys');
+  // A tenant named "." or ".." is a path segment: the browser drops it from the path, and the read
+  // would reach another route (".." reaches the API keys). Its keys are not read.
+  const dotted = tenant === '.' || tenant === '..';
   const path = '/admin/v1/tenants/' + encodeURIComponent(tenant) + '/keys';
-  const keys = useApi<TenantKeyList>(path, { limit: 500 });
+  const keys = useApi<TenantKeyList>(dotted ? null : path, { limit: 500 });
   const [open, setOpen] = useState<{ vendor: string; act: 'revoke' | 'mode' } | null>(null);
-  const live = (keys.data?.keys ?? []).filter((k) => !k.revoked_at);
+  const list = keys.data?.keys;
+  const live = (Array.isArray(list) ? list : []).filter((k) => !k.revoked_at);
   const cls = mayKeys ? 'tn-tr tn-keyrow ed' : 'tn-tr tn-keyrow';
 
   return (
     <Card className="tn-list">
       <CardHeader title="Keys" />
-      <Section loading={keys.loading && !keys.data} error={keys.error} stub="Tenant keys are not built yet." onRetry={keys.reload}>
-        {() => (live.length ? (
-          <>
-            <div className={`${cls} th`}>
-              <span>Vendor</span>
-              <span>Hint</span>
-              <span>Verified</span>
-              <span>Mode</span>
-              <span>Claims</span>
-              <span>Created</span>
-              <span>Last OK</span>
-              <span>Last error</span>
-              <span className="tn-r">Calls, 30 days</span>
-              {mayKeys && <span />}
-            </div>
-            {live.map((k) => {
-              const mode = k.mode === 'exclusive' ? 'exclusive' : 'fallback';
-              const other = mode === 'fallback' ? 'exclusive' : 'fallback';
-              const h = k.health;
-              const isOpen = open?.vendor === k.vendor ? open.act : null;
-              const vendorPath = path + '/' + encodeURIComponent(k.vendor);
-              const done = () => {
-                setOpen(null);
-                keys.reload();
-              };
-              return (
-                <div key={k.id} className="tn-item">
-                  <div className={cls}>
-                    <span className="mono tn-name">{k.vendor}</span>
-                    <span className="mono tn-hint">…{k.hint}</span>
-                    <span className="tn-verified">{k.verified === 'ok' ? <Status tone="ok">ok</Status> : <Status tone="none">unverified</Status>}</span>
-                    <span className="tn-mode"><span title={MODE_TITLE[mode]}>{mode}</span></span>
-                    <span className="tn-claims"><Claims k={k} /></span>
-                    <span className="tn-created"><span className="tn-ell" title={k.created_by}>by {k.created_by},</span> <span>{ago(k.created_at)}</span></span>
-                    <span className="tn-ok">{h?.last_ok_at ? ago(h.last_ok_at) : '-'}</span>
-                    <span className="tn-err">{h?.last_error_at
-                      ? <Status tone={failing(k) ? 'fail' : 'none'}>{h.last_error_kind ?? 'error'}, {ago(h.last_error_at)}</Status>
-                      : '-'}</span>
-                    <span className="tn-r tn-calls">{h ? count(h.calls_30d) : '-'}</span>
-                    {mayKeys && (
-                      <span className="tn-flags">
-                        <Button size="xs" aria-label={`Set key ${k.vendor} to ${other}`} title={`Set key ${k.vendor} to ${other}`}
-                          onClick={() => setOpen({ vendor: k.vendor, act: 'mode' })}>To {other}</Button>
-                        <Button size="xs" aria-label={`Revoke key ${k.vendor}`} onClick={() => setOpen({ vendor: k.vendor, act: 'revoke' })}>Revoke</Button>
-                      </span>
+      {dotted ? <p className="tn-note tn-in">This tenant's keys cannot be read: its name is a path segment.</p> : (
+        <Section loading={keys.loading && !keys.data} error={keys.error} stub="Tenant keys are not built yet." onRetry={keys.reload}>
+          {() => (live.length ? (
+            <>
+              <div className={`${cls} th`}>
+                <span>Vendor</span>
+                <span>Hint</span>
+                <span>Verified</span>
+                <span>Mode</span>
+                <span>Claims</span>
+                <span>Created</span>
+                <span>Last OK</span>
+                <span>Last error</span>
+                <span className="tn-r">Calls, 30 days</span>
+                {mayKeys && <span />}
+              </div>
+              {live.map((k) => {
+                const mode = k.mode === 'exclusive' ? 'exclusive' : 'fallback';
+                const other = mode === 'fallback' ? 'exclusive' : 'fallback';
+                const h = k.health;
+                const isOpen = open?.vendor === k.vendor ? open.act : null;
+                const vendorPath = path + '/' + encodeURIComponent(k.vendor);
+                const done = () => {
+                  setOpen(null);
+                  keys.reload();
+                };
+                return (
+                  <div key={k.id} className="tn-item">
+                    <div className={cls}>
+                      <span className="mono tn-name">{k.vendor}</span>
+                      <span className="mono tn-hint">…{k.hint}</span>
+                      <span className="tn-verified">{k.verified === 'ok' ? <Status tone="ok">ok</Status> : <Status tone="none">unverified</Status>}</span>
+                      <span className="tn-mode"><span title={MODE_TITLE[mode]}>{mode}</span></span>
+                      <span className="tn-claims"><Claims k={k} /></span>
+                      <span className="tn-created"><span className="tn-ell" title={k.created_by}>by {k.created_by},</span> <span>{ago(k.created_at)}</span></span>
+                      <span className="tn-ok">{h?.last_ok_at ? ago(h.last_ok_at) : '-'}</span>
+                      <span className="tn-err">{h?.last_error_at
+                        ? <Status tone={failing(k) ? 'fail' : 'none'}>{h.last_error_kind ?? 'error'}, {ago(h.last_error_at)}</Status>
+                        : '-'}</span>
+                      <span className="tn-r tn-calls">{h ? count(h.calls_30d) : '-'}</span>
+                      {mayKeys && (
+                        <span className="tn-flags">
+                          <Button size="xs" aria-label={`Set key ${k.vendor} to ${other}`} title={`Set key ${k.vendor} to ${other}`}
+                            onClick={() => setOpen({ vendor: k.vendor, act: 'mode' })}>To {other}</Button>
+                          <Button size="xs" aria-label={`Revoke key ${k.vendor}`} onClick={() => setOpen({ vendor: k.vendor, act: 'revoke' })}>Revoke</Button>
+                        </span>
+                      )}
+                    </div>
+                    {isOpen === 'mode' && (
+                      <ReasonForm
+                        key="mode"
+                        note="With fallback, this tenant's calls move to the operator's key when this key fails, and the operator pays for them. With exclusive, they fail instead."
+                        button={`Set to ${other}`}
+                        empty="Say why you change this key's mode."
+                        onSend={(reason) => send('PATCH', vendorPath, { mode: other }, { reason })}
+                        onDone={done}
+                        onCancel={() => setOpen(null)}
+                      />
+                    )}
+                    {isOpen === 'revoke' && (
+                      <ReasonForm
+                        key="revoke"
+                        note={`Revoking deletes the key. Calls for this tenant on ${k.vendor} go back to the operator's key or are refused, as the operation's tenant_keys setting says. This cannot be undone.`}
+                        button="Revoke"
+                        empty="Say why you revoke this key."
+                        onSend={(reason) => send('DELETE', vendorPath, undefined, { reason })}
+                        onDone={done}
+                        onCancel={() => setOpen(null)}
+                      />
                     )}
                   </div>
-                  {isOpen === 'mode' && (
-                    <ReasonForm
-                      key="mode"
-                      note="With fallback, this tenant's calls move to the operator's key when this key fails, and the operator pays for them. With exclusive, they fail instead."
-                      button={`Set to ${other}`}
-                      empty="Say why you change this key's mode."
-                      onSend={(reason) => send('PATCH', vendorPath, { mode: other }, { reason })}
-                      onDone={done}
-                      onCancel={() => setOpen(null)}
-                    />
-                  )}
-                  {isOpen === 'revoke' && (
-                    <ReasonForm
-                      key="revoke"
-                      note={`Revoking deletes the key. Calls for this tenant on ${k.vendor} go back to the operator's key or are refused, as the operation's tenant_keys setting says. This cannot be undone.`}
-                      button="Revoke"
-                      empty="Say why you revoke this key."
-                      onSend={(reason) => send('DELETE', vendorPath, undefined, { reason })}
-                      onDone={done}
-                      onCancel={() => setOpen(null)}
-                    />
-                  )}
-                </div>
-              );
-            })}
-          </>
-        ) : (
-          <p className="tn-note tn-in">
-            No live keys. Set one with <code className="mono">bobr tenant-key set {tenant} &lt;vendor&gt; --value -</code>.
-          </p>
-        ))}
-      </Section>
+                );
+              })}
+            </>
+          ) : (
+            <p className="tn-note tn-in">
+              No live keys. Set one with <code className="mono">bobr tenant-key set {tenant} &lt;vendor&gt; --value -</code>.
+            </p>
+          ))}
+        </Section>
+      )}
     </Card>
   );
 }
