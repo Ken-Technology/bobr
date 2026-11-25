@@ -560,6 +560,12 @@ var contractCases = []contractCase{
 		keys:   "project operation group tenant entity model set_at set_by",
 		always: "project model set_at set_by"},
 	{name: "RouteDrop", value: drop, keys: "vendor credential reason", always: "vendor reason"},
+	{name: "PrivacyRequirement", value: PrivacyRequirement{Scope: "operation op1", Need: "zdr", MetBy: []string{"v1"}},
+		keys: "scope need met_by", always: "scope need met_by"},
+	{name: "PrivacyUnmetPair", value: PrivacyUnmetPair{Override: "o1", Operation: "op1", Need: "zdr", Reasons: []string{"v1 (zdr: not declared)"}, Model: "m1"},
+		keys: "override operation need reasons", always: "override operation need reasons"},
+	{name: "PrivacyReport", value: PrivacyReport{Requirements: []PrivacyRequirement{}, Unmet: []PrivacyUnmetPair{}},
+		keys: "requirements unmet", always: "requirements unmet"},
 
 	// batch: the batch workstream's types (batch*.go).
 	{name: "VendorBatch", value: vbatch,
