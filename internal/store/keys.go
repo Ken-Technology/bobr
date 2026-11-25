@@ -56,16 +56,16 @@ func keyJSON(k core.APIKey) []byte {
 }
 
 // checkKeyBinding refuses a tenant or grants the key may not carry: a tenant over 256 bytes, not valid UTF-8 or
-// with a control character; a grant other than tenant_keys, or one given twice; either on a role other than call
-// or change. The API checks the same rules with the same messages.
+// with a control character; a grant that is not core.ValidGrant, or one given twice; either on a role other than
+// call or change. The API checks the same rules with the same messages.
 func checkKeyBinding(key core.APIKey) error {
 	if len(key.Tenant) > 256 || !utf8.ValidString(key.Tenant) ||
 		strings.ContainsFunc(key.Tenant, func(r rune) bool { return r < 0x20 || r == 0x7f }) {
 		return core.Errorf(core.ErrInvalid, "tenant must be at most 256 bytes of plain text")
 	}
 	for i, g := range key.Grants {
-		if g != core.GrantTenantKeys {
-			return core.Errorf(core.ErrInvalid, "grant must be tenant_keys, not %q", g)
+		if !core.ValidGrant(g) {
+			return core.Errorf(core.ErrInvalid, "grant must be tenant_keys or budget-limits:<budget>, not %q", g)
 		}
 		if slices.Contains(key.Grants[:i], g) {
 			return core.Errorf(core.ErrInvalid, "grant %s is given twice", g)

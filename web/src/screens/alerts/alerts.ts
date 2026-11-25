@@ -1,0 +1,218 @@
+// Copyright 2026 The bobr Authors
+// SPDX-License-Identifier: Apache-2.0
+
+// The alerts screen's data side: an alert's state as one word, its rule in words, its values in
+// the measure's unit, the chart's query and lines, and the one way the screen writes an alert.
+// Everything but writeAlert is pure.
+import { api, ApiError } from '../../api/client';
+import type { components } from '../../api/schema';
+import type { ApiObject } from '../../api/types';
+import { count, duration, money, percent } from '../../lib/format';
+
+type S = components['schemas'];
+export type AlertSpec = S['AlertSpec'];
+export type AlertState = S['AlertState'];
+export type AlertEvent = S['AlertEvent'];
+export type AlertStatus = S['AlertStatus'];
+export type AlertList = S['AlertList'];
+export type AlertEventList = S['AlertEventList'];
+export type QuerySpec = S['QuerySpec'];
+export type QueryResult = S['QueryResult'];
+
+export const MIN_CALLS = 20; // what an absent min_calls means
+export const MAX_ALERTS = 100; // the alerts of a project the evaluator checks, the first by name
+export const MAX_LINES = 8; // the chart's lines; the rest are left out
+export const EVENTS_PAGE = 20;
+export const MUTE_HOURS = [1, 4, 24]; // the app mutes for 1 hour up to 24 hours
+export const CONFLICT = 'This alert changed meanwhile. It has been reloaded; try again.';
+
+// The measures that only the calls grain answers.
+const CALLS_GRAIN = new Set(['failed_calls', 'error_rate', 'fallback_rate', 'cost_per_call_usd', 'call_latency_p95_ms']);
+const HOUR = 3_600_000;
+
+export type Unit = 'ratio' | 'usd' | 'ms' | 'count';
+export type Worst = 'firing' | 'pending' | 'ok' | 'none';
+export type Tone = 'ok' | 'fail' | 'warn' | 'none';
+
+// unitOf reads a measure's unit from its name: _rate, _share and price_drift are ratios, _usd is
+// money, _ms a duration, and the rest are counts.
+export function unitOf(measure: string): Unit {
+  if (measure.endsWith('_rate') || measure.endsWith('_share') || measure === 'price_drift') return 'ratio';
+  if (measure.endsWith('_usd')) return 'usd';
+  if (measure.endsWith('_ms')) return 'ms';
+  return 'count';
+}
+
+// formatValue writes v in measure's unit: "20%", "$12.50", "1.8 s", "1,204".
+export function formatValue(v: number, measure: string): string {
+  switch (unitOf(measure)) {
+    case 'ratio':
+      return percent(v);
+    case 'usd':
+      return money(v);
+    case 'ms':
+      return duration(v);
+    default:
+      return count(v);
+  }
+}
+
+// compareValue writes a value of a compare alert, a percent change as written: "50%".
+const compareValue = (v: number) => `${v}%`;
+
+// valueText writes an alert's value or threshold: a percent change with compare, else by unit.
+export function valueText(v: number, spec: AlertSpec): string {
+  return spec.compare ? compareValue(v) : formatValue(v, spec.measure);
+}
+
+// measureWords is a measure's name in words: "error rate", "latency p95", "cost".
+export function measureWords(measure: string): string {
+  return measure.replace(/_(usd|ms)$/, '').replace(/_/g, ' ');
+}
+
+const OPS: Record<string, string> = { '>': 'above', '>=': 'at or above', '<': 'below', '<=': 'at or below' };
+const UNITS: Record<string, string> = { s: 'second', m: 'minute', h: 'hour' };
+
+// windowWords is a window in words: "30 seconds", "5 minutes", "1 hour". Anything else stays as written.
+export function windowWords(w: string): string {
+  const m = /^(\d+)([smh])$/.exec(w);
+  if (!m) return w;
+  const n = Number(m[1]);
+  return `${n} ${UNITS[m[2]]}${n === 1 ? '' : 's'}`;
+}
+
+// ruleText is the rule in words: "error rate above 20% over 5 minutes", or with compare "cost
+// change above 50% against the previous 1 hour".
+export function ruleText(spec: AlertSpec): string {
+  const measure = measureWords(spec.measure);
+  const op = OPS[spec.condition.op] ?? spec.condition.op;
+  const window = windowWords(spec.window);
+  if (spec.compare === 'previous') return `${measure} change ${op} ${compareValue(spec.condition.value)} against the previous ${window}`;
+  if (spec.compare === 'week') return `${measure} change ${op} ${compareValue(spec.condition.value)} against the same ${window} last week`;
+  return `${measure} ${op} ${formatValue(spec.condition.value, spec.measure)} over ${window}`;
+}
+
+const RANK: Record<AlertState['state'], number> = { ok: 0, pending: 1, firing: 2 };
+
+// worstSeries is the series in the worst state: firing over pending over ok, the first of a tie.
+export function worstSeries(states: AlertState[]): AlertState | undefined {
+  return states.reduce<AlertState | undefined>((w, s) => (!w || RANK[s.state] > RANK[w.state] ? s : w), undefined);
+}
+
+// worstState is the alert's state from its series; none without any.
+export function worstState(states: AlertState[]): Worst {
+  return worstSeries(states)?.state ?? 'none';
+}
+
+// lastChange is the newest since of the states.
+export function lastChange(states: AlertState[]): string | undefined {
+  return states.reduce<string | undefined>((n, s) => (!n || Date.parse(s.since) > Date.parse(n) ? s.since : n), undefined);
+}
+
+// isMuted is whether muted_until is still ahead.
+export function isMuted(spec: AlertSpec, now: Date): boolean {
+  return !!spec.muted_until && Date.parse(spec.muted_until) > now.getTime();
+}
+
+const WORDS: Record<Worst, { text: string; tone: Tone }> = {
+  firing: { text: 'Firing', tone: 'fail' },
+  pending: { text: 'Pending', tone: 'warn' },
+  ok: { text: 'OK', tone: 'ok' },
+  none: { text: 'No data', tone: 'none' },
+};
+
+// stateOf is what the State column shows: Off, Not evaluated and Bad filter come before the
+// series' worst state, and muted adds a Muted pill beside any of them.
+export function stateOf(a: AlertStatus, now: Date): { text: string; tone: Tone; muted: boolean } {
+  const muted = isMuted(a.spec, now);
+  if (a.spec.disabled) return { text: 'Off', tone: 'none', muted };
+  if (a.over_limit) return { text: 'Not evaluated', tone: 'none', muted };
+  if (a.where_error) return { text: 'Bad filter', tone: 'warn', muted };
+  return { ...WORDS[worstState(a.states)], muted };
+}
+
+// iso is a time in RFC 3339 UTC without milliseconds: "2026-11-24T11:00:00Z".
+export function iso(ms: number): string {
+  return new Date(ms).toISOString().replace(/\.\d{3}Z$/, 'Z');
+}
+
+// chartQuery is the panel's one query: the alert's measure, filter and by over the last 24 hours, by hour.
+export function chartQuery(spec: AlertSpec, now: Date): QuerySpec {
+  const until = Math.floor(now.getTime() / 1000) * 1000;
+  const q: QuerySpec = {
+    measures: [spec.measure], where: spec.where, by: spec.by ? [spec.by] : [], since: iso(until - 24 * HOUR), until: iso(until), interval: 'hour',
+  };
+  if (CALLS_GRAIN.has(spec.measure)) q.grain = 'calls';
+  return q;
+}
+
+// The chart's buckets and lines are read the way web/src/screens/analytics/analytics.ts reads
+// them (buckets and seriesFrom), copied so the two screens do not depend on each other. Here a
+// line keeps its first MAX_LINES keys and leaves the rest and _other out, and an hour without a
+// row is 0 only for a measure that adds up (calls, cost); a rate there has no value.
+
+// buckets lists every hour start from since's hour up to until, in RFC 3339 UTC.
+export function buckets(since: string, until: string): string[] {
+  const out: string[] = [];
+  const end = Date.parse(until);
+  for (let t = Math.floor(Date.parse(since) / HOUR) * HOUR; t < end; t += HOUR) out.push(iso(t));
+  return out;
+}
+
+// Line is one series of the chart: its key ("" without by) and one value per bucket, null for none.
+export interface Line { key: string; values: (number | null)[] }
+
+// seriesFrom turns the answer's rows, [key, hour] or [hour], into one line per key, in the
+// order of the answer's rows.
+export function seriesFrom(res: QueryResult, hours: string[]): Line[] {
+  const at = new Map(hours.map((b, i) => [Date.parse(b), i]));
+  const keyCols = res.columns.filter((c) => c.kind !== 'measure');
+  const time = keyCols.findIndex((c) => c.kind === 'time');
+  const by = keyCols.findIndex((c) => c.kind === 'key');
+  const fill = res.columns.find((c) => c.kind === 'measure')?.additive ? 0 : null;
+  const lines = new Map<string, (number | null)[]>();
+  for (const row of res.rows) {
+    const key = by < 0 ? '' : (row.keys[by] ?? '');
+    if (key === '_other') continue;
+    let line = lines.get(key);
+    if (!line) {
+      if (lines.size >= MAX_LINES) continue;
+      line = new Array<number | null>(hours.length).fill(fill);
+      lines.set(key, line);
+    }
+    const i = at.get(Date.parse(row.keys[time < 0 ? keyCols.length - 1 : time] ?? ''));
+    const v = row.values[0];
+    if (i !== undefined && v !== null && v !== undefined) line[i] = v;
+  }
+  return [...lines].map(([key, values]) => ({ key, values }));
+}
+
+const STEPS = [1, 2, 2.5, 4, 5, 10];
+
+// niceMax is the chart's y scale, top = 3 * step with step a round number: a copy of the
+// analytics screen's (web/src/screens/analytics/analytics.ts).
+export function niceMax(max: number): { top: number; step: number } {
+  if (!(max > 0)) return { top: 3, step: 1 };
+  const raw = max / 3;
+  const power = 10 ** Math.floor(Math.log10(raw));
+  const unit = STEPS.find((s) => s * power >= raw * (1 - 1e-9)) ?? 10;
+  const step = Number((unit * power).toPrecision(12));
+  return { top: Number((3 * step).toPrecision(12)), step };
+}
+
+export const objectPath = (name: string) => `/admin/v1/objects/alert/${encodeURIComponent(name)}`;
+
+// writeAlert reads the alert object, merges change into its spec and puts the whole spec back
+// at the version it read, with reason in the header: the same audited, revertible write the
+// registry's editor makes. A change made meanwhile answers 409.
+export async function writeAlert(name: string, change: Partial<AlertSpec>, reason: string): Promise<void> {
+  const object = await api.get<ApiObject>(objectPath(name));
+  const spec = { ...(object.spec as unknown as AlertSpec), ...change };
+  await api.send('PUT', objectPath(name), { spec, expected_version: object.version }, { reason });
+}
+
+// writeError is what a failed write says: a 409 its own line, any other error the server's message.
+export function writeError(err: unknown): string {
+  if (err instanceof ApiError && err.status === 409) return CONFLICT;
+  return err instanceof ApiError ? err.message : 'Something went wrong.';
+}
