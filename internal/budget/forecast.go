@@ -1,0 +1,84 @@
+// Copyright 2026 The bobr Authors
+// SPDX-License-Identifier: Apache-2.0
+
+package budget
+
+import (
+	"context"
+	"time"
+
+	"github.com/Ken-Technology/bobr/internal/api"
+	"github.com/Ken-Technology/bobr/internal/core"
+)
+
+// The forecast job: once a minute, in one process at a time, it alerts on each bucket that runs out at its
+// recent rate before its window ends. The store's BudgetForecast does the sums, so budget show reads the
+// same numbers.
+
+func init() {
+	register("forecast", time.Minute, false, func(ctx context.Context, s *Service, a *api.API) error {
+		return s.forecastRound(ctx)
+	})
+}
+
+// forecastRound fires one forecast alert per bucket and window that runs out before its window ends. Fire
+// skips an alert this process already queued for the same budget, def hash, bucket and window, and the
+// alerts job claims each one once in the database, so a bucket on course to run out alerts once per
+// window however often the round runs. A project that fails is logged and the rest go on; the first
+// error is returned.
+func (s *Service) forecastRound(ctx context.Context) error {
+	if s.store == nil || s.reg == nil {
+		return nil
+	}
+	now := s.clock.Now()
+	projects, err := s.store.ListProjects(ctx)
+	if err != nil {
+		return err
+	}
+	var first error
+	for _, project := range projects {
+		if err := s.forecastProject(ctx, project, now); err != nil {
+			s.log.Warn("budget: forecast", "project", project, "err", err)
+			if first == nil {
+				first = err
+			}
+		}
+	}
+	return first
+}
+
+// forecastProject forecasts all of one project's budgets in one store call and fires an alert for each
+// bucket that runs out in its window. Every mode is forecast: an observe budget's alert carries its mode.
+func (s *Service) forecastProject(ctx context.Context, project string, now time.Time) error {
+	snap, err := s.reg.Snapshot(project)
+	if err != nil {
+		return err
+	}
+	if len(snap.Budgets) == 0 {
+		return nil
+	}
+	forecasts, err := s.store.BudgetForecast(ctx, project, snap.Budgets, now)
+	if err != nil {
+		return err
+	}
+	for name, list := range forecasts {
+		spec, ok := snap.Budgets[name]
+		if !ok {
+			continue
+		}
+		start, _ := spec.WindowAt(now)
+		hash := spec.CountHash()
+		for _, f := range list {
+			if !f.RunsOutInWindow {
+				continue
+			}
+			s.Fire(core.BudgetAlert{
+				Project: project, Budget: name, DefHash: hash, Bucket: f.Bucket,
+				WindowStart: start, Kind: core.BudgetAlertForecast,
+				Spent: f.Spent, Limit: spec.LimitFor(f.Bucket), Metric: spec.Metric, Mode: spec.Mode,
+				RunsOutAt: f.RunsOutAt, FiredAt: now,
+			})
+		}
+	}
+	return nil
+}

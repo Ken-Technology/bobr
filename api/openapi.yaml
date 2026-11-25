@@ -3934,14 +3934,24 @@ paths:
       operationId: planExperiment
       tags: [admin]
       summary: How many units and days a test on this operation needs
+      description: >-
+        Reads one call metric's baseline mean and per-unit variance from the
+        operation's trusted gateway calls since the start of the window, with
+        any experiment, then answers the smallest units per arm at which a
+        50/50 test finds the relative change mde, for a fixed test and for a
+        sequential one, and the days each takes at the traffic share. Outcome
+        and score metrics answer 400.
       x-bobr-role: read
       parameters:
         - name: metric
           in: query
+          required: true
+          description: A call metric, such as cost_per_call.
           schema:
             type: string
         - name: mde
           in: query
+          required: true
           description: The smallest relative change worth finding.
           schema:
             type: number
@@ -3953,12 +3963,14 @@ paths:
             type: number
             exclusiveMinimum: 0
             maximum: 0.2
+            default: 0.05
         - name: power
           in: query
           schema:
             type: number
-            exclusiveMinimum: 0
-            exclusiveMaximum: 1
+            minimum: 0.5
+            maximum: 0.99
+            default: 0.8
         - name: share
           in: query
           description: The share of the operation's traffic the test gets, both arms together.
@@ -3969,10 +3981,12 @@ paths:
             default: 1
         - name: since
           in: query
-          description: Read the baseline from calls at or after this time.
+          description: >-
+            Read the baseline from calls at or after this time: an RFC 3339
+            time, a number of days back from now such as 14d, or a duration
+            back from now such as 36h. 14 days back when left out.
           schema:
             type: string
-            format: date-time
         - name: variant
           in: query
           description: Read the baseline from this variant's calls; every variant when left out.
@@ -5101,14 +5115,16 @@ paths:
       parameters:
         - name: status
           in: query
-          description: Absent means open.
+          description: Absent means all.
           schema:
             type: string
+            default: all
             enum:
               - open
               - accepted
               - rejected
               - closed
+              - all
         - name: kind
           in: query
           schema:
@@ -5185,12 +5201,19 @@ paths:
       description: |
         Needs the `change` role. Closes the item and changes nothing else. An
         item that is not open answers `conflict`. With `dry_run=true`,
-        nothing is written.
+        nothing is written. With `undo=true`, a rejected `unmatched` item
+        opens again and any other item answers `conflict`.
       x-bobr-role: change
       parameters:
         - $ref: "#/components/parameters/Reason"
         - $ref: "#/components/parameters/OnBehalfOf"
         - $ref: "#/components/parameters/DryRun"
+        - name: undo
+          in: query
+          description: Reopen a rejected `unmatched` item instead of rejecting.
+          schema:
+            type: boolean
+            default: false
       responses:
         "200":
           description: The item.
@@ -6087,7 +6110,8 @@ paths:
       description: |
         Langfuse's public prompt API, so a Langfuse SDK can fetch prompts
         from bobr: `label` (default `production`) or `version`; with
-        `resolve=false`, includes stay as dependency tags. Errors are
+        `resolve=false`, includes stay as dependency tags. With
+        `If-None-Match` equal to its `ETag`, answers 304. Errors are
         Langfuse's `{"message", "error"}`.
       x-bobr-role: call
       security:
@@ -6109,13 +6133,22 @@ paths:
           schema:
             type: boolean
             default: true
+        - $ref: "#/components/parameters/IfNoneMatch"
       responses:
         "200":
           description: The prompt.
+          headers:
+            ETag:
+              $ref: "#/components/headers/ETag"
           content:
             application/json:
               schema:
                 $ref: "#/components/schemas/LangfusePrompt"
+        "304":
+          description: The prompt has not changed since the `ETag` sent; no body.
+          headers:
+            ETag:
+              $ref: "#/components/headers/ETag"
         "400":
           $ref: "#/components/responses/LangfuseFailed"
         "401":
@@ -6161,6 +6194,7 @@ paths:
           schema:
             type: integer
             minimum: 1
+            maximum: 100
             default: 50
       responses:
         "200":
@@ -6198,11 +6232,12 @@ paths:
       parameters:
         - name: Content-Encoding
           in: header
-          description: "`gzip` when the body is gzipped."
+          description: "`gzip` when the body is gzipped; none or `identity` when it is not."
           schema:
             type: string
             enum:
               - gzip
+              - identity
       requestBody:
         required: true
         content:
@@ -6230,25 +6265,37 @@ paths:
                 format: binary
                 description: An OTLP `ExportTraceServiceResponse`, protobuf-encoded.
         "400":
-          $ref: "#/components/responses/Invalid"
+          description: |
+            The body is not an OTLP trace export or not gzip, or it holds more
+            than 10,000 spans, more than 1,000,000 OTLP objects (spans,
+            events, links, attributes and their values), or more spans than
+            the project takes in a minute; send smaller batches. gRPC code 3
+            (`INVALID_ARGUMENT`).
+          $ref: "#/components/responses/OtlpError"
         "401":
           $ref: "#/components/responses/Unauthorized"
         "403":
           $ref: "#/components/responses/Forbidden"
         "404":
-          description: OTLP ingest is not built in this server. Code `not_found`.
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/Error"
+          description: OTLP ingest is not built in this server. gRPC code 5 (`NOT_FOUND`).
+          $ref: "#/components/responses/OtlpError"
         "413":
-          description: The body, or the body once unzipped, is too large. Code `invalid`.
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/Error"
+          description: |
+            The body is larger than 8 MiB as sent, or 64 MiB once unzipped.
+            gRPC code 3 (`INVALID_ARGUMENT`).
+          $ref: "#/components/responses/OtlpError"
+        "415":
+          description: |
+            `Content-Type` is not `application/x-protobuf` or
+            `application/json`, or `Content-Encoding` is not `gzip` or none.
+            gRPC code 3 (`INVALID_ARGUMENT`).
+          $ref: "#/components/responses/OtlpError"
         "429":
-          description: The project sent more spans this minute than its limit. Try again after `Retry-After`.
+          description: |
+            The project sent more spans this minute than its limit
+            (`observability.ingest.max_spans_per_minute`, 60,000 by default).
+            Nothing of the request was taken; send it again after
+            `Retry-After`. gRPC code 8 (`RESOURCE_EXHAUSTED`).
           headers:
             Retry-After:
               description: Seconds to wait before trying again.
@@ -6258,19 +6305,37 @@ paths:
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/Error"
+                $ref: "#/components/schemas/OtlpStatus"
+            application/x-protobuf:
+              schema:
+                type: string
+                format: binary
+                description: A `google.rpc.Status`, protobuf-encoded.
         "503":
-          description: bobr cannot take spans in right now. Try again after `Retry-After`.
+          description: |
+            The database did not take the spans in time, or the server was
+            already ingesting two requests for a second, with `Retry-After`
+            (gRPC code 14, `UNAVAILABLE`, in the request's encoding): nothing
+            of the request was taken; send it again. Or bobr cannot check keys
+            right now (code
+            `unavailable` with `Retry-After`, as on every route).
           headers:
             Retry-After:
-              description: Seconds to wait before trying again.
+              description: Seconds to wait before trying again, when set.
               schema:
                 type: integer
                 minimum: 1
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/Error"
+                oneOf:
+                  - $ref: "#/components/schemas/OtlpStatus"
+                  - $ref: "#/components/schemas/Error"
+            application/x-protobuf:
+              schema:
+                type: string
+                format: binary
+                description: A `google.rpc.Status`, protobuf-encoded.
 
   /admin/v1/query:
     post:
@@ -6327,7 +6392,9 @@ paths:
       operationId: listViews
       tags: [admin]
       summary: List the saved views
-      description: The project's shared views and the caller's own, by name.
+      description: |
+        Every preset, then the project's shared views, then the caller's own,
+        each by name.
       x-bobr-role: read
       responses:
         "200":
@@ -6346,7 +6413,10 @@ paths:
       - $ref: "#/components/parameters/ObjectName"
       - name: shared
         in: query
-        description: "`true`: the shared view of this name. `false` or absent: the caller's own."
+        description: |
+          `true`: the shared view of this name, or the preset. `false` or
+          absent: the caller's own; GET falls back to the shared view, then
+          the preset.
         schema:
           type: boolean
           default: false
@@ -6362,6 +6432,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/View"
+        "400":
+          $ref: "#/components/responses/Invalid"
         "401":
           $ref: "#/components/responses/Unauthorized"
         "403":
@@ -6409,6 +6481,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ViewDeleted"
+        "400":
+          $ref: "#/components/responses/Invalid"
         "401":
           $ref: "#/components/responses/Unauthorized"
         "403":
@@ -6426,6 +6500,12 @@ paths:
         does not parse is skipped by the evaluator and shows the parse error
         in `where_error`.
       x-bobr-role: read
+      parameters:
+        - name: name
+          in: query
+          description: Only this alert. No live alert of that name answers 404.
+          schema:
+            type: string
       responses:
         "200":
           description: The alerts.
@@ -6437,6 +6517,8 @@ paths:
           $ref: "#/components/responses/Unauthorized"
         "403":
           $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
 
   /admin/v1/alerts/{name}/events:
     parameters:
@@ -9861,6 +9943,20 @@ components:
         application/json:
           schema:
             $ref: "#/components/schemas/Error"
+    OtlpError:
+      description: |
+        An error of `POST /otlp/v1/traces`: an OTLP `google.rpc.Status`, in
+        the encoding of the request (JSON when its `Content-Type` was
+        neither).
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/OtlpStatus"
+        application/x-protobuf:
+          schema:
+            type: string
+            format: binary
+            description: A `google.rpc.Status`, protobuf-encoded.
     CheckFailed:
       description: |
         The write conflicts with the stored state (code `conflict`), or a
@@ -12838,7 +12934,7 @@ components:
     Plan:
       type: object
       description: How many units and days a test needs.
-      required: [operation, metric, mde, alpha, power, share, since, baseline, unit_variance, units_per_day, units_per_arm, days, days_fixed]
+      required: [operation, metric, mde, alpha, power, share, since, units, baseline, unit_variance, units_per_day, units_per_arm, days, days_fixed]
       properties:
         operation:
           type: string
@@ -12855,12 +12951,18 @@ components:
         since:
           type: string
           format: date-time
+        units:
+          type: integer
+          format: int64
+          description: The units the baseline read.
         baseline:
           type: number
         unit_variance:
           type: number
+          description: The variance of one unit's contribution, n times the variance of the baseline.
         units_per_day:
           type: number
+          description: The units over the days with calls, at least 1.
         units_per_arm:
           $ref: "#/components/schemas/PlanCounts"
         days:
@@ -18103,6 +18205,16 @@ components:
         created_at:
           type: string
           format: date-time
+        revert_of:
+          type: integer
+          format: int64
+          description: The change this version's change reverted, when it was a revert.
+        type:
+          type: string
+          enum:
+            - text
+            - chat
+          description: The prompt's type at this version; absent for a delete.
     PromptDiff:
       type: object
       required: [name, from, to, diff, variables_added, variables_removed]
@@ -18256,6 +18368,17 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/PromptVersionRef"
+        label:
+          type: string
+          description: The label rendered; absent for a version or a draft.
+        variables:
+          type: array
+          description: The variables of the whole expanded template.
+          items:
+            $ref: "#/components/schemas/PromptVariable"
+        hash:
+          type: string
+          description: The rendered version's hash, as ResolvedPrompt has it.
     PushPromptsRequest:
       type: object
       required: [prompts]
@@ -18428,6 +18551,9 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/ResolvedPrompt"
+        label:
+          type: string
+          description: The label asked, production when none was.
     LangfusePrompt:
       type: object
       description: One prompt version in the shape of Langfuse's public API.
@@ -20339,6 +20465,10 @@ components:
         until:
           type: string
           format: date-time
+        window:
+          type: string
+          pattern: "^[0-9]+[mhd]$"
+          description: "Only in a saved view: from that long ago until now, a whole number followed by m, h or d (a day is 24 hours). A view takes window or since, not both. POST /admin/v1/query refuses it in its body."
         interval:
           type: string
           description: A series over time, in UTC buckets. Absent means one row per key.
@@ -20665,6 +20795,19 @@ components:
         spans:
           type: integer
           format: int64
+    OtlpStatus:
+      type: object
+      description: |
+        The OTLP error body, a `google.rpc.Status`: the gRPC code of the HTTP
+        status (3 for 400, 413 and 415; 5 for 404; 8 for 429; 14 for 503;
+        13 otherwise) and why.
+      required: [code, message]
+      properties:
+        code:
+          type: integer
+          format: int32
+        message:
+          type: string
     OtlpTraceResponse:
       type: object
       description: The OTLP JSON `ExportTraceServiceResponse`.

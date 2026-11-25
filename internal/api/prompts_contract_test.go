@@ -84,16 +84,8 @@ func TestPromptObjectWrite(t *testing.T) {
 func TestPromptRoutesNotBuilt(t *testing.T) {
 	srv := servertest.Start(t)
 	for _, c := range []struct{ pattern, path, body string }{
-		{"GET /admin/v1/prompts/{name}/versions", "/admin/v1/prompts/support%2Fa/versions", ""},
-		{"GET /admin/v1/prompts/{name}/diff", "/admin/v1/prompts/support%2Fa/diff?from=1&to=2", ""},
-		{"GET /admin/v1/prompts/{name}/stats", "/admin/v1/prompts/support%2Fa/stats", ""},
 		{"POST /admin/v1/prompts/{name}/check", "/admin/v1/prompts/support%2Fa/check", `{"version":1}`},
-		{"POST /admin/v1/prompts/render", "/admin/v1/prompts/render", `{"name":"support/a"}`},
 		{"POST /admin/v1/playground/runs", "/admin/v1/playground/runs", `{"columns":[{"operation":"support.reply"}]}`},
-		{"GET /v1/prompts/{name}", "/v1/prompts/support%2Fa", ""},
-		{"GET /v1/prompts", "/v1/prompts", ""},
-		{"GET /api/public/v2/prompts/{name}", "/api/public/v2/prompts/support%2Fa", ""},
-		{"GET /api/public/v2/prompts", "/api/public/v2/prompts", ""},
 	} {
 		method, _, _ := strings.Cut(c.pattern, " ")
 		resp, body := srv.Do(t, method, c.path, c.body, core.HeaderReason, "test")

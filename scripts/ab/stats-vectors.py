@@ -12,8 +12,12 @@
 #
 # Add --with gbstats to also check variance_of_ratios and the half-widths against GrowthBook; the
 # largest relative difference goes to stderr. gbstats 0.8.0 on PyPI is older than commit 624063e and
-# has no one-sided half-width, which the check then skips and names. Task 04 adds the fixed,
-# equivalence and units-needed vectors.
+# has no one-sided half-width, which the check then skips and names.
+#
+# The fixed, equivalence and units-needed vectors are written from the formulas, not from the Go code:
+# the fixed half-width takes its quantile from scipy.stats.norm.ppf (the Go code uses math.Erfinv), and
+# the units still needed come from a closed form (fixed) or a root on the reals (sequential), where the
+# Go code doubles and bisects over whole numbers.
 #
 # Sources: the delta method for a ratio (Deng et al., KDD 2018; GrowthBook variance_of_ratios); the
 # asymptotic confidence sequences (Waudby-Smith et al., Annals of Statistics 2024, equations 9 and 134;
@@ -28,7 +32,9 @@ import math
 import sys
 
 import numpy as np
+from scipy.optimize import brentq
 from scipy.special import gammaln
+from scipy.stats import norm
 
 
 def unit_values(n, seed, scale, skew):
@@ -82,6 +88,46 @@ def split(n, p):
     return float(np.exp(log_b(a + n) - log_b(a) - np.sum(n * np.log(p))))
 
 
+def fixed(v, alpha):
+    """The fixed half-width: z(1 - alpha/2) * sqrt(v), valid when read once."""
+    return float(norm.ppf(1 - alpha / 2) * np.sqrt(v))
+
+
+def equivalent(low, high, mde):
+    """The whole relative interval lies inside [-mde, +mde]; mde 0 means not set."""
+    return bool(mde > 0 and -mde <= low and high <= mde)
+
+
+def needed(d, v, n, alpha, n_star, is_fixed):
+    """Units per arm at which the half-width falls under |d|, with Var = v * n / m at m units per arm and
+    N = 2m. (0, True) when 10 n is not enough; (0, False) when d or n is 0. The half-width falls as m grows."""
+    if d == 0 or n == 0:
+        return 0, False
+    target = abs(d)
+
+    def h(m):
+        return fixed(v * n / m, alpha) if is_fixed else seq(v * n / m, 2 * m, alpha, n_star)
+
+    if h(10 * n) >= target:
+        return 0, True
+    if h(n) < target:
+        return n, False
+    if is_fixed:
+        # z * sqrt(v n / m) < |d|  <=>  m > z^2 v n / d^2
+        m = math.floor(norm.ppf(1 - alpha / 2) ** 2 * v * n / d**2) + 1
+    else:
+        m = math.floor(brentq(lambda m: h(m) - target, n, 10 * n, xtol=1e-9, rtol=1e-15)) + 1
+    # The smallest whole m, checked on both sides; a case this close to the edge is a bad vector.
+    while h(m) >= target:
+        m += 1
+    while m - 1 >= n and h(m - 1) < target:
+        m -= 1
+    for k in (m - 1, m):
+        if k >= n and abs(h(k) - target) <= 1e-9 * target:
+            sys.exit(f"needed{(d, v, n, alpha, n_star, is_fixed)}: the half-width at {k} is within 1e-9 of |d|")
+    return int(m), False
+
+
 ratio = [
     ratio_case([0.004], [1.0]),                         # n = 1: a mean, no interval
     ratio_case([0.0, 0.0, 0.0], [0.0, 0.0, 0.0]),       # sum_y = 0: no mean
@@ -103,11 +149,29 @@ split_cases = [([1010, 990], [0.5, 0.5]), ([1791, 209], [0.9, 0.1]), ([1194, 990
                ([340, 330, 330], [1 / 3, 1 / 3, 1 / 3]), ([400, 300, 300], [1 / 3, 1 / 3, 1 / 3]),
                ([510, 240, 250], [0.5, 0.25, 0.25]), ([951, 49], [0.95, 0.05]), ([5000, 5200], [0.5, 0.5])]
 
+fixed_grid = [(1.0, 0.05), (1.0, 0.025), (2.5e-7, 0.05), (0.3, 0.025), (1.3e-5, 0.05), (12.0, 0.025), (4e-3, 0.0125),
+              (1.0, 0.2)]
+
+equivalent_cases = [(-0.03, 0.02, 0.05), (-0.05, 0.05, 0.05), (-0.051, 0.02, 0.05), (-0.02, 0.0501, 0.05), (-0.2, 0.2, 0.05),
+                    (0.06, 0.08, 0.05), (-0.01, 0.01, 0.0), (-0.001, 0.004, 0.01)]
+
+# (d, v, n, alpha, n_star, fixed): both modes at alpha 0.05 and 0.025, over 10x in each mode, d 0, n 0, and a
+# case already under |d| at n.
+needed_grid = [(-0.0005, 1.2e-7, 500, 0.05, 5000, False), (-0.0005, 1.2e-7, 500, 0.05, 5000, True),
+               (0.008, 1.333e-5, 500, 0.025, 20000, False), (0.008, 1.333e-5, 500, 0.025, 20000, True),
+               (0.02, 3.1e-4, 1010, 0.05, 2000, False), (-0.0031, 2.2e-6, 990, 0.025, 5000, True),
+               (1e-4, 1e-5, 1000, 0.05, 5000, False), (1e-4, 1e-5, 100, 0.05, 5000, True),
+               (0.0, 1e-5, 1000, 0.05, 5000, False), (0.01, 1e-5, 0, 0.05, 5000, True),
+               (1.0, 0.01, 1000, 0.05, 5000, False)]
+
 out = {
     "ratio": ratio,
     "seq": [{"v": v, "n": n, "alpha": a, "n_star": s, "h": seq(v, n, a, s)} for v, n, a, s in seq_grid],
     "seq_one_sided": [{"v": v, "n": n, "alpha": a, "n_star": s, "h": seq_one_sided(v, n, a, s)} for v, n, a, s in seq_grid],
     "split": [{"n": n, "p": p, "bf": split(n, p)} for n, p in split_cases],
+    "fixed": [{"v": v, "alpha": a, "h": fixed(v, a)} for v, a in fixed_grid],
+    "equivalent": [{"low": lo, "high": hi, "mde": m, "ok": equivalent(lo, hi, m)} for lo, hi, m in equivalent_cases],
+    "needed": [dict(zip(("d", "v", "n", "alpha", "n_star", "fixed", "units", "over10x"), (*c, *needed(*c)))) for c in needed_grid],
 }
 
 def gbstats_check():

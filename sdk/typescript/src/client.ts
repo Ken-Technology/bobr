@@ -6,6 +6,7 @@ import { rename, rm, writeFile } from "node:fs/promises";
 import { callDirect, planDirect } from "./direct.js";
 import { BobrError, NoAnswer, sendable } from "./errors.js";
 import { chatBody, errorFrom, headerResult, isObject, readJson, readResult, readUsage, sse } from "./openai.js";
+import { withTrace } from "./trace.js";
 import type { BobrOptions, CallRequest, CallResult, LedgerRow, ReportResult, ResolveQuery, Resolved, StreamEvent } from "./types.js";
 import { uuidv7 } from "./uuid.js";
 
@@ -110,6 +111,7 @@ export class Bobr {
   // call sends one chat call through the gateway (R2), or straight to the first vendor when the
   // gateway is down (R8).
   async call(req: CallRequest): Promise<CallResult> {
+    req = await withTrace(req); // R15: the active span's trace context, read in the caller's async context
     const res = await this.chat(req, false);
     if (res instanceof NoAnswer || proxyAnswered(res)) return this.fallback(req, res);
     if (res.status !== 200) throw await errorFrom(res);
@@ -126,6 +128,7 @@ export class Bobr {
   // event with the result. When the gateway is down it makes the direct call of R8, not streamed,
   // and yields its whole text as one event.
   async *stream(req: CallRequest): AsyncGenerator<StreamEvent, void, undefined> {
+    req = await withTrace(req); // R15: read when the stream starts, on the consumer's first next()
     const res = await this.chat(req, true);
     if (res instanceof NoAnswer || proxyAnswered(res)) {
       const result = await this.fallback(req, res);
@@ -215,6 +218,7 @@ export class Bobr {
     const scope = {
       "X-Bobr-Tenant": req.tenant, "X-Bobr-Entity": req.entity, "X-Bobr-Unit": req.unit, "X-Bobr-Session": req.session,
       "X-Bobr-Run": req.run, traceparent: req.traceparent, "X-Bobr-Variant": req.variant,
+      tracestate: req.traceparent ? req.tracestate : undefined, // never without a traceparent (R15)
     };
     for (const [h, v] of Object.entries(scope)) if (v) headers[h] = v;
     return this.send(`${this.url}/v1/chat/completions`, { method: "POST", headers, body: JSON.stringify(body) }, req.signal);
