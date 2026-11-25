@@ -147,6 +147,10 @@ func TestBudgetAlertsEndToEnd(t *testing.T) {
 			if a.Kind != core.BudgetAlertExhausted {
 				continue
 			}
+			if a.DeliveredAt == nil && a.DeliveryError == "" {
+				// Claimed, not sent yet: a round claims every crossing before it sends the first.
+				continue
+			}
 			if a.DeliveredAt != nil || !strings.HasPrefix(a.DeliveryError, "hook: ") || a.Budget != "fake-a-tiny" || a.Project != "demo" {
 				t.Fatalf("exhausted alert %+v, want no delivered_at and a delivery_error naming hook", a)
 			}
