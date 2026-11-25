@@ -6,6 +6,8 @@ package runner_test
 import (
 	"bufio"
 	"bytes"
+	"crypto/rand"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -61,6 +63,11 @@ type msg struct {
 	Variant      string            `json:"variant"`
 	TraceParent  string            `json:"traceparent"`
 	Rows         []map[string]any  `json:"rows"`
+	TraceState   string            `json:"tracestate"`
+	ActiveSpan   *struct {
+		TraceParent string `json:"traceparent"`
+		TraceState  string `json:"tracestate"`
+	} `json:"active_span"` // the driver runs the call inside a child of this span
 }
 
 type chatMessage struct {
@@ -93,15 +100,23 @@ func (d *refDriver) dispatch(m msg) any {
 	}
 	switch m.Op {
 	case "call", "stream":
+		m, childID, err := withTrace(m)
+		if err != nil {
+			return fail(err)
+		}
 		res, events, err := d.c.call(m, m.Op == "stream")
 		if err != nil {
 			return fail(err)
 		}
-		if m.Op == "call" {
-			res["ok"] = true
-			return res
+		ans := res
+		if m.Op == "stream" {
+			ans = map[string]any{"events": len(events), "text": strings.Join(events, ""), "result": res}
 		}
-		return map[string]any{"ok": true, "events": len(events), "text": strings.Join(events, ""), "result": res}
+		ans["ok"] = true
+		if childID != "" {
+			ans["active_span_id"] = childID
+		}
+		return ans
 	case "resolve":
 		raw, err := d.c.resolve(m)
 		if err != nil {
@@ -119,6 +134,33 @@ func (d *refDriver) dispatch(m msg) any {
 		return map[string]any{"ok": true, "pending": d.c.flush()}
 	}
 	return fail(&sdkError{Code: "driver", Message: "unknown op " + strconv.Quote(m.Op)})
+}
+
+// withTrace is R15's trace context, as an SDK takes it from the span active when a call starts. With active_span, the
+// driver makes a child of that span (its trace id and flags, a new span id) and returns the child's span id. When the
+// caller set no traceparent, the child's goes, with the active span's trace state when it is one that may travel. A
+// caller's traceparent goes as given, with the caller's tracestate; a tracestate never goes without a traceparent.
+func withTrace(m msg) (msg, string, *sdkError) {
+	if m.TraceParent == "" {
+		m.TraceState = ""
+	}
+	if m.ActiveSpan == nil {
+		return m, "", nil
+	}
+	p := traceParent.FindStringSubmatch(m.ActiveSpan.TraceParent)
+	if p == nil {
+		return m, "", &sdkError{Code: "driver", Message: "active_span.traceparent is not a valid version-00 traceparent"}
+	}
+	b := make([]byte, 8)
+	_, _ = rand.Read(b)
+	spanID := hex.EncodeToString(b)
+	if m.TraceParent == "" {
+		m.TraceParent = "00-" + p[1] + "-" + spanID + "-" + p[3]
+		if ts := m.ActiveSpan.TraceState; len(ts) <= 512 && strings.IndexFunc(ts, func(r rune) bool { return r < 0x20 || r > 0x7e }) < 0 {
+			m.TraceState = ts
+		}
+	}
+	return m, spanID, nil
 }
 
 // sdkError is R4's error.
@@ -284,6 +326,7 @@ func (c *refClient) call(m msg, stream bool) (map[string]any, []string, *sdkErro
 	for h, v := range map[string]string{
 		core.HeaderTenant: m.Tenant, core.HeaderEntity: m.Entity, core.HeaderUnit: m.Unit, core.HeaderSession: m.Session,
 		core.HeaderVariant: m.Variant, core.HeaderRun: m.Run, core.HeaderTraceParent: m.TraceParent,
+		core.HeaderTraceState: m.TraceState, // withTrace keeps it only beside a traceparent
 	} {
 		if v != "" {
 			req.Header.Set(h, v)
@@ -375,6 +418,7 @@ func result(h http.Header) map[string]any {
 		"text": "", "finish_reason": "", "usage": normalize(nil), "call_id": h.Get(core.HeaderCallID),
 		"vendor": h.Get(core.HeaderVendor), "model": h.Get(core.HeaderModel), "variant": h.Get(core.HeaderVariant),
 		"cost_usd": nil, "fell_back": h.Get(core.HeaderFellBack) == "true", "via": "gateway",
+		"trace_id": h.Get(core.HeaderTraceID),
 	}
 }
 
@@ -650,6 +694,12 @@ func (c *refClient) direct(m msg) (map[string]any, *sdkError) {
 		"tenant": m.Tenant, "entity": m.Entity, "unit_key": m.Unit, "config_hash": cfg.ConfigHash,
 		"external_id": id, "trusted": false, "source": "ingest", "trace_id": traceID(m.TraceParent, id),
 	}
+	if span := spanID(m.TraceParent); span != "" {
+		row["parent_span_id"] = span
+	}
+	if m.Session != "" {
+		row["session_id"] = m.Session
+	}
 	if m.Run != "" {
 		row["run"] = m.Run
 	}
@@ -687,21 +737,35 @@ func (c *refClient) direct(m msg) (map[string]any, *sdkError) {
 	usage := res["usage"].(map[string]int64)
 	cost, source := refCost(p, usage)
 	res["via"], res["call_id"], res["vendor"], res["model"], res["variant"] = "direct", id, rv.Vendor, cfg.ModelName, cfg.Variant
+	res["trace_id"] = row["trace_id"]
 	res["cost_usd"], res["fell_back"] = cost, false
 	row["status"], row["finish_reason"], row["usage"], row["cost_usd"], row["cost_source"] = "ok", res["finish_reason"], usage, cost, source
 	return res, nil
 }
 
 // traceParent is a valid version-00 traceparent: 00-<32 lowercase hex>-<16 lowercase hex>-<2 lowercase hex>.
-var traceParent = regexp.MustCompile(`^00-([0-9a-f]{32})-([0-9a-f]{16})-[0-9a-f]{2}$`)
+var traceParent = regexp.MustCompile(`^00-([0-9a-f]{32})-([0-9a-f]{16})-([0-9a-f]{2})$`)
 
-// traceID is R11's trace_id: the trace id of a valid traceparent whose ids are not all zeros, else the
-// call id without dashes.
-func traceID(traceparent, callID string) string {
+// traceIDs are the trace id and span id of a valid traceparent whose ids are not all zeros, or "" and "".
+func traceIDs(traceparent string) (trace, span string) {
 	if p := traceParent.FindStringSubmatch(traceparent); p != nil && strings.Trim(p[1], "0") != "" && strings.Trim(p[2], "0") != "" {
-		return p[1]
+		return p[1], p[2]
+	}
+	return "", ""
+}
+
+// traceID is R11's trace_id: the trace id of a valid traceparent, else the call id without dashes.
+func traceID(traceparent, callID string) string {
+	if trace, _ := traceIDs(traceparent); trace != "" {
+		return trace
 	}
 	return strings.ReplaceAll(callID, "-", "")
+}
+
+// spanID is R11's parent_span_id: the span id of a valid traceparent, else "".
+func spanID(traceparent string) string {
+	_, span := traceIDs(traceparent)
+	return span
 }
 
 // cmp is a, or b when a is "".
