@@ -12,7 +12,7 @@ using System.Text.RegularExpressions;
 namespace Bobr;
 
 /// <summary>
-/// A thin client for one bobr gateway: call, stream, resolve, report and flush. When the gateway is down, a call
+/// A thin client for one bobr gateway: call, stream, resolve, report, flush and check budgets. When the gateway is down, a call
 /// goes straight to the operation's first vendor with the last resolved config and the app's own key for it,
 /// and its ledger row is posted once the gateway answers again. The client never retries.
 /// </summary>
@@ -213,6 +213,38 @@ public sealed partial class BobrClient : IDisposable
         }
         await SaveConfigFileAsync();
         return resolved;
+    }
+
+    /// <summary>
+    /// Asks bobr how its budgets would treat one call of the operation now (R16): the buckets the call would add to,
+    /// what each has left, and whether bobr would admit it. It is sent once (R13), never falls back (a check needs
+    /// bobr) and posts no queued rows.
+    /// </summary>
+    /// <exception cref="BobrException">bobr refused the check, or did not answer (R4).</exception>
+    public async Task<BudgetCheck> CheckBudgetsAsync(BudgetCheckQuery query, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(query);
+        var path = new StringBuilder("/admin/v1/budget-check?operation=").Append(Uri.EscapeDataString(query.Operation));
+        foreach (var (name, value) in new[] { ("tenant", query.Tenant), ("entity", query.Entity) })
+        {
+            if (!string.IsNullOrEmpty(value))
+            {
+                path.Append('&').Append(name).Append('=').Append(Uri.EscapeDataString(value));
+            }
+        }
+        var (response, failure) = await SendAsync(ToBobr(HttpMethod.Get, path.ToString(), null), cancellationToken);
+        if (response is null)
+        {
+            throw Unreachable(failure);
+        }
+        using (response)
+        {
+            if (response.StatusCode != HttpStatusCode.OK)
+            {
+                throw await OpenAi.ErrorFrom(response, cancellationToken);
+            }
+            return await ReadJsonAsync(response, BudgetCheck.Parse, cancellationToken);
+        }
     }
 
     /// <summary>

@@ -197,7 +197,7 @@ export async function callDirect(plan: DirectPlan, req: CallRequest, send: Sende
   const c = cost(result.usage, plan.price);
   Object.assign(result, {
     callId: id, vendor: plan.vendor, model: str(config.model_name), variant: str(config.variant), costUsd: c.usd, fellBack: false,
-    traceId: row.trace_id,
+    traceId: row.trace_id, budget: null, // no header from bobr, so no budget mark
   });
   Object.assign(row, {
     status: "ok", finish_reason: result.finishReason, usage: wireUsage(result.usage),

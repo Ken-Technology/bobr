@@ -1,6 +1,6 @@
 # @bobr-ai/sdk
 
-A TypeScript client for bobr, the self-hosted control plane for AI calls. Every call goes through your bobr gateway, which picks the model and vendor, makes the call and records what it cost. The client is thin: `call`, `stream`, `resolve`, `report` and `flush`, plus a fallback that calls the operation's first vendor directly when the gateway is down.
+A TypeScript client for bobr, the self-hosted control plane for AI calls. Every call goes through your bobr gateway, which picks the model and vendor, makes the call and records what it cost. The client is thin: `call`, `stream`, `resolve`, `report`, `flush` and `checkBudgets`, plus a fallback that calls the operation's first vendor directly when the gateway is down.
 
 It needs Node 22 or later and has no runtime dependencies.
 
@@ -62,6 +62,30 @@ console.log(res.cache.status, res.cache.reason, res.cache.ageSeconds);
 ```
 
 Every call and stream result has `cache`: `status` (`off`, `hit`, `miss`, `partial`, `bypass`, `refresh`, or a value added later), `reason` (why, such as `not_found`, `too_old`, `no_cache` or `no_tenant`; `""` when there is none) and `ageSeconds` (on a hit, how old the stored answer is; else 0). A hit costs 0 and has no vendor. A direct call while the gateway is down has no response cache: its status is `off`.
+
+## Budgets
+
+When a budget acted on a call, every call and stream result has `budget`, read from bobr's `X-Bobr-Budget` header; it is `null` when no budget acted on the call, on a direct call, and when the header does not parse:
+
+```ts
+const res = await bobr.call({ operation: "support.reply", messages: [{ role: "user", content: "Hi" }], tenant: "acme" });
+if (res.budget) {
+  // { name: "support-tenants", bucket: "tenant=acme", used: 0.83, remaining: 51.2, resets: 1764547200, action: "over" }
+  console.log(`${res.budget.name}: ${Math.round(res.budget.used * 100)}% used, ${res.budget.action}`);
+}
+```
+
+`used` is the share of the limit used, `remaining` what is left in the budget's metric (dollars, tokens or calls), `resets` when the window resets in Unix seconds (`null` for a total window), and `action` one of `rerouted`, `switched`, `over` and `blocked`, read as a plain string.
+
+`checkBudgets({ operation, tenant?, entity? })` asks bobr how its budgets would treat one call now, so the app can ask how much a tenant has left before it queues work. A `call` key may use it, as it may `resolve`. It returns bobr's answer as sent:
+
+```ts
+const check = await bobr.checkBudgets({ operation: "support.reply", tenant: "acme" });
+if (!check.would_admit) console.log("over budget until", check.budgets[0]?.resets_at);
+for (const b of check.budgets) console.log(b.budget, b.bucket, `${b.remaining} ${b.metric} left of ${b.limit}`, b.hard ? "hard" : "soft");
+```
+
+A call a hard budget blocks fails with `code` `budget_exceeded` (status 429). It is final: do not retry it; wait `retryAfterMs`, when the window resets, or ask a person to raise the budget.
 
 ## When the gateway is down
 

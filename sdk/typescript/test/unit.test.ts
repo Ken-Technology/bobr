@@ -11,7 +11,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Bobr, BobrError, type BobrOptions, type Resolved, type StreamEvent } from "../src/index.js";
 import { cost, keyAllowed, planDirect, traceId } from "../src/direct.js";
-import { cacheControl } from "../src/openai.js";
+import { cacheControl, parseBudgetHeader } from "../src/openai.js";
 import { uuidv7 } from "../src/uuid.js";
 import * as otel from "@opentelemetry/api";
 import { AsyncLocalStorageContextManager } from "@opentelemetry/context-async-hooks";
@@ -368,7 +368,7 @@ test("R3: a stream yields each text event, then the result with the usage and no
   assert.deepEqual(events[3].result, {
     text: "Hello, wörld!", finishReason: "stop", callId: "c4", vendor: "fake-a", model: "small-1", variant: "default",
     usage: { inputTokens: 12, cacheReadTokens: 0, cacheWriteTokens: 0, cacheWriteLongTokens: 0, reasoningTokens: 1, outputTokens: 4 },
-    costUsd: null, fellBack: false, via: "gateway", traceId: "", cache: { status: "off", reason: "", ageSeconds: 0 },
+    costUsd: null, fellBack: false, via: "gateway", traceId: "", cache: { status: "off", reason: "", ageSeconds: 0 }, budget: null,
   });
   const sent = r.chats()[0];
   assert.equal(sent.headers.get("accept"), "text/event-stream");
@@ -1228,4 +1228,100 @@ test("cache: a direct call's result is off, and it sends the vendor no cache hea
   assert.equal(r.vendor()[0].headers.has("x-bobr-cache-control"), false);
   const events = await collect(r.client.stream({ ...ask, cache: { noStore: true } }));
   assert.deepEqual(events.at(-1)?.result?.cache, { status: "off", reason: "", ageSeconds: 0 });
+});
+
+const budgetExample = 'name="b1", bucket="tenant=t1", used=0.83, remaining=51.2, resets=1764547200, action=over';
+
+test("R2: X-Bobr-Budget is read into budget, and a bad one is null", async (t) => {
+  let header: string | undefined;
+  const url = await listen(t, (_, res) => {
+    res.writeHead(200, { "Content-Type": "application/json", ...bobrHeaders, ...(header === undefined ? {} : { "X-Bobr-Budget": header }) });
+    res.end(JSON.stringify(completion));
+  });
+  const client = new Bobr({ url, key: "k" });
+  const budgetOf = async (h: string | undefined) => {
+    header = h;
+    return (await client.call(ask)).budget;
+  };
+  assert.deepEqual(await budgetOf(budgetExample), { name: "b1", bucket: "tenant=t1", used: 0.83, remaining: 51.2, resets: 1764547200, action: "over" });
+  assert.deepEqual(await budgetOf('name="soft-cap", used=1.0, remaining=0.0, action=over'), { name: "soft-cap", bucket: "", used: 1, remaining: 0, resets: null, action: "over" });
+  assert.equal(await budgetOf('bucket="tenant=t1", used=0.5, remaining=1.0, action=over'), null); // no name
+  assert.equal(await budgetOf("%%% not a dictionary"), null);
+  assert.equal(await budgetOf(undefined), null);
+  await client.flush(); // the refresh the first call started
+
+  const streamed = rig({
+    gateway: (u) => u.includes("/chat/") ? new Response(sseText, {
+      headers: { "Content-Type": "text/event-stream", "X-Bobr-Call-Id": "c7", "X-Bobr-Budget": 'name="b2", used=1.2, remaining=0.0, action=over' },
+    }) : undefined,
+  });
+  const events = await collect(streamed.client.stream(ask));
+  assert.deepEqual(events.at(-1)?.result?.budget, { name: "b2", bucket: "", used: 1.2, remaining: 0, resets: null, action: "over" });
+
+  const direct = rig();
+  await direct.client.resolve({ operation: "support.reply" });
+  direct.state.up = false;
+  assert.equal((await direct.client.call(ask)).budget, null); // a direct call has no budget mark
+});
+
+test("R16: a budget header that does not parse is null; escapes, a quoted action and unknown keys are read", () => {
+  const mark = (h: string) => parseBudgetHeader(h);
+  assert.deepEqual(mark('name="a \\"b\\" \\\\ c, d", used=0, remaining=-1.5, resets=-1, action="switched", later=?1, x=:aGk=:'),
+    { name: 'a "b" \\ c, d', bucket: "", used: 0, remaining: -1.5, resets: -1, action: "switched" });
+  assert.deepEqual(mark('\tname="b1" ,used=1,remaining=2,action=some-new:value/1'),
+    { name: "b1", bucket: "", used: 1, remaining: 2, resets: null, action: "some-new:value/1" });
+  for (const bad of [
+    "", " ", "garbage", 'name="b1"', // no used, remaining or action
+    'used=1, remaining=2, action=over', 'name="", used=1, remaining=2, action=over', // no name, an empty one
+    'name="b1", used=1, remaining=2', 'name="b1", used=1, remaining=2, action=""', // no action, an empty one
+    'name=b1, used=1, remaining=2, action=over', 'name="b1", bucket=t1, used=1, remaining=2, action=over', // not strings
+    'name="b1", used="1", remaining=2, action=over', 'name="b1", used=1, remaining=lots, action=over', // not numbers
+    'name="b1", used=1e3, remaining=2, action=over', 'name="b1", used=.5, remaining=2, action=over',
+    'name="b1", used=1, remaining=2, resets=1.5, action=over', 'name="b1", used=1, remaining=2, resets=1234567890123456, action=over',
+    'name="b1", used=1, remaining=2, action=1over', 'name="b1, used=1, remaining=2, action=over', // a bad token, an open quote
+    'name="b\\1", used=1, remaining=2, action=over', 'name="b1"x, used=1, remaining=2, action=over', // a bad escape, text after a string
+    'name="b\u00e91", used=1, remaining=2, action=over', 'name="b1", used=1, remaining=2, action=over,', // not ASCII, an empty member
+    'Name="b1", used=1, remaining=2, action=over', 'name = "b1", used=1, remaining=2, action=over', // not a key
+    `name="b1", used=1${"0".repeat(400)}, remaining=2, action=over`, // not a finite number
+  ]) {
+    assert.equal(mark(bad), null, bad);
+  }
+  assert.equal(parseBudgetHeader(null), null);
+});
+
+test("R16: checkBudgets sends operation, tenant and entity and returns the answer as sent; an error is R4's", async () => {
+  const answer = {
+    operation: "support.capped", tenant: "t 1", would_admit: false, switch_to: "small-0", later: { kept: true },
+    budgets: [{ budget: "capped-hard", bucket: "tenant=t 1", metric: "calls", spent: 1, limit: 1, remaining: 0, hard: true, mode: "enforce", would_admit: false }],
+  };
+  let reply: () => Response = () => Response.json(answer);
+  const r = rig({ gateway: (url) => (url.includes("/admin/v1/budget-check") ? reply() : undefined) });
+  const checks = () => r.seen.filter((s) => s.url.startsWith("http://bobr.test/admin/v1/budget-check?"));
+
+  // A queued row of a direct call stays queued: a check posts nothing.
+  await r.client.resolve({ operation: "support.reply" });
+  r.state.up = false;
+  await r.client.call(ask);
+  r.state.up = true;
+  const posts = r.posts().length;
+
+  assert.deepEqual(await r.client.checkBudgets({ operation: "support.capped", tenant: "t 1", entity: "e&1" }), answer);
+  const sent = new URL(checks()[0].url);
+  assert.deepEqual([...sent.searchParams], [["operation", "support.capped"], ["tenant", "t 1"], ["entity", "e&1"]]);
+  assert.equal(checks()[0].headers.get("authorization"), "Bearer k");
+  assert.deepEqual(await r.client.checkBudgets({ operation: "support.reply" }), answer);
+  assert.equal(new URL(checks()[1].url).search, "?operation=support.reply");
+
+  reply = () => Response.json({ error: { code: "forbidden", message: "the key cannot check budgets" } }, { status: 403 });
+  await assert.rejects(r.client.checkBudgets({ operation: "support.capped" }), isError("forbidden", 403, (e) => e.message === "the key cannot check budgets"));
+  reply = () => Response.json(["not", "an", "object"]);
+  await assert.rejects(r.client.checkBudgets({ operation: "support.capped" }), isError("bad_response", 200));
+  reply = () => new Response("gateway unavailable", { status: 503 }); // a proxy: an error, never a fallback
+  await assert.rejects(r.client.checkBudgets({ operation: "support.capped" }), isError("http_503", 503));
+  r.state.up = false;
+  await assert.rejects(r.client.checkBudgets({ operation: "support.capped" }), isError("gateway_unreachable", 0));
+
+  assert.equal(checks().length, 6, "each check is sent once, the one bobr did not answer included");
+  assert.equal(r.posts().length, posts, "a check posts no queued rows");
+  assert.equal(r.vendor().length, 1, "only the direct call reached the vendor");
 });

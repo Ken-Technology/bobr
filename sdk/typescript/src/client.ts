@@ -7,7 +7,9 @@ import { callDirect, planDirect } from "./direct.js";
 import { BobrError, NoAnswer, sendable } from "./errors.js";
 import { cacheControl, chatBody, errorFrom, headerResult, isObject, readJson, readResult, readUsage, sse } from "./openai.js";
 import { withTrace } from "./trace.js";
-import type { BobrOptions, CallRequest, CallResult, LedgerRow, ReportResult, ResolveQuery, Resolved, StreamEvent } from "./types.js";
+import type {
+  BobrOptions, BudgetCheck, BudgetCheckQuery, CallRequest, CallResult, LedgerRow, ReportResult, ResolveQuery, Resolved, StreamEvent,
+} from "./types.js";
 import { uuidv7 } from "./uuid.js";
 
 const maxQueue = 1000; // R11: past this, the oldest row is dropped
@@ -71,8 +73,8 @@ async function replaceFile(path: string, data: string): Promise<void> {
   }
 }
 
-// Bobr is a thin client for one bobr gateway: call, stream, resolve, report and flush, with the
-// fallback to the operation's first vendor when the gateway is down. See sdk/testcases/README.md.
+// Bobr is a thin client for one bobr gateway: call, stream, resolve, report, flush and checkBudgets, with
+// the fallback to the operation's first vendor when the gateway is down. See sdk/testcases/README.md.
 export class Bobr {
   private readonly url: string;
   private readonly key: string;
@@ -203,6 +205,21 @@ export class Bobr {
     await this.post();
     await this.savingQueue;
     return this.queue.length;
+  }
+
+  // checkBudgets asks bobr how its budgets would treat one call of the operation now (R16): the buckets the call
+  // would add to, what each has left, and whether bobr would admit it. It returns bobr's answer as sent, or fails
+  // by R4. It is sent once (R13), never falls back (a check needs bobr) and posts no queued rows.
+  async checkBudgets(q: BudgetCheckQuery): Promise<BudgetCheck> {
+    const query = new URLSearchParams({ operation: q.operation });
+    if (q.tenant) query.set("tenant", q.tenant);
+    if (q.entity) query.set("entity", q.entity);
+    const res = await this.send(`${this.url}/admin/v1/budget-check?${query}`, { method: "GET", headers: this.headers(false) });
+    if (res instanceof NoAnswer) throw this.unreachable(res);
+    if (res.status !== 200) throw await errorFrom(res);
+    const check = await readJson(res);
+    if (!isObject(check)) throw new BobrError("bad_response", "bobr's budget check answer is not a JSON object", 200);
+    return check as unknown as BudgetCheck;
   }
 
   // chat sends the call of R2, or of R3 when stream is true.

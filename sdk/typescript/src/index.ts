@@ -6,6 +6,10 @@ export { Bobr } from "./client.js";
 export { BobrError } from "./errors.js";
 export type {
   BobrOptions,
+  BudgetCheck,
+  BudgetCheckBucket,
+  BudgetCheckQuery,
+  BudgetMark,
   CacheOptions,
   CacheResult,
   CallRequest,

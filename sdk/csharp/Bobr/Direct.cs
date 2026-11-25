@@ -80,7 +80,7 @@ public sealed partial class BobrClient
                 return result with
                 {
                     CallId = callId, Vendor = target.Vendor, Model = target.Config.ModelName, Variant = target.Config.Variant,
-                    CostUsd = cost, FellBack = false, TraceId = (string)row["trace_id"]!,
+                    CostUsd = cost, FellBack = false, TraceId = (string)row["trace_id"]!, Budget = null, // no header from bobr, so no budget mark
                 };
             }
         }

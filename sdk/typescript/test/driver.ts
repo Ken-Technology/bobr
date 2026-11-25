@@ -33,6 +33,7 @@ function wire(r: CallResult): Msg {
     },
     call_id: r.callId, vendor: r.vendor, model: r.model, variant: r.variant, cost_usd: r.costUsd, fell_back: r.fellBack, via: r.via,
     trace_id: r.traceId, cache: { status: r.cache.status, reason: r.cache.reason, age_seconds: r.cache.ageSeconds },
+    budget: r.budget, // its keys are the wire names: name, bucket, used, remaining, resets, action
   };
 }
 
@@ -87,6 +88,8 @@ async function handle(m: Msg): Promise<Msg> {
       return { ok: true, ...(await client.report(m.rows ?? [])) };
     case "flush":
       return { ok: true, pending: await client.flush() };
+    case "budget_check":
+      return { ok: true, check: await client.checkBudgets({ operation: m.operation, tenant: m.tenant, entity: m.entity }) };
     default:
       return { ok: false, error: { code: "driver", message: `unknown op ${m.op}`, status: 0 } };
   }

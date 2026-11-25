@@ -76,6 +76,17 @@ export interface CallResult {
   via: "gateway" | "direct";
   traceId: string; // bobr's X-Bobr-Trace-Id ("" when absent); on a direct call, the trace_id of its row
   cache: CacheResult; // what the response cache did: X-Bobr-Cache, its reason and age; off on a direct call
+  budget: BudgetMark | null; // how a budget acted on the call, from X-Bobr-Budget (R16); null when no budget did, and on a direct call
+}
+
+// How a budget acted on a call: X-Bobr-Budget, parsed (R16).
+export interface BudgetMark {
+  name: string;
+  bucket: string; // "" when the header has none
+  used: number; // share of the limit used
+  remaining: number; // in the budget's metric
+  resets: number | null; // Unix seconds; null for a total window
+  action: string; // "rerouted" | "switched" | "over" | "blocked", read as a plain string (R14)
 }
 
 // A stream yields text events as they arrive, then exactly one event with result and no text.
@@ -92,6 +103,33 @@ export interface ResolveQuery {
   tenant?: string;
   entity?: string;
   variant?: string;
+}
+
+// What to check: one call of the operation, with the tenant and entity it would carry (R16).
+export interface BudgetCheckQuery {
+  operation: string;
+  tenant?: string;
+  entity?: string;
+}
+
+// One bucket a checked call would add to, in bobr's JSON (core.BudgetCheckRow).
+export interface BudgetCheckBucket {
+  budget: string;
+  bucket: string;
+  metric: string;
+  limit: number;
+  spent: number;
+  remaining: number;
+  hard: boolean;
+  [k: string]: unknown; // other fields bobr sends, kept as sent
+}
+
+// How the budgets would treat one call now, as GET /admin/v1/budget-check sends it (core.BudgetCheck).
+export interface BudgetCheck {
+  would_admit: boolean;
+  switch_to?: string; // the cheaper model the call would run on, when a switch applies
+  budgets: BudgetCheckBucket[];
+  [k: string]: unknown;
 }
 
 // bobr's JSON, snake_case, as GET /admin/v1/resolve sends it (core.Resolved).

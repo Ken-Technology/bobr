@@ -4,7 +4,7 @@
 // The OpenAI chat completions format: the request body, the result of R2, the stream reader of R3,
 // the usage of R10 and the error answer of R4.
 import { BobrError } from "./errors.js";
-import type { CacheOptions, CacheResult, CallRequest, CallResult, Usage } from "./types.js";
+import type { BudgetMark, CacheOptions, CacheResult, CallRequest, CallResult, Usage } from "./types.js";
 
 type Json = Record<string, unknown>;
 
@@ -111,7 +111,95 @@ export function headerResult(h: Headers, via: CallResult["via"]): CallResult {
     via,
     traceId: h.get("x-bobr-trace-id") ?? "",
     cache: cacheResult(h),
+    budget: parseBudgetHeader(h.get("x-bobr-budget")),
   };
+}
+
+// Of R16: a member's key, a bare value (anything printable but a space or a quote), an action token, a number,
+// and a whole number of at most 15 digits.
+const sfKey = /^[a-z*][a-z0-9_.*-]*$/;
+const sfBare = /^[!#-~]+$/;
+const sfToken = /^[A-Za-z*][!#$%&'*+.^_`|~0-9A-Za-z:/-]*$/;
+const sfNumber = /^-?[0-9]+(\.[0-9]+)?$/;
+const sfWhole = /^-?[0-9]{1,15}$/;
+
+// sfMembers splits a header value into its members on the commas outside double quotes, each trimmed of spaces
+// and tabs. An empty member or a quote left open does not parse: null.
+function sfMembers(v: string): string[] | null {
+  const out: string[] = [];
+  let start = 0;
+  let quoted = false;
+  for (let i = 0; i < v.length; i++) {
+    if (quoted && v[i] === "\\") i++; // the escaped character
+    else if (v[i] === '"') quoted = !quoted;
+    else if (!quoted && v[i] === ",") {
+      out.push(v.slice(start, i));
+      start = i + 1;
+    }
+  }
+  if (quoted) return null;
+  out.push(v.slice(start));
+  const members = out.map((m) => m.replace(/^[ \t]+|[ \t]+$/g, ""));
+  return members.includes("") ? null : members;
+}
+
+// sfValue reads a member's value: a string in double quotes, with \" and \\ unescaped and nothing after the
+// closing quote, or a bare value (a token or a number). null when it does not parse.
+function sfValue(v: string): { s: string; quoted: boolean } | null {
+  if (!v.startsWith('"')) return sfBare.test(v) ? { s: v, quoted: false } : null;
+  let s = "";
+  for (let i = 1; i < v.length; i++) {
+    const c = v[i];
+    if (c === "\\") {
+      if (v[i + 1] !== '"' && v[i + 1] !== "\\") return null;
+      s += v[++i];
+    } else if (c === '"') {
+      return i === v.length - 1 ? { s, quoted: true } : null;
+    } else if (c < " " || c > "~") {
+      return null;
+    } else {
+      s += c;
+    }
+  }
+  return null;
+}
+
+// parseBudgetHeader is R16: X-Bobr-Budget as a BudgetMark. No header, or one that does not parse, is null, never an
+// error: name and bucket are strings, action a token or a string, used and remaining numbers, resets a whole number,
+// and a key the SDK does not know is ignored (R14).
+export function parseBudgetHeader(v: string | null): BudgetMark | null {
+  const members = v === null ? null : sfMembers(v);
+  if (!members) return null;
+  const mark: Partial<BudgetMark> = { bucket: "", resets: null };
+  for (const m of members) {
+    const eq = m.indexOf("=");
+    const key = m.slice(0, eq);
+    const val = eq < 0 || !sfKey.test(key) ? null : sfValue(m.slice(eq + 1));
+    if (!val) return null;
+    switch (key) {
+      case "name":
+      case "bucket":
+        if (!val.quoted) return null;
+        mark[key] = val.s;
+        break;
+      case "action":
+        if (!val.quoted && !sfToken.test(val.s)) return null;
+        mark.action = val.s;
+        break;
+      case "used":
+      case "remaining":
+        if (val.quoted || !sfNumber.test(val.s) || !Number.isFinite(Number(val.s))) return null;
+        mark[key] = Number(val.s);
+        break;
+      case "resets":
+        if (val.quoted || !sfWhole.test(val.s)) return null;
+        mark.resets = Number(val.s);
+        break;
+    }
+  }
+  const { name, bucket, used, remaining, resets, action } = mark;
+  if (!name || !action || used === undefined || remaining === undefined) return null;
+  return { name, bucket: bucket ?? "", used, remaining, resets: resets ?? null, action };
 }
 
 // readResult is R2: a chat completion and the headers it came with.
