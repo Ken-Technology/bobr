@@ -53,7 +53,7 @@ func (a *Adapter) Transcribe(ctx context.Context, t core.Target, req *core.Trans
 	}
 	var ans sttAnswer
 	if err := json.Unmarshal(raw, &ans); err != nil {
-		return nil, &core.VendorError{Kind: core.ErrBadOutput, HTTPStatus: status, Message: "bobr: the elevenlabs answer is not JSON"}
+		return nil, &core.VendorError{Kind: core.ErrBadOutput, HTTPStatus: status, Message: "bobr: the elevenlabs answer is not a JSON transcript"}
 	}
 	out, err := transcript(ans, req.Diarize)
 	if err != nil {
