@@ -70,3 +70,16 @@ func TestTwoPositionals(t *testing.T) {
 		t.Errorf("help:\n%s", help.String())
 	}
 }
+
+// TestLongFlagHelp checks that a flag name wider than the help column puts its help on the next line, at the
+// column, and that a name that fits keeps its help on the same line.
+func TestLongFlagHelp(t *testing.T) {
+	var b strings.Builder
+	writeFlagHelp(&b, "--cache-ignore value (repeatable)", "a field left out")
+	writeFlagHelp(&b, "--model string", "the model")
+	want := "  --cache-ignore value (repeatable)\n" + strings.Repeat(" ", 31) + "a field left out\n" +
+		"  --model string               the model\n"
+	if b.String() != want {
+		t.Errorf("help:\n%q\nwant\n%q", b.String(), want)
+	}
+}
