@@ -99,7 +99,7 @@ func TestBudgetShowPrint(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := `budget tenant-cap: exhausted
-spent 4 of 3 usd (100%)
+spent 4, limit 3 usd per bucket (fullest bucket at 100%)
 window month from 2026-11-01T00:00:00Z, resets 2026-12-01T00:00:00Z
 
 BUCKET         SPENT  LIMIT  USED   STATE
@@ -114,6 +114,18 @@ more buckets: bobr budget show tenant-cap --cursor 2
 	// Compared word by word, so the table's padding is tabwriter's business.
 	if got := spendLines(out.String()); !slices.EqualFunc(got, spendLines(want), slices.Equal) {
 		t.Fatalf("budget show prints\n%s\nwant\n%s", out.String(), want)
+	}
+
+	// The same budget with --bucket: the top holds that bucket's numbers, and the line names it.
+	out.Reset()
+	const one = `{"name":"tenant-cap","spec":{"split_by":["tenant"],"limit":3,"metric":"usd","window":"month","mode":"enforce","hard":true},
+		"state":"ok","window_start":"2026-11-01T00:00:00Z","spent":1,"limit":3,"used":0.3333333333,"bucket_counts":{"ok":1,"exhausted":1},
+		"buckets":[{"bucket":"tenant=t1","spent":1,"limit":3,"used":0.3333333333,"remaining":2,"state":"ok"}]}`
+	if err := printBudgetShow(&out, []byte(one)); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out.String(), "bucket tenant=t1: spent 1 of 3 usd (33.3%)\n") || strings.Contains(out.String(), "fullest") {
+		t.Errorf("budget show tenant-cap --bucket tenant=t1 prints\n%s", out.String())
 	}
 
 	// An unsplit total budget with none of the parts other tasks compute: its one bucket is (all), it never resets,

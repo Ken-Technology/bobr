@@ -8,7 +8,9 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"slices"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -61,6 +63,36 @@ func decodeBudget(o core.Object) (core.BudgetSpec, error) {
 		return core.BudgetSpec{}, fmt.Errorf("budget %s decodes to %T", o.Name, decoded)
 	}
 	return *spec, nil
+}
+
+// checkBucket answers core.ErrInvalid unless bucket names a bucket the budget can have: one dimension=value
+// pair per split_by dimension, in core.BudgetDims order, as BucketOf names it. An unsplit budget has only its
+// bucket "", which no bucket names. The message never repeats bucket, which is the caller's text.
+func checkBucket(name string, spec core.BudgetSpec, bucket string) error {
+	var dims []string
+	for _, d := range core.BudgetDims {
+		if slices.Contains(spec.SplitBy, d) {
+			dims = append(dims, string(d))
+		}
+	}
+	if len(dims) == 0 {
+		return core.Errorf(core.ErrInvalid, "budget %s is not split, so it has one bucket; leave bucket out", name)
+	}
+	parts := strings.Split(bucket, ",")
+	ok := len(parts) == len(dims)
+	for i := 0; ok && i < len(parts); i++ {
+		dim, value, found := strings.Cut(parts[i], "=")
+		ok = found && dim == dims[i] && core.ValidBucketValue(value)
+	}
+	if ok {
+		return nil
+	}
+	shape := make([]string, len(dims))
+	for i, d := range dims {
+		shape[i] = d + "=<value>"
+	}
+	return core.Errorf(core.ErrInvalid, "budget %s is split by %s, so its buckets are named %s", name,
+		strings.Join(dims, " and "), strings.Join(shape, ","))
 }
 
 // bucketLevel is the state of one bucket: over when a soft budget spent above its limit, exhausted at the limit
@@ -203,7 +235,8 @@ func (s *PG) ListBudgets(ctx context.Context, project string, now time.Time) ([]
 // BudgetBuckets answers a page of one budget's buckets in the window that holds f.Now: sorted by used share,
 // highest first, then by name, or only the bucket f.Bucket (spend 0 when it has no row). The cursor is the
 // next offset; nextCursor is "" on the last page. A budget that is deleted or does not exist answers
-// core.ErrNotFound; a cursor this store did not give, or a page above 1000, core.ErrInvalid.
+// core.ErrNotFound; a cursor this store did not give, a page above 1000, or a bucket the budget's split_by
+// cannot name, core.ErrInvalid.
 func (s *PG) BudgetBuckets(ctx context.Context, f core.BudgetBucketFilter) (buckets []core.BudgetBucket, nextCursor string, err error) {
 	limit := f.Limit
 	switch {
@@ -235,6 +268,9 @@ func (s *PG) BudgetBuckets(ctx context.Context, f core.BudgetBucketFilter) (buck
 	}
 
 	if f.Bucket != "" {
+		if err := checkBucket(f.Budget, b.spec, f.Bucket); err != nil {
+			return nil, "", err
+		}
 		var spent float64
 		err := s.pool.QueryRow(ctx, `SELECT spent::float8 FROM budget_spend
 			WHERE project = $1 AND budget = $2 AND def_hash = $3 AND window_start = $4 AND bucket = $5`,

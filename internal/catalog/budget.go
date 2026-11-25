@@ -114,16 +114,28 @@ func printBudgetList(w io.Writer, body []byte) error {
 	return tw.Flush()
 }
 
-// printBudgetShow prints one budget: its state; spent of limit with the metric; the window's start and reset;
-// its buckets as a table (BUCKET SPENT LIMIT USED STATE); then, when the answer holds them, the forecast's
-// run-out time, the bounds and the untrusted spend; and the command for the next page of buckets.
+// printBudgetShow prints one budget: its state; spent of limit with the metric (for a split budget, the spend
+// of every bucket and the limit per bucket, or one bucket's numbers when the top holds them); the window's
+// start and reset; its buckets as a table (BUCKET SPENT LIMIT USED STATE); then, when the answer holds them,
+// the forecast's run-out time, the bounds and the untrusted spend; and the command for the next page of buckets.
 func printBudgetShow(w io.Writer, body []byte) error {
 	var b core.BudgetStatus
 	if err := json.Unmarshal(body, &b); err != nil {
 		return err
 	}
 	fmt.Fprintf(w, "budget %s: %s\n", b.Name, b.State)
-	fmt.Fprintf(w, "spent %s of %s %s (%s)\n", budgetNum(b.Spent), budgetNum(b.Limit), b.Spec.Metric, budgetPct(b.Used))
+	switch {
+	case len(b.Spec.SplitBy) == 0:
+		fmt.Fprintf(w, "spent %s of %s %s (%s)\n", budgetNum(b.Spent), budgetNum(b.Limit), b.Spec.Metric, budgetPct(b.Used))
+	case len(b.Buckets) == 1 && b.Buckets[0].Spent == b.Spent && b.Buckets[0].Limit == b.Limit && b.Buckets[0].Used == b.Used:
+		// The top holds one bucket's numbers: the bucket asked for with --bucket, or the budget's only bucket.
+		k := b.Buckets[0]
+		fmt.Fprintf(w, "bucket %s: spent %s of %s %s (%s)\n", k.Bucket, budgetNum(k.Spent), budgetNum(k.Limit), b.Spec.Metric, budgetPct(k.Used))
+	default:
+		// A split budget: the spend of every bucket, the limit each bucket has, and the fullest bucket's share.
+		fmt.Fprintf(w, "spent %s, limit %s %s per bucket (fullest bucket at %s)\n", budgetNum(b.Spent), budgetNum(b.Limit), b.Spec.Metric,
+			budgetPct(b.Used))
+	}
 	if b.ResetsAt != nil {
 		fmt.Fprintf(w, "window %s from %s, resets %s\n", b.Spec.Window, b.WindowStart.UTC().Format(time.RFC3339), b.ResetsAt.UTC().Format(time.RFC3339))
 	} else {

@@ -117,7 +117,8 @@ func TestBudgetShow(t *testing.T) {
 	if code != 5 || bsErrorCode(out) != "not_found" || !strings.Contains(out, "budget nope does not exist") {
 		t.Fatalf("budget show nope: exit %d, %s; want 5 and not_found", code, out)
 	}
-	for _, q := range []string{"limit=0", "limit=1001", "limit=x", "bucket=tenant", "bucket=nope%3Dx", "cursor=abc"} {
+	for _, q := range []string{"limit=0", "limit=1001", "limit=x", "bucket=tenant", "bucket=nope%3Dx", "cursor=abc",
+		"bucket=tenant%3Dx", "bucket=vendor%3Dfake-a"} {
 		resp, body := srv.Do(t, "GET", "/admin/v1/budgets/b1?"+q, "")
 		if resp.StatusCode != http.StatusBadRequest || bsErrorCode(string(body)) != "invalid" {
 			t.Errorf("GET /admin/v1/budgets/b1?%s: %d %s, want 400 invalid", q, resp.StatusCode, body)
@@ -155,29 +156,42 @@ func bsErrorCode(body string) string {
 }
 
 func TestBudgetShowBucket(t *testing.T) {
-	srv := servertest.Start(t)
+	// No recount jobs, so the budget reads counting until bsCounted marks its definition counted.
+	srv := servertest.Start(t, func(p *api.Parts) {
+		p.Jobs = slices.DeleteFunc(p.Jobs, func(j api.Job) bool { return j.Name == "budget.recount" || j.Name == "budget.drift" })
+	})
 	srv.RegisterSlice(t, fakevendor.Start(t), nil)
-	const spec = `{"split_by":["tenant"],"limit":5}`
+	// At most 2 calls per tenant: t1 makes one and reads ok, t2 makes two and reads exhausted.
+	const spec = `{"split_by":["tenant"],"metric":"calls","limit":2}`
 	srv.MustCLI(t, "set", "budget", "b2", "--spec", spec, "--reason", "test")
-	bsCounted(t, srv, "b2", spec)
-	t1 := bsCall(t, srv, "t1")
-	t2 := bsCall(t, srv, "t2") + bsCall(t, srv, "t2")
+	bsCall(t, srv, "t1")
+	bsCall(t, srv, "t2")
+	bsCall(t, srv, "t2")
 	srv.Settle(t)
 
+	// While the definition is not counted, the bucket asked for reads counting too.
+	if st := bsStatus(t, srv, "budget", "show", "b2", "--bucket", "tenant=t1"); st.State != core.BudgetLevelCounting {
+		t.Fatalf("budget show b2 --bucket tenant=t1 before the count: state %s, want counting", st.State)
+	}
+	bsCounted(t, srv, "b2", spec)
+
+	// With --bucket, the top is t1's: its spend, limit, share and state, ok while the budget reads exhausted.
 	st := bsStatus(t, srv, "budget", "show", "b2", "--bucket", "tenant=t1")
-	if !bsNear(st.Spent, t1) || st.Limit != 5 || !bsNear(st.Used, t1/5) || st.State != core.BudgetLevelOK ||
-		len(st.Buckets) != 1 || st.Buckets[0].Bucket != "tenant=t1" || !bsNear(st.Buckets[0].Spent, t1) {
-		t.Fatalf("budget show b2 --bucket tenant=t1: %+v, want t1's %g only", st, t1)
+	if st.Spent != 1 || st.Limit != 2 || st.Used != 0.5 || st.State != core.BudgetLevelOK ||
+		len(st.Buckets) != 1 || st.Buckets[0].Bucket != "tenant=t1" || st.Buckets[0].Spent != 1 {
+		t.Fatalf("budget show b2 --bucket tenant=t1: %+v, want t1's one call only, ok", st)
 	}
 	// The counts stay the budget's.
-	if !reflect.DeepEqual(st.BucketCounts, map[core.BudgetLevel]int{core.BudgetLevelOK: 2}) {
-		t.Errorf("bucket_counts %v, want two ok", st.BucketCounts)
+	if !reflect.DeepEqual(st.BucketCounts, map[core.BudgetLevel]int{core.BudgetLevelOK: 1, core.BudgetLevelExhausted: 1}) {
+		t.Errorf("bucket_counts %v, want one ok and one exhausted", st.BucketCounts)
 	}
 
-	// Without --bucket: the sum at the top, the highest share of any bucket as used, and both buckets, t2 first.
+	// Without --bucket: the sum at the top, the highest share of any bucket as used, the worst bucket's state,
+	// and both buckets, t2 first.
 	st = bsStatus(t, srv, "budget", "show", "b2")
-	if !bsNear(st.Spent, t1+t2) || !bsNear(st.Used, t2/5) || len(st.Buckets) != 2 || st.Buckets[0].Bucket != "tenant=t2" || st.Buckets[1].Bucket != "tenant=t1" {
-		t.Fatalf("budget show b2: %+v, want %g in tenant=t2 then tenant=t1", st, t1+t2)
+	if st.Spent != 3 || st.Used != 1 || st.State != core.BudgetLevelExhausted || len(st.Buckets) != 2 ||
+		st.Buckets[0].Bucket != "tenant=t2" || st.Buckets[1].Bucket != "tenant=t1" {
+		t.Fatalf("budget show b2: %+v, want 3 calls, exhausted, tenant=t2 then tenant=t1", st)
 	}
 	// A page of one, then the next.
 	st = bsStatus(t, srv, "budget", "show", "b2", "--limit", "1")
@@ -190,7 +204,7 @@ func TestBudgetShowBucket(t *testing.T) {
 	}
 	// A bucket with no spend reads 0.
 	st = bsStatus(t, srv, "budget", "show", "b2", "--bucket", "tenant=t3")
-	if st.Spent != 0 || st.State != core.BudgetLevelOK || len(st.Buckets) != 1 || st.Buckets[0].Remaining != 5 {
+	if st.Spent != 0 || st.State != core.BudgetLevelOK || len(st.Buckets) != 1 || st.Buckets[0].Remaining != 2 {
 		t.Fatalf("budget show b2 --bucket tenant=t3: %+v", st)
 	}
 }

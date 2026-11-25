@@ -324,6 +324,23 @@ func TestBudgetBucketsPaging(t *testing.T) {
 			t.Errorf("cursor %q, limit %d: %v, want core.ErrInvalid", f.Cursor, f.Limit, err)
 		}
 	}
+	// A bucket the budget can never have is refused, not read as an empty one: another dimension, one too many,
+	// any bucket of an unsplit budget, and a two-way split's dimensions out of core.BudgetDims order.
+	blPut(t, st, "flat", `{"limit":5}`)
+	blPut(t, st, "two", `{"split_by":["vendor","tenant"],"limit":5}`)
+	for _, c := range []struct{ budget, bucket string }{
+		{"wide", "vendor=fake-a"}, {"wide", "tenant=a,vendor=b"}, {"wide", "tenant"}, {"wide", "tenant=a,"},
+		{"flat", "tenant=x"}, {"two", "vendor=b,tenant=a"}, {"two", "tenant=a"},
+	} {
+		_, _, err := st.BudgetBuckets(ctx, core.BudgetBucketFilter{Project: "demo", Budget: c.budget, Bucket: c.bucket, Now: now})
+		if !errors.Is(err, core.ErrInvalid) || !strings.Contains(err.Error(), "budget "+c.budget+" ") {
+			t.Errorf("budget %s, bucket %q: %v, want core.ErrInvalid naming the budget", c.budget, c.bucket, err)
+		}
+	}
+	buckets, _, err := st.BudgetBuckets(ctx, core.BudgetBucketFilter{Project: "demo", Budget: "two", Bucket: "tenant=a,vendor=b", Now: now})
+	if err != nil || len(buckets) != 1 || buckets[0].Spent != 0 || buckets[0].State != core.BudgetLevelOK {
+		t.Errorf("budget two, bucket tenant=a,vendor=b: %+v %v, want one bucket at 0", buckets, err)
+	}
 	// A cursor past the end is an empty last page.
 	if buckets, next, err := st.BudgetBuckets(ctx, core.BudgetBucketFilter{Project: "demo", Budget: "wide", Cursor: "300", Now: now}); err != nil || len(buckets) != 0 || next != "" {
 		t.Errorf("past the end: %v %q %v", buckets, next, err)
