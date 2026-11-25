@@ -1,0 +1,78 @@
+{
+  "resourceSpans": [
+    {
+      "resource": {
+        "attributes": [
+          { "key": "service.name", "value": { "stringValue": "shop-web" } }
+        ]
+      },
+      "scopeSpans": [
+        {
+          "scope": { "name": "ai" },
+          "spans": [
+            {
+              "traceId": "7c1e5a2b9d4f4e0a8b3c6d2e1f0a9b8c",
+              "spanId": "a1b2c3d4e5f60708",
+              "parentSpanId": "",
+              "name": "ai.generateText",
+              "kind": 1,
+              "startTimeUnixNano": "1767225599950000000",
+              "endTimeUnixNano": "1767225601300000000",
+              "attributes": [
+                { "key": "operation.name", "value": { "stringValue": "ai.generateText recommend-products" } },
+                { "key": "resource.name", "value": { "stringValue": "recommend-products" } },
+                { "key": "ai.operationId", "value": { "stringValue": "ai.generateText" } },
+                { "key": "ai.telemetry.functionId", "value": { "stringValue": "recommend-products" } },
+                { "key": "ai.model.provider", "value": { "stringValue": "openai.chat" } },
+                { "key": "ai.model.id", "value": { "stringValue": "small-1" } },
+                { "key": "ai.prompt", "value": { "stringValue": "{\"system\":\"Suggest two products for the cart.\",\"prompt\":\"I bought a tent. What else do I need?\"}" } },
+                { "key": "ai.response.finishReason", "value": { "stringValue": "stop" } },
+                { "key": "ai.response.text", "value": { "stringValue": "A sleeping bag and a camping lamp." } },
+                { "key": "ai.usage.inputTokens", "value": { "intValue": "900" } },
+                { "key": "ai.usage.outputTokens", "value": { "intValue": "120" } },
+                { "key": "ai.usage.totalTokens", "value": { "intValue": "1020" } },
+                { "key": "ai.usage.cachedInputTokens", "value": { "intValue": "600" } }
+              ],
+              "status": {}
+            },
+            {
+              "traceId": "7c1e5a2b9d4f4e0a8b3c6d2e1f0a9b8c",
+              "spanId": "a1b2c3d4e5f60709",
+              "parentSpanId": "a1b2c3d4e5f60708",
+              "name": "ai.generateText.doGenerate",
+              "kind": 1,
+              "startTimeUnixNano": "1767225600000000000",
+              "endTimeUnixNano": "1767225601250000000",
+              "attributes": [
+                { "key": "operation.name", "value": { "stringValue": "ai.generateText.doGenerate recommend-products" } },
+                { "key": "resource.name", "value": { "stringValue": "recommend-products" } },
+                { "key": "ai.operationId", "value": { "stringValue": "ai.generateText.doGenerate" } },
+                { "key": "ai.telemetry.functionId", "value": { "stringValue": "recommend-products" } },
+                { "key": "ai.model.provider", "value": { "stringValue": "openai.chat" } },
+                { "key": "ai.model.id", "value": { "stringValue": "small-1" } },
+                { "key": "ai.prompt.messages", "value": { "stringValue": "[{\"role\":\"system\",\"content\":\"Suggest two products for the cart.\"},{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"I bought a tent. What else do I need?\"}]}]" } },
+                { "key": "gen_ai.system", "value": { "stringValue": "openai.chat" } },
+                { "key": "gen_ai.request.model", "value": { "stringValue": "small-1" } },
+                { "key": "ai.response.finishReason", "value": { "stringValue": "stop" } },
+                { "key": "ai.response.text", "value": { "stringValue": "A sleeping bag and a camping lamp." } },
+                { "key": "ai.response.id", "value": { "stringValue": "resp-0001" } },
+                { "key": "ai.response.model", "value": { "stringValue": "small-1" } },
+                { "key": "ai.response.timestamp", "value": { "stringValue": "2026-01-01T00:00:01.200Z" } },
+                { "key": "ai.usage.inputTokens", "value": { "intValue": "900" } },
+                { "key": "ai.usage.outputTokens", "value": { "intValue": "120" } },
+                { "key": "ai.usage.totalTokens", "value": { "intValue": "1020" } },
+                { "key": "ai.usage.cachedInputTokens", "value": { "intValue": "600" } },
+                { "key": "gen_ai.response.finish_reasons", "value": { "arrayValue": { "values": [ { "stringValue": "stop" } ] } } },
+                { "key": "gen_ai.response.id", "value": { "stringValue": "resp-0001" } },
+                { "key": "gen_ai.response.model", "value": { "stringValue": "small-1" } },
+                { "key": "gen_ai.usage.input_tokens", "value": { "intValue": "900" } },
+                { "key": "gen_ai.usage.output_tokens", "value": { "intValue": "120" } }
+              ],
+              "status": {}
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}
