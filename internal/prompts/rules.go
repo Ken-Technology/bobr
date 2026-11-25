@@ -34,9 +34,9 @@ type move struct {
 }
 
 // rules runs every rule in order and returns the first refusal: the 403 rule, then the 400 rules, then the 409
-// rules. The checks run after them.
+// rules, then includerRule (400). The checks run after them.
 func (b *batch) rules() error {
-	for _, rule := range []func() error{b.lockRule, b.labelRule, b.bindingRule, b.includeRule, b.deleteRule, b.labelRemovalRule} {
+	for _, rule := range []func() error{b.lockRule, b.labelRule, b.bindingRule, b.includeRule, b.deleteRule, b.labelRemovalRule, b.includerRule} {
 		if err := rule(); err != nil {
 			return err
 		}
@@ -136,6 +136,22 @@ func (b *batch) includeRule() error {
 		msgs[i] = err.Error()
 	}
 	return refusal(core.ErrInvalid, msgs)
+}
+
+// includerRule refuses a batch that leaves a held version unable to expand because it writes or relabels a prompt
+// that version includes, or the version itself (checkIncluders). It runs last, so a delete or a label removal that
+// an include uses gets the 409 rules' answer.
+func (b *batch) includerRule() error {
+	var names []string
+	for _, c := range b.changes {
+		if (c.Kind == core.KindPrompt || c.Kind == core.KindPromptLabels) && !slices.Contains(names, c.Name) {
+			names = append(names, c.Name)
+		}
+	}
+	if len(names) == 0 {
+		return nil
+	}
+	return checkIncluders(b.after, names)
 }
 
 // deleteRule refuses deleting a prompt that still has labels, or that a held version of a live prompt includes.
@@ -268,22 +284,9 @@ func (s *state) holds(name string, version int64) bool {
 }
 
 // includeTargets returns the includes of spec's template, read with core.ScanTemplate (the text of a text prompt,
-// every message's content of a chat prompt), first use first, each once.
+// every message's content of a chat prompt), first use first, each once: includeRefs.
 func includeTargets(spec core.PromptSpec) []core.PromptRef {
-	templates := []string{spec.Text}
-	for _, m := range spec.Messages {
-		templates = append(templates, m.Content)
-	}
-	var out []core.PromptRef
-	for _, t := range templates {
-		for _, tok := range core.ScanTemplate(t) {
-			ref := core.PromptRef{Name: tok.Name, Label: tok.Label, Version: tok.Version}
-			if tok.Kind == core.TokenInclude && !slices.Contains(out, ref) {
-				out = append(out, ref)
-			}
-		}
-	}
-	return out
+	return includeRefs(spec)
 }
 
 // labelsOf decodes a prompt_labels spec; nil when it is absent or does not decode.

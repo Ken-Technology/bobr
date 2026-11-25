@@ -1,0 +1,228 @@
+// Copyright 2026 The bobr Authors
+// SPDX-License-Identifier: Apache-2.0
+
+package store_test
+
+import (
+	"context"
+	"encoding/json"
+	"math"
+	"testing"
+	"time"
+
+	"github.com/Ken-Technology/bobr/internal/core"
+	"github.com/Ken-Technology/bobr/internal/store"
+	"github.com/Ken-Technology/bobr/internal/testdb"
+)
+
+// forecastNow is the fixed now of the forecast tests: a Wednesday at 10:00 UTC.
+var forecastNow = time.Date(2026, 11, 18, 10, 0, 0, 0, time.UTC)
+
+const forecastDay = 24 * time.Hour
+
+// forecastStore opens a store with project demo holding vendors fake-a and fake-b, model small-1, group
+// support, operations support.forecast and support.other, and the budgets given as JSON specs by name.
+func forecastStore(t *testing.T, budgets map[string]string) *store.PG {
+	t.Helper()
+	ctx := context.Background()
+	st := testdb.Store(t)
+	newProject(t, st, "demo")
+	put := func(kind core.Kind, name, spec string) {
+		in := core.PutObject{Project: "demo", Kind: kind, Name: name, Spec: json.RawMessage(spec), Reason: "test", Actor: "admin", ActorKind: "key"}
+		if _, _, err := st.Put(ctx, in); err != nil {
+			t.Fatalf("put %s %s: %v", kind, name, err)
+		}
+	}
+	put(core.KindVendor, "fake-a", `{"adapter":"openai","base_url":"http://127.0.0.1:9/v1"}`)
+	put(core.KindVendor, "fake-b", `{"adapter":"anthropic","base_url":"http://127.0.0.1:9"}`)
+	put(core.KindModel, "small-1", `{"types":["chat"],"route":[{"vendors":[{"vendor":"fake-a","vendor_model":"small-1"}]},{"vendors":[{"vendor":"fake-b","vendor_model":"small-1"}]}]}`)
+	put(core.KindGroup, "support", `{}`)
+	put(core.KindOperation, "support.forecast", `{"group":"support","type":"chat","settings":{"model":"small-1"}}`)
+	put(core.KindOperation, "support.other", `{"group":"support","type":"chat","settings":{"model":"small-1"}}`)
+	for name, spec := range budgets {
+		put(core.KindBudget, name, spec)
+	}
+	return st
+}
+
+// forecastRow is a trusted, operator-paid ok row of support.forecast on vendor at at, costing cost.
+func forecastRow(vendor, tenant string, cost float64, at time.Time) core.CallRow {
+	id := core.NewID()
+	return core.CallRow{ID: id, CallID: id, Attempt: 1, Project: "demo", StartedAt: at, Operation: "support.forecast", Group: "support",
+		Variant: "default", Type: core.TypeChat, Model: "small-1", Vendor: vendor, VendorModel: "small-1", Status: "ok",
+		Tenant: tenant, CostUSD: cost, CostSource: core.CostPriceTable, Trusted: true, Source: core.SourceGateway}
+}
+
+// forecastDaily is one forecastRow at 12:00 on each of the seven days before forecastNow.
+func forecastDaily(vendor, tenant string, cost float64) []core.CallRow {
+	rows := make([]core.CallRow, 0, 7)
+	for i := 1; i <= 7; i++ {
+		rows = append(rows, forecastRow(vendor, tenant, cost, forecastNow.Add(time.Duration(-i)*forecastDay).Truncate(forecastDay).Add(12*time.Hour)))
+	}
+	return rows
+}
+
+// forecastOf decodes the budgets without their defaults, as the method must fill them, and forecasts
+// them at forecastNow.
+func forecastOf(t *testing.T, st *store.PG, budgets map[string]string) map[string][]core.BudgetForecast {
+	t.Helper()
+	specs := map[string]core.BudgetSpec{}
+	for name, js := range budgets {
+		var spec core.BudgetSpec
+		if err := json.Unmarshal([]byte(js), &spec); err != nil {
+			t.Fatal(err)
+		}
+		specs[name] = spec
+	}
+	got, err := st.BudgetForecast(context.Background(), "demo", specs, forecastNow)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return got
+}
+
+// wantForecast checks one forecast field by field; floats within 1e-9.
+func wantForecast(t *testing.T, budget string, got, want core.BudgetForecast) {
+	t.Helper()
+	near := func(a, b float64) bool { return math.Abs(a-b) < 1e-9 }
+	if got.Bucket != want.Bucket || !near(got.Spent, want.Spent) || !near(got.Remaining, want.Remaining) ||
+		!near(got.RatePerDay, want.RatePerDay) || !got.Since.Equal(want.Since) || got.RunsOutInWindow != want.RunsOutInWindow ||
+		(got.RunsOutAt == nil) != (want.RunsOutAt == nil) || (got.RunsOutAt != nil && got.RunsOutAt.Sub(*want.RunsOutAt).Abs() > time.Millisecond) {
+		gj, _ := json.Marshal(got)
+		wj, _ := json.Marshal(want)
+		t.Errorf("budget %s forecast\n got %s\nwant %s", budget, gj, wj)
+	}
+}
+
+func forecastAt(t time.Time) *time.Time { return &t }
+
+func TestForecastTotal(t *testing.T) {
+	budgets := map[string]string{"b": `{"match":{"operation":["support.forecast"]},"limit":100,"window":"total","starts_at":"2026-11-10T10:00:00Z"}`}
+	st := forecastStore(t, budgets)
+	insertRows(t, st, forecastDaily("fake-a", "", 10)...)
+
+	got := forecastOf(t, st, budgets)
+	if len(got) != 1 || len(got["b"]) != 1 {
+		t.Fatalf("forecasts %+v, want one for budget b", got)
+	}
+	wantForecast(t, "b", got["b"][0], core.BudgetForecast{Bucket: "", Spent: 70, Remaining: 30, RatePerDay: 10,
+		Since: forecastNow.Add(-7 * forecastDay), RunsOutAt: forecastAt(forecastNow.Add(3 * forecastDay)), RunsOutInWindow: true})
+}
+
+func TestForecastShortWindow(t *testing.T) {
+	const scope = `"match":{"operation":["support.forecast"]},"limit":1000`
+	budgets := map[string]string{
+		"daily":   `{` + scope + `,"window":"day"}`,
+		"weekly":  `{` + scope + `,"window":"week"}`,
+		"monthly": `{` + scope + `,"window":"month"}`,
+	}
+	st := forecastStore(t, budgets)
+	// 1 USD yesterday at 12:00, in the last 24 hours but not in today's window, and 1 USD today at 09:00.
+	insertRows(t, st, forecastRow("fake-a", "", 1, forecastNow.Add(-22*time.Hour)), forecastRow("fake-a", "", 1, forecastNow.Add(-time.Hour)))
+	got := forecastOf(t, st, budgets)
+
+	// day: the window started 10 hours ago, so the period is the last 24 hours, holding both rows; today counted 1.
+	wantForecast(t, "daily", got["daily"][0], core.BudgetForecast{Spent: 1, Remaining: 999, RatePerDay: 2,
+		Since: forecastNow.Add(-forecastDay), RunsOutAt: forecastAt(forecastNow.Add(time.Duration(999.0 / 2 * float64(forecastDay))))})
+	// week: Monday 00:00 is 58 hours ago.
+	monday := time.Date(2026, 11, 16, 0, 0, 0, 0, time.UTC)
+	rate := 2 / (58.0 / 24)
+	wantForecast(t, "weekly", got["weekly"][0], core.BudgetForecast{Spent: 2, Remaining: 998, RatePerDay: rate,
+		Since: monday, RunsOutAt: forecastAt(forecastNow.Add(time.Duration(998 / rate * float64(forecastDay))))})
+	// month: the 1st is more than 7 days ago.
+	wantForecast(t, "monthly", got["monthly"][0], core.BudgetForecast{Spent: 2, Remaining: 998, RatePerDay: 2.0 / 7,
+		Since: forecastNow.Add(-7 * forecastDay), RunsOutAt: forecastAt(forecastNow.Add(time.Duration(998 / (2.0 / 7) * float64(forecastDay))))})
+}
+
+func TestForecastRules(t *testing.T) {
+	budgets := map[string]string{
+		"a":    `{"match":{"vendor":["fake-a"],"operation":["support.forecast"]},"limit":1000}`,
+		"byok": `{"match":{"payer":["tenant"]},"limit":1000}`,
+	}
+	st := forecastStore(t, budgets)
+	when := forecastNow.Add(-22 * time.Hour)
+	untrusted := forecastRow("fake-a", "", 50, when)
+	untrusted.Trusted, untrusted.Source = false, core.SourceIngest
+	tenantPaid := forecastRow("fake-a", "t1", 40, when)
+	tenantPaid.Payer, tenantPaid.TenantKeyID = core.PayerTenant, "tk1"
+	insertRows(t, st, forecastRow("fake-a", "", 7, when), untrusted, tenantPaid, forecastRow("fake-b", "", 30, when))
+	got := forecastOf(t, st, budgets)
+
+	// a: only the trusted, operator-paid fake-a row.
+	wantForecast(t, "a", got["a"][0], core.BudgetForecast{Spent: 7, Remaining: 993, RatePerDay: 1,
+		Since: forecastNow.Add(-7 * forecastDay), RunsOutAt: forecastAt(forecastNow.Add(993 * forecastDay))})
+	// byok names tenant in match.payer: only the tenant-paid row.
+	wantForecast(t, "byok", got["byok"][0], core.BudgetForecast{Spent: 40, Remaining: 960, RatePerDay: 40.0 / 7,
+		Since: forecastNow.Add(-7 * forecastDay), RunsOutAt: forecastAt(forecastNow.Add(time.Duration(960 / (40.0 / 7) * float64(forecastDay))))})
+}
+
+func TestForecastSplit(t *testing.T) {
+	budgets := map[string]string{"b": `{"match":{"operation":["support.forecast"]},"split_by":["tenant"],"limit":100,"bucket_limits":{"t2":80}}`}
+	st := forecastStore(t, budgets)
+	insertRows(t, st, append(forecastDaily("fake-a", "t1", 1), forecastDaily("fake-a", "t2", 10)...)...)
+	got := forecastOf(t, st, budgets)["b"]
+	if len(got) != 2 {
+		t.Fatalf("forecasts %+v, want two", got)
+	}
+	// t2 runs out first: 80 - 70 left at 10 a day. t1 has 100 - 7 left at 1 a day.
+	wantForecast(t, "b", got[0], core.BudgetForecast{Bucket: "tenant=t2", Spent: 70, Remaining: 10, RatePerDay: 10,
+		Since: forecastNow.Add(-7 * forecastDay), RunsOutAt: forecastAt(forecastNow.Add(forecastDay)), RunsOutInWindow: true})
+	wantForecast(t, "b", got[1], core.BudgetForecast{Bucket: "tenant=t1", Spent: 7, Remaining: 93, RatePerDay: 1,
+		Since: forecastNow.Add(-7 * forecastDay), RunsOutAt: forecastAt(forecastNow.Add(93 * forecastDay))})
+}
+
+func TestForecastNotInWindow(t *testing.T) {
+	budgets := map[string]string{"b": `{"match":{"operation":["support.forecast"]},"limit":1000}`}
+	st := forecastStore(t, budgets)
+	insertRows(t, st, forecastDaily("fake-a", "", 1)...)
+	got := forecastOf(t, st, budgets)
+	wantForecast(t, "b", got["b"][0], core.BudgetForecast{Spent: 7, Remaining: 993, RatePerDay: 1,
+		Since: forecastNow.Add(-7 * forecastDay), RunsOutAt: forecastAt(forecastNow.Add(993 * forecastDay))})
+}
+
+func TestForecastExhausted(t *testing.T) {
+	budgets := map[string]string{"b": `{"match":{"operation":["support.forecast"]},"limit":70}`}
+	st := forecastStore(t, budgets)
+	insertRows(t, st, forecastDaily("fake-a", "", 10)...)
+	got := forecastOf(t, st, budgets)
+	wantForecast(t, "b", got["b"][0], core.BudgetForecast{Spent: 70, Remaining: 0, RatePerDay: 10,
+		Since: forecastNow.Add(-7 * forecastDay), RunsOutAt: forecastAt(forecastNow)})
+}
+
+func TestForecastCallsMetric(t *testing.T) {
+	budgets := map[string]string{"b": `{"match":{"operation":["support.forecast"]},"metric":"calls","limit":100}`}
+	st := forecastStore(t, budgets)
+	when := forecastNow.Add(-22 * time.Hour)
+	var rows []core.CallRow
+	for i := range 9 {
+		r := forecastRow("fake-a", "", 0.5, when)
+		switch {
+		case i < 3: // ok: counts
+		case i < 5:
+			r.Status, r.ErrorKind, r.CostUSD = "error", core.ErrServer, 0 // counts
+		default:
+			r.Status, r.ErrorKind, r.CostUSD = "error", core.ErrBudget, 0 // refused by a budget: does not count
+		}
+		rows = append(rows, r)
+	}
+	insertRows(t, st, rows...)
+	got := forecastOf(t, st, budgets)
+	wantForecast(t, "b", got["b"][0], core.BudgetForecast{Spent: 5, Remaining: 95, RatePerDay: 5.0 / 7,
+		Since: forecastNow.Add(-7 * forecastDay), RunsOutAt: forecastAt(forecastNow.Add(time.Duration(95 / (5.0 / 7) * float64(forecastDay))))})
+}
+
+func TestForecastNoSpend(t *testing.T) {
+	budgets := map[string]string{
+		// counted 10 days ago, nothing since
+		"old": `{"match":{"operation":["support.forecast"]},"limit":100,"window":"total","starts_at":"2026-10-19T10:00:00Z"}`,
+		// has spend in the last day, but starts after now
+		"later": `{"match":{"operation":["support.other"]},"limit":100,"window":"total","starts_at":"2026-11-20T00:00:00Z"}`,
+	}
+	st := forecastStore(t, budgets)
+	other := forecastRow("fake-a", "", 5, forecastNow.Add(-22*time.Hour))
+	other.Operation = "support.other"
+	insertRows(t, st, forecastRow("fake-a", "", 5, forecastNow.Add(-10*forecastDay)), other)
+	if got := forecastOf(t, st, budgets); len(got) != 0 {
+		t.Errorf("forecasts %+v, want none", got)
+	}
+}
