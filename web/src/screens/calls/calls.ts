@@ -8,9 +8,10 @@ import type { CallRow } from '../../api/types';
 import type { Facet, Filters } from '../../ui/filter';
 
 // CallGroup is one call in the list. latest is the call's first row in the list, which is its
-// latest attempt since the ledger answers newest first; cost is the sum over its loaded rows, since
-// a failed attempt the vendor billed carries a cost too.
-export interface CallGroup { latest: CallRow; cost: number }
+// latest attempt since the ledger answers newest first, and first its last row, the earliest attempt
+// loaded; cost is the sum over its loaded rows, since a failed attempt the vendor billed carries a
+// cost too.
+export interface CallGroup { latest: CallRow; first: CallRow; cost: number }
 
 // groupCalls is one group per call_id, in the order of each call's first row.
 export function groupCalls(rows: CallRow[]): CallGroup[] {
@@ -18,10 +19,29 @@ export function groupCalls(rows: CallRow[]): CallGroup[] {
   rows.forEach((r, i) => {
     const key = r.call_id || r.id || `row-${i}`;
     const g = by.get(key);
-    if (g) g.cost += r.cost_usd ?? 0;
-    else by.set(key, { latest: r, cost: r.cost_usd ?? 0 });
+    if (g) {
+      g.cost += r.cost_usd ?? 0;
+      g.first = r;
+    } else {
+      by.set(key, { latest: r, first: r, cost: r.cost_usd ?? 0 });
+    }
   });
   return [...by.values()];
+}
+
+const at = (iso?: string) => (iso ? Date.parse(iso) : NaN);
+
+// span is a call's latency: from its first attempt's start to the end of its last one.
+export function span(first: CallRow, last: CallRow): number {
+  const ms = at(last.started_at) + (last.latency_ms ?? 0) - at(first.started_at);
+  return Number.isNaN(ms) ? (last.latency_ms ?? 0) : ms;
+}
+
+const OUTCOMES: Record<string, string> = { ok: 'ok', error: 'failed', refused: 'refused' };
+
+// outcomeOf is how a call ended, from its last attempt: ok, failed or refused.
+export function outcomeOf(last: CallRow): string {
+  return OUTCOMES[last.status ?? ''] ?? '';
 }
 
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
@@ -40,13 +60,16 @@ function isTime(v: string): boolean {
 
 const when = (key: string) => (v: string) => (isDate(v) || isTime(v) ? undefined : `${key} takes a date (2026-11-20) or a time.`);
 
-// CALL_FACETS are the filters of the call list. tier counts from 1, as the app shows tiers.
+// CALL_FACETS are the filters of the call list. tier counts from 1, as the app shows tiers. status,
+// like the API's, is an attempt's: status:error is every failed attempt, also one a later vendor
+// recovered. outcome is the call's, from its last attempt: outcome:failed is the failed calls.
 export const CALL_FACETS: Facet[] = [
   { key: 'operation', label: 'operation' },
   { key: 'group', label: 'group' },
   { key: 'model', label: 'model' },
   { key: 'vendor', label: 'vendor' },
   { key: 'status', label: 'status', values: ['ok', 'error', 'refused'] },
+  { key: 'outcome', label: 'outcome', values: ['ok', 'failed', 'refused'] },
   { key: 'tier', label: 'tier', check: (v) => (/^[1-9]\d*$/.test(v) ? undefined : 'tier takes a whole number from 1.') },
   { key: 'tenant', label: 'tenant' },
   { key: 'payer', label: 'payer', values: ['operator', 'tenant'] },
@@ -55,11 +78,13 @@ export const CALL_FACETS: Facet[] = [
 ];
 
 // callQuery is the list request's filters: the API counts tiers from 0, and a date is its UTC midnight.
+// outcome is left out: the API filters rows, so the list asks for every row of a call and keeps the
+// calls whose last attempt ended that way.
 export function callQuery(filters: Filters): Query {
   const q: Query = {};
   for (const f of CALL_FACETS) {
     const v = filters[f.key];
-    if (!v) continue;
+    if (!v || f.key === 'outcome') continue;
     if (f.key === 'tier' && /^\d+$/.test(v)) q.tier = Number(v) - 1;
     else if ((f.key === 'since' || f.key === 'until') && isDate(v)) q[f.key] = `${v}T00:00:00Z`;
     else q[f.key] = v;

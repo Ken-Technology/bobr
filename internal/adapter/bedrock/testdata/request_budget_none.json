@@ -1,0 +1,40 @@
+{
+  "request": {
+    "messages": [
+      {
+        "role": "user",
+        "content": [
+          {
+            "type": "text",
+            "text": "Prove it."
+          }
+        ]
+      }
+    ],
+    "thinking": "none"
+  },
+  "target": {
+    "vendor_model": "anthropic.claude-x-v1:0",
+    "thinking_budgets": {
+      "low": 1024,
+      "medium": 8192
+    }
+  },
+  "body": {
+    "messages": [
+      {
+        "role": "user",
+        "content": [
+          {
+            "text": "Prove it."
+          }
+        ]
+      }
+    ],
+    "additionalModelRequestFields": {
+      "thinking": {
+        "type": "disabled"
+      }
+    }
+  }
+}
