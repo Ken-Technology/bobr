@@ -1688,8 +1688,10 @@ func TestRefCostCases(t *testing.T) {
 		t.Fatal(err)
 	}
 	ran := 0
+	// The SDKs price chat only: unit, modality and counted cases are the gateway's.
+	skipKeys := []string{"units", "vendor_cost_usd", "audio_input_tokens", "image_input_tokens", "audio_output_tokens", "image_output_tokens", "units_counted"}
 	for _, c := range file.Cases {
-		if c.Usage["units"] != nil || c.Usage["vendor_cost_usd"] != nil {
+		if slices.ContainsFunc(skipKeys, func(k string) bool { return c.Usage[k] != nil }) {
 			continue
 		}
 		p := c.Price
