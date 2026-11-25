@@ -4,14 +4,19 @@
 package api
 
 import (
+	"fmt"
 	"net/http"
 	"net/url"
 	"slices"
 	"strconv"
 	"time"
 
+	"github.com/Ken-Technology/bobr/internal/analytics"
 	"github.com/Ken-Technology/bobr/internal/core"
 )
+
+// maxCallQ is the longest q the call list takes, as api/openapi.yaml says.
+const maxCallQ = 2048
 
 // listCalls is GET /admin/v1/calls: one page of ledger rows, newest first.
 func (a *API) listCalls(w http.ResponseWriter, r *http.Request) {
@@ -19,9 +24,18 @@ func (a *API) listCalls(w http.ResponseWriter, r *http.Request) {
 	f := core.CallFilter{Operation: q.Get("operation"), Group: q.Get("group"), Model: q.Get("model"),
 		Vendor: q.Get("vendor"), Status: q.Get("status"), Tenant: q.Get("tenant"), Cursor: q.Get("cursor")}
 	bad := func(msg string) { writeError(w, FormatAdmin, http.StatusBadRequest, "invalid", msg) }
-	if q.Get("q") != "" {
-		bad("q is not built yet: the filter grammar on the call list comes with observability task 14")
-		return
+	// observability: q is the filter grammar of the query's where, ANDed with every other parameter.
+	if s := q.Get("q"); s != "" {
+		if len(s) > maxCallQ {
+			bad(fmt.Sprintf("q must be at most %d bytes", maxCallQ))
+			return
+		}
+		where, err := analytics.ParseWhere(s)
+		if err != nil {
+			bad(err.Error())
+			return
+		}
+		f.Where = where
 	}
 	if msg := textFilters(q, "operation", "group", "model", "vendor", "tenant"); msg != "" {
 		bad(msg)
