@@ -5,7 +5,7 @@ import { readFileSync, statSync } from "node:fs";
 import { rename, rm, writeFile } from "node:fs/promises";
 import { callDirect, planDirect } from "./direct.js";
 import { BobrError, NoAnswer, sendable } from "./errors.js";
-import { chatBody, errorFrom, headerResult, isObject, readJson, readResult, readUsage, sse } from "./openai.js";
+import { cacheControl, chatBody, errorFrom, headerResult, isObject, readJson, readResult, readUsage, sse } from "./openai.js";
 import { withTrace } from "./trace.js";
 import type { BobrOptions, CallRequest, CallResult, LedgerRow, ReportResult, ResolveQuery, Resolved, StreamEvent } from "./types.js";
 import { uuidv7 } from "./uuid.js";
@@ -219,6 +219,7 @@ export class Bobr {
       "X-Bobr-Tenant": req.tenant, "X-Bobr-Entity": req.entity, "X-Bobr-Unit": req.unit, "X-Bobr-Session": req.session,
       "X-Bobr-Run": req.run, traceparent: req.traceparent, "X-Bobr-Variant": req.variant,
       tracestate: req.traceparent ? req.tracestate : undefined, // never without a traceparent (R15)
+      "X-Bobr-Cache-Control": cacheControl(req.cache), // "" when nothing is set: not sent
     };
     for (const [h, v] of Object.entries(scope)) if (v) headers[h] = v;
     return this.send(`${this.url}/v1/chat/completions`, { method: "POST", headers, body: JSON.stringify(body) }, req.signal);
