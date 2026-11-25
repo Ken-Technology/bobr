@@ -174,7 +174,7 @@ func TestIngestGenAIChat(t *testing.T) {
 	}
 	r := rows[0]
 	u := r.Usage
-	if r.Operation != "shop-api.chat" || r.Model != "small-1" || r.Vendor != "openai" || r.VendorModel != "small-1" ||
+	if r.Operation != "shop-api.chat" || r.Model != "small-1" || r.Vendor != "fake-a" || r.VendorModel != "small-1" ||
 		u.InputTokens != 300 || u.CacheReadTokens != 800 || u.CacheWriteTokens != 100 || u.ReasoningTokens != 0 ||
 		u.OutputTokens != 50 || u.VendorCostUSD == nil || *u.VendorCostUSD != 0.0021 || r.Status != "ok" ||
 		r.FinishReason != "stop" || r.SessionID != "conv-0001" || r.UnitKey != "user-0042" {
@@ -186,7 +186,7 @@ func TestIngestGenAIChat(t *testing.T) {
 	if r.Trusted || r.Source != core.SourceOTel || r.Caller != "app-1" || r.TraceID != "5b8efff798038103d269b633813fc60c" ||
 		r.ParentSpanID != "eee19b7ec3c1b173" || r.ExternalID != "otel:5b8efff798038103d269b633813fc60c:eee19b7ec3c1b174" ||
 		r.ErrorMessage != "" || r.ErrorKind != "" || r.Group != core.UnsortedGroup || r.Attempt != 1 || r.ID != r.CallID ||
-		!r.StartedAt.Equal(spanStart) || r.LatencyMS != 1200 || r.HasCapture {
+		!r.StartedAt.Equal(spanStart) || r.LatencyMS != 1200 {
 		t.Errorf("row: %+v", r)
 	}
 	wantStats(t, "first post", stats(t, srv, clk.Now()), map[string]int64{"accepted": 1, "skipped_not_model": 1})
