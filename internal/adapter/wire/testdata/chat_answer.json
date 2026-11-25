@@ -1,0 +1,8 @@
+{
+  "id": "wire-chat-1",
+  "vendor_model": "chat-v1-2026",
+  "content": [{"type": "text", "text": "Let me look that up."}],
+  "tool_calls": [{"id": "call_1", "name": "find_order", "arguments": {"id": "A-1"}}],
+  "finish_reason": "tool_calls",
+  "usage": {"input_tokens": 12, "output_tokens": 5}
+}
