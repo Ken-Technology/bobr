@@ -17665,9 +17665,19 @@ components:
                 type: number
               ratio:
                 type: number
+              drifting:
+                type: boolean
+                description: The ratio is outside 0.9 to 1.1 over at least 10 calls.
         note:
           type: string
           description: Why there are no rows.
+        days:
+          type: integer
+          description: The days looked back, 1 to 90.
+        unpriced_calls:
+          type: integer
+          format: int64
+          description: Calls whose model version has no price bobr can find. They are in no row.
     CatalogImport:
       type: object
       additionalProperties: false
@@ -21273,7 +21283,7 @@ components:
     AnalyticsRebuildInput:
       type: object
       additionalProperties: false
-      required: [since, until]
+      required: [since]
       properties:
         since:
           type: string
@@ -21281,6 +21291,7 @@ components:
         until:
           type: string
           format: date-time
+          description: The end of the window. Left out, the server's now. At most 400 days after `since`.
     AnalyticsRebuildResult:
       type: object
       required: [since, until, hours]

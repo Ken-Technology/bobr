@@ -21,7 +21,8 @@ const SEEDS: [ObjectKind, string, unknown][] = [
   ['operation', 'support.reply', {
     group: 'support', type: 'chat',
     settings: { model: 'large-1', thinking: 'medium', max_tokens: 1024, privacy: { zdr: true }, picks: { models: [{ model: 'small-2' }] } },
-    variants: [{ name: 'a', weight: 50 }, { name: 'b', weight: 50, settings: { model: 'small-2' } }],
+    // The arms of the running experiment reply-thinking, as the experiments fixtures have them.
+    variants: [{ name: 'default', weight: 80 }, { name: 'low-thinking', weight: 20, settings: { thinking: 'low' } }],
   }],
   ['operation', 'support.classify', { group: 'support', type: 'chat' }],
   ['operation', 'search.embed', { group: 'search', type: 'embedding', settings: { model: 'embed-1' } }],
@@ -90,7 +91,7 @@ function setPath(spec: unknown, path: string, value: unknown): unknown {
 // The paths each kind's invented history changed: what the gateway filled in, then an edit by a
 // person and one by an agent's key, each with the value it had before.
 const EDITS: Record<ObjectKind, [string, string, unknown, string, unknown]> = {
-  operation: ['type', 'settings.max_tokens', 512, 'settings.thinking', 'low'],
+  operation: ['type', 'settings.max_tokens', 512, 'settings.temperature', 0.7],
   model: ['types', 'price.output', 12, 'price.input', 2.5],
   vendor: ['key_ref', 'base_url', 'https://fake-old.example.com/v1', 'max_tokens_field', 'max_completion_tokens'],
   group: ['owners', 'settings.max_tokens', 256, 'settings.model', 'small-2'],
@@ -117,6 +118,10 @@ const EDITS: Record<ObjectKind, [string, string, unknown, string, unknown]> = {
   // observability: the alert kind.
   alert: ['severity', 'window', '10m', 'condition.value', 0.5],
 };
+
+// TUNED_WHY is the reason of the last edit where the default one does not fit what it changed. An
+// operation's last edit leaves thinking alone: support.reply's experiment compares thinking levels.
+const TUNED_WHY: Partial<Record<ObjectKind, string>> = { operation: 'The eval scored the default temperature higher' };
 
 interface Stored { kind: ObjectKind; name: string; version: number; spec: unknown; updated_at: string; updated_by: string }
 
@@ -149,7 +154,7 @@ function history(kind: ObjectKind, name: string, spec: unknown): Change[] {
       created_at: at(72),
     }),
     change({
-      ...base, version: 4, before: s3 as never, after: clone(spec) as never, reason: 'Same eval score at a lower cost', actor: 'ops-agent', actor_kind: 'key',
+      ...base, version: 4, before: s3 as never, after: clone(spec) as never, reason: TUNED_WHY[kind] ?? 'Same eval score at a lower cost', actor: 'ops-agent', actor_kind: 'key',
       on_behalf_of: 'TASK-7', created_at: at(5),
     }),
   ];
