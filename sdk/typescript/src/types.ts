@@ -33,6 +33,7 @@ export interface CallRequest {
   run?: string; // sent as X-Bobr-Run: the eval run or climb the call belongs to
   variant?: string; // sent as X-Bobr-Variant: run this variant instead of drawing one
   traceparent?: string; // sent as traceparent: the W3C trace context of the caller's span
+  tracestate?: string; // sent as tracestate with a traceparent: the W3C trace state of the caller's span
   signal?: AbortSignal; // aborting rejects with the signal's reason, never falls back
 }
 
@@ -58,6 +59,7 @@ export interface CallResult {
   costUsd: number | null; // null when bobr sent no cost (a stream)
   fellBack: boolean;
   via: "gateway" | "direct";
+  traceId: string; // bobr's X-Bobr-Trace-Id ("" when absent); on a direct call, the trace_id of its row
 }
 
 // A stream yields text events as they arrive, then exactly one event with result and no text.
