@@ -48,6 +48,8 @@ var contractArgs = map[string][]string{
 	"notice show": {"7"},
 	// query needs a measure (or a view).
 	"query": {"--measure", "calls"},
+	// view save needs a measure.
+	"view save": {"errs", "--measure", "calls"},
 }
 
 // contractFile is a registry file TestCLIContract writes, which contractLine passes for a File argument
@@ -58,8 +60,10 @@ var contractFile string
 // command (so it has no --dry-run), with the reason. Add one only for a request that changes no config,
 // like posting ledger rows.
 var contractNotAudited = map[string]string{
-	"otel test": "sends one test span to the exporter; changes nothing",
-	"query":     "runs a read-only analytics query; changes nothing",
+	"otel test":   "sends one test span to the exporter; changes nothing",
+	"query":       "runs a read-only analytics query; changes nothing",
+	"view save":   "a saved view is not config: it changes no call and has no audit row",
+	"view delete": "a saved view is not config: it changes no call and has no audit row",
 }
 
 type contractRequest struct {
