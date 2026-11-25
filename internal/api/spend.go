@@ -16,17 +16,18 @@ import (
 func (a *API) getSpend(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	f := core.SpendFilter{By: q.Get("by"), Interval: q.Get("interval"), Group: q.Get("group"), Operation: q.Get("operation")}
+	f.Tenant = q.Get("tenant")
 	bad := func(msg string) { writeError(w, FormatAdmin, http.StatusBadRequest, "invalid", msg) }
-	if msg := textFilters(q, "group", "operation"); msg != "" {
+	if msg := textFilters(q, "group", "operation", "tenant"); msg != "" {
 		bad(msg)
 		return
 	}
 	switch f.By {
 	case "":
 		f.By = "group"
-	case "group", "operation", "model", "vendor", "tier", "status", "day", "run", "lane", "experiment", "source":
+	case "group", "operation", "model", "vendor", "tier", "status", "day", "run", "lane", "experiment", "source", "payer", "tenant":
 	default:
-		bad("by must be group, operation, model, vendor, tier, status, day, run, lane, experiment or source")
+		bad("by must be group, operation, model, vendor, tier, status, day, run, lane, experiment, source, payer or tenant")
 		return
 	}
 	seam, msg := seamFilters(q, "run", "source", "tagged")
@@ -42,6 +43,11 @@ func (a *API) getSpend(w http.ResponseWriter, r *http.Request) {
 		}
 		trusted := v == "true"
 		f.Trusted = &trusted
+	}
+	var ok bool
+	if f.Payer, ok = payerFilter(q); !ok {
+		bad("payer must be operator or tenant")
+		return
 	}
 	switch {
 	case f.Interval != "" && f.Interval != "day":
