@@ -2547,7 +2547,8 @@ export interface paths {
          * Reject a review item
          * @description Needs the `change` role. Closes the item and changes nothing else. An
          *     item that is not open answers `conflict`. With `dry_run=true`,
-         *     nothing is written.
+         *     nothing is written. With `undo=true`, a rejected `unmatched` item
+         *     opens again and any other item answers `conflict`.
          */
         post: operations["rejectReview"];
         delete?: never;
@@ -16889,8 +16890,8 @@ export interface operations {
     catalogReview: {
         parameters: {
             query?: {
-                /** @description Absent means open. */
-                status?: "open" | "accepted" | "rejected" | "closed";
+                /** @description Absent means all. */
+                status?: "open" | "accepted" | "rejected" | "closed" | "all";
                 kind?: "unmatched" | "conflict" | "tie" | "hold" | "probe" | "guard";
             };
             header?: never;
@@ -16958,6 +16959,8 @@ export interface operations {
             query?: {
                 /** @description Validate and answer what would happen, without writing. */
                 dry_run?: components["parameters"]["DryRun"];
+                /** @description Reopen a rejected `unmatched` item instead of rejecting. */
+                undo?: boolean;
             };
             header: {
                 /** @description Why this write is made. Stored on the change. At most 1,000 bytes of valid UTF-8, with no control characters. */
