@@ -35,6 +35,16 @@ export interface CallRequest {
   traceparent?: string; // sent as traceparent: the W3C trace context of the caller's span
   tracestate?: string; // sent as tracestate with a traceparent: the W3C trace state of the caller's span
   signal?: AbortSignal; // aborting rejects with the signal's reason, never falls back
+  pick?: string; // sent as X-Bobr-Pick: a model from the operation's allow-list
+  privacy?: PrivacyNeed; // sent as X-Bobr-Privacy
+}
+
+// What a call requires of the vendor that serves it. No vendor that meets it is a refusal (privacy_unmet), never a
+// fallback. Sent as X-Bobr-Privacy: zdr, no-training, then region=<label> for each region in the order given.
+export interface PrivacyNeed {
+  zdr?: boolean; // zero data retention
+  noTraining?: boolean; // the vendor never trains on the prompt
+  regions?: string[]; // the regions the vendor may process it in: each 1 to 64 of a-z, 0-9 and -, starting with a letter or digit
 }
 
 // Six disjoint token counts: a token is in exactly one of them (R10).
@@ -60,6 +70,8 @@ export interface CallResult {
   fellBack: boolean;
   via: "gateway" | "direct";
   traceId: string; // bobr's X-Bobr-Trace-Id ("" when absent); on a direct call, the trace_id of its row
+  payer: string; // operator or tenant, from X-Bobr-Payer; "" on a stream and a direct call
+  privacy: string; // the requirement met, from X-Bobr-Privacy; "" for none
 }
 
 // A stream yields text events as they arrive, then exactly one event with result and no text.
@@ -76,6 +88,8 @@ export interface ResolveQuery {
   tenant?: string;
   entity?: string;
   variant?: string;
+  pick?: string; // sent as pick=: the config of a call that picks this model
+  privacy?: PrivacyNeed; // sent as privacy= in its header form: the config of a call with this requirement
 }
 
 // bobr's JSON, snake_case, as GET /admin/v1/resolve sends it (core.Resolved).

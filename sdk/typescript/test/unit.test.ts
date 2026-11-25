@@ -367,7 +367,7 @@ test("R3: a stream yields each text event, then the result with the usage and no
   assert.deepEqual(events[3].result, {
     text: "Hello, wörld!", finishReason: "stop", callId: "c4", vendor: "fake-a", model: "small-1", variant: "default",
     usage: { inputTokens: 12, cacheReadTokens: 0, cacheWriteTokens: 0, cacheWriteLongTokens: 0, reasoningTokens: 1, outputTokens: 4 },
-    costUsd: null, fellBack: false, via: "gateway", traceId: "",
+    costUsd: null, fellBack: false, via: "gateway", traceId: "", payer: "", privacy: "",
   });
   const sent = r.chats()[0];
   assert.equal(sent.headers.get("accept"), "text/event-stream");
