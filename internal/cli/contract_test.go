@@ -50,6 +50,8 @@ var contractArgs = map[string][]string{
 	"query": {"--measure", "calls"},
 	// alert mute needs a duration from 1m to 30d.
 	"alert mute": {"support-errors", "--for", "1h", "--reason", "test"},
+	// prompts: prompt set needs one of --text and --file. The name has no / so the --curl check finds the path.
+	"prompt set": {"support-a", "--text", "Hi {{name}}"},
 }
 
 // contractFile is a registry file TestCLIContract writes, which contractLine passes for a File argument

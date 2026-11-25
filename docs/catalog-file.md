@@ -1,3 +1,6 @@
+---
+test: none
+---
 # The catalog file format
 
 A `file` catalog source reads one YAML file of models and the offers of each, in the format below. bobr's own test catalogs, `testdata/catalog/demo-v1.yaml` to `demo-v6.yaml`, are written in it, and an admin can keep a private catalog in it: models a public catalog does not list, or prices of one's own.
