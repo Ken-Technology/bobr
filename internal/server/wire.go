@@ -14,7 +14,9 @@ import (
 	"github.com/Ken-Technology/bobr/internal/ab/assign"
 	abjob "github.com/Ken-Technology/bobr/internal/ab/job"
 	"github.com/Ken-Technology/bobr/internal/adapter/anthropic"
+	"github.com/Ken-Technology/bobr/internal/adapter/bedrock"
 	"github.com/Ken-Technology/bobr/internal/adapter/deepgram"
+	"github.com/Ken-Technology/bobr/internal/adapter/elevenlabs"
 	"github.com/Ken-Technology/bobr/internal/adapter/gemini"
 	"github.com/Ken-Technology/bobr/internal/adapter/mapped"
 	"github.com/Ken-Technology/bobr/internal/adapter/mistral"
@@ -234,6 +236,28 @@ func Wire(cfg config.Config, st core.Store, log *slog.Logger, version string) (a
 		}
 		return nil
 	}})
+	// Notice delivery: one round at a time across processes; the notifier is read when the round runs.
+	p.Jobs = append(p.Jobs, api.Job{
+		Name:  "catalog.notices",
+		Every: 10 * time.Second,
+		Run: func(ctx context.Context, a *api.API) error {
+			if a.Parts().Catalog == nil {
+				return nil
+			}
+			return a.Parts().Catalog.Deliver(ctx, a.Parts().Notifier)
+		},
+	})
+	// The 7-day measure: each hour, in one process at a time, the moves made 7 days ago or more and not measured yet.
+	p.Jobs = append(p.Jobs, api.Job{
+		Name:  "catalog.measure",
+		Every: time.Hour,
+		Run: func(ctx context.Context, a *api.API) error {
+			if c := a.Parts().Catalog; c != nil {
+				return c.Measure(ctx)
+			}
+			return nil
+		},
+	})
 
 	// adapters: the vendor adapters beyond openai and anthropic.
 	p.MediaMaxBytes, p.SpeechMaxBytes, p.MediaFetchOff = cfg.MediaMaxBytes, cfg.SpeechMaxBytes, cfg.MediaFetchOff
@@ -242,12 +266,15 @@ func Wire(cfg config.Config, st core.Store, log *slog.Logger, version string) (a
 	p.Adapters["wire"] = wire.New(client)
 
 	p.Adapters["deepgram"] = deepgram.New(client)
+	p.Adapters["elevenlabs"] = elevenlabs.New(client)
 
 	p.Adapters["mistral"] = mistral.New(client)
 
 	p.Adapters["mapped"] = mapped.New(client)
 
 	p.Adapters["gemini"] = gemini.New(client)
+
+	p.Adapters["bedrock"] = bedrock.New(client)
 
 	verdicts := verdict.New(p.Store, p.Registry, p.Clock, log, verdict.Options{})
 	p.Verdicts = verdicts

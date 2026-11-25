@@ -1,0 +1,9 @@
+--bobr-golden-boundary
+Content-Disposition: form-data; name="model_id"
+
+scribe_v1
+--bobr-golden-boundary
+Content-Disposition: form-data; name="cloud_storage_url"
+
+https://example.com/a.mp3
+--bobr-golden-boundary--

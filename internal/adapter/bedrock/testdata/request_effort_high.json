@@ -1,0 +1,34 @@
+{
+  "request": {
+    "messages": [
+      {
+        "role": "user",
+        "content": [
+          {
+            "type": "text",
+            "text": "Prove it."
+          }
+        ]
+      }
+    ],
+    "thinking": "high"
+  },
+  "target": {
+    "vendor_model": "anthropic.claude-x-v1:0"
+  },
+  "body": {
+    "messages": [
+      {
+        "role": "user",
+        "content": [
+          {
+            "text": "Prove it."
+          }
+        ]
+      }
+    ],
+    "additionalModelRequestFields": {
+      "reasoning_effort": "high"
+    }
+  }
+}
