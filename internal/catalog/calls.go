@@ -35,8 +35,9 @@ func init() {
 			{Name: "trace", Kind: ArgString, Help: "only calls of this trace id"},
 			{Name: "tagged", Kind: ArgBool, Help: "true: only calls with a run tag; false: only calls without one"},
 			{Name: "tier", Kind: ArgInt, Help: "only attempts at this tier of the route (0 is the first)"},
-			{Name: "since", Kind: ArgString, Help: "only calls started at or after this time (RFC 3339)"},
-			{Name: "until", Kind: ArgString, Help: "only calls started before this time (RFC 3339)"},
+			{Name: "since", Kind: ArgString, Help: "only calls started at or after this time: an RFC 3339 time or a duration back from now like 1h or 7d"},
+			{Name: "until", Kind: ArgString, Help: "only calls started before this time: an RFC 3339 time or a duration back from now like 1h or 7d"},
+			{Name: "where", Kind: ArgString, Help: "only rows that match this filter, in the filter grammar: vendor:fake-a -status:ok"},
 			{Name: "limit", Kind: ArgInt, Help: "rows per page, 1 to 500 (default 50)"},
 			{Name: "cursor", Kind: ArgString, Help: "the next cursor a previous page printed"},
 		},
@@ -46,9 +47,23 @@ func init() {
 				q.Set("operation", op)
 			}
 			for _, k := range []string{"group", "model", "vendor", "status", "tenant", "run", "source", "experiment", "lane",
-				"since", "until", "cursor", "payer"} {
+				"cursor", "payer"} {
 				if s := v.String(k); s != "" {
 					q.Set(k, s)
+				}
+			}
+			// observability: --where is sent as q; --since and --until take a duration back from now too, sent as RFC 3339.
+			if s := v.String("where"); s != "" {
+				q.Set("q", s)
+			}
+			now := time.Now()
+			for _, k := range []string{"since", "until"} {
+				if s := v.String(k); s != "" {
+					t, err := queryTime(k, s, now)
+					if err != nil {
+						return Request{}, err
+					}
+					q.Set(k, t)
 				}
 			}
 			if s := v.String("job"); s != "" {
