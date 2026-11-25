@@ -224,11 +224,3 @@ func printTenantKeys(w io.Writer, body []byte) error {
 	}
 	return nil
 }
-
-// dash is s, or "-" when it is empty.
-func dash(s string) string {
-	if s == "" {
-		return "-"
-	}
-	return s
-}
