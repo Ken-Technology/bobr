@@ -72,9 +72,11 @@ internal/otel/semconv/semconv.go, generated from it
 Opik
 https://github.com/comet-ml/opik
 Apache License 2.0
-Files: internal/otlp/rules.go, internal/otlp/family_bobr.go and
-internal/otlp/family_genai.go (the idea of one attribute rule table per span
-family, held as data, after GenAIMappingRules.java)
+Files: internal/otlp/rules.go, internal/otlp/family_bobr.go,
+internal/otlp/family_genai.go, internal/otlp/family_genai_legacy.go,
+internal/otlp/family_langfuse.go, internal/otlp/family_ai.go and
+internal/otlp/family_openinference.go (the idea of one attribute rule table per
+span family, held as data, after GenAIMappingRules.java)
 
 promptfoo
 https://github.com/promptfoo/promptfoo
