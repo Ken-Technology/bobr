@@ -163,6 +163,20 @@ func TestModelsDevLabEntryWins(t *testing.T) {
 	if facts := mdFactsOf(t, mdModelOf(t, b, "acme/swift-1")); facts["thinking_levels"] != nil || facts["json_schema"] != nil {
 		t.Errorf("acme/swift-1 facts %v, want no thinking levels (reasoning false) and no json_schema", facts)
 	}
+	// The lab entry wins over a host whose id sorts first, with a canonical_model_id or without one.
+	for _, lab := range []string{`{"name": "Lab", "release_date": "2026-02-02", "canonical_model_id": "zeta/z-2"}`,
+		`{"name": "Lab", "release_date": "2026-02-02"}`} {
+		file := `{"alpha-host": {"models": {"z-2": {"name": "Host", "release_date": "2026-03-03", "status": "beta",
+			"canonical_model_id": "zeta/z-2"}}}, "zeta": {"models": {"z-2": ` + lab + `}}}`
+		b, err := modelsDevSource{}.Parse([]byte(file))
+		if err != nil {
+			t.Fatal(err)
+		}
+		m := mdModelOf(t, b, "zeta/z-2")
+		if f := mdFactsOf(t, m); f["display_name"] != "Lab" || m.ReleaseDate != "2026-02-02" || m.Status != "ga" || len(b.Offers) != 2 {
+			t.Errorf("lab %s: %+v, facts %v, %d offers: want the lab entry's facts and two offers", lab, m, f, len(b.Offers))
+		}
+	}
 }
 
 func TestModelsDevFirstHostWhenNoLabEntry(t *testing.T) {
@@ -182,14 +196,16 @@ func TestModelsDevFirstHostWhenNoLabEntry(t *testing.T) {
 		t.Errorf("edge-host/nimbus/orbit-1 = %+v, want deprecated with its own levels", o)
 	}
 	// A host whose id sorts first gives the facts, whatever the order in the file.
+	// Price extras come from a lab entry only, never from a host's.
 	file := `{"zed-host": {"models": {"m-1": {"name": "Z", "canonical_model_id": "nimbus/m-1"}}},
-		"a-host": {"models": {"z-1": {"name": "A", "canonical_model_id": "nimbus/m-1"}}}}`
+		"a-host": {"models": {"z-1": {"name": "A", "cost": {"input": 1, "output": 2, "tiers": [{"input": 3}]},
+			"canonical_model_id": "nimbus/m-1"}}}}`
 	b, err := modelsDevSource{}.Parse([]byte(file))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if facts := mdFactsOf(t, mdModelOf(t, b, "nimbus/m-1")); facts["display_name"] != "A" {
-		t.Errorf("display name %v, want a-host's", facts["display_name"])
+	if facts := mdFactsOf(t, mdModelOf(t, b, "nimbus/m-1")); facts["display_name"] != "A" || facts["price_extras"] != nil {
+		t.Errorf("facts %v, want a-host's display name and no price extras", facts)
 	}
 }
 
