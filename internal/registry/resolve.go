@@ -191,14 +191,7 @@ func ResolveFrom(snap *core.Snapshot, in core.ResolveInput) (*core.Resolved, err
 		// A variant exists only on a registered operation: a typo in an eval config must not run the default.
 		return nil, core.Errorf(core.ErrNotFound, "operation %s has no variant %s", in.Operation, in.Variant)
 	}
-	var matched []core.OverrideSpec
-	for _, o := range snap.Overrides {
-		if overrideMatches(o, in.Operation, res.Group, in.Tenant, in.Entity) {
-			matched = append(matched, o)
-		}
-	}
-	slices.SortStableFunc(matched, func(a, b core.OverrideSpec) int { return cmp.Compare(overrideRank(a), overrideRank(b)) })
-	for _, o := range matched {
+	for _, o := range MatchingOverrides(snap, in.Operation, res.Group, in.Tenant, in.Entity) {
 		s = core.MergeSettings(s, o.Settings)
 	}
 	if in.Override != nil {
@@ -241,6 +234,19 @@ func ResolveFrom(snap *core.Snapshot, in core.ResolveInput) (*core.Resolved, err
 	}
 	res.ConfigHash = ConfigHash(res)
 	return res, nil
+}
+
+// MatchingOverrides is the snapshot's overrides that apply to a call of operation in group for tenant and entity,
+// from the widest to the narrowest: the order ResolveFrom merges their settings in.
+func MatchingOverrides(snap *core.Snapshot, operation, group, tenant, entity string) []core.OverrideSpec {
+	var matched []core.OverrideSpec
+	for _, o := range snap.Overrides {
+		if overrideMatches(o, operation, group, tenant, entity) {
+			matched = append(matched, o)
+		}
+	}
+	slices.SortStableFunc(matched, func(a, b core.OverrideSpec) int { return cmp.Compare(overrideRank(a), overrideRank(b)) })
+	return matched
 }
 
 // overrideRank orders overrides from the widest to the narrowest: who*3 + target, where who is 1 for a

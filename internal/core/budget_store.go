@@ -85,11 +85,11 @@ type BudgetStore interface {
 
 	// Heartbeat creates or refreshes the node's row, setting last_seen to the database's now().
 	Heartbeat(ctx context.Context, n NodeInfo) error
-	// LeaveNode deletes the node's row and the capacity it saved.
+	// LeaveNode deletes only the node's row. The capacity it saved stays.
 	LeaveNode(ctx context.Context, node string) error
 	// LiveNodes returns the nodes seen lately.
 	LiveNodes(ctx context.Context) ([]NodeInfo, error) // last_seen within 30 s of the database's now()
-	// SaveCapacity replaces the capacity rows the node saved with rows.
+	// SaveCapacity upserts the rows it is given for the node and keeps the node's other rows.
 	SaveCapacity(ctx context.Context, node string, rows []VendorCapacity) error
 	// LoadCapacity returns every node's saved capacity.
 	LoadCapacity(ctx context.Context) ([]VendorCapacity, error)
