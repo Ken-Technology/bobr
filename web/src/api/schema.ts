@@ -2970,11 +2970,12 @@ export interface paths {
         /**
          * Write many prompts and their labels in one transaction
          * @description Writes every prompt of the body and moves its labels, all or none.
-         *     `base_version` is the version the pusher started from: a prompt that
-         *     moved since answers `conflict` in its result, unless `force` is set.
-         *     With `prune_prefix`, a live prompt under that prefix that the body
-         *     does not hold is deleted. With `dry_run=true`, nothing is written and
-         *     each result holds its diff.
+         *     `base_version` is the version the pusher started from: when a prompt
+         *     with new content moved past it, the push answers 409 `conflict`,
+         *     naming every such prompt and both versions, and writes nothing,
+         *     unless `force` is set. With `prune_prefix`, a live prompt under that
+         *     prefix that the body does not hold is deleted. With `dry_run=true`,
+         *     nothing is written and each result holds its diff.
          */
         post: operations["pushPrompts"];
         delete?: never;

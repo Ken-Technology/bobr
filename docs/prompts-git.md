@@ -46,7 +46,7 @@ You answer for Acme. The customer is {{customer_name}} on the {{plan}} plan.
 - `variables`, `examples`, `description`, `tags` and `config` are the fields of the prompt's version. With no `variables`, bobr infers them from the template, each one required.
 - A chat prompt has `type: chat`, and its body is sections, each opened by a line that is exactly `## system`, `## user`, `## assistant` or `## placeholder: <name>`.
 
-A plain `.txt` file is a text prompt, stored byte for byte, named by its path without `.txt`. A folder of existing default prompts imports with no conversion.
+A plain `.txt` file is a text prompt, named by its path without `.txt`. Its text is stored as written, except that `\r\n` line endings become `\n`. A folder of existing default prompts imports with no conversion.
 
 A push reads every `.prompt.md` and `.txt` file under the folder, and skips files and folders whose name starts with a dot, such as `.git`. Two files that give one name, or a name that is not a prompt name, stop the push before anything is sent.
 
@@ -79,7 +79,7 @@ The labels in a file move to the version the push leaves. Each prompt and each l
 
 - `--file F` instead of `--dir` pushes one file. Its name is the front matter's `name`, else the file name without its suffix.
 - `--prefix app/` puts `app/` before every name the folder gives.
-- `--prune`, with `--prefix`, also deletes each prompt under that prefix that has no file, and its labels. The prefix is the scope of the prune: nothing outside it is deleted. A prompt that an operation binds or another prompt includes is not deleted, and then nothing in the push is written.
+- `--prune`, with `--prefix`, also deletes each prompt under that prefix that has no file, and its labels. The prefix is the scope of the prune: nothing outside it is deleted. A prompt that an operation binds or another prompt includes is not deleted, and then nothing in the push is written. An empty or wrong folder deletes every prompt under the prefix, so run a prune with `--dry-run` first.
 - `--dry-run` prints a unified diff for each prompt that would change and writes nothing. It runs every check a real push runs.
 - `--force` writes over a conflict. It needs an admin key.
 - `--reason` is the audit reason; without it, the reason is the command line. `--on-behalf-of` names who the change is for.
@@ -100,6 +100,7 @@ The labels in a file move to the version the push leaves. Each prompt and each l
 2. Edit the body or the front matter of a file.
 3. Look at the change: `bobr prompt push --dir prompts --dry-run --reason "Shorter greeting"`.
 4. Push it: `bobr prompt push --dir prompts --reason "Shorter greeting"`.
+5. Pull again before the next edit. The file still says the version it was pulled at, so pushing it again after another edit is a conflict with your own push.
 
 When someone changed the prompt in bobr after your pull, the push is a conflict (exit 5) that names the version your file was pulled at and bobr's newer one, and nothing is written. Pull again, merge your edit into the new file, and push. `--force` writes over the newer version instead, and needs an admin key.
 
@@ -111,7 +112,7 @@ An app that ships default prompts keeps them as files and pushes them once:
 bobr prompt push --dir defaults --prefix app/ --reason "Default prompts"
 ```
 
-`.txt` files are taken byte for byte. A `.prompt.md` file's front matter can declare the variables each prompt allows, so a folder of defaults and their variables becomes versions in one step.
+`.txt` files are taken as written, except that `\r\n` line endings become `\n`. A `.prompt.md` file's front matter can declare the variables each prompt allows, so a folder of defaults and their variables becomes versions in one step.
 
 `examples/prompt-defaults/` in the bobr repository holds ten such `.txt` prompts for an invented tea shop, a `.vars` file of sample values beside each, and `check.sh`. After the push below, `check.sh` renders each prompt with its values and compares the result with the `.txt` file after the same substitution, byte for byte:
 
