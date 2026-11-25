@@ -1,0 +1,40 @@
+{
+  "status": 200,
+  "request": {
+    "prompt": "A lighthouse at dusk",
+    "size": "1024x1024",
+    "quality": "medium"
+  },
+  "body": {
+    "created": 1713833700,
+    "data": [
+      {"b64_json": "aGk="}
+    ],
+    "usage": {
+      "input_tokens": 12,
+      "output_tokens": 1056,
+      "total_tokens": 1068,
+      "input_tokens_details": {"text_tokens": 12, "image_tokens": 0}
+    }
+  },
+  "answer": {
+    "created": 1713833700,
+    "images": [
+      {"b64_json": "aGk="}
+    ],
+    "usage": {
+      "input_tokens": 12,
+      "output_tokens": 1056,
+      "image_output_tokens": 1056,
+      "units": 1,
+      "unit_kind": "image",
+      "facts": {"size": "1024x1024", "quality": "medium"},
+      "raw": {
+        "input_tokens": 12,
+        "output_tokens": 1056,
+        "total_tokens": 1068,
+        "input_tokens_details": {"text_tokens": 12, "image_tokens": 0}
+      }
+    }
+  }
+}

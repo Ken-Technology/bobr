@@ -62,8 +62,12 @@ var contractArgs = map[string][]string{
 	"otel replay": {"local", "--since", "1h"},
 	// prompts: prompt set needs one of --text and --file. The name has no / so the --curl check finds the path.
 	"prompt set": {"support-a", "--text", "Hi {{name}}"},
+	// prompt check takes a version number as its second word. The name has no / so the --curl check finds the path.
+	"prompt check": {"support-a", "3"},
 	// outcome add needs exactly one subject.
 	"outcome add": {"--name", "reply", "--unit", "u0001"},
+	// cache purge needs exactly one of --op, --tenant and --all.
+	"cache purge": {"--all", "--reason", "test"},
 }
 
 // contractFile is a registry file TestCLIContract writes, which contractLine passes for a File argument
@@ -77,6 +81,13 @@ var contractNotAudited = map[string]string{
 	"otel test":   "sends one test span to the exporter; changes nothing",
 	"query":       "runs a read-only analytics query; changes nothing",
 	"outcome add": "posts a business outcome, which is data like a ledger row; changes no config",
+	// prompts
+	"prompt check": "runs the promotion checks and writes nothing",
+
+	"explain cost":   "runs a read-only query: it changes no config",
+	"explain cache":  "runs a read-only query: it changes no config",
+	"explain errors": "runs a read-only query: it changes no config",
+
 	// batch: the job commands.
 	"batch create": "a batch job is not registry config: the job routes have no dry run",
 	"batch add":    "a batch job is not registry config: the job routes have no dry run",
@@ -95,6 +106,9 @@ var contractNotAudited = map[string]string{
 
 	// prompts task 10
 	"prompt render": "renders a prompt and writes nothing",
+
+	// adapters task 07
+	"vendor test": "runs a mapped vendor's samples; changes nothing and calls no vendor",
 }
 
 // budgets 07: budget preview needs a JSON spec and budget recount a reason; both post without being Write commands.
@@ -259,6 +273,9 @@ func TestCLIContract(t *testing.T) {
 	if err := os.WriteFile(contractFile, []byte("kind: group\nname: billing\nspec:\n  owners: [team-a]\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
+	billsFile := filepath.Join(filepath.Dir(contractFile), "bills.csv")
+	_ = os.WriteFile(billsFile, []byte("vendor,day,amount_usd\nfake-a,2026-11-01,1.5\n"), 0o600)
+	contractArgs["bills import"] = []string{billsFile, "--reason", "test"}
 	srv := contractStartServer(t)
 	dead := contractDeadURL(t)
 	for _, c := range catalog.All() {
