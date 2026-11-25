@@ -51,9 +51,14 @@ func init() {
 		// The completion count includes the reasoning tokens for OpenAI only. Read in OpenLLMetry v0.47.5:
 		// opentelemetry-instrumentation-openai/shared/chat_wrappers.py writes OpenAI's completion_tokens as
 		// they come, which count completion_tokens_details.reasoning_tokens too, and the reasoning count in
-		// gen_ai.usage.reasoning_tokens; the Anthropic instrumentation writes no reasoning count.
+		// gen_ai.usage.reasoning_tokens; the Anthropic instrumentation writes no reasoning count. The
+		// provider is read as the provider field is: gen_ai.system, else the early llm.vendor.
 		OutputHasReasoning: func(s *Span) bool {
-			return strings.HasPrefix(strings.ToLower(s.Attrs["gen_ai.system"]), "openai")
+			provider := s.Attrs["gen_ai.system"]
+			if provider == "" {
+				provider = s.Attrs["llm.vendor"]
+			}
+			return strings.HasPrefix(strings.ToLower(provider), "openai")
 		},
 		Text: []TextSource{
 			{Attr: "gen_ai.prompt", Side: "input", Shape: TextIndexed, RoleKey: "role", ContentKey: "content"},

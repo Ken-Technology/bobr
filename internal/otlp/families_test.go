@@ -128,6 +128,10 @@ func TestIncludesCacheRules(t *testing.T) {
 			"gen_ai.usage.prompt_tokens": "1200", "gen_ai.usage.cache_read_input_tokens": "1000",
 			"gen_ai.usage.completion_tokens": "80", "gen_ai.usage.reasoning_tokens": "30"},
 			"gen_ai_legacy", true, 200, true, 50},
+		{"openllmetry early names, provider in llm.vendor", "openai.chat", Attrs{"llm.request.type": "chat",
+			"llm.vendor": "OpenAI", "llm.usage.prompt_tokens": "300", "llm.usage.completion_tokens": "50",
+			"llm.usage.reasoning_tokens": "20"},
+			"gen_ai_legacy", true, 300, true, 30},
 		{"langfuse disjoint keys", "gen", Attrs{"langfuse.observation.type": "generation",
 			usage: `{"input":400,"output":90,"total":790,"input_cached_tokens":300,"output_reasoning_tokens":20}`},
 			"langfuse", false, 400, false, 90},
@@ -141,10 +145,10 @@ func TestIncludesCacheRules(t *testing.T) {
 			"ai.usage.inputTokens": "900", "ai.usage.cachedInputTokens": "600",
 			"ai.usage.outputTokens": "120", "ai.usage.reasoningTokens": "20"},
 			"ai", true, 300, true, 100},
-		{"ai v5 anthropic", "ai.streamText.doStream", Attrs{"ai.model.provider": "anthropic.messages",
+		{"ai v5 anthropic without the gen_ai names", "ai.streamText.doStream", Attrs{"ai.model.provider": "anthropic.messages",
 			"ai.usage.inputTokens": "300", "ai.usage.cachedInputTokens": "600", "ai.usage.outputTokens": "120"},
 			"ai", false, 300, false, 120},
-		{"ai v5 google", "ai.streamText.doStream", Attrs{"ai.model.provider": "google.generative-ai",
+		{"ai v5 google without the gen_ai names", "ai.streamText.doStream", Attrs{"ai.model.provider": "google.generative-ai",
 			"ai.usage.inputTokens": "900", "ai.usage.cachedInputTokens": "600",
 			"ai.usage.outputTokens": "120", "ai.usage.reasoningTokens": "20"},
 			"ai", true, 300, false, 120},
@@ -191,6 +195,108 @@ func TestIncludesCacheRules(t *testing.T) {
 		}
 		if cache > 0 && other == c.input {
 			t.Errorf("%s: the other rule gives the same input %d", c.name, other)
+		}
+	}
+}
+
+// The AI SDK writes an embedding call's token count only as ai.usage.tokens; the row counts it as input.
+func TestAIEmbedTokens(t *testing.T) {
+	for _, name := range []string{"ai.embed.doEmbed", "ai.embedMany.doEmbed"} {
+		s := testSpan(Attrs{"ai.model.provider": "openai.embedding", "ai.model.id": "small-1", "ai.usage.tokens": "500"})
+		s.Name = name
+		v, f := classify(s)
+		if v != ModelCall || f.Name != "ai" {
+			t.Fatalf("%s: %v, want a model call of ai", name, v)
+		}
+		u := buildRow("demo", mapSpan(s, f)).Usage
+		if u.InputTokens != 500 || u.OutputTokens != 0 {
+			t.Errorf("%s: input %d output %d, want 500 and 0", name, u.InputTokens, u.OutputTokens)
+		}
+	}
+}
+
+// A real v5 model call span also holds gen_ai.usage.input_tokens and output_tokens, whose lower rank wins,
+// so the gen_ai rules apply and the ai family's Anthropic and Google exceptions do not. This pins today's
+// undercount: the Anthropic row loses its input (200, not 0) and the Google row its output (40, not 0).
+// The fix is in the engine, a follow-up: read the token fields of the family that decided the span first.
+func TestAIV5SpansUseGenAIRules(t *testing.T) {
+	for _, c := range []struct {
+		name          string
+		attrs         Attrs
+		input, output int64
+	}{
+		{"anthropic", Attrs{"ai.model.provider": "anthropic.messages", "gen_ai.system": "anthropic.messages",
+			"ai.usage.inputTokens": "200", "ai.usage.cachedInputTokens": "10000", "ai.usage.outputTokens": "40",
+			"gen_ai.usage.input_tokens": "200", "gen_ai.usage.output_tokens": "40"}, 0, 40},
+		{"google", Attrs{"ai.model.provider": "google.generative-ai", "gen_ai.system": "google.generative-ai",
+			"ai.usage.inputTokens": "900", "ai.usage.cachedInputTokens": "600", "ai.usage.outputTokens": "40",
+			"ai.usage.reasoningTokens": "300", "gen_ai.usage.input_tokens": "900", "gen_ai.usage.output_tokens": "40"},
+			300, 0},
+	} {
+		s := testSpan(c.attrs)
+		s.Name = "ai.streamText.doStream"
+		v, f := classify(s)
+		if v != ModelCall || f.Name != "ai" {
+			t.Fatalf("%s: %v, want a model call of ai", c.name, v)
+		}
+		m := mapSpan(s, f)
+		if m.from[FieldInput].Name != "gen_ai" || m.from[FieldOutput].Name != "gen_ai" {
+			t.Errorf("%s: input from %s, output from %s, want gen_ai", c.name, m.from[FieldInput].Name, m.from[FieldOutput].Name)
+		}
+		u := buildRow("demo", m).Usage
+		if u.InputTokens != c.input || u.OutputTokens != c.output {
+			t.Errorf("%s: input %d output %d, want %d and %d", c.name, u.InputTokens, u.OutputTokens, c.input, c.output)
+		}
+	}
+}
+
+// The fields no fixture fills: the names only some emitters write and each family's fallbacks.
+func TestNewFamiliesFields(t *testing.T) {
+	const usage = "langfuse.observation.usage_details"
+	for _, c := range []struct {
+		name     string
+		spanName string
+		attrs    Attrs
+		want     map[Field]string
+	}{
+		{"ai user and session", "ai.generateText.doGenerate",
+			Attrs{"ai.telemetry.metadata.userId": "user-0001", "ai.telemetry.metadata.sessionId": "sess-0001"},
+			map[Field]string{FieldUnit: "user-0001", FieldSession: "sess-0001"}},
+		{"openinference cost, finish reason and prompt", "ChatCompletion", Attrs{"openinference.span.kind": "LLM",
+			"llm.cost.total": "0.0012", "llm.finish_reason": "length", "llm.prompt_template.name": "faq-answer",
+			"llm.prompt_template.version": "4"},
+			map[Field]string{FieldCost: "0.0012", FieldFinishReason: "length", FieldPromptName: "faq-answer",
+				FieldPromptVersion: "4"}},
+		{"openinference embedding model", "embed", Attrs{"openinference.span.kind": "EMBEDDING",
+			"embedding.model_name": "small-1", "llm.system": "openai"},
+			map[Field]string{FieldModel: "small-1", FieldProvider: "openai"}},
+		{"langfuse cache write", "gen", Attrs{"langfuse.observation.type": "generation",
+			usage: `{"input":100,"output":10,"cache_creation_input_tokens":50}`},
+			map[Field]string{FieldCacheWrite: "50"}},
+		{"langfuse langchain cache write", "gen", Attrs{"langfuse.observation.type": "generation",
+			usage: `{"input":100,"output":10,"input_cache_creation":40}`},
+			map[Field]string{FieldCacheWrite: "40"}},
+		{"openllmetry early names", "openai.chat", Attrs{"llm.request.type": "chat", "llm.vendor": "OpenAI",
+			"llm.request.model": "small-1", "llm.response.model": "small-1-0601", "llm.usage.prompt_tokens": "300",
+			"llm.usage.completion_tokens": "50", "llm.usage.reasoning_tokens": "20",
+			"llm.response.finish_reason": "length"},
+			map[Field]string{FieldModel: "small-1-0601", FieldProvider: "OpenAI", FieldInput: "300",
+				FieldOutput: "50", FieldReasoning: "20", FieldFinishReason: "length"}},
+		{"openllmetry early request model", "openai.chat", Attrs{"llm.request.type": "chat",
+			"llm.request.model": "small-1"},
+			map[Field]string{FieldModel: "small-1"}},
+	} {
+		s := testSpan(c.attrs)
+		s.Name = c.spanName
+		v, f := classify(s)
+		if v != ModelCall {
+			t.Fatalf("%s: %v, want a model call", c.name, v)
+		}
+		m := mapSpan(s, f)
+		for field, want := range c.want {
+			if got := m.str(field); got != want {
+				t.Errorf("%s: %s is %q, want %q", c.name, field, got, want)
+			}
 		}
 	}
 }

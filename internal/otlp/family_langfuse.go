@@ -3,6 +3,8 @@
 
 package otlp
 
+import "encoding/json"
+
 // The langfuse.* family: the attributes the Langfuse SDKs (v3 for Python, v4 for JS) write on each
 // observation, and that apps exporting to Langfuse set themselves. The usage and the cost are JSON objects
 // in one attribute each; "attr#key" reads one key of them.
@@ -18,8 +20,17 @@ const (
 // event, agent, tool, chain, retriever, evaluator, guardrail) is not a model call.
 var langfuseModelTypes = map[string]bool{"generation": true, "embedding": true}
 
-// langfuseHas reports whether the usage details hold key.
-func langfuseHas(s *Span, key string) bool { return read(s.Attrs, attrLangfuseUsage+"#"+key) != "" }
+// langfuseRawKey reports whether the usage details hold a provider's raw key (prompt_tokens) and not
+// Langfuse's own (input). It decodes the details once per call, where reading each key would decode them
+// once per key.
+func langfuseRawKey(s *Span, own, raw string) bool {
+	var usage map[string]any
+	if json.Unmarshal([]byte(s.Attrs[attrLangfuseUsage]), &usage) != nil {
+		return false
+	}
+	set := func(v any) bool { return v != nil && v != "" } // read's rule: null and "" are absent
+	return !set(usage[own]) && set(usage[raw])
+}
 
 func init() {
 	Register(Family{
@@ -66,9 +77,9 @@ func init() {
 		// (prompt_tokens, completion_tokens) for Langfuse's server to split, and a provider's raw
 		// prompt_tokens counts the cached tokens. So the input includes the cache when it was read from
 		// prompt_tokens, that is when there is no "input" key.
-		InputHasCache: func(s *Span) bool { return !langfuseHas(s, "input") && langfuseHas(s, "prompt_tokens") },
+		InputHasCache: func(s *Span) bool { return langfuseRawKey(s, "input", "prompt_tokens") },
 		// The same for the output: a raw completion_tokens counts the reasoning tokens, "output" does not.
-		OutputHasReasoning: func(s *Span) bool { return !langfuseHas(s, "output") && langfuseHas(s, "completion_tokens") },
+		OutputHasReasoning: func(s *Span) bool { return langfuseRawKey(s, "output", "completion_tokens") },
 		Text: []TextSource{
 			{Attr: "langfuse.observation.input", Side: "input", Shape: TextJSON},
 			{Attr: "langfuse.observation.output", Side: "output", Shape: TextJSON},

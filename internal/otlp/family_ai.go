@@ -72,11 +72,13 @@ func init() {
 			}
 			return aiOpWords[strings.Split(s.Name, ".")[1]]
 		},
+		// ai.embed.doEmbed and ai.embedMany.doEmbed write their token count only as ai.usage.tokens (ai@5.0.0
+		// embed/embed.ts and embed-many.ts), with no cache count, so the cache rule leaves it as it is.
 		Fields: map[Field][]string{
 			FieldOperation:    {"ai.telemetry.functionId"},
 			FieldModel:        {"ai.response.model", "ai.model.id"},
 			FieldProvider:     {"ai.model.provider"},
-			FieldInput:        {"ai.usage.inputTokens", "ai.usage.promptTokens"},
+			FieldInput:        {"ai.usage.inputTokens", "ai.usage.promptTokens", "ai.usage.tokens"},
 			FieldCacheRead:    {"ai.usage.cachedInputTokens"},
 			FieldCacheWrite:   {"ai.usage.inputTokenDetails.cacheWriteTokens"},
 			FieldReasoning:    {"ai.usage.reasoningTokens"},
@@ -92,12 +94,18 @@ func init() {
 		// cache_read_input_tokens (ai.usage.cachedInputTokens) out. v6 (ai@6.0.336, generate-text.ts)
 		// writes ai.usage.inputTokens as the total, with ai.usage.inputTokenDetails.* beside it;
 		// @ai-sdk/anthropic@3.0.143 makes that total input + cache read + cache write.
+		// The Anthropic exception applies only to a span without gen_ai.usage.input_tokens. The SDK writes
+		// that name on every v5 and v6 model call span, and its lower rank wins the input, so the gen_ai
+		// rule (cache included) applies there and a v5 Anthropic row undercounts its input until the engine
+		// reads the token fields of the family that decided the span first.
 		InputHasCache: func(s *Span) bool {
 			return aiV6(s) || !strings.Contains(strings.ToLower(s.Attrs["ai.model.provider"]), "anthropic")
 		},
 		// v5's ai.usage.outputTokens counts the reasoning tokens for OpenAI (completion_tokens) but not for
 		// Google (@ai-sdk/google@2.0.113: candidatesTokenCount, with thoughtsTokenCount apart); v6's is the
-		// total, text and reasoning. v4 writes no reasoning count.
+		// total, text and reasoning. v4 writes no reasoning count. As with the input, the Google exception
+		// applies only to a span without gen_ai.usage.output_tokens, which the SDK writes on every v5 and v6
+		// model call span.
 		OutputHasReasoning: func(s *Span) bool {
 			if s.Attrs["ai.usage.reasoningTokens"] == "" {
 				return false
