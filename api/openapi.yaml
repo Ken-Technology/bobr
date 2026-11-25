@@ -6456,6 +6456,12 @@ paths:
         does not parse is skipped by the evaluator and shows the parse error
         in `where_error`.
       x-bobr-role: read
+      parameters:
+        - name: name
+          in: query
+          description: Only this alert. No live alert of that name answers 404.
+          schema:
+            type: string
       responses:
         "200":
           description: The alerts.
@@ -6467,6 +6473,8 @@ paths:
           $ref: "#/components/responses/Unauthorized"
         "403":
           $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
 
   /admin/v1/alerts/{name}/events:
     parameters:
