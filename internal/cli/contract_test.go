@@ -50,6 +50,8 @@ var contractArgs = map[string][]string{
 	"notice show": {"7"},
 	// query needs a measure (or a view).
 	"query": {"--measure", "calls"},
+	// alert mute needs a duration from 1m to 30d.
+	"alert mute": {"support-errors", "--for", "1h", "--reason", "test"},
 	// batch add's --rows is JSONL, which contractFile, a registry file, is not.
 	"batch add": {"sample-1", "--rows", "testdata/batch-rows.jsonl"},
 	// channel set needs a valid type, and a webhook needs a URL.
