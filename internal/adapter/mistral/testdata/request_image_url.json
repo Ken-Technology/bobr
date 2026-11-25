@@ -1,0 +1,10 @@
+{
+  "request": {
+    "document": {"type": "image_url", "image_url": "https://raw.githubusercontent.com/mistralai/cookbook/refs/heads/main/mistral/ocr/receipt.png"}
+  },
+  "vendor_model": "mistral-ocr-latest",
+  "body": {
+    "model": "mistral-ocr-latest",
+    "document": {"type": "image_url", "image_url": "https://raw.githubusercontent.com/mistralai/cookbook/refs/heads/main/mistral/ocr/receipt.png"}
+  }
+}
