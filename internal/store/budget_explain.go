@@ -9,21 +9,26 @@ import (
 	"fmt"
 	"maps"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/jackc/pgx/v5/pgtype"
 
 	"github.com/Ken-Technology/bobr/internal/core"
 )
 
 // Recounts, explain and preview: a budget computed from the ledger, with the SQL of budget_sql.go.
 
-const (
-	previewMaxDays = 93               // a preview reads at most this many days back from now
-	previewTimeout = 10 * time.Second // and each of its statements runs at most this long
-	previewMaxRows = 1_000_000        // and reads at most this many rows per window
+// previewMaxDays is how many days back from now a preview reads at most.
+const previewMaxDays = 93
+
+// Variables, so a test can lower them.
+var (
+	previewTimeout = 10 * time.Second // each statement of a preview or of explain's ledger sum runs at most this long
+	previewMaxRows = 1_000_000        // a preview reads at most this many rows per window
 )
 
 // BudgetDefs answers the project's budget_defs rows, every def_hash, sorted by budget and def_hash.
@@ -78,15 +83,17 @@ func (s *PG) Recount(ctx context.Context, project, name string, spec core.Budget
 		if err != nil {
 			return err
 		}
+		// The sums go in as exact decimals: through a float8 Postgres would keep only 15 digits, and a
+		// bucket of a million dollars or more would never equal the ledger again.
 		names := slices.Sorted(maps.Keys(buckets))
-		amounts := make([]float64, len(names))
+		amounts := make([]pgtype.Numeric, len(names))
 		for i, b := range names {
 			amounts[i] = buckets[b]
 		}
 		if _, err := tx.Exec(ctx, `
 			INSERT INTO budget_spend (project, budget, def_hash, window_start, bucket, spent, updated_at)
 			SELECT $1, $2, $3, $4, k, a, now()
-			FROM unnest($5::text[], $6::float8[]) AS t(k, a)
+			FROM unnest($5::text[], $6::numeric[]) AS t(k, a)
 			ORDER BY k`, project, name, hash, start, names, amounts); err != nil {
 			return err
 		}
@@ -98,17 +105,49 @@ func (s *PG) Recount(ctx context.Context, project, name string, spec core.Budget
 
 // LedgerSum sums the trusted ledger rows that count toward spec in the window starting at windowStart,
 // per bucket (rows in no bucket are left out), and answers the printable SQL that computes their total.
+//
+// Any read key can ask for it through explain, so it runs like a preview: read-only, its statement
+// stopped after previewTimeout.
 func (s *PG) LedgerSum(ctx context.Context, project string, spec core.BudgetSpec, windowStart time.Time) (buckets map[string]float64, sql string, err error) {
 	spec = spec.Defaults()
 	_, end := spec.WindowAt(windowStart)
 	q := newBudgetQuery(project, spec, windowStart, end, true)
-	if buckets, err = ledgerBuckets(ctx, s.pool, spec, q); err != nil {
+	var exact map[string]pgtype.Numeric
+	if err = s.cappedRead(ctx, "the ledger sum", func(tx pgx.Tx) (err error) {
+		exact, err = ledgerBuckets(ctx, tx, spec, q)
+		return err
+	}); err != nil {
 		return nil, "", err
+	}
+	buckets = make(map[string]float64, len(exact))
+	for b, n := range exact {
+		f, err := n.Float64Value()
+		if err != nil {
+			return nil, "", err
+		}
+		buckets[b] = f.Float64
 	}
 	if sql, err = literal(q.total()); err != nil {
 		return nil, "", err
 	}
 	return buckets, sql, nil
+}
+
+// cappedRead runs fn in a read-only transaction in which each statement runs at most previewTimeout. A
+// statement the timeout stops answers core.ErrInvalid, saying that what (as "the preview") took too long.
+func (s *PG) cappedRead(ctx context.Context, what string, fn func(tx pgx.Tx) error) error {
+	err := pgx.BeginTxFunc(ctx, s.pool, pgx.TxOptions{AccessMode: pgx.ReadOnly}, func(tx pgx.Tx) error {
+		if _, err := tx.Exec(ctx, fmt.Sprintf("SET LOCAL statement_timeout = '%dms'", previewTimeout.Milliseconds())); err != nil {
+			return err
+		}
+		return fn(tx)
+	})
+	var pgErr *pgconn.PgError
+	if errors.As(err, &pgErr) && pgErr.Code == "57014" && ctx.Err() == nil {
+		return core.Errorf(core.ErrInvalid, "%s took over %s seconds; narrow its match", what,
+			strconv.FormatFloat(previewTimeout.Seconds(), 'f', -1, 64))
+	}
+	return err
 }
 
 // UntrustedSpend sums the untrusted rows in spec's scope in the window holding now, every bucket.
@@ -122,18 +161,20 @@ func (s *PG) UntrustedSpend(ctx context.Context, project string, spec core.Budge
 }
 
 // ledgerBuckets runs q's grouped query and names each row's bucket in Go, as the counter does; a row whose
-// values may not name a bucket is left out, and so is a bucket that sums to nothing.
-func ledgerBuckets(ctx context.Context, db querier, spec core.BudgetSpec, q *budgetQuery) (map[string]float64, error) {
+// values may not name a bucket is left out, and so is the one row of an unsplit budget with nothing in
+// scope. Each sum is exact. Distinct column values name distinct buckets, so each bucket is one row and
+// nothing is added here.
+func ledgerBuckets(ctx context.Context, db querier, spec core.BudgetSpec, q *budgetQuery) (map[string]pgtype.Numeric, error) {
 	sql, args := q.grouped()
 	rows, err := db.Query(ctx, sql, args...)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	out := map[string]float64{}
+	out := map[string]pgtype.Numeric{}
 	values := make([]string, len(q.dims))
 	for rows.Next() {
-		var spent *float64
+		var spent pgtype.Numeric
 		dest := make([]any, 0, len(values)+1)
 		for i := range values {
 			dest = append(dest, &values[i])
@@ -142,10 +183,10 @@ func ledgerBuckets(ctx context.Context, db querier, spec core.BudgetSpec, q *bud
 			return nil, err
 		}
 		bucket, ok := budgetBucket(spec, q.split, values)
-		if !ok || spent == nil || !(*spent > 0) {
+		if !ok || !spent.Valid {
 			continue
 		}
-		out[bucket] += *spent
+		out[bucket] = spent
 	}
 	return out, rows.Err()
 }
@@ -173,10 +214,7 @@ func (s *PG) PreviewBudget(ctx context.Context, project string, spec core.Budget
 	}
 
 	out := core.BudgetPreview{Windows: make([]core.BudgetPreviewWindow, 0, len(windows))}
-	err = pgx.BeginTxFunc(ctx, s.pool, pgx.TxOptions{AccessMode: pgx.ReadOnly}, func(tx pgx.Tx) error {
-		if _, err := tx.Exec(ctx, fmt.Sprintf("SET LOCAL statement_timeout = '%dms'", previewTimeout.Milliseconds())); err != nil {
-			return err
-		}
+	err = s.cappedRead(ctx, "the preview", func(tx pgx.Tx) error {
 		for _, w := range windows {
 			from := w.start
 			if from.Before(floor) {
@@ -197,10 +235,6 @@ func (s *PG) PreviewBudget(ctx context.Context, project string, spec core.Budget
 		return nil
 	})
 	if err != nil {
-		var pgErr *pgconn.PgError
-		if errors.As(err, &pgErr) && pgErr.Code == "57014" && ctx.Err() == nil {
-			return core.BudgetPreview{}, core.Errorf(core.ErrInvalid, "the preview took over %d seconds; narrow its match", int(previewTimeout/time.Second))
-		}
 		return core.BudgetPreview{}, err
 	}
 	return out, nil

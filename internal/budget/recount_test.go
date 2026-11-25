@@ -42,11 +42,13 @@ func (l *lockedBuffer) take() string {
 	return s
 }
 
-// recountEnv is a Service on a fresh database with project demo, logging at Info into logs.
+// recountEnv is a Service on a fresh database with project demo, logging at Info into logs. Its clock
+// stays at now, so the windows a test computes are the ones the jobs read, even at a month's end.
 type recountEnv struct {
 	st   *store.PG
 	s    *Service
 	logs *lockedBuffer
+	now  time.Time
 }
 
 func newRecountEnv(t *testing.T) *recountEnv {
@@ -56,10 +58,16 @@ func newRecountEnv(t *testing.T) *recountEnv {
 	if _, err := st.CreateProject(context.Background(), "demo", admin, "hash-demo", false); err != nil {
 		t.Fatal(err)
 	}
-	logs := &lockedBuffer{}
+	e := &recountEnv{st: st, logs: &lockedBuffer{}, now: time.Now().UTC()}
+	e.s = e.service(st)
+	return e
+}
+
+// service is a Service on st, its clock at e.now, logging into e.logs.
+func (e *recountEnv) service(st core.Store) *Service {
 	reg := registry.New(st, time.Hour, slog.New(slog.DiscardHandler))
-	s := New(Options{Store: st, Registry: reg, Log: slog.New(slog.NewTextHandler(logs, &slog.HandlerOptions{Level: slog.LevelInfo})), Node: "n1"})
-	return &recountEnv{st: st, s: s, logs: logs}
+	return New(Options{Store: st, Registry: reg, Clock: &fakeClock{t: e.now},
+		Log: slog.New(slog.NewTextHandler(e.logs, &slog.HandlerOptions{Level: slog.LevelInfo})), Node: "n1"})
 }
 
 // put writes budget name with spec, and answers the spec with its defaults.
@@ -153,7 +161,7 @@ func TestRecountJobIsRegistered(t *testing.T) {
 
 func TestRecountJobCountsANewBudget(t *testing.T) {
 	e := newRecountEnv(t)
-	now := time.Now().UTC()
+	now := e.now
 	e.insert(t, 1.5, now, "t1", "t2")
 	spec := e.put(t, "b", `{"limit":10}`)
 	start, _ := spec.WindowAt(now)
@@ -184,7 +192,7 @@ func TestRecountJobCountsANewBudget(t *testing.T) {
 
 func TestRecountJobAfterAnEdit(t *testing.T) {
 	e := newRecountEnv(t)
-	now := time.Now().UTC()
+	now := e.now
 	const first = `{"split_by":["tenant"],"limit":10}`
 	spec := e.put(t, "b", first)
 	start, _ := spec.WindowAt(now)
@@ -240,7 +248,7 @@ func TestRecountJobAfterAnEdit(t *testing.T) {
 func TestDriftJobFindsAndFixes(t *testing.T) {
 	e := newRecountEnv(t)
 	ctx := context.Background()
-	now := time.Now().UTC()
+	now := e.now
 	spec := e.put(t, "b", `{"limit":100}`)
 	okSpec := e.put(t, "fine", `{"split_by":["tenant"],"limit":100}`)
 	cur, _ := spec.WindowAt(now)
@@ -311,6 +319,19 @@ func TestDriftJobFindsAndFixes(t *testing.T) {
 		t.Errorf("last window's counter %g after the fill, want 3", got)
 	}
 
+	// A definition counted before the object last changed is owed a recount by the recount job: left to it.
+	if _, err := e.st.Pool().Exec(ctx, `UPDATE budget_defs SET counted_at = counted_at - interval '1 day' WHERE budget = 'b'`); err != nil {
+		t.Fatal(err)
+	}
+	corruptPrev()
+	e.run(t, "budget.drift")
+	if out := e.logs.take(); out != "" {
+		t.Errorf("a drift check of a definition owed a recount logged:\n%s", out)
+	}
+	if r, err := store.ReadBudget(ctx, e.st, "demo", "b", spec, prev); err != nil || math.Abs(r.Counter-1) > 1e-9 {
+		t.Errorf("a definition owed a recount was recounted by the drift check: %+v %v", r, err)
+	}
+
 	// A definition the recount job has not counted is left to it.
 	if _, err := e.st.Pool().Exec(ctx, `UPDATE budget_defs SET counted_at = NULL WHERE budget = 'b'`); err != nil {
 		t.Fatal(err)
@@ -322,6 +343,43 @@ func TestDriftJobFindsAndFixes(t *testing.T) {
 	}
 	if r, err := store.ReadBudget(ctx, e.st, "demo", "b", spec, prev); err != nil || math.Abs(r.Counter-1) > 1e-9 {
 		t.Errorf("a definition being counted was recounted: %+v %v", r, err)
+	}
+}
+
+// movingStore is the store with a counter that reads one more at each read, as when ledger batches keep
+// coming between the reads.
+type movingStore struct {
+	*store.PG
+	reads float64
+}
+
+func (m *movingStore) BudgetState(ctx context.Context, project string, keys []core.BudgetKey) ([]core.BudgetCount, uint64, error) {
+	counts, seq, err := m.PG.BudgetState(ctx, project, keys)
+	m.reads++
+	for i := range counts {
+		counts[i].Buckets = map[string]float64{"": m.reads}
+	}
+	return counts, seq, err
+}
+
+func TestDriftJobSkipsAMovingCounter(t *testing.T) {
+	e := newRecountEnv(t)
+	spec := e.put(t, "b", `{"limit":100}`)
+	e.insert(t, 2, e.now, "t1")
+	e.run(t, "budget.recount")
+	counted := e.countedAt(t, "b", spec)
+	e.logs.take()
+
+	// Neither window gives a stable reading: each is skipped with one Info line, and nothing is recounted.
+	e.s = e.service(&movingStore{PG: e.st})
+	e.run(t, "budget.drift")
+	out := e.logs.take()
+	if strings.Count(out, `msg="budget drift check skipped: the counter moved while it was read" project=demo budget=b `) != 2 ||
+		strings.Contains(out, "level=WARN") {
+		t.Errorf("logs:\n%s\nwant one Info line per window and no Warn", out)
+	}
+	if again := e.countedAt(t, "b", spec); counted == nil || again == nil || !again.Equal(*counted) {
+		t.Errorf("counted_at %v, was %v: a reading that never settled was recounted", again, counted)
 	}
 }
 

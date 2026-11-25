@@ -128,8 +128,10 @@ func recountRound(ctx context.Context, s *Service, _ *api.API) error {
 
 // driftRound compares each live budget's counter with the ledger in its current window and, except for
 // total, its last closed one. A stable reading that differs is logged at Warn and fixed by a recount of
-// that window. A definition the recount job has not counted yet is left to it. A window that ended before
-// the definition was first seen never had its rows counted under it, so filling it is logged at Info.
+// that window. A definition the recount job still owes a recount (not counted yet, or counted before the
+// object last changed) is left to it: a recount here would set counted_at and hide that debt. A window
+// that ended before the definition was first seen never had its rows counted under it, so filling it is
+// logged at Info.
 func driftRound(ctx context.Context, s *Service, _ *api.API) error {
 	return s.eachProject(ctx, "drift check", func(project string) error {
 		budgets, err := s.liveBudgets(ctx, project)
@@ -142,7 +144,7 @@ func driftRound(ctx context.Context, s *Service, _ *api.API) error {
 		}
 		for _, b := range budgets {
 			d, ok := defs[[2]string{b.name, b.hash}]
-			if !ok || d.CountedAt == nil {
+			if !ok || d.CountedAt == nil || d.CountedAt.Before(b.updatedAt) {
 				continue
 			}
 			if err := guarded(func() error { return s.driftBudget(ctx, project, b, d) }); err != nil {
@@ -166,7 +168,12 @@ func (s *Service) driftBudget(ctx context.Context, project string, b liveBudget,
 		if err != nil {
 			return err
 		}
-		if !r.Stable || r.Counting || !drifted(r) {
+		if !r.Stable {
+			s.log.Info("budget drift check skipped: the counter moved while it was read", "project", project, "budget", b.name,
+				"def_hash", b.hash, "window_start", w)
+			continue
+		}
+		if r.Counting || !drifted(r) {
 			continue
 		}
 		_, end := b.spec.WindowAt(w)

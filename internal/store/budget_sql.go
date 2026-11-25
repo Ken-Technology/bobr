@@ -145,10 +145,10 @@ func (q *budgetQuery) sum() (string, []any) {
 	return "SELECT COALESCE(sum(" + q.amount + "), 0)::float8 AS spent\nFROM calls\nWHERE " + q.whereSQL(), q.args
 }
 
-// grouped is the sum per bucket column values: each row holds the dims columns, then spent. With no
-// split it is one row, whose spent is NULL when no row is in scope.
+// grouped is the sum per bucket column values: each row holds the dims columns, then spent, an exact
+// numeric. With no split it is one row, whose spent is NULL when no row is in scope.
 func (q *budgetQuery) grouped() (string, []any) {
-	cols := append(slices.Clone(q.dims), "sum("+q.amount+")::float8 AS spent")
+	cols := append(slices.Clone(q.dims), "sum("+q.amount+")::numeric AS spent")
 	sql := "SELECT " + strings.Join(cols, ", ") + "\nFROM calls\nWHERE " + q.whereSQL()
 	if len(q.dims) > 0 {
 		sql += "\nGROUP BY " + strings.Join(q.dims, ", ")

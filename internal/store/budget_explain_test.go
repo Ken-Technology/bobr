@@ -129,6 +129,33 @@ func TestLedgerSumMatchesCounter(t *testing.T) {
 	}
 }
 
+// A bucket of a million dollars or more has more digits than a float8 carries: the recount writes the
+// ledger's exact sum, so the counter equals the ledger to the last decimal.
+func TestRecountKeepsLargeSumsExact(t *testing.T) {
+	ctx := context.Background()
+	const js = `{"match":{"vendor":["fake-a"]},"limit":100000000}`
+	st, _ := countStore(t, js)
+	spec := budgetSpec(t, js)
+	now := time.Now().UTC()
+	if _, err := st.InsertCalls(ctx, []core.CallRow{countRow("fake-a", "", 12345678.123456789, now)}); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.Recount(ctx, "demo", "b", spec, now); err != nil {
+		t.Fatal(err)
+	}
+	var counter, ledger string
+	if err := st.Pool().QueryRow(ctx, `SELECT spent::text FROM budget_spend WHERE budget = 'b'`).Scan(&counter); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.Pool().QueryRow(ctx, `SELECT cost_usd::text FROM calls`).Scan(&ledger); err != nil {
+		t.Fatal(err)
+	}
+	if counter != ledger {
+		t.Errorf("budget_spend holds %s after the recount, the ledger %s", counter, ledger)
+	}
+	explainRead(t, st, "b", spec, now)
+}
+
 func TestExplainSQLRunsAndAgrees(t *testing.T) {
 	ctx := context.Background()
 	st, _ := countStore(t, `{"match":{"vendor":["fake-a"]},"limit":10}`)
@@ -460,5 +487,93 @@ func TestPreviewBudgetInvalidZone(t *testing.T) {
 	spec := core.BudgetSpec{Limit: 1, Timezone: "Nowhere/Never"}
 	if _, err := st.PreviewBudget(context.Background(), "demo", spec, time.Now()); !errors.Is(err, core.ErrInvalid) {
 		t.Errorf("a preview in a zone that does not load: %v, want invalid", err)
+	}
+}
+
+// The preview's row cap and the statement timeout of a preview and of a ledger sum answer invalid, with
+// what to do.
+func TestPreviewAndLedgerSumCaps(t *testing.T) {
+	ctx := context.Background()
+	st, _ := countStore(t, `{"limit":10}`)
+	now := time.Now().UTC()
+	spec := budgetSpec(t, `{"metric":"calls","limit":10}`)
+	start, _ := spec.WindowAt(now)
+	at := now.Add(-time.Second) // a preview reads the current window up to now
+	if _, err := st.InsertCalls(ctx, []core.CallRow{countRow("fake-a", "", 1, at), countRow("fake-a", "", 1, at),
+		countRow("fake-a", "", 1, at)}); err != nil {
+		t.Fatal(err)
+	}
+	invalid := func(what string, err error, want string) {
+		t.Helper()
+		if !errors.Is(err, core.ErrInvalid) || err.Error() != want {
+			t.Errorf("%s: %v, want invalid %q", what, err, want)
+		}
+	}
+
+	store.SetPreviewCaps(t, 200*time.Millisecond, 3)
+	if p, err := st.PreviewBudget(ctx, "demo", spec, now); err != nil || len(p.Windows[0].Buckets)+len(p.Windows[1].Buckets) != 1 {
+		t.Fatalf("a preview of 3 rows with a cap of 3: %+v %v, want one bucket", p, err)
+	}
+	store.SetPreviewCaps(t, 200*time.Millisecond, 2)
+	_, err := st.PreviewBudget(ctx, "demo", spec, now)
+	invalid("a preview of 3 rows with a cap of 2", err, "the preview reads too many rows; narrow its match")
+
+	// A statement that waits on a lock past the timeout is stopped.
+	tx, err := st.Pool().Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	if _, err := tx.Exec(ctx, `LOCK TABLE calls IN ACCESS EXCLUSIVE MODE`); err != nil {
+		t.Fatal(err)
+	}
+	_, err = st.PreviewBudget(ctx, "demo", spec, now)
+	invalid("a preview past the timeout", err, "the preview took over 0.2 seconds; narrow its match")
+	_, _, err = st.LedgerSum(ctx, "demo", spec, start)
+	invalid("a ledger sum past the timeout", err, "the ledger sum took over 0.2 seconds; narrow its match")
+}
+
+// movingCounter is a core.BudgetStore whose counter reads answer counters in turn, the last one again once
+// they run out, and whose nth ledger sum answers n. Any other call panics on the nil interface.
+type movingCounter struct {
+	core.BudgetStore
+	counters    []float64
+	reads, sums int
+}
+
+func (m *movingCounter) BudgetState(ctx context.Context, project string, keys []core.BudgetKey) ([]core.BudgetCount, uint64, error) {
+	v := m.counters[min(m.reads, len(m.counters)-1)]
+	m.reads++
+	return []core.BudgetCount{{Key: keys[0], Buckets: map[string]float64{"": v}}}, 0, nil
+}
+
+func (m *movingCounter) LedgerSum(ctx context.Context, project string, spec core.BudgetSpec, windowStart time.Time) (map[string]float64, string, error) {
+	m.sums++
+	return map[string]float64{"": float64(m.sums)}, "SELECT 1", nil
+}
+
+// ReadBudget reads counter, ledger and counter again while the two counter reads differ, at most three
+// times, and answers the last reading.
+func TestReadBudgetReadsAgain(t *testing.T) {
+	spec := budgetSpec(t, `{"limit":10}`)
+	for _, c := range []struct {
+		name          string
+		counters      []float64
+		stable        bool
+		counter, sums float64
+	}{
+		{"stable at once", []float64{5}, true, 5, 1},
+		{"stable the second time", []float64{1, 2, 2}, true, 2, 2},
+		{"never stable", []float64{1, 2, 3, 4, 5, 6}, false, 6, 3},
+	} {
+		m := &movingCounter{counters: c.counters}
+		r, err := store.ReadBudget(context.Background(), m, "demo", "b", spec, time.Now())
+		if err != nil {
+			t.Fatalf("%s: %v", c.name, err)
+		}
+		if r.Stable != c.stable || r.Counter != c.counter || r.Ledger != c.sums || float64(m.sums) != c.sums {
+			t.Errorf("%s: %+v after %d ledger sums, want stable %v, counter %g and the last of %g ledger sums", c.name, r, m.sums,
+				c.stable, c.counter, c.sums)
+		}
 	}
 }

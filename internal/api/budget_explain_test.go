@@ -19,9 +19,15 @@ import (
 	"github.com/Ken-Technology/bobr/internal/server/servertest"
 )
 
-// explainStart starts a server with the slice and makes n calls of support.reply, settled.
+// explainStart starts a server with the slice and makes n calls of support.reply, settled. The calls and
+// what the test reads after them must fall in one month, so it first waits out a month that ends within
+// two minutes.
 func explainStart(t *testing.T, n int) *servertest.Server {
 	t.Helper()
+	now := time.Now().UTC()
+	if next := time.Date(now.Year(), now.Month()+1, 1, 0, 0, 0, 0, time.UTC); next.Sub(now) < 2*time.Minute {
+		time.Sleep(next.Sub(now) + time.Second)
+	}
 	srv := servertest.Start(t)
 	srv.RegisterSlice(t, fakevendor.Start(t), nil)
 	for range n {

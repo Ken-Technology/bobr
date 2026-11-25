@@ -79,8 +79,15 @@ func init() {
 	})
 }
 
-// budgetNumber writes a counter or spend in plain decimals.
-func budgetNumber(f float64) string { return strconv.FormatFloat(f, 'f', -1, 64) }
+// budgetNumber writes a counter or spend in plain decimals, to the 9 decimals the counter keeps, without
+// trailing zeros: 0.000132, not 0.00013199999999999998.
+func budgetNumber(f float64) string {
+	s := strings.TrimSuffix(strings.TrimRight(strconv.FormatFloat(f, 'f', 9, 64), "0"), ".")
+	if s == "-0" {
+		return "0"
+	}
+	return s
+}
 
 func printBudgetExplain(w io.Writer, body []byte) error {
 	var e core.BudgetExplain
