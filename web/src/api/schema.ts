@@ -1920,7 +1920,10 @@ export interface paths {
             };
             cookie?: never;
         };
-        /** How many units and days a test on this operation needs */
+        /**
+         * How many units and days a test on this operation needs
+         * @description Reads one call metric's baseline mean and per-unit variance from the operation's trusted gateway calls since the start of the window, with any experiment, then answers the smallest units per arm at which a 50/50 test finds the relative change mde, for a fixed test and for a sequential one, and the days each takes at the traffic share. Outcome and score metrics answer 400.
+         */
         get: operations["planExperiment"];
         put?: never;
         post?: never;
@@ -6676,8 +6679,15 @@ export interface components {
             share: number;
             /** Format: date-time */
             since: string;
+            /**
+             * Format: int64
+             * @description The units the baseline read.
+             */
+            units: number;
             baseline: number;
+            /** @description The variance of one unit's contribution, n times the variance of the baseline. */
             unit_variance: number;
+            /** @description The units over the days with calls, at least 1. */
             units_per_day: number;
             units_per_arm: components["schemas"]["PlanCounts"];
             /**
@@ -15874,15 +15884,16 @@ export interface operations {
     };
     planExperiment: {
         parameters: {
-            query?: {
-                metric?: string;
+            query: {
+                /** @description A call metric, such as cost_per_call. */
+                metric: string;
                 /** @description The smallest relative change worth finding. */
-                mde?: number;
+                mde: number;
                 alpha?: number;
                 power?: number;
                 /** @description The share of the operation's traffic the test gets, both arms together. */
                 share?: number;
-                /** @description Read the baseline from calls at or after this time. */
+                /** @description Read the baseline from calls at or after this time: an RFC 3339 time, a number of days back from now such as 14d, or a duration back from now such as 36h. 14 days back when left out. */
                 since?: string;
                 /** @description Read the baseline from this variant's calls; every variant when left out. */
                 variant?: string;

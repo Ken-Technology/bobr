@@ -645,6 +645,7 @@ type Plan struct {
 	Power        float64    `json:"power"`
 	Share        float64    `json:"share"`
 	Since        time.Time  `json:"since"`
+	Units        int64      `json:"units"` // the units the baseline read
 	Baseline     float64    `json:"baseline"`
 	UnitVariance float64    `json:"unit_variance"`
 	UnitsPerDay  float64    `json:"units_per_day"`
