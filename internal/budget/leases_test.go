@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log/slog"
 	"math"
 	"strings"
@@ -212,6 +213,29 @@ func (n *leaseNode) holdRenewal(t *testing.T) (release func(), done chan error) 
 	n.spy.entered, n.spy.block = nil, nil
 	n.spy.mu.Unlock()
 	return func() { close(block) }, done
+}
+
+// waitJoiners waits until want attempts wait on the grant running on the node's lease of the named
+// budget's bucket "".
+func (n *leaseNode) waitJoiners(t *testing.T, e *leaseEnv, name string, want int) {
+	t.Helper()
+	lt := n.s.adm.leases
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		lt.mu.Lock()
+		got := 0
+		if l := lt.m[leaseKey{"demo", e.key(name)}]; l != nil {
+			got = l.joiners
+		}
+		lt.mu.Unlock()
+		if got >= want {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("%d attempts wait on the running grant of %s, want %d", got, name, want)
+		}
+		time.Sleep(time.Millisecond)
+	}
 }
 
 // raiseGrantWait lets an attempt wait up to d on grants, for a test that holds the store on purpose.
@@ -536,7 +560,96 @@ func TestRenewalJob(t *testing.T) {
 	if local, _ := n.unused(e, "metered-cap"); local != 0 {
 		t.Fatalf("a renewal of a spent bucket left %v unused in the lease, want 0", local)
 	}
+	// c1 used its wait on its first attempt; its fallback may not wait, and finds the bucket spent.
+	wantRefused(t, n.s.Admitter().Admit(context.Background(), onFakeB(e.input(t, "c1"))), "metered-cap", "budget metered-cap is spent")
 	wantRefused(t, n.s.Admitter().Admit(context.Background(), e.input(t, "c2")), "metered-cap", "budget metered-cap is spent")
+}
+
+func TestBurstOnOneNode(t *testing.T) {
+	raiseGrantWait(t, 5*time.Second) // a loaded runner may need more than 200 ms for a burst's few grants
+	// Fail open too: a try that loses its draw to the burst is granted again, never let through unheld.
+	for _, fail := range []string{"", `,"fail":"open"`} {
+		e := newLeaseEnv(t, map[string]string{"metered-cap": `{"match":{"operation":["support.metered"]},"limit":100,"hard":true` + fail + `}`}, oneHold{}, "n1")
+		n := e.nodes[0]
+		const calls = 20
+		refused := make(chan *core.VendorError, calls)
+		start := make(chan struct{})
+		for i := range calls {
+			in := e.input(t, fmt.Sprintf("c%d", i))
+			go func() {
+				<-start
+				refused <- n.s.Admitter().Admit(context.Background(), in).Refused
+			}()
+		}
+		close(start)
+		for range calls {
+			if r := <-refused; r != nil {
+				t.Errorf("fail %q: a try of a burst of %d against a limit of 100 was refused: %+v", fail, calls, r)
+			}
+		}
+		amount, live := e.stored(t, "metered-cap", "n1")
+		unused, _ := n.unused(e, "metered-cap")
+		_, pending := n.s.exp.amount("demo", e.key("metered-cap"), time.Now().UTC())
+		if !live || pending != calls || amount != unused+pending {
+			t.Fatalf("fail %q: n1's row holds %v (live %v), n1 holds %v unused and %v pending, want %d pending and a row that covers them",
+				fail, amount, live, unused, pending, calls)
+		}
+	}
+}
+
+func TestRetryOnDrainedLease(t *testing.T) {
+	for _, c := range []struct {
+		fail  string
+		admit bool
+	}{{"", false}, {`,"fail":"open"`, true}} {
+		e := newLeaseEnv(t, map[string]string{"metered-cap": `{"match":{"operation":["support.metered"]},"limit":100,"hard":true` + c.fail + `}`}, oneHold{}, "n1")
+		n := e.nodes[0]
+		// c1 uses its wait on a grant of 6, and other calls draw the 5 left.
+		for _, id := range []string{"c1", "c2", "c3", "c4", "c5", "c6"} {
+			if adm := n.s.Admitter().Admit(context.Background(), e.input(t, id)); adm.Refused != nil {
+				t.Fatalf("%s refused: %+v", id, adm.Refused)
+			}
+		}
+		if unused, _ := n.unused(e, "metered-cap"); unused != 0 || n.spy.leases("metered-cap") != 1 {
+			t.Fatalf("unused %v after %d grants, want one grant of 6, drawn to 0", unused, n.spy.leases("metered-cap"))
+		}
+
+		// c1's fallback may not wait. Its lease is live but drained by other calls, with 94 of 100 left:
+		// the state is unreadable until a grant, never spent.
+		adm := n.s.Admitter().Admit(context.Background(), onFakeB(e.input(t, "c1")))
+		if c.admit {
+			if adm.Refused != nil || adm.Settle == nil {
+				t.Fatalf("fail open: a retry on a drained lease: %+v (refused %+v), want admitted", adm, adm.Refused)
+			}
+		} else {
+			wantRefused(t, adm, "metered-cap", "budget state is unavailable")
+			if adm.Refused.RetryAfter != 5*time.Second {
+				t.Fatalf("a retry on a drained lease: retry after %v, want 5 s", adm.Refused.RetryAfter)
+			}
+		}
+
+		// The lease is granted in the background, so the next call draws without waiting.
+		deadline := time.Now().Add(5 * time.Second)
+		for {
+			lt := n.s.adm.leases
+			lt.mu.Lock()
+			warm := lt.m[leaseKey{"demo", e.key("metered-cap")}].covers(1, time.Now().UTC())
+			lt.mu.Unlock()
+			if warm {
+				break
+			}
+			if time.Now().After(deadline) {
+				t.Fatal("the drained lease was not granted in the background")
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
+		if adm := n.s.Admitter().Admit(context.Background(), e.input(t, "c7")); adm.Refused != nil {
+			t.Fatalf("the next call after the background grant: refused %+v", adm.Refused)
+		}
+		if got := n.spy.leases("metered-cap"); got != 2 {
+			t.Fatalf("%d grants, want 2: c1's and the background one", got)
+		}
+	}
 }
 
 func TestGrantBlocksDraws(t *testing.T) {
@@ -565,7 +678,7 @@ func TestGrantBlocksDraws(t *testing.T) {
 		in := e.input(t, id)
 		go func() { admitted <- n.s.Admitter().Admit(context.Background(), in).Refused == nil }()
 	}
-	time.Sleep(100 * time.Millisecond) // the tries reach the lease while the renewal waits
+	n.waitJoiners(t, e, "metered-cap", 2) // the tries reach the lease while the renewal waits
 	release()
 	if err := <-done; err != nil {
 		t.Fatal(err)
@@ -597,7 +710,7 @@ func TestJoinedRenewalGrantsHold(t *testing.T) {
 	release, done := n.holdRenewal(t)
 	admitted := make(chan core.Admission, 1)
 	go func() { admitted <- n.s.Admitter().Admit(context.Background(), e.input(t, "c2")) }()
-	time.Sleep(100 * time.Millisecond) // the try joins the renewal
+	n.waitJoiners(t, e, "metered-cap", 1) // the try joins the renewal
 	release()
 	if err := <-done; err != nil {
 		t.Fatal(err)

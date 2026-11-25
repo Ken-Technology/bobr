@@ -22,7 +22,14 @@ import (
 // leases, so the processes together never hold more than the bucket has left. A grant lives 30
 // seconds; every 10 seconds the leases job renews every lease drawn from in the last 30 seconds or
 // with tries not yet counted. While a grant runs on a lease, nothing draws from it: the grant replaces
-// the stored row, which must cover every try the process holds.
+// the stored row, which must cover every try the process holds. An attempt that may not wait (its call
+// already waited once) and finds a grant running, a renewal included, is unreadable state for that
+// moment, even when the lease would cover it after the grant: a few milliseconds per lease every 10
+// seconds.
+//
+// A call waits on grants once, for at most 200 ms in all. Within that wait it may run more than one
+// grant: when other calls draw what its grant got before it draws, and the bucket did not cut the
+// grant short, it grants again until it draws or the 200 ms run out.
 
 func init() {
 	register("leases", 10*time.Second, true, func(ctx context.Context, s *Service, a *api.API) error { return s.adm.round(ctx) })
@@ -76,6 +83,8 @@ type lease struct {
 	granting      chan struct{} // closed when the grant running now ends; nil when none runs
 	grantHold     float64       // the hold the running grant asks for
 	grantErr      error         // the error of the last grant that ended, for the attempts that waited on it
+	cut           bool          // the last grant got less than it asked for, or nothing: the bucket, not this process's draws, left it short
+	joiners       int           // attempts waiting on the running grant; a test reads it
 }
 
 func newLeaseTable() *leaseTable {
@@ -110,25 +119,32 @@ func (l *lease) covers(hold float64, now time.Time) bool {
 	return l.granting == nil && now.Before(l.expires) && l.unused >= hold && l.unused > 0
 }
 
-// why answers why l cannot cover a hold now: nil when it holds a live grant, which is then spent; the
-// bucket cap's error when its last grant hit the cap; else errUnreadable, as it was never granted, has
-// expired, failed its last grant or is being granted now. The caller holds mu.
+// why answers why l cannot cover a hold now: nil when it holds a live grant the bucket cut short, which
+// is then spent; the bucket cap's error when its last grant hit the cap; else errUnreadable, as it was
+// never granted, has expired, failed its last grant, is being granted now, or holds a live grant that
+// other calls drew down while the bucket may have more. The caller holds mu.
 func (l *lease) why(now time.Time) error {
 	switch {
 	case errors.Is(l.grantErr, core.ErrConflict):
 		return l.grantErr
-	case l.granting != nil || l.grantErr != nil || !now.Before(l.expires):
+	case l.granting != nil || l.grantErr != nil || !now.Before(l.expires) || !l.cut:
 		return errUnreadable
 	}
 	return nil
 }
 
+// drained reports whether another grant may still cover a hold l cannot: a grant runs on it now, or it
+// holds a live grant, with no error, that the bucket did not cut short. The caller holds mu.
+func (l *lease) drained(now time.Time) bool {
+	return l.granting != nil || (now.Before(l.expires) && l.grantErr == nil && !l.cut)
+}
+
 // grant asks the store for this process's lease on k: the hold plus one slice of what is left. When a
 // grant for the lease is already running, it waits for that one instead and answers its error, and
 // grants again only when that one asked for a smaller hold (a renewal asks for none) and left the lease
-// short of this one. Nothing draws from the lease while the grant runs (covers), so what it grants is
-// what the process may still draw; the drawn correction below only guards that rule. A panic answers
-// errGrantPanic.
+// short of this one. An attempt whose draw then loses to other calls grants again from admitHard.
+// Nothing draws from the lease while the grant runs (covers), so what it grants is what the process
+// may still draw; the drawn correction below only guards that rule. A panic answers errGrantPanic.
 func (a *admitter) grant(ctx context.Context, project string, k bucketKey, l *lease, hold float64) (err error) {
 	s, lt := a.s, a.leases
 	mine := make(chan struct{})
@@ -140,13 +156,18 @@ func (a *admitter) grant(ctx context.Context, project string, k bucketKey, l *le
 			lt.mu.Unlock()
 			break
 		}
+		l.joiners++
 		lt.mu.Unlock()
 		select {
 		case <-running:
 		case <-ctx.Done():
+			lt.mu.Lock()
+			l.joiners--
+			lt.mu.Unlock()
 			return ctx.Err()
 		}
 		lt.mu.Lock()
+		l.joiners--
 		joined, covered := l.grantErr, l.covers(hold, s.clock.Now())
 		lt.mu.Unlock()
 		if joined != nil || covered || asked >= hold {
@@ -179,9 +200,9 @@ func (a *admitter) grant(ctx context.Context, project string, k bucketKey, l *le
 	if err != nil {
 		return err
 	}
+	want := hold + slice(limit-v.Counted, hold, limit, live)
 	g, err := s.store.Lease(ctx, core.LeaseRequest{Project: project, Budget: k.budget, DefHash: k.hash, Bucket: k.bucket,
-		WindowStart: k.window, Node: s.node, Limit: limit, Want: hold + slice(limit-v.Counted, hold, limit, live),
-		Pending: pending, InFlight: inFlight})
+		WindowStart: k.window, Node: s.node, Limit: limit, Want: want, Pending: pending, InFlight: inFlight})
 	if err != nil {
 		return err
 	}
@@ -189,6 +210,9 @@ func (a *admitter) grant(ctx context.Context, project string, k bucketKey, l *le
 	defer lt.mu.Unlock()
 	l.unused = max(0, g.Amount-(l.drawn-drawn))
 	l.spent, l.others = g.Spent, g.Others
+	// The store answers min(want, room), so an amount below want is the bucket's cut. A grant of nothing
+	// is cut too: a want of 0 means the counted spend already reached the limit.
+	l.cut = g.Amount < want || g.Amount <= 0
 	// The database's clock sets expires_at; the earlier of it and this clock's 30 seconds keeps a lease
 	// from outliving its row when the two clocks differ.
 	l.expires = now.Add(leaseLife)

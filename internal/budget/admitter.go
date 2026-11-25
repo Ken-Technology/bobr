@@ -101,11 +101,13 @@ func (a *admitter) Admit(ctx context.Context, in core.AdmitInput) (adm core.Admi
 }
 
 // admitHard is Admit for an attempt that adds to hard buckets: it draws every hold from its lease, all
-// or nothing. When a lease cannot cover its hold, it grants the short leases once per call, within
-// grantWait in all, and draws again. A part is spent only when its lease holds a live grant that cannot
-// cover it. A grant that fails or runs out of time, or a lease the attempt may not wait on that was
-// never granted, expired, failed its last grant or is being granted, is unreadable state: the part is
-// let through without a draw when its budget fails open, and refuses the attempt otherwise.
+// or nothing. When a lease cannot cover its hold, it grants the short leases, once per call and within
+// grantWait in all, and draws again; while other calls draw what a grant got before this one draws, and
+// the bucket did not cut the grant short, it grants that lease again within the same wait. A part is
+// spent only when its lease holds a live grant the bucket cut short. A grant that fails or runs out of
+// time, or a lease the attempt may not wait on that was never granted, expired, failed its last grant,
+// is being granted or was drawn down by other calls, is unreadable state: the part is let through
+// without a draw when its budget fails open, and refuses the attempt otherwise.
 func (a *admitter) admitHard(ctx context.Context, in core.AdmitInput, f *flight, hard []hardPart, now time.Time) core.Admission {
 	slices.SortFunc(hard, func(x, y hardPart) int {
 		return cmp.Or(strings.Compare(x.name, y.name), strings.Compare(x.key.bucket, y.key.bucket))
@@ -123,14 +125,25 @@ func (a *admitter) admitHard(ctx context.Context, in core.AdmitInput, f *flight,
 
 	errs := make([]error, len(hard))
 	if wait {
-		a.grantAll(ctx, in.Project, hard, short, errs)
-		for i, err := range errs {
-			if unreadable(err) {
-				a.grantFailed(in.Project, hard[i].name, err, now)
+		wctx, cancel := context.WithTimeout(ctx, grantWait)
+		defer cancel()
+		for {
+			a.grantAll(wctx, in.Project, hard, short, errs)
+			for _, i := range short {
+				if unreadable(errs[i]) {
+					a.grantFailed(in.Project, hard[i].name, errs[i], now)
+				}
 			}
+			var again bool
+			if drew, failed, again = a.draw(wctx, in.Project, fk, f, hard, errs, true, now); !again {
+				break
+			}
+			short = []int{failed}
 		}
+	} else {
+		drew, failed, _ = a.draw(ctx, in.Project, fk, f, hard, errs, false, now)
 	}
-	if drew, failed = a.draw(ctx, in.Project, fk, f, hard, errs, !wait, now); failed < 0 {
+	if failed < 0 {
 		return core.Admission{Settle: a.settle(in, f, drew, now)}
 	}
 	p := hard[failed]
@@ -178,11 +191,13 @@ func (a *admitter) firstDraw(in core.AdmitInput, fk flightKey, f *flight, hard [
 
 // draw draws every hold, as take does, and registers the attempt's flight when it may go, in one step
 // under mu: a grant then finds every try either in the money in flight or drawn after it looked. errs
-// holds each part's grant error; for a part that cannot draw and has none, draw sets why its lease is
-// short (see why). A part whose state is unreadable is let through without a draw when its budget fails
-// open. With warm set (the attempt may not wait), an unreadable lease no grant runs on is granted in
-// the background, so the next call finds it ready.
-func (a *admitter) draw(ctx context.Context, project string, fk flightKey, f *flight, hard []hardPart, errs []error, warm bool, now time.Time) (drew []*lease, failed int) {
+// holds each part's grant error. With wait set (the attempt waits on grants, within ctx), a part that
+// cannot draw, has no error and whose lease another grant may still cover (drained) answers again: the
+// attempt grants that part once more before anything decides it. Otherwise draw sets why the part's
+// lease is short (see why). A part whose state is unreadable is let through without a draw when its
+// budget fails open. Without wait (the call already waited), an unreadable lease no grant runs on is
+// granted in the background, so the next call finds it ready.
+func (a *admitter) draw(ctx context.Context, project string, fk flightKey, f *flight, hard []hardPart, errs []error, wait bool, now time.Time) (drew []*lease, failed int, again bool) {
 	lt := a.leases
 	lt.mu.Lock()
 	defer lt.mu.Unlock()
@@ -193,17 +208,20 @@ func (a *admitter) draw(ctx context.Context, project string, fk flightKey, f *fl
 	for {
 		if drew, failed = lt.take(hard, optional, now); failed < 0 {
 			a.s.exp.add(project, fk, f)
-			return drew, -1
+			return drew, -1, false
 		}
 		p := hard[failed]
 		if errs[failed] == nil {
+			if wait && ctx.Err() == nil && p.l.drained(now) {
+				return nil, failed, true
+			}
 			errs[failed] = p.l.why(now)
-			if warm && errors.Is(errs[failed], errUnreadable) && p.l.granting == nil {
+			if !wait && errors.Is(errs[failed], errUnreadable) && p.l.granting == nil {
 				go a.warm(ctx, project, p)
 			}
 		}
 		if !unreadable(errs[failed]) || !failOpen(p.spec) {
-			return nil, failed
+			return nil, failed, false
 		}
 		optional[failed] = true // each round lets one more part go, so this ends
 	}
@@ -266,13 +284,11 @@ func (t *leaseTable) release(drew []*lease) {
 	}
 }
 
-// grantAll grants the short parts' leases one by one in key order, within grantWait in all, and sets
-// each one's error in errs: the grant's, or context.DeadlineExceeded for a part the time ran out on.
-// The grants run on a goroutine of their own, so the attempt waits no longer than grantWait even on a
-// store that does not stop at the deadline; a grant that ends later still sets its lease.
+// grantAll grants the short parts' leases one by one in key order, within ctx's deadline (the attempt's
+// grantWait), and sets each one's error in errs: the grant's, or context.DeadlineExceeded for a part the
+// time ran out on. The grants run on a goroutine of their own, so the attempt waits no longer than its
+// deadline even on a store that does not stop there; a grant that ends later still sets its lease.
 func (a *admitter) grantAll(ctx context.Context, project string, hard []hardPart, short []int, errs []error) {
-	ctx, cancel := context.WithTimeout(ctx, grantWait)
-	defer cancel()
 	type result struct {
 		i   int
 		err error
