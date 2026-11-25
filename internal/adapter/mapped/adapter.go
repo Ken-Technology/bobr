@@ -69,8 +69,8 @@ func init() {
 	})
 }
 
-// maxAnswer is the most of a vendor's answer the adapter reads. A variable so a test can lower it.
-var maxAnswer = 32 << 20
+// maxAnswer is the most of a vendor's answer the adapter reads.
+const maxAnswer = 32 << 20
 
 // maxRetryAfter caps the wait a vendor asks for.
 const maxRetryAfter = time.Hour

@@ -138,8 +138,8 @@ func sortedTypes(m map[core.OperationType]core.Mapping) []core.OperationType {
 	return out
 }
 
-// RunSamples runs the samples of typ ("" for every type) through the vendor's mappings with no vendor call.
-// Its error is for a spec it cannot run at all: not mapped, or no sample of typ.
+// RunSamples runs the samples of typ ("" for every type) through the vendor's mappings with no vendor call, within
+// the 10 seconds a check takes. Its error is for a spec it cannot run at all: not mapped, or no sample of typ.
 func RunSamples(ctx context.Context, spec core.VendorSpec, typ core.OperationType) ([]SampleResult, error) {
 	if spec.Adapter != core.AdapterMapped {
 		return nil, fmt.Errorf("the vendor uses adapter %s; only a mapped vendor has samples to test", spec.Adapter)
@@ -147,6 +147,8 @@ func RunSamples(ctx context.Context, spec core.VendorSpec, typ core.OperationTyp
 	if len(spec.Samples) > core.MaxSamples {
 		return nil, fmt.Errorf("samples: at most %d samples", core.MaxSamples)
 	}
+	ctx, cancel := context.WithTimeout(ctx, checkTimeout)
+	defer cancel()
 	var out []SampleResult
 	for i, s := range spec.Samples {
 		if typ == "" || s.Type == typ {
@@ -192,7 +194,7 @@ func runSample(ctx context.Context, spec core.VendorSpec, n int, s core.Sample) 
 	}
 	rv, err := k.reqVar(ctx, req)
 	if err != nil {
-		res.Error = fmt.Sprintf("samples: %s%v", at, err)
+		res.Error = fmt.Sprintf("samples: %s%s", at, message(err))
 		return res
 	}
 	vars := map[string]any{"req": rv, "model": ""}
