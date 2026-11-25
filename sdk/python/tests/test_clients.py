@@ -98,7 +98,8 @@ def test_client_call_through_gateway(kind: str) -> None:
     requests: list[httpx.Request] = []
 
     def handler(request: httpx.Request) -> httpx.Response:
-        requests.append(request)
+        if request.url.path == "/v1/chat/completions":  # not R7's resolve after the call
+            requests.append(request)
         headers = [*BOBR_HEADERS.items(), ("x-bobr-fell-back", "maybe"), ("X-Bobr-Fell-Back", "true")]
         return httpx.Response(200, json=COMPLETION, headers=headers)
 
@@ -212,7 +213,8 @@ def test_client_strips_header_values(kind: str) -> None:
     requests: list[httpx.Request] = []
 
     def handler(request: httpx.Request) -> httpx.Response:
-        requests.append(request)
+        if request.url.path == "/v1/chat/completions":  # not R7's resolve after the call
+            requests.append(request)
         if request.headers["authorization"] == "Bearer":
             error = {"error": {"code": "unauthorized", "message": "the key is not valid"}}
             return httpx.Response(401, json=error)
@@ -572,7 +574,8 @@ def test_operation_binds_options(kind: str) -> None:
     requests: list[httpx.Request] = []
 
     def handler(request: httpx.Request) -> httpx.Response:
-        requests.append(request)
+        if request.url.path == "/v1/chat/completions":  # not R7's resolve after the call
+            requests.append(request)
         return completion(request)
 
     async def body() -> None:

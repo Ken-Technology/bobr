@@ -241,11 +241,13 @@ describe('observability', () => {
     const link = await screen.findByLabelText('Trace link');
     const card = link.closest('form')!;
     expect(card.textContent).toContain("Used by the call detail's Open trace, e.g. http://localhost:16686/trace/{trace_id}");
+    // The field takes the stored link when the settings load; edit it only after that, or the load overwrites the typing.
+    await waitFor(() => expect((link as HTMLInputElement).value).toBe('http://localhost:16686/trace/{trace_id}'));
     await user.clear(link);
     await user.type(link, 'http://localhost:16686/trace/');
     await user.type(within(card).getByLabelText('Reason'), 'new tool');
     await user.click(within(card).getByRole('button', { name: 'Save link' }));
-    expect(within(card).getByText('The link must hold {trace_id}')).toBeTruthy();
+    expect(await within(card).findByText('The link must hold {trace_id}')).toBeTruthy();
     expect(s.puts).toHaveLength(0);
     await user.clear(link);
     await user.click(within(card).getByRole('button', { name: 'Save link' }));
