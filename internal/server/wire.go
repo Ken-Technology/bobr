@@ -27,6 +27,7 @@ import (
 	"github.com/Ken-Technology/bobr/internal/gate"
 	"github.com/Ken-Technology/bobr/internal/hold"
 	"github.com/Ken-Technology/bobr/internal/ledger"
+	"github.com/Ken-Technology/bobr/internal/media"
 	"github.com/Ken-Technology/bobr/internal/modelcat"
 	"github.com/Ken-Technology/bobr/internal/notify"
 	"github.com/Ken-Technology/bobr/internal/otel"
@@ -263,6 +264,7 @@ func Wire(cfg config.Config, st core.Store, log *slog.Logger, version string) (a
 	// batch: the lane.
 
 	// adapters: media timeout defaults.
+	p.Resolver = media.TimeoutDefaults(p.Resolver)
 
 	// budgets: the budget filter.
 	p.Resolver = bsvc.Resolver(p.Resolver)
