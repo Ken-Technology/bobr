@@ -14,6 +14,7 @@ import (
 	"github.com/Ken-Technology/bobr/internal/ab/assign"
 	abjob "github.com/Ken-Technology/bobr/internal/ab/job"
 	"github.com/Ken-Technology/bobr/internal/adapter/anthropic"
+	"github.com/Ken-Technology/bobr/internal/adapter/bedrock"
 	"github.com/Ken-Technology/bobr/internal/adapter/deepgram"
 	"github.com/Ken-Technology/bobr/internal/adapter/gemini"
 	"github.com/Ken-Technology/bobr/internal/adapter/mapped"
@@ -259,6 +260,8 @@ func Wire(cfg config.Config, st core.Store, log *slog.Logger, version string) (a
 	p.Adapters["mapped"] = mapped.New(client)
 
 	p.Adapters["gemini"] = gemini.New(client)
+
+	p.Adapters["bedrock"] = bedrock.New(client)
 
 	verdicts := verdict.New(p.Store, p.Registry, p.Clock, log, verdict.Options{})
 	p.Verdicts = verdicts

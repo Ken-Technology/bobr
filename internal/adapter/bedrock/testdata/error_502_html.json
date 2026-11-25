@@ -1,0 +1,9 @@
+{
+  "status": 502,
+  "headers": {
+    "Content-Type": "text/html",
+    "x-amzn-RequestId": "b2c3d4e5-0000-4000-8000-000000000001"
+  },
+  "body": "<html><body><h1>502 Bad Gateway</h1></body></html>",
+  "kind": "server_error"
+}
