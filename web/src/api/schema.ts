@@ -4486,9 +4486,10 @@ export interface paths {
         put?: never;
         /**
          * Release a billing hold
-         * @description Needs the `admin` role. Ends the billing holds on the vendor, or on
-         *     one of its keys, so calls go to it again. Writes a change of kind
-         *     `hold`. With `dry_run=true`, nothing is written.
+         * @description Needs the `admin` role. Ends the billing hold on the vendor's
+         *     operator key, or on one tenant key with `key_id`, so calls go to it
+         *     again. Writes a change of kind `hold`. With `dry_run=true`, nothing
+         *     is written.
          */
         post: operations["releaseHold"];
         delete?: never;
@@ -9283,6 +9284,8 @@ export interface components {
         NoticeList: {
             /** @description Newest first. */
             notices: components["schemas"]["Notice"][];
+            /** @description Empty on the last page. */
+            next_cursor: string;
         };
         /**
          * @description A dimension a budget splits its count by. A bucket name lists its dimensions in this order, such as `tenant=t1,vendor=fake-a`.
@@ -9629,7 +9632,7 @@ export interface components {
         };
         HoldRelease: {
             vendor: string;
-            /** @description Only this key. Absent means every hold on the vendor. */
+            /** @description The tenant key's id. Absent means the operator's key only, not every key of the vendor. */
             key_id?: string;
         };
         BillsImport: {
