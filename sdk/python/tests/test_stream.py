@@ -205,10 +205,11 @@ def test_stream_events_and_result(monkeypatch: pytest.MonkeyPatch) -> None:
     )
 
 
-def test_stream_result_defaults_and_headers() -> None:
+def test_stream_result_defaults_and_headers(monkeypatch: pytest.MonkeyPatch) -> None:
+    record_hooks(monkeypatch)
     # No text, no finish reason and no usage: "", "" and six zeros; X-Bobr-Fell-Back: true sets fell_back.
     effects, result = drive(ok(**{"x-bobr-fell-back": "true"}), [DONE])
-    assert effects == [effects[0], ReadBody(), CloseBody()]
+    assert effects == [effects[0], ReadBody(), CloseBody(), WriteFile("refresh", b""), WriteFile("post", b"")]
     assert (result.text, result.finish_reason, result.usage, result.fell_back) == ("", "", ZEROS, True)
     # Many chunks in one read, a split line, and [DONE] with no line ending at the end of the body.
     effects, result = drive(ok(), [text("a") + text("b")[:9], text("b")[9:] + b"data: [DONE]"])

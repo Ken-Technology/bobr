@@ -1,0 +1,155 @@
+---
+test: demo
+---
+
+# Security
+
+This page covers what protects a bobr server: keys with one role each, vendor keys and secrets sealed with the master key, captured call text, sign-in to the app, and the network in front of bobr. Read it before you let anyone but yourself reach the server.
+
+## Keys and roles
+
+Every API request needs a key, sent as `Authorization: Bearer <key>`, except `GET /healthz`, the sign-in routes under `/auth/`, creating a project (`bobr init`) and a media upload that carries a signed link of its own. A request with no key, or a wrong one, gets 401:
+
+```sh test
+curl -sS -w '%{http_code}\n' "$BOBR_URL/admin/v1/keys"
+```
+
+```text output
+{"error":{"code":"unauthorized","message":"missing API key"}}
+401
+```
+
+Each key belongs to one project and has one role. The roles are ordered, and each one may do what the roles below it may:
+
+| Role | May |
+| -- | -- |
+| `call` | make calls through the gateway and report calls to the ledger |
+| `read` | read the registry, the change history, the ledger and the spend |
+| `change` | change models, groups, operations, overrides and the other objects a change role may write, each change audited |
+| `admin` | everything: keys, secrets and vendor keys, vendors, the project settings and members, and the changes that decide what is stored (`sensitive` and the capture settings) |
+
+Give each app its own `call` key, each coding agent a `change` key, and keep `admin` keys for people. A `change` key on a change only an admin may make gets `forbidden`.
+
+`bobr key create` makes a key. It prints the key once: bobr stores only its SHA-256, so nobody can show it again. Create a `call` key for an app:
+
+```sh test
+out=$(bobr key create app-1 --role call --reason "docs: a key for app 1" --json)
+CALL_KEY=$(echo "$out" | jq -r .key)
+echo "$out" | jq -r '.api_key.name, .api_key.role'
+```
+
+```text output
+app-1
+call
+```
+
+The app can make calls with it:
+
+```sh test
+curl -sS -o /dev/null -w '%{http_code}\n' "$BOBR_URL/v1/chat/completions" \
+  -H "Authorization: Bearer $CALL_KEY" -H "Content-Type: application/json" \
+  -H "X-Bobr-Operation: support.triage" \
+  -d '{"messages": [{"role": "user", "content": "I was charged twice this month."}]}'
+```
+
+```text output
+200
+```
+
+But an admin route refuses it with 403, which the CLI shows as the error code `forbidden` and exit code 5:
+
+```sh test exit=5
+BOBR_KEY=$CALL_KEY bobr key list --json
+```
+
+```text output
+{
+  "error": {
+    "code": "forbidden",
+    "message": "needs the admin role; the caller has call"
+  }
+}
+```
+
+`bobr key list` shows every key of the project by name, role and prefix, never the key. `bobr key revoke <id>` revokes one: the process that revoked it refuses its next request, and every other process on the database within a few seconds. bobr refuses to revoke a project's last admin key. A `call` or `change` key can also be bound to one tenant with `--tenant`, so it calls only as that tenant.
+
+## Creating projects
+
+`bobr init` creates a project and its first admin key. With no `BOBR_BOOTSTRAP_TOKEN` on the server, anyone who reaches it can create the first project, and nobody can create another. Run `bobr init` before anyone else can reach the server, or set `BOBR_BOOTSTRAP_TOKEN`: then creating any project needs it.
+
+## Vendor keys and secrets
+
+A vendor's API key and every other secret, such as the change webhook's signing secret, are set only with the CLI, with an `admin` key:
+
+```sh
+printf '%s' "$VENDOR_KEY" | bobr vendor key set <vendor> --value -
+printf '%s' "$HOOK_SECRET" | bobr secret set hook-secret --value -
+```
+
+`--value -` reads the value from standard input, so it stays out of your shell history and the process list. No MCP tool takes a key or a secret, so one never sits in an agent's transcript, and `--curl` refuses these commands, since the line would hold the value.
+
+bobr seals each value with `BOBR_MASTER_KEY` before it stores it, and no read returns it: not the API, the CLI, the MCP server, the app or `bobr export`. A vendor names its key only by the secret's name, its `key_ref`. `bobr secret list` shows the names and when each was set:
+
+```sh test
+bobr secret list
+```
+
+```text output
+NAME    UPDATED
+fake-a  <any>
+```
+
+The master key is not in the database. Keep it apart from your database backups ([Backup and restore](backup-and-restore.md)): whoever holds both can open every sealed value.
+
+## Captures
+
+bobr can keep the request and response text of a call, its capture, so you can read what an operation sent and got. A capture is:
+
+- **on unless you turn it off:** each answered call of an operation is captured unless the operation is sensitive or its settings say `capture: false`;
+- **never kept for a sensitive operation,** whatever else is set;
+- **masked and sealed:** keys and credentials in the text are masked, and the text is sealed with a key derived from `BOBR_MASTER_KEY`;
+- **kept `capture_days`** (default 30) from the project settings, then deleted.
+
+Any `read` key can read a call's capture. Only an `admin` may change `sensitive` or a capture setting, in either direction. To keep no text of an operation, turn its capture off, with an `admin` key:
+
+```sh test
+bobr set operation support.triage --patch '{"settings": {"capture": false}}' --reason "docs: keep no text of triage"
+```
+
+```text output
+operation support.triage is now version 2 (change <any>)
+```
+
+Mark an operation sensitive when its text must never be stored anywhere: no capture, no response cache, no text in logs ([Capture, sensitive and zero-retention calls](../concepts/capture-and-sensitive-calls.md)).
+
+## Signing in to the app
+
+Without OpenID Connect, the app signs in with a key of role `read` or higher, pasted into the sign-in page. To let people sign in with your identity provider, register bobr there with the redirect URL `<BOBR_PUBLIC_URL>/auth/callback`, and set:
+
+| Variable | Value |
+| -- | -- |
+| `BOBR_PUBLIC_URL` | the app's URL: https with no path, such as `https://bobr.example.com` (http only on localhost) |
+| `BOBR_OIDC_ISSUER` | your identity provider's issuer URL |
+| `BOBR_OIDC_CLIENT_ID`, `BOBR_OIDC_CLIENT_SECRET` | the client you registered |
+| `BOBR_OIDC_ALLOWED_DOMAINS` | optional: the email domains that may sign in, comma-separated |
+
+Then the app signs in only that way. Nobody can sign in until the project's members name them: a lowercase email, or `@` and a domain for everyone at that domain, each with a role. An email's own entry wins over its domain's, and someone no entry matches cannot sign in. Before the first sign-in, name yourself with an admin key:
+
+```sh
+bobr member set <email|@domain> --role read|change|admin --reason "first admin"
+```
+
+`bobr member list` shows the members and `bobr member delete` removes one. When sign-in is on and no project has members, `bobr serve` logs a warning when it starts.
+
+## The network
+
+- **Listen on loopback.** The release `compose.yaml` publishes bobr on `127.0.0.1` only. `bobr serve` alone listens on every interface unless `BOBR_LISTEN` says otherwise, such as `127.0.0.1:8080`.
+- **Put TLS in front.** bobr serves plain HTTP. Serve it to others through a proxy that terminates TLS, and point `BOBR_PUBLIC_URL` at the proxy's https URL.
+- **Keep vendor and webhook URLs off your network.** With `BOBR_OUTBOUND_PRIVATE=deny`, bobr refuses vendor and webhook URLs that reach loopback or private addresses. Link-local and cloud metadata addresses are refused either way.
+- **Vendor headers are not secret.** The extra headers a vendor sends (`bobr vendor add --header Name=Value`) are readable by any `read` key and written by `bobr export`, so a vendor key never goes there. A header name may not start with `X-Bobr-`: bobr sets those itself.
+
+## Next
+
+- [Roles and the audit trail](../concepts/roles-and-the-audit-trail.md): what each role may change, and how every change is recorded.
+- [Configuration](configuration.md): every sign-in and network variable.
+- [Troubleshooting](troubleshooting.md): `unauthorized` and `forbidden`, and what to do.

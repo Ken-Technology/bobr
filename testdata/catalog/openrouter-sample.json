@@ -1,0 +1,68 @@
+{
+  "data": [
+    {
+      "id": "acme/swift-2",
+      "name": "Acme: Swift 2",
+      "context_length": 200000,
+      "pricing": {
+        "prompt": "0.000002",
+        "completion": "0.000008",
+        "input_cache_read": "0.0000002",
+        "request": "0"
+      },
+      "expiration_date": "2027-03-31"
+    },
+    {
+      "id": "acme/swift-2:free",
+      "name": "Acme: Swift 2 (free)",
+      "pricing": {"prompt": "0", "completion": "0"},
+      "expiration_date": null
+    },
+    {
+      "id": "router/auto",
+      "name": "Router: Auto",
+      "pricing": {"prompt": "-1", "completion": "-1"}
+    },
+    {
+      "id": "acme/swift-3",
+      "name": "Acme: Swift 3",
+      "pricing": {"prompt": "0.000003", "completion": "0.000012"},
+      "expiration_date": null
+    },
+    {
+      "id": "acme/swift-4",
+      "name": "Acme: Swift 4",
+      "expiration_date": "next year"
+    },
+    {
+      "id": "~acme/swift-latest",
+      "name": "Acme: Swift (latest)",
+      "alias_target": {"name": "Swift 2", "slug": "acme/swift-2"},
+      "pricing": {"prompt": "0.000002", "completion": "0.000008"}
+    },
+    {
+      "id": "acme/swift-pointer",
+      "name": "Acme: Swift pointer",
+      "alias_target": {"name": "Swift 3", "slug": "acme/swift-3"},
+      "pricing": {"prompt": "0.000003", "completion": "0.000012"}
+    },
+    {
+      "id": "acme/swift-latest",
+      "name": "Acme: Swift latest",
+      "pricing": {"prompt": "0.000003", "completion": "0.000012"}
+    },
+    {
+      "id": "acme/bad",
+      "name": "Acme: Bad",
+      "pricing": {"prompt": 0.5, "completion": "0.000001"}
+    },
+    {
+      "id": "acme/swift-3",
+      "name": "Acme: Swift 3 again",
+      "pricing": {"prompt": "0.000009", "completion": "0.000036"},
+      "expiration_date": "2027-06-30"
+    }
+  ],
+  "total_count": 10,
+  "links": {"self": "https://example.com/api/v1/models"}
+}

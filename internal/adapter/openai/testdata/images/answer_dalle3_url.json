@@ -1,0 +1,32 @@
+{
+  "status": 200,
+  "request": {
+    "prompt": "A watercolor painting of a fox in a snowy forest",
+    "size": "1024x1792",
+    "quality": "hd",
+    "response_format": "url"
+  },
+  "body": {
+    "created": 1713833628,
+    "data": [
+      {
+        "url": "https://images.example/generated/fox.png",
+        "revised_prompt": "A watercolor painting of a red fox standing in a quiet, snowy pine forest."
+      }
+    ]
+  },
+  "answer": {
+    "created": 1713833628,
+    "images": [
+      {
+        "url": "https://images.example/generated/fox.png",
+        "revised_prompt": "A watercolor painting of a red fox standing in a quiet, snowy pine forest."
+      }
+    ],
+    "usage": {
+      "units": 1,
+      "unit_kind": "image",
+      "facts": {"size": "1024x1792", "quality": "hd"}
+    }
+  }
+}
