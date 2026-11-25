@@ -41,6 +41,8 @@ The release archives hold `fakevendor` next to `bobr`, and the bobr image holds 
 | `/v1/messages` | Anthropic | a message, or its server-sent events when the body has `"stream": true` |
 | `/v1/embeddings` | OpenAI | one vector per input, listed in reverse index order |
 | `/v1/rerank` | Cohere v2, Jina and Together | the documents scored by length, highest first |
+| `POST /v1beta/models/<model>:generateContent` | Gemini on AI Studio | a `generateContent` answer: one candidate with the reply's text, else `hello`, and `modelVersion` `<model>`. A reply finish reason `length` is `MAX_TOKENS`, `content_filter` is `SAFETY`, else `STOP`. With no reply usage it reports 12 prompt, 5 candidate and 7 thought tokens. The key may also come as `?key=<key>` |
+| `POST /v1/projects/<project>/locations/<region>/publishers/google/models/<model>:generateContent` | Gemini on Vertex AI | the same answer. On either Gemini path, another verb after the last `:`, or none, answers 404 `NOT_FOUND` |
 | `GET /v1/models` | OpenAI or Anthropic | the list `PUT /_fake/models` set; see below |
 | `/hook`, `/hook/...` | none | the webhook receiver; see below |
 
@@ -199,6 +201,7 @@ The formats report the cache counts the way the real vendors do:
 | -- | -- |
 | Anthropic `/v1/messages`, plain and in the streamed `message_start` | `input_tokens`: `prompt` minus `cached`, `cache_write` and `cache_write_long`; `cache_read_input_tokens`: `cached`; `cache_creation_input_tokens`: `cache_write + cache_write_long`; and `cache_creation`: `{"ephemeral_5m_input_tokens": <cache_write>, "ephemeral_1h_input_tokens": <cache_write_long>}`, two zeros when there are no writes |
 | OpenAI chat | `prompt_tokens`: `prompt`, and `prompt_tokens_details.cached_tokens`: `cached`. OpenAI reports no cache writes, so neither does the fake |
+| Gemini `generateContent` | `promptTokenCount`: `prompt`; `cachedContentTokenCount`: `cached`; `thoughtsTokenCount`: `reasoning`; `candidatesTokenCount`: `completion` minus `reasoning`. Gemini reports no cache writes, so neither does the fake |
 
 So `{"prompt": 100, "cached": 20, "cache_write": 30, "cache_write_long": 10}` answers on `/v1/messages` with `input_tokens` 40, `cache_read_input_tokens` 20, `cache_creation_input_tokens` 40, and `cache_creation` 30 and 10. In Go the same counts are `Usage.Cached`, `Usage.CacheWrite` and `Usage.CacheWriteLong`, in a `Reply` or from `Vendor.UsageFor`.
 

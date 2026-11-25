@@ -1,0 +1,7 @@
+{
+  "request": {"messages": [{"role": "user", "content": [{"type": "text", "text": "Hi"}]}]},
+  "target": {"vendor_model": "models/gemini-2.5-pro"},
+  "path": "/v1beta/models/gemini-2.5-pro:generateContent",
+  "body": {"contents": [{"role": "user", "parts": [{"text": "Hi"}]}]},
+  "schema_mode": ""
+}

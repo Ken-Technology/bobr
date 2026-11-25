@@ -1,0 +1,23 @@
+{
+  "request": {
+    "messages": [{"role": "user", "content": [{"type": "text", "text": "What is the weather in Paris?"}]}],
+    "tools": [
+      {"name": "get_weather", "description": "Get the current weather in a city.", "strict": true,
+       "schema": {"type": "object", "properties": {"city": {"type": "string"}}, "required": ["city"]}},
+      {"name": "get_time"}
+    ],
+    "tool_choice": {"mode": "none"}
+  },
+  "target": {"vendor_model": "gemini-2.5-flash"},
+  "path": "/v1beta/models/gemini-2.5-flash:generateContent",
+  "body": {
+    "contents": [{"role": "user", "parts": [{"text": "What is the weather in Paris?"}]}],
+    "tools": [{"functionDeclarations": [
+      {"name": "get_weather", "description": "Get the current weather in a city.",
+       "parametersJsonSchema": {"type": "object", "properties": {"city": {"type": "string"}}, "required": ["city"]}},
+      {"name": "get_time"}
+    ]}],
+    "toolConfig": {"functionCallingConfig": {"mode": "NONE"}}
+  },
+  "schema_mode": ""
+}
