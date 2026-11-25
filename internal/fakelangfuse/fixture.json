@@ -1,0 +1,63 @@
+{
+  "prompts": [
+    {
+      "name": "Onboarding/Welcome",
+      "versions": [
+        {
+          "type": "text",
+          "prompt": "Welcome to {{product}}, {{name}}.",
+          "config": {},
+          "labels": [],
+          "tags": ["onboarding"],
+          "commitMessage": "first draft"
+        },
+        {
+          "type": "text",
+          "prompt": "Welcome to {{product}}, {{name}}. Reply any time.",
+          "config": {},
+          "labels": ["production"],
+          "tags": ["onboarding"],
+          "commitMessage": null
+        },
+        {
+          "type": "text",
+          "prompt": "Hi {{name}}, welcome to {{product}}.",
+          "config": {"temperature": 0.2, "max_tokens": 300},
+          "labels": ["staging", "latest"],
+          "tags": ["onboarding"],
+          "commitMessage": "shorter"
+        }
+      ]
+    },
+    {
+      "name": "onboarding/footer",
+      "versions": [
+        {
+          "type": "text",
+          "prompt": "Need help? Reply to this email.",
+          "config": {},
+          "labels": ["production", "latest"],
+          "tags": [],
+          "commitMessage": null
+        }
+      ]
+    },
+    {
+      "name": "onboarding/chat",
+      "versions": [
+        {
+          "type": "chat",
+          "prompt": [
+            {"type": "chatmessage", "role": "system", "content": "You help new users of {{product}}.\n@@@langfusePrompt:name=onboarding/footer|version=1@@@"},
+            {"type": "placeholder", "name": "history"},
+            {"type": "chatmessage", "role": "user", "content": "{{question}}"}
+          ],
+          "config": {},
+          "labels": ["production", "latest"],
+          "tags": [],
+          "commitMessage": null
+        }
+      ]
+    }
+  ]
+}
