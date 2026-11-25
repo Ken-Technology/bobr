@@ -183,15 +183,17 @@ function iso(ms: number): string {
 }
 
 // windowFor is the query window. A fixed range is its since and until (until now's next hour when it
-// has none); a relative one ends at now rounded up to the next bucket start and starts its length before.
+// has none). A relative one of whole buckets (24h, 7d) ends at now rounded up to the next bucket start;
+// another (30m, 90m, 50h) ends at now. Each starts its length before its end.
 export function windowFor(v: View, now: Date): { since: string; until: string } {
   if (v.since) {
     return { since: iso(Date.parse(v.since)), until: iso(v.until ? Date.parse(v.until) : Math.floor(now.getTime() / HOUR) * HOUR + HOUR) };
   }
   const r = rangeOf(v.range);
   const step = STEP[r.interval];
-  const until = Math.floor(now.getTime() / step) * step + step;
-  return { since: iso(until - r.hours * HOUR), until: iso(until) };
+  const len = r.hours * HOUR;
+  const until = len % step ? now.getTime() : Math.floor(now.getTime() / step) * step + step;
+  return { since: iso(until - len), until: iso(until) };
 }
 
 // intervalOf is the chart's bucket: hours up to 48 hours, days past that.
@@ -243,9 +245,10 @@ export function saveQuery(v: View): QuerySpec {
 }
 
 // fromSaved is the page a saved view opens: its measure, by, where, grain, compare and order, and its
-// range (a window, or a fixed since and until; with neither the page keeps its own). The page draws one
-// measure by one dimension, so a view of more opens as its first measure by its first dimension,
-// without saved.
+// range (a window, or a fixed since and until; with neither the page keeps its own). Only a view the page
+// draws as it is runs by name (saved): one measure and one dimension the pickers have, the attempts or
+// calls grain, and no interval (sent by name, the table query would keep it and come back split by
+// time). Any other opens as its first measure by its first dimension, without saved.
 export function fromSaved(s: SavedView, cur: View): View {
   const q = s.query;
   const v: View = { measure: q.measures?.[0] ?? cur.measure, by: q.by?.[0] ?? cur.by, range: cur.range };
@@ -253,7 +256,10 @@ export function fromSaved(s: SavedView, cur: View): View {
   if (q.grain === 'attempts' || q.grain === 'calls') v.grain = q.grain;
   if (q.compare) v.compare = q.compare;
   if (q.compare && q.order?.startsWith('delta:')) v.order = 'change';
-  if (q.measures?.length === 1 && q.by?.length === 1) v.view = s.name;
+  const drawable = q.measures?.length === 1 && q.by?.length === 1 && !q.interval &&
+    MEASURES.some((m) => m.name === v.measure) && BYS.some((b) => b.name === v.by) &&
+    (!q.grain || q.grain === 'attempts' || q.grain === 'calls');
+  if (drawable) v.view = s.name;
   if (q.window && WINDOW.test(q.window)) v.range = q.window;
   else if (q.since || cur.since) {
     v.since = q.since ?? cur.since;
@@ -261,6 +267,31 @@ export function fromSaved(s: SavedView, cur: View): View {
     if (!v.until) delete v.until;
   }
   return v;
+}
+
+// savedNamed is the view the server runs for a name (internal/api/views.go, findView): the caller's own,
+// else the shared one or the preset. views is GET /admin/v1/views, every page: it holds no one else's.
+export function savedNamed(name: string, views: SavedView[]): SavedView | undefined {
+  return views.find((v) => v.name === name && v.owner !== '') ?? views.find((v) => v.name === name && v.owner === '');
+}
+
+// openSaved is the page picking s opens: fromSaved, without saved when a view of the caller's own with
+// the same name hides s, since the server would run that one instead.
+export function openSaved(s: SavedView, views: SavedView[], cur: View): View {
+  const v = fromSaved(s, cur);
+  if (savedNamed(s.name, views)?.owner !== s.owner) delete v.view;
+  return v;
+}
+
+// fixView is the page an address's view opens, or null when the page shows it already: a name with no
+// analytics view drops view, and a view whose measure, by, where, compare, order or grain the address
+// does not hold opens again, so the pickers, the title and the drill-through match what the server runs.
+export function fixView(v: View, views: SavedView[]): View | null {
+  if (!v.view) return null;
+  const s = savedNamed(v.view, views);
+  if (s?.page !== 'analytics') return { ...v, view: undefined };
+  const want = fromSaved(s, v);
+  return (['measure', 'by', 'where', 'compare', 'order', 'grain', 'view'] as const).every((k) => want[k] === v[k]) ? null : want;
 }
 
 const OP: Record<Filter['op'], string> = { eq: '', prefix: '', gt: '>', gte: '>=', lt: '<', lte: '<=' };
@@ -305,7 +336,7 @@ export function drillHref(o: {
   const terms = o.where?.trim() ? [o.where.trim()] : [];
   o.by.forEach((dim, i) => {
     const key = o.keys[i] ?? '';
-    if (dim in STEP) narrow(key, dim as Interval);
+    if (Object.hasOwn(STEP, dim)) narrow(key, dim as Interval);
     else if (key !== OTHER) terms.push(`${dim}:${quote(key)}`);
   });
   if (FAILS[o.measure]) terms.push(FAILS[o.measure]);

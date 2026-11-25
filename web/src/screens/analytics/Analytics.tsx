@@ -6,7 +6,7 @@
 // titled after the view the page shows, and Save; the bar holds the filter, the range and compare. The
 // view lives in the address, and each view sends two queries to POST /admin/v1/query: the series over
 // time and the table's totals. A row or a chart point drills through to the call list.
-import { type ReactNode, useRef, useState } from 'react';
+import { type ReactNode, useEffect, useRef, useState } from 'react';
 import { ApiError } from '../../api/client';
 import { percent } from '../../lib/format';
 import { useApi } from '../../lib/useApi';
@@ -19,12 +19,13 @@ import {
   changeText,
   columnOf,
   drillHref,
+  fixView,
   formatValue,
-  fromSaved,
   grainFor,
   type Interval,
   MEASURES,
   measureOf,
+  openSaved,
   OTHER,
   type QueryResult,
   type QuerySpec,
@@ -70,7 +71,16 @@ export function Analytics({ query }: { query: URLSearchParams }) {
   const series = useQuery(spec.series);
   const table = useQuery(spec.table);
   const list = useApi<ViewList>('/admin/v1/views');
-  const views = (list.data?.views ?? []).filter((v) => v.page === 'analytics');
+  const all = list.data?.views;
+  const views = (all ?? []).filter((v) => v.page === 'analytics');
+  // Each time the list comes, a view named in the address opens as the server runs it (or is dropped when
+  // there is none), so a link that names a view without its pickers draws no answer as another measure.
+  const shownView = useRef(view);
+  shownView.current = view;
+  useEffect(() => {
+    const fix = all && fixView(shownView.current, all);
+    if (fix) go(fix);
+  }, [all]);
   const [menu, setMenu] = useState<'views' | 'save' | null>(null);
   // refresh asks both queries again over a window that ends now: two queries, as for a new view.
   const refresh = () => {
@@ -139,7 +149,7 @@ export function Analytics({ query }: { query: URLSearchParams }) {
           current={view.view}
           onPick={(v) => {
             setMenu(null);
-            go(fromSaved(v, view));
+            go(openSaved(v, all ?? [], view));
           }}
           onDeleted={(v) => {
             list.reload();
@@ -150,7 +160,7 @@ export function Analytics({ query }: { query: URLSearchParams }) {
       )}
       {menu === 'save' && (
         <SaveView
-          views={views}
+          views={all ?? []}
           me={me}
           canChange={can(session, 'change')}
           query={saveQuery(view)}
@@ -288,7 +298,7 @@ function Answer({ shown, title, now, stale, selected, onSelect }: {
                   </td>
                   <td>{formatValue(r.value, unit)}</td>
                   {compare && <td>{r.previous === undefined ? '' : formatValue(r.previous, unit)}</td>}
-                  {compare && <td className={(r.delta ?? 0) > 0 ? 'an-up' : undefined}>{changeText(r, unit)}</td>}
+                  {compare && <td>{changeText(r, unit)}</td>}
                   <td>{r.share === null ? '' : percent(r.share)}</td>
                 </tr>
               );

@@ -660,12 +660,118 @@ describe('analytics, task 20', () => {
     const time = screen.getByRole('group', { name: 'Time range' });
     expect(within(time).queryByRole('button', { pressed: true })).toBeNull();
     await waitFor(() => expect(asked(calls).filter((s) => s.saved)).toHaveLength(2));
-    for (const s of asked(calls).filter((x) => x.saved)) expect([s.since, s.until]).toEqual(['2026-11-24T09:30:00Z', '2026-11-24T11:00:00Z']);
+    // 90 minutes is no whole number of hours: the window ends now, not at the next hour.
+    for (const s of asked(calls).filter((x) => x.saved)) expect([s.since, s.until]).toEqual(['2026-11-24T08:50:00Z', '2026-11-24T10:20:00Z']);
+  });
+
+  it('opens a view with an interval as a plain query', async () => {
+    const views = [sv('hourly-calls', ME, { measures: ['calls'], by: ['vendor'], interval: 'hour' })];
+    const { calls, user } = renderWithApp({ routes: [route(vendorRows), viewsRoute(views)], hash: '#/analytics' });
+    await user.click(await screen.findByRole('button', { name: 'Cost by operation' }));
+    await user.click(within(screen.getByRole('dialog', { name: 'Views' })).getByRole('button', { name: 'Hourly calls' }));
+
+    await waitFor(() => expect(window.location.hash).toBe('#/analytics?measure=calls&by=vendor'));
+    await waitFor(() => expect(asked(calls)).toHaveLength(4));
+    const sent = asked(calls).slice(2);
+    for (const s of sent) {
+      expect(s.saved).toBeUndefined();
+      expect([s.measures, s.by]).toEqual([['calls'], ['vendor']]);
+    }
+    expect(sent.map((s) => s.interval)).toEqual(['hour', undefined]); // the table is not split by time
+    expect(await screen.findByRole('heading', { name: 'Hourly calls' })).toBeTruthy();
+  });
+
+  it('a view of yours named as a shared one does not open in its place', async () => {
+    const views = [...VIEWS, sv('cost-by-operation', ME, { measures: ['errors'], by: ['vendor'] })];
+    const { calls, user } = renderWithApp({ routes: [route(vendorRows), viewsRoute(views)], hash: '#/analytics?by=model' });
+    await user.click(await screen.findByRole('button', { name: 'Cost by model' }));
+    const shared = within(screen.getByRole('dialog', { name: 'Views' })).getByRole('region', { name: 'Presets and shared' });
+    await user.click(within(shared).getByRole('button', { name: 'Cost by operation' }));
+
+    // The server would run yours for {saved: "cost-by-operation"}: the preset opens as its query.
+    await waitFor(() => expect(window.location.hash).toBe('#/analytics'));
+    await waitFor(() => expect(asked(calls)).toHaveLength(4));
+    for (const s of asked(calls).slice(2)) {
+      expect(s.saved).toBeUndefined();
+      expect([s.measures, s.by]).toEqual([['cost_usd'], ['operation']]);
+    }
+
+    await user.click(screen.getByRole('button', { name: 'Cost by operation' }));
+    const yours = within(screen.getByRole('dialog', { name: 'Views' })).getByRole('region', { name: 'Yours' });
+    await user.click(within(yours).getByRole('button', { name: 'Cost by operation' }));
+    await waitFor(() => expect(window.location.hash).toBe('#/analytics?measure=errors&by=vendor&view=cost-by-operation'));
+    await waitFor(() => expect(asked(calls).filter((s) => s.saved === 'cost-by-operation')).toHaveLength(2));
+  });
+
+  it('an address that names a view shows what the view runs', async () => {
+    const { calls } = renderWithApp({ routes: [route(vendorRows), viewsRoute()], hash: '#/analytics?view=errors-by-vendor' });
+    await waitFor(() => expect(window.location.hash).toBe('#/analytics?measure=errors&by=vendor&view=errors-by-vendor'));
+    expect(await screen.findByRole('heading', { name: 'Errors by vendor' })).toBeTruthy();
+    expect(await screen.findByRole('columnheader', { name: 'Errors' })).toBeTruthy();
+    expect((screen.getByRole('combobox', { name: 'Measure' }) as HTMLSelectElement).value).toBe('errors');
+    expect(asked(calls).every((s) => s.saved === 'errors-by-vendor')).toBe(true);
+  });
+
+  it('an address that names no view drops it', async () => {
+    renderWithApp({ routes: [route(vendorRows), viewsRoute()], hash: '#/analytics?by=model&view=nope' });
+    await waitFor(() => expect(window.location.hash).toBe('#/analytics?by=model'));
+    expect(await screen.findByRole('heading', { name: 'Cost by model' })).toBeTruthy();
+  });
+
+  it('warns when a name hides a view of the other group', async () => {
+    const { user } = renderWithApp({ routes: [route(tenRows), viewsRoute()], hash: '#/analytics' });
+    await screen.findByRole('img', { name: /^Cost by operation/ });
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    const form = screen.getByRole('dialog', { name: 'Save view' });
+    const name = within(form).getByRole('textbox', { name: 'Name' });
+    const shared = within(form).getByRole('checkbox', { name: 'Shared' });
+    const HIDES_SHARED = 'A shared view is named errors-by-vendor: yours will open in its place for you.';
+    const HIDDEN = 'A view of yours is named my-week: it will open in place of this one for you.';
+
+    await user.type(name, 'errors-by-vendor');
+    expect(within(form).getByText(HIDES_SHARED)).toBeTruthy();
+    await user.click(shared); // the same group: Replace asks instead
+    expect(within(form).queryByText(HIDES_SHARED)).toBeNull();
+
+    await user.clear(name);
+    await user.type(name, 'my-week');
+    expect(within(form).getByText(HIDDEN)).toBeTruthy();
+    await user.click(shared);
+    expect(within(form).queryByText(HIDDEN)).toBeNull();
+    await user.clear(name);
+    await user.type(name, 'fresh-name');
+    expect(form.querySelector('.field-hint')).toBeNull();
+  });
+
+  it('removing a chip with filter text not yet applied sends once', async () => {
+    const { calls, user } = renderWithApp({ routes: [route(tenRows), viewsRoute()], hash: '#/analytics?where=vendor%3Afake-a+-status%3Aok' });
+    const chips = await screen.findByRole('list', { name: 'Filters' });
+    const field = screen.getByRole('textbox', { name: 'Filter' });
+    await user.type(field, ' op:x');
+    // A press and its release are apart in a browser: the press must not blur the field and apply its text.
+    const remove = within(chips).getByRole('button', { name: 'Remove vendor:fake-a' });
+    await user.pointer({ keys: '[MouseLeft>]', target: remove });
+    expect(document.activeElement).toBe(field);
+    expect(window.location.hash).toBe('#/analytics?where=vendor%3Afake-a+-status%3Aok');
+    await user.pointer({ keys: '[/MouseLeft]', target: remove });
+
+    await waitFor(() => expect(window.location.hash).toBe('#/analytics?where=-status%3Aok'));
+    await waitFor(() => expect(asked(calls)).toHaveLength(4));
+    expect(asked(calls).map((s) => s.where)).toEqual(['vendor:fake-a -status:ok', 'vendor:fake-a -status:ok', '-status:ok', '-status:ok']);
   });
 
   it('saves a personal view', async () => {
-    const put: FixtureRoute = { method: 'PUT', path: /^\/admin\/v1\/views\//, reply: () => ({ body: {} }) };
-    const { calls, user } = renderWithApp({ routes: [route(tenRows), viewsRoute(), put], hash: '#/analytics?where=vendor%3Afake-a' });
+    let views = VIEWS;
+    const put: FixtureRoute = {
+      method: 'PUT',
+      path: /^\/admin\/v1\/views\/([^/?]+)$/,
+      reply: (req, m) => {
+        views = [...views, sv(m![1], ME, (JSON.parse(req.body!) as { query: QuerySpec }).query)];
+        return { body: {} };
+      },
+    };
+    const list: FixtureRoute = { method: 'GET', path: '/admin/v1/views', reply: () => ({ body: { views } }) };
+    const { calls, user } = renderWithApp({ routes: [route(tenRows), list, put], hash: '#/analytics?where=vendor%3Afake-a' });
     await screen.findByRole('img', { name: /^Cost by operation/ });
     await user.click(screen.getByRole('button', { name: '7 days' }));
     await user.click(screen.getByRole('button', { name: 'Save' }));

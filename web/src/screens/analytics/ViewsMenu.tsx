@@ -104,7 +104,7 @@ export function ViewsMenu({ views, me, canChange, error, current, onPick, onDele
 }
 
 export function SaveView({ views, me, canChange, query, onSaved, onClose }: {
-  views: SavedView[];
+  views: SavedView[]; // every page's: a name is one view in its group, whatever its page
   me: string;
   canChange: boolean;
   query: QuerySpec; // the page's query, as the view keeps it
@@ -118,6 +118,13 @@ export function SaveView({ views, me, canChange, query, onSaved, onClose }: {
   const [message, setMessage] = useState<string>();
   const [busy, setBusy] = useState(false);
   useEscape(onClose);
+  // The server runs the caller's own view of a name before the shared one, so a name taken in the other
+  // group means the shared one of the two never opens for the caller.
+  const mine = (v: SavedView) => v.owner !== '' && v.owner === me;
+  const hides = views.some((v) => v.name === name && (shared ? mine(v) : v.owner === ''));
+  const hint = !hides ? undefined : shared
+    ? `A view of yours is named ${name}: it will open in place of this one for you.`
+    : `A shared view is named ${name}: yours will open in its place for you.`;
 
   const submit = async (e: FormEvent) => {
     e.preventDefault();
@@ -148,7 +155,7 @@ export function SaveView({ views, me, canChange, query, onSaved, onClose }: {
         <b>Save view</b>
         <IconButton icon="x" label="Close" onClick={onClose} />
       </div>
-      <Field label="Name" error={problem}>
+      <Field label="Name" error={problem} hint={hint}>
         <input className="input mono" value={name} placeholder="my-costs" autoFocus autoCapitalize="off" spellCheck={false}
           onChange={(e) => edit(() => setName(e.target.value))} />
       </Field>

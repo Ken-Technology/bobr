@@ -6,12 +6,15 @@ import {
   buckets,
   drillHref,
   type Filter,
+  fixView,
   formatValue,
   fromSaved,
   measureLabel,
+  openSaved,
   type QueryResult,
   type QueryRow,
   type SavedView,
+  savedNamed,
   saveQuery,
   seriesFrom,
   specs,
@@ -76,6 +79,16 @@ describe('the queries of a view', () => {
     expect(table).toEqual(both);
     expect(series).toEqual({ ...both, interval: 'hour' });
     expect(specs({ measure: 'calls', by: 'model', range: '30d' }, NOW).series.interval).toBe('day');
+  });
+
+  it('end a window that is not a whole number of buckets at now', () => {
+    const at = (range: string) => windowFor({ measure: 'calls', by: 'vendor', range }, NOW);
+    expect(at('30m')).toEqual({ since: '2026-11-24T09:50:00Z', until: '2026-11-24T10:20:00Z' });
+    expect(at('90m')).toEqual({ since: '2026-11-24T08:50:00Z', until: '2026-11-24T10:20:00Z' });
+    expect(at('50h')).toEqual({ since: '2026-11-22T08:20:00Z', until: '2026-11-24T10:20:00Z' });
+    // A whole number of buckets still ends at the next bucket start.
+    expect(at('2h')).toEqual({ since: '2026-11-24T09:00:00Z', until: '2026-11-24T11:00:00Z' });
+    expect(at('3d')).toEqual({ since: '2026-11-22T00:00:00Z', until: '2026-11-25T00:00:00Z' });
   });
 
   it('list every bucket start in the window, the end left out', () => {
@@ -258,6 +271,8 @@ describe('the drill-through link', () => {
     expect([day.since, day.until]).toEqual(['2026-11-20T00:00:00Z', '2026-11-21T00:00:00Z']);
     const timed = read(drillHref({ by: ['vendor', 'day'], keys: ['fake-a', '2026-11-20T00:00:00Z'], measure: 'calls', ...W }));
     expect(timed).toEqual({ q: 'vendor:fake-a', since: '2026-11-20T00:00:00Z', until: '2026-11-21T00:00:00Z', keys: ['q', 'since', 'until'] });
+    // Only hour, day and week are time keys, not a name every object has.
+    expect(read(drillHref({ by: ['constructor'], keys: ['x'], measure: 'calls', ...W }))).toEqual({ q: 'constructor:x', ...W, keys: ['q', 'since', 'until'] });
   });
 });
 
@@ -313,6 +328,49 @@ describe('the page state of task 20', () => {
     // The page draws one measure by one dimension: a view of two opens as its first, without saved.
     expect(fromSaved(saved('two', { measures: ['calls', 'errors'], by: ['vendor', 'model'] }), cur))
       .toEqual({ measure: 'calls', by: 'vendor', range: '30d' });
+    // So does a view with an interval (sent by name, the table would come back split by time), and one whose
+    // measure, dimension or grain the pickers do not have.
+    expect(fromSaved(saved('hourly', { measures: ['calls'], by: ['vendor'], interval: 'hour' }), cur))
+      .toEqual({ measure: 'calls', by: 'vendor', range: '30d' });
+    for (const q of [
+      { measures: ['nope'], by: ['vendor'] },
+      { measures: ['calls'], by: ['nope'] },
+      { measures: ['calls'], by: ['vendor'], grain: 'traces' },
+    ] satisfies SavedView['query'][]) expect(fromSaved(saved('odd', q), cur).view).toBeUndefined();
+    expect(fromSaved(saved('g', { measures: ['calls'], by: ['vendor'], grain: 'calls' }), cur).view).toBe('g');
+  });
+
+  it('opens a shared view a view of yours hides as a plain query', () => {
+    const preset = saved('cost-by-operation', { measures: ['cost_usd'], by: ['operation'] });
+    const mine = saved('cost-by-operation', { measures: ['errors'], by: ['vendor'] }, { owner: 'ana@example.com' });
+    const views = [preset, saved('errors-by-vendor', { measures: ['errors'], by: ['vendor'] }), mine];
+    expect(savedNamed('cost-by-operation', views)).toBe(mine); // the server runs yours: own, then shared
+    expect(savedNamed('errors-by-vendor', views)?.owner).toBe('');
+    expect(savedNamed('nope', views)).toBeUndefined();
+    expect(openSaved(preset, views, BASE)).toEqual({ measure: 'cost_usd', by: 'operation', range: '24h' });
+    expect(openSaved(mine, views, BASE)).toEqual({ measure: 'errors', by: 'vendor', range: '24h', view: 'cost-by-operation' });
+    expect(openSaved(views[1], views, BASE).view).toBe('errors-by-vendor');
+  });
+
+  it("makes an address's view match the view the server runs", () => {
+    const views = [
+      saved('errors-by-vendor', { measures: ['errors'], by: ['vendor'] }),
+      saved('my-week', { measures: ['cost_usd'], by: ['vendor'], window: '7d' }, { owner: 'ana@example.com' }),
+      saved('calls-only', { measures: ['calls'], by: ['vendor'] }, { page: 'calls' }),
+      saved('hourly', { measures: ['calls'], by: ['vendor'], interval: 'hour' }),
+    ];
+    // The pickers of another view: the page takes the view's.
+    expect(fixView({ ...BASE, view: 'errors-by-vendor' }, views)).toEqual({ measure: 'errors', by: 'vendor', range: '24h', view: 'errors-by-vendor' });
+    expect(fixView({ measure: 'errors', by: 'vendor', range: '24h', where: 'op:x', view: 'errors-by-vendor' }, views))
+      .toEqual({ measure: 'errors', by: 'vendor', range: '24h', view: 'errors-by-vendor' });
+    // Already the view's, with the page's own range: nothing to do.
+    expect(fixView({ measure: 'errors', by: 'vendor', range: '7d', view: 'errors-by-vendor' }, views)).toBeNull();
+    expect(fixView({ measure: 'cost_usd', by: 'vendor', range: '24h', view: 'my-week' }, views)).toBeNull();
+    expect(fixView(BASE, views)).toBeNull();
+    // No analytics view of that name: view is dropped. One the page cannot draw opens as a plain query.
+    expect(fixView({ ...BASE, view: 'nope' }, views)).toEqual(BASE);
+    expect(fixView({ ...BASE, view: 'calls-only' }, views)).toEqual(BASE);
+    expect(fixView({ measure: 'calls', by: 'vendor', range: '24h', view: 'hourly' }, views)).toEqual({ measure: 'calls', by: 'vendor', range: '24h' });
   });
 });
 

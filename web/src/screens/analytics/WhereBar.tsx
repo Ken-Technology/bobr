@@ -47,7 +47,14 @@ export function WhereBar({ where, filters, error, onApply }: {
           {terms.map((t, i) => (
             <li key={`${i}:${t}`} className="an-chip">
               <span className="mono">{t}</span>
-              <button type="button" aria-label={`Remove ${t}`} title={`Remove ${t}`} onClick={() => onApply(terms.filter((_, j) => j !== i).join(' '))}>
+              {/* The press keeps the focus in the field, so its blur does not apply typed text before the chip goes. */}
+              <button
+                type="button"
+                aria-label={`Remove ${t}`}
+                title={`Remove ${t}`}
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={() => onApply(terms.filter((_, j) => j !== i).join(' '))}
+              >
                 <Icon name="x" size={12} />
               </button>
             </li>
