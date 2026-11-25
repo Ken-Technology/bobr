@@ -71,6 +71,32 @@ func TestNewLearnerClamps(t *testing.T) {
 	}
 }
 
+func TestWidenNeverNarrows(t *testing.T) {
+	l := NewLearner(4, 2, 8, newTestClock())
+	l.Widen(1, 16)
+	if l.min != 1 || l.ceiling != 16 || l.Limit() != 4 {
+		t.Errorf("after Widen(1, 16): min %v, ceiling %v, L %v, want 1, 16, 4", l.min, l.ceiling, l.Limit())
+	}
+	l.Widen(3, 6) // narrower on both sides: nothing changes
+	if l.min != 1 || l.ceiling != 16 || l.Limit() != 4 {
+		t.Errorf("after Widen(3, 6): min %v, ceiling %v, L %v, want 1, 16, 4", l.min, l.ceiling, l.Limit())
+	}
+	l.Widen(0, 0) // 0 means 1 and 256
+	if l.min != 1 || l.ceiling != 256 {
+		t.Errorf("after Widen(0, 0): min %v, ceiling %v, want 1, 256", l.min, l.ceiling)
+	}
+	if s := l.State(); s.Source != sourceConfig {
+		t.Errorf("Widen moved the source to %q, want config", s.Source)
+	}
+	// The raised ceiling lets L grow past the old one.
+	w := NewLearner(8, 1, 8, newTestClock())
+	w.Widen(1, 16)
+	w.Observe(ok(), 4)
+	if got := w.Limit(); !near(got, 8.125) {
+		t.Errorf("L = %v after a success under the raised ceiling, want 8.125", got)
+	}
+}
+
 func TestSuccessGrows(t *testing.T) {
 	l := NewLearner(4, 1, 256, newTestClock())
 	l.Observe(ok(), 1) // two in flight, L/2 = 2
