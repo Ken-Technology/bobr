@@ -9751,6 +9751,12 @@ export interface components {
             /** @description How many UTF-8 bytes (not characters) at the start of the rendered prompt hold no variable, so a vendor prompt cache can keep them. */
             cacheable_prefix: number;
             includes?: components["schemas"]["PromptVersionRef"][];
+            /** @description The label rendered; absent for a version or a draft. */
+            label?: string;
+            /** @description The variables of the whole expanded template. */
+            variables?: components["schemas"]["PromptVariable"][];
+            /** @description The rendered version's hash, as ResolvedPrompt has it. */
+            hash?: string;
         };
         PushPromptsRequest: {
             prompts: components["schemas"]["PushPrompt"][];
@@ -9836,6 +9842,8 @@ export interface components {
         };
         FetchedPromptList: {
             prompts: components["schemas"]["ResolvedPrompt"][];
+            /** @description The label asked, production when none was. */
+            label?: string;
         };
         /** @description One prompt version in the shape of Langfuse's public API. */
         LangfusePrompt: {
@@ -11021,6 +11029,16 @@ export interface components {
             /** Format: int64 */
             spans: number;
         };
+        /**
+         * @description The OTLP error body, a `google.rpc.Status`: the gRPC code of the HTTP
+         *     status (3 for 400, 413 and 415; 5 for 404; 8 for 429; 14 for 503;
+         *     13 otherwise) and why.
+         */
+        OtlpStatus: {
+            /** Format: int32 */
+            code: number;
+            message: string;
+        };
         /** @description The OTLP JSON `ExportTraceServiceResponse`. */
         OtlpTraceResponse: {
             partialSuccess?: {
@@ -11694,6 +11712,20 @@ export interface components {
             };
             content: {
                 "application/json": components["schemas"]["Error"];
+            };
+        };
+        /**
+         * @description An error of `POST /otlp/v1/traces`: an OTLP `google.rpc.Status`, in
+         *     the encoding of the request (JSON when its `Content-Type` was
+         *     neither).
+         */
+        OtlpError: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": components["schemas"]["OtlpStatus"];
+                "application/x-protobuf": string;
             };
         };
         /**
@@ -17747,8 +17779,8 @@ export interface operations {
         parameters: {
             query?: never;
             header?: {
-                /** @description `gzip` when the body is gzipped. */
-                "Content-Encoding"?: "gzip";
+                /** @description `gzip` when the body is gzipped; none or `identity` when it is not. */
+                "Content-Encoding"?: "gzip" | "identity";
             };
             path?: never;
             cookie?: never;
@@ -17773,28 +17805,35 @@ export interface operations {
                     "application/x-protobuf": string;
                 };
             };
-            400: components["responses"]["Invalid"];
+            /**
+             * @description The body is not an OTLP trace export or not gzip, or it holds more
+             *     than 10,000 spans, more than 1,000,000 OTLP objects (spans,
+             *     events, links, attributes and their values), or more spans than
+             *     the project takes in a minute; send smaller batches. gRPC code 3
+             *     (`INVALID_ARGUMENT`).
+             */
+            400: components["responses"]["OtlpError"];
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
-            /** @description OTLP ingest is not built in this server. Code `not_found`. */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Error"];
-                };
-            };
-            /** @description The body, or the body once unzipped, is too large. Code `invalid`. */
-            413: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Error"];
-                };
-            };
-            /** @description The project sent more spans this minute than its limit. Try again after `Retry-After`. */
+            /** @description OTLP ingest is not built in this server. gRPC code 5 (`NOT_FOUND`). */
+            404: components["responses"]["OtlpError"];
+            /**
+             * @description The body is larger than 8 MiB as sent, or 64 MiB once unzipped.
+             *     gRPC code 3 (`INVALID_ARGUMENT`).
+             */
+            413: components["responses"]["OtlpError"];
+            /**
+             * @description `Content-Type` is not `application/x-protobuf` or
+             *     `application/json`, or `Content-Encoding` is not `gzip` or none.
+             *     gRPC code 3 (`INVALID_ARGUMENT`).
+             */
+            415: components["responses"]["OtlpError"];
+            /**
+             * @description The project sent more spans this minute than its limit
+             *     (`observability.ingest.max_spans_per_minute`, 60,000 by default).
+             *     Nothing of the request was taken; send it again after
+             *     `Retry-After`. gRPC code 8 (`RESOURCE_EXHAUSTED`).
+             */
             429: {
                 headers: {
                     /** @description Seconds to wait before trying again. */
@@ -17802,18 +17841,27 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Error"];
+                    "application/json": components["schemas"]["OtlpStatus"];
+                    "application/x-protobuf": string;
                 };
             };
-            /** @description bobr cannot take spans in right now. Try again after `Retry-After`. */
+            /**
+             * @description The database did not take the spans in time, or the server was
+             *     already ingesting two requests for a second, with `Retry-After`
+             *     (gRPC code 14, `UNAVAILABLE`, in the request's encoding): nothing
+             *     of the request was taken; send it again. Or bobr cannot check keys
+             *     right now (code
+             *     `unavailable` with `Retry-After`, as on every route).
+             */
             503: {
                 headers: {
-                    /** @description Seconds to wait before trying again. */
+                    /** @description Seconds to wait before trying again, when set. */
                     "Retry-After"?: number;
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Error"];
+                    "application/json": components["schemas"]["OtlpStatus"] | components["schemas"]["Error"];
+                    "application/x-protobuf": string;
                 };
             };
         };

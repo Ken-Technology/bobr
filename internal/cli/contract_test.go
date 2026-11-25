@@ -81,6 +81,9 @@ var contractNotAudited = map[string]string{
 
 	// observability: the channels.
 	"channel test": "sends a test notification to the channel: it changes no config",
+
+	// prompts task 10
+	"prompt render": "renders a prompt and writes nothing",
 }
 
 // budgets 07: budget preview needs a JSON spec and budget recount a reason; both post without being Write commands.
