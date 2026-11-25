@@ -1,0 +1,1 @@
+Remind {{customer_name}} that their Kettlewick Tea {{plan}} subscription renews on {{renewal_date}}. Tell them how to change or pause it before then, in plain words.
