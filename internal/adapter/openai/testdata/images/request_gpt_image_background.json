@@ -1,0 +1,14 @@
+{
+  "request": {
+    "prompt": "A flat icon of a paper plane",
+    "background": "transparent",
+    "output_format": "webp"
+  },
+  "vendor_model": "gpt-image-1",
+  "body": {
+    "model": "gpt-image-1",
+    "prompt": "A flat icon of a paper plane",
+    "background": "transparent",
+    "output_format": "webp"
+  }
+}
