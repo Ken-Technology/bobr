@@ -9,7 +9,8 @@ import json
 from collections.abc import Generator
 from typing import Any, cast
 
-from bobr._core import call, fallback, sse, usage
+from bobr._core import budgets, call, fallback, sse, usage
+from bobr._core import cache as response_cache
 from bobr._core.effects import CloseBody, Effect, HTTPRequest, HTTPResponse, NoAnswer, ReadBody, TextEvent
 from bobr._core.state import State
 from bobr._errors import StreamError
@@ -94,6 +95,8 @@ def stream(state: State, req: call.CallRequest) -> Generator[Effect, Any, Result
         cost_usd=None,  # bobr sends no cost on a stream
         fell_back=h.get("x-bobr-fell-back", "").strip() == "true",
         via="gateway",
+        cache=response_cache.read_cache(h),  # the headers the stream started with, as R2 reads them
+        budget=budgets.parse_budget_header(h.get("x-bobr-budget")),
     )
     yield from call.after_success(state, req)
     return result

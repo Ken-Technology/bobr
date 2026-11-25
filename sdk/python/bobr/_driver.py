@@ -72,7 +72,33 @@ def client_args(m: Msg) -> Msg:
 
 def call_args(m: Msg) -> tuple[str, list[bobr.Message], Msg]:
     """The operation, the messages and the options present in a call or stream message."""
-    return m["operation"], m.get("messages") or [], {k: m[k] for k in CALL_OPTIONS if k in m}
+    options = {k: m[k] for k in CALL_OPTIONS if k in m}
+    if isinstance(m.get("cache"), dict):
+        options["cache"] = cache_options(m["cache"])
+    return m["operation"], m.get("messages") or [], options
+
+
+def cache_options(c: Msg) -> bobr.CacheOptions:
+    """A message's cache option, {"no_cache", "no_store", "max_age_seconds"}, as CacheOptions."""
+    return bobr.CacheOptions(
+        no_cache=c.get("no_cache") is True,
+        no_store=c.get("no_store") is True,
+        max_age_seconds=c.get("max_age_seconds"),
+    )
+
+
+def budget_json(b: bobr.BudgetMark | None) -> Msg | None:
+    """A result's budget mark with its six keys; None when there is none."""
+    if b is None:
+        return None
+    return {
+        "name": b.name,
+        "bucket": b.bucket,
+        "used": b.used,
+        "remaining": b.remaining,
+        "resets": b.resets,
+        "action": b.action,
+    }
 
 
 def resolve_options(m: Msg) -> Msg:
@@ -101,6 +127,12 @@ def result_json(r: bobr.Result) -> Msg:
         "cost_usd": r.cost_usd,
         "fell_back": r.fell_back,
         "via": r.via,
+        "cache": {
+            "status": r.cache.status,
+            "reason": r.cache.reason,
+            "age_seconds": r.cache.age_seconds if r.cache.age_seconds is not None else 0,  # the README's 0
+        },
+        "budget": budget_json(r.budget),
     }
 
 
@@ -175,12 +207,19 @@ def op_flush(client: bobr.Client, m: Msg) -> Msg:
     return {"ok": True, "pending": client.flush()}
 
 
+def op_budget_check(client: bobr.Client, m: Msg) -> Msg:
+    """budget_check: one Client.check_budgets."""
+    check = client.check_budgets(m["operation"], tenant=m.get("tenant"), entity=m.get("entity"))
+    return {"ok": True, "check": check}
+
+
 OPS: dict[str, Callable[[bobr.Client, Msg], Msg]] = {
     "call": op_call,
     "stream": op_stream,
     "resolve": op_resolve,
     "report": op_report,
     "flush": op_flush,
+    "budget_check": op_budget_check,
 }
 """The sync handler of each op but config."""
 
@@ -221,12 +260,19 @@ async def async_op_flush(client: bobr.AsyncClient, m: Msg) -> Msg:
     return {"ok": True, "pending": await client.flush()}
 
 
+async def async_op_budget_check(client: bobr.AsyncClient, m: Msg) -> Msg:
+    """budget_check: one AsyncClient.check_budgets."""
+    check = await client.check_budgets(m["operation"], tenant=m.get("tenant"), entity=m.get("entity"))
+    return {"ok": True, "check": check}
+
+
 ASYNC_OPS: dict[str, Callable[[bobr.AsyncClient, Msg], Awaitable[Msg]]] = {
     "call": async_op_call,
     "stream": async_op_stream,
     "resolve": async_op_resolve,
     "report": async_op_report,
     "flush": async_op_flush,
+    "budget_check": async_op_budget_check,
 }
 """The async handler of each op but config; the same keys as OPS."""
 
@@ -275,7 +321,7 @@ def create_args(m: Msg, *, stream: bool = False) -> CreateArgs:
     import openai
 
     operation, messages, options = call_args(m)
-    headers = bobr.headers(operation, **{k: options[k] for k in SCOPE if k in options})
+    headers = bobr.headers(operation, **{k: options[k] for k in SCOPE if k in options}, cache=options.get("cache"))
     if stream:
         headers["Accept"] = "text/event-stream"
     thinking = options.get("thinking")

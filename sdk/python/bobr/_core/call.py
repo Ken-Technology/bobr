@@ -13,12 +13,13 @@ from collections.abc import Generator
 from dataclasses import dataclass
 from typing import Any, cast
 
-from bobr._core import fallback, ledger, resolve
+from bobr._core import budgets, fallback, ledger, resolve
+from bobr._core import cache as response_cache
 from bobr._core.effects import Effect, HTTPRequest, HTTPResponse, NoAnswer, WaitBackground
 from bobr._core.state import State
 from bobr._core.usage import from_openai
 from bobr._errors import BadResponse, Error, GatewayUnreachable, Timeout, api_error
-from bobr._types import Message, Result, Usage
+from bobr._types import CacheOptions, Message, Result, Usage
 
 
 @dataclass(frozen=True)
@@ -38,6 +39,7 @@ class CallRequest:
     variant: str | None = None
     run: str | None = None
     traceparent: str | None = None
+    cache: CacheOptions | None = None  # sent as X-Bobr-Cache-Control; a direct call sends it nowhere
 
 
 def scope_headers(
@@ -50,8 +52,13 @@ def scope_headers(
     variant: str | None = None,
     run: str | None = None,
     traceparent: str | None = None,
+    cache: CacheOptions | None = None,
 ) -> dict[str, str]:
-    """R2's X-Bobr-* and traceparent headers for one call."""
+    """R2's X-Bobr-* and traceparent headers for one call.
+
+    Raises ValueError for a cache option whose max_age_seconds is not a whole number from 0 to 31536000.
+    """
+    cache_control = response_cache.cache_control(cache)  # first: a bad option fails before anything is built
     headers = {"X-Bobr-Operation": operation}
     for name, value in (
         ("X-Bobr-Tenant", tenant),
@@ -61,6 +68,7 @@ def scope_headers(
         ("X-Bobr-Variant", variant),
         ("X-Bobr-Run", run),
         ("traceparent", traceparent),
+        ("X-Bobr-Cache-Control", cache_control),
     ):
         if value:
             headers[name] = value
@@ -82,6 +90,7 @@ def call_headers(state: State, req: CallRequest, *, stream: bool = False) -> dic
             variant=req.variant,
             run=req.run,
             traceparent=req.traceparent,
+            cache=req.cache,
         ),
     }
 
@@ -182,6 +191,8 @@ def read_result(resp: HTTPResponse, *, via: str = "gateway") -> Result:
         cost_usd=_cost(h.get("x-bobr-cost")),
         fell_back=h.get("x-bobr-fell-back", "").strip() == "true",
         via=via,
+        cache=response_cache.read_cache(h),
+        budget=budgets.parse_budget_header(h.get("x-bobr-budget")),
     )
 
 
