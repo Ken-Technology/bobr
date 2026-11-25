@@ -25,10 +25,10 @@ Tests that need Postgres use one shared container, `bobr-test-pg` (Postgres 17).
 
 ```sh
 docker start bobr-test-pg  # or, when it does not exist:
-docker run -d --name bobr-test-pg -e POSTGRES_PASSWORD=bobr -p 127.0.0.1:54329:5432 postgres:17
+docker run -d --name bobr-test-pg -e POSTGRES_PASSWORD=bobr -p 127.0.0.1:54329:5432 postgres:17 -c max_connections=500
 ```
 
-When the container exists but does not start, for example because something else took its port, or runs without publishing 5432 on the host, `make test-db` removes it and creates it again.
+When the container exists but does not start, for example because something else took its port, runs without publishing 5432 on the host, or allows fewer than 500 connections (`make test` runs up to ten test processes at once), `make test-db` removes it and creates it again.
 
 It exports nothing. Tests read `BOBR_TEST_DATABASE_URL`, defaulting to:
 
