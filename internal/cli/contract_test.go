@@ -66,6 +66,8 @@ var contractArgs = map[string][]string{
 	"prompt check": {"support-a", "3"},
 	// outcome add needs exactly one subject.
 	"outcome add": {"--name", "reply", "--unit", "u0001"},
+	// adapters: vendor add needs --adapter and --base-url, or a --preset.
+	"vendor add": {"sample-1", "--preset", "groq"},
 	// cache purge needs exactly one of --op, --tenant and --all.
 	"cache purge": {"--all", "--reason", "test"},
 }
@@ -119,6 +121,12 @@ func init() {
 	contractArgs["budget recount"] = []string{"b1", "--reason", "test"}
 	contractNotAudited["budget recount"] = "recounts a budget's counter from the ledger; it changes no config and writes no change row"
 	contractNotAudited["budget preview"] = "posts a spec to replay over the ledger; it reads only"
+}
+
+// observability 13: analytics rebuild posts without being a Write command, and its --since must be a time or a duration.
+func init() {
+	contractArgs["analytics rebuild"] = []string{"--since", "1h"}
+	contractNotAudited["analytics rebuild"] = "recomputes the rollups from the ledger: it changes no config"
 }
 
 type contractRequest struct {

@@ -7,11 +7,34 @@ import (
 	"context"
 	"time"
 
+	"github.com/jackc/pgx/v5"
+
 	"github.com/Ken-Technology/bobr/internal/core"
 )
 
-// Price drift: the catalog store methods task 23 of the catalog workstream builds. Each answers ErrNotBuilt until then.
+// Price drift: what the drift report reads from the ledger. Token sums and costs only, never call text.
 
+// DriftSums sums the production rows of project with a vendor-reported cost, from since: status ok, trusted,
+// through the gateway, no run tag and paid by the operator, as a tenant's own key may have its own prices. One sum
+// per vendor, model and model version, in that order. Operation is "" (the rows are summed across operations),
+// Payer is operator, VendorCostUSD the summed reported cost and First the oldest row.
 func (s *PG) DriftSums(ctx context.Context, project string, since time.Time) ([]core.UsageSum, error) {
-	return nil, ErrNotBuilt
+	rows, _ := s.pool.Query(ctx, `SELECT vendor, model, model_version, count(*), sum(input_tokens)::bigint,
+			sum(cache_read_tokens)::bigint, sum(cache_write_tokens)::bigint, sum(cache_write_long_tokens)::bigint,
+			sum(reasoning_tokens)::bigint, sum(output_tokens)::bigint, sum(units), sum(vendor_cost_usd)::float8,
+			min(started_at)
+		FROM calls
+		WHERE project = $1 AND started_at >= $2
+			AND status = 'ok' AND trusted AND source = $3 AND run = '' AND payer = $4
+			AND vendor_cost_usd IS NOT NULL AND vendor <> ''
+		GROUP BY vendor, model, model_version
+		ORDER BY vendor, model, model_version`, project, since, core.SourceGateway, core.PayerOperator)
+	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (core.UsageSum, error) {
+		u := core.UsageSum{Payer: core.PayerOperator}
+		err := row.Scan(&u.Vendor, &u.Model, &u.ModelVersion, &u.Calls, &u.InputTokens, &u.CacheReadTokens,
+			&u.CacheWriteTokens, &u.CacheWriteLongTokens, &u.ReasoningTokens, &u.OutputTokens, &u.Units,
+			&u.VendorCostUSD, &u.First)
+		u.First = u.First.UTC()
+		return u, err
+	})
 }

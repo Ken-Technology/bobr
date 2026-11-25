@@ -98,6 +98,14 @@ describe('registry', () => {
     expect(screen.getByText('Own capabilities').getAttribute('title')).toContain('low, high');
   });
 
+  it('labels the columns of each group, so a thinking level reads as one', async () => {
+    renderWithApp({ routes: routes([]), hash: '#/operations' });
+    const card = (await screen.findByRole('link', { name: 'support.reply' })).closest('.card') as HTMLElement;
+    const head = card.querySelector('.rg-tr.th') as HTMLElement;
+    expect([...head.children].map((c) => c.textContent)).toEqual(['Operation', 'Type', 'Model', 'Thinking', '']);
+    expect(head.nextElementSibling?.textContent).toContain('support.classify');
+  });
+
   it('filters the operations by the model they run, and by name', async () => {
     const { user } = renderWithApp({ routes: routes([]), hash: '#/operations?model=small-1' });
     expect(await screen.findByRole('link', { name: 'support.classify' })).toBeTruthy(); // small-1 from its group
@@ -482,6 +490,16 @@ describe('registry: editing', () => {
     await waitFor(() => expect(calls.filter((c) => c.path === '/admin/v1/changes').length).toBe(listsBefore + 1));
   });
 
+  it('says that reverting the change that created the object deletes it', async () => {
+    const { user } = renderWithApp({ routes: [changesRoute, ...routes([])], hash: '#/operations/support.reply/changes' });
+    const created = (await screen.findByText('Created')).closest('.chg') as HTMLElement;
+    const edit = screen.getByText('settings.max_tokens: 256 to 512').closest('.chg') as HTMLElement;
+    await user.click(within(created).getByRole('button', { name: 'Revert' }));
+    expect(within(created).getByText('This change created operation support.reply, so reverting it deletes the operation.')).toBeTruthy();
+    await user.click(within(edit).getByRole('button', { name: 'Revert' }));
+    expect(within(edit).queryByText(/deletes/)).toBeNull();
+  });
+
   it('shows the server\'s refusal of a revert under the button', async () => {
     const forbidden: FixtureRoute = {
       method: 'POST',
@@ -500,7 +518,7 @@ describe('registry: editing', () => {
 describe('registry: demo fixtures', () => {
   it('answer a check, a save and a revert as the server would', async () => {
     const { user, calls } = renderWithApp({ routes: fixtures, hash: '#/operations/support.reply/changes' });
-    expect(await screen.findByText('settings.thinking: low to medium')).toBeTruthy();
+    expect(await screen.findByText('settings.temperature: removed (was 0.7)')).toBeTruthy();
     expect(screen.getByText('TASK-7')).toBeTruthy();
 
     await user.click(screen.getByRole('button', { name: 'Edit' }));
