@@ -66,6 +66,8 @@ var contractArgs = map[string][]string{
 	"prompt check": {"support-a", "3"},
 	// outcome add needs exactly one subject.
 	"outcome add": {"--name", "reply", "--unit", "u0001"},
+	// adapters: vendor add needs --adapter and --base-url, or a --preset.
+	"vendor add": {"sample-1", "--preset", "groq"},
 }
 
 // contractFile is a registry file TestCLIContract writes, which contractLine passes for a File argument
