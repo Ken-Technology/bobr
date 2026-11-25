@@ -6,6 +6,7 @@ package server_test
 import (
 	"context"
 	"encoding/json"
+	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
@@ -207,6 +208,35 @@ func TestSyncProbesBeforeTheMove(t *testing.T) {
 	srv.MustCLI(t, "catalog", "sync", "--source", "vendors", "--json")
 	if calls := probeCalls(t, srv); len(calls) != 1 {
 		t.Errorf("after a second sync: probe rows %+v, want one", calls)
+	}
+}
+
+// A row an app posts that looks like a passed probe of swift-3 today does not stand in for one: the sync still
+// probes fake-a before the move.
+func TestSyncProbesPastAPostedRow(t *testing.T) {
+	srv, clock := probeFollow(t, "swift")
+	now := clock.Now().UTC()
+	body, err := json.Marshal(map[string]any{"calls": []map[string]any{{"external_id": "posted-probe", "operation": "bobr.probe",
+		"model": "swift-3", "vendor": "fake-a", "vendor_model": "swift-3", "status": "ok", "run": "catalog-probe-" + now.Format("2006-01-02"),
+		"started_at": now.Add(-time.Minute).Format(time.RFC3339Nano)}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if resp, got := srv.Do(t, "POST", "/v1/ledger/calls", string(body)); resp.StatusCode != http.StatusOK {
+		t.Fatalf("ingest: %d %s", resp.StatusCode, got)
+	}
+	srv.MustCLI(t, "catalog", "sync", "--source", "vendors", "--json")
+	var probes []core.CallRow
+	for _, c := range probeCalls(t, srv) {
+		if c.Source == core.SourceGateway {
+			probes = append(probes, c)
+		}
+	}
+	if len(probes) != 1 || probes[0].Caller != "catalog" || probes[0].Vendor != "fake-a" || probes[0].Status != "ok" {
+		t.Fatalf("gateway probe rows %+v, want one ok probe on fake-a by catalog", probes)
+	}
+	if got := probeCurrent(t, srv, "swift"); got != "swift-3" {
+		t.Errorf("family swift is on %s, want swift-3", got)
 	}
 }
 

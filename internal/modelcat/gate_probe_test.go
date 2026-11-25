@@ -21,10 +21,11 @@ import (
 )
 
 // probeFake is a prober that records each call and answers with status (ok or error; error is unavailable,
-// HTTP 500). Like the pipeline's ledger, it writes the row it answers.
+// HTTP 500, or kind with no HTTP status when kind is set). Like the pipeline's ledger, it writes the row it answers.
 type probeFake struct {
 	e      *dbEnv
 	status string
+	kind   core.ErrorKind
 	calls  []string // "<project> <model> <vendor>" per call
 }
 
@@ -32,6 +33,9 @@ func (f *probeFake) Probe(ctx context.Context, project, model, vendor string) (c
 	f.calls = append(f.calls, project+" "+model+" "+vendor)
 	row := probeRow(model, vendor, f.e.clock.Now(), f.status)
 	row.Project = project
+	if f.kind != "" && row.Status != "ok" {
+		row.ErrorKind, row.HTTPStatus = f.kind, 0
+	}
 	if _, err := f.e.st.InsertCalls(ctx, []core.CallRow{row}); err != nil {
 		return core.CallRow{}, err
 	}
@@ -52,6 +56,13 @@ func probeRow(model, vendor string, at time.Time, status string) core.CallRow {
 	if status != "ok" {
 		r.ErrorKind, r.HTTPStatus = core.ErrUnavailable, 500
 	}
+	return r
+}
+
+// probeNotOurs is r as a row the catalog's probe did not write: posted by an app (source ingest) or a gateway call
+// of another key, named bobr.probe and tagged like a probe.
+func probeNotOurs(r core.CallRow, source string) core.CallRow {
+	r.Source, r.Caller, r.Trusted = source, "app-key", source != core.SourceIngest
 	return r
 }
 
@@ -308,5 +319,141 @@ func TestProbeGateStoreErrors(t *testing.T) {
 	}
 	if items := probeItems(t, e); len(items) != 0 {
 		t.Errorf("review items %+v, want none", items)
+	}
+}
+
+// Only the probe's own rows count: a row an app posted, or another key's gateway call named bobr.probe and tagged
+// like a probe, neither passes the probe, holds it nor uses up the day's probes.
+func TestProbeGateCountsOnlyItsOwnRows(t *testing.T) {
+	today := func(model, status string, source string, n int) []core.CallRow {
+		var rows []core.CallRow
+		for i := range n {
+			rows = append(rows, probeNotOurs(probeRow(model, "fake-a", now.Add(-time.Duration(i+1)*time.Minute), status), source))
+		}
+		return rows
+	}
+	for _, tc := range []struct {
+		name string
+		rows []core.CallRow
+	}{
+		{"an ingest pass 1 hour ago", []core.CallRow{probeNotOurs(probeRow("swift-3", "fake-a", now.Add(-time.Hour), "ok"), core.SourceIngest)}},
+		{"another key's pass 1 hour ago", []core.CallRow{probeNotOurs(probeRow("swift-3", "fake-a", now.Add(-time.Hour), "ok"), core.SourceGateway)}},
+		{"an ingest failure today", today("swift-3", "error", core.SourceIngest, 1)},
+		{"another key's failure today", today("swift-3", "error", core.SourceGateway, 1)},
+		{"20 ingest probes today", today("other", "error", core.SourceIngest, 20)},
+		{"20 of another key's probes today", today("other", "error", core.SourceGateway, 20)},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			e, p, f := probeSetup(t)
+			probeInsert(t, e, tc.rows...)
+			if v := probeRun(e, p); v != passVerdict || len(f.calls) != 1 {
+				t.Errorf("%+v, calls %v; want pass after one probe", v, f.calls)
+			}
+		})
+	}
+}
+
+// Rows that are not the probe's own, newer than every real probe, do not hide them: the gate pages past them.
+func TestProbeGatePagesPastOtherRows(t *testing.T) {
+	flood := func(model string) []core.CallRow {
+		var rows []core.CallRow
+		for i := range 150 {
+			rows = append(rows, probeNotOurs(probeRow(model, "fake-a", now.Add(-time.Duration(i+1)*time.Second), "ok"), core.SourceGateway))
+		}
+		return rows
+	}
+	e, p, f := probeSetup(t)
+	probeInsert(t, e, probeRow("swift-3", "fake-a", now.Add(-2*time.Hour), "error"))
+	probeInsert(t, e, flood("swift-3")...)
+	want := verdict{Kind: "later", Reason: "the probe on fake-a failed today (unavailable); the next probe is tomorrow (UTC)"}
+	if v := probeRun(e, p); v != want || len(f.calls) != 0 {
+		t.Errorf("a failure today under 150 other rows: %+v, calls %v; want %+v and no call", v, f.calls, want)
+	}
+
+	e, p, f = probeSetup(t)
+	var ours []core.CallRow
+	for i := range 20 {
+		ours = append(ours, probeRow(fmt.Sprintf("other-%d", i), "fake-a", now.Add(-2*time.Hour-time.Duration(i)*time.Minute), "ok"))
+	}
+	probeInsert(t, e, ours...)
+	probeInsert(t, e, flood("other")...)
+	want = verdict{Kind: "later", Reason: "this project's 20 probes for today are used; the next probe is tomorrow (UTC)"}
+	if v := probeRun(e, p); v != want || len(f.calls) != 0 {
+		t.Errorf("20 probes today under 150 other rows: %+v, calls %v; want %+v and no call", v, f.calls, want)
+	}
+}
+
+// A canceled probe (the run's caller hung up) is no failure of the model: it holds no probe for the day and counts
+// toward no review item. It still counts toward the day's 20.
+func TestProbeGateCanceled(t *testing.T) {
+	e, p, f := probeSetup(t)
+	canceled := probeRow("swift-3", "fake-a", now.Add(-time.Hour), "error")
+	canceled.ErrorKind, canceled.HTTPStatus = core.ErrCanceled, 0
+	probeInsert(t, e, canceled)
+	if v := probeRun(e, p); v != passVerdict || len(f.calls) != 1 {
+		t.Errorf("a probe canceled earlier today: %+v, calls %v; want pass after one probe", v, f.calls)
+	}
+
+	e, p, f = probeSetup(t)
+	f.status, f.kind = "error", core.ErrCanceled
+	probeInsert(t, e, probeRow("swift-3", "fake-a", now.Add(-48*time.Hour), "error"), probeRow("swift-3", "fake-a", now.Add(-24*time.Hour), "error"))
+	want := verdict{Kind: "later", Reason: "the probe on fake-a failed (canceled); the move waits for the next probe"}
+	if v := probeRun(e, p); v != want || len(f.calls) != 1 {
+		t.Fatalf("a canceled probe after two failures: %+v, calls %v; want %+v", v, f.calls, want)
+	}
+	if items := probeItems(t, e); len(items) != 0 {
+		t.Errorf("review items %+v, want none", items)
+	}
+	// The next day a real failure is the third in a row: the canceled one is not between them.
+	f.kind = ""
+	e.clock.Add(24 * time.Hour)
+	if v := probeRun(e, p); v.Kind != "later" || len(f.calls) != 2 {
+		t.Fatalf("a failure the next day: %+v, calls %v", v, f.calls)
+	}
+	if items := probeItems(t, e); len(items) != 1 {
+		t.Errorf("review items %+v, want one", items)
+	}
+}
+
+// A probe refused before any vendor was tried has no vendor on its row (an open circuit breaker, say). It holds the
+// model for the day, and three in a row open a review item.
+func TestProbeGateCountsRefusals(t *testing.T) {
+	refused := func(at time.Time) core.CallRow {
+		r := probeRow("swift-3", "", at, "refused")
+		r.VendorModel, r.HTTPStatus = "", 0
+		return r
+	}
+	e, p, f := probeSetup(t)
+	probeInsert(t, e, refused(now.Add(-time.Hour)))
+	want := verdict{Kind: "later", Reason: "the probe on fake-a failed today (unavailable); the next probe is tomorrow (UTC)"}
+	if v := probeRun(e, p); v != want || len(f.calls) != 0 {
+		t.Errorf("a refusal earlier today: %+v, calls %v; want %+v and no call", v, f.calls, want)
+	}
+
+	e, p, f = probeSetup(t)
+	f.status = "error"
+	probeInsert(t, e, refused(now.Add(-48*time.Hour)), refused(now.Add(-24*time.Hour)))
+	if v := probeRun(e, p); v.Kind != "later" || len(f.calls) != 1 {
+		t.Fatalf("a failure after two refusals: %+v, calls %v", v, f.calls)
+	}
+	if items := probeItems(t, e); len(items) != 1 {
+		t.Errorf("review items %+v, want one", items)
+	}
+}
+
+// Two planners of one project probe one at a time: the one without the project's probe lock waits for the next run.
+func TestProbeGateLock(t *testing.T) {
+	e, p, f := probeSetup(t)
+	unlock, ok, err := e.st.TryLock(context.Background(), "catalog.probe:demo")
+	if err != nil || !ok {
+		t.Fatalf("take the lock: %v %v", ok, err)
+	}
+	want := verdict{Kind: "later", Reason: "another run is probing in this project now; the move waits for the next run"}
+	if v := probeRun(e, p); v != want || len(f.calls) != 0 {
+		t.Errorf("lock held: %+v, calls %v; want %+v and no call", v, f.calls, want)
+	}
+	unlock()
+	if v := probeRun(e, p); v != passVerdict || len(f.calls) != 1 {
+		t.Errorf("lock free: %+v, calls %v; want pass after one probe", v, f.calls)
 	}
 }

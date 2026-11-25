@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strconv"
 	"time"
 
@@ -19,12 +20,15 @@ import (
 // vendor of the new model's route that serves it. A pass counts for 24 hours. Every probe counts toward the limits,
 // failed or not: one per vendor and model per UTC day, and 20 per project per UTC day. Three failures in a row
 // open a probe review item. The probe's reply is never read here: a failure is its error kind and HTTP status.
+// Only the probe's own ledger rows count (probeHistory), and a canceled probe is no failure of the model.
 
 const (
-	probeOperation = "bobr.probe"
-	probeReuse     = 24 * time.Hour // how long a pass counts
-	probeDayLimit  = 20             // probes per project per UTC day
-	probeItemAfter = 3              // failures in a row that open a probe review item
+	probeOperation  = "bobr.probe"
+	probeCaller     = "catalog"      // the principal (*api.API).Probe calls as: only its gateway rows are probes
+	probeReuse      = 24 * time.Hour // how long a pass counts
+	probeDayLimit   = 20             // probes per project per UTC day
+	probeItemAfter  = 3              // failures in a row that open a probe review item
+	probeHistoryMax = 30             // the most earlier probes of one model the gate reads back to a pass
 )
 
 func init() {
@@ -55,11 +59,28 @@ func probeGate(ctx context.Context, s *Service, p *famPlan, m core.CatalogModel)
 		return later(fmt.Sprintf("no vendor in %s's route serves %s", model, id))
 	}
 
-	rows, _, err := s.store.ListCalls(ctx, p.Project, core.CallFilter{Operation: probeOperation, Model: model, Vendor: vendor, Limit: 30})
+	// Two planners of one project can run at once (a server source's run and a vendors run): the one that holds
+	// the project's probe lock reads the ledger and probes, so the two never probe one model twice or pass 20.
+	unlock, ok, err := s.store.TryLock(ctx, "catalog.probe:"+p.Project)
 	if err != nil {
 		return failed(err)
 	}
-	past := probeCalls(rows)
+	if !ok {
+		return later("another run is probing in this project now; the move waits for the next run")
+	}
+	defer unlock()
+
+	// The earlier probes of model on vendor, and those refused before any vendor was tried, which have no vendor
+	// (an open circuit breaker, a prompt that needs a variable). A canceled probe is left out: the run's caller hung
+	// up, which says nothing about the model.
+	past, err := s.probeHistory(ctx, p.Project, core.CallFilter{Operation: probeOperation, Model: model},
+		func(r core.CallRow) bool {
+			return (r.Vendor == vendor || r.Vendor == "") && r.ErrorKind != core.ErrCanceled
+		},
+		func(c []probeCall) bool { return len(c) >= probeHistoryMax || slices.ContainsFunc(c, probeCall.passed) })
+	if err != nil {
+		return failed(err)
+	}
 	if len(past) > 0 {
 		last := past[0]
 		if last.passed() && now.Sub(last.started()) < probeReuse {
@@ -84,9 +105,14 @@ func probeGate(ctx context.Context, s *Service, p *famPlan, m core.CatalogModel)
 	if err == nil && row.Status == "ok" {
 		return passVerdict
 	}
-	desc := probeKind(row, err)
+	kind := probeKind(row, err)
+	desc := kind
 	if status := probeHTTPStatus(row, err); status != 0 {
 		desc += ", HTTP " + strconv.Itoa(status)
+	}
+	reason := fmt.Sprintf("the probe on %s failed (%s); the move waits for the next probe", vendor, desc)
+	if kind == string(core.ErrCanceled) {
+		return later(reason) // no failure of the model: it counts toward no review item
 	}
 	// The failures in a row: this one, then the earlier probes up to the first that passed. The ledger may not
 	// hold this probe's rows yet, so they are left out of the earlier ones.
@@ -117,7 +143,7 @@ func probeGate(ctx context.Context, s *Service, p *famPlan, m core.CatalogModel)
 			return failed(err)
 		}
 	}
-	return later(fmt.Sprintf("the probe on %s failed (%s); the move waits for the next probe", vendor, desc))
+	return later(reason)
 }
 
 // probeVendor is the first vendor of spec's live route, in tier order and then entry order, that serves the
@@ -172,18 +198,35 @@ func (c probeCall) started() time.Time { return c.rows[len(c.rows)-1].StartedAt 
 
 // probesToday counts the project's probes on now's UTC day, every model and vendor, failed or not.
 func (s *Service) probesToday(ctx context.Context, project string, now time.Time) (int, error) {
-	seen := map[string]bool{}
-	f := core.CallFilter{Operation: probeOperation, Run: probeTag(now), Limit: 100}
+	calls, err := s.probeHistory(ctx, project, core.CallFilter{Operation: probeOperation, Run: probeTag(now)}, nil,
+		func(c []probeCall) bool { return len(c) >= probeDayLimit })
+	return len(calls), err
+}
+
+// probeHistory pages through the project's ledger rows f selects, newest first, keeps the rows the catalog's own
+// probes wrote that keep (nil keeps them all) answers true for, and groups them by call in the order the calls come.
+// It stops at the last page, or once enough answers true for the calls so far.
+//
+// A probe's rows are gateway rows whose caller is catalog. An app can post a row named bobr.probe (POST
+// /v1/ledger/calls, source ingest) or make a gateway call of its own tagged catalog-probe-<day>: neither passes a
+// probe, holds one or uses up the day's probes. Paging past such rows keeps them from hiding the real ones.
+func (s *Service) probeHistory(ctx context.Context, project string, f core.CallFilter, keep func(core.CallRow) bool,
+	enough func([]probeCall) bool) ([]probeCall, error) {
+	f.Source, f.Limit = core.SourceGateway, 100
+	var rows []core.CallRow
 	for {
-		rows, next, err := s.store.ListCalls(ctx, project, f)
+		page, next, err := s.store.ListCalls(ctx, project, f)
 		if err != nil {
-			return 0, err
+			return nil, err
 		}
-		for _, r := range rows {
-			seen[r.CallID] = true
+		for _, r := range page {
+			if r.Caller == probeCaller && (keep == nil || keep(r)) {
+				rows = append(rows, r)
+			}
 		}
-		if next == "" || len(seen) >= probeDayLimit {
-			return len(seen), nil
+		calls := probeCalls(rows)
+		if next == "" || enough(calls) {
+			return calls, nil
 		}
 		f.Cursor = next
 	}

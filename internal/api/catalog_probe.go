@@ -17,13 +17,17 @@ const (
 	probeText      = "Reply with OK." // fixed: a probe never sends a customer's text
 	probeMaxTokens = 16
 	probeFlushWait = 2 * time.Second // the longest Probe waits for the ledger to write its row
+	// probeDeadline bounds the probe call. A caller that hangs up first (the CLI gives up on a sync after a minute)
+	// cancels it, and the gate does not count a canceled probe as a failure.
+	probeDeadline = 30 * time.Second
 )
 
 // Probe sends one probe call: the fixed text "Reply with OK." as one user message, operation bobr.probe, run tag
 // catalog-probe-<UTC date>, and the run override {"model": model, "vendors": [vendor], "max_tokens": 16} with
-// capture off, as a principal named catalog with the change role in the project. The response cache neither
-// answers nor keeps it. The run tag registers no operation and keeps the call out of production spend. It
-// answers the call's last ledger row and the call's error; the reply is never read, logged or returned.
+// capture off and a 30 second deadline, as a principal named catalog with the change role in the project. The
+// response cache neither answers nor keeps it. The run tag registers no operation and keeps the call out of
+// production spend. It answers the call's last ledger row and the call's error; the reply is never read, logged
+// or returned.
 func (a *API) Probe(ctx context.Context, project, model, vendor string) (core.CallRow, error) {
 	now := a.p.Clock.Now().UTC()
 	run := "catalog-probe-" + now.Format("2006-01-02")
@@ -37,6 +41,7 @@ func (a *API) Probe(ctx context.Context, project, model, vendor string) (core.Ca
 		Run:          run,
 		Override:     &core.Settings{Model: model, Vendors: []string{vendor}, MaxTokens: probeMaxTokens, Capture: &noCapture},
 		CacheControl: core.CacheControl{NoCache: true, NoStore: true},
+		DeadlineMS:   probeDeadline.Milliseconds(),
 	})
 	var row core.CallRow // the last attempt's row: Call records one on every path
 	if n := len(res.Rows); n > 0 {
