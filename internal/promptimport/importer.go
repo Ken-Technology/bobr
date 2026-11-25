@@ -1,0 +1,313 @@
+// Copyright 2026 The bobr Authors
+// SPDX-License-Identifier: Apache-2.0
+
+package promptimport
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"fmt"
+	"maps"
+	"slices"
+	"strconv"
+	"strings"
+
+	"github.com/Ken-Technology/bobr/internal/core"
+	"github.com/Ken-Technology/bobr/internal/langfuse"
+)
+
+// Target is bobr's admin API as the importer needs it. The CLI implements it.
+type Target interface {
+	// Changes returns every change row of prompt name, newest first.
+	Changes(ctx context.Context, name string) ([]core.Change, error)
+	// Get returns the object's version and spec, found false when it does not exist.
+	Get(ctx context.Context, kind core.Kind, name string) (version int64, spec json.RawMessage, found bool, err error)
+	// Put writes spec with reason. expected is the version it replaces (0: must not exist). It returns
+	// the object's version after the write, and whether it changed (false for no_change).
+	Put(ctx context.Context, kind core.Kind, name string, spec any, expected *int64, reason string) (version int64, changed bool, err error)
+}
+
+// Options are the choices of one import.
+type Options struct {
+	Renames map[string]string // Langfuse name -> bobr name
+	Reason  string            // added to every reason, in parentheses
+	DryRun  bool
+}
+
+// Summary is what an import read and wrote, or would write under DryRun.
+type Summary struct {
+	PromptsRead      int             `json:"prompts_read"`
+	VersionsImported int             `json:"versions_imported"`
+	LabelsMoved      int             `json:"labels_moved"`
+	Renames          []Rename        `json:"renames"`
+	Warnings         []string        `json:"warnings"`
+	Prompts          []PromptSummary `json:"prompts"`
+	DryRun           bool            `json:"dry_run"`
+}
+
+// Rename is a Langfuse name that has another name in bobr.
+type Rename struct {
+	From string `json:"from"`
+	To   string `json:"to"`
+}
+
+// PromptSummary is one prompt of an import, in the order it was written.
+type PromptSummary struct {
+	Langfuse string           `json:"langfuse"`
+	Name     string           `json:"name"`
+	Versions []VersionSummary `json:"versions"`
+	Labels   []LabelMove      `json:"labels"` // the labels moved, by label
+}
+
+// VersionSummary maps one Langfuse version to its bobr version. Imported is false when the version was
+// there already (written by an earlier run, or equal to the version before it).
+type VersionSummary struct {
+	Langfuse int64 `json:"langfuse"`
+	Bobr     int64 `json:"bobr"`
+	Imported bool  `json:"imported"`
+}
+
+// LabelMove is one label set to a bobr version.
+type LabelMove struct {
+	Label   string `json:"label"`
+	Version int64  `json:"version"`
+}
+
+// Import reads everything from src, converts and checks it, then writes it to dst. On an error during
+// the writes it returns what it wrote so far with the error. The summary is never nil.
+func Import(ctx context.Context, src *Client, dst Target, opts Options) (*Summary, error) {
+	sum := &Summary{Renames: []Rename{}, Warnings: []string{}, Prompts: []PromptSummary{}, DryRun: opts.DryRun}
+	all, err := src.ReadAll(ctx)
+	if err != nil {
+		return sum, err
+	}
+	sum.PromptsRead = len(all)
+	bobr, err := BobrNames(slices.Collect(maps.Keys(all)), opts.Renames)
+	if err != nil {
+		return sum, err
+	}
+	for _, lf := range slices.Sorted(maps.Keys(all)) {
+		if bobr[lf] != lf {
+			sum.Renames = append(sum.Renames, Rename{From: lf, To: bobr[lf]})
+		}
+	}
+	order, err := Order(all, bobr)
+	if err != nil {
+		return sum, err
+	}
+	warnings, err := check(all, bobr, order)
+	if err != nil {
+		return sum, err
+	}
+	sum.Warnings = warnings
+
+	im := &importer{dst: dst, opts: opts, bobr: bobr, mapped: map[string]map[int64]int64{}, sum: sum}
+	for _, lf := range order {
+		if err := im.prompt(ctx, lf, all[lf]); err != nil {
+			return sum, err
+		}
+	}
+	return sum, nil
+}
+
+// check converts every version before anything is written, with a stand-in for each pinned include, so a
+// bad template, label or spec stops the import with nothing written. It returns the label warnings.
+func check(all map[string][]*langfuse.Prompt, bobr map[string]string, order []string) ([]string, error) {
+	warnings := []string{}
+	for _, lf := range order {
+		for _, p := range all[lf] {
+			_, w := Labels(p)
+			warnings = append(warnings, w...)
+			spec, err := ToSpec(p, func(d Dep) (string, error) {
+				if d.Version == 0 {
+					l, err := includeLabel(p, d)
+					return include(bobr[d.Name], l), err
+				}
+				if !slices.ContainsFunc(all[d.Name], func(c *langfuse.Prompt) bool { return c.Version == d.Version }) {
+					return "", notImported(p, d)
+				}
+				return include(bobr[d.Name], "v1"), nil
+			})
+			if err != nil {
+				return nil, err
+			}
+			if err := checkSpec(p, spec); err != nil {
+				return nil, err
+			}
+		}
+	}
+	return warnings, nil
+}
+
+// checkSpec validates spec as the server does.
+func checkSpec(p *langfuse.Prompt, spec core.PromptSpec) error {
+	raw, err := json.Marshal(spec)
+	if err == nil {
+		_, err = core.DecodeSpec(core.KindPrompt, raw)
+	}
+	if err != nil {
+		return fmt.Errorf("Langfuse prompt %s v%d does not convert to a bobr prompt: %v", p.Name, p.Version, err)
+	}
+	return nil
+}
+
+// include is the bobr include of prompt name at ref: a label, or v and a version.
+func include(name, ref string) string { return "{{> " + name + "@" + ref + "}}" }
+
+func notImported(p *langfuse.Prompt, d Dep) error {
+	return fmt.Errorf("Langfuse prompt %s v%d includes %s version %d, which was not imported", p.Name, p.Version, d.Name, d.Version)
+}
+
+// importer writes one import's prompts, in order.
+type importer struct {
+	dst    Target
+	opts   Options
+	bobr   map[string]string
+	mapped map[string]map[int64]int64 // Langfuse name -> Langfuse version -> bobr version
+	sum    *Summary
+}
+
+// prompt writes one prompt's versions in order, then its labels.
+func (im *importer) prompt(ctx context.Context, lf string, versions []*langfuse.Prompt) error {
+	name := im.bobr[lf]
+	changes, err := im.dst.Changes(ctx, name)
+	if err != nil {
+		return err
+	}
+	mapped := markers(lf, changes)
+	im.mapped[lf] = map[int64]int64{}
+	ps := PromptSummary{Langfuse: lf, Name: name, Versions: []VersionSummary{}, Labels: []LabelMove{}}
+	var newest int64 // the newest bobr version, for numbering a dry run
+	for _, c := range changes {
+		newest = max(newest, c.Version)
+	}
+
+	var prev []byte // the previous Langfuse version's spec, as JSON
+	var prevBobr int64
+	for _, p := range versions {
+		spec, err := ToSpec(p, func(d Dep) (string, error) {
+			if d.Version == 0 {
+				l, err := includeLabel(p, d)
+				return include(im.bobr[d.Name], l), err
+			}
+			v, ok := im.mapped[d.Name][d.Version]
+			if !ok {
+				return "", notImported(p, d)
+			}
+			return include(im.bobr[d.Name], "v"+strconv.FormatInt(v, 10)), nil
+		})
+		if err != nil {
+			return err
+		}
+		raw, _ := json.Marshal(spec)
+		vs := VersionSummary{Langfuse: p.Version}
+		switch v, ok := mapped[p.Version]; {
+		case ok:
+			vs.Bobr = v
+		case prev != nil && bytes.Equal(raw, prev):
+			vs.Bobr = prevBobr
+		case im.opts.DryRun:
+			newest++
+			vs.Bobr, vs.Imported = newest, true
+		default:
+			v, changed, err := im.dst.Put(ctx, core.KindPrompt, name, spec, nil, Reason(lf, p.Version, p.CommitMessage, im.opts.Reason))
+			if err != nil {
+				im.sum.Prompts = append(im.sum.Prompts, ps)
+				return err
+			}
+			vs.Bobr, vs.Imported = v, changed
+		}
+		if vs.Imported {
+			im.sum.VersionsImported++
+		}
+		prev, prevBobr = raw, vs.Bobr
+		im.mapped[lf][p.Version] = vs.Bobr
+		ps.Versions = append(ps.Versions, vs)
+	}
+
+	err = im.labels(ctx, lf, name, versions, &ps)
+	im.sum.Prompts = append(im.sum.Prompts, ps)
+	return err
+}
+
+// markers maps each Langfuse version of lf that a change of the prompt names in its reason to that change's
+// version: the reason starts with Marker(lf, N), then ends or goes on with ":" or " ". The newest change wins.
+func markers(lf string, changes []core.Change) map[int64]int64 {
+	prefix := clean("langfuse import " + lf + " v")
+	out := map[int64]int64{}
+	for _, c := range changes {
+		if len(c.After) == 0 || string(c.After) == "null" || !strings.HasPrefix(c.Reason, prefix) {
+			continue
+		}
+		rest := c.Reason[len(prefix):]
+		end := strings.IndexFunc(rest, func(r rune) bool { return r < '0' || r > '9' })
+		if end < 0 {
+			end = len(rest)
+		}
+		if end == 0 || (end < len(rest) && rest[end] != ':' && rest[end] != ' ') {
+			continue
+		}
+		n, err := strconv.ParseInt(rest[:end], 10, 64)
+		if err != nil || strconv.FormatInt(n, 10) != rest[:end] {
+			continue
+		}
+		if _, ok := out[n]; !ok {
+			out[n] = c.Version
+		}
+	}
+	return out
+}
+
+// labels moves each label of the prompt's Langfuse versions to the mapped bobr version (a label on two
+// versions: the newer wins), merged into the prompt_labels object found. Nothing to change is no write.
+func (im *importer) labels(ctx context.Context, lf, name string, versions []*langfuse.Prompt, ps *PromptSummary) error {
+	want := map[string]int64{}
+	for _, p := range versions {
+		ls, _ := Labels(p)
+		for _, l := range ls {
+			want[l] = im.mapped[lf][p.Version]
+		}
+	}
+	if len(want) == 0 {
+		return nil
+	}
+	version, raw, found, err := im.dst.Get(ctx, core.KindPromptLabels, name)
+	if err != nil {
+		return err
+	}
+	var spec core.PromptLabelsSpec
+	if found {
+		if err := json.Unmarshal(raw, &spec); err != nil {
+			return fmt.Errorf("cannot read the labels of prompt %s in bobr: %v", name, err)
+		}
+	}
+	if spec.Labels == nil {
+		spec.Labels = map[string]int64{}
+	}
+	var moves []LabelMove
+	for _, l := range slices.Sorted(maps.Keys(want)) {
+		if cur, ok := spec.Labels[l]; !ok || cur != want[l] {
+			spec.Labels[l] = want[l]
+			moves = append(moves, LabelMove{Label: l, Version: want[l]})
+		}
+	}
+	if len(moves) == 0 {
+		return nil
+	}
+	if !im.opts.DryRun {
+		if !found {
+			version = 0
+		}
+		_, changed, err := im.dst.Put(ctx, core.KindPromptLabels, name, spec, &version, withReason("langfuse import "+lf+" labels", im.opts.Reason))
+		if err != nil {
+			return err
+		}
+		if !changed {
+			return nil
+		}
+	}
+	ps.Labels = moves
+	im.sum.LabelsMoved += len(moves)
+	return nil
+}
