@@ -1,0 +1,31 @@
+{
+  "name": "prompt_direct_bound",
+  "description": "With the gateway stopped, a call on an operation that binds a text prompt renders the cached prompt with its variables and calls the vendor directly.",
+  "steps": [
+    {"admin": {"method": "PUT", "path": "/admin/v1/objects/prompt/support%2Freply-system",
+               "body": {"spec": {"type": "text", "text": "You answer for {{product}}. The customer is {{customer_name}}.",
+                                 "variables": [{"name": "customer_name"}, {"name": "product"},
+                                               {"name": "plan", "required": false, "default": "free"}]}}}},
+    {"admin": {"method": "PUT", "path": "/admin/v1/objects/prompt_labels/support%2Freply-system",
+               "body": {"spec": {"labels": {"production": 1}}}}},
+    {"admin": {"method": "PATCH", "path": "/admin/v1/objects/operation/support.reply",
+               "body": {"patch": {"settings": {"prompt": {"name": "support/reply-system", "label": "production"}}}}}},
+    {"sdk": {"op": "resolve", "operation": "support.reply"},
+     "expect": {"ok": true, "resolved": {"operation": "support.reply", "prompt": {"name": "support/reply-system", "version": 1}}}},
+    {"gateway": "stop"},
+    {"sdk": {"op": "call", "operation": "support.reply", "variables": {"customer_name": "Ana", "product": "Widget"},
+             "messages": [{"role": "user", "content": "Hi"}]},
+     "expect": {"ok": true, "via": "direct", "text": "Hello from the fake vendor.", "vendor": "fake-a"}},
+    {"expect_vendor": {"count": 1,
+                       "last_body": {"messages": [{"role": "system", "content": "You answer for Widget. The customer is Ana."},
+                                                  {"role": "user", "content": "Hi"}],
+                                     "bobr_variables": "<absent>"}}},
+    {"sdk": {"op": "call", "operation": "support.reply", "variables": {"customer_name": "Ana"},
+             "messages": [{"role": "user", "content": "Hi"}]},
+     "expect": {"ok": false, "error": {"code": "invalid", "status": 0}}},
+    {"expect_vendor": {"count": 1}},
+    {"gateway": "start"},
+    {"sdk": {"op": "flush"}, "expect": {"ok": true, "pending": 0}},
+    {"expect_ledger": {"count": 1, "rows": [{"source": "ingest", "status": "ok", "prompt_name": "support/reply-system", "prompt_version": 1}]}}
+  ]
+}

@@ -1,0 +1,24 @@
+{
+  "name": "prompt_preload",
+  "description": "A preload fetches every production prompt in one request, and later gets answer from the cache while bobr is down.",
+  "steps": [
+    {"admin": {"method": "PUT", "path": "/admin/v1/objects/prompt/support%2Freply-system",
+               "body": {"spec": {"type": "text", "text": "You answer for {{product}}. The customer is {{customer_name}}.",
+                                 "variables": [{"name": "customer_name"}, {"name": "product"},
+                                               {"name": "plan", "required": false, "default": "free"}]}}}},
+    {"admin": {"method": "PUT", "path": "/admin/v1/objects/prompt_labels/support%2Freply-system",
+               "body": {"spec": {"labels": {"production": 1}}}}},
+    {"admin": {"method": "PUT", "path": "/admin/v1/objects/prompt/support%2Ftone",
+               "body": {"spec": {"type": "text", "text": "Be brief."}}}},
+    {"admin": {"method": "PUT", "path": "/admin/v1/objects/prompt_labels/support%2Ftone",
+               "body": {"spec": {"labels": {"production": 1}}}}},
+    {"sdk": {"op": "prompt_preload"}, "expect": {"ok": true, "count": 2}},
+    {"expect_gateway": {"route": "GET /v1/prompts", "count": 1, "last_query": {"label": "production"}, "last_status": 200}},
+    {"gateway": "stop"},
+    {"sdk": {"op": "prompt_get", "name": "support/reply-system"},
+     "expect": {"ok": true, "name": "support/reply-system", "version": 1, "label": "production", "is_fallback": false,
+                "text": "You answer for {{product}}. The customer is {{customer_name}}."}},
+    {"sdk": {"op": "prompt_get", "name": "support/tone"},
+     "expect": {"ok": true, "name": "support/tone", "version": 1, "label": "production", "is_fallback": false, "text": "Be brief."}}
+  ]
+}

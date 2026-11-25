@@ -7,6 +7,7 @@ import (
 	"bufio"
 	"bytes"
 	"crypto/rand"
+	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -21,8 +22,11 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"runtime"
+	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -30,7 +34,7 @@ import (
 	"github.com/Ken-Technology/bobr/sdk/testcases/runner"
 )
 
-// The reference driver: an in-process SDK that implements the rules R1 to R13 of sdk/testcases/README.md
+// The reference driver: an in-process SDK that implements the rules R1 to R15 and P1 to P8 of sdk/testcases/README.md
 // and the driver protocol, with net/http and nothing else of bobr but core.NewID for UUIDv7 ids. It must
 // not call bobr's packages for behavior, so it stays an honest model of an SDK in another language.
 
@@ -38,7 +42,13 @@ type refDriver struct{ c *refClient }
 
 func newRefDriver(*testing.T) runner.Driver { return &refDriver{} }
 
-func (d *refDriver) Close() error { return nil }
+// Close waits for the prompt refreshes in flight (P2), so none writes to a case's folder after the case.
+func (d *refDriver) Close() error {
+	if d.c != nil {
+		d.c.prompts.wg.Wait()
+	}
+	return nil
+}
 
 // msg is one protocol message.
 type msg struct {
@@ -68,6 +78,15 @@ type msg struct {
 		TraceParent string `json:"traceparent"`
 		TraceState  string `json:"tracestate"`
 	} `json:"active_span"` // the driver runs the call inside a child of this span
+
+	PromptTTLMS    *int            `json:"prompt_ttl_ms"`    // absent: 60000
+	PromptCacheDir string          `json:"prompt_cache_dir"` // P4
+	Name           string          `json:"name"`
+	Label          string          `json:"label"`
+	Version        int64           `json:"version"`
+	Fallback       json.RawMessage `json:"fallback"`  // a text, or [{"role", "content"}]
+	Prompt         json.RawMessage `json:"prompt"`    // a prompt for prompt_render, a ref {name, label | version} for call and stream
+	Variables      map[string]any  `json:"variables"` // P6 and P7
 }
 
 type chatMessage struct {
@@ -92,8 +111,11 @@ func (d *refDriver) Send(in map[string]any) (map[string]any, error) {
 
 func (d *refDriver) dispatch(m msg) any {
 	if m.Op == "config" {
+		if d.c != nil {
+			d.c.prompts.wg.Wait()
+		}
 		d.c = newRefClient(m)
-		return map[string]any{"ok": true}
+		return map[string]any{"ok": true, "features": []string{"prompts"}}
 	}
 	if d.c == nil {
 		return fail(&sdkError{Code: "driver", Message: "send config first"})
@@ -131,7 +153,22 @@ func (d *refDriver) dispatch(m msg) any {
 		out["ok"] = true
 		return out
 	case "flush":
+		d.c.prompts.wg.Wait() // P2: flush waits for every prompt refresh in flight
 		return map[string]any{"ok": true, "pending": d.c.flush()}
+	case "prompt_get":
+		p, isFallback, err := d.c.getPrompt(m.Name, m.Label, m.Version, m.Fallback)
+		if err != nil {
+			return fail(err)
+		}
+		return promptAnswer(p, isFallback)
+	case "prompt_render":
+		return d.c.renderOp(m)
+	case "prompt_preload":
+		n, err := d.c.preload(m.Label)
+		if err != nil {
+			return fail(err)
+		}
+		return map[string]any{"ok": true, "count": n}
 	}
 	return fail(&sdkError{Code: "driver", Message: "unknown op " + strconv.Quote(m.Op)})
 }
@@ -183,6 +220,7 @@ type refClient struct {
 	http                 *http.Client
 	cache                map[string]cached
 	queue                []map[string]any
+	prompts              *promptCache
 }
 
 type cached struct {
@@ -200,6 +238,7 @@ func newRefClient(m msg) *refClient {
 		http: &http.Client{Transport: &http.Transport{
 			DialContext: (&net.Dialer{Timeout: timeout}).DialContext, ResponseHeaderTimeout: timeout, DisableKeepAlives: true,
 		}},
+		prompts: newPromptCache(m),
 	}
 	if c.configPath != "" { // R12: a file that is missing or invalid is ignored
 		if b, err := os.ReadFile(c.configPath); err == nil {
@@ -300,6 +339,27 @@ func readError(resp *http.Response) *sdkError {
 // for a stream, its text events.
 func (c *refClient) call(m msg, stream bool) (map[string]any, []string, *sdkError) {
 	body := map[string]any{"messages": m.Messages}
+	if m.Variables != nil {
+		body["bobr_variables"] = m.Variables // P7
+	}
+	reported := "" // P7: the fetched prompt the app rendered, X-Bobr-Prompt
+	if len(m.Prompt) > 0 && string(m.Prompt) != "null" {
+		var ref struct {
+			Name    string `json:"name"`
+			Label   string `json:"label"`
+			Version int64  `json:"version"`
+		}
+		if err := json.Unmarshal(m.Prompt, &ref); err != nil {
+			return nil, nil, &sdkError{Code: "driver", Message: "prompt is not {name, label | version}: " + err.Error()}
+		}
+		p, _, err := c.getPrompt(ref.Name, ref.Label, ref.Version, nil)
+		if err != nil {
+			return nil, nil, err
+		}
+		if p.Version > 0 {
+			reported = p.Name + "@" + strconv.FormatInt(p.Version, 10)
+		}
+	}
 	if m.Model != "" {
 		body["model"] = m.Model
 	}
@@ -327,6 +387,7 @@ func (c *refClient) call(m msg, stream bool) (map[string]any, []string, *sdkErro
 		core.HeaderTenant: m.Tenant, core.HeaderEntity: m.Entity, core.HeaderUnit: m.Unit, core.HeaderSession: m.Session,
 		core.HeaderVariant: m.Variant, core.HeaderRun: m.Run, core.HeaderTraceParent: m.TraceParent,
 		core.HeaderTraceState: m.TraceState, // withTrace keeps it only beside a traceparent
+		core.HeaderPrompt:     reported,
 	} {
 		if v != "" {
 			req.Header.Set(h, v)
@@ -613,6 +674,7 @@ type resolvedConfig struct {
 		KeyHeader      string `json:"key_header"`
 		MaxTokensField string `json:"max_tokens_field"`
 	} `json:"vendors"`
+	Prompt *refPrompt `json:"prompt"` // the bound prompt (P8)
 }
 
 type price struct {
@@ -655,7 +717,14 @@ func (c *refClient) direct(m msg) (map[string]any, *sdkError) {
 		return nil, unreachable("the app holds no key for vendor %s", rv.Vendor)
 	}
 
-	body := map[string]any{"model": cmp(rv.VendorModel, cfg.ModelName), "messages": m.Messages}
+	messages := m.Messages
+	if cfg.Prompt != nil { // P8: render the bound prompt as the fill step does; nothing is sent when it fails
+		var perr *sdkError
+		if messages, perr = boundMessages(*cfg.Prompt, m.Variables, m.Messages); perr != nil {
+			return nil, perr
+		}
+	}
+	body := map[string]any{"model": cmp(rv.VendorModel, cfg.ModelName), "messages": messages}
 	maxTokens := m.MaxTokens
 	if cfg.Settings.MaxTokens > 0 {
 		maxTokens = cfg.Settings.MaxTokens
@@ -705,6 +774,9 @@ func (c *refClient) direct(m msg) (map[string]any, *sdkError) {
 	}
 	if m.Variant != "" {
 		row["variant_forced"] = true
+	}
+	if cfg.Prompt != nil {
+		row["prompt_name"], row["prompt_version"] = cfg.Prompt.Name, cfg.Prompt.Version
 	}
 	defer func() {
 		row["latency_ms"] = time.Since(start).Milliseconds()
@@ -929,6 +1001,443 @@ func (c *refClient) report(rows []map[string]any) (map[string]any, *sdkError) {
 	}
 	_ = json.NewDecoder(resp.Body).Decode(&out)
 	return map[string]any{"inserted": out.Inserted, "skipped": out.Skipped}, nil
+}
+
+// The prompt rules P1 to P8.
+
+// refPrompt is a prompt as bobr serves it (a ResolvedPrompt), or a fallback.
+type refPrompt struct {
+	Name      string          `json:"name"`
+	Version   int64           `json:"version"`
+	Label     string          `json:"label"`
+	Type      string          `json:"type"` // text | chat
+	Text      string          `json:"text"`
+	Messages  []promptMessage `json:"messages"`
+	Variables []promptVar     `json:"variables"`
+	Hash      string          `json:"hash"`
+}
+
+// promptMessage is a message of a chat prompt, or a placeholder for the caller's messages.
+type promptMessage struct {
+	Role        string `json:"role,omitempty"`
+	Content     string `json:"content,omitempty"`
+	Placeholder string `json:"placeholder,omitempty"`
+}
+
+type promptVar struct {
+	Name     string `json:"name"`
+	Required *bool  `json:"required,omitempty"` // absent means true
+	Default  string `json:"default,omitempty"`
+}
+
+// promptCache is P2's memory cache and P4's disk copy. A background refresh holds wg while it runs.
+type promptCache struct {
+	ttl time.Duration
+	dir string // "" for none
+
+	mu         sync.Mutex
+	entries    map[string]promptEntry
+	refreshing map[string]bool
+	wg         sync.WaitGroup
+}
+
+// promptEntry is one cached prompt, in memory and as P4's file.
+type promptEntry struct {
+	Key     string          `json:"key"`
+	ETag    string          `json:"etag"`
+	At      time.Time       `json:"fetched_at"`
+	Prompt  json.RawMessage `json:"prompt"` // as bobr sent it
+	decoded refPrompt
+}
+
+// newPromptCache builds the cache and loads every valid file of the folder (P4).
+func newPromptCache(m msg) *promptCache {
+	pc := &promptCache{ttl: time.Minute, dir: m.PromptCacheDir, entries: map[string]promptEntry{}, refreshing: map[string]bool{}}
+	if m.PromptTTLMS != nil {
+		pc.ttl = time.Duration(*m.PromptTTLMS) * time.Millisecond
+	}
+	if pc.dir == "" {
+		return pc
+	}
+	files, _ := filepath.Glob(filepath.Join(pc.dir, "*.json"))
+	for _, f := range files {
+		info, err := os.Stat(f)
+		if err != nil || !info.Mode().IsRegular() || runtime.GOOS != "windows" && info.Mode().Perm()&0o077 != 0 {
+			continue // another local user could have planted it
+		}
+		b, err := os.ReadFile(f)
+		var e promptEntry
+		if err != nil || json.Unmarshal(b, &e) != nil || e.Key == "" || json.Unmarshal(e.Prompt, &e.decoded) != nil {
+			continue
+		}
+		pc.entries[e.Key] = e
+	}
+	return pc
+}
+
+// store keeps a prompt from a 200 answer under key, and writes its file when there is a folder (P4).
+func (pc *promptCache) store(key, etag string, raw json.RawMessage, p refPrompt) {
+	e := promptEntry{Key: key, ETag: etag, At: time.Now().UTC(), Prompt: raw, decoded: p}
+	pc.mu.Lock()
+	pc.entries[key] = e
+	pc.mu.Unlock()
+	if pc.dir == "" {
+		return
+	}
+	if os.MkdirAll(pc.dir, 0o700) != nil {
+		return
+	}
+	b, _ := json.Marshal(e)
+	sum := sha256.Sum256([]byte(key))
+	replaceFile(filepath.Join(pc.dir, hex.EncodeToString(sum[:])+".json"), b)
+}
+
+// promptKey is P2's key: <name>@<label>, or <name>@v<N> for a version.
+func promptKey(name, label string, version int64) string {
+	if version > 0 {
+		return name + "@v" + strconv.FormatInt(version, 10)
+	}
+	return name + "@" + label
+}
+
+// promptRequest is P1's request, with If-None-Match when etag is set.
+func (c *refClient) promptRequest(name, label string, version int64, etag string) (*http.Request, *sdkError) {
+	q := url.Values{"label": {label}}
+	if version > 0 {
+		q = url.Values{"version": {strconv.FormatInt(version, 10)}}
+	}
+	req, err := c.newRequest("GET", "/v1/prompts/"+url.PathEscape(name)+"?"+q.Encode(), nil)
+	if err == nil && etag != "" {
+		req.Header.Set("If-None-Match", etag)
+	}
+	return req, err
+}
+
+// getPrompt is P1, P2 and P5. It reports whether the prompt is the fallback.
+func (c *refClient) getPrompt(name, label string, version int64, fallback json.RawMessage) (refPrompt, bool, *sdkError) {
+	if label != "" && version != 0 {
+		return refPrompt{}, false, &sdkError{Code: "invalid", Message: "set label or version, not both"}
+	}
+	if label == "" && version == 0 {
+		label = "production"
+	}
+	key, pc := promptKey(name, label, version), c.prompts
+	pc.mu.Lock()
+	e, ok := pc.entries[key]
+	if ok && time.Since(e.At) >= pc.ttl && !pc.refreshing[key] {
+		pc.refreshing[key] = true
+		pc.wg.Add(1)
+		go c.refreshPrompt(key, name, label, version, e.ETag)
+	}
+	pc.mu.Unlock()
+	if ok { // fresh, or stale and being refreshed: either way at once
+		return e.decoded, false, nil
+	}
+
+	req, err := c.promptRequest(name, label, version, "")
+	if err != nil {
+		return refPrompt{}, false, err
+	}
+	resp, down, err := c.do(req)
+	if down { // P5, with nothing cached
+		if resp != nil {
+			resp.Body.Close()
+		}
+		if len(fallback) == 0 || string(fallback) == "null" {
+			return refPrompt{}, false, &sdkError{Code: "gateway_unreachable", Message: "bobr is down and no copy of prompt " + key + " is cached"}
+		}
+		p, err := fallbackPrompt(name, label, fallback)
+		return p, err == nil, err
+	}
+	if err != nil {
+		return refPrompt{}, false, err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return refPrompt{}, false, readError(resp)
+	}
+	b, _ := io.ReadAll(resp.Body)
+	var p refPrompt
+	if err := json.Unmarshal(b, &p); err != nil {
+		return refPrompt{}, false, &sdkError{Code: "bad_response", Message: "the answer is not a prompt: " + err.Error(), Status: 200}
+	}
+	pc.store(key, resp.Header.Get("ETag"), b, p)
+	return p, false, nil
+}
+
+// refreshPrompt is P2's background refresh: a 304 restarts the copy's time-to-live, a 200 replaces it, and
+// anything else is ignored.
+func (c *refClient) refreshPrompt(key, name, label string, version int64, etag string) {
+	pc := c.prompts
+	defer func() {
+		pc.mu.Lock()
+		delete(pc.refreshing, key)
+		pc.mu.Unlock()
+		pc.wg.Done()
+	}()
+	req, err := c.promptRequest(name, label, version, etag)
+	if err != nil {
+		return
+	}
+	resp, _, err := c.do(req)
+	if err != nil {
+		return
+	}
+	defer resp.Body.Close()
+	switch resp.StatusCode {
+	case http.StatusNotModified:
+		pc.mu.Lock()
+		if e, ok := pc.entries[key]; ok {
+			e.At = time.Now().UTC()
+			pc.entries[key] = e
+		}
+		pc.mu.Unlock()
+	case http.StatusOK:
+		b, _ := io.ReadAll(resp.Body)
+		var p refPrompt
+		if json.Unmarshal(b, &p) == nil {
+			pc.store(key, resp.Header.Get("ETag"), b, p)
+		}
+	}
+}
+
+// preload is P3: every prompt at label in one request, each stored under <name>@<label>.
+func (c *refClient) preload(label string) (int, *sdkError) {
+	if label == "" {
+		label = "production"
+	}
+	req, err := c.newRequest("GET", "/v1/prompts?"+url.Values{"label": {label}}.Encode(), nil)
+	if err != nil {
+		return 0, err
+	}
+	resp, _, err := c.do(req)
+	if err != nil {
+		return 0, err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return 0, readError(resp)
+	}
+	var out struct {
+		Prompts []json.RawMessage `json:"prompts"`
+	}
+	b, _ := io.ReadAll(resp.Body)
+	if err := json.Unmarshal(b, &out); err != nil {
+		return 0, &sdkError{Code: "bad_response", Message: "the answer is not a prompt list: " + err.Error(), Status: 200}
+	}
+	decoded := make([]refPrompt, len(out.Prompts)) // all of them first: a failure stores nothing
+	for i, raw := range out.Prompts {
+		if err := json.Unmarshal(raw, &decoded[i]); err != nil {
+			return 0, &sdkError{Code: "bad_response", Message: "the answer is not a prompt list: " + err.Error(), Status: 200}
+		}
+	}
+	for i, p := range decoded {
+		c.prompts.store(promptKey(p.Name, label, 0), `"`+p.Hash+`"`, out.Prompts[i], p)
+	}
+	return len(decoded), nil
+}
+
+// fallbackPrompt is P5's fallback: a text, or messages [{role, content}], with every variable it uses required.
+func fallbackPrompt(name, label string, fallback json.RawMessage) (refPrompt, *sdkError) {
+	p := refPrompt{Name: name, Label: label, Type: "text"}
+	var templates []string
+	if json.Unmarshal(fallback, &p.Text) == nil {
+		templates = []string{p.Text}
+	} else {
+		var msgs []chatMessage
+		if err := json.Unmarshal(fallback, &msgs); err != nil {
+			return refPrompt{}, &sdkError{Code: "driver", Message: "fallback is not a text or [{role, content}]"}
+		}
+		p.Type = "chat"
+		for _, m := range msgs {
+			p.Messages = append(p.Messages, promptMessage{Role: m.Role, Content: m.Content})
+			templates = append(templates, m.Content)
+		}
+	}
+	for _, v := range templateVariables(templates...) {
+		p.Variables = append(p.Variables, promptVar{Name: v})
+	}
+	return p, nil
+}
+
+// promptAnswer is prompt_get's answer.
+func promptAnswer(p refPrompt, isFallback bool) map[string]any {
+	msgs, vars := p.Messages, p.Variables
+	if msgs == nil {
+		msgs = []promptMessage{}
+	}
+	if vars == nil {
+		vars = []promptVar{}
+	}
+	return map[string]any{"ok": true, "name": p.Name, "version": p.Version, "label": p.Label, "type": p.Type,
+		"text": p.Text, "messages": msgs, "variables": vars, "hash": p.Hash, "is_fallback": isFallback}
+}
+
+// renderOp is prompt_render: the prompt given, or the one name and label or version name, rendered by P6.
+func (c *refClient) renderOp(m msg) any {
+	var p refPrompt
+	if len(m.Prompt) > 0 && string(m.Prompt) != "null" {
+		if err := json.Unmarshal(m.Prompt, &p); err != nil {
+			return fail(&sdkError{Code: "driver", Message: "prompt is not a prompt: " + err.Error()})
+		}
+	} else {
+		var err *sdkError
+		if p, _, err = c.getPrompt(m.Name, m.Label, m.Version, nil); err != nil {
+			return fail(err)
+		}
+	}
+	fill, err := p.filler(m.Variables)
+	if err != nil {
+		return fail(err)
+	}
+	if p.Type == "text" {
+		return map[string]any{"ok": true, "type": "text", "text": fill(p.Text)}
+	}
+	msgs := []chatMessage{}
+	for _, pm := range p.Messages {
+		if pm.Placeholder == "" { // P6: placeholders are left out
+			msgs = append(msgs, chatMessage{Role: pm.Role, Content: fill(pm.Content)})
+		}
+	}
+	return map[string]any{"ok": true, "type": "chat", "messages": msgs}
+}
+
+// filler is P6: it checks the values and returns the function that fills one template of p with them.
+func (p refPrompt) filler(values map[string]any) (func(string) string, *sdkError) {
+	if p.Type != "text" && p.Type != "chat" {
+		return nil, &sdkError{Code: "invalid", Message: fmt.Sprintf("prompt %s has unknown type %q", p.Name, p.Type)}
+	}
+	vals := map[string]string{}
+	var bad []string
+	for k, v := range values {
+		switch x := v.(type) {
+		case string:
+			vals[k] = x
+		case bool:
+			vals[k] = strconv.FormatBool(x)
+		case float64:
+			if x == 0 {
+				x = 0 // -0 is written 0
+			}
+			b, _ := json.Marshal(x) // as JSON writes a number
+			vals[k] = string(b)
+		default:
+			bad = append(bad, k)
+		}
+	}
+	if len(bad) > 0 {
+		slices.Sort(bad)
+		return nil, &sdkError{Code: "invalid", Message: "variables " + strings.Join(bad, ", ") + " must be strings, numbers or booleans"}
+	}
+
+	defaults, listed := map[string]string{}, map[string]bool{}
+	var missing []string
+	for _, v := range p.Variables {
+		defaults[v.Name], listed[v.Name] = v.Default, true
+		if _, given := vals[v.Name]; !given && v.Default == "" && (v.Required == nil || *v.Required) {
+			missing = append(missing, v.Name)
+		}
+	}
+	templates := []string{p.Text}
+	for _, m := range p.Messages {
+		templates = append(templates, m.Content)
+	}
+	for _, name := range templateVariables(templates...) {
+		if _, given := vals[name]; !given && !listed[name] {
+			missing = append(missing, name)
+		}
+	}
+	if len(missing) > 0 {
+		return nil, &sdkError{Code: "invalid", Message: "missing variables: " + strings.Join(missing, ", ")}
+	}
+	return func(s string) string {
+		var b strings.Builder
+		for i := 0; i < len(s); {
+			if name, end, ok := variableAt(s, i); ok {
+				if v, given := vals[name]; given {
+					b.WriteString(v)
+				} else {
+					b.WriteString(defaults[name])
+				}
+				i = end
+				continue
+			}
+			b.WriteByte(s[i])
+			i++
+		}
+		return b.String()
+	}, nil
+}
+
+// variableAt reads a variable at s[i:]: "{{", spaces, a name of A-Z, a-z, 0-9 and _, spaces, "}}". end is the
+// index after it. Anything else, an include "{{> ...}}" included, is not one: its "{" is plain text.
+func variableAt(s string, i int) (name string, end int, ok bool) {
+	if !strings.HasPrefix(s[i:], "{{") {
+		return "", 0, false
+	}
+	j := i + 2
+	for j < len(s) && s[j] == ' ' {
+		j++
+	}
+	start := j
+	for j < len(s) && (s[j] >= 'a' && s[j] <= 'z' || s[j] >= 'A' && s[j] <= 'Z' || s[j] >= '0' && s[j] <= '9' || s[j] == '_') {
+		j++
+	}
+	name = s[start:j]
+	for j < len(s) && s[j] == ' ' {
+		j++
+	}
+	if name == "" || !strings.HasPrefix(s[j:], "}}") {
+		return "", 0, false
+	}
+	return name, j + 2, true
+}
+
+// templateVariables is the names of the variables the templates use, in order of first use, each once.
+func templateVariables(templates ...string) []string {
+	var names []string
+	for _, s := range templates {
+		for i := 0; i < len(s); {
+			name, end, ok := variableAt(s, i)
+			if !ok {
+				i++
+				continue
+			}
+			if !slices.Contains(names, name) {
+				names = append(names, name)
+			}
+			i = end
+		}
+	}
+	return names
+}
+
+// boundMessages is P8: the messages a direct call sends for a bound prompt, built as the fill step builds them.
+func boundMessages(p refPrompt, values map[string]any, caller []chatMessage) ([]chatMessage, *sdkError) {
+	fill, err := p.filler(values)
+	if err != nil {
+		return nil, err
+	}
+	if p.Type == "text" {
+		return append([]chatMessage{{Role: "system", Content: fill(p.Text)}}, caller...), nil
+	}
+	var system, rest []chatMessage
+	placed := false
+	for _, m := range p.Messages {
+		switch {
+		case m.Placeholder == "messages":
+			rest, placed = append(rest, caller...), true
+		case m.Placeholder != "": // dropped
+		case m.Role == "system":
+			system = append(system, chatMessage{Role: "system", Content: fill(m.Content)})
+		default:
+			rest = append(rest, chatMessage{Role: m.Role, Content: fill(m.Content)})
+		}
+	}
+	if !placed {
+		rest = append(rest, caller...)
+	}
+	return append(system, rest...), nil
 }
 
 // TestRefDriverRequestNotSent proves a request the reference driver cannot send is its own error (code
