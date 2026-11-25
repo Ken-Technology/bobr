@@ -156,12 +156,16 @@ func (s *PG) countRows(ctx context.Context, tx pgx.Tx, stored []core.CallRow) er
 		return cmp.Or(strings.Compare(a.project, b.project), strings.Compare(a.budget, b.budget), strings.Compare(a.hash, b.hash),
 			a.window.Compare(b.window), strings.Compare(a.bucket, b.bucket))
 	})
+	keys, err := capBuckets(ctx, tx, keys)
+	if err != nil || len(keys) == 0 {
+		return err
+	}
 	ps, bs, hs, ks := make([]string, len(keys)), make([]string, len(keys)), make([]string, len(keys)), make([]string, len(keys))
 	ws, as := make([]time.Time, len(keys)), make([]float64, len(keys))
 	for i, k := range keys {
 		ps[i], bs[i], hs[i], ws[i], ks[i], as[i] = k.project, k.budget, k.hash, k.window, k.bucket, add[k]
 	}
-	_, err := tx.Exec(ctx, `
+	_, err = tx.Exec(ctx, `
 		INSERT INTO budget_spend (project, budget, def_hash, window_start, bucket, spent, updated_at)
 		SELECT p, b, h, w, k, a, now()
 		FROM unnest($1::text[], $2::text[], $3::text[], $4::timestamptz[], $5::text[], $6::float8[]) AS t(p, b, h, w, k, a)
