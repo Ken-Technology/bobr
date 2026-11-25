@@ -5561,6 +5561,15 @@ export interface components {
             members?: {
                 [key: string]: "read" | "change" | "admin";
             };
+            /**
+             * @description Operation and group names that only an admin may change. Below
+             *     admin, a write to a listed operation, to an operation in a listed
+             *     group, to a listed group, or to an override that reaches one (an
+             *     override that names no operation and no group included) answers
+             *     403 forbidden. A name that matches nothing is allowed, so an
+             *     operation can be locked before it exists.
+             */
+            admin_only?: string[];
             ab?: components["schemas"]["ABSettings"];
             catalog?: components["schemas"]["CatalogSettings"];
             prompts?: components["schemas"]["PromptSettings"];
