@@ -217,14 +217,14 @@ func TestMeasureUsesProductionRowsOnly(t *testing.T) {
 		return r
 	}
 	skipped = append(skipped,
-		big(measureRow("swift-9", at.Add(-2*time.Hour), 0, core.Usage{})),           // another model, before
-		big(measureRow("swift-9", at.Add(2*time.Hour), 0, core.Usage{})),            // another model, after
-		big(measureAfterRow(at.Add(-2*time.Hour))),                                  // the new model before the move
-		big(measureBeforeRow(at.Add(2*time.Hour))),                                  // the old model after the move
-		big(measureBeforeRow(at.Add(-30*24*time.Hour-time.Minute))),                 // before the 30 days
-		big(measureAfterRow(at.Add(7*24*time.Hour))),                                // after the 7 days
-		big(measureAfterRow(at.Add(7*24*time.Hour+time.Minute))),                    // after the 7 days
-		big(measureBeforeRow(at.Add(-31*24*time.Hour))),                             // before the 30 days
+		big(measureRow("swift-9", at.Add(-2*time.Hour), 0, core.Usage{})), // another model, before
+		big(measureRow("swift-9", at.Add(2*time.Hour), 0, core.Usage{})),  // another model, after
+		big(measureAfterRow(at.Add(-2*time.Hour))),                        // the new model before the move
+		big(measureBeforeRow(at.Add(2*time.Hour))),                        // the old model after the move
+		big(measureBeforeRow(at.Add(-30*24*time.Hour-time.Minute))),       // before the 30 days
+		big(measureAfterRow(at.Add(7*24*time.Hour))),                      // after the 7 days
+		big(measureAfterRow(at.Add(7*24*time.Hour+time.Minute))),          // after the 7 days
+		big(measureBeforeRow(at.Add(-31*24*time.Hour))),                   // before the 30 days
 	)
 	mv := measureSeed(t, e, true, skipped...)
 
