@@ -129,6 +129,19 @@ type CallRow struct {
 	ThinkingCaller ThinkingLevel `json:"thinking_caller,omitempty"`
 }
 
+// Sent reports whether the row made a vendor request: every row except a refused one, and one bobr stopped
+// before sending it (circuit_open, limited, budget or privacy) with http_status 0.
+func (r CallRow) Sent() bool {
+	if r.Status == "refused" {
+		return false
+	}
+	switch r.ErrorKind {
+	case ErrCircuitOpen, ErrLimited, ErrBudget, ErrPrivacy:
+		return r.HTTPStatus != 0
+	}
+	return true
+}
+
 // CallFilter selects ledger rows. A zero field does not filter.
 type CallFilter struct {
 	CallID    string // the attempts of one call
