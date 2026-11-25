@@ -255,3 +255,37 @@ func TestSpendTotalCountsACallOnce(t *testing.T) {
 		t.Fatalf("bobr spend --by vendor: the TOTAL line counts %v calls, want 1:\n%s", f, out)
 	}
 }
+
+// TestSpendByVariantEndToEnd: calls on an operation with no variants sum under the variant default, with
+// the same calls and cost as the operation's own row, through the route and the CLI.
+func TestSpendByVariantEndToEnd(t *testing.T) {
+	srv := servertest.Start(t)
+	srv.RegisterSlice(t, fakevendor.Start(t), nil)
+	for range 2 {
+		if code := spendCall(t, srv, "support.reply"); code != http.StatusOK {
+			t.Fatalf("call on support.reply: status %d", code)
+		}
+	}
+
+	op := spendGet(t, srv, "?by=operation&operation=support.reply")
+	if len(op) != 1 || op[0].Key != "support.reply" || op[0].Calls != 2 {
+		t.Fatalf("by operation: %+v", op)
+	}
+	v, total := spendAnswer(t, srv, "?by=variant&operation=support.reply")
+	if len(v) != 1 || v[0].Key != "default" || v[0].Calls != op[0].Calls || !spendNear(v[0].CostUSD, op[0].CostUSD) ||
+		v[0].InputTokens != op[0].InputTokens || total.Calls != 2 || !spendNear(total.CostUSD, op[0].CostUSD) {
+		t.Fatalf("by variant: %+v, total %+v, want one row default like %+v", v, total, op[0])
+	}
+
+	var ans struct {
+		Rows []core.SpendRow `json:"rows"`
+	}
+	out := srv.MustCLI(t, "spend", "--by", "variant", "--op", "support.reply", "--json")
+	if err := json.Unmarshal([]byte(out), &ans); err != nil || len(ans.Rows) != 1 || ans.Rows[0].Key != "default" || ans.Rows[0].Calls != 2 {
+		t.Fatalf("bobr spend --by variant --op support.reply --json: %v\n%s", err, out)
+	}
+
+	resp, body := srv.Do(t, "GET", "/admin/v1/spend?by=nope", "")
+	wantError(t, resp, body, http.StatusBadRequest, "invalid",
+		"by must be group, operation, model, vendor, tier, status, day, run, lane, experiment, source, payer, tenant or variant")
+}

@@ -4,7 +4,8 @@
 name: python
 
 # The Python SDK in sdk/python: ruff, pyright strict and its tests, then the
-# shared SDK cases that sdk/python/cases.txt lists, with Client and AsyncClient.
+# shared SDK cases that sdk/python/cases.txt lists, with Client and AsyncClient,
+# each also through the official OpenAI client on its http_client().
 
 on:
   pull_request:
@@ -38,3 +39,7 @@ jobs:
         run: scripts/py-cases.sh
       - name: Shared SDK cases, async
         run: scripts/py-cases.sh --async
+      - name: Shared SDK cases, through the OpenAI client
+        run: scripts/py-cases.sh --via openai
+      - name: Shared SDK cases, async, through the OpenAI client
+        run: scripts/py-cases.sh --async --via openai

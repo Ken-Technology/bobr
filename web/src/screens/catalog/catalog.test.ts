@@ -1,0 +1,70 @@
+// Copyright 2026 The bobr Authors
+// SPDX-License-Identifier: Apache-2.0
+
+import { describe, expect, it } from 'vitest';
+import { ApiError } from '../../api/client';
+import { changeText, identityHref, notBuilt, priceCell, statusTone, subjectText } from './catalog';
+
+describe('subjectText', () => {
+  it('reads a model, an offer and anything else', () => {
+    expect(subjectText('model:acme/swift-3')).toEqual({ text: 'acme/swift-3', identity: 'acme/swift-3' });
+    expect(subjectText('offer:demo-a/swift-3')).toEqual({ text: 'demo-a/swift-3' });
+    expect(subjectText('family:acme/swift')).toEqual({ text: 'family:acme/swift' });
+  });
+});
+
+describe('changeText', () => {
+  it('says a created row was added', () => {
+    expect(changeText({ subject: 'model:acme/swift-4', field: '*', before: null, after: { id: 'acme/swift-4' } })).toBe('acme/swift-4 added');
+  });
+
+  it('writes a changed field from before to after', () => {
+    expect(changeText({ subject: 'offer:demo-a/swift-3', field: 'price.input', before: 3, after: 2.4 })).toBe('demo-a/swift-3 price.input: 3 to 2.4');
+    expect(changeText({ subject: 'model:acme/swift-3', field: 'status', before: 'preview', after: 'ga' })).toBe('acme/swift-3 status: preview to ga');
+    expect(changeText({ subject: 'model:acme/swift-3', field: 'family', before: null, after: 'acme/swift' })).toBe('acme/swift-3 family: null to acme/swift');
+    expect(changeText({ subject: 'offer:demo-a/swift-3', field: 'capabilities', before: { tools: false }, after: ['low', 'high'] }))
+      .toBe('demo-a/swift-3 capabilities: {"tools":false} to ["low","high"]');
+  });
+
+  it('cuts a long value to 60 characters', () => {
+    const long = 'x'.repeat(100);
+    const text = changeText({ subject: 'model:acme/swift-3', field: 'facts.note', before: 'short', after: long });
+    const after = text.slice(text.indexOf(' to ') + 4);
+    expect(after).toHaveLength(60);
+    expect(after).toBe('x'.repeat(57) + '...');
+    expect(changeText({ subject: 'model:acme/swift-3', field: 'n', before: 'y'.repeat(60), after: 1 })).toContain('y'.repeat(60) + ' to 1');
+  });
+});
+
+describe('priceCell', () => {
+  it('is the price, or "-" with none', () => {
+    expect(priceCell(2.4)).toBe('$2.40');
+    expect(priceCell(0.24)).toBe('$0.2400');
+    expect(priceCell(0)).toBe('-');
+    expect(priceCell(undefined)).toBe('-');
+  });
+});
+
+describe('identityHref', () => {
+  it('links an identity, split at the first slash only', () => {
+    expect(identityHref('acme/swift-3')).toBe('#/catalog/acme/swift-3');
+    expect(identityHref('acme/team/swift')).toBe('#/catalog/acme/team%2Fswift');
+  });
+});
+
+describe('notBuilt', () => {
+  it('is a 404 for a route the server does not have yet', () => {
+    expect(notBuilt(new ApiError(404, 'not_found', 'GET /admin/v1/catalog/diff is not built yet'))).toBe(true);
+    expect(notBuilt(new ApiError(404, 'not_found', 'catalog model acme/nope does not exist'))).toBe(false);
+    expect(notBuilt(new ApiError(500, 'internal', 'GET /admin/v1/catalog/diff is not built yet'))).toBe(false);
+    expect(notBuilt(new Error('is not built yet'))).toBe(false);
+  });
+});
+
+describe('statusTone', () => {
+  it('is ok for ga, a warning for another status, nothing with none', () => {
+    expect(statusTone('ga')).toBe('ok');
+    expect(statusTone('preview')).toBe('warn');
+    expect(statusTone('')).toBe('none');
+  });
+});
