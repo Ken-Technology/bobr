@@ -48,6 +48,8 @@ var contractArgs = map[string][]string{
 	"notice show": {"7"},
 	// query needs a measure (or a view).
 	"query": {"--measure", "calls"},
+	// otel replay's --since must be a time or a duration.
+	"otel replay": {"local", "--since", "1h"},
 }
 
 // contractFile is a registry file TestCLIContract writes, which contractLine passes for a File argument
@@ -60,6 +62,8 @@ var contractFile string
 var contractNotAudited = map[string]string{
 	"otel test": "sends one test span to the exporter; changes nothing",
 	"query":     "runs a read-only analytics query; changes nothing",
+
+	"otel replay": "exports stored calls again: it changes no config",
 }
 
 type contractRequest struct {
