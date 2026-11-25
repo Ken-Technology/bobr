@@ -1,0 +1,14 @@
+{
+  "name": "pick_option",
+  "description": "A pick is sent as X-Bobr-Pick, serves that model, and travels with the resolve that refreshes the config.",
+  "steps": [
+    {"sdk": {"op": "call", "operation": "support.pickable", "pick": "alt-1", "messages": [{"role": "user", "content": "Say hi"}]},
+     "expect": {"ok": true, "via": "gateway", "model": "alt-1", "vendor": "fake-a"}},
+    {"expect_gateway": {"route": "POST /v1/chat/completions", "count": 1, "last_header": {"X-Bobr-Pick": "alt-1"}}},
+    {"sdk": {"op": "flush"}, "expect": {"ok": true, "pending": 0}},
+    {"expect_gateway": {"route": "GET /admin/v1/resolve", "count": 1, "last_query": {"operation": "support.pickable", "pick": "alt-1"}}},
+    {"sdk": {"op": "resolve", "operation": "support.pickable", "pick": "alt-1"},
+     "expect": {"ok": true, "resolved": {"model_name": "alt-1", "picked": "alt-1"}}},
+    {"expect_ledger": {"count": 1, "rows": [{"operation": "support.pickable", "model": "alt-1", "picked": "alt-1", "status": "ok"}]}}
+  ]
+}
