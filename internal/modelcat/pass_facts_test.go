@@ -6,6 +6,7 @@ package modelcat
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"math"
 	"os"
 	"path/filepath"
@@ -28,7 +29,7 @@ const (
 
 // factsEnv is a dbEnv whose catalog file is demo-v3, with pass 10 the only pass and the basic gates and the build
 // gate the only gates, so a step another file adds does not change what these tests see. Project demo has vendor
-// fake-a (bound to demo-a) and vendor fake-m (bound to demo-a, its prices manual).
+// fake-a (bound to demo-a), vendor fake-b (bound to demo-b) and vendor fake-m (bound to demo-a, its prices manual).
 func factsEnv(t *testing.T) *dbEnv {
 	t.Helper()
 	onlyGates(t, basicAndBuild)
@@ -37,6 +38,7 @@ func factsEnv(t *testing.T) *dbEnv {
 	e := newDBEnv(t, config.Config{})
 	factsFile(t, e, "demo-v3.yaml")
 	factsPut(t, e, core.KindVendor, "fake-a", `{"adapter":"openai","base_url":"http://127.0.0.1:9/v1","catalog":{"provider":"demo-a","list":"off"}}`)
+	factsPut(t, e, core.KindVendor, "fake-b", `{"adapter":"openai","base_url":"http://127.0.0.1:9/v1","catalog":{"provider":"demo-b","list":"off"}}`)
 	factsPut(t, e, core.KindVendor, "fake-m",
 		`{"adapter":"openai","base_url":"http://127.0.0.1:9/v1","catalog":{"provider":"demo-a","list":"off","prices":"manual"}}`)
 	return e
@@ -417,5 +419,269 @@ func TestFactsEstimate(t *testing.T) {
 	}
 	if v, ok := raw.Predicted["delta_monthly_usd"]; !ok || v != nil {
 		t.Errorf("quiet-3's delta_monthly_usd is %v, want null", v)
+	}
+}
+
+// factsRoute is a route of one vendor per tier, each serving swift-3 with no price of its own.
+func factsRoute(vendors ...string) string {
+	tiers := make([]string, len(vendors))
+	for i, v := range vendors {
+		tiers[i] = `{"vendors":[{"vendor":"` + v + `","vendor_model":"swift-3"}]}`
+	}
+	return `[` + strings.Join(tiers, ",") + `]`
+}
+
+// factsLastReason is the reason of a model's newest change.
+func factsLastReason(t *testing.T, e *dbEnv, name string) string {
+	t.Helper()
+	changes, err := e.st.ListChanges(context.Background(), "demo", core.KindModel, name, 0, 1)
+	if err != nil || len(changes) != 1 {
+		t.Fatalf("%s's changes %+v %v", name, changes, err)
+	}
+	return changes[0].Reason
+}
+
+// A move builds swift-3 on fake-a and fake-b with the model's price demo-a's and no price on fake-b, whose offer is
+// the same. demo-v4 lowers demo-a's input only: the model's price follows demo-a, and fake-b, which was billed at the
+// model's price, keeps demo-b's 3 as its own; the notice gives the one change.
+func TestFactsSharedModelPrice(t *testing.T) {
+	e := factsEnv(t)
+	ctx := context.Background()
+	factsPut(t, e, core.KindModel, "swift-2", `{"catalog":"acme/swift-2","types":["chat"],"price":{"input":2,"output":8},`+
+		`"route":[{"vendors":[{"vendor":"fake-a","vendor_model":"swift-2"}]},{"vendors":[{"vendor":"fake-b","vendor_model":"swift-2"}]}]}`)
+	factsPut(t, e, core.KindFamily, "swift", `{"catalog_family":"acme/swift","current":"swift-2","follow":"latest"}`)
+	for _, vendor := range []string{"fake-a", "fake-b"} {
+		if _, err := e.st.PutListings(ctx, "demo", vendor, []core.Listing{
+			{Project: "demo", Vendor: vendor, VendorModel: "swift-2", ModelID: "acme/swift-2", MatchedBy: "offer"},
+			{Project: "demo", Vendor: vendor, VendorModel: "swift-3", ModelID: "acme/swift-3", MatchedBy: "offer"},
+		}, now); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if rr := factsRunOK(t, e); len(rr.Moves) != 1 || rr.Moves[0].ToModel != "swift-3" {
+		t.Fatalf("demo-v3 moves %+v, want one to swift-3", rr.Moves)
+	}
+	built, v1 := factsModel(t, e, "swift-3")
+	if built.Price.Input != 3 || built.Price.Source != "catalog" || len(built.Route) != 2 ||
+		built.Route[0].Vendors[0].Price != nil || built.Route[1].Vendors[0].Vendor != "fake-b" || built.Route[1].Vendors[0].Price != nil {
+		t.Fatalf("the built swift-3 %+v, want the model's price demo-a's and no price on fake-a or fake-b", built)
+	}
+
+	factsFile(t, e, "demo-v4.yaml")
+	factsRunOK(t, e)
+	m, v2 := factsModel(t, e, "swift-3")
+	if v2 != v1+1 || m.Price.Input != 2.4 || m.Price.Source != "catalog" || m.Route[0].Vendors[0].Price != nil {
+		t.Fatalf("swift-3 version %d: %+v, want the model's price at input 2.4 and fake-a billed at it", v2, m)
+	}
+	if p := m.Route[1].Vendors[0].Price; p == nil || p.Input != 3 || p.Output != 12 || p.Source != "catalog" || p.SourceURL != factsSourceURL {
+		t.Fatalf("fake-b's price %+v, want demo-b's input 3 as its own", p)
+	}
+	if r := factsLastReason(t, e, "swift-3"); r != "catalog facts from "+factsSourceURL+": model input $3 -> $2.4; fake-b keeps its price" {
+		t.Errorf("the reason %q", r)
+	}
+	notices := factsNotices(t, e, "price.changed")
+	if len(notices) != 1 || !slices.Equal(factsData(t, notices[0]).Changes, []priceTextChange{{Where: "model", Field: "input", Before: 3, After: 2.4}}) {
+		t.Fatalf("notices %+v, want one with the model's input", notices)
+	}
+}
+
+// A catalog that changes only demo-b's price changes fake-b's bill, though fake-b had no price of its own, and the
+// notice names fake-b.
+func TestFactsOtherVendorPrice(t *testing.T) {
+	e := factsEnv(t)
+	factsPut(t, e, core.KindModel, "swift-3", `{"catalog":"acme/swift-3","types":["chat"],`+
+		`"capabilities":{"context_window":128000,"max_output_tokens":8192},"price":`+factsCatalogPrice+`,"route":`+factsRoute("fake-a", "fake-b")+`}`)
+	// demo-v3 with demo-b's swift-3 input at 3.3: the last swift-3 price before swift-4 is demo-b's.
+	v3 := string(demoFile(t, "demo-v3.yaml"))
+	cut := strings.Index(v3, "- id: acme/swift-4")
+	at := strings.LastIndex(v3[:cut], "price: {input: 3, output: 12}")
+	factsWriteFile(t, e, []byte(v3[:at]+"price: {input: 3.3, output: 12}"+v3[at+len("price: {input: 3, output: 12}"):]))
+	factsRunOK(t, e)
+
+	m, v := factsModel(t, e, "swift-3")
+	if v != 2 || m.Price.Input != 3 || m.Route[0].Vendors[0].Price != nil {
+		t.Fatalf("swift-3 version %d: %+v, want the model's price kept and fake-a billed at it", v, m)
+	}
+	if p := m.Route[1].Vendors[0].Price; p == nil || p.Input != 3.3 || p.Source != "catalog" {
+		t.Fatalf("fake-b's price %+v, want demo-b's input 3.3", p)
+	}
+	if r := factsLastReason(t, e, "swift-3"); r != "catalog facts from "+factsSourceURL+": fake-b input $3 -> $3.3" {
+		t.Errorf("the reason %q", r)
+	}
+	notices := factsNotices(t, e, "price.changed")
+	if len(notices) != 1 || !slices.Equal(factsData(t, notices[0]).Changes, []priceTextChange{{Where: "fake-b", Field: "input", Before: 3, After: 3.3}}) {
+		t.Fatalf("notices %+v, want one naming fake-b", notices)
+	}
+	if !strings.Contains(notices[0].Text, "\nPrice per million tokens on fake-b: input $3 -> $3.3.\n") {
+		t.Errorf("notice text %q", notices[0].Text)
+	}
+}
+
+// A vendor the catalog never writes (its prices manual, or not bound) that was billed at the model's catalog price
+// keeps that bill when the model's price follows another vendor's offer.
+func TestFactsUnwrittenVendorsKeepTheirBill(t *testing.T) {
+	e := factsEnv(t)
+	factsPut(t, e, core.KindVendor, "fake-u", `{"adapter":"openai","base_url":"http://127.0.0.1:9/v1"}`)
+	factsPut(t, e, core.KindModel, "swift-3", `{"catalog":"acme/swift-3","types":["chat"],`+
+		`"capabilities":{"context_window":128000,"max_output_tokens":8192},"price":`+factsCatalogPrice+`,"route":`+factsRoute("fake-a", "fake-m", "fake-u")+`}`)
+	factsFile(t, e, "demo-v4.yaml")
+	factsRunOK(t, e)
+
+	m, v := factsModel(t, e, "swift-3")
+	if v != 2 || m.Price.Input != 2.4 || m.Route[0].Vendors[0].Price != nil {
+		t.Fatalf("swift-3 version %d: %+v, want the model's price at 2.4", v, m)
+	}
+	want := core.Price{Input: 3, Output: 12, Source: "catalog", SourceURL: factsSourceURL, AsOf: factsAsOf}
+	for _, tier := range m.Route[1:] {
+		if rv := tier.Vendors[0]; rv.Price == nil || !reflect.DeepEqual(*rv.Price, want) {
+			t.Errorf("%s's price %+v, want the model's old price %+v", rv.Vendor, rv.Price, want)
+		}
+	}
+	if r := factsLastReason(t, e, "swift-3"); r != "catalog facts from "+factsSourceURL+": model input $3 -> $2.4; fake-m keeps its price; fake-u keeps its price" {
+		t.Errorf("the reason %q", r)
+	}
+	notices := factsNotices(t, e, "price.changed")
+	if len(notices) != 1 || !slices.Equal(factsData(t, notices[0]).Changes, []priceTextChange{{Where: "model", Field: "input", Before: 3, After: 2.4}}) {
+		t.Fatalf("notices %+v, want one with the model's input only", notices)
+	}
+}
+
+// A price a listing set (source listing) follows the listing, and with no source URL the reason names the vendor's
+// base URL, where its list came from.
+func TestFactsListingPrice(t *testing.T) {
+	e := factsEnv(t)
+	ctx := context.Background()
+	factsPut(t, e, core.KindVendor, "fake-l", `{"adapter":"openai","base_url":"http://127.0.0.1:9/fake-l/v1","catalog":{"provider":"demo-l","list":"off"}}`)
+	if _, err := e.st.PutListings(ctx, "demo", "fake-l", []core.Listing{{Project: "demo", Vendor: "fake-l", VendorModel: "swift-3",
+		ModelID: "acme/swift-3", MatchedBy: "person", Facts: json.RawMessage(`{"price":{"input":2,"output":9}}`)}}, now); err != nil {
+		t.Fatal(err)
+	}
+	factsPut(t, e, core.KindModel, "listed-3", `{"catalog":"acme/swift-3","types":["chat"],`+
+		`"capabilities":{"context_window":128000,"max_output_tokens":8192},"price":{"input":2.5,"output":9,"source":"listing"},"route":`+factsRoute("fake-l")+`}`)
+	factsRunOK(t, e)
+
+	m, v := factsModel(t, e, "listed-3")
+	if want := (core.Price{Input: 2, Output: 9, Source: "listing"}); v != 2 || !reflect.DeepEqual(m.Price, want) {
+		t.Fatalf("listed-3 version %d at %+v, want %+v", v, m.Price, want)
+	}
+	if r := factsLastReason(t, e, "listed-3"); r != "catalog facts from http://127.0.0.1:9/fake-l/v1: model input $2.5 -> $2" {
+		t.Errorf("the reason %q", r)
+	}
+	if n := factsNotices(t, e, "price.changed"); len(n) != 1 || n[0].Subject != "model:listed-3" {
+		t.Errorf("notices %+v, want one on listed-3", n)
+	}
+}
+
+// factsHookStore is a store whose GetObject of a model runs after on the model's name once it has read it.
+type factsHookStore struct {
+	core.Store
+	after func(name string) error
+}
+
+func (h factsHookStore) GetObject(ctx context.Context, project string, kind core.Kind, name string) (*core.Object, error) {
+	obj, err := h.Store.GetObject(ctx, project, kind, name)
+	if err == nil && kind == core.KindModel {
+		err = h.after(name)
+	}
+	return obj, err
+}
+
+// factsThree are models a-3, b-3 and c-3 at demo-v3's price, with demo-v4's offers read, the snapshot fresh and the
+// pass's store hooked.
+func factsThree(t *testing.T, after func(name string) error) *dbEnv {
+	t.Helper()
+	e := factsEnv(t)
+	factsFile(t, e, "demo-v4.yaml")
+	factsRunOK(t, e)
+	for _, name := range []string{"a-3", "b-3", "c-3"} {
+		factsPut(t, e, core.KindModel, name, factsSwift3(factsCatalogPrice))
+	}
+	if err := e.s.registry.Refresh(context.Background(), "demo"); err != nil {
+		t.Fatal(err)
+	}
+	e.s.store = factsHookStore{Store: e.st, after: after}
+	return e
+}
+
+// An error on one model does not stop the others, and a model a person wrote while the pass read it is skipped,
+// with no notice, until the next run.
+func TestFactsErrorAndConflict(t *testing.T) {
+	var e *dbEnv
+	e = factsThree(t, func(name string) error {
+		switch name {
+		case "a-3":
+			return errors.New("the test's store fails")
+		case "b-3":
+			factsPut(t, e, core.KindModel, "b-3", factsSwift3(`{"input":5,"output":12,"source":"manual"}`))
+		}
+		return nil
+	})
+	rr := &RunResult{Run: core.CatalogRun{Status: "ok"}}
+	if err := factsPass(context.Background(), e.s, "demo", rr, RunOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	if m, v := factsModel(t, e, "a-3"); v != 1 || m.Price.Input != 3 {
+		t.Errorf("a-3 is version %d at %v, want 1 at 3: its read failed", v, m.Price.Input)
+	}
+	if m, v := factsModel(t, e, "b-3"); v != 2 || m.Price.Input != 5 || m.Price.Source != "manual" {
+		t.Errorf("b-3 is version %d at %+v, want the person's version 2", v, m.Price)
+	}
+	if m, v := factsModel(t, e, "c-3"); v != 2 || m.Price.Input != 2.4 {
+		t.Errorf("c-3 is version %d at %v, want 2 at 2.4", v, m.Price.Input)
+	}
+	if n := factsNotices(t, e, "price.changed"); len(n) != 1 || n[0].Subject != "model:c-3" || len(rr.Notices) != 1 {
+		t.Errorf("notices %+v (run %+v), want one on c-3", n, rr.Notices)
+	}
+}
+
+// A pass whose context ends stops at the next model and says why.
+func TestFactsStopsWhenCanceled(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	e := factsThree(t, func(name string) error {
+		if name == "a-3" {
+			cancel()
+		}
+		return nil
+	})
+	if err := factsPass(ctx, e.s, "demo", &RunResult{Run: core.CatalogRun{Status: "ok"}}, RunOptions{}); !errors.Is(err, context.Canceled) {
+		t.Fatalf("the pass answered %v, want context canceled", err)
+	}
+	for _, name := range []string{"b-3", "c-3"} {
+		if _, v := factsModel(t, e, name); v != 1 {
+			t.Errorf("%s is version %d, want 1", name, v)
+		}
+	}
+}
+
+// The reason names the first source URL and how many more, and is cut to 500 characters; a unit kind change is a
+// change the notice gives.
+func TestFactsReason(t *testing.T) {
+	var w factsWrite
+	w.price("model", "https://example.com/a", core.Price{Input: 3}, core.Price{Input: 2.4})
+	w.price("fake-b", "https://example.com/b", core.Price{Output: 12}, core.Price{Output: 10})
+	w.price("fake-c", "https://example.com/c", core.Price{Input: 1, Source: "catalog"}, core.Price{Input: 1, Source: "listing"})
+	w.price("fake-d", "https://example.com/a", core.Price{CacheRead: 0}, core.Price{CacheRead: 0.3})
+	want := "catalog facts from https://example.com/a and 2 more: model input $3 -> $2.4; fake-b output $12 -> $10; " +
+		"fake-c source catalog -> listing; fake-d cache read unset -> $0.3"
+	if got := w.reason(); got != want {
+		t.Errorf("reason %q\nwant %q", got, want)
+	}
+
+	var long factsWrite
+	for range 40 {
+		long.price("fake-é", "https://example.com/a", core.Price{Input: 3}, core.Price{Input: 2.4})
+	}
+	if got := []rune(long.reason()); len(got) != factsReasonMax || !strings.HasPrefix(string(got), "catalog facts from https://example.com/a: fake-é input") {
+		t.Errorf("a long reason has %d characters: %q", len(got), string(got))
+	}
+
+	var kind factsWrite
+	kind.price("fake-a", "", core.Price{PerUnit: 0.01, UnitKind: "image"}, core.Price{PerUnit: 0.01, UnitKind: "second"})
+	if want := []priceTextChange{{Where: "fake-a", Field: "unit_kind", BeforeKind: "image", AfterKind: "second"}}; !slices.Equal(kind.changes, want) {
+		t.Errorf("a unit kind change records %+v, want %+v", kind.changes, want)
+	}
+	if !slices.Equal(kind.parts, []string{"fake-a unit kind image -> second"}) {
+		t.Errorf("a unit kind change says %q", kind.parts)
 	}
 }

@@ -67,7 +67,7 @@ func pricerModelVersion(t *testing.T, srv *servertest.Server, name string) int64
 // The workstream's acceptance step 11: the catalog file lowers demo-a's input price for swift-3 from 3 to 2.4 and
 // the demo source syncs. swift-3, with its prices from the catalog as a move builds it, gets a new version at input
 // 2.4, source catalog, with the file's source URL; bobr price history shows it; one price.changed notice says so;
-// small-1, whose price has no source, is unchanged.
+// fake-b, billed at the model's price before, keeps demo-b's 3; small-1, whose price has no source, is unchanged.
 func TestCatalogPricesStep(t *testing.T) {
 	dir := t.TempDir()
 	pricerDemoFile(t, dir, "demo-v3.yaml")
@@ -79,13 +79,15 @@ func TestCatalogPricesStep(t *testing.T) {
 	srv.RegisterSlice(t, fakevendor.Start(t), nil)
 	srv.MustCLI(t, "set", "catalog_source", "demo", "--spec", `{"kind":"file","location":"demo.yaml"}`, "--reason", "the demo catalog")
 	srv.MustCLI(t, "set", "vendor", "fake-a", "--patch", `{"catalog":{"provider":"demo-a","list":"off"}}`, "--reason", "fake-a serves demo-a")
+	srv.MustCLI(t, "set", "vendor", "fake-b", "--patch", `{"catalog":{"provider":"demo-b","list":"off"}}`, "--reason", "fake-b serves demo-b")
 	srv.MustCLI(t, "catalog", "sync", "--source", "demo")
 	asOf := clock.Now().Format(time.DateOnly)
-	// swift-3 as a move builds it from demo-v3: fake-a at demo-a's swift-3, the price demo-a's offer, source catalog.
+	// swift-3 as a move builds it from demo-v3: fake-a then fake-b at swift-3, the price demo-a's offer, source catalog,
+	// and no price on fake-b, whose offer is the same.
 	srv.MustCLI(t, "set", "model", "swift-3", "--reason", "swift-3 as a move builds it", "--spec",
 		`{"catalog":"acme/swift-3","types":["chat"],"capabilities":{"context_window":128000,"max_output_tokens":8192},`+
 			`"price":{"input":3,"output":12,"source":"catalog","source_url":"https://example.com/acme/catalog","as_of":"`+asOf+`"},`+
-			`"route":[{"vendors":[{"vendor":"fake-a","vendor_model":"swift-3"}]}]}`)
+			`"route":[{"vendors":[{"vendor":"fake-a","vendor_model":"swift-3"}]},{"vendors":[{"vendor":"fake-b","vendor_model":"swift-3"}]}]}`)
 	smallV, swiftV := pricerModelVersion(t, srv, "small-1"), pricerModelVersion(t, srv, "swift-3")
 
 	pricerDemoFile(t, dir, "demo-v4.yaml")
@@ -117,6 +119,10 @@ func TestCatalogPricesStep(t *testing.T) {
 		after.Price.Source != "catalog" || after.Price.SourceURL != "https://example.com/acme/catalog" ||
 		!strings.Contains(c.Reason, "https://example.com/acme/catalog") {
 		t.Errorf("the newest price change %+v with price %+v", c, after.Price)
+	}
+	if len(after.Route) != 2 || after.Route[0].Vendors[0].Price != nil || after.Route[1].Vendors[0].Price == nil ||
+		after.Route[1].Vendors[0].Price.Input != 3 || after.Route[1].Vendors[0].Price.Source != "catalog" {
+		t.Errorf("swift-3's route after demo-v4 %+v, want fake-a billed at the model's price and fake-b at its own 3", after.Route)
 	}
 	if out := srv.MustCLI(t, "price", "history", "swift-3"); !strings.Contains(out, "input 2.4, output 12") {
 		t.Errorf("bobr price history swift-3:\n%s", out)

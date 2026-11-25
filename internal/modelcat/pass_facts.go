@@ -107,6 +107,9 @@ func factsPass(ctx context.Context, s *Service, project string, rr *RunResult, o
 	}
 	wrote := false
 	for _, name := range names {
+		if ctx.Err() != nil {
+			break // shutting down: the models left wait for the next run
+		}
 		w, err := f.model(ctx, name)
 		wrote = wrote || w
 		switch {
@@ -119,9 +122,11 @@ func factsPass(ctx context.Context, s *Service, project string, rr *RunResult, o
 		}
 	}
 	if wrote {
-		return s.registry.Refresh(ctx, project)
+		if err := s.registry.Refresh(ctx, project); err != nil {
+			return err
+		}
 	}
-	return nil
+	return ctx.Err()
 }
 
 // factsRun is one project's pass: the snapshot it read, its live listings and the catalog rows read so far.
@@ -139,6 +144,7 @@ type factsRun struct {
 type factsPrice struct {
 	at    [2]int // the tier and the entry in it
 	price core.Price
+	from  string // where it was read, for the write's reason (factsRun.from)
 }
 
 // factsWrite is what one model write changes: the reason's parts, and the changed amounts with where they were read.
@@ -150,26 +156,37 @@ type factsWrite struct {
 	asOf      string
 }
 
-// price records one price change.
-func (w *factsWrite) price(where string, before, after core.Price) {
-	amounts := factsAmountChanges(where, before, after)
+// price records one price change, read from from. A change of an amount or the unit kind is a change the notice
+// gives; one of the source alone is not. An entry that takes the price it was billed at as its own (no change at
+// all) "keeps its price".
+func (w *factsWrite) price(where, from string, before, after core.Price) {
+	changes := factsAmountChanges(where, before, after)
+	if before.UnitKind != after.UnitKind {
+		changes = append(changes, priceTextChange{Where: where, Field: priceTextUnitKind, BeforeKind: before.UnitKind,
+			AfterKind: after.UnitKind})
+	}
 	var said []string
-	if len(amounts) > 0 {
-		said = append(said, priceTextAmounts(amounts))
+	if len(changes) > 0 {
+		said = append(said, priceTextAmounts(changes))
 		if len(w.changes) == 0 {
 			w.sourceURL, w.asOf = after.SourceURL, after.AsOf
 		}
-		w.changes = append(w.changes, amounts...)
-	}
-	if before.UnitKind != after.UnitKind {
-		said = append(said, fmt.Sprintf("unit kind %q -> %q", before.UnitKind, after.UnitKind))
+		w.changes = append(w.changes, changes...)
 	}
 	if before.Source != after.Source {
 		said = append(said, fmt.Sprintf("source %s -> %s", before.Source, after.Source))
 	}
+	if len(said) == 0 {
+		said = append(said, "keeps its price")
+	}
 	w.parts = append(w.parts, where+" "+strings.Join(said, ", "))
-	if after.SourceURL != "" && !slices.Contains(w.urls, after.SourceURL) {
-		w.urls = append(w.urls, after.SourceURL)
+	w.from(from)
+}
+
+// from adds a place the write read from, once.
+func (w *factsWrite) from(from string) {
+	if from != "" && !slices.Contains(w.urls, from) {
+		w.urls = append(w.urls, from)
 	}
 }
 
@@ -229,7 +246,7 @@ func (f *factsRun) model(ctx context.Context, name string) (bool, error) {
 				found = append(found, offer)
 			}
 			if p, ok := f.newPrice(rv, offer, ok); ok {
-				news = append(news, factsPrice{at: [2]int{ti, vi}, price: p})
+				news = append(news, factsPrice{at: [2]int{ti, vi}, price: p, from: f.from(rv.Vendor, p)})
 			}
 		}
 	}
@@ -237,28 +254,52 @@ func (f *factsRun) model(ctx context.Context, name string) (bool, error) {
 	var w factsWrite
 	// The model's own price: the new price of the first entry billed at it (no price of its own), else of the first
 	// entry that has one.
-	if factsFollowed(old.Price.Source) && len(news) > 0 {
-		pick := news[0].price
+	followModel := factsFollowed(old.Price.Source)
+	if followModel && len(news) > 0 {
+		pick := news[0]
 		for _, n := range news {
 			if old.Route[n.at[0]].Vendors[n.at[1]].Price == nil {
-				pick = n.price
+				pick = n
 				break
 			}
 		}
-		if factsDiffers(old.Price, pick) {
-			next.Price = pick
-			w.price(priceTextWhereModel, old.Price, pick)
+		if factsDiffers(old.Price, pick.price) {
+			next.Price = pick.price
+			w.price(priceTextWhereModel, pick.from, old.Price, pick.price)
 		}
 	}
-	// Each route entry's own price.
+	// Each route entry, in route order. An entry with a price of its own follows its offer when that price is the
+	// catalog's. An entry with none is billed at the model's price: when that is the catalog's, the entry's price
+	// afterwards is its own new price, or with none (no offer, or a vendor never written) the model's old price, so
+	// a change read for one vendor never moves another vendor's bill; when that differs from the model's new price,
+	// the entry takes it as its own.
+	newAt := make(map[[2]int]factsPrice, len(news))
 	for _, n := range news {
-		rv := &next.Route[n.at[0]].Vendors[n.at[1]]
-		if rv.Price == nil || !factsFollowed(rv.Price.Source) || !factsDiffers(*rv.Price, n.price) {
-			continue
+		newAt[n.at] = n
+	}
+	for ti := range next.Route {
+		for vi := range next.Route[ti].Vendors {
+			rv := &next.Route[ti].Vendors[vi]
+			n, has := newAt[[2]int{ti, vi}]
+			switch {
+			case rv.Price == nil:
+				if !followModel {
+					continue
+				}
+				after, from := old.Price, ""
+				if has {
+					after, from = n.price, n.from
+				}
+				if factsDiffers(after, next.Price) {
+					rv.Price = &after
+					w.price(rv.Vendor, from, old.Price, after)
+				}
+			case has && factsFollowed(rv.Price.Source) && factsDiffers(*rv.Price, n.price):
+				before, after := *rv.Price, n.price
+				rv.Price = &after
+				w.price(rv.Vendor, n.from, before, after)
+			}
 		}
-		before, after := *rv.Price, n.price
-		rv.Price = &after
-		w.price(rv.Vendor, before, after)
 	}
 	// The limits, as a built model takes them: the smallest above 0 of the route's offers, else the identity's.
 	cw := smallest(found, func(o core.Offer) int { return cmp.Or(o.ContextWindow, o.Capabilities.ContextWindow) }, identity.ContextWindow)
@@ -276,10 +317,11 @@ func (f *factsRun) model(ctx context.Context, name string) (bool, error) {
 	}
 	if len(w.urls) == 0 {
 		for _, o := range found {
-			if u := cmp.Or(o.SourceURL, o.Price.SourceURL); u != "" && !slices.Contains(w.urls, u) {
-				w.urls = append(w.urls, u)
-			}
+			w.from(cmp.Or(o.SourceURL, o.Price.SourceURL))
 		}
+	}
+	if len(w.urls) == 0 {
+		w.from("catalog model " + old.Catalog) // limits from an identity no offer names a URL for
 	}
 
 	raw, err := json.Marshal(next)
@@ -291,7 +333,7 @@ func (f *factsRun) model(ctx context.Context, name string) (bool, error) {
 		Reason: w.reason(), Actor: "catalog", ActorKind: "system", ExpectedVersion: &version}); err != nil {
 		return false, err
 	}
-	if len(w.changes) > 0 {
+	if len(w.changes) > 0 { // an amount or a unit kind; limits alone send none
 		f.notice(ctx, name, old, next, w)
 	}
 	return true, nil
@@ -358,6 +400,15 @@ func (f *factsRun) offerOf(rv core.RouteVendor, offers []core.Offer) (core.Offer
 		}
 	}
 	return core.Offer{}, false
+}
+
+// from is where a new price was read, for a write's reason: its source URL; for a listing price with none, the
+// vendor's base URL, where its list came from, else "the <vendor> listing".
+func (f *factsRun) from(vendor string, p core.Price) string {
+	if p.SourceURL != "" || p.Source != "listing" {
+		return p.SourceURL
+	}
+	return cmp.Or(f.snap.Vendors[vendor].BaseURL, "the "+vendor+" listing")
 }
 
 // newPrice is a route entry's new price by the rule of a built model (buildPrice): the offer's, source catalog,
