@@ -87,6 +87,34 @@ A call or stream made while an `Activity` is current joins that activity's trace
 
 The client's own `HttpClient` adds no trace headers of its own (its handler's `ActivityHeadersPropagator` is null), so bobr gets exactly that pair. Give an `HttpClient` you pass in the same, or .NET may add the current activity's `tracestate` beside a `TraceParent` you set.
 
+## Picks, privacy and tenant keys
+
+A call may pick a model from its operation's allow-list (`Pick`, sent as `X-Bobr-Pick`) and require a privacy level of the vendor that serves it (`Privacy`, sent as `X-Bobr-Privacy`). When no vendor meets the requirement, bobr refuses the call with `privacy_unmet` and sends the prompt nowhere. A region is 1 to 64 characters of `a-z`, `0-9` and `-`; the client refuses any other with `invalid` before sending. The result says who paid for the call (`Payer`, `operator` or `tenant`, `""` on a stream and a direct call) and which requirement it met (`Privacy`).
+
+```csharp
+var res = await bobr.CallAsync(new CallRequest
+{
+    Operation = "support.reply",
+    Messages = [new Message("user", "Where is my order?")],
+    Tenant = "acme",
+    Pick = "small-2",
+    Privacy = new PrivacyNeed { Zdr = true, NoTraining = true, Regions = ["eu"] },
+});
+Console.WriteLine($"{res.Payer} {res.Privacy}"); // tenant zdr, no-training, region=eu
+```
+
+While the gateway is down, a call with a pick or a privacy requirement falls back only on the config resolved for exactly that pick and requirement. bobr marks a config resolved with a requirement, or for a tenant with its own key, `no_direct_fallback`, so such a call fails with `gateway_unreachable` rather than go to a vendor on your key.
+
+`bobr.TenantKeys` and `bobr.Picks` manage tenants' own vendor keys and stored picks through bobr's admin API. Each sends one request with the client's key, never retries and never falls back. Every write takes an `Audit` with the reason it needs, and optionally `OnBehalfOf` and `DryRun`. A tenant key goes only in the body of the request that sets it: read it from your secret store, never write it in code.
+
+```csharp
+await bobr.TenantKeys.SetAsync("acme", "fake-a", Environment.GetEnvironmentVariable("ACME_FAKE_A_KEY")!,
+    new Audit("acme brings its own key"), claims: new TenantKeyClaims(Zdr: "account", Evidence: "acme's signed DPA"));
+await bobr.TenantKeys.SetModeAsync("acme", "fake-a", "exclusive", new Audit("acme's calls never use our key"));
+var keys = await bobr.TenantKeys.ListAsync("acme"); // each with Hint, Mode and Health; never the key
+await bobr.Picks.SetAsync(new PickScope(Operation: "support.reply", Tenant: "acme"), "small-2", new Audit("acme asked for small-2"));
+```
+
 ## Errors
 
 Every failure is a `BobrException`:
@@ -98,7 +126,9 @@ Every failure is a `BobrException`:
 | `Status` | the HTTP status; 0 when there was no HTTP answer |
 | `RetryAfter` | the `Retry-After` header; `TimeSpan.Zero` when absent |
 | `CallId` | the `X-Bobr-Call-Id` header; `""` when absent |
-| `Retryable` | true only when bobr says a retry may succeed |
+| `Retryable` | true only when bobr says a retry may succeed; never for the final codes below |
+
+Four codes of bobr's are final: `privacy_unmet`, `pick_not_allowed`, `tenant_key_required` and `tenant_key_rejected` (the tenant's own key was refused by its vendor). They are never retryable and never a reason to call the vendor directly, even in an answer without `X-Bobr-Call-Id`: that would send the prompt to a vendor that does not meet the requirement, or on your key instead of the tenant's.
 
 The client never retries. An answer with a call id is final: the gateway already tried the route, and a retry would bill the call again. The app reads `Retryable` and `RetryAfter` and decides. A cancelled `CancellationToken` throws `OperationCanceledException` and never falls back.
 

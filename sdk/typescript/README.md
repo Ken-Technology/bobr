@@ -80,6 +80,36 @@ With no cached config, or no key for that vendor, the call fails with `gateway_u
 
 When your app traces with OpenTelemetry, a call or stream made inside a span joins that span's trace with no code change. When you set no `traceparent`, the client sends the active span's `traceparent`, and its `tracestate` when that is printable ASCII of at most 512 bytes, so bobr's spans for the call land in your trace. This needs `@opentelemetry/api` 1.1 or later, an optional peer dependency the client loads on its first call, and a registered context manager, which any OpenTelemetry SDK sets up. Without them a call carries no trace context and works as before. A `traceparent` you set yourself, with your `tracestate` when you set one, overrides the active span; a `tracestate` without a `traceparent` is never sent. Every result carries `traceId`: bobr's `X-Bobr-Trace-Id` (`""` when absent), or on a direct call the trace id of its ledger row.
 
+## Picks, privacy and tenant keys
+
+A call may pick a model from its operation's allow-list (`pick`, sent as `X-Bobr-Pick`) and require a privacy level of the vendor that serves it (`privacy`, sent as `X-Bobr-Privacy`). When no vendor meets the requirement, bobr refuses the call with `privacy_unmet` and sends the prompt nowhere. A region is 1 to 64 characters of `a-z`, `0-9` and `-`; the client refuses any other with `invalid` before sending. The result says who paid for the call (`payer`, `operator` or `tenant`, `""` on a stream and a direct call) and which requirement it met (`privacy`).
+
+```ts
+const res = await bobr.call({
+  operation: "support.reply",
+  messages: [{ role: "user", content: "Where is my order?" }],
+  tenant: "acme",
+  pick: "small-2",
+  privacy: { zdr: true, noTraining: true, regions: ["eu"] },
+});
+console.log(res.payer, res.privacy); // "tenant", "zdr, no-training, region=eu"
+```
+
+While the gateway is down, a call with a pick or a privacy requirement falls back only on the config resolved for exactly that pick and requirement. bobr marks a config resolved with a requirement, or for a tenant with its own key, `no_direct_fallback`, so such a call fails with `gateway_unreachable` rather than go to a vendor on your key.
+
+`bobr.tenantKeys` and `bobr.picks` manage tenants' own vendor keys and stored picks through bobr's admin API. Each sends one request with the client's key, never retries and never falls back. Every write needs a `reason` and takes `onBehalfOf` and `dryRun`. A tenant key goes only in the body of the request that sets it: read it from your secret store, never write it in code.
+
+```ts
+await bobr.tenantKeys.set("acme", "fake-a", {
+  key: process.env.ACME_FAKE_A_KEY!,
+  privacy: { zdr: "account", evidence: "acme's signed DPA" },
+  reason: "acme brings its own key",
+});
+await bobr.tenantKeys.setMode("acme", "fake-a", "exclusive", { reason: "acme's calls never use our key" });
+const { keys } = await bobr.tenantKeys.list("acme"); // each with hint, mode and health; never the key
+await bobr.picks.set({ operation: "support.reply", tenant: "acme", model: "small-2", reason: "acme asked for small-2" });
+```
+
 ## Errors
 
 Every error is a `BobrError` with these fields:
@@ -91,9 +121,11 @@ Every error is a `BobrError` with these fields:
 | `status` | the HTTP status; 0 when there was no HTTP answer |
 | `retryAfterMs` | the `Retry-After` header in milliseconds; 0 when absent |
 | `callId` | bobr's call id, `""` when absent |
-| `retryable` | true only when bobr says a retry may succeed (`x-should-retry: true`) |
+| `retryable` | true only when bobr says a retry may succeed (`x-should-retry: true`); never for the final codes below |
 
 The SDK's own codes: `gateway_unreachable` (the gateway is down and the client cannot call the vendor directly), `vendor_error` (the direct call to the vendor failed; `status` is the vendor's), `timeout` (no response headers within `timeoutMs`), `stream_error` (a stream broke before its end) and `bad_response` (a 200 answer that is not a JSON object).
+
+Four codes of bobr's are final: `privacy_unmet`, `pick_not_allowed`, `tenant_key_required` and `tenant_key_rejected` (the tenant's own key was refused by its vendor). They are never retryable and never a reason to call the vendor directly, even in an answer without `X-Bobr-Call-Id`: that would send the prompt to a vendor that does not meet the requirement, or on your key instead of the tenant's.
 
 The SDK never retries. bobr already walked the operation's route, and a retry could bill the call twice. Your app decides from `retryable` and `retryAfterMs`.
 
