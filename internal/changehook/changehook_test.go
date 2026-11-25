@@ -587,6 +587,47 @@ func TestPurgeWakesDelivery(t *testing.T) {
 	}
 }
 
+// TestChangehookCachePurge: the change row a real purge writes reaches the change webhook like any other, and
+// a dry run sends nothing.
+func TestChangehookCachePurge(t *testing.T) {
+	ctx := context.Background()
+	st, _ := hookStore(t, &http.Client{}, nil)
+	hooks := newHookReceiver(t)
+	hookPut(t, st, core.KindSettings, "project", hookURL(hooks.URL))
+	st.Wait()
+	at := time.Now().UTC()
+	entry := core.CacheEntry{Key: bytes.Repeat([]byte{1}, 32), BaseKey: bytes.Repeat([]byte{2}, 32), Project: "demo",
+		Scope: core.CacheScopeOfTenant("t1"), Operation: "support.reply", Variant: "default", Answer: []byte("sealed"),
+		SizeBytes: 6, SourceCallID: core.NewID(), Vendor: "fake-a", VendorModel: "small-1", CreatedAt: at, ExpiresAt: at.Add(time.Hour)}
+	if err := st.PutCacheEntries(ctx, []core.CacheEntry{entry}); err != nil {
+		t.Fatal(err)
+	}
+	audit := core.Audit{Reason: "test", Actor: "admin", ActorKind: "key"}
+
+	if n, ch, err := st.PurgeCacheEntries(ctx, "demo", core.CachePurgeFilter{All: true}, true, audit); err != nil || n != 1 || ch != nil {
+		t.Fatalf("dry run: %d, change %v, %v", n, ch, err)
+	}
+	st.Wait()
+	n, ch, err := st.PurgeCacheEntries(ctx, "demo", core.CachePurgeFilter{All: true}, false, audit)
+	if err != nil || n != 1 || ch == nil || ch.ID == 0 {
+		t.Fatalf("purge: %d, change %v, %v", n, ch, err)
+	}
+	st.Wait()
+
+	bodies, _, _ := hooks.got()
+	// The first delivery is the settings write that set the webhook.
+	if len(bodies) != 2 {
+		t.Fatalf("%d deliveries, want the settings write and the purge", len(bodies))
+	}
+	var got core.Change
+	if err := json.Unmarshal(bodies[1], &got); err != nil {
+		t.Fatal(err)
+	}
+	if got.ID != ch.ID || got.Kind != core.KindCache || got.Name != "all" || got.Reason != "test" {
+		t.Fatalf("delivered %+v, want change %d of kind cache", got, ch.ID)
+	}
+}
+
 func TestBackoff(t *testing.T) {
 	s := Wrap(nil, nil, nil, nil)
 	for tries, want := range []time.Duration{time.Second, 2 * time.Second, 4 * time.Second, 8 * time.Second} {

@@ -43,6 +43,26 @@ bobr's registry decides the model, the vendor, the max tokens and the thinking l
 
 The URL must be an http or https URL with no user name or password; the constructor throws a `TypeError` for anything else. Other options: `timeoutMs` (default 60000; it bounds the wait for the response headers), `resolveTtlMs` (default 300000), `vendorKeys`, `configPath` and `fetch`.
 
+## Response cache
+
+When the operation's settings turn the gateway's response cache on, a call may be answered from a stored answer. A call can steer it with `cache`, sent as `X-Bobr-Cache-Control`:
+
+- `noCache: true` - skip the stored answer, call the vendor and store the fresh one.
+- `noStore: true` - do not store this answer.
+- `maxAgeSeconds` - accept only a stored answer younger than this many seconds, a whole number from 0 to 31536000 (any other is not sent).
+
+```ts
+const res = await bobr.call({
+  operation: "support.reply",
+  messages: [{ role: "user", content: "Where is my order?" }],
+  tenant: "acme",
+  cache: { noStore: true },
+});
+console.log(res.cache.status, res.cache.reason, res.cache.ageSeconds);
+```
+
+Every call and stream result has `cache`: `status` (`off`, `hit`, `miss`, `partial`, `bypass`, `refresh`, or a value added later), `reason` (why, such as `not_found`, `too_old`, `no_cache` or `no_tenant`; `""` when there is none) and `ageSeconds` (on a hit, how old the stored answer is; else 0). A hit costs 0 and has no vendor. A direct call while the gateway is down has no response cache: its status is `off`.
+
 ## When the gateway is down
 
 The client keeps the last config bobr resolved for each operation, tenant, entity and variant: the stable variant for a call that names none, never the A/B arm one unit drew. When the gateway does not answer, or the answer is a 502, 503 or 504 without `X-Bobr-Call-Id` (from a proxy in front of bobr, or from bobr when it cannot check the key), and the app holds a key for the operation's first vendor, the client calls that vendor directly and posts the call to bobr's ledger once the gateway is back:
@@ -80,6 +100,16 @@ The SDK never retries. bobr already walked the operation's route, and a retry co
 ## Ledger rows
 
 `report(rows)` posts ledger rows made elsewhere (bobr's call row JSON). A row with no `id` gets a new UUIDv7, which is written onto the row, so sending the same row again stores it once. `flush()` posts the rows of direct calls that are still queued and returns how many are left.
+
+## Outcomes
+
+`outcome()` reports a business result for a unit after its calls, such as a reply or a booking, for bobr's A/B reports:
+
+```ts
+const result = await client.outcome({ name: "reply", unit: "u0042", externalId: "reply-8812" });
+```
+
+Name exactly one subject: `unit`, `tenant`, `entity` or `callId` (a call's `X-Bobr-Call-Id`: bobr copies that call's unit, tenant and entity). `value` defaults to 1, and `at` to when bobr receives the outcome. `outcome()` never throws: a failure, no answer from bobr included, comes back in `error` with `inserted` and `duplicates` at 0, and as one `console.warn` line that names the error code and status and nothing of the outcome. A failure of the client itself, such as a `value` that is not a finite number, has the code `client_error`. It is sent once. To retry, send it again with the same `externalId`: bobr stores it once. A unit key must never be an email address or a name: hash it in your app if you need to.
 
 ## Tests
 

@@ -4,6 +4,7 @@
 // The driver for the shared SDK cases (sdk/testcases): one JSON message per stdin line,
 // one JSON answer per stdout line, in order. Logs go to stderr only.
 using System.Diagnostics;
+using System.Globalization;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
@@ -105,6 +106,18 @@ async Task<JsonObject> Handle(JsonObject m)
             return new JsonObject { ["ok"] = true, ["inserted"] = report.Inserted, ["skipped"] = report.Skipped };
         case "flush":
             return new JsonObject { ["ok"] = true, ["pending"] = await client.FlushAsync() };
+        case "outcome":
+            var outcome = await client.OutcomeAsync(new Outcome((string)m["name"]!)
+            {
+                Unit = (string?)m["unit"], Tenant = (string?)m["tenant"], Entity = (string?)m["entity"], CallId = (string?)m["call_id"],
+                Value = (double?)m["value"], ExternalId = (string?)m["external_id"],
+                At = (string?)m["at"] is { } at ? DateTimeOffset.Parse(at, CultureInfo.InvariantCulture) : null,
+            });
+            if (outcome.Error is not null)
+            {
+                throw outcome.Error; // answered as a failed method
+            }
+            return new JsonObject { ["ok"] = true, ["inserted"] = outcome.Inserted, ["duplicates"] = outcome.Duplicates };
         default:
             return new JsonObject { ["ok"] = false, ["error"] = new JsonObject { ["code"] = "driver", ["message"] = $"unknown op {op}", ["status"] = 0 } };
     }
@@ -126,6 +139,9 @@ static CallRequest Request(JsonObject m) => new()
     Variant = (string?)m["variant"],
     TraceParent = (string?)m["traceparent"],
     TraceState = (string?)m["tracestate"],
+    Cache = m["cache"] is JsonObject cache
+        ? new CacheOptions { NoCache = (bool?)cache["no_cache"] ?? false, NoStore = (bool?)cache["no_store"] ?? false, MaxAgeSeconds = (int?)cache["max_age_seconds"] }
+        : null,
 };
 
 static JsonObject Wire(CallResult r) => new()
@@ -146,6 +162,7 @@ static JsonObject Wire(CallResult r) => new()
     ["fell_back"] = r.FellBack,
     ["via"] = r.Via,
     ["trace_id"] = r.TraceId,
+    ["cache"] = new JsonObject { ["status"] = r.Cache.Status, ["reason"] = r.Cache.Reason, ["age_seconds"] = r.Cache.AgeSeconds },
 };
 
 // InSpan runs run inside a new activity that is a child of m["active_span"] (R15): the same trace id and flags, its

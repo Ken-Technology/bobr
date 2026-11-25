@@ -59,6 +59,26 @@ public sealed record CallRequest
 
     /// <summary>Sent as X-Bobr-Variant: run this variant of the operation instead of drawing one.</summary>
     public string? Variant { get; init; }
+
+    /// <summary>Sent as X-Bobr-Cache-Control: steers the gateway's response cache for this call.</summary>
+    public CacheOptions? Cache { get; init; }
+}
+
+/// <summary>Per-call response cache controls, sent as X-Bobr-Cache-Control on calls through the gateway.</summary>
+public sealed record CacheOptions
+{
+    /// <summary>Skip the stored answer and store the fresh one.</summary>
+    public bool NoCache { get; init; }
+    /// <summary>Do not store this answer.</summary>
+    public bool NoStore { get; init; }
+    /// <summary>Accept only a stored answer younger than this; a whole number from 0 to 31536000.</summary>
+    public int? MaxAgeSeconds { get; init; }
+}
+
+/// <summary>What the gateway's response cache did. Status is "off" when the gateway did not say (a direct call).</summary>
+public sealed record CacheResult(string Status, string Reason, int AgeSeconds)
+{
+    public static readonly CacheResult Off = new("off", "", 0);
 }
 
 /// <summary>Token counts in six disjoint classes: a token is in exactly one of them (R10).</summary>
@@ -89,6 +109,9 @@ public sealed record CallResult
 
     /// <summary>bobr's X-Bobr-Trace-Id ("" when absent); on a direct call, the trace_id of its ledger row.</summary>
     public string TraceId { get; init; } = "";
+
+    /// <summary>What the response cache did: X-Bobr-Cache, its reason and its age; off on a direct call.</summary>
+    public CacheResult Cache { get; init; } = CacheResult.Off;
 }
 
 /// <summary>A stream yields text events as they arrive, then exactly one event with Result and no Text.</summary>
@@ -199,6 +222,29 @@ public sealed class VendorEndpoint
 
 /// <summary>What the ledger did with reported rows: a row already stored is skipped.</summary>
 public sealed record ReportResult(int Inserted, int Skipped);
+
+/// <summary>One business result for a unit. Set exactly one subject: Unit, Tenant, Entity or CallId.</summary>
+public sealed record Outcome(string Name)
+{
+    public string? Unit { get; init; }
+    public string? Tenant { get; init; }
+    public string? Entity { get; init; }
+
+    /// <summary>X-Bobr-Call-Id of a call; bobr copies that call's unit, tenant and entity.</summary>
+    public string? CallId { get; init; }
+
+    /// <summary>Default 1 on the server.</summary>
+    public double? Value { get; init; }
+
+    /// <summary>When it happened. Default: when bobr receives it.</summary>
+    public DateTimeOffset? At { get; init; }
+
+    /// <summary>A repeat with the same id is stored once.</summary>
+    public string? ExternalId { get; init; }
+}
+
+/// <summary>What bobr stored. Error is set, and both counts are 0, when the outcome was not stored.</summary>
+public sealed record OutcomeResult(int Inserted, int Duplicates, BobrException? Error = null);
 
 // Wire holds the one JSON setup that reads bobr's snake_case JSON.
 static class Wire

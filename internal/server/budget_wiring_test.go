@@ -53,7 +53,9 @@ func TestBudgetWiring(t *testing.T) {
 	}
 
 	resp, body = srv.Do(t, "GET", "/admin/v1/budgets", "")
-	wantAdminError(t, resp, body, http.StatusNotFound, "not_found", "GET /admin/v1/budgets is not built yet")
+	if resp.StatusCode != http.StatusOK || !strings.Contains(string(body), `"name":"x"`) {
+		t.Fatalf("GET /admin/v1/budgets: %d %s, want 200 listing budget x", resp.StatusCode, body)
+	}
 }
 
 // wantAdminError checks a status and an admin-format error code, and the message when message is not "".
