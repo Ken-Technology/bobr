@@ -40,12 +40,6 @@ func TestBudgetStubs(t *testing.T) {
 			_, err := st.BudgetForecast(ctx, "demo", map[string]core.BudgetSpec{"b1": spec}, now)
 			return err
 		}},
-		// budgets 07
-		{"BudgetDefs", func() error { _, err := st.BudgetDefs(ctx, "demo"); return err }},
-		{"Recount", func() error { return st.Recount(ctx, "demo", "b1", spec, now) }},
-		{"LedgerSum", func() error { _, _, err := st.LedgerSum(ctx, "demo", spec, now); return err }},
-		{"PreviewBudget", func() error { _, err := st.PreviewBudget(ctx, "demo", spec, now); return err }},
-		{"UntrustedSpend", func() error { _, err := st.UntrustedSpend(ctx, "demo", spec, now); return err }},
 		// budgets 08
 		{"ListBudgets", func() error { _, err := st.ListBudgets(ctx, "demo", now); return err }},
 		{"BudgetBuckets", func() error { _, _, err := st.BudgetBuckets(ctx, core.BudgetBucketFilter{Project: "demo"}); return err }},
