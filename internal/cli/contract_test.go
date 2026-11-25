@@ -62,6 +62,9 @@ var contractFile string
 var contractNotAudited = map[string]string{
 	"otel test": "sends one test span to the exporter; changes nothing",
 	"query":     "runs a read-only analytics query; changes nothing",
+
+	// prompts task 10
+	"prompt render": "renders a prompt and writes nothing",
 }
 
 type contractRequest struct {
