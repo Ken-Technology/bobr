@@ -16,6 +16,7 @@ import (
 	"github.com/Ken-Technology/bobr/internal/adapter/anthropic"
 	"github.com/Ken-Technology/bobr/internal/adapter/bedrock"
 	"github.com/Ken-Technology/bobr/internal/adapter/deepgram"
+	"github.com/Ken-Technology/bobr/internal/adapter/elevenlabs"
 	"github.com/Ken-Technology/bobr/internal/adapter/gemini"
 	"github.com/Ken-Technology/bobr/internal/adapter/mapped"
 	"github.com/Ken-Technology/bobr/internal/adapter/mistral"
@@ -265,6 +266,7 @@ func Wire(cfg config.Config, st core.Store, log *slog.Logger, version string) (a
 	p.Adapters["wire"] = wire.New(client)
 
 	p.Adapters["deepgram"] = deepgram.New(client)
+	p.Adapters["elevenlabs"] = elevenlabs.New(client)
 
 	p.Adapters["mistral"] = mistral.New(client)
 
