@@ -9312,9 +9312,18 @@ export interface components {
                 reported_usd: number;
                 list_usd: number;
                 ratio: number;
+                /** @description The ratio is outside 0.9 to 1.1 over at least 10 calls. */
+                drifting?: boolean;
             }[];
             /** @description Why there are no rows. */
             note?: string;
+            /** @description The days looked back, 1 to 90. */
+            days?: number;
+            /**
+             * Format: int64
+             * @description Calls whose model version has no price bobr can find. They are in no row.
+             */
+            unpriced_calls?: number;
         };
         CatalogImport: {
             /** @description The model object's name. */
