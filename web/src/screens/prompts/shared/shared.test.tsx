@@ -23,41 +23,58 @@ beforeAll(() => {
   Range.prototype.getClientRects = () => ({ length: 0, item: () => null, [Symbol.iterator]: [][Symbol.iterator] }) as unknown as DOMRectList;
 });
 
-// editorOf is the view of the editor labelled label; editors live in their host's shadow root.
-function editorOf(label: string): EditorView {
-  for (const host of document.querySelectorAll<HTMLElement>('.pr-code')) {
-    const content = host.shadowRoot?.querySelector<HTMLElement>(`.cm-content[aria-label="${label}"]`);
-    if (content) return EditorView.findFromDOM(content.closest<HTMLElement>('.cm-editor')!)!;
-  }
-  throw new Error(`no editor labelled ${label}`);
+// editorOf is the view of the editor labelled label, once CodeMirror has loaded; editors live in
+// their host's shadow root.
+async function editorOf(label: string): Promise<EditorView> {
+  let view: EditorView | null = null;
+  await waitFor(() => {
+    for (const host of document.querySelectorAll<HTMLElement>('.pr-code')) {
+      const content = host.shadowRoot?.querySelector<HTMLElement>(`.cm-content[aria-label="${label}"]`);
+      if (content) view = EditorView.findFromDOM(content.closest<HTMLElement>('.cm-editor')!);
+    }
+    expect(view).not.toBeNull();
+  });
+  return view!;
 }
 
 describe('CodeEditor', () => {
-  it('shows its value in a shadow root, marks the tokens, and reports a change', () => {
+  it('shows its value in a shadow root, marks the tokens, and reports a change', async () => {
     const changes: string[] = [];
     function Host() {
       const [v, setV] = useState('Hi {{ name }}. {{> support/tone@v2}} {{bad-name}}');
       return <CodeEditor label="Template" value={v} onChange={(x) => { changes.push(x); setV(x); }} />;
     }
     render(<Host />);
-    const view = editorOf('Template');
+    const view = await editorOf('Template');
     expect(view.state.doc.toString()).toBe('Hi {{ name }}. {{> support/tone@v2}} {{bad-name}}');
+    expect(view.state.readOnly).toBe(false);
     const root = document.querySelector('.pr-code')!.shadowRoot!;
     expect([...root.querySelectorAll('.pr-var')].map((e) => e.textContent)).toEqual(['{{ name }}']);
     expect([...root.querySelectorAll('.pr-include')].map((e) => e.textContent)).toEqual(['{{> support/tone@v2}}']);
     // The page itself gets no <style> element: CodeMirror's styles stay inside the shadow root.
     expect(document.head.querySelector('style')).toBeNull();
 
-    view.dispatch({ changes: { from: 0, to: 2, insert: 'Hello' } });
+    act(() => view.dispatch({ changes: { from: 0, to: 2, insert: 'Hello' } }));
     expect(changes).toEqual(['Hello {{ name }}. {{> support/tone@v2}} {{bad-name}}']);
+    expect(view.state.doc.toString()).toBe('Hello {{ name }}. {{> support/tone@v2}} {{bad-name}}');
   });
 
-  it('takes a new value from its parent without echoing it, and is read only with no onChange', () => {
+  it('takes a new value from its parent without echoing it, and is read only with no onChange', async () => {
     const { rerender } = render(<CodeEditor label="Shown" value="v1 text" />);
+    const view = await editorOf('Shown');
     rerender(<CodeEditor label="Shown" value="v2 text" />);
-    const view = editorOf('Shown');
     expect(view.state.doc.toString()).toBe('v2 text');
     expect(view.state.readOnly).toBe(true);
+  });
+
+  it('starts with the newest value when it changed while CodeMirror loaded, and is gone after unmount', async () => {
+    const { rerender, unmount } = render(<CodeEditor label="Late" value="first" />);
+    rerender(<CodeEditor label="Late" value="second" />);
+    const view = await editorOf('Late');
+    expect(view.state.doc.toString()).toBe('second');
+    const host = document.querySelector('.pr-code')!;
+    unmount();
+    expect(host.shadowRoot!.querySelector('.cm-editor')).toBeNull();
   });
 });
 
