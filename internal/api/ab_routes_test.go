@@ -19,10 +19,7 @@ var abRoutes = []struct {
 	pattern string
 	role    core.Role4Key
 }{
-	{"GET /admin/v1/experiments", core.RoleRead},
-	{"GET /admin/v1/experiments/{name}/history", core.RoleRead},
 	{"POST /admin/v1/experiments/{name}/replay", core.RoleChange},
-	{"GET /admin/v1/operations/{name}/plan", core.RoleRead},
 	{"POST /v1/outcomes", core.RoleCall},
 	{"GET /admin/v1/outcomes", core.RoleRead},
 }

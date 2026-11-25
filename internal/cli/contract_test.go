@@ -50,6 +50,8 @@ var contractArgs = map[string][]string{
 	"notice show": {"7"},
 	// query needs a measure (or a view).
 	"query": {"--measure", "calls"},
+	// view save needs a measure.
+	"view save": {"errs", "--measure", "calls"},
 	// alert mute needs a duration from 1m to 30d.
 	"alert mute": {"support-errors", "--for", "1h", "--reason", "test"},
 	// batch add's --rows is JSONL, which contractFile, a registry file, is not.
@@ -83,6 +85,10 @@ var contractNotAudited = map[string]string{
 
 	// observability: the channels.
 	"channel test": "sends a test notification to the channel: it changes no config",
+
+	// observability: saved views.
+	"view save":   "a saved view is not config: it changes no call and has no audit row",
+	"view delete": "a saved view is not config: it changes no call and has no audit row",
 
 	// prompts task 10
 	"prompt render": "renders a prompt and writes nothing",

@@ -1920,7 +1920,10 @@ export interface paths {
             };
             cookie?: never;
         };
-        /** How many units and days a test on this operation needs */
+        /**
+         * How many units and days a test on this operation needs
+         * @description Reads one call metric's baseline mean and per-unit variance from the operation's trusted gateway calls since the start of the window, with any experiment, then answers the smallest units per arm at which a 50/50 test finds the relative change mde, for a fixed test and for a sequential one, and the days each takes at the traffic share. Outcome and score metrics answer 400.
+         */
         get: operations["planExperiment"];
         put?: never;
         post?: never;
@@ -3100,7 +3103,8 @@ export interface paths {
          * One prompt in Langfuse's shape
          * @description Langfuse's public prompt API, so a Langfuse SDK can fetch prompts
          *     from bobr: `label` (default `production`) or `version`; with
-         *     `resolve=false`, includes stay as dependency tags. Errors are
+         *     `resolve=false`, includes stay as dependency tags. With
+         *     `If-None-Match` equal to its `ETag`, answers 304. Errors are
          *     Langfuse's `{"message", "error"}`.
          */
         get: operations["langfuseGetPrompt"];
@@ -3193,7 +3197,8 @@ export interface paths {
         };
         /**
          * List the saved views
-         * @description The project's shared views and the caller's own, by name.
+         * @description Every preset, then the project's shared views, then the caller's own,
+         *     each by name.
          */
         get: operations["listViews"];
         put?: never;
@@ -3207,7 +3212,11 @@ export interface paths {
     "/admin/v1/views/{name}": {
         parameters: {
             query?: {
-                /** @description `true`: the shared view of this name. `false` or absent: the caller's own. */
+                /**
+                 * @description `true`: the shared view of this name, or the preset. `false` or
+                 *     absent: the caller's own; GET falls back to the shared view, then
+                 *     the preset.
+                 */
                 shared?: boolean;
             };
             header?: never;
@@ -6671,8 +6680,15 @@ export interface components {
             share: number;
             /** Format: date-time */
             since: string;
+            /**
+             * Format: int64
+             * @description The units the baseline read.
+             */
+            units: number;
             baseline: number;
+            /** @description The variance of one unit's contribution, n times the variance of the baseline. */
             unit_variance: number;
+            /** @description The units over the days with calls, at least 1. */
             units_per_day: number;
             units_per_arm: components["schemas"]["PlanCounts"];
             /**
@@ -10845,6 +10861,8 @@ export interface components {
             since?: string;
             /** Format: date-time */
             until?: string;
+            /** @description Only in a saved view: from that long ago until now, a whole number followed by m, h or d (a day is 24 hours). A view takes window or since, not both. POST /admin/v1/query refuses it in its body. */
+            window?: string;
             /**
              * @description A series over time, in UTC buckets. Absent means one row per key.
              * @enum {string}
@@ -15867,15 +15885,16 @@ export interface operations {
     };
     planExperiment: {
         parameters: {
-            query?: {
-                metric?: string;
+            query: {
+                /** @description A call metric, such as cost_per_call. */
+                metric: string;
                 /** @description The smallest relative change worth finding. */
-                mde?: number;
+                mde: number;
                 alpha?: number;
                 power?: number;
                 /** @description The share of the operation's traffic the test gets, both arms together. */
                 share?: number;
-                /** @description Read the baseline from calls at or after this time. */
+                /** @description Read the baseline from calls at or after this time: an RFC 3339 time, a number of days back from now such as 14d, or a duration back from now such as 36h. 14 days back when left out. */
                 since?: string;
                 /** @description Read the baseline from this variant's calls; every variant when left out. */
                 variant?: string;
@@ -17725,7 +17744,10 @@ export interface operations {
                 version?: number;
                 resolve?: boolean;
             };
-            header?: never;
+            header?: {
+                /** @description The `ETag` of an earlier answer; the route answers 304 while it still holds. */
+                "If-None-Match"?: components["parameters"]["IfNoneMatch"];
+            };
             path: {
                 /** @description A prompt name, 1-256 characters of segments of a-z, 0-9, ".", "_" and "-", each starting with a letter or digit, joined by "/" and sent as %2F, with no "..". */
                 name: components["parameters"]["PromptName"];
@@ -17737,11 +17759,20 @@ export interface operations {
             /** @description The prompt. */
             200: {
                 headers: {
+                    ETag: components["headers"]["ETag"];
                     [name: string]: unknown;
                 };
                 content: {
                     "application/json": components["schemas"]["LangfusePrompt"];
                 };
+            };
+            /** @description The prompt has not changed since the `ETag` sent; no body. */
+            304: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             400: components["responses"]["LangfuseFailed"];
             401: components["responses"]["LangfuseFailed"];
@@ -17941,7 +17972,11 @@ export interface operations {
     getView: {
         parameters: {
             query?: {
-                /** @description `true`: the shared view of this name. `false` or absent: the caller's own. */
+                /**
+                 * @description `true`: the shared view of this name, or the preset. `false` or
+                 *     absent: the caller's own; GET falls back to the shared view, then
+                 *     the preset.
+                 */
                 shared?: boolean;
             };
             header?: never;
@@ -17962,6 +17997,7 @@ export interface operations {
                     "application/json": components["schemas"]["View"];
                 };
             };
+            400: components["responses"]["Invalid"];
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
@@ -17970,7 +18006,11 @@ export interface operations {
     putView: {
         parameters: {
             query?: {
-                /** @description `true`: the shared view of this name. `false` or absent: the caller's own. */
+                /**
+                 * @description `true`: the shared view of this name, or the preset. `false` or
+                 *     absent: the caller's own; GET falls back to the shared view, then
+                 *     the preset.
+                 */
                 shared?: boolean;
             };
             header?: never;
@@ -18003,7 +18043,11 @@ export interface operations {
     deleteView: {
         parameters: {
             query?: {
-                /** @description `true`: the shared view of this name. `false` or absent: the caller's own. */
+                /**
+                 * @description `true`: the shared view of this name, or the preset. `false` or
+                 *     absent: the caller's own; GET falls back to the shared view, then
+                 *     the preset.
+                 */
                 shared?: boolean;
             };
             header?: never;
@@ -18024,6 +18068,7 @@ export interface operations {
                     "application/json": components["schemas"]["ViewDeleted"];
                 };
             };
+            400: components["responses"]["Invalid"];
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
