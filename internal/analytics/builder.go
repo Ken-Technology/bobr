@@ -80,25 +80,11 @@ type builder struct {
 // fold with by, the buckets with only an interval), then the totals over every row of the window, with no keys,
 // so calls in the totals counts each call once. Then post, when a measure is computed after the SQL.
 func Run(ctx context.Context, project string, q core.QuerySpec, now time.Time, run Runner) (*core.QueryResult, error) {
-	q, err := normalize(q, now)
+	b, err := prepare(project, q, now)
 	if err != nil {
 		return nil, err
 	}
-	b := &builder{project: project, q: q}
-	if b.filters, err = ParseWhere(q.Where); err != nil {
-		return nil, err
-	}
-	if b.order, b.byDelta, b.desc, err = parseOrder(q.Order, q.Measures, q.Compare); err != nil {
-		return nil, err
-	}
-	b.windows = []window{{plan: PlanWindow(q, q.Since, q.Until, now)}}
-	if q.Compare != "" {
-		since, until, err := compareWindow(q.Compare, q.Since, q.Until)
-		if err != nil {
-			return nil, err
-		}
-		b.windows = append(b.windows, window{plan: PlanWindow(q, since, until, now), shift: q.Since.Sub(since)})
-	}
+	q = b.q
 
 	res := &core.QueryResult{Columns: columns(q), Rows: []core.QueryRow{}, Filters: b.filters, Source: b.windows[0].plan.Source}
 	if len(b.windows) > 1 && b.windows[1].plan.Source != res.Source {
@@ -174,6 +160,30 @@ func Run(ctx context.Context, project string, q core.QuerySpec, now time.Time, r
 		fillDeltas(res)
 	}
 	return res, nil
+}
+
+// prepare normalizes q and plans its windows: the current one, then the comparison window with compare.
+func prepare(project string, q core.QuerySpec, now time.Time) (*builder, error) {
+	q, err := normalize(q, now)
+	if err != nil {
+		return nil, err
+	}
+	b := &builder{project: project, q: q}
+	if b.filters, err = ParseWhere(q.Where); err != nil {
+		return nil, err
+	}
+	if b.order, b.byDelta, b.desc, err = parseOrder(q.Order, q.Measures, q.Compare); err != nil {
+		return nil, err
+	}
+	b.windows = []window{{plan: PlanWindow(q, q.Since, q.Until, now)}}
+	if q.Compare != "" {
+		since, until, err := compareWindow(q.Compare, q.Since, q.Until)
+		if err != nil {
+			return nil, err
+		}
+		b.windows = append(b.windows, window{plan: PlanWindow(q, since, until, now), shift: q.Since.Sub(since)})
+	}
+	return b, nil
 }
 
 // isAfterAggregation reports whether measure m is computed after the SQL (post).

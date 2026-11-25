@@ -299,6 +299,9 @@ func filterSQL(alias string, f core.Filter, args *[]any) (string, error) {
 		return "", invalid("%s needs a value", f.Key)
 	}
 	if f.Key == "tagged" {
+		if f.Op != core.FilterEq {
+			return "", invalid("tagged takes true or false")
+		}
 		run := "run"
 		if alias != "" {
 			run = alias + ".run"
@@ -313,9 +316,6 @@ func filterSQL(alias string, f core.Filter, args *[]any) (string, error) {
 			default:
 				return "", invalid("tagged takes true or false")
 			}
-		}
-		if f.Op != core.FilterEq {
-			return "", invalid("tagged takes true or false")
 		}
 		if len(conds) == 1 {
 			return conds[0], nil

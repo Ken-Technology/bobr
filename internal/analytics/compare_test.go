@@ -171,3 +171,51 @@ func TestCompareSQL(t *testing.T) {
 		t.Errorf("result %+v", res)
 	}
 }
+
+// TestScope: the Scope post gets holds each window's rows with parameters numbered from 1, the key expressions in
+// column order, the keys of the rows that are not _other, and the comparison window as Prev.
+func TestScope(t *testing.T) {
+	now := time.Date(2026, 11, 24, 12, 0, 0, 0, time.UTC)
+	for _, grain := range []string{core.GrainAttempts, core.GrainCalls} {
+		q := core.QuerySpec{Grain: grain, Measures: []string{"calls"}, By: []string{"operation", "vendor"}, Interval: "hour",
+			Where: "tenant:acme", Since: now.Add(-time.Hour), Until: now, Compare: "previous"}
+		b, err := prepare("demo", q, now)
+		if err != nil {
+			t.Fatal(err)
+		}
+		h := time.Date(2026, 11, 24, 11, 0, 0, 0, time.UTC)
+		rows := [][]row{
+			{{rank: 1, keys: []string{"faq", "fake-a"}, bucket: h}, {other: true, keys: []string{"_other", "_other"}, bucket: h}},
+			{{rank: 2, keys: []string{"faq", "fake-b"}, bucket: h}},
+		}
+		sc, err := b.scope(0, rows)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !reflect.DeepEqual(sc.Keys, []string{"r.k1", "r.k2", "r.bucket"}) || sc.Project != "demo" || sc.Spec.Grain != grain ||
+			sc.Spec.Limit != 10 || sc.Spec.Order != "-calls" {
+			t.Fatalf("%s: scope %+v", grain, sc)
+		}
+		if want := map[string]bool{"faq\x00fake-a\x002026-11-24T11:00:00Z": true}; !reflect.DeepEqual(sc.Top, want) {
+			t.Fatalf("%s: top %v", grain, sc.Top)
+		}
+		if strings.Count(sc.Rows, "$") != len(sc.Args) || !strings.Contains(sc.Rows, "$1") || sc.Args[0] != "demo" ||
+			sc.Args[1] != now.Add(-time.Hour) || !reflect.DeepEqual(sc.Args[3], []string{"acme"}) {
+			t.Fatalf("%s: rows %s\nargs %v", grain, sc.Rows, sc.Args)
+		}
+		p := sc.Prev
+		if p == nil || p.Prev != nil || p.Spec.Compare != "" || !p.Spec.Since.Equal(now.Add(-2*time.Hour)) ||
+			!reflect.DeepEqual(p.Top, map[string]bool{"faq\x00fake-b\x002026-11-24T11:00:00Z": true}) ||
+			!strings.Contains(p.Rows, "interval '3600000000 microseconds'") || p.Args[1] != now.Add(-2*time.Hour) {
+			t.Fatalf("%s: prev %+v", grain, p)
+		}
+		// Each row of the calls grain's Rows is an attempt of a call that passes the filter, with the call's keys.
+		if grain == core.GrainCalls && (!strings.Contains(sc.Rows, "SELECT w.*, f.k1, f.k2, f.bucket FROM w JOIN") ||
+			!strings.Contains(sc.Rows, "FROM c WHERE tenant = ANY($4)) AS f USING (call_id)")) {
+			t.Fatalf("calls grain rows: %s", sc.Rows)
+		}
+		if grain == core.GrainCalls {
+			t.Log(sc.Rows)
+		}
+	}
+}
