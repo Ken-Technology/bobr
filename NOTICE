@@ -8,6 +8,11 @@ project: its name and URL, its license, and the bobr files that hold the port.
 The licenses of the modules and packages bobr links or bundles are in
 THIRD_PARTY_NOTICES.
 
+autoevals
+https://github.com/braintrustdata/autoevals
+MIT License
+Files: internal/eval/judge/template.go, internal/eval/judge/parse.go
+
 GrowthBook (packages/stats at commit 624063e)
 https://github.com/growthbook/growthbook
 MIT License (packages/stats/LICENSE), Copyright (c) 2024, GrowthBook, Inc.
@@ -40,6 +45,18 @@ code comes from GrowthBook's enterprise folders.
   OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
   SOFTWARE.
 
+Inspect AI
+https://github.com/UKGovernmentBEIS/inspect_ai
+MIT License
+Files: internal/eval/judge/template.go, internal/eval/judge/parse.go,
+internal/eval/judge/panel.go, internal/eval/stats/alpha.go,
+internal/eval/importers/inspect.go
+
+Langfuse (outside ee/)
+https://github.com/langfuse/langfuse
+MIT License
+Files: internal/eval/stats/kappa.go, internal/eval/fromcalls/fromcalls.go
+
 OpenTelemetry Protocol (opentelemetry-proto)
 https://github.com/open-telemetry/opentelemetry-proto
 Apache License 2.0
@@ -59,10 +76,16 @@ Files: internal/otlp/rules.go, internal/otlp/family_bobr.go and
 internal/otlp/family_genai.go (the idea of one attribute rule table per span
 family, held as data, after GenAIMappingRules.java)
 
+promptfoo
+https://github.com/promptfoo/promptfoo
+MIT License
+Files: internal/eval/importers/promptfoo.go
+
 TensorZero
 https://github.com/tensorzero/tensorzero
 Apache License 2.0
-Files: internal/ab/stats/seq.go. Taken: the asymptotic confidence sequences of
-asymptotic_confidence_sequences.rs, after Waudby-Smith et al., "Time-uniform
-central limit theory and asymptotic confidence sequences", Annals of
-Statistics 2024.
+Files: internal/ab/stats/seq.go, internal/eval/stats/wilson.go and
+internal/eval/stop_precision.go. Taken for internal/ab/stats/seq.go: the
+asymptotic confidence sequences of asymptotic_confidence_sequences.rs, after
+Waudby-Smith et al., "Time-uniform central limit theory and asymptotic
+confidence sequences", Annals of Statistics 2024.
