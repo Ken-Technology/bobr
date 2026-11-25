@@ -90,7 +90,7 @@ func TestObservabilityAPIPaths(t *testing.T) {
 	}
 }
 
-// The call list takes source otel, and refuses q until the filter grammar is built rather than ignore it.
+// The call list takes source otel, and q in the filter grammar (calls_where_e2e_test.go tests what q keeps).
 func TestCallsSourceOtelAndQ(t *testing.T) {
 	srv := servertest.Start(t)
 	resp, body := srv.Do(t, "GET", "/admin/v1/calls?source=otel", "")
@@ -100,8 +100,9 @@ func TestCallsSourceOtelAndQ(t *testing.T) {
 	resp, body = srv.Do(t, "GET", "/admin/v1/calls?source=nope", "")
 	wantError(t, resp, body, http.StatusBadRequest, "invalid", "source must be gateway, ingest, import, playground, eval or otel")
 	resp, body = srv.Do(t, "GET", "/admin/v1/calls?q=vendor:fake-a", "")
-	wantError(t, resp, body, http.StatusBadRequest, "invalid",
-		"q is not built yet: the filter grammar on the call list comes with observability task 14")
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("q=vendor:fake-a: %d %s", resp.StatusCode, body)
+	}
 }
 
 // A change key writes an alert that names a channel of the settings, and one that names a missing channel is refused.
