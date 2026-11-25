@@ -47,7 +47,7 @@ func probeGate(ctx context.Context, s *Service, p *famPlan, m core.CatalogModel)
 	model, id, now := p.To, m.ID, s.clock.Now()
 	later := func(reason string) verdict { return verdict{Kind: "later", Reason: reason} }
 	failed := func(err error) verdict {
-		s.log.Warn("family probe not sent", "project", p.Project, "family", p.Name, "model", model, "err", err)
+		s.log.Warn("family probe: the store failed", "project", p.Project, "family", p.Name, "model", model, "err", err)
 		return later(err.Error())
 	}
 	vendor := probeVendor(p.ToSpec, p.Served)

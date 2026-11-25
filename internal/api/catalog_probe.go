@@ -5,7 +5,7 @@ package api
 
 import (
 	"context"
-	"errors"
+	"time"
 
 	"github.com/Ken-Technology/bobr/internal/core"
 )
@@ -16,6 +16,7 @@ const (
 	probeOperation = "bobr.probe"
 	probeText      = "Reply with OK." // fixed: a probe never sends a customer's text
 	probeMaxTokens = 16
+	probeFlushWait = 2 * time.Second // the longest Probe waits for the ledger to write its row
 )
 
 // Probe sends one probe call: the fixed text "Reply with OK." as one user message, operation bobr.probe, run tag
@@ -37,19 +38,16 @@ func (a *API) Probe(ctx context.Context, project, model, vendor string) (core.Ca
 		Override:     &core.Settings{Model: model, Vendors: []string{vendor}, MaxTokens: probeMaxTokens, Capture: &noCapture},
 		CacheControl: core.CacheControl{NoCache: true, NoStore: true},
 	})
-	var row core.CallRow
+	var row core.CallRow // the last attempt's row: Call records one on every path
 	if n := len(res.Rows); n > 0 {
 		row = res.Rows[n-1]
-	} else { // the pipeline records a row on every path; this is only a guard
-		row = core.CallRow{ID: res.CallID, CallID: res.CallID, Attempt: 1, Project: project, StartedAt: now,
-			Operation: probeOperation, Type: core.TypeChat, Model: model, Vendor: res.Vendor, Run: run, Status: "ok"}
-		var ve *core.VendorError
-		switch {
-		case errors.As(res.Err, &ve):
-			row.Status, row.ErrorKind, row.HTTPStatus = "error", ve.Kind, ve.HTTPStatus
-		case res.Err != nil:
-			row.Status = "error"
-		}
+	}
+	// The ledger writes a row up to 200 ms after the call. Wait for it, best effort, so the next family of the
+	// same run finds this probe: it reuses a pass, and a failure keeps the vendor and model to one probe a day.
+	if f, ok := a.p.Ledger.(interface{ Flush(context.Context) error }); ok {
+		fctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), probeFlushWait)
+		_ = f.Flush(fctx)
+		cancel()
 	}
 	err := res.Err
 	if err == nil && res.Vendor == "" {
