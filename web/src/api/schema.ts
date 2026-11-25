@@ -2990,11 +2990,12 @@ export interface paths {
         /**
          * Write many prompts and their labels in one transaction
          * @description Writes every prompt of the body and moves its labels, all or none.
-         *     `base_version` is the version the pusher started from: a prompt that
-         *     moved since answers `conflict` in its result, unless `force` is set.
-         *     With `prune_prefix`, a live prompt under that prefix that the body
-         *     does not hold is deleted. With `dry_run=true`, nothing is written and
-         *     each result holds its diff.
+         *     `base_version` is the version the pusher started from: when a prompt
+         *     with new content moved past it, the push answers 409 `conflict`,
+         *     naming every such prompt and both versions, and writes nothing,
+         *     unless `force` is set. With `prune_prefix`, a live prompt under that
+         *     prefix that the body does not hold is deleted. With `dry_run=true`,
+         *     nothing is written and each result holds its diff.
          */
         post: operations["pushPrompts"];
         delete?: never;
@@ -7137,7 +7138,7 @@ export interface components {
              *     expired: false when the capture failed to store or was removed.
              */
             has_capture?: boolean;
-            /** @description Why the response cache bypassed, refreshed or did not store. */
+            /** @description Why the response cache answered as it did: set for off, bypass, refresh and miss; empty on a hit. */
             cache_reason?: string;
             /** @description On a cache hit, the `call_id` whose answer was served. */
             cache_hit_of?: string;
@@ -10955,7 +10956,8 @@ export interface components {
         /**
          * @description One row. `keys` holds one value per key and time column (`_other` for
          *     the folded rest; a time key is the bucket's start in RFC 3339, UTC).
-         *     `values` holds one value per measure, null when it has none.
+         *     `values` holds one value per measure, in the order of `measures`; a
+         *     ratio or a percentile over no rows is 0.
          */
         QueryRow: {
             keys: string[];
@@ -12149,7 +12151,7 @@ export interface components {
         Cache: "off" | "hit" | "miss" | "partial" | "bypass" | "refresh";
         /** @description On a cache hit, the stored answer's age in whole seconds. */
         CacheAge: number;
-        /** @description Why the response cache bypassed, refreshed or did not store the answer. */
+        /** @description Why the response cache answered as it did: set for off, bypass, refresh and miss; empty on a hit. */
         CacheReason: string;
         /**
          * @description An RFC 8941 dictionary for the budget closest to its limit: `name`,
