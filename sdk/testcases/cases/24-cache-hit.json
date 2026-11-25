@@ -1,0 +1,16 @@
+{
+  "name": "cache_hit",
+  "description": "An identical call through the gateway is answered from the response cache at no cost, and the result says so.",
+  "steps": [
+    {"sdk": {"op": "call", "operation": "support.cached", "tenant": "t1", "messages": [{"role": "user", "content": "Say hi"}]},
+     "expect": {"ok": true, "via": "gateway", "text": "Hello from the fake vendor.", "vendor": "fake-a",
+                "cache": {"status": "miss", "reason": "not_found"}}},
+    {"sdk": {"op": "call", "operation": "support.cached", "tenant": "t1", "messages": [{"role": "user", "content": "Say hi"}]},
+     "expect": {"ok": true, "via": "gateway", "text": "Hello from the fake vendor.", "vendor": "", "model": "small-1",
+                "cost_usd": 0, "cache": {"status": "hit", "reason": "", "age_seconds": "<any>"}}},
+    {"expect_vendor": {"count": 1}},
+    {"expect_gateway": {"route": "POST /v1/chat/completions", "count": 2}},
+    {"expect_ledger": {"count": 2, "rows": [{"cache_status": "hit", "cost_usd": 0, "vendor": "", "cache_hit_of": "<any>"},
+                                            {"cache_status": "miss", "vendor": "fake-a"}]}}
+  ]
+}

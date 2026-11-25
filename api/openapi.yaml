@@ -2373,6 +2373,15 @@ paths:
       operationId: testVendor
       tags: [admin]
       summary: Check a vendor's mappings against its recorded samples
+      description: |
+        Runs a `mapped` vendor's samples through its mappings and answers each
+        sample's mapped request, canonical answer and result: the stored
+        vendor's spec, or the unsaved `spec` in the body. It calls no vendor
+        and writes nothing, so it takes no `X-Bobr-Reason` and has no dry run.
+        Role admin, because it runs expressions from a spec the caller may
+        send. An empty body is `{}`. A vendor whose adapter is not `mapped`, a
+        `type` the vendor has no mapping for, and a type with no sample answer
+        400.
       x-bobr-role: admin
       security:
         - bearerAuth: []
@@ -2384,14 +2393,20 @@ paths:
           schema:
             type: string
       requestBody:
-        required: true
+        required: false
         content:
           application/json:
             schema:
-              type: object
+              $ref: "#/components/schemas/VendorTestRequest"
       responses:
         "200":
-          description: The result of each sample. Adapters task 07 fills this in.
+          description: The result of each sample. `passed` is true when every sample passed.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/VendorTestAnswer"
+        "400":
+          $ref: "#/components/responses/Invalid"
         "401":
           $ref: "#/components/responses/Unauthorized"
         "403":
@@ -8598,19 +8613,24 @@ paths:
       summary: Vendor bills against the ledger, per vendor and day
       description: |
         Needs the `read` role. Compares each day a vendor billed with the
-        ledger's trusted rows for that vendor and day, and flags the days
-        whose difference is above the tolerance.
+        ledger's rows for that vendor and UTC day, and flags the days whose
+        difference is above the tolerance. The difference is taken against
+        every ledger row, trusted or not: the vendor bills every call made
+        with its key, including an SDK's direct calls while the gateway was
+        down, whose rows arrive untrusted. The trusted cost is shown next to
+        it. A day with ledger rows and no bill has no `billed_usd` and is not
+        flagged.
       x-bobr-role: read
       parameters:
         - name: since
           in: query
-          description: Only days on or after this one, YYYY-MM-DD.
+          description: Only days on or after this one, YYYY-MM-DD. Default 31 days before `until`.
           schema:
             type: string
             format: date
         - name: until
           in: query
-          description: Only days before this one, YYYY-MM-DD.
+          description: Only days before this one, YYYY-MM-DD. Default tomorrow (UTC), so today is in. At most 366 days after `since`.
           schema:
             type: string
             format: date
@@ -8622,10 +8642,11 @@ paths:
             maxLength: 128
         - name: tolerance
           in: query
-          description: The share of the trusted ledger cost a day's difference may reach before it is flagged. Default 0.05.
+          description: The share of the larger of the bill and the ledger cost a day's difference may reach before it is flagged. Default 0.05; 0 also means 0.05.
           schema:
             type: number
             minimum: 0
+            maximum: 1
             default: 0.05
       responses:
         "200":
@@ -11138,6 +11159,59 @@ components:
             type: string
         response:
           description: The vendor's response body, as JSON. At most 64 KiB.
+    VendorTestRequest:
+      type: object
+      description: What `POST /admin/v1/vendors/{name}/test` runs.
+      additionalProperties: false
+      properties:
+        type:
+          type: string
+          description: The operation type whose samples to run, like `evaluation`. Absent means every type.
+        spec:
+          $ref: "#/components/schemas/VendorSpec"
+          description: An unsaved vendor spec to run in place of the stored one.
+    VendorTestAnswer:
+      type: object
+      description: The samples one vendor test ran.
+      required: [vendor, passed, samples]
+      properties:
+        vendor:
+          type: string
+        passed:
+          type: boolean
+          description: True when every sample passed.
+        samples:
+          type: array
+          items:
+            $ref: "#/components/schemas/VendorSampleResult"
+    VendorSampleResult:
+      type: object
+      description: One sample run through its type's mapping, with no vendor call.
+      required: [index, type, passed]
+      properties:
+        index:
+          type: integer
+          description: The sample's place in the vendor's samples list, from 1.
+        type:
+          type: string
+          description: The sample's operation type.
+        passed:
+          type: boolean
+        request:
+          description: The body the request mapping built, which bobr would send.
+        answer:
+          description: The canonical answer the response mapping built, on a 2xx sample.
+        usage:
+          $ref: "#/components/schemas/Usage"
+        error_kind:
+          type: string
+          description: |
+            On a non-2xx sample, the error kind bobr would answer: the one the
+            `error` mapping named, else the standard table's.
+        error:
+          type: string
+          description: |
+            Why the sample failed, as `mapping.<type>.<field>: sample <n>: <what>`.
     VerdictRow:
       type: object
       description: |
@@ -17995,10 +18069,10 @@ components:
           description: Absent when the vendor's bill for the day was not imported.
         diff:
           type: number
-          description: billed - trusted.
+          description: billed_usd - ledger_usd (all rows), rounded to 6 decimals. 0 when there is no bill.
         diff_pct:
           type: number
-          description: diff / trusted, 0 when trusted is 0.
+          description: diff / the larger of billed_usd and ledger_usd, rounded to 4 decimals. 0 when both are 0 or there is no bill.
         flag:
           type: boolean
           description: The absolute diff_pct is above the tolerance.
@@ -18042,22 +18116,26 @@ components:
           $ref: "#/components/schemas/Change"
     BillsImportResult:
       type: object
-      required: [imported, change]
+      required: [imported]
       properties:
         imported:
           type: integer
-          description: The bills stored, or with `dry_run=true` that would be.
+          description: The bills stored, or with `dry_run=true` that would be. A vendor whose rows all equal the stored ones is not written.
         change:
           $ref: "#/components/schemas/Change"
+          description: The one change of kind `bills` the import wrote, with `id` 0 on a dry run. Absent when the import changed nothing.
     BillReconcileList:
       type: object
-      required: [rows]
+      required: [rows, tolerance]
       properties:
         rows:
           type: array
           description: By vendor, then by day.
           items:
             $ref: "#/components/schemas/BillReconcileRow"
+        tolerance:
+          type: number
+          description: The tolerance the rows were flagged with.
         next_cursor:
           type: string
           description: Empty on the last page.

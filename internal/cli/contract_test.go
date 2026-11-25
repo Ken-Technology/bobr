@@ -104,6 +104,9 @@ var contractNotAudited = map[string]string{
 
 	// prompts task 10
 	"prompt render": "renders a prompt and writes nothing",
+
+	// adapters task 07
+	"vendor test": "runs a mapped vendor's samples; changes nothing and calls no vendor",
 }
 
 // budgets 07: budget preview needs a JSON spec and budget recount a reason; both post without being Write commands.
@@ -268,6 +271,9 @@ func TestCLIContract(t *testing.T) {
 	if err := os.WriteFile(contractFile, []byte("kind: group\nname: billing\nspec:\n  owners: [team-a]\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
+	billsFile := filepath.Join(filepath.Dir(contractFile), "bills.csv")
+	_ = os.WriteFile(billsFile, []byte("vendor,day,amount_usd\nfake-a,2026-11-01,1.5\n"), 0o600)
+	contractArgs["bills import"] = []string{billsFile, "--reason", "test"}
 	srv := contractStartServer(t)
 	dead := contractDeadURL(t)
 	for _, c := range catalog.All() {
