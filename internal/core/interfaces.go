@@ -284,6 +284,7 @@ type Store interface {
 	PromptStore
 
 	// evals: the eval runner's store interface.
+	EvalStore
 
 	// ab: the experiments' store interface.
 	ABStore
