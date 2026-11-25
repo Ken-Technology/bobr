@@ -25,9 +25,9 @@ func (a *API) getSpend(w http.ResponseWriter, r *http.Request) {
 	switch f.By {
 	case "":
 		f.By = "group"
-	case "group", "operation", "model", "vendor", "tier", "status", "day", "run", "lane", "experiment", "source", "payer", "tenant":
+	case "group", "operation", "model", "vendor", "tier", "status", "day", "run", "lane", "experiment", "source", "payer", "tenant", "variant":
 	default:
-		bad("by must be group, operation, model, vendor, tier, status, day, run, lane, experiment, source, payer or tenant")
+		bad("by must be group, operation, model, vendor, tier, status, day, run, lane, experiment, source, payer, tenant or variant")
 		return
 	}
 	seam, msg := seamFilters(q, "run", "source", "tagged")

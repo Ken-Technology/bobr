@@ -96,7 +96,7 @@ describe('demo fixtures', () => {
     vi.useFakeTimers({ toFake: ['Date'] });
     vi.setSystemTime(now);
     try {
-      const totals = await Promise.all(['group', 'operation', 'model', 'vendor'].map(async (by) =>
+      const totals = await Promise.all(['group', 'operation', 'model', 'vendor', 'tenant', 'variant'].map(async (by) =>
         Math.round(totalsByKey(await ask(by)).reduce((s, t) => s + t.cost, 0) * 100)));
       expect(new Set(totals).size).toBe(1);
       expect(totals[0]).toBeGreaterThan(0);
