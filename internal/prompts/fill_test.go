@@ -268,14 +268,32 @@ func TestFillDraft(t *testing.T) {
 	}
 }
 
-func TestFillChatStub(t *testing.T) {
+func TestFillChat(t *testing.T) {
 	r := replyResolved()
-	spec := core.PromptSpec{Type: "chat", Messages: []core.PromptMessage{{Role: core.RoleSystem, Content: "You answer for {{product}}."}}}
+	spec := core.PromptSpec{Type: "chat", Messages: []core.PromptMessage{
+		{Role: core.RoleSystem, Content: "You answer for {{product}}."},
+		{Placeholder: "messages"},
+		{Role: core.RoleAssistant, Content: "Reply to {{customer_name}}:"},
+	}}
 	r.Prompt = buildResolved("support/reply-chat", 1, spec, "", spec.Messages, nil)
-	_, use, err := fill(t, context.Background(), r, &core.Request{Messages: userTurn("Hi"),
-		Variables: map[string]string{"product": "Widget"}}, "")
-	if !errors.Is(err, core.ErrInvalid) || !strings.Contains(err.Error(), "chat prompts are not built yet") || use.Name != "support/reply-chat" {
+	chatUse := core.PromptUse{Name: "support/reply-chat", Version: 1}
+
+	req, use, err := fill(t, context.Background(), r, &core.Request{System: []core.ContentPart{{Type: core.PartText, Text: "Be brief."}},
+		Messages: userTurn("Hi"), Variables: map[string]string{"product": "Widget", "customer_name": "Ana"}}, "")
+	if err != nil || use != chatUse {
 		t.Fatalf("%v, %+v", err, use)
+	}
+	wantSystem := []core.ContentPart{{Type: core.PartText, Text: "You answer for Widget."}, {Type: core.PartText, Text: "Be brief."}}
+	wantMessages := append(userTurn("Hi"), core.Message{Role: core.RoleAssistant, Content: []core.ContentPart{{Type: core.PartText, Text: "Reply to Ana:"}}})
+	if !reflect.DeepEqual(req.System, wantSystem) || !reflect.DeepEqual(req.Messages, wantMessages) {
+		t.Fatalf("System %+v, Messages %+v", req.System, req.Messages)
+	}
+
+	// A required variable used only in a later message is still refused, by name.
+	_, use, err = fill(t, context.Background(), r, &core.Request{Messages: userTurn("Hi"),
+		Variables: map[string]string{"product": "Widget"}}, "")
+	if !errors.Is(err, core.ErrInvalid) || err.Error() != "support/reply-chat v1 needs variable customer_name" || use != chatUse {
+		t.Fatalf("missing: %v, %+v", err, use)
 	}
 }
 

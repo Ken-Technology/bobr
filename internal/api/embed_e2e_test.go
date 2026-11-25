@@ -420,11 +420,13 @@ func TestRerankVendorErrorEndToEnd(t *testing.T) {
 	}
 }
 
-// TestEmbeddingOnAnthropicVendorEndToEnd: an embedding model routed to an Anthropic vendor fails with an error
-// row and sends nothing: server_error "bobr: no anthropic adapter is built" while that adapter is not built,
-// bad_request "bobr: vendor fake-b cannot serve embedding" once it is.
+// TestEmbeddingOnAnthropicVendorEndToEnd: an embedding model routed to a vendor on anthropic-any (the anthropic
+// adapter, registered for embedding too so the write check lets the model in) fails with an error row and sends
+// nothing: bad_request "bobr: vendor fake-b cannot serve embedding".
 func TestEmbeddingOnAnthropicVendorEndToEnd(t *testing.T) {
-	srv, _ := embedSetup(t)
+	srv := servertest.Start(t, func(p *api.Parts) { p.Adapters["anthropic-any"] = p.Adapters["anthropic"] })
+	srv.RegisterSlice(t, fakevendor.Start(t), nil)
+	anthropicAny(t, srv)
 	srv.MustCLI(t, "model", "add", "embed-2", "--tier", "fake-b", "--type", "embedding")
 	srv.MustCLI(t, "op", "add", "docs.embed2", "--group", "support", "--type", "embedding", "--model", "embed-2")
 	resp, body := srv.Do(t, "POST", "/v1/embeddings", `{"input":"a text"}`, core.HeaderOperation, "docs.embed2")
@@ -436,6 +438,19 @@ func TestEmbeddingOnAnthropicVendorEndToEnd(t *testing.T) {
 		t.Fatalf("attempts = %+v", rows)
 	}
 	t.Logf("answer %d, row %s %q: %s", resp.StatusCode, rows[0].ErrorKind, rows[0].ErrorMessage, body)
+}
+
+// The adapter anthropic-any is registered for embedding and rerank as well as chat, so a model of those types can
+// be written on vendor fake-b (the write check refuses them on anthropic) and the call path's own refusal tested.
+func init() {
+	core.RegisterAdapter(core.AdapterInfo{Name: "anthropic-any",
+		Types: []core.OperationType{core.TypeChat, core.TypeEmbedding, core.TypeRerank}})
+}
+
+// anthropicAny moves vendor fake-b of the slice to adapter anthropic-any.
+func anthropicAny(t *testing.T, srv *servertest.Server) {
+	t.Helper()
+	put(t, srv, "vendor", "fake-b", `{"adapter":"anthropic-any","base_url":"http://127.0.0.1:9","key_ref":"fake-b"}`)
 }
 
 // embedUnsupported is an adapter whose format has neither embeddings nor rerank, as Anthropic's.
@@ -452,8 +467,9 @@ func (embedUnsupported) Rerank(context.Context, core.Target, *core.RerankRequest
 // TestEmbeddingUnsupportedAdapterEndToEnd: an adapter that answers core.ErrUnsupported fails the attempt as
 // bad_request, on both routes.
 func TestEmbeddingUnsupportedAdapterEndToEnd(t *testing.T) {
-	srv := servertest.Start(t, func(p *api.Parts) { p.Adapters["anthropic"] = embedUnsupported{} })
+	srv := servertest.Start(t, func(p *api.Parts) { p.Adapters["anthropic-any"] = embedUnsupported{} })
 	srv.RegisterSlice(t, fakevendor.Start(t), nil)
+	anthropicAny(t, srv)
 	srv.MustCLI(t, "model", "add", "embed-2", "--tier", "fake-b", "--type", "embedding")
 	srv.MustCLI(t, "op", "add", "docs.embed2", "--group", "support", "--type", "embedding", "--model", "embed-2")
 	srv.MustCLI(t, "model", "add", "rank-2", "--tier", "fake-b", "--type", "rerank")
@@ -526,8 +542,9 @@ func (rerankNoUnits) Rerank(context.Context, core.Target, *core.RerankRequest) (
 
 // TestCohereRerankNoUnits: an answer with no search units has an empty meta.
 func TestCohereRerankNoUnits(t *testing.T) {
-	srv := servertest.Start(t, func(p *api.Parts) { p.Adapters["anthropic"] = rerankNoUnits{} })
+	srv := servertest.Start(t, func(p *api.Parts) { p.Adapters["anthropic-any"] = rerankNoUnits{} })
 	srv.RegisterSlice(t, fakevendor.Start(t), nil)
+	anthropicAny(t, srv)
 	srv.MustCLI(t, "model", "add", "rank-2", "--tier", "fake-b", "--type", "rerank")
 	srv.MustCLI(t, "op", "add", "docs.rank2", "--group", "support", "--type", "rerank", "--model", "rank-2")
 	resp, raw := srv.Do(t, "POST", "/v2/rerank", `{"query":"q","documents":["a"]}`, core.HeaderOperation, "docs.rank2")

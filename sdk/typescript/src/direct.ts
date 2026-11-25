@@ -38,12 +38,16 @@ export function keyAllowed(url: string): boolean {
   return h === "localhost" || h === "[::1]" || /^127\.\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(h);
 }
 
+// traceIds are the trace id and span id of a valid version-00 traceparent (R11): neither id all zeros.
+export function traceIds(traceparent: string | undefined): { traceId: string; spanId: string } | undefined {
+  const m = /^00-([0-9a-f]{32})-([0-9a-f]{16})-[0-9a-f]{2}$/.exec(traceparent ?? "");
+  return m && /[1-9a-f]/.test(m[1]) && /[1-9a-f]/.test(m[2]) ? { traceId: m[1], spanId: m[2] } : undefined;
+}
+
 // traceId is R11's trace_id: the trace id of a valid version-00 traceparent, else the call id
 // without dashes.
 export function traceId(traceparent: string | undefined, callId: string): string {
-  const m = /^00-([0-9a-f]{32})-([0-9a-f]{16})-[0-9a-f]{2}$/.exec(traceparent ?? "");
-  if (m && /[1-9a-f]/.test(m[1]) && /[1-9a-f]/.test(m[2])) return m[1];
-  return callId.replaceAll("-", "");
+  return traceIds(traceparent)?.traceId ?? callId.replaceAll("-", "");
 }
 
 // planDirect is R8, steps 1 to 4. Each refusal is gateway_unreachable, with why the gateway is down
@@ -163,6 +167,9 @@ export async function callDirect(plan: DirectPlan, req: CallRequest, send: Sende
     config_hash: config.config_hash, external_id: id, trusted: false, source: "ingest",
     trace_id: traceId(req.traceparent, id), ...(req.run ? { run: req.run } : {}), ...(req.variant ? { variant_forced: true } : {}),
   };
+  const parent = traceIds(req.traceparent)?.spanId;
+  if (parent) row.parent_span_id = parent;
+  if (req.session) row.session_id = req.session;
   const fail = (error: unknown, kind: string, status = 0) => {
     row.error_kind = kind;
     if (status) row.http_status = status;
@@ -190,6 +197,7 @@ export async function callDirect(plan: DirectPlan, req: CallRequest, send: Sende
   const c = cost(result.usage, plan.price);
   Object.assign(result, {
     callId: id, vendor: plan.vendor, model: str(config.model_name), variant: str(config.variant), costUsd: c.usd, fellBack: false,
+    traceId: row.trace_id,
   });
   Object.assign(row, {
     status: "ok", finish_reason: result.finishReason, usage: wireUsage(result.usage),
