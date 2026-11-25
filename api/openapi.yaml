@@ -318,7 +318,9 @@ paths:
         A write whose result names an object that does not exist answers 400
         `invalid`; deleting an object that something still uses answers 409
         `conflict` and names the users. Problems already in the registry do
-        not block a write.
+        not block a write. A key below admin that holds the grant
+        `budget-limits:<name>` may patch budget `<name>` when the patch
+        changes only `bucket_limits`.
       x-bobr-role: change
       parameters:
         - $ref: "#/components/parameters/Reason"
@@ -1928,23 +1930,106 @@ paths:
       tags: [gateway]
       summary: Judge items against questions with a model, one verdict per item and question
       x-bobr-role: call
+      description: |
+        Answers one verdict per (item, question) pair. An item has an `id` and
+        exactly one of `text`, `json` and `parts` (text and image parts). A
+        question is `boolean`, `choice` (with 2 to 32 `options`) or `score`
+        (with 2 to 32 `levels`, lowest first). Limits: 1 to 100 items, 1 to 32
+        questions, at most 1000 pairs, ids of 1 to 128 characters. `extra` goes
+        to the vendor as it is.
+
+        bobr checks every answer before it accepts the attempt: every pair is
+        answered exactly once; the kind matches; a choice is one of the
+        options; a score is within 0 and the number of levels minus 1;
+        probabilities are within 0 and 1, and a distribution sums to 1 within
+        0.02; a boolean is true exactly when its probability is 0.5 or more;
+        `abstained` only when `allow_abstain` is true. An answer that fails is
+        `bad_output`: the attempt's row keeps the usage the vendor billed, and
+        the call falls back to the next vendor. When every vendor fails this
+        way the call answers 502 with kind `bad_output`.
+
+        `id` is the call id. `boolean`: `probability` is P(true). `choice`:
+        `probabilities` over the options, `confidence` is P(chosen). `score`:
+        `score` is the expected level index (0 is the first level), `level`
+        the most likely level. Errors use bobr's admin format.
       security:
         - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/OperationHeader"
+        - $ref: "#/components/parameters/TenantHeader"
+        - $ref: "#/components/parameters/EntityHeader"
+        - $ref: "#/components/parameters/UnitHeader"
+        - $ref: "#/components/parameters/RunHeader"
+        - $ref: "#/components/parameters/VariantHeader"
+        - $ref: "#/components/parameters/PromptHeader"
+        - $ref: "#/components/parameters/CacheControlHeader"
+        - $ref: "#/components/parameters/TraceParentHeader"
+        - $ref: "#/components/parameters/TraceStateHeader"
+        - $ref: "#/components/parameters/PickHeader"
+        - $ref: "#/components/parameters/PrivacyHeader"
+        - $ref: "#/components/parameters/DeadlineHeader"
       requestBody:
         required: true
         content:
           application/json:
             schema:
-              type: object
+              $ref: "#/components/schemas/EvaluationCallRequest"
       responses:
         "200":
-          description: The verdicts. Adapters task 03 fills this in.
+          description: The verdicts, one per item in request order.
+          headers:
+            X-Bobr-Call-Id:
+              $ref: "#/components/headers/CallId"
+            X-Bobr-Vendor:
+              $ref: "#/components/headers/Vendor"
+            X-Bobr-Model:
+              $ref: "#/components/headers/Model"
+            X-Bobr-Variant:
+              $ref: "#/components/headers/Variant"
+            X-Bobr-Cost:
+              $ref: "#/components/headers/Cost"
+            X-Bobr-Fell-Back:
+              $ref: "#/components/headers/FellBack"
+            X-Bobr-Cache-Age:
+              $ref: "#/components/headers/CacheAge"
+            X-Bobr-Cache-Reason:
+              $ref: "#/components/headers/CacheReason"
+            X-Bobr-Budget:
+              $ref: "#/components/headers/Budget"
+            X-Bobr-Trace-Id:
+              $ref: "#/components/headers/TraceId"
+            X-Bobr-Overhead-Ms:
+              $ref: "#/components/headers/OverheadMs"
+            X-Bobr-Payer:
+              $ref: "#/components/headers/Payer"
+            X-Bobr-Privacy:
+              $ref: "#/components/headers/Privacy"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EvaluationResponse"
+        "400":
+          $ref: "#/components/responses/CallError"
         "401":
           $ref: "#/components/responses/Unauthorized"
         "403":
           $ref: "#/components/responses/Forbidden"
         "404":
-          $ref: "#/components/responses/NotFound"
+          $ref: "#/components/responses/CallError"
+        "413":
+          $ref: "#/components/responses/CallError"
+        "429":
+          $ref: "#/components/responses/VendorFailed"
+        "499":
+          $ref: "#/components/responses/CallError"
+        "502":
+          $ref: "#/components/responses/VendorFailed"
+        "503":
+          $ref: "#/components/responses/CallError"
+        "504":
+          $ref: "#/components/responses/VendorFailed"
+        "508":
+          $ref: "#/components/responses/CallError"
 
   /v1/audio/transcriptions:
     post:
@@ -2312,6 +2397,1108 @@ paths:
           $ref: "#/components/responses/Unauthorized"
         "403":
           $ref: "#/components/responses/Forbidden"
+
+  # ---- evals ----
+  # evals: datasets, runs, results, gates, imports, judge calibration, the
+  # label queue and scores on calls. Every one answers 404 `not_found`
+  # "<route> is not built yet" until the task that builds it has merged.
+
+  /admin/v1/eval/datasets:
+    get:
+      operationId: listDatasets
+      tags: [admin]
+      summary: List the project's datasets
+      x-bobr-role: read
+      responses:
+        "200":
+          description: Every dataset, with its counts of live cases.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DatasetList"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /admin/v1/eval/datasets/{name}:
+    parameters:
+      - name: name
+        in: path
+        required: true
+        description: The dataset's name.
+        schema:
+          type: string
+    put:
+      operationId: putDataset
+      tags: [admin]
+      summary: Create a dataset or change its description
+      description: |
+        Writes a change of kind `dataset`. With `dry_run=true`, nothing is
+        written and the answer holds the change with `id` 0.
+      x-bobr-role: change
+      parameters:
+        - $ref: "#/components/parameters/Reason"
+        - $ref: "#/components/parameters/OnBehalfOf"
+        - $ref: "#/components/parameters/DryRun"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PutDatasetRequest"
+      responses:
+        "200":
+          description: The dataset and the write's change.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DatasetWrite"
+        "400":
+          $ref: "#/components/responses/Invalid"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+    get:
+      operationId: getDataset
+      tags: [admin]
+      summary: Get a dataset
+      x-bobr-role: read
+      responses:
+        "200":
+          description: The dataset, with its counts of live cases.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Dataset"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+    delete:
+      operationId: deleteDataset
+      tags: [admin]
+      summary: Delete a dataset
+      description: |
+        Writes a change of kind `dataset`. With `dry_run=true`, nothing is
+        deleted and the answer holds the change with `id` 0.
+      x-bobr-role: change
+      parameters:
+        - $ref: "#/components/parameters/Reason"
+        - $ref: "#/components/parameters/OnBehalfOf"
+        - $ref: "#/components/parameters/DryRun"
+      responses:
+        "200":
+          description: The delete's change.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ChangeResult"
+        "400":
+          $ref: "#/components/responses/Invalid"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /admin/v1/eval/datasets/{name}/cases:
+    parameters:
+      - name: name
+        in: path
+        required: true
+        description: The dataset's name.
+        schema:
+          type: string
+    get:
+      operationId: listCases
+      tags: [admin]
+      summary: List a dataset's cases
+      description: |
+        Held-out cases are left out unless `include_holdout` is true, which
+        only a signed-in person or an `admin` key may ask for.
+      x-bobr-role: read
+      parameters:
+        - name: as_of
+          in: query
+          description: The cases as they were at this time. Absent means now.
+          schema:
+            type: string
+            format: date-time
+        - name: split
+          in: query
+          schema:
+            $ref: "#/components/schemas/EvalSplit"
+        - name: include_holdout
+          in: query
+          schema:
+            type: boolean
+            default: false
+        - name: cursor
+          in: query
+          description: Answer the cases after this case id.
+          schema:
+            type: string
+        - name: limit
+          in: query
+          description: Page size. Absent means every case.
+          schema:
+            type: integer
+            minimum: 1
+      responses:
+        "200":
+          description: The cases, by id.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CaseList"
+        "400":
+          $ref: "#/components/responses/Invalid"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+    post:
+      operationId: putCases
+      tags: [admin]
+      summary: Add or change a dataset's cases
+      description: |
+        Writes a change of kind `dataset`. With `dry_run=true`, nothing is
+        written and the answer holds the counts the write would make.
+      x-bobr-role: change
+      parameters:
+        - $ref: "#/components/parameters/Reason"
+        - $ref: "#/components/parameters/OnBehalfOf"
+        - $ref: "#/components/parameters/DryRun"
+      requestBody:
+        required: true
+        content:
+          application/x-ndjson:
+            schema:
+              type: string
+              description: One Case per line.
+          application/json:
+            schema:
+              type: array
+              items:
+                $ref: "#/components/schemas/Case"
+      responses:
+        "200":
+          description: How many cases were added, changed and left unchanged.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CaseCounts"
+        "400":
+          $ref: "#/components/responses/Invalid"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /admin/v1/eval/datasets/{name}/cases/{case}:
+    parameters:
+      - name: name
+        in: path
+        required: true
+        description: The dataset's name.
+        schema:
+          type: string
+      - name: case
+        in: path
+        required: true
+        description: The case's id.
+        schema:
+          type: string
+    delete:
+      operationId: deleteCase
+      tags: [admin]
+      summary: Delete a case
+      description: |
+        Writes a change of kind `dataset`. With `dry_run=true`, nothing is
+        deleted and the answer holds the change with `id` 0.
+      x-bobr-role: change
+      parameters:
+        - $ref: "#/components/parameters/Reason"
+        - $ref: "#/components/parameters/OnBehalfOf"
+        - $ref: "#/components/parameters/DryRun"
+      responses:
+        "200":
+          description: The delete's change.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ChangeResult"
+        "400":
+          $ref: "#/components/responses/Invalid"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /admin/v1/eval/datasets/{name}/from-calls:
+    parameters:
+      - name: name
+        in: path
+        required: true
+        description: The dataset's name.
+        schema:
+          type: string
+    post:
+      operationId: addCasesFromCalls
+      tags: [admin]
+      summary: Add cases from recorded calls
+      description: |
+        Writes a change of kind `dataset`. With `dry_run=true`, nothing is
+        written and the answer holds the counts the write would make.
+      x-bobr-role: change
+      parameters:
+        - $ref: "#/components/parameters/Reason"
+        - $ref: "#/components/parameters/OnBehalfOf"
+        - $ref: "#/components/parameters/DryRun"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/FromCallsRequest"
+      responses:
+        "200":
+          description: How many cases were added, changed and left unchanged.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CaseCounts"
+        "400":
+          $ref: "#/components/responses/Invalid"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /admin/v1/eval/datasets/{name}/revert:
+    parameters:
+      - name: name
+        in: path
+        required: true
+        description: The dataset's name.
+        schema:
+          type: string
+    post:
+      operationId: revertDataset
+      tags: [admin]
+      summary: Put a dataset's cases back as they were at a time
+      description: |
+        Writes a change of kind `dataset`. With `dry_run=true`, nothing is
+        written and the answer holds the counts the revert would make.
+      x-bobr-role: change
+      parameters:
+        - $ref: "#/components/parameters/Reason"
+        - $ref: "#/components/parameters/OnBehalfOf"
+        - $ref: "#/components/parameters/DryRun"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RevertDatasetRequest"
+      responses:
+        "200":
+          description: How many cases the revert added, changed and left unchanged.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CaseCounts"
+        "400":
+          $ref: "#/components/responses/Invalid"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /admin/v1/eval/runs:
+    get:
+      operationId: listRuns
+      tags: [admin]
+      summary: List eval runs, newest first
+      x-bobr-role: read
+      parameters:
+        - name: suite
+          in: query
+          schema:
+            type: string
+        - name: kind
+          in: query
+          schema:
+            $ref: "#/components/schemas/RunKind"
+        - name: status
+          in: query
+          schema:
+            $ref: "#/components/schemas/RunStatus"
+        - name: cursor
+          in: query
+          description: Answer the runs older than the run with this id.
+          schema:
+            type: string
+        - name: limit
+          in: query
+          description: Page size. Default 50, max 200.
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 200
+            default: 50
+      responses:
+        "200":
+          description: The runs.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RunList"
+        "400":
+          $ref: "#/components/responses/Invalid"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+    post:
+      operationId: startRun
+      tags: [admin]
+      summary: Start an eval run
+      description: |
+        Every call the run makes goes through the gateway with the run's id as
+        its run tag, under the project's test spend caps. A run is not a
+        config change: this takes no `X-Bobr-Reason` and has no dry run.
+      x-bobr-role: change
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/StartRun"
+      responses:
+        "201":
+          description: The run, as started.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EvalRun"
+        "400":
+          $ref: "#/components/responses/Invalid"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /admin/v1/eval/runs/{id}:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        description: The run's id.
+        schema:
+          type: string
+    get:
+      operationId: getRun
+      tags: [admin]
+      summary: Get an eval run
+      x-bobr-role: read
+      responses:
+        "200":
+          description: The run, with its summary once it has ended.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EvalRun"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /admin/v1/eval/runs/{id}/stop:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        description: The run's id.
+        schema:
+          type: string
+    post:
+      operationId: stopRun
+      tags: [admin]
+      summary: Stop an eval run
+      x-bobr-role: change
+      responses:
+        "200":
+          description: The run, stopped.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EvalRun"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /admin/v1/eval/runs/{id}/results:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        description: The run's id.
+        schema:
+          type: string
+    get:
+      operationId: listResults
+      tags: [admin]
+      summary: List a run's results
+      x-bobr-role: read
+      parameters:
+        - name: candidate
+          in: query
+          schema:
+            type: string
+        - name: split
+          in: query
+          schema:
+            $ref: "#/components/schemas/EvalSplit"
+        - name: status
+          in: query
+          schema:
+            $ref: "#/components/schemas/ResultStatus"
+        - name: cursor
+          in: query
+          description: Answer the results after the result with this id.
+          schema:
+            type: string
+        - name: limit
+          in: query
+          description: Page size. Absent means every result.
+          schema:
+            type: integer
+            minimum: 1
+      responses:
+        "200":
+          description: The results, by case id, then candidate, then repeat.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ResultList"
+        "400":
+          $ref: "#/components/responses/Invalid"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+    post:
+      operationId: postResults
+      tags: [admin]
+      summary: Record results of a client run
+      description: |
+        A run with executor `client` records its results and the call rows of
+        its calls here. Results are not a config change: this takes no
+        `X-Bobr-Reason` and has no dry run.
+      x-bobr-role: change
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PostResultsRequest"
+      responses:
+        "200":
+          description: How many results were inserted.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PostResultsResponse"
+        "400":
+          $ref: "#/components/responses/Invalid"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /admin/v1/eval/runs/{id}/results/{case}:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        description: The run's id.
+        schema:
+          type: string
+      - name: case
+        in: path
+        required: true
+        description: The case's id.
+        schema:
+          type: string
+    get:
+      operationId: explainResult
+      tags: [admin]
+      summary: Explain one case of a run
+      x-bobr-role: read
+      responses:
+        "200":
+          description: The case and every result of it in the run.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CaseExplain"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /admin/v1/eval/runs/{id}/diff:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        description: The run's id.
+        schema:
+          type: string
+    get:
+      operationId: diffRun
+      tags: [admin]
+      summary: Compare a run's candidates with its baseline
+      x-bobr-role: read
+      responses:
+        "200":
+          description: The paired diffs and the pairwise judges' comparisons.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RunDiff"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /admin/v1/eval/runs/{id}/gate:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        description: The run's id.
+        schema:
+          type: string
+    get:
+      operationId: gateRun
+      tags: [admin]
+      summary: Decide the suite's gate for a candidate
+      x-bobr-role: read
+      parameters:
+        - name: candidate
+          in: query
+          description: The candidate to decide against the run's baseline.
+          schema:
+            type: string
+      responses:
+        "200":
+          description: The gate's answer.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GateDecision"
+        "400":
+          $ref: "#/components/responses/Invalid"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /admin/v1/eval/runs/{id}/rescore:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        description: The run's id.
+        schema:
+          type: string
+    post:
+      operationId: rescoreRun
+      tags: [admin]
+      summary: Score a run's outputs again in a new run
+      x-bobr-role: change
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RescoreRequest"
+      responses:
+        "201":
+          description: The rescore run, as started.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EvalRun"
+        "400":
+          $ref: "#/components/responses/Invalid"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /admin/v1/eval/runs/{id}/finish:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        description: The run's id.
+        schema:
+          type: string
+    post:
+      operationId: finishRun
+      tags: [admin]
+      summary: End a client run
+      x-bobr-role: change
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/FinishRunRequest"
+      responses:
+        "200":
+          description: The run, ended, with its summary.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EvalRun"
+        "400":
+          $ref: "#/components/responses/Invalid"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /admin/v1/eval/runs/{id}/export:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        description: The run's id.
+        schema:
+          type: string
+    get:
+      operationId: exportRun
+      tags: [admin]
+      summary: Export a run in the bobr import format
+      x-bobr-role: read
+      responses:
+        "200":
+          description: The run, its cases and its results, one JSON object per line.
+          content:
+            application/x-ndjson:
+              schema:
+                type: string
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /admin/v1/eval/import:
+    post:
+      operationId: importResults
+      tags: [admin]
+      summary: Import eval results from a file
+      description: |
+        Each imported run is a run of kind `import`. Imported scores never
+        decide a gate.
+      x-bobr-role: change
+      parameters:
+        - name: format
+          in: query
+          required: true
+          schema:
+            type: string
+            enum:
+              - bobr
+              - json
+              - promptfoo
+              - inspect
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ImportRequest"
+      responses:
+        "200":
+          description: The runs made and how many results, scores and labels were read.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ImportResult"
+        "400":
+          $ref: "#/components/responses/Invalid"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /admin/v1/eval/labels/import:
+    post:
+      operationId: importLabels
+      tags: [admin]
+      summary: Import people's labels from a file
+      x-bobr-role: admin
+      parameters:
+        - name: format
+          in: query
+          schema:
+            type: string
+            enum:
+              - csv
+              - ndjson
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ImportRequest"
+      responses:
+        "200":
+          description: How many labels were read.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ImportResult"
+        "400":
+          $ref: "#/components/responses/Invalid"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /admin/v1/eval/import/langfuse:
+    post:
+      operationId: importLangfuse
+      tags: [admin]
+      summary: Import datasets, runs and scores from Langfuse
+      description: |
+        Reads from the Langfuse server at `url` with the keys in the two named
+        secrets.
+      x-bobr-role: admin
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/LangfuseImportRequest"
+      responses:
+        "200":
+          description: The runs made and how many results, scores and labels were read.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ImportResult"
+        "400":
+          $ref: "#/components/responses/Invalid"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /admin/v1/eval/judges/{name}/calibration:
+    parameters:
+      - name: name
+        in: path
+        required: true
+        description: The judge's name.
+        schema:
+          type: string
+    get:
+      operationId: getCalibration
+      tags: [admin]
+      summary: Get a judge's status and calibrations
+      x-bobr-role: read
+      responses:
+        "200":
+          description: The judge's status, its latest calibration and the ones before it.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CalibrationAnswer"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /admin/v1/eval/judges/{name}/calibrate:
+    parameters:
+      - name: name
+        in: path
+        required: true
+        description: The judge's name.
+        schema:
+          type: string
+    post:
+      operationId: calibrateJudge
+      tags: [admin]
+      summary: Calibrate a judge against people's labels
+      x-bobr-role: change
+      responses:
+        "201":
+          description: The calibration finished while the request waited.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CalibrationAnswer"
+        "202":
+          description: The calibration run is still going.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EvalRun"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /admin/v1/eval/labels:
+    get:
+      operationId: listLabelQueues
+      tags: [admin]
+      summary: List the label queues
+      x-bobr-role: read
+      responses:
+        "200":
+          description: Each rubric's counts of label items.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LabelQueueList"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /admin/v1/eval/labels/enqueue:
+    post:
+      operationId: enqueueLabels
+      tags: [admin]
+      summary: Put outputs in a rubric's label queue
+      x-bobr-role: change
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/EnqueueLabelsRequest"
+      responses:
+        "200":
+          description: How many items were added.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EnqueueLabelsResult"
+        "400":
+          $ref: "#/components/responses/Invalid"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /admin/v1/eval/labels/next:
+    post:
+      operationId: nextLabel
+      tags: [admin]
+      summary: Take the next item to label
+      description: Labels come only from people, so only a signed-in person takes an item.
+      x-bobr-role: change
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/NextLabelRequest"
+      responses:
+        "200":
+          description: The item, locked for the caller, or null when none is free.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NextLabelAnswer"
+        "400":
+          $ref: "#/components/responses/Invalid"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /admin/v1/eval/labels/{item}/submit:
+    parameters:
+      - name: item
+        in: path
+        required: true
+        description: The label item's id.
+        schema:
+          type: string
+    post:
+      operationId: submitLabel
+      tags: [admin]
+      summary: Submit a label
+      x-bobr-role: change
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SubmitLabelRequest"
+      responses:
+        "200":
+          description: The judge's choices on the same output, shown once the label is in.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SubmitLabelAnswer"
+        "400":
+          $ref: "#/components/responses/Invalid"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /admin/v1/eval/labels/{item}/skip:
+    parameters:
+      - name: item
+        in: path
+        required: true
+        description: The label item's id.
+        schema:
+          type: string
+    post:
+      operationId: skipLabel
+      tags: [admin]
+      summary: Skip a label item
+      x-bobr-role: change
+      responses:
+        "204":
+          description: Skipped.
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /v1/scores:
+    post:
+      operationId: postScores
+      tags: [ledger]
+      summary: Record scores on calls
+      description: |
+        An app's own scores and feedback on its calls, at most 100 per
+        request. Scores are not a config change: this takes no
+        `X-Bobr-Reason` and has no dry run.
+      x-bobr-role: call
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PostScoresRequest"
+      responses:
+        "200":
+          description: The scores as stored.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ScoreList"
+        "400":
+          $ref: "#/components/responses/Invalid"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /admin/v1/calls/{id}/scores:
+    parameters:
+      - $ref: "#/components/parameters/CallID"
+    get:
+      operationId: listCallScores
+      tags: [admin]
+      summary: List the scores on a call
+      x-bobr-role: read
+      responses:
+        "200":
+          description: The call's scores.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ScoreList"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
 
   # ---- A/B experiments ----
 
@@ -9813,6 +11000,170 @@ components:
           type: string
           format: date-time
 
+    # adapters: the evaluation call (internal/core/evaluation.go).
+    EvalItem:
+      type: object
+      description: One item to judge. It has exactly one of `text`, `json` and `parts`.
+      required: [id]
+      properties:
+        id:
+          type: string
+          minLength: 1
+          maxLength: 128
+          description: Unique among the call's items.
+        text:
+          type: string
+        json:
+          description: Any JSON value. `null` counts as absent.
+        parts:
+          type: array
+          description: Text and image parts only.
+          items:
+            $ref: "#/components/schemas/ContentPart"
+    EvalQuestion:
+      type: object
+      description: One question every item is judged on.
+      required: [id, kind, instructions]
+      properties:
+        id:
+          type: string
+          minLength: 1
+          maxLength: 128
+          description: Unique among the call's questions.
+        kind:
+          type: string
+          enum:
+            - boolean
+            - choice
+            - score
+        instructions:
+          type: string
+        options:
+          type: array
+          description: A choice question's options, 2 to 32, distinct and non-empty. Only for `choice`.
+          minItems: 2
+          maxItems: 32
+          items:
+            type: string
+        levels:
+          type: array
+          description: A score question's levels, lowest first, 2 to 32, distinct and non-empty. Only for `score`.
+          minItems: 2
+          maxItems: 32
+          items:
+            type: string
+        criteria:
+          type: string
+    EvalRequest:
+      type: object
+      required: [items, questions]
+      properties:
+        items:
+          type: array
+          minItems: 1
+          maxItems: 100
+          items:
+            $ref: "#/components/schemas/EvalItem"
+        questions:
+          type: array
+          minItems: 1
+          maxItems: 32
+          items:
+            $ref: "#/components/schemas/EvalQuestion"
+        context:
+          type: string
+          description: Text every question shares.
+        allow_abstain:
+          type: boolean
+          description: Whether an answer may abstain. Absent means false.
+        extra:
+          type: object
+          description: Passed to the vendor as it is.
+          additionalProperties: true
+    EvalAnswer:
+      type: object
+      description: |
+        One verdict on one question. Each kind has its own typed fields:
+        `boolean` with `probability` (P(true)); `choice` with `probabilities`
+        over the options and `confidence` (P(chosen)); `score` (the expected
+        level index, 0 is the first) with `level` and `probabilities` over the
+        levels.
+      required: [question, kind]
+      properties:
+        question:
+          type: string
+          description: The question's id.
+        kind:
+          type: string
+          description: |
+            `boolean`, `choice` or `score`. A client must accept a value it
+            does not know.
+        boolean:
+          type: boolean
+        probability:
+          type: number
+          minimum: 0
+          maximum: 1
+        choice:
+          type: string
+        probabilities:
+          type: object
+          additionalProperties:
+            type: number
+            minimum: 0
+            maximum: 1
+        confidence:
+          type: number
+          minimum: 0
+          maximum: 1
+        score:
+          type: number
+          minimum: 0
+        level:
+          type: string
+        abstained:
+          type: boolean
+          description: The model gave no answer. Only when the request sets `allow_abstain`.
+        reason:
+          type: string
+          description: The model's reason, when it gave one. Never stored in verdict rows.
+    EvalVerdict:
+      type: object
+      required: [item, answers]
+      properties:
+        item:
+          type: string
+          description: The item's id.
+        answers:
+          type: array
+          description: One answer per question.
+          items:
+            $ref: "#/components/schemas/EvalAnswer"
+    EvaluationCallRequest:
+      description: The body of POST /v1/evaluations.
+      allOf:
+        - $ref: "#/components/schemas/EvalRequest"
+        - type: object
+          properties:
+            model:
+              type: string
+              description: The model to run, as in the rerank body.
+    EvaluationResponse:
+      type: object
+      description: The answer of POST /v1/evaluations.
+      required: [id, verdicts, usage]
+      properties:
+        id:
+          type: string
+          format: uuid
+          description: The call id, the same as X-Bobr-Call-Id.
+        verdicts:
+          type: array
+          items:
+            $ref: "#/components/schemas/EvalVerdict"
+        usage:
+          $ref: "#/components/schemas/Usage"
+
     # ---- Batch (internal/core: batch.go, batch_plan.go, batch_services.go) ----
     BatchJobState:
       type: string
@@ -12238,8 +13589,8 @@ components:
           description: What the key may do beyond its role.
           items:
             type: string
-            enum:
-              - tenant_keys
+            pattern: '^(tenant_keys|budget-limits:[a-z0-9][a-z0-9._-]{0,127})$'
+            description: A grant. `tenant_keys` lets the key set and revoke tenant keys; `budget-limits:<budget>` lets it set that budget's `bucket_limits` with a PATCH of the budget.
 
     # ---- Interfaces (internal/core/interfaces.go) ----
 
@@ -12356,8 +13707,8 @@ components:
           description: What the key may do beyond its role.
           items:
             type: string
-            enum:
-              - tenant_keys
+            pattern: '^(tenant_keys|budget-limits:[a-z0-9][a-z0-9._-]{0,127})$'
+            description: A grant. `tenant_keys` lets the key set and revoke tenant keys; `budget-limits:<budget>` lets it set that budget's `bucket_limits` with a PATCH of the budget.
 
     # ---- Prompts (internal/core/prompt.go) ----
 
@@ -13415,11 +14766,11 @@ components:
           description: Binds the key to this tenant, so it acts only for it. Absent leaves it unbound.
         grants:
           type: array
-          description: What the key may do beyond its role. `tenant_keys` lets it store its tenant's vendor keys.
+          description: What the key may do beyond its role; call and change keys only.
           items:
             type: string
-            enum:
-              - tenant_keys
+            pattern: '^(tenant_keys|budget-limits:[a-z0-9][a-z0-9._-]{0,127})$'
+            description: A grant. `tenant_keys` lets the key set and revoke tenant keys; `budget-limits:<budget>` lets it set that budget's `bucket_limits` with a PATCH of the budget.
     CreateKeyResponse:
       type: object
       required: [key, api_key]
@@ -16961,6 +18312,1494 @@ components:
         output_days:
           type: integer
           description: How many days eval outputs are kept. Absent, 0 or below means 90.
+
+    DatasetKind:
+      type: string
+      description: A dataset of cases to run, or of a rubric's labelled examples.
+      enum:
+        - cases
+        - labels
+    EvalSplit:
+      type: string
+      description: A case's split, or the split a run or gate reads (`all` means both).
+      enum:
+        - dev
+        - holdout
+        - all
+    CandidateKind:
+      type: string
+      enum:
+        - variant
+        - stable
+        - settings
+        - file
+        - runner
+        - recorded
+        - recorded_run
+    ScorerType:
+      type: string
+      enum:
+        - regex
+        - exact
+        - contains
+        - json_valid
+        - json_schema
+        - json_fields
+        - numeric
+        - length
+        - judge
+        - pairwise
+    JudgeKind:
+      type: string
+      enum:
+        - classify
+        - pairwise
+    RunKind:
+      type: string
+      enum:
+        - run
+        - calibration
+        - backfill
+        - online
+        - rescore
+        - import
+    RunStatus:
+      type: string
+      enum:
+        - running
+        - paused
+        - done
+        - stopped
+        - failed
+    RunExecutor:
+      type: string
+      description: Who makes a run's calls - the server, or a client that posts its results.
+      enum:
+        - server
+        - client
+    ResultStatus:
+      type: string
+      enum:
+        - ok
+        - error
+        - reused
+        - skipped
+    ScoreState:
+      type: string
+      enum:
+        - scored
+        - unscored
+        - grader_error
+    ScoreSource:
+      type: string
+      enum:
+        - code
+        - judge
+        - human
+        - feedback
+        - imported
+    GateAnswer:
+      type: string
+      enum:
+        - pass
+        - regression
+        - undecided
+    JudgeStatus:
+      type: string
+      description: A judge decides a gate only at status `gate`.
+      enum:
+        - uncalibrated
+        - advisory
+        - gate
+    LabelStatus:
+      type: string
+      enum:
+        - pending
+        - done
+        - skipped
+        - expired
+
+    RubricSpec:
+      type: object
+      description: A rubric object - the questions a judge and people answer about an output.
+      additionalProperties: false
+      required: [criteria]
+      properties:
+        instructions:
+          type: string
+        criteria:
+          type: array
+          items:
+            $ref: "#/components/schemas/Criterion"
+        codes:
+          type: array
+          items:
+            $ref: "#/components/schemas/Code"
+        calibration:
+          $ref: "#/components/schemas/CalibrationBar"
+    Criterion:
+      type: object
+      description: One question of a rubric, answered with one of its choices.
+      additionalProperties: false
+      required: [name, question, choices]
+      properties:
+        name:
+          type: string
+        question:
+          type: string
+        choices:
+          type: array
+          items:
+            $ref: "#/components/schemas/Choice"
+        ordinal:
+          type: boolean
+        weight:
+          type: number
+          description: Absent or 0 means 1.
+    Choice:
+      type: object
+      description: One answer to a criterion and its score in [0, 1].
+      additionalProperties: false
+      required: [key, score]
+      properties:
+        key:
+          type: string
+        score:
+          type: number
+    Code:
+      type: object
+      description: A tag a labeller may add, such as invented_fact.
+      additionalProperties: false
+      required: [key]
+      properties:
+        key:
+          type: string
+        description:
+          type: string
+    CalibrationBar:
+      type: object
+      description: What a judge of the rubric must reach to decide a gate.
+      additionalProperties: false
+      properties:
+        min_labels:
+          type: integer
+          description: Held-out labels per criterion. Absent or 0 means 30.
+        min_kappa:
+          type: [number, "null"]
+          description: The lowest kappa lower bound. Absent means 0.6.
+        double_label_share:
+          type: number
+          description: The share of items a second person labels.
+    JudgeSpec:
+      type: object
+      description: A judge object. Exactly one of `model`, `runner` and `panel` is set.
+      additionalProperties: false
+      required: [rubric, kind]
+      properties:
+        rubric:
+          type: string
+        kind:
+          $ref: "#/components/schemas/JudgeKind"
+        model:
+          type: string
+        runner:
+          type: string
+          description: A subscription runner such as "claude/sonnet", for the CLI only.
+        panel:
+          type: array
+          description: 2 to 5 registry models.
+          items:
+            type: string
+        thinking:
+          $ref: "#/components/schemas/ThinkingLevel"
+        max_tokens:
+          type: integer
+        temperature:
+          type: [number, "null"]
+        reasoning:
+          type: boolean
+        template:
+          type: string
+          description: Absent uses the built-in template of the kind.
+    SuiteSpec:
+      type: object
+      description: A suite object - what good means for one operation.
+      additionalProperties: false
+      required: [operation, dataset, scorers]
+      properties:
+        operation:
+          type: string
+        dataset:
+          type: string
+        scorers:
+          type: array
+          items:
+            $ref: "#/components/schemas/ScorerSpec"
+        item_pass:
+          type: number
+          description: Absent or 0 means 0.5.
+        repeats:
+          type: integer
+          description: Absent or 0 means 1.
+        cap_usd:
+          type: number
+          description: Absent or 0 means the project's `tests.run_cap_usd`.
+        gate:
+          $ref: "#/components/schemas/GateSpec"
+        online:
+          anyOf:
+            - $ref: "#/components/schemas/OnlineSpec"
+            - type: "null"
+        default:
+          type: boolean
+        promotes:
+          type: array
+          items:
+            type: string
+        floor:
+          type: number
+          description: The operation's quality floor in [0, 1]. Absent or 0 means none.
+    ScorerSpec:
+      type: object
+      description: One scorer of a suite, run in suite order.
+      additionalProperties: false
+      required: [name, type]
+      properties:
+        name:
+          type: string
+        type:
+          $ref: "#/components/schemas/ScorerType"
+        required:
+          type: boolean
+        sufficient:
+          type: boolean
+        weight:
+          type: number
+          description: Absent or 0 means 1.
+        pattern:
+          type: string
+          description: The pattern of a regex scorer.
+        value:
+          type: string
+          description: The value of an exact or contains scorer. Absent compares with the case's expected answer.
+        schema:
+          description: The JSON schema of a json_schema scorer.
+        fields:
+          type: array
+          description: The fields of a json_fields scorer. Absent means all.
+          items:
+            type: string
+        min:
+          type: [number, "null"]
+          description: The lower bound of a numeric or length scorer.
+        max:
+          type: [number, "null"]
+          description: The upper bound of a numeric or length scorer.
+        judge:
+          type: string
+          description: The judge of a judge or pairwise scorer.
+    GateSpec:
+      type: object
+      description: A suite's gate rule.
+      additionalProperties: false
+      properties:
+        split:
+          $ref: "#/components/schemas/EvalSplit"
+        max_drop:
+          type: number
+        min:
+          type: [number, "null"]
+        min_n:
+          type: integer
+          description: Absent or 0 means 20.
+        max_grader_errors:
+          type: [number, "null"]
+          description: Absent means 0.1.
+        max_errors:
+          type: [number, "null"]
+          description: Absent means 0.1.
+        max_cost_usd:
+          type: number
+          description: The candidate's cost per generated item. Absent or 0 means no limit.
+        max_latency_ms:
+          type: integer
+          format: int64
+          description: The candidate's p95 latency. Absent or 0 means no limit.
+        sample:
+          type: integer
+          description: Absent or 0 means every case of the split.
+        seed:
+          type: integer
+          format: int64
+    OnlineSpec:
+      type: object
+      description: Scores a share of the operation's live calls every period.
+      additionalProperties: false
+      required: [share, every]
+      properties:
+        share:
+          type: number
+        every:
+          type: string
+          description: A Go duration such as "1h", at least 1m.
+        label_per_day:
+          type: integer
+    Dataset:
+      type: object
+      description: A named set of cases. `cases`, `dev` and `holdout` count its live cases.
+      required: [name, kind, created_at, cases, dev, holdout]
+      properties:
+        name:
+          type: string
+        kind:
+          $ref: "#/components/schemas/DatasetKind"
+        operation:
+          type: string
+        rubric:
+          type: string
+        description:
+          type: string
+        created_at:
+          type: string
+          format: date-time
+        cases:
+          type: integer
+        dev:
+          type: integer
+        holdout:
+          type: integer
+    Case:
+      type: object
+      description: |
+        One input with an optional expected answer and recorded output. `split`
+        and `valid_from` are set on read and ignored on write.
+      required: [id, input]
+      properties:
+        id:
+          type: string
+        split:
+          $ref: "#/components/schemas/EvalSplit"
+        input:
+          $ref: "#/components/schemas/Request"
+        expected:
+          description: Any JSON - a string, an object, a Response, or an array of CaseLabel in a labels dataset.
+        recorded:
+          anyOf:
+            - $ref: "#/components/schemas/Response"
+            - type: "null"
+        meta:
+          $ref: "#/components/schemas/CaseMeta"
+        valid_from:
+          type: string
+          format: date-time
+    CaseMeta:
+      type: object
+      description: Where a case came from. Tenant, entity and unit go on its calls.
+      additionalProperties: false
+      properties:
+        tenant:
+          type: string
+        entity:
+          type: string
+        unit:
+          type: string
+        call_id:
+          type: string
+        source_case:
+          type: string
+          description: A labelled example's case id or call id, whose output it answered.
+    CaseLabel:
+      type: object
+      description: One person's labels of a labelled example.
+      required: [labeler, choices, at]
+      properties:
+        labeler:
+          type: string
+        choices:
+          type: object
+          description: Criterion name to choice key.
+          additionalProperties:
+            type: string
+        codes:
+          type: array
+          items:
+            type: string
+        at:
+          type: string
+          format: date-time
+    CaseCounts:
+      type: object
+      description: What a case write did.
+      required: [added, changed, unchanged]
+      properties:
+        added:
+          type: integer
+        changed:
+          type: integer
+        unchanged:
+          type: integer
+    Candidate:
+      type: object
+      description: One way to produce an output, parsed from its string. Results name it by `raw`.
+      required: [kind, raw]
+      properties:
+        kind:
+          $ref: "#/components/schemas/CandidateKind"
+        raw:
+          type: string
+        variant:
+          type: string
+        override:
+          anyOf:
+            - $ref: "#/components/schemas/Settings"
+            - type: "null"
+        file:
+          type: string
+        operation:
+          type: string
+        runner:
+          type: string
+        model:
+          type: string
+        recorded_run:
+          type: string
+        recorded_candidate:
+          type: string
+    StartRun:
+      type: object
+      description: |
+        What starting a run asks for. `files` holds, by name, the text of each
+        file a candidate names (`file:` and `settings:<file>`).
+      additionalProperties: false
+      properties:
+        kind:
+          $ref: "#/components/schemas/RunKind"
+        suite:
+          type: string
+        judge:
+          type: string
+          description: A calibration run's judge.
+        candidates:
+          type: array
+          items:
+            type: string
+        baseline:
+          type: string
+        split:
+          $ref: "#/components/schemas/EvalSplit"
+        repeats:
+          type: integer
+        cap_usd:
+          type: number
+        sample:
+          type: integer
+        seed:
+          type: integer
+          format: int64
+        precision:
+          type: number
+        fresh:
+          type: boolean
+        executor:
+          $ref: "#/components/schemas/RunExecutor"
+        files:
+          type: object
+          additionalProperties:
+            type: string
+        calls:
+          anyOf:
+            - $ref: "#/components/schemas/RunCalls"
+            - type: "null"
+        parent:
+          type: string
+    RunCalls:
+      type: object
+      description: The calls a backfill or online run scores.
+      additionalProperties: false
+      required: [since]
+      properties:
+        since:
+          type: string
+          format: date-time
+        until:
+          type: string
+          format: date-time
+        share:
+          type: number
+          description: Absent or 0 means 1.
+    EvalRun:
+      type: object
+      description: One eval run.
+      required: [id, project, kind, specs, split, repeats, candidates, executor, status, cap_usd, spent_usd, created_by, created_by_kind, created_at]
+      properties:
+        id:
+          type: string
+        project:
+          type: string
+        kind:
+          $ref: "#/components/schemas/RunKind"
+        suite:
+          type: string
+        suite_version:
+          type: integer
+          format: int64
+        specs:
+          $ref: "#/components/schemas/RunSpecs"
+        dataset:
+          type: string
+        dataset_as_of:
+          type: [string, "null"]
+          format: date-time
+        split:
+          $ref: "#/components/schemas/EvalSplit"
+        sample_n:
+          type: integer
+        sample_seed:
+          type: integer
+          format: int64
+        repeats:
+          type: integer
+        fresh:
+          type: boolean
+        stop_precision:
+          type: number
+        candidates:
+          type: array
+          items:
+            $ref: "#/components/schemas/Candidate"
+        baseline:
+          type: string
+        call_filter:
+          anyOf:
+            - $ref: "#/components/schemas/RunCalls"
+            - type: "null"
+        executor:
+          $ref: "#/components/schemas/RunExecutor"
+        status:
+          $ref: "#/components/schemas/RunStatus"
+        stop_reason:
+          type: string
+        resume_at:
+          type: [string, "null"]
+          format: date-time
+        cap_usd:
+          type: number
+        spent_usd:
+          type: number
+        parent_run:
+          type: string
+        context:
+          description: What a run kind keeps of its own, such as the online watermark.
+        summary:
+          anyOf:
+            - $ref: "#/components/schemas/RunSummary"
+            - type: "null"
+        created_by:
+          type: string
+        created_by_kind:
+          type: string
+        created_at:
+          type: string
+          format: date-time
+        finished_at:
+          type: [string, "null"]
+          format: date-time
+    RunSpecs:
+      type: object
+      description: The specs a run copied at its start.
+      properties:
+        suite:
+          anyOf:
+            - $ref: "#/components/schemas/SuiteSpec"
+            - type: "null"
+        judges:
+          type: object
+          description: By judge name.
+          additionalProperties:
+            $ref: "#/components/schemas/RunJudge"
+    RunJudge:
+      type: object
+      description: One judge as a run copied it.
+      required: [version, spec, rubric, rubric_version]
+      properties:
+        version:
+          type: integer
+          format: int64
+        spec:
+          $ref: "#/components/schemas/JudgeSpec"
+        rubric:
+          $ref: "#/components/schemas/RubricSpec"
+        rubric_version:
+          type: integer
+          format: int64
+        model_versions:
+          type: object
+          description: The judge's model or panel models' versions, by name.
+          additionalProperties:
+            type: integer
+            format: int64
+    EvalResult:
+      type: object
+      description: |
+        One (case, candidate, repeat) of a run. `state` is empty for an error
+        or a skipped item.
+      required: [id, run_id, case_id, candidate, repeat, split, status, score, code_score, state, cost_usd, gen_cost_usd, latency_ms, created_at]
+      properties:
+        id:
+          type: string
+        run_id:
+          type: string
+        case_id:
+          type: string
+        case_valid_from:
+          type: [string, "null"]
+          format: date-time
+        call_id:
+          type: string
+        candidate:
+          type: string
+        repeat:
+          type: integer
+        split:
+          $ref: "#/components/schemas/EvalSplit"
+        config_hash:
+          type: string
+        status:
+          $ref: "#/components/schemas/ResultStatus"
+        error_kind:
+          type: string
+        gen_call_id:
+          type: string
+        score:
+          type: [number, "null"]
+        code_score:
+          type: [number, "null"]
+          description: The score of the code scorers alone; null when the suite has none.
+        state:
+          anyOf:
+            - $ref: "#/components/schemas/ScoreState"
+            - type: string
+              enum:
+                - ""
+        decided_by:
+          type: string
+        cost_usd:
+          type: number
+          description: Generation plus scorers.
+        gen_cost_usd:
+          type: number
+          description: Generation only.
+        latency_ms:
+          type: integer
+          format: int64
+        reused_from:
+          type: string
+        output:
+          anyOf:
+            - $ref: "#/components/schemas/Response"
+            - type: "null"
+        scores:
+          type: array
+          items:
+            $ref: "#/components/schemas/Score"
+        created_at:
+          type: string
+          format: date-time
+    Score:
+      type: object
+      description: One number or choice on a result or on a call.
+      required: [id, name, source, state, created_at]
+      properties:
+        id:
+          type: string
+        result_id:
+          type: string
+        call_id:
+          type: string
+        run_id:
+          type: string
+        name:
+          type: string
+        criterion:
+          type: string
+        source:
+          $ref: "#/components/schemas/ScoreSource"
+        rubric:
+          type: string
+        rubric_version:
+          type: integer
+          format: int64
+        judge:
+          type: string
+        judge_version:
+          type: integer
+          format: int64
+        judge_model_version:
+          type: integer
+          format: int64
+        labeler:
+          type: string
+        state:
+          $ref: "#/components/schemas/ScoreState"
+        choice:
+          type: string
+        codes:
+          type: array
+          items:
+            type: string
+        value:
+          type: [number, "null"]
+        reason:
+          type: string
+        comment:
+          type: string
+        external_id:
+          type: string
+        created_at:
+          type: string
+          format: date-time
+    RunSummary:
+      type: object
+      description: What a run reports.
+      required: [candidates]
+      properties:
+        candidates:
+          type: array
+          items:
+            $ref: "#/components/schemas/CandidateSummary"
+        diffs:
+          type: array
+          items:
+            $ref: "#/components/schemas/PairedDiff"
+        code_diffs:
+          type: array
+          description: The same pairs on the code score.
+          items:
+            $ref: "#/components/schemas/PairedDiff"
+        pairwise:
+          type: array
+          items:
+            $ref: "#/components/schemas/PairwiseSummary"
+        panel_alpha:
+          type: object
+          description: Judge name to Krippendorff's alpha inside its panel.
+          additionalProperties:
+            type: number
+        funnel:
+          anyOf:
+            - $ref: "#/components/schemas/Funnel"
+            - type: "null"
+    CandidateSummary:
+      type: object
+      description: |
+        One candidate's numbers. `score` is the mean over scored items, with a
+        95% interval [`low`, `high`]; `interval` names the method.
+      required: [candidate, n, scored, passed, grader_errors, unscored, errors, skipped, reused, score, low, high, code_scored, code_score, code_low, code_high, cost_usd, generated, gen_cost_per_item_usd, latency_p50_ms, latency_p95_ms]
+      properties:
+        candidate:
+          type: string
+        n:
+          type: integer
+        scored:
+          type: integer
+        passed:
+          type: integer
+        grader_errors:
+          type: integer
+        unscored:
+          type: integer
+        errors:
+          type: integer
+        skipped:
+          type: integer
+        reused:
+          type: integer
+        score:
+          type: [number, "null"]
+        low:
+          type: [number, "null"]
+        high:
+          type: [number, "null"]
+        interval:
+          type: string
+          description: '"wilson" or "bootstrap".'
+        noise:
+          type: [number, "null"]
+          description: The mean spread across repeats.
+        code_scored:
+          type: integer
+        code_score:
+          type: [number, "null"]
+        code_low:
+          type: [number, "null"]
+        code_high:
+          type: [number, "null"]
+        cost_usd:
+          type: number
+        generated:
+          type: integer
+        gen_cost_per_item_usd:
+          type: number
+        latency_p50_ms:
+          type: integer
+          format: int64
+        latency_p95_ms:
+          type: integer
+          format: int64
+    PairedDiff:
+      type: object
+      description: The candidate minus the baseline over the cases both scored, with a 95% interval.
+      required: [candidate, baseline, n, diff, low, high]
+      properties:
+        candidate:
+          type: string
+        baseline:
+          type: string
+        n:
+          type: integer
+        diff:
+          type: [number, "null"]
+        low:
+          type: [number, "null"]
+        high:
+          type: [number, "null"]
+        flips:
+          type: array
+          items:
+            $ref: "#/components/schemas/Flip"
+        holdout_flips:
+          type: integer
+    Flip:
+      type: object
+      description: A case that passes on one side of a diff and fails on the other.
+      required: [case_id, split, passes]
+      properties:
+        case_id:
+          type: string
+        split:
+          $ref: "#/components/schemas/EvalSplit"
+        passes:
+          type: string
+          description: The candidate that passes.
+    PairwiseSummary:
+      type: object
+      description: One pairwise judge's comparison of a candidate with the baseline.
+      required: [judge, candidate, baseline, pairs, wins, losses, ties, flips, flip_rate, grader_errors]
+      properties:
+        judge:
+          type: string
+        candidate:
+          type: string
+        baseline:
+          type: string
+        pairs:
+          type: integer
+        wins:
+          type: integer
+        losses:
+          type: integer
+        ties:
+          type: integer
+        flips:
+          type: integer
+        flip_rate:
+          type: [number, "null"]
+        grader_errors:
+          type: integer
+    Funnel:
+      type: object
+      description: What a backfill or online run did with the calls it read.
+      required: [sampled, skipped_sampling, skipped_no_capture]
+      properties:
+        sampled:
+          type: integer
+        skipped_sampling:
+          type: integer
+        skipped_no_capture:
+          type: integer
+    GateDecision:
+      type: object
+      description: The gate's answer for a candidate against the run's baseline.
+      required: [answer]
+      properties:
+        answer:
+          $ref: "#/components/schemas/GateAnswer"
+        reasons:
+          type: array
+          items:
+            type: string
+        need_more:
+          type: integer
+          description: About how many more scored cases would settle it.
+    LabelItem:
+      type: object
+      description: One output waiting for people's labels on one rubric.
+      required: [id, rubric, subject_key, priority, reason, labels_needed, labels_done, status, created_at]
+      properties:
+        id:
+          type: string
+        rubric:
+          type: string
+        subject_key:
+          type: string
+        result_id:
+          type: string
+        call_id:
+          type: string
+        priority:
+          type: integer
+        reason:
+          type: string
+        labels_needed:
+          type: integer
+        labels_done:
+          type: integer
+        labelers:
+          type: array
+          items:
+            type: string
+        locked_by:
+          type: string
+        locked_until:
+          type: [string, "null"]
+          format: date-time
+        status:
+          $ref: "#/components/schemas/LabelStatus"
+        created_at:
+          type: string
+          format: date-time
+    LabelQueue:
+      type: object
+      description: One rubric's counts of label items.
+      required: [rubric, pending, done, skipped, locked]
+      properties:
+        rubric:
+          type: string
+        pending:
+          type: integer
+        done:
+          type: integer
+        skipped:
+          type: integer
+        locked:
+          type: integer
+    LabelTask:
+      type: object
+      description: An item to label, with its text. It never holds the judge's choice.
+      required: [id, rubric, reason, input, output, locked_until]
+      properties:
+        id:
+          type: string
+        rubric:
+          type: string
+        reason:
+          type: string
+        input:
+          $ref: "#/components/schemas/Request"
+        output:
+          type: string
+        call_id:
+          type: string
+        run_id:
+          type: string
+        case_id:
+          type: string
+        operation:
+          type: string
+        variant:
+          type: string
+        model:
+          type: string
+        locked_until:
+          type: string
+          format: date-time
+    Calibration:
+      type: object
+      description: One measurement of one judge version against people's labels.
+      required: [id, judge, judge_version, rubric_version, judge_model_version, metrics, status, created_at]
+      properties:
+        id:
+          type: string
+        judge:
+          type: string
+        judge_version:
+          type: integer
+          format: int64
+        rubric_version:
+          type: integer
+          format: int64
+        judge_model_version:
+          type: integer
+          format: int64
+        run_id:
+          type: string
+        metrics:
+          $ref: "#/components/schemas/CalibrationMetrics"
+        status:
+          $ref: "#/components/schemas/JudgeStatus"
+        reason:
+          type: string
+        created_at:
+          type: string
+          format: date-time
+    CalibrationMetrics:
+      type: object
+      description: A calibration's numbers. `choice_keys` holds each criterion's choice keys as calibrated.
+      required: [criteria, people_alpha, people_items, bias, dev, choice_keys]
+      properties:
+        criteria:
+          type: array
+          items:
+            $ref: "#/components/schemas/CriterionMetrics"
+        people_alpha:
+          type: [number, "null"]
+        people_items:
+          type: integer
+        bias:
+          $ref: "#/components/schemas/CalibrationBias"
+        dev:
+          $ref: "#/components/schemas/CalibrationDev"
+        choice_keys:
+          type: object
+          additionalProperties:
+            type: array
+            items:
+              type: string
+    CriterionMetrics:
+      type: object
+      description: |
+        One criterion's numbers on held-out labels. `confusion` rows are the
+        people's choice and columns the judge's, both in `choices` order.
+      required: [criterion, held_out, weighted, kappa, kappa_lower, kappa_upper, accuracy, choices, confusion, precision, recall]
+      properties:
+        criterion:
+          type: string
+        held_out:
+          type: integer
+        weighted:
+          type: boolean
+        kappa:
+          type: [number, "null"]
+        kappa_lower:
+          type: [number, "null"]
+        kappa_upper:
+          type: [number, "null"]
+        accuracy:
+          type: [number, "null"]
+        choices:
+          type: array
+          items:
+            type: string
+        confusion:
+          type: array
+          items:
+            type: array
+            items:
+              type: integer
+        precision:
+          type: object
+          additionalProperties:
+            type: [number, "null"]
+        recall:
+          type: object
+          additionalProperties:
+            type: [number, "null"]
+        codes:
+          type: object
+          additionalProperties:
+            type: [number, "null"]
+    CalibrationBias:
+      type: object
+      description: The bias checks.
+      required: [length_corr_diff, same_family, flip_rate]
+      properties:
+        length_corr_diff:
+          type: [number, "null"]
+        same_family:
+          type: [boolean, "null"]
+        flip_rate:
+          type: [number, "null"]
+    CalibrationDev:
+      type: object
+      description: The judge against people on dev labels.
+      required: [pairs, disagreements, grader_errors]
+      properties:
+        pairs:
+          type: integer
+        disagreements:
+          type: integer
+        grader_errors:
+          type: integer
+
+    DatasetList:
+      type: object
+      required: [datasets]
+      properties:
+        datasets:
+          type: array
+          items:
+            $ref: "#/components/schemas/Dataset"
+    PutDatasetRequest:
+      type: object
+      additionalProperties: false
+      required: [kind]
+      properties:
+        kind:
+          $ref: "#/components/schemas/DatasetKind"
+        operation:
+          type: string
+        rubric:
+          type: string
+        description:
+          type: string
+    DatasetWrite:
+      type: object
+      required: [dataset, change]
+      properties:
+        dataset:
+          $ref: "#/components/schemas/Dataset"
+        change:
+          description: The write's change, with `id` 0 on a dry run; null when nothing changed.
+          anyOf:
+            - $ref: "#/components/schemas/Change"
+            - type: "null"
+    ChangeResult:
+      type: object
+      required: [change]
+      properties:
+        change:
+          description: The write's change, with `id` 0 on a dry run; null when nothing changed.
+          anyOf:
+            - $ref: "#/components/schemas/Change"
+            - type: "null"
+    CaseList:
+      type: object
+      required: [cases]
+      properties:
+        cases:
+          type: array
+          items:
+            $ref: "#/components/schemas/Case"
+        next_cursor:
+          type: string
+          description: Pass as `cursor` for the next page; absent on the last.
+    FromCallsRequest:
+      type: object
+      description: Picks the recorded calls whose inputs become cases.
+      additionalProperties: false
+      properties:
+        operation:
+          type: string
+        variant:
+          type: string
+        tenant:
+          type: string
+        status:
+          type: string
+        experiment:
+          type: string
+        since:
+          type: string
+          format: date-time
+        until:
+          type: string
+          format: date-time
+        sample:
+          type: integer
+        expected:
+          type: string
+          description: '"recorded" makes each call''s output the case''s expected answer.'
+          enum:
+            - ""
+            - recorded
+    RevertDatasetRequest:
+      type: object
+      additionalProperties: false
+      required: [to]
+      properties:
+        to:
+          type: string
+          format: date-time
+    RunList:
+      type: object
+      required: [runs]
+      properties:
+        runs:
+          type: array
+          items:
+            $ref: "#/components/schemas/EvalRun"
+        next_cursor:
+          type: string
+          description: Pass as `cursor` for the next page; absent on the last.
+    ResultList:
+      type: object
+      required: [results]
+      properties:
+        results:
+          type: array
+          items:
+            $ref: "#/components/schemas/EvalResult"
+        next_cursor:
+          type: string
+          description: Pass as `cursor` for the next page; absent on the last.
+    CaseExplain:
+      type: object
+      required: [case, results]
+      properties:
+        case:
+          $ref: "#/components/schemas/Case"
+        results:
+          type: array
+          items:
+            $ref: "#/components/schemas/EvalResult"
+    RunDiff:
+      type: object
+      required: [diffs, pairwise]
+      properties:
+        diffs:
+          type: array
+          items:
+            $ref: "#/components/schemas/PairedDiff"
+        pairwise:
+          type: array
+          items:
+            $ref: "#/components/schemas/PairwiseSummary"
+    RescoreRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        cap_usd:
+          type: number
+    PostResultsRequest:
+      type: object
+      additionalProperties: false
+      required: [results]
+      properties:
+        results:
+          type: array
+          items:
+            $ref: "#/components/schemas/EvalResult"
+        calls:
+          type: array
+          items:
+            $ref: "#/components/schemas/CallRow"
+    PostResultsResponse:
+      type: object
+      required: [inserted]
+      properties:
+        inserted:
+          type: integer
+    FinishRunRequest:
+      type: object
+      additionalProperties: false
+      required: [status]
+      properties:
+        status:
+          type: string
+          enum:
+            - done
+            - failed
+        stop_reason:
+          type: string
+    ImportRequest:
+      type: object
+      additionalProperties: false
+      required: [file]
+      properties:
+        file:
+          type: string
+          description: The file's text; base64 when `encoding` is base64.
+        encoding:
+          type: string
+          enum:
+            - ""
+            - base64
+        map:
+          type: string
+          description: The mapping YAML of the json format.
+    ImportResult:
+      type: object
+      required: [runs, results, scores, labels]
+      properties:
+        runs:
+          type: array
+          items:
+            $ref: "#/components/schemas/EvalRun"
+        results:
+          type: integer
+        scores:
+          type: integer
+        labels:
+          type: integer
+    LangfuseImportRequest:
+      type: object
+      additionalProperties: false
+      required: [url, public_key_secret, secret_key_secret]
+      properties:
+        url:
+          type: string
+          format: uri
+        public_key_secret:
+          type: string
+          description: The name of the secret that holds the Langfuse public key.
+        secret_key_secret:
+          type: string
+          description: The name of the secret that holds the Langfuse secret key.
+        datasets:
+          type: array
+          items:
+            type: string
+        since:
+          type: string
+          format: date-time
+    CalibrationAnswer:
+      type: object
+      required: [judge, version, status, calibration, history]
+      properties:
+        judge:
+          type: string
+        version:
+          type: integer
+          format: int64
+        status:
+          $ref: "#/components/schemas/JudgeStatus"
+        reason:
+          type: string
+        calibration:
+          anyOf:
+            - $ref: "#/components/schemas/Calibration"
+            - type: "null"
+        history:
+          type: array
+          items:
+            $ref: "#/components/schemas/Calibration"
+    LabelQueueList:
+      type: object
+      required: [queues]
+      properties:
+        queues:
+          type: array
+          items:
+            $ref: "#/components/schemas/LabelQueue"
+    EnqueueLabelsRequest:
+      type: object
+      description: The outputs to label - a run's results, or the operation's calls.
+      additionalProperties: false
+      required: [rubric]
+      properties:
+        rubric:
+          type: string
+        run:
+          type: string
+        calls:
+          $ref: "#/components/schemas/EnqueueCalls"
+    EnqueueCalls:
+      type: object
+      additionalProperties: false
+      properties:
+        operation:
+          type: string
+        since:
+          type: string
+          format: date-time
+        until:
+          type: string
+          format: date-time
+        n:
+          type: integer
+    EnqueueLabelsResult:
+      type: object
+      required: [added]
+      properties:
+        added:
+          type: integer
+    NextLabelRequest:
+      type: object
+      additionalProperties: false
+      required: [rubric]
+      properties:
+        rubric:
+          type: string
+    NextLabelAnswer:
+      type: object
+      required: [item]
+      properties:
+        item:
+          anyOf:
+            - $ref: "#/components/schemas/LabelTask"
+            - type: "null"
+    SubmitLabelRequest:
+      type: object
+      additionalProperties: false
+      required: [choices]
+      properties:
+        choices:
+          type: object
+          description: Criterion name to choice key.
+          additionalProperties:
+            type: string
+        codes:
+          type: array
+          items:
+            type: string
+    SubmitLabelAnswer:
+      type: object
+      required: [judge]
+      properties:
+        judge:
+          anyOf:
+            - $ref: "#/components/schemas/JudgeChoice"
+            - type: "null"
+    JudgeChoice:
+      type: object
+      description: What the judge chose on the same output.
+      required: [judge, version, choices]
+      properties:
+        judge:
+          type: string
+        version:
+          type: integer
+          format: int64
+        choices:
+          type: object
+          additionalProperties:
+            type: string
+    PostScoresRequest:
+      type: object
+      additionalProperties: false
+      required: [scores]
+      properties:
+        scores:
+          type: array
+          maxItems: 100
+          items:
+            $ref: "#/components/schemas/ScoreInput"
+    ScoreInput:
+      type: object
+      description: One score on a call. Set `value`, `choice` or both.
+      additionalProperties: false
+      required: [call_id, name]
+      properties:
+        call_id:
+          type: string
+        name:
+          type: string
+        value:
+          type: number
+        choice:
+          type: string
+        comment:
+          type: string
+        external_id:
+          type: string
+    ScoreList:
+      type: object
+      required: [scores]
+      properties:
+        scores:
+          type: array
+          items:
+            $ref: "#/components/schemas/Score"
 
     # ---- observability ----
 

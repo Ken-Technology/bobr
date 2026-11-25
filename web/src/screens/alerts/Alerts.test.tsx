@@ -1,0 +1,380 @@
+// Copyright 2026 The bobr Authors
+// SPDX-License-Identifier: Apache-2.0
+
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { screen, waitFor, within } from '@testing-library/react';
+import { renderWithApp } from '../../test/render';
+import type { ApiRequest } from '../../api/client';
+import type { FixtureRoute } from '../../fixtures/transport';
+import type { AlertEvent, AlertSpec, AlertState, AlertStatus } from './alerts';
+
+const NOW = new Date('2026-11-25T12:00:00Z');
+const before = (min: number) => new Date(NOW.getTime() - min * 60_000).toISOString();
+
+function st(alert: string, series: string, state: AlertState['state'], value: number, since: string): AlertState {
+  return { project: 'demo', alert, series, state, since, value, calls: 120 };
+}
+
+const SUPPORT_SPEC: AlertSpec = {
+  measure: 'error_rate', where: 'operation:support.reply', by: 'vendor', window: '5m', condition: { op: '>', value: 0.5 }, min_calls: 20,
+  for: '2m', repeat: '4h', notify: ['ops-hook', 'pager'], severity: 'critical', muted_until: null, mute_reason: '', disabled: false,
+};
+const SUPPORT: AlertStatus = {
+  name: 'support-errors', version: 7, spec: SUPPORT_SPEC,
+  states: [st('support-errors', 'fake-b', 'ok', 0.02, before(300)), st('support-errors', 'fake-a', 'firing', 0.62, before(12))],
+};
+const LATENCY: AlertStatus = {
+  name: 'shop-latency', version: 2, spec: { measure: 'latency_p95_ms', window: '10m', condition: { op: '>', value: 3000 } },
+  states: [st('shop-latency', '', 'pending', 3400, before(3))],
+};
+const MUTED: AlertStatus = {
+  name: 'cost-spike', version: 3,
+  spec: { measure: 'cost_usd', window: '1h', compare: 'previous', condition: { op: '>', value: 50 }, muted_until: '2026-11-25T15:00:00Z', mute_reason: 'planned backfill' },
+  states: [st('cost-spike', '', 'firing', 80, before(30))],
+};
+const OFF: AlertStatus = {
+  name: 'old-check', version: 4, spec: { measure: 'calls', window: '1h', condition: { op: '<', value: 1 }, disabled: true },
+  states: [st('old-check', '', 'ok', 40, before(600))],
+};
+const OVER: AlertStatus = { name: 'zz-extra', version: 1, spec: { measure: 'errors', window: '5m', condition: { op: '>', value: 3 } }, states: [], over_limit: true };
+const BAD: AlertStatus = {
+  name: 'bad-filter', version: 1, spec: { measure: 'errors', where: 'operation:', window: '5m', condition: { op: '>', value: 3 } }, states: [],
+  where_error: 'operation needs a value',
+};
+const FRESH: AlertStatus = { name: 'new-check', version: 1, spec: { measure: 'calls', window: '1h', condition: { op: '<', value: 1 } }, states: [] };
+
+const ALL = [OVER, SUPPORT, LATENCY, MUTED, OFF, BAD, FRESH];
+
+function event(id: number): AlertEvent {
+  return {
+    id, project: 'demo', alert: 'support-errors', series: 'fake-a', from: id % 2 ? 'ok' : 'pending', to: id % 2 ? 'pending' : 'firing',
+    value: 0.62, threshold: 0.5, at: before(200 - id), channels: id === 120 ? { 'ops-hook': 'ok', pager: 'HTTP 503' } : { 'ops-hook': 'ok' },
+  };
+}
+
+const QUERY = {
+  columns: [{ name: 'vendor', kind: 'key' }, { name: 'hour', kind: 'time' }, { name: 'error_rate', kind: 'measure', unit: 'ratio' }],
+  rows: [
+    { keys: ['fake-a', '2026-11-25T10:00:00Z'], values: [0.3] },
+    { keys: ['fake-a', '2026-11-25T11:00:00Z'], values: [0.62] },
+    { keys: ['fake-b', '2026-11-25T11:00:00Z'], values: [0.02] },
+  ],
+  totals: { keys: [], values: [0.2] }, filters: [], source: 'rollup', approximate: false,
+};
+
+// routes answers the list, the events (20 then 3, paged by before), the chart and the object
+// routes over one in-memory alert list, recording every PUT body.
+function routes(opts: { list?: AlertStatus[]; put?: (req: ApiRequest) => { status?: number; body?: unknown } } = {}): FixtureRoute[] {
+  const list = opts.list ?? ALL;
+  return [
+    { method: 'GET', path: '/admin/v1/alerts', reply: () => ({ body: { alerts: list } }) },
+    {
+      method: 'GET',
+      path: /^\/admin\/v1\/alerts\/([^/]+)\/events$/,
+      reply: (req) => {
+        const b = Number(req.query.get('before') ?? 121);
+        const ids = b > 101 ? Array.from({ length: 20 }, (_, i) => 120 - i) : [100, 99, 98];
+        return { body: { events: ids.map(event) } };
+      },
+    },
+    { method: 'POST', path: '/admin/v1/query', reply: () => ({ body: QUERY }) },
+    {
+      method: 'GET',
+      path: /^\/admin\/v1\/objects\/alert\/([^/]+)$/,
+      reply: (_req, m) => {
+        const a = list.find((x) => x.name === decodeURIComponent(m![1]))!;
+        return { body: { project: 'demo', kind: 'alert', name: a.name, version: a.version, spec: a.spec, updated_at: before(60), updated_by: 'ana@example.com' } };
+      },
+    },
+    { method: 'PUT', path: /^\/admin\/v1\/objects\/alert\/([^/]+)$/, reply: (req) => (opts.put ? opts.put(req) : { body: {} }) },
+  ];
+}
+
+const READER: FixtureRoute = {
+  method: 'GET', path: '/admin/v1/me', reply: () => ({ body: { project: 'demo', name: 'rae@example.com', kind: 'user', role: 'read' } }),
+};
+
+const puts = (calls: ApiRequest[]) => calls.filter((c) => c.method === 'PUT');
+const lists = (calls: ApiRequest[]) => calls.filter((c) => c.method === 'GET' && c.path === '/admin/v1/alerts');
+const table = async () => within(await screen.findByRole('table', { name: 'Alerts' }));
+const rowOf = (t: ReturnType<typeof within>, name: string) => t.getByRole('link', { name }).closest('tr')!;
+
+describe('alerts table', () => {
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(NOW);
+  });
+  afterEach(() => vi.useRealTimers());
+
+  it('lists alerts with state, rule, value and last change', async () => {
+    const { user } = renderWithApp({ routes: routes(), hash: '#/alerts' });
+    const t = await table();
+
+    const names = t.getAllByRole('link').map((a) => a.textContent);
+    expect(names).toEqual(['bad-filter', 'cost-spike', 'new-check', 'old-check', 'shop-latency', 'support-errors', 'zz-extra']);
+
+    const row = rowOf(t, 'support-errors');
+    expect(row.textContent).toContain('Firing');
+    expect(row.textContent).toContain('error rate above 50% over 5 minutes');
+    expect(row.textContent).toContain('62%');
+    expect(row.textContent).toContain('2 series');
+    expect(row.textContent).toContain('12 min ago');
+
+    const latency = rowOf(t, 'shop-latency');
+    expect(latency.textContent).toContain('Pending');
+    expect(latency.textContent).toContain('latency p95 above 3.0 s over 10 minutes');
+    expect(latency.textContent).toContain('3.4 s');
+    expect(latency.textContent).not.toContain('series');
+
+    await user.click(row.querySelector('td:nth-child(3)')!);
+    expect(window.location.hash).toBe('#/alerts/support-errors');
+  });
+
+  it('shows muted, off, not evaluated and bad filter', async () => {
+    renderWithApp({ routes: routes(), hash: '#/alerts' });
+    const t = await table();
+
+    const muted = rowOf(t, 'cost-spike');
+    expect(within(muted).getByText('Firing')).toBeTruthy();
+    expect(within(muted).getByText('Muted')).toBeTruthy();
+    expect(muted.textContent).toContain('cost change above 50% against the previous 1 hour');
+    expect(muted.textContent).toContain('80%');
+
+    expect(within(rowOf(t, 'old-check')).getByText('Off')).toBeTruthy();
+    expect(within(rowOf(t, 'zz-extra')).getByText('Not evaluated')).toBeTruthy();
+    expect(within(rowOf(t, 'bad-filter')).getByText('Bad filter').className).toContain('warn');
+    expect(within(rowOf(t, 'new-check')).getByText('No data')).toBeTruthy();
+    expect(within(rowOf(t, 'support-errors')).queryByText('Muted')).toBeNull();
+  });
+
+  it('no alerts shows the empty state', async () => {
+    renderWithApp({ routes: routes({ list: [] }), hash: '#/alerts' });
+    const empty = (await screen.findByText('No alerts yet')).closest('.empty')!;
+    expect(empty.textContent).toContain("bobr set alert NAME --spec '{...}'");
+    expect(empty.textContent).toContain('MCP tool');
+    expect(empty.textContent).toContain('bobr list alert');
+    expect(screen.getByRole('heading', { name: 'Alerts' })).toBeTruthy();
+    const nav = within(screen.getByRole('navigation', { name: 'Sections' }));
+    expect(nav.getByRole('link', { name: 'Alerts' }).getAttribute('aria-current')).toBe('page');
+  });
+
+  it('the list holds the rows', async () => {
+    const { user } = renderWithApp({ routes: routes(), hash: '#/alerts' });
+    const list = within(await screen.findByRole('list', { name: 'Alerts list' }));
+    const items = list.getAllByRole('link');
+    expect(items).toHaveLength(7);
+    const support = list.getByRole('link', { name: /support-errors/ });
+    expect(support.querySelector('.al-l1')!.textContent).toContain('Firing');
+    expect(support.querySelector('.al-l2')!.textContent).toBe('error rate above 50% over 5 minutes');
+    expect(support.querySelector('.al-l3')!.textContent).toContain('62%');
+    expect(support.querySelector('.al-l3')!.textContent).toContain('12 min ago');
+    expect(list.getByRole('link', { name: /cost-spike/ }).querySelector('.al-l1')!.textContent).toContain('Muted');
+
+    await user.click(support);
+    expect(window.location.hash).toBe('#/alerts/support-errors');
+  });
+});
+
+describe('alert panel', () => {
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(NOW);
+  });
+  afterEach(() => vi.useRealTimers());
+
+  // panel waits for the alert's panel and for its rule, which shows once the list has answered.
+  const panel = async (name = 'support-errors') => {
+    const el = await screen.findByRole('complementary', { name });
+    await waitFor(() => expect(el.querySelector('.al-words')).not.toBeNull());
+    return within(el);
+  };
+
+  it('opens the panel with its chart and events', async () => {
+    const { calls, user } = renderWithApp({ routes: routes(), hash: '#/alerts/support-errors' });
+    const p = await panel();
+
+    expect(p.getByText('Firing')).toBeTruthy();
+    expect(p.getByText('Critical')).toBeTruthy();
+    expect(p.getByText('error rate above 50% over 5 minutes')).toBeTruthy();
+    const details = p.getByRole('list', { name: 'Details' }).textContent!;
+    for (const s of ['operation:support.reply', 'vendor', '20', '2 minutes', '4 hours', 'ops-hook, pager']) expect(details).toContain(s);
+
+    expect(await p.findByLabelText('Threshold 50%')).toBeTruthy();
+    const queries = calls.filter((c) => c.method === 'POST' && c.path === '/admin/v1/query');
+    expect(queries).toHaveLength(1);
+    expect(JSON.parse(queries[0].body!)).toEqual({
+      measures: ['error_rate'], where: 'operation:support.reply', by: ['vendor'], since: '2026-11-24T12:00:00Z', until: '2026-11-25T12:00:00Z',
+      interval: 'hour', grain: 'calls',
+    });
+    expect(screen.getByRole('complementary', { name: 'support-errors' }).querySelectorAll('path.al-line')).toHaveLength(2);
+    expect(p.getByRole('list', { name: 'Legend' }).textContent).toContain('fake-b');
+
+    const events = within(await p.findByRole('list', { name: 'Events' }));
+    expect(events.getAllByRole('listitem')).toHaveLength(20);
+    const first = events.getAllByRole('listitem')[0];
+    expect(first.textContent).toContain('fake-a');
+    expect(first.textContent).toContain('Pending to Firing');
+    expect(first.textContent).toContain('62% against 50%');
+    expect(within(first).getByText('ops-hook: ok').className).not.toContain('al-warn');
+    expect(within(first).getByText('pager: HTTP 503').className).toContain('al-warn');
+    const req = calls.find((c) => c.path === '/admin/v1/alerts/support-errors/events')!;
+    expect(req.query.get('limit')).toBe('20');
+    expect(req.query.get('before')).toBeNull();
+
+    await user.click(p.getByRole('button', { name: 'Close' }));
+    expect(window.location.hash).toBe('#/alerts');
+  });
+
+  it('load more sends before', async () => {
+    const { calls, user } = renderWithApp({ routes: routes(), hash: '#/alerts/support-errors' });
+    const p = await panel();
+    const events = await p.findByRole('list', { name: 'Events' });
+    await waitFor(() => expect(within(events).getAllByRole('listitem')).toHaveLength(20));
+
+    await user.click(p.getByRole('button', { name: 'Load more' }));
+    await waitFor(() => expect(within(events).getAllByRole('listitem')).toHaveLength(23));
+    const pages = calls.filter((c) => c.path === '/admin/v1/alerts/support-errors/events');
+    expect(pages[1].query.get('before')).toBe('101');
+    expect(pages[1].query.get('limit')).toBe('20');
+    expect(p.queryByRole('button', { name: 'Load more' })).toBeNull();
+  });
+
+  it('a query error shows its message in place of the chart', async () => {
+    const failing: FixtureRoute = {
+      method: 'POST', path: '/admin/v1/query', reply: () => ({ status: 400, body: { error: { code: 'invalid', message: 'measure error_rate is not built yet' } } }),
+    };
+    renderWithApp({ routes: [failing, ...routes()], hash: '#/alerts/support-errors' });
+    const p = await panel();
+    expect(await p.findByText('measure error_rate is not built yet')).toBeTruthy();
+    expect(p.queryByLabelText('Threshold 50%')).toBeNull();
+  });
+
+  it('mute for 1 hour writes the object', async () => {
+    const { calls, user } = renderWithApp({ routes: routes(), hash: '#/alerts/support-errors' });
+    const p = await panel();
+
+    // The app mutes for 1 hour up to 24 hours, nothing longer.
+    const mutes = p.getAllByRole('button', { name: /^Mute / }).map((b) => b.textContent);
+    expect(mutes).toEqual(['Mute 1 h', 'Mute 4 h', 'Mute 24 h']);
+
+    await user.click(p.getByRole('button', { name: 'Mute 1 h' }));
+    await user.type(p.getByLabelText('Reason'), 'quiet night');
+    const listsBefore = lists(calls).length;
+    await user.click(p.getByRole('button', { name: 'Save' }));
+
+    await waitFor(() => expect(puts(calls)).toHaveLength(1));
+    const put = puts(calls)[0];
+    expect(put.path).toBe('/admin/v1/objects/alert/support-errors');
+    expect(put.headers['X-Bobr-Reason']).toBe('quiet night');
+    const body = JSON.parse(put.body!) as { spec: AlertSpec; expected_version: number };
+    expect(body.expected_version).toBe(7);
+    expect(Math.abs(Date.parse(body.spec.muted_until!) - (Date.now() + 3_600_000))).toBeLessThan(60_000);
+    expect(body.spec.mute_reason).toBe('quiet night');
+    const { muted_until: _m, mute_reason: _r, ...rest } = body.spec;
+    const { muted_until: _m2, mute_reason: _r2, ...was } = SUPPORT_SPEC;
+    expect(rest).toEqual(was);
+    await waitFor(() => expect(lists(calls).length).toBeGreaterThan(listsBefore));
+    expect(p.queryByLabelText('Reason')).toBeNull();
+  });
+
+  it('a mute without a reason is not sent', async () => {
+    const { calls, user } = renderWithApp({ routes: routes(), hash: '#/alerts/support-errors' });
+    const p = await panel();
+    await user.click(p.getByRole('button', { name: 'Mute 4 h' }));
+    await user.click(p.getByRole('button', { name: 'Save' }));
+    expect(p.getByText('Say why you make this change.')).toBeTruthy();
+    expect(calls.some((c) => c.path.startsWith('/admin/v1/objects/'))).toBe(false);
+  });
+
+  it('a 409 reloads and says so', async () => {
+    const conflict = () => ({ status: 409, body: { error: { code: 'conflict', message: 'alert support-errors is at version 8, not 7' } } });
+    const { calls, user } = renderWithApp({ routes: routes({ put: conflict }), hash: '#/alerts/support-errors' });
+    const p = await panel();
+    await user.click(p.getByRole('button', { name: 'Mute 24 h' }));
+    await user.type(p.getByLabelText('Reason'), 'deploy');
+    const listsBefore = lists(calls).length;
+    await user.click(p.getByRole('button', { name: 'Save' }));
+    expect(await p.findByText('This alert changed meanwhile. It has been reloaded; try again.')).toBeTruthy();
+    expect(lists(calls).length).toBeGreaterThan(listsBefore);
+  });
+
+  it('another error shows the server message', async () => {
+    const refused = () => ({ status: 403, body: { error: { code: 'forbidden', message: 'this key needs the change role' } } });
+    const { user } = renderWithApp({ routes: routes({ put: refused }), hash: '#/alerts/support-errors' });
+    const p = await panel();
+    await user.click(p.getByRole('button', { name: 'Disable' }));
+    await user.type(p.getByLabelText('Reason'), 'noisy');
+    await user.click(p.getByRole('button', { name: 'Save' }));
+    expect(await p.findByText('this key needs the change role')).toBeTruthy();
+  });
+
+  it('disable writes disabled true', async () => {
+    const { calls, user } = renderWithApp({ routes: routes(), hash: '#/alerts/support-errors' });
+    const p = await panel();
+    await user.click(p.getByRole('button', { name: 'Disable' }));
+    await user.type(p.getByLabelText('Reason'), 'too noisy');
+    await user.click(p.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(puts(calls)).toHaveLength(1));
+    const body = JSON.parse(puts(calls)[0].body!) as { spec: AlertSpec };
+    expect(body.spec.disabled).toBe(true);
+    expect(body.spec.measure).toBe('error_rate');
+  });
+
+  it('enable on a disabled alert writes false', async () => {
+    const { calls, user } = renderWithApp({ routes: routes(), hash: '#/alerts/old-check' });
+    const p = await panel('old-check');
+    expect(p.getByText('Off')).toBeTruthy();
+    expect(p.queryByRole('button', { name: 'Disable' })).toBeNull();
+    await user.click(p.getByRole('button', { name: 'Enable' }));
+    await user.type(p.getByLabelText('Reason'), 'back on');
+    await user.click(p.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(puts(calls)).toHaveLength(1));
+    expect((JSON.parse(puts(calls)[0].body!) as { spec: AlertSpec; expected_version: number })).toMatchObject({ spec: { disabled: false }, expected_version: 4 });
+  });
+
+  it('unmute clears the mute', async () => {
+    const { calls, user } = renderWithApp({ routes: routes(), hash: '#/alerts/cost-spike' });
+    const p = await panel('cost-spike');
+    expect(p.getByText(/Muted until .*: planned backfill/)).toBeTruthy();
+    expect(await p.findByText(/percent change against the previous window/)).toBeTruthy();
+    expect(p.queryByRole('button', { name: /^Mute / })).toBeNull();
+    await user.click(p.getByRole('button', { name: 'Unmute' }));
+    await user.type(p.getByLabelText('Reason'), 'backfill done');
+    await user.click(p.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(puts(calls)).toHaveLength(1));
+    const body = JSON.parse(puts(calls)[0].body!) as { spec: AlertSpec };
+    expect(body.spec.muted_until).toBeNull();
+    expect(body.spec.mute_reason).toBe('');
+    expect(body.spec.compare).toBe('previous');
+  });
+
+  it('shows a bad filter and an alert past the limit', async () => {
+    renderWithApp({ routes: routes(), hash: '#/alerts/bad-filter' });
+    const bad = await panel('bad-filter');
+    expect(bad.getByRole('alert').textContent).toContain('operation needs a value');
+
+    window.location.hash = '#/alerts/zz-extra';
+    const over = await panel('zz-extra');
+    expect(over.getByText('Not evaluated: only the first 100 alerts by name are checked')).toBeTruthy();
+    expect(over.getByRole('list', { name: 'Details' }).textContent).toContain('every call');
+    expect(over.getByRole('list', { name: 'Details' }).textContent).toContain('one series');
+  });
+
+  it('a read user sees no actions', async () => {
+    renderWithApp({ routes: [READER, ...routes()], hash: '#/alerts/support-errors' });
+    const p = await panel();
+    await p.findByRole('list', { name: 'Events' });
+    for (const name of ['Mute 1 h', 'Disable', 'Edit', 'Unmute', 'Enable']) expect(p.queryByRole('button', { name })).toBeNull();
+  });
+
+  it('edit opens the spec editor', async () => {
+    const { user } = renderWithApp({ routes: routes(), hash: '#/alerts/support-errors' });
+    const p = await panel();
+    await user.click(p.getByRole('button', { name: 'Edit' }));
+    const editor = within(await screen.findByRole('complementary', { name: 'Edit alert support-errors' }));
+    expect((editor.getByLabelText('Spec') as HTMLTextAreaElement).value).toContain('"measure": "error_rate"');
+    expect(editor.getByText('Version 7')).toBeTruthy();
+    await user.click(editor.getByRole('button', { name: 'Close' }));
+    expect(await panel()).toBeTruthy();
+  });
+});

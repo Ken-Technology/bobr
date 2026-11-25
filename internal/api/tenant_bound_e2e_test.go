@@ -186,7 +186,7 @@ func TestKeyCreateTenantAndGrants(t *testing.T) {
 	for _, c := range []struct{ body, msg string }{
 		{`{"name":"r","role":"read","tenant":"acme"}`, "tenant and grants are allowed only on call and change keys"},
 		{`{"name":"a","role":"admin","grants":["tenant_keys"]}`, "tenant and grants are allowed only on call and change keys"},
-		{`{"name":"b","role":"call","grants":["bogus"]}`, `grant must be tenant_keys, not "bogus"`},
+		{`{"name":"b","role":"call","grants":["bogus"]}`, `grant must be tenant_keys or budget-limits:<budget>, not "bogus"`},
 		{`{"name":"d","role":"call","grants":["tenant_keys","tenant_keys"]}`, "grant tenant_keys is given twice"},
 		{`{"name":"l","role":"call","tenant":"` + strings.Repeat("t", 257) + `"}`, "tenant must be at most 256 bytes of plain text"},
 		{`{"name":"c","role":"call","tenant":"a\nb"}`, "tenant must be at most 256 bytes of plain text"},
