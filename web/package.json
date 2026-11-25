@@ -12,6 +12,10 @@
     "gen:api": "node scripts/gen-api.mjs"
   },
   "dependencies": {
+    "@codemirror/commands": "6.11.1",
+    "@codemirror/merge": "6.12.3",
+    "@codemirror/state": "6.7.6",
+    "@codemirror/view": "6.43.15",
     "@fontsource/geist-mono": "5.3.0",
     "@fontsource/inter": "5.3.0",
     "react": "19.3.1",

@@ -17,10 +17,6 @@ import (
 
 // observabilityRoutes are the workstream's routes, each answered by a stub until its task lands.
 var observabilityRoutes = []string{
-	"GET /admin/v1/views",
-	"GET /admin/v1/views/{name}",
-	"PUT /admin/v1/views/{name}",
-	"DELETE /admin/v1/views/{name}",
 	"GET /admin/v1/otel/status",
 	"POST /admin/v1/analytics/rebuild",
 }

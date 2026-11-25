@@ -45,5 +45,10 @@ func LoadDraft(ctx context.Context, st core.Store, project, name string, spec co
 	if err != nil {
 		return nil, err
 	}
-	return s.resolve(name, 0, *v.(*core.PromptSpec))
+	draft := *v.(*core.PromptSpec)
+	// The versions the draft's includes pin, which no held version may name.
+	if err := s.read(ctx, s.includeVersions(draft)); err != nil {
+		return nil, err
+	}
+	return s.resolve(name, 0, draft)
 }
