@@ -46,9 +46,6 @@ func TestBudgetStubs(t *testing.T) {
 		{"LedgerSum", func() error { _, _, err := st.LedgerSum(ctx, "demo", spec, now); return err }},
 		{"PreviewBudget", func() error { _, err := st.PreviewBudget(ctx, "demo", spec, now); return err }},
 		{"UntrustedSpend", func() error { _, err := st.UntrustedSpend(ctx, "demo", spec, now); return err }},
-		// budgets 08
-		{"ListBudgets", func() error { _, err := st.ListBudgets(ctx, "demo", now); return err }},
-		{"BudgetBuckets", func() error { _, _, err := st.BudgetBuckets(ctx, core.BudgetBucketFilter{Project: "demo"}); return err }},
 		// budgets 10
 		{"Heartbeat", func() error { return st.Heartbeat(ctx, core.NodeInfo{ID: "n1"}) }},
 		{"LeaveNode", func() error { return st.LeaveNode(ctx, "n1") }},
