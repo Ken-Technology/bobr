@@ -52,6 +52,7 @@ import (
 	"github.com/Ken-Technology/bobr/internal/simple"
 	"github.com/Ken-Technology/bobr/internal/tenancy"
 	"github.com/Ken-Technology/bobr/internal/thinking"
+	"github.com/Ken-Technology/bobr/internal/verdict"
 	"github.com/Ken-Technology/bobr/web"
 )
 
@@ -143,6 +144,7 @@ func Wire(cfg config.Config, st core.Store, log *slog.Logger, version string) (a
 	// The response cache (internal/respcache). Cache tasks 03 (single flight) and 05 (buckets) each add one option line.
 	cacheOpts := []respcache.Option{
 		respcache.WithSingleFlight(0),
+		respcache.WithBuckets(),
 	}
 	respCache, err := respcache.New(respcache.Config{Store: p.Store, Registry: p.Registry, Master: cfg.MasterKey,
 		Clock: p.Clock, Log: log}, cacheOpts...)
@@ -153,11 +155,14 @@ func Wire(cfg config.Config, st core.Store, log *slog.Logger, version string) (a
 	p.Closers = append(p.Closers, respCache.Close)
 	p.CacheAdmin = respcache.NewAdmin(p.Store, p.Clock)
 	p.Jobs = append(p.Jobs, respcache.SweepJob())
-	// Prompt fingerprints (cache task 07): computed on the call path, written off it.
+	// The plan in force per operation variant, reloaded every minute (cache task 12).
+	cachePlanSource := promptcache.NewPlanCache(p.Store, log)
+	p.Jobs = append(p.Jobs, cachePlanSource.Job())
 	cacheKeyer, err := respcache.NewKeyer(cfg.MasterKey)
 	if err != nil {
 		return api.Parts{}, err
 	}
+	// Prompt fingerprints (cache task 07): computed on the call path, written off it.
 	cacheFingerprints := promptcache.NewFingerprinter(cacheKeyer.NewMAC, cacheKeyer.ComponentHashes, p.Clock)
 	cacheRecorder := promptcache.NewRecorder(promptcache.RecorderConfig{Store: p.Store, Registry: p.Registry,
 		Fingerprint: cacheFingerprints, Clock: p.Clock, Log: log})
@@ -167,8 +172,8 @@ func Wire(cfg config.Config, st core.Store, log *slog.Logger, version string) (a
 	// 12 (Source, Apply) and 13 (Hold) each change their own lines.
 	cachePlanner := promptcache.Chain{
 		Fingerprint: cacheFingerprints,
-		Source:      promptcache.NoSource{},
-		Apply:       promptcache.NoApply{},
+		Source:      cachePlanSource,
+		Apply:       promptcache.NewApplier(cacheKeyer.NewMAC),
 		Hold:        promptcache.NewHold(p.Clock, p.Log),
 		Record:      cacheRecorder,
 	}
@@ -244,6 +249,14 @@ func Wire(cfg config.Config, st core.Store, log *slog.Logger, version string) (a
 	p.Adapters["mistral"] = mistral.New(client)
 
 	p.Adapters["mapped"] = mapped.New(client)
+
+	verdicts := verdict.New(p.Store, p.Registry, p.Clock, log, verdict.Options{})
+	p.Verdicts = verdicts
+	p.Closers = append(p.Closers, func(ctx context.Context) { _ = verdicts.Close(ctx) }) // Close logs what it could not store
+	p.Jobs = append(p.Jobs, api.Job{Name: verdict.SweepJobName, Every: verdict.SweepEvery,
+		Run: func(ctx context.Context, a *api.API) error {
+			return verdict.Sweep(ctx, a.Parts().Store, a.Parts().Clock.Now(), log)
+		}})
 
 	// observability: the spans and the analytics feed.
 	otelCaptures, _ := p.Capturer.(otel.CaptureReader)

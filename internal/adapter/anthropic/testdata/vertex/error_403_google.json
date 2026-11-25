@@ -1,0 +1,7 @@
+{
+  "error": {
+    "code": 403,
+    "message": "Permission 'aiplatform.endpoints.predict' denied on resource.",
+    "status": "PERMISSION_DENIED"
+  }
+}

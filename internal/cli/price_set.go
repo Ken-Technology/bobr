@@ -25,7 +25,8 @@ func init() {
 	registerLocal(localCommand{
 		path: []string{"price", "set"},
 		usage: "price set <model> [--vendor V] [--input N] [--cache-read N] [--cache-write N] [--cache-write-long N] " +
-			"[--reasoning N] [--output N] [--per-unit N] [--unit-kind K] [--source-url U] [--as-of D] [--clear] [--force] " +
+			"[--reasoning N] [--output N] [--audio-input N] [--image-input N] [--audio-output N] [--image-output N] " +
+			"[--per-unit N] [--unit-kind K] [--unit-name S] [--rule 'k=v,k=v:N']... [--source-url U] [--as-of D] [--clear] [--force] " +
 			"[--reason R] [--on-behalf-of X] [--dry-run] [--json]",
 		summary: "Change a model's price, or one route vendor's",
 		run:     runPriceSet,
@@ -35,6 +36,9 @@ func init() {
 // priceMaxRate is the highest token rate, in USD per million tokens, a price takes without --force.
 // No chat model costs near it: a rate above it is nearly always a price per thousand typed as per million.
 const priceMaxRate = 1000
+
+// priceMaxRules is the most unit rules a price holds, as the registry checks it.
+const priceMaxRules = 32
 
 // priceRate is one rate of a price, by its JSON field name.
 type priceRate struct {
@@ -48,19 +52,62 @@ func priceRates(p core.Price) []priceRate {
 	return []priceRate{
 		{"input", p.Input, true}, {"cache_read", p.CacheRead, true}, {"cache_write", p.CacheWrite, true},
 		{"cache_write_long", p.CacheWriteLong, true}, {"reasoning", p.Reasoning, true}, {"output", p.Output, true},
+		{"audio_input", p.AudioInput, true}, {"image_input", p.ImageInput, true},
+		{"audio_output", p.AudioOutput, true}, {"image_output", p.ImageOutput, true},
 		{"per_unit", p.PerUnit, false},
 	}
 }
 
-// priceHasRate reports whether a price has a rate other than 0. A route vendor's price with none
-// would make that vendor's calls free, because it replaces the model's price whole.
+// priceHasRate reports whether a price has a rate other than 0, a unit rule's per_unit included. A
+// route vendor's price with none would make that vendor's calls free, because it replaces the model's
+// price whole.
 func priceHasRate(p core.Price) bool {
 	for _, r := range priceRates(p) {
 		if r.v != 0 {
 			return true
 		}
 	}
+	for _, r := range p.UnitRules {
+		if r.PerUnit != 0 {
+			return true
+		}
+	}
 	return false
+}
+
+// priceRuleFlag is --rule, which repeats: each value, in the order given.
+type priceRuleFlag []string
+
+func (f *priceRuleFlag) String() string { return strings.Join(*f, " ") }
+
+func (f *priceRuleFlag) Set(v string) error {
+	*f = append(*f, v)
+	return nil
+}
+
+// priceParseRule reads one --rule value, k=v[,k=v...]:<USD per unit>. It splits at the last ':', so a
+// fact may hold one. Each key and value is trimmed, non-empty and at most core.MaxFactLen bytes, a key
+// is given once, and the price is a number of 0 or more. The server checks the keys are facts.
+func priceParseRule(v string) (core.UnitRule, error) {
+	bad := fmt.Errorf("--rule %q: want k=v[,k=v...]:<USD per unit>", v)
+	i := strings.LastIndex(v, ":")
+	if i < 0 {
+		return core.UnitRule{}, bad
+	}
+	perUnit, err := strconv.ParseFloat(strings.TrimSpace(v[i+1:]), 64)
+	if err != nil || perUnit < 0 || math.IsNaN(perUnit) || math.IsInf(perUnit, 0) {
+		return core.UnitRule{}, bad
+	}
+	when := map[string]string{}
+	for _, pair := range strings.Split(v[:i], ",") {
+		k, fact, ok := strings.Cut(pair, "=")
+		k, fact = strings.TrimSpace(k), strings.TrimSpace(fact)
+		if _, dup := when[k]; !ok || dup || k == "" || fact == "" || len(k) > core.MaxFactLen || len(fact) > core.MaxFactLen {
+			return core.UnitRule{}, bad
+		}
+		when[k] = fact
+	}
+	return core.UnitRule{When: when, PerUnit: perUnit}, nil
 }
 
 // priceNumber prints a rate as the price commands do.
@@ -157,11 +204,18 @@ func runPriceSet(ctx context.Context, env Env, args []string) int {
 		{"cache-write-long", "USD per million tokens written to the prompt cache, long lifetime"},
 		{"reasoning", "USD per million reasoning tokens (0 bills them as output)"},
 		{"output", "USD per million output tokens"},
+		{"audio-input", "USD per million audio input tokens"},
+		{"image-input", "USD per million image input tokens"},
+		{"audio-output", "USD per million audio output tokens"},
+		{"image-output", "USD per million image output tokens"},
 		{"per-unit", "USD per unit, for work not billed by token"},
 	} {
 		rates[r.name] = fs.Float64(r.name, 0, r.help)
 	}
-	unitKind := fs.String("unit-kind", "", "what one unit is: second, character, image, page or request")
+	unitKind := fs.String("unit-kind", "", "what one unit is: second, character, image, page, request, item or vendor_unit")
+	unitName := fs.String("unit-name", "", "what a vendor_unit is called, for people (billable_tokens, credits); never priced")
+	var ruleFlags priceRuleFlag
+	fs.Var(&ruleFlags, "rule", "a unit price rule: facts that must all match, then USD per unit; repeat for more rules, first match wins")
 	sourceURL := fs.String("source-url", "", "where the price was read, an http or https URL")
 	asOf := fs.String("as-of", "", "the day the price was read, YYYY-MM-DD")
 	clearPrice := fs.Bool("clear", false, "start from an empty price; with --vendor and no other price flag, remove the override")
@@ -186,13 +240,26 @@ func runPriceSet(ctx context.Context, env Env, args []string) int {
 		return localUsageError(env, c, fs, fmt.Sprintf("--vendor must be a vendor name, got %q", *vendor))
 	}
 	priceFlags := false
-	for _, name := range []string{"input", "cache-read", "cache-write", "cache-write-long", "reasoning", "output", "per-unit", "unit-kind", "source-url", "as-of"} {
+	for _, name := range []string{"input", "cache-read", "cache-write", "cache-write-long", "reasoning", "output",
+		"audio-input", "image-input", "audio-output", "image-output", "per-unit", "unit-kind", "unit-name", "rule", "source-url", "as-of"} {
 		priceFlags = priceFlags || given[name]
 	}
 	if !priceFlags && !*clearPrice {
-		return localUsageError(env, c, fs, "give a price flag (--input, --output, ...), --unit-kind, --source-url, --as-of or --clear")
+		return localUsageError(env, c, fs, "give a price flag (--input, --output, --rule, ...), --unit-kind, --unit-name, --source-url, --as-of or --clear")
 	}
-	for _, name := range []string{"input", "cache-read", "cache-write", "cache-write-long", "reasoning", "output", "per-unit"} {
+	if len(ruleFlags) > priceMaxRules {
+		return localUsageError(env, c, fs, fmt.Sprintf("--rule: at most %d rules", priceMaxRules))
+	}
+	var rules []core.UnitRule
+	for _, v := range ruleFlags {
+		r, err := priceParseRule(v)
+		if err != nil {
+			return localUsageError(env, c, fs, err.Error())
+		}
+		rules = append(rules, r)
+	}
+	for _, name := range []string{"input", "cache-read", "cache-write", "cache-write-long", "reasoning", "output",
+		"audio-input", "image-input", "audio-output", "image-output", "per-unit"} {
 		v := *rates[name]
 		if !given[name] {
 			continue
@@ -224,7 +291,8 @@ func runPriceSet(ctx context.Context, env Env, args []string) int {
 		}
 		for name, field := range map[string]*float64{
 			"input": &base.Input, "cache-read": &base.CacheRead, "cache-write": &base.CacheWrite, "cache-write-long": &base.CacheWriteLong,
-			"reasoning": &base.Reasoning, "output": &base.Output, "per-unit": &base.PerUnit,
+			"reasoning": &base.Reasoning, "output": &base.Output, "audio-input": &base.AudioInput, "image-input": &base.ImageInput,
+			"audio-output": &base.AudioOutput, "image-output": &base.ImageOutput, "per-unit": &base.PerUnit,
 		} {
 			if given[name] {
 				*field = *rates[name]
@@ -232,6 +300,12 @@ func runPriceSet(ctx context.Context, env Env, args []string) int {
 		}
 		if given["unit-kind"] {
 			base.UnitKind = *unitKind
+		}
+		if given["unit-name"] {
+			base.UnitName = *unitName
+		}
+		if len(rules) > 0 {
+			base.UnitRules = rules // the rules given replace the whole list, in their order
 		}
 		if given["source-url"] {
 			base.SourceURL = *sourceURL

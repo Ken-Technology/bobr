@@ -93,12 +93,16 @@ func zeros(n int) []*float64 {
 	return out
 }
 
-// delta is values minus previous, per measure; null where either is null.
-func delta(values, previous []*float64) []*float64 {
+// delta is values minus previous, per measure; null where either is null. A measure marked in usd (a sum in USD)
+// is rounded to 9 decimals, the decimals its amounts are kept at, so its delta shows no float noise.
+func delta(values, previous []*float64, usd []bool) []*float64 {
 	out := make([]*float64, len(values))
 	for i, v := range values {
 		if v != nil && i < len(previous) && previous[i] != nil {
 			d := *v - *previous[i]
+			if i < len(usd) && usd[i] {
+				d = round9(d)
+			}
 			out[i] = &d
 		}
 	}
@@ -107,8 +111,14 @@ func delta(values, previous []*float64) []*float64 {
 
 // fillDeltas sets Delta on every row and the totals of a compared result, from Values and Previous.
 func fillDeltas(res *core.QueryResult) {
-	for i := range res.Rows {
-		res.Rows[i].Delta = delta(res.Rows[i].Values, res.Rows[i].Previous)
+	var usd []bool // per measure: a sum in USD
+	for _, c := range res.Columns {
+		if c.Kind == columnMeasure {
+			usd = append(usd, c.Unit == core.UnitUSD && c.Additive)
+		}
 	}
-	res.Totals.Delta = delta(res.Totals.Values, res.Totals.Previous)
+	for i := range res.Rows {
+		res.Rows[i].Delta = delta(res.Rows[i].Values, res.Rows[i].Previous, usd)
+	}
+	res.Totals.Delta = delta(res.Totals.Values, res.Totals.Previous, usd)
 }
