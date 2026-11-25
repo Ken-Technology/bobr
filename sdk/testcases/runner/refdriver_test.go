@@ -68,7 +68,46 @@ type msg struct {
 		TraceParent string `json:"traceparent"`
 		TraceState  string `json:"tracestate"`
 	} `json:"active_span"` // the driver runs the call inside a child of this span
+	Pick    string      `json:"pick"`    // sent as X-Bobr-Pick
+	Privacy *privacyMsg `json:"privacy"` // sent as X-Bobr-Privacy, in its header form
 }
+
+// privacyMsg is a call's privacy requirement in the driver protocol.
+type privacyMsg struct {
+	ZDR        bool     `json:"zdr"`
+	NoTraining bool     `json:"no_training"`
+	Regions    []string `json:"regions"`
+}
+
+// regionLabel is a region an SDK sends: 1 to 64 characters of a-z, 0-9 and -, starting with a letter or digit. A comma
+// or = in a label would change the header's meaning; bobr checks the rest.
+var regionLabel = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,63}$`)
+
+// privacyHeader is the header form of p: zdr, no-training, then region=<label> for each region in the order given,
+// joined by ", "; "" for nil or no item. A bad region is the SDK's own error, before anything is sent.
+func privacyHeader(p *privacyMsg) (string, *sdkError) {
+	if p == nil {
+		return "", nil
+	}
+	var items []string
+	if p.ZDR {
+		items = append(items, "zdr")
+	}
+	if p.NoTraining {
+		items = append(items, "no-training")
+	}
+	for _, r := range p.Regions {
+		if !regionLabel.MatchString(r) {
+			return "", &sdkError{Code: "invalid", Message: fmt.Sprintf("privacy region %q must be lowercase letters, digits and dashes", r)}
+		}
+		items = append(items, "region="+r)
+	}
+	return strings.Join(items, ", "), nil
+}
+
+// finalCodes are bobr's error codes that are never retryable and never the gateway being down: falling back on one
+// would send the prompt to a vendor that does not meet the call's requirement, or on the app's key.
+var finalCodes = map[string]bool{"privacy_unmet": true, "pick_not_allowed": true, "tenant_key_required": true, "tenant_key_rejected": true}
 
 type chatMessage struct {
 	Role    string `json:"role"`
@@ -222,9 +261,14 @@ func newRefClient(m msg) *refClient {
 	return c
 }
 
-// cacheKey is R7's key: the four whole values joined by a separator none of them can hold.
-func cacheKey(operation, tenant, entity, variant string) string {
-	return operation + "\x00" + tenant + "\x00" + entity + "\x00" + variant
+// cacheKey is R7's key: the four whole values joined by a separator none of them can hold, and the pick and the
+// privacy requirement's header form after them only when either is set, so a four-value key keeps working.
+func cacheKey(operation, tenant, entity, variant, pick, privacy string) string {
+	key := operation + "\x00" + tenant + "\x00" + entity + "\x00" + variant
+	if pick != "" || privacy != "" {
+		key += "\x00" + pick + "\x00" + privacy
+	}
+	return key
 }
 
 // do sends one request. down is R5: no HTTP answer, or a 502, 503 or 504 without X-Bobr-Call-Id.
@@ -247,6 +291,19 @@ func (c *refClient) do(req *http.Request) (resp *http.Response, down bool, err *
 	switch resp.StatusCode {
 	case http.StatusBadGateway, http.StatusServiceUnavailable, http.StatusGatewayTimeout:
 		if resp.Header.Get(core.HeaderCallID) == "" {
+			// A body with a final code is bobr's own answer, an error and never down. Keep the bytes for readError.
+			b, _ := io.ReadAll(resp.Body)
+			resp.Body.Close()
+			resp.Body = io.NopCloser(bytes.NewReader(b))
+			var body struct {
+				Error struct {
+					Code any `json:"code"`
+				} `json:"error"`
+			}
+			_ = json.Unmarshal(b, &body)
+			if code, _ := body.Error.Code.(string); finalCodes[code] {
+				return resp, false, nil
+			}
 			return resp, true, nil
 		}
 	}
@@ -287,6 +344,9 @@ func readError(resp *http.Response) *sdkError {
 	if code, ok := body.Error.Code.(string); ok && code != "" {
 		e.Code = code
 	}
+	if finalCodes[e.Code] {
+		e.Retryable = false // whatever x-should-retry says
+	}
 	if body.Error.Message != "" {
 		e.Message = body.Error.Message
 	}
@@ -299,6 +359,10 @@ func readError(resp *http.Response) *sdkError {
 // call is R2 and R3, with R8's fallback when the gateway is down. It returns the call answer and,
 // for a stream, its text events.
 func (c *refClient) call(m msg, stream bool) (map[string]any, []string, *sdkError) {
+	privacy, perr := privacyHeader(m.Privacy) // a bad region ends the call before anything is sent
+	if perr != nil {
+		return nil, nil, perr
+	}
 	body := map[string]any{"messages": m.Messages}
 	if m.Model != "" {
 		body["model"] = m.Model
@@ -327,6 +391,7 @@ func (c *refClient) call(m msg, stream bool) (map[string]any, []string, *sdkErro
 		core.HeaderTenant: m.Tenant, core.HeaderEntity: m.Entity, core.HeaderUnit: m.Unit, core.HeaderSession: m.Session,
 		core.HeaderVariant: m.Variant, core.HeaderRun: m.Run, core.HeaderTraceParent: m.TraceParent,
 		core.HeaderTraceState: m.TraceState, // withTrace keeps it only beside a traceparent
+		core.HeaderPick: m.Pick, core.HeaderPrivacy: privacy,
 	} {
 		if v != "" {
 			req.Header.Set(h, v)
@@ -372,8 +437,9 @@ func (c *refClient) call(m msg, stream bool) (map[string]any, []string, *sdkErro
 	// R7: refresh the config when it is missing or stale, with the call's model; a failed resolve never fails the call.
 	// The reference driver resolves before it returns: a background resolve that ends before the call returns is one
 	// timing R7 allows, and no case can tell the two apart.
-	if got, ok := c.cache[cacheKey(m.Operation, m.Tenant, m.Entity, m.Variant)]; !ok || time.Since(got.At) > c.ttl {
-		_, _ = c.resolve(msg{Operation: m.Operation, Model: m.Model, Tenant: m.Tenant, Entity: m.Entity, Variant: m.Variant})
+	if got, ok := c.cache[cacheKey(m.Operation, m.Tenant, m.Entity, m.Variant, m.Pick, privacy)]; !ok || time.Since(got.At) > c.ttl {
+		_, _ = c.resolve(msg{Operation: m.Operation, Model: m.Model, Tenant: m.Tenant, Entity: m.Entity, Variant: m.Variant,
+			Pick: m.Pick, Privacy: m.Privacy})
 	}
 	c.flush() // R11
 	return res, events, nil
@@ -418,7 +484,7 @@ func result(h http.Header) map[string]any {
 		"text": "", "finish_reason": "", "usage": normalize(nil), "call_id": h.Get(core.HeaderCallID),
 		"vendor": h.Get(core.HeaderVendor), "model": h.Get(core.HeaderModel), "variant": h.Get(core.HeaderVariant),
 		"cost_usd": nil, "fell_back": h.Get(core.HeaderFellBack) == "true", "via": "gateway",
-		"trace_id": h.Get(core.HeaderTraceID),
+		"trace_id": h.Get(core.HeaderTraceID), "payer": h.Get(core.HeaderPayer), "privacy": h.Get(core.HeaderPrivacy),
 	}
 }
 
@@ -519,8 +585,12 @@ func readStream(resp *http.Response) (map[string]any, []string, *sdkError) {
 // resolve is R7's resolve: the named variant, else the stable one (fallback=true), never a unit's draw.
 // It stores a successful answer in the cache.
 func (c *refClient) resolve(m msg) (json.RawMessage, *sdkError) {
+	privacy, perr := privacyHeader(m.Privacy)
+	if perr != nil {
+		return nil, perr
+	}
 	q := url.Values{"operation": {m.Operation}, "type": {"chat"}}
-	for k, v := range map[string]string{"model": m.Model, "tenant": m.Tenant, "entity": m.Entity} {
+	for k, v := range map[string]string{"model": m.Model, "tenant": m.Tenant, "entity": m.Entity, "pick": m.Pick, "privacy": privacy} {
 		if v != "" {
 			q.Set(k, v)
 		}
@@ -546,7 +616,7 @@ func (c *refClient) resolve(m msg) (json.RawMessage, *sdkError) {
 	if !json.Valid(b) {
 		return nil, &sdkError{Code: "bad_response", Message: "the resolve answer is not JSON", Status: 200}
 	}
-	c.cache[cacheKey(m.Operation, m.Tenant, m.Entity, m.Variant)] = cached{Resolved: json.RawMessage(bytes.TrimSpace(b)), At: time.Now()}
+	c.cache[cacheKey(m.Operation, m.Tenant, m.Entity, m.Variant, m.Pick, privacy)] = cached{Resolved: json.RawMessage(bytes.TrimSpace(b)), At: time.Now()}
 	c.save()
 	c.flush() // R11
 	return json.RawMessage(b), nil
@@ -630,7 +700,8 @@ func (c *refClient) direct(m msg) (map[string]any, *sdkError) {
 	unreachable := func(format string, a ...any) *sdkError {
 		return &sdkError{Code: "gateway_unreachable", Message: "the gateway is down and " + fmt.Sprintf(format, a...)}
 	}
-	got, ok := c.cache[cacheKey(m.Operation, m.Tenant, m.Entity, m.Variant)]
+	privacy, _ := privacyHeader(m.Privacy) // call checked it before it sent anything
+	got, ok := c.cache[cacheKey(m.Operation, m.Tenant, m.Entity, m.Variant, m.Pick, privacy)]
 	if !ok {
 		return nil, unreachable("no config is cached for operation %q", m.Operation)
 	}
@@ -737,6 +808,7 @@ func (c *refClient) direct(m msg) (map[string]any, *sdkError) {
 	usage := res["usage"].(map[string]int64)
 	cost, source := refCost(p, usage)
 	res["via"], res["call_id"], res["vendor"], res["model"], res["variant"] = "direct", id, rv.Vendor, cfg.ModelName, cfg.Variant
+	res["payer"], res["privacy"] = "", "" // no bobr answer
 	res["trace_id"] = row["trace_id"]
 	res["cost_usd"], res["fell_back"] = cost, false
 	row["status"], row["finish_reason"], row["usage"], row["cost_usd"], row["cost_source"] = "ok", res["finish_reason"], usage, cost, source
@@ -940,7 +1012,7 @@ func TestRefDriverRequestNotSent(t *testing.T) {
 	}))
 	defer down.Close()
 	configPath := filepath.Join(t.TempDir(), "bobr-config.json")
-	b, _ := json.Marshal(map[string]any{cacheKey("support.reply", "", "", ""): map[string]any{"at": time.Now(), "resolved": map[string]any{
+	b, _ := json.Marshal(map[string]any{cacheKey("support.reply", "", "", "", "", ""): map[string]any{"at": time.Now(), "resolved": map[string]any{
 		"model_name": "small-1", "model": map[string]any{"route": []any{map[string]any{"vendors": []any{map[string]any{"vendor": "v"}}}}},
 		"vendors": map[string]any{"v": map[string]any{"adapter": "openai", "base_url": "http://bad host/v1"}},
 	}}})
