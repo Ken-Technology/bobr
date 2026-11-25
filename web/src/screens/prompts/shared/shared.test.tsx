@@ -1,0 +1,183 @@
+// Copyright 2026 The bobr Authors
+// SPDX-License-Identifier: Apache-2.0
+
+import { useState } from 'react';
+import { beforeAll, describe, expect, it, vi } from 'vitest';
+import { act, render, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { EditorView } from '@codemirror/view';
+import { type ApiRequest, setTransport } from '../../../api/client';
+import { baseFixtures } from '../../../fixtures/base';
+import { type FixtureRoute, fixtureTransport } from '../../../fixtures/transport';
+import { SessionProvider } from '../../../session/session';
+import { CodeEditor } from './CodeEditor';
+import { reasonProblem } from './reason';
+import { SaveVersion } from './SaveVersion';
+import type { PromptSpec } from './types';
+import { VariablesForm } from './VariablesForm';
+
+// jsdom has no layout: CodeMirror measures text through ranges, so they answer empty rects.
+beforeAll(() => {
+  const none = () => ({ x: 0, y: 0, top: 0, left: 0, right: 0, bottom: 0, width: 0, height: 0, toJSON: () => ({}) }) as DOMRect;
+  Range.prototype.getBoundingClientRect = none;
+  Range.prototype.getClientRects = () => ({ length: 0, item: () => null, [Symbol.iterator]: [][Symbol.iterator] }) as unknown as DOMRectList;
+});
+
+// editorOf is the view of the editor labelled label; editors live in their host's shadow root.
+function editorOf(label: string): EditorView {
+  for (const host of document.querySelectorAll<HTMLElement>('.pr-code')) {
+    const content = host.shadowRoot?.querySelector<HTMLElement>(`.cm-content[aria-label="${label}"]`);
+    if (content) return EditorView.findFromDOM(content.closest<HTMLElement>('.cm-editor')!)!;
+  }
+  throw new Error(`no editor labelled ${label}`);
+}
+
+describe('CodeEditor', () => {
+  it('shows its value in a shadow root, marks the tokens, and reports a change', () => {
+    const changes: string[] = [];
+    function Host() {
+      const [v, setV] = useState('Hi {{ name }}. {{> support/tone@v2}} {{bad-name}}');
+      return <CodeEditor label="Template" value={v} onChange={(x) => { changes.push(x); setV(x); }} />;
+    }
+    render(<Host />);
+    const view = editorOf('Template');
+    expect(view.state.doc.toString()).toBe('Hi {{ name }}. {{> support/tone@v2}} {{bad-name}}');
+    const root = document.querySelector('.pr-code')!.shadowRoot!;
+    expect([...root.querySelectorAll('.pr-var')].map((e) => e.textContent)).toEqual(['{{ name }}']);
+    expect([...root.querySelectorAll('.pr-include')].map((e) => e.textContent)).toEqual(['{{> support/tone@v2}}']);
+    // The page itself gets no <style> element: CodeMirror's styles stay inside the shadow root.
+    expect(document.head.querySelector('style')).toBeNull();
+
+    view.dispatch({ changes: { from: 0, to: 2, insert: 'Hello' } });
+    expect(changes).toEqual(['Hello {{ name }}. {{> support/tone@v2}} {{bad-name}}']);
+  });
+
+  it('takes a new value from its parent without echoing it, and is read only with no onChange', () => {
+    const { rerender } = render(<CodeEditor label="Shown" value="v1 text" />);
+    rerender(<CodeEditor label="Shown" value="v2 text" />);
+    const view = editorOf('Shown');
+    expect(view.state.doc.toString()).toBe('v2 text');
+    expect(view.state.readOnly).toBe(true);
+  });
+});
+
+describe('VariablesForm', () => {
+  it('marks a required variable, shows a default as the placeholder, and reports typed values', async () => {
+    const seen: Record<string, string>[] = [];
+    function Host() {
+      const [values, setValues] = useState<Record<string, string>>({});
+      return (
+        <VariablesForm
+          variables={[{ name: 'product', description: 'What the customer bought' }, { name: 'plan', required: false, default: 'free' }]}
+          values={values}
+          onChange={(v) => { seen.push(v); setValues(v); }}
+        />
+      );
+    }
+    render(<Host />);
+    expect(screen.getByText('product (required)')).toBeTruthy();
+    expect(screen.getByText('plan')).toBeTruthy();
+    expect(screen.getByText('What the customer bought')).toBeTruthy();
+    expect(screen.getByLabelText('plan').getAttribute('placeholder')).toBe('free');
+    await userEvent.setup().type(screen.getByLabelText('product'), 'Kite');
+    expect(seen.at(-1)).toEqual({ product: 'Kite' });
+  });
+});
+
+describe('reasonProblem', () => {
+  it('asks for a reason, and refuses one too long or on two lines', () => {
+    expect(reasonProblem('  ')).toBe('Say why you make this change.');
+    expect(reasonProblem('Shorter reply')).toBeUndefined();
+    expect(reasonProblem('a\nb')).toBe('Keep the message under 1000 bytes, on one line.');
+    expect(reasonProblem('é'.repeat(501))).toBe('Keep the message under 1000 bytes, on one line.');
+    expect(reasonProblem('é'.repeat(500))).toBeUndefined();
+  });
+});
+
+const SPEC: PromptSpec = { type: 'text', text: 'You reply for {{product}}.' };
+const OBJECT = { project: 'demo', kind: 'prompt' as const, name: 'support/reply-system', version: 3, spec: {}, updated_at: '2026-11-20T10:00:00Z', updated_by: 'ana@example.com' };
+
+const signedInAs = (role: 'read' | 'change'): FixtureRoute => ({
+  method: 'GET', path: '/admin/v1/me', reply: () => ({ body: { project: 'demo', name: 'bo@example.com', kind: 'user', role } }),
+});
+
+function renderSave(routes: FixtureRoute[]) {
+  const calls: ApiRequest[] = [];
+  const answer = fixtureTransport([...routes, ...baseFixtures()]);
+  setTransport((req) => {
+    calls.push(req);
+    return answer(req);
+  });
+  const onSaved = vi.fn();
+  render(
+    <SessionProvider>
+      <SaveVersion name="support/reply-system" spec={SPEC} expectedVersion={3} onSaved={onSaved} onClose={() => undefined} />
+    </SessionProvider>,
+  );
+  return { calls, onSaved, user: userEvent.setup() };
+}
+
+// signedIn waits until the session asked who is signed in and took the answer.
+async function signedIn(calls: ApiRequest[]) {
+  await waitFor(() => expect(calls.some((c) => c.path === '/admin/v1/me')).toBe(true));
+  await act(async () => {
+    await new Promise((r) => setTimeout(r, 0));
+  });
+}
+
+const put = (reply: FixtureRoute['reply']): FixtureRoute => ({ method: 'PUT', path: '/admin/v1/objects/prompt/support%2Freply-system', reply });
+
+describe('SaveVersion', () => {
+  it('saves the spec with the message as the reason and the version it was opened at', async () => {
+    const { calls, onSaved, user } = renderSave([
+      put(() => ({ body: { object: { ...OBJECT, version: 4 }, change: { id: 9, project: 'demo', kind: 'prompt', name: 'support/reply-system', version: 4, reason: 'x', actor: 'ana@example.com', actor_kind: 'user', created_at: '2026-11-23T12:00:00Z' } } })),
+    ]);
+    const save = await screen.findByRole('button', { name: 'Save' });
+    await waitFor(() => expect((save as HTMLButtonElement).disabled).toBe(false));
+    await user.click(save);
+    expect(await screen.findByText('Say why you make this change.')).toBeTruthy();
+    await user.type(screen.getByLabelText('Message'), 'Shorter reply');
+    await user.type(screen.getByLabelText('On behalf of'), 'TICKET-7');
+    await user.click(save);
+    await waitFor(() => expect(onSaved).toHaveBeenCalledWith(4));
+    const req = calls.find((c) => c.method === 'PUT')!;
+    expect(req.headers['X-Bobr-Reason']).toBe('Shorter reply');
+    expect(req.headers['X-Bobr-On-Behalf-Of']).toBe('TICKET-7');
+    expect(JSON.parse(req.body!)).toEqual({ spec: SPEC, expected_version: 3 });
+  });
+
+  it('says when nothing changed, and keeps the dialog open', async () => {
+    const { onSaved, user } = renderSave([
+      put(() => ({ body: { changed: false, error: { code: 'no_change', message: 'the spec is the same' }, object: OBJECT } })),
+    ]);
+    await user.type(await screen.findByLabelText('Message'), 'Same text');
+    await waitFor(() => expect((screen.getByRole('button', { name: 'Save' }) as HTMLButtonElement).disabled).toBe(false));
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    expect(await screen.findByText('Nothing changed: this is already v3.')).toBeTruthy();
+    expect(onSaved).not.toHaveBeenCalled();
+  });
+
+  it('says to reload when the prompt moved since it was opened', async () => {
+    const { user } = renderSave([put(() => ({ status: 409, body: { error: { code: 'conflict', message: 'version moved' } } }))]);
+    await user.type(await screen.findByLabelText('Message'), 'Late edit');
+    await waitFor(() => expect((screen.getByRole('button', { name: 'Save' }) as HTMLButtonElement).disabled).toBe(false));
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    expect(await screen.findByText('This prompt changed since you opened it. Reload to see the newest version.')).toBeTruthy();
+  });
+
+  it('turns Save off for a key below change, and on for a change key', async () => {
+    const { calls } = renderSave([signedInAs('read')]);
+    const save = await screen.findByRole('button', { name: 'Save' });
+    await signedIn(calls);
+    expect((save as HTMLButtonElement).disabled).toBe(true);
+    expect(save.getAttribute('title')).toBe('Saving needs a key with role change or admin');
+  });
+
+  it('lets a change key save', async () => {
+    const { calls } = renderSave([signedInAs('change')]);
+    const save = await screen.findByRole('button', { name: 'Save' });
+    await signedIn(calls);
+    expect((save as HTMLButtonElement).disabled).toBe(false);
+    expect(save.getAttribute('title')).toBeNull();
+  });
+});
