@@ -77,6 +77,9 @@ func (l LaneResolver) Resolve(ctx context.Context, snap *core.Snapshot, in core.
 	return withRoute(res, route, core.LaneSync), nil
 }
 
+// Unwrap is the resolver the lane resolver wraps.
+func (l LaneResolver) Unwrap() core.Resolver { return l.Next }
+
 // withRoute is a copy of res with route, lane and the config hash of the result.
 func withRoute(res *core.Resolved, route []core.Tier, lane string) *core.Resolved {
 	out := *res

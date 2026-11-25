@@ -11,9 +11,10 @@ import (
 	"github.com/Ken-Technology/bobr/internal/core"
 )
 
-// The executor's row read and row move: a row counts as running only in its own chunk; a move applies all of its
-// parts in one write (two attempts appended, a target excluded, the state moved, the job's counts and totals with
-// them) and only while the row is running in that chunk; an attempt the row holds is never appended twice.
+// The executor's row read and row move: a row counts as running only in its own chunk of a running job; a move
+// applies all of its parts in one write (two attempts appended, a target excluded, the state moved, the job's
+// counts and totals with them) and only while the row is running in that chunk; an attempt the row holds is never
+// appended twice.
 func TestExecRowMoves(t *testing.T) {
 	ctx := context.Background()
 	st := batchStore(t)
@@ -29,6 +30,15 @@ func TestExecRowMoves(t *testing.T) {
 	}
 	if ok, err := st.ExecRowRunning(ctx, job.ID, 0, "not-a-chunk"); err != nil || ok {
 		t.Fatalf("a chunk id that is not a UUID: %v, %v", ok, err)
+	}
+	if _, err := st.Pool().Exec(ctx, `UPDATE batch_jobs SET state = 'canceling' WHERE id = $1`, job.ID); err != nil {
+		t.Fatal(err)
+	}
+	if ok, err := st.ExecRowRunning(ctx, job.ID, 0, c.ID); err != nil || ok {
+		t.Fatalf("row 0 of a job being canceled: %v, %v", ok, err)
+	}
+	if _, err := st.Pool().Exec(ctx, `UPDATE batch_jobs SET state = 'running' WHERE id = $1`, job.ID); err != nil {
+		t.Fatal(err)
 	}
 
 	failed := core.BatchAttempt{Attempt: 1, Lane: core.LaneSync, Vendor: "fake-a", Status: "error", ErrorKind: core.ErrServer}

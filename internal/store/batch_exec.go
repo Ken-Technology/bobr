@@ -20,8 +20,9 @@ func (s *PG) ExecRowRunning(ctx context.Context, jobID string, seq int64, chunkI
 		return false, nil
 	}
 	var ok bool
-	err := s.pool.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM batch_rows
-		WHERE job_id = $1 AND seq = $2 AND state = 'running' AND chunk_id = $3::uuid)`, jobID, seq, chunkID).Scan(&ok)
+	err := s.pool.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM batch_rows r JOIN batch_jobs j ON j.id = r.job_id
+		WHERE r.job_id = $1 AND r.seq = $2 AND r.state = 'running' AND r.chunk_id = $3::uuid AND j.state = 'running')`,
+		jobID, seq, chunkID).Scan(&ok)
 	return ok, err
 }
 

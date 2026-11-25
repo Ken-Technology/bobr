@@ -238,7 +238,7 @@ func (r *chunkRun) runRow(ctx context.Context, row core.BatchRow, probe bool) {
 		}
 		res, embed := r.call(ctx, row, txt)
 		o := r.decide(ctx, row, res, embed)
-		r.x.flexBusy(r, o)
+		r.x.flexBusy(r, o, res)
 		if !r.store(ctx, row, res, o) || o.to != core.RowRunning {
 			return
 		}
@@ -338,9 +338,7 @@ func (r *chunkRun) decide(ctx context.Context, row core.BatchRow, res *api.CallR
 		}
 		now := r.clock.Now()
 		if last, ok := r.lastMoment(now); ok && !now.Add(wait).Before(last) {
-			o := r.requeue(row, res, kind, msg, r.flexTargets(), false) // escalated to sync
-			o.wait = wait
-			return o
+			return r.requeue(row, res, kind, msg, r.flexTargets(), false) // escalated to sync
 		}
 		return outcome{to: core.RowRunning, kind: kind, msg: msg, wait: wait}
 	}
@@ -564,9 +562,9 @@ func (x *executor) release(r *chunkRun, probe bool) {
 	}
 }
 
-// flexBusy starts or extends a busy spell of a flex chunk's entry when a row found the vendor busy, and ends it
-// when a row was answered.
-func (x *executor) flexBusy(r *chunkRun, o outcome) {
+// flexBusy starts or extends a busy spell of a flex chunk's entry when a row found the vendor busy (for the
+// vendor's Retry-After, else 30 seconds), and ends it when a row was answered.
+func (x *executor) flexBusy(r *chunkRun, o outcome, res *api.CallResult) {
 	if r.c.Lane != core.LaneFlex {
 		return
 	}
@@ -581,7 +579,12 @@ func (x *executor) flexBusy(r *chunkRun, o outcome) {
 			b = &busySpell{}
 			x.busy[r.entry] = b
 		}
-		if until := r.clock.Now().Add(cmp.Or(o.wait, flexBusyWait)); until.After(b.until) {
+		wait := flexBusyWait
+		var ve *core.VendorError
+		if errors.As(res.Err, &ve) && ve.RetryAfter > 0 {
+			wait = ve.RetryAfter
+		}
+		if until := r.clock.Now().Add(wait); until.After(b.until) {
 			b.until = until
 		}
 	}
