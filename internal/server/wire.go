@@ -52,6 +52,7 @@ import (
 	"github.com/Ken-Technology/bobr/internal/simple"
 	"github.com/Ken-Technology/bobr/internal/tenancy"
 	"github.com/Ken-Technology/bobr/internal/thinking"
+	"github.com/Ken-Technology/bobr/internal/verdict"
 	"github.com/Ken-Technology/bobr/web"
 )
 
@@ -236,6 +237,14 @@ func Wire(cfg config.Config, st core.Store, log *slog.Logger, version string) (a
 	p.Adapters["mistral"] = mistral.New(client)
 
 	p.Adapters["mapped"] = mapped.New(client)
+
+	verdicts := verdict.New(p.Store, p.Registry, p.Clock, log, verdict.Options{})
+	p.Verdicts = verdicts
+	p.Closers = append(p.Closers, func(ctx context.Context) { _ = verdicts.Close(ctx) }) // Close logs what it could not store
+	p.Jobs = append(p.Jobs, api.Job{Name: verdict.SweepJobName, Every: verdict.SweepEvery,
+		Run: func(ctx context.Context, a *api.API) error {
+			return verdict.Sweep(ctx, a.Parts().Store, a.Parts().Clock.Now(), log)
+		}})
 
 	// observability: the spans and the analytics feed.
 	otelCaptures, _ := p.Capturer.(otel.CaptureReader)
