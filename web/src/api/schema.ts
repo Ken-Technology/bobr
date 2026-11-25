@@ -18028,7 +18028,10 @@ export interface operations {
     };
     listAlerts: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description Only this alert. No live alert of that name answers 404. */
+                name?: string;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -18046,6 +18049,7 @@ export interface operations {
             };
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
         };
     };
     listAlertEvents: {
