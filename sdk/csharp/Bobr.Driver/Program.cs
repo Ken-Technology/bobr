@@ -59,8 +59,10 @@ async Task<JsonObject> Handle(JsonObject m)
             Timeout = TimeSpan.FromMilliseconds((double?)m["timeout_ms"] ?? 60000),
             ResolveTtl = TimeSpan.FromMilliseconds((double?)m["resolve_ttl_ms"] ?? 300000),
             ConfigPath = (string?)m["config_path"],
+            PromptTtl = TimeSpan.FromMilliseconds((double?)m["prompt_ttl_ms"] ?? 60000),
+            CacheDir = (string?)m["prompt_cache_dir"],
         });
-        return new JsonObject { ["ok"] = true };
+        return new JsonObject { ["ok"] = true, ["features"] = new JsonArray("prompts") };
     }
     if (client is null)
     {
@@ -70,7 +72,7 @@ async Task<JsonObject> Handle(JsonObject m)
     {
         case "call":
             var c = client;
-            return await InSpan(m, async () => Ok(Wire(await c.CallAsync(Request(m)))));
+            return await InSpan(m, async () => Ok(Wire(await c.CallAsync(await WithPrompt(c, m, Request(m))))));
         case "stream":
             var s = client;
             return await InSpan(m, async () => // the whole loop runs inside the span
@@ -78,7 +80,7 @@ async Task<JsonObject> Handle(JsonObject m)
                 var events = 0;
                 var text = "";
                 CallResult? result = null;
-                await foreach (var ev in s.StreamAsync(Request(m)))
+                await foreach (var ev in s.StreamAsync(await WithPrompt(s, m, Request(m))))
                 {
                     if (ev.Text is not null)
                     {
@@ -119,6 +121,18 @@ async Task<JsonObject> Handle(JsonObject m)
                 throw outcome.Error; // answered as a failed method
             }
             return new JsonObject { ["ok"] = true, ["inserted"] = outcome.Inserted, ["duplicates"] = outcome.Duplicates };
+        case "prompt_get":
+            return PromptAnswer(await client.Prompts.GetAsync((string)m["name"]!, Query(m)));
+        case "prompt_render":
+            var prompt = m["prompt"] is JsonObject given
+                ? new Prompt(ResolvedPrompt.Parse(JsonSerializer.SerializeToElement(given)), (string?)given["label"] ?? "")
+                : await client.Prompts.GetAsync((string)m["name"]!, Query(m));
+            var values = Variables(m["variables"]) ?? new Dictionary<string, object?>();
+            return prompt.Type == "chat"
+                ? new JsonObject { ["ok"] = true, ["type"] = "chat", ["messages"] = new JsonArray([.. prompt.RenderMessages(values).Select(x => (JsonNode)new JsonObject { ["role"] = x.Role, ["content"] = x.Content })]) }
+                : new JsonObject { ["ok"] = true, ["type"] = prompt.Type, ["text"] = prompt.RenderText(values) };
+        case "prompt_preload":
+            return new JsonObject { ["ok"] = true, ["count"] = await client.Prompts.PreloadAsync((string?)m["label"] ?? "production") };
         default:
             return new JsonObject { ["ok"] = false, ["error"] = new JsonObject { ["code"] = "driver", ["message"] = $"unknown op {op}", ["status"] = 0 } };
     }
@@ -145,6 +159,33 @@ static CallRequest Request(JsonObject m) => new()
     Cache = m["cache"] is JsonObject cache
         ? new CacheOptions { NoCache = (bool?)cache["no_cache"] ?? false, NoStore = (bool?)cache["no_store"] ?? false, MaxAgeSeconds = (int?)cache["max_age_seconds"] }
         : null,
+    Variables = Variables(m["variables"]),
+};
+
+// WithPrompt gets the prompt a call or stream names ({"name", "label" or "version"}, P1) and passes it to the call (P7).
+static async Task<CallRequest> WithPrompt(BobrClient c, JsonObject m, CallRequest r) =>
+    m["prompt"] is JsonObject p ? r with { Prompt = await c.Prompts.GetAsync((string)p["name"]!, Query(p)) } : r;
+
+// Variables are the protocol's variables as JsonElement values, the way the driver passes them (P6, P7); a JSON null stays null.
+static Dictionary<string, object?>? Variables(JsonNode? v) => v is JsonObject o
+    ? o.ToDictionary(kv => kv.Key, kv => kv.Value is null ? null : (object?)JsonSerializer.SerializeToElement(kv.Value))
+    : null;
+
+// Query is a prompt_get's label, version and fallback: a text, or [{"role", "content"}].
+static PromptQuery Query(JsonObject m) => new()
+{
+    Label = (string?)m["label"],
+    Version = (long?)m["version"],
+    Fallback = m["fallback"] is JsonValue text ? (string?)text : null,
+    FallbackMessages = m["fallback"] is JsonArray messages ? [.. messages.Select(x => new Message((string)x!["role"]!, (string)x["content"]!))] : null,
+};
+
+// PromptAnswer is prompt_get's answer: the prompt's fields flat, its messages and variables as bobr's JSON writes them.
+static JsonObject PromptAnswer(Prompt p) => new()
+{
+    ["ok"] = true, ["name"] = p.Name, ["version"] = p.Version, ["label"] = p.Label, ["type"] = p.Type, ["text"] = p.Text,
+    ["messages"] = JsonSerializer.SerializeToNode(p.Messages, Snake.Options), ["variables"] = JsonSerializer.SerializeToNode(p.Variables, Snake.Options),
+    ["hash"] = p.Hash, ["is_fallback"] = p.IsFallback,
 };
 
 // Privacy is the protocol's privacy requirement (snake_case) as the client's PrivacyNeed.
@@ -215,4 +256,14 @@ static JsonObject Ok(JsonObject o)
 {
     o["ok"] = true;
     return o;
+}
+
+// Snake writes bobr's snake_case JSON, leaving out what is null.
+static class Snake
+{
+    internal static readonly JsonSerializerOptions Options = new()
+    {
+        PropertyNamingPolicy = JsonNamingPolicy.SnakeCaseLower,
+        DefaultIgnoreCondition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull,
+    };
 }
