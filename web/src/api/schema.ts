@@ -9751,6 +9751,12 @@ export interface components {
             /** @description How many UTF-8 bytes (not characters) at the start of the rendered prompt hold no variable, so a vendor prompt cache can keep them. */
             cacheable_prefix: number;
             includes?: components["schemas"]["PromptVersionRef"][];
+            /** @description The label rendered; absent for a version or a draft. */
+            label?: string;
+            /** @description The variables of the whole expanded template. */
+            variables?: components["schemas"]["PromptVariable"][];
+            /** @description The rendered version's hash, as ResolvedPrompt has it. */
+            hash?: string;
         };
         PushPromptsRequest: {
             prompts: components["schemas"]["PushPrompt"][];
@@ -9836,6 +9842,8 @@ export interface components {
         };
         FetchedPromptList: {
             prompts: components["schemas"]["ResolvedPrompt"][];
+            /** @description The label asked, production when none was. */
+            label?: string;
         };
         /** @description One prompt version in the shape of Langfuse's public API. */
         LangfusePrompt: {

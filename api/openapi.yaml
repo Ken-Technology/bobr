@@ -18300,6 +18300,17 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/PromptVersionRef"
+        label:
+          type: string
+          description: The label rendered; absent for a version or a draft.
+        variables:
+          type: array
+          description: The variables of the whole expanded template.
+          items:
+            $ref: "#/components/schemas/PromptVariable"
+        hash:
+          type: string
+          description: The rendered version's hash, as ResolvedPrompt has it.
     PushPromptsRequest:
       type: object
       required: [prompts]
@@ -18472,6 +18483,9 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/ResolvedPrompt"
+        label:
+          type: string
+          description: The label asked, production when none was.
     LangfusePrompt:
       type: object
       description: One prompt version in the shape of Langfuse's public API.
