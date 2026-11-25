@@ -1,3 +1,6 @@
+---
+test: none
+---
 # MCP server
 
 bobr serves its admin commands as [Model Context Protocol](https://modelcontextprotocol.io) tools, so a coding agent can change bobr the way a person does with the `bobr` CLI. Each tool is one command of the CLI, built from the same command list, and a tool call makes exactly the admin API request that CLI command makes, with the same key. It passes the same key and role checks and writes the same audit row.
@@ -141,7 +144,7 @@ A call that fails is still a result, with `isError: true` and the error in the t
 - `usage`: the arguments are wrong (a missing `reason`, a string for a number, an unknown argument, a line break in `reason`), and nothing was sent;
 - `unreachable`: `bobr mcp` could not reach the bobr server.
 
-These are the codes `bobr --json` prints for the same failures, so an agent reads one set of codes. A tool name bobr does not have, or a message it cannot read, is a JSON-RPC error instead.
+These are the codes `bobr <command> --json` prints for the same failures, so an agent reads one set of codes. A tool name bobr does not have, or a message it cannot read, is a JSON-RPC error instead.
 
 ## Protocol versions
 

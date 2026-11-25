@@ -1951,26 +1951,91 @@ paths:
       operationId: createTranscription
       tags: [gateway]
       summary: Transcribe audio to text, in OpenAI's format
+      description: |
+        OpenAI's transcription route, so the official OpenAI clients work against
+        bobr. The body is OpenAI's multipart form with the audio in `file`, or
+        bobr's JSON with the audio as a `url` or as `data` (base64 or a base64
+        data URI). The answer is OpenAI's, in the `response_format` asked:
+        `json` (the default), `text`, or `verbose_json` with the duration, the
+        segments (each with its `speaker` when the call asked to diarize) and
+        the words. The call is priced by the seconds the vendor reports.
+
+        Limits: the body is read up to `BOBR_MEDIA_MAX_BYTES` (100 MiB by
+        default, never above `BOBR_BODY_BUDGET`); a larger body answers 413.
+        Send large audio as a URL. A URL goes to the vendor as it is when the
+        vendor takes URLs; otherwise bobr fetches it, with no redirects, never
+        from a private, loopback or link-local address, and up to
+        `BOBR_MEDIA_MAX_BYTES`. With `BOBR_MEDIA_FETCH=off` bobr fetches
+        nothing, and a URL the vendor cannot take is refused. A URL that cannot
+        be fetched, or audio over the cap, is `bad_request` and final. The
+        audio is never stored: a capture keeps its type, size and SHA-256, or
+        only the URL's host.
       x-bobr-role: call
       security:
         - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/OperationHeader"
+        - $ref: "#/components/parameters/TenantHeader"
+        - $ref: "#/components/parameters/EntityHeader"
+        - $ref: "#/components/parameters/UnitHeader"
+        - $ref: "#/components/parameters/RunHeader"
+        - $ref: "#/components/parameters/VariantHeader"
+        - $ref: "#/components/parameters/PromptHeader"
+        - $ref: "#/components/parameters/CacheControlHeader"
+        - $ref: "#/components/parameters/TraceParentHeader"
+        - $ref: "#/components/parameters/TraceStateHeader"
+        - $ref: "#/components/parameters/PickHeader"
+        - $ref: "#/components/parameters/PrivacyHeader"
+        - $ref: "#/components/parameters/DeadlineHeader"
       requestBody:
         required: true
         content:
-          application/json:
-            schema:
-              type: object
           multipart/form-data:
             schema:
-              type: object
+              $ref: "#/components/schemas/TranscriptionForm"
+          application/json:
+            schema:
+              $ref: "#/components/schemas/TranscriptionJSONRequest"
       responses:
         "200":
-          description: The transcript. Adapters task 04 fills this in.
-        "401":
-          $ref: "#/components/responses/Unauthorized"
-        "403":
-          $ref: "#/components/responses/Forbidden"
-        "404":
+          description: The transcript, in the response_format asked.
+          headers:
+            X-Bobr-Call-Id:
+              $ref: "#/components/headers/CallId"
+            X-Bobr-Vendor:
+              $ref: "#/components/headers/Vendor"
+            X-Bobr-Model:
+              $ref: "#/components/headers/Model"
+            X-Bobr-Variant:
+              $ref: "#/components/headers/Variant"
+            X-Bobr-Cost:
+              $ref: "#/components/headers/Cost"
+            X-Bobr-Fell-Back:
+              $ref: "#/components/headers/FellBack"
+            X-Bobr-Cache-Age:
+              $ref: "#/components/headers/CacheAge"
+            X-Bobr-Cache-Reason:
+              $ref: "#/components/headers/CacheReason"
+            X-Bobr-Budget:
+              $ref: "#/components/headers/Budget"
+            X-Bobr-Trace-Id:
+              $ref: "#/components/headers/TraceId"
+            X-Bobr-Overhead-Ms:
+              $ref: "#/components/headers/OverheadMs"
+            X-Bobr-Payer:
+              $ref: "#/components/headers/Payer"
+            X-Bobr-Privacy:
+              $ref: "#/components/headers/Privacy"
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - $ref: "#/components/schemas/Transcription"
+                  - $ref: "#/components/schemas/TranscriptionVerbose"
+            text/plain:
+              schema:
+                type: string
+        default:
           $ref: "#/components/responses/OpenAIError"
 
   /v1/audio/speech:
@@ -1978,23 +2043,80 @@ paths:
       operationId: createSpeech
       tags: [gateway]
       summary: Turn text into speech audio, in OpenAI's format
+      description: |
+        OpenAI's speech route, so the official OpenAI clients work against
+        bobr. The answer is the whole audio, buffered, not streamed. The call
+        is priced by the characters the vendor reports, or, when it reports
+        none, by the characters of `input` as bobr counts them.
+
+        Limits: the body is JSON text of at most 1 MiB; a larger body answers
+        413. The audio is buffered up to `BOBR_SPEECH_MAX_BYTES` (25 MiB by
+        default); more is `bad_request`, and the attempt's row keeps what the
+        vendor billed. The audio is never stored: a capture keeps the input
+        text and the audio's type, size and SHA-256.
       x-bobr-role: call
       security:
         - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/OperationHeader"
+        - $ref: "#/components/parameters/TenantHeader"
+        - $ref: "#/components/parameters/EntityHeader"
+        - $ref: "#/components/parameters/UnitHeader"
+        - $ref: "#/components/parameters/RunHeader"
+        - $ref: "#/components/parameters/VariantHeader"
+        - $ref: "#/components/parameters/PromptHeader"
+        - $ref: "#/components/parameters/CacheControlHeader"
+        - $ref: "#/components/parameters/TraceParentHeader"
+        - $ref: "#/components/parameters/TraceStateHeader"
+        - $ref: "#/components/parameters/PickHeader"
+        - $ref: "#/components/parameters/PrivacyHeader"
+        - $ref: "#/components/parameters/DeadlineHeader"
       requestBody:
         required: true
         content:
           application/json:
             schema:
-              type: object
+              $ref: "#/components/schemas/SpeechRequest"
       responses:
         "200":
-          description: The audio. Adapters task 04 fills this in.
-        "401":
-          $ref: "#/components/responses/Unauthorized"
-        "403":
-          $ref: "#/components/responses/Forbidden"
-        "404":
+          description: |
+            The audio bytes, with a Content-Length. The Content-Type is the
+            vendor's, else the one of `response_format`: `audio/mpeg` for mp3
+            (the default), `audio/opus`, `audio/aac`, `audio/flac`, `audio/wav`
+            or `audio/pcm`.
+          headers:
+            X-Bobr-Call-Id:
+              $ref: "#/components/headers/CallId"
+            X-Bobr-Vendor:
+              $ref: "#/components/headers/Vendor"
+            X-Bobr-Model:
+              $ref: "#/components/headers/Model"
+            X-Bobr-Variant:
+              $ref: "#/components/headers/Variant"
+            X-Bobr-Cost:
+              $ref: "#/components/headers/Cost"
+            X-Bobr-Fell-Back:
+              $ref: "#/components/headers/FellBack"
+            X-Bobr-Cache-Age:
+              $ref: "#/components/headers/CacheAge"
+            X-Bobr-Cache-Reason:
+              $ref: "#/components/headers/CacheReason"
+            X-Bobr-Budget:
+              $ref: "#/components/headers/Budget"
+            X-Bobr-Trace-Id:
+              $ref: "#/components/headers/TraceId"
+            X-Bobr-Overhead-Ms:
+              $ref: "#/components/headers/OverheadMs"
+            X-Bobr-Payer:
+              $ref: "#/components/headers/Payer"
+            X-Bobr-Privacy:
+              $ref: "#/components/headers/Privacy"
+          content:
+            application/octet-stream:
+              schema:
+                type: string
+                format: binary
+        default:
           $ref: "#/components/responses/OpenAIError"
 
   /v1/ocr:
@@ -2992,7 +3114,20 @@ paths:
         tenant's keys.
       x-bobr-role: call
       parameters:
-        - $ref: "#/components/parameters/Limit"
+        - name: vendor
+          in: query
+          description: Only keys for this vendor.
+          schema:
+            type: string
+            maxLength: 256
+        - name: limit
+          in: query
+          description: Keys per page. Default 100, max 500.
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 500
+            default: 100
         - name: cursor
           in: query
           description: Opaque, the `next_cursor` of the previous page.
@@ -3028,7 +3163,14 @@ paths:
           schema:
             type: string
             maxLength: 256
-        - $ref: "#/components/parameters/Limit"
+        - name: limit
+          in: query
+          description: Keys per page. Default 100, max 500.
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 500
+            default: 100
         - name: cursor
           in: query
           description: Opaque, the `next_cursor` of the previous page.
@@ -4299,11 +4441,14 @@ paths:
       summary: Move a label to a version
       description: |
         Points the label at `version`, a write of the prompt's
-        `prompt_labels` object. The promotion checks run first; a failed
-        check answers 409 `check_failed` with every check in `error.checks`,
-        unless `force` is set. A protected label of the project settings
-        needs `admin` (403 `forbidden` below it). With `dry_run=true`, nothing
-        is written. A label that already names `version` answers `no_change`.
+        `prompt_labels` object. When the label is protected (the project
+        settings' `prompts.protected_labels`, default `production`), the
+        promotion checks run first, for every caller; a failed check that is
+        not advisory answers 409 `check_failed` with every check in
+        `error.checks`, unless `force` is set. `force` needs `admin` (403
+        `forbidden` below it). A failed advisory check never refuses: it is
+        answered in `warnings`. With `dry_run=true`, nothing is written. A
+        label that already names `version` answers `no_change`.
       x-bobr-role: change
       parameters:
         - $ref: "#/components/parameters/Reason"
@@ -4340,8 +4485,9 @@ paths:
       summary: Remove a label
       description: |
         Removes the label from the prompt's `prompt_labels` object. Removing
-        the last label deletes that object. A protected label needs `admin`.
-        With `dry_run=true`, nothing is written.
+        the last label deletes that object. A label that a binding or an
+        include uses answers 409 `conflict`. With `dry_run=true`, nothing is
+        written.
       x-bobr-role: change
       parameters:
         - $ref: "#/components/parameters/Reason"
@@ -13874,6 +14020,172 @@ components:
               type: integer
             total_tokens:
               type: integer
+    TranscriptionForm:
+      type: object
+      description: OpenAI's multipart transcription form. Other fields (temperature, include[], ...) are ignored; stream set to true is refused.
+      required: [file]
+      additionalProperties: true
+      properties:
+        file:
+          type: string
+          format: binary
+          description: The audio file. Its type is the part's Content-Type, else the one of its file name's extension.
+        model:
+          type: string
+        language:
+          type: string
+          maxLength: 32
+        prompt:
+          type: string
+        response_format:
+          type: string
+          enum:
+            - json
+            - text
+            - verbose_json
+        timestamp_granularities[]:
+          type: array
+          items:
+            type: string
+            enum:
+              - segment
+              - word
+        diarize:
+          type: boolean
+          description: Ask the vendor to tell the speakers apart (a bobr extension).
+    TranscriptionJSONRequest:
+      type: object
+      description: bobr's JSON transcription request. Give exactly one of url and data.
+      additionalProperties: true
+      properties:
+        url:
+          type: string
+          description: An http or https URL of the audio, with no user info.
+        data:
+          type: string
+          description: The audio as standard base64 (padded or not), or as a base64 data URI.
+        mime:
+          type: string
+          description: The audio's media type, such as audio/wav. It wins over a data URI's own type.
+        name:
+          type: string
+          description: The audio's file name.
+        model:
+          type: string
+        language:
+          type: string
+          maxLength: 32
+        prompt:
+          type: string
+        response_format:
+          type: string
+          enum:
+            - json
+            - text
+            - verbose_json
+        timestamp_granularities:
+          type: array
+          items:
+            type: string
+            enum:
+              - segment
+              - word
+        diarize:
+          type: boolean
+    Transcription:
+      type: object
+      required: [text]
+      properties:
+        text:
+          type: string
+    TranscriptionVerbose:
+      type: object
+      required: [task, language, duration, text, segments]
+      properties:
+        task:
+          type: string
+          const: transcribe
+        language:
+          type: string
+        duration:
+          type: number
+          description: Seconds.
+        text:
+          type: string
+        segments:
+          type: array
+          items:
+            $ref: "#/components/schemas/TranscriptionSegment"
+        words:
+          type: array
+          description: Present when the answer has words.
+          items:
+            $ref: "#/components/schemas/TranscriptionWord"
+    TranscriptionSegment:
+      type: object
+      required: [id, start, end, text]
+      properties:
+        id:
+          type: integer
+        start:
+          type: number
+        end:
+          type: number
+        text:
+          type: string
+        speaker:
+          type: string
+          description: Set when the call asked to diarize.
+    TranscriptionWord:
+      type: object
+      required: [word, start, end]
+      properties:
+        word:
+          type: string
+        start:
+          type: number
+        end:
+          type: number
+        speaker:
+          type: string
+    SpeechRequest:
+      type: object
+      required: [input]
+      additionalProperties: true
+      properties:
+        model:
+          type: string
+        input:
+          type: string
+          minLength: 1
+        voice:
+          oneOf:
+            - type: string
+            - type: object
+              required: [id]
+              properties:
+                id:
+                  type: string
+        response_format:
+          type: string
+          enum:
+            - mp3
+            - opus
+            - aac
+            - flac
+            - wav
+            - pcm
+        speed:
+          type: number
+          minimum: 0.25
+          maximum: 4
+        instructions:
+          type: string
+        stream_format:
+          type: string
+          description: Only audio; bobr answers the whole audio, never server-sent events.
+          enum:
+            - audio
     OpenAIModelList:
       type: object
       required: [object, data]
