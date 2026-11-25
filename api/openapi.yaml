@@ -9153,12 +9153,17 @@ paths:
     post:
       operationId: repollBatchChunk
       tags: [batch]
-      summary: Poll an abandoned vendor batch again
+      summary: Poll an abandoned or cancelled vendor batch again
       description: |
-        Polls the abandoned chunk's vendor batch again and takes the answers
-        the vendor billed, so no billed answer is lost. A chunk that is not
-        abandoned answers 409 `conflict`. With `dry_run=true`, it answers the
-        chunk and polls nothing.
+        Moves an abandoned or canceling chunk of the project that has a vendor
+        batch to `canceling`, due for a poll now (its poll lease and its end
+        cleared), so bobr reads the vendor batch again and takes the answers
+        the vendor billed: no billed answer is lost. When its job is running
+        or canceling, the job is due now too. The job gets the event `repoll`
+        with the actor, the reason and on whose behalf. Another state, or a
+        chunk with no vendor batch, answers 409 `conflict`. With
+        `dry_run=true`, it makes the same checks, changes nothing and answers
+        the chunk as it is, with `dry_run` true.
       x-bobr-role: change
       parameters:
         - $ref: "#/components/parameters/Reason"
@@ -9166,11 +9171,11 @@ paths:
         - $ref: "#/components/parameters/DryRun"
       responses:
         "200":
-          description: The chunk.
+          description: The chunk, as it is after the repoll.
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/BatchChunk"
+                $ref: "#/components/schemas/BatchChunkRepoll"
         "400":
           $ref: "#/components/responses/Invalid"
         "401":
@@ -11953,6 +11958,15 @@ components:
         error:
           type: string
           description: The vendor's message when the chunk failed. Never request text.
+    BatchChunkRepoll:
+      description: The answer of a chunk repoll - the chunk, and `dry_run` on a dry run.
+      allOf:
+        - $ref: "#/components/schemas/BatchChunk"
+        - type: object
+          properties:
+            dry_run:
+              type: boolean
+              description: True on a dry run, which changed nothing.
     BatchEvent:
       type: object
       description: One step in a job's history.
