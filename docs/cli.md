@@ -138,19 +138,19 @@ Five commands work on an object of any kind: `settings`, `vendor`, `model`, `gro
 
 ## Batch jobs
 
-A batch job runs one operation on many rows by a deadline, each row on the cheapest lane (`sync`, `flex` or a vendor's `batch` API) that meets it. Every `bobr batch` command but `submit` is one request and an MCP tool of its words joined by `_` (`batch_create`, `batch_add`, `batch_start`, `batch_close`, `batch_cancel`, `batch_list`, `batch_show`, `batch_results`). A job is not registry config, so none of them is an audited write: they take no `--reason` and no `--dry-run`.
+A batch job runs one operation on many rows by a deadline, each row on the cheapest lane (`sync`, `flex` or a vendor's `batch` API) that meets it. Every batch command but `batch submit` is one request and an MCP tool of its words joined by `_` (`batch_create`, `batch_add`, `batch_start`, `batch_close`, `batch_cancel`, `batch_list`, `batch_show`, `batch_results`). A job is not registry config, so none of them is an audited write: they take no `--dry-run`, and the `--reason` of `batch cancel` is stored on the job, not on an audit change.
 
 | Command | Request | What it does |
 | -- | -- | -- |
-| `bobr batch create --op O [flags]` | `POST /v1/batch/jobs` | creates a draft job, with up to 1,000 rows from `--rows`; 201 for a new job, 200 for a repeat of `--idempotency-key` |
+| `bobr batch create --op <operation>` | `POST /v1/batch/jobs` | creates a draft job, with the flags below and up to 1,000 rows from `--rows`; 201 for a new job, 200 for a repeat of `--idempotency-key` |
 | `bobr batch add <id> --rows FILE` | `POST /v1/batch/jobs/{id}/rows` | adds up to 10,000 rows to a job that takes rows: a draft, or a running open job |
 | `bobr batch start <id>` | `POST /v1/batch/jobs/{id}/start` | starts a draft: its deadline counts from now |
 | `bobr batch close <id>` | `POST /v1/batch/jobs/{id}/close` | closes an open job: it takes no more rows and ends once they are done |
-| `bobr batch cancel <id> [--reason R]` | `POST /v1/batch/jobs/{id}/cancel` | cancels the job; rows not done yet are canceled. Another key's job needs role `change` |
-| `bobr batch list [--state S] [--operation O] [--cursor C] [--limit N]` | `GET /v1/batch/jobs` | lists jobs, newest first: a `call` key sees its own, `read` and above every job of the project |
+| `bobr batch cancel <id>` | `POST /v1/batch/jobs/{id}/cancel` | cancels the job, with an optional `--reason`; rows not done yet are canceled. Another key's job needs role `change` |
+| `bobr batch list` | `GET /v1/batch/jobs` | lists jobs, newest first, filtered by the optional `--state` and `--operation` and paged with `--cursor` and `--limit`: a `call` key sees its own, `read` and above every job of the project |
 | `bobr batch show <id>` | `GET /v1/batch/jobs/{id}` | shows a job: its state, row counts and cost |
-| `bobr batch results <id> [--state S] [--after C] [--limit N]` | `GET /v1/batch/jobs/{id}/results` | shows the rows' results in the order they were added, up to 1,000 a page |
-| `bobr batch submit FILE --op O [flags]` | several | creates, fills and starts a job from a file of any size; CLI only |
+| `bobr batch results <id>` | `GET /v1/batch/jobs/{id}/results` | shows the rows' results in the order they were added, up to 1,000 a page; the optional `--state` filters them, `--after` and `--limit` page them |
+| `bobr batch submit <file> --op <operation>` | several | creates, fills and starts a job from a file of any size; CLI only |
 
 A job of another `call` key answers `not_found`. The flags of `batch create` set its spec, and only the flags given are sent:
 
