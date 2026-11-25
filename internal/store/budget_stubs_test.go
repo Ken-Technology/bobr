@@ -20,7 +20,6 @@ func TestBudgetStubs(t *testing.T) {
 	st := new(store.PG)
 	now := time.Now()
 	spec := core.BudgetSpec{Limit: 1}
-	audit := core.Audit{Reason: "test", Actor: "admin", ActorKind: "key"}
 	for _, c := range []struct {
 		name string
 		call func() error
@@ -29,13 +28,6 @@ func TestBudgetStubs(t *testing.T) {
 		{"Lease", func() error { _, err := st.Lease(ctx, core.LeaseRequest{}); return err }},
 		{"DropLeases", func() error { return st.DropLeases(ctx, "n1") }},
 		{"BudgetBounds", func() error { _, err := st.BudgetBounds(ctx, "demo", "b1", spec, now); return err }},
-		// budgets 12
-		{"SetHold", func() error { return st.SetHold(ctx, core.VendorHold{}) }},
-		{"Holds", func() error { _, err := st.Holds(ctx); return err }},
-		{"ReleaseHold", func() error {
-			_, err := st.ReleaseHold(ctx, "demo", core.HoldRelease{Vendor: "fake-a"}, audit, true)
-			return err
-		}},
 	} {
 		if err := c.call(); !errors.Is(err, store.ErrNotBuilt) {
 			t.Errorf("%s answered %v, want store.ErrNotBuilt", c.name, err)
