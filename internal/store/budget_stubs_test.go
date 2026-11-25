@@ -35,11 +35,6 @@ func TestBudgetStubs(t *testing.T) {
 		{"ClaimAlert", func() error { _, _, err := st.ClaimAlert(ctx, core.BudgetAlert{}); return err }},
 		{"MarkAlertDelivered", func() error { return st.MarkAlertDelivered(ctx, 1, &now, "") }},
 		{"ListBudgetAlerts", func() error { _, err := st.ListBudgetAlerts(ctx, core.BudgetAlertFilter{Project: "demo"}); return err }},
-		// budgets 06
-		{"BudgetForecast", func() error {
-			_, err := st.BudgetForecast(ctx, "demo", map[string]core.BudgetSpec{"b1": spec}, now)
-			return err
-		}},
 		// budgets 07
 		{"BudgetDefs", func() error { _, err := st.BudgetDefs(ctx, "demo"); return err }},
 		{"Recount", func() error { return st.Recount(ctx, "demo", "b1", spec, now) }},
