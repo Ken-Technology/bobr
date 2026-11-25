@@ -83,6 +83,9 @@ var contractNotAudited = map[string]string{
 
 	// observability: the channels.
 	"channel test": "sends a test notification to the channel: it changes no config",
+
+	// prompts task 10
+	"prompt render": "renders a prompt and writes nothing",
 }
 
 type contractRequest struct {
