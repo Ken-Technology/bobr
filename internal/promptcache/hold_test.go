@@ -7,6 +7,9 @@ import (
 	"bytes"
 	"context"
 	"log/slog"
+	"math"
+	"runtime"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -442,7 +445,8 @@ func TestHoldSweepsColdKeys(t *testing.T) {
 		t.Fatal("a new key did not go first")
 	}
 	h.mu.Lock()
-	_, kept := h.keys["p1\x00k\x00in-flight"]
+	inFlightKey, _ := holdKey("p1", nil, holdReq("in-flight"))
+	_, kept := h.keys[inFlightKey]
 	n, next := len(h.keys), h.sweepAt
 	h.mu.Unlock()
 	if n != 2 || !kept {
@@ -452,4 +456,68 @@ func TestHoldSweepsColdKeys(t *testing.T) {
 		t.Fatalf("next sweep at %d keys, want %d", next, holdMaxKeys)
 	}
 	inFlight()
+}
+
+func TestHoldKeepsNoRawKey(t *testing.T) {
+	h, _, _ := holdNew()
+	in := holdInput("p1", 5000, nil)
+	const calls, size = 64, 1 << 20
+	var before, after runtime.MemStats
+	runtime.GC()
+	runtime.ReadMemStats(&before)
+	for i := range calls {
+		key := strconv.Itoa(i) + strings.Repeat("x", size)
+		h.Hold(context.Background(), in, nil, holdReq(key))()
+	}
+	runtime.GC()
+	runtime.ReadMemStats(&after)
+	h.mu.Lock()
+	n := len(h.keys)
+	h.mu.Unlock()
+	if n != calls {
+		t.Fatalf("%d keys kept, want %d", n, calls)
+	}
+	// The map keeps a 32-byte digest per key, so 64 keys of 1 MiB leave about nothing behind.
+	if grew := int64(after.HeapAlloc) - int64(before.HeapAlloc); grew > 8<<20 {
+		t.Fatalf("the hold kept %d MiB for %d keys of 1 MiB", grew>>20, calls)
+	}
+}
+
+func TestHoldWarmKeyStaysWarmWhileUsed(t *testing.T) {
+	h, clock, _ := holdNew()
+	in := holdInput("p1", 5000, nil)
+	call := func() func() { return h.Hold(context.Background(), in, nil, holdReq("k1")) }
+	call()()
+	clock.set(holdT0.Add(200 * time.Second))
+	if r := holdNow(t, "a call 200 s after", call); r != nil {
+		t.Fatal("a call inside the TTL went first")
+	}
+	// 400 s after the leader but 200 s after the last call: the vendor's cache was read and renewed.
+	clock.set(holdT0.Add(400 * time.Second))
+	if r := holdNow(t, "a call 400 s after", call); r != nil {
+		t.Fatal("a call within the TTL of the last call on the key went first")
+	}
+	clock.set(holdT0.Add(701 * time.Second))
+	if r := holdNow(t, "a call 301 s after the last", call); r == nil {
+		t.Fatal("a call past the TTL of the last call on the key did not go first")
+	}
+}
+
+func TestHoldHugeTTL(t *testing.T) {
+	h, clock, _ := holdNew()
+	// ttl_seconds past what a time.Duration holds in nanoseconds counts as the longest TTL, not a wrapped one.
+	in := holdInput("p1", 5000, &core.PromptCacheRules{Mode: core.PromptCacheAuto, TTLSeconds: math.MaxInt64/int(time.Second) + 1})
+	call := func() func() { return h.Hold(context.Background(), in, nil, holdReq("k1")) }
+	release := holdNow(t, "the first call", call)
+	if release == nil {
+		t.Fatal("the first call with a huge TTL did not go first")
+	}
+	second := holdCall(call)
+	holdBlocked(t, "the second call", second)
+	release()
+	holdDone(t, "the second call", second)
+	clock.set(holdT0.Add(365 * 24 * time.Hour))
+	if r := holdNow(t, "a call a year later", call); r != nil {
+		t.Fatal("a call inside a huge TTL went first")
+	}
 }

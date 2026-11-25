@@ -27,25 +27,25 @@ func TestWarmFirstEndToEnd(t *testing.T) {
 	srv.RegisterSlice(t, fakeA, nil)
 
 	srv.MustCLI(t, "op", "set", "support.reply", "--cache-hold", "2s", "--reason", "test")
-	first, second := warmPair(t, srv, fakeA, "warm-1")
+	first, second := holdPair(t, srv, fakeA, "warm-1")
 	if second.ReceivedAt.Before(first.AnsweredAt) {
 		t.Fatalf("with hold_ms set, the second call reached the vendor at %v, before it answered the first at %v",
 			second.ReceivedAt, first.AnsweredAt)
 	}
 
 	srv.MustCLI(t, "op", "set", "support.reply", "--cache-hold", "0s", "--reason", "test")
-	first, second = warmPair(t, srv, fakeA, "warm-2")
+	first, second = holdPair(t, srv, fakeA, "warm-2")
 	if !second.ReceivedAt.Before(first.AnsweredAt) {
 		t.Fatalf("with hold_ms 0, the second call reached the vendor at %v, after it answered the first at %v",
 			second.ReceivedAt, first.AnsweredAt)
 	}
 }
 
-// warmPair sends two chat calls with prompt_cache_key key at once, wants both to answer 200, and returns the
+// holdPair sends two chat calls with prompt_cache_key key at once, wants both to answer 200, and returns the
 // two requests they made to the vendor, in the order the vendor received them.
-func warmPair(t *testing.T, srv *servertest.Server, vendor *fakevendor.Vendor, key string) (first, second fakevendor.Request) {
+func holdPair(t *testing.T, srv *servertest.Server, vendor *fakevendor.Vendor, key string) (first, second fakevendor.Request) {
 	t.Helper()
-	before := len(chatRequests(vendor))
+	before := len(holdChatRequests(vendor))
 	srv.Settle(t)
 	body := fmt.Sprintf(`{"model":"small-1","prompt_cache_key":%q,"messages":[{"role":"user","content":"Say hi"}]}`, key)
 	start := make(chan struct{})
@@ -56,7 +56,7 @@ func warmPair(t *testing.T, srv *servertest.Server, vendor *fakevendor.Vendor, k
 		go func() {
 			defer wg.Done()
 			<-start
-			errs <- warmCall(srv, body)
+			errs <- holdPost(srv, body)
 		}()
 	}
 	close(start)
@@ -67,7 +67,7 @@ func warmPair(t *testing.T, srv *servertest.Server, vendor *fakevendor.Vendor, k
 			t.Fatal(err)
 		}
 	}
-	reqs := chatRequests(vendor)[before:]
+	reqs := holdChatRequests(vendor)[before:]
 	if len(reqs) != 2 {
 		t.Fatalf("the vendor received %d chat requests for %s, want 2", len(reqs), key)
 	}
@@ -80,9 +80,9 @@ func warmPair(t *testing.T, srv *servertest.Server, vendor *fakevendor.Vendor, k
 	return reqs[0], reqs[1]
 }
 
-// warmCall posts body to /v1/chat/completions for support.reply and wants a 200. It reports instead of
+// holdPost posts body to /v1/chat/completions for support.reply and wants a 200. It reports instead of
 // failing the test, as it runs off the test's goroutine.
-func warmCall(srv *servertest.Server, body string) error {
+func holdPost(srv *servertest.Server, body string) error {
 	req, err := http.NewRequest("POST", srv.URL+"/v1/chat/completions", strings.NewReader(body))
 	if err != nil {
 		return err
@@ -102,8 +102,8 @@ func warmCall(srv *servertest.Server, body string) error {
 	return nil
 }
 
-// chatRequests is every request the vendor received on its chat path, in order.
-func chatRequests(v *fakevendor.Vendor) []fakevendor.Request {
+// holdChatRequests is every request the vendor received on its chat path, in order.
+func holdChatRequests(v *fakevendor.Vendor) []fakevendor.Request {
 	var out []fakevendor.Request
 	for _, r := range v.Requests() {
 		if r.Path == "/v1/chat/completions" {

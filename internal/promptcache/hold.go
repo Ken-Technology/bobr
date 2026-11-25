@@ -5,7 +5,9 @@ package promptcache
 
 import (
 	"context"
+	"crypto/sha256"
 	"log/slog"
+	"math"
 	"strconv"
 	"sync"
 	"time"
@@ -30,15 +32,17 @@ type Hold struct {
 	log   *slog.Logger
 	cap   int // holdCap; a test lowers it
 
-	mu       sync.Mutex
-	keys     map[string]*holdEntry
+	mu sync.Mutex
+	// keys is by holdKey's digest, so a caller's key of any length costs 32 bytes.
+	keys     map[[32]byte]*holdEntry
 	sweepAt  int // the key count that triggers the next sweep
 	waiting  int // calls waiting now, across keys
 	passed   int // calls that passed at the cap since the last warning
 	warnedAt time.Time
 }
 
-// holdEntry is one key's state: its leader in flight, if any, and when the last leader ended.
+// holdEntry is one key's state: its leader in flight, if any, and when the key was last warmed: the end of
+// its last leader, or the start of the last call that passed on it warm (a read renews the vendor's cache).
 type holdEntry struct {
 	leader   chan struct{} // closed when the leader ends; nil when none is in flight
 	leaderAt time.Time
@@ -49,7 +53,7 @@ var _ Holder = (*Hold)(nil)
 
 // NewHold returns the hold step. clock tells when a key was last warmed; log takes the warning a minute.
 func NewHold(clock core.Clock, log *slog.Logger) *Hold {
-	return &Hold{clock: clock, log: log, cap: holdCap, keys: map[string]*holdEntry{}, sweepAt: holdMaxKeys}
+	return &Hold{clock: clock, log: log, cap: holdCap, keys: map[[32]byte]*holdEntry{}, sweepAt: holdMaxKeys}
 }
 
 // Hold lets the call go first when its key has no call in flight and was not warmed within the vendor's
@@ -65,8 +69,8 @@ func (h *Hold) Hold(ctx context.Context, in core.PlanInput, fp *core.Fingerprint
 	if wait <= 0 {
 		return nil
 	}
-	key := holdKey(in.Project, fp, req)
-	if key == "" {
+	key, ok := holdKey(in.Project, fp, req)
+	if !ok {
 		return nil
 	}
 	ttl := holdTTL(in.Resolved)
@@ -94,15 +98,16 @@ func (h *Hold) Hold(ctx context.Context, in core.PlanInput, fp *core.Fingerprint
 }
 
 // holdKey is the key a call is held by, within its project: the affinity key when set, else the
-// signature of the static prefix; "" when the call has neither.
-func holdKey(project string, fp *core.Fingerprint, req *core.Request) string {
+// signature of the static prefix, as a SHA-256 digest so the map never keeps a caller's text; false when
+// the call has neither.
+func holdKey(project string, fp *core.Fingerprint, req *core.Request) ([32]byte, bool) {
 	switch {
 	case req.PromptCacheKey != "":
-		return project + "\x00k\x00" + req.PromptCacheKey
+		return sha256.Sum256([]byte(project + "\x00k\x00" + req.PromptCacheKey)), true
 	case fp != nil && fp.Signature != 0:
-		return project + "\x00s\x00" + strconv.FormatUint(fp.Signature, 16)
+		return sha256.Sum256([]byte(project + "\x00s\x00" + strconv.FormatUint(fp.Signature, 16))), true
 	}
-	return ""
+	return [32]byte{}, false
 }
 
 // holdTTL is how long the first vendor of the effective route keeps a prompt in its cache; 0 when the
@@ -116,13 +121,16 @@ func holdTTL(rs *core.Resolved) time.Duration {
 	if rules.Mode == core.PromptCacheNone {
 		return 0
 	}
+	if int64(rules.TTLSeconds) > math.MaxInt64/int64(time.Second) {
+		return math.MaxInt64 // validation bounds ttl_seconds only below; past this it would wrap
+	}
 	return time.Duration(rules.TTLSeconds) * time.Second
 }
 
 // holdEnter decides, under the lock, what the call does. It returns the leader's channel when the call
 // waits (counted in h.waiting), the release when the call goes first, neither when it passes, and the
 // count for a warning when one is due.
-func (h *Hold) holdEnter(key string, ttl time.Duration) (leader <-chan struct{}, release func(), warn int) {
+func (h *Hold) holdEnter(key [32]byte, ttl time.Duration) (leader <-chan struct{}, release func(), warn int) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	now := h.clock.Now()
@@ -139,6 +147,7 @@ func (h *Hold) holdEnter(key string, ttl time.Duration) (leader <-chan struct{},
 		h.waiting++
 		return e.leader, nil, 0
 	case e != nil && now.Sub(e.warmAt) < ttl:
+		e.warmAt = now // this call reads the vendor's cache, which renews it
 		return nil, nil, 0
 	}
 	if e == nil {
@@ -153,7 +162,7 @@ func (h *Hold) holdEnter(key string, ttl time.Duration) (leader <-chan struct{},
 }
 
 // holdRelease ends the leader ch of key: its waiters go on, and the key is warm from now.
-func (h *Hold) holdRelease(key string, ch chan struct{}) {
+func (h *Hold) holdRelease(key [32]byte, ch chan struct{}) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	close(ch)
