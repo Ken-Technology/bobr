@@ -1,3 +1,6 @@
+---
+test: none
+---
 # The bobr CLI: output contract
 
 The `bobr` CLI is built for people and for coding agents. An agent reads stdout as JSON and branches on the exit code, so every command keeps four promises. A test (`internal/cli/contract_test.go`) checks all four for every command in the catalog, so a command added later cannot break them unnoticed.

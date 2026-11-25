@@ -35,16 +35,13 @@ func tenancyKey(t *testing.T, srv *servertest.Server, name string, role core.Rol
 func TestTenancyRoutesNotBuilt(t *testing.T) {
 	srv := servertest.Start(t)
 	call := "Bearer " + tenancyKey(t, srv, "app-1", core.RoleCall)
+	// The tenant key routes are built (task 07); GET /admin/v1/tenant-keys still refuses a call key by its route role.
+	resp, got := srv.Do(t, http.MethodGet, "/admin/v1/tenant-keys", "", "Authorization", call)
+	wantError(t, resp, got, http.StatusForbidden, "forbidden", "")
 	routes := []struct {
 		pattern string
 		role    core.Role4Key
-	}{
-		{"PUT /admin/v1/tenants/{tenant}/keys/{vendor}", core.RoleCall},
-		{"PATCH /admin/v1/tenants/{tenant}/keys/{vendor}", core.RoleCall},
-		{"DELETE /admin/v1/tenants/{tenant}/keys/{vendor}", core.RoleCall},
-		{"GET /admin/v1/tenants/{tenant}/keys", core.RoleCall},
-		{"GET /admin/v1/tenant-keys", core.RoleRead},
-	}
+	}{}
 	fill := strings.NewReplacer("{tenant}", "acme", "{vendor}", "fake-a")
 	for _, rt := range routes {
 		method, path, _ := strings.Cut(rt.pattern, " ")
