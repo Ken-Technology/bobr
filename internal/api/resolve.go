@@ -30,6 +30,10 @@ func (a *API) resolve(w http.ResponseWriter, r *http.Request) {
 		writeError(w, FormatAdmin, http.StatusBadRequest, "invalid", msg)
 		return
 	}
+	if p := q.Get("pick"); p != "" && !core.ValidName(p) { // a bad pick is refused, never ignored
+		writeError(w, FormatAdmin, http.StatusBadRequest, "invalid", "pick must be a model name")
+		return
+	}
 	need, err := core.ParsePrivacy(q.Get("privacy"))
 	if err != nil {
 		writeError(w, FormatAdmin, http.StatusBadRequest, "invalid", err.Error())
