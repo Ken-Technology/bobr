@@ -136,6 +136,39 @@ var routes = []struct{ method, path, role string }{
 	{"GET", "/api/public/v2/prompts", "call"},
 
 	// evals:
+	{"GET", "/admin/v1/eval/datasets", "read"},
+	{"PUT", "/admin/v1/eval/datasets/{name}", "change"},
+	{"GET", "/admin/v1/eval/datasets/{name}", "read"},
+	{"DELETE", "/admin/v1/eval/datasets/{name}", "change"},
+	{"GET", "/admin/v1/eval/datasets/{name}/cases", "read"},
+	{"POST", "/admin/v1/eval/datasets/{name}/cases", "change"},
+	{"DELETE", "/admin/v1/eval/datasets/{name}/cases/{case}", "change"},
+	{"POST", "/admin/v1/eval/datasets/{name}/from-calls", "change"},
+	{"POST", "/admin/v1/eval/datasets/{name}/revert", "change"},
+	{"GET", "/admin/v1/eval/runs", "read"},
+	{"POST", "/admin/v1/eval/runs", "change"},
+	{"GET", "/admin/v1/eval/runs/{id}", "read"},
+	{"POST", "/admin/v1/eval/runs/{id}/stop", "change"},
+	{"GET", "/admin/v1/eval/runs/{id}/results", "read"},
+	{"GET", "/admin/v1/eval/runs/{id}/results/{case}", "read"},
+	{"GET", "/admin/v1/eval/runs/{id}/diff", "read"},
+	{"GET", "/admin/v1/eval/runs/{id}/gate", "read"},
+	{"POST", "/admin/v1/eval/runs/{id}/rescore", "change"},
+	{"POST", "/admin/v1/eval/runs/{id}/results", "change"},
+	{"POST", "/admin/v1/eval/runs/{id}/finish", "change"},
+	{"GET", "/admin/v1/eval/runs/{id}/export", "read"},
+	{"POST", "/admin/v1/eval/import", "change"},
+	{"POST", "/admin/v1/eval/labels/import", "admin"},
+	{"POST", "/admin/v1/eval/import/langfuse", "admin"},
+	{"GET", "/admin/v1/eval/judges/{name}/calibration", "read"},
+	{"POST", "/admin/v1/eval/judges/{name}/calibrate", "change"},
+	{"GET", "/admin/v1/eval/labels", "read"},
+	{"POST", "/admin/v1/eval/labels/enqueue", "change"},
+	{"POST", "/admin/v1/eval/labels/next", "change"},
+	{"POST", "/admin/v1/eval/labels/{item}/submit", "change"},
+	{"POST", "/admin/v1/eval/labels/{item}/skip", "change"},
+	{"POST", "/v1/scores", "call"},
+	{"GET", "/admin/v1/calls/{id}/scores", "read"},
 
 	// ab:
 	{"GET", "/admin/v1/experiments", "read"},
@@ -329,6 +362,18 @@ var coreSchemas = map[string]any{
 
 	// evals:
 	"TestSettings": core.TestSettings{},
+	"RubricSpec":   core.RubricSpec{}, "Criterion": core.Criterion{}, "Choice": core.Choice{}, "Code": core.Code{},
+	"CalibrationBar": core.CalibrationBar{}, "JudgeSpec": core.JudgeSpec{}, "SuiteSpec": core.SuiteSpec{},
+	"ScorerSpec": core.ScorerSpec{}, "GateSpec": core.GateSpec{}, "OnlineSpec": core.OnlineSpec{},
+	"Dataset": core.Dataset{}, "Case": core.Case{}, "CaseMeta": core.CaseMeta{}, "CaseLabel": core.CaseLabel{},
+	"CaseCounts": core.CaseCounts{}, "Candidate": core.Candidate{}, "StartRun": core.StartRun{}, "RunCalls": core.RunCalls{},
+	"EvalRun": core.EvalRun{}, "RunSpecs": core.RunSpecs{}, "RunJudge": core.RunJudge{}, "EvalResult": core.EvalResult{},
+	"Score": core.Score{}, "RunSummary": core.RunSummary{}, "CandidateSummary": core.CandidateSummary{},
+	"PairedDiff": core.PairedDiff{}, "Flip": core.Flip{}, "PairwiseSummary": core.PairwiseSummary{}, "Funnel": core.Funnel{},
+	"GateDecision": core.GateDecision{}, "LabelItem": core.LabelItem{}, "LabelQueue": core.LabelQueue{},
+	"LabelTask": core.LabelTask{}, "Calibration": core.Calibration{}, "CalibrationMetrics": core.CalibrationMetrics{},
+	"CriterionMetrics": core.CriterionMetrics{}, "CalibrationBias": core.CalibrationBias{},
+	"CalibrationDev": core.CalibrationDev{},
 
 	// ab:
 	"ExperimentSpec": core.ExperimentSpec{}, "MetricRef": core.MetricRef{}, "Guardrail": core.Guardrail{},
@@ -370,6 +415,8 @@ var coreSchemas = map[string]any{
 	// adapters:
 	"Dialect": core.Dialect{}, "UnitRule": core.UnitRule{}, "Mapping": core.Mapping{}, "Sample": core.Sample{},
 	"VerdictRow": core.VerdictRow{},
+	"EvalItem":   core.EvalItem{}, "EvalQuestion": core.EvalQuestion{}, "EvalRequest": core.EvalRequest{},
+	"EvalAnswer": core.EvalAnswer{}, "EvalVerdict": core.EvalVerdict{},
 
 	// observability:
 	"ObservabilitySettings": core.ObservabilitySettings{}, "ExporterSpec": core.ExporterSpec{}, "ChannelSpec": core.ChannelSpec{},
@@ -445,6 +492,21 @@ var coreEnums = map[string][]string{
 	// prompts:
 
 	// evals:
+	"DatasetKind":   {core.DatasetCases, core.DatasetLabels},
+	"EvalSplit":     {core.SplitDev, core.SplitHoldout, core.SplitAll},
+	"CandidateKind": {core.CandidateVariant, core.CandidateStable, core.CandidateSettings, core.CandidateFile, core.CandidateRunner, core.CandidateRecorded, core.CandidateRecordedRun},
+	"ScorerType": {core.ScorerRegex, core.ScorerExact, core.ScorerContains, core.ScorerJSONValid, core.ScorerJSONSchema,
+		core.ScorerJSONFields, core.ScorerNumeric, core.ScorerLength, core.ScorerJudge, core.ScorerPairwise},
+	"JudgeKind":    {core.JudgeClassify, core.JudgePairwise},
+	"RunKind":      {core.RunKindRun, core.RunKindCalibration, core.RunKindBackfill, core.RunKindOnline, core.RunKindRescore, core.RunKindImport},
+	"RunStatus":    {core.RunRunning, core.RunPaused, core.RunDone, core.RunStopped, core.RunFailed},
+	"RunExecutor":  {core.ExecutorServer, core.ExecutorClient},
+	"ResultStatus": {core.ResultOK, core.ResultError, core.ResultReused, core.ResultSkipped},
+	"ScoreState":   {core.StateScored, core.StateUnscored, core.StateGraderError},
+	"ScoreSource":  {core.ScoreSourceCode, core.ScoreSourceJudge, core.ScoreSourceHuman, core.ScoreSourceFeedback, core.ScoreSourceImported},
+	"GateAnswer":   {core.GatePass, core.GateRegression, core.GateUndecided},
+	"JudgeStatus":  {core.JudgeUncalibrated, core.JudgeAdvisory, core.JudgeGate},
+	"LabelStatus":  {core.LabelPending, core.LabelDone, core.LabelSkipped, core.LabelExpired},
 
 	// ab:
 	"ExperimentState": strs([]core.ExperimentState{core.ExperimentDraft, core.ExperimentRunning, core.ExperimentStopped, core.ExperimentConcluded}),
@@ -700,9 +762,10 @@ func TestOpenAPIDryRun(t *testing.T) {
 	// The prompts': label put and delete, push, and the operation prompt bind.
 	// The tenancy's: the tenant key put, patch and delete, the pick put and delete.
 	// The batch workstream's: chunk repoll.
+	// The evals': dataset put and delete, cases put and delete, cases from calls, dataset revert.
 	// The observability workstream's: the trace delete.
-	if audited != 41 {
-		t.Errorf("%d routes take %s, want 41", audited, core.HeaderReason)
+	if audited != 47 {
+		t.Errorf("%d routes take %s, want 47", audited, core.HeaderReason)
 	}
 	for _, key := range []string{"POST /admin/v1/projects", "POST /v1/ledger/calls", "POST /admin/v1/ledger/import",
 		"POST /admin/v1/budgets/{name}/recount"} {

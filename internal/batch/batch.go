@@ -8,11 +8,14 @@ package batch
 
 import (
 	"context"
+	"crypto/rand"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
 	"net/http"
+	"os"
 	"sync/atomic"
 	"time"
 
@@ -40,12 +43,14 @@ type Deps struct {
 	Log       *slog.Logger
 }
 
-// Env is what every part and step is built from: the Deps, the batch box, and the server's API once
-// bound.
+// Env is what every part and step is built from: the Deps, the batch box, the steps, this process's name,
+// and the server's API once bound.
 type Env struct {
 	Deps
-	Box core.SecretBox
-	api atomic.Pointer[api.API]
+	Box   core.SecretBox
+	Steps Steps  // the scheduler's steps: the defaults, then every registered step func
+	Node  string // this process's name in leases and events: <hostname>-<pid>-<6 random hex>
+	api   atomic.Pointer[api.API]
 
 	adapters map[string]core.BatchAdapter // built by New, one per registered batch API
 }
@@ -158,8 +163,9 @@ type Batch struct {
 
 // New checks d (Store, Registry, Client, Clock and Log set; Tick at least 1s; Workers at least 1;
 // otherwise an error naming the field), builds the box with secretbox.New(d.MasterKey, BoxPurpose),
-// builds every registered adapter with d.Client, and builds every registered part. A builder's error is
-// returned, wrapped with "batch: ".
+// builds every registered adapter with d.Client, names the process, sets each step to its default and runs
+// every registered step func in order, and builds every registered part. A builder's error is returned,
+// wrapped with "batch: ".
 func New(d Deps) (*Batch, error) {
 	if err := d.check(); err != nil {
 		return nil, err
@@ -168,10 +174,11 @@ func New(d Deps) (*Batch, error) {
 	if err != nil {
 		return nil, fmt.Errorf("batch: %w", err)
 	}
-	e := &Env{Deps: d, Box: box, adapters: make(map[string]core.BatchAdapter, len(adapterBuilders))}
+	e := &Env{Deps: d, Box: box, Node: nodeName(), adapters: make(map[string]core.BatchAdapter, len(adapterBuilders))}
 	for name, build := range adapterBuilders {
 		e.adapters[name] = build(d.Client)
 	}
+	e.Steps = buildSteps(d)
 	b := &Batch{env: e}
 	for _, build := range partBuilders {
 		if err := build(e, &b.Parts); err != nil {
@@ -202,12 +209,24 @@ func (d Deps) check() error {
 	return nil
 }
 
+// nodeName is this process's name in leases and events: the host name, the process id and 6 random hex
+// digits, so two servers in one process (as in tests) have different names.
+func nodeName() string {
+	host, err := os.Hostname()
+	if err != nil || host == "" {
+		host = "bobr"
+	}
+	var b [3]byte
+	_, _ = rand.Read(b[:])
+	return fmt.Sprintf("%s-%d-%s", host, os.Getpid(), hex.EncodeToString(b[:]))
+}
+
 // Job is the batch.scheduler job: Name "batch.scheduler", Every d.Tick, PerProcess true (it takes due
-// jobs with FOR UPDATE SKIP LOCKED and a job lease, so it runs in every process without a lock). Until
-// the scheduler task, its Run returns nil at once and it has no Drain.
+// jobs with FOR UPDATE SKIP LOCKED and a job lease, so it runs in every process without a lock). Run is one
+// round of the scheduler (scheduler.go); Drain waits for the executor's sync and flex calls still in flight.
 func (b *Batch) Job() api.Job {
-	return api.Job{Name: JobName, Every: b.env.Tick, PerProcess: true,
-		Run: func(ctx context.Context, a *api.API) error { return nil }}
+	return api.Job{Name: JobName, Every: b.env.Tick, PerProcess: true, Run: b.round,
+		Drain: func(ctx context.Context) { b.env.Steps.Executor.Wait(ctx) }}
 }
 
 // Bind keeps the server's built API for Env.API. wire.go appends it to Parts.Bind.
