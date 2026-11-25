@@ -135,7 +135,7 @@ func TestQueryRouteErrors(t *testing.T) {
 		{`{"measures":["calls"],"where":"vendor:"}`, "vendor needs a value"},
 		{`{"measures":["calls"],"compare":"month"}`, `compare must be previous or week, got "month"`},
 		{`{"measures":["calls"],"order":"delta:calls"}`, "order delta:calls needs compare: a delta is the change against the earlier window"},
-		{`{"measures":["cache_savings_usd"]}`, "measure cache_savings_usd is not built yet"},
+		{`{"measures":["cache_savings_usd"],"order":"cache_savings_usd"}`, "order cannot rank by cache_savings_usd: it is computed after the SQL"},
 		{`{"measures":["calls"],"by":["trace_id"]}`, "trace_id is only a filter, not a breakdown"},
 	} {
 		resp, body := srv.Do(t, "POST", "/admin/v1/query", c.body)
