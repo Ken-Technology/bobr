@@ -77,13 +77,28 @@ func checkQuery(op, tenant string) url.Values {
 // capSpec is budget cap: hard on support.reply, one bucket per tenant, spent by one call.
 const capSpec = `{"match":{"operation":["support.reply"]},"split_by":["tenant"],"limit":0.000001,"hard":true}`
 
+// spendSoft sets the budget to soft, makes the call that spends it, waits until the call is counted, and
+// then sets the budget to hard. A hard budget holds a call's expected cost before the call is sent and
+// refuses a call its bucket cannot cover, so one call can spend a limit below that cost only while the
+// budget is soft. The count hash leaves out hard, so the spend carries over.
+func spendSoft(t *testing.T, srv *servertest.Server, name, soft, hard string, call func()) {
+	t.Helper()
+	srv.MustCLI(t, "set", "budget", name, "--spec", soft, "--reason", "test")
+	call()
+	srv.Settle(t)
+	srv.MustCLI(t, "set", "budget", name, "--spec", hard, "--reason", "test")
+}
+
+// capSoftSpec is capSpec, soft.
+const capSoftSpec = `{"match":{"operation":["support.reply"]},"split_by":["tenant"],"limit":0.000001}`
+
 func TestBudgetCheckSpentTenant(t *testing.T) {
 	srv := servertest.Start(t)
 	srv.RegisterSlice(t, fakevendor.Start(t), nil)
 	key := checkKey(t, srv, "app", core.RoleCall)
-	srv.MustCLI(t, "set", "budget", "cap", "--spec", capSpec, "--reason", "test")
-	checkCall(t, srv, "support.reply", "small-1", "t-new") // 12 input and 5 output tokens: 0.000022
-	srv.Settle(t)
+	spendSoft(t, srv, "cap", capSoftSpec, capSpec, func() {
+		checkCall(t, srv, "support.reply", "small-1", "t-new") // 12 input and 5 output tokens: 0.000022
+	})
 
 	c, raw := getCheck(t, srv, key, checkQuery("support.reply", "t-new"))
 	if c.Operation != "support.reply" || c.Tenant != "t-new" || c.WouldAdmit || len(c.Budgets) != 1 {
@@ -135,9 +150,8 @@ func TestBudgetCheckRerouteIsAdmitted(t *testing.T) {
 	srv := servertest.Start(t)
 	srv.RegisterSlice(t, fakevendor.Start(t), nil)
 	key := checkKey(t, srv, "app", core.RoleCall)
-	srv.MustCLI(t, "set", "budget", "a-cap", "--spec", `{"match":{"vendor":["fake-a"]},"limit":0.000001,"hard":true}`, "--reason", "test")
-	checkCall(t, srv, "support.reply", "small-1", "")
-	srv.Settle(t)
+	spendSoft(t, srv, "a-cap", `{"match":{"vendor":["fake-a"]},"limit":0.000001}`, `{"match":{"vendor":["fake-a"]},"limit":0.000001,"hard":true}`,
+		func() { checkCall(t, srv, "support.reply", "small-1", "") })
 
 	c, _ := getCheck(t, srv, key, checkQuery("support.reply", ""))
 	if !c.WouldAdmit || len(c.Budgets) != 1 {
@@ -169,9 +183,7 @@ func TestBudgetCheckSwitched(t *testing.T) {
 	srv := servertest.Start(t, func(p *api.Parts) { p.Resolver = switchResolver{inner: p.Resolver, on: on} })
 	srv.RegisterSlice(t, fakevendor.Start(t), nil)
 	key := checkKey(t, srv, "app", core.RoleCall)
-	srv.MustCLI(t, "set", "budget", "cap", "--spec", capSpec, "--reason", "test")
-	checkCall(t, srv, "support.reply", "small-1", "t-new")
-	srv.Settle(t)
+	spendSoft(t, srv, "cap", capSoftSpec, capSpec, func() { checkCall(t, srv, "support.reply", "small-1", "t-new") })
 
 	on.Store(true)
 	c, _ := getCheck(t, srv, key, checkQuery("support.reply", "t-new"))
