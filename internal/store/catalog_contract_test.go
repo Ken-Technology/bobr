@@ -31,14 +31,15 @@ var catalogBuilt = map[string]bool{
 	"AddMove": true, "ListMoves": true, "UpdateMove": true, "AddNotice": true, "HasNotice": true, // catalog task 03: catalog_moves.go
 	"ListReview": true, "ResolveReview": true, // catalog task 07: catalog_review.go
 	"AddHistory": true, "History": true, // catalog task 14: catalog_history.go
+	"CatalogCounts": true, // catalog task 13: catalog_status.go
 }
 
 // TestCatalogStubsAnswerNotBuilt calls each method of core.CatalogStore on a PG with no pool: every stub answers
 // ErrNotBuilt, which is a not-found error, and touches no database.
 func TestCatalogStubsAnswerNotBuilt(t *testing.T) {
 	iface := reflect.TypeFor[core.CatalogStore]()
-	if n := iface.NumMethod(); n != 34 {
-		t.Fatalf("core.CatalogStore has %d methods, want 34", n)
+	if n := iface.NumMethod(); n != 35 {
+		t.Fatalf("core.CatalogStore has %d methods, want 35", n)
 	}
 	st := reflect.ValueOf(&PG{})
 	ctx := reflect.ValueOf(context.Background())
