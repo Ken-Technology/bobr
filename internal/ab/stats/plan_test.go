@@ -62,10 +62,11 @@ func TestPlanAcceptanceNumbers(t *testing.T) {
 	}
 }
 
+// TestPlanZ: the planner's quantiles come from Z, the fixed interval's.
 func TestPlanZ(t *testing.T) {
 	for p, want := range map[float64]float64{0.975: 1.959964, 0.8: 0.841621, 0.5: 0, 0.025: -1.959964} {
-		if got := stats.PlanZ(p); math.Abs(got-want) > 1e-6 {
-			t.Errorf("PlanZ(%v) = %.7f, want %v", p, got, want)
+		if got := stats.Z(p); math.Abs(got-want) > 1e-6 {
+			t.Errorf("Z(%v) = %.7f, want %v", p, got, want)
 		}
 	}
 }
@@ -118,7 +119,7 @@ func TestPlanUnitsShape(t *testing.T) {
 // TestPlanUnitsSmallest: the answer is the smallest n that finds delta, so the bisection never stops early.
 func TestPlanUnitsSmallest(t *testing.T) {
 	const alpha, power, sigma2 = 0.05, 0.8, 1.0
-	z := stats.PlanZ(1-alpha/2) + stats.PlanZ(power)
+	z := stats.Z(1-alpha/2) + stats.Z(power)
 	for _, delta := range []float64{0.9, 0.31, 0.1, 0.037, 0.011} {
 		n, err := stats.PlanUnits(stats.PlanFixed, delta, sigma2, alpha, power)
 		if err != nil {

@@ -20,13 +20,8 @@ var abRoutes = []struct {
 	role    core.Role4Key
 }{
 	{"GET /admin/v1/experiments", core.RoleRead},
-	{"POST /admin/v1/experiments/{name}/stop", core.RoleChange},
-	{"POST /admin/v1/experiments/{name}/conclude", core.RoleChange},
 	{"GET /admin/v1/experiments/{name}/history", core.RoleRead},
 	{"POST /admin/v1/experiments/{name}/replay", core.RoleChange},
-	{"POST /admin/v1/operations/{name}/variants", core.RoleChange},
-	{"PATCH /admin/v1/operations/{name}/variants/{variant}", core.RoleChange},
-	{"DELETE /admin/v1/operations/{name}/variants/{variant}", core.RoleChange},
 	{"POST /v1/outcomes", core.RoleCall},
 	{"GET /admin/v1/outcomes", core.RoleRead},
 }

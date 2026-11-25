@@ -65,19 +65,6 @@ func spanID(s string) []byte {
 	return sum[:8]
 }
 
-// sent reports whether a row made a vendor request: not refused, and not a circuit_open, limited,
-// budget or privacy error with http_status 0.
-func sent(r core.CallRow) bool {
-	if r.Status == "refused" {
-		return false
-	}
-	switch r.ErrorKind {
-	case core.ErrCircuitOpen, core.ErrLimited, core.ErrBudget, core.ErrPrivacy:
-		return r.HTTPStatus != 0
-	}
-	return true
-}
-
 func callSpan(end core.CallEnd, traceID, spanID []byte) *tracepb.Span {
 	last := end.Rows[len(end.Rows)-1]
 	name := "bobr call"
@@ -130,7 +117,7 @@ func overheadMS(end core.CallEnd) (int64, bool) {
 	}
 	first, last := -1, -1
 	for i, r := range end.Rows {
-		if sent(r) {
+		if r.Sent() {
 			if first < 0 {
 				first = i
 			}
@@ -152,7 +139,7 @@ func attemptSpan(end core.CallEnd, r core.CallRow, traceID, parent []byte, in Sp
 		name += " " + r.VendorModel
 	}
 	kind := tracepb.Span_SPAN_KIND_INTERNAL
-	if sent(r) {
+	if r.Sent() {
 		kind = tracepb.Span_SPAN_KIND_CLIENT
 	}
 	s := &tracepb.Span{TraceId: traceID, SpanId: AttemptSpanID(r.ID), ParentSpanId: parent, Name: validUTF8(name), Kind: kind,

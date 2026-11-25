@@ -3,8 +3,14 @@
 
 // The driver for the shared SDK cases (sdk/testcases): one JSON message per stdin line,
 // one JSON answer per stdout line, in order. Logs go to stderr only.
+import { randomBytes } from "node:crypto";
 import { createInterface } from "node:readline";
+import * as otel from "@opentelemetry/api";
+import { AsyncLocalStorageContextManager } from "@opentelemetry/context-async-hooks";
 import { Bobr, BobrError, type CallRequest, type CallResult } from "../src/index.js";
+
+// A context manager makes the active span real, as an app's OpenTelemetry SDK does (R15).
+otel.context.setGlobalContextManager(new AsyncLocalStorageContextManager().enable());
 
 type Msg = Record<string, any>;
 let client: Bobr | undefined;
@@ -13,7 +19,7 @@ function request(m: Msg): CallRequest {
   return {
     operation: m.operation, messages: m.messages ?? [], model: m.model, maxTokens: m.max_tokens,
     temperature: m.temperature, thinking: m.thinking, tenant: m.tenant, entity: m.entity, unit: m.unit, session: m.session,
-    run: m.run, variant: m.variant, traceparent: m.traceparent,
+    run: m.run, variant: m.variant, traceparent: m.traceparent, tracestate: m.tracestate,
   };
 }
 
@@ -25,7 +31,23 @@ function wire(r: CallResult): Msg {
       cache_write_long_tokens: r.usage.cacheWriteLongTokens, reasoning_tokens: r.usage.reasoningTokens, output_tokens: r.usage.outputTokens,
     },
     call_id: r.callId, vendor: r.vendor, model: r.model, variant: r.variant, cost_usd: r.costUsd, fell_back: r.fellBack, via: r.via,
+    trace_id: r.traceId,
   };
+}
+
+// inSpan runs fn inside a new span that is a child of m.active_span: its trace id, flags and trace state, and a new
+// span id. It answers fn's answer with the child's span id as active_span_id. With no active_span it runs fn as is.
+async function inSpan(m: Msg, fn: () => Promise<Msg>): Promise<Msg> {
+  const active = m.active_span;
+  if (!active) return fn();
+  const p = /^00-([0-9a-f]{32})-([0-9a-f]{16})-([0-9a-f]{2})$/.exec(active.traceparent ?? "");
+  if (!p) throw new Error("active_span.traceparent is not a valid version-00 traceparent");
+  const child: otel.SpanContext = {
+    traceId: p[1], spanId: randomBytes(8).toString("hex"), traceFlags: parseInt(p[3], 16),
+    traceState: otel.createTraceState(active.tracestate), isRemote: false,
+  };
+  const answer = await otel.context.with(otel.trace.setSpanContext(otel.context.active(), child), fn);
+  return { ...answer, active_span_id: child.spanId };
 }
 
 async function handle(m: Msg): Promise<Msg> {
@@ -37,21 +59,26 @@ async function handle(m: Msg): Promise<Msg> {
   }
   if (!client) throw new Error("the first message must be config");
   switch (m.op) {
-    case "call":
-      return { ok: true, ...wire(await client.call(request(m))) };
+    case "call": {
+      const c = client;
+      return inSpan(m, async () => ({ ok: true, ...wire(await c.call(request(m))) }));
+    }
     case "stream": {
-      let events = 0;
-      let text = "";
-      let result: CallResult | undefined;
-      for await (const ev of client.stream(request(m))) {
-        if (ev.text !== undefined) {
-          events++;
-          text += ev.text;
+      const c = client;
+      return inSpan(m, async () => { // the whole loop runs inside the span
+        let events = 0;
+        let text = "";
+        let result: CallResult | undefined;
+        for await (const ev of c.stream(request(m))) {
+          if (ev.text !== undefined) {
+            events++;
+            text += ev.text;
+          }
+          if (ev.result) result = ev.result;
         }
-        if (ev.result) result = ev.result;
-      }
-      if (!result) throw new Error("the stream ended without a result");
-      return { ok: true, events, text, result: wire(result) };
+        if (!result) throw new Error("the stream ended without a result");
+        return { ok: true, events, text, result: wire(result) };
+      });
     }
     case "resolve":
       return { ok: true, resolved: await client.resolve({ operation: m.operation, model: m.model, tenant: m.tenant, entity: m.entity, variant: m.variant }) };

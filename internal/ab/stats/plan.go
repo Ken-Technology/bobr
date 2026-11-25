@@ -22,11 +22,6 @@ const (
 // planMaxUnits is where PlanUnits gives up: past it no test of this operation finds the change.
 const planMaxUnits = 1_000_000_000
 
-// PlanZ is the standard normal quantile: math.Sqrt2 * math.Erfinv(2p - 1).
-func PlanZ(p float64) float64 {
-	return math.Sqrt2 * math.Erfinv(2*p-1)
-}
-
 // PlanUnits is the smallest units per arm n >= 2 at which a 50/50 test finds a change of delta, for a
 // per-unit variance sigma2. mode is "fixed" or "sequential" (tuning n* = 5,000). With se = sqrt(2·sigma2/n),
 // fixed needs delta >= (z(1 - alpha/2) + z(power))·se, and sequential delta >= h(V = se², N = 2n) + z(power)·se,
@@ -43,11 +38,11 @@ func PlanUnits(mode string, delta, sigma2, alpha, power float64) (int, error) {
 	case !(power > 0 && power < 1):
 		return 0, fmt.Errorf("power must be above 0 and below 1, got %g", power)
 	}
-	zPower := PlanZ(power)
+	zPower := Z(power)
 	var finds func(n int) bool
 	switch mode {
 	case PlanFixed:
-		z := PlanZ(1-alpha/2) + zPower
+		z := Z(1-alpha/2) + zPower
 		finds = func(n int) bool { return delta >= z*math.Sqrt(2*sigma2/float64(n)) }
 	case PlanSequential:
 		finds = func(n int) bool {
