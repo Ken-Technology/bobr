@@ -6,6 +6,7 @@ package pool
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"reflect"
 	"slices"
@@ -454,4 +455,289 @@ func TestInFlightReleasedOnPanicInSend(t *testing.T) {
 	if n := inFlightOf(p, ma); n != 0 {
 		t.Errorf("alpha in flight = %d after a send that panicked, want 0", n)
 	}
+}
+
+// innerFunc is an inner router made of one function.
+type innerFunc func(ctx context.Context, snap *core.Snapshot, res *core.Resolved, send core.Send, onAttempt func(core.Attempt)) error
+
+func (f innerFunc) Do(ctx context.Context, snap *core.Snapshot, res *core.Resolved, _ core.RouteHints,
+	send core.Send, onAttempt func(core.Attempt)) error {
+	return f(ctx, snap, res, send, onAttempt)
+}
+
+// vendorsOf is the vendor names of a tier, in order.
+func vendorsOf(tier core.Tier) []string {
+	var out []string
+	for _, rv := range tier.Vendors {
+		out = append(out, rv.Vendor)
+	}
+	return out
+}
+
+// waitFor fails t when cond is not true within a second.
+func waitFor(t *testing.T, what string, cond func() bool) {
+	t.Helper()
+	for deadline := time.Now().Add(time.Second); !cond(); time.Sleep(2 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatalf("waited a second for %s", what)
+		}
+	}
+}
+
+func queued(p *Pool, key string) int {
+	var n int
+	p.locked(func() { n = len(p.queues[key]) })
+	return n
+}
+
+// tooMany answers a vendor 429 that asks to wait d.
+func tooMany(t core.Target, d time.Duration) core.Attempt {
+	return core.Attempt{Target: t, HTTPStatus: 429, Err: &core.VendorError{Kind: core.ErrRateLimit, HTTPStatus: 429, RetryAfter: d}}
+}
+
+// sendFirst is an inner router that sends to the first entry of the first tier, reports the attempt, and
+// returns its error. It records the vendors of each run's first tier.
+func sendFirst(runs *[][]string) innerFunc {
+	return func(ctx context.Context, snap *core.Snapshot, res *core.Resolved, send core.Send, onAttempt func(core.Attempt)) error {
+		names := vendorsOf(res.Model.Route[0])
+		*runs = append(*runs, names)
+		tg, _ := findTarget(snap, res, names[0])
+		att := send(ctx, tg)
+		onAttempt(att)
+		if att.Err != nil {
+			return att.Err
+		}
+		return nil
+	}
+}
+
+func TestRescueRunsAgainWithTheMemberLeftOut(t *testing.T) {
+	p, _, _ := testPool(t)
+	snap := testSnap()
+	res := poolRes(core.PoolSpec{Initial: 4}, alpha(), beta())
+	ma, mb := memberOf(p, snap, res, 0), memberOf(p, snap, res, 1)
+	setMember(p, mb, 1, 1) // beta is full: the first run holds alpha alone
+
+	// alpha answers a 429 while beta's try ends: the call runs again, on beta, and succeeds.
+	send := func(_ context.Context, tg core.Target) core.Attempt {
+		if tg.Vendor == "alpha" {
+			p.release(mb)
+			return tooMany(tg, time.Second)
+		}
+		return core.Attempt{Target: tg, HTTPStatus: 200}
+	}
+	var runs [][]string
+	var reported []core.Attempt
+	if err := p.Wrap(sendFirst(&runs)).Do(context.Background(), snap, res, core.RouteHints{}, send,
+		func(att core.Attempt) { reported = append(reported, att) }); err != nil {
+		t.Fatalf("Do = %v, want the second run's success", err)
+	}
+	if want := [][]string{{"alpha"}, {"beta"}}; !reflect.DeepEqual(runs, want) {
+		t.Errorf("runs = %v, want %v", runs, want)
+	}
+	if len(reported) != 2 || reported[0].Err == nil || reported[1].Err != nil {
+		t.Errorf("onAttempt got %+v, want the 429 then the success", reported)
+	}
+	if n := inFlightOf(p, ma) + inFlightOf(p, mb); n != 0 {
+		t.Errorf("%d tries in flight after the call, want 0", n)
+	}
+	p.locked(func() {
+		if len(p.reserved) != 0 || len(p.queues) != 0 {
+			t.Errorf("reserved %v and queues %v after the call, want none", p.reserved, p.queues)
+		}
+	})
+}
+
+func TestNoRescue(t *testing.T) {
+	serverErr := func(_ context.Context, tg core.Target) core.Attempt {
+		return core.Attempt{Target: tg, HTTPStatus: 500, Err: &core.VendorError{Kind: core.ErrServer, HTTPStatus: 500}}
+	}
+	badRequest := func(_ context.Context, tg core.Target) core.Attempt {
+		return core.Attempt{Target: tg, HTTPStatus: 400, Err: &core.VendorError{Kind: core.ErrBadRequest, HTTPStatus: 400}}
+	}
+	committed := func(_ context.Context, tg core.Target) core.Attempt {
+		return core.Attempt{Target: tg, HTTPStatus: 200, Committed: true, Err: &core.VendorError{Kind: core.ErrServer}}
+	}
+	for _, tc := range []struct {
+		name     string
+		betaFull bool
+		send     core.Send
+	}{
+		{"every member was sent to", false, serverErr},
+		{"a failure that stops the route", true, badRequest},
+		{"a stream that committed", true, committed},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			p, _, _ := testPool(t)
+			snap := testSnap()
+			res := poolRes(core.PoolSpec{Initial: 4}, alpha(), beta())
+			if tc.betaFull {
+				setMember(p, memberOf(p, snap, res, 1), 1, 1)
+			}
+			runs := 0
+			inner := innerFunc(func(ctx context.Context, snap *core.Snapshot, run *core.Resolved, send core.Send, onAttempt func(core.Attempt)) error {
+				runs++
+				var err error
+				for _, name := range vendorsOf(run.Model.Route[0]) {
+					tg, _ := findTarget(snap, run, name)
+					att := send(ctx, tg)
+					onAttempt(att)
+					err = att.Err
+				}
+				return err
+			})
+			if err := p.Wrap(inner).Do(context.Background(), snap, res, core.RouteHints{}, tc.send, noAttempt); err == nil {
+				t.Fatal("Do = nil, want the run's error")
+			}
+			if runs != 1 {
+				t.Errorf("%d runs, want 1", runs)
+			}
+		})
+	}
+}
+
+func TestTheLastRunGoesAsConfigured(t *testing.T) {
+	p, _, _ := testPool(t)
+	snap := testSnap()
+	res := poolRes(core.PoolSpec{Initial: 4}, alpha(), beta())
+	refused := errors.New("refused")
+	var got []*core.Resolved
+	// The gate refuses every entry of each run, with no send and no Retry-After.
+	inner := innerFunc(func(_ context.Context, snap *core.Snapshot, run *core.Resolved, _ core.Send, onAttempt func(core.Attempt)) error {
+		got = append(got, run)
+		for _, name := range vendorsOf(run.Model.Route[0]) {
+			tg, _ := findTarget(snap, run, name)
+			onAttempt(core.Attempt{Target: tg, Err: &core.VendorError{Kind: core.ErrLimited}})
+		}
+		return refused
+	})
+	if err := p.Wrap(inner).Do(context.Background(), snap, res, core.RouteHints{}, okSend, noAttempt); err != refused {
+		t.Fatalf("Do = %v, want the last run's error", err)
+	}
+	if len(got) != maxPasses {
+		t.Fatalf("%d runs, want %d", len(got), maxPasses)
+	}
+	if got[0] == res || got[len(got)-1] != res {
+		t.Errorf("want copies first and the caller's res last")
+	}
+}
+
+func TestCoolDownAfterA429(t *testing.T) {
+	p, clk, _ := testPool(t)
+	snap := testSnap()
+	res := poolRes(core.PoolSpec{Initial: 4}, alpha(), beta())
+	ma := memberOf(p, snap, res, 0)
+	pool0 := func(inner *fakeInner) core.Tier {
+		t.Helper()
+		if err := p.Wrap(inner).Do(context.Background(), snap, res, core.RouteHints{}, okSend, noAttempt); err != nil {
+			t.Fatal(err)
+		}
+		return inner.last().Model.Route[0]
+	}
+
+	// alpha answers a 429 that asks to wait 2 seconds: it is out of the copies for 2 seconds.
+	r429 := func(_ context.Context, tg core.Target) core.Attempt { return tooMany(tg, 2*time.Second) }
+	if err := p.Wrap(&fakeInner{sends: []string{"alpha"}}).Do(context.Background(), snap, res, core.RouteHints{}, r429, noAttempt); err != nil {
+		t.Fatal(err)
+	}
+	if v := vendorsOf(pool0(&fakeInner{})); !reflect.DeepEqual(v, []string{"beta"}) {
+		t.Errorf("cooling down: pool tier = %v, want beta alone", v)
+	}
+
+	// After it, alpha takes one try at a time, as the gate's half open circuit does.
+	clk.Advance(2 * time.Second)
+	tier := pool0(&fakeInner{})
+	if len(tier.Vendors) != 2 || tier.Vendors[0].Limits.Concurrency != 1 {
+		t.Errorf("half open: pool tier = %+v, want alpha with concurrency 1, and beta", tier.Vendors)
+	}
+	// Its trial succeeds: alpha has its learned slots again, floor(2.8) = 2.
+	pool0(&fakeInner{sends: []string{"alpha"}})
+	if tier := pool0(&fakeInner{}); tier.Vendors[0].Limits.Concurrency != 2 {
+		t.Errorf("after the trial: alpha's concurrency = %d, want 2", tier.Vendors[0].Limits.Concurrency)
+	}
+
+	// The gate refuses alpha with its circuit open for a second: alpha cools down for it too, and its
+	// limit stays where it was.
+	before := limitNow(p, ma)
+	refuse := innerFunc(func(_ context.Context, snap *core.Snapshot, run *core.Resolved, _ core.Send, onAttempt func(core.Attempt)) error {
+		tg, _ := findTarget(snap, run, "alpha")
+		onAttempt(core.Attempt{Target: tg, Err: &core.VendorError{Kind: core.ErrCircuitOpen, RetryAfter: time.Second}})
+		return nil
+	})
+	if err := p.Wrap(refuse).Do(context.Background(), snap, res, core.RouteHints{}, okSend, noAttempt); err != nil {
+		t.Fatal(err)
+	}
+	if v := vendorsOf(pool0(&fakeInner{})); !reflect.DeepEqual(v, []string{"beta"}) {
+		t.Errorf("circuit open: pool tier = %v, want beta alone", v)
+	}
+	if l := limitNow(p, ma); l != before {
+		t.Errorf("alpha L = %v after a refusal, want %v", l, before)
+	}
+}
+
+func TestWaitersGoFirstComeFirstServed(t *testing.T) {
+	p, _, _ := testPool(t)
+	snap := testSnap()
+	res := poolRes(core.PoolSpec{Initial: 1, QueueMS: 5000}, alpha())
+	ma := memberOf(p, snap, res, 0)
+	setMember(p, ma, 1, 1) // alpha's one slot is taken
+	key := "demo\x00m-pooled"
+
+	// first holds its slot until the test lets it go, without a try: the slot stays reserved.
+	letGo := make(chan struct{})
+	var mu sync.Mutex
+	var order []string
+	inner := func(name string, hold chan struct{}) innerFunc {
+		return func(_ context.Context, _ *core.Snapshot, run *core.Resolved, _ core.Send, _ func(core.Attempt)) error {
+			mu.Lock()
+			order = append(order, name+":"+fmt.Sprint(vendorsOf(run.Model.Route[0])))
+			mu.Unlock()
+			if hold != nil {
+				<-hold
+			}
+			return nil
+		}
+	}
+	done := make(chan string, 2)
+	call := func(name string, hold chan struct{}) {
+		if err := p.Wrap(inner(name, hold)).Do(context.Background(), snap, res, core.RouteHints{}, okSend, noAttempt); err != nil {
+			t.Error(err)
+		}
+		done <- name
+	}
+	go call("first", letGo)
+	waitFor(t, "first to queue", func() bool { return queued(p, key) == 1 })
+	go call("second", nil)
+	waitFor(t, "second to queue", func() bool { return queued(p, key) == 2 })
+
+	// The slot frees: first goes, second waits behind first's reserved slot.
+	p.release(ma)
+	waitFor(t, "first to go", func() bool { mu.Lock(); defer mu.Unlock(); return len(order) == 1 })
+	time.Sleep(30 * time.Millisecond)
+	mu.Lock()
+	if want := []string{"first:[alpha]"}; !reflect.DeepEqual(order, want) {
+		t.Errorf("order = %v, want %v", order, want)
+	}
+	mu.Unlock()
+	if n := queued(p, key); n != 1 {
+		t.Errorf("%d waiting while first holds the slot, want second", n)
+	}
+
+	// first's run ends without a try: its slot goes to second.
+	close(letGo)
+	for range 2 {
+		select {
+		case <-done:
+		case <-time.After(2 * time.Second):
+			t.Fatal("the calls did not end")
+		}
+	}
+	if want := []string{"first:[alpha]", "second:[alpha]"}; !reflect.DeepEqual(order, want) {
+		t.Errorf("order = %v, want %v", order, want)
+	}
+	p.locked(func() {
+		if len(p.reserved) != 0 || len(p.queues) != 0 {
+			t.Errorf("reserved %v and queues %v after the calls, want none", p.reserved, p.queues)
+		}
+	})
 }
