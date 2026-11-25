@@ -5,6 +5,7 @@ package catalog
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/url"
@@ -49,11 +50,16 @@ func init() {
 		Path:    []string{"budget", "recount"},
 		Summary: "Count a budget's current window again from the ledger; it changes no config, so it writes no change row and has no dry run",
 		Args: []Arg{nameArg,
-			{Name: "reason", Kind: ArgString, Required: true, Help: "why you recount; the server logs it"},
+			// Not Required: an MCP tool requires reason only when it is a Write; Build refuses a missing one.
+			{Name: "reason", Kind: ArgString, Help: "why you recount, required; the server logs it"},
 			{Name: "on-behalf-of", Kind: ArgString, Help: "the issue or person this recount is for"},
 		},
 		Build: func(v Values) (Request, error) {
-			header := map[string]string{core.HeaderReason: strings.TrimSpace(v.String("reason"))}
+			reason := strings.TrimSpace(v.String("reason"))
+			if reason == "" {
+				return Request{}, errors.New("--reason is required")
+			}
+			header := map[string]string{core.HeaderReason: reason}
 			if o := strings.TrimSpace(v.String("on-behalf-of")); o != "" {
 				header[core.HeaderOnBehalf] = o
 			}
