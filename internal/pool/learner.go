@@ -103,6 +103,17 @@ func NewLearner(start, min, ceiling float64, clock core.Clock) *Learner {
 	return &Learner{clock: clock, start: start, min: min, ceiling: ceiling, l: start}
 }
 
+// Widen lowers the learner's min to lo and raises its ceiling to hi, with NewLearner's defaults and
+// clamps for each (0 or less means 1 and 256). It never narrows the bounds, so L stays inside them and
+// does not move.
+func (l *Learner) Widen(lo, hi float64) {
+	w := NewLearner(lo, lo, hi, l.clock)
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.min = min(l.min, w.min)
+	l.ceiling = max(l.ceiling, w.ceiling)
+}
+
 // Limit answers L.
 func (l *Learner) Limit() float64 {
 	l.mu.Lock()

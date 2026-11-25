@@ -258,8 +258,14 @@ class Client:
         )
 
     def http_client(self) -> httpx.Client:
-        """An httpx.Client whose chat completions go through bobr, for the OpenAI client."""
-        raise NotImplementedError
+        """An httpx.Client whose chat completions go through bobr, for the OpenAI client.
+
+        Each call returns a new httpx.Client over this client's config cache, config file and ledger queue.
+        The official client sets the timeout of each request: build it with max_retries=0 (R13).
+        """
+        from bobr.transport import BobrTransport  # here: the transport imports this module
+
+        return httpx.Client(transport=BobrTransport(self))
 
     def close(self) -> None:
         """Wait for the background jobs, then close the HTTP connections."""
