@@ -26,8 +26,10 @@
 .tn .tn-created,.tn .tn-set,.tn .tn-ok,.tn .tn-err{font-size:12.5px;color:var(--muted)}
 .tn .tn-err .st{white-space:normal}
 .tn .tn-tenants{grid-template-columns:minmax(0,1.4fr) 104px 104px 104px minmax(0,1fr) minmax(0,1fr) 72px}
-.tn .tn-keyrow{grid-template-columns:minmax(0,.8fr) 60px 92px 72px minmax(0,1.4fr) minmax(0,1.2fr) 80px minmax(0,1fr) 84px}
-.tn .tn-keyrow.ed{grid-template-columns:minmax(0,.8fr) 60px 92px 72px minmax(0,1.4fr) minmax(0,1.2fr) 80px minmax(0,1fr) 84px 168px}
+/* At 1280 the claims column holds the widest claim, "no training on request"; narrower, a claim ends in an ellipsis. */
+.tn .tn-keyrow{grid-template-columns:minmax(0,.8fr) 52px 80px 68px minmax(0,2.1fr) minmax(0,1fr) 72px minmax(0,1fr) 84px}
+.tn .tn-keyrow.ed{grid-template-columns:minmax(0,.8fr) 52px 80px 68px minmax(0,2.1fr) minmax(0,1fr) 72px minmax(0,1fr) 84px 168px}
+.tn .tn-claims .pill{display:inline-block;max-width:100%;overflow:hidden;text-overflow:ellipsis;line-height:20px}
 .tn .tn-pickrow{grid-template-columns:minmax(0,1.6fr) minmax(0,1fr) minmax(0,1.2fr) 100px}
 .tn .tn-pickrow.ed{grid-template-columns:minmax(0,1.6fr) minmax(0,1fr) minmax(0,1.2fr) 100px 64px}
 .tn .tn-ovrow{grid-template-columns:minmax(0,1fr) minmax(0,1.3fr) minmax(0,1.3fr) 72px}
@@ -48,14 +50,19 @@
   .tn .tn-tr{padding:6px 14px}
   .tn .tn-note.tn-in{padding:4px 14px 14px}
   .tn .tn-form{margin:0 14px 12px}
-  .tn .tn-tenants{grid-template-columns:minmax(0,1fr) auto auto}
+  /* Each row is its own grid, so a column a header shares with its rows has a fixed width; the empty
+     header cell over the buttons goes, and the buttons and flags take a line of their own. */
+  .tn .tn-tr.th > :empty{display:none}
+  .tn .tn-tenants{grid-template-columns:minmax(0,1fr) auto;row-gap:4px}
   .tn .tn-tenants > :nth-child(3),.tn .tn-tenants > :nth-child(4),.tn .tn-tenants > :nth-child(5),.tn .tn-tenants > :nth-child(6){display:none}
-  .tn .tn-keyrow{grid-template-columns:minmax(0,1fr) auto auto}
-  .tn .tn-keyrow.ed{grid-template-columns:minmax(0,1fr) auto auto auto}
+  .tn .tn-tenants > .tn-flags{grid-column:1/-1;justify-content:flex-start}
+  .tn .tn-tenants > .tn-flags:empty{display:none}
+  .tn .tn-keyrow,.tn .tn-keyrow.ed{grid-template-columns:minmax(0,1fr) 80px 68px;row-gap:6px}
   .tn .tn-keyrow > :nth-child(2),.tn .tn-keyrow > :nth-child(5),.tn .tn-keyrow > :nth-child(6),.tn .tn-keyrow > :nth-child(7),
   .tn .tn-keyrow > :nth-child(8),.tn .tn-keyrow > :nth-child(9){display:none}
-  .tn .tn-pickrow{grid-template-columns:minmax(0,1fr) auto}
-  .tn .tn-pickrow.ed{grid-template-columns:minmax(0,1fr) auto auto}
+  .tn .tn-keyrow > .tn-flags{grid-column:1/-1}
+  .tn .tn-pickrow{grid-template-columns:minmax(0,1fr) 100px}
+  .tn .tn-pickrow.ed{grid-template-columns:minmax(0,1fr) 100px 64px}
   .tn .tn-pickrow > :nth-child(2),.tn .tn-pickrow > :nth-child(3){display:none}
   .tn .tn-ovrow{grid-template-columns:minmax(0,1fr) auto}
   .tn .tn-ovrow > :nth-child(2),.tn .tn-ovrow > :nth-child(3){display:none}
