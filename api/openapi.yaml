@@ -17363,6 +17363,9 @@ components:
           description: Newest first.
           items:
             $ref: "#/components/schemas/Notice"
+        next_cursor:
+          type: string
+          description: Empty on the last page.
 
     # ---- budgets: the budget kind, pools, learned capacity, billing holds and vendor bills ----
 
