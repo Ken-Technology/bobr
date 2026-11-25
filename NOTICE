@@ -57,6 +57,16 @@ https://github.com/langfuse/langfuse
 MIT License
 Files: internal/eval/stats/kappa.go, internal/eval/fromcalls/fromcalls.go
 
+LiteLLM
+https://github.com/BerriAI/litellm
+License: MIT
+Copyright (c) 2023 Berri AI
+Files: internal/promptcache/sim/breakpoints.go,
+internal/promptcache/sim/breakpoints_test.go. Taken: the breakpoint rules of
+litellm/llms/anthropic/prompt_cache_prediction.py (a read looks back 20 blocks
+from a breakpoint, consecutive tool blocks counting as one) and the breakpoint
+cases of its tests, at commit ebf4991, rewritten in Go.
+
 OpenTelemetry Protocol (opentelemetry-proto)
 https://github.com/open-telemetry/opentelemetry-proto
 Apache License 2.0

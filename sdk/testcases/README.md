@@ -45,6 +45,7 @@ An SDK is a thin client for one bobr gateway. It has five methods: call, stream,
 - **R13. No retries.** The client sends every request once and never retries an error. An answer with `X-Bobr-Call-Id` is final: the gateway already walked the route, and a retry would bill the call again. The app decides, from `retryable` and `retry_after_ms` (R4).
 - **R14. Unknown values.** Every value bobr sends as a string (an adapter, a unit kind, an error code, a cache status, a source) is read as a plain string, and a field the SDK does not know is ignored: a value added to bobr after the SDK was built never fails a read.
 - **R15. Trace context.** A call or stream whose caller set no `traceparent` takes it from the span active when it starts: TypeScript from `@opentelemetry/api` when the app has it (`trace.getSpanContext(context.active())`), C# from `Activity.Current` when its id format is W3C. A valid span gives `traceparent` = `00-<trace id>-<span id>-<flags as 2 lowercase hex>`, and `tracestate` = the span's trace state when it is not empty, printable ASCII and at most 512 bytes. No active span, an invalid one (an all-zero id) or no OpenTelemetry API: no `traceparent`, and the call goes on. A caller's `traceparent` always wins and is sent as given, with the caller's `tracestate` when set; a `tracestate` without a `traceparent` is never sent. Every step of the call uses the same pair: the headers of R2 and R3, the direct call of R8 and the row of R11. The result's `trace_id` is bobr's `X-Bobr-Trace-Id` (`""` when absent), or on a direct call the row's `trace_id`.
+- **R16. Outcomes.** `outcome()` posts one outcome to `POST /v1/outcomes` as `{"outcomes": [...]}` with `name`, one subject (`unit`, `tenant`, `entity` or `call_id`), and optionally `value`, `at` (RFC 3339) and `external_id`, leaving out empty fields. It never throws into the app: any failure, including no answer, is returned with `inserted` and `duplicates` at 0 and logged as one warning line that names the error code and status and nothing of the outcome. It sends once and never retries (R13); `external_id` is what makes the app's own retry safe.
 
 ## The prompt rules
 
@@ -91,9 +92,12 @@ The other messages, each mapped to one SDK method:
 | `resolve` | `operation`, and optionally `model`, `tenant`, `entity`, `variant` | resolve | `{"ok": true, "resolved": <the Resolved JSON>}` |
 | `report` | `rows`: an array of ledger rows, bobr's `CallRow` JSON | report | `{"ok": true, "inserted", "skipped"}` |
 | `flush` | none | flush | `{"ok": true, "pending": <rows still queued>}` |
+| `outcome` | `name`, and optionally `unit`, `tenant`, `entity`, `call_id`, `value`, `at`, `external_id` | outcome | `{"ok": true, "inserted", "duplicates"}` |
 | `prompt_get` | `name`, and optionally `label`, `version`, `fallback` (a string, or `[{"role", "content"}]`) | prompts.get | `{"ok": true, "name", "version", "label", "type", "text", "messages", "variables", "hash", "is_fallback"}`; `text` "" for a chat prompt, `messages` `[]` for a text prompt, `label` "" for a version |
 | `prompt_render` | `prompt` (a prompt as `prompt_get` answers it, or a `ResolvedPrompt` JSON), or `name` with `label` or `version` (the driver gets it first); `variables` | render | `{"ok": true, "type", "text"}` for text, `{"ok": true, "type", "messages"}` for chat (each `{"role", "content"}`, placeholders left out) |
 | `prompt_preload` | optionally `label` | prompts.preload | `{"ok": true, "count"}` |
+
+When `outcome` returns an error, the driver answers it as a failed method: `{"ok": false, "error": {...}}`.
 
 `call` and `stream` take two more optional fields: `variables` (P7), and `prompt` `{"name", "label" or "version"}`: the driver gets that prompt (P1) and passes it to the call.
 

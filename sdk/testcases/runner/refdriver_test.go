@@ -84,10 +84,14 @@ type msg struct {
 		NoStore       bool `json:"no_store"`
 		MaxAgeSeconds *int `json:"max_age_seconds"`
 	} `json:"cache"` // the call's response cache options, sent as X-Bobr-Cache-Control
+	CallID     string   `json:"call_id"`
+	Value      *float64 `json:"value"` // a pointer, so a 0 is kept
+	At         string   `json:"at"`
+	ExternalID string   `json:"external_id"`
 
 	PromptTTLMS    *int            `json:"prompt_ttl_ms"`    // absent: 60000
 	PromptCacheDir string          `json:"prompt_cache_dir"` // P4
-	Name           string          `json:"name"`
+	Name           string          `json:"name"`             // a prompt's name (prompt_get, prompt_render), or an outcome's (R16)
 	Label          string          `json:"label"`
 	Version        int64           `json:"version"`
 	Fallback       json.RawMessage `json:"fallback"`  // a text, or [{"role", "content"}]
@@ -161,6 +165,13 @@ func (d *refDriver) dispatch(m msg) any {
 	case "flush":
 		d.c.prompts.wg.Wait() // P2: flush waits for every prompt refresh in flight
 		return map[string]any{"ok": true, "pending": d.c.flush()}
+	case "outcome":
+		out, err := d.c.outcome(m)
+		if err != nil {
+			return fail(err)
+		}
+		out["ok"] = true
+		return out
 	case "prompt_get":
 		p, isFallback, err := d.c.getPrompt(m.Name, m.Label, m.Version, m.Fallback)
 		if err != nil {
@@ -1048,6 +1059,39 @@ func (c *refClient) report(rows []map[string]any) (map[string]any, *sdkError) {
 	}
 	_ = json.NewDecoder(resp.Body).Decode(&out)
 	return map[string]any{"inserted": out.Inserted, "skipped": out.Skipped}, nil
+}
+
+// outcome is R16: one outcome posted to POST /v1/outcomes, its empty fields left out, sent once (R13).
+func (c *refClient) outcome(m msg) (map[string]any, *sdkError) {
+	o := map[string]any{}
+	for k, v := range map[string]string{
+		"name": m.Name, "unit": m.Unit, "tenant": m.Tenant, "entity": m.Entity, "call_id": m.CallID, "at": m.At, "external_id": m.ExternalID,
+	} {
+		if v != "" {
+			o[k] = v
+		}
+	}
+	if m.Value != nil {
+		o["value"] = *m.Value
+	}
+	req, err := c.newRequest("POST", "/v1/outcomes", map[string]any{"outcomes": []map[string]any{o}})
+	if err != nil {
+		return nil, err
+	}
+	resp, _, err := c.do(req)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return nil, readError(resp)
+	}
+	var out struct {
+		Inserted   int `json:"inserted"`
+		Duplicates int `json:"duplicates"`
+	}
+	_ = json.NewDecoder(resp.Body).Decode(&out)
+	return map[string]any{"inserted": out.Inserted, "duplicates": out.Duplicates}, nil
 }
 
 // The prompt rules P1 to P8.
