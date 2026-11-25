@@ -350,6 +350,7 @@ func Wire(cfg config.Config, st core.Store, log *slog.Logger, version string) (a
 	p.Resolver = tenancy.New(p.Resolver)
 
 	// batch: the lane.
+	p.Resolver = batch.LaneResolver{Next: p.Resolver}
 
 	// adapters: media timeout defaults.
 	p.Resolver = media.TimeoutDefaults(p.Resolver)
