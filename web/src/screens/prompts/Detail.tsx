@@ -3,14 +3,14 @@
 
 // #/prompts/<name>: one prompt's versions, a diff of any two, its labels and its bindings. The
 // hash query holds the tab, the version shown (default the newest) and the diff's from and to.
-import { useState } from 'react';
+import { useState, useSyncExternalStore } from 'react';
 import { api, ApiError } from '../../api/client';
 import { ago, count, duration, money, percent } from '../../lib/format';
 import { useApi } from '../../lib/useApi';
 import { can, useSession } from '../../session/session';
 import { href } from '../../shell/route';
 import { findScreen } from '../../shell/screens';
-import { Button, Card, CardHeader, EmptyState, ErrorState, Field, PageHeader, Panel, Pill, Tabs } from '../../ui/kit';
+import { Button, Card, CardHeader, EmptyState, ErrorState, Field, Icon, PageHeader, Panel, Pill, Tabs } from '../../ui/kit';
 import { DiffTab } from './Diff';
 import { Promote } from './Promote';
 import { CodeEditor } from './shared/CodeEditor';
@@ -26,6 +26,21 @@ const TABS: { value: Tab; label: string }[] = [
 ];
 
 const messageOf = (e: unknown) => (e instanceof ApiError ? e.message : 'Something went wrong.');
+
+const PHONE = '(max-width: 767px)';
+
+// usePhone follows the phone breakpoint, where the header hides its tabs and crumbs: the detail
+// shows them under the header instead, as the calls screen reads it.
+function usePhone(): boolean {
+  return useSyncExternalStore(
+    (fn) => {
+      const m = window.matchMedia?.(PHONE);
+      m?.addEventListener('change', fn);
+      return () => m?.removeEventListener('change', fn);
+    },
+    () => window.matchMedia?.(PHONE).matches ?? false,
+  );
+}
 
 // detailHref is the link to a prompt's detail with query, leaving out empty values.
 export function detailHref(name: string, query: Record<string, string | number | undefined> = {}): string {
@@ -197,7 +212,7 @@ function Bindings({ bindings }: { bindings: PromptBinding[] }) {
           {bindings.map((b, i) => (
             <tr key={i}>
               <td>{b.kind === 'operation' ? <a className="link mono" href={href('operations', b.name)}>{b.name}</a> : <span className="mono">{`${b.kind} ${b.name}`}</span>}</td>
-              <td className="mono">{b.variant ?? ''}</td>
+              <td className="mono">{b.variant ?? <span className="faint">-</span>}</td>
               {/* A binding with no label and no version means production. */}
               <td className="mono">{b.version ? `v${b.version}` : (b.label ?? 'production')}</td>
             </tr>
@@ -210,6 +225,7 @@ function Bindings({ bindings }: { bindings: PromptBinding[] }) {
 
 export function Detail({ name, query }: { name: string; query: URLSearchParams }) {
   const session = useSession();
+  const phone = usePhone();
   const canChange = can(session, 'change');
   const path = `/admin/v1/prompts/${encodeURIComponent(name)}`;
   const tab: Tab = TABS.find((t) => t.value === query.get('tab'))?.value ?? 'versions';
@@ -239,20 +255,34 @@ export function Detail({ name, query }: { name: string; query: URLSearchParams }
       )}
     </>
   );
+  const tabs = <Tabs className={phone ? 'pr-ptabs' : undefined} value={tab} tabs={TABS.map((t) => ({ ...t, href: detailHref(name, { tab: t.value === 'versions' ? undefined : t.value, version: asked }) }))} />;
+  // On a phone the header has no room for the crumb, the tabs and the label chips: they sit under it.
   const header = (
-    <PageHeader
-      icon="prompt"
-      crumbs={[{ label: 'Prompts', href: href('prompts') }]}
-      title={(
-        <span className="pr-title">
-          <span className="mono">{name}</span>
-          {summary && <Pill tone="neutral">{summary.type}</Pill>}
-          {summary && <LabelPills labels={labels} />}
-        </span>
+    <>
+      <PageHeader
+        icon="prompt"
+        crumbs={[{ label: 'Prompts', href: href('prompts') }]}
+        title={(
+          <span className="pr-title">
+            <span className="mono pr-ell">{name}</span>
+            {summary && <Pill tone="neutral">{summary.type}</Pill>}
+            {summary && !phone && <LabelPills labels={labels} />}
+          </span>
+        )}
+        tabs={phone ? undefined : tabs}
+        actions={actions}
+      />
+      {phone && (
+        <nav className="pr-pnav" aria-label={name}>
+          <div className="pr-pnav-top">
+            <a className="pr-back" href={href('prompts')}><Icon name="chevr" size={14} />Prompts</a>
+            <span className="sp" />
+            {summary && <span className="pr-badges"><LabelPills labels={labels} /></span>}
+          </div>
+          {tabs}
+        </nav>
       )}
-      tabs={<Tabs className="hide-phone" value={tab} tabs={TABS.map((t) => ({ ...t, href: detailHref(name, { tab: t.value === 'versions' ? undefined : t.value, version: asked }) }))} />}
-      actions={actions}
-    />
+    </>
   );
   // A prompt that does not exist: the route says so.
   if (shown.error && !asked) return <>{header}<ErrorState error={shown.error} onRetry={shown.reload} /></>;

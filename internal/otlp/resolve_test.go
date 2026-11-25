@@ -62,6 +62,11 @@ func (s *rowStore) AddIngestStats(context.Context, string, time.Time, map[string
 	return nil
 }
 
+// PutSpans takes every span (task 41): this store keeps no trace.
+func (s *rowStore) PutSpans(_ context.Context, spans []core.SpanRecord) (int, error) {
+	return len(spans), nil
+}
+
 // fixedSnapshot is a registry that answers the same snapshot for every project.
 type fixedSnapshot struct{ snap *core.Snapshot }
 
