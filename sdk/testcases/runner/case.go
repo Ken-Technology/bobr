@@ -18,6 +18,9 @@ import (
 // CasesDir is the path of the case files from this package's folder.
 const CasesDir = "../cases"
 
+// PromptsDir is the path of the prompt case files and the render vectors from this package's folder.
+const PromptsDir = "../prompts"
+
 // Case is one shared SDK test case: one JSON file of sdk/testcases/cases.
 type Case struct {
 	Name        string            `json:"name"`
@@ -26,6 +29,10 @@ type Case struct {
 	VendorKeys  map[string]string `json:"vendor_keys"`           // nil (absent or null) means {"fake-a": "sk-fake-a"}; {} means none. No omitempty: Run re-encodes the case, and omitempty would turn {} into absent
 	ConfigPath  string            `json:"config_path,omitempty"` // sent in the config message when set
 	Steps       []Step            `json:"steps"`
+
+	PromptTTLMS    *int   `json:"prompt_ttl_ms,omitempty"`    // sent in the config message when set; 0 is sent too
+	PromptCacheDir string `json:"prompt_cache_dir,omitempty"` // sent in the config message when set
+	Feature        string `json:"-"`                          // the feature the driver must list in its config answer; "" for none
 }
 
 // Step is one step of a case. Exactly one kind is set; Expect goes only beside SDK.
@@ -38,6 +45,16 @@ type Step struct {
 	ExpectVendor  *VendorExpect  `json:"expect_vendor,omitempty"`
 	ExpectGateway *GatewayExpect `json:"expect_gateway,omitempty"`
 	ExpectLedger  *LedgerExpect  `json:"expect_ledger,omitempty"`
+	Admin         *AdminStep     `json:"admin,omitempty"`
+}
+
+// AdminStep is one request the runner sends to bobr itself with the project's admin key and X-Bobr-Reason,
+// to write what a case needs (a prompt, a label, a binding). Status 0 means any 2xx.
+type AdminStep struct {
+	Method string `json:"method"`
+	Path   string `json:"path"` // escaped, as sent: /admin/v1/objects/prompt/support%2Freply-system
+	Body   any    `json:"body,omitempty"`
+	Status int    `json:"status,omitempty"`
 }
 
 // ReplySpec is one reply queued on the fake vendor fake-a.
@@ -62,6 +79,7 @@ type GatewayExpect struct {
 	Count      int               `json:"count"`
 	LastHeader map[string]string `json:"last_header,omitempty"`
 	LastQuery  map[string]string `json:"last_query,omitempty"`
+	LastStatus int               `json:"last_status,omitempty"` // the status the gateway answered the last one; 0 means not checked
 }
 
 // LedgerExpect is what project demo's ledger must hold.
@@ -79,6 +97,7 @@ func (s Step) Kind() (kind string, n int) {
 		{"sdk", s.SDK != nil}, {"gateway", s.Gateway != ""}, {"sdk_restart", s.SDKRestart},
 		{"vendor_script", s.VendorScript != nil}, {"expect_vendor", s.ExpectVendor != nil},
 		{"expect_gateway", s.ExpectGateway != nil}, {"expect_ledger", s.ExpectLedger != nil},
+		{"admin", s.Admin != nil},
 	} {
 		if k.set {
 			kind, n = k.name, n+1
@@ -96,6 +115,11 @@ func Load(dir string) ([]Case, error) {
 	if err != nil {
 		return nil, err
 	}
+	return loadFiles(dir, files)
+}
+
+// loadFiles is Load's loop over files, the case files of dir.
+func loadFiles(dir string, files []string) ([]Case, error) {
 	if len(files) == 0 {
 		return nil, fmt.Errorf("no case files (*.json) in %s", dir)
 	}
@@ -140,7 +164,7 @@ func loadFile(path string) (Case, error) {
 		kind, n := s.Kind()
 		if n != 1 {
 			return c, fmt.Errorf("step %d sets %d kinds; a step is exactly one of sdk, gateway, sdk_restart, "+
-				"vendor_script, expect_vendor, expect_gateway, expect_ledger", i+1, n)
+				"vendor_script, expect_vendor, expect_gateway, expect_ledger, admin", i+1, n)
 		}
 		if s.Expect != nil && kind != "sdk" {
 			return c, fmt.Errorf("step %d: expect goes only beside sdk", i+1)
@@ -150,6 +174,8 @@ func loadFile(path string) (Case, error) {
 			return c, fmt.Errorf("step %d: gateway %q is not stop, start or unavailable", i+1, s.Gateway)
 		case kind == "expect_gateway" && len(strings.Fields(s.ExpectGateway.Route)) != 2:
 			return c, fmt.Errorf("step %d: route %q is not \"METHOD /path\"", i+1, s.ExpectGateway.Route)
+		case kind == "admin" && (s.Admin.Method == "" || !strings.HasPrefix(s.Admin.Path, "/")):
+			return c, fmt.Errorf("step %d: admin needs a method and a path starting with /", i+1)
 		}
 	}
 	return c, nil

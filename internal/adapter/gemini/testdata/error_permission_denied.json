@@ -1,0 +1,6 @@
+{
+  "status": 403,
+  "body": {"error": {"code": 403, "message": "Permission denied on resource project p1.", "status": "PERMISSION_DENIED",
+    "details": [{"@type": "type.googleapis.com/google.rpc.ErrorInfo", "reason": "CONSUMER_INVALID", "domain": "googleapis.com"}]}},
+  "kind": "auth"
+}

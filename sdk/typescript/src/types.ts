@@ -38,6 +38,16 @@ export interface CallRequest {
   tracestate?: string; // sent as tracestate with a traceparent: the W3C trace state of the caller's span
   cache?: CacheOptions; // sent as X-Bobr-Cache-Control: steers the gateway's response cache for this call
   signal?: AbortSignal; // aborting rejects with the signal's reason, never falls back
+  pick?: string; // sent as X-Bobr-Pick: a model from the operation's allow-list
+  privacy?: PrivacyNeed; // sent as X-Bobr-Privacy
+}
+
+// What a call requires of the vendor that serves it. No vendor that meets it is a refusal (privacy_unmet), never a
+// fallback. Sent as X-Bobr-Privacy: zdr, no-training, then region=<label> for each region in the order given.
+export interface PrivacyNeed {
+  zdr?: boolean; // zero data retention
+  noTraining?: boolean; // the vendor never trains on the prompt
+  regions?: string[]; // the regions the vendor may process it in: each 1 to 64 of a-z, 0-9 and -, starting with a letter or digit
 }
 
 // Per-call response cache controls, sent as X-Bobr-Cache-Control on calls through the gateway.
@@ -77,7 +87,20 @@ export interface CallResult {
   fellBack: boolean;
   via: "gateway" | "direct";
   traceId: string; // bobr's X-Bobr-Trace-Id ("" when absent); on a direct call, the trace_id of its row
+  payer: string; // operator or tenant, from X-Bobr-Payer; "" on a stream and a direct call
+  privacy: string; // the requirement met, from X-Bobr-Privacy; "" for none
   cache: CacheResult; // what the response cache did: X-Bobr-Cache, its reason and age; off on a direct call
+  budget: BudgetMark | null; // how a budget acted on the call, from X-Bobr-Budget (R17); null when no budget did, and on a direct call
+}
+
+// How a budget acted on a call: X-Bobr-Budget, parsed (R17).
+export interface BudgetMark {
+  name: string;
+  bucket: string; // "" when the header has none
+  used: number; // share of the limit used
+  remaining: number; // in the budget's metric
+  resets: number | null; // Unix seconds; null for a total window
+  action: string; // "rerouted" | "switched" | "over" | "blocked", read as a plain string (R14)
 }
 
 // A stream yields text events as they arrive, then exactly one event with result and no text.
@@ -94,6 +117,35 @@ export interface ResolveQuery {
   tenant?: string;
   entity?: string;
   variant?: string;
+  pick?: string; // sent as pick=: the config of a call that picks this model
+  privacy?: PrivacyNeed; // sent as privacy= in its header form: the config of a call with this requirement
+}
+
+// What to check: one call of the operation, with the tenant and entity it would carry (R17).
+export interface BudgetCheckQuery {
+  operation: string;
+  tenant?: string;
+  entity?: string;
+}
+
+// One bucket a checked call would add to, in bobr's JSON (core.BudgetCheckRow).
+export interface BudgetCheckBucket {
+  budget: string;
+  bucket: string;
+  metric: string;
+  limit: number;
+  spent: number;
+  remaining: number;
+  hard: boolean;
+  [k: string]: unknown; // other fields bobr sends, kept as sent
+}
+
+// How the budgets would treat one call now, as GET /admin/v1/budget-check sends it (core.BudgetCheck).
+export interface BudgetCheck {
+  would_admit: boolean;
+  switch_to?: string; // the cheaper model the call would run on, when a switch applies
+  budgets: BudgetCheckBucket[];
+  [k: string]: unknown;
 }
 
 // bobr's JSON, snake_case, as GET /admin/v1/resolve sends it (core.Resolved).

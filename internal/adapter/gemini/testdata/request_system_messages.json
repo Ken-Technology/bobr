@@ -1,0 +1,16 @@
+{
+  "request": {
+    "system": [{"type": "text", "text": "Be brief."}],
+    "messages": [
+      {"role": "system", "content": [{"type": "text", "text": "Answer in French."}, {"type": "text", "text": ""}]},
+      {"role": "user", "content": [{"type": "text", "text": "Hello"}, {"type": "text", "text": ""}]}
+    ]
+  },
+  "target": {"vendor_model": "gemini-2.5-flash"},
+  "path": "/v1beta/models/gemini-2.5-flash:generateContent",
+  "body": {
+    "systemInstruction": {"parts": [{"text": "Be brief."}, {"text": "Answer in French."}]},
+    "contents": [{"role": "user", "parts": [{"text": "Hello"}]}]
+  },
+  "schema_mode": ""
+}

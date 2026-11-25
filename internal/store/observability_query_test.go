@@ -86,7 +86,8 @@ var fourMeasures = []string{"calls", "attempts", "errors", "cost_usd"}
 func TestQueryTotals(t *testing.T) {
 	st := testdb.Store(t)
 	queryFive(t, st)
-	res := queryRun(t, st, queryWindow(core.QuerySpec{Measures: fourMeasures}))
+	// raw: the source and the exact answer of the ledger read (a past window would read the rollup).
+	res := queryRun(t, st, queryWindow(core.QuerySpec{Measures: fourMeasures, Raw: true}))
 	want := "3.000000000 5.000000000 1.000000000 0.000005015"
 	if got := queryVals(res.Totals.Values); got != want {
 		t.Fatalf("totals %s, want %s", got, want)
@@ -452,7 +453,8 @@ func TestQueryEveryMeasure(t *testing.T) {
 		for m := range values {
 			measures = append(measures, m)
 		}
-		got := queryValues(t, st, queryWindow(core.QuerySpec{Grain: grain, Measures: measures}))
+		// raw: the exact percentiles of the ledger read (a past window would read the rollup's histograms).
+		got := queryValues(t, st, queryWindow(core.QuerySpec{Grain: grain, Measures: measures, Raw: true}))
 		for m, w := range values {
 			if !near(got[m], w, 1e-9) {
 				t.Errorf("%s at grain %s: %.12f, want %.12f", m, grain, got[m], w)

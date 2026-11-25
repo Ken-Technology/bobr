@@ -1,6 +1,6 @@
 # @bobr-ai/sdk
 
-A TypeScript client for bobr, the self-hosted control plane for AI calls. Every call goes through your bobr gateway, which picks the model and vendor, makes the call and records what it cost. The client is thin: `call`, `stream`, `resolve`, `report` and `flush`, plus a fallback that calls the operation's first vendor directly when the gateway is down.
+A TypeScript client for bobr, the self-hosted control plane for AI calls. Every call goes through your bobr gateway, which picks the model and vendor, makes the call and records what it cost. The client is thin: `call`, `stream`, `resolve`, `report`, `flush`, `outcome` and `checkBudgets`, plus a fallback that calls the operation's first vendor directly when the gateway is down.
 
 It needs Node 22 or later and has no runtime dependencies.
 
@@ -63,6 +63,30 @@ console.log(res.cache.status, res.cache.reason, res.cache.ageSeconds);
 
 Every call and stream result has `cache`: `status` (`off`, `hit`, `miss`, `partial`, `bypass`, `refresh`, or a value added later), `reason` (why, such as `not_found`, `too_old`, `no_cache` or `no_tenant`; `""` when there is none) and `ageSeconds` (on a hit, how old the stored answer is; else 0). A hit costs 0 and has no vendor. A direct call while the gateway is down has no response cache: its status is `off`.
 
+## Budgets
+
+When a budget acted on a call, every call and stream result has `budget`, read from bobr's `X-Bobr-Budget` header; it is `null` when no budget acted on the call, on a direct call, and when the header does not parse:
+
+```ts
+const res = await bobr.call({ operation: "support.reply", messages: [{ role: "user", content: "Hi" }], tenant: "acme" });
+if (res.budget) {
+  // { name: "support-tenants", bucket: "tenant=acme", used: 0.83, remaining: 51.2, resets: 1764547200, action: "over" }
+  console.log(`${res.budget.name}: ${Math.round(res.budget.used * 100)}% used, ${res.budget.action}`);
+}
+```
+
+`used` is the share of the limit used, `remaining` what is left in the budget's metric (dollars, tokens or calls), `resets` when the window resets in Unix seconds (`null` for a total window), and `action` one of `rerouted`, `switched`, `over` and `blocked`, read as a plain string.
+
+`checkBudgets({ operation, tenant?, entity? })` asks bobr how its budgets would treat one call now, so the app can ask how much a tenant has left before it queues work. A `call` key may use it, as it may `resolve`. It returns bobr's answer as sent:
+
+```ts
+const check = await bobr.checkBudgets({ operation: "support.reply", tenant: "acme" });
+if (!check.would_admit) console.log("over budget until", check.budgets[0]?.resets_at);
+for (const b of check.budgets) console.log(b.budget, b.bucket, `${b.remaining} ${b.metric} left of ${b.limit}`, b.hard ? "hard" : "soft");
+```
+
+A call a hard budget blocks fails with `code` `budget_exceeded` (status 429). It is final: do not retry it; wait `retryAfterMs`, when the window resets, or ask a person to raise the budget.
+
 ## When the gateway is down
 
 The client keeps the last config bobr resolved for each operation, tenant, entity and variant: the stable variant for a call that names none, never the A/B arm one unit drew. When the gateway does not answer, or the answer is a 502, 503 or 504 without `X-Bobr-Call-Id` (from a proxy in front of bobr, or from bobr when it cannot check the key), and the app holds a key for the operation's first vendor, the client calls that vendor directly and posts the call to bobr's ledger once the gateway is back:
@@ -80,6 +104,36 @@ With no cached config, or no key for that vendor, the call fails with `gateway_u
 
 When your app traces with OpenTelemetry, a call or stream made inside a span joins that span's trace with no code change. When you set no `traceparent`, the client sends the active span's `traceparent`, and its `tracestate` when that is printable ASCII of at most 512 bytes, so bobr's spans for the call land in your trace. This needs `@opentelemetry/api` 1.1 or later, an optional peer dependency the client loads on its first call, and a registered context manager, which any OpenTelemetry SDK sets up. Without them a call carries no trace context and works as before. A `traceparent` you set yourself, with your `tracestate` when you set one, overrides the active span; a `tracestate` without a `traceparent` is never sent. Every result carries `traceId`: bobr's `X-Bobr-Trace-Id` (`""` when absent), or on a direct call the trace id of its ledger row.
 
+## Picks, privacy and tenant keys
+
+A call may pick a model from its operation's allow-list (`pick`, sent as `X-Bobr-Pick`) and require a privacy level of the vendor that serves it (`privacy`, sent as `X-Bobr-Privacy`). When no vendor meets the requirement, bobr refuses the call with `privacy_unmet` and sends the prompt nowhere. A region is 1 to 64 characters of `a-z`, `0-9` and `-`; the client refuses any other with `invalid` before sending. The result says who paid for the call (`payer`, `operator` or `tenant`, `""` on a stream and a direct call) and which requirement it met (`privacy`).
+
+```ts
+const res = await bobr.call({
+  operation: "support.reply",
+  messages: [{ role: "user", content: "Where is my order?" }],
+  tenant: "acme",
+  pick: "small-2",
+  privacy: { zdr: true, noTraining: true, regions: ["eu"] },
+});
+console.log(res.payer, res.privacy); // "tenant", "zdr, no-training, region=eu"
+```
+
+While the gateway is down, a call with a pick or a privacy requirement falls back only on the config resolved for exactly that pick and requirement. bobr marks a config resolved with a requirement, or for a tenant with its own key, `no_direct_fallback`, so such a call fails with `gateway_unreachable` rather than go to a vendor on your key.
+
+`bobr.tenantKeys` and `bobr.picks` manage tenants' own vendor keys and stored picks through bobr's admin API. Each sends one request with the client's key, never retries and never falls back. Every write needs a `reason` and takes `onBehalfOf` and `dryRun`. A tenant key goes only in the body of the request that sets it: read it from your secret store, never write it in code.
+
+```ts
+await bobr.tenantKeys.set("acme", "fake-a", {
+  key: process.env.ACME_FAKE_A_KEY!,
+  privacy: { zdr: "account", evidence: "acme's signed DPA" },
+  reason: "acme brings its own key",
+});
+await bobr.tenantKeys.setMode("acme", "fake-a", "exclusive", { reason: "acme's calls never use our key" });
+const { keys } = await bobr.tenantKeys.list("acme"); // each with hint, mode and health; never the key
+await bobr.picks.set({ operation: "support.reply", tenant: "acme", model: "small-2", reason: "acme asked for small-2" });
+```
+
 ## Errors
 
 Every error is a `BobrError` with these fields:
@@ -91,9 +145,11 @@ Every error is a `BobrError` with these fields:
 | `status` | the HTTP status; 0 when there was no HTTP answer |
 | `retryAfterMs` | the `Retry-After` header in milliseconds; 0 when absent |
 | `callId` | bobr's call id, `""` when absent |
-| `retryable` | true only when bobr says a retry may succeed (`x-should-retry: true`) |
+| `retryable` | true only when bobr says a retry may succeed (`x-should-retry: true`); never for the final codes below |
 
 The SDK's own codes: `gateway_unreachable` (the gateway is down and the client cannot call the vendor directly), `vendor_error` (the direct call to the vendor failed; `status` is the vendor's), `timeout` (no response headers within `timeoutMs`), `stream_error` (a stream broke before its end) and `bad_response` (a 200 answer that is not a JSON object).
+
+Four codes of bobr's are final: `privacy_unmet`, `pick_not_allowed`, `tenant_key_required` and `tenant_key_rejected` (the tenant's own key was refused by its vendor). They are never retryable and never a reason to call the vendor directly, even in an answer without `X-Bobr-Call-Id`: that would send the prompt to a vendor that does not meet the requirement, or on your key instead of the tenant's.
 
 The SDK never retries. bobr already walked the operation's route, and a retry could bill the call twice. Your app decides from `retryable` and `retryAfterMs`.
 

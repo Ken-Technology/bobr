@@ -99,12 +99,14 @@ const panel = (name: string) => screen.getByRole('complementary', { name });
 const putBody = (s: Server, i = 0) => JSON.parse(s.puts[i].body!);
 
 describe('observability', () => {
-  it('opens under Settings with three tabs', async () => {
+  it('opens from its own sidebar line with three tabs', async () => {
     renderWithApp({ routes: routes(server()), hash: '#/observability' });
     expect(await screen.findByRole('heading', { name: 'Observability' })).toBeTruthy();
     const side = screen.getByRole('navigation', { name: 'Sections' }).closest('aside')!;
-    expect(within(side).getByRole('link', { name: 'Settings' }).getAttribute('aria-current')).toBe('page');
-    expect(within(side).queryByRole('link', { name: 'Observability' })).toBeNull();
+    const line = within(side).getByRole('link', { name: 'Observability' });
+    expect(line.getAttribute('href')).toBe('#/observability');
+    expect(line.getAttribute('aria-current')).toBe('page');
+    expect(within(side).getByRole('link', { name: 'Settings' }).getAttribute('aria-current')).toBeNull();
     const tabs = screen.getAllByRole('link', { name: 'Exporters' })[0].parentElement!;
     expect([...tabs.querySelectorAll('a')].map((a) => [a.textContent, a.getAttribute('href')])).toEqual([
       ['Exporters', '#/observability'], ['Channels', '#/observability/channels'], ['Ingest', '#/observability/ingest'],
@@ -118,12 +120,14 @@ describe('observability', () => {
     expect(local.textContent).toContain('http://collector:4318/v1/traces');
     expect(local.textContent).toContain('2,184 sent');
     expect(local.textContent).toContain('2 dropped');
-    expect(local.textContent).toContain('100%');
+    expect(local.textContent).toContain('Content ref');
+    expect(local.textContent).toContain('Sample 100%');
     expect(local.querySelector('.st.ok')?.textContent).toBe('Healthy');
     const tempo = await row('tempo');
     expect(tempo.querySelector('.st.fail')?.textContent).toBe('Failing');
     expect(tempo.textContent).toContain('the endpoint answered HTTP 401');
-    expect(tempo.textContent).toContain('25%');
+    expect(tempo.textContent).toContain('Content none');
+    expect(tempo.textContent).toContain('Sample 25%');
     expect(tempo.textContent).toContain('http/json');
     expect(screen.getByLabelText('Trace link')).toHaveProperty('value', 'http://localhost:16686/trace/{trace_id}');
   });
@@ -328,11 +332,15 @@ describe('observability', () => {
     const endpoint = `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT=${location.origin}/otlp/v1/traces`;
     expect(await screen.findByText(endpoint)).toBeTruthy();
     expect(screen.getByText(`${location.origin}/otlp/v1/traces`)).toBeTruthy();
-    expect(screen.getByText('OTEL_EXPORTER_OTLP_HEADERS=Authorization=Bearer bobr_...')).toBeTruthy();
+    // The OTel spec wants the header's value percent-encoded: a raw space breaks SDKs that check it.
+    const headers = 'OTEL_EXPORTER_OTLP_HEADERS=Authorization=Bearer%20bobr_...';
+    expect(screen.getByText(headers)).toBeTruthy();
     expect(screen.getByText('Any key of this project works, a call key is enough.')).toBeTruthy();
     expect(document.body.textContent).not.toMatch(/bobr_[A-Za-z0-9]{8,}/);
     await user.click(screen.getByRole('button', { name: `Copy ${endpoint}` }));
     expect(await navigator.clipboard.readText()).toBe(endpoint);
+    await user.click(screen.getByRole('button', { name: `Copy ${headers}` }));
+    expect(await navigator.clipboard.readText()).toBe(headers);
   });
 
   it('the funnel lists outcomes in order with words', async () => {
