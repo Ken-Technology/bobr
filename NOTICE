@@ -19,3 +19,10 @@ https://github.com/open-telemetry/semantic-conventions-genai
 Apache License 2.0
 Files: third_party/semantic-conventions-genai/, and
 internal/otel/semconv/semconv.go, generated from it
+
+Opik
+https://github.com/comet-ml/opik
+Apache License 2.0
+Files: internal/otlp/rules.go, internal/otlp/family_bobr.go and
+internal/otlp/family_genai.go (the idea of one attribute rule table per span
+family, held as data, after GenAIMappingRules.java)

@@ -13,6 +13,7 @@ import (
 	"mime"
 	"net/http"
 	"strconv"
+	"strings"
 	"time"
 
 	"google.golang.org/protobuf/encoding/protojson"
@@ -45,7 +46,7 @@ func (a *API) otlpTraces(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	gzipped := false
-	switch r.Header.Get("Content-Encoding") {
+	switch strings.ToLower(strings.TrimSpace(r.Header.Get("Content-Encoding"))) { // content codings ignore case
 	case "", "identity":
 	case "gzip":
 		gzipped = true
