@@ -105,6 +105,10 @@ type BatchSchedulerStore interface {
 	// MoveRows applies each move by compare-and-set (WHERE job_id AND seq AND state = From) and updates
 	// the job's counts and totals in the same transaction. It answers how many rows moved.
 	MoveRows(ctx context.Context, jobID string, moves []RowMove) (int, error)
+	// AppendAttempts applies moves as MoveRows does, except that a move whose Attempt is set applies only while
+	// the row's attempts are below Attempt.Attempt, so no attempt is appended twice. It answers the seqs of the
+	// rows that moved, in seq order. Task 05: the scheduler records each attempt of a batch row through it.
+	AppendAttempts(ctx context.Context, jobID string, moves []RowMove) ([]int64, error)
 	// AddJobTotals adds d to the job's totals and to totals.by_lane[lane]: money recorded with no row move.
 	AddJobTotals(ctx context.Context, jobID, lane string, d LaneTotals) error
 	// ActiveChunks counts the project's vendor batches (batch-lane chunks) in submitting, running or
