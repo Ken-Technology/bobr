@@ -367,8 +367,10 @@ describe('experiment history', () => {
   it('shows a draft as not started', async () => {
     const draft = { ...DETAIL, phases: [], events: [],
       spec: { ...SPEC, state: 'draft', started_at: undefined, ended_at: undefined, end_reason: undefined, shipped: undefined } } satisfies S['ExperimentDetail'];
-    const { calls, root } = await shown('#/experiments/draft-concise/history', draft);
-    expect(await within(root).findByText('Not started yet.')).toBeTruthy();
+    // The experiment page shows a draft's own empty state, with the CLI hint, and never mounts the history tab.
+    const { calls } = renderWithApp({ routes: routes(draft), hash: '#/experiments/draft-concise/history' });
+    expect(await screen.findByText('Not started yet')).toBeTruthy();
+    expect(screen.queryByTestId('exh')).toBeNull();
     expect(historyCalls(calls)).toHaveLength(0);
     expect(calls.some((c) => c.path === '/admin/v1/experiments/draft-concise/report')).toBe(false);
   });
