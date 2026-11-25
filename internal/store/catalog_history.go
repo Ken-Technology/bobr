@@ -28,26 +28,31 @@ func historyValue(raw json.RawMessage) json.RawMessage {
 	return raw
 }
 
-// AddHistory stores a run's changes in the order given, so their ids follow that order. No changes: no
-// statement.
+// AddHistory stores a run's changes in the order given, so their ids follow that order, in one transaction: a
+// run's history is stored whole or not at all. No changes: no statement.
 func (s *PG) AddHistory(ctx context.Context, runID int64, changes []core.CatalogChange) error {
-	for start := 0; start < len(changes); start += historyChunk {
-		chunk := changes[start:min(start+historyChunk, len(changes))]
-		runs := make([]int64, len(chunk))
-		subjects, fields := make([]string, len(chunk)), make([]string, len(chunk))
-		befores, afters := make([]json.RawMessage, len(chunk)), make([]json.RawMessage, len(chunk))
-		for i, c := range chunk {
-			runs[i], subjects[i], fields[i] = runID, c.Subject, c.Field
-			befores[i], afters[i] = historyValue(c.Before), historyValue(c.After)
-		}
-		// unnest reads the arrays in order, so the ids follow the order given.
-		if _, err := s.pool.Exec(ctx, `INSERT INTO catalog_history (run_id, subject, field, before, after)
-			SELECT * FROM unnest($1::bigint[], $2::text[], $3::text[], $4::jsonb[], $5::jsonb[])`,
-			runs, subjects, fields, befores, afters); err != nil {
-			return err
-		}
+	if len(changes) == 0 {
+		return nil
 	}
-	return nil
+	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		for start := 0; start < len(changes); start += historyChunk {
+			chunk := changes[start:min(start+historyChunk, len(changes))]
+			runs := make([]int64, len(chunk))
+			subjects, fields := make([]string, len(chunk)), make([]string, len(chunk))
+			befores, afters := make([]json.RawMessage, len(chunk)), make([]json.RawMessage, len(chunk))
+			for i, c := range chunk {
+				runs[i], subjects[i], fields[i] = runID, c.Subject, c.Field
+				befores[i], afters[i] = historyValue(c.Before), historyValue(c.After)
+			}
+			// unnest reads the arrays in order, so the ids follow the order given.
+			if _, err := tx.Exec(ctx, `INSERT INTO catalog_history (run_id, subject, field, before, after)
+				SELECT * FROM unnest($1::bigint[], $2::text[], $3::text[], $4::jsonb[], $5::jsonb[])`,
+				runs, subjects, fields, befores, afters); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
 }
 
 // History returns catalog history rows, newest first: one run's, the runs' after a run, or the runs' started at

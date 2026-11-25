@@ -151,3 +151,30 @@ func TestHistoryManyRowsKeepOrder(t *testing.T) {
 		}
 	}
 }
+
+// A run's history is stored whole or not at all: a statement that fails after the first takes the earlier ones
+// with it.
+func TestHistoryAllOrNone(t *testing.T) {
+	st := catalogTestStore(t)
+	ctx := context.Background()
+	run, err := st.StartRun(ctx, "demo", "", catalogAt)
+	if err != nil {
+		t.Fatal(err)
+	}
+	changes := make([]core.CatalogChange, historyChunk+1)
+	for i := range changes {
+		changes[i] = core.CatalogChange{Subject: fmt.Sprintf("offer:demo-a/m-%04d", i), Field: "*", After: json.RawMessage("{}")}
+	}
+	// The first row of the second statement is not JSON.
+	changes[historyChunk].Before = json.RawMessage("{not json")
+	if err := st.AddHistory(ctx, run.ID, changes); err == nil {
+		t.Fatal("AddHistory stored a value that is not JSON")
+	}
+	var n int
+	if err := st.Pool().QueryRow(ctx, `SELECT count(*) FROM catalog_history`).Scan(&n); err != nil {
+		t.Fatal(err)
+	}
+	if n != 0 {
+		t.Errorf("%d history rows after a failed write, want none", n)
+	}
+}

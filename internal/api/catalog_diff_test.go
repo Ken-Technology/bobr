@@ -148,7 +148,8 @@ func TestCatalogDiffRoutes(t *testing.T) {
 		t.Fatalf("run %d: %s, want the 6 rows it created", runs[0].ID, body)
 	}
 
-	for _, bad := range []string{"abc", "0", "-1", "1.5"} {
+	// A sign is not part of a run id: "+<id>" names no run, though the run exists.
+	for _, bad := range []string{"abc", "0", "-1", "1.5", "+" + id(0)} {
 		resp, body := srv.Do(t, "GET", "/admin/v1/catalog/runs/"+bad, "")
 		wantError(t, resp, body, http.StatusBadRequest, "invalid", "catalog run id must be a positive whole number")
 	}
@@ -217,6 +218,10 @@ func TestCatalogDiffCommand(t *testing.T) {
 	if req, err := cmd.Prepare(catalog.Values{"run": 12}); err != nil || req.Path != "/admin/v1/catalog/runs/12" || len(req.Query) != 0 {
 		t.Errorf("--run 12: %+v %v", req, err)
 	}
+	// A run's changes come whole: a --limit other than the default is refused, not dropped.
+	if _, err := cmd.Prepare(catalog.Values{"run": 12, "limit": 10}); err == nil || err.Error() != "--limit applies to --since, not to --run" {
+		t.Errorf("--run 12 --limit 10: %v, want refused", err)
+	}
 	if cmd.Write || cmd.Mutates || cmd.CLIOnly {
 		t.Errorf("catalog diff is not a read-only MCP tool: %+v", cmd)
 	}
@@ -241,7 +246,7 @@ func TestCatalogDiffPrint(t *testing.T) {
 	body, err := json.Marshal(map[string]any{
 		"run": map[string]any{"id": 7, "source": "demo", "project": "", "started_at": "2026-11-20T09:30:00Z", "status": "ok"},
 		"diff": map[string]any{"changes": []map[string]any{
-			{"run_id": 7, "subject": "offer:demo-a/swift-3", "field": "successor", "before": nil, "after": "acme/\x1b[31mred‮"},
+			{"run_id": 7, "subject": "offer:demo-a/swift-3", "field": "successor", "before": nil, "after": "acme/\x1b[31mred‮ line\u2028para\u2029end"},
 			{"run_id": 7, "subject": "offer:demo-a/swift-3", "field": "capabilities", "before": map[string]any{"tools": true},
 				"after": map[string]any{"tools": false, "note": long}},
 			{"run_id": 7, "subject": "offer:demo-a/swift-3", "field": "source_url", "before": "", "after": long},
@@ -256,9 +261,9 @@ func TestCatalogDiffPrint(t *testing.T) {
 	}
 	cut := strings.Repeat("x", 117) + "..."
 	note := `{"note":"` + strings.Repeat("x", 117-len(`{"note":"`)) + "..."
-	want := "run 7  offer:demo-a/swift-3  successor     null -> acme/?[31mred?\n" +
+	want := "run 7  offer:demo-a/swift-3  successor     null -> acme/?[31mred? line?para?end\n" +
 		`run 7  offer:demo-a/swift-3  capabilities  {"tools":true} -> ` + note + "\n" +
-		"run 7  offer:demo-a/swift-3  source_url     -> " + cut + "\n"
+		"run 7  offer:demo-a/swift-3  source_url    \"\" -> " + cut + "\n"
 	if out.String() != want {
 		t.Errorf("printed\n%s\nwant\n%s", out.String(), want)
 	}

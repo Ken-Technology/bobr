@@ -17,12 +17,13 @@ func (a *API) catalogRun(w http.ResponseWriter, r *http.Request) {
 	if cat == nil {
 		return
 	}
-	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	// ParseUint takes no sign: "+3" is not a run id.
+	id, err := strconv.ParseUint(r.PathValue("id"), 10, 63)
 	if err != nil || id < 1 {
 		writeError(w, FormatAdmin, http.StatusBadRequest, "invalid", "catalog run id must be a positive whole number")
 		return
 	}
-	detail, err := cat.GetRunDetail(r.Context(), principal(r).Project, id)
+	detail, err := cat.GetRunDetail(r.Context(), principal(r).Project, int64(id))
 	if err != nil {
 		a.writeStoreError(w, FormatAdmin, err)
 		return

@@ -23,6 +23,10 @@ import (
 // diffValueMax is the most characters a printed value keeps.
 const diffValueMax = 120
 
+// diffLimitDefault is --limit's default. A run's changes come whole, so with --run only the default is taken:
+// the command cannot tell a typed 50 from the default.
+const diffLimitDefault = 50
+
 func init() {
 	register(Command{
 		Path:    []string{"catalog", "diff"},
@@ -30,12 +34,15 @@ func init() {
 		Args: []Arg{
 			{Name: "since", Kind: ArgString, Help: "a run id or an RFC 3339 time; default 7 days ago"},
 			{Name: "run", Kind: ArgInt, Help: "show one run's changes instead"},
-			{Name: "limit", Kind: ArgInt, Default: "50", Help: "1 to 500"},
+			{Name: "limit", Kind: ArgInt, Default: strconv.Itoa(diffLimitDefault), Help: "1 to 500"},
 		},
 		Build: func(v Values) (Request, error) {
 			if v.Has("run") {
 				if v.Has("since") {
 					return Request{}, errors.New("use --run or --since, not both")
+				}
+				if v.Has("limit") && v.Int("limit") != diffLimitDefault {
+					return Request{}, errors.New("--limit applies to --since, not to --run")
 				}
 				return Request{Method: "GET", Path: "/admin/v1/catalog/runs/" + strconv.Itoa(v.Int("run"))}, nil
 			}
@@ -83,7 +90,7 @@ func printCatalogDiff(w io.Writer, body []byte) error {
 	return tw.Flush()
 }
 
-// diffValue is a history value as plain text: compact JSON, a string without its quotes.
+// diffValue is a history value as plain text: compact JSON, a string without its quotes, an empty string as "".
 func diffValue(raw json.RawMessage) string {
 	var s string
 	var buf bytes.Buffer
@@ -91,6 +98,9 @@ func diffValue(raw json.RawMessage) string {
 	case len(bytes.TrimSpace(raw)) == 0 || string(bytes.TrimSpace(raw)) == "null":
 		return "null"
 	case json.Unmarshal(raw, &s) == nil:
+		if s == "" {
+			return `""`
+		}
 		return diffText(s)
 	case json.Compact(&buf, raw) == nil:
 		return diffText(buf.String())
@@ -98,11 +108,11 @@ func diffValue(raw json.RawMessage) string {
 	return diffText(string(raw))
 }
 
-// diffText is fetched text made safe to print: control and format characters and invalid UTF-8 become "?", and
-// text longer than 120 characters is cut to 120, ending in "...".
+// diffText is fetched text made safe to print: control and format characters, line and paragraph separators
+// and invalid UTF-8 become "?", and text longer than 120 characters is cut to 120, ending in "...".
 func diffText(text string) string {
 	text = strings.Map(func(r rune) rune {
-		if unicode.IsControl(r) || unicode.Is(unicode.Cf, r) {
+		if unicode.IsControl(r) || unicode.In(r, unicode.Cf, unicode.Zl, unicode.Zp) {
 			return '?'
 		}
 		return r

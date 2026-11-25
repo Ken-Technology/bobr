@@ -189,6 +189,58 @@ func TestHistoryWriteFailureKeepsRun(t *testing.T) {
 	}
 }
 
+// The batch is written before the history: a caller that has gone by then does not lose the run's history.
+func TestHistoryCallerGone(t *testing.T) {
+	e := newDBEnv(t, config.Config{})
+	run, err := e.st.StartRun(context.Background(), "demo", "", e.clock.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	gone, cancel := context.WithCancel(context.Background())
+	cancel()
+	diff := core.CatalogDiff{Changes: []core.CatalogChange{{Subject: "offer:demo-a/swift-3", Field: "price.input",
+		Before: json.RawMessage("3"), After: json.RawMessage("2.4")}}}
+	if err := e.s.recordHistory(gone, run, diff); err != nil {
+		t.Fatalf("history with the caller gone: %v", err)
+	}
+	if got, want := historyOf(t, e, run.ID), []string{"offer:demo-a/swift-3 price.input 3 2.4"}; !slices.Equal(got, want) {
+		t.Errorf("history with the caller gone: %q, want %q", got, want)
+	}
+}
+
+// Diff's limit defaults to 50, and a run's detail shows its last 5,000 changes.
+func TestDiffLimits(t *testing.T) {
+	e := newDBEnv(t, config.Config{})
+	ctx := context.Background()
+	run, err := e.st.StartRun(ctx, "demo", "", e.clock.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	const n = diffRunLimit + 1
+	changes := make([]core.CatalogChange, n)
+	for i := range changes {
+		changes[i] = core.CatalogChange{Subject: fmt.Sprintf("offer:demo-a/m-%04d", i), Field: "*", After: json.RawMessage("{}")}
+	}
+	if err := e.st.AddHistory(ctx, run.ID, changes); err != nil {
+		t.Fatal(err)
+	}
+	newest := changes[n-1].Subject
+
+	for _, c := range []struct{ limit, want int }{{0, 50}, {500, 500}} {
+		diff, err := e.s.Diff(ctx, "0", c.limit)
+		if err != nil || len(diff.Changes) != c.want || diff.Changes[0].Subject != newest {
+			t.Errorf("Diff limit %d: %d changes %v, want the newest %d", c.limit, len(diff.Changes), err, c.want)
+		}
+	}
+	detail, err := e.s.GetRunDetail(ctx, "demo", run.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := detail.Diff.Changes; len(got) != diffRunLimit || got[0].Subject != newest || got[len(got)-1].Subject != changes[1].Subject {
+		t.Errorf("a run of %d changes shows %d, want its last %d", n, len(got), diffRunLimit)
+	}
+}
+
 func TestDiffSince(t *testing.T) {
 	withSteps(t)
 	e := newDBEnv(t, config.Config{})
