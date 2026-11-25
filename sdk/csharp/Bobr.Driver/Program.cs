@@ -98,6 +98,7 @@ async Task<JsonObject> Handle(JsonObject m)
             {
                 Operation = (string)m["operation"]!, Model = (string?)m["model"],
                 Tenant = (string?)m["tenant"], Entity = (string?)m["entity"], Variant = (string?)m["variant"],
+                Pick = (string?)m["pick"], Privacy = Privacy(m["privacy"]),
             });
             return new JsonObject { ["ok"] = true, ["resolved"] = JsonNode.Parse(resolved.Raw.GetRawText()) };
         case "report":
@@ -145,10 +146,21 @@ static CallRequest Request(JsonObject m) => new()
     Variant = (string?)m["variant"],
     TraceParent = (string?)m["traceparent"],
     TraceState = (string?)m["tracestate"],
+    Pick = (string?)m["pick"],
+    Privacy = Privacy(m["privacy"]),
     Cache = m["cache"] is JsonObject cache
         ? new CacheOptions { NoCache = (bool?)cache["no_cache"] ?? false, NoStore = (bool?)cache["no_store"] ?? false, MaxAgeSeconds = (int?)cache["max_age_seconds"] }
         : null,
 };
+
+// Privacy is the protocol's privacy requirement (snake_case) as the client's PrivacyNeed.
+static PrivacyNeed? Privacy(JsonNode? p) => p is JsonObject o
+    ? new PrivacyNeed
+    {
+        Zdr = (bool?)o["zdr"] ?? false, NoTraining = (bool?)o["no_training"] ?? false,
+        Regions = o["regions"]?.AsArray().Select(r => (string)r!).ToList(),
+    }
+    : null;
 
 static JsonObject Wire(CallResult r) => new()
 {
@@ -168,6 +180,8 @@ static JsonObject Wire(CallResult r) => new()
     ["fell_back"] = r.FellBack,
     ["via"] = r.Via,
     ["trace_id"] = r.TraceId,
+    ["payer"] = r.Payer,
+    ["privacy"] = r.Privacy,
     ["cache"] = new JsonObject { ["status"] = r.Cache.Status, ["reason"] = r.Cache.Reason, ["age_seconds"] = r.Cache.AgeSeconds },
     ["budget"] = r.Budget is not { } b ? null : new JsonObject
     {

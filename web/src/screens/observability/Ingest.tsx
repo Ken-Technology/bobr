@@ -10,8 +10,9 @@ import { useApi } from '../../lib/useApi';
 import { Button, Card, CardHeader, ErrorState } from '../../ui/kit';
 import { funnel, messageOf, type Obs, unknownOperations } from './observability';
 
-// The key is always this placeholder: the app never shows or copies a real key.
-const HEADERS = 'OTEL_EXPORTER_OTLP_HEADERS=Authorization=Bearer bobr_...';
+// The key is always this placeholder: the app never shows or copies a real key. The OTel spec
+// wants the header's value percent-encoded, so the space after Bearer is %20.
+const HEADERS = 'OTEL_EXPORTER_OTLP_HEADERS=Authorization=Bearer%20bobr_...';
 
 function CopyLine({ text }: { text: string }) {
   const [copied, setCopied] = useState(false);

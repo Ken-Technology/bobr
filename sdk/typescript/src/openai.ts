@@ -3,7 +3,7 @@
 
 // The OpenAI chat completions format: the request body, the result of R2, the stream reader of R3,
 // the usage of R10 and the error answer of R4.
-import { BobrError } from "./errors.js";
+import { BobrError, FINAL_CODES } from "./errors.js";
 import type { BudgetMark, CacheOptions, CacheResult, CallRequest, CallResult, Usage } from "./types.js";
 
 type Json = Record<string, unknown>;
@@ -110,6 +110,8 @@ export function headerResult(h: Headers, via: CallResult["via"]): CallResult {
     fellBack: h.get("x-bobr-fell-back") === "true",
     via,
     traceId: h.get("x-bobr-trace-id") ?? "",
+    payer: h.get("x-bobr-payer") ?? "",
+    privacy: h.get("x-bobr-privacy") ?? "",
     cache: cacheResult(h),
     budget: parseBudgetHeader(h.get("x-bobr-budget")),
   };
@@ -223,14 +225,15 @@ export async function errorFrom(res: Response): Promise<BobrError> {
   const body = await readJson(res);
   const err = isObject(body) && isObject(body.error) ? body.error : {};
   const retryAfter = res.headers.get("retry-after")?.trim() ?? "";
+  const code = str(err.code) || `http_${res.status}`;
   return new BobrError(
-    str(err.code) || `http_${res.status}`,
+    code,
     str(err.message) || `${res.status} ${res.statusText}`.trim(),
     res.status,
     {
       retryAfterMs: /^\d+$/.test(retryAfter) ? Number(retryAfter) * 1000 : 0,
       callId: res.headers.get("x-bobr-call-id") ?? "",
-      retryable: res.headers.get("x-should-retry")?.trim() === "true",
+      retryable: !FINAL_CODES.has(code) && res.headers.get("x-should-retry")?.trim() === "true",
     },
   );
 }

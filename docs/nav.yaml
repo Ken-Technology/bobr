@@ -67,6 +67,8 @@ pages:
   - {path: reference/api/gateway.md, section: Reference, title: "HTTP API: gateway", owner: surfaces 18}
   - {path: reference/api/ledger.md, section: Reference, title: "HTTP API: ledger", owner: surfaces 18}
   - {path: reference/api/mcp.md, section: Reference, title: "HTTP API: mcp", owner: surfaces 18}
+  - {path: reference/api/batch.md, section: Reference, title: "HTTP API: batch", owner: surfaces 18}
+  - {path: reference/api/prompts.md, section: Reference, title: "HTTP API: prompts", owner: surfaces 18}
   - {path: reference/registry.md, section: Reference, title: Registry objects, owner: surfaces 18}
   - {path: reference/config.md, section: Reference, title: Configuration variables, owner: surfaces 08}
 

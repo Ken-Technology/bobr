@@ -60,8 +60,30 @@ public sealed record CallRequest
     /// <summary>Sent as X-Bobr-Variant: run this variant of the operation instead of drawing one.</summary>
     public string? Variant { get; init; }
 
+    /// <summary>Sent as X-Bobr-Pick: a model from the operation's allow-list.</summary>
+    public string? Pick { get; init; }
+
+    /// <summary>Sent as X-Bobr-Privacy: what the vendor that serves the call must meet.</summary>
+    public PrivacyNeed? Privacy { get; init; }
+
     /// <summary>Sent as X-Bobr-Cache-Control: steers the gateway's response cache for this call.</summary>
     public CacheOptions? Cache { get; init; }
+}
+
+/// <summary>
+/// What a call requires of the vendor that serves it. No vendor that meets it is a refusal (privacy_unmet), never a
+/// fallback. Sent as X-Bobr-Privacy: zdr, no-training, then region=&lt;label&gt; for each region in the order given.
+/// </summary>
+public sealed record PrivacyNeed
+{
+    /// <summary>Zero data retention.</summary>
+    public bool Zdr { get; init; }
+
+    /// <summary>The vendor never trains on the prompt.</summary>
+    public bool NoTraining { get; init; }
+
+    /// <summary>The regions the vendor may process it in: each 1 to 64 of a-z, 0-9 and -, starting with a letter or digit.</summary>
+    public IReadOnlyList<string>? Regions { get; init; }
 }
 
 /// <summary>Per-call response cache controls, sent as X-Bobr-Cache-Control on calls through the gateway.</summary>
@@ -109,6 +131,12 @@ public sealed record CallResult
 
     /// <summary>bobr's X-Bobr-Trace-Id ("" when absent); on a direct call, the trace_id of its ledger row.</summary>
     public string TraceId { get; init; } = "";
+
+    /// <summary>operator or tenant, from X-Bobr-Payer; "" on a stream and a direct call.</summary>
+    public string Payer { get; init; } = "";
+
+    /// <summary>The requirement met, from X-Bobr-Privacy; "" for none.</summary>
+    public string Privacy { get; init; } = "";
 
     /// <summary>What the response cache did: X-Bobr-Cache, its reason and its age; off on a direct call.</summary>
     public CacheResult Cache { get; init; } = CacheResult.Off;
@@ -188,6 +216,12 @@ public sealed record ResolveQuery
 
     /// <summary>The variant to resolve, sent as variant=; null resolves the stable one.</summary>
     public string? Variant { get; init; }
+
+    /// <summary>Sent as pick=: the config of a call that picks this model.</summary>
+    public string? Pick { get; init; }
+
+    /// <summary>Sent as privacy= in its header form: the config of a call with this requirement.</summary>
+    public PrivacyNeed? Privacy { get; init; }
 }
 
 /// <summary>The resolved config: the fields the fallback reads, and Raw, bobr's JSON as it was sent.</summary>
