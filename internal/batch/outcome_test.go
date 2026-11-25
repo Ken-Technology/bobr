@@ -5,11 +5,13 @@ package batch_test
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -261,7 +263,8 @@ func TestOutcomeAttemptLog(t *testing.T) {
 	}
 }
 
-// twiceOutcome is the package's Outcome step, handed every failure twice, as two processes or a repeated read would.
+// twiceOutcome is the package's Outcome step, handed every failure, every status read and every failed read twice,
+// as two processes or a repeated read would.
 type twiceOutcome struct{ batch.Outcome }
 
 func (o twiceOutcome) RowsFailed(ctx context.Context, t *batch.Tick, job *core.BatchJob, failed []batch.RowFailure) error {
@@ -271,22 +274,309 @@ func (o twiceOutcome) RowsFailed(ctx context.Context, t *batch.Tick, job *core.B
 	return o.Outcome.RowsFailed(ctx, t, job, failed)
 }
 
-// The same failed rows handed to RowsFailed twice give one ledger row and one move each, and one event.
+func (o twiceOutcome) Polled(ctx context.Context, t *batch.Tick, job *core.BatchJob, c core.BatchChunk, st core.VendorBatchStatus) error {
+	if err := o.Outcome.Polled(ctx, t, job, c, st); err != nil {
+		return err
+	}
+	return o.Outcome.Polled(ctx, t, job, c, st)
+}
+
+func (o twiceOutcome) IngestFailed(ctx context.Context, t *batch.Tick, job *core.BatchJob, c core.BatchChunk, err error) error {
+	if err := o.Outcome.IngestFailed(ctx, t, job, c, err); err != nil {
+		return err
+	}
+	return o.Outcome.IngestFailed(ctx, t, job, c, err)
+}
+
+// The same failed rows handed to RowsFailed twice give one ledger row and one move each, and one event; so does a
+// stall or a 6-hour release handed twice, which record the rows' ledger rows themselves.
 func TestOutcomeRowsSeenTwice(t *testing.T) {
-	batch.SetStep(t, func(s *batch.Steps, _ batch.Deps) { s.Outcome = twiceOutcome{s.Outcome} })
+	t.Run("results read", func(t *testing.T) {
+		batch.SetStep(t, func(s *batch.Steps, _ batch.Deps) { s.Outcome = twiceOutcome{s.Outcome} })
+		h, job := expireRun(t, nil)
+		if n := len(h.ledgerRows(t, job.ID)); n != 100 {
+			t.Fatalf("%d ledger rows, want 100", n)
+		}
+		if n := sqlInt(t, h.srv, `SELECT count(*) FROM batch_rows WHERE job_id = $1 AND attempts = 1 AND jsonb_array_length(attempt_log) = 1
+			AND excluded = ARRAY['fake-a@batch'] AND state = 'running'`, job.ID); n != 30 {
+			t.Fatalf("%d rows moved once with one attempt, want 30", n)
+		}
+		if j := h.getJob(t, job.ID); j.Counts != (core.RowCounts{Total: 100, Running: 30, Succeeded: 70}) {
+			t.Fatalf("job counts %+v", j.Counts)
+		}
+		if over := h.eventsOf(t, job.ID, "rows_failed_over"); len(over) != 1 || over[0].Rows != 30 {
+			t.Fatalf("rows_failed_over events %+v", over)
+		}
+	})
+	// once checks that each of the job's 3 rows failed over from fake-a@batch once, with one ledger row of kind.
+	once := func(t *testing.T, h *sched, jobID string, kind core.ErrorKind) {
+		t.Helper()
+		rows := h.ledgerRows(t, jobID)
+		if len(rows) != 3 {
+			t.Fatalf("%d ledger rows, want 3", len(rows))
+		}
+		for _, r := range rows {
+			if r.ErrorKind != kind || r.Attempt != 1 {
+				t.Errorf("ledger row %+v", r)
+			}
+		}
+		if n := sqlInt(t, h.srv, `SELECT count(*) FROM batch_rows WHERE job_id = $1 AND attempts = 1 AND jsonb_array_length(attempt_log) = 1
+			AND excluded = ARRAY['fake-a@batch']`, jobID); n != 3 {
+			t.Fatalf("%d rows moved once with one attempt, want 3", n)
+		}
+		if over := h.eventsOf(t, jobID, "rows_failed_over"); len(over) != 1 || over[0].Rows != 3 {
+			t.Fatalf("rows_failed_over events %+v", over)
+		}
+	}
+	t.Run("stall", func(t *testing.T) {
+		batch.SetStep(t, func(s *batch.Steps, _ batch.Deps) { s.Outcome = twiceOutcome{s.Outcome} })
+		h := newTwoBatch(t)
+		h.mem.setScript(memStatus{st: core.VendorBatchStatus{State: "running", Total: 3}})
+		job := h.start(t, replySpec, chatRows("a", "b", "c")...)
+		h.round(t)
+		c := h.onlyChunk(t, job.ID)
+		h.stallAt(t, job, c, c.SubmittedAt.Add(25*time.Hour))
+		h.round(t)
+		if c := h.chunkOn(t, job.ID, "fake-a@batch"); c.State != core.ChunkAbandoned {
+			t.Fatalf("stalled chunk %+v", c)
+		}
+		once(t, h, job.ID, core.ErrTimeout)
+	})
+	t.Run("release", func(t *testing.T) {
+		batch.SetStep(t, func(s *batch.Steps, _ batch.Deps) { s.Outcome = twiceOutcome{s.Outcome} })
+		logs := &logLines{}
+		h := newTwoBatch(t, func(p *api.Parts) { p.Log = slog.New(logs) })
+		h.mem.setResults(func(memBatch) ([]core.BatchResult, error) {
+			return nil, &core.VendorError{Kind: core.ErrServer, HTTPStatus: 503, Message: "the output file is not ready"}
+		})
+		job := h.start(t, replySpec, chatRows("a", "b", "c")...)
+		h.round(t)
+		c := h.pollAgain(t, job.ID)
+		h.clock.at(c.EndedAt.Add(6 * time.Hour))
+		h.round(t)
+		if c := h.chunkOn(t, job.ID, "fake-a@batch"); c.State != core.ChunkAbandoned {
+			t.Fatalf("released chunk %+v", c)
+		}
+		once(t, h, job.ID, core.ErrBadOutput)
+		if lines := logs.matching("results could not be read for 6 hours"); len(lines) != 1 {
+			t.Fatalf("Warn lines %q", lines)
+		}
+	})
+}
+
+// failuresSeen is the package's Outcome step, keeping every failure it is handed, with the round and the job of the
+// first call.
+type failuresSeen struct {
+	batch.Outcome
+	mu    sync.Mutex
+	seen  []batch.RowFailure
+	first struct {
+		tick   *batch.Tick
+		job    core.BatchJob
+		failed []batch.RowFailure
+	}
+}
+
+func (o *failuresSeen) RowsFailed(ctx context.Context, t *batch.Tick, job *core.BatchJob, failed []batch.RowFailure) error {
+	o.mu.Lock()
+	o.seen = append(o.seen, failed...)
+	if o.first.tick == nil {
+		o.first.tick, o.first.job, o.first.failed = t, *job, slices.Clone(failed)
+	}
+	o.mu.Unlock()
+	return o.Outcome.RowsFailed(ctx, t, job, failed)
+}
+
+// watchFailures puts a failuresSeen around the Outcome step of a server built after it.
+func watchFailures(t *testing.T) *failuresSeen {
+	t.Helper()
+	o := &failuresSeen{}
+	batch.SetStep(t, func(s *batch.Steps, _ batch.Deps) { o.Outcome, s.Outcome = s.Outcome, o })
+	return o
+}
+
+// Every failed row the recorder hands the Outcome step holds its failed attempt last in its attempt log, counted in
+// its attempts, so the step counts it once.
+func TestRowFailureHoldsAttempt(t *testing.T) {
+	o := watchFailures(t)
+	expireRun(t, nil)
+	o.mu.Lock()
+	seen := slices.Clone(o.seen)
+	o.mu.Unlock()
+	if len(seen) != 30 {
+		t.Fatalf("%d failures, want 30", len(seen))
+	}
+	for _, f := range seen {
+		log := f.Row.AttemptLog
+		if f.Row.Attempts != 1 || len(log) != 1 {
+			t.Fatalf("row %d: %d attempts, log %+v", f.Row.Seq, f.Row.Attempts, log)
+		}
+		if a := log[0]; a.Attempt != 1 || a.Vendor != "fake-a" || a.Lane != core.LaneBatch || a.Status != "error" || a.ErrorKind != core.ErrExpired {
+			t.Fatalf("row %d: attempt %+v", f.Row.Seq, a)
+		}
+	}
+}
+
+// A failure handed again after its rows were planned into another chunk (a repeat read of the old chunk) moves none
+// of them: each move checks the row's chunk too, so the rows stay running on fake-b.
+func TestOutcomeStaleFailure(t *testing.T) {
+	o := watchFailures(t)
 	h, job := expireRun(t, nil)
-	if n := len(h.ledgerRows(t, job.ID)); n != 100 {
-		t.Fatalf("%d ledger rows, want 100", n)
+	second := h.chunkOn(t, job.ID, "fake-b@batch")
+	o.mu.Lock()
+	first := o.first
+	o.mu.Unlock()
+	if len(first.failed) != 30 {
+		t.Fatalf("%d failures in the first call, want 30", len(first.failed))
 	}
-	if n := sqlInt(t, h.srv, `SELECT count(*) FROM batch_rows WHERE job_id = $1 AND attempts = 1 AND jsonb_array_length(attempt_log) = 1
-		AND excluded = ARRAY['fake-a@batch'] AND state = 'running'`, job.ID); n != 30 {
-		t.Fatalf("%d rows moved once with one attempt, want 30", n)
+	if err := o.Outcome.RowsFailed(context.Background(), first.tick, &first.job, first.failed); err != nil {
+		t.Fatal(err)
 	}
-	if j := h.getJob(t, job.ID); j.Counts != (core.RowCounts{Total: 100, Running: 30, Succeeded: 70}) {
-		t.Fatalf("job counts %+v", j.Counts)
+	if n := sqlInt(t, h.srv, `SELECT count(*) FROM batch_rows WHERE job_id = $1 AND state = 'running' AND chunk_id = $2`,
+		job.ID, second.ID); n != 30 {
+		t.Fatalf("%d rows still running on fake-b, want 30", n)
 	}
-	if over := h.eventsOf(t, job.ID, "rows_failed_over"); len(over) != 1 || over[0].Rows != 30 {
+	if over := h.eventsOf(t, job.ID, "rows_failed_over"); len(over) != 1 {
 		t.Fatalf("rows_failed_over events %+v", over)
+	}
+}
+
+// A row whose only targets left are ones the plan never offers fails at once with its kind, and its job ends: a batch
+// entry whose vendor has no batch API, and one of a vendor the operation's vendors setting leaves out.
+func TestOutcomeNoOfferedTarget(t *testing.T) {
+	for _, c := range []struct {
+		name  string
+		setup func(t *testing.T) *sched
+	}{
+		{"vendor with no batch API", func(t *testing.T) *sched {
+			h := newSched(t, `{}`)
+			h.srv.MustCLI(t, "set", "model", "small-1", "--patch", twoBatchRoute, "--reason", "r")
+			return h
+		}},
+		{"vendor the operation leaves out", func(t *testing.T) *sched {
+			h := newTwoBatch(t)
+			h.srv.MustCLI(t, "set", "operation", "support.reply", "--patch", `{"settings":{"vendors":["fake-a"]}}`, "--reason", "r")
+			return h
+		}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			h := c.setup(t)
+			h.mem.setResults(expireOn("fake-a", 1))
+			job := h.start(t, batchOnlySpec, chatRows("a", "b", "c")...)
+			h.round(t)
+			h.pollChunk(t, h.onlyChunk(t, job.ID))
+			h.nextTick()
+			h.round(t)
+			if j := h.getJob(t, job.ID); j.State != core.JobCompleted || j.Counts != (core.RowCounts{Total: 3, Succeeded: 2, Failed: 1}) {
+				t.Fatalf("job %s %+v", j.State, j.Counts)
+			}
+			if n := sqlInt(t, h.srv, `SELECT count(*) FROM batch_rows WHERE job_id = $1 AND state = 'failed' AND error_kind = 'expired'
+				AND attempts = 1`, job.ID); n != 1 {
+				t.Fatalf("%d rows failed expired after one attempt, want 1", n)
+			}
+			if n := len(h.chunks(t, job.ID)); n != 1 {
+				t.Fatalf("%d chunks, want 1", n)
+			}
+		})
+	}
+}
+
+// failOnce is a store whose next AppendAttempts fails once it is armed.
+type failOnce struct {
+	core.Store
+	armed atomic.Bool
+}
+
+func (s *failOnce) AppendAttempts(ctx context.Context, jobID string, moves []core.RowMove) ([]int64, error) {
+	if s.armed.CompareAndSwap(true, false) {
+		return nil, errors.New("the store is down")
+	}
+	return s.Store.AppendAttempts(ctx, jobID, moves)
+}
+
+// A stall whose rows could not be written leaves its chunk running, so the next poll releases them and abandons it:
+// no row stays running in an abandoned chunk, and each row keeps one ledger row.
+func TestOutcomeStallAfterFailedWrite(t *testing.T) {
+	st := &failOnce{}
+	h := newTwoBatch(t, func(p *api.Parts) { st.Store = p.Store; p.Store = st })
+	h.mem.setScript(memStatus{st: core.VendorBatchStatus{State: "running", Total: 3}})
+	job := h.start(t, replySpec, chatRows("a", "b", "c")...)
+	h.round(t)
+	c := h.onlyChunk(t, job.ID)
+	at := c.SubmittedAt.Add(25 * time.Hour)
+
+	st.armed.Store(true)
+	h.stallAt(t, job, c, at)
+	h.round(t)
+	if c := h.onlyChunk(t, job.ID); c.State != core.ChunkRunning || h.rowsIn(t, job.ID, core.RowRunning) != 3 {
+		t.Fatalf("chunk after the failed write %+v", c)
+	}
+
+	h.stallAt(t, job, c, at.Add(time.Minute))
+	h.round(t)
+	if c := h.chunkOn(t, job.ID, "fake-a@batch"); c.State != core.ChunkAbandoned || c.Error != "stalled" {
+		t.Fatalf("stalled chunk %+v", c)
+	}
+	if again := h.chunkOn(t, job.ID, "fake-b@batch"); again.Rows != 3 {
+		t.Fatalf("fake-b's chunk %+v", again)
+	}
+	if n := len(h.ledgerRows(t, job.ID)); n != 3 {
+		t.Fatalf("%d ledger rows, want 3", n)
+	}
+}
+
+// A vendor batch bobr cancelled to run its rows on a faster lane (escalation's cancel_ahead) sends each row back with
+// every batch target excluded, in one rows_failed_over event, and the next plan puts them on fake-a@sync.
+func TestOutcomeCancelAhead(t *testing.T) {
+	h := newTwoBatch(t)
+	h.mem.setScript(memStatus{st: core.VendorBatchStatus{State: "running", Total: 3}})
+	job := h.start(t, replySpec, chatRows("a", "b", "c")...)
+	h.round(t)
+	c := h.onlyChunk(t, job.ID)
+	sqlExec(t, h.srv, `UPDATE batch_chunks SET error = 'cancel_ahead', cancel_requested_at = now() WHERE id = $1`, c.ID)
+	h.mem.setScript(memStatus{st: core.VendorBatchStatus{State: "canceled", Total: 3}})
+	h.mem.setResults(func(b memBatch) ([]core.BatchResult, error) {
+		out := make([]core.BatchResult, len(b.Items))
+		for i, it := range b.Items {
+			out[i] = core.BatchResult{CustomID: it.CustomID, Status: "canceled"}
+		}
+		return out, nil
+	})
+	h.pollChunk(t, c)
+	if n := sqlInt(t, h.srv, `SELECT count(*) FROM batch_rows WHERE job_id = $1 AND excluded @> ARRAY['fake-a@batch', 'fake-b@batch']
+		AND cardinality(excluded) = 2`,
+		job.ID); n != 3 {
+		t.Fatalf("%d rows excluding both batch targets, want 3", n)
+	}
+	if over := h.eventsOf(t, job.ID, "rows_failed_over"); len(over) != 1 || !jsonEqual(over[0].Detail, `{"from":"fake-a@batch","kind":"canceled","rows":3}`) {
+		t.Fatalf("rows_failed_over events %+v", over)
+	}
+	if fast := h.chunkOn(t, job.ID, "fake-a@sync"); fast.Rows != 3 {
+		t.Fatalf("fake-a's sync chunk %+v", fast)
+	}
+}
+
+// One chunk failing rows with two kinds writes one rows_failed_over event per kind.
+func TestOutcomeTwoKinds(t *testing.T) {
+	h := newTwoBatch(t)
+	h.mem.setResults(func(b memBatch) ([]core.BatchResult, error) {
+		out := memAnswers(b)
+		out[1] = core.BatchResult{CustomID: b.Items[1].CustomID, Status: "errored",
+			Err: &core.VendorError{Kind: core.ErrRateLimit, HTTPStatus: 429, Message: "slow down"}}
+		out[2] = core.BatchResult{CustomID: b.Items[2].CustomID, Status: "expired"}
+		return out, nil
+	})
+	job := h.start(t, replySpec, chatRows("a", "b", "c")...)
+	h.round(t)
+	h.pollChunk(t, h.onlyChunk(t, job.ID))
+	over := h.eventsOf(t, job.ID, "rows_failed_over")
+	if len(over) != 2 {
+		t.Fatalf("rows_failed_over events %+v", over)
+	}
+	for _, want := range []string{`{"from":"fake-a@batch","kind":"rate_limit","rows":1}`, `{"from":"fake-a@batch","kind":"expired","rows":1}`} {
+		if !slices.ContainsFunc(over, func(e core.BatchEvent) bool { return jsonEqual(e.Detail, want) }) {
+			t.Errorf("no rows_failed_over event %s in %+v", want, over)
+		}
 	}
 }
 
@@ -536,6 +826,10 @@ func TestOutcomeIngestRelease(t *testing.T) {
 	if n := len(h.ledgerRows(t, job.ID)); n != 0 {
 		t.Fatalf("%d ledger rows before the release", n)
 	}
+	// One Warn line at the read that saw the vendor end; the retries are Debug lines.
+	if lines := logs.matching("they are read again at the next poll"); len(lines) != 1 {
+		t.Fatalf("Warn lines of a failed read %q", lines)
+	}
 
 	h.clock.at(ended.Add(6 * time.Hour))
 	h.round(t)
@@ -555,7 +849,8 @@ func TestOutcomeIngestRelease(t *testing.T) {
 		}
 	}
 	lines := logs.matching("results could not be read for 6 hours")
-	if len(lines) != 1 || !strings.Contains(lines[0], "chunk "+c.ID) || !strings.Contains(lines[0], "3 rows released") {
+	if len(lines) != 1 || !strings.Contains(lines[0], "chunk "+c.ID) || strings.Count(lines[0], c.ID) != 1 ||
+		!strings.Contains(lines[0], "3 rows released: the results were not read: ") {
 		t.Fatalf("Warn lines %q", lines)
 	}
 }

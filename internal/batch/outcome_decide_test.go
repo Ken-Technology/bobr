@@ -30,10 +30,24 @@ func failedOnB(n int, kind core.ErrorKind) core.BatchAttempt {
 	return core.BatchAttempt{Attempt: n, Lane: core.LaneSync, Vendor: "vendor-b", VendorModel: "m-b", Status: "error", ErrorKind: kind}
 }
 
+// offeredKeys are the keys of decideModel's entries on the job's lanes: what the plan offers when every vendor has a
+// batch API and the operation names no vendors.
+func offeredKeys(job core.BatchJob) []string {
+	var out []string
+	for _, lane := range jobLanes(&job) {
+		for _, tier := range LaneRoute(decideModel(nil).Route, nil, lane) {
+			for _, rv := range tier.Vendors {
+				out = append(out, core.TargetKey{Vendor: rv.Vendor, VendorModel: rv.VendorModel, Lane: lane}.String())
+			}
+		}
+	}
+	return out
+}
+
 // Each failure kind follows its route entry's rule: the defaults' next vendor queues the row with the target
-// excluded, stop fails it, retry allows the target twice; the 4th attempt and a row with no target left fail with
-// the kind and message; a cancel bobr asked queues the row (after cancel_ahead off every batch target), and the
-// caller's cancel fails it.
+// excluded, stop fails it, retry allows the target twice; the 4th attempt and a row with no target left (among the
+// targets the plan offers, not the model's whole route) fail with the kind and message; a cancel bobr asked queues
+// the row (after cancel_ahead off every batch target), and the caller's cancel fails it.
 func TestDecide(t *testing.T) {
 	asked := time.Date(2026, 11, 25, 12, 0, 0, 0, time.UTC)
 	running := core.BatchJob{State: core.JobRunning, Spec: core.BatchJobSpec{Lanes: []string{core.LaneBatch, core.LaneSync}}}
@@ -57,6 +71,7 @@ func TestDecide(t *testing.T) {
 		ch       core.BatchChunk
 		on       map[core.ErrorKind]core.Action
 		excluded []string
+		targets  []string            // what the plan offers; offeredKeys(job) when nil
 		attempts []core.BatchAttempt // before this failure, which decide gets appended
 		kind     core.ErrorKind
 		want     move
@@ -91,8 +106,13 @@ func TestDecide(t *testing.T) {
 			kind: core.ErrServer, want: failed},
 		{name: "a target left in the job's lanes", job: batchOnly, ch: chunk, excluded: []string{"vendor-a@sync"},
 			kind: core.ErrServer, want: queued("vendor-a@batch")},
-		{name: "every lane when the job names none", job: core.BatchJob{State: core.JobRunning}, ch: chunk,
-			excluded: []string{"vendor-b@batch", "vendor-a@sync"}, kind: core.ErrServer, want: queued("vendor-a@batch")},
+		{name: "a target the plan does not offer is not left", job: running, ch: chunk, targets: []string{"vendor-a@batch", "vendor-a@sync"},
+			excluded: []string{"vendor-a@sync"}, kind: core.ErrServer, want: failed},
+		{name: "an offered target left", job: running, ch: chunk, targets: []string{"vendor-a@batch", "vendor-b@sync"},
+			excluded: []string{"vendor-a@sync"}, kind: core.ErrServer, want: queued("vendor-a@batch")},
+		{name: "nothing offered", job: running, ch: chunk, targets: []string{}, kind: core.ErrExpired, want: failed},
+		{name: "retry with its own target no longer offered", job: running, ch: chunk, on: retry(core.ErrExpired),
+			targets: []string{"vendor-b@batch"}, excluded: []string{"vendor-b@batch"}, kind: core.ErrExpired, want: failed},
 		{name: "canceled after cancel_ahead", job: running, ch: ahead, kind: core.ErrCanceled, want: queued("vendor-a@batch", "vendor-b@batch")},
 		{name: "unanswered after cancel_ahead", job: running, ch: ahead, kind: core.ErrExpired, want: queued("vendor-a@batch", "vendor-b@batch")},
 		{name: "cancel_ahead with no fast lane", job: batchOnly, ch: ahead, kind: core.ErrCanceled, want: failed},
@@ -105,30 +125,17 @@ func TestDecide(t *testing.T) {
 			row := core.BatchRow{Seq: 7, State: core.RowRunning, Attempts: len(c.attempts), AttemptLog: c.attempts, Excluded: c.excluded}
 			attempts := append(slices.Clone(c.attempts), core.BatchAttempt{Attempt: len(c.attempts) + 1, Lane: c.ch.Lane, Vendor: c.ch.Vendor,
 				VendorModel: c.ch.VendorModel, Status: "error", ErrorKind: c.kind})
-			got := decide(c.job, c.ch, decideModel(c.on), row, attempts, &core.VendorError{Kind: c.kind, Message: "the vendor's words"})
+			targets := c.targets
+			if targets == nil {
+				targets = offeredKeys(c.job)
+			}
+			got := decide(c.job, c.ch, decideModel(c.on), row, attempts, &core.VendorError{Kind: c.kind, Message: "the vendor's words"}, targets)
 			want := c.want
 			want.kind, want.message = c.kind, "the vendor's words"
 			if got.state != want.state || !slices.Equal(got.exclude, want.exclude) || got.kind != want.kind || got.message != want.message {
 				t.Fatalf("decide = %+v, want %+v", got, want)
 			}
 		})
-	}
-}
-
-// A failure the recorder hands before its attempt is appended is counted once with it; one recorded by an earlier
-// read (the row changed after it joined the chunk) is not counted again.
-func TestAttemptsOfCountsOnce(t *testing.T) {
-	made := time.Date(2026, 11, 25, 12, 0, 0, 0, time.UTC)
-	c := &core.BatchChunk{ID: "c2", Lane: core.LaneBatch, Vendor: "vendor-a", VendorModel: "m-a", CreatedAt: made}
-	earlier := failedOn(1, core.ErrExpired)
-	fresh := RowFailure{Row: core.BatchRow{Attempts: 1, AttemptLog: []core.BatchAttempt{earlier}, UpdatedAt: made}, Chunk: c, Kind: core.ErrExpired}
-	if got := attemptsOf(fresh, c); len(got) != 2 || got[1].Attempt != 2 || got[1].ErrorKind != core.ErrExpired {
-		t.Fatalf("a row unchanged since it joined the chunk: %+v", got)
-	}
-	held := fresh
-	held.Row.UpdatedAt = made.Add(time.Second)
-	if got := attemptsOf(held, c); len(got) != 1 {
-		t.Fatalf("a row whose attempt here is recorded: %+v", got)
 	}
 }
 

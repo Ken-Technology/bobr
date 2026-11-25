@@ -8,6 +8,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"time"
 
 	"github.com/Ken-Technology/bobr/internal/core"
@@ -258,8 +259,9 @@ func (rc *recorder) triedHere(row core.BatchRow) (core.BatchAttempt, bool) {
 }
 
 // record records the attempts in one store write, then hands the failed rows whose attempt it recorded, and
-// again, to the Outcome step together. A row's admission leaves the book only once its move applied: a failed
-// write leaves it, with its Settle, for the retry.
+// again, to the Outcome step together, each row as its move left it: its attempt here last in its attempt log. A
+// row's admission leaves the book only once its move applied: a failed write leaves it, with its Settle, for the
+// retry.
 func (rc *recorder) record(ctx context.Context, as []attempt, again []RowFailure) error {
 	moved, err := recordAttempts(ctx, rc.tk, as)
 	if err != nil {
@@ -272,7 +274,10 @@ func (rc *recorder) record(ctx context.Context, as []attempt, again []RowFailure
 		}
 		book.take(rc.c.ID, a.Row.Seq) // settled by recordAttempts
 		if a.Move.To == core.RowRunning {
-			failed = append(failed, rc.failure(a.Row, a.Kind, a.Message))
+			row := a.Row
+			row.Attempts++
+			row.AttemptLog = append(slices.Clone(row.AttemptLog), *a.Move.Attempt)
+			failed = append(failed, rc.failure(row, a.Kind, a.Message))
 		}
 	}
 	if len(failed) == 0 {

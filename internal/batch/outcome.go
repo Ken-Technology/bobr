@@ -7,6 +7,7 @@ import (
 	"context"
 	"fmt"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/Ken-Technology/bobr/internal/core"
@@ -56,8 +57,10 @@ type move struct {
 }
 
 // decide is a failed row's move. ch is the chunk it failed in, model the spec of the chunk's model, attempts the
-// row's attempt log with this failure in it, verr the failure.
-func decide(job core.BatchJob, ch core.BatchChunk, model core.ModelSpec, row core.BatchRow, attempts []core.BatchAttempt, verr *core.VendorError) move {
+// row's attempt log with this failure in it, verr the failure, targets the keys of the targets the plan offers the
+// row's group (offers): a row none of them is left for fails.
+func decide(job core.BatchJob, ch core.BatchChunk, model core.ModelSpec, row core.BatchRow, attempts []core.BatchAttempt, verr *core.VendorError,
+	targets []string) move {
 	t := core.TargetKey{Vendor: ch.Vendor, VendorModel: ch.VendorModel, Lane: ch.Lane}
 	failed := move{state: core.RowFailed, kind: verr.Kind, message: verr.Message}
 	m := move{state: core.RowQueued, exclude: []string{t.String()}, kind: verr.Kind, message: verr.Message}
@@ -87,7 +90,7 @@ func decide(job core.BatchJob, ch core.BatchChunk, model core.ModelSpec, row cor
 		return failed
 	}
 	excluded := append(slices.Clone(row.Excluded), m.exclude...)
-	if !targetLeft(job, model, excluded) {
+	if !targetLeft(targets, excluded) {
 		return failed
 	}
 	return m
@@ -116,40 +119,31 @@ func failuresOn(attempts []core.BatchAttempt, t core.TargetKey) int {
 	return n
 }
 
-// targetLeft reports whether a target of the model's route in the job's lanes is not in excluded.
-func targetLeft(job core.BatchJob, model core.ModelSpec, excluded []string) bool {
-	for _, lane := range jobLanes(&job) {
-		for _, tier := range LaneRoute(model.Route, nil, lane) {
-			for _, rv := range tier.Vendors {
-				if !slices.Contains(excluded, (core.TargetKey{Vendor: rv.Vendor, VendorModel: rv.VendorModel, Lane: lane}).String()) {
-					return true
-				}
-			}
+// targetLeft reports whether one of targets is not in excluded.
+func targetLeft(targets, excluded []string) bool {
+	return slices.ContainsFunc(targets, func(k string) bool { return !slices.Contains(excluded, k) })
+}
+
+// offeredTo are the keys of the targets the plan offers a row's group on the job's lanes (offers), resolved once
+// per group and kept in seen; none for a group that no longer resolves, whose rows then have no target left.
+func offeredTo(ctx context.Context, t *Tick, job *core.BatchJob, snap *core.Snapshot, row core.BatchRow, seen map[groupKey][]string) ([]string, error) {
+	k := groupKey{row.Tenant, row.Entity, row.Unit}
+	if keys, ok := seen[k]; ok {
+		return keys, nil
+	}
+	res, err := resolveGroup(ctx, t, job, snap, k)
+	if err != nil && ctx.Err() != nil {
+		return nil, ctx.Err() // shutting down: no row moves, and the next read hands them again
+	}
+	var keys []string
+	if err == nil {
+		offered, _ := offers(t.Env, job, snap, res, jobLanes(job))
+		for _, o := range offered {
+			keys = append(keys, core.TargetKey{Vendor: o.rv.Vendor, VendorModel: o.rv.VendorModel, Lane: o.lane}.String())
 		}
 	}
-	return false
-}
-
-// attemptsOf is a failed row's attempt log with its failure in c counted once: the recorder hands a row as it was
-// before the attempt was appended, except when the attempt was recorded by an earlier read (heldIn).
-func attemptsOf(f RowFailure, c *core.BatchChunk) []core.BatchAttempt {
-	if c == nil || heldIn(f.Row, c) {
-		return f.Row.AttemptLog
-	}
-	return append(slices.Clone(f.Row.AttemptLog), core.BatchAttempt{Attempt: f.Row.Attempts + 1, Lane: c.Lane, Vendor: c.Vendor,
-		VendorModel: c.VendorModel, Tier: c.Tier, Status: "error", ErrorKind: f.Kind})
-}
-
-// heldIn reports whether row's attempt log already ends with an attempt that failed in chunk c: its newest attempt
-// failed on c's target, and the row changed after it joined c (CreateChunk stamps the row and the chunk in one
-// transaction, so an unchanged row has no attempt there yet).
-func heldIn(row core.BatchRow, c *core.BatchChunk) bool {
-	if len(row.AttemptLog) == 0 {
-		return false
-	}
-	last := row.AttemptLog[len(row.AttemptLog)-1]
-	return last.Attempt == row.Attempts && last.Status != "ok" && last.Vendor == c.Vendor && last.VendorModel == c.VendorModel &&
-		last.Lane == c.Lane && row.UpdatedAt.After(c.CreatedAt)
+	seen[k] = keys
+	return keys, nil
 }
 
 // failedOver is the detail of a rows_failed_over event.
@@ -174,8 +168,10 @@ type overKey struct {
 }
 
 // RowsFailed decides each failed row's move and applies them in one write, by compare-and-set from the row's
-// state: a row handed twice moves once. A whole vendor batch that failed writes vendor_failed first, once per chunk.
-// The rows that went back to queued write one rows_failed_over event per chunk and kind.
+// state and chunk: a row handed twice moves once, and a row that left the chunk it failed in is not moved. Each row
+// arrives with its failed attempt in its attempt log (the recorder's). A whole vendor batch that failed writes
+// vendor_failed first, once per chunk. The rows that went back to queued write one rows_failed_over event per chunk
+// and kind.
 func (o *outcomeStep) RowsFailed(ctx context.Context, t *Tick, job *core.BatchJob, failed []RowFailure) error {
 	if len(failed) == 0 {
 		return nil
@@ -185,6 +181,7 @@ func (o *outcomeStep) RowsFailed(ctx context.Context, t *Tick, job *core.BatchJo
 		return err
 	}
 	o.vendorFailed(ctx, t, job, failed)
+	offered := map[groupKey][]string{}
 	moves := make([]core.RowMove, 0, len(failed))
 	var extra [][]core.RowMove // the k-th exclusion past the first of each row, as running -> running moves
 	over := map[int64]overKey{}
@@ -198,12 +195,17 @@ func (o *outcomeStep) RowsFailed(ctx context.Context, t *Tick, job *core.BatchJo
 			moves = append(moves, core.RowMove{Seq: f.Row.Seq, From: from, To: core.RowFailed, ErrorKind: f.Kind, ErrorMessage: cut(f.Message, maxMessage)})
 			continue
 		}
-		m := decide(*job, ch, snap.Models[ch.Model], f.Row, attemptsOf(f, f.Chunk), &core.VendorError{Kind: f.Kind, Message: f.Message})
+		targets, err := offeredTo(ctx, t, job, snap, f.Row, offered)
+		if err != nil {
+			return err
+		}
+		m := decide(*job, ch, snap.Models[ch.Model], f.Row, f.Row.AttemptLog, &core.VendorError{Kind: f.Kind, Message: f.Message}, targets)
 		if m.state != core.RowQueued {
-			moves = append(moves, core.RowMove{Seq: f.Row.Seq, From: from, To: core.RowFailed, ErrorKind: m.kind, ErrorMessage: cut(m.message, maxMessage)})
+			moves = append(moves, core.RowMove{Seq: f.Row.Seq, From: from, FromChunk: ch.ID, To: core.RowFailed, ErrorKind: m.kind,
+				ErrorMessage: cut(m.message, maxMessage)})
 			continue
 		}
-		rm := core.RowMove{Seq: f.Row.Seq, From: from, To: core.RowQueued}
+		rm := core.RowMove{Seq: f.Row.Seq, From: from, FromChunk: ch.ID, To: core.RowQueued}
 		if len(m.exclude) > 0 {
 			rm.Exclude = m.exclude[0]
 		}
@@ -211,7 +213,7 @@ func (o *outcomeStep) RowsFailed(ctx context.Context, t *Tick, job *core.BatchJo
 			if i == len(extra) {
 				extra = append(extra, nil)
 			}
-			extra[i] = append(extra[i], core.RowMove{Seq: f.Row.Seq, From: from, To: from, Exclude: k})
+			extra[i] = append(extra[i], core.RowMove{Seq: f.Row.Seq, From: from, FromChunk: ch.ID, To: from, Exclude: k})
 		}
 		moves = append(moves, rm)
 		over[f.Row.Seq] = overKey{chunk: ch.ID, from: core.TargetKey{Vendor: ch.Vendor, VendorModel: ch.VendorModel, Lane: ch.Lane}.String(), kind: f.Kind}
@@ -289,32 +291,45 @@ func (o *outcomeStep) vendorFailed(ctx context.Context, t *Tick, job *core.Batch
 }
 
 // IngestFailed retries an ended vendor batch's results at each poll for 6 hours from the vendor's end (the chunk's
-// ended_at). Then the chunk is abandoned and its unanswered rows released: each gets a failed attempt of kind
-// bad_output and follows its rule.
-func (o *outcomeStep) IngestFailed(ctx context.Context, t *Tick, job *core.BatchJob, c core.BatchChunk, err error) error {
+// ended_at): one Warn line at the read that saw the vendor end, a Debug line at each retry. Then the chunk's
+// unanswered rows are released, each with a failed attempt of kind bad_output that follows its rule, and the chunk
+// is abandoned.
+func (o *outcomeStep) IngestFailed(ctx context.Context, t *Tick, job *core.BatchJob, c core.BatchChunk, readErr error) error {
 	if c.EndedAt == nil || t.Now.Before(c.EndedAt.Add(unreadRelease)) {
-		return failRows{}.IngestFailed(ctx, t, job, c, err)
+		log := t.log().Debug
+		if c.EndedAt == nil || t.Now.Sub(*c.EndedAt) < pollFirst/2 { // ended_at is stamped in the round of the first read
+			log = t.log().Warn
+		}
+		log("batch: the results of a vendor batch could not be read; they are read again at the next poll", "job", job.ID, "chunk", c.ID, "err", readErr)
+		return t.store().SetChunkPoll(ctx, c.ID, t.Now.Add(pollFirst), int(pollFirst/time.Second))
 	}
-	snap, sErr := t.registry().Snapshot(job.Project)
-	if sErr != nil {
-		return sErr
+	snap, err := t.registry().Snapshot(job.Project)
+	if err != nil {
+		return err
 	}
-	moved, mErr := t.store().MoveChunk(ctx, c.ID, c.State, core.ChunkAbandoned, core.ChunkMove{})
-	if mErr != nil {
-		return ignoreConflict(mErr) // another process moved it first
+	rows, err := runningRows(ctx, t, c.ID)
+	if err != nil {
+		return err
 	}
-	rows, rErr := runningRows(ctx, t, moved.ID)
-	if rErr != nil {
-		return rErr
+	if err := release(ctx, t, job, snap, &c, rows, core.ErrBadOutput, msgUnread); err != nil {
+		return err
 	}
-	t.log().Warn(fmt.Sprintf("batch: chunk %s: results could not be read for 6 hours; %d rows released: %v", c.ID, len(rows), err), "job", job.ID)
-	return release(ctx, t, job, snap, moved, rows, core.ErrBadOutput, msgUnread)
+	if len(rows) > 0 {
+		t.log().Warn(fmt.Sprintf("batch: chunk %s: results could not be read for 6 hours; %d rows released: %s", c.ID, len(rows),
+			strings.TrimPrefix(readErr.Error(), "chunk "+c.ID+": ")), "job", job.ID)
+	}
+	_, err = t.store().MoveChunk(ctx, c.ID, c.State, core.ChunkAbandoned, core.ChunkMove{})
+	return ignoreConflict(err) // another process moved it first
 }
 
 // Polled is the stall guard: a vendor batch the vendor still runs at its submit time plus its window plus one hour
-// is cancelled at the vendor, its chunk abandoned (error stalled), and its unanswered rows released with a failed
-// attempt of kind timeout. A cancel the vendor refuses is a Warn line; the rest goes on. A late answer is
+// is cancelled at the vendor, its unanswered rows released with a failed attempt of kind timeout, and its chunk
+// abandoned (error stalled). A cancel the vendor refuses is a Warn line; the rest goes on. A late answer is
 // escalation's to take.
+//
+// Here and in IngestFailed the rows go before the chunk: every write is idempotent, and a failure between them
+// leaves the chunk running for the next poll to finish, where an abandoned chunk is never polled again and would
+// hold its rows running for good.
 func (o *outcomeStep) Polled(ctx context.Context, t *Tick, job *core.BatchJob, c core.BatchChunk, st core.VendorBatchStatus) error {
 	switch st.State {
 	case "ended", "expired", "canceled", "failed":
@@ -344,16 +359,17 @@ func (o *outcomeStep) Polled(ctx context.Context, t *Tick, job *core.BatchJob, c
 				"err", redact.Text(err.Error(), tg.APIKey))
 		}
 	}
-	stalled := chunkStalled
-	moved, err := t.store().MoveChunk(ctx, c.ID, core.ChunkRunning, core.ChunkAbandoned, core.ChunkMove{CancelRequestedAt: &t.Now, Error: &stalled})
-	if err != nil {
-		return ignoreConflict(err) // another process moved it first
-	}
-	rows, err := runningRows(ctx, t, moved.ID)
+	rows, err := runningRows(ctx, t, c.ID)
 	if err != nil {
 		return err
 	}
-	return release(ctx, t, job, snap, moved, rows, core.ErrTimeout, msgStalled)
+	asked, stalled := t.Now, chunkStalled
+	c.CancelRequestedAt, c.Error = &asked, stalled
+	if err := release(ctx, t, job, snap, &c, rows, core.ErrTimeout, msgStalled); err != nil {
+		return err
+	}
+	_, err = t.store().MoveChunk(ctx, c.ID, core.ChunkRunning, core.ChunkAbandoned, core.ChunkMove{CancelRequestedAt: &asked, Error: &stalled})
+	return ignoreConflict(err) // another process moved it first
 }
 
 // runningRows are the rows still running in a chunk.
