@@ -1,0 +1,96 @@
+# Copyright 2026 The bobr Authors
+# SPDX-License-Identifier: Apache-2.0
+
+# The evals demo: two more models on the fake vendors, two judge models, the operation support.reply
+# with a second variant, the rubric helpful with its two judges, and three suites on the dataset
+# support-gold.
+#
+# It assumes the first-call steps ran: vendors fake-a and fake-b, model small-1, group support and
+# operation support.reply. The variant concise has weight 0, so production stays on default. judge-1
+# is priced so 34 judge calls on the fake vendor's default usage cost about $0.11. Apply it with:
+# bobr apply examples/evals/demo.yaml --reason "eval demo"
+#
+# Every name here is invented.
+kind: model
+name: small-2
+spec:
+  types: [chat]
+  price: {input: 1, output: 2}
+  route:
+    - vendors: [{vendor: fake-a, vendor_model: small-2}]
+    - vendors: [{vendor: fake-b, vendor_model: small-2}]
+---
+kind: model
+name: judge-1
+spec:
+  family: judge
+  types: [chat]
+  capabilities: {json_schema: true}
+  price: {input: 100, output: 400}
+  route:
+    - vendors: [{vendor: fake-a, vendor_model: judge-1}]
+---
+kind: model
+name: judge-pair
+spec:
+  family: judge
+  types: [chat]
+  capabilities: {json_schema: true}
+  price: {input: 100, output: 400}
+  route:
+    - vendors: [{vendor: fake-a, vendor_model: judge-pair}]
+---
+kind: operation
+name: support.reply
+spec:
+  group: support
+  type: chat
+  settings: {model: small-1, thinking: low, max_tokens: 512}
+  variants:
+    - {name: default, weight: 100}
+    - {name: concise, weight: 0, settings: {max_tokens: 256}}
+---
+kind: rubric
+name: helpful
+spec:
+  instructions: Judge only the reply to the customer's last message.
+  criteria:
+    - name: helpful
+      question: Does the reply answer what the customer asked?
+      choices: [{key: "yes", score: 1}, {key: "no", score: 0}]
+      ordinal: false
+  calibration: {min_labels: 10}
+---
+kind: judge
+name: helpful
+spec: {rubric: helpful, kind: classify, model: judge-1, max_tokens: 400, temperature: 0, reasoning: true}
+---
+kind: judge
+name: helpful-pair
+spec: {rubric: helpful, kind: pairwise, model: judge-pair, max_tokens: 400, temperature: 0, reasoning: true}
+---
+kind: suite
+name: support-smoke
+spec:
+  operation: support.reply
+  dataset: support-gold
+  scorers:
+    - {name: non-empty, type: regex, pattern: '\S'}
+---
+kind: suite
+name: support-quality
+spec:
+  operation: support.reply
+  dataset: support-gold
+  scorers:
+    - {name: non-empty, type: regex, pattern: '\S', required: true}
+    - {name: helpful, type: judge, judge: helpful}
+  gate: {min_n: 6, min: 0.5}
+---
+kind: suite
+name: support-pairwise
+spec:
+  operation: support.reply
+  dataset: support-gold
+  scorers:
+    - {name: helpful-pair, type: pairwise, judge: helpful-pair}

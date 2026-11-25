@@ -3,41 +3,183 @@
 
 package store
 
-// Cache task 04 replaces these stubs.
-
 import (
 	"context"
+	"encoding/json"
 	"time"
+
+	"github.com/jackc/pgx/v5"
 
 	"github.com/Ken-Technology/bobr/internal/core"
 )
 
-// PurgeCacheEntries is a stub: it answers ErrNotBuilt until cache task 04 merges.
+// The response cache's purge, expiry, size cap and stats. Entries write no change row, except a purge's,
+// which is an audited write like a key's.
+
+// expireBatch is the most entries one statement of DeleteExpiredCacheEntries deletes.
+const expireBatch = 10000
+
+// purgeWhere is the change row name and the WHERE clause, with its arguments, of the entries f selects in
+// project. f must hold exactly one of operation, tenant and all. A tenant selects its own entries and the
+// project-scope entries whose source call was the tenant's, so none of its text is left.
+func purgeWhere(project string, f core.CachePurgeFilter) (name, where string, args []any, err error) {
+	set := 0
+	for _, on := range []bool{f.Operation != "", f.Tenant != "", f.All} {
+		if on {
+			set++
+		}
+	}
+	switch {
+	case set != 1:
+		return "", "", nil, core.Errorf(core.ErrInvalid, "a purge takes exactly one of operation, tenant or all")
+	case f.Operation != "":
+		return "operation:" + f.Operation, `project = $1 AND operation = $2`, []any{project, f.Operation}, nil
+	case f.Tenant != "":
+		// The EXISTS reads calls by call_id (calls_call_id).
+		return "tenant:" + f.Tenant, `project = $1 AND (scope = $2 OR (scope = '` + core.CacheSharedScope + `' AND EXISTS (
+				SELECT 1 FROM calls c WHERE c.call_id = response_cache.source_call_id AND c.project = $1 AND c.tenant = $3)))`,
+			[]any{project, core.CacheScopeOfTenant(f.Tenant), f.Tenant}, nil
+	}
+	return "all", `project = $1`, []any{project}, nil
+}
+
+// PurgeCacheEntries deletes the project's entries f selects and writes one change row of kind cache in the
+// same transaction: its name is operation:<op>, tenant:<tenant> or all, and its after holds the filter and the
+// count. A purge that deletes nothing still writes its row. With dryRun it only counts, and the change is nil.
+// A filter that is not exactly one of the three, or an audit with no reason or actor, is ErrInvalid.
 func (s *PG) PurgeCacheEntries(ctx context.Context, project string, f core.CachePurgeFilter, dryRun bool, a core.Audit) (deleted int64, change *core.Change, err error) {
-	return 0, nil, ErrNotBuilt
+	name, where, args, err := purgeWhere(project, f)
+	if err != nil {
+		return 0, nil, err
+	}
+	if err := checkAudit(a); err != nil {
+		return 0, nil, err
+	}
+	if dryRun {
+		err := s.pool.QueryRow(ctx, `SELECT count(*) FROM response_cache WHERE `+where, args...).Scan(&deleted)
+		return deleted, nil, err
+	}
+	err = s.writeTx(ctx, []string{project}, func(tx pgx.Tx) error {
+		tag, err := tx.Exec(ctx, `DELETE FROM response_cache WHERE `+where, args...)
+		if err != nil {
+			return err
+		}
+		deleted = tag.RowsAffected()
+		after, err := json.Marshal(struct {
+			Filter  core.CachePurgeFilter `json:"filter"`
+			Deleted int64                 `json:"deleted"`
+		}{f, deleted})
+		if err != nil {
+			return err
+		}
+		change, err = auditedChange(ctx, tx, project, core.KindCache, name, nil, after, a)
+		return err
+	})
+	if err != nil {
+		return 0, nil, err
+	}
+	return deleted, change, nil
 }
 
-// DeleteExpiredCacheEntries is a stub: it answers ErrNotBuilt until cache task 04 merges.
+// DeleteExpiredCacheEntries deletes every entry whose expires_at is before now, in batches of 10,000 so no
+// statement holds many rows at once, and returns how many it deleted (on an error, how many before it).
 func (s *PG) DeleteExpiredCacheEntries(ctx context.Context, now time.Time) (int64, error) {
-	return 0, ErrNotBuilt
+	var total int64
+	for {
+		tag, err := s.pool.Exec(ctx, `
+			DELETE FROM response_cache WHERE key IN (SELECT key FROM response_cache WHERE expires_at < $1 LIMIT $2)`,
+			now, expireBatch)
+		if err != nil {
+			return total, err
+		}
+		total += tag.RowsAffected()
+		if tag.RowsAffected() < expireBatch {
+			return total, nil
+		}
+	}
 }
 
-// CacheBytesByProject is a stub: it answers ErrNotBuilt until cache task 04 merges.
+// CacheBytesByProject sums size_bytes per project; a project with no entries is not in the map.
 func (s *PG) CacheBytesByProject(ctx context.Context) (map[string]int64, error) {
-	return nil, ErrNotBuilt
+	rows, err := s.pool.Query(ctx, `SELECT project, sum(size_bytes)::bigint FROM response_cache GROUP BY project`)
+	if err != nil {
+		return nil, err
+	}
+	out := map[string]int64{}
+	var project string
+	var n int64
+	_, err = pgx.ForEachRow(rows, []any{&project, &n}, func() error {
+		out[project] = n
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
 }
 
-// EvictCacheEntries is a stub: it answers ErrNotBuilt until cache task 04 merges.
+// EvictCacheEntries keeps the project's most recently used entries (by last_hit_at, else created_at) whose
+// running total of bytes stays within target, and deletes the rest, in one statement. It returns how many
+// it deleted.
 func (s *PG) EvictCacheEntries(ctx context.Context, project string, target int64) (int64, error) {
-	return 0, ErrNotBuilt
+	tag, err := s.pool.Exec(ctx, `
+		WITH ranked AS (
+			SELECT key, sum(size_bytes) OVER (ORDER BY coalesce(last_hit_at, created_at) DESC, key) AS running
+			FROM response_cache WHERE project = $1
+		)
+		DELETE FROM response_cache r USING ranked WHERE r.key = ranked.key AND ranked.running > $2`, project, target)
+	if err != nil {
+		return 0, err
+	}
+	return tag.RowsAffected(), nil
 }
 
-// CacheEntryStats is a stub: it answers ErrNotBuilt until cache task 04 merges.
+// CacheEntryStats sums the project's entries and bytes per operation, by operation name ("" means every
+// operation). It reads what the table holds now, expired entries the sweep has not reached included.
 func (s *PG) CacheEntryStats(ctx context.Context, project, operation string) ([]core.CacheEntryStat, error) {
-	return nil, ErrNotBuilt
+	rows, err := s.pool.Query(ctx, `
+		SELECT operation, count(*), coalesce(sum(size_bytes), 0)::bigint FROM response_cache
+		WHERE project = $1 AND ($2::text = '' OR operation = $2)
+		GROUP BY operation ORDER BY operation`, project, operation)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (core.CacheEntryStat, error) {
+		var e core.CacheEntryStat
+		err := row.Scan(&e.Operation, &e.Entries, &e.Bytes)
+		return e, err
+	})
 }
 
-// CacheCallStats is a stub: it answers ErrNotBuilt until cache task 04 merges.
+// uuidPattern is the shape of a call id as cache_hit_of holds it. The stats cast cache_hit_of to uuid only
+// when it matches, inside a CASE, so Postgres never casts the empty string of a row that is not a hit.
+const uuidPattern = `^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`
+
+// CacheCallStats counts the project's calls that started in [since, until) by operation, cache status and
+// reason, ordered by the three ("" operation means every operation). A call counts once, however many
+// attempts it has. On hits it sums saved_usd, and the time saved: the latency of the newest ok attempt of the
+// source call minus the hit's own, never below 0 (0 when the source call is not in the ledger).
 func (s *PG) CacheCallStats(ctx context.Context, project, operation string, since, until time.Time) ([]core.CacheCallStat, error) {
-	return nil, ErrNotBuilt
+	rows, err := s.pool.Query(ctx, `
+		SELECT c.operation, c.cache_status, c.cache_reason,
+			count(DISTINCT c.call_id),
+			coalesce(sum(c.saved_usd), 0)::float8,
+			coalesce(sum(GREATEST(s.latency_ms - c.latency_ms, 0)), 0)::bigint
+		FROM calls c
+		LEFT JOIN LATERAL (
+			SELECT s.latency_ms FROM calls s
+			WHERE s.call_id = CASE WHEN c.cache_hit_of ~ '`+uuidPattern+`' THEN c.cache_hit_of::uuid END
+				AND s.project = c.project AND s.status = 'ok'
+			ORDER BY s.attempt DESC LIMIT 1
+		) s ON c.cache_status = 'hit'
+		WHERE c.project = $1 AND ($2::text = '' OR c.operation = $2) AND c.started_at >= $3 AND c.started_at < $4
+		GROUP BY 1, 2, 3 ORDER BY 1, 2, 3`, project, operation, since, until)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (core.CacheCallStat, error) {
+		var c core.CacheCallStat
+		err := row.Scan(&c.Operation, &c.Status, &c.Reason, &c.Calls, &c.SavedUSD, &c.SavedMS)
+		return c, err
+	})
 }
