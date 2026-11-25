@@ -13,7 +13,7 @@
 .pr .pr-warn{margin:0;font-size:13px;color:var(--amber)}
 .pr .pr-ell{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .pr .pr-badges{display:flex;flex-wrap:wrap;gap:4px;min-width:0}
-.pr .pr-title{display:inline-flex;align-items:center;gap:8px;min-width:0}
+.pr .pr-title{display:inline-flex;align-items:center;gap:8px;min-width:0;max-width:100%}
 .pr .pr-acts{display:flex;align-items:center;gap:8px;justify-content:flex-end}
 
 /* the list: rows edge to edge, a name indented by its folder depth (--d) */
@@ -30,8 +30,18 @@
 .pr .pr-folder:hover{background:var(--hover)}
 .pr .pr-list > :last-child,.pr .pr-list > [role=group]:last-child > :last-child{border-radius:0 0 10px 10px}
 
-/* the detail */
+/* the detail; on a phone, the back link, label chips and tabs the header has no room for */
+.pr .pr-pnav{flex:none;padding:6px 16px 0;border-bottom:1px solid var(--line)}
+.pr .pr-pnav-top{display:flex;align-items:center;gap:8px;min-height:30px}
+.pr .pr-pnav-top .sp{flex:1}
+.pr .pr-back{display:inline-flex;align-items:center;gap:4px;font-size:13.5px;color:var(--muted);white-space:nowrap}
+.pr .pr-back:hover{color:var(--text)}
+.pr .pr-back svg{transform:scaleX(-1)}
+.pr .pr-ptabs{height:40px;margin-left:0}
 .pr .pr-split{display:grid;grid-template-columns:minmax(260px,340px) minmax(0,1fr);gap:16px;align-items:start}
+.pr .pr-view > .cb{padding:4px 16px 16px}
+.pr .cb .pr-table :is(th,td):first-child{padding-left:0}
+.pr .cb .pr-table :is(th,td):last-child{padding-right:0}
 .pr .pr-vlist{display:flex;flex-direction:column}
 .pr .pr-ver{display:flex;flex-direction:column;gap:3px;padding:10px 16px;border-top:1px solid var(--line);font-size:13px;color:inherit}
 .pr a.pr-ver:hover{background:var(--hover)}
@@ -67,7 +77,7 @@
 .pr-dialog .pr-warn{margin:0;font-size:13px;color:var(--amber)}
 .pr-dialog .pr-checks{display:flex;flex-direction:column;gap:8px}
 .pr-dialog .pr-checklist{display:flex;flex-direction:column;gap:6px;margin:0;padding:0;list-style:none}
-.pr-dialog .pr-check{display:grid;grid-template-columns:80px 80px minmax(0,1fr);gap:8px;font-size:13px}
+.pr-dialog .pr-check{display:grid;grid-template-columns:80px 80px minmax(0,1fr);align-items:baseline;gap:8px;font-size:13px}
 
 /* editor hosts: the editor itself lives in each host's shadow root */
 .pr-code,.pr-merge{display:block;border:1px solid var(--line);border-radius:8px;background:var(--surface);overflow:hidden}
@@ -77,7 +87,8 @@
 .pr-varform{display:flex;flex-direction:column;gap:12px}
 
 @media (max-width:760px){
-  .pr .pr-row{grid-template-columns:minmax(0,1fr) auto 72px}
-  .pr .pr-row > :nth-child(4),.pr .pr-row > :nth-child(5){display:none}
+  /* name, labels and calls: each row is its own grid, so no track sizes to its content */
+  .pr .pr-row{grid-template-columns:minmax(0,1fr) minmax(0,1fr) 72px}
+  .pr .pr-row > :nth-child(3),.pr .pr-row > :nth-child(4),.pr .pr-row > :nth-child(5){display:none}
   .pr .pr-split,.pr .pr-diff{grid-template-columns:minmax(0,1fr)}
 }
