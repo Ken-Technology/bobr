@@ -303,3 +303,18 @@ func (b *bucket) wait(perMinute int) time.Duration {
 	// Multiply before dividing, so one token at 1 a minute is exactly 60 s and Retry-After reads 60, not 61.
 	return time.Duration((1 - b.tokens) * 60 * float64(time.Second) / float64(perMinute))
 }
+
+// CloseVendor ends the vendor circuit of one project's vendor on one credential ("" for the operator's key)
+// at once. Releasing a billing hold calls it: an admin says the account is paid, so the next call may try
+// the vendor now instead of after VendorCoolDown. The route circuits stay as they are.
+func (g *Gate) CloseVendor(project, vendor, credential string) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	vc := g.vendors[vendorKey{project, vendor, credential}]
+	if vc == nil || vc.openUntil.IsZero() {
+		return
+	}
+	vc.openUntil = time.Time{}
+	t := core.Target{Project: project, Vendor: vendor, Route: core.RouteVendor{Credential: credential}}
+	g.log.Info("vendor circuit closed", logArgs(t, "project", project, "vendor", vendor)...)
+}
