@@ -14,6 +14,9 @@ import (
 	"github.com/Ken-Technology/bobr/internal/ab/assign"
 	abjob "github.com/Ken-Technology/bobr/internal/ab/job"
 	"github.com/Ken-Technology/bobr/internal/adapter/anthropic"
+	"github.com/Ken-Technology/bobr/internal/adapter/deepgram"
+	"github.com/Ken-Technology/bobr/internal/adapter/mapped"
+	"github.com/Ken-Technology/bobr/internal/adapter/mistral"
 	"github.com/Ken-Technology/bobr/internal/adapter/openai"
 	"github.com/Ken-Technology/bobr/internal/adapter/wire"
 	obsalerts "github.com/Ken-Technology/bobr/internal/alerts"
@@ -146,6 +149,8 @@ func Wire(cfg config.Config, st core.Store, log *slog.Logger, version string) (a
 	}
 	p.Jobs = append(p.Jobs, respCache.HitsJob())
 	p.Closers = append(p.Closers, respCache.Close)
+	p.CacheAdmin = respcache.NewAdmin(p.Store, p.Clock)
+	p.Jobs = append(p.Jobs, respcache.SweepJob())
 	// The cache planner (internal/promptcache): one step per line. Cache tasks 07 (Fingerprint, Record),
 	// 12 (Source, Apply) and 13 (Hold) each change their own lines.
 	cachePlanner := promptcache.Chain{
@@ -207,6 +212,12 @@ func Wire(cfg config.Config, st core.Store, log *slog.Logger, version string) (a
 	p.MediaClient = outbound.NewClient(true) // caller URLs: private ranges refused, whatever BOBR_OUTBOUND_PRIVATE says
 
 	p.Adapters["wire"] = wire.New(client)
+
+	p.Adapters["deepgram"] = deepgram.New(client)
+
+	p.Adapters["mistral"] = mistral.New(client)
+
+	p.Adapters["mapped"] = mapped.New(client)
 
 	// observability: the spans and the analytics feed.
 	otelCaptures, _ := p.Capturer.(otel.CaptureReader)

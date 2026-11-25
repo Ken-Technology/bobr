@@ -176,7 +176,7 @@ func TestEvalWireErrors(t *testing.T) {
 	maxAnswer = 64
 	ve = call(wireURL, fakevendor.Reply{Body: `{"verdicts":[],"usage":{"units":1,"unit_kind":"vendor_unit"},"x":"` + strings.Repeat("a", 64) + `"}`})
 	maxAnswer = old
-	want(ve, core.ErrBadOutput, 200, "bobr: the wire answer is larger than 16 MiB")
+	want(ve, core.ErrBadOutput, 200, "bobr: the wire answer is larger than 32 MiB")
 
 	// A wrong key: the fake answers 401 in the wire envelope.
 	tg := evalTarget(wireURL)
