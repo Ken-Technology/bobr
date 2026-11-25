@@ -6,6 +6,8 @@ package modelcat
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"reflect"
@@ -15,6 +17,7 @@ import (
 
 	"github.com/Ken-Technology/bobr/internal/core"
 	"github.com/Ken-Technology/bobr/internal/registry"
+	"github.com/Ken-Technology/bobr/internal/store"
 )
 
 // catchupStore is catStore with model versions and change rows, newest first, for the catch-up pass.
@@ -22,7 +25,15 @@ type catchupStore struct {
 	*catStore
 	versions map[string]int64
 	changes  map[string][]core.Change
-	conflict bool // the next model write answers a version conflict
+	conflict bool             // the next model write answers a version conflict
+	movesErr map[string]error // ListMoves answers it for that family
+}
+
+func (c *catchupStore) ListMoves(ctx context.Context, project, family string) ([]core.Move, error) {
+	if err := c.movesErr[family]; err != nil {
+		return nil, err
+	}
+	return c.catStore.ListMoves(ctx, project, family)
 }
 
 func (c *catchupStore) GetObject(_ context.Context, project string, kind core.Kind, name string) (*core.Object, error) {
@@ -244,5 +255,73 @@ func TestCatchUpVersionConflict(t *testing.T) {
 	catchupRun(t, s)
 	if len(cs.puts) != 1 || len(cs.snap.Models["swift-3"].Route) != 2 {
 		t.Errorf("the next run did not catch up: puts %+v", cs.puts)
+	}
+}
+
+// Once the old model is deleted, a vendor whose price is carried (its prices are manual) takes the model's price,
+// never a zero one.
+func TestCatchUpOldModelGone(t *testing.T) {
+	s, cs := catchupSetup(t, catchupTwoTiers())
+	delete(cs.snap.Models, "swift-2")
+	cs.snap.Vendors["fake-b"] = core.VendorSpec{Adapter: "anthropic", Catalog: &core.VendorCatalog{Provider: "demo-b", Prices: "manual"}}
+	cs.listings = append(cs.listings, listing("fake-b", "swift-3", "acme/swift-3"))
+	catchupRun(t, s)
+	got := cs.snap.Models["swift-3"]
+	if len(cs.puts) != 1 || len(got.Route) != 2 {
+		t.Fatalf("puts %d, route %+v; want fake-b back in tier 2", len(cs.puts), got.Route)
+	}
+	if p := vendorPrice(got, "fake-b"); p.Input != 3 || p.Output != 12 {
+		t.Errorf("fake-b bills at %+v, want swift-3's input 3 and output 12", p)
+	}
+}
+
+// A vendor whose offer says it lacks a capability the model has stays out: the calls that use it would fail there.
+func TestCatchUpSkipsVendorLackingCapability(t *testing.T) {
+	s, cs := catchupSetup(t, catchupTwoTiers())
+	m := cs.snap.Models["swift-3"]
+	m.Capabilities.Tools = true
+	cs.snap.Models["swift-3"] = m
+	cs.offers[1].Capabilities = core.Capabilities{JSONSchema: true, Streaming: true} // demo-b: fake-b has no tools
+	cs.listings = append(cs.listings, listing("fake-b", "swift-3", "acme/swift-3"))
+	catchupRun(t, s)
+	if len(cs.puts) != 0 {
+		t.Fatalf("fake-b, which lacks tools, was put back: %+v", cs.puts)
+	}
+
+	cs.offers[1].Capabilities.Tools = true
+	catchupRun(t, s)
+	if len(cs.puts) != 1 || len(cs.snap.Models["swift-3"].Route) != 2 {
+		t.Errorf("fake-b has tools now and was not put back: puts %d, route %+v", len(cs.puts), cs.snap.Models["swift-3"].Route)
+	}
+}
+
+// The reason names the tier of the new route the vendor is back in, when a template tier before it is dropped.
+func TestCatchUpNamesNewTier(t *testing.T) {
+	template := append([]core.Tier{{Vendors: []core.RouteVendor{{Vendor: "fake-c", VendorModel: "swift-2"}}}}, catchupTwoTiers()...)
+	s, cs := catchupSetup(t, template)
+	cs.listings = append(cs.listings, listing("fake-b", "swift-3", "acme/swift-3"))
+	catchupRun(t, s)
+	if got := cs.snap.Models["swift-3"].Route; len(got) != 2 || got[1].Vendors[0].Vendor != "fake-b" {
+		t.Fatalf("route %+v, want fake-a then fake-b", got)
+	}
+	if r := cs.changes["swift-3"][0].Reason; r != "catch up: fake-b serves acme/swift-3 now; back in tier 2 as in swift-2's route" {
+		t.Errorf("reason %q", r)
+	}
+}
+
+// An error on one family is logged and the next goes on. A store method not built yet ends the loop, and a write
+// made before it still refreshes the snapshot.
+func TestCatchUpFamilyErrors(t *testing.T) {
+	s, cs := catchupSetup(t, catchupTwoTiers())
+	cs.snap.Families["alpha"] = core.FamilySpec{CatalogFamily: "acme/alpha", Current: "swift-2", Follow: "latest"}
+	cs.snap.Families["zeta"] = core.FamilySpec{CatalogFamily: "acme/zeta", Current: "swift-2", Follow: "latest"}
+	cs.movesErr = map[string]error{"alpha": errors.New("the database is gone"), "zeta": fmt.Errorf("moves: %w", store.ErrNotBuilt)}
+	cs.listings = append(cs.listings, listing("fake-b", "swift-3", "acme/swift-3"))
+	catchupRun(t, s)
+	if len(cs.puts) != 1 || cs.puts[0].Name != "swift-3" {
+		t.Fatalf("puts %+v, want swift-3 caught up after alpha's error", cs.puts)
+	}
+	if snap, err := s.registry.Snapshot("demo"); err != nil || len(snap.Models["swift-3"].Route) != 2 {
+		t.Errorf("the snapshot was not refreshed after the write: %v", err)
 	}
 }

@@ -29,8 +29,8 @@ func init() {
 
 // catchupPass catches up each family of the project, by name, one at a time. An error on one family is logged at
 // warning with its name and the next goes on; a version conflict skips the family until the next run. A store
-// method not built yet ends the pass with a debug log. After the last family, a pass that wrote refreshes the
-// project's snapshot once. A dry run writes nothing.
+// method not built yet ends the loop with a debug log. After the loop, a pass that wrote refreshes the project's
+// snapshot once. A dry run writes nothing.
 func catchupPass(ctx context.Context, s *Service, project string, _ *RunResult, opts RunOptions) error {
 	if opts.DryRun {
 		return nil
@@ -55,6 +55,7 @@ func catchupPass(ctx context.Context, s *Service, project string, _ *RunResult, 
 		}
 	}
 	wrote := false
+families:
 	for _, name := range slices.Sorted(maps.Keys(snap.Families)) {
 		ok, err := catchupFamily(ctx, s, project, snap, name, serving)
 		switch {
@@ -62,7 +63,7 @@ func catchupPass(ctx context.Context, s *Service, project string, _ *RunResult, 
 			wrote = wrote || ok
 		case errors.Is(err, store.ErrNotBuilt):
 			s.log.Debug("catch-up skipped: a store method is not built yet", "project", project, "family", name, "err", err)
-			return nil
+			break families // a write made before it still refreshes the snapshot
 		case errors.Is(err, core.ErrVersionConflict):
 			s.log.Debug(fmt.Sprintf("family %s's model changed during catch-up; next run", name), "project", project, "family", name, "err", err)
 		default:
@@ -137,7 +138,7 @@ func catchupFamily(ctx context.Context, s *Service, project string, snap *core.S
 	return true, nil
 }
 
-// catchupBack is a vendor the catch-up puts back, and the first tier of the old route that had it (1-based).
+// catchupBack is a vendor the catch-up puts back, and the first tier of the new route that has it (1-based).
 type catchupBack struct {
 	vendor string
 	tier   int
@@ -145,9 +146,11 @@ type catchupBack struct {
 
 // catchupRoute is the model's route rebuilt from the move's template: each template tier in order, with each entry in
 // order whose vendor serves the identity (listed is by vendor). An entry the model has for that vendor, lane and
-// service tier is kept exactly; any other is built from the template entry as the build builds one. Tiers left empty
-// are dropped. back lists the vendors whose entries were built, in template order; lost reports that an entry of the
-// model's route has no place in the new one (its vendor stopped serving the model, or a write put it elsewhere).
+// service tier is kept exactly; any other is built from the template entry as the build builds one, unless the
+// vendor's offer says it lacks tools, JSON schema or streaming that the model has: the calls that use it would fail
+// there, so that vendor stays out, with a warning. Tiers left empty are dropped. back lists the vendors whose entries
+// were built, in template order; lost reports that an entry of the model's route has no place in the new one (its
+// vendor stopped serving the model, or a write put it elsewhere).
 func catchupRoute(ctx context.Context, s *Service, snap *core.Snapshot, mv core.Move, spec core.ModelSpec,
 	listed map[string]core.Listing) (route []core.Tier, back []catchupBack, lost bool, err error) {
 	type key struct{ vendor, lane, serviceTier string }
@@ -160,12 +163,15 @@ func catchupRoute(ctx context.Context, s *Service, snap *core.Snapshot, mv core.
 			entries++
 		}
 	}
-	// from is the old model as the build read it: its price, and the template route.
-	from := snap.Models[mv.FromModel]
-	from.Route = mv.TemplateRoute
+	// from is the old model, whose price a carried entry takes. Once it is deleted, the model's own price is carried:
+	// never a zero one.
+	from, ok := snap.Models[mv.FromModel]
+	if !ok {
+		from = spec
+	}
 	var offers []core.Offer
 	kept := 0
-	for ti, tt := range mv.TemplateRoute {
+	for _, tt := range mv.TemplateRoute {
 		t := core.Tier{}
 		if tt.Pool != nil {
 			pool := *tt.Pool
@@ -187,9 +193,15 @@ func catchupRoute(ctx context.Context, s *Service, snap *core.Snapshot, mv core.
 					return nil, nil, false, err
 				}
 			}
-			t.Vendors = append(t.Vendors, catchupEntry(snap, from, spec, tv, l, offers))
+			offer, hasOffer := capabilityOffer(snap, offers, tv.Vendor, l)
+			if lacks := catchupLacks(spec, offer, hasOffer); lacks != "" {
+				s.log.Warn("vendor not put back: its offer lacks a capability the model has", "project", mv.Project,
+					"family", mv.Family, "model", mv.ToModel, "vendor", tv.Vendor, "capability", lacks)
+				continue
+			}
+			t.Vendors = append(t.Vendors, catchupEntry(snap, from, spec, tv, l, offer, hasOffer))
 			if !slices.ContainsFunc(back, func(b catchupBack) bool { return b.vendor == tv.Vendor }) {
-				back = append(back, catchupBack{tv.Vendor, ti + 1})
+				back = append(back, catchupBack{tv.Vendor, len(route) + 1}) // t is the new route's next tier
 			}
 		}
 		if len(t.Vendors) > 0 {
@@ -199,15 +211,29 @@ func catchupRoute(ctx context.Context, s *Service, snap *core.Snapshot, mv core.
 	return route, back, kept < entries, nil
 }
 
+// catchupLacks names a capability the model has (tools, JSON schema or streaming) that the vendor's offer says it
+// lacks; "" when there is none, or the vendor has no offer that states its capabilities.
+func catchupLacks(spec core.ModelSpec, offer core.Offer, hasOffer bool) string {
+	if !hasOffer {
+		return ""
+	}
+	for _, f := range capabilityFlags {
+		if f.has(spec.Capabilities) && capabilityLacks([]core.Offer{offer}, f.has) {
+			return f.name
+		}
+	}
+	return ""
+}
+
 // catchupEntry is the route entry built for a vendor from the template entry, as buildSpec builds one: the id the
 // vendor lists, the template's weight, limits, rules, service tier, lane and timeout, and the price by the source
 // rule; the price is the entry's own only when it differs from the model's.
-func catchupEntry(snap *core.Snapshot, from, spec core.ModelSpec, tv core.RouteVendor, l core.Listing, offers []core.Offer) core.RouteVendor {
+func catchupEntry(snap *core.Snapshot, from, spec core.ModelSpec, tv core.RouteVendor, l core.Listing, offer core.Offer,
+	hasOffer bool) core.RouteVendor {
 	nv := tv
 	nv.VendorModel, nv.Capabilities, nv.Price = l.VendorModel, nil, nil
 	nv.On = maps.Clone(tv.On)
 	nv.Credential, nv.Send = "", nil // output only, never written
-	offer, hasOffer := capabilityOffer(snap, offers, tv.Vendor, l)
 	price := buildPrice(snap.Vendors[tv.Vendor].Catalog, offer, hasOffer, l, from, tv)
 	if !reflect.DeepEqual(price, spec.Price) {
 		nv.Price = &price

@@ -5,6 +5,7 @@ package modelcat
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -22,8 +23,9 @@ type capabilityStore struct {
 	*catStore
 	p99       int64
 	p99Err    error
-	p99Asked  []string // "<project> <family> <since>" per call
-	overrides []string // the override names ListObjects answers, in the snapshot's order
+	p99Asked  []string            // "<project> <family> <since>" per call
+	overrides []string            // the override names ListObjects answers, in the snapshot's order
+	listed    []core.OverrideSpec // the override specs ListObjects answers with those names; the snapshot's when nil
 }
 
 func (c *capabilityStore) InputTokenP99(_ context.Context, project, family string, since time.Time) (int64, error) {
@@ -32,9 +34,20 @@ func (c *capabilityStore) InputTokenP99(_ context.Context, project, family strin
 }
 
 func (c *capabilityStore) ListObjects(_ context.Context, project string, kind core.Kind) ([]core.Object, error) {
+	specs := c.listed
+	if specs == nil {
+		specs = c.snap.Overrides
+	}
 	out := []core.Object{}
-	for _, name := range c.overrides {
-		out = append(out, core.Object{Project: project, Kind: kind, Name: name})
+	for i, name := range c.overrides {
+		var raw json.RawMessage
+		if i < len(specs) {
+			var err error
+			if raw, err = json.Marshal(specs[i]); err != nil {
+				return nil, err
+			}
+		}
+		out = append(out, core.Object{Project: project, Kind: kind, Name: name, Spec: raw})
 	}
 	return out, nil
 }
@@ -186,8 +199,9 @@ func TestCapabilityGateContext(t *testing.T) {
 		{"below the percentile", window(8000, 0, 12000, nil), held},
 		{"above it", window(16000, 0, 12000, nil), passVerdict},
 		{"no rows", window(8000, 0, 0, nil), passVerdict},
-		{"the identity's window wins over an offer's", window(16000, 8000, 12000, nil), passVerdict},
-		{"else the smallest serving offer's", window(0, 8000, 12000, nil), held},
+		{"a serving offer's window below the identity's", window(16000, 8000, 12000, nil), held},
+		{"a serving offer's window over the identity's, as the build takes it", window(8000, 16000, 12000, nil), passVerdict},
+		{"only a serving offer's window", window(0, 8000, 12000, nil), held},
 		{"window unknown", window(0, 0, 12000, nil), passVerdict},
 		{"percentile not built", window(8000, 0, 12000, fmt.Errorf("input p99: %w", store.ErrNotBuilt)), passVerdict},
 	} {
@@ -211,6 +225,52 @@ func TestCapabilityGateContext(t *testing.T) {
 	s, _, p := capabilityPlan(t, capabilityAll, window(8000, 0, 0, errors.New("the database is gone")))
 	if v := capabilityGate(context.Background(), s, p, p.Members[2]); v.Kind != "later" {
 		t.Errorf("store error: %+v, want later", v)
+	}
+
+	// The ledger is read once per plan, however many members ask.
+	s, cs, p := capabilityPlan(t, capabilityAll, window(8000, 0, 12000, nil))
+	for range 3 {
+		if v := capabilityGate(context.Background(), s, p, p.Members[2]); v != held {
+			t.Errorf("asked again: %+v, want %+v", v, held)
+		}
+	}
+	if len(cs.p99Asked) != 1 {
+		t.Errorf("the ledger was read %d times for one plan, want once", len(cs.p99Asked))
+	}
+}
+
+// A gate 50 that cannot read the store answers later, and the planner leaves the family until the next run: an
+// older member never wins in place of the newest, and a manual move does not take a database error for a hold.
+func TestCapabilityGateLater(t *testing.T) {
+	s, _, p := capabilityPlan(t, capabilityAll, func(cs *capabilityStore) { cs.offersErr = errors.New("the database is gone") })
+	if v := capabilityGate(context.Background(), s, p, p.Members[2]); v.Kind != "later" {
+		t.Errorf("offers not read: %+v, want later", v)
+	}
+
+	// acme/swift-5, the newest, has a window and the ledger cannot be read; acme/swift-4, older, would pass. In place
+	// of the gates from 60, one records the candidate the planner chose and stops there.
+	onlyGates(t, func(order int) bool { return order < gateFrom })
+	var chosen []string
+	gates = append(gates, gate{gateFrom, "chosen", func(_ context.Context, _ *Service, _ *famPlan, m core.CatalogModel) verdict {
+		chosen = append(chosen, m.ID)
+		return verdict{Kind: "later"}
+	}})
+	s, cs, p := capabilityPlan(t, capabilityAll, func(cs *capabilityStore) {
+		cs.models = append(cs.models, core.CatalogModel{ID: "acme/swift-5", Lab: "acme", Name: "swift-5", Family: "acme/swift",
+			ReleaseDate: "2026-11-24", Status: "ga", ContextWindow: 8000})
+		cs.listings = append(cs.listings, listing("fake-a", "swift-5", "acme/swift-5"))
+		cs.p99Err = errors.New("the database is gone")
+	})
+	if err := s.planFamily(context.Background(), p, &RunResult{}); err != nil {
+		t.Fatal(err)
+	}
+	if len(chosen) != 0 || len(cs.notices) != 0 || len(cs.reviews) != 0 {
+		t.Errorf("the planner went on to an older member: chose %v, notices %d, review items %d", chosen, len(cs.notices), len(cs.reviews))
+	}
+
+	p.Manual = true
+	if v := s.selectMember(context.Background(), p, p.Members[3]); v.Kind != "later" || len(p.WouldHold) != 0 {
+		t.Errorf("manual: %+v, would hold %q; want later and nothing to hold", v, p.WouldHold)
 	}
 }
 
@@ -269,6 +329,16 @@ func TestCapabilityGateVendorOrder(t *testing.T) {
 			}
 			cs.overrides = []string{"a-tenant", "big-tenant"}
 		}, held("override big-tenant's")},
+		{"an override changed since the snapshot", func(cs *capabilityStore) {
+			cs.snap.Operations = reply(core.Settings{Model: "swift"})
+			cs.snap.Overrides = []core.OverrideSpec{
+				{Tenant: "t0", Operation: "support.pinned", Settings: core.Settings{Vendors: []string{"fake-c"}}},
+				{Tenant: "t1", Operation: "support.reply", Settings: core.Settings{Vendors: []string{"fake-b"}}},
+			}
+			// a-tenant was deleted and new-tenant written since: by place, the names would not match the snapshot.
+			cs.overrides = []string{"big-tenant", "new-tenant"}
+			cs.listed = []core.OverrideSpec{cs.snap.Overrides[1], {Tenant: "t2", Settings: core.Settings{Vendors: []string{"fake-a"}}}}
+		}, held("an override's")},
 		{"an override on another model", func(cs *capabilityStore) {
 			cs.snap.Operations = reply(core.Settings{Model: "swift"})
 			cs.snap.Overrides = []core.OverrideSpec{{Tenant: "t1", Settings: core.Settings{Model: "swift-3", Vendors: []string{"fake-b"}}}}

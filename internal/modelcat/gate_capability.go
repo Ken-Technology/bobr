@@ -28,6 +28,23 @@ func init() {
 // capabilityLookback is how far back the ledger's input percentile reads.
 const capabilityLookback = 30 * 24 * time.Hour
 
+// capabilityFlags are the capabilities a call can ask for that the gate checks, by the names its reasons use: a model
+// that has one, then a model or vendor that lacks it, fails the calls that use it.
+var capabilityFlags = []struct {
+	name string
+	has  func(core.Capabilities) bool
+}{
+	{"tools", func(c core.Capabilities) bool { return c.Tools }},
+	{"JSON schema", func(c core.Capabilities) bool { return c.JSONSchema }},
+	{"streaming", func(c core.Capabilities) bool { return c.Streaming }},
+}
+
+// capabilityPercentile is the family's input percentile as gate 50 read it once for a plan, or the error reading it.
+type capabilityPercentile struct {
+	tokens int64
+	err    error
+}
+
 // capabilityNeed is the modality an operation type needs, and on which side.
 type capabilityNeed struct{ modality, side string }
 
@@ -93,7 +110,7 @@ func capabilityUsers(snap *core.Snapshot, family string, overrideNames []string)
 				}
 			}
 			if merged.Model == family {
-				uses = append(uses, capabilityUse{Operation: name, Type: cmp.Or(op.Type, core.TypeChat), Vendors: merged.Vendors, Label: label})
+				uses = append(uses, capabilityUse{Operation: name, Type: op.Type, Vendors: merged.Vendors, Label: label})
 			}
 		}
 	}
@@ -120,25 +137,39 @@ func capabilityUsers(snap *core.Snapshot, family string, overrideNames []string)
 }
 
 // capabilityOverrideNames reads the names of the project's overrides, in the snapshot's order (by name), when one
-// of them sets a vendor order; nil otherwise, or when the store's list does not match the snapshot's.
+// of them sets a vendor order. The store's list counts only when each override decodes, as the snapshot's do, to the
+// snapshot's override at its place; otherwise, as when an override changed since the snapshot, nil, and the reasons
+// say "an override" rather than a name that may be another's.
 func capabilityOverrideNames(ctx context.Context, s *Service, p *famPlan) []string {
 	if !slices.ContainsFunc(p.Snap.Overrides, func(o core.OverrideSpec) bool { return len(o.Settings.Vendors) > 0 }) {
 		return nil
 	}
 	objs, err := s.store.ListObjects(ctx, p.Project, core.KindOverride)
-	if err != nil || len(objs) != len(p.Snap.Overrides) {
+	if err != nil {
 		s.log.Debug("override names not read", "project", p.Project, "family", p.Name, "err", err)
 		return nil
 	}
-	names := make([]string, len(objs))
-	for i, o := range objs {
-		names[i] = o.Name
+	var names []string
+	for _, o := range objs {
+		spec, err := core.DecodeSpec(core.KindOverride, o.Spec)
+		if err != nil {
+			continue // the snapshot leaves it out too
+		}
+		i := len(names)
+		if i >= len(p.Snap.Overrides) || !reflect.DeepEqual(*spec.(*core.OverrideSpec), p.Snap.Overrides[i]) {
+			s.log.Debug("override names not read: the overrides changed since the snapshot", "project", p.Project, "family", p.Name)
+			return nil
+		}
+		names = append(names, o.Name)
+	}
+	if len(names) != len(p.Snap.Overrides) {
+		return nil
 	}
 	return names
 }
 
-// capabilityOffer is a vendor's offer for an identity, chosen as the build chooses it: the offer of the vendor's
-// catalog provider at the id its listing matched, else that provider's first offer for the identity.
+// capabilityOffer is a vendor's offer for an identity, as the build and gate 50 both choose it: the offer of the
+// vendor's catalog provider at the id its listing matched, else that provider's first offer for the identity.
 func capabilityOffer(snap *core.Snapshot, offers []core.Offer, vendor string, l core.Listing) (core.Offer, bool) {
 	vc := snap.Vendors[vendor].Catalog
 	if vc == nil || vc.Provider == "" {
@@ -195,18 +226,27 @@ func capabilityLacks(offers []core.Offer, has func(core.Capabilities) bool) bool
 	return false
 }
 
-// capabilityContext is the identity's context window, else the smallest of the serving vendors' offers; 0: unknown.
+// capabilityContext is the context window the build gives the candidate from the catalog: the smallest of the
+// serving vendors' offers, else the identity's; 0: unknown. A call above an offer's window fails at that vendor,
+// whatever the identity says.
 func capabilityContext(m core.CatalogModel, offers []core.Offer) int {
-	if m.ContextWindow > 0 {
-		return m.ContextWindow
+	return smallest(offers, func(o core.Offer) int { return cmp.Or(o.ContextWindow, o.Capabilities.ContextWindow) }, m.ContextWindow)
+}
+
+// capabilityInputP99 is the 99th percentile of the family's input over 30 days, read once per plan: every newer
+// member, and each family status, reads the ledger at most once.
+func capabilityInputP99(ctx context.Context, s *Service, p *famPlan) (int64, error) {
+	if p.capabilityP99 == nil {
+		tokens, err := s.store.InputTokenP99(ctx, p.Project, p.Name, s.clock.Now().Add(-capabilityLookback))
+		p.capabilityP99 = &capabilityPercentile{tokens, err}
 	}
-	return smallest(offers, func(o core.Offer) int { return cmp.Or(o.ContextWindow, o.Capabilities.ContextWindow) })
+	return p.capabilityP99.tokens, p.capabilityP99.err
 }
 
 // capabilityGate holds a candidate that would break a call through the family. The checks run in order, and the
 // first loss is the answer: the operation types in use, then tools, JSON schema and streaming, then the context
 // window against the ledger, then every vendor order that applies to the family. A store error other than a method
-// not built yet answers later, so the next run decides.
+// not built yet answers later: the planner leaves the family until the next run.
 func capabilityGate(ctx context.Context, s *Service, p *famPlan, m core.CatalogModel) verdict {
 	hold := func(format string, args ...any) verdict {
 		return verdict{Kind: "hold", Reason: fmt.Sprintf(format, args...)}
@@ -240,14 +280,7 @@ func capabilityGate(ctx context.Context, s *Service, p *famPlan, m core.CatalogM
 	}
 
 	// 2. Tools, JSON schema and streaming the current model has.
-	for _, c := range []struct {
-		name string
-		has  func(core.Capabilities) bool
-	}{
-		{"tools", func(c core.Capabilities) bool { return c.Tools }},
-		{"JSON schema", func(c core.Capabilities) bool { return c.JSONSchema }},
-		{"streaming", func(c core.Capabilities) bool { return c.Streaming }},
-	} {
+	for _, c := range capabilityFlags {
 		if c.has(p.FromSpec.Capabilities) && capabilityLacks(offers, c.has) {
 			return hold("%s lacks %s, which %s has", m.ID, c.name, p.From)
 		}
@@ -255,7 +288,7 @@ func capabilityGate(ctx context.Context, s *Service, p *famPlan, m core.CatalogM
 
 	// 3. The context window against the 99th percentile of the family's input over 30 days; 0 means no limit.
 	if window := capabilityContext(m, offers); window > 0 {
-		p99, err := s.store.InputTokenP99(ctx, p.Project, p.Name, s.clock.Now().Add(-capabilityLookback))
+		p99, err := capabilityInputP99(ctx, s, p)
 		switch {
 		case errors.Is(err, store.ErrNotBuilt):
 			s.log.Debug("capability gate: no input percentile yet", "project", p.Project, "family", p.Name, "err", err)
