@@ -2738,6 +2738,513 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/v1/traces": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List traces from the trace store
+         * @description One page of trace summaries, newest first unless `order` says
+         *     otherwise. `q` takes the trace filter: the call list's grammar over
+         *     the trace keys (`name`, `user`, `session`, `tenant`, `environment`
+         *     (`env`), `release`, `tag`, `status`, `operation`, `model`, `tool`,
+         *     `agent`, `step`, `failed`, `type`, `cost`, `duration`, `steps`,
+         *     `calls`, `tokens`, `trace_id`, `sensitive`) and `meta.<key>`. A read:
+         *     it changes nothing.
+         */
+        get: operations["listTraces"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/traces/{trace_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The trace id, 32 lowercase hex. */
+                trace_id: string;
+            };
+            cookie?: never;
+        };
+        /**
+         * One trace with its spans, calls and steps
+         * @description The trace's summary, its spans with what each subtree cost, its
+         *     gateway calls as nodes with their attempts, its steps summed by type
+         *     and name, and the steps that failed. Cost comes from the ledger rows,
+         *     never from spans. A read: it changes nothing.
+         */
+        get: operations["getTrace"];
+        put?: never;
+        post?: never;
+        /**
+         * Delete one trace and everything of it
+         * @description Deletes the trace's spans, summary, comments, media, scores and the
+         *     captures of its spans' text, and writes one change of kind
+         *     `trace_deletion` with the reason, the trace and the counts. Ledger
+         *     rows stay. With `dry_run=true`, nothing is deleted and the answer
+         *     counts what would be.
+         */
+        delete: operations["deleteTrace"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/traces/{trace_id}/spans/{span_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The trace id, 32 lowercase hex. */
+                trace_id: string;
+                /** @description The span id, 16 lowercase hex. */
+                span_id: string;
+            };
+            cookie?: never;
+        };
+        /**
+         * One span with its text
+         * @description The span and its text: the span's own stored text (`text_format`
+         *     `span`), the capture of the call it became (`call`), or none. A
+         *     sensitive span has no text. A read: it changes nothing.
+         */
+        get: operations["getSpan"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/traces/{trace_id}/otlp": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The trace id, 32 lowercase hex. */
+                trace_id: string;
+            };
+            cookie?: never;
+        };
+        /**
+         * One trace as OTLP JSON
+         * @description The trace's spans as one OTLP `ExportTraceServiceRequest` in the
+         *     OTLP JSON encoding. `content` says how much text the spans carry, as
+         *     an exporter's `content` does; a sensitive span carries none. A read:
+         *     it changes nothing.
+         */
+        get: operations["getTraceOTLP"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/traces/{trace_id}/scores": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The trace id, 32 lowercase hex. */
+                trace_id: string;
+            };
+            cookie?: never;
+        };
+        /** The scores of a trace, or of one span of it */
+        get: operations["listTraceScores"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/traces/send": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Send a window of stored traces to one exporter
+         * @description Sends the stored spans of the traces that started in the window and
+         *     match `where` (the trace filter) to the exporter of
+         *     `observability.exporters` with that name, with its content mode.
+         *     With `dry_run`, answers how many traces and spans would be sent and
+         *     sends nothing. Otherwise answers 202 and goes on sending after the
+         *     answer. Only `admin` sends data out.
+         */
+        post: operations["sendTraces"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/traces/delete": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Delete the traces a filter selects
+         * @description Deletes every trace that started in the window and matches `where`
+         *     (the trace filter), with everything of it, as
+         *     `DELETE /admin/v1/traces/{trace_id}` does, and writes one change of
+         *     kind `trace_deletion` with `reason`, the filter and the counts. With
+         *     `dry_run`, nothing is deleted and the answer counts what would be.
+         */
+        post: operations["deleteTraces"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/sessions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List sessions, the traces and calls that share a session id
+         * @description One page of sessions, the most recent first. `q` takes the trace
+         *     filter. A read: it changes nothing.
+         */
+        get: operations["listSessions"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/sessions/{session_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                session_id: string;
+            };
+            cookie?: never;
+        };
+        /** One session with its traces and the calls outside them */
+        get: operations["getSession"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/sessions/{session_id}/scores": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                session_id: string;
+            };
+            cookie?: never;
+        };
+        /** The scores whose target is a session */
+        get: operations["listSessionScores"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/users": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List the user ids traces carry
+         * @description One page of users, the most recent first. A read; it changes nothing.
+         */
+        get: operations["listUsers"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/users/{user_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                user_id: string;
+            };
+            cookie?: never;
+        };
+        /** One user with their sessions */
+        get: operations["getUser"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/comments": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The comments on a trace, a span of it, or a session
+         * @description Set `trace` (and optionally `span`), or `session`.
+         */
+        get: operations["listComments"];
+        put?: never;
+        /**
+         * Comment on a trace, a span of it, or a session
+         * @description The text is sealed at rest; the author is the key's or person's
+         *     name. A comment is not a config change: this takes no
+         *     `X-Bobr-Reason` and has no dry run.
+         */
+        post: operations["postComment"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/comments/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Delete a comment
+         * @description A `change` key or person deletes their own comments; `admin` deletes
+         *     any. Not a config change: this takes no `X-Bobr-Reason` and has no
+         *     dry run.
+         */
+        delete: operations["deleteComment"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/media/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        /**
+         * A media item of a span's text
+         * @description The item's bytes, opened from their sealed copy, with its real type in `Content-Type`.
+         */
+        get: operations["getMedia"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/public/otel/v1/traces": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Take in OTLP spans on Langfuse's path
+         * @description `POST /otlp/v1/traces` on the path a Langfuse SDK sends its OTLP
+         *     spans to: the same body, the same answer. Errors are Langfuse's
+         *     `{"message", "error"}`.
+         */
+        post: operations["langfuseOTLP"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/public/projects": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The key's project in Langfuse's shape
+         * @description What a Langfuse SDK's auth check reads: the key's project, with an
+         *     `organization`. Errors are Langfuse's `{"message", "error"}`.
+         */
+        get: operations["langfuseProjects"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/public/scores": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Take in Langfuse scores
+         * @description One score, or a list of them, in Langfuse's shape, on a trace, an
+         *     observation (span) or a session. Errors are Langfuse's
+         *     `{"message", "error"}`.
+         */
+        post: operations["langfuseScores"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/public/ingestion": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Take in a Langfuse ingestion batch
+         * @description The batch an older Langfuse SDK sends: traces, observations and
+         *     scores as events. Each event is answered on its own. Errors are
+         *     Langfuse's `{"message", "error"}`.
+         */
+        post: operations["langfuseIngestion"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/public/media": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Start a Langfuse media upload
+         * @description Answers the media id of the bytes with this SHA-256 and, when the
+         *     project has no copy of them yet, the URL to upload them to. Errors
+         *     are Langfuse's `{"message", "error"}`.
+         */
+        post: operations["langfuseMediaStart"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/public/media/{id}/upload": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Upload a media item's bytes
+         * @description The upload URL `POST /api/public/media` answers. It takes no key:
+         *     `project`, `expires` and `token` sign it. Errors are Langfuse's
+         *     `{"message", "error"}`.
+         */
+        put: operations["langfuseMediaUpload"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/public/media/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /**
+         * Record how a media upload went
+         * @description Errors are Langfuse's `{"message", "error"}`.
+         */
+        patch: operations["langfuseMediaPatch"];
+        trace?: never;
+    };
     "/admin/v1/cache/stats": {
         parameters: {
             query?: never;
@@ -3839,13 +4346,13 @@ export interface components {
         /**
          * @description The kind of a change: a registry object kind (ObjectKind); `key`,
          *     `secret`, `pick` or `tenant_key` for the audited writes of API keys,
-         *     secrets, stored picks and tenant keys; or `dataset` or `judge_status`
-         *     for the writes of eval datasets and judge statuses. `cache` is a
-         *     response cache purge, which only writes a change row and cannot be
-         *     reverted.
+         *     secrets, stored picks and tenant keys; `dataset` or `judge_status`
+         *     for the writes of eval datasets and judge statuses; or
+         *     `trace_deletion` for trace deletions. `cache` is a response cache
+         *     purge, which only writes a change row and cannot be reverted.
          * @enum {string}
          */
-        Kind: "vendor" | "model" | "prompt" | "prompt_labels" | "group" | "operation" | "override" | "experiment" | "settings" | "key" | "secret" | "family" | "catalog_source" | "cache" | "budget" | "capacity" | "hold" | "bills" | "rubric" | "judge" | "suite" | "dataset" | "judge_status" | "pick" | "tenant_key" | "alert";
+        Kind: "vendor" | "model" | "prompt" | "prompt_labels" | "group" | "operation" | "override" | "experiment" | "settings" | "key" | "secret" | "family" | "catalog_source" | "cache" | "budget" | "capacity" | "hold" | "bills" | "rubric" | "judge" | "suite" | "dataset" | "judge_status" | "pick" | "tenant_key" | "alert" | "trace_deletion";
         /**
          * @description The kind of a registry object. Keys and secrets are not objects.
          * @enum {string}
@@ -8493,6 +9000,7 @@ export interface components {
             trace_url?: string;
             /** @description The channel of `channels` that health notifications go to. */
             health_channel?: string;
+            traces?: components["schemas"]["TraceSettings"];
         };
         /**
          * @description One place spans go: an OTLP/HTTP traces endpoint, with what to send
@@ -8622,10 +9130,12 @@ export interface components {
             /**
              * @description `attempts` (the default) reads one row per ledger row; `calls`
              *     one row per call, with its dimensions and status from its last
-             *     attempt and its cost over every attempt.
+             *     attempt and its cost over every attempt. `traces` reads one row
+             *     per trace summary and `spans` one row per span, each with its own
+             *     measures and dimensions.
              * @enum {string}
              */
-            grain?: "attempts" | "calls";
+            grain?: "attempts" | "calls" | "traces" | "spans";
             /** @description Measures of the catalog, like `calls`, `cost_usd` or `latency_p95_ms`. */
             measures?: string[];
             /** @description At most two dimensions that are not only filters. */
@@ -8715,7 +9225,7 @@ export interface components {
             name: string;
             owner: string;
             /** @enum {string} */
-            page: "analytics" | "calls";
+            page: "analytics" | "calls" | "traces";
             query: components["schemas"]["QuerySpec"];
             /** Format: date-time */
             updated_at: string;
@@ -8843,7 +9353,7 @@ export interface components {
         };
         ViewInput: {
             /** @enum {string} */
-            page: "analytics" | "calls";
+            page: "analytics" | "calls" | "traces";
             query: components["schemas"]["QuerySpec"];
         };
         ViewDeleted: {
@@ -8887,6 +9397,550 @@ export interface components {
             until: string;
             /** @description The hours marked for recomputing. */
             hours: number;
+        };
+        /**
+         * @description observability.traces: how the trace store keeps the spans apps send
+         *     to `POST /otlp/v1/traces`.
+         */
+        TraceSettings: {
+            /** @description When true, ingest keeps no spans and only turns model spans into ledger rows. */
+            disabled?: boolean;
+            /**
+             * @description How long spans, summaries, comments and media rows are kept, 1 to
+             *     3650. 0 or absent means 90. Text expires earlier when
+             *     `capture_days` is shorter.
+             */
+            keep_days?: number;
+            /** @description The share of traces whose spans are kept. Absent means 1; 0 keeps none. */
+            sample?: number;
+            /** @description Spans of a trace past this many are dropped and counted, 1 to 100,000. 0 or absent means 10,000. */
+            max_spans_per_trace?: number;
+        };
+        /** @description One span an app sent, as the trace store keeps it. It never holds text. */
+        SpanRecord: {
+            /**
+             * Format: uuid
+             * @description Keys the span's text in the captures.
+             */
+            id: string;
+            trace_id: string;
+            span_id: string;
+            /** @description Empty for a root span. */
+            parent_span_id: string;
+            name: string;
+            /** @enum {string} */
+            type: "span" | "generation" | "embedding" | "agent" | "tool" | "retriever" | "chain" | "evaluator" | "guardrail" | "event";
+            /**
+             * @description The OTel span kind; unspecified is `internal`.
+             * @enum {string}
+             */
+            kind: "internal" | "server" | "client" | "producer" | "consumer";
+            /** Format: date-time */
+            started_at: string;
+            /** Format: date-time */
+            ended_at: string;
+            /** Format: int64 */
+            latency_ms: number;
+            /** @enum {string} */
+            status: "ok" | "error" | "unset";
+            error_type?: string;
+            /** @enum {string} */
+            level: "debug" | "default" | "warning" | "error";
+            service?: string;
+            operation?: string;
+            tool?: string;
+            agent?: string;
+            model?: string;
+            /**
+             * Format: uuid
+             * @description The ledger row's id when the span became one.
+             */
+            call_id?: string;
+            /** @description The app's own client span around a call to bobr. */
+            via_gateway?: boolean;
+            trace_name?: string;
+            user_id?: string;
+            session_id?: string;
+            tenant?: string;
+            environment?: string;
+            release?: string;
+            version?: string;
+            tags?: string[];
+            trace_metadata?: {
+                [key: string]: string;
+            };
+            attributes?: {
+                [key: string]: string;
+            };
+            events?: components["schemas"]["SpanEvent"][];
+            /** @description The span has text in the captures. */
+            has_text: boolean;
+            /** @description A sensitive span keeps no text. */
+            sensitive: boolean;
+            /** @description The name of the key that sent the span. */
+            caller?: string;
+            /** Format: date-time */
+            received_at: string;
+        };
+        /** @description One event of a span, with a short allow-list of attributes. */
+        SpanEvent: {
+            name: string;
+            /** Format: date-time */
+            at: string;
+            attributes?: {
+                [key: string]: string;
+            };
+        };
+        /**
+         * @description A span's text in the stored shape: each side an object keyed by the
+         *     attribute the value came from. `output` also holds `status_message`
+         *     and `exceptions` (`SpanException`). `truncated` is set when a side
+         *     was cut to fit 1 MiB.
+         */
+        SpanText: {
+            input?: {
+                [key: string]: unknown;
+            };
+            output?: {
+                [key: string]: unknown;
+            };
+            truncated?: boolean;
+        };
+        /** @description One exception event of a span, as its text holds it. */
+        SpanException: {
+            type?: string;
+            message?: string;
+            stacktrace?: string;
+            /** Format: date-time */
+            time: string;
+        };
+        /**
+         * @description One trace, summed over its spans and its ledger rows. Cost and tokens
+         *     come from every attempt of every call in the trace, never from spans.
+         *     `stale` is set when the summary was built on the spot because the
+         *     summary job has not run yet.
+         */
+        TraceSummary: {
+            trace_id: string;
+            name: string;
+            root_span_id?: string;
+            /** Format: date-time */
+            started_at: string;
+            /** Format: date-time */
+            ended_at: string;
+            /** Format: int64 */
+            duration_ms: number;
+            /** @enum {string} */
+            status: "ok" | "error";
+            /** Format: int64 */
+            errors: number;
+            /** Format: int64 */
+            spans: number;
+            /** Format: int64 */
+            calls: number;
+            cost_usd: number;
+            /** Format: int64 */
+            input_tokens: number;
+            /** Format: int64 */
+            cache_read_tokens: number;
+            /** Format: int64 */
+            cache_write_tokens: number;
+            /** Format: int64 */
+            reasoning_tokens: number;
+            /** Format: int64 */
+            output_tokens: number;
+            /** Format: int64 */
+            unpriced_calls: number;
+            user_id?: string;
+            session_id?: string;
+            tenant?: string;
+            environment?: string;
+            release?: string;
+            tags: string[];
+            metadata: {
+                [key: string]: string;
+            };
+            operations: string[];
+            models: string[];
+            names: string[];
+            tools: string[];
+            agents: string[];
+            failed_steps: string[];
+            /** @description The trace reached `max_spans_per_trace`, so later spans were dropped. */
+            truncated: boolean;
+            /** @description A span or ledger row of the trace is sensitive. */
+            sensitive: boolean;
+            /** Format: date-time */
+            updated_at: string;
+            stale?: boolean;
+        };
+        /** @description One session, the traces and calls that share a session id. */
+        SessionSummary: {
+            session_id: string;
+            /** Format: date-time */
+            first_at: string;
+            /** Format: date-time */
+            last_at: string;
+            /** Format: int64 */
+            traces: number;
+            /**
+             * Format: int64
+             * @description The calls in the session, in traces or not.
+             */
+            calls: number;
+            cost_usd: number;
+            /** Format: int64 */
+            errors: number;
+            user_id?: string;
+        };
+        /** @description One user id across its traces and sessions. */
+        UserSummary: {
+            user_id: string;
+            /** Format: int64 */
+            traces: number;
+            /** Format: int64 */
+            sessions: number;
+            cost_usd: number;
+            /** Format: int64 */
+            errors: number;
+            /** Format: date-time */
+            first_at: string;
+            /** Format: date-time */
+            last_at: string;
+        };
+        /** @description A person's comment on a trace, a span of it, or a session. The text is sealed at rest. */
+        TraceComment: {
+            /** Format: uuid */
+            id: string;
+            trace_id?: string;
+            span_id?: string;
+            session_id?: string;
+            author: string;
+            text: string;
+            /** Format: date-time */
+            created_at: string;
+        };
+        /** @description One media item of a span's text, one copy per project by SHA-256. Its bytes are sealed. */
+        TraceMedia: {
+            /** Format: uuid */
+            id: string;
+            trace_id?: string;
+            span_id?: string;
+            content_type: string;
+            /** Format: int64 */
+            size: number;
+            sha256: string;
+            /** @enum {string} */
+            source: "data_uri" | "upload";
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            uploaded_at?: string;
+            /** Format: date-time */
+            expires_at: string;
+        };
+        /** @description What a trace deletion removed, or on a dry run would remove. An absent count is 0. */
+        TraceDeletion: {
+            /** Format: int64 */
+            traces?: number;
+            /** Format: int64 */
+            spans?: number;
+            /** Format: int64 */
+            comments?: number;
+            /** Format: int64 */
+            media?: number;
+            /** Format: int64 */
+            scores?: number;
+            /** Format: int64 */
+            captures?: number;
+        };
+        TraceList: {
+            traces: components["schemas"]["TraceSummary"][];
+            /** @description Absent on the last page. */
+            next_cursor?: string;
+        };
+        /** @description One trace with its spans, its gateway calls, its steps and the steps that failed. */
+        TraceDetail: {
+            trace: components["schemas"]["TraceSummary"];
+            spans: components["schemas"]["TraceSpan"][];
+            calls: components["schemas"]["CallNode"][];
+            steps: components["schemas"]["TraceStep"][];
+            failing: components["schemas"]["FailingStep"][];
+        };
+        /** @description A span with the sums over its subtree, from the ledger rows of the calls in it. */
+        TraceSpan: components["schemas"]["SpanRecord"] & {
+            cost_usd: number;
+            /** Format: int64 */
+            input_tokens: number;
+            /** Format: int64 */
+            cache_read_tokens: number;
+            /** Format: int64 */
+            cache_write_tokens: number;
+            /** Format: int64 */
+            reasoning_tokens: number;
+            /** Format: int64 */
+            output_tokens: number;
+            /** Format: int64 */
+            calls: number;
+        };
+        /**
+         * @description One gateway call of a trace, with its attempts. Its fields come from
+         *     the call's last attempt; cost and tokens are over every attempt.
+         */
+        CallNode: {
+            node_id: string;
+            parent_span_id: string;
+            /** Format: uuid */
+            call_id: string;
+            operation: string;
+            group?: string;
+            variant?: string;
+            model?: string;
+            status: string;
+            fell_back?: boolean;
+            cache_status?: string;
+            /** @description `name@version`, when the call used a prompt. */
+            prompt?: string;
+            experiment?: string;
+            payer?: string;
+            privacy?: string;
+            cost_usd: number;
+            /** Format: int64 */
+            input_tokens: number;
+            /** Format: int64 */
+            cache_read_tokens: number;
+            /** Format: int64 */
+            cache_write_tokens: number;
+            /** Format: int64 */
+            reasoning_tokens: number;
+            /** Format: int64 */
+            output_tokens: number;
+            /** Format: int64 */
+            latency_ms: number;
+            /** Format: int64 */
+            ttft_ms?: number;
+            attempts: components["schemas"]["CallNodeAttempt"][];
+        } & {
+            [key: string]: unknown;
+        };
+        /** @description One attempt of a call node, one ledger row. */
+        CallNodeAttempt: {
+            span_id: string;
+            /** Format: uuid */
+            row_id: string;
+            tier: number;
+            vendor: string;
+            vendor_model: string;
+            status: string;
+            error_kind?: string;
+            /** Format: int64 */
+            latency_ms: number;
+            cost_usd: number;
+        };
+        /** @description The spans of one type and name in a trace, summed. */
+        TraceStep: {
+            type: string;
+            name: string;
+            /** Format: int64 */
+            count: number;
+            /** Format: int64 */
+            errors: number;
+            /** Format: int64 */
+            p95_ms: number;
+            /** Format: int64 */
+            total_ms: number;
+            cost_usd: number;
+        };
+        /** @description A step of the trace that failed. `error_text` is never set on a sensitive step. */
+        FailingStep: {
+            /** @description A span id, or a call node's `node_id`. */
+            id: string;
+            /** @enum {string} */
+            kind: "span" | "call";
+            type: string;
+            name: string;
+            error_type: string;
+            depth: number;
+            error_text?: string;
+        };
+        /**
+         * @description One span and its text. With `text_format` `span`, `input` and
+         *     `output` are the stored shape (`SpanText`); with `call`, the capture's
+         *     request and response strings; with `none`, null.
+         */
+        SpanDetail: {
+            span: components["schemas"]["SpanRecord"];
+            /** @enum {string} */
+            text_format: "span" | "call" | "none";
+            /** @description Any JSON, or null. */
+            input: unknown;
+            /** @description Any JSON, or null. */
+            output: unknown;
+            truncated: boolean;
+            /** @description The ids of the span's media items. */
+            media: string[];
+        };
+        TraceScoreList: {
+            scores: Record<string, never>[];
+        };
+        TraceSendInput: {
+            exporter: string;
+            /** Format: date-time */
+            since: string;
+            /**
+             * Format: date-time
+             * @description Absent means now.
+             */
+            until?: string;
+            /** @description The trace filter, as on `GET /admin/v1/traces`. */
+            where?: string;
+            dry_run?: boolean;
+        };
+        /** @description What a send sent, or on a dry run would send. */
+        TraceSendResult: {
+            /** Format: int64 */
+            traces: number;
+            /** Format: int64 */
+            spans: number;
+            dry_run: boolean;
+        };
+        TraceDeleteInput: {
+            /** @description The trace filter, as on `GET /admin/v1/traces`. */
+            where: string;
+            /** Format: date-time */
+            since: string;
+            /**
+             * Format: date-time
+             * @description Absent means now.
+             */
+            until?: string;
+            /** @description Stored on the `trace_deletion` change. */
+            reason?: string;
+            dry_run?: boolean;
+        };
+        SessionList: {
+            sessions: components["schemas"]["SessionSummary"][];
+            /** @description Absent on the last page. */
+            next_cursor?: string;
+        };
+        /** @description One session, its traces, and its calls that are in no app span. */
+        SessionDetail: {
+            session: components["schemas"]["SessionSummary"];
+            traces: components["schemas"]["SessionTrace"][];
+            calls: components["schemas"]["CallRow"][];
+        };
+        /**
+         * @description A trace of a session with its root span's text, each side cut to 2,000
+         *     characters; null when there is none or the trace is sensitive.
+         */
+        SessionTrace: components["schemas"]["TraceSummary"] & {
+            input: string | null;
+            output: string | null;
+        };
+        UserList: {
+            users: components["schemas"]["UserSummary"][];
+            /** @description Absent on the last page. */
+            next_cursor?: string;
+        };
+        UserDetail: {
+            user: components["schemas"]["UserSummary"];
+            sessions: components["schemas"]["SessionSummary"][];
+        };
+        CommentList: {
+            comments: components["schemas"]["TraceComment"][];
+        };
+        /** @description A comment on a trace (`trace_id`, optionally `span_id`) or a session (`session_id`). */
+        CommentInput: {
+            trace_id?: string;
+            span_id?: string;
+            session_id?: string;
+            text: string;
+        };
+        CommentDeleted: {
+            /** Format: uuid */
+            id: string;
+            deleted: boolean;
+        };
+        /** @description The key's project in Langfuse's shape. */
+        LangfuseProjects: {
+            data: {
+                id: string;
+                name: string;
+                metadata: {
+                    [key: string]: unknown;
+                };
+                /** @description The Langfuse Python SDK's auth check needs it. */
+                organization: {
+                    id: string;
+                    name: string;
+                };
+            }[];
+        };
+        /** @description One score in Langfuse's shape. Fields bobr does not read are ignored, not refused. */
+        LangfuseScore: {
+            id?: string;
+            traceId?: string;
+            observationId?: string;
+            sessionId?: string;
+            name?: string;
+            value?: number | string;
+            stringValue?: string;
+            /** @enum {string} */
+            dataType?: "NUMERIC" | "CATEGORICAL" | "BOOLEAN";
+            comment?: string;
+        } & {
+            [key: string]: unknown;
+        };
+        LangfuseScoreResult: {
+            id: string;
+        };
+        /** @description A Langfuse ingestion batch. */
+        LangfuseIngestion: {
+            batch: {
+                id: string;
+                /** @description The event type, like `trace-create` or `score-create`. */
+                type: string;
+                /** Format: date-time */
+                timestamp: string;
+                body: {
+                    [key: string]: unknown;
+                };
+            }[];
+        };
+        /** @description What happened to each event of a batch. */
+        LangfuseIngestionResult: {
+            successes: {
+                id: string;
+                status: number;
+            }[];
+            errors: {
+                id: string;
+                status: number;
+                message: string;
+                error?: string;
+            }[];
+        };
+        LangfuseMediaStart: {
+            traceId: string;
+            observationId?: string;
+            contentType: string;
+            /** Format: int64 */
+            contentLength: number;
+            /** @description The base64 SHA-256 of the bytes, as the Langfuse SDKs send it. */
+            sha256Hash: string;
+            /** @description `input`, `output` or `metadata`. */
+            field: string;
+        };
+        LangfuseMediaStartResult: {
+            mediaId: string;
+            /** @description Null when the project already has the bytes. */
+            uploadUrl: string | null;
+        };
+        LangfuseMediaPatch: {
+            /** Format: date-time */
+            uploadedAt: string;
+            uploadHttpStatus: number;
+            uploadHttpError?: string | null;
         };
         SkillSummary: {
             /** @description The skill's folder name. */
@@ -14069,6 +15123,720 @@ export interface operations {
             };
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
+        };
+    };
+    listTraces: {
+        parameters: {
+            query?: {
+                /** @description The trace filter, like `status:error tool:refund env:staging`. */
+                q?: string;
+                /** @description Only traces that started at or after this time. */
+                since?: string;
+                /** @description Only traces that started before this time. */
+                until?: string;
+                /** @description The order of the page. `-` sorts highest or newest first. */
+                order?: "-started_at" | "started_at" | "-cost_usd" | "-duration_ms" | "-errors";
+                /** @description Page size. */
+                limit?: number;
+                /** @description Opaque, the `next_cursor` of the previous page. */
+                cursor?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description One page of traces. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TraceList"];
+                };
+            };
+            400: components["responses"]["Invalid"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    getTrace: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The trace id, 32 lowercase hex. */
+                trace_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The trace. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TraceDetail"];
+                };
+            };
+            400: components["responses"]["Invalid"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    deleteTrace: {
+        parameters: {
+            query?: {
+                /** @description Validate and answer what would happen, without writing. */
+                dry_run?: components["parameters"]["DryRun"];
+            };
+            header: {
+                /** @description Why this write is made. Stored on the change. At most 1,000 bytes of valid UTF-8, with no control characters. */
+                "X-Bobr-Reason": components["parameters"]["Reason"];
+                /** @description The issue or person an agent acts for. Stored on the change. At most 1,000 bytes of valid UTF-8, with no control characters. */
+                "X-Bobr-On-Behalf-Of"?: components["parameters"]["OnBehalfOf"];
+            };
+            path: {
+                /** @description The trace id, 32 lowercase hex. */
+                trace_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description What was deleted, or on a dry run what would be. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TraceDeletion"];
+                };
+            };
+            400: components["responses"]["Invalid"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    getSpan: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The trace id, 32 lowercase hex. */
+                trace_id: string;
+                /** @description The span id, 16 lowercase hex. */
+                span_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The span. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SpanDetail"];
+                };
+            };
+            400: components["responses"]["Invalid"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    getTraceOTLP: {
+        parameters: {
+            query?: {
+                content?: "none" | "ref" | "full";
+            };
+            header?: never;
+            path: {
+                /** @description The trace id, 32 lowercase hex. */
+                trace_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The trace. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": Record<string, never>;
+                };
+            };
+            400: components["responses"]["Invalid"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    listTraceScores: {
+        parameters: {
+            query?: {
+                /** @description Only the scores of this span, 16 lowercase hex. */
+                span?: string;
+            };
+            header?: never;
+            path: {
+                /** @description The trace id, 32 lowercase hex. */
+                trace_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The scores. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TraceScoreList"];
+                };
+            };
+            400: components["responses"]["Invalid"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    sendTraces: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TraceSendInput"];
+            };
+        };
+        responses: {
+            /** @description A dry run, with what would be sent. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TraceSendResult"];
+                };
+            };
+            /** @description The send started; it goes on after this answer. */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TraceSendResult"];
+                };
+            };
+            400: components["responses"]["Invalid"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    deleteTraces: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TraceDeleteInput"];
+            };
+        };
+        responses: {
+            /** @description What was deleted, or on a dry run what would be. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TraceDeletion"];
+                };
+            };
+            400: components["responses"]["Invalid"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    listSessions: {
+        parameters: {
+            query?: {
+                /** @description The trace filter, as on `GET /admin/v1/traces`. */
+                q?: string;
+                /** @description Only sessions active at or after this time. */
+                since?: string;
+                /** @description Only sessions active before this time. */
+                until?: string;
+                /** @description Page size. */
+                limit?: number;
+                /** @description Opaque, the `next_cursor` of the previous page. */
+                cursor?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description One page of sessions. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SessionList"];
+                };
+            };
+            400: components["responses"]["Invalid"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    getSession: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                session_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The session. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SessionDetail"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    listSessionScores: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                session_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The scores. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TraceScoreList"];
+                };
+            };
+            400: components["responses"]["Invalid"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    listUsers: {
+        parameters: {
+            query?: {
+                /** @description Only users active at or after this time. */
+                since?: string;
+                /** @description Only users active before this time. */
+                until?: string;
+                /** @description Page size. */
+                limit?: number;
+                /** @description Opaque, the `next_cursor` of the previous page. */
+                cursor?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description One page of users. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UserList"];
+                };
+            };
+            400: components["responses"]["Invalid"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    getUser: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                user_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The user. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UserDetail"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    listComments: {
+        parameters: {
+            query?: {
+                /** @description A trace id, 32 lowercase hex. */
+                trace?: string;
+                /** @description A span id of that trace, 16 lowercase hex. */
+                span?: string;
+                /** @description A session id. */
+                session?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The comments, oldest first. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CommentList"];
+                };
+            };
+            400: components["responses"]["Invalid"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    postComment: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CommentInput"];
+            };
+        };
+        responses: {
+            /** @description The comment as stored. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TraceComment"];
+                };
+            };
+            400: components["responses"]["Invalid"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    deleteComment: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Deleted. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CommentDeleted"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    getMedia: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The bytes. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/octet-stream": string;
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    langfuseOTLP: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description `gzip` when the body is gzipped. */
+                "Content-Encoding"?: "gzip";
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/x-protobuf": string;
+                "application/json": Record<string, never>;
+            };
+        };
+        responses: {
+            /** @description Taken in, as on `POST /otlp/v1/traces`. The answer is in the encoding of the request. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OtlpTraceResponse"];
+                    "application/x-protobuf": string;
+                };
+            };
+            400: components["responses"]["LangfuseFailed"];
+            401: components["responses"]["LangfuseFailed"];
+            403: components["responses"]["LangfuseFailed"];
+            404: components["responses"]["LangfuseFailed"];
+            413: components["responses"]["LangfuseFailed"];
+            429: components["responses"]["LangfuseFailed"];
+            503: components["responses"]["LangfuseFailed"];
+        };
+    };
+    langfuseProjects: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The project. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LangfuseProjects"];
+                };
+            };
+            401: components["responses"]["LangfuseFailed"];
+            403: components["responses"]["LangfuseFailed"];
+        };
+    };
+    langfuseScores: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LangfuseScore"] | components["schemas"]["LangfuseScore"][];
+            };
+        };
+        responses: {
+            /** @description The score was stored. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LangfuseScoreResult"];
+                };
+            };
+            /** @description The score was taken in and is stored after the answer. */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LangfuseScoreResult"];
+                };
+            };
+            /** @description A list of scores, with what happened to each. */
+            207: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LangfuseIngestionResult"];
+                };
+            };
+            400: components["responses"]["LangfuseFailed"];
+            401: components["responses"]["LangfuseFailed"];
+            403: components["responses"]["LangfuseFailed"];
+        };
+    };
+    langfuseIngestion: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LangfuseIngestion"];
+            };
+        };
+        responses: {
+            /** @description What happened to each event. */
+            207: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LangfuseIngestionResult"];
+                };
+            };
+            400: components["responses"]["LangfuseFailed"];
+            401: components["responses"]["LangfuseFailed"];
+            403: components["responses"]["LangfuseFailed"];
+        };
+    };
+    langfuseMediaStart: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LangfuseMediaStart"];
+            };
+        };
+        responses: {
+            /** @description The media id, and the upload URL when the bytes are new. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LangfuseMediaStartResult"];
+                };
+            };
+            400: components["responses"]["LangfuseFailed"];
+            401: components["responses"]["LangfuseFailed"];
+            403: components["responses"]["LangfuseFailed"];
+        };
+    };
+    langfuseMediaUpload: {
+        parameters: {
+            query: {
+                project: string;
+                expires: string;
+                token: string;
+            };
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/octet-stream": string;
+            };
+        };
+        responses: {
+            /** @description Stored; no body. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["LangfuseFailed"];
+            403: components["responses"]["LangfuseFailed"];
+            404: components["responses"]["LangfuseFailed"];
+            413: components["responses"]["LangfuseFailed"];
+        };
+    };
+    langfuseMediaPatch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LangfuseMediaPatch"];
+            };
+        };
+        responses: {
+            /** @description Recorded; no body. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["LangfuseFailed"];
+            401: components["responses"]["LangfuseFailed"];
+            403: components["responses"]["LangfuseFailed"];
+            404: components["responses"]["LangfuseFailed"];
         };
     };
     getCacheStats: {
