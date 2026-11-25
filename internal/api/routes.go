@@ -232,6 +232,55 @@ func (a *API) Routes() []Route {
 
 		{"GET /metrics", core.RoleRead, FormatAdmin, a.serveMetrics},
 
+		// observability: agent traces.
+		{"GET /admin/v1/traces", core.RoleRead, FormatAdmin, a.listTraces},
+
+		{"GET /admin/v1/traces/{trace_id}", core.RoleRead, FormatAdmin, a.getTrace},
+
+		{"GET /admin/v1/traces/{trace_id}/spans/{span_id}", core.RoleRead, FormatAdmin, a.getSpan},
+
+		{"GET /admin/v1/traces/{trace_id}/otlp", core.RoleRead, FormatAdmin, a.getTraceOTLP},
+
+		{"GET /admin/v1/traces/{trace_id}/scores", core.RoleRead, FormatAdmin, a.listTraceScores},
+
+		{"POST /admin/v1/traces/send", core.RoleAdmin, FormatAdmin, a.sendTraces},
+
+		{"DELETE /admin/v1/traces/{trace_id}", core.RoleAdmin, FormatAdmin, a.deleteTrace},
+
+		{"POST /admin/v1/traces/delete", core.RoleAdmin, FormatAdmin, a.deleteTraces},
+
+		{"GET /admin/v1/sessions", core.RoleRead, FormatAdmin, a.listSessions},
+
+		{"GET /admin/v1/sessions/{session_id}", core.RoleRead, FormatAdmin, a.getSession},
+
+		{"GET /admin/v1/sessions/{session_id}/scores", core.RoleRead, FormatAdmin, a.listSessionScores},
+
+		{"GET /admin/v1/users", core.RoleRead, FormatAdmin, a.listUsers},
+
+		{"GET /admin/v1/users/{user_id}", core.RoleRead, FormatAdmin, a.getUser},
+
+		{"GET /admin/v1/comments", core.RoleRead, FormatAdmin, a.listComments},
+
+		{"POST /admin/v1/comments", core.RoleChange, FormatAdmin, a.postComment},
+
+		{"DELETE /admin/v1/comments/{id}", core.RoleChange, FormatAdmin, a.deleteComment}, // own comments; admin deletes any (task 51)
+
+		{"GET /admin/v1/media/{id}", core.RoleRead, FormatAdmin, a.getMedia},
+
+		{"POST /api/public/otel/v1/traces", core.RoleCall, FormatLangfuse, a.langfuseOTLP},
+
+		{"GET /api/public/projects", core.RoleCall, FormatLangfuse, a.langfuseProjects},
+
+		{"POST /api/public/scores", core.RoleCall, FormatLangfuse, a.langfuseScores},
+
+		{"POST /api/public/ingestion", core.RoleCall, FormatLangfuse, a.langfuseIngestion},
+
+		{"POST /api/public/media", core.RoleCall, FormatLangfuse, a.langfuseMediaStart},
+
+		{"PUT /api/public/media/{id}/upload", RoleNone, FormatLangfuse, a.langfuseMediaUpload}, // no key: a signed token (task 53)
+
+		{"PATCH /api/public/media/{id}", core.RoleCall, FormatLangfuse, a.langfuseMediaPatch},
+
 		{"POST /mcp", core.RoleCall, FormatAdmin, a.mcpPost}, // each tool's route checks its own role
 
 		// budgets: the budgets workstream's routes; each handler is in its owner's file in internal/api.
@@ -307,6 +356,33 @@ func (a *API) Routes() []Route {
 		{"GET /admin/v1/catalog/drift", core.RoleRead, FormatAdmin, a.catalogDrift},
 
 		{"POST /admin/v1/catalog/models/{lab}/{model}/import", core.RoleChange, FormatAdmin, a.importCatalogModel},
+
+		// cache: the response cache and cache prediction.
+		{"GET /admin/v1/cache/stats", core.RoleRead, FormatAdmin, a.cacheStats},
+
+		{"POST /admin/v1/cache/purge", core.RoleChange, FormatAdmin, a.cachePurge},
+
+		{"GET /admin/v1/cache/report", core.RoleRead, FormatAdmin, a.cacheReport},
+
+		{"POST /admin/v1/cache/refresh", core.RoleChange, FormatAdmin, a.cacheRefresh},
+
+		{"POST /admin/v1/cache/simulate", core.RoleRead, FormatAdmin, a.cacheSimulate},
+
+		{"GET /admin/v1/cache/plans", core.RoleRead, FormatAdmin, a.cachePlans},
+
+		{"GET /admin/v1/cache/plans/history", core.RoleRead, FormatAdmin, a.cachePlanHistory},
+
+		{"POST /admin/v1/cache/plans/compute", core.RoleChange, FormatAdmin, a.cachePlansCompute},
+
+		{"GET /admin/v1/cache/calibrations", core.RoleRead, FormatAdmin, a.cacheCalibrations},
+
+		{"POST /admin/v1/cache/calibrate", core.RoleChange, FormatAdmin, a.cacheCalibrate},
+
+		{"POST /admin/v1/cache/predict", core.RoleRead, FormatAdmin, a.cachePredict},
+
+		{"GET /admin/v1/calls/{id}/cache", core.RoleRead, FormatAdmin, a.callCache},
+
+		{"GET /admin/v1/cache/alerts", core.RoleRead, FormatAdmin, a.cacheAlerts},
 
 		// batch: the batch workstream's routes; each handler is in internal/api/batch_<part>.go.
 		{"POST /v1/batch/jobs", core.RoleCall, FormatAdmin, a.createBatchJob},

@@ -136,6 +136,12 @@ func (s *Store) DeleteSecret(ctx context.Context, project, name string, a core.A
 	return ch, err
 }
 
+func (s *Store) PurgeCacheEntries(ctx context.Context, project string, f core.CachePurgeFilter, dryRun bool, a core.Audit) (int64, *core.Change, error) {
+	deleted, ch, err := s.Store.PurgeCacheEntries(ctx, project, f, dryRun, a)
+	s.wrote(ch, err)
+	return deleted, ch, err
+}
+
 // Run delivers until ctx is done: a pass after each write, once a second, and sooner when a failed
 // delivery's next try is due before that.
 func (s *Store) Run(ctx context.Context) {

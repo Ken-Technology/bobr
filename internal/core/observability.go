@@ -39,6 +39,8 @@ type ObservabilitySettings struct {
 	Ingest        IngestSettings          `json:"ingest,omitzero"`
 	TraceURL      string                  `json:"trace_url,omitempty"`      // a link to one trace in the user's trace tool; holds {trace_id}
 	HealthChannel string                  `json:"health_channel,omitempty"` // the channel health notifications go to
+	// Traces tune the trace store: retention, sampling and the spans kept per trace.
+	Traces *TraceSettings `json:"traces,omitempty"`
 }
 
 // ExporterSpec is one place spans go: an OTLP/HTTP traces endpoint, with what to send there.
@@ -111,7 +113,7 @@ type View struct {
 	Project   string    `json:"project"`
 	Name      string    `json:"name"`
 	Owner     string    `json:"owner"`
-	Page      string    `json:"page"` // "analytics" | "calls"
+	Page      string    `json:"page"` // one of ViewPages
 	Query     QuerySpec `json:"query"`
 	UpdatedAt time.Time `json:"updated_at"`
 	UpdatedBy string    `json:"updated_by"`
@@ -414,6 +416,7 @@ type DimensionDef struct {
 	Column     string // the SQL over the calls table, with no table alias
 	FilterOnly bool   // a where key, never a by
 	InRollup   bool   // calls_hourly has it
+	Grain      string // "" for the calls catalog; GrainTraces or GrainSpans in TraceDimensions
 }
 
 // Dimensions is the dimension catalog: what a query groups by (by) and filters on (where). Time by hour, day or
@@ -506,6 +509,9 @@ func (o *ObservabilitySettings) validate(p *problems) {
 	}
 	if _, ok := o.Channels[o.HealthChannel]; o.HealthChannel != "" && !ok {
 		p.add("observability.health_channel", "names channel %q, which is not in observability.channels", o.HealthChannel)
+	}
+	if o.Traces != nil {
+		o.Traces.validate(p)
 	}
 }
 
@@ -601,13 +607,19 @@ func (in IngestSettings) validate(p *problems) {
 }
 
 func (s *AlertSpec) validate(p *problems) {
-	if _, ok := MeasureByName(s.Measure); !ok {
+	_, calls := MeasureByName(s.Measure)
+	traceMeasure, trace := TraceMeasureByName(s.Measure)
+	if !calls && !trace {
 		p.add("measure", "unknown measure %q", s.Measure)
 	}
 	if len(s.Where) > 2048 {
 		p.add("where", "must be at most 2048 bytes")
 	}
-	if d, ok := DimensionByName(s.By); s.By != "" && (!ok || d.FilterOnly) {
+	d, ok := DimensionByName(s.By)
+	if !calls && trace {
+		d, ok = TraceDimensionByName(traceMeasure.Grain, s.By)
+	}
+	if s.By != "" && (!ok || d.FilterOnly) {
 		p.add("by", "unknown dimension %q, or one that is only a filter", s.By)
 	}
 	if d, err := time.ParseDuration(s.Window); err != nil || d < time.Minute || d > 24*time.Hour {
