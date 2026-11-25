@@ -73,7 +73,7 @@ sends every file in one request, `POST /admin/v1/prompts/push` (role `change`), 
 | the same content as bobr's newest version | `unchanged`; nothing is written |
 | new content, and `version` is bobr's newest, or absent | a new version |
 | new content, and bobr has a newer version than `version` | a conflict: nothing at all is written |
-| a prompt bobr does not have | created at v1, whatever `version` says |
+| a prompt bobr does not have | created, whatever `version` says: v1 for a name never used |
 
 The labels in a file move to the version the push leaves. Each prompt and each label move is a change row, with the reason, and the change webhook fires once for each: a push of 40 prompts sends 40 events. Push and pull make no model call.
 
