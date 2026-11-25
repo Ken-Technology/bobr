@@ -53,14 +53,14 @@ func (s *PG) Spend(ctx context.Context, project string, f core.SpendFilter) ([]c
 	switch f.By {
 	case "", "group":
 		key = "grp"
-	case "operation", "model", "vendor", "status", "run", "lane", "experiment", "source", "payer", "tenant":
+	case "operation", "model", "vendor", "status", "run", "lane", "experiment", "source", "payer", "tenant", "variant":
 		key = f.By
 	case "tier":
 		key = "tier::text"
 	case "day":
 		key = spendDate
 	default:
-		return nil, core.Errorf(core.ErrInvalid, "by must be group, operation, model, vendor, tier, status, day, run, lane, experiment, source, payer or tenant, not %q", f.By)
+		return nil, core.Errorf(core.ErrInvalid, "by must be group, operation, model, vendor, tier, status, day, run, lane, experiment, source, payer, tenant or variant, not %q", f.By)
 	}
 	day := "''"
 	switch f.Interval {

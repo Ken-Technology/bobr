@@ -136,8 +136,13 @@ func (s *Service) fetchPublic(ctx context.Context, rawURL string, prev core.Sour
 }
 
 // fetchListing fetches a vendor's list: GET t.BaseURL + path, with the vendor's key the way its calls send it
-// and its headers. The key goes only to that base URL, and no error text holds it.
+// and its headers. The key goes only to that base URL, and no error text holds it. A vendor whose secret is not
+// a header key (another auth mode, a service-account key say) or that is on a platform is refused before any
+// request: its secret must never be sent as a key.
 func (s *Service) fetchListing(ctx context.Context, t core.Target, path string, header http.Header) ([]byte, error) {
+	if (t.VendorSpec.Auth != "" && t.VendorSpec.Auth != core.AuthHeader) || t.VendorSpec.Platform != "" {
+		return nil, errors.New("bobr lists only vendors whose key goes in a header") // the listers name the vendor
+	}
 	h := http.Header{}
 	for k, vs := range header {
 		h[http.CanonicalHeaderKey(k)] = vs
