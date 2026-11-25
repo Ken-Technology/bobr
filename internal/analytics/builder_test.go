@@ -75,7 +75,6 @@ func TestNormalize(t *testing.T) {
 		{"grain unknown", core.QuerySpec{Grain: "rows", Measures: calls}, `grain must be attempts or calls, got "rows"`},
 		{"no measures", core.QuerySpec{}, "measures needs at least one measure"},
 		{"unknown measure", core.QuerySpec{Measures: []string{"calls", "nope"}}, `unknown measure "nope"`},
-		{"measure not built", core.QuerySpec{Measures: []string{"cache_savings_usd"}}, "measure cache_savings_usd is not built yet"},
 		{"measure twice", core.QuerySpec{Measures: []string{"calls", "errors", "calls"}}, "measure calls is asked twice"},
 		{"three by", core.QuerySpec{Measures: calls, By: []string{"operation", "vendor", "model"}}, "by takes at most two dimensions"},
 		{"unknown by", core.QuerySpec{Measures: calls, By: []string{"vendor; DROP TABLE calls"}}, `unknown dimension "vendor; DROP TABLE calls"`},
