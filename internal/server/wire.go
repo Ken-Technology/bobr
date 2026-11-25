@@ -15,6 +15,7 @@ import (
 	abjob "github.com/Ken-Technology/bobr/internal/ab/job"
 	"github.com/Ken-Technology/bobr/internal/adapter/anthropic"
 	"github.com/Ken-Technology/bobr/internal/adapter/deepgram"
+	"github.com/Ken-Technology/bobr/internal/adapter/gemini"
 	"github.com/Ken-Technology/bobr/internal/adapter/mapped"
 	"github.com/Ken-Technology/bobr/internal/adapter/mistral"
 	"github.com/Ken-Technology/bobr/internal/adapter/openai"
@@ -218,6 +219,7 @@ func Wire(cfg config.Config, st core.Store, log *slog.Logger, version string) (a
 
 	// catalog: the model catalog.
 	p.Catalog = modelcat.New(modelcat.Options{Store: p.Store, Registry: p.Registry, Box: p.Box, Client: client, Clock: p.Clock, Log: log, Config: cfg})
+	p.Pricer = modelcat.Pricer{Inner: p.Pricer}
 	// catalog: the scheduler runs every source that is due, one process at a time. A process's first round, at
 	// start, does nothing: the first fetch waits a minute, so a process that is starting (or a test server whose
 	// project is being made) fetches nothing before it is up.
@@ -232,6 +234,17 @@ func Wire(cfg config.Config, st core.Store, log *slog.Logger, version string) (a
 		}
 		return nil
 	}})
+	// Notice delivery: one round at a time across processes; the notifier is read when the round runs.
+	p.Jobs = append(p.Jobs, api.Job{
+		Name:  "catalog.notices",
+		Every: 10 * time.Second,
+		Run: func(ctx context.Context, a *api.API) error {
+			if a.Parts().Catalog == nil {
+				return nil
+			}
+			return a.Parts().Catalog.Deliver(ctx, a.Parts().Notifier)
+		},
+	})
 	// The 7-day measure: each hour, in one process at a time, the moves made 7 days ago or more and not measured yet.
 	p.Jobs = append(p.Jobs, api.Job{
 		Name:  "catalog.measure",
@@ -255,6 +268,8 @@ func Wire(cfg config.Config, st core.Store, log *slog.Logger, version string) (a
 	p.Adapters["mistral"] = mistral.New(client)
 
 	p.Adapters["mapped"] = mapped.New(client)
+
+	p.Adapters["gemini"] = gemini.New(client)
 
 	verdicts := verdict.New(p.Store, p.Registry, p.Clock, log, verdict.Options{})
 	p.Verdicts = verdicts

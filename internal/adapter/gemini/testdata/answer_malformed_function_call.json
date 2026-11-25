@@ -1,0 +1,15 @@
+{
+  "status": 200,
+  "body": {
+    "candidates": [{"content": {}, "finishReason": "MALFORMED_FUNCTION_CALL", "index": 0}],
+    "usageMetadata": {"promptTokenCount": 40, "candidatesTokenCount": 0, "totalTokenCount": 40},
+    "modelVersion": "gemini-2.5-flash",
+    "responseId": "resp-malformed"
+  },
+  "answer": {
+    "id": "resp-malformed", "vendor_model": "gemini-2.5-flash", "format": "gemini",
+    "finish_reason": "stop",
+    "usage": {"input_tokens": 40}
+  },
+  "error_kind": "bad_output"
+}
