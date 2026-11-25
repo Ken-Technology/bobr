@@ -75,6 +75,11 @@ type msg struct {
 		NoStore       bool `json:"no_store"`
 		MaxAgeSeconds *int `json:"max_age_seconds"`
 	} `json:"cache"` // the call's response cache options, sent as X-Bobr-Cache-Control
+	Name       string   `json:"name"`
+	CallID     string   `json:"call_id"`
+	Value      *float64 `json:"value"` // a pointer, so a 0 is kept
+	At         string   `json:"at"`
+	ExternalID string   `json:"external_id"`
 }
 
 // privacyMsg is a call's privacy requirement in the driver protocol.
@@ -176,6 +181,13 @@ func (d *refDriver) dispatch(m msg) any {
 		return out
 	case "flush":
 		return map[string]any{"ok": true, "pending": d.c.flush()}
+	case "outcome":
+		out, err := d.c.outcome(m)
+		if err != nil {
+			return fail(err)
+		}
+		out["ok"] = true
+		return out
 	}
 	return fail(&sdkError{Code: "driver", Message: "unknown op " + strconv.Quote(m.Op)})
 }
@@ -1048,6 +1060,39 @@ func (c *refClient) report(rows []map[string]any) (map[string]any, *sdkError) {
 	}
 	_ = json.NewDecoder(resp.Body).Decode(&out)
 	return map[string]any{"inserted": out.Inserted, "skipped": out.Skipped}, nil
+}
+
+// outcome is R16: one outcome posted to POST /v1/outcomes, its empty fields left out, sent once (R13).
+func (c *refClient) outcome(m msg) (map[string]any, *sdkError) {
+	o := map[string]any{}
+	for k, v := range map[string]string{
+		"name": m.Name, "unit": m.Unit, "tenant": m.Tenant, "entity": m.Entity, "call_id": m.CallID, "at": m.At, "external_id": m.ExternalID,
+	} {
+		if v != "" {
+			o[k] = v
+		}
+	}
+	if m.Value != nil {
+		o["value"] = *m.Value
+	}
+	req, err := c.newRequest("POST", "/v1/outcomes", map[string]any{"outcomes": []map[string]any{o}})
+	if err != nil {
+		return nil, err
+	}
+	resp, _, err := c.do(req)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return nil, readError(resp)
+	}
+	var out struct {
+		Inserted   int `json:"inserted"`
+		Duplicates int `json:"duplicates"`
+	}
+	_ = json.NewDecoder(resp.Body).Decode(&out)
+	return map[string]any{"inserted": out.Inserted, "duplicates": out.Duplicates}, nil
 }
 
 // TestRefDriverRequestNotSent proves a request the reference driver cannot send is its own error (code

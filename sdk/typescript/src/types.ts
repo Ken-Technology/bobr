@@ -1,6 +1,8 @@
 // Copyright 2026 The bobr Authors
 // SPDX-License-Identifier: Apache-2.0
 
+import type { BobrError } from "./errors.js";
+
 // The thinking level a call asks for. "max" is sent as reasoning_effort "xhigh".
 export type Thinking = "none" | "minimal" | "low" | "medium" | "high" | "max";
 
@@ -163,4 +165,23 @@ export type LedgerRow = Record<string, unknown> & { id?: string; call_id?: strin
 export interface ReportResult {
   inserted: number;
   skipped: number;
+}
+
+// OutcomeInput is one business result for a unit. Name exactly one subject: unit, tenant, entity or callId.
+export interface OutcomeInput {
+  name: string;
+  unit?: string;
+  tenant?: string;
+  entity?: string;
+  callId?: string;      // X-Bobr-Call-Id of a call; bobr copies that call's unit, tenant and entity
+  value?: number;       // default 1 on the server
+  at?: string | Date;   // when it happened; default: when bobr receives it
+  externalId?: string;  // a repeat with the same id is stored once
+}
+
+// OutcomeResult is what bobr stored. error is set, and both counts are 0, when the outcome was not stored.
+export interface OutcomeResult {
+  inserted: number;
+  duplicates: number;
+  error?: BobrError;
 }

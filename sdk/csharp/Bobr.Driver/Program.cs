@@ -4,6 +4,7 @@
 // The driver for the shared SDK cases (sdk/testcases): one JSON message per stdin line,
 // one JSON answer per stdout line, in order. Logs go to stderr only.
 using System.Diagnostics;
+using System.Globalization;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
@@ -106,6 +107,18 @@ async Task<JsonObject> Handle(JsonObject m)
             return new JsonObject { ["ok"] = true, ["inserted"] = report.Inserted, ["skipped"] = report.Skipped };
         case "flush":
             return new JsonObject { ["ok"] = true, ["pending"] = await client.FlushAsync() };
+        case "outcome":
+            var outcome = await client.OutcomeAsync(new Outcome((string)m["name"]!)
+            {
+                Unit = (string?)m["unit"], Tenant = (string?)m["tenant"], Entity = (string?)m["entity"], CallId = (string?)m["call_id"],
+                Value = (double?)m["value"], ExternalId = (string?)m["external_id"],
+                At = (string?)m["at"] is { } at ? DateTimeOffset.Parse(at, CultureInfo.InvariantCulture) : null,
+            });
+            if (outcome.Error is not null)
+            {
+                throw outcome.Error; // answered as a failed method
+            }
+            return new JsonObject { ["ok"] = true, ["inserted"] = outcome.Inserted, ["duplicates"] = outcome.Duplicates };
         default:
             return new JsonObject { ["ok"] = false, ["error"] = new JsonObject { ["code"] = "driver", ["message"] = $"unknown op {op}", ["status"] = 0 } };
     }
