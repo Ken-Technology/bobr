@@ -1,0 +1,10 @@
+{
+  "name": "outcome_once",
+  "description": "An outcome posted twice with the same external id is stored once.",
+  "steps": [
+    {"sdk": {"op": "outcome", "name": "reply", "unit": "u0042", "value": 1, "at": "2026-11-24T10:03:00Z", "external_id": "reply-8812"},
+     "expect": {"ok": true, "inserted": 1, "duplicates": 0}},
+    {"sdk": {"op": "outcome", "name": "reply", "unit": "u0042", "value": 1, "at": "2026-11-24T10:03:00Z", "external_id": "reply-8812"},
+     "expect": {"ok": true, "inserted": 0, "duplicates": 1}}
+  ]
+}

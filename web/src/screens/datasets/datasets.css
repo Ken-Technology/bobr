@@ -1,0 +1,21 @@
+/* Copyright 2026 The bobr Authors */
+/* SPDX-License-Identifier: Apache-2.0 */
+
+/* The datasets screen. Every rule sits under .ds, the screen's root, so nothing reaches the other screens. */
+.ds{display:flex;flex:1;min-height:0;flex-direction:column}
+.ds .content{max-width:1240px}
+
+/* list rows, edge to edge, as the registry's */
+.ds .ds-tr{display:grid;grid-template-columns:minmax(0,1.3fr) 72px minmax(0,1.2fr) 96px 88px 104px;align-items:center;gap:12px;min-height:40px;padding:0 16px;border-top:1px solid var(--line);font-size:13.5px;transition:background-color 150ms var(--ease)}
+.ds .ds-tr:not(.th):hover{background:var(--hover)}
+.ds .ds-tr.th{min-height:34px;font-size:12px;color:var(--muted);border-top:0}
+.ds .ds-list > .ds-tr:last-child{border-radius:0 0 10px 10px}
+.ds .ds-tr > *{min-width:0}
+.ds .ds-name{font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ds .ds-ell{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ds .ds-r{text-align:right;justify-self:end}
+
+@media (max-width:720px){
+  .ds .ds-tr{grid-template-columns:minmax(0,1fr) 88px 104px}
+  .ds .ds-tr > :nth-child(2),.ds .ds-tr > :nth-child(3),.ds .ds-tr > :nth-child(4){display:none}
+}

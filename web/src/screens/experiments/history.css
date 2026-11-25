@@ -1,0 +1,55 @@
+/* Copyright 2026 The bobr Authors */
+/* SPDX-License-Identifier: Apache-2.0 */
+
+/* The experiment's History tab. Every rule sits under .exh, the tab's root, so nothing reaches another screen. */
+.exh{display:flex;flex-direction:column;gap:16px;min-width:0}
+.exh .exh-body{padding:4px 16px 16px}
+.exh .exh-kind{margin:0 0 10px;font-size:13px;color:var(--muted)}
+.exh .exh-none{margin:8px 0 4px;color:var(--muted)}
+.exh .exh-note{margin:0;padding:0 16px 14px;font-size:12.5px;color:var(--muted)}
+
+/* legend */
+.exh .exh-legend{display:flex;flex-wrap:wrap;gap:16px;margin:0 0 6px;padding:0;list-style:none;font-size:12px;color:var(--muted)}
+.exh .exh-legend li{display:inline-flex;align-items:center;gap:6px}
+.exh .exh-sw{display:inline-block;width:14px;height:8px;border-radius:2px;background:var(--exh-c);box-shadow:inset 0 0 0 1px var(--exh-c);opacity:.8}
+
+/* arm colors: the first treatment violet, the second amber, the third green, then gray */
+.exh .exh-c0{--exh-c:var(--violet)}
+.exh .exh-c1{--exh-c:var(--amber)}
+.exh .exh-c2{--exh-c:var(--green)}
+.exh .exh-c3{--exh-c:var(--faint)}
+
+/* chart */
+.exh .exh-chart{display:block;width:100%;height:auto;overflow:visible}
+/* The chart is a 640-unit viewBox drawn at full width, so its text scales with it: 9 units is about 14px on a wide page. */
+.exh .exh-ax{font-family:var(--sans);font-size:9px;fill:var(--faint)}
+.exh .exh-grid{stroke:var(--line);stroke-width:1;shape-rendering:crispEdges}
+.exh .exh-zero{stroke:var(--muted);stroke-width:1;stroke-dasharray:3 3;shape-rendering:crispEdges}
+.exh .exh-tick{stroke:var(--line);stroke-width:1}
+.exh .exh-band{fill:var(--exh-c);fill-opacity:.18;stroke:var(--exh-c);stroke-opacity:.25;stroke-width:1}
+.exh .exh-line{fill:none;stroke:var(--exh-c);stroke-width:2;stroke-linejoin:round;stroke-linecap:round}
+.exh .exh-dot{fill:var(--exh-c);stroke:var(--surface);stroke-width:1.5}
+.exh .exh-dot.exh-open{fill:var(--surface);stroke:var(--exh-c)}
+
+/* table */
+.exh .exh-scroll{margin-top:14px;overflow-x:auto}
+.exh .exh-table{width:100%;border-collapse:collapse;font-size:13px}
+.exh .exh-table th{height:30px;padding:0 10px;font-size:12px;font-weight:400;text-align:left;color:var(--muted);border-bottom:1px solid var(--line)}
+.exh .exh-table td{height:32px;padding:4px 10px;border-bottom:1px solid var(--line);white-space:nowrap}
+.exh .exh-table th:first-child,.exh .exh-table td:first-child{padding-left:0}
+.exh .exh-table th:last-child,.exh .exh-table td:last-child{padding-right:0}
+.exh .exh-table .r{text-align:right}
+.exh .exh-table tbody tr:last-child td{border-bottom:none}
+
+/* timeline */
+.exh .exh-tl{margin:0;padding:4px 16px 14px;list-style:none}
+.exh .exh-tl li{display:flex;gap:14px;align-items:baseline;padding:7px 0 7px 12px;border-left:2px solid var(--line);font-size:13.5px}
+.exh .exh-tl time{flex:none;width:136px;font-size:12.5px;color:var(--faint)}
+.exh .exh-tl li.exh-on{border-left-color:var(--violet);background:var(--violet-row)}
+.exh .exh-tl li.exh-on time{color:var(--muted)}
+.exh .exh-tl li.exh-off .exh-what{color:var(--muted)}
+
+@media (max-width:640px){
+  .exh .exh-tl li{flex-direction:column;gap:2px}
+  .exh .exh-tl time{width:auto}
+}

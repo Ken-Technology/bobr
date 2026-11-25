@@ -54,12 +54,13 @@ const batchRoute = `{"route":[{"vendors":[{"vendor":"fake-a","vendor_model":"sma
 	`{"vendor":"fake-a","vendor_model":"small-1","lane":"batch","price":{"input":0.5,"output":1}}]},` +
 	`{"vendors":[{"vendor":"fake-b","vendor_model":"small-1"}]}]}`
 
-// newSched builds a sched with fake-a's batch block vendorBatch (JSON).
-func newSched(t *testing.T, vendorBatch string) *sched {
+// newSched builds a sched with fake-a's batch block vendorBatch (JSON); each tweak runs on the parts after
+// the sched's own.
+func newSched(t *testing.T, vendorBatch string, tweaks ...func(*api.Parts)) *sched {
 	t.Helper()
 	h := &sched{mem: &memAdapter{}, clock: &shiftClock{}}
 	t.Cleanup(batch.SwapAdapter("openai", h.mem))
-	h.srv = servertest.Start(t, func(p *api.Parts) {
+	h.srv = servertest.Start(t, append([]func(*api.Parts){func(p *api.Parts) {
 		p.Clock = h.clock
 		p.Bind = append(p.Bind, func(a *api.API) { h.api = a })
 		p.Jobs = slices.DeleteFunc(p.Jobs, func(j api.Job) bool {
@@ -69,7 +70,7 @@ func newSched(t *testing.T, vendorBatch string) *sched {
 			}
 			return false
 		})
-	})
+	}}, tweaks...)...)
 	if h.job.Run == nil || h.api == nil {
 		t.Fatal("the server has no batch.scheduler job")
 	}
@@ -285,7 +286,8 @@ func TestRoundPollsWithBackoff(t *testing.T) {
 	}
 }
 
-// A vendor batch that ended moves its chunk to ended; its rows stay running until its results are read.
+// A vendor batch that ended moves its chunk to ended once its results are read into its rows (task 05), and the
+// job, its rows all answered, completes in the same round.
 func TestRoundEndsChunk(t *testing.T) {
 	h := newSched(t, `{}`)
 	job := h.start(t, replySpec, chatRows("a", "b")...)
@@ -294,10 +296,10 @@ func TestRoundEndsChunk(t *testing.T) {
 	if c.State != core.ChunkEnded || c.EndedAt == nil || c.Counts != (core.RowCounts{Total: 2, Succeeded: 2}) {
 		t.Fatalf("chunk %+v", c)
 	}
-	if n := h.rowsIn(t, job.ID, core.RowRunning); n != 2 {
-		t.Fatalf("%d rows running, want 2", n)
+	if n := h.rowsIn(t, job.ID, core.RowSucceeded); n != 2 {
+		t.Fatalf("%d rows succeeded, want 2", n)
 	}
-	if j := h.getJob(t, job.ID); j.State != core.JobRunning {
+	if j := h.getJob(t, job.ID); j.State != core.JobCompleted {
 		t.Fatalf("job %s", j.State)
 	}
 }

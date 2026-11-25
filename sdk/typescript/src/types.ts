@@ -1,6 +1,8 @@
 // Copyright 2026 The bobr Authors
 // SPDX-License-Identifier: Apache-2.0
 
+import type { BobrError } from "./errors.js";
+
 // The thinking level a call asks for. "max" is sent as reasoning_effort "xhigh".
 export type Thinking = "none" | "minimal" | "low" | "medium" | "high" | "max";
 
@@ -34,7 +36,22 @@ export interface CallRequest {
   variant?: string; // sent as X-Bobr-Variant: run this variant instead of drawing one
   traceparent?: string; // sent as traceparent: the W3C trace context of the caller's span
   tracestate?: string; // sent as tracestate with a traceparent: the W3C trace state of the caller's span
+  cache?: CacheOptions; // sent as X-Bobr-Cache-Control: steers the gateway's response cache for this call
   signal?: AbortSignal; // aborting rejects with the signal's reason, never falls back
+}
+
+// Per-call response cache controls, sent as X-Bobr-Cache-Control on calls through the gateway.
+export interface CacheOptions {
+  noCache?: boolean; // skip the stored answer and store the fresh one
+  noStore?: boolean; // do not store this answer
+  maxAgeSeconds?: number; // accept only a stored answer younger than this; a whole number from 0 to 31536000
+}
+
+// What the gateway's response cache did. status is "off" when the gateway did not say (a direct call).
+export interface CacheResult {
+  status: string; // off, hit, miss, partial, bypass, refresh, or a value added later
+  reason: string;
+  ageSeconds: number;
 }
 
 // Six disjoint token counts: a token is in exactly one of them (R10).
@@ -60,6 +77,7 @@ export interface CallResult {
   fellBack: boolean;
   via: "gateway" | "direct";
   traceId: string; // bobr's X-Bobr-Trace-Id ("" when absent); on a direct call, the trace_id of its row
+  cache: CacheResult; // what the response cache did: X-Bobr-Cache, its reason and age; off on a direct call
 }
 
 // A stream yields text events as they arrive, then exactly one event with result and no text.
@@ -133,4 +151,23 @@ export type LedgerRow = Record<string, unknown> & { id?: string; call_id?: strin
 export interface ReportResult {
   inserted: number;
   skipped: number;
+}
+
+// OutcomeInput is one business result for a unit. Name exactly one subject: unit, tenant, entity or callId.
+export interface OutcomeInput {
+  name: string;
+  unit?: string;
+  tenant?: string;
+  entity?: string;
+  callId?: string;      // X-Bobr-Call-Id of a call; bobr copies that call's unit, tenant and entity
+  value?: number;       // default 1 on the server
+  at?: string | Date;   // when it happened; default: when bobr receives it
+  externalId?: string;  // a repeat with the same id is stored once
+}
+
+// OutcomeResult is what bobr stored. error is set, and both counts are 0, when the outcome was not stored.
+export interface OutcomeResult {
+  inserted: number;
+  duplicates: number;
+  error?: BobrError;
 }
