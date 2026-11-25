@@ -42,6 +42,10 @@ describe('callQuery', () => {
     expect(callQuery({ operation: 'support.reply', group: 'support', vendor: 'fake-a', status: 'error', tenant: 't1', model: '' }))
       .toEqual({ operation: 'support.reply', group: 'support', vendor: 'fake-a', status: 'error', tenant: 't1' });
   });
+
+  it('job_id is a call filter', () => {
+    expect(callQuery({ job_id: 'j1' })).toEqual({ job_id: 'j1' });
+  });
 });
 
 describe('CALL_FACETS', () => {
