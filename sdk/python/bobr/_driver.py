@@ -1,11 +1,13 @@
 # Copyright 2026 The bobr Authors
 # SPDX-License-Identifier: Apache-2.0
 
-"""The driver of the shared SDK cases: python -m bobr._driver [--async].
+"""The driver of the shared SDK cases: python -m bobr._driver [--async] [--via openai].
 
 It speaks the line protocol of sdk/testcases/README.md: one JSON message per stdin line, one JSON
 answer per stdout line, flushed after each. Logs go to stderr only. It exits 0 when stdin closes,
-after closing the client. With --async it drives an AsyncClient instead of a Client.
+after closing the client. With --async it drives an AsyncClient instead of a Client. With --via openai,
+call and stream go through the official OpenAI client on the client's http_client(), and resolve,
+report and flush through the client itself.
 """
 
 from __future__ import annotations
@@ -14,9 +16,16 @@ import asyncio
 import json
 import sys
 from collections.abc import Awaitable, Callable, Sequence
-from typing import Any, cast
+from typing import TYPE_CHECKING, Any, NamedTuple, cast
+
+import httpx
 
 import bobr
+from bobr._client import _response  # pyright: ignore[reportPrivateUsage]
+from bobr._core.call import read_error, read_result
+
+if TYPE_CHECKING:  # a dev dependency: imported only by the --via openai mode
+    import openai
 
 Msg = dict[str, Any]
 """One message or answer of the protocol."""
@@ -222,6 +231,210 @@ ASYNC_OPS: dict[str, Callable[[bobr.AsyncClient, Msg], Awaitable[Msg]]] = {
 """The async handler of each op but config; the same keys as OPS."""
 
 
+# ---- --via openai: call and stream through the official OpenAI client ----
+
+SCOPE = ("tenant", "entity", "unit", "session", "variant", "run", "traceparent")
+"""The call options that travel as R2's headers, through bobr.headers()."""
+
+
+def openai_client(client: bobr.Client, m: Msg) -> openai.OpenAI:
+    """The OpenAI client of a config message, on client.http_client()."""
+    import openai
+
+    timeout = m["timeout_ms"] / 1000 if m.get("timeout_ms") is not None else openai.NOT_GIVEN
+    http: Any = client.http_client()  # openai 3.x types it as httpx2's client and takes httpx's
+    return openai.OpenAI(
+        base_url=client.url + "/v1", api_key=client.key, max_retries=0, timeout=timeout, http_client=http
+    )
+
+
+def async_openai_client(client: bobr.AsyncClient, m: Msg) -> openai.AsyncOpenAI:
+    """The AsyncOpenAI client of a config message, on client.http_client()."""
+    import openai
+
+    timeout = m["timeout_ms"] / 1000 if m.get("timeout_ms") is not None else openai.NOT_GIVEN
+    http: Any = client.http_client()
+    return openai.AsyncOpenAI(
+        base_url=client.url + "/v1", api_key=client.key, max_retries=0, timeout=timeout, http_client=http
+    )
+
+
+class CreateArgs(NamedTuple):
+    """The create() arguments of a call or stream message: each optional one omitted unless the case sets it."""
+
+    model: str
+    messages: Any
+    max_tokens: Any
+    temperature: Any
+    reasoning_effort: Any
+    headers: dict[str, str]
+
+
+def create_args(m: Msg, *, stream: bool = False) -> CreateArgs:
+    """The create() arguments of a call or stream message, with R2's headers from bobr.headers()."""
+    import openai
+
+    operation, messages, options = call_args(m)
+    headers = bobr.headers(operation, **{k: options[k] for k in SCOPE if k in options})
+    if stream:
+        headers["Accept"] = "text/event-stream"
+    thinking = options.get("thinking")
+    return CreateArgs(
+        # The official client requires model: NOT_GIVEN leaves it out of the body, as R2 does with none.
+        model=options["model"] if "model" in options else cast(str, openai.NOT_GIVEN),
+        messages=messages,
+        max_tokens=options.get("max_tokens", openai.omit),
+        temperature=options.get("temperature", openai.omit),
+        reasoning_effort=openai.omit if thinking is None else "xhigh" if thinking == "max" else thinking,
+        headers=headers,
+    )
+
+
+def raw_result(response: object) -> bobr.Result:
+    """R2's reading of the raw httpx response, with via from Bobr-Via."""
+    resp = cast(httpx.Response, response)
+    return read_result(_response(resp, resp.content), via=resp.headers.get("bobr-via", "gateway"))
+
+
+def chunks_result(response: object, parts: list[str], finish_reason: str, usage: object) -> bobr.Result:
+    """A stream's result: its text, finish reason and usage, and the rest from the headers as R2 reads them.
+
+    cost_usd is the X-Bobr-Cost of a stream that fell back, and None from bobr, which sends no cost on one.
+    """
+    resp = cast(httpx.Response, response)
+    choice = {"message": {"content": "".join(parts)}, "finish_reason": finish_reason}
+    body = json.dumps({"choices": [choice], "usage": usage}).encode()
+    return read_result(_response(resp, body), via=resp.headers.get("bobr-via", "gateway"))
+
+
+def openai_error_answer(op: str, e: Exception) -> Msg:
+    """The answer for an exception the OpenAI client raised: a bobr error in its chain first."""
+    import openai
+
+    seen: BaseException | None = e
+    for _ in range(16):  # a chain is short; a cycle ends here
+        if seen is None:
+            break
+        if isinstance(seen, bobr.Error):
+            return error_answer(op, seen)
+        seen = seen.__cause__ or seen.__context__
+    if isinstance(e, openai.APIStatusError):
+        resp = cast(httpx.Response, e.response)
+        try:
+            content = resp.content  # the official client reads it before it raises
+        except httpx.ResponseNotRead:
+            content = b""
+        return error_answer(op, read_error(_response(resp, content)))
+    if isinstance(e, openai.APITimeoutError):
+        return error_answer(op, bobr.Timeout("timeout", "the request timed out", status=0))
+    if isinstance(e, openai.APIError) and not isinstance(e, openai.APIConnectionError):  # a stream's error chunk
+        detail: object = e.body
+        code: object = cast(dict[str, Any], detail).get("code") if isinstance(detail, dict) else None
+        code = code if isinstance(code, str) and code else "stream_error"
+        return error_answer(op, bobr.StreamError(code, e.message, status=200))
+    return error_answer(op, e)
+
+
+def via_call(client: bobr.Client, oa: openai.OpenAI, m: Msg) -> Msg:
+    """call: one create() with the raw response."""
+    a = create_args(m)
+    raw = oa.chat.completions.with_raw_response.create(
+        model=a.model,
+        messages=a.messages,
+        max_tokens=a.max_tokens,
+        temperature=a.temperature,
+        reasoning_effort=a.reasoning_effort,
+        extra_headers=a.headers,
+    )
+    return {"ok": True, **result_json(raw_result(raw.http_response))}
+
+
+def via_stream(client: bobr.Client, oa: openai.OpenAI, m: Msg) -> Msg:
+    """stream: one create(stream=True), read to its end."""
+    parts: list[str] = []
+    finish_reason: str = ""
+    usage: dict[str, Any] | None = None
+    a = create_args(m, stream=True)
+    stream = oa.chat.completions.create(
+        model=a.model,
+        messages=a.messages,
+        max_tokens=a.max_tokens,
+        temperature=a.temperature,
+        reasoning_effort=a.reasoning_effort,
+        extra_headers=a.headers,
+        stream=True,
+        stream_options={"include_usage": True},
+    )
+    with stream:
+        for chunk in stream:
+            if chunk.choices:
+                choice = chunk.choices[0]
+                if isinstance(choice.delta.content, str) and choice.delta.content:
+                    parts.append(choice.delta.content)
+                finish_reason = choice.finish_reason or finish_reason
+            if chunk.usage is not None:
+                usage = chunk.usage.model_dump()
+        response = stream.response
+    return stream_json(len(parts), parts, chunks_result(response, parts, finish_reason, usage))
+
+
+VIA_OPENAI_OPS: dict[str, Callable[[bobr.Client, openai.OpenAI, Msg], Msg]] = {
+    "call": via_call,
+    "stream": via_stream,
+}
+"""The ops --via openai sends through the OpenAI client; the others go to OPS."""
+
+
+async def async_via_call(client: bobr.AsyncClient, oa: openai.AsyncOpenAI, m: Msg) -> Msg:
+    """call: one create() with the raw response."""
+    a = create_args(m)
+    raw = await oa.chat.completions.with_raw_response.create(
+        model=a.model,
+        messages=a.messages,
+        max_tokens=a.max_tokens,
+        temperature=a.temperature,
+        reasoning_effort=a.reasoning_effort,
+        extra_headers=a.headers,
+    )
+    return {"ok": True, **result_json(raw_result(raw.http_response))}
+
+
+async def async_via_stream(client: bobr.AsyncClient, oa: openai.AsyncOpenAI, m: Msg) -> Msg:
+    """stream: one create(stream=True), read to its end."""
+    parts: list[str] = []
+    finish_reason: str = ""
+    usage: dict[str, Any] | None = None
+    a = create_args(m, stream=True)
+    stream = await oa.chat.completions.create(
+        model=a.model,
+        messages=a.messages,
+        max_tokens=a.max_tokens,
+        temperature=a.temperature,
+        reasoning_effort=a.reasoning_effort,
+        extra_headers=a.headers,
+        stream=True,
+        stream_options={"include_usage": True},
+    )
+    async with stream:
+        async for chunk in stream:
+            if chunk.choices:
+                choice = chunk.choices[0]
+                if isinstance(choice.delta.content, str) and choice.delta.content:
+                    parts.append(choice.delta.content)
+                finish_reason = choice.finish_reason or finish_reason
+            if chunk.usage is not None:
+                usage = chunk.usage.model_dump()
+        response = stream.response
+    return stream_json(len(parts), parts, chunks_result(response, parts, finish_reason, usage))
+
+
+ASYNC_VIA_OPENAI_OPS: dict[str, Callable[[bobr.AsyncClient, openai.AsyncOpenAI, Msg], Awaitable[Msg]]] = {
+    "call": async_via_call,
+    "stream": async_via_stream,
+}
+"""The async VIA_OPENAI_OPS."""
+
+
 # ---- The two loops ----
 
 
@@ -230,9 +443,13 @@ def no_client(op: str) -> Msg:
     return driver_error(f"{op}: no client; the config message failed or was not sent")
 
 
-def run_sync() -> None:
-    """Answer each stdin line with a Client until stdin closes, then close the client."""
+def run_sync(via_openai: bool = False) -> None:
+    """Answer each stdin line with a Client until stdin closes, then close the client.
+
+    With via_openai, call and stream go through an OpenAI client on the Client's http_client().
+    """
     client: bobr.Client | None = None
+    oa: openai.OpenAI | None = None
     try:
         while line := sys.stdin.readline():
             if not line.strip():
@@ -241,21 +458,33 @@ def run_sync() -> None:
             try:
                 op, m = parse(line)
                 if op == "config":
+                    if oa is not None:
+                        old_oa, oa = oa, None
+                        old_oa.close()
                     if client is not None:
                         old, client = client, None
                         old.close()
                     client = bobr.Client(**client_args(m))
+                    if via_openai:
+                        oa = openai_client(client, m)
                     answer: Msg = {"ok": True}
                 elif op not in OPS:
                     answer = driver_error(f"unknown op {op}")
                 elif client is None:
                     answer = no_client(op)
+                elif oa is not None and op in VIA_OPENAI_OPS:
+                    answer = VIA_OPENAI_OPS[op](client, oa, m)
                 else:
                     answer = OPS[op](client, m)
             except Exception as e:
-                answer = error_answer(op, e)
+                answer = openai_error_answer(op, e) if via_openai else error_answer(op, e)
             write(answer)
     finally:
+        if oa is not None:
+            try:
+                oa.close()
+            except Exception as e:
+                print(f"driver: close failed: {type(e).__name__}", file=sys.stderr)
         if client is not None:
             try:
                 client.close()
@@ -263,10 +492,14 @@ def run_sync() -> None:
                 print(f"driver: close failed: {type(e).__name__}", file=sys.stderr)
 
 
-async def run_async() -> None:
-    """Answer each stdin line with an AsyncClient until stdin closes, then close the client."""
+async def run_async(via_openai: bool = False) -> None:
+    """Answer each stdin line with an AsyncClient until stdin closes, then close the client.
+
+    With via_openai, call and stream go through an AsyncOpenAI client on the AsyncClient's http_client().
+    """
     loop = asyncio.get_running_loop()
     client: bobr.AsyncClient | None = None
+    oa: openai.AsyncOpenAI | None = None
     try:
         while line := await loop.run_in_executor(None, sys.stdin.readline):
             if not line.strip():
@@ -275,21 +508,33 @@ async def run_async() -> None:
             try:
                 op, m = parse(line)
                 if op == "config":
+                    if oa is not None:
+                        old_oa, oa = oa, None
+                        await old_oa.close()
                     if client is not None:
                         old, client = client, None
                         await old.close()
                     client = bobr.AsyncClient(**client_args(m))
+                    if via_openai:
+                        oa = async_openai_client(client, m)
                     answer: Msg = {"ok": True}
                 elif op not in ASYNC_OPS:
                     answer = driver_error(f"unknown op {op}")
                 elif client is None:
                     answer = no_client(op)
+                elif oa is not None and op in ASYNC_VIA_OPENAI_OPS:
+                    answer = await ASYNC_VIA_OPENAI_OPS[op](client, oa, m)
                 else:
                     answer = await ASYNC_OPS[op](client, m)
             except Exception as e:
-                answer = error_answer(op, e)
+                answer = openai_error_answer(op, e) if via_openai else error_answer(op, e)
             write(answer)
     finally:
+        if oa is not None:
+            try:
+                await oa.close()
+            except Exception as e:
+                print(f"driver: close failed: {type(e).__name__}", file=sys.stderr)
         if client is not None:
             try:
                 await client.close()
@@ -299,17 +544,22 @@ async def run_async() -> None:
 
 def main(argv: Sequence[str]) -> int:
     """Run the driver; argv holds the flags. Returns the exit code."""
-    use_async = False
-    for flag in argv:
+    use_async = via_openai = False
+    args = list(argv)
+    while args:
+        flag = args.pop(0)
         if flag == "--async":
             use_async = True
+        elif flag == "--via" and args[:1] == ["openai"]:
+            args.pop(0)
+            via_openai = True
         else:
             print(f"unknown flag {flag}", file=sys.stderr)
             return 2
     if use_async:
-        asyncio.run(run_async())
+        asyncio.run(run_async(via_openai))
     else:
-        run_sync()
+        run_sync(via_openai)
     return 0
 
 
