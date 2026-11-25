@@ -1,16 +1,43 @@
 ---
-test: none
+test: demo
 ---
 # MCP server
 
-bobr serves its admin commands as [Model Context Protocol](https://modelcontextprotocol.io) tools, so a coding agent can change bobr the way a person does with the `bobr` CLI. Each tool is one command of the CLI, built from the same command list, and a tool call makes exactly the admin API request that CLI command makes, with the same key. It passes the same key and role checks and writes the same audit row.
+bobr serves its admin commands as [Model Context Protocol](https://modelcontextprotocol.io) tools, so a coding agent can change bobr the way a person does with the `bobr` CLI. Each tool is one command of the CLI, built from the same command list, and a tool call makes exactly the admin API request that CLI command makes, with the same key. It passes the same key and role checks and writes the same audit row. This page gives an agent a key of its own, sets up Claude Code, Codex, Cursor, opencode or any HTTP MCP client, and describes the tools.
 
-It serves the CLI's command catalog except the commands that set a secret and the ones that import a file or need several requests: `bobr vendor key set`, `bobr secret set`, `bobr price set`, `bobr price import` and `bobr ledger import`. Run those with the CLI.
+It serves the CLI's command catalog except the commands that take a key or a secret (`bobr vendor key set`, `bobr tenant-key set` and `bobr secret set`) and the commands the CLI runs itself, such as the ones that import a file or need several requests (`bobr price set`, `bobr price import`, `bobr ledger import` and `bobr batch submit`). `bobr schema` marks each of them with `"mcp": false`. Run those with the CLI.
 
 There are two transports:
 
 - **stdio:** `bobr mcp` runs on the agent's machine and sends each tool call to your bobr server, as the CLI does.
 - **HTTP:** the bobr server answers MCP at `POST /mcp`.
+
+## A key for an agent
+
+Give each agent a key of its own with the role `change`, never an `admin` key. An admin creates it once, and bobr shows the key this once:
+
+```sh
+bobr key create triage-agent --role change --reason "a key for the triage agent"
+```
+
+```text
+Created key triage-agent with role change.
+Key (shown once):
+bobr_...
+```
+
+A `change` key can do what an agent needs to tune an operation, always with a reason: switch its model, thinking level or vendor order, add and weigh variants, and add overrides. It cannot touch vendors, keys, secrets or the project's settings, and it cannot change a sensitive flag or a capture setting at any level: those writes stay with admins (`core.NeedsAdmin` decides, as for the CLI), and bobr answers them with `forbidden`. A key per agent also keeps the audit trail readable, since each change row names the key that made it, and `bobr key revoke <id>`, with the id from `bobr key list`, ends one agent's access without touching the others ([Revoke an agent's key](#revoke-an-agents-key)). [Roles and the audit trail](concepts/roles-and-the-audit-trail.md) has the whole table.
+
+On the demo, create one and keep it in `AGENT_KEY` instead of on the screen, then check its role:
+
+```sh test
+AGENT_KEY=$(bobr key create triage-agent --role change --reason "docs: a key for the triage agent" --json | jq -r .key)
+BOBR_KEY=$AGENT_KEY bobr whoami
+```
+
+```text output
+triage-agent (key) in project demo, role change
+```
 
 ## Connect a client over stdio
 
@@ -33,11 +60,176 @@ Most clients take a block like this one; the exact keys differ by client:
 }
 ```
 
+[Set up a client](#set-up-a-client) gives each client's own format, with the key read from the environment instead of written in the file.
+
 Once it serves, `bobr mcp` writes only MCP messages on standard output; problems go to standard error. It exits when standard input closes. A config file it cannot read stops it before it serves, with the exit code and error any other command gets for it.
 
 ## Connect a client over HTTP
 
-Point the client at `https://<your bobr>/mcp` and give it the key as a static header:
+Point the client at `https://<your bobr>/mcp` and give it the key as a static header, `Authorization: Bearer <key>`. [Any HTTP MCP client](#any-http-mcp-client) has the block most clients take.
+
+The route needs a key of any role: no key is `401`. A request that carries an `Origin` header must come from the server's own host, or it gets `403`; coding agents send no `Origin`. A message is at most 16 MiB. Every other method on `/mcp` (`GET`, `DELETE`, ...) answers `405` with `Allow: POST`.
+
+## Set up a client
+
+Each client keeps its MCP servers in a config file of its own. The blocks below keep the key out of that file: the client reads it from the environment variable `BOBR_KEY`, and the server's URL from `BOBR_URL`, so a config file you commit to a repo holds no key. Set both in the environment the client starts in. Over stdio the client starts `bobr mcp`, which needs `bobr` on the client's `PATH`; over HTTP it needs nothing installed.
+
+### Claude Code
+
+Claude Code reads a project's servers from `.mcp.json` at the project's root, and expands `${VAR}` in a server's `command`, `args`, `env`, `url` and `headers`. Over stdio:
+
+```json
+{
+  "mcpServers": {
+    "bobr": {
+      "command": "bobr",
+      "args": ["mcp"],
+      "env": {
+        "BOBR_URL": "${BOBR_URL}",
+        "BOBR_KEY": "${BOBR_KEY}"
+      }
+    }
+  }
+}
+```
+
+Over HTTP:
+
+```json
+{
+  "mcpServers": {
+    "bobr": {
+      "type": "http",
+      "url": "${BOBR_URL}/mcp",
+      "headers": {
+        "Authorization": "Bearer ${BOBR_KEY}"
+      }
+    }
+  }
+}
+```
+
+To add it for yourself only, in one project, run `claude mcp add`. It stores the server, the key included, in `~/.claude.json` under that project, outside the repo:
+
+```sh
+claude mcp add --transport http bobr "$BOBR_URL/mcp" --header "Authorization: Bearer $BOBR_KEY"
+```
+
+The shell expands `$BOBR_KEY` before `claude` starts, so the key is on the command line, where other users of the machine can see it in the process list while it runs, and it stays in `~/.claude.json` in plain text. The `.mcp.json` form above keeps it out of both.
+
+`claude mcp get bobr` shows whether Claude Code connected.
+
+Documentation: <https://code.claude.com/docs/en/mcp>
+
+### Codex
+
+Codex reads MCP servers from `~/.codex/config.toml`, or from `.codex/config.toml` in a trusted project, one `[mcp_servers.<name>]` table each. The Codex CLI, its IDE extension and the desktop app share it. Over stdio, `env_vars` forwards `BOBR_URL` and `BOBR_KEY` from the environment Codex runs in:
+
+```toml
+[mcp_servers.bobr]
+command = "bobr"
+args = ["mcp"]
+env_vars = ["BOBR_URL", "BOBR_KEY"]
+```
+
+Over HTTP, `bearer_token_env_var` names the variable Codex sends as `Authorization: Bearer <value>`:
+
+```toml
+[mcp_servers.bobr]
+url = "https://bobr.example.com/mcp"
+bearer_token_env_var = "BOBR_KEY"
+```
+
+`codex mcp list` lists the servers, and `/mcp` in the Codex terminal UI shows the active ones.
+
+Documentation: <https://learn.chatgpt.com/docs/extend/mcp?surface=cli>
+
+### Cursor
+
+Cursor reads `.cursor/mcp.json` in a project, or `~/.cursor/mcp.json` for every project, and resolves `${env:NAME}` in a server's `command`, `args`, `env`, `url` and `headers`. Over stdio:
+
+```json
+{
+  "mcpServers": {
+    "bobr": {
+      "type": "stdio",
+      "command": "bobr",
+      "args": ["mcp"],
+      "env": {
+        "BOBR_URL": "${env:BOBR_URL}",
+        "BOBR_KEY": "${env:BOBR_KEY}"
+      }
+    }
+  }
+}
+```
+
+Over HTTP:
+
+```json
+{
+  "mcpServers": {
+    "bobr": {
+      "url": "${env:BOBR_URL}/mcp",
+      "headers": {
+        "Authorization": "Bearer ${env:BOBR_KEY}"
+      }
+    }
+  }
+}
+```
+
+Documentation: <https://cursor.com/docs/mcp>
+
+### opencode
+
+opencode reads `opencode.json` or `opencode.jsonc` in a project, or `~/.config/opencode/opencode.json` for every project, with each server under `mcp.servers`, and replaces `{env:NAME}` with that variable. Over stdio:
+
+```jsonc
+{
+  "$schema": "https://opencode.ai/config.json",
+  "mcp": {
+    "servers": {
+      "bobr": {
+        "type": "local",
+        "command": ["bobr", "mcp"],
+        "environment": {
+          "BOBR_URL": "{env:BOBR_URL}",
+          "BOBR_KEY": "{env:BOBR_KEY}"
+        }
+      }
+    }
+  }
+}
+```
+
+Over HTTP, with OAuth off, since bobr takes the key as a header:
+
+```jsonc
+{
+  "$schema": "https://opencode.ai/config.json",
+  "mcp": {
+    "servers": {
+      "bobr": {
+        "type": "remote",
+        "url": "{env:BOBR_URL}/mcp",
+        "oauth": false,
+        "headers": {
+          "Authorization": "Bearer {env:BOBR_KEY}"
+        }
+      }
+    }
+  }
+}
+```
+
+opencode opens a server with the `initialize` handshake unless its `protocol` says otherwise, and bobr answers that as well as the 2026-07-28 revision (see [Protocol versions](#protocol-versions)). `opencode mcp list` shows whether it connected.
+
+Documentation: <https://opencode.ai/docs/mcp-servers/>, and <https://opencode.ai/docs/config/> for where the config files live.
+
+### Any HTTP MCP client
+
+Most other clients that speak MCP over HTTP take a block like this one; the exact keys differ by client. Where the client can read an environment variable in its config, use that for the key instead of writing it in the file.
 
 ```json
 {
@@ -53,21 +245,154 @@ Point the client at `https://<your bobr>/mcp` and give it the key as a static he
 }
 ```
 
-The route needs a key of any role: no key is `401`. A request that carries an `Origin` header must come from the server's own host, or it gets `403`; coding agents send no `Origin`. A message is at most 16 MiB. Every other method on `/mcp` (`GET`, `DELETE`, ...) answers `405` with `Allow: POST`.
+## Check the connection
+
+Before you hand the key to an agent, list the tools with it over HTTP. This is the request a client of the 2026-07-28 revision sends: the `MCP-Protocol-Version` and `Mcp-Method` headers repeat what the body's `_meta` and `method` say. The names are kept in `names` for the next blocks:
+
+```sh test
+names=$(curl -sS "$BOBR_URL/mcp" \
+  -H "Authorization: Bearer $AGENT_KEY" \
+  -H "Content-Type: application/json" \
+  -H "Accept: application/json, text/event-stream" \
+  -H "MCP-Protocol-Version: 2026-07-28" \
+  -H "Mcp-Method: tools/list" \
+  -d '{"jsonrpc": "2.0", "id": 1, "method": "tools/list",
+       "params": {"_meta": {"io.modelcontextprotocol/protocolVersion": "2026-07-28",
+                            "io.modelcontextprotocol/clientCapabilities": {}}}}' |
+  jq -c '[.result.tools[].name]')
+echo "$names" | jq length
+echo "$names" | jq -r '.[]' | grep -x -e op_set -e op_show -e whoami
+```
+
+```text output
+<any>
+op_set
+op_show
+whoami
+```
+
+No tool takes a key or a secret, so neither `vendor_key_set` nor `secret_set` is among them:
+
+```sh test
+echo "$names" | jq 'index("vendor_key_set"), index("secret_set")'
+```
+
+```text output
+null
+null
+```
+
+Then make one read-only call, `whoami`. A `tools/call` request also names the tool in the `Mcp-Name` header. The answer is the admin API's body as text, and it shows the key's role:
+
+```sh test
+curl -sS "$BOBR_URL/mcp" \
+  -H "Authorization: Bearer $AGENT_KEY" \
+  -H "Content-Type: application/json" \
+  -H "Accept: application/json, text/event-stream" \
+  -H "MCP-Protocol-Version: 2026-07-28" \
+  -H "Mcp-Method: tools/call" \
+  -H "Mcp-Name: whoami" \
+  -d '{"jsonrpc": "2.0", "id": 2, "method": "tools/call",
+       "params": {"name": "whoami", "arguments": {},
+                  "_meta": {"io.modelcontextprotocol/protocolVersion": "2026-07-28",
+                            "io.modelcontextprotocol/clientCapabilities": {}}}}' |
+  jq -r '.result.isError, .result.content[0].text'
+```
+
+```text output
+false
+{
+  "project": "demo",
+  "name": "triage-agent",
+  "kind": "key",
+  "role": "change"
+}
+```
+
+Over stdio, `bobr mcp` takes the same message on standard input, one per line, and skips the header checks:
+
+```sh test
+echo '{"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": {"name": "whoami", "arguments": {}, "_meta": {"io.modelcontextprotocol/protocolVersion": "2026-07-28", "io.modelcontextprotocol/clientCapabilities": {}}}}' |
+  BOBR_KEY=$AGENT_KEY bobr mcp | jq -r '.result.content[0].text | fromjson | .role'
+```
+
+```text output
+change
+```
+
+A client of an older revision sends `initialize` first instead of the headers and `_meta`; bobr answers both forms (see [Protocol versions](#protocol-versions)).
+
+## What a `change` key cannot do over MCP
+
+The server, not the tool list, decides what a key may do: `tools/list` shows `key_create` to every key, and bobr refuses it for a `change` key. The refusal is a tool result with `isError: true` and the code `forbidden`, not a protocol error, so the agent reads it and stops:
+
+```sh test
+curl -sS "$BOBR_URL/mcp" \
+  -H "Authorization: Bearer $AGENT_KEY" \
+  -H "Content-Type: application/json" \
+  -H "Accept: application/json, text/event-stream" \
+  -H "MCP-Protocol-Version: 2026-07-28" \
+  -H "Mcp-Method: tools/call" \
+  -H "Mcp-Name: key_create" \
+  -d '{"jsonrpc": "2.0", "id": 4, "method": "tools/call",
+       "params": {"name": "key_create",
+                  "arguments": {"name": "another-agent", "role": "admin", "reason": "docs: an agent tries to make an admin key"},
+                  "_meta": {"io.modelcontextprotocol/protocolVersion": "2026-07-28",
+                            "io.modelcontextprotocol/clientCapabilities": {}}}}' |
+  jq -r '.result.isError, .result.content[0].text'
+```
+
+```text output
+true
+{
+  "error": {
+    "code": "forbidden",
+    "message": "needs the admin role; the caller has change"
+  }
+}
+```
+
+A change to a capture setting or a sensitive flag through `set` or `op_set` comes back the same way.
+
+## Revoke an agent's key
+
+When an agent is done, or its key leaks, an admin revokes the key. `bobr key revoke` takes the key's id, which `bobr key list` shows, not its name: `bobr key revoke triage-agent` answers `not_found`, and the key keeps working.
+
+```sh test
+id=$(bobr key list --json | jq -r '.[] | select(.name == "triage-agent") | .id')
+bobr key revoke "$id" --reason "docs: the triage agent is done"
+```
+
+```text output
+key triage-agent is revoked
+```
+
+The key stops working at once: its next MCP request gets `401`.
+
+```sh test
+curl -sS -o /dev/null -w '%{http_code}\n' "$BOBR_URL/mcp" \
+  -H "Authorization: Bearer $AGENT_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{"jsonrpc": "2.0", "id": 5, "method": "tools/list"}'
+```
+
+```text output
+401
+```
 
 ## Tools
 
 One tool per command of the catalog, except a command marked CLI-only (`CLIOnly`), sorted by name:
 
-- **name:** `catalog.ToolName` of the command: its words joined by `_`. `bobr group add` is `group_add`, `bobr secret list` is `secret_list`, `bobr calls list` is `calls_list`.
+- **name:** `catalog.ToolName` of the command: its words joined by `_`, with each `-` in a word made `_` too. `bobr group add` is `group_add`, `bobr secret list` is `secret_list`, `bobr calls list` is `calls_list`, `bobr tenant-key mode` is `tenant_key_mode`.
 - **title:** `bobr` and the words, like `bobr group add`.
 - **description:** the command's one-line help. A command that changes config adds that it is an audited write.
 - **inputSchema:** one property per argument, keyed by the flag's name without dashes (`max-tokens`, `on-behalf-of`, `dry-run`). The positional argument is a property too, by its name: `bobr op add support.reply` is `{"name": "support.reply"}`. A string flag takes a string, a number flag a number (a whole number where the CLI wants one), a yes-or-no flag `true` or `false`, and a repeatable flag an array of strings. An argument the schema does not list is refused.
-- **annotations:** `{"readOnlyHint": false, "destructiveHint": true}` on a tool that changes config, `{"readOnlyHint": true, "destructiveHint": false}` on every other. They are hints for the client to show; bobr's checks do not read them.
+- **annotations:** `{"readOnlyHint": false, "destructiveHint": true}` on a tool that changes config, `{"readOnlyHint": false, "destructiveHint": false}` on one that stores data without changing config (`outcome_add`), and `{"readOnlyHint": true, "destructiveHint": false}` on every other. They are hints for the client to show; bobr's checks do not read them.
 
 A tool never reads a file or standard input: a value is taken as given. `apply` takes the registry file's content itself in `file`, not a path to it, and `-` is refused, because on the CLI it means "read standard input".
 
-The commands the CLI runs itself are not tools: `help`, `init`, `serve`, `version`, `mcp`, and the commands that make more than one request, like `bobr price set` and `bobr ledger import`. Nor is a catalog command marked CLI-only, such as one that opens a browser or waits on a terminal: the server neither lists it nor runs it, and a call naming it answers `unknown tool: <name>`, like a name no command makes. Use the CLI for those. The two commands that take a key or a secret, `bobr vendor key set` and `bobr secret set`, are CLI-only: a key typed to an agent would sit in its transcript and its vendor's logs, while the CLI reads it from standard input. `secret_list` and `secret_delete` are tools.
+The commands the CLI runs itself are not tools: `help`, `init`, `serve`, `version`, `mcp`, and the commands that make more than one request, like `bobr price set` and `bobr ledger import`. Nor is a catalog command marked CLI-only, such as one that opens a browser or waits on a terminal: the server neither lists it nor runs it, and a call naming it answers `unknown tool: <name>`, like a name no command makes. Use the CLI for those. The three commands that take a key or a secret, `bobr vendor key set`, `bobr tenant-key set` and `bobr secret set`, are CLI-only: a key typed to an agent would sit in its transcript and its vendor's logs, while the CLI reads it from standard input. `secret_list` and `secret_delete` are tools.
 
 ## Writes: reason and dry run
 
