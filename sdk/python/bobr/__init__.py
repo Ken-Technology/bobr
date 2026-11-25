@@ -7,7 +7,7 @@ from __future__ import annotations
 
 from bobr._async_client import AsyncClient, AsyncOperation, AsyncStream
 from bobr._client import Client, Operation, Stream
-from bobr._core.call import scope_headers
+from bobr._core.call import scope_headers as _scope_headers
 from bobr._errors import (
     APIError,
     AuthError,
@@ -90,7 +90,7 @@ def headers(
     X-Bobr-Operation first, then each of the others that is set (None and "" are not). The native client
     sends the same headers: both come from the core's scope_headers.
     """
-    return scope_headers(
+    return _scope_headers(
         operation,
         tenant=tenant,
         entity=entity,
