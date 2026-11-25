@@ -146,6 +146,8 @@ func Wire(cfg config.Config, st core.Store, log *slog.Logger, version string) (a
 	}
 	p.Jobs = append(p.Jobs, respCache.HitsJob())
 	p.Closers = append(p.Closers, respCache.Close)
+	p.CacheAdmin = respcache.NewAdmin(p.Store, p.Clock)
+	p.Jobs = append(p.Jobs, respcache.SweepJob())
 	// The cache planner (internal/promptcache): one step per line. Cache tasks 07 (Fingerprint, Record),
 	// 12 (Source, Apply) and 13 (Hold) each change their own lines.
 	cachePlanner := promptcache.Chain{

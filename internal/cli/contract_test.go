@@ -64,6 +64,8 @@ var contractArgs = map[string][]string{
 	"prompt set": {"support-a", "--text", "Hi {{name}}"},
 	// outcome add needs exactly one subject.
 	"outcome add": {"--name", "reply", "--unit", "u0001"},
+	// cache purge needs exactly one of --op, --tenant and --all.
+	"cache purge": {"--all", "--reason", "test"},
 }
 
 // contractFile is a registry file TestCLIContract writes, which contractLine passes for a File argument
