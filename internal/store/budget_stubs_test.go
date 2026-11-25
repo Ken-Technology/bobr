@@ -25,8 +25,6 @@ func TestBudgetStubs(t *testing.T) {
 		name string
 		call func() error
 	}{
-		// budgets 02
-		{"BudgetState", func() error { _, _, err := st.BudgetState(ctx, "demo", nil); return err }},
 		// budgets 03
 		{"Lease", func() error { _, err := st.Lease(ctx, core.LeaseRequest{}); return err }},
 		{"DropLeases", func() error { return st.DropLeases(ctx, "n1") }},

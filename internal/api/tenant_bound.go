@@ -29,6 +29,10 @@ var tenantBoundPatterns = map[string]bool{
 	"DELETE /admin/v1/picks":    true,
 	"GET /admin/v1/picks":       true,
 
+	// adapters: the OCR and image routes.
+	"POST /v1/ocr":                true,
+	"POST /v1/images/generations": true,
+
 	"PUT /admin/v1/tenants/{tenant}/keys/{vendor}":    true,
 	"PATCH /admin/v1/tenants/{tenant}/keys/{vendor}":  true,
 	"DELETE /admin/v1/tenants/{tenant}/keys/{vendor}": true,
