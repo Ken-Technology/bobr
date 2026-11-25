@@ -385,6 +385,10 @@ func TestSlowExporterDoesNotHoldOthers(t *testing.T) {
 		e.CallEnded(okEnd())
 	}
 	fast.Wait(t, 100, 300*time.Millisecond)
+	// The slow lane's first request can start after the fast lane is done; wait for it, but less than its 1 s answer delay.
+	for wait := time.Now(); len(slow.requests()) == 0 && time.Since(wait) < 900*time.Millisecond; {
+		time.Sleep(2 * time.Millisecond)
+	}
 	if n := len(slow.requests()); n == 0 {
 		t.Fatalf("the slow exporter got no request in %s", time.Since(start))
 	}
