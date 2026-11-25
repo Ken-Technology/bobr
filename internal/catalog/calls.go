@@ -26,6 +26,7 @@ func init() {
 			{Name: "vendor", Kind: ArgString, Help: "only calls to this vendor"},
 			{Name: "status", Kind: ArgString, Help: "only rows with this status: ok, error or refused"},
 			{Name: "tenant", Kind: ArgString, Help: "only calls for this tenant"},
+			{Name: "payer", Kind: ArgString, Help: "only rows paid by: operator (the project's vendor key) or tenant (a key the tenant stored)"},
 			{Name: "run", Kind: ArgString, Help: "only calls of this eval run or climb (X-Bobr-Run)"},
 			{Name: "source", Kind: ArgString, Help: "only rows from this source: gateway, ingest, import, playground, eval or otel"},
 			{Name: "experiment", Kind: ArgString, Help: "only calls drawn for this A/B experiment"},
@@ -45,7 +46,7 @@ func init() {
 				q.Set("operation", op)
 			}
 			for _, k := range []string{"group", "model", "vendor", "status", "tenant", "run", "source", "experiment", "lane",
-				"since", "until", "cursor"} {
+				"since", "until", "cursor", "payer"} {
 				if s := v.String(k); s != "" {
 					q.Set(k, s)
 				}
