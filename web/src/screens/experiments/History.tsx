@@ -1,8 +1,390 @@
 // Copyright 2026 The bobr Authors
 // SPDX-License-Identifier: Apache-2.0
 
-// One experiment's metric history. Task 15 replaces the body; keep the exported signature.
+// The History tab of one experiment: how the primary metric's change against the control and its interval moved
+// hour by hour in the shown phase, as a chart and as a table, and a timeline of everything that happened to the
+// experiment. The address names the phase (?phase=N); without one the server answers the current phase.
+import type { components } from '../../api/schema';
+import { count, dateShort, delta, duration, timeOfDay } from '../../lib/format';
+import { useApi } from '../../lib/useApi';
+import { useRoute } from '../../shell/route';
+import { Card, CardHeader, EmptyState, ErrorState, Pill } from '../../ui/kit';
+import './history.css';
+
+type S = components['schemas'];
+
 export function History({ name }: { name: string }) {
-  void name;
-  return <p>Not built yet.</p>;
+  const { query } = useRoute();
+  const asked = addressPhase(query);
+  const base = `/admin/v1/experiments/${encodeURIComponent(name)}`;
+  const detail = useApi<S['ExperimentDetail']>(base);
+  const exp = detail.data;
+  const phases = [...(exp?.phases ?? [])].sort((a, b) => a.number - b.number);
+  const started = phases.length > 0;
+  const metric = exp?.spec.primary?.metric ?? '';
+  const history = useApi<S['ReportHistory']>(started && metric ? `${base}/history` : null, { metric, phase: asked });
+  const report = useApi<S['Report']>(started ? `${base}/report` : null, { phase: asked });
+
+  let body;
+  if (!exp) {
+    body = detail.error ? <ErrorState error={detail.error} onRetry={detail.reload} /> : null;
+  } else if (!started) {
+    body = <EmptyState title="Not started yet." />;
+  } else {
+    const shown = asked ?? phases[phases.length - 1].number;
+    const control = exp.spec.control || 'default';
+    const mode = exp.spec.mode === 'fixed' ? 'fixed' : 'sequential';
+    body = (
+      <>
+        <Card className="exh-card">
+          <CardHeader title={metric ? <>Primary metric <span className="mono">{metric}</span></> : 'Primary metric'}>
+            <Pill tone="neutral">Phase {shown}</Pill>
+          </CardHeader>
+          <div className="exh-body">
+            {!metric ? (
+              <p className="exh-none">This experiment has no primary metric.</p>
+            ) : history.error && !history.data ? (
+              <ErrorState error={history.error} onRetry={history.reload} />
+            ) : history.data ? (
+              <>
+                <p className="exh-kind">
+                  {mode === 'fixed' ? 'Fixed interval: read it once, at the planned size.' : 'Sequential intervals: valid however often you look.'}
+                </p>
+                {history.data.points.length === 0 ? (
+                  <p className="exh-none">No hourly reports for this phase yet.</p>
+                ) : (
+                  <MetricHistory
+                    points={history.data.points}
+                    metric={metric}
+                    control={control}
+                    phase={shown}
+                    start={phases.find((p) => p.number === shown)?.start}
+                  />
+                )}
+              </>
+            ) : null}
+          </div>
+        </Card>
+        <Card className="exh-card">
+          <CardHeader title="Timeline" />
+          <Timeline entries={timeline(exp, phases, report.data, shown, new Date())} />
+          {report.error !== undefined && !report.data && <p className="exh-note">The alerts of phase {shown} could not be read.</p>}
+        </Card>
+      </>
+    );
+  }
+  return <div className="exh" data-testid="exh">{body}</div>;
+}
+
+// addressPhase is the phase the address names, a whole number from 1, or undefined.
+function addressPhase(query: URLSearchParams): number | undefined {
+  const v = query.get('phase') ?? '';
+  return /^[1-9]\d*$/.test(v) ? Number(v) : undefined;
+}
+
+// ---- values -------------------------------------------------------------------------------------------------
+
+const sig4 = new Intl.NumberFormat('en-US', { minimumSignificantDigits: 4, maximumSignificantDigits: 4 });
+const PERCENT = ['error_rate', 'fallback_rate', 'cache_read_share', 'response_cache_hit_rate'];
+
+function signed(v: number, body: string): string {
+  return (v > 0 ? '+' : v < 0 ? '-' : '') + body;
+}
+
+// change writes a change of metric with its sign, by the metric's name, as the Results tab does: "-$0.003800",
+// "-150 ms", "+1.2%", "+12", "-0.4100".
+function change(metric: string, v: number): string {
+  const a = Math.abs(v);
+  if (metric.startsWith('cost')) return signed(v, '$' + sig4.format(a));
+  if (metric.endsWith('_ms')) return signed(v, duration(a));
+  if (PERCENT.includes(metric) || metric.startsWith('outcome:')) return delta(v);
+  if (metric.endsWith('_tokens')) return signed(v, count(a));
+  return signed(v, sig4.format(a));
+}
+
+const finite = (v: number | undefined): v is number => typeof v === 'number' && Number.isFinite(v);
+
+// hasInterval is whether a comparison gave both bounds. One without them is an hour with no interval.
+function hasInterval(c: S['Comparison'] | undefined): c is S['Comparison'] & { low: number; high: number } {
+  return !!c && finite(c.low) && finite(c.high);
+}
+
+// ---- chart and table ----------------------------------------------------------------------------------------
+
+interface Hour { at: number; iso: string; c?: S['Comparison'] }
+
+// treatments are the arms the points compare against the control, in the order they first appear.
+function treatments(points: S['ReportPoint'][], control: string): string[] {
+  const out: string[] = [];
+  for (const p of points) for (const c of p.comparisons ?? []) if (c.variant !== control && !out.includes(c.variant)) out.push(c.variant);
+  return out;
+}
+
+// runs splits hours into the runs of consecutive hours that pass keep.
+function runs(hours: Hour[], keep: (h: Hour) => boolean): Hour[][] {
+  const out: Hour[][] = [];
+  let run: Hour[] = [];
+  for (const h of hours) {
+    if (keep(h)) {
+      run.push(h);
+    } else if (run.length) {
+      out.push(run);
+      run = [];
+    }
+  }
+  if (run.length) out.push(run);
+  return out;
+}
+
+function MetricHistory({ points, metric, control, phase, start }:
+  { points: S['ReportPoint'][]; metric: string; control: string; phase: number; start?: string }) {
+  const sorted = [...points].sort((a, b) => Date.parse(a.hour) - Date.parse(b.hour));
+  const arms = treatments(sorted, control);
+  return (
+    <>
+      <ul className="exh-legend" aria-label="Arms">
+        {arms.map((a, i) => (
+          <li key={a}><i className={`exh-sw exh-c${Math.min(i, 3)}`} />{a}</li>
+        ))}
+      </ul>
+      <Chart points={sorted} arms={arms} metric={metric} control={control} phase={phase} start={start} />
+      <div className="exh-scroll">
+        <PointTable points={sorted} arms={arms} metric={metric} phase={phase} />
+      </div>
+    </>
+  );
+}
+
+const W = 640;
+const H = 220;
+const T = 12;
+const R = 12;
+const B = 32;
+
+function Chart({ points, arms, metric, control, phase, start }:
+  { points: S['ReportPoint'][]; arms: string[]; metric: string; control: string; phase: number; start?: string }) {
+  const hours = points.map((p) => ({ at: Date.parse(p.hour), iso: p.hour }));
+  const first = hours[0].at;
+  const t0 = start ? Math.min(Date.parse(start), first) : first;
+  const t1 = Math.max(hours[hours.length - 1].at, t0 + 3600_000);
+
+  let s = 0;
+  for (const p of points) for (const c of p.comparisons ?? []) {
+    if (!arms.includes(c.variant)) continue;
+    for (const v of [c.low, c.high, c.change]) if (finite(v)) s = Math.max(s, Math.abs(v));
+  }
+  s = s > 0 ? s * 1.1 : 1;
+
+  const top = change(metric, s);
+  const bottom = change(metric, -s);
+  // The y labels end 8 units left of the plot, at about 5.4 units a character of the 9-unit font.
+  const L = Math.max(32, Math.ceil(14 + 5.4 * Math.max(top.length, bottom.length)));
+  const x = (t: number) => L + ((t - t0) / (t1 - t0)) * (W - L - R);
+  const y = (v: number) => T + ((s - v) / (2 * s)) * (H - T - B);
+  const f = (n: number) => n.toFixed(1);
+
+  // At most 8 hours on the x axis, the date under the first and under each where the day changes.
+  const step = Math.ceil(hours.length / 8);
+  const ticks = hours.filter((_, i) => i % step === 0);
+
+  return (
+    <svg className="exh-chart" width="100%" viewBox={`0 0 ${W} ${H}`} role="img"
+      aria-label={`${metric} change against ${control} by hour, phase ${phase}`}>
+      <line className="exh-grid" x1={L} x2={W - R} y1={y(s)} y2={y(s)} />
+      <line className="exh-grid" x1={L} x2={W - R} y1={y(-s)} y2={y(-s)} />
+      <line className="exh-zero" x1={L} x2={W - R} y1={y(0)} y2={y(0)} />
+      <text className="exh-ax" x={L - 8} y={y(s) + 4} textAnchor="end">{top}</text>
+      <text className="exh-ax" x={L - 8} y={y(0) + 4} textAnchor="end">0</text>
+      <text className="exh-ax" x={L - 8} y={y(-s) + 4} textAnchor="end">{bottom}</text>
+      {ticks.map((h, i) => {
+        const cx = x(h.at);
+        const anchor = cx - 22 < L ? 'start' : cx + 22 > W - R ? 'end' : 'middle';
+        const day = dateShort(h.iso);
+        const newDay = i === 0 || day !== dateShort(ticks[i - 1].iso);
+        return (
+          <g key={h.iso}>
+            <line className="exh-tick" x1={cx} x2={cx} y1={H - B} y2={H - B + 4} />
+            <text className="exh-ax" x={cx} y={H - B + 14} textAnchor={anchor}>{timeOfDay(h.iso)}</text>
+            {newDay && <text className="exh-ax" x={cx} y={H - B + 26} textAnchor={anchor}>{day}</text>}
+          </g>
+        );
+      })}
+      {arms.map((arm, i) => {
+        const series: Hour[] = points.map((p, k) => ({ ...hours[k], c: p.comparisons?.find((c) => c.variant === arm) }));
+        const withChange = series.filter((h) => finite(h.c?.change));
+        return (
+          <g key={arm} className={`exh-arm exh-c${Math.min(i, 3)}`} data-arm={arm}>
+            {runs(series, (h) => hasInterval(h.c)).map((run) => {
+              const lows = run.map((h) => [x(h.at), y(h.c!.low!)]);
+              const highs = run.map((h) => [x(h.at), y(h.c!.high!)]);
+              // One hour alone still shows its interval, as a narrow bar.
+              const pts = run.length === 1
+                ? [[lows[0][0] - 3, highs[0][1]], [lows[0][0] + 3, highs[0][1]], [lows[0][0] + 3, lows[0][1]], [lows[0][0] - 3, lows[0][1]]]
+                : [...lows, ...highs.reverse()];
+              return <polygon key={run[0].iso} className="exh-band" points={pts.map(([a, b]) => `${f(a)},${f(b)}`).join(' ')} />;
+            })}
+            <path
+              className="exh-line"
+              d={runs(series, (h) => finite(h.c?.change))
+                .map((run) => run.map((h, k) => `${k ? 'L' : 'M'}${f(x(h.at))} ${f(y(h.c!.change!))}`).join(''))
+                .join('')}
+            />
+            {withChange.map((h) => (
+              <circle key={h.iso} className={hasInterval(h.c) ? 'exh-dot' : 'exh-dot exh-open'} r={3} cx={x(h.at)} cy={y(h.c!.change!)} />
+            ))}
+          </g>
+        );
+      })}
+    </svg>
+  );
+}
+
+function PointTable({ points, arms, metric, phase }: { points: S['ReportPoint'][]; arms: string[]; metric: string; phase: number }) {
+  return (
+    <table className="exh-table" aria-label={`${metric} by hour, phase ${phase}`}>
+      <thead>
+        <tr><th>Hour</th><th>Arm</th><th className="r">Change</th><th className="r">Interval</th></tr>
+      </thead>
+      <tbody>
+        {points.flatMap((p) => arms.map((arm) => {
+          const c = p.comparisons?.find((x) => x.variant === arm);
+          return (
+            <tr key={`${p.hour} ${arm}`}>
+              <td>{dateShort(p.hour)} {timeOfDay(p.hour)}</td>
+              <td>{arm}</td>
+              <td className="r mono">{finite(c?.change) ? change(metric, c.change) : '-'}</td>
+              <td className="r mono">{hasInterval(c) ? `[${change(metric, c.low)}, ${change(metric, c.high)}]` : 'no interval'}</td>
+            </tr>
+          );
+        }))}
+      </tbody>
+    </table>
+  );
+}
+
+// ---- timeline -----------------------------------------------------------------------------------------------
+
+interface Entry { at: string; what: string; start?: number /* the phase this entry starts */ }
+
+// kv reads an event's detail, key=value pairs joined by one space.
+function kv(detail?: string): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const pair of (detail ?? '').split(' ')) {
+    const i = pair.indexOf('=');
+    if (i > 0) out[pair.slice(0, i)] = pair.slice(i + 1);
+  }
+  return out;
+}
+
+function weightsText(p: S['Phase']): string {
+  const names = [...p.variants.map((v) => v.name), ...Object.keys(p.weights)]
+    .filter((n, i, all) => all.indexOf(n) === i && Object.hasOwn(p.weights, n));
+  return names.map((n) => `${n} ${p.weights[n]}`).join(' / ');
+}
+
+function sameWeights(a: S['Phase'], b: S['Phase']): boolean {
+  const ka = Object.keys(a.weights);
+  return ka.length === Object.keys(b.weights).length && ka.every((k) => Object.hasOwn(b.weights, k) && b.weights[k] === a.weights[k]);
+}
+
+function settingText(v: unknown): string {
+  if (Array.isArray(v)) return v.map(settingText).join(',');
+  if (v !== null && typeof v === 'object') return Object.entries(v).map(([k, x]) => `${k}=${settingText(x)}`).join(' ');
+  return String(v);
+}
+
+// settingsChanges names each setting of each variant that differs from the phase before: "concise model ab-small
+// to ab-flaky".
+function settingsChanges(before: S['Phase'], after: S['Phase']): string[] {
+  const out: string[] = [];
+  for (const v of after.variants) {
+    const was = (before.variants.find((x) => x.name === v.name)?.settings ?? {}) as Record<string, unknown>;
+    const now = (v.settings ?? {}) as Record<string, unknown>;
+    for (const k of [...new Set([...Object.keys(was), ...Object.keys(now)])]) {
+      const a = was[k];
+      const b = now[k];
+      if (JSON.stringify(a) === JSON.stringify(b)) continue;
+      if (a === undefined) out.push(`${v.name} ${k} set to ${settingText(b)}`);
+      else if (b === undefined) out.push(`${v.name} ${k} cleared`);
+      else out.push(`${v.name} ${k} ${settingText(a)} to ${settingText(b)}`);
+    }
+  }
+  return out;
+}
+
+// eventText words an event, or is null for a phase start (the phases list has each one). A type this does not
+// know, or one missing a piece it needs, shows its type, kind, name and detail as written.
+function eventText(e: S['PhaseEvent'], spec: S['ExperimentSpec']): string | null {
+  const d = kv(e.detail);
+  const raw = [e.type, e.kind, e.name].filter(Boolean).join(' ') + (e.detail ? ` (${e.detail})` : '');
+  switch (e.type) {
+    case 'phase':
+      return null;
+    case 'model':
+      return e.name && d.arm ? `Model ${e.name} changed for ${d.arm}` : raw;
+    case 'family':
+      return e.name && d.arm && d.to ? `Family ${e.name} moved ${d.arm} to ${d.to}` : raw;
+    case 'label':
+      return e.name && d.label && d.to ? `Prompt ${e.name} label ${d.label} moved to version ${d.to}` : raw;
+    case 'drain':
+      return d.arm ? `${d.arm} drained to 0` + (d.guardrail ? ` by bobr (guardrail ${d.guardrail})` : '') : raw;
+    case 'stop':
+      return spec.end_reason ? `Stopped: ${spec.end_reason}` : 'Stopped';
+    case 'conclude':
+      return spec.shipped ? `Concluded: shipped ${spec.shipped}` : 'Concluded';
+    case 'not_in_force':
+      return e.name ? `Not in force: ${e.name} runs on this operation` : raw;
+    default:
+      return raw;
+  }
+}
+
+// timeline is every entry, oldest first, each marked when it falls in the shown phase: from its start to the next
+// phase's start, or the experiment's end, or now. A phase's start belongs to that phase alone.
+function timeline(exp: S['ExperimentDetail'], phases: S['Phase'][], report: S['Report'] | undefined, shown: number, now: Date):
+  (Entry & { on: boolean })[] {
+  const out: Entry[] = [];
+  phases.forEach((p, i) => {
+    let what: string;
+    if (i === 0) what = `Started: ${weightsText(p)}`;
+    else if (!sameWeights(phases[i - 1], p)) what = `Phase ${p.number} started: ${weightsText(p)}`;
+    else {
+      const changed = settingsChanges(phases[i - 1], p);
+      what = `Phase ${p.number} started: ${changed.length ? changed.join(', ') : "the arms' settings changed"}`;
+    }
+    out.push({ at: p.start, what, start: p.number });
+  });
+  for (const e of exp.events) {
+    const what = eventText(e, exp.spec);
+    if (what !== null) out.push({ at: e.at, what });
+  }
+  for (const a of report?.alerts ?? []) {
+    const channels = a.channels ?? [];
+    if (!channels.length) out.push({ at: a.at, what: `Alert ${a.type}: recorded, no channel set` });
+    for (const c of channels) {
+      out.push({ at: a.at, what: c.sent ? `Alert ${a.type}: sent to ${c.channel}` : `Alert ${a.type}: not sent to ${c.channel}${c.error ? ` (${c.error})` : ''}` });
+    }
+  }
+  out.sort((a, b) => Date.parse(a.at) - Date.parse(b.at));
+
+  const i = phases.findIndex((p) => p.number === shown);
+  const from = i >= 0 ? Date.parse(phases[i].start) : NaN;
+  const to = i < 0 ? NaN : Date.parse(phases[i + 1]?.start ?? exp.spec.ended_at ?? now.toISOString());
+  return out.map((e) => {
+    const t = Date.parse(e.at);
+    return { ...e, on: e.start !== undefined ? e.start === shown : t >= from && t <= to };
+  });
+}
+
+function Timeline({ entries }: { entries: (Entry & { on: boolean })[] }) {
+  return (
+    <ol className="exh-tl" aria-label="Timeline">
+      {entries.map((e, i) => (
+        <li key={i} className={e.on ? 'exh-on' : 'exh-off'} aria-current={e.on ? 'true' : undefined}>
+          <time dateTime={e.at}>{dateShort(e.at)}, {timeOfDay(e.at)}</time>
+          <span className="exh-what">{e.what}</span>
+        </li>
+      ))}
+    </ol>
+  );
 }
