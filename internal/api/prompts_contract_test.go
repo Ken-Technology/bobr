@@ -84,9 +84,6 @@ func TestPromptObjectWrite(t *testing.T) {
 func TestPromptRoutesNotBuilt(t *testing.T) {
 	srv := servertest.Start(t)
 	for _, c := range []struct{ pattern, path, body string }{
-		{"GET /admin/v1/prompts/{name}/versions", "/admin/v1/prompts/support%2Fa/versions", ""},
-		{"GET /admin/v1/prompts/{name}/diff", "/admin/v1/prompts/support%2Fa/diff?from=1&to=2", ""},
-		{"GET /admin/v1/prompts/{name}/stats", "/admin/v1/prompts/support%2Fa/stats", ""},
 		{"POST /admin/v1/prompts/{name}/check", "/admin/v1/prompts/support%2Fa/check", `{"version":1}`},
 		{"POST /admin/v1/prompts/push", "/admin/v1/prompts/push", `{"prompts":[]}`},
 		{"POST /admin/v1/playground/runs", "/admin/v1/playground/runs", `{"columns":[{"operation":"support.reply"}]}`},

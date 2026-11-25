@@ -18204,6 +18204,16 @@ components:
         created_at:
           type: string
           format: date-time
+        revert_of:
+          type: integer
+          format: int64
+          description: The change this version's change reverted, when it was a revert.
+        type:
+          type: string
+          enum:
+            - text
+            - chat
+          description: The prompt's type at this version; absent for a delete.
     PromptDiff:
       type: object
       required: [name, from, to, diff, variables_added, variables_removed]
