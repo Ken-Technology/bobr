@@ -64,6 +64,13 @@ var contractNotAudited = map[string]string{
 	"query":     "runs a read-only analytics query; changes nothing",
 }
 
+// budgets 07: budget preview needs a JSON spec; preview and recount post without being Write commands.
+func init() {
+	contractArgs["budget preview"] = []string{"--spec", `{"limit":1}`}
+	contractNotAudited["budget recount"] = "recounts a budget's counter from the ledger; it changes no config and writes no change row"
+	contractNotAudited["budget preview"] = "posts a spec to replay over the ledger; it reads only"
+}
+
 type contractRequest struct {
 	Method string
 	Path   string
