@@ -87,6 +87,9 @@ var contractNotAudited = map[string]string{
 	// observability: saved views.
 	"view save":   "a saved view is not config: it changes no call and has no audit row",
 	"view delete": "a saved view is not config: it changes no call and has no audit row",
+
+	// prompts task 10
+	"prompt render": "renders a prompt and writes nothing",
 }
 
 type contractRequest struct {

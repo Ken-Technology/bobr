@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/Ken-Technology/bobr/internal/ab"
+	"github.com/Ken-Technology/bobr/internal/ab/alerts"
 	"github.com/Ken-Technology/bobr/internal/ab/assign"
 	abjob "github.com/Ken-Technology/bobr/internal/ab/job"
 	"github.com/Ken-Technology/bobr/internal/adapter/anthropic"
@@ -28,6 +29,7 @@ import (
 	"github.com/Ken-Technology/bobr/internal/hold"
 	"github.com/Ken-Technology/bobr/internal/ledger"
 	"github.com/Ken-Technology/bobr/internal/media"
+	"github.com/Ken-Technology/bobr/internal/metrics"
 	"github.com/Ken-Technology/bobr/internal/modelcat"
 	"github.com/Ken-Technology/bobr/internal/notify"
 	"github.com/Ken-Technology/bobr/internal/otel"
@@ -184,7 +186,7 @@ func Wire(cfg config.Config, st core.Store, log *slog.Logger, version string) (a
 	p.Jobs = append(p.Jobs, evalsvc.Jobs()...)
 
 	// ab: the experiments.
-	p.Jobs = append(p.Jobs, abjob.Job())
+	p.Jobs = append(p.Jobs, abjob.Job(alerts.Notify{}, alerts.AutoStop{}))
 
 	// catalog: the model catalog.
 	p.Catalog = modelcat.New(modelcat.Options{Store: p.Store, Registry: p.Registry, Box: p.Box, Client: client, Clock: p.Clock, Log: log, Config: cfg})
@@ -211,6 +213,12 @@ func Wire(cfg config.Config, st core.Store, log *slog.Logger, version string) (a
 			ap := a.Parts()
 			return health.Round(ctx, ap.Store, ap.Notifier, ap.Metrics, ap.Clock.Now())
 		}})
+
+	callMetrics := metrics.NewObserver()
+	p.Metrics = append(p.Metrics, callMetrics)
+	if lw, ok := p.Ledger.(interface{ Stats() ledger.Stats }); ok {
+		p.Metrics = append(p.Metrics, metrics.Ledger{Stats: lw.Stats})
+	}
 
 	// observability: OTLP ingest (task 08)
 	ingest := otlp.New(p.Store, p.Registry, p.Capturer, p.Clock, log, otlp.Options{PublicURL: cfg.PublicURL})
@@ -241,6 +249,7 @@ func Wire(cfg config.Config, st core.Store, log *slog.Logger, version string) (a
 	p.Observer = simple.Observers{
 		// observability: spans and the analytics feed.
 		otelExporter,
+		callMetrics,
 	}
 
 	p.Admitter = simple.Admitters{
