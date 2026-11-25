@@ -1,0 +1,10 @@
+{
+  "request": {
+    "prompt": "A cute baby sea otter"
+  },
+  "vendor_model": "gpt-image-1",
+  "body": {
+    "model": "gpt-image-1",
+    "prompt": "A cute baby sea otter"
+  }
+}

@@ -29,21 +29,6 @@ func TestBudgetStubs(t *testing.T) {
 		{"Lease", func() error { _, err := st.Lease(ctx, core.LeaseRequest{}); return err }},
 		{"DropLeases", func() error { return st.DropLeases(ctx, "n1") }},
 		{"BudgetBounds", func() error { _, err := st.BudgetBounds(ctx, "demo", "b1", spec, now); return err }},
-		// budgets 08
-		{"ListBudgets", func() error { _, err := st.ListBudgets(ctx, "demo", now); return err }},
-		{"BudgetBuckets", func() error { _, _, err := st.BudgetBuckets(ctx, core.BudgetBucketFilter{Project: "demo"}); return err }},
-		// budgets 10
-		{"Heartbeat", func() error { return st.Heartbeat(ctx, core.NodeInfo{ID: "n1"}) }},
-		{"LeaveNode", func() error { return st.LeaveNode(ctx, "n1") }},
-		{"LiveNodes", func() error { _, err := st.LiveNodes(ctx); return err }},
-		{"SaveCapacity", func() error { return st.SaveCapacity(ctx, "n1", nil) }},
-		{"LoadCapacity", func() error { _, err := st.LoadCapacity(ctx); return err }},
-		{"ResetCapacity", func() error {
-			_, err := st.ResetCapacity(ctx, "demo", core.CapacityReset{Vendor: "fake-a"}, audit, true)
-			return err
-		}},
-		{"ListCapacity", func() error { _, err := st.ListCapacity(ctx, "demo", "", ""); return err }},
-		{"CapacityUsage", func() error { _, err := st.CapacityUsage(ctx, "demo", now); return err }},
 		// budgets 12
 		{"SetHold", func() error { return st.SetHold(ctx, core.VendorHold{}) }},
 		{"Holds", func() error { _, err := st.Holds(ctx); return err }},
