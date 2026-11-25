@@ -8,8 +8,10 @@ import type { components } from '../../api/schema';
 import type { FixtureRoute } from '../../fixtures/transport';
 import { renderWithApp } from '../../test/render';
 import { pageFixtures } from './fixtures.page';
+import type { Replay } from './Page';
 
 type S = components['schemas'];
+type ReportBody = Omit<S['Report'], 'replay'> & { replay?: Replay };
 
 // signedInAs answers /admin/v1/me with a person of role, before the base fixtures do.
 const signedInAs = (role: 'read' | 'change' | 'admin'): FixtureRoute => ({
@@ -176,6 +178,29 @@ describe('experiment page', () => {
     expect(within(row).queryByRole('img')).toBeNull();
   });
 
+  it('shows no interval when the report gives a zero-width one', async () => {
+    const flat = patched<ReportBody>('GET', '/admin/v1/experiments/draft-concise/report', (r) => ({
+      ...r,
+      metrics: r.metrics.map((m) => (m.metric === 'error_rate' ? { ...m, comparisons: m.comparisons!.map((c) => ({ ...c, change: 0, low: 0, high: 0 })) } : m)),
+    }));
+    open('#/experiments/draft-concise?phase=2', [flat]);
+    const row = await metricRow('error_rate');
+    expect(within(row).getByText('no interval')).toBeTruthy();
+    expect(within(row).queryByRole('img')).toBeNull();
+  });
+
+  it('writes no sign on a change that rounds to zero', async () => {
+    const tiny = patched<ReportBody>('GET', '/admin/v1/experiments/reply-thinking/report', (r) => ({
+      ...r,
+      metrics: r.metrics.map((m) => (m.metric === 'latency_ms' ? { ...m, comparisons: m.comparisons!.map((c) => ({ ...c, change: -0.12 })) } : m)),
+    }));
+    open('#/experiments/reply-thinking', [tiny]);
+    const row = await metricRow('latency_ms');
+    expect(within(row).getByText('0 ms')).toBeTruthy();
+    expect(within(row).queryByText('-0 ms')).toBeNull();
+    expect(within(row).getByRole('img').getAttribute('aria-label')).toBe('change 0 ms, interval -180 ms to +60 ms');
+  });
+
   it('draws one scale per row, with the bar colored by the verdict', async () => {
     open('#/experiments/draft-concise?phase=3');
     const bar = within(await metricRow('error_rate')).getByRole('img');
@@ -225,6 +250,37 @@ describe('experiment page', () => {
     expect(within(row).getByText('holding').className).toContain('gr');
   });
 
+  it('writes guardrail numbers as the alerts do from 1,000 up', async () => {
+    const big = patched<ReportBody>('GET', '/admin/v1/experiments/reply-thinking/report', (r) => ({
+      ...r,
+      guardrails: [
+        { metric: 'latency_ms', max_worse: 250, variant: 'low-thinking', change: 1234, low: 1180.6, high: 1287.5, bound: 1180.6, broken: true },
+        { metric: 'error_rate', max_worse: 0.25, relative: true, variant: 'low-thinking', change: 12.345, low: 11.1, high: 13.6, bound: 11.1, broken: true },
+      ],
+    }));
+    open('#/experiments/reply-thinking', [big]);
+    const guards = await card('Guardrails');
+    const abs = within(guards).getByText('latency_ms').closest('tr') as HTMLElement;
+    expect(within(abs).getByText('+250')).toBeTruthy();
+    expect(within(abs).getByText('+1230')).toBeTruthy();
+    expect(within(abs).getByText('[+1180, +1290]')).toBeTruthy();
+    const rel = within(guards).getByText('error_rate').closest('tr') as HTMLElement;
+    expect(within(rel).getByText('+1230%')).toBeTruthy();
+    expect(within(rel).getByText('[+1110%, +1360%]')).toBeTruthy();
+  });
+
+  it('shows no zero-width interval on a guardrail', async () => {
+    const flat = patched<ReportBody>('GET', '/admin/v1/experiments/draft-concise/report', (r) => ({
+      ...r, guardrails: r.guardrails!.map((g) => ({ ...g, change: 0, low: 0, high: 0, bound: 0, broken: false })),
+    }));
+    open('#/experiments/draft-concise?phase=2', [flat]);
+    const guards = await card('Guardrails');
+    const row = within(guards).getByText('error_rate').closest('tr') as HTMLElement;
+    expect(within(row).getByText('+0')).toBeTruthy();
+    expect(within(row).getByText('no interval')).toBeTruthy();
+    expect(within(row).queryByText('[+0, +0]')).toBeNull();
+  });
+
   it('shows the newest replay', async () => {
     open('#/experiments/draft-concise?phase=2');
     const replay = await card('Replay');
@@ -239,6 +295,19 @@ describe('experiment page', () => {
     expect(within(replay).getByText("concise's settings changed since this phase; the replay ran its current settings.")).toBeTruthy();
   });
 
+  it('reads a replay summary as the evals run writes it', async () => {
+    const evals = patched<ReportBody>('GET', '/admin/v1/experiments/draft-concise/report', (r) => ({
+      ...r, replay: { ...r.replay!, summary: { diffs: [{ candidate: 'variant:concise', diff: -1.0, low: -1.4, high: -0.6, n: 120 }] } },
+    }));
+    open('#/experiments/draft-concise?phase=2', [evals]);
+    const replay = await card('Replay');
+    const diff = within(replay).getByText('-1.0').closest('tr') as HTMLElement;
+    expect(within(diff).getByText('concise')).toBeTruthy();
+    expect(within(replay).queryByText('variant:concise')).toBeNull();
+    expect(within(replay).queryByText('Status')).toBeNull();
+    expect(within(replay).getByText('Run')).toBeTruthy();
+  });
+
   it('says when there is no replay', async () => {
     open('#/experiments/draft-concise?phase=1');
     const replay = await card('Replay');
@@ -250,7 +319,7 @@ describe('experiment page', () => {
     open('#/experiments/reply-thinking', [odd]);
     expect(await screen.findByText(/^Computed /)).toBeTruthy();
     expect(screen.getByText('This report is stale: the last two runs did not finish.')).toBeTruthy();
-    expect(screen.getByText('No control: the control has weight 0 in this phase.')).toBeTruthy();
+    expect(screen.getByText('No control: the control has weight 0 or no units in this phase.')).toBeTruthy();
     expect(screen.getByText('Not in force: another experiment runs on this operation.')).toBeTruthy();
   });
 
@@ -269,6 +338,13 @@ describe('experiment page', () => {
     expect(screen.queryByRole('button', { name: 'Ramp' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Stop' })).toBeNull();
     expect(screen.getByText('stopped').className).toContain('am');
+  });
+
+  it('leaves no empty actions box on a concluded experiment', async () => {
+    open('#/experiments/draft-concise', [signedInAs('change')]);
+    const header = (await screen.findByRole('heading', { level: 1, name: 'draft-concise' })).closest('header') as HTMLElement;
+    await screen.findByText('shipped default');
+    expect(header.querySelector('.acts')).toBeNull();
   });
 
   it('asks for a reason before it stops', async () => {
@@ -335,6 +411,23 @@ describe('experiment page', () => {
     expect(sent.headers['X-Bobr-Reason']).toBe('ramp');
   });
 
+  it('lists the ramp weights in the phase order, control first', async () => {
+    const three = patched<S['ExperimentDetail']>('GET', '/admin/v1/experiments/reply-thinking', (d) => ({
+      ...d,
+      phases: d.phases.map((p) => ({
+        ...p,
+        weights: { 'a-low': 10, 'low-thinking': 20, default: 70 },
+        arms: ['a-low', 'default', 'low-thinking'],
+        variants: [{ name: 'low-thinking', weight: 20 }, { name: 'default', weight: 70 }, { name: 'a-low', weight: 10 }],
+      })),
+    }));
+    const { user } = open('#/experiments/reply-thinking', [signedInAs('change'), three]);
+    await user.click(await screen.findByRole('button', { name: 'Ramp' }));
+    const form = panel('Ramp reply-thinking');
+    const labels = Array.from(form.querySelectorAll('.field > label')).map((l) => l.textContent);
+    expect(labels).toEqual(['default', 'low-thinking', 'a-low', 'Reason']);
+  });
+
   it('concludes with the variant chosen', async () => {
     const { calls, user } = open('#/experiments/reply-thinking', [signedInAs('change')]);
     await user.click(await screen.findByRole('button', { name: 'Conclude' }));
@@ -389,7 +482,8 @@ describe('experiment page', () => {
       reply: () => ({
         body: {
           name: 'reply-long', version: 1, phases: [], events: [],
-          spec: { operation: 'support.reply', control: 'default', unit: 'tenant', primary: { metric: 'outcome:reply' }, state: 'draft' },
+          // The server leaves state out for a draft.
+          spec: { operation: 'support.reply', control: 'default', unit: 'tenant', primary: { metric: 'outcome:reply' } },
         } satisfies S['ExperimentDetail'],
       }),
     };

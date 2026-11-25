@@ -73,19 +73,21 @@ function body(unit: Unit, a: number): string {
   }
 }
 
+// signed puts sign before text, unless text rounds to zero: -0.12 ms is "0 ms", not "-0 ms".
+const signed = (sign: string, text: string) => (/[1-9]/.test(text) ? sign + text : text);
 // value is a metric's value in its unit; change is a difference, with its sign. Missing is "-".
-const value = (metric: string, v?: number) => (fin(v) ? (v < 0 ? '-' : '') + body(unitOf(metric), Math.abs(v)) : '-');
-const change = (metric: string, v?: number) => (fin(v) ? (v > 0 ? '+' : v < 0 ? '-' : '') + body(unitOf(metric), Math.abs(v)) : '-');
+const value = (metric: string, v?: number) => (fin(v) ? signed(v < 0 ? '-' : '', body(unitOf(metric), Math.abs(v))) : '-');
+const change = (metric: string, v?: number) => (fin(v) ? signed(v > 0 ? '+' : v < 0 ? '-' : '', body(unitOf(metric), Math.abs(v))) : '-');
 
-// alertNum writes a number as bobr's alerts do: 3 significant digits, signed, in percent when
-// relative: 0.25 is "+0.25", a relative 0.25 is "+25%".
+// alertNum writes a number as bobr's alerts do (signed in internal/ab/alerts): 3 significant digits,
+// signed, no grouping, in percent when relative: 0.25 is "+0.25", 1234 is "+1230", a relative 0.25
+// is "+25%". Ties round to even, as Go's strconv does.
+const alertFmt = new Intl.NumberFormat('en-US', {
+  maximumSignificantDigits: 3, useGrouping: false, signDisplay: 'always', roundingMode: 'halfEven',
+});
 function alertNum(v: number | undefined, relative?: boolean): string {
   if (!fin(v)) return '-';
-  const x = relative ? v * 100 : v;
-  let s = x === 0 ? '0' : x.toFixed(Math.max(0, 2 - Math.floor(Math.log10(Math.abs(x)))));
-  if (s.includes('.')) s = s.replace(/\.?0+$/, '');
-  if (Number(s) === 0) s = '0';
-  return (Number(s) >= 0 ? '+' : '') + s + (relative ? '%' : '');
+  return alertFmt.format((relative ? v * 100 : v) || 0) + (relative ? '%' : ''); // || 0: no "-0"
 }
 
 // share is a fraction as a percent with one decimal, without a trailing ".0": "54.7%", "50%".
@@ -94,6 +96,7 @@ const diffNum = (v: number | null | undefined) => (fin(v) ? diffFmt.format(v) : 
 
 const VERB = { ramp: 'Ramp', stop: 'Stop', conclude: 'Conclude' } as const;
 type Action = keyof typeof VERB;
+const ALLOWED: Record<string, Action[]> = { running: ['ramp', 'stop', 'conclude'], stopped: ['conclude'] };
 
 // The page itself, keyed by name so another experiment starts with its forms closed.
 export function Page({ name, query }: { name: string; query: URLSearchParams }) {
@@ -107,7 +110,8 @@ function ExperimentPage({ name, query }: { name: string; query: URLSearchParams 
   const path = `/admin/v1/experiments/${encodeURIComponent(name)}`;
   const exp = useApi<Detail>(path);
   const d = exp.data;
-  const draft = d?.spec.state === 'draft';
+  const state = d?.spec.state ?? 'draft'; // the server leaves state out for a draft
+  const draft = d !== undefined && state === 'draft';
   // A draft has no report: it waits for the experiment before asking.
   const report = useApi<Report>(d && !draft ? `${path}/report` : null, asked ? { phase: asked } : undefined);
   const [action, setAction] = useState<Action | null>(null);
@@ -116,14 +120,11 @@ function ExperimentPage({ name, query }: { name: string; query: URLSearchParams 
     report.reload();
   };
 
-  const state = d?.spec.state ?? 'draft';
-  const actions = d && can(session, 'change') && (
-    <>
-      {state === 'running' && <Button size="sm" onClick={() => setAction('ramp')}>Ramp</Button>}
-      {state === 'running' && <Button size="sm" onClick={() => setAction('stop')}>Stop</Button>}
-      {(state === 'running' || state === 'stopped') && <Button size="sm" onClick={() => setAction('conclude')}>Conclude</Button>}
-    </>
-  );
+  // The actions the state allows, for the change role and up. None leaves the header without a box.
+  const offered = d && can(session, 'change') ? (ALLOWED[state] ?? []) : [];
+  const actions = offered.length
+    ? offered.map((a) => <Button key={a} size="sm" onClick={() => setAction(a)}>{VERB[a]}</Button>)
+    : null;
   const header = (
     <PageHeader
       icon="flask"
@@ -241,7 +242,7 @@ function StateLines({ r }: { r: Report }) {
       <p>{`Phase ${r.phase}, ${dateShort(r.start)} to ${r.end ? dateShort(r.end) : 'now'}. Verdict: ${r.verdict.status}${r.verdict.winner ? `, winner ${r.verdict.winner}` : ''}.`}</p>
       <p>{`Computed ${ago(r.computed_at)}`}</p>
       {r.stale && <p className="exp-warn-t">This report is stale: the last two runs did not finish.</p>}
-      {r.no_control && <p className="exp-warn-t">No control: the control has weight 0 in this phase.</p>}
+      {r.no_control && <p className="exp-warn-t">No control: the control has weight 0 or no units in this phase.</p>}
       {r.not_in_force && <p className="exp-warn-t">Not in force: another experiment runs on this operation.</p>}
     </div>
   );
@@ -423,7 +424,7 @@ function GuardrailsCard({ r }: { r: Report }) {
           <tbody>
             {rows.map((g) => {
               const n = (v?: number) => alertNum(v, g.relative);
-              const interval = fin(g.low) && fin(g.high);
+              const interval = fin(g.low) && fin(g.high) && g.high > g.low; // never a zero-width interval
               return (
                 <tr key={`${g.metric}/${g.variant}`}>
                   <td className="mono" data-label="Metric">{g.metric}</td>
@@ -469,7 +470,7 @@ function ReplayCard({ r, name }: { r: Report; name: string }) {
           <dt>Run</dt><dd className="mono">{p.run_id}</dd>
           <dt>Dataset</dt><dd>{p.dataset}</dd>
           <dt>Started</dt><dd>{ago(p.started_at)}</dd>
-          <dt>Status</dt><dd>{p.summary?.status ?? '-'}</dd>
+          {p.summary?.status && <><dt>Status</dt><dd>{p.summary.status}</dd></>}
         </dl>
       </div>
       {diffs.length > 0 && (
@@ -480,7 +481,7 @@ function ReplayCard({ r, name }: { r: Report; name: string }) {
           <tbody>
             {diffs.map((x, i) => (
               <tr key={i}>
-                <td className="mono" data-label="Arm">{x.variant ?? x.candidate ?? '-'}</td>
+                <td className="mono" data-label="Arm">{x.variant ?? x.candidate?.replace(/^variant:/, '') ?? '-'}</td>
                 <td data-label="Paired diff">{diffNum(x.diff)}</td>
                 <td data-label="Interval">{fin(x.low) && fin(x.high) ? `[${diffNum(x.low)}, ${diffNum(x.high)}]` : 'no interval'}</td>
                 <td data-label="Cases">{fin(x.n) ? count(x.n) : '-'}</td>
@@ -505,7 +506,12 @@ function ReplayCard({ r, name }: { r: Report; name: string }) {
 // stays in the form; success closes it and the page reads the experiment and the report again.
 function ActionForm({ action, d, onClose, onDone }: { action: Action; d: Detail; onClose(): void; onDone(): void }) {
   const current = d.phases.find((p) => p.number === Math.max(...d.phases.map((x) => x.number)));
-  const [weights, setWeights] = useState<[string, string][]>(() => Object.entries(current?.weights ?? {}).map(([k, v]) => [k, String(v)]));
+  // The weights in the phase's variant order, control first; the server's map comes sorted by name.
+  const order = [d.spec.control ?? 'default', ...(current?.variants ?? []).map((v) => v.name)];
+  const rank = (k: string) => (order.includes(k) ? order.indexOf(k) : order.length);
+  const [weights, setWeights] = useState<[string, string][]>(() =>
+    Object.entries(current?.weights ?? {}).sort(([a], [b]) => rank(a) - rank(b)).map(([k, v]) => [k, String(v)]),
+  );
   const [ship, setShip] = useState('');
   const [reason, setReason] = useState('');
   const [error, setError] = useState<string>();
