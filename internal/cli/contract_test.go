@@ -62,6 +62,8 @@ var contractArgs = map[string][]string{
 	"otel replay": {"local", "--since", "1h"},
 	// prompts: prompt set needs one of --text and --file. The name has no / so the --curl check finds the path.
 	"prompt set": {"support-a", "--text", "Hi {{name}}"},
+	// outcome add needs exactly one subject.
+	"outcome add": {"--name", "reply", "--unit", "u0001"},
 }
 
 // contractFile is a registry file TestCLIContract writes, which contractLine passes for a File argument
@@ -72,8 +74,9 @@ var contractFile string
 // command (so it has no --dry-run), with the reason. Add one only for a request that changes no config,
 // like posting ledger rows.
 var contractNotAudited = map[string]string{
-	"otel test": "sends one test span to the exporter; changes nothing",
-	"query":     "runs a read-only analytics query; changes nothing",
+	"otel test":   "sends one test span to the exporter; changes nothing",
+	"query":       "runs a read-only analytics query; changes nothing",
+	"outcome add": "posts a business outcome, which is data like a ledger row; changes no config",
 	// batch: the job commands.
 	"batch create": "a batch job is not registry config: the job routes have no dry run",
 	"batch add":    "a batch job is not registry config: the job routes have no dry run",
@@ -92,6 +95,14 @@ var contractNotAudited = map[string]string{
 
 	// prompts task 10
 	"prompt render": "renders a prompt and writes nothing",
+}
+
+// budgets 07: budget preview needs a JSON spec and budget recount a reason; both post without being Write commands.
+func init() {
+	contractArgs["budget preview"] = []string{"--spec", `{"limit":1}`}
+	contractArgs["budget recount"] = []string{"b1", "--reason", "test"}
+	contractNotAudited["budget recount"] = "recounts a budget's counter from the ledger; it changes no config and writes no change row"
+	contractNotAudited["budget preview"] = "posts a spec to replay over the ledger; it reads only"
 }
 
 type contractRequest struct {
