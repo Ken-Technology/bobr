@@ -33,6 +33,19 @@ export function Sensitive() {
   );
 }
 
+// Head labels the columns of a group's rows. A phone shows only the name and model, and no head.
+function Head() {
+  return (
+    <div className="rg-tr rg-op th">
+      <span>Operation</span>
+      <span className="rg-type">Type</span>
+      <span>Model</span>
+      <span className="rg-think">Thinking</span>
+      <span />
+    </div>
+  );
+}
+
 function Row({ v }: { v: OpView }) {
   const model = v.settings.model;
   const thinking = v.settings.thinking;
@@ -110,7 +123,9 @@ export function OperationList({ r, query }: { r: Registry; query: URLSearchParam
                     />
                   )}
                 </CardHeader>
-                {c.ops.length ? c.ops.map((v) => <Row key={v.name} v={v} />) : <p className="rg-note">No operations in this group yet.</p>}
+                {c.ops.length
+                  ? <><Head />{c.ops.map((v) => <Row key={v.name} v={v} />)}</>
+                  : <p className="rg-note">No operations in this group yet.</p>}
               </Card>
             ))
           )}

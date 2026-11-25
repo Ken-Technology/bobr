@@ -5,6 +5,7 @@
 // down, its cost (R9) and the ledger row it queues (R11).
 import { BobrError, NoAnswer, sendable, type Sender } from "./errors.js";
 import { chatBody, isObject, readJson, readResult, readUsage } from "./openai.js";
+import { privacyHeader } from "./tenancy.js";
 import type { CallRequest, CallResult, LedgerRow, Price, Resolved, Usage, VendorEndpoint } from "./types.js";
 import { uuidv7 } from "./uuid.js";
 
@@ -58,7 +59,8 @@ export function planDirect(config: Resolved | undefined, vendorKeys: Record<stri
   if (!config) {
     const scope = [
       req.tenant && `tenant ${JSON.stringify(req.tenant)}`, req.entity && `entity ${JSON.stringify(req.entity)}`,
-      req.variant && `variant ${JSON.stringify(req.variant)}`,
+      req.variant && `variant ${JSON.stringify(req.variant)}`, req.pick && `pick ${JSON.stringify(req.pick)}`,
+      privacyHeader(req.privacy) && `privacy ${JSON.stringify(privacyHeader(req.privacy))}`,
     ].filter(Boolean);
     throw refuse(`no config is cached for operation ${op}${scope.length ? ` (${scope.join(", ")})` : ""}`);
   }
@@ -197,7 +199,7 @@ export async function callDirect(plan: DirectPlan, req: CallRequest, send: Sende
   const c = cost(result.usage, plan.price);
   Object.assign(result, {
     callId: id, vendor: plan.vendor, model: str(config.model_name), variant: str(config.variant), costUsd: c.usd, fellBack: false,
-    traceId: row.trace_id,
+    traceId: row.trace_id, payer: "", privacy: "", // no bobr answer
   });
   Object.assign(row, {
     status: "ok", finish_reason: result.finishReason, usage: wireUsage(result.usage),
