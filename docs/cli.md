@@ -1,9 +1,159 @@
 ---
-test: none
+test: demo
 ---
-# The bobr CLI: output contract
+# The bobr CLI
 
-The `bobr` CLI is built for people and for coding agents. An agent reads stdout as JSON and branches on the exit code, so every command keeps four promises. A test (`internal/cli/contract_test.go`) checks all four for every command in the catalog, so a command added later cannot break them unnoticed.
+The `bobr` CLI drives a bobr server from a terminal or a script: it reads and changes the registry, lists calls and changes, and describes every command as JSON for a coding agent. This page covers installing it, connecting it to a server, reading and changing an operation, and the output contract every command keeps.
+
+## Install
+
+The CLI is the same `bobr` binary as the server: `bobr serve` runs the server, and every other command talks to one. Get it one of two ways:
+
+- **A release archive.** Each release of `Ken-Technology/bobr` on GitHub has an archive `bobr_<version>_<os>_<arch>.tar.gz` for Linux and macOS (`linux` or `darwin`) on `amd64` and `arm64`, and `checksums.txt` with the SHA-256 of each. The archive holds `bobr` and `fakevendor` at its top, with `LICENSE`, `THIRD_PARTY_NOTICES` and `README.md`.
+- **From a checkout.** `make build` writes `bin/bobr` and `bin/fakevendor`. It fetches the pinned Go version by itself.
+
+```sh
+version=1.2.3
+curl -fsSLO "https://github.com/Ken-Technology/bobr/releases/download/v$version/bobr_${version}_linux_amd64.tar.gz"
+tar -xzf "bobr_${version}_linux_amd64.tar.gz" bobr
+```
+
+Put `bobr` on your `PATH` and check it:
+
+```sh test
+bobr version
+```
+
+```text output
+bobr <any>
+```
+
+[Install](install.md) covers running the server itself.
+
+## Connect
+
+The CLI reaches bobr at `BOBR_URL` (default `http://localhost:8080`) with the key in `BOBR_KEY`. Whatever is unset comes from `$HOME/.config/bobr/config.json`, which `bobr init` writes. The saved key is sent only to the saved URL: with `BOBR_URL` set to another server, set `BOBR_KEY` too, or the command exits 3.
+
+On a fresh server, `bobr init` creates the first project and its first admin key:
+
+```sh
+BOBR_URL=https://bobr.example.com bobr init --project acme
+```
+
+```text
+Created project acme.
+Admin key (shown once, saved to /home/you/.config/bobr/config.json):
+bobr_...
+```
+
+The key is shown this once. `bobr init` saves it with the server's URL in `$HOME/.config/bobr/config.json`, as `{"url": "...", "key": "..."}`, in a folder of mode 0700 and a file of mode 0600. It refuses to replace an existing file (exit 1) unless you pass `--force`. With `--json` it prints `{"project", "key", "config_path"}`.
+
+- `BOBR_URL` and `BOBR_KEY` win over the file, one by one: set both to use another key or server for one command, with no file at all.
+- A server without `BOBR_BOOTSTRAP_TOKEN` lets anyone create its first project, and refuses every other one. When the server sets `BOBR_BOOTSTRAP_TOKEN`, each new project needs it: set the same `BOBR_BOOTSTRAP_TOKEN` in your shell, and `bobr init` sends it as `Authorization: Bearer <token>`.
+
+`bobr whoami` says which key you send, its project and its role:
+
+```sh test
+bobr whoami
+```
+
+```text output
+admin (key) in project demo, role admin
+```
+
+`bobr status` says whether the server serves your project, and its last change:
+
+```sh test
+bobr status --json
+```
+
+```text output
+{
+  "ready": true,
+  "version": "<any>",
+  "project": "demo",
+  "last_change_id": <any>,
+  "skipped_objects": []
+}
+```
+
+## Read and change, by example
+
+These commands run on the demo, whose operation `support.triage` runs on the model `small-1` with the thinking level `low`:
+
+```sh test
+bobr op show support.triage --json
+```
+
+```text output
+{
+  "project": "demo",
+  "kind": "operation",
+  "name": "support.triage",
+  "version": 1,
+  "spec": {
+    "group": "support",
+    "type": "chat",
+    "settings": {
+      "model": "small-1",
+      "thinking": "low"
+    }
+  },
+  "updated_at": "<any>",
+  "updated_by": "admin"
+}
+```
+
+Try the thinking level `high` with a dry run first. bobr checks the change and answers with what it would write: `object`, the operation as it would be, and `change`, the change row with change `id` 0. It writes nothing, so the stored operation is still on `low`:
+
+```sh test
+bobr op set support.triage --thinking high --reason "docs: try high" --dry-run --json | jq -r '.change.id, .object.spec.settings.thinking'
+bobr op show support.triage --json | jq -r .spec.settings.thinking
+```
+
+```text output
+0
+high
+low
+```
+
+The same command without `--dry-run` writes it:
+
+```sh test
+bobr op set support.triage --thinking high --reason "docs: try high"
+```
+
+```text output
+operation support.triage is now version 2 (change <any>)
+```
+
+The change is in the audit trail, with who made it and why:
+
+```sh test
+bobr audit list --kind operation --name support.triage
+```
+
+```text output
+ID<any>REASON
+<any>operation  support.triage  2<any>docs: try high
+<any>operation  support.triage  1<any>demo setup
+```
+
+`op revert` undoes the operation's newest change, as a new change with a reason of its own:
+
+```sh test
+bobr op revert support.triage --reason "docs: back to low"
+bobr op show support.triage --json | jq -r .spec.settings.thinking
+```
+
+```text output
+operation support.triage is now version 3 (change <any>)
+low
+```
+
+## The output contract
+
+The CLI is built for people and for coding agents. An agent reads stdout as JSON and branches on the exit code, so every command keeps four promises. A test (`internal/cli/contract_test.go`) checks all four for every command in the catalog, so a command added later cannot break them unnoticed.
 
 1. **`--json` gives exactly one JSON value on stdout, whatever happens:** success, an error answer, a usage error, a bad config, a server that cannot be reached. The only exception is `--help`, which prints help text: use `bobr schema` for every command as JSON.
 2. **Every write has a dry run.** A command that changes config takes `--reason`, `--on-behalf-of` and `--dry-run`.
@@ -27,6 +177,58 @@ The `bobr` CLI is built for people and for coding agents. An agent reads stdout 
 Codes 7 and 8 come only from commands that run a check, and each such command's help says which of them it uses.
 
 Nothing is sent on exit 2, and on exit 3 except when bobr itself rejected the key (401). `bobr help` and `bobr` with no arguments list the same codes.
+
+### Exit codes in practice
+
+A command line the CLI cannot run exits 2 and sends nothing. `op set` needs a `--reason`:
+
+```sh test exit=2
+bobr op set support.triage --thinking high --json
+```
+
+```text output
+{
+  "error": {
+    "code": "usage",
+    "message": "bobr op set: --reason is required"
+  }
+}
+```
+
+An object that does not exist is a 404 from bobr, so exit 5: read `error.code` and change the request rather than retry it.
+
+```sh test exit=5
+bobr op show no.such.op --json
+```
+
+```text output
+{
+  "error": {
+    "code": "not_found",
+    "message": "operation no.such.op does not exist"
+  }
+}
+```
+
+`bobr schema` carries the same table, for a script to read:
+
+```sh test
+bobr schema --json | jq '.exit_codes'
+```
+
+```text output
+[
+  {
+    "code": 0,
+    "meaning": "success, a \"no change\" answer included"
+  },
+...
+  {
+    "code": 8,
+    "meaning": "a check could not decide yet"
+  }
+]
+```
 
 ## JSON shapes
 
@@ -110,7 +312,7 @@ Every other code comes from bobr, as the admin API documents it (`api/openapi.ya
 Every change to config is audited and can be reverted. A write command takes:
 
 - `--dry-run`: bobr checks the change and answers with what it would write, with change `id` 0, and writes nothing. Run it first when you are not sure; the answer shows the object as it would be.
-- `--reason`: why the change is made. It is stored on the change, and `bobr audit list` shows it. Without it, the reason is the command line, such as `bobr op add support.reply`. An agent should always give a real reason.
+- `--reason`: why the change is made. It is stored on the change, and `bobr audit list` shows it. Some writes require it, such as `op set`, `set` and `delete`, and their help says so. On the others, without it, the reason is the command line, such as `bobr op add support.reply`. An agent should always give a real reason.
 - `--on-behalf-of`: the issue or person the change is made for, such as the ticket an agent works on.
 
 ```sh
@@ -122,7 +324,7 @@ A command that sends anything but a `GET` and has no dry run is a decision writt
 
 ## Any registry object
 
-Five commands work on an object of any kind: `settings`, `vendor`, `model`, `group`, `operation` or `override`. For `settings` the name is `project`, and it can be left out. Each one is also an MCP tool of the same name, with `kind` and `name` as arguments.
+Five commands work on an object of any kind: `settings`, `vendor`, `model`, `group`, `operation`, `override`, and the kinds other features add, such as `prompt`, `experiment`, `budget` and `alert` (`bobr get --help` lists every kind). For `settings` the name is `project`, and it can be left out. Each one is also an MCP tool of the same name, with `kind` and `name` as arguments.
 
 | Command | What it does | Example |
 | -- | -- | -- |
@@ -133,6 +335,80 @@ Five commands work on an object of any kind: `settings`, `vendor`, `model`, `gro
 | `revert <kind> <name>` | undoes the object's newest change | `bobr revert model small-1` |
 
 `set` and `delete` take `--expected-version N`: the write answers `conflict` unless the object is at version N (0: it must not exist yet). The settings object always reads as existing: before its first write it is version 0 with the spec `{}`, so `bobr set settings --patch ...` creates it.
+
+On the demo, list the models and show one:
+
+```sh test
+bobr list model
+```
+
+```text output
+NAME<any>
+judge-1<any>
+small-1<any>
+small-2<any>
+tiny-1<any>
+```
+
+```sh test
+bobr get model small-1 --json
+```
+
+```text output
+{
+  "project": "demo",
+  "kind": "model",
+  "name": "small-1",
+  "version": 1,
+  "spec": {
+...
+    "price": {
+      "input": 1,
+      "output": 2
+    },
+...
+  "updated_by": "admin"
+}
+```
+
+Merge a patch into `support.triage` with a dry run, which writes nothing:
+
+```sh test
+bobr set operation support.triage --patch '{"settings": {"max_tokens": 256}}' --reason "docs: cap tokens" --dry-run
+```
+
+```text output
+dry run: operation support.triage would be version <any>; nothing was written
+```
+
+Write it, then undo it with `revert`, which takes the kind and the name:
+
+```sh test
+bobr set operation support.triage --patch '{"settings": {"max_tokens": 256}}' --reason "docs: cap tokens"
+bobr revert operation support.triage --reason "docs: no cap"
+bobr get operation support.triage --json | jq -c .spec.settings
+```
+
+```text output
+operation support.triage is now version <any> (change <any>)
+operation support.triage is now version <any> (change <any>)
+{"model":"small-1","thinking":"low"}
+```
+
+A write with a stale `--expected-version` changes nothing and exits 5 with `conflict`: someone changed the object since you read it, so read it again and decide.
+
+```sh test exit=5
+bobr set operation support.triage --patch '{"settings": {"max_tokens": 128}}' --expected-version 1 --reason "docs: stale write" --json
+```
+
+```text output
+{
+  "error": {
+    "code": "conflict",
+    "message": "operation support.triage is at version <any>; the write expected version 1"
+  }
+}
+```
 
 `bobr member set ana@example.com --role admin --reason "first admin"` lets a person (or, with `@example.com`, everyone of a domain) sign in to the web app with a role; `member delete` and `member list` remove and show them.
 
@@ -232,6 +508,21 @@ Under `--json` it prints `{"curl": "<line>"}`. A command that takes a secret fro
 - `write: true` marks an audited write, which takes `--reason`, `--on-behalf-of` and `--dry-run`.
 - `kind` is `string`, `int`, `float`, `bool` or `list` (a repeatable flag).
 
-## Connection
+### `bobr schema` for agents and scripts
 
-The CLI reaches bobr at `BOBR_URL` (default `http://localhost:8080`) with the key in `BOBR_KEY`. Whatever is unset comes from `$HOME/.config/bobr/config.json`, which `bobr init` writes. The saved key is sent only to the saved URL: with `BOBR_URL` set to another server, set `BOBR_KEY` too, or the command exits 3.
+An agent or a script reads `bobr schema` instead of parsing help text. It needs no server and no key. This lists the first commands an MCP client gets as tools:
+
+```sh test
+bobr schema --json | jq -r '.commands[] | select(.mcp) | .words | join(" ")' | head -n 5
+```
+
+```text output
+ab <any>
+...
+```
+
+The [CLI reference](reference/cli.md) lists every command with its flags, built from the same catalog.
+
+## Skills
+
+The bobr binary carries agent skills: instructions that teach a coding agent to do a bobr task with these commands. `bobr skills list` lists them with when to use each, `bobr skills show <name>` prints one, and `bobr skills install --agent <agent>` writes them into a coding agent's folder (`claude`, `codex`, `cursor`, `opencode` or `gemini`). [Skills](surfaces/skills.md) covers them.
