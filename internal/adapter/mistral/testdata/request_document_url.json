@@ -1,0 +1,14 @@
+{
+  "request": {
+    "document": {"type": "document_url", "document_url": "https://arxiv.org/pdf/2201.04234", "document_name": "2201.04234.pdf"},
+    "pages": [0, 2],
+    "include_image_base64": true
+  },
+  "vendor_model": "mistral-ocr-latest",
+  "body": {
+    "model": "mistral-ocr-latest",
+    "document": {"type": "document_url", "document_url": "https://arxiv.org/pdf/2201.04234", "document_name": "2201.04234.pdf"},
+    "pages": [0, 2],
+    "include_image_base64": true
+  }
+}

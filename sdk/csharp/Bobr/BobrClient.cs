@@ -353,6 +353,7 @@ public sealed partial class BobrClient : IDisposable
             ("X-Bobr-Operation", request.Operation), ("X-Bobr-Tenant", request.Tenant), ("X-Bobr-Entity", request.Entity),
             ("X-Bobr-Unit", request.Unit), ("X-Bobr-Session", request.Session), ("X-Bobr-Run", request.Run),
             ("traceparent", request.TraceParent), ("X-Bobr-Variant", request.Variant),
+            ("X-Bobr-Cache-Control", OpenAi.CacheControl(request.Cache)), // "" when nothing is set: not sent
             ("tracestate", string.IsNullOrEmpty(request.TraceParent) ? null : request.TraceState), // never without a traceparent (R15)
         };
         foreach (var (name, value) in headers)
