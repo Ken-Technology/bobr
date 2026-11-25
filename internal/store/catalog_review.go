@@ -5,17 +5,73 @@ package store
 
 import (
 	"context"
+	"errors"
 	"time"
+
+	"github.com/jackc/pgx/v5"
 
 	"github.com/Ken-Technology/bobr/internal/core"
 )
 
-// The review queue: the catalog store methods task 07 of the catalog workstream builds. Each answers ErrNotBuilt until then.
+// The review queue: listing review items, and closing or reopening one.
 
+// ListReview lists the project's review items and the server's (project ""), newest first, at most 500.
+// Status "" means open, "all" any status.
 func (s *PG) ListReview(ctx context.Context, q core.ReviewQuery) ([]core.ReviewItem, error) {
-	return nil, ErrNotBuilt
+	status := q.Status
+	if status == "" {
+		status = "open"
+	}
+	rows, _ := s.pool.Query(ctx, `SELECT `+reviewColumns+` FROM review_items
+		WHERE project IN ($1, '')
+		  AND ($2 = 'all' OR status = $2) AND ($3 = '' OR kind = $3) AND ($4::bigint = 0 OR id = $4::bigint)
+		ORDER BY id DESC
+		LIMIT 500`, q.Project, status, q.Kind, q.ID)
+	items, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (core.ReviewItem, error) { return scanReview(row) })
+	if err != nil {
+		return nil, err
+	}
+	if items == nil {
+		items = []core.ReviewItem{}
+	}
+	return items, nil
 }
 
+// ResolveReview closes an open item the project can see with status accepted or rejected, or with status open
+// reopens a rejected unmatched item (opened_at stays; by, reason and at are not stored). Each is one statement,
+// so two people cannot both close one item. An item the project cannot see is ErrNotFound; one in another
+// state is ErrConflict.
 func (s *PG) ResolveReview(ctx context.Context, project string, id int64, status, by, reason string, at time.Time) (core.ReviewItem, error) {
-	return core.ReviewItem{}, ErrNotBuilt
+	var row pgx.Row
+	switch status {
+	case "accepted", "rejected":
+		row = s.pool.QueryRow(ctx, `UPDATE review_items SET status = $3, resolved_at = $4, resolved_by = $5, reason = $6
+			WHERE id = $1 AND project IN ($2, '') AND status = 'open'
+			RETURNING `+reviewColumns, id, project, status, at, by, reason)
+	case "open":
+		row = s.pool.QueryRow(ctx, `UPDATE review_items SET status = 'open', resolved_at = NULL, resolved_by = '', reason = ''
+			WHERE id = $1 AND project IN ($2, '') AND status = 'rejected' AND kind = 'unmatched'
+			RETURNING `+reviewColumns, id, project)
+	default:
+		return core.ReviewItem{}, core.Errorf(core.ErrInvalid, "a review item is resolved as accepted, rejected or open, not %q", status)
+	}
+	it, err := scanReview(row)
+	if err == nil {
+		return it, nil
+	}
+	if !errors.Is(err, pgx.ErrNoRows) {
+		// An open item with the same subject makes a reopen a unique violation.
+		return core.ReviewItem{}, pgError(err, "", "review item cannot be reopened: an open item has its subject")
+	}
+	var current string
+	err = s.pool.QueryRow(ctx, `SELECT status FROM review_items WHERE id = $1 AND project IN ($2, '')`, id, project).Scan(&current)
+	switch {
+	case errors.Is(err, pgx.ErrNoRows):
+		return core.ReviewItem{}, core.Errorf(core.ErrNotFound, "review item %d does not exist", id)
+	case err != nil:
+		return core.ReviewItem{}, err
+	case status == "open":
+		return core.ReviewItem{}, core.Errorf(core.ErrConflict, "review item %d is not a rejected unmatched item, so it cannot be reopened", id)
+	}
+	return core.ReviewItem{}, core.Errorf(core.ErrConflict, "review item %d is already %s", id, current)
 }
