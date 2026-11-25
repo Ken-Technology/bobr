@@ -48,6 +48,8 @@ var contractArgs = map[string][]string{
 	"notice show": {"7"},
 	// query needs a measure (or a view).
 	"query": {"--measure", "calls"},
+	// alert mute needs a duration from 1m to 30d.
+	"alert mute": {"support-errors", "--for", "1h", "--reason", "test"},
 }
 
 // contractFile is a registry file TestCLIContract writes, which contractLine passes for a File argument

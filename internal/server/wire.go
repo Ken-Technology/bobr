@@ -14,6 +14,7 @@ import (
 	abjob "github.com/Ken-Technology/bobr/internal/ab/job"
 	"github.com/Ken-Technology/bobr/internal/adapter/anthropic"
 	"github.com/Ken-Technology/bobr/internal/adapter/openai"
+	"github.com/Ken-Technology/bobr/internal/alerts"
 	"github.com/Ken-Technology/bobr/internal/api"
 	"github.com/Ken-Technology/bobr/internal/batch"
 	"github.com/Ken-Technology/bobr/internal/budget"
@@ -171,6 +172,15 @@ func Wire(cfg config.Config, st core.Store, log *slog.Logger, version string) (a
 	p.Jobs = append(p.Jobs, api.Job{Name: "observability.export", Every: time.Second, PerProcess: true,
 		Run:   func(ctx context.Context, _ *api.API) error { return otelExporter.Flush(ctx) },
 		Drain: otelExporter.Drain})
+	// The alerts: one pass a minute in one process at a time (the job lock), with the notifier read on each pass,
+	// and the firing gauge every process reports from the stored states.
+	firing := &alerts.Firing{Store: p.Store}
+	p.Metrics = append(p.Metrics, firing)
+	p.Jobs = append(p.Jobs, api.Job{Name: "observability.alerts", Every: time.Minute,
+		Run: func(ctx context.Context, a *api.API) error {
+			ap := a.Parts()
+			return alerts.Pass(ctx, ap.Store, ap.Notifier, ap.Clock.Now(), ap.Log)
+		}})
 
 	// tenancy: the tenants.
 	tkBox, err := secretbox.New(cfg.MasterKey, secretbox.PurposeTenantKeys)
