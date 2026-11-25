@@ -1,0 +1,16 @@
+{
+  "request": {
+    "messages": [{"role": "user", "content": [{"type": "text", "text": "Extract the recipe."}]}],
+    "response_format": {"type": "json_schema", "name": "recipe", "strict": true,
+      "schema": {"type": "object", "properties": {"name": {"type": "string"}, "minutes": {"type": "integer"}}, "required": ["name"]}},
+    "max_tokens": 512
+  },
+  "target": {"vendor_model": "gemini-2.5-flash"},
+  "path": "/v1beta/models/gemini-2.5-flash:generateContent",
+  "body": {
+    "contents": [{"role": "user", "parts": [{"text": "Extract the recipe."}]}],
+    "generationConfig": {"maxOutputTokens": 512, "responseMimeType": "application/json",
+      "responseJsonSchema": {"type": "object", "properties": {"name": {"type": "string"}, "minutes": {"type": "integer"}}, "required": ["name"]}}
+  },
+  "schema_mode": "json_schema"
+}

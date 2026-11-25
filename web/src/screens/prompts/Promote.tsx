@@ -1,9 +1,9 @@
 // Copyright 2026 The bobr Authors
 // SPDX-License-Identifier: Apache-2.0
 
-// The promote dialog: it runs a label move's checks before the move and shows each result. A
-// failed check stops the move for anyone below admin; an admin can move anyway. A failed advisory
-// check is a warning and never stops it.
+// The promote dialog: it runs a label move's checks before the move and shows each result. On a
+// protected label, a failed check stops the move for anyone below admin; an admin can move anyway.
+// A failed advisory check is a warning and never stops it.
 import { useEffect, useId, useState } from 'react';
 import { api, ApiError } from '../../api/client';
 import { can, useSession } from '../../session/session';
@@ -67,7 +67,8 @@ export function Promote({ name, version: initialVersion, label: initialLabel, la
 
   const current = goodLabel && check?.key === key ? check : undefined;
   const result = current?.result;
-  const blocked = result !== undefined && !result.ok;
+  // Only a protected label's move runs the checks on the server: a failed check stops no other move.
+  const blocked = result !== undefined && result.protected && !result.ok;
 
   async function move(force: boolean) {
     const p = reasonProblem(reason);
@@ -104,7 +105,7 @@ export function Promote({ name, version: initialVersion, label: initialLabel, la
             <>
               <p className="pr-plain">
                 {result.from_version ? `Moves ${result.label} from v${result.from_version} to v${result.version}.` : `Puts ${result.label} on v${result.version}.`}{' '}
-                {result.protected ? `${result.label} is protected: a failed check stops the move.` : `${result.label} is not protected.`}
+                {result.protected ? `${result.label} is protected: a failed check stops the move, unless an admin moves it anyway.` : `${result.label} is not protected.`}
               </p>
               {result.checks.length ? <ul className="pr-checklist">{result.checks.map((c) => <CheckLine key={c.name} c={c} />)}</ul> : <p className="muted pr-plain">No checks run for this move.</p>}
             </>

@@ -49,29 +49,10 @@ func TestAdaptersIngest(t *testing.T) {
 	}
 }
 
-// Each stub route answers 404 not built yet in its own format, for a key with its role.
+// Every adapters route the contract task stubbed is built now; the vendor test route still refuses a read key.
 func TestAdaptersStubRoutes(t *testing.T) {
 	srv, _ := embedSetup(t)
 	keys := rolesKeys(t, srv)
-	fill := strings.NewReplacer("{id}", core.NewID(), "{name}", "fake-a")
-	for _, rt := range []struct {
-		pattern string
-		role    core.Role4Key
-		openai  bool
-	}{
-		{"GET /admin/v1/adapters", core.RoleRead, false},
-		{"GET /admin/v1/presets", core.RoleRead, false},
-		{"GET /admin/v1/verdicts/drift", core.RoleRead, false},
-	} {
-		method, path, _ := strings.Cut(rt.pattern, " ")
-		resp, body := srv.Do(t, method, fill.Replace(path), "{}", "Authorization", "Bearer "+keys[rt.role])
-		msg := rt.pattern + " is not built yet"
-		if rt.openai {
-			wantOpenAIError(t, resp, body, http.StatusNotFound, "not_found", msg)
-		} else {
-			wantError(t, resp, body, http.StatusNotFound, "not_found", msg)
-		}
-	}
 	resp, body := srv.Do(t, "POST", "/admin/v1/vendors/fake-a/test", "{}", "Authorization", "Bearer "+keys[core.RoleRead])
 	wantError(t, resp, body, http.StatusForbidden, "forbidden", "")
 }

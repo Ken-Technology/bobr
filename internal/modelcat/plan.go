@@ -46,6 +46,8 @@ type famPlan struct {
 	NotYet []string
 	To     string
 	ToSpec core.ModelSpec
+
+	capabilityP99 *capabilityPercentile // gate 50's read of the ledger, once per plan
 }
 
 // verdict is a gate's answer for one member.
@@ -230,7 +232,8 @@ func (s *Service) loadPlan(ctx context.Context, project, name string, opts RunOp
 }
 
 // selectMember runs the gates below 60 by order; the first verdict that is not pass is the answer. In a manual
-// move, a gate from 20 to 50 that does not pass adds its reason to WouldHold, and the next gate runs.
+// move, a gate from 20 to 50 that does not pass adds its reason to WouldHold, and the next gate runs; a later (a gate
+// that could not decide) is still the answer.
 func (s *Service) selectMember(ctx context.Context, p *famPlan, m core.CatalogModel) verdict {
 	for _, g := range gates {
 		if g.order >= gateFrom {
@@ -240,7 +243,7 @@ func (s *Service) selectMember(ctx context.Context, p *famPlan, m core.CatalogMo
 		if v.Kind == "pass" {
 			continue
 		}
-		if p.Manual && g.order >= 20 && g.order <= 50 {
+		if p.Manual && v.Kind != "later" && g.order >= 20 && g.order <= 50 {
 			p.WouldHold = append(p.WouldHold, v.Reason)
 			continue
 		}
@@ -264,8 +267,9 @@ func (s *Service) prepare(ctx context.Context, p *famPlan, m core.CatalogModel) 
 
 // planFamily walks the members from the newest release down to the anchor's release date and picks the newest
 // that passes the selection gates. Each newer member that waits, is held or ties on the anchor's date is said
-// once; two members that pass with one release date are a tie, and the family moves to neither. The candidate
-// then goes through the gates from 60, and moves when they pass.
+// once; two members that pass with one release date are a tie, and the family moves to neither. A member a gate
+// could not decide on (later) leaves the family until the next run, so an older member never wins in its place.
+// The candidate then goes through the gates from 60, and moves when they pass.
 func (s *Service) planFamily(ctx context.Context, p *famPlan, rr *RunResult) error {
 	var cand *core.CatalogModel
 	var candServed []core.VendorSince
@@ -282,6 +286,9 @@ func (s *Service) planFamily(ctx context.Context, p *famPlan, rr *RunResult) err
 			break
 		}
 		v := s.selectMember(ctx, p, m)
+		if v.Kind == "later" {
+			return nil
+		}
 		if cand != nil {
 			// A member released the same day as the candidate: a second one that passes is a tie, never a guess.
 			if v.Kind == "pass" {
