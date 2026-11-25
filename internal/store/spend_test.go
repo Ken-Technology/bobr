@@ -294,8 +294,62 @@ func TestSpendBySeamColumns(t *testing.T) {
 	}
 	_, err := st.Spend(ctx, "spend-seams", core.SpendFilter{By: "job"})
 	if !errors.Is(err, core.ErrInvalid) ||
-		!strings.HasPrefix(err.Error(), "by must be group, operation, model, vendor, tier, status, day, run, lane, experiment, source, payer or tenant") {
+		!strings.HasPrefix(err.Error(), "by must be group, operation, model, vendor, tier, status, day, run, lane, experiment, source, payer, tenant or variant") {
 		t.Fatalf("by job: %v", err)
+	}
+}
+
+// Spend sums by the variant a call ran, like any plain column: with the operation filter, by day, and
+// with the variant named in the refusal of a by it does not know.
+func TestSpendByVariant(t *testing.T) {
+	st := testdb.Store(t)
+	ctx := context.Background()
+	day1 := time.Date(2026, 11, 23, 9, 0, 0, 0, time.UTC)
+	day2 := day1.Add(24 * time.Hour)
+	u := core.Usage{InputTokens: 10, OutputTokens: 2}
+	a := spendRow("spend-variant", core.NewID(), 1, day1, "support.reply", "support", "fake-a", "ok", 0.00001, u)
+	b := spendRow("spend-variant", core.NewID(), 1, day2, "support.reply", "support", "fake-a", "ok", 0.00002, u)
+	c := spendRow("spend-variant", core.NewID(), 1, day1.Add(time.Minute), "support.reply", "support", "fake-a", "ok", 0.00004, u)
+	c.Variant = "b"
+	d := spendRow("spend-variant", core.NewID(), 1, day1.Add(2*time.Minute), "billing.invoice", "billing", "fake-a", "ok", 0.00008, u)
+	if n, err := st.InsertCalls(ctx, []core.CallRow{a, b, c, d}); err != nil || n != 4 {
+		t.Fatalf("insert: %d, %v", n, err)
+	}
+	spend := func(f core.SpendFilter) ([]core.SpendRow, core.SpendRow) {
+		t.Helper()
+		got, err := st.Spend(ctx, "spend-variant", f)
+		if err != nil {
+			t.Fatalf("Spend(%+v): %v", f, err)
+		}
+		return spendSplit(t, got)
+	}
+	near := func(x, y float64) bool { return math.Abs(x-y) < 1e-12 }
+
+	v, total := spend(core.SpendFilter{By: "variant"})
+	if !slices.Equal(spendKeys(v), []string{"|b", "|default"}) ||
+		v[0].Calls != 1 || !near(v[0].CostUSD, 0.00004) || v[1].Calls != 3 || !near(v[1].CostUSD, 0.00011) {
+		t.Fatalf("by variant: %+v", v)
+	}
+	if total.Calls != 4 || v[0].Calls+v[1].Calls != total.Calls || !near(v[0].CostUSD+v[1].CostUSD, total.CostUSD) ||
+		!near(total.CostUSD, 0.00015) || v[0].InputTokens+v[1].InputTokens != total.InputTokens {
+		t.Fatalf("by variant, the rows %+v do not add up to the total %+v", v, total)
+	}
+
+	op, _ := spend(core.SpendFilter{By: "variant", Operation: "support.reply"})
+	if !slices.Equal(spendKeys(op), []string{"|b", "|default"}) ||
+		op[0].Calls != 1 || !near(op[0].CostUSD, 0.00004) || op[1].Calls != 2 || !near(op[1].CostUSD, 0.00003) {
+		t.Fatalf("by variant of support.reply: %+v", op)
+	}
+
+	days, _ := spend(core.SpendFilter{By: "variant", Interval: "day"})
+	if !slices.Equal(spendKeys(days), []string{"2026-11-23|b", "2026-11-23|default", "2026-11-24|default"}) ||
+		days[1].Calls != 2 || !near(days[1].CostUSD, 0.00009) || days[2].Calls != 1 || !near(days[2].CostUSD, 0.00002) {
+		t.Fatalf("by variant and day: %+v", days)
+	}
+
+	_, err := st.Spend(ctx, "spend-variant", core.SpendFilter{By: "variants"})
+	if !errors.Is(err, core.ErrInvalid) || !strings.Contains(err.Error(), "tenant or variant, not \"variants\"") {
+		t.Fatalf("by variants: %v", err)
 	}
 }
 
