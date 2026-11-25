@@ -35,10 +35,11 @@ var outcomeKeys = map[core.UnitKind]string{
 //     call in the phase, and its variant the unit's arm.
 //   - u: one line per unit, with its window [first, until).
 //   - k and c: the outcomes of the name inside the unit's window, looked up once per unit: k matches a keyed
-//     unit on the unit's column (for unit "unit" through the index ab_outcomes_unit), c a unit that is a call
-//     on call_id (through ab_outcomes_name_time, bounded by the window). The test on by_call reads only the
-//     outer row, so the lookup that does not apply is skipped. A lookup per unit keeps the cost at units
-//     times one index scan whatever the planner knows about the tables.
+//     unit on the unit's column (through ab_outcomes_unit, ab_outcomes_tenant or ab_outcomes_entity), c a unit
+//     that is a call on call_id (through ab_outcomes_call). Each lookup's test that its column is not empty
+//     lets it use that partial index. The test on by_call reads only the outer row, so the lookup that does
+//     not apply is skipped. A lookup per unit reads only that subject's outcomes, never every outcome of the
+//     name inside the window.
 const outcomeSumsSQL = `
 WITH r AS (
 	SELECT call_id::text AS call_id, variant, started_at,
@@ -62,7 +63,7 @@ CROSS JOIN LATERAL (
 ) k
 CROSS JOIN LATERAL (
 	SELECT count(*) AS n, sum(o.value) AS total FROM ab_outcomes o
-	WHERE u.by_call AND o.project = $1 AND o.name = $7 AND o.call_id = u.unit
+	WHERE u.by_call AND o.project = $1 AND o.name = $7 AND o.call_id = u.unit AND o.call_id <> ''
 		AND o.occurred_at >= u.first AND o.occurred_at < u.until
 ) c
 ORDER BY u.unit`

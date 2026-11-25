@@ -5,7 +5,11 @@ package store_test
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"fmt"
+	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -31,15 +35,20 @@ func osStore(t *testing.T) *store.PG {
 // osAt is osT0 plus d.
 func osAt(d time.Duration) time.Time { return osT0.Add(d) }
 
+// osRow is one call of unit in variant at, as the gateway writes it for exp1.
+func osRow(unit, variant string, at time.Time) core.CallRow {
+	id := core.NewID()
+	return core.CallRow{ID: id, CallID: id, Attempt: 1, Project: "demo", StartedAt: at, Operation: "support.draft",
+		Group: "support", Variant: variant, Type: core.TypeChat, Model: "small-1", Vendor: "fake-a", VendorModel: "a-small",
+		Status: "ok", CostSource: core.CostPriceTable, CacheStatus: core.CacheOff, UnitKey: unit, Trusted: true,
+		Source: "gateway", Experiment: "exp1"}
+}
+
 // osCall writes one call of unit in variant at, as the gateway writes it for exp1, after change edits the row.
 // It returns the call id.
 func osCall(t *testing.T, st *store.PG, unit, variant string, at time.Time, change ...func(r *core.CallRow)) string {
 	t.Helper()
-	id := core.NewID()
-	r := core.CallRow{ID: id, CallID: id, Attempt: 1, Project: "demo", StartedAt: at, Operation: "support.draft",
-		Group: "support", Variant: variant, Type: core.TypeChat, Model: "small-1", Vendor: "fake-a", VendorModel: "a-small",
-		Status: "ok", CostSource: core.CostPriceTable, CacheStatus: core.CacheOff, UnitKey: unit, Trusted: true,
-		Source: "gateway", Experiment: "exp1"}
+	r := osRow(unit, variant, at)
 	for _, c := range change {
 		c(&r)
 	}
@@ -210,6 +219,11 @@ func TestOutcomeSumsUnitKinds(t *testing.T) {
 	osOutcome(t, st, "demo", "reply", osSubject{entity: "e1"}, 100, at)
 	osOutcome(t, st, "demo", "reply", osSubject{call: c1}, 10000, at)
 	osOutcome(t, st, "demo", "reply", osSubject{call: c2}, 100000, at)
+	// None of these count for c2, whose window is [20 s, 80 s): another project may post any call id.
+	osOutcome(t, st, "other", "reply", osSubject{call: c2}, 1, at)
+	osOutcome(t, st, "demo", "booked", osSubject{call: c2}, 2, at)
+	osOutcome(t, st, "demo", "reply", osSubject{call: c2}, 3, osAt(19*time.Second))
+	osOutcome(t, st, "demo", "reply", osSubject{call: c2}, 4, osAt(80*time.Second))
 
 	cases := []struct {
 		unit core.UnitKind
@@ -287,4 +301,93 @@ func TestOutcomeSumsSeveralAttempts(t *testing.T) {
 	if got := osSums(t, st, osQuery(), "reply"); len(got) != 1 {
 		t.Errorf("units %+v, want the call once", got)
 	}
+}
+
+// TestOutcomeSumsIndexes: each unit looks up the outcomes of its own subject through that subject's index. It
+// never reads every outcome of the name inside its window (ab_outcomes_name_time) or the whole table: that cost
+// grows with units times outcomes and ran past the report's timeout at moderate traffic. A call with no unit
+// key, and an experiment by tenant, entity or call, each have an index of their own.
+func TestOutcomeSumsIndexes(t *testing.T) {
+	st := osStore(t)
+	ctx := context.Background()
+	// 1,000 calls with no unit key, each with a tenant and an entity of its own, all inside one second. Each
+	// call has one outcome by call id, one by tenant and one by entity, so every outcome of the name is
+	// inside every unit's window.
+	calls := make([]core.CallRow, 1000)
+	for i := range calls {
+		calls[i] = osRow("", []string{"default", "concise"}[i%2], osAt(10*time.Second+time.Duration(i)*time.Millisecond))
+		calls[i].Tenant, calls[i].Entity = fmt.Sprintf("t%04d", i), fmt.Sprintf("e%04d", i)
+	}
+	if n, err := st.InsertCalls(ctx, calls); err != nil || n != int64(len(calls)) {
+		t.Fatalf("insert calls: %d, %v", n, err)
+	}
+	for _, col := range []string{"call_id", "tenant", "entity"} {
+		if _, err := st.Pool().Exec(ctx, `INSERT INTO ab_outcomes (id, project, name, `+col+`, occurred_at)
+			SELECT gen_random_uuid(), 'demo', 'reply', `+col+`::text, started_at + interval '1 second' FROM calls`); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := st.Pool().Exec(ctx, `ANALYZE calls, ab_outcomes`); err != nil {
+		t.Fatal(err)
+	}
+
+	for _, tc := range []struct {
+		unit core.UnitKind
+		want []string // the indexes the lookups of ab_outcomes read
+	}{
+		{core.UnitUnit, []string{"ab_outcomes_call", "ab_outcomes_unit"}},
+		{core.UnitTenant, []string{"ab_outcomes_call", "ab_outcomes_tenant"}},
+		{core.UnitEntity, []string{"ab_outcomes_call", "ab_outcomes_entity"}},
+		{core.UnitCall, []string{"ab_outcomes_call"}},
+	} {
+		q := osQuery()
+		q.Unit = tc.unit
+		var plan string
+		if err := st.Pool().QueryRow(ctx, "EXPLAIN (FORMAT JSON) "+store.OutcomeSumsSQL(tc.unit), "demo", q.Experiment,
+			q.Since, q.Until, q.Window.Seconds(), q.Now, "reply").Scan(&plan); err != nil {
+			t.Fatalf("unit %q: explain: %v", tc.unit, err)
+		}
+		if got := osOutcomeScans(t, plan); !slices.Equal(got, tc.want) {
+			t.Errorf("unit %q: ab_outcomes read through %v, want %v; plan %s", tc.unit, got, tc.want, plan)
+		}
+		got := osSums(t, st, q, "reply")
+		for _, u := range got {
+			if !u.Has || u.Value != 1 || !u.Matured {
+				t.Errorf("unit %q: %+v, want its one outcome", tc.unit, u)
+				break
+			}
+		}
+		if len(got) != len(calls) {
+			t.Errorf("unit %q: %d units, want %d", tc.unit, len(got), len(calls))
+		}
+	}
+}
+
+// osOutcomeScans lists how an EXPLAIN (FORMAT JSON) plan reads ab_outcomes, sorted and once each: the name of
+// each index it reads, and "Seq Scan" when it reads the whole table.
+func osOutcomeScans(t *testing.T, plan string) []string {
+	t.Helper()
+	var root []struct{ Plan map[string]any }
+	if err := json.Unmarshal([]byte(plan), &root); err != nil || len(root) != 1 {
+		t.Fatalf("plan %s: %v", plan, err)
+	}
+	var out []string
+	var walk func(n map[string]any)
+	walk = func(n map[string]any) {
+		if name, _ := n["Index Name"].(string); strings.HasPrefix(name, "ab_outcomes") {
+			out = append(out, name)
+		}
+		if n["Relation Name"] == "ab_outcomes" && n["Node Type"] == "Seq Scan" {
+			out = append(out, "Seq Scan")
+		}
+		children, _ := n["Plans"].([]any)
+		for _, c := range children {
+			if c, ok := c.(map[string]any); ok {
+				walk(c)
+			}
+		}
+	}
+	walk(root[0].Plan)
+	slices.Sort(out)
+	return slices.Compact(out)
 }

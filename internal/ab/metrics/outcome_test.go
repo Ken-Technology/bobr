@@ -414,14 +414,15 @@ func TestOutcomeMetricStep8(t *testing.T) {
 		t.Fatalf("outcomes %v, want 205 in default and 337 in concise", counts)
 	}
 
-	r := d.report(time.Now())
+	// Right away: a second after the last call, however long the setup took.
+	last := d.calls[len(d.calls)-1].StartedAt
+	r := d.report(last.Add(time.Second))
 	m, arms := ocMetric(t, r, "outcome:reply")
 	if m.Note != "matured units concise 0 of 990, default 0 of 1010" || arms["default"].N != 0 || arms["concise"].N != 0 ||
 		arms["default"].Value != nil || m.Comparisons[0].Low != nil {
 		t.Fatalf("right away: outcome:reply = %+v, want matured units 0 and no interval", m)
 	}
 
-	last := d.calls[len(d.calls)-1].StartedAt
 	r = d.report(last.Add(time.Minute))
 	wantStep8(t, r)
 	if a := d.st.asked[len(d.st.asked)-1]; a.name != "reply" || a.q.Unit != core.UnitUnit || a.q.Window != time.Minute ||
