@@ -9,7 +9,7 @@ import { evalBody, readEvaluation } from "./evaluate.js";
 import { ocrBody, readOcr } from "./ocr.js";
 import { cacheControl, chatBody, errorFrom, headerResult, isObject, readJson, readResult, readUsage, sse } from "./openai.js";
 import { withTrace } from "./trace.js";
-import type { BobrOptions, CallRequest, CallResult, LedgerRow, ReportResult, ResolveQuery, Resolved, StreamEvent } from "./types.js";
+import type { BobrOptions, CallRequest, CallResult, LedgerRow, OutcomeInput, OutcomeResult, ReportResult, ResolveQuery, Resolved, StreamEvent } from "./types.js";
 import type { CallScope, EvalRequest, EvalResult, OcrRequest, OcrResult } from "./types.js";
 import { uuidv7 } from "./uuid.js";
 
@@ -158,20 +158,20 @@ export class Bobr {
     yield { result };
   }
 
-  // evaluate sends one evaluation call through the gateway (R16). It never falls back: with the
+  // evaluate sends one evaluation call through the gateway (R17). It never falls back: with the
   // gateway down it throws gateway_unreachable, and it queues no row.
   async evaluate(req: EvalRequest): Promise<EvalResult> {
     const { json, headers } = await this.postType("/v1/evaluations", evalBody(req), req, "an evaluation");
     return readEvaluation(json, headers);
   }
 
-  // ocr sends one OCR call through the gateway (R16), with the same rules as evaluate.
+  // ocr sends one OCR call through the gateway (R17), with the same rules as evaluate.
   async ocr(req: OcrRequest): Promise<OcrResult> {
     const { json, headers } = await this.postType("/v1/ocr", ocrBody(req), req, "an OCR answer");
     return readOcr(json, headers);
   }
 
-  // postType is R16's request: one POST to a type's route with R2's headers, read as JSON. It starts no
+  // postType is R17's request: one POST to a type's route with R2's headers, read as JSON. It starts no
   // refresh of R7 and no post of R11.
   private async postType(path: string, body: Record<string, unknown>, req: CallScope, what: string): Promise<{ json: Record<string, unknown>; headers: Headers }> {
     const headers = this.headers(true);
@@ -232,6 +232,32 @@ export class Bobr {
     const out = await readJson(res);
     const n = (v: unknown) => (typeof v === "number" ? v : 0);
     return isObject(out) ? { inserted: n(out.inserted), skipped: n(out.skipped) } : { inserted: 0, skipped: 0 };
+  }
+
+  // outcome posts one business result for a unit to POST /v1/outcomes (R16), once (R13). It never throws: a
+  // failure is returned as error, with both counts 0, and logged as one warning line that names the error code
+  // and status and nothing of the outcome. The app retries with the same externalId, which bobr stores once.
+  async outcome(o: OutcomeInput): Promise<OutcomeResult> {
+    try {
+      // JSON has no NaN or Infinity: JSON.stringify would send null, which bobr reads as the default 1.
+      if (typeof o.value === "number" && !Number.isFinite(o.value)) throw new BobrError("client_error", "value must be a finite number", 0);
+      const fields: Record<string, unknown> = {
+        name: o.name, unit: o.unit, tenant: o.tenant, entity: o.entity, call_id: o.callId,
+        value: typeof o.value === "number" ? o.value : undefined,
+        at: o.at instanceof Date ? o.at.toISOString() : o.at, external_id: o.externalId,
+      };
+      const outcome = Object.fromEntries(Object.entries(fields).filter(([, v]) => v !== undefined && v !== ""));
+      const res = await this.send(`${this.url}/v1/outcomes`, { method: "POST", headers: this.headers(true), body: JSON.stringify({ outcomes: [outcome] }) });
+      if (res instanceof NoAnswer) throw this.unreachable(res);
+      if (res.status !== 200) throw await errorFrom(res);
+      const out = await readJson(res);
+      const n = (v: unknown) => (typeof v === "number" ? v : 0);
+      return isObject(out) ? { inserted: n(out.inserted), duplicates: n(out.duplicates) } : { inserted: 0, duplicates: 0 };
+    } catch (e) {
+      const error = e instanceof BobrError ? e : new BobrError("client_error", e instanceof Error ? e.message : String(e), 0);
+      console.warn(`bobr: outcome not stored: ${error.code} (status ${error.status})`);
+      return { inserted: 0, duplicates: 0, error };
+    }
   }
 
   // flush waits for every refresh of R7 in flight, then posts the queued rows of direct calls (R11), and

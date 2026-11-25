@@ -73,7 +73,13 @@ type msg struct {
 		NoStore       bool `json:"no_store"`
 		MaxAgeSeconds *int `json:"max_age_seconds"`
 	} `json:"cache"` // the call's response cache options, sent as X-Bobr-Cache-Control
-	// evaluate and ocr (R16): the evaluation's items and questions as bobr's JSON, and the OCR document.
+	Name       string   `json:"name"`
+	CallID     string   `json:"call_id"`
+	Value      *float64 `json:"value"` // a pointer, so a 0 is kept
+	At         string   `json:"at"`
+	ExternalID string   `json:"external_id"`
+
+	// evaluate and ocr (R17): the evaluation's items and questions as bobr's JSON, and the OCR document.
 	Items              json.RawMessage `json:"items"`
 	Questions          json.RawMessage `json:"questions"`
 	Context            string          `json:"context"`
@@ -153,6 +159,13 @@ func (d *refDriver) dispatch(m msg) any {
 		}
 		res["ok"] = true
 		return res
+	case "outcome":
+		out, err := d.c.outcome(m)
+		if err != nil {
+			return fail(err)
+		}
+		out["ok"] = true
+		return out
 	}
 	return fail(&sdkError{Code: "driver", Message: "unknown op " + strconv.Quote(m.Op)})
 }
@@ -1001,7 +1014,7 @@ type ocrDocument struct {
 	DocumentName string `json:"document_name"`
 }
 
-// typeCall is R16: an evaluate or ocr message sent once to its route through the gateway, with R2's headers.
+// typeCall is R17: an evaluate or ocr message sent once to its route through the gateway, with R2's headers.
 // It never falls back: with the gateway down (R5) it is gateway_unreachable, and it resolves nothing and
 // queues no row.
 func (c *refClient) typeCall(m msg) (map[string]any, *sdkError) {
@@ -1115,6 +1128,39 @@ func (c *refClient) typeCall(m msg) (map[string]any, *sdkError) {
 	res["id"], res["verdicts"] = id, verdicts
 	res["usage"] = map[string]any{"units": units, "unit_kind": unitKind, "units_counted": counted}
 	return res, nil
+}
+
+// outcome is R16: one outcome posted to POST /v1/outcomes, its empty fields left out, sent once (R13).
+func (c *refClient) outcome(m msg) (map[string]any, *sdkError) {
+	o := map[string]any{}
+	for k, v := range map[string]string{
+		"name": m.Name, "unit": m.Unit, "tenant": m.Tenant, "entity": m.Entity, "call_id": m.CallID, "at": m.At, "external_id": m.ExternalID,
+	} {
+		if v != "" {
+			o[k] = v
+		}
+	}
+	if m.Value != nil {
+		o["value"] = *m.Value
+	}
+	req, err := c.newRequest("POST", "/v1/outcomes", map[string]any{"outcomes": []map[string]any{o}})
+	if err != nil {
+		return nil, err
+	}
+	resp, _, err := c.do(req)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return nil, readError(resp)
+	}
+	var out struct {
+		Inserted   int `json:"inserted"`
+		Duplicates int `json:"duplicates"`
+	}
+	_ = json.NewDecoder(resp.Body).Decode(&out)
+	return map[string]any{"inserted": out.Inserted, "duplicates": out.Duplicates}, nil
 }
 
 // TestRefDriverRequestNotSent proves a request the reference driver cannot send is its own error (code

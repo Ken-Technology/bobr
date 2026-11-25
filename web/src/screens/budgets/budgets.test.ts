@@ -1,0 +1,68 @@
+// Copyright 2026 The bobr Authors
+// SPDX-License-Identifier: Apache-2.0
+
+import { describe, expect, it } from 'vitest';
+import { afterLimitText, amount, badge, type BudgetStatus, fillTone, scopeWords, sortBudgets, ticks, usedText, windowWords } from './budgets';
+import { budgetList } from './fixtures';
+
+describe('budgets: words', () => {
+  it('says the scope in plain words', () => {
+    expect(scopeWords({ limit: 1 })).toBe('everything');
+    expect(scopeWords({ limit: 1, match: { operation: ['support.reply', 'support.metered'] } })).toBe('operation support.reply or support.metered');
+    expect(scopeWords({
+      limit: 1,
+      match: { tenant: ['t-1'], vendor: ['fake-a'], payer: ['tenant'] },
+      exclude: { model: ['large-1'], vendor: ['fake-b'] },
+      split_by: ['tenant', 'vendor'],
+    })).toBe('vendor fake-a, tenant t-1, payer tenant, not vendor fake-b, not model large-1, each tenant and vendor');
+    expect(scopeWords({ limit: 1, split_by: ['tenant'] })).toBe('each tenant');
+  });
+
+  it('says the window, with a time zone other than UTC', () => {
+    expect(windowWords({ limit: 1 })).toBe('month');
+    expect(windowWords({ limit: 1, window: 'week', timezone: 'UTC' })).toBe('week');
+    expect(windowWords({ limit: 1, window: 'month', timezone: 'Europe/Berlin' })).toBe('month, Europe/Berlin');
+    expect(windowWords({ limit: 1, window: 'total', starts_at: '2026-11-01T12:00:00Z' })).toBe('total since Nov 1');
+  });
+
+  it('writes an amount in its metric', () => {
+    expect(amount('usd', 4.1)).toBe('$4.10');
+    expect(amount(undefined, 300)).toBe('$300.00');
+    expect(amount('tokens', 2_000_000)).toBe('2M');
+    expect(amount('calls', 1204)).toBe('1,204');
+  });
+
+  it('badges, ticks and colors a budget', () => {
+    expect(badge({ limit: 1 })).toBe('soft');
+    expect(badge({ limit: 1, hard: true })).toBe('hard');
+    expect(badge({ limit: 1, hard: true, mode: 'observe' })).toBe('observe');
+    expect(ticks({ limit: 1 })).toEqual([0.8]);
+    expect(ticks({ limit: 1, alert_at: [] })).toEqual([0.8]);
+    expect(ticks({ limit: 1, alert_at: [0.5, 0.9] })).toEqual([0.5, 0.9]);
+    expect(fillTone(0.49, [0.5, 0.9])).toBe('');
+    expect(fillTone(0.5, [0.5, 0.9])).toBe('warn');
+    expect(fillTone(1, [0.5])).toBe('fail');
+    expect(fillTone(1.3, [0.5])).toBe('fail');
+  });
+
+  it('says what a budget spent, per bucket when it splits', () => {
+    const byName = (n: string) => budgetList().find((b) => b.name === n)!;
+    expect(usedText(byName('fake-a-monthly'))).toBe('$4.10 of $5.00');
+    expect(usedText(byName('tenant-cap'))).toBe('$4.60 in 3 buckets, $3.00 each');
+    expect(usedText(byName('metered-op'))).toBe('9 of 7 calls');
+    expect(usedText(byName('watch'))).toBe('2M of 2M tokens');
+  });
+
+  it('sorts by state, worst first, then by the used share', () => {
+    const b = (name: string, state: BudgetStatus['state'], used: number) => ({ ...budgetList()[0], name, state, used });
+    expect(sortBudgets([b('a', 'ok', 0.7), b('b', 'alert', 0.81), b('c', 'over', 1.1), b('d', 'alert', 0.95), b('e', 'counting', 0)]).map((x) => x.name))
+      .toEqual(['c', 'd', 'b', 'e', 'a']);
+  });
+
+  it('says what the calls after the limit would have done', () => {
+    expect(afterLimitText({ limit: 1, switch_to: 'tiny-1' }, 3)).toBe('3 calls would have run on tiny-1');
+    expect(afterLimitText({ limit: 1, hard: true }, 3)).toBe('3 calls would have been blocked');
+    expect(afterLimitText({ limit: 1 }, 1)).toBe('1 call would have moved to another vendor or gone over');
+    expect(afterLimitText({ limit: 1, mode: 'observe' }, 1200)).toBe('1,200 calls would have gone over');
+  });
+});

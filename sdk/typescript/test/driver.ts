@@ -36,7 +36,7 @@ function wire(r: CallResult): Msg {
   };
 }
 
-// scope is the operation and scope fields of an evaluate or ocr message (R16).
+// scope is the operation and scope fields of an evaluate or ocr message (R17).
 function scope(m: Msg): CallScope {
   return {
     operation: m.operation, model: m.model, tenant: m.tenant, entity: m.entity, unit: m.unit, session: m.session,
@@ -123,6 +123,13 @@ async function handle(m: Msg): Promise<Msg> {
         document: { type: d.type, documentUrl: d.document_url, imageUrl: d.image_url, documentName: d.document_name },
       });
       return { ok: true, pages: r.pages, pages_processed: r.pagesProcessed, ...info(r) };
+    }
+    case "outcome": {
+      const r = await client.outcome({
+        name: m.name, unit: m.unit, tenant: m.tenant, entity: m.entity, callId: m.call_id, value: m.value, at: m.at, externalId: m.external_id,
+      });
+      if (r.error) throw r.error; // answered as a failed method
+      return { ok: true, inserted: r.inserted, duplicates: r.duplicates };
     }
     default:
       return { ok: false, error: { code: "driver", message: `unknown op ${m.op}`, status: 0 } };

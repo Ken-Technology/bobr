@@ -25,6 +25,8 @@ export type {
   OcrPage,
   OcrRequest,
   OcrResult,
+  OutcomeInput,
+  OutcomeResult,
   Price,
   ReportResult,
   ResolveQuery,
