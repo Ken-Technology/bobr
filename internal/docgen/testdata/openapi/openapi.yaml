@@ -1,0 +1,231 @@
+# Copyright 2026 The bobr Authors
+# SPDX-License-Identifier: Apache-2.0
+
+# A small OpenAPI file for the tests of openapi.go: three tags (unused has no
+# route), five operations and one webhook.
+openapi: 3.1.0
+info:
+  title: fixture
+  version: 0.0.1
+tags:
+  - name: things
+    description: Things and their parts
+  - name: plain
+  - name: unused
+    description: No route uses this tag.
+paths:
+  /things/{id}:
+    parameters:
+      - $ref: "#/components/parameters/ThingID"
+      - name: view
+        in: query
+        description: The path-level view.
+        schema:
+          type: string
+    post:
+      operationId: updateThing
+      tags: [things]
+      summary: update one thing
+      description: |
+        Writes one thing. The `id` is its **name**.
+      x-bobr-role: change
+      parameters:
+        - name: view
+          in: query
+          required: true
+          description: How much of the thing to answer.
+          schema:
+            type: string
+            enum: [short, full]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ThingInput"
+      responses:
+        "200":
+          description: The thing.
+          headers:
+            X-Fixture-Trace:
+              $ref: "#/components/headers/Trace"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Thing"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+    delete:
+      operationId: deleteThing
+      tags: [things, plain]
+      summary: Delete a thing.
+      x-bobr-role: admin
+      responses:
+        "204":
+          description: Deleted.
+  /things:
+    get:
+      operationId: listThings
+      tags: [things]
+      summary: List the things
+      x-bobr-role: read
+      parameters:
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            format: int32
+      responses:
+        "200":
+          description: The things.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  things:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/Thing"
+                  next:
+                    type: [string, "null"]
+  /ping:
+    get:
+      operationId: ping
+      tags: [plain]
+      summary: Answer pong
+      x-bobr-role: none
+      security: []
+      responses:
+        "204":
+          description: Pong.
+  /setup:
+    post:
+      operationId: setup
+      tags: [plain]
+      summary: Make the first project
+      description: The bootstrap token, or no credentials while no project exists.
+      x-bobr-role: bootstrap
+      responses:
+        "201":
+          description: Made.
+        "400":
+          $ref: "#/components/responses/Invalid"
+webhooks:
+  thingChanged:
+    post:
+      operationId: thingWebhook
+      tags: [things]
+      summary: A thing changed
+      security: []
+      parameters:
+        - name: X-Fixture-Delivery
+          in: header
+          required: true
+          description: The delivery id.
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/Event"
+      responses:
+        "2XX":
+          description: Received.
+components:
+  parameters:
+    ThingID:
+      name: id
+      in: path
+      required: true
+      description: The thing's id.
+      schema:
+        $ref: "#/components/schemas/ThingID"
+  headers:
+    Trace:
+      description: The trace id.
+      schema:
+        type: string
+  responses:
+    Forbidden:
+      description: The role is too low. Code `forbidden`.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    Invalid:
+      description: Bad input. Code `invalid`.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+  schemas:
+    ThingID:
+      description: A lowercase id.
+      type: string
+      pattern: "^[a-z]+$"
+    Thing:
+      description: One thing.
+      type: object
+      required: [id, parts]
+      additionalProperties: false
+      properties:
+        id:
+          $ref: "#/components/schemas/ThingID"
+        parts:
+          type: array
+          items:
+            $ref: "#/components/schemas/Part"
+        owner:
+          type: [object, "null"]
+          description: Who owns it.
+          properties:
+            name:
+              type: string
+        size:
+          type: integer
+          format: int64
+        color:
+          type: string
+          enum: [red, green, ""]
+    Part:
+      description: A part of a thing.
+      allOf:
+        - $ref: "#/components/schemas/Base"
+        - type: object
+          properties:
+            weight:
+              type: number
+    Base:
+      type: object
+      properties:
+        label:
+          type: string
+    ThingInput:
+      type: object
+      properties:
+        parts:
+          type: array
+          items:
+            $ref: "#/components/schemas/Part"
+    Event:
+      type: object
+      properties:
+        thing:
+          $ref: "#/components/schemas/Thing"
+        kind:
+          type: string
+          enum: [created, deleted]
+    Error:
+      type: object
+      properties:
+        code:
+          type: string
+    Orphan:
+      description: No route reaches this schema.
+      type: object
+      properties:
+        x:
+          type: string
