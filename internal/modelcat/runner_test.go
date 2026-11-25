@@ -161,6 +161,10 @@ func TestRunnerFileRun(t *testing.T) {
 		t.Errorf("%d models after a failed run, want the 2 kept", n)
 	}
 
+	// A built-in source whose kind no file registers is not built yet.
+	kind := sourceKinds["modelsdev"]
+	delete(sourceKinds, "modelsdev")
+	t.Cleanup(func() { sourceKinds["modelsdev"] = kind })
 	for _, c := range []struct{ name, want string }{
 		{"nope", "catalog source nope does not exist"},
 		{"modelsdev", "catalog source modelsdev is not built yet"},

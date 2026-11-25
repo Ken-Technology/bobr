@@ -1,0 +1,27 @@
+{
+  "status": 200,
+  "body": {
+    "pages": [
+      {
+        "index": 0,
+        "markdown": "# Invoice 42",
+        "images": [],
+        "tables": [],
+        "hyperlinks": [],
+        "header": "ACME Corp",
+        "footer": "Page 1 of 1",
+        "dimensions": {"dpi": 200, "height": 2200, "width": 1700}
+      }
+    ],
+    "model": "mistral-ocr-2512",
+    "document_annotation": "{\"language\": \"en\"}",
+    "usage_info": {"pages_processed": 1, "doc_size_bytes": null}
+  },
+  "answer": {
+    "model": "mistral-ocr-2512",
+    "pages": [
+      {"index": 0, "markdown": "# Invoice 42", "images": [], "dimensions": {"dpi": 200, "height": 2200, "width": 1700}}
+    ],
+    "usage": {"units": 1, "unit_kind": "page", "raw": {"pages_processed": 1, "doc_size_bytes": null}}
+  }
+}
