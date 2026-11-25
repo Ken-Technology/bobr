@@ -24,9 +24,12 @@ import (
 type admitter struct {
 	s      *Service
 	leases *leaseTable
+	wait   time.Duration // grantWait; a test raises it before the first attempt
 }
 
-func newAdmitter(s *Service) *admitter { return &admitter{s: s, leases: newLeaseTable()} }
+func newAdmitter(s *Service) *admitter {
+	return &admitter{s: s, leases: newLeaseTable(), wait: grantWait}
+}
 
 // hardPart is one hard bucket an attempt holds on.
 type hardPart struct {
@@ -125,7 +128,7 @@ func (a *admitter) admitHard(ctx context.Context, in core.AdmitInput, f *flight,
 
 	errs := make([]error, len(hard))
 	if wait {
-		wctx, cancel := context.WithTimeout(ctx, grantWait)
+		wctx, cancel := context.WithTimeout(ctx, a.wait)
 		defer cancel()
 		for {
 			a.grantAll(wctx, in.Project, hard, short, errs)
@@ -230,7 +233,7 @@ func (a *admitter) draw(ctx context.Context, project string, fk flightKey, f *fl
 // warm grants p's lease off the call path, within grantWait, for the attempts that come after one that
 // could not wait on it.
 func (a *admitter) warm(ctx context.Context, project string, p hardPart) {
-	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), grantWait)
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), a.wait)
 	defer cancel()
 	if err := a.grant(ctx, project, p.key, p.l, p.hold); unreadable(err) {
 		a.grantFailed(project, p.name, err, a.s.clock.Now())

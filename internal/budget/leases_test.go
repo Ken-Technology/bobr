@@ -141,6 +141,9 @@ func newLeaseEnv(t *testing.T, budgets map[string]string, est Estimator, nodes .
 		}
 		n := &leaseNode{spy: spy, alerts: &recAlerter{}}
 		n.s = New(Options{Store: spy, Registry: reg, Log: log, Node: node, Estimator: est, Alerter: n.alerts})
+		// A real grant on a loaded runner can take more than the 200 ms an attempt waits in production. A
+		// test of that wait sets it back to grantWait.
+		n.s.adm.wait = 5 * time.Second
 		if err := n.s.refresh(ctx); err != nil {
 			t.Fatal(err)
 		}
@@ -236,13 +239,6 @@ func (n *leaseNode) waitJoiners(t *testing.T, e *leaseEnv, name string, want int
 		}
 		time.Sleep(time.Millisecond)
 	}
-}
-
-// raiseGrantWait lets an attempt wait up to d on grants, for a test that holds the store on purpose.
-func raiseGrantWait(t *testing.T, d time.Duration) {
-	old := grantWait
-	grantWait = d
-	t.Cleanup(func() { grantWait = old })
 }
 
 // spend sets the named budget's counted spend on bucket "" in the database, and refreshes every node.
@@ -392,6 +388,7 @@ func TestGrantTimeout(t *testing.T) {
 	}{{"", false}, {`,"fail":"closed"`, false}, {`,"fail":"open"`, true}} {
 		e := newLeaseEnv(t, map[string]string{"metered-cap": `{"match":{"operation":["support.metered"]},"limit":3,"hard":true` + c.fail + `}`}, oneHold{}, "n1")
 		n := e.nodes[0]
+		n.s.adm.wait = grantWait
 		n.spy.sleep = 300 * time.Millisecond
 		began := time.Now()
 		adm := n.s.Admitter().Admit(context.Background(), e.input(t, "c1"))
@@ -566,7 +563,6 @@ func TestRenewalJob(t *testing.T) {
 }
 
 func TestBurstOnOneNode(t *testing.T) {
-	raiseGrantWait(t, 5*time.Second) // a loaded runner may need more than 200 ms for a burst's few grants
 	// Fail open too: a try that loses its draw to the burst is granted again, never let through unheld.
 	for _, fail := range []string{"", `,"fail":"open"`} {
 		e := newLeaseEnv(t, map[string]string{"metered-cap": `{"match":{"operation":["support.metered"]},"limit":100,"hard":true` + fail + `}`}, oneHold{}, "n1")
@@ -653,7 +649,6 @@ func TestRetryOnDrainedLease(t *testing.T) {
 }
 
 func TestGrantBlocksDraws(t *testing.T) {
-	raiseGrantWait(t, 5*time.Second) // the test holds the store
 	e := newLeaseEnv(t, map[string]string{"metered-cap": `{"match":{"operation":["support.metered"]},"limit":10,"hard":true}`}, oneHold{}, "n1")
 	n := e.nodes[0]
 	if adm := n.s.Admitter().Admit(context.Background(), e.input(t, "c1")); adm.Refused != nil {
@@ -698,7 +693,6 @@ func TestGrantBlocksDraws(t *testing.T) {
 }
 
 func TestJoinedRenewalGrantsHold(t *testing.T) {
-	raiseGrantWait(t, 5*time.Second) // the test holds the store
 	e := newLeaseEnv(t, map[string]string{"metered-cap": `{"match":{"operation":["support.metered"]},"limit":100,"hard":true}`}, oneHold{}, "n1")
 	e.spend(t, "metered-cap", 98)
 	n := e.nodes[0]
@@ -781,6 +775,7 @@ func TestUnreadableAfterWait(t *testing.T) {
 		for _, store := range []string{"slow", "failing"} {
 			e := newLeaseEnv(t, map[string]string{"metered-cap": `{"match":{"operation":["support.metered"]},"limit":3,"hard":true` + c.fail + `}`}, oneHold{}, "n1")
 			n := e.nodes[0]
+			n.s.adm.wait = grantWait
 			if store == "slow" {
 				n.spy.sleep = 500 * time.Millisecond
 			} else {

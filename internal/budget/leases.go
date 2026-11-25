@@ -44,8 +44,8 @@ const (
 )
 
 // grantWait is the most one attempt waits on lease grants, for all its short buckets together, and the
-// most one renewal waits on the store. A test raises it.
-var grantWait = 200 * time.Millisecond
+// most one renewal waits on the store. Each admitter keeps it in wait, which a test may raise.
+const grantWait = 200 * time.Millisecond
 
 // errGrantPanic is the error of a grant that panicked.
 var errGrantPanic = errors.New("lease grant panicked")
@@ -301,7 +301,7 @@ func (a *admitter) round(ctx context.Context) error {
 	slices.SortFunc(renew, func(x, y renewal) int { return compareLeaseKeys(x.lk, y.lk) })
 	var first error
 	for _, r := range renew {
-		gctx, cancel := context.WithTimeout(ctx, grantWait)
+		gctx, cancel := context.WithTimeout(ctx, a.wait)
 		err := a.grant(gctx, r.lk.project, r.lk.key, r.l, 0)
 		cancel()
 		if err != nil {
