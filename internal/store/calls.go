@@ -18,6 +18,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
+	"github.com/Ken-Technology/bobr/internal/analytics"
 	"github.com/Ken-Technology/bobr/internal/core"
 )
 
@@ -264,6 +265,15 @@ func (s *PG) ListCalls(ctx context.Context, project string, f core.CallFilter) (
 	}
 	if !f.Until.IsZero() {
 		cond("started_at < $%d", f.Until)
+	}
+	// observability: the filter grammar (q on the call list), ANDed with the fields above and before the cursor,
+	// so paging with it works. WhereSQL numbers its parameters after the ones in args.
+	if len(f.Where) > 0 {
+		sql, err := analytics.WhereSQL("", f.Where, &args)
+		if err != nil {
+			return nil, "", err
+		}
+		where = append(where, "("+sql+")")
 	}
 	if f.Cursor != "" {
 		at, id, err := decodeCursor(f.Cursor)
