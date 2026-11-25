@@ -80,7 +80,7 @@ public sealed partial class BobrClient
                 return result with
                 {
                     CallId = callId, Vendor = target.Vendor, Model = target.Config.ModelName, Variant = target.Config.Variant,
-                    CostUsd = cost, FellBack = false,
+                    CostUsd = cost, FellBack = false, TraceId = (string)row["trace_id"]!,
                 };
             }
         }
@@ -219,6 +219,14 @@ static partial class Direct
             ["source"] = "ingest",
             ["trace_id"] = TraceId(request.TraceParent, callId),
         };
+        if (TraceIds(request.TraceParent) is { } ids)
+        {
+            row["parent_span_id"] = ids.SpanId;
+        }
+        if (!string.IsNullOrEmpty(request.Session))
+        {
+            row["session_id"] = request.Session;
+        }
         if (!string.IsNullOrEmpty(request.Run))
         {
             row["run"] = request.Run;
@@ -231,12 +239,15 @@ static partial class Direct
     }
 
     // TraceId is R11's trace_id: the trace id of a valid version-00 traceparent, else the call id without dashes.
-    internal static string TraceId(string? traceparent, string callId)
+    internal static string TraceId(string? traceparent, string callId) => TraceIds(traceparent)?.TraceId ?? callId.Replace("-", "");
+
+    // TraceIds are the trace id and span id of a valid version-00 traceparent (R11): neither id all zeros. Else null.
+    internal static (string TraceId, string SpanId)? TraceIds(string? traceparent)
     {
         var m = TraceParentPattern().Match(traceparent ?? "");
         return m.Success && m.Groups[1].Value.Any(c => c != '0') && m.Groups[2].Value.Any(c => c != '0')
-            ? m.Groups[1].Value
-            : callId.Replace("-", "");
+            ? (m.Groups[1].Value, m.Groups[2].Value)
+            : null;
     }
 
     [GeneratedRegex(@"^00-([0-9a-f]{32})-([0-9a-f]{16})-[0-9a-f]{2}\z")]
