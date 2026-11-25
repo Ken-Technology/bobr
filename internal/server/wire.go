@@ -219,6 +219,7 @@ func Wire(cfg config.Config, st core.Store, log *slog.Logger, version string) (a
 
 	// catalog: the model catalog.
 	p.Catalog = modelcat.New(modelcat.Options{Store: p.Store, Registry: p.Registry, Box: p.Box, Client: client, Clock: p.Clock, Log: log, Config: cfg})
+	p.Pricer = modelcat.Pricer{Inner: p.Pricer}
 	// catalog: the scheduler runs every source that is due, one process at a time. A process's first round, at
 	// start, does nothing: the first fetch waits a minute, so a process that is starting (or a test server whose
 	// project is being made) fetches nothing before it is up.
