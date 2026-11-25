@@ -92,35 +92,6 @@ func (s *Service) buildSpec(ctx context.Context, snap *core.Snapshot, from core.
 	if err != nil {
 		return core.ModelSpec{}, err
 	}
-	// offerOf is a vendor's offer for m: the one of its catalog provider at the id its listing matched, else that
-	// provider's first offer for m.
-	offerOf := func(vendor string) (core.Offer, bool) {
-		vs := snap.Vendors[vendor]
-		if vs.Catalog == nil || vs.Catalog.Provider == "" {
-			return core.Offer{}, false
-		}
-		id := listed[vendor].BaseID
-		if id == "" {
-			id = listed[vendor].VendorModel
-		}
-		first := -1
-		for i, o := range offers {
-			if o.Provider != vs.Catalog.Provider {
-				continue
-			}
-			if o.ProviderModel == id {
-				return o, true
-			}
-			if first < 0 {
-				first = i
-			}
-		}
-		if first >= 0 {
-			return offers[first], true
-		}
-		return core.Offer{}, false
-	}
-
 	out := core.ModelSpec{Catalog: m.ID, Types: slices.Clone(from.Types)}
 	var kept []core.Offer // the kept vendors' offers, one per vendor
 	seen := map[string]bool{}
@@ -136,7 +107,7 @@ func (s *Service) buildSpec(ctx context.Context, snap *core.Snapshot, from core.
 			if !ok {
 				continue
 			}
-			offer, hasOffer := offerOf(rv.Vendor)
+			offer, hasOffer := capabilityOffer(snap, offers, rv.Vendor, l)
 			if hasOffer && !seen[rv.Vendor] {
 				kept = append(kept, offer)
 			}

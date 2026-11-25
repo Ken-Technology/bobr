@@ -22,6 +22,8 @@
 .al .al-state{display:inline-flex;align-items:center;gap:8px;white-space:nowrap}
 .al .al-sub{display:block;font-size:12px;color:var(--muted)}
 .al .al-warn{color:var(--amber)}
+/* critical: the kit has no red pill, so red is the kit's outline pill under al-red */
+.al .pill.al-red{background:var(--red-bg);color:var(--red);box-shadow:none}
 .al .al-bad{margin:0 0 14px;padding:8px 12px;border-radius:8px;background:var(--red-bg);color:var(--red);font-size:13px;overflow-wrap:anywhere}
 .al .al-note{margin:0 0 14px;font-size:13px;color:var(--muted)}
 .al .al-msg{font-size:13px;color:var(--muted)}
@@ -97,4 +99,6 @@
 @media (max-width:767px){
   .al .al-table{display:none}
   .al .al-list{display:block}
+  /* the chart's 400-wide viewBox draws at about 340 px here, so its text is 12 units to show at about 10 px */
+  .al .al-chart text{font-size:12px}
 }

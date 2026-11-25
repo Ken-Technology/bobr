@@ -1,0 +1,14 @@
+{
+  "name": "pick_not_allowed_is_final",
+  "description": "A pick outside the allow-list is a final error: thrown once, never retried, never sent to a vendor.",
+  "steps": [
+    {"sdk": {"op": "resolve", "operation": "support.reply"}, "expect": {"ok": true}},
+    {"sdk": {"op": "call", "operation": "support.reply", "pick": "alt-1", "messages": [{"role": "user", "content": "Say hi"}]},
+     "expect": {"ok": false, "error": {"code": "pick_not_allowed", "status": 400, "retryable": false}}},
+    {"sdk": {"op": "stream", "operation": "support.reply", "pick": "alt-1", "messages": [{"role": "user", "content": "Say hi"}]},
+     "expect": {"ok": false, "error": {"code": "pick_not_allowed", "status": 400, "retryable": false}}},
+    {"expect_gateway": {"route": "POST /v1/chat/completions", "count": 2}},
+    {"expect_vendor": {"count": 0}},
+    {"sdk": {"op": "flush"}, "expect": {"ok": true, "pending": 0}}
+  ]
+}
