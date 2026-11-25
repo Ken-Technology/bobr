@@ -514,7 +514,7 @@ type BudgetCrossing struct {
 type BudgetCheck struct {
 	Operation  string           `json:"operation"`
 	Tenant     string           `json:"tenant,omitempty"`
-	WouldAdmit bool             `json:"would_admit"`         // false when a hard bucket the call would add to has nothing left and no switch applies
+	WouldAdmit bool             `json:"would_admit"`         // false when every route entry is covered by a row whose would_admit is false and whose budget did not switch the call
 	SwitchTo   string           `json:"switch_to,omitempty"` // the model the call would run on, when a switch applies
 	Budgets    []BudgetCheckRow `json:"budgets"`
 }

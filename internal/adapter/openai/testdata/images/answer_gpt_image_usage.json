@@ -1,0 +1,50 @@
+{
+  "status": 200,
+  "request": {
+    "prompt": "Two otters holding hands",
+    "n": 2,
+    "size": "auto",
+    "quality": "auto"
+  },
+  "body": {
+    "created": 1713833628,
+    "data": [
+      {"b64_json": "aGVsbG8="},
+      {"b64_json": "d29ybGQ="}
+    ],
+    "background": "opaque",
+    "output_format": "png",
+    "size": "1536x1024",
+    "quality": "high",
+    "usage": {
+      "input_tokens": 50,
+      "output_tokens": 12416,
+      "total_tokens": 12466,
+      "input_tokens_details": {"text_tokens": 10, "image_tokens": 40},
+      "output_tokens_details": {"text_tokens": 16, "image_tokens": 12400}
+    }
+  },
+  "answer": {
+    "created": 1713833628,
+    "images": [
+      {"b64_json": "aGVsbG8="},
+      {"b64_json": "d29ybGQ="}
+    ],
+    "usage": {
+      "input_tokens": 50,
+      "output_tokens": 12416,
+      "image_input_tokens": 40,
+      "image_output_tokens": 12400,
+      "units": 2,
+      "unit_kind": "image",
+      "facts": {"size": "1536x1024", "quality": "high"},
+      "raw": {
+        "input_tokens": 50,
+        "output_tokens": 12416,
+        "total_tokens": 12466,
+        "input_tokens_details": {"text_tokens": 10, "image_tokens": 40},
+        "output_tokens_details": {"text_tokens": 16, "image_tokens": 12400}
+      }
+    }
+  }
+}

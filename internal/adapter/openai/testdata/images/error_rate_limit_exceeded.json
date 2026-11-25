@@ -1,0 +1,14 @@
+{
+  "status": 429,
+  "headers": {"Retry-After": "3"},
+  "body": {
+    "error": {
+      "message": "Rate limit reached for dall-e-3 on images per minute (IPM): Limit 5, Used 5, Requested 1. Please try again in 3s.",
+      "type": "requests",
+      "param": null,
+      "code": "rate_limit_exceeded"
+    }
+  },
+  "kind": "rate_limit",
+  "retry_after_s": 3
+}
