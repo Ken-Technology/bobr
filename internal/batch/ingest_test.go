@@ -96,7 +96,7 @@ func textOf(req *core.Request) string {
 	return req.Messages[0].Content[0].Text
 }
 
-// recOutcome is the default Outcome step, counting the reads that failed.
+// recOutcome is the package's Outcome step, counting the reads that failed.
 type recOutcome struct {
 	batch.Outcome
 	mu     sync.Mutex
@@ -331,8 +331,8 @@ func TestIngestPages(t *testing.T) {
 }
 
 // Results expired for one row and errored (rate_limit, nothing billed) for another: two ledger rows with those
-// kinds at cost 0, both rows failed by the default Outcome step with their attempt appended, and their Settle
-// got 0. A money rule.
+// kinds at cost 0, both rows failed by the Outcome step (the batch-only job has no other target) with their
+// attempt appended, and their Settle got 0. A money rule.
 func TestIngestFailedResults(t *testing.T) {
 	adm := &recAdmitter{}
 	h := newSched(t, `{}`, func(p *api.Parts) { p.Admitter = adm })
@@ -343,7 +343,7 @@ func TestIngestFailedResults(t *testing.T) {
 			Err: &core.VendorError{Kind: core.ErrRateLimit, Message: "slow down"}}
 		return out, nil
 	})
-	job := h.start(t, replySpec, chatRows("a", "b", "c", "d")...)
+	job := h.start(t, batchOnlySpec, chatRows("a", "b", "c", "d")...)
 	h.round(t)
 	h.pollAgain(t, job.ID)
 	ids := rowIDs(t, h, job.ID)
@@ -375,7 +375,7 @@ func TestIngestUnansweredRow(t *testing.T) {
 		out := memAnswers(b)
 		return slices.Delete(out, 1, 2), nil
 	})
-	job := h.start(t, replySpec, chatRows("a", "b", "c")...)
+	job := h.start(t, batchOnlySpec, chatRows("a", "b", "c")...)
 	h.round(t)
 	c := h.pollAgain(t, job.ID)
 	state, kind, msg, attempts, _ := rowOf(t, h, job.ID, "b")
@@ -437,7 +437,7 @@ func TestAdmitterRefusesRow(t *testing.T) {
 		return nil
 	}}
 	h := newSched(t, `{}`, func(p *api.Parts) { p.Admitter = adm })
-	job := h.start(t, replySpec, chatRows("a", "b", "c", "d", "e")...)
+	job := h.start(t, batchOnlySpec, chatRows("a", "b", "c", "d", "e")...)
 	h.round(t)
 	sent := h.mem.submitted()
 	if len(sent) != 1 || len(sent[0].Items) != 4 {
@@ -550,7 +550,7 @@ func TestSettleOnce(t *testing.T) {
 func TestSubmitErrorRecordsRows(t *testing.T) {
 	h := newSched(t, `{}`)
 	h.mem.submitErr = &core.VendorError{Kind: core.ErrServer, HTTPStatus: 500, Message: "upstream broke"}
-	job := h.start(t, replySpec, chatRows("a", "b", "c")...)
+	job := h.start(t, batchOnlySpec, chatRows("a", "b", "c")...)
 	h.round(t)
 	c := h.onlyChunk(t, job.ID)
 	if c.State != core.ChunkFailed || c.Error != "upstream broke" {
@@ -878,7 +878,7 @@ func TestSubmitErrorVendorText(t *testing.T) {
 	}
 }
 
-// failOnceOutcome is the default Outcome step whose first RowsFailed fails, as a write that does not reach the
+// failOnceOutcome is the package's Outcome step whose first RowsFailed fails, as a write that does not reach the
 // database.
 type failOnceOutcome struct {
 	batch.Outcome
@@ -905,7 +905,7 @@ func TestRefusedRowOutcomeFails(t *testing.T) {
 		return nil
 	}}
 	h := newSched(t, `{}`, func(p *api.Parts) { p.Admitter = adm })
-	job := h.start(t, replySpec, chatRows("a", "b", "c")...)
+	job := h.start(t, batchOnlySpec, chatRows("a", "b", "c")...)
 	h.round(t)
 	c := h.onlyChunk(t, job.ID)
 	if sent := h.mem.submitted(); c.State != core.ChunkRunning || len(sent) != 1 || len(sent[0].Items) != 2 {
@@ -981,7 +981,7 @@ func TestFailedVendorBatchRecordsRows(t *testing.T) {
 	adm := &recAdmitter{}
 	h := newSched(t, `{}`, func(p *api.Parts) { p.Admitter = adm })
 	h.mem.setScript(memStatus{st: core.VendorBatchStatus{State: "failed", Total: 3, Message: "quota"}})
-	job := h.start(t, replySpec, chatRows("a", "b", "c")...)
+	job := h.start(t, batchOnlySpec, chatRows("a", "b", "c")...)
 	h.round(t)
 	if c := h.pollAgain(t, job.ID); c.State != core.ChunkFailed {
 		t.Fatalf("chunk %+v", c)

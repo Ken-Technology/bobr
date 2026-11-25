@@ -304,12 +304,12 @@ func TestRoundEndsChunk(t *testing.T) {
 	}
 }
 
-// A vendor batch that failed fails its chunk with the vendor's message and each row through the default Outcome
-// step, with kind server_error.
+// A vendor batch that failed fails its chunk with the vendor's message and each row through the Outcome step, with
+// kind server_error: the batch-only job has no target left once fake-a@batch is excluded.
 func TestRoundFailedBatchGoesToOutcome(t *testing.T) {
 	h := newSched(t, `{}`)
 	h.mem.setScript(memStatus{st: core.VendorBatchStatus{State: "failed", Total: 3, Message: "quota"}})
-	job := h.start(t, replySpec, chatRows("a", "b", "c")...)
+	job := h.start(t, batchOnlySpec, chatRows("a", "b", "c")...)
 	h.round(t)
 	c := h.pollAgain(t, job.ID)
 	if c.State != core.ChunkFailed || c.Error != "quota" || c.EndedAt == nil {
@@ -331,7 +331,7 @@ func TestRoundFailedBatchGoesToOutcome(t *testing.T) {
 func TestRoundSubmitErrorFailsChunk(t *testing.T) {
 	h := newSched(t, `{}`)
 	h.mem.submitErr = &core.VendorError{Kind: core.ErrAuth, HTTPStatus: 401, Message: "Incorrect API key provided: sk-fake-a. Check it."}
-	job := h.start(t, replySpec, chatRows("a", "b")...)
+	job := h.start(t, batchOnlySpec, chatRows("a", "b")...)
 	h.round(t)
 	c := h.onlyChunk(t, job.ID)
 	if c.State != core.ChunkFailed || c.Error == "" || strings.Contains(c.Error, "sk-fake-a") || !strings.Contains(c.Error, "Incorrect API key") {

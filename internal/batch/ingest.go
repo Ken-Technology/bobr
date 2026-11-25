@@ -245,14 +245,16 @@ func (rc *recorder) failRows(ctx context.Context, rows []core.BatchRow, kind cor
 
 // triedHere reports whether a running row's last attempt is already one on this chunk's target that billed
 // nothing: refused at the chunk's submit, or failed by an earlier read of its results, with the Outcome step not
-// run after it (its write failed). Such a row was never sent, or its attempt here is recorded.
+// run after it (its write failed). Such a row was never sent, or its attempt here is recorded. An attempt on the
+// same target in an earlier chunk (a retry rule sent the row back to it) is not one here: the row has not changed
+// since it joined this chunk (CreateChunk stamps both in one transaction).
 func (rc *recorder) triedHere(row core.BatchRow) (core.BatchAttempt, bool) {
 	if len(row.AttemptLog) == 0 {
 		return core.BatchAttempt{}, false
 	}
 	last := row.AttemptLog[len(row.AttemptLog)-1]
 	return last, last.Attempt == row.Attempts && last.Status != "ok" && last.Lane == core.LaneBatch && last.Vendor == rc.c.Vendor &&
-		last.VendorModel == rc.c.VendorModel && last.Tier == rc.c.Tier && !hasUsage(last.Usage)
+		last.VendorModel == rc.c.VendorModel && last.Tier == rc.c.Tier && !hasUsage(last.Usage) && row.UpdatedAt.After(rc.c.CreatedAt)
 }
 
 // record records the attempts in one store write, then hands the failed rows whose attempt it recorded, and
