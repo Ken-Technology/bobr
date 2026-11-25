@@ -1,0 +1,137 @@
+// Copyright 2026 The bobr Authors
+// SPDX-License-Identifier: Apache-2.0
+
+package modelcat
+
+import (
+	"context"
+	"fmt"
+	"slices"
+
+	"github.com/Ken-Technology/bobr/internal/core"
+	"github.com/Ken-Technology/bobr/internal/secretbox"
+)
+
+// listers are the registered listers, by name. A vendor's lister is its catalog.list, else its adapter's name.
+var listers = map[string]func(s *Service) core.Lister{}
+
+// registerLister adds a lister. The factory gets the service, so the lister fetches with s.fetchListing.
+// Call it from init(); a second registration of one name panics.
+func registerLister(name string, f func(s *Service) core.Lister) {
+	if _, ok := listers[name]; ok {
+		panic("modelcat: registerLister called twice for " + name)
+	}
+	listers[name] = f
+}
+
+// listerName is the lister a bound vendor uses: its catalog.list when set ("off" means none), else its adapter.
+func listerName(spec core.VendorSpec) string {
+	if spec.Catalog != nil && spec.Catalog.List != "" {
+		return spec.Catalog.List
+	}
+	return spec.Adapter
+}
+
+// target is what a lister needs to reach one vendor of the snapshot: its address, headers and key. The key is
+// opened from the snapshot's sealed secrets, as for a call; a vendor with no key_ref has none.
+func (s *Service) target(snap *core.Snapshot, vendor string) (core.Target, error) {
+	spec, ok := snap.Vendors[vendor]
+	if !ok {
+		return core.Target{}, core.Errorf(core.ErrNotFound, "vendor %s does not exist", vendor)
+	}
+	t := core.Target{Project: snap.Project, Vendor: vendor, Adapter: spec.Adapter, BaseURL: spec.BaseURL,
+		KeyHeader: spec.KeyHeader, Headers: spec.Headers, VendorSpec: spec}
+	if spec.KeyRef == "" {
+		return t, nil
+	}
+	sealed, ok := snap.Secrets[spec.KeyRef]
+	if !ok {
+		return t, nil
+	}
+	if s.box == nil {
+		return core.Target{}, fmt.Errorf("vendor %s: no secret box to open its key with", vendor)
+	}
+	plain, err := s.box.Open(sealed, secretbox.SecretAAD(snap.Project, spec.KeyRef))
+	if err != nil {
+		return core.Target{}, fmt.Errorf("vendor %s: its key %s does not open", vendor, spec.KeyRef)
+	}
+	t.APIKey = string(plain)
+	return t, nil
+}
+
+func init() {
+	registerSource("vendors", sourceKind{Public: false, New: func(s *Service, name string, _ core.CatalogSourceSpec, project string) (core.SourceReader, error) {
+		if project == "" {
+			return nil, core.Errorf(core.ErrInvalid, "catalog source %s lists one project's vendors: name the project", name)
+		}
+		return &vendorsSource{s: s, name: name, project: project}, nil
+	}})
+}
+
+// vendorsSource lists what each vendor of one project that is bound to the catalog serves today.
+type vendorsSource struct {
+	s       *Service
+	name    string
+	project string
+}
+
+func (v *vendorsSource) Name() string { return v.name }
+
+// Fetch lists every bound vendor whose list is not off, one after another, each with its own 20-second limit.
+// A vendor whose list fails, or whose lister is not registered, goes into Failed with the error.
+func (v *vendorsSource) Fetch(ctx context.Context, _ core.SourceState) (core.SourceBatch, error) {
+	s := v.s
+	if err := s.registry.Refresh(ctx, v.project); err != nil {
+		return core.SourceBatch{}, err
+	}
+	snap, err := s.registry.Snapshot(v.project)
+	if err != nil {
+		return core.SourceBatch{}, err
+	}
+	b := core.SourceBatch{Listed: map[string][]core.ListedModel{}, Failed: map[string]string{}, URL: "vendors:" + v.project}
+	var names []string
+	for name, spec := range snap.Vendors {
+		if spec.Catalog != nil && spec.Catalog.List != "off" {
+			names = append(names, name)
+		}
+	}
+	slices.Sort(names)
+	for _, name := range names {
+		listed, err := v.list(ctx, snap, name)
+		if err != nil {
+			b.Failed[name] = err.Error()
+			continue
+		}
+		b.Listed[name] = listed
+	}
+	return b, nil
+}
+
+// list lists one vendor, the first entry of each id kept.
+func (v *vendorsSource) list(ctx context.Context, snap *core.Snapshot, vendor string) ([]core.ListedModel, error) {
+	s := v.s
+	ln := listerName(snap.Vendors[vendor])
+	newLister, ok := listers[ln]
+	if !ok {
+		return nil, fmt.Errorf("no lister named %s", ln)
+	}
+	t, err := s.target(snap, vendor)
+	if err != nil {
+		return nil, err
+	}
+	lctx, cancel := context.WithTimeout(ctx, fetchTimeout)
+	defer cancel()
+	listed, err := newLister(s).List(lctx, t)
+	if err != nil {
+		return nil, scrubKey(err, t.APIKey)
+	}
+	seen := map[string]bool{}
+	out := make([]core.ListedModel, 0, len(listed))
+	for _, l := range listed {
+		if !seen[l.ID] {
+			seen[l.ID] = true
+			out = append(out, l)
+		}
+	}
+	return out, nil
+}

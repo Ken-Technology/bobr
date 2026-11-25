@@ -15,6 +15,7 @@ import (
 
 	"github.com/Ken-Technology/bobr/internal/core"
 	"github.com/Ken-Technology/bobr/internal/modelcat"
+	"github.com/Ken-Technology/bobr/internal/outbound"
 	"github.com/Ken-Technology/bobr/internal/registry"
 	"github.com/Ken-Technology/bobr/internal/signin"
 	"github.com/Ken-Technology/bobr/internal/simple"
@@ -95,6 +96,11 @@ type Parts struct {
 	Catalog *modelcat.Service
 
 	// adapters: the vendor adapters' parts.
+	MediaMaxBytes  int64            // BOBR_MEDIA_MAX_BYTES: the largest media route body; 0 means 100 MiB, or BodyBudget when smaller
+	SpeechMaxBytes int64            // BOBR_SPEECH_MAX_BYTES: the largest speech answer bobr buffers; 0 means 25 MiB
+	MediaFetchOff  bool             // BOBR_MEDIA_FETCH=off: a media URL a vendor cannot fetch itself is refused
+	MediaClient    *http.Client     // fetches media URLs; nil means outbound.NewClient(true): private ranges refused
+	Verdicts       core.VerdictSink // takes each evaluation call's verdicts; nil means simple.Verdicts{}
 
 	// observability: the spans' and the analytics feed's parts.
 	Spans   core.SpanExporter    // span export; nil reads as simple.Spans
@@ -141,6 +147,13 @@ func New(p Parts) *API {
 	}
 	if p.KeyVerifier == nil {
 		p.KeyVerifier = tenancy.Unverified{}
+	}
+	// adapters: no verdict writer keeps nothing; media URLs from callers never reach private ranges.
+	if p.Verdicts == nil {
+		p.Verdicts = simple.Verdicts{}
+	}
+	if p.MediaClient == nil {
+		p.MediaClient = outbound.NewClient(true)
 	}
 	a := &API{p: p, bodies: semaphore.NewWeighted(budget)}
 	for _, bind := range p.Bind {

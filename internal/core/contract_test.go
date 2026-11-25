@@ -406,7 +406,8 @@ var contractCases = []contractCase{
 		always: "id source project started_at status"},
 	{name: "CatalogChange", value: catChange, keys: "run_id subject field before after", always: "run_id subject field before after"},
 	{name: "CatalogDiff",
-		value:  CatalogDiff{Changes: []CatalogChange{catChange}, Missing: []string{"offer:demo-a/swift-1"}, Conflicts: []ReviewItem{review}},
+		value: CatalogDiff{Changes: []CatalogChange{catChange}, Missing: []string{"offer:demo-a/swift-1"}, Conflicts: []ReviewItem{review},
+			Unattached: 2},
 		keys:   "changes missing conflicts",
 		always: "changes"},
 	{name: "Listing",
@@ -473,6 +474,10 @@ var contractCases = []contractCase{
 		keys: "call_id project operation vendor vendor_model item_id question_id kind value_text value_num probability confidence " +
 			"abstained probability_source created_at expires_at",
 		always: "call_id project operation vendor vendor_model item_id question_id kind abstained probability_source created_at expires_at"},
+	{name: "CapturedMedia",
+		value: CapturedMedia{Role: "input", MIME: "audio/wav", Size: 3, SHA256: "ba78", Host: "example.com"},
+		keys:  "role mime size sha256 host", always: "role"},
+
 	// prompts
 	{name: "PromptSpec",
 		value: PromptSpec{Type: "chat", Text: "t", Messages: []PromptMessage{pmsg}, Variables: []PromptVariable{pvar},

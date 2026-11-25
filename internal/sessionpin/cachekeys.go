@@ -50,6 +50,9 @@ type cacheKeys struct {
 
 func (c cacheKeys) Name() string { return c.inner.Name() }
 
+// Unwrap returns the adapter cacheKeys wraps, so core.AdapterAs finds its optional interfaces.
+func (c cacheKeys) Unwrap() core.Adapter { return c.inner }
+
 func (c cacheKeys) Chat(ctx context.Context, t core.Target, req *core.Request) (*core.Response, error) {
 	t, req = c.prepare(ctx, t, req)
 	return c.inner.Chat(ctx, t, req)

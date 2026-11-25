@@ -181,6 +181,16 @@ var routes = []struct{ method, path, role string }{
 	{"POST", "/admin/v1/catalog/models/{lab}/{model}/import", "change"},
 
 	// adapters:
+	{"POST", "/v1/evaluations", "call"},
+	{"POST", "/v1/audio/transcriptions", "call"},
+	{"POST", "/v1/audio/speech", "call"},
+	{"POST", "/v1/ocr", "call"},
+	{"POST", "/v1/images/generations", "call"},
+	{"GET", "/admin/v1/calls/{id}/verdicts", "read"},
+	{"POST", "/admin/v1/vendors/{name}/test", "admin"},
+	{"GET", "/admin/v1/adapters", "read"},
+	{"GET", "/admin/v1/presets", "read"},
+	{"GET", "/admin/v1/verdicts/drift", "read"},
 
 	// observability:
 	{"POST", "/otlp/v1/traces", "call"},
