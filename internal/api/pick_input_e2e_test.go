@@ -15,7 +15,7 @@ import (
 	"github.com/Ken-Technology/bobr/internal/server/servertest"
 )
 
-const pickChat = `{"model":"small-1","messages":[{"role":"user","content":"Where is my order?"}]}`
+// pickChat is declared in picks_e2e_test.go.
 
 const pickNative = `"operation":"support.reply","request":{"messages":[{"role":"user","content":[{"type":"text","text":"Where is my order?"}]}]}`
 
