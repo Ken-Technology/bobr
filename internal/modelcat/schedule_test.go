@@ -373,7 +373,8 @@ func TestFetchDueNoProject(t *testing.T) {
 // onlinePayloads are one-offer payloads of the public sources TestFetchDuePublicSourceOnline can run: an empty
 // batch is guarded, not ok.
 var onlinePayloads = map[string]string{
-	"litellm": `{"openai/swift-1": {"litellm_provider": "openai", "input_cost_per_token": 3e-06}}`,
+	"modelsdev": `{"acme": {"id": "acme", "models": {"swift-1": {"id": "swift-1", "cost": {"input": 1, "output": 4}, "canonical_model_id": "acme/swift-1"}}}}`,
+	"litellm":   `{"openai/swift-1": {"litellm_provider": "openai", "input_cost_per_token": 3e-06}}`,
 }
 
 // TestFetchDuePublicSourceOnline runs the first public source whose reader is built against a local server.
@@ -392,7 +393,7 @@ func TestFetchDuePublicSourceOnline(t *testing.T) {
 		}
 	}
 	if public == "" {
-		t.Skip("the litellm reader is not built yet")
+		t.Skip("neither the modelsdev nor the litellm reader is built yet")
 	}
 	var hits atomic.Int32
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -410,6 +411,7 @@ func TestFetchDuePublicSourceOnline(t *testing.T) {
 	}
 	e.put(t, "demo", "demo", `{"kind":"file","location":"demo.yaml","enabled":false}`)
 	e.round(t)
+	t.Logf("running %s", public)
 	n, status := e.runs(t, public, "")
 	if n != 1 || status != "ok" {
 		t.Fatalf("%d runs of %s, the newest %s; want one ok", n, public, status)
