@@ -1,0 +1,64 @@
+/* Copyright 2026 The bobr Authors */
+/* SPDX-License-Identifier: Apache-2.0 */
+
+/* The tenants screens. Every rule sits under .tn, the screens' root, so nothing reaches the other screens. */
+.tn{display:flex;flex:1;min-height:0;flex-direction:column}
+.tn .content{max-width:1240px}
+.tn .tn-stack{display:flex;flex-direction:column;gap:16px}
+.tn .tn-note{margin:0 0 12px;font-size:13.5px;color:var(--muted)}
+.tn .tn-note.tn-in{margin:0;padding:4px 16px 16px}
+.tn .tn-r{text-align:right;justify-self:end}
+.tn .tn-link:hover{color:var(--violet)}
+
+/* list rows, edge to edge, as the registry's */
+.tn .tn-tr{display:grid;align-items:center;gap:12px;min-height:40px;padding:6px 16px;border-top:1px solid var(--line);font-size:13.5px;transition:background-color 150ms var(--ease)}
+.tn .tn-tr:not(.th):hover{background:var(--hover)}
+.tn .tn-tr.th{min-height:34px;padding:0 16px;font-size:12px;color:var(--muted);border-top:0}
+.tn .tn-list > .tn-tr:last-child,.tn .tn-list > .tn-item:last-child > .tn-tr{border-radius:0 0 10px 10px}
+.tn .tn-tr > *{min-width:0}
+.tn .tn-name{font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.tn a.tn-name:hover{color:var(--violet)}
+.tn .tn-click{cursor:pointer}
+.tn .tn-flags{display:flex;align-items:center;gap:6px;justify-content:flex-end;flex-wrap:wrap}
+.tn .tn-claims{display:flex;flex-wrap:wrap;gap:4px}
+.tn .tn-created{display:flex;flex-direction:column}
+.tn .tn-ell{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.tn .tn-created,.tn .tn-set,.tn .tn-ok,.tn .tn-err{font-size:12.5px;color:var(--muted)}
+.tn .tn-err .st{white-space:normal}
+.tn .tn-tenants{grid-template-columns:minmax(0,1.4fr) 104px 104px 104px minmax(0,1fr) minmax(0,1fr) 72px}
+.tn .tn-keyrow{grid-template-columns:minmax(0,.8fr) 60px 92px 72px minmax(0,1.4fr) minmax(0,1.2fr) 80px minmax(0,1fr) 84px}
+.tn .tn-keyrow.ed{grid-template-columns:minmax(0,.8fr) 60px 92px 72px minmax(0,1.4fr) minmax(0,1.2fr) 80px minmax(0,1fr) 84px 168px}
+.tn .tn-pickrow{grid-template-columns:minmax(0,1.6fr) minmax(0,1fr) minmax(0,1.2fr) 100px}
+.tn .tn-pickrow.ed{grid-template-columns:minmax(0,1.6fr) minmax(0,1fr) minmax(0,1.2fr) 100px 64px}
+.tn .tn-ovrow{grid-template-columns:minmax(0,1fr) minmax(0,1.3fr) minmax(0,1.3fr) 72px}
+.tn .tn-spendrow{grid-template-columns:minmax(0,1fr) 80px 104px}
+.tn .tn-total{font-weight:500}
+.tn .tn-total:hover{background:transparent}
+.tn .tn-two{display:grid;grid-template-columns:1fr 1fr}
+.tn .tn-half{min-width:0}
+.tn .tn-half + .tn-half{border-left:1px solid var(--line)}
+
+/* the confirm form under a row */
+.tn .tn-form{display:flex;flex-direction:column;gap:12px;margin:0 16px 12px;padding:12px;border-radius:8px;box-shadow:inset 0 0 0 1px var(--line)}
+.tn .tn-line{margin:0;font-size:13px;color:var(--text-2)}
+.tn .tn-acts{display:flex;align-items:center;gap:8px}
+.tn .tn-alert{margin:0;font-size:12.5px;color:var(--red)}
+
+@media (max-width:767px){
+  .tn .tn-tr{padding:6px 14px}
+  .tn .tn-note.tn-in{padding:4px 14px 14px}
+  .tn .tn-form{margin:0 14px 12px}
+  .tn .tn-tenants{grid-template-columns:minmax(0,1fr) auto auto}
+  .tn .tn-tenants > :nth-child(3),.tn .tn-tenants > :nth-child(4),.tn .tn-tenants > :nth-child(5),.tn .tn-tenants > :nth-child(6){display:none}
+  .tn .tn-keyrow{grid-template-columns:minmax(0,1fr) auto auto}
+  .tn .tn-keyrow.ed{grid-template-columns:minmax(0,1fr) auto auto auto}
+  .tn .tn-keyrow > :nth-child(2),.tn .tn-keyrow > :nth-child(5),.tn .tn-keyrow > :nth-child(6),.tn .tn-keyrow > :nth-child(7),
+  .tn .tn-keyrow > :nth-child(8),.tn .tn-keyrow > :nth-child(9){display:none}
+  .tn .tn-pickrow{grid-template-columns:minmax(0,1fr) auto}
+  .tn .tn-pickrow.ed{grid-template-columns:minmax(0,1fr) auto auto}
+  .tn .tn-pickrow > :nth-child(2),.tn .tn-pickrow > :nth-child(3){display:none}
+  .tn .tn-ovrow{grid-template-columns:minmax(0,1fr) auto}
+  .tn .tn-ovrow > :nth-child(2),.tn .tn-ovrow > :nth-child(3){display:none}
+  .tn .tn-two{grid-template-columns:1fr}
+  .tn .tn-half + .tn-half{border-left:0;border-top:1px solid var(--line)}
+}

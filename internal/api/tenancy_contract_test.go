@@ -41,9 +41,7 @@ func TestTenancyRoutesNotBuilt(t *testing.T) {
 	routes := []struct {
 		pattern string
 		role    core.Role4Key
-	}{
-		{"GET /admin/v1/privacy/check", core.RoleRead},
-	}
+	}{}
 	fill := strings.NewReplacer("{tenant}", "acme", "{vendor}", "fake-a")
 	for _, rt := range routes {
 		method, path, _ := strings.Cut(rt.pattern, " ")
@@ -147,11 +145,13 @@ func TestRefusalAnswered(t *testing.T) {
 }
 
 // An override whose privacy asks for nothing ({}) never lifts an operation's requirement: the override's tenant is
-// refused like any other, and nothing reaches a vendor.
+// held to it like any other, and nothing reaches the vendor that does not meet it. fake-b is the one vendor that
+// meets zdr, so the requirement may be written.
 func TestEmptyPrivacyKeepsRequirement(t *testing.T) {
 	srv := servertest.Start(t)
-	fakeA := fakevendor.Start(t)
-	srv.RegisterSlice(t, fakeA, nil)
+	fakeA, fakeB := fakevendor.Start(t), fakevendor.Start(t)
+	srv.RegisterSlice(t, fakeA, fakeB)
+	srv.MustCLI(t, "set", "vendor", "fake-b", "--patch", `{"privacy":{"zdr":"account","evidence":"test DPA"}}`, "--reason", "r")
 	srv.MustCLI(t, "set", "operation", "support.reply", "--patch", `{"settings":{"privacy":{"zdr":true}}}`, "--reason", "r")
 	resp, body := srv.Do(t, "PUT", "/admin/v1/objects/override/lift-t1",
 		`{"spec":{"tenant":"t1","operation":"support.reply","settings":{"privacy":{}}}}`, core.HeaderReason, "r")
@@ -161,12 +161,12 @@ func TestEmptyPrivacyKeepsRequirement(t *testing.T) {
 	chat := `{"model":"small-1","messages":[{"role":"user","content":"hi"}]}`
 	for _, tenant := range []string{"t1", "t2"} {
 		resp, body := srv.Do(t, "POST", "/v1/chat/completions", chat, core.HeaderOperation, "support.reply", core.HeaderTenant, tenant)
-		if v := decode(t, body); resp.StatusCode != http.StatusBadRequest || at(v, "error", "code") != "privacy_unmet" {
-			t.Errorf("tenant %s: %d %s", tenant, resp.StatusCode, body)
+		if resp.StatusCode != http.StatusOK || resp.Header.Get(core.HeaderVendor) != "fake-b" || resp.Header.Get(core.HeaderPrivacy) != "zdr" {
+			t.Errorf("tenant %s: %d %v %s", tenant, resp.StatusCode, resp.Header, body)
 		}
 	}
 	if n := len(fakeA.Requests()); n != 0 {
-		t.Fatalf("the fake vendor received %d requests, want none", n)
+		t.Fatalf("fake-a received %d requests, want none", n)
 	}
 }
 

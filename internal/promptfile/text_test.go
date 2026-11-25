@@ -167,13 +167,35 @@ func TestFormatRoundTrip(t *testing.T) {
 	}
 }
 
-func TestChatStubs(t *testing.T) {
-	if _, err := Parse("a.prompt.md", []byte("---\ntype: chat\n---\n## system\nHi\n")); err == nil ||
-		!strings.Contains(err.Error(), "chat prompt files are not built yet") {
-		t.Errorf("Parse of a chat file: err = %v", err)
+func TestChatFileRoundTrip(t *testing.T) {
+	data := "---\nname: support/triage\ntype: chat\n---\n" + triageBody
+	f, err := Parse("t.prompt.md", []byte(data))
+	if err != nil {
+		t.Fatal(err)
 	}
-	chat := File{Spec: core.PromptSpec{Type: "chat", Messages: []core.PromptMessage{{Role: core.RoleSystem, Content: "Hi"}}}}
-	if _, err := Format(chat); err == nil || err.Error() != "chat prompt files are not built yet" {
-		t.Errorf("Format of a chat spec: err = %v", err)
+	want := File{Name: "support/triage", Spec: core.PromptSpec{Type: "chat", Messages: triageMessages}}
+	if !reflect.DeepEqual(f, want) {
+		t.Fatalf("Parse(triage) =\n%#v\nwant\n%#v", f, want)
+	}
+	out, err := Format(f)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(out) != data {
+		t.Errorf("Format(Parse(triage)) =\n%s\nwant\n%s", out, data)
+	}
+	back, err := Parse("t.prompt.md", out)
+	if err != nil || !reflect.DeepEqual(back, f) {
+		t.Errorf("Parse(Format(f)) = %#v, %v; want %#v", back, err, f)
+	}
+
+	// A chat body's error names the file; a list Format cannot write is refused.
+	if _, err := Parse("t.prompt.md", []byte("---\ntype: chat\n---\nHello\n")); err == nil ||
+		!strings.HasPrefix(err.Error(), "t.prompt.md: a chat prompt file starts with a section line") {
+		t.Errorf("Parse of a chat file with text first: err = %v", err)
+	}
+	bad := File{Spec: core.PromptSpec{Type: "chat", Messages: []core.PromptMessage{{Role: core.RoleUser, Content: "Hi\r\n"}}}}
+	if _, err := Format(bad); err == nil || err.Error() != "message 1 holds a carriage return, which a prompt file does not keep" {
+		t.Errorf("Format of a carriage return: err = %v", err)
 	}
 }

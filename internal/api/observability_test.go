@@ -24,9 +24,7 @@ var observabilityRoutes = []string{
 	"DELETE /admin/v1/views/{name}",
 	"GET /admin/v1/alerts",
 	"GET /admin/v1/alerts/{name}/events",
-	"POST /admin/v1/channels/{name}/test",
 	"GET /admin/v1/otel/status",
-	"POST /admin/v1/otel/replay",
 	"POST /admin/v1/analytics/rebuild",
 	"GET /metrics",
 }
