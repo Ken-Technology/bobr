@@ -6,6 +6,7 @@ export { Bobr } from "./client.js";
 export { Batch, BatchJobHandle } from "./batch.js";
 export type { BatchAdded, BatchJob, BatchOpen, BatchRow, BatchRowResult, BatchSpec, BatchSubmit } from "./batch.js";
 export { BobrError } from "./errors.js";
+export type { AuditOptions, Picks, PickList, StoredPick, TenantKey, TenantKeyList, TenantKeyMode, TenantKeys, TenantKeyWrite } from "./tenancy.js";
 export type {
   BobrOptions,
   CacheOptions,
@@ -17,6 +18,7 @@ export type {
   OutcomeInput,
   OutcomeResult,
   Price,
+  PrivacyNeed,
   ReportResult,
   ResolveQuery,
   Resolved,

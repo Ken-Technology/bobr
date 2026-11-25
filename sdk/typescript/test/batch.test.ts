@@ -234,6 +234,15 @@ test("a 503 from bobr with X-Bobr-Call-Id is an error, not down", async () => {
   assert.equal(err.retryAfterMs, 2000);
 });
 
+test("a 503 without X-Bobr-Call-Id that carries a final code is bobr's error, not down (R5)", async () => {
+  const seen: Seen[] = [];
+  const c = client(seen, () => Response.json({ error: { code: "privacy_unmet", message: "no target meets the requirement" } }, { status: 503 }));
+  const err = await c.batch.submit({ operation: "support.summarize", rows: rows(1) }).catch((e) => e);
+  assert.equal(err.code, "privacy_unmet");
+  assert.equal(err.status, 503);
+  assert.deepEqual(routes(seen), ["POST /v1/batch/jobs"]);
+});
+
 test("open creates an open job and starts it", async () => {
   const seen: Seen[] = [];
   const h = await client(seen, jobs).batch.open({ operation: "support.summarize", within: "1h", minChunkRows: 1000, maxWaitS: 60 });
