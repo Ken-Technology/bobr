@@ -50,6 +50,8 @@ var contractArgs = map[string][]string{
 	"query": {"--measure", "calls"},
 	// channel set needs a valid type, and a webhook needs a URL.
 	"channel set": {"hook", "--type", "webhook", "--url", "http://127.0.0.1:9/hook", "--reason", "test"},
+	// otel replay's --since must be a time or a duration.
+	"otel replay": {"local", "--since", "1h"},
 	// prompts: prompt set needs one of --text and --file. The name has no / so the --curl check finds the path.
 	"prompt set": {"support-a", "--text", "Hi {{name}}"},
 }
@@ -64,6 +66,8 @@ var contractFile string
 var contractNotAudited = map[string]string{
 	"otel test": "sends one test span to the exporter; changes nothing",
 	"query":     "runs a read-only analytics query; changes nothing",
+
+	"otel replay": "exports stored calls again: it changes no config",
 
 	// observability: the channels.
 	"channel test": "sends a test notification to the channel: it changes no config",
