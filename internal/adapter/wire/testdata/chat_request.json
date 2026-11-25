@@ -1,0 +1,17 @@
+{
+  "model": "chat-v1",
+  "system": [{"type": "text", "text": "You answer questions about orders for Acme Outdoor."}],
+  "messages": [
+    {"role": "user", "content": [{"type": "text", "text": "Where is order A-1?"}]}
+  ],
+  "tools": [
+    {
+      "name": "find_order",
+      "description": "Find an order by its id.",
+      "schema": {"type": "object", "properties": {"id": {"type": "string"}}, "required": ["id"]}
+    }
+  ],
+  "tool_choice": {"mode": "auto"},
+  "max_tokens": 256,
+  "temperature": 0.2
+}

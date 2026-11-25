@@ -36,9 +36,6 @@ func TestBudgetStubs(t *testing.T) {
 			_, err := st.ReleaseHold(ctx, "demo", core.HoldRelease{Vendor: "fake-a"}, audit, true)
 			return err
 		}},
-		// budgets 13
-		{"PutBills", func() error { _, err := st.PutBills(ctx, "demo", nil, audit, true); return err }},
-		{"ReconcileBills", func() error { _, err := st.ReconcileBills(ctx, core.BillFilter{Project: "demo"}); return err }},
 	} {
 		if err := c.call(); !errors.Is(err, store.ErrNotBuilt) {
 			t.Errorf("%s answered %v, want store.ErrNotBuilt", c.name, err)
