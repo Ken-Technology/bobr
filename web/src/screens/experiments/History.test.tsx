@@ -364,11 +364,13 @@ describe('experiment history', () => {
     expect(historyCalls(calls)).toHaveLength(0);
   });
 
+  // The page shows a draft as not started before any tab, so the history address of a draft has no History tab.
   it('shows a draft as not started', async () => {
     const draft = { ...DETAIL, phases: [], events: [],
       spec: { ...SPEC, state: 'draft', started_at: undefined, ended_at: undefined, end_reason: undefined, shipped: undefined } } satisfies S['ExperimentDetail'];
-    const { calls, root } = await shown('#/experiments/draft-concise/history', draft);
-    expect(await within(root).findByText('Not started yet.')).toBeTruthy();
+    const { calls } = renderWithApp({ routes: routes(draft), hash: '#/experiments/draft-concise/history' });
+    expect(await screen.findByText('Not started yet')).toBeTruthy();
+    expect(screen.queryByTestId('exh')).toBeNull();
     expect(historyCalls(calls)).toHaveLength(0);
     expect(calls.some((c) => c.path === '/admin/v1/experiments/draft-concise/report')).toBe(false);
   });
