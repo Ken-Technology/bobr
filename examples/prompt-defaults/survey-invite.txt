@@ -1,0 +1,1 @@
+Invite {{customer_name}} to a two minute survey about their last Kettlewick Tea order. They enter the code {{survey_code}} on the survey page. Keep it to three sentences.
