@@ -8,6 +8,7 @@ import (
 	"io"
 	"net/http"
 	"strings"
+	"sync/atomic"
 
 	"github.com/Ken-Technology/bobr/internal/core"
 )
@@ -16,7 +17,11 @@ import (
 // caller; a nil part answers not built. Errors are in OpenAI's format.
 
 // maxUploadBytes is the most bytes the file part of an upload may hold: 200 MiB. A variable so a test can lower it.
-var maxUploadBytes int64 = 200 << 20
+var maxUploadBytes = func() *atomic.Int64 {
+	var n atomic.Int64
+	n.Store(200 << 20)
+	return &n
+}()
 
 // uploadFormBytes is what the body of an upload may hold beside the file: the form's other fields and boundaries.
 const uploadFormBytes = 1 << 20
@@ -39,7 +44,7 @@ func (a *API) uploadFile(w http.ResponseWriter, r *http.Request) {
 		bad(msgUploadOperation)
 		return
 	}
-	limit := maxUploadBytes
+	limit := maxUploadBytes.Load()
 	r.Body = http.MaxBytesReader(w, r.Body, limit+uploadFormBytes)
 	mr, err := r.MultipartReader()
 	if err != nil {
