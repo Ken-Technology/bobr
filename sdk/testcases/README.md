@@ -47,6 +47,28 @@ An SDK is a thin client for one bobr gateway. It has five methods: call, stream,
 - **R15. Trace context.** A call or stream whose caller set no `traceparent` takes it from the span active when it starts: TypeScript from `@opentelemetry/api` when the app has it (`trace.getSpanContext(context.active())`), C# from `Activity.Current` when its id format is W3C. A valid span gives `traceparent` = `00-<trace id>-<span id>-<flags as 2 lowercase hex>`, and `tracestate` = the span's trace state when it is not empty, printable ASCII and at most 512 bytes. No active span, an invalid one (an all-zero id) or no OpenTelemetry API: no `traceparent`, and the call goes on. A caller's `traceparent` always wins and is sent as given, with the caller's `tracestate` when set; a `tracestate` without a `traceparent` is never sent. Every step of the call uses the same pair: the headers of R2 and R3, the direct call of R8 and the row of R11. The result's `trace_id` is bobr's `X-Bobr-Trace-Id` (`""` when absent), or on a direct call the row's `trace_id`.
 - **R16. Outcomes.** `outcome()` posts one outcome to `POST /v1/outcomes` as `{"outcomes": [...]}` with `name`, one subject (`unit`, `tenant`, `entity` or `call_id`), and optionally `value`, `at` (RFC 3339) and `external_id`, leaving out empty fields. It never throws into the app: any failure, including no answer, is returned with `inserted` and `duplicates` at 0 and logged as one warning line that names the error code and status and nothing of the outcome. It sends once and never retries (R13); `external_id` is what makes the app's own retry safe.
 
+## The prompt rules
+
+An SDK with prompt support also has `prompts.get`, `prompts.preload` and a fetched prompt's `render`, and two more client options: a prompt time-to-live (default 60 seconds) and a prompt cache folder (default none, P4). The cases in `prompts/` check these rules.
+
+A prompt is a template bobr serves by name and label or version. Its template language is the same in the server and every SDK, and `prompts/render.json` pins it:
+
+1. A template is scanned once, left to right. `{{ name }}` is a variable: one or more of `A-Z`, `a-z`, `0-9` and `_`, with optional spaces (U+0020 only) inside the braces. `{{> prompt/name}}`, `{{> prompt/name@label}}` and `{{> prompt/name@v3}}` include another prompt. Anything else, an unclosed `{{` included, is plain text.
+2. A variable takes the caller's value, else its default. A missing required variable is an error that names every missing one. A missing optional variable with no default is empty.
+3. A value is inserted as it is and never scanned again. A customer named `{{product}}` stays `{{product}}`.
+4. Values are strings. Numbers and booleans are written as JSON writes them (`3`, `1.5`, `1e+21`, `true`; `-0` is written `0`); objects, arrays and null are an error.
+5. No logic: no conditions, loops or filters. Includes are expanded by the server, so a template an SDK gets never holds one.
+6. Templates are stored with `\n` line endings, byte for byte otherwise.
+
+- **P1. Get.** `prompts.get(name, {label | version, fallback})` sends `GET <url>/v1/prompts/<name with / as %2F>` with `label=<label>` or `version=<N>` (`label=production` when neither is given; never both: that is an error with `code` `invalid` and nothing sent), and `Authorization: Bearer <key>`. A 200 answer is the prompt: `name`, `version`, `label`, `type` (`text` or `chat`), `text`, `messages`, `variables`, `hash`, and `isFallback` false. Any other answer is an error by R4.
+- **P2. The memory cache.** Each answer is kept in memory under its exact key: `<name>@<label>`, or `<name>@v<N>` for a version. A get whose key is cached and younger than the prompt time-to-live (default 60 seconds) returns the cached copy and sends nothing. A get whose cached copy is older returns that copy at once and starts one background refresh for the key (at most one per key at a time) that sends `If-None-Match: <the ETag of the cached copy>`: a 304 keeps the copy and restarts its time-to-live, a 200 replaces it, and anything else, or no answer, keeps it and is ignored. The timeout (R6) bounds a refresh as a whole, its body included, so every refresh ends. A get with nothing cached sends the request and waits for it. A key matches only itself: dropping or refreshing `foo@production` never touches `foobar@production`. `flush()` also waits for every refresh in flight.
+- **P3. Preload.** `prompts.preload({label})` sends `GET <url>/v1/prompts?label=<label>` (default `production`) and stores each prompt of the answer's `prompts` under `<name>@<label>`, with the ETag `"<its hash>"`. It returns how many it stored. A failure is an error by R4 and stores nothing.
+- **P4. Disk.** With a prompt cache folder, every prompt the client stores from a 200 answer (a get, a refresh, a preload) is also written to `<folder>/<lowercase hex SHA-256 of the key>.json` as `{"key", "etag", "fetched_at" (RFC 3339, UTC), "prompt"}`, through a temporary file in the same folder renamed over it, with mode 0600; the folder is created with mode 0700 when missing. When the client is built, it loads every `*.json` file of the folder into the memory cache, its time-to-live counted from `fetched_at`; a file whose `fetched_at` is later than now is loaded as stale. A missing, unreadable or invalid file is ignored, a failed write is ignored, and on Unix a file that group or other users may read, write or run is ignored: none of them ever fails a get.
+- **P5. bobr down.** When a get gets no answer from bobr, or gets a 502, 503 or 504 without an `X-Bobr-Call-Id` header (the meaning of "down" in R5), and the key has a cached copy of any age, the get returns it. With no cached copy and a `fallback` (a text, or messages `[{role, content}]`), it returns a prompt with `name` and `label` as asked, `version` 0, `hash` "", `type` `text` or `chat`, the fallback as its `text` or `messages`, `variables` every variable the fallback uses (each required), and `isFallback` true. The fallback is never stored. With neither, the error is `code` `gateway_unreachable`, `status` 0. Only "down" uses the cache or the fallback: a 404 or any other error answer is an error by R4.
+- **P6. Render.** `prompt.render(values)` renders by the template language above: a text prompt gives its text, a chat prompt gives its messages with each `content` rendered and its placeholders left out (P8's fill puts the caller's messages there). A variable's value is the value given, else its `default`; a variable with neither that is required (`required` absent or true) is missing; a missing optional variable is empty; a variable the template uses that `variables` does not list is required. Values may be strings, numbers or booleans (numbers and booleans written as JSON writes them); any other value (an object, an array, null) is an error with `code` `invalid` and `status` 0. Missing variables are an error with `code` `invalid`, `status` 0 and the message `missing variables: <names joined by ", ">`, in the order of the prompt's `variables` list, then any variable the template uses that the list lacks, in order of first use (the order of `render.json`'s `missing_variable` names). A value is never scanned again.
+- **P7. Variables and a fetched prompt on a call.** A call or stream that sets `variables` (an object of strings, numbers or booleans) sends them in the body as `bobr_variables`, beside `messages`. A call or stream that passes a fetched prompt sends `X-Bobr-Prompt: <name>@<version>`, and nothing else changes: the app has rendered the prompt into its messages itself. A fallback prompt (version 0) sends no header. `bobr_variables` is never sent to a vendor.
+- **P8. A bound prompt on a direct call.** On the direct call of R8, when the cached config has a `prompt`, the client renders it with the call's `variables` by P6, then builds the messages it sends as the fill step does: a text prompt gives one system message with the rendered text, first, then the caller's messages; a chat prompt gives its system messages, rendered and in order, first, then the caller's leading system messages (role `system` or `developer`, before its first message of another role), then the prompt's other messages in order with the placeholder named `messages` replaced by the rest of the caller's messages (with no such placeholder, they come after the prompt's), and every other placeholder dropped. Missing variables are an error by P6: nothing is sent and no row is queued. The queued row (R11) also has `prompt_name` and `prompt_version` from the cached prompt.
+
 ## The driver protocol
 
 An SDK ships a small driver program that speaks this protocol and turns each message into one SDK call.
@@ -59,6 +81,8 @@ The first message configures a fresh client (`config_path` only when the case se
 {"op": "config", "url": "http://127.0.0.1:41234", "key": "bobr_...", "vendor_keys": {"fake-a": "sk-fake-a"}, "timeout_ms": 5000, "resolve_ttl_ms": 300000, "config_path": "/tmp/.../bobr-config.json"}
 ```
 
+Two more optional fields configure the prompt rules: `prompt_ttl_ms`, the prompt time-to-live (absent means 60000; the runner also sends 0), and `prompt_cache_dir`, the prompt cache folder of P4 (absent means none). A driver that supports the prompt rules answers `config` with `{"ok": true, "features": ["prompts"]}`. The runner skips the cases of `prompts/` for a driver that does not list `prompts` in `features` (absent means none), with a message that says so; the cases of `cases/` run for every driver.
+
 The other messages, each mapped to one SDK method:
 
 | `op` | Fields | SDK method | Answer when it succeeds |
@@ -69,8 +93,13 @@ The other messages, each mapped to one SDK method:
 | `report` | `rows`: an array of ledger rows, bobr's `CallRow` JSON | report | `{"ok": true, "inserted", "skipped"}` |
 | `flush` | none | flush | `{"ok": true, "pending": <rows still queued>}` |
 | `outcome` | `name`, and optionally `unit`, `tenant`, `entity`, `call_id`, `value`, `at`, `external_id` | outcome | `{"ok": true, "inserted", "duplicates"}` |
+| `prompt_get` | `name`, and optionally `label`, `version`, `fallback` (a string, or `[{"role", "content"}]`) | prompts.get | `{"ok": true, "name", "version", "label", "type", "text", "messages", "variables", "hash", "is_fallback"}`; `text` "" for a chat prompt, `messages` `[]` for a text prompt, `label` "" for a version |
+| `prompt_render` | `prompt` (a prompt as `prompt_get` answers it, or a `ResolvedPrompt` JSON), or `name` with `label` or `version` (the driver gets it first); `variables` | render | `{"ok": true, "type", "text"}` for text, `{"ok": true, "type", "messages"}` for chat (each `{"role", "content"}`, placeholders left out) |
+| `prompt_preload` | optionally `label` | prompts.preload | `{"ok": true, "count"}` |
 
 When `outcome` returns an error, the driver answers it as a failed method: `{"ok": false, "error": {...}}`.
+
+`call` and `stream` take two more optional fields: `variables` (P7), and `prompt` `{"name", "label" or "version"}`: the driver gets that prompt (P1) and passes it to the call.
 
 With `active_span`, the driver runs the operation (a stream: its whole loop, until the stream ends) inside a new span that is a child of `active_span.traceparent`: the same trace id and flags, `active_span.tracestate` (optional) as its trace state, and a new random span id, which it answers as `active_span_id` (16 lowercase hex). A .NET `Activity` cannot be given its own span id, which is why the driver makes a child and reports its id.
 
@@ -87,6 +116,8 @@ A case is one JSON object in `cases/`, one per file; the runner reads them in fi
 | `key` | optional: the key the driver gets instead of the project's admin key |
 | `vendor_keys` | optional: the app's vendor keys; absent means `{"fake-a": "sk-fake-a"}` |
 | `config_path` | optional: sent as `config_path` in the `config` message |
+| `prompt_ttl_ms` | optional: sent as `prompt_ttl_ms` in the `config` message (0 too) |
+| `prompt_cache_dir` | optional: sent as `prompt_cache_dir` in the `config` message |
 | `steps` | the steps, run in order |
 
 A step is one of:
@@ -102,10 +133,17 @@ A step is one of:
 | `{"expect_vendor": {"count", "last_header", "last_body"}}` | `fake-a` received exactly `count` requests; the last one's headers hold each `last_header` value (names compared without case) and its JSON body matches `last_body` |
 | `{"expect_gateway": {"route", "count", "last_header", "last_query"}}` | the gateway received exactly `count` requests with that method and path (`"POST /v1/chat/completions"`); the last one's headers hold each `last_header` value and its query each `last_query` value |
 | `{"expect_ledger": {"count", "rows"}}` | project `demo` holds exactly `count` ledger rows, and row `i` (newest first) matches `rows[i]`; the runner retries for up to 5 seconds, since a later ledger writer may write rows after the answer |
+| `{"admin": {"method", "path", "body", "status"}}` | sends that request to bobr itself with the project's admin key and `X-Bobr-Reason`, to write what the case needs (a prompt, a label, a binding); `path` is escaped (`/admin/v1/objects/prompt/support%2Freply-system`), `body` is JSON (absent: none), and an answer other than `status` (absent: any 2xx) fails the step |
+
+`expect_gateway` may also hold `last_status`: the status the gateway answered the last request on the route (a 304 shows a revalidation). `route` holds the decoded path: a request to `/v1/prompts/support%2Freply-system` is `GET /v1/prompts/support/reply-system`. In `last_header`, of `expect_vendor` and `expect_gateway`, the value `"<any>"` wants the header present with any value, and `"<absent>"` wants it missing.
 
 Three placeholders are replaced in every string of a case before it runs: `{{fake_a_url}}` (the fake vendor's root URL), `{{gateway_url}}` and `{{temp_dir}}` (an empty folder of the case's own). A step's strings may also hold `{{answer.<key>}}` (`<key>` matching `[a-z_]+`): just before the step runs, each is replaced by the string value at the top-level key `<key>` of the newest SDK answer of this case run that has that key as a non-empty string. When none has it, the step fails with the problem `no earlier answer has <key>`.
 
 The gateway counts only the requests it received while it was listening: a request the SDK sent while it was stopped is not counted.
+
+### The prompt cases
+
+The cases in `prompts/` check the prompt rules, with the same file format, and run only for a driver that lists the feature `prompts` in its `config` answer. Each starts with `admin` steps that write the prompts, labels and bindings it needs. `prompts/render.json` is not a case file but the render vectors of the template language, which the server's renderer tests too: the runner turns them into the case `prompt_render_vectors`, whose step `i` sends vector `i` as a `prompt_render` of a text prompt (its `variables` the vector's `declared` list, else every variable the template uses, required) and expects its `output`, or an error with `code` `invalid` (and, for `missing_variable`, the message of P6).
 
 ### Patterns
 
@@ -127,3 +165,4 @@ A failed case names the case, the step number and the JSON path that differs, fo
 ## Adding a case
 
 Add a file `NN-short-name.json` to `cases/`, run `make test PKG=./sdk/testcases/...`, and make the reference driver pass it.
+A case that needs the prompt rules goes in `prompts/` instead, with a name that starts with `prompt_`.
