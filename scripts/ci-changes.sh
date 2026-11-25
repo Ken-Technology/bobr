@@ -3,7 +3,7 @@
 # SPDX-License-Identifier: Apache-2.0
 
 # ci-changes.sh <base> [<head>] prints which CI jobs a change needs, one name=true|false line per job, for
-# $GITHUB_OUTPUT: go (the ci job), web, sdk_csharp, sdk_typescript, python, docs and docs_compose. The change
+# $GITHUB_OUTPUT: go (the ci job), web, web_app, sdk_csharp, sdk_typescript, python, docs and docs_compose. The change
 # is git diff <base> <head> (head defaults to HEAD). With no base, or a diff git cannot make, or an empty one,
 # every job runs.
 #
@@ -18,11 +18,13 @@
 #   docs/, examples/, README.md, CONTRIBUTING.md: the server the SDK cases run against embeds none of them.
 #
 # The web job reads web/, api/ (the generated API types) and, for THIRD_PARTY_NOTICES, the Go modules the
-# binary links: so it runs on any Go file, go.mod or go.sum change too.
+# binary links: so it runs on any Go file, go.mod or go.sum change too. web_app tells whether it also runs the
+# app's own checks (generated types, type check, tests, build), which read only web/ and api/: a Go change
+# needs just the notices.
 set -eu
 cd "$(dirname "$0")/.."
 
-jobs='go web sdk_csharp sdk_typescript python docs docs_compose'
+jobs='go web web_app sdk_csharp sdk_typescript python docs docs_compose'
 all() {
 	echo "ci-changes: $1; every job runs" >&2
 	for j in $jobs; do echo "$j=true"; done
@@ -88,6 +90,12 @@ skip_go() {
 skip_web() {
 	case $1 in
 	web/* | api/* | *.go | go.mod | go.sum | THIRD_PARTY_NOTICES | third_party/* | Makefile | scripts/* | .github/*) return 1 ;;
+	esac
+	return 0
+}
+skip_web_app() {
+	case $1 in
+	web/* | api/* | Makefile | scripts/* | .github/*) return 1 ;;
 	esac
 	return 0
 }

@@ -42,6 +42,7 @@ jobs:
     outputs:
       go: ${{ steps.changes.outputs.go }}
       web: ${{ steps.changes.outputs.web }}
+      web_app: ${{ steps.changes.outputs.web_app }}
       sdk_csharp: ${{ steps.changes.outputs.sdk_csharp }}
       sdk_typescript: ${{ steps.changes.outputs.sdk_typescript }}
       python: ${{ steps.changes.outputs.python }}
@@ -243,13 +244,18 @@ jobs:
         run: pnpm install --frozen-lockfile
       - name: Third-party notices are fresh
         run: make -C .. notices && git diff --exit-code -- ../THIRD_PARTY_NOTICES
+      # The app's own checks; a change to Go alone runs only the notices above.
       - name: Generated API types are fresh
+        if: needs.changes.outputs.web_app == 'true'
         run: pnpm gen:api && git diff --exit-code -- src/api/schema.ts
       - name: Type check
+        if: needs.changes.outputs.web_app == 'true'
         run: pnpm typecheck
       - name: Test
+        if: needs.changes.outputs.web_app == 'true'
         run: pnpm test
       - name: Build
+        if: needs.changes.outputs.web_app == 'true'
         run: pnpm build
 
   # The docs in docs/ and the skills in skills/: the generated pages, the lint,
