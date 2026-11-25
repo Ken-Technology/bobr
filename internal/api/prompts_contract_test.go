@@ -84,7 +84,6 @@ func TestPromptObjectWrite(t *testing.T) {
 func TestPromptRoutesNotBuilt(t *testing.T) {
 	srv := servertest.Start(t)
 	for _, c := range []struct{ pattern, path, body string }{
-		{"POST /admin/v1/prompts/push", "/admin/v1/prompts/push", `{"prompts":[]}`},
 		{"POST /admin/v1/playground/runs", "/admin/v1/playground/runs", `{"columns":[{"operation":"support.reply"}]}`},
 	} {
 		method, _, _ := strings.Cut(c.pattern, " ")
