@@ -48,8 +48,8 @@ func TestAdminProjectRule(t *testing.T) {
 	if o := infos[3]; o.Skipped != "disabled" || o.Enabled || !o.BuiltIn || o.Location != "https://openrouter.ai/api/v1/models" {
 		t.Errorf("openrouter = %+v", o)
 	}
-	if m := infos[1]; m.Skipped != "not built yet" {
-		t.Errorf("modelsdev = %+v", m)
+	if m := infos[1]; m.Skipped != "" {
+		t.Errorf("modelsdev = %+v, want it to run", m)
 	}
 	if v := infos[5]; v.State.Name != "vendors:demo" || v.Skipped != "" {
 		t.Errorf("vendors = %+v", v)
