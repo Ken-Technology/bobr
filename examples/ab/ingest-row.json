@@ -1,0 +1,13 @@
+{"calls": [{
+  "started_at": "2026-11-24T10:00:00Z",
+  "operation": "support.draft",
+  "variant": "concise",
+  "experiment": "draft-concise",
+  "unit_key": "u9999",
+  "status": "ok",
+  "model": "ab-small",
+  "vendor": "fake-small",
+  "usage": {"input_tokens": 400, "output_tokens": 80},
+  "latency_ms": 100,
+  "external_id": "ab-demo-ingest-0001"
+}]}
