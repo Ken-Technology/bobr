@@ -1,0 +1,82 @@
+---
+test: demo
+---
+
+# Upgrades and migrations
+
+This page moves bobr to a new release, under Docker Compose or as a binary, and explains what happens to the database when the new version starts: bobr applies its own migrations at start, forward only, once each. It also says what to do before an upgrade and how a stop waits for the calls in flight.
+
+## Before you upgrade
+
+1. **Back up.** Take a database backup and make sure you hold `BOBR_MASTER_KEY` ([Backup and restore](backup-and-restore.md)). Migrations only go forward, so the backup is how you go back.
+2. **Read the release notes** of every release between yours and the new one, on the [releases page](https://github.com/Ken-Technology/bobr/releases).
+3. **Check the release** you download ([Install](../install.md#verify-a-release)).
+
+## Upgrade with Docker Compose
+
+Download the new release's `compose.yaml` over the old one, in the folder that holds your `.env`, and start it again:
+
+```sh
+curl -fsSLO https://github.com/Ken-Technology/bobr/releases/latest/download/compose.yaml
+docker compose up -d
+```
+
+Compose pulls the image the new file pins by digest, stops the old container and starts the new one. Your `.env` and the two volumes stay as they are. To move to one release and not the latest, download `https://github.com/Ken-Technology/bobr/releases/download/v<version>/compose.yaml` instead.
+
+From a checkout, pull the new code and rebuild: `docker compose up -d --build`.
+
+## Upgrade the binary
+
+Stop `bobr serve`, put the new binary from the release archive in place of the old one, and start it again with the same environment. With [two processes](two-processes.md) on one database, upgrade them one at a time, so the other keeps serving.
+
+## Migrations
+
+The database schema ships inside the binary, as numbered SQL migrations. Each time `bobr serve` starts, before it listens, it applies every migration the database does not list yet in its `schema_migrations` table:
+
+- **In order**, by number, each one **in its own transaction** together with its row in `schema_migrations`. A migration that fails leaves nothing half done: its transaction rolls back, `bobr serve` exits with an error that names the file, and the migrations before it stay applied. Fix the cause and start bobr again; it goes on from that file.
+- **Under one lock.** The whole run holds a Postgres advisory lock, so two processes that start together wait for each other and each migration runs once. The lock needs a real database session: a direct connection, or a pooler in session mode, not in transaction mode.
+- **Forward only.** A migration is never edited after a release; a change to the schema is a new migration. There is no command that undoes one.
+
+So there is no separate migrate step: starting the new version is the upgrade.
+
+**An older binary on a newer database.** bobr does not check for this. It skips the migrations the database lists and ignores the rows for versions it does not know, so an older binary starts on a schema a newer bobr migrated, with nothing to say its code works with it. To go back to an older version, restore the backup you took before the upgrade, then start the older binary on it.
+
+## Check the new version
+
+After the upgrade, ask the server which version it runs. `"ready": true` says it reads its database and serves your project:
+
+```sh test
+bobr status --json | jq '{ready, version}'
+```
+
+```text output
+{
+  "ready": true,
+  "version": "<any>"
+}
+```
+
+`bobr version` prints the version of the CLI you run it with, which you upgrade apart from the server:
+
+```sh test
+bobr version
+```
+
+```text output
+bobr <any>
+```
+
+## Stopping waits for calls in flight
+
+A stop (`docker compose stop`, a restart, an upgrade, or `SIGTERM` or `SIGINT` to `bobr serve`) does not cut calls off at once:
+
+1. bobr stops taking new requests and waits for the calls in flight, up to `BOBR_SHUTDOWN_TIMEOUT` (default `120s`; `5m` suits long streams). A call still running then is cut off, and still records its ledger row.
+2. Then it takes up to 40 seconds more: up to 10 for the background jobs and the last requests, then up to 10 each for the capture writer, the ledger and the closers. The ledger writes its last rows, or puts them in its spill file for the next start.
+
+Docker kills the container at `stop_grace_period`, which the release `compose.yaml` sets to `170s`: the default `120s` plus those 40 seconds plus 10 to spare. When you raise `BOBR_SHUTDOWN_TIMEOUT` in `.env`, raise `stop_grace_period` in `compose.yaml` too, to at least 40 seconds above it. A service manager that runs the binary needs the same margin before it kills the process.
+
+## Next
+
+- [Backup and restore](backup-and-restore.md): what to back up before an upgrade.
+- [Two processes](two-processes.md): keep serving while one process restarts.
+- [Troubleshooting](troubleshooting.md): when bobr does not come back up.
