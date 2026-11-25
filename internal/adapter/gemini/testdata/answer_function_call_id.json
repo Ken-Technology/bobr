@@ -1,0 +1,24 @@
+{
+  "status": 200,
+  "body": {
+    "candidates": [{"content": {"role": "model", "parts": [
+      {"text": "Let me look."},
+      {"functionCall": {"id": "fc-7f3a", "name": "lookup", "args": {"q": "bobr"}}},
+      {"functionCall": {"name": "lookup", "args": {"q": "beaver"}}}
+    ]}, "finishReason": "STOP", "index": 0}],
+    "usageMetadata": {"promptTokenCount": 30, "candidatesTokenCount": 12, "totalTokenCount": 42},
+    "modelVersion": "gemini-2.5-flash",
+    "responseId": "resp-call-id"
+  },
+  "answer": {
+    "id": "resp-call-id", "vendor_model": "gemini-2.5-flash", "format": "gemini",
+    "content": [{"type": "text", "text": "Let me look."}],
+    "tool_calls": [
+      {"id": "fc-7f3a", "name": "lookup", "arguments": {"q": "bobr"}},
+      {"id": "call_1", "name": "lookup", "arguments": {"q": "beaver"}}
+    ],
+    "finish_reason": "tool_calls",
+    "usage": {"input_tokens": 30, "output_tokens": 12}
+  },
+  "error_kind": ""
+}

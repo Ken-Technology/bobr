@@ -11,24 +11,8 @@ import (
 	"time"
 
 	"github.com/Ken-Technology/bobr/internal/core"
-	"github.com/Ken-Technology/bobr/internal/store"
 	"github.com/Ken-Technology/bobr/internal/testdb"
 )
-
-// Every observability store method answers ErrNotBuilt until its task lands.
-func TestObservabilityStubs(t *testing.T) {
-	ctx := context.Background()
-	var st *store.PG // the stubs touch nothing
-	now := time.Now()
-	for name, call := range map[string]func() error{
-		"MarkRollupsDirty": func() error { return st.MarkRollupsDirty(ctx, "demo", now.Add(-time.Hour), now) },
-		"RefreshRollups":   func() error { _, err := st.RefreshRollups(ctx, 10); return err },
-	} {
-		if err := call(); !errors.Is(err, store.ErrNotBuilt) || !errors.Is(err, core.ErrNotFound) {
-			t.Errorf("%s: %v, want ErrNotBuilt", name, err)
-		}
-	}
-}
 
 // Inserting ledger rows marks the UTC hour of each row dirty, once per project and hour.
 func TestCallsHourlyDirtyTrigger(t *testing.T) {
