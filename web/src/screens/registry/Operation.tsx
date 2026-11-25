@@ -192,12 +192,12 @@ function CheckLines({ name }: { name: string }) {
     <>
       {reqs.map((q, i) => (
         <div key={`r${i}`} className={q.met_by?.length ? undefined : 'rg-warn'}>
-          {`${q.scope}: ${privacyText(q.need)}, met by ${q.met_by?.length ? q.met_by.join(', ') : 'no vendor'}`}
+          {`${q.scope}: ${q.need}, met by ${q.met_by?.length ? q.met_by.join(', ') : 'no vendor'}`}
         </div>
       ))}
       {unmet.map((u, i) => (
         <div key={`u${i}`} className="rg-warn">
-          {`Override ${u.override}: ${privacyText(u.need)} - no vendor meets it (${(u.reasons ?? []).join('; ')})`}
+          {`${u.override ? `Override ${u.override}` : `Operation ${u.operation}`}: ${u.need} - no vendor meets it (${(u.reasons ?? []).join('; ')})`}
         </div>
       ))}
     </>

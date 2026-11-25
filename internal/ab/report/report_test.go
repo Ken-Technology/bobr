@@ -214,15 +214,17 @@ func TestReportDemoPhase1(t *testing.T) {
 		t.Errorf("cost_per_call = %+v", m.Arms)
 	}
 
-	// error_rate guards, but no task has built it yet: shown with no arms, and the guardrail is not broken.
-	if m := metricOf(t, r, "error_rate"); m.Note != "not built yet" || len(m.Arms) != 0 || m.Role != core.MetricAdvisory {
-		t.Errorf("error_rate = %+v, want not built yet", m)
+	// error_rate guards: 0 in both arms, so the guardrail is not broken. TestReportPercentiles covers a guardrail
+	// on a metric that is not built yet.
+	if m := metricOf(t, r, "error_rate"); m.Note != "" || len(m.Arms) != 2 || m.Role != core.MetricDecides ||
+		digits(armOf(t, m, "default").Value, 3) != "0" || digits(armOf(t, m, "concise").Value, 3) != "0" {
+		t.Errorf("error_rate = %+v, want 0 in both arms", m)
 	}
-	if len(r.Guardrails) != 1 || r.Guardrails[0].Variant != "concise" || r.Guardrails[0].Broken || r.Guardrails[0].Bound != nil {
-		t.Errorf("guardrails = %+v, want error_rate on concise, not broken, no numbers", r.Guardrails)
+	if len(r.Guardrails) != 1 || r.Guardrails[0].Variant != "concise" || r.Guardrails[0].Broken || r.Guardrails[0].Bound == nil {
+		t.Errorf("guardrails = %+v, want error_rate on concise, with a bound, not broken", r.Guardrails)
 	}
-	if len(r.Metrics) != 2 || r.Metrics[0].Metric != "cost_per_call" {
-		t.Errorf("metrics %+v, want cost_per_call then error_rate", r.Metrics)
+	if len(r.Metrics) < 2 || r.Metrics[0].Metric != "cost_per_call" || r.Metrics[1].Metric != "error_rate" {
+		t.Errorf("metrics %+v, want cost_per_call then error_rate first", r.Metrics)
 	}
 }
 

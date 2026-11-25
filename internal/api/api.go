@@ -121,6 +121,7 @@ type Parts struct {
 type API struct {
 	p      Parts
 	bodies *semaphore.Weighted // the bytes of call bodies being held; see readCallBody
+	otlp   *semaphore.Weighted // the OTLP requests being unzipped and ingested; see otlpTraces
 }
 
 // New returns the API on p. Each call hook and the notifier left nil is its no-op from internal/simple,
@@ -159,6 +160,7 @@ func New(p Parts) *API {
 		p.MediaClient = outbound.NewClient(true)
 	}
 	a := &API{p: p, bodies: semaphore.NewWeighted(budget)}
+	a.otlp = semaphore.NewWeighted(otlpInFlight)
 	for _, bind := range p.Bind {
 		bind(a)
 	}

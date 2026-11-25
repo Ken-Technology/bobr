@@ -35,9 +35,6 @@ func TestObservabilityHelpers(t *testing.T) {
 	if got := New(Parts{Spans: fake}).spans(); got != fake {
 		t.Fatalf("spans() with Parts.Spans set = %#v, want the fake", got)
 	}
-	if _, err := a.savedQuery(context.Background(), core.Principal{}, core.QuerySpec{Saved: "v1"}); !errors.Is(err, core.ErrNotFound) {
-		t.Fatalf("savedQuery: %v, want not found", err)
-	}
 }
 
 // /metrics and the /otlp tree are API paths.

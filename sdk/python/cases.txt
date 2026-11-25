@@ -15,3 +15,5 @@ cache_key_exact
 config_survives_restart
 usage_cache_classes
 fallback_uses_stable_variant
+stream
+no_direct_fallback
