@@ -1,0 +1,37 @@
+{
+  "name": "trace_propagation",
+  "description": "A call or stream made inside an active span, with no traceparent from the caller, sends that span's trace context and answers its trace id; a caller's own traceparent wins; with the gateway down, the queued row carries the trace id, the span as parent and the session.",
+  "steps": [
+    {"sdk": {"op": "call", "operation": "support.reply", "messages": [{"role": "user", "content": "Say hi"}],
+             "active_span": {"traceparent": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01", "tracestate": "vendor1=abc"}},
+     "expect": {"ok": true, "via": "gateway", "trace_id": "4bf92f3577b34da6a3ce929d0e0e4736", "active_span_id": "<any>"}},
+    {"expect_gateway": {"route": "POST /v1/chat/completions", "count": 1,
+                        "last_header": {"traceparent": "00-4bf92f3577b34da6a3ce929d0e0e4736-{{answer.active_span_id}}-01",
+                                        "tracestate": "vendor1=abc"}}},
+    {"sdk": {"op": "flush"}, "expect": {"ok": true, "pending": 0}},
+    {"expect_ledger": {"count": 1, "rows": [
+      {"source": "gateway", "trace_id": "4bf92f3577b34da6a3ce929d0e0e4736", "parent_span_id": "{{answer.active_span_id}}"}]}},
+    {"sdk": {"op": "stream", "operation": "support.reply", "messages": [{"role": "user", "content": "Say hi"}],
+             "active_span": {"traceparent": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00"}},
+     "expect": {"ok": true, "active_span_id": "<any>", "result": {"via": "gateway", "trace_id": "4bf92f3577b34da6a3ce929d0e0e4736"}}},
+    {"expect_gateway": {"route": "POST /v1/chat/completions", "count": 2,
+                        "last_header": {"traceparent": "00-4bf92f3577b34da6a3ce929d0e0e4736-{{answer.active_span_id}}-00",
+                                        "tracestate": ""}}},
+    {"sdk": {"op": "call", "operation": "support.reply", "messages": [{"role": "user", "content": "Say hi"}],
+             "traceparent": "00-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-01",
+             "active_span": {"traceparent": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01", "tracestate": "vendor1=abc"}},
+     "expect": {"ok": true, "via": "gateway", "trace_id": "0af7651916cd43dd8448eb211c80319c"}},
+    {"expect_gateway": {"route": "POST /v1/chat/completions", "count": 3,
+                        "last_header": {"traceparent": "00-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-01",
+                                        "tracestate": ""}}},
+    {"gateway": "stop"},
+    {"sdk": {"op": "call", "operation": "support.reply", "session": "s1", "messages": [{"role": "user", "content": "Say hi"}],
+             "active_span": {"traceparent": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01"}},
+     "expect": {"ok": true, "via": "direct", "trace_id": "4bf92f3577b34da6a3ce929d0e0e4736", "active_span_id": "<any>"}},
+    {"gateway": "start"},
+    {"sdk": {"op": "flush"}, "expect": {"ok": true, "pending": 0}},
+    {"expect_ledger": {"count": 4, "rows": [
+      {"source": "ingest", "trace_id": "4bf92f3577b34da6a3ce929d0e0e4736", "parent_span_id": "{{answer.active_span_id}}",
+       "session_id": "s1"}]}}
+  ]
+}

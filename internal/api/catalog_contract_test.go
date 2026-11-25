@@ -160,8 +160,6 @@ func TestVendorCatalogBinding(t *testing.T) {
 func TestCatalogRoutesNotBuilt(t *testing.T) {
 	srv := refsSlice(t)
 	patterns := []string{
-		"GET /admin/v1/families/{name}/status",
-		"GET /admin/v1/families/{name}/moves",
 		"GET /admin/v1/catalog/review",
 		"POST /admin/v1/catalog/review/{id}/accept",
 		"POST /admin/v1/catalog/review/{id}/reject",

@@ -27,8 +27,6 @@ func TestObservabilityStubs(t *testing.T) {
 		"AlertStates":      func() error { _, err := st.AlertStates(ctx, "demo", ""); return err },
 		"PutAlertStates":   func() error { return st.PutAlertStates(ctx, nil, nil) },
 		"ListAlertEvents":  func() error { _, err := st.ListAlertEvents(ctx, "demo", "a1", 0, 50); return err },
-		"AddIngestStats":   func() error { return st.AddIngestStats(ctx, "demo", now, map[string]int64{"accepted": 1}) },
-		"IngestStats":      func() error { _, err := st.IngestStats(ctx, "demo", now); return err },
 		"MarkRollupsDirty": func() error { return st.MarkRollupsDirty(ctx, "demo", now.Add(-time.Hour), now) },
 		"RefreshRollups":   func() error { _, err := st.RefreshRollups(ctx, 10); return err },
 	} {
