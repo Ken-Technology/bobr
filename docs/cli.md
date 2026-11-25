@@ -474,6 +474,41 @@ eu-tenant: support.mixed needs region=eu; no vendor meets it: fake-a (region: no
 
 It exits 0 when nothing is unmet and 7 when something is. It always decides, so it never exits 8; any other failure keeps the codes above. `--json` prints the report as `GET /admin/v1/privacy/check` answers it.
 
+## A/B tests
+
+An experiment is created as a draft with the generic `bobr set experiment <name> --spec <json>`; these commands run it. [A/B tests](ab.md) explains the spec, the report and what bobr does on its own.
+
+| Command | Flags | What it does |
+| -- | -- | -- |
+| `bobr variant add <op> <name>` | `--weight` (default 0), `--model`, `--thinking`, `--max-tokens`, `--temperature`, `--prompt name@label` | add a variant, at weight 0 unless `--weight` says otherwise |
+| `bobr variant set <op> <name>` | `--weight` and the settings flags of `variant add` | change one variant: its weight or its settings; settings not given stay |
+| `bobr variant rm <op> <name>` | | remove a variant; refused for the control or a weighted arm of a running experiment |
+| `bobr variant list <op>` | | list the variants with their weights and live share |
+| `bobr ab start <name>` | `--weights default=90,concise=10` | start a draft experiment, optionally setting its operation's weights |
+| `bobr ab ramp <name>` | `--weights default=50,concise=50`, required | change a running experiment's weights, which starts a new phase |
+| `bobr ab stop <name>` | | stop a running experiment; the weights stay as they are |
+| `bobr ab conclude <name>` | `--ship V`, required | ship V at 100 and every other variant at 0; the experiment cannot start again |
+| `bobr ab list` | `--op`, `--state` | the experiments with their current phase and the summary of their newest stored report |
+| `bobr ab show <name>` | | one experiment with every phase and its events |
+| `bobr ab report <name>` | `--phase N`, `--fresh` | the report of a phase: the newest stored one, or with `--fresh` one computed now |
+| `bobr ab verdict <name>` | `--phase N` | CLI-only: the verdict as JSON, with the exit codes below |
+| `bobr ab history <name>` | `--metric M`, required; `--phase N` | one metric's hourly values over a phase |
+| `bobr ab plan` | `--op O --metric M --mde 0.05`, required; `--share` (default 1), `--since` (default 14d) | the units per arm and the days a 50/50 test needs, from the operation's ledger |
+| `bobr outcome add` | `--name`, required; one of `--unit`, `--tenant`, `--entity` or `--call`; `--value` (default 1), `--at`, `--external-id` | report one outcome by hand, for tests and backfills |
+| `bobr outcome list` | `--name`, `--unit`, `--tenant`, `--entity`, `--since` | list outcomes, newest first |
+
+The audited writes are `bobr set experiment`, `bobr ab start`, `bobr ab ramp`, `bobr ab stop`, `bobr ab conclude`, `bobr variant add`, `bobr variant set` and `bobr variant rm`. Each takes `--reason`, `--on-behalf-of` and `--dry-run`, and writes its change rows in one transaction: `bobr ab start --weights` writes the operation and the experiment together. An experiment's `state` changes only through `ab start`, `ab stop`, `ab conclude` and auto-stop; `bobr set` answers `conflict` (exit 5) when it tries. `bobr outcome add` stores data, not config: it is not audited and has no dry run, and a repeat of `--external-id` stores nothing.
+
+`bobr ab verdict` reads the same verdict as `bobr ab report`, and exits:
+
+| Code | When |
+| -- | -- |
+| 0 | a treatment arm is the winner: verdict `better`, or `equivalent` and cheaper |
+| 7 | the verdict is decided with no winner: `worse`, `guardrail`, or `equivalent` and not cheaper |
+| 8 | the verdict is not decided yet: `undecided` or `untrustworthy` |
+
+These are the codes an eval gate also uses for a failed (7) or an undecided (8) check, so a CI step can wait on an experiment. Codes 1 to 6 keep their meaning: on such a failure it prints the error object, never a verdict.
+
 ## `--curl`
 
 Every catalog command takes `--curl`: it prints the request the command would send as one `curl` line, and sends nothing. The line has the method, the URL with its query, the headers and the JSON body. The key is never printed: the line sends `"Authorization: Bearer $BOBR_KEY"`, so the shell fills it in when you run the line. Set `BOBR_KEY` in that shell when your key lives in the config file.
