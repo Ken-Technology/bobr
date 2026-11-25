@@ -130,6 +130,9 @@ type Command struct {
 	Exit func(body []byte) int
 	// CLIOnly keeps the command off MCP: the CLI runs it, and the MCP server neither lists nor serves it.
 	CLIOnly bool
+	// Mutates marks a command that stores data without being a Write (an outcome), so the MCP server does not
+	// list it as read-only. A Write always mutates.
+	Mutates bool
 }
 
 // ToolName is the MCP tool name of c: its words joined by "_", each "-" in a word made "_" too, so every tool name
