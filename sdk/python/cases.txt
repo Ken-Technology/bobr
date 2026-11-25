@@ -17,3 +17,4 @@ usage_cache_classes
 fallback_uses_stable_variant
 stream
 no_direct_fallback
+report
