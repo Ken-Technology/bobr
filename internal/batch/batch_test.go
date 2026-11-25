@@ -85,7 +85,8 @@ func TestNewChecksDeps(t *testing.T) {
 	}
 }
 
-// The scheduler job runs every tick in every process, and its round does nothing yet.
+// The scheduler job runs every tick in every process and drains the executor at stop; a round needs the
+// server's API.
 func TestJobShape(t *testing.T) {
 	batch.EmptyRegistries(t)
 	d := deps()
@@ -95,12 +96,13 @@ func TestJobShape(t *testing.T) {
 		t.Fatal(err)
 	}
 	j := b.Job()
-	if j.Name != "batch.scheduler" || j.Every != 3*time.Second || !j.PerProcess || j.Drain != nil || j.Run == nil {
+	if j.Name != "batch.scheduler" || j.Every != 3*time.Second || !j.PerProcess || j.Drain == nil || j.Run == nil {
 		t.Fatalf("job = %+v", j)
 	}
-	if err := j.Run(context.Background(), nil); err != nil {
-		t.Errorf("Run: %v", err)
+	if err := j.Run(context.Background(), nil); err == nil {
+		t.Error("Run with no API: no error")
 	}
+	j.Drain(context.Background()) // the default executor has nothing in flight
 }
 
 // A row's request opens only for its own job, row and field, and a failed open never shows the text.

@@ -50,6 +50,8 @@ var contractArgs = map[string][]string{
 	"query": {"--measure", "calls"},
 	// batch add's --rows is JSONL, which contractFile, a registry file, is not.
 	"batch add": {"sample-1", "--rows", "testdata/batch-rows.jsonl"},
+	// otel replay's --since must be a time or a duration.
+	"otel replay": {"local", "--since", "1h"},
 	// prompts: prompt set needs one of --text and --file. The name has no / so the --curl check finds the path.
 	"prompt set": {"support-a", "--text", "Hi {{name}}"},
 }
@@ -70,6 +72,8 @@ var contractNotAudited = map[string]string{
 	"batch start":  "a batch job is not registry config: the job routes have no dry run",
 	"batch close":  "a batch job is not registry config: the job routes have no dry run",
 	"batch cancel": "a batch job is not registry config: the job routes have no dry run",
+
+	"otel replay": "exports stored calls again: it changes no config",
 }
 
 type contractRequest struct {
