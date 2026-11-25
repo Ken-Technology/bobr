@@ -37,9 +37,9 @@ var (
 	call     = ToolCall{ID: "tc1", Name: "lookup", Arguments: raw}
 	delta    = ToolCallDelta{Index: 1, ID: "tc1", Name: "lookup", Arguments: `{"lo`}
 	endpoint = VendorEndpoint{Adapter: "openai", BaseURL: "https://example.com/v1", KeyHeader: "api-key", MaxTokensField: "max_completion_tokens"}
-	sett     = Settings{Model: "m1", Vendors: []string{"v1"}, Thinking: ThinkingLow, MaxTokens: 100, Temperature: f(0.5), Prompt: &PromptRef{Name: "p", Label: "prod"}, Cache: &CachePolicy{Response: true, TTLSeconds: 60}, Capture: &yes, Privacy: &need, Picks: &picks, TenantKeys: TenantKeysRequired, Flex: &flex}
+	sett     = Settings{Model: "m1", Vendors: []string{"v1"}, Thinking: ThinkingLow, MaxTokens: 100, Temperature: f(0.5), Prompt: &PromptRef{Name: "p", Label: "prod"}, Cache: &CachePolicy{Response: true, TTLSeconds: 60, Scope: "project", Sampling: true, Buckets: 2, IgnoreFields: []string{"user_ref"}, Plan: "off", HoldMS: 500, Predict: &yes}, Capture: &yes, Privacy: &need, Picks: &picks, TenantKeys: TenantKeysRequired, Flex: &flex}
 	rv       = RouteVendor{Vendor: "v1", VendorModel: "vm1", Weight: 2, Limits: Limits{Concurrency: 1, RPM: 2, TPM: 3}, On: map[ErrorKind]Action{ErrTimeout: ActionRetry}, ServiceTier: "flex", Lane: LaneBatch, Price: &price, Capabilities: &Capabilities{ThinkingLevels: []ThinkingLevel{ThinkingHigh}}, TimeoutMS: 30000,
-		Dialect: &dialect, Via: TypeChat, Privacy: &vpriv, Credential: "tk_1", Send: &sendExtra}
+		PromptCacheRules: &PromptCacheRules{Mode: "auto", BlockTokens: 64}, Dialect: &dialect, Via: TypeChat, Privacy: &vpriv, Credential: "tk_1", Send: &sendExtra}
 	model = ModelSpec{Family: "fam", Catalog: "lab/m1", Types: []OperationType{TypeChat}, Capabilities: Capabilities{ThinkingLevels: []ThinkingLevel{ThinkingLow}, Tools: true, JSONSchema: true, Streaming: true, PromptCache: true, MaxOutputTokens: 8192, ContextWindow: 128000,
 		ThinkingBudgets: map[ThinkingLevel]int{ThinkingLow: 1024}}, Price: price, Route: []Tier{{Vendors: []RouteVendor{rv}}}}
 	vcat        = VendorCatalog{Provider: "demo-a", List: "off", Prices: "manual", Templates: []IDTemplate{tmpl}, Map: map[string]string{"Swift-2": "acme/swift-2"}}
@@ -97,13 +97,13 @@ var contractCases = []contractCase{
 		always: ""},
 	{name: "Limits", value: rv.Limits, keys: "concurrency rpm tpm", always: ""},
 	{name: "RouteVendor", value: rv,
-		keys:   "vendor vendor_model weight limits on service_tier lane price capabilities timeout_ms dialect via privacy credential send",
+		keys:   "vendor vendor_model weight limits on service_tier lane price capabilities timeout_ms prompt_cache_rules dialect via privacy credential send",
 		always: "vendor vendor_model"},
 	{name: "Tier", value: Tier{Vendors: []RouteVendor{rv}, Pool: &budPool}, keys: "vendors pool", always: "vendors"},
 	{name: "ModelSpec", value: model,
 		keys:   "family catalog types capabilities price route",
 		always: "types route"},
-	{name: "CachePolicy", value: *sett.Cache, keys: "response ttl_seconds", always: ""},
+	{name: "CachePolicy", value: *sett.Cache, keys: "response ttl_seconds scope sampling buckets ignore_fields plan hold_ms predict", always: ""},
 	{name: "PromptRef", value: PromptRef{Name: "p", Label: "prod", Version: 4}, keys: "name label version", always: "name"},
 	{name: "Settings", value: sett,
 		keys:   "model vendors thinking max_tokens temperature prompt cache capture privacy picks tenant_keys flex",
@@ -122,11 +122,14 @@ var contractCases = []contractCase{
 	{name: "SettingsSpec",
 		value: SettingsSpec{Defaults: sett, ChangeWebhookURL: "https://example.com/hook", WebhookSecretRef: "hook.key",
 			CaptureDays: 7, Members: map[string]Role4Key{"@example.com": RoleRead}, AB: &ABSettings{ReportEverySeconds: 60}, Catalog: catSettings,
+			CacheMaxBytes: 1, CacheMaxTTLSeconds: 60, CacheHotShare: 0.9, CacheWarmShare: 0.6, CacheFingerprintDays: 7, CacheNotify: []string{"ops"},
 			Prompts: &PromptSettings{ProtectedLabels: []string{"production"}, Locked: []string{"billing/"}},
 			Tests:   &TestSettings{RunCapUSD: 2}, VerdictDays: 60,
 			Observability: &ObservabilitySettings{TraceURL: "https://traces.example.com/trace/{trace_id}"},
 			Batch:         &batchSettings},
-		keys:   "defaults change_webhook_url webhook_secret_ref capture_days members ab catalog prompts tests verdict_days observability batch",
+		keys: "defaults change_webhook_url webhook_secret_ref capture_days members ab catalog " +
+			"cache_max_bytes cache_max_ttl_seconds cache_hot_share cache_warm_share cache_fingerprint_days cache_notify " +
+			"prompts tests verdict_days observability batch",
 		always: ""},
 	{name: "CacheHint", value: CacheHint{TTLSeconds: 300}, keys: "ttl_seconds", always: ""},
 	{name: "ContentPart", value: part,
@@ -474,6 +477,25 @@ var contractCases = []contractCase{
 	{name: "CapturedMedia",
 		value: CapturedMedia{Role: "input", MIME: "audio/wav", Size: 3, SHA256: "ba78", Host: "example.com"},
 		keys:  "role mime size sha256 host", always: "role"},
+	{name: "TranscribeRequest",
+		value: TranscribeRequest{Media: MediaInput{URL: "https://example.com/a.wav"}, Language: "en", Prompt: "p", ResponseFormat: TranscribeVerbose,
+			TimestampGranularities: []string{"word"}, Diarize: true},
+		keys:   "media language prompt response_format timestamp_granularities diarize",
+		always: "media"},
+	{name: "TranscribeResponse",
+		value: TranscribeResponse{Text: "hi", Language: "en", Duration: 1.5, Segments: []TranscribeSegment{{Text: "hi"}},
+			Words: []TranscribeWord{{Word: "hi"}}, Usage: usage},
+		keys:   "text language duration segments words usage",
+		always: "text usage"},
+	{name: "TranscribeSegment", value: TranscribeSegment{ID: 1, Start: 0.5, End: 1.5, Text: "hi", Speaker: "s0"},
+		keys: "id start end text speaker", always: "id start end text"},
+	{name: "TranscribeWord", value: TranscribeWord{Word: "hi", Start: 0.5, End: 1, Speaker: "s0"},
+		keys: "word start end speaker", always: "word start end"},
+	{name: "SpeakRequest",
+		value: SpeakRequest{Input: "hi", Voice: "alto", ResponseFormat: "wav", Speed: 1.25, Instructions: "calm", MaxBytes: 1 << 20},
+		keys:  "input voice response_format speed instructions", always: "input"},
+	{name: "SpeakResponse", value: SpeakResponse{Audio: []byte("ID3"), ContentType: "audio/mpeg", Usage: usage},
+		keys: "audio content_type usage", always: "audio usage"},
 
 	// prompts
 	{name: "PromptSpec",
