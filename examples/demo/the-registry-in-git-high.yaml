@@ -1,0 +1,15 @@
+# Copyright 2026 The bobr Authors
+# SPDX-License-Identifier: Apache-2.0
+
+# support.triage with thinking high: the whole operation as the demo has it, with
+# that one setting changed. docs/recipes/the-registry-in-git.md applies it alone,
+# which leaves every object it does not name as it is.
+
+kind: operation
+name: support.triage
+spec:
+  group: support
+  type: chat
+  settings:
+    model: small-1
+    thinking: high

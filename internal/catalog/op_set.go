@@ -62,6 +62,12 @@ func init() {
 				// --privacy none is a null, which clears it.
 				settings["privacy"] = privacyPatch(s.Privacy)
 			}
+			// cache: exactly the cache flags given, false and 0 written out, so the merge keeps the other keys.
+			if cache, err := cachePatch(v); err != nil {
+				return Request{}, err
+			} else if cache != nil {
+				settings["cache"] = cache
+			}
 			patch := map[string]any{}
 			if len(settings) > 0 {
 				patch["settings"] = settings
@@ -70,18 +76,22 @@ func init() {
 				patch["sensitive"] = v.Bool("sensitive")
 			}
 			if len(patch) == 0 {
-				return Request{}, errors.New("give a value for at least one of --model, --thinking, --max-tokens, --temperature, --sensitive, --vendors: an empty value or 0 changes nothing")
+				return Request{}, errors.New("give a value for at least one of --model, --thinking, --max-tokens, --temperature, --sensitive, --vendors, " +
+					"--cache-response, --cache-ttl, --cache-scope, --cache-sampling, --cache-buckets, --cache-ignore, --cache-plan, --cache-hold, " +
+					"--cache-predict: an empty value or 0 changes nothing")
 			}
 			return Request{Method: "PATCH", Path: objectPath(core.KindOperation, v.String("name")), Body: map[string]any{"patch": patch}}, nil
 		},
-		Print: printWrite,
+		Print: printSettingsWrite,
 	})
 }
 
 // opSetFlags are the flags of op set that change something; opSetFlagList names them for its errors.
 var (
-	opSetFlags    = []string{"model", "thinking", "max-tokens", "temperature", "sensitive", "vendors", "privacy", "pick", "no-picks", "tenant-keys"}
-	opSetFlagList = "--model, --thinking, --max-tokens, --temperature, --sensitive, --vendors, --privacy, --pick, --no-picks, --tenant-keys"
+	opSetFlags = slices.Concat([]string{"model", "thinking", "max-tokens", "temperature", "sensitive", "vendors", "privacy", "pick",
+		"no-picks", "tenant-keys"}, cacheArgs)
+	opSetFlagList = "--model, --thinking, --max-tokens, --temperature, --sensitive, --vendors, --privacy, --pick, --no-picks, --tenant-keys, " +
+		"--cache-response, --cache-ttl, --cache-scope, --cache-sampling, --cache-buckets, --cache-ignore, --cache-plan, --cache-hold, --cache-predict"
 )
 
 // privacyPatch is a merge patch's settings.privacy for n: nil (a null) for none, else every key of the requirement,

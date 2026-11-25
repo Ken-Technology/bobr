@@ -1,0 +1,1 @@
+{"status": 429, "headers": {"Retry-After": "7"}, "body": {"object": "error", "message": "Requests rate limit exceeded", "type": "rate_limited", "param": null, "code": "1300"}, "kind": "rate_limit", "retry_after_ms": 7000, "message": "Requests rate limit exceeded"}
