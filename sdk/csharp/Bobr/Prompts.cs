@@ -118,7 +118,7 @@ public sealed class Prompts
     /// cached, no fallback), timeout, or bobr's own error, such as not_found for an unknown prompt or label.</exception>
     public async Task<Prompt> GetAsync(string name, PromptQuery? query = null, CancellationToken cancellationToken = default)
     {
-        ArgumentNullException.ThrowIfNull(name);
+        ArgumentException.ThrowIfNullOrEmpty(name);
         query ??= new PromptQuery();
         if (!string.IsNullOrEmpty(query.Label) && query.Version is not null)
         {
