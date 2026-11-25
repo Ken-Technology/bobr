@@ -583,9 +583,16 @@ func TestCatalogTools(t *testing.T) {
 		if c.Write != slices.Contains(required, "reason") {
 			t.Errorf("%s: write %v, required %v", tool.Name, c.Write, required)
 		}
-		if tool.Annotations.ReadOnlyHint == c.Write || tool.Annotations.DestructiveHint != c.Write {
-			t.Errorf("%s: write %v, annotations %+v", tool.Name, c.Write, tool.Annotations)
+		if tool.Annotations.ReadOnlyHint == (c.Write || c.Mutates) || tool.Annotations.DestructiveHint != c.Write {
+			t.Errorf("%s: write %v, mutates %v, annotations %+v", tool.Name, c.Write, c.Mutates, tool.Annotations)
 		}
+	}
+	// outcome_add stores an outcome without being an audited write: it is not read-only, and not destructive.
+	if a := byName["outcome_add"].Annotations; a.ReadOnlyHint || a.DestructiveHint {
+		t.Errorf("outcome_add: annotations %+v, want neither read-only nor destructive", a)
+	}
+	if a := byName["outcome_list"].Annotations; !a.ReadOnlyHint {
+		t.Errorf("outcome_list: annotations %+v, want read-only", a)
 	}
 
 	defer func() {
