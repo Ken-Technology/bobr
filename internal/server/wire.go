@@ -142,6 +142,7 @@ func Wire(cfg config.Config, st core.Store, log *slog.Logger, version string) (a
 	// cache: the response cache.
 	// The response cache (internal/respcache). Cache tasks 03 (single flight) and 05 (buckets) each add one option line.
 	cacheOpts := []respcache.Option{
+		respcache.WithSingleFlight(0),
 		respcache.WithBuckets(),
 	}
 	respCache, err := respcache.New(respcache.Config{Store: p.Store, Registry: p.Registry, Master: cfg.MasterKey,
@@ -208,6 +209,20 @@ func Wire(cfg config.Config, st core.Store, log *slog.Logger, version string) (a
 
 	// catalog: the model catalog.
 	p.Catalog = modelcat.New(modelcat.Options{Store: p.Store, Registry: p.Registry, Box: p.Box, Client: client, Clock: p.Clock, Log: log, Config: cfg})
+	// catalog: the scheduler runs every source that is due, one process at a time. A process's first round, at
+	// start, does nothing: the first fetch waits a minute, so a process that is starting (or a test server whose
+	// project is being made) fetches nothing before it is up.
+	fetchStarted := false // rounds of one job never overlap in a process
+	p.Jobs = append(p.Jobs, api.Job{Name: "catalog.fetch", Every: time.Minute, Run: func(ctx context.Context, a *api.API) error {
+		if !fetchStarted {
+			fetchStarted = true
+			return nil
+		}
+		if cat := a.Parts().Catalog; cat != nil {
+			return cat.FetchDue(ctx, a)
+		}
+		return nil
+	}})
 
 	// adapters: the vendor adapters beyond openai and anthropic.
 	p.MediaMaxBytes, p.SpeechMaxBytes, p.MediaFetchOff = cfg.MediaMaxBytes, cfg.SpeechMaxBytes, cfg.MediaFetchOff
