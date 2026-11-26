@@ -10,10 +10,12 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/Ken-Technology/bobr/internal/api"
 	"github.com/Ken-Technology/bobr/internal/catalog"
 	"github.com/Ken-Technology/bobr/internal/cli"
 	"github.com/Ken-Technology/bobr/internal/core"
@@ -30,10 +32,14 @@ import (
 const verdictDraft = `{"operation":"support.draft","primary":{"metric":"cost_per_call"},"guardrails":[{"metric":"error_rate","max_worse":0.02}]}`
 
 // verdictDemo is bobr with operation support.draft (default on small-1, concise with max_tokens 256) and the
-// draft experiment draft-concise.
+// draft experiment draft-concise. The report job is taken out, so only the test's reads compute and store reports:
+// a plain read answers the stored report, and a job round between a phase's start and the test's write of its
+// calls would store a report of the phase with no calls (no_control).
 func verdictDemo(t *testing.T) *servertest.Server {
 	t.Helper()
-	srv := servertest.Start(t)
+	srv := servertest.Start(t, func(p *api.Parts) {
+		p.Jobs = slices.DeleteFunc(p.Jobs, func(j api.Job) bool { return j.Name == "ab.report" })
+	})
 	srv.RegisterSlice(t, fakevendor.Start(t), nil)
 	verdictDo(t, srv, "PUT", "/admin/v1/objects/operation/support.draft", `{"spec":{"group":"support","type":"chat","settings":{"model":"small-1"},`+
 		`"variants":[{"name":"default","weight":100},{"name":"concise","weight":0,"settings":{"max_tokens":256}}]}}`)

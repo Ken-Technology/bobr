@@ -34,6 +34,7 @@ type Reply struct {
 	Usage        *Usage            // nil means what Vendor.UsageFor returns, else 12 prompt and 5 completion tokens
 	Stream       *StreamReply      // shapes a streamed answer, for a request whose body has "stream": true; nil means StreamReply{}
 	Path         string            // a queued reply with a Path is taken only by a request on exactly that path; the default ignores it
+	Contains     string            // a queued reply with Contains is taken only by a request whose body holds it, as a rule's Contains reads it; the default ignores it
 }
 
 // Usage is what a built answer reports, in OpenAI's terms: Prompt includes Cached, CacheWrite and CacheWriteLong,
@@ -187,7 +188,8 @@ func Start(t testing.TB) *Vendor {
 // Close stops the server and drops its connections.
 func (v *Vendor) Close() { _ = v.srv.Close() }
 
-// Script queues replies. Each request takes the next one its path matches; when none does, the default reply answers.
+// Script queues replies. Each request takes the next one its path and body match; when none does, the first rule it
+// matches answers, else the default reply.
 func (v *Vendor) Script(replies ...Reply) {
 	v.mu.Lock()
 	defer v.mu.Unlock()
@@ -324,14 +326,25 @@ func (v *Vendor) answered(req *Request) {
 	req.AnsweredAt = time.Now().UTC()
 }
 
-// take removes and returns the first queued reply for req's path; else it returns the answer of the first rule
-// req matches, else the default. The caller holds mu.
+// take removes and returns the first queued reply req matches (its Path and Contains); else it returns the answer
+// of the first rule req matches, else the default. The caller holds mu.
 func (v *Vendor) take(req *Request) Reply {
+	var b body
+	read := false // b is read on the first queued reply with Contains
 	for i, r := range v.queue {
-		if r.Path == "" || r.Path == req.Path {
-			v.queue = slices.Delete(v.queue, i, i+1)
-			return r
+		if r.Path != "" && r.Path != req.Path {
+			continue
 		}
+		if r.Contains != "" {
+			if !read {
+				b, read = readBody(req.Body), true
+			}
+			if !b.contains(r.Contains) {
+				continue
+			}
+		}
+		v.queue = slices.Delete(v.queue, i, i+1)
+		return r
 	}
 	if r, ok := v.rule(req); ok {
 		return r
