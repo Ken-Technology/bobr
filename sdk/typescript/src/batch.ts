@@ -1,7 +1,7 @@
 // Copyright 2026 The bobr Authors
 // SPDX-License-Identifier: Apache-2.0
 
-// Batch jobs (R17 of sdk/testcases/README.md): the client side of bobr's job routes. A job has no fallback: it
+// Batch jobs (R18 of sdk/testcases/README.md): the client side of bobr's job routes. A job has no fallback: it
 // needs bobr to track its vendor batches, so when bobr is down every method throws gateway_unreachable with
 // status 0, nothing is sent to a vendor and no ledger row is queued. Inputs are camelCase and go on the wire in
 // snake_case; outputs are bobr's JSON as sent, and a state or lane the SDK does not know stays a string (R14).

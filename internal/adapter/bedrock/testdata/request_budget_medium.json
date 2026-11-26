@@ -1,0 +1,45 @@
+{
+  "request": {
+    "messages": [
+      {
+        "role": "user",
+        "content": [
+          {
+            "type": "text",
+            "text": "Prove it."
+          }
+        ]
+      }
+    ],
+    "max_tokens": 16000,
+    "thinking": "medium"
+  },
+  "target": {
+    "vendor_model": "anthropic.claude-x-v1:0",
+    "thinking_budgets": {
+      "low": 1024,
+      "medium": 8192
+    }
+  },
+  "body": {
+    "messages": [
+      {
+        "role": "user",
+        "content": [
+          {
+            "text": "Prove it."
+          }
+        ]
+      }
+    ],
+    "inferenceConfig": {
+      "maxTokens": 16000
+    },
+    "additionalModelRequestFields": {
+      "thinking": {
+        "type": "enabled",
+        "budget_tokens": 8192
+      }
+    }
+  }
+}

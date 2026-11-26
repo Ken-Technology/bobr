@@ -35,7 +35,7 @@ import (
 	"github.com/Ken-Technology/bobr/sdk/testcases/runner"
 )
 
-// The reference driver: an in-process SDK that implements the rules R1 to R17 and P1 to P8 of sdk/testcases/README.md
+// The reference driver: an in-process SDK that implements the rules R1 to R18 and P1 to P8 of sdk/testcases/README.md
 // and the driver protocol, with net/http and nothing else of bobr but core.NewID for UUIDv7 ids. It must
 // not call bobr's packages for behavior, so it stays an honest model of an SDK in another language.
 
@@ -99,7 +99,7 @@ type msg struct {
 	Fallback       json.RawMessage `json:"fallback"`  // a text, or [{"role", "content"}]
 	Prompt         json.RawMessage `json:"prompt"`    // a prompt for prompt_render, a ref {name, label | version} for call and stream
 	Variables      map[string]any  `json:"variables"` // P6 and P7
-	// The batch ops (R17). The job spec's fields keep their wire names; a pointer or a zero value is left out.
+	// The batch ops (R18). The job spec's fields keep their wire names; a pointer or a zero value is left out.
 	Within         string   `json:"within"`
 	Deadline       string   `json:"deadline"`
 	Lanes          []string `json:"lanes"`
@@ -217,6 +217,12 @@ func (d *refDriver) dispatch(m msg) any {
 	case "flush":
 		d.c.prompts.wg.Wait() // P2: flush waits for every prompt refresh in flight
 		return map[string]any{"ok": true, "pending": d.c.flush()}
+	case "budget_check":
+		raw, err := d.c.checkBudgets(m)
+		if err != nil {
+			return fail(err)
+		}
+		return map[string]any{"ok": true, "check": raw}
 	case "batch_submit":
 		out, err := d.c.batchSubmit(m)
 		if err != nil {
@@ -622,8 +628,127 @@ func result(h http.Header) map[string]any {
 		"vendor": h.Get(core.HeaderVendor), "model": h.Get(core.HeaderModel), "variant": h.Get(core.HeaderVariant),
 		"cost_usd": nil, "fell_back": h.Get(core.HeaderFellBack) == "true", "via": "gateway",
 		"trace_id": h.Get(core.HeaderTraceID), "payer": h.Get(core.HeaderPayer), "privacy": h.Get(core.HeaderPrivacy),
-		"cache": cacheResult(h),
+		"cache": cacheResult(h), "budget": parseBudget(h.Get(core.HeaderBudget)),
 	}
+}
+
+// Of R17: a budget header's member key, a bare value (anything printable but a space or a quote), an action
+// token, a number and a whole number of at most 15 digits.
+var (
+	sfKey    = regexp.MustCompile(`^[a-z*][a-z0-9_.*-]*$`)
+	sfBare   = regexp.MustCompile(`^[!#-~]+$`)
+	sfToken  = regexp.MustCompile("^[A-Za-z*][!#$%&'*+.^_`|~0-9A-Za-z:/-]*$")
+	sfNumber = regexp.MustCompile(`^-?[0-9]+(\.[0-9]+)?$`)
+	sfWhole  = regexp.MustCompile(`^-?[0-9]{1,15}$`)
+)
+
+// parseBudget is R17: X-Bobr-Budget as the call answer's budget, or nil (JSON null) when there is none or it does
+// not parse. It never fails a call.
+func parseBudget(v string) map[string]any {
+	members, ok := sfMembers(v)
+	if !ok {
+		return nil
+	}
+	out := map[string]any{"bucket": "", "resets": nil}
+	var used, remaining bool
+	for _, mem := range members {
+		key, val, ok := strings.Cut(mem, "=")
+		if !ok || !sfKey.MatchString(key) {
+			return nil
+		}
+		str, quoted, ok := sfValue(val)
+		if !ok {
+			return nil
+		}
+		switch key {
+		case "name", "bucket":
+			if !quoted {
+				return nil
+			}
+			out[key] = str
+		case "action":
+			if !quoted && !sfToken.MatchString(str) {
+				return nil
+			}
+			out[key] = str
+		case "used", "remaining":
+			if quoted || !sfNumber.MatchString(str) {
+				return nil
+			}
+			f, err := strconv.ParseFloat(str, 64)
+			if err != nil {
+				return nil // too many digits for a float64
+			}
+			out[key] = f
+			used, remaining = used || key == "used", remaining || key == "remaining"
+		case "resets":
+			if quoted || !sfWhole.MatchString(str) {
+				return nil
+			}
+			out[key], _ = strconv.ParseInt(str, 10, 64)
+		}
+	}
+	if name, _ := out["name"].(string); name == "" || !used || !remaining {
+		return nil
+	}
+	if action, _ := out["action"].(string); action == "" {
+		return nil
+	}
+	return out
+}
+
+// sfMembers splits a header value into its members on the commas outside double quotes, each trimmed of spaces and
+// tabs. An empty value, an empty member or a quote left open does not parse.
+func sfMembers(v string) ([]string, bool) {
+	var members []string
+	start, quoted := 0, false
+	for i := 0; i < len(v); i++ {
+		switch {
+		case quoted && v[i] == '\\':
+			i++ // the escaped character
+		case v[i] == '"':
+			quoted = !quoted
+		case !quoted && v[i] == ',':
+			members = append(members, strings.Trim(v[start:i], " \t"))
+			start = i + 1
+		}
+	}
+	if quoted {
+		return nil, false
+	}
+	members = append(members, strings.Trim(v[start:], " \t"))
+	for _, m := range members {
+		if m == "" {
+			return nil, false
+		}
+	}
+	return members, true
+}
+
+// sfValue reads a member's value: a string in double quotes, with \" and \\ unescaped and nothing after the closing
+// quote, or a bare value (a token or a number). quoted tells which.
+func sfValue(v string) (s string, quoted, ok bool) {
+	if !strings.HasPrefix(v, `"`) {
+		return v, false, sfBare.MatchString(v)
+	}
+	var b strings.Builder
+	for i := 1; i < len(v); i++ {
+		switch c := v[i]; {
+		case c == '\\':
+			if i+1 == len(v) || (v[i+1] != '"' && v[i+1] != '\\') {
+				return "", true, false
+			}
+			i++
+			b.WriteByte(v[i])
+		case c == '"':
+			return b.String(), true, i == len(v)-1
+		case c < 0x20 || c > 0x7e:
+			return "", true, false
+		default:
+			b.WriteByte(c)
+		}
+	}
+	return "", true, false
 }
 
 // digits is a whole number of digits, as X-Bobr-Cache-Age must be to count.
@@ -776,6 +901,35 @@ func (c *refClient) resolve(m msg) (json.RawMessage, *sdkError) {
 	c.cache[cacheKey(m.Operation, m.Tenant, m.Entity, m.Variant, m.Pick, privacy)] = cached{Resolved: json.RawMessage(bytes.TrimSpace(b)), At: time.Now()}
 	c.save()
 	c.flush() // R11
+	return json.RawMessage(b), nil
+}
+
+// checkBudgets is R17's budget check: GET /admin/v1/budget-check with the operation, and the tenant and entity when
+// set. It answers bobr's JSON object as sent, or fails by R4. It is sent once, never falls back and posts no rows.
+func (c *refClient) checkBudgets(m msg) (json.RawMessage, *sdkError) {
+	q := url.Values{"operation": {m.Operation}}
+	for k, v := range map[string]string{"tenant": m.Tenant, "entity": m.Entity} {
+		if v != "" {
+			q.Set(k, v)
+		}
+	}
+	req, err := c.newRequest("GET", "/admin/v1/budget-check?"+q.Encode(), nil)
+	if err != nil {
+		return nil, err
+	}
+	resp, _, err := c.do(req)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return nil, readError(resp)
+	}
+	b, _ := io.ReadAll(resp.Body)
+	var obj map[string]any
+	if json.Unmarshal(b, &obj) != nil || obj == nil {
+		return nil, &sdkError{Code: "bad_response", Message: "bobr's budget check answer is not a JSON object", Status: 200}
+	}
 	return json.RawMessage(b), nil
 }
 
@@ -978,7 +1132,7 @@ func (c *refClient) direct(m msg) (map[string]any, *sdkError) {
 	res["via"], res["call_id"], res["vendor"], res["model"], res["variant"] = "direct", id, rv.Vendor, cfg.ModelName, cfg.Variant
 	res["payer"], res["privacy"] = "", "" // no bobr answer
 	res["trace_id"] = row["trace_id"]
-	res["cost_usd"], res["fell_back"] = cost, false
+	res["cost_usd"], res["fell_back"], res["budget"] = cost, false, nil // no header from bobr, so no budget mark
 	row["status"], row["finish_reason"], row["usage"], row["cost_usd"], row["cost_source"] = "ok", res["finish_reason"], usage, cost, source
 	return res, nil
 }
@@ -1735,7 +1889,7 @@ func TestRefPromptFileFromTheFuture(t *testing.T) {
 	}
 }
 
-// The batch limits of R17: rows and JSON body bytes per add request, and results per page.
+// The batch limits of R18: rows and JSON body bytes per add request, and results per page.
 const (
 	batchPageRows  = 10_000
 	batchPageBytes = 32 << 20
@@ -1751,7 +1905,7 @@ func jobPath(id, action string) string {
 	return p
 }
 
-// batch sends one request to a job route (R17) and reads the JSON object bobr answered. A job has no fallback: a
+// batch sends one request to a job route (R18) and reads the JSON object bobr answered. A job has no fallback: a
 // gateway that is down (R5) is gateway_unreachable with status 0, and nothing goes to a vendor. Any status but
 // 200 and 201 is R4's error.
 func (c *refClient) batch(method, path string, body any, query url.Values) (map[string]any, *sdkError) {
@@ -1826,7 +1980,7 @@ func batchPages(rows []map[string]any, pageRows int) [][]map[string]any {
 	return pages
 }
 
-// batchSubmit is R17's submit: create the job with no rows, add the rows in pages, start it, and with m.Wait
+// batchSubmit is R18's submit: create the job with no rows, add the rows in pages, start it, and with m.Wait
 // wait for its end. When an add or the start fails, it cancels the job once, ignores how that ends, and returns
 // the first error.
 func (c *refClient) batchSubmit(m msg) (map[string]any, *sdkError) {
@@ -1863,7 +2017,7 @@ func (c *refClient) batchSubmit(m msg) (map[string]any, *sdkError) {
 	return map[string]any{"job_id": id, "job": job, "added": added, "skipped": skipped}, nil
 }
 
-// batchWait is R17's wait: it reads the job after 1 second, then after each wait doubled up to 30 seconds, until
+// batchWait is R18's wait: it reads the job after 1 second, then after each wait doubled up to 30 seconds, until
 // the job is completed or canceled. A failed read is returned, never retried (R13).
 func (c *refClient) batchWait(id string) (map[string]any, *sdkError) {
 	for delay := time.Second; ; delay = min(2*delay, 30*time.Second) {
@@ -1878,7 +2032,7 @@ func (c *refClient) batchWait(id string) (map[string]any, *sdkError) {
 	}
 }
 
-// batchResults is R17's results: every page, by next_cursor, in the order bobr sent them.
+// batchResults is R18's results: every page, by next_cursor, in the order bobr sent them.
 func (c *refClient) batchResults(id, state string, limit int) ([]map[string]any, *sdkError) {
 	if limit <= 0 || limit > batchPageLimit {
 		limit = batchPageLimit
@@ -1992,4 +2146,51 @@ func TestRefCostCases(t *testing.T) {
 		ran++
 	}
 	t.Logf("%d cost cases ran", ran)
+}
+
+// TestRefParseBudget proves the reference driver reads what bobr writes (core.FormatBudgetHeader), and that a header
+// that does not parse is nil, as R17 says. The SDKs' own tests check the same values.
+func TestRefParseBudget(t *testing.T) {
+	resets := time.Unix(1764547200, 0)
+	for _, c := range []struct {
+		mark core.BudgetMark
+		want map[string]any
+	}{
+		{core.BudgetMark{Action: core.BudgetOver, Budget: "b1", Bucket: "tenant=t1", Used: 0.83, Remaining: 51.2, ResetsAt: &resets},
+			map[string]any{"name": "b1", "bucket": "tenant=t1", "used": 0.83, "remaining": 51.2, "resets": int64(1764547200), "action": "over"}},
+		{core.BudgetMark{Action: core.BudgetBlocked, Budget: `a "q" \ b, c`, Used: 1, Remaining: 0},
+			map[string]any{"name": `a "q" \ b, c`, "bucket": "", "used": 1.0, "remaining": 0.0, "resets": nil, "action": "blocked"}},
+		{core.BudgetMark{Action: "some new action", Budget: "b2", Used: 1.2344, Remaining: -3},
+			map[string]any{"name": "b2", "bucket": "", "used": 1.234, "remaining": -3.0, "resets": nil, "action": "some new action"}},
+	} {
+		h := core.FormatBudgetHeader(&c.mark)
+		if got := parseBudget(h); fmt.Sprint(got) != fmt.Sprint(c.want) {
+			t.Errorf("parseBudget(%q) = %v, want %v", h, got, c.want)
+		}
+	}
+	if got := parseBudget(`name="a \"b\" \\ c, d", used=0, remaining=-1.5, resets=-1, action="switched", later=?1, x=:aGk=:`); fmt.Sprint(got) !=
+		fmt.Sprint(map[string]any{"name": `a "b" \ c, d`, "bucket": "", "used": 0.0, "remaining": -1.5, "resets": int64(-1), "action": "switched"}) {
+		t.Errorf("escapes, a quoted action and unknown keys: %v", got)
+	}
+	if got := parseBudget("\tname=\"b1\" ,used=1,remaining=2,action=some-new:value/1"); got["action"] != "some-new:value/1" || got["name"] != "b1" {
+		t.Errorf("spaces around members and a token action: %v", got)
+	}
+	for _, bad := range []string{
+		"", " ", "garbage", `name="b1"`,
+		`used=1, remaining=2, action=over`, `name="", used=1, remaining=2, action=over`,
+		`name="b1", used=1, remaining=2`, `name="b1", used=1, remaining=2, action=""`,
+		`name=b1, used=1, remaining=2, action=over`, `name="b1", bucket=t1, used=1, remaining=2, action=over`,
+		`name="b1", used="1", remaining=2, action=over`, `name="b1", used=1, remaining=lots, action=over`,
+		`name="b1", used=1e3, remaining=2, action=over`, `name="b1", used=.5, remaining=2, action=over`,
+		`name="b1", used=1, remaining=2, resets=1.5, action=over`, `name="b1", used=1, remaining=2, resets=1234567890123456, action=over`,
+		`name="b1", used=1, remaining=2, action=1over`, `name="b1, used=1, remaining=2, action=over`,
+		`name="b\1", used=1, remaining=2, action=over`, `name="b1"x, used=1, remaining=2, action=over`,
+		"name=\"bé1\", used=1, remaining=2, action=over", `name="b1", used=1, remaining=2, action=over,`,
+		`Name="b1", used=1, remaining=2, action=over`, `name = "b1", used=1, remaining=2, action=over`,
+		`name="b1", used=1` + strings.Repeat("0", 400) + `, remaining=2, action=over`,
+	} {
+		if got := parseBudget(bad); got != nil {
+			t.Errorf("parseBudget(%q) = %v, want nil", bad, got)
+		}
+	}
 }

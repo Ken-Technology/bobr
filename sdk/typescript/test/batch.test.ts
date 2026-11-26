@@ -1,7 +1,7 @@
 // Copyright 2026 The bobr Authors
 // SPDX-License-Identifier: Apache-2.0
 
-// Batch jobs (R17): bobr.batch against a fake fetch.
+// Batch jobs (R18): bobr.batch against a fake fetch.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { Bobr, BobrError, type BatchRow } from "../src/index.js";

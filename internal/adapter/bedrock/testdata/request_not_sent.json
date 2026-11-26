@@ -1,0 +1,53 @@
+{
+  "request": {
+    "messages": [
+      {
+        "role": "user",
+        "content": [
+          {
+            "type": "text",
+            "text": "Hi"
+          }
+        ]
+      }
+    ],
+    "prompt_cache_key": "k1",
+    "format": "openai",
+    "extra": {
+      "user": "u-1",
+      "metadata": {
+        "a": "b"
+      }
+    },
+    "system": [
+      {
+        "type": "text",
+        "text": "Sys.",
+        "cache": {
+          "ttl_seconds": 300
+        }
+      }
+    ]
+  },
+  "target": {
+    "vendor_model": "anthropic.claude-x-v1:0",
+    "service_tier": "priority"
+  },
+  "body": {
+    "messages": [
+      {
+        "role": "user",
+        "content": [
+          {
+            "text": "Hi"
+          }
+        ]
+      }
+    ],
+    "system": [
+      {
+        "text": "Sys."
+      }
+    ]
+  }
+}
