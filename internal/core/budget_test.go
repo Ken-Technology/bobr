@@ -60,6 +60,15 @@ func TestBudgetSpecRefused(t *testing.T) {
 		keys[i] = fmt.Sprintf(`"t%d":2`, i)
 	}
 	tooMany := `{"limit":1,"split_by":["tenant"],"bucket_limits":{` + strings.Join(keys, ",") + `}}`
+	const until = `"until":"2099-01-01T00:00:00Z"`
+	entries := make([]string, 21)
+	for i := range entries {
+		entries[i] = fmt.Sprintf(`{"models":["m%d"],%s}`, i, until)
+	}
+	models := make([]string, 51)
+	for i := range models {
+		models[i] = fmt.Sprintf(`"m%d"`, i)
+	}
 	for _, c := range []struct {
 		name, spec, want string
 	}{
@@ -104,6 +113,15 @@ func TestBudgetSpecRefused(t *testing.T) {
 			"switch_to: switch_to needs a budget on what the call is, not on a vendor or payer"},
 		{"switch_to split by vendor", `{"limit":1,"split_by":["vendor"],"switch_to":"small-2"}`,
 			"switch_to: switch_to needs a budget on what the call is, not on a vendor or payer"},
+		{"exempt with no models", `{"limit":1,"exempt":[{"models":[],` + until + `}]}`, "exempt[0].models: must name 1 to 50 models, got 0"},
+		{"exempt model name", `{"limit":1,"exempt":[{"models":["Bad Name"],` + until + `}]}`, `exempt[0].models: "Bad Name" is not a model name`},
+		{"exempt model twice", `{"limit":1,"exempt":[{"models":["m1"],` + until + `},{"models":["m1","m1"],` + until + `}]}`,
+			"exempt[1].models: names m1 twice"},
+		{"exempt with no until", `{"limit":1,"exempt":[{"models":["m1"]}]}`, "exempt[0].until: is required"},
+		{"21 exempt entries", `{"limit":1,"exempt":[` + strings.Join(entries, ",") + `]}`, "exempt: may hold at most 20 entries, got 21"},
+		{"51 exempt models", `{"limit":1,"exempt":[{"models":[` + strings.Join(models, ",") + `],` + until + `}]}`,
+			"exempt[0].models: must name 1 to 50 models, got 51"},
+		{"exempt unknown field", `{"limit":1,"exempt":[{"models":["m1"],` + until + `,"from":"2026-01-01T00:00:00Z"}]}`, `"from"`},
 		{"unknown field", `{"limits":1}`, `"limits"`},
 	} {
 		t.Run(c.name, func(t *testing.T) {

@@ -72,6 +72,7 @@ export const CALL_FACETS: Facet[] = [
   { key: 'outcome', label: 'outcome', values: ['ok', 'failed', 'refused'] },
   { key: 'tier', label: 'tier', check: (v) => (/^[1-9]\d*$/.test(v) ? undefined : 'tier takes a whole number from 1.') },
   { key: 'tenant', label: 'tenant' },
+  { key: 'job_id', label: 'batch job' },
   { key: 'payer', label: 'payer', values: ['operator', 'tenant'] },
   { key: 'since', label: 'since', check: when('since') },
   { key: 'until', label: 'until', check: when('until') },

@@ -1,0 +1,13 @@
+{
+  "name": "evaluation_ok",
+  "description": "POST /evaluate answers one valid verdict per item and question.",
+  "type": "evaluation",
+  "method": "POST",
+  "path": "/evaluate",
+  "body": {
+    "model": "wire-check",
+    "items": [{"id": "i1", "text": "A tool for payroll."}],
+    "questions": [{"id": "q1", "kind": "boolean", "instructions": "Is it software?"}]
+  },
+  "expect": {"status": 200, "answer": "evaluation"}
+}

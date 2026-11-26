@@ -1,0 +1,14 @@
+{
+  "name": "chat_stream_ok",
+  "description": "POST /chat/stream answers server-sent events of chat chunks, with text, ending with data: [DONE].",
+  "type": "chat",
+  "method": "POST",
+  "path": "/chat/stream",
+  "body": {
+    "model": "wire-check",
+    "messages": [{"role": "user", "content": [{"type": "text", "text": "Say hello."}]}],
+    "max_tokens": 16,
+    "stream": true
+  },
+  "expect": {"status": 200, "answer": "chat_stream"}
+}
