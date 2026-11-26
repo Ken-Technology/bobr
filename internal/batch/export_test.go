@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"slices"
 	"testing"
+	"time"
 
 	"github.com/Ken-Technology/bobr/internal/api"
 	"github.com/Ken-Technology/bobr/internal/core"
@@ -64,4 +65,22 @@ func SecondProcess(p api.BatchParts) api.Job {
 	other := &Env{Deps: e.Deps, Box: e.Box, Steps: e.Steps, Node: nodeName(), adapters: e.adapters}
 	other.api.Store(e.API())
 	return (&Batch{env: other}).Job()
+}
+
+// NoExecutor is the default Executor step, which fails each row of a sync or flex chunk; a test that checks the
+// round without running calls sets it back with SetStep.
+var NoExecutor Executor = noExecutor{}
+
+// NewExecutor is the sync and flex executor with workers slots in the process.
+func NewExecutor(workers int) Executor { return newExecutor(workers) }
+
+// ExecutorOf is the Executor step of the server whose batch parts p are.
+func ExecutorOf(p api.BatchParts) Executor { return envOf(p).Steps.Executor }
+
+// ExecCap is the cap the server's executor puts now on route entry (vendor/vendor_model@lane) with limit.
+func ExecCap(p api.BatchParts, entry string, limit int, now time.Time) int {
+	x := envOf(p).Steps.Executor.(*executor)
+	x.mu.Lock()
+	defer x.mu.Unlock()
+	return x.capOf(entry, limit, now)
 }
