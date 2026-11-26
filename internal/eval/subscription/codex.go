@@ -10,22 +10,28 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"sync"
 )
 
 // codex runs the Codex CLI's exec with its JSON events, reading the prompt from standard input, in a
 // read-only sandbox. --ignore-user-config keeps config.toml out, so no model provider with a key of its
-// own can come back; --ephemeral keeps the prompt out of its session files. Its proof is codex login
-// status reporting a ChatGPT sign-in.
-type codex struct{}
-
-func (codex) args(p Prompt, _ string) []string {
-	return []string{"exec", "--json", "--skip-git-repo-check", "--sandbox", "read-only", "--ignore-user-config",
-		"--ephemeral", "--model", p.Model, "-"}
+// own can come back; --ephemeral keeps the prompt out of its session files. Disabling shell_tool (and
+// unified_exec, its PTY form) takes its shell away, so case text cannot make it read files on this machine
+// into its answer, and the eval measures the model rather than its tool use. Its proof is codex login
+// status reporting a ChatGPT sign-in: Check runs it, and a Runner runs it again before its first call.
+type codex struct {
+	mu     sync.Mutex
+	proven bool // an earlier call's proof passed
 }
 
-func (codex) stdin(p Prompt) string { return textPrompt(p) }
+func (*codex) args(p Prompt, _ string) []string {
+	return []string{"exec", "--json", "--skip-git-repo-check", "--sandbox", "read-only", "--ignore-user-config",
+		"--ephemeral", "--disable", "shell_tool", "--disable", "unified_exec", "--model", p.Model, "-"}
+}
 
-func (codex) strip(name string) bool {
+func (*codex) stdin(p Prompt) string { return textPrompt(p) }
+
+func (*codex) strip(name string) bool {
 	return name == "OPENAI_API_KEY" || name == "OPENAI_BASE_URL" || strings.HasPrefix(name, "CODEX_")
 }
 
@@ -34,7 +40,7 @@ const codexChatGPT = "Logged in using ChatGPT"
 
 // proof runs codex login status, which prints on standard error. It never repeats the status line,
 // which for an API key holds part of the key.
-func (codex) proof(ctx context.Context, r *Runner) (string, error) {
+func (*codex) proof(ctx context.Context, r *Runner) (string, error) {
 	out, err := r.exec(ctx, []string{"login", "status"}, "", true, nil)
 	var chatGPT, apiKey, none, other bool
 	for line := range strings.SplitSeq(string(out), "\n") {
@@ -65,6 +71,24 @@ func (codex) proof(ctx context.Context, r *Runner) (string, error) {
 	return "login status reports no ChatGPT sign-in", proofFail("codex: login status does not report a ChatGPT sign-in")
 }
 
+// proveCall proves the sign-in before a Runner's first call, so a Run fails closed even when its caller
+// never called Check. A pass is kept for the Runner's later calls; a failure is not.
+func (c *codex) proveCall(ctx context.Context, r *Runner, _ Prompt) error {
+	c.mu.Lock()
+	done := c.proven
+	c.mu.Unlock()
+	if done {
+		return nil
+	}
+	if _, err := c.proof(ctx, r); err != nil {
+		return err
+	}
+	c.mu.Lock()
+	c.proven = true
+	c.mu.Unlock()
+	return nil
+}
+
 // codexEvent is the part of an exec --json line this package reads.
 type codexEvent struct {
 	Type  string `json:"type"`
@@ -84,7 +108,7 @@ type codexEvent struct {
 
 // parse reads the last agent message and the turn's usage. Codex counts cached tokens inside input and
 // reasoning inside output, as OpenAI does; the Usage holds them apart, as bobr's OpenAI adapter does.
-func (codex) parse(stdout []byte) (Answer, error) {
+func (*codex) parse(stdout []byte) (Answer, error) {
 	var (
 		a     Answer
 		found bool

@@ -98,10 +98,21 @@ type watcher interface {
 	watch(line []byte) error
 }
 
-// callProver is a tool that proves something about each prompt before its call starts: opencode proves
-// the sign-in of the prompt's provider.
+// callProver is a tool that proves something about each prompt before its call starts: codex proves its
+// sign-in before a Runner's first call, opencode the sign-in of the prompt's provider.
 type callProver interface {
 	proveCall(ctx context.Context, r *Runner, p Prompt) error
+}
+
+// systemFiler is a tool that reads the system text from a file (claude). The others take it on standard
+// input, so no file is written for them.
+type systemFiler interface {
+	systemFromFile()
+}
+
+// envAdder is a tool that adds variables to the child's environment after the filter: opencode's config.
+type envAdder interface {
+	addEnv() []string
 }
 
 // Runner runs one tool. It is safe for concurrent use and holds the bounds.
@@ -125,7 +136,7 @@ func New(name string, getenv func(string) string) (*Runner, error) {
 	case Claude:
 		t = claude{}
 	case Codex:
-		t = codex{}
+		t = &codex{}
 	case OpenCode:
 		t = &opencode{proven: map[string]bool{}}
 	default:
@@ -137,18 +148,19 @@ func New(name string, getenv func(string) string) (*Runner, error) {
 	envName := "BOBR_RUNNER_" + strings.ToUpper(name) + "_BIN"
 	bin := getenv(envName)
 	if bin == "" {
-		found, err := exec.LookPath(name)
-		if err != nil {
+		bin = name
+	}
+	// LookPath takes a path as it is and looks a bare name up on PATH, so BOBR_RUNNER_<NAME>_BIN may be either.
+	found, err := exec.LookPath(bin)
+	if err != nil {
+		if bin == name {
 			return nil, notInstalled(fmt.Sprintf("%s is not installed: no %s on PATH, and %s is not set", name, name, envName))
 		}
-		bin = found
+		return nil, notInstalled(fmt.Sprintf("%s is not installed: %s (%s) is not an executable file on PATH or at that path", name, bin, envName))
 	}
-	abs, err := filepath.Abs(bin) // the child runs in another folder, so a relative path would not resolve
+	abs, err := filepath.Abs(found) // the child runs in another folder, so a relative path would not resolve
 	if err != nil {
 		return nil, notInstalled(fmt.Sprintf("%s is not installed: %s: %v", name, envName, err))
-	}
-	if st, err := os.Stat(abs); err != nil || st.IsDir() || st.Mode()&0o111 == 0 {
-		return nil, notInstalled(fmt.Sprintf("%s is not installed: %s is not an executable file", name, abs))
 	}
 	return &Runner{name: name, bin: abs, tool: t, environ: os.Environ, slots: make(chan struct{}, maxAtOnce),
 		timeout: callTimeout, wait: retryWait}, nil
@@ -219,8 +231,8 @@ func (r *Runner) Run(ctx context.Context, p Prompt) (Answer, error) {
 	return Answer{}, fmt.Errorf("%s: %d attempts failed; the last: %w", r.name, attempts, last)
 }
 
-// once is one attempt: it waits for a slot, writes the system text to a file in a folder of its own,
-// starts the tool and reads its answer.
+// once is one attempt: it waits for a slot, writes the system text to a file in a folder of its own when
+// the tool reads it from one, starts the tool and reads its answer.
 func (r *Runner) once(ctx context.Context, p Prompt) (Answer, error) {
 	select {
 	case r.slots <- struct{}{}:
@@ -228,14 +240,17 @@ func (r *Runner) once(ctx context.Context, p Prompt) (Answer, error) {
 		return Answer{}, ctx.Err()
 	}
 	defer func() { <-r.slots }()
-	dir, err := os.MkdirTemp("", "bobr-runner-system-*")
-	if err != nil {
-		return Answer{}, fmt.Errorf("%s: %w", r.name, err)
-	}
-	defer os.RemoveAll(dir)
-	systemFile := filepath.Join(dir, "system.txt")
-	if err := os.WriteFile(systemFile, []byte(p.System), 0o600); err != nil {
-		return Answer{}, fmt.Errorf("%s: %w", r.name, err)
+	systemFile := ""
+	if _, ok := r.tool.(systemFiler); ok {
+		dir, err := os.MkdirTemp("", "bobr-runner-system-*")
+		if err != nil {
+			return Answer{}, fmt.Errorf("%s: %w", r.name, err)
+		}
+		defer os.RemoveAll(dir)
+		systemFile = filepath.Join(dir, "system.txt")
+		if err := os.WriteFile(systemFile, []byte(p.System), 0o600); err != nil {
+			return Answer{}, fmt.Errorf("%s: %w", r.name, err)
+		}
 	}
 	var watch func([]byte) error
 	if w, ok := r.tool.(watcher); ok {
@@ -311,16 +326,20 @@ func (r *Runner) exec(ctx context.Context, args []string, stdin string, both boo
 	return out, nil
 }
 
-// env answers the child's environment: the process's own without the variables the tool strips, and
-// with PWD set to the working folder (opencode reads its folder from PWD).
+// env answers the child's environment: the process's own without bobr's own settings (BOBR_*, the CLI's
+// key among them, which no tool needs) and the variables the tool strips, then the variables the tool
+// adds, and PWD set to the working folder (opencode reads its folder from PWD).
 func (r *Runner) env(dir string) []string {
 	var out []string
 	for _, kv := range r.environ() {
 		k, _, _ := strings.Cut(kv, "=")
-		if k == "PWD" || r.tool.strip(k) {
+		if k == "PWD" || strings.HasPrefix(k, "BOBR_") || r.tool.strip(k) {
 			continue
 		}
 		out = append(out, kv)
+	}
+	if a, ok := r.tool.(envAdder); ok {
+		out = append(out, a.addEnv()...)
 	}
 	return append(out, "PWD="+dir)
 }

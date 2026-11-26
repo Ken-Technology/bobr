@@ -5,7 +5,6 @@ package subscription_test
 
 import (
 	"os/exec"
-	"path"
 	"slices"
 	"strings"
 	"testing"
@@ -18,11 +17,12 @@ const subscriptionPkg = "github.com/Ken-Technology/bobr/internal/eval/subscripti
 func TestServerNeverImportsRunners(t *testing.T) {
 	isRunners := func(p string) bool { return p == subscriptionPkg || strings.HasPrefix(p, subscriptionPkg+"/") }
 
-	// The roots are the server's and the API's packages, less their test support: servertest boots the
-	// server for tests and drives it through the CLI, so it imports the CLI, as any client may.
+	// The roots are the server's and the API's packages, less servertest: it boots the server for tests and
+	// drives it through the CLI, so it imports the CLI, as any client may.
+	const servertest = "github.com/Ken-Technology/bobr/internal/server/servertest"
 	var roots []string
 	for _, p := range strings.Fields(goList(t, "list", "./internal/server/...", "./internal/api/...")) {
-		if !strings.HasSuffix(path.Base(p), "test") {
+		if p != servertest {
 			roots = append(roots, p)
 		}
 	}

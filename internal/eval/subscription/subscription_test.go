@@ -9,8 +9,10 @@ import (
 	"crypto/sha256"
 	"encoding/binary"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -142,6 +144,44 @@ func TestClaudeProofFailsClosed(t *testing.T) {
 	}
 }
 
+// claude's check and a call whose init event shows an API key stop the process as soon as the init event
+// is read, before any answer: the fake prints init, then sleeps 5s, and is killed before it logs an end.
+func TestClaudeStopsAtInit(t *testing.T) {
+	logPath := fakeEnv(t)
+	t.Setenv("FAKE_RUNNER_SLEEP", "5s")
+	ctx := context.Background()
+	r := newRunner(t, subscription.Claude)
+	stoppedAtInit := func(what string, start time.Time) {
+		t.Helper()
+		if d := time.Since(start); d > 2*time.Second {
+			t.Errorf("%s took %s; want it stopped at the init event", what, d)
+		}
+		raw, err := os.ReadFile(logPath)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Remove(logPath); err != nil {
+			t.Fatal(err)
+		}
+		if s, e := strings.Count(string(raw), "start "), strings.Count(string(raw), "end "); s != 1 || e != 0 {
+			t.Errorf("%s: %d starts and %d ends in the log; want 1 start and no end", what, s, e)
+		}
+	}
+
+	start := time.Now()
+	if p, err := r.Check(ctx); err != nil || !p.Subscription {
+		t.Errorf("Check = %+v, %v", p, err)
+	}
+	stoppedAtInit("Check", start)
+
+	t.Setenv("FAKE_RUNNER_API_KEY_SOURCE", "ANTHROPIC_API_KEY")
+	start = time.Now()
+	if _, err := r.Run(ctx, ask); !errors.Is(err, subscription.ErrProof) {
+		t.Errorf("Run with an API key: %v; want ErrProof", err)
+	}
+	stoppedAtInit("Run with an API key", start)
+}
+
 func TestCodexAndOpenCode(t *testing.T) {
 	logPath := fakeEnv(t)
 	ctx := context.Background()
@@ -217,9 +257,95 @@ func TestCodexAndOpenCode(t *testing.T) {
 	}
 }
 
+// A codex Run proves the sign-in itself, so a caller that never calls Check still fails closed.
+func TestCodexRunProvesWithoutCheck(t *testing.T) {
+	logPath := fakeEnv(t)
+	ctx := context.Background()
+	t.Setenv("FAKE_RUNNER_LOGIN", "Logged in using an API key - sk-fake***1234")
+	r := newRunner(t, subscription.Codex)
+	_, err := r.Run(ctx, subscription.Prompt{Model: "small-1", User: "Hi"})
+	if !errors.Is(err, subscription.ErrProof) || !strings.Contains(err.Error(), "API key") || strings.Contains(err.Error(), "sk-") {
+		t.Errorf("Run with an API key and no Check: %v; want ErrProof naming an API key and no part of it", err)
+	}
+	if n := starts(t, logPath); n != 0 {
+		t.Errorf("Run started %d calls without a proof; want 0", n)
+	}
+	// A failed proof is not kept: once signed in with ChatGPT, the same Runner proves and answers.
+	t.Setenv("FAKE_RUNNER_LOGIN", "Logged in using ChatGPT")
+	if a, err := r.Run(ctx, subscription.Prompt{Model: "small-1", User: "Hi"}); err != nil || a.Text != "GOOD reply" {
+		t.Errorf("Run signed in with ChatGPT = %+v, %v", a, err)
+	}
+	if n := starts(t, logPath); n != 1 {
+		t.Errorf("%d starts, want 1", n)
+	}
+}
+
+// opencode allows every tool by default, so each call runs as an agent of bobr's own that denies them
+// all, through OPENCODE_CONFIG_CONTENT; the person's own config variables never reach it.
+func TestOpenCodeDeniesEveryTool(t *testing.T) {
+	t.Setenv("OPENCODE_CONFIG_CONTENT", `{"permission": {"*": "allow"}}`)
+	t.Setenv("OPENCODE_CONFIG", filepath.Join(t.TempDir(), "opencode.json"))
+	t.Setenv("OPENCODE_CONFIG_DIR", t.TempDir())
+	t.Setenv("OPENCODE_PERMISSION", `{"bash": "allow"}`)
+	r := newRunner(t, subscription.OpenCode)
+	var contents []string
+	for _, kv := range subscription.EnvOf(r, t.TempDir()) {
+		k, v, _ := strings.Cut(kv, "=")
+		switch k {
+		case "OPENCODE_CONFIG", "OPENCODE_CONFIG_DIR", "OPENCODE_PERMISSION":
+			t.Errorf("the child's environment has %s", k)
+		case "OPENCODE_CONFIG_CONTENT":
+			contents = append(contents, v)
+		}
+	}
+	if len(contents) != 1 {
+		t.Fatalf("the child's environment has %d OPENCODE_CONFIG_CONTENT, want 1", len(contents))
+	}
+	var cfg struct {
+		Permission map[string]string `json:"permission"`
+		Agent      map[string]struct {
+			Mode       string            `json:"mode"`
+			Permission map[string]string `json:"permission"`
+		} `json:"agent"`
+	}
+	if err := json.Unmarshal([]byte(contents[0]), &cfg); err != nil {
+		t.Fatalf("OPENCODE_CONFIG_CONTENT is not JSON: %v\n%s", err, contents[0])
+	}
+	args := subscription.ArgsOf(r, subscription.Prompt{Model: "acme/model-1"}, "")
+	i := slices.Index(args, "--agent")
+	if i < 0 || i+1 >= len(args) {
+		t.Fatalf("args %q name no --agent", args)
+	}
+	// The agent's only rule, "*": "deny", is the last rule opencode checks, so it denies every tool.
+	if a, ok := cfg.Agent[args[i+1]]; !ok || a.Mode != "primary" || !maps.Equal(a.Permission, map[string]string{"*": "deny"}) {
+		t.Errorf("agent %q in the config = %+v (found %v); want a primary agent whose permission is only \"*\": \"deny\"", args[i+1], a, ok)
+	}
+	// The top-level rules deny "*" and each built-in tool by name too.
+	for _, tool := range []string{"*", "bash", "edit", "write", "read", "glob", "grep", "list", "lsp", "webfetch", "websearch", "task",
+		"skill", "todowrite", "question", "external_directory"} {
+		if cfg.Permission[tool] != "deny" {
+			t.Errorf("top-level permission %q = %q, want deny", tool, cfg.Permission[tool])
+		}
+	}
+	for tool, action := range cfg.Permission {
+		if action != "deny" {
+			t.Errorf("top-level permission %q = %q, want deny", tool, action)
+		}
+	}
+	// The other runners get no opencode config.
+	for _, name := range []string{subscription.Claude, subscription.Codex} {
+		for _, kv := range subscription.EnvOf(newRunner(t, name), t.TempDir()) {
+			if strings.HasPrefix(kv, "OPENCODE_CONFIG_CONTENT="+contents[0]) {
+				t.Errorf("%s gets bobr's opencode config", name)
+			}
+		}
+	}
+}
+
 func TestEnvironmentStripped(t *testing.T) {
 	fakeEnv(t)
-	set := []string{"ANTHROPIC_API_KEY", "ANTHROPIC_BASE_URL", "CLAUDE_CODE_USE_BEDROCK", "OPENAI_API_KEY", "OPENAI_BASE_URL", "CODEX_API_KEY", "GROQ_API_KEY"}
+	set := []string{"ANTHROPIC_API_KEY", "ANTHROPIC_BASE_URL", "CLAUDE_CODE_USE_BEDROCK", "OPENAI_API_KEY", "OPENAI_BASE_URL", "CODEX_API_KEY", "GROQ_API_KEY",
+		"BOBR_KEY"}
 	for _, k := range set {
 		t.Setenv(k, "fake-value")
 	}
@@ -230,9 +356,12 @@ func TestEnvironmentStripped(t *testing.T) {
 		runner, model string
 		gone          func(name string) bool
 	}{
-		{"claude", "haiku", func(n string) bool { return slices.Contains(set[:3], n) }},
-		{"codex", "small-1", func(n string) bool { return slices.Contains(set[3:6], n) }},
-		{"opencode", "acme/model-1", func(n string) bool { return strings.HasSuffix(n, "_API_KEY") || strings.HasSuffix(n, "_BASE_URL") }},
+		// No runner gets bobr's own settings (BOBR_*), the CLI's key among them.
+		{"claude", "haiku", func(n string) bool { return slices.Contains(set[:3], n) || strings.HasPrefix(n, "BOBR_") }},
+		{"codex", "small-1", func(n string) bool { return slices.Contains(set[3:6], n) || strings.HasPrefix(n, "BOBR_") }},
+		{"opencode", "acme/model-1", func(n string) bool {
+			return strings.HasSuffix(n, "_API_KEY") || strings.HasSuffix(n, "_BASE_URL") || strings.HasPrefix(n, "BOBR_")
+		}},
 	} {
 		if _, err := newRunner(t, c.runner).Run(ctx, subscription.Prompt{Model: c.model, User: "Hi"}); err != nil {
 			t.Fatalf("%s Run: %v", c.runner, err)
@@ -262,6 +391,9 @@ func TestEnvironmentStripped(t *testing.T) {
 		}
 		if !names["HOME"] || !names["PATH"] || !names["cwd-entries 0"] {
 			t.Errorf("%s: dump %q; want HOME, PATH and cwd-entries 0", c.runner, raw)
+		}
+		if want := c.runner == "opencode"; names["OPENCODE_CONFIG_CONTENT"] != want {
+			t.Errorf("%s: OPENCODE_CONFIG_CONTENT in the child's environment is %v, want %v", c.runner, names["OPENCODE_CONFIG_CONTENT"], want)
 		}
 		if _, err := os.Stat(cwd); cwd == "" || !errors.Is(err, os.ErrNotExist) {
 			t.Errorf("%s: the working folder %q is still there after the call (%v)", c.runner, cwd, err)
@@ -393,6 +525,24 @@ func TestNotInstalled(t *testing.T) {
 	if !errors.Is(err, subscription.ErrNotInstalled) || !strings.Contains(err.Error(), "claude is not installed") {
 		t.Errorf("New with a missing binary: %v; want claude is not installed", err)
 	}
+	// A bare name in BOBR_RUNNER_<NAME>_BIN is looked up on PATH, not in the current folder.
+	bin := t.TempDir()
+	if err := os.Symlink(fakeBin, filepath.Join(bin, "claude-beta")); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin)
+	r, err := subscription.New(subscription.Claude, func(k string) string {
+		if k == "BOBR_RUNNER_CLAUDE_BIN" {
+			return "claude-beta"
+		}
+		return ""
+	})
+	if err != nil {
+		t.Fatalf("New with a bare name on PATH: %v", err)
+	}
+	if p, err := r.Check(context.Background()); err != nil || p.Version != "fake-runner 1.0.0" {
+		t.Errorf("Check of a binary found on PATH = %+v, %v", p, err)
+	}
 	if _, err := subscription.New("gemini", func(string) string { return "" }); err == nil || errors.Is(err, subscription.ErrNotInstalled) {
 		t.Errorf("New(gemini): %v; want an unknown runner error", err)
 	}
@@ -405,8 +555,9 @@ func TestArgs(t *testing.T) {
 	want := map[string][]string{
 		"claude": {"-p", "--safe-mode", "--setting-sources", "", "--model", "haiku", "--output-format", "stream-json", "--verbose",
 			"--tools", "", "--system-prompt-file", "/tmp/s/system.txt", "--no-session-persistence", "--disable-slash-commands"},
-		"codex":    {"exec", "--json", "--skip-git-repo-check", "--sandbox", "read-only", "--ignore-user-config", "--ephemeral", "--model", "haiku", "-"},
-		"opencode": {"run", "--model", "haiku", "--format", "json"},
+		"codex": {"exec", "--json", "--skip-git-repo-check", "--sandbox", "read-only", "--ignore-user-config", "--ephemeral",
+			"--disable", "shell_tool", "--disable", "unified_exec", "--model", "haiku", "-"},
+		"opencode": {"run", "--model", "haiku", "--agent", "bobr-eval", "--format", "json"},
 	}
 	for _, name := range subscription.Names() {
 		got := subscription.ArgsOf(newRunner(t, name), ask, "/tmp/s/system.txt")

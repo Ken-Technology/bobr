@@ -15,25 +15,50 @@ import (
 	"sync"
 )
 
-// opencode runs opencode's run with its JSON events, reading the prompt from standard input. Its proof
-// is its auth store, read as opencode reads it: the JSON in OPENCODE_AUTH_CONTENT when that is set and
-// parses, else auth.json in the data folder opencode debug paths names. A provider signed in with OAuth
-// is a subscription; an API key or a well-known token is not. Check passes when one provider is signed in
-// with OAuth; each call proves its own provider before it starts.
+// opencode runs opencode's run with its JSON events, reading the prompt from standard input, as an agent
+// of our own that may use no tool (see opencodeConfig). Its proof is its auth store, read as opencode
+// reads it: the JSON in OPENCODE_AUTH_CONTENT when that is set and parses, else auth.json in the data
+// folder opencode debug paths names. A provider signed in with OAuth is a subscription; an API key or a
+// well-known token is not. Check passes when one provider is signed in with OAuth; each call proves its
+// own provider before it starts.
 type opencode struct {
 	mu     sync.Mutex
 	proven map[string]bool // providers proven by an earlier call
 }
 
+// opencodeAgent is the agent every call runs as; opencodeConfig defines it.
+const opencodeAgent = "bobr-eval"
+
+// opencodeConfig is the config every call gets in OPENCODE_CONFIG_CONTENT. opencode allows every tool by
+// default ("*": "allow"), so without it case text could make the model run commands, edit files or fetch
+// pages on this machine. opencode reads OPENCODE_CONFIG_CONTENT after its global and project config files,
+// checks permission rules last match first, and puts an agent's own rules after the top-level ones: the
+// agent's "*": "deny" is the last rule, so it denies every tool (built-in, plugin or MCP) whatever the
+// person's config allows, and a tool denied for every pattern is not offered to the model at all. The
+// top-level rules deny "*" and each built-in tool by name too, so a run that fell back to the default
+// agent would still have none. Its own config variables are stripped from the child (see strip), so this
+// one is the only one opencode reads.
+const opencodeConfig = `{"permission": {"*": "deny", "bash": "deny", "edit": "deny", "write": "deny", "read": "deny", ` +
+	`"glob": "deny", "grep": "deny", "list": "deny", "lsp": "deny", "webfetch": "deny", "websearch": "deny", "task": "deny", ` +
+	`"skill": "deny", "todowrite": "deny", "question": "deny", "external_directory": "deny"}, ` +
+	`"agent": {"` + opencodeAgent + `": {"mode": "primary", "description": "An eval candidate: answers with text and uses no tool.", ` +
+	`"permission": {"*": "deny"}}}}`
+
 func (*opencode) args(p Prompt, _ string) []string {
-	return []string{"run", "--model", p.Model, "--format", "json"}
+	return []string{"run", "--model", p.Model, "--agent", opencodeAgent, "--format", "json"}
 }
 
 func (*opencode) stdin(p Prompt) string { return textPrompt(p) }
 
+// strip removes every key variable and opencode's own config variables (OPENCODE_CONFIG,
+// OPENCODE_CONFIG_DIR, OPENCODE_CONFIG_CONTENT and OPENCODE_PERMISSION): a config named there could
+// allow a tool or give a provider an API key.
 func (*opencode) strip(name string) bool {
-	return strings.HasSuffix(name, "_API_KEY") || strings.HasSuffix(name, "_BASE_URL")
+	return strings.HasSuffix(name, "_API_KEY") || strings.HasSuffix(name, "_BASE_URL") ||
+		strings.HasPrefix(name, "OPENCODE_CONFIG") || name == "OPENCODE_PERMISSION"
 }
+
+func (*opencode) addEnv() []string { return []string{"OPENCODE_CONFIG_CONTENT=" + opencodeConfig} }
 
 // authKind says what an auth store entry's type is, as a proof prints it.
 func authKind(typ string) string {

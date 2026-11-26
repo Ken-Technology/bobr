@@ -14,3 +14,6 @@ func StdinOf(r *Runner, p Prompt) string { return r.tool.stdin(p) }
 
 // ArgsOf answers the command line a runner starts the tool with for p.
 func ArgsOf(r *Runner, p Prompt, systemFile string) []string { return r.tool.args(p, systemFile) }
+
+// EnvOf answers the environment a runner starts the tool with, in the working folder dir.
+func EnvOf(r *Runner, dir string) []string { return r.env(dir) }

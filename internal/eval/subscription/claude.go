@@ -29,6 +29,8 @@ func (claude) args(p Prompt, systemFile string) []string {
 
 func (claude) stdin(p Prompt) string { return p.User }
 
+func (claude) systemFromFile() {}
+
 func (claude) strip(name string) bool {
 	return strings.HasPrefix(name, "ANTHROPIC_") || strings.HasPrefix(name, "CLAUDE_CODE_USE_")
 }
