@@ -31,12 +31,10 @@ describe('trace view', () => {
     expect(await screen.findByText('trace 1af7651916cd43dd8448eb211c80319c is not stored')).toBeTruthy();
   });
 
-  it('opens a trace by its id', async () => {
+  it('opens a trace from the list', async () => {
     const { user } = renderWithApp({ routes: fixtures, hash: '#/traces' });
-    const open = await screen.findByRole('button', { name: 'Open' });
-    expect((open as HTMLButtonElement).disabled).toBe(true);
-    await user.type(screen.getByLabelText('Trace id'), AGENT_TRACE.toUpperCase());
-    await user.click(open);
+    const table = await screen.findByRole('table', { name: 'Traces' });
+    await user.click(within(table).getAllByRole('link', { name: 'invoke_agent support-bot' })[0]);
     expect(location.hash).toBe(`#/traces/t/${AGENT_TRACE}`);
     expect(await screen.findByRole('list', { name: 'Spans' })).toBeTruthy();
   });
