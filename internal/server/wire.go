@@ -56,6 +56,7 @@ import (
 	"github.com/Ken-Technology/bobr/internal/simple"
 	"github.com/Ken-Technology/bobr/internal/tenancy"
 	"github.com/Ken-Technology/bobr/internal/thinking"
+	"github.com/Ken-Technology/bobr/internal/traces"
 	"github.com/Ken-Technology/bobr/internal/verdict"
 	"github.com/Ken-Technology/bobr/web"
 )
@@ -378,6 +379,15 @@ func Wire(cfg config.Config, st core.Store, log *slog.Logger, version string) (a
 	// observability: the hourly rollups (task 13), recomputed in one process at a time (the job lock).
 	p.Jobs = append(p.Jobs, api.Job{Name: "observability.rollups", Every: time.Minute,
 		Run: func(ctx context.Context, a *api.API) error { return analytics.RefreshRound(ctx, a.Parts().Store) }})
+
+	// observability task 45: trace summaries every 5 seconds, trace retention every hour (both locked).
+	p.Jobs = append(p.Jobs,
+		api.Job{Name: "observability.traces", Every: 5 * time.Second,
+			Run: func(ctx context.Context, a *api.API) error { return traces.RefreshRound(ctx, a.Parts().Store) }},
+		api.Job{Name: "observability.traces_retention", Every: time.Hour,
+			Run: func(ctx context.Context, a *api.API) error {
+				return traces.RetentionRound(ctx, a.Parts().Store, a.Parts().Clock.Now(), a.Parts().Log)
+			}})
 
 	// tenancy: the tenants.
 	tkBox, err := secretbox.New(cfg.MasterKey, secretbox.PurposeTenantKeys)
