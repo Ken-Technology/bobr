@@ -86,8 +86,8 @@ func wantBudgetRefusal(t *testing.T, resp *http.Response, body []byte, name stri
 	}
 }
 
-// ledgerRows answers the ledger rows of a run tag.
-func ledgerRows(t *testing.T, e *evaltest.Env, run string) []core.CallRow {
+// runCallRows answers the ledger rows of a run tag.
+func runCallRows(t *testing.T, e *evaltest.Env, run string) []core.CallRow {
 	t.Helper()
 	e.Srv.Settle(t)
 	rows, _, err := e.Srv.Store.ListCalls(context.Background(), e.Srv.Project, core.CallFilter{Run: run, Limit: 500})
@@ -104,7 +104,7 @@ func TestTestSpendGatewayRunCap(t *testing.T) {
 	if n := len(e.Fake.Requests()); n != 0 {
 		t.Fatalf("the vendor got %d requests, want none", n)
 	}
-	rows := ledgerRows(t, e, "playground-1")
+	rows := runCallRows(t, e, "playground-1")
 	if len(rows) == 0 {
 		t.Fatal("no ledger row for the refused call")
 	}
@@ -196,7 +196,7 @@ func TestTestSpendRunCapStops(t *testing.T) {
 	}
 
 	// The run's spend is its ledger's, within its cap.
-	rows := ledgerRows(t, e, run.ID)
+	rows := runCallRows(t, e, run.ID)
 	var ledger float64
 	blocked := 0
 	for _, r := range rows {
@@ -222,7 +222,7 @@ func TestTestSpendRunCapStops(t *testing.T) {
 		t.Fatalf("the second run is %s (%s), want done", done.Status, done.StopReason)
 	}
 	ledger = 0
-	for _, r := range ledgerRows(t, e, done.ID) {
+	for _, r := range runCallRows(t, e, done.ID) {
 		ledger += r.CostUSD
 	}
 	if done.SpentUSD <= 0 || math.Abs(done.SpentUSD-ledger) > 1e-8 {
