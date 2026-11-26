@@ -40,8 +40,10 @@ func TestSummaryAgentRun(t *testing.T) {
 	srv.RegisterSlice(t, fakeA, fakeB)
 	srv.MustCLI(t, "vendor", "key", "set", "fake-b", "--value", "sk-fake-b")
 	fakeB.Key = "sk-fake-b"
+	// Spans kept 3650 days, as postAgentRun does: the server's clock is the real one, and the fixture's spans start on
+	// 2026-01-01.
 	if resp, body := srv.Do(t, "PATCH", "/admin/v1/objects/settings/project",
-		`{"patch":{"observability":{"ingest":{"gateway_hosts":["bobr.test"]}}}}`, core.HeaderReason, "test"); resp.StatusCode != http.StatusOK {
+		`{"patch":{"observability":{"ingest":{"gateway_hosts":["bobr.test"]},"traces":{"keep_days":3650}}}}`, core.HeaderReason, "test"); resp.StatusCode != http.StatusOK {
 		t.Fatalf("settings: %d %s", resp.StatusCode, body)
 	}
 	run, err := os.ReadFile("../../examples/traces/agent-run.json")
