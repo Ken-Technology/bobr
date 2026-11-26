@@ -1260,7 +1260,13 @@ export interface paths {
         put?: never;
         /**
          * Add cases from recorded calls
-         * @description Writes a change of kind `dataset`. With `dry_run=true`, nothing is
+         * @description Reads the operation's production calls (source `gateway`, no run tag)
+         *     that kept a capture, never a sensitive or zero-retention one, and makes
+         *     each a case: its id the call id, its input the captured request, its
+         *     recorded output the captured response. With `sample`, it takes the
+         *     calls with the smallest sha256 of `bobr:from-calls:v1` and the call id,
+         *     so the same calls give the same sample on every run. Writes a change of
+         *     kind `dataset` unless nothing changed. With `dry_run=true`, nothing is
          *     written and the answer holds the counts the write would make.
          */
         post: operations["addCasesFromCalls"];
@@ -1284,8 +1290,10 @@ export interface paths {
         put?: never;
         /**
          * Put a dataset's cases back as they were at a time
-         * @description Writes a change of kind `dataset`. With `dry_run=true`, nothing is
-         *     written and the answer holds the counts the revert would make.
+         * @description Makes the live cases equal to the dataset as it was at `to`. Without
+         *     `to`, it undoes the newest write. Writes a change of kind `dataset`
+         *     unless nothing changed. With `dry_run=true`, nothing is written and
+         *     the answer holds the counts the revert would make.
          */
         post: operations["revertDataset"];
         delete?: never;
@@ -10449,6 +10457,8 @@ export interface components {
             added: number;
             changed: number;
             unchanged: number;
+            /** @description The cases a dataset revert closed; absent on other writes. */
+            removed?: number;
         };
         /** @description One way to produce an output, parsed from its string. Results name it by `raw`. */
         Candidate: {
@@ -10844,15 +10854,17 @@ export interface components {
         };
         /** @description Picks the recorded calls whose inputs become cases. */
         FromCallsRequest: {
+            /** @description Defaults to the dataset's operation. */
             operation?: string;
             variant?: string;
             tenant?: string;
             status?: string;
             experiment?: string;
             /** Format: date-time */
-            since?: string;
+            since: string;
             /** Format: date-time */
             until?: string;
+            /** @description How many calls to take, at most 10000; 0 or absent takes every call found. */
             sample?: number;
             /**
              * @description "recorded" makes each call's output the case's expected answer.
@@ -10860,9 +10872,28 @@ export interface components {
              */
             expected?: "" | "recorded";
         };
+        /** @description What adding cases from calls did, and how the calls read became cases. */
+        FromCallsResult: {
+            added: number;
+            changed: number;
+            unchanged: number;
+            /** @description The distinct calls read. */
+            calls: number;
+            /** @description Calls with no usable capture - none kept, sensitive, expired, truncated or not decodable. */
+            skipped_no_capture: number;
+            /** @description Calls with privacy zdr. */
+            skipped_zero_retention: number;
+            /** @description The cases made. */
+            sampled: number;
+            /** @description True when the read stopped at 100000 rows. */
+            capped: boolean;
+        };
         RevertDatasetRequest: {
-            /** Format: date-time */
-            to: string;
+            /**
+             * Format: date-time
+             * @description The time to put the cases back to; absent undoes the newest write.
+             */
+            to?: string;
         };
         RunList: {
             runs: components["schemas"]["EvalRun"][];
@@ -15167,13 +15198,13 @@ export interface operations {
             };
         };
         responses: {
-            /** @description How many cases were added, changed and left unchanged. */
+            /** @description How many cases were added, changed and left unchanged, and how the calls read became cases. */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["CaseCounts"];
+                    "application/json": components["schemas"]["FromCallsResult"];
                 };
             };
             400: components["responses"]["Invalid"];
@@ -15206,7 +15237,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description How many cases the revert added, changed and left unchanged. */
+            /** @description How many cases the revert added, changed, removed and left unchanged. */
             200: {
                 headers: {
                     [name: string]: unknown;

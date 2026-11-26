@@ -293,11 +293,12 @@ type CaseLabel struct {
 	At      time.Time         `json:"at"`
 }
 
-// CaseCounts is what a case write did.
+// CaseCounts is what a case write did. Removed counts the cases a dataset revert closed.
 type CaseCounts struct {
 	Added     int `json:"added"`
 	Changed   int `json:"changed"`
 	Unchanged int `json:"unchanged"`
+	Removed   int `json:"removed,omitempty"`
 }
 
 // CaseFilter picks the cases ListCases answers.
