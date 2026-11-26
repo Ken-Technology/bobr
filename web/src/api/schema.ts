@@ -5565,6 +5565,19 @@ export interface components {
             prompt?: components["schemas"]["PromptRef"];
             cache?: components["schemas"]["CachePolicy"];
             capture?: boolean;
+            /**
+             * @description How much the evals gate counts before a production move it guards:
+             *     `off` (also when unset) does not ask it, `advisory` shows its answer
+             *     and never refuses, `required` refuses anything but `pass`. Set on an
+             *     operation, a group or the project defaults; a variant, an override or
+             *     a call's override that sets it answers 400 `invalid`. An operation
+             *     reads its own, else its group's, else the project defaults'. It is
+             *     never merged into a call's settings and never changes a config hash.
+             *     Lowering it on an operation or a group, or deleting one that sets
+             *     `required` or `advisory`, needs the admin role.
+             * @enum {string}
+             */
+            eval_gate?: "required" | "advisory" | "off";
             privacy?: components["schemas"]["PrivacyNeed"];
             picks?: components["schemas"]["PickPolicy"];
             tenant_keys?: components["schemas"]["TenantKeyUse"];

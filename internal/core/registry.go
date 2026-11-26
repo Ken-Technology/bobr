@@ -424,7 +424,8 @@ type Settings struct {
 	Prompt      *PromptRef    `json:"prompt,omitempty"`
 	Cache       *CachePolicy  `json:"cache,omitempty"`
 	Capture     *bool         `json:"capture,omitempty"`
-	Flex        *FlexPolicy   `json:"flex,omitempty"` // when a native call runs on the flex lane first
+	EvalGate    string        `json:"eval_gate,omitempty"` // evals: how much the gate counts before a production move; never merged
+	Flex        *FlexPolicy   `json:"flex,omitempty"`      // when a native call runs on the flex lane first
 
 	// tenancy: what a call requires of its vendor, the models a caller may pick, and whether tenant keys are used.
 	Privacy    *PrivacyNeed `json:"privacy,omitempty"`
@@ -1000,6 +1001,7 @@ func (s *OperationSpec) validate(p *problems) {
 		}
 		sum += v.Weight
 		v.Settings.validate(p, field+".settings")
+		noEvalGate(p, field+".settings", v.Settings)
 	}
 	if len(s.Variants) > 0 && sum <= 0 {
 		p.add("variants", "weights must add up to more than 0")
@@ -1023,6 +1025,7 @@ func (s *OverrideSpec) validate(p *problems) {
 		p.add("tenant", "set at least one of tenant and entity")
 	}
 	s.Settings.validate(p, "settings")
+	noEvalGate(p, "settings", s.Settings)
 }
 
 func (s *SettingsSpec) validate(p *problems) {
@@ -1087,6 +1090,7 @@ func (s *SettingsSpec) validate(p *problems) {
 func ValidateSettings(s Settings) error {
 	var p problems
 	s.validate(&p, "settings")
+	noEvalGate(&p, "settings", s)
 	if len(p) > 0 {
 		return Errorf(ErrInvalid, "%s", strings.Join(p, "; "))
 	}
@@ -1137,6 +1141,13 @@ func (s *Settings) validate(p *problems, field string) {
 	// batch: the flex lane.
 	if s.Flex != nil {
 		s.Flex.validate(p, field)
+	}
+
+	// evals: eval_gate.
+	switch s.EvalGate {
+	case "", EvalGateRequired, EvalGateAdvisory, EvalGateOff:
+	default:
+		p.add(field+".eval_gate", "must be required, advisory or off")
 	}
 }
 
@@ -1307,6 +1318,11 @@ func NeedsAdmin(kind Kind, before, after json.RawMessage) bool {
 
 	// catalog: a locked family
 	if kind == KindFamily && (familyLocked(before) || familyLocked(after)) {
+		return true
+	}
+
+	// evals: a lowered eval_gate
+	if evalGateLowered(kind, before, after) {
 		return true
 	}
 
