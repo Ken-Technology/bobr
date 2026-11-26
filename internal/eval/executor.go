@@ -443,6 +443,7 @@ func (s *Service) runItem(ctx context.Context, x *Exec, it *Item, scorers []buil
 		latency                          int64
 		budgets                          []core.BudgetMark
 		noStore                          = it.NoStore
+		reusedExpiry                     *time.Time
 	)
 	if it.Output != nil {
 		out = it.Output
@@ -459,7 +460,11 @@ func (s *Service) runItem(ctx context.Context, x *Exec, it *Item, scorers []buil
 			status, errorKind = core.ResultError, "invalid"
 		default:
 			hash = h
-			if r := x.Reuser(); r != nil && hash != "" {
+			r := x.Reuser()
+			if r == nil && it.Candidate.Kind == core.CandidateRecordedRun {
+				r = reuser // fresh turns reuse off, not the recorded run's outputs
+			}
+			if r != nil && hash != "" {
 				prev, err := r.Output(ctx, x, it, hash)
 				switch {
 				case err != nil && ctx.Err() != nil:
@@ -468,6 +473,7 @@ func (s *Service) runItem(ctx context.Context, x *Exec, it *Item, scorers []buil
 					return itemDone{err: err}
 				case prev != nil && prev.Output != nil:
 					out, status, reusedFrom, genCallID = prev.Output, core.ResultReused, prev.ID, prev.GenCallID
+					reusedExpiry = prev.OutputExpiresAt
 				}
 			}
 			if status == core.ResultOK {
@@ -520,6 +526,9 @@ func (s *Service) runItem(ctx context.Context, x *Exec, it *Item, scorers []buil
 		r.OutputMAC = s.keys.OutputMAC(run.Project, out)
 	}
 	expires := run.CreatedAt.AddDate(0, 0, outputDays)
+	if reusedExpiry != nil && reusedExpiry.Before(expires) {
+		expires = *reusedExpiry // a reused output keeps its origin's clock
+	}
 	r.OutputExpiresAt = &expires
 	if noStore {
 		r.Output = nil

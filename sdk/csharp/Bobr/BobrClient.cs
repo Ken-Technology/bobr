@@ -72,6 +72,7 @@ public sealed partial class BobrClient : IDisposable
         TenantKeys = new TenantKeys(AdminAsync);
         Picks = new Picks(AdminAsync);
         Prompts = new Prompts(this, string.IsNullOrEmpty(options.CacheDir) ? null : options.CacheDir, options.PromptTtl < TimeSpan.Zero ? TimeSpan.FromSeconds(60) : options.PromptTtl);
+        Batch = new BatchClient(this);
     }
 
     /// <summary>Gets, preloads and caches prompts (P1 to P5): in memory, on disk with CacheDir, and while bobr is down.</summary>
@@ -85,6 +86,30 @@ public sealed partial class BobrClient : IDisposable
 
     /// <summary>Stores, lists and deletes picks: one request to bobr's admin API each, never retried.</summary>
     public Picks Picks { get; }
+
+    /// <summary>Batch jobs (R19): submit, open, plan and get. No fallback: with bobr down, each method throws gateway_unreachable.</summary>
+    public BatchClient Batch { get; }
+
+    // SendBatchAsync sends one request to a batch job route (R19): once (R13), never to a vendor, never queued. It
+    // answers bobr's JSON object on a 200 or 201, or throws R4's error; bobr down (R5, its final codes included) is
+    // gateway_unreachable with status 0.
+    internal async Task<JsonElement> SendBatchAsync(HttpMethod method, string pathAndQuery, string? json, CancellationToken cancellationToken)
+    {
+        var (response, failure) = await SendAsync(ToBobr(method, pathAndQuery, json), cancellationToken);
+        if (await DownAsync(response, failure, cancellationToken) is { } down)
+        {
+            response?.Dispose();
+            throw Unreachable(down);
+        }
+        using (response)
+        {
+            if (response!.StatusCode is not (HttpStatusCode.OK or HttpStatusCode.Created))
+            {
+                throw await OpenAi.ErrorFrom(response, cancellationToken);
+            }
+            return await ReadJsonAsync(response, root => root.ValueKind == JsonValueKind.Object ? root.Clone() : throw new JsonException("not a JSON object"), cancellationToken);
+        }
+    }
 
     /// <summary>Calls the operation through the gateway, or its first vendor directly when the gateway is down.</summary>
     /// <exception cref="BobrException">bobr, the vendor or the client refused or failed the call.</exception>
