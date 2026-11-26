@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Ken-Technology/bobr/internal/api"
 	"github.com/Ken-Technology/bobr/internal/core"
 	"github.com/Ken-Technology/bobr/internal/server/servertest"
 )
@@ -185,7 +186,7 @@ func TestCommentDroppedOnSensitiveTarget(t *testing.T) {
 		{"unknown_trace", `"trace_id":"7bf92f3577b34da6a3ce929d0e0e4736"`, false},
 		{"sensitive_span", `"trace_id":"` + sensitiveTrace + `","span_id":"1000000000000001"`, false},
 		{"unknown_span", `"trace_id":"` + agentTrace + `","span_id":"1000000000000009"`, false},
-		{"sensitive_session", `"session_id":"sess-42"`, false}, // unknown to bobr until its sessions are summed (task 48)
+		{"unknown_session", `"session_id":"sess-42"`, false}, // GetSession is not built yet (task 48), so every session is unknown
 		{"plain_trace", `"trace_id":"` + agentTrace + `"`, true},
 		{"plain_span", `"trace_id":"` + agentTrace + `","span_id":"` + agentTool + `"`, true},
 		{"plain_model_span", `"trace_id":"` + agentTrace + `","span_id":"` + agentChat + `"`, true},
@@ -208,6 +209,97 @@ func TestCommentDroppedOnSensitiveTarget(t *testing.T) {
 			if sc.Comment != "" {
 				t.Fatalf("%s: listed %+v", path, sc)
 			}
+		}
+	}
+
+	// A model-call span whose call fails the call rule keeps no comment, though the span itself is plain:
+	// here its operation becomes sensitive after the span was stored. A tool span of the trace is not a
+	// call, so it still keeps its comment.
+	rows, _, err := srv.Store.ListCalls(t.Context(), srv.Project, core.CallFilter{CallID: agentCall(t, srv), Limit: 1})
+	if err != nil || len(rows) != 1 {
+		t.Fatalf("the chat span's row: %v %+v", err, rows)
+	}
+	resp, body = srv.Do(t, "PUT", "/admin/v1/objects/operation/"+rows[0].Operation,
+		`{"spec":{"group":"support","type":"chat","settings":{"model":"small-1"},"sensitive":true}}`, core.HeaderReason, "test")
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("mark %s sensitive: %d %s", rows[0].Operation, resp.StatusCode, body)
+	}
+	for _, c := range []struct {
+		span string
+		keep bool
+	}{{agentChat, false}, {agentTool, true}} {
+		got := postScoresOK(t, srv, srv.AdminKey, `{"scores":[{"trace_id":"`+agentTrace+`","span_id":"`+c.span+
+			`","name":"after_sensitive","value":1,"comment":"private words"}]}`)
+		if len(got) != 1 || (got[0].Comment == "private words") != c.keep {
+			t.Errorf("span %s: %+v, want the comment kept %v", c.span, got, c.keep)
+		}
+	}
+}
+
+// Security rule: a trace score posted right after a sensitive gateway call of the trace, while the call's
+// row still waits in the ledger, keeps no comment. The rule flushes the ledger before it reads the trace.
+func TestTraceCommentSeesUnflushedCall(t *testing.T) {
+	var ledger *heldLedger // ab_outcomes_test.go's
+	srv, _ := nativeStart(t, func(p *api.Parts) {
+		ledger = &heldLedger{Ledger: p.Ledger}
+		p.Ledger = ledger
+	})
+	trace := "8bf92f3577b34da6a3ce929d0e0e4736"
+	postOTLP(t, srv, otlpExport(otlpStep(trace, "1000000000000001", false)))
+	resp, body := srv.Do(t, "PATCH", "/admin/v1/objects/operation/support.reply", `{"patch":{"sensitive":true}}`, core.HeaderReason, "test")
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("mark sensitive: %d %s", resp.StatusCode, body)
+	}
+	nativeCallOK(t, srv, nativeBody("support.reply", "", ""), core.HeaderTraceParent, "00-"+trace+"-00f067aa0ba90205-01")
+	ledger.mu.Lock()
+	held := len(ledger.rows)
+	ledger.mu.Unlock()
+	if held == 0 {
+		t.Fatal("the call's row was not held")
+	}
+	// srv.Do would flush the ledger first, so post the score without it.
+	req, err := http.NewRequest("POST", srv.URL+"/v1/scores",
+		strings.NewReader(`{"scores":[{"trace_id":"`+trace+`","name":"resolved","value":1,"comment":"private words"}]}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Authorization", "Bearer "+srv.AdminKey)
+	raw, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer raw.Body.Close()
+	var got struct {
+		Scores []core.Score `json:"scores"`
+	}
+	if err := json.NewDecoder(raw.Body).Decode(&got); err != nil || raw.StatusCode != http.StatusOK || len(got.Scores) != 1 {
+		t.Fatalf("post scores: %d %v %+v", raw.StatusCode, err, got)
+	}
+	if got.Scores[0].Comment != "" {
+		t.Fatalf("a trace with a sensitive call kept the comment %q", got.Scores[0].Comment)
+	}
+}
+
+// Limit: the trace rule reads at most 500 rows, so a trace with 500 rows or more keeps no comment, and
+// one with 499 plain rows keeps it.
+func TestTraceCommentRowLimit(t *testing.T) {
+	srv := servertest.Start(t)
+	at := time.Now().UTC().Add(-time.Hour)
+	for _, c := range []struct {
+		trace string
+		rows  int
+		keep  bool
+	}{{"9af92f3577b34da6a3ce929d0e0e4736", 499, true}, {"9bf92f3577b34da6a3ce929d0e0e4736", 500, false}} {
+		rows := make([]core.CallRow, c.rows)
+		for i := range rows {
+			rows[i] = exportRow(at, "fake-a", 0)
+			rows[i].TraceID = c.trace
+		}
+		exportInsert(t, srv, rows)
+		got := postScoresOK(t, srv, srv.AdminKey, `{"scores":[{"trace_id":"`+c.trace+`","name":"resolved","value":1,"comment":"plain words"}]}`)
+		if len(got) != 1 || (got[0].Comment == "plain words") != c.keep {
+			t.Errorf("a trace of %d rows: %+v, want the comment kept %v", c.rows, got, c.keep)
 		}
 	}
 }

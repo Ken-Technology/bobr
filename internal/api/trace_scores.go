@@ -19,6 +19,10 @@ import (
 // with that many or more keeps no comment.
 const commentRows = 500
 
+// traceSpansRead is the most spans TraceSpans answers (internal/store); a trace with that many keeps no
+// comment, since a sensitive span past them would go unseen.
+const traceSpansRead = 100_000
+
 // The messages of an id that is not a trace, span or session id.
 const (
 	msgTraceID   = "trace_id must be 32 lowercase hex characters, not all zeros"
@@ -83,11 +87,17 @@ func (t traceRead) spanCall(spanID string) string {
 // for people and apps): it adds the call of a model-call span, drops comments by the target rule,
 // and upserts. It answers the stored scores in input order.
 func (a *API) storeScores(ctx context.Context, project string, in []scoreInput, source string) ([]core.Score, error) {
-	read := map[string]traceRead{}
-	comments := false
+	// Flush first, so the comment rule's reads see the rows of calls made just before this post.
 	for _, s := range in {
-		comments = comments || s.Comment != ""
-		if _, seen := read[s.TraceID]; s.TraceID == "" || seen {
+		if s.Comment != "" {
+			a.flushLedger(ctx)
+			break
+		}
+	}
+	read := map[string]traceRead{}
+	for _, s := range in {
+		// Only a span (its call) and a comment (its rule) need what bobr holds of the trace.
+		if _, seen := read[s.TraceID]; s.TraceID == "" || seen || s.SpanID == "" && s.Comment == "" {
 			continue
 		}
 		var t traceRead
@@ -100,9 +110,6 @@ func (a *API) storeScores(ctx context.Context, project string, in []scoreInput, 
 			return nil, err
 		}
 		read[s.TraceID] = t
-	}
-	if comments {
-		a.flushLedger(ctx)
 	}
 	keep := map[scoreInput]bool{} // by target alone: the other fields are cleared in the key
 	scores := make([]core.Score, len(in))
@@ -183,6 +190,9 @@ func (a *API) targetKeepsComment(ctx context.Context, project string, in scoreIn
 		}
 		return false, nil
 	case in.TraceID != "":
+		if len(spans) >= traceSpansRead { // a sensitive span past what TraceSpans answers would be missed
+			return false, nil
+		}
 		for _, s := range spans {
 			if s.Sensitive {
 				return false, nil
