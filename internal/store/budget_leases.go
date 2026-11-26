@@ -194,7 +194,7 @@ func (s *PG) BudgetBounds(ctx context.Context, project, name string, spec core.B
 	}
 
 	q := `SELECT vendor, model, grp, operation, tenant, payer, trusted, status, error_kind, cost_usd::float8,
-		input_tokens, cache_read_tokens, cache_write_tokens, cache_write_long_tokens, reasoning_tokens, output_tokens
+		input_tokens, cache_read_tokens, cache_write_tokens, cache_write_long_tokens, reasoning_tokens, output_tokens, started_at
 		FROM calls WHERE project = $1 AND trusted AND started_at >= $2`
 	args := []any{project, start}
 	for _, f := range []struct {
@@ -217,7 +217,7 @@ func (s *PG) BudgetBounds(ctx context.Context, project, name string, spec core.B
 		var errorKind string
 		u := &r.Usage
 		if err := rows.Scan(&r.Vendor, &r.Model, &r.Group, &r.Operation, &r.Tenant, &r.Payer, &r.Trusted, &r.Status, &errorKind, &r.CostUSD,
-			&u.InputTokens, &u.CacheReadTokens, &u.CacheWriteTokens, &u.CacheWriteLongTokens, &u.ReasoningTokens, &u.OutputTokens); err != nil {
+			&u.InputTokens, &u.CacheReadTokens, &u.CacheWriteTokens, &u.CacheWriteLongTokens, &u.ReasoningTokens, &u.OutputTokens, &r.StartedAt); err != nil {
 			return core.BudgetBounds{}, err
 		}
 		r.ErrorKind = core.ErrorKind(errorKind)

@@ -144,6 +144,48 @@ func TestBudgetRefsRule(t *testing.T) {
 	}); err != nil {
 		t.Fatalf("delete a budget and the operation it named: %v", err)
 	}
+
+	// exempt: each model of each entry exists, and deleting one is refused naming the budget.
+	err = put(core.KindBudget, "nope", `{"limit":1,"exempt":[{"models":["small-1","no-such-model"],"until":"2099-01-01T00:00:00Z"}]}`)
+	refusedWith(t, "a missing exempt model", err, core.ErrInvalid, "budget nope names model no-such-model, which does not exist")
+	if err := put(core.KindModel, "promo-1", `{"types":["chat"],"route":[{"vendors":[{"vendor":"fake-a","vendor_model":"p-1"}]}]}`); err != nil {
+		t.Fatal(err)
+	}
+	if err := put(core.KindBudget, "promo-cap", `{"limit":1,"exempt":[{"models":["promo-1"],"until":"2099-01-01T00:00:00Z"}]}`); err != nil {
+		t.Fatalf("put promo-cap: %v", err)
+	}
+	err = put(core.KindModel, "promo-1", "")
+	refusedWith(t, "delete model promo-1", err, core.ErrConflict, "model promo-1 is still used by budget promo-cap")
+
+	// An entry whose until has passed is refused when written, in a dry run too.
+	const passed = "budget promo-cap: exempt[0].until 2020-01-01T00:00:00Z has passed; an entry must end in the future when it is written"
+	err = put(core.KindBudget, "promo-cap", `{"limit":1,"exempt":[{"models":["promo-1"],"until":"2020-01-01T00:00:00Z"}]}`)
+	refusedWith(t, "a passed until", err, core.ErrInvalid, passed)
+	dry = budgetPut(core.KindBudget, "promo-cap", `{"limit":1,"exempt":[{"models":["promo-1"],"until":"2020-01-01T00:00:00Z"}]}`)
+	dry.DryRun = true
+	_, _, err = st.Put(ctx, dry)
+	refusedWith(t, "a dry run with a passed until", err, core.ErrInvalid, passed)
+
+	// The stored entry passed since it was written (set in the table, as time would): writing the budget again
+	// with that entry unchanged, its models in another order, and a new limit passes; changing it does not.
+	if err := put(core.KindBudget, "promo-cap", `{"limit":1,"exempt":[{"models":["promo-1","small-2"],"until":"2099-01-01T00:00:00Z"}]}`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.pool.Exec(ctx, `UPDATE registry_objects SET spec = jsonb_set(spec, '{exempt,0,until}', '"2020-01-01T00:00:00Z"')
+		WHERE project = 'demo' AND kind = 'budget' AND name = 'promo-cap'`); err != nil {
+		t.Fatal(err)
+	}
+	if err := put(core.KindBudget, "promo-cap", `{"limit":2,"exempt":[{"models":["small-2","promo-1"],"until":"2020-01-01T00:00:00Z"}]}`); err != nil {
+		t.Fatalf("a new limit with the stored passed entry: %v", err)
+	}
+	err = put(core.KindBudget, "promo-cap", `{"limit":2,"exempt":[{"models":["promo-1"],"until":"2020-01-01T00:00:00Z"}]}`)
+	refusedWith(t, "a passed entry with other models", err, core.ErrInvalid, passed)
+	// Cleared, the passed entry cannot come back (as a revert to the old version would write it).
+	if err := put(core.KindBudget, "promo-cap", `{"limit":2}`); err != nil {
+		t.Fatal(err)
+	}
+	err = put(core.KindBudget, "promo-cap", `{"limit":2,"exempt":[{"models":["small-2","promo-1"],"until":"2020-01-01T00:00:00Z"}]}`)
+	refusedWith(t, "a passed entry no longer stored", err, core.ErrInvalid, passed)
 }
 
 // TestBudgetRefsRuleTexts checks the rule on its own: one problem per missing name, stable texts, an object that

@@ -1,0 +1,8 @@
+{
+  "name": "rate_limit",
+  "description": "X-Bobr-Wire-Test: rate_limit answers 429 with the error envelope, kind rate_limit, and a Retry-After of whole seconds.",
+  "method": "GET",
+  "path": "/types",
+  "headers": {"X-Bobr-Wire-Test": "rate_limit"},
+  "expect": {"status": 429, "answer": "error", "error_kind": "rate_limit", "retry_after": true}
+}
