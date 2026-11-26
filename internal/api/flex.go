@@ -18,13 +18,18 @@ import (
 // Live calls on the flex lane: the rule for a native call (POST /v1/calls).
 //  1. X-Bobr-Lane flex or sync runs the whole call on that lane; any other value is refused 400 invalid.
 //  2. With no header, a call runs on flex first when its deadline is at least the operation's flex.min_deadline_ms,
-//     its model's route has a flex entry, and the deadline is longer than the sync lane's p95 latency.
-//  3. The flex run gets the deadline minus the sync p95. When it fails busy (rate_limit, unavailable, circuit_open,
-//     timeout or privacy) and at least the sync p95 is left, the same call continues on sync with the time left.
+//     its model's route has a flex entry, and the deadline is longer than the sync lane's p95 latency plus 1 s.
+//  3. The flex run gets the deadline minus the sync p95 and that 1 s. When it fails busy (rate_limit, limited,
+//     unavailable, circuit_open, timeout or privacy), or the flex lane cannot resolve it, and at least the sync p95
+//     is left, the same call continues on sync with the time left.
 //  4. A forced flex never continues on sync. The answer's X-Bobr-Lane is the lane of the call's last row.
 
 // defaultSyncP95 is the sync lane's p95 latency when the batch target stats give none.
 const defaultSyncP95 = 20 * time.Second
+
+// flexMargin is what the flex run leaves of the deadline on top of the sync p95, so a flex run that its own
+// deadline ends still leaves the sync run its p95.
+const flexMargin = time.Second
 
 // syncP95Timeout bounds the read of the batch target stats.
 const syncP95Timeout = 2 * time.Second
@@ -32,6 +37,7 @@ const syncP95Timeout = 2 * time.Second
 // callFlexFirst runs a native call on the lane its header asks for, or on flex first when its deadline allows, then on sync
 // (see the rule in the file's comment). It returns one CallResult for the whole call.
 func (a *API) callFlexFirst(ctx context.Context, in CallInput, lane string) *CallResult {
+	start := time.Now() // the deadline counts from here: flexPlanned's read is part of the call
 	switch strings.TrimSpace(lane) {
 	case "":
 	case core.LaneSync:
@@ -44,18 +50,21 @@ func (a *API) callFlexFirst(ctx context.Context, in CallInput, lane string) *Cal
 		return a.refusedCall(ctx, in, core.Errorf(core.ErrInvalid, "%s must be flex or sync", core.HeaderLane))
 	}
 	ok, p95 := a.flexPlanned(ctx, in)
-	if !ok {
+	share := ms(in.DeadlineMS) - time.Since(start) - p95 - flexMargin // the flex run's time
+	if !ok || share < time.Millisecond {
 		in.Lane = core.LaneSync
 		return a.Call(ctx, in)
 	}
 
-	// Flex first, for the deadline minus the sync p95, so the whole call never runs past its deadline. A flex run
-	// that spends all of its share leaves just under the p95 and ends the call; one that fails sooner goes on to sync.
-	start := time.Now()
+	// Flex first, for what the sync p95 and the margin leave of the deadline, so the whole call never runs past it
+	// and a flex run that its own deadline ends still leaves sync its p95. A flex lane that cannot resolve the call
+	// (the call's real resolve chose a model with no flex entry: a tenant's stored pick, an A/B arm) sent nothing
+	// and goes on to sync too.
 	fin := in
-	fin.Lane, fin.DeadlineMS = core.LaneFlex, in.DeadlineMS-p95.Milliseconds()
+	fin.Lane, fin.DeadlineMS = core.LaneFlex, share.Milliseconds()
 	first := a.Call(ctx, fin)
-	if first.Err == nil || !flexFallback(first.Err) {
+	onSync := first.Err != nil && (flexFallback(first.Err) || first.Resolved == nil && errors.Is(first.Err, core.ErrInvalid))
+	if !onSync {
 		return first
 	}
 	left := ms(in.DeadlineMS) - time.Since(start)
@@ -73,11 +82,12 @@ func (a *API) callFlexFirst(ctx context.Context, in CallInput, lane string) *Cal
 	return second
 }
 
-// flexPlanned reports whether bobr runs a call on flex first, and the sync p95 it planned with. It reads the
-// call's settings and model with registry.ResolveFrom on the project's snapshot, which registers nothing; any
-// error there is false, and Call answers it on sync.
+// flexPlanned reports whether a call's settings and model let it run on flex first, and the sync p95 to plan
+// with; callFlexFirst checks the deadline leaves time for both. It reads the call's settings and model with
+// registry.ResolveFrom on the project's snapshot, which registers nothing; any error there, or in the call's
+// input, is false, and Call answers it on sync.
 func (a *API) flexPlanned(ctx context.Context, in CallInput) (ok bool, syncP95 time.Duration) {
-	if in.DeadlineMS <= 0 {
+	if cp := in; in.DeadlineMS <= 0 || checkCallInput(&cp) != nil {
 		return false, 0
 	}
 	project := in.Principal.Project
@@ -95,15 +105,19 @@ func (a *API) flexPlanned(ctx context.Context, in CallInput) (ok bool, syncP95 t
 	if f == nil || f.MinDeadlineMS <= 0 || in.DeadlineMS < int64(f.MinDeadlineMS) {
 		return false, 0
 	}
-	model := res.ModelName
-	if in.Pick != "" && (in.Override == nil || in.Override.Model == "") {
-		model = in.Pick // tenancy: a per-call pick replaces the model (one the policy refuses is refused on either lane)
+	if !res.Settings.Privacy.Empty() {
+		return false, 0 // the operation's own privacy requirement runs on sync only: no refused flex row first
 	}
-	if !hasFlexEntry(snap.Models[model].Route, res.Settings.Vendors) {
+	model, vendors := res.ModelName, res.Settings.Vendors
+	if in.Pick != "" && in.Pick != model && (in.Override == nil || in.Override.Model == "") {
+		// tenancy: a per-call pick of another model switches the call to it and clears the vendor order (one the
+		// policy refuses is refused on either lane)
+		model, vendors = in.Pick, nil
+	}
+	if !hasFlexEntry(snap.Models[model].Route, vendors) {
 		return false, 0
 	}
-	p95 := a.syncP95(ctx, project, model)
-	return in.DeadlineMS > p95.Milliseconds(), p95
+	return true, a.syncP95(ctx, project, model)
 }
 
 // hasFlexEntry reports whether route has an entry in lane flex, of one of vendors when the vendor order names any:
@@ -148,17 +162,18 @@ func (a *API) syncP95(ctx context.Context, project, model string) time.Duration 
 }
 
 // flexFallback reports whether a flex run that failed with err continues on sync: flex was busy (rate_limit,
-// unavailable, or circuit_open, which the gate answers while the circuit a rate_limit with Retry-After opened is
-// open, as the batch lane's busy rule has it), the run's own deadline ended it (Call answers that as timeout, from
-// the router, the attempt or the adapter), or the call has a privacy requirement, which the lane resolver refuses
-// on flex.
+// unavailable, circuit_open, which the gate answers while the circuit a rate_limit with Retry-After opened is
+// open, as the batch lane's busy rule has it, or limited, bobr's own cap on the flex entry, which leaves the sync
+// entries theirs), the run's own deadline ended it (Call answers that as timeout, from the router, the attempt or
+// the adapter), or the lane resolver refused flex with kind privacy: the call has a privacy requirement, or runs
+// on a tenant's own key.
 func flexFallback(err error) bool {
 	var ve *core.VendorError
 	if !errors.As(err, &ve) {
 		return false
 	}
 	switch ve.Kind {
-	case core.ErrRateLimit, core.ErrUnavailable, core.ErrCircuitOpen, core.ErrTimeout, core.ErrPrivacy:
+	case core.ErrRateLimit, core.ErrLimited, core.ErrUnavailable, core.ErrCircuitOpen, core.ErrTimeout, core.ErrPrivacy:
 		return true
 	}
 	return false
