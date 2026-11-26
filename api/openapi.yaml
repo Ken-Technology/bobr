@@ -9176,16 +9176,19 @@ paths:
       tags: [batch]
       summary: Why a job ran as it did
       description: |
-        The job, its chunks and its events, and with `custom_id` that row's
-        result and its ledger rows. Never row text beyond what the results
-        route would show.
+        The job, its chunks and its events (oldest first, at most 5,000), the
+        plan decisions and the escalations among them, and with `custom_id`
+        that row's state and its ledger rows (at most 500). Never row text.
+        A row whose job's results expired answers 404; the job and its events
+        stay 90 days after it ended.
       x-bobr-role: read
       parameters:
         - name: custom_id
           in: query
-          description: One row of the job, by the caller's own id.
+          description: One row of the job, by the caller's own id; at most 256 bytes of plain text.
           schema:
             type: string
+            maxLength: 256
       responses:
         "200":
           description: The explanation.
@@ -12242,9 +12245,9 @@ components:
     BatchExplain:
       type: object
       description: |
-        Why a job ran as it did. With `custom_id`, also that row's result and
-        its ledger rows.
-      required: [job, chunks, events]
+        Why a job ran as it did. With `custom_id`, also that row's state and
+        its ledger rows. It holds no row text.
+      required: [job, chunks, events, plans, escalations]
       properties:
         job:
           $ref: "#/components/schemas/BatchJob"
@@ -12254,12 +12257,33 @@ components:
             $ref: "#/components/schemas/BatchChunk"
         events:
           type: array
+          description: The job's events, oldest first, at most 5,000.
           items:
             $ref: "#/components/schemas/BatchEvent"
+        plans:
+          type: array
+          description: |
+            The `planned` events: each plan decision, with its detail as the
+            planner wrote it.
+          items:
+            $ref: "#/components/schemas/BatchEvent"
+        escalations:
+          type: array
+          description: The `cancel_ahead`, `escalated` and `budget_exceeded` events.
+          items:
+            $ref: "#/components/schemas/BatchEvent"
+        call_id:
+          type: string
+          format: uuid
+          description: With `custom_id`, the row's id, the call id of every attempt.
         row:
           $ref: "#/components/schemas/BatchRowResult"
+          description: |
+            With `custom_id`, that row: its state, and its attempts from the
+            ledger. Never its text.
         calls:
           type: array
+          description: With `custom_id`, the row's ledger rows in attempt order, at most 500.
           items:
             $ref: "#/components/schemas/CallRow"
     TargetStats:
