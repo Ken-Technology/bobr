@@ -92,6 +92,23 @@ func TestRulesAfterTheQueue(t *testing.T) {
 	}
 }
 
+// A queued reply with Contains is taken only by a request whose body holds the text, once; other requests pass it
+// by and take the next one they match.
+func TestScriptContains(t *testing.T) {
+	v := Start(t)
+	v.Script(Reply{Contains: "for b", Text: "b's"}, Reply{Text: "next"})
+	for _, c := range []struct{ prompt, want string }{
+		{"for a", "next"},
+		{"for a", defaultText},
+		{"for b", "b's"},
+		{"for b", defaultText},
+	} {
+		if got := ask(t, v, chatFor("m-1", c.prompt)); got != c.want {
+			t.Fatalf("%s: %q, want %q", c.prompt, got, c.want)
+		}
+	}
+}
+
 func TestRulesPath(t *testing.T) {
 	v := Start(t)
 	fakeCall(t, v, "PUT", "/_fake/rules", `[{"path": "/v1/embeddings", "status": 503}]`)

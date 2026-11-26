@@ -205,22 +205,41 @@ func TestExecutorEmbeddings(t *testing.T) {
 	}
 }
 
-// The flex lane: fake-a answers five chat calls 429 with Retry-After 1. A flex chunk of 20 rows ends with 20
-// succeeded on flex; fake-a received 25 chat requests, each with service tier flex; five flex ledger rows of kind
-// rate_limit cost 0, and the 20 answers cost the flex price.
+// The flex lane: fake-a answers the first chat call of each of rows r00 to r04 429 with Retry-After 1. A flex
+// chunk of 20 rows ends with 20 succeeded on flex: r00 to r04 after a rate_limit attempt and an ok one on flex,
+// the others after one ok attempt; fake-a received 25 chat requests, each with service tier flex; five flex
+// ledger rows of kind rate_limit cost 0, and the 20 answers cost the flex price.
+//
+// Each 429 is scripted for its row, so which row gets one does not depend on the order the rows reach fake-a.
+// The job runs one row at a time, so no row's call meets the circuit another row's 429 opened (circuit_open is
+// an attempt too). A 429 holds the entry for a second, so the chunk takes about five seconds.
 func TestExecutorFlexRetries(t *testing.T) {
 	h := newExec(t, execRoute)
-	for range 5 {
-		h.a.Script(fakevendor.Reply{Status: http.StatusTooManyRequests, RetryAfter: "1", Path: "/v1/chat/completions"})
+	for i := range 5 {
+		h.a.Script(fakevendor.Reply{Status: http.StatusTooManyRequests, RetryAfter: "1", Path: "/v1/chat/completions",
+			Contains: fmt.Sprintf("text of r%02d", i)})
 	}
-	job := h.start(t, `{"operation":"support.reply","lanes":["flex","sync"],"within":"20m"}`, manyRows(20)...)
+	job := h.start(t, `{"operation":"support.reply","lanes":["flex","sync"],"within":"20m","max_concurrency":1}`, manyRows(20)...)
 	h.flexChunk(t, job.ID)
 	h.round(t)
 	h.settle(t, job.ID)
 
 	res := h.rowsByID(t, job.ID)
 	for id, r := range res {
-		if r.State != core.RowSucceeded || r.Lane != core.LaneFlex || r.Response == nil {
+		n := 1
+		if id < "r05" { // a 429, then the answer
+			n = 2
+		}
+		ok := r.State == core.RowSucceeded && r.Lane == core.LaneFlex && r.Response != nil && len(r.Attempts) == n
+		for i, a := range r.Attempts {
+			ok = ok && a.Lane == core.LaneFlex && a.Attempt == i+1
+			if i < len(r.Attempts)-1 {
+				ok = ok && a.ErrorKind == core.ErrRateLimit && a.HTTPStatus == http.StatusTooManyRequests
+			} else {
+				ok = ok && a.Status == "ok"
+			}
+		}
+		if !ok {
 			t.Fatalf("row %s: %+v", id, r)
 		}
 	}

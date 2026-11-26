@@ -2,12 +2,13 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { screen, waitFor, within } from '@testing-library/react';
+import { cleanup, screen, waitFor, within } from '@testing-library/react';
 import type { FixtureRoute } from '../../fixtures/transport';
 import { money, tokens } from '../../lib/format';
 import { renderWithApp } from '../../test/render';
 import { fixtures as callFixtures } from '../calls/fixtures';
 import { AGENT_CALL, AGENT_DETAIL, AGENT_SPANS, AGENT_TRACE, fixtures } from './fixtures';
+import { graphFixtures } from './fixtures_graph';
 import type { SpanDetail, TraceDetail } from './traces';
 
 describe('trace view', () => {
@@ -364,5 +365,46 @@ describe('trace view: tabs', () => {
     expect(location.hash).toBe(HASH);
     expect(pick(row(await tree(), 2)).getAttribute('aria-pressed')).toBe('true');
     expect(screen.getByRole('complementary', { name: 'execute_tool lookup_order' })).toBeTruthy();
+  });
+});
+
+describe('trace view: the span parameter', () => {
+  it('?span= opens the Tree at that step: a span by its id, a call node by its call id', async () => {
+    renderWithApp({ routes: [...graphFixtures, ...fixtures, ...callFixtures], hash: `${HASH}?span=${S3.span_id}` });
+    const list = await tree();
+    expect(screen.getByRole('link', { name: 'Tree' }).getAttribute('aria-current')).toBe('page');
+    expect(rowsOf(list).map((r) => pick(r).getAttribute('aria-pressed'))).toEqual(['false', 'false', 'true', 'false', 'false', 'false']);
+    expect(await screen.findByRole('complementary', { name: 'execute_tool lookup_order' })).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'Graph' }).getAttribute('href')).toBe(`${HASH}?tab=graph`);
+
+    location.hash = `${HASH}?span=${AGENT_CALL.call_id}`;
+    await waitFor(() => expect(pick(row(list, 5)).getAttribute('aria-pressed')).toBe('true')); // S6 and its call node are one row
+    expect(pick(row(list, 2)).getAttribute('aria-pressed')).toBe('false');
+    await waitFor(() => expect(document.querySelector('.cpanel .cp-t')?.textContent).toContain('support.reply'));
+
+    location.hash = `${HASH}?span=ffffffffffffffff`; // matches nothing: the view stays
+    await new Promise((r) => setTimeout(r, 0));
+    expect(pick(row(list, 5)).getAttribute('aria-pressed')).toBe('true');
+  });
+
+  it('the Graph tab is absent with one step; from it, a node and then its first run open the Tree at that span', async () => {
+    const one = renderWithApp({ routes: [detailRoute({ ...AGENT_DETAIL, spans: [S1], calls: [] }), ...fixtures], hash: `${HASH}?tab=graph` });
+    await tree(); // ?tab=graph with no Graph tab shows the tree
+    expect(screen.queryByRole('link', { name: 'Graph' })).toBeNull();
+    expect(one.calls.some((c) => c.path.endsWith('/graph'))).toBe(false);
+    cleanup();
+
+    const { user } = renderWithApp({ routes: [...graphFixtures, ...fixtures], hash: `${HASH}?tab=graph` });
+    const svg = await screen.findByRole('group', { name: 'Agent graph' });
+    expect(screen.queryByRole('list', { name: 'Spans' })).toBeNull();
+    await user.click(within(svg).getByRole('button', { name: /^execute_tool lookup_order,/ }));
+    const panel = await screen.findByRole('complementary', { name: 'execute_tool lookup_order' });
+    await user.click(within(panel).getByRole('button', { name: `Run 1 · ${S3.span_id}` }));
+    expect(location.hash).toBe(`${HASH}?span=${S3.span_id}`);
+    const list = await tree();
+    expect(pick(row(list, 2)).getAttribute('aria-pressed')).toBe('true');
+    expect(screen.queryByRole('group', { name: 'Agent graph' })).toBeNull();
+    const span = await screen.findByRole('complementary', { name: 'execute_tool lookup_order' });
+    await within(span).findAllByText(/"order_id": "1234"/); // the span's own panel, with its text
   });
 });
