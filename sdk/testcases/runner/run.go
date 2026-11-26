@@ -43,7 +43,8 @@ func Run(t *testing.T, dir string, newDriver func(t *testing.T) Driver) {
 // parallelCases is how many cases run at once, at most. A case shares nothing with another: each has its own
 // bobr, test database, fake vendor, gateway, temp dir and driver process. One after another, the cases took
 // most of an SDK job. Four at once peak at about 80 connections to the test Postgres (each bobr opens up to
-// about 30), so even the four Python passes CI runs on one Postgres stay under its 500.
+// about 30). A job that already runs several go test processes on one runner, as the Python job does, passes
+// -parallel 1: four processes of four cases each were slower on a CI runner than four of one.
 const parallelCases = 4
 
 // runCases runs each case as a subtest, parallelCases at once, or as many as go test -parallel (GOMAXPROCS by

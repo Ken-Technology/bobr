@@ -202,8 +202,12 @@ jobs:
         run: make test-db || make test-db
       - name: Shared SDK cases, sync and async, direct and through the OpenAI client
         # The four passes run at once, each a go test process with its own
-        # databases that runs four cases at a time, and their logs print in
-        # order when the last one ends.
+        # databases, and their logs print in order when the last one ends.
+        # Each pass runs one case at a time (-parallel=1), so the runner runs
+        # four cases at once, as the other SDK jobs do. Four each, sixteen at
+        # once, took 252-263 s a pass on a self-hosted runner against 55-130 s.
+        env:
+          GOFLAGS: -trimpath -parallel=1
         run: |
           out=$(mktemp -d)
           set -- '' '--async' '--via openai' '--async --via openai'
