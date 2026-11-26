@@ -1,0 +1,5 @@
+{
+  "name": "usage_form",
+  "description": "Every JSON answer of the type cases carried a usage that bobr accepts, and so did the speech header when there was one; it sends no request.",
+  "expect": {"answer": "usage_form"}
+}

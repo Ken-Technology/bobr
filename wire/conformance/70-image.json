@@ -1,0 +1,9 @@
+{
+  "name": "image_ok",
+  "description": "POST /image answers n images, each as base64 in b64_json.",
+  "type": "image",
+  "method": "POST",
+  "path": "/image",
+  "body": {"model": "wire-check", "prompt": "a red cube", "n": 1, "response_format": "b64_json"},
+  "expect": {"status": 200, "answer": "image"}
+}
