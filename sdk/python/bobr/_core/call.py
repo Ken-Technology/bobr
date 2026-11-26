@@ -9,9 +9,9 @@ import contextlib
 import http
 import json
 import math
-from collections.abc import Generator
+from collections.abc import Generator, Mapping
 from dataclasses import dataclass
-from typing import Any, cast
+from typing import TYPE_CHECKING, Any, cast
 
 from bobr._core import budgets, fallback, ledger, resolve, tenancy
 from bobr._core import cache as response_cache
@@ -20,6 +20,9 @@ from bobr._core.state import State
 from bobr._core.usage import from_openai
 from bobr._errors import FINAL_CODES, BadResponse, Error, GatewayUnreachable, Timeout, api_error
 from bobr._types import CacheOptions, Message, PrivacyNeed, Result, Usage
+
+if TYPE_CHECKING:
+    from bobr._prompts import Prompt
 
 
 @dataclass(frozen=True)
@@ -42,6 +45,8 @@ class CallRequest:
     cache: CacheOptions | None = None  # sent as X-Bobr-Cache-Control; a direct call sends it nowhere
     pick: str | None = None  # X-Bobr-Pick: a model from the operation's allow-list
     privacy: PrivacyNeed | None = None  # X-Bobr-Privacy: what the vendor that serves the call must offer
+    variables: Mapping[str, Any] | None = None  # bobr_variables: the values of the bound prompt (P7, P8)
+    prompt: Prompt | None = None  # a fetched prompt, sent as X-Bobr-Prompt: <name>@<version> (P7)
 
 
 def scope_headers(
@@ -57,6 +62,7 @@ def scope_headers(
     cache: CacheOptions | None = None,
     pick: str | None = None,
     privacy: PrivacyNeed | None = None,
+    prompt: Prompt | None = None,
 ) -> dict[str, str]:
     """R2's X-Bobr-* and traceparent headers for one call.
 
@@ -76,6 +82,7 @@ def scope_headers(
         ("X-Bobr-Pick", pick),
         ("X-Bobr-Privacy", tenancy.privacy_header(privacy)),
         ("X-Bobr-Cache-Control", cache_control),
+        ("X-Bobr-Prompt", f"{prompt.name}@{prompt.version}" if prompt and not prompt.is_fallback else None),
     ):
         if value:
             headers[name] = value
@@ -100,6 +107,7 @@ def call_headers(state: State, req: CallRequest, *, stream: bool = False) -> dic
             cache=req.cache,
             pick=req.pick,
             privacy=req.privacy,
+            prompt=req.prompt,
         ),
     }
 
@@ -117,6 +125,8 @@ def call_body(req: CallRequest, *, stream: bool = False) -> bytes:
         body["temperature"] = req.temperature
     if req.thinking:
         body["reasoning_effort"] = "xhigh" if req.thinking == "max" else req.thinking
+    if req.variables is not None:  # P7: for the gateway's fill step only, never sent to a vendor
+        body["bobr_variables"] = dict(req.variables)
     if stream:
         body["stream"] = True
         body["stream_options"] = {"include_usage": True}

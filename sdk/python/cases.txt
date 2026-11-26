@@ -1,4 +1,4 @@
-# The shared SDK cases (sdk/testcases/cases/) the Python SDK must pass, until surfaces task 31 deletes this file.
+# The shared SDK cases (sdk/testcases/cases/ and prompts/) the Python SDK must pass, until surfaces task 31 deletes this file.
 # One case name per line: the "name" field of a case file. scripts/py-cases.sh runs them.
 # Each Python task appends the cases it makes pass.
 call
@@ -36,3 +36,19 @@ cache_off_in_fallback
 budget_blocked_is_final
 budget_header
 budget_check
+prompt_get_label
+prompt_get_version
+prompt_cache_fresh
+prompt_revalidate
+prompt_stale_while_down
+prompt_cold_fallback
+prompt_no_fallback_on_error
+prompt_disk_after_restart
+prompt_no_disk_after_restart
+prompt_preload
+prompt_render
+prompt_call_variables
+prompt_call_fetched
+prompt_direct_bound
+prompt_direct_bound_chat
+prompt_render_vectors

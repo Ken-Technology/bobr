@@ -10,12 +10,13 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import os
 from collections.abc import AsyncGenerator, AsyncIterator, Generator, Mapping, Sequence
 from typing import Any, TypeVar, cast
 
 import httpx
 
-from bobr import _configfile
+from bobr import _configfile, _prompts
 from bobr._client import (
     _UNSENDABLE,
     _bind,
@@ -47,6 +48,7 @@ from bobr._core.effects import (
     WriteFile,
 )
 from bobr._core.state import State, new_state
+from bobr._prompts import AsyncPrompts, Prompt
 from bobr._tenancy import AsyncPicks, AsyncTenantKeys
 from bobr._types import BudgetCheck, CacheOptions, CallRow, Message, PrivacyNeed, ReportResult, Resolved, Result
 
@@ -60,6 +62,7 @@ class AsyncClient:
     key: str
     tenant_keys: AsyncTenantKeys  # a tenant's own vendor keys: set, list, revoke
     picks: AsyncPicks  # stored picks: set, list, delete
+    prompts: AsyncPrompts  # get and preload prompts (P1 to P5)
     _state: State
     _http: httpx.AsyncClient
 
@@ -72,6 +75,8 @@ class AsyncClient:
         timeout: float = 60.0,
         resolve_ttl: float = 300.0,
         config_path: str | None = None,
+        cache_dir: str | os.PathLike[str] | None = None,
+        prompt_ttl: float = 60.0,
         *,
         transport: httpx.AsyncBaseTransport | None = None,
     ) -> None:
@@ -79,6 +84,8 @@ class AsyncClient:
         self.url = self._state.url
         self.key = self._state.key
         _load_files(self._state)
+        _prompts.setup(self._state, cache_dir, prompt_ttl)  # P4: the disk copies, loaded once
+        self.prompts = AsyncPrompts(self)
         self.tenant_keys = AsyncTenantKeys(self)
         self.picks = AsyncPicks(self)
         # One timeout bounds connect, write, pool and each read, so it bounds the wait for the headers (R6).
@@ -103,6 +110,8 @@ class AsyncClient:
         cache: CacheOptions | None = None,
         pick: str | None = None,
         privacy: PrivacyNeed | None = None,
+        variables: Mapping[str, Any] | None = None,
+        prompt: Prompt | None = None,
     ) -> Result:
         """Call an operation through the gateway (R2), or directly while it is down (R8)."""
         req = CallRequest(
@@ -122,6 +131,8 @@ class AsyncClient:
             cache=cache,
             pick=pick,
             privacy=privacy,
+            variables=variables,
+            prompt=prompt,
         )
         return await self._run(core.call(self._state, req))
 
@@ -144,6 +155,8 @@ class AsyncClient:
         cache: CacheOptions | None = None,
         pick: str | None = None,
         privacy: PrivacyNeed | None = None,
+        variables: Mapping[str, Any] | None = None,
+        prompt: Prompt | None = None,
     ) -> AsyncStream:
         """Stream a call (R3): iterate the Stream for its text."""
         req = CallRequest(
@@ -163,6 +176,8 @@ class AsyncClient:
             cache=cache,
             pick=pick,
             privacy=privacy,
+            variables=variables,
+            prompt=prompt,
         )
         return AsyncStream(self, req)
 
@@ -225,6 +240,8 @@ class AsyncClient:
         cache: CacheOptions | None = None,
         pick: str | None = None,
         privacy: PrivacyNeed | None = None,
+        variables: Mapping[str, Any] | None = None,
+        prompt: Prompt | None = None,
     ) -> AsyncOperation:
         """An operation with these options bound."""
         return AsyncOperation(
@@ -244,6 +261,8 @@ class AsyncClient:
             cache=cache,
             pick=pick,
             privacy=privacy,
+            variables=variables,
+            prompt=prompt,
         )
 
     def http_client(self) -> httpx.AsyncClient:
@@ -474,6 +493,8 @@ class AsyncOperation:
         cache: CacheOptions | None = None,
         pick: str | None = None,
         privacy: PrivacyNeed | None = None,
+        variables: Mapping[str, Any] | None = None,
+        prompt: Prompt | None = None,
     ) -> None:
         self._client = client
         self._operation = operation
@@ -492,6 +513,8 @@ class AsyncOperation:
             "cache": cache,
             "pick": pick,
             "privacy": privacy,
+            "variables": variables,
+            "prompt": prompt,
         }
 
     async def call(
@@ -512,6 +535,8 @@ class AsyncOperation:
         cache: CacheOptions | None = None,
         pick: str | None = None,
         privacy: PrivacyNeed | None = None,
+        variables: Mapping[str, Any] | None = None,
+        prompt: Prompt | None = None,
     ) -> Result:
         """Call the operation with the bound options."""
         return await self._client.call(
@@ -534,6 +559,8 @@ class AsyncOperation:
                     "cache": cache,
                     "pick": pick,
                     "privacy": privacy,
+                    "variables": variables,
+                    "prompt": prompt,
                 },
             ),
         )
@@ -556,6 +583,8 @@ class AsyncOperation:
         cache: CacheOptions | None = None,
         pick: str | None = None,
         privacy: PrivacyNeed | None = None,
+        variables: Mapping[str, Any] | None = None,
+        prompt: Prompt | None = None,
     ) -> AsyncStream:
         """Stream the operation with the bound options."""
         return self._client.stream(
@@ -578,6 +607,8 @@ class AsyncOperation:
                     "cache": cache,
                     "pick": pick,
                     "privacy": privacy,
+                    "variables": variables,
+                    "prompt": prompt,
                 },
             ),
         )

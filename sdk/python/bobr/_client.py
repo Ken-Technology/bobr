@@ -6,13 +6,14 @@
 from __future__ import annotations
 
 import contextlib
+import os
 import threading
 from collections.abc import Generator, Iterator, Mapping, Sequence
 from typing import Any, TypeVar, cast
 
 import httpx
 
-from bobr import _configfile
+from bobr import _configfile, _prompts
 from bobr._core import budgets, ledger, resolve
 from bobr._core import call as core
 from bobr._core import stream as core_stream
@@ -31,6 +32,7 @@ from bobr._core.effects import (
     WriteFile,
 )
 from bobr._core.state import State, new_state
+from bobr._prompts import Prompt, Prompts
 from bobr._tenancy import Picks, TenantKeys
 from bobr._types import BudgetCheck, CacheOptions, CallRow, Message, PrivacyNeed, ReportResult, Resolved, Result
 
@@ -114,6 +116,7 @@ class Client:
     key: str
     tenant_keys: TenantKeys  # a tenant's own vendor keys: set, list, revoke
     picks: Picks  # stored picks: set, list, delete
+    prompts: Prompts  # get and preload prompts (P1 to P5)
     _state: State
     _http: httpx.Client
 
@@ -126,6 +129,8 @@ class Client:
         timeout: float = 60.0,
         resolve_ttl: float = 300.0,
         config_path: str | None = None,
+        cache_dir: str | os.PathLike[str] | None = None,
+        prompt_ttl: float = 60.0,
         *,
         transport: httpx.BaseTransport | None = None,
     ) -> None:
@@ -133,6 +138,8 @@ class Client:
         self.url = self._state.url
         self.key = self._state.key
         _load_files(self._state)
+        _prompts.setup(self._state, cache_dir, prompt_ttl)  # P4: the disk copies, loaded once
+        self.prompts = Prompts(self)
         self.tenant_keys = TenantKeys(self)
         self.picks = Picks(self)
         # One timeout bounds connect, write, pool and each read, so it bounds the wait for the headers (R6).
@@ -157,6 +164,8 @@ class Client:
         cache: CacheOptions | None = None,
         pick: str | None = None,
         privacy: PrivacyNeed | None = None,
+        variables: Mapping[str, Any] | None = None,
+        prompt: Prompt | None = None,
     ) -> Result:
         """Call an operation through the gateway (R2), or directly while it is down (R8)."""
         req = CallRequest(
@@ -176,6 +185,8 @@ class Client:
             cache=cache,
             pick=pick,
             privacy=privacy,
+            variables=variables,
+            prompt=prompt,
         )
         return self._run(core.call(self._state, req))
 
@@ -198,6 +209,8 @@ class Client:
         cache: CacheOptions | None = None,
         pick: str | None = None,
         privacy: PrivacyNeed | None = None,
+        variables: Mapping[str, Any] | None = None,
+        prompt: Prompt | None = None,
     ) -> Stream:
         """Stream a call (R3): iterate the Stream for its text."""
         req = CallRequest(
@@ -217,6 +230,8 @@ class Client:
             cache=cache,
             pick=pick,
             privacy=privacy,
+            variables=variables,
+            prompt=prompt,
         )
         return Stream(self, req)
 
@@ -277,6 +292,8 @@ class Client:
         cache: CacheOptions | None = None,
         pick: str | None = None,
         privacy: PrivacyNeed | None = None,
+        variables: Mapping[str, Any] | None = None,
+        prompt: Prompt | None = None,
     ) -> Operation:
         """An operation with these options bound."""
         return Operation(
@@ -296,6 +313,8 @@ class Client:
             cache=cache,
             pick=pick,
             privacy=privacy,
+            variables=variables,
+            prompt=prompt,
         )
 
     def http_client(self) -> httpx.Client:
@@ -527,6 +546,8 @@ class Operation:
         cache: CacheOptions | None = None,
         pick: str | None = None,
         privacy: PrivacyNeed | None = None,
+        variables: Mapping[str, Any] | None = None,
+        prompt: Prompt | None = None,
     ) -> None:
         self._client = client
         self._operation = operation
@@ -545,6 +566,8 @@ class Operation:
             "cache": cache,
             "pick": pick,
             "privacy": privacy,
+            "variables": variables,
+            "prompt": prompt,
         }
 
     def call(
@@ -565,6 +588,8 @@ class Operation:
         cache: CacheOptions | None = None,
         pick: str | None = None,
         privacy: PrivacyNeed | None = None,
+        variables: Mapping[str, Any] | None = None,
+        prompt: Prompt | None = None,
     ) -> Result:
         """Call the operation with the bound options."""
         return self._client.call(
@@ -587,6 +612,8 @@ class Operation:
                     "cache": cache,
                     "pick": pick,
                     "privacy": privacy,
+                    "variables": variables,
+                    "prompt": prompt,
                 },
             ),
         )
@@ -609,6 +636,8 @@ class Operation:
         cache: CacheOptions | None = None,
         pick: str | None = None,
         privacy: PrivacyNeed | None = None,
+        variables: Mapping[str, Any] | None = None,
+        prompt: Prompt | None = None,
     ) -> Stream:
         """Stream the operation with the bound options."""
         return self._client.stream(
@@ -631,6 +660,8 @@ class Operation:
                     "cache": cache,
                     "pick": pick,
                     "privacy": privacy,
+                    "variables": variables,
+                    "prompt": prompt,
                 },
             ),
         )
