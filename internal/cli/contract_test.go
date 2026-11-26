@@ -115,6 +115,8 @@ var contractNotAudited = map[string]string{
 	"vendor test": "runs a mapped vendor's samples; changes nothing and calls no vendor",
 
 	"cache simulate": "simulates plans on recorded calls and changes nothing",
+
+	"cache plan compute": "runs the planner now: a plan is derived state, with no change row and no dry run",
 }
 
 // budgets 07: budget preview needs a JSON spec and budget recount a reason; both post without being Write commands.

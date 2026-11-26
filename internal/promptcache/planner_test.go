@@ -362,8 +362,8 @@ func TestPlannerBar(t *testing.T) {
 		c.USDDay, c.BaselineUSDDay = usd, baseline
 		return c
 	}
-	f.search.answer("support.reply/a", with(3.85, 4.00))     // 3.75%: under 5%
-	f.search.answer("support.reply/b", with(0.45, 0.50))     // 10%, but $0.05 a day
+	f.search.answer("support.reply/a", with(3.85, 4.00))      // 3.75%: under 5%
+	f.search.answer("support.reply/b", with(0.45, 0.50))      // 10%, but $0.05 a day
 	f.search.answer("support.long/default", with(1.90, 2.00)) // 5% and $0.10 a day: in force
 	f.round(t, nil)
 	if a, b := f.history(t, "support.reply", "a"), f.history(t, "support.reply", "b"); len(a) != 0 || len(b) != 0 {
