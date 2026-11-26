@@ -120,6 +120,7 @@ var contractNotAudited = map[string]string{
 	"vendor test": "runs a mapped vendor's samples; changes nothing and calls no vendor",
 
 	"cache predict":  "predicts from recorded calls and changes nothing",
+	"cache refresh":  "computes prediction rows, which are derived state: no change row and no dry run",
 	"cache simulate": "simulates plans on recorded calls and changes nothing",
 }
 
