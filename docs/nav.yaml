@@ -94,3 +94,4 @@ pages:
   - {path: observability.md, section: Concepts, title: Observability, owner: observability 24}
   - {path: budgets.md, section: Concepts, title: Budgets, owner: budgets 20}
   - {path: capacity.md, section: Concepts, title: "Capacity: pools, learned limits and holds", owner: budgets 20}
+  - {path: evals.md, section: Concepts, title: Evals, owner: evals 28}

@@ -147,7 +147,7 @@ func (acc *evalsAcc) file(parts ...string) string {
 	return filepath.Join(append([]string{acc.root}, parts...)...)
 }
 
-// cli runs a command with --json that must exit 0 and decodes what it prints into v.
+// cliJSON runs a command with --json that must exit 0, decodes what it prints into v and answers it.
 func cliJSON(t *testing.T, s *servertest.Server, v any, args ...string) string {
 	t.Helper()
 	out := s.MustCLI(t, append(args, "--json")...)
@@ -276,6 +276,7 @@ func near(t *testing.T, desc string, want float64, got *float64, tol float64) {
 	}
 }
 
+// show writes a number that may be missing, for a failure message.
 func show(f *float64) string {
 	if f == nil {
 		return "null"
@@ -1282,6 +1283,7 @@ func (acc *evalsAcc) step19(t *testing.T) {
 	srv.MustCLI(t, "eval", "stop", run.ID)
 }
 
+// show2 writes a string that may be missing, for a failure message.
 func show2(s *string) string {
 	if s == nil {
 		return "null"
