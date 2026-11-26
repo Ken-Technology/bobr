@@ -115,7 +115,11 @@ type cacheRunner struct {
 	sql              []string
 }
 
+// run records each statement and answers it. It skips rollupNoJIT, a setting rather than a statement of the query.
 func (c *cacheRunner) run(ctx context.Context, sql string, args []any) ([][]any, error) {
+	if sql == rollupNoJIT {
+		return [][]any{{""}}, nil
+	}
 	c.sql = append(c.sql, sql)
 	switch {
 	case strings.Contains(sql, "FROM registry_changes"):

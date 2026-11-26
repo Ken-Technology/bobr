@@ -4,8 +4,13 @@
 // @bobr-ai/sdk: a thin client for one bobr gateway. See README.md.
 export { Bobr } from "./client.js";
 export { BobrError } from "./errors.js";
+export type { AuditOptions, Picks, PickList, StoredPick, TenantKey, TenantKeyList, TenantKeyMode, TenantKeys, TenantKeyWrite } from "./tenancy.js";
 export type {
   BobrOptions,
+  BudgetCheck,
+  BudgetCheckBucket,
+  BudgetCheckQuery,
+  BudgetMark,
   CacheOptions,
   CacheResult,
   CallRequest,
@@ -15,6 +20,7 @@ export type {
   OutcomeInput,
   OutcomeResult,
   Price,
+  PrivacyNeed,
   ReportResult,
   ResolveQuery,
   Resolved,

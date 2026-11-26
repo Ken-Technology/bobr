@@ -16,9 +16,7 @@ import (
 )
 
 // observabilityRoutes are the workstream's routes, each answered by a stub until its task lands.
-var observabilityRoutes = []string{
-	"POST /admin/v1/analytics/rebuild",
-}
+var observabilityRoutes = []string{}
 
 // Each new route answers 404 not_found "<pattern> is not built yet", behind its role.
 func TestObservabilityRoutesNotBuilt(t *testing.T) {
