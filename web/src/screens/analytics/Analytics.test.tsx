@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, screen, waitFor, within } from '@testing-library/react';
 import type { ApiRequest } from '../../api/client';
 import type { FixtureRoute } from '../../fixtures/transport';
-import { renderWithApp } from '../../test/render';
+import { renderSettled, renderWithApp } from '../../test/render';
 import { TRACE_MEASURES } from '../traces/list';
 import type { Column, QueryRow, QuerySpec, SavedView } from './analytics';
 import { fixtures, parseWhere } from './fixtures';
@@ -314,8 +314,10 @@ describe('analytics', () => {
   });
 
   it('draws the open last bucket dashed, so today so far is no drop', async () => {
-    renderWithApp({ routes: fixtures, hash: '#/analytics?range=7d&by=model' });
-    const chart = await screen.findByRole('img', { name: 'Cost by model, last 7 days' });
+    // The fixtures add up two 7-day answers hour by hour; the load settles inside act, so a slow
+    // runner cannot run out a findBy's 1 s first.
+    await renderSettled({ routes: fixtures, hash: '#/analytics?range=7d&by=model' });
+    const chart = screen.getByRole('img', { name: 'Cost by model, last 7 days' });
     const count = (el: Element) => el.getAttribute('points')!.split(' ').length;
     const solid = [...chart.querySelectorAll('polyline[data-series]')];
     const open = [...chart.querySelectorAll('polyline[data-open]')];
