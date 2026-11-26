@@ -13,6 +13,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/Ken-Technology/bobr/internal/core"
 )
@@ -108,6 +109,9 @@ type Request struct {
 	Query  url.Values        // nil for none
 	Header map[string]string // nil for none
 	Body   any               // marshaled as JSON; nil sends no body
+	// Timeout is how long the CLI and the MCP server wait for the answer; 0 means the client's default (60
+	// seconds). A command whose route works for minutes before it answers sets it.
+	Timeout time.Duration
 }
 
 // Command is one CLI command and, unless CLIOnly, one MCP tool.
@@ -128,8 +132,9 @@ type Command struct {
 	// Print writes the human form of a successful response body. Nil prints the body as indented JSON.
 	Print func(w io.Writer, body []byte) error
 	// Exit picks the exit code of a 2xx answer from its body: 0, 7 (a check failed) or 8 (a check
-	// could not decide). Nil exits 0. The CLI calls it after it has printed the body; the MCP server
-	// ignores it, since a tool's answer is the body.
+	// could not decide), or 5 and 6 (a call inside the answer failed, as cli.ExitAPI and cli.ExitAPIRetry).
+	// Nil exits 0. The CLI calls it after it has printed the body; the MCP server answers the body and marks
+	// it a tool error only on 5 and 6.
 	Exit func(body []byte) int
 	// CLIOnly keeps the command off MCP: the CLI runs it, and the MCP server neither lists nor serves it.
 	CLIOnly bool

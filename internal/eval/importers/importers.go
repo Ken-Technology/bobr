@@ -39,6 +39,7 @@ type Run struct {
 // Label is one person's label from an old tool. Subject is a case id, call id or external id.
 type Label struct {
 	Subject, Rubric, Labeler string
+	Dataset                  string // the dataset of a case subject; "" for a call id or an external id
 	Choices                  map[string]string
 	Codes                    []string
 	At                       time.Time

@@ -239,7 +239,13 @@ func TestRepeats(t *testing.T) {
 func TestStartRefuses(t *testing.T) {
 	e := smokeEnv(t, 2)
 	e.Put(t, core.KindSuite, "no-dataset", core.SuiteSpec{Operation: "support.reply", Dataset: "missing", Scorers: []core.ScorerSpec{goodRegex}})
-	e.Suite(t, "no-judge", "gold", core.ScorerSpec{Name: "helpful", Type: core.ScorerJudge, Judge: "nojudge"})
+	// evals: the reference rule refuses a suite on a missing judge on every write path, so this one goes straight
+	// into the table, as a registry an older binary left.
+	if _, err := e.Srv.Store.Pool().Exec(context.Background(), `INSERT INTO registry_objects (project, kind, name, version, spec, updated_by)
+		VALUES ($1, 'suite', 'no-judge', 1, $2, 'test')`, e.Srv.Project,
+		`{"operation":"support.reply","dataset":"gold","scorers":[{"name":"helpful","type":"judge","judge":"nojudge"}]}`); err != nil {
+		t.Fatal(err)
+	}
 	for _, tc := range []struct {
 		in   core.StartRun
 		want string
@@ -248,7 +254,7 @@ func TestStartRefuses(t *testing.T) {
 		{core.StartRun{Suite: "no-dataset", Candidates: []string{"variant:default"}}, "dataset missing does not exist"},
 		{core.StartRun{Suite: "no-judge", Candidates: []string{"variant:default"}}, "judge nojudge does not exist"},
 		{core.StartRun{Suite: "smoke", Candidates: []string{"variant:default"}, Repeats: 11}, "repeats must be 1 to 10"},
-		{core.StartRun{Suite: "smoke", Candidates: []string{"runner:claude/haiku"}}, "candidate runner:claude/haiku: kind runner does not run on the server"},
+		{core.StartRun{Suite: "smoke", Candidates: []string{"runner:claude/haiku"}}, "candidate runner:claude/haiku runs on a subscription runner: run it with bobr eval run, which starts it on your machine"},
 		{core.StartRun{Suite: "smoke"}, "at least one candidate is required"},
 		{core.StartRun{Candidates: []string{"variant:default"}}, "suite is required"},
 		{core.StartRun{Suite: "smoke", Candidates: []string{"stable", "stable"}}, "candidate stable appears twice"},

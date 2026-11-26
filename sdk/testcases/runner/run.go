@@ -9,21 +9,31 @@
 package runner
 
 import (
+	"bytes"
 	"cmp"
+	"compress/gzip"
 	"context"
+	"encoding/hex"
 	"encoding/json"
+	"flag"
 	"fmt"
+	"io"
+	"maps"
 	"net/http"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
 	"github.com/Ken-Technology/bobr/internal/api"
 	"github.com/Ken-Technology/bobr/internal/core"
 	"github.com/Ken-Technology/bobr/internal/fakevendor"
+	"github.com/Ken-Technology/bobr/internal/otlp"
 	"github.com/Ken-Technology/bobr/internal/server/servertest"
+	commonpb "github.com/Ken-Technology/bobr/third_party/opentelemetry-proto/gen/common/v1"
 )
 
 // Run runs every case of dir as a subtest, each with a fresh bobr, fake vendor, gateway and driver.
@@ -37,16 +47,47 @@ func Run(t *testing.T, dir string, newDriver func(t *testing.T) Driver) {
 	runCases(t, cases, newDriver)
 }
 
-// runCases runs each case as a subtest.
+// parallelCases is how many cases run at once, at most. A case shares nothing with another: each has its own
+// bobr, test database, fake vendor, gateway, temp dir and driver process. One after another, the cases took
+// most of an SDK job. Four at once peak at about 80 connections to the test Postgres (each bobr opens up to
+// about 30). A job that already runs several go test processes on one runner, as the Python job does, passes
+// -parallel 1: four processes of four cases each were slower on a CI runner than four of one.
+const parallelCases = 4
+
+// runCases runs each case as a subtest, parallelCases at once, or as many as go test -parallel (GOMAXPROCS by
+// default) when that is fewer: -parallel 1 runs them one after another. Each worker runs one case to its end,
+// cleanups included, before it takes the next, so a case's time is its own and a timeout lists only the cases
+// running.
 func runCases(t *testing.T, cases []Case, newDriver func(t *testing.T) Driver) {
 	t.Helper()
-	for _, c := range cases {
-		t.Run(c.Name, func(t *testing.T) {
-			for _, p := range RunCase(t, c, newDriver) {
-				t.Errorf("%s", p)
+	next := make(chan Case)
+	var wg sync.WaitGroup
+	for range caseWorkers() {
+		wg.Go(func() {
+			for c := range next {
+				t.Run(c.Name, func(t *testing.T) {
+					for _, p := range RunCase(t, c, newDriver) {
+						t.Errorf("%s", p)
+					}
+				})
 			}
 		})
 	}
+	for _, c := range cases {
+		next <- c
+	}
+	close(next)
+	wg.Wait()
+}
+
+// caseWorkers is parallelCases, or go test's -parallel when it is lower.
+func caseWorkers() int {
+	if f := flag.Lookup("test.parallel"); f != nil {
+		if n, err := strconv.Atoi(f.Value.String()); err == nil && n >= 1 && n < parallelCases {
+			return n
+		}
+	}
+	return parallelCases
 }
 
 // RunCase runs one case on fixtures it starts under t (bobr, fake vendor, gateway, driver) and returns
@@ -354,14 +395,21 @@ func (r *caseRun) step(s Step) []string {
 		return r.admin(s.Admin)
 	case s.ExpectScores != nil:
 		return r.expectScores(s.ExpectScores)
+	case s.ExpectTrace != nil:
+		return r.expectTrace(s.ExpectTrace)
+	case s.ExpectOTLP != nil:
+		return r.expectOTLP(s.ExpectOTLP)
 	}
 	return nil
 }
 
-// expectScores reads the scores on one call of project demo with the admin key and checks their count and,
-// oldest first, each pattern of e.Scores.
+// expectScores reads the scores on one call of project demo with the admin key, or with e.TraceID those on one trace,
+// and checks their count and, oldest first, each pattern of e.Scores.
 func (r *caseRun) expectScores(e *ScoresExpect) []string {
 	path := "/admin/v1/calls/" + e.CallID + "/scores"
+	if e.TraceID != "" {
+		path = "/admin/v1/traces/" + e.TraceID + "/scores"
+	}
 	resp, b := r.srv.Do(r.t, "GET", path, "")
 	if resp.StatusCode != http.StatusOK {
 		return []string{fmt.Sprintf("GET %s answered %d, want 200: %s", path, resp.StatusCode, cut(string(b), 500))}
@@ -542,4 +590,155 @@ func sortedKeys(m map[string]string) []string {
 	}
 	slices.Sort(keys)
 	return keys
+}
+
+// traceWait is how long expect_trace and expect_otlp poll before they fail: 10 seconds, since an app's exporter and
+// bobr's ingest may still be at work after the driver answered. Tests shorten it.
+var traceWait = 10 * time.Second
+
+// poll runs check every 100 ms until it finds no problem or traceWait has passed, and returns its last problems.
+func poll(check func() []string) []string {
+	deadline := time.Now().Add(traceWait)
+	for {
+		out := check()
+		if len(out) == 0 || time.Now().After(deadline) {
+			return out
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+}
+
+// expectTrace polls GET /admin/v1/traces/{trace_id} with the admin key (Do settles the server first) until the trace
+// holds exactly e.Spans spans and each pattern of e.Match matches one of them.
+func (r *caseRun) expectTrace(e *TraceExpect) []string {
+	path := "/admin/v1/traces/" + e.TraceID
+	return poll(func() []string {
+		resp, b := r.srv.Do(r.t, "GET", path, "")
+		if resp.StatusCode != http.StatusOK {
+			return []string{fmt.Sprintf("GET %s answered %d, want 200: %s", path, resp.StatusCode, cut(string(b), 500))}
+		}
+		var ans struct {
+			Spans []map[string]any `json:"spans"`
+		}
+		if err := json.Unmarshal(b, &ans); err != nil {
+			return []string{fmt.Sprintf("GET %s: the answer is not a trace (%v): %s", path, err, cut(string(b), 500))}
+		}
+		out := spanProblems("bobr stores", e.TraceID, e.Spans, e.Match, ans.Spans)
+		if len(out) > 0 {
+			out = append(out, "the stored spans: "+cut(show(ans.Spans), 2000))
+		}
+		return out
+	})
+}
+
+// expectOTLP polls the OTLP exports the gateway kept until the spans of e.TraceID in them (one per span id) are
+// exactly e.Spans, each pattern of e.Match matches one, and none holds an attribute e.Absent names.
+func (r *caseRun) expectOTLP(e *OTLPExpect) []string {
+	return poll(func() []string {
+		spans, out := otlpSpans(r.gw.OTLPBodies(), e.TraceID)
+		out = append(out, spanProblems("the exporter sent", e.TraceID, e.Spans, e.Match, spans)...)
+		for _, s := range spans {
+			attrs, _ := s["attributes"].(map[string]any)
+			for _, k := range e.Absent {
+				if _, ok := attrs[k]; ok { // the span and the attribute, never the value
+					out = append(out, fmt.Sprintf("span %s (%v) holds %s, which must be absent", s["span_id"], s["name"], k))
+				}
+			}
+		}
+		if len(out) > 0 {
+			var keys []string
+			for _, s := range spans {
+				attrs, _ := s["attributes"].(map[string]any)
+				keys = append(keys, fmt.Sprintf("%s parent %q %q %v", s["span_id"], s["parent_span_id"], s["name"], slices.Sorted(maps.Keys(attrs))))
+			}
+			out = append(out, "the exported spans (attribute names only): "+cut(strings.Join(keys, "; "), 2000))
+		}
+		return out
+	})
+}
+
+// spanProblems checks that spans are exactly want and that each pattern matches one of them.
+func spanProblems(who, traceID string, want int, patterns []map[string]any, spans []map[string]any) []string {
+	var out []string
+	if len(spans) != want {
+		out = append(out, fmt.Sprintf("%s %d spans of trace %s, want %d", who, len(spans), traceID, want))
+	}
+	for i, p := range patterns {
+		if !slices.ContainsFunc(spans, func(s map[string]any) bool { return len(Match(p, s)) == 0 }) {
+			out = append(out, fmt.Sprintf("match[%d] matches no span: %s", i, cut(show(p), 500)))
+		}
+	}
+	return out
+}
+
+// otlpSpans decodes the kept bodies (gzip when Content-Encoding says so; protobuf for application/x-protobuf, else
+// OTLP JSON) and returns the spans of traceID, one per span id in span id order, each as {"span_id",
+// "parent_span_id", "name", "attributes": {key: value as a string}}. A body that does not decode is a problem.
+func otlpSpans(bodies []OTLPBody, traceID string) ([]map[string]any, []string) {
+	byID := map[string]map[string]any{}
+	var out []string
+	for i, b := range bodies {
+		body := b.Body
+		if strings.EqualFold(strings.TrimSpace(b.ContentEncoding), "gzip") {
+			zr, err := gzip.NewReader(bytes.NewReader(body))
+			if err == nil {
+				body, err = io.ReadAll(io.LimitReader(zr, 64<<20))
+			}
+			if err != nil {
+				out = append(out, fmt.Sprintf("OTLP body %d does not gunzip: %v", i, err))
+				continue
+			}
+		}
+		req, err := otlp.Decode(body, !strings.HasPrefix(strings.ToLower(b.ContentType), "application/x-protobuf"))
+		if err != nil {
+			out = append(out, fmt.Sprintf("OTLP body %d (%s) does not decode: %v", i, b.ContentType, err))
+			continue
+		}
+		for _, rs := range req.GetResourceSpans() {
+			for _, ss := range rs.GetScopeSpans() {
+				for _, sp := range ss.GetSpans() {
+					if hex.EncodeToString(sp.GetTraceId()) != traceID {
+						continue
+					}
+					attrs := map[string]any{}
+					for _, kv := range sp.GetAttributes() {
+						attrs[kv.GetKey()] = attrString(kv.GetValue())
+					}
+					id := hex.EncodeToString(sp.GetSpanId())
+					byID[id] = map[string]any{"span_id": id, "parent_span_id": hex.EncodeToString(sp.GetParentSpanId()),
+						"name": sp.GetName(), "attributes": attrs}
+				}
+			}
+		}
+	}
+	spans := make([]map[string]any, 0, len(byID))
+	for _, id := range slices.Sorted(maps.Keys(byID)) {
+		spans = append(spans, byID[id])
+	}
+	return spans, out
+}
+
+// attrString is an attribute value as a string: a string as is, a bool true or false, an int in decimal, a double in
+// its shortest form, an array as the JSON of its items' strings.
+func attrString(v *commonpb.AnyValue) string {
+	switch x := v.GetValue().(type) {
+	case *commonpb.AnyValue_StringValue:
+		return x.StringValue
+	case *commonpb.AnyValue_BoolValue:
+		return strconv.FormatBool(x.BoolValue)
+	case *commonpb.AnyValue_IntValue:
+		return strconv.FormatInt(x.IntValue, 10)
+	case *commonpb.AnyValue_DoubleValue:
+		return strconv.FormatFloat(x.DoubleValue, 'g', -1, 64)
+	case *commonpb.AnyValue_ArrayValue:
+		items := []string{}
+		for _, it := range x.ArrayValue.GetValues() {
+			items = append(items, attrString(it))
+		}
+		b, _ := json.Marshal(items)
+		return string(b)
+	case *commonpb.AnyValue_BytesValue:
+		return hex.EncodeToString(x.BytesValue)
+	}
+	return ""
 }

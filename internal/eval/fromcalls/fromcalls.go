@@ -34,13 +34,14 @@ type CaptureReader interface {
 	Read(ctx context.Context, project, callID string) (request, response []byte, truncated bool, err error)
 }
 
-// Input picks the calls. Operation, Status, Tenant, Experiment, Since and Until filter the ledger
-// read; Variant filters the rows read.
+// Input picks the calls. Operation, Status, Tenant, Experiment, Since, Until and TraceIDs filter the
+// ledger read; Variant filters the rows read.
 type Input struct {
 	Project, Operation, Variant, Tenant, Status, Experiment string
 	Since, Until                                            time.Time
-	Sample                                                  int  // 0 means every call
-	ExpectedRecorded                                        bool // the recorded response is the expected answer too
+	TraceIDs                                                []string // when set, only the calls of these traces; Since and Until still bound the rows when set
+	Sample                                                  int      // 0 means every call
+	ExpectedRecorded                                        bool     // the recorded response is the expected answer too
 }
 
 // Funnel is how the calls read became cases.
@@ -50,6 +51,8 @@ type Funnel struct {
 	SkippedZeroRetention int  `json:"skipped_zero_retention"` // privacy zdr
 	Sampled              int  `json:"sampled"`                // cases made
 	Capped               bool `json:"capped"`                 // the read stopped at the scan limit
+
+	SkippedSensitiveTraces int `json:"skipped_sensitive_traces"` // traces a trace filter matched that hold something sensitive
 }
 
 // Key is the sampling key of a call: sha256("bobr:from-calls:v1" + callID).
@@ -77,35 +80,48 @@ func Collect(ctx context.Context, st core.Store, caps CaptureReader, in Input) (
 	tagged := false
 	filter := core.CallFilter{Operation: in.Operation, Status: in.Status, Tenant: in.Tenant, Experiment: in.Experiment,
 		Since: in.Since, Until: in.Until, Source: core.SourceGateway, Tagged: &tagged, Limit: pageSize}
-	for {
-		page, next, err := st.ListCalls(ctx, in.Project, filter)
-		if err != nil {
-			return nil, Funnel{}, err
-		}
-		if room := scanLimit - read; len(page) >= room {
-			f.Capped = len(page) > room || next != ""
-			page, next = page[:room], ""
-		}
-		read += len(page)
-		for _, r := range page {
-			// The filter leaves out other sources and tagged rows; this keeps a store that ignores it honest.
-			if r.Source != core.SourceGateway || r.Run != "" || (in.Variant != "" && r.Variant != in.Variant) {
-				continue
-			}
-			c := calls[r.CallID]
-			if c == nil {
-				c = &call{row: keep(r)}
-				calls[r.CallID] = c
-			}
-			c.zero = c.zero || zeroRetention(r.Privacy)
-			if !c.usable && r.HasCapture && !r.Sensitive {
-				c.row, c.usable = keep(r), true
-			}
-		}
-		if next == "" {
+	traceIDs := in.TraceIDs
+	if len(traceIDs) == 0 {
+		traceIDs = []string{""} // every trace
+	}
+	// One listing per trace, all inside the same scan limit.
+	for _, traceID := range traceIDs {
+		if read == scanLimit {
+			f.Capped = true
 			break
 		}
-		filter.Cursor = next
+		filter.TraceID, filter.Cursor = traceID, ""
+		for {
+			page, next, err := st.ListCalls(ctx, in.Project, filter)
+			if err != nil {
+				return nil, Funnel{}, err
+			}
+			if room := scanLimit - read; len(page) >= room {
+				f.Capped = len(page) > room || next != ""
+				page, next = page[:room], ""
+			}
+			read += len(page)
+			for _, r := range page {
+				// The filter leaves out other sources, tagged rows and other traces; this keeps a store that ignores it honest.
+				if r.Source != core.SourceGateway || r.Run != "" || (in.Variant != "" && r.Variant != in.Variant) ||
+					(traceID != "" && r.TraceID != traceID) {
+					continue
+				}
+				c := calls[r.CallID]
+				if c == nil {
+					c = &call{row: keep(r)}
+					calls[r.CallID] = c
+				}
+				c.zero = c.zero || zeroRetention(r.Privacy)
+				if !c.usable && r.HasCapture && !r.Sensitive {
+					c.row, c.usable = keep(r), true
+				}
+			}
+			if next == "" {
+				break
+			}
+			filter.Cursor = next
+		}
 	}
 
 	f.Calls = len(calls)

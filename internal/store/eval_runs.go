@@ -30,7 +30,8 @@ const resultColumns = `id, run_id, project, case_id, case_valid_from, call_id, c
 
 // scoreColumns is every column of eval_scores, in the order scanScore reads them.
 const scoreColumns = `id, project, result_id, call_id, run_id, name, criterion, source, rubric, rubric_version, judge,
-	judge_version, judge_model_version, labeler, state, choice, codes, value, reason, comment, output_mac, external_id, created_at`
+	judge_version, judge_model_version, labeler, state, choice, codes, value, reason, comment, output_mac, external_id, created_at,
+	trace_id, span_id, session_id`
 
 // The most runs one ListEvalRuns answers, and how many when the filter sets no limit.
 const (
@@ -48,6 +49,14 @@ func nullID(id string) any {
 		return nil
 	}
 	return id
+}
+
+// nullTime is a nullable time argument: SQL NULL for the zero time.
+func nullTime(t time.Time) any {
+	if t.IsZero() {
+		return nil
+	}
+	return t
 }
 
 // nullText is a nullable text argument: SQL NULL for "".
@@ -310,7 +319,8 @@ func (s *PG) PutResults(ctx context.Context, k core.EvalKeys, results []core.Eva
 }
 
 // insertScores inserts scores in tx, each with a new id when it has none, its reason and comment
-// sealed. created_at is the clock at each insert, so a list in created_at order keeps the write order.
+// sealed. created_at is the score's CreatedAt when set (an imported label keeps its time), else the clock
+// at each insert, so a list in created_at order keeps the write order.
 func insertScores(ctx context.Context, tx pgx.Tx, k core.EvalKeys, scores []core.Score) error {
 	for _, sc := range scores {
 		if sc.ID == "" {
@@ -339,10 +349,11 @@ func insertScores(ctx context.Context, tx pgx.Tx, k core.EvalKeys, scores []core
 		_, err = tx.Exec(ctx, `INSERT INTO eval_scores (id, project, result_id, call_id, run_id, name, criterion, source,
 			rubric, rubric_version, judge, judge_version, judge_model_version, labeler, state, choice, codes, value, reason,
 			comment, output_mac, external_id, created_at)
-			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, clock_timestamp())`,
+			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22,
+			COALESCE($23::timestamptz, clock_timestamp()))`,
 			sc.ID, sc.Project, nullID(sc.ResultID), nullID(sc.CallID), nullID(sc.RunID), sc.Name, sc.Criterion, sc.Source,
 			sc.Rubric, sc.RubricVersion, sc.Judge, sc.JudgeVersion, sc.JudgeModelVersion, sc.Labeler, sc.State, sc.Choice,
-			codesJSON, sc.Value, reason, comment, sc.OutputMAC, nullText(sc.ExternalID))
+			codesJSON, sc.Value, reason, comment, sc.OutputMAC, nullText(sc.ExternalID), nullTime(sc.CreatedAt))
 		if err != nil {
 			return pgError(err, "", fmt.Sprintf("score %s already exists", sc.ID))
 		}
@@ -500,7 +511,13 @@ func (s *PG) ListScores(ctx context.Context, k core.EvalKeys, project string, f 
 	if f.Source != "" {
 		where += ` AND source = ` + arg(f.Source)
 	}
-	rows, _ := s.pool.Query(ctx, `SELECT `+scoreColumns+` FROM eval_scores WHERE `+where+` ORDER BY created_at, id`, args...)
+	return s.queryScores(ctx, k, project, where+` ORDER BY created_at, id`, args...)
+}
+
+// queryScores answers the scores of project that the WHERE clause tail picks, in its order, with their
+// reasons and comments opened. A text that does not open is named by its field and the score's id only.
+func (s *PG) queryScores(ctx context.Context, k core.EvalKeys, project, tail string, args ...any) ([]core.Score, error) {
+	rows, _ := s.pool.Query(ctx, `SELECT `+scoreColumns+` FROM eval_scores WHERE `+tail, args...)
 	type sealedScore struct {
 		sc              core.Score
 		reason, comment []byte
@@ -508,18 +525,19 @@ func (s *PG) ListScores(ctx context.Context, k core.EvalKeys, project string, f 
 	sealed, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (sealedScore, error) {
 		var ss sealedScore
 		sc := &ss.sc
-		var resultID, callID, runID, externalID *string
+		var resultID, callID, runID, externalID, traceID, spanID, sessionID *string
 		var codes []byte
 		err := row.Scan(&sc.ID, &sc.Project, &resultID, &callID, &runID, &sc.Name, &sc.Criterion, &sc.Source, &sc.Rubric,
 			&sc.RubricVersion, &sc.Judge, &sc.JudgeVersion, &sc.JudgeModelVersion, &sc.Labeler, &sc.State, &sc.Choice, &codes,
-			&sc.Value, &ss.reason, &ss.comment, &sc.OutputMAC, &externalID, &sc.CreatedAt)
+			&sc.Value, &ss.reason, &ss.comment, &sc.OutputMAC, &externalID, &sc.CreatedAt, &traceID, &spanID, &sessionID)
 		if err != nil {
 			return ss, err
 		}
 		for _, f := range []struct {
 			from *string
 			to   *string
-		}{{resultID, &sc.ResultID}, {callID, &sc.CallID}, {runID, &sc.RunID}, {externalID, &sc.ExternalID}} {
+		}{{resultID, &sc.ResultID}, {callID, &sc.CallID}, {runID, &sc.RunID}, {externalID, &sc.ExternalID},
+			{traceID, &sc.TraceID}, {spanID, &sc.SpanID}, {sessionID, &sc.SessionID}} {
 			if f.from != nil {
 				*f.to = *f.from
 			}

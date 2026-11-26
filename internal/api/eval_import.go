@@ -3,12 +3,870 @@
 
 package api
 
-import "net/http"
+import (
+	"cmp"
+	"context"
+	"encoding/base64"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"maps"
+	"math"
+	"net/http"
+	"slices"
+	"strings"
+	"time"
+	"unicode"
+	"unicode/utf8"
 
-// The export and the imports of results and labels: the eval handlers evals task 19 builds. Each answers a.notBuilt until then.
+	"github.com/Ken-Technology/bobr/internal/core"
+	"github.com/Ken-Technology/bobr/internal/eval/importers"
+	"github.com/Ken-Technology/bobr/internal/eval/stats"
+)
 
-func (a *API) exportRun(w http.ResponseWriter, r *http.Request) { a.notBuilt(w, r) }
+// The export of a run, and the imports of results and of people's labels. An imported run is a run of kind
+// import: done from its creation and executed by the client, so no executor takes it up, no promotion check
+// counts it and the gate answers undecided for it. It keeps outputs and scores, never a copy of the inputs.
 
-func (a *API) importResults(w http.ResponseWriter, r *http.Request) { a.notBuilt(w, r) }
+const (
+	maxImportBody     = 32 << 20 // the largest import body
+	maxImportRuns     = 100      // the most runs one file makes
+	maxImportResults  = 100_000  // the most results one file holds
+	maxImportRepeat   = 9_999    // the highest repeat an imported result has
+	maxLabelerLen     = 128      // in characters
+	labelExampleBatch = 5_000    // the most examples one PutCases takes
+	labelImportReason = "bobr label import"
+)
 
-func (a *API) importLabels(w http.ResponseWriter, r *http.Request) { a.notBuilt(w, r) }
+// importRequest is ImportRequest: the file's text, or its bytes in base64, and the json format's mapping.
+type importRequest struct {
+	File     string `json:"file"`
+	Encoding string `json:"encoding,omitempty"`
+	Map      string `json:"map,omitempty"`
+}
+
+// importResult is ImportResult: the runs made and how many results, scores, labels and examples were stored
+// (labels: read).
+type importResult struct {
+	Runs     []core.EvalRun `json:"runs"`
+	Results  int            `json:"results"`
+	Scores   int            `json:"scores"`
+	Labels   int            `json:"labels"`
+	Examples int            `json:"examples"`
+}
+
+// readImport reads an import's body and the bytes of its file. ok is false, with the answer written, when
+// the body is not one.
+func readImport(w http.ResponseWriter, r *http.Request) (in importRequest, file []byte, ok bool) {
+	if err := readJSON(w, r, maxImportBody, &in); err != nil {
+		badRequest(w, err.Error())
+		return in, nil, false
+	}
+	switch in.Encoding {
+	case "":
+		return in, []byte(in.File), true
+	case "base64":
+		b, err := base64.StdEncoding.DecodeString(in.File)
+		if err != nil {
+			badRequest(w, "file is not base64")
+			return in, nil, false
+		}
+		return in, b, true
+	}
+	badRequest(w, `encoding must be "" or base64`)
+	return in, nil, false
+}
+
+// exportLine is one line of a run's export, which the bobr importer reads.
+type exportLine struct {
+	Type   string           `json:"type"`
+	Run    *core.EvalRun    `json:"run,omitempty"`
+	Case   *core.Case       `json:"case,omitempty"`
+	Result *core.EvalResult `json:"result,omitempty"`
+}
+
+// exportRun streams a run: its run line, the cases its results name (from its dataset as of the run), and
+// its results with their outputs and scores, one JSON object per line, or one JSON array with Accept:
+// application/json. A caller that does not see held-out detail gets no held-out case and no held-out result.
+func (a *API) exportRun(w http.ResponseWriter, r *http.Request) {
+	if a.p.Evals == nil {
+		a.notBuilt(w, r)
+		return
+	}
+	ctx, p := r.Context(), principal(r)
+	run, err := a.p.Store.GetEvalRun(ctx, p.Project, r.PathValue("id"))
+	if err != nil {
+		a.writeEvalError(w, err)
+		return
+	}
+	results, _, err := a.p.Store.ListResults(ctx, p.Project, core.EvalResultFilter{RunID: run.ID})
+	if err != nil {
+		a.writeEvalError(w, err)
+		return
+	}
+	cases, err := a.exportCases(ctx, p.Project, run, results)
+	if err != nil {
+		a.writeEvalError(w, err)
+		return
+	}
+	if !core.SeesHoldout(p) {
+		results = slices.DeleteFunc(results, func(res core.EvalResult) bool { return res.Split == core.SplitHoldout })
+		cases = slices.DeleteFunc(cases, func(c core.Case) bool { return c.Split == core.SplitHoldout })
+	}
+
+	asArray := strings.Contains(r.Header.Get("Accept"), "application/json")
+	w.Header().Set("Content-Type", "application/x-ndjson")
+	if asArray {
+		w.Header().Set("Content-Type", "application/json")
+	}
+	w.WriteHeader(http.StatusOK)
+	lines := 0
+	emit := func(l exportLine, what string) bool {
+		b, err := json.Marshal(l)
+		if err != nil {
+			a.p.Log.Warn("eval export ended early: a line does not encode", "run", run.ID, "line", what)
+			return false
+		}
+		switch {
+		case !asArray:
+			b = append(b, '\n')
+		case lines == 0:
+			b = append([]byte("["), b...)
+		default:
+			b = append([]byte(","), b...)
+		}
+		lines++
+		_, err = w.Write(b)
+		return err == nil // the client went away
+	}
+	if !emit(exportLine{Type: "run", Run: redactRun(run, p)}, "run") {
+		return
+	}
+	for i := range cases {
+		if !emit(exportLine{Type: "case", Case: &cases[i]}, "case "+cases[i].ID) {
+			return
+		}
+	}
+	for _, res := range results {
+		full, err := a.p.Store.GetResult(ctx, a.p.EvalKeys, p.Project, res.ID)
+		if err != nil {
+			a.p.Log.Warn("eval export ended early", "run", run.ID, "err", err)
+			return
+		}
+		if !emit(exportLine{Type: "result", Result: full}, "result "+res.ID) {
+			return
+		}
+	}
+	if asArray {
+		_, _ = w.Write([]byte("]\n"))
+	}
+}
+
+// exportCases answers the cases the results name, sorted by id, from the run's dataset as it was at the
+// run's dataset_as_of. A run with no dataset, or whose dataset is gone, has none.
+func (a *API) exportCases(ctx context.Context, project string, run *core.EvalRun, results []core.EvalResult) ([]core.Case, error) {
+	if run.Dataset == "" || len(results) == 0 {
+		return nil, nil
+	}
+	ids := make([]string, 0, len(results))
+	for _, res := range results {
+		ids = append(ids, res.CaseID)
+	}
+	slices.Sort(ids)
+	f := core.CaseFilter{IDs: slices.Compact(ids)}
+	if run.DatasetAsOf != nil {
+		f.AsOf = *run.DatasetAsOf
+	}
+	cases, _, err := a.p.Store.ListCases(ctx, a.p.EvalKeys, project, run.Dataset, f)
+	if errors.Is(err, core.ErrNotFound) {
+		return nil, nil
+	}
+	return cases, err
+}
+
+// importResults reads a results file with the importer of its format and stores each run it holds.
+func (a *API) importResults(w http.ResponseWriter, r *http.Request) {
+	if a.p.Evals == nil {
+		a.notBuilt(w, r)
+		return
+	}
+	format := r.URL.Query().Get("format")
+	im, ok := importers.Get(format)
+	if !ok {
+		badRequest(w, fmt.Sprintf("unknown format %q; this server reads: %s", format, strings.Join(importers.Formats(), ", ")))
+		return
+	}
+	in, file, ok := readImport(w, r)
+	if !ok {
+		return
+	}
+	switch {
+	case format == "json" && in.Map == "":
+		badRequest(w, "the json format needs a mapping: send map, the mapping YAML (bobr eval import --map)")
+		return
+	case format != "json" && in.Map != "":
+		badRequest(w, "map is for the json format only")
+		return
+	}
+	var mapping []byte
+	if in.Map != "" {
+		mapping = []byte(in.Map)
+	}
+	batch, err := im.Read(r.Context(), importers.Input{File: file, Map: mapping})
+	if err != nil {
+		badRequest(w, err.Error())
+		return
+	}
+	if len(batch.Labels) > 0 {
+		badRequest(w, "this file holds labels: import it with bobr label import")
+		return
+	}
+	total := 0
+	for _, run := range batch.Runs {
+		total += len(run.Results)
+	}
+	switch {
+	case len(batch.Runs) > maxImportRuns:
+		badRequest(w, fmt.Sprintf("the file holds %d runs; an import takes at most %d", len(batch.Runs), maxImportRuns))
+		return
+	case total > maxImportResults:
+		badRequest(w, fmt.Sprintf("the file holds %d results; an import takes at most %d", total, maxImportResults))
+		return
+	}
+	// Every run is checked before the first is written, so a bad run writes nothing.
+	for _, run := range batch.Runs {
+		if err := checkImportedRun(run); err != nil {
+			a.writeEvalError(w, err)
+			return
+		}
+	}
+	p := principal(r)
+	ans := importResult{Runs: []core.EvalRun{}}
+	for _, ir := range batch.Runs {
+		run, results, scores, err := a.writeImportedRun(r.Context(), p, format, ir)
+		if err != nil {
+			a.writeEvalError(w, err)
+			return
+		}
+		ans.Runs = append(ans.Runs, *run)
+		ans.Results += results
+		ans.Scores += scores
+	}
+	writeJSON(w, http.StatusOK, ans)
+}
+
+// scoreStates are the states of a score.
+var scoreStates = []string{core.StateScored, core.StateUnscored, core.StateGraderError}
+
+// badImportID says what an imported case id or candidate must be.
+const badImportID = "must be 1 to 128 bytes of text with no control characters"
+
+// importID reports whether s may be an imported case id or candidate.
+func importID(s string) bool {
+	return s != "" && len(s) <= 128 && utf8.ValidString(s) && !strings.ContainsFunc(s, unicode.IsControl)
+}
+
+// checkImportedRun checks what an importer read. Its errors wrap core.ErrInvalid and name a result by its
+// place in the run, never a value from the file.
+func checkImportedRun(r importers.Run) error {
+	for _, c := range r.Candidates {
+		if !importID(c) {
+			return core.Errorf(core.ErrInvalid, "a candidate name %s", badImportID)
+		}
+	}
+	for i, res := range r.Results {
+		bad := func(problem string) error { return core.Errorf(core.ErrInvalid, "result %d: %s", i, problem) }
+		switch {
+		case !importID(res.CaseID):
+			return bad("its case id " + badImportID)
+		case !importID(res.Candidate):
+			return bad("its candidate " + badImportID)
+		case res.Repeat < 0 || res.Repeat > maxImportRepeat:
+			return bad(fmt.Sprintf("repeat must be 0 to %d", maxImportRepeat))
+		case res.Status != "" && !slices.Contains(resultStatuses, res.Status):
+			return bad("status must be " + evalJoinOr(resultStatuses))
+		case res.State != "" && !slices.Contains(scoreStates, res.State):
+			return bad("state must be " + evalJoinOr(scoreStates))
+		case res.CostUSD < 0 || res.CostUSD >= 1e9:
+			return bad("cost_usd must be 0 or more and below 1e9")
+		}
+	}
+	return nil
+}
+
+// writeImportedRun stores one imported run in the caller's project: the run (kind import, status done,
+// executor client, split all, no suite and no dataset, each candidate recorded), its results with their
+// outputs and scores (source imported), and its summary. A result the run holds twice is stored once. It
+// answers the run and how many results and scores it stored. Each adjust func changes the run before it is
+// created: the Langfuse import names the run's dataset.
+func (a *API) writeImportedRun(ctx context.Context, p core.Principal, format string, r importers.Run, adjust ...func(*core.EvalRun)) (run *core.EvalRun, results, scores int, err error) {
+	if err := checkImportedRun(r); err != nil {
+		return nil, 0, 0, err
+	}
+	days, err := a.outputDays(ctx, p.Project)
+	if err != nil {
+		return nil, 0, 0, err
+	}
+	now := time.Now().UTC()
+	expires := now.AddDate(0, 0, days)
+	run = &core.EvalRun{
+		ID: core.NewID(), Project: p.Project, Kind: core.RunKindImport, Split: core.SplitAll, Repeats: 1,
+		Executor: core.ExecutorClient, Status: core.RunDone, CreatedBy: p.Name, CreatedByKind: p.Kind, FinishedAt: &now,
+	}
+	if run.Context, err = json.Marshal(struct {
+		Format string `json:"format"`
+		Source string `json:"source"`
+		Cases  int    `json:"cases"`
+	}{format, r.Name, len(r.Cases)}); err != nil {
+		return nil, 0, 0, err
+	}
+	named := map[string]bool{}
+	candidate := func(name string) {
+		if !named[name] {
+			named[name] = true
+			run.Candidates = append(run.Candidates, core.Candidate{Kind: core.CandidateRecorded, Raw: name})
+		}
+	}
+	for _, c := range r.Candidates {
+		candidate(c)
+	}
+	stored := make([]core.EvalResult, 0, len(r.Results))
+	ids := map[string]bool{}
+	for _, in := range r.Results {
+		id := core.ResultID(run.ID, in.CaseID, in.Candidate, in.Repeat)
+		if ids[id] {
+			continue // the first of the two is kept, as PutResults keeps a result that exists
+		}
+		ids[id] = true
+		candidate(in.Candidate)
+		run.Repeats = max(run.Repeats, in.Repeat+1)
+		res := core.EvalResult{
+			ID: id, RunID: run.ID, Project: p.Project, CaseID: in.CaseID, Candidate: in.Candidate, Repeat: in.Repeat,
+			Split: core.CaseSplit(in.CaseID), Status: cmp.Or(in.Status, core.ResultOK), ErrorKind: in.ErrorKind, Score: in.Score,
+			State: in.State, DecidedBy: cmp.Or(in.DecidedBy, "imported"), CostUSD: in.CostUSD, LatencyMS: in.LatencyMS, Output: in.Output,
+		}
+		if res.State == "" && (res.Status == core.ResultOK || res.Status == core.ResultReused) {
+			res.State = core.StateUnscored
+			if res.Score != nil {
+				res.State = core.StateScored
+			}
+		}
+		if res.Output != nil {
+			res.OutputExpiresAt = &expires
+		}
+		for _, sc := range in.Scores {
+			state := sc.State
+			if !slices.Contains(scoreStates, state) {
+				state = core.StateUnscored
+				if sc.Value != nil || sc.Choice != "" {
+					state = core.StateScored
+				}
+			}
+			res.Scores = append(res.Scores, core.Score{
+				Name: sc.Name, Criterion: sc.Criterion, Source: core.ScoreSourceImported, Judge: cmp.Or(sc.Judge, "imported:"+format+":"+sc.Name),
+				State: state, Choice: sc.Choice, Codes: sc.Codes, Value: sc.Value, Reason: sc.Reason,
+			})
+		}
+		scores += len(res.Scores)
+		stored = append(stored, res)
+	}
+	run.Summary = importSummary(run.Candidates, stored)
+	for _, f := range adjust {
+		f(run)
+	}
+	if err := a.p.Store.CreateRun(ctx, run); err != nil {
+		return nil, 0, 0, err
+	}
+	if results, err = a.p.Store.PutResults(ctx, a.p.EvalKeys, stored); err != nil {
+		// The results are written in one transaction, so none is stored: the run is marked failed, not done.
+		run.Status, run.Summary = core.RunFailed, nil
+		if uerr := a.p.Store.UpdateRun(context.WithoutCancel(ctx), run); uerr != nil {
+			a.p.Log.Warn("eval import: the run of a failed import is not marked failed", "run", run.ID, "err", uerr)
+		}
+		return nil, 0, 0, err
+	}
+	return run, results, scores, nil
+}
+
+// outputDays is how many days the project keeps eval outputs: settings tests.output_days, else its default.
+func (a *API) outputDays(ctx context.Context, project string) (int, error) {
+	obj, err := a.p.Store.GetObject(ctx, project, core.KindSettings, "project")
+	switch {
+	case errors.Is(err, core.ErrNotFound):
+		return (*core.TestSettings)(nil).OutputDaysOrDefault(), nil
+	case err != nil:
+		return 0, err
+	}
+	var spec core.SettingsSpec
+	if err := json.Unmarshal(obj.Spec, &spec); err != nil {
+		return 0, fmt.Errorf("the settings of project %s do not decode: %w", project, err)
+	}
+	return spec.Tests.OutputDaysOrDefault(), nil
+}
+
+// importSummary is an imported run's summary, by the rules of a server run's (summarize in internal/eval): a
+// scored result passes at a score of 0.5 or more; score is the mean over scored results, with the Wilson
+// interval of passed in scored; the latencies are the nearest-rank p50 and p95 of the ok results.
+func importSummary(candidates []core.Candidate, results []core.EvalResult) *core.RunSummary {
+	sum := &core.RunSummary{Candidates: make([]core.CandidateSummary, 0, len(candidates))}
+	for _, c := range candidates {
+		cs := core.CandidateSummary{Candidate: c.Raw}
+		var total float64
+		var values int
+		var latencies []int64
+		for _, r := range results {
+			if r.Candidate != c.Raw {
+				continue
+			}
+			cs.N++
+			cs.CostUSD += r.CostUSD
+			switch r.Status {
+			case core.ResultSkipped:
+				cs.Skipped++
+				continue
+			case core.ResultError:
+				cs.Errors++
+				continue
+			case core.ResultReused:
+				cs.Reused++
+			case core.ResultOK:
+				latencies = append(latencies, r.LatencyMS)
+			}
+			switch r.State {
+			case core.StateScored:
+				cs.Scored++
+				if r.Score != nil {
+					total += *r.Score
+					values++
+					if *r.Score >= 0.5 {
+						cs.Passed++
+					}
+				}
+			case core.StateGraderError:
+				cs.GraderErrors++
+			case core.StateUnscored:
+				cs.Unscored++
+			}
+		}
+		if values > 0 {
+			mean := total / float64(values)
+			lo, hi := stats.Wilson(cs.Passed, values)
+			cs.Score, cs.Low, cs.High, cs.Interval = &mean, &lo, &hi, "wilson"
+		}
+		if len(latencies) > 0 {
+			slices.Sort(latencies)
+			cs.LatencyP50MS, cs.LatencyP95MS = nearestRank(latencies, 0.5), nearestRank(latencies, 0.95)
+		}
+		sum.Candidates = append(sum.Candidates, cs)
+	}
+	return sum
+}
+
+// nearestRank answers the p quantile of sorted by the nearest rank: the value at rank ceil(p*n).
+func nearestRank(sorted []int64, p float64) int64 {
+	rank := int(math.Ceil(p * float64(len(sorted))))
+	rank = min(max(rank, 1), len(sorted))
+	return sorted[rank-1]
+}
+
+// placedLabel is a label whose subject is placed: the source its output answered (a case id or a call id),
+// its call, the input and output an example of it holds, and whether its text may be kept.
+type placedLabel struct {
+	importers.Label
+	rubric   *labelRubric
+	source   string
+	callID   string
+	input    *core.Request
+	output   *core.Response
+	keepText bool
+}
+
+// labelRubric is a rubric a label names, as stored now.
+type labelRubric struct {
+	name    string
+	version int64
+	spec    core.RubricSpec
+}
+
+// importLabels reads people's labels from a CSV or NDJSON file, checks every one, then stores each label on
+// a call as human scores on that call and each label with an input and an output as a labelled example of
+// its rubric. Running the same import again adds nothing.
+func (a *API) importLabels(w http.ResponseWriter, r *http.Request) {
+	if a.p.Evals == nil {
+		a.notBuilt(w, r)
+		return
+	}
+	format := cmp.Or(r.URL.Query().Get("format"), "csv")
+	if format != "csv" && format != "ndjson" {
+		badRequest(w, "format must be csv or ndjson")
+		return
+	}
+	in, file, ok := readImport(w, r)
+	if !ok {
+		return
+	}
+	if in.Map != "" {
+		badRequest(w, "map is for bobr eval import --format json only")
+		return
+	}
+	labels, err := importers.ReadLabels(format, file)
+	if err != nil {
+		badRequest(w, err.Error())
+		return
+	}
+	ctx, p := r.Context(), principal(r)
+	placed, err := a.placeLabels(ctx, p.Project, labels)
+	if err != nil {
+		a.writeEvalError(w, err)
+		return
+	}
+	scores, err := a.writeLabelScores(ctx, p.Project, format, placed)
+	if err != nil {
+		a.writeEvalError(w, err)
+		return
+	}
+	examples, err := a.writeLabelExamples(ctx, p, placed)
+	if err != nil {
+		a.writeEvalError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, importResult{Runs: []core.EvalRun{}, Scores: scores, Labels: len(labels), Examples: examples})
+}
+
+// shown is a value from the file as an error shows it: cut to 64 bytes.
+func shown(s string) string {
+	if len(s) > 64 {
+		return strings.ToValidUTF8(s[:64], "") + "..."
+	}
+	return s
+}
+
+// placeLabels checks every label and places its subject, before anything is written. Its errors wrap
+// core.ErrInvalid and read label <n>: <problem>, n 1-based in file order.
+func (a *API) placeLabels(ctx context.Context, project string, labels []importers.Label) ([]placedLabel, error) {
+	cases, err := a.labelCases(ctx, project, labels)
+	if err != nil {
+		return nil, err
+	}
+	rubrics := map[string]*labelRubric{}
+	calls := map[string]*labelCall{}
+	out := make([]placedLabel, 0, len(labels))
+	for i, l := range labels {
+		bad := func(format string, args ...any) error {
+			return core.Errorf(core.ErrInvalid, "label %d: "+format, append([]any{i + 1}, args...)...)
+		}
+		rb, seen := rubrics[l.Rubric]
+		if !seen {
+			if rb, err = a.labelRubric(ctx, project, l.Rubric); err != nil {
+				return nil, err
+			}
+			rubrics[l.Rubric] = rb
+		}
+		if rb == nil {
+			return nil, bad("unknown rubric %s", shown(l.Rubric))
+		}
+		if problem := checkLabel(rb, l); problem != "" {
+			return nil, bad("%s", problem)
+		}
+		pl := placedLabel{Label: l, rubric: rb}
+		if l.Dataset != "" {
+			c, found := cases[l.Dataset][l.Subject]
+			if !found {
+				return nil, bad("dataset %s has no case %s", shown(l.Dataset), shown(l.Subject))
+			}
+			pl.source, pl.input, pl.output, pl.keepText = c.ID, &c.Input, cmp.Or(l.Output, c.Recorded), true
+			if pl.output == nil {
+				return nil, bad("case %s has no output to label: add an output column", c.ID)
+			}
+			out = append(out, pl)
+			continue
+		}
+		call, seen := calls[l.Subject]
+		if !seen {
+			if call, err = a.findLabelCall(ctx, project, l.Subject); err != nil {
+				return nil, err
+			}
+			calls[l.Subject] = call
+		}
+		if call == nil {
+			return nil, bad("subject %s is not a call id or an external id; name the dataset of a case in the dataset column", shown(l.Subject))
+		}
+		pl.source, pl.callID, pl.input, pl.output, pl.keepText = call.id, call.id, l.Input, l.Output, !call.noText
+		out = append(out, pl)
+	}
+	return out, nil
+}
+
+// checkLabel answers what is wrong with a label's choices, codes and labeler against its rubric; "" when
+// nothing is.
+func checkLabel(rb *labelRubric, l importers.Label) string {
+	if len(l.Choices) == 0 {
+		return "no choice: a label answers at least one criterion of rubric " + rb.name
+	}
+	for _, name := range slices.Sorted(maps.Keys(l.Choices)) {
+		i := slices.IndexFunc(rb.spec.Criteria, func(c core.Criterion) bool { return c.Name == name })
+		if i < 0 {
+			return fmt.Sprintf("rubric %s has no criterion %s", rb.name, shown(name))
+		}
+		if !slices.ContainsFunc(rb.spec.Criteria[i].Choices, func(c core.Choice) bool { return c.Key == l.Choices[name] }) {
+			return fmt.Sprintf("criterion %s of rubric %s has no choice %s", name, rb.name, shown(l.Choices[name]))
+		}
+	}
+	for _, code := range l.Codes {
+		if !slices.ContainsFunc(rb.spec.Codes, func(c core.Code) bool { return c.Key == code }) {
+			return fmt.Sprintf("rubric %s has no code %s", rb.name, shown(code))
+		}
+	}
+	switch {
+	case l.Labeler == "":
+		return "labeler is empty"
+	case utf8.RuneCountInString(l.Labeler) > maxLabelerLen:
+		return fmt.Sprintf("labeler is over %d characters", maxLabelerLen)
+	case !utf8.ValidString(l.Labeler) || strings.ContainsFunc(l.Labeler, unicode.IsControl):
+		return "labeler has control characters"
+	}
+	return ""
+}
+
+// labelRubric answers the rubric a label names; nil when the project has none of that name.
+func (a *API) labelRubric(ctx context.Context, project, name string) (*labelRubric, error) {
+	if !core.ValidName(name) {
+		return nil, nil
+	}
+	obj, err := a.p.Store.GetObject(ctx, project, core.KindRubric, name)
+	switch {
+	case errors.Is(err, core.ErrNotFound):
+		return nil, nil
+	case err != nil:
+		return nil, err
+	}
+	rb := &labelRubric{name: name, version: obj.Version}
+	if err := json.Unmarshal(obj.Spec, &rb.spec); err != nil {
+		return nil, fmt.Errorf("rubric %s does not decode: %w", name, err)
+	}
+	return rb, nil
+}
+
+// labelCases reads the cases the labels name, by dataset, then case id. A dataset that does not exist has
+// none.
+func (a *API) labelCases(ctx context.Context, project string, labels []importers.Label) (map[string]map[string]core.Case, error) {
+	wanted := map[string][]string{}
+	for _, l := range labels {
+		if core.ValidName(l.Dataset) && core.ValidName(l.Subject) {
+			wanted[l.Dataset] = append(wanted[l.Dataset], l.Subject)
+		}
+	}
+	out := map[string]map[string]core.Case{}
+	for dataset, ids := range wanted {
+		cases, _, err := a.p.Store.ListCases(ctx, a.p.EvalKeys, project, dataset, core.CaseFilter{IDs: ids})
+		switch {
+		case errors.Is(err, core.ErrNotFound):
+			continue
+		case err != nil:
+			return nil, err
+		}
+		out[dataset] = map[string]core.Case{}
+		for _, c := range cases {
+			out[dataset][c.ID] = c
+		}
+	}
+	return out, nil
+}
+
+// labelCall is the call a subject names. noText is set when a row of it is sensitive or zero-retention:
+// its text is never stored, so a label on it gives no example.
+type labelCall struct {
+	id     string
+	noText bool
+}
+
+// findLabelCall answers the call a subject names: a call id of the project, else the external id of one of
+// its rows; nil when it names none.
+func (a *API) findLabelCall(ctx context.Context, project, subject string) (*labelCall, error) {
+	var rows []core.CallRow
+	var err error
+	if core.ValidID(subject) {
+		if rows, _, err = a.p.Store.ListCalls(ctx, project, core.CallFilter{CallID: subject, Limit: 500}); err != nil {
+			return nil, err
+		}
+	}
+	if len(rows) == 0 && subject != "" && utf8.ValidString(subject) && !strings.ContainsRune(subject, 0) {
+		byExternal, _, err := a.p.Store.ListCalls(ctx, project, core.CallFilter{ExternalID: subject, Limit: 1})
+		if err != nil {
+			return nil, err
+		}
+		byExternal = slices.DeleteFunc(byExternal, func(row core.CallRow) bool { return row.ExternalID != subject })
+		if len(byExternal) == 0 {
+			return nil, nil
+		}
+		if rows, _, err = a.p.Store.ListCalls(ctx, project, core.CallFilter{CallID: byExternal[0].CallID, Limit: 500}); err != nil {
+			return nil, err
+		}
+	}
+	if len(rows) == 0 {
+		return nil, nil
+	}
+	call := &labelCall{id: rows[0].CallID}
+	for _, row := range rows {
+		need, err := core.ParsePrivacy(row.Privacy)
+		if row.Sensitive || err != nil || (need != nil && need.ZDR) {
+			call.noText = true
+		}
+	}
+	return call, nil
+}
+
+// writeLabelScores stores each call label's choices as scores on its call, one per criterion, and answers
+// how many it stored. A score the call already holds with the same name, criterion, labeler, choice and time
+// is skipped, so the same file imported again adds none.
+func (a *API) writeLabelScores(ctx context.Context, project, format string, placed []placedLabel) (int, error) {
+	held := map[string][]core.Score{}
+	var add []core.Score
+	for _, pl := range placed {
+		if pl.callID == "" {
+			continue
+		}
+		have, seen := held[pl.callID]
+		if !seen {
+			var err error
+			if have, err = a.p.Store.ListScores(ctx, a.p.EvalKeys, project, core.ScoreFilter{CallID: pl.callID}); err != nil {
+				return 0, err
+			}
+		}
+		at := pl.At.UTC().Truncate(time.Microsecond) // what the database keeps of a time
+		for _, criterion := range slices.Sorted(maps.Keys(pl.Choices)) {
+			key := pl.Choices[criterion]
+			crit := pl.rubric.spec.Criteria[slices.IndexFunc(pl.rubric.spec.Criteria, func(c core.Criterion) bool { return c.Name == criterion })]
+			value := crit.Choices[slices.IndexFunc(crit.Choices, func(c core.Choice) bool { return c.Key == key })].Score
+			sc := core.Score{
+				Project: project, CallID: pl.callID, Name: pl.rubric.name, Criterion: criterion, Source: core.ScoreSourceImported,
+				Rubric: pl.rubric.name, RubricVersion: pl.rubric.version, Judge: "imported:labels:" + format, Labeler: pl.Labeler,
+				State: core.StateScored, Choice: key, Codes: pl.Codes, Value: &value, CreatedAt: at,
+			}
+			if slices.ContainsFunc(have, func(h core.Score) bool {
+				return h.Name == sc.Name && h.Criterion == sc.Criterion && h.Labeler == sc.Labeler && h.Choice == sc.Choice && h.CreatedAt.Equal(at)
+			}) {
+				continue
+			}
+			have = append(have, sc)
+			add = append(add, sc)
+		}
+		held[pl.callID] = have
+	}
+	if len(add) == 0 {
+		return 0, nil
+	}
+	return len(add), a.p.Store.PutScores(ctx, a.p.EvalKeys, add)
+}
+
+// labelExample is one labelled example the import writes, with its labels in the order they came.
+type labelExample struct {
+	c      core.Case
+	labels []core.CaseLabel
+}
+
+// writeLabelExamples merges the labels with an input and an output into their rubrics' labelled examples
+// (labels.<rubric>, created when missing) and answers how many examples it added or changed. Labels with
+// the same rubric, source and output form one example, which holds one label per labeler: an imported
+// label replaces the same labeler's stored one.
+func (a *API) writeLabelExamples(ctx context.Context, p core.Principal, placed []placedLabel) (int, error) {
+	var rubrics []string
+	byRubric := map[string][]*labelExample{}
+	index := map[[2]string]*labelExample{}
+	for _, pl := range placed {
+		if !pl.keepText || pl.input == nil || pl.output == nil {
+			continue
+		}
+		mac := a.p.EvalKeys.OutputMAC(p.Project, pl.output)
+		if mac == "" {
+			continue // an output with no fingerprint has no example id
+		}
+		id := labelSubjectKey(pl.source, mac)
+		ex := index[[2]string{pl.rubric.name, id}]
+		if ex == nil {
+			ex = &labelExample{c: core.Case{ID: id, Input: *pl.input, Recorded: pl.output,
+				Meta: core.CaseMeta{SourceCase: pl.source, CallID: pl.callID}}}
+			index[[2]string{pl.rubric.name, id}] = ex
+			if _, seen := byRubric[pl.rubric.name]; !seen {
+				rubrics = append(rubrics, pl.rubric.name)
+			}
+			byRubric[pl.rubric.name] = append(byRubric[pl.rubric.name], ex)
+		}
+		ex.labels = mergeCaseLabel(ex.labels, core.CaseLabel{Labeler: pl.Labeler, Choices: pl.Choices, Codes: pl.Codes, At: pl.At.UTC()})
+	}
+	audit := core.Audit{Reason: labelImportReason, Actor: p.Name, ActorKind: p.Kind}
+	examples := 0
+	for _, rubric := range rubrics {
+		dataset := core.LabelsDataset(rubric)
+		if _, err := a.p.Store.GetDataset(ctx, p.Project, dataset); errors.Is(err, core.ErrNotFound) {
+			_, _, err = a.p.Store.CreateDataset(ctx, p.Project, core.Dataset{Name: dataset, Kind: core.DatasetLabels, Rubric: rubric}, audit, false)
+			if err != nil {
+				return examples, err
+			}
+		} else if err != nil {
+			return examples, err
+		}
+		for batch := range slices.Chunk(byRubric[rubric], labelExampleBatch) {
+			n, err := a.putLabelExamples(ctx, p.Project, dataset, batch, audit)
+			examples += n
+			if err != nil {
+				return examples, err
+			}
+		}
+	}
+	return examples, nil
+}
+
+// putLabelExamples merges a batch of examples with the ones stored under their ids and writes them.
+func (a *API) putLabelExamples(ctx context.Context, project, dataset string, batch []*labelExample, audit core.Audit) (int, error) {
+	ids := make([]string, len(batch))
+	for i, ex := range batch {
+		ids[i] = ex.c.ID
+	}
+	stored, _, err := a.p.Store.ListCases(ctx, a.p.EvalKeys, project, dataset, core.CaseFilter{IDs: ids})
+	if err != nil {
+		return 0, err
+	}
+	have := map[string][]core.CaseLabel{}
+	for _, c := range stored {
+		var labels []core.CaseLabel
+		if json.Unmarshal(c.Expected, &labels) == nil { // a stored answer that is not labels is replaced
+			have[c.ID] = labels
+		}
+	}
+	cases := make([]core.Case, len(batch))
+	for i, ex := range batch {
+		labels := have[ex.c.ID]
+		for _, l := range ex.labels {
+			labels = mergeCaseLabel(labels, l)
+		}
+		cases[i] = ex.c
+		if cases[i].Expected, err = json.Marshal(labels); err != nil {
+			return 0, err
+		}
+	}
+	counts, _, err := a.p.Store.PutCases(ctx, a.p.EvalKeys, project, dataset, cases, audit, false)
+	if err != nil {
+		return 0, err
+	}
+	return counts.Added + counts.Changed, nil
+}
+
+// mergeCaseLabel puts l in labels: in place of the same labeler's label, else at the end.
+func mergeCaseLabel(labels []core.CaseLabel, l core.CaseLabel) []core.CaseLabel {
+	if i := slices.IndexFunc(labels, func(have core.CaseLabel) bool { return have.Labeler == l.Labeler }); i >= 0 {
+		labels[i] = l
+		return labels
+	}
+	return append(labels, l)
+}
+
+// labelSubjectKey is the label queue's subject key of an output, the id of its labelled example: the source
+// cut to 111 bytes, a dot, and the first 16 hex characters of the output's fingerprint. A label from the queue
+// and one imported for the same output land on the same example.
+func labelSubjectKey(source, outputMAC string) string {
+	if len(source) > 111 {
+		source = source[:111]
+	}
+	return source + "." + outputMAC[:16]
+}

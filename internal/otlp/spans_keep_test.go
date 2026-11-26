@@ -137,7 +137,8 @@ func TestKeepAgentRun(t *testing.T) {
 		t.Errorf("S6: %+v", s6)
 	}
 	got := stats(t, srv, clk.Now())
-	if want := map[string]int64{"accepted": 1, "skipped_gateway": 1, "skipped_not_model": 4, "span_stored": 6}; !maps.Equal(got, want) {
+	// score_imported: the root span's gen_ai.evaluation.result event (task 50).
+	if want := map[string]int64{"accepted": 1, "skipped_gateway": 1, "skipped_not_model": 4, "span_stored": 6, "score_imported": 1}; !maps.Equal(got, want) {
 		t.Errorf("counts %v, want %v", got, want)
 	}
 }
@@ -211,17 +212,18 @@ func TestKeepDisabled(t *testing.T) {
 }
 
 // Security rule: a span of an operation registered sensitive, and a chat span marked bobr.sensitive, keep no
-// attributes, and the chat span's row keeps no text and no error message; 7731 is in no column.
+// attributes, and the chat span's row keeps no text and no error message; "secret 7731" is in no column.
 func TestKeepSensitive(t *testing.T) {
 	srv := slice(t)
 	srv.MustCLI(t, "op", "add", "support.secret", "--group", "support", "--model", "small-1", "--sensitive")
 	refresh(t, srv)
 	in, _ := newIngester(srv, srv.Store, otlp.Options{})
-	tool := toolSpan(0, -1, "bobr.operation", "support.secret", "app.note", "order 7731")
+	const secret = "secret 7731"
+	tool := toolSpan(0, -1, "bobr.operation", "support.secret", "app.note", "order "+secret)
 	chat := chatSpan(1, attr("bobr.sensitive", "true"),
-		attr("gen_ai.input.messages", `[{"role":"user","parts":[{"type":"text","content":"secret 7731"}]}]`))
+		attr("gen_ai.input.messages", `[{"role":"user","parts":[{"type":"text","content":"`+secret+`"}]}]`))
 	chat.ParentSpanId = tool.SpanId
-	chat.Status = &tracepb.Status{Code: tracepb.Status_STATUS_CODE_ERROR, Message: "secret 7731"}
+	chat.Status = &tracepb.Status{Code: tracepb.Status_STATUS_CODE_ERROR, Message: secret}
 	if out := ingest(in, srv, export(t, tool, chat), false); out.Status != http.StatusOK || out.RejectedSpans != 0 {
 		t.Fatalf("post: %+v", out)
 	}
@@ -244,8 +246,9 @@ func TestKeepSensitive(t *testing.T) {
 			`SELECT coalesce(string_agg(to_jsonb(t)::text, ' '), '') FROM `+table+` t WHERE project = $1`, srv.Project).Scan(&text); err != nil {
 			t.Fatal(err)
 		}
-		if strings.Contains(text, "7731") {
-			t.Errorf("7731 is in %s: %s", table, text)
+		// The whole text, not its digits: the rows hold UUIDs and times, and one of them can hold 7731.
+		if strings.Contains(text, secret) {
+			t.Errorf("%q is in %s: %s", secret, table, text)
 		}
 	}
 }

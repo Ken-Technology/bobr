@@ -392,6 +392,8 @@ One tool per command of the catalog, except a command marked CLI-only (`CLIOnly`
 
 The A/B tools are `ab_list`, `ab_show`, `ab_report`, `ab_history`, `ab_plan`, `ab_start`, `ab_ramp`, `ab_stop` and `ab_conclude`, the variant tools `variant_add`, `variant_set`, `variant_rm` and `variant_list`, and `outcome_add` and `outcome_list`. An agent creates an experiment with the `set` tool, kind `experiment`. [A/B tests](ab.md) explains them.
 
+The observability tools are `otel_exporter_set`, `otel_exporter_list`, `otel_exporter_delete`, `otel_test`, `otel_status`, `otel_replay` and `otel_trace_url`; `query`, `explain_cost`, `explain_cache` and `explain_errors`; `view_list`, `view_show`, `view_save` and `view_delete`; `alert_status`, `alert_events` and `alert_mute`; `channel_set`, `channel_list`, `channel_test` and `channel_delete`; and `analytics_rebuild`. `calls_list` takes `where`, the filter grammar. An agent writes an alert with the `set` tool, kind `alert`. Two of the workstream's commands are not tools: `bobr calls export`, a local command that writes a file, and `bobr secret set`, which is CLI-only (below). [Observability](observability.md) explains them.
+
 A tool never reads a file or standard input: a value is taken as given. `apply` takes the registry file's content itself in `file`, not a path to it, and `-` is refused, because on the CLI it means "read standard input".
 
 The commands the CLI runs itself are not tools: `help`, `init`, `serve`, `version`, `mcp`, and the commands that make more than one request, like `bobr price set` and `bobr ledger import`. Nor is a catalog command marked CLI-only, such as one that opens a browser or waits on a terminal: the server neither lists it nor runs it, and a call naming it answers `unknown tool: <name>`, like a name no command makes. Use the CLI for those. `bobr ab verdict` is CLI-only too: it exists for its exit code, and `ab_report` carries the same verdict. The three commands that take a key or a secret, `bobr vendor key set`, `bobr tenant-key set` and `bobr secret set`, are CLI-only: a key typed to an agent would sit in its transcript and its vendor's logs, while the CLI reads it from standard input. `secret_list` and `secret_delete` are tools.
@@ -468,6 +470,7 @@ The result holds one text block, the admin API's answer as indented JSON (shorte
 A call that fails is still a result, with `isError: true` and the error in the text, in the admin API's format `{"error": {"code", "message"}}`:
 
 - an error answer of the admin API (`not_found`, `conflict`, `forbidden`, ...) as it came;
+- a 200 answer that holds a failed call, such as a `prompt_run` whose column a test spend cap refused (`budget_exceeded` in `columns[0].error`), as it came: the answers for which the CLI exits 5 or 6;
 - `usage`: the arguments are wrong (a missing `reason`, a string for a number, an unknown argument, a line break in `reason`), and nothing was sent;
 - `unreachable`: `bobr mcp` could not reach the bobr server.
 

@@ -1,0 +1,18 @@
+# Copyright 2026 The bobr Authors
+# SPDX-License-Identifier: Apache-2.0
+
+# Version 2 of the model judge-1 from demo.yaml: the same model with its output price raised from 400 to
+# 401 USD per million tokens. A new version of a judge's model demotes a judge at gate to advisory within
+# a minute; calibrate it again to bring it back:
+# bobr apply examples/evals/judge-model-v2.yaml --reason "judge-1 price change"
+# bobr judge status helpful
+# bobr judge calibrate helpful
+kind: model
+name: judge-1
+spec:
+  family: judge
+  types: [chat]
+  capabilities: {json_schema: true}
+  price: {input: 100, output: 401}
+  route:
+    - vendors: [{vendor: fake-a, vendor_model: judge-1}]

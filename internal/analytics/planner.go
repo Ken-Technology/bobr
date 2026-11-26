@@ -33,7 +33,7 @@ var callLevelKeys = []string{"operation", "group", "variant", "caller", "source"
 
 // PlanWindow decides how the window [since, until) of q reads at now: raw, rollup or mixed.
 //
-// It reads raw when q asks for raw; when q's interval is not hour, day or week; when a by entry or a where key is
+// It reads raw at the traces and spans grains, whatever the window; when q asks for raw; when q's interval is not hour, day or week; when a by entry or a where key is
 // not a dimension the rollup holds (InRollup); when a measure is computed after the SQL, is call_latency_p95_ms or
 // has no rollup formula; when a measure needs whole calls (calls at the attempts grain, unpriced_calls, cost_usd
 // and cost_per_call_usd at the calls grain) and a by entry or a where key is not one every attempt of a call
@@ -45,6 +45,9 @@ var callLevelKeys = []string{"operation", "group", "variant", "caller", "source"
 // the start of the current hour, whichever is earlier. The plan is rollup when a is since and b is until, else
 // mixed.
 func PlanWindow(q core.QuerySpec, since, until, now time.Time) Plan {
+	if q.Grain == core.GrainTraces || q.Grain == core.GrainSpans {
+		return Plan{Source: SourceRaw, Since: since, Until: until}
+	}
 	raw := Plan{Source: SourceRaw, Since: since, Until: until}
 	if !rollupReads(q) {
 		return raw

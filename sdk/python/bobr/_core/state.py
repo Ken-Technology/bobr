@@ -11,7 +11,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field
 from urllib.parse import urlsplit
 
-from bobr._types import CallRow, Resolved
+from bobr._types import CallRow, Resolved, ResolvedPrompt
 
 
 @dataclass
@@ -20,6 +20,15 @@ class CachedConfig:
 
     resolved: Resolved
     at_ms: int  # Unix time in milliseconds; the time-to-live counts from it, and the config file stores it (R12)
+
+
+@dataclass
+class CachedPrompt:
+    """One entry of the prompt cache (P2): bobr's prompt, its ETag, and when it was fetched or revalidated."""
+
+    prompt: ResolvedPrompt
+    etag: str  # "" when bobr sent none
+    at_ms: int  # Unix time in milliseconds; 0 for a disk copy fetched in the future, which is stale (P4)
 
 
 @dataclass
@@ -39,6 +48,10 @@ class State:
     posting: bool = False  # R11: a post of the queue is in flight
     background: set[object] = field(default_factory=set[object])  # the loop's running background jobs
     lock: threading.Lock = field(default_factory=threading.Lock, repr=False)  # guards every field that changes
+    prompt_ttl: float = 60.0  # seconds (P2)
+    cache_dir: str | None = None  # the prompt cache folder (P4)
+    prompts: dict[str, CachedPrompt] = field(default_factory=dict[str, CachedPrompt])  # P2, by prompts.prompt_key
+    prompt_refreshing: set[str] = field(default_factory=set[str])  # P2: keys with a refresh in flight
 
 
 def new_state(

@@ -68,8 +68,8 @@ func textOf(t *testing.T, srv *servertest.Server, table, trace string) string {
 
 // Acceptance step 5 (security rule): under an operation registered sensitive, every span of agent-secret.json is
 // stored sensitive with no attributes, metadata or text, and keeps every other field the same spans keep when
-// they are plain; its chat row is sensitive with no capture and no error message; 7731 is in no column of spans
-// or calls for the trace.
+// they are plain; its chat row is sensitive with no capture and no error message; "secret 7731", which every text
+// of the file holds, is in no column of spans or calls for the trace.
 func TestAgentSecret(t *testing.T) {
 	srv := slice(t)
 	in, clk := newIngester(srv, srv.Store, otlp.Options{})
@@ -129,8 +129,9 @@ func TestAgentSecret(t *testing.T) {
 		(SELECT call_id FROM calls WHERE project = $1 AND trace_id = $2)`, srv.Project, secretTrace).Scan(&captures); err != nil || captures != 0 {
 		t.Fatalf("%d captures, %v", captures, err)
 	}
+	// The whole text, not its digits: the rows hold UUIDs and times, and one of them can hold 7731.
 	for _, table := range []string{"spans", "calls"} {
-		if text := textOf(t, srv, table, secretTrace); text == "" || strings.Contains(text, "7731") {
+		if text := textOf(t, srv, table, secretTrace); text == "" || strings.Contains(text, "secret 7731") {
 			t.Errorf("%s of the trace: %s", table, text)
 		}
 	}
@@ -299,7 +300,8 @@ func TestTimeWindow(t *testing.T) {
 	}) {
 		t.Fatalf("now: %d spans: %+v", len(spans), spans)
 	}
-	if got, want := spanCounts(t, srv, clk.Now()), map[string]int64{"span_stored": 7}; !maps.Equal(got, want) {
+	// score_imported: agent-run.json's root span carries a gen_ai.evaluation.result event (task 50).
+	if got, want := spanCounts(t, srv, clk.Now()), map[string]int64{"span_stored": 7, "score_imported": 1}; !maps.Equal(got, want) {
 		t.Fatalf("now: counts %v, want %v", got, want)
 	}
 }

@@ -14,7 +14,7 @@ import { fillMessages, Prompts, type PromptHost } from "./prompts.js";
 import { withTrace } from "./trace.js";
 import type {
   BobrOptions, BudgetCheck, BudgetCheckQuery, CallRequest, CallResult, LedgerRow, OutcomeInput, OutcomeResult, ReportResult, ResolveQuery, Resolved,
-  Score, ScoreInput, ScoreResult, StreamEvent,
+  Score, ScoreInput, ScoreResult, ScoreTarget, StreamEvent,
 } from "./types.js";
 import type { CallScope, EvalRequest, EvalResult, OcrRequest, OcrResult } from "./types.js";
 import { uuidv7 } from "./uuid.js";
@@ -302,16 +302,19 @@ export class Bobr {
     }
   }
 
-  // score posts one score on a call to POST /v1/scores (R20), once (R13): a thumbs up, a thumbs down or "sent
-  // unedited". It never throws: a failure is returned as { ok: false, error } and logged as one warning line that
-  // names the error code and status and never the comment. A repeat with the same externalId replaces the score.
-  async score(callId: string, s: ScoreInput): Promise<ScoreResult> {
+  // score posts one score to POST /v1/scores (R20), once (R13): a thumbs up, a thumbs down or "sent unedited", on a
+  // call (a call id, or { callId }), a trace or one of its spans ({ traceId, spanId }), or a session ({ sessionId }).
+  // It never throws: a failure is returned as { ok: false, error } and logged as one warning line that names the error
+  // code and status and never the comment. A repeat with the same externalId replaces the score.
+  async score(target: string | ScoreTarget, s: ScoreInput): Promise<ScoreResult> {
     try {
+      const t: ScoreTarget = typeof target === "string" ? { callId: target } : target ?? {};
       const fields: Record<string, unknown> = {
-        call_id: callId, name: s.name, value: typeof s.value === "number" ? s.value : undefined, choice: s.choice,
-        comment: s.comment, external_id: s.externalId,
+        call_id: t.callId, trace_id: t.traceId, span_id: t.spanId, session_id: t.sessionId,
+        name: s.name, value: typeof s.value === "number" ? s.value : undefined, choice: s.choice, comment: s.comment, external_id: s.externalId,
       };
-      const score = Object.fromEntries(Object.entries(fields).filter(([k, v]) => k === "call_id" || k === "name" || (v !== undefined && v !== "")));
+      const keep = (k: string, v: unknown) => k === "name" || (k === "call_id" && typeof target === "string") || (v !== undefined && v !== "");
+      const score = Object.fromEntries(Object.entries(fields).filter(([k, v]) => keep(k, v)));
       const res = await this.send(`${this.url}/v1/scores`, { method: "POST", headers: this.headers(true), body: JSON.stringify({ scores: [score] }) });
       if (res instanceof NoAnswer) throw this.unreachable(res);
       if (res.status !== 200) throw await errorFrom(res);
@@ -324,6 +327,12 @@ export class Bobr {
       console.warn(`bobr: score failed: ${error.code} (${error.status})`);
       return { ok: false, error };
     }
+  }
+
+  // otlpConfig is the endpoint and header for the app's own OTLP exporter (R21): bobr's /otlp/v1/traces with the
+  // client's key. The key goes in the exporter's header, never in a span.
+  otlpConfig(): { url: string; headers: Record<string, string> } {
+    return { url: `${this.url}/otlp/v1/traces`, headers: { Authorization: `Bearer ${this.key}` } };
   }
 
   // flush waits for every refresh of R7 in flight, then posts the queued rows of direct calls (R11), and
