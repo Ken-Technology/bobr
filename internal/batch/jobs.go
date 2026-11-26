@@ -193,17 +193,11 @@ func (j *jobs) Start(ctx context.Context, p core.Principal, jobID string) (*core
 		return nil, core.Errorf(core.ErrInvalid, "spec.deadline %s is less than 5 minutes away; cancel this job and create another",
 			d.UTC().Format(time.RFC3339))
 	}
-	deadline := now.Add(defaultWithin)
-	switch {
-	case job.Spec.Deadline != nil:
-		deadline = job.Spec.Deadline.UTC()
-	case job.Spec.Within != "":
-		d, err := time.ParseDuration(job.Spec.Within)
-		if err != nil { // checked at the create; a stored spec never gets here
-			return nil, core.Errorf(core.ErrInvalid, "spec.within must be a duration from 5m to 168h, like 24h")
-		}
-		deadline = now.Add(d)
+	deadline, err := jobDeadline(job.Spec, now)
+	if err != nil {
+		return nil, err
 	}
+	job.DeadlineAt = &deadline // the Capper plans the start's estimate against the deadline the start sets
 	if err := j.e.Steps.Capper.AtStart(ctx, j.e.tick(now), job); err != nil {
 		return nil, err
 	}
@@ -370,6 +364,22 @@ func (j *jobs) resultOf(r core.BatchRow) (core.BatchRowResult, error) {
 		res.Error = &core.BatchRowError{Kind: r.ErrorKind, Message: r.ErrorMessage}
 	}
 	return res, nil
+}
+
+// jobDeadline is the deadline of a job of spec s started at now: spec.deadline, else now plus spec.within, else
+// now plus 24 hours. A start sets it, and the plan route plans with it.
+func jobDeadline(s core.BatchJobSpec, now time.Time) (time.Time, error) {
+	switch {
+	case s.Deadline != nil:
+		return s.Deadline.UTC(), nil
+	case s.Within != "":
+		d, err := time.ParseDuration(s.Within)
+		if err != nil { // checkSpec refuses it first; a stored spec never gets here
+			return time.Time{}, core.Errorf(core.ErrInvalid, "spec.within must be a duration from 5m to 168h, like 24h")
+		}
+		return now.Add(d), nil
+	}
+	return now.Add(defaultWithin), nil
 }
 
 // checkSpec runs checks 1 to 13 of a create on s, in order, and answers the job's operation.
