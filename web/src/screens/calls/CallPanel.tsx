@@ -9,6 +9,7 @@ import { ApiError } from '../../api/client';
 import type { CallDetail, CallRow, CaptureText } from '../../api/types';
 import { dateShort, duration, money, timeOfDay, tokens } from '../../lib/format';
 import { useApi } from '../../lib/useApi';
+import { href } from '../../shell/route';
 import { Button, EmptyState, ErrorState, Icon, type IconName, Kbd, Panel, Pill, Status } from '../../ui/kit';
 import type { TenantKeyList } from '../registry/registry';
 import { errorWords, finishNote, pickOf, span, statusOf, traceLink } from './calls';
@@ -152,12 +153,14 @@ function KeyHint({ tenant, id }: { tenant?: string; id?: string }) {
   return <span className="mono">{key ? `key ${id}, hint ...${key.hint}` : `key ${id}`}</span>;
 }
 
-// TraceLine is the call's trace id, a Copy button when the browser has a clipboard, and "Open trace"
-// when the project's trace_url makes a link of it (see traceLink).
+// TraceLine is the call's trace id, a Copy button when the browser has a clipboard, and "Open trace":
+// a new tab at the project's trace_url when it makes a link of the id (see traceLink), else bobr's own
+// trace view for a trace id of 32 lowercase hex.
 function TraceLine({ id, template }: { id: string; template?: string }) {
   const [copied, setCopied] = useState(false);
   const clipboard = typeof navigator === 'undefined' ? undefined : navigator.clipboard;
-  const href = traceLink(template, id);
+  const external = traceLink(template, id);
+  const own = !external && /^[0-9a-f]{32}$/.test(id) ? href('traces', 't', id) : undefined;
   return (
     <div className="ptrace">
       <span>Trace</span>
@@ -170,7 +173,8 @@ function TraceLine({ id, template }: { id: string; template?: string }) {
           {copied ? 'Copied' : 'Copy'}
         </Button>
       )}
-      {href && <a href={href} target="_blank" rel="noopener noreferrer">Open trace</a>}
+      {external && <a href={external} target="_blank" rel="noopener noreferrer">Open trace</a>}
+      {own && <a href={own}>Open trace</a>}
     </div>
   );
 }
