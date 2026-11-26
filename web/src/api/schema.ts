@@ -6831,6 +6831,40 @@ export interface components {
             arms: components["schemas"]["ArmValue"][];
             comparisons?: components["schemas"]["Comparison"][];
             note?: string;
+            scores?: components["schemas"]["ScoreDetail"];
+        };
+        /**
+         * @description Which scores a score metric read. People's scores (human and feedback)
+         *     come first; else one judge version, which decides only when its
+         *     calibration status is gate.
+         */
+        ScoreDetail: {
+            /** @description "human" and "feedback", or "judge". */
+            sources: ("judge" | "human" | "feedback")[];
+            /** @description Set when the value reads judge scores. */
+            judge?: string;
+            /** Format: int64 */
+            judge_version?: number;
+            /**
+             * @description That judge version's calibration status at report time.
+             * @enum {string}
+             */
+            status?: "uncalibrated" | "advisory" | "gate";
+            /** @description The groups of scores counted and shown, never in the value. */
+            others?: components["schemas"]["ScoreGroup"][];
+        };
+        /** @description One group of scores a score metric did not read into its value. */
+        ScoreGroup: {
+            /** @enum {string} */
+            source: "judge" | "human" | "feedback";
+            judge?: string;
+            /** Format: int64 */
+            judge_version?: number;
+            /**
+             * Format: int64
+             * @description Scored calls of the phase in this group.
+             */
+            calls: number;
         };
         /** @description One guardrail on one treatment arm. */
         GuardrailResult: {
