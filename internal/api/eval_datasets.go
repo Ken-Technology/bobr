@@ -6,6 +6,7 @@ package api
 import (
 	"bufio"
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -78,19 +79,8 @@ func (a *API) putDataset(w http.ResponseWriter, r *http.Request) {
 		badRequest(w, "a labels dataset is written only by the label queue and label import")
 		return
 	}
-	project := principal(r).Project
-	if body.Operation != "" {
-		if _, err := a.p.Store.GetObject(r.Context(), project, core.KindOperation, body.Operation); err != nil {
-			if errors.Is(err, core.ErrNotFound) {
-				badRequest(w, fmt.Sprintf("operation %s does not exist", body.Operation))
-				return
-			}
-			a.writeEvalError(w, err)
-			return
-		}
-	}
-	d, ch, err := a.p.Store.CreateDataset(r.Context(), project, core.Dataset{
-		Name: r.PathValue("name"), Kind: core.DatasetCases, Operation: body.Operation, Rubric: body.Rubric, Description: body.Description,
+	d, ch, err := a.createCasesDataset(r.Context(), principal(r).Project, core.Dataset{
+		Name: r.PathValue("name"), Operation: body.Operation, Rubric: body.Rubric, Description: body.Description,
 	}, audit, dryRun)
 	if err != nil {
 		a.writeEvalError(w, err)
@@ -100,6 +90,21 @@ func (a *API) putDataset(w http.ResponseWriter, r *http.Request) {
 		Dataset *core.Dataset `json:"dataset"`
 		Change  *core.Change  `json:"change"`
 	}{d, ch})
+}
+
+// createCasesDataset creates a cases dataset, after checking that the operation it names exists: the code putDataset
+// and the A/B replay run. A missing operation is an error wrapping core.ErrInvalid.
+func (a *API) createCasesDataset(ctx context.Context, project string, d core.Dataset, audit core.Audit, dryRun bool) (*core.Dataset, *core.Change, error) {
+	if d.Operation != "" {
+		if _, err := a.p.Store.GetObject(ctx, project, core.KindOperation, d.Operation); err != nil {
+			if errors.Is(err, core.ErrNotFound) {
+				return nil, nil, core.Errorf(core.ErrInvalid, "operation %s does not exist", d.Operation)
+			}
+			return nil, nil, err
+		}
+	}
+	d.Kind = core.DatasetCases
+	return a.p.Store.CreateDataset(ctx, project, d, audit, dryRun)
 }
 
 func (a *API) getDataset(w http.ResponseWriter, r *http.Request) {

@@ -967,7 +967,7 @@ else
 	want_exit "bobr eval show" 0 bobr eval show "$run" --json
 	want_eq "replay: cases" 20 "$(j '[.cases // .results // [] | length] | first')"
 	want_eq "replay: candidates" "variant:concise variant:default" "$(j '[.candidates[] | (.name? // .)] | sort | join(" ")')"
-	want_near "replay: paired diff of concise" -1.0 "$(r '.replay.summary.concise.diff // .replay.summary.diff // "missing"')" 0.00005
+	want_near "replay: paired diff of concise" -1.0 "$(r '[.replay.summary.diffs[]? | select(.variant == "concise") | .diff] | first // "missing"')" 0.00005
 	want_eq "replay: changed arms" concise "$(r '.replay.changed | join(",")')"
 	want_eq "replay: a gate answer" true "$(r '.replay.gate != null')"
 	as admin
