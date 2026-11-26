@@ -11925,7 +11925,7 @@ components:
     LaneTotals:
       type: object
       description: One lane's part of a job.
-      required: [rows, attempts, cost_usd, sync_equivalent_usd, superseded_usd]
+      required: [rows, attempts, cost_usd, sync_equivalent_usd, savings_usd, superseded_usd]
       properties:
         rows:
           type: integer
@@ -11939,10 +11939,16 @@ components:
           type: number
         sync_equivalent_usd:
           type: number
-          description: The same usage at the sync price.
+          description: The same usage at the sync price. Superseded answers add none.
+        savings_usd:
+          type: number
+          description: "`sync_equivalent_usd` minus `cost_usd`: negative when the lane cost more than sync would have."
         superseded_usd:
           type: number
           description: Billed answers that came after their row was answered.
+        unpriced_lane:
+          type: boolean
+          description: True when an attempt ran on an entry of this lane with no price of its own. It was billed at the model's price, so it saved nothing.
     BatchTotals:
       type: object
       required: [cost_usd, sync_equivalent_usd, superseded_usd, by_lane]
@@ -12017,7 +12023,7 @@ components:
           description: The same usage at the sync price.
         savings_usd:
           type: number
-          description: "`sync_equivalent_usd` minus `cost_usd` when `sync_equivalent_usd` is above 0, else 0."
+          description: "`sync_equivalent_usd` minus `cost_usd`: negative when the job cost more than sync would have."
         superseded_usd:
           type: number
           description: Billed answers that came after their row was answered.

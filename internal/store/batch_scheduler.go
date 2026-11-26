@@ -576,6 +576,7 @@ func (d *jobDelta) row(m core.RowMove, o oldRow, lane string) {
 		lt.Attempts++
 		lt.CostUSD += m.Attempt.CostUSD
 		lt.SyncEquivalentUSD += m.SyncEquivUSD
+		lt.UnpricedLane = lt.UnpricedLane || m.UnpricedLane
 	}
 	if m.To == core.RowSucceeded {
 		d.lane(lane).Rows++
@@ -651,6 +652,9 @@ func laneAdds(lanes map[string]*core.LaneTotals) []jsonAdd {
 				out = append(out, jsonAdd{[]string{"by_lane", name, f.field}, f.value})
 			}
 		}
+		if lt.UnpricedLane {
+			out = append(out, jsonAdd{[]string{"by_lane", name, "unpriced_lane"}, true})
+		}
 	}
 	return out
 }
@@ -702,10 +706,10 @@ func (s *PG) ActiveChunks(ctx context.Context, project string) (map[string]int, 
 	return out, rows.Err()
 }
 
-// jsonAdd is one number added to a jsonb column at a path.
+// jsonAdd is one number added to a jsonb column at a path, or a flag set there.
 type jsonAdd struct {
 	path  []string
-	delta any // int64 or float64
+	delta any // int64 or float64, added; or true, set
 }
 
 // jsonAddExpr is the SQL expression of col with each add applied, its paths and deltas appended to args as
@@ -728,6 +732,11 @@ func jsonAddExpr(col string, adds []jsonAdd, args *[]any) string {
 			p := arg(a.path[:i])
 			expr = fmt.Sprintf(`jsonb_set(%s, $%d::text[], CASE WHEN jsonb_typeof(%s #> $%d::text[]) = 'object' THEN %s #> $%d::text[] ELSE '{}'::jsonb END)`,
 				expr, p, col, p, col, p)
+		}
+		if b, ok := a.delta.(bool); ok { // a flag: set, never added
+			p, d := arg(a.path), arg(b)
+			expr = fmt.Sprintf(`jsonb_set(%s, $%d::text[], to_jsonb($%d::boolean))`, expr, p, d)
+			continue
 		}
 		typ := "bigint"
 		if _, ok := a.delta.(float64); ok {
