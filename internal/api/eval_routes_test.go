@@ -96,7 +96,12 @@ func TestEvalRoutesBehindTheirRoles(t *testing.T) {
 				t.Errorf("%s with a %s key: %d %s, want 403 forbidden", name, low, resp.StatusCode, body)
 			}
 		}
-		resp, body := srv.Do(t, rt.method, rt.path, "{}", "Authorization", "Bearer "+keys[rt.role], core.HeaderReason, "test")
+		// Taking, submitting and skipping a label are for people: with no sign-in provider, an admin key.
+		key := keys[rt.role]
+		if strings.HasPrefix(rt.path, "/admin/v1/eval/labels/") && rt.role == core.RoleChange && !strings.HasSuffix(rt.path, "/enqueue") {
+			key = keys[core.RoleAdmin]
+		}
+		resp, body := srv.Do(t, rt.method, rt.path, "{}", "Authorization", "Bearer "+key, core.HeaderReason, "test")
 		switch resp.StatusCode {
 		case http.StatusUnauthorized, http.StatusForbidden, http.StatusMethodNotAllowed:
 			t.Errorf("%s with a %s key: %d %s", name, rt.role, resp.StatusCode, body)

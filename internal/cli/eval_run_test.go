@@ -19,6 +19,7 @@ import (
 func init() {
 	contractNotAudited["eval start"] = "an eval run is not registry config: the run routes have no dry run and write no change row"
 	contractNotAudited["eval stop"] = "stops an eval run; a run is not registry config and has no dry run"
+	contractNotAudited["eval rescore"] = "starts a rescore run; a run is not registry config and has no dry run"
 }
 
 // TestEvalRunCommand runs the evals demo on the foundation's acceptance setup: bobr eval run on the
