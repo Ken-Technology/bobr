@@ -13169,6 +13169,63 @@ components:
             $ref: "#/components/schemas/Comparison"
         note:
           type: string
+        scores:
+          $ref: "#/components/schemas/ScoreDetail"
+    ScoreDetail:
+      type: object
+      description: |
+        Which scores a score metric read. People's scores (human and feedback)
+        come first; else one judge version, which decides only when its
+        calibration status is gate.
+      required: [sources]
+      properties:
+        sources:
+          type: array
+          description: '"human" and "feedback", or "judge".'
+          items:
+            type: string
+            enum:
+              - judge
+              - human
+              - feedback
+        judge:
+          type: string
+          description: Set when the value reads judge scores.
+        judge_version:
+          type: integer
+          format: int64
+        status:
+          type: string
+          description: That judge version's calibration status at report time.
+          enum:
+            - uncalibrated
+            - advisory
+            - gate
+        others:
+          type: array
+          description: The groups of scores counted and shown, never in the value.
+          items:
+            $ref: "#/components/schemas/ScoreGroup"
+    ScoreGroup:
+      type: object
+      description: One group of scores a score metric did not read into its value.
+      required: [source, calls]
+      properties:
+        source:
+          type: string
+          enum:
+            - judge
+            - human
+            - feedback
+        judge:
+          type: string
+        judge_version:
+          type: integer
+          format: int64
+        calls:
+          type: integer
+          format: int64
+          description: Scored calls of the phase in this group.
     GuardrailResult:
       type: object
       description: One guardrail on one treatment arm.
