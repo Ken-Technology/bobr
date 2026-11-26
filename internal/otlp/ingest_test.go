@@ -454,6 +454,15 @@ func (s *memStore) PutSpans(_ context.Context, spans []core.SpanRecord) (int, er
 	return len(spans), nil
 }
 
+// SpanCounts and SensitiveSpans answer no stored span (task 43): this store keeps no trace.
+func (s *memStore) SpanCounts(context.Context, string, []string) (map[string]int, error) {
+	return map[string]int{}, nil
+}
+
+func (s *memStore) SensitiveSpans(context.Context, string, [][2]string) (map[[2]string]bool, error) {
+	return map[[2]string]bool{}, nil
+}
+
 func (s *memStore) AddIngestStats(_ context.Context, _ string, _ time.Time, counts map[string]int64) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()

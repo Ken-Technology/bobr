@@ -32,3 +32,10 @@ pick_and_privacy_cache_key
 adapters_evaluate_ok
 adapters_evaluate_gateway_down
 adapters_ocr_ok
+cache_hit
+cache_no_store
+cache_bypass
+cache_off_in_fallback
+budget_blocked_is_final
+budget_header
+budget_check

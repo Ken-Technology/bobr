@@ -19,8 +19,9 @@
 # container is a throwaway database on your own Docker daemon: one that exists
 # but does not start, for example because another program took its port, that
 # runs without publishing 5432 on the host, or that keeps its socket only inside
-# the container when BOBR_TEST_PG_SOCKET_DIR is set, is removed and created
-# again. A container made with a socket directory still publishes its port.
+# the container when BOBR_TEST_PG_SOCKET_DIR is set, or that allows fewer
+# connections than max_conns below, is removed and created again. A container
+# made with a socket directory still publishes its port.
 
 set -eu
 
@@ -28,6 +29,10 @@ name=${BOBR_TEST_PG_NAME:-bobr-test-pg}
 port=${BOBR_TEST_PG_PORT:-54329}
 sockdir=${BOBR_TEST_PG_SOCKET_DIR:-}
 sockname=.s.PGSQL.5432
+# make test runs up to ten test processes at once (scripts/go-test.sh), each
+# with its own connection pools; Postgres's default of 100 connections was too
+# few even for four.
+max_conns=500
 
 # socket_mount prints the host directory a container mounts at /var/run/postgresql.
 socket_mount() {
@@ -71,7 +76,7 @@ create() {
 	if [ -n "$sockdir" ]; then
 		set -- "$@" -v "$sockdir:/var/run/postgresql"
 	fi
-	if ! id=$(docker create --name "$name" -e POSTGRES_PASSWORD=bobr "$@" postgres:17); then
+	if ! id=$(docker create --name "$name" -e POSTGRES_PASSWORD=bobr "$@" postgres:17 -c max_connections=$max_conns); then
 		docker container inspect "$name" >/dev/null 2>&1
 		return
 	fi
@@ -80,19 +85,22 @@ create() {
 	return 1
 }
 
-# start_new creates the container. With port 0 it tries a few times: the daemon
-# picks a port that is free inside its own network namespace, and with several
-# rootless daemons on one host that port can still be taken on the host.
+# start_new creates the container. It tries a few times, waiting longer after
+# each failure: right after docker rm the daemon can still hold the name for a
+# moment, and with port 0 the daemon picks a port that is free inside its own
+# network namespace, which with several rootless daemons on one host can still
+# be taken on the host.
 start_new() {
 	if [ -n "$sockdir" ]; then
 		prepare_sockdir
 	fi
-	tries=1
+	tries=3
 	[ "$port" = 0 ] && tries=5
 	i=0
 	while [ "$i" -lt "$tries" ]; do
 		create && return
 		i=$((i + 1))
+		[ "$i" -lt "$tries" ] && sleep "$i"
 	done
 	echo "could not start $name on 127.0.0.1:$port; when the port is taken, run make test-db BOBR_TEST_PG_PORT=0 to let Docker pick a free one" >&2
 	exit 1
@@ -111,6 +119,10 @@ if id=$(docker container inspect -f '{{.Id}}' "$name" 2>/dev/null); then
 		# A container with a socket directory is kept whichever directory it is, so
 		# users who share one Docker daemon share its container too.
 		echo "$name keeps its socket only inside the container; removing it and creating it again" >&2
+		docker rm -f -v "$id" >/dev/null
+		start_new
+	elif ! docker container inspect -f '{{join .Config.Cmd " "}}' "$id" | grep -qF -- "max_connections=$max_conns"; then
+		echo "$name allows fewer than $max_conns connections; removing it and creating it again" >&2
 		docker rm -f -v "$id" >/dev/null
 		start_new
 	fi
