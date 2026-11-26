@@ -158,6 +158,12 @@ func init() {
 	contractNotAudited["score add"] = "posts a score on a call, which is data like an outcome: it changes no config"
 }
 
+// evals 13: eval backfill's --since must be a time ago or a time, and it posts without being a Write command.
+func init() {
+	contractArgs["eval backfill"] = []string{"--suite", "sample-1", "--since", "1h"}
+	contractNotAudited["eval backfill"] = "starts a run; changes no config"
+}
+
 // observability 51: a comment command needs one target, and add and delete send without being Write commands.
 func init() {
 	contractArgs["comment add"] = []string{"--trace", "0af7651916cd43dd8448eb211c80319c", "--text", "sample-1"}
