@@ -19,8 +19,9 @@ import (
 // maxEvent is the largest server-sent event a stream reads.
 const maxEvent = 8 << 20
 
-// ChatStream posts req with "stream": true and "stream_options": {"include_usage": true} to t.BaseURL + "/chat/completions"
-// and returns the stream. A failure before the first event is a *core.VendorError, by the same rules as Chat's.
+// ChatStream posts req with "stream": true, and stream_options as t.Dialect.StreamUsage says, to t.BaseURL +
+// "/chat/completions" and returns the stream. A failure before the first event is a *core.VendorError, by the
+// same rules as Chat's.
 func (a *Adapter) ChatStream(ctx context.Context, t core.Target, req *core.Request) (core.Stream, error) {
 	body, err := encodeStreamRequest(req, t)
 	if err != nil {
@@ -46,11 +47,13 @@ func (a *Adapter) ChatStream(ctx context.Context, t core.Target, req *core.Reque
 	sc := bufio.NewScanner(resp.Body)
 	// A line holds at most one event's data, its field name and a \r.
 	sc.Buffer(make([]byte, 0, 64<<10), maxEvent+64)
-	return &chatStream{ctx: ctx, body: resp.Body, sc: sc}, nil
+	return &chatStream{ctx: ctx, body: resp.Body, sc: sc, costField: t.Dialect.CostField,
+		count: t.Dialect.StreamUsage == core.DialectNone, inBytes: inputBytes(req)}, nil
 }
 
-// encodeStreamRequest is EncodeRequest with "stream": true and "stream_options": {"include_usage": true} set,
-// replacing a stream_options the caller sent in Extra, so the vendor reports usage in its last chunk.
+// encodeStreamRequest is EncodeRequest with "stream": true set, and stream_options set by setStreamOptions:
+// {"include_usage": true} by default, replacing a stream_options the caller sent in Extra, so the vendor
+// reports usage in its last chunk; none at all for a host whose dialect says always or none.
 func encodeStreamRequest(req *core.Request, t core.Target) ([]byte, error) {
 	body, err := EncodeRequest(req, t)
 	if err != nil {
@@ -61,7 +64,7 @@ func encodeStreamRequest(req *core.Request, t core.Target) ([]byte, error) {
 		return nil, err
 	}
 	m["stream"] = json.RawMessage(`true`)
-	m["stream_options"] = json.RawMessage(`{"include_usage":true}`)
+	setStreamOptions(m, t.Dialect)
 	return json.Marshal(m)
 }
 
@@ -75,6 +78,14 @@ type chatStream struct {
 	sawFinish bool // a chunk had a finish reason: a body that ends without [DONE] after it ended well
 	done      bool // [DONE] came: every later Next is io.EOF
 	closed    bool
+
+	// dialects: the cost the host reports, and the usage bobr counts for a host that sends none.
+	costField      string // t.Dialect.CostField: openrouter reads usage.cost
+	count          bool   // stream_usage none: with no usage from the host, the stream ends with a counted one
+	sawUsage       bool   // a chunk carried usage: nothing is counted
+	inBytes        int    // the request's text, as inputBytes counts it
+	outBytes       int    // the streamed text
+	reasoningBytes int    // the streamed reasoning text
 }
 
 var _ core.Stream = (*chatStream)(nil)
@@ -85,7 +96,8 @@ func eventTooLarge() *core.VendorError {
 }
 
 // Next returns the next chunk; io.EOF after data: [DONE], or when the body ends after a chunk with a finish reason.
-// Every other error is a *core.VendorError.
+// For a host whose dialect sends no usage (stream_usage none) that sent none, the end is first one chunk with only
+// the usage bobr counted. Every other error is a *core.VendorError.
 func (s *chatStream) Next(ctx context.Context) (*core.Chunk, error) {
 	if s.done {
 		return nil, io.EOF
@@ -131,21 +143,55 @@ func (s *chatStream) Next(ctx context.Context) (*core.Chunk, error) {
 	}
 	// The body ended. An event with no blank line after it is dropped, as the standard says.
 	if s.sawFinish {
-		s.done = true
-		return nil, io.EOF
+		return s.end()
 	}
 	return nil, &core.VendorError{Kind: core.ErrServer, Message: "the answer ended early"}
+}
+
+// end ends the stream: every later Next is io.EOF. It returns the counted usage chunk when the stream counts and
+// no chunk carried usage, else io.EOF.
+func (s *chatStream) end() (*core.Chunk, error) {
+	s.done = true
+	if s.count && !s.sawUsage {
+		return &core.Chunk{Usage: countedUsage(s.inBytes, s.outBytes, s.reasoningBytes)}, nil
+	}
+	return nil, io.EOF
 }
 
 // event handles the data of one event.
 func (s *chatStream) event(data []byte) (*core.Chunk, error) {
 	if string(data) == "[DONE]" {
-		s.done = true
-		return nil, io.EOF
+		return s.end()
 	}
 	c, err := DecodeChunk(data)
 	if err != nil {
 		return nil, err
+	}
+	// A host's reasoning delta, in reasoning_content or reasoning, goes first as a thinking part.
+	var d struct {
+		Choices []struct {
+			Delta struct {
+				ReasoningContent json.RawMessage `json:"reasoning_content"`
+				Reasoning        json.RawMessage `json:"reasoning"`
+			} `json:"delta"`
+		} `json:"choices"`
+	}
+	if json.Unmarshal(data, &d) == nil && len(d.Choices) > 0 {
+		if r := reasoningText(d.Choices[0].Delta.ReasoningContent, d.Choices[0].Delta.Reasoning); r != "" {
+			c.Content = append([]core.ContentPart{{Type: core.PartThinking, Text: r}}, c.Content...)
+			s.reasoningBytes += len(r)
+		}
+	}
+	for _, p := range c.Content {
+		if p.Type == core.PartText {
+			s.outBytes += len(p.Text)
+		}
+	}
+	if c.Usage != nil {
+		s.sawUsage = true
+		if s.costField == core.DialectOpenRouter {
+			c.Usage.VendorCostUSD = vendorCost(data)
+		}
 	}
 	if c.FinishReason != "" {
 		s.sawFinish = true
