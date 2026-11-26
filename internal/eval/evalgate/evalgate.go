@@ -19,6 +19,9 @@ import (
 	"github.com/Ken-Technology/bobr/internal/core"
 )
 
+// CodeChecks is the first reason when the gate read the code score, the judges not counting.
+const CodeChecks = "decided on the code checks"
+
 // Decide answers the gate of the suite copied on run for its first candidate that is not the baseline,
 // against the baseline (the run's baseline, else its first candidate). The answer does not depend on the
 // operation's eval_gate: each caller applies that setting itself. An error is only a store failure other
@@ -141,7 +144,7 @@ func DecideCandidate(ctx context.Context, st core.Store, run *core.EvalRun, cand
 		}
 	}
 	if codeRead {
-		reasons = append([]string{"decided on the code checks"}, reasons...)
+		reasons = append([]string{CodeChecks}, reasons...)
 	}
 
 	d := core.GateDecision{Answer: core.GateUndecided, Reasons: reasons}
