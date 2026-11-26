@@ -10950,6 +10950,10 @@ export interface components {
         };
         EnqueueLabelsResult: {
             added: number;
+            /** @description Outputs already in the rubric's queue. */
+            duplicates: number;
+            /** @description Outputs that cannot be labelled - no stored output or capture, a sensitive operation or zero retention. */
+            skipped: number;
         };
         NextLabelRequest: {
             rubric: string;
