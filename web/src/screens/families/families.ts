@@ -7,12 +7,8 @@ import { money } from '../../lib/format';
 import { href } from '../../shell/route';
 import type { ApiObject, FamilySpec, Follow, Move, Notice } from './types';
 
-// CATALOG_TABS are the header tabs every catalog screen shows.
-export const CATALOG_TABS = [
-  { value: 'catalog', label: 'Catalog', href: '#/catalog' },
-  { value: 'families', label: 'Families', href: '#/families' },
-  { value: 'review', label: 'Review', href: '#/review' },
-];
+// CATALOG_TABS are the header tabs every catalog screen shows, kept with the catalog screen.
+export { CATALOG_TABS } from '../catalog/catalog';
 
 // newestFirst orders by created_at, newest first, and by id between rows of the same time.
 function newestFirst(a: { id: number; created_at: string }, b: { id: number; created_at: string }): number {

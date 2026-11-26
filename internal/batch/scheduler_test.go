@@ -380,7 +380,7 @@ func (a *countAnnouncer) told() []string {
 // is announced once.
 func TestRoundSyncChunkDefaultExecutor(t *testing.T) {
 	ann := &countAnnouncer{}
-	batch.SetStep(t, func(s *batch.Steps, _ batch.Deps) { s.Announcer = ann })
+	batch.SetStep(t, func(s *batch.Steps, _ batch.Deps) { s.Announcer, s.Executor = ann, batch.NoExecutor })
 	h := newSched(t, `{}`)
 	job := h.start(t, `{"operation":"support.reply","lanes":["sync"]}`, chatRows("a", "b", "c")...)
 	h.round(t)
@@ -455,6 +455,7 @@ func TestRoundNoBatch(t *testing.T) {
 // A tenant whose override sets a privacy requirement has its rows planned onto sync only; the other tenant's
 // rows go to the vendor batch. A security rule.
 func TestRoundPrivacyUnmet(t *testing.T) {
+	batch.SetStep(t, func(s *batch.Steps, _ batch.Deps) { s.Executor = batch.NoExecutor }) // the sync rows fail at once
 	h := newSched(t, `{}`)
 	h.srv.MustCLI(t, "set", "vendor", "fake-a", "--patch", `{"privacy":{"no_training":"account","evidence":"assumed for this test, not proven"}}`, "--reason", "r")
 	h.srv.MustCLI(t, "override", "add", "t1-private", "--tenant", "t1", "--op", "support.reply", "--privacy", "no-training")

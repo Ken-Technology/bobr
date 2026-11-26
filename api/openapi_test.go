@@ -319,6 +319,7 @@ var coreSchemas = map[string]any{
 	// budgets:
 	"BudgetScope":         core.BudgetScope{},
 	"BudgetSpec":          core.BudgetSpec{},
+	"BudgetExemption":     core.BudgetExemption{},
 	"BudgetSwitch":        core.BudgetSwitch{},
 	"BudgetBucket":        core.BudgetBucket{},
 	"BudgetStatus":        core.BudgetStatus{},
