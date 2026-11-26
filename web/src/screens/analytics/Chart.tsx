@@ -2,7 +2,8 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // The analytics chart: one line per series over the buckets, the top series in their colors and
-// Others dashed and muted. Hovering shows a hairline at the nearest bucket and a tooltip with every
+// Others dashed and muted. A last bucket still open (today, this hour) is joined by a dashed segment,
+// so its part of a bucket does not read as a drop. Hovering shows a hairline at the nearest bucket and a tooltip with every
 // series' value there; a legend under the chart names each line. A click on a point calls onPoint
 // with its series (the selected one, else the line nearest the pointer) and its bucket; on a touch
 // screen the first tap shows the bucket and a second tap there clicks it.
@@ -16,6 +17,7 @@ export interface ChartProps {
   unit: Unit;
   interval: Interval;
   selected?: string; // a key the table selected: its line is drawn on top, the others faded
+  open?: boolean; // the last bucket has not ended: its value is so far
   ariaLabel: string;
   onPoint?(seriesKey: string, bucketStart: string): void;
 }
@@ -55,7 +57,7 @@ function lineClass(s: Series, i: number): string {
   return s.key === OTHER ? 'an-other' : `an-s${i + 1}`;
 }
 
-export function Chart({ buckets, series, unit, interval, selected, ariaLabel, onPoint }: ChartProps) {
+export function Chart({ buckets, series, unit, interval, selected, open, ariaLabel, onPoint }: ChartProps) {
   const box = useRef<HTMLDivElement>(null);
   const down = useRef<{ touch: boolean; shown: boolean }>({ touch: false, shown: false });
   const [width, setWidth] = useState(720);
@@ -88,7 +90,7 @@ export function Chart({ buckets, series, unit, interval, selected, ariaLabel, on
   const span = Math.max(1, n - 1);
   const x = (i: number) => L + (i * (W - L - R)) / span;
   const y = (v: number) => T + (1 - v / top) * (H - T - B);
-  const points = (a: number[]) => a.map((v, i) => `${x(i).toFixed(1)},${y(v).toFixed(1)}`).join(' ');
+  const points = (a: number[], from = 0) => a.map((v, i) => `${x(from + i).toFixed(1)},${y(v).toFixed(1)}`).join(' ');
   // The x labels sit an even number of buckets apart, the last bucket labeled too when it has room.
   const every = Math.max(1, Math.ceil((n - 1) / ((narrow ? 3 : 5) - 1)));
   const ticks = Array.from({ length: Math.floor((n - 1) / every) + 1 }, (_, k) => k * every);
@@ -98,6 +100,9 @@ export function Chart({ buckets, series, unit, interval, selected, ariaLabel, on
   const has = selected !== undefined && series.some((s) => s.key === selected);
   // The selected line is drawn last, so it sits on top.
   const drawn = has ? [...ranked.filter((r) => r.s.key !== selected), ...ranked.filter((r) => r.s.key === selected)] : ranked;
+  const classOf = (key: string, cls: string) => `an-line ${cls}${has ? (key === selected ? ' an-selected' : ' an-faded') : ''}`;
+  // With the last bucket open, each line is solid up to the bucket before it and dashed from there.
+  const tail = open && n > 1 ? n - 1 : n;
 
   const bucketAt = (e: { currentTarget: Element; clientX: number }) => {
     const r = e.currentTarget.getBoundingClientRect();
@@ -136,12 +141,10 @@ export function Chart({ buckets, series, unit, interval, selected, ariaLabel, on
             </text>
           ))}
           {drawn.map(({ s, cls }) => (
-            <polyline
-              key={s.key}
-              data-series={s.key}
-              className={`an-line ${cls}${has ? (s.key === selected ? ' an-selected' : ' an-faded') : ''}`}
-              points={points(s.values)}
-            />
+            <polyline key={s.key} data-series={s.key} className={classOf(s.key, cls)} points={points(s.values.slice(0, tail))} />
+          ))}
+          {tail < n && drawn.map(({ s, cls }) => (
+            <polyline key={s.key} data-open={s.key} className={`${classOf(s.key, cls)} an-open`} points={points(s.values.slice(tail - 1), tail - 1)} />
           ))}
           {h !== null && <line className="an-hair" x1={x(h)} x2={x(h)} y1={T} y2={y(0)} />}
           <rect
@@ -165,7 +168,7 @@ export function Chart({ buckets, series, unit, interval, selected, ariaLabel, on
       <div className={h === null ? 'an-tip' : 'an-tip on'} style={h === null ? undefined : { left: tipLeft(x(h)), top: 18 }} aria-hidden="true">
         {h !== null && (
           <>
-            <div className="d">{when(buckets[h], interval)}</div>
+            <div className="d">{when(buckets[h], interval)}{open && h === n - 1 ? ', so far' : ''}</div>
             {tip.map(({ s, cls, v }) => (
               <div key={s.key} className="r">
                 <span><i className={cls} />{labelFor(s.key)}</span>

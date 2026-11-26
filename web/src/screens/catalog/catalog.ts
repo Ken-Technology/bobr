@@ -35,12 +35,16 @@ function valueText(v: unknown): string {
   return s.length > MAX_VALUE ? s.slice(0, MAX_VALUE - 3) + '...' : s;
 }
 
-// changeText is one line of the catalog diff: "acme/swift-4 added" for a row a run created,
-// "demo-a/swift-3 price.input: 3 to 2.4" for a field it changed.
+// changeText is one line of the catalog diff: "acme/swift-4 added" for a row a run created, and for a
+// field it changed the field in words, "_" and "." as spaces: "acme/swift-3 context window: 128000 to
+// 200000". A price with a number is "<name> price" in dollars: "demo-a/swift-3 input price: $3.00 to $2.40".
 export function changeText(c: Pick<CatalogChange, 'subject' | 'field' | 'before' | 'after'>): string {
   const { text } = subjectText(c.subject);
   if (c.field === '*') return `${text} added`;
-  return `${text} ${c.field}: ${valueText(c.before)} to ${valueText(c.after)}`;
+  const price = c.field.startsWith('price.') && (typeof c.before === 'number' || typeof c.after === 'number');
+  const field = price ? `${c.field.slice(6)} price` : c.field;
+  const value = (v: unknown) => (price && typeof v === 'number' ? money(v) : valueText(v));
+  return `${text} ${field.replace(/[._]/g, ' ')}: ${value(c.before)} to ${value(c.after)}`;
 }
 
 // priceCell is a price per million tokens, or "-" when there is none.
