@@ -149,6 +149,16 @@ describe('tenants', () => {
     expect(sideLink().getAttribute('aria-current')).toBe('page');
   });
 
+  it('names failing keys and stale picks on the line a phone keeps', async () => {
+    renderWithApp({ routes: routes(), hash: '#/tenants' });
+    // A phone hides the keys and picks columns; the flags cell stays, and says what is wrong.
+    await waitFor(() => expect(cell(listRow('t2'), 'flags')).toBe('1 stale pick'));
+    expect(cell(listRow('beta'), 'flags')).toBe('privacy1 failing key');
+    expect(cell(listRow('acme'), 'flags')).toBe('');
+    expect(within(listRow('beta')).getByText('1 failing key').classList.contains('only-phone')).toBe(true);
+    expect(within(listRow('t2')).getByText('1 stale pick').classList.contains('only-phone')).toBe(true);
+  });
+
   it('opens a tenant', async () => {
     const { calls, user } = renderWithApp({ routes: routes(), hash: '#/tenants' });
     await user.click(await screen.findByRole('link', { name: 'acme' }));

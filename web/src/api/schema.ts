@@ -9379,6 +9379,13 @@ export interface components {
                 named_by: {
                     kind: string;
                     name: string;
+                    /**
+                     * Format: int64
+                     * @description Operations only - the operation's calls in the last 30 days.
+                     */
+                    calls?: number;
+                    /** @description Operations only - the operation's spend in the last 30 days. */
+                    spend_usd?: number;
                 }[];
                 /** Format: int64 */
                 calls: number;
@@ -9386,8 +9393,16 @@ export interface components {
                 successor: {
                     identity: string;
                     delta_monthly_usd: number | null;
+                    /** @description The project's model that is the identity; "" when none. */
+                    model?: string;
+                    /** @description Why the monthly change is unknown. */
+                    unknown?: string;
                 } | null;
+                /** @description Where the retire date was read - "offer <provider>/<provider_model>" or "identity <id>". */
+                source?: string;
             }[];
+            /** @description The window asked for, in days. */
+            within_days?: number;
         };
         DriftList: {
             rows: {
