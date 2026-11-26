@@ -20,6 +20,7 @@ type BatchStore interface {
 	BatchFileStore
 	BatchRecoveryStore
 	BatchSweepStore
+	BatchExecStore
 	BatchExplainStore
 }
 
