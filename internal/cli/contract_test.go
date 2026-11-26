@@ -40,6 +40,8 @@ var contractArgs = map[string][]string{
 	"revert": {"model", "small-1"},
 	// catalog show needs an identity, <lab>/<model>.
 	"catalog show": {"acme/swift-2"},
+	// model import needs a <lab>/<model> identity and plain vendor names.
+	"model import": {"swift-1", "acme/swift-1", "--tier", "fake-a", "--reason", "test"},
 	// The trace link must hold {trace_id}.
 	"otel trace-url": {"http://localhost:16686/trace/{trace_id}", "--reason", "test"},
 	// ab ramp needs weights as name=weight pairs.
@@ -117,6 +119,7 @@ var contractNotAudited = map[string]string{
 	// adapters task 07
 	"vendor test": "runs a mapped vendor's samples; changes nothing and calls no vendor",
 
+	"cache refresh":  "computes prediction rows, which are derived state: no change row and no dry run",
 	"cache simulate": "simulates plans on recorded calls and changes nothing",
 }
 

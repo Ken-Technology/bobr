@@ -970,6 +970,10 @@ func TestIngestDeletesAfterEnd(t *testing.T) {
 	if _, _, deletes := h.mem.counts(); deletes != 1 {
 		t.Fatalf("the files were deleted %d times, want 1", deletes)
 	}
+	// Deleted files are no longer listed, so retention sends the vendor no second delete for them.
+	if c := h.onlyChunk(t, job.ID); len(c.VendorFiles) != 0 {
+		t.Fatalf("the ended chunk still lists %v", c.VendorFiles)
+	}
 	if j := h.getJob(t, job.ID); j.State != core.JobCanceled || j.Counts.Succeeded != 2 {
 		t.Fatalf("job %+v", j)
 	}
