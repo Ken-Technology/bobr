@@ -1,0 +1,24 @@
+{
+  "name": "batch_results_cursor",
+  "description": "results follows next_cursor until a page has none, so every row's result comes back.",
+  "needs": ["batch"],
+  "steps": [
+    {"sdk": {"op": "batch_submit", "operation": "support.reply", "within": "4h", "wait": true,
+             "rows": [
+               {"custom_id": "r1", "request": {"messages": [{"role": "user", "content": [{"type": "text", "text": "Say hi"}]}]}},
+               {"custom_id": "r2", "request": {"messages": [{"role": "user", "content": [{"type": "text", "text": "Say hi"}]}]}},
+               {"custom_id": "r3", "request": {"messages": [{"role": "user", "content": [{"type": "text", "text": "Say hi"}]}]}},
+               {"custom_id": "r4", "request": {"messages": [{"role": "user", "content": [{"type": "text", "text": "Say hi"}]}]}},
+               {"custom_id": "r5", "request": {"messages": [{"role": "user", "content": [{"type": "text", "text": "Say hi"}]}]}}]},
+     "expect": {"ok": true, "added": 5, "job": {"state": "completed"}},
+     "save": {"job": "job_id"}},
+    {"sdk": {"op": "batch_results", "job_id": "{{job}}", "limit": 2},
+     "expect": {"ok": true, "results": [
+       {"custom_id": "r1", "state": "<any>"},
+               {"custom_id": "r2", "state": "<any>"},
+               {"custom_id": "r3", "state": "<any>"},
+       {"custom_id": "r4", "state": "<any>"},
+               {"custom_id": "r5", "state": "<any>"}]}},
+    {"expect_gateway": {"route": "GET /v1/batch/jobs/{{job}}/results", "count": 3, "last_query": {"limit": "2"}}}
+  ]
+}

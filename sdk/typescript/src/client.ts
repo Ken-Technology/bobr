@@ -3,16 +3,18 @@
 
 import { readFileSync, statSync } from "node:fs";
 import { rename, rm, writeFile } from "node:fs/promises";
+import { Batch } from "./batch.js";
 import { callDirect, planDirect } from "./direct.js";
 import { BobrError, FINAL_CODES, NoAnswer, sendable } from "./errors.js";
 import { evalBody, readEvaluation } from "./evaluate.js";
 import { ocrBody, readOcr } from "./ocr.js";
 import { cacheControl, chatBody, errorFrom, headerResult, isObject, readJson, readResult, readUsage, sse } from "./openai.js";
 import { Picks, privacyHeader, TenantKeys, type AdminSend, type AuditOptions } from "./tenancy.js";
+import { fillMessages, Prompts, type PromptHost } from "./prompts.js";
 import { withTrace } from "./trace.js";
 import type {
   BobrOptions, BudgetCheck, BudgetCheckQuery, CallRequest, CallResult, LedgerRow, OutcomeInput, OutcomeResult, ReportResult, ResolveQuery, Resolved,
-  StreamEvent,
+  Score, ScoreInput, ScoreResult, StreamEvent,
 } from "./types.js";
 import type { CallScope, EvalRequest, EvalResult, OcrRequest, OcrResult } from "./types.js";
 import { uuidv7 } from "./uuid.js";
@@ -95,7 +97,7 @@ async function replaceFile(path: string, data: string): Promise<void> {
   }
 }
 
-// Bobr is a thin client for one bobr gateway: call, stream, resolve, report, flush, outcome and checkBudgets, with
+// Bobr is a thin client for one bobr gateway: call, stream, resolve, report, flush, outcome, score and checkBudgets, with
 // the fallback to the operation's first vendor when the gateway is down. See sdk/testcases/README.md.
 export class Bobr {
   private readonly url: string;
@@ -113,11 +115,14 @@ export class Bobr {
   private saving: Promise<void> = Promise.resolve(); // the last write of the config file
   private savingQueue: Promise<void> = Promise.resolve(); // the last write of the queue file
   private queueWriteWaits = false; // savingQueue has not started yet, so it will hold every row queued now
+  readonly batch: Batch; // batch jobs (R19): submit, open, plan and get
 
   // tenantKeys sets, lists and revokes tenants' own vendor keys; picks stores, lists and deletes picks. Each sends one
   // request to bobr's admin API with the client's key: never retried, never sent to a vendor.
   readonly tenantKeys: TenantKeys;
   readonly picks: Picks;
+  // prompts gets and preloads prompts, with a memory cache, a disk copy in cacheDir and the fallback (P1 to P5).
+  readonly prompts: Prompts;
 
   // The constructor throws a TypeError when the URL is not one fetch can send to (see sendable): every
   // request would fail before it went out, and the client would take that for a gateway that is down.
@@ -138,6 +143,13 @@ export class Bobr {
     const admin: AdminSend = (method, path, query, body, audit) => this.admin(method, path, query, body, audit);
     this.tenantKeys = new TenantKeys(admin);
     this.picks = new Picks(admin);
+    this.batch = new Batch((m, p, b, q) => this.request(m, p, b, q));
+    const host: PromptHost = {
+      url: this.url, timeoutMs: this.timeoutMs, readJsonFile, replaceFile,
+      get: (p, h, s) => this.send(this.url + p, { method: "GET", headers: { ...this.headers(false), ...h } }, s),
+    };
+    const ttl = opts.promptTtlMs;
+    this.prompts = new Prompts(host, { cacheDir: opts.cacheDir || undefined, ttlMs: typeof ttl === "number" && ttl >= 0 ? ttl : 60_000 });
   }
 
   // call sends one chat call through the gateway (R2), or straight to the first vendor when the
@@ -290,10 +302,35 @@ export class Bobr {
     }
   }
 
+  // score posts one score on a call to POST /v1/scores (R20), once (R13): a thumbs up, a thumbs down or "sent
+  // unedited". It never throws: a failure is returned as { ok: false, error } and logged as one warning line that
+  // names the error code and status and never the comment. A repeat with the same externalId replaces the score.
+  async score(callId: string, s: ScoreInput): Promise<ScoreResult> {
+    try {
+      const fields: Record<string, unknown> = {
+        call_id: callId, name: s.name, value: typeof s.value === "number" ? s.value : undefined, choice: s.choice,
+        comment: s.comment, external_id: s.externalId,
+      };
+      const score = Object.fromEntries(Object.entries(fields).filter(([k, v]) => k === "call_id" || k === "name" || (v !== undefined && v !== "")));
+      const res = await this.send(`${this.url}/v1/scores`, { method: "POST", headers: this.headers(true), body: JSON.stringify({ scores: [score] }) });
+      if (res instanceof NoAnswer) throw this.unreachable(res);
+      if (res.status !== 200) throw await errorFrom(res);
+      const out = await readJson(res);
+      const first = isObject(out) && Array.isArray(out.scores) ? out.scores[0] : undefined;
+      if (!isObject(first)) throw new BobrError("bad_response", "bobr's scores answer holds no score", 200);
+      return { ok: true, score: first as unknown as Score };
+    } catch (e) {
+      const error = e instanceof BobrError ? e : new BobrError("local", e instanceof Error ? e.message : String(e), 0);
+      console.warn(`bobr: score failed: ${error.code} (${error.status})`);
+      return { ok: false, error };
+    }
+  }
+
   // flush waits for every refresh of R7 in flight, then posts the queued rows of direct calls (R11), and
   // returns how many are still queued. When it returns, the queue file (R12) holds what is left.
   async flush(): Promise<number> {
     await Promise.all(this.refreshing.values());
+    await this.prompts.idle(); // P2: every prompt refresh in flight
     await this.posting;
     await this.post();
     await this.savingQueue;
@@ -319,6 +356,7 @@ export class Bobr {
   private chat(req: CallRequest, stream: boolean): Promise<Response | NoAnswer> {
     const privacy = privacyHeader(req.privacy); // a bad region throws before anything is sent
     const body = chatBody(req);
+    if (req.variables !== undefined) body.bobr_variables = req.variables; // P7: for the gateway's fill step only
     const headers = this.headers(true);
     if (stream) {
       body.stream = true;
@@ -332,6 +370,7 @@ export class Bobr {
       tracestate: req.traceparent ? req.tracestate : undefined, // never without a traceparent (R15)
       "X-Bobr-Pick": req.pick, "X-Bobr-Privacy": privacy,
       "X-Bobr-Cache-Control": cacheControl(req.cache), // "" when nothing is set: not sent
+      "X-Bobr-Prompt": req.prompt && !req.prompt.isFallback ? `${req.prompt.name}@${req.prompt.version}` : undefined, // P7
     };
     for (const [h, v] of Object.entries(scope)) if (v) headers[h] = v;
     return this.send(`${this.url}/v1/chat/completions`, { method: "POST", headers, body: JSON.stringify(body) }, req.signal);
@@ -364,6 +403,26 @@ export class Bobr {
     } finally {
       clearTimeout(t);
     }
+  }
+
+  // request sends one request to a bobr route (R19's job routes) and returns the JSON object it answered. There is
+  // no fallback: when bobr is down (R5) it throws gateway_unreachable with status 0. Any status but 200 and 201 is
+  // R4's error.
+  private async request(method: string, path: string, body?: unknown, query?: Record<string, string>): Promise<Record<string, unknown>> {
+    const qs = query && Object.keys(query).length > 0 ? `?${new URLSearchParams(query)}` : "";
+    const init: RequestInit = { method, headers: this.headers(body !== undefined) };
+    if (body !== undefined) init.body = JSON.stringify(body);
+    const res = await this.send(`${this.url}${path}${qs}`, init);
+    if (res instanceof NoAnswer) throw this.unreachable(res);
+    if (await proxyDown(res)) { // a final code is bobr's own error, thrown as R4 reads it
+      throw new BobrError("gateway_unreachable", `bobr at ${this.url} answered ${res.status} with no X-Bobr-Call-Id`, 0);
+    }
+    if (res.status !== 200 && res.status !== 201) throw await errorFrom(res);
+    const json = await readJson(res);
+    if (!isObject(json)) {
+      throw new BobrError("bad_response", "bobr's answer is not a JSON object", res.status, { callId: res.headers.get("x-bobr-call-id") ?? "" });
+    }
+    return json;
   }
 
   private unreachable(res: NoAnswer): BobrError {
@@ -403,7 +462,9 @@ export class Bobr {
     }
     const cached = this.cache.get(callKey(req));
     const plan = planDirect(cached?.resolved, this.vendorKeys, req, why);
-    const out = await callDirect(plan, req, (url, init) => this.send(url, init, req.signal));
+    // P8: the bound prompt rendered as the fill step does; a render error throws before anything is sent or queued.
+    const messages = plan.config.prompt ? fillMessages(plan.config.prompt, req.variables ?? {}, req.messages) : req.messages;
+    const out = await callDirect(plan, { ...req, messages }, (url, init) => this.send(url, init, req.signal));
     await this.enqueue(out.row); // the row is in the queue file before the call returns (R12)
     if (!out.result) throw out.error;
     return out.result;

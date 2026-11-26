@@ -61,7 +61,7 @@ export function VariablesTable({ spec, onChange }: {
   const undeclared = used.filter((name) => !names.has(name));
   return (
     <div className="pe-vars">
-      <table className="pe-table" aria-label="Variables">
+      <table className="pe-table pe-vtable" aria-label="Variables">
         <thead><tr><th>Name</th><th>Required</th><th>Default</th><th>Description</th><th /></tr></thead>
         <tbody>
           {declared.map((v, i) => {
@@ -90,6 +90,7 @@ export function VariablesTable({ spec, onChange }: {
                     className="input"
                     aria-label={`Variable ${n} default`}
                     aria-invalid={clash || undefined}
+                    placeholder="Default"
                     value={v.default ?? ''}
                     autoComplete="off"
                     onChange={(e) => set(i, { default: e.target.value })}
@@ -97,7 +98,7 @@ export function VariablesTable({ spec, onChange }: {
                   {clash && <div className="pe-err">{REQUIRED_DEFAULT}</div>}
                 </td>
                 <td>
-                  <input className="input" aria-label={`Variable ${n} description`} value={v.description ?? ''} autoComplete="off" onChange={(e) => set(i, { description: e.target.value })} />
+                  <input className="input" aria-label={`Variable ${n} description`} placeholder="Description" value={v.description ?? ''} autoComplete="off" onChange={(e) => set(i, { description: e.target.value })} />
                 </td>
                 <td>
                   <Button size="xs" aria-label={`Remove variable ${v.name}`} onClick={() => remove(i)}>Remove</Button>

@@ -254,8 +254,8 @@ func TestDecodeSpecTypes(t *testing.T) {
 		KindPromptLabels: {`{"labels":{"production":1}}`, &PromptLabelsSpec{Labels: map[string]int64{"production": 1}}},
 
 		// evals: rubric, judge, suite
-		KindRubric: {`{"criteria":[{"name":"c1","question":"q","choices":[{"key":"yes","score":1}],"ordinal":false}]}`,
-			&RubricSpec{Criteria: []Criterion{{Name: "c1", Question: "q", Choices: []Choice{{Key: "yes", Score: 1}}}}}},
+		KindRubric: {`{"criteria":[{"name":"c1","question":"q","choices":[{"key":"yes","score":1},{"key":"no","score":0}],"ordinal":false}]}`,
+			&RubricSpec{Criteria: []Criterion{{Name: "c1", Question: "q", Choices: []Choice{{Key: "yes", Score: 1}, {Key: "no", Score: 0}}}}}},
 		KindJudge: {`{"rubric":"r1","kind":"classify","model":"m1"}`, &JudgeSpec{Rubric: "r1", Kind: JudgeClassify, Model: "m1"}},
 		KindSuite: {`{"operation":"o1","dataset":"d1","scorers":[{"name":"s1","type":"regex","pattern":"x"}]}`,
 			&SuiteSpec{Operation: "o1", Dataset: "d1", Scorers: []ScorerSpec{{Name: "s1", Type: ScorerRegex, Pattern: "x"}}}},

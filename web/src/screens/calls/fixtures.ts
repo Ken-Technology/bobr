@@ -6,29 +6,39 @@
 // a failed first attempt, and one of them failed for good, its model having no other vendor; two
 // more calls failed on every vendor of their route, and one answer hit the token limit. support.reply
 // requires zero retention, so its calls are sensitive and kept no text; the support.classify calls
-// kept theirs, and one capture was cut to the size limit. Only fixtures mode loads this file.
+// kept theirs, and one capture was cut to the size limit. support.reply and agents.plan stream, so
+// their answers have a time to first chunk; support.classify and search.embed use the response cache,
+// and a few of their calls were cache hits. Every call has a trace id, and calls of one app request
+// share one. Six more rows were ingested from the OTLP spans of apps that call their vendors directly.
+// GET /admin/v1/calls answers q, the filter grammar, with a small parser of its own. Only fixtures
+// mode loads this file.
 import type { ApiRequest } from '../../api/client';
+import type { components } from '../../api/schema';
 import type { CallRow, CaptureText, Usage } from '../../api/types';
 import type { FixtureRoute } from '../../fixtures/transport';
+import { terms } from './calls';
 
 type ErrorKind = NonNullable<CallRow['error_kind']>;
 
 // A route entry: the vendor, its name for the model, and the tier (0 is the first).
 type Entry = [vendor: string, vendorModel: string, tier: number];
 
-interface Op { op: string; group: string; type: 'chat' | 'embedding' | 'rerank'; model: string; ms: number; route: Entry[]; sensitive?: boolean }
+interface Op {
+  op: string; group: string; type: 'chat' | 'embedding' | 'rerank'; model: string; ms: number; route: Entry[]; sensitive?: boolean;
+  stream?: boolean; cached?: boolean;
+}
 
 // Each operation's route, in the order the gateway tries it: its model's route in the registry, less
 // what the operation rules out. support.reply needs zero retention, which fake-c does not offer;
 // agents.plan sets its vendors to fake-c, then fake-a, one per tier.
 const LARGE: Entry[] = [['fake-a', 'fake-a/large-1', 0], ['fake-b', 'large-1-b', 0]];
 const OPS: Op[] = [
-  { op: 'support.reply', group: 'support', type: 'chat', model: 'large-1', ms: 1500, route: LARGE },
-  { op: 'search.embed', group: 'search', type: 'embedding', model: 'embed-1', ms: 90, route: [['fake-a', 'fake-a/embed-1', 0]] },
-  { op: 'support.classify', group: 'support', type: 'chat', model: 'small-1', ms: 380, route: [['fake-b', 'small-1-b', 0], ['fake-a', 'fake-a/small-1', 1]] },
+  { op: 'support.reply', group: 'support', type: 'chat', model: 'large-1', ms: 1500, route: LARGE, stream: true },
+  { op: 'search.embed', group: 'search', type: 'embedding', model: 'embed-1', ms: 90, route: [['fake-a', 'fake-a/embed-1', 0]], cached: true },
+  { op: 'support.classify', group: 'support', type: 'chat', model: 'small-1', ms: 380, route: [['fake-b', 'small-1-b', 0], ['fake-a', 'fake-a/small-1', 1]], cached: true },
   { op: 'search.rerank', group: 'search', type: 'rerank', model: 'small-2', ms: 210, route: [['fake-a', 'fake-a/small-2', 0], ['fake-b', 'small-2-b', 0]] },
-  { op: 'agents.plan', group: 'agents', type: 'chat', model: 'large-1', ms: 4800, route: [['fake-c', 'c-large-1', 0], ['fake-a', 'fake-a/large-1', 1]], sensitive: true },
-  { op: 'support.reply', group: 'support', type: 'chat', model: 'large-1', ms: 1500, route: LARGE },
+  { op: 'agents.plan', group: 'agents', type: 'chat', model: 'large-1', ms: 4800, route: [['fake-c', 'c-large-1', 0], ['fake-a', 'fake-a/large-1', 1]], sensitive: true, stream: true },
+  { op: 'support.reply', group: 'support', type: 'chat', model: 'large-1', ms: 1500, route: LARGE, stream: true },
 ];
 
 // Each model's price in the registry, in dollars per million tokens.
@@ -50,6 +60,9 @@ const FALLBACKS = [RATE_LIMIT, SERVER_ERROR, EMPTY];
 
 // Two calls failed on every vendor of their route.
 const FAILED: Record<number, Failure[]> = { 12: [TIMEOUT, RATE_LIMIT], 28: [SERVER_ERROR, TIMEOUT] };
+
+// Two more support.classify calls hit fake-b's rate limit in tier 0 and were answered by fake-a in tier 1.
+const RATE_LIMITED = [8, 20];
 
 // Tenancy: one support.reply call ran on its tenant's own key, and one ran large-1 though its stored
 // pick was small-1, which the operation's picks no longer allow (a stale pick).
@@ -114,7 +127,19 @@ function withRaw(vendor: string, u: Usage): Usage {
 // the call failed.
 function failuresOf(i: number): Failure[] {
   if (FAILED[i]) return FAILED[i];
+  if (RATE_LIMITED.includes(i)) return [RATE_LIMIT];
   return i % 7 === 2 ? [FALLBACKS[Math.floor(i / 7) % FALLBACKS.length]] : [];
+}
+
+// traceOf is call i's trace id: 32 hex digits, the same for calls 3 and 4, 13 and 14 and so on, as
+// for two calls of one app request.
+const traceOf = (i: number) => `4bf92f3577b34da6a3ce${(i % 10 === 4 ? i - 1 : i).toString(16).padStart(12, '0')}`;
+
+// cacheOf is what the response cache did for call i, on every row of it: a call that needed a vendor
+// more than once, or failed, missed; one in three of the others was a hit.
+function cacheOf(o: Op, i: number, failed: number): NonNullable<CallRow['cache_status']> {
+  if (!o.cached) return 'off';
+  return failed === 0 && Math.floor(i / 6) % 3 === 1 ? 'hit' : 'miss';
 }
 
 // makeCall is call i's rows in attempt order; call 0 is the newest. Each attempt takes the next entry
@@ -128,7 +153,8 @@ function makeCall(i: number): CallRow[] {
   const u = low ? { ...usage(o.op, i), reasoning_tokens: 120 + ((i * 41) % 200) } : usage(o.op, i);
   const base: CallRow = {
     call_id: id, project: 'demo', operation: o.op, group: o.group, type: o.type, model: o.model, model_version: 3,
-    variant: low ? 'low-thinking' : 'default', cache_status: 'off', trusted: true, source: 'gateway',
+    variant: low ? 'low-thinking' : 'default', cache_status: 'off', trusted: true, source: 'gateway', trace_id: traceOf(i),
+    ...(o.stream && { stream: true }),
     // Its prompt's production version, and its zero retention requirement, which makes the call sensitive.
     ...(reply && {
       prompt_name: 'support/reply-system', prompt_version: 1, tenant: i % 3 ? 'tenant-a' : 'tenant-b', entity: `ticket-${5200 + i}`,
@@ -143,11 +169,12 @@ function makeCall(i: number): CallRow[] {
   const rows: CallRow[] = [];
   const failures = failuresOf(i).slice(0, o.route.length);
   const attempts = Math.min(failures.length + 1, o.route.length);
+  const cache = cacheOf(o, i, failures.length);
 
   for (let n = 0; n < attempts; n++) {
     const [vendor, vendorModel, tier] = o.route[n];
     const attempt: CallRow = {
-      ...base, id: n ? uuid(i * 16 + 1 + n) : id, attempt: n + 1, started_at: iso(t), vendor, vendor_model: vendorModel, tier,
+      ...base, id: n ? uuid(i * 16 + 1 + n) : id, attempt: n + 1, started_at: iso(t), vendor, vendor_model: vendorModel, tier, cache_status: cache,
       ...(n > 0 && { fell_back: true }),
     };
     const f = failures[n];
@@ -161,9 +188,13 @@ function makeCall(i: number): CallRow[] {
       t += f.ms + 40;
       continue;
     }
-    const done = i === CUT_OFF ? { ...u, output_tokens: 512 } : u;
+    // A cache hit asked no vendor: no tokens, no cost, a few milliseconds.
+    const hit = cache === 'hit';
+    const done = hit ? NONE : i === CUT_OFF ? { ...u, output_tokens: 512 } : u;
+    const ms = hit ? 4 + (i % 5) : o.ms + ((i * 97) % Math.ceil(o.ms * 0.6));
     rows.push({
-      ...attempt, status: 'ok', usage: withRaw(vendor, done), ...priced(o.model, done), latency_ms: o.ms + ((i * 97) % Math.ceil(o.ms * 0.6)),
+      ...attempt, status: 'ok', usage: withRaw(vendor, done), ...priced(o.model, done), latency_ms: ms,
+      ...(o.stream && { ttft_ms: Math.min(ms, 240 + ((i * 67) % 520)) }),
       ...(o.type === 'chat' && { finish_reason: i === CUT_OFF ? 'length' : 'stop' }),
       ...(o.group === 'support' && !base.sensitive && { has_capture: true }),
     });
@@ -187,14 +218,129 @@ function captureOf(i: number, rows: CallRow[]): (CaptureText & { truncated: bool
   return { request, response, truncated: false };
 }
 
+// INGESTED are six rows ingest took in from the OTLP spans of two apps that call fake-a directly:
+// untrusted, in the group unsorted, under operation names the registry does not know. The docs bot's
+// embedding and answer of one question share a trace.
+type Ingested = [op: string, type: 'chat' | 'embedding', model: string, minutesAgo: number, trace: number, failure?: Failure];
+const INGEST: Ingested[] = [
+  ['shop-api.chat', 'chat', 'large-1', 4, 1],
+  ['docs-bot.embeddings', 'embedding', 'embed-1', 9, 2],
+  ['docs-bot.answer', 'chat', 'large-1', 9, 2],
+  ['shop-api.chat', 'chat', 'large-1', 21, 3],
+  ['shop-api.chat', 'chat', 'large-1', 48, 4, RATE_LIMIT],
+  ['docs-bot.embeddings', 'embedding', 'embed-1', 75, 5],
+];
+const INGESTED: CallRow[] = INGEST.map(([op, type, model, minutesAgo, trace, failure], n) => {
+  const u = failure ? NONE : type === 'chat' ? { ...NONE, input_tokens: 900 + n * 70, output_tokens: 160 + n * 9 } : { ...NONE, input_tokens: 1200 + n * 40 };
+  const ms = failure ? failure.ms : type === 'chat' ? 1300 + n * 110 : 70 + n * 4;
+  return {
+    id: uuid(0xa000 + n), call_id: uuid(0xa000 + n), project: 'demo', operation: op, group: 'unsorted', type, model, model_version: 0,
+    variant: 'default', vendor: 'fake-a', vendor_model: `fake-a/${model}`, tier: 0, attempt: 1, started_at: iso(NOW - minutesAgo * 60000 - n * 1000),
+    source: 'otel', trusted: false, cache_status: 'off', payer: 'operator', trace_id: `0af7651916cd43dd8448eb211c80319${trace.toString(16)}`,
+    usage: u, ...priced(model, u), latency_ms: ms,
+    ...(failure
+      ? { status: 'error', error_kind: failure.kind, http_status: failure.http }
+      : { status: 'ok', ...(type === 'chat' && { finish_reason: 'stop', stream: true, ttft_ms: 310 + n * 40 }) }),
+  };
+});
+
 const CALLS: CallRow[][] = Array.from({ length: COUNT }, (_, i) => makeCall(i));
-const BY_ID = new Map(CALLS.map((rows) => [rows[0].call_id!, rows]));
+const BY_ID = new Map([...CALLS, ...INGESTED.map((r) => [r])].map((rows) => [rows[0].call_id!, rows]));
 const CAPTURES = new Map(CALLS.map((rows, i) => [rows[0].call_id!, captureOf(i, rows)]));
-const ROWS = CALLS.flat().sort((a, b) => Date.parse(b.started_at!) - Date.parse(a.started_at!));
+const ROWS = [...CALLS.flat(), ...INGESTED].sort((a, b) => Date.parse(b.started_at!) - Date.parse(a.started_at!));
 
-const EXACT = ['operation', 'group', 'model', 'vendor', 'status', 'tenant', 'payer'] as const;
+const EXACT = ['operation', 'group', 'model', 'vendor', 'status', 'tenant', 'payer', 'source'] as const;
 
-// listCalls answers GET /admin/v1/calls: newest first, with the API's filters, limit and cursor (an index).
+// The filter grammar's keys, as the server's 400 lists them: the dimensions, the filter-only keys,
+// and the aliases.
+const ALIASES: Record<string, string> = { op: 'operation', error: 'error_kind', cache: 'cache_status' };
+const NUMERIC = ['cost', 'latency', 'ttft', 'tokens', 'attempt', 'tier'];
+const KEYS = [
+  'operation', 'group', 'variant', 'model', 'vendor', 'vendor_model', 'tier', 'attempt', 'status', 'error_kind', 'cache_status', 'thinking_sent',
+  'prompt', 'finish_reason', 'stream', 'tenant', 'entity', 'caller', 'source', 'trusted', 'session_id', 'run', 'experiment', 'lane', 'payer',
+  'family', 'trace_id', 'call_id', 'model_version', 'tagged', 'cost', 'latency', 'ttft', 'tokens',
+];
+const KEY_LIST = [...KEYS, ...Object.keys(ALIASES)].sort().join(', ');
+const COMPARE: [string, (a: number, b: number) => boolean][] = [
+  ['>=', (a, b) => a >= b], ['<=', (a, b) => a <= b], ['>', (a, b) => a > b], ['<', (a, b) => a < b],
+];
+
+// fieldOf is a row's value for a key of the grammar, as text.
+function fieldOf(r: CallRow, key: string): string {
+  const u = r.usage ?? {};
+  switch (key) {
+    case 'cost': return String(r.cost_usd ?? 0);
+    case 'latency': return String(r.latency_ms ?? 0);
+    case 'ttft': return String(r.ttft_ms ?? 0);
+    case 'tokens':
+      return String((u.input_tokens ?? 0) + (u.cache_read_tokens ?? 0) + (u.cache_write_tokens ?? 0) + (u.cache_write_long_tokens ?? 0)
+        + (u.reasoning_tokens ?? 0) + (u.output_tokens ?? 0));
+    case 'prompt': return r.prompt_name ? `${r.prompt_name}@${r.prompt_version}` : '';
+    case 'tagged': return String(!!r.run);
+    case 'stream': case 'trusted': return String(!!r[key]);
+    default: return String((r as Record<string, unknown>)[key] ?? '');
+  }
+}
+
+// valuesOf splits a term's value on the commas outside quotes, taking the quotes off; an item that
+// ends in a "*" outside quotes is a prefix.
+function valuesOf(v: string): { text: string; prefix: boolean }[] {
+  const out: { text: string; prefix: boolean }[] = [];
+  let text = '';
+  let quoted = false;
+  let escaped = false;
+  let star = false;
+  const flush = () => out.push({ text: star ? text.slice(0, -1) : text, prefix: star });
+  for (const ch of v) {
+    if (escaped) [text, escaped, star] = [text + ch, false, false];
+    else if (quoted && ch === '\\') escaped = true;
+    else if (ch === '"') [quoted, star] = [!quoted, false];
+    else if (!quoted && ch === ',') {
+      flush();
+      [text, star] = ['', false];
+    } else [text, star] = [text + ch, !quoted && ch === '*'];
+  }
+  flush();
+  return out;
+}
+
+// whereOf reads q, the filter grammar, as one test of a row (every term ANDed), or the message of
+// the server's 400 for a term it cannot read.
+function whereOf(q: string): ((r: CallRow) => boolean) | string {
+  const tests: ((r: CallRow) => boolean)[] = [];
+  for (const t of terms(q)) {
+    const negate = t.startsWith('-');
+    const body = negate ? t.slice(1) : t;
+    const colon = body.indexOf(':');
+    if (colon < 0) return `${t} is not key:value`;
+    const typed = body.slice(0, colon);
+    const key = ALIASES[typed] ?? typed;
+    if (!KEYS.includes(key)) return `unknown key ${typed}; the keys are ${KEY_LIST}`;
+    const value = body.slice(colon + 1);
+    if (!value) return `${typed} needs a value`;
+    let test: (r: CallRow) => boolean;
+    const cmp = COMPARE.find(([sign]) => value.startsWith(sign));
+    if (cmp) {
+      if (!NUMERIC.includes(key)) return 'only cost, latency, ttft, tokens, attempt and tier take >, >=, < and <=';
+      const n = Number(value.slice(cmp[0].length));
+      if (Number.isNaN(n) || value.length === cmp[0].length) return `${typed} takes a number`;
+      test = (r) => cmp[1](Number(fieldOf(r, key)), n);
+    } else {
+      const items = valuesOf(value);
+      if (NUMERIC.includes(key) && items.some((it) => it.prefix || it.text === '' || Number.isNaN(Number(it.text)))) return `${typed} takes a number`;
+      test = (r) => {
+        const v = fieldOf(r, key);
+        return items.some((it) => (it.prefix ? v.startsWith(it.text) : NUMERIC.includes(key) ? Number(v) === Number(it.text) : v === it.text));
+      };
+    }
+    tests.push(negate ? (r) => !test(r) : test);
+  }
+  return (r) => tests.every((test) => test(r));
+}
+
+const invalid = (message: string) => ({ status: 400, body: { error: { code: 'invalid', message } } });
+
+// listCalls answers GET /admin/v1/calls: newest first, with the API's filters and q, limit and cursor (an index).
 function listCalls(req: ApiRequest) {
   const q = req.query;
   let rows = ROWS;
@@ -202,6 +348,9 @@ function listCalls(req: ApiRequest) {
     const v = q.get(k);
     if (v) rows = rows.filter((r) => r[k] === v);
   }
+  const where = whereOf(q.get('q') ?? '');
+  if (typeof where === 'string') return invalid(where);
+  rows = rows.filter(where);
   const tier = q.get('tier');
   if (tier) rows = rows.filter((r) => r.tier === Number(tier));
   const since = q.get('since');
@@ -214,6 +363,19 @@ function listCalls(req: ApiRequest) {
 }
 
 const notFound = (message: string) => ({ status: 404, body: { error: { code: 'not_found', message } } });
+
+// SCORED is the support.reply call with scores: a judge's choice and the app's feedback. Every other
+// call's scores route answers 404.
+export const SCORED = CALLS[0][0].call_id!;
+const SCORES = {
+  scores: [
+    {
+      id: 'sc-0001', call_id: SCORED, name: 'helpful', source: 'judge', judge: 'helpful', judge_version: 2, state: 'scored',
+      choice: 'yes', value: 1, created_at: iso(NOW - 15 * 1000),
+    },
+    { id: 'sc-0002', call_id: SCORED, name: 'user_rating', source: 'feedback', state: 'scored', value: 0, comment: 'Too short', created_at: iso(NOW - 5 * 1000) },
+  ],
+} satisfies components['schemas']['ScoreList'];
 
 export const fixtures: FixtureRoute[] = [
   { method: 'GET', path: '/admin/v1/calls', reply: listCalls },
@@ -232,5 +394,10 @@ export const fixtures: FixtureRoute[] = [
       const c = CAPTURES.get(decodeURIComponent(m![1]).toLowerCase());
       return c ? { body: c } : notFound('no capture for this call');
     },
+  },
+  {
+    method: 'GET',
+    path: /^\/admin\/v1\/calls\/([^/]+)\/scores$/,
+    reply: (_req, m) => (decodeURIComponent(m![1]).toLowerCase() === SCORED ? { body: SCORES } : notFound('no scores on this call')),
   },
 ];

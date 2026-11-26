@@ -1,17 +1,17 @@
 // Copyright 2026 The bobr Authors
 // SPDX-License-Identifier: Apache-2.0
 
-// The call list's pure parts: grouping ledger rows into calls, the filter facets, the list
-// request's query, and the words for an error kind and a finish reason.
+// The call list's pure parts: grouping ledger rows into calls, the filter text and the list
+// request's query, the trace link, and the words for an error kind and a finish reason.
 import type { Query } from '../../api/client';
 import type { CallRow } from '../../api/types';
-import type { Facet, Filters } from '../../ui/filter';
+import { type Facet, parseFilter } from '../../ui/filter';
 
 // CallGroup is one call in the list. latest is the call's first row in the list, which is its
 // latest attempt since the ledger answers newest first, and first its last row, the earliest attempt
-// loaded; cost is the sum over its loaded rows, since a failed attempt the vendor billed carries a
-// cost too.
-export interface CallGroup { latest: CallRow; first: CallRow; cost: number }
+// loaded; rows are its loaded rows in attempt order; cost is the sum over them, since a failed
+// attempt the vendor billed carries a cost too.
+export interface CallGroup { latest: CallRow; first: CallRow; cost: number; rows: CallRow[] }
 
 // groupCalls is one group per call_id, in the order of each call's first row.
 export function groupCalls(rows: CallRow[]): CallGroup[] {
@@ -22,11 +22,14 @@ export function groupCalls(rows: CallRow[]): CallGroup[] {
     if (g) {
       g.cost += r.cost_usd ?? 0;
       g.first = r;
+      g.rows.unshift(r);
     } else {
-      by.set(key, { latest: r, first: r, cost: r.cost_usd ?? 0 });
+      by.set(key, { latest: r, first: r, cost: r.cost_usd ?? 0, rows: [r] });
     }
   });
-  return [...by.values()];
+  const groups = [...by.values()];
+  for (const g of groups) g.rows.sort((a, b) => (a.attempt ?? 0) - (b.attempt ?? 0));
+  return groups;
 }
 
 const at = (iso?: string) => (iso ? Date.parse(iso) : NaN);
@@ -60,9 +63,10 @@ function isTime(v: string): boolean {
 
 const when = (key: string) => (v: string) => (isDate(v) || isTime(v) ? undefined : `${key} takes a date (2026-11-20) or a time.`);
 
-// CALL_FACETS are the filters of the call list. tier counts from 1, as the app shows tiers. status,
-// like the API's, is an attempt's: status:error is every failed attempt, also one a later vendor
-// recovered. outcome is the call's, from its last attempt: outcome:failed is the failed calls.
+// CALL_FACETS are the call list's filters before the grammar, one hash parameter each, as older
+// links still carry them; tier there counts from 1, as the app shows tiers. Four of them the screen
+// still reads itself, from the text and the hash (see OWN), and checks with these rules. outcome is
+// the call's, from its last attempt: outcome:failed is the failed calls.
 export const CALL_FACETS: Facet[] = [
   { key: 'operation', label: 'operation' },
   { key: 'group', label: 'group' },
@@ -72,24 +76,105 @@ export const CALL_FACETS: Facet[] = [
   { key: 'outcome', label: 'outcome', values: ['ok', 'failed', 'refused'] },
   { key: 'tier', label: 'tier', check: (v) => (/^[1-9]\d*$/.test(v) ? undefined : 'tier takes a whole number from 1.') },
   { key: 'tenant', label: 'tenant' },
+  { key: 'job_id', label: 'batch job' },
   { key: 'payer', label: 'payer', values: ['operator', 'tenant'] },
   { key: 'since', label: 'since', check: when('since') },
   { key: 'until', label: 'until', check: when('until') },
 ];
 
-// callQuery is the list request's filters: the API counts tiers from 0, and a date is its UTC midnight.
-// outcome is left out: the API filters rows, so the list asks for every row of a call and keeps the
-// calls whose last attempt ended that way.
-export function callQuery(filters: Filters): Query {
-  const q: Query = {};
-  for (const f of CALL_FACETS) {
-    const v = filters[f.key];
-    if (!v || f.key === 'outcome') continue;
-    if (f.key === 'tier' && /^\d+$/.test(v)) q.tier = Number(v) - 1;
-    else if ((f.key === 'since' || f.key === 'until') && isDate(v)) q[f.key] = `${v}T00:00:00Z`;
-    else q[f.key] = v;
+// The filter text is the grammar of spec 3.6 (key:value terms, ANDed), which the server reads as q,
+// but for the keys in OWN, which the screen reads itself: since and until are the window, sent as
+// their own parameters; outcome is how a call ended, read from the rows; job_id is a batch job, a
+// parameter the grammar has no key for.
+const OWN = ['since', 'until', 'outcome', 'job_id'] as const;
+type Own = (typeof OWN)[number];
+
+// View is the list as the hash holds it: q, the grammar as typed, and the screen's own keys.
+export type View = { q: string } & Partial<Record<Own, string>>;
+
+const ownKey = (t: string) => OWN.find((k) => t.startsWith(`${k}:`));
+
+// terms splits a filter text on the spaces outside double quotes, as the server does: a term keeps
+// its quotes, and \" inside quotes does not end them.
+export function terms(text: string): string[] {
+  const out: string[] = [];
+  let cur = '';
+  let quoted = false;
+  let escaped = false;
+  for (const ch of text) {
+    if (escaped) escaped = false;
+    else if (quoted && ch === '\\') escaped = true;
+    else if (ch === '"') quoted = !quoted;
+    else if (!quoted && /\s/.test(ch)) {
+      if (cur) out.push(cur);
+      cur = '';
+      continue;
+    }
+    cur += ch;
   }
+  if (cur) out.push(cur);
+  return out;
+}
+
+// readText reads the filter text: q is every term but the screen's own, as typed, joined with one
+// space; the own keys are checked as their facets check them.
+export function readText(text: string): { view: View; errors: string[] } {
+  const rest: string[] = [];
+  const own: string[] = [];
+  for (const t of terms(text)) (ownKey(t) ? own : rest).push(t);
+  const p = parseFilter(own.join(' '), CALL_FACETS);
+  return { view: { ...p.filters, q: rest.join(' ') }, errors: p.errors };
+}
+
+// callQuery is the list request of a view: q, the window with a date as its UTC midnight, and the
+// batch job. outcome is left out: the API filters rows, so the list asks for every row of a call
+// and keeps the calls whose last attempt ended that way.
+export function callQuery(view: View): Query {
+  const q: Query = {};
+  if (view.q) q.q = view.q;
+  for (const k of ['since', 'until'] as const) {
+    const v = view[k];
+    if (v) q[k] = isDate(v) ? `${v}T00:00:00Z` : v;
+  }
+  if (view.job_id) q.job_id = view.job_id;
   return q;
+}
+
+export const queryFromText = (text: string): Query => callQuery(readText(text).view);
+
+// quote writes a value as one term's value: in double quotes when it holds what the grammar reads
+// (a space, a comma, a quote, a star, a comparison), so an older link's value stays exact.
+const quote = (v: string) => (v === '' || /[\s,"*<>\\]/.test(v) ? `"${v.replace(/["\\]/g, '\\$&')}"` : v);
+
+// viewFromUrl reads the hash query: q, and the own keys. The foundation's links carry one parameter
+// per facet (?operation=support.reply&tier=2): each becomes a term after q, tier counted from 0 as
+// the grammar counts it.
+export function viewFromUrl(query: URLSearchParams): View {
+  const q = [query.get('q')?.trim() ?? ''];
+  const view: View = { q: '' };
+  for (const f of CALL_FACETS) {
+    const v = query.get(f.key);
+    const own = OWN.find((k) => k === f.key);
+    if (!v) continue;
+    if (own) view[own] = v;
+    else q.push(`${f.key}:${quote(f.key === 'tier' && /^[1-9]\d*$/.test(v) ? String(Number(v) - 1) : v)}`);
+  }
+  view.q = q.filter(Boolean).join(' ');
+  return view;
+}
+
+// textOf is a view as the filter text: q as it is, then since, until and the other own keys.
+export function textOf(view: View): string {
+  return [view.q, ...OWN.map((k) => (view[k] ? `${k}:${quote(view[k])}` : ''))].filter(Boolean).join(' ');
+}
+
+export const textFromUrl = (query: URLSearchParams): string => textOf(viewFromUrl(query));
+
+// traceLink is the "Open trace" address: the project's trace_url with every {trace_id} replaced by
+// the id. Only an http or https template that holds {trace_id} links; the link carries the id alone.
+export function traceLink(template: string | undefined, traceId: string): string | undefined {
+  if (!template || !/^https?:\/\//i.test(template) || !template.includes('{trace_id}')) return undefined;
+  return template.split('{trace_id}').join(encodeURIComponent(traceId));
 }
 
 const ERROR_WORDS: Record<string, string> = {

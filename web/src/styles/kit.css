@@ -61,6 +61,10 @@
 .pill.am{background:var(--amber-bg);color:var(--amber)}
 .pill.gr{background:var(--green-bg);color:var(--green)}
 .pill.nt{background:var(--sel);color:var(--text-2)}
+/* the batch lanes, one colour each for every batch screen: sync the accent, flex amber, batch green */
+.lane-sync{--lane:var(--violet)}
+.lane-flex{--lane:var(--amber-dot)}
+.lane-batch{--lane:var(--green-dot)}
 .st{display:inline-flex;align-items:center;gap:7px;font-size:13px;color:var(--text-2);white-space:nowrap}
 .st::before{content:"";width:6px;height:6px;border-radius:9px;background:var(--faint);flex:none}
 .st.ok::before{background:var(--green-dot)}

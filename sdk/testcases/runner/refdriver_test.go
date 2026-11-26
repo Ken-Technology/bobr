@@ -35,7 +35,7 @@ import (
 	"github.com/Ken-Technology/bobr/sdk/testcases/runner"
 )
 
-// The reference driver: an in-process SDK that implements the rules R1 to R18 and P1 to P8 of sdk/testcases/README.md
+// The reference driver: an in-process SDK that implements the rules R1 to R20 and P1 to P8 of sdk/testcases/README.md
 // and the driver protocol, with net/http and nothing else of bobr but core.NewID for UUIDv7 ids. It must
 // not call bobr's packages for behavior, so it stays an honest model of an SDK in another language.
 
@@ -90,6 +90,8 @@ type msg struct {
 	Value      *float64 `json:"value"` // a pointer, so a 0 is kept
 	At         string   `json:"at"`
 	ExternalID string   `json:"external_id"`
+	Choice     string   `json:"choice"`  // a score's choice (R20)
+	Comment    string   `json:"comment"` // a score's comment (R20)
 
 	PromptTTLMS    *int            `json:"prompt_ttl_ms"`    // absent: 60000
 	PromptCacheDir string          `json:"prompt_cache_dir"` // P4
@@ -99,6 +101,19 @@ type msg struct {
 	Fallback       json.RawMessage `json:"fallback"`  // a text, or [{"role", "content"}]
 	Prompt         json.RawMessage `json:"prompt"`    // a prompt for prompt_render, a ref {name, label | version} for call and stream
 	Variables      map[string]any  `json:"variables"` // P6 and P7
+	// The batch ops (R19). The job spec's fields keep their wire names; a pointer or a zero value is left out.
+	Within         string   `json:"within"`
+	Deadline       string   `json:"deadline"`
+	Lanes          []string `json:"lanes"`
+	Escalate       string   `json:"escalate"`
+	MaxCostUSD     *float64 `json:"max_cost_usd"`
+	Confidence     *float64 `json:"confidence"`
+	MaxConcurrency int      `json:"max_concurrency"`
+	PageRows       int      `json:"page_rows"`
+	Wait           bool     `json:"wait"`
+	JobID          string   `json:"job_id"`
+	State          string   `json:"state"`
+	Limit          int      `json:"limit"`
 
 	// evaluate and ocr (R18): the evaluation's items and questions as bobr's JSON, and the OCR document.
 	Items              json.RawMessage `json:"items"`
@@ -174,7 +189,7 @@ func (d *refDriver) dispatch(m msg) any {
 			d.c.prompts.wg.Wait()
 		}
 		d.c = newRefClient(m)
-		return map[string]any{"ok": true, "features": []string{"prompts", "adapters"}}
+		return map[string]any{"ok": true, "features": []string{"prompts", "adapters", "batch"}}
 	}
 	if d.c == nil {
 		return fail(&sdkError{Code: "driver", Message: "send config first"})
@@ -227,6 +242,30 @@ func (d *refDriver) dispatch(m msg) any {
 			return fail(err)
 		}
 		return map[string]any{"ok": true, "check": raw}
+	case "batch_submit":
+		out, err := d.c.batchSubmit(m)
+		if err != nil {
+			return fail(err)
+		}
+		out["ok"] = true
+		return out
+	case "batch_show":
+		job, err := d.c.batch("GET", jobPath(m.JobID, ""), nil, nil)
+		if err != nil {
+			return fail(err)
+		}
+		return map[string]any{"ok": true, "job_id": job["id"], "job": job}
+	case "batch_results":
+		results, err := d.c.batchResults(m.JobID, m.State, m.Limit)
+		if err != nil {
+			return fail(err)
+		}
+		slices.SortStableFunc(results, func(a, b map[string]any) int {
+			x, _ := a["custom_id"].(string)
+			y, _ := b["custom_id"].(string)
+			return strings.Compare(x, y)
+		})
+		return map[string]any{"ok": true, "results": results}
 	case "outcome":
 		out, err := d.c.outcome(m)
 		if err != nil {
@@ -234,6 +273,12 @@ func (d *refDriver) dispatch(m msg) any {
 		}
 		out["ok"] = true
 		return out
+	case "score":
+		sc, err := d.c.score(m)
+		if err != nil {
+			return fail(err)
+		}
+		return map[string]any{"ok": true, "score": sc}
 	case "prompt_get":
 		p, isFallback, err := d.c.getPrompt(m.Name, m.Label, m.Version, m.Fallback)
 		if err != nil {
@@ -300,6 +345,7 @@ type refClient struct {
 	cache                map[string]cached
 	queue                []map[string]any
 	prompts              *promptCache
+	waitLimit            time.Duration // how long batchWait waits for a job to end
 }
 
 type cached struct {
@@ -317,7 +363,8 @@ func newRefClient(m msg) *refClient {
 		http: &http.Client{Transport: &http.Transport{
 			DialContext: (&net.Dialer{Timeout: timeout}).DialContext, ResponseHeaderTimeout: timeout, DisableKeepAlives: true,
 		}},
-		prompts: newPromptCache(m),
+		prompts:   newPromptCache(m),
+		waitLimit: batchWaitLimit,
 	}
 	if c.configPath != "" { // R12: a file that is missing or invalid is ignored
 		if b, err := os.ReadFile(c.configPath); err == nil {
@@ -1472,6 +1519,39 @@ func (c *refClient) outcome(m msg) (map[string]any, *sdkError) {
 	return map[string]any{"inserted": out.Inserted, "duplicates": out.Duplicates}, nil
 }
 
+// score is R20: one score on a call posted to POST /v1/scores, with only the fields that are set, sent
+// once (R13). It answers the first score of bobr's answer as bobr sent it.
+func (c *refClient) score(m msg) (json.RawMessage, *sdkError) {
+	s := map[string]any{"call_id": m.CallID, "name": m.Name}
+	for k, v := range map[string]string{"choice": m.Choice, "comment": m.Comment, "external_id": m.ExternalID} {
+		if v != "" {
+			s[k] = v
+		}
+	}
+	if m.Value != nil {
+		s["value"] = *m.Value
+	}
+	req, err := c.newRequest("POST", "/v1/scores", map[string]any{"scores": []map[string]any{s}})
+	if err != nil {
+		return nil, err
+	}
+	resp, _, err := c.do(req)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return nil, readError(resp)
+	}
+	var out struct {
+		Scores []json.RawMessage `json:"scores"`
+	}
+	if e := json.NewDecoder(resp.Body).Decode(&out); e != nil || len(out.Scores) == 0 {
+		return nil, &sdkError{Code: "bad_response", Message: "the scores answer holds no score", Status: 200}
+	}
+	return out.Scores[0], nil
+}
+
 // The prompt rules P1 to P8.
 
 // refPrompt is a prompt as bobr serves it (a ResolvedPrompt), or a fallback.
@@ -2000,6 +2080,209 @@ func TestRefPromptFileFromTheFuture(t *testing.T) {
 	}
 	if got := <-hits; got != `"h1"` {
 		t.Errorf("the refresh sent If-None-Match %q, want %q", got, `"h1"`)
+	}
+}
+
+// The batch limits of R19: rows and JSON body bytes per add request, and results per page.
+const (
+	batchPageRows  = 10_000
+	batchPageBytes = 32 << 20
+	batchPageLimit = 1_000
+)
+
+// jobPath is a job's route: /v1/batch/jobs/<id>, then /<action> when action is set.
+func jobPath(id, action string) string {
+	p := "/v1/batch/jobs/" + url.PathEscape(id)
+	if action != "" {
+		p += "/" + action
+	}
+	return p
+}
+
+// batch sends one request to a job route (R19) and reads the JSON object bobr answered. A job has no fallback: a
+// gateway that is down (R5) is gateway_unreachable with status 0, and nothing goes to a vendor. Any status but
+// 200 and 201 is R4's error.
+func (c *refClient) batch(method, path string, body any, query url.Values) (map[string]any, *sdkError) {
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	req, err := c.newRequest(method, path, body)
+	if err != nil {
+		return nil, err
+	}
+	resp, down, err := c.do(req)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+	switch {
+	case down:
+		return nil, &sdkError{Code: "gateway_unreachable", Message: fmt.Sprintf("bobr answered %d with no %s", resp.StatusCode, core.HeaderCallID)}
+	case resp.StatusCode != http.StatusOK && resp.StatusCode != http.StatusCreated:
+		return nil, readError(resp)
+	}
+	var out map[string]any
+	if json.NewDecoder(resp.Body).Decode(&out) != nil || out == nil {
+		return nil, &sdkError{Code: "bad_response", Message: "bobr's answer is not a JSON object", Status: resp.StatusCode}
+	}
+	return out, nil
+}
+
+// batchSpec is the job spec of a batch_submit message, each field that is set under its wire name.
+func batchSpec(m msg) map[string]any {
+	spec := map[string]any{"operation": m.Operation}
+	for k, v := range map[string]string{"within": m.Within, "deadline": m.Deadline, "escalate": m.Escalate} {
+		if v != "" {
+			spec[k] = v
+		}
+	}
+	if len(m.Lanes) > 0 {
+		spec["lanes"] = m.Lanes
+	}
+	if m.MaxCostUSD != nil {
+		spec["max_cost_usd"] = *m.MaxCostUSD
+	}
+	if m.Confidence != nil {
+		spec["confidence"] = *m.Confidence
+	}
+	if m.MaxConcurrency > 0 {
+		spec["max_concurrency"] = m.MaxConcurrency
+	}
+	return spec
+}
+
+// batchPages cuts rows into add requests, in order: at most pageRows rows (10,000 when 0 or more) and at most
+// 32 MiB of JSON body each. A row's size is its JSON plus one for the comma, and 64 bytes stay for the envelope.
+func batchPages(rows []map[string]any, pageRows int) [][]map[string]any {
+	if pageRows <= 0 || pageRows > batchPageRows {
+		pageRows = batchPageRows
+	}
+	var pages [][]map[string]any
+	var page []map[string]any
+	size := 0
+	for _, r := range rows {
+		b, _ := json.Marshal(r)
+		n := len(b) + 1
+		if len(page) > 0 && (len(page) >= pageRows || size+n > batchPageBytes-64) {
+			pages, page, size = append(pages, page), nil, 0
+		}
+		page, size = append(page, r), size+n
+	}
+	if len(page) > 0 {
+		pages = append(pages, page)
+	}
+	return pages
+}
+
+// batchSubmit is R19's submit: create the job with no rows, add the rows in pages, start it, and with m.Wait
+// wait for its end. When an add or the start fails, it cancels the job once, ignores how that ends, and returns
+// the first error.
+func (c *refClient) batchSubmit(m msg) (map[string]any, *sdkError) {
+	job, err := c.batch("POST", "/v1/batch/jobs", map[string]any{"spec": batchSpec(m)}, nil)
+	if err != nil {
+		return nil, err
+	}
+	id, _ := job["id"].(string)
+	if id == "" {
+		return nil, &sdkError{Code: "bad_response", Message: "bobr's job has no id", Status: http.StatusCreated}
+	}
+	added, skipped := 0, 0
+	for _, page := range batchPages(m.Rows, m.PageRows) {
+		var got map[string]any
+		if got, err = c.batch("POST", jobPath(id, "rows"), map[string]any{"rows": page}, nil); err != nil {
+			break
+		}
+		a, _ := got["added"].(float64)
+		s, _ := got["skipped"].(float64)
+		added, skipped = added+int(a), skipped+int(s)
+	}
+	if err == nil {
+		job, err = c.batch("POST", jobPath(id, "start"), nil, nil)
+	}
+	if err != nil {
+		_, _ = c.batch("POST", jobPath(id, "cancel"), map[string]any{"reason": "submit failed"}, nil)
+		return nil, err
+	}
+	if m.Wait {
+		if job, err = c.batchWait(id); err != nil {
+			return nil, err
+		}
+	}
+	return map[string]any{"job_id": id, "job": job, "added": added, "skipped": skipped}, nil
+}
+
+// batchWaitLimit bounds the reference driver's wait, so a job that never ends fails its case cleanly, as an SDK
+// driver does at the runner's 30-second answer timeout, instead of hanging the test binary until go test's own.
+const batchWaitLimit = 25 * time.Second
+
+// batchWait is R19's wait: it reads the job after 1 second, then after each wait doubled up to 30 seconds, until
+// the job is completed or canceled. A failed read is returned, never retried (R13). A job still running after
+// c.waitLimit is the driver's own error.
+func (c *refClient) batchWait(id string) (map[string]any, *sdkError) {
+	deadline := time.Now().Add(c.waitLimit)
+	for delay := time.Second; ; delay = min(2*delay, 30*time.Second) {
+		time.Sleep(max(0, min(delay, time.Until(deadline))))
+		job, err := c.batch("GET", jobPath(id, ""), nil, nil)
+		if err != nil {
+			return nil, err
+		}
+		if s, _ := job["state"].(string); s == "completed" || s == "canceled" {
+			return job, nil
+		}
+		if !time.Now().Before(deadline) {
+			return nil, &sdkError{Code: "driver", Message: fmt.Sprintf("the job did not end within %s", c.waitLimit)}
+		}
+	}
+}
+
+// TestRefBatchWaitEnds proves the reference driver's wait gives up on a job that never ends with its own error,
+// after its limit, instead of polling until go test times out.
+func TestRefBatchWaitEnds(t *testing.T) {
+	reads := make(chan struct{}, 100)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		reads <- struct{}{}
+		w.Header().Set(core.HeaderCallID, "c1")
+		_, _ = io.WriteString(w, `{"id": "j1", "state": "running"}`)
+	}))
+	defer srv.Close()
+	c := newRefClient(msg{URL: srv.URL, Key: "k", TimeoutMS: 5000})
+	c.waitLimit = 50 * time.Millisecond
+	start := time.Now()
+	job, err := c.batchWait("j1")
+	if err == nil || err.Code != "driver" || err.Message != "the job did not end within 50ms" {
+		t.Fatalf("batchWait = %v, %+v, want the driver's own error", job, err)
+	}
+	if took := time.Since(start); took > 5*time.Second || len(reads) != 1 {
+		t.Fatalf("batchWait took %s and read the job %d times, want about 50ms and 1 read", took, len(reads))
+	}
+}
+
+// batchResults is R19's results: every page, by next_cursor, in the order bobr sent them.
+func (c *refClient) batchResults(id, state string, limit int) ([]map[string]any, *sdkError) {
+	if limit <= 0 || limit > batchPageLimit {
+		limit = batchPageLimit
+	}
+	q := url.Values{"limit": {strconv.Itoa(limit)}}
+	if state != "" {
+		q.Set("state", state)
+	}
+	out := []map[string]any{}
+	for {
+		page, err := c.batch("GET", jobPath(id, "results"), nil, q)
+		if err != nil {
+			return nil, err
+		}
+		list, _ := page["results"].([]any)
+		for _, r := range list {
+			if o, ok := r.(map[string]any); ok {
+				out = append(out, o)
+			}
+		}
+		next, _ := page["next_cursor"].(string)
+		if next == "" {
+			return out, nil
+		}
+		q.Set("after", next)
 	}
 }
 

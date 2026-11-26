@@ -4,17 +4,18 @@
 // One call's panel: its header and stats, the timeline of vendor attempts, the tokens, and the
 // captured text. Captured text comes from an outside caller: it is only ever React text, never
 // markup, a link or an image source.
-import { useId } from 'react';
+import { useId, useState } from 'react';
 import { ApiError } from '../../api/client';
 import type { CallDetail, CallRow, CaptureText } from '../../api/types';
 import { dateShort, duration, money, timeOfDay, tokens } from '../../lib/format';
 import { useApi } from '../../lib/useApi';
-import { EmptyState, ErrorState, Icon, type IconName, Kbd, Panel, Pill, Status } from '../../ui/kit';
+import { Button, EmptyState, ErrorState, Icon, type IconName, Kbd, Panel, Pill, Status } from '../../ui/kit';
 import type { TenantKeyList } from '../registry/registry';
-import { errorWords, finishNote, pickOf, span, statusOf } from './calls';
+import { errorWords, finishNote, pickOf, span, statusOf, traceLink } from './calls';
 import { LIMIT, type Parsed, parseRequest, parseResponse, type Turn } from './capture';
 import { MediaFacts } from './MediaFacts';
 import { Verdicts } from './Verdicts';
+import { CallEval } from '../datasets/Dataset';
 
 const is404 = (e: unknown) => e instanceof ApiError && e.status === 404;
 
@@ -151,6 +152,29 @@ function KeyHint({ tenant, id }: { tenant?: string; id?: string }) {
   return <span className="mono">{key ? `key ${id}, hint ...${key.hint}` : `key ${id}`}</span>;
 }
 
+// TraceLine is the call's trace id, a Copy button when the browser has a clipboard, and "Open trace"
+// when the project's trace_url makes a link of it (see traceLink).
+function TraceLine({ id, template }: { id: string; template?: string }) {
+  const [copied, setCopied] = useState(false);
+  const clipboard = typeof navigator === 'undefined' ? undefined : navigator.clipboard;
+  const href = traceLink(template, id);
+  return (
+    <div className="ptrace">
+      <span>Trace</span>
+      <span className="mono">{id}</span>
+      {clipboard?.writeText && (
+        <Button
+          size="xs" variant="ghost" icon={copied ? 'check' : 'copy'} aria-label="Copy trace id"
+          onClick={() => clipboard.writeText(id).then(() => setCopied(true), () => undefined)}
+        >
+          {copied ? 'Copied' : 'Copy'}
+        </Button>
+      )}
+      {href && <a href={href} target="_blank" rel="noopener noreferrer">Open trace</a>}
+    </div>
+  );
+}
+
 // zeroRetention reports whether a row's privacy requirement, as the ledger writes it, holds zdr.
 const zeroRetention = (r: CallRow) => (r.privacy ?? '').split(', ').includes('zdr');
 
@@ -196,9 +220,10 @@ function Captured({ id, attempts }: { id: string; attempts: CallRow[] }) {
   );
 }
 
-function Detail({ id, attempts }: { id: string; attempts: CallRow[] }) {
+function Detail({ id, attempts, traceUrl }: { id: string; attempts: CallRow[]; traceUrl?: string }) {
   const first = attempts[0];
   const last = attempts[attempts.length - 1];
+  const traceId = last.trace_id || first.trace_id;
   const cost = attempts.reduce((sum, a) => sum + (a.cost_usd ?? 0), 0);
   const pick = pickOf(last);
   return (
@@ -223,6 +248,7 @@ function Detail({ id, attempts }: { id: string; attempts: CallRow[] }) {
           </span>
         )}
       </div>
+      {traceId && <TraceLine id={traceId} template={traceUrl} />}
       <div className="pstats">
         <div><small>Cost</small><b>{money(cost)}</b></div>
         <div><small>Latency</small><b>{duration(span(first, last))}</b></div>
@@ -247,11 +273,13 @@ function Detail({ id, attempts }: { id: string; attempts: CallRow[] }) {
       )}
       <h3 className="ps-h">Captured text</h3>
       <Captured id={id} attempts={attempts} />
+      <CallEval key={id} id={id} attempts={attempts} />
     </>
   );
 }
 
-export function CallPanel({ id, onClose }: { id: string; onClose(): void }) {
+// traceUrl is the project's observability.trace_url, read once by the screen.
+export function CallPanel({ id, traceUrl, onClose }: { id: string; traceUrl?: string; onClose(): void }) {
   const detail = useApi<CallDetail>(`/admin/v1/calls/${encodeURIComponent(id)}`);
   const titleId = useId();
   const attempts = detail.data?.attempts ?? [];
@@ -261,7 +289,7 @@ export function CallPanel({ id, onClose }: { id: string; onClose(): void }) {
   let body;
   if (missing) body = <EmptyState title="No call with this id." />;
   else if (detail.error) body = <ErrorState error={detail.error} onRetry={detail.reload} />;
-  else if (last) body = <Detail id={id} attempts={attempts} />;
+  else if (last) body = <Detail id={id} attempts={attempts} traceUrl={traceUrl} />;
 
   const st = last && statusOf(last);
   return (

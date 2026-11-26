@@ -9,6 +9,7 @@
 package runner
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -19,6 +20,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Ken-Technology/bobr/internal/api"
 	"github.com/Ken-Technology/bobr/internal/core"
 	"github.com/Ken-Technology/bobr/internal/fakevendor"
 	"github.com/Ken-Technology/bobr/internal/server/servertest"
@@ -52,7 +54,7 @@ func runCases(t *testing.T, cases []Case, newDriver func(t *testing.T) Driver) {
 // The config message is step 0.
 func RunCase(t *testing.T, c Case, newDriver func(t *testing.T) Driver) []string {
 	t.Helper()
-	srv := servertest.Start(t, lockResolver)
+	srv := servertest.Start(t, lockResolver, fastBatchTick)
 	fakeA := fakevendor.Start(t)
 	srv.RegisterSlice(t, fakeA, nil)
 	registerCaseOperations(t, srv)
@@ -71,6 +73,11 @@ func RunCase(t *testing.T, c Case, newDriver func(t *testing.T) Driver) []string
 	}
 	if c.Feature != "" && !slices.Contains(r.features, c.Feature) {
 		t.Skipf("driver does not list feature %q in its config answer; see sdk/testcases/README.md", c.Feature)
+	}
+	for _, need := range c.Needs {
+		if !slices.Contains(r.features, need) {
+			t.Skipf("needs %s, which this driver does not list in features", need)
+		}
 	}
 	for i, s := range c.Steps {
 		kind, _ := s.Kind()
@@ -100,6 +107,16 @@ func placeholders(c Case, with map[string]string) (Case, error) {
 	return out, nil
 }
 
+// fastBatchTick is a servertest tweak: the batch scheduler runs every second instead of every BOBR_BATCH_TICK, so a
+// case's job is taken within a second of its start. It changes nothing when there is no such job.
+func fastBatchTick(p *api.Parts) {
+	for i := range p.Jobs {
+		if p.Jobs[i].Name == "batch.scheduler" {
+			p.Jobs[i].Every = time.Second
+		}
+	}
+}
+
 // caseRun is one case being run.
 type caseRun struct {
 	t         *testing.T
@@ -109,8 +126,11 @@ type caseRun struct {
 	gw        *Gateway
 	newDriver func(t *testing.T) Driver
 	d         Driver
-	answers   []map[string]any // every SDK answer of this case run, oldest first, for {{answer.<key>}}
-	features  []string         // the features of the driver's last config answer
+	answers   []map[string]any  // every SDK answer of this case run, oldest first, for {{answer.<key>}}
+	key       string            // the key of the last sdk_key step; "" means the case's key, else the admin key
+	keys      int               // how many keys sdk_key steps made
+	features  []string          // the features of the driver's last config answer
+	saved     map[string]string // the values save kept, by name, for {{<name>}}
 }
 
 func (r *caseRun) label(n int, kind string, problems []string) []string {
@@ -124,10 +144,7 @@ func (r *caseRun) label(n int, kind string, problems []string) []string {
 // start starts a driver and sends it the config message, which it must answer {"ok": true}.
 func (r *caseRun) start() []string {
 	r.d = r.newDriver(r.t)
-	key := r.c.Key
-	if key == "" {
-		key = r.srv.AdminKey
-	}
+	key := cmp.Or(r.key, r.c.Key, r.srv.AdminKey)
 	vendorKeys := r.c.VendorKeys
 	if vendorKeys == nil {
 		vendorKeys = map[string]string{"fake-a": "sk-fake-a"}
@@ -223,9 +240,73 @@ func (r *caseRun) withAnswers(s Step) (Step, []string) {
 	return out, nil
 }
 
+// withSaved replaces each {{<name>}} in the strings of s by the value save kept under <name>.
+func (r *caseRun) withSaved(s Step) (Step, []string) {
+	if len(r.saved) == 0 {
+		return s, nil
+	}
+	b, err := json.Marshal(s)
+	if err != nil {
+		return s, []string{fmt.Sprintf("encode the step: %v", err)}
+	}
+	text := string(b)
+	for name, v := range r.saved {
+		quoted, _ := json.Marshal(v) // the value as it sits inside a JSON string
+		text = strings.ReplaceAll(text, "{{"+name+"}}", string(quoted[1:len(quoted)-1]))
+	}
+	var out Step
+	if err := json.Unmarshal([]byte(text), &out); err != nil {
+		return s, []string{fmt.Sprintf("replace the saved placeholders: %v", err)}
+	}
+	return out, nil
+}
+
+// save keeps each field s.Save names: a string at the top level of the answer.
+func (r *caseRun) save(s Step, ans map[string]any) []string {
+	var out []string
+	for _, name := range sortedKeys(s.Save) {
+		v, ok := ans[s.Save[name]].(string)
+		if !ok {
+			out = append(out, fmt.Sprintf("save %s: the answer has no string %s", name, s.Save[name]))
+			continue
+		}
+		if r.saved == nil {
+			r.saved = map[string]string{}
+		}
+		r.saved[name] = v
+	}
+	if len(out) > 0 {
+		out = append(out, "the driver answered "+cut(show(ans), 2000))
+	}
+	return out
+}
+
+// newKey makes a key of role in project demo with the admin key, then restarts the driver with it.
+func (r *caseRun) newKey(role string) []string {
+	r.keys++
+	body, _ := json.Marshal(map[string]string{"name": fmt.Sprintf("case-%d", r.keys), "role": role})
+	resp, b := r.srv.Do(r.t, "POST", "/admin/v1/keys", string(body), core.HeaderReason, "sdk case")
+	if resp.StatusCode != http.StatusCreated {
+		return []string{fmt.Sprintf("create a %s key: %d %s", role, resp.StatusCode, cut(string(b), 300))}
+	}
+	var out struct {
+		Key string `json:"key"`
+	}
+	if err := json.Unmarshal(b, &out); err != nil || out.Key == "" {
+		return []string{fmt.Sprintf("create a %s key: no key in %s", role, cut(string(b), 300))}
+	}
+	r.key = out.Key
+	r.closeDriver()
+	return r.start()
+}
+
 // step runs one step and returns its problems.
 func (r *caseRun) step(s Step) []string {
-	s, problems := r.withAnswers(s)
+	s, problems := r.withSaved(s)
+	if len(problems) > 0 {
+		return problems
+	}
+	s, problems = r.withAnswers(s)
 	if len(problems) > 0 {
 		return problems
 	}
@@ -236,10 +317,12 @@ func (r *caseRun) step(s Step) []string {
 			return []string{err.Error()}
 		}
 		r.answers = append(r.answers, ans)
-		if s.Expect == nil {
-			return nil
+		if s.Expect != nil {
+			if out := matchAnswer(s.Expect, ans); len(out) > 0 {
+				return out
+			}
 		}
-		return matchAnswer(s.Expect, ans)
+		return r.save(s, ans)
 	case s.Gateway != "":
 		switch s.Gateway {
 		case "stop":
@@ -252,6 +335,8 @@ func (r *caseRun) step(s Step) []string {
 	case s.SDKRestart:
 		r.closeDriver()
 		return r.start()
+	case s.SDKKey != "":
+		return r.newKey(s.SDKKey)
 	case s.VendorScript != nil:
 		replies := make([]fakevendor.Reply, len(s.VendorScript))
 		for i, rs := range s.VendorScript {
@@ -267,8 +352,42 @@ func (r *caseRun) step(s Step) []string {
 		return r.expectLedger(s.ExpectLedger)
 	case s.Admin != nil:
 		return r.admin(s.Admin)
+	case s.ExpectScores != nil:
+		return r.expectScores(s.ExpectScores)
 	}
 	return nil
+}
+
+// expectScores reads the scores on one call of project demo with the admin key and checks their count and,
+// oldest first, each pattern of e.Scores.
+func (r *caseRun) expectScores(e *ScoresExpect) []string {
+	path := "/admin/v1/calls/" + e.CallID + "/scores"
+	resp, b := r.srv.Do(r.t, "GET", path, "")
+	if resp.StatusCode != http.StatusOK {
+		return []string{fmt.Sprintf("GET %s answered %d, want 200: %s", path, resp.StatusCode, cut(string(b), 500))}
+	}
+	var ans struct {
+		Scores []any `json:"scores"`
+	}
+	if err := json.Unmarshal(b, &ans); err != nil {
+		return []string{fmt.Sprintf("GET %s: the answer is not a score list (%v): %s", path, err, cut(string(b), 500))}
+	}
+	var out []string
+	if len(ans.Scores) != e.Count {
+		out = append(out, fmt.Sprintf("the call holds %d scores, want %d", len(ans.Scores), e.Count))
+	}
+	want := make([]any, 0, len(e.Scores))
+	for _, p := range e.Scores {
+		want = append(want, p)
+	}
+	got := ans.Scores
+	if len(got) > len(want) {
+		got = got[:len(want)]
+	}
+	for _, p := range Match(want, got) {
+		out = append(out, "scores (oldest first) "+p)
+	}
+	return out
 }
 
 // admin sends one request to bobr with the admin key and X-Bobr-Reason. An answer other than the status asked

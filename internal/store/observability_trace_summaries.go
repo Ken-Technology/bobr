@@ -5,34 +5,391 @@ package store
 
 import (
 	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"slices"
+	"strconv"
+	"strings"
 	"time"
 
+	"github.com/jackc/pgx/v5"
+
 	"github.com/Ken-Technology/bobr/internal/core"
+	"github.com/Ken-Technology/bobr/internal/traces"
 )
 
 // Trace summaries and retention. Observability task 45 fills them.
 
-// RefreshTraces recomputes up to limit dirty trace summaries and answers how many.
+// settleWait bounds how long RefreshTraces waits for the transactions in flight when it took its marks.
+// A span write runs at most 10 seconds (task 08's InsertTimeout). A test shortens it.
+var settleWait = 15 * time.Second
+
+const (
+	settlePoll       = 50 * time.Millisecond // how often RefreshTraces checks the writers in flight
+	maxTraceRows     = 100_000               // ledger rows one summary reads at most
+	maxOldTraces     = 100                   // old traces one DeleteTracesBefore call picks
+	mediaBatch       = 10000                 // trace_media rows one DELETE of DeleteExpiredMedia removes
+	unclaimedMediaAt = "24 hours"            // how long a media row may wait for its span
+)
+
+// traceColumns is the column list of traces, in the order of scanTrace. Tasks 46 and 48 read summaries with both.
+const traceColumns = `project, trace_id, name, root_span_id, started_at, ended_at, duration_ms, status, errors, spans,
+  calls, cost_usd, input_tokens, cache_read_tokens, cache_write_tokens, reasoning_tokens, output_tokens, unpriced_calls,
+  user_id, session_id, tenant, environment, release, tags, metadata, operations, models, names, tools, agents,
+  failed_steps, truncated, sensitive, updated_at`
+
+// scanTrace reads one row of traceColumns. Lists and the map are never nil, and times are UTC.
+func scanTrace(row pgx.Row) (core.TraceSummary, error) {
+	var s core.TraceSummary
+	var meta []byte
+	err := row.Scan(&s.Project, &s.TraceID, &s.Name, &s.RootSpanID, &s.StartedAt, &s.EndedAt, &s.DurationMS, &s.Status,
+		&s.Errors, &s.Spans, &s.Calls, &s.CostUSD, &s.InputTokens, &s.CacheReadTokens, &s.CacheWriteTokens,
+		&s.ReasoningTokens, &s.OutputTokens, &s.UnpricedCalls, &s.UserID, &s.SessionID, &s.Tenant, &s.Environment,
+		&s.Release, &s.Tags, &meta, &s.Operations, &s.Models, &s.Names, &s.Tools, &s.Agents, &s.FailedSteps,
+		&s.Truncated, &s.Sensitive, &s.UpdatedAt)
+	if err != nil {
+		return core.TraceSummary{}, err
+	}
+	if err := json.Unmarshal(meta, &s.Metadata); err != nil {
+		return core.TraceSummary{}, err
+	}
+	if s.Metadata == nil {
+		s.Metadata = map[string]string{}
+	}
+	for _, l := range []*[]string{&s.Tags, &s.Operations, &s.Models, &s.Names, &s.Tools, &s.Agents, &s.FailedSteps} {
+		if *l == nil {
+			*l = []string{}
+		}
+	}
+	s.StartedAt, s.EndedAt, s.UpdatedAt = s.StartedAt.UTC(), s.EndedAt.UTC(), s.UpdatedAt.UTC()
+	return s, nil
+}
+
+// upsertTrace writes a summary: every column of traceColumns, cost_usd from text so it is exact.
+var upsertTrace = func() string {
+	cols := strings.Split(traceColumns, ",")
+	values, set := make([]string, len(cols)), []string{}
+	for i, c := range cols {
+		c = strings.TrimSpace(c)
+		values[i] = "$" + strconv.Itoa(i+1)
+		switch c {
+		case "cost_usd":
+			values[i] += "::text::numeric"
+		case "metadata":
+			values[i] += "::jsonb"
+		}
+		if c != "project" && c != "trace_id" {
+			set = append(set, c+" = excluded."+c)
+		}
+	}
+	return `INSERT INTO traces (` + traceColumns + `) VALUES (` + strings.Join(values, ", ") +
+		`) ON CONFLICT (project, trace_id) DO UPDATE SET ` + strings.Join(set, ", ")
+}()
+
+// nanoText is nano-dollars as numeric text: 300000001 is "0.300000001".
+func nanoText(nanos int64) string {
+	sign := ""
+	if nanos < 0 {
+		sign, nanos = "-", -nanos
+	}
+	return fmt.Sprintf("%s%d.%09d", sign, nanos/1e9, nanos%1e9)
+}
+
+type traceMark struct{ project, traceID string }
+
+// RefreshTraces takes up to limit marks of traces_dirty, oldest first; waits until the writes in flight when it
+// took them have ended (at most settleWait); then recomputes each trace's summary in its own transaction, and
+// answers how many marks it took. A trace that fails is marked dirty again, and the others go on; the first
+// error is returned.
+//
+// Why the wait: a trigger adds a mark with ON CONFLICT DO NOTHING, which takes no lock, so a writer whose
+// trigger found the mark already there may still be running when the marks are taken. Its rows would be missed
+// until the trace's next write. Waiting for every transaction that was running then makes the read see them,
+// and writers never wait for anything.
 func (s *PG) RefreshTraces(ctx context.Context, limit int) (int, error) {
-	return 0, ErrNotBuilt
+	if limit < 1 {
+		return 0, nil
+	}
+	rows, _ := s.pool.Query(ctx, `DELETE FROM traces_dirty WHERE (project, trace_id) IN (
+		SELECT project, trace_id FROM traces_dirty ORDER BY marked_at, project, trace_id LIMIT $1
+		FOR UPDATE SKIP LOCKED)
+		RETURNING project, trace_id`, limit)
+	marks, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (traceMark, error) {
+		var m traceMark
+		return m, r.Scan(&m.project, &m.traceID)
+	})
+	if err != nil || len(marks) == 0 {
+		return 0, err
+	}
+	now, err := s.settle(ctx)
+	if err != nil {
+		s.remark(ctx, marks...)
+		return len(marks), err
+	}
+	settings := map[string]core.TraceSettings{}
+	var first error
+	for _, m := range marks {
+		ts, ok := settings[m.project]
+		var err error
+		if !ok {
+			if ts, err = traces.ProjectSettings(ctx, s, m.project); err == nil {
+				settings[m.project] = ts
+			}
+		}
+		if err == nil {
+			err = s.refreshTrace(ctx, m, ts, now)
+		}
+		if err != nil {
+			s.remark(ctx, m)
+			if first == nil {
+				first = fmt.Errorf("trace %s of project %s: %w", m.traceID, m.project, err)
+			}
+		}
+	}
+	return len(marks), first
 }
 
-// GetTrace answers a trace's summary.
+// settle waits until every transaction in flight now has ended, or settleWait has passed, and answers the
+// database's now(), which the summaries take as their updated_at.
+func (s *PG) settle(ctx context.Context) (time.Time, error) {
+	var snapshot string
+	var now time.Time
+	if err := s.pool.QueryRow(ctx, `SELECT pg_current_snapshot()::text, now()`).Scan(&snapshot, &now); err != nil {
+		return now, err
+	}
+	deadline := time.Now().Add(settleWait)
+	for time.Now().Before(deadline) {
+		var running int
+		if err := s.pool.QueryRow(ctx, `SELECT count(*) FROM pg_snapshot_xip($1::pg_snapshot) AS x
+			WHERE pg_xact_status(x) = 'in progress'`, snapshot).Scan(&running); err != nil {
+			return now, err
+		}
+		if running == 0 {
+			break
+		}
+		select {
+		case <-ctx.Done():
+			return now, ctx.Err()
+		case <-time.After(min(settlePoll, time.Until(deadline))):
+		}
+	}
+	return now.UTC(), nil
+}
+
+// remark puts marks back, marked now, so they go to the back. It runs even when ctx has ended.
+func (s *PG) remark(ctx context.Context, marks ...traceMark) {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+	defer cancel()
+	for _, m := range marks {
+		_, _ = s.pool.Exec(ctx, `INSERT INTO traces_dirty (project, trace_id) VALUES ($1, $2) ON CONFLICT DO NOTHING`,
+			m.project, m.traceID)
+	}
+}
+
+// refreshTrace recomputes one trace's summary in one transaction, with the media check.
+func (s *PG) refreshTrace(ctx context.Context, m traceMark, ts core.TraceSettings, now time.Time) error {
+	spans, err := s.TraceSpans(ctx, m.project, m.traceID)
+	if err != nil {
+		return err
+	}
+	return s.writeTx(ctx, nil, func(tx pgx.Tx) error {
+		rs, _ := tx.Query(ctx, `SELECT `+selectCallColumns+` FROM calls WHERE project = $1 AND trace_id = $2
+			ORDER BY started_at, id LIMIT `+strconv.Itoa(maxTraceRows), m.project, m.traceID)
+		calls, err := pgx.CollectRows(rs, func(r pgx.CollectableRow) (core.CallRow, error) { return scanCall(r) })
+		if err != nil {
+			return err
+		}
+		sum, listed := traces.Summarize(m.project, m.traceID, spans, calls, ts.MaxSpansPerTrace, now)
+		if !listed || len(spans) == 0 && (ts.Disabled || !traces.SampleKeeps(m.traceID, *ts.Sample)) {
+			_, err := tx.Exec(ctx, `DELETE FROM traces WHERE project = $1 AND trace_id = $2`, m.project, m.traceID)
+			return err
+		}
+		meta, err := json.Marshal(sum.Metadata)
+		if err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, upsertTrace, sum.Project, sum.TraceID, sum.Name, sum.RootSpanID, sum.StartedAt, sum.EndedAt,
+			sum.DurationMS, sum.Status, sum.Errors, sum.Spans, sum.Calls, nanoText(traces.CostNanos(calls)), sum.InputTokens,
+			sum.CacheReadTokens, sum.CacheWriteTokens, sum.ReasoningTokens, sum.OutputTokens, sum.UnpricedCalls, sum.UserID,
+			sum.SessionID, sum.Tenant, sum.Environment, sum.Release, sum.Tags, string(meta), sum.Operations, sum.Models,
+			sum.Names, sum.Tools, sum.Agents, sum.FailedSteps, sum.Truncated, sum.Sensitive, sum.UpdatedAt); err != nil {
+			return err
+		}
+		// The media check: media follows its span's text rules. An upload can come before its span; once the span
+		// is stored sensitive, or with no text kept, its media goes. Media with no span id belongs to the root.
+		_, err = tx.Exec(ctx, `DELETE FROM trace_media m WHERE m.project = $1 AND m.trace_id = $2 AND EXISTS (
+			SELECT 1 FROM spans s WHERE s.project = m.project AND s.trace_id = m.trace_id
+			AND s.span_id = CASE WHEN m.span_id = '' THEN $3 ELSE m.span_id END AND (s.sensitive OR NOT s.has_text))`,
+			m.project, m.traceID, sum.RootSpanID)
+		return err
+	})
+}
+
+// GetTrace answers a trace's stored summary, or core.ErrNotFound.
 func (s *PG) GetTrace(ctx context.Context, project, traceID string) (*core.TraceSummary, error) {
-	return nil, ErrNotBuilt
+	sum, err := scanTrace(s.pool.QueryRow(ctx, `SELECT `+traceColumns+` FROM traces WHERE project = $1 AND trace_id = $2`,
+		project, traceID))
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, core.Errorf(core.ErrNotFound, "trace %s has no summary", traceID)
+	}
+	if err != nil {
+		return nil, err
+	}
+	return &sum, nil
 }
 
-// DeleteTracesBefore deletes up to batch traces that started before before, with everything of them.
+// DeleteTracesBefore deletes, in one transaction and statements of at most batch rows, the spans of up to 100
+// traces of project that ended before before, the captures of those spans that have no call id, then the
+// summaries, comments, media and dirty marks of those traces once no span of them is left, and comments on a
+// session only written before before. It answers every row it deleted: 0 means nothing is left. Ledger rows
+// are never deleted, nor the capture of a model-call span, which is its row's and follows capture_days.
 func (s *PG) DeleteTracesBefore(ctx context.Context, project string, before time.Time, batch int) (int64, error) {
-	return 0, ErrNotBuilt
+	if batch < 1 {
+		return 0, core.Errorf(core.ErrInvalid, "batch must be at least 1, got %d", batch)
+	}
+	var total int64
+	err := s.writeTx(ctx, nil, func(tx pgx.Tx) error {
+		total = 0
+		exec := func(sql string, args ...any) (int64, error) {
+			tag, err := tx.Exec(ctx, sql, args...)
+			total += tag.RowsAffected()
+			return tag.RowsAffected(), err
+		}
+		rows, _ := tx.Query(ctx, `SELECT trace_id FROM traces WHERE project = $1 AND started_at < $2 AND ended_at < $2
+			ORDER BY started_at LIMIT `+strconv.Itoa(maxOldTraces), project, before)
+		old, err := pgx.CollectRows(rows, pgx.RowTo[string])
+		if err != nil {
+			return err
+		}
+		if len(old) > 0 {
+			// The spans, then the text of those that are no model call.
+			rows, _ = tx.Query(ctx, `DELETE FROM spans s USING (SELECT project, trace_id, span_id FROM spans
+				WHERE project = $1 AND trace_id = ANY($2) LIMIT $3) d
+				WHERE s.project = d.project AND s.trace_id = d.trace_id AND s.span_id = d.span_id
+				RETURNING s.id::text, s.call_id IS NULL`, project, old, batch)
+			var id string
+			var noCall bool
+			var texts []string
+			deleted, err := pgx.ForEachRow(rows, []any{&id, &noCall}, func() error {
+				if noCall {
+					texts = append(texts, id)
+				}
+				return nil
+			})
+			if err != nil {
+				return err
+			}
+			total += deleted.RowsAffected()
+			n, err := deleteCaptures(ctx, tx, project, texts)
+			total += n
+			if err != nil {
+				return err
+			}
+			// The summaries of the traces with no span left, then their comments, media and marks.
+			rows, _ = tx.Query(ctx, `DELETE FROM traces t WHERE t.project = $1 AND t.trace_id = ANY($2)
+				AND NOT EXISTS (SELECT 1 FROM spans s WHERE s.project = t.project AND s.trace_id = t.trace_id)
+				RETURNING t.trace_id`, project, old)
+			gone, err := pgx.CollectRows(rows, pgx.RowTo[string])
+			if err != nil {
+				return err
+			}
+			total += int64(len(gone))
+			if len(gone) > 0 {
+				for _, sql := range []string{
+					`DELETE FROM trace_comments WHERE id IN (SELECT id FROM trace_comments
+						WHERE project = $1 AND trace_id = ANY($2) LIMIT $3)`,
+					`DELETE FROM trace_media WHERE id IN (SELECT id FROM trace_media
+						WHERE project = $1 AND trace_id = ANY($2) LIMIT $3)`,
+					`DELETE FROM traces_dirty WHERE (project, trace_id) IN (SELECT project, trace_id FROM traces_dirty
+						WHERE project = $1 AND trace_id = ANY($2) LIMIT $3)`,
+				} {
+					for {
+						n, err := exec(sql, project, gone, batch)
+						if err != nil {
+							return err
+						}
+						if n < int64(batch) {
+							break
+						}
+					}
+				}
+			}
+		}
+		// Comments on a session only.
+		_, err = exec(`DELETE FROM trace_comments WHERE id IN (SELECT id FROM trace_comments
+			WHERE project = $1 AND trace_id = '' AND created_at < $2 LIMIT $3)`, project, before, batch)
+		return err
+	})
+	if err != nil {
+		return 0, err
+	}
+	return total, nil
 }
 
-// DeleteCaptures deletes the captures of these ids.
+// DeleteCaptures deletes the captures of ids in project, 5,000 ids a statement, and answers how many. Ids
+// that are not UUIDs are skipped.
 func (s *PG) DeleteCaptures(ctx context.Context, project string, ids []string) (int64, error) {
-	return 0, ErrNotBuilt
+	if len(ids) == 0 {
+		return 0, nil
+	}
+	var n int64
+	err := s.writeTx(ctx, nil, func(tx pgx.Tx) error {
+		var err error
+		n, err = deleteCaptures(ctx, tx, project, ids)
+		return err
+	})
+	if err != nil {
+		return 0, err
+	}
+	return n, nil
 }
 
-// DeleteExpiredMedia deletes the media rows that expired by now.
+// deleteCaptures deletes the captures of ids in project inside tx, 5,000 ids a statement; ids that are
+// not UUIDs are skipped. Task 52 deletes a trace's captures in its own transaction with it.
+func deleteCaptures(ctx context.Context, tx pgx.Tx, project string, ids []string) (int64, error) {
+	valid := make([]string, 0, len(ids))
+	for _, id := range ids {
+		if core.ValidID(id) {
+			valid = append(valid, id)
+		}
+	}
+	var total int64
+	for chunk := range slices.Chunk(valid, captureBatch) {
+		tag, err := tx.Exec(ctx, `DELETE FROM captures WHERE project = $1 AND call_id = ANY($2::uuid[])`, project, chunk)
+		if err != nil {
+			return total, err
+		}
+		total += tag.RowsAffected()
+	}
+	return total, nil
+}
+
+// DeleteExpiredMedia deletes, in every project, the trace_media rows past expires_at and those older than 24
+// hours that no stored span claims, 10,000 a statement until one deletes fewer, and answers how many. A row
+// with no span id is claimed by any span of its trace. It stops with ctx.Err() when ctx ends between statements.
 func (s *PG) DeleteExpiredMedia(ctx context.Context, now time.Time) (int64, error) {
-	return 0, ErrNotBuilt
+	var total int64
+	for {
+		if err := ctx.Err(); err != nil {
+			return total, err
+		}
+		var n int64
+		err := s.writeTx(ctx, nil, func(tx pgx.Tx) error {
+			tag, err := tx.Exec(ctx, `DELETE FROM trace_media WHERE id IN (SELECT m.id FROM trace_media m
+				WHERE m.expires_at <= $1 OR (m.created_at < $1 - interval '`+unclaimedMediaAt+`' AND NOT EXISTS (
+					SELECT 1 FROM spans s WHERE s.project = m.project AND s.trace_id = m.trace_id
+					AND (m.span_id = '' OR s.span_id = m.span_id)))
+				LIMIT $2)`, now, mediaBatch)
+			n = tag.RowsAffected()
+			return err
+		})
+		if err != nil {
+			return total, err
+		}
+		total += n
+		if n < mediaBatch {
+			return total, nil
+		}
+	}
 }

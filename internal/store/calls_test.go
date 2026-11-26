@@ -372,3 +372,25 @@ func TestCallFiltersOnSeamColumns(t *testing.T) {
 		}
 	}
 }
+
+func TestListCallsByExternalID(t *testing.T) {
+	ctx := context.Background()
+	st := testdb.Store(t)
+	t0 := time.Date(2026, 11, 23, 10, 0, 0, 0, time.UTC)
+	native := callRow(core.NewID(), 1, "support.reply", t0)
+	imported := callRow(core.NewID(), 1, "support.reply", t0.Add(time.Second))
+	imported.Source, imported.ExternalID = core.SourceImport, "old-1"
+	if n, err := st.InsertCalls(ctx, []core.CallRow{native, imported}); err != nil || n != 2 {
+		t.Fatalf("insert: %d %v", n, err)
+	}
+	rows, _, err := st.ListCalls(ctx, ledgerProject, core.CallFilter{ExternalID: "old-1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(rows) != 1 || rows[0].CallID != imported.CallID || rows[0].ExternalID != "old-1" {
+		t.Fatalf("external_id old-1 answered %+v, want the one imported row", rows)
+	}
+	if rows, _, err = st.ListCalls(ctx, ledgerProject, core.CallFilter{ExternalID: "old-2"}); err != nil || len(rows) != 0 {
+		t.Fatalf("external_id old-2 answered %d rows, %v; want none", len(rows), err)
+	}
+}
