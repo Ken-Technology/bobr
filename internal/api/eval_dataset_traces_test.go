@@ -230,3 +230,26 @@ func TestFromCallsTraceWhere(t *testing.T) {
 		t.Fatalf("1001 traces: %s", body)
 	}
 }
+
+// Security rule: a sensitive span that came after its trace's summary still keeps the trace out of trace_where.
+func TestFromCallsTraceWhereStaleSummary(t *testing.T) {
+	env := evaltest.Start(t)
+	srv := env.Srv
+	env.Dataset(t, "from-trace", "support.reply")
+	const trace = "8af7651916cd43dd8448eb211c80319c"
+	step := `{"key":"app.step","value":{"stringValue":"1"}}`
+	ftSpans(t, srv, trace, "late-run", step)
+	ftCall(t, srv, "support.reply", trace, 1)
+	ftRefresh(t, srv)
+	ftSpans(t, srv, trace, "late-run", step, sensitiveAttr) // the first span is stored already; the second is new
+
+	since := `"since":"` + time.Now().Add(-time.Hour).UTC().Format(time.RFC3339) + `"`
+	resp, body := ftFromCalls(t, srv, `{"trace_where":"name:late-run",`+since+`}`)
+	dsWant(t, "a stale summary", resp, body, http.StatusOK)
+	if got := dsDecode[ftResult](t, body); got != (ftResult{SkippedSensitiveTraces: 1}) {
+		t.Fatalf("a stale summary: %s", body)
+	}
+	if cases := ftCases(t, srv); len(cases) != 0 {
+		t.Fatalf("cases written: %+v", cases)
+	}
+}

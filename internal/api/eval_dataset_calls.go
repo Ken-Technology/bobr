@@ -242,9 +242,10 @@ func (a *API) traceSensitive(ctx context.Context, project, traceID string) (bool
 }
 
 // tracesWhere answers the ids of the traces the trace filter matches that started from since to until, at most
-// maxFromTraces read, and a funnel counting the sensitive ones skipped and whether more were left.
+// maxFromTraces read, and a funnel counting the sensitive ones skipped and whether more were left. A summary can
+// trail its spans by a few seconds: a trace that holds more spans than its summary counted is checked in full.
 func (a *API) tracesWhere(ctx context.Context, project string, where []core.Filter, since, until time.Time) ([]string, fromcalls.Funnel, error) {
-	var ids []string
+	var plain []core.TraceSummary
 	var f fromcalls.Funnel
 	read, filter := 0, core.TraceFilter{Where: where, Since: since, Until: until, Limit: 200}
 	for {
@@ -262,13 +263,36 @@ func (a *API) tracesWhere(ctx context.Context, project string, where []core.Filt
 				f.SkippedSensitiveTraces++
 				continue
 			}
-			ids = append(ids, t.TraceID)
+			plain = append(plain, t)
 		}
 		if next == "" {
-			return ids, f, nil
+			break
 		}
 		filter.Cursor = next
 	}
+	ids := make([]string, len(plain))
+	for i, t := range plain {
+		ids[i] = t.TraceID
+	}
+	counts, err := a.p.Store.SpanCounts(ctx, project, ids)
+	if err != nil {
+		return nil, fromcalls.Funnel{}, err
+	}
+	ids = ids[:0]
+	for _, t := range plain {
+		if int64(counts[t.TraceID]) != t.Spans {
+			sensitive, err := a.traceSensitive(ctx, project, t.TraceID)
+			if err != nil {
+				return nil, fromcalls.Funnel{}, err
+			}
+			if sensitive {
+				f.SkippedSensitiveTraces++
+				continue
+			}
+		}
+		ids = append(ids, t.TraceID)
+	}
+	return ids, f, nil
 }
 
 // openedCaptures reads captures for fromcalls: one that does not open is a capture it cannot read,

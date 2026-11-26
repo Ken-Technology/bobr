@@ -135,6 +135,12 @@ func TestCommentCommands(t *testing.T) {
 			t.Errorf("%v: exit %d, stderr %q; want a usage error", args, code, errOut)
 		}
 	}
+
+	// list shows a text's first line, cut to 200 characters.
+	srv.MustCLI(t, "comment", "add", "--session", "sess-42", "--text", strings.Repeat("é", 250)+"\nsecond line")
+	if out = srv.MustCLI(t, "comment", "list", "--session", "sess-42"); !strings.HasSuffix(out, " reviewer: "+strings.Repeat("é", 200)+"\n") {
+		t.Fatalf("comment list of a long text: %q", out)
+	}
 }
 
 // add and delete store data, list only reads: the MCP tools say so.
