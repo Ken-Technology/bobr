@@ -9,7 +9,8 @@ import "context"
 // compare-and-set on its state and its chunk. Methods: task 12 (the executor).
 type BatchExecStore interface {
 	// ExecRowRunning reports whether row seq of a job is running in chunk chunkID while the job runs: false for a
-	// row answered meanwhile, and for every row of a job being canceled, so nothing more is sent.
+	// row answered meanwhile, and for every row of a job being canceled, so nothing more is sent. When it is, the
+	// row's updated_at is stamped, so BatchRecoveryStore.RequeueStaleRows never takes a row whose call is starting.
 	ExecRowRunning(ctx context.Context, jobID string, seq int64, chunkID string) (bool, error)
 	// ExecMoveRow applies moves to row seq of a job, in order, in one transaction, while the row is running in
 	// chunk chunkID; it answers false, and moves nothing, when it is not. Each move is applied as AppendAttempts

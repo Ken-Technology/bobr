@@ -1,0 +1,13 @@
+{
+  "name": "chat_ok",
+  "description": "POST /chat answers a chat response with text or a tool call and a finish reason.",
+  "type": "chat",
+  "method": "POST",
+  "path": "/chat",
+  "body": {
+    "model": "wire-check",
+    "messages": [{"role": "user", "content": [{"type": "text", "text": "Say hello."}]}],
+    "max_tokens": 16
+  },
+  "expect": {"status": 200, "answer": "chat"}
+}
