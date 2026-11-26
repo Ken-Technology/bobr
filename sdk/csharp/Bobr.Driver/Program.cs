@@ -60,7 +60,7 @@ async Task<JsonObject> Handle(JsonObject m)
             ResolveTtl = TimeSpan.FromMilliseconds((double?)m["resolve_ttl_ms"] ?? 300000),
             ConfigPath = (string?)m["config_path"],
         });
-        return new JsonObject { ["ok"] = true };
+        return new JsonObject { ["ok"] = true, ["features"] = new JsonArray("adapters") }; // runs the adapters- cases (R18)
     }
     if (client is null)
     {
@@ -107,6 +107,10 @@ async Task<JsonObject> Handle(JsonObject m)
             return new JsonObject { ["ok"] = true, ["inserted"] = report.Inserted, ["skipped"] = report.Skipped };
         case "flush":
             return new JsonObject { ["ok"] = true, ["pending"] = await client.FlushAsync() };
+        case "evaluate":
+            return Ok(WireEvaluate(await client.EvaluateAsync(EvaluateFrom(m))));
+        case "ocr":
+            return Ok(WireOcr(await client.OcrAsync(OcrFrom(m))));
         case "budget_check":
             var check = await client.CheckBudgetsAsync(new BudgetCheckQuery
             {
@@ -187,6 +191,130 @@ static JsonObject Wire(CallResult r) => new()
     {
         ["name"] = b.Name, ["bucket"] = b.Bucket, ["used"] = b.Used, ["remaining"] = b.Remaining, ["resets"] = b.Resets, ["action"] = b.Action,
     },
+};
+
+// EvaluateFrom is an evaluate message (R18) as the client's EvaluateRequest: the items and questions are bobr's JSON.
+static EvaluateRequest EvaluateFrom(JsonObject m) => new()
+{
+    Operation = (string)m["operation"]!,
+    Items = m["items"]?.AsArray().Select(i => new EvalItem
+    {
+        Id = (string)i!["id"]!,
+        Text = (string?)i["text"],
+        Json = i["json"]?.DeepClone(),
+        Parts = i["parts"]?.AsArray().Select(p => new EvalPart { Type = (string)p!["type"]!, Text = (string?)p["text"], ImageUrl = (string?)p["image_url"] }).ToList(),
+    }).ToList() ?? [],
+    Questions = m["questions"]?.AsArray().Select(q => new EvalQuestion
+    {
+        Id = (string)q!["id"]!,
+        Kind = (string)q["kind"]!,
+        Instructions = (string)q["instructions"]!,
+        Options = q["options"]?.AsArray().Select(o => (string)o!).ToList(),
+        Levels = q["levels"]?.AsArray().Select(l => (string)l!).ToList(),
+        Criteria = (string?)q["criteria"],
+    }).ToList() ?? [],
+    Context = (string?)m["context"],
+    AllowAbstain = (bool?)m["allow_abstain"] ?? false,
+    Extra = m["extra"] is JsonObject extra ? extra.DeepClone().AsObject() : null,
+    Model = (string?)m["model"],
+    Tenant = (string?)m["tenant"],
+    Entity = (string?)m["entity"],
+    Unit = (string?)m["unit"],
+    Session = (string?)m["session"],
+    Run = (string?)m["run"],
+    Variant = (string?)m["variant"],
+    TraceParent = (string?)m["traceparent"],
+};
+
+// OcrFrom is an ocr message (R18) as the client's OcrRequest.
+static OcrRequest OcrFrom(JsonObject m) => new()
+{
+    Operation = (string)m["operation"]!,
+    Document = m["document"] is JsonObject d
+        ? new OcrDocument { Type = (string?)d["type"] ?? "", DocumentUrl = (string?)d["document_url"], ImageUrl = (string?)d["image_url"], DocumentName = (string?)d["document_name"] }
+        : throw new ArgumentException("an ocr message needs a document"),
+    Pages = m["pages"]?.AsArray().Select(p => (int)p!).ToList(),
+    IncludeImageBase64 = (bool?)m["include_image_base64"] ?? false,
+    Model = (string?)m["model"],
+    Tenant = (string?)m["tenant"],
+    Entity = (string?)m["entity"],
+    Unit = (string?)m["unit"],
+    Session = (string?)m["session"],
+    Run = (string?)m["run"],
+    Variant = (string?)m["variant"],
+    TraceParent = (string?)m["traceparent"],
+};
+
+// WireEvaluate is the evaluate answer of R18: each answer with question, kind, abstained and the fields it carries.
+static JsonObject WireEvaluate(EvaluateResult r) => new()
+{
+    ["id"] = r.Id,
+    ["verdicts"] = new JsonArray(r.Verdicts.Select(v => (JsonNode)new JsonObject
+    {
+        ["item"] = v.Item,
+        ["answers"] = new JsonArray(v.Answers.Select(a => (JsonNode)WireAnswer(a)).ToArray()),
+    }).ToArray()),
+    ["usage"] = new JsonObject { ["units"] = r.Usage.Units, ["unit_kind"] = r.Usage.UnitKind, ["units_counted"] = r.Usage.UnitsCounted },
+    ["call_id"] = r.CallId,
+    ["vendor"] = r.Vendor,
+    ["model"] = r.Model,
+    ["variant"] = r.Variant,
+    ["cost_usd"] = r.CostUsd,
+    ["fell_back"] = r.FellBack,
+    ["via"] = r.Via,
+};
+
+static JsonObject WireAnswer(Answer a)
+{
+    var o = new JsonObject { ["question"] = a.Question, ["kind"] = a.Kind };
+    if (a.Boolean is { } boolean)
+    {
+        o["boolean"] = boolean;
+    }
+    if (a.Probability is { } probability)
+    {
+        o["probability"] = probability;
+    }
+    if (a.Choice is { } choice)
+    {
+        o["choice"] = choice;
+    }
+    if (a.Probabilities is { } probabilities)
+    {
+        o["probabilities"] = new JsonObject(probabilities.Select(kv => KeyValuePair.Create(kv.Key, (JsonNode?)kv.Value)));
+    }
+    if (a.Confidence is { } confidence)
+    {
+        o["confidence"] = confidence;
+    }
+    if (a.Score is { } score)
+    {
+        o["score"] = score;
+    }
+    if (a.Level is { } level)
+    {
+        o["level"] = level;
+    }
+    o["abstained"] = a.Abstained;
+    if (a.Reason is { } reason)
+    {
+        o["reason"] = reason;
+    }
+    return o;
+}
+
+// WireOcr is the ocr answer of R18: each page's index and markdown, and the pages processed.
+static JsonObject WireOcr(OcrResult r) => new()
+{
+    ["pages"] = new JsonArray(r.Pages.Select(p => (JsonNode)new JsonObject { ["index"] = p.Index, ["markdown"] = p.Markdown }).ToArray()),
+    ["pages_processed"] = r.Usage.PagesProcessed,
+    ["call_id"] = r.CallId,
+    ["vendor"] = r.Vendor,
+    ["model"] = r.Model,
+    ["variant"] = r.Variant,
+    ["cost_usd"] = r.CostUsd,
+    ["fell_back"] = r.FellBack,
+    ["via"] = r.Via,
 };
 
 // InSpan runs run inside a new activity that is a child of m["active_span"] (R15): the same trace id and flags, its
