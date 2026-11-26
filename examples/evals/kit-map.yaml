@@ -1,0 +1,18 @@
+# Copyright 2026 The bobr Authors
+# SPDX-License-Identifier: Apache-2.0
+
+# The mapping of kit-results.json, a home-grown kit's results, for the json importer:
+# bobr eval import --format json --file examples/evals/kit-results.json --map examples/evals/kit-map.yaml
+#
+# Each path is dotted, from an item; a segment of digits indexes an array. Every name here is invented.
+run: reply-check
+items: items
+case_id: id
+candidate_value: small-1
+output: answer.text
+cost_usd: cost
+latency_ms: ms
+score: grade.score
+scores:
+  - {name: score, value: grade.score}
+  - {name: passed, pass: grade.pass}

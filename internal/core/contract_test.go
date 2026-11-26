@@ -927,7 +927,7 @@ func TestSpecsHaveNoEmptyBlocks(t *testing.T) {
 		KindPromptLabels: `{"labels":{"production":1}}`,
 
 		// evals: rubric, judge, suite
-		KindRubric: `{"criteria":[{"name":"c1","question":"q","choices":[{"key":"yes","score":1}],"ordinal":false}],"calibration":{}}`,
+		KindRubric: `{"criteria":[{"name":"c1","question":"q","choices":[{"key":"yes","score":1},{"key":"no","score":0}],"ordinal":false}],"calibration":{}}`,
 		KindJudge:  `{"rubric":"r1","kind":"classify","model":"m1"}`,
 		KindSuite:  `{"operation":"o1","dataset":"d1","scorers":[{"name":"s1","type":"regex","pattern":"x"}],"gate":{}}`,
 
