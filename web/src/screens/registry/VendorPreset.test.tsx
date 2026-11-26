@@ -1,0 +1,219 @@
+// Copyright 2026 The bobr Authors
+// SPDX-License-Identifier: Apache-2.0
+
+import { describe, expect, it } from 'vitest';
+import { screen, waitFor, within } from '@testing-library/react';
+import type { ApiRequest } from '../../api/client';
+import type { FixtureRoute } from '../../fixtures/transport';
+import { renderWithApp } from '../../test/render';
+import { ADAPTERS, PRESETS } from './fixtures';
+import { buildSpec, type PresetForm } from './VendorPreset';
+
+const obj = (name: string, spec: unknown, version = 1) => ({
+  project: 'demo', kind: 'vendor', name, version, spec, updated_at: '2026-11-20T10:00:00Z', updated_by: 'ana@example.com',
+});
+
+const VENDORS = [obj('fake-a', { adapter: 'openai', base_url: 'https://fake-a.example.com/v1' })];
+
+const admin: FixtureRoute = {
+  method: 'GET', path: '/admin/v1/me', reply: () => ({ body: { project: 'demo', name: 'ana@example.com', kind: 'user', role: 'admin' } }),
+};
+
+// routes answer the registry's lists (vendors only), the presets and adapters, and record each vendor write.
+function routes(writes: ApiRequest[], vendors = VENDORS): FixtureRoute[] {
+  return [
+    admin,
+    { method: 'GET', path: /^\/admin\/v1\/objects\/([a-z]+)$/, reply: (_req, m) => ({ body: m![1] === 'vendor' ? vendors : [] }) },
+    { method: 'GET', path: '/admin/v1/presets', reply: () => ({ body: PRESETS }) },
+    { method: 'GET', path: '/admin/v1/adapters', reply: () => ({ body: ADAPTERS }) },
+    {
+      method: 'PUT',
+      path: /^\/admin\/v1\/objects\/vendor\/([^/]+)$/,
+      reply: (req, m) => {
+        writes.push(req);
+        const body = JSON.parse(req.body!);
+        return {
+          body: {
+            object: obj(m![1], body.spec),
+            change: {
+              id: req.query.get('dry_run') === 'true' ? 0 : 99, project: 'demo', kind: 'vendor', name: m![1], version: 1, before: null, after: body.spec,
+              reason: req.headers['X-Bobr-Reason'], actor: 'ana@example.com', actor_kind: 'user', created_at: '2026-11-23T12:00:00Z',
+            },
+          },
+        };
+      },
+    },
+  ];
+}
+
+// open renders the Vendors screen as an admin and opens "Add from preset" on preset.
+async function open(writes: ApiRequest[] = [], preset?: string) {
+  const app = renderWithApp({ routes: routes(writes), hash: '#/vendors' });
+  await app.user.click(await screen.findByRole('button', { name: 'Add from preset' }));
+  const select = (await screen.findByLabelText('Preset')) as HTMLSelectElement;
+  if (preset) await app.user.selectOptions(select, preset);
+  return { ...app, select };
+}
+
+const value = (label: string) => (screen.getByLabelText(label) as HTMLInputElement | HTMLSelectElement).value;
+const specOf = (req: ApiRequest) => JSON.parse(req.body!).spec;
+
+describe('vendors: add from a preset', () => {
+  it('offers the 20 presets', async () => {
+    const { select } = await open();
+    const options = within(select).getAllByRole('option') as HTMLOptionElement[];
+    expect(options.map((o) => o.value)).toEqual(PRESETS.map((p) => p.name));
+    expect(options).toHaveLength(20);
+    expect(options.find((o) => o.value === 'groq')?.textContent).toBe('groq - openai');
+    const docs = screen.getByRole('link', { name: 'https://docs.anthropic.com/en/api/overview' });
+    expect(docs.getAttribute('href')).toBe('https://docs.anthropic.com/en/api/overview');
+    expect(docs.getAttribute('target')).toBe('_blank');
+    expect(docs.getAttribute('rel')).toBe('noreferrer');
+    expect(screen.getByText(/bobr vendor key set <name> --value -/)).toBeTruthy();
+  });
+
+  it('fills the spec from a preset and saves it with a reason', async () => {
+    const writes: ApiRequest[] = [];
+    const { user, calls } = await open(writes, 'groq');
+    expect(value('Base URL')).toBe('https://api.groq.com/openai/v1');
+    expect(screen.getByText(/Types: chat, transcription/)).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'https://console.groq.com/docs/api-reference' }).getAttribute('href')).toBe('https://console.groq.com/docs/api-reference');
+    expect(value('Thinking field')).toBe('reasoning_effort'); // the preset's dialect
+    await user.type(screen.getByLabelText('Name'), 'my-groq');
+    expect(screen.getByText(/bobr vendor key set my-groq --value -/)).toBeTruthy();
+    await user.type(screen.getByLabelText('Reason'), 'add groq');
+    expect(screen.getByRole('button', { name: 'Save' }).hasAttribute('disabled')).toBe(true);
+
+    await user.click(screen.getByRole('button', { name: 'Check' }));
+    expect(await screen.findByText('Created')).toBeTruthy();
+    expect(writes).toHaveLength(1);
+    expect(writes[0].path).toBe('/admin/v1/objects/vendor/my-groq');
+    expect(writes[0].query.get('dry_run')).toBe('true');
+    expect(writes[0].headers['X-Bobr-Reason']).toBe('add groq');
+    expect(JSON.parse(writes[0].body!).expected_version).toBe(0);
+    // groq's dialect, thinking reasoning_effort, is the default, so the spec leaves it out.
+    expect(specOf(writes[0])).toEqual({ adapter: 'openai', base_url: 'https://api.groq.com/openai/v1', key_ref: 'my-groq' });
+
+    const lists = calls.filter((c) => c.method === 'GET' && c.path === '/admin/v1/objects/vendor').length;
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(writes).toHaveLength(2));
+    expect(writes[1].query.get('dry_run')).toBeNull();
+    expect(writes[1].headers['X-Bobr-Reason']).toBe('add groq');
+    expect(specOf(writes[1])).toEqual(specOf(writes[0]));
+    await waitFor(() => expect(screen.queryByLabelText('Preset')).toBeNull());
+    await waitFor(() => expect(calls.filter((c) => c.method === 'GET' && c.path === '/admin/v1/objects/vendor').length).toBe(lists + 1));
+  });
+
+  it('needs a reason and a valid name', async () => {
+    const writes: ApiRequest[] = [];
+    const { user } = await open(writes);
+    await user.type(screen.getByLabelText('Name'), 'my-vendor');
+    await user.click(screen.getByRole('button', { name: 'Check' }));
+    expect(await screen.findByText('Say why you make this change.')).toBeTruthy();
+    await user.clear(screen.getByLabelText('Name'));
+    await user.type(screen.getByLabelText('Name'), 'My Vendor');
+    await user.type(screen.getByLabelText('Reason'), 'add it');
+    await user.click(screen.getByRole('button', { name: 'Check' }));
+    expect(await screen.findByText(/A name is 1 to 128 characters/)).toBeTruthy();
+    expect(screen.queryByText('Say why you make this change.')).toBeNull();
+    expect(writes).toHaveLength(0);
+  });
+
+  it('shows region and service for aws_sigv4', async () => {
+    const writes: ApiRequest[] = [];
+    const { user } = await open(writes, 'bedrock');
+    expect(value('Auth')).toBe('aws_sigv4');
+    expect(screen.getByLabelText('Region')).toBeTruthy();
+    expect(screen.getByLabelText('Service').getAttribute('placeholder')).toBe('bedrock');
+    expect(screen.queryByLabelText('Key header')).toBeNull();
+    await user.type(screen.getByLabelText('Name'), 'my-bedrock');
+    await user.type(screen.getByLabelText('Reason'), 'add bedrock');
+    await user.click(screen.getByRole('button', { name: 'Check' }));
+    expect(await screen.findByText('A region is needed for this auth or platform.')).toBeTruthy();
+    expect(writes).toHaveLength(0);
+
+    await user.type(screen.getByLabelText('Region'), 'us-east-1');
+    await user.click(screen.getByRole('button', { name: 'Check' }));
+    await waitFor(() => expect(writes).toHaveLength(1));
+    expect(specOf(writes[0])).toEqual({
+      adapter: 'bedrock', base_url: 'https://bedrock-runtime.us-east-1.amazonaws.com', key_ref: 'my-bedrock', auth: 'aws_sigv4', region: 'us-east-1',
+    });
+  });
+
+  it('shows platform, region and project for vertex', async () => {
+    const { user, select } = await open([], 'vertex-gemini');
+    expect(value('Platform')).toBe('vertex');
+    expect(value('Auth')).toBe('google_service_account');
+    expect(screen.getByLabelText('Region')).toBeTruthy();
+    expect(screen.getByLabelText('Project')).toBeTruthy();
+    expect(screen.getByText('Empty: the project_id of the service account key.')).toBeTruthy();
+
+    await user.selectOptions(select, 'gemini');
+    expect(value('Platform')).toBe('ai_studio');
+    expect(value('Auth')).toBe('header');
+    expect(screen.queryByLabelText('Region')).toBeNull();
+    expect(screen.queryByLabelText('Project')).toBeNull();
+
+    await user.selectOptions(select, 'vertex-anthropic');
+    expect(value('Platform')).toBe('vertex');
+    await user.selectOptions(screen.getByLabelText('Platform'), 'Anthropic API');
+    expect(value('Platform')).toBe('');
+  });
+
+  it('shows dialect fields only for openai', async () => {
+    const writes: ApiRequest[] = [];
+    const { user, select } = await open(writes, 'openrouter');
+    expect(value('Thinking field')).toBe('reasoning');
+    expect(value('Stream usage')).toBe('include_usage');
+    expect(value('Cost field')).toBe('openrouter');
+
+    await user.selectOptions(select, 'mistral');
+    expect(screen.queryByLabelText('Thinking field')).toBeNull();
+    expect(screen.queryByLabelText('Stream usage')).toBeNull();
+    expect(screen.queryByLabelText('Cost field')).toBeNull();
+
+    await user.selectOptions(select, 'openrouter');
+    await user.type(screen.getByLabelText('Name'), 'my-router');
+    await user.type(screen.getByLabelText('Reason'), 'add openrouter');
+    await user.click(screen.getByRole('button', { name: 'Check' }));
+    await waitFor(() => expect(writes).toHaveLength(1));
+    expect(specOf(writes[0]).dialect).toEqual({ thinking: 'reasoning', cost_field: 'openrouter' });
+  });
+
+  it('shows platform, region and auth under the adapter', async () => {
+    const vendors = [
+      obj('fake-v', { adapter: 'gemini', base_url: 'https://us-central1-aiplatform.googleapis.com', platform: 'vertex', region: 'us-central1' }),
+      obj('fake-w', { adapter: 'bedrock', base_url: 'https://bedrock-runtime.us-east-1.amazonaws.com', auth: 'aws_sigv4', region: 'us-east-1' }),
+      obj('fake-x', { adapter: 'openai', base_url: 'https://fake-x.example.com/v1', auth: 'header' }),
+    ];
+    renderWithApp({ routes: routes([], vendors), hash: '#/vendors' });
+    const row = async (name: string) => (await screen.findByText(name)).closest('.rg-tr') as HTMLElement;
+    expect(within(await row('fake-v')).getByText('vertex · us-central1')).toBeTruthy();
+    expect(within(await row('fake-w')).getByText('aws_sigv4 · us-east-1')).toBeTruthy();
+    expect((await row('fake-x')).querySelector('.vf-sub')).toBeNull();
+  });
+});
+
+describe('vendors: buildSpec', () => {
+  const form: PresetForm = {
+    adapter: 'openai', base_url: 'https://api.example.com/v1', key_header: '', auth: 'header', platform: '', region: '', service: '', project: '', query: '',
+    dialect: { thinking: 'reasoning_effort', stream_usage: 'include_usage', cost_field: '' },
+  };
+
+  it('buildSpec leaves out what is not set', () => {
+    expect(buildSpec('my-v', form)).toEqual({ spec: { adapter: 'openai', base_url: 'https://api.example.com/v1', key_ref: 'my-v' } });
+    expect(buildSpec('my-v', { ...form, query: 'a=1\n\nb=2\n' })).toEqual({
+      spec: { adapter: 'openai', base_url: 'https://api.example.com/v1', key_ref: 'my-v', query: { a: '1', b: '2' } },
+    });
+    expect(buildSpec('my-v', { ...form, query: 'a=1\noops' })).toEqual({ problem: 'Static query line 2: write key=value.' });
+    expect(buildSpec('my-v', { ...form, dialect: { ...form.dialect!, stream_usage: 'always' } })).toEqual({
+      spec: { adapter: 'openai', base_url: 'https://api.example.com/v1', key_ref: 'my-v', dialect: { stream_usage: 'always' } },
+    });
+    expect(buildSpec('my-v', { ...form, key_header: 'api-key' })).toMatchObject({ spec: { key_header: 'api-key' } });
+    // A field the auth or platform does not take is left out even when it holds text.
+    expect(buildSpec('my-v', { ...form, region: 'us-east-1', service: 'bedrock', project: 'p1' })).toEqual({
+      spec: { adapter: 'openai', base_url: 'https://api.example.com/v1', key_ref: 'my-v' },
+    });
+    expect(buildSpec('my-v', { ...form, base_url: '' })).toHaveProperty('problem');
+  });
+});
