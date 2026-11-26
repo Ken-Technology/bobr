@@ -1,0 +1,20 @@
+{
+  "name": "batch_pages",
+  "description": "submit creates the job with no rows, adds the rows in pages of at most page_rows rows, then starts it.",
+  "needs": ["batch"],
+  "steps": [
+    {"sdk": {"op": "batch_submit", "operation": "support.reply", "within": "4h", "page_rows": 2,
+             "rows": [
+               {"custom_id": "r1", "request": {"messages": [{"role": "user", "content": [{"type": "text", "text": "Say hi"}]}]}},
+               {"custom_id": "r2", "request": {"messages": [{"role": "user", "content": [{"type": "text", "text": "Say hi"}]}]}},
+               {"custom_id": "r3", "request": {"messages": [{"role": "user", "content": [{"type": "text", "text": "Say hi"}]}]}},
+               {"custom_id": "r4", "request": {"messages": [{"role": "user", "content": [{"type": "text", "text": "Say hi"}]}]}},
+               {"custom_id": "r5", "request": {"messages": [{"role": "user", "content": [{"type": "text", "text": "Say hi"}]}]}}]},
+     "expect": {"ok": true, "job_id": "<any>", "added": 5, "skipped": 0, "job": {"id": "<any>", "state": "running"}},
+     "save": {"job": "job_id"}},
+    {"expect_gateway": {"route": "POST /v1/batch/jobs", "count": 1}},
+    {"expect_gateway": {"route": "POST /v1/batch/jobs/{{job}}/rows", "count": 3}},
+    {"expect_gateway": {"route": "POST /v1/batch/jobs/{{job}}/start", "count": 1}},
+    {"expect_gateway": {"route": "POST /v1/batch/jobs/{{job}}/cancel", "count": 0}}
+  ]
+}

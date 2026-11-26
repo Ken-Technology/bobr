@@ -1,0 +1,13 @@
+{
+  "name": "batch_duplicate_skipped",
+  "description": "A row whose custom_id is already in the job is skipped and counted, not an error.",
+  "needs": ["batch"],
+  "steps": [
+    {"sdk": {"op": "batch_submit", "operation": "support.reply", "within": "4h", "page_rows": 2,
+             "rows": [
+               {"custom_id": "a", "request": {"messages": [{"role": "user", "content": [{"type": "text", "text": "Say hi"}]}]}},
+               {"custom_id": "b", "request": {"messages": [{"role": "user", "content": [{"type": "text", "text": "Say hi"}]}]}},
+               {"custom_id": "a", "request": {"messages": [{"role": "user", "content": [{"type": "text", "text": "Say hi"}]}]}}]},
+     "expect": {"ok": true, "added": 2, "skipped": 1, "job": {"state": "running"}}}
+  ]
+}
