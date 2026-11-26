@@ -280,13 +280,15 @@ type LaneTotals struct {
 	Attempts          int64   `json:"attempts"` // ledger rows recorded on this lane
 	CostUSD           float64 `json:"cost_usd"`
 	SyncEquivalentUSD float64 `json:"sync_equivalent_usd"`
+	SavingsUSD        float64 `json:"savings_usd"` // SyncEquivalentUSD - CostUSD, on read; never stored
 	SupersededUSD     float64 `json:"superseded_usd"`
+	UnpricedLane      bool    `json:"unpriced_lane,omitempty"` // an attempt ran on an entry with no price: billed at the model's, it saved nothing
 }
 
 // BatchTotals is what batch_jobs.totals holds.
 type BatchTotals struct {
 	CostUSD           float64               `json:"cost_usd"`
-	SyncEquivalentUSD float64               `json:"sync_equivalent_usd"` // the same usage at the sync price; 0 until savings are built
+	SyncEquivalentUSD float64               `json:"sync_equivalent_usd"` // the same usage at the sync price; superseded attempts add none
 	SupersededUSD     float64               `json:"superseded_usd"`      // billed answers that came after the row was answered: the hedge tax
 	ByLane            map[string]LaneTotals `json:"by_lane"`
 }
@@ -309,7 +311,7 @@ type BatchJob struct {
 	ByLane            map[string]LaneTotals `json:"by_lane"` // never null: {} before any row ran
 	CostUSD           float64               `json:"cost_usd"`
 	SyncEquivalentUSD float64               `json:"sync_equivalent_usd"`
-	SavingsUSD        float64               `json:"savings_usd"` // SyncEquivalentUSD - CostUSD when SyncEquivalentUSD > 0, else 0
+	SavingsUSD        float64               `json:"savings_usd"` // SyncEquivalentUSD - CostUSD; negative when the job cost more than sync
 	SupersededUSD     float64               `json:"superseded_usd"`
 	CancelReason      string                `json:"cancel_reason,omitempty"`
 	CreatedAt         time.Time             `json:"created_at"`
