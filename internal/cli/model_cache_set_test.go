@@ -179,6 +179,10 @@ func TestModelCacheSetHelp(t *testing.T) {
 			t.Errorf("model cache set --help has no %q:\n%s", want, out)
 		}
 	}
+	// A rule flag left out leaves its rule as it is, so the help shows no default for --ttl and --long-ttl.
+	if strings.Contains(out, "(default 0s)") {
+		t.Errorf("model cache set --help shows a default of 0s:\n%s", out)
+	}
 }
 
 // The rules the command writes reach the wire: with affinity header:x-affinity on fake-a, a call that carries a

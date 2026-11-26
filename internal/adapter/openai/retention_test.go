@@ -97,3 +97,12 @@ func TestRetentionCallerWins(t *testing.T) {
 		t.Fatalf("another format: prompt_cache_retention %v (present %v), want 24h", v, ok)
 	}
 }
+
+// A privacy claim's own prompt_cache_retention (Target.ExtraBody) is never replaced by the long lifetime.
+func TestRetentionPrivacyClaimWins(t *testing.T) {
+	tg := retentionTarget(retentionLongRules())
+	tg.ExtraBody = map[string]json.RawMessage{"prompt_cache_retention": json.RawMessage(`"in_memory"`)}
+	if v, ok := retentionField(t, retentionReq(3600), tg); !ok || v != "in_memory" {
+		t.Fatalf("prompt_cache_retention %v (present %v), want the privacy claim's in_memory", v, ok)
+	}
+}

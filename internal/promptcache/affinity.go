@@ -47,17 +47,25 @@ func (a affinityHeaders) Rerank(ctx context.Context, t core.Target, req *core.Re
 	return a.inner.Rerank(ctx, t, req)
 }
 
+// maxAffinityHeaderKey is the longest prompt-cache key sent in a header. A longer key goes in the body only.
+const maxAffinityHeaderKey = 256
+
 // withAffinity returns t with the request's prompt-cache key in the header the target's rules name, or
 // t unchanged when there is no key or the rules name no header. It never writes into t.Headers, which
 // is shared with the caller: the new header goes into a copy, and a header of the same name in another
 // case is left out of the copy, so the vendor gets one value.
+//
+// The key comes from the caller, so t is also left unchanged when the key is not a plain header value
+// (longer than 256 bytes, or a byte outside 0x20 to 0x7e: the HTTP client refuses a control character
+// and fails the call before it leaves), and when the header is the one that carries the vendor key.
+// The key still goes in the body.
 func withAffinity(t core.Target, req *core.Request) core.Target {
 	if req == nil || req.PromptCacheKey == "" {
 		return t
 	}
 	rules := t.Route.CacheRules(t.Adapter)
 	name, ok := strings.CutPrefix(rules.Affinity, core.AffinityHeaderPrefix)
-	if !ok || name == "" {
+	if !ok || name == "" || strings.EqualFold(name, vendorKeyHeader(t)) || !plainHeaderValue(req.PromptCacheKey) {
 		return t
 	}
 	headers := make(map[string]string, len(t.Headers)+1)
@@ -70,4 +78,29 @@ func withAffinity(t core.Target, req *core.Request) core.Target {
 	headers[name] = req.PromptCacheKey
 	t.Headers = headers
 	return t
+}
+
+// vendorKeyHeader is the header the target's vendor key goes in: the vendor's key_header, else the
+// adapter's default, else Authorization.
+func vendorKeyHeader(t core.Target) string {
+	if t.KeyHeader != "" {
+		return t.KeyHeader
+	}
+	if info, ok := core.LookupAdapter(t.Adapter); ok && info.KeyHeader != "" {
+		return info.KeyHeader
+	}
+	return "Authorization"
+}
+
+// plainHeaderValue reports whether key is at most maxAffinityHeaderKey bytes of printable ASCII.
+func plainHeaderValue(key string) bool {
+	if len(key) > maxAffinityHeaderKey {
+		return false
+	}
+	for i := 0; i < len(key); i++ {
+		if key[i] < 0x20 || key[i] > 0x7e {
+			return false
+		}
+	}
+	return true
 }

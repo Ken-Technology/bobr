@@ -50,6 +50,8 @@ func runModelCacheSet(ctx context.Context, env Env, args []string) int {
 	}
 	ttl := fs.Duration("ttl", 0, "how long the vendor keeps an entry at its default lifetime, in whole seconds (5m)")
 	longTTL := fs.Duration("long-ttl", 0, "how long the vendor keeps an entry at its longer lifetime, in whole seconds (1h); 0 for none")
+	// A rule flag left out leaves its rule as it is, so the help shows no default for these two.
+	fs.Lookup("ttl").DefValue, fs.Lookup("long-ttl").DefValue = "", ""
 	readableAt := fs.String("readable-at", "", "when a write becomes readable to other calls: end or first_byte")
 	affinity := fs.String("affinity", "", "how a call asks for the replica that holds its cache: prompt_cache_key, header:<name> or none")
 	clearRules := fs.Bool("clear", false, "start from empty rules; with no rule flag, remove the rules so the adapter's defaults apply")

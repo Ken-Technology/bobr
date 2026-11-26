@@ -8,6 +8,7 @@ import (
 	"maps"
 	"net/http"
 	"reflect"
+	"strings"
 	"testing"
 
 	"github.com/Ken-Technology/bobr/internal/adapter/openai"
@@ -147,6 +148,59 @@ func TestAffinityOtherRules(t *testing.T) {
 	}
 }
 
+// A key that is not a plain header value (a control character, a byte above 0x7e, or more than 256 bytes) goes
+// in the body only: the HTTP client refuses such a header and fails the call before it leaves.
+func TestAffinityKeyNotAHeaderValue(t *testing.T) {
+	for name, key := range map[string]string{
+		"a control character": "a\x01b",
+		"a newline":           "a\nb",
+		"DEL":                 "a\x7fb",
+		"a non-ASCII byte":    "caf\u00e9",
+		"300 bytes":           strings.Repeat("k", 300),
+	} {
+		rec := affinityBoth(t, affinityTarget(map[string]string{"x-keep": "1"}), affinityReq(key))
+		for i, got := range rec.targets {
+			if !maps.Equal(got.Headers, map[string]string{"x-keep": "1"}) {
+				t.Errorf("%s, call %d: headers %q, want x-keep only", name, i, got.Headers)
+			}
+		}
+	}
+
+	// 256 printable bytes are still sent.
+	key := strings.Repeat("k", 256)
+	rec := affinityBoth(t, affinityTarget(nil), affinityReq(key))
+	for i, got := range rec.targets {
+		if got.Headers["x-affinity"] != key {
+			t.Errorf("a 256-byte key, call %d: headers %q, want it in x-affinity", i, got.Headers)
+		}
+	}
+}
+
+// The header that carries the vendor key is never replaced by the affinity key: the vendor's own key_header,
+// or the adapter's default when it has none.
+func TestAffinityNeverReplacesKeyHeader(t *testing.T) {
+	tg := affinityTarget(map[string]string{"x-keep": "1"})
+	tg.KeyHeader = "X-Vendor-Key"
+	tg.Route.PromptCacheRules.Affinity = "header:x-vendor-key"
+	rec := affinityBoth(t, tg, affinityReq("k1"))
+	for i, got := range rec.targets {
+		if !maps.Equal(got.Headers, map[string]string{"x-keep": "1"}) {
+			t.Errorf("the vendor's key_header, call %d: headers %v, want x-keep only", i, got.Headers)
+		}
+	}
+
+	// No key_header: the openai adapter's key goes in Authorization. (Validate refuses this rule; the wrapper
+	// does not rely on it.)
+	tg = affinityTarget(map[string]string{"x-keep": "1"})
+	tg.Route.PromptCacheRules.Affinity = "header:authorization"
+	rec = affinityBoth(t, tg, affinityReq("k1"))
+	for i, got := range rec.targets {
+		if !maps.Equal(got.Headers, map[string]string{"x-keep": "1"}) {
+			t.Errorf("the adapter's default, call %d: headers %v, want x-keep only", i, got.Headers)
+		}
+	}
+}
+
 func TestAffinityPassesThrough(t *testing.T) {
 	rec := &affinityRecorder{}
 	ad := AffinityHeaders(rec)
@@ -200,5 +254,21 @@ func TestAffinityHeaderOnTheWire(t *testing.T) {
 	}
 	if got := reqs[0].Header.Get("x-affinity"); got != "k1" {
 		t.Fatalf("x-affinity %q, want k1", got)
+	}
+
+	// A key with a control character still reaches the vendor, in the body only, and gets an answer.
+	resp, err := AffinityHeaders(openai.New(http.DefaultClient)).Chat(context.Background(), tg, affinityReq("a\x01b"))
+	if err != nil {
+		t.Fatalf("a key with a control character: %v", err)
+	}
+	if resp == nil || len(resp.Content) == 0 {
+		t.Fatalf("a key with a control character: no answer: %+v", resp)
+	}
+	reqs = fv.Requests()
+	if len(reqs) != 2 {
+		t.Fatalf("the fake vendor got %d requests, want 2", len(reqs))
+	}
+	if got, ok := reqs[1].Header["X-Affinity"]; ok {
+		t.Fatalf("a key with a control character went in x-affinity: %q", got)
 	}
 }

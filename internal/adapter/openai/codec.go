@@ -296,10 +296,12 @@ func EncodeRequest(req *core.Request, t core.Target) ([]byte, error) {
 	if req.PromptCacheKey != "" {
 		out["prompt_cache_key"] = req.PromptCacheKey
 	}
-	// cache: a hint above 5 minutes asks for the vendor's long lifetime, when its rules have one. A caller who
-	// wrote its own prompt_cache_retention in an OpenAI body keeps it: the Extra loop below writes it.
+	// cache: a hint above 5 minutes asks for the vendor's long lifetime, when its rules have one. A privacy
+	// claim's own prompt_cache_retention, and a caller's in an OpenAI body, are kept: the ExtraBody merge and the
+	// Extra loop below write them.
 	if asksLongCache(req) && t.Route.CacheRules(t.Adapter).LongTTLSeconds > 0 {
-		if _, own := req.Extra["prompt_cache_retention"]; !own || !same {
+		_, claim := t.ExtraBody["prompt_cache_retention"]
+		if _, own := req.Extra["prompt_cache_retention"]; !claim && (!own || !same) {
 			out["prompt_cache_retention"] = "24h"
 		}
 	}
