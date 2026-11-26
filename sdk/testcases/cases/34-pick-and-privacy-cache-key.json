@@ -1,0 +1,18 @@
+{
+  "name": "pick_and_privacy_cache_key",
+  "description": "The config cache keys on the pick and the privacy requirement: each call falls back only on the config resolved for exactly its own.",
+  "steps": [
+    {"sdk": {"op": "resolve", "operation": "support.pickable", "pick": "alt-1"}, "expect": {"ok": true, "resolved": {"model_name": "alt-1"}}},
+    {"sdk": {"op": "resolve", "operation": "support.pickable"}, "expect": {"ok": true, "resolved": {"model_name": "small-1"}}},
+    {"gateway": "stop"},
+    {"sdk": {"op": "call", "operation": "support.pickable", "pick": "alt-1", "messages": [{"role": "user", "content": "Say hi"}]},
+     "expect": {"ok": true, "via": "direct", "model": "alt-1", "payer": "", "privacy": ""}},
+    {"sdk": {"op": "call", "operation": "support.pickable", "messages": [{"role": "user", "content": "Say hi"}]},
+     "expect": {"ok": true, "via": "direct", "model": "small-1"}},
+    {"sdk": {"op": "call", "operation": "support.pickable", "pick": "small-1", "messages": [{"role": "user", "content": "Say hi"}]},
+     "expect": {"ok": false, "error": {"code": "gateway_unreachable", "status": 0}}},
+    {"sdk": {"op": "call", "operation": "support.pickable", "privacy": {"zdr": true}, "messages": [{"role": "user", "content": "Say hi"}]},
+     "expect": {"ok": false, "error": {"code": "gateway_unreachable", "status": 0}}},
+    {"expect_vendor": {"count": 2}}
+  ]
+}

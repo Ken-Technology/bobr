@@ -4,7 +4,7 @@
 import { describe, expect, it } from 'vitest';
 import type { CallRow } from '../../api/types';
 import { parseFilter } from '../../ui/filter';
-import { CALL_FACETS, callQuery, errorWords, finishNote, groupCalls } from './calls';
+import { CALL_FACETS, callQuery, errorWords, finishNote, groupCalls, outcomeOf, span } from './calls';
 
 const A = '0193a1b2-0000-7000-8000-00000000000a';
 const B = '0193a1b2-0000-7000-8000-00000000000b';
@@ -22,6 +22,7 @@ describe('groupCalls', () => {
     const groups = groupCalls([A2, A1, B1]);
     expect(groups).toHaveLength(2);
     expect(groups[0].latest).toBe(A2);
+    expect(groups[0].first).toBe(A1);
     expect(groups[0].cost).toBeCloseTo(0.0163, 10);
     expect(groups[1].latest).toBe(B1);
     expect(groups[1].cost).toBeCloseTo(0.0123, 10);
@@ -32,10 +33,35 @@ describe('groupCalls', () => {
   });
 });
 
+describe('span', () => {
+  it('runs from the first attempt\'s start to the end of the last', () => {
+    const first = row({ started_at: '2026-11-23T11:58:00Z', latency_ms: 180 });
+    const last = row({ started_at: '2026-11-23T11:58:00.220Z', latency_ms: 574 });
+    expect(span(first, last)).toBe(794);
+    expect(span(last, last)).toBe(574);
+  });
+
+  it('is the last attempt\'s latency without start times', () => {
+    expect(span(row({}), row({ latency_ms: 574 }))).toBe(574);
+  });
+});
+
+describe('outcomeOf', () => {
+  it('is how the call\'s last attempt ended', () => {
+    expect(outcomeOf(row({ status: 'ok' }))).toBe('ok');
+    expect(outcomeOf(row({ status: 'error' }))).toBe('failed');
+    expect(outcomeOf(row({ status: 'refused' }))).toBe('refused');
+  });
+});
+
 describe('callQuery', () => {
   it('counts tiers from 0 and sends a date as its UTC midnight', () => {
     expect(callQuery({ tier: '2', since: '2026-11-20', until: '2026-11-21T08:00:00Z', model: 'm' }))
       .toEqual({ tier: 1, since: '2026-11-20T00:00:00Z', until: '2026-11-21T08:00:00Z', model: 'm' });
+  });
+
+  it('leaves out outcome, which the list reads from the rows', () => {
+    expect(callQuery({ outcome: 'failed', model: 'm' })).toEqual({ model: 'm' });
   });
 
   it('sends every facet and leaves out empty values', () => {
