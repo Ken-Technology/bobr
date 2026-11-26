@@ -12,7 +12,8 @@ import (
 
 // Resolver wraps inner with the budgets' resolver step: a config that an enforced hard budget can
 // match gets no_direct_fallback, so an SDK never calls a vendor directly for it while the gateway is
-// down, and an outage cannot bypass a hard budget. With no store it returns inner.
+// down, and an outage cannot bypass a hard budget; and a call that the budgets leave no vendor runs on
+// the cheaper model a spent budget or its operation names (switch.go). With no store it returns inner.
 func (s *Service) Resolver(inner core.Resolver) core.Resolver {
 	if s.store == nil {
 		return inner
@@ -34,16 +35,20 @@ func (r *resolver) Unwrap() core.Resolver { return r.inner }
 // it to make the step panic.
 var testResolverHook func()
 
-// Resolve calls inner once. An error, a nil answer or one that already has no_direct_fallback comes back
-// as it is. Otherwise the answer is a copy with no_direct_fallback set when an enforced hard budget can
-// match it, or the inner answer itself. A panic in this step is logged at Warn and answers the inner
-// answer unchanged: the budgets never fail a resolve.
+// Resolve calls inner once. An error or a nil answer comes back as it is. Otherwise the first answer is
+// the inner one when it already has no_direct_fallback, else a copy with no_direct_fallback set when an
+// enforced hard budget can match it, or the inner answer itself. Then the switch step (switch.go) may
+// resolve the call again on a cheaper model and answer that instead. A panic in either step is logged
+// at Warn and answers what the steps before it built: the budgets never fail a resolve.
 func (r *resolver) Resolve(ctx context.Context, snap *core.Snapshot, in core.ResolveInput) (*core.Resolved, error) {
 	res, err := r.inner.Resolve(ctx, snap, in)
-	if err != nil || res == nil || res.NoDirectFallback {
+	if err != nil || res == nil {
 		return res, err
 	}
-	return r.s.noDirectFallback(snap, res), nil
+	if !res.NoDirectFallback {
+		res = r.s.noDirectFallback(snap, res)
+	}
+	return r.switchCall(ctx, snap, in, res), nil
 }
 
 // noDirectFallback answers res, or a copy of it with NoDirectFallback set when an enforced hard budget

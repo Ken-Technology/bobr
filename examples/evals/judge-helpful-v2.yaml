@@ -1,0 +1,10 @@
+# Copyright 2026 The bobr Authors
+# SPDX-License-Identifier: Apache-2.0
+
+# Version 2 of the judge helpful from demo.yaml: the same judge with max_tokens raised from 400 to 500.
+# Apply it after demo.yaml to make version 2, then re-score a run with the new judge:
+# bobr apply examples/evals/judge-helpful-v2.yaml --reason "helpful judge v2"
+# bobr eval rescore <run>
+kind: judge
+name: helpful
+spec: {rubric: helpful, kind: classify, model: judge-1, max_tokens: 500, temperature: 0, reasoning: true}

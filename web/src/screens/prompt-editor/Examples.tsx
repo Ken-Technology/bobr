@@ -54,7 +54,7 @@ export function Examples({ spec, onChange }: {
         <p className="pe-note">No examples yet. An example is a set of sample values the render check fills the template with.</p>
       ) : (
         <div className="pe-scroll-x">
-          <table className="pe-table" aria-label="Examples">
+          <table className="pe-table pe-etable" aria-label="Examples">
             <thead>
               <tr>
                 <th>Name</th>
@@ -71,7 +71,7 @@ export function Examples({ spec, onChange }: {
                       <input className="input" aria-label={`Example ${n} name`} value={e.name} autoComplete="off" onChange={(ev) => set(i, { ...e, name: ev.target.value })} />
                     </td>
                     {names.map((name) => (
-                      <td key={name}>
+                      <td key={name} data-name={name}>
                         <input
                           className="input mono"
                           aria-label={`Example ${n} ${name}`}

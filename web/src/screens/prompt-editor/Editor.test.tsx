@@ -188,6 +188,27 @@ describe('prompt editor', () => {
     expect(body.spec.variables).toEqual([VARS[0], { name: 'customer_name', required: false, default: 'there', description: 'Who writes in' }]);
   });
 
+  // The card beside the template is too narrow for five columns: the declared table wraps each row to
+  // two lines (.pe-vtable) and hides the Default and Description headers, so those fields name themselves.
+  it('wraps declared variables, and names their default and description fields', async () => {
+    renderWithApp({ routes: editorFixtures(), hash: REPLY });
+    await editorOf('Template');
+    expect(screen.getByRole('table', { name: 'Variables' }).classList.contains('pe-vtable')).toBe(true);
+    expect(input('Variable 1 default').placeholder).toBe('Default');
+    expect(input('Variable 2 description').placeholder).toBe('Description');
+  });
+
+  // A phone has no room for a column per variable: the examples table wraps each example (.pe-etable)
+  // and hides the variable headers, so each value cell carries its variable's name (data-name) to show.
+  it('wraps examples, and names each value cell by its variable', async () => {
+    const { user } = renderWithApp({ routes: editorFixtures(), hash: REPLY });
+    await editorOf('Template');
+    await user.click(button('Add example'));
+    expect(screen.getByRole('table', { name: 'Examples' }).classList.contains('pe-etable')).toBe(true);
+    expect(input('Example 1 product').closest('td')?.dataset.name).toBe('product');
+    expect(input('Example 1 customer_name').closest('td')?.dataset.name).toBe('customer_name');
+  });
+
   it('declares the inferred variables, and removes a declared one', async () => {
     const { user } = renderWithApp({ routes: editorFixtures(), hash: '#/prompt-edit/support%2Ftriage' });
     await editorOf('Message 1');
@@ -256,6 +277,24 @@ describe('prompt editor', () => {
       type: 'text', text: V2.replace('You', 'We'), variables: VARS, description: 'Support replies', tags: ['support', 'replies'],
     });
     await waitFor(() => expect(location.hash).toBe('#/prompts/support%2Freply-system'));
+  });
+
+  // A locked prompt refuses a save below admin with 403 forbidden (internal/prompts/rules.go lockRule).
+  it('keeps the dialog and the draft when the prompt is locked', async () => {
+    const locked: FixtureRoute = {
+      method: 'PUT',
+      path: /^\/admin\/v1\/objects\/prompt\/([^/]+)$/,
+      reply: () => ({ status: 403, body: { error: { code: 'forbidden', message: 'prompt support/reply-system is locked; only an admin may change it or its labels' } } }),
+    };
+    const { user, calls } = renderWithApp({ routes: [locked, ...editorFixtures()], hash: REPLY });
+    const view = await editorOf('Template');
+    write(view, 'We', 0, 3);
+    await save(user, calls, 'Say we');
+    const dialog = screen.getByRole('complementary', { name: 'Save support/reply-system as v3' });
+    expect((await within(dialog).findByRole('alert')).textContent).toBe('prompt support/reply-system is locked; only an admin may change it or its labels');
+    expect(within(dialog).getByLabelText<HTMLInputElement>('Message').value).toBe('Say we');
+    expect(view.state.doc.toString()).toBe(V2.replace('You', 'We'));
+    expect(location.hash).toBe(REPLY);
   });
 
   it('starts a new prompt', async () => {

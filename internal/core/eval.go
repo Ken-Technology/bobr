@@ -857,6 +857,13 @@ type LabelStore interface {
 	SubmitLabel(ctx context.Context, k EvalKeys, project, itemID string, scores []Score, example *Case, a Audit) (*LabelItem, error)
 	SkipLabel(ctx context.Context, project, itemID, person string) error
 	LabelQueues(ctx context.Context, project string) ([]LabelQueue, error)
+
+	// GetLabelItem answers one item; an error wrapping ErrNotFound when there is none.
+	GetLabelItem(ctx context.Context, project, id string) (*LabelItem, error)
+	// ExpireLabel marks a pending item expired and clears its lock: its text is gone.
+	ExpireLabel(ctx context.Context, project, id string) error
+	// CountOnlineLabels counts the items of rubric created since then whose result belongs to an online run of suite.
+	CountOnlineLabels(ctx context.Context, project, rubric, suite string, since time.Time) (int, error)
 }
 
 // CalibrationStore holds calibrations. LatestCalibration answers an error wrapping ErrNotFound when

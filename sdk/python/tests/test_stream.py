@@ -637,13 +637,22 @@ def gap(h: BaseHTTPRequestHandler, n: int) -> None:
     h.wfile.flush()
 
 
-def slow_headers_after_first(h: BaseHTTPRequestHandler, n: int) -> None:
-    """The first stream at once; every later one waits 1.0 second before its headers."""
-    if n > 1:
-        time.sleep(1.0)
-    sse_headers(h)
-    h.wfile.write(text("fast") + DONE)
-    h.wfile.flush()
+HOLD = 10.0
+"""How long held_headers_after_first holds headers the test never releases: far past the client's 0.3 s, so
+only a client that waits for the headers gets them, and it fails the test instead of hanging it."""
+
+
+def held_headers_after_first(release: threading.Event) -> Callable[[BaseHTTPRequestHandler, int], None]:
+    """The first stream at once; every later one holds its headers until release is set, or for HOLD seconds."""
+
+    def handle(h: BaseHTTPRequestHandler, n: int) -> None:
+        if n > 1:
+            release.wait(HOLD)
+        sse_headers(h)
+        h.wfile.write(text("fast") + DONE)
+        h.wfile.flush()
+
+    return handle
 
 
 def read_stream(kind: str, url: str, times: int = 1) -> list[tuple[list[str], Result]]:
@@ -684,12 +693,15 @@ def test_header_wait_still_bounded(kind: str, monkeypatch: pytest.MonkeyPatch) -
     record_hooks(monkeypatch)
     record_writes(monkeypatch)
     calls = record_direct(monkeypatch)
-    with serve(slow_headers_after_first) as url:
-        start = time.monotonic()
-        # The first stream lifts its own body's timeout; the second, on the same client, still waits 0.3 s.
-        with pytest.raises(bobr.Timeout) as err:
-            read_stream(kind, url, times=2)
-        took = time.monotonic() - start
+    release = threading.Event()
+    with serve(held_headers_after_first(release)) as url:
+        # The first stream lifts its own body's timeout; the second, on the same client, still gives up after
+        # 0.3 s. The server holds its headers until the client has given up, so no clock decides the outcome:
+        # a client that waited for them would get them after HOLD seconds and raise nothing.
+        try:
+            with pytest.raises(bobr.Timeout) as err:
+                read_stream(kind, url, times=2)
+        finally:
+            release.set()  # the held handler ends now, so the server closes at once
     assert (err.value.code, err.value.status) == ("timeout", 0)
     assert calls == []
-    assert took < 0.9
