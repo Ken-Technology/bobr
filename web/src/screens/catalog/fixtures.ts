@@ -46,7 +46,9 @@ export const OFFERS: Offer[] = [
   offer('demo-c', 'nimbus/cirrus-1', { input: 0.4, output: 1.6 }, { context_window: 128000, max_output: 8000, linked_by: 'modelsdev', status: 'preview' }),
 ];
 
-export const REGISTRY: Record<string, string[]> = { 'acme/swift-3': ['swift-3'] };
+// REGISTRY is the project's models whose catalog is each identity: large-1 of the registry fixtures
+// (web/src/screens/registry/fixtures.ts) is acme/swift-3.
+export const REGISTRY: Record<string, string[]> = { 'acme/swift-3': ['large-1'] };
 
 // modelsAnswer is GET /admin/v1/catalog/models: q a part of the id, the other filters exact, sorted
 // by id, paged with limit (at most page) and a numeric cursor.
