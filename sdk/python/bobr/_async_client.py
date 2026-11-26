@@ -75,7 +75,7 @@ class AsyncClient:
 
     url: str  # no trailing slash
     key: str
-    tenant_keys: AsyncTenantKeys  # a tenant's own vendor keys: set, list, revoke
+    tenant_keys: AsyncTenantKeys  # a tenant's own vendor keys: set, set_mode, list, revoke
     picks: AsyncPicks  # stored picks: set, list, delete
     prompts: AsyncPrompts  # get and preload prompts (P1 to P5)
     batch: AsyncBatch  # batch jobs (R19): submit, open, plan and get
