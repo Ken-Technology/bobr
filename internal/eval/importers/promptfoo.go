@@ -5,11 +5,14 @@ package importers
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"math"
+	"slices"
 	"strconv"
 
 	"github.com/Ken-Technology/bobr/internal/core"
@@ -32,10 +35,12 @@ type pfFile struct {
 }
 
 type pfResult struct {
-	PromptIdx int             `json:"promptIdx"`
-	TestIdx   *int            `json:"testIdx"`
-	Provider  json.RawMessage `json:"provider"`
-	Response  *struct {
+	PromptIdx     int             `json:"promptIdx"`
+	TestIdx       *int            `json:"testIdx"`
+	RepeatIndex   *int            `json:"repeatIndex"`
+	RepeatGroupID string          `json:"repeatGroupId"`
+	Provider      json.RawMessage `json:"provider"`
+	Response      *struct {
 		Output json.RawMessage `json:"output"`
 		Cost   *float64        `json:"cost"`
 	} `json:"response"`
@@ -60,6 +65,9 @@ type pfGrade struct {
 
 // pfFailureError is promptfoo's ResultFailureReason.ERROR.
 const pfFailureError = 2
+
+// extMaxLatencyMS is the longest latency an importer takes, about 11 days.
+const extMaxLatencyMS = 1e9
 
 func (promptfoo) Read(_ context.Context, in Input) (*Batch, error) {
 	if in.Map != nil {
@@ -95,6 +103,14 @@ func (promptfoo) Read(_ context.Context, in Input) (*Batch, error) {
 		if err := json.Unmarshal(raw, &rs[i]); err != nil {
 			return nil, fmt.Errorf("result %d: %w", i, extDecodeErr(err, "not a promptfoo result"))
 		}
+		switch r := rs[i]; {
+		case r.TestIdx == nil:
+			return nil, fmt.Errorf("result %d: testIdx: missing", i)
+		case *r.TestIdx < 0:
+			return nil, fmt.Errorf("result %d: testIdx: out of range", i)
+		case !(r.LatencyMs >= 0 && r.LatencyMs <= extMaxLatencyMS):
+			return nil, fmt.Errorf("result %d: latencyMs: out of range", i)
+		}
 		prompts[rs[i].PromptIdx] = true
 	}
 
@@ -102,12 +118,10 @@ func (promptfoo) Read(_ context.Context, in Input) (*Batch, error) {
 	if run.Name == "" {
 		run.Name = "promptfoo"
 	}
+	caseIDs := pfCaseIDs(rs)
 	cands, cases := map[string]bool{}, map[string]bool{}
 	repeats := map[[2]string]int{}
 	for i, r := range rs {
-		if r.TestIdx == nil {
-			return nil, fmt.Errorf("result %d: testIdx: missing", i)
-		}
 		cand := pfProvider(r.Provider)
 		if cand == "" {
 			return nil, fmt.Errorf("result %d: provider: missing", i)
@@ -115,7 +129,7 @@ func (promptfoo) Read(_ context.Context, in Input) (*Batch, error) {
 		if len(prompts) > 1 {
 			cand += "#" + strconv.Itoa(r.PromptIdx)
 		}
-		caseID := "test-" + strconv.Itoa(*r.TestIdx)
+		caseID := caseIDs[i]
 		if !cands[cand] {
 			cands[cand] = true
 			run.Candidates = append(run.Candidates, cand)
@@ -128,6 +142,9 @@ func (promptfoo) Read(_ context.Context, in Input) (*Batch, error) {
 		res := core.EvalResult{CaseID: caseID, Candidate: cand, Repeat: repeats[key], Status: core.ResultOK,
 			LatencyMS: int64(math.Round(r.LatencyMs))}
 		repeats[key]++
+		if r.RepeatGroupID != "" && r.RepeatIndex != nil {
+			res.Repeat = *r.RepeatIndex
+		}
 		if r.Response != nil {
 			res.Output = extJSONOutput(r.Response.Output)
 			if r.Response.Cost != nil {
@@ -168,6 +185,40 @@ func pfProvider(raw json.RawMessage) string {
 		return p.ID
 	}
 	return p.Label
+}
+
+// pfCaseIDs answers the case id of each result, test-<testIdx>. promptfoo eval --repeat gives every
+// repeat of a test its own testIdx and marks the repeats of one test with the same repeatGroupId, so in
+// a file with groups a case is a group (or a testIdx outside any group), numbered in the order of its
+// smallest testIdx: the same test gets the same id with or without --repeat.
+func pfCaseIDs(rs []pfResult) []string {
+	ids := make([]string, len(rs))
+	for i, r := range rs {
+		ids[i] = "test-" + strconv.Itoa(*r.TestIdx)
+	}
+	if !slices.ContainsFunc(rs, func(r pfResult) bool { return r.RepeatGroupID != "" }) {
+		return ids
+	}
+	row := func(r pfResult) string {
+		if r.RepeatGroupID != "" {
+			return "g" + r.RepeatGroupID
+		}
+		return "t" + strconv.Itoa(*r.TestIdx)
+	}
+	low := map[string]int{} // the smallest testIdx of each row
+	for _, r := range rs {
+		if v, ok := low[row(r)]; !ok || *r.TestIdx < v {
+			low[row(r)] = *r.TestIdx
+		}
+	}
+	number := make(map[string]int, len(low))
+	for n, k := range slices.SortedFunc(maps.Keys(low), func(a, b string) int { return cmp.Or(cmp.Compare(low[a], low[b]), cmp.Compare(a, b)) }) {
+		number[k] = n
+	}
+	for i, r := range rs {
+		ids[i] = "test-" + strconv.Itoa(number[row(r)])
+	}
+	return ids
 }
 
 // pfScores answers one score per component of g, or one named grade when g has none.

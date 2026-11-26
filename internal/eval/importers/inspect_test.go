@@ -247,6 +247,10 @@ func TestInspectErrors(t *testing.T) {
 		{string(inspectLogOf(`"secret"`)), "samples[0]: not a sample"},
 		{string(inspectLogOf(`{"epoch": 1}`)), "samples[0]: id: missing"},
 		{string(inspectLogOf(`{"id": "a", "epoch": "secret"}`)), "samples[0]: epoch: wrong type"},
+		{string(inspectLogOf(`{"id": "a", "epoch": 1, "scores": {"secret-scorer": {"value": "C", "explanation": 3}}}`)), "samples[0]: scores: wrong type"},
+		{string(inspectLogOf(`{"id": "a", "epoch": 1, "scores": {"secret-scorer": "C"}}`)), "samples[0]: scores: wrong type"},
+		{string(inspectLogOf(`{"id": "a", "epoch": 1, "total_time": -1}`)), "samples[0]: total_time: out of range"},
+		{string(inspectLogOf(`{"id": "a", "epoch": 1, "total_time": 1e300}`)), "samples[0]: total_time: out of range"},
 		{`[{"eval": {"task": "t", "model": "m"}}, {"eval": {}}]`, "log 1: eval.model: missing"},
 	} {
 		_, err := im.Read(context.Background(), Input{File: []byte(tc.file)})
@@ -293,23 +297,56 @@ func TestInspectZipLimits(t *testing.T) {
 	}
 
 	// An entry that claims 16 bytes and inflates to 4 KiB is refused while it is read.
-	big := []byte(pad(4 << 10))
-	var deflated bytes.Buffer
-	fw, _ := flate.NewWriter(&deflated, flate.BestCompression)
-	fw.Write(big)
-	fw.Close()
-	var zb bytes.Buffer
-	zw := zip.NewWriter(&zb)
-	hw, _ := zw.Create(header[0])
-	hw.Write([]byte(header[1]))
-	rw, err := zw.CreateRaw(&zip.FileHeader{Name: "samples/s_epoch_1.json", Method: zip.Deflate, CRC32: crc32.ChecksumIEEE(big),
-		CompressedSize64: uint64(deflated.Len()), UncompressedSize64: 16})
-	if err != nil {
-		t.Fatal(err)
-	}
-	rw.Write(deflated.Bytes())
-	zw.Close()
-	if err := read(zb.Bytes()); err == nil || !strings.HasPrefix(err.Error(), "samples/s_epoch_1.json: ") {
+	big := [2]string{"samples/s_epoch_1.json", pad(4 << 10)}
+	if err := read(extZipClaiming(t, 16, header, big)); err == nil || !strings.HasPrefix(err.Error(), "samples/s_epoch_1.json: ") {
 		t.Errorf("a zip that lies about its size: %v", err)
 	}
+	// An entry that claims 1 TiB is read only up to the limit per entry.
+	err = read(extZipClaiming(t, 1<<40, header, big))
+	if err == nil || err.Error() != "samples/s_epoch_1.json: past the limit of 1024 bytes per entry" {
+		t.Errorf("an entry that claims 1 TiB: %v", err)
+	}
+	// The total is counted while an entry is read: an entry under the limit per entry that crosses the
+	// total stops at the total, before the limit per entry.
+	err = read(extZipClaiming(t, 1<<40, header, [2]string{"samples/s_epoch_1.json", pad(900)}, [2]string{"samples/s_epoch_2.json", pad(900)},
+		[2]string{"samples/s_epoch_3.json", pad(4 << 10)}))
+	if err == nil || err.Error() != "past the limit of 2048 bytes in all" {
+		t.Errorf("an entry that crosses the total: %v", err)
+	}
+}
+
+// extZipClaiming answers a zip of entries whose last entry claims it inflates to claimed bytes.
+func extZipClaiming(t *testing.T, claimed uint64, entries ...[2]string) []byte {
+	t.Helper()
+	var b bytes.Buffer
+	zw := zip.NewWriter(&b)
+	for i, e := range entries {
+		content := []byte(e[1])
+		if i < len(entries)-1 {
+			w, err := zw.Create(e[0])
+			if err == nil {
+				_, err = w.Write(content)
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			continue
+		}
+		var deflated bytes.Buffer
+		fw, _ := flate.NewWriter(&deflated, flate.BestCompression)
+		fw.Write(content)
+		fw.Close()
+		w, err := zw.CreateRaw(&zip.FileHeader{Name: e[0], Method: zip.Deflate, CRC32: crc32.ChecksumIEEE(content),
+			CompressedSize64: uint64(deflated.Len()), UncompressedSize64: claimed})
+		if err == nil {
+			_, err = w.Write(deflated.Bytes())
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := zw.Close(); err != nil {
+		t.Fatal(err)
+	}
+	return b.Bytes()
 }

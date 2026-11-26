@@ -183,19 +183,45 @@ func TestPromptfooShapes(t *testing.T) {
 }
 
 func TestPromptfooRepeats(t *testing.T) {
-	run := extOneRun(t, extRead(t, "promptfoo", []byte(`{"results": {"results": [
-		{"promptIdx": 0, "testIdx": 0, "provider": {"id": "p"}, "response": {"output": "a"}, "score": 1},
-		{"promptIdx": 0, "testIdx": 1, "provider": {"id": "p"}, "response": {"output": "b"}, "score": 1},
-		{"promptIdx": 0, "testIdx": 0, "provider": {"id": "p"}, "response": {"output": "c"}, "score": 0}]}}`)))
-	if got := extResult(t, run, "test-0", "p", 1); extOutputText(got) != "c" {
-		t.Errorf("repeat 1: %+v", got)
-	}
-	if got := extResult(t, run, "test-1", "p", 0); extOutputText(got) != "b" {
-		t.Errorf("test-1: %+v", got)
-	}
-	if len(run.Cases) != 2 {
-		t.Errorf("cases %+v", run.Cases)
-	}
+	t.Run("the same test twice is numbered in file order", func(t *testing.T) {
+		run := extOneRun(t, extRead(t, "promptfoo", []byte(`{"results": {"results": [
+			{"promptIdx": 0, "testIdx": 0, "provider": {"id": "p"}, "response": {"output": "a"}, "score": 1},
+			{"promptIdx": 0, "testIdx": 1, "provider": {"id": "p"}, "response": {"output": "b"}, "score": 1},
+			{"promptIdx": 0, "testIdx": 0, "provider": {"id": "p"}, "response": {"output": "c"}, "score": 0}]}}`)))
+		if got := extResult(t, run, "test-0", "p", 1); extOutputText(got) != "c" {
+			t.Errorf("repeat 1: %+v", got)
+		}
+		if got := extResult(t, run, "test-1", "p", 0); extOutputText(got) != "b" {
+			t.Errorf("test-1: %+v", got)
+		}
+		if len(run.Cases) != 2 {
+			t.Errorf("cases %+v", run.Cases)
+		}
+	})
+	// promptfoo eval --repeat gives every repeat its own testIdx and marks the repeats of one test with
+	// the same repeatGroupId. Here the first test runs twice and the second once (its own repeat: 1).
+	t.Run("the rows of promptfoo's --repeat", func(t *testing.T) {
+		run := extOneRun(t, extRead(t, "promptfoo", []byte(`{"results": {"results": [
+			{"promptIdx": 0, "testIdx": 2, "provider": {"id": "p"}, "response": {"output": "t1"}, "score": 1, "repeatIndex": 0},
+			{"promptIdx": 0, "testIdx": 1, "provider": {"id": "p"}, "response": {"output": "t0r1"}, "score": 1,
+			 "repeatIndex": 1, "repeatGroupId": "test-0-vars-0"},
+			{"promptIdx": 0, "testIdx": 0, "provider": {"id": "p"}, "response": {"output": "t0r0"}, "score": 1,
+			 "repeatIndex": 0, "repeatGroupId": "test-0-vars-0"},
+			{"promptIdx": 0, "testIdx": 0, "provider": {"id": "q"}, "response": {"output": "q0"}, "score": 1,
+			 "repeatIndex": 0, "repeatGroupId": "test-0-vars-0"}]}}`)))
+		for _, want := range []struct {
+			caseID, candidate string
+			repeat            int
+			output            string
+		}{{"test-0", "p", 0, "t0r0"}, {"test-0", "p", 1, "t0r1"}, {"test-0", "q", 0, "q0"}, {"test-1", "p", 0, "t1"}} {
+			if got := extResult(t, run, want.caseID, want.candidate, want.repeat); extOutputText(got) != want.output {
+				t.Errorf("%+v: got %+v", want, got)
+			}
+		}
+		if len(run.Cases) != 2 || len(run.Results) != 4 {
+			t.Errorf("cases %+v", run.Cases)
+		}
+	})
 }
 
 func TestPromptfooErrors(t *testing.T) {
@@ -209,6 +235,9 @@ func TestPromptfooErrors(t *testing.T) {
 		{`{"results": [{"testIdx": 0, "provider": {"id": "p"}, "response": "secret text"}]}`, "result 0: response: wrong type"},
 		{`{"results": [{"testIdx": 0, "provider": {"id": "p"}, "latencyMs": "secret text"}]}`, "result 0: latencyMs: wrong type"},
 		{`{"results": [{"provider": {"id": "p"}}]}`, "result 0: testIdx: missing"},
+		{`{"results": [{"testIdx": -77, "provider": {"id": "p"}}]}`, "result 0: testIdx: out of range"},
+		{`{"results": [{"testIdx": 0, "provider": {"id": "p"}, "latencyMs": 1e300}]}`, "result 0: latencyMs: out of range"},
+		{`{"results": [{"testIdx": 0, "provider": {"id": "p"}, "latencyMs": -77}]}`, "result 0: latencyMs: out of range"},
 		{`{"results": [{"testIdx": 0, "provider": 77}]}`, "result 0: provider: missing"},
 	} {
 		im, _ := Get("promptfoo")

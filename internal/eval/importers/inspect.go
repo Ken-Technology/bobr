@@ -58,12 +58,15 @@ type inspectSample struct {
 			} `json:"message"`
 		} `json:"choices"`
 	} `json:"output"`
-	Scores map[string]*struct {
-		Value       json.RawMessage `json:"value"`
-		Explanation string          `json:"explanation"`
-	} `json:"scores"`
-	Error     json.RawMessage `json:"error"`
-	TotalTime float64         `json:"total_time"`
+	// Scores is decoded entry by entry: a decode error of the whole map would name the scorer.
+	Scores    map[string]json.RawMessage `json:"scores"`
+	Error     json.RawMessage            `json:"error"`
+	TotalTime float64                    `json:"total_time"`
+}
+
+type inspectScoreEntry struct {
+	Value       json.RawMessage `json:"value"`
+	Explanation string          `json:"explanation"`
 }
 
 func (inspect) Read(ctx context.Context, in Input) (*Batch, error) {
@@ -151,7 +154,7 @@ func inspectZip(ctx context.Context, file []byte) (Run, error) {
 			return nil, errors.New(f.Name + ": not a valid zip entry")
 		}
 		defer rc.Close()
-		data, err := io.ReadAll(io.LimitReader(rc, inspectMaxEntryBytes+1))
+		data, err := io.ReadAll(io.LimitReader(rc, min(inspectMaxEntryBytes, inspectMaxTotalBytes-total)+1))
 		total += int64(len(data))
 		switch {
 		case int64(len(data)) > inspectMaxEntryBytes:
@@ -230,6 +233,9 @@ func inspectAdd(run *Run, cases map[string]bool, raw []byte) error {
 	if caseID == "" {
 		return errors.New("id: missing")
 	}
+	if !(s.TotalTime >= 0 && s.TotalTime*1000 <= extMaxLatencyMS) {
+		return errors.New("total_time: out of range")
+	}
 	if !cases[caseID] {
 		cases[caseID] = true
 		run.Cases = append(run.Cases, core.Case{ID: caseID})
@@ -244,7 +250,10 @@ func inspectAdd(run *Run, cases map[string]bool, raw []byte) error {
 	var sum float64
 	n := 0
 	for _, scorer := range slices.Sorted(maps.Keys(s.Scores)) {
-		sc := s.Scores[scorer]
+		var sc *inspectScoreEntry
+		if json.Unmarshal(s.Scores[scorer], &sc) != nil {
+			return errors.New("scores: wrong type")
+		}
 		if sc == nil {
 			continue
 		}

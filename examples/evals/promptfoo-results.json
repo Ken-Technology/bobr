@@ -751,7 +751,7 @@
           "cached": false,
           "cost": 0.00029
         },
-        "error": null,
+        "error": "Expected output to contain \"GOOD\"",
         "failureReason": 1,
         "success": false,
         "score": 0,
