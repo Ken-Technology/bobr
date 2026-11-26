@@ -28,9 +28,14 @@ from bobr._errors import (
 )
 from bobr._types import (
     CallRow,
+    EvalAnswer,
+    EvalResult,
+    EvalVerdict,
     LedgerWriteResult,
     Message,
     ModelSpec,
+    OcrPage,
+    OcrResult,
     Pick,
     Price,
     PrivacyNeed,
@@ -87,6 +92,11 @@ __all__ = [
     "TENANT_KEY_REQUIRED",
     "TENANT_KEY_REJECTED",
     "FINAL_CODES",
+    "EvalAnswer",
+    "EvalVerdict",
+    "EvalResult",
+    "OcrPage",
+    "OcrResult",
 ]
 
 

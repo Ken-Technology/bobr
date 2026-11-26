@@ -49,6 +49,18 @@ CALL_OPTIONS = (
 RESOLVE_OPTIONS = ("model", "tenant", "entity", "variant", "pick")
 """The optional fields of a resolve message. privacy is converted."""
 
+SCOPE_OPTIONS = ("model", "tenant", "entity", "unit", "session", "run", "variant", "traceparent")
+"""The optional fields an evaluate and an ocr message share (R18)."""
+
+EVALUATE_OPTIONS = ("context", "allow_abstain", "extra", *SCOPE_OPTIONS)
+"""The optional fields of an evaluate message."""
+
+OCR_OPTIONS = ("pages", "include_image_base64", *SCOPE_OPTIONS)
+"""The optional fields of an ocr message."""
+
+FEATURES = ["adapters"]
+"""What the config answer lists: adapters runs the evaluate and ocr cases (R18)."""
+
 
 def parse(line: str) -> tuple[str, Msg]:
     """The op and the message of one stdin line."""
@@ -124,6 +136,58 @@ def stream_json(events: int, parts: list[str], result: bobr.Result) -> Msg:
     return {"ok": True, "events": events, "text": "".join(parts), "result": result_json(result)}
 
 
+def media_options(m: Msg, names: tuple[str, ...]) -> Msg:
+    """The options of an evaluate or ocr message that are present and not null."""
+    return {k: m[k] for k in names if m.get(k) is not None}
+
+
+def info_json(r: bobr.EvalResult | bobr.OcrResult) -> Msg:
+    """The call fields of an evaluate or ocr answer (R18)."""
+    return {
+        "call_id": r.call_id,
+        "vendor": r.vendor,
+        "model": r.model,
+        "variant": r.variant,
+        "cost_usd": r.cost_usd,
+        "fell_back": r.fell_back,
+        "via": r.via,
+    }
+
+
+def answer_json(a: bobr.EvalAnswer) -> Msg:
+    """One EvalAnswer as bobr's JSON: question, kind and abstained, and each other field it carries."""
+    out: Msg = {"question": a.question, "kind": a.kind, "abstained": a.abstained}
+    for name in ("boolean", "probability", "choice", "probabilities", "confidence", "score", "level"):
+        value = getattr(a, name)
+        if value is not None:
+            out[name] = dict(value) if name == "probabilities" else value
+    if a.reason:
+        out["reason"] = a.reason
+    return out
+
+
+def evaluation_json(r: bobr.EvalResult) -> Msg:
+    """An evaluate answer: the verdicts, the usage's three fields and the call fields."""
+    u = r.usage
+    return {
+        "ok": True,
+        "id": r.id,
+        "verdicts": [{"item": v.item, "answers": [answer_json(a) for a in v.answers]} for v in r.verdicts],
+        "usage": {
+            "units": u.get("units", 0),
+            "unit_kind": u.get("unit_kind", ""),
+            "units_counted": u.get("units_counted", False) is True,
+        },
+        **info_json(r),
+    }
+
+
+def ocr_json(r: bobr.OcrResult) -> Msg:
+    """An ocr answer: each page's index and markdown, pages_processed and the call fields."""
+    pages = [{"index": p.index, "markdown": p.markdown} for p in r.pages]
+    return {"ok": True, "pages": pages, "pages_processed": r.pages_processed, **info_json(r)}
+
+
 def driver_error(message: str) -> Msg:
     """An answer for a failure of the driver itself."""
     return {"ok": False, "error": {"code": "driver", "message": message, "status": 0}}
@@ -190,12 +254,25 @@ def op_flush(client: bobr.Client, m: Msg) -> Msg:
     return {"ok": True, "pending": client.flush()}
 
 
+def op_evaluate(client: bobr.Client, m: Msg) -> Msg:
+    """evaluate: one Client.evaluate."""
+    options = media_options(m, EVALUATE_OPTIONS)
+    return evaluation_json(client.evaluate(m["operation"], m.get("items") or [], m.get("questions") or [], **options))
+
+
+def op_ocr(client: bobr.Client, m: Msg) -> Msg:
+    """ocr: one Client.ocr."""
+    return ocr_json(client.ocr(m["operation"], m.get("document") or {}, **media_options(m, OCR_OPTIONS)))
+
+
 OPS: dict[str, Callable[[bobr.Client, Msg], Msg]] = {
     "call": op_call,
     "stream": op_stream,
     "resolve": op_resolve,
     "report": op_report,
     "flush": op_flush,
+    "evaluate": op_evaluate,
+    "ocr": op_ocr,
 }
 """The sync handler of each op but config."""
 
@@ -236,12 +313,26 @@ async def async_op_flush(client: bobr.AsyncClient, m: Msg) -> Msg:
     return {"ok": True, "pending": await client.flush()}
 
 
+async def async_op_evaluate(client: bobr.AsyncClient, m: Msg) -> Msg:
+    """evaluate: one AsyncClient.evaluate."""
+    options = media_options(m, EVALUATE_OPTIONS)
+    r = await client.evaluate(m["operation"], m.get("items") or [], m.get("questions") or [], **options)
+    return evaluation_json(r)
+
+
+async def async_op_ocr(client: bobr.AsyncClient, m: Msg) -> Msg:
+    """ocr: one AsyncClient.ocr."""
+    return ocr_json(await client.ocr(m["operation"], m.get("document") or {}, **media_options(m, OCR_OPTIONS)))
+
+
 ASYNC_OPS: dict[str, Callable[[bobr.AsyncClient, Msg], Awaitable[Msg]]] = {
     "call": async_op_call,
     "stream": async_op_stream,
     "resolve": async_op_resolve,
     "report": async_op_report,
     "flush": async_op_flush,
+    "evaluate": async_op_evaluate,
+    "ocr": async_op_ocr,
 }
 """The async handler of each op but config; the same keys as OPS."""
 
@@ -482,7 +573,7 @@ def run_sync(via_openai: bool = False) -> None:
                     client = bobr.Client(**client_args(m))
                     if via_openai:
                         oa = openai_client(client, m)
-                    answer: Msg = {"ok": True}
+                    answer: Msg = {"ok": True, "features": FEATURES}
                 elif op not in OPS:
                     answer = driver_error(f"unknown op {op}")
                 elif client is None:
@@ -532,7 +623,7 @@ async def run_async(via_openai: bool = False) -> None:
                     client = bobr.AsyncClient(**client_args(m))
                     if via_openai:
                         oa = async_openai_client(client, m)
-                    answer: Msg = {"ok": True}
+                    answer: Msg = {"ok": True, "features": FEATURES}
                 elif op not in ASYNC_OPS:
                     answer = driver_error(f"unknown op {op}")
                 elif client is None:
