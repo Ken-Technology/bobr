@@ -127,6 +127,12 @@ func init() {
 	contractNotAudited["analytics rebuild"] = "recomputes the rollups from the ledger: it changes no config"
 }
 
+// evals 14: label enqueue needs exactly one source, and it posts without being a Write command.
+func init() {
+	contractArgs["label enqueue"] = []string{"--rubric", "helpful", "--from-run", "sample-1"}
+	contractNotAudited["label enqueue"] = "adds label queue items; changes no config"
+}
+
 type contractRequest struct {
 	Method string
 	Path   string
