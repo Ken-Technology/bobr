@@ -56,6 +56,8 @@ var contractArgs = map[string][]string{
 	"alert mute": {"support-errors", "--for", "1h", "--reason", "test"},
 	// batch add's --rows is JSONL, which contractFile, a registry file, is not.
 	"batch add": {"sample-1", "--rows", "testdata/batch-rows.jsonl"},
+	// batch plan's --rows is JSONL too.
+	"batch plan": {"--rows", "testdata/batch-rows.jsonl", "--op", "support.summarize", "--within", "24h"},
 	// channel set needs a valid type, and a webhook needs a URL.
 	"channel set": {"hook", "--type", "webhook", "--url", "http://127.0.0.1:9/hook", "--reason", "test"},
 	// otel replay's --since must be a time or a duration.
@@ -70,6 +72,8 @@ var contractArgs = map[string][]string{
 	"vendor add": {"sample-1", "--preset", "groq"},
 	// cache purge needs exactly one of --op, --tenant and --all.
 	"cache purge": {"--all", "--reason", "test"},
+
+	"cache simulate": {"--op", "support.reply", "--lever", "ttl=long"},
 }
 
 // contractFile is a registry file TestCLIContract writes, which contractLine passes for a File argument
@@ -96,6 +100,7 @@ var contractNotAudited = map[string]string{
 	"batch start":  "a batch job is not registry config: the job routes have no dry run",
 	"batch close":  "a batch job is not registry config: the job routes have no dry run",
 	"batch cancel": "a batch job is not registry config: the job routes have no dry run",
+	"batch plan":   "a plan changes nothing: the route has no dry run",
 
 	"otel replay": "exports stored calls again: it changes no config",
 
@@ -111,6 +116,8 @@ var contractNotAudited = map[string]string{
 
 	// adapters task 07
 	"vendor test": "runs a mapped vendor's samples; changes nothing and calls no vendor",
+
+	"cache simulate": "simulates plans on recorded calls and changes nothing",
 }
 
 // budgets 07: budget preview needs a JSON spec and budget recount a reason; both post without being Write commands.
