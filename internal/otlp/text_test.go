@@ -393,7 +393,8 @@ func TestIngestSensitiveDropsText(t *testing.T) {
 	srv.MustCLI(t, "op", "add", "shop-api.chat", "--group", "support", "--model", "small-1", "--sensitive")
 	refresh(t, srv)
 	log := newLineLog()
-	postFixture(t, srv, slog.New(log), "Where is my order 1234?", "ingest secret 7731")
+	const secret = "ingest secret 7731"
+	postFixture(t, srv, slog.New(log), "Where is my order 1234?", secret)
 
 	rows := otelRows(t, srv)
 	if len(rows) != 1 {
@@ -412,7 +413,8 @@ func TestIngestSensitiveDropsText(t *testing.T) {
 		`SELECT to_jsonb(c)::text FROM calls c WHERE project = $1 AND id = $2`, srv.Project, r.ID).Scan(&row); err != nil {
 		t.Fatal(err)
 	}
-	if strings.Contains(row, "7731") {
+	// The whole text, not its digits: the row holds UUIDs and times, and one of them can hold 7731.
+	if strings.Contains(row, secret) {
 		t.Errorf("the text is in the row: %s", row)
 	}
 	if _, _, err := srv.Store.GetCapture(context.Background(), srv.Project, r.CallID); !errors.Is(err, core.ErrNotFound) {
@@ -425,7 +427,7 @@ func TestIngestSensitiveDropsText(t *testing.T) {
 	log.mu.Lock()
 	defer log.mu.Unlock()
 	for _, line := range *log.lines {
-		if strings.Contains(line, "7731") {
+		if strings.Contains(line, secret) {
 			t.Errorf("the text is in a log line: %s", line)
 		}
 	}

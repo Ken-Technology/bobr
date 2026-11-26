@@ -50,8 +50,73 @@
 .traces-page .tv-media audio{width:100%}
 .traces-page .tv-event + .tv-event{margin-top:10px}
 
-/* the phone: the indent halves and stops at depth 8; the kit's Panel is full screen */
+/* the tabs under the header: Tree, Timeline, Steps */
+.traces-page .tv-tabs{flex:none;height:40px;margin:0;padding:0 20px;border-bottom:1px solid var(--line);overflow-x:auto;scrollbar-width:none}
+
+/* the timeline: a label column and a track per row, the bar placed in percent of the track */
+.traces-page .tv-tm{display:flex;flex-direction:column;min-height:0;overflow-y:auto}
+.traces-page .tv-tm-axis,.traces-page .tv-tm-row button{display:grid;grid-template-columns:minmax(140px,30%) minmax(0,1fr);gap:12px;padding:0 20px}
+.traces-page .tv-tm-axis{position:sticky;top:0;z-index:1;height:28px;align-items:center;border-bottom:1px solid var(--line);background:var(--surface);font-size:11.5px;color:var(--muted)}
+.traces-page .tv-tm-ticks{position:relative;height:100%}
+.traces-page .tv-tm-tick{position:absolute;top:7px;transform:translateX(-50%);white-space:nowrap}
+.traces-page .tv-tm-tick:first-child{transform:none}
+.traces-page .tv-tm-tick:last-child{transform:translateX(-100%)}
+.traces-page .tv-tm-rows{list-style:none;margin:0;padding:0}
+.traces-page .tv-tm-row{border-bottom:1px solid var(--line)}
+.traces-page .tv-tm-row button{align-items:center;width:100%;min-height:34px;border:0;background:none;font:inherit;font-size:13px;color:inherit;text-align:left;cursor:pointer}
+.traces-page .tv-tm-row:hover{background:var(--hover)}
+.traces-page .tv-tm-row.sel{background:var(--violet-row);box-shadow:inset 2px 0 0 var(--violet)}
+.traces-page .tv-tm-label{display:flex;gap:8px;min-width:0}
+.traces-page .tv-tm-name{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.traces-page .tv-tm-ms{flex:none;color:var(--muted)}
+.traces-page .tv-tm-track{position:relative;height:12px;overflow:hidden}
+.traces-page .tv-tm-bar{position:absolute;top:0;bottom:0;border-radius:3px;background:var(--violet)}
+.traces-page .tv-tm-row.failed .tv-tm-bar{background:var(--red-dot)}
+.traces-page .tv-tm-row.failed .tv-tm-name{color:var(--red)}
+
+/* the steps table */
+.traces-page .tv-st{overflow:auto;min-height:0}
+.traces-page .tv-st-table{width:100%;border-collapse:collapse;font-size:13.5px}
+.traces-page .tv-st-table th{position:sticky;top:0;height:34px;padding:0 10px;font-size:12px;font-weight:400;text-align:left;white-space:nowrap;color:var(--muted);background:var(--surface);border-bottom:1px solid var(--line)}
+.traces-page .tv-st-table th button{padding:0;border:0;background:none;font:inherit;color:inherit;cursor:pointer}
+.traces-page .tv-st-table th[aria-sort]{color:var(--text)}
+.traces-page .tv-st-table th[aria-sort=descending] button::after{content:" \2193"}
+.traces-page .tv-st-table th[aria-sort=ascending] button::after{content:" \2191"}
+.traces-page .tv-st-table td{height:40px;padding:4px 10px;border-bottom:1px solid var(--line);white-space:nowrap}
+.traces-page .tv-st-table :is(th,td):first-child{padding-left:20px}
+.traces-page .tv-st-table :is(th,td):last-child{padding-right:20px}
+.traces-page .tv-st-table .r{text-align:right}
+.traces-page .tv-st-name{white-space:normal;overflow-wrap:anywhere}
+
+/* scores and comments in the span panel */
+.traces-page .tv-fb-item{padding:8px 0;border-top:1px dashed var(--line);font-size:13px}
+.traces-page .tv-fb-h{display:flex;flex-wrap:wrap;align-items:center;gap:4px 10px;min-height:28px}
+.traces-page .tv-fb-h b{font-weight:600;overflow-wrap:anywhere}
+.traces-page .tv-fb-del{margin-left:auto}
+.traces-page .tv-fb-text{margin:4px 0 0;white-space:pre-wrap;overflow-wrap:anywhere}
+.traces-page .tv-fb-ask{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-top:8px}
+.traces-page .tv-fb-err{margin:6px 0 0;font-size:12.5px;color:var(--red);overflow-wrap:anywhere}
+.traces-page .tv-fb-link{padding:0;border:0;background:none;font:inherit;color:var(--violet);cursor:pointer}
+.traces-page .tv-fb-cmd{display:block;margin-top:6px;padding:8px 12px;border-radius:10px;background:var(--well);font-size:12.5px;overflow-wrap:anywhere}
+.traces-page .tv-fb-form{display:flex;flex-direction:column;align-items:flex-start;gap:8px;margin-top:10px}
+.traces-page .tv-fb-form .field,.traces-page .tv-fb-form textarea{width:100%}
+.traces-page .tv-fb-form textarea{resize:vertical}
+.traces-page .tv-fb-fields{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;width:100%}
+.traces-page .tv-fb-foot{display:flex;align-items:center;justify-content:space-between;width:100%}
+.traces-page .tv-fb-count{font-size:12px;color:var(--muted)}
+.traces-page .tv-fb-count.over{color:var(--red)}
+
+/* the phone: the indent halves and stops at depth 8; the kit's Panel is full screen; timeline
+   labels sit above their bars; the steps table drops Type, p95 and Cost and wraps */
 @media (max-width:767px){
+  .traces-page .tv-tabs{padding:0 14px}
+  .traces-page .tv-tm-axis,.traces-page .tv-tm-row button{grid-template-columns:minmax(0,1fr);gap:4px;padding:0 14px}
+  .traces-page .tv-tm-pad{display:none}
+  .traces-page .tv-tm-row button{padding-top:6px;padding-bottom:8px}
+  .traces-page .tv-st-table td{white-space:normal}
+  .traces-page .tv-st-table :is(th,td):first-child{padding-left:14px}
+  .traces-page .tv-st-table :is(th,td):last-child{padding-right:14px}
+  .traces-page .tv-fb-fields{grid-template-columns:minmax(0,1fr)}
   .traces-page .tv-row{--step:9px;--cap:8}
   .traces-page .tv-main,.traces-page .tv-sub{padding-right:14px}
   .traces-page .tv-meta,.traces-page .tv-notes{padding-left:14px;padding-right:14px}

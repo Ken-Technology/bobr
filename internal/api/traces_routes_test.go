@@ -87,6 +87,9 @@ func TestTraceRoutesNotBuilt(t *testing.T) {
 		if pattern == "GET /admin/v1/traces/{trace_id}" { // built by task 41: traces_test.go
 			continue
 		}
+		if pattern == "GET /admin/v1/traces" { // built by task 46: traces_list_test.go
+			continue
+		}
 		if strings.HasSuffix(pattern, "/scores") { // built by task 50: trace_scores_test.go
 			continue
 		}

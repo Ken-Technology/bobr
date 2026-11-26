@@ -51,6 +51,12 @@ def trace_id(traceparent: str | None, call_id: str) -> str:
     return ids[0] if ids else call_id.replace("-", "")
 
 
+def parent_span_id(traceparent: str | None) -> str:
+    """The span id of a valid version 00 traceparent, else "" (R11)."""
+    ids = _trace_ids(traceparent)
+    return ids[1] if ids else ""
+
+
 def error_kind(status: int, code: str) -> str:
     """R11: the error_kind of a failed direct call."""
     if status == 429:
@@ -123,9 +129,9 @@ def direct_row(
         row["run"] = req.run
     if req.variant:
         row["variant_forced"] = True
-    ids = _trace_ids(req.traceparent)
-    if ids:
-        row["parent_span_id"] = ids[1]
+    parent = parent_span_id(req.traceparent)
+    if parent:
+        row["parent_span_id"] = parent
     if req.session:
         row["session_id"] = req.session
     return row

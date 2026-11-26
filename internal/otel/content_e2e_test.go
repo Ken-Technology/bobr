@@ -136,15 +136,17 @@ func TestAcceptanceSensitive(t *testing.T) {
 			}
 		}
 	}
-	if n := pb.holding("7731") + js.holding("7731"); n != 0 || pb.count() == 0 || js.count() == 0 {
-		t.Errorf("%d of %d bodies hold 7731", n, pb.count()+js.count())
+	// The whole text, not its digits: a body carries ids and times as text (a UUID attribute, a JSON span's
+	// startTimeUnixNano), and one of them held 7731 in 2 of 284 runs.
+	if n := pb.holding(secret) + js.holding(secret); n != 0 || pb.count() == 0 || js.count() == 0 {
+		t.Errorf("%d of %d bodies hold %q", n, pb.count()+js.count(), secret)
 	}
 
 	// The same text through an operation that is not sensitive reaches both bodies: the check above can fail.
 	ask(t, srv, "support.reply", secret)
 	flushNow(t, srv)
-	if pb.holding("7731") == 0 || js.holding("7731") == 0 {
-		t.Errorf("a call that is not sensitive: protobuf %d, JSON %d bodies hold its text", pb.holding("7731"), js.holding("7731"))
+	if pb.holding(secret) == 0 || js.holding(secret) == 0 {
+		t.Errorf("a call that is not sensitive: protobuf %d, JSON %d bodies hold its text", pb.holding(secret), js.holding(secret))
 	}
 }
 
