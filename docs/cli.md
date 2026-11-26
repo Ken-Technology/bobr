@@ -419,7 +419,7 @@ bobr set operation support.triage --patch '{"settings": {"max_tokens": 128}}' --
 
 ## Batch jobs
 
-A batch job runs one operation on many rows by a deadline, each row on the cheapest lane (`sync`, `flex` or a vendor's `batch` API) that meets it. Every batch command but `batch submit` is one request and an MCP tool of its words joined by `_` (`batch_create`, `batch_add`, `batch_start`, `batch_close`, `batch_cancel`, `batch_list`, `batch_show`, `batch_results`). A job is not registry config, so none of them is an audited write: they take no `--dry-run`, and the `--reason` of `batch cancel` is stored on the job, not on an audit change.
+A batch job runs one operation on many rows by a deadline, each row on the cheapest lane (`sync`, `flex` or a vendor's `batch` API) that meets it. Every batch command but `batch submit` is one request and an MCP tool of its words joined by `_` (`batch_create`, `batch_add`, `batch_start`, `batch_close`, `batch_cancel`, `batch_list`, `batch_show`, `batch_results`, `batch_repoll`). A job is not registry config, so the job commands are not audited writes: they take no `--dry-run`, and the `--reason` of `batch cancel` is stored on the job, not on an audit change. `batch repoll` is the one exception: it needs `--reason`, takes `--on-behalf-of` and `--dry-run`, and stores both on the job's `repoll` event, not on an audit change.
 
 | Command | Request | What it does |
 | -- | -- | -- |
@@ -432,6 +432,7 @@ A batch job runs one operation on many rows by a deadline, each row on the cheap
 | `bobr batch show <id>` | `GET /v1/batch/jobs/{id}` | shows a job: its state, row counts and cost |
 | `bobr batch results <id>` | `GET /v1/batch/jobs/{id}/results` | shows the rows' results in the order they were added, up to 1,000 a page; the optional `--state` filters them, `--after` and `--limit` page them |
 | `bobr batch submit <file> --op <operation>` | several | creates, fills and starts a job from a file of any size; CLI only |
+| `bobr batch repoll <chunk> --reason R` | `POST /admin/v1/batch/chunks/{id}/repoll` | polls an abandoned or canceling vendor batch again, so its billed answers are taken; another state is 409 `conflict`. Role `change` |
 
 A job of another `call` key answers `not_found`. The flags of `batch create` set its spec, and only the flags given are sent:
 

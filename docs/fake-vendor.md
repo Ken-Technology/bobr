@@ -42,7 +42,10 @@ The release archives hold `fakevendor` next to `bobr`, and the bobr image holds 
 | `/v1/embeddings` | OpenAI | one vector per input, listed in reverse index order |
 | `/v1/rerank` | Cohere v2, Jina and Together | the documents scored by length, highest first |
 | `POST /v1beta/models/<model>:generateContent` | Gemini on AI Studio | a `generateContent` answer: one candidate with the reply's text, else `hello`, and `modelVersion` `<model>`. A reply finish reason `length` is `MAX_TOKENS`, `content_filter` is `SAFETY`, else `STOP`. With no reply usage it reports 12 prompt, 5 candidate and 7 thought tokens. The key may also come as `?key=<key>` |
-| `POST /v1/projects/<project>/locations/<region>/publishers/google/models/<model>:generateContent` | Gemini on Vertex AI | the same answer. On either Gemini path, another verb after the last `:`, or none, answers 404 `NOT_FOUND` |
+| `POST /v1beta/models/<model>:streamGenerateContent` | Gemini on AI Studio | the same answer as server-sent events: one event per piece of the reply's text, split before each space unless the stream reply sets its pieces, each ending with `\r\n\r\n`; the last event adds the finish reason and the usage. There is no `[DONE]` |
+| `POST /v1beta/models/<model>:embedContent` | Gemini on AI Studio | `{"embedding": {"values": [...]}}`: one vector of `outputDimensionality` values (default 4), element j being 1/(j+2) |
+| `POST /v1beta/models/<model>:batchEmbedContents` | Gemini on AI Studio | `{"embeddings": [...]}`: one vector per request, in request order, element j of request i being (i+1)/(j+2). Gemini reports no usage for embeddings |
+| `POST /v1/projects/<project>/locations/<region>/publishers/google/models/<model>:<verb>` | Gemini on Vertex AI | the same answers for the verbs `generateContent`, `streamGenerateContent`, `embedContent` and `batchEmbedContents`. On either Gemini path, another verb after the last `:`, or none, answers 404 `NOT_FOUND` |
 | `GET /v1/models` | OpenAI or Anthropic | the list `PUT /_fake/models` set; see below |
 | `/hook`, `/hook/...` | none | the webhook receiver; see below |
 

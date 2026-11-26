@@ -33,6 +33,7 @@ var catalogBuilt = map[string]bool{
 	"UnavailableStreaks": true, "MarkGone": true, // catalog task 21: catalog_gone.go
 	"DriftSums":  true,                  // catalog task 23: catalog_drift.go
 	"AddHistory": true, "History": true, // catalog task 14: catalog_history.go
+	"CatalogCounts": true,                     // catalog task 13: catalog_status.go
 	"InputTokenP99": true,                     // catalog task 16: catalog_capability.go
 	"NextNotices":   true, "MarkNotice": true, // catalog task 19: catalog_notices.go
 	"DueMeasures": true, // catalog task 20: catalog_measure.go
@@ -42,8 +43,8 @@ var catalogBuilt = map[string]bool{
 // ErrNotBuilt, which is a not-found error, and touches no database.
 func TestCatalogStubsAnswerNotBuilt(t *testing.T) {
 	iface := reflect.TypeFor[core.CatalogStore]()
-	if n := iface.NumMethod(); n != 34 {
-		t.Fatalf("core.CatalogStore has %d methods, want 34", n)
+	if n := iface.NumMethod(); n != 35 {
+		t.Fatalf("core.CatalogStore has %d methods, want 35", n)
 	}
 	st := reflect.ValueOf(&PG{})
 	ctx := reflect.ValueOf(context.Background())

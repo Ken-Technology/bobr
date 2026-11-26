@@ -38,14 +38,16 @@ GO = $(eval GO := $$(go_bin))$(GO)
 export GOTOOLCHAIN := local
 
 .PHONY: build test lint test-db clean web sdk-cases notices \
-	py-test docs docs-lint docs-test skill-trial demo demo-check
+	py-test docs docs-lint docs-test skill-trial demo demo-check \
+	seed
 
 build:
 	$(GO) build -trimpath -ldflags "-X main.version=$(VERSION)" -o bin/bobr ./cmd/bobr
 	$(GO) build -trimpath -o bin/fakevendor ./internal/fakevendor/cmd/fakevendor
 
+# go test -race on PKG; scripts/go-test.sh splits the slowest packages across processes.
 test:
-	BOBR_TEST_DATABASE_URL='$(BOBR_TEST_DATABASE_URL)' $(GO) test -race -p 4 -timeout 20m $(PKG)
+	BOBR_TEST_DATABASE_URL='$(BOBR_TEST_DATABASE_URL)' ./scripts/go-test.sh '$(GO)' $(PKG)
 
 # Runs the shared SDK test cases against an SDK's driver: make sdk-cases DRIVER="<command>".
 # The command runs with sh -c from the repo root; see sdk/testcases/README.md. CASES, a
@@ -91,6 +93,21 @@ lint:
 	./scripts/check-license-headers.sh
 	./scripts/check-workflow-runners.sh
 	./scripts/check-openapi-enums.sh
+
+# Refreshes the catalog seed the binary embeds: models.dev's api.json and LiteLLM's
+# model_prices_and_context_window.json (both MIT, see NOTICE), gzipped into SEED_DIR.
+# A failed fetch stops before the committed files change. Then TestSeedParses checks
+# the new files parse. It runs at build time only; bobr never fetches the seed.
+SEED_DIR := internal/modelcat/seed
+SEED_CURL := curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' --max-time 60 --max-filesize 33554432
+
+seed:
+	$(SEED_CURL) -o $(SEED_DIR)/modelsdev.json.tmp https://models.dev/api.json
+	$(SEED_CURL) -o $(SEED_DIR)/litellm.json.tmp https://raw.githubusercontent.com/BerriAI/litellm/main/model_prices_and_context_window.json
+	gzip -9 -n -c $(SEED_DIR)/modelsdev.json.tmp > $(SEED_DIR)/modelsdev.json.gz
+	gzip -9 -n -c $(SEED_DIR)/litellm.json.tmp > $(SEED_DIR)/litellm.json.gz
+	rm -f $(SEED_DIR)/modelsdev.json.tmp $(SEED_DIR)/litellm.json.tmp
+	$(GO) test -count=1 -run '^TestSeedParses$$' ./internal/modelcat/
 
 # Writes THIRD_PARTY_NOTICES, the licenses of the Go modules and web packages the
 # binary bundles. Run it after a change to go.mod or web/package.json. Needs pnpm.
