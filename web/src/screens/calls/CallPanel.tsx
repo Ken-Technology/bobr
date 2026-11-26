@@ -154,6 +154,14 @@ function KeyHint({ tenant, id }: { tenant?: string; id?: string }) {
 // zeroRetention reports whether a row's privacy requirement, as the ledger writes it, holds zdr.
 const zeroRetention = (r: CallRow) => (r.privacy ?? '').split(', ').includes('zdr');
 
+// noText says why a call that is not sensitive kept no text. The gateway keeps text only for an
+// answer, so a call that failed or was refused says how it ended, not that capture was off.
+function noText(last: CallRow): string {
+  if (last.status === 'ok') return 'Capture was off for this call.';
+  const why = last.error_kind ? `: ${errorWords(last.error_kind)}` : '';
+  return last.status === 'refused' ? `The call was refused${why}.` : `The call failed${why}.`;
+}
+
 // Captured asks for the text only when no attempt is sensitive and one kept text.
 function Captured({ id, attempts }: { id: string; attempts: CallRow[] }) {
   const sensitive = attempts.find((a) => a.sensitive);
@@ -171,7 +179,7 @@ function Captured({ id, attempts }: { id: string; attempts: CallRow[] }) {
       </Note>
     );
   }
-  if (!kept) return <Note icon="info" title="No text was kept">Capture was off for this call.</Note>;
+  if (!kept) return <Note icon="info" title="No text was kept">{noText(attempts[attempts.length - 1])}</Note>;
   if (capture.error) {
     if (is404(capture.error)) {
       return <Note icon="info" title="The text has expired">Captured text is kept for the number of days in the project's settings.</Note>;
