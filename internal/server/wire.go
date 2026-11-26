@@ -185,6 +185,7 @@ func Wire(cfg config.Config, st core.Store, log *slog.Logger, version string) (a
 		Hold:        promptcache.NewHold(p.Clock, p.Log),
 		Record:      cacheRecorder,
 	}
+	p.CachePredictor = promptcache.NewLanes(p.Store, p.Registry, cachePlanner, p.Clock, log)
 	// The alerter the cache jobs raise their events through: cache task 22 replaces this line, 16 and 21 take it.
 	var cacheAlerter promptcache.Alerter = promptcache.NoAlerter{}
 	// Cache task 16: prediction rows, tiers, the report and the job cache.predict.
