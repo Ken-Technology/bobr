@@ -1,0 +1,142 @@
+// Copyright 2026 The bobr Authors
+// SPDX-License-Identifier: Apache-2.0
+
+import { describe, expect, it } from 'vitest';
+import { type BudgetStatus, dateTime } from '../budgets/budgets';
+import {
+  alertWords, type BudgetAlert, type BudgetPreview, burnPoints, dayEnd, DAY, delivery, focusOn, forecastLine, lookupBucket, windowEnd,
+} from './budget';
+
+const T = (iso: string) => Date.parse(iso);
+
+// month is a $5 budget of November 2026 in UTC that spent 4.1 by now.
+function month(over: Partial<BudgetStatus> = {}): BudgetStatus {
+  return {
+    name: 'fake-a-monthly',
+    spec: { match: { vendor: ['fake-a'] }, limit: 5, window: 'month', timezone: 'UTC', alert_at: [0.8], metric: 'usd', mode: 'enforce' },
+    def_hash: 'h', state: 'alert', window_start: '2026-11-01T00:00:00Z', resets_at: '2026-12-01T00:00:00Z',
+    spent: 4.1, limit: 5, used: 0.82, bucket_counts: { alert: 1 }, ...over,
+  };
+}
+
+const NOW = T('2026-11-25T12:00:00Z');
+
+// preview is a current window whose bucket "" spent by day, and crossed 80% on Nov 24 at 18:00.
+const preview: BudgetPreview = {
+  windows: [{
+    start: '2026-11-01T00:00:00Z', end: '2026-12-01T00:00:00Z',
+    buckets: [{
+      bucket: '', spent: 4.1, limit: 5, calls_after_limit: 0,
+      crossed: [{ fraction: 0.8, at: '2026-11-24T18:00:00Z' }],
+      days: [{ day: '2026-11-23', spent: 3.5 }, { day: '2026-11-24', spent: 4.05 }, { day: '2026-11-25', spent: 4.1 }],
+    }],
+  }],
+};
+
+describe('budget detail rules', () => {
+  it('ends a day at the next midnight in its time zone', () => {
+    expect(dayEnd('2026-11-25', 'UTC')).toBe(T('2026-11-26T00:00:00Z'));
+    expect(dayEnd('2026-11-25', 'America/New_York')).toBe(T('2026-11-26T05:00:00Z'));
+    expect(dayEnd('2026-07-04', 'America/New_York')).toBe(T('2026-07-05T04:00:00Z'));
+    // The day the clocks go forward ends on daylight time.
+    expect(dayEnd('2026-03-08', 'America/New_York')).toBe(T('2026-03-09T04:00:00Z'));
+    expect(dayEnd('2026-12-31', 'UTC')).toBe(T('2027-01-01T00:00:00Z'));
+    expect(dayEnd('2026-11-25', 'Not/AZone')).toBe(T('2026-11-26T00:00:00Z'));
+  });
+
+  it('draws the burn through each day end and crossing, in time order, up to now', () => {
+    expect(burnPoints(month(), preview, NOW)).toEqual([
+      { t: T('2026-11-01T00:00:00Z'), v: 0 },
+      { t: T('2026-11-24T00:00:00Z'), v: 3.5 },
+      { t: T('2026-11-24T18:00:00Z'), v: 4 },
+      { t: T('2026-11-25T00:00:00Z'), v: 4.05 },
+      // Nov 25 ends after now: left out.
+      { t: NOW, v: 4.1 },
+    ]);
+    // A day in New York ends at 05:00 UTC.
+    const ny = month({ spec: { ...month().spec, timezone: 'America/New_York' } });
+    expect(burnPoints(ny, preview, NOW).map((p) => p.t)).toContain(T('2026-11-24T05:00:00Z'));
+  });
+
+  it('draws the burn as its two ends without a preview of this window', () => {
+    const two = [{ t: T('2026-11-01T00:00:00Z'), v: 0 }, { t: NOW, v: 4.1 }];
+    expect(burnPoints(month(), undefined, NOW)).toEqual(two);
+    const old: BudgetPreview = { windows: [{ ...preview.windows[0], start: '2026-10-01T00:00:00Z' }] };
+    expect(burnPoints(month(), old, NOW)).toEqual(two);
+    // Another bucket than the one drawn.
+    expect(burnPoints(month(), preview, NOW, 'tenant=t1')).toEqual(two);
+  });
+
+  it('leaves out a point above what is spent now', () => {
+    const high: BudgetPreview = {
+      windows: [{ ...preview.windows[0], buckets: [{ ...preview.windows[0].buckets[0], days: [{ day: '2026-11-20', spent: 9 }] }] }],
+    };
+    expect(burnPoints(month(), high, NOW).map((p) => p.v)).toEqual([0, 4, 4.1]);
+  });
+
+  it('forecasts to the limit when it runs out before the window ends', () => {
+    const st = month({ forecast: { bucket: '', spent: 4.1, remaining: 0.9, rate_per_day: 0.3, since: '2026-11-18T12:00:00Z', runs_out_at: '2026-11-28T12:00:00Z', runs_out_in_window: true } });
+    expect(forecastLine(st, NOW)).toEqual([{ t: NOW, v: 4.1 }, { t: T('2026-11-28T12:00:00Z'), v: 5 }]);
+  });
+
+  it('forecasts to the window end at the rate when it runs out after it', () => {
+    const st = month({ forecast: { bucket: '', spent: 4.1, remaining: 0.9, rate_per_day: 0.1, since: '2026-11-18T12:00:00Z', runs_out_at: '2026-12-04T12:00:00Z', runs_out_in_window: false } });
+    const line = forecastLine(st, NOW)!;
+    expect(line[1].t).toBe(T('2026-12-01T00:00:00Z'));
+    expect(line[1].v).toBeCloseTo(4.1 + 0.1 * 5.5);
+    // No forecast: the average since the window began, 4.1 over 24.5 days.
+    const avg = forecastLine(month(), NOW)!;
+    expect(avg[1].v).toBeCloseTo(4.1 + (4.1 / 24.5) * 5.5);
+  });
+
+  it('forecasts nothing for a spent bucket, or an observe budget with no forecast', () => {
+    expect(forecastLine(month({ spent: 5, used: 1 }), NOW)).toBeNull();
+    expect(forecastLine(month({ spec: { ...month().spec, mode: 'observe' } }), NOW)).toBeNull();
+  });
+
+  it('ends a total window a day after it runs out, else a week from now', () => {
+    const total = month({ spec: { ...month().spec, window: 'total', starts_at: '2026-11-15T00:00:00Z' }, resets_at: undefined });
+    expect(windowEnd(total, NOW)).toBe(NOW + 7 * DAY);
+    const out = { ...total, forecast: { bucket: '', spent: 4.1, remaining: 0.9, rate_per_day: 0.3, since: '2026-11-18T12:00:00Z', runs_out_at: '2026-11-28T12:00:00Z', runs_out_in_window: true } };
+    expect(windowEnd(out, NOW)).toBe(T('2026-11-29T12:00:00Z'));
+    expect(windowEnd(month(), NOW)).toBe(T('2026-12-01T00:00:00Z'));
+  });
+
+  it('charts the bucket closest to running out of a split budget', () => {
+    const rows = [
+      { bucket: 'tenant=t1', spent: 3, limit: 3, used: 1, remaining: 0, state: 'exhausted' as const },
+      { bucket: 'tenant=t2', spent: 2.4, limit: 3, used: 0.8, remaining: 0.6, state: 'alert' as const },
+    ];
+    const split = month({ spec: { ...month().spec, split_by: ['tenant'], limit: 3 }, spent: 5.4, limit: 3, used: 1, buckets: rows });
+    expect(focusOn(split, null)).toMatchObject({ bucket: 'tenant=t1', why: 'most', status: { spent: 3 } });
+    const fc = { ...split, forecast: { bucket: 'tenant=t2', spent: 2.4, remaining: 0.6, rate_per_day: 0.3, since: '2026-11-18T12:00:00Z', runs_out_at: '2026-11-27T12:00:00Z', runs_out_in_window: true } };
+    expect(focusOn(fc, null)).toMatchObject({ bucket: 'tenant=t2', why: 'closest', status: { spent: 2.4, used: 0.8 } });
+    expect(focusOn(fc, 'tenant=t9')).toMatchObject({ bucket: 'tenant=t9', why: 'asked' });
+    expect(focusOn(month(), null)).toMatchObject({ bucket: '', why: 'one' });
+  });
+
+  it('names a bucket to look up from the search text', () => {
+    const spec = { limit: 3, split_by: ['tenant' as const] };
+    expect(lookupBucket('t-zzz', spec)).toBe('tenant=t-zzz');
+    expect(lookupBucket(' tenant=t-1 ', spec)).toBe('tenant=t-1');
+    expect(lookupBucket('t-1', { limit: 3, split_by: ['tenant', 'vendor'] })).toBeNull();
+  });
+
+  it('says each alert kind and where it went', () => {
+    const a = (over: Partial<BudgetAlert>): BudgetAlert => ({
+      id: 1, project: 'demo', budget: 'b', def_hash: 'h', bucket: '', window_start: '2026-11-01T00:00:00Z', kind: 'threshold',
+      fraction: 0, spent: 1, limit: 2, fired_at: '2026-11-20T10:00:00Z', ...over,
+    });
+    expect(alertWords(a({ kind: 'threshold', fraction: 0.8 }))).toBe('Reached 80%');
+    expect(alertWords(a({ kind: 'exhausted' }))).toBe('Spent');
+    expect(alertWords(a({ kind: 'over' }))).toBe('Over: a call went ahead with no vendor left');
+    expect(alertWords(a({ kind: 'blocked' }))).toBe('Blocked a call');
+    expect(alertWords(a({ kind: 'switched', model: 'tiny-1' }))).toBe('Switched: calls run on tiny-1');
+    expect(alertWords(a({ kind: 'forecast', runs_out_at: '2026-11-28T12:00:00Z' }))).toMatch(/^Forecast: runs out on Nov 2[89]$/);
+    expect(alertWords(a({ kind: 'vendor_billing' }))).toBe('Vendor out of money');
+    expect(delivery(a({ delivered_at: '2026-11-20T10:00:03Z' }), ['hook']).text).toBe(`Delivered ${dateTime('2026-11-20T10:00:03Z')}`);
+    expect(delivery(a({ delivery_error: 'channel hook does not exist' }), []).text).toBe('channel hook does not exist');
+    expect(delivery(a({}), [])).toEqual({ text: 'Kept, no channel named', tone: 'muted' });
+    expect(delivery(a({}), ['hook']).text).toBe('Not delivered yet');
+  });
+});
