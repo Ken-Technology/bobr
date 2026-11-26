@@ -1,0 +1,1017 @@
+{
+  "evalId": "eval-demo-0001",
+  "results": {
+    "version": 3,
+    "timestamp": "2026-01-15T10:00:00.000Z",
+    "prompts": [
+      {
+        "raw": "Answer the support question: {{question}}",
+        "label": "Answer the support question: {{question}}",
+        "id": "prompt-demo-0001",
+        "provider": "bobr:small-1",
+        "metrics": {
+          "score": 4,
+          "testPassCount": 4,
+          "testFailCount": 0,
+          "testErrorCount": 1,
+          "assertPassCount": 8,
+          "assertFailCount": 0,
+          "totalLatencyMs": 3189,
+          "tokenUsage": {
+            "total": 240,
+            "prompt": 160,
+            "completion": 80,
+            "cached": 0,
+            "numRequests": 4
+          },
+          "namedScores": {},
+          "namedScoresCount": {},
+          "cost": 0.00082
+        }
+      },
+      {
+        "raw": "Answer the support question: {{question}}",
+        "label": "Answer the support question: {{question}}",
+        "id": "prompt-demo-0001",
+        "provider": "bobr:small-2",
+        "metrics": {
+          "score": 4,
+          "testPassCount": 4,
+          "testFailCount": 1,
+          "testErrorCount": 0,
+          "assertPassCount": 8,
+          "assertFailCount": 2,
+          "totalLatencyMs": 1924,
+          "tokenUsage": {
+            "total": 300,
+            "prompt": 200,
+            "completion": 100,
+            "cached": 0,
+            "numRequests": 5
+          },
+          "namedScores": {},
+          "namedScoresCount": {},
+          "cost": 0.00163
+        }
+      }
+    ],
+    "results": [
+      {
+        "id": "result-demo-01",
+        "promptIdx": 0,
+        "testIdx": 0,
+        "testCase": {
+          "vars": {
+            "question": "[q01]"
+          },
+          "assert": [
+            {
+              "type": "contains",
+              "value": "GOOD"
+            },
+            {
+              "type": "llm-rubric",
+              "value": "The reply is polite and answers the question."
+            }
+          ],
+          "options": {},
+          "metadata": {}
+        },
+        "promptId": "prompt-demo-0001",
+        "provider": {
+          "id": "bobr:small-1"
+        },
+        "prompt": {
+          "raw": "Answer the support question: [q01]",
+          "label": "Answer the support question: {{question}}"
+        },
+        "vars": {
+          "question": "[q01]"
+        },
+        "response": {
+          "output": "GOOD: here is the answer to [q01].",
+          "tokenUsage": {
+            "total": 60,
+            "prompt": 40,
+            "completion": 20,
+            "cached": 0,
+            "numRequests": 1
+          },
+          "cached": false,
+          "cost": 0.00021
+        },
+        "error": null,
+        "failureReason": 0,
+        "success": true,
+        "score": 1,
+        "latencyMs": 412,
+        "gradingResult": {
+          "pass": true,
+          "score": 1,
+          "reason": "All assertions passed",
+          "namedScores": {},
+          "tokensUsed": {
+            "total": 120,
+            "prompt": 100,
+            "completion": 20,
+            "cached": 0,
+            "numRequests": 1
+          },
+          "componentResults": [
+            {
+              "pass": true,
+              "score": 1,
+              "reason": "Assertion passed",
+              "assertion": {
+                "type": "contains",
+                "value": "GOOD"
+              }
+            },
+            {
+              "pass": true,
+              "score": 1,
+              "reason": "The reply answers the question politely.",
+              "assertion": {
+                "type": "llm-rubric",
+                "value": "The reply is polite and answers the question."
+              }
+            }
+          ]
+        },
+        "namedScores": {},
+        "cost": 0.00021,
+        "tokenUsage": {
+          "total": 60,
+          "prompt": 40,
+          "completion": 20,
+          "cached": 0,
+          "numRequests": 1
+        },
+        "metadata": {}
+      },
+      {
+        "id": "result-demo-02",
+        "promptIdx": 0,
+        "testIdx": 0,
+        "testCase": {
+          "vars": {
+            "question": "[q01]"
+          },
+          "assert": [
+            {
+              "type": "contains",
+              "value": "GOOD"
+            },
+            {
+              "type": "llm-rubric",
+              "value": "The reply is polite and answers the question."
+            }
+          ],
+          "options": {},
+          "metadata": {}
+        },
+        "promptId": "prompt-demo-0001",
+        "provider": {
+          "id": "bobr:small-2"
+        },
+        "prompt": {
+          "raw": "Answer the support question: [q01]",
+          "label": "Answer the support question: {{question}}"
+        },
+        "vars": {
+          "question": "[q01]"
+        },
+        "response": {
+          "output": "GOOD: here is the answer to [q01].",
+          "tokenUsage": {
+            "total": 60,
+            "prompt": 40,
+            "completion": 20,
+            "cached": 0,
+            "numRequests": 1
+          },
+          "cached": false,
+          "cost": 0.00034
+        },
+        "error": null,
+        "failureReason": 0,
+        "success": true,
+        "score": 1,
+        "latencyMs": 388,
+        "gradingResult": {
+          "pass": true,
+          "score": 1,
+          "reason": "All assertions passed",
+          "namedScores": {},
+          "tokensUsed": {
+            "total": 120,
+            "prompt": 100,
+            "completion": 20,
+            "cached": 0,
+            "numRequests": 1
+          },
+          "componentResults": [
+            {
+              "pass": true,
+              "score": 1,
+              "reason": "Assertion passed",
+              "assertion": {
+                "type": "contains",
+                "value": "GOOD"
+              }
+            },
+            {
+              "pass": true,
+              "score": 1,
+              "reason": "The reply answers the question politely.",
+              "assertion": {
+                "type": "llm-rubric",
+                "value": "The reply is polite and answers the question."
+              }
+            }
+          ]
+        },
+        "namedScores": {},
+        "cost": 0.00034,
+        "tokenUsage": {
+          "total": 60,
+          "prompt": 40,
+          "completion": 20,
+          "cached": 0,
+          "numRequests": 1
+        },
+        "metadata": {}
+      },
+      {
+        "id": "result-demo-03",
+        "promptIdx": 0,
+        "testIdx": 1,
+        "testCase": {
+          "vars": {
+            "question": "[q02]"
+          },
+          "assert": [
+            {
+              "type": "contains",
+              "value": "GOOD"
+            },
+            {
+              "type": "llm-rubric",
+              "value": "The reply is polite and answers the question."
+            }
+          ],
+          "options": {},
+          "metadata": {}
+        },
+        "promptId": "prompt-demo-0001",
+        "provider": {
+          "id": "bobr:small-1"
+        },
+        "prompt": {
+          "raw": "Answer the support question: [q02]",
+          "label": "Answer the support question: {{question}}"
+        },
+        "vars": {
+          "question": "[q02]"
+        },
+        "response": {
+          "output": "GOOD: here is the answer to [q02].",
+          "tokenUsage": {
+            "total": 60,
+            "prompt": 40,
+            "completion": 20,
+            "cached": 0,
+            "numRequests": 1
+          },
+          "cached": false,
+          "cost": 0.00019
+        },
+        "error": null,
+        "failureReason": 0,
+        "success": true,
+        "score": 1,
+        "latencyMs": 455,
+        "gradingResult": {
+          "pass": true,
+          "score": 1,
+          "reason": "All assertions passed",
+          "namedScores": {},
+          "tokensUsed": {
+            "total": 120,
+            "prompt": 100,
+            "completion": 20,
+            "cached": 0,
+            "numRequests": 1
+          },
+          "componentResults": [
+            {
+              "pass": true,
+              "score": 1,
+              "reason": "Assertion passed",
+              "assertion": {
+                "type": "contains",
+                "value": "GOOD"
+              }
+            },
+            {
+              "pass": true,
+              "score": 1,
+              "reason": "The reply answers the question politely.",
+              "assertion": {
+                "type": "llm-rubric",
+                "value": "The reply is polite and answers the question."
+              }
+            }
+          ]
+        },
+        "namedScores": {},
+        "cost": 0.00019,
+        "tokenUsage": {
+          "total": 60,
+          "prompt": 40,
+          "completion": 20,
+          "cached": 0,
+          "numRequests": 1
+        },
+        "metadata": {}
+      },
+      {
+        "id": "result-demo-04",
+        "promptIdx": 0,
+        "testIdx": 1,
+        "testCase": {
+          "vars": {
+            "question": "[q02]"
+          },
+          "assert": [
+            {
+              "type": "contains",
+              "value": "GOOD"
+            },
+            {
+              "type": "llm-rubric",
+              "value": "The reply is polite and answers the question."
+            }
+          ],
+          "options": {},
+          "metadata": {}
+        },
+        "promptId": "prompt-demo-0001",
+        "provider": {
+          "id": "bobr:small-2"
+        },
+        "prompt": {
+          "raw": "Answer the support question: [q02]",
+          "label": "Answer the support question: {{question}}"
+        },
+        "vars": {
+          "question": "[q02]"
+        },
+        "response": {
+          "output": "GOOD: here is the answer to [q02].",
+          "tokenUsage": {
+            "total": 60,
+            "prompt": 40,
+            "completion": 20,
+            "cached": 0,
+            "numRequests": 1
+          },
+          "cached": false,
+          "cost": 0.00031
+        },
+        "error": null,
+        "failureReason": 0,
+        "success": true,
+        "score": 1,
+        "latencyMs": 401,
+        "gradingResult": {
+          "pass": true,
+          "score": 1,
+          "reason": "All assertions passed",
+          "namedScores": {},
+          "tokensUsed": {
+            "total": 120,
+            "prompt": 100,
+            "completion": 20,
+            "cached": 0,
+            "numRequests": 1
+          },
+          "componentResults": [
+            {
+              "pass": true,
+              "score": 1,
+              "reason": "Assertion passed",
+              "assertion": {
+                "type": "contains",
+                "value": "GOOD"
+              }
+            },
+            {
+              "pass": true,
+              "score": 1,
+              "reason": "The reply answers the question politely.",
+              "assertion": {
+                "type": "llm-rubric",
+                "value": "The reply is polite and answers the question."
+              }
+            }
+          ]
+        },
+        "namedScores": {},
+        "cost": 0.00031,
+        "tokenUsage": {
+          "total": 60,
+          "prompt": 40,
+          "completion": 20,
+          "cached": 0,
+          "numRequests": 1
+        },
+        "metadata": {}
+      },
+      {
+        "id": "result-demo-05",
+        "promptIdx": 0,
+        "testIdx": 2,
+        "testCase": {
+          "vars": {
+            "question": "[q03]"
+          },
+          "assert": [
+            {
+              "type": "contains",
+              "value": "GOOD"
+            },
+            {
+              "type": "llm-rubric",
+              "value": "The reply is polite and answers the question."
+            }
+          ],
+          "options": {},
+          "metadata": {}
+        },
+        "promptId": "prompt-demo-0001",
+        "provider": {
+          "id": "bobr:small-1"
+        },
+        "prompt": {
+          "raw": "Answer the support question: [q03]",
+          "label": "Answer the support question: {{question}}"
+        },
+        "vars": {
+          "question": "[q03]"
+        },
+        "response": {
+          "output": "GOOD: here is the answer to [q03].",
+          "tokenUsage": {
+            "total": 60,
+            "prompt": 40,
+            "completion": 20,
+            "cached": 0,
+            "numRequests": 1
+          },
+          "cached": false,
+          "cost": 0.00022
+        },
+        "error": null,
+        "failureReason": 0,
+        "success": true,
+        "score": 1,
+        "latencyMs": 397,
+        "gradingResult": {
+          "pass": true,
+          "score": 1,
+          "reason": "All assertions passed",
+          "namedScores": {},
+          "tokensUsed": {
+            "total": 120,
+            "prompt": 100,
+            "completion": 20,
+            "cached": 0,
+            "numRequests": 1
+          },
+          "componentResults": [
+            {
+              "pass": true,
+              "score": 1,
+              "reason": "Assertion passed",
+              "assertion": {
+                "type": "contains",
+                "value": "GOOD"
+              }
+            },
+            {
+              "pass": true,
+              "score": 1,
+              "reason": "The reply answers the question politely.",
+              "assertion": {
+                "type": "llm-rubric",
+                "value": "The reply is polite and answers the question."
+              }
+            }
+          ]
+        },
+        "namedScores": {},
+        "cost": 0.00022,
+        "tokenUsage": {
+          "total": 60,
+          "prompt": 40,
+          "completion": 20,
+          "cached": 0,
+          "numRequests": 1
+        },
+        "metadata": {}
+      },
+      {
+        "id": "result-demo-06",
+        "promptIdx": 0,
+        "testIdx": 2,
+        "testCase": {
+          "vars": {
+            "question": "[q03]"
+          },
+          "assert": [
+            {
+              "type": "contains",
+              "value": "GOOD"
+            },
+            {
+              "type": "llm-rubric",
+              "value": "The reply is polite and answers the question."
+            }
+          ],
+          "options": {},
+          "metadata": {}
+        },
+        "promptId": "prompt-demo-0001",
+        "provider": {
+          "id": "bobr:small-2"
+        },
+        "prompt": {
+          "raw": "Answer the support question: [q03]",
+          "label": "Answer the support question: {{question}}"
+        },
+        "vars": {
+          "question": "[q03]"
+        },
+        "response": {
+          "output": "GOOD: here is the answer to [q03].",
+          "tokenUsage": {
+            "total": 60,
+            "prompt": 40,
+            "completion": 20,
+            "cached": 0,
+            "numRequests": 1
+          },
+          "cached": false,
+          "cost": 0.00036
+        },
+        "error": null,
+        "failureReason": 0,
+        "success": true,
+        "score": 1,
+        "latencyMs": 520,
+        "gradingResult": {
+          "pass": true,
+          "score": 1,
+          "reason": "All assertions passed",
+          "namedScores": {},
+          "tokensUsed": {
+            "total": 120,
+            "prompt": 100,
+            "completion": 20,
+            "cached": 0,
+            "numRequests": 1
+          },
+          "componentResults": [
+            {
+              "pass": true,
+              "score": 1,
+              "reason": "Assertion passed",
+              "assertion": {
+                "type": "contains",
+                "value": "GOOD"
+              }
+            },
+            {
+              "pass": true,
+              "score": 1,
+              "reason": "The reply answers the question politely.",
+              "assertion": {
+                "type": "llm-rubric",
+                "value": "The reply is polite and answers the question."
+              }
+            }
+          ]
+        },
+        "namedScores": {},
+        "cost": 0.00036,
+        "tokenUsage": {
+          "total": 60,
+          "prompt": 40,
+          "completion": 20,
+          "cached": 0,
+          "numRequests": 1
+        },
+        "metadata": {}
+      },
+      {
+        "id": "result-demo-07",
+        "promptIdx": 0,
+        "testIdx": 3,
+        "testCase": {
+          "vars": {
+            "question": "[q04]"
+          },
+          "assert": [
+            {
+              "type": "contains",
+              "value": "GOOD"
+            },
+            {
+              "type": "llm-rubric",
+              "value": "The reply is polite and answers the question."
+            }
+          ],
+          "options": {},
+          "metadata": {}
+        },
+        "promptId": "prompt-demo-0001",
+        "provider": {
+          "id": "bobr:small-1"
+        },
+        "prompt": {
+          "raw": "Answer the support question: [q04]",
+          "label": "Answer the support question: {{question}}"
+        },
+        "vars": {
+          "question": "[q04]"
+        },
+        "response": {
+          "output": "GOOD: here is the answer to [q04].",
+          "tokenUsage": {
+            "total": 60,
+            "prompt": 40,
+            "completion": 20,
+            "cached": 0,
+            "numRequests": 1
+          },
+          "cached": false,
+          "cost": 0.0002
+        },
+        "error": null,
+        "failureReason": 0,
+        "success": true,
+        "score": 1,
+        "latencyMs": 430,
+        "gradingResult": {
+          "pass": true,
+          "score": 1,
+          "reason": "All assertions passed",
+          "namedScores": {},
+          "tokensUsed": {
+            "total": 120,
+            "prompt": 100,
+            "completion": 20,
+            "cached": 0,
+            "numRequests": 1
+          },
+          "componentResults": [
+            {
+              "pass": true,
+              "score": 1,
+              "reason": "Assertion passed",
+              "assertion": {
+                "type": "contains",
+                "value": "GOOD"
+              }
+            },
+            {
+              "pass": true,
+              "score": 1,
+              "reason": "The reply answers the question politely.",
+              "assertion": {
+                "type": "llm-rubric",
+                "value": "The reply is polite and answers the question."
+              }
+            }
+          ]
+        },
+        "namedScores": {},
+        "cost": 0.0002,
+        "tokenUsage": {
+          "total": 60,
+          "prompt": 40,
+          "completion": 20,
+          "cached": 0,
+          "numRequests": 1
+        },
+        "metadata": {}
+      },
+      {
+        "id": "result-demo-08",
+        "promptIdx": 0,
+        "testIdx": 3,
+        "testCase": {
+          "vars": {
+            "question": "[q04]"
+          },
+          "assert": [
+            {
+              "type": "contains",
+              "value": "GOOD"
+            },
+            {
+              "type": "llm-rubric",
+              "value": "The reply is polite and answers the question."
+            }
+          ],
+          "options": {},
+          "metadata": {}
+        },
+        "promptId": "prompt-demo-0001",
+        "provider": {
+          "id": "bobr:small-2"
+        },
+        "prompt": {
+          "raw": "Answer the support question: [q04]",
+          "label": "Answer the support question: {{question}}"
+        },
+        "vars": {
+          "question": "[q04]"
+        },
+        "response": {
+          "output": "Sorry, I cannot help with [q04].",
+          "tokenUsage": {
+            "total": 60,
+            "prompt": 40,
+            "completion": 20,
+            "cached": 0,
+            "numRequests": 1
+          },
+          "cached": false,
+          "cost": 0.00029
+        },
+        "error": "Expected output to contain \"GOOD\"",
+        "failureReason": 1,
+        "success": false,
+        "score": 0,
+        "latencyMs": 610,
+        "gradingResult": {
+          "pass": false,
+          "score": 0,
+          "reason": "Expected output to contain \"GOOD\"",
+          "namedScores": {},
+          "tokensUsed": {
+            "total": 120,
+            "prompt": 100,
+            "completion": 20,
+            "cached": 0,
+            "numRequests": 1
+          },
+          "componentResults": [
+            {
+              "pass": false,
+              "score": 0,
+              "reason": "Expected output to contain \"GOOD\"",
+              "assertion": {
+                "type": "contains",
+                "value": "GOOD"
+              }
+            },
+            {
+              "pass": false,
+              "score": 0,
+              "reason": "The reply does not answer the question.",
+              "assertion": {
+                "type": "llm-rubric",
+                "value": "The reply is polite and answers the question."
+              }
+            }
+          ]
+        },
+        "namedScores": {},
+        "cost": 0.00029,
+        "tokenUsage": {
+          "total": 60,
+          "prompt": 40,
+          "completion": 20,
+          "cached": 0,
+          "numRequests": 1
+        },
+        "metadata": {}
+      },
+      {
+        "id": "result-demo-09",
+        "promptIdx": 0,
+        "testIdx": 4,
+        "testCase": {
+          "vars": {
+            "question": "[q05]"
+          },
+          "assert": [
+            {
+              "type": "contains",
+              "value": "GOOD"
+            },
+            {
+              "type": "llm-rubric",
+              "value": "The reply is polite and answers the question."
+            }
+          ],
+          "options": {},
+          "metadata": {}
+        },
+        "promptId": "prompt-demo-0001",
+        "provider": {
+          "id": "bobr:small-1"
+        },
+        "prompt": {
+          "raw": "Answer the support question: [q05]",
+          "label": "Answer the support question: {{question}}"
+        },
+        "vars": {
+          "question": "[q05]"
+        },
+        "response": {
+          "error": "The provider call timed out."
+        },
+        "error": "The provider call timed out.",
+        "failureReason": 2,
+        "success": false,
+        "score": 0,
+        "latencyMs": 1500,
+        "gradingResult": null,
+        "namedScores": {},
+        "cost": 0,
+        "metadata": {}
+      },
+      {
+        "id": "result-demo-10",
+        "promptIdx": 0,
+        "testIdx": 4,
+        "testCase": {
+          "vars": {
+            "question": "[q05]"
+          },
+          "assert": [
+            {
+              "type": "contains",
+              "value": "GOOD"
+            },
+            {
+              "type": "llm-rubric",
+              "value": "The reply is polite and answers the question."
+            }
+          ],
+          "options": {},
+          "metadata": {}
+        },
+        "promptId": "prompt-demo-0001",
+        "provider": {
+          "id": "bobr:small-2"
+        },
+        "prompt": {
+          "raw": "Answer the support question: [q05]",
+          "label": "Answer the support question: {{question}}"
+        },
+        "vars": {
+          "question": "[q05]"
+        },
+        "response": {
+          "output": "GOOD: here is the answer to [q05].",
+          "tokenUsage": {
+            "total": 60,
+            "prompt": 40,
+            "completion": 20,
+            "cached": 0,
+            "numRequests": 1
+          },
+          "cached": false,
+          "cost": 0.00033
+        },
+        "error": null,
+        "failureReason": 0,
+        "success": true,
+        "score": 1,
+        "latencyMs": 402,
+        "gradingResult": {
+          "pass": true,
+          "score": 1,
+          "reason": "All assertions passed",
+          "namedScores": {},
+          "tokensUsed": {
+            "total": 120,
+            "prompt": 100,
+            "completion": 20,
+            "cached": 0,
+            "numRequests": 1
+          },
+          "componentResults": [
+            {
+              "pass": true,
+              "score": 1,
+              "reason": "Assertion passed",
+              "assertion": {
+                "type": "contains",
+                "value": "GOOD"
+              }
+            },
+            {
+              "pass": true,
+              "score": 1,
+              "reason": "The reply answers the question politely.",
+              "assertion": {
+                "type": "llm-rubric",
+                "value": "The reply is polite and answers the question."
+              }
+            }
+          ]
+        },
+        "namedScores": {},
+        "cost": 0.00033,
+        "tokenUsage": {
+          "total": 60,
+          "prompt": 40,
+          "completion": 20,
+          "cached": 0,
+          "numRequests": 1
+        },
+        "metadata": {}
+      }
+    ],
+    "stats": {
+      "successes": 8,
+      "failures": 1,
+      "errors": 1,
+      "tokenUsage": {
+        "total": 540,
+        "prompt": 360,
+        "completion": 180,
+        "cached": 0,
+        "numRequests": 9
+      },
+      "durationMs": 5113
+    }
+  },
+  "config": {
+    "description": "Demo support replies",
+    "prompts": [
+      "Answer the support question: {{question}}"
+    ],
+    "providers": [
+      "bobr:small-1",
+      "bobr:small-2"
+    ],
+    "tests": [
+      {
+        "vars": {
+          "question": "[q01]"
+        }
+      },
+      {
+        "vars": {
+          "question": "[q02]"
+        }
+      },
+      {
+        "vars": {
+          "question": "[q03]"
+        }
+      },
+      {
+        "vars": {
+          "question": "[q04]"
+        }
+      },
+      {
+        "vars": {
+          "question": "[q05]"
+        }
+      }
+    ],
+    "defaultTest": {
+      "assert": [
+        {
+          "type": "contains",
+          "value": "GOOD"
+        },
+        {
+          "type": "llm-rubric",
+          "value": "The reply is polite and answers the question."
+        }
+      ]
+    },
+    "outputPath": [
+      "results.json"
+    ]
+  },
+  "shareableUrl": null,
+  "metadata": {
+    "promptfooVersion": "0.100.0",
+    "nodeVersion": "v22.0.0",
+    "platform": "linux",
+    "arch": "x64",
+    "exportedAt": "2026-01-15T10:00:06.000Z",
+    "evaluationCreatedAt": "2026-01-15T10:00:00.000Z"
+  }
+}
