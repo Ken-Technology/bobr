@@ -136,7 +136,8 @@ func TestKeepAgentRun(t *testing.T) {
 		t.Errorf("S6: %+v", s6)
 	}
 	got := stats(t, srv, clk.Now())
-	if want := map[string]int64{"accepted": 1, "skipped_gateway": 1, "skipped_not_model": 4, "span_stored": 6}; !maps.Equal(got, want) {
+	// score_imported: the root span's gen_ai.evaluation.result event (task 50).
+	if want := map[string]int64{"accepted": 1, "skipped_gateway": 1, "skipped_not_model": 4, "span_stored": 6, "score_imported": 1}; !maps.Equal(got, want) {
 		t.Errorf("counts %v, want %v", got, want)
 	}
 }
