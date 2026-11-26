@@ -39,7 +39,7 @@ func TestScoreAddAndList(t *testing.T) {
 	if fields := strings.Fields(out); len(fields) != 6 || fields[0] != "user_rating" || fields[2] != "feedback" || fields[3] != "0" {
 		t.Fatalf("score list printed %q", out)
 	}
-	if out = srv.MustCLI(t, "score", "list", "--call", core.NewID()); out != "no scores on this call\n" {
+	if out = srv.MustCLI(t, "score", "list", "--call", core.NewID()); out != "no scores\n" {
 		t.Fatalf("score list on a call with none printed %q", out)
 	}
 }

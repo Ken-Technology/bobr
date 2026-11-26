@@ -207,6 +207,7 @@ var wantSchema = map[string][]string{
 		"labeler text NO", "state text NO",
 		"choice text NO", "codes jsonb NO", "value double precision YES", "reason bytea YES", "comment bytea YES",
 		"output_mac text NO", "external_id text YES", "created_at timestamp with time zone NO",
+		"trace_id text YES", "span_id text YES", "session_id text YES", // observability: 0903
 	},
 	"eval_label_items": {
 		"id uuid NO", "project text NO", "rubric text NO", "subject_key text NO",
@@ -484,6 +485,9 @@ var wantIndexes = []string{
 	"traces_tags", "traces_tools", "traces_failed_steps", "traces_operations", "traces_models", "traces_metadata",
 	"traces_dirty_marked", "trace_comments_trace", "trace_comments_session", "trace_media_sha256",
 	"trace_media_trace", "trace_media_expires", "calls_session",
+
+	// observability: 0903
+	"eval_scores_trace", "eval_scores_session",
 
 	// batch: 1000
 	"batch_jobs_project", "batch_jobs_due", "batch_jobs_idempotency", "batch_rows_custom_id", "batch_rows_state", "batch_rows_chunk",

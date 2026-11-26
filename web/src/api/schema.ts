@@ -1728,9 +1728,9 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Record scores on calls
-         * @description An app's own scores and feedback on its calls, at most 100 per
-         *     request. Scores are not a config change: this takes no
+         * Record scores on calls, traces, spans and sessions
+         * @description An app's own scores and feedback on its calls, traces, spans and
+         *     sessions, at most 100 per request. Scores are not a config change: this takes no
          *     `X-Bobr-Reason` and has no dry run.
          */
         post: operations["postScores"];
@@ -10666,11 +10666,14 @@ export interface components {
             /** Format: date-time */
             created_at: string;
         };
-        /** @description One number or choice on a result or on a call. */
+        /** @description One number or choice on a result, a call, a trace (or one span of it) or a session. */
         Score: {
             id: string;
             result_id?: string;
             call_id?: string;
+            trace_id?: string;
+            span_id?: string;
+            session_id?: string;
             run_id?: string;
             name: string;
             criterion?: string;
@@ -11107,9 +11110,22 @@ export interface components {
         PostScoresRequest: {
             scores: components["schemas"]["ScoreInput"][];
         };
-        /** @description One score on a call. Set `value` or `choice`, not both. */
+        /**
+         * @description One score on a call, a trace (with or without one span of it) or a
+         *     session: set exactly one of `call_id`, `trace_id` and `session_id`,
+         *     and `span_id` only with `trace_id`. Set `value` or `choice`, not
+         *     both. The comment is dropped when the target may be sensitive.
+         */
         ScoreInput: {
-            call_id: string;
+            call_id?: string;
+            /** @description A trace, 32 lowercase hex. */
+            trace_id?: string;
+            /**
+             * @description A span of the trace, 16 lowercase hex. A span that became a
+             *     ledger row also gives the score that row's call id.
+             */
+            span_id?: string;
+            session_id?: string;
             name: string;
             value?: number;
             choice?: string;
