@@ -87,6 +87,7 @@ func embedRunToEnd(t *testing.T, h *sched, jobID string) *core.BatchJob {
 	t.Helper()
 	for range 20 {
 		h.round(t)
+		h.settle(t, jobID) // the executor runs a sync chunk's rows in its own goroutines
 		if j := h.getJob(t, jobID); j.State == core.JobCompleted || j.State == core.JobCanceled {
 			return j
 		}
