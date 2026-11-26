@@ -25,6 +25,9 @@ import (
 // A span write runs at most 10 seconds (task 08's InsertTimeout). A test shortens it.
 var settleWait = 15 * time.Second
 
+// settleHook, when a test sets it, is called each time settle finds transactions still in flight, before it waits.
+var settleHook func()
+
 const (
 	settlePoll       = 50 * time.Millisecond // how often RefreshTraces checks the writers in flight
 	maxTraceRows     = 100_000               // ledger rows one summary reads at most
@@ -167,6 +170,9 @@ func (s *PG) settle(ctx context.Context) (time.Time, error) {
 		}
 		if running == 0 {
 			break
+		}
+		if settleHook != nil {
+			settleHook()
 		}
 		select {
 		case <-ctx.Done():
