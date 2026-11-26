@@ -1,0 +1,316 @@
+// Copyright 2026 The bobr Authors
+// SPDX-License-Identifier: Apache-2.0
+
+package api_test
+
+import (
+	"context"
+	"encoding/json"
+	"net/http"
+	"strconv"
+	"strings"
+	"testing"
+
+	"github.com/Ken-Technology/bobr/internal/core"
+	"github.com/Ken-Technology/bobr/internal/fakevendor"
+	"github.com/Ken-Technology/bobr/internal/server/servertest"
+)
+
+// The eval gate on a raise: under a required gate, a write below admin that raises a variant's weight needs a
+// passing server run of that variant on every default suite; advisory lets the write through with warnings.
+
+const (
+	gateOp       = "/admin/v1/objects/operation/support.draft"
+	gateNoRunMsg = "variant concise of support.draft: suite draft-quality has no finished server run of variant:concise since its settings changed"
+)
+
+// gateSlice is the slice plus model small-2, operation support.draft (default 100, concise 0), the default suite
+// draft-quality on it, and a change key.
+func gateSlice(t *testing.T) (srv *servertest.Server, change string) {
+	t.Helper()
+	srv = servertest.Start(t)
+	srv.RegisterSlice(t, fakevendor.Start(t), nil)
+	put(t, srv, "model", "small-2", `{"types":["chat"],"price":{"input":1,"output":2},"route":[{"vendors":[{"vendor":"fake-a","vendor_model":"a-small"}]}]}`)
+	put(t, srv, "operation", "support.draft", `{"group":"support","type":"chat","settings":{"model":"small-1"},`+
+		`"variants":[{"name":"default","weight":100},{"name":"concise","weight":0}]}`)
+	put(t, srv, "suite", "draft-quality", gateSuite)
+	change, _ = rolesNewKey(t, srv, "agent", core.RoleChange)
+	return srv, change
+}
+
+// gateSuite is suite draft-quality: one required regex scorer, gate {min_n: 6, max_drop: 0.05}, the default suite.
+const gateSuite = `{"operation":"support.draft","dataset":"gold","default":true,` +
+	`"scorers":[{"name":"good","type":"regex","required":true,"pattern":"^GOOD"}],"gate":{"min_n":6,"max_drop":0.05}}`
+
+// gateSet sets the eval_gate of an operation or a group with the admin key.
+func gateSet(t *testing.T, srv *servertest.Server, kind, name, level string) {
+	t.Helper()
+	srv.MustCLI(t, "set", kind, name, "--patch", `{"settings":{"eval_gate":"`+level+`"}}`, "--reason", "gate")
+}
+
+// gateDo sends one request with key and X-Bobr-Reason: test, and returns the status and the raw body.
+func gateDo(t *testing.T, srv *servertest.Server, key, method, path, body string) (int, []byte) {
+	t.Helper()
+	resp, raw := srv.Do(t, method, path, body, "Authorization", "Bearer "+key, core.HeaderReason, "test")
+	return resp.StatusCode, raw
+}
+
+// gateRaise is the PATCH of support.draft that sets default and concise to the weights.
+func gateRaise(def, concise int) string {
+	return `{"patch":{"variants":[{"name":"default","weight":` + strconv.Itoa(def) + `},{"name":"concise","weight":` + strconv.Itoa(concise) + `}]}}`
+}
+
+// gateChanges returns the change rows of operation support.draft, newest first.
+func gateChanges(t *testing.T, srv *servertest.Server) []core.Change {
+	t.Helper()
+	chs, err := srv.Store.ListChanges(context.Background(), "demo", core.KindOperation, "support.draft", 0, 500)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return chs
+}
+
+// gateAnswer is a write's answer: the error's code and checks, or the answer's warnings.
+type gateAnswer struct {
+	Error struct {
+		Code   string             `json:"code"`
+		Checks []core.CheckResult `json:"checks"`
+	} `json:"error"`
+	Warnings []core.CheckResult `json:"warnings"`
+}
+
+// gateDecode decodes a write's answer.
+func gateDecode(t *testing.T, raw []byte) gateAnswer {
+	t.Helper()
+	var a gateAnswer
+	if err := json.Unmarshal(raw, &a); err != nil {
+		t.Fatalf("not a JSON answer: %v: %s", err, raw)
+	}
+	return a
+}
+
+// gateRefused checks a 409 check_failed answer with one eval_gate check whose message is msg, or names
+// support.draft and concise when msg is "".
+func gateRefused(t *testing.T, what string, status int, raw []byte, msg string) {
+	t.Helper()
+	a := gateDecode(t, raw)
+	if status != http.StatusConflict || a.Error.Code != "check_failed" || len(a.Error.Checks) != 1 {
+		t.Fatalf("%s: %d %s, want 409 check_failed with one check", what, status, raw)
+	}
+	c := a.Error.Checks[0]
+	if c.Name != "eval_gate" || c.OK || c.Advisory || (msg != "" && c.Message != msg) ||
+		!strings.Contains(c.Message, "support.draft") || !strings.Contains(c.Message, "concise") {
+		t.Fatalf("%s: check %+v, want eval_gate naming support.draft and concise (%q)", what, c, msg)
+	}
+}
+
+// gateWeights reads support.draft's weights from the store.
+func gateWeights(t *testing.T, srv *servertest.Server) map[string]int {
+	t.Helper()
+	return opWeights(t, srv, "support.draft")
+}
+
+func TestGateOffChangesNothing(t *testing.T) {
+	srv, change := gateSlice(t)
+	if out, stderr, code := cliAs(t, srv, change, "variant", "set", "support.draft", "concise", "--weight", "10", "--reason", "raise"); code != 0 ||
+		strings.Contains(out+stderr, "warn:") {
+		t.Fatalf("variant set with no gate: exit %d, stdout %q, stderr %q", code, out, stderr)
+	}
+	if w := gateWeights(t, srv); w["concise"] != 10 {
+		t.Fatalf("weights %v, want concise at 10", w)
+	}
+}
+
+func TestGateRequiredRefusesARaise(t *testing.T) {
+	srv, change := gateSlice(t)
+	gateSet(t, srv, "operation", "support.draft", "required")
+	put(t, srv, "experiment", "draft-concise", `{"operation":"support.draft","primary":{"metric":"cost_per_call"}}`)
+	n := len(gateChanges(t, srv))
+
+	status, raw := gateDo(t, srv, change, "PATCH", gateOp, gateRaise(100, 10))
+	gateRefused(t, "PATCH", status, raw, gateNoRunMsg)
+	status, raw = gateDo(t, srv, change, "PATCH", gateOp+"?dry_run=true", gateRaise(100, 10))
+	gateRefused(t, "PATCH dry run", status, raw, gateNoRunMsg)
+
+	status, raw = gateDo(t, srv, change, "POST", "/admin/v1/experiments/draft-concise/start", `{"weights":{"default":90,"concise":10}}`)
+	gateRefused(t, "ab start", status, raw, gateNoRunMsg)
+	if d := experimentDetail(t, srv, "draft-concise"); d.Spec.WithDefaults().State != core.ExperimentDraft {
+		t.Fatalf("after the refused start: state %q, want draft", d.Spec.State)
+	}
+	if got := len(gateChanges(t, srv)); got != n {
+		t.Fatalf("the refused writes left %d change rows of support.draft, want %d", got, n)
+	}
+	if w := gateWeights(t, srv); w["concise"] != 0 {
+		t.Fatalf("weights %v, want concise at 0", w)
+	}
+
+	out, stderr, code := cliAs(t, srv, change, "variant", "set", "support.draft", "concise", "--weight", "10", "--model", "small-2",
+		"--reason", "raise", "--json")
+	if code != 5 {
+		t.Fatalf("variant set with a model: exit %d, stdout %q, stderr %q, want exit 5", code, out, stderr)
+	}
+	gateRefused(t, "variant set with a model", http.StatusConflict, []byte(out),
+		"variant concise of support.draft: this write also changes its settings; change them at its current weight, run the eval, then raise it")
+}
+
+func TestGateRequiredLetsTheRestThrough(t *testing.T) {
+	srv, change := gateSlice(t)
+	set := func(variant string, weight int) {
+		t.Helper()
+		if out, stderr, code := cliAs(t, srv, change, "variant", "set", "support.draft", variant, "--weight", strconv.Itoa(weight),
+			"--reason", "test"); code != 0 {
+			t.Fatalf("variant set %s --weight %d: exit %d, stdout %q, stderr %q", variant, weight, code, out, stderr)
+		}
+	}
+	set("concise", 10)
+	set("concise", 0)
+	lowered := gateChanges(t, srv)[0].ID
+
+	// The group's gate, so that reverting an operation change written before it does not unset it.
+	gateSet(t, srv, "group", "support", "required")
+	set("default", 90)  // a lowered weight
+	set("default", 100) // the stable variant
+	if out, stderr, code := cliAs(t, srv, change, "audit", "revert", strconv.FormatInt(lowered, 10), "--reason", "back"); code != 0 {
+		t.Fatalf("audit revert %d: exit %d, stdout %q, stderr %q", lowered, code, out, stderr)
+	}
+	if w := gateWeights(t, srv); w["concise"] != 10 {
+		t.Fatalf("after the revert: weights %v, want concise at 10", w)
+	}
+	status, raw := gateDo(t, srv, change, "PUT", "/admin/v1/objects/operation/support.new", `{"spec":{"group":"support","type":"chat",`+
+		`"settings":{"model":"small-1"},"variants":[{"name":"default","weight":50},{"name":"concise","weight":50}]}}`)
+	if status != http.StatusOK {
+		t.Fatalf("create support.new: %d %s, want 200", status, raw)
+	}
+}
+
+// gatePassingRun writes a done server run of draft-quality that compares variant:concise with variant:default on
+// 6 cases with no drop, which evalgate answers pass: the run, then its status and summary.
+func gatePassingRun(t *testing.T, srv *servertest.Server) {
+	t.Helper()
+	ctx := context.Background()
+	var spec core.SuiteSpec
+	if err := json.Unmarshal([]byte(gateSuite), &spec); err != nil {
+		t.Fatal(err)
+	}
+	r := &core.EvalRun{ID: core.NewID(), Project: "demo", Kind: core.RunKindRun, Suite: "draft-quality", SuiteVersion: 1,
+		Specs: core.RunSpecs{Suite: &spec}, Split: core.SplitHoldout, Repeats: 1, Baseline: "variant:default",
+		Candidates: []core.Candidate{{Kind: core.CandidateVariant, Raw: "variant:default", Variant: "default"},
+			{Kind: core.CandidateVariant, Raw: "variant:concise", Variant: "concise"}},
+		Executor: core.ExecutorServer, Status: core.RunRunning, CreatedBy: "admin", CreatedByKind: "key"}
+	if err := srv.Store.CreateRun(ctx, r); err != nil {
+		t.Fatal(err)
+	}
+	side := func(name string) core.CandidateSummary {
+		return core.CandidateSummary{Candidate: name, N: 6, Scored: 6, CodeScored: 6, Generated: 6,
+			Score: float(1), Low: float(0.6), High: float(1), CodeScore: float(1), CodeLow: float(0.6), CodeHigh: float(1)}
+	}
+	diff := []core.PairedDiff{{Candidate: "variant:concise", Baseline: "variant:default", N: 6, Diff: float(0), Low: float(0), High: float(0)}}
+	r.Status = core.RunDone
+	r.Summary = &core.RunSummary{Candidates: []core.CandidateSummary{side("variant:default"), side("variant:concise")}, Diffs: diff, CodeDiffs: diff}
+	if err := srv.Store.UpdateRun(ctx, r); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestGateRequiredPassesWithARun(t *testing.T) {
+	srv, change := gateSlice(t)
+	gateSet(t, srv, "operation", "support.draft", "required")
+	gatePassingRun(t, srv)
+	n := len(gateChanges(t, srv))
+	status, raw := gateDo(t, srv, change, "PATCH", gateOp, gateRaise(100, 10))
+	if status != http.StatusOK || strings.Contains(string(raw), `"warnings"`) {
+		t.Fatalf("PATCH with a passing run: %d %s, want 200 with no warnings key", status, raw)
+	}
+	if chs := gateChanges(t, srv); len(chs) != n+1 || chs[0].Reason != "test" {
+		t.Fatalf("support.draft has %d change rows, want %d", len(chs), n+1)
+	}
+	if w := gateWeights(t, srv); w["concise"] != 10 {
+		t.Fatalf("weights %v, want concise at 10", w)
+	}
+}
+
+func TestGateAdvisoryWarns(t *testing.T) {
+	srv, change := gateSlice(t)
+	gateSet(t, srv, "operation", "support.draft", "advisory")
+	n := len(gateChanges(t, srv))
+	want := core.CheckResult{Name: "eval_gate", OK: false, Message: gateNoRunMsg, Advisory: true}
+
+	status, raw := gateDo(t, srv, change, "PATCH", "/admin/v1/operations/support.draft/variants/concise", `{"weight":10}`)
+	if a := gateDecode(t, raw); status != http.StatusOK || len(a.Warnings) != 1 || a.Warnings[0] != want {
+		t.Fatalf("variant PATCH: %d %s, want 200 with the one warning %+v", status, raw, want)
+	}
+	if !strings.Contains(string(raw), `"advisory":true`) || !strings.Contains(string(raw), `"ok":false`) {
+		t.Fatalf("variant PATCH: %s, want the warning with ok false and advisory true", raw)
+	}
+	if w := gateWeights(t, srv); w["concise"] != 10 {
+		t.Fatalf("weights %v, want concise at 10", w)
+	}
+	if got := len(gateChanges(t, srv)); got != n+1 {
+		t.Fatalf("support.draft has %d change rows, want %d", got, n+1)
+	}
+
+	status, raw = gateDo(t, srv, change, "PATCH", gateOp, gateRaise(80, 20))
+	if a := gateDecode(t, raw); status != http.StatusOK || len(a.Warnings) != 1 || a.Warnings[0] != want {
+		t.Fatalf("object PATCH: %d %s, want 200 with the one warning %+v", status, raw, want)
+	}
+	if w := gateWeights(t, srv); w["concise"] != 20 {
+		t.Fatalf("weights %v, want concise at 20", w)
+	}
+}
+
+func TestGateFromTheGroup(t *testing.T) {
+	srv, change := gateSlice(t)
+	gateSet(t, srv, "group", "support", "required")
+	status, raw := gateDo(t, srv, change, "PATCH", gateOp, gateRaise(100, 10))
+	gateRefused(t, "PATCH under the group's gate", status, raw, gateNoRunMsg)
+}
+
+func TestGateAdminSkips(t *testing.T) {
+	srv, _ := gateSlice(t)
+	gateSet(t, srv, "operation", "support.draft", "required")
+	n := len(gateChanges(t, srv))
+	resp, raw := srv.Do(t, "PATCH", gateOp, gateRaise(100, 10), core.HeaderReason, "admin raise")
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("admin PATCH: %d %s, want 200", resp.StatusCode, raw)
+	}
+	chs := gateChanges(t, srv)
+	if len(chs) != n+1 || chs[0].Reason != "admin raise" || chs[0].Actor != chs[1].Actor || chs[0].ActorKind != "key" {
+		t.Fatalf("change rows %d (newest %+v), want %d, the newest by the admin key that set the gate", len(chs), chs[0], n+1)
+	}
+
+	// The experiment routes carry the caller's role too: an admin's start skips the gate.
+	srv.MustCLI(t, "variant", "set", "support.draft", "concise", "--weight", "0", "--reason", "reset")
+	put(t, srv, "experiment", "draft-concise", `{"operation":"support.draft","primary":{"metric":"cost_per_call"}}`)
+	resp, raw = srv.Do(t, "POST", "/admin/v1/experiments/draft-concise/start", `{"weights":{"default":90,"concise":10}}`, core.HeaderReason, "start")
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("admin ab start: %d %s, want 200", resp.StatusCode, raw)
+	}
+}
+
+func TestGateAdvisoryCLIWarns(t *testing.T) {
+	srv, change := gateSlice(t)
+	gateSet(t, srv, "operation", "support.draft", "advisory")
+	warn := "warn: eval_gate: " + gateNoRunMsg
+
+	out, stderr, code := cliAs(t, srv, change, "variant", "set", "support.draft", "concise", "--weight", "10", "--reason", "raise")
+	lines := strings.Split(strings.TrimSuffix(out, "\n"), "\n")
+	if code != 0 || len(lines) != 2 || !strings.HasPrefix(lines[0], "operation support.draft is now version ") || lines[1] != warn ||
+		strings.Contains(stderr, "warn:") {
+		t.Fatalf("variant set: exit %d, stdout %q, stderr %q; want the change line, then %q", code, out, stderr, warn)
+	}
+
+	out, stderr, code = cliAs(t, srv, change, "variant", "set", "support.draft", "concise", "--weight", "20", "--reason", "raise", "--json")
+	var body struct {
+		Changes  []core.Change      `json:"changes"`
+		Warnings []core.CheckResult `json:"warnings"`
+	}
+	if err := json.Unmarshal([]byte(out), &body); err != nil || code != 0 || len(body.Changes) != 1 || len(body.Warnings) != 1 ||
+		body.Warnings[0].Message != gateNoRunMsg || !body.Warnings[0].Advisory {
+		t.Fatalf("variant set --json: exit %d, %v, stdout %q", code, err, out)
+	}
+	for _, line := range strings.Split(out+stderr, "\n") {
+		if strings.HasPrefix(line, "warn:") {
+			t.Fatalf("variant set --json printed %q", line)
+		}
+	}
+}

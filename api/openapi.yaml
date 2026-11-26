@@ -14511,6 +14511,11 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/Change"
+        warnings:
+          type: array
+          description: The failed checks of an advisory eval gate. The write was applied. Left out when none.
+          items:
+            $ref: "#/components/schemas/CheckResult"
     WeightsRequest:
       type: object
       description: Start takes it with or without `weights`; ramp needs `weights`.
@@ -16387,6 +16392,11 @@ components:
           $ref: "#/components/schemas/Object"
         change:
           $ref: "#/components/schemas/Change"
+        warnings:
+          type: array
+          description: The failed checks of an advisory eval gate. The write was applied. Left out when none.
+          items:
+            $ref: "#/components/schemas/CheckResult"
     DryRunResult:
       type: object
       description: |
