@@ -5,11 +5,11 @@
 .calls-page{display:flex;flex-direction:column;flex:1;min-height:0}
 .calls-page .calls{position:relative}
 .calls-page .calls-bar{display:flex;align-items:flex-start;gap:8px;flex:none;padding:10px 20px;border-bottom:1px solid var(--line)}
-.calls-page .calls-bar .filter{flex:1;max-width:440px}
+.calls-page .calls-bar .filter{flex:1;max-width:600px}
 .calls-page .calls-bar .seg{margin-top:2px}
 
 /* the list */
-.calls-page .ctr{display:grid;grid-template-columns:84px minmax(140px,1.4fr) minmax(110px,1fr) minmax(110px,1fr) 80px 72px 92px;gap:14px;align-items:center;min-height:40px;padding:0 20px;border-bottom:1px solid var(--line);font-size:13.5px;cursor:pointer;transition:background-color 150ms var(--ease)}
+.calls-page .ctr{display:grid;grid-template-columns:84px minmax(130px,1.4fr) minmax(100px,1fr) minmax(100px,1fr) 32px 60px 44px 60px 80px 72px 92px;gap:12px;align-items:center;min-height:40px;padding:0 20px;border-bottom:1px solid var(--line);font-size:13.5px;cursor:pointer;transition:background-color 150ms var(--ease)}
 .calls-page .ctr.th{position:sticky;top:0;z-index:2;min-height:34px;font-size:12px;color:var(--muted);background:var(--surface);cursor:default}
 .calls-page .ctr:not(.th):hover{background:var(--hover)}
 .calls-page .ctr.sel,.calls-page .ctr.sel:hover{background:var(--violet-row);box-shadow:inset 2px 0 0 var(--violet)}
@@ -23,6 +23,23 @@
 .calls-page .ctr .lk{display:inline-flex;color:var(--muted)}
 .calls-page .c-meta,.calls-page .c-dot,.calls-page .c-why{display:none}
 .calls-page .c-meta .dt{color:var(--faint)}
+/* the columns of an attempt, the chevron that opens a call's attempts, and the attempts under it */
+.calls-page .ctr .c-tier,.calls-page .ctr .c-att,.calls-page .ctr .c-cache,.calls-page .ctr .c-ttft{white-space:nowrap;color:var(--text-2)}
+.calls-page .ctr .c-att{display:flex;align-items:center;justify-content:flex-end;gap:4px}
+.calls-page .ctr.th .c-tier,.calls-page .ctr.th .c-att,.calls-page .ctr.th .c-cache,.calls-page .ctr.th .c-ttft{color:var(--muted)}
+.calls-page .ctr.th .c-tier{cursor:help}
+.calls-page .cgrp{position:relative}
+.calls-page .c-chev{position:absolute;left:0;top:10px;z-index:1;width:20px;height:20px;border-radius:5px}
+.calls-page .ctr.sub{min-height:34px;font-size:12.5px;color:var(--text-2);background:var(--well)}
+.calls-page .ctr.sub .c-op{padding-left:14px;color:var(--muted)}
+.calls-page .ctr.sub .c-st .st{font-size:12.5px}
+
+/* the trace line of the call panel */
+.calls-page .ptrace{display:flex;flex-wrap:wrap;align-items:center;gap:4px 10px;margin:-6px 0 16px;font-size:12.5px;color:var(--muted)}
+.calls-page .ptrace .mono{color:var(--text-2);overflow-wrap:anywhere}
+.calls-page .ptrace a{color:var(--violet);font-weight:500}
+.calls-page .ptrace a:hover{text-decoration:underline}
+
 .calls-page .calls-more{display:flex;justify-content:center;padding:12px 20px;border-bottom:1px solid var(--line)}
 .calls-page .legend2{display:flex;gap:18px;padding:12px 20px;font-size:12px;color:var(--muted)}
 .calls-page .legend2 span{display:inline-flex;align-items:center;gap:6px}
@@ -86,6 +103,9 @@
   .calls-page .ctr{grid-template-columns:minmax(0,1fr) auto;grid-template-areas:"op cost" "meta lat";gap:0 12px;padding:9px 16px;min-height:58px}
   .calls-page .ctr.th{display:none}
   .calls-page .ctr .c-time,.calls-page .ctr .c-model,.calls-page .ctr .c-vendor,.calls-page .ctr .c-st{display:none}
+  .calls-page .ctr .c-tier,.calls-page .ctr .c-att,.calls-page .ctr .c-cache,.calls-page .ctr .c-ttft{display:none}
+  .calls-page .c-chev{top:19px;width:16px}
+  .calls-page .ctr.sub{min-height:48px}
   .calls-page .ctr .c-op{display:flex;grid-area:op}
   .calls-page .ctr .c-cost{display:block;grid-area:cost;font-weight:500}
   .calls-page .ctr .c-lat{display:block;grid-area:lat;font-size:12.5px;color:var(--muted)}
