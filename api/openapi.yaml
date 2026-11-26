@@ -20464,6 +20464,9 @@ components:
       properties:
         cap_usd:
           type: number
+        fresh:
+          type: boolean
+          description: Ask every judge again, reusing no earlier verdict.
     PostResultsRequest:
       type: object
       additionalProperties: false
