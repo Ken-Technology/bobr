@@ -21,8 +21,9 @@ import (
 // the same metrics and a judge_status change row, which the change webhook sends. A rubric edit that
 // keeps the choice keys carries the calibration forward to the rubric's new version, with no change row.
 // The loop "drift", every hour and one process at a time, re-scores the held-out labels of each gate
-// judge whose latest calibration is at least 7 days old, in a fresh calibration run; the calibration end
-// hook then sets its status as it does for any calibration.
+// judge whose latest calibration is at least 7 days old, in a fresh calibration run, unless a calibration
+// run of the judge is running, paused or started in those 7 days; the calibration end hook then sets its
+// status as it does for any calibration.
 
 // driftAge is how old a gate judge's latest calibration is before the drift loop checks it again.
 const driftAge = 7 * 24 * time.Hour
@@ -111,46 +112,51 @@ func demoteJudge(ctx context.Context, s *Service, project string, judge core.Obj
 	keysChanged := !maps.EqualFunc(cal.Metrics.ChoiceKeys, keys, slices.Equal)
 	next := *cal
 	next.ID, next.RubricVersion = core.NewID(), rubricVersion
+	var change *core.Change
 	switch {
 	case cal.Status == core.JudgeGate && (modelChanged || keysChanged):
 		reason := "rubric " + spec.Rubric + " choices changed"
 		if modelChanged {
 			var copied map[string]int64
 			if spec.Model == "" {
-				if copied, err = copiedVersions(ctx, s, project, judge.Name, cal.RunID); err != nil {
-					return err
-				}
+				copied = copiedVersions(ctx, s, project, judge.Name, cal.RunID)
 			}
 			reason = modelReason(spec, copied, snap.ModelVersion)
 		}
 		next.RunID, next.JudgeModelVersion, next.Status, next.Reason = "", now, core.JudgeAdvisory, reason
 		next.Metrics.ChoiceKeys = keys
-		change, err := judgeStatusChange(next, core.JudgeGate)
-		if err != nil {
+		if change, err = judgeStatusChange(next, core.JudgeGate); err != nil {
 			return err
 		}
 		change.Reason = "demotion " + next.ID
-		return s.store.PutCalibration(ctx, next, change)
 	case !modelChanged && !keysChanged && cal.RubricVersion < rubricVersion:
-		return s.store.PutCalibration(ctx, next, nil)
+		// Carried forward: the copy keeps its run, status and reason, with no change row.
+	default:
+		return nil
 	}
-	return nil
+	// A calibration written since the read above, such as a person's calibrate, wins over this copy.
+	latest, err := s.store.LatestCalibration(ctx, project, judge.Name, judge.Version)
+	if err != nil || latest.ID != cal.ID {
+		return err
+	}
+	return s.store.PutCalibration(ctx, next, change)
 }
 
 // copiedVersions answers the model versions the calibration run copied for the judge; nil when there is
-// no run, or the run is gone or holds no copy of the judge.
-func copiedVersions(ctx context.Context, s *Service, project, judge, runID string) (map[string]int64, error) {
+// no run, or the run cannot be read or holds no copy of the judge. Only the demotion's reason depends on
+// it, so a run that cannot be read is a warning, not a judge's error.
+func copiedVersions(ctx context.Context, s *Service, project, judge, runID string) map[string]int64 {
 	if runID == "" {
-		return nil, nil
+		return nil
 	}
 	run, err := s.store.GetEvalRun(ctx, project, runID)
-	if errors.Is(err, core.ErrNotFound) {
-		return nil, nil
-	}
 	if err != nil {
-		return nil, err
+		if !errors.Is(err, core.ErrNotFound) {
+			s.log.Warn("eval: a demotion could not read its calibration run", "project", project, "judge", judge, "run", runID, "err", err)
+		}
+		return nil
 	}
-	return run.Specs.Judges[judge].ModelVersions, nil
+	return run.Specs.Judges[judge].ModelVersions
 }
 
 // modelReason answers the reason of a demotion for a model change: "model <name> changed" for a model
@@ -175,15 +181,15 @@ func modelReason(spec core.JudgeSpec, copied, now map[string]int64) string {
 }
 
 // driftRound starts the drift check of each classify judge at gate whose latest calibration is at least
-// driftAge old at now and has no calibration run running or paused: a fresh calibration run on the
-// held-out labels, as the server itself.
+// driftAge old at now and has no calibration run running, paused or started in the driftAge before now:
+// a fresh calibration run on the held-out labels, as the server itself.
 func driftRound(ctx context.Context, s *Service, now time.Time) error {
 	return eachClassifyJudge(ctx, s, "drift", func(ctx context.Context, s *Service, project string, judge core.Object, _ core.JudgeSpec) error {
 		_, cal, status, _, err := currentStatus(ctx, s, project, judge.Name)
 		if err != nil || status != core.JudgeGate || now.Sub(cal.CreatedAt) < driftAge {
 			return err
 		}
-		busy, err := calibrating(ctx, s, project, judge.Name)
+		busy, err := calibrating(ctx, s, project, judge.Name, now.Add(-driftAge))
 		if err != nil || busy {
 			return err
 		}
@@ -193,17 +199,25 @@ func driftRound(ctx context.Context, s *Service, now time.Time) error {
 	})
 }
 
-// calibrating reports whether a calibration run of the judge is running or paused.
-func calibrating(ctx context.Context, s *Service, project, judge string) (bool, error) {
-	for _, status := range []string{core.RunRunning, core.RunPaused} {
+// calibrating reports whether a calibration run of the judge is running or paused, or of any status was
+// started after since. The last keeps a check that ended with no calibration (stopped or failed) from
+// starting again every round: it is tried again a driftAge later.
+func calibrating(ctx context.Context, s *Service, project, judge string, since time.Time) (bool, error) {
+	for _, status := range []string{core.RunRunning, core.RunPaused, ""} {
 		f := core.RunFilter{Kind: core.RunKindCalibration, Status: status, Limit: 200}
 		for {
 			runs, next, err := s.store.ListEvalRuns(ctx, project, f)
 			if err != nil {
 				return false, err
 			}
-			if slices.ContainsFunc(runs, func(r core.EvalRun) bool { _, ok := r.Specs.Judges[judge]; return ok }) {
-				return true, nil
+			for _, r := range runs {
+				if status == "" && !r.CreatedAt.After(since) {
+					next = "" // newest first: the rest started before since
+					break
+				}
+				if _, ok := r.Specs.Judges[judge]; ok {
+					return true, nil
+				}
 			}
 			if next == "" {
 				break

@@ -4,8 +4,11 @@
 package eval_test
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
+	"log/slog"
 	"net/http"
 	"reflect"
 	"slices"
@@ -48,14 +51,30 @@ func withoutDriftJobs(t *testing.T) func(*api.Parts) {
 	}
 }
 
-func newDriftEnv(t *testing.T) *driftEnv {
+// newDriftEnv starts the env with judge helpful on judge-1, or on a panel of the models given, each of
+// them answering as judge-1 does.
+func newDriftEnv(t *testing.T, panel ...string) *driftEnv {
 	t.Helper()
 	e := evaltest.Start(t, withoutDriftJobs(t))
 	e.Model(t, "judge-1", 3, 6, core.Capabilities{JSONSchema: true})
-	e.Rules(judgeRules()...)
+	judge, rules := helpfulJudge(), judgeRules()
+	for _, m := range panel {
+		if m == "judge-1" {
+			continue
+		}
+		e.Model(t, m, 3, 6, core.Capabilities{JSONSchema: true})
+		for _, r := range judgeRules() {
+			r.Model = m
+			rules = append(rules, r)
+		}
+	}
+	if len(panel) > 0 {
+		judge.Model, judge.Panel = "", panel
+	}
+	e.Rules(rules...)
 	e.Put(t, core.KindSettings, "project", map[string]any{"change_webhook_url": e.Fake.URL + "/hook/changes"})
 	e.Put(t, core.KindRubric, "helpful", calRubric(10))
-	e.Put(t, core.KindJudge, "helpful", helpfulJudge())
+	e.Put(t, core.KindJudge, "helpful", judge)
 	de := &driftEnv{calEnv: &calEnv{e}, svc: e.Srv.Parts.Evals.(*eval.Service)}
 	de.putLabels(t)
 	if ans := de.calibrated(t); ans.Status != core.JudgeGate {
@@ -145,6 +164,32 @@ func (de *driftEnv) driftDone(t *testing.T, now time.Time) *core.EvalRun {
 		t.Fatalf("drift run %s: %s (%s), want done", run.ID, run.Status, run.StopReason)
 	}
 	return run
+}
+
+// exec runs a statement on the test database with the project as $1.
+func (de *driftEnv) exec(t *testing.T, sql string, args ...any) {
+	t.Helper()
+	if _, err := de.Srv.Store.Pool().Exec(context.Background(), sql, append([]any{de.Srv.Project}, args...)...); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// stop stops a run as an admin and wants it to end stopped.
+func (de *driftEnv) stop(t *testing.T, runID string) {
+	t.Helper()
+	p := core.Principal{Project: de.Srv.Project, Name: "admin", Kind: "key", Role: core.RoleAdmin}
+	if err := de.svc.Stop(context.Background(), p, de.Srv.Project, runID); err != nil {
+		t.Fatal(err)
+	}
+	if run := de.Wait(t, runID); run.Status != core.RunStopped {
+		t.Fatalf("run %s: %s (%s), want stopped", run.ID, run.Status, run.StopReason)
+	}
+}
+
+// slowJudge makes judge-1 answer yes after 10 seconds, so a drift run is still running for the next step.
+func (de *driftEnv) slowJudge() {
+	de.Rules(fakevendor.Rule{Model: "judge-1", Reply: fakevendor.Reply{Delay: 10 * time.Second,
+		Text: `{"helpful": {"reason": "answers it", "choice": "yes"}}`}})
 }
 
 // statusMove decodes a judge_status row's before and after.
@@ -302,6 +347,76 @@ func TestRecalibrateAfterDemotion(t *testing.T) {
 	de.demoteNothing(t)
 }
 
+func TestDemotePanelNamesItsChangedModels(t *testing.T) {
+	de := newDriftEnv(t, "judge-1", "judge-2")
+	de.Model(t, "judge-2", 3, 7, core.Capabilities{JSONSchema: true})
+	de.demote(t)
+	de.wantDemotion(t, "models judge-2 changed")
+
+	// Calibrated again, then its run cannot be read: the reason falls back, and the judge is still demoted.
+	ans := de.calibrated(t)
+	if ans.Status != core.JudgeGate {
+		t.Fatalf("recalibrate: %s %q, want gate", ans.Status, ans.Reason)
+	}
+	de.exec(t, `UPDATE eval_runs SET specs = '"unreadable"' WHERE project = $1 AND id = $2`, ans.Calibration.RunID)
+	de.Model(t, "judge-1", 3, 7, core.Capabilities{JSONSchema: true})
+	de.demote(t)
+	if ans := de.answer(t); ans.Status != core.JudgeAdvisory || ans.Reason != "panel models changed" {
+		t.Fatalf("with its run unreadable: %s %q, want advisory %q", ans.Status, ans.Reason, "panel models changed")
+	}
+}
+
+// TestDemoteRoundGoesOn: one judge's error is a Warn naming the project and the judge, and the round goes
+// on to the next judges; a pairwise judge is left alone.
+func TestDemoteRoundGoesOn(t *testing.T) {
+	ctx := context.Background()
+	de := newDriftEnv(t)
+	pairwise := helpfulJudge()
+	pairwise.Kind = core.JudgePairwise
+	de.Put(t, core.KindJudge, "broken", helpfulJudge()) // sorts before helpful
+	de.Put(t, core.KindJudge, "versus", pairwise)
+	held := map[string]string{} // judge to the id of the gate calibration written for it
+	for _, name := range []string{"broken", "versus"} {
+		obj, err := de.Srv.Store.GetObject(ctx, de.Srv.Project, core.KindJudge, name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		c := *de.first
+		c.ID, c.Project, c.Judge, c.JudgeVersion, c.RunID = core.NewID(), de.Srv.Project, name, obj.Version, ""
+		if err := de.Srv.Store.PutCalibration(ctx, c, nil); err != nil {
+			t.Fatal(err)
+		}
+		held[name] = c.ID
+	}
+	de.exec(t, `UPDATE eval_calibrations SET metrics = '"unreadable"' WHERE project = $1 AND judge = 'broken'`)
+	de.Model(t, "judge-1", 3, 7, core.Capabilities{JSONSchema: true})
+
+	var logs bytes.Buffer
+	if err := eval.DemoteRoundLogged(ctx, de.svc, slog.New(slog.NewJSONHandler(&logs, nil))); err != nil {
+		t.Fatalf("demote round: %v", err)
+	}
+	warned := false
+	for line := range strings.Lines(logs.String()) {
+		var rec map[string]any
+		if json.Unmarshal([]byte(line), &rec) == nil && rec["level"] == "WARN" && rec["project"] == de.Srv.Project &&
+			rec["judge"] == "broken" && strings.Contains(fmt.Sprint(rec["err"]), held["broken"]) {
+			warned = true
+		}
+	}
+	if !warned {
+		t.Fatalf("no Warn names the project, judge broken and its error:\n%s", logs.String())
+	}
+	de.wantDemotion(t, "model judge-1 changed")
+	obj, err := de.Srv.Store.GetObject(ctx, de.Srv.Project, core.KindJudge, "versus")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cal, err := de.Srv.Store.LatestCalibration(ctx, de.Srv.Project, "versus", obj.Version); err != nil ||
+		cal.ID != held["versus"] || cal.Status != core.JudgeGate {
+		t.Fatalf("pairwise judge versus: %+v %v, want its calibration untouched", cal, err)
+	}
+}
+
 func TestDemotionReasons(t *testing.T) {
 	panel := core.JudgeSpec{Kind: core.JudgeClassify, Panel: []string{"judge-3", "judge-1", "judge-2"}}
 	now := map[string]int64{"judge-1": 2, "judge-2": 1, "judge-3": 5}
@@ -393,4 +508,43 @@ func TestDriftDemotesWhenTheJudgeDrifts(t *testing.T) {
 	if again := de.drift(t, ans.Calibration.CreatedAt.Add(30*24*time.Hour)); again != nil {
 		t.Fatalf("a round on an advisory judge started run %s", again.ID)
 	}
+}
+
+// TestDriftRetriesAStoppedCheckWeekly: a drift check that ends with no calibration, here stopped by a
+// person, is not started again the next hour, only a week later.
+func TestDriftRetriesAStoppedCheckWeekly(t *testing.T) {
+	de := newDriftEnv(t)
+	de.slowJudge()
+	// The gate calibration and its run move 8 days back, so the rounds run on the clock the runs they start
+	// are stamped with.
+	de.exec(t, `UPDATE eval_calibrations SET created_at = created_at - interval '8 days' WHERE project = $1 AND judge = 'helpful'`)
+	de.exec(t, `UPDATE eval_runs SET created_at = created_at - interval '8 days' WHERE project = $1 AND kind = 'calibration'`)
+
+	now := time.Now()
+	run := de.drift(t, now)
+	if run == nil {
+		t.Fatal("a round 8 days after the calibration started no run")
+	}
+	de.stop(t, run.ID)
+	if again := de.drift(t, now.Add(time.Hour)); again != nil {
+		t.Fatalf("a round an hour after a stopped drift check started run %s", again.ID)
+	}
+	again := de.drift(t, now.Add(8*24*time.Hour))
+	if again == nil {
+		t.Fatal("a round a week after a stopped drift check started no run")
+	}
+	de.stop(t, again.ID)
+}
+
+// TestDriftWaitsOnAPausedRun: a paused calibration run of the judge holds the drift check back, however
+// old the run is.
+func TestDriftWaitsOnAPausedRun(t *testing.T) {
+	de := newDriftEnv(t)
+	at := de.first.CreatedAt.Add(8 * 24 * time.Hour)
+	de.exec(t, `UPDATE eval_runs SET status = 'paused' WHERE project = $1 AND id = $2`, de.first.RunID)
+	if run := de.drift(t, at); run != nil {
+		t.Fatalf("a round while the calibration run is paused started run %s", run.ID)
+	}
+	de.exec(t, `UPDATE eval_runs SET status = 'done' WHERE project = $1 AND id = $2`, de.first.RunID)
+	de.driftDone(t, at)
 }
