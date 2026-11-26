@@ -76,7 +76,9 @@ func (l *Levers) Simulate(ctx context.Context, in core.CacheSimulateInput) (*cor
 	}
 	for i, p := range in.Plans {
 		if err := p.Validate(); err != nil {
-			return nil, core.Errorf(core.ErrInvalid, "plan %d: %v", i+1, err)
+			// Validate starts each of its messages with "plan: ": the position names the plan instead.
+			msg := strings.TrimPrefix(strings.ReplaceAll(err.Error(), "; plan: ", "; "), "plan: ")
+			return nil, core.Errorf(core.ErrInvalid, "plan %d: %s", i+1, msg)
 		}
 		// A fingerprint records where the system parts and the prompt end, not where tools or each message end.
 		for _, b := range p.Breakpoints {
@@ -262,7 +264,7 @@ type leversWindow struct {
 	route   []core.PromptCacheRules
 	hold    time.Duration // the operation's hold_ms
 	scale   float64       // total / kept: a run's cost stands for the whole window
-	days    float64       // the days the window spans, at least 1
+	days    float64       // the days the window spans: at least 1, or at least an hour when the read was cut
 }
 
 // leversLoad checks the window, reads its calls and builds what the runs need.
@@ -288,18 +290,19 @@ func (l *Levers) leversLoad(ctx context.Context, project, operation, variant str
 	}
 	w := leversWindow{variant: variant, scale: 1, days: max(1, until.Sub(since).Hours()/24)}
 	read := func(variant string) ([]core.PrefixCall, error) {
-		pcs, err := l.store.PrefixCalls(ctx, core.PrefixQuery{Project: project, Operation: operation, Variant: variant,
+		return l.store.PrefixCalls(ctx, core.PrefixQuery{Project: project, Operation: operation, Variant: variant,
 			Since: since, Until: until, Limit: leversReadLimit})
-		return slices.DeleteFunc(pcs, func(pc core.PrefixCall) bool {
-			return pc.Status != "ok" || pc.Vendor == "" || pc.Lane == core.LaneBatch
-		}), err
+	}
+	// skip is a call simulate does not count: its last attempt failed, reached no vendor or ran on the batch lane.
+	skip := func(pc core.PrefixCall) bool {
+		return pc.Status != "ok" || pc.Vendor == "" || pc.Lane == core.LaneBatch
 	}
 	if variant == "" {
 		all, err := read("")
 		if err != nil {
 			return leversWindow{}, err
 		}
-		if w.variant = leversBusiestVariant(all); w.variant == "" {
+		if w.variant = leversBusiestVariant(slices.DeleteFunc(all, skip)); w.variant == "" {
 			return w, nil
 		}
 	}
@@ -307,7 +310,29 @@ func (l *Levers) leversLoad(ctx context.Context, project, operation, variant str
 	if err != nil {
 		return leversWindow{}, err
 	}
-	pcs = slices.DeleteFunc(pcs, func(pc core.PrefixCall) bool { _, ok := snap.Vendors[pc.Vendor]; return !ok })
+	// At the limit the store kept only the newest calls, so the window is cut to the whole hours they cover
+	// (spec 7: newest whole hours first): the calls counted and the days they span stay the same stretch.
+	if len(pcs) >= leversReadLimit {
+		start := leversReadStart(pcs, until)
+		pcs = slices.DeleteFunc(pcs, func(pc core.PrefixCall) bool { return pc.StartedAt.Before(start) })
+		w.days = max(1.0/24, until.Sub(start).Hours()/24)
+	}
+	// A row the simulator refuses would fail every run of the window: it is left out and counted.
+	refused := 0
+	pcs = slices.DeleteFunc(pcs, func(pc core.PrefixCall) bool {
+		if _, ok := snap.Vendors[pc.Vendor]; skip(pc) || !ok {
+			return true
+		}
+		if !leversValid(pc) {
+			refused++
+			return true
+		}
+		return false
+	})
+	if refused > 0 {
+		l.log.Debug("cache levers: left out recorded calls the simulator refuses", "project", project,
+			"operation", operation, "variant", w.variant, "calls", refused)
+	}
 	if len(pcs) == 0 {
 		return w, nil
 	}
@@ -520,6 +545,37 @@ func leversTokensPerByte(pc core.PrefixCall) float64 {
 		return sim.DefaultTokensPerByte
 	}
 	return float64(tokens) / float64(pc.PromptBytes)
+}
+
+// leversReadStart is where a window starts when the store answered only its newest calls: the newest whole
+// hours back from until that begin after the oldest call read, since calls at that very instant may have been
+// cut. When the calls read span an hour or less, it is the oldest call's start.
+func leversReadStart(pcs []core.PrefixCall, until time.Time) time.Time {
+	oldest := slices.MinFunc(pcs, func(a, b core.PrefixCall) int { return a.StartedAt.Compare(b.StartedAt) }).StartedAt
+	hours := (until.Sub(oldest) - 1) / time.Hour // the whole hours that fit after oldest
+	if hours < 1 {
+		return oldest
+	}
+	return until.Add(-hours * time.Hour)
+}
+
+// leversValid reports whether sim.Run takes a recorded call: the simulator's checks of one call that a
+// recorded row can fail (its tokens per byte and vendor are set by the levers).
+func leversValid(pc core.PrefixCall) bool {
+	if pc.LatencyMS < 0 || pc.TTFTMS < 0 || pc.PromptBytes < 0 {
+		return false
+	}
+	for j, m := range pc.Marks {
+		if m.Offset < 0 || m.Offset > pc.PromptBytes || (j > 0 && m.Offset < pc.Marks[j-1].Offset) {
+			return false
+		}
+	}
+	for _, b := range pc.Breakpoints {
+		if b.Mark < 0 || b.Mark >= len(pc.Marks) || (b.TTL != core.CacheTTLShort && b.TTL != core.CacheTTLLong) {
+			return false
+		}
+	}
+	return true
 }
 
 // leversBusiestVariant is the variant with the most calls, ties by name; "" when there are none.

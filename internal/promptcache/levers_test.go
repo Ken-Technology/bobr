@@ -317,7 +317,9 @@ func TestSimulateRejects(t *testing.T) {
 		{core.CacheSimulateInput{Plans: plans(1)}, "operation is required"},
 		{core.CacheSimulateInput{Operation: "support.reply"}, "plans must hold 1 to 24 plans"},
 		{core.CacheSimulateInput{Operation: "support.reply", Plans: plans(25)}, "plans must hold 1 to 24 plans"},
-		{core.CacheSimulateInput{Operation: "support.reply", Plans: []core.CachePlan{{}, {TTL: "forever"}}}, `plan 2: plan: ttl must be short or long, got "forever"`},
+		{core.CacheSimulateInput{Operation: "support.reply", Plans: []core.CachePlan{{}, {TTL: "forever"}}}, `plan 2: ttl must be short or long, got "forever"`},
+		{core.CacheSimulateInput{Operation: "support.reply", Plans: []core.CachePlan{{TTL: "forever", Affinity: "plan: x"}}},
+			`plan 1: ttl must be short or long, got "forever"; affinity must be none, signature, tenant, entity or session, got "plan: x"`},
 		{core.CacheSimulateInput{Operation: "support.reply", Plans: []core.CachePlan{{Breakpoints: []string{"tools"}}}},
 			"plan 1: only the breakpoints system and message:-1 can be simulated, got tools"},
 		{core.CacheSimulateInput{Operation: "support.reply", Plans: []core.CachePlan{{Breakpoints: []string{"system", "message:2"}}}},
@@ -421,6 +423,53 @@ func TestSimulateCapsAt5000(t *testing.T) {
 		!leversNear(res.Baseline.ReadShare, newest.ReadShare) {
 		t.Errorf("calls %d, cost a day %v, read %v; want 6000, %v and %v", res.Calls, res.Baseline.InputCostUSDDay,
 			res.Baseline.ReadShare, want, newest.ReadShare)
+	}
+}
+
+func TestSimulateWindowPastReadLimit(t *testing.T) {
+	// 60,000 calls over 7 days: the store answers the newest 50,000, about 5.8 days of them.
+	l, st, _ := leversNew()
+	since, until := leversT0, leversT0.Add(7*24*time.Hour)
+	st.calls = leversCalls(60000, 20, until.Sub(since)/60000, "fake-a")
+	res, err := l.Simulate(context.Background(), core.CacheSimulateInput{Project: "demo", Operation: "support.reply",
+		Since: since, Until: until, Plans: []core.CachePlan{{}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Each call costs the same (fake-a keeps nothing 10 s), so the true cost a day is a call's times 60,000 / 7.
+	newest := leversRecorded(t, st.calls[55000:], leversSimVendorA(1, 1))
+	want := newest.Cost.Total / 5000 * 60000 / 7
+	if got := res.Baseline.InputCostUSDDay; math.Abs(got-want) > 1e-3*want {
+		t.Errorf("cost a day %v, want %v: the calls read and the days they span must be the same stretch", got, want)
+	}
+	if res.Calls < 49000 || res.Calls >= 50000 {
+		t.Errorf("calls %d, want the whole hours of the newest 50,000", res.Calls)
+	}
+}
+
+func TestSimulateSkipsRefusedCalls(t *testing.T) {
+	l, st, _ := leversNew()
+	st.calls = leversCalls(50, 5, time.Second, "fake-a")
+	st.calls[3].Breakpoints = []core.Breakpoint{{Mark: 0, TTL: "forever"}}
+	st.calls[7].Breakpoints = []core.Breakpoint{{Mark: len(st.calls[7].Marks)}}
+	st.calls[11].Marks = slices.Clone(st.calls[11].Marks)
+	st.calls[11].Marks[0].Offset = 5000
+	st.calls[13].Marks = slices.Clone(st.calls[13].Marks)
+	slices.Reverse(st.calls[13].Marks)
+	st.calls[17].LatencyMS = -1
+	st.calls[19].TTFTMS = -1
+	st.calls[23].PromptBytes = -1
+	res, err := l.Simulate(context.Background(), core.CacheSimulateInput{Project: "demo", Operation: "support.reply",
+		Plans: []core.CachePlan{{Affinity: "signature"}}})
+	if err != nil {
+		t.Fatalf("seven bad rows failed the run: %v", err)
+	}
+	if res.Calls != 43 {
+		t.Errorf("calls %d, want the 43 the simulator takes", res.Calls)
+	}
+	ch, err := l.Choose(context.Background(), "demo", "support.reply", "", time.Time{}, time.Time{})
+	if err != nil || ch.Calls != 43 {
+		t.Errorf("choose: %v, calls %d; want 43", err, ch.Calls)
 	}
 }
 
@@ -558,6 +607,11 @@ func TestChooseAtMost24(t *testing.T) {
 	}
 	if runs > 24 {
 		t.Errorf("Choose ran the simulator %d times, want at most 24", runs)
+	}
+	// The calls ran on fake-a, which caches on its own: every lifetime and breakpoints candidate costs the
+	// same as none, and a tie goes to the value tried first.
+	if p := ch.Best.Plan; p == nil || p.TTL != core.CacheTTLShort || len(p.Breakpoints) != 0 {
+		t.Errorf("best plan %+v, want ttl short with no breakpoints", p)
 	}
 	for _, row := range []string{"ttl=long", "breakpoints=system,message:-1", "affinity=tenant", "affinity=entity", "affinity=session"} {
 		if !slices.Contains(leversRows(ch.Levers), row) {
