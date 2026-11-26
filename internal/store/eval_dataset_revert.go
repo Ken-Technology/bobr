@@ -20,6 +20,8 @@ import (
 // sealed text, content_mac, split and meta as they are, with valid_from now: the text is sealed
 // under the project and the field only, so it opens the same in a new row. A zero to undoes the
 // newest write: the newest valid_from or valid_to of the dataset's rows, minus one microsecond.
+// A revert never reaches back past the dataset's creation, so the cases of a deleted dataset of the
+// same name stay closed: a to before it is invalid, and a zero to is at least the creation time.
 // A revert that changes nothing writes no change row and answers a nil change.
 func (s *PG) RevertDataset(ctx context.Context, project, dataset string, to time.Time, a core.Audit, dryRun bool) (core.CaseCounts, *core.Change, error) {
 	if err := checkAudit(a); err != nil {
@@ -40,8 +42,14 @@ func (s *PG) RevertDataset(ctx context.Context, project, dataset string, to time
 		if err != nil {
 			return err
 		}
+		var created time.Time
+		if err := tx.QueryRow(ctx, `SELECT created_at FROM eval_datasets WHERE project = $1 AND name = $2`,
+			project, dataset).Scan(&created); err != nil {
+			return err
+		}
 		at := to
-		if at.IsZero() {
+		switch {
+		case at.IsZero():
 			var newest *time.Time
 			if err := tx.QueryRow(ctx, `SELECT max(greatest(valid_from, valid_to)) FROM eval_cases
 				WHERE project = $1 AND dataset = $2`, project, dataset).Scan(&newest); err != nil {
@@ -50,9 +58,15 @@ func (s *PG) RevertDataset(ctx context.Context, project, dataset string, to time
 			if newest == nil {
 				return errNoCaseChange
 			}
+			// The newest write may be the delete of an earlier dataset of this name.
 			at = newest.Add(-time.Microsecond)
-		} else if at.After(now) {
+			if at.Before(created) {
+				at = created
+			}
+		case at.After(now):
 			return core.Errorf(core.ErrInvalid, "to %s is in the future", to.UTC().Format(time.RFC3339))
+		case at.Before(created):
+			return core.Errorf(core.ErrInvalid, "to is before dataset %s was created", dataset)
 		}
 
 		macs := func(query string, args ...any) (map[string]string, error) {

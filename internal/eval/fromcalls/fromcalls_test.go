@@ -182,20 +182,22 @@ func TestCollectDedupe(t *testing.T) {
 }
 
 func TestCollectSkips(t *testing.T) {
-	rs := rows(4)
+	rs := rows(6)
 	rs[0].HasCapture = false
 	rs[1].Sensitive = true
 	rs[2].Privacy = "zdr"
+	rs[3].Privacy = "zdr, region=eu" // the ledger keeps the whole requirement
+	rs[4].Privacy = "no-training, region=eu"
 	caps := &fakeCaptures{}
 	cases, f := collect(t, &fakeStore{rows: rs}, caps, Input{})
-	if got := ids(cases); !slices.Equal(got, []string{"call-04"}) {
+	if got := ids(cases); !slices.Equal(got, []string{"call-05", "call-06"}) {
 		t.Fatalf("cases %v", got)
 	}
-	if f != (Funnel{Calls: 4, SkippedNoCapture: 2, SkippedZeroRetention: 1, Sampled: 1}) {
+	if f != (Funnel{Calls: 6, SkippedNoCapture: 2, SkippedZeroRetention: 2, Sampled: 2}) {
 		t.Fatalf("funnel %+v", f)
 	}
-	if !slices.Equal(caps.read, []string{"call-04"}) {
-		t.Fatalf("captures read %v, want only call-04's", caps.read)
+	if got := slices.Sorted(slices.Values(caps.read)); !slices.Equal(got, []string{"call-05", "call-06"}) {
+		t.Fatalf("captures read %v, want only call-05's and call-06's", caps.read)
 	}
 }
 

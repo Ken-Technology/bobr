@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Ken-Technology/bobr/internal/api"
 	"github.com/Ken-Technology/bobr/internal/core"
 	"github.com/Ken-Technology/bobr/internal/eval/evaltest"
 	"github.com/Ken-Technology/bobr/internal/server/servertest"
@@ -156,6 +157,37 @@ func TestFromCallsDryRun(t *testing.T) {
 	if cases := fcCases(t, env.Srv, time.Time{}); len(cases) != 0 || fcChanges(t, env.Srv) != changes {
 		t.Fatalf("the dry run wrote %d cases", len(cases))
 	}
+}
+
+// With no sample, a request takes every call found up to the most a sample may be, so it never holds more
+// captures than that, and writes them in chunks.
+func TestFromCallsNoSampleIsCapped(t *testing.T) {
+	env, _ := fcStart(t)
+	defer api.SetFromCallsLimits(7, 3)()
+	changes := fcChanges(t, env.Srv)
+	resp, body := env.Srv.Do(t, "POST", fcPath+"/from-calls", fcBody(""), dsReason, "test")
+	dsWant(t, "no sample", resp, body, http.StatusOK)
+	if got := dsDecode[fcResult](t, body); got != (fcResult{Added: 7, Calls: 30, Sampled: 7}) {
+		t.Fatalf("no sample: %s", body)
+	}
+	if cases := fcCases(t, env.Srv, time.Time{}); len(cases) != 7 {
+		t.Fatalf("%d cases, want 7", len(cases))
+	}
+	if n := fcChanges(t, env.Srv); n != changes+3 {
+		t.Fatalf("%d dataset change rows, want %d: one per write of at most 3 cases", n, changes+3)
+	}
+	resp, body = env.Srv.Do(t, "POST", fcPath+"/from-calls", fcBody(`,"sample":8`), dsReason, "test")
+	dsWant(t, "a sample above the cap", resp, body, http.StatusBadRequest, "sample is at most 7")
+}
+
+// writeOnlyCapturer keeps captures but cannot read them back.
+type writeOnlyCapturer struct{ core.Capturer }
+
+func TestFromCallsCapturesOff(t *testing.T) {
+	env := evaltest.Start(t, func(p *api.Parts) { p.Capturer = writeOnlyCapturer{p.Capturer} })
+	env.Dataset(t, "from-prod", "support.reply")
+	resp, body := env.Srv.Do(t, "POST", fcPath+"/from-calls", fcBody(""), dsReason, "test")
+	dsWant(t, "captures off", resp, body, http.StatusBadRequest, `"invalid"`, "captures are off on this server")
 }
 
 func TestFromCallsSensitive(t *testing.T) {

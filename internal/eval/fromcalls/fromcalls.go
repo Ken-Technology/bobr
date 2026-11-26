@@ -22,9 +22,8 @@ import (
 )
 
 const (
-	keyPrefix     = "bobr:from-calls:v1" // the salt of Key
-	pageSize      = 500                  // the rows one ListCalls answers
-	zeroRetention = "zdr"                // CallRow.Privacy of a zero-retention call
+	keyPrefix = "bobr:from-calls:v1" // the salt of Key
+	pageSize  = 500                  // the rows one ListCalls answers
 )
 
 // scanLimit is the most rows Collect reads. A variable, so a test can lower it.
@@ -98,7 +97,7 @@ func Collect(ctx context.Context, st core.Store, caps CaptureReader, in Input) (
 				c = &call{row: keep(r)}
 				calls[r.CallID] = c
 			}
-			c.zero = c.zero || r.Privacy == zeroRetention
+			c.zero = c.zero || zeroRetention(r.Privacy)
 			if !c.usable && r.HasCapture && !r.Sensitive {
 				c.row, c.usable = keep(r), true
 			}
@@ -149,6 +148,12 @@ func Collect(ctx context.Context, st core.Store, caps CaptureReader, in Input) (
 	}
 	f.Sampled = len(cases)
 	return cases, f, nil
+}
+
+// zeroRetention reports whether a row's privacy requirement, such as "zdr, region=eu", asks for zero retention.
+func zeroRetention(privacy string) bool {
+	need, _ := core.ParsePrivacy(privacy)
+	return need != nil && need.ZDR
 }
 
 // keep is the part of a row a case needs, so a scan of many rows holds little.

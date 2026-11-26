@@ -1266,8 +1266,12 @@ export interface paths {
          *     recorded output the captured response. With `sample`, it takes the
          *     calls with the smallest sha256 of `bobr:from-calls:v1` and the call id,
          *     so the same calls give the same sample on every run. Writes a change of
-         *     kind `dataset` unless nothing changed. With `dry_run=true`, nothing is
-         *     written and the answer holds the counts the write would make.
+         *     kind `dataset` unless nothing changed. More than 5000 cases are written
+         *     in several writes, each its own transaction with its own change: when a
+         *     later write fails, the earlier ones stay. Running the same request again
+         *     is safe, since a case whose id exists is replaced only when it differs.
+         *     With `dry_run=true`, nothing is written and the answer holds the counts
+         *     the write would make.
          */
         post: operations["addCasesFromCalls"];
         delete?: never;
@@ -1291,7 +1295,9 @@ export interface paths {
         /**
          * Put a dataset's cases back as they were at a time
          * @description Makes the live cases equal to the dataset as it was at `to`. Without
-         *     `to`, it undoes the newest write. Writes a change of kind `dataset`
+         *     `to`, it undoes the newest write. A revert never reaches back past the
+         *     dataset's creation, so a `to` before it is refused and the cases of a
+         *     deleted dataset of the same name stay closed. Writes a change of kind `dataset`
          *     unless nothing changed. With `dry_run=true`, nothing is written and
          *     the answer holds the counts the revert would make.
          */
@@ -10895,7 +10901,7 @@ export interface components {
             since: string;
             /** Format: date-time */
             until?: string;
-            /** @description How many calls to take, at most 10000; 0 or absent takes every call found. */
+            /** @description How many calls to take, 1 to 10000; 0 or absent takes every call found, up to 10000. */
             sample?: number;
             /**
              * @description "recorded" makes each call's output the case's expected answer.

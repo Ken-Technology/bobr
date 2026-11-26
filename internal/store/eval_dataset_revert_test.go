@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"reflect"
+	"strings"
 	"testing"
 	"time"
 
@@ -214,5 +215,48 @@ func TestRevertDatasetDryRun(t *testing.T) {
 	}
 	if got := rvRead(t, st, k, time.Time{}); !reflect.DeepEqual(got, live) || len(dsChanges(t, st, "gold")) != changes {
 		t.Fatalf("the dry run changed the dataset: %+v", got)
+	}
+}
+
+// A revert never reaches back past the dataset's creation: the cases of a deleted dataset of the same name stay
+// closed.
+func TestRevertDatasetBeforeCreated(t *testing.T) {
+	ctx := context.Background()
+	st, k := dsSetup(t)
+	if _, _, err := st.PutCases(ctx, k, "demo", "gold", []core.Case{rvCase("a", "old a"), rvCase("b", "old b")}, dsAudit, false); err != nil {
+		t.Fatal(err)
+	}
+	old := dbNow(t, st)
+	if _, err := st.DeleteDataset(ctx, "demo", "gold", dsAudit, false); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := st.CreateDataset(ctx, "demo", core.Dataset{Name: "gold", Operation: "support.other"}, dsAudit, false); err != nil {
+		t.Fatal(err)
+	}
+	changes := len(dsChanges(t, st, "gold"))
+
+	// The newest write is the delete, which belongs to the old dataset: nothing to undo.
+	counts, ch, err := st.RevertDataset(ctx, "demo", "gold", time.Time{}, dsAudit, false)
+	if err != nil || ch != nil || counts != (core.CaseCounts{}) {
+		t.Fatalf("undo the newest write of a re-created dataset: %+v %+v %v", counts, ch, err)
+	}
+	_, _, err = st.RevertDataset(ctx, "demo", "gold", old, dsAudit, false)
+	if !errors.Is(err, core.ErrInvalid) || !strings.Contains(err.Error(), "to is before dataset gold was created") {
+		t.Fatalf("a to before the creation: %v", err)
+	}
+	if got := rvRead(t, st, k, time.Time{}); len(got) != 0 || len(dsChanges(t, st, "gold")) != changes {
+		t.Fatalf("the old cases came back: %+v", got)
+	}
+
+	// A write to the new dataset is still undone, back to its empty start.
+	if _, _, err := st.PutCases(ctx, k, "demo", "gold", []core.Case{rvCase("c", "new c")}, dsAudit, false); err != nil {
+		t.Fatal(err)
+	}
+	counts, _, err = st.RevertDataset(ctx, "demo", "gold", time.Time{}, dsAudit, false)
+	if err != nil || counts != (core.CaseCounts{Removed: 1}) {
+		t.Fatalf("undo the new write: %+v %v", counts, err)
+	}
+	if got := rvRead(t, st, k, time.Time{}); len(got) != 0 {
+		t.Fatalf("live after undoing the new write: %+v", got)
 	}
 }

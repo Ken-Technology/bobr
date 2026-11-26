@@ -52,7 +52,7 @@ func init() {
 			{Name: "op", Kind: ArgString, Help: "with --from-calls: the operation (default: the dataset's)"},
 			{Name: "since", Kind: ArgString, Help: "with --from-calls, required: calls since this time: 7d or 24h ago, a date like 2026-10-01, or an RFC 3339 time"},
 			{Name: "until", Kind: ArgString, Help: "with --from-calls: calls before this time, in the forms of --since (default: now)"},
-			{Name: "sample", Kind: ArgInt, Help: "with --from-calls: take this many calls, the same ones on every run, at most 10000 (default: every call)"},
+			{Name: "sample", Kind: ArgInt, Help: "with --from-calls: take this many calls, the same ones on every run, at most 10000 (default: every call found, at most 10000)"},
 			{Name: "status", Kind: ArgString, Help: "with --from-calls: only calls with this status, like ok"},
 			{Name: "variant", Kind: ArgString, Help: "with --from-calls: only calls of this variant"},
 			{Name: "tenant", Kind: ArgString, Help: "with --from-calls: only calls of this tenant"},

@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"sync/atomic"
 	"time"
 
 	"github.com/Ken-Technology/bobr/internal/capture"
@@ -18,11 +19,17 @@ import (
 
 // Cases from calls and the dataset revert.
 
-const (
-	maxFromCallsSample = 10_000
-	// fromCallsChunk is the most cases one PutCases takes; a larger set is written in several writes.
-	fromCallsChunk = 5000
-)
+// maxFromCallsSample is the most cases one addCasesFromCalls makes: a larger sample is refused, and sample 0
+// takes at most that many, so one request never holds more captures in memory. fromCallsChunk is the most cases
+// one PutCases takes; a larger set is written in several writes, each its own transaction. Variables so a test
+// can lower them.
+var maxFromCallsSample, fromCallsChunk = atomicInt(10_000), atomicInt(5000)
+
+func atomicInt(n int64) *atomic.Int64 {
+	var v atomic.Int64
+	v.Store(n)
+	return &v
+}
 
 // fromCallsResult is addCasesFromCalls' answer: the case counts and the funnel.
 type fromCallsResult struct {
@@ -69,6 +76,7 @@ func (a *API) addCasesFromCalls(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	maxSample := int(maxFromCallsSample.Load())
 	switch {
 	case !since.Before(until):
 		badRequest(w, "since must be before until")
@@ -76,8 +84,8 @@ func (a *API) addCasesFromCalls(w http.ResponseWriter, r *http.Request) {
 	case body.Sample < 0:
 		badRequest(w, "sample is at least 0")
 		return
-	case body.Sample > maxFromCallsSample:
-		badRequest(w, fmt.Sprintf("sample is at most %d", maxFromCallsSample))
+	case body.Sample > maxSample:
+		badRequest(w, fmt.Sprintf("sample is at most %d", maxSample))
 		return
 	case body.Expected != "" && body.Expected != "recorded":
 		badRequest(w, `expected must be "" or recorded`)
@@ -121,18 +129,25 @@ func (a *API) addCasesFromCalls(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// Sample 0 takes every call found, up to the most a sample may be.
+	sample := body.Sample
+	if sample == 0 {
+		sample = maxSample
+	}
 	cases, funnel, err := fromcalls.Collect(r.Context(), a.p.Store, openedCaptures{rd, a.p.Log}, fromcalls.Input{
 		Project: project, Operation: op, Variant: body.Variant, Tenant: body.Tenant, Status: body.Status,
-		Experiment: body.Experiment, Since: since, Until: until, Sample: body.Sample, ExpectedRecorded: body.Expected == "recorded",
+		Experiment: body.Experiment, Since: since, Until: until, Sample: sample, ExpectedRecorded: body.Expected == "recorded",
 	})
 	if err != nil {
 		a.writeEvalError(w, err)
 		return
 	}
-	out := fromCallsResult{Funnel: funnel}
-	for start := 0; start < len(cases); start += fromCallsChunk {
+	// Chunks are not one transaction: when a later one fails, the earlier ones stay written. A rerun is safe,
+	// since each write is an upsert by call id.
+	out, chunk := fromCallsResult{Funnel: funnel}, int(fromCallsChunk.Load())
+	for start := 0; start < len(cases); start += chunk {
 		counts, _, err := a.p.Store.PutCases(r.Context(), a.p.EvalKeys, project, name,
-			cases[start:min(start+fromCallsChunk, len(cases))], audit, dryRun)
+			cases[start:min(start+chunk, len(cases))], audit, dryRun)
 		if err != nil {
 			a.writeEvalError(w, err)
 			return
