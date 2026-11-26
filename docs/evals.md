@@ -361,6 +361,101 @@ Lowering a gate, such as `required` to `off`, needs an `admin` key.
 
 The CLI's exits do not depend on `eval_gate`: `bobr eval gate` exits 0, 7 or 8 whatever the setting, because a CI job that runs it has already chosen to gate.
 
+## Prompt promotion
+
+A suite can guard the prompts its operation runs with. Name them in `promotes`:
+
+```yaml
+kind: suite
+name: support-quality
+spec:
+  operation: support.reply
+  dataset: support-gold
+  scorers:
+    - {name: non-empty, type: regex, pattern: '\S', required: true}
+  gate: {min_n: 20}
+  promotes: [support/reply-system, support/reply-tone]
+```
+
+A suite may name several prompts, and several suites may name one prompt. `promotes` is not checked against the registry: a name with no prompt behind it guards nothing.
+
+Moving a protected label of such a prompt to a new version (see [Promoting prompts](prompts-promotion.md)) then asks for evidence: for every suite that names the prompt, the newest finished run of that suite on the new version must have got `pass` from the gate. This is the check `eval_gate`, listed after the prompt checks `render`, `variables` and `includes`.
+
+### What a failure does
+
+The `eval_gate` setting decides:
+
+| `eval_gate` | The check |
+| -- | -- |
+| `off` (the default) | reads no suite and passes: `the eval gate is off for support/reply-system` |
+| `advisory` | runs, and a failure is shown in the move's checks while the move goes through |
+| `required` | runs, and a failure refuses the move |
+
+Since `off` is the default, nothing is checked until someone sets it. Under `required` a prompt that no suite names is refused too, and the message names the two ways on: add the prompt to a suite's `promotes`, or an admin moves the label with `--force` and a reason. Under `advisory` that failure is only shown.
+
+The setting that counts is the strictest (`required` over `advisory` over `off`) of the operations that use the prompt at that label, each read as [The eval_gate setting](#the-eval_gate-setting) says. A prompt that no operation binds, such as one apps fetch, reads the project defaults'. To ask for evidence on every prompt the support operations use:
+
+```sh
+bobr set group support --patch '{"settings": {"eval_gate": "required"}}' --reason "support prompts need an eval first"
+```
+
+The check reads the setting as it was before the write, so a write that changes the setting and moves the label at once is checked under the old setting.
+
+### Which moves it guards
+
+The prompt guard decides when the checks run: on a move of a protected label (`prompts.protected_labels`, default `production`) to another version,
+
+- by a write of `prompt_labels` (`bobr set`, `bobr apply`, the object routes) from a key or user below `admin` that is not a revert;
+- by `bobr prompt label set` (`PUT /admin/v1/prompts/{name}/labels/{label}`), for every caller, unless an admin adds `--force`.
+
+A label that is not protected moves with no checks. `bobr prompt check` runs them and writes nothing.
+
+### What counts
+
+For each suite that names the prompt, the run that counts is the newest run of the suite that
+
+- the server executed: one started with `bobr eval start`, `bobr eval gate` or the app. A run with a `runner:` candidate is executed by the CLI and never counts;
+- has finished (`done`, `stopped` or `failed`). A run still running or paused is passed over;
+- has a candidate besides its baseline whose answers were generated with the new version: the ledger row of every generation call of that candidate carries the prompt at that version. A candidate with one answer on another version does not count.
+
+That candidate's gate answer, the one `bobr eval gate` gives, must be `pass`. A `regression` or `undecided` answer fails with the gate's reasons, even when an older run passed. A read that fails fails the check.
+
+### Make the run before the move
+
+Pin the new version in a settings file, and run the suite with it as the candidate against `stable`, what production serves now:
+
+```sh
+echo '{"prompt": {"name": "support/reply-system", "version": 3}}' > reply-v3.json
+bobr eval gate --suite support-quality --candidate settings:reply-v3.json --baseline stable
+```
+
+`bobr eval start --suite support-quality --candidate settings:reply-v3.json --baseline stable --split holdout` starts the same run and answers at once; the gate reads only a run on its split. When the gate passes, move the label:
+
+```sh
+bobr prompt label set support/reply-system production --version 3 --reason "v3 passed support-quality"
+```
+
+### A refusal
+
+```sh
+bobr set prompt_labels support/reply-system --patch '{"labels": {"production": 3}}' --reason "ship v3"
+# error: check_failed: checks failed: eval_gate: suite support-quality has no finished server run on support/reply-system v3
+```
+
+The write answers 409 `check_failed` with every check in `error.checks`, and the CLI exits 5. The message of `eval_gate` is one of these, for each suite in name order, joined with `; `:
+
+| Message | When |
+| -- | -- |
+| `suite support-quality passed on run <run>` | the check passes |
+| `suite support-quality has no finished server run on support/reply-system v3` | no run counts yet |
+| `suite support-quality: the gate answered regression on run <run>: <reasons>` | the run that counts did not pass |
+| `no suite covers support/reply-system: ...` | no suite names the prompt |
+| `suite support-quality: cannot read its runs: <error>` | a read failed |
+
+The messages name suites, prompts, versions and runs, never a case.
+
+An admin can still move the label by hand, with `bobr prompt label set ... --force --reason "..."` or `bobr set prompt_labels`, which runs no check for an admin. Both are audited like every write.
+
 ## Runners
 
 A runner candidate generates answers with a coding tool you already pay a subscription for, instead of an API key:
