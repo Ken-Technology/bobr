@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { describe, expect, it } from 'vitest';
-import { screen, waitFor, within } from '@testing-library/react';
+import { cleanup, screen, waitFor, within } from '@testing-library/react';
 import { renderWithApp } from '../../test/render';
 import type { ApiRequest } from '../../api/client';
 import type { FixtureRoute } from '../../fixtures/transport';
@@ -171,6 +171,16 @@ describe('registry: screens', () => {
     expect(rowOf('fake-j').textContent).toContain('mapped');
     for (const name of ['Add from preset', 'New vendor', /Edit/, /Mapping/, /Privacy/]) {
       expect(screen.queryByRole('button', { name })).toBeNull();
+    }
+  });
+
+  it('vendors: the Vendors header links to drift for every role', async () => {
+    for (const role of ['read', 'admin'] as const) {
+      renderWithApp({ routes: [signedInAs(role), ...routes([], vendors)], hash: '#/vendors' });
+      expect(await screen.findByText('fake-a')).toBeTruthy();
+      const header = screen.getByRole('heading', { name: 'Vendors' }).closest('header') as HTMLElement;
+      expect(within(header).getByRole('link', { name: 'Verdict drift' }).getAttribute('href')).toBe('#/drift');
+      cleanup();
     }
   });
 

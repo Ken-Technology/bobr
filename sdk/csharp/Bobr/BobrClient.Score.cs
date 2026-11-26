@@ -11,7 +11,7 @@ namespace Bobr;
 public sealed partial class BobrClient
 {
     /// <summary>
-    /// Posts one score on a call to POST /v1/scores, once (R19): a thumbs up, a thumbs down or "sent unedited". It never
+    /// Posts one score on a call to POST /v1/scores, once (R20): a thumbs up, a thumbs down or "sent unedited". It never
     /// throws into the app: a failure, no answer included, is returned with Ok false and its error, and logged as one
     /// warning line that names the error code and status and never the comment.
     /// </summary>

@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 )
@@ -25,6 +26,7 @@ const PromptsDir = "../prompts"
 type Case struct {
 	Name        string            `json:"name"`
 	Description string            `json:"description"`
+	Needs       []string          `json:"needs,omitempty"`       // "batch": the driver must list it in features
 	Key         string            `json:"key,omitempty"`         // "" means the project's admin key
 	VendorKeys  map[string]string `json:"vendor_keys"`           // nil (absent or null) means {"fake-a": "sk-fake-a"}; {} means none. No omitempty: Run re-encodes the case, and omitempty would turn {} into absent
 	ConfigPath  string            `json:"config_path,omitempty"` // sent in the config message when set
@@ -35,18 +37,20 @@ type Case struct {
 	Feature        string `json:"-"`                          // the feature the driver must list in its config answer; "" for none
 }
 
-// Step is one step of a case. Exactly one kind is set; Expect goes only beside SDK.
+// Step is one step of a case. Exactly one kind is set; Expect and Save go only beside SDK.
 type Step struct {
-	SDK           map[string]any `json:"sdk,omitempty"`
-	Expect        any            `json:"expect,omitempty"`
-	Gateway       string         `json:"gateway,omitempty"` // "stop" | "start" | "unavailable"
-	SDKRestart    bool           `json:"sdk_restart,omitempty"`
-	VendorScript  []ReplySpec    `json:"vendor_script,omitempty"`
-	ExpectVendor  *VendorExpect  `json:"expect_vendor,omitempty"`
-	ExpectGateway *GatewayExpect `json:"expect_gateway,omitempty"`
-	ExpectLedger  *LedgerExpect  `json:"expect_ledger,omitempty"`
-	Admin         *AdminStep     `json:"admin,omitempty"`
-	ExpectScores  *ScoresExpect  `json:"expect_scores,omitempty"`
+	SDK           map[string]any    `json:"sdk,omitempty"`
+	Expect        any               `json:"expect,omitempty"`
+	Save          map[string]string `json:"save,omitempty"`    // name -> a top-level string field of the answer, for {{name}}
+	Gateway       string            `json:"gateway,omitempty"` // "stop" | "start" | "unavailable"
+	SDKRestart    bool              `json:"sdk_restart,omitempty"`
+	SDKKey        string            `json:"sdk_key,omitempty"` // a new key of this role; the driver restarts with it
+	VendorScript  []ReplySpec       `json:"vendor_script,omitempty"`
+	ExpectVendor  *VendorExpect     `json:"expect_vendor,omitempty"`
+	ExpectGateway *GatewayExpect    `json:"expect_gateway,omitempty"`
+	ExpectLedger  *LedgerExpect     `json:"expect_ledger,omitempty"`
+	Admin         *AdminStep        `json:"admin,omitempty"`
+	ExpectScores  *ScoresExpect     `json:"expect_scores,omitempty"`
 }
 
 // AdminStep is one request the runner sends to bobr itself with the project's admin key and X-Bobr-Reason,
@@ -102,7 +106,7 @@ func (s Step) Kind() (kind string, n int) {
 		name string
 		set  bool
 	}{
-		{"sdk", s.SDK != nil}, {"gateway", s.Gateway != ""}, {"sdk_restart", s.SDKRestart},
+		{"sdk", s.SDK != nil}, {"gateway", s.Gateway != ""}, {"sdk_restart", s.SDKRestart}, {"sdk_key", s.SDKKey != ""},
 		{"vendor_script", s.VendorScript != nil}, {"expect_vendor", s.ExpectVendor != nil},
 		{"expect_gateway", s.ExpectGateway != nil}, {"expect_ledger", s.ExpectLedger != nil},
 		{"admin", s.Admin != nil}, {"expect_scores", s.ExpectScores != nil},
@@ -176,19 +180,34 @@ func loadFile(path string) (Case, error) {
 	if !caseName.MatchString(c.Name) {
 		return c, fmt.Errorf("name %q must match [a-z0-9_]+", c.Name)
 	}
+	for _, n := range c.Needs {
+		if n != "batch" {
+			return c, fmt.Errorf("needs %q: the one feature is batch", n)
+		}
+	}
 	if len(c.Steps) == 0 {
 		return c, fmt.Errorf("the case has no steps")
 	}
 	for i, s := range c.Steps {
 		kind, n := s.Kind()
 		if n != 1 {
-			return c, fmt.Errorf("step %d sets %d kinds; a step is exactly one of sdk, gateway, sdk_restart, "+
+			return c, fmt.Errorf("step %d sets %d kinds; a step is exactly one of sdk, gateway, sdk_restart, sdk_key, "+
 				"vendor_script, expect_vendor, expect_gateway, expect_ledger, admin, expect_scores", i+1, n)
 		}
 		if s.Expect != nil && kind != "sdk" {
 			return c, fmt.Errorf("step %d: expect goes only beside sdk", i+1)
 		}
+		if s.Save != nil && kind != "sdk" {
+			return c, fmt.Errorf("step %d: save goes only beside sdk", i+1)
+		}
+		for name, field := range s.Save {
+			if !caseName.MatchString(name) || field == "" {
+				return c, fmt.Errorf("step %d: save %q: %q: the name must match [a-z0-9_]+ and the field must be set", i+1, name, field)
+			}
+		}
 		switch {
+		case kind == "sdk_key" && !slices.Contains([]string{"call", "read", "change", "admin"}, s.SDKKey):
+			return c, fmt.Errorf("step %d: sdk_key %q is not call, read, change or admin", i+1, s.SDKKey)
 		case kind == "gateway" && s.Gateway != "stop" && s.Gateway != "start" && s.Gateway != "unavailable":
 			return c, fmt.Errorf("step %d: gateway %q is not stop, start or unavailable", i+1, s.Gateway)
 		case kind == "expect_gateway" && len(strings.Fields(s.ExpectGateway.Route)) != 2:

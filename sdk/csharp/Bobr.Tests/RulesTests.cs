@@ -1262,7 +1262,7 @@ public class RulesTests
     }
 
     [Fact]
-    public async Task ScorePostsTheBodyOfR19()
+    public async Task ScorePostsTheBodyOfR20()
     {
         const string stored = """{"id":"s1","call_id":"c","name":"n","value":1,"state":"scored","source":"feedback","external_id":"e","created_at":"2026-11-24T10:03:00Z","rubric":"later"}""";
         var bobr = new FakeBobr { Gateway = (_, _) => Task.FromResult(FakeHandler.Json($$"""{"scores":[{{stored}}]}""")) };

@@ -56,14 +56,14 @@ func TestMatch(t *testing.T) {
 	}
 }
 
-// TestLoadCases checks the shipped cases: 40, each with a unique name.
+// TestLoadCases checks the shipped cases: 46, each with a unique name.
 func TestLoadCases(t *testing.T) {
 	cases, err := runner.Load(runner.CasesDir)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(cases) != 41 {
-		t.Fatalf("got %d cases, want 41", len(cases))
+	if len(cases) != 46 {
+		t.Fatalf("got %d cases, want 46", len(cases))
 	}
 	names := map[string]bool{}
 	for _, c := range cases {
@@ -80,15 +80,49 @@ func TestLoadCases(t *testing.T) {
 	}
 }
 
+// TestLoadBatchFields checks that the fields batch cases use load: needs batch, an sdk_key step (its own kind) and
+// save beside sdk.
+func TestLoadBatchFields(t *testing.T) {
+	dir := t.TempDir()
+	body := `{"name": "x", "description": "d", "needs": ["batch"], "steps": [
+	  {"sdk_key": "call"},
+	  {"sdk": {"op": "batch_show", "job_id": "j"}, "expect": {"ok": true}, "save": {"job": "job_id"}},
+	  {"sdk_key": "admin"}]}`
+	if err := os.WriteFile(filepath.Join(dir, "01-x.json"), []byte(body), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	cases, err := runner.Load(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := cases[0]
+	if len(c.Needs) != 1 || c.Needs[0] != "batch" {
+		t.Fatalf("needs = %v, want [batch]", c.Needs)
+	}
+	if kind, n := c.Steps[0].Kind(); kind != "sdk_key" || n != 1 || c.Steps[0].SDKKey != "call" {
+		t.Fatalf("step 1 = %q, %d kinds, sdk_key %q; want sdk_key, 1 kind, call", kind, n, c.Steps[0].SDKKey)
+	}
+	if kind, n := c.Steps[1].Kind(); kind != "sdk" || n != 1 || c.Steps[1].Save["job"] != "job_id" {
+		t.Fatalf("step 2 = %q, %d kinds, save %v; want sdk, 1 kind, job: job_id", kind, n, c.Steps[1].Save)
+	}
+}
+
 // TestLoadRefuses checks that a bad case file is an error that names the file.
 func TestLoadRefuses(t *testing.T) {
 	for name, body := range map[string]string{
-		"two kinds":       `{"name": "x", "description": "d", "steps": [{"gateway": "stop", "sdk": {"op": "flush"}}]}`,
-		"unknown field":   `{"name": "x", "description": "d", "colour": 1, "steps": [{"gateway": "stop"}]}`,
-		"no kind":         `{"name": "x", "description": "d", "steps": [{}]}`,
-		"bad name":        `{"name": "X-1", "description": "d", "steps": [{"gateway": "stop"}]}`,
-		"lone expect":     `{"name": "x", "description": "d", "steps": [{"gateway": "stop", "expect": {"ok": true}}]}`,
-		"scores, no call": `{"name": "x", "description": "d", "steps": [{"expect_scores": {"count": 1}}]}`,
+		"two kinds":           `{"name": "x", "description": "d", "steps": [{"gateway": "stop", "sdk": {"op": "flush"}}]}`,
+		"unknown field":       `{"name": "x", "description": "d", "colour": 1, "steps": [{"gateway": "stop"}]}`,
+		"no kind":             `{"name": "x", "description": "d", "steps": [{}]}`,
+		"bad name":            `{"name": "X-1", "description": "d", "steps": [{"gateway": "stop"}]}`,
+		"lone expect":         `{"name": "x", "description": "d", "steps": [{"gateway": "stop", "expect": {"ok": true}}]}`,
+		"unknown need":        `{"name": "x", "description": "d", "needs": ["batches"], "steps": [{"gateway": "stop"}]}`,
+		"sdk_key beside sdk":  `{"name": "x", "description": "d", "steps": [{"sdk_key": "call", "sdk": {"op": "flush"}}]}`,
+		"sdk_key role":        `{"name": "x", "description": "d", "steps": [{"sdk_key": "owner"}]}`,
+		"lone save":           `{"name": "x", "description": "d", "steps": [{"save": {"job": "job_id"}}]}`,
+		"save beside gateway": `{"name": "x", "description": "d", "steps": [{"gateway": "stop", "save": {"job": "job_id"}}]}`,
+		"save bad name":       `{"name": "x", "description": "d", "steps": [{"sdk": {"op": "flush"}, "save": {"Job": "job_id"}}]}`,
+		"save no field":       `{"name": "x", "description": "d", "steps": [{"sdk": {"op": "flush"}, "save": {"job": ""}}]}`,
+		"scores, no call":     `{"name": "x", "description": "d", "steps": [{"expect_scores": {"count": 1}}]}`,
 	} {
 		t.Run(name, func(t *testing.T) {
 			dir := t.TempDir()

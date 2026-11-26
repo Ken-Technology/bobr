@@ -1527,7 +1527,7 @@ test("outcome returns a timeout as timeout, and any other failure as client_erro
     ["bobr: outcome not stored: timeout (status 0)", "bobr: outcome not stored: client_error (status 0)", "bobr: outcome not stored: client_error (status 0)"]);
 });
 
-test("score posts the body of R19", async () => {
+test("score posts the body of R20", async () => {
   const stored = { id: "s1", call_id: "c", name: "n", value: 1, state: "scored", source: "feedback", external_id: "e", created_at: "2026-11-24T10:03:00Z", rubric: "later" };
   const r = rig({ gateway: (url) => (url.endsWith("/v1/scores") ? Response.json({ scores: [stored] }) : undefined) });
   const out = await r.client.score("c", { name: "n", value: 1, externalId: "e" });

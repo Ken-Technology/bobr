@@ -30,6 +30,12 @@ env:
   # daemon, a published port goes through user-space port forwarding that drops
   # connections when several test jobs run at once.
   BOBR_TEST_PG_SOCKET: '1'
+  # Every go command in every job compiles without absolute source paths. Without
+  # it, Go keys each compiled package on its folder, so the self-hosted runners,
+  # which share one Go build cache but each check out to its own folder, stored a
+  # copy per runner per commit and filled the host's disk. make build
+  # already passes -trimpath; go test, go vet and go run now match it.
+  GOFLAGS: -trimpath
 
 jobs:
   changes:

@@ -104,7 +104,7 @@ async function handle(m: Msg): Promise<Msg> {
       url: m.url, key: m.key, vendorKeys: m.vendor_keys ?? {}, timeoutMs: m.timeout_ms, resolveTtlMs: m.resolve_ttl_ms, configPath: m.config_path,
       promptTtlMs: m.prompt_ttl_ms, cacheDir: m.prompt_cache_dir,
     });
-    return { ok: true, features: ["adapters", "prompts"] };
+    return { ok: true, features: ["adapters", "prompts", "batch"] };
   }
   if (!client) throw new Error("the first message must be config");
   switch (m.op) {
@@ -180,6 +180,25 @@ async function handle(m: Msg): Promise<Msg> {
     }
     case "prompt_preload":
       return { ok: true, count: await client.prompts.preload({ label: m.label }) };
+    case "batch_submit": {
+      const job = await client.batch.submit({
+        operation: m.operation, within: m.within, deadline: m.deadline, lanes: m.lanes, escalate: m.escalate, maxCostUsd: m.max_cost_usd,
+        confidence: m.confidence, maxConcurrency: m.max_concurrency, rows: m.rows ?? [], pageRows: m.page_rows,
+      });
+      if (m.wait) await job.wait();
+      return { ok: true, job_id: job.id, job: job.job, added: job.added, skipped: job.skipped };
+    }
+    case "batch_show": {
+      const job = await client.batch.get(m.job_id);
+      return { ok: true, job_id: job.id, job: job.job };
+    }
+    case "batch_results": {
+      const job = await client.batch.get(m.job_id);
+      const results = [];
+      for await (const r of job.results({ state: m.state, limit: m.limit })) results.push(r);
+      results.sort((a, b) => (a.custom_id < b.custom_id ? -1 : a.custom_id > b.custom_id ? 1 : 0));
+      return { ok: true, results };
+    }
     default:
       return { ok: false, error: { code: "driver", message: `unknown op ${m.op}`, status: 0 } };
   }

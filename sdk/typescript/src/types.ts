@@ -366,7 +366,7 @@ export interface Score {
   [field: string]: unknown;
 }
 
-// ScoreInput is one score on a call: a value or a choice, not both (R19).
+// ScoreInput is one score on a call: a value or a choice, not both (R20).
 export interface ScoreInput {
   name: string;
   value?: number;
