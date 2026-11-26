@@ -8,7 +8,7 @@ import { useApi } from '../../lib/useApi';
 import { href, navigate } from '../../shell/route';
 import { EmptyState, ErrorState, PageHeader } from '../../ui/kit';
 import { AlertPanel, State } from './AlertPanel';
-import { type AlertList, type AlertStatus, lastChange, ruleText, valueText, worstSeries } from './alerts';
+import { type AlertList, type AlertStatus, lastChange, ruleText, sortAlerts, valueText, worstSeries } from './alerts';
 import './alerts.css';
 
 // cells are what a line shows past the state: the worst series' value, "<n> series" when there
@@ -26,7 +26,7 @@ function cells(a: AlertStatus, now: Date) {
 export function Alerts({ openName }: { openName?: string }) {
   const list = useApi<AlertList>('/admin/v1/alerts');
   const now = new Date();
-  const alerts = [...(list.data?.alerts ?? [])].sort((x, y) => (x.name < y.name ? -1 : x.name > y.name ? 1 : 0));
+  const alerts = sortAlerts(list.data?.alerts ?? [], now);
 
   let body;
   if (list.error && !list.data) {

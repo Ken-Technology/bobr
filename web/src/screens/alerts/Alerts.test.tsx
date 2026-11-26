@@ -111,7 +111,8 @@ describe('alerts table', () => {
     const t = await table();
 
     const names = t.getAllByRole('link').map((a) => a.textContent);
-    expect(names).toEqual(['bad-filter', 'cost-spike', 'new-check', 'old-check', 'shop-latency', 'support-errors', 'zz-extra']);
+    // Firing first (muted after), then pending and a bad filter, then the rest; by name within.
+    expect(names).toEqual(['support-errors', 'cost-spike', 'bad-filter', 'shop-latency', 'new-check', 'old-check', 'zz-extra']);
 
     const row = rowOf(t, 'support-errors');
     expect(row.textContent).toContain('Firing');
@@ -194,7 +195,7 @@ describe('alert panel', () => {
     const p = await panel();
 
     expect(p.getByText('Firing')).toBeTruthy();
-    expect(p.getByText('Critical')).toBeTruthy();
+    expect(p.getByText('Critical').className).toContain('al-red');
     expect(p.getByText('error rate above 50% over 5 minutes')).toBeTruthy();
     const details = p.getByRole('list', { name: 'Details' }).textContent!;
     for (const s of ['operation:support.reply', 'vendor', '20', '2 minutes', '4 hours', 'ops-hook, pager']) expect(details).toContain(s);

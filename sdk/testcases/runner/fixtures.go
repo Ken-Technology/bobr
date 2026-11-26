@@ -5,6 +5,7 @@ package runner
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
 	"testing"
 
@@ -18,28 +19,89 @@ import (
 // call naming it runs. support.locked has none; lockResolver marks its config no_direct_fallback.
 // support.cached, for the cache cases, has the response cache on at temperature 0, so an identical
 // call with a tenant is a hit.
+//
+// The budget cases add two operations, each under a budget of one call a month. support.capped is
+// under capped-hard, a hard budget: budget_blocked_is_final's second call is blocked, and
+// budget_check reads its bucket before and after one call. support.soft is under soft-cap, a soft
+// budget: budget_header's second call goes ahead and carries X-Bobr-Budget with action over. With a
+// limit of one call, the second call is over whatever the hold estimate: the first call's attempt
+// counts 1 from the moment it is admitted until its row is counted.
 const (
 	abOperation     = "support.ab"
 	lockedOperation = "support.locked"
 	cachedOperation = "support.cached"
+	cappedOperation = "support.capped"
+	softOperation   = "support.soft"
+	hardBudget      = "capped-hard"
+	softBudget      = "soft-cap"
 )
 
-// registerCaseOperations writes support.ab, support.locked and support.cached through the admin API.
+// The tenancy cases' fixtures (registerTenancyFixtures): model alt-1, a copy of small-1; operation support.pickable on
+// small-1, whose allow-list lets a call pick alt-1; and tenant t-dead, whose own key for fake-a (sk-dead) fake-a refuses.
+// The key is exclusive, so a call for t-dead never moves on to the operator's key: it ends tenant_key_rejected.
+const (
+	pickableOperation = "support.pickable"
+	altModel          = "alt-1"
+	deadTenant        = "t-dead"
+)
+
+// registerCaseOperations writes support.ab, support.locked, support.cached, support.capped and
+// support.soft through the admin API, then the budgets capped-hard and soft-cap (a budget may name
+// only operations that exist), then the tenancy cases' fixtures.
 func registerCaseOperations(t *testing.T, srv *servertest.Server) {
 	t.Helper()
+	plain := `{"group":"support","type":"chat","settings":{"model":"small-1","max_tokens":512}}`
 	specs := map[string]string{
 		abOperation: `{"group":"support","type":"chat","settings":{"model":"small-1","max_tokens":512},"variants":[` +
 			`{"name":"default","weight":50},{"name":"b","weight":50,"settings":{"max_tokens":64}},` +
 			`{"name":"cand","weight":0,"settings":{"max_tokens":32}}]}`,
-		lockedOperation: `{"group":"support","type":"chat","settings":{"model":"small-1","max_tokens":512}}`,
+		lockedOperation: plain,
 		cachedOperation: `{"group":"support","type":"chat","settings":{"model":"small-1","max_tokens":512,"temperature":0,"cache":{"response":true}}}`,
+		cappedOperation: plain,
+		softOperation:   plain,
 	}
-	for _, name := range []string{abOperation, lockedOperation, cachedOperation} {
-		resp, body := srv.Do(t, "PUT", "/admin/v1/objects/operation/"+name, `{"spec":`+specs[name]+`}`, core.HeaderReason, "sdk cases")
+	for _, name := range []string{abOperation, lockedOperation, cachedOperation, cappedOperation, softOperation} {
+		putObject(t, srv, "operation", name, specs[name])
+	}
+	putObject(t, srv, "budget", hardBudget, `{"match":{"operation":["`+cappedOperation+`"]},"metric":"calls","limit":1,"hard":true}`)
+	putObject(t, srv, "budget", softBudget, `{"match":{"operation":["`+softOperation+`"]},"metric":"calls","limit":1}`)
+	registerTenancyFixtures(t, srv)
+}
+
+// putObject writes one registry object through the admin API, with the reason every config write needs.
+func putObject(t *testing.T, srv *servertest.Server, kind, name, spec string) {
+	t.Helper()
+	resp, body := srv.Do(t, "PUT", "/admin/v1/objects/"+kind+"/"+name, `{"spec":`+spec+`}`, core.HeaderReason, "sdk cases")
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("register %s %s: %d %s", kind, name, resp.StatusCode, body)
+	}
+}
+
+// registerTenancyFixtures writes the tenancy cases' fixtures through the admin API: model alt-1 with small-1's spec,
+// operation support.pickable, fake-a's privacy claims (zdr and no training for the whole account, region eu-west-1),
+// and t-dead's exclusive key sk-dead for fake-a, stored without a check.
+func registerTenancyFixtures(t *testing.T, srv *servertest.Server) {
+	t.Helper()
+	do := func(method, path, body string) []byte {
+		t.Helper()
+		resp, b := srv.Do(t, method, path, body, core.HeaderReason, "sdk cases")
 		if resp.StatusCode != http.StatusOK {
-			t.Fatalf("register %s: %d %s", name, resp.StatusCode, body)
+			t.Fatalf("%s %s: %d %s", method, path, resp.StatusCode, b)
 		}
+		return b
 	}
+	var small struct {
+		Spec json.RawMessage `json:"spec"`
+	}
+	if err := json.Unmarshal(do("GET", "/admin/v1/objects/model/small-1", ""), &small); err != nil || len(small.Spec) == 0 {
+		t.Fatalf("read model small-1: %v", err)
+	}
+	do("PUT", "/admin/v1/objects/model/"+altModel, `{"spec":`+string(small.Spec)+`}`)
+	do("PUT", "/admin/v1/objects/operation/"+pickableOperation, `{"spec":{"group":"support","type":"chat",`+
+		`"settings":{"model":"small-1","max_tokens":512,"picks":{"models":[{"model":"`+altModel+`"}]}}}}`)
+	do("PATCH", "/admin/v1/objects/vendor/fake-a", `{"patch":{"privacy":{"zdr":"account","no_training":"account",`+
+		`"regions":["eu-west-1"],"evidence":"invented for the sdk cases"}}}`)
+	do("PUT", "/admin/v1/tenants/"+deadTenant+"/keys/fake-a", `{"key":"sk-dead","verify":false,"mode":"exclusive"}`)
 }
 
 // lockResolver is a servertest tweak: configs of support.locked come back with NoDirectFallback set,

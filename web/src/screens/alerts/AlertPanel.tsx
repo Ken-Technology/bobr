@@ -98,7 +98,7 @@ function Summary({ a }: { a: AlertStatus }) {
     <>
       <div className="al-top">
         <State a={a} now={now} />
-        <Pill tone={s.severity === 'critical' ? 'amber' : 'outline'}>{s.severity === 'critical' ? 'Critical' : 'Warning'}</Pill>
+        {s.severity === 'critical' ? <Pill className="al-red">Critical</Pill> : <Pill>Warning</Pill>}
       </div>
       <p className="al-words">{ruleText(s)}</p>
       {a.where_error && <p className="al-bad" role="alert">The filter does not parse: {a.where_error}</p>}
