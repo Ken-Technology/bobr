@@ -242,6 +242,12 @@ func contractErrorCode(v map[string]any) string {
 	return code
 }
 
+// observability 50: score add and score list name exactly one target, so no flag of theirs is required.
+func init() {
+	contractArgs["score add"] = []string{"--call", "sample-1", "--name", "sample-1"}
+	contractArgs["score list"] = []string{"--call", "sample-1"}
+}
+
 // contractWith returns line with more words after it, without touching line.
 func contractWith(line []string, more ...string) []string {
 	return append(slices.Clone(line), more...)
