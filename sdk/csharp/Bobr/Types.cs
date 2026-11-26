@@ -60,8 +60,30 @@ public sealed record CallRequest
     /// <summary>Sent as X-Bobr-Variant: run this variant of the operation instead of drawing one.</summary>
     public string? Variant { get; init; }
 
+    /// <summary>Sent as X-Bobr-Pick: a model from the operation's allow-list.</summary>
+    public string? Pick { get; init; }
+
+    /// <summary>Sent as X-Bobr-Privacy: what the vendor that serves the call must meet.</summary>
+    public PrivacyNeed? Privacy { get; init; }
+
     /// <summary>Sent as X-Bobr-Cache-Control: steers the gateway's response cache for this call.</summary>
     public CacheOptions? Cache { get; init; }
+}
+
+/// <summary>
+/// What a call requires of the vendor that serves it. No vendor that meets it is a refusal (privacy_unmet), never a
+/// fallback. Sent as X-Bobr-Privacy: zdr, no-training, then region=&lt;label&gt; for each region in the order given.
+/// </summary>
+public sealed record PrivacyNeed
+{
+    /// <summary>Zero data retention.</summary>
+    public bool Zdr { get; init; }
+
+    /// <summary>The vendor never trains on the prompt.</summary>
+    public bool NoTraining { get; init; }
+
+    /// <summary>The regions the vendor may process it in: each 1 to 64 of a-z, 0-9 and -, starting with a letter or digit.</summary>
+    public IReadOnlyList<string>? Regions { get; init; }
 }
 
 /// <summary>Per-call response cache controls, sent as X-Bobr-Cache-Control on calls through the gateway.</summary>
@@ -110,8 +132,72 @@ public sealed record CallResult
     /// <summary>bobr's X-Bobr-Trace-Id ("" when absent); on a direct call, the trace_id of its ledger row.</summary>
     public string TraceId { get; init; } = "";
 
+    /// <summary>operator or tenant, from X-Bobr-Payer; "" on a stream and a direct call.</summary>
+    public string Payer { get; init; } = "";
+
+    /// <summary>The requirement met, from X-Bobr-Privacy; "" for none.</summary>
+    public string Privacy { get; init; } = "";
+
     /// <summary>What the response cache did: X-Bobr-Cache, its reason and its age; off on a direct call.</summary>
     public CacheResult Cache { get; init; } = CacheResult.Off;
+
+    /// <summary>How a budget acted on the call, from X-Bobr-Budget (R17); null when no budget did, and on a direct call.</summary>
+    public BudgetMark? Budget { get; init; }
+}
+
+/// <summary>
+/// How a budget acted on a call: X-Bobr-Budget, parsed (R17). Bucket is "" when the header has none. Used is the share
+/// of the limit used, Remaining is in the budget's metric, Resets is in Unix seconds (null for a total window), and
+/// Action is "rerouted", "switched", "over" or "blocked", read as a plain string (R14).
+/// </summary>
+public sealed record BudgetMark(string Name, string Bucket, double Used, double Remaining, long? Resets, string Action);
+
+/// <summary>What to check: one call of the operation, with the tenant and entity it would carry (R17).</summary>
+public sealed record BudgetCheckQuery
+{
+    public required string Operation { get; init; }
+    public string? Tenant { get; init; }
+    public string? Entity { get; init; }
+}
+
+/// <summary>One bucket a checked call would add to: its budget, what it has spent and has left, and whether it is hard.</summary>
+public sealed record BudgetCheckBucket(string Budget, string Bucket, string Metric, double Limit, double Spent, double Remaining, bool Hard);
+
+/// <summary>How the budgets would treat one call now: the typed fields, and Raw, bobr's JSON as it was sent.</summary>
+public sealed class BudgetCheck
+{
+    /// <summary>False when a hard budget would refuse the call now.</summary>
+    public bool WouldAdmit { get; init; }
+
+    /// <summary>The cheaper model the call would run on, when a switch applies.</summary>
+    public string? SwitchTo { get; init; }
+
+    public IReadOnlyList<BudgetCheckBucket> Budgets { get; init; } = [];
+
+    [JsonIgnore] public JsonElement Raw { get; init; }
+
+    // Parse reads bobr's BudgetCheck JSON: the typed fields, and the JSON itself as Raw. A root that is not a JSON
+    // object throws JsonException.
+    internal static BudgetCheck Parse(JsonElement root)
+    {
+        if (root.ValueKind != JsonValueKind.Object)
+        {
+            throw new JsonException("the budget check answer is not a JSON object");
+        }
+        var budgets = OpenAi.Get(root, "budgets");
+        return new BudgetCheck
+        {
+            WouldAdmit = OpenAi.Get(root, "would_admit").ValueKind == JsonValueKind.True,
+            SwitchTo = OpenAi.Str(OpenAi.Get(root, "switch_to")) is { Length: > 0 } to ? to : null,
+            Budgets = budgets.ValueKind != JsonValueKind.Array ? [] : [.. budgets.EnumerateArray().Select(b => new BudgetCheckBucket(
+                OpenAi.Str(OpenAi.Get(b, "budget")), OpenAi.Str(OpenAi.Get(b, "bucket")), OpenAi.Str(OpenAi.Get(b, "metric")),
+                Number(OpenAi.Get(b, "limit")), Number(OpenAi.Get(b, "spent")), Number(OpenAi.Get(b, "remaining")),
+                OpenAi.Get(b, "hard").ValueKind == JsonValueKind.True))],
+            Raw = root.Clone(),
+        };
+    }
+
+    static double Number(JsonElement e) => e.ValueKind == JsonValueKind.Number ? e.GetDouble() : 0;
 }
 
 /// <summary>A stream yields text events as they arrive, then exactly one event with Result and no Text.</summary>
@@ -130,6 +216,12 @@ public sealed record ResolveQuery
 
     /// <summary>The variant to resolve, sent as variant=; null resolves the stable one.</summary>
     public string? Variant { get; init; }
+
+    /// <summary>Sent as pick=: the config of a call that picks this model.</summary>
+    public string? Pick { get; init; }
+
+    /// <summary>Sent as privacy= in its header form: the config of a call with this requirement.</summary>
+    public PrivacyNeed? Privacy { get; init; }
 }
 
 /// <summary>The resolved config: the fields the fallback reads, and Raw, bobr's JSON as it was sent.</summary>
