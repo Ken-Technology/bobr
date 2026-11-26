@@ -144,7 +144,7 @@ func TestLateAnswers(t *testing.T) {
 		!near(j.ByLane[core.LaneBatch].CostUSD, 10*batchCost) || !near(j.CostUSD, 50*syncCost+10*batchCost) {
 		t.Fatalf("job %+v", j)
 	}
-	es := h.eventsOf(t, job.ID, "superseded")
+	es := h.eventsOfKind(t, job.ID, "superseded")
 	if len(es) != 1 || es[0].Rows != 10 || es[0].ChunkID != c.ID {
 		t.Fatalf("superseded events %+v", es)
 	}
@@ -175,7 +175,7 @@ func TestLateAnswers(t *testing.T) {
 	if n := sqlInt(t, h.srv, `SELECT count(*) FROM batch_rows WHERE job_id = $1 AND jsonb_array_length(attempt_log) = 3`, job.ID); n != 10 {
 		t.Fatalf("%d rows with a late attempt after a second read, want 10", n)
 	}
-	if es := h.eventsOf(t, job.ID, "superseded"); len(es) != 1 {
+	if es := h.eventsOfKind(t, job.ID, "superseded"); len(es) != 1 {
 		t.Fatalf("superseded events after a second read %+v", es)
 	}
 }
@@ -342,14 +342,14 @@ func TestLateAnswerRowMovedFirst(t *testing.T) {
 	if j := h.getJob(t, job.ID); !near(j.SupersededUSD, 10*batchCost) || !near(j.ByLane[core.LaneBatch].SupersededUSD, 10*batchCost) {
 		t.Fatalf("job %+v", j)
 	}
-	es := h.eventsOf(t, job.ID, "superseded")
+	es := h.eventsOfKind(t, job.ID, "superseded")
 	if len(es) != 1 || es[0].Rows != 10 || es[0].ChunkID != c.ID {
 		t.Fatalf("superseded events %+v", es)
 	}
 	if d := detail(t, es[0]); d["target"] != "fake-a@batch" || !near(d["usd"].(float64), 10*batchCost) {
 		t.Fatalf("superseded detail %v", d)
 	}
-	if es := h.eventsOf(t, job.ID, "escalated"); len(es) != 1 || es[0].Rows != 40 {
+	if es := h.eventsOfKind(t, job.ID, "escalated"); len(es) != 1 || es[0].Rows != 40 {
 		t.Fatalf("escalated events %+v", es)
 	}
 }

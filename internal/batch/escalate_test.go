@@ -133,8 +133,8 @@ func (h *sched) kinds(t *testing.T, jobID string) []string {
 	return out
 }
 
-// eventsOf are the job's events of kind.
-func (h *sched) eventsOf(t *testing.T, jobID, kind string) []core.BatchEvent {
+// eventsOfKind are the job's events of kind.
+func (h *sched) eventsOfKind(t *testing.T, jobID, kind string) []core.BatchEvent {
 	t.Helper()
 	var out []core.BatchEvent
 	for _, e := range h.events(t, jobID) {
@@ -159,7 +159,7 @@ func detail(t *testing.T, e core.BatchEvent) map[string]any {
 func (h *sched) plannedTargets(t *testing.T, jobID string) []string {
 	t.Helper()
 	var out []string
-	for _, e := range h.eventsOf(t, jobID, "planned") {
+	for _, e := range h.eventsOfKind(t, jobID, "planned") {
 		for _, c := range detail(t, e)["chunks"].([]any) {
 			out = append(out, c.(map[string]any)["target"].(string))
 		}
@@ -214,7 +214,7 @@ func TestCancelPoint(t *testing.T) {
 		got.NextPollAt == nil || got.PollEveryS != 30 || got.NextPollAt.Sub(*got.CancelRequestedAt) != 30*time.Second {
 		t.Fatalf("chunk at 219 s %+v", got)
 	}
-	es := h.eventsOf(t, job.ID, "cancel_ahead")
+	es := h.eventsOfKind(t, job.ID, "cancel_ahead")
 	if len(es) != 1 || es[0].ChunkID != c.ID || es[0].Rows != 50 {
 		t.Fatalf("cancel_ahead events %+v", es)
 	}
@@ -226,7 +226,7 @@ func TestCancelPoint(t *testing.T) {
 	if calls, _, _ := h.mem.counts(); calls != 1 {
 		t.Fatalf("a second tick cancelled again: %d calls", calls)
 	}
-	if n := len(h.eventsOf(t, job.ID, "cancel_ahead")); n != 1 {
+	if n := len(h.eventsOfKind(t, job.ID, "cancel_ahead")); n != 1 {
 		t.Fatalf("%d cancel_ahead events", n)
 	}
 }
@@ -256,7 +256,7 @@ func TestEscalateWhenCancelFinished(t *testing.T) {
 		}
 	}
 	h.canceledLedger(t, job, c, core.ErrCanceled, 50)
-	es := h.eventsOf(t, job.ID, "escalated")
+	es := h.eventsOfKind(t, job.ID, "escalated")
 	if len(es) != 1 || es[0].Rows != 50 || es[0].ChunkID != c.ID {
 		t.Fatalf("escalated events %+v", es)
 	}
@@ -295,7 +295,7 @@ func TestEscalateAtLastMoment(t *testing.T) {
 	if n := sqlInt(t, h.srv, `SELECT count(*) FROM batch_rows WHERE job_id = $1 AND state = 'running' AND lane = 'sync'`, job.ID); n != 50 {
 		t.Fatalf("%d rows on sync at 279 s, want 50", n)
 	}
-	if es := h.eventsOf(t, job.ID, "escalated"); len(es) != 1 || es[0].Rows != 50 {
+	if es := h.eventsOfKind(t, job.ID, "escalated"); len(es) != 1 || es[0].Rows != 50 {
 		t.Fatalf("escalated events %+v", es)
 	}
 	h.canceledLedger(t, job, c, core.ErrCanceled, 50)
@@ -332,7 +332,7 @@ func TestEscalateTakesFinishedRows(t *testing.T) {
 		AND seq >= 10`, job.ID); n != 40 {
 		t.Fatalf("%d rows escalated to sync, want 40", n)
 	}
-	if es := h.eventsOf(t, job.ID, "escalated"); len(es) != 1 || es[0].Rows != 40 {
+	if es := h.eventsOfKind(t, job.ID, "escalated"); len(es) != 1 || es[0].Rows != 40 {
 		t.Fatalf("escalated events %+v", es)
 	}
 	h.canceledLedger(t, job, c, core.ErrCanceled, 40)
@@ -388,7 +388,7 @@ func TestEscalateNever(t *testing.T) {
 			t.Fatalf("job %+v", j)
 		}
 		for _, kind := range []string{"cancel_ahead", "escalated", "budget_exceeded"} {
-			if es := h.eventsOf(t, job.ID, kind); len(es) != 0 {
+			if es := h.eventsOfKind(t, job.ID, kind); len(es) != 0 {
 				t.Fatalf("%s events %+v", kind, es)
 			}
 		}
@@ -411,7 +411,7 @@ func TestNoFastLane(t *testing.T) {
 	if n := sqlInt(t, h.srv, `SELECT count(*) FROM batch_rows WHERE chunk_id = $1 AND state = 'running'`, c.ID); n != 50 {
 		t.Fatalf("%d rows waiting in the vendor batch, want 50", n)
 	}
-	if es := h.eventsOf(t, job.ID, "escalated"); len(es) != 0 {
+	if es := h.eventsOfKind(t, job.ID, "escalated"); len(es) != 0 {
 		t.Fatalf("escalated events %+v", es)
 	}
 }
@@ -451,7 +451,7 @@ func TestCapperRefuses(t *testing.T) {
 	if got := h.chunkOf(t, job.ID, c.ID); got.State != core.ChunkRunning || got.Error != core.ChunkHeld {
 		t.Fatalf("chunk %+v", got)
 	}
-	es := h.eventsOf(t, job.ID, "budget_exceeded")
+	es := h.eventsOfKind(t, job.ID, "budget_exceeded")
 	if len(es) != 1 || es[0].Rows != 50 || es[0].ChunkID != c.ID {
 		t.Fatalf("budget_exceeded events %+v", es)
 	}
@@ -615,7 +615,7 @@ func TestJobPollLeavesCancelAheadToLate(t *testing.T) {
 	if n := sqlInt(t, h.srv, `SELECT count(*) FROM batch_rows WHERE job_id = $1 AND state = 'running' AND lane = 'sync'`, job.ID); n != 50 {
 		t.Fatalf("%d rows escalated to sync, want 50", n)
 	}
-	if es := h.eventsOf(t, job.ID, "escalated"); len(es) != 1 || es[0].Rows != 50 {
+	if es := h.eventsOfKind(t, job.ID, "escalated"); len(es) != 1 || es[0].Rows != 50 {
 		t.Fatalf("escalated events %+v", es)
 	}
 	h.canceledLedger(t, job, c, core.ErrCanceled, 50)
@@ -646,7 +646,7 @@ func TestCapperErrorAsksAgain(t *testing.T) {
 	if got := h.chunkOf(t, job.ID, c.ID); got.State != core.ChunkRunning || got.Error != "" {
 		t.Fatalf("chunk after a Capper error %+v", got)
 	}
-	if es := h.eventsOf(t, job.ID, "budget_exceeded"); len(es) != 0 {
+	if es := h.eventsOfKind(t, job.ID, "budget_exceeded"); len(es) != 0 {
 		t.Fatalf("budget_exceeded events %+v", es)
 	}
 
