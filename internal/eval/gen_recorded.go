@@ -51,8 +51,9 @@ func (recordedGenerator) ConfigHash(_ context.Context, _ *Exec, it *Item) (strin
 	return "", nil
 }
 
-// Generate answers the recorded output. A recorded:<run>/<candidate> item gets here only in a fresh
-// run, or when its source lost its output after the run was planned.
+// Generate answers the recorded output. A recorded:<run>/<candidate> item gets here only when its
+// source lost its output after the run was planned: the executor asks the reuser for it first, in a
+// fresh run too.
 func (recordedGenerator) Generate(ctx context.Context, x *Exec, it *Item) (Generation, error) {
 	if it.Candidate.Kind == core.CandidateRecorded {
 		if it.Case.Recorded == nil {

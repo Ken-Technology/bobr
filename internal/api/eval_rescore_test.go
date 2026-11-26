@@ -125,6 +125,15 @@ func TestRescoreUsesParentOutputs(t *testing.T) {
 	if fresh = e.Wait(t, fresh.ID); fresh.Status != core.RunDone || len(e.Results(t, fresh.ID)) != 10 || taggedRows(t, e, fresh.ID) != 0 {
 		t.Fatalf("the fresh rescore ended %s with %d results", fresh.Status, len(e.Results(t, fresh.ID)))
 	}
+	// Fresh turns off reuse, not the parent's outputs: they are still reused from their origin.
+	for c, r := range resultsOf(t, e, fresh.ID) {
+		if r.Status != core.ResultReused || r.ReusedFrom != parents[c].ID || r.GenCallID != parents[c].GenCallID {
+			t.Errorf("fresh rescore result %s: %s from %q, want reused from the origin %s", c, r.Status, r.ReusedFrom, parents[c].ID)
+		}
+	}
+	if cs := fresh.Summary.Candidates[0]; cs.Reused != 10 || cs.Generated != 0 {
+		t.Fatalf("the fresh rescore's summary %+v, want 10 reused", cs)
+	}
 }
 
 func TestRescoreKinds(t *testing.T) {
@@ -158,6 +167,13 @@ func TestRescoreKinds(t *testing.T) {
 	}
 
 	parent := e.Run(t, core.StartRun{Suite: "smoke", Candidates: []string{"variant:default"}})
+	// An output past its expiry counts as gone before the expire loop clears it, and is not opened.
+	if _, err := e.Srv.Store.Pool().Exec(ctx, `UPDATE eval_results SET output_expires_at = now() - interval '1 minute' WHERE run_id = $1`, parent.ID); err != nil {
+		t.Fatal(err)
+	}
+	if code, _, msg := rescore(t, e, parent.ID, ""); code != http.StatusBadRequest || msg != "run "+parent.ID+" has no kept outputs to re-score" {
+		t.Errorf("rescore of a run whose outputs are past their expiry: %d %q", code, msg)
+	}
 	if n, err := e.Srv.Store.ExpireOutputs(ctx, time.Now().AddDate(1, 0, 0)); err != nil || n != 2 {
 		t.Fatalf("ExpireOutputs: %d, %v; want 2", n, err)
 	}

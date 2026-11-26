@@ -104,6 +104,46 @@ func TestReuseChain(t *testing.T) {
 	}
 }
 
+// TestReuseKeepsOriginExpiry: a reused output expires when its origin's does, not output_days after
+// the run that reused it, so reusing an output does not keep it longer.
+func TestReuseKeepsOriginExpiry(t *testing.T) {
+	ctx := context.Background()
+	e := smokeEnv(t, 3)
+	first := doneRun(t, e, defaultRun)
+	soon := time.Now().UTC().Add(time.Hour).Truncate(time.Second)
+	if _, err := e.Srv.Store.Pool().Exec(ctx, `UPDATE eval_results SET output_expires_at = $2 WHERE run_id = $1`, first.ID, soon); err != nil {
+		t.Fatal(err)
+	}
+	second := doneRun(t, e, defaultRun)
+	third := doneRun(t, e, defaultRun)
+	for _, id := range []string{second.ID, third.ID} {
+		for c, r := range resultsByCase(t, e, id) {
+			if r.Status != core.ResultReused || r.OutputExpiresAt == nil || !r.OutputExpiresAt.Equal(soon) {
+				t.Errorf("run %s result %s: %s expiring %v, want reused expiring with its origin at %s", id, c, r.Status, r.OutputExpiresAt, soon)
+			}
+		}
+	}
+}
+
+// TestReuseOutputNotOpening: an earlier output that does not open is not reused, and the item is
+// generated again instead of failing the run.
+func TestReuseOutputNotOpening(t *testing.T) {
+	ctx := context.Background()
+	e := smokeEnv(t, 3)
+	first := doneRun(t, e, defaultRun)
+	bad := resultsByCase(t, e, first.ID)["c01"]
+	if _, err := e.Srv.Store.Pool().Exec(ctx, `UPDATE eval_results SET output = '\x00'::bytea WHERE id = $1`, bad.ID); err != nil {
+		t.Fatal(err)
+	}
+	second := doneRun(t, e, defaultRun)
+	if cs := second.Summary.Candidates[0]; cs.Reused != 2 || cs.Generated != 1 {
+		t.Fatalf("the second run: %+v; want c01 generated again and the other 2 reused", cs)
+	}
+	if r := resultsByCase(t, e, second.ID)["c01"]; r.Status != core.ResultOK || r.ReusedFrom != "" {
+		t.Fatalf("c01: %s from %q, want generated again", r.Status, r.ReusedFrom)
+	}
+}
+
 func TestReuseFresh(t *testing.T) {
 	e := smokeEnv(t, 10)
 	doneRun(t, e, defaultRun)

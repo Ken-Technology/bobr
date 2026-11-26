@@ -16,8 +16,9 @@ import (
 // Reuse: a repeated run pays nothing for what an earlier run already paid for. Before an item is
 // generated, the executor asks the reuser for an earlier output of the same case version, config hash
 // and repeat; before a judge call, the judge scorer asks it for an earlier verdict on the same output.
-// A fresh run reuses nothing. A rescore run scores its parent's kept outputs again: its items take
-// their outputs from the parent through the recorded_run path (gen_recorded.go), so nothing is generated.
+// A fresh run reuses no output and no verdict. A rescore run scores its parent's kept outputs again:
+// its items take their outputs from the parent through the recorded_run path (gen_recorded.go), so
+// nothing is generated, in a fresh rescore too.
 //
 // The config hash of a gateway candidate is gatewayGenerator.ConfigHash (gen_gateway.go): the resolver's
 // ConfigHash on the exact input the item's call would use, computed before the call, so this file does
@@ -34,12 +35,10 @@ type storeReuser struct{}
 
 // Output answers the earlier result an item takes its output from, with its ID set to the output's
 // origin (the result that generated it), which the executor records as reused_from: so reused_from
-// always names the origin, and a reader follows it once. A recorded_run item takes its source result;
-// a gateway item the newest reusable result of its key. nil means none; a fresh run gets none.
+// always names the origin, and a reader follows it once. A recorded_run item takes its source result,
+// in a fresh run too: that output is the candidate, not a reuse. A gateway item takes the newest
+// reusable result of its key. nil means none; a fresh run gets none.
 func (storeReuser) Output(ctx context.Context, x *Exec, it *Item, configHash string) (*core.EvalResult, error) {
-	if x.Run.Fresh {
-		return nil, nil
-	}
 	var prev *core.EvalResult
 	switch it.Candidate.Kind {
 	case core.CandidateRecordedRun:
@@ -51,16 +50,21 @@ func (storeReuser) Output(ctx context.Context, x *Exec, it *Item, configHash str
 	case core.CandidateFile, core.CandidateRunner, core.CandidateRecorded:
 		return nil, nil // no gateway input: no output reuse
 	default:
-		if configHash == "" {
+		if x.Run.Fresh || configHash == "" {
 			return nil, nil
 		}
 		key := core.ReuseKey{CaseID: it.Case.ID, CaseValidFrom: it.Case.ValidFrom, ConfigHash: configHash, Repeat: it.Repeat}
 		found, err := x.Svc.store.FindReusable(ctx, x.Svc.keys, x.Run.Project, key)
-		if errors.Is(err, core.ErrNotFound) {
+		switch {
+		case errors.Is(err, core.ErrNotFound):
 			return nil, nil
-		}
-		if err != nil {
+		case err != nil && ctx.Err() != nil:
 			return nil, err
+		case err != nil:
+			// An earlier output that does not open (the error names its result) is not reused: the
+			// item is generated again rather than failing this run and every later one of the config.
+			x.Svc.log.Warn("eval: an earlier output could not be reused", "run", x.Run.ID, "case", it.Case.ID, "err", err)
+			return nil, nil
 		}
 		prev = found
 	}
@@ -123,14 +127,16 @@ func rescoreParent(ctx context.Context, x *Exec, _ core.Principal) error {
 	return nil
 }
 
-// keepsOutput reports whether a run has a result that still holds an output.
+// keepsOutput reports whether a run has a result that still holds an output. Only a result whose
+// output has not expired is opened.
 func keepsOutput(ctx context.Context, s *Service, run *core.EvalRun) (bool, error) {
 	results, _, err := s.store.ListResults(ctx, run.Project, core.EvalResultFilter{RunID: run.ID})
 	if err != nil {
 		return false, err
 	}
+	now := s.clock.Now()
 	for _, r := range results {
-		if r.Status != core.ResultOK && r.Status != core.ResultReused {
+		if !mayKeep(&r, now) {
 			continue
 		}
 		full, err := s.store.GetResult(ctx, s.keys, run.Project, r.ID)
@@ -155,10 +161,24 @@ func (rescorePlanner) Plan(ctx context.Context, x *Exec) ([]*Item, error) {
 	if err != nil {
 		return nil, err
 	}
+	// The parent's results without their outputs, so an item whose output is gone or expired is
+	// dropped without opening anything.
+	listed, _, err := x.Svc.store.ListResults(ctx, run.Project, core.EvalResultFilter{RunID: run.ParentRun})
+	if err != nil {
+		return nil, err
+	}
+	parent := make(map[string]*core.EvalResult, len(listed))
+	for i := range listed {
+		parent[listed[i].ID] = &listed[i]
+	}
+	now := x.Svc.clock.Now()
 	kept := items[:0]
 	for _, it := range items {
 		it.Candidate = core.Candidate{Kind: core.CandidateRecordedRun, Raw: it.Candidate.Raw,
 			RecordedRun: run.ParentRun, RecordedCandidate: it.Candidate.Raw}
+		if r := parent[core.ResultID(run.ParentRun, it.Case.ID, it.Candidate.Raw, it.Repeat)]; !mayKeep(r, now) {
+			continue
+		}
 		src, err := recordedSource(ctx, x, it)
 		if err != nil {
 			return nil, err
@@ -168,4 +188,11 @@ func (rescorePlanner) Plan(ctx context.Context, x *Exec) ([]*Item, error) {
 		}
 	}
 	return kept, nil
+}
+
+// mayKeep reports whether a listed result may still hold an output, which only opening it tells:
+// status ok or reused, and output_expires_at not passed.
+func mayKeep(r *core.EvalResult, now time.Time) bool {
+	return r != nil && (r.Status == core.ResultOK || r.Status == core.ResultReused) &&
+		(r.OutputExpiresAt == nil || r.OutputExpiresAt.After(now))
 }
