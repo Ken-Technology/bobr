@@ -10999,6 +10999,8 @@ export interface components {
             results: number;
             scores: number;
             labels: number;
+            /** @description The labelled examples a label import added or changed. */
+            examples?: number;
         };
         LangfuseImportRequest: {
             /** Format: uri */

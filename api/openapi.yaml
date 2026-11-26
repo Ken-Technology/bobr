@@ -20599,6 +20599,9 @@ components:
           type: integer
         labels:
           type: integer
+        examples:
+          type: integer
+          description: The labelled examples a label import added or changed.
     LangfuseImportRequest:
       type: object
       additionalProperties: false
