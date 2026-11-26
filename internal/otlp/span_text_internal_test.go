@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"log/slog"
 	"reflect"
+	"runtime"
 	"strings"
 	"sync"
 	"testing"
@@ -95,10 +96,22 @@ func TestSpanTextShape(t *testing.T) {
 		t.Fatalf("a span with no text: %+v", tx)
 	}
 
-	// The span's own attribute wins over its resource's; a number keeps its digits.
-	tx, _ = spanText(tspan(Attrs{"bobr.input": "from the resource", "input.value": "r"}, Attrs{"bobr.input": "12345678901234567890"}, nil))
-	if got := string(marshal(tx.Input)); got != `{"bobr.input":12345678901234567890,"input.value":"r"}` {
-		t.Fatalf("input %s", got)
+	// Only the span's own attributes are text: every span of a resource shares the resource's. A number keeps its
+	// digits.
+	tx, _ = spanText(tspan(Attrs{"bobr.input": "from the resource", "input.value": "r", "bobr.output": "r",
+		"langfuse.observation.status_message": "r"}, Attrs{"bobr.input": "12345678901234567890"}, nil))
+	if got := string(marshal(tx.Input)); got != `{"bobr.input":12345678901234567890}` || len(tx.Output) != 0 {
+		t.Fatalf("input %s, output %s", got, marshal(tx.Output))
+	}
+	if tx, found := spanText(tspan(Attrs{"bobr.input": "from the resource"}, Attrs{}, nil)); found {
+		t.Fatalf("resource text read: %+v", tx)
+	}
+
+	// A name longer than maxTextKey is not read: its base64 never reaches the capture.
+	long := "gen_ai.prompt." + strings.Repeat("A", maxTextKey-len("gen_ai.prompt.")+1)
+	tx, _ = spanText(tspan(Attrs{}, Attrs{long: "x", long[:maxTextKey]: "y"}, nil))
+	if got := string(marshal(tx.Input)); got != `{"`+long[:maxTextKey]+`":"y"}` {
+		t.Fatalf("a long name: %.200s", got)
 	}
 }
 
@@ -111,6 +124,8 @@ func TestTextSide(t *testing.T) {
 		"gen_ai.completion.0.content": "output", "retrieval.documents.0.document.content": "output", "ai.toolCall.result": "output",
 		"gen_ai.tool.call.result": "output", "langfuse.observation.output": "output", "mlflow.spanOutputs": "output",
 		"gen_ai.operation.name": "", "langfuse.observation.status_message": "", "gen_ai.promptx": "", "retrieval.documents": "",
+		"exception.message": "output", "ai.result.text": "output", "reranker.output_documents.0.document.content": "output",
+		"llm.prompts.0": "input", "embedding.embeddings.0.embedding.text": "input", "embedding.embeddings.0.embedding.vector": "",
 	} {
 		if got := textSide(name); got != want {
 			t.Errorf("textSide(%q) = %q, want %q", name, got, want)
@@ -126,6 +141,41 @@ func TestTextSide(t *testing.T) {
 				t.Errorf("family %s: textSide(%q) = %q, want %q", f.Name, src.Attr+".0.x", got, want)
 			}
 		}
+	}
+}
+
+// The names read as text and task 42's textAttr list stay equal (a security rule: a text name missing from
+// textAttr would reach a span's attributes column; one missing here is text bobr loses). Langfuse's status
+// message is text both ways, read as status_message.
+func TestTextSourcesAreTextAttrs(t *testing.T) {
+	for _, src := range spanTextSources {
+		name := src.attr
+		if src.prefix {
+			name += "x"
+		}
+		if !textAttr(name) {
+			t.Errorf("%q is read as text but passes textAttr", name)
+		}
+	}
+	for _, f := range families() {
+		for _, src := range f.Text {
+			if !textAttr(src.Attr) || (src.Shape == TextIndexed && !textAttr(src.Attr+".0")) {
+				t.Errorf("family %s: %q is read as text but passes textAttr", f.Name, src.Attr)
+			}
+		}
+	}
+	for _, name := range textNames {
+		if textSide(name) == "" && name != "langfuse.observation.status_message" {
+			t.Errorf("textAttr keeps %q out of the columns, but it is not read as text", name)
+		}
+	}
+	for _, p := range textPrefixes {
+		if textSide(p+"0.x") == "" {
+			t.Errorf("textAttr keeps names starting %q out of the columns, but they are not read as text", p)
+		}
+	}
+	if name := textEmbeddingPrefix + "0" + textEmbeddingSuffix; textSide(name) == "" {
+		t.Errorf("textAttr keeps %q out of the columns, but it is not read as text", name)
 	}
 }
 
@@ -157,6 +207,25 @@ func TestCutSide(t *testing.T) {
 	cutSide(side, 200)
 	if got, ok := side["o"].(string); !ok || !strings.HasPrefix(got, `["ccc`) || side["s"] != "short" || len(marshal(side)) > 200 {
 		t.Fatalf("an array cut: %s", marshal(side))
+	}
+
+	// 512 values of 64 KiB: each value is marshaled about once, never the whole side once per cut. Measured in
+	// bytes allocated, which no other test moves while this one runs: a cut that re-marshals the side each round
+	// allocates over 1,000 times the side here, this one about 2 times.
+	side = map[string]any{}
+	for i := range 512 {
+		side[fmt.Sprintf("llm.input_messages.%d.message.content", i)] = strings.Repeat("m", 64<<10)
+	}
+	size := uint64(len(marshal(side)))
+	var before, after runtime.MemStats
+	runtime.ReadMemStats(&before)
+	cut2 := cutSide(side, maxTextSide)
+	runtime.ReadMemStats(&after)
+	if n := len(marshal(side)); !cut2 || n > maxTextSide || n < maxTextSide-128<<10 || side["truncated"] != true {
+		t.Fatalf("512 values: cut %v to %d bytes, truncated %v", cut2, n, side["truncated"])
+	}
+	if alloc := after.TotalAlloc - before.TotalAlloc; alloc > 20*size {
+		t.Fatalf("512 values: the cut allocated %d MiB for a %d MiB side", alloc>>20, size>>20)
 	}
 
 	// A side under the limit, or at it without the key, is untouched.
@@ -275,6 +344,27 @@ func TestMediaLimits(t *testing.T) {
 	in, c = newIn(true)
 	if got, rows := keep(in, c, "5d000000000000a3", "data:image/png;base64,"+strings.Repeat("A", 2001)); rows != 0 || got != traces.MediaNotKept {
 		t.Fatalf("bad base64: %d rows, %.200s", rows, got)
+	}
+
+	// A data URI in an object key is media too; Langfuse's tokens are kept as written.
+	lf := "@@@langfuseMedia:type=image/png|id=lf-1|source=bytes@@@"
+	in, c = newIn(true)
+	got, rows = keep(in, c, "5d000000000000a5", fmt.Sprintf(`{%q:%q}`, dataURI(t, "image/png", 1536), lf))
+	if rows != 1 || !strings.HasPrefix(got, `{"@@@bobrMedia:type=image/png|id=`) || !strings.HasSuffix(got, `@@@":"`+lf+`"}`) ||
+		strings.Contains(got, "base64,") {
+		t.Fatalf("a key and a Langfuse token: %d rows, %.300s", rows, got)
+	}
+
+	// No capture writer: nothing stored, no media either (a new item: an item another span stored keeps its span id).
+	in = New(st, nil, nil, clockAt(now), slog.New(slog.DiscardHandler), Options{})
+	in.SetMediaBox(box)
+	rec := &core.SpanRecord{ID: core.NewID(), Project: "demo", TraceID: ruleTrace, SpanID: "5d000000000000a6"}
+	if has, dropped := in.keepSpanText(ctx, snap, tspan(Attrs{}, Attrs{"bobr.input": dataURI(t, "image/png", 1536)}, nil), rec); has || dropped {
+		t.Fatalf("no capture writer: has text %v, dropped %v", has, dropped)
+	}
+	var n int
+	if err := st.Pool().QueryRow(ctx, `SELECT count(*) FROM trace_media WHERE project = 'demo' AND span_id = '5d000000000000a6'`).Scan(&n); err != nil || n != 0 {
+		t.Fatalf("no capture writer: %d media rows, %v", n, err)
 	}
 
 	// No media box: no row, and the text is still captured.

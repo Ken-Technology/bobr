@@ -57,10 +57,26 @@ var spanTextSources = []struct {
 	// MLflow
 	{"mlflow.spanInputs", "input", false},
 	{"mlflow.spanOutputs", "output", false},
+	// Beyond the spec's table: the other user text task 42 keeps out of every column (span_attrs.go's textNames
+	// and textPrefixes; the embedding text is read in textSide).
+	{"ai.value", "input", false},
+	{"ai.values", "input", false},
+	{"llm.prompt_template.variables", "input", false},
+	{"llm.prompts", "input", false},
+	{"llm.prompts.", "input", true},
+	{"reranker.query", "input", false},
+	{"reranker.input_documents.", "input", true},
+	{"ai.response.reasoning", "output", false},
+	{"ai.result.text", "output", false},
+	{"ai.result.object", "output", false},
+	{"ai.result.toolCalls", "output", false},
+	{"reranker.output_documents.", "output", true},
+	{"exception.message", "output", false},
+	{"exception.stacktrace", "output", false},
 }
 
-// textNames is spanTextSources and every registered family's Text sources: exact names, and prefixes.
-var textNames struct {
+// textSides is spanTextSources and every registered family's Text sources: exact names, and prefixes.
+var textSides struct {
 	once     sync.Once
 	exact    map[string]string // name: side
 	prefixes [][2]string       // prefix, side
@@ -70,13 +86,13 @@ var textNames struct {
 // and every registered family's Text sources: each Attr, and for a TextIndexed one every name starting Attr + "."
 // (side "system" reads as "input"), built once.
 func textSide(name string) string {
-	textNames.once.Do(func() {
-		textNames.exact = map[string]string{}
+	textSides.once.Do(func() {
+		textSides.exact = map[string]string{}
 		add := func(attr, side string, prefix bool) {
 			if prefix {
-				textNames.prefixes = append(textNames.prefixes, [2]string{attr, side})
+				textSides.prefixes = append(textSides.prefixes, [2]string{attr, side})
 			} else {
-				textNames.exact[attr] = side
+				textSides.exact[attr] = side
 			}
 		}
 		for _, src := range spanTextSources {
@@ -95,13 +111,16 @@ func textSide(name string) string {
 			}
 		}
 	})
-	if side, ok := textNames.exact[name]; ok {
+	if side, ok := textSides.exact[name]; ok {
 		return side
 	}
-	for _, p := range textNames.prefixes {
+	for _, p := range textSides.prefixes {
 		if strings.HasPrefix(name, p[0]) {
 			return p[1]
 		}
+	}
+	if strings.HasPrefix(name, textEmbeddingPrefix) && strings.HasSuffix(name, textEmbeddingSuffix) {
+		return "input" // OpenInference's embedded texts
 	}
 	return ""
 }

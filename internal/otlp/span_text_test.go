@@ -35,8 +35,8 @@ func textIngester(srv *servertest.Server) (*otlp.Ingester, *fixedClock) {
 	return in, clk
 }
 
-// spansByID is the stored spans of a trace by span id.
-func spansByID(t *testing.T, srv *servertest.Server, trace string) map[string]core.SpanRecord {
+// storedSpans is the stored spans of a trace by span id.
+func storedSpans(t *testing.T, srv *servertest.Server, trace string) map[string]core.SpanRecord {
 	t.Helper()
 	out := map[string]core.SpanRecord{}
 	for _, s := range traceSpans(t, srv, trace) {
@@ -130,7 +130,7 @@ func TestStepText(t *testing.T) {
 		t.Fatalf("post: %+v", out)
 	}
 	srv.Settle(t)
-	spans := spansByID(t, srv, agentTrace)
+	spans := storedSpans(t, srv, agentTrace)
 	want := map[string][2]string{
 		"b7ad6b7169203331": {`{"bobr.input":"Where is order 1234?"}`, `{"bobr.output":"Order 1234 ships today."}`},
 		"00f067aa0ba90202": {`{"gen_ai.tool.call.arguments":{"order_id":"1234"}}`, `{"gen_ai.tool.call.result":{"status":"shipped"}}`},
@@ -190,7 +190,7 @@ func TestSensitiveTextDropped(t *testing.T) {
 	if got := spanCounts(t, srv, clk.Now())[core.OutcomeSpanTextDroppedSensitive]; got != 3 {
 		t.Errorf("span_text_dropped_sensitive %d, want 3", got)
 	}
-	spans := spansByID(t, srv, secretTrace)
+	spans := storedSpans(t, srv, secretTrace)
 	for _, id := range []string{"a1b2c3d4e5f60001", "a1b2c3d4e5f60002", "a1b2c3d4e5f60003"} {
 		s := spans[id]
 		if !s.Sensitive || s.HasText {
@@ -236,7 +236,7 @@ func TestCaptureOffKeepsNoText(t *testing.T) {
 		}
 	}
 	srv.Settle(t)
-	spans := spansByID(t, srv, agentTrace)
+	spans := storedSpans(t, srv, agentTrace)
 	for _, id := range []string{"b7ad6b7169203331", "00f067aa0ba90202"} {
 		if s := spans[id]; s.HasText {
 			t.Errorf("span %s has text", id)
@@ -244,7 +244,7 @@ func TestCaptureOffKeepsNoText(t *testing.T) {
 			t.Errorf("span %s: capture %v, want none", id, err)
 		}
 	}
-	if m1 := spansByID(t, srv, mediaTrace)["5d00000000000001"]; m1.HasText || m1.SpanID == "" {
+	if m1 := storedSpans(t, srv, mediaTrace)["5d00000000000001"]; m1.HasText || m1.SpanID == "" {
 		t.Errorf("M1: %+v", m1)
 	}
 	if rows := mediaRows(t, srv, srv.Project, ""); len(rows) != 0 {
@@ -265,7 +265,7 @@ func TestDataURIBecomesMedia(t *testing.T) {
 		t.Fatalf("post: %+v", out)
 	}
 	srv.Settle(t)
-	m1 := spansByID(t, srv, mediaTrace)["5d00000000000001"]
+	m1 := storedSpans(t, srv, mediaTrace)["5d00000000000001"]
 	req, res, err := readCapture(t, srv, m1.ID)
 	if err != nil || !m1.HasText || res != nil && len(res) != 0 {
 		t.Fatalf("M1: %v has_text %v\n%s\n%s", err, m1.HasText, req, res)
@@ -300,7 +300,7 @@ func TestDataURIBecomesMedia(t *testing.T) {
 	if rows := mediaRows(t, srv, srv.Project, ""); len(rows) != 1 || rows[0].id != m.id {
 		t.Fatalf("after the second posts: %d rows", len(rows))
 	}
-	req2, _, err := readCapture(t, srv, spansByID(t, srv, second)["5d00000000000001"].ID)
+	req2, _, err := readCapture(t, srv, storedSpans(t, srv, second)["5d00000000000001"].ID)
 	if ids := traces.MediaIDs(string(req2)); err != nil || len(ids) != 1 || ids[0] != m.id {
 		t.Fatalf("the second trace's capture: %v %s", err, req2)
 	}

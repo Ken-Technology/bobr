@@ -19,9 +19,13 @@ import (
 )
 
 // The text and media of spans that have no ledger row (observability task 44). A span's text is the values of
-// its text attributes (span_text_sources.go), its status message and its exception events. It is stored as a
+// its own text attributes (span_text_sources.go), its status message and its exception events. It is stored as a
 // capture under the span's id, under a call's capture rules: never for a sensitive span, never with capture off.
 // Its base64 data URIs become sealed trace_media items first. Text never reaches a column or a log line.
+
+// maxTextKey is the longest attribute name read as text. Longer names are not read, so the names of a side's at
+// most 512 attributes (maxAttrs) always fit its maxTextSide, and a name never carries a data URI's base64.
+const maxTextKey = 1 << 10
 
 // keepSpanText stores the text of a span that has no ledger row as a capture under rec.ID, and its
 // data URIs as media. It answers whether text was stored, and whether text was dropped because the
@@ -56,7 +60,7 @@ func (in *Ingester) keepSpanText(ctx context.Context, snap *core.Snapshot, s *sp
 func spanText(s *spanIn) (t core.SpanText, found bool) {
 	t.Input, t.Output = map[string]any{}, map[string]any{}
 	add := func(name, v string) {
-		if v == "" {
+		if v == "" || len(name) > maxTextKey {
 			return
 		}
 		switch textSide(name) {
@@ -66,18 +70,14 @@ func spanText(s *spanIn) (t core.SpanText, found bool) {
 			t.Output[name] = textValue(v)
 		}
 	}
-	// The resource's attributes, then the span's own over them, read in place: s.attrs() would copy both per span.
-	for name, v := range s.resource {
-		if _, own := s.own[name]; !own {
-			add(name, v)
-		}
-	}
+	// The span's own attributes only. Every span of a resource shares its attributes: text read there would be
+	// parsed, cut, sealed and stored once per span, so one request of many spans would multiply it.
 	for name, v := range s.own {
 		add(name, v)
 	}
 	msg := s.raw.GetStatus().GetMessage()
 	if msg == "" {
-		msg = s.attr("langfuse.observation.status_message")
+		msg = s.own["langfuse.observation.status_message"]
 	}
 	if msg != "" {
 		t.Output["status_message"] = msg
@@ -114,29 +114,30 @@ func textValue(v string) any {
 
 // cutSide cuts the largest values of a side whose JSON is over limit bytes until the side, with "truncated":
 // true added, fits, and reports whether it cut. A cut value becomes a string: the first bytes of the string, or
-// of the value's JSON text, ending at a UTF-8 character boundary. A side that fits is not touched.
+// of the value's JSON text, ending at a UTF-8 character boundary. A side that fits is not touched. Each value is
+// marshaled once, and again only when it is cut, so the work grows with the side, not with its square.
 func cutSide(side map[string]any, limit int) bool {
-	if len(marshal(side)) <= limit {
+	keys := slices.Sorted(maps.Keys(side))
+	sizes := make(map[string]int, len(keys))
+	n := 1 // the side's JSON {"key":value,...}: each entry adds its key, a colon, its value and a comma or the "}"
+	for _, k := range keys {
+		sizes[k] = len(marshal(side[k]))
+		n += len(marshal(k)) + 1 + sizes[k] + 1
+	}
+	if n <= limit || len(keys) == 0 {
 		return false
 	}
-	for {
-		side["truncated"] = true
-		over := len(marshal(side)) - limit
-		delete(side, "truncated")
-		if over <= 0 {
-			break
-		}
-		key, text, size := "", "", -1 // the value with the longest JSON, the first by key on a tie
-		for _, k := range slices.Sorted(maps.Keys(side)) {
-			b := marshal(side[k])
-			if len(b) > size {
-				key, size = k, len(b)
-				if str, ok := side[k].(string); ok {
-					text = str
-				} else {
-					text = string(b)
-				}
+	over := n + len(`,"truncated":true`) - limit
+	for over > 0 {
+		key := keys[0] // the value with the longest JSON, the first by key on a tie
+		for _, k := range keys[1:] {
+			if sizes[k] > sizes[key] {
+				key = k
 			}
+		}
+		text, ok := side[key].(string)
+		if !ok {
+			text = string(marshal(side[key]))
 		}
 		if text == "" {
 			break // every value is an empty string: nothing left to cut
@@ -146,14 +147,22 @@ func cutSide(side map[string]any, limit int) bool {
 			keep--
 		}
 		side[key] = text[:keep]
+		size := len(marshal(side[key]))
+		over -= sizes[key] - size
+		sizes[key] = size
+		if over <= 0 { // one full check of what the sizes add up to
+			side["truncated"] = true
+			over = len(marshal(side)) - limit
+			delete(side, "truncated")
+		}
 	}
 	side["truncated"] = true
 	return true
 }
 
-// keepMedia replaces the data URIs in every string of the shape, storing the kept ones in trace_media: the
-// first MediaMaxPerSpan URIs of the span (input before output, keys in order) that decode to at most
-// MediaMaxBytes, one copy per project by SHA-256. Every other URI becomes MediaNotKept.
+// keepMedia replaces the data URIs in every string of the shape, object keys included, storing the kept ones in
+// trace_media: the first MediaMaxPerSpan URIs of the span (input before output, keys in order) that decode to at
+// most MediaMaxBytes, one copy per project by SHA-256. Every other URI becomes MediaNotKept.
 func (in *Ingester) keepMedia(ctx context.Context, snap *core.Snapshot, rec *core.SpanRecord, t *core.SpanText) {
 	seen := 0
 	fix := func(s string) string {
@@ -179,7 +188,10 @@ func (in *Ingester) keepMedia(ctx context.Context, snap *core.Snapshot, rec *cor
 			return fix(x)
 		case map[string]any:
 			for _, k := range slices.Sorted(maps.Keys(x)) {
-				x[k] = walk(x[k])
+				nk := fix(k)
+				v := walk(x[k])
+				delete(x, k)
+				x[nk] = v
 			}
 		case []any:
 			for i := range x {

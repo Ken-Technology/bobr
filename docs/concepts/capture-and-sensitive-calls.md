@@ -62,6 +62,8 @@ BOBR_KEY="$editor_key" bobr set operation support.triage --patch '{"settings": {
 
 bobr answered 403 `forbidden`, and the CLI exits 5. With `--json` the error goes to standard output as JSON; without it, to standard error. The same rule covers every level: a group's, a variant's and an override's capture settings, and the project's `capture_days`, are admin writes too.
 
+The text of a span your app sends to `/otlp/v1/traces` follows the same rules: a model call's text is its call's capture, and another span's text is a capture under the span's id. It is stored a moment after ingest too, so for that moment `GET /admin/v1/traces/{trace_id}/spans/{span_id}` answers `text_format` `none` for a span whose `has_text` is true.
+
 ## Sensitive operations
 
 An operation with `sensitive` true is never stored, whatever else is set: no capture, no response cache, no text in logs or spans. Its rows keep the counts, the cost and the error kind, never an error message that could quote the text. An admin sets the flag with `bobr op add --sensitive` or `bobr op set --sensitive`, and clears it with `--sensitive=false`:
