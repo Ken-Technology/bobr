@@ -67,6 +67,15 @@ func (s *rowStore) PutSpans(_ context.Context, spans []core.SpanRecord) (int, er
 	return len(spans), nil
 }
 
+// SpanCounts and SensitiveSpans answer no stored span (task 43): this store keeps no trace.
+func (s *rowStore) SpanCounts(context.Context, string, []string) (map[string]int, error) {
+	return map[string]int{}, nil
+}
+
+func (s *rowStore) SensitiveSpans(context.Context, string, [][2]string) (map[[2]string]bool, error) {
+	return map[[2]string]bool{}, nil
+}
+
 // fixedSnapshot is a registry that answers the same snapshot for every project.
 type fixedSnapshot struct{ snap *core.Snapshot }
 
