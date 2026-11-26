@@ -289,13 +289,10 @@ func EncodeRequest(req *core.Request, t core.Target) ([]byte, error) {
 	if len(req.Stop) > 0 {
 		out["stop"] = req.Stop
 	}
-	if req.Thinking != core.ThinkingUnset {
-		effort := string(req.Thinking)
-		if req.Thinking == core.ThinkingMax {
-			effort = "xhigh"
-		}
-		out["reasoning_effort"] = effort
-	}
+	// dialects: the thinking level in the host's form, and the ask for its cost. Both come before ExtraBody and
+	// Extra, which never replace a field written here.
+	writeThinking(out, req.Thinking, t.Dialect.Thinking)
+	writeCostField(out, t.Dialect)
 	if req.PromptCacheKey != "" {
 		out["prompt_cache_key"] = req.PromptCacheKey
 	}
@@ -383,6 +380,9 @@ type choice struct {
 		Content   json.RawMessage `json:"content"`
 		Refusal   json.RawMessage `json:"refusal"`
 		ToolCalls []toolCall      `json:"tool_calls,omitempty"`
+		// dialects: a host's reasoning text, read into a thinking part; bobr's own answer never writes them.
+		ReasoningContent json.RawMessage `json:"reasoning_content,omitempty"`
+		Reasoning        json.RawMessage `json:"reasoning,omitempty"`
 	} `json:"message"`
 	FinishReason string          `json:"finish_reason"`
 	Logprobs     json.RawMessage `json:"logprobs"`
@@ -472,8 +472,12 @@ func DecodeResponse(body []byte) (*core.Response, error) {
 		}
 		text = b.String()
 	}
+	// A host's reasoning comes first, as a thinking part, whatever the vendor's dialect.
+	if r := reasoningText(ch.Message.ReasoningContent, ch.Message.Reasoning); r != "" {
+		out.Content = append(out.Content, core.ContentPart{Type: core.PartThinking, Text: r})
+	}
 	if text != "" {
-		out.Content = []core.ContentPart{{Type: core.PartText, Text: text}}
+		out.Content = append(out.Content, core.ContentPart{Type: core.PartText, Text: text})
 	}
 	for _, tc := range ch.Message.ToolCalls {
 		args, ok := toolArguments(tc.Function.Arguments)
@@ -490,7 +494,7 @@ func DecodeResponse(body []byte) (*core.Response, error) {
 			out.Extra[k] = v
 		}
 	}
-	if len(out.Content) == 0 && len(out.ToolCalls) == 0 {
+	if text == "" && len(out.ToolCalls) == 0 { // reasoning alone is not an answer
 		var refusal string
 		_ = json.Unmarshal(ch.Message.Refusal, &refusal)
 		if ch.FinishReason == "content_filter" || refusal != "" {

@@ -4814,9 +4814,11 @@ export interface paths {
         };
         /**
          * Why a job ran as it did
-         * @description The job, its chunks and its events, and with `custom_id` that row's
-         *     result and its ledger rows. Never row text beyond what the results
-         *     route would show.
+         * @description The job, its chunks and its events (oldest first, at most 5,000), the
+         *     plan decisions and the escalations among them, and with `custom_id`
+         *     that row's state and its ledger rows (at most 500). Never row text.
+         *     A row whose job's results expired answers 404; the job and its events
+         *     stay 90 days after it ended.
          */
         get: operations["explainBatchJob"];
         put?: never;
@@ -6291,14 +6293,32 @@ export interface components {
             node?: string;
         };
         /**
-         * @description Why a job ran as it did. With `custom_id`, also that row's result and
-         *     its ledger rows.
+         * @description Why a job ran as it did. With `custom_id`, also that row's state and
+         *     its ledger rows. It holds no row text.
          */
         BatchExplain: {
             job: components["schemas"]["BatchJob"];
             chunks: components["schemas"]["BatchChunk"][];
+            /** @description The job's events, oldest first, at most 5,000. */
             events: components["schemas"]["BatchEvent"][];
+            /**
+             * @description The `planned` events: each plan decision, with its detail as the
+             *     planner wrote it.
+             */
+            plans: components["schemas"]["BatchEvent"][];
+            /** @description The `cancel_ahead`, `escalated` and `budget_exceeded` events. */
+            escalations: components["schemas"]["BatchEvent"][];
+            /**
+             * Format: uuid
+             * @description With `custom_id`, the row's id, the call id of every attempt.
+             */
+            call_id?: string;
+            /**
+             * @description With `custom_id`, that row: its state, and its attempts from the
+             *     ledger. Never its text.
+             */
             row?: components["schemas"]["BatchRowResult"];
+            /** @description With `custom_id`, the row's ledger rows in attempt order, at most 500. */
             calls?: components["schemas"]["CallRow"][];
         };
         /** @description A target's measured numbers, or its priors until enough are measured. */
@@ -9379,6 +9399,13 @@ export interface components {
                 named_by: {
                     kind: string;
                     name: string;
+                    /**
+                     * Format: int64
+                     * @description Operations only - the operation's calls in the last 30 days.
+                     */
+                    calls?: number;
+                    /** @description Operations only - the operation's spend in the last 30 days. */
+                    spend_usd?: number;
                 }[];
                 /** Format: int64 */
                 calls: number;
@@ -9386,8 +9413,16 @@ export interface components {
                 successor: {
                     identity: string;
                     delta_monthly_usd: number | null;
+                    /** @description The project's model that is the identity; "" when none. */
+                    model?: string;
+                    /** @description Why the monthly change is unknown. */
+                    unknown?: string;
                 } | null;
+                /** @description Where the retire date was read - "offer <provider>/<provider_model>" or "identity <id>". */
+                source?: string;
             }[];
+            /** @description The window asked for, in days. */
+            within_days?: number;
         };
         DriftList: {
             rows: {
@@ -20462,7 +20497,7 @@ export interface operations {
     explainBatchJob: {
         parameters: {
             query?: {
-                /** @description One row of the job, by the caller's own id. */
+                /** @description One row of the job, by the caller's own id; at most 256 bytes of plain text. */
                 custom_id?: string;
             };
             header?: never;
