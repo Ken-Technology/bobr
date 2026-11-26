@@ -494,7 +494,7 @@ var evContractCases = []contractCase{
 		keys:  "id split input expected recorded meta valid_from", always: "id input"},
 	{name: "CaseMeta", value: evMeta, keys: "tenant entity unit call_id source_case", always: ""},
 	{name: "CaseLabel", value: evLabel, keys: "labeler choices codes at", always: "labeler choices at"},
-	{name: "CaseCounts", value: CaseCounts{Added: 1, Changed: 2, Unchanged: 3}, keys: "added changed unchanged", always: "added changed unchanged"},
+	{name: "CaseCounts", value: CaseCounts{Added: 1, Changed: 2, Unchanged: 3, Removed: 4}, keys: "added changed unchanged removed", always: "added changed unchanged"},
 	{name: "Candidate", value: evCand,
 		keys: "kind raw variant override file operation runner model recorded_run recorded_candidate", always: "kind raw"},
 	{name: "StartRun",

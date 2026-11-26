@@ -166,6 +166,11 @@ async function handle(m: Msg): Promise<Msg> {
       if (r.error) throw r.error; // answered as a failed method
       return { ok: true, inserted: r.inserted, duplicates: r.duplicates };
     }
+    case "score": {
+      const r = await client.score(m.call_id, { name: m.name, value: m.value, choice: m.choice, comment: m.comment, externalId: m.external_id });
+      if (!r.ok) throw r.error; // answered as a failed method
+      return { ok: true, score: r.score };
+    }
     case "prompt_get":
       return promptAnswer(await client.prompts.get(m.name, { label: m.label, version: m.version, fallback: m.fallback }));
     case "prompt_render": {

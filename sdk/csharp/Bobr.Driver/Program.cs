@@ -62,7 +62,8 @@ async Task<JsonObject> Handle(JsonObject m)
             PromptTtl = TimeSpan.FromMilliseconds((double?)m["prompt_ttl_ms"] ?? 60000),
             CacheDir = (string?)m["prompt_cache_dir"],
         });
-        return new JsonObject { ["ok"] = true, ["features"] = new JsonArray("prompts", "adapters") }; // adapters runs the adapters- cases (R18)
+        // adapters runs the adapters- cases (R18), batch the cases that need the batch ops (R19)
+        return new JsonObject { ["ok"] = true, ["features"] = new JsonArray("prompts", "adapters", "batch") };
     }
     if (client is null)
     {
@@ -131,6 +132,14 @@ async Task<JsonObject> Handle(JsonObject m)
                 throw outcome.Error; // answered as a failed method
             }
             return new JsonObject { ["ok"] = true, ["inserted"] = outcome.Inserted, ["duplicates"] = outcome.Duplicates };
+        case "score":
+            var score = await client.ScoreAsync((string)m["call_id"]!, new ScoreInput((string)m["name"]!, (double?)m["value"], (string?)m["choice"],
+                (string?)m["comment"], (string?)m["external_id"]));
+            if (!score.Ok)
+            {
+                throw score.Error!; // answered as a failed method
+            }
+            return new JsonObject { ["ok"] = true, ["score"] = score.Score };
         case "prompt_get":
             return PromptAnswer(await client.Prompts.GetAsync((string)m["name"]!, Query(m)));
         case "prompt_render":
@@ -143,6 +152,32 @@ async Task<JsonObject> Handle(JsonObject m)
                 : new JsonObject { ["ok"] = true, ["type"] = prompt.Type, ["text"] = prompt.RenderText(values) };
         case "prompt_preload":
             return new JsonObject { ["ok"] = true, ["count"] = await client.Prompts.PreloadAsync((string?)m["label"] ?? "production") };
+        case "batch_submit":
+            var submitted = await client.Batch.SubmitAsync(BatchSubmitFrom(m));
+            if ((bool?)m["wait"] == true)
+            {
+                await submitted.WaitAsync();
+            }
+            return new JsonObject
+            {
+                ["ok"] = true, ["job_id"] = submitted.Id, ["job"] = JsonNode.Parse(submitted.Job.Raw.GetRawText()),
+                ["added"] = submitted.Added, ["skipped"] = submitted.Skipped,
+            };
+        case "batch_show":
+            var shown = await client.Batch.GetAsync((string)m["job_id"]!);
+            return new JsonObject { ["ok"] = true, ["job_id"] = shown.Id, ["job"] = JsonNode.Parse(shown.Job.Raw.GetRawText()) };
+        case "batch_results":
+            var done = await client.Batch.GetAsync((string)m["job_id"]!);
+            var results = new List<BatchRowResult>();
+            await foreach (var result in done.ResultsAsync((string?)m["state"], (int?)m["limit"] ?? 1000))
+            {
+                results.Add(result);
+            }
+            return new JsonObject
+            {
+                ["ok"] = true,
+                ["results"] = new JsonArray([.. results.OrderBy(x => x.CustomId, StringComparer.Ordinal).Select(x => JsonNode.Parse(x.Raw.GetRawText()))]),
+            };
         default:
             return new JsonObject { ["ok"] = false, ["error"] = new JsonObject { ["code"] = "driver", ["message"] = $"unknown op {op}", ["status"] = 0 } };
     }
@@ -265,6 +300,21 @@ static EvaluateRequest EvaluateFrom(JsonObject m) => new()
     Run = (string?)m["run"],
     Variant = (string?)m["variant"],
     TraceParent = (string?)m["traceparent"],
+};
+
+// BatchSubmitFrom is a batch_submit message (R19) as the client's BatchSubmit: the rows are bobr's BatchRowIn JSON, sent as given.
+static BatchSubmit BatchSubmitFrom(JsonObject m) => new()
+{
+    Operation = (string)m["operation"]!,
+    Within = (string?)m["within"],
+    Deadline = (string?)m["deadline"] is { } deadline ? DateTimeOffset.Parse(deadline, CultureInfo.InvariantCulture) : null,
+    Lanes = m["lanes"]?.AsArray().Select(l => (string)l!).ToList(),
+    Escalate = (string?)m["escalate"],
+    MaxCostUsd = (double?)m["max_cost_usd"],
+    Confidence = (double?)m["confidence"],
+    MaxConcurrency = (int?)m["max_concurrency"],
+    Rows = m["rows"]?.AsArray().Select(r => r!.AsObject()).ToList() ?? [],
+    PageRows = (int?)m["page_rows"] ?? 10_000,
 };
 
 // OcrFrom is an ocr message (R18) as the client's OcrRequest.
