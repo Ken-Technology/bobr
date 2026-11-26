@@ -28,6 +28,7 @@ from bobr._errors import (
     UpstreamError,
     VendorError,
 )
+from bobr._prompts import AsyncPrompts, Prompt, Prompts
 from bobr._types import (
     BatchAdded,
     BatchJob,
@@ -51,8 +52,11 @@ from bobr._types import (
     Pick,
     Price,
     PrivacyNeed,
+    PromptMessage,
+    PromptVariable,
     ReportResult,
     Resolved,
+    ResolvedPrompt,
     Result,
     RouteVendor,
     Score,
@@ -111,6 +115,12 @@ __all__ = [
     "TENANT_KEY_REQUIRED",
     "TENANT_KEY_REJECTED",
     "FINAL_CODES",
+    "Prompt",
+    "Prompts",
+    "AsyncPrompts",
+    "ResolvedPrompt",
+    "PromptMessage",
+    "PromptVariable",
     "Batch",
     "AsyncBatch",
     "BatchJobHandle",
@@ -144,13 +154,15 @@ def headers(
     cache: CacheOptions | None = None,
     pick: str | None = None,
     privacy: PrivacyNeed | None = None,
+    prompt: Prompt | None = None,
 ) -> dict[str, str]:
     """R2's X-Bobr-* and traceparent headers as a dict, for a request sent another way.
 
     X-Bobr-Operation first, then each of the others that is set (None and "" are not), and
     X-Bobr-Cache-Control when cache sets a directive. The native client sends the same headers: both come from
     the core's scope_headers. Raises ValueError for a cache max_age_seconds that is not a whole number from 0
-    to 31536000, and for a bad privacy region (a bobr.Error with code invalid).
+    to 31536000, and for a bad privacy region (a bobr.Error with code invalid). With prompt, a fetched prompt that
+    is not a fallback, it adds X-Bobr-Prompt: <name>@<version> (P7).
 
     With no traceparent, traceparent and tracestate come from the active OpenTelemetry span, as a call takes them
     (R15); a tracestate never goes without a traceparent.
@@ -170,4 +182,5 @@ def headers(
         cache=cache,
         pick=pick,
         privacy=privacy,
+        prompt=prompt,
     )

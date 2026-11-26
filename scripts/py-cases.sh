@@ -6,7 +6,8 @@
 # the Python SDK's driver, with make sdk-cases. Its arguments go to the driver:
 # scripts/py-cases.sh --async drives the AsyncClient. Blank lines and # lines of
 # cases.txt are skipped; every other line is the "name" of a file in
-# sdk/testcases/cases/.
+# sdk/testcases/cases/ or sdk/testcases/prompts/, or prompt_render_vectors, the
+# case the runner builds from sdk/testcases/prompts/render.json.
 
 set -eu
 
@@ -23,8 +24,9 @@ known=$(scripts/uv.sh run --project sdk/python --frozen python -I -c '
 import json, sys
 for path in sys.argv[1:]:
     with open(path) as f:
-        print(json.load(f)["name"])
-' sdk/testcases/cases/*.json)
+        case = json.load(f)
+    print("prompt_render_vectors" if path.endswith("/prompts/render.json") else case["name"])
+' sdk/testcases/cases/*.json sdk/testcases/prompts/*.json)
 
 alt=
 for name in $names; do
