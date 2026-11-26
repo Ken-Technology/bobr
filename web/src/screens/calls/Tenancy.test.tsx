@@ -76,7 +76,8 @@ describe('calls: tenancy', () => {
     expect(within(p.querySelector<HTMLElement>('.c-meta')!).getByText('tenant key')).toBeTruthy(); // the phone's line keeps it too
     expect(within(p).queryByText('stale')).toBeNull();
     const s = screen.getByRole('link', { name: /support\.stale/ });
-    expect(within(s).getByText('stale').getAttribute('title')).toBe('Picked alt-1; small-1 ran');
+    expect(within(s.querySelector<HTMLElement>('.c-model')!).getByText('stale').getAttribute('title')).toBe('Picked alt-1; small-1 ran');
+    expect(within(s.querySelector<HTMLElement>('.c-meta')!).getByText('stale')).toBeTruthy(); // the phone's line keeps it too
     expect(within(s).queryByText('tenant key')).toBeNull();
     const f = screen.getByRole('link', { name: /support\.fresh/ });
     expect(within(f).queryByText('stale')).toBeNull();

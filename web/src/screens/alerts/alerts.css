@@ -73,6 +73,7 @@
 .al .al-chart text{font-size:10px;fill:var(--muted)}
 .al .al-grid{stroke:var(--line)}
 .al .al-line{fill:none;stroke-width:1.75;stroke-linecap:round;stroke-linejoin:round}
+.al .al-line.al-open{stroke-dasharray:2 4}
 .al .al-thr line{stroke:var(--red-dot);stroke-width:1.25}
 .al .al-thr text{fill:var(--red)}
 .al .al-chart .al-note{margin:8px 0 0}
