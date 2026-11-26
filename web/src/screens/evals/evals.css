@@ -18,9 +18,11 @@
 .ev-page .ev-sn{display:flex;flex-direction:column;min-width:0}
 .ev-page .ev-sn .muted{font-size:12px}
 .ev-page .ev-name{font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.ev-page .ev-ls{display:flex;align-items:baseline;gap:8px;min-width:0;border-radius:6px}
+.ev-page .ev-ls{display:flex;flex-direction:column;min-width:0;border-radius:6px}
 .ev-page .ev-ls:hover b{color:var(--violet)}
 .ev-page .ev-ls b{font-weight:500}
+.ev-page .ev-lsv{display:flex;align-items:baseline;gap:8px;white-space:nowrap}
+.ev-page .ev-lsc{font-size:12px}
 .ev-page .ev-g{display:flex;flex-direction:column;gap:1px;min-width:0}
 .ev-page .ev-gr{font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .ev-page .ev-sj{display:flex;flex-wrap:wrap;gap:6px}
@@ -30,7 +32,7 @@
 /* the trend */
 .ev-page .ev-trend{display:block;overflow:visible}
 .ev-page .ev-tl{fill:none;stroke:var(--line);stroke-width:1}
-.ev-page .ev-ti{stroke:var(--muted);stroke-width:1;opacity:.6}
+.ev-page .ev-ti{stroke:var(--muted);stroke-width:1}
 .ev-page .ev-tp circle{fill:var(--violet)}
 
 /* recent runs */

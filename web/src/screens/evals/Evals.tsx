@@ -49,7 +49,14 @@ function Trend({ points }: { points: TrendPoint[] }) {
   const H = 34;
   const PAD = 4;
   const x = (i: number) => (points.length === 1 ? W / 2 : PAD + (i * (W - 2 * PAD)) / (points.length - 1));
-  const y = (v: number) => PAD + (1 - Math.min(1, Math.max(0, v))) * (H - 2 * PAD);
+  // The y axis spans the points' intervals, so a short interval still shows as a line.
+  let lo = Math.min(...points.map((p) => p.low ?? p.score));
+  let hi = Math.max(...points.map((p) => p.high ?? p.score));
+  if (hi - lo < 0.05) {
+    lo = (lo + hi) / 2 - 0.025;
+    hi = lo + 0.05;
+  }
+  const y = (v: number) => PAD + ((hi - v) / (hi - lo)) * (H - 2 * PAD);
   return (
     <svg className="ev-trend" width={W} height={H} viewBox={`0 0 ${W} ${H}`} role="img" aria-label={`Trend of ${points.length} runs`}>
       {points.length > 1 && <polyline className="ev-tl" points={points.map((p, i) => `${x(i)},${y(p.score)}`).join(' ')} />}
@@ -68,9 +75,11 @@ function LastScore({ run }: { run: EvalRun }) {
   const c = run.summary!.candidates[0];
   return (
     <a className="ev-ls" href={runHref(run.id)} title={`Run ${run.id}`}>
-      <span className="mono ev-ell">{c.candidate}</span>
-      <b>{fmtScore(c.score)}</b>
-      <span className="muted">{fmtInterval(c.low, c.high)}</span>
+      <span className="ev-lsv">
+        <b>{fmtScore(c.score)}</b>
+        <span className="muted">{fmtInterval(c.low, c.high)}</span>
+      </span>
+      <span className="mono muted ev-ell ev-lsc">{c.candidate}</span>
     </a>
   );
 }
