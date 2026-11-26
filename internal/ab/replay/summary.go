@@ -15,8 +15,8 @@ import (
 	"github.com/Ken-Technology/bobr/internal/eval/evalgate"
 )
 
-// RunMissing is the status a replay's summary shows when its run no longer exists.
-const RunMissing = "missing"
+// runMissing is the status a replay's summary shows when its run no longer exists.
+const runMissing = "missing"
 
 // runSummary is what a replay's Summary holds: the run's status, and for a done run the paired diff of each
 // treatment arm against the control, as the run stored it.
@@ -49,7 +49,7 @@ func Latest(ctx context.Context, st core.Store, project, experiment string, phas
 		return nil, nil
 	}
 
-	sum := runSummary{Status: RunMissing}
+	sum := runSummary{Status: runMissing}
 	run, err := st.GetEvalRun(ctx, project, r.RunID)
 	switch {
 	case errors.Is(err, core.ErrNotFound):
@@ -92,7 +92,7 @@ func diffsOf(ctx context.Context, st core.Store, run *core.EvalRun) ([]variantDi
 		if err != nil {
 			return nil, err
 		}
-		if !count && run.Specs.Suite != nil && hasCodeScorer(*run.Specs.Suite) {
+		if !count && run.Specs.Suite != nil && evalgate.HasCodeScorer(*run.Specs.Suite) {
 			stored = run.Summary.CodeDiffs
 		}
 	}
@@ -111,16 +111,6 @@ func diffsOf(ctx context.Context, st core.Store, run *core.EvalRun) ([]variantDi
 		out = append(out, d)
 	}
 	return out, nil
-}
-
-// hasCodeScorer reports whether a suite has a scorer whose score is a code score: any but judge and pairwise.
-func hasCodeScorer(suite core.SuiteSpec) bool {
-	for _, sc := range suite.Scorers {
-		if sc.Type != core.ScorerJudge && sc.Type != core.ScorerPairwise {
-			return true
-		}
-	}
-	return false
 }
 
 // changedSince lists the arms of the experiment's phase whose settings changed between the phase and at, as
