@@ -1,0 +1,17 @@
+{
+  "frames": [
+    {"headers": {":message-type": "event", ":event-type": "messageStart", ":content-type": "application/json"},
+     "payload": {"p": "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRS", "role": "assistant"}},
+    {"headers": {":message-type": "event", ":event-type": "contentBlockDelta", ":content-type": "application/json"},
+     "payload": {"contentBlockIndex": 0, "delta": {"text": "Hel"}, "p": "abcdefghijklmnopqrstuvwxyzABCD"}},
+    {"headers": {":message-type": "event", ":event-type": "contentBlockDelta", ":content-type": "application/json"},
+     "payload": {"contentBlockIndex": 0, "delta": {"text": "lo"}, "p": "abcdefghijklmnopqrstuvwxyzABCDE"}},
+    {"headers": {":message-type": "event", ":event-type": "contentBlockStop", ":content-type": "application/json"},
+     "payload": {"contentBlockIndex": 0, "p": "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOP"}},
+    {"headers": {":message-type": "event", ":event-type": "messageStop", ":content-type": "application/json"},
+     "payload": {"p": "abcdefghijklmnopqrstuvwxyzABCDEFGHIJK", "stopReason": "end_turn"}},
+    {"headers": {":message-type": "event", ":event-type": "metadata", ":content-type": "application/json"},
+     "payload": {"metrics": {"latencyMs": 412}, "p": "abcdefghijklm",
+       "usage": {"cacheReadInputTokens": 3, "cacheWriteInputTokens": 2, "inputTokens": 12, "outputTokens": 5, "totalTokens": 22}}}
+  ]
+}
