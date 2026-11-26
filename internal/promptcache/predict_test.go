@@ -942,6 +942,51 @@ func TestRefreshCutRead(t *testing.T) {
 	}
 }
 
+func TestRefreshCutReadFirstDay(t *testing.T) {
+	today := predictDayOf(predictT0)
+	yesterday := today.AddDate(0, 0, -1)
+	stored := func(day time.Time, calls int64) core.CachePrediction {
+		return core.CachePrediction{Project: "demo", Operation: "support.reply", Variant: core.DefaultVariant, Vendor: "fake-a",
+			VendorModel: "small-1", Day: day, Calls: calls, PredictedRead: new(0.9), ModeledRead: new(0.9), AchievedRead: new(0.6),
+			Tier: core.TierHot, ComputedAt: day.Add(25 * time.Hour)}
+	}
+
+	t.Run("the window's first day read in part stays as stored", func(t *testing.T) {
+		e := predictNewEnv(t, nil, core.SettingsSpec{})
+		e.r.budget = time.Minute // so the time a replay of many calls takes skips nothing
+		// The default window starts yesterday, which has closed, so at its midnight: the read keeps today's 20,000
+		// calls and only the newest 30,000 of yesterday's 40,000.
+		e.store.calls = append(predictMany(40000, yesterday.Add(time.Hour), time.Second), predictMany(20000, today.Add(time.Hour), time.Second)...)
+		e.store.rows = []core.CachePrediction{stored(yesterday, 40000)}
+		res, err := e.r.Refresh(context.Background(), core.CacheRefreshInput{Project: "demo", Operation: "support.reply"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		got := e.store.byDay()
+		if r := got[yesterday]; r.Calls != 40000 || !r.ComputedAt.Equal(yesterday.Add(25*time.Hour)) {
+			t.Errorf("yesterday: %+v, want its stored row of 40,000 calls left alone", r)
+		}
+		if r := got[today]; r.Calls != 20000 || res.Rows != 1 {
+			t.Errorf("today: %+v, result %+v: want today's 20,000 calls written, and only them", r, res)
+		}
+	})
+
+	t.Run("a newest day that fills the read is written from its newest calls", func(t *testing.T) {
+		e := predictNewEnv(t, nil, core.SettingsSpec{})
+		e.r.budget = time.Minute
+		e.store.calls = append(predictMany(1000, yesterday.Add(time.Hour), time.Second), predictMany(50000, today, 500*time.Millisecond)...)
+		e.store.rows = []core.CachePrediction{stored(yesterday, 1000)}
+		res := e.refresh(t, yesterday, e.clock.Now())
+		got := e.store.byDay()
+		if r := got[yesterday]; r.Calls != 1000 || !r.ComputedAt.Equal(yesterday.Add(25*time.Hour)) {
+			t.Errorf("yesterday, which the read did not reach: %+v, want its stored row left alone", r)
+		}
+		if r := got[today]; r.Calls != 50000 || res.Rows != 1 {
+			t.Errorf("today: %+v, result %+v: want today written from the 50,000 calls read", r, res)
+		}
+	})
+}
+
 func TestJobKeepsDoneDays(t *testing.T) {
 	e := predictNewEnv(t, nil, core.SettingsSpec{})
 	e.r.budget = 2 * time.Second

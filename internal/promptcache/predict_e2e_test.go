@@ -41,6 +41,21 @@ func TestRefreshAndReportEndToEnd(t *testing.T) {
 		}
 	}
 	srv.Settle(t)
+	// Fingerprints are written off the call path, once a second, after the ledger: wait for all 60.
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		got, err := srv.Store.PrefixCalls(context.Background(), core.PrefixQuery{Project: srv.Project, Operation: "support.reply"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(got) >= 60 {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("%d fingerprinted calls after 5 s, want 60", len(got))
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
 
 	srv.MustCLI(t, "cache", "refresh", "--op", "support.reply", "--since", "10m")
 	out := srv.MustCLI(t, "cache", "report", "--op", "support.reply", "--since", "10m", "--json")

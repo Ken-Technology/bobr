@@ -346,16 +346,22 @@ func (r *Reporter) load(ctx context.Context, project string) (*predictProject, e
 }
 
 // calls reads the counted calls of op that started in [since, until). When the read hit predictMaxCalls, so the
-// store kept only the newest calls, cutAt is the start of the oldest call read; else it is zero.
-func (r *Reporter) calls(ctx context.Context, project, op string, since, until time.Time) (kept []core.PrefixCall, cutAt time.Time, err error) {
+// store kept only the newest calls, cutFrom is the first day the read can describe: the day after the oldest
+// call's when the read reaches a later day (the oldest call's day was read only in part), else the oldest call's
+// day, of which the read holds the newest calls. When the read was not cut, cutFrom is zero.
+func (r *Reporter) calls(ctx context.Context, project, op string, since, until time.Time) (kept []core.PrefixCall, cutFrom time.Time, err error) {
 	got, err := r.store.PrefixCalls(ctx, core.PrefixQuery{Project: project, Operation: op, Since: since, Until: until, Limit: predictMaxCalls})
 	if err != nil {
 		return nil, time.Time{}, err
 	}
 	if len(got) >= predictMaxCalls {
-		cutAt = slices.MinFunc(got, func(a, b core.PrefixCall) int { return a.StartedAt.Compare(b.StartedAt) }).StartedAt
+		byStart := func(a, b core.PrefixCall) int { return a.StartedAt.Compare(b.StartedAt) }
+		cutFrom = predictDayOf(slices.MinFunc(got, byStart).StartedAt)
+		if predictDayOf(slices.MaxFunc(got, byStart).StartedAt).After(cutFrom) {
+			cutFrom = cutFrom.Add(predictDay)
+		}
 	}
-	return slices.DeleteFunc(got, func(pc core.PrefixCall) bool { return !predictKeep(pc) }), cutAt, nil
+	return slices.DeleteFunc(got, func(pc core.PrefixCall) bool { return !predictKeep(pc) }), cutFrom, nil
 }
 
 // predictKey is the unique key of a row within one project and operation.
@@ -505,10 +511,11 @@ func (o predictOut) grade(pp *predictProject, op string) core.CacheTier {
 // and the 7 days before are read only when a row needs one; known nil means none is known.
 //
 // A read cut at predictMaxCalls holds only the newest calls: the days before its oldest call are not read at all
-// and that day only in part. Then the rows describe the days after it (out.from), and the days before stay as
-// stored, unless that day is the window's first, which the window describes as read.
+// and that day only in part. When the read reaches a later day, the rows describe the days after the oldest
+// call's (out.from) and that day and the ones before stay as stored. When every call read is on one day, the rows
+// describe that day from its newest calls, as the job's pass of a busy day does, and the days before stay.
 func (r *Reporter) predictOp(ctx context.Context, pp *predictProject, op string, since, until, now time.Time, known func(predictKey) bool) (predictOut, error) {
-	window, cutAt, err := r.calls(ctx, pp.name, op, since, until)
+	window, cutFrom, err := r.calls(ctx, pp.name, op, since, until)
 	if err != nil {
 		return predictOut{}, err
 	}
@@ -521,8 +528,8 @@ func (r *Reporter) predictOp(ctx context.Context, pp *predictProject, op string,
 		}
 	}
 	countRecent(window)
-	if d := predictDayOf(cutAt); !cutAt.IsZero() && d.After(out.from) {
-		out.from = d.Add(predictDay)
+	if cutFrom.After(out.from) {
+		out.from = cutFrom
 		window = slices.DeleteFunc(window, func(pc core.PrefixCall) bool { return pc.StartedAt.Before(out.from) })
 	}
 	out.calls = len(window)
