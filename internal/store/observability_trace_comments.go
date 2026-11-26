@@ -36,7 +36,9 @@ func commentTarget(col string) string {
 // sessionTarget is commentTarget for a session. The session's traces are those whose summary or ledger rows
 // carry its id, and those not summarized yet (traces_dirty) with a span that carries it; the sensitive test reads
 // every span and row of those traces, since an app often sets the session on the root span only. spans has no
-// session index, so it is never read by session id alone.
+// session index, so it is never read by session id alone. A trace whose dirty mark the summary job has taken but
+// whose summary it has not written yet (at most its settle wait) is seen by neither, unless its summary or rows
+// already carried the session.
 const sessionTarget = `WITH t AS (
 		SELECT trace_id FROM traces WHERE project = $1 AND session_id = $2
 		UNION SELECT trace_id FROM calls WHERE project = $1 AND session_id = $2 AND trace_id <> ''

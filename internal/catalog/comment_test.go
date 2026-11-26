@@ -10,9 +10,11 @@ import (
 	"net/http"
 	"os"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 
+	"github.com/Ken-Technology/bobr/internal/api"
 	"github.com/Ken-Technology/bobr/internal/catalog"
 	"github.com/Ken-Technology/bobr/internal/cli"
 	"github.com/Ken-Technology/bobr/internal/core"
@@ -29,7 +31,11 @@ const (
 // cmtServer is bobr with agent-run.json posted, its spans kept (they start on 2026-01-01).
 func cmtServer(t *testing.T) *servertest.Server {
 	t.Helper()
-	srv := servertest.Start(t)
+	// No summary job: it takes a trace's dirty mark before it writes the summary, and a session comment in
+	// between finds neither, so sess-42, which only the spans carry, would read as unknown.
+	srv := servertest.Start(t, func(p *api.Parts) {
+		p.Jobs = slices.DeleteFunc(p.Jobs, func(j api.Job) bool { return j.Name == "observability.traces" })
+	})
 	srv.MustCLI(t, "traces", "settings", "--keep-days", "3650", "--reason", "test")
 	run, err := os.ReadFile("../../examples/traces/agent-run.json")
 	if err != nil {

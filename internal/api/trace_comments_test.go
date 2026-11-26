@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -20,6 +21,12 @@ import (
 
 // refundSpan is the failed refund tool span of agent-run.json.
 const refundSpan = "00f067aa0ba90204"
+
+// noTraceJob takes the summary job out of the server, so a trace's dirty mark stays until the test refreshes it.
+// The job takes the mark before it writes the summary, and a session check in between sees neither.
+func noTraceJob(p *api.Parts) {
+	p.Jobs = slices.DeleteFunc(p.Jobs, func(j api.Job) bool { return j.Name == "observability.traces" })
+}
 
 // postCommentAs posts a comment body with key and answers the response.
 func postCommentAs(t *testing.T, srv *servertest.Server, key, body string) (*http.Response, []byte) {
@@ -59,7 +66,7 @@ func commentList(t *testing.T, srv *servertest.Server, key, query string) []core
 
 // Security rule: the text is sealed at rest, and comes back opened.
 func TestCommentRoundTrip(t *testing.T) {
-	srv := postAgentRun(t)
+	srv := postAgentRun(t, noTraceJob)
 	keys := rolesKeys(t, srv)
 	const text = "refund tool lacks permission"
 	c := commentOK(t, srv, keys[core.RoleChange], `{"trace_id":"`+agentTrace+`","span_id":"`+refundSpan+`","text":"  `+text+`\n"}`)
@@ -228,7 +235,7 @@ func postSensitiveRun(t *testing.T, srv *servertest.Server) {
 
 // Security rule: no comment is kept on a sensitive trace or session.
 func TestCommentRefusedOnSensitiveTrace(t *testing.T) {
-	srv := postAgentRun(t)
+	srv := postAgentRun(t, noTraceJob)
 	postSensitiveRun(t, srv)
 	resp, out := srv.Do(t, "POST", "/admin/v1/comments", `{"trace_id":"`+sensitiveTrace+`","text":"x"}`)
 	wantError(t, resp, out, http.StatusBadRequest, "invalid", "comments are not kept on a sensitive trace")
@@ -261,7 +268,7 @@ func postSessionRun(t *testing.T, srv *servertest.Server, traceID, sessionID str
 // Security rule: an app often sets the session on the root span only; a sensitive child span with no session id
 // still makes the session sensitive, before and after the trace is summarized.
 func TestCommentRefusedOnSessionWithSensitiveChild(t *testing.T) {
-	srv := servertest.Start(t)
+	srv := servertest.Start(t, noTraceJob)
 	postSessionRun(t, srv, sensitiveTrace, "sess-gap", true)
 	for _, when := range []string{"not summarized yet", "summarized"} {
 		resp, out := srv.Do(t, "POST", "/admin/v1/comments", `{"session_id":"sess-gap","text":"x"}`)
@@ -281,7 +288,7 @@ func TestCommentRefusedOnSessionWithSensitiveChild(t *testing.T) {
 // A comment's time is the server's clock.
 func TestCommentTimeIsTheClock(t *testing.T) {
 	at := time.Now().UTC().Add(-time.Hour).Truncate(time.Second)
-	srv := servertest.Start(t, func(p *api.Parts) { p.Clock = bpClock{at: at} })
+	srv := servertest.Start(t, noTraceJob, func(p *api.Parts) { p.Clock = bpClock{at: at} })
 	postSessionRun(t, srv, sensitiveTrace, "sess-plain", false)
 	c := commentOK(t, srv, srv.AdminKey, `{"session_id":"sess-plain","text":"x"}`)
 	if !c.CreatedAt.Equal(at) {
