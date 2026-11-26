@@ -70,6 +70,8 @@ var contractArgs = map[string][]string{
 	"vendor add": {"sample-1", "--preset", "groq"},
 	// cache purge needs exactly one of --op, --tenant and --all.
 	"cache purge": {"--all", "--reason", "test"},
+
+	"cache simulate": {"--op", "support.reply", "--lever", "ttl=long"},
 }
 
 // contractFile is a registry file TestCLIContract writes, which contractLine passes for a File argument
@@ -111,6 +113,8 @@ var contractNotAudited = map[string]string{
 
 	// adapters task 07
 	"vendor test": "runs a mapped vendor's samples; changes nothing and calls no vendor",
+
+	"cache simulate": "simulates plans on recorded calls and changes nothing",
 }
 
 // budgets 07: budget preview needs a JSON spec and budget recount a reason; both post without being Write commands.
