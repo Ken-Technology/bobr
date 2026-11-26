@@ -39,7 +39,7 @@ func TestMain(m *testing.M) {
 		os.Exit(1)
 	}
 	fakeRunner = filepath.Join(dir, "fake-runner")
-	out, err := exec.Command(filepath.Join(runtime.GOROOT(), "bin", "go"), "build", "-o", fakeRunner, "../subscription/cmd/fake-runner").CombinedOutput()
+	out, err := exec.Command(goBin(), "build", "-o", fakeRunner, "../subscription/cmd/fake-runner").CombinedOutput()
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "build the fake runner: %v\n%s", err, out)
 		os.Exit(1)
@@ -570,4 +570,13 @@ func TestFinishChecks(t *testing.T) {
 	if code, out := postAs(t, e, "", path, map[string]string{"status": "done"}); code != http.StatusConflict {
 		t.Errorf("a second finish: %d %s, want 409", code, out)
 	}
+}
+
+// goBin is the go binary of the toolchain running the tests: GOROOT's when it is known (a -trimpath
+// build has none), else go on PATH.
+func goBin() string {
+	if root := runtime.GOROOT(); root != "" {
+		return filepath.Join(root, "bin", "go")
+	}
+	return "go"
 }

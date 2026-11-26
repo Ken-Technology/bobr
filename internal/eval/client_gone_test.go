@@ -26,7 +26,7 @@ import (
 // package's test export.
 func TestClientGoneThenResume(t *testing.T) {
 	bin := filepath.Join(t.TempDir(), "fake-runner")
-	if out, err := exec.Command(filepath.Join(runtime.GOROOT(), "bin", "go"), "build", "-o", bin, "./subscription/cmd/fake-runner").CombinedOutput(); err != nil {
+	if out, err := exec.Command(goBin(), "build", "-o", bin, "./subscription/cmd/fake-runner").CombinedOutput(); err != nil {
 		t.Fatalf("build the fake runner: %v\n%s", err, out)
 	}
 	const cand = "runner:claude/haiku"
@@ -99,4 +99,13 @@ func TestClientGoneThenResume(t *testing.T) {
 	if _, err := client.Resume(ctx, o, requested.ID); !errors.Is(err, core.ErrConflict) || !errors.As(err, &ae) || ae.Status != http.StatusConflict {
 		t.Fatalf("Resume of a run stopped on request: %v, want 409", err)
 	}
+}
+
+// goBin is the go binary of the toolchain running the tests: GOROOT's when it is known (a -trimpath
+// build has none), else go on PATH.
+func goBin() string {
+	if root := runtime.GOROOT(); root != "" {
+		return filepath.Join(root, "bin", "go")
+	}
+	return "go"
 }

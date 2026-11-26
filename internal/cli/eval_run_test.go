@@ -137,7 +137,7 @@ func TestEvalRunSendsSettingsFile(t *testing.T) {
 // variable the fake runner reads, so it does not run in parallel.
 func TestEvalRunClient(t *testing.T) {
 	fake := filepath.Join(t.TempDir(), "fake-runner")
-	if out, err := exec.Command(filepath.Join(runtime.GOROOT(), "bin", "go"), "build", "-o", fake, "../eval/subscription/cmd/fake-runner").CombinedOutput(); err != nil {
+	if out, err := exec.Command(evalGoBin(), "build", "-o", fake, "../eval/subscription/cmd/fake-runner").CombinedOutput(); err != nil {
 		t.Fatalf("build the fake runner: %v\n%s", err, out)
 	}
 	e := evaltest.Start(t)
@@ -164,4 +164,13 @@ func TestEvalRunClient(t *testing.T) {
 	if code != 1 || !strings.Contains(errOut, "apiKeySource") || !strings.Contains(errOut, "help: bobr runner check claude") {
 		t.Fatalf("a failed proof: exit %d, stderr %q; want 1 naming apiKeySource and the runner check", code, errOut)
 	}
+}
+
+// evalGoBin is the go binary of the toolchain running the tests: GOROOT's when it is known (a -trimpath
+// build has none), else go on PATH.
+func evalGoBin() string {
+	if root := runtime.GOROOT(); root != "" {
+		return filepath.Join(root, "bin", "go")
+	}
+	return "go"
 }
