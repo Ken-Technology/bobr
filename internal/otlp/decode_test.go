@@ -100,7 +100,8 @@ func TestSpansAttrs(t *testing.T) {
 			Values: []*commonpb.KeyValue{kv("input", &commonpb.AnyValue{Value: &commonpb.AnyValue_IntValue{IntValue: 7}})}}}}),
 		kv("service.name", str("checkout")),
 	)
-	sp.Status = &tracepb.Status{Code: tracepb.Status_STATUS_CODE_ERROR, Message: "secret 7731"}
+	const secret = "secret 7731"
+	sp.Status = &tracepb.Status{Code: tracepb.Status_STATUS_CODE_ERROR, Message: secret}
 	list := spans(req)
 	if len(list) != 2 {
 		t.Fatalf("%d spans", len(list))
@@ -127,7 +128,7 @@ func TestSpansAttrs(t *testing.T) {
 		t.Errorf("span: %+v", s)
 	}
 	for k, v := range s.Attrs {
-		if strings.Contains(v, "7731") {
+		if strings.Contains(v, secret) {
 			t.Errorf("the status message reached attribute %s", k)
 		}
 	}

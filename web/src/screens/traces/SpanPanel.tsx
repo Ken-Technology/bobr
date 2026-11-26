@@ -11,7 +11,8 @@ import { useApi } from '../../lib/useApi';
 import { href } from '../../shell/route';
 import { ErrorState, Icon, Kbd, Panel, Status } from '../../ui/kit';
 import { LIMIT, type Parsed, parseRequest, parseResponse } from '../calls/capture';
-import { fetchMedia, type SpanDetail, type TraceSpan } from './traces';
+import { Feedback } from './Feedback';
+import { fetchMedia, type SpanDetail, type TraceDetail, type TraceSpan } from './traces';
 
 type Obj = Record<string, unknown>;
 const isObj = (v: unknown): v is Obj => typeof v === 'object' && v !== null && !Array.isArray(v);
@@ -159,11 +160,11 @@ function Body({ d }: { d: SpanDetail }) {
   );
 }
 
-export function SpanPanel({ traceId, span, onClose }: { traceId: string; span: TraceSpan; onClose(): void }) {
+export function SpanPanel({ traceId, trace, span, onClose }: { traceId: string; trace: TraceDetail['trace']; span: TraceSpan; onClose(): void }) {
   const d = useApi<SpanDetail>(`/admin/v1/traces/${encodeURIComponent(traceId)}/spans/${encodeURIComponent(span.span_id)}`);
   let body: ReactNode = <div className="tv-wait" aria-busy="true" aria-label="Loading" />;
   if (d.error) body = <ErrorState error={d.error} onRetry={d.error instanceof ApiError && d.error.status === 404 ? undefined : d.reload} />;
-  else if (d.data) body = <Body d={d.data} />;
+  else if (d.data) body = <><Body d={d.data} /><Feedback trace={trace} span={span} /></>;
   return (
     <Panel className="tv-panel" title={span.name} onClose={onClose} actions={<Kbd className="hide-phone">Esc</Kbd>}>
       {body}
