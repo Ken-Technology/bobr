@@ -13,9 +13,12 @@ report and flush through the client itself.
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import json
+import re
+import secrets
 import sys
-from collections.abc import Awaitable, Callable, Sequence
+from collections.abc import Awaitable, Callable, Generator, Sequence
 from typing import TYPE_CHECKING, Any, NamedTuple, cast
 
 import httpx
@@ -42,7 +45,9 @@ CALL_OPTIONS = (
     "run",
     "variant",
     "traceparent",
+    "tracestate",
     "pick",
+    "variables",
 )
 """The optional fields of a call or stream message, passed to the SDK when present. privacy is converted."""
 
@@ -58,8 +63,25 @@ EVALUATE_OPTIONS = ("context", "allow_abstain", "extra", *SCOPE_OPTIONS)
 OCR_OPTIONS = ("pages", "include_image_base64", *SCOPE_OPTIONS)
 """The optional fields of an ocr message."""
 
-FEATURES = ["adapters"]
-"""What the config answer lists: adapters runs the evaluate and ocr cases (R18)."""
+FEATURES = ["adapters", "prompts", "batch"]
+"""What the config answer lists: adapters runs the evaluate and ocr cases (R18), prompts the prompt cases, batch the
+batch ops (R19)."""
+
+BATCH_SPEC = ("within", "deadline", "lanes", "escalate", "max_cost_usd", "confidence", "max_concurrency", "page_rows")
+"""The optional fields of a batch_submit message, passed to submit when present."""
+
+WAIT_MAX_DELAY = 2.0
+"""The longest wait between a batch_submit's reads of its job, in seconds: with the SDK's 30, a job that ends after
+15 seconds would be read at 31, past the runner's 30-second answer timeout."""
+
+OUTCOME_OPTIONS = ("unit", "tenant", "entity", "call_id", "value", "at", "external_id")
+"""The optional fields of an outcome message (R16)."""
+
+SCORE_OPTIONS = ("value", "choice", "comment", "external_id")
+"""The optional fields of a score message (R20)."""
+
+TRACEPARENT = re.compile(r"00-([0-9a-f]{32})-([0-9a-f]{16})-([0-9a-f]{2})")
+"""A version 00 traceparent: its trace id, span id and flags."""
 
 
 def parse(line: str) -> tuple[str, Msg]:
@@ -80,6 +102,10 @@ def client_args(m: Msg) -> Msg:
         args["resolve_ttl"] = m["resolve_ttl_ms"] / 1000
     if m.get("config_path"):
         args["config_path"] = m["config_path"]
+    if m.get("prompt_ttl_ms") is not None:
+        args["prompt_ttl"] = m["prompt_ttl_ms"] / 1000
+    if m.get("prompt_cache_dir"):
+        args["cache_dir"] = m["prompt_cache_dir"]
     return args
 
 
@@ -152,6 +178,7 @@ def result_json(r: bobr.Result) -> Msg:
         "cost_usd": r.cost_usd,
         "fell_back": r.fell_back,
         "via": r.via,
+        "trace_id": r.trace_id,
         "payer": r.payer,
         "privacy": r.privacy,
         "cache": {
@@ -220,6 +247,48 @@ def ocr_json(r: bobr.OcrResult) -> Msg:
     return {"ok": True, "pages": pages, "pages_processed": r.pages_processed, **info_json(r)}
 
 
+def outcome_json(r: bobr.OutcomeResult) -> Msg:
+    """An outcome answer; a result that holds an error is raised, so it is answered as a failed method."""
+    if r.error is not None:
+        raise r.error
+    return {"ok": True, "inserted": r.inserted, "duplicates": r.duplicates}
+
+
+def score_json(r: bobr.ScoreResult) -> Msg:
+    """A score answer: the score as bobr sent it; a result that holds an error is raised, as for an outcome."""
+    if r.error is not None:
+        raise r.error
+    return {"ok": True, "score": r.score}
+
+
+@contextlib.contextmanager
+def in_span(m: Msg) -> Generator[Msg, None, None]:
+    """With active_span, run the block inside a new span that is a child of active_span.traceparent: its trace id
+    and flags, active_span.tracestate as its trace state, and a new random span id, which it yields as
+    {"active_span_id": ...} for the answer. With no active_span it yields {}."""
+    active: object = m.get("active_span")
+    if not isinstance(active, dict):
+        yield {}
+        return
+    from opentelemetry.trace import NonRecordingSpan, SpanContext, TraceFlags, TraceState, use_span
+
+    a = cast(Msg, active)
+    p = TRACEPARENT.fullmatch(str(a.get("traceparent") or ""))
+    if p is None:
+        raise ValueError("active_span.traceparent is not a valid version 00 traceparent")
+    span_id = secrets.randbits(64) or 1  # never the invalid all-zero id
+    state = TraceState.from_header([a["tracestate"]]) if a.get("tracestate") else TraceState()
+    ctx = SpanContext(
+        trace_id=int(p[1], 16),
+        span_id=span_id,
+        is_remote=True,
+        trace_flags=TraceFlags(int(p[3], 16)),
+        trace_state=state,
+    )
+    with use_span(NonRecordingSpan(ctx), end_on_exit=False):
+        yield {"active_span_id": f"{span_id:016x}"}
+
+
 def driver_error(message: str) -> Msg:
     """An answer for a failure of the driver itself."""
     return {"ok": False, "error": {"code": "driver", "message": message, "status": 0}}
@@ -244,6 +313,46 @@ def error_answer(op: str, e: Exception) -> Msg:
     return driver_error(f"{op or 'message'} failed: {type(e).__name__}: {e}")
 
 
+def get_args(m: Msg) -> Msg:
+    """The prompts.get arguments of a message: name, and label, version and fallback when present."""
+    return {"name": m["name"], **{k: m[k] for k in ("label", "version", "fallback") if m.get(k) is not None}}
+
+
+def prompt_json(p: bobr.Prompt) -> Msg:
+    """A prompt_get answer."""
+    return {
+        "ok": True,
+        "name": p.name,
+        "version": p.version,
+        "label": p.label,
+        "type": p.type,
+        "text": p.text,
+        "messages": p.messages,
+        "variables": p.variables,
+        "hash": p.hash,
+        "is_fallback": p.is_fallback,
+    }
+
+
+def given_prompt(d: Msg) -> bobr.Prompt:
+    """A prompt_render message's prompt: a prompt as prompt_get answers it, or a ResolvedPrompt JSON."""
+    raw = cast(bobr.ResolvedPrompt, {k: v for k, v in d.items() if k not in ("ok", "is_fallback")})
+    return bobr.Prompt(
+        d["name"],
+        d.get("version", 0),
+        d.get("hash", ""),
+        d.get("is_fallback") is True,
+        d.get("label", ""),
+        d["type"],
+        raw,
+    )
+
+
+def rendered_json(p: bobr.Prompt, out: str | list[dict[str, Any]]) -> Msg:
+    """A prompt_render answer: the text of a text prompt, the messages of a chat prompt."""
+    return {"ok": True, "type": p.type, **({"text": out} if isinstance(out, str) else {"messages": out})}
+
+
 def write(answer: Msg) -> None:
     """Write one answer line on stdout and flush it."""
     sys.stdout.write(json.dumps(answer) + "\n")
@@ -253,15 +362,22 @@ def write(answer: Msg) -> None:
 # ---- The sync ops: each takes the client and the message and returns the answer ----
 
 
+def call_prompt(client: bobr.Client, m: Msg) -> Msg:
+    """{"prompt": the prompt a call or stream message names, fetched (P7)}, or {} when it names none."""
+    return {"prompt": client.prompts.get(**get_args(m["prompt"]))} if isinstance(m.get("prompt"), dict) else {}
+
+
 def op_call(client: bobr.Client, m: Msg) -> Msg:
     """call: one Client.call."""
     operation, messages, options = call_args(m)
+    options.update(call_prompt(client, m))
     return {"ok": True, **result_json(client.call(operation, messages, **options))}
 
 
 def op_stream(client: bobr.Client, m: Msg) -> Msg:
     """stream: one Client.stream, read to its end."""
     operation, messages, options = call_args(m)
+    options.update(call_prompt(client, m))
     parts: list[str] = []
     with client.stream(operation, messages, **options) as s:
         for text in s:
@@ -303,6 +419,67 @@ def op_budget_check(client: bobr.Client, m: Msg) -> Msg:
     return {"ok": True, "check": check}
 
 
+def op_prompt_get(client: bobr.Client, m: Msg) -> Msg:
+    """prompt_get: one prompts.get."""
+    return prompt_json(client.prompts.get(**get_args(m)))
+
+
+def op_prompt_render(client: bobr.Client, m: Msg) -> Msg:
+    """prompt_render: render the given prompt, or the one prompts.get returns."""
+    p = given_prompt(m["prompt"]) if isinstance(m.get("prompt"), dict) else client.prompts.get(**get_args(m))
+    return rendered_json(p, p.render(m.get("variables") or {}))
+
+
+def op_prompt_preload(client: bobr.Client, m: Msg) -> Msg:
+    """prompt_preload: one prompts.preload."""
+    return {"ok": True, "count": client.prompts.preload(**({"label": m["label"]} if m.get("label") else {}))}
+
+
+def op_outcome(client: bobr.Client, m: Msg) -> Msg:
+    """outcome: one Client.outcome."""
+    return outcome_json(client.outcome(m["name"], **media_options(m, OUTCOME_OPTIONS)))
+
+
+def op_score(client: bobr.Client, m: Msg) -> Msg:
+    """score: one Client.score."""
+    return score_json(client.score(m["call_id"], name=m["name"], **media_options(m, SCORE_OPTIONS)))
+
+
+def batch_options(m: Msg) -> Msg:
+    """The options present in a batch_submit message."""
+    return {k: m[k] for k in BATCH_SPEC if m.get(k) is not None}
+
+
+def results_options(m: Msg) -> Msg:
+    """The options present in a batch_results message."""
+    return {k: m[k] for k in ("state", "limit") if m.get(k) is not None}
+
+
+def by_custom_id(results: list[bobr.BatchRowResult]) -> list[bobr.BatchRowResult]:
+    """Results sorted by custom_id, as batch_results answers them."""
+    return sorted(results, key=lambda r: r.get("custom_id", ""))
+
+
+def op_batch_submit(client: bobr.Client, m: Msg) -> Msg:
+    """batch_submit: one Batch.submit, then a wait when the message asks for one."""
+    job = client.batch.submit(m["operation"], m.get("rows") or [], **batch_options(m))
+    if m.get("wait"):
+        job.wait(max_delay=WAIT_MAX_DELAY)
+    return {"ok": True, "job_id": job.id, "job": job.job, "added": job.added, "skipped": job.skipped}
+
+
+def op_batch_show(client: bobr.Client, m: Msg) -> Msg:
+    """batch_show: one Batch.get."""
+    job = client.batch.get(m["job_id"])
+    return {"ok": True, "job_id": job.id, "job": job.job}
+
+
+def op_batch_results(client: bobr.Client, m: Msg) -> Msg:
+    """batch_results: Batch.get, then every page of results."""
+    job = client.batch.get(m["job_id"])
+    return {"ok": True, "results": by_custom_id(list(job.results(**results_options(m))))}
+
+
 OPS: dict[str, Callable[[bobr.Client, Msg], Msg]] = {
     "call": op_call,
     "stream": op_stream,
@@ -312,6 +489,14 @@ OPS: dict[str, Callable[[bobr.Client, Msg], Msg]] = {
     "evaluate": op_evaluate,
     "ocr": op_ocr,
     "budget_check": op_budget_check,
+    "prompt_get": op_prompt_get,
+    "prompt_render": op_prompt_render,
+    "prompt_preload": op_prompt_preload,
+    "outcome": op_outcome,
+    "score": op_score,
+    "batch_submit": op_batch_submit,
+    "batch_show": op_batch_show,
+    "batch_results": op_batch_results,
 }
 """The sync handler of each op but config."""
 
@@ -319,15 +504,22 @@ OPS: dict[str, Callable[[bobr.Client, Msg], Msg]] = {
 # ---- The async ops: the same, with an AsyncClient ----
 
 
+async def async_call_prompt(client: bobr.AsyncClient, m: Msg) -> Msg:
+    """call_prompt with an AsyncClient."""
+    return {"prompt": await client.prompts.get(**get_args(m["prompt"]))} if isinstance(m.get("prompt"), dict) else {}
+
+
 async def async_op_call(client: bobr.AsyncClient, m: Msg) -> Msg:
     """call: one AsyncClient.call."""
     operation, messages, options = call_args(m)
+    options.update(await async_call_prompt(client, m))
     return {"ok": True, **result_json(await client.call(operation, messages, **options))}
 
 
 async def async_op_stream(client: bobr.AsyncClient, m: Msg) -> Msg:
     """stream: one AsyncClient.stream, read to its end."""
     operation, messages, options = call_args(m)
+    options.update(await async_call_prompt(client, m))
     parts: list[str] = []
     async with client.stream(operation, messages, **options) as s:
         async for text in s:
@@ -370,6 +562,52 @@ async def async_op_budget_check(client: bobr.AsyncClient, m: Msg) -> Msg:
     return {"ok": True, "check": check}
 
 
+async def async_op_prompt_get(client: bobr.AsyncClient, m: Msg) -> Msg:
+    """prompt_get: one AsyncPrompts.get."""
+    return prompt_json(await client.prompts.get(**get_args(m)))
+
+
+async def async_op_prompt_render(client: bobr.AsyncClient, m: Msg) -> Msg:
+    """prompt_render with an AsyncClient."""
+    p = given_prompt(m["prompt"]) if isinstance(m.get("prompt"), dict) else await client.prompts.get(**get_args(m))
+    return rendered_json(p, p.render(m.get("variables") or {}))
+
+
+async def async_op_prompt_preload(client: bobr.AsyncClient, m: Msg) -> Msg:
+    """prompt_preload: one AsyncPrompts.preload."""
+    return {"ok": True, "count": await client.prompts.preload(**({"label": m["label"]} if m.get("label") else {}))}
+
+
+async def async_op_outcome(client: bobr.AsyncClient, m: Msg) -> Msg:
+    """outcome: one AsyncClient.outcome."""
+    return outcome_json(await client.outcome(m["name"], **media_options(m, OUTCOME_OPTIONS)))
+
+
+async def async_op_score(client: bobr.AsyncClient, m: Msg) -> Msg:
+    """score: one AsyncClient.score."""
+    return score_json(await client.score(m["call_id"], name=m["name"], **media_options(m, SCORE_OPTIONS)))
+
+
+async def async_op_batch_submit(client: bobr.AsyncClient, m: Msg) -> Msg:
+    """batch_submit: one AsyncBatch.submit, then a wait when the message asks for one."""
+    job = await client.batch.submit(m["operation"], m.get("rows") or [], **batch_options(m))
+    if m.get("wait"):
+        await job.wait(max_delay=WAIT_MAX_DELAY)
+    return {"ok": True, "job_id": job.id, "job": job.job, "added": job.added, "skipped": job.skipped}
+
+
+async def async_op_batch_show(client: bobr.AsyncClient, m: Msg) -> Msg:
+    """batch_show: one AsyncBatch.get."""
+    job = await client.batch.get(m["job_id"])
+    return {"ok": True, "job_id": job.id, "job": job.job}
+
+
+async def async_op_batch_results(client: bobr.AsyncClient, m: Msg) -> Msg:
+    """batch_results: AsyncBatch.get, then every page of results."""
+    job = await client.batch.get(m["job_id"])
+    return {"ok": True, "results": by_custom_id([r async for r in job.results(**results_options(m))])}
+
+
 ASYNC_OPS: dict[str, Callable[[bobr.AsyncClient, Msg], Awaitable[Msg]]] = {
     "call": async_op_call,
     "stream": async_op_stream,
@@ -379,13 +617,21 @@ ASYNC_OPS: dict[str, Callable[[bobr.AsyncClient, Msg], Awaitable[Msg]]] = {
     "evaluate": async_op_evaluate,
     "ocr": async_op_ocr,
     "budget_check": async_op_budget_check,
+    "prompt_get": async_op_prompt_get,
+    "prompt_render": async_op_prompt_render,
+    "prompt_preload": async_op_prompt_preload,
+    "outcome": async_op_outcome,
+    "score": async_op_score,
+    "batch_submit": async_op_batch_submit,
+    "batch_show": async_op_batch_show,
+    "batch_results": async_op_batch_results,
 }
 """The async handler of each op but config; the same keys as OPS."""
 
 
 # ---- --via openai: call and stream through the official OpenAI client ----
 
-SCOPE = ("tenant", "entity", "unit", "session", "variant", "run", "traceparent", "pick", "privacy")
+SCOPE = ("tenant", "entity", "unit", "session", "variant", "run", "traceparent", "tracestate", "pick", "privacy")
 """The call options that travel as R2's headers, through bobr.headers()."""
 
 
@@ -420,14 +666,17 @@ class CreateArgs(NamedTuple):
     temperature: Any
     reasoning_effort: Any
     headers: dict[str, str]
+    extra_body: Any
 
 
-def create_args(m: Msg, *, stream: bool = False) -> CreateArgs:
-    """The create() arguments of a call or stream message, with R2's headers from bobr.headers()."""
+def create_args(m: Msg, *, stream: bool = False, prompt: bobr.Prompt | None = None) -> CreateArgs:
+    """The create() arguments of a call or stream message, with R2's headers from bobr.headers(), and its
+    variables as extra_body's bobr_variables (P7)."""
     import openai
 
     operation, messages, options = call_args(m)
-    headers = bobr.headers(operation, **{k: options[k] for k in SCOPE if k in options}, cache=options.get("cache"))
+    scope = {k: options[k] for k in SCOPE if k in options}
+    headers = bobr.headers(operation, **scope, cache=options.get("cache"), prompt=prompt)
     if stream:
         headers["Accept"] = "text/event-stream"
     thinking = options.get("thinking")
@@ -439,6 +688,7 @@ def create_args(m: Msg, *, stream: bool = False) -> CreateArgs:
         temperature=options.get("temperature", openai.omit),
         reasoning_effort=openai.omit if thinking is None else "xhigh" if thinking == "max" else thinking,
         headers=headers,
+        extra_body={"bobr_variables": options["variables"]} if "variables" in options else None,
     )
 
 
@@ -489,7 +739,7 @@ def openai_error_answer(op: str, e: Exception) -> Msg:
 
 def via_call(client: bobr.Client, oa: openai.OpenAI, m: Msg) -> Msg:
     """call: one create() with the raw response."""
-    a = create_args(m)
+    a = create_args(m, **call_prompt(client, m))
     raw = oa.chat.completions.with_raw_response.create(
         model=a.model,
         messages=a.messages,
@@ -497,6 +747,7 @@ def via_call(client: bobr.Client, oa: openai.OpenAI, m: Msg) -> Msg:
         temperature=a.temperature,
         reasoning_effort=a.reasoning_effort,
         extra_headers=a.headers,
+        extra_body=a.extra_body,
     )
     return {"ok": True, **result_json(raw_result(raw.http_response))}
 
@@ -506,7 +757,7 @@ def via_stream(client: bobr.Client, oa: openai.OpenAI, m: Msg) -> Msg:
     parts: list[str] = []
     finish_reason: str = ""
     usage: dict[str, Any] | None = None
-    a = create_args(m, stream=True)
+    a = create_args(m, stream=True, **call_prompt(client, m))
     stream = oa.chat.completions.create(
         model=a.model,
         messages=a.messages,
@@ -514,6 +765,7 @@ def via_stream(client: bobr.Client, oa: openai.OpenAI, m: Msg) -> Msg:
         temperature=a.temperature,
         reasoning_effort=a.reasoning_effort,
         extra_headers=a.headers,
+        extra_body=a.extra_body,
         stream=True,
         stream_options={"include_usage": True},
     )
@@ -539,7 +791,7 @@ VIA_OPENAI_OPS: dict[str, Callable[[bobr.Client, openai.OpenAI, Msg], Msg]] = {
 
 async def async_via_call(client: bobr.AsyncClient, oa: openai.AsyncOpenAI, m: Msg) -> Msg:
     """call: one create() with the raw response."""
-    a = create_args(m)
+    a = create_args(m, **(await async_call_prompt(client, m)))
     raw = await oa.chat.completions.with_raw_response.create(
         model=a.model,
         messages=a.messages,
@@ -547,6 +799,7 @@ async def async_via_call(client: bobr.AsyncClient, oa: openai.AsyncOpenAI, m: Ms
         temperature=a.temperature,
         reasoning_effort=a.reasoning_effort,
         extra_headers=a.headers,
+        extra_body=a.extra_body,
     )
     return {"ok": True, **result_json(raw_result(raw.http_response))}
 
@@ -556,7 +809,7 @@ async def async_via_stream(client: bobr.AsyncClient, oa: openai.AsyncOpenAI, m: 
     parts: list[str] = []
     finish_reason: str = ""
     usage: dict[str, Any] | None = None
-    a = create_args(m, stream=True)
+    a = create_args(m, stream=True, **(await async_call_prompt(client, m)))
     stream = await oa.chat.completions.create(
         model=a.model,
         messages=a.messages,
@@ -564,6 +817,7 @@ async def async_via_stream(client: bobr.AsyncClient, oa: openai.AsyncOpenAI, m: 
         temperature=a.temperature,
         reasoning_effort=a.reasoning_effort,
         extra_headers=a.headers,
+        extra_body=a.extra_body,
         stream=True,
         stream_options={"include_usage": True},
     )
@@ -625,9 +879,11 @@ def run_sync(via_openai: bool = False) -> None:
                 elif client is None:
                     answer = no_client(op)
                 elif oa is not None and op in VIA_OPENAI_OPS:
-                    answer = VIA_OPENAI_OPS[op](client, oa, m)
+                    with in_span(m) as span:  # active_span: the whole op runs inside the span
+                        answer = {**VIA_OPENAI_OPS[op](client, oa, m), **span}
                 else:
-                    answer = OPS[op](client, m)
+                    with in_span(m) as span:
+                        answer = {**OPS[op](client, m), **span}
             except Exception as e:
                 answer = openai_error_answer(op, e) if via_openai else error_answer(op, e)
             write(answer)
@@ -675,9 +931,11 @@ async def run_async(via_openai: bool = False) -> None:
                 elif client is None:
                     answer = no_client(op)
                 elif oa is not None and op in ASYNC_VIA_OPENAI_OPS:
-                    answer = await ASYNC_VIA_OPENAI_OPS[op](client, oa, m)
+                    with in_span(m) as span:  # active_span: the whole op runs inside the span
+                        answer = {**(await ASYNC_VIA_OPENAI_OPS[op](client, oa, m)), **span}
                 else:
-                    answer = await ASYNC_OPS[op](client, m)
+                    with in_span(m) as span:
+                        answer = {**(await ASYNC_OPS[op](client, m)), **span}
             except Exception as e:
                 answer = openai_error_answer(op, e) if via_openai else error_answer(op, e)
             write(answer)

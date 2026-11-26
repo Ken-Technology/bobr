@@ -503,6 +503,24 @@ type MetricResult struct {
 	Arms        []ArmValue   `json:"arms"`
 	Comparisons []Comparison `json:"comparisons,omitempty"`
 	Note        string       `json:"note,omitempty"`
+	Scores      *ScoreDetail `json:"scores,omitempty"` // a score metric's: which scores it read
+}
+
+// ScoreDetail says which scores a score metric read.
+type ScoreDetail struct {
+	Sources      []string     `json:"sources"`                 // "human" and "feedback", or "judge"
+	Judge        string       `json:"judge,omitempty"`         // set when the value reads judge scores
+	JudgeVersion int64        `json:"judge_version,omitempty"` // the judge version the value reads
+	Status       string       `json:"status,omitempty"`        // that version's calibration status at report time
+	Others       []ScoreGroup `json:"others,omitempty"`        // counted and shown, never in the value
+}
+
+// ScoreGroup is one group of scores a score metric did not read into its value.
+type ScoreGroup struct {
+	Source       string `json:"source"`
+	Judge        string `json:"judge,omitempty"`
+	JudgeVersion int64  `json:"judge_version,omitempty"`
+	Calls        int64  `json:"calls"` // scored calls of the phase in this group
 }
 
 // GuardrailResult is one guardrail on one treatment arm.
@@ -732,6 +750,7 @@ type UnitScore struct {
 	Version                      int64
 	Sum                          float64
 	Count                        int64
+	Newest                       time.Time // the newest created_at of the group's scores for the unit
 }
 
 // UnitSample is one unit's call latencies, for the bootstrap.

@@ -6,14 +6,17 @@
 from __future__ import annotations
 
 import contextlib
+import os
 import threading
 from collections.abc import Generator, Iterator, Mapping, Sequence
+from datetime import datetime
 from typing import Any, TypeVar, cast
 
 import httpx
 
-from bobr import _configfile
-from bobr._core import budgets, ledger, media, resolve
+from bobr import _configfile, _prompts
+from bobr._batch import Batch
+from bobr._core import budgets, feedback, ledger, media, resolve, trace
 from bobr._core import call as core
 from bobr._core import stream as core_stream
 from bobr._core.call import CallRequest
@@ -31,6 +34,7 @@ from bobr._core.effects import (
     WriteFile,
 )
 from bobr._core.state import State, new_state
+from bobr._prompts import Prompt, Prompts
 from bobr._tenancy import Picks, TenantKeys
 from bobr._types import (
     BudgetCheck,
@@ -39,10 +43,12 @@ from bobr._types import (
     EvalResult,
     Message,
     OcrResult,
+    OutcomeResult,
     PrivacyNeed,
     ReportResult,
     Resolved,
     Result,
+    ScoreResult,
 )
 
 T = TypeVar("T")
@@ -125,6 +131,8 @@ class Client:
     key: str
     tenant_keys: TenantKeys  # a tenant's own vendor keys: set, list, revoke
     picks: Picks  # stored picks: set, list, delete
+    prompts: Prompts  # get and preload prompts (P1 to P5)
+    batch: Batch  # batch jobs (R19): submit, open, plan and get
     _state: State
     _http: httpx.Client
 
@@ -137,6 +145,8 @@ class Client:
         timeout: float = 60.0,
         resolve_ttl: float = 300.0,
         config_path: str | None = None,
+        cache_dir: str | os.PathLike[str] | None = None,
+        prompt_ttl: float = 60.0,
         *,
         transport: httpx.BaseTransport | None = None,
     ) -> None:
@@ -144,8 +154,11 @@ class Client:
         self.url = self._state.url
         self.key = self._state.key
         _load_files(self._state)
+        _prompts.setup(self._state, cache_dir, prompt_ttl)  # P4: the disk copies, loaded once
+        self.prompts = Prompts(self)
         self.tenant_keys = TenantKeys(self)
         self.picks = Picks(self)
+        self.batch = Batch(self)
         # One timeout bounds connect, write, pool and each read, so it bounds the wait for the headers (R6).
         self._http = httpx.Client(transport=transport, timeout=httpx.Timeout(self._state.timeout))
 
@@ -165,9 +178,12 @@ class Client:
         variant: str | None = None,
         run: str | None = None,
         traceparent: str | None = None,
+        tracestate: str | None = None,
         cache: CacheOptions | None = None,
         pick: str | None = None,
         privacy: PrivacyNeed | None = None,
+        variables: Mapping[str, Any] | None = None,
+        prompt: Prompt | None = None,
     ) -> Result:
         """Call an operation through the gateway (R2), or directly while it is down (R8)."""
         req = CallRequest(
@@ -184,11 +200,14 @@ class Client:
             variant=variant,
             run=run,
             traceparent=traceparent,
+            tracestate=tracestate,
             cache=cache,
             pick=pick,
             privacy=privacy,
+            variables=variables,
+            prompt=prompt,
         )
-        return self._run(core.call(self._state, req))
+        return self._run(core.call(self._state, trace.with_trace(req)))  # R15: the active span, read here
 
     def stream(
         self,
@@ -206,9 +225,12 @@ class Client:
         variant: str | None = None,
         run: str | None = None,
         traceparent: str | None = None,
+        tracestate: str | None = None,
         cache: CacheOptions | None = None,
         pick: str | None = None,
         privacy: PrivacyNeed | None = None,
+        variables: Mapping[str, Any] | None = None,
+        prompt: Prompt | None = None,
     ) -> Stream:
         """Stream a call (R3): iterate the Stream for its text."""
         req = CallRequest(
@@ -225,11 +247,14 @@ class Client:
             variant=variant,
             run=run,
             traceparent=traceparent,
+            tracestate=tracestate,
             cache=cache,
             pick=pick,
             privacy=privacy,
+            variables=variables,
+            prompt=prompt,
         )
-        return Stream(self, req)
+        return Stream(self, trace.with_trace(req))  # R15: the span active when the stream is made
 
     def resolve(
         self,
@@ -262,6 +287,63 @@ class Client:
     def flush(self) -> int:
         """Wait for background work, post the queued rows, and return how many are still queued (R11)."""
         return self._run(core.flush(self._state))
+
+    def outcome(
+        self,
+        name: str,
+        *,
+        unit: str | None = None,
+        tenant: str | None = None,
+        entity: str | None = None,
+        call_id: str | None = None,
+        value: float | None = None,
+        at: str | datetime | None = None,
+        external_id: str | None = None,
+    ) -> OutcomeResult:
+        """Post one business result for a unit, a tenant, an entity or a call (R16), once.
+
+        Never raises: a failure is the result's error, with both counts 0, and one warning on the logger bobr.
+        Retry with the same external_id: bobr stores it once.
+        """
+        try:
+            return self._run(
+                feedback.outcome(
+                    self._state,
+                    name,
+                    unit=unit,
+                    tenant=tenant,
+                    entity=entity,
+                    call_id=call_id,
+                    value=value,
+                    at=at,
+                    external_id=external_id,
+                )
+            )
+        except Exception as e:
+            return OutcomeResult(0, 0, feedback.not_stored("outcome", e))
+
+    def score(
+        self,
+        call_id: str,
+        *,
+        name: str,
+        value: float | None = None,
+        choice: str | None = None,
+        comment: str | None = None,
+        external_id: str | None = None,
+    ) -> ScoreResult:
+        """Post one score on a call (R20), once: a value or a choice, and a comment the SDK never logs.
+
+        Never raises: a failure is the result's error, and one warning on the logger bobr. A repeat with the same
+        external_id replaces the score.
+        """
+        try:
+            gen = feedback.score(
+                self._state, call_id, name=name, value=value, choice=choice, comment=comment, external_id=external_id
+            )
+            return self._run(gen)
+        except Exception as e:
+            return ScoreResult(ok=False, error=feedback.not_stored("score", e))
 
     def evaluate(
         self,
@@ -355,9 +437,12 @@ class Client:
         variant: str | None = None,
         run: str | None = None,
         traceparent: str | None = None,
+        tracestate: str | None = None,
         cache: CacheOptions | None = None,
         pick: str | None = None,
         privacy: PrivacyNeed | None = None,
+        variables: Mapping[str, Any] | None = None,
+        prompt: Prompt | None = None,
     ) -> Operation:
         """An operation with these options bound."""
         return Operation(
@@ -374,9 +459,12 @@ class Client:
             variant=variant,
             run=run,
             traceparent=traceparent,
+            tracestate=tracestate,
             cache=cache,
             pick=pick,
             privacy=privacy,
+            variables=variables,
+            prompt=prompt,
         )
 
     def http_client(self) -> httpx.Client:
@@ -605,9 +693,12 @@ class Operation:
         variant: str | None = None,
         run: str | None = None,
         traceparent: str | None = None,
+        tracestate: str | None = None,
         cache: CacheOptions | None = None,
         pick: str | None = None,
         privacy: PrivacyNeed | None = None,
+        variables: Mapping[str, Any] | None = None,
+        prompt: Prompt | None = None,
     ) -> None:
         self._client = client
         self._operation = operation
@@ -623,9 +714,12 @@ class Operation:
             "variant": variant,
             "run": run,
             "traceparent": traceparent,
+            "tracestate": tracestate,
             "cache": cache,
             "pick": pick,
             "privacy": privacy,
+            "variables": variables,
+            "prompt": prompt,
         }
 
     def call(
@@ -643,9 +737,12 @@ class Operation:
         variant: str | None = None,
         run: str | None = None,
         traceparent: str | None = None,
+        tracestate: str | None = None,
         cache: CacheOptions | None = None,
         pick: str | None = None,
         privacy: PrivacyNeed | None = None,
+        variables: Mapping[str, Any] | None = None,
+        prompt: Prompt | None = None,
     ) -> Result:
         """Call the operation with the bound options."""
         return self._client.call(
@@ -665,9 +762,12 @@ class Operation:
                     "variant": variant,
                     "run": run,
                     "traceparent": traceparent,
+                    "tracestate": tracestate,
                     "cache": cache,
                     "pick": pick,
                     "privacy": privacy,
+                    "variables": variables,
+                    "prompt": prompt,
                 },
             ),
         )
@@ -687,9 +787,12 @@ class Operation:
         variant: str | None = None,
         run: str | None = None,
         traceparent: str | None = None,
+        tracestate: str | None = None,
         cache: CacheOptions | None = None,
         pick: str | None = None,
         privacy: PrivacyNeed | None = None,
+        variables: Mapping[str, Any] | None = None,
+        prompt: Prompt | None = None,
     ) -> Stream:
         """Stream the operation with the bound options."""
         return self._client.stream(
@@ -709,9 +812,12 @@ class Operation:
                     "variant": variant,
                     "run": run,
                     "traceparent": traceparent,
+                    "tracestate": tracestate,
                     "cache": cache,
                     "pick": pick,
                     "privacy": privacy,
+                    "variables": variables,
+                    "prompt": prompt,
                 },
             ),
         )

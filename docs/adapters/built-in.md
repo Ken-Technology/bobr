@@ -1,0 +1,87 @@
+---
+test: none
+---
+
+# Adding a built-in adapter
+
+This page is for contributors who add an adapter to bobr itself: Go code under `internal/adapter/` that speaks one vendor API format. Read it when a vendor needs something a [mapped](mapped.md) or [wire](wire.md) vendor cannot give, such as a binary body, a stream, or a signing scheme. It covers the contract, requests, errors, tests, the fake vendor, porting rules, and a checklist.
+
+## The contract
+
+- **`core.Adapter` does not change.** Every adapter has `Name`, `Chat`, `ChatStream`, `Embed` and `Rerank`.
+- **One optional interface per type.** An adapter serves a newer type by implementing its interface: `core.Transcriber` (`Transcribe`), `core.Speaker` (`Speak`), `core.OCRer` (`OCR`), `core.Imager` (`Image`) and `core.Evaluator` (`Evaluate`). The route finds them with `core.AdapterAs`, so a wrapper never hides them.
+- **`base.Base`** (`internal/adapter/base`) answers `core.ErrUnsupported` to the four chat-family methods. Embed it in an adapter whose vendor serves none of them, and write `Name` and the methods of the types it does serve.
+- **`core.AdapterInfo`** describes the adapter: `Name`; `Types`, the types it serves; `Served`, a func that gives one vendor's types in place of `Types` (as `mapped` does from its mapping); `Auth`, the auth modes it signs with (`header` is always one); `KeyHeader`, the header that carries the key in `header` mode (empty means `Authorization: Bearer <key>`; another header gets the bare key); `Dialects`, whether it reads a [dialect](dialects-and-presets.md#dialects); and `Check`, a func that checks a vendor spec of this adapter after the shared checks. `Check` runs on every registry write and every snapshot load, so keep it cheap and never panic.
+- **Register it** with `core.RegisterAdapter` in the package's `init()`. A file that adds a type to an adapter calls `core.AddAdapterType("<name>", core.TypeOCR)` from its own `init()`, and a file that adds an auth mode calls `core.AddAdapterAuth`.
+- **Wire it in.** Add one line to the `adapters` block of `internal/server/wire.go`, after a blank line:
+
+  ```go
+  p.Adapters["<name>"] = <pkg>.New(client)
+  ```
+
+- **The write-time type check.** A model or vendor write is refused when a route vendor's adapter does not serve the model's types, so a model never routes a type to an adapter that cannot answer it:
+
+  ```text
+  error: invalid: model judge-m: vendor fake-m (adapter mistral) does not serve evaluation
+  ```
+
+`bobr adapters` lists every registered adapter with its types, auth modes and key header.
+
+## Requests
+
+- **The outbound client only.** `New` takes the `*http.Client` the server builds for vendors. It never follows a redirect, never uses a proxy from the environment, and never dials a link-local address (the machine's cloud metadata). Loopback and private ranges are refused too when `BOBR_OUTBOUND_PRIVATE` is `deny`.
+- **`auth.Apply`** (`internal/adapter/auth`) signs the request by the vendor's auth mode: the key in a header, AWS Signature Version 4, or a Google access token. Call it last, after every other header is set, so no header replaces the key and SigV4 signs them all.
+- **A cap on every answer.** Read at most a fixed size (32 MiB is the rule for JSON answers; a speech answer reads at most `SpeakRequest.MaxBytes`), and fail a larger one.
+- **Strict decoding.** A missing required field or a field of the wrong type is `bad_output`, never a default. Never put the vendor's address, the key or the request's text in an error message.
+
+## Errors
+
+Map every vendor error onto bobr's kinds, so the route knows whether to try the next vendor. The [mapped table](mapped.md#the-parts) is the default by status: 429 `rate_limit`, 408 and 504 `timeout`, other 5xx `server_error`, 401 and 403 `auth`, 404 `unavailable`, other 4xx `bad_request`. Read the vendor's own error type first where it has one:
+
+- `bedrock` (`internal/adapter/bedrock/errors.go`) maps the `X-Amzn-ErrorType` header or the body's `__type`: `ThrottlingException` is `rate_limit`, `ModelTimeoutException` is `timeout`, `AccessDeniedException` is `auth`, `ResourceNotFoundException` is `unavailable`, and so on, then falls back to the status table.
+- `gemini` (`internal/adapter/gemini/errors.go`) maps the google.rpc status: `RESOURCE_EXHAUSTED` is `rate_limit`, `UNAUTHENTICATED` and `PERMISSION_DENIED` are `auth`, `NOT_FOUND` is `unavailable`, `DEADLINE_EXCEEDED` is `timeout`, and reads `INVALID_ARGUMENT` by its message.
+
+A vendor answer the adapter cannot use (it does not decode, or fails the type's check) is `bad_output`, and its usage is kept. When the vendor billed, return the response with its usage together with the error: the attempt's ledger row then keeps what the vendor billed, and the route moves on.
+
+## Golden tests
+
+Each adapter has golden tests in its package's `testdata/`, recorded from the vendor's public API docs:
+
+- a canonical request and the vendor bytes it must become;
+- vendor bytes and the canonical answer they must become;
+- one case per error class: a vendor error and the kind it maps to.
+
+CI never calls a paid vendor. The `gemini` adapter's `golden_test.go` and its `request_*`, `answer_*` and `error_*` files are an example.
+
+## The fake vendor
+
+The fake vendor (`internal/fakevendor`, see [docs/fake-vendor.md](../fake-vendor.md)) answers a vendor's paths so tests and docs run with no paid call. Add one file per format:
+
+- **Register it in `init()`** with `addFormat(pattern, f)`. `pattern` is a `net/http` pattern, such as `POST /v1/ocr` or `POST /model/{id}/converse`; in `answer`, `req.in.PathValue("id")` reads a wildcard. A `:verb` suffix is not part of a pattern, since a wildcard takes a whole segment: register `{call}` and split the last segment at its last `:` yourself, as the `gemini` format does.
+- **The key check** is `format.carries`. Leave it nil for the default (the bare key or `Bearer <key>` in any header), use `tokenAuth("Token")` for `Authorization: Token <key>`, `queryKey("key")` for a key in the query, or write the format's own func, as `bedrock` and the Google token format do.
+- **Defaults that make the numbers exact.** Answer fixed values, so a test or a doc can show its exact cost and output: the judge-x format scores every pair at 0.8 and bills one credit per pair.
+- **Never edit** `fakevendor.go`, `keys.go`, `rules.go`, `flags.go` or the command (`internal/fakevendor/cmd/fakevendor`). A format needs none of them changed.
+
+## Porting and NOTICE
+
+Port code only from MIT, Apache-2.0 or BSD sources. Put the source and its license in a comment at the top of the file, and credit the project in `NOTICE`: one section per project, its name and URL, its license, and the bobr files that hold the port. Sections are sorted by name. When the project already has a section, add the file to it. Keep the comment at the top of `NOTICE`. An adapter written from the vendor's public docs says so in its package comment, as `deepgram` does.
+
+Prefer a dependency to a port: the AWS SDK's SigV4 signer and its `eventstream` decoder (`github.com/aws/aws-sdk-go-v2`), `cel.dev/cel-go`, and `golang.org/x/oauth2` are already in `go.mod`. A change that adds a module runs `go mod tidy` and `make notices`, and commits `go.mod`, `go.sum` and `THIRD_PARTY_NOTICES`; CI checks that `THIRD_PARTY_NOTICES` is fresh. No vendor SDK goes on the call path: the AWS modules are its signer and stream decoder, not a Bedrock client.
+
+## Privacy request claims
+
+A tenancy privacy claim of level `request` (zero retention or no training only for requests that carry certain fields) works only when the adapter sends those fields: `Target.Headers` and `Target.ExtraBody`. An adapter that does declares it with `core.DeclarePrivacyRequest("<name>")` from an `init` function. Until it does, a vendor or route entry of that adapter with a `request` claim is refused ("a request claim needs adapter <name> to send request fields, and it does not declare that"). Today `openai` and `anthropic` declare it. See [Tenancy](../tenancy.md).
+
+## Checklist
+
+- [ ] `core.Adapter` unchanged; the type interfaces (`Transcriber`, `Speaker`, `OCRer`, `Imager`, `Evaluator`) for the types served
+- [ ] `base.Base` embedded when the vendor serves no chat-family method
+- [ ] `core.AdapterInfo` registered with `core.RegisterAdapter` in `init()`; `core.AddAdapterType` from each file that adds a type
+- [ ] one `p.Adapters["<name>"] = <pkg>.New(client)` line in the `adapters` block of `internal/server/wire.go`, after a blank line
+- [ ] requests through the outbound client, signed with `auth.Apply`, every answer capped and decoded strictly
+- [ ] every vendor error mapped onto a bobr kind; a bad answer `bad_output` with its usage kept and returned with the error
+- [ ] golden tests in `testdata/`, recorded from the public docs: request, answer, one case per error class
+- [ ] a fake vendor format file registered with `addFormat`, its key check through `format.carries`, fixed defaults
+- [ ] ports only from MIT, Apache-2.0 or BSD, credited in the file and in `NOTICE`; a new module with `go mod tidy`, `make notices` and its files committed
+- [ ] `core.DeclarePrivacyRequest` only once the adapter sends `Target.Headers` and `Target.ExtraBody`
+- [ ] a preset in `internal/adapter/presets/presets.yaml` if the vendor has public API docs (see [Presets](dialects-and-presets.md#presets))

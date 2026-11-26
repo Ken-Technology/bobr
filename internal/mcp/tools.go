@@ -142,7 +142,18 @@ func callTool(ctx context.Context, do Doer, c catalog.Command, args map[string]a
 		// answer; here it is one at once, never a success.
 		return errorResult("not_found", fmt.Sprintf("no such route: bobr redirected %s %s (HTTP %d)", req.Method, req.Path, status))
 	}
-	return textResult(indentBody(body), status >= 400)
+	return textResult(indentBody(body), status >= 400 || failedInside(c, body))
+}
+
+// failedInside reports whether a 2xx answer says the call it made failed: Exit gives 5 or 6 (cli.ExitAPI and
+// cli.ExitAPIRetry), as prompt run does for a column that failed inside its 200 answer. A check's 7 and 8 are
+// its verdict, which the answer is, not a failed tool call.
+func failedInside(c catalog.Command, body []byte) bool {
+	if c.Exit == nil {
+		return false
+	}
+	code := c.Exit(body)
+	return code == 5 || code == 6
 }
 
 // plainHeaders refuses a header value with a control character other than tab, such as a line break inside

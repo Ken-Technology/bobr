@@ -4,7 +4,6 @@
 package api
 
 import (
-	"context"
 	"fmt"
 	"math"
 	"net/http"
@@ -28,9 +27,13 @@ const (
 	scoresFlushWait = 2 * time.Second
 )
 
-// scoreInput is one score of POST /v1/scores, as the OpenAPI file's ScoreInput.
+// scoreInput is one score of POST /v1/scores, as the OpenAPI file's ScoreInput. It names one target:
+// a call, a trace (with or without a span of it) or a session.
 type scoreInput struct {
 	CallID     string   `json:"call_id"`
+	TraceID    string   `json:"trace_id,omitempty"`
+	SpanID     string   `json:"span_id,omitempty"`
+	SessionID  string   `json:"session_id,omitempty"`
 	Name       string   `json:"name"`
 	Value      *float64 `json:"value"`
 	Choice     *string  `json:"choice"`
@@ -41,7 +44,7 @@ type scoreInput struct {
 // check answers the first problem of s as text that names the field and never its value, or "".
 func (s scoreInput) check() string {
 	switch {
-	case !core.ValidID(s.CallID):
+	case s.CallID != "" && !core.ValidID(s.CallID):
 		return "call_id must be a call id (a UUID)"
 	case !core.ValidName(s.Name):
 		return "name must be 1 to 128 of a-z, 0-9, '.', '_' and '-'"
@@ -61,9 +64,10 @@ func (s scoreInput) check() string {
 	return ""
 }
 
-// postScores answers POST /v1/scores: stores an app's scores on its calls in the key's project, each with
-// source feedback and state scored. Every score is checked before any is stored. A score whose external
-// id the project already holds replaces it. The answer is each score as stored, in request order.
+// postScores answers POST /v1/scores: stores an app's scores on its calls, traces, spans and sessions in
+// the key's project, each with source feedback and state scored. Every score is checked before any is
+// stored. A score whose external id the project already holds replaces it. The answer is each score as
+// stored, in request order.
 func (a *API) postScores(w http.ResponseWriter, r *http.Request) {
 	bad := func(msg string) { writeError(w, FormatAdmin, http.StatusBadRequest, "invalid", msg) }
 	var body struct {
@@ -82,76 +86,19 @@ func (a *API) postScores(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	for i, in := range body.Scores {
-		if msg := in.check(); msg != "" {
-			bad(fmt.Sprintf("scores[%d]: %s", i, msg))
+		if err := checkScore(in); err != nil {
+			bad(fmt.Sprintf("scores[%d]: %s", i, err))
 			return
 		}
 	}
-	project := principal(r).Project
-	keep, err := a.commentCalls(r.Context(), project, body.Scores)
+	scores, err := a.storeScores(r.Context(), principal(r).Project, body.Scores, core.ScoreSourceFeedback)
 	if err != nil {
-		a.writeEvalError(w, err)
-		return
-	}
-	scores := make([]core.Score, len(body.Scores))
-	for i, in := range body.Scores {
-		sc := core.Score{Project: project, CallID: in.CallID, Name: in.Name, Value: in.Value, ExternalID: in.ExternalID,
-			Source: core.ScoreSourceFeedback, State: core.StateScored}
-		if in.Choice != nil {
-			sc.Choice = *in.Choice
-		}
-		if keep[in.CallID] {
-			sc.Comment = in.Comment
-		}
-		scores[i] = sc
-	}
-	if _, err := a.p.Store.UpsertCallScores(r.Context(), a.p.EvalKeys, scores); err != nil {
 		a.writeEvalError(w, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, struct {
 		Scores []core.Score `json:"scores"`
 	}{scores})
-}
-
-// commentCalls answers, for each distinct call that a score with a comment is on, whether the comment may
-// be stored: the call has rows in project, none sensitive or zero retention, and its operation is not
-// sensitive in the live snapshot. A call with no rows yet may have been sensitive, so it keeps no comment.
-func (a *API) commentCalls(ctx context.Context, project string, scores []scoreInput) (map[string]bool, error) {
-	keep := map[string]bool{}
-	var calls []string
-	for _, in := range scores {
-		if _, seen := keep[in.CallID]; in.Comment != "" && !seen {
-			keep[in.CallID] = false
-			calls = append(calls, in.CallID)
-		}
-	}
-	if len(calls) == 0 {
-		return keep, nil
-	}
-	// A call's ledger rows are written just after it answers. Flush first, so a score posted right after
-	// its call finds them. Best effort: a slower ledger only costs the comment.
-	if f, ok := a.p.Ledger.(interface{ Flush(context.Context) error }); ok {
-		fctx, cancel := context.WithTimeout(ctx, scoresFlushWait)
-		_ = f.Flush(fctx)
-		cancel()
-	}
-	snap := a.ingestSnapshot(project)
-	for _, id := range calls {
-		rows, _, err := a.p.Store.ListCalls(ctx, project, core.CallFilter{CallID: id, Limit: 10})
-		if err != nil {
-			return nil, err
-		}
-		ok := len(rows) > 0
-		for _, row := range rows {
-			privacy, err := core.ParsePrivacy(row.Privacy)
-			if row.Sensitive || err != nil || privacy != nil && privacy.ZDR || snap.Operations[row.Operation].Sensitive {
-				ok = false
-			}
-		}
-		keep[id] = ok
-	}
-	return keep, nil
 }
 
 // listCallScores answers GET /admin/v1/calls/{id}/scores: every score on the call in the key's project,

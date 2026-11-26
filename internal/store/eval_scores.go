@@ -6,6 +6,7 @@ package store
 import (
 	"context"
 	"encoding/json"
+	"strconv"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -13,21 +14,32 @@ import (
 	"github.com/Ken-Technology/bobr/internal/core"
 )
 
-// Scores apps post on calls. A score with an external id replaces the score its project already
-// holds under that id, so an app that sends a score twice stores it once.
+// Scores apps post on calls, traces, spans and sessions. A score with an external id replaces the
+// score its project already holds under that id, so an app that sends a score twice stores it once.
+
+// maxTargetScores is the most scores ListTargetScores answers.
+const maxTargetScores = 1000
 
 // UpsertCallScores writes scores in one transaction, each with its reason and comment sealed. A
 // score whose external id the project already holds replaces that score whole and keeps its id;
 // inside one call the last score with an external id wins. It writes each score's stored ID and
-// CreatedAt back into scores and answers how many rows it wrote. A score without a call id is
-// ErrInvalid.
+// CreatedAt back into scores and answers how many rows it wrote. A score that names no call, trace
+// or session, or a span without its trace, is ErrInvalid. Keys that are not set refuse only a
+// score with a reason or a comment.
 func (s *PG) UpsertCallScores(ctx context.Context, k core.EvalKeys, scores []core.Score) (upserted int, err error) {
+	text := false
 	for i, sc := range scores {
-		if !core.ValidID(sc.CallID) {
+		switch {
+		case sc.CallID == "" && sc.TraceID == "" && sc.SessionID == "":
+			return 0, core.Errorf(core.ErrInvalid, "scores[%d]: a score needs a call, a trace or a session", i)
+		case sc.SpanID != "" && sc.TraceID == "":
+			return 0, core.Errorf(core.ErrInvalid, "scores[%d]: a score on a span needs its trace", i)
+		case sc.CallID != "" && !core.ValidID(sc.CallID):
 			return 0, core.Errorf(core.ErrInvalid, "scores[%d]: a score on a call needs a call id", i)
 		}
+		text = text || sc.Reason != "" || sc.Comment != ""
 	}
-	if !k.Ready() {
+	if text && !k.Ready() {
 		return 0, errEvalKeysNotReady
 	}
 	// Postgres refuses to update one row twice in one statement, and a batch is one transaction:
@@ -92,19 +104,22 @@ func upsertCallScore(ctx context.Context, tx pgx.Tx, k core.EvalKeys, sc *core.S
 	var createdAt time.Time
 	err = tx.QueryRow(ctx, `INSERT INTO eval_scores (id, project, result_id, call_id, run_id, name, criterion, source,
 		rubric, rubric_version, judge, judge_version, judge_model_version, labeler, state, choice, codes, value, reason,
-		comment, output_mac, external_id, created_at)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, clock_timestamp())
+		comment, output_mac, external_id, created_at, trace_id, span_id, session_id)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, clock_timestamp(),
+			$23, $24, $25)
 		ON CONFLICT (project, external_id) WHERE external_id IS NOT NULL DO UPDATE SET
 			result_id = EXCLUDED.result_id, call_id = EXCLUDED.call_id, run_id = EXCLUDED.run_id, name = EXCLUDED.name,
+			trace_id = EXCLUDED.trace_id, span_id = EXCLUDED.span_id, session_id = EXCLUDED.session_id,
 			criterion = EXCLUDED.criterion, source = EXCLUDED.source, rubric = EXCLUDED.rubric,
 			rubric_version = EXCLUDED.rubric_version, judge = EXCLUDED.judge, judge_version = EXCLUDED.judge_version,
 			judge_model_version = EXCLUDED.judge_model_version, labeler = EXCLUDED.labeler, state = EXCLUDED.state,
 			choice = EXCLUDED.choice, codes = EXCLUDED.codes, value = EXCLUDED.value, reason = EXCLUDED.reason,
 			comment = EXCLUDED.comment, output_mac = EXCLUDED.output_mac, created_at = EXCLUDED.created_at
 		RETURNING id, created_at`,
-		id, sc.Project, nullID(sc.ResultID), sc.CallID, nullID(sc.RunID), sc.Name, sc.Criterion, sc.Source,
+		id, sc.Project, nullID(sc.ResultID), nullID(sc.CallID), nullID(sc.RunID), sc.Name, sc.Criterion, sc.Source,
 		sc.Rubric, sc.RubricVersion, sc.Judge, sc.JudgeVersion, sc.JudgeModelVersion, sc.Labeler, sc.State, sc.Choice,
-		codesJSON, sc.Value, reason, comment, sc.OutputMAC, nullText(sc.ExternalID)).Scan(&sc.ID, &createdAt)
+		codesJSON, sc.Value, reason, comment, sc.OutputMAC, nullText(sc.ExternalID),
+		nullText(sc.TraceID), nullText(sc.SpanID), nullText(sc.SessionID)).Scan(&sc.ID, &createdAt)
 	if err != nil {
 		return pgError(err, "", "score "+id+" already exists")
 	}
@@ -119,4 +134,26 @@ func (s *PG) ListCallScores(ctx context.Context, k core.EvalKeys, project, callI
 		return []core.Score{}, nil
 	}
 	return s.ListScores(ctx, k, project, core.ScoreFilter{CallID: callID})
+}
+
+// ListTargetScores answers the scores on a trace (its own, its spans' and its calls'), on one span of
+// it (the span's and its call's) or on a session, oldest first, at most 1,000, with reasons and
+// comments opened. A target with none answers an empty slice; naming no target is ErrInvalid.
+func (s *PG) ListTargetScores(ctx context.Context, k core.EvalKeys, project string, t core.ScoreTarget) ([]core.Score, error) {
+	if !k.Ready() {
+		return nil, errEvalKeysNotReady
+	}
+	tail := ` ORDER BY created_at, id LIMIT ` + strconv.Itoa(maxTargetScores)
+	switch {
+	case t.SessionID != "":
+		return s.queryScores(ctx, k, project, `project = $1 AND session_id = $2`+tail, project, t.SessionID)
+	case t.TraceID != "" && t.SpanID == "":
+		return s.queryScores(ctx, k, project, `project = $1 AND (trace_id = $2
+			OR call_id IN (SELECT call_id FROM calls WHERE project = $1 AND trace_id = $2))`+tail, project, t.TraceID)
+	case t.TraceID != "":
+		return s.queryScores(ctx, k, project, `project = $1 AND ((trace_id = $2 AND span_id = $3)
+			OR call_id = (SELECT c.call_id FROM spans s JOIN calls c ON c.project = s.project AND c.id = s.call_id
+				WHERE s.project = $1 AND s.trace_id = $2 AND s.span_id = $3 LIMIT 1))`+tail, project, t.TraceID, t.SpanID)
+	}
+	return nil, core.Errorf(core.ErrInvalid, "name a trace or a session")
 }

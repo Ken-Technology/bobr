@@ -27,6 +27,10 @@ pages:
   - {path: concepts/capture-and-sensitive-calls.md, section: Concepts, title: "Capture, sensitive and zero-retention calls", owner: surfaces 09}
   - {path: concepts/roles-and-the-audit-trail.md, section: Concepts, title: Roles and the audit trail, owner: surfaces 09}
   - {path: concepts/when-the-gateway-is-down.md, section: Concepts, title: When the gateway is down, owner: surfaces 09}
+  - {path: adapters/README.md, section: Concepts, title: Adapters, owner: adapters 31}
+  - {path: adapters/mapped.md, section: Concepts, title: mapped vendors, owner: adapters 31}
+  - {path: adapters/wire.md, section: Concepts, title: wire vendors, owner: adapters 31}
+  - {path: adapters/dialects-and-presets.md, section: Concepts, title: "Dialects, auth modes and presets", owner: adapters 31}
 
   - {path: run/configuration.md, section: Run bobr, title: Configuration, owner: surfaces 10}
   - {path: run/upgrades-and-migrations.md, section: Run bobr, title: Upgrades and migrations, owner: surfaces 10}
@@ -70,10 +74,12 @@ pages:
   - {path: reference/api/batch.md, section: Reference, title: "HTTP API: batch", owner: surfaces 18}
   - {path: reference/api/prompts.md, section: Reference, title: "HTTP API: prompts", owner: surfaces 18}
   - {path: reference/registry.md, section: Reference, title: Registry objects, owner: surfaces 18}
+  - {path: adapters/types.md, section: Reference, title: Model types, owner: adapters 31}
   - {path: reference/config.md, section: Reference, title: Configuration variables, owner: surfaces 08}
 
   - {path: fake-vendor.md, section: Contribute, title: The fake vendor, owner: foundation}
   - {path: web.md, section: Contribute, title: Web app screens, owner: foundation}
+  - {path: adapters/built-in.md, section: Contribute, title: Adding a built-in adapter, owner: adapters 31}
 
   # Pages of other workstreams: one line each, in the section they belong to.
   - {path: catalog.md, section: Concepts, title: The model catalog, owner: catalog 28}

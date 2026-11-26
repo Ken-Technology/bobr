@@ -434,8 +434,8 @@ func TestTextNeverInColumns(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if strings.Contains(string(b), "7731") {
-		t.Errorf("7731 is in the row: %s", b)
+	if strings.Contains(string(b), secret) {
+		t.Errorf("%q is in the row: %s", secret, b)
 	}
 	for k := range rec.Attributes {
 		if strings.Contains(k, "cost") {
