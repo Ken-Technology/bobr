@@ -55,6 +55,30 @@ func TestCountHash(t *testing.T) {
 	if len(h) != 64 {
 		t.Errorf("hash %q, want 64 hex characters", h)
 	}
+
+	// exempt: a spec with none keeps its hash (the one written before the field, pinned here); an entry
+	// changes it; entries and their models hash the same in any order.
+	if want := "1330048569c72034d3e506444b77f18771fdcee32a23fb625c7aec01f77dff9b"; h != want {
+		t.Errorf("{limit 5} hashes %s, want %s as before exempt", h, want)
+	}
+	if got := countSpec(t, `{"limit":5,"exempt":[]}`).CountHash(); got != h {
+		t.Error("an empty exempt changed the hash")
+	}
+	one := countSpec(t, `{"limit":5,"exempt":[{"models":["m1"],"until":"2026-12-21T00:00:00Z"}]}`).CountHash()
+	if one == h {
+		t.Error("an exempt entry kept the hash")
+	}
+	if got := countSpec(t, `{"limit":9,"exempt":[{"models":["m1"],"until":"2026-12-21T01:00:00+01:00"}]}`).CountHash(); got != one {
+		t.Error("the same until in another zone, or another limit, changed the hash")
+	}
+	if got := countSpec(t, `{"limit":5,"exempt":[{"models":["m1"],"until":"2026-12-22T00:00:00Z"}]}`).CountHash(); got == one {
+		t.Error("another until kept the hash")
+	}
+	ab := countSpec(t, `{"limit":5,"exempt":[{"models":["m1","m2"],"until":"2026-12-21T00:00:00Z"},{"models":["m3"],"until":"2026-11-30T00:00:00Z"}]}`)
+	ba := countSpec(t, `{"limit":5,"exempt":[{"models":["m3"],"until":"2026-11-30T00:00:00Z"},{"models":["m2","m1"],"until":"2026-12-21T00:00:00Z"}]}`)
+	if ab.CountHash() != ba.CountHash() {
+		t.Error("two entries in another order, or an entry's models in another order, changed the hash")
+	}
 }
 
 func TestWindow(t *testing.T) {
@@ -156,6 +180,20 @@ func TestMatchesRow(t *testing.T) {
 	}
 	if !countSpec(t, `{"exclude":{"vendor":["fake-a"],"tenant":["t2"]},"limit":1}`).MatchesRow(row) {
 		t.Error("an exclude with one field that does not select the row drops it: fields are AND")
+	}
+	// An exempt model: a row that starts before the entry's until does not count, one at or after it does.
+	until := time.Date(2026, 12, 21, 0, 0, 0, 0, time.UTC)
+	ex := countSpec(t, `{"limit":1,"exempt":[{"models":["other-1"],"until":"2099-01-01T00:00:00Z"},{"models":["small-1"],"until":"2026-12-21T00:00:00Z"}]}`)
+	before, after, at := row, row, row
+	before.StartedAt, after.StartedAt, at.StartedAt = until.Add(-time.Second), until.Add(time.Second), until
+	if ex.MatchesRow(before) || !ex.MatchesRow(after) || !ex.MatchesRow(at) {
+		t.Error("an exempt row counts before until, or does not count from until on")
+	}
+	if !ex.ExemptAt("small-1", until.Add(-time.Second)) || ex.ExemptAt("small-1", until) || ex.ExemptAt("small-2", until.Add(-time.Second)) {
+		t.Error("ExemptAt does not follow the entries")
+	}
+	if !countSpec(t, `{"limit":1}`).MatchesRow(before) {
+		t.Error("a budget with no exempt leaves a row out")
 	}
 	// MatchesCall: the same rules with the call's fields.
 	c := CallScope{Project: "demo", Group: "support", Operation: "support.reply", Model: "small-1", Tenant: "t1"}
