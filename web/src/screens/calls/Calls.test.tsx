@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { screen, waitFor, within } from '@testing-library/react';
 import { timeOfDay } from '../../lib/format';
 import { renderWithApp } from '../../test/render';
+import type { ApiRequest } from '../../api/client';
 import type { FixtureRoute } from '../../fixtures/transport';
 
 const A = '0193a1b2-0000-7000-8000-00000000000a';
@@ -40,6 +41,9 @@ const CAPTURE = {
   truncated: true,
 };
 
+// lastList is the latest request for the call list.
+const lastList = (calls: ApiRequest[]) => calls.filter((c) => c.path === '/admin/v1/calls').at(-1)!;
+
 const routes: FixtureRoute[] = [
   { method: 'GET', path: '/admin/v1/calls', reply: () => ({ body: { calls: [A2, A1, B1, C1], next_cursor: '' } }) },
   { method: 'GET', path: `/admin/v1/calls/${A}`, reply: () => ({ body: { call_id: A, attempts: [A1, A2] } }) },
@@ -67,7 +71,7 @@ describe('calls', () => {
     expect(window.location.hash).toBe(`#/calls/${A}`);
   });
 
-  it('filters calls, counts tiers from 1, and opens a call id typed in the filter', async () => {
+  it('filters calls with the grammar, and opens a call id typed in the filter', async () => {
     const { user, calls } = renderWithApp({ routes, hash: '#/calls' });
     await screen.findAllByRole('link', { name: /support\.reply/ });
 
@@ -75,19 +79,20 @@ describe('calls', () => {
     expect(window.location.hash).toBe('#/calls?outcome=failed');
     expect(calls.filter((c) => c.path === '/admin/v1/calls').every((c) => !c.query.has('status') && !c.query.has('outcome'))).toBe(true);
 
-    const filter = screen.getByLabelText('Filter or call id');
+    const filter = screen.getByLabelText('Filter or call id') as HTMLInputElement;
+    expect(filter.value).toBe('outcome:failed');
     await user.clear(filter);
-    await user.type(filter, 'model:small-1 tier:2 since:2026-11-20{Enter}');
-    await waitFor(() => expect(calls.some((c) => c.path === '/admin/v1/calls' && c.query.get('tier') === '1')).toBe(true));
-    const last = calls.filter((c) => c.path === '/admin/v1/calls').at(-1)!;
-    expect(last.query.get('model')).toBe('small-1');
+    await user.type(filter, 'model:small-1 tier:1 since:2026-11-20{Enter}');
+    await waitFor(() => expect(lastList(calls).query.get('q')).toBe('model:small-1 tier:1'));
+    const last = lastList(calls);
     expect(last.query.get('since')).toBe('2026-11-20T00:00:00Z');
-    expect(last.query.get('status')).toBeNull();
-    expect(window.location.hash).toContain('tier=2');
+    expect(last.query.get('model')).toBeNull();
+    expect(last.query.get('tier')).toBeNull();
+    expect(window.location.hash).toBe('#/calls?q=model%3Asmall-1%20tier%3A1&since=2026-11-20');
 
     await user.clear(filter);
     await user.type(filter, `${B}{Enter}`);
-    expect(window.location.hash).toBe(`#/calls/${B}?model=small-1&tier=2&since=2026-11-20`);
+    expect(window.location.hash).toBe(`#/calls/${B}?q=model%3Asmall-1%20tier%3A1&since=2026-11-20`);
   });
 
   it('clears a typed call id from the field once its call opens, so closing it leaves the filters only', async () => {
@@ -96,7 +101,8 @@ describe('calls', () => {
     const field = () => screen.getByLabelText('Filter or call id') as HTMLInputElement;
     expect(field().value).toBe('model:large-1');
 
-    await user.type(field(), ` ${A}{Enter}`);
+    await user.clear(field());
+    await user.type(field(), `${A}{Enter}`);
     expect(window.location.hash).toBe(`#/calls/${A}?model=large-1`);
     expect(await screen.findByText('Where is my order 1042?')).toBeTruthy();
     expect(field().value).toBe('model:large-1');
@@ -105,9 +111,9 @@ describe('calls', () => {
     expect(window.location.hash).toBe('#/calls?model=large-1');
     expect(field().value).toBe('model:large-1');
 
-    // Adding a filter now keeps the closed call closed.
+    // Adding a filter now keeps the closed call closed, and writes the link in the new form.
     await user.type(field(), ' vendor:fake-b{Enter}');
-    expect(window.location.hash).toBe('#/calls?model=large-1&vendor=fake-b');
+    expect(window.location.hash).toBe('#/calls?q=model%3Alarge-1%20vendor%3Afake-b');
   });
 
   it('marks a sensitive call with a lock and a refused call in amber, and dates a call older than today', async () => {
@@ -136,9 +142,9 @@ describe('calls', () => {
     expect(screen.getByRole('button', { name: 'Failed' }).getAttribute('aria-pressed')).toBe('true');
 
     await user.click(screen.getByRole('button', { name: 'All' }));
-    expect(window.location.hash).toBe('#/calls?model=large-1');
+    expect(window.location.hash).toBe('#/calls?q=model%3Alarge-1');
     expect(await screen.findByRole('link', { name: /support\.reply/ })).toBeTruthy();
-    expect(calls.filter((c) => c.path === '/admin/v1/calls').at(-1)!.query.get('model')).toBe('large-1');
+    expect(lastList(calls).query.get('q')).toBe('model:large-1');
     expect(screen.getByRole('button', { name: 'All' }).getAttribute('aria-pressed')).toBe('true');
   });
 
@@ -161,7 +167,8 @@ describe('calls', () => {
   it('keeps a failed attempt as asked by status:error, which is an attempt\'s', async () => {
     const { calls } = renderWithApp({ routes, hash: '#/calls?status=error' });
     await screen.findAllByRole('link', { name: /support\.reply/ });
-    expect(calls.filter((c) => c.path === '/admin/v1/calls').at(-1)!.query.get('status')).toBe('error');
+    expect(lastList(calls).query.get('q')).toBe('status:error');
+    expect(lastList(calls).query.get('status')).toBeNull();
     expect(screen.getByRole('button', { name: 'Failed' }).getAttribute('aria-pressed')).toBe('false');
     expect(screen.getByRole('button', { name: 'All' }).getAttribute('aria-pressed')).toBe('false');
   });
@@ -228,9 +235,9 @@ describe('calls', () => {
 
     const filter = screen.getByLabelText('Filter or call id');
     await user.clear(filter);
-    await user.type(filter, 'support.reply{Enter}'); // free text is the operation's name
+    await user.type(filter, 'op:support.reply{Enter}');
     expect(await screen.findByText('No calls match these filters.')).toBeTruthy();
-    expect(window.location.hash).toBe('#/calls?operation=support.reply');
+    expect(window.location.hash).toBe('#/calls?q=op%3Asupport.reply');
   });
 
   it('shows a failed list with a retry', async () => {
@@ -247,6 +254,241 @@ describe('calls', () => {
     fail = false;
     await user.click(screen.getByRole('button', { name: 'Try again' }));
     expect(await screen.findByRole('link', { name: /support\.classify/ })).toBeTruthy();
+  });
+});
+
+describe('calls: the filter grammar', () => {
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-11-23T12:00:00Z'));
+  });
+  afterEach(() => vi.useRealTimers());
+
+  const field = () => screen.getByLabelText('Filter or call id') as HTMLInputElement;
+
+  it('sends the filter text as q', async () => {
+    const { user, calls } = renderWithApp({ routes, hash: '#/calls' });
+    await screen.findAllByRole('link', { name: /support\.reply/ });
+    expect(field().placeholder).toBe('Filter, e.g. vendor:fake-a -status:ok cost:>0.01 (tier counts from 0)');
+
+    await user.type(field(), 'vendor:fake-a -status:ok{Enter}');
+    await waitFor(() => expect(lastList(calls).query.get('q')).toBe('vendor:fake-a -status:ok'));
+    expect(lastList(calls).query.has('vendor')).toBe(false);
+    expect(lastList(calls).query.has('status')).toBe(false);
+    expect(window.location.hash).toBe('#/calls?q=vendor%3Afake-a%20-status%3Aok');
+
+    // The text stays as typed: a key twice, in its order, with the window first.
+    await user.clear(field());
+    await user.type(field(), 'since:2026-11-20 cost:>0.01 cost:<1{Enter}');
+    await waitFor(() => expect(lastList(calls).query.get('q')).toBe('cost:>0.01 cost:<1'));
+    expect(lastList(calls).query.get('since')).toBe('2026-11-20T00:00:00Z');
+    expect(window.location.hash).toBe('#/calls?q=cost%3A%3E0.01%20cost%3A%3C1&since=2026-11-20');
+    expect(field().value).toBe('since:2026-11-20 cost:>0.01 cost:<1');
+  });
+
+  it('reads the drill-through link', async () => {
+    const { calls } = renderWithApp({
+      routes,
+      hash: '#/calls?q=vendor%3Afake-a%20-status%3Aok&since=2026-11-24T10%3A00%3A00Z&until=2026-11-24T11%3A00%3A00Z',
+    });
+    await screen.findAllByRole('link', { name: /support\.reply/ });
+    const first = calls.find((c) => c.path === '/admin/v1/calls')!;
+    expect(first.query.get('q')).toBe('vendor:fake-a -status:ok');
+    expect(first.query.get('since')).toBe('2026-11-24T10:00:00Z');
+    expect(first.query.get('until')).toBe('2026-11-24T11:00:00Z');
+    expect(field().value).toBe('vendor:fake-a -status:ok since:2026-11-24T10:00:00Z until:2026-11-24T11:00:00Z');
+  });
+
+  it('old facet links still work', async () => {
+    const { user, calls } = renderWithApp({ routes, hash: '#/calls?operation=support.reply&tier=2&since=2026-11-20' });
+    await screen.findAllByRole('link', { name: /support\.reply/ });
+    const first = calls.find((c) => c.path === '/admin/v1/calls')!;
+    expect(first.query.get('q')).toBe('operation:support.reply tier:1'); // the link's tier counts from 1, the grammar's from 0
+    expect(first.query.get('since')).toBe('2026-11-20T00:00:00Z');
+    expect(first.query.has('operation')).toBe(false);
+    expect(first.query.has('tier')).toBe(false);
+    expect(field().value).toBe('operation:support.reply tier:1 since:2026-11-20');
+
+    await user.type(field(), '{Enter}');
+    expect(window.location.hash).toBe('#/calls?q=operation%3Asupport.reply%20tier%3A1&since=2026-11-20');
+  });
+
+  it("a 400 shows the server's message and keeps the rows", async () => {
+    const message = 'unknown key colour; the keys are attempt, cache, caller';
+    const strict: FixtureRoute = {
+      method: 'GET',
+      path: '/admin/v1/calls',
+      reply: (req) => (req.query.get('q')
+        ? { status: 400, body: { error: { code: 'invalid', message: req.query.get('q') === 'support.reply' ? 'support.reply is not key:value' : message } } }
+        : { body: { calls: [A2, A1, B1], next_cursor: '' } }),
+    };
+    const { user } = renderWithApp({ routes: [strict], hash: '#/calls' });
+    await screen.findAllByRole('link', { name: /support\.reply/ });
+
+    await user.type(field(), 'colour:red{Enter}');
+    expect((await screen.findByRole('alert')).textContent).toBe(message);
+    expect(screen.getByRole('link', { name: /support\.reply/ })).toBeTruthy();
+    expect(screen.getByRole('link', { name: /support\.classify/ })).toBeTruthy();
+    expect(field().value).toBe('colour:red');
+    expect(field().getAttribute('aria-invalid')).toBe('true');
+
+    // A bare word is no longer an operation's name: it goes in q, and the server says why not.
+    await user.clear(field());
+    await user.type(field(), 'support.reply{Enter}');
+    await waitFor(() => expect(screen.getByRole('alert').textContent).toBe('support.reply is not key:value'));
+    expect(screen.getByRole('link', { name: /support\.classify/ })).toBeTruthy();
+
+    await user.clear(field());
+    await user.type(field(), '{Enter}');
+    await waitFor(() => expect(screen.queryByRole('alert')).toBeNull());
+  });
+
+  it('checks since and until before sending', async () => {
+    const { user, calls } = renderWithApp({ routes, hash: '#/calls' });
+    await screen.findAllByRole('link', { name: /support\.reply/ });
+    const before = calls.length;
+    await user.type(field(), 'vendor:fake-a since:yesterday{Enter}');
+    expect((await screen.findByRole('alert')).textContent).toBe('since takes a date (2026-11-20) or a time.');
+    expect(window.location.hash).toBe('#/calls');
+    expect(calls.slice(before).some((c) => c.path === '/admin/v1/calls')).toBe(false);
+  });
+
+  it('shows tier, attempt, cache and TTFT', async () => {
+    const B2 = row({ id: B, call_id: B, operation: 'support.classify', model: 'small-1', vendor: 'fake-b', started_at: '2026-11-23T11:50:00Z', cache_status: 'hit', stream: true, ttft_ms: 420 });
+    const list: FixtureRoute = { method: 'GET', path: '/admin/v1/calls', reply: () => ({ body: { calls: [A2, A1, B2], next_cursor: '' } }) };
+    renderWithApp({ routes: [list], hash: '#/calls' });
+    const [a, b] = await screen.findAllByRole('link', { name: /support\.(reply|classify)/ });
+
+    const head = document.querySelector('.ctr.th')!;
+    expect([...head.children].map((c) => c.textContent)).toEqual(
+      ['Time', 'Operation', 'Model', 'Vendor', 'Tier', 'Attempt', 'Cache', 'TTFT', 'Cost', 'Latency', 'Status'],
+    );
+    expect(within(head as HTMLElement).getByText('Tier').getAttribute('title')).toBe('Counted from 1. In a filter, tier counts from 0.');
+
+    const cell = (r: HTMLElement, c: string) => r.querySelector(`.${c}`)?.textContent;
+    expect(cell(a, 'c-tier')).toBe('2'); // ledger tier 1: a filter would say tier:1
+    expect(cell(a, 'c-att')).toBe('2');
+    expect(within(a.querySelector<HTMLElement>('.c-att')!).getByTitle('Fell back after 2 attempts')).toBeTruthy();
+    expect(cell(a, 'c-cache')).toBe('-');  // off
+    expect(cell(a, 'c-ttft')).toBe('-');   // not streamed
+    expect(cell(b, 'c-tier')).toBe('1');
+    expect(cell(b, 'c-att')).toBe('1');
+    expect(b.querySelector('.c-att .fbk')).toBeNull();
+    expect(cell(b, 'c-cache')).toBe('hit');
+    expect(cell(b, 'c-ttft')).toBe('420 ms');
+  });
+
+  it('attempts open under the chevron', async () => {
+    const { user } = renderWithApp({ routes, hash: '#/calls' });
+    await screen.findAllByRole('link', { name: /support\.reply/ });
+
+    expect(screen.getAllByRole('button', { name: 'Show attempts' })).toHaveLength(1); // only call A has two rows
+    const chevron = screen.getByRole('button', { name: 'Show attempts' });
+    expect(chevron.getAttribute('aria-expanded')).toBe('false');
+    expect(document.querySelectorAll('.ctr.sub')).toHaveLength(0);
+
+    await user.click(chevron);
+    expect(window.location.hash).toBe('#/calls'); // the chevron opens the attempts, not the call
+    expect(chevron.getAttribute('aria-expanded')).toBe('true');
+    expect(chevron.getAttribute('aria-label')).toBe('Hide attempts');
+    const subs = [...document.querySelectorAll<HTMLElement>('.ctr.sub')];
+    expect(subs.map((r) => [r.querySelector('.c-att')?.textContent, r.querySelector('.c-tier')?.textContent, r.querySelector('.c-vendor')?.textContent]))
+      .toEqual([['1', '1', 'fake-a'], ['2', '2', 'fake-b']]);
+    expect(subs[0].querySelector('.c-st')?.textContent).toBe('Empty answer');
+    expect(subs[0].querySelector('.c-cost')?.textContent).toBe('$0.0040');
+    expect(subs[0].querySelector('.c-lat')?.textContent).toBe('180 ms');
+    expect(subs[1].querySelector('.c-st')?.textContent).toBe('Success');
+
+    await user.click(subs[0]);
+    expect(window.location.hash).toBe(`#/calls/${A}`);
+
+    await user.click(screen.getByRole('button', { name: 'Hide attempts' }));
+    expect(document.querySelectorAll('.ctr.sub')).toHaveLength(0);
+  });
+
+  it('a typed call id opens the call', async () => {
+    const { user, calls } = renderWithApp({ routes, hash: '#/calls?q=vendor%3Afake-a' });
+    await screen.findAllByRole('link', { name: /support\.reply/ });
+    await user.clear(field());
+    await user.type(field(), `${C.toUpperCase()}{Enter}`);
+    expect(window.location.hash).toBe(`#/calls/${C}?q=vendor%3Afake-a`);
+    expect(await screen.findByText('Not stored')).toBeTruthy();
+    expect(calls.some((c) => c.path === '/admin/v1/calls' && (c.query.get('q') ?? '').toLowerCase().includes(C))).toBe(false);
+    expect(lastList(calls).query.get('q')).toBe('vendor:fake-a');
+  });
+});
+
+describe('call panel: trace', () => {
+  const TRACE = '4bf92f3577b34da6a3ce929d0e0e4736';
+  const traced = [A1, A2].map((r) => ({ ...r, trace_id: TRACE }));
+  const C2 = { ...C1, trace_id: '00f067aa0ba902b700f067aa0ba902b7' };
+  const settings = (status: number, spec: unknown, version = 3): FixtureRoute => ({
+    method: 'GET',
+    path: '/admin/v1/objects/settings/project',
+    reply: () => (status === 200
+      ? { body: { kind: 'settings', name: 'project', version, spec } }
+      : { status, body: { error: { code: 'internal', message: 'The settings store is not reachable.' } } }),
+  });
+  const traceRoutes = (s: FixtureRoute): FixtureRoute[] => [
+    s,
+    { method: 'GET', path: '/admin/v1/calls', reply: () => ({ body: { calls: [traced[1], traced[0], C2], next_cursor: '' } }) },
+    { method: 'GET', path: `/admin/v1/calls/${A}`, reply: () => ({ body: { call_id: A, attempts: traced } }) },
+    { method: 'GET', path: `/admin/v1/calls/${A}/capture`, reply: () => ({ body: CAPTURE }) },
+    { method: 'GET', path: `/admin/v1/calls/${C}`, reply: () => ({ body: { call_id: C, attempts: [C2] } }) },
+  ];
+  const line = () => document.querySelector('.ptrace') as HTMLElement;
+
+  it('shows the trace id and Open trace', async () => {
+    const { calls } = renderWithApp({
+      routes: traceRoutes(settings(200, { observability: { trace_url: 'http://localhost:16686/trace/{trace_id}' } })),
+      hash: `#/calls/${A}`,
+    });
+    const link = await screen.findByRole('link', { name: 'Open trace' });
+    expect(link.getAttribute('href')).toBe(`http://localhost:16686/trace/${TRACE}`);
+    expect(link.getAttribute('target')).toBe('_blank');
+    expect(link.getAttribute('rel')).toBe('noopener noreferrer');
+    expect(within(line()).getByText(TRACE).classList.contains('mono')).toBe(true);
+    expect(within(line()).getByText('Trace')).toBeTruthy();
+
+    // The screen reads the settings once, not once per call.
+    window.location.hash = `#/calls/${C}`;
+    await screen.findByText('Not stored'); // call C's panel
+    expect(within(line()).getByText(C2.trace_id)).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'Open trace' }).getAttribute('href')).toBe(`http://localhost:16686/trace/${C2.trace_id}`);
+    expect(calls.filter((c) => c.path === '/admin/v1/objects/settings/project')).toHaveLength(1);
+  });
+
+  it('no trace link without a template', async () => {
+    renderWithApp({ routes: traceRoutes(settings(200, {}, 0)), hash: `#/calls/${A}` });
+    expect(await screen.findByText(TRACE)).toBeTruthy();
+    expect(within(line()).getByRole('button', { name: 'Copy trace id' })).toBeTruthy();
+    expect(line().querySelector('a')).toBeNull();
+    expect(line().textContent).toBe(`Trace${TRACE}Copy`);
+  });
+
+  it('copies the trace id', async () => {
+    const { user } = renderWithApp({ routes: traceRoutes(settings(200, {}, 0)), hash: `#/calls/${A}` });
+    await user.click(await screen.findByRole('button', { name: 'Copy trace id' }));
+    expect(await navigator.clipboard.readText()).toBe(TRACE);
+    expect(within(line()).getByText('Copied')).toBeTruthy();
+  });
+
+  it('a template that is not http or https gets no link', async () => {
+    renderWithApp({ routes: traceRoutes(settings(200, { observability: { trace_url: 'javascript:alert(1)/{trace_id}' } })), hash: `#/calls/${A}` });
+    expect(await screen.findByText(TRACE)).toBeTruthy();
+    await screen.findByText('Where is my order 1042?');
+    expect(line().querySelector('a')).toBeNull();
+    expect(screen.queryByRole('link', { name: 'Open trace' })).toBeNull();
+  });
+
+  it('a failed settings read still shows the panel', async () => {
+    const { calls } = renderWithApp({ routes: traceRoutes(settings(500, {})), hash: `#/calls/${A}` });
+    expect(await screen.findByText('Where is my order 1042?')).toBeTruthy();
+    await waitFor(() => expect(calls.some((c) => c.path === '/admin/v1/objects/settings/project')).toBe(true));
+    expect(within(line()).getByText(TRACE)).toBeTruthy();
+    expect(line().querySelector('a')).toBeNull();
+    expect(screen.queryByText('The settings store is not reachable.')).toBeNull();
+    expect(screen.getAllByRole('link', { name: /support\.reply|agents\.plan/ })).toHaveLength(2); // the list still works
   });
 });
 
