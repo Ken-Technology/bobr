@@ -1215,4 +1215,93 @@ public class RulesTests
         Assert.Equal(0, await client.FlushAsync(Ct));
         Assert.Equal([100, 1], batches); // the first request's 100 rows were dropped, the last one posted
     }
+
+    // ScoreWarnings records the score warning lines Trace writes while it listens.
+    sealed class ScoreWarnings : TraceListener
+    {
+        readonly List<string> _lines = [];
+
+        public ScoreWarnings() => Trace.Listeners.Add(this);
+
+        public List<string> Lines
+        {
+            get
+            {
+                lock (_lines)
+                {
+                    return [.. _lines];
+                }
+            }
+        }
+
+        public override void TraceEvent(TraceEventCache? eventCache, string source, TraceEventType eventType, int id, string? format, params object?[]? args)
+        {
+            var line = args is null || format is null ? format : string.Format(System.Globalization.CultureInfo.InvariantCulture, format, args);
+            if (eventType == TraceEventType.Warning && line is not null && line.StartsWith("bobr: score", StringComparison.Ordinal))
+            {
+                lock (_lines)
+                {
+                    _lines.Add(line);
+                }
+            }
+        }
+
+        public override void Write(string? message)
+        {
+        }
+
+        public override void WriteLine(string? message)
+        {
+        }
+
+        protected override void Dispose(bool disposing)
+        {
+            Trace.Listeners.Remove(this);
+            base.Dispose(disposing);
+        }
+    }
+
+    [Fact]
+    public async Task ScorePostsTheBodyOfR19()
+    {
+        const string stored = """{"id":"s1","call_id":"c","name":"n","value":1,"state":"scored","source":"feedback","external_id":"e","created_at":"2026-11-24T10:03:00Z","rubric":"later"}""";
+        var bobr = new FakeBobr { Gateway = (_, _) => Task.FromResult(FakeHandler.Json($$"""{"scores":[{{stored}}]}""")) };
+        using var client = bobr.Client();
+        var result = await client.ScoreAsync("c", new ScoreInput("n", Value: 1, ExternalId: "e"), Ct);
+        Assert.True(result.Ok);
+        Assert.Null(result.Error);
+        Assert.True(JsonNode.DeepEquals(JsonNode.Parse(stored), result.Score), $"the score as bobr sent it: {result.Score}");
+        var seen = Assert.Single(bobr.Handler.Seen);
+        Assert.EndsWith("/v1/scores", seen.Url);
+        Assert.Equal("Bearer k", seen.Authorization);
+        Assert.Equal("application/json", seen.Request.Content!.Headers.ContentType!.MediaType);
+        Assert.True(JsonNode.DeepEquals(JsonNode.Parse("""{"scores":[{"call_id":"c","name":"n","value":1,"external_id":"e"}]}"""), seen.Body),
+            $"body {seen.Body}");
+        Assert.False(seen.Body!["scores"]![0]!.AsObject().ContainsKey("comment"));
+    }
+
+    [Fact]
+    public async Task ScoreReturnsAndNeverThrowsWhenBobrCannotBeReached()
+    {
+        using var warnings = new ScoreWarnings();
+        var bobr = new FakeBobr { Up = false };
+        using var client = bobr.Client();
+        var result = await client.ScoreAsync("c", new ScoreInput("n", Value: 0, Comment: "private words"), Ct);
+        Assert.False(result.Ok);
+        Assert.Null(result.Score);
+        Assert.Equal(("gateway_unreachable", 0), (result.Error!.Code, result.Error.Status));
+        Assert.Equal(1, bobr.Count("http://bobr.test/v1/scores")); // sent once
+        var line = Assert.Single(warnings.Lines);
+        Assert.Equal("bobr: score failed: gateway_unreachable (0)", line);
+        Assert.DoesNotContain("private words", line);
+
+        bobr.Up = true;
+        bobr.Gateway = Answer(HttpStatusCode.BadRequest, """{"error":{"code":"invalid","message":"scores[0]: set value or choice"}}""", "application/json");
+        result = await client.ScoreAsync("c", new ScoreInput("n"), Ct);
+        Assert.Equal(("invalid", 400), (result.Error!.Code, result.Error.Status));
+
+        using var cancelled = new CancellationTokenSource();
+        await cancelled.CancelAsync();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => client.ScoreAsync("c", new ScoreInput("n", Value: 1), cancelled.Token));
+    }
 }

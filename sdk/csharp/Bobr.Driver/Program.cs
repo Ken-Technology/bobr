@@ -125,6 +125,14 @@ async Task<JsonObject> Handle(JsonObject m)
                 throw outcome.Error; // answered as a failed method
             }
             return new JsonObject { ["ok"] = true, ["inserted"] = outcome.Inserted, ["duplicates"] = outcome.Duplicates };
+        case "score":
+            var score = await client.ScoreAsync((string)m["call_id"]!, new ScoreInput((string)m["name"]!, (double?)m["value"], (string?)m["choice"],
+                (string?)m["comment"], (string?)m["external_id"]));
+            if (!score.Ok)
+            {
+                throw score.Error!; // answered as a failed method
+            }
+            return new JsonObject { ["ok"] = true, ["score"] = score.Score };
         default:
             return new JsonObject { ["ok"] = false, ["error"] = new JsonObject { ["code"] = "driver", ["message"] = $"unknown op {op}", ["status"] = 0 } };
     }

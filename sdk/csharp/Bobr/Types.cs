@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
 
 namespace Bobr;
@@ -337,6 +338,14 @@ public sealed record Outcome(string Name)
 
 /// <summary>What bobr stored. Error is set, and both counts are 0, when the outcome was not stored.</summary>
 public sealed record OutcomeResult(int Inserted, int Duplicates, BobrException? Error = null);
+
+/// <summary>One score on a call (R19): set Value or Choice, not both. The comment is sealed at rest and never logged;
+/// a repeat with the same ExternalId replaces the score.</summary>
+public sealed record ScoreInput(string Name, double? Value = null, string? Choice = null, string? Comment = null, string? ExternalId = null);
+
+/// <summary>The score as bobr stored it, its JSON as bobr sent it (snake_case, R14), when Ok; else the error that kept
+/// it from being stored.</summary>
+public sealed record ScoreResult(bool Ok, JsonObject? Score, BobrException? Error);
 
 // Wire holds the one JSON setup that reads bobr's snake_case JSON.
 static class Wire
