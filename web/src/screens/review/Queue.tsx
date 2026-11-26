@@ -4,12 +4,13 @@
 // The review queue: what bobr would not decide alone, open items first. An admin accepts an item, an
 // editor rejects one; each asks for a reason. Every value of an item comes from outside bobr, so it is
 // shown as text and cut.
-import { useState } from 'react';
+import { type ReactNode, useState } from 'react';
 import { api, ApiError } from '../../api/client';
 import { ago } from '../../lib/format';
 import { can, useSession } from '../../session/session';
 import { Button, Card, EmptyState, ErrorState, Field, Pill, Segmented, Status } from '../../ui/kit';
 import { useApi } from '../../lib/useApi';
+import { href } from '../../shell/route';
 import { headerProblem } from '../registry/registry';
 import { cut, detailLines, detailsOf, kindTone, sortItems, type StatusChoice, statusOf, suggestionsOf } from './review';
 import type { ReviewItem, ReviewList, ReviewResult } from './types';
@@ -31,11 +32,94 @@ function refusal(e: unknown): string {
   return e instanceof ApiError ? e.message : 'Something went wrong.';
 }
 
+const Mono = ({ text }: { text: string }) => <span className="mono">{text}</span>;
+
+// AcceptNote says what accepting an item does, from its details. A clause whose detail is missing is left out.
+function AcceptNote({ item }: { item: ReviewItem }) {
+  const d = detailsOf(item);
+  const raw = (k: string) => (typeof d[k] === 'string' && d[k] ? (d[k] as string) : undefined);
+  const v = (k: string) => {
+    const s = raw(k);
+    return s === undefined ? undefined : cut(s);
+  };
+  const [vendor, id, source, current, model, date] = [v('vendor'), v('id'), v('source'), v('current'), v('model'), v('release_date')];
+  const family = raw('family');
+  const fam = family ? <>family <Mono text={cut(family)} /></> : 'the family';
+  const page = family && <a className="link" href={href('families', family)}>the family page</a>;
+  const closes = 'Accepting closes this item and changes nothing else';
+  let note: ReactNode;
+  switch (item.kind) {
+    case 'unmatched':
+      note = (
+        <>
+          Accepting maps {vendor ? <><Mono text={vendor} />'s id</> : 'the id'}{id && <> <Mono text={id} /></>} to the identity you pick
+          {vendor && <>, in vendor <Mono text={vendor} />'s catalog map</>} (one audited change), then closes the item.
+        </>
+      );
+      break;
+    case 'guard':
+      note = (
+        <>
+          Accepting runs {source ? <>source <Mono text={source} /></> : 'its source'} again with its guards skipped. Every other open
+          guard item of this source is accepted with it. If the run does not finish, the item stays open.
+        </>
+      );
+      break;
+    case 'hold':
+      note = (
+        <>
+          {closes}
+          {(current || model) && <>: {fam}{current && <> stays on <Mono text={current} /></>}{current && model && ' and'}{model && <> does not move to <Mono text={model} /></>}</>}.
+          {' '}bobr checks again after each catalog run and opens a new item while {model ? <Mono text={model} /> : 'the model'} is still held.
+          {page && <> To move the family anyway, use Move on {page}.</>}
+        </>
+      );
+      break;
+    case 'tie':
+      note = (
+        <>
+          {closes}: {fam}{current && <> stays on <Mono text={current} /> and</>} moves to neither model{date && <> released on <Mono text={date} /></>}.
+          {' '}bobr opens a new item after the next catalog run while the tie lasts.
+          {page && <> To pick one, use Move on {page}.</>}
+        </>
+      );
+      break;
+    case 'conflict': {
+      const [kept, keptBy, refused, refusedBy] = [v('kept'), v('kept_by'), v('refused'), v('refused_by')];
+      note = (
+        <>
+          Accepting closes this item and keeps the link bobr kept{kept && <>: <Mono text={kept} />{keptBy && <> (linked by <Mono text={keptBy} />)</>}</>}
+          {refused && <>, not <Mono text={refused} />{refusedBy && <> (linked by <Mono text={refusedBy} />)</>}</>}. Nothing else changes. A later
+          catalog run that sees the two links disagree again opens a new item.
+        </>
+      );
+      break;
+    }
+    case 'probe':
+      note = (
+        <>
+          {closes}
+          {model && <>: {fam} does not move to <Mono text={model} /> until a probe{vendor && <> on <Mono text={vendor} /></>} passes</>}.
+          {' '}bobr probes again the next day (UTC), and the next failed probe opens a new item.
+        </>
+      );
+      break;
+    default:
+      return null;
+  }
+  return (
+    <p className="muted rv-plain">
+      {note}
+      {item.project === '' && ' It needs the admin role in the catalog admin project.'}
+    </p>
+  );
+}
+
 // Decide is the inline form that accepts or rejects one item.
 function Decide({ item, action, onDone }: { item: ReviewItem; action: Action; onDone(): void }) {
   const unmatched = action === 'accept' && item.kind === 'unmatched';
+  const alias = unmatched && detailsOf(item).reason === 'moving alias';
   const suggestions = suggestionsOf(item);
-  const source = detailsOf(item).source;
   const [pick, setPick] = useState<string | null>(suggestions[0] ?? null); // null is Another identity
   const [typed, setTyped] = useState('');
   const [reason, setReason] = useState('');
@@ -68,6 +152,17 @@ function Decide({ item, action, onDone }: { item: ReviewItem; action: Action; on
     }
   };
 
+  if (alias) {
+    // The server refuses to map a moving alias, so its Accept form only says why.
+    return (
+      <div className="rv-form" role="group" aria-label={`${label} ${cut(item.subject)}`}>
+        <p className="muted rv-plain">
+          <Mono text={cut(item.subject)} /> is a moving alias: its target changes without notice, so it cannot be mapped. Reject it instead.
+        </p>
+      </div>
+    );
+  }
+
   return (
     <form
       className="rv-form"
@@ -77,6 +172,7 @@ function Decide({ item, action, onDone }: { item: ReviewItem; action: Action; on
         void submit();
       }}
     >
+      {action === 'accept' && <AcceptNote item={item} />}
       {unmatched && (
         <fieldset className="rv-pick">
           <legend>Identity</legend>
@@ -105,12 +201,6 @@ function Decide({ item, action, onDone }: { item: ReviewItem; action: Action; on
           />
           {problems.identity && <div className="field-err">{problems.identity}</div>}
         </fieldset>
-      )}
-      {action === 'accept' && item.kind === 'guard' && (
-        <p className="muted rv-plain">
-          Accepting runs {typeof source === 'string' && source ? <>source <span className="mono">{cut(source)}</span></> : 'its source'} again
-          with its guards skipped. It needs the admin role in the catalog admin project.
-        </p>
       )}
       <div className="rv-fields">
         <Field label="Reason" error={problems.reason}>
@@ -190,11 +280,10 @@ function Item({ item, admin, editor, onDone }: { item: ReviewItem; admin: boolea
 
 export function Queue({ query }: { query: URLSearchParams }) {
   const session = useSession();
-  const list = useApi<ReviewList>('/admin/v1/catalog/review');
-  const all = statusOf(query) === 'all';
+  const list = useApi<ReviewList>('/admin/v1/catalog/review', { status: statusOf(query) });
   if (list.error) return <ErrorState error={list.error} onRetry={list.reload} />;
   if (!list.data) return null;
-  const items = sortItems(list.data.items ?? []).filter((i) => all || i.status === 'open');
+  const items = sortItems(list.data.items ?? []);
   if (!items.length) {
     return (
       <EmptyState title="Nothing to review.">

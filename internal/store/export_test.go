@@ -54,3 +54,6 @@ func SetPreviewCaps(t testing.TB, timeout time.Duration, maxRows int) {
 	previewTimeout, previewMaxRows = timeout, maxRows
 	t.Cleanup(func() { previewTimeout, previewMaxRows = oldTimeout, oldRows })
 }
+
+// RequeueStaleRowsQuery is the statement RequeueStaleRows runs, with its arguments.
+var RequeueStaleRowsQuery = requeueStaleRows

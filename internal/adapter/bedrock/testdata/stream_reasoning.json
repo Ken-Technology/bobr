@@ -1,0 +1,21 @@
+{
+  "frames": [
+    {"headers": {":message-type": "event", ":event-type": "messageStart", ":content-type": "application/json"},
+     "payload": {"p": "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRS", "role": "assistant"}},
+    {"headers": {":message-type": "event", ":event-type": "contentBlockDelta", ":content-type": "application/json"},
+     "payload": {"contentBlockIndex": 0, "delta": {"reasoningContent": {"text": "The user greets me."}}, "p": "abcdefghij"}},
+    {"headers": {":message-type": "event", ":event-type": "contentBlockDelta", ":content-type": "application/json"},
+     "payload": {"contentBlockIndex": 0, "delta": {"reasoningContent": {"signature": "EqoBCkgIARABGAIiQHx0c2lnbmF0dXJl"}}, "p": "abcdefghijklmnopqrstuvwxyz"}},
+    {"headers": {":message-type": "event", ":event-type": "contentBlockStop", ":content-type": "application/json"},
+     "payload": {"contentBlockIndex": 0, "p": "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOP"}},
+    {"headers": {":message-type": "event", ":event-type": "contentBlockDelta", ":content-type": "application/json"},
+     "payload": {"contentBlockIndex": 1, "delta": {"text": "Hi there."}, "p": "abcdefghijklmnopqrstuvwxyzABCD"}},
+    {"headers": {":message-type": "event", ":event-type": "contentBlockStop", ":content-type": "application/json"},
+     "payload": {"contentBlockIndex": 1, "p": "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOP"}},
+    {"headers": {":message-type": "event", ":event-type": "messageStop", ":content-type": "application/json"},
+     "payload": {"p": "abcdefghijklmnopqrstuvwxyzABCDEFGHIJK", "stopReason": "end_turn"}},
+    {"headers": {":message-type": "event", ":event-type": "metadata", ":content-type": "application/json"},
+     "payload": {"metrics": {"latencyMs": 655}, "p": "abcdefghijklm",
+       "usage": {"inputTokens": 20, "outputTokens": 48, "totalTokens": 68}}}
+  ]
+}

@@ -1,0 +1,24 @@
+{
+  "frames": [
+    {"headers": {":message-type": "event", ":event-type": "messageStart", ":content-type": "application/json"},
+     "payload": {"p": "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRS", "role": "assistant"}},
+    {"headers": {":message-type": "event", ":event-type": "contentBlockDelta", ":content-type": "application/json"},
+     "payload": {"contentBlockIndex": 0, "delta": {"text": "Let me look."}, "p": "abcdefghijklmnopqrstu"}},
+    {"headers": {":message-type": "event", ":event-type": "contentBlockStop", ":content-type": "application/json"},
+     "payload": {"contentBlockIndex": 0, "p": "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOP"}},
+    {"headers": {":message-type": "event", ":event-type": "contentBlockStart", ":content-type": "application/json"},
+     "payload": {"contentBlockIndex": 1, "p": "abcdefghijklmnopqrstuvw",
+       "start": {"toolUse": {"name": "find_order", "toolUseId": "tooluse_kZJMlvQmRJ6eAyJE5GIl7Q"}}}},
+    {"headers": {":message-type": "event", ":event-type": "contentBlockDelta", ":content-type": "application/json"},
+     "payload": {"contentBlockIndex": 1, "delta": {"toolUse": {"input": "{\"order_id\":"}}, "p": "abcdefghijklmnopq"}},
+    {"headers": {":message-type": "event", ":event-type": "contentBlockDelta", ":content-type": "application/json"},
+     "payload": {"contentBlockIndex": 1, "delta": {"toolUse": {"input": " \"A-1001\"}"}}, "p": "abcdefghijklmnopqrstuvwxyzAB"}},
+    {"headers": {":message-type": "event", ":event-type": "contentBlockStop", ":content-type": "application/json"},
+     "payload": {"contentBlockIndex": 1, "p": "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOP"}},
+    {"headers": {":message-type": "event", ":event-type": "messageStop", ":content-type": "application/json"},
+     "payload": {"p": "abcdefghijklmnopqrstuvwxyzABCDEFGHIJK", "stopReason": "tool_use"}},
+    {"headers": {":message-type": "event", ":event-type": "metadata", ":content-type": "application/json"},
+     "payload": {"metrics": {"latencyMs": 803}, "p": "abcdefghijklm",
+       "usage": {"inputTokens": 340, "outputTokens": 61, "totalTokens": 401}}}
+  ]
+}

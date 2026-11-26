@@ -1,0 +1,9 @@
+{
+  "frames": [
+    {"headers": {":message-type": "event", ":event-type": "messageStart", ":content-type": "application/json"},
+     "payload": {"p": "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRS", "role": "assistant"}},
+    {"headers": {":message-type": "event", ":event-type": "contentBlockDelta", ":content-type": "application/json"},
+     "payload": {"contentBlockIndex": 0, "delta": {"text": "Hel"}, "p": "abcdefghijklmnopqrstuvwxyzABCD"}},
+    {"headers": {":message-type": "error", ":error-code": "InternalFailure", ":error-message": "The request processing has failed because of an unknown error."}}
+  ]
+}

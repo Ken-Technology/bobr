@@ -7,7 +7,9 @@ import { randomBytes } from "node:crypto";
 import { createInterface } from "node:readline";
 import * as otel from "@opentelemetry/api";
 import { AsyncLocalStorageContextManager } from "@opentelemetry/context-async-hooks";
-import { Bobr, BobrError, Prompt, type CallRequest, type CallResult, type PrivacyNeed, type ResolvedPrompt } from "../src/index.js";
+import {
+  Bobr, BobrError, Prompt, type CallInfo, type CallRequest, type CallResult, type CallScope, type EvalItem, type PrivacyNeed, type ResolvedPrompt,
+} from "../src/index.js";
 
 // A context manager makes the active span real, as an app's OpenTelemetry SDK does (R15).
 otel.context.setGlobalContextManager(new AsyncLocalStorageContextManager().enable());
@@ -60,6 +62,27 @@ function wire(r: CallResult): Msg {
   };
 }
 
+// scope is the operation and scope fields of an evaluate or ocr message (R18).
+function scope(m: Msg): CallScope {
+  return {
+    operation: m.operation, model: m.model, tenant: m.tenant, entity: m.entity, unit: m.unit, session: m.session,
+    run: m.run, variant: m.variant, traceparent: m.traceparent,
+  };
+}
+
+// info is the call fields of an evaluate or ocr answer.
+function info(r: CallInfo): Msg {
+  return { call_id: r.callId, vendor: r.vendor, model: r.model, variant: r.variant, cost_usd: r.costUsd, fell_back: r.fellBack, via: r.via };
+}
+
+// items maps the message's items to the SDK's: each part's image_url is imageUrl. Absent or null is none.
+function items(list: Msg[] | null | undefined): EvalItem[] {
+  return (list ?? []).map((it) => ({
+    id: it.id, text: it.text, json: it.json,
+    parts: it.parts?.map((p: Msg) => ({ type: p.type, text: p.text, imageUrl: p.image_url })),
+  }));
+}
+
 // inSpan runs fn inside a new span that is a child of m.active_span: its trace id, flags and trace state, and a new
 // span id. It answers fn's answer with the child's span id as active_span_id. With no active_span it runs fn as is.
 async function inSpan(m: Msg, fn: () => Promise<Msg>): Promise<Msg> {
@@ -81,7 +104,7 @@ async function handle(m: Msg): Promise<Msg> {
       url: m.url, key: m.key, vendorKeys: m.vendor_keys ?? {}, timeoutMs: m.timeout_ms, resolveTtlMs: m.resolve_ttl_ms, configPath: m.config_path,
       promptTtlMs: m.prompt_ttl_ms, cacheDir: m.prompt_cache_dir,
     });
-    return { ok: true, features: ["prompts"] };
+    return { ok: true, features: ["adapters", "prompts"] };
   }
   if (!client) throw new Error("the first message must be config");
   switch (m.op) {
@@ -117,6 +140,23 @@ async function handle(m: Msg): Promise<Msg> {
       return { ok: true, ...(await client.report(m.rows ?? [])) };
     case "flush":
       return { ok: true, pending: await client.flush() };
+    case "evaluate": {
+      const r = await client.evaluate({
+        ...scope(m), items: items(m.items), questions: m.questions ?? [], context: m.context, allowAbstain: m.allow_abstain, extra: m.extra,
+      });
+      // The answer keys are single words, so the verdicts go out as they are.
+      const usage = { units: r.usage.units, unit_kind: r.usage.unitKind, units_counted: r.usage.unitsCounted };
+      return { ok: true, id: r.id, verdicts: r.verdicts, usage, ...info(r) };
+    }
+    case "ocr": {
+      const d = m.document ?? {};
+      const r = await client.ocr({
+        ...scope(m), pages: m.pages, includeImageBase64: m.include_image_base64,
+        document: { type: d.type, documentUrl: d.document_url, imageUrl: d.image_url, documentName: d.document_name },
+      });
+      const pages = r.pages.map((p) => ({ index: p.index, markdown: p.markdown })); // the driver table's fields
+      return { ok: true, pages, pages_processed: r.pagesProcessed, ...info(r) };
+    }
     case "budget_check":
       return { ok: true, check: await client.checkBudgets({ operation: m.operation, tenant: m.tenant, entity: m.entity }) };
     case "outcome": {

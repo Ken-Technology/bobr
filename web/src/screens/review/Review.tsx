@@ -5,15 +5,10 @@
 // kept in the address.
 import { navigate } from '../../shell/route';
 import { PageHeader, Segmented, Tabs } from '../../ui/kit';
+import { CATALOG_TABS } from '../catalog/catalog';
 import { Queue, StatusControl } from './Queue';
 import { Retiring, WithinControl } from './Retiring';
 import { reviewHref, type View, viewOf } from './review';
-
-const TABS = [
-  { value: 'catalog', label: 'Catalog', href: '#/catalog' },
-  { value: 'families', label: 'Families', href: '#/families' },
-  { value: 'review', label: 'Review', href: '#/review' },
-];
 
 const VIEWS: { value: View; label: string }[] = [
   { value: 'queue', label: 'Queue' },
@@ -25,7 +20,7 @@ export function Review({ query }: { query: URLSearchParams }) {
   const go = (changes: Record<string, string | undefined>) => navigate(reviewHref(query, changes));
   return (
     <>
-      <PageHeader icon="book" title="Review" tabs={<Tabs value="review" tabs={TABS} />} />
+      <PageHeader icon="book" title="Review" tabs={<Tabs value="review" tabs={CATALOG_TABS} />} />
       <div className="scroll">
         <div className="content rv-stack">
           <div className="rv-bar">
