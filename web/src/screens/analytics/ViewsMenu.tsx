@@ -5,11 +5,12 @@
 // menu lists the analytics views of GET /admin/v1/views in two groups, presets and shared views (no
 // owner) and the signed-in person's own; picking one opens it, and delete asks in the menu before it
 // sends DELETE. The form saves the page's query with PUT /admin/v1/views/{name}. The menu hides what
-// the role cannot do (deleting or saving a shared view needs change) and still shows the server's refusal.
+// the role cannot do (deleting or saving a shared view needs change), and what no one can (deleting a
+// preset), and still shows the server's refusal.
 import { type FormEvent, useEffect, useRef, useState } from 'react';
 import { api, ApiError } from '../../api/client';
 import { Button, Field, IconButton } from '../../ui/kit';
-import { type QuerySpec, type SavedView, words } from './analytics';
+import { isPreset, type QuerySpec, type SavedView, words } from './analytics';
 
 // NAME and BAD_NAME are the registry screens' name rule (web/src/screens/registry), copied so the two
 // screens do not depend on each other.
@@ -81,7 +82,7 @@ export function ViewsMenu({ views, me, canChange, error, current, onPick, onDele
                 <button type="button" className="an-view" aria-current={v.name === current || undefined} title={v.name} onClick={() => onPick(v)}>
                   {words(v.name)}
                 </button>
-                {deletable && <IconButton icon="x" label={`Delete ${v.name}`} onClick={() => setAsk(v)} />}
+                {deletable && !isPreset(v) && <IconButton icon="trash" label={`Delete ${v.name}`} onClick={() => setAsk(v)} />}
               </>
             )}
           </li>

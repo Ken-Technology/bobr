@@ -24,6 +24,7 @@ import {
   formatValue,
   grainFor,
   type Interval,
+  lastOpen,
   MEASURES,
   measureOf,
   openSaved,
@@ -272,6 +273,7 @@ function Answer({ shown, title, now, stale, selected, onSelect }: {
         unit={unit}
         interval={interval}
         selected={selected}
+        open={lastOpen(bks, spec.until!, interval, now)}
         ariaLabel={`${title}, ${rangeText(view, now)}`}
         onPoint={(key, bucket) => drill(key, bucket)}
       />
