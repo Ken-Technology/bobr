@@ -11,7 +11,8 @@ import (
 )
 
 // planV0 is the default Planner, until the real planner replaces it: every queued row goes to the first batch
-// target of its group (tier order) that the row has not excluded, else the first such sync target. Each target's
+// target of its group (tier order) that the row has not excluded, else the first such sync target, else the first
+// such flex target (a row the executor sent back with every sync target excluded). Each target's
 // rows are cut into chunks of at most its MaxRows rows and MaxBytes bytes (sync and flex: 1,000 rows); a batch
 // target gets at most its free slots in chunks and the rest of its rows stay queued; a row with no target stays
 // queued with a note no_capacity. It reads no clock but in.Now, and no map order reaches its answer.
@@ -62,7 +63,7 @@ func (p *planBuilder) group(g core.PlanGroup) {
 	}
 	if unplaced > 0 {
 		p.plan.Notes = append(p.plan.Notes, core.PlanNote{Code: noteNoCapacity, Rows: unplaced,
-			Detail: "no batch or sync target can take these rows: they stay queued"})
+			Detail: "no target can take these rows: they stay queued"})
 	}
 	for ti, rows := range byTarget {
 		if len(rows) > 0 {
@@ -72,9 +73,9 @@ func (p *planBuilder) group(g core.PlanGroup) {
 }
 
 // pickTarget is the index of the first batch target the row has not excluded, else of the first such sync
-// target; -1 when there is none.
+// target, else of the first such flex target; -1 when there is none.
 func pickTarget(targets []core.PlanTarget, r core.PlanRow) int {
-	for _, lane := range []string{core.LaneBatch, core.LaneSync} {
+	for _, lane := range []string{core.LaneBatch, core.LaneSync, core.LaneFlex} {
 		for i, t := range targets {
 			if t.Key.Lane == lane && !slices.Contains(r.Excluded, t.Key.String()) {
 				return i
