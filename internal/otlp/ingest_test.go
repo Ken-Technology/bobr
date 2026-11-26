@@ -375,7 +375,8 @@ func TestIngestSensitiveOperation(t *testing.T) {
 	sp := chatSpan(0)
 	sp.Attributes = []*commonpb.KeyValue{attr("bobr.operation", "support.secret"), attr("bobr.model", "small-1"),
 		intAttr("bobr.usage.input_tokens", 10), attr("bobr.error_kind", "rate_limit")}
-	sp.Status = &tracepb.Status{Code: tracepb.Status_STATUS_CODE_ERROR, Message: "secret 7731"}
+	const secret = "secret 7731"
+	sp.Status = &tracepb.Status{Code: tracepb.Status_STATUS_CODE_ERROR, Message: secret}
 	if out := ingest(in, srv, export(t, sp), false); out.Status != http.StatusOK || out.RejectedSpans != 0 {
 		t.Fatalf("post: %+v", out)
 	}
@@ -393,7 +394,8 @@ func TestIngestSensitiveOperation(t *testing.T) {
 		`SELECT to_jsonb(c)::text FROM calls c WHERE project = $1 AND id = $2`, srv.Project, r.ID).Scan(&text); err != nil {
 		t.Fatal(err)
 	}
-	if strings.Contains(text, "7731") {
+	// The whole message, not its digits: the row holds UUIDs and times, and one of them can hold 7731.
+	if strings.Contains(text, secret) {
 		t.Fatalf("the status message is in the row: %s", text)
 	}
 }
