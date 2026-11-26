@@ -10884,6 +10884,8 @@ export interface components {
         };
         RescoreRequest: {
             cap_usd?: number;
+            /** @description Ask every judge again, reusing no earlier verdict. */
+            fresh?: boolean;
         };
         PostResultsRequest: {
             results: components["schemas"]["EvalResult"][];
