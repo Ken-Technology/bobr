@@ -45,6 +45,7 @@ func TestJobOnAnthropicBatch(t *testing.T) {
 	h := newSched(t, `{}`)
 	fb := fakevendor.Start(t)
 	fb.Key = "sk-fake-b"
+	// As in newSched: the planner sends rows to a vendor batch only when its turnaround fits the job's deadline.
 	h.srv.MustCLI(t, "set", "vendor", "fake-b", "--patch", `{"base_url":"`+fb.URL+`","batch":{"expected_minutes":1}}`, "--reason", "r")
 	h.srv.MustCLI(t, "vendor", "key", "set", "fake-b", "--value", "sk-fake-b")
 	h.srv.MustCLI(t, "set", "model", "small-1", "--patch", anthropicRoute, "--reason", "r")
