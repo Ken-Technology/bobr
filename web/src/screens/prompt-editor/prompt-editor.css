@@ -47,6 +47,6 @@
 .pe .pe-table .input{min-width:90px}
 .pe .pe-table input[type=checkbox]{margin-top:8px}
 
-@media (max-width:760px){
+@media (max-width:767px){
   .pe .pe-split{grid-template-columns:minmax(0,1fr)}
 }
