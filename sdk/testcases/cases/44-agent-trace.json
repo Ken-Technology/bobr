@@ -1,6 +1,7 @@
 {
   "name": "agent_trace",
   "description": "Spans opened with trace and tool reach bobr through the app's OTLP exporter, a call inside the trace joins it with the trace's session, a score targets the trace, and a sensitive trace sends no text.",
+  "needs": ["tracing"],
   "steps": [
     {"sdk": {"op": "trace", "name": "support-bot", "session": "sess-sdk", "user": "user-sdk",
              "input": "Where is order 1234?", "output": "Order 1234 ships today.",

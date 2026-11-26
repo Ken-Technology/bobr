@@ -26,7 +26,7 @@ const PromptsDir = "../prompts"
 type Case struct {
 	Name        string            `json:"name"`
 	Description string            `json:"description"`
-	Needs       []string          `json:"needs,omitempty"`       // "batch": the driver must list it in features
+	Needs       []string          `json:"needs,omitempty"`       // "batch", "tracing": the driver must list each in features
 	Key         string            `json:"key,omitempty"`         // "" means the project's admin key
 	VendorKeys  map[string]string `json:"vendor_keys"`           // nil (absent or null) means {"fake-a": "sk-fake-a"}; {} means none. No omitempty: Run re-encodes the case, and omitempty would turn {} into absent
 	ConfigPath  string            `json:"config_path,omitempty"` // sent in the config message when set
@@ -204,8 +204,8 @@ func loadFile(path string) (Case, error) {
 		return c, fmt.Errorf("name %q must match [a-z0-9_]+", c.Name)
 	}
 	for _, n := range c.Needs {
-		if n != "batch" {
-			return c, fmt.Errorf("needs %q: the one feature is batch", n)
+		if n != "batch" && n != "tracing" {
+			return c, fmt.Errorf("needs %q: the features are batch and tracing", n)
 		}
 	}
 	if len(c.Steps) == 0 {

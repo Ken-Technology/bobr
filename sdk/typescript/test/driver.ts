@@ -111,7 +111,7 @@ async function handle(m: Msg): Promise<Msg> {
     provider = new TracerProvider({ spanProcessors: [new SimpleSpanProcessor({ exporter: new OTLPTraceExporter(otlpConfig(client)) })] });
     otel.trace.disable(); // a second config replaces the provider
     otel.trace.setGlobalTracerProvider(provider);
-    return { ok: true, features: ["adapters", "prompts", "batch"] };
+    return { ok: true, features: ["adapters", "prompts", "batch", "tracing"] };
   }
   if (!client) throw new Error("the first message must be config");
   switch (m.op) {

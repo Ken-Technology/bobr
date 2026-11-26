@@ -203,7 +203,7 @@ func (d *refDriver) dispatch(m msg) any {
 			d.c.prompts.wg.Wait()
 		}
 		d.c = newRefClient(m)
-		return map[string]any{"ok": true, "features": []string{"prompts", "adapters", "batch"}}
+		return map[string]any{"ok": true, "features": []string{"prompts", "adapters", "batch", "tracing"}}
 	}
 	if d.c == nil {
 		return fail(&sdkError{Code: "driver", Message: "send config first"})

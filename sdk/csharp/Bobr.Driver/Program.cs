@@ -76,8 +76,9 @@ async Task<JsonObject> Handle(JsonObject m)
             o.Headers = string.Join(",", otlp.Headers.Select(h => h.Key + "=" + h.Value));
             o.ExportProcessorType = ExportProcessorType.Simple;
         }).Build();
-        // adapters runs the adapters- cases (R18), batch the cases that need the batch ops (R19)
-        return new JsonObject { ["ok"] = true, ["features"] = new JsonArray("prompts", "adapters", "batch") };
+        // adapters runs the adapters- cases (R18), batch the cases that need the batch ops (R19), tracing the
+        // cases that need the tracing helpers (R21)
+        return new JsonObject { ["ok"] = true, ["features"] = new JsonArray("prompts", "adapters", "batch", "tracing") };
     }
     if (client is null)
     {

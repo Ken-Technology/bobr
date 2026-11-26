@@ -132,7 +132,7 @@ For `trace`, the driver registers at `config` an OpenTelemetry SDK, as an app do
 
 With `active_span`, the driver runs the operation (a stream: its whole loop, until the stream ends) inside a new span that is a child of `active_span.traceparent`: the same trace id and flags, `active_span.tracestate` (optional) as its trace state, and a new random span id, which it answers as `active_span_id` (16 lowercase hex). A .NET `Activity` cannot be given its own span id, which is why the driver makes a child and reports its id.
 
-`config` answers `{"ok": true}`, plus `"features"` listing what the driver has beyond the methods: `"prompts"` for the prompt rules, `"batch"` for the batch ops (`{"ok": true, "features": ["prompts", "batch"]}`). The runner skips a case that needs a feature the driver does not list. A method that fails answers `{"ok": false, "error": {"code", "message", "status", "retry_after_ms", "call_id", "retryable"}}` with the SDK error's fields (R4). An unknown `op`, or a failure of the driver itself, answers `{"ok": false, "error": {"code": "driver", "message": "...", "status": 0}}`. `cost_usd` is a number or `null`. Every field of a call answer is present, with "" and 0 for what is unknown.
+`config` answers `{"ok": true}`, plus `"features"` listing what the driver has beyond the methods: `"prompts"` for the prompt rules, `"batch"` for the batch ops, `"tracing"` for the op `trace` and the tracing helpers of R21 (`{"ok": true, "features": ["prompts", "batch", "tracing"]}`). The runner skips a case that needs a feature the driver does not list. A method that fails answers `{"ok": false, "error": {"code", "message", "status", "retry_after_ms", "call_id", "retryable"}}` with the SDK error's fields (R4). An unknown `op`, or a failure of the driver itself, answers `{"ok": false, "error": {"code": "driver", "message": "...", "status": 0}}`. `cost_usd` is a number or `null`. Every field of a call answer is present, with "" and 0 for what is unknown.
 
 ## The case files
 
@@ -142,7 +142,7 @@ A case is one JSON object in `cases/`, one per file; the runner reads them in fi
 | -- | -- |
 | `name` | unique, `[a-z0-9_]+`; the subtest name |
 | `description` | one sentence |
-| `needs` | optional: the features the case needs. `batch`: the runner skips the case when the driver does not list `batch` in its `features` |
+| `needs` | optional: the features the case needs, `batch` or `tracing`: the runner skips the case when the driver does not list each of them in its `features` |
 | `key` | optional: the key the driver gets instead of the project's admin key |
 | `vendor_keys` | optional: the app's vendor keys; absent means `{"fake-a": "sk-fake-a"}` |
 | `config_path` | optional: sent as `config_path` in the `config` message |

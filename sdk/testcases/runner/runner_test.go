@@ -139,6 +139,28 @@ func TestBatchCasesSkipWithoutFeature(t *testing.T) {
 	}
 }
 
+// TestTracingCaseSkipsWithoutFeature proves a driver that does not list the feature tracing skips agent_trace
+// instead of failing it on the unknown op trace, as the Python driver does until it has the tracing helpers.
+func TestTracingCaseSkipsWithoutFeature(t *testing.T) {
+	cases, err := runner.Load(runner.CasesDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	i := slices.IndexFunc(cases, func(c runner.Case) bool { return c.Name == "agent_trace" })
+	if i < 0 || !slices.Contains(cases[i].Needs, "tracing") {
+		t.Fatal("no shipped case agent_trace that needs tracing")
+	}
+	var sub *testing.T
+	t.Run("tracing_case", func(t *testing.T) {
+		sub = t
+		problems := runner.RunCase(t, cases[i], func(t *testing.T) runner.Driver { return noFeatures{newRefDriver(t)} })
+		t.Errorf("case %s ran instead of skipping: %v", cases[i].Name, problems)
+	})
+	if !sub.Skipped() {
+		t.Fatalf("case %s was not skipped", cases[i].Name)
+	}
+}
+
 // TestRunnerReportsMismatch proves a wrong expectation fails the case and names the case, the step and the path.
 func TestRunnerReportsMismatch(t *testing.T) {
 	dir := t.TempDir()
