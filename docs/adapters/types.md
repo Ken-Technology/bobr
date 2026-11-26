@@ -1,0 +1,246 @@
+---
+test: none
+---
+
+# Model types
+
+This page is the reference for the model types beyond chat, embeddings and rerank: evaluation, transcription, speech, OCR and image. Read it when you call one of them, price one, or need to know what bobr keeps of a call. Each type has its own route. [api/openapi.yaml](../../api/openapi.yaml) holds every field and status; where this page is shorter, the file wins.
+
+## The routes
+
+| Type | Route | Request and answer | Errors | Unit kind | Where the count comes from |
+| -- | -- | -- | -- | -- | -- |
+| `evaluation` | `POST /v1/evaluations` | bobr's own (`EvaluationCallRequest`) | bobr's admin format | the vendor's | what the vendor reports; through a [bridge](#bridges), the chat tokens |
+| `transcription` | `POST /v1/audio/transcriptions` | OpenAI's (a multipart form with `file`), or bobr's JSON with `url` or `data` | `openai` | `second` | the seconds the vendor reports |
+| `speech` | `POST /v1/audio/speech` | OpenAI's; the answer is the audio bytes | `openai` | `character` | the characters the vendor reports, else the characters of `input` as bobr counts them |
+| `ocr` | `POST /v1/ocr` | Mistral's OCR format | `openai` | `page` | the pages the vendor counts |
+| `image` | `POST /v1/images/generations` | OpenAI's | `openai` | `image` | the images the vendor answers |
+
+The `openai` error format is `{"error": {"message", "type", "param", "code"}}`, so OpenAI's own clients read it. bobr's admin format is `{"error": {"code", "message"}}`, with `kind` when a vendor failed.
+
+Each example below names an invented operation. `$BOBR_URL` is your bobr and `$BOBR_KEY` a key that may call.
+
+**Evaluation.** One verdict per item and question:
+
+```sh
+curl -s "$BOBR_URL/v1/evaluations" -H "Authorization: Bearer $BOBR_KEY" \
+  -H 'X-Bobr-Operation: lead.fit' -H 'Content-Type: application/json' \
+  -d '{"items": [{"id": "lead-1", "text": "Acme, 40 people, hiring a data engineer"}],
+       "questions": [{"id": "fit", "kind": "boolean", "instructions": "Is this a fit for a data tool?"}]}'
+```
+
+```json
+{"id": "01a21713-5ed8-7dfc-8555-02e8f52be251",
+ "verdicts": [{"item": "lead-1", "answers": [{"question": "fit", "kind": "boolean", "boolean": true, "probability": 0.8}]}],
+ "usage": {"input_tokens": 0, "cache_read_tokens": 0, "cache_write_tokens": 0, "cache_write_long_tokens": 0,
+           "reasoning_tokens": 0, "output_tokens": 0, "units": 1, "unit_kind": "vendor_unit"}}
+```
+
+**Transcription.** A file by multipart, or JSON with `url` or `data`:
+
+```sh
+curl -s "$BOBR_URL/v1/audio/transcriptions" -H "Authorization: Bearer $BOBR_KEY" \
+  -H 'X-Bobr-Operation: call.notes' -F file=@call.wav -F response_format=json
+
+curl -s "$BOBR_URL/v1/audio/transcriptions" -H "Authorization: Bearer $BOBR_KEY" \
+  -H 'X-Bobr-Operation: call.notes' -H 'Content-Type: application/json' \
+  -d '{"url": "https://media.example/calls/0412.wav", "response_format": "verbose_json"}'
+```
+
+`response_format` is `json` (the default, `{"text": "..."}`), `text` or `verbose_json`, which adds the language, the duration, the segments and the words. `diarize: true` asks the vendor to tell the speakers apart, and each segment then names its `speaker`.
+
+**Speech.** The answer is the whole audio, buffered, with the `Content-Type` of its format (`audio/mpeg` for the default `mp3`):
+
+```sh
+curl -s "$BOBR_URL/v1/audio/speech" -H "Authorization: Bearer $BOBR_KEY" \
+  -H 'X-Bobr-Operation: call.voice' -H 'Content-Type: application/json' \
+  -d '{"input": "Thanks for your time today.", "voice": "alloy"}' -o reply.mp3
+```
+
+**OCR.** A document or an image, as a URL or a base64 data URI. It goes to the vendor as it is: bobr fetches nothing for OCR.
+
+```sh
+curl -s "$BOBR_URL/v1/ocr" -H "Authorization: Bearer $BOBR_KEY" \
+  -H 'X-Bobr-Operation: invoice.read' -H 'Content-Type: application/json' \
+  -d '{"document": {"type": "document_url", "document_url": "https://files.example/invoice-0412.pdf"}}'
+```
+
+```json
+{"pages": [{"index": 0, "markdown": "# Page 1", "images": [], "dimensions": {"dpi": 200, "height": 2200, "width": 1700}}],
+ "model": "ocr-1", "usage_info": {"pages_processed": 1}}
+```
+
+`pages` names 0-based page indexes to read (at most 1,000); leave it out for every page. An image is `{"type": "image_url", "image_url": "..."}`.
+
+**Image.** An image comes back as the vendor gave it, a URL or base64. bobr never fetches an image URL.
+
+```sh
+curl -s "$BOBR_URL/v1/images/generations" -H "Authorization: Bearer $BOBR_KEY" \
+  -H 'X-Bobr-Operation: poster.draw' -H 'Content-Type: application/json' \
+  -d '{"prompt": "a red bicycle on a white wall", "n": 2, "size": "1024x1792"}'
+```
+
+`n` is 1 to 10.
+
+## What every type shares
+
+- **Headers.** The same as rerank. In: `X-Bobr-Operation`, `X-Bobr-Tenant`, `X-Bobr-Entity`, `X-Bobr-Unit`, `X-Bobr-Run`, `X-Bobr-Variant` and `traceparent`. Out: `X-Bobr-Call-Id`, `X-Bobr-Vendor`, `X-Bobr-Model`, `X-Bobr-Cost`, `X-Bobr-Fell-Back` and `X-Bobr-Trace-Id`.
+- **One ledger row per attempt,** refused and failed ones included.
+- **Fallback by error kind.** A route vendor's `on` map says what each kind does; with none, `bad_request`, `refused` and `canceled` stop the call and the other kinds try the next vendor. An image call stops on `timeout` too (see [Media](#media)).
+- **The admit step.** Budgets and spend caps cover these calls as they cover chat.
+- **No response cache** (`X-Bobr-Cache: off`) and no bobr prompt-cache markers.
+- **Capture as for chat.** A call is captured exactly when a chat call of the same operation would be: the operation's `capture` setting is on and the call is not sensitive. The capture keeps the text and the parameters. Each piece of media (audio, an image, a PDF) is kept only as a descriptor: its `role` (`input` or `output`), its media type, its size and its SHA-256, or a URL's host only when bobr never held the bytes. An embedding call keeps its inputs, and of its vectors only their count and dimension. See [Capture, sensitive and zero-retention calls](../concepts/capture-and-sensitive-calls.md).
+- **Sensitive and zero-retention calls** store no text and write no verdicts.
+- **The native `/v1/calls` route stays chat-only.** Call these types on their own routes.
+
+## Evaluation
+
+An evaluation judges items against questions and answers one verdict per pair.
+
+**The request.** Each item has an `id` and exactly one of `text`, `json` and `parts` (text and image parts). Each question has an `id`, a `kind` and `instructions`:
+
+- `boolean`: yes or no.
+- `choice`: one of 2 to 32 `options`.
+- `score`: one of 2 to 32 `levels`, lowest first.
+
+A question may add `criteria`. `context` is text every item is judged in. `allow_abstain: true` lets the vendor decline a pair. `extra` is a JSON object that goes as it is to a `wire` or `mapped` vendor. `model` picks a model, as in the rerank body.
+
+**The limits.** 1 to 100 items, 1 to 32 questions, at most 1,000 pairs (items times questions), and ids of 1 to 128 characters. A request over them answers 400 and calls no vendor.
+
+**The answer.** Each answer has `question` and `kind`, then the fields of its kind:
+
+| Kind | Fields | What the probabilities mean |
+| -- | -- | -- |
+| `boolean` | `boolean`, `probability` | `probability` is P(true) |
+| `choice` | `choice`, `probabilities`, `confidence` | `probabilities` spreads over the options; `confidence` is P(chosen) |
+| `score` | `score`, `level`, `probabilities` | `score` is the expected level index (0 is the first level); `level` is the most likely level; `probabilities` spreads over the levels |
+
+An answer may also carry `abstained: true` and a `reason`. The reason goes back to the caller and never into a verdict row.
+
+**The checks.** bobr checks every answer before it accepts the attempt:
+
+- every pair is answered exactly once, and each answer's kind is its question's;
+- a choice is one of the options, a level one of the levels, and a score is within 0 and the number of levels minus 1;
+- each probability is within 0 and 1, and a distribution sums to 1 within 0.02;
+- a boolean is true exactly when its probability is 0.5 or more;
+- `abstained` only when the request allows it.
+
+An answer that fails is `bad_output`. The attempt's row keeps the usage the vendor billed, and the call moves to the next vendor. When every vendor fails this way, the call answers 502 with kind `bad_output`.
+
+**Verdict rows.** Each answered pair of a call that is not sensitive becomes a verdict row: the ids, the kind, the value, the probability or confidence, whether it abstained, and the source of its probabilities (`vendor`, or `stated` through the bridge). A row holds no item text and no reason. Rows are on by default and kept for the project setting `verdict_days` days (30 when it is 0). A daily rollup of them is kept 400 days. Writing them never blocks or fails a call: they go through a queue of 10,000 pairs, and a full queue drops the batch.
+
+```sh
+bobr set settings project --patch '{"verdict_days": 90}' --reason "keep verdict rows 90 days"
+bobr calls verdicts 01a21713-5ed8-7dfc-8555-02e8f52be251
+```
+
+```text
+ITEM    QUESTION  KIND     VALUE  PROBABILITY  CONFIDENCE  ABSTAINED  SOURCE
+lead-1  fit       boolean  1      0.8          -           false      vendor
+lead-2  fit       boolean  1      0.8          -           false      vendor
+```
+
+**Drift.** `bobr verdicts drift --op lead.fit` shows, per question, vendor and day, how each vendor's answers moved. A day's value is the share of true for a boolean question, the mean level index for a score question, and for a choice question the total variation distance from the baseline's distribution. Each day is compared with the 14 days before it, pooled, and with the other vendors of the same question on the same day.
+
+| Flag | Default | Rule |
+| -- | -- | -- |
+| `--days` | 14 | days shown, 1 to 90 |
+| `--min` | 50 | answers both sides need before a flag is raised |
+| `--threshold` | 0.15 | how far a value must move to be flagged; a score question's value is its level index, not scaled to 0 to 1 |
+
+`--question` keeps one question. A row is flagged `shift` when its value moved `--threshold` or more from its baseline, `abstain` when its abstain rate rose by 0.1 or more, and `disagree` when two vendors' values on the same day differ by `--threshold` or more.
+
+```text
+DAY         QUESTION  VENDOR   N  VALUE  BASELINE  FLAGS
+2026-11-26  fit       judge-x  2  1.000  -         -
+```
+
+## Bridges
+
+A bridge serves evaluation or OCR through a chat model. Set `via: chat` on the route vendor:
+
+```yaml
+kind: model
+name: judge-chat
+spec:
+  types: [evaluation]
+  capabilities: {json_schema: true}
+  route:
+    - vendors:
+        - {vendor: fake-a, vendor_model: small-1, via: chat}
+```
+
+The write is checked: the vendor's adapter must serve chat, the model's types must be chat, evaluation or OCR, and the model (or the route vendor's own `capabilities`) must declare `json_schema`. Otherwise the write is refused:
+
+```text
+error: invalid: model judge-chat: vendor fake-a: via chat needs json_schema in the capabilities
+```
+
+**Evaluation through chat** sends one chat request built from the template `eval/v1`, at temperature 0, and asks for JSON that follows a schema built from the questions. The answer goes through the same checks. Its probabilities are `stated`: the model wrote them, they were not computed from it. The call is billed by tokens at the model's chat price, and its usage carries the fact `bridge=eval/v1`.
+
+**OCR through chat** sends one chat request built from the template `ocr/v1`. A `document_url` goes as a document part and an `image_url` as an image part, each with the caller's URL or data URI unchanged. The units are the pages the model returned, kind `page`, but the call is billed by its tokens, and its usage carries the fact `bridge=ocr/v1`.
+
+**Which chat adapters take a document part.** Today `gemini` does: a data URI goes inline and an http or https URL as a file URI. `openai`, `anthropic` and `bedrock` refuse a document part with `bad_request` ("a document part cannot be sent to an OpenAI-format vendor"), which stops the call. All of them take an image part, so an `image_url` OCR works through any of them (`bedrock` only takes a base64 data URI).
+
+## Media
+
+**Input.** A transcription takes its audio by multipart (`file`), or as JSON with `url` or `data` (standard base64, or a base64 data URI); `mime` names its type. A URL goes to the vendor as it is when the vendor takes URLs (`deepgram`, `elevenlabs`, `wire`, and `mapped`, which passes it in `req.url`). Otherwise bobr fetches it through the outbound client: no redirects, and never from a private, loopback or link-local address.
+
+| Setting | Default | What it does |
+| -- | -- | -- |
+| `BOBR_MEDIA_MAX_BYTES` | 100 MiB, never above `BOBR_BODY_BUDGET` | the largest body a media route reads, and the largest media bobr fetches |
+| `BOBR_SPEECH_MAX_BYTES` | 25 MiB | the largest speech answer bobr buffers, from 1 MiB to 1 GiB |
+| `BOBR_MEDIA_FETCH` | `on` | `off`: bobr fetches nothing, and a URL the vendor cannot take is refused |
+
+A body over the cap answers 413. A URL that cannot be fetched, or media over the cap, is `bad_request` and final:
+
+```json
+{"error": {"message": "vendor fake-a: bad_request: bobr: the media could not be read: the media url could not be fetched: no connection, or its address is one bobr may not fetch",
+           "type": "invalid_request_error", "param": null, "code": "bad_request"}}
+```
+
+A speech answer over `BOBR_SPEECH_MAX_BYTES` is `bad_request` too, and its row keeps what the vendor billed.
+
+**Images stop on timeout.** An image vendor that timed out may still be generating and billing, so a timeout stops an image call by default instead of sending it to the next vendor. A route vendor's own `on` entry for `timeout` wins.
+
+## Units and prices
+
+A model's `price` bills tokens per million, units per unit, or both. See [api/openapi.yaml](../../api/openapi.yaml) (`Price`, `UnitRule`) for every field.
+
+- **`unit_kind`** is what one unit is: `second`, `character`, `image`, `page`, `request`, `item` or `vendor_unit`. When the price names one unit kind and the usage another, the units are not priced and the cost is an `estimate`.
+- **`unit_name`** labels a `vendor_unit` for people, such as `credits`. It is never priced.
+- **`units_counted`.** When bobr counted the units or the tokens itself because the vendor reported none (speech characters, a stream with no usage), a cost above 0 is an `estimate`.
+- **Facts.** An adapter may set facts on a usage, such as `size`, `quality`, `voice`, `language`, `diarize` and `bridge`. Only adapters set them, never from request text: at most 8 keys, each key and value at most 64 characters.
+- **`unit_rules`.** A unit price can depend on the facts. The first rule whose every `when` entry equals the call's fact sets the price per unit; else `per_unit` does.
+
+```yaml
+price:
+  per_unit: 0.04
+  unit_kind: image
+  unit_rules:
+    - when: {size: 1024x1792}
+      per_unit: 0.08
+    - when: {size: 1024x1024, quality: hd}
+      per_unit: 0.08
+```
+
+With this price, two images at `1024x1792` cost 0.16 and one at the default size 0.04.
+
+- **Modality token prices.** `audio_input`, `image_input`, `audio_output` and `image_output` are USD per million tokens of one modality. Those tokens are part of the input and output tokens; the rest bill at `input` and `output`. A modality at 0 bills at the text rate, and the cost is then an `estimate`.
+
+`bobr price set` writes the same fields. `--rule 'k=v,k=v:N'` adds one unit rule (the facts, then USD per unit), repeats in order, and the rules given replace the whole list:
+
+```sh
+bobr price set img-1 --per-unit 0.04 --unit-kind image \
+  --rule 'size=1024x1792:0.08' --rule 'size=1024x1024,quality=hd:0.08' --reason "image prices by size"
+bobr price set judge-1 --per-unit 0.01 --unit-kind vendor_unit --unit-name credits --reason "judge-x bills credits"
+bobr price set omni-1 --input 2.5 --output 10 --audio-input 40 --audio-output 80 --image-input 5 --image-output 40 \
+  --reason "omni-1 prices by modality"
+```
+
+`bobr price set` is CLI-only. Run `bobr price set --help` for every flag, and see [docs/cli.md](../cli.md) for the exit codes.
+
+## Next
+
+- [Adapters](README.md): pick how to add a vendor.
+- [mapped vendors](mapped.md) and [wire vendors](wire.md): serve these types from a vendor bobr has no adapter for.
