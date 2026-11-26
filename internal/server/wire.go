@@ -183,7 +183,6 @@ func Wire(cfg config.Config, st core.Store, log *slog.Logger, version string) (a
 	}
 	// The alerter the cache jobs raise their events through: cache task 22 replaces this line, 16 and 21 take it.
 	var cacheAlerter promptcache.Alerter = promptcache.NoAlerter{}
-	_ = cacheAlerter // the first of cache tasks 16 and 21 to merge removes this line
 	// Cache task 17: vendor fits and the job cache.calibrate.
 	cacheCalibrator := promptcache.NewCalibrator(p.Store, p.Registry, p.Clock, p.Log)
 	p.CacheCalibrator = cacheCalibrator
@@ -191,6 +190,10 @@ func Wire(cfg config.Config, st core.Store, log *slog.Logger, version string) (a
 	// Cache task 18: the levers engine behind simulate; cache task 21 calls cacheLevers.Choose.
 	cacheLevers := promptcache.NewLevers(p.Store, p.Registry, p.Clock, p.Log)
 	p.CacheSimulator = cacheLevers
+	cachePlans := promptcache.NewPlanner(p.Store, p.Registry, cacheLevers, cacheAlerter, p.Clock, log)
+	p.CachePlans = cachePlans
+	p.Jobs = append(p.Jobs, cachePlans.Job())
+	p.Bind = append(p.Bind, cachePlans.Bind)
 
 	// budgets: the budget tracker and its jobs.
 	node := budget.NewNodeID()
