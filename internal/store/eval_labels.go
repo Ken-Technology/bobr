@@ -26,7 +26,9 @@ const labelColumns = `id, project, rubric, subject_key, result_id, call_id, prio
 // labelOrder is the queue order: priority, highest first, then age, oldest first.
 const labelOrder = `ORDER BY priority DESC, created_at, id`
 
-func labelNotFound(id string) error { return core.Errorf(core.ErrNotFound, "label item %s not found", id) }
+func labelNotFound(id string) error {
+	return core.Errorf(core.ErrNotFound, "label item %s not found", id)
+}
 
 func scanLabelItem(row pgx.Row) (core.LabelItem, error) {
 	var it core.LabelItem
