@@ -47,6 +47,28 @@
 .pe .pe-table .input{min-width:90px}
 .pe .pe-table input[type=checkbox]{margin-top:8px}
 
+/* the declared variables: the card beside the template is too narrow for five columns, so each row
+   wraps to two lines, the name, Required and Remove over the default and the description */
+.pe .pe-vtable,.pe .pe-vtable thead,.pe .pe-vtable tbody{display:block}
+.pe .pe-vtable tr{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1fr) 76px 88px;grid-template-areas:"n n q x" "d s s s"}
+.pe .pe-vtable tbody tr{padding:3px 0;border-top:1px solid var(--line)}
+.pe .pe-vtable th{display:flex;align-items:center}
+.pe .pe-vtable th:nth-child(3),.pe .pe-vtable th:nth-child(4){display:none}
+.pe .pe-vtable td{padding:3px 10px;border-top:0}
+.pe .pe-vtable .input{min-width:0}
+.pe .pe-vtable :is(th,td):nth-child(1){grid-area:n}
+.pe .pe-vtable :is(th,td):nth-child(2){grid-area:q}
+.pe .pe-vtable td:nth-child(3){grid-area:d}
+.pe .pe-vtable td:nth-child(4){grid-area:s}
+.pe .pe-vtable :is(th,td):nth-child(5){grid-area:x;justify-self:end}
+.pe .pe-vtable td:nth-child(5){padding-top:6px}
+/* a variable the template uses but the list lacks: one line, its name, the note and Declare */
+.pe .pe-vtable tr.pe-undeclared{display:flex;align-items:center}
+.pe .pe-vtable tr.pe-undeclared > td{padding-top:6px;padding-bottom:6px}
+.pe .pe-vtable tr.pe-undeclared > td:nth-child(1){flex:0 1 auto;min-width:0;overflow-wrap:anywhere}
+.pe .pe-vtable tr.pe-undeclared > td:nth-child(2){flex:1 1 0;min-width:0}
+.pe .pe-vtable tr.pe-undeclared > td:nth-child(3){flex:none}
+
 @media (max-width:767px){
   .pe .pe-split{grid-template-columns:minmax(0,1fr)}
 }

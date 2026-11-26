@@ -188,6 +188,16 @@ describe('prompt editor', () => {
     expect(body.spec.variables).toEqual([VARS[0], { name: 'customer_name', required: false, default: 'there', description: 'Who writes in' }]);
   });
 
+  // The card beside the template is too narrow for five columns: the declared table wraps each row to
+  // two lines (.pe-vtable) and hides the Default and Description headers, so those fields name themselves.
+  it('wraps declared variables, and names their default and description fields', async () => {
+    renderWithApp({ routes: editorFixtures(), hash: REPLY });
+    await editorOf('Template');
+    expect(screen.getByRole('table', { name: 'Variables' }).classList.contains('pe-vtable')).toBe(true);
+    expect(input('Variable 1 default').placeholder).toBe('Default');
+    expect(input('Variable 2 description').placeholder).toBe('Description');
+  });
+
   it('declares the inferred variables, and removes a declared one', async () => {
     const { user } = renderWithApp({ routes: editorFixtures(), hash: '#/prompt-edit/support%2Ftriage' });
     await editorOf('Message 1');
