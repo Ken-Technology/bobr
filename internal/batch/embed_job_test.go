@@ -5,6 +5,7 @@ package batch_test
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"net/http"
 	"os"
@@ -87,6 +88,9 @@ func embedRunToEnd(t *testing.T, h *sched, jobID string) *core.BatchJob {
 	t.Helper()
 	for range 20 {
 		h.round(t)
+		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		h.job.Drain(ctx) // the executor's sync calls end before the job is read
+		cancel()
 		if j := h.getJob(t, jobID); j.State == core.JobCompleted || j.State == core.JobCanceled {
 			return j
 		}
