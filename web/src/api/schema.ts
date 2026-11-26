@@ -4802,6 +4802,31 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/v1/batch/jobs/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description A batch job's `id`. */
+                id: components["parameters"]["BatchJobID"];
+            };
+            cookie?: never;
+        };
+        /**
+         * One batch job of the project, with its counts and cost
+         * @description The same job as `GET /v1/batch/jobs/{id}` answers a `read`
+         *     principal: any job of the project. The web app reads it with its
+         *     session, which only admin routes take.
+         */
+        get: operations["getBatchJobAdmin"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/v1/batch/jobs/{id}/explain": {
         parameters: {
             query?: never;
@@ -20534,6 +20559,33 @@ export interface operations {
             400: components["responses"]["Invalid"];
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
+        };
+    };
+    getBatchJobAdmin: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description A batch job's `id`. */
+                id: components["parameters"]["BatchJobID"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The job. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BatchJob"];
+                };
+            };
+            400: components["responses"]["Invalid"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
         };
     };
     explainBatchJob: {
