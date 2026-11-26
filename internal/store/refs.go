@@ -56,6 +56,7 @@ var refRules = []refRule{
 	experimentRefs,
 
 	// evals: a suite names rubrics and judges that exist
+	evalsRefRule,
 
 	// budgets: a budget names what exists
 	budgetRefsRule,

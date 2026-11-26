@@ -56,6 +56,7 @@ An SDK is a thin client for one bobr gateway. It has seven methods: call, stream
   - `cancel(reason?)` sends `POST /v1/batch/jobs/{id}/cancel` with `{"reason": ...}` when a reason is given, else `{}`. `plan(spec, rows)` sends `POST /v1/batch/plan` with `{"spec", "rows"}` and returns bobr's answer as it came.
   - Every error is read by R4. When bobr is down (R5), the method throws `code` `gateway_unreachable` with `status` 0: there is no fallback, nothing is sent to a vendor and no ledger row is queued.
   - Values are read by R14: a job state, a row state or a lane the client does not know is kept as a plain string.
+- **R20. Scores.** `score(callId, {name, value | choice, comment?, externalId?})` posts `{"scores": [{"call_id", "name", "value" or "choice", "comment", "external_id"}]}`, with only the fields that are set, to `<url>/v1/scores` with `Content-Type: application/json`, once (R13). A 200 answer gives `{ok: true, score}`, `score` the first element of the answer's `scores` as bobr sent it. Any other answer, no answer, or a failure before sending gives `{ok: false, error}`, with the error of R4, and the client logs one warning line naming the error's code and status, never the comment. It never throws into the app.
 
 ## The prompt rules
 
@@ -109,11 +110,12 @@ The other messages, each mapped to one SDK method:
 | `batch_submit` | `operation`, `rows` (an array of `BatchRowIn` JSON objects), and optionally `within`, `deadline`, `lanes`, `escalate`, `max_cost_usd`, `confidence`, `max_concurrency`, `page_rows`, `wait` (true: wait for the job to end before answering) | submit, then wait when `wait` is true | `{"ok": true, "job_id", "job": <the BatchJob JSON>, "added", "skipped"}` |
 | `batch_show` | `job_id` | the job read | `{"ok": true, "job_id", "job": <the BatchJob JSON>}` |
 | `batch_results` | `job_id`, and optionally `state`, `limit` | results, read to the end | `{"ok": true, "results": [<BatchRowResult JSON>, ...]}`, sorted by `custom_id` |
+| `score` | `call_id`, `name`, and optionally `value`, `choice`, `comment`, `external_id` | score | `{"ok": true, "score": <the Score JSON as bobr sent it>}` |
 | `prompt_get` | `name`, and optionally `label`, `version`, `fallback` (a string, or `[{"role", "content"}]`) | prompts.get | `{"ok": true, "name", "version", "label", "type", "text", "messages", "variables", "hash", "is_fallback"}`; `text` "" for a chat prompt, `messages` `[]` for a text prompt, `label` "" for a version |
 | `prompt_render` | `prompt` (a prompt as `prompt_get` answers it, or a `ResolvedPrompt` JSON), or `name` with `label` or `version` (the driver gets it first); `variables` | render | `{"ok": true, "type", "text"}` for text, `{"ok": true, "type", "messages"}` for chat (each `{"role", "content"}`, placeholders left out) |
 | `prompt_preload` | optionally `label` | prompts.preload | `{"ok": true, "count"}` |
 
-When `outcome` returns an error, the driver answers it as a failed method: `{"ok": false, "error": {...}}`.
+When `outcome` or `score` returns an error, the driver answers it as a failed method: `{"ok": false, "error": {...}}`.
 
 `call` and `stream` take two more optional fields: `variables` (P7), and `prompt` `{"name", "label" or "version"}`: the driver gets that prompt (P1) and passes it to the call.
 
@@ -152,6 +154,7 @@ A step is one of:
 | `{"expect_gateway": {"route", "count", "last_header", "last_query"}}` | the gateway received exactly `count` requests with that method and path (`"POST /v1/chat/completions"`); the last one's headers hold each `last_header` value and its query each `last_query` value |
 | `{"expect_ledger": {"count", "rows"}}` | project `demo` holds exactly `count` ledger rows, and row `i` (newest first) matches `rows[i]`; the runner retries for up to 5 seconds, since a later ledger writer may write rows after the answer |
 | `{"admin": {"method", "path", "body", "status"}}` | sends that request to bobr itself with the project's admin key and `X-Bobr-Reason`, to write what the case needs (a prompt, a label, a binding); `path` is escaped (`/admin/v1/objects/prompt/support%2Freply-system`), `body` is JSON (absent: none), and an answer other than `status` (absent: any 2xx) fails the step |
+| `{"expect_scores": {"call_id", "count", "scores"}}` | the call `call_id` of project `demo` holds exactly `count` scores, read with `GET /admin/v1/calls/{call_id}/scores` and the admin key, and score `i` (oldest first) matches `scores[i]` |
 
 `expect_gateway` may also hold `last_status`: the status the gateway answered the last request on the route (a 304 shows a revalidation). `route` holds the decoded path: a request to `/v1/prompts/support%2Freply-system` is `GET /v1/prompts/support/reply-system`. In `last_header`, of `expect_vendor` and `expect_gateway`, the value `"<any>"` wants the header present with any value, and `"<absent>"` wants it missing.
 
@@ -167,7 +170,7 @@ The cases in `prompts/` check the prompt rules, with the same file format, and r
 
 ### Patterns
 
-`expect`, `last_body` and the ledger `rows` are patterns, matched against the JSON the runner got:
+`expect`, `last_body`, the ledger `rows` and the `scores` of `expect_scores` are patterns, matched against the JSON the runner got:
 
 - An object matches when every key of the pattern matches the same key of the answer; other keys of the answer are ignored.
 - The string `"<any>"` matches any value but a missing key or `null`.

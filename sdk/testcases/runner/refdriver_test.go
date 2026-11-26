@@ -35,7 +35,7 @@ import (
 	"github.com/Ken-Technology/bobr/sdk/testcases/runner"
 )
 
-// The reference driver: an in-process SDK that implements the rules R1 to R19 and P1 to P8 of sdk/testcases/README.md
+// The reference driver: an in-process SDK that implements the rules R1 to R20 and P1 to P8 of sdk/testcases/README.md
 // and the driver protocol, with net/http and nothing else of bobr but core.NewID for UUIDv7 ids. It must
 // not call bobr's packages for behavior, so it stays an honest model of an SDK in another language.
 
@@ -90,6 +90,8 @@ type msg struct {
 	Value      *float64 `json:"value"` // a pointer, so a 0 is kept
 	At         string   `json:"at"`
 	ExternalID string   `json:"external_id"`
+	Choice     string   `json:"choice"`  // a score's choice (R20)
+	Comment    string   `json:"comment"` // a score's comment (R20)
 
 	PromptTTLMS    *int            `json:"prompt_ttl_ms"`    // absent: 60000
 	PromptCacheDir string          `json:"prompt_cache_dir"` // P4
@@ -271,6 +273,12 @@ func (d *refDriver) dispatch(m msg) any {
 		}
 		out["ok"] = true
 		return out
+	case "score":
+		sc, err := d.c.score(m)
+		if err != nil {
+			return fail(err)
+		}
+		return map[string]any{"ok": true, "score": sc}
 	case "prompt_get":
 		p, isFallback, err := d.c.getPrompt(m.Name, m.Label, m.Version, m.Fallback)
 		if err != nil {
@@ -1509,6 +1517,39 @@ func (c *refClient) outcome(m msg) (map[string]any, *sdkError) {
 	}
 	_ = json.NewDecoder(resp.Body).Decode(&out)
 	return map[string]any{"inserted": out.Inserted, "duplicates": out.Duplicates}, nil
+}
+
+// score is R20: one score on a call posted to POST /v1/scores, with only the fields that are set, sent
+// once (R13). It answers the first score of bobr's answer as bobr sent it.
+func (c *refClient) score(m msg) (json.RawMessage, *sdkError) {
+	s := map[string]any{"call_id": m.CallID, "name": m.Name}
+	for k, v := range map[string]string{"choice": m.Choice, "comment": m.Comment, "external_id": m.ExternalID} {
+		if v != "" {
+			s[k] = v
+		}
+	}
+	if m.Value != nil {
+		s["value"] = *m.Value
+	}
+	req, err := c.newRequest("POST", "/v1/scores", map[string]any{"scores": []map[string]any{s}})
+	if err != nil {
+		return nil, err
+	}
+	resp, _, err := c.do(req)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return nil, readError(resp)
+	}
+	var out struct {
+		Scores []json.RawMessage `json:"scores"`
+	}
+	if e := json.NewDecoder(resp.Body).Decode(&out); e != nil || len(out.Scores) == 0 {
+		return nil, &sdkError{Code: "bad_response", Message: "the scores answer holds no score", Status: 200}
+	}
+	return out.Scores[0], nil
 }
 
 // The prompt rules P1 to P8.
