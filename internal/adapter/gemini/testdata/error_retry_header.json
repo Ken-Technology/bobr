@@ -1,0 +1,7 @@
+{
+  "status": 429,
+  "headers": {"Retry-After": "12"},
+  "body": {"error": {"code": 429, "message": "Resource has been exhausted (e.g. check quota).", "status": "RESOURCE_EXHAUSTED"}},
+  "kind": "rate_limit",
+  "retry_after_ms": 12000
+}

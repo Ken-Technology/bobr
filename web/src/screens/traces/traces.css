@@ -1,0 +1,27 @@
+/* Copyright 2026 The bobr Authors */
+/* SPDX-License-Identifier: Apache-2.0 */
+
+/* The traces screen. Every rule sits under .traces-page, so nothing reaches the other screens. */
+.traces-page{display:flex;flex-direction:column;flex:1;min-height:0}
+.traces-page .tv-meta{display:inline-flex;align-items:center;gap:12px;font-size:13px;color:var(--muted)}
+.traces-page .tv-wait{min-height:120px}
+.traces-page > .empty{padding-bottom:64px}
+
+/* the tree: one row per span, indented by its depth */
+.traces-page .tv-tree{list-style:none;margin:0;padding:0;overflow-y:auto}
+.traces-page .tv-row{--step:18px;display:flex;flex-wrap:wrap;align-items:center;gap:4px 10px;min-height:40px;
+  padding:6px 20px 6px calc(20px + min(var(--depth),10) * var(--step));border-bottom:1px solid var(--line);font-size:13.5px}
+.traces-page .tv-row .pill{flex:none}
+.traces-page .tv-name{flex:1 1 160px;min-width:0;overflow-wrap:anywhere}
+.traces-page .tv-ms{flex:none;min-width:56px;text-align:right;color:var(--muted)}
+.traces-page .tv-row.failed{background:color-mix(in srgb,var(--red-bg) 55%,transparent);box-shadow:inset 2px 0 0 var(--red-dot)}
+.traces-page .tv-row.failed .tv-name{color:var(--red)}
+
+/* opening a trace by its id */
+.traces-page .tv-open{display:flex;flex-wrap:wrap;align-items:flex-end;gap:10px;max-width:560px;padding:16px 20px}
+.traces-page .tv-open .field{flex:1 1 280px;min-width:0}
+
+@media (max-width:640px){
+  .traces-page .tv-row{--step:10px;padding-right:14px}
+  .traces-page .tv-meta{gap:8px}
+}

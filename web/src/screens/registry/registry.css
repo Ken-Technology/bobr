@@ -85,8 +85,8 @@
 .rg .ladder i:last-child{border-radius:3px 8px 8px 3px}
 .rg .lad-l{display:grid;grid-template-columns:repeat(6,1fr);gap:4px;margin-top:8px;font-size:12px;color:var(--muted)}
 .rg .lad-l span{min-width:0;overflow:hidden;text-overflow:ellipsis}
-.rg .lad-l span.x{color:var(--faint);opacity:.7}
-.rg .lad-l span.on{color:var(--violet);font-weight:500;opacity:1}
+.rg .lad-l span.x{color:var(--faint)}
+.rg .lad-l span.on{color:var(--violet);font-weight:500}
 
 /* tabs under the header on a phone */
 .rg .subtabs{display:none}
@@ -107,7 +107,7 @@
 .rg .vrow{display:grid;grid-template-columns:minmax(0,120px) minmax(0,1fr) auto 48px;gap:12px;align-items:center;min-height:40px;font-size:13.5px;border-bottom:1px solid var(--line)}
 .rg .vrow:last-child{border-bottom:0}
 .rg .vrow .n{font-weight:500}
-.rg .vrow .vm{display:flex;align-items:center;gap:8px;min-width:0}
+.rg .vrow .vm{display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px;min-width:0}
 .rg .vrow .vm .mono{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .rg .vrow .w{text-align:right}
 .rg .vrow .lim{color:var(--muted);font-size:12.5px;text-align:right;white-space:nowrap}
@@ -149,8 +149,8 @@
   .rg .tier{grid-template-columns:1fr;gap:10px;padding:14px}
   .rg .tier .tl{display:flex;gap:8px;align-items:baseline}
   .rg .hop{padding:0 14px;margin:0}
-  .rg .vrow{grid-template-columns:auto minmax(0,1fr) auto;gap:12px}
-  .rg .vrow .lim{display:none}
+  .rg .vrow{grid-template-columns:auto minmax(0,1fr) auto;gap:2px 12px;align-items:baseline;padding:8px 0}
+  .rg .vrow .lim{grid-column:2 / -1;grid-row:2;text-align:left;white-space:normal}
   .rg .rseg{padding:0 10px}
   .rg .lad-l{font-size:11px;gap:2px}
   .rg .chg{padding:14px;grid-template-columns:28px minmax(0,1fr)}
@@ -158,6 +158,7 @@
   .rg .rg-tr{padding:0 14px}
   .rg .rg-op{grid-template-columns:minmax(0,1fr) minmax(0,auto) auto}
   .rg .rg-op > .rg-type,.rg .rg-op > .rg-think{display:none}
+  .rg .rg-op.th{display:none}
   .rg .rg-model{grid-template-columns:minmax(0,1fr) auto}
   .rg .rg-model > :nth-child(2),.rg .rg-model > :nth-child(4){display:none}
   .rg .rg-vendor,.rg .rg-vendor.ed{grid-template-columns:minmax(0,1fr) minmax(0,1.4fr)}

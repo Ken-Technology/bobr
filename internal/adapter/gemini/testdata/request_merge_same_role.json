@@ -1,0 +1,21 @@
+{
+  "request": {
+    "messages": [
+      {"role": "user", "content": [{"type": "text", "text": "Hello."}]},
+      {"role": "user", "content": [{"type": "text", "text": "Are you there?"}]},
+      {"role": "assistant", "content": [{"type": "text", "text": "Yes."}]},
+      {"role": "assistant", "content": [{"type": "text", "text": "How can I help?"}]},
+      {"role": "user", "content": [{"type": "text", "text": "Tell me a joke."}]}
+    ]
+  },
+  "target": {"vendor_model": "gemini-2.5-flash"},
+  "path": "/v1beta/models/gemini-2.5-flash:generateContent",
+  "body": {
+    "contents": [
+      {"role": "user", "parts": [{"text": "Hello."}, {"text": "Are you there?"}]},
+      {"role": "model", "parts": [{"text": "Yes."}, {"text": "How can I help?"}]},
+      {"role": "user", "parts": [{"text": "Tell me a joke."}]}
+    ]
+  },
+  "schema_mode": ""
+}
