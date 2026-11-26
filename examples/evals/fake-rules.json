@@ -1,0 +1,16 @@
+[
+  {"model": "judge-1", "contains": "[q05]", "text": "I cannot grade this.", "usage": {"prompt": 10, "completion": 4}},
+  {"model": "judge-1", "contains": "GOOD", "text": "{\"helpful\": {\"reason\": \"The reply answers what the customer asked.\", \"choice\": \"yes\"}}", "usage": {"prompt": 10, "completion": 4}},
+  {"model": "judge-1", "text": "{\"helpful\": {\"reason\": \"The reply does not answer what the customer asked.\", \"choice\": \"no\"}}", "usage": {"prompt": 10, "completion": 4}},
+  {"model": "small-2", "contains": "[q09]", "text": "BAD reply"},
+  {"model": "small-2", "contains": "[q25]", "text": "BAD reply"},
+  {"model": "small-2", "contains": "[q27]", "text": "BAD reply"},
+  {"model": "small-2", "contains": "[q28]", "text": "BAD reply"},
+  {"model": "small-2", "contains": "[q12]", "text": "BAD reply"},
+  {"model": "small-2", "contains": "[q18]", "text": "BAD reply"},
+  {"model": "small-2", "text": "GOOD reply"},
+  {"model": "small-1", "contains": "[q12]", "text": "BAD reply"},
+  {"model": "small-1", "contains": "[q18]", "text": "BAD reply"},
+  {"model": "small-1", "text": "GOOD reply"},
+  {"model": "judge-pair", "text": "{\"helpful\": {\"reason\": \"Reply A is the better one.\", \"choice\": \"a\"}}"}
+]
