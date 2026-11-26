@@ -22320,8 +22320,16 @@ components:
     TraceSendResult:
       type: object
       description: What a send sent, or on a dry run would send.
-      required: [traces, spans, dry_run]
+      required: [exporter, since, until, traces, spans, dry_run]
       properties:
+        exporter:
+          type: string
+        since:
+          type: string
+          format: date-time
+        until:
+          type: string
+          format: date-time
         traces:
           type: integer
           format: int64

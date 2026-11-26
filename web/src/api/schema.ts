@@ -11973,6 +11973,11 @@ export interface components {
         };
         /** @description What a send sent, or on a dry run would send. */
         TraceSendResult: {
+            exporter: string;
+            /** Format: date-time */
+            since: string;
+            /** Format: date-time */
+            until: string;
             /** Format: int64 */
             traces: number;
             /** Format: int64 */
