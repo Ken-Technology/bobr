@@ -101,7 +101,8 @@ func annVendorSched(t *testing.T, channels ...string) *sched {
 	}
 	h.a = fakevendor.Start(t)
 	h.srv.RegisterSlice(t, h.a, nil)
-	h.srv.MustCLI(t, "set", "vendor", "fake-a", "--patch", `{"batch":{}}`, "--reason", "r")
+	// expected_minutes 1 lets the planner send the rows to the vendor batch, as newSched does.
+	h.srv.MustCLI(t, "set", "vendor", "fake-a", "--patch", `{"batch":{"expected_minutes":1}}`, "--reason", "r")
 	h.srv.MustCLI(t, "set", "model", "small-1", "--patch", batchRoute, "--reason", "r")
 	annSetup(t, h.srv, channels)
 	return h
