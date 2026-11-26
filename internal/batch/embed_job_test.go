@@ -24,7 +24,8 @@ import (
 
 // embedDemo is a sched over the batch demo's registry (examples/batch/demo.yaml) with the batch adapters the
 // slice registers: fake-a (OpenAI-shaped) is h.a and fake-b (Anthropic-shaped) the vendor answered, each a fake
-// vendor here. h.mem is nil. The batch.scheduler job runs only when the test runs a round.
+// vendor here. h.mem is nil. The batch.scheduler job runs only when the test runs a round; the executor's calls
+// are drained before the server and the fakes stop.
 func embedDemo(t *testing.T) (*sched, *fakevendor.Vendor) {
 	t.Helper()
 	h := &sched{clock: &shiftClock{}}
@@ -60,6 +61,11 @@ func embedDemo(t *testing.T) (*sched, *fakevendor.Vendor) {
 		h.srv.MustCLI(t, "vendor", "key", "set", name, "--value", v.Key)
 		h.srv.MustCLI(t, "set", "vendor", name, "--patch", `{"key_ref":"`+name+`"}`, "--reason", "r")
 	}
+	t.Cleanup(func() { // registered last, so it runs first: the calls in flight end before the fakes stop
+		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		defer cancel()
+		h.job.Drain(ctx)
+	})
 	return h, b
 }
 
@@ -84,13 +90,13 @@ func embedJobRows(t *testing.T) ([]string, map[string]int) {
 }
 
 // embedRunToEnd runs rounds, each past the job's next tick and its chunks' next polls, until the job has ended.
+// The executor runs sync rows in its own goroutines and a round never waits for them, so after each round it
+// waits until the job's sync and flex chunks have ended.
 func embedRunToEnd(t *testing.T, h *sched, jobID string) *core.BatchJob {
 	t.Helper()
 	for range 20 {
 		h.round(t)
-		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-		h.job.Drain(ctx) // the executor's sync calls end before the job is read
-		cancel()
+		h.settle(t, jobID)
 		if j := h.getJob(t, jobID); j.State == core.JobCompleted || j.State == core.JobCanceled {
 			return j
 		}
@@ -170,7 +176,7 @@ func (embedChatOnly) Types() []core.OperationType { return []core.OperationType{
 // The same job where emb-1's batch entry speaks the Anthropic batch API, which has no embeddings. The registry
 // refuses an embedding model a vendor whose adapter is anthropic (fake-b); fake-a, its batch block naming the
 // Anthropic API, keeps its batch entry, which the plan does not offer for embedding rows. The rows run on fake-a's
-// sync lane, and no vendor receives a batch.
+// sync lane through the executor and succeed, and no vendor receives a batch.
 func TestEmbedRowsGetNoAnthropicBatch(t *testing.T) {
 	t.Cleanup(batch.SwapAdapter("anthropic", embedChatOnly{}))
 	h, b := embedDemo(t)
@@ -183,7 +189,7 @@ func TestEmbedRowsGetNoAnthropicBatch(t *testing.T) {
 	rows, _ := embedJobRows(t)
 	job := h.start(t, `{"operation":"docs.embed","within":"24h"}`, rows...)
 	end := embedRunToEnd(t, h, job.ID)
-	if end.State != core.JobCompleted || end.Counts.Total != 50 || end.Counts.Succeeded+end.Counts.Failed != 50 {
+	if end.State != core.JobCompleted || end.Counts.Total != 50 || end.Counts.Succeeded != 50 {
 		t.Fatalf("job %s, counts %+v", end.State, end.Counts)
 	}
 	for _, c := range h.chunks(t, job.ID) {
@@ -191,10 +197,9 @@ func TestEmbedRowsGetNoAnthropicBatch(t *testing.T) {
 			t.Fatalf("chunk on %s@%s: %+v", c.Vendor, c.Lane, c)
 		}
 	}
-	// Until the sync lane's executor is built, the default one fails each row it is given; after, each succeeds.
-	if n := sqlInt(t, h.srv, `SELECT count(*) FROM batch_rows WHERE job_id = $1 AND lane = 'sync'
-		AND (state = 'succeeded' OR state = 'failed' AND error_message = 'the sync and flex lanes are not built yet')`, job.ID); n != 50 {
-		t.Fatalf("%d rows ran on the sync lane, want 50", n)
+	if n := sqlInt(t, h.srv, `SELECT count(*) FROM batch_rows WHERE job_id = $1 AND lane = 'sync' AND state = 'succeeded'`,
+		job.ID); n != 50 {
+		t.Fatalf("%d rows succeeded on the sync lane, want 50", n)
 	}
 	if na, nb := len(h.a.Batches()), len(b.Batches()); na != 0 || nb != 0 {
 		t.Fatalf("fake-a received %d batches and fake-b %d", na, nb)

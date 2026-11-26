@@ -85,7 +85,7 @@ async function handle(m: Msg): Promise<Msg> {
     client = new Bobr({
       url: m.url, key: m.key, vendorKeys: m.vendor_keys ?? {}, timeoutMs: m.timeout_ms, resolveTtlMs: m.resolve_ttl_ms, configPath: m.config_path,
     });
-    return { ok: true };
+    return { ok: true, features: ["adapters"] };
   }
   if (!client) throw new Error("the first message must be config");
   switch (m.op) {
