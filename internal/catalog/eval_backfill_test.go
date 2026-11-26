@@ -80,6 +80,12 @@ func TestEvalBackfillCommand(t *testing.T) {
 	if _, err := c.Prepare(catalog.Values{"suite": "s", "since": "7d", "sample": 1.5}); err == nil || !strings.Contains(err.Error(), "--sample") {
 		t.Errorf("--sample 1.5: %v, want an error naming --sample", err)
 	}
+	// With both times bad, the error names --since every time: the flags are read in order.
+	for range 20 {
+		if _, err := c.Prepare(catalog.Values{"suite": "s", "since": "soon", "until": "later"}); err == nil || !strings.Contains(err.Error(), "--since") {
+			t.Fatalf("--since soon --until later: %v, want an error naming --since", err)
+		}
+	}
 
 	// It prints the run as bobr eval start does, then the next line.
 	var out bytes.Buffer

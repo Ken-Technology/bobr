@@ -4,6 +4,7 @@
 package eval_test
 
 import (
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/binary"
@@ -11,10 +12,12 @@ import (
 	"math"
 	"net/http"
 	"slices"
+	"sync"
 	"testing"
 	"time"
 
 	"github.com/Ken-Technology/bobr/internal/core"
+	"github.com/Ken-Technology/bobr/internal/eval"
 	"github.com/Ken-Technology/bobr/internal/eval/evaltest"
 )
 
@@ -86,6 +89,17 @@ func TestBackfillScoresProductionCalls(t *testing.T) {
 	prod := e.Calls(t, 6, "support.reply")
 	e.Calls(t, 2, "support.reply", core.HeaderRun, "try-1")
 	e.Call(t, "support.other", "Where is my parcel?")
+	// A row an app posted and one bobr ledger import wrote, both ok with a capture flag: never read.
+	var posted []core.CallRow
+	for _, source := range []string{core.SourceIngest, core.SourceImport} {
+		id := core.NewID()
+		posted = append(posted, core.CallRow{ID: id, CallID: id, Attempt: 1, Project: e.Srv.Project, StartedAt: time.Now(),
+			Operation: "support.reply", Type: core.TypeChat, Model: "small-1", Vendor: "fake-a", VendorModel: "small-1",
+			Status: "ok", HasCapture: true, CostSource: core.CostPriceTable, Source: source, Lane: core.LaneSync})
+	}
+	if _, err := e.Srv.Store.InsertCalls(context.Background(), posted); err != nil {
+		t.Fatal(err)
+	}
 
 	run := backfill(t, e, core.RunCalls{Since: since})
 	if run.Status != core.RunDone {
@@ -307,5 +321,107 @@ func TestBackfillWaitsForLateRows(t *testing.T) {
 	ended := e.Wait(t, run.ID)
 	if f := funnelOf(t, ended); f != (core.Funnel{SkippedNoCapture: 1}) {
 		t.Errorf("funnel %+v, want the late row's call counted: skipped_no_capture 1", f)
+	}
+}
+
+// A run scores at most maxCallItems calls, those with the smallest share, and its planner reads at most
+// callsScanLimit ledger rows, newest first: with 4 and 7, a backfill of 10 calls scores 4 of the newest 7.
+func TestBackfillCapsTheCalls(t *testing.T) {
+	eval.SwapCallsLimits(t, 4, 7)
+	e := backfillEnv(t, nonEmpty)
+	since := time.Now().Add(-time.Hour)
+	prod := e.Calls(t, 10, "support.reply")
+	read := slices.Clone(prod[3:])
+	slices.SortFunc(read, func(a, b string) int { return cmp.Compare(backfillShare(a), backfillShare(b)) })
+	want := sorted(read[:4])
+
+	run := backfill(t, e, core.RunCalls{Since: since})
+	if run.Status != core.RunDone {
+		t.Fatalf("backfill %s: %s (%s), want done", run.ID, run.Status, run.StopReason)
+	}
+	if f := funnelOf(t, run); f != (core.Funnel{Sampled: 4, SkippedSampling: 3}) {
+		t.Errorf("funnel %+v, want sampled 4 and skipped_sampling 3: 7 calls read, 4 kept", f)
+	}
+	if got := resultCalls(t, e.Results(t, run.ID)); !slices.Equal(got, want) {
+		t.Errorf("the capped backfill scored %v, want the 4 of the newest 7 calls with the smallest share %v", got, want)
+	}
+}
+
+// caseScorer scores 1 and keeps the case of every item it scores, by call id.
+type caseScorer struct {
+	spec  core.ScorerSpec
+	mu    *sync.Mutex
+	cases map[string]core.Case
+}
+
+func (c caseScorer) Score(_ context.Context, _ *eval.Exec, it *eval.Item, _ *core.Response) (eval.Scored, error) {
+	c.mu.Lock()
+	c.cases[it.CallID] = it.Case
+	c.mu.Unlock()
+	v := 1.0
+	return eval.Scored{State: core.StateScored, Value: v, Scores: []core.Score{{Name: c.spec.Name, Source: core.ScoreSourceCode,
+		State: core.StateScored, Value: &v}}}, nil
+}
+
+// An item's case is the call: its id, the request sent, the answer it got, and the call's tenant, entity
+// and unit.
+func TestBackfillCaseFromTheCall(t *testing.T) {
+	var mu sync.Mutex
+	cases := map[string]core.Case{}
+	eval.SwapScorer(t, core.ScorerRegex, func(_ *eval.Exec, spec core.ScorerSpec) (eval.Scorer, error) {
+		return caseScorer{spec, &mu, cases}, nil
+	})
+	e := backfillEnv(t, nonEmpty)
+	since := time.Now().Add(-time.Hour)
+	id := e.Call(t, "support.reply", "Where is my order? [meta]", core.HeaderTenant, "t1", core.HeaderEntity, "e1", core.HeaderUnit, "u1")
+
+	run := backfill(t, e, core.RunCalls{Since: since})
+	if run.Status != core.RunDone {
+		t.Fatalf("backfill %s: %s (%s), want done", run.ID, run.Status, run.StopReason)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	c, ok := cases[id]
+	if !ok {
+		t.Fatalf("no item over call %s was scored; scored %d", id, len(cases))
+	}
+	if want := (core.CaseMeta{Tenant: "t1", Entity: "e1", Unit: "u1", CallID: id}); c.ID != id || c.Meta != want {
+		t.Errorf("case %q with meta %+v, want case %s with meta %+v", c.ID, c.Meta, id, want)
+	}
+	if len(c.Input.Messages) != 1 || len(c.Input.Messages[0].Content) != 1 || c.Input.Messages[0].Content[0].Text != "Where is my order? [meta]" {
+		t.Errorf("case input %+v, want the call's one message", c.Input.Messages)
+	}
+	if c.Recorded == nil || len(c.Recorded.Content) == 0 || c.Recorded.Content[0].Text != "GOOD reply" {
+		t.Errorf("case recorded %+v, want the call's answer GOOD reply", c.Recorded)
+	}
+}
+
+func TestBackfillStartChecks(t *testing.T) {
+	e := backfillEnv(t, nonEmpty)
+	since := time.Now().Add(-time.Hour)
+
+	// An until after now becomes now, so a resumed run plans the same calls.
+	before := time.Now()
+	run := e.StartRun(t, core.StartRun{Kind: core.RunKindBackfill, Suite: "live", Candidates: []string{core.CandidateRecorded},
+		Calls: &core.RunCalls{Since: since, Until: time.Date(2099, 1, 1, 0, 0, 0, 0, time.UTC)}})
+	after := time.Now()
+	if cf := run.CallFilter; cf == nil || cf.Until.Before(before) || cf.Until.After(after) {
+		t.Errorf("a backfill until 2099 has call_filter %+v, want until between %s and %s", cf, before, after)
+	}
+	e.Wait(t, run.ID)
+
+	// The run plans repeat 0 only: a suite of 3 repeats still makes a run of 1.
+	e.Put(t, core.KindSuite, "thrice", core.SuiteSpec{Operation: "support.reply", Dataset: "gold", Scorers: []core.ScorerSpec{nonEmpty}, Repeats: 3})
+	run = e.StartRun(t, core.StartRun{Kind: core.RunKindBackfill, Suite: "thrice", Candidates: []string{core.CandidateRecorded},
+		Calls: &core.RunCalls{Since: since}})
+	if run.Repeats != 1 {
+		t.Errorf("a backfill of a suite of 3 repeats has repeats %d, want 1", run.Repeats)
+	}
+	e.Wait(t, run.ID)
+
+	// Only the server starts online runs: a person's would move the loop's watermark.
+	body := `{"kind":"online","suite":"live","candidates":["recorded"],"calls":{"since":"2026-11-01T00:00:00Z","until":"2099-01-01T00:00:00Z"}}`
+	if resp, out := e.Srv.Do(t, "POST", "/admin/v1/eval/runs", body); resp.StatusCode != http.StatusForbidden {
+		t.Errorf("an online run started by the admin key: %d %s, want 403", resp.StatusCode, out)
 	}
 }

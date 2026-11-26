@@ -73,15 +73,15 @@ func onlineRound(ctx context.Context, s *Service, now time.Time) error {
 	return nil
 }
 
-// onlineSuite starts an online run of one suite when it has an online block, its operation is not
-// sensitive, no online run of it is running or paused, it is due and its window holds a production call.
+// onlineSuite starts an online run of one suite when it has an online block, it scores calls, its
+// operation is not sensitive, no online run of it is running or paused, it is due and its window holds a production call.
 func onlineSuite(ctx context.Context, s *Service, project string, obj core.Object, now time.Time) error {
 	var spec core.SuiteSpec
 	if err := json.Unmarshal(obj.Spec, &spec); err != nil {
 		return fmt.Errorf("its spec does not decode: %w", err)
 	}
-	if spec.Online == nil {
-		return nil
+	if spec.Online == nil || (spec.Subject != "" && spec.Subject != core.SubjectCall) {
+		return nil // a trace or session suite names no operation: its items are not calls
 	}
 	snap, err := s.registry.Snapshot(project)
 	if err != nil {

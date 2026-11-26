@@ -4,10 +4,12 @@
 package eval_test
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"net/http"
 	"net/url"
+	"slices"
 	"testing"
 	"time"
 
@@ -238,5 +240,71 @@ func TestOnlineErrorDoesNotStopOthers(t *testing.T) {
 	}
 	if ended := e.Wait(t, runs[0].ID); ended.Status != core.RunDone || funnelOf(t, ended).Sampled != 2 {
 		t.Fatalf("demo's online run: %s (%s), summary %+v; want done with 2 sampled", ended.Status, ended.StopReason, ended.Summary)
+	}
+}
+
+// An online run samples per variant: at share 0.1, the default arm's 22 calls keep the floor of 20 with
+// the smallest share and the b arm's 2 keep both.
+func TestOnlineSamplesPerVariant(t *testing.T) {
+	e := evaltest.Start(t)
+	e.Rules(smokeRules()...)
+	e.Dataset(t, "gold", "support.reply")
+	e.Put(t, core.KindOperation, "support.reply", map[string]any{"group": "support", "type": "chat", "settings": map[string]any{"model": "small-1"},
+		"variants": []map[string]any{{"name": "default", "weight": 1}, {"name": "b", "weight": 1}}})
+	spec := onlineSpec(nonEmpty)
+	spec.Online.Share = 0.1
+	e.Put(t, core.KindSuite, "live", spec)
+	a := e.Calls(t, 22, "support.reply", core.HeaderVariant, "default")
+	b := e.Calls(t, 2, "support.reply", core.HeaderVariant, "b")
+	byShare := slices.Clone(a)
+	slices.SortFunc(byShare, func(x, y string) int { return cmp.Compare(backfillShare(x), backfillShare(y)) })
+	want := sorted(slices.Concat(byShare[:20], b))
+
+	round(t, e, dueAt())
+	runs := onlineRuns(t, e, e.Srv.Project)
+	if len(runs) != 1 {
+		t.Fatalf("the round started %d online runs, want 1", len(runs))
+	}
+	ended := e.Wait(t, runs[0].ID)
+	if ended.Status != core.RunDone {
+		t.Fatalf("online run %s: %s (%s), want done", ended.ID, ended.Status, ended.StopReason)
+	}
+	if f := funnelOf(t, ended); f != (core.Funnel{Sampled: 22, SkippedSampling: 2}) {
+		t.Errorf("funnel %+v, want sampled 22 and skipped_sampling 2", f)
+	}
+	if got := resultCalls(t, e.Results(t, ended.ID)); !slices.Equal(got, want) {
+		t.Errorf("the online run scored %v, want the 20 default calls with the smallest share and both b calls %v", got, want)
+	}
+}
+
+// A trace or session suite names no operation: a backfill of it is refused, and the loop starts no
+// online run for it.
+func TestCallsRunsSkipTraceSuites(t *testing.T) {
+	e := backfillEnv(t, nonEmpty)
+	e.Calls(t, 2, "support.reply")
+	// A trace suite names no operation once suites are checked for their subject; until then a suite
+	// needs one, so it is written with one when the first write is refused.
+	spec := core.SuiteSpec{Subject: core.SubjectTrace, Dataset: "gold", Scorers: []core.ScorerSpec{nonEmpty},
+		Online: &core.OnlineSpec{Share: 1, Every: "1m"}}
+	raw, err := json.Marshal(map[string]any{"spec": spec})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if resp, _ := e.Srv.Do(t, "PUT", "/admin/v1/objects/suite/traces", string(raw), core.HeaderReason, "test"); resp.StatusCode != http.StatusOK {
+		spec.Operation = "support.reply"
+		e.Put(t, core.KindSuite, "traces", spec)
+	}
+
+	body := `{"kind":"backfill","suite":"traces","candidates":["recorded"],"calls":{"since":"2026-11-01T00:00:00Z"}}`
+	if resp, out := e.Srv.Do(t, "POST", "/admin/v1/eval/runs", body); resp.StatusCode != http.StatusBadRequest {
+		t.Errorf("a backfill of a trace suite: %d %s, want 400", resp.StatusCode, out)
+	}
+	round(t, e, dueAt())
+	runs, _, err := e.Srv.Store.ListEvalRuns(context.Background(), e.Srv.Project, core.RunFilter{Suite: "traces"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(runs) != 0 {
+		t.Errorf("the trace suite has %d runs, want none", len(runs))
 	}
 }

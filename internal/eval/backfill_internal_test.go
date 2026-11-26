@@ -23,9 +23,10 @@ func TestBackfillShareStable(t *testing.T) {
 			t.Fatalf("callShare(%s) = %v, then %v", id, first, got)
 		}
 	}
+	// Fixed ids, so the count is the same on every run.
 	kept, all := 0, 0
-	for range 1000 {
-		id := core.NewID()
+	for i := range 1000 {
+		id := fmt.Sprintf("call-%04d", i)
 		if keepShare(id, 0.25) {
 			kept++
 		}

@@ -43,6 +43,14 @@ const (
 	lateRows = time.Second
 )
 
+// maxCallItems is the most calls one backfill or online run scores: past it, the sampled calls with
+// the smallest share. callsScanLimit is the most ledger rows its planner reads. Variables, so a test
+// can lower them.
+var (
+	maxCallItems   = 10_000
+	callsScanLimit = 100_000
+)
+
 // funnels holds the funnel the planner counted for each run, by run id, until the end hook takes it.
 // A resumed run's planner counts it again.
 var funnels sync.Map
@@ -67,20 +75,29 @@ func keepPerVariant(byVariant map[string][]string, p float64) map[string]bool {
 		n := len(ids)
 		// The small slack keeps a product such as 0.07 × 100 = 7.000000000000001 from rounding up to 8.
 		k := min(max(int(math.Ceil(p*float64(n)-1e-9)), min(onlineFloor, n)), n)
-		type ranked struct {
-			id    string
-			share float64
-		}
-		rs := make([]ranked, n)
-		for i, id := range ids {
-			rs[i] = ranked{id, callShare(id)}
-		}
-		slices.SortFunc(rs, func(a, b ranked) int { return cmp.Or(cmp.Compare(a.share, b.share), strings.Compare(a.id, b.id)) })
-		for _, r := range rs[:k] {
-			kept[r.id] = true
+		for _, id := range smallestShares(ids, k) {
+			kept[id] = true
 		}
 	}
 	return kept
+}
+
+// smallestShares answers the k ids with the smallest callShare (ties by id), in that order.
+func smallestShares(ids []string, k int) []string {
+	type ranked struct {
+		id    string
+		share float64
+	}
+	rs := make([]ranked, len(ids))
+	for i, id := range ids {
+		rs[i] = ranked{id, callShare(id)}
+	}
+	slices.SortFunc(rs, func(a, b ranked) int { return cmp.Or(cmp.Compare(a.share, b.share), strings.Compare(a.id, b.id)) })
+	out := make([]string, 0, min(k, len(rs)))
+	for _, r := range rs[:min(k, len(rs))] {
+		out = append(out, r.id)
+	}
+	return out
 }
 
 // scorableRow reports whether a row's call can be scored from it: status ok, a capture, not sensitive
@@ -106,20 +123,28 @@ func zeroRetention(privacy string) bool {
 	return err != nil || (need != nil && need.ZDR)
 }
 
-// callsStart checks a backfill or online run: calls with a since, a share from 0 to 1 (0 means 1), the
-// server as its executor and recorded as its only candidate. An empty until becomes the time the run
-// starts, which the run keeps, so a resumed run plans the same window.
-func callsStart(_ context.Context, x *Exec, _ core.Principal) error {
+// callsStart checks a backfill or online run: only the server starts an online run, the suite scores
+// calls (not traces or sessions), calls with a since, a share from 0 to 1 (0 means 1), the server as its
+// executor and recorded as its only candidate. An empty until, or a backfill's until after now, becomes
+// the time the run starts, which the run keeps, so a resumed run plans the same window; an online run's
+// window is the loop's own. The run plans repeat 0 only, so its repeats are 1.
+func callsStart(_ context.Context, x *Exec, p core.Principal) error {
 	run := x.Run
 	if run.Kind != core.RunKindBackfill && run.Kind != core.RunKindOnline {
 		return nil
+	}
+	if run.Kind == core.RunKindOnline && !serverPrincipal(p) {
+		return core.Errorf(core.ErrForbidden, "the server starts online runs for suites with an online block: start a backfill instead")
+	}
+	if s := run.Specs.Suite; s != nil && s.Subject != "" && s.Subject != core.SubjectCall {
+		return core.Errorf(core.ErrInvalid, "suite %s scores %ss: a %s run scores calls", run.Suite, s.Subject, run.Kind)
 	}
 	if run.CallFilter == nil || run.CallFilter.Since.IsZero() {
 		return core.Errorf(core.ErrInvalid, "a %s run needs calls.since", run.Kind)
 	}
 	calls := *run.CallFilter
-	if calls.Until.IsZero() {
-		calls.Until = x.Svc.clock.Now().UTC()
+	if now := x.Svc.clock.Now().UTC(); calls.Until.IsZero() || (run.Kind == core.RunKindBackfill && calls.Until.After(now)) {
+		calls.Until = now
 	}
 	switch {
 	case !calls.Since.Before(calls.Until):
@@ -131,12 +156,12 @@ func callsStart(_ context.Context, x *Exec, _ core.Principal) error {
 	case len(run.Candidates) != 1 || run.Candidates[0].Kind != core.CandidateRecorded:
 		return core.Errorf(core.ErrInvalid, "a %s run's only candidate is recorded: the answer each call already got", run.Kind)
 	}
-	run.CallFilter = &calls
+	run.CallFilter, run.Repeats = &calls, 1
 	return nil
 }
 
 // callsPlanner plans a backfill or online run: one item per sampled scorable production call of the
-// suite's operation in the run's window.
+// suite's operation in the run's window, at most maxCallItems, from the first callsScanLimit ledger rows.
 type callsPlanner struct{}
 
 // planCall is what the planner keeps of one call while it reads the ledger.
@@ -174,11 +199,18 @@ func (callsPlanner) Plan(ctx context.Context, x *Exec) ([]*Item, error) {
 	untagged := false
 	f := core.CallFilter{Operation: suite.Operation, Since: window.Since, Until: window.Until, Source: core.SourceGateway,
 		Tagged: &untagged, Limit: callsPage}
-	for {
+	for read := 0; ; {
 		rows, next, err := s.store.ListCalls(ctx, run.Project, f)
 		if err != nil {
 			return nil, err
 		}
+		if room := callsScanLimit - read; len(rows) >= room {
+			if len(rows) > room || next != "" {
+				s.log.Warn("eval: a run's window holds more ledger rows than a run reads; the rest are left out", "run_id", run.ID, "rows", callsScanLimit)
+			}
+			rows, next = rows[:room], ""
+		}
+		read += len(rows)
 		for _, r := range rows {
 			// The filter leaves out other sources and tagged rows; this keeps a store that ignores it honest.
 			if r.Source != core.SourceGateway || r.Run != "" {
@@ -232,12 +264,20 @@ func (callsPlanner) Plan(ctx context.Context, x *Exec) ([]*Item, error) {
 	op, known := snap.Operations[suite.Operation]
 	noStore := known && op.Sensitive
 
-	items := []*Item{}
+	var sampled []string
 	for _, id := range ids {
-		if !keep(id) {
-			fn.SkippedSampling++
-			continue
+		if keep(id) {
+			sampled = append(sampled, id)
 		}
+	}
+	// Past maxCallItems, the calls with the smallest share: the same window and share keep the same calls.
+	if len(sampled) > maxCallItems {
+		sampled = smallestShares(sampled, maxCallItems)
+	}
+	fn.SkippedSampling = len(ids) - len(sampled)
+
+	items := []*Item{}
+	for _, id := range sampled {
 		// Only a sampled call's capture is read; one that is gone by now counts as no capture.
 		c, err := s.callCase(ctx, run.Project, calls[id].row)
 		if errors.Is(err, errTextGone) {
