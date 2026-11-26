@@ -6,7 +6,10 @@
 package eval
 
 import (
+	"cmp"
 	"context"
+	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 	"os"
@@ -44,6 +47,7 @@ type Service struct {
 	log      *slog.Logger
 	owner    string
 	api      atomic.Pointer[api.API]
+	exec     *runQueue // the runs this process executes, and those waiting for the executor
 }
 
 var _ core.EvalRunner = (*Service)(nil)
@@ -67,6 +71,7 @@ func New(o Options) *Service {
 		clock:    o.Clock,
 		log:      o.Log,
 		owner:    owner,
+		exec:     newRunQueue(),
 	}
 }
 
@@ -93,24 +98,263 @@ func (s *Service) Jobs() []api.Job {
 	return jobs
 }
 
-// errRunsNotBuilt is what Start, Stop and Resume answer until evals task 04 builds them.
-var errRunsNotBuilt = core.Errorf(core.ErrNotFound, "eval runs are not built yet")
+// errNotBound is what Start answers before Bind.
+var errNotBound = errors.New("the eval service is not bound")
 
-// Start checks the caller, the references and the caps, writes the run and executes a server run in
-// the background. Built by evals task 04.
+// Start checks the request, copies the suite's spec and every judge and rubric its scorers name into
+// the run, pins the dataset at now, sets the cap, runs the start checks, writes the run and hands a
+// server run to the executor. Every refusal wraps core.ErrInvalid and names what is wrong.
 func (s *Service) Start(ctx context.Context, p core.Principal, in core.StartRun) (*core.EvalRun, error) {
-	return nil, errRunsNotBuilt
+	a := s.API()
+	if a == nil {
+		return nil, errNotBound
+	}
+	kind := cmp.Or(in.Kind, core.RunKindRun)
+	if _, ok := plannerFor(kind); !ok {
+		return nil, core.Errorf(core.ErrInvalid, "run kind %s is not supported", kind)
+	}
+	executor := cmp.Or(in.Executor, core.ExecutorServer)
+	if executor != core.ExecutorServer && executor != core.ExecutorClient {
+		return nil, core.Errorf(core.ErrInvalid, "executor must be server or client")
+	}
+	project := p.Project
+
+	// The suite, and the dataset of a run.
+	var suite *core.SuiteSpec
+	var suiteVersion int64
+	switch kind {
+	case core.RunKindRun, core.RunKindBackfill, core.RunKindOnline, core.RunKindRescore:
+		if in.Suite == "" {
+			return nil, core.Errorf(core.ErrInvalid, "suite is required")
+		}
+	}
+	if in.Suite != "" {
+		obj, err := s.store.GetObject(ctx, project, core.KindSuite, in.Suite)
+		if err != nil {
+			return nil, missing(err, "suite %s does not exist", in.Suite)
+		}
+		suite = new(core.SuiteSpec)
+		if err := json.Unmarshal(obj.Spec, suite); err != nil {
+			return nil, fmt.Errorf("suite %s: its spec does not decode: %w", in.Suite, err)
+		}
+		suiteVersion = obj.Version
+		if kind == core.RunKindRun {
+			if _, err := s.store.GetDataset(ctx, project, suite.Dataset); err != nil {
+				return nil, missing(err, "dataset %s does not exist", suite.Dataset)
+			}
+		}
+	}
+
+	// The candidates: the baseline first, then the others in order.
+	raws := in.Candidates
+	if in.Baseline != "" {
+		raws = append([]string{in.Baseline}, in.Candidates...)
+	}
+	var cands []core.Candidate
+	var baseline string
+	seen := map[string]bool{}
+	for i, raw := range raws {
+		c, err := core.ParseCandidate(raw)
+		if err != nil {
+			return nil, err
+		}
+		if seen[c.Raw] {
+			return nil, core.Errorf(core.ErrInvalid, "candidate %s appears twice", c.Raw)
+		}
+		seen[c.Raw] = true
+		// A client run's candidates run on the client: only a server run needs a generator here.
+		if _, ok := generatorFor(c.Kind); !ok && executor == core.ExecutorServer {
+			return nil, core.Errorf(core.ErrInvalid, "candidate %s: kind %s does not run on the server", c.Raw, c.Kind)
+		}
+		if i == 0 && in.Baseline != "" {
+			baseline = c.Raw
+		}
+		cands = append(cands, c)
+	}
+	if len(cands) == 0 && kind != core.RunKindCalibration {
+		return nil, core.Errorf(core.ErrInvalid, "at least one candidate is required")
+	}
+
+	split := cmp.Or(in.Split, core.SplitAll)
+	switch split {
+	case core.SplitDev, core.SplitHoldout, core.SplitAll:
+	default:
+		return nil, core.Errorf(core.ErrInvalid, "split must be dev, holdout or all")
+	}
+	repeats := in.Repeats
+	if repeats == 0 && suite != nil {
+		repeats = suite.RepeatsOrDefault()
+	}
+	if repeats == 0 {
+		repeats = 1
+	}
+	if repeats < 1 || repeats > 10 {
+		return nil, core.Errorf(core.ErrInvalid, "repeats must be 1 to 10")
+	}
+	if in.Sample < 0 {
+		return nil, core.Errorf(core.ErrInvalid, "sample must be at least 0")
+	}
+	if in.Precision < 0 {
+		return nil, core.Errorf(core.ErrInvalid, "precision must be at least 0")
+	}
+	if in.Parent != "" && !core.ValidID(in.Parent) {
+		return nil, core.Errorf(core.ErrInvalid, "parent must be a run id")
+	}
+
+	// The cap: the request's, else the suite's, else the project's run cap.
+	capUSD := in.CapUSD
+	if capUSD == 0 && suite != nil {
+		capUSD = suite.CapUSD
+	}
+	if capUSD == 0 {
+		ts, err := s.TestSettings(ctx, project)
+		if err != nil {
+			return nil, err
+		}
+		capUSD = ts.RunCapOrDefault()
+	}
+	if capUSD < 0 {
+		return nil, core.Errorf(core.ErrInvalid, "cap_usd must be at least 0")
+	}
+
+	// The specs: the suite and every judge its scorers name, and the request's judge.
+	specs := core.RunSpecs{Suite: suite}
+	var judges []string
+	if suite != nil {
+		for _, sc := range suite.Scorers {
+			if sc.Type == core.ScorerJudge || sc.Type == core.ScorerPairwise {
+				if sc.Judge == "" {
+					return nil, core.Errorf(core.ErrInvalid, "scorer %s names no judge", sc.Name)
+				}
+				judges = append(judges, sc.Judge)
+			}
+		}
+	}
+	if in.Judge != "" {
+		judges = append(judges, in.Judge)
+	}
+	for _, name := range judges {
+		if _, done := specs.Judges[name]; done {
+			continue
+		}
+		rj, err := s.runJudge(ctx, project, name)
+		if err != nil {
+			return nil, err
+		}
+		if specs.Judges == nil {
+			specs.Judges = map[string]core.RunJudge{}
+		}
+		specs.Judges[name] = rj
+	}
+
+	now := s.clock.Now().UTC()
+	run := &core.EvalRun{
+		ID: core.NewID(), Project: project, Kind: kind, Suite: in.Suite, SuiteVersion: suiteVersion, Specs: specs,
+		DatasetAsOf: &now, Split: split, SampleN: in.Sample, SampleSeed: in.Seed, Repeats: repeats, Fresh: in.Fresh,
+		StopPrecision: in.Precision, Candidates: cands, Baseline: baseline, CallFilter: in.Calls, Executor: executor,
+		Status: core.RunRunning, CapUSD: capUSD, Owner: s.owner, HeartbeatAt: &now, ParentRun: in.Parent,
+		CreatedBy: p.Name, CreatedByKind: p.Kind,
+	}
+	if suite != nil {
+		run.Dataset = suite.Dataset
+	}
+	x := &Exec{Run: run, Svc: s, Caller: a, Files: in.Files}
+	for _, check := range startChecks {
+		if err := check(ctx, x, p); err != nil {
+			return nil, err
+		}
+	}
+	x.Files = nil
+	if err := s.store.CreateRun(ctx, run); err != nil {
+		return nil, err
+	}
+	if run.Executor == core.ExecutorServer && run.Status == core.RunRunning {
+		s.exec.add(run.Project, run.ID)
+	}
+	return run, nil
 }
 
-// Stop stops a running or paused run. Built by evals task 04.
+// missing answers a lookup's error: one wrapping core.ErrNotFound becomes core.ErrInvalid with the
+// message, any other is answered as it is.
+func missing(err error, format string, args ...any) error {
+	if errors.Is(err, core.ErrNotFound) {
+		return core.Errorf(core.ErrInvalid, format, args...)
+	}
+	return err
+}
+
+// runJudge copies one judge, its rubric and the versions of its models, as a run keeps them.
+func (s *Service) runJudge(ctx context.Context, project, name string) (core.RunJudge, error) {
+	obj, err := s.store.GetObject(ctx, project, core.KindJudge, name)
+	if err != nil {
+		return core.RunJudge{}, missing(err, "judge %s does not exist", name)
+	}
+	rj := core.RunJudge{Version: obj.Version}
+	if err := json.Unmarshal(obj.Spec, &rj.Spec); err != nil {
+		return core.RunJudge{}, fmt.Errorf("judge %s: its spec does not decode: %w", name, err)
+	}
+	robj, err := s.store.GetObject(ctx, project, core.KindRubric, rj.Spec.Rubric)
+	if err != nil {
+		return core.RunJudge{}, missing(err, "rubric %s does not exist", rj.Spec.Rubric)
+	}
+	rj.RubricVersion = robj.Version
+	if err := json.Unmarshal(robj.Spec, &rj.Rubric); err != nil {
+		return core.RunJudge{}, fmt.Errorf("rubric %s: its spec does not decode: %w", rj.Spec.Rubric, err)
+	}
+	models := rj.Spec.Panel
+	if rj.Spec.Model != "" {
+		models = append([]string{rj.Spec.Model}, models...)
+	}
+	for _, m := range models {
+		mobj, err := s.store.GetObject(ctx, project, core.KindModel, m)
+		if err != nil {
+			return core.RunJudge{}, missing(err, "model %s does not exist", m)
+		}
+		if rj.ModelVersions == nil {
+			rj.ModelVersions = map[string]int64{}
+		}
+		rj.ModelVersions[m] = mobj.Version
+	}
+	return rj, nil
+}
+
+// Stop stops a running or paused run with reason requested. A run this process executes is
+// cancelled now; another process sees the status within 2 seconds.
 func (s *Service) Stop(ctx context.Context, p core.Principal, project, id string) error {
-	return errRunsNotBuilt
+	run, err := s.store.GetEvalRun(ctx, project, id)
+	if err != nil {
+		return err
+	}
+	if run.Status != core.RunRunning && run.Status != core.RunPaused {
+		return core.Errorf(core.ErrConflict, "run %s is already %s", id, run.Status)
+	}
+	now := s.clock.Now().UTC()
+	run.Status, run.StopReason, run.FinishedAt = core.RunStopped, core.StopRequested, &now
+	if err := s.store.UpdateRun(ctx, run, core.RunRunning, core.RunPaused); err != nil {
+		return err
+	}
+	s.exec.cancel(id, errRunStopped)
+	return nil
 }
 
-// Resume takes a paused or running run back to running and executes it, keeping finished results.
-// Built by evals task 04.
+// Resume takes a paused or running server run back to running and executes it, keeping finished results.
 func (s *Service) Resume(ctx context.Context, project, id string) error {
-	return errRunsNotBuilt
+	run, err := s.store.GetEvalRun(ctx, project, id)
+	if err != nil {
+		return err
+	}
+	switch {
+	case run.Executor != core.ExecutorServer:
+		return core.Errorf(core.ErrConflict, "run %s runs on a client", id)
+	case run.Status != core.RunRunning && run.Status != core.RunPaused:
+		return core.Errorf(core.ErrConflict, "run %s is already %s", id, run.Status)
+	}
+	run.Status, run.StopReason, run.ResumeAt = core.RunRunning, "", nil
+	if err := s.store.UpdateRun(ctx, run, core.RunRunning, core.RunPaused); err != nil {
+		return err
+	}
+	s.exec.add(project, id)
+	return nil
 }
 
 // Item is one (case, candidate, repeat) of a run's plan.
@@ -234,6 +478,7 @@ type Exec struct {
 	Run    *core.EvalRun
 	Svc    *Service
 	Caller Caller
+	Files  map[string]string // the text of the files the start request sent, by name; nil after Start
 
 	mu       sync.Mutex
 	finished []Outcome

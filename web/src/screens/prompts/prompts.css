@@ -86,7 +86,7 @@
 .pr-merge{border:0;border-radius:0}
 .pr-varform{display:flex;flex-direction:column;gap:12px}
 
-@media (max-width:760px){
+@media (max-width:767px){
   /* name, labels and calls: each row is its own grid, so no track sizes to its content */
   .pr .pr-row{grid-template-columns:minmax(0,1fr) minmax(0,1fr) 72px}
   .pr .pr-row > :nth-child(3),.pr .pr-row > :nth-child(4),.pr .pr-row > :nth-child(5){display:none}

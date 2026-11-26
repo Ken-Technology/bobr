@@ -15,7 +15,7 @@ from dataclasses import dataclass, field
 from typing import Any, cast
 from urllib.parse import urlsplit
 
-from bobr._core import call, cost, ids, ledger, resolve
+from bobr._core import call, cost, ids, ledger, resolve, tenancy
 from bobr._core.effects import Effect, HTTPRequest, HTTPResponse, NoAnswer
 from bobr._core.state import State
 from bobr._errors import GatewayUnreachable, Timeout, VendorError
@@ -93,7 +93,13 @@ def _plan(state: State, req: call.CallRequest, resolved: Resolved | None) -> _Pl
     if resolved is None:
         scope = [
             f"{name} {json.dumps(value, ensure_ascii=False)}"
-            for name, value in (("tenant", req.tenant), ("entity", req.entity), ("variant", req.variant))
+            for name, value in (
+                ("tenant", req.tenant),
+                ("entity", req.entity),
+                ("variant", req.variant),
+                ("pick", req.pick),
+                ("privacy", tenancy.privacy_header(req.privacy)),
+            )
             if value
         ]
         raise refuse(f"no config is cached for operation {op}" + (f" ({', '.join(scope)})" if scope else ""))
@@ -178,7 +184,7 @@ def _direct_body(
 def direct_call(state: State, req: call.CallRequest) -> Generator[Effect, Any, Result]:
     """R8 and R9: plan, send, cost, queue the row."""
     with state.lock:
-        cached = state.configs.get(resolve.cache_key(req.operation, req.tenant, req.entity, req.variant))
+        cached = state.configs.get(resolve.call_key(req))  # its pick and privacy too: never a config without them
     plan = _plan(state, req, cached.resolved if cached is not None else None)
     v, key = plan.vendor, plan.key
 

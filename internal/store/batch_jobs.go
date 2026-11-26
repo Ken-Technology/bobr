@@ -24,7 +24,7 @@ const jobColumns = `id::text, project, operation, state, source, spec, open, sen
 	deadline_at, counts, totals, bytes, cancel_reason, created_at, started_at, ended_at, results_expire_at`
 
 // scanJob reads one jobColumns row: counts into Counts, totals into the cost fields and ByLane (never nil),
-// SavingsUSD by its rule, every time in UTC.
+// SavingsUSD (in total and per lane) as SyncEquivalentUSD - CostUSD, every time in UTC.
 func scanJob(row pgx.Row) (*core.BatchJob, error) {
 	var j core.BatchJob
 	var state string
@@ -49,10 +49,14 @@ func scanJob(row pgx.Row) (*core.BatchJob, error) {
 	if j.ByLane == nil {
 		j.ByLane = map[string]core.LaneTotals{}
 	}
-	j.CostUSD, j.SyncEquivalentUSD, j.SupersededUSD = t.CostUSD, t.SyncEquivalentUSD, t.SupersededUSD
-	if j.SyncEquivalentUSD > 0 {
-		j.SavingsUSD = j.SyncEquivalentUSD - j.CostUSD
+	// Each figure rounded to 9 decimals, as a ledger cost is: the sums of the attempts' costs drift below that.
+	for name, lt := range j.ByLane {
+		lt.CostUSD, lt.SyncEquivalentUSD, lt.SupersededUSD = round9(lt.CostUSD), round9(lt.SyncEquivalentUSD), round9(lt.SupersededUSD)
+		lt.SavingsUSD = round9(lt.SyncEquivalentUSD - lt.CostUSD)
+		j.ByLane[name] = lt
 	}
+	j.CostUSD, j.SyncEquivalentUSD, j.SupersededUSD = round9(t.CostUSD), round9(t.SyncEquivalentUSD), round9(t.SupersededUSD)
+	j.SavingsUSD = round9(j.SyncEquivalentUSD - j.CostUSD)
 	j.CreatedAt = j.CreatedAt.UTC()
 	for _, p := range []**time.Time{&j.DeadlineAt, &j.StartedAt, &j.EndedAt, &j.ResultsExpireAt} {
 		if *p != nil {
@@ -62,6 +66,9 @@ func scanJob(row pgx.Row) (*core.BatchJob, error) {
 	}
 	return &j, nil
 }
+
+// round9 is usd rounded to 9 decimal places, as the call pipeline rounds a cost.
+func round9(usd float64) float64 { return roundTo(usd, 1e9) }
 
 // isUUID reports whether s is a UUID in its text form: 36 characters, hyphens at 8, 13, 18 and 23, hex
 // elsewhere. A path id that is not one would make Postgres refuse the query, so it is not found instead.
