@@ -8,6 +8,10 @@ export { Prompt, Prompts } from "./prompts.js";
 export type { AuditOptions, Picks, PickList, StoredPick, TenantKey, TenantKeyList, TenantKeyMode, TenantKeys, TenantKeyWrite } from "./tenancy.js";
 export type {
   BobrOptions,
+  BudgetCheck,
+  BudgetCheckBucket,
+  BudgetCheckQuery,
+  BudgetMark,
   CacheOptions,
   CacheResult,
   CallRequest,

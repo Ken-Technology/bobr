@@ -60,7 +60,7 @@ describe('promote dialog', () => {
     const { calls } = await open('production', [signedInAs('change')]);
     const check = calls.find((c) => c.path.endsWith('/check'))!;
     expect(JSON.parse(check.body!)).toEqual({ version: 3, label: 'production' });
-    expect(within(dialog()).getByText('Moves production from v1 to v3. production is protected: a failed check stops the move.')).toBeTruthy();
+    expect(within(dialog()).getByText('Moves production from v1 to v3. production is protected: a failed check stops the move, unless an admin moves it anyway.')).toBeTruthy();
     const variables = checkLine('variables');
     expect(variables.textContent).toContain('Failed');
     expect(variables.textContent).toContain('v3 needs plan, which v1 does not.');
@@ -96,6 +96,18 @@ describe('promote dialog', () => {
     await user.click(within(dialog()).getByRole('button', { name: 'Move' }));
     await waitFor(() => expect(moves(calls)).toHaveLength(1));
     expect(moves(calls)[0].path).toBe('/admin/v1/prompts/support%2Freply-system/labels/staging');
+    expect(JSON.parse(moves(calls)[0].body!)).toEqual({ version: 3, force: false });
+  });
+
+  it('moves a label that is not protected even when a check fails, as the server does', async () => {
+    const failed: CheckResult = { name: 'variables', ok: false, message: 'v3 needs plan, which v2 does not.' };
+    const { calls, user } = await open('staging', [signedInAs('change'), checkAnswer('staging', [PASSING[0], failed])]);
+    expect(within(dialog()).getByText('Moves staging from v2 to v3. staging is not protected.')).toBeTruthy();
+    expect(checkLine('variables').textContent).toContain('Failed');
+    expect(within(dialog()).queryByText('A check failed. Only an admin can move this label anyway.')).toBeNull();
+    await user.type(within(dialog()).getByLabelText('Reason'), 'Try the plan on staging');
+    await user.click(within(dialog()).getByRole('button', { name: 'Move' }));
+    await waitFor(() => expect(moves(calls)).toHaveLength(1));
     expect(JSON.parse(moves(calls)[0].body!)).toEqual({ version: 3, force: false });
   });
 

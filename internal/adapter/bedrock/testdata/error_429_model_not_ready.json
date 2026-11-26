@@ -1,0 +1,12 @@
+{
+  "status": 429,
+  "headers": {
+    "Content-Type": "application/json",
+    "x-amzn-RequestId": "b2c3d4e5-0000-4000-8000-000000000001",
+    "X-Amzn-ErrorType": "ModelNotReadyException:http://internal.amazon.com/coral/com.amazon.bedrock/"
+  },
+  "body": {
+    "message": "Model is not ready to serve inference requests."
+  },
+  "kind": "unavailable"
+}
