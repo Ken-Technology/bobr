@@ -403,7 +403,9 @@ func Send(ctx context.Context, d ExportDeps, log *slog.Logger, project string, i
 // attrs builds OTLP attributes in the order they are added.
 type attrs []*commonpb.KeyValue
 
-func (a *attrs) add(k string, v *commonpb.AnyValue) { *a = append(*a, &commonpb.KeyValue{Key: k, Value: v}) }
+func (a *attrs) add(k string, v *commonpb.AnyValue) {
+	*a = append(*a, &commonpb.KeyValue{Key: k, Value: v})
+}
 
 // str adds a string attribute, leaving out "".
 func (a *attrs) str(k, v string) {

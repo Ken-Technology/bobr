@@ -138,4 +138,6 @@ func (e *Exporter) Send(ctx context.Context, project, exporter string, req *colt
 }
 
 // JSON is task 06's OTLP JSON encoder.
-func (e *Exporter) JSON(req *coltracepb.ExportTraceServiceRequest) ([]byte, error) { return encodeJSON(req) }
+func (e *Exporter) JSON(req *coltracepb.ExportTraceServiceRequest) ([]byte, error) {
+	return encodeJSON(req)
+}

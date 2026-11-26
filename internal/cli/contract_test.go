@@ -76,6 +76,9 @@ var contractArgs = map[string][]string{
 	"cache purge": {"--all", "--reason", "test"},
 	// traces settings needs at least one setting to change.
 	"traces settings": {"--sample", "0.5", "--reason", "test"},
+	// traces send's --since must be a time or a duration; traces delete needs a trace id or a filter.
+	"traces send":   {"local", "--since", "1h"},
+	"traces delete": {"0af7651916cd43dd8448eb211c80319c", "--reason", "test"},
 
 	"cache simulate": {"--op", "support.reply", "--lever", "ttl=long"},
 }
@@ -107,6 +110,7 @@ var contractNotAudited = map[string]string{
 	"batch plan":   "a plan changes nothing: the route has no dry run",
 
 	"otel replay": "exports stored calls again: it changes no config",
+	"traces send": "exports stored traces again: it changes no config",
 
 	// observability: the channels.
 	"channel test": "sends a test notification to the channel: it changes no config",
