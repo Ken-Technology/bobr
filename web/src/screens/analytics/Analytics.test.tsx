@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, screen, waitFor, within } from '@testing-library/react';
 import type { ApiRequest } from '../../api/client';
 import type { FixtureRoute } from '../../fixtures/transport';
+import { dateShort } from '../../lib/format';
 import { renderSettled, renderWithApp } from '../../test/render';
 import { TRACE_MEASURES } from '../traces/list';
 import type { Column, QueryRow, QuerySpec, SavedView } from './analytics';
@@ -828,8 +829,10 @@ describe('analytics, task 20', () => {
   it('saves a fixed range with since and until', async () => {
     const put: FixtureRoute = { method: 'PUT', path: /^\/admin\/v1\/views\//, reply: () => ({ body: {} }) };
     const { calls, user } = renderWithApp({ routes: [route(tenRows), viewsRoute(), put], hash: '#/analytics?since=2026-11-01T00:00:00Z&until=2026-11-11T00:00:00Z' });
-    await screen.findByRole('img', { name: 'Cost by operation, Nov 1 - Nov 11' });
-    expect(screen.getByText('Nov 1 - Nov 11')).toBeTruthy();
+    // The range reads in local dates: "Nov 1 - Nov 11" in UTC, "Oct 31 - Nov 10" west of it.
+    const range = `${dateShort('2026-11-01T00:00:00Z')} - ${dateShort('2026-11-11T00:00:00Z')}`;
+    await screen.findByRole('img', { name: `Cost by operation, ${range}` });
+    expect(screen.getByText(range)).toBeTruthy();
     expect(asked(calls)[0]).toMatchObject({ since: '2026-11-01T00:00:00Z', until: '2026-11-11T00:00:00Z' });
     await user.click(screen.getByRole('button', { name: 'Save' }));
     const form = screen.getByRole('dialog', { name: 'Save view' });
