@@ -3710,6 +3710,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ScoreList"
+        "400":
+          $ref: "#/components/responses/Invalid"
         "401":
           $ref: "#/components/responses/Unauthorized"
         "403":
@@ -20628,7 +20630,7 @@ components:
             $ref: "#/components/schemas/ScoreInput"
     ScoreInput:
       type: object
-      description: One score on a call. Set `value`, `choice` or both.
+      description: One score on a call. Set `value` or `choice`, not both.
       additionalProperties: false
       required: [call_id, name]
       properties:
