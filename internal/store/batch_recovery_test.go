@@ -281,6 +281,30 @@ func TestRequeueStaleRowsReadsOnlyLiveChunks(t *testing.T) {
 	}
 }
 
+// A row whose call the executor starts (ExecRowRunning) is stamped, so it is not stale however long it waited in
+// its chunk before; the chunk's other row, never started, still is.
+func TestRequeueStaleRowsSkipsAStartedCall(t *testing.T) {
+	ctx := context.Background()
+	st := batchStore(t)
+	now := time.Now().UTC()
+	job := runningJob(t, st, 2, now)
+	c := mustChunk(t, st, newChunk(job, "fake-a", core.LaneFlex), []int64{0, 1})
+	setChunkState(t, st, c.ID, core.ChunkRunning)
+	sqlT(t, st, `UPDATE batch_rows SET updated_at = now() - interval '20 minutes' WHERE job_id = $1`, job.ID)
+	if ok, err := st.ExecRowRunning(ctx, job.ID, 0, c.ID); err != nil || !ok {
+		t.Fatalf("row 0 in its chunk: %v, %v", ok, err)
+	}
+	if requeued, answered, err := st.RequeueStaleRows(ctx, "p1", job.ID, now.Add(-15*time.Minute)); err != nil || requeued != 1 || answered != 0 {
+		t.Fatalf("requeued %d, answered %d, %v; want 1, 0", requeued, answered, err)
+	}
+	if state, _, _, _, _ := rowAt(t, st, job.ID, 0); state != string(core.RowRunning) {
+		t.Fatalf("the started row is %s, want running", state)
+	}
+	if state, _, _, _, _ := rowAt(t, st, job.ID, 1); state != string(core.RowQueued) {
+		t.Fatalf("the row never started is %s, want queued", state)
+	}
+}
+
 // A stale row whose attempts reach core.BatchMaxAttempts fails with kind timeout instead of going back to the
 // queue, where the planner would never take it and its job would never end.
 func TestRequeueStaleRowsFailsAtTheCap(t *testing.T) {

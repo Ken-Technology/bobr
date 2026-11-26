@@ -182,8 +182,10 @@ func (w *warnLimit) allow(key string, now time.Time, every time.Duration) bool {
 
 // requeueStale puts the job's sync and flex rows running for longer than staleRow back in the queue, their
 // attempts after every attempt the ledger holds, and writes one rows_requeued event with how many had an answer.
+// The bound is on the wall clock, not the tick's: a row's updated_at is the database's now(), and a tick's clock
+// that runs ahead of it (as a test's does) would take every row a live executor holds for one left running.
 func requeueStale(ctx context.Context, t *Tick, job *core.BatchJob) error {
-	n, answered, err := t.store().RequeueStaleRows(ctx, job.Project, job.ID, t.Now.Add(-staleRow))
+	n, answered, err := t.store().RequeueStaleRows(ctx, job.Project, job.ID, time.Now().Add(-staleRow))
 	if err != nil || n == 0 {
 		return err
 	}
