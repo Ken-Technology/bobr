@@ -11053,7 +11053,7 @@ export interface components {
         PostScoresRequest: {
             scores: components["schemas"]["ScoreInput"][];
         };
-        /** @description One score on a call. Set `value`, `choice` or both. */
+        /** @description One score on a call. Set `value` or `choice`, not both. */
         ScoreInput: {
             call_id: string;
             name: string;
@@ -15980,6 +15980,7 @@ export interface operations {
                     "application/json": components["schemas"]["ScoreList"];
                 };
             };
+            400: components["responses"]["Invalid"];
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];

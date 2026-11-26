@@ -132,6 +132,14 @@ async Task<JsonObject> Handle(JsonObject m)
                 throw outcome.Error; // answered as a failed method
             }
             return new JsonObject { ["ok"] = true, ["inserted"] = outcome.Inserted, ["duplicates"] = outcome.Duplicates };
+        case "score":
+            var score = await client.ScoreAsync((string)m["call_id"]!, new ScoreInput((string)m["name"]!, (double?)m["value"], (string?)m["choice"],
+                (string?)m["comment"], (string?)m["external_id"]));
+            if (!score.Ok)
+            {
+                throw score.Error!; // answered as a failed method
+            }
+            return new JsonObject { ["ok"] = true, ["score"] = score.Score };
         case "prompt_get":
             return PromptAnswer(await client.Prompts.GetAsync((string)m["name"]!, Query(m)));
         case "prompt_render":

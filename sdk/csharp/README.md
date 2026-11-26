@@ -213,6 +213,17 @@ var result = await client.OutcomeAsync(new Outcome("reply") { Unit = "u0042", Ex
 
 Set exactly one subject: `Unit`, `Tenant`, `Entity` or `CallId` (a call's `X-Bobr-Call-Id`: bobr copies that call's unit, tenant and entity). `Value` defaults to 1, and `At` to when bobr receives the outcome. `OutcomeAsync` never throws: a failure, no answer from bobr included, comes back in `Error` with `Inserted` and `Duplicates` at 0, and as one `Trace` warning line that names the error code and status and nothing of the outcome. A failure of the client itself, such as a `Value` that is not a finite number, has the code `client_error`. The one exception is `OperationCanceledException` when your own `CancellationToken` asked for it. It is sent once. To retry, send it again with the same `ExternalId`: bobr stores it once. A unit key must never be an email address or a name: hash it in your app if you need to.
 
+## Scores
+
+`ScoreAsync` attaches a score to one of your calls, such as a thumbs up, a thumbs down or "sent unedited":
+
+```csharp
+var result = await client.ScoreAsync(callId, new ScoreInput("user_rating", Value: 1, ExternalId: "fb-1"));
+if (result.Ok) Console.WriteLine(result.Score!["id"]);
+```
+
+`callId` is the call's `X-Bobr-Call-Id`. Set `Value` or `Choice`, not both. bobr stores the score with source `feedback`, and `Score` is the score as bobr stored it, its JSON as bobr sent it. A `Comment` is sealed at rest, and bobr drops it when the call may be sensitive: its operation is sensitive, it was a zero-retention call, or bobr holds no row for it yet. `ScoreAsync` never throws: a failure, no answer from bobr included, comes back with `Ok` false and its `Error`, and as one `Trace` warning line that names the error code and status and never the comment. A failure of the client itself has the code `local`. The one exception is `OperationCanceledException` when your own `CancellationToken` asked for it. It is sent once. A repeat with the same `ExternalId` replaces the score, so a retry is safe.
+
 ## Evaluation and OCR
 
 `EvaluateAsync` judges every item on every question in one call to `POST /v1/evaluations`. Each answer has the typed fields of its kind: `Boolean` and `Probability`; `Choice`, `Probabilities` and `Confidence`; or `Score`, `Level` and `Probabilities`. An item has exactly one of `Text`, `Json` and `Parts`.
