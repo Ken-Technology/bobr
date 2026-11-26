@@ -192,7 +192,8 @@ func TestOnlineSkipsSensitive(t *testing.T) {
 func TestOnlineErrorDoesNotStopOthers(t *testing.T) {
 	e := onlineEnv(t, func(p *api.Parts) { p.BootstrapToken = "tok" })
 
-	// Project alpha, listed before demo: a due online suite whose judge does not exist, so its start fails.
+	// Project alpha, listed before demo: a due online suite whose operation was deleted after a call, so its
+	// window holds the call and its start fails.
 	resp, body := e.Srv.Do(t, "POST", "/admin/v1/projects", `{"name":"alpha"}`, "Authorization", "Bearer tok")
 	var created struct {
 		Key string `json:"key"`
@@ -218,14 +219,18 @@ func TestOnlineErrorDoesNotStopOthers(t *testing.T) {
 		Route: []core.Tier{{Vendors: []core.RouteVendor{{Vendor: "fake-a", VendorModel: "small-1"}}}}})
 	put(core.KindGroup, "support", map[string]any{})
 	put(core.KindOperation, "support.reply", map[string]any{"group": "support", "type": "chat", "settings": map[string]any{"model": "small-1"}})
-	put(core.KindSuite, "live", onlineSpec(core.ScorerSpec{Name: "helpful", Type: core.ScorerJudge, Judge: "nojudge"}))
+	put(core.KindSuite, "live", onlineSpec(nonEmpty))
 	e.Call(t, "support.reply", "Where is my order?", alpha...)
+	if resp, out := e.Srv.Do(t, "DELETE", "/admin/v1/objects/operation/support.reply", "",
+		append([]string{core.HeaderReason, "test"}, alpha...)...); resp.StatusCode != http.StatusOK {
+		t.Fatalf("alpha: delete operation support.reply: %d %s", resp.StatusCode, out)
+	}
 
 	// Project demo: a good due suite.
 	e.Calls(t, 2, "support.reply")
 	round(t, e, dueAt())
 	if runs := onlineRuns(t, e, "alpha"); len(runs) != 0 {
-		t.Fatalf("alpha's suite with no judge got %d online runs, want none", len(runs))
+		t.Fatalf("alpha's suite with no operation got %d online runs, want none", len(runs))
 	}
 	runs := onlineRuns(t, e, e.Srv.Project)
 	if len(runs) != 1 {

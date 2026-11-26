@@ -11,19 +11,14 @@ import (
 	"math"
 	"net/http"
 	"slices"
-	"strings"
 	"testing"
 	"time"
 
-	"github.com/Ken-Technology/bobr/internal/api"
 	"github.com/Ken-Technology/bobr/internal/core"
-	"github.com/Ken-Technology/bobr/internal/eval"
 	"github.com/Ken-Technology/bobr/internal/eval/evaltest"
-	"github.com/Ken-Technology/bobr/internal/fakevendor"
 )
 
-// nonEmpty is the backfill tests' regex scorer: 1 for an output with any text.
-var nonEmpty = core.ScorerSpec{Name: "non-empty", Type: core.ScorerRegex, Pattern: `\S`}
+// The backfill tests score with nonEmpty (score_pairwise_test.go): 1 for an output with any text.
 
 // backfillEnv is evaltest's env with the smoke rules, dataset gold of 2 cases and suite live on
 // support.reply with the scorers.
@@ -122,36 +117,15 @@ func TestBackfillScoresProductionCalls(t *testing.T) {
 	}
 }
 
-// callingJudge stands in for the judge scorer type, which another task builds: it asks the judge's model
-// through the gateway as the run, on operation eval.judge.<judge>, and scores 1 when the model answers PASS.
-type callingJudge struct{ spec core.ScorerSpec }
-
-func (j callingJudge) Score(ctx context.Context, x *eval.Exec, _ *eval.Item, _ *core.Response) (eval.Scored, error) {
-	req := core.Request{Messages: []core.Message{{Role: "user", Content: []core.ContentPart{{Type: core.PartText, Text: "Grade the reply."}}}}}
-	res := x.Caller.Call(ctx, api.CallInput{Principal: eval.RunPrincipal(x.Run), Operation: "eval.judge." + j.spec.Judge, Request: &req,
-		Run: x.Run.ID, Source: core.SourceEval, CacheControl: core.CacheControl{NoCache: true, NoStore: true}})
-	if res.Err != nil || res.Response == nil || len(res.Response.Content) == 0 {
-		return eval.Scored{State: core.StateGraderError, CostUSD: res.CostUSD, Budget: res.Budget}, nil
-	}
-	v := 0.0
-	if strings.Contains(res.Response.Content[0].Text, "PASS") {
-		v = 1
-	}
-	value, rj := v, x.Run.Specs.Judges[j.spec.Judge]
-	return eval.Scored{State: core.StateScored, Value: v, CostUSD: res.CostUSD, Budget: res.Budget, Scores: []core.Score{{
-		Name: j.spec.Name, Criterion: "helpful", Source: core.ScoreSourceJudge, Rubric: rj.Spec.Rubric, RubricVersion: rj.RubricVersion,
-		Judge: j.spec.Judge, JudgeVersion: rj.Version, State: core.StateScored, Value: &value,
-	}}}, nil
-}
-
 func TestBackfillScoresCarryTheCall(t *testing.T) {
-	eval.SwapScorer(t, core.ScorerJudge, func(_ *eval.Exec, spec core.ScorerSpec) (eval.Scorer, error) { return callingJudge{spec}, nil })
-	e := backfillEnv(t, nonEmpty, helpfulScorer)
-	e.Rules(smokeRules(fakevendor.Rule{Model: "judge-1", Reply: fakevendor.Reply{Text: "PASS"}})...)
-	e.Model(t, "judge-1", 1, 2, core.Capabilities{})
-	e.Put(t, core.KindRubric, "helpful", helpfulRubric(0))
-	e.Put(t, core.KindJudge, "helpful", core.JudgeSpec{Rubric: "helpful", Kind: core.JudgeClassify, Model: "judge-1"})
-	e.Put(t, core.KindOperation, "eval.judge.helpful", map[string]any{"group": "support", "type": "chat", "settings": map[string]any{"model": "judge-1"}})
+	// The judge scorer helpful on judge-1, which grades the call's answer GOOD reply yes.
+	e := evaltest.Start(t)
+	e.Rules(smokeRules(judgeRules()...)...)
+	e.Model(t, "judge-1", 3, 6, core.Capabilities{JSONSchema: true})
+	e.Put(t, core.KindRubric, "helpful", judgeRubric)
+	e.Put(t, core.KindJudge, "helpful", helpfulJudge())
+	e.Dataset(t, "gold", "support.reply")
+	e.Suite(t, "live", "gold", nonEmpty, helpfulScorer)
 	prod := e.Calls(t, 3, "support.reply")
 
 	run := backfill(t, e, core.RunCalls{Since: time.Now().Add(-time.Hour)})

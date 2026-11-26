@@ -34,7 +34,7 @@ func init() {
 }
 
 const (
-	shareSalt   = "bobr:backfill-sample:v1" // the salt of share
+	shareSalt   = "bobr:backfill-sample:v1" // the salt of callShare
 	onlineFloor = 20                        // the calls of a variant an online run keeps at least, when it had that many
 	callsPage   = 500                       // the rows one ListCalls answers
 	// lateRows is how long after a window's until the planner reads the ledger at the earliest, for a
@@ -47,16 +47,16 @@ const (
 // A resumed run's planner counts it again.
 var funnels sync.Map
 
-// share is a call's place in a sample, in [0, 1): the first 8 bytes of
+// callShare is a call's place in a sample, in [0, 1): the first 8 bytes of
 // sha256("bobr:backfill-sample:v1" 0x00 id), big-endian, over 2^64. The same id always has the same share.
-func share(id string) float64 {
+func callShare(id string) float64 {
 	sum := sha256.Sum256([]byte(shareSalt + "\x00" + id))
 	return float64(binary.BigEndian.Uint64(sum[:8])) / math.Exp2(64)
 }
 
-// keepShare reports whether a backfill with share p keeps a call: share(id) < p. A p of 1 keeps every call.
+// keepShare reports whether a backfill with share p keeps a call: callShare(id) < p. A p of 1 keeps every call.
 func keepShare(id string, p float64) bool {
-	return p >= 1 || share(id) < p
+	return p >= 1 || callShare(id) < p
 }
 
 // keepPerVariant answers the calls an online run with share p keeps: of a variant's n calls, the
@@ -73,7 +73,7 @@ func keepPerVariant(byVariant map[string][]string, p float64) map[string]bool {
 		}
 		rs := make([]ranked, n)
 		for i, id := range ids {
-			rs[i] = ranked{id, share(id)}
+			rs[i] = ranked{id, callShare(id)}
 		}
 		slices.SortFunc(rs, func(a, b ranked) int { return cmp.Or(cmp.Compare(a.share, b.share), strings.Compare(a.id, b.id)) })
 		for _, r := range rs[:k] {

@@ -14,13 +14,13 @@ import (
 
 func TestBackfillShareStable(t *testing.T) {
 	id := core.NewID()
-	first := share(id)
+	first := callShare(id)
 	if first < 0 || first >= 1 {
-		t.Fatalf("share(%s) = %v, want it in [0, 1)", id, first)
+		t.Fatalf("callShare(%s) = %v, want it in [0, 1)", id, first)
 	}
 	for range 3 {
-		if got := share(id); got != first {
-			t.Fatalf("share(%s) = %v, then %v", id, first, got)
+		if got := callShare(id); got != first {
+			t.Fatalf("callShare(%s) = %v, then %v", id, first, got)
 		}
 	}
 	kept, all := 0, 0
@@ -85,7 +85,7 @@ func TestOnlineKeepPerVariant(t *testing.T) {
 	// The kept calls of a variant are those with the smallest share.
 	byShare := slices.Clone(a)
 	slices.SortFunc(byShare, func(x, y string) int {
-		switch sx, sy := share(x), share(y); {
+		switch sx, sy := callShare(x), callShare(y); {
 		case sx < sy:
 			return -1
 		case sx > sy:
