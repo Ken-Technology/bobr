@@ -1,0 +1,224 @@
+// Copyright 2026 The bobr Authors
+// SPDX-License-Identifier: Apache-2.0
+
+package catalog
+
+import (
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/url"
+	"strconv"
+	"text/tabwriter"
+	"time"
+
+	"github.com/Ken-Technology/bobr/internal/core"
+)
+
+// The eval run commands: start a run, show it, list runs, list a run's results and stop a run.
+// bobr eval run, which starts a run and waits for it, is a local command of the CLI.
+
+// evalRunsPath is the admin path of the runs, or of one run with its id.
+func evalRunsPath(id ...string) string {
+	p := "/admin/v1/eval/runs"
+	for _, s := range id {
+		p += "/" + url.PathEscape(s)
+	}
+	return p
+}
+
+// EvalStartArgs are the arguments of bobr eval start, which bobr eval run takes too.
+var EvalStartArgs = []Arg{
+	{Name: "suite", Kind: ArgString, Required: true, Help: "the suite to run, from bobr get suite"},
+	{Name: "candidate", Kind: ArgList, Required: true, Help: "a way to produce the output: variant:<name>, stable, model:<model>, settings:<json>; repeat for more"},
+	{Name: "baseline", Kind: ArgString, Help: "the candidate the others are compared with"},
+	{Name: "split", Kind: ArgString, Help: "the cases to run: dev, holdout or all (default all)"},
+	{Name: "repeat", Kind: ArgInt, Help: "how many times each case runs per candidate, 1 to 10 (default the suite's)"},
+	{Name: "cap", Kind: ArgFloat, Help: "the most the run may spend, in USD (default the suite's, else the project's run cap)"},
+	{Name: "sample", Kind: ArgInt, Help: "run only this many cases, picked by the seed"},
+	{Name: "seed", Kind: ArgInt, Help: "the seed of the sample; the same seed picks the same cases"},
+	{Name: "precision", Kind: ArgFloat, Help: "stop once every score's interval is this narrow"},
+	{Name: "fresh", Kind: ArgBool, Help: "generate every output again, reusing none"},
+}
+
+// EvalStartRequest is the StartRun of bobr eval start's arguments.
+func EvalStartRequest(v Values) core.StartRun {
+	return core.StartRun{
+		Suite: v.String("suite"), Candidates: v.List("candidate"), Baseline: v.String("baseline"), Split: v.String("split"),
+		Repeats: v.Int("repeat"), CapUSD: v.Float("cap"), Sample: v.Int("sample"), Seed: int64(v.Int("seed")),
+		Precision: v.Float("precision"), Fresh: v.Bool("fresh"),
+	}
+}
+
+func init() {
+	register(Command{
+		Path:    []string{"eval", "start"},
+		Summary: "Start an eval run of a suite's dataset on one or more candidates; it runs in the server",
+		Args:    EvalStartArgs,
+		Mutates: true,
+		Build: func(v Values) (Request, error) {
+			return Request{Method: "POST", Path: evalRunsPath(), Body: EvalStartRequest(v)}, nil
+		},
+		Print: func(w io.Writer, body []byte) error {
+			return printEvalRunNext(w, body, "next: bobr eval show %s\n")
+		},
+	})
+	register(Command{
+		Path:    []string{"eval", "show"},
+		Summary: "Show an eval run: its status and each candidate's score, counts and cost",
+		Args:    []Arg{{Name: "run", Kind: ArgString, Positional: true, Required: true, Help: "the run id, from bobr eval list"}},
+		Build: func(v Values) (Request, error) {
+			return Request{Method: "GET", Path: evalRunsPath(v.String("run"))}, nil
+		},
+		Print: func(w io.Writer, body []byte) error {
+			return printEvalRunNext(w, body, "next: bobr eval results %s\n")
+		},
+	})
+	register(Command{
+		Path:    []string{"eval", "list"},
+		Summary: "List eval runs, newest first",
+		Args: []Arg{
+			{Name: "suite", Kind: ArgString, Help: "only runs of this suite"},
+			{Name: "kind", Kind: ArgString, Help: "only runs of this kind: run, calibration, backfill, online, rescore or import"},
+			{Name: "status", Kind: ArgString, Help: "only runs with this status: running, paused, done, stopped or failed"},
+		},
+		Build: func(v Values) (Request, error) {
+			q := url.Values{}
+			for _, k := range []string{"suite", "kind", "status"} {
+				if s := v.String(k); s != "" {
+					q.Set(k, s)
+				}
+			}
+			return Request{Method: "GET", Path: evalRunsPath(), Query: q}, nil
+		},
+		Print: func(w io.Writer, body []byte) error {
+			var ans struct {
+				Runs []core.EvalRun `json:"runs"`
+			}
+			if err := json.Unmarshal(body, &ans); err != nil {
+				return err
+			}
+			tw := tabwriter.NewWriter(w, 0, 0, 2, ' ', 0)
+			fmt.Fprintln(tw, "ID\tKIND\tSUITE\tSTATUS\tSCORE\tCREATED")
+			for _, r := range ans.Runs {
+				score := "-"
+				if r.Summary != nil && len(r.Summary.Candidates) > 0 {
+					score = scoreText(r.Summary.Candidates[0].Score)
+				}
+				fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t%s\n", r.ID, r.Kind, dash(r.Suite), r.Status, score, r.CreatedAt.UTC().Format(time.RFC3339))
+			}
+			return tw.Flush()
+		},
+	})
+	register(Command{
+		Path:    []string{"eval", "results"},
+		Summary: "List an eval run's results, by case, candidate and repeat",
+		Args: []Arg{
+			{Name: "run", Kind: ArgString, Positional: true, Required: true, Help: "the run id, from bobr eval list"},
+			{Name: "candidate", Kind: ArgString, Help: "only this candidate's results"},
+			{Name: "split", Kind: ArgString, Help: "only results of this split: dev or holdout"},
+			{Name: "status", Kind: ArgString, Help: "only results with this status: ok, error, reused or skipped"},
+		},
+		Build: func(v Values) (Request, error) {
+			q := url.Values{"limit": {"1000"}}
+			for _, k := range []string{"candidate", "split", "status"} {
+				if s := v.String(k); s != "" {
+					q.Set(k, s)
+				}
+			}
+			return Request{Method: "GET", Path: evalRunsPath(v.String("run"), "results"), Query: q}, nil
+		},
+		Print: func(w io.Writer, body []byte) error {
+			var ans struct {
+				Results []core.EvalResult `json:"results"`
+			}
+			if err := json.Unmarshal(body, &ans); err != nil {
+				return err
+			}
+			tw := tabwriter.NewWriter(w, 0, 0, 2, ' ', 0)
+			fmt.Fprintln(tw, "CASE\tCANDIDATE\tREPEAT\tSTATUS\tSTATE\tSCORE\tDECIDED_BY\tCOST")
+			for _, r := range ans.Results {
+				fmt.Fprintf(tw, "%s\t%s\t%d\t%s\t%s\t%s\t%s\t%s\n", r.CaseID, r.Candidate, r.Repeat, r.Status, dash(r.State),
+					scoreText(r.Score), dash(r.DecidedBy), usd(r.CostUSD))
+			}
+			return tw.Flush()
+		},
+	})
+	register(Command{
+		Path:    []string{"eval", "stop"},
+		Summary: "Stop a running or paused eval run; its unrun items are skipped",
+		Args:    []Arg{{Name: "run", Kind: ArgString, Positional: true, Required: true, Help: "the run id, from bobr eval list"}},
+		Mutates: true,
+		Build: func(v Values) (Request, error) {
+			return Request{Method: "POST", Path: evalRunsPath(v.String("run"), "stop")}, nil
+		},
+		Print: func(w io.Writer, body []byte) error {
+			var r core.EvalRun
+			if err := json.Unmarshal(body, &r); err != nil {
+				return err
+			}
+			_, err := fmt.Fprintf(w, "run %s stopped\n", r.ID)
+			return err
+		},
+	})
+}
+
+// printEvalRunNext prints a run, then the next line, formatted with the run's id.
+func printEvalRunNext(w io.Writer, body []byte, next string) error {
+	if err := PrintEvalRun(w, body); err != nil {
+		return err
+	}
+	var r struct {
+		ID string `json:"id"`
+	}
+	if err := json.Unmarshal(body, &r); err != nil {
+		return err
+	}
+	_, err := fmt.Fprintf(w, next, r.ID)
+	return err
+}
+
+// PrintEvalRun writes the human form of an EvalRun answer; bobr eval run prints with it too.
+func PrintEvalRun(w io.Writer, body []byte) error {
+	var r core.EvalRun
+	if err := json.Unmarshal(body, &r); err != nil {
+		return err
+	}
+	status := r.Status
+	switch {
+	case r.StopReason != "" && r.ResumeAt != nil:
+		status += fmt.Sprintf(" (%s, resumes at %s)", r.StopReason, r.ResumeAt.UTC().Format(time.RFC3339))
+	case r.StopReason != "":
+		status += " (" + r.StopReason + ")"
+	case r.ResumeAt != nil:
+		status += " (resumes at " + r.ResumeAt.UTC().Format(time.RFC3339) + ")"
+	}
+	if _, err := fmt.Fprintf(w, "run %s  kind %s  suite %s  status %s\n", r.ID, r.Kind, dash(r.Suite), status); err != nil {
+		return err
+	}
+	if r.Summary != nil {
+		for _, c := range r.Summary.Candidates {
+			score := "score " + scoreText(c.Score)
+			if c.Low != nil && c.High != nil {
+				score += fmt.Sprintf(" [%.3f, %.3f]", *c.Low, *c.High)
+			}
+			if _, err := fmt.Fprintf(w, "%s  %s  scored %d/%d  passed %d  grader errors %d  errors %d  skipped %d  reused %d  %s\n",
+				c.Candidate, score, c.Scored, c.N, c.Passed, c.GraderErrors, c.Errors, c.Skipped, c.Reused, usd(c.CostUSD)); err != nil {
+				return err
+			}
+		}
+	}
+	_, err := fmt.Fprintf(w, "spent %s of %s\n", usd(r.SpentUSD), usd(r.CapUSD))
+	return err
+}
+
+// scoreText is a score with 3 places, or - for none.
+func scoreText(v *float64) string {
+	if v == nil {
+		return "-"
+	}
+	return strconv.FormatFloat(*v, 'f', 3, 64)
+}
+
+// usd is an amount in dollars with 4 places.
+func usd(v float64) string { return "$" + strconv.FormatFloat(v, 'f', 4, 64) }

@@ -82,8 +82,10 @@ ls "$tmp/.claude/skills"
 
 ```text output
 written bobr
-1 changed in <any>
+...
+<any> changed in <any>
 bobr
+...
 ```
 
 In your own project, run it from the project's folder without `--dir`. For an agent that talks to bobr over MCP instead of the CLI, see [MCP](../mcp.md).

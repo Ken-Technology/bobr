@@ -35,6 +35,8 @@ services:
   bobr:
     build: ../..
     pull_policy: build
+    # The node name in job leases and taken_over events.
+    hostname: bobr
     depends_on:
       postgres:
         condition: service_healthy
@@ -51,6 +53,33 @@ services:
       BOBR_MASTER_KEY: ${BOBR_MASTER_KEY:?BOBR_MASTER_KEY is not set; put it in examples/batch/.env, see this file's top}
       BOBR_LEDGER_SPILL: /home/nonroot/ledger-spill.ndjson
       # One scheduler round a second, so a demo job moves while you watch.
+      BOBR_BATCH_TICK: 1s
+
+  # A second bobr process on the same database, only with --profile two:
+  #
+  #   docker compose -f examples/batch/compose.yaml --profile two up -d
+  #
+  # Each process takes the due jobs by lease, so the two never run one job at once; stop one and the other takes its
+  # jobs over when their leases lapse, with a taken_over event naming both. Its home is its own volume.
+  bobr-2:
+    profiles: ["two"]
+    build: ../..
+    pull_policy: build
+    hostname: bobr-2
+    depends_on:
+      postgres:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:${BOBR_2_PORT:-8081}:8080"
+    read_only: true
+    tmpfs:
+      - /tmp
+    volumes:
+      - bobr-2-home:/home/nonroot
+    environment:
+      BOBR_DATABASE_URL: postgres://bobr:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is not set; put it in examples/batch/.env, see this file's top}@postgres:5432/bobr?sslmode=disable
+      BOBR_MASTER_KEY: ${BOBR_MASTER_KEY:?BOBR_MASTER_KEY is not set; put it in examples/batch/.env, see this file's top}
+      BOBR_LEDGER_SPILL: /home/nonroot/ledger-spill.ndjson
       BOBR_BATCH_TICK: 1s
 
   # bobr reaches the fakes by their service names: demo.yaml names http://fake-a:9901/v1 and http://fake-b:9902.
@@ -76,4 +105,5 @@ services:
 
 volumes:
   bobr-home:
+  bobr-2-home:
   postgres-data:

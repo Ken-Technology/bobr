@@ -258,6 +258,24 @@ describe('prompt editor', () => {
     await waitFor(() => expect(location.hash).toBe('#/prompts/support%2Freply-system'));
   });
 
+  // A locked prompt refuses a save below admin with 403 forbidden (internal/prompts/rules.go lockRule).
+  it('keeps the dialog and the draft when the prompt is locked', async () => {
+    const locked: FixtureRoute = {
+      method: 'PUT',
+      path: /^\/admin\/v1\/objects\/prompt\/([^/]+)$/,
+      reply: () => ({ status: 403, body: { error: { code: 'forbidden', message: 'prompt support/reply-system is locked; only an admin may change it or its labels' } } }),
+    };
+    const { user, calls } = renderWithApp({ routes: [locked, ...editorFixtures()], hash: REPLY });
+    const view = await editorOf('Template');
+    write(view, 'We', 0, 3);
+    await save(user, calls, 'Say we');
+    const dialog = screen.getByRole('complementary', { name: 'Save support/reply-system as v3' });
+    expect((await within(dialog).findByRole('alert')).textContent).toBe('prompt support/reply-system is locked; only an admin may change it or its labels');
+    expect(within(dialog).getByLabelText<HTMLInputElement>('Message').value).toBe('Say we');
+    expect(view.state.doc.toString()).toBe(V2.replace('You', 'We'));
+    expect(location.hash).toBe(REPLY);
+  });
+
   it('starts a new prompt', async () => {
     const { user, calls } = renderWithApp({ routes: editorFixtures(), hash: '#/prompt-edit' });
     const name = await screen.findByLabelText('Name');

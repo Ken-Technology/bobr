@@ -228,6 +228,53 @@ class Result:
     cost_usd: float | None  # None when bobr sent no cost (a stream)
     fell_back: bool
     via: str  # "gateway" or "direct"
+    payer: str = ""  # operator, tenant, or "" when bobr did not say (a stream, a direct call)
+    privacy: str = ""  # the requirement met, as X-Bobr-Privacy wrote it; "" for none
+
+
+@dataclass(frozen=True)
+class PrivacyNeed:
+    """What the vendor that serves a call must offer, sent as X-Bobr-Privacy. bobr refuses a call no vendor of the
+    model meets (privacy_unmet): it is never sent anywhere else."""
+
+    zdr: bool = False  # zero data retention
+    no_training: bool = False  # the vendor never trains on the prompt
+    regions: tuple[str, ...] = ()  # allowed regions; empty means any. A list given here is kept as a tuple
+
+    def __post_init__(self) -> None:
+        if isinstance(self.regions, str):  # pyright: ignore[reportUnnecessaryIsInstance]
+            raise TypeError("regions is a list of region labels, not one string")
+        object.__setattr__(self, "regions", tuple(self.regions))
+
+
+class TenantKey(TypedDict, total=False):
+    """A tenant's own key for a vendor, as bobr lists it. Never the key itself: hint is its last 4 characters."""
+
+    id: str
+    project: str
+    tenant: str
+    vendor: str
+    hint: str
+    privacy: dict[str, Any]  # the tenant's own claims for its account at the vendor (VendorPrivacy)
+    verified: str  # ok or unverified
+    mode: str  # fallback or exclusive
+    created_at: str
+    created_by: str
+    revoked_at: str
+    health: dict[str, Any]  # last_ok_at, last_error_at, last_error_kind, calls_30d
+
+
+class Pick(TypedDict, total=False):
+    """A stored pick: the model calls of one operation or group run for a tenant, an entity or both."""
+
+    project: str
+    operation: str
+    group: str
+    tenant: str
+    entity: str
+    model: str
+    set_at: str
+    set_by: str
 
 
 @dataclass(frozen=True)

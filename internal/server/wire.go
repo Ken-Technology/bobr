@@ -189,6 +189,9 @@ func Wire(cfg config.Config, st core.Store, log *slog.Logger, version string) (a
 	p.CacheCalibrator = cacheCalibrator
 	p.Jobs = append(p.Jobs, cacheCalibrator.Job())
 	p.CacheExplainer = promptcache.NewExplainer(p.Store, p.Registry, log)
+	// Cache task 18: the levers engine behind simulate; cache task 21 calls cacheLevers.Choose.
+	cacheLevers := promptcache.NewLevers(p.Store, p.Registry, p.Clock, p.Log)
+	p.CacheSimulator = cacheLevers
 
 	// budgets: the budget tracker and its jobs.
 	node := budget.NewNodeID()
@@ -355,6 +358,7 @@ func Wire(cfg config.Config, st core.Store, log *slog.Logger, version string) (a
 	ingest := otlp.New(p.Store, p.Registry, p.Capturer, p.Clock, log, otlp.Options{PublicURL: cfg.PublicURL})
 	p.Ingest = ingest
 	p.Metrics = append(p.Metrics, ingest)
+	p.Metrics = append(p.Metrics, ingest.SpanMetrics()) // observability: trace store outcomes (task 43)
 
 	// observability: the hourly rollups (task 13), recomputed in one process at a time (the job lock).
 	p.Jobs = append(p.Jobs, api.Job{Name: "observability.rollups", Every: time.Minute,

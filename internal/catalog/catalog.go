@@ -121,7 +121,10 @@ type Command struct {
 	// NeedsReason makes reason required. Otherwise a Write command's reason defaults to its command line,
 	// "bobr " + the words + " " + the positional value ("bobr vendor add fake-a").
 	NeedsReason bool
-	Build       func(v Values) (Request, error)
+	// ReasonHelp, when set, is the reason argument's help in place of the default, for a Write whose reason is
+	// stored elsewhere than on an audit change.
+	ReasonHelp string
+	Build      func(v Values) (Request, error)
 	// Print writes the human form of a successful response body. Nil prints the body as indented JSON.
 	Print func(w io.Writer, body []byte) error
 	// Exit picks the exit code of a 2xx answer from its body: 0, 7 (a check failed) or 8 (a check
@@ -159,6 +162,9 @@ func (c Command) AllArgs() []Arg {
 		reason := "why this change is made; it is stored on the change (default: the command line)"
 		if c.NeedsReason {
 			reason = "why this change is made; it is stored on the change"
+		}
+		if c.ReasonHelp != "" {
+			reason = c.ReasonHelp
 		}
 		args = append(args,
 			Arg{Name: "reason", Kind: ArgString, Required: c.NeedsReason, Help: reason},
