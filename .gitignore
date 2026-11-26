@@ -33,8 +33,10 @@ go.work.sum
 # .idea/
 # .vscode/
 
-# Build output
+# Build output: the binaries, and the release archives and the Python SDK's
+# wheel and sdist (scripts/release-binaries.sh, scripts/release-python.sh)
 /bin/
+/dist/
 
 # The web app: its packages, and the build make web embeds
 web/node_modules/
