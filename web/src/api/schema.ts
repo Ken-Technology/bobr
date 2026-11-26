@@ -7343,12 +7343,14 @@ export interface components {
             /**
              * @description `rerouted` (a spent budget moved the call off a vendor), `switched`
              *     (a spent budget moved the call to a cheaper model), `over` (every
-             *     vendor was spent; the call went ahead) or `blocked` (a hard budget
-             *     refused the call); absent for none. When several apply, blocked
-             *     wins over over, which wins over switched, which wins over rerouted.
+             *     vendor was spent; the call went ahead), `blocked` (a hard budget
+             *     refused the call) or `exempt` (a budget let the call through
+             *     without counting it: its model is exempt until a date); absent for
+             *     none. When several apply, blocked wins over over, which wins over
+             *     switched, which wins over rerouted, which wins over exempt.
              * @enum {string}
              */
-            budget_action?: "rerouted" | "switched" | "over" | "blocked";
+            budget_action?: "rerouted" | "switched" | "over" | "blocked" | "exempt";
             /** @description The budget behind `budget_action`. */
             budget_name?: string;
             /**
@@ -9534,9 +9536,10 @@ export interface components {
         /**
          * @description A budget object: a cap on what one slice of traffic spends, per
          *     bucket and per window. The vendors, models, groups and operations it
-         *     names, and its `switch_to`, must exist (`invalid`), so one a budget
-         *     names cannot be deleted (`conflict`). A project holds at most 1,000
-         *     budgets. Writing a budget needs `admin`.
+         *     names, its `switch_to` and the models of its `exempt` entries must
+         *     exist (`invalid`), so one a budget names cannot be deleted
+         *     (`conflict`). A project holds at most 1,000 budgets. Writing a budget
+         *     needs `admin`.
          */
         BudgetSpec: {
             match?: components["schemas"]["BudgetScope"];
@@ -9578,7 +9581,25 @@ export interface components {
              *     vendor.
              */
             switch_to?: string;
+            /**
+             * @description Models that do not count toward this budget for calls that start
+             *     before `until`. Such a call is admitted by this budget without
+             *     counting: nothing is added to its spend and none of its actions
+             *     fire. Every other budget counts and acts on the call as usual.
+             *     Each model must exist (`invalid`). An entry must end in the
+             *     future when it is written (`invalid`), unless the stored budget
+             *     holds the same entry. Writing, changing or clearing it recounts
+             *     the current window.
+             */
+            exempt?: components["schemas"]["BudgetExemption"][];
             note?: string;
+        };
+        /** @description Calls on these models do not count toward the budget while they start before `until`. */
+        BudgetExemption: {
+            /** @description Model names, none twice. */
+            models: string[];
+            /** Format: date-time */
+            until: string;
         };
         /** @description The resolver moved the call to a cheaper model because the budgets named were spent with no vendor left. */
         BudgetSwitch: {
@@ -12379,7 +12400,10 @@ export interface components {
         /**
          * @description An RFC 8941 dictionary for the budget closest to its limit: `name`,
          *     `bucket`, `used`, `remaining`, `resets`, `action`; absent when no
-         *     budget applies.
+         *     budget applies. `action` is `blocked`, `over`, `switched`,
+         *     `rerouted` or `exempt` (a budget let the call through without
+         *     counting it, and no budget acted on it), as the call row's
+         *     `budget_action`.
          */
         Budget: string;
         /** @description The call's trace id - the caller's W3C trace id, else the call id without dashes. */
