@@ -210,11 +210,13 @@ func readTags(s *spanIn) (tags []string, from string) {
 	if v == "" {
 		return nil, ""
 	}
-	if len(v) > maxParse && strings.HasPrefix(strings.TrimSpace(v), "[") {
-		return nil, "" // an array too long to parse: kept in attributes, cut and redacted, not as one junk tag
-	}
 	var list []string
-	if len(v) > maxParse || json.Unmarshal([]byte(v), &list) != nil {
+	if len(v) > maxParse { // all spans of a resource share v: nothing past maxParse is read
+		if v = cut(v, maxParse); strings.HasPrefix(strings.TrimSpace(v), "[") {
+			return nil, "" // an array too long to parse: kept in attributes, cut and redacted, not as one junk tag
+		}
+		list = []string{v}
+	} else if json.Unmarshal([]byte(v), &list) != nil {
 		list = []string{v}
 	}
 	seen := map[string]bool{}
@@ -264,7 +266,7 @@ func readMetadata(s *spanIn) (meta map[string]string, took map[string]bool) {
 			for _, attrs := range []Attrs{s.own, s.resource} {
 				var names []string // sorted after the filter: a span holds up to 512 attributes
 				for name := range attrs {
-					if strings.HasPrefix(name, prefix) && !fieldAttr(name) && !textAttr(name) {
+					if len(name) <= maxAttrsTotal && strings.HasPrefix(name, prefix) && !fieldAttr(name) && !textAttr(name) {
 						names = append(names, name)
 					}
 				}
@@ -318,7 +320,8 @@ func readAttributes(s *spanIn, used map[string]bool) map[string]string {
 		prefix string
 	}{{s.own, ""}, {s.resource, "resource."}} {
 		for _, name := range slices.Sorted(maps.Keys(src.attrs)) {
-			if used[name] || textAttr(name) || costAttr(name) || name == attrBobrCallID || name == attrBobrSensitive {
+			if len(src.prefix)+len(name) > maxAttrsTotal || used[name] || textAttr(name) || costAttr(name) ||
+				name == attrBobrCallID || name == attrBobrSensitive { // a key that never fits is not read: all spans share it
 				continue
 			}
 			raw := src.attrs[name]

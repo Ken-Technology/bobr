@@ -208,6 +208,7 @@ func TestTagsRule(t *testing.T) {
 		{"bobr over langfuse", otlp.Attrs{"bobr.tags": `["b"]`, "langfuse.trace.tags": `["l"]`}, []string{"b"}},
 		{"a JSON array over 8 KiB is no tag", otlp.Attrs{"bobr.tags": huge}, nil},
 		{"the 257th element is not read", otlp.Attrs{"bobr.tags": past}, []string{"a"}},
+		{"a tag after 8 KiB of spaces is not read", otlp.Attrs{"bobr.tags": strings.Repeat(" ", 8<<10) + "x"}, nil},
 		{"none", otlp.Attrs{}, nil},
 	} {
 		rec := mapOwn("w", c.own)
@@ -301,6 +302,12 @@ func TestAttributesLimits(t *testing.T) {
 	if want := map[string]string{"app.step": "1", "resource.host.name": "box-1"}; !maps.Equal(rec.Attributes, want) {
 		t.Errorf("attributes %v, want %v", rec.Attributes, want)
 	}
+	// A key over 16 KiB can never fit, so it is never read: the keys after it are kept.
+	long := strings.Repeat("k", 17<<10)
+	rec = mapOwn("w", otlp.Attrs{"a." + long: "v", "b": "v", "bobr.metadata." + long: "v", "bobr.metadata.z": "v"})
+	if !maps.Equal(rec.Attributes, map[string]string{"b": "v"}) || !maps.Equal(rec.TraceMetadata, map[string]string{"z": "v"}) {
+		t.Errorf("a 17 KiB key: attributes %d, metadata %d", len(rec.Attributes), len(rec.TraceMetadata))
+	}
 	if rec = mapOwn("w", otlp.Attrs{}); rec.Attributes != nil || rec.TraceMetadata != nil || rec.Tags != nil || rec.Events != nil {
 		t.Errorf("an empty span: %+v", rec)
 	}
@@ -346,6 +353,15 @@ func TestLongResourceValues(t *testing.T) {
 			t.Errorf("service %d bytes, user %d bytes, level %q, type %q, metadata %d bytes, tags %d, tags attribute %d bytes",
 				len(rec.Service), len(rec.UserID), rec.Level, rec.Type, len(rec.TraceMetadata["k"]), len(rec.Tags),
 				len(rec.Attributes["resource.bobr.tags"]))
+		}
+	})
+	// Spaces are trimmed only within the first 8 KiB of a tags value: TrimSpace over the whole value read it once a span.
+	spaces := func(n int) otlp.Attrs {
+		return otlp.Attrs{"service.name": "shop-agent", "bobr.tags": "x" + strings.Repeat(" ", n)}
+	}
+	costs("8 MiB of spaces after a tag", spaces(8<<10), spaces(8<<20), func(rec core.SpanRecord) {
+		if !slices.Equal(rec.Tags, []string{"x"}) {
+			t.Errorf("tags %q", rec.Tags)
 		}
 	})
 	values := func(n int) otlp.Attrs { // n metadata values of 1.5 KiB: each is read whole, its cut and margin
