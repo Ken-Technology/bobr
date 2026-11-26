@@ -20,7 +20,8 @@ import (
 )
 
 // newFakeSched is a sched whose vendor batches go to the fake vendor fake-a through the openai batch adapter
-// itself, not memAdapter: fake-a (OpenAI-shaped, batch block {}) and small-1 with a sync and a batch entry on it.
+// itself, not memAdapter: fake-a (OpenAI-shaped, a batch block whose expected_minutes of 1 lets the planner fit a
+// vendor batch in the default deadline) and small-1 with a sync and a batch entry on it.
 func newFakeSched(t *testing.T) *sched {
 	t.Helper()
 	h := &sched{clock: &shiftClock{}}
@@ -40,7 +41,7 @@ func newFakeSched(t *testing.T) *sched {
 	}
 	h.a = fakevendor.Start(t)
 	h.srv.RegisterSlice(t, h.a, nil)
-	h.srv.MustCLI(t, "set", "vendor", "fake-a", "--patch", `{"batch":{}}`, "--reason", "r")
+	h.srv.MustCLI(t, "set", "vendor", "fake-a", "--patch", `{"batch":{"expected_minutes":1}}`, "--reason", "r")
 	h.srv.MustCLI(t, "set", "model", "small-1", "--patch", batchRoute, "--reason", "r")
 	return h
 }

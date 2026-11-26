@@ -45,7 +45,8 @@ func TestJobOnAnthropicBatch(t *testing.T) {
 	h := newSched(t, `{}`)
 	fb := fakevendor.Start(t)
 	fb.Key = "sk-fake-b"
-	h.srv.MustCLI(t, "set", "vendor", "fake-b", "--patch", `{"base_url":"`+fb.URL+`","batch":{}}`, "--reason", "r")
+	// expected_minutes lets the planner fit a vendor batch in the 24-hour deadline, as newSched does for fake-a.
+	h.srv.MustCLI(t, "set", "vendor", "fake-b", "--patch", `{"base_url":"`+fb.URL+`","batch":{"expected_minutes":1}}`, "--reason", "r")
 	h.srv.MustCLI(t, "vendor", "key", "set", "fake-b", "--value", "sk-fake-b")
 	h.srv.MustCLI(t, "set", "model", "small-1", "--patch", anthropicRoute, "--reason", "r")
 	h.srv.MustCLI(t, "op", "add", "support.summarize", "--group", "support", "--model", "small-1", "--max-tokens", "512")
