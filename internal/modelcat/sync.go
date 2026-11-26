@@ -42,9 +42,9 @@ func retrySeconds(d time.Duration) int {
 }
 
 // Sync runs sources now, one after another, for project: sources empty means every enabled source that is not
-// skipped, vendors (this project's) last, so its listings match the offers the other runs wrote. A source that
-// ran less than a minute ago answers *LimitedError before anything runs. A source another process runs is
-// listed in Running; any other error ends the sync with it.
+// skipped, vendors (this project's) last, so its listings match the offers the other runs wrote, and seed never
+// (Seed loads it into an empty catalog). A source that ran less than a minute ago answers *LimitedError before
+// anything runs. A source another process runs is listed in Running; any other error ends the sync with it.
 func (s *Service) Sync(ctx context.Context, project string, sources []string, opts RunOptions) (SyncResult, error) {
 	res := SyncResult{Runs: []core.CatalogRun{}, Moves: []core.Move{}, Notices: []core.Notice{}, Running: []string{}}
 	if len(sources) == 0 {
@@ -56,6 +56,7 @@ func (s *Service) Sync(ctx context.Context, project string, sources []string, op
 		for _, in := range infos {
 			switch {
 			case in.Skipped != "":
+			case in.Name == "seed": // the seed loads only into an empty catalog, through Seed
 			case in.Kind == "vendors":
 				if project != "" {
 					vendors = append(vendors, in.Name)
