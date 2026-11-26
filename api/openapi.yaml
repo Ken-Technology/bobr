@@ -20775,6 +20775,11 @@ components:
           $ref: "#/components/schemas/RunKind"
         suite:
           type: string
+        dataset:
+          type: string
+          description: |
+            A run's dataset, on the suite's operation. Absent or empty means
+            the suite's own dataset. Only a run of kind `run` takes it.
         judge:
           type: string
           description: A calibration run's judge.

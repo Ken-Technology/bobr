@@ -10891,6 +10891,11 @@ export interface components {
         StartRun: {
             kind?: components["schemas"]["RunKind"];
             suite?: string;
+            /**
+             * @description A run's dataset, on the suite's operation. Absent or empty means
+             *     the suite's own dataset. Only a run of kind `run` takes it.
+             */
+            dataset?: string;
             /** @description A calibration run's judge. */
             judge?: string;
             candidates?: string[];
