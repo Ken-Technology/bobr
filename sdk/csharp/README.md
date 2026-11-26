@@ -118,6 +118,44 @@ A call or stream made while an `Activity` is current joins that activity's trace
 
 The client's own `HttpClient` adds no trace headers of its own (its handler's `ActivityHeadersPropagator` is null), so bobr gets exactly that pair. Give an `HttpClient` you pass in the same, or .NET may add the current activity's `tracestate` beside a `TraceParent` you set.
 
+## Tracing
+
+`BobrTracing` traces your agent with four helpers: `Trace`, `Span`, `Tool` and `Retrieval`. Each starts an `Activity` on the source `BobrTracing.SourceName` (`Bobr`), with the `bobr.*` and `gen_ai.*` attributes bobr reads, so your OpenTelemetry SDK's OTLP exporter sends a trace bobr stores and shows. Add the source and point the exporter at bobr with `BobrTracing.Otlp`:
+
+```csharp
+using OpenTelemetry;
+using OpenTelemetry.Exporter;
+using OpenTelemetry.Trace;
+
+var otlp = BobrTracing.Otlp(client);
+using var tracing = Sdk.CreateTracerProviderBuilder()
+    .AddSource(BobrTracing.SourceName)
+    .AddOtlpExporter(o =>
+    {
+        o.Endpoint = otlp.Endpoint;
+        o.Protocol = OtlpExportProtocol.HttpProtobuf;
+        o.Headers = string.Join(",", otlp.Headers.Select(h => h.Key + "=" + h.Value));
+    })
+    .Build();
+
+using (var t = BobrTracing.Trace("support-bot", session: "sess-1", user: "user-1", input: question))
+{
+    var order = await BobrTracing.Tool("lookup_order", new { order_id = "1234" }, () => orders.GetAsync("1234"));
+    var docs = await BobrTracing.Retrieval(question, () => SearchAsync(question), source: "kb");
+    var result = await client.CallAsync(new CallRequest { Operation = "support.reply", Messages = [new Message("user", question)] });
+    t.Output(result.Text);
+}
+```
+
+| Helper | Span name | What it records |
+| -- | -- | -- |
+| `Trace(name, ...)` | `name` | `bobr.span.type` (`type`, default `Agent`), `bobr.trace.name`, `bobr.session`, `bobr.user`, `bobr.tags`, `bobr.metadata.<key>`, `bobr.environment`, `bobr.release`, `bobr.input`, and `bobr.output` from `Output(value)`. A root, or a child of the current activity. Dispose it to end it; call `Fail(error)` first when the work failed |
+| `Span(name, fn, ...)` | `name` | `bobr.span.type` (default `Span`), `bobr.input` |
+| `Tool(name, args, fn)` | `execute_tool <name>` | `bobr.span.type` `tool`, `gen_ai.tool.name`, the arguments and the return value |
+| `Retrieval(query, fn, source)` | `retrieval` or `retrieval <source>` | `bobr.span.type` `retriever`, the query, `gen_ai.data_source.id`, and the documents (`[{id, score}]`) when `fn` returns a list whose every item has a string `id` and a numeric `score` (property names compared without case), else its result as output |
+
+Span types are written lowercase (`SpanType.Retriever` is `retriever`). A string is written as it is and any other value as its compact JSON (`System.Text.Json`), cut at 1 MiB. An error the function throws is recorded on the span (status ERROR and an `exception` event) and thrown again, unchanged. `sensitive: true` on any helper records no input, output, arguments, result, query or documents on that span or on any span the helpers open under it, and an error there keeps its type only; names, types, tags and metadata are still written. A call or stream through the client inside a trace joins it (its `traceparent`, as above) and sends the trace's `session` as `X-Bobr-Session` when it sets none. With no listener on the source, the helpers run the function and record nothing, and `TraceId` and `SpanId` are `""`. Tracing never throws into your app, and the SDK needs no package for it. The client's own calls get no span of their own: bobr builds them from its ledger. `BobrTracing.Otlp(client)` is the endpoint `<bobr URL>/otlp/v1/traces` and the header `Authorization: Bearer <key>`; the key goes in the exporter's header, never in a span.
+
 ## Picks, privacy and tenant keys
 
 A call may pick a model from its operation's allow-list (`Pick`, sent as `X-Bobr-Pick`) and require a privacy level of the vendor that serves it (`Privacy`, sent as `X-Bobr-Privacy`). When no vendor meets the requirement, bobr refuses the call with `privacy_unmet` and sends the prompt nowhere. A region is 1 to 64 characters of `a-z`, `0-9` and `-`; the client refuses any other with `invalid` before sending. The result says who paid for the call (`Payer`, `operator` or `tenant`, `""` on a stream and a direct call) and which requirement it met (`Privacy`).
@@ -222,7 +260,7 @@ var result = await client.ScoreAsync(callId, new ScoreInput("user_rating", Value
 if (result.Ok) Console.WriteLine(result.Score!["id"]);
 ```
 
-`callId` is the call's `X-Bobr-Call-Id`. Set `Value` or `Choice`, not both. bobr stores the score with source `feedback`, and `Score` is the score as bobr stored it, its JSON as bobr sent it. A `Comment` is sealed at rest, and bobr drops it when the call may be sensitive: its operation is sensitive, it was a zero-retention call, or bobr holds no row for it yet. `ScoreAsync` never throws: a failure, no answer from bobr included, comes back with `Ok` false and its `Error`, and as one `Trace` warning line that names the error code and status and never the comment. A failure of the client itself has the code `local`. The one exception is `OperationCanceledException` when your own `CancellationToken` asked for it. It is sent once. A repeat with the same `ExternalId` replaces the score, so a retry is safe.
+`callId` is the call's `X-Bobr-Call-Id`. A score can also target a trace, one of its spans or a session: `ScoreAsync(new ScoreTarget(TraceId: t.TraceId), ...)`, with `SpanId` beside `TraceId`, or `new ScoreTarget(SessionId: ...)`. Set `Value` or `Choice`, not both. bobr stores the score with source `feedback`, and `Score` is the score as bobr stored it, its JSON as bobr sent it. A `Comment` is sealed at rest, and bobr drops it when the call may be sensitive: its operation is sensitive, it was a zero-retention call, or bobr holds no row for it yet. `ScoreAsync` never throws: a failure, no answer from bobr included, comes back with `Ok` false and its `Error`, and as one `Trace` warning line that names the error code and status and never the comment. A failure of the client itself has the code `local`. The one exception is `OperationCanceledException` when your own `CancellationToken` asked for it. It is sent once. A repeat with the same `ExternalId` replaces the score, so a retry is safe.
 
 ## Evaluation and OCR
 
