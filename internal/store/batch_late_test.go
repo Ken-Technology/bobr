@@ -148,8 +148,8 @@ func TestLateAddSuperseded(t *testing.T) {
 		t.Fatal(err)
 	}
 	j := getJobT(t, st, job.ID)
-	if j.SupersededUSD != 0.875 || j.CostUSD != 0.875 ||
-		j.ByLane[core.LaneBatch] != (core.LaneTotals{Attempts: 4, CostUSD: 0.875, SupersededUSD: 0.875}) {
+	if lane := j.ByLane[core.LaneBatch]; j.SupersededUSD != 0.875 || j.CostUSD != 0.875 ||
+		lane.Rows != 0 || lane.Attempts != 4 || lane.CostUSD != 0.875 || lane.SupersededUSD != 0.875 || lane.SyncEquivalentUSD != 0 {
 		t.Fatalf("totals %+v", j)
 	}
 	if j.Counts != (core.RowCounts{Total: 3, Queued: 3}) {
