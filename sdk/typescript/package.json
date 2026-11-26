@@ -10,7 +10,7 @@
   "files": ["dist/src"],
   "scripts": {
     "build": "tsc -p tsconfig.json",
-    "test": "node --test dist/test/unit.test.js dist/test/tenancy.test.js"
+    "test": "node --test dist/test/unit.test.js dist/test/tenancy.test.js dist/test/prompts.test.js"
   },
   "peerDependencies": {
     "@opentelemetry/api": ">=1.1.0 <2.0.0"

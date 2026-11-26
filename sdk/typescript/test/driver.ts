@@ -7,7 +7,9 @@ import { randomBytes } from "node:crypto";
 import { createInterface } from "node:readline";
 import * as otel from "@opentelemetry/api";
 import { AsyncLocalStorageContextManager } from "@opentelemetry/context-async-hooks";
-import { Bobr, BobrError, type CallInfo, type CallRequest, type CallResult, type CallScope, type EvalItem, type PrivacyNeed } from "../src/index.js";
+import {
+  Bobr, BobrError, Prompt, type CallInfo, type CallRequest, type CallResult, type CallScope, type EvalItem, type PrivacyNeed, type ResolvedPrompt,
+} from "../src/index.js";
 
 // A context manager makes the active span real, as an app's OpenTelemetry SDK does (R15).
 otel.context.setGlobalContextManager(new AsyncLocalStorageContextManager().enable());
@@ -22,6 +24,22 @@ function request(m: Msg): CallRequest {
     run: m.run, variant: m.variant, traceparent: m.traceparent, tracestate: m.tracestate,
     pick: m.pick, privacy: privacy(m.privacy),
     cache: m.cache ? { noCache: m.cache.no_cache, noStore: m.cache.no_store, maxAgeSeconds: m.cache.max_age_seconds } : undefined,
+    variables: m.variables,
+  };
+}
+
+// withPrompt is the call's request with the prompt {name, label | version} it names, got by P1 (P7).
+async function withPrompt(c: Bobr, m: Msg): Promise<CallRequest> {
+  const req = request(m);
+  if (m.prompt) req.prompt = await c.prompts.get(m.prompt.name, { label: m.prompt.label, version: m.prompt.version });
+  return req;
+}
+
+// promptAnswer is prompt_get's answer: the prompt's fields flat, in snake_case.
+function promptAnswer(p: Prompt): Msg {
+  return {
+    ok: true, name: p.name, version: p.version, label: p.label, type: p.type, text: p.text, messages: p.messages,
+    variables: p.variables, hash: p.hash, is_fallback: p.isFallback,
   };
 }
 
@@ -84,14 +102,15 @@ async function handle(m: Msg): Promise<Msg> {
   if (m.op === "config") {
     client = new Bobr({
       url: m.url, key: m.key, vendorKeys: m.vendor_keys ?? {}, timeoutMs: m.timeout_ms, resolveTtlMs: m.resolve_ttl_ms, configPath: m.config_path,
+      promptTtlMs: m.prompt_ttl_ms, cacheDir: m.prompt_cache_dir,
     });
-    return { ok: true };
+    return { ok: true, features: ["adapters", "prompts"] };
   }
   if (!client) throw new Error("the first message must be config");
   switch (m.op) {
     case "call": {
       const c = client;
-      return inSpan(m, async () => ({ ok: true, ...wire(await c.call(request(m))) }));
+      return inSpan(m, async () => ({ ok: true, ...wire(await c.call(await withPrompt(c, m))) }));
     }
     case "stream": {
       const c = client;
@@ -99,7 +118,7 @@ async function handle(m: Msg): Promise<Msg> {
         let events = 0;
         let text = "";
         let result: CallResult | undefined;
-        for await (const ev of c.stream(request(m))) {
+        for await (const ev of c.stream(await withPrompt(c, m))) {
           if (ev.text !== undefined) {
             events++;
             text += ev.text;
@@ -147,6 +166,15 @@ async function handle(m: Msg): Promise<Msg> {
       if (r.error) throw r.error; // answered as a failed method
       return { ok: true, inserted: r.inserted, duplicates: r.duplicates };
     }
+    case "prompt_get":
+      return promptAnswer(await client.prompts.get(m.name, { label: m.label, version: m.version, fallback: m.fallback }));
+    case "prompt_render": {
+      const p = m.prompt ? new Prompt(m.prompt as ResolvedPrompt) : await client.prompts.get(m.name, { label: m.label, version: m.version });
+      const out = p.render(m.variables ?? {});
+      return typeof out === "string" ? { ok: true, type: p.type, text: out } : { ok: true, type: p.type, messages: out };
+    }
+    case "prompt_preload":
+      return { ok: true, count: await client.prompts.preload({ label: m.label }) };
     default:
       return { ok: false, error: { code: "driver", message: `unknown op ${m.op}`, status: 0 } };
   }

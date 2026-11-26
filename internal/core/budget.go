@@ -132,7 +132,14 @@ type BudgetSpec struct {
 	Mode         BudgetMode         `json:"mode,omitempty"`      // default enforce
 	Fail         BudgetFail         `json:"fail,omitempty"`      // "" means open for soft, closed for hard
 	SwitchTo     string             `json:"switch_to,omitempty"` // a model: spent with no vendor left, calls run on it
+	Exempt       []BudgetExemption  `json:"exempt,omitempty"`    // models that do not count until a date
 	Note         string             `json:"note,omitempty"`
+}
+
+// BudgetExemption: calls on these models do not count toward the budget while they start before Until.
+type BudgetExemption struct {
+	Models []string  `json:"models"`
+	Until  time.Time `json:"until"` // RFC 3339
 }
 
 // Defaults returns a copy with every default filled: metric usd, window month, timezone UTC,
@@ -316,6 +323,7 @@ func (s *BudgetSpec) validate(p *problems) {
 			p.add("switch_to", "switch_to needs a budget on what the call is, not on a vendor or payer")
 		}
 	}
+	s.validateExempt(p)
 }
 
 // zones holds the time zone names time.LoadLocation has loaded, so decoding a project's budgets does not read
