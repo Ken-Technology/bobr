@@ -24,7 +24,9 @@ type BatchRecoveryStore interface {
 	// RequeueStaleRows moves the job's sync and flex rows left running since before to queued, with no chunk
 	// and attempts = GREATEST(attempts, the highest calls.attempt of the project for call_id = the row id),
 	// in one UPDATE ... WHERE state = 'running' ... RETURNING. answered counts those with an ok ledger row.
-	// A sync or flex chunk left running with none of its rows running any more is ended in the same transaction.
+	// A row whose attempts reach BatchMaxAttempts fails with kind timeout instead, and is not counted. A sync or
+	// flex chunk left running with none of its rows running any more is ended in the same transaction, when
+	// this pass moved its rows or it was sent before before.
 	RequeueStaleRows(ctx context.Context, project, jobID string, before time.Time) (requeued, answered int, err error)
 	// RepollChunk moves an abandoned or canceling chunk of project that has a vendor batch id to canceling,
 	// next_poll_at now, poll_lease_until and ended_at cleared, and its job's next_tick_at to now when the job

@@ -22,6 +22,7 @@ func init() {
 		Args:        []Arg{{Name: "chunk", Kind: ArgString, Positional: true, Required: true, Help: "the chunk id, from bobr batch explain"}},
 		Write:       true,
 		NeedsReason: true,
+		ReasonHelp:  "why the vendor batch is polled again; it is stored on the job's repoll event",
 		Build: func(v Values) (Request, error) {
 			return Request{Method: "POST", Path: "/admin/v1/batch/chunks/" + url.PathEscape(v.String("chunk")) + "/repoll"}, nil
 		},

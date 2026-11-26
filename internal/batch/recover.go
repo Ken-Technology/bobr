@@ -6,6 +6,7 @@ package batch
 import (
 	"context"
 	"errors"
+	"sync"
 	"time"
 
 	"github.com/Ken-Technology/bobr/internal/core"
@@ -22,6 +23,8 @@ func init() {
 	registerStep(func(s *Steps, _ Deps) { s.Recoverer = recoverer{} })
 }
 
+// staleRow is measured from the row's updated_at, so the Executor must touch it when it starts each call: a call
+// still in flight is then never counted stale and sent again.
 const (
 	submitGrace = 5 * time.Minute  // a chunk submitting for longer is looked up at the vendor
 	staleRow    = 15 * time.Minute // a sync or flex row running for longer goes back to the queue
@@ -111,7 +114,9 @@ func findHalfSubmitted(ctx context.Context, t *Tick, job *core.BatchJob, snap *c
 // findChunk looks one chunk up. A lookup that fails changes nothing: a Warn line, and the next round tries again.
 func findChunk(ctx context.Context, t *Tick, job *core.BatchJob, snap *core.Snapshot, c core.BatchChunk) error {
 	warn := func(msg string, err error) {
-		t.log().Warn("batch: "+msg+"; the next round looks again", "job", job.ID, "chunk", c.ID, "vendor", c.Vendor, "err", err)
+		if lookupWarned.allow(c.ID, t.Now, submitGrace) {
+			t.log().Warn("batch: "+msg+"; the next round looks again", "job", job.ID, "chunk", c.ID, "vendor", c.Vendor, "err", err)
+		}
 	}
 	_, a := batchAPI(t.Env, snap.Vendors[c.Vendor])
 	if a == nil {
@@ -146,6 +151,33 @@ func findChunk(ctx context.Context, t *Tick, job *core.BatchJob, snap *core.Snap
 	t.log().Info("batch: a chunk left submitting was found at its vendor", "job", job.ID, "chunk", c.ID, "vendor_batch_id", ref.ID)
 	t.event(ctx, job.ID, eventRecovered, c.Rows, map[string]string{"vendor_batch_id": ref.ID}, c.ID)
 	return nil
+}
+
+// lookupWarned keeps a chunk that cannot be looked up to one Warn line per submitGrace: a vendor with no batch API,
+// or one that stays down, would otherwise log it every round.
+var lookupWarned = warnLimit{last: map[string]time.Time{}}
+
+// warnLimit lets each key log once per period.
+type warnLimit struct {
+	mu   sync.Mutex
+	last map[string]time.Time
+}
+
+// allow reports whether key may log at now: not when it logged less than every before. Keys that logged longer
+// ago are dropped, so the map holds only the last period's.
+func (w *warnLimit) allow(key string, now time.Time, every time.Duration) bool {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	for k, at := range w.last {
+		if now.Sub(at) >= every {
+			delete(w.last, k)
+		}
+	}
+	if _, ok := w.last[key]; ok {
+		return false
+	}
+	w.last[key] = now
+	return true
 }
 
 // requeueStale puts the job's sync and flex rows running for longer than staleRow back in the queue, their

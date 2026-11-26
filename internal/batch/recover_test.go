@@ -157,6 +157,48 @@ func TestHalfSubmittedChunkIsFound(t *testing.T) {
 	}
 }
 
+// A chunk submitting for less than 5 minutes is not looked up: its submit may still be making the vendor batch,
+// and a lookup that missed it would send the chunk again and pay twice. Once the 5 minutes pass, it is.
+func TestFreshSubmittingChunkIsLeftAlone(t *testing.T) {
+	h := newFakeSched(t)
+	h.a.ScriptBatch(fakevendor.BatchScript{Hang: true})
+	job := h.start(t, replySpec, fiveRows...)
+	h.round(t)
+	c := h.onlyChunk(t, job.ID)
+	if c.State != core.ChunkRunning || c.VendorBatchID == "" {
+		t.Fatalf("chunk %+v", c)
+	}
+	sqlExec(t, h.srv, `UPDATE batch_chunks SET state = 'submitting', vendor_batch_id = '', vendor_files = '{}', submitted_at = NULL,
+		next_poll_at = NULL, created_at = $2 WHERE id = $1`, c.ID, h.clock.Now().Add(-time.Minute))
+	lists := func() int {
+		n := 0
+		for _, r := range h.a.Requests() {
+			if r.Method == http.MethodGet && r.Path == "/v1/batches" {
+				n++
+			}
+		}
+		return n
+	}
+
+	h.nextTick()
+	h.round(t)
+	if got := h.onlyChunk(t, job.ID); got.State != core.ChunkSubmitting || got.VendorBatchID != "" {
+		t.Fatalf("a chunk submitting for a minute moved: %+v", got)
+	}
+	if n := lists(); n != 0 {
+		t.Fatalf("%d batch lists reached the vendor, want none", n)
+	}
+	if n := h.eventsOf(t, job.ID, "recovered") + h.eventsOf(t, job.ID, "resubmitted"); n != 0 {
+		t.Fatalf("%d recovery events, want none", n)
+	}
+
+	h.clock.add(5 * time.Minute)
+	h.round(t)
+	if got := h.onlyChunk(t, job.ID); got.VendorBatchID != c.VendorBatchID || h.eventsOf(t, job.ID, "recovered") != 1 || lists() == 0 {
+		t.Fatalf("after 5 minutes the chunk %+v was not found at the vendor", got)
+	}
+}
+
 // A chunk left submitting that its vendor does not show is sent again: the chunk goes back to planned with an
 // event resubmitted, the next submit makes a second vendor batch, and the job completes.
 func TestLostChunkIsSubmittedAgain(t *testing.T) {
@@ -202,9 +244,16 @@ func TestStaleLiveRowsRequeued(t *testing.T) {
 	h.a.ScriptBatch(fakevendor.BatchScript{Hang: true})
 	job := h.start(t, replySpec, fiveRows...)
 	ids := rowIDs(t, h, job.ID)
-	sqlExec(t, h.srv, `UPDATE batch_rows SET state = 'running', lane = 'sync', updated_at = now() - interval '20 minutes'
-		WHERE job_id = $1 AND custom_id IN ('a', 'b')`, job.ID)
-	sqlExec(t, h.srv, `UPDATE batch_jobs SET counts = jsonb_set(jsonb_set(counts, '{queued}', '3'), '{running}', '2') WHERE id = $1`, job.ID)
+	// A sync chunk of rows a and b, sent 20 minutes ago by a process that then died.
+	seqs := []int64{int64(sqlInt(t, h.srv, `SELECT seq FROM batch_rows WHERE job_id = $1 AND custom_id = 'a'`, job.ID)),
+		int64(sqlInt(t, h.srv, `SELECT seq FROM batch_rows WHERE job_id = $1 AND custom_id = 'b'`, job.ID))}
+	live, err := h.srv.Store.CreateChunk(context.Background(), core.BatchChunk{ID: core.NewID(), JobID: job.ID, Project: h.srv.Project,
+		Lane: core.LaneSync, Model: "small-1", Vendor: "fake-a", VendorModel: "small-1"}, seqs)
+	if err != nil || live == nil || live.Rows != 2 {
+		t.Fatalf("CreateChunk: %+v, %v", live, err)
+	}
+	sqlExec(t, h.srv, `UPDATE batch_chunks SET state = 'running', submitted_at = now() - interval '20 minutes' WHERE id = $1`, live.ID)
+	sqlExec(t, h.srv, `UPDATE batch_rows SET updated_at = now() - interval '20 minutes' WHERE chunk_id = $1`, live.ID)
 	at := time.Now().UTC().Add(-19 * time.Minute)
 	if _, err := h.srv.Store.InsertCalls(context.Background(), []core.CallRow{{ID: ids["a"], CallID: ids["a"], Attempt: 1,
 		Project: h.srv.Project, StartedAt: at, Operation: "support.reply", Type: core.TypeChat, Model: "small-1", Vendor: "fake-a",
@@ -235,6 +284,11 @@ func TestStaleLiveRowsRequeued(t *testing.T) {
 	}
 	if j := h.getJob(t, job.ID); j.Counts.Total != 5 || j.Counts.Queued+j.Counts.Running != 5 {
 		t.Fatalf("counts %+v", j.Counts)
+	}
+	for _, c := range h.chunks(t, job.ID) {
+		if c.ID == live.ID && c.State != core.ChunkEnded {
+			t.Fatalf("the dead process's sync chunk %+v, want ended", c)
+		}
 	}
 	h.nextTick()
 	h.round(t)

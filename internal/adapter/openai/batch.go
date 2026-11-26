@@ -400,8 +400,9 @@ func (b *Batch) Cancel(ctx context.Context, t core.Target, ref core.VendorBatchR
 const findPages = 10
 
 // Find lists the vendor's batches newest first, stops at the first created before since (to the second, as the
-// vendor stamps them), and answers the one whose metadata.bobr_chunk is chunkID, or nil. rows is not used by
-// this API.
+// vendor stamps them), and answers the one whose metadata.bobr_chunk is chunkID, or nil. When findPages pages
+// do not reach since, it answers an error, not nil: the batch may be further back, and a nil would send the
+// chunk again and pay for it twice. rows is not used by this API.
 func (b *Batch) Find(ctx context.Context, t core.Target, chunkID string, since time.Time, rows int) (*core.VendorBatchRef, error) {
 	after := ""
 	for range findPages {
@@ -429,16 +430,22 @@ func (b *Batch) Find(ctx context.Context, t core.Target, chunkID string, since t
 				return ref, nil
 			}
 		}
+		if !page.HasMore {
+			return nil, nil
+		}
 		after = page.LastID
 		if after == "" && len(page.Data) > 0 {
 			after = page.Data[len(page.Data)-1].ID
 		}
-		if !page.HasMore || after == "" {
-			return nil, nil
+		if after == "" {
+			return nil, errFindIncomplete
 		}
 	}
-	return nil, nil
+	return nil, errFindIncomplete
 }
+
+// errFindIncomplete is Find's answer when the vendor's batch list was not read back to since.
+var errFindIncomplete = errors.New("the vendor's batch list was not read back to the chunk's creation in " + strconv.Itoa(findPages) + " pages")
 
 // Delete deletes the batch's files: those of ref (its input file) and the output and error files the vendor
 // names for it. A file or batch already gone is fine. Every file is tried; the first other error is answered.

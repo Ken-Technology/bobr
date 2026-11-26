@@ -5,6 +5,7 @@ package batch
 
 import (
 	"testing"
+	"time"
 
 	"github.com/Ken-Technology/bobr/internal/core"
 )
@@ -33,5 +34,29 @@ func TestKeyLive(t *testing.T) {
 		if got := keyLive(tc.snap, tc.job); got != tc.live {
 			t.Errorf("%s: keyLive %v, want %v", tc.name, got, tc.live)
 		}
+	}
+}
+
+// A key logs once per period; another key logs on its own, and a key logs again once its period has passed.
+func TestWarnLimit(t *testing.T) {
+	w := warnLimit{last: map[string]time.Time{}}
+	at := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
+	for _, step := range []struct {
+		key   string
+		after time.Duration
+		allow bool
+	}{
+		{"c1", 0, true},
+		{"c1", 10 * time.Second, false},
+		{"c2", 10 * time.Second, true},
+		{"c1", 4 * time.Minute, false},
+		{"c1", 5 * time.Minute, true},
+	} {
+		if got := w.allow(step.key, at.Add(step.after), 5*time.Minute); got != step.allow {
+			t.Errorf("%s at +%s: allow %v, want %v", step.key, step.after, got, step.allow)
+		}
+	}
+	if !w.allow("c3", at.Add(20*time.Minute), 5*time.Minute) || len(w.last) != 1 {
+		t.Errorf("%d keys kept, want only the last period's", len(w.last))
 	}
 }

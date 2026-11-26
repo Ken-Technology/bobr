@@ -5,6 +5,7 @@ package store_test
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"slices"
 	"strings"
@@ -191,23 +192,195 @@ func TestRequeueStaleRows(t *testing.T) {
 	}
 }
 
+// rowAt reads one row's state, chunk, attempts and error.
+func rowAt(t *testing.T, st *store.PG, jobID string, seq int64) (state, chunk string, attempts int, kind, msg string) {
+	t.Helper()
+	if err := st.Pool().QueryRow(context.Background(), `SELECT state, coalesce(chunk_id::text, ''), attempts, error_kind, error_message
+		FROM batch_rows WHERE job_id = $1 AND seq = $2`, jobID, seq).Scan(&state, &chunk, &attempts, &kind, &msg); err != nil {
+		t.Fatal(err)
+	}
+	return
+}
+
+// planNode is one node of an EXPLAIN (ANALYZE, FORMAT JSON) plan.
+type planNode struct {
+	Relation  string     `json:"Relation Name"`
+	Rows      float64    `json:"Actual Rows"`
+	Loops     float64    `json:"Actual Loops"`
+	Filtered  float64    `json:"Rows Removed by Filter"`
+	Rechecked float64    `json:"Rows Removed by Index Recheck"`
+	Plans     []planNode `json:"Plans"`
+}
+
+// read is how many rows of table rel the node and its children read: each scan's rows returned or removed by a
+// filter, which EXPLAIN gives per loop, times its loops.
+func (n planNode) read(rel string) float64 {
+	total := 0.0
+	if n.Relation == rel {
+		total = (n.Rows + n.Filtered + n.Rechecked) * n.Loops
+	}
+	for _, c := range n.Plans {
+		total += c.read(rel)
+	}
+	return total
+}
+
+// rowsRead runs sql under EXPLAIN ANALYZE in a transaction it rolls back, and answers how many batch_rows rows it read.
+func rowsRead(t *testing.T, st *store.PG, sql string, args []any) float64 {
+	t.Helper()
+	ctx := context.Background()
+	tx, err := st.Pool().Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	var out []byte
+	if err := tx.QueryRow(ctx, "EXPLAIN (ANALYZE, FORMAT JSON) "+sql, args...).Scan(&out); err != nil {
+		t.Fatal(err)
+	}
+	var plans []struct {
+		Plan planNode `json:"Plan"`
+	}
+	if err := json.Unmarshal(out, &plans); err != nil || len(plans) != 1 {
+		t.Fatalf("plan %s: %v", out, err)
+	}
+	return plans[0].Plan.read("batch_rows")
+}
+
+// The stale-row pass reads only the rows of the job's live sync and flex chunks: a big job's batch-lane rows,
+// running for a whole vendor window, are never read, though the pass runs for every job each round.
+func TestRequeueStaleRowsReadsOnlyLiveChunks(t *testing.T) {
+	ctx := context.Background()
+	st := batchStore(t)
+	now := time.Now().UTC()
+	job := runningJob(t, st, 2, now)
+	live := mustChunk(t, st, newChunk(job, "fake-a", core.LaneSync), []int64{0, 1})
+	setChunkState(t, st, live.ID, core.ChunkRunning)
+	sqlT(t, st, `UPDATE batch_rows SET updated_at = now() - interval '20 minutes' WHERE job_id = $1`, job.ID)
+	// 20,000 batch-lane rows running in 40 vendor batches, all older than the bound.
+	sqlT(t, st, `INSERT INTO batch_chunks (id, job_id, project, lane, model, vendor, vendor_model, state, rows, vendor_batch_id)
+		SELECT gen_random_uuid(), $1, 'p1', 'batch', 'small-1', 'fake-a', 'small-1', 'running', 500, 'batch_' || g
+		FROM generate_series(1, 40) g`, job.ID)
+	sqlT(t, st, `INSERT INTO batch_rows (job_id, seq, id, custom_id, state, lane, chunk_id, updated_at)
+		SELECT $1, 100 + g, gen_random_uuid(), 'b' || g, 'running', 'batch', c.id, now() - interval '1 hour'
+		FROM generate_series(0, 19999) g
+		JOIN (SELECT id, row_number() OVER (ORDER BY id) - 1 AS n FROM batch_chunks WHERE job_id = $1 AND lane = 'batch') c
+			ON c.n = g % 40`, job.ID)
+	sqlT(t, st, `ANALYZE batch_rows`)
+	sqlT(t, st, `ANALYZE batch_chunks`)
+
+	sql, args := store.RequeueStaleRowsQuery("p1", job.ID, now.Add(-15*time.Minute))
+	if read := rowsRead(t, st, sql, args); read > 100 {
+		t.Fatalf("the pass read %.0f rows of batch_rows, want only the live chunk's", read)
+	}
+	if requeued, answered, err := st.RequeueStaleRows(ctx, "p1", job.ID, now.Add(-15*time.Minute)); err != nil || requeued != 2 || answered != 0 {
+		t.Fatalf("requeued %d, answered %d, %v; want 2, 0", requeued, answered, err)
+	}
+	if state, _, _, _, _ := rowAt(t, st, job.ID, 100); state != string(core.RowRunning) {
+		t.Fatalf("a batch-lane row is %s", state)
+	}
+}
+
+// A stale row whose attempts reach core.BatchMaxAttempts fails with kind timeout instead of going back to the
+// queue, where the planner would never take it and its job would never end.
+func TestRequeueStaleRowsFailsAtTheCap(t *testing.T) {
+	ctx := context.Background()
+	st := batchStore(t)
+	now := time.Now().UTC()
+	job := runningJob(t, st, 2, now)
+	c := mustChunk(t, st, newChunk(job, "fake-a", core.LaneSync), []int64{0, 1})
+	setChunkState(t, st, c.ID, core.ChunkRunning)
+	sqlT(t, st, `UPDATE batch_rows SET updated_at = now() - interval '20 minutes' WHERE job_id = $1`, job.ID)
+	sqlT(t, st, `UPDATE batch_rows SET attempts = $2 WHERE job_id = $1 AND seq = 1`, job.ID, core.BatchMaxAttempts-1)
+	var rowID string
+	if err := st.Pool().QueryRow(ctx, `SELECT id::text FROM batch_rows WHERE job_id = $1 AND seq = 0`, job.ID).Scan(&rowID); err != nil {
+		t.Fatal(err)
+	}
+	var calls []core.CallRow
+	for attempt := 1; attempt <= core.BatchMaxAttempts; attempt++ {
+		r := callRow(rowID, attempt, "support.reply", now.Add(-time.Duration(30-attempt)*time.Minute))
+		r.Project, r.Status, r.ErrorKind = "p1", "error", core.ErrServer
+		calls = append(calls, r)
+	}
+	if _, err := st.InsertCalls(ctx, calls); err != nil {
+		t.Fatal(err)
+	}
+	before := getJobT(t, st, job.ID).Counts
+
+	requeued, answered, err := st.RequeueStaleRows(ctx, "p1", job.ID, now.Add(-15*time.Minute))
+	if err != nil || requeued != 1 || answered != 0 {
+		t.Fatalf("requeued %d, answered %d, %v; want 1, 0", requeued, answered, err)
+	}
+	if state, chunk, attempts, kind, msg := rowAt(t, st, job.ID, 0); state != string(core.RowFailed) || chunk != c.ID ||
+		attempts != core.BatchMaxAttempts || kind != string(core.ErrTimeout) || msg == "" {
+		t.Fatalf("the row out of attempts: %s in %q, %d attempts, %s %q", state, chunk, attempts, kind, msg)
+	}
+	if state, chunk, attempts, _, _ := rowAt(t, st, job.ID, 1); state != string(core.RowQueued) || chunk != "" || attempts != core.BatchMaxAttempts-1 {
+		t.Fatalf("the row with an attempt left: %s in %q, %d attempts", state, chunk, attempts)
+	}
+	after := getJobT(t, st, job.ID).Counts
+	if after.Running != before.Running-2 || after.Queued != before.Queued+1 || after.Failed != before.Failed+1 {
+		t.Fatalf("counts %+v, before %+v", after, before)
+	}
+	if got := chunkT(t, st, job.ID, c.ID); got.State != core.ChunkEnded {
+		t.Fatalf("the emptied chunk %+v", got)
+	}
+}
+
+// A sync or flex chunk a dead process left running after its rows were done ends once it was sent before the
+// bound, so it never holds a cancel; a newer one, one with a row still running and a vendor batch stay running.
+func TestRequeueStaleRowsEndsOrphanedChunks(t *testing.T) {
+	ctx := context.Background()
+	st := batchStore(t)
+	now := time.Now().UTC()
+	job := runningJob(t, st, 4, now)
+	orphan := mustChunk(t, st, newChunk(job, "fake-a", core.LaneSync), []int64{0})
+	fresh := mustChunk(t, st, newChunk(job, "fake-a", core.LaneFlex), []int64{1})
+	vendor := mustChunk(t, st, newChunk(job, "fake-a", core.LaneBatch), []int64{2})
+	busy := mustChunk(t, st, newChunk(job, "fake-a", core.LaneSync), []int64{3})
+	for _, c := range []struct {
+		id   string
+		mins int
+	}{{orphan.ID, 20}, {fresh.ID, 1}, {vendor.ID, 20}, {busy.ID, 20}} {
+		sqlT(t, st, `UPDATE batch_chunks SET state = 'running', submitted_at = now() - make_interval(mins => $2) WHERE id = $1`, c.id, c.mins)
+	}
+	sqlT(t, st, `UPDATE batch_rows SET state = 'succeeded' WHERE job_id = $1 AND seq IN (0, 1, 2)`, job.ID)
+
+	if requeued, answered, err := st.RequeueStaleRows(ctx, "p1", job.ID, now.Add(-15*time.Minute)); err != nil || requeued != 0 || answered != 0 {
+		t.Fatalf("requeued %d, answered %d, %v; want 0, 0", requeued, answered, err)
+	}
+	for _, want := range []struct {
+		name  string
+		id    string
+		state core.ChunkState
+	}{{"orphan", orphan.ID, core.ChunkEnded}, {"fresh", fresh.ID, core.ChunkRunning}, {"vendor", vendor.ID, core.ChunkRunning},
+		{"busy", busy.ID, core.ChunkRunning}} {
+		if c := chunkT(t, st, job.ID, want.id); c.State != want.state || (want.state == core.ChunkEnded) != (c.EndedAt != nil) {
+			t.Errorf("the %s chunk %+v, want %s", want.name, c, want.state)
+		}
+	}
+}
+
 // A repoll moves an abandoned vendor batch to canceling, due for a poll now, and makes its running job due now; a
 // dry run changes nothing; another state, a chunk with no vendor batch and another project's chunk are refused.
 func TestRepollChunk(t *testing.T) {
 	ctx := context.Background()
 	st := batchStore(t)
 	now := time.Now().UTC().Truncate(time.Microsecond)
-	job := runningJob(t, st, 4, now.Add(time.Hour))
+	job := runningJob(t, st, 5, now.Add(time.Hour))
 	a := mustChunk(t, st, newChunk(job, "fake-a", core.LaneBatch), []int64{0})
 	b := mustChunk(t, st, newChunk(job, "fake-a", core.LaneBatch), []int64{1})
 	running := mustChunk(t, st, newChunk(job, "fake-a", core.LaneBatch), []int64{2})
 	noBatch := mustChunk(t, st, newChunk(job, "fake-a", core.LaneBatch), []int64{3})
+	canceling := mustChunk(t, st, newChunk(job, "fake-a", core.LaneBatch), []int64{4})
 	for _, c := range []*core.BatchChunk{a, b} {
 		sqlT(t, st, `UPDATE batch_chunks SET state = 'abandoned', vendor_batch_id = 'batch_' || left(id::text, 8), ended_at = now(),
 			next_poll_at = now() + interval '1 day', poll_lease_until = now() + interval '5 minutes' WHERE id = $1`, c.ID)
 	}
 	sqlT(t, st, `UPDATE batch_chunks SET state = 'running', vendor_batch_id = 'batch_r' WHERE id = $1`, running.ID)
 	setChunkState(t, st, noBatch.ID, core.ChunkAbandoned)
+	sqlT(t, st, `UPDATE batch_chunks SET state = 'canceling', vendor_batch_id = 'batch_c', cancel_requested_at = now(),
+		next_poll_at = now() + interval '15 minutes', poll_lease_until = now() + interval '5 minutes' WHERE id = $1`, canceling.ID)
 
 	got, err := st.RepollChunk(ctx, "p1", a.ID, now, false)
 	if err != nil {
@@ -223,6 +396,12 @@ func TestRepollChunk(t *testing.T) {
 	var due time.Time
 	if err := st.Pool().QueryRow(ctx, `SELECT next_tick_at FROM batch_jobs WHERE id = $1`, job.ID).Scan(&due); err != nil || !due.Equal(now) {
 		t.Fatalf("the job is due at %v, want %v: %v", due, now, err)
+	}
+
+	// A canceling vendor batch, waiting out its 15 minutes between polls, is due now too.
+	if got, err := st.RepollChunk(ctx, "p1", canceling.ID, now, false); err != nil || got.State != core.ChunkCanceling ||
+		got.NextPollAt == nil || !got.NextPollAt.Equal(now) || got.PollLeaseUntil != nil {
+		t.Fatalf("repolled canceling chunk %+v, %v", got, err)
 	}
 
 	beforeB := chunkT(t, st, job.ID, b.ID)
