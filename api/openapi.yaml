@@ -20613,6 +20613,12 @@ components:
           $ref: "#/components/schemas/JudgeStatus"
         reason:
           type: string
+        min_labels:
+          type: integer
+          description: The held-out labels each criterion needs for status `gate`, from the rubric's calibration bar (default 30).
+        min_kappa:
+          type: number
+          description: The kappa lower bound each criterion needs for status `gate`, from the rubric's calibration bar (default 0.6).
         calibration:
           anyOf:
             - $ref: "#/components/schemas/Calibration"
