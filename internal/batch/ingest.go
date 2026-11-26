@@ -101,9 +101,16 @@ func ingest(ctx context.Context, tk *Tick, job *core.BatchJob, c core.BatchChunk
 		return ignoreConflict(err) // read again at the next poll; another process that ended it deletes the files
 	}
 	// The files go once the chunk is ended, so a delete never comes before a read that may still be needed.
-	if err := a.Delete(ctx, tg, ref); err != nil && ctx.Err() == nil {
-		tk.log().Warn("batch: the files of a vendor batch were not deleted", "job", job.ID, "chunk", c.ID, "vendor", c.Vendor,
-			"err", redact.Text(err.Error(), tg.APIKey))
+	if err := a.Delete(ctx, tg, ref); err != nil {
+		if ctx.Err() == nil {
+			tk.log().Warn("batch: the files of a vendor batch were not deleted", "job", job.ID, "chunk", c.ID, "vendor", c.Vendor,
+				"err", redact.Text(err.Error(), tg.APIKey))
+		}
+	} else if len(c.VendorFiles) > 0 {
+		// The files are gone, so retention has nothing left to delete at the vendor for this chunk.
+		if _, err := tk.store().ClearBatchChunkFiles(ctx, c.ID, c.VendorFiles); err != nil && ctx.Err() == nil {
+			tk.log().Warn("batch: a chunk's vendor files were deleted but are still listed", "job", job.ID, "chunk", c.ID, "err", err)
+		}
 	}
 	return nil
 }
