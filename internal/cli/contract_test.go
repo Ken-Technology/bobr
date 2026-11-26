@@ -70,6 +70,8 @@ var contractArgs = map[string][]string{
 	"vendor add": {"sample-1", "--preset", "groq"},
 	// cache purge needs exactly one of --op, --tenant and --all.
 	"cache purge": {"--all", "--reason", "test"},
+	// traces settings needs at least one setting to change.
+	"traces settings": {"--sample", "0.5", "--reason", "test"},
 }
 
 // contractFile is a registry file TestCLIContract writes, which contractLine passes for a File argument
