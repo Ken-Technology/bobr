@@ -1,0 +1,69 @@
+# Copyright 2026 The bobr Authors
+# SPDX-License-Identifier: Apache-2.0
+
+# An example GitHub Actions workflow for a config repo that holds the registry in registry.yaml. On each
+# pull request it runs the eval gate of the suite support-quality on the operation support.reply as the
+# pull request's registry.yaml writes it, against what production serves now, and writes the answer to
+# the job's summary. Copy it to .github/workflows/ in your config repo and set two repository secrets:
+#
+#   BOBR_URL  your bobr server's URL, which the runner must reach
+#   BOBR_KEY  a key of role change, which may start eval runs: never an admin key
+#
+# A runner: candidate (your own subscription CLI) needs a self-hosted runner where a person signed in
+# to the tool; this workflow uses none. Every name here is invented.
+name: eval gate
+
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  gate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      BOBR_VERSION: 0.1.0 # the bobr release to run: pin one and update it on purpose
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Download bobr and verify its checksum
+        run: |
+          base=https://github.com/Ken-Technology/bobr/releases/download/v$BOBR_VERSION
+          archive=bobr_${BOBR_VERSION}_linux_amd64.tar.gz
+          mkdir -p "$RUNNER_TEMP/bobr"
+          cd "$RUNNER_TEMP/bobr"
+          curl -fsSL -o "$archive" "$base/$archive"
+          curl -fsSL -o checksums.txt "$base/checksums.txt"
+          sha256sum --check --ignore-missing checksums.txt
+          tar -xzf "$archive" bobr
+          echo "$RUNNER_TEMP/bobr" >>"$GITHUB_PATH"
+
+      - name: Eval gate
+        env:
+          BOBR_URL: ${{ secrets.BOBR_URL }}
+          BOBR_KEY: ${{ secrets.BOBR_KEY }} # a key of role change, never admin
+        run: |
+          code=0
+          bobr eval gate --suite support-quality --candidate 'file:registry.yaml#support.reply' --format markdown >>"$GITHUB_STEP_SUMMARY" || code=$?
+          case $code in
+          0)
+            echo "The change scores at least as well as production."
+            ;;
+          7)
+            echo "::error::The change scores worse than production"
+            exit 1
+            ;;
+          8)
+            echo "::warning::The gate could not decide; see the summary"
+            # To let an undecided gate pass, replace the next line with: exit 0
+            exit 1
+            ;;
+          *)
+            echo "::error::bobr eval gate failed with exit $code"
+            exit "$code"
+            ;;
+          esac
