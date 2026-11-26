@@ -20,14 +20,14 @@
 .bud .bud-th{min-height:34px;padding-top:0;padding-bottom:0;font-size:12px;color:var(--muted);border-top:0}
 .bud .bud-tr:not(.bud-th):hover{background:var(--hover)}
 .bud .bud-tr:last-child{border-radius:0 0 10px 10px}
-.bud .bud-name{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.bud .bud-name{min-width:0;overflow-wrap:anywhere}
 .bud .bud-name a{color:var(--text);text-decoration:none}
 .bud .bud-name a:hover{text-decoration:underline;text-underline-offset:3px;text-decoration-thickness:1px}
 .bud .bud-scope{min-width:0;color:var(--text-2);overflow-wrap:anywhere}
 .bud .bud-window,.bud .bud-out{color:var(--muted)}
 .bud .bud-out,.bud .bud-acts{text-align:right}
 .bud .bud-used{display:flex;flex-direction:column;gap:5px;min-width:0}
-.bud .bud-amt{font-size:12px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.bud .bud-amt{font-size:12px;color:var(--muted)}
 
 /* the bar: a track, its fill, and a tick at each alert_at */
 .bud .bud-bar{position:relative;display:block;height:6px;border-radius:4px;background:var(--track)}
@@ -52,18 +52,22 @@
 .bud .bud-pw p{margin:6px 0 0}
 .bud .bud-pl{display:flex;justify-content:space-between;gap:10px;overflow-wrap:anywhere}
 
-/* a phone: one card per budget, with its name, state, bar and badge */
+/* a phone: one card per budget, with its name, state, scope, window, bar, badge and run-out date */
 @media (max-width:767px){
   .bud .bud-table{background:transparent;box-shadow:none}
   .bud .bud-th{display:none}
   .bud .bud-tr,.bud .bud-table.admin .bud-tr{
-    grid-template-columns:minmax(0,1fr) auto;grid-template-areas:"name state" "used used" "kind acts";
+    grid-template-columns:auto minmax(0,1fr) auto;grid-template-areas:"name name state" "scope scope scope" "window window window" "used used used" "kind out acts";
     gap:8px 12px;margin-bottom:10px;padding:12px 14px;border-top:0;border-radius:10px;box-shadow:var(--sh-card);background:var(--surface)}
   .bud .bud-tr:last-child{border-radius:10px}
   .bud .bud-name{grid-area:name;font-weight:500}
   .bud .bud-state{grid-area:state}
+  .bud .bud-scope{grid-area:scope;margin-bottom:-6px}
+  .bud .bud-window{grid-area:window;font-size:12.5px}
   .bud .bud-used{grid-area:used}
   .bud .bud-kind{grid-area:kind}
+  .bud .bud-out{grid-area:out;font-size:12.5px}
+  .bud .bud-out:not([data-k]){visibility:hidden}
+  .bud .bud-out[data-k]::before{content:attr(data-k) ' '}
   .bud .bud-acts{grid-area:acts}
-  .bud .bud-scope,.bud .bud-window,.bud .bud-out{display:none}
 }

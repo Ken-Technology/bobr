@@ -16,7 +16,8 @@ public sealed partial class BobrClient
     // cached config and the app's key. Either way it queues one ledger row (R11).
     async Task<CallResult> DirectAsync(CallRequest request, string down, CancellationToken cancellationToken)
     {
-        var target = Direct.Plan(CachedConfig(request.Operation, request.Tenant, request.Entity, request.Variant), _vendorKeys, request.Operation, down);
+        var target = Direct.Plan(CachedConfig(request.Operation, request.Tenant, request.Entity, request.Variant, request.Pick, Tenancy.PrivacyHeader(request.Privacy)),
+            _vendorKeys, request.Operation, down);
         var body = OpenAi.ChatBody(request, target.Config.Settings, target.Model, target.MaxTokensKey);
         var message = new HttpRequestMessage(HttpMethod.Post, target.Endpoint.BaseUrl.TrimEnd('/') + "/chat/completions")
         {
@@ -80,7 +81,7 @@ public sealed partial class BobrClient
                 return result with
                 {
                     CallId = callId, Vendor = target.Vendor, Model = target.Config.ModelName, Variant = target.Config.Variant,
-                    CostUsd = cost, FellBack = false, TraceId = (string)row["trace_id"]!,
+                    CostUsd = cost, FellBack = false, TraceId = (string)row["trace_id"]!, Budget = null, // no header from bobr, so no budget mark
                 };
             }
         }

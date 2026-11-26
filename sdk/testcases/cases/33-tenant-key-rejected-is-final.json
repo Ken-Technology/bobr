@@ -1,0 +1,12 @@
+{
+  "name": "tenant_key_rejected_is_final",
+  "description": "A tenant key the vendor refuses is a final error: the gateway tried the tenant's key once, and the SDK never retries it or calls the vendor on the app's key.",
+  "steps": [
+    {"sdk": {"op": "resolve", "operation": "support.reply", "tenant": "t-dead"}, "expect": {"ok": true, "resolved": {"no_direct_fallback": true}}},
+    {"sdk": {"op": "call", "operation": "support.reply", "tenant": "t-dead", "messages": [{"role": "user", "content": "Say hi"}]},
+     "expect": {"ok": false, "error": {"code": "tenant_key_rejected", "status": 502, "retryable": false}}},
+    {"expect_vendor": {"count": 1, "last_header": {"Authorization": "Bearer sk-dead"}}},
+    {"expect_gateway": {"route": "POST /v1/chat/completions", "count": 1}},
+    {"sdk": {"op": "flush"}, "expect": {"ok": true, "pending": 0}}
+  ]
+}

@@ -1,135 +1,92 @@
 // Copyright 2026 The bobr Authors
 // SPDX-License-Identifier: Apache-2.0
 
-// Invented hourly points for `pnpm demo`: the history route of draft-concise (cost_per_call, three phases) and
-// reply-thinking (latency_ms, one phase). Any other experiment or metric has no points.
+// Invented hourly points for `pnpm demo`, built from the page fixtures' reports so History agrees with Results.
+// The server keeps the newest report of each hour (internal/store/ab_reports.go), so a phase has one point per hour
+// from its start to its newest report, and that last point is the report's metric as Results shows it.
 import type { components } from '../../api/schema';
 import type { FixtureRoute } from '../../fixtures/transport';
+import { experiments } from './fixtures.page';
 
 type S = components['schemas'];
-
-// One hour of one treatment against the control: the change and its interval (absent when the hour has none),
-// and the units counted in each arm.
-interface Hour { change: number; low?: number; high?: number; controlUnits: number; armUnits: number }
-
-interface Series { metric: string; control: string; arm: string; controlValue: number; better: 'lower' | 'higher'; start: string; hours: Hour[] }
+type Report = (typeof experiments)[string]['reports'][number];
 
 const HOUR = 3600_000;
+// An arm with fewer units than this has no interval yet.
+const MIN_UNITS = 5;
 
-function verdict(h: Hour, better: Series['better']): S['Comparison']['verdict'] {
-  if (h.low === undefined || h.high === undefined) return 'undecided';
-  if (h.high < 0) return better === 'lower' ? 'better' : 'worse';
-  if (h.low > 0) return better === 'lower' ? 'worse' : 'better';
+const iso = (t: number) => new Date(t).toISOString();
+const round = (v: number) => Number(v.toPrecision(4));
+
+// wobble is a fixed swing in [-1, 1] for hour i, so the points look measured and stay the same on every load.
+const wobble = (i: number) => 0.6 * Math.sin(i * 1.7) + 0.4 * Math.sin(i * 0.37);
+
+function verdict(low: number, high: number, better: S['MetricResult']['better']): S['Comparison']['verdict'] {
+  if (better === 'none') return 'undecided';
+  if (high < 0) return better === 'lower' ? 'better' : 'worse';
+  if (low > 0) return better === 'lower' ? 'worse' : 'better';
   return 'undecided';
 }
 
-// points builds a phase's stored points, one per hour from the series' start, each computed 55 minutes in.
-function points(phase: number, s: Series): S['ReportPoint'][] {
-  const t0 = Date.parse(s.start);
-  return s.hours.map((h, i) => ({
-    hour: new Date(t0 + i * HOUR).toISOString(),
-    computed_at: new Date(t0 + i * HOUR + 55 * 60_000).toISOString(),
-    phase,
-    metric: s.metric,
-    arms: [
-      { variant: s.control, value: s.controlValue, n: h.controlUnits },
-      { variant: s.arm, value: s.controlValue + h.change, n: h.armUnits },
-    ] satisfies S['ArmValue'][],
-    comparisons: [
-      {
-        variant: s.arm,
-        change: h.change,
-        low: h.low,
-        high: h.high,
-        relative: h.change / s.controlValue,
-        verdict: verdict(h, s.better),
-        alpha: 0.05,
-      },
-    ] satisfies S['Comparison'][],
-  }) satisfies S['ReportPoint']);
+// earlier is comparison c as it stood at hour i, with share of the final units counted: its interval wider by the
+// square root of the units still missing, the change wandering inside it, and no interval under MIN_UNITS a arm.
+function earlier(c: S['Comparison'], m: S['MetricResult'], i: number, share: number, units: number): S['Comparison'] {
+  if (c.change === undefined) return c;
+  const widen = 1 / Math.sqrt(share);
+  const change = round(c.change + wobble(i) * ((c.high ?? c.change) - (c.low ?? c.change)) * 0.4 * (widen - 1));
+  const out: S['Comparison'] = { variant: c.variant, change, verdict: 'undecided', alpha: c.alpha };
+  const scale = c.relative !== undefined && c.change !== 0 ? c.relative / c.change : undefined;
+  if (scale !== undefined) out.relative = round(change * scale);
+  if (units < MIN_UNITS || c.low === undefined || c.high === undefined) return out;
+  out.low = round(change - (c.change - c.low) * widen);
+  out.high = round(change + (c.high - c.change) * widen);
+  if (scale !== undefined) {
+    out.relative_low = round(out.low * scale);
+    out.relative_high = round(out.high * scale);
+  }
+  out.verdict = m.role === 'decides' ? verdict(out.low, out.high, m.better) : 'undecided';
+  return out;
 }
 
-const cost = { metric: 'cost_per_call', control: 'default', arm: 'concise', controlValue: 0.0102, better: 'lower' } as const;
-
-// HISTORY[experiment][metric][phase] is the phase's points, oldest first.
-const HISTORY: Record<string, Record<string, Record<number, S['ReportPoint'][]>>> = {
-  'draft-concise': {
-    cost_per_call: {
-      // Phase 1, at 90/10: the first hour has one concise unit, so no interval.
-      1: points(1, {
-        ...cost,
-        start: '2026-11-10T09:00:00Z',
-        hours: [
-          { change: -0.0042, controlUnits: 14, armUnits: 1 },
-          { change: -0.0038, low: -0.006, high: -0.0016, controlUnits: 41, armUnits: 5 },
-          { change: -0.0037, low: -0.0052, high: -0.0022, controlUnits: 88, armUnits: 10 },
-          { change: -0.0039, low: -0.0047, high: -0.003, controlUnits: 131, armUnits: 15 },
-          { change: -0.0038, low: -0.0044, high: -0.0033, controlUnits: 176, armUnits: 20 },
-          { change: -0.0038, low: -0.0041, high: -0.0035, controlUnits: 220, armUnits: 25 },
-        ],
-      }),
-      // Phase 2, at 50/50.
-      2: points(2, {
-        ...cost,
-        start: '2026-11-13T09:00:00Z',
-        hours: [
-          { change: -0.0036, low: -0.0058, high: -0.0014, controlUnits: 9, armUnits: 8 },
-          { change: -0.0039, low: -0.005, high: -0.0027, controlUnits: 31, armUnits: 30 },
-          { change: -0.0038, low: -0.0046, high: -0.0031, controlUnits: 64, armUnits: 62 },
-          { change: -0.0038, low: -0.0044, high: -0.0033, controlUnits: 97, armUnits: 99 },
-          { change: -0.0039, low: -0.0042, high: -0.0035, controlUnits: 130, armUnits: 128 },
-          { change: -0.0038, low: -0.0041, high: -0.0036, controlUnits: 166, armUnits: 163 },
-          { change: -0.0039, low: -0.004, high: -0.0037, controlUnits: 199, armUnits: 201 },
-          { change: -0.00385, low: -0.0039, high: -0.0038, controlUnits: 233, armUnits: 236 },
-        ],
-      }),
-      // Phase 3, concise on a new model: two hours so far.
-      3: points(3, {
-        ...cost,
-        start: '2026-11-18T09:00:00Z',
-        hours: [
-          { change: -0.0021, low: -0.0049, high: 0.0007, controlUnits: 12, armUnits: 11 },
-          { change: -0.0024, low: -0.0038, high: -0.001, controlUnits: 37, armUnits: 39 },
-        ],
-      }),
-    },
-  },
-  'reply-thinking': {
-    latency_ms: {
-      // Phase 1: low-thinking about 150 ms faster, the interval still crossing 0.
-      1: points(1, {
-        metric: 'latency_ms',
-        control: 'default',
-        arm: 'low-thinking',
-        controlValue: 2140,
-        better: 'lower',
-        start: '2026-11-22T10:00:00Z',
-        hours: [
-          { change: -210, low: -980, high: 560, controlUnits: 6, armUnits: 5 },
-          { change: -120, low: -720, high: 480, controlUnits: 15, armUnits: 14 },
-          { change: -170, low: -590, high: 250, controlUnits: 24, armUnits: 25 },
-          { change: -140, low: -500, high: 220, controlUnits: 33, armUnits: 31 },
-          { change: -160, low: -440, high: 120, controlUnits: 42, armUnits: 41 },
-          { change: -150, low: -400, high: 100, controlUnits: 50, armUnits: 52 },
-          { change: -155, low: -370, high: 60, controlUnits: 61, armUnits: 59 },
-          { change: -145, low: -340, high: 50, controlUnits: 70, armUnits: 69 },
-          { change: -150, low: -320, high: 30, controlUnits: 79, armUnits: 80 },
-          { change: -150, low: -300, high: 10, controlUnits: 88, armUnits: 90 },
-        ],
-      }),
-    },
-  },
-};
+// points is one metric's stored points of the phase report r reads: one per hour from the phase's start to the hour
+// r was computed in, each computed 55 minutes into its hour, and the last one r itself.
+function points(r: Report, metric: string): S['ReportPoint'][] {
+  const m = r.metrics.find((x) => x.metric === metric);
+  if (!m) return [];
+  const first = Math.floor(Date.parse(r.start) / HOUR) * HOUR;
+  const last = Math.floor(Date.parse(r.computed_at) / HOUR) * HOUR;
+  const hours = (last - first) / HOUR + 1;
+  const control = m.arms.find((a) => a.variant === r.control);
+  return Array.from({ length: hours }, (_, i) => {
+    const hour = first + i * HOUR;
+    if (i === hours - 1) return { hour: iso(hour), computed_at: r.computed_at, phase: r.phase, metric, arms: m.arms, comparisons: m.comparisons };
+    const share = (i + 1) / hours;
+    const arms = m.arms.map((a) => ({ ...a, n: Math.max(1, Math.round(a.n * share)) }));
+    const units = (variant: string) => Math.min(...arms.filter((a) => a.variant === variant || a.variant === r.control).map((a) => a.n));
+    const comparisons = (m.comparisons ?? []).map((c) => earlier(c, m, i, share, units(c.variant)));
+    // Each treatment's value is the control's plus its change, so the arms and the comparisons agree.
+    for (const c of comparisons) {
+      const a = arms.find((x) => x.variant === c.variant);
+      if (a && control?.value !== undefined && c.change !== undefined) a.value = round(control.value + c.change);
+    }
+    return { hour: iso(hour), computed_at: iso(hour + 55 * 60_000), phase: r.phase, metric, arms, comparisons };
+  });
+}
 
 export const historyFixtures: FixtureRoute[] = [
   {
     method: 'GET',
     path: /^\/admin\/v1\/experiments\/([^/]+)\/history$/,
     reply: (req, match) => {
-      const phases = HISTORY[decodeURIComponent(match![1])]?.[req.query.get('metric') ?? ''] ?? {};
+      const name = decodeURIComponent(match![1]);
+      const e = experiments[name];
+      if (!e) return { status: 404, body: { error: { code: 'not_found', message: `experiment ${name} does not exist` } } };
+      const phases = e.detail.phases.length;
+      if (!phases) return { status: 404, body: { error: { code: 'not_found', message: `experiment ${name} has not started` } } };
       // No phase is the current one, the newest.
-      const phase = req.query.has('phase') ? Number(req.query.get('phase')) : Math.max(0, ...Object.keys(phases).map(Number));
-      return { body: { points: phases[phase] ?? [] } satisfies S['ReportHistory'] };
+      const phase = req.query.has('phase') ? Number(req.query.get('phase')) : phases;
+      const report = e.reports.find((r) => r.phase === phase);
+      return { body: { points: report ? points(report, req.query.get('metric') ?? '') : [] } satisfies S['ReportHistory'] };
     },
   },
 ];

@@ -26,6 +26,9 @@ public sealed class BobrException(string code, string message, int status, TimeS
     /// <summary>The X-Bobr-Call-Id header; "" when absent.</summary>
     public string CallId { get; } = callId;
 
-    /// <summary>True only when the answer carried x-should-retry: true.</summary>
+    /// <summary>
+    /// True only when the answer carried x-should-retry: true. Never for bobr's final codes privacy_unmet,
+    /// pick_not_allowed, tenant_key_required and tenant_key_rejected: a retry, or a call on another key, cannot help.
+    /// </summary>
     public bool Retryable { get; } = retryable;
 }

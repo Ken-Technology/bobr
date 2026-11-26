@@ -68,6 +68,9 @@ func (a *Adapter) Chat(ctx context.Context, t core.Target, req *core.Request) (*
 	if out == nil {
 		return nil, err // never a nil *core.Response beside a nil error
 	}
+	if t.Dialect.CostField == core.DialectOpenRouter { // dialects: the host's own cost, read from the raw answer
+		out.Usage.VendorCostUSD = vendorCost(raw)
+	}
 	out.SchemaMode = jsonOutputMode(req)
 	return out, err
 }
