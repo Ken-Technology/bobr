@@ -1,0 +1,519 @@
+// Copyright 2026 The bobr Authors
+// SPDX-License-Identifier: Apache-2.0
+
+// The judges list and one judge's page: the status of each version and, for its newest
+// calibration, kappa per criterion against the rubric's bar, the confusion matrix, the bias checks,
+// the people's own agreement and the drift. The screen only reads; the CLI and MCP calibrate.
+import { useEffect, useMemo, useState } from 'react';
+import { api, ApiError } from '../../api/client';
+import { count, dateShort, percent } from '../../lib/format';
+import { useApi } from '../../lib/useApi';
+import { href } from '../../shell/route';
+import { Card, CardHeader, EmptyState, ErrorState, PageHeader, Pill, Status } from '../../ui/kit';
+import {
+  type Bar, barOf, belowBar, type Calibration, type CalibrationAnswer, choiceOrder, type CriterionMetrics, type DriftPoint, driftPoints,
+  fewestLabels, fmtKappa, type JudgeObject, type JudgeSpec, type JudgeStatus, lowestBound, type RubricObject, type RubricSpec,
+  statusTone, versionStatuses,
+} from './judges';
+
+// The list reads at most this many calibrations at once; a row past it shows "-".
+const MAX_READS = 50;
+// A judge's length bias is flagged above this difference.
+const LENGTH_FLAG = 0.2;
+
+const calPath = (name: string) => `/admin/v1/eval/judges/${encodeURIComponent(name)}/calibration`;
+const rubricPath = (name: string) => `/admin/v1/objects/rubric/${encodeURIComponent(name)}`;
+const pct = (n: number | null | undefined) => (n === null || n === undefined ? '-' : percent(n));
+
+function StatusPill({ status }: { status: JudgeStatus }) {
+  return <Pill tone={statusTone(status)}>{status}</Pill>;
+}
+
+// Runs names what a judge runs: its model, its runner (never run here) or its panel.
+function Runs({ spec }: { spec: JudgeSpec }) {
+  if (spec.runner) {
+    return (
+      <>
+        <span className="mono jg-ell">runner {spec.runner}</span>
+        <Pill tone="outline" title="This version runs no runner judge">not run</Pill>
+      </>
+    );
+  }
+  if (spec.panel?.length) return <span className="mono jg-ell">panel {spec.panel.join(', ')}</span>;
+  return <span className="mono jg-ell">{spec.model || '-'}</span>;
+}
+
+const labelsText = (n: number, bar: Bar | null) =>
+  bar ? `${count(n)} of ${count(bar.min_labels)} held-out labels` : `${count(n)} held-out labels`;
+
+// ---- the list ----
+
+interface Details { cals: Map<string, CalibrationAnswer | null>; rubrics: Map<string, RubricSpec | null> }
+
+// useDetails reads the calibration of the first MAX_READS judges and the rubric of each, all at
+// once. A failed read is null, so one judge's error never breaks the list.
+function useDetails(judges: JudgeObject[] | undefined): Details | undefined {
+  const read = judges?.slice(0, MAX_READS);
+  const key = read ? JSON.stringify(read.map((j) => [j.name, j.version, j.spec.rubric])) : null;
+  const [state, setState] = useState<{ key: string; details: Details }>();
+  useEffect(() => {
+    if (!read || key === null) return;
+    let live = true;
+    const settle = <T,>(p: Promise<T>): Promise<T | null> => p.catch(() => null);
+    const rubrics = [...new Set(read.map((j) => j.spec.rubric))];
+    void Promise.all([
+      Promise.all(read.map((j) => settle(api.get<CalibrationAnswer>(calPath(j.name))))),
+      Promise.all(rubrics.map((r) => settle(api.get<RubricObject>(rubricPath(r))))),
+    ]).then(([cals, objs]) => {
+      if (!live) return;
+      setState({
+        key,
+        details: { cals: new Map(read.map((j, i) => [j.name, cals[i]])), rubrics: new Map(rubrics.map((r, i) => [r, objs[i]?.spec ?? null])) },
+      });
+    });
+    return () => {
+      live = false;
+    };
+    // key holds the names, versions and rubrics read, so the reads run again only when one changes.
+  }, [key]);
+  return state && state.key === key ? state.details : undefined;
+}
+
+function ListRow({ j, index, details }: { j: JudgeObject; index: number; details?: Details }) {
+  let status;
+  let distance;
+  if (index >= MAX_READS) status = <span className="muted">-</span>;
+  else if (details) {
+    const a = details.cals.get(j.name);
+    if (!a) status = <span className="muted">-</span>;
+    else {
+      status = (
+        <>
+          <StatusPill status={a.status} />
+          {a.reason && <span className="muted jg-ell">{a.reason}</span>}
+        </>
+      );
+      if (a.calibration) {
+        const rubric = details.rubrics.get(j.spec.rubric);
+        const fewest = fewestLabels(a.calibration);
+        const lowest = lowestBound(a.calibration);
+        distance = (
+          <>
+            {fewest !== null && <span>{labelsText(fewest, rubric ? barOf(rubric) : null)}</span>}
+            {lowest !== null && <span className="muted">{`kappa ${fmtKappa(lowest)} or more`}</span>}
+          </>
+        );
+      }
+    }
+  }
+  return (
+    <div className="jg-tr jg-judge">
+      <span className="jg-who">
+        <a className="mono jg-name" href={href('judges', j.name)}>{j.name}</a>
+        <span className="muted jg-v">v{j.version}</span>
+      </span>
+      <span className="muted jg-kind">{j.spec.kind}</span>
+      <span className="jg-runs">
+        <Runs spec={j.spec} />
+      </span>
+      <span className="mono jg-ell jg-rubric">{j.spec.rubric}</span>
+      <span className="jg-status">{status}</span>
+      <span className="jg-dist">{distance}</span>
+    </div>
+  );
+}
+
+export function JudgeList() {
+  const { data, error, loading, reload } = useApi<JudgeObject[]>('/admin/v1/objects/judge');
+  const judges = useMemo(() => (data ? [...data].sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0)) : undefined), [data]);
+  const details = useDetails(judges);
+  let body;
+  if (error) body = <ErrorState error={error} onRetry={reload} />;
+  else if (loading || !judges) body = null;
+  else if (!judges.length) {
+    body = (
+      <EmptyState title="No judges yet">
+        Write a judge in a file and run <code className="mono">bobr apply &lt;file&gt;</code>. Its shape:{' '}
+        <code className="mono jg-shape">{'kind: judge, spec: {rubric, kind: classify, model}'}</code>
+      </EmptyState>
+    );
+  } else {
+    body = (
+      <div className="scroll">
+        <div className="content">
+          <Card className="jg-list">
+            <div className="jg-tr jg-judge th">
+              <span>Judge</span>
+              <span className="jg-kind">Kind</span>
+              <span className="jg-runs">Runs</span>
+              <span className="jg-rubric">Rubric</span>
+              <span className="jg-status">Status</span>
+              <span className="jg-dist">Against the bar</span>
+            </div>
+            {judges.map((j, i) => <ListRow key={j.name} j={j} index={i} details={details} />)}
+          </Card>
+        </div>
+      </div>
+    );
+  }
+  return (
+    <>
+      <PageHeader icon="scale" title="Judges" />
+      {body}
+    </>
+  );
+}
+
+// ---- one judge ----
+
+function Versions({ answer }: { answer: CalibrationAnswer }) {
+  return (
+    <Card>
+      <CardHeader title="Versions" />
+      {versionStatuses(answer).map((v) => (
+        <div key={v.version} className="jg-ver">
+          <span className="mono jg-vn">v{v.version}</span>
+          <StatusPill status={v.status} />
+          <span className="muted jg-ell">{v.reason}</span>
+          <span className="muted jg-r">{v.calibrated ? `Calibrated ${dateShort(v.calibrated)}` : 'Never calibrated'}</span>
+        </div>
+      ))}
+    </Card>
+  );
+}
+
+// at is a kappa's place on the interval bar from -1 to 1, as a percent of its width.
+const at = (k: number) => ((Math.max(-1, Math.min(1, k)) + 1) / 2) * 100;
+
+function Interval({ m, bar }: { m: CriterionMetrics; bar: Bar }) {
+  const lo = m.kappa_lower;
+  const hi = m.kappa_upper;
+  const known = lo !== null && lo !== undefined && hi !== null && hi !== undefined;
+  return (
+    <span
+      className="jg-track jg-iv"
+      role="img"
+      aria-label={known ? `Interval ${fmtKappa(lo)} to ${fmtKappa(hi)} on -1 to 1, the bar at ${bar.min_kappa}` : `No interval, the bar at ${bar.min_kappa}`}
+    >
+      {known && <i className="jg-fill" style={{ left: `${at(lo)}%`, width: `${at(hi) - at(lo)}%` }} />}
+      <i className="jg-tick" style={{ left: `${at(bar.min_kappa)}%` }} />
+    </span>
+  );
+}
+
+function CriterionRow({ m, question, bar }: { m: CriterionMetrics; question?: string; bar: Bar }) {
+  const reasons = belowBar(m, bar);
+  const known = m.kappa_lower !== null && m.kappa_lower !== undefined && m.kappa_upper !== null && m.kappa_upper !== undefined;
+  return (
+    <div className="jg-crit">
+      <div className="jg-ch">
+        <span className="mono jg-cname">{m.criterion}</span>
+        {m.weighted && <Pill tone="neutral" title="Linear-weighted kappa: the criterion is ordinal">weighted</Pill>}
+        {question && <span className="muted jg-q">{question}</span>}
+      </div>
+      <div className="jg-kappa">
+        <span className="muted jg-lab">kappa</span>
+        <span className="jg-k">{fmtKappa(m.kappa)}</span>
+        {known && <span className="mono muted">{`[${fmtKappa(m.kappa_lower)}, ${fmtKappa(m.kappa_upper)}]`}</span>}
+        <Interval m={m} bar={bar} />
+      </div>
+      <div className="jg-acc">
+        <span className="muted jg-lab">accuracy</span>
+        <span>{pct(m.accuracy)}</span>
+      </div>
+      <div className="jg-labels">
+        <span>{labelsText(m.held_out, bar)}</span>
+        <span className="jg-track jg-pb" aria-hidden="true">
+          <i className="jg-fill" style={{ width: `${Math.min(1, m.held_out / bar.min_labels) * 100}%` }} />
+        </span>
+      </div>
+      <div className="jg-verdict">
+        {reasons.length ? (
+          <>
+            <Status tone="warn">below the bar</Status>
+            <span className="muted">
+              {reasons.map((r, i) => (
+                <span key={r}>{i > 0 && ' and '}<span>{r}</span></span>
+              ))}
+            </span>
+          </>
+        ) : (
+          <Status tone="ok">meets the bar</Status>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function Agreement({ c, rubric, bar }: { c: Calibration; rubric?: RubricSpec; bar: Bar }) {
+  return (
+    <Card>
+      <CardHeader title="Agreement by criterion">
+        <span className="muted jg-hint">{`Held-out labels; the bar is ${bar.min_labels} labels and a kappa lower bound of ${bar.min_kappa}`}</span>
+      </CardHeader>
+      {c.metrics.criteria.map((m) => (
+        <CriterionRow key={m.criterion} m={m} bar={bar} question={rubric?.criteria.find((r) => r.name === m.criterion)?.question} />
+      ))}
+      {!c.metrics.criteria.length && <p className="jg-note">This calibration has no criteria.</p>}
+    </Card>
+  );
+}
+
+function Confusion({ m, rubric }: { m: CriterionMetrics; rubric?: RubricSpec }) {
+  const order = choiceOrder(m, rubric?.criteria.find((r) => r.name === m.criterion)?.choices.map((c) => c.key));
+  const codes = Object.entries(m.codes ?? {});
+  return (
+    <Card>
+      <CardHeader title="Confusion matrix">
+        <span className="mono muted">{m.criterion}</span>
+      </CardHeader>
+      <div className="jg-body">
+        <div className="jg-wide">
+          <table className="jg-cm" aria-label={`Confusion matrix of ${m.criterion}`}>
+            <thead>
+              <tr>
+                <td />
+                {order.map((col) => <th key={col.key} scope="col">Judge: {col.key}</th>)}
+              </tr>
+            </thead>
+            <tbody>
+              {order.map((row) => (
+                <tr key={row.key}>
+                  <th scope="row">People: {row.key}</th>
+                  {order.map((col) => (
+                    <td key={col.key} className={row.key === col.key ? 'jg-agree' : undefined}>
+                      {m.confusion[row.at]?.[col.at] ?? '-'}
+                    </td>
+                  ))}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+        <div className="jg-kv">
+          <span className="jg-kvh">Choice</span>
+          <span className="jg-kvh jg-r">Precision</span>
+          <span className="jg-kvh jg-r">Recall</span>
+          {order.map((o) => (
+            <span key={o.key} className="jg-kvr">
+              <span className="mono">{o.key}</span>
+              <span className="jg-r">{pct(m.precision?.[o.key])}</span>
+              <span className="jg-r">{pct(m.recall?.[o.key])}</span>
+            </span>
+          ))}
+        </div>
+        {codes.length > 0 && (
+          <div className="jg-codes">
+            <span className="muted">Agreement on codes</span>
+            {codes.map(([code, v]) => (
+              <span key={code} className="jg-code">
+                <span className="mono">{code}</span>
+                <span>{pct(v)}</span>
+              </span>
+            ))}
+          </div>
+        )}
+      </div>
+    </Card>
+  );
+}
+
+function Check({ label, hint, value, status }: { label: string; hint: string; value?: string; status?: { tone: 'ok' | 'warn' | 'none'; text: string } }) {
+  return (
+    <div className="jg-check">
+      <span className="jg-cl">
+        <span>{label}</span>
+        <span className="muted jg-hint">{hint}</span>
+      </span>
+      <span className="mono jg-r">{value}</span>
+      <span className="jg-r">{status && <Status tone={status.tone}>{status.text}</Status>}</span>
+    </div>
+  );
+}
+
+const NOT_COMPUTED = { tone: 'none', text: 'not computed' } as const;
+
+function Bias({ c, spec }: { c: Calibration; spec: JudgeSpec }) {
+  const b = c.metrics.bias;
+  const diff = b?.length_corr_diff;
+  const family = b?.same_family;
+  const flips = b?.flip_rate;
+  return (
+    <Card>
+      <CardHeader title="Bias checks" />
+      <Check
+        label="Length bias"
+        hint="How much more the judge's score follows output length than the people's does"
+        value={diff === null || diff === undefined ? undefined : fmtKappa(diff)}
+        status={diff === null || diff === undefined ? NOT_COMPUTED : diff > LENGTH_FLAG ? { tone: 'warn', text: 'flagged' } : { tone: 'ok', text: `within ${LENGTH_FLAG}` }}
+      />
+      <Check
+        label="Same model family as the candidate"
+        hint="A judge may favor outputs of its own family"
+        status={family === null || family === undefined ? NOT_COMPUTED : family ? { tone: 'warn', text: 'yes' } : { tone: 'ok', text: 'no' }}
+      />
+      {spec.kind === 'pairwise' && (
+        <Check
+          label="Position flips"
+          hint="The share of pairs whose answer changed when the two outputs swapped places"
+          value={flips === null || flips === undefined ? undefined : percent(flips)}
+          status={flips === null || flips === undefined ? NOT_COMPUTED : undefined}
+        />
+      )}
+    </Card>
+  );
+}
+
+function People({ c }: { c: Calibration }) {
+  const alpha = c.metrics.people_alpha;
+  const items = c.metrics.people_items ?? 0;
+  return (
+    <Card>
+      <CardHeader title="People's agreement" />
+      <div className="jg-body">
+        {alpha === null || alpha === undefined ? (
+          <p className="jg-p">Not computed: no item has two labels yet. Set <code className="mono">double_label_share</code> on the rubric to measure it.</p>
+        ) : (
+          <>
+            <p className="jg-p">
+              Krippendorff's alpha <b className="mono">{fmtKappa(alpha)}</b> on <b>{`${count(items)} ${items === 1 ? 'item' : 'items'}`}</b> two people labelled.
+            </p>
+            <p className="jg-p muted">The ceiling a judge cannot be expected to beat.</p>
+          </>
+        )}
+      </div>
+    </Card>
+  );
+}
+
+function Dev({ c }: { c: Calibration }) {
+  const d = c.metrics.dev;
+  if (!d) return null;
+  return (
+    <Card>
+      <CardHeader title="Dev labels" />
+      <div className="jg-body">
+        <p className="jg-p">{`${count(d.pairs)} pairs, ${count(d.disagreements)} disagreements, ${count(d.grader_errors)} grader errors`}</p>
+        <p className="jg-p muted">Dev labels tune the judge and never count for the bar.</p>
+      </div>
+    </Card>
+  );
+}
+
+// Drift draws the lowest kappa lower bound of each calibration of the newest version, oldest left,
+// with the bar as a dashed line.
+function Drift({ points, bar }: { points: DriftPoint[]; bar: Bar }) {
+  if (!points.length) return null;
+  const W = 640;
+  const H = 150;
+  const PX = 24;
+  const PY = 16;
+  const lo = Math.min(0, bar.min_kappa, ...points.map((p) => p.lower));
+  const hi = 1;
+  const x = (i: number) => (points.length === 1 ? W / 2 : PX + (i * (W - 2 * PX)) / (points.length - 1));
+  const y = (v: number) => PY + ((hi - v) / (hi - lo)) * (H - 2 * PY);
+  return (
+    <Card>
+      <CardHeader title="Drift">
+        <span className="muted jg-hint">Lowest kappa lower bound per calibration</span>
+      </CardHeader>
+      <div className="jg-body">
+        <svg className="jg-drift" viewBox={`0 0 ${W} ${H}`} role="img" aria-label={`Lowest kappa lower bound of ${points.length} calibrations, the bar at ${bar.min_kappa}`}>
+          <line className="jg-axis" x1={PX} x2={W - PX} y1={y(0)} y2={y(0)} />
+          <line className="jg-barline" x1={PX} x2={W - PX} y1={y(bar.min_kappa)} y2={y(bar.min_kappa)} strokeDasharray="5 4" />
+          <text className="jg-svgt" x={W - PX} y={y(bar.min_kappa) - 5} textAnchor="end">{`bar ${bar.min_kappa}`}</text>
+          {points.length > 1 && <polyline className="jg-line" points={points.map((p, i) => `${x(i)},${y(p.lower)}`).join(' ')} />}
+          {points.map((p, i) => (
+            <circle key={`${p.at}-${i}`} className="jg-pt" cx={x(i)} cy={y(p.lower)} r={4}>
+              <title>{`${dateShort(p.at)}: ${fmtKappa(p.lower)}`}</title>
+            </circle>
+          ))}
+        </svg>
+        {points.length === 1 && <p className="jg-p muted">One calibration so far</p>}
+      </div>
+    </Card>
+  );
+}
+
+function NotCalibrated({ name, spec }: { name: string; spec: JudgeSpec }) {
+  return (
+    <Card>
+      <CardHeader title="Calibration" />
+      {spec.runner ? (
+        <EmptyState title="Not run">
+          This version runs no runner judge: a run or calibration that uses it is refused. Name a <code className="mono">model</code> or
+          a <code className="mono">panel</code> to calibrate it.
+        </EmptyState>
+      ) : (
+        <EmptyState title="Not calibrated yet">
+          Label outputs in <a className="link" href={href('labels')}>Labels</a>, then run <code className="mono">bobr judge calibrate {name}</code>.
+        </EmptyState>
+      )}
+    </Card>
+  );
+}
+
+export function JudgePage({ name }: { name: string }) {
+  const obj = useApi<JudgeObject>(`/admin/v1/objects/judge/${encodeURIComponent(name)}`);
+  const cal = useApi<CalibrationAnswer>(calPath(name));
+  const rubricName = obj.data?.spec.rubric;
+  const rubric = useApi<RubricObject>(rubricName ? rubricPath(rubricName) : null);
+  const retry = () => {
+    obj.reload();
+    cal.reload();
+  };
+
+  const a = cal.data;
+  const spec = obj.data?.spec;
+  let body;
+  if (obj.error instanceof ApiError && obj.error.status === 404) {
+    body = <EmptyState title={`No judge named ${name}`} action={<a className="link" href={href('judges')}>All judges</a>} />;
+  } else if (obj.error || cal.error) {
+    body = <ErrorState error={obj.error ?? cal.error} onRetry={retry} />;
+  } else if (!a || !spec || rubric.loading) {
+    body = null;
+  } else {
+    const rub = rubric.data?.spec;
+    const bar = barOf(rub);
+    const c = a.calibration;
+    body = (
+      <div className="scroll">
+        <div className="content jg-stack">
+          {rubric.error !== undefined && (
+            <p className="jg-note">{`The rubric ${spec.rubric} could not be read, so the bar shows its defaults.`}</p>
+          )}
+          <Versions answer={a} />
+          {c ? (
+            <>
+              <Agreement c={c} rubric={rub} bar={bar} />
+              {c.metrics.criteria.map((m) => <Confusion key={m.criterion} m={m} rubric={rub} />)}
+              <Bias c={c} spec={spec} />
+              <People c={c} />
+              <Dev c={c} />
+              <Drift points={driftPoints(a)} bar={bar} />
+            </>
+          ) : (
+            <NotCalibrated name={name} spec={spec} />
+          )}
+        </div>
+      </div>
+    );
+  }
+  return (
+    <>
+      <PageHeader
+        icon="scale"
+        crumbs={[{ label: 'Judges', href: href('judges') }]}
+        title={name}
+        actions={a && !obj.error && (
+          <span className="jg-hs">
+            <span className="mono muted">v{a.version}</span>
+            <StatusPill status={a.status} />
+            {a.reason && <span className="muted jg-ell hide-phone">{a.reason}</span>}
+          </span>
+        )}
+      />
+      {body}
+    </>
+  );
+}

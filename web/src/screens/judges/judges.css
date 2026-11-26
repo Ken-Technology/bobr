@@ -1,0 +1,99 @@
+/* Copyright 2026 The bobr Authors */
+/* SPDX-License-Identifier: Apache-2.0 */
+
+/* The judges screen. Every rule sits under .jg, the screen's root, so nothing reaches the other screens. */
+.jg{display:flex;flex:1;min-height:0;flex-direction:column}
+.jg .jg-stack{display:flex;flex-direction:column;gap:16px}
+.jg .jg-ell{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.jg .jg-r{text-align:right;justify-self:end}
+.jg .jg-hint{font-size:12.5px}
+.jg .jg-body{padding:4px 16px 16px}
+.jg .jg-p{margin:0 0 6px;font-size:13.5px}
+.jg .jg-p:last-child{margin-bottom:0}
+.jg .jg-note{margin:0;padding:4px 16px 16px;font-size:13px;color:var(--muted)}
+.jg .jg-stack > .jg-note{padding:0;color:var(--amber)}
+.jg .jg-shape{display:block;margin-top:8px;padding:6px 10px;border-radius:8px;background:var(--well);box-shadow:inset 0 0 0 1px var(--line)}
+.jg .jg-hs{display:flex;align-items:center;gap:8px;min-width:0;font-size:13px}
+
+/* the list, rows edge to edge as the registry's */
+.jg .jg-tr{display:grid;align-items:center;gap:12px;min-height:48px;padding:6px 16px;border-top:1px solid var(--line);font-size:13.5px;transition:background-color 150ms var(--ease)}
+.jg .jg-tr:not(.th):hover{background:var(--hover)}
+.jg .jg-tr.th{min-height:34px;padding:0 16px;font-size:12px;color:var(--muted);border-top:0}
+.jg .jg-list > .jg-tr:last-child{border-radius:0 0 10px 10px}
+.jg .jg-tr > *{min-width:0}
+.jg .jg-judge{grid-template-columns:minmax(0,1.2fr) 72px minmax(0,1fr) minmax(0,.8fr) minmax(0,1.4fr) minmax(0,1.2fr)}
+.jg .jg-who{display:flex;align-items:baseline;gap:8px}
+.jg .jg-name{font-weight:500;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.jg a.jg-name:hover{color:var(--violet)}
+.jg .jg-v{font-size:12.5px;flex:none}
+.jg .jg-runs,.jg .jg-status{display:flex;align-items:center;gap:6px 8px}
+.jg .jg-status{flex-wrap:wrap}
+.jg .jg-dist{display:flex;flex-direction:column;font-size:12.5px}
+
+/* versions */
+.jg .jg-ver{display:grid;grid-template-columns:48px auto minmax(0,1fr) auto;align-items:center;gap:12px;min-height:40px;padding:0 16px;border-top:1px solid var(--line);font-size:13.5px}
+.jg .jg-ver:last-child{border-radius:0 0 10px 10px}
+.jg .jg-vn{font-weight:500}
+
+/* agreement by criterion */
+.jg .jg-crit{display:grid;grid-template-columns:minmax(0,1.5fr) 96px minmax(0,1.2fr) minmax(0,1.2fr);gap:10px 20px;align-items:start;padding:14px 16px;border-top:1px solid var(--line);font-size:13.5px}
+.jg .jg-ch{grid-column:1 / -1;display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 10px}
+.jg .jg-cname{font-weight:500}
+.jg .jg-q{font-size:13px}
+.jg .jg-kappa{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 8px}
+.jg .jg-k{font-size:15px;font-weight:600;font-variant-numeric:tabular-nums}
+.jg .jg-lab{font-size:12px}
+.jg .jg-acc,.jg .jg-labels,.jg .jg-verdict{display:flex;flex-direction:column;gap:4px}
+.jg .jg-verdict{font-size:12.5px}
+
+/* the interval bar from -1 to 1 and the label bar: a 4px track, a filled part and a 1px tick at the bar */
+.jg .jg-track{position:relative;display:block;height:4px;border-radius:4px;background:var(--track)}
+.jg .jg-track .jg-fill{position:absolute;top:0;bottom:0;left:0;min-width:2px;border-radius:4px;background:var(--violet)}
+.jg .jg-track .jg-tick{position:absolute;top:-3px;bottom:-3px;width:1px;background:var(--muted)}
+.jg .jg-iv{flex:1 0 100%;margin-top:6px}
+
+/* the confusion matrix */
+.jg .jg-wide{overflow-x:auto}
+.jg .jg-cm{border-collapse:collapse;font-size:13px}
+.jg .jg-cm th,.jg .jg-cm td{padding:6px 12px;border:1px solid var(--line)}
+.jg .jg-cm thead td{border:0}
+.jg .jg-cm thead th{font-size:12px;font-weight:500;color:var(--muted);white-space:nowrap}
+.jg .jg-cm tbody th{font-weight:500;text-align:left;white-space:nowrap}
+.jg .jg-cm td{min-width:56px;text-align:right;font-family:var(--mono);font-variant-numeric:tabular-nums}
+.jg .jg-cm td.jg-agree{background:var(--green-bg);color:var(--green);font-weight:600}
+.jg .jg-kv{display:grid;grid-template-columns:minmax(0,1fr) 96px 96px;gap:4px 12px;max-width:420px;margin-top:14px;font-size:13px}
+.jg .jg-kvr{display:contents}
+.jg .jg-kvh{font-size:12px;color:var(--muted)}
+.jg .jg-codes{display:flex;flex-wrap:wrap;align-items:baseline;gap:6px 16px;margin-top:14px;font-size:13px}
+.jg .jg-code{display:inline-flex;gap:6px}
+
+/* bias checks */
+.jg .jg-check{display:grid;grid-template-columns:minmax(0,1fr) 72px 128px;align-items:center;gap:12px;padding:10px 16px;border-top:1px solid var(--line);font-size:13.5px}
+.jg .jg-check:last-child{border-radius:0 0 10px 10px}
+.jg .jg-cl{display:flex;flex-direction:column;min-width:0}
+
+/* drift */
+.jg .jg-drift{display:block;width:100%;height:auto}
+.jg .jg-drift .jg-axis{stroke:var(--line);stroke-width:1}
+.jg .jg-drift .jg-barline{stroke:var(--muted);stroke-width:1}
+.jg .jg-drift .jg-line{fill:none;stroke:var(--violet);stroke-width:2}
+.jg .jg-drift .jg-pt{fill:var(--violet)}
+.jg .jg-drift .jg-svgt{fill:var(--muted);font-family:var(--sans);font-size:11px}
+
+@media (max-width:767px){
+  .jg .card-h{flex-wrap:wrap;padding:12px 14px 4px}
+  .jg .jg-body{padding:4px 14px 14px}
+  .jg .jg-note{padding:4px 14px 14px}
+  .jg .jg-tr{padding:8px 14px;row-gap:4px}
+  .jg .jg-judge{grid-template-columns:minmax(0,1fr) auto}
+  .jg .jg-judge.th{display:none}
+  .jg .jg-judge > .jg-kind,.jg .jg-judge > .jg-rubric{display:none}
+  .jg .jg-judge > .jg-runs,.jg .jg-judge > .jg-dist{grid-column:1 / -1}
+  .jg .jg-judge > .jg-status{grid-column:2;grid-row:1;justify-content:flex-end}
+  .jg .jg-ver{display:flex;flex-wrap:wrap;gap:4px 10px;padding:8px 14px}
+  .jg .jg-ver > .jg-r{margin-left:auto}
+  .jg .jg-crit{grid-template-columns:minmax(0,1fr) auto;padding:14px}
+  .jg .jg-kappa,.jg .jg-labels,.jg .jg-verdict{grid-column:1 / -1}
+  .jg .jg-acc{grid-column:1 / -1;flex-direction:row;gap:8px}
+  .jg .jg-check{grid-template-columns:minmax(0,1fr) auto auto;padding:10px 14px}
+}
