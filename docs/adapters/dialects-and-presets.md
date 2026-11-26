@@ -1,0 +1,170 @@
+---
+test: none
+---
+
+# Dialects, auth modes and presets
+
+This page is for whoever adds a vendor that a built-in adapter serves: an OpenAI-compatible host that differs from OpenAI in small ways, a cloud platform that signs its requests, or a vendor bobr ships a preset for. It covers the dialects of the `openai` adapter, the auth modes, the platforms and regions, and the presets.
+
+## Dialects
+
+The `openai` adapter serves every host that speaks Chat Completions. A vendor declares how its host differs in `dialect` (`VendorSpec.dialect`). A model's route vendor may override it in its own `dialect` (`RouteVendor.dialect`), field by field: each field the route vendor sets wins, and the others stay the vendor's. Only the `openai` adapter takes a dialect; on another adapter the write is refused ("adapter anthropic takes no dialect").
+
+| Field | Value | What it changes |
+| -- | -- | -- |
+| `thinking` | `reasoning_effort` (the default) | sends the level as `reasoning_effort`, with `max` as `xhigh`; OpenAI, Azure, xAI, Groq and Fireworks |
+| | `reasoning` | sends `reasoning: {effort: <level>}`, the level written as for `reasoning_effort`; OpenRouter |
+| | `thinking_type` | sends `thinking: {type: enabled}`, or `disabled` for level `none`; Zhipu GLM |
+| | `enable_thinking` | sends `enable_thinking: true`, or `false` for level `none`; Qwen on DashScope |
+| | `chat_template_kwargs` | sends `chat_template_kwargs: {enable_thinking: true}`, or `false` for level `none`; vLLM and SGLang |
+| | `none` | sends no thinking field |
+| `stream_usage` | `include_usage` (the default) | asks a stream for its usage with `stream_options: {include_usage: true}` |
+| | `always` | sends no `stream_options`: the host sends the usage unasked |
+| | `none` | sends no `stream_options`, which the host refuses; bobr counts the stream's tokens itself, so its usage is `units_counted` and its cost an `estimate` |
+| `cost_field` | none (the default) | reads no cost from the host |
+| | `openrouter` | asks for `usage: {include: true}` and takes `usage.cost` as the vendor's reported cost |
+
+**The toggle rule.** `thinking_type`, `enable_thinking` and `chat_template_kwargs` are toggles: on or off. So a model on a vendor whose merged dialect is a toggle declares at most `none` and one other level. bobr checks it when the model or the vendor is written:
+
+```text
+error: invalid: model small-q: vendor fake-q sends thinking as an on and off toggle (enable_thinking), so the model declares at most none and one other level
+```
+
+A model that declares no thinking levels never gets a thinking field, whatever the dialect.
+
+**Reasoning text.** The adapter reads a host's reasoning from `reasoning_content`, else from `reasoning`, whichever is a non-empty string, and returns it as thinking parts.
+
+**`max_tokens_field` stays where it was:** on the vendor (`--max-tokens-field max_completion_tokens`), not in the dialect.
+
+`bobr vendor add` takes `--dialect k=v`, once per field:
+
+```sh
+bobr vendor add fake-q --adapter openai --base-url http://127.0.0.1:9901/v1 \
+  --dialect thinking=enable_thinking --dialect stream_usage=always --reason "a host that takes a thinking toggle"
+bobr model add small-q --tier fake-q --thinking-levels none,high --reason "none and one level on a toggle host"
+```
+
+## Auth modes
+
+A vendor's `auth` says how its requests are signed. The auth material is always the secret `key_ref` names, never a field of the spec.
+
+| Mode | Adapters | Vendor fields | The secret |
+| -- | -- | -- | -- |
+| `header` (the default) | every adapter | `key_header`, else the adapter's own | the key as text |
+| `aws_sigv4` | `bedrock` | `region` (required), `service` (default `bedrock`) | `{"access_key_id": "...", "secret_access_key": "...", "session_token": "..."}`; `session_token` is optional |
+| `google_service_account` | `gemini` and `anthropic`, on `platform: vertex` | `project` (default: the key's `project_id`), `region` | the service-account key JSON that Google hands out |
+
+`bobr adapters` lists the modes each adapter signs with and its default key header.
+
+**Setting the secret.** `bobr vendor key set <name> --value -` reads the secret from standard input, so it stays out of shell history and the process list. It is CLI-only: a key never passes through an MCP transcript. bobr checks a JSON secret for its mode before it stores it, and stores it compact, so a pretty-printed file is fine. With AWS's documented example key:
+
+```sh
+bobr vendor add demo-bedrock --preset bedrock --region us-east-1 --reason "Bedrock in us-east-1"
+bobr vendor key set demo-bedrock --value - --reason "the Bedrock key" < aws-key.json
+```
+
+```json
+{
+  "access_key_id": "AKIAIOSFODNN7EXAMPLE",
+  "secret_access_key": "wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY"
+}
+```
+
+Keep such a file outside any repo, and delete it once the key is stored.
+
+**`token_uri`.** A service-account key's `token_uri` must be on `oauth2.googleapis.com` over https, or on the vendor's own `base_url` (same scheme, host and port). A key with no `token_uri` uses Google's endpoint. Any other is refused, so a key cannot send its signed assertion to another host:
+
+```text
+error: invalid: vendor demo-vertex: token_uri must be https://oauth2.googleapis.com/... or on the vendor's base_url (same scheme, host and port)
+```
+
+**Google tokens** are minted from the key when a call needs one, kept in memory only, and refreshed 5 minutes before they expire (an hour at most). bobr never writes them anywhere.
+
+**No instance credentials.** bobr never reads the credentials of the machine it runs on: no EC2 or ECS role, no SSO, no Google metadata server or default credentials. Every vendor's access is a secret that bobr seals, audits and can revoke, and no project borrows the access of the machine.
+
+**A Bedrock API key** is `header` mode: the `bedrock` adapter sends it as `Authorization: Bearer <key>`.
+
+## Platforms and regions
+
+- **`gemini`** runs on `ai_studio` (the default), with an API key in `x-goog-api-key`, or on `vertex`, which needs a `region` and usually `auth: google_service_account`. `google_service_account` needs `platform: vertex`.
+- **Claude on Vertex** is the `anthropic` adapter with `platform: vertex`, a `region` and a service account (the `vertex-anthropic` preset).
+- **`bedrock`** needs a `region` for `aws_sigv4`. Its preset's base URL holds `{region}`, which `bobr vendor add` fills from `--region`.
+
+The `bobr vendor add` flags:
+
+| Flag | What it sets |
+| -- | -- |
+| `--auth` | `header` (the default), `aws_sigv4` or `google_service_account` |
+| `--platform` | `ai_studio` or `vertex`, for the `gemini` and `anthropic` adapters |
+| `--region` | the AWS or Google region |
+| `--service` | `aws_sigv4` only: the AWS service; default `bedrock` |
+| `--project` | `vertex` only: the Google project; default the service account's |
+| `--query k=v` | a query parameter sent on every request; repeat for more |
+
+```sh
+bobr vendor add demo-vertex --preset vertex-gemini --region us-central1 --project demo-proj --reason "Gemini on Vertex"
+bobr vendor key set demo-vertex --value - --reason "the demo-proj service account" < service-account.json
+```
+
+The stored vendor:
+
+```json
+{"adapter": "gemini", "base_url": "https://us-central1-aiplatform.googleapis.com", "key_ref": "demo-vertex",
+ "auth": "google_service_account", "region": "us-central1", "platform": "vertex", "project": "demo-proj"}
+```
+
+The Vertex presets use a regional endpoint. For the `global` location, pass `--base-url https://aiplatform.googleapis.com`.
+
+## Presets
+
+A preset says where a vendor's API is and how bobr talks to it: its name, adapter, base URL, auth mode, key header, platform, dialect, static query, the types it serves and its API docs URL. It holds no models, prices or families: those belong to the catalog. It holds no privacy claim either. Zero retention, no training and regions describe the operator's own account with a vendor, so the operator declares them on the vendor, with their evidence.
+
+`bobr vendor presets` lists them; `--json` prints each with its fields:
+
+```text
+NAME              ADAPTER     BASE URL                                          TYPES
+anthropic         anthropic   https://api.anthropic.com                         chat
+azure-openai      openai      (--base-url)                                      chat,embedding
+bedrock           bedrock     https://bedrock-runtime.{region}.amazonaws.com    chat
+cerebras          openai      https://api.cerebras.ai/v1                        chat
+deepgram          deepgram    https://api.deepgram.com                          transcription,speech
+deepseek          openai      https://api.deepseek.com                          chat
+elevenlabs        elevenlabs  https://api.elevenlabs.io                         speech,transcription
+fireworks         openai      https://api.fireworks.ai/inference/v1             chat,embedding
+gemini            gemini      https://generativelanguage.googleapis.com/v1beta  chat,embedding
+groq              openai      https://api.groq.com/openai/v1                    chat,transcription
+lmstudio          openai      http://localhost:1234/v1                          chat,embedding
+mistral           mistral     https://api.mistral.ai                            ocr
+ollama            openai      http://localhost:11434/v1                         chat,embedding
+openai            openai      https://api.openai.com/v1                         chat,embedding,transcription,speech,image
+openrouter        openai      https://openrouter.ai/api/v1                      chat
+together          openai      https://api.together.xyz/v1                       chat,embedding,rerank
+vertex-anthropic  anthropic   https://{region}-aiplatform.googleapis.com        chat
+vertex-gemini     gemini      https://{region}-aiplatform.googleapis.com        chat,embedding
+vllm              openai      http://localhost:8000/v1                          chat,embedding,rerank
+xai               openai      https://api.x.ai/v1                               chat,image
+```
+
+`azure-openai` has no base URL: give yours with `--base-url`. The `mistral` preset is Mistral's OCR on the `mistral` adapter; Mistral's chat is OpenAI-compatible, so add it with `--adapter openai --base-url https://api.mistral.ai/v1`. `ollama`, `vllm` and `lmstudio` run on your own machine, and bobr reaches them only while `BOBR_OUTBOUND_PRIVATE` is `allow` (the default).
+
+`bobr vendor add <name> --preset P` starts from preset `P`, and any other flag overrides its field:
+
+```sh
+bobr vendor add demo-or --preset openrouter --reason "OpenRouter from its preset"
+bobr vendor add demo-azure --preset azure-openai --base-url https://demo-proj.openai.azure.com/openai/v1 --reason "Azure OpenAI"
+```
+
+An unknown preset is a usage error (exit 2) that lists the presets:
+
+```text
+bobr vendor add: unknown preset "nosuch"; the presets are: anthropic, azure-openai, bedrock, cerebras, deepgram, deepseek, elevenlabs, fireworks, gemini, groq, lmstudio, mistral, ollama, openai, openrouter, together, vertex-anthropic, vertex-gemini, vllm, xai
+```
+
+In the app, the Vendors screen has **Add from preset**, which fills the vendor form from a preset and shows the preset's API docs link.
+
+A preset is added only for a vendor with public API docs. To add one, add an entry to `internal/adapter/presets/presets.yaml`, sorted by name, with its `docs_url`.
+
+## Next
+
+- [Adapters](README.md): the four ways to add a vendor.
+- [Adding a built-in adapter](built-in.md): when no adapter speaks the vendor's format.
