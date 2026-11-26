@@ -186,8 +186,10 @@ func Wire(cfg config.Config, st core.Store, log *slog.Logger, version string) (a
 		Record:      cacheRecorder,
 	}
 	p.CachePredictor = promptcache.NewLanes(p.Store, p.Registry, cachePlanner, p.Clock, log)
-	// The alerter the cache jobs raise their events through: cache task 22 replaces this line, 16 and 21 take it.
-	var cacheAlerter promptcache.Alerter = promptcache.NoAlerter{}
+	// The alerter (cache task 22): claims each event once and sends it to the cache_notify channels. Cache tasks 16 and 21 raise through cacheAlerter.
+	cacheAlerts := promptcache.NewAlerts(p.Store, p.Registry, p.Clock, log)
+	var cacheAlerter promptcache.Alerter = cacheAlerts
+	p.CacheAlerts = cacheAlerts
 	// Cache task 16: prediction rows, tiers, the report and the job cache.predict.
 	cacheReporter := promptcache.NewReporter(p.Store, p.Registry, cacheAlerter, p.Clock, p.Log)
 	p.CacheReporter = cacheReporter
