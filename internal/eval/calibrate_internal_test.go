@@ -171,7 +171,10 @@ func TestKappaIntervalSeeded(t *testing.T) {
 	if !ok {
 		t.Fatal("kappa is undefined")
 	}
-	id, other := core.NewID(), core.NewID()
+	// Two fixed ids, checked to give different intervals ([0.257, 0.798] and [0.25, 0.792]). With 40
+	// pairs the percentile bounds take few values, so two random ids gave the same interval about once
+	// in 200 runs.
+	const id, other = "019a7c3e-4b21-7f05-8a9d-3c6e1f2b7d40", "019a7c3f-6a17-7b4d-8e20-f9c351d08a6e"
 	lo1, hi1 := kappaInterval(pairs, 2, false, calibrationSeed(id))
 	lo2, hi2 := kappaInterval(pairs, 2, false, calibrationSeed(id))
 	lo3, hi3 := kappaInterval(pairs, 2, false, calibrationSeed(other))
