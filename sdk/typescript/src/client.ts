@@ -9,6 +9,7 @@ import { evalBody, readEvaluation } from "./evaluate.js";
 import { ocrBody, readOcr } from "./ocr.js";
 import { cacheControl, chatBody, errorFrom, headerResult, isObject, readJson, readResult, readUsage, sse } from "./openai.js";
 import { Picks, privacyHeader, TenantKeys, type AdminSend, type AuditOptions } from "./tenancy.js";
+import { fillMessages, Prompts, type PromptHost } from "./prompts.js";
 import { withTrace } from "./trace.js";
 import type {
   BobrOptions, BudgetCheck, BudgetCheckQuery, CallRequest, CallResult, LedgerRow, OutcomeInput, OutcomeResult, ReportResult, ResolveQuery, Resolved,
@@ -118,6 +119,8 @@ export class Bobr {
   // request to bobr's admin API with the client's key: never retried, never sent to a vendor.
   readonly tenantKeys: TenantKeys;
   readonly picks: Picks;
+  // prompts gets and preloads prompts, with a memory cache, a disk copy in cacheDir and the fallback (P1 to P5).
+  readonly prompts: Prompts;
 
   // The constructor throws a TypeError when the URL is not one fetch can send to (see sendable): every
   // request would fail before it went out, and the client would take that for a gateway that is down.
@@ -138,6 +141,12 @@ export class Bobr {
     const admin: AdminSend = (method, path, query, body, audit) => this.admin(method, path, query, body, audit);
     this.tenantKeys = new TenantKeys(admin);
     this.picks = new Picks(admin);
+    const host: PromptHost = {
+      url: this.url, timeoutMs: this.timeoutMs, readJsonFile, replaceFile,
+      get: (p, h, s) => this.send(this.url + p, { method: "GET", headers: { ...this.headers(false), ...h } }, s),
+    };
+    const ttl = opts.promptTtlMs;
+    this.prompts = new Prompts(host, { cacheDir: opts.cacheDir || undefined, ttlMs: typeof ttl === "number" && ttl >= 0 ? ttl : 60_000 });
   }
 
   // call sends one chat call through the gateway (R2), or straight to the first vendor when the
@@ -294,6 +303,7 @@ export class Bobr {
   // returns how many are still queued. When it returns, the queue file (R12) holds what is left.
   async flush(): Promise<number> {
     await Promise.all(this.refreshing.values());
+    await this.prompts.idle(); // P2: every prompt refresh in flight
     await this.posting;
     await this.post();
     await this.savingQueue;
@@ -319,6 +329,7 @@ export class Bobr {
   private chat(req: CallRequest, stream: boolean): Promise<Response | NoAnswer> {
     const privacy = privacyHeader(req.privacy); // a bad region throws before anything is sent
     const body = chatBody(req);
+    if (req.variables !== undefined) body.bobr_variables = req.variables; // P7: for the gateway's fill step only
     const headers = this.headers(true);
     if (stream) {
       body.stream = true;
@@ -332,6 +343,7 @@ export class Bobr {
       tracestate: req.traceparent ? req.tracestate : undefined, // never without a traceparent (R15)
       "X-Bobr-Pick": req.pick, "X-Bobr-Privacy": privacy,
       "X-Bobr-Cache-Control": cacheControl(req.cache), // "" when nothing is set: not sent
+      "X-Bobr-Prompt": req.prompt && !req.prompt.isFallback ? `${req.prompt.name}@${req.prompt.version}` : undefined, // P7
     };
     for (const [h, v] of Object.entries(scope)) if (v) headers[h] = v;
     return this.send(`${this.url}/v1/chat/completions`, { method: "POST", headers, body: JSON.stringify(body) }, req.signal);
@@ -403,7 +415,9 @@ export class Bobr {
     }
     const cached = this.cache.get(callKey(req));
     const plan = planDirect(cached?.resolved, this.vendorKeys, req, why);
-    const out = await callDirect(plan, req, (url, init) => this.send(url, init, req.signal));
+    // P8: the bound prompt rendered as the fill step does; a render error throws before anything is sent or queued.
+    const messages = plan.config.prompt ? fillMessages(plan.config.prompt, req.variables ?? {}, req.messages) : req.messages;
+    const out = await callDirect(plan, { ...req, messages }, (url, init) => this.send(url, init, req.signal));
     await this.enqueue(out.row); // the row is in the queue file before the call returns (R12)
     if (!out.result) throw out.error;
     return out.result;

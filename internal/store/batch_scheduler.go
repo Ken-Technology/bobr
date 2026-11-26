@@ -324,10 +324,11 @@ func (s *PG) TakePollableChunks(ctx context.Context, jobID string, now time.Time
 				SELECT id AS due_id FROM batch_chunks
 				WHERE job_id = $1 AND lane = 'batch' AND state IN ('running', 'canceling') AND next_poll_at <= $2
 					AND (poll_lease_until IS NULL OR poll_lease_until < $2)
+					AND NOT (state = 'canceling' AND error IN ($5, $6))
 				ORDER BY next_poll_at, id LIMIT $4
 				FOR UPDATE SKIP LOCKED)
 			UPDATE batch_chunks SET poll_lease_until = $3 FROM due WHERE id = due.due_id
-			RETURNING `+chunkColumns, jobID, now, now.Add(lease), limit)
+			RETURNING `+chunkColumns, jobID, now, now.Add(lease), limit, core.ChunkCanceledAhead, core.ChunkHeld)
 		if err != nil {
 			return err
 		}
@@ -464,14 +465,15 @@ func moveRows(ctx context.Context, tx pgx.Tx, jobID string, moves []core.RowMove
 			sensitive = r.sensitive OR m.sensitive,
 			updated_at = now()
 		FROM unnest($2::bigint[], $3::text[], $4::text[], $5::bool[], $6::text[], $7::bool[], $8::text[], $9::text[],
-				$10::text[], $11::float8[], $12::bytea[], $13::bool[], $14::text[], $15::text[], $16::bool[], $17::bool[])
+				$10::text[], $11::float8[], $12::bytea[], $13::bool[], $14::text[], $15::text[], $16::bool[], $17::bool[], $18::text[])
 			AS m(seq, from_state, to_state, set_chunk, chunk_id, set_lane, lane, exclude, attempt, cost, result, set_error,
-				error_kind, error_message, drop_text, sensitive)
+				error_kind, error_message, drop_text, sensitive, from_chunk)
 		WHERE r.job_id = $1 AND r.seq = m.seq AND r.state = m.from_state
-			AND (NOT $18 OR m.attempt IS NULL OR r.attempts < (m.attempt::jsonb->>'attempt')::int)
+			AND (m.from_chunk = '' OR r.chunk_id = nullif(m.from_chunk, '')::uuid)
+			AND (NOT $19 OR m.attempt IS NULL OR r.attempts < (m.attempt::jsonb->>'attempt')::int)
 		RETURNING r.seq, r.lane`,
 		jobID, a.seq, a.from, a.to, a.setChunk, a.chunk, a.setLane, a.lane, a.exclude, a.attempt, a.cost, a.result,
-		a.setError, a.errorKind, a.errorMessage, a.drop, a.sensitive, onceEach)
+		a.setError, a.errorKind, a.errorMessage, a.drop, a.sensitive, a.fromChunk, onceEach)
 	if err != nil {
 		return nil, err
 	}
@@ -499,6 +501,7 @@ func moveRows(ctx context.Context, tx pgx.Tx, jobID string, moves []core.RowMove
 type rowMoveArrays struct {
 	seq                            []int64
 	from, to, chunk, lane, exclude []string
+	fromChunk                      []string
 	errorKind, errorMessage        []string
 	setChunk, setLane, setError    []bool
 	drop, sensitive                []bool
@@ -535,6 +538,7 @@ func (a *rowMoveArrays) add(m core.RowMove) error {
 	a.errorMessage = append(a.errorMessage, m.ErrorMessage)
 	a.drop = append(a.drop, m.DropText)
 	a.sensitive = append(a.sensitive, m.Sensitive)
+	a.fromChunk = append(a.fromChunk, m.FromChunk)
 	return nil
 }
 
