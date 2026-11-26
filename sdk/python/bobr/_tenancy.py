@@ -17,7 +17,7 @@ import builtins
 from typing import TYPE_CHECKING, Any
 
 from bobr._core import tenancy
-from bobr._types import Pick, Privacy, TenantKey
+from bobr._types import Pick, PrivacyNeed, TenantKey
 
 if TYPE_CHECKING:
     from bobr._async_client import AsyncClient
@@ -40,7 +40,8 @@ class TenantKeys:
         key: str,
         *,
         verify: bool = True,
-        privacy: Privacy | None = None,
+        privacy: PrivacyNeed | None = None,
+        evidence: str | None = None,
         mode: str | None = None,
         dry_run: bool = False,
         reason: str | None = None,
@@ -48,12 +49,23 @@ class TenantKeys:
         """Store the tenant's key for vendor (PUT /admin/v1/tenants/{tenant}/keys/{vendor}).
 
         verify: bobr checks the key with the vendor first. privacy: the tenant's claims for its account at the
-        vendor, each holding account-wide. mode: fallback (bobr's default when None) or exclusive. dry_run: bobr
-        checks and verifies, and stores nothing. Returns bobr's answer: the TenantKey without the key, and the change.
+        vendor, each holding account-wide. evidence: why the account has them; bobr refuses a zdr or no_training
+        claim without it. mode: fallback or exclusive; None keeps the replaced key's mode, and a first key gets
+        fallback. dry_run: bobr checks and verifies, and stores nothing. reason: sent as X-Bobr-Reason; bobr refuses
+        a write without one. Returns bobr's answer: the TenantKey without the key, and the change.
         """
         c = self._client
         gen = tenancy.tenant_keys_set(
-            c._state, tenant, vendor, key, verify=verify, privacy=privacy, mode=mode, dry_run=dry_run, reason=reason
+            c._state,
+            tenant,
+            vendor,
+            key,
+            verify=verify,
+            privacy=privacy,
+            evidence=evidence,
+            mode=mode,
+            dry_run=dry_run,
+            reason=reason,
         )
         return c._run(gen)
 
@@ -62,7 +74,10 @@ class TenantKeys:
         return self._client._run(tenancy.tenant_keys_list(self._client._state, tenant))
 
     def revoke(self, tenant: str, vendor: str, *, dry_run: bool = False, reason: str | None = None) -> dict[str, Any]:
-        """Revoke the tenant's live key for vendor (DELETE /admin/v1/tenants/{tenant}/keys/{vendor})."""
+        """Revoke the tenant's live key for vendor (DELETE /admin/v1/tenants/{tenant}/keys/{vendor}).
+
+        reason: sent as X-Bobr-Reason; bobr refuses a write without one.
+        """
         c = self._client
         return c._run(tenancy.tenant_keys_revoke(c._state, tenant, vendor, dry_run=dry_run, reason=reason))
 
@@ -88,7 +103,10 @@ class Picks:
         dry_run: bool = False,
         reason: str | None = None,
     ) -> dict[str, Any]:
-        """Store a pick, an upsert (PUT /admin/v1/picks). Exactly one of operation and group, else ValueError."""
+        """Store a pick, an upsert (PUT /admin/v1/picks). Exactly one of operation and group, else ValueError.
+
+        reason: sent as X-Bobr-Reason; bobr refuses a write without one.
+        """
         c = self._client
         gen = tenancy.picks_set(
             c._state,
@@ -124,7 +142,10 @@ class Picks:
         dry_run: bool = False,
         reason: str | None = None,
     ) -> dict[str, Any]:
-        """Delete a stored pick (DELETE /admin/v1/picks). Exactly one of operation and group, else ValueError."""
+        """Delete a stored pick (DELETE /admin/v1/picks). Exactly one of operation and group, else ValueError.
+
+        reason: sent as X-Bobr-Reason; bobr refuses a write without one.
+        """
         c = self._client
         gen = tenancy.picks_delete(
             c._state, operation=operation, group=group, tenant=tenant, entity=entity, dry_run=dry_run, reason=reason
@@ -148,7 +169,8 @@ class AsyncTenantKeys:
         key: str,
         *,
         verify: bool = True,
-        privacy: Privacy | None = None,
+        privacy: PrivacyNeed | None = None,
+        evidence: str | None = None,
         mode: str | None = None,
         dry_run: bool = False,
         reason: str | None = None,
@@ -156,7 +178,16 @@ class AsyncTenantKeys:
         """Store the tenant's key for vendor: TenantKeys.set, awaited."""
         c = self._client
         gen = tenancy.tenant_keys_set(
-            c._state, tenant, vendor, key, verify=verify, privacy=privacy, mode=mode, dry_run=dry_run, reason=reason
+            c._state,
+            tenant,
+            vendor,
+            key,
+            verify=verify,
+            privacy=privacy,
+            evidence=evidence,
+            mode=mode,
+            dry_run=dry_run,
+            reason=reason,
         )
         return await c._run(gen)
 

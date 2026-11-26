@@ -233,7 +233,7 @@ class Result:
 
 
 @dataclass(frozen=True)
-class Privacy:
+class PrivacyNeed:
     """What the vendor that serves a call must offer, sent as X-Bobr-Privacy. bobr refuses a call no vendor of the
     model meets (privacy_unmet): it is never sent anywhere else."""
 

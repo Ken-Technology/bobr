@@ -12,7 +12,7 @@ import asyncio
 import json
 import logging
 import os
-from collections.abc import Callable
+from collections.abc import AsyncIterator, Callable, Iterator
 from pathlib import Path
 from typing import Any
 from urllib.parse import parse_qsl
@@ -25,7 +25,7 @@ from bobr._core import resolve
 from bobr._core.state import CachedConfig
 from bobr._core.tenancy import privacy_header
 from bobr._types import Resolved
-from bobr.transport import BobrTransport
+from bobr.transport import AsyncBobrTransport, BobrTransport
 
 URL = "http://bobr.test"
 MESSAGES: list[bobr.Message] = [{"role": "user", "content": "hi"}]
@@ -115,15 +115,15 @@ def query(request: httpx.Request) -> dict[str, str]:
 
 
 def test_privacy_header_fixed_order() -> None:
-    p = bobr.Privacy(regions=["eu", "uk"], no_training=True, zdr=True)  # pyright: ignore[reportArgumentType]
+    p = bobr.PrivacyNeed(regions=["eu", "uk"], no_training=True, zdr=True)  # pyright: ignore[reportArgumentType]
     assert p.regions == ("eu", "uk")  # a list is kept as a tuple, so the dataclass stays hashable
     assert privacy_header(p) == "zdr, no-training, region=eu, region=uk"
-    assert privacy_header(bobr.Privacy()) == ""
+    assert privacy_header(bobr.PrivacyNeed()) == ""
     assert privacy_header(None) == ""
-    assert privacy_header(bobr.Privacy(no_training=True)) == "no-training"
-    assert hash(p) == hash(bobr.Privacy(zdr=True, no_training=True, regions=("eu", "uk")))
+    assert privacy_header(bobr.PrivacyNeed(no_training=True)) == "no-training"
+    assert hash(p) == hash(bobr.PrivacyNeed(zdr=True, no_training=True, regions=("eu", "uk")))
     with pytest.raises(TypeError):
-        bobr.Privacy(regions="eu")  # pyright: ignore[reportArgumentType]
+        bobr.PrivacyNeed(regions="eu")  # pyright: ignore[reportArgumentType]
 
 
 @pytest.mark.parametrize(
@@ -140,7 +140,7 @@ def test_privacy_header_fixed_order() -> None:
     ],
 )
 def test_privacy_header_refuses_bad_input(regions: list[str]) -> None:
-    p = bobr.Privacy(zdr=True, regions=tuple(regions))
+    p = bobr.PrivacyNeed(zdr=True, regions=tuple(regions))
     with pytest.raises(ValueError) as caught:
         privacy_header(p)
     err = caught.value
@@ -162,7 +162,7 @@ def test_privacy_header_refuses_bad_input(regions: list[str]) -> None:
 
 
 def test_privacy_header_sixteen_items_pass() -> None:
-    p = bobr.Privacy(zdr=True, no_training=True, regions=tuple(f"r{i}" for i in range(14)))
+    p = bobr.PrivacyNeed(zdr=True, no_training=True, regions=tuple(f"r{i}" for i in range(14)))
     assert len(privacy_header(p).split(", ")) == 16
 
 
@@ -172,10 +172,10 @@ def test_privacy_header_sixteen_items_pass() -> None:
 def test_call_sends_pick_and_privacy() -> None:
     world = World()
     c = client(world)
-    c.call("support.reply", MESSAGES, pick="alt-1", privacy=bobr.Privacy(zdr=True))
+    c.call("support.reply", MESSAGES, pick="alt-1", privacy=bobr.PrivacyNeed(zdr=True))
     c.call("support.reply", MESSAGES)
-    c.call("support.reply", MESSAGES, pick="", privacy=bobr.Privacy())
-    with c.stream("support.reply", MESSAGES, pick="alt-1", privacy=bobr.Privacy(regions=("eu",))) as s:
+    c.call("support.reply", MESSAGES, pick="", privacy=bobr.PrivacyNeed())
+    with c.stream("support.reply", MESSAGES, pick="alt-1", privacy=bobr.PrivacyNeed(regions=("eu",))) as s:
         list(s)
     c.close()
     first, second, third, fourth = world.chats()
@@ -193,22 +193,22 @@ def test_call_sends_pick_and_privacy() -> None:
 def test_operation_handle_and_headers_carry_pick_and_privacy() -> None:
     world = World()
     c = client(world)
-    op = c.operation("support.reply", pick="alt-1", privacy=bobr.Privacy(zdr=True))
+    op = c.operation("support.reply", pick="alt-1", privacy=bobr.PrivacyNeed(zdr=True))
     op.call(MESSAGES)
-    op.call(MESSAGES, pick="alt-2", privacy=bobr.Privacy(no_training=True))
+    op.call(MESSAGES, pick="alt-2", privacy=bobr.PrivacyNeed(no_training=True))
     c.close()
     first, second = world.chats()
     assert (first.headers["X-Bobr-Pick"], first.headers["X-Bobr-Privacy"]) == ("alt-1", "zdr")
     assert (second.headers["X-Bobr-Pick"], second.headers["X-Bobr-Privacy"]) == ("alt-2", "no-training")
 
-    h = bobr.headers("support.reply", tenant="t1", pick="alt-1", privacy=bobr.Privacy(zdr=True, regions=("eu",)))
+    h = bobr.headers("support.reply", tenant="t1", pick="alt-1", privacy=bobr.PrivacyNeed(zdr=True, regions=("eu",)))
     assert h == {
         "X-Bobr-Operation": "support.reply",
         "X-Bobr-Tenant": "t1",
         "X-Bobr-Pick": "alt-1",
         "X-Bobr-Privacy": "zdr, region=eu",
     }
-    assert bobr.headers("support.reply", pick="", privacy=bobr.Privacy()) == {"X-Bobr-Operation": "support.reply"}
+    assert bobr.headers("support.reply", pick="", privacy=bobr.PrivacyNeed()) == {"X-Bobr-Operation": "support.reply"}
 
 
 def test_result_reads_payer_and_privacy() -> None:
@@ -217,13 +217,13 @@ def test_result_reads_payer_and_privacy() -> None:
     world.chat = lambda r: httpx.Response(
         200, json=COMPLETION, headers={**BOBR_HEADERS, "X-Bobr-Payer": "tenant", "X-Bobr-Privacy": "zdr, region=eu"}
     )
-    r = c.call("support.reply", MESSAGES, privacy=bobr.Privacy(zdr=True, regions=("eu",)))
+    r = c.call("support.reply", MESSAGES, privacy=bobr.PrivacyNeed(zdr=True, regions=("eu",)))
     assert (r.payer, r.privacy) == ("tenant", "zdr, region=eu")
 
     world.chat = lambda r: httpx.Response(
         200, text=SSE, headers={**BOBR_HEADERS, "Content-Type": "text/event-stream", "X-Bobr-Privacy": "zdr"}
     )
-    with c.stream("support.reply", MESSAGES, privacy=bobr.Privacy(zdr=True)) as s:
+    with c.stream("support.reply", MESSAGES, privacy=bobr.PrivacyNeed(zdr=True)) as s:
         list(s)
     assert (s.result.payer, s.result.privacy) == ("", "zdr")  # bobr sends no X-Bobr-Payer on a stream
 
@@ -291,12 +291,16 @@ def test_proxy_json_answer_without_a_final_code_falls_back() -> None:
     assert len(world.vendors()) == 2
 
 
+REJECTED = json.dumps({"error": {"code": "tenant_key_rejected", "message": "refused"}}).encode()
+
+
 def test_final_code_through_the_transport_is_not_down() -> None:
     world = World()
     c = client(world, vendor_keys={"fake-a": "sk-a"})
     c.resolve("support.reply")
+    # A streamed body, so the transport reads it before it decides the gateway is down.
     gateway = httpx.MockTransport(
-        lambda r: httpx.Response(502, json={"error": {"code": "tenant_key_rejected", "message": "refused"}})
+        lambda r: httpx.Response(502, headers={"Content-Type": "application/json"}, content=iter([REJECTED]))
     )
     http = httpx.Client(transport=BobrTransport(c, gateway))
     resp = http.post(f"{URL}/v1/chat/completions", json={"messages": MESSAGES}, headers=bobr.headers("support.reply"))
@@ -305,6 +309,58 @@ def test_final_code_through_the_transport_is_not_down() -> None:
     assert world.vendors() == []
     http.close()
     c.close()
+
+
+def test_final_code_through_the_async_transport_is_not_down() -> None:
+    world = World()
+
+    async def rejected() -> AsyncIterator[bytes]:
+        yield REJECTED
+
+    gateway = httpx.MockTransport(
+        lambda r: httpx.Response(502, headers={"Content-Type": "application/json"}, content=rejected())
+    )
+
+    async def go() -> httpx.Response:
+        c = bobr.AsyncClient(
+            url=URL, key="k", vendor_keys={"fake-a": "sk-a"}, transport=httpx.MockTransport(world.handler)
+        )
+        await c.resolve("support.reply")
+        http = httpx.AsyncClient(transport=AsyncBobrTransport(c, gateway))
+        resp = await http.post(
+            f"{URL}/v1/chat/completions", json={"messages": MESSAGES}, headers=bobr.headers("support.reply")
+        )
+        await http.aclose()
+        await c.close()
+        return resp
+
+    resp = asyncio.run(go())
+    assert resp.status_code == 502
+    assert resp.json()["error"]["code"] == "tenant_key_rejected"
+    assert world.vendors() == []
+
+
+def test_stream_reads_at_most_64_kib_of_a_proxy_status() -> None:
+    pulled = 0
+
+    def huge() -> Iterator[bytes]:  # a JSON body with a final code, far longer than any of bobr's errors
+        nonlocal pulled
+        head = b'{"error":{"code":"tenant_key_rejected","message":"'
+        pad = b"x" * 1024
+        for part in (head, *([pad] * 1024), b'"}}'):
+            pulled += 1
+            yield part
+
+    world = World()
+    world.chat = lambda r: httpx.Response(502, headers={"Content-Type": "application/json"}, content=huge())
+    c = client(world, vendor_keys={"fake-a": "sk-a"})
+    c.resolve("support.reply")
+    with c.stream("support.reply", MESSAGES) as s:
+        list(s)
+    c.close()
+    assert pulled <= 66  # 64 KiB and the head, never the whole body
+    assert s.result.via == "direct"  # cut, the body holds no final code: a proxy's status, so the gateway is down
+    assert len(world.vendors()) == 1
 
 
 # ---- the cache key ----
@@ -319,7 +375,7 @@ def test_cache_key_holds_pick_and_privacy() -> None:
     world.resolved = lambda r: config("fake-z") if query(r).get("privacy") == "zdr" else config("fake-a")
     c = client(world, vendor_keys={"fake-a": "sk-a", "fake-z": "sk-z"})
     c.resolve("support.reply")
-    c.resolve("support.reply", privacy=bobr.Privacy(zdr=True))
+    c.resolve("support.reply", privacy=bobr.PrivacyNeed(zdr=True))
     c.resolve("support.reply", pick="alt-1", tenant="t1")
     resolves = world.to("bobr.test", "/admin/v1/resolve")
     assert "privacy" not in query(resolves[0])
@@ -328,12 +384,12 @@ def test_cache_key_holds_pick_and_privacy() -> None:
     assert len(c._state.configs) == 3
 
     world.up = False
-    r = c.call("support.reply", MESSAGES, privacy=bobr.Privacy(zdr=True))
+    r = c.call("support.reply", MESSAGES, privacy=bobr.PrivacyNeed(zdr=True))
     assert (r.via, r.vendor, r.payer, r.privacy) == ("direct", "fake-z", "", "")
     r = c.call("support.reply", MESSAGES)
     assert (r.via, r.vendor) == ("direct", "fake-a")
     with pytest.raises(bobr.GatewayUnreachable) as caught:
-        c.call("support.reply", MESSAGES, privacy=bobr.Privacy(no_training=True))
+        c.call("support.reply", MESSAGES, privacy=bobr.PrivacyNeed(no_training=True))
     assert "no config is cached" in caught.value.message
     assert 'privacy "no-training"' in caught.value.message
     with pytest.raises(bobr.GatewayUnreachable):
@@ -345,7 +401,7 @@ def test_cache_key_holds_pick_and_privacy() -> None:
 def test_refresh_resolves_with_pick_and_privacy() -> None:
     world = World()
     c = client(world)
-    c.call("support.reply", MESSAGES, tenant="t1", pick="alt-1", privacy=bobr.Privacy(zdr=True, regions=("eu",)))
+    c.call("support.reply", MESSAGES, tenant="t1", pick="alt-1", privacy=bobr.PrivacyNeed(zdr=True, regions=("eu",)))
     c.flush()
     (refresh,) = world.to("bobr.test", "/admin/v1/resolve")
     q = query(refresh)
@@ -367,7 +423,7 @@ def test_old_config_file_entries_still_read(tmp_path: Path) -> None:
     r = c.call("support.reply", MESSAGES)
     assert (r.via, r.vendor) == ("direct", "fake-a")
     with pytest.raises(bobr.GatewayUnreachable):
-        c.call("support.reply", MESSAGES, privacy=bobr.Privacy(zdr=True))  # never served by the old entry
+        c.call("support.reply", MESSAGES, privacy=bobr.PrivacyNeed(zdr=True))  # never served by the old entry
     c.close()
     assert len(world.vendors()) == 1
 
@@ -380,7 +436,7 @@ def test_transport_reads_pick_and_privacy_headers() -> None:
     c._state.configs[zdr_key] = CachedConfig(config("fake-z", "alt-1"), 1)
     refused = httpx.MockTransport(lambda r: (_ for _ in ()).throw(httpx.ConnectError("refused", request=r)))
     http = httpx.Client(transport=BobrTransport(c, refused))
-    headers = bobr.headers("support.reply", pick="alt-1", privacy=bobr.Privacy(zdr=True, regions=("eu",)))
+    headers = bobr.headers("support.reply", pick="alt-1", privacy=bobr.PrivacyNeed(zdr=True, regions=("eu",)))
     lower = {k.lower(): v for k, v in headers.items()}  # names in any case
     resp = http.post(f"{URL}/v1/chat/completions", json={"messages": MESSAGES}, headers=lower)
     assert resp.status_code == 200
@@ -413,17 +469,22 @@ def test_tenant_keys_set_sends_the_key_once_and_hides_it(caplog: pytest.LogCaptu
     assert body(put) == {"key": SECRET, "verify": False}
     assert "X-Bobr-Reason" not in put.headers
 
-    privacy = bobr.Privacy(zdr=True, no_training=True, regions=("eu-west-1",))
-    c.tenant_keys.set("acme", "fake-k", SECRET, mode="exclusive", privacy=privacy, dry_run=True, reason="onboard")
+    privacy = bobr.PrivacyNeed(zdr=True, no_training=True, regions=("eu-west-1",))
+    evidence = "the account's zero-retention addendum"
+    c.tenant_keys.set(
+        "acme", "fake-k", SECRET, mode="exclusive", privacy=privacy, evidence=evidence, dry_run=True, reason="onboard"
+    )
     put = world.admins()[-1]
     assert body(put) == {
         "key": SECRET,
         "verify": True,
         "mode": "exclusive",
-        "privacy": {"zdr": "account", "no_training": "account", "regions": ["eu-west-1"]},
+        "privacy": {"zdr": "account", "no_training": "account", "regions": ["eu-west-1"], "evidence": evidence},
     }
     assert query(put) == {"dry_run": "true"}
     assert put.headers["X-Bobr-Reason"] == "onboard"
+    c.tenant_keys.set("acme", "fake-k", SECRET, evidence=evidence)  # bobr refuses evidence with no claim, not the SDK
+    assert body(world.admins()[-1])["privacy"] == {"evidence": evidence}
 
     # bobr never echoes a key; a proxy in front of it might. The key stays out of the error either way.
     world.admin = lambda r: httpx.Response(403, json={"error": {"code": "forbidden", "message": f"bad {SECRET}"}})
@@ -439,7 +500,7 @@ def test_tenant_keys_set_sends_the_key_once_and_hides_it(caplog: pytest.LogCaptu
     assert SECRET not in repr(c.picks)
     c.close()
     assert SECRET not in caplog.text
-    assert len(world.admins()) == 3
+    assert len(world.admins()) == 4
 
 
 def test_tenant_keys_list_and_revoke() -> None:
@@ -550,7 +611,11 @@ def test_async_helpers() -> None:
     async def go() -> None:
         c = bobr.AsyncClient(url=URL, key="k", transport=httpx.MockTransport(world.handler))
         assert SECRET not in repr(c.tenant_keys)
-        assert await c.tenant_keys.set("acme", "fake-k", SECRET, verify=False, mode="exclusive") == keys_answer
+        privacy = bobr.PrivacyNeed(zdr=True)
+        got = await c.tenant_keys.set(
+            "acme", "fake-k", SECRET, verify=False, mode="exclusive", privacy=privacy, evidence="addendum"
+        )
+        assert got == keys_answer
         assert await c.tenant_keys.list("acme") == [{"id": "k1", "hint": "et-1"}]
         assert await c.picks.list(group="support") == [{"model": "alt-1"}]
         assert await c.picks.set("alt-1", group="support", entity="e1") == keys_answer
@@ -558,14 +623,19 @@ def test_async_helpers() -> None:
         assert await c.tenant_keys.revoke("acme", "fake-k") == keys_answer
         with pytest.raises(ValueError):
             await c.picks.set("alt-1")
-        r = await c.call("support.reply", MESSAGES, pick="alt-1", privacy=bobr.Privacy(zdr=True))
+        r = await c.call("support.reply", MESSAGES, pick="alt-1", privacy=bobr.PrivacyNeed(zdr=True))
         assert r.via == "gateway"
         await c.close()
 
     asyncio.run(go())
     put = world.admins()[0]
     assert (put.method, str(put.url)) == ("PUT", f"{URL}/admin/v1/tenants/acme/keys/fake-k")
-    assert body(put) == {"key": SECRET, "verify": False, "mode": "exclusive"}
+    assert body(put) == {
+        "key": SECRET,
+        "verify": False,
+        "mode": "exclusive",
+        "privacy": {"zdr": "account", "evidence": "addendum"},
+    }
     get = world.admins()[2]
     assert (get.method, str(get.url)) == ("GET", f"{URL}/admin/v1/picks?group=support")
     (chat,) = world.chats()

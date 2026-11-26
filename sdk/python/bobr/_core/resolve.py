@@ -17,7 +17,7 @@ from bobr._core import call, ledger, tenancy
 from bobr._core.effects import Effect, HTTPRequest, HTTPResponse, NoAnswer, Spawn, WriteFile
 from bobr._core.state import CachedConfig, State
 from bobr._errors import BadResponse
-from bobr._types import Privacy, Resolved
+from bobr._types import PrivacyNeed, Resolved
 
 
 def _now_ms() -> int:
@@ -54,7 +54,7 @@ def resolve(
     entity: str | None = None,
     variant: str | None = None,
     pick: str | None = None,
-    privacy: Privacy | None = None,
+    privacy: PrivacyNeed | None = None,
 ) -> Generator[Effect, Any, Resolved]:
     """Ask bobr for an operation's config and cache it (R7)."""
     need = tenancy.privacy_header(privacy)  # a bad region raises here, before anything is sent

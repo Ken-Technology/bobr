@@ -33,7 +33,7 @@ from bobr._types import (
     ModelSpec,
     Pick,
     Price,
-    Privacy,
+    PrivacyNeed,
     ReportResult,
     Resolved,
     Result,
@@ -79,7 +79,7 @@ __all__ = [
     "InvalidRequest",
     "UpstreamError",
     "headers",
-    "Privacy",
+    "PrivacyNeed",
     "TenantKey",
     "Pick",
     "PRIVACY_UNMET",
@@ -101,13 +101,13 @@ def headers(
     run: str | None = None,
     traceparent: str | None = None,
     pick: str | None = None,
-    privacy: Privacy | None = None,
+    privacy: PrivacyNeed | None = None,
 ) -> dict[str, str]:
     """R2's X-Bobr-* and traceparent headers as a dict, for a request sent another way.
 
     X-Bobr-Operation first, then each of the others that is set (None and "" are not). The native client
-    sends the same headers: both come from the core's scope_headers. A bad privacy region raises InvalidOption,
-    a ValueError.
+    sends the same headers: both come from the core's scope_headers. A bad privacy region raises a ValueError
+    (a bobr.Error with code invalid).
     """
     return _scope_headers(
         operation,

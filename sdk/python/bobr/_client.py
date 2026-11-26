@@ -32,7 +32,7 @@ from bobr._core.effects import (
 )
 from bobr._core.state import State, new_state
 from bobr._tenancy import Picks, TenantKeys
-from bobr._types import CallRow, Message, Privacy, ReportResult, Resolved, Result
+from bobr._types import CallRow, Message, PrivacyNeed, ReportResult, Resolved, Result
 
 T = TypeVar("T")
 
@@ -155,7 +155,7 @@ class Client:
         run: str | None = None,
         traceparent: str | None = None,
         pick: str | None = None,
-        privacy: Privacy | None = None,
+        privacy: PrivacyNeed | None = None,
     ) -> Result:
         """Call an operation through the gateway (R2), or directly while it is down (R8)."""
         req = CallRequest(
@@ -194,7 +194,7 @@ class Client:
         run: str | None = None,
         traceparent: str | None = None,
         pick: str | None = None,
-        privacy: Privacy | None = None,
+        privacy: PrivacyNeed | None = None,
     ) -> Stream:
         """Stream a call (R3): iterate the Stream for its text."""
         req = CallRequest(
@@ -225,7 +225,7 @@ class Client:
         entity: str | None = None,
         variant: str | None = None,
         pick: str | None = None,
-        privacy: Privacy | None = None,
+        privacy: PrivacyNeed | None = None,
     ) -> Resolved:
         """The config a call of operation runs with while the gateway is down (R7)."""
         gen = resolve.resolve(
@@ -264,7 +264,7 @@ class Client:
         run: str | None = None,
         traceparent: str | None = None,
         pick: str | None = None,
-        privacy: Privacy | None = None,
+        privacy: PrivacyNeed | None = None,
     ) -> Operation:
         """An operation with these options bound."""
         return Operation(
@@ -512,7 +512,7 @@ class Operation:
         run: str | None = None,
         traceparent: str | None = None,
         pick: str | None = None,
-        privacy: Privacy | None = None,
+        privacy: PrivacyNeed | None = None,
     ) -> None:
         self._client = client
         self._operation = operation
@@ -548,7 +548,7 @@ class Operation:
         run: str | None = None,
         traceparent: str | None = None,
         pick: str | None = None,
-        privacy: Privacy | None = None,
+        privacy: PrivacyNeed | None = None,
     ) -> Result:
         """Call the operation with the bound options."""
         return self._client.call(
@@ -590,7 +590,7 @@ class Operation:
         run: str | None = None,
         traceparent: str | None = None,
         pick: str | None = None,
-        privacy: Privacy | None = None,
+        privacy: PrivacyNeed | None = None,
     ) -> Stream:
         """Stream the operation with the bound options."""
         return self._client.stream(

@@ -72,13 +72,15 @@ def client_args(m: Msg) -> Msg:
 
 
 def privacy_of(m: Msg) -> Msg:
-    """The privacy field of a message ({"zdr", "no_training", "regions"}) as the SDK's Privacy, when present."""
+    """The privacy field of a message ({"zdr", "no_training", "regions"}) as the SDK's PrivacyNeed, when present."""
     p: object = m.get("privacy")
     if not isinstance(p, dict):
         return {}
     d = cast(Msg, p)
     regions = tuple(d.get("regions") or ())
-    return {"privacy": bobr.Privacy(zdr=bool(d.get("zdr")), no_training=bool(d.get("no_training")), regions=regions)}
+    return {
+        "privacy": bobr.PrivacyNeed(zdr=bool(d.get("zdr")), no_training=bool(d.get("no_training")), regions=regions)
+    }
 
 
 def call_args(m: Msg) -> tuple[str, list[bobr.Message], Msg]:

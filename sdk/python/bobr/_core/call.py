@@ -18,7 +18,7 @@ from bobr._core.effects import Effect, HTTPRequest, HTTPResponse, NoAnswer, Wait
 from bobr._core.state import State
 from bobr._core.usage import from_openai
 from bobr._errors import FINAL_CODES, BadResponse, Error, GatewayUnreachable, Timeout, api_error
-from bobr._types import Message, Privacy, Result, Usage
+from bobr._types import Message, PrivacyNeed, Result, Usage
 
 
 @dataclass(frozen=True)
@@ -39,7 +39,7 @@ class CallRequest:
     run: str | None = None
     traceparent: str | None = None
     pick: str | None = None  # X-Bobr-Pick: a model from the operation's allow-list
-    privacy: Privacy | None = None  # X-Bobr-Privacy: what the vendor that serves the call must offer
+    privacy: PrivacyNeed | None = None  # X-Bobr-Privacy: what the vendor that serves the call must offer
 
 
 def scope_headers(
@@ -53,9 +53,10 @@ def scope_headers(
     run: str | None = None,
     traceparent: str | None = None,
     pick: str | None = None,
-    privacy: Privacy | None = None,
+    privacy: PrivacyNeed | None = None,
 ) -> dict[str, str]:
-    """R2's X-Bobr-* and traceparent headers for one call. A bad privacy region raises InvalidOption here."""
+    """R2's X-Bobr-* and traceparent headers for one call. A bad privacy region raises a ValueError (a bobr.Error
+    with code invalid) here."""
     headers = {"X-Bobr-Operation": operation}
     for name, value in (
         ("X-Bobr-Tenant", tenant),

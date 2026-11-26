@@ -15,7 +15,7 @@ from bobr._core import call
 from bobr._core.effects import Effect, HTTPRequest, HTTPResponse, NoAnswer
 from bobr._core.state import State
 from bobr._errors import BadResponse, Error, GatewayUnreachable, InvalidOption
-from bobr._types import Pick, Privacy, TenantKey
+from bobr._types import Pick, PrivacyNeed, TenantKey
 
 MAX_PRIVACY_ITEMS = 16
 """The most items an X-Bobr-Privacy header holds; bobr refuses more."""
@@ -25,7 +25,7 @@ MAX_PRIVACY_ITEMS = 16
 _REGION = re.compile(r"[a-z0-9][a-z0-9-]{0,63}")
 
 
-def privacy_header(privacy: Privacy | None) -> str:
+def privacy_header(privacy: PrivacyNeed | None) -> str:
     """X-Bobr-Privacy: zdr, no-training, then region=<label> for each region in the order given, joined by ", ".
 
     "" for None or a requirement with nothing set. Raises InvalidOption (a ValueError, code invalid) for a bad
@@ -48,8 +48,8 @@ def privacy_header(privacy: Privacy | None) -> str:
     return ", ".join(items)
 
 
-def privacy_from_header(value: str) -> Privacy | None:
-    """The Privacy an X-Bobr-Privacy header holds; None for "". Raises InvalidOption for an item it cannot read, so
+def privacy_from_header(value: str) -> PrivacyNeed | None:
+    """The PrivacyNeed an X-Bobr-Privacy header holds; None for "". Raises InvalidOption for an item it cannot read, so
     a requirement this SDK does not know is never dropped."""
     zdr = no_training = False
     regions: list[str] = []
@@ -66,7 +66,7 @@ def privacy_from_header(value: str) -> Privacy | None:
             )
     if not (zdr or no_training or regions):
         return None
-    privacy = Privacy(zdr=zdr, no_training=no_training, regions=tuple(regions))
+    privacy = PrivacyNeed(zdr=zdr, no_training=no_training, regions=tuple(regions))
     privacy_header(privacy)  # the same checks as a requirement given to call()
     return privacy
 
@@ -140,7 +140,8 @@ def tenant_keys_set(
     key: str,
     *,
     verify: bool = True,
-    privacy: Privacy | None = None,
+    privacy: PrivacyNeed | None = None,
+    evidence: str | None = None,
     mode: str | None = None,
     dry_run: bool = False,
     reason: str | None = None,
@@ -150,16 +151,19 @@ def tenant_keys_set(
     The key goes only in this request's body: the SDK keeps no copy and never puts it in an error.
     """
     body: dict[str, Any] = {"key": key, "verify": verify}
-    if mode:  # none: bobr's default, fallback
+    if mode:  # none keeps the replaced key's mode; a first key gets fallback
         body["mode"] = mode
-    if privacy is not None:  # the tenant's claims for its account (VendorPrivacy): a claim that holds account-wide
+    if privacy is not None or evidence:  # the tenant's claims for its account (VendorPrivacy), each account-wide
+        p = privacy if privacy is not None else PrivacyNeed()
         claims: dict[str, Any] = {}
-        if privacy.zdr:
+        if p.zdr:
             claims["zdr"] = "account"
-        if privacy.no_training:
+        if p.no_training:
             claims["no_training"] = "account"
-        if privacy.regions:
-            claims["regions"] = list(privacy.regions)
+        if p.regions:
+            claims["regions"] = list(p.regions)
+        if evidence:  # why the account has its claims: bobr refuses a zdr or no_training claim without it
+            claims["evidence"] = evidence
         body["privacy"] = claims
     try:
         return (yield from _admin(state, "PUT", _keys_path(tenant, vendor), body=body, dry_run=dry_run, reason=reason))
