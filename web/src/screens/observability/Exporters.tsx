@@ -14,6 +14,7 @@ import {
 import { DeletePanel, FormPanel, ReasonField, TestLine, useSendTest, useWrite } from './parts';
 
 const CONTENT: [string, string][] = [['ref', 'a link to the stored text'], ['none', 'no text'], ['full', 'the text itself']];
+const CONTENT_LINE: Record<string, string> = Object.fromEntries(CONTENT);
 
 export function Exporters({ o }: { o: Obs }) {
   const admin = can(useSession(), 'admin');
@@ -69,9 +70,9 @@ function ExporterRow({ name, spec, health, admin, onEdit, onDelete }: {
         <Status tone={tone} className="obs-st">{spec.disabled ? 'Off' : TONE_LABEL[tone]}</Status>
         <span className="obs-url mono" title={spec.endpoint}>{spec.endpoint}</span>
         <span className="obs-meta">
-          <span>{spec.protocol ?? 'http/protobuf'}</span>
-          <span>{spec.content ?? 'ref'}</span>
-          <span>{percent(spec.sample || 1)}</span>
+          <span title="Protocol">{spec.protocol ?? 'http/protobuf'}</span>
+          <span title={`Content: ${CONTENT_LINE[spec.content ?? 'ref'] ?? spec.content}`}>Content {spec.content ?? 'ref'}</span>
+          <span title="The share of clean calls kept">Sample {percent(spec.sample || 1)}</span>
         </span>
         {admin && (
           <span className="obs-acts">

@@ -5,14 +5,12 @@ package store_test
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"reflect"
 	"testing"
 	"time"
 
 	"github.com/Ken-Technology/bobr/internal/core"
-	"github.com/Ken-Technology/bobr/internal/store"
 	"github.com/Ken-Technology/bobr/internal/testdb"
 )
 
@@ -121,20 +119,5 @@ func TestAdaptersMigration(t *testing.T) {
 	}
 	if facts != "{}" || counted || audioIn != 0 || imageIn != 0 || audioOut != 0 || imageOut != 0 {
 		t.Errorf("defaults: facts %s, units_counted %v, counts %d %d %d %d", facts, counted, audioIn, imageIn, audioOut, imageOut)
-	}
-}
-
-// The verdict store methods answer store.ErrNotBuilt until tasks 06 and 21 fill them: task 06 built
-// InsertVerdicts, ListVerdicts and SweepVerdicts.
-func TestAdaptersVerdictStubs(t *testing.T) {
-	ctx := context.Background()
-	st := testdb.Store(t)
-	_, dailyErr := st.ListVerdictDaily(ctx, core.VerdictFilter{Project: "demo"})
-	for name, err := range map[string]error{
-		"ListVerdictDaily": dailyErr,
-	} {
-		if !errors.Is(err, store.ErrNotBuilt) {
-			t.Errorf("%s: %v, want store.ErrNotBuilt", name, err)
-		}
 	}
 }

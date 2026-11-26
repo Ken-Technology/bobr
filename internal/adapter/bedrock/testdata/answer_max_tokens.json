@@ -1,0 +1,52 @@
+{
+  "status": 200,
+  "headers": {
+    "x-amzn-RequestId": "7a1d2c3e-1111-4a5b-9c0d-5e6f7a8b9c0d",
+    "Content-Type": "application/json"
+  },
+  "body": {
+    "output": {
+      "message": {
+        "role": "assistant",
+        "content": [
+          {
+            "text": "Once upon a time"
+          }
+        ]
+      }
+    },
+    "stopReason": "max_tokens",
+    "usage": {
+      "inputTokens": 30,
+      "outputTokens": 512,
+      "totalTokens": 542
+    },
+    "metrics": {
+      "latencyMs": 345
+    }
+  },
+  "answer": {
+    "id": "7a1d2c3e-1111-4a5b-9c0d-5e6f7a8b9c0d",
+    "vendor_model": "anthropic.claude-x-v1:0",
+    "finish_reason": "length",
+    "format": "bedrock",
+    "usage": {
+      "input_tokens": 30,
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "output_tokens": 512,
+      "raw": {
+        "inputTokens": 30,
+        "outputTokens": 512,
+        "totalTokens": 542
+      }
+    },
+    "content": [
+      {
+        "type": "text",
+        "text": "Once upon a time"
+      }
+    ]
+  },
+  "error_kind": ""
+}

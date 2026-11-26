@@ -4,10 +4,14 @@
 import { readFileSync, statSync } from "node:fs";
 import { rename, rm, writeFile } from "node:fs/promises";
 import { callDirect, planDirect } from "./direct.js";
-import { BobrError, NoAnswer, sendable } from "./errors.js";
+import { BobrError, FINAL_CODES, NoAnswer, sendable } from "./errors.js";
 import { cacheControl, chatBody, errorFrom, headerResult, isObject, readJson, readResult, readUsage, sse } from "./openai.js";
+import { Picks, privacyHeader, TenantKeys, type AdminSend, type AuditOptions } from "./tenancy.js";
 import { withTrace } from "./trace.js";
-import type { BobrOptions, CallRequest, CallResult, LedgerRow, OutcomeInput, OutcomeResult, ReportResult, ResolveQuery, Resolved, StreamEvent } from "./types.js";
+import type {
+  BobrOptions, BudgetCheck, BudgetCheckQuery, CallRequest, CallResult, LedgerRow, OutcomeInput, OutcomeResult, ReportResult, ResolveQuery, Resolved,
+  StreamEvent,
+} from "./types.js";
 import { uuidv7 } from "./uuid.js";
 
 const maxQueue = 1000; // R11: past this, the oldest row is dropped
@@ -28,6 +32,16 @@ function proxyAnswered(res: Response): boolean {
   return (res.status === 502 || res.status === 503 || res.status === 504) && !res.headers.get("x-bobr-call-id");
 }
 
+// proxyDown is proxyAnswered with the final codes: it reads the answer's body first, and one with a final code is
+// bobr's own error, thrown as R4 reads it, never a fallback. bobr's tenant_key_rejected should carry X-Bobr-Call-Id,
+// but if it does not, a fallback would send the tenant's prompt on the app's vendor key.
+async function proxyDown(res: Response): Promise<boolean> {
+  if (!proxyAnswered(res)) return false;
+  const err = await errorFrom(res);
+  if (FINAL_CODES.has(err.code)) throw err;
+  return true;
+}
+
 // badRow is the row of a request of count rows that a 400 answer's message "calls[N]: ..." names (R11).
 function badRow(body: string, count: number): number | undefined {
   let answer: unknown;
@@ -42,9 +56,16 @@ function badRow(body: string, count: number): number | undefined {
   return n < count ? n : undefined;
 }
 
-// cacheKey is R7's key: the four whole values joined by a separator none of them can hold.
-function cacheKey(operation: string, tenant = "", entity = "", variant = ""): string {
-  return `${operation}\u0000${tenant}\u0000${entity}\u0000${variant}`;
+// cacheKey is R7's key: the four whole values joined by a separator none of them can hold, then the pick and the
+// privacy requirement's header form only when either is set, so a config file of four-value keys keeps working.
+function cacheKey(operation: string, tenant = "", entity = "", variant = "", pick = "", privacy = ""): string {
+  const key = `${operation}\u0000${tenant}\u0000${entity}\u0000${variant}`;
+  return pick || privacy ? `${key}\u0000${pick}\u0000${privacy}` : key;
+}
+
+// callKey is the cache key of a call's config: its scope, pick and privacy requirement.
+function callKey(req: CallRequest): string {
+  return cacheKey(req.operation, req.tenant, req.entity, req.variant, req.pick, privacyHeader(req.privacy));
 }
 
 // readJsonFile is a file's JSON, or undefined when the file is missing, unreadable or not JSON (R12). Off
@@ -71,8 +92,8 @@ async function replaceFile(path: string, data: string): Promise<void> {
   }
 }
 
-// Bobr is a thin client for one bobr gateway: call, stream, resolve, report and flush, with the
-// fallback to the operation's first vendor when the gateway is down. See sdk/testcases/README.md.
+// Bobr is a thin client for one bobr gateway: call, stream, resolve, report, flush, outcome and checkBudgets, with
+// the fallback to the operation's first vendor when the gateway is down. See sdk/testcases/README.md.
 export class Bobr {
   private readonly url: string;
   private readonly key: string;
@@ -90,6 +111,11 @@ export class Bobr {
   private savingQueue: Promise<void> = Promise.resolve(); // the last write of the queue file
   private queueWriteWaits = false; // savingQueue has not started yet, so it will hold every row queued now
 
+  // tenantKeys sets, lists and revokes tenants' own vendor keys; picks stores, lists and deletes picks. Each sends one
+  // request to bobr's admin API with the client's key: never retried, never sent to a vendor.
+  readonly tenantKeys: TenantKeys;
+  readonly picks: Picks;
+
   // The constructor throws a TypeError when the URL is not one fetch can send to (see sendable): every
   // request would fail before it went out, and the client would take that for a gateway that is down.
   constructor(opts: BobrOptions = {}) {
@@ -106,6 +132,9 @@ export class Bobr {
     this.queuePath = this.configPath && `${this.configPath}.queue`;
     this.fetch = opts.fetch ?? ((input, init) => globalThis.fetch(input, init));
     this.load();
+    const admin: AdminSend = (method, path, query, body, audit) => this.admin(method, path, query, body, audit);
+    this.tenantKeys = new TenantKeys(admin);
+    this.picks = new Picks(admin);
   }
 
   // call sends one chat call through the gateway (R2), or straight to the first vendor when the
@@ -113,7 +142,7 @@ export class Bobr {
   async call(req: CallRequest): Promise<CallResult> {
     req = await withTrace(req); // R15: the active span's trace context, read in the caller's async context
     const res = await this.chat(req, false);
-    if (res instanceof NoAnswer || proxyAnswered(res)) return this.fallback(req, res);
+    if (res instanceof NoAnswer || (await proxyDown(res))) return this.fallback(req, res);
     if (res.status !== 200) throw await errorFrom(res);
     const json = await readJson(res);
     if (!isObject(json)) {
@@ -130,7 +159,7 @@ export class Bobr {
   async *stream(req: CallRequest): AsyncGenerator<StreamEvent, void, undefined> {
     req = await withTrace(req); // R15: read when the stream starts, on the consumer's first next()
     const res = await this.chat(req, true);
-    if (res instanceof NoAnswer || proxyAnswered(res)) {
+    if (res instanceof NoAnswer || (await proxyDown(res))) {
       const result = await this.fallback(req, res);
       if (result.text !== "") yield { text: result.text };
       yield { result };
@@ -163,8 +192,10 @@ export class Bobr {
 
   // resolveWith is resolve, with a signal that also ends the read of the answer's body.
   private async resolveWith(q: ResolveQuery, signal?: AbortSignal): Promise<Resolved> {
+    const privacy = privacyHeader(q.privacy);
     const query = new URLSearchParams({ operation: q.operation, type: "chat" });
-    for (const k of ["model", "tenant", "entity"] as const) if (q[k]) query.set(k, q[k]);
+    for (const k of ["model", "tenant", "entity", "pick"] as const) if (q[k]) query.set(k, q[k]);
+    if (privacy) query.set("privacy", privacy);
     if (q.variant) query.set("variant", q.variant);
     else query.set("fallback", "true");
     const res = await this.send(`${this.url}/admin/v1/resolve?${query}`, { method: "GET", headers: this.headers(false) }, signal);
@@ -172,7 +203,7 @@ export class Bobr {
     if (res.status !== 200) throw await errorFrom(res);
     const resolved = await readJson(res);
     if (!isObject(resolved)) throw new BobrError("bad_response", "bobr's resolve answer is not a JSON object", 200);
-    this.cache.set(cacheKey(q.operation, q.tenant, q.entity, q.variant), { resolved: resolved as unknown as Resolved, at: Date.now() });
+    this.cache.set(cacheKey(q.operation, q.tenant, q.entity, q.variant, q.pick, privacy), { resolved: resolved as unknown as Resolved, at: Date.now() });
     await this.save();
     void this.post();
     return resolved as unknown as Resolved;
@@ -231,8 +262,24 @@ export class Bobr {
     return this.queue.length;
   }
 
+  // checkBudgets asks bobr how its budgets would treat one call of the operation now (R17): the buckets the call
+  // would add to, what each has left, and whether bobr would admit it. It returns bobr's answer as sent, or fails
+  // by R4. It is sent once (R13), never falls back (a check needs bobr) and posts no queued rows.
+  async checkBudgets(q: BudgetCheckQuery): Promise<BudgetCheck> {
+    const query = new URLSearchParams({ operation: q.operation });
+    if (q.tenant) query.set("tenant", q.tenant);
+    if (q.entity) query.set("entity", q.entity);
+    const res = await this.send(`${this.url}/admin/v1/budget-check?${query}`, { method: "GET", headers: this.headers(false) });
+    if (res instanceof NoAnswer) throw this.unreachable(res);
+    if (res.status !== 200) throw await errorFrom(res);
+    const check = await readJson(res);
+    if (!isObject(check)) throw new BobrError("bad_response", "bobr's budget check answer is not a JSON object", 200);
+    return check as unknown as BudgetCheck;
+  }
+
   // chat sends the call of R2, or of R3 when stream is true.
   private chat(req: CallRequest, stream: boolean): Promise<Response | NoAnswer> {
+    const privacy = privacyHeader(req.privacy); // a bad region throws before anything is sent
     const body = chatBody(req);
     const headers = this.headers(true);
     if (stream) {
@@ -245,6 +292,7 @@ export class Bobr {
       "X-Bobr-Tenant": req.tenant, "X-Bobr-Entity": req.entity, "X-Bobr-Unit": req.unit, "X-Bobr-Session": req.session,
       "X-Bobr-Run": req.run, traceparent: req.traceparent, "X-Bobr-Variant": req.variant,
       tracestate: req.traceparent ? req.tracestate : undefined, // never without a traceparent (R15)
+      "X-Bobr-Pick": req.pick, "X-Bobr-Privacy": privacy,
       "X-Bobr-Cache-Control": cacheControl(req.cache), // "" when nothing is set: not sent
     };
     for (const [h, v] of Object.entries(scope)) if (v) headers[h] = v;
@@ -284,6 +332,27 @@ export class Bobr {
     return new BobrError("gateway_unreachable", `bobr at ${this.url} did not answer (${res.why()})`, 0);
   }
 
+  // admin sends one request to bobr's admin API for the tenancy helpers: once (R13), never to a vendor, never
+  // queued, cached or logged. A write (audit set) without a reason is refused before anything is sent. It answers
+  // bobr's JSON as bobr sent it, or throws R4's error; no answer is gateway_unreachable.
+  private async admin(method: string, path: string, query: Record<string, string | undefined>, body?: unknown, audit?: AuditOptions): Promise<unknown> {
+    if (audit && !audit.reason?.trim()) throw new BobrError("invalid", "a reason is required", 0);
+    const q = new URLSearchParams();
+    for (const [k, v] of Object.entries(query)) if (v !== undefined) q.set(k, v);
+    if (audit?.dryRun) q.set("dry_run", "true");
+    const headers = this.headers(body !== undefined);
+    if (audit) headers["X-Bobr-Reason"] = audit.reason;
+    if (audit?.onBehalfOf) headers["X-Bobr-On-Behalf-Of"] = audit.onBehalfOf;
+    const search = String(q) ? `?${q}` : "";
+    const init: RequestInit = { method, headers, ...(body !== undefined ? { body: JSON.stringify(body) } : {}) };
+    const res = await this.send(`${this.url}${path}${search}`, init);
+    if (res instanceof NoAnswer) throw this.unreachable(res);
+    if (res.status < 200 || res.status > 299) throw await errorFrom(res);
+    const json = await readJson(res);
+    if (!isObject(json)) throw new BobrError("bad_response", "bobr's answer is not a JSON object", res.status);
+    return json;
+  }
+
   // fallback is R8: the gateway is down (R5), so the call goes to the first vendor of the cached
   // config, and its row is queued either way.
   private async fallback(req: CallRequest, res: Response | NoAnswer): Promise<CallResult> {
@@ -292,9 +361,9 @@ export class Bobr {
       why = `bobr at ${this.url} did not answer (${res.why()})`;
     } else {
       why = `bobr at ${this.url} answered ${res.status} with no X-Bobr-Call-Id`;
-      res.body?.cancel().catch(() => {});
+      if (!res.bodyUsed) res.body?.cancel().catch(() => {}); // proxyDown has usually read it
     }
-    const cached = this.cache.get(cacheKey(req.operation, req.tenant, req.entity, req.variant));
+    const cached = this.cache.get(callKey(req));
     const plan = planDirect(cached?.resolved, this.vendorKeys, req, why);
     const out = await callDirect(plan, req, (url, init) => this.send(url, init, req.signal));
     await this.enqueue(out.row); // the row is in the queue file before the call returns (R12)
@@ -308,13 +377,13 @@ export class Bobr {
   // call's: the caller may abort once the call returned. The client's timeout bounds it whole, the read of
   // the answer's body included, so flush never waits on a resolve that stalled.
   private afterCall(req: CallRequest): void {
-    const key = cacheKey(req.operation, req.tenant, req.entity, req.variant);
+    const key = callKey(req);
     const cached = this.cache.get(key);
     if (!this.refreshing.has(key) && (!cached || Date.now() - cached.at > this.resolveTtlMs)) {
-      const { operation, model, tenant, entity, variant } = req;
+      const { operation, model, tenant, entity, variant, pick, privacy } = req;
       const timer = new AbortController();
       const t = setTimeout(() => timer.abort(), Math.min(this.timeoutMs, 2 ** 31 - 1)); // setTimeout's limit
-      const refresh = this.resolveWith({ operation, model, tenant, entity, variant }, timer.signal)
+      const refresh = this.resolveWith({ operation, model, tenant, entity, variant, pick, privacy }, timer.signal)
         .then(() => {}, () => {}) // a failed refresh keeps the old config
         .finally(() => {
           clearTimeout(t);
