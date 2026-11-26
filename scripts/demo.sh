@@ -14,7 +14,9 @@
 # Its secrets and the admin key live in .bobr-demo/ in the repo root. The compose
 # project is COMPOSE_PROJECT_NAME, bobr-demo by default: never the root
 # compose.yaml's own name, bobr, so down -v cannot remove the volumes of a real
-# bobr started from the same checkout.
+# bobr started from the same checkout. BOBR_PORT and BOBR_FAKE_PORT move bobr and
+# the fake vendor off their ports on this machine, 8080 and 9901
+# (deploy/compose.demo.yaml).
 
 set -eu
 
@@ -78,7 +80,7 @@ up)
 	echo
 	echo "The demo is up. Copy this line into your shell:"
 	echo
-	echo "export BOBR_URL=http://localhost:${BOBR_PORT:-8080} BOBR_KEY=\$(cat .bobr-demo/admin.key) BOBR_FAKE_URL=http://localhost:9901"
+	echo "export BOBR_URL=http://localhost:${BOBR_PORT:-8080} BOBR_KEY=\$(cat .bobr-demo/admin.key) BOBR_FAKE_URL=http://localhost:${BOBR_FAKE_PORT:-9901}"
 	;;
 stop | start)
 	[ $# -eq 2 ] || usage

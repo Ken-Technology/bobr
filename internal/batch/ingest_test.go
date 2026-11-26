@@ -535,7 +535,8 @@ func TestSettleOnce(t *testing.T) {
 	failed := &recAdmitter{}
 	h = newSched(t, `{}`, func(p *api.Parts) { p.Admitter = failed })
 	h.mem.submitErr = &core.VendorError{Kind: core.ErrServer, HTTPStatus: 500, Message: "upstream broke"}
-	job = h.start(t, replySpec, chatRows("a", "b")...)
+	// Batch only: on every lane the rows would fail over to fake-a@sync, whose own Settle could land before the check.
+	job = h.start(t, batchOnlySpec, chatRows("a", "b")...)
 	h.round(t)
 	h.nextTick()
 	h.round(t)
