@@ -1,0 +1,817 @@
+// Copyright 2026 The bobr Authors
+// SPDX-License-Identifier: Apache-2.0
+
+package cli
+
+import (
+	"bufio"
+	"bytes"
+	"context"
+	"encoding/base64"
+	"encoding/hex"
+	"encoding/json"
+	"io"
+	"math"
+	"net"
+	"net/http"
+	neturl "net/url"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"regexp"
+	"runtime"
+	"strconv"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/Ken-Technology/bobr/internal/testdb"
+)
+
+// No test here calls t.Parallel: they replace newPostgresRunner and openBrowser.
+
+// upBuffer is a buffer two goroutines can share.
+type upBuffer struct {
+	mu sync.Mutex
+	b  bytes.Buffer
+}
+
+func (u *upBuffer) Write(p []byte) (int, error) {
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	return u.b.Write(p)
+}
+
+func (u *upBuffer) String() string {
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	return u.b.String()
+}
+
+// upRun is one `bobr up` running through Main in a goroutine.
+type upRun struct {
+	stdout, stderr *upBuffer
+	cancel         context.CancelFunc
+	done           chan struct{}
+	code           int
+}
+
+// startUp runs `bobr up args...` with vars as its whole environment, and stops it when the test ends.
+func startUp(t *testing.T, vars map[string]string, args ...string) *upRun {
+	t.Helper()
+	ctx, cancel := context.WithCancel(context.Background())
+	r := &upRun{stdout: &upBuffer{}, stderr: &upBuffer{}, cancel: cancel, done: make(chan struct{})}
+	env := Env{Args: append([]string{"up"}, args...), Getenv: func(k string) string { return vars[k] },
+		Stdin: strings.NewReader(""), Stdout: r.stdout, Stderr: r.stderr, Version: "test"}
+	go func() {
+		r.code = Main(ctx, env)
+		close(r.done)
+	}()
+	t.Cleanup(func() {
+		cancel()
+		select {
+		case <-r.done:
+		case <-time.After(2 * time.Minute):
+			t.Errorf("bobr up did not stop within 2 minutes\nstderr: %s", r.stderr)
+		}
+	})
+	return r
+}
+
+// waitFor waits until stdout holds want, and fails the test when bobr up exits first or within limit.
+func (r *upRun) waitFor(t *testing.T, want string, limit time.Duration) string {
+	t.Helper()
+	deadline := time.Now().Add(limit)
+	for {
+		if out := r.stdout.String(); strings.Contains(out, want) {
+			return out
+		}
+		select {
+		case <-r.done:
+			t.Fatalf("bobr up exited %d before printing %q\nstdout: %s\nstderr: %s", r.code, want, r.stdout, r.stderr)
+		case <-time.After(20 * time.Millisecond):
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("bobr up printed no %q within %s\nstdout: %s\nstderr: %s", want, limit, r.stdout, r.stderr)
+		}
+	}
+}
+
+// exit waits for bobr up to exit, at most limit, and returns its exit code.
+func (r *upRun) exit(t *testing.T, limit time.Duration) int {
+	t.Helper()
+	select {
+	case <-r.done:
+		return r.code
+	case <-time.After(limit):
+		t.Fatalf("bobr up did not exit within %s\nstdout: %s\nstderr: %s", limit, r.stdout, r.stderr)
+		return -1
+	}
+}
+
+// stop cancels bobr up, as Ctrl-C does, and expects exit 0.
+func (r *upRun) stop(t *testing.T) {
+	t.Helper()
+	r.cancel()
+	if code := r.exit(t, 2*time.Minute); code != ExitOK {
+		t.Fatalf("bobr up after the cancel: exit %d, want 0\nstderr: %s", code, r.stderr)
+	}
+}
+
+// fakePostgres is a postgresRunner on the shared test Postgres: one empty database per container name,
+// made on its first Start.
+type fakePostgres struct {
+	t             *testing.T
+	mu            sync.Mutex
+	dbs           map[string]string
+	starts, stops int
+}
+
+func (f *fakePostgres) Check(context.Context) error { return nil }
+
+func (f *fakePostgres) Exists(_ context.Context, container, _ string) (bool, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	_, ok := f.dbs[container]
+	return ok, nil
+}
+
+func (f *fakePostgres) Start(_ context.Context, container, _, _ string) (string, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.starts++
+	if u, ok := f.dbs[container]; ok {
+		return u, nil
+	}
+	u := testdb.NewEmpty(f.t)
+	f.dbs[container] = u
+	return u, nil
+}
+
+func (f *fakePostgres) Stop(context.Context, string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.stops++
+	return nil
+}
+
+func (f *fakePostgres) counts() (starts, stops int) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.starts, f.stops
+}
+
+// useFakePostgres puts a fakePostgres in place of Docker until the test ends.
+func useFakePostgres(t *testing.T) *fakePostgres {
+	f := &fakePostgres{t: t, dbs: map[string]string{}}
+	old := newPostgresRunner
+	newPostgresRunner = func(Env) postgresRunner { return f }
+	t.Cleanup(func() { newPostgresRunner = old })
+	return f
+}
+
+// browserCalls replaces openBrowser with a recorder until the test ends, so no test opens a browser.
+type browserCalls struct {
+	mu   sync.Mutex
+	urls []string
+}
+
+func (b *browserCalls) got() []string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return append([]string(nil), b.urls...)
+}
+
+func recordBrowser(t *testing.T) *browserCalls {
+	b := &browserCalls{}
+	old := openBrowser
+	openBrowser = func(u string) error {
+		b.mu.Lock()
+		defer b.mu.Unlock()
+		b.urls = append(b.urls, u)
+		return nil
+	}
+	t.Cleanup(func() { openBrowser = old })
+	return b
+}
+
+// upFixture is one local start's folder, HOME and port.
+type upFixture struct {
+	home, dir string
+	port      int
+	vars      map[string]string // HOME only, so the test's own BOBR_* variables do not reach bobr up
+}
+
+func newUpFixture(t *testing.T) *upFixture {
+	home := t.TempDir()
+	return &upFixture{home: home, dir: filepath.Join(t.TempDir(), "bobr"), port: upFreePort(t), vars: map[string]string{"HOME": home}}
+}
+
+// args are --dir and --port, then extra.
+func (f *upFixture) args(extra ...string) []string {
+	return append([]string{"--dir", f.dir, "--port", strconv.Itoa(f.port)}, extra...)
+}
+
+func (f *upFixture) base() string { return "http://127.0.0.1:" + strconv.Itoa(f.port) }
+
+// up starts bobr up with --no-open and waits until it runs.
+func (f *upFixture) up(t *testing.T, extra ...string) (*upRun, string) {
+	t.Helper()
+	r := startUp(t, f.vars, f.args(append([]string{"--no-open"}, extra...)...)...)
+	return r, r.waitFor(t, "bobr is running", time.Minute)
+}
+
+func upFreePort(t *testing.T) int {
+	t.Helper()
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ln.Close()
+	return ln.Addr().(*net.TCPAddr).Port
+}
+
+// upCLI runs one bobr command through Main with vars as its environment.
+func upCLI(t *testing.T, vars map[string]string, args ...string) (stdout, stderr string, code int) {
+	t.Helper()
+	var out, errOut bytes.Buffer
+	code = Main(context.Background(), Env{Args: args, Getenv: func(k string) string { return vars[k] },
+		Stdin: strings.NewReader(""), Stdout: &out, Stderr: &errOut, Version: "test"})
+	return out.String(), errOut.String(), code
+}
+
+func upMustCLI(t *testing.T, vars map[string]string, args ...string) string {
+	t.Helper()
+	out, errOut, code := upCLI(t, vars, args...)
+	if code != ExitOK {
+		t.Fatalf("bobr %s: exit %d\nstderr: %s\nstdout: %s", strings.Join(args, " "), code, errOut, out)
+	}
+	return out
+}
+
+// upRequest sends one request with the key and returns the status and the body.
+func upRequest(t *testing.T, method, url, key, body string) (int, []byte) {
+	t.Helper()
+	var rd io.Reader
+	if body != "" {
+		rd = strings.NewReader(body)
+	}
+	req, err := http.NewRequest(method, url, rd)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set("Authorization", "Bearer "+key)
+	if body != "" {
+		req.Header.Set("Content-Type", "application/json")
+	}
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatalf("%s %s: %v", method, url, err)
+	}
+	defer resp.Body.Close()
+	b, _ := io.ReadAll(resp.Body)
+	return resp.StatusCode, b
+}
+
+// callHello makes a native call to demo.hello and expects 200.
+func callHello(t *testing.T, base, key string) {
+	t.Helper()
+	status, body := upRequest(t, http.MethodPost, base+"/v1/calls", key,
+		`{"operation":"demo.hello","request":{"messages":[{"role":"user","content":[{"type":"text","text":"Hello"}]}]}}`)
+	if status != http.StatusOK {
+		t.Fatalf("POST /v1/calls demo.hello: %d %s", status, body)
+	}
+}
+
+type upCallRow struct {
+	Operation string  `json:"operation"`
+	Source    string  `json:"source"`
+	CostUSD   float64 `json:"cost_usd"`
+}
+
+// waitCalls runs bobr calls list --json until it shows at least n rows, for up to 5 seconds: the ledger
+// writes off the call path.
+func waitCalls(t *testing.T, vars map[string]string, n int) []upCallRow {
+	t.Helper()
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		var page struct {
+			Calls []upCallRow `json:"calls"`
+		}
+		out := upMustCLI(t, vars, "calls", "list", "--json")
+		if err := json.Unmarshal([]byte(out), &page); err != nil {
+			t.Fatalf("calls list --json: %v\n%s", err, out)
+		}
+		if len(page.Calls) >= n || time.Now().After(deadline) {
+			if len(page.Calls) != n {
+				t.Fatalf("calls list shows %d rows, want %d: %s", len(page.Calls), n, out)
+			}
+			return page.Calls
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+}
+
+// upGoBin is the go binary of the toolchain running the tests: GOROOT's when it is known (a -trimpath
+// build has none), else go on PATH.
+func upGoBin() string {
+	if root := runtime.GOROOT(); root != "" {
+		return filepath.Join(root, "bin", "go")
+	}
+	return "go"
+}
+
+// upRepoRoot is the folder of go env GOMOD.
+func upRepoRoot(t *testing.T) string {
+	t.Helper()
+	out, err := exec.Command(upGoBin(), "env", "GOMOD").Output()
+	if err != nil || strings.TrimSpace(string(out)) == "" {
+		t.Fatalf("go env GOMOD: %v %s", err, out)
+	}
+	return filepath.Dir(strings.TrimSpace(string(out)))
+}
+
+// fakevendorOnPath builds the fakevendor binary, from the package make build builds bin/fakevendor from,
+// into a folder it puts first on the PATH. The test binary's own folder holds none, so bobr up finds this one.
+func fakevendorOnPath(t *testing.T) {
+	t.Helper()
+	dir := t.TempDir()
+	cmd := exec.Command(upGoBin(), "build", "-o", filepath.Join(dir, "fakevendor"), "./internal/fakevendor/cmd/fakevendor")
+	cmd.Dir = upRepoRoot(t)
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("go build fakevendor: %v\n%s", err, out)
+	}
+	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+}
+
+var (
+	upStoreLine = regexp.MustCompile(`(?m)^Store: Postgres in Docker container (bobr-up-[0-9a-f]{12}), data in volume (bobr-up-[0-9a-f]{12}-data)$`)
+	upKeyLine   = regexp.MustCompile(`(?m)^Admin key \((.*)[,;] shown once\): (bobr_\S+)$`)
+)
+
+// upKey is the admin key the key line of out shows, and what its parentheses say.
+func upKey(t *testing.T, out string) (key, note string) {
+	t.Helper()
+	m := upKeyLine.FindStringSubmatch(out)
+	if m == nil {
+		t.Fatalf("no admin key line in:\n%s", out)
+	}
+	return m[2], m[1]
+}
+
+// Acceptance step 24, first part: the three lines, the key files, the config file, a ready project, a call
+// through the fake vendor and its row; Ctrl-C stops the container and the fakevendor child.
+func TestUpFirstStart(t *testing.T) {
+	fakevendorOnPath(t)
+	pg := useFakePostgres(t)
+	recordBrowser(t)
+	f := newUpFixture(t)
+	r, out := f.up(t, "--fake")
+
+	lines := strings.Split(strings.TrimSuffix(out, "\n"), "\n")
+	if len(lines) != 3 || lines[0] != "bobr is running at http://localhost:"+strconv.Itoa(f.port) {
+		t.Fatalf("stdout:\n%s", out)
+	}
+	m := upStoreLine.FindStringSubmatch(lines[1])
+	wantContainer, wantVolume := upNames(f.dir)
+	if m == nil || m[1] != wantContainer || m[2] != wantVolume || m[2] != m[1]+"-data" {
+		t.Fatalf("store line %q, want container %s and volume %s", lines[1], wantContainer, wantVolume)
+	}
+	key, note := upKey(t, lines[2])
+	if note != "saved to ~/.config/bobr/config.json" {
+		t.Fatalf("key line %q", lines[2])
+	}
+
+	cfgPath := filepath.Join(f.home, ".config", "bobr", "config.json")
+	raw, err := os.ReadFile(cfgPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var saved fileConfig
+	if err := json.Unmarshal(raw, &saved); err != nil || saved.URL != "http://localhost:"+strconv.Itoa(f.port) || saved.Key != key {
+		t.Fatalf("config file: %s (%v)", raw, err)
+	}
+	for _, p := range []string{cfgPath, filepath.Join(f.dir, "master.key"), filepath.Join(f.dir, "postgres.password")} {
+		if st, err := os.Stat(p); err != nil || st.Mode().Perm() != 0o600 {
+			t.Fatalf("%s: %v %v, want mode 0600", p, st, err)
+		}
+	}
+	mk, _ := os.ReadFile(filepath.Join(f.dir, "master.key"))
+	if b, err := base64.StdEncoding.DecodeString(strings.TrimSpace(string(mk))); err != nil || len(b) != 32 {
+		t.Fatalf("master.key %q is not base64 of 32 bytes", mk)
+	}
+	pw, _ := os.ReadFile(filepath.Join(f.dir, "postgres.password"))
+	if b, err := hex.DecodeString(strings.TrimSpace(string(pw))); err != nil || len(b) != 16 {
+		t.Fatalf("postgres.password %q is not 32 hex digits", pw)
+	}
+
+	status, body := upRequest(t, http.MethodGet, f.base()+"/admin/v1/status", key, "")
+	var st struct {
+		Ready   bool   `json:"ready"`
+		Project string `json:"project"`
+	}
+	if err := json.Unmarshal(body, &st); status != http.StatusOK || err != nil || !st.Ready || st.Project != "default" {
+		t.Fatalf("GET /admin/v1/status: %d %s", status, body)
+	}
+	callHello(t, f.base(), key)
+	if rows := waitCalls(t, f.vars, 1); rows[0].Operation != "demo.hello" {
+		t.Fatalf("calls list: %+v", rows)
+	}
+
+	var vendor struct {
+		Spec struct {
+			BaseURL string `json:"base_url"`
+		} `json:"spec"`
+	}
+	if err := json.Unmarshal([]byte(upMustCLI(t, f.vars, "get", "vendor", "fake", "--json")), &vendor); err != nil {
+		t.Fatal(err)
+	}
+	fv, err := neturl.Parse(vendor.Spec.BaseURL)
+	if err != nil || fv.Hostname() != "127.0.0.1" || fv.Path != "/v1" {
+		t.Fatalf("vendor fake base_url %q", vendor.Spec.BaseURL)
+	}
+
+	r.stop(t)
+	if starts, stops := pg.counts(); starts != 1 || stops != 1 {
+		t.Fatalf("Start %d times and Stop %d times, want 1 and 1", starts, stops)
+	}
+	if !strings.Contains(r.stderr.String(), "bobr up: stopped; container "+wantContainer+" is stopped and volume "+wantVolume+" keeps the data") {
+		t.Fatalf("no stop line on stderr:\n%s", r.stderr)
+	}
+	if c, err := net.DialTimeout("tcp", fv.Host, time.Second); err == nil {
+		c.Close()
+		t.Fatalf("the fakevendor child at %s still answers after bobr up stopped", fv.Host)
+	}
+}
+
+// Acceptance step 24, last part: a second bobr up on the same folder exits 1 at once.
+func TestUpSecondProcessExits(t *testing.T) {
+	pg := useFakePostgres(t)
+	recordBrowser(t)
+	f := newUpFixture(t)
+	first, _ := f.up(t)
+
+	second := startUp(t, f.vars, "--dir", f.dir, "--port", strconv.Itoa(upFreePort(t)), "--no-open")
+	if code := second.exit(t, 5*time.Second); code != ExitError {
+		t.Fatalf("second bobr up: exit %d, want 1\nstderr: %s", code, second.stderr)
+	}
+	if want := "already running (pid " + strconv.Itoa(os.Getpid()) + ")"; !strings.Contains(second.stderr.String(), want) {
+		t.Fatalf("second bobr up's stderr has no %q:\n%s", want, second.stderr)
+	}
+	if starts, _ := pg.counts(); starts != 1 {
+		t.Fatalf("Start ran %d times, want 1", starts)
+	}
+	first.stop(t)
+}
+
+// Acceptance step 25, first part: a second start keeps the project and the rows, prints no key, and moves
+// vendor fake to the new fakevendor child with the saved key.
+func TestUpRestartKeepsData(t *testing.T) {
+	fakevendorOnPath(t)
+	useFakePostgres(t)
+	recordBrowser(t)
+	f := newUpFixture(t)
+	r, out := f.up(t, "--fake")
+	key, _ := upKey(t, out)
+	callHello(t, f.base(), key)
+	waitCalls(t, f.vars, 1)
+	r.stop(t)
+
+	r, _ = f.up(t, "--fake")
+	status, body := upRequest(t, http.MethodGet, f.base()+"/admin/v1/status", key, "")
+	if status != http.StatusOK || !strings.Contains(string(body), `"project":"default"`) {
+		t.Fatalf("GET /admin/v1/status after the restart: %d %s", status, body)
+	}
+	waitCalls(t, f.vars, 1)
+	callHello(t, f.base(), key)
+	waitCalls(t, f.vars, 2)
+	r.stop(t)
+	if strings.Contains(r.stdout.String(), "Admin key") {
+		t.Fatalf("the restart printed a key:\n%s", r.stdout)
+	}
+}
+
+// A folder whose keys are gone is refused while Docker holds its container or volume, and nothing is written.
+func TestUpRefusesLostKeys(t *testing.T) {
+	pg := useFakePostgres(t)
+	recordBrowser(t)
+	f := newUpFixture(t)
+	r, _ := f.up(t)
+	r.stop(t)
+
+	keyPath := filepath.Join(f.dir, "master.key")
+	if err := os.Remove(keyPath); err != nil {
+		t.Fatal(err)
+	}
+	r = startUp(t, f.vars, f.args("--no-open")...)
+	if code := r.exit(t, 10*time.Second); code != ExitConfig {
+		t.Fatalf("exit %d, want 3\nstderr: %s", code, r.stderr)
+	}
+	container, volume := upNames(f.dir)
+	for _, want := range []string{"docker rm -f " + container, "docker volume rm " + volume} {
+		if !strings.Contains(r.stderr.String(), want) {
+			t.Fatalf("stderr has no %q:\n%s", want, r.stderr)
+		}
+	}
+	if starts, _ := pg.counts(); starts != 1 {
+		t.Fatalf("Start ran %d times, want 1", starts)
+	}
+	if _, err := os.Stat(keyPath); !os.IsNotExist(err) {
+		t.Fatalf("master.key was written again: %v", err)
+	}
+}
+
+// A config file that exists is left as it is, and the key line says so.
+func TestUpKeepsExistingConfig(t *testing.T) {
+	useFakePostgres(t)
+	recordBrowser(t)
+	f := newUpFixture(t)
+	cfgPath := filepath.Join(f.home, ".config", "bobr", "config.json")
+	before := []byte(`{"url": "http://other.example:8080", "key": "bobr_other"}` + "\n")
+	if err := os.MkdirAll(filepath.Dir(cfgPath), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(cfgPath, before, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	r, out := f.up(t)
+	if _, note := upKey(t, out); note != "not saved, because ~/.config/bobr/config.json exists" {
+		t.Fatalf("key line note %q", note)
+	}
+	r.stop(t)
+	if after, _ := os.ReadFile(cfgPath); !bytes.Equal(after, before) {
+		t.Fatalf("config file changed: %s", after)
+	}
+}
+
+// The app opens unless --no-open.
+func TestUpOpensBrowser(t *testing.T) {
+	useFakePostgres(t)
+	browser := recordBrowser(t)
+	f := newUpFixture(t)
+	r := startUp(t, f.vars, f.args()...)
+	r.waitFor(t, "bobr is running", time.Minute)
+	r.stop(t)
+	want := "http://localhost:" + strconv.Itoa(f.port)
+	if got := browser.got(); len(got) != 1 || got[0] != want {
+		t.Fatalf("openBrowser calls %q, want one with %s", got, want)
+	}
+	r, _ = f.up(t)
+	r.stop(t)
+	if got := browser.got(); len(got) != 1 {
+		t.Fatalf("openBrowser ran with --no-open: %q", got)
+	}
+}
+
+// --json prints one JSON value and nothing else on stdout.
+func TestUpJSON(t *testing.T) {
+	useFakePostgres(t)
+	recordBrowser(t)
+	f := newUpFixture(t)
+	r := startUp(t, f.vars, f.args("--no-open", "--json")...)
+	r.waitFor(t, `"url"`, time.Minute)
+	r.stop(t)
+
+	dec := json.NewDecoder(strings.NewReader(r.stdout.String()))
+	var got map[string]any
+	if err := dec.Decode(&got); err != nil {
+		t.Fatalf("stdout is not JSON: %v\n%s", err, r.stdout)
+	}
+	if dec.More() {
+		t.Fatalf("stdout holds more than one JSON value:\n%s", r.stdout)
+	}
+	container, volume := upNames(f.dir)
+	if got["url"] != "http://localhost:"+strconv.Itoa(f.port) || got["container"] != container || got["volume"] != volume ||
+		!strings.HasPrefix(got["admin_key"].(string), "bobr_") || got["config_path"] != filepath.Join(f.home, ".config", "bobr", "config.json") {
+		t.Fatalf("JSON %v", got)
+	}
+}
+
+func TestUpUsage(t *testing.T) {
+	vars := map[string]string{"HOME": t.TempDir()}
+	for _, args := range [][]string{{"--port", "0"}, {"--port", "70000"}, {"--project", "Bad Name"}, {"--no-open", "extra"}, {"extra"}} {
+		if _, errOut, code := upCLI(t, vars, append([]string{"up"}, args...)...); code != ExitUsage {
+			t.Errorf("bobr up %q: exit %d, want 2\nstderr: %s", args, code, errOut)
+		}
+	}
+	out, _, code := upCLI(t, vars, "up", "--help")
+	if code != ExitOK || !strings.Contains(out, "Usage: bobr up [--dir DIR] [--port 8080] [--project default] [--fake] [--no-open] [--json]") {
+		t.Fatalf("bobr up --help: exit %d\n%s", code, out)
+	}
+}
+
+// A port another process holds fails with its address, and the container is stopped.
+func TestUpPortInUse(t *testing.T) {
+	pg := useFakePostgres(t)
+	recordBrowser(t)
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ln.Close()
+	f := newUpFixture(t)
+	f.port = ln.Addr().(*net.TCPAddr).Port
+	r := startUp(t, f.vars, f.args("--no-open")...)
+	if code := r.exit(t, time.Minute); code != ExitError {
+		t.Fatalf("exit %d, want 1\nstderr: %s", code, r.stderr)
+	}
+	if addr := "127.0.0.1:" + strconv.Itoa(f.port); !strings.Contains(r.stderr.String(), addr) {
+		t.Fatalf("stderr does not name %s:\n%s", addr, r.stderr)
+	}
+	if _, stops := pg.counts(); stops != 1 {
+		t.Fatalf("Stop ran %d times, want 1", stops)
+	}
+}
+
+// noKeyFiles fails the test when dir holds master.key or postgres.password.
+func noKeyFiles(t *testing.T, dir string) {
+	t.Helper()
+	for _, name := range []string{"master.key", "postgres.password"} {
+		if _, err := os.Stat(filepath.Join(dir, name)); !os.IsNotExist(err) {
+			t.Errorf("%s exists in %s (%v)", name, dir, err)
+		}
+	}
+}
+
+func TestUpNoFakevendor(t *testing.T) {
+	t.Setenv("PATH", t.TempDir())
+	pg := useFakePostgres(t)
+	recordBrowser(t)
+	f := newUpFixture(t)
+	r := startUp(t, f.vars, f.args("--no-open", "--fake")...)
+	if code := r.exit(t, 10*time.Second); code != ExitConfig {
+		t.Fatalf("exit %d, want 3\nstderr: %s", code, r.stderr)
+	}
+	if want := "--fake needs the fakevendor binary next to bobr or on PATH; it ships in every release archive"; !strings.Contains(r.stderr.String(), want) {
+		t.Fatalf("stderr has no %q:\n%s", want, r.stderr)
+	}
+	if starts, _ := pg.counts(); starts != 0 {
+		t.Fatalf("Start ran %d times, want 0", starts)
+	}
+	noKeyFiles(t, f.dir)
+}
+
+// Acceptance step 25, last part: with no docker on the PATH, bobr up exits 3 and names Docker and bobr serve.
+func TestUpNoDocker(t *testing.T) {
+	t.Setenv("PATH", t.TempDir())
+	recordBrowser(t)
+	f := newUpFixture(t)
+	r := startUp(t, f.vars, f.args("--no-open")...)
+	if code := r.exit(t, 10*time.Second); code != ExitConfig {
+		t.Fatalf("exit %d, want 3\nstderr: %s", code, r.stderr)
+	}
+	for _, want := range []string{"Docker does not answer: docker is not on the PATH", "bobr serve", "BOBR_DATABASE_URL"} {
+		if !strings.Contains(r.stderr.String(), want) {
+			t.Fatalf("stderr has no %q:\n%s", want, r.stderr)
+		}
+	}
+	noKeyFiles(t, f.dir)
+}
+
+// postgresImage is the image the postgres service of compose.yaml pins.
+func TestUpImageMatchesCompose(t *testing.T) {
+	f, err := os.Open("../../compose.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	image, inPostgres := "", false
+	sc := bufio.NewScanner(f)
+	for sc.Scan() {
+		line := sc.Text()
+		switch {
+		case line == "  postgres:":
+			inPostgres = true
+		case inPostgres && strings.HasPrefix(line, "  ") && !strings.HasPrefix(line, "   ") && strings.TrimSpace(line) != "":
+			inPostgres = false // the next service
+		case inPostgres && strings.HasPrefix(strings.TrimSpace(line), "image:"):
+			image = strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(line), "image:"))
+		}
+	}
+	if image == "" {
+		t.Fatal("compose.yaml has no image: line under the postgres service")
+	}
+	if image != postgresImage {
+		t.Fatalf("postgresImage is %s, but compose.yaml's postgres service runs %s", postgresImage, image)
+	}
+}
+
+// The bobr binary never links the fake vendor: --fake runs the fakevendor binary.
+func TestBinaryHasNoFakeVendor(t *testing.T) {
+	cmd := exec.Command(upGoBin(), "list", "-deps", "./cmd/bobr")
+	cmd.Dir = upRepoRoot(t)
+	out, err := cmd.Output()
+	if err != nil {
+		t.Fatalf("go list -deps ./cmd/bobr: %v", err)
+	}
+	for _, line := range strings.Split(string(out), "\n") {
+		if strings.HasSuffix(line, "/internal/fakevendor") || strings.Contains(line, "/internal/fakevendor/") {
+			t.Errorf("./cmd/bobr depends on %s", line)
+		}
+	}
+}
+
+// Acceptance steps 24 and 25 with real Docker: one container and one volume, removed by their names when
+// the test ends.
+func TestUpDocker(t *testing.T) {
+	if os.Getenv("BOBR_TEST_DOCKER") != "1" {
+		t.Skip("BOBR_TEST_DOCKER=1 runs it: it starts a Postgres container")
+	}
+	fakevendorOnPath(t)
+	recordBrowser(t)
+	f := newUpFixture(t)
+	container, volume := upNames(f.dir)
+	t.Cleanup(func() {
+		for _, args := range [][]string{{"rm", "-f", container}, {"volume", "rm", volume}} {
+			if out, err := exec.Command("docker", args...).CombinedOutput(); err != nil {
+				t.Logf("docker %s: %v %s", strings.Join(args, " "), err, out)
+			}
+		}
+	})
+	type upJSON struct {
+		URL       string `json:"url"`
+		Container string `json:"container"`
+		Volume    string `json:"volume"`
+		AdminKey  string `json:"admin_key"`
+	}
+	start := func() (*upRun, upJSON) {
+		r := startUp(t, f.vars, f.args("--no-open", "--fake", "--json")...)
+		// The first start may pull the image.
+		out := r.waitFor(t, `"url"`, 10*time.Minute)
+		var got upJSON
+		if err := json.Unmarshal([]byte(out), &got); err != nil {
+			t.Fatalf("stdout is not JSON: %v\n%s", err, out)
+		}
+		if got.Container != container || got.Volume != volume {
+			t.Fatalf("container %s and volume %s, want %s and %s", got.Container, got.Volume, container, volume)
+		}
+		return r, got
+	}
+
+	r, got := start()
+	if got.AdminKey == "" {
+		t.Fatalf("the first start printed no admin key")
+	}
+	callHello(t, f.base(), got.AdminKey)
+	waitCalls(t, f.vars, 1)
+	r.stop(t)
+	out, err := exec.Command("docker", "container", "inspect", "-f", "{{.State.Running}}", container).Output()
+	if err != nil || strings.TrimSpace(string(out)) != "false" {
+		t.Fatalf("docker container inspect %s: %q %v, want false", container, out, err)
+	}
+
+	r, got = start()
+	if got.AdminKey != "" {
+		t.Fatalf("the second start printed an admin key")
+	}
+	waitCalls(t, f.vars, 1)
+	r.stop(t)
+}
+
+// Acceptance step 26: the registry and the calls of a local start move to another bobr, with the same call
+// count and the same cost to the nano-dollar. The other bobr is a second local start on its own folder,
+// which gets its own empty database.
+func TestMoveToServer(t *testing.T) {
+	fakevendorOnPath(t)
+	useFakePostgres(t)
+	recordBrowser(t)
+	local := newUpFixture(t)
+	r, out := local.up(t, "--fake")
+	key, _ := upKey(t, out)
+	for range 3 {
+		callHello(t, local.base(), key)
+	}
+	rows := waitCalls(t, local.vars, 3)
+	files := t.TempDir()
+	registry, calls := filepath.Join(files, "registry.yaml"), filepath.Join(files, "calls.ndjson")
+	if err := os.WriteFile(registry, []byte(upMustCLI(t, local.vars, "export")), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(calls, []byte(upMustCLI(t, local.vars, "calls", "export", "--since", "30d")), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	r.stop(t)
+
+	other := newUpFixture(t)
+	r, _ = other.up(t)
+	upMustCLI(t, other.vars, "apply", registry)
+	upMustCLI(t, other.vars, "ledger", "import", calls)
+	moved := waitCalls(t, other.vars, 3)
+	r.stop(t)
+
+	nanos := func(rows []upCallRow) (n int64) {
+		for _, r := range rows {
+			n += int64(math.Round(r.CostUSD * 1e9))
+		}
+		return n
+	}
+	for _, row := range moved {
+		if row.Source != "import" {
+			t.Fatalf("a moved row has source %q, want import: %+v", row.Source, moved)
+		}
+	}
+	if a, b := nanos(rows), nanos(moved); a != b || a == 0 {
+		t.Fatalf("cost total %d nano-dollars on the local start and %d on the other bobr; want the same, above 0", a, b)
+	}
+}

@@ -26,7 +26,7 @@ const PromptsDir = "../prompts"
 type Case struct {
 	Name        string            `json:"name"`
 	Description string            `json:"description"`
-	Needs       []string          `json:"needs,omitempty"`       // "batch": the driver must list it in features
+	Needs       []string          `json:"needs,omitempty"`       // "batch", "tracing": the driver must list each in features
 	Key         string            `json:"key,omitempty"`         // "" means the project's admin key
 	VendorKeys  map[string]string `json:"vendor_keys"`           // nil (absent or null) means {"fake-a": "sk-fake-a"}; {} means none. No omitempty: Run re-encodes the case, and omitempty would turn {} into absent
 	ConfigPath  string            `json:"config_path,omitempty"` // sent in the config message when set
@@ -51,6 +51,8 @@ type Step struct {
 	ExpectLedger  *LedgerExpect     `json:"expect_ledger,omitempty"`
 	Admin         *AdminStep        `json:"admin,omitempty"`
 	ExpectScores  *ScoresExpect     `json:"expect_scores,omitempty"`
+	ExpectTrace   *TraceExpect      `json:"expect_trace,omitempty"`
+	ExpectOTLP    *OTLPExpect       `json:"expect_otlp,omitempty"`
 }
 
 // AdminStep is one request the runner sends to bobr itself with the project's admin key and X-Bobr-Reason,
@@ -93,11 +95,31 @@ type LedgerExpect struct {
 	Rows  []any `json:"rows,omitempty"` // newest first
 }
 
-// ScoresExpect is what one call of project demo must hold in scores, read with GET /admin/v1/calls/{id}/scores.
+// ScoresExpect is what one call of project demo must hold in scores, read with GET /admin/v1/calls/{id}/scores,
+// or with TraceID what one trace holds, read with GET /admin/v1/traces/{trace_id}/scores.
 type ScoresExpect struct {
-	CallID string           `json:"call_id"`
-	Count  int              `json:"count"`
-	Scores []map[string]any `json:"scores,omitempty"` // oldest first
+	CallID  string           `json:"call_id"`
+	TraceID string           `json:"trace_id,omitempty"`
+	Count   int              `json:"count"`
+	Scores  []map[string]any `json:"scores,omitempty"` // oldest first
+}
+
+// TraceExpect is what bobr must store of one trace, read with GET /admin/v1/traces/{trace_id}: exactly Spans spans,
+// and for each pattern of Match a span it matches.
+type TraceExpect struct {
+	TraceID string           `json:"trace_id"`
+	Spans   int              `json:"spans"`
+	Match   []map[string]any `json:"match,omitempty"`
+}
+
+// OTLPExpect is what the app's OTLP exporter must have sent of one trace through the gateway: exactly Spans spans,
+// for each pattern of Match a span it matches ({"span_id", "parent_span_id", "name", "attributes": {key: string}}),
+// and no span holding an attribute Absent names.
+type OTLPExpect struct {
+	TraceID string           `json:"trace_id"`
+	Spans   int              `json:"spans"`
+	Absent  []string         `json:"absent,omitempty"`
+	Match   []map[string]any `json:"match,omitempty"`
 }
 
 // Kind returns the step's kind, the name of its one key ("sdk", "gateway", ...), and how many kinds it sets.
@@ -110,6 +132,7 @@ func (s Step) Kind() (kind string, n int) {
 		{"vendor_script", s.VendorScript != nil}, {"expect_vendor", s.ExpectVendor != nil},
 		{"expect_gateway", s.ExpectGateway != nil}, {"expect_ledger", s.ExpectLedger != nil},
 		{"admin", s.Admin != nil}, {"expect_scores", s.ExpectScores != nil},
+		{"expect_trace", s.ExpectTrace != nil}, {"expect_otlp", s.ExpectOTLP != nil},
 	} {
 		if k.set {
 			kind, n = k.name, n+1
@@ -181,8 +204,8 @@ func loadFile(path string) (Case, error) {
 		return c, fmt.Errorf("name %q must match [a-z0-9_]+", c.Name)
 	}
 	for _, n := range c.Needs {
-		if n != "batch" {
-			return c, fmt.Errorf("needs %q: the one feature is batch", n)
+		if n != "batch" && n != "tracing" {
+			return c, fmt.Errorf("needs %q: the features are batch and tracing", n)
 		}
 	}
 	if len(c.Steps) == 0 {
@@ -192,7 +215,7 @@ func loadFile(path string) (Case, error) {
 		kind, n := s.Kind()
 		if n != 1 {
 			return c, fmt.Errorf("step %d sets %d kinds; a step is exactly one of sdk, gateway, sdk_restart, sdk_key, "+
-				"vendor_script, expect_vendor, expect_gateway, expect_ledger, admin, expect_scores", i+1, n)
+				"vendor_script, expect_vendor, expect_gateway, expect_ledger, admin, expect_scores, expect_trace, expect_otlp", i+1, n)
 		}
 		if s.Expect != nil && kind != "sdk" {
 			return c, fmt.Errorf("step %d: expect goes only beside sdk", i+1)
@@ -214,8 +237,10 @@ func loadFile(path string) (Case, error) {
 			return c, fmt.Errorf("step %d: route %q is not \"METHOD /path\"", i+1, s.ExpectGateway.Route)
 		case kind == "admin" && (s.Admin.Method == "" || !strings.HasPrefix(s.Admin.Path, "/")):
 			return c, fmt.Errorf("step %d: admin needs a method and a path starting with /", i+1)
-		case kind == "expect_scores" && s.ExpectScores.CallID == "":
-			return c, fmt.Errorf("step %d: expect_scores needs a call_id", i+1)
+		case kind == "expect_scores" && (s.ExpectScores.CallID == "") == (s.ExpectScores.TraceID == ""):
+			return c, fmt.Errorf("step %d: expect_scores needs a call_id or a trace_id, not both", i+1)
+		case kind == "expect_trace" && s.ExpectTrace.TraceID == "", kind == "expect_otlp" && s.ExpectOTLP.TraceID == "":
+			return c, fmt.Errorf("step %d: %s needs a trace_id", i+1, kind)
 		}
 	}
 	return c, nil
