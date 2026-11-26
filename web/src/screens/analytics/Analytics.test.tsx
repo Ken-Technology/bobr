@@ -5,7 +5,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, screen, waitFor, within } from '@testing-library/react';
 import type { ApiRequest } from '../../api/client';
 import type { FixtureRoute } from '../../fixtures/transport';
-import { renderWithApp } from '../../test/render';
+import { dateShort } from '../../lib/format';
+import { renderSettled, renderWithApp } from '../../test/render';
 import { TRACE_MEASURES } from '../traces/list';
 import type { Column, QueryRow, QuerySpec, SavedView } from './analytics';
 import { fixtures, parseWhere } from './fixtures';
@@ -314,8 +315,10 @@ describe('analytics', () => {
   });
 
   it('draws the open last bucket dashed, so today so far is no drop', async () => {
-    renderWithApp({ routes: fixtures, hash: '#/analytics?range=7d&by=model' });
-    const chart = await screen.findByRole('img', { name: 'Cost by model, last 7 days' });
+    // The fixtures add up two 7-day answers hour by hour; the load settles inside act, so a slow
+    // runner cannot run out a findBy's 1 s first.
+    await renderSettled({ routes: fixtures, hash: '#/analytics?range=7d&by=model' });
+    const chart = screen.getByRole('img', { name: 'Cost by model, last 7 days' });
     const count = (el: Element) => el.getAttribute('points')!.split(' ').length;
     const solid = [...chart.querySelectorAll('polyline[data-series]')];
     const open = [...chart.querySelectorAll('polyline[data-open]')];
@@ -408,8 +411,10 @@ describe('analytics, task 20', () => {
   afterEach(() => vi.useRealTimers());
 
   it('opens on cost by operation', async () => {
-    const { calls } = renderWithApp({ routes: [route(tenRows), viewsRoute([])], hash: '#/analytics' });
-    expect(await screen.findByRole('heading', { name: 'Cost by operation' })).toBeTruthy();
+    // The heading draws before the page sends its queries; reading calls once the load settles
+    // does not race the effect that sends them.
+    const { calls } = await renderSettled({ routes: [route(tenRows), viewsRoute([])], hash: '#/analytics' });
+    expect(screen.getByRole('heading', { name: 'Cost by operation' })).toBeTruthy();
     const first = asked(calls)[0];
     expect(first.measures).toEqual(['cost_usd']);
     expect(first.by).toEqual(['operation']);
@@ -824,8 +829,10 @@ describe('analytics, task 20', () => {
   it('saves a fixed range with since and until', async () => {
     const put: FixtureRoute = { method: 'PUT', path: /^\/admin\/v1\/views\//, reply: () => ({ body: {} }) };
     const { calls, user } = renderWithApp({ routes: [route(tenRows), viewsRoute(), put], hash: '#/analytics?since=2026-11-01T00:00:00Z&until=2026-11-11T00:00:00Z' });
-    await screen.findByRole('img', { name: 'Cost by operation, Nov 1 - Nov 11' });
-    expect(screen.getByText('Nov 1 - Nov 11')).toBeTruthy();
+    // The range reads in local dates: "Nov 1 - Nov 11" in UTC, "Oct 31 - Nov 10" west of it.
+    const range = `${dateShort('2026-11-01T00:00:00Z')} - ${dateShort('2026-11-11T00:00:00Z')}`;
+    await screen.findByRole('img', { name: `Cost by operation, ${range}` });
+    expect(screen.getByText(range)).toBeTruthy();
     expect(asked(calls)[0]).toMatchObject({ since: '2026-11-01T00:00:00Z', until: '2026-11-11T00:00:00Z' });
     await user.click(screen.getByRole('button', { name: 'Save' }));
     const form = screen.getByRole('dialog', { name: 'Save view' });
