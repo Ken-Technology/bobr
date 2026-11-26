@@ -1,0 +1,15 @@
+{
+  "request": {
+    "messages": [{"role": "user", "content": [
+      {"type": "image", "image_url": "https://example.com/images/cat.PNG?size=large"},
+      {"type": "text", "text": "Describe it."}
+    ]}]
+  },
+  "target": {"vendor_model": "gemini-2.5-flash"},
+  "path": "/v1beta/models/gemini-2.5-flash:generateContent",
+  "body": {"contents": [{"role": "user", "parts": [
+    {"fileData": {"mimeType": "image/png", "fileUri": "https://example.com/images/cat.PNG?size=large"}},
+    {"text": "Describe it."}
+  ]}]},
+  "schema_mode": ""
+}
