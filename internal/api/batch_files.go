@@ -7,8 +7,10 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"os"
 	"strings"
 	"sync/atomic"
+	"time"
 
 	"github.com/Ken-Technology/bobr/internal/core"
 )
@@ -45,7 +47,7 @@ func (a *API) uploadFile(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	limit := maxUploadBytes.Load()
-	r.Body = http.MaxBytesReader(w, r.Body, limit+uploadFormBytes)
+	r.Body = http.MaxBytesReader(w, idleBody{ReadCloser: r.Body, rc: http.NewResponseController(w)}, limit+uploadFormBytes)
 	mr, err := r.MultipartReader()
 	if err != nil {
 		bad("the body must be multipart/form-data with the fields purpose and file")
@@ -89,7 +91,7 @@ func (a *API) uploadFile(w http.ResponseWriter, r *http.Request) {
 				return
 			case body.over: // both size limits answer 413, whatever the part made of the read's error
 				err = body.err()
-			case errors.As(err, &tooLarge):
+			case errors.As(err, &tooLarge), errors.Is(err, os.ErrDeadlineExceeded):
 				err = bodyError(err)
 			}
 			a.writeBatchError(w, FormatOpenAI, err)
@@ -103,10 +105,30 @@ func (a *API) uploadFile(w http.ResponseWriter, r *http.Request) {
 // invalid.
 func bodyError(err error) error {
 	var tooLarge *http.MaxBytesError
-	if errors.As(err, &tooLarge) {
+	switch {
+	case errors.As(err, &tooLarge):
 		return core.Errorf(core.ErrTooLarge, "the body is larger than %s", sizeText(tooLarge.Limit))
+	case errors.Is(err, os.ErrDeadlineExceeded): // the read error names the connection's addresses: not in the answer
+		return core.Errorf(core.ErrInvalid, "the upload stalled: no bytes arrived for 60 seconds")
 	}
 	return core.Errorf(core.ErrInvalid, "the body is not valid multipart/form-data: %v", err)
+}
+
+// idleBody is an upload's body that moves the connection's read deadline bodyTimeout on before each read: a client
+// that sends nothing for that long is cut off, and one that keeps sending takes as long as its file needs. The
+// deadline is cleared once the body has ended, so the server's own read after it cannot cancel the upload.
+type idleBody struct {
+	io.ReadCloser
+	rc *http.ResponseController
+}
+
+func (b idleBody) Read(p []byte) (int, error) {
+	_ = b.rc.SetReadDeadline(time.Now().Add(bodyTimeout))
+	n, err := b.ReadCloser.Read(p)
+	if errors.Is(err, io.EOF) {
+		_ = b.rc.SetReadDeadline(time.Time{})
+	}
+	return n, err
 }
 
 // countingReader reads the file part of an upload and fails once it has passed limit bytes, marking the
@@ -162,8 +184,10 @@ func (a *API) getFileContent(w http.ResponseWriter, r *http.Request) {
 	case err != nil && !out.started:
 		a.writeBatchError(w, FormatOpenAI, err)
 	case err != nil:
-		// The answer has begun: it ends here, short, and the server log says why.
+		// The answer has begun, so it cannot become an error: the server log says why, and the connection is cut, so
+		// the client sees a broken transfer, not a short file that looks whole. wrap passes this panic on to net/http.
 		a.p.Log.Warn("a file's content ended early", "file", r.PathValue("id"), "err", err)
+		panic(http.ErrAbortHandler)
 	case !out.started:
 		out.start()
 	}

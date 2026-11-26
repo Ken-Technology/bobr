@@ -7,7 +7,9 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io"
 	"mime/multipart"
 	"net/http"
 	"slices"
@@ -276,6 +278,109 @@ func TestUploadRefusesABadLineAndCleansUp(t *testing.T) {
 	}
 }
 
+// A repeated custom_id or a refused line on the second page, after the first 1,000 rows were stored, fails the upload
+// the same way, and the stored rows go with the draft.
+func TestUploadRefusesALineOnTheSecondPage(t *testing.T) {
+	srv, _ := filesServer(t)
+	ids := make([]string, 1000)
+	for i := range ids {
+		ids[i] = fmt.Sprintf("req-%d", i+1)
+	}
+	firstPage := strings.TrimSuffix(chatFile(ids...), "\n")
+	for _, c := range []struct {
+		name, last, message string
+	}{
+		{"line 1001 repeats line 1's custom_id", chatLine("req-1"), "a custom_id appears more than once in the file"},
+		{"line 1001 has a completions url", strings.Replace(chatLine("req-1001"), "/v1/chat/completions", "/v1/completions", 1),
+			"line 1001: url must be /v1/chat/completions or /v1/embeddings"},
+	} {
+		resp, body := upload(t, srv, "", "support.reply", purposePart("batch"), filePart(jsonl(firstPage, c.last)))
+		wantFileError(t, c.name, resp, body, 400, "invalid", c.message)
+		if jobs, rows := projectCount(t, srv, "batch_jobs"), projectCount(t, srv, "batch_rows"); jobs != 0 || rows != 0 {
+			t.Fatalf("%s: %d jobs and %d rows left", c.name, jobs, rows)
+		}
+	}
+}
+
+// The draft is visible to its key while the file is read. A draft given another row meanwhile is no longer the job
+// the file holds: the upload answers 409, and the draft goes with every row in it.
+func TestUploadRefusesADraftChangedMidUpload(t *testing.T) {
+	srv, _ := filesServer(t)
+	pr, pw := io.Pipe()
+	t.Cleanup(func() { pw.CloseWithError(errors.New("the test ended")) })
+	mw := multipart.NewWriter(pw)
+	type answer struct {
+		status int
+		body   []byte
+		err    error
+	}
+	done := make(chan answer, 1)
+	go func() {
+		req, err := http.NewRequest(http.MethodPost, srv.URL+"/v1/files", pr)
+		if err != nil {
+			done <- answer{err: err}
+			return
+		}
+		req.Header.Set("Content-Type", mw.FormDataContentType())
+		req.Header.Set("Authorization", "Bearer "+srv.AdminKey)
+		req.Header.Set(core.HeaderOperation, "support.reply")
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			done <- answer{err: err}
+			return
+		}
+		defer resp.Body.Close()
+		body, err := io.ReadAll(resp.Body)
+		done <- answer{resp.StatusCode, body, err}
+	}()
+	// The purpose and the file's first two lines: the draft is made, and the two rows wait for the end of their page.
+	fw, err := mw.CreateFormField("purpose")
+	if err == nil {
+		_, err = io.WriteString(fw, "batch")
+	}
+	if err == nil {
+		fw, err = mw.CreateFormFile("file", "rows.jsonl")
+	}
+	if err == nil {
+		_, err = io.WriteString(fw, chatFile("req-1", "req-2"))
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	var jobID string
+	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(10 * time.Millisecond) {
+		err := srv.Store.Pool().QueryRow(context.Background(), `SELECT id FROM batch_jobs WHERE project = $1`, srv.Project).Scan(&jobID)
+		if err == nil {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("the upload made no draft: %v", err)
+		}
+	}
+	resp, body := srv.Do(t, http.MethodPost, "/v1/batch/jobs/"+jobID+"/rows",
+		`{"rows":[{"custom_id":"other-1","request":{"messages":[{"role":"user","content":[{"type":"text","text":"hi"}]}]}}]}`)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("another row: %d %s", resp.StatusCode, body)
+	}
+	if err := mw.Close(); err != nil {
+		t.Fatal(err)
+	}
+	_ = pw.Close()
+	got := <-done
+	if got.err != nil {
+		t.Fatal(got.err)
+	}
+	wantFileError(t, "a draft given another row mid-upload", &http.Response{StatusCode: got.status}, got.body, http.StatusConflict, "conflict",
+		"batch job "+jobID+" was started, canceled or given other rows while the file was read")
+	var files int
+	if err := srv.Store.Pool().QueryRow(context.Background(), `SELECT count(*) FROM batch_files WHERE project = $1`, srv.Project).Scan(&files); err != nil {
+		t.Fatal(err)
+	}
+	if jobs, rows := projectCount(t, srv, "batch_jobs"), projectCount(t, srv, "batch_rows"); jobs != 0 || rows != 0 || files != 0 {
+		t.Fatalf("%d jobs, %d rows and %d files left", jobs, rows, files)
+	}
+}
+
 // A file past the upload limit answers 413 and leaves no job; the limit is lowered to 4 KiB to reach it.
 func TestUploadTooLarge(t *testing.T) {
 	t.Cleanup(api.SetMaxUploadBytes(4 << 10))
@@ -325,6 +430,15 @@ func TestFileReadsAndOwnership(t *testing.T) {
 	wantFileError(t, "an input file's content", resp, body, 400, "invalid", "Not allowed to download files of purpose: batch.")
 	resp, body = srv.Do(t, http.MethodGet, "/v1/files/file-nope", "", "Authorization", owner)
 	wantFileError(t, "an unknown file", resp, body, 404, "not_found", "")
+
+	changer := "Bearer " + tenancyKey(t, srv, "changer-1", core.RoleChange)
+	resp, body = srv.Do(t, http.MethodDelete, path, "", "Authorization", changer)
+	if resp.StatusCode != http.StatusOK || !jsonEq(body, `{"id":"`+f.ID+`","object":"file","deleted":true}`) {
+		t.Fatalf("a change key's delete of another key's file: %d %s", resp.StatusCode, body)
+	}
+	if jobs, rows := projectCount(t, srv, "batch_jobs"), projectCount(t, srv, "batch_rows"); jobs != 0 || rows != 0 {
+		t.Fatalf("after a change key's delete: %d jobs and %d rows left", jobs, rows)
+	}
 }
 
 // Deleting an unstarted upload's file deletes its draft; deleting a started one's leaves the job running; an output
@@ -417,7 +531,9 @@ func newRunner(t *testing.T) *runner {
 	if r.job.Run == nil || r.api == nil {
 		t.Fatal("the server has no batch.scheduler job")
 	}
-	r.srv.MustCLI(t, "set", "vendor", "fake-a", "--patch", `{"batch":{}}`, "--reason", "r")
+	// The planner sends rows to a vendor batch only when its turnaround fits the job's deadline: without
+	// expected_minutes the prior is the 24-hour window, which never fits the default 24-hour deadline.
+	r.srv.MustCLI(t, "set", "vendor", "fake-a", "--patch", `{"batch":{"expected_minutes":1}}`, "--reason", "r")
 	r.srv.MustCLI(t, "set", "model", "small-1", "--patch", `{"route":[{"vendors":[{"vendor":"fake-a","vendor_model":"small-1"},`+
 		`{"vendor":"fake-a","vendor_model":"small-1","lane":"batch","price":{"input":0.5,"output":1},"on":{"expired":"stop"}}]},`+
 		`{"vendors":[{"vendor":"fake-b","vendor_model":"small-1"}]}]}`, "--reason", "r")
@@ -517,6 +633,15 @@ func TestOutputAndErrorFiles(t *testing.T) {
 	if len(lines) != 1 || lines[0]["custom_id"] != "req-3" || lines[0]["response"] != nil || at(lines[0], "error", "code") != "batch_expired" ||
 		at(lines[0], "error", "message") != "This request could not be executed before the completion window expired." {
 		t.Fatalf("error lines %v", lines)
+	}
+
+	// Another call key cannot see the job, so it cannot see its files.
+	other := "Bearer " + tenancyKey(t, r.srv, "app-2", core.RoleCall)
+	for _, id := range []string{out, errs} {
+		for _, path := range []string{"/v1/files/" + id, "/v1/files/" + id + "/content"} {
+			resp, body := r.srv.Do(t, http.MethodGet, path, "", "Authorization", other)
+			wantFileError(t, "another call key: "+path, resp, body, 404, "not_found", "file "+id+" does not exist")
+		}
 	}
 }
 

@@ -61,6 +61,11 @@ func TestDecodeLine(t *testing.T) {
 		!strings.HasPrefix(err.Error(), "line 2: url /v1/embeddings does not match operation support.reply") {
 		t.Errorf("an embeddings line for a chat operation: %v", err)
 	}
+	// Invalid UTF-8 is refused, not stored as U+FFFD under a custom_id the caller never sent.
+	if _, err := decodeLine(4, []byte(strings.Replace(chat, "req-1", "req\xff1", 1)), "support.reply", core.TypeChat); !errors.Is(err, core.ErrInvalid) ||
+		err.Error() != "line 4: not valid UTF-8" {
+		t.Errorf("a line of invalid UTF-8: %v", err)
+	}
 }
 
 func mustJSON(t *testing.T, v any) []byte {

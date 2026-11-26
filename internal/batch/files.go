@@ -97,7 +97,10 @@ func (f *files) UploadFile(ctx context.Context, p core.Principal, in core.FileUp
 	if err != nil {
 		return nil, err
 	}
-	size, err := f.readRows(ctx, p, jobs, job.ID, opName, typ, in.Body)
+	rows, size, err := f.readRows(ctx, p, jobs, job.ID, opName, typ, in.Body)
+	if err == nil {
+		err = unchangedDraft(ctx, p, jobs, job.ID, rows)
+	}
 	if err != nil {
 		f.dropDraft(ctx, p.Project, job.ID)
 		return nil, err
@@ -113,15 +116,28 @@ func (f *files) UploadFile(ctx context.Context, p core.Principal, in core.FileUp
 	return inputObject(&row), nil
 }
 
-// readRows reads body line by line into the draft job, a page of rows at a time, and answers the bytes read. Any
-// refused line, a custom id seen twice, a file with no line, or a read fault is an error; the caller then deletes
-// the draft.
+// unchangedDraft checks that an upload's draft is still a draft holding only the file's rows. Its key sees it while
+// the file is read and may start, cancel or add to it meanwhile; it is then no longer the job the file holds.
+func unchangedDraft(ctx context.Context, p core.Principal, jobs core.Jobs, jobID string, rows int64) error {
+	job, err := jobs.Get(ctx, p, jobID)
+	if err != nil {
+		return err
+	}
+	if job.State != core.JobDraft || job.Counts.Total != rows {
+		return core.Errorf(core.ErrConflict, "batch job %s was started, canceled or given other rows while the file was read", jobID)
+	}
+	return nil
+}
+
+// readRows reads body line by line into the draft job, a page of rows at a time, and answers the rows stored and the
+// bytes read. Any refused line, a custom id seen twice, a file with no line, or a read fault is an error; the caller
+// then deletes the draft.
 func (f *files) readRows(ctx context.Context, p core.Principal, jobs core.Jobs, jobID, op string, typ core.OperationType,
-	body io.Reader) (int64, error) {
+	body io.Reader) (int64, int64, error) {
 	lr := newLineReader(body, maxFileBytes)
 	page := make([]core.BatchRowIn, 0, 64)
 	seen := map[string]int{} // the page's custom ids, by line
-	pageBytes, total := 0, 0
+	pageBytes, total := 0, int64(0)
 	flush := func() error {
 		if len(page) == 0 {
 			return nil
@@ -133,7 +149,7 @@ func (f *files) readRows(ctx context.Context, p core.Principal, jobs core.Jobs, 
 		if added.Skipped > 0 {
 			return core.Errorf(core.ErrInvalid, "a custom_id appears more than once in the file")
 		}
-		total += added.Added
+		total += int64(added.Added)
 		page, pageBytes = page[:0], 0
 		clear(seen)
 		return nil
@@ -144,17 +160,17 @@ func (f *files) readRows(ctx context.Context, p core.Principal, jobs core.Jobs, 
 			break
 		}
 		if err != nil {
-			return 0, err
+			return 0, 0, err
 		}
 		if len(bytes.TrimSpace(line)) == 0 {
 			continue
 		}
 		row, err := decodeLine(lr.n, line, op, typ)
 		if err != nil {
-			return 0, err
+			return 0, 0, err
 		}
 		if first, ok := seen[row.CustomID]; ok {
-			return 0, core.Errorf(core.ErrInvalid, "line %d: custom_id %s appears more than once in the file (first on line %d)",
+			return 0, 0, core.Errorf(core.ErrInvalid, "line %d: custom_id %s appears more than once in the file (first on line %d)",
 				lr.n, row.CustomID, first)
 		}
 		seen[row.CustomID] = lr.n
@@ -162,17 +178,17 @@ func (f *files) readRows(ctx context.Context, p core.Principal, jobs core.Jobs, 
 		pageBytes += len(line)
 		if len(page) >= pageRowsMax || pageBytes >= pageBytesMax {
 			if err := flush(); err != nil {
-				return 0, err
+				return 0, 0, err
 			}
 		}
 	}
 	if err := flush(); err != nil {
-		return 0, err
+		return 0, 0, err
 	}
 	if total == 0 {
-		return 0, core.Errorf(core.ErrInvalid, "the file has no lines: send one request per line")
+		return 0, 0, core.Errorf(core.ErrInvalid, "the file has no lines: send one request per line")
 	}
-	return lr.bytes, nil
+	return total, lr.bytes, nil
 }
 
 // dropDraft deletes the draft job of a refused upload, with its rows and events, under a context that outlives
@@ -550,6 +566,9 @@ var lineKeys = []string{"custom_id", "method", "url", "body"}
 func decodeLine(n int, line []byte, op string, typ core.OperationType) (core.BatchRowIn, error) {
 	bad := func(format string, args ...any) (core.BatchRowIn, error) {
 		return core.BatchRowIn{}, core.Errorf(core.ErrInvalid, "line %d: "+format, append([]any{n}, args...)...)
+	}
+	if !utf8.Valid(line) { // json.Unmarshal would turn each bad byte into U+FFFD and keep a custom_id the caller never sent
+		return bad("not valid UTF-8")
 	}
 	var top map[string]json.RawMessage
 	if json.Unmarshal(line, &top) != nil || top == nil {

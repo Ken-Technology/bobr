@@ -20577,9 +20577,9 @@ export interface operations {
     uploadFile: {
         parameters: {
             query?: never;
-            header?: {
-                /** @description The registry operation this call is. At most 256 bytes of valid UTF-8, with no control characters. */
-                "X-Bobr-Operation"?: components["parameters"]["OperationHeader"];
+            header: {
+                /** @description The registry operation the draft job runs. Required on an upload. At most 256 bytes of valid UTF-8, with no control characters. */
+                "X-Bobr-Operation": string;
             };
             path?: never;
             cookie?: never;
