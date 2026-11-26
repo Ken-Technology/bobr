@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/Ken-Technology/bobr/internal/alerts"
+	"github.com/Ken-Technology/bobr/internal/analytics"
 	"github.com/Ken-Technology/bobr/internal/core"
 )
 
@@ -60,8 +61,9 @@ func (a *API) listAlerts(w http.ResponseWriter, r *http.Request) {
 	for i := range out {
 		s := &out[i]
 		var spec struct {
-			Where string `json:"where"`
-			By    string `json:"by"`
+			Measure string `json:"measure"`
+			Where   string `json:"where"`
+			By      string `json:"by"`
 		}
 		_ = json.Unmarshal(s.Spec, &spec) // the registry checked it on write
 		for _, st := range states {
@@ -70,20 +72,25 @@ func (a *API) listAlerts(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		if !s.OverLimit {
-			s.WhereError = a.whereError(r, project, spec.Where, now)
+			s.WhereError = a.whereError(r, project, spec.Measure, spec.Where, now)
 		}
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"alerts": out})
 }
 
 // whereError is why the alert's where does not parse: the message of the error Store.Query answers for a check
-// query over the last minute when it wraps core.ErrInvalid. "" when where is empty or parses, and on any other
+// query over the last minute when it wraps core.ErrInvalid. The check reads the grain of the alert's measure
+// (analytics.AlertGrain), so a trace filter is read as one. "" when where is empty or parses, and on any other
 // error.
-func (a *API) whereError(r *http.Request, project, where string, now time.Time) string {
+func (a *API) whereError(r *http.Request, project, measure, where string, now time.Time) string {
 	if where == "" {
 		return ""
 	}
-	_, err := a.p.Store.Query(r.Context(), project, core.QuerySpec{Measures: []string{"calls"}, Where: where,
+	grain, count, ok := analytics.AlertGrain(measure)
+	if !ok {
+		count = "calls"
+	}
+	_, err := a.p.Store.Query(r.Context(), project, core.QuerySpec{Grain: grain, Measures: []string{count}, Where: where,
 		Since: now.Add(-time.Minute), Until: now})
 	if errors.Is(err, core.ErrInvalid) {
 		return err.Error()
