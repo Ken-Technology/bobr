@@ -92,7 +92,7 @@ describe("the week's changes", () => {
     expect(since).toBeLessThanOrEqual(now - WEEK + 60_000);
     expect(ask.get('limit')).toBe('500');
     expect(within(strip).getByRole('link', { name: 'acme/swift-4 added' }).getAttribute('href')).toBe('#/catalog/acme/swift-4');
-    expect(within(strip).getByText('demo-a/swift-3 price.input: 3 to 2.4')).toBeTruthy();
+    expect(within(strip).getByText('demo-a/swift-3 input price: $3.00 to $2.40')).toBeTruthy();
     expect(within(strip).queryByRole('link', { name: /demo-a\/swift-3/ })).toBeNull(); // an offer has no page
     expect(within(strip).getAllByRole('listitem')).toHaveLength(4);
     expect(within(strip).queryByText(/more$/)).toBeNull();
@@ -195,13 +195,13 @@ describe('one identity', () => {
 
   it("links the project's models that are this identity", async () => {
     const { user } = renderWithApp({ routes: fixtures, hash: '#/catalog/acme/swift-3' });
-    expect((await screen.findByRole('link', { name: 'swift-3' })).getAttribute('href')).toBe('#/models/swift-3');
+    expect((await screen.findByRole('link', { name: 'large-1' })).getAttribute('href')).toBe('#/models/large-1');
     expect(screen.queryByText(/bobr model import/)).toBeNull();
 
     await user.click(within(screen.getByRole('list', { name: 'Family timeline' })).getByRole('link', { name: 'acme/swift-4' }));
     expect(await screen.findByText("None of this project's models is this identity.")).toBeTruthy();
     expect(screen.getByText('bobr model import <name> acme/swift-4 --tier <vendor> --reason "..."')).toBeTruthy();
-    expect(screen.queryByRole('link', { name: 'swift-3' })).toBeNull();
+    expect(screen.queryByRole('link', { name: 'large-1' })).toBeNull();
   });
 
   it("shows the server's message for an unknown identity", async () => {

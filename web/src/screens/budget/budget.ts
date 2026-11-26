@@ -1,0 +1,245 @@
+// Copyright 2026 The bobr Authors
+// SPDX-License-Identifier: Apache-2.0
+
+// The budget detail's types and pure rules: which bucket the chart shows, the points of its burn
+// line and its forecast, the window's end, and the budget, its alerts and its explain in words.
+import type { components } from '../../api/schema';
+import { dateShort, percent } from '../../lib/format';
+import { amount, type BudgetMetric, type BudgetSpec, type BudgetStatus, dateTime, scopeWords, unit, windowWords } from '../budgets/budgets';
+
+type S = components['schemas'];
+export type BudgetBucket = S['BudgetBucket'];
+export type BudgetForecast = S['BudgetForecast'];
+export type BudgetExplain = S['BudgetExplain'];
+export type BudgetAlert = S['BudgetAlert'];
+export type BudgetAlertList = S['BudgetAlertList'];
+export type BudgetPreview = S['BudgetPreview'];
+
+export const DAY = 86_400_000;
+
+// Point is one point of a line on the chart: a time in ms and an amount in the budget's metric.
+export interface Point { t: number; v: number }
+
+const zones = new Map<string, Intl.DateTimeFormat>();
+
+// zoneFormat is the formatter that reads a time's wall clock in timeZone; a zone the browser does
+// not know reads as UTC.
+function zoneFormat(timeZone: string): Intl.DateTimeFormat {
+  let f = zones.get(timeZone);
+  if (!f) {
+    const opts: Intl.DateTimeFormatOptions = {
+      hourCycle: 'h23', year: 'numeric', month: 'numeric', day: 'numeric', hour: 'numeric', minute: 'numeric', second: 'numeric',
+    };
+    try {
+      f = new Intl.DateTimeFormat('en-US', { ...opts, timeZone });
+    } catch {
+      f = new Intl.DateTimeFormat('en-US', { ...opts, timeZone: 'UTC' });
+    }
+    zones.set(timeZone, f);
+  }
+  return f;
+}
+
+// zoneOffset is how far the wall clock in timeZone is ahead of UTC at t, in ms.
+function zoneOffset(t: number, timeZone: string): number {
+  const parts = zoneFormat(timeZone).formatToParts(new Date(t));
+  const n = (type: Intl.DateTimeFormatPartTypes) => Number(parts.find((p) => p.type === type)?.value ?? 0);
+  const wall = Date.UTC(n('year'), n('month') - 1, n('day'), n('hour'), n('minute'), n('second'));
+  return wall - Math.floor(t / 1000) * 1000;
+}
+
+// dayEnd is the time a YYYY-MM-DD day ends in timeZone - the next day's 00:00 there - in ms. The
+// offset is read twice, so a day next to a daylight saving change ends at the right hour.
+export function dayEnd(day: string, timeZone = 'UTC'): number {
+  const [y, m, d] = day.split('-').map(Number);
+  const wall = Date.UTC(y, m - 1, d + 1);
+  const first = wall - zoneOffset(wall, timeZone);
+  return wall - zoneOffset(first, timeZone);
+}
+
+// windowEnd is where the chart's time axis ends: the reset, or for a total window, which never
+// resets, a day after the forecast runs out, else a week from now.
+export function windowEnd(status: BudgetStatus, now: number): number {
+  if (status.resets_at) return Date.parse(status.resets_at);
+  const out = status.forecast?.runs_out_at;
+  if (out) return Date.parse(out) + DAY;
+  return now + 7 * DAY;
+}
+
+// Focus is the bucket the summary's chart shows, and the status with that bucket's numbers.
+export interface Focus { bucket: string; status: BudgetStatus; why: 'one' | 'asked' | 'closest' | 'most' }
+
+// focusOn picks the chart's bucket. An unsplit budget has one, "". With ?bucket= the server already
+// answered for it. A split budget shows the bucket its forecast names, the closest to running out,
+// else the most used bucket of the first page.
+export function focusOn(status: BudgetStatus, asked: string | null): Focus {
+  if (asked) return { bucket: asked, status, why: 'asked' };
+  if (!status.spec.split_by?.length) return { bucket: '', status, why: 'one' };
+  const rows = status.buckets ?? [];
+  const f = status.forecast;
+  const row = (f && rows.find((r) => r.bucket === f.bucket)) || rows[0];
+  if (!row) return { bucket: '', status, why: 'one' };
+  const forecast = row.forecast ?? (f?.bucket === row.bucket ? f : undefined);
+  return {
+    bucket: row.bucket,
+    status: { ...status, spent: row.spent, limit: row.limit, used: row.used, state: row.state, forecast },
+    why: f?.bucket === row.bucket ? 'closest' : 'most',
+  };
+}
+
+// burnPoints is the cumulative spend of the bucket in the current window, in time order: 0 at the
+// window's start, then spent now. The chart draws through each day's end and the times the budget
+// crossed its thresholds, which the ledger gives through the preview, and is straight between them.
+// A point after now (today's own day end) or above what is spent now is left out; without a
+// preview of this window the line is the two end points.
+export function burnPoints(status: BudgetStatus, preview: BudgetPreview | undefined, now: number, bucket = ''): Point[] {
+  const start = Date.parse(status.window_start);
+  const mid: Point[] = [];
+  const w = preview?.windows[0];
+  const b = w && Date.parse(w.start) === start ? w.buckets.find((x) => x.bucket === bucket) : undefined;
+  if (b) {
+    const tz = status.spec.timezone || 'UTC';
+    for (const d of b.days) mid.push({ t: dayEnd(d.day, tz), v: d.spent });
+    for (const c of b.crossed) mid.push({ t: Date.parse(c.at), v: c.fraction * b.limit });
+    if (b.exhausted_at) mid.push({ t: Date.parse(b.exhausted_at), v: b.limit });
+  }
+  const kept = mid
+    .filter((p) => p.t > start && p.t < now && p.v <= status.spent)
+    .sort((a, z) => a.t - z.t || a.v - z.v);
+  return [{ t: start, v: 0 }, ...kept, { t: Math.max(now, start), v: status.spent }];
+}
+
+// forecastLine is the dashed line from now: to the limit when the bucket runs out before the window
+// ends, else to the window's end at its rate (the forecast's, or with none the average since the
+// window began). None when the bucket is spent, or an observe budget has no forecast.
+export function forecastLine(status: BudgetStatus, now: number): Point[] | null {
+  const { spent, limit, forecast } = status;
+  if (spent >= limit) return null;
+  if (status.spec.mode === 'observe' && !forecast) return null;
+  const end = windowEnd(status, now);
+  if (end <= now) return null;
+  const out = forecast?.runs_out_at ? Date.parse(forecast.runs_out_at) : undefined;
+  if (out !== undefined && out < end) return [{ t: now, v: spent }, { t: Math.max(out, now), v: limit }];
+  const since = (now - Date.parse(status.window_start)) / DAY;
+  const rate = forecast ? forecast.rate_per_day : since > 0 ? spent / since : 0;
+  return [{ t: now, v: spent }, { t: end, v: spent + (rate * (end - now)) / DAY }];
+}
+
+const upperFirst = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
+
+// sentence is what the budget counts: the explain answer's sentence, else its scope and window.
+export function sentence(status: BudgetStatus, explain?: BudgetExplain): string {
+  if (explain?.sentence) return upperFirst(explain.sentence);
+  const s = status.spec;
+  const w = (s.window || 'month') === 'total' ? windowWords(s) : `each ${windowWords(s)}`;
+  return `Counts ${scopeWords(s)}, ${w}`;
+}
+
+// amountOf is n with its unit: "$4.10", "2M tokens", "9 calls".
+export function amountOf(metric: BudgetMetric | undefined, n: number): string {
+  return amount(metric, n) + unit(metric);
+}
+
+// windowText is the window and its time zone: "month, UTC", or "total since Nov 16".
+export function windowText(spec: BudgetSpec): string {
+  const w = spec.window || 'month';
+  if (w === 'total') return spec.starts_at ? `total since ${dateShort(spec.starts_at)}` : 'total';
+  return `${w}, ${spec.timezone || 'UTC'}`;
+}
+
+// limitText is "Limit $3.00 per bucket" for a split budget, else per window, or "in total".
+export function limitText(status: BudgetStatus): string {
+  const s = status.spec;
+  const w = s.window || 'month';
+  const per = s.split_by?.length ? 'per bucket' : w === 'total' ? 'in total' : `per ${w}`;
+  return `Limit ${amountOf(s.metric, status.limit)} ${per}`;
+}
+
+// zoned is a time on the wall clock of timeZone: "Dec 1, 00:00".
+export function zoned(iso: string, timeZone: string): string {
+  const opts: Intl.DateTimeFormatOptions = { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' };
+  try {
+    return new Intl.DateTimeFormat('en-US', { ...opts, timeZone }).format(new Date(iso));
+  } catch {
+    return new Intl.DateTimeFormat('en-US', { ...opts, timeZone: 'UTC' }).format(new Date(iso));
+  }
+}
+
+// resetsText is "Resets Dec 1, 00:00 UTC"; none for a total window.
+export function resetsText(status: BudgetStatus): string | null {
+  if (!status.resets_at) return null;
+  const tz = status.spec.timezone || 'UTC';
+  return `Resets ${zoned(status.resets_at, tz)} ${tz}`;
+}
+
+const SO_FAR: Record<string, string> = { day: 'today', week: 'this week', month: 'this month' };
+
+// chartLabel says the chart in words: "Spend $4.10 of $5.00 so far this month; at this rate the
+// limit is reached on Nov 28."
+export function chartLabel(focus: Focus, line: Point[] | null): string {
+  const st = focus.status;
+  const m = st.spec.metric;
+  const w = st.spec.window || 'month';
+  const when = SO_FAR[w] ?? `since ${dateShort(st.window_start)}`;
+  const where = focus.bucket ? ` in bucket ${focus.bucket}` : '';
+  const head = `Spend ${amount(m, st.spent)} of ${amountOf(m, st.limit)}${where} so far ${when}`;
+  if (st.spent >= st.limit) return `${head}; the limit is spent.`;
+  if (!line) return `${head}.`;
+  const end = line[line.length - 1];
+  const day = dateShort(new Date(end.t).toISOString());
+  if (end.v >= st.limit) return `${head}; at this rate the limit is reached on ${day}.`;
+  return `${head}; at this rate it reaches ${amountOf(m, end.v)} by ${day}.`;
+}
+
+// alertWords is an alert's kind in words: "Reached 80%", "Switched: calls run on tiny-1".
+export function alertWords(a: BudgetAlert): string {
+  switch (a.kind) {
+    case 'threshold':
+      return `Reached ${percent(a.fraction)}`;
+    case 'exhausted':
+      return 'Spent';
+    case 'over':
+      return 'Over: a call went ahead with no vendor left';
+    case 'blocked':
+      return 'Blocked a call';
+    case 'switched':
+      return `Switched: calls run on ${a.model ?? 'a cheaper model'}`;
+    case 'forecast':
+      return a.runs_out_at ? `Forecast: runs out on ${dateShort(a.runs_out_at)}` : 'Forecast: runs out soon';
+    case 'vendor_billing':
+      return 'Vendor out of money';
+    case 'unbucketed':
+      return 'A value fell in no bucket';
+    default:
+      return a.kind;
+  }
+}
+
+// delivery says where an alert went: delivered, the error that stopped it, kept because the budget
+// names no channel (notify is the budget's channels; undefined while they are not known), or still
+// on its way.
+export function delivery(a: BudgetAlert, notify: string[] | undefined): { text: string; tone: 'ok' | 'warn' | 'muted' } {
+  if (a.delivered_at) return { text: `Delivered ${dateTime(a.delivered_at)}`, tone: 'ok' };
+  if (a.delivery_error) return { text: a.delivery_error, tone: 'warn' };
+  if (notify && !notify.length) return { text: 'Kept, no channel named', tone: 'muted' };
+  return { text: 'Not delivered yet', tone: 'muted' };
+}
+
+// isZero is true for an amount that rounds to nothing: drift is a difference of float sums.
+export function isZero(n: number): boolean {
+  return Math.abs(n) < 1e-9;
+}
+
+// lookupBucket is the bucket a search asks the server for: the text when it holds "=", else
+// "<dimension>=<text>" for a budget split by one dimension; null when the text cannot name one.
+export function lookupBucket(text: string, spec: BudgetSpec): string | null {
+  const t = text.trim();
+  if (!t) return null;
+  if (t.includes('=')) return t;
+  return spec.split_by?.length === 1 ? `${spec.split_by[0]}=${t}` : null;
+}
+
+// sortBuckets orders buckets by used share, highest first, then by name.
+export function sortBuckets(rows: BudgetBucket[]): BudgetBucket[] {
+  return [...rows].sort((a, b) => b.used - a.used || (a.bucket < b.bucket ? -1 : a.bucket > b.bucket ? 1 : 0));
+}

@@ -312,6 +312,31 @@ describe('analytics', () => {
     expect(week.find((s) => s.interval)?.interval).toBe('day');
   });
 
+  it('draws the open last bucket dashed, so today so far is no drop', async () => {
+    renderWithApp({ routes: fixtures, hash: '#/analytics?range=7d&by=model' });
+    const chart = await screen.findByRole('img', { name: 'Cost by model, last 7 days' });
+    const count = (el: Element) => el.getAttribute('points')!.split(' ').length;
+    const solid = [...chart.querySelectorAll('polyline[data-series]')];
+    const open = [...chart.querySelectorAll('polyline[data-open]')];
+    expect(solid.length).toBeGreaterThan(0);
+    expect(open.map((l) => l.getAttribute('data-open'))).toEqual(solid.map((l) => l.getAttribute('data-series')));
+    // Six whole days solid, then a dashed segment from yesterday to today.
+    for (const l of solid) expect(count(l)).toBe(6);
+    for (const l of open) {
+      expect(count(l)).toBe(2);
+      expect(l.classList.contains('an-open')).toBe(true);
+    }
+    expect(open[0].getAttribute('points')!.split(' ')[0]).toBe(solid[0].getAttribute('points')!.split(' ')[5]);
+  });
+
+  it('draws a range that ended solid to its end', async () => {
+    renderWithApp({ routes: fixtures, hash: '#/analytics?by=model&since=2026-11-17T00%3A00%3A00Z&until=2026-11-24T00%3A00%3A00Z' });
+    const chart = await screen.findByRole('img', { name: /^Cost by model/ });
+    expect(chart.querySelectorAll('polyline[data-series]').length).toBeGreaterThan(0);
+    expect(chart.querySelectorAll('polyline[data-open]')).toHaveLength(0);
+    for (const l of chart.querySelectorAll('polyline[data-series]')) expect(l.getAttribute('points')!.split(' ')).toHaveLength(7);
+  });
+
   it('labels each day bucket with its UTC date west of UTC', async () => {
     const tz = process.env.TZ;
     process.env.TZ = 'America/Los_Angeles';
@@ -328,7 +353,7 @@ describe('analytics', () => {
       const plot = chart.querySelector('rect')!;
       plot.getBoundingClientRect = () => ({ left: 0, width: 60, top: 0, height: 236, right: 60, bottom: 236, x: 0, y: 0, toJSON: () => ({}) });
       await user.pointer({ target: plot, coords: { clientX: 60 } });
-      expect(document.querySelector('.an-tip.on .d')!.textContent).toBe('Nov 24');
+      expect(document.querySelector('.an-tip.on .d')!.textContent).toBe('Nov 24, so far'); // today, still open
     } finally {
       if (tz === undefined) delete process.env.TZ;
       else process.env.TZ = tz;
@@ -601,7 +626,13 @@ describe('analytics, task 20', () => {
     expect(names(shared)).toEqual(['Cost by operation', 'Errors by vendor', 'Team weekly']);
     expect(names(yours)).toEqual(['My week']); // other-page opens the call list, so it is not here
     expect(within(yours).getByRole('button', { name: 'Delete my-week' })).toBeTruthy();
-    expect(within(shared).getByRole('button', { name: 'Delete cost-by-operation' })).toBeTruthy(); // an admin
+    expect(within(shared).getByRole('button', { name: 'Delete team-weekly' })).toBeTruthy(); // an admin
+    // The server refuses to delete a preset, so no one gets the button.
+    expect(within(shared).queryByRole('button', { name: 'Delete cost-by-operation' })).toBeNull();
+    expect(within(shared).queryByRole('button', { name: 'Delete errors-by-vendor' })).toBeNull();
+    // Delete is a trash can, not the x of Close.
+    const close = within(menu).getByRole('button', { name: 'Close' }).querySelector('svg')!.innerHTML;
+    expect(within(yours).getByRole('button', { name: 'Delete my-week' }).querySelector('svg')!.innerHTML).not.toBe(close);
 
     await user.keyboard('{Escape}');
     expect(screen.queryByRole('dialog', { name: 'Views' })).toBeNull();
@@ -849,7 +880,7 @@ describe('analytics, task 20', () => {
 
     await user.click(screen.getByRole('button', { name: 'Cost by operation' }));
     const menu = screen.getByRole('dialog', { name: 'Views' });
-    expect(within(menu).queryByRole('button', { name: 'Delete cost-by-operation' })).toBeNull();
+    expect(within(menu).queryByRole('button', { name: 'Delete team-weekly' })).toBeNull();
     expect(within(menu).getByRole('button', { name: 'Delete my-week' })).toBeTruthy();
   });
 
@@ -857,7 +888,7 @@ describe('analytics, task 20', () => {
     const del: FixtureRoute = {
       method: 'DELETE',
       path: /^\/admin\/v1\/views\//,
-      reply: () => ({ status: 403, body: { error: { code: 'forbidden', message: 'presets cannot be deleted' } } }),
+      reply: () => ({ status: 404, body: { error: { code: 'not_found', message: 'view team-weekly not found' } } }),
     };
     const confirm = vi.fn(() => true);
     vi.stubGlobal('confirm', confirm);
@@ -865,14 +896,14 @@ describe('analytics, task 20', () => {
       const { calls, user } = renderWithApp({ routes: [route(tenRows), viewsRoute(), del], hash: '#/analytics' });
       await user.click(await screen.findByRole('button', { name: 'Cost by operation' }));
       const menu = screen.getByRole('dialog', { name: 'Views' });
-      await user.click(within(menu).getByRole('button', { name: 'Delete cost-by-operation' }));
-      expect(within(menu).getByText('Delete Cost by operation?')).toBeTruthy();
+      await user.click(within(menu).getByRole('button', { name: 'Delete team-weekly' }));
+      expect(within(menu).getByText('Delete Team weekly?')).toBeTruthy();
       expect(calls.some((c) => c.method === 'DELETE')).toBe(false);
       await user.click(within(menu).getByRole('button', { name: 'Delete' }));
 
-      expect((await within(menu).findByRole('alert')).textContent).toBe('presets cannot be deleted');
-      expect(calls.filter((c) => c.method === 'DELETE').map((c) => c.path)).toEqual(['/admin/v1/views/cost-by-operation?shared=true']);
-      expect(within(menu).getByRole('button', { name: 'Cost by operation' })).toBeTruthy();
+      expect((await within(menu).findByRole('alert')).textContent).toBe('view team-weekly not found');
+      expect(calls.filter((c) => c.method === 'DELETE').map((c) => c.path)).toEqual(['/admin/v1/views/team-weekly?shared=true']);
+      expect(within(menu).getByRole('button', { name: 'Team weekly' })).toBeTruthy();
       expect(confirm).not.toHaveBeenCalled();
     } finally {
       vi.unstubAllGlobals();
