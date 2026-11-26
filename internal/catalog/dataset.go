@@ -50,7 +50,7 @@ func init() {
 			{Name: "file", Kind: ArgString, File: true, Help: "a file of cases, one JSON object per line"},
 			{Name: "from-calls", Kind: ArgBool, Help: "make cases from production calls that kept a capture, never sensitive or zero-retention ones"},
 			{Name: "op", Kind: ArgString, Help: "with --from-calls: the operation (default: the dataset's)"},
-			{Name: "since", Kind: ArgString, Help: "with --from-calls, required: calls since this time: 7d or 24h ago, a date like 2026-10-01, or an RFC 3339 time"},
+			{Name: "since", Kind: ArgString, Help: "with --from-calls, required unless --trace: calls since this time: 7d or 24h ago, a date like 2026-10-01, or an RFC 3339 time"},
 			{Name: "until", Kind: ArgString, Help: "with --from-calls: calls before this time, in the forms of --since (default: now)"},
 			{Name: "sample", Kind: ArgInt, Help: "with --from-calls: take this many calls, the same ones on every run, at most 10000 (default: every call found, at most 10000)"},
 			{Name: "status", Kind: ArgString, Help: "with --from-calls: only calls with this status, like ok"},
@@ -58,6 +58,8 @@ func init() {
 			{Name: "tenant", Kind: ArgString, Help: "with --from-calls: only calls of this tenant"},
 			{Name: "experiment", Kind: ArgString, Help: "with --from-calls: only calls drawn for this A/B experiment"},
 			{Name: "expected", Kind: ArgString, Help: "with --from-calls: recorded makes each call's answer the case's expected answer too"},
+			{Name: "trace", Kind: ArgString, Help: "with --from-calls: only the calls of this trace id; a sensitive trace is refused"},
+			{Name: "trace-where", Kind: ArgString, Help: "with --from-calls: only the calls of the traces this trace filter matches, like name:support-bot; at most 1000 traces, sensitive ones skipped"},
 		},
 		Write: true,
 		Build: func(v Values) (Request, error) {
@@ -67,6 +69,8 @@ func init() {
 				return Request{}, fmt.Errorf("give --file or --from-calls, not both")
 			case fromCalls:
 				return fromCallsRequest(v, time.Now())
+			case v.String("trace") != "" || v.String("trace-where") != "":
+				return Request{}, fmt.Errorf("--trace and --trace-where go with --from-calls")
 			case !v.Has("file"):
 				return Request{}, fmt.Errorf("--file or --from-calls is required")
 			}
@@ -256,12 +260,12 @@ var fromCallsFlags = []string{"op", "since", "until", "sample", "status", "varia
 
 // fromCallsRequest is bobr dataset add --from-calls: a POST to the dataset's from-calls route.
 func fromCallsRequest(v Values, now time.Time) (Request, error) {
-	if v.String("since") == "" {
-		return Request{}, fmt.Errorf("--since is required with --from-calls")
+	if v.String("since") == "" && v.String("trace") == "" {
+		return Request{}, fmt.Errorf("--since is required with --from-calls, unless --trace is given")
 	}
 	body := map[string]any{}
 	for flag, key := range map[string]string{"op": "operation", "status": "status", "variant": "variant", "tenant": "tenant",
-		"experiment": "experiment", "expected": "expected"} {
+		"experiment": "experiment", "expected": "expected", "trace": "trace", "trace-where": "trace_where"} {
 		if s := v.String(flag); s != "" {
 			body[key] = s
 		}
@@ -310,6 +314,7 @@ func printDatasetAdd(w io.Writer, body []byte) error {
 		SkippedZeroRetention int  `json:"skipped_zero_retention"`
 		Sampled              int  `json:"sampled"`
 		Capped               bool `json:"capped"`
+		SkippedSensitive     int  `json:"skipped_sensitive_traces"`
 	}
 	if err := json.Unmarshal(body, &ans); err != nil {
 		return err
@@ -322,8 +327,13 @@ func printDatasetAdd(w io.Writer, body []byte) error {
 			*ans.Calls, ans.Sampled, ans.SkippedNoCapture, ans.SkippedZeroRetention); err != nil {
 			return err
 		}
+		if ans.SkippedSensitive > 0 {
+			if _, err := fmt.Fprintf(w, "%d sensitive traces skipped: no case is made from them\n", ans.SkippedSensitive); err != nil {
+				return err
+			}
+		}
 		if ans.Capped {
-			if _, err := fmt.Fprintln(w, "the read stopped at 100000 rows: narrow --since and --until to read the rest"); err != nil {
+			if _, err := fmt.Fprintln(w, "the read stopped at 100000 rows or 1000 traces: narrow --since and --until to read the rest"); err != nil {
 				return err
 			}
 		}
