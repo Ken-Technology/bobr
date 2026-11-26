@@ -210,6 +210,9 @@ func readTags(s *spanIn) (tags []string, from string) {
 	if v == "" {
 		return nil, ""
 	}
+	if len(v) > maxParse && strings.HasPrefix(strings.TrimSpace(v), "[") {
+		return nil, "" // an array too long to parse: kept in attributes, cut and redacted, not as one junk tag
+	}
 	var list []string
 	if len(v) > maxParse || json.Unmarshal([]byte(v), &list) != nil {
 		list = []string{v}
@@ -249,11 +252,12 @@ func readMetadata(s *spanIn) (meta map[string]string, took map[string]bool) {
 		if v == "" {
 			return
 		}
-		if total+len(k)+len(v) > maxMetaTotal {
+		size := len(k) + max(len(v), min(len(value), maxMetaValue)) // a value the redactor shortened counts what it read
+		if total+size > maxMetaTotal {
 			full = true
 			return
 		}
-		meta[k], total = v, total+len(k)+len(v)
+		meta[k], total = v, total+size
 	}
 	for _, fam := range families() {
 		for _, prefix := range spanFamilies[fam.Name].Metadata {
@@ -317,14 +321,16 @@ func readAttributes(s *spanIn, used map[string]bool) map[string]string {
 			if used[name] || textAttr(name) || costAttr(name) || name == attrBobrCallID || name == attrBobrSensitive {
 				continue
 			}
-			k, v := keepKey(src.prefix+name, maxAttrsTotal), keep(src.attrs[name], maxAttrValue)
-			if total+len(k)+len(v) > maxAttrsTotal {
+			raw := src.attrs[name]
+			k, v := keepKey(src.prefix+name, maxAttrsTotal), keep(raw, maxAttrValue)
+			size := len(k) + max(len(v), min(len(raw), maxAttrValue)) // a value the redactor shortened counts what it read
+			if total+size > maxAttrsTotal {
 				return out
 			}
 			if out == nil {
 				out = map[string]string{}
 			}
-			out[k], total = v, total+len(k)+len(v)
+			out[k], total = v, total+size
 		}
 	}
 	return out

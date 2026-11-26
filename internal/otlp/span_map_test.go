@@ -206,7 +206,7 @@ func TestTagsRule(t *testing.T) {
 		{"a long tag", otlp.Attrs{"bobr.tags": long}, []string{long[:64]}},
 		{"repeats and empty ones", otlp.Attrs{"bobr.tags": `["x"," ","x","y",""," y "]`}, []string{"x", "y"}},
 		{"bobr over langfuse", otlp.Attrs{"bobr.tags": `["b"]`, "langfuse.trace.tags": `["l"]`}, []string{"b"}},
-		{"a JSON array over 8 KiB is one tag", otlp.Attrs{"bobr.tags": huge}, []string{huge[:64]}},
+		{"a JSON array over 8 KiB is no tag", otlp.Attrs{"bobr.tags": huge}, nil},
 		{"the 257th element is not read", otlp.Attrs{"bobr.tags": past}, []string{"a"}},
 		{"none", otlp.Attrs{}, nil},
 	} {
@@ -219,6 +219,10 @@ func TestTagsRule(t *testing.T) {
 				t.Errorf("%s: %s is in attributes", c.name, k)
 			}
 		}
+	}
+	// The array too long to parse stays in attributes, cut to 4 KiB.
+	if v := mapOwn("w", otlp.Attrs{"bobr.tags": huge}).Attributes["bobr.tags"]; v != huge[:4096] {
+		t.Errorf("an array over 8 KiB: attributes hold %d bytes, want 4096", len(v))
 	}
 }
 
@@ -338,9 +342,10 @@ func TestLongResourceValues(t *testing.T) {
 	// 8 KiB is past every cut and its margin.
 	costs("8 MiB values", resource(8<<10), resource(8<<20), func(rec core.SpanRecord) {
 		if len(rec.Service) != 256 || len(rec.UserID) != 256 || rec.Level != "default" || rec.Type != "span" ||
-			len(rec.TraceMetadata["k"]) != 1024 || len(rec.Tags) != 1 || len(rec.Tags[0]) != 64 {
-			t.Errorf("service %d bytes, user %d bytes, level %q, type %q, metadata %d bytes, tags %d", len(rec.Service),
-				len(rec.UserID), rec.Level, rec.Type, len(rec.TraceMetadata["k"]), len(rec.Tags))
+			len(rec.TraceMetadata["k"]) != 1024 || rec.Tags != nil || len(rec.Attributes["resource.bobr.tags"]) != 4096 {
+			t.Errorf("service %d bytes, user %d bytes, level %q, type %q, metadata %d bytes, tags %d, tags attribute %d bytes",
+				len(rec.Service), len(rec.UserID), rec.Level, rec.Type, len(rec.TraceMetadata["k"]), len(rec.Tags),
+				len(rec.Attributes["resource.bobr.tags"]))
 		}
 	})
 	values := func(n int) otlp.Attrs { // n metadata values of 1.5 KiB: each is read whole, its cut and margin
@@ -356,6 +361,28 @@ func TestLongResourceValues(t *testing.T) {
 			t.Errorf("metadata %d keys, attributes %d", len(rec.TraceMetadata), len(rec.Attributes))
 		}
 	})
+	// The redactor shortens a secret to [redacted], so a value counts the bytes the redactor read, not the
+	// bytes kept: otherwise 511 secrets each under its cut pass the redactor once per span. Redacting all 511
+	// attributes took about 270 ms a span, the metadata's 50 keys about 10 ms.
+	secrets := func(n int, prefix string, size int) otlp.Attrs {
+		a := otlp.Attrs{"service.name": "shop-agent"}
+		for i := range n {
+			a[fmt.Sprintf("%s%03d", prefix, i)] = "Bearer " + strings.Repeat("A", size)
+		}
+		return a
+	}
+	// 3 values of 4 KiB fit in 16 KiB; the 4th ends the attributes.
+	costs("511 secret attributes", secrets(8, "app.k", 4601), secrets(511, "app.k", 4601), func(rec core.SpanRecord) {
+		if len(rec.Attributes) != 3 || rec.Attributes["resource.app.k000"] != "Bearer [redacted]" {
+			t.Errorf("attributes %d: %v", len(rec.Attributes), rec.Attributes)
+		}
+	})
+	costs("511 secret metadata values", secrets(8, "bobr.metadata.k", 1529), secrets(511, "bobr.metadata.k", 1529),
+		func(rec core.SpanRecord) {
+			if len(rec.TraceMetadata) != 7 || rec.TraceMetadata["k000"] != "Bearer [redacted]" || rec.Attributes != nil {
+				t.Errorf("metadata %d keys: %v, attributes %d", len(rec.TraceMetadata), rec.TraceMetadata, len(rec.Attributes))
+			}
+		})
 }
 
 // Security and money rule: no text attribute reaches a field, a tag, the metadata, the attributes or an
