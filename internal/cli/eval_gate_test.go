@@ -176,4 +176,30 @@ func TestEvalGateSampleFlag(t *testing.T) {
 	if a.NeedMore == nil || *a.NeedMore != 3 {
 		t.Errorf("3 cases against min_n 6: %s, want need_more 3", out)
 	}
+
+	// With no flag the suite's own sample and seed are used; --sample 0 runs the whole split.
+	e.Put(t, core.KindSuite, "support-sampled", core.SuiteSpec{Operation: "support.reply", Dataset: "gold",
+		Scorers: []core.ScorerSpec{{Name: "good", Type: core.ScorerRegex, Required: true, Pattern: "^GOOD"}},
+		Gate:    core.GateSpec{MinN: 6, Min: new(0.5), Sample: 4, Seed: 9}})
+	for _, tc := range []struct {
+		flags  []string
+		code   int
+		sample int
+		seed   int64
+		name   string
+	}{
+		{nil, cli.ExitUndecided, 4, 9, "no flag"},
+		{[]string{"--sample", "0"}, cli.ExitOK, 0, 9, "--sample 0"},
+	} {
+		args := append([]string{"--suite", "support-sampled", "--candidate", "variant:concise", "--json"}, tc.flags...)
+		var a gateAnswer
+		mustJSON(t, gateCLI(t, e, tc.code, args...), &a)
+		run, err := e.Srv.Store.GetEvalRun(context.Background(), e.Srv.Project, a.RunID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if run.SampleN != tc.sample || run.SampleSeed != tc.seed {
+			t.Errorf("%s: the run's sample %d seed %d, want %d and %d", tc.name, run.SampleN, run.SampleSeed, tc.sample, tc.seed)
+		}
+	}
 }

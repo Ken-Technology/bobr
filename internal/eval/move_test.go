@@ -97,6 +97,15 @@ func TestMoveEvaluatorFakeFamilyMove(t *testing.T) {
 	case got.SpendUSD <= 0 || got.SpendUSD != done.SpentUSD || got.Cases != 6 || got.CapUSD != done.CapUSD:
 		t.Fatalf("spend %v of the run's %v, cases %d, cap %v", got.SpendUSD, done.SpentUSD, got.Cases, got.CapUSD)
 	}
+
+	// A failure's own text can name a held-out case: Error never carries it.
+	done.Status, done.StopReason = core.RunFailed, "case c09: case.input does not open"
+	if err := e.Srv.Store.UpdateRun(ctx, done, core.RunDone); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := svc.Result(ctx, e.Srv.Project, res.ID); err != nil || !got.Done || got.Error != "the run failed" {
+		t.Fatalf("Result of a failed run: %+v %v, want done with the error %q", got, err, "the run failed")
+	}
 }
 
 func TestMoveEvaluatorCap(t *testing.T) {

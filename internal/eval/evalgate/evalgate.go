@@ -127,12 +127,8 @@ func DecideCandidate(ctx context.Context, st core.Store, run *core.EvalRun, cand
 				fail("generation errors on %s: %d of %d, above max_errors %s", side.Candidate, side.Errors, side.N, num(*g.MaxErrors))
 			}
 		}
-		var ok bool
-		rd, ok = read(sum, cs, cand, base, codeRead)
-		switch {
-		case !ok:
-			fail("the run has no summary yet")
-		case rd.n < g.MinN || rd.d == nil:
+		// A summary with no diff of the pair (every case of a side errored) reads as 0 cases scored by both.
+		if rd = read(sum, cs, cand, base, codeRead); rd.n < g.MinN || rd.d == nil {
 			fail("%d cases scored by both sides, fewer than min_n %d", rd.n, g.MinN)
 			minNFailed = true
 		}
@@ -318,15 +314,15 @@ type reading struct {
 	score, clo, chi *float64
 }
 
-// read answers the reading of the candidate against the baseline; ok is false when the summary has no
-// diff of that pair or no numbers of the candidate.
-func read(sum *core.RunSummary, cs *core.CandidateSummary, cand, base string, code bool) (rd reading, ok bool) {
+// read answers the reading of the candidate against the baseline; an empty reading (n 0, no diff) when
+// the summary has no diff of that pair or no numbers of the candidate.
+func read(sum *core.RunSummary, cs *core.CandidateSummary, cand, base string, code bool) (rd reading) {
 	diffs := sum.Diffs
 	if code {
 		diffs = sum.CodeDiffs
 	}
 	if cs == nil {
-		return rd, false
+		return rd
 	}
 	for _, d := range diffs {
 		if d.Candidate != cand || d.Baseline != base {
@@ -342,9 +338,9 @@ func read(sum *core.RunSummary, cs *core.CandidateSummary, cand, base string, co
 		if rd.score == nil || rd.clo == nil || rd.chi == nil {
 			rd.score, rd.clo, rd.chi = nil, nil, nil
 		}
-		return rd, true
+		return rd
 	}
-	return rd, false
+	return rd
 }
 
 // needMore estimates how many more cases would settle an undecided answer: the cases min_n still asks

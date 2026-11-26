@@ -59,29 +59,54 @@ func evalGateRank(gate string) int {
 	return 0
 }
 
-// evalGateLowered reports whether a write of an operation or a group leaves its eval_gate less strict than
-// before. An object that does not exist on a side, and an unset gate, read as off, so a delete of a gated
-// object lowers it. A spec that does not decode answers false: the rules below it in NeedsAdmin decide.
+// evalGateLowered reports whether a write of an operation or a group may leave the gate an operation reads
+// less strict than before. An unset gate inherits a value this rule cannot see (the group's, the project
+// defaults'), and so does an object that does not exist yet; so setting off or advisory where none was set,
+// creating an object with off or advisory, and moving an operation with no gate of its own to another group
+// count as lowering it. A delete lowers it when the object set advisory or required. A spec that does not
+// decode answers false: the rules below it in NeedsAdmin decide.
 func evalGateLowered(kind Kind, before, after json.RawMessage) bool {
 	if kind != KindOperation && kind != KindGroup {
 		return false
 	}
 	b, okB := evalGateIn(before)
 	a, okA := evalGateIn(after)
-	return okB && okA && evalGateRank(a) < evalGateRank(b)
+	switch {
+	case !okB || !okA:
+		return false
+	case !a.exists:
+		return evalGateRank(b.gate) > 0
+	case b.gate == "" && a.gate != "":
+		return a.gate != EvalGateRequired
+	case b.gate == "" && a.gate == "":
+		return kind == KindOperation && b.exists && a.group != b.group
+	}
+	return evalGateRank(a.gate) < evalGateRank(b.gate)
 }
 
-// evalGateIn reads settings.eval_gate from an operation's or a group's spec; "" for an empty or null spec.
-func evalGateIn(spec json.RawMessage) (string, bool) {
+// evalGateView is the part of an operation's or a group's spec the gate rule reads.
+type evalGateView struct {
+	exists      bool
+	gate, group string
+}
+
+// evalGateIn reads settings.eval_gate and an operation's group from a spec; exists is false for an empty or
+// null spec.
+func evalGateIn(spec json.RawMessage) (evalGateView, bool) {
 	var v struct {
+		Group    string `json:"group"`
 		Settings struct {
 			EvalGate string `json:"eval_gate"`
 		} `json:"settings"`
 	}
-	if t := bytes.TrimSpace(spec); len(t) > 0 && json.Unmarshal(t, &v) != nil {
-		return "", false
+	t := bytes.TrimSpace(spec)
+	if len(t) == 0 || bytes.Equal(t, []byte("null")) {
+		return evalGateView{}, true
 	}
-	return v.Settings.EvalGate, true
+	if json.Unmarshal(t, &v) != nil {
+		return evalGateView{}, false
+	}
+	return evalGateView{exists: true, gate: v.Settings.EvalGate, group: v.Group}, true
 }
 
 // noEvalGate refuses an eval_gate in settings that are not an operation's, a group's or the project defaults'.

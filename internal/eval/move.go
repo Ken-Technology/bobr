@@ -50,13 +50,14 @@ func (s *Service) Compare(ctx context.Context, req core.CompareRequest) (core.Co
 	}
 	g := suite.Gate
 	split := cmp.Or(g.Split, core.SplitHoldout)
-	p := core.Principal{Project: req.Project, Name: "evals", Kind: "key", Role: core.RoleChange}
-	run, err := s.Start(ctx, p, core.StartRun{Suite: name, Baseline: "model:" + req.From, Candidates: []string{"model:" + req.To},
-		Split: split, Sample: g.Sample, Seed: g.Seed, CapUSD: capUSD})
+	// Read before the start: a run started and then not answered would spend with no id to read it by.
+	cases, err := s.caseCount(ctx, req.Project, suite.Dataset, split, g.Sample)
 	if err != nil {
 		return core.CompareResult{}, err
 	}
-	cases, err := s.caseCount(ctx, req.Project, suite.Dataset, split, g.Sample)
+	p := core.Principal{Project: req.Project, Name: "evals", Kind: "key", Role: core.RoleChange}
+	run, err := s.Start(ctx, p, core.StartRun{Suite: name, Baseline: "model:" + req.From, Candidates: []string{"model:" + req.To},
+		Split: split, Sample: g.Sample, Seed: g.Seed, CapUSD: capUSD})
 	if err != nil {
 		return core.CompareResult{}, err
 	}
@@ -66,8 +67,8 @@ func (s *Service) Compare(ctx context.Context, req core.CompareRequest) (core.Co
 
 // Result reads a comparison's run. While it runs or is paused, Done is false. Once it has ended, each side
 // has the score the gate read (the code score when the judges do not count) with its interval, its cost
-// per generated call and its p50 latency; Gate is the gate's answer, and Error the stop reason of a run
-// that stopped or failed.
+// per generated call and its p50 latency; Gate is the gate's answer. Error is the stop reason of a run that
+// stopped, and "the run failed" for one that failed: a failure's own text can name a held-out case.
 func (s *Service) Result(ctx context.Context, project, id string) (core.CompareResult, error) {
 	run, err := s.store.GetEvalRun(ctx, project, id)
 	if err != nil {
@@ -100,8 +101,11 @@ func (s *Service) Result(ctx context.Context, project, id string) (core.CompareR
 	}
 
 	res.Done = true
-	if run.Status == core.RunStopped || run.Status == core.RunFailed {
+	switch run.Status {
+	case core.RunStopped:
 		res.Error = run.StopReason
+	case core.RunFailed:
+		res.Error = "the run failed"
 	}
 	count, _, err := evalgate.JudgesCount(ctx, s.store, run)
 	if err != nil {

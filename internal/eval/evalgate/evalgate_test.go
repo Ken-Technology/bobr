@@ -435,6 +435,15 @@ func TestDecideNoSummary(t *testing.T) {
 	r := baseRun()
 	r.Summary = nil
 	want(t, decide(t, nil, r), core.GateUndecided, "the run has no summary yet")
+
+	// A summary with no code diff of the pair (every item errored) has 0 cases scored by both sides.
+	r = judgeRun()
+	r.Summary.CodeDiffs = nil
+	d := decide(t, nil, r)
+	want(t, d, core.GateUndecided, "decided on the code checks", "0 cases scored by both sides, fewer than min_n 6")
+	if slices.ContainsFunc(d.Reasons, func(s string) bool { return strings.Contains(s, "no summary") }) || d.NeedMore != 0 {
+		t.Errorf("reasons %q, NeedMore %d: want no word of a missing summary and NeedMore 0", d.Reasons, d.NeedMore)
+	}
 }
 
 func TestDecideDefaults(t *testing.T) {

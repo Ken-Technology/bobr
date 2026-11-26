@@ -67,7 +67,13 @@ func TestEvalGateLowerNeedsAdmin(t *testing.T) {
 		return json.RawMessage(`{"group":"support","type":"chat","settings":{"eval_gate":"` + gate + `"}}`)
 	}
 	group := func(gate string) json.RawMessage {
+		if gate == "" {
+			return json.RawMessage(`{}`)
+		}
 		return json.RawMessage(`{"settings":{"eval_gate":"` + gate + `"}}`)
+	}
+	moved := func(gate string) json.RawMessage { // op(gate) in the group billing
+		return json.RawMessage(strings.Replace(string(op(gate)), `"support"`, `"billing"`, 1))
 	}
 	for _, tc := range []struct {
 		name          string
@@ -86,6 +92,18 @@ func TestEvalGateLowerNeedsAdmin(t *testing.T) {
 		{"create at required", KindOperation, nil, op("required"), false},
 		{"required to required", KindOperation, op("required"), op("required"), false},
 		{"delete at off", KindOperation, op("off"), nil, false},
+		// An unset gate reads the group's or the project defaults', which may be required.
+		{"unset to off", KindOperation, op(""), op("off"), true},
+		{"unset to advisory", KindOperation, op(""), op("advisory"), true},
+		{"a group's unset to off", KindGroup, group(""), group("off"), true},
+		{"a group's unset to advisory", KindGroup, group(""), group("advisory"), true},
+		{"moved to another group with no gate of its own", KindOperation, op(""), moved(""), true},
+		{"moved to another group at required", KindOperation, op("required"), moved("required"), false},
+		{"create at off", KindOperation, nil, op("off"), true},
+		{"create a group at advisory", KindGroup, nil, group("advisory"), true},
+		{"create with no gate", KindOperation, nil, op(""), false},
+		{"off to unset", KindOperation, op("off"), op(""), false},
+		{"delete with no gate", KindOperation, op(""), nil, false},
 	} {
 		if got := NeedsAdmin(tc.kind, tc.before, tc.after); got != tc.want {
 			t.Errorf("%s: NeedsAdmin = %v, want %v", tc.name, got, tc.want)

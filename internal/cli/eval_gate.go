@@ -147,18 +147,23 @@ func runEvalGate(ctx context.Context, env Env, args []string) int {
 		return fail(env, *jsonOut, ExitError, CodeLocal, fmt.Sprintf("cannot read the answer: %v", err), "")
 	}
 	runPath := "/admin/v1/eval/runs/" + url.PathEscape(run.ID)
+	gone := func() int {
+		fmt.Fprintf(env.Stderr, "the run goes on in the server: bobr eval stop %s\n", run.ID)
+		return ExitError
+	}
 	for run.Status == core.RunRunning {
 		select {
 		case <-ctx.Done():
-			fmt.Fprintf(env.Stderr, "the run goes on in the server: bobr eval stop %s\n", run.ID)
-			return ExitError
+			return gone()
 		case <-time.After(evalGatePoll):
 		}
 		status, body, err = localSend(ctx, env, localRequest{Method: "GET", Path: runPath})
-		if err != nil {
+		switch {
+		case err != nil && ctx.Err() != nil:
+			return gone()
+		case err != nil:
 			return localUnreachable(env, err)
-		}
-		if status >= 400 {
+		case status >= 400:
 			return localFail(env, *jsonOut, status, body)
 		}
 		if err := json.Unmarshal(body, &run); err != nil {
