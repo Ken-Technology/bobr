@@ -95,6 +95,8 @@ jobs:
       # one of them. An existing container keeps its port, and make test reads it
       # with docker port. The repo variable BOBR_TEST_PG_PORT overrides it.
       BOBR_TEST_PG_PORT: ${{ vars.BOBR_TEST_PG_PORT || '0' }}
+      # TestUpDocker starts and removes one Postgres container of its own.
+      BOBR_TEST_DOCKER: "1"
     steps:
       - name: The changes job failed
         if: needs.changes.result != 'success'
