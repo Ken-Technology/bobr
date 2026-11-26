@@ -44,6 +44,7 @@ type Service struct {
 	cache   stateCache // each project's counted spend at the last refresh
 	hashes  hashCache  // each budget's count hash, per snapshot
 	fired   firedSet   // the alerts Fire queued, so a repeat is skipped
+	floor   floorCache // the quality floor's answers for the budget switch, from the budget.floor job
 	logs    everyMinute
 	started time.Time
 }

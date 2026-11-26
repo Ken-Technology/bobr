@@ -9168,6 +9168,34 @@ paths:
         "403":
           $ref: "#/components/responses/Forbidden"
 
+  /admin/v1/batch/jobs/{id}:
+    parameters:
+      - $ref: "#/components/parameters/BatchJobID"
+    get:
+      operationId: getBatchJobAdmin
+      tags: [batch]
+      summary: One batch job of the project, with its counts and cost
+      description: |
+        The same job as `GET /v1/batch/jobs/{id}` answers a `read`
+        principal: any job of the project. The web app reads it with its
+        session, which only admin routes take.
+      x-bobr-role: read
+      responses:
+        "200":
+          description: The job.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BatchJob"
+        "400":
+          $ref: "#/components/responses/Invalid"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
   /admin/v1/batch/jobs/{id}/explain:
     parameters:
       - $ref: "#/components/parameters/BatchJobID"

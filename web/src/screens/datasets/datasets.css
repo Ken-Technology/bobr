@@ -15,6 +15,13 @@
 .ds .ds-ell{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .ds .ds-r{text-align:right;justify-self:end}
 
+/* narrower, beside the sidebar: six columns squeeze Dataset and Operation to a few pixels, so the row
+   drops Kind (the Operation column already says operation or rubric) and Cases (dev plus held out) */
+@media (max-width:959px){
+  .ds .ds-tr{grid-template-columns:minmax(0,1.3fr) minmax(0,1.2fr) 88px 104px}
+  .ds .ds-tr > :nth-child(2),.ds .ds-tr > :nth-child(4){display:none}
+}
+
 @media (max-width:767px){
   .ds .ds-tr{grid-template-columns:minmax(0,1fr) 88px 104px}
   .ds .ds-tr > :nth-child(2),.ds .ds-tr > :nth-child(3),.ds .ds-tr > :nth-child(4){display:none}

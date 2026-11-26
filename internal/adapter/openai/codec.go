@@ -296,6 +296,15 @@ func EncodeRequest(req *core.Request, t core.Target) ([]byte, error) {
 	if req.PromptCacheKey != "" {
 		out["prompt_cache_key"] = req.PromptCacheKey
 	}
+	// cache: a hint above 5 minutes asks for the vendor's long lifetime, when its rules have one. A privacy
+	// claim's own prompt_cache_retention, and a caller's in an OpenAI body, are kept: the ExtraBody merge and the
+	// Extra loop below write them.
+	if asksLongCache(req) && t.Route.CacheRules(t.Adapter).LongTTLSeconds > 0 {
+		_, claim := t.ExtraBody["prompt_cache_retention"]
+		if _, own := req.Extra["prompt_cache_retention"]; !claim && (!own || !same) {
+			out["prompt_cache_retention"] = "24h"
+		}
+	}
 	if t.ServiceTier != "" {
 		out["service_tier"] = t.ServiceTier
 	}
@@ -317,6 +326,30 @@ func EncodeRequest(req *core.Request, t core.Target) ([]byte, error) {
 		}
 	}
 	return json.Marshal(out)
+}
+
+// asksLongCache reports whether any cache hint of req, on a tool, a system part or a message part, asks for
+// more than 300 seconds: the longest entry a vendor keeps at its default lifetime.
+func asksLongCache(req *core.Request) bool {
+	long := func(h *core.CacheHint) bool { return h != nil && h.TTLSeconds > 300 }
+	for _, tool := range req.Tools {
+		if long(tool.Cache) {
+			return true
+		}
+	}
+	for _, p := range req.System {
+		if long(p.Cache) {
+			return true
+		}
+	}
+	for _, m := range req.Messages {
+		for _, p := range m.Content {
+			if long(p.Cache) {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // encodeContent is a message's content: a string for one plain text part, null for none, else an array.

@@ -440,6 +440,8 @@ func (a *API) Routes() []Route {
 
 		{"GET /admin/v1/batch/jobs", core.RoleRead, FormatAdmin, a.listBatchJobsAdmin},
 
+		{"GET /admin/v1/batch/jobs/{id}", core.RoleRead, FormatAdmin, a.getBatchJob},
+
 		{"GET /admin/v1/batch/jobs/{id}/explain", core.RoleRead, FormatAdmin, a.explainBatchJob},
 
 		{"GET /admin/v1/batch/targets", core.RoleRead, FormatAdmin, a.batchTargets},
