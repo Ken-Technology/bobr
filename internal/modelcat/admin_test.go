@@ -69,7 +69,7 @@ func TestAdminProjectRule(t *testing.T) {
 
 	e.s.cfg.CatalogAdminProject, e.s.cfg.CatalogOffline = "", true
 	infos, _ = e.s.Sources(ctx, "demo")
-	if infos[1].Skipped != "offline" || infos[0].Skipped != "not built yet" {
+	if infos[1].Skipped != "offline" || infos[0].Skipped != "" {
 		t.Errorf("offline: modelsdev %q, seed %q", infos[1].Skipped, infos[0].Skipped)
 	}
 }

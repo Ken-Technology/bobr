@@ -125,6 +125,12 @@ jobs:
           name: web-app
           path: web/static/app
 
+      # A release embeds a fresh catalog seed; a dry run uses the committed files. The image build below
+      # copies this working tree, so the image embeds the same files.
+      - name: Refresh the catalog seed
+        if: env.RELEASE == 'true'
+        run: make seed
+
       - name: Build the binaries
         env:
           VERSION: ${{ steps.vars.outputs.version }}

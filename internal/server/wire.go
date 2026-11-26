@@ -166,14 +166,20 @@ func Wire(cfg config.Config, st core.Store, log *slog.Logger, version string) (a
 	if err != nil {
 		return api.Parts{}, err
 	}
+	// Prompt fingerprints (cache task 07): computed on the call path, written off it.
+	cacheFingerprints := promptcache.NewFingerprinter(cacheKeyer.NewMAC, cacheKeyer.ComponentHashes, p.Clock)
+	cacheRecorder := promptcache.NewRecorder(promptcache.RecorderConfig{Store: p.Store, Registry: p.Registry,
+		Fingerprint: cacheFingerprints, Clock: p.Clock, Log: log})
+	p.Jobs = append(p.Jobs, cacheRecorder.Job())
+	p.Closers = append(p.Closers, cacheRecorder.Close)
 	// The cache planner (internal/promptcache): one step per line. Cache tasks 07 (Fingerprint, Record),
 	// 12 (Source, Apply) and 13 (Hold) each change their own lines.
 	cachePlanner := promptcache.Chain{
-		Fingerprint: promptcache.NoFingerprint{},
+		Fingerprint: cacheFingerprints,
 		Source:      cachePlanSource,
 		Apply:       promptcache.NewApplier(cacheKeyer.NewMAC),
 		Hold:        promptcache.NewHold(p.Clock, p.Log),
-		Record:      promptcache.NoRecord{},
+		Record:      cacheRecorder,
 	}
 	// The alerter the cache jobs raise their events through: cache task 22 replaces this line, 16 and 21 take it.
 	var cacheAlerter promptcache.Alerter = promptcache.NoAlerter{}
@@ -233,6 +239,21 @@ func Wire(cfg config.Config, st core.Store, log *slog.Logger, version string) (a
 		}
 		if cat := a.Parts().Catalog; cat != nil {
 			return cat.FetchDue(ctx, a)
+		}
+		return nil
+	}})
+	// catalog: the embedded seed loads into an empty catalog, so an install that is offline has a catalog. Once
+	// the catalog holds a model a round is one query. As for catalog.fetch, a process's first round, at start,
+	// does nothing: the seed loads a minute after start, or a minute after the first project is made, and a test
+	// server whose project is being made loads none.
+	seedStarted := false // rounds of one job never overlap in a process
+	p.Jobs = append(p.Jobs, api.Job{Name: "catalog.seed", Every: time.Minute, Run: func(ctx context.Context, a *api.API) error {
+		if !seedStarted {
+			seedStarted = true
+			return nil
+		}
+		if cat := a.Parts().Catalog; cat != nil {
+			return cat.Seed(ctx, a)
 		}
 		return nil
 	}})
