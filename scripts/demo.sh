@@ -15,7 +15,8 @@
 # project is COMPOSE_PROJECT_NAME, bobr-demo by default: never the root
 # compose.yaml's own name, bobr, so down -v cannot remove the volumes of a real
 # bobr started from the same checkout. BOBR_PORT and BOBR_FAKE_PORT move bobr and
-# the fake vendor off their host ports, 8080 and 9901.
+# the fake vendor off their ports on this machine, 8080 and 9901
+# (deploy/compose.demo.yaml).
 
 set -eu
 

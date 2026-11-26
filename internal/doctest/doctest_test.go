@@ -195,13 +195,15 @@ func runOnFreshStack(t *testing.T, root string, p *Page, blocks *int) {
 // The stack publishes bobr and the fake vendor on two free ports of this machine, through BOBR_PORT and
 // BOBR_FAKE_PORT, not on the 8080 and 9901 a reader's stack takes: on a shared host those may be taken,
 // by a service of the host or by another job's stack. The setup blocks export the reader's URLs, so
-// BOBR_URL and BOBR_FAKE_URL are pinned to the free ports before every block.
+// BOBR_URL and BOBR_FAKE_URL are pinned to the free ports before every block. The fake vendor listens on
+// its port inside the stack too (deploy/compose.demo.yaml), so bobr reaches it at the same URL; that port
+// must not be bobr's 8080 there.
 func runOnCompose(t *testing.T, root string, p *Page, blocks *int) {
 	refuseDemoDir(t, root)
 	env := envMap(baseEnv())
 	env["PATH"] = filepath.Join(root, "bin") + string(os.PathListSeparator) + os.Getenv("PATH")
 	bobrPort, fakePort := freePort(t), freePort(t)
-	for fakePort == bobrPort {
+	for fakePort == bobrPort || fakePort == "8080" {
 		fakePort = freePort(t)
 	}
 	pin := map[string]string{

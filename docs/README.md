@@ -86,4 +86,4 @@ pages:
 | `make docs` | writes the generated pages |
 | `make docs-lint` | lints every page and skill |
 | `make docs-test PAGE=docs/<page>.md` | runs one page on a fresh demo stack; without `PAGE`, every `test: demo` page |
-| `make docs-test COMPOSE=1 PAGE=docs/quickstart.md` | runs the quickstart against the compose stack, on two free ports of the machine in place of 8080 and 9901; `BOBR_URL` and `BOBR_FAKE_URL` point at them whatever the setup block exports |
+| `make docs-test COMPOSE=1 PAGE=docs/quickstart.md` | runs the quickstart against the compose stack, on two free ports of the machine in place of 8080 and 9901 (`BOBR_PORT` and `BOBR_FAKE_PORT`); `BOBR_URL` and `BOBR_FAKE_URL` point at them whatever the setup block exports |

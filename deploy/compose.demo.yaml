@@ -12,21 +12,21 @@
 # alike, and stopping bobr leaves the fake vendor up. Needs Compose 2.24 or later,
 # for !reset.
 #
-# This machine reaches bobr at 127.0.0.1:8080 and the fake vendor at 127.0.0.1:9901.
-# BOBR_PORT and BOBR_FAKE_PORT pick other host ports; inside the stack they stay
-# 8080 and 9901.
+# BOBR_PORT moves bobr's port on this machine off 8080. BOBR_FAKE_PORT moves the
+# fake vendor off 9901, inside the stack too, so localhost:$BOBR_FAKE_PORT still
+# reaches it from both sides.
 
 services:
   fake-vendor:
     build: {context: ., target: demo}
     pull_policy: build
-    command: fakevendor -listen 0.0.0.0:9901 -key sk-demo -rules /demo/fake-rules.json
+    command: fakevendor -listen 0.0.0.0:${BOBR_FAKE_PORT:-9901} -key sk-demo -rules /demo/fake-rules.json
     volumes:
       - ./examples/demo:/demo:ro
     # bobr's port too: bobr runs in this service's network namespace.
     ports:
       - "127.0.0.1:${BOBR_PORT:-8080}:8080"
-      - "127.0.0.1:${BOBR_FAKE_PORT:-9901}:9901"
+      - "127.0.0.1:${BOBR_FAKE_PORT:-9901}:${BOBR_FAKE_PORT:-9901}"
 
   bobr:
     network_mode: service:fake-vendor
@@ -45,7 +45,7 @@ services:
     user: "${DEMO_UID}:${DEMO_GID}"
     environment:
       BOBR_URL: http://localhost:8080
-      BOBR_FAKE_URL: http://localhost:9901
+      BOBR_FAKE_URL: http://localhost:${BOBR_FAKE_PORT:-9901}
       BOBR_DEMO_DIR: /bobr-demo
       HOME: /tmp
       BOBR_BOOTSTRAP_TOKEN: ${BOBR_BOOTSTRAP_TOKEN}
