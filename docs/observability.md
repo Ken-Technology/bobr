@@ -487,3 +487,42 @@ The Go runtime and process basics (`go_goroutines`, `process_start_time_seconds`
 ## The SDKs and trace context
 
 The SDKs put their calls in your trace. A call made while a span is active sends that span's `traceparent` (and `tracestate`), so bobr's call span lands under it; a `traceparent` you pass yourself wins. Every result carries the trace id bobr answered. See the Traces section of the [TypeScript SDK](../sdk/typescript/README.md) and the [C# SDK](../sdk/csharp/README.md) READMEs; the Python SDK takes `traceparent` on each call.
+
+## Local start
+
+`bobr up` runs bobr on your machine: bobr in your own process, on `127.0.0.1:8080`, and Postgres 17 in a Docker container it starts, reuses and stops. It needs the `bobr` binary and Docker; with no Docker it exits 3 and points at `bobr serve` with `BOBR_DATABASE_URL` set to a Postgres you run.
+
+```sh
+bobr up --fake
+```
+
+- Its folder, `~/.bobr` unless you pass `--dir`, holds `master.key`, `postgres.password`, the lock file `up.lock` and the ledger's spill file. Docker holds the container `bobr-up-<h>` and the volume `bobr-up-<h>-data`, named after the folder's path.
+- A new database gets the project `default` (`--project` picks another) and an admin key, printed once and saved in `~/.config/bobr/config.json` unless that file exists.
+- `--fake` runs the `fakevendor` binary and registers vendor `fake`, model `fake-small`, group `demo` and operation `demo.hello` on it, so `demo.hello` answers with no vendor key.
+- One `bobr up` runs per folder: a second one on the same folder exits 1 with "already running (pid N)".
+- A folder whose `master.key` or `postgres.password` is gone is refused (exit 3) while Docker still holds its container or volume, because new keys could not read the old data. The message names the two `docker` commands that remove them.
+- Ctrl-C stops bobr, then the container. The volume keeps the data for the next `bobr up`.
+
+The [README](../README.md#local-start) has the flags and how to remove a local start.
+
+## Moving to a server
+
+A local start's registry and calls move to any other bobr. Against the local start:
+
+```sh
+bobr export > registry.yaml
+bobr calls export --since 30d > calls.ndjson
+```
+
+Then against the server, with `BOBR_URL` and an admin key of the server in `BOBR_KEY`:
+
+```sh
+bobr apply registry.yaml
+bobr ledger import calls.ndjson
+```
+
+The server then has the same calls, with the same cost to the nano-dollar. Drop `--since` to take every row. What does not move:
+
+- **Vendor keys** are secrets and do not export: set each one again on the server, with `bobr vendor key set <vendor> --value -` and the key on standard input.
+- **The change history** stays behind: the server records the apply as its own changes.
+- **The rows' source:** imported rows get `source: import`, so `bobr calls list --source import` tells them from the server's own calls.
