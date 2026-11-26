@@ -7,6 +7,7 @@ import (
 	"context"
 	"strconv"
 
+	"github.com/Ken-Technology/bobr/internal/batch/plan"
 	"github.com/Ken-Technology/bobr/internal/core"
 )
 
@@ -46,15 +47,17 @@ func (capper) Escalate(job core.BatchJob, addUSD float64) error {
 	if limit <= 0 {
 		return &core.VendorError{Kind: core.ErrBudget, Message: "job " + job.ID + " has no max_cost_usd: escalation needs one"}
 	}
-	if total := job.CostUSD + addUSD; total > limit+capSlack {
+	if total := job.CostUSD + addUSD; !(total <= limit+capSlack) { // a NaN total is refused too
 		return &core.VendorError{Kind: core.ErrBudget,
 			Message: "the move would take job " + job.ID + " to " + usd(total) + " USD, over its max_cost_usd of " + usd(limit) + " USD"}
 	}
 	return nil
 }
 
-// AtStart makes the plan's estimate of the job's queued rows, as the scheduler's first round would plan them,
-// and answers Start. A job with no cap starts without a plan.
+// AtStart makes the plan's estimate of the whole job and answers Start. The plan holds every wave, as a preview
+// shows it: a vendor batch slot taken now frees later, so no row is priced at nothing for want of one. Past the
+// rows one round reads, the job's other queued rows are priced as the rows read are. A job with no cap starts
+// without a plan.
 func (c capper) AtStart(ctx context.Context, t *Tick, job *core.BatchJob) error {
 	if job.Spec.MaxCostUSD <= 0 {
 		return nil
@@ -68,7 +71,16 @@ func (c capper) AtStart(ctx context.Context, t *Tick, job *core.BatchJob) error 
 		return err
 	}
 	in, _, _, _ := planInput(ctx, t, job, snap, rows)
-	return c.Start(*job, t.Env.Steps.Planner.Plan(in).EstUSD)
+	planner := t.Env.Steps.Planner
+	if p, ok := planner.(plan.Planner); ok {
+		p.StartNow = false
+		planner = p
+	}
+	est := planner.Plan(in).EstUSD
+	if q := job.Counts.Queued; len(rows) > 0 && q > int64(len(rows)) {
+		est *= float64(q) / float64(len(rows))
+	}
+	return c.Start(*job, est)
 }
 
 // BeforeEscalation answers Escalate for a move that adds extraUSD.

@@ -5,6 +5,7 @@ package batch
 
 import (
 	"errors"
+	"math"
 	"strings"
 	"testing"
 
@@ -66,6 +67,7 @@ func TestCapperEscalate(t *testing.T) {
 		{"past the cap", 1, 0.6, 0.41, "the move would take job job-1 to 1.01"},
 		{"at the cap, adding nothing", 1, 1, 0, ""},
 		{"no cap", 0, 0, 0, "job job-1 has no max_cost_usd: escalation needs one"},
+		{"a NaN move", 1, 0.6, math.NaN(), "the move would take job job-1 to NaN"},
 	} {
 		err := capper{}.Escalate(capJob(tc.cap, tc.cost), tc.add)
 		if tc.want == "" {
