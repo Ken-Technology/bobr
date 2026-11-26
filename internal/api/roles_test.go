@@ -53,7 +53,11 @@ func TestRolesEveryRoute(t *testing.T) {
 		method, path, _ := strings.Cut(rt.Pattern, " ")
 		path = fill.Replace(path)
 		resp, body := srv.Do(t, method, path, "{}", "Authorization", "Bearer "+keys[below[rt.Role]], core.HeaderReason, "test")
-		if resp.StatusCode != http.StatusForbidden || !strings.Contains(string(body), `"forbidden"`) {
+		forbidden := `"forbidden"`
+		if rt.Format == api.FormatLangfuse { // Langfuse names an error by its status
+			forbidden = `"ForbiddenError"`
+		}
+		if resp.StatusCode != http.StatusForbidden || !strings.Contains(string(body), forbidden) {
 			t.Errorf("%s with a %s key: %d %s, want 403 forbidden", rt.Pattern, below[rt.Role], resp.StatusCode, body)
 		}
 		// Taking, submitting and skipping a label are for people: with no sign-in provider, an admin key.

@@ -44,6 +44,7 @@ func TestEvalRoutesBehindTheirRoles(t *testing.T) {
 		{"DELETE", "/admin/v1/eval/datasets/d1/cases/c01", core.RoleChange},
 		{"POST", "/admin/v1/eval/datasets/d1/from-calls", core.RoleChange},
 		{"POST", "/admin/v1/eval/datasets/d1/revert", core.RoleChange},
+		{"POST", "/admin/v1/eval/datasets/d1/from-traces", core.RoleChange}, // observability task 70
 		{"GET", "/admin/v1/eval/runs", core.RoleRead},
 		{"POST", "/admin/v1/eval/runs", core.RoleChange},
 		{"GET", "/admin/v1/eval/runs/" + id, core.RoleRead},

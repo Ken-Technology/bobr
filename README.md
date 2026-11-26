@@ -4,6 +4,45 @@ bobr is an open-source, self-hosted control plane for AI calls, written in Go. E
 
 **Status:** Early releases. [The latest release](https://github.com/Ken-Technology/bobr/releases/latest) has the image, the archives and `compose.yaml`; [Install from a release](#install-from-a-release) runs it.
 
+## Local start
+
+With the `bobr` binary (`make build`, or [a release archive](#the-binary)) and Docker, one command runs bobr on your machine:
+
+```sh
+bobr up --fake
+```
+
+```text
+bobr is running at http://localhost:8080
+Store: Postgres in Docker container bobr-up-1a2b3c4d5e6f, data in volume bobr-up-1a2b3c4d5e6f-data
+Admin key (saved to ~/.config/bobr/config.json, shown once): bobr_...
+```
+
+bobr runs in your own process, on `127.0.0.1`. Postgres 17 runs in a Docker container that `bobr up` starts, reuses and stops, with the image `compose.yaml` pins; the first start pulls it. What it makes:
+
+- **The folder** `~/.bobr` (mode 0700) holds `master.key`, which seals the vendor keys bobr stores, `postgres.password`, the lock file `up.lock` and the ledger's spill file. Keep the two keys: without them the data in the volume cannot be read.
+- **In Docker:** the container `bobr-up-<h>` and its volume `bobr-up-<h>-data`, where `<h>` is the first 12 hex digits of the SHA-256 of the folder's absolute path, so each folder has its own. Postgres listens on `127.0.0.1` at a port Docker picks.
+- **On a new database:** the project `default` and its admin key, printed once and saved in `~/.config/bobr/config.json`, as `bobr init` does, unless that file exists. Then the app opens in your browser: sign in with the admin key.
+- **With `--fake`:** the fake vendor runs as a child process, and `bobr up` registers vendor `fake`, model `fake-small`, group `demo` and operation `demo.hello` on it, so a first call works with no vendor key. It needs the `fakevendor` binary next to `bobr` (`make build` and every release archive put it there) or on the `PATH`.
+
+A first call, and its row:
+
+```sh
+curl -s http://localhost:8080/v1/calls -H "Authorization: Bearer <admin key>" -H 'Content-Type: application/json' \
+  -d '{"operation":"demo.hello","request":{"messages":[{"role":"user","content":[{"type":"text","text":"Hello"}]}]}}'
+bobr calls list
+```
+
+| Flag | What it does |
+| -- | -- |
+| `--dir DIR` | the folder (default `~/.bobr`); each folder is its own local start |
+| `--port 8080` | the port bobr serves on, on `127.0.0.1` |
+| `--project default` | the project a new database gets |
+| `--no-open` | do not open the browser |
+| `--json` | print `{"url", "container", "volume", "admin_key", "config_path"}` in place of the three lines |
+
+Ctrl-C stops bobr, the fake vendor and the container. The volume keeps the data, so the next `bobr up` starts where you left off and prints no key. A second `bobr up` on the same folder exits 1 with "already running". To remove a local start, run `docker rm -f <container> && docker volume rm <volume>` with the names it printed, then delete the folder. [Observability](docs/observability.md#moving-to-a-server) shows how to move a local start's registry and calls to a server.
+
 ## Run from source
 
 You need `git`, Docker with Compose v2 and `openssl`. From a checkout, `compose.yaml` builds the bobr image, the web app included, and runs it next to Postgres 17:
