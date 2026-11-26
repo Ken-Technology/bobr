@@ -10879,6 +10879,8 @@ export interface components {
             results: components["schemas"]["EvalResult"][];
         };
         RunDiff: {
+            /** @description The run's id, so a client can name the run in its next step. */
+            run_id: string;
             diffs: components["schemas"]["PairedDiff"][];
             pairwise: components["schemas"]["PairwiseSummary"][];
         };

@@ -56,6 +56,7 @@ type exExplain struct {
 }
 
 type exDiff struct {
+	RunID    string                 `json:"run_id"`
 	Diffs    []core.PairedDiff      `json:"diffs"`
 	Pairwise []core.PairwiseSummary `json:"pairwise"`
 }
@@ -171,7 +172,7 @@ func TestDiffRunHidesHeldOutFlips(t *testing.T) {
 	resp, body := e.Srv.Do(t, "GET", exPath(run.ID, "diff"), "", "Authorization", "Bearer "+change)
 	dsWant(t, "a change key's diff", resp, body, http.StatusOK)
 	ans := dsDecode[exDiff](t, body)
-	if len(ans.Diffs) != 1 || ans.Pairwise == nil {
+	if ans.RunID != run.ID || len(ans.Diffs) != 1 || ans.Pairwise == nil {
 		t.Fatalf("diff %s, want one diff and a pairwise list", body)
 	}
 	d := ans.Diffs[0]
@@ -217,13 +218,13 @@ func TestDiffRunNoSummary(t *testing.T) {
 	e := evaltest.Start(t)
 	run := &core.EvalRun{ID: core.NewID(), Project: e.Srv.Project, Kind: core.RunKindRun, Split: core.SplitAll, Repeats: 1,
 		Candidates: []core.Candidate{{Kind: core.CandidateStable, Raw: "stable"}, {Kind: core.CandidateVariant, Raw: "variant:default", Variant: "default"}},
-		Executor: core.ExecutorClient, Status: core.RunRunning, CreatedBy: "admin", CreatedByKind: "key"}
+		Executor:   core.ExecutorClient, Status: core.RunRunning, CreatedBy: "admin", CreatedByKind: "key"}
 	if err := e.Srv.Store.CreateRun(context.Background(), run); err != nil {
 		t.Fatal(err)
 	}
 	resp, body := e.Srv.Do(t, "GET", exPath(run.ID, "diff"), "")
 	dsWant(t, "the diff of a run with no summary", resp, body, http.StatusOK)
-	if strings.TrimSpace(string(body)) != `{"diffs":[],"pairwise":[]}` {
+	if strings.TrimSpace(string(body)) != `{"run_id":"`+run.ID+`","diffs":[],"pairwise":[]}` {
 		t.Fatalf("diff %s, want empty diffs and pairwise", body)
 	}
 }

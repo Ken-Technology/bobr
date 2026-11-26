@@ -20406,8 +20406,11 @@ components:
             $ref: "#/components/schemas/EvalResult"
     RunDiff:
       type: object
-      required: [diffs, pairwise]
+      required: [run_id, diffs, pairwise]
       properties:
+        run_id:
+          type: string
+          description: The run's id, so a client can name the run in its next step.
         diffs:
           type: array
           items:

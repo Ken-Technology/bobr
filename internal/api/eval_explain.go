@@ -25,6 +25,7 @@ type caseExplain struct {
 
 // runDiff is diffRun's answer.
 type runDiff struct {
+	RunID    string                 `json:"run_id"`
 	Diffs    []core.PairedDiff      `json:"diffs"`
 	Pairwise []core.PairwiseSummary `json:"pairwise"`
 }
@@ -103,7 +104,7 @@ func (a *API) diffRun(w http.ResponseWriter, r *http.Request) {
 		a.writeEvalError(w, err)
 		return
 	}
-	ans := runDiff{Diffs: []core.PairedDiff{}, Pairwise: []core.PairwiseSummary{}}
+	ans := runDiff{RunID: run.ID, Diffs: []core.PairedDiff{}, Pairwise: []core.PairwiseSummary{}}
 	if run.Summary != nil {
 		redactRun(run, p) // the stored diffs list no held-out flip; this keeps it so for a summary that did
 		if len(run.Summary.Diffs) > 0 {
