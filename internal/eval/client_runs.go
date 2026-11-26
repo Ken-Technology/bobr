@@ -45,10 +45,15 @@ const (
 	maxClientCalls     = 200              // call rows a post may hold
 	maxClientReuse     = 1000             // reuse keys a post may hold
 	maxRunnerLatencyMS = 300000
-	clientBatch        = 50               // results the client posts at once
-	clientPostAfter    = 5 * time.Second  // the client posts what waits this long after its last post
-	clientHeartbeat    = 60 * time.Second // the client posts nothing this long after its last post
+	maxStopReason      = 500             // characters of a client's stop reason the server keeps
+	maxVendorModel     = 256             // bytes of a runner call row's vendor model
+	clientBatch        = 50              // results the client posts at once
+	clientPostAfter    = 5 * time.Second // the client posts what waits this long after its last post
 )
+
+// clientHeartbeat is how long after its last post the client posts an empty batch, so its run is not
+// stopped as client_gone. Tests set it shorter.
+var clientHeartbeat = 60 * time.Second
 
 // ErrStopRun, wrapped by a generator's error, fails the whole client run (a failed runner proof).
 var ErrStopRun = errors.New("the client run must stop")
@@ -73,8 +78,9 @@ func (runnerPlaceholder) Generate(context.Context, *Exec, *Item) (Generation, er
 }
 
 // runnerCheck refuses runners where they cannot run: a runner candidate in a server run, a judge on a
-// runner in any run, and a client run that is not of kind run or has no runner candidate.
-func runnerCheck(_ context.Context, x *Exec, _ core.Principal) error {
+// runner in any run, and a client run that is not of kind run or has no runner candidate. A client run
+// reads its cases on the caller's machine, so one that holds held-out cases needs a caller who sees them.
+func runnerCheck(_ context.Context, x *Exec, p core.Principal) error {
 	run := x.Run
 	client := run.Executor == core.ExecutorClient
 	hasRunner := false
@@ -97,6 +103,8 @@ func runnerCheck(_ context.Context, x *Exec, _ core.Principal) error {
 		return core.Errorf(core.ErrInvalid, "a client run needs a runner candidate")
 	case client && run.Kind != core.RunKindRun:
 		return core.Errorf(core.ErrInvalid, "a client run is of kind run")
+	case client && run.Split != core.SplitDev && !core.SeesHoldout(p):
+		return core.Errorf(core.ErrInvalid, "a client run sends its cases to this machine: without held-out access, run it with --split dev")
 	}
 	return nil
 }
@@ -133,16 +141,17 @@ func (s *Service) PostClientResults(ctx context.Context, p core.Principal, runID
 	case len(reuse) > maxClientReuse:
 		return 0, nil, core.Errorf(core.ErrInvalid, "a post holds at most %d reuse keys", maxClientReuse)
 	}
-	if resume {
-		if err := s.resumeClient(ctx, run); err != nil {
-			return 0, nil, err
-		}
-	} else if run.Status != core.RunRunning {
+	if !resumable(run, resume) {
 		return 0, nil, core.Errorf(core.ErrConflict, "run %s is %s", run.ID, run.Status)
 	}
 	post, err := s.checkPost(ctx, run, results, calls)
 	if err != nil {
 		return 0, nil, err
+	}
+	if resume {
+		if err := s.resumeClient(ctx, run); err != nil {
+			return 0, nil, err
+		}
 	}
 	if inserted, err = s.writePost(ctx, p, run, post); err != nil {
 		return inserted, nil, err
@@ -154,20 +163,29 @@ func (s *Service) PostClientResults(ctx context.Context, p core.Principal, runID
 	return inserted, reused, err
 }
 
-// resumeClient takes a paused run, or one stopped with reason client_gone, back to running. A running
-// run stays as it is; any other is a conflict.
+// resumable reports whether a post may go to the run: a running run takes any post, and a resume also
+// takes a paused run or one stopped with reason client_gone.
+func resumable(run *core.EvalRun, resume bool) bool {
+	return run.Status == core.RunRunning ||
+		resume && (run.Status == core.RunPaused || run.Status == core.RunStopped && run.StopReason == core.StopClientGone)
+}
+
+// resumeClient takes a paused run, or one stopped with reason client_gone, back to running; a running
+// run stays as it is. The end of a client_gone stop closed the run's test spend counter: it is opened
+// again with the run's cap, so the run's judge and gateway calls are admitted.
 func (s *Service) resumeClient(ctx context.Context, run *core.EvalRun) error {
 	from := run.Status
-	switch {
-	case from == core.RunRunning:
+	if from == core.RunRunning {
 		return nil
-	case from == core.RunPaused, from == core.RunStopped && run.StopReason == core.StopClientGone:
-	default:
-		return core.Errorf(core.ErrConflict, "run %s is %s", run.ID, run.Status)
 	}
 	run.Status, run.StopReason, run.ResumeAt, run.FinishedAt = core.RunRunning, "", nil, nil
 	if err := s.store.UpdateRun(ctx, run, from); err != nil {
 		return err
+	}
+	if from == core.RunStopped {
+		if err := s.store.OpenTestRun(ctx, run.Project, run.ID, run.CapUSD); err != nil {
+			return err
+		}
 	}
 	_, err := s.store.HeartbeatRun(ctx, run.Project, run.ID, run.Owner)
 	return err
@@ -202,6 +220,12 @@ func (s *Service) checkPost(ctx context.Context, run *core.EvalRun, results []co
 			return bad("call %s is posted twice", c.CallID)
 		case c.Status != "ok" && c.Status != "error":
 			return bad("call %s: status must be ok or error", c.CallID)
+		case !slices.Contains([]string{"", "stop", "length", "tool_calls", "content_filter"}, c.FinishReason):
+			return bad("call %s: finish_reason must be stop, length, tool_calls or content_filter", c.CallID)
+		case !knownErrorKind(c.ErrorKind):
+			return bad("call %s: error_kind is not an error kind", c.CallID)
+		case len(c.VendorModel) > maxVendorModel:
+			return bad("call %s: vendor_model is longer than %d bytes", c.CallID, maxVendorModel)
 		case min(u.InputTokens, u.OutputTokens, u.CacheReadTokens, u.CacheWriteTokens, u.CacheWriteLongTokens, u.ReasoningTokens) < 0:
 			return bad("call %s: usage counts must be at least 0", c.CallID)
 		}
@@ -308,6 +332,12 @@ func (s *Service) checkPost(ctx context.Context, run *core.EvalRun, results []co
 // unitScore reports whether a score is none or in [0, 1].
 func unitScore(v *float64) bool { return v == nil || (*v >= 0 && *v <= 1) }
 
+// knownErrorKind reports whether a call row's error kind is none or one the gateway records.
+func knownErrorKind(k core.ErrorKind) bool {
+	_, ok := core.DefaultActions[k]
+	return k == "" || ok
+}
+
 // operationSensitive reports whether the run's suite operation is sensitive: its results keep no output
 // and no reasons.
 func (s *Service) operationSensitive(ctx context.Context, run *core.EvalRun) (bool, error) {
@@ -384,7 +414,7 @@ func (s *Service) writePost(ctx context.Context, p core.Principal, run *core.Eva
 
 // runnerRow is the ledger row of a runner call a client posted: the server sets every field but the
 // start (kept between the run's creation and now), the vendor model, the status and error kind, the
-// usage, the latency (0 to 300000 ms) and the finish reason.
+// usage's six token counts, the latency (0 to 300000 ms) and the finish reason.
 func runnerRow(p core.Principal, run *core.EvalRun, c core.Candidate, posted core.CallRow, now time.Time) core.CallRow {
 	started := posted.StartedAt
 	if started.Before(run.CreatedAt) {
@@ -397,8 +427,9 @@ func runnerRow(p core.Principal, run *core.EvalRun, c core.Candidate, posted cor
 	if run.Specs.Suite != nil {
 		op = run.Specs.Suite.Operation
 	}
-	usage := posted.Usage
-	usage.Raw = nil
+	u := posted.Usage
+	usage := core.Usage{InputTokens: u.InputTokens, CacheReadTokens: u.CacheReadTokens, CacheWriteTokens: u.CacheWriteTokens,
+		CacheWriteLongTokens: u.CacheWriteLongTokens, ReasoningTokens: u.ReasoningTokens, OutputTokens: u.OutputTokens}
 	return core.CallRow{
 		ID: posted.CallID, CallID: posted.CallID, Attempt: 1, Project: run.Project, StartedAt: started,
 		Operation: op, Type: core.TypeChat, Model: c.Model, Vendor: "runner." + c.Runner, VendorModel: posted.VendorModel,
@@ -442,6 +473,12 @@ func (s *Service) FinishClient(ctx context.Context, p core.Principal, runID, sta
 	run, err := s.clientRun(ctx, p, runID, "only the run's creator finishes it")
 	if err != nil {
 		return nil, err
+	}
+	if strings.ContainsRune(reason, 0) {
+		return nil, core.Errorf(core.ErrInvalid, "a stop_reason holds no NUL")
+	}
+	if r := []rune(reason); len(r) > maxStopReason {
+		reason = string(r[:maxStopReason])
 	}
 	switch status {
 	case core.RunDone:
@@ -487,6 +524,18 @@ func (s *Service) endClientRun(ctx context.Context, run *core.EvalRun, status, r
 	results, _, err := s.store.ListResults(wctx, run.Project, core.EvalResultFilter{RunID: run.ID})
 	if err != nil {
 		return nil, err
+	}
+	// ListResults answers no scores: the end hooks read them (the pairwise summary counts the pair scores).
+	scores, err := s.store.ListScores(wctx, s.keys, run.Project, core.ScoreFilter{RunID: run.ID})
+	if err != nil {
+		return nil, err
+	}
+	byResult := map[string][]core.Score{}
+	for _, sc := range scores {
+		byResult[sc.ResultID] = append(byResult[sc.ResultID], sc)
+	}
+	for i := range results {
+		results[i].Scores = byResult[results[i].ID]
 	}
 	x := &Exec{Run: run, Svc: s}
 	if a := s.API(); a != nil {
@@ -740,12 +789,34 @@ func ExecuteClient(ctx context.Context, run *core.EvalRun, o ClientOptions) (end
 	return c.execute(ctx)
 }
 
-// panicError is how a run that panicked fails: a runtime error is a call on the client store's nil Store.
+// panicError is how a run that panicked fails. It is called from the deferred function that recovered
+// v, so the stack still holds the panic: a runtime error raised in a method the client store gets from
+// its nil Store is a store method only the server has; any other panic is the executor's own.
 func panicError(v any) error {
-	if _, ok := v.(runtime.Error); ok {
+	if _, ok := v.(runtime.Error); ok && serverOnlyCall() {
 		return errServerOnly
 	}
 	return errors.New("the client executor panicked")
+}
+
+// serverOnlyCall reports whether the panic being recovered was raised in a method clientStore does not
+// override: the first frame under the panic that is not the runtime's is the compiler's wrapper of it.
+func serverOnlyCall() bool {
+	pcs := make([]uintptr, 64)
+	frames := runtime.CallersFrames(pcs[:runtime.Callers(1, pcs)])
+	panicking := false
+	for {
+		f, more := frames.Next()
+		switch {
+		case f.Function == "runtime.gopanic":
+			panicking = true
+		case panicking && !strings.HasPrefix(f.Function, "runtime."):
+			return f.File == "<autogenerated>" && strings.Contains(f.Function, "clientStore")
+		}
+		if !more {
+			return false
+		}
+	}
 }
 
 // clientDone is what one item's goroutine hands the client loop.

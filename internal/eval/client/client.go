@@ -125,6 +125,9 @@ func Run(ctx context.Context, o Options, in core.StartRun) (*core.EvalRun, error
 	if err := c.do(ctx, http.MethodPost, "/admin/v1/eval/runs", nil, in, &run); err != nil {
 		return nil, err
 	}
+	if run.Status != core.RunRunning {
+		return &run, nil // created paused (the daily cap): bobr eval run --resume continues it
+	}
 	return c.execute(ctx, &run, false, runners)
 }
 
@@ -138,11 +141,21 @@ func Resume(ctx context.Context, o Options, runID string) (*core.EvalRun, error)
 	if run.Executor != core.ExecutorClient {
 		return nil, notClientError{run.ID}
 	}
+	if !resumable(&run) {
+		return nil, &goneError{id: run.ID, status: run.Status, err: core.Errorf(core.ErrConflict, "run %s is %s", run.ID, run.Status)}
+	}
 	runners, err := prove(ctx, run.Candidates, o.Getenv)
 	if err != nil {
 		return nil, err
 	}
 	return c.execute(ctx, &run, true, runners)
+}
+
+// resumable reports whether the server takes a resume of the run: running, paused, or stopped because
+// its client was gone. Anything else is refused before the runners are proven.
+func resumable(run *core.EvalRun) bool {
+	return run.Status == core.RunRunning || run.Status == core.RunPaused ||
+		run.Status == core.RunStopped && run.StopReason == core.StopClientGone
 }
 
 // prove makes each runner the candidates name and proves its subscription.
@@ -264,19 +277,19 @@ func (c *conn) do(ctx context.Context, method, path string, q url.Values, body, 
 }
 
 // doRetried is do, retried 3 times, 2 seconds apart, on a network error or a 5xx: the server writes a
-// result once per item, so a repeat writes nothing twice.
-func (c *conn) doRetried(ctx context.Context, method, path string, body, out any) error {
+// result once per item, so a repeat writes nothing twice. retried reports whether it sent more than once.
+func (c *conn) doRetried(ctx context.Context, method, path string, body, out any) (retried bool, err error) {
 	for attempt := 0; ; attempt++ {
 		err := c.do(ctx, method, path, nil, body, out)
 		var ae *APIError
 		var ne net.Error
 		retry := errors.As(err, &ae) && ae.Status >= 500 || !errors.As(err, &ae) && err != nil && (errors.As(err, &ne) || errors.Is(err, io.ErrUnexpectedEOF))
 		if !retry || attempt == retries || ctx.Err() != nil {
-			return err
+			return attempt > 0, err
 		}
 		select {
 		case <-ctx.Done():
-			return err
+			return true, err
 		case <-time.After(retryAfter):
 		}
 	}
@@ -418,7 +431,7 @@ func (b *backend) Post(ctx context.Context, runID string, batch eval.ClientBatch
 		Inserted int               `json:"inserted"`
 		Reused   []core.EvalResult `json:"reused"`
 	}
-	if err := b.c.doRetried(ctx, http.MethodPost, "/admin/v1/eval/runs/"+url.PathEscape(runID)+"/results", body, &ans); err != nil {
+	if _, err := b.c.doRetried(ctx, http.MethodPost, "/admin/v1/eval/runs/"+url.PathEscape(runID)+"/results", body, &ans); err != nil {
 		return eval.ClientAnswer{}, err
 	}
 	b.rows.mu.Lock()
@@ -429,15 +442,24 @@ func (b *backend) Post(ctx context.Context, runID string, batch eval.ClientBatch
 	return eval.ClientAnswer{Inserted: ans.Inserted, Reused: ans.Reused}, nil
 }
 
-// Finish ends the run on the server.
+// Finish ends the run on the server. A retry answered 409 may follow a finish the server made whose
+// answer was lost: when the run is now as asked, that is the answer.
 func (b *backend) Finish(ctx context.Context, runID string, s eval.Stop) (*core.EvalRun, error) {
 	body := struct {
 		Status     string     `json:"status"`
 		StopReason string     `json:"stop_reason,omitempty"`
 		ResumeAt   *time.Time `json:"resume_at,omitempty"`
 	}{s.Status, s.Reason, s.ResumeAt}
+	path := "/admin/v1/eval/runs/" + url.PathEscape(runID)
 	var run core.EvalRun
-	if err := b.c.doRetried(ctx, http.MethodPost, "/admin/v1/eval/runs/"+url.PathEscape(runID)+"/finish", body, &run); err != nil {
+	retried, err := b.c.doRetried(ctx, http.MethodPost, path+"/finish", body, &run)
+	if err != nil && retried && errors.Is(err, core.ErrConflict) {
+		var now core.EvalRun
+		if b.c.do(ctx, http.MethodGet, path, nil, nil, &now) == nil && now.Status == s.Status {
+			return &now, nil
+		}
+	}
+	if err != nil {
 		return nil, err
 	}
 	return &run, nil
