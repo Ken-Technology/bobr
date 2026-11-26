@@ -3,6 +3,7 @@
 
 import { readFileSync, statSync } from "node:fs";
 import { rename, rm, writeFile } from "node:fs/promises";
+import { Batch } from "./batch.js";
 import { callDirect, planDirect } from "./direct.js";
 import { BobrError, FINAL_CODES, NoAnswer, sendable } from "./errors.js";
 import { evalBody, readEvaluation } from "./evaluate.js";
@@ -114,6 +115,7 @@ export class Bobr {
   private saving: Promise<void> = Promise.resolve(); // the last write of the config file
   private savingQueue: Promise<void> = Promise.resolve(); // the last write of the queue file
   private queueWriteWaits = false; // savingQueue has not started yet, so it will hold every row queued now
+  readonly batch: Batch; // batch jobs (R19): submit, open, plan and get
 
   // tenantKeys sets, lists and revokes tenants' own vendor keys; picks stores, lists and deletes picks. Each sends one
   // request to bobr's admin API with the client's key: never retried, never sent to a vendor.
@@ -141,6 +143,7 @@ export class Bobr {
     const admin: AdminSend = (method, path, query, body, audit) => this.admin(method, path, query, body, audit);
     this.tenantKeys = new TenantKeys(admin);
     this.picks = new Picks(admin);
+    this.batch = new Batch((m, p, b, q) => this.request(m, p, b, q));
     const host: PromptHost = {
       url: this.url, timeoutMs: this.timeoutMs, readJsonFile, replaceFile,
       get: (p, h, s) => this.send(this.url + p, { method: "GET", headers: { ...this.headers(false), ...h } }, s),
@@ -376,6 +379,26 @@ export class Bobr {
     } finally {
       clearTimeout(t);
     }
+  }
+
+  // request sends one request to a bobr route (R19's job routes) and returns the JSON object it answered. There is
+  // no fallback: when bobr is down (R5) it throws gateway_unreachable with status 0. Any status but 200 and 201 is
+  // R4's error.
+  private async request(method: string, path: string, body?: unknown, query?: Record<string, string>): Promise<Record<string, unknown>> {
+    const qs = query && Object.keys(query).length > 0 ? `?${new URLSearchParams(query)}` : "";
+    const init: RequestInit = { method, headers: this.headers(body !== undefined) };
+    if (body !== undefined) init.body = JSON.stringify(body);
+    const res = await this.send(`${this.url}${path}${qs}`, init);
+    if (res instanceof NoAnswer) throw this.unreachable(res);
+    if (await proxyDown(res)) { // a final code is bobr's own error, thrown as R4 reads it
+      throw new BobrError("gateway_unreachable", `bobr at ${this.url} answered ${res.status} with no X-Bobr-Call-Id`, 0);
+    }
+    if (res.status !== 200 && res.status !== 201) throw await errorFrom(res);
+    const json = await readJson(res);
+    if (!isObject(json)) {
+      throw new BobrError("bad_response", "bobr's answer is not a JSON object", res.status, { callId: res.headers.get("x-bobr-call-id") ?? "" });
+    }
+    return json;
   }
 
   private unreachable(res: NoAnswer): BobrError {
