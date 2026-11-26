@@ -3,7 +3,7 @@
 
 import { describe, expect, it } from 'vitest';
 import { doneOf, etaOf, eventWords, type Job, type JobEvent, lanesOf, shortId, timelineOf } from './batch';
-import { batchData, chunk, detail, event, job, T0 } from './fixtures';
+import { batchData, chunk, detail, event, explain, job, T0 } from './fixtures';
 
 const min = (n: number) => T0 + n * 60_000;
 const iso = (n: number) => new Date(min(n)).toISOString();
@@ -75,7 +75,7 @@ describe('timelineOf', () => {
     const j = job({ started_at: iso(0), deadline_at: iso(10) });
     const c = chunk({ id: 'c1', submitted_at: iso(1), ended_at: iso(5) });
     const ahead = (n: number, id: number): JobEvent => event({ id, kind: 'cancel_ahead', at: iso(n), chunk_id: 'c1' });
-    const t = timelineOf(j, { job: j, chunks: [c], events: [ahead(2, 1), ahead(3, 2)] }, new Date(min(30)));
+    const t = timelineOf(j, explain(j, [c], [ahead(2, 1), ahead(3, 2)]), new Date(min(30)));
     expect(t.marks).toEqual([{ kind: 'cancel_point', at: min(2), bar: 'c1' }]);
   });
 
@@ -83,14 +83,14 @@ describe('timelineOf', () => {
     const now = new Date(min(10));
     const j = job({ state: 'running', started_at: iso(0), deadline_at: iso(60) });
     const c = chunk({ id: 'c1', state: 'running', created_at: iso(0), submitted_at: iso(1) });
-    const t = timelineOf(j, { job: j, chunks: [c], events: [] }, now);
+    const t = timelineOf(j, explain(j, [c], []), now);
     expect(t.bars).toEqual([expect.objectContaining({ id: 'c1', start: min(1), end: min(10), open: true })]);
     expect(t.to).toBe(min(60));
   });
 
   it('runs to now while a job without a deadline runs', () => {
     const j = job({ state: 'running', started_at: iso(0), deadline_at: undefined });
-    const t = timelineOf(j, { job: j, chunks: [], events: [] }, new Date(min(7)));
+    const t = timelineOf(j, explain(j, [], []), new Date(min(7)));
     expect(t).toMatchObject({ from: min(0), to: min(7), bars: [], marks: [] });
     expect(t.deadline).toBeUndefined();
   });

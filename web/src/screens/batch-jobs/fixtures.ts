@@ -61,6 +61,19 @@ export function event(over: Partial<JobEvent> = {}): JobEvent {
   return { id: nextEvent++, job_id: '019ab7a0-52d1-7b8e-a3f0-41c97d2e6b05', at: new Date(T0).toISOString(), kind: 'created', ...over };
 }
 
+const ESCALATIONS = ['cancel_ahead', 'escalated', 'budget_exceeded'];
+
+// explain is a job's explain as the server builds it: plans and escalations are picked from events.
+export function explain(j: Job, chunks: Chunk[], events: JobEvent[]): Explain {
+  return {
+    job: j,
+    chunks,
+    events,
+    plans: events.filter((e) => e.kind === 'planned'),
+    escalations: events.filter((e) => ESCALATIONS.includes(e.kind)),
+  };
+}
+
 // detail is an event's detail object; the generated type names an object with no properties.
 export const detail = (d: Record<string, unknown>) => d as JobEvent['detail'];
 
@@ -170,9 +183,9 @@ export function batchData(now: Date): { jobs: Job[]; running: Explain; escalated
 
   return {
     jobs: [running, escalated, completed],
-    running: { job: running, chunks: runningChunks, events: [] },
-    escalated: { job: escalated, chunks: escalatedChunks, events: escalatedEvents },
-    completed: { job: completed, chunks: completedChunks, events: [] },
+    running: explain(running, runningChunks, []),
+    escalated: explain(escalated, escalatedChunks, escalatedEvents),
+    completed: explain(completed, completedChunks, []),
   };
 }
 
