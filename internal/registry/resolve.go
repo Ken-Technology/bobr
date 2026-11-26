@@ -288,6 +288,7 @@ func ConfigHash(res *core.Resolved) string {
 	c := *res
 	c.ConfigHash, c.Experiment, c.NoDirectFallback = "", "", false
 	c.BudgetSwitch = nil
+	c.Settings.EvalGate = "" // the gate belongs to the operation: it never stops reuse
 	b, err := json.Marshal(c)
 	if err != nil {
 		return "" // a spec read from JSON always marshals

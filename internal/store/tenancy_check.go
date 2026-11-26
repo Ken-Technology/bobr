@@ -55,6 +55,10 @@ func (s *PG) checkTenancy(ctx context.Context, tx pgx.Tx, puts []core.PutObject)
 		if err := checkPickList(after, changed); err != nil {
 			return err
 		}
+		// evals: an operation's eval_gate lowered through its group or the project defaults
+		if err := checkEvalGateWrite(before, after, changed); err != nil {
+			return err
+		}
 	}
 	return nil
 }
