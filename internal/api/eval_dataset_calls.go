@@ -9,12 +9,14 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"slices"
 	"sync/atomic"
 	"time"
 
 	"github.com/Ken-Technology/bobr/internal/capture"
 	"github.com/Ken-Technology/bobr/internal/core"
 	"github.com/Ken-Technology/bobr/internal/eval/fromcalls"
+	"github.com/Ken-Technology/bobr/internal/traces"
 )
 
 // Cases from calls and the dataset revert.
@@ -24,6 +26,9 @@ import (
 // one PutCases takes; a larger set is written in several writes, each its own transaction. Variables so a test
 // can lower them.
 var maxFromCallsSample, fromCallsChunk = atomicInt(10_000), atomicInt(5000)
+
+// maxFromTraces is the most traces one trace_where reads.
+const maxFromTraces = 1000
 
 func atomicInt(n int64) *atomic.Int64 {
 	var v atomic.Int64
@@ -55,19 +60,37 @@ func (a *API) addCasesFromCalls(w http.ResponseWriter, r *http.Request) {
 		Until      string `json:"until"`
 		Sample     int    `json:"sample"`
 		Expected   string `json:"expected"`
+		Trace      string `json:"trace,omitempty"`
+		TraceWhere string `json:"trace_where,omitempty"`
 	}
 	if err := readJSON(w, r, 64<<10, &body); err != nil {
 		badRequest(w, err.Error())
 		return
 	}
-	if body.Since == "" {
+	switch {
+	case body.Trace != "" && body.TraceWhere != "":
+		badRequest(w, "set trace or trace_where, not both")
+		return
+	case body.Trace != "" && !traces.ValidTraceID(body.Trace):
+		badRequest(w, "trace must be 32 lowercase hex characters, not all zeros")
+		return
+	case body.Since == "" && body.Trace == "":
 		badRequest(w, "since is required")
 		return
 	}
-	since, err := time.Parse(time.RFC3339, body.Since)
-	if err != nil {
-		badRequest(w, "since must be an RFC 3339 time")
-		return
+	var since time.Time
+	if body.Since != "" {
+		if since, err = time.Parse(time.RFC3339, body.Since); err != nil {
+			badRequest(w, "since must be an RFC 3339 time")
+			return
+		}
+	}
+	var where []core.Filter
+	if body.TraceWhere != "" {
+		if where, err = traces.ParseWhere(body.TraceWhere); err != nil {
+			badRequest(w, err.Error())
+			return
+		}
 	}
 	until := time.Now()
 	if body.Until != "" {
@@ -129,6 +152,32 @@ func (a *API) addCasesFromCalls(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// A sensitive trace is never a source: trace naming one is refused, and trace_where skips them.
+	var traceIDs []string
+	var fromTraces fromcalls.Funnel
+	switch {
+	case body.Trace != "":
+		sensitive, err := a.traceSensitive(r.Context(), project, body.Trace)
+		if err != nil {
+			a.writeEvalError(w, err)
+			return
+		}
+		if sensitive {
+			badRequest(w, fmt.Sprintf("trace %s is sensitive: no case can be made from it", body.Trace))
+			return
+		}
+		traceIDs = []string{body.Trace}
+	case body.TraceWhere != "":
+		if traceIDs, fromTraces, err = a.tracesWhere(r.Context(), project, where, since, until); err != nil {
+			a.writeEvalError(w, err)
+			return
+		}
+		if len(traceIDs) == 0 { // no trace left: nothing to read or write
+			writeJSON(w, http.StatusOK, fromCallsResult{Funnel: fromTraces})
+			return
+		}
+	}
+
 	// Sample 0 takes every call found, up to the most a sample may be.
 	sample := body.Sample
 	if sample == 0 {
@@ -136,12 +185,14 @@ func (a *API) addCasesFromCalls(w http.ResponseWriter, r *http.Request) {
 	}
 	cases, funnel, err := fromcalls.Collect(r.Context(), a.p.Store, openedCaptures{rd, a.p.Log}, fromcalls.Input{
 		Project: project, Operation: op, Variant: body.Variant, Tenant: body.Tenant, Status: body.Status,
-		Experiment: body.Experiment, Since: since, Until: until, Sample: sample, ExpectedRecorded: body.Expected == "recorded",
+		Experiment: body.Experiment, Since: since, Until: until, TraceIDs: traceIDs, Sample: sample,
+		ExpectedRecorded: body.Expected == "recorded",
 	})
 	if err != nil {
 		a.writeEvalError(w, err)
 		return
 	}
+	funnel.SkippedSensitiveTraces, funnel.Capped = fromTraces.SkippedSensitiveTraces, funnel.Capped || fromTraces.Capped
 	// Chunks are not one transaction: when a later one fails, the earlier ones stay written. A rerun is safe,
 	// since each write is an upsert by call id.
 	out, chunk := fromCallsResult{Funnel: funnel}, int(fromCallsChunk.Load())
@@ -155,6 +206,69 @@ func (a *API) addCasesFromCalls(w http.ResponseWriter, r *http.Request) {
 		out.Added, out.Changed, out.Unchanged = out.Added+counts.Added, out.Changed+counts.Changed, out.Unchanged+counts.Unchanged
 	}
 	writeJSON(w, http.StatusOK, out)
+}
+
+// traceSensitive reports whether a trace holds a sensitive span, a summary marked sensitive or a sensitive ledger
+// row: the rows are read too, since a summary may not be built yet. A part not built yet reads as no data.
+func (a *API) traceSensitive(ctx context.Context, project, traceID string) (bool, error) {
+	spans, err := a.p.Store.TraceSpans(ctx, project, traceID)
+	if err != nil && !errors.Is(err, core.ErrNotFound) {
+		return false, err
+	}
+	if slices.ContainsFunc(spans, func(s core.SpanRecord) bool { return s.Sensitive }) {
+		return true, nil
+	}
+	sum, err := a.p.Store.GetTrace(ctx, project, traceID)
+	switch {
+	case err == nil && sum.Sensitive:
+		return true, nil
+	case err != nil && !errors.Is(err, core.ErrNotFound):
+		return false, err
+	}
+	f := core.CallFilter{TraceID: traceID, Limit: 500}
+	for range 200 { // 100,000 rows, the most fromcalls reads
+		rows, next, err := a.p.Store.ListCalls(ctx, project, f)
+		switch {
+		case err != nil:
+			return false, err
+		case slices.ContainsFunc(rows, func(r core.CallRow) bool { return r.Sensitive }):
+			return true, nil
+		case next == "":
+			return false, nil
+		}
+		f.Cursor = next
+	}
+	return false, nil
+}
+
+// tracesWhere answers the ids of the traces the trace filter matches that started from since to until, at most
+// maxFromTraces read, and a funnel counting the sensitive ones skipped and whether more were left.
+func (a *API) tracesWhere(ctx context.Context, project string, where []core.Filter, since, until time.Time) ([]string, fromcalls.Funnel, error) {
+	var ids []string
+	var f fromcalls.Funnel
+	read, filter := 0, core.TraceFilter{Where: where, Since: since, Until: until, Limit: 200}
+	for {
+		page, next, err := a.p.Store.ListTraces(ctx, project, filter)
+		if err != nil {
+			return nil, fromcalls.Funnel{}, err
+		}
+		if room := maxFromTraces - read; len(page) >= room {
+			f.Capped = len(page) > room || next != ""
+			page, next = page[:room], ""
+		}
+		read += len(page)
+		for _, t := range page {
+			if t.Sensitive {
+				f.SkippedSensitiveTraces++
+				continue
+			}
+			ids = append(ids, t.TraceID)
+		}
+		if next == "" {
+			return ids, f, nil
+		}
+		filter.Cursor = next
+	}
 }
 
 // openedCaptures reads captures for fromcalls: one that does not open is a capture it cannot read,

@@ -389,6 +389,13 @@ func Wire(cfg config.Config, st core.Store, log *slog.Logger, version string) (a
 				return traces.RetentionRound(ctx, a.Parts().Store, a.Parts().Clock.Now(), a.Parts().Log)
 			}})
 
+	// observability task 51: the box that seals comments on traces and sessions.
+	commentBox, err := secretbox.New(cfg.MasterKey, "trace_comments")
+	if err != nil {
+		return api.Parts{}, err
+	}
+	p.TraceComments = commentBox
+
 	// tenancy: the tenants.
 	tkBox, err := secretbox.New(cfg.MasterKey, secretbox.PurposeTenantKeys)
 	if err != nil {

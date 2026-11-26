@@ -7435,6 +7435,8 @@ paths:
           $ref: "#/components/responses/Unauthorized"
         "403":
           $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
 
   /admin/v1/comments/{id}:
     parameters:
@@ -7460,6 +7462,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/CommentDeleted"
+        "400":
+          $ref: "#/components/responses/Invalid"
         "401":
           $ref: "#/components/responses/Unauthorized"
         "403":
@@ -20398,9 +20402,11 @@ components:
           description: Pass as `cursor` for the next page; absent on the last.
     FromCallsRequest:
       type: object
-      description: Picks the recorded calls whose inputs become cases.
+      description: |
+        Picks the recorded calls whose inputs become cases. `since` is
+        required unless `trace` is set. `trace` and `trace_where` narrow the
+        calls to those of the traces they name; set one of them at most.
       additionalProperties: false
-      required: [since]
       properties:
         operation:
           type: string
@@ -20428,10 +20434,20 @@ components:
           enum:
             - ""
             - recorded
+        trace:
+          type: string
+          pattern: "^[0-9a-f]{32}$"
+          description: Only the calls of this trace. A sensitive trace is refused.
+        trace_where:
+          type: string
+          description: |
+            Only the calls of the traces this trace filter matches, by trace
+            start from `since` to `until`, at most 1000 traces read. Sensitive
+            traces are skipped and counted in `skipped_sensitive_traces`.
     FromCallsResult:
       type: object
       description: What adding cases from calls did, and how the calls read became cases.
-      required: [added, changed, unchanged, calls, skipped_no_capture, skipped_zero_retention, sampled, capped]
+      required: [added, changed, unchanged, calls, skipped_no_capture, skipped_zero_retention, sampled, capped, skipped_sensitive_traces]
       properties:
         added:
           type: integer
@@ -20453,7 +20469,10 @@ components:
           description: The cases made.
         capped:
           type: boolean
-          description: True when the read stopped at 100000 rows.
+          description: True when the read stopped at 100000 rows, or `trace_where` matched more than 1000 traces.
+        skipped_sensitive_traces:
+          type: integer
+          description: Traces `trace_where` matched that are sensitive, so no case is made from them.
     RevertDatasetRequest:
       type: object
       additionalProperties: false
