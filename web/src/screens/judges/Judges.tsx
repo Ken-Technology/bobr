@@ -90,7 +90,7 @@ function ListRow({ j, index, details }: { j: JudgeObject; index: number; details
       status = (
         <>
           <StatusPill status={a.status} />
-          {a.reason && <span className="muted jg-ell">{a.reason}</span>}
+          {a.reason && <span className="muted jg-ell jg-reason">{a.reason}</span>}
         </>
       );
       if (a.calibration) {
@@ -195,7 +195,8 @@ function Interval({ m, bar }: { m: CriterionMetrics; bar: Bar }) {
       role="img"
       aria-label={known ? `Interval ${fmtKappa(lo)} to ${fmtKappa(hi)} on -1 to 1, the bar at ${bar.min_kappa}` : `No interval, the bar at ${bar.min_kappa}`}
     >
-      {known && <i className="jg-fill" style={{ left: `${at(lo)}%`, width: `${at(hi) - at(lo)}%` }} />}
+      {/* An interval of one point at 1 still shows its 2px inside the track. */}
+      {known && <i className="jg-fill" style={{ left: `min(${at(lo)}%, 100% - 2px)`, width: `${at(hi) - at(lo)}%` }} />}
       <i className="jg-tick" style={{ left: `${at(bar.min_kappa)}%` }} />
     </span>
   );
@@ -420,6 +421,8 @@ function Drift({ points, bar }: { points: DriftPoint[]; bar: Bar }) {
       <div className="jg-body">
         <svg className="jg-drift" viewBox={`0 0 ${W} ${H}`} role="img" aria-label={`Lowest kappa lower bound of ${points.length} calibrations, the bar at ${bar.min_kappa}`}>
           <line className="jg-axis" x1={PX} x2={W - PX} y1={y(0)} y2={y(0)} />
+          <text className="jg-svgt" x={PX - 8} y={y(0) + 4} textAnchor="end">0</text>
+          <text className="jg-svgt" x={PX - 8} y={y(1) + 4} textAnchor="end">1</text>
           <line className="jg-barline" x1={PX} x2={W - PX} y1={y(bar.min_kappa)} y2={y(bar.min_kappa)} strokeDasharray="5 4" />
           <text className="jg-svgt" x={W - PX} y={y(bar.min_kappa) - 5} textAnchor="end">{`bar ${bar.min_kappa}`}</text>
           {points.length > 1 && <polyline className="jg-line" points={points.map((p, i) => `${x(i)},${y(p.lower)}`).join(' ')} />}

@@ -28,6 +28,7 @@
 .jg .jg-v{font-size:12.5px;flex:none}
 .jg .jg-runs,.jg .jg-status{display:flex;align-items:center;gap:6px 8px}
 .jg .jg-status{flex-wrap:wrap}
+.jg .jg-reason{font-size:12.5px}
 .jg .jg-dist{display:flex;flex-direction:column;font-size:12.5px}
 
 /* versions */
@@ -73,7 +74,7 @@
 .jg .jg-cl{display:flex;flex-direction:column;min-width:0}
 
 /* drift */
-.jg .jg-drift{display:block;width:100%;height:auto}
+.jg .jg-drift{display:block;width:100%;height:auto;overflow:visible}
 .jg .jg-drift .jg-axis{stroke:var(--line);stroke-width:1}
 .jg .jg-drift .jg-barline{stroke:var(--muted);stroke-width:1}
 .jg .jg-drift .jg-line{fill:none;stroke:var(--violet);stroke-width:2}
@@ -89,7 +90,10 @@
   .jg .jg-judge.th{display:none}
   .jg .jg-judge > .jg-kind,.jg .jg-judge > .jg-rubric{display:none}
   .jg .jg-judge > .jg-runs,.jg .jg-judge > .jg-dist{grid-column:1 / -1}
-  .jg .jg-judge > .jg-status{grid-column:2;grid-row:1;justify-content:flex-end}
+  .jg .jg-judge > .jg-status{grid-column:1 / -1}
+  .jg .jg-cm th,.jg .jg-cm td{padding:6px 8px}
+  .jg .jg-cm thead th{white-space:normal}
+  .jg .jg-cm td{min-width:40px}
   .jg .jg-ver{display:flex;flex-wrap:wrap;gap:4px 10px;padding:8px 14px}
   .jg .jg-ver > .jg-r{margin-left:auto}
   .jg .jg-crit{grid-template-columns:minmax(0,1fr) auto;padding:14px}

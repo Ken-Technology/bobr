@@ -73,6 +73,10 @@ describe('belowBar', () => {
 
   it('names a missing kappa lower bound as under the bar', () => {
     expect(belowBar(criterion({ held_out: 40, kappa_lower: null }), BAR)).toEqual(['kappa lower bound under 0.6']);
+    // Even with a bar of 0, which a null lower bound would pass if it counted as 0.
+    const zero = barOf({ criteria: [], calibration: { min_kappa: 0 } });
+    expect(belowBar(criterion({ held_out: 40, kappa_lower: null }), zero)).toEqual(['kappa lower bound under 0']);
+    expect(belowBar(criterion({ held_out: 40, kappa_lower: 0 }), zero)).toEqual([]);
   });
 
   it('names both, and uses the rubric\'s own bar', () => {

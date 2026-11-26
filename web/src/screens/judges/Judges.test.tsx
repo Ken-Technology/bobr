@@ -194,6 +194,9 @@ describe('judge page', () => {
     renderWithApp({ routes: fixtures, hash: '#/judges/tone' });
     const table = await screen.findByRole('table', { name: 'Confusion matrix of warmth' });
     expect(within(table).getAllByRole('rowheader').map((h) => h.textContent)).toEqual(['People: cold', 'People: neutral', 'People: warm']);
+    expect(within(table).getAllByRole('columnheader').map((h) => h.textContent)).toEqual(['Judge: cold', 'Judge: neutral', 'Judge: warm']);
+    // Rows are the people's choice: 1 cold by people was neutral by the judge, 1 neutral was warm, 1 warm was neutral.
+    expect([...table.querySelectorAll('tbody td')].map((td) => td.textContent)).toEqual(['3', '1', '0', '0', '4', '1', '0', '1', '2']);
     expect([...table.querySelectorAll('td.jg-agree')].map((td) => td.textContent)).toEqual(['3', '4', '2']);
     const matrix = table.closest('.card') as HTMLElement;
     expect(within(matrix).getByText('too_formal')).toBeTruthy();
