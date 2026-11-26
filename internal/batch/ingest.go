@@ -8,6 +8,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"time"
 
 	"github.com/Ken-Technology/bobr/internal/core"
@@ -101,9 +102,16 @@ func ingest(ctx context.Context, tk *Tick, job *core.BatchJob, c core.BatchChunk
 		return ignoreConflict(err) // read again at the next poll; another process that ended it deletes the files
 	}
 	// The files go once the chunk is ended, so a delete never comes before a read that may still be needed.
-	if err := a.Delete(ctx, tg, ref); err != nil && ctx.Err() == nil {
-		tk.log().Warn("batch: the files of a vendor batch were not deleted", "job", job.ID, "chunk", c.ID, "vendor", c.Vendor,
-			"err", redact.Text(err.Error(), tg.APIKey))
+	if err := a.Delete(ctx, tg, ref); err != nil {
+		if ctx.Err() == nil {
+			tk.log().Warn("batch: the files of a vendor batch were not deleted", "job", job.ID, "chunk", c.ID, "vendor", c.Vendor,
+				"err", redact.Text(err.Error(), tg.APIKey))
+		}
+	} else if len(c.VendorFiles) > 0 {
+		// The files are gone, so retention has nothing left to delete at the vendor for this chunk.
+		if _, err := tk.store().ClearBatchChunkFiles(ctx, c.ID, c.VendorFiles); err != nil && ctx.Err() == nil {
+			tk.log().Warn("batch: a chunk's vendor files were deleted but are still listed", "job", job.ID, "chunk", c.ID, "err", err)
+		}
 	}
 	return nil
 }
@@ -245,19 +253,22 @@ func (rc *recorder) failRows(ctx context.Context, rows []core.BatchRow, kind cor
 
 // triedHere reports whether a running row's last attempt is already one on this chunk's target that billed
 // nothing: refused at the chunk's submit, or failed by an earlier read of its results, with the Outcome step not
-// run after it (its write failed). Such a row was never sent, or its attempt here is recorded.
+// run after it (its write failed). Such a row was never sent, or its attempt here is recorded. An attempt on the
+// same target in an earlier chunk (a retry rule sent the row back to it) is not one here: the row has not changed
+// since it joined this chunk (CreateChunk stamps both in one transaction).
 func (rc *recorder) triedHere(row core.BatchRow) (core.BatchAttempt, bool) {
 	if len(row.AttemptLog) == 0 {
 		return core.BatchAttempt{}, false
 	}
 	last := row.AttemptLog[len(row.AttemptLog)-1]
 	return last, last.Attempt == row.Attempts && last.Status != "ok" && last.Lane == core.LaneBatch && last.Vendor == rc.c.Vendor &&
-		last.VendorModel == rc.c.VendorModel && last.Tier == rc.c.Tier && !hasUsage(last.Usage)
+		last.VendorModel == rc.c.VendorModel && last.Tier == rc.c.Tier && !hasUsage(last.Usage) && row.UpdatedAt.After(rc.c.CreatedAt)
 }
 
 // record records the attempts in one store write, then hands the failed rows whose attempt it recorded, and
-// again, to the Outcome step together. A row's admission leaves the book only once its move applied: a failed
-// write leaves it, with its Settle, for the retry.
+// again, to the Outcome step together, each row as its move left it: its attempt here last in its attempt log. A
+// row's admission leaves the book only once its move applied: a failed write leaves it, with its Settle, for the
+// retry.
 func (rc *recorder) record(ctx context.Context, as []attempt, again []RowFailure) error {
 	moved, err := recordAttempts(ctx, rc.tk, as)
 	if err != nil {
@@ -270,7 +281,10 @@ func (rc *recorder) record(ctx context.Context, as []attempt, again []RowFailure
 		}
 		book.take(rc.c.ID, a.Row.Seq) // settled by recordAttempts
 		if a.Move.To == core.RowRunning {
-			failed = append(failed, rc.failure(a.Row, a.Kind, a.Message))
+			row := a.Row
+			row.Attempts++
+			row.AttemptLog = append(slices.Clone(row.AttemptLog), *a.Move.Attempt)
+			failed = append(failed, rc.failure(row, a.Kind, a.Message))
 		}
 	}
 	if len(failed) == 0 {
