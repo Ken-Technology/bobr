@@ -4,11 +4,6 @@
 /* The batch jobs list and job page. Every rule sits under .bj, the screen's root, so nothing reaches another screen. */
 .bj{display:flex;flex-direction:column;flex:1;min-height:0}
 
-/* the lane colours, from the app's tokens: sync the accent, flex amber, batch green */
-.bj .lane-sync{--lane:var(--violet)}
-.bj .lane-flex{--lane:var(--amber-dot)}
-.bj .lane-batch{--lane:var(--green-dot)}
-
 .bj .bj-content{max-width:1200px}
 .bj .bj-bar{display:flex;align-items:center;gap:12px;margin:0 0 16px}
 .bj .bj-card{margin:0 0 16px}

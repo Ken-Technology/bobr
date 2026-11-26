@@ -8,6 +8,7 @@
 // requires zero retention, so its calls are sensitive and kept no text; the support.classify calls
 // kept theirs, and one capture was cut to the size limit. Only fixtures mode loads this file.
 import type { ApiRequest } from '../../api/client';
+import type { components } from '../../api/schema';
 import type { CallRow, CaptureText, Usage } from '../../api/types';
 import type { FixtureRoute } from '../../fixtures/transport';
 
@@ -215,6 +216,19 @@ function listCalls(req: ApiRequest) {
 
 const notFound = (message: string) => ({ status: 404, body: { error: { code: 'not_found', message } } });
 
+// SCORED is the support.reply call with scores: a judge's choice and the app's feedback. Every other
+// call's scores route answers 404.
+export const SCORED = CALLS[0][0].call_id!;
+const SCORES = {
+  scores: [
+    {
+      id: 'sc-0001', call_id: SCORED, name: 'helpful', source: 'judge', judge: 'helpful', judge_version: 2, state: 'scored',
+      choice: 'yes', value: 1, created_at: iso(NOW - 15 * 1000),
+    },
+    { id: 'sc-0002', call_id: SCORED, name: 'user_rating', source: 'feedback', state: 'scored', value: 0, comment: 'Too short', created_at: iso(NOW - 5 * 1000) },
+  ],
+} satisfies components['schemas']['ScoreList'];
+
 export const fixtures: FixtureRoute[] = [
   { method: 'GET', path: '/admin/v1/calls', reply: listCalls },
   {
@@ -232,5 +246,10 @@ export const fixtures: FixtureRoute[] = [
       const c = CAPTURES.get(decodeURIComponent(m![1]).toLowerCase());
       return c ? { body: c } : notFound('no capture for this call');
     },
+  },
+  {
+    method: 'GET',
+    path: /^\/admin\/v1\/calls\/([^/]+)\/scores$/,
+    reply: (_req, m) => (decodeURIComponent(m![1]).toLowerCase() === SCORED ? { body: SCORES } : notFound('no scores on this call')),
   },
 ];

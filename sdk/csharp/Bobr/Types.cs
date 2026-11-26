@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
 
 namespace Bobr;
@@ -433,3 +434,206 @@ static class Wire
         DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
     };
 }
+
+// Evaluation and OCR (R18). Each answer kind has its own typed fields, so no type here is a union of kinds. Every
+// string bobr sends (a kind, a unit kind) is read as a plain string, and a field bobr adds later is ignored (R14).
+
+/// <summary>An evaluation through the gateway: every item judged on every question, in one call.</summary>
+public sealed record EvaluateRequest
+{
+    public required string Operation { get; init; }
+    public required IReadOnlyList<EvalItem> Items { get; init; }
+    public required IReadOnlyList<EvalQuestion> Questions { get; init; }
+
+    /// <summary>Text every question shares.</summary>
+    public string? Context { get; init; }
+
+    /// <summary>Sent as allow_abstain: an answer may abstain.</summary>
+    public bool AllowAbstain { get; init; }
+
+    /// <summary>Passed to the vendor as it is.</summary>
+    public JsonObject? Extra { get; init; }
+
+    /// <summary>The model to run, sent in the body.</summary>
+    public string? Model { get; init; }
+
+    public string? Tenant { get; init; }
+    public string? Entity { get; init; }
+    public string? Unit { get; init; }
+    public string? Session { get; init; }
+    public string? Run { get; init; }
+    public string? Variant { get; init; }
+
+    /// <summary>Sent as traceparent: the W3C trace context of the caller's span.</summary>
+    public string? TraceParent { get; init; }
+}
+
+/// <summary>One item to judge, with exactly one of Text, Json and Parts.</summary>
+public sealed record EvalItem
+{
+    public required string Id { get; init; }
+    public string? Text { get; init; }
+
+    /// <summary>Any JSON value; null counts as absent.</summary>
+    public JsonNode? Json { get; init; }
+
+    public IReadOnlyList<EvalPart>? Parts { get; init; }
+}
+
+/// <summary>A part of an item: Type "text" with Text, or "image_url" with ImageUrl, a URL or a data URI.</summary>
+public sealed record EvalPart
+{
+    public required string Type { get; init; }
+    public string? Text { get; init; }
+    public string? ImageUrl { get; init; }
+}
+
+/// <summary>One question every item is judged on: Kind "boolean", "choice" (with Options) or "score" (with Levels, lowest first).</summary>
+public sealed record EvalQuestion
+{
+    public required string Id { get; init; }
+    public required string Kind { get; init; }
+    public required string Instructions { get; init; }
+    public IReadOnlyList<string>? Options { get; init; }
+    public IReadOnlyList<string>? Levels { get; init; }
+    public string? Criteria { get; init; }
+}
+
+/// <summary>The verdicts of an evaluation, its usage, and the call fields of bobr's headers.</summary>
+public sealed record EvaluateResult
+{
+    /// <summary>The evaluation's id, the same as CallId.</summary>
+    public required string Id { get; init; }
+
+    public required IReadOnlyList<Verdict> Verdicts { get; init; }
+    public required EvalUsage Usage { get; init; }
+    public required string CallId { get; init; }
+    public required string Vendor { get; init; }
+    public required string Model { get; init; }
+    public required string Variant { get; init; }
+
+    /// <summary>What the call cost in USD, from X-Bobr-Cost; null when bobr sent none.</summary>
+    public double? CostUsd { get; init; }
+
+    /// <summary>True when the gateway tried another vendor after an earlier attempt failed.</summary>
+    public bool FellBack { get; init; }
+
+    /// <summary>Always "gateway": an evaluation never calls a vendor directly.</summary>
+    public string Via { get; init; } = "gateway";
+}
+
+/// <summary>The answers on one item, one per question.</summary>
+public sealed record Verdict(string Item, IReadOnlyList<Answer> Answers);
+
+/// <summary>One verdict on one question: only the fields of its kind are set.</summary>
+public sealed record Answer
+{
+    /// <summary>The question's id.</summary>
+    public required string Question { get; init; }
+
+    /// <summary>"boolean", "choice", "score", or a kind added later, read as a plain string (R14).</summary>
+    public required string Kind { get; init; }
+
+    public bool? Boolean { get; init; }
+
+    /// <summary>P(true), for a boolean.</summary>
+    public double? Probability { get; init; }
+
+    public string? Choice { get; init; }
+
+    /// <summary>For a choice, over its options; for a score, over its levels.</summary>
+    public IReadOnlyDictionary<string, double>? Probabilities { get; init; }
+
+    /// <summary>P(chosen), for a choice.</summary>
+    public double? Confidence { get; init; }
+
+    /// <summary>The expected level index, 0 the first, for a score.</summary>
+    public double? Score { get; init; }
+
+    /// <summary>The most likely level, for a score.</summary>
+    public string? Level { get; init; }
+
+    /// <summary>The model gave no answer; only when the request set AllowAbstain.</summary>
+    public bool Abstained { get; init; }
+
+    /// <summary>The model's reason, when it gave one. It goes back to the caller and nowhere else.</summary>
+    public string? Reason { get; init; }
+}
+
+/// <summary>Units of work not billed by token, in the price's unit kind; UnitsCounted when bobr counted them itself.</summary>
+public sealed record EvalUsage(double Units, string UnitKind, bool UnitsCounted);
+
+/// <summary>An OCR call through the gateway: a document or an image in, Markdown pages out.</summary>
+public sealed record OcrRequest
+{
+    public required string Operation { get; init; }
+    public required OcrDocument Document { get; init; }
+
+    /// <summary>The model to run, sent in the body.</summary>
+    public string? Model { get; init; }
+
+    /// <summary>0-based page indexes; null or empty reads every page.</summary>
+    public IReadOnlyList<int>? Pages { get; init; }
+
+    /// <summary>Sent as include_image_base64: each page's images come back with their data.</summary>
+    public bool IncludeImageBase64 { get; init; }
+
+    public string? Tenant { get; init; }
+    public string? Entity { get; init; }
+    public string? Unit { get; init; }
+    public string? Session { get; init; }
+    public string? Run { get; init; }
+    public string? Variant { get; init; }
+
+    /// <summary>Sent as traceparent: the W3C trace context of the caller's span.</summary>
+    public string? TraceParent { get; init; }
+}
+
+/// <summary>The document to read: Type "document_url" with DocumentUrl, or "image_url" with ImageUrl, each a URL or a data URI.</summary>
+public sealed record OcrDocument
+{
+    public required string Type { get; init; }
+    public string? DocumentUrl { get; init; }
+    public string? ImageUrl { get; init; }
+    public string? DocumentName { get; init; }
+
+    /// <summary>A document, such as a PDF, by its URL or data URI, with its file name when given.</summary>
+    public static OcrDocument FromDocumentUrl(string url, string? name = null) => new() { Type = "document_url", DocumentUrl = url, DocumentName = name };
+
+    /// <summary>An image by its URL or data URI.</summary>
+    public static OcrDocument FromImageUrl(string url) => new() { Type = "image_url", ImageUrl = url };
+}
+
+/// <summary>The pages an OCR call read, its usage, and the call fields of bobr's headers.</summary>
+public sealed record OcrResult
+{
+    public required IReadOnlyList<OcrPage> Pages { get; init; }
+
+    /// <summary>bobr's model, from X-Bobr-Model, as on every call result.</summary>
+    public required string Model { get; init; }
+
+    public required OcrUsage Usage { get; init; }
+    public required string CallId { get; init; }
+    public required string Vendor { get; init; }
+    public required string Variant { get; init; }
+
+    /// <summary>What the call cost in USD, from X-Bobr-Cost; null when bobr sent none.</summary>
+    public double? CostUsd { get; init; }
+
+    /// <summary>True when the gateway tried another vendor after an earlier attempt failed.</summary>
+    public bool FellBack { get; init; }
+
+    /// <summary>Always "gateway": OCR never calls a vendor directly.</summary>
+    public string Via { get; init; } = "gateway";
+}
+
+/// <summary>One page read: its 0-based index, its Markdown, and the vendor's image objects as bobr sent them.</summary>
+public sealed record OcrPage
+{
+    public required int Index { get; init; }
+    public required string Markdown { get; init; }
+    public IReadOnlyList<JsonElement> Images { get; init; } = [];
+}
+
+/// <summary>How many pages the vendor read: usage_info.pages_processed, 0 when absent.</summary>
+public sealed record OcrUsage(int PagesProcessed);
