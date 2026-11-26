@@ -1,0 +1,141 @@
+/* Copyright 2026 The bobr Authors */
+/* SPDX-License-Identifier: Apache-2.0 */
+
+/* The evals screen. Every rule sits under .ev-page, the screen's root, so nothing reaches the other screens. */
+.ev-page{position:relative;display:flex;flex:1;min-height:0;flex-direction:column}
+.ev-page .ev-content{max-width:1240px;display:flex;flex-direction:column;gap:16px}
+.ev-page .ev-card{overflow:hidden}
+.ev-page .ev-ell{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
+.ev-page .ev-none{margin:0;padding:12px 16px 16px;font-size:13.5px}
+.ev-page .ev-more{padding:10px 16px;border-top:1px solid var(--line);font-size:13px}
+.ev-page .ev-cmd{font-size:13px}
+.ev-page .ev-cmd code{font-family:var(--mono);font-size:12.5px;padding:2px 6px;border-radius:6px;background:var(--well);box-shadow:inset 0 0 0 1px var(--line);color:var(--text-2)}
+
+/* the suites: a table on wide screens */
+.ev-page .ev-sr{display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,1.3fr) 140px minmax(0,1.3fr) minmax(0,1.2fr);gap:14px;align-items:center;min-height:52px;padding:8px 16px;border-top:1px solid var(--line);font-size:13.5px}
+.ev-page .ev-sr.th{min-height:34px;padding:0 16px;font-size:12px;color:var(--muted);border-top:0}
+.ev-page .ev-sr > *{min-width:0}
+.ev-page .ev-sn{display:flex;flex-direction:column;min-width:0}
+.ev-page .ev-sn .muted{font-size:12px}
+.ev-page .ev-name{font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ev-page .ev-ls{display:flex;flex-direction:column;min-width:0;border-radius:6px}
+.ev-page .ev-ls:hover b{color:var(--violet)}
+.ev-page .ev-ls b{font-weight:500}
+.ev-page .ev-lsv{display:flex;align-items:baseline;gap:8px;white-space:nowrap}
+.ev-page .ev-lsc{font-size:12px}
+.ev-page .ev-g{display:flex;flex-direction:column;gap:1px;min-width:0}
+.ev-page .ev-gr{font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ev-page .ev-sj{display:flex;flex-wrap:wrap;gap:6px}
+.ev-page .ev-jc{display:inline-flex;align-items:center;gap:6px;height:24px;padding:0 4px 0 8px;border-radius:999px;box-shadow:inset 0 0 0 1px var(--line);font-size:12.5px}
+.ev-page .ev-jc > .muted{padding-right:4px}
+
+/* the trend */
+.ev-page .ev-trend{display:block;overflow:visible}
+.ev-page .ev-tl{fill:none;stroke:var(--line);stroke-width:1}
+.ev-page .ev-ti{stroke:var(--muted);stroke-width:1}
+.ev-page .ev-tp circle{fill:var(--violet)}
+
+/* recent runs */
+.ev-page .ev-rr{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr) minmax(0,1.2fr) 120px minmax(0,1.2fr) 88px;gap:14px;align-items:center;min-height:40px;padding:0 16px;border-top:1px solid var(--line);font-size:13.5px}
+.ev-page .ev-rr > *{min-width:0}
+.ev-page .ev-rid{color:var(--violet);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ev-page .ev-rid:hover{text-decoration:underline;text-underline-offset:3px}
+.ev-page .ev-rk .muted{margin-left:4px}
+.ev-page .ev-rsc{display:flex;align-items:baseline;gap:6px;min-width:0}
+.ev-page .ev-rsc b{font-weight:500}
+.ev-page .ev-ra{text-align:right;white-space:nowrap}
+
+/* the run page */
+.ev-page .hdr .title{display:flex;align-items:center;gap:8px}
+.ev-page .ev-hs{color:var(--muted)}
+.ev-page .ev-hsep{color:var(--faint)}
+.ev-page .ev-facts{display:flex;flex-wrap:wrap;gap:4px 14px;font-size:13px;color:var(--muted)}
+.ev-page .ev-imp{margin:0;padding:10px 14px;border-radius:10px;background:var(--well);box-shadow:inset 0 0 0 1px var(--line);font-size:13px;color:var(--text-2)}
+.ev-page .ev-cr{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1.5fr) minmax(0,1.3fr) minmax(0,1.2fr) 84px 150px;gap:14px;align-items:center;min-height:48px;padding:6px 16px;border-top:1px solid var(--line);font-size:13.5px}
+.ev-page .ev-cr.th{min-height:34px;padding:0 16px;font-size:12px;color:var(--muted);border-top:0}
+.ev-page .ev-cr > *{min-width:0}
+.ev-page .ev-cn{font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ev-page .ev-cs{display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px}
+.ev-page .ev-cs b{font-weight:500}
+.ev-page .ev-cp,.ev-page .ev-cx{display:flex;flex-direction:column;gap:1px;font-size:13px}
+.ev-page .ev-cx .st{font-size:13px}
+.ev-page .ev-cc{text-align:right}
+.ev-page .ev-cl{text-align:right;font-size:12.5px;white-space:nowrap}
+.ev-page .ev-bar{position:relative;display:block;flex-basis:100%;height:4px;border-radius:4px;background:var(--track)}
+.ev-page .ev-bfill{position:absolute;top:0;bottom:0;border-radius:4px;background:var(--violet);opacity:.45}
+.ev-page .ev-bdot{position:absolute;top:50%;width:8px;height:8px;margin:-4px 0 0 -4px;border-radius:9px;background:var(--violet)}
+
+/* the diff */
+.ev-page .ev-db{padding:10px 16px 14px;border-top:1px solid var(--line)}
+.ev-page .ev-dl{display:flex;flex-wrap:wrap;align-items:center;gap:4px 12px;font-size:13.5px}
+.ev-page .ev-dl b{font-weight:600}
+.ev-page .ev-dc{margin-top:4px;font-size:13px;color:var(--text-2)}
+.ev-page .ev-flips{display:flex;flex-wrap:wrap;align-items:center;gap:4px 14px;margin-top:8px;font-size:13px}
+.ev-page .ev-fl{display:inline-flex;gap:6px}
+.ev-page .ev-fl a{color:var(--violet)}
+.ev-page .ev-fl a:hover{text-decoration:underline;text-underline-offset:3px}
+.ev-page .ev-hf{margin-top:6px;font-size:13px}
+.ev-page .ev-pw{display:flex;flex-wrap:wrap;align-items:center;gap:4px 14px;padding:10px 16px;border-top:1px solid var(--line);font-size:13.5px}
+
+/* the cases */
+.ev-page .ev-cases .card-h .seg{margin-left:auto}
+.ev-page .ev-n{color:var(--faint);font-weight:400}
+.ev-page .ev-hold{margin:0;padding:4px 16px 10px;font-size:12.5px}
+.ev-page .ev-case{display:grid;gap:12px;align-items:center;min-height:38px;padding:0 16px;border-top:1px solid var(--line);font-size:13.5px;transition:background-color 150ms var(--ease)}
+.ev-page .ev-case.th{min-height:34px;font-size:12px;color:var(--muted)}
+.ev-page a.ev-case:hover{background:var(--hover)}
+.ev-page .ev-case.sel,.ev-page .ev-case.sel:hover{background:var(--violet-row);box-shadow:inset 2px 0 0 var(--violet)}
+.ev-page .ev-case > *{min-width:0}
+.ev-page .ev-cid{display:flex;align-items:center;gap:6px}
+.ev-page .ev-r{text-align:right}
+.ev-page .ev-cell.grader_error{color:var(--amber)}
+.ev-page .ev-cell.error{color:var(--red)}
+.ev-page .ev-cell.unscored{color:var(--muted)}
+.ev-page .ev-clab{display:none}
+
+/* the case panel: wider than the kit's, so outputs sit side by side */
+.ev-page .ev-panel{width:860px}
+.ev-page .ev-sec{margin-bottom:20px}
+.ev-page .ev-sec h3{margin:0 0 8px;font-size:12.5px;font-weight:600}
+.ev-page .ev-box{border-radius:10px;box-shadow:inset 0 0 0 1px var(--line);overflow:hidden}
+.ev-page .ev-turn{padding:10px 12px}
+.ev-page .ev-turn + .ev-turn{border-top:1px dashed var(--line)}
+.ev-page .ev-role{display:block;font-size:12px;color:var(--muted);margin-bottom:2px}
+.ev-page .ev-text{margin:0;font-family:var(--mono);font-size:12.5px;line-height:1.55;white-space:pre-wrap;overflow-wrap:anywhere;color:var(--text-2)}
+.ev-page .ev-pad{padding:10px 12px}
+.ev-page .ev-outs{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:14px}
+.ev-page .ev-col{min-width:0}
+.ev-page .ev-colh{font-weight:500;margin-bottom:6px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ev-page .ev-out + .ev-out{margin-top:14px}
+.ev-page .ev-rep{font-size:12px;margin-bottom:4px}
+.ev-page .ev-of{display:flex;flex-wrap:wrap;gap:2px 10px;margin:8px 0 6px;font-size:12.5px;color:var(--muted)}
+.ev-page .ev-of .st{font-size:12.5px}
+.ev-page .ev-sc{padding:8px 0;border-top:1px solid var(--line)}
+.ev-page .ev-sch{display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px;font-size:13px}
+.ev-page .ev-sch b{font-weight:500}
+.ev-page .ev-sch .st{font-size:12.5px}
+.ev-page .ev-reason{margin-top:4px}
+.ev-page .ev-judge{display:flex;gap:10px;margin-top:2px;font-size:12px}
+.ev-page .ev-held{margin:0;padding:14px;border-radius:10px;background:var(--well);box-shadow:inset 0 0 0 1px var(--line);font-size:13px;color:var(--text-2)}
+
+/* a phone: stacked rows */
+@media (max-width:767px){
+  .ev-page .ev-sr{grid-template-columns:minmax(0,1fr) auto;row-gap:6px}
+  .ev-page .ev-sr.th{display:none}
+  .ev-page .ev-sn,.ev-page .ev-sl,.ev-page .ev-sg,.ev-page .ev-sj{grid-column:1 / -1}
+  .ev-page .ev-st{grid-column:1 / -1}
+  .ev-page .ev-rr{grid-template-columns:minmax(0,1fr) auto;row-gap:2px;padding:8px 16px}
+  .ev-page .ev-rr > :nth-child(2),.ev-page .ev-rr > :nth-child(3){font-size:12.5px;color:var(--muted)}
+  .ev-page .ev-cr{grid-template-columns:minmax(0,1fr) auto;row-gap:4px;padding:10px 16px}
+  .ev-page .ev-cr.th{display:none}
+  .ev-page .ev-cs,.ev-page .ev-cp,.ev-page .ev-cx{grid-column:1 / -1}
+  .ev-page .ev-cl{text-align:left}
+  .ev-page .ev-case{grid-template-columns:minmax(0,1fr) !important;row-gap:2px;padding:8px 16px}
+  .ev-page .ev-case.th{display:none}
+  .ev-page .ev-cell{display:flex;justify-content:space-between;gap:10px;text-align:left}
+  .ev-page .ev-clab{display:inline;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .ev-page .ev-cases .card-h{flex-wrap:wrap;padding-bottom:6px}
+  .ev-page .ev-cases .card-h .seg{margin-left:0;overflow-x:auto;max-width:100%}
+  .ev-page .ev-panel{width:auto}
+  .ev-page .ev-outs{grid-template-columns:minmax(0,1fr)}
+}
