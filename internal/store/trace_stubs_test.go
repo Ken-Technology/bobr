@@ -24,14 +24,11 @@ func TestTraceStubs(t *testing.T) {
 		"PutMedia":          func() error { _, _, err := st.PutMedia(ctx, core.TraceMedia{}, nil); return err },
 		"GetMedia":          func() error { _, _, err := st.GetMedia(ctx, "demo", "m1"); return err },
 		"MarkMediaUploaded": func() error { return st.MarkMediaUploaded(ctx, "demo", "m1", nil, now) },
-		"PutComment":        func() error { return st.PutComment(ctx, core.TraceComment{}, nil) },
-		"ListComments":      func() error { _, err := st.ListComments(ctx, "demo", trace, "", ""); return err },
-		"DeleteComment":     func() error { return st.DeleteComment(ctx, "demo", "c1", "ana", false) },
 		"DeleteTrace":       func() error { _, err := st.DeleteTrace(ctx, "demo", trace, true, a); return err },
 		"DeleteTraces":      func() error { _, err := st.DeleteTraces(ctx, "demo", core.TraceFilter{}, true, a); return err },
 	}
-	if len(calls) != 8 { // PutSpans and TraceSpans: task 41; SpanCounts and SensitiveSpans: task 43; the summaries and retention: task 45; ListTraces: task 46; sessions and users: task 48
-		t.Fatalf("%d methods checked, want the 8 of core.TraceStore not built yet", len(calls))
+	if len(calls) != 5 { // PutSpans and TraceSpans: task 41; SpanCounts and SensitiveSpans: task 43; the summaries and retention: task 45; ListTraces: task 46; sessions and users: task 48; the comments: task 51
+		t.Fatalf("%d methods checked, want the 5 of core.TraceStore not built yet", len(calls))
 	}
 	for name, call := range calls {
 		if err := call(); !errors.Is(err, store.ErrNotBuilt) || !errors.Is(err, core.ErrNotFound) {

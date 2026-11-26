@@ -30,12 +30,13 @@ import (
 	"sync"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"github.com/Ken-Technology/bobr/internal/core"
 	"github.com/Ken-Technology/bobr/sdk/testcases/runner"
 )
 
-// The reference driver: an in-process SDK that implements the rules R1 to R20 and P1 to P8 of sdk/testcases/README.md
+// The reference driver: an in-process SDK that implements the rules R1 to R21 and P1 to P8 of sdk/testcases/README.md
 // and the driver protocol, with net/http and nothing else of bobr but core.NewID for UUIDv7 ids. It must
 // not call bobr's packages for behavior, so it stays an honest model of an SDK in another language.
 
@@ -92,6 +93,19 @@ type msg struct {
 	ExternalID string   `json:"external_id"`
 	Choice     string   `json:"choice"`  // a score's choice (R20)
 	Comment    string   `json:"comment"` // a score's comment (R20)
+
+	// trace (R21): the trace's fields and its steps, each a tool {name, args, result} or a call message. A score's other
+	// targets (R20): trace_id with an optional span_id, or session_id.
+	User      string `json:"user"`
+	Input     any    `json:"input"`
+	Output    any    `json:"output"`
+	Sensitive bool   `json:"sensitive"`
+	Steps     []msg  `json:"steps"`
+	Args      any    `json:"args"`
+	Result    any    `json:"result"`
+	TraceID   string `json:"trace_id"`
+	SpanID    string `json:"span_id"`
+	SessionID string `json:"session_id"`
 
 	PromptTTLMS    *int            `json:"prompt_ttl_ms"`    // absent: 60000
 	PromptCacheDir string          `json:"prompt_cache_dir"` // P4
@@ -189,7 +203,7 @@ func (d *refDriver) dispatch(m msg) any {
 			d.c.prompts.wg.Wait()
 		}
 		d.c = newRefClient(m)
-		return map[string]any{"ok": true, "features": []string{"prompts", "adapters", "batch"}}
+		return map[string]any{"ok": true, "features": []string{"prompts", "adapters", "batch", "tracing"}}
 	}
 	if d.c == nil {
 		return fail(&sdkError{Code: "driver", Message: "send config first"})
@@ -279,6 +293,13 @@ func (d *refDriver) dispatch(m msg) any {
 			return fail(err)
 		}
 		return map[string]any{"ok": true, "score": sc}
+	case "trace":
+		out, err := d.c.trace(m)
+		if err != nil {
+			return fail(err)
+		}
+		out["ok"] = true
+		return out
 	case "prompt_get":
 		p, isFallback, err := d.c.getPrompt(m.Name, m.Label, m.Version, m.Fallback)
 		if err != nil {
@@ -1522,11 +1543,15 @@ func (c *refClient) outcome(m msg) (map[string]any, *sdkError) {
 // score is R20: one score on a call posted to POST /v1/scores, with only the fields that are set, sent
 // once (R13). It answers the first score of bobr's answer as bobr sent it.
 func (c *refClient) score(m msg) (json.RawMessage, *sdkError) {
-	s := map[string]any{"call_id": m.CallID, "name": m.Name}
-	for k, v := range map[string]string{"choice": m.Choice, "comment": m.Comment, "external_id": m.ExternalID} {
+	s := map[string]any{"name": m.Name}
+	for k, v := range map[string]string{"call_id": m.CallID, "trace_id": m.TraceID, "span_id": m.SpanID, "session_id": m.SessionID,
+		"choice": m.Choice, "comment": m.Comment, "external_id": m.ExternalID} {
 		if v != "" {
 			s[k] = v
 		}
+	}
+	if m.TraceID == "" && m.SessionID == "" {
+		s["call_id"] = m.CallID // a call id given as a string is always sent, "" included
 	}
 	if m.Value != nil {
 		s["value"] = *m.Value
@@ -1550,6 +1575,105 @@ func (c *refClient) score(m msg) (json.RawMessage, *sdkError) {
 		return nil, &sdkError{Code: "bad_response", Message: "the scores answer holds no score", Status: 200}
 	}
 	return out.Scores[0], nil
+}
+
+// trace is R21 as an app plays it with an OpenTelemetry SDK and its OTLP exporter: a root span of type agent with
+// the trace's fields, a child span per tool step, and each call step sent with the root as its traceparent and the
+// trace's session when it sets none. Then one OTLP JSON export of the spans goes to <url>/otlp/v1/traces with the
+// key; anything but a 200 is the driver's error. A sensitive trace writes bobr.sensitive and no input or output.
+func (c *refClient) trace(m msg) (map[string]any, *sdkError) {
+	traceID, rootID := randomHex(16), randomHex(8)
+	start := time.Now()
+	attrs := func(typ string, kv ...any) []any {
+		out := []any{otlpAttr("bobr.span.type", typ)}
+		if m.Sensitive {
+			out = append(out, otlpAttr("bobr.sensitive", true))
+		}
+		for i := 0; i < len(kv); i += 2 {
+			key := kv[i].(string)
+			text := key == "bobr.input" || key == "bobr.output" || strings.HasPrefix(key, "gen_ai.tool.call.")
+			if kv[i+1] != nil && kv[i+1] != "" && !(text && m.Sensitive) {
+				out = append(out, otlpAttr(key, kv[i+1]))
+			}
+		}
+		return out
+	}
+	var spans, steps []any
+	for _, s := range m.Steps {
+		switch s.Op {
+		case "tool":
+			at := time.Now()
+			spans = append(spans, otlpSpan(traceID, randomHex(8), rootID, "execute_tool "+s.Name, at, time.Now(),
+				attrs("tool", "gen_ai.operation.name", "execute_tool", "gen_ai.tool.name", s.Name,
+					"gen_ai.tool.call.arguments", s.Args, "gen_ai.tool.call.result", s.Result)))
+			steps = append(steps, map[string]any{"ok": true, "result": s.Result})
+		case "call":
+			s.TraceParent, s.TraceState = "00-"+traceID+"-"+rootID+"-01", ""
+			s.Session = cmp(s.Session, m.Session)
+			res, _, err := c.call(s, false)
+			if err != nil {
+				return nil, err
+			}
+			res["ok"] = true
+			steps = append(steps, res)
+		default:
+			return nil, &sdkError{Code: "driver", Message: "a trace step is a tool or a call, not " + strconv.Quote(s.Op)}
+		}
+	}
+	root := otlpSpan(traceID, rootID, "", m.Name, start, time.Now(), attrs("agent", "bobr.trace.name", m.Name,
+		"bobr.session", m.Session, "bobr.user", m.User, "bobr.input", m.Input, "bobr.output", m.Output))
+	export := map[string]any{"resourceSpans": []any{map[string]any{
+		"resource":   map[string]any{"attributes": []any{otlpAttr("service.name", "bobr-refdriver")}},
+		"scopeSpans": []any{map[string]any{"scope": map[string]any{"name": "bobr"}, "spans": append([]any{root}, spans...)}},
+	}}}
+	req, err := c.newRequest("POST", "/otlp/v1/traces", export)
+	if err != nil {
+		return nil, err
+	}
+	resp, _, err := c.do(req)
+	if err != nil {
+		return nil, err
+	}
+	b, _ := io.ReadAll(resp.Body)
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return nil, &sdkError{Code: "driver", Message: fmt.Sprintf("POST /otlp/v1/traces answered %d: %s", resp.StatusCode, b)}
+	}
+	return map[string]any{"trace_id": traceID, "span_id": rootID, "steps": steps}, nil
+}
+
+func randomHex(n int) string {
+	b := make([]byte, n)
+	_, _ = rand.Read(b)
+	return hex.EncodeToString(b)
+}
+
+// otlpSpan is one INTERNAL span in OTLP JSON.
+func otlpSpan(traceID, spanID, parentID, name string, start, end time.Time, attrs []any) map[string]any {
+	return map[string]any{"traceId": traceID, "spanId": spanID, "parentSpanId": parentID, "name": name, "kind": 1,
+		"startTimeUnixNano": strconv.FormatInt(start.UnixNano(), 10), "endTimeUnixNano": strconv.FormatInt(end.UnixNano(), 10),
+		"attributes": attrs}
+}
+
+// otlpAttr is one attribute in OTLP JSON: a bool as a bool, a string as it is, any other value as its compact JSON
+// (R21), a string cut at 1 MiB on a UTF-8 boundary.
+func otlpAttr(key string, v any) map[string]any {
+	if b, ok := v.(bool); ok {
+		return map[string]any{"key": key, "value": map[string]any{"boolValue": b}}
+	}
+	s, ok := v.(string)
+	if !ok {
+		j, _ := json.Marshal(v)
+		s = string(j)
+	}
+	if len(s) > 1<<20 {
+		n := 1 << 20
+		for n > 0 && !utf8.RuneStart(s[n]) {
+			n--
+		}
+		s = s[:n]
+	}
+	return map[string]any{"key": key, "value": map[string]any{"stringValue": s}}
 }
 
 // The prompt rules P1 to P8.

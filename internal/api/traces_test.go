@@ -10,6 +10,7 @@ import (
 	"slices"
 	"testing"
 
+	"github.com/Ken-Technology/bobr/internal/api"
 	"github.com/Ken-Technology/bobr/internal/core"
 	"github.com/Ken-Technology/bobr/internal/fakevendor"
 	"github.com/Ken-Technology/bobr/internal/server/servertest"
@@ -18,10 +19,10 @@ import (
 const agentTrace = "0af7651916cd43dd8448eb211c80319c"
 
 // postAgentRun posts examples/traces/agent-run.json with bobr.test as a gateway host, keeping spans 3650 days:
-// the server's clock is the real one, and the fixture's spans start on 2026-01-01.
-func postAgentRun(t *testing.T) *servertest.Server {
+// the server's clock is the real one, and the fixture's spans start on 2026-01-01. tweaks change the server's parts.
+func postAgentRun(t *testing.T, tweaks ...func(*api.Parts)) *servertest.Server {
 	t.Helper()
-	srv := servertest.Start(t)
+	srv := servertest.Start(t, tweaks...)
 	srv.RegisterSlice(t, fakevendor.Start(t), nil)
 	resp, body := srv.Do(t, "PATCH", "/admin/v1/objects/settings/project",
 		`{"patch":{"observability":{"ingest":{"gateway_hosts":["bobr.test"]},"traces":{"keep_days":3650}}}}`, core.HeaderReason, "test")

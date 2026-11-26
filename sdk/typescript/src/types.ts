@@ -375,6 +375,10 @@ export interface ScoreInput {
   externalId?: string;  // a repeat with the same id replaces the score
 }
 
+// ScoreTarget is what a score is on (R20): a call, a trace (or one of its spans with spanId), or a session. Set one of
+// callId, traceId and sessionId.
+export interface ScoreTarget { callId?: string; traceId?: string; spanId?: string; sessionId?: string }
+
 // ScoreResult is the score as bobr stored it, or the error that kept it from being stored.
 export type ScoreResult = { ok: true; score: Score } | { ok: false; error: BobrError };
 

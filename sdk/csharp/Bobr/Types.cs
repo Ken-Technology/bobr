@@ -429,6 +429,10 @@ public sealed record OutcomeResult(int Inserted, int Duplicates, BobrException? 
 /// a repeat with the same ExternalId replaces the score.</summary>
 public sealed record ScoreInput(string Name, double? Value = null, string? Choice = null, string? Comment = null, string? ExternalId = null);
 
+/// <summary>What a score is on (R20): a call, a trace (or one of its spans with SpanId), or a session. Set one of
+/// CallId, TraceId and SessionId.</summary>
+public sealed record ScoreTarget(string? CallId = null, string? TraceId = null, string? SpanId = null, string? SessionId = null);
+
 /// <summary>The score as bobr stored it, its JSON as bobr sent it (snake_case, R14), when Ok; else the error that kept
 /// it from being stored.</summary>
 public sealed record ScoreResult(bool Ok, JsonObject? Score, BobrException? Error);

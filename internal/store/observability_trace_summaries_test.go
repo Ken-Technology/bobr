@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"math"
 	"reflect"
+	"sync"
 	"testing"
 	"time"
 
@@ -163,6 +164,8 @@ func TestRefreshLateSpan(t *testing.T) {
 }
 
 // A write in flight when the marks are taken, whose trigger found the mark there and added none, is waited for.
+// The writer commits once the refresh waits for it, or, when the refresh never waits (the 0s control), once the
+// refresh has ended, so no clock decides which side of the commit the refresh reads.
 func TestRefreshWaitsForWriter(t *testing.T) {
 	for _, c := range []struct {
 		wait  time.Duration
@@ -183,16 +186,12 @@ func TestRefreshWaitsForWriter(t *testing.T) {
 				$2, 'child', 'span', 'internal', $3, $3, 'ok')`, traceT, sumRoot, sumAt(5)); err != nil {
 				t.Fatal(err)
 			}
-			done := make(chan error, 1)
-			go func() {
-				_, err := st.RefreshTraces(ctx, 1000)
-				done <- err
-			}()
-			time.Sleep(200 * time.Millisecond)
-			if err := tx.Commit(ctx); err != nil {
+			commit := sync.OnceValue(func() error { return tx.Commit(ctx) })
+			store.SetSettleHook(t, func() { _ = commit() })
+			if _, err := st.RefreshTraces(ctx, 1000); err != nil {
 				t.Fatal(err)
 			}
-			if err := <-done; err != nil {
+			if err := commit(); err != nil {
 				t.Fatal(err)
 			}
 			if s := getTrace(t, st, "demo", traceT); s.Spans != c.spans {

@@ -11259,7 +11259,11 @@ export interface components {
             /** @description Pass as `cursor` for the next page; absent on the last. */
             next_cursor?: string;
         };
-        /** @description Picks the recorded calls whose inputs become cases. */
+        /**
+         * @description Picks the recorded calls whose inputs become cases. `since` is
+         *     required unless `trace` is set. `trace` and `trace_where` narrow the
+         *     calls to those of the traces they name; set one of them at most.
+         */
         FromCallsRequest: {
             /** @description Defaults to the dataset's operation. */
             operation?: string;
@@ -11268,7 +11272,7 @@ export interface components {
             status?: string;
             experiment?: string;
             /** Format: date-time */
-            since: string;
+            since?: string;
             /** Format: date-time */
             until?: string;
             /** @description How many calls to take, 1 to 10000; 0 or absent takes every call found, up to 10000. */
@@ -11278,6 +11282,14 @@ export interface components {
              * @enum {string}
              */
             expected?: "" | "recorded";
+            /** @description Only the calls of this trace. A sensitive trace is refused. */
+            trace?: string;
+            /**
+             * @description Only the calls of the traces this trace filter matches, by trace
+             *     start from `since` to `until`, at most 1000 traces read. Sensitive
+             *     traces are skipped and counted in `skipped_sensitive_traces`.
+             */
+            trace_where?: string;
         };
         /** @description What adding cases from calls did, and how the calls read became cases. */
         FromCallsResult: {
@@ -11292,8 +11304,10 @@ export interface components {
             skipped_zero_retention: number;
             /** @description The cases made. */
             sampled: number;
-            /** @description True when the read stopped at 100000 rows. */
+            /** @description True when the read stopped at 100000 rows, or `trace_where` matched more than 1000 traces. */
             capped: boolean;
+            /** @description Traces `trace_where` matched that are sensitive, so no case is made from them. */
+            skipped_sensitive_traces: number;
         };
         RevertDatasetRequest: {
             /**
@@ -19847,6 +19861,7 @@ export interface operations {
             400: components["responses"]["Invalid"];
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
         };
     };
     deleteComment: {
@@ -19869,6 +19884,7 @@ export interface operations {
                     "application/json": components["schemas"]["CommentDeleted"];
                 };
             };
+            400: components["responses"]["Invalid"];
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
