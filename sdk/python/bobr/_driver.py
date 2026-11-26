@@ -7,7 +7,8 @@ It speaks the line protocol of sdk/testcases/README.md: one JSON message per std
 answer per stdout line, flushed after each. Logs go to stderr only. It exits 0 when stdin closes,
 after closing the client. With --async it drives an AsyncClient instead of a Client. With --via openai,
 call and stream go through the official OpenAI client on the client's http_client(), and resolve,
-report and flush through the client itself.
+report and flush through the client itself. Its OpenTelemetry SDK exports the spans of the op trace to the
+client's bobr, as an app's would.
 """
 
 from __future__ import annotations
@@ -63,9 +64,9 @@ EVALUATE_OPTIONS = ("context", "allow_abstain", "extra", *SCOPE_OPTIONS)
 OCR_OPTIONS = ("pages", "include_image_base64", *SCOPE_OPTIONS)
 """The optional fields of an ocr message."""
 
-FEATURES = ["adapters", "prompts", "batch"]
+FEATURES = ["adapters", "prompts", "batch", "tracing"]
 """What the config answer lists: adapters runs the evaluate and ocr cases (R18), prompts the prompt cases, batch the
-batch ops (R19)."""
+batch ops (R19), tracing the op trace (R21)."""
 
 BATCH_SPEC = ("within", "deadline", "lanes", "escalate", "max_cost_usd", "confidence", "max_concurrency", "page_rows")
 """The optional fields of a batch_submit message, passed to submit when present."""
@@ -77,8 +78,15 @@ WAIT_MAX_DELAY = 2.0
 OUTCOME_OPTIONS = ("unit", "tenant", "entity", "call_id", "value", "at", "external_id")
 """The optional fields of an outcome message (R16)."""
 
-SCORE_OPTIONS = ("value", "choice", "comment", "external_id")
-"""The optional fields of a score message (R20)."""
+SCORE_OPTIONS = ("value", "choice", "comment", "external_id", "trace_id", "span_id", "session_id")
+"""The optional fields of a score message (R20), the targets other than call_id among them."""
+
+TRACE_OPTIONS = ("session", "user", "input", "sensitive")
+"""The optional fields of a trace message (R21), passed to trace() when present."""
+
+TRACING: dict[str, Any] = {}
+"""The driver's OpenTelemetry SDK, set up once per process at the first config: "provider", and "exporter", which
+forwards each span to the OTLP exporter of the latest config."""
 
 TRACEPARENT = re.compile(r"00-([0-9a-f]{32})-([0-9a-f]{16})-([0-9a-f]{2})")
 """A version 00 traceparent: its trace id, span id and flags."""
@@ -289,6 +297,120 @@ def in_span(m: Msg) -> Generator[Msg, None, None]:
         yield {"active_span_id": f"{span_id:016x}"}
 
 
+class ForwardExporter:
+    """A span exporter that hands each export to the OTLP exporter of the latest config. The global tracer provider
+    is set once per process, so a later config changes where it exports instead."""
+
+    def __init__(self, to: Any) -> None:
+        self.to = to
+
+    def export(self, spans: Any) -> Any:
+        return self.to.export(spans)
+
+    def shutdown(self) -> None:
+        self.to.shutdown()
+
+    def force_flush(self, timeout_millis: int = 30000) -> bool:
+        return bool(self.to.force_flush(timeout_millis))
+
+
+def setup_tracing(client: bobr.Client | bobr.AsyncClient) -> None:
+    """Point the driver's OpenTelemetry SDK at the client's bobr with otlp_config, as an app does (R21): one provider
+    per process, exporting each span through an OTLP exporter when it ends."""
+    from opentelemetry import trace as otel
+    from opentelemetry.exporter.otlp.proto.http.trace_exporter import OTLPSpanExporter
+    from opentelemetry.sdk.trace import TracerProvider
+    from opentelemetry.sdk.trace.export import SimpleSpanProcessor
+    from opentelemetry.sdk.trace.id_generator import RandomIdGenerator
+
+    cfg = bobr.otlp_config(client)
+    exporter = OTLPSpanExporter(endpoint=cfg.url, headers=dict(cfg.headers))
+    forward = TRACING.get("exporter")
+    if isinstance(forward, ForwardExporter):
+        old, forward.to = forward.to, exporter
+        old.shutdown()
+        return
+
+    class Level1Ids(RandomIdGenerator):
+        """Random ids without the W3C level 2 random-trace-id flag, so traceparent's flags are 01, as the other
+        SDKs' drivers send them (the cases expect 01)."""
+
+        def is_trace_id_random(self) -> bool:
+            return False
+
+    forward = ForwardExporter(exporter)
+    provider = TracerProvider(id_generator=Level1Ids())
+    provider.add_span_processor(SimpleSpanProcessor(cast(Any, forward)))
+    otel.set_tracer_provider(provider)
+    TRACING.update(provider=provider, exporter=forward)
+
+
+def flush_spans() -> None:
+    """Export every ended span before the answer."""
+    provider = TRACING.get("provider")
+    if provider is not None:
+        provider.force_flush()
+
+
+def returns(value: object) -> Callable[[], object]:
+    """A tool function that returns value."""
+    return lambda: value
+
+
+def returns_later(value: object) -> Callable[[], Awaitable[object]]:
+    """An async tool function that returns value after a turn of the event loop."""
+
+    async def later() -> object:
+        await asyncio.sleep(0)
+        return value
+
+    return later
+
+
+def unknown_step(s: Msg) -> ValueError:
+    return ValueError(f"a trace step is a tool or a call, not {s.get('op')!r}")
+
+
+def run_trace(m: Msg, call: Callable[[Msg], Msg]) -> Msg:
+    """trace: each step in order inside one trace (a tool through tool, a call through call), then its output; then
+    every span is exported before the answer. A step that fails ends the op with its error."""
+    steps: list[Msg] = []
+    try:
+        with bobr.trace(m["name"], **media_options(m, TRACE_OPTIONS)) as t:
+            for s in cast(list[Msg], m.get("steps") or []):
+                if s.get("op") == "tool":
+                    steps.append({"ok": True, "result": bobr.tool(s["name"], s.get("args"), returns(s.get("result")))})
+                elif s.get("op") == "call":
+                    steps.append(call(s))
+                else:
+                    raise unknown_step(s)
+            if m.get("output") is not None:
+                t.output(m["output"])
+    finally:
+        flush_spans()
+    return {"ok": True, "trace_id": t.trace_id, "span_id": t.span_id, "steps": steps}
+
+
+async def async_run_trace(m: Msg, call: Callable[[Msg], Awaitable[Msg]]) -> Msg:
+    """run_trace with async with, and each tool through the async path of tool."""
+    steps: list[Msg] = []
+    try:
+        async with bobr.trace(m["name"], **media_options(m, TRACE_OPTIONS)) as t:
+            for s in cast(list[Msg], m.get("steps") or []):
+                if s.get("op") == "tool":
+                    result = await bobr.tool(s["name"], s.get("args"), returns_later(s.get("result")))
+                    steps.append({"ok": True, "result": result})
+                elif s.get("op") == "call":
+                    steps.append(await call(s))
+                else:
+                    raise unknown_step(s)
+            if m.get("output") is not None:
+                t.output(m["output"])
+    finally:
+        flush_spans()
+    return {"ok": True, "trace_id": t.trace_id, "span_id": t.span_id, "steps": steps}
+
+
 def driver_error(message: str) -> Msg:
     """An answer for a failure of the driver itself."""
     return {"ok": False, "error": {"code": "driver", "message": message, "status": 0}}
@@ -442,7 +564,12 @@ def op_outcome(client: bobr.Client, m: Msg) -> Msg:
 
 def op_score(client: bobr.Client, m: Msg) -> Msg:
     """score: one Client.score."""
-    return score_json(client.score(m["call_id"], name=m["name"], **media_options(m, SCORE_OPTIONS)))
+    return score_json(client.score(m.get("call_id"), name=m["name"], **media_options(m, SCORE_OPTIONS)))
+
+
+def op_trace(client: bobr.Client, m: Msg) -> Msg:
+    """trace: the steps inside one trace, each call through Client.call."""
+    return run_trace(m, lambda s: op_call(client, s))
 
 
 def batch_options(m: Msg) -> Msg:
@@ -497,6 +624,7 @@ OPS: dict[str, Callable[[bobr.Client, Msg], Msg]] = {
     "batch_submit": op_batch_submit,
     "batch_show": op_batch_show,
     "batch_results": op_batch_results,
+    "trace": op_trace,
 }
 """The sync handler of each op but config."""
 
@@ -585,7 +713,12 @@ async def async_op_outcome(client: bobr.AsyncClient, m: Msg) -> Msg:
 
 async def async_op_score(client: bobr.AsyncClient, m: Msg) -> Msg:
     """score: one AsyncClient.score."""
-    return score_json(await client.score(m["call_id"], name=m["name"], **media_options(m, SCORE_OPTIONS)))
+    return score_json(await client.score(m.get("call_id"), name=m["name"], **media_options(m, SCORE_OPTIONS)))
+
+
+async def async_op_trace(client: bobr.AsyncClient, m: Msg) -> Msg:
+    """trace: the steps inside one trace, each call through AsyncClient.call."""
+    return await async_run_trace(m, lambda s: async_op_call(client, s))
 
 
 async def async_op_batch_submit(client: bobr.AsyncClient, m: Msg) -> Msg:
@@ -625,6 +758,7 @@ ASYNC_OPS: dict[str, Callable[[bobr.AsyncClient, Msg], Awaitable[Msg]]] = {
     "batch_submit": async_op_batch_submit,
     "batch_show": async_op_batch_show,
     "batch_results": async_op_batch_results,
+    "trace": async_op_trace,
 }
 """The async handler of each op but config; the same keys as OPS."""
 
@@ -782,9 +916,15 @@ def via_stream(client: bobr.Client, oa: openai.OpenAI, m: Msg) -> Msg:
     return stream_json(len(parts), parts, chunks_result(response, parts, finish_reason, usage))
 
 
+def via_trace(client: bobr.Client, oa: openai.OpenAI, m: Msg) -> Msg:
+    """trace: the steps inside one trace, each call through the OpenAI client."""
+    return run_trace(m, lambda s: via_call(client, oa, s))
+
+
 VIA_OPENAI_OPS: dict[str, Callable[[bobr.Client, openai.OpenAI, Msg], Msg]] = {
     "call": via_call,
     "stream": via_stream,
+    "trace": via_trace,
 }
 """The ops --via openai sends through the OpenAI client; the others go to OPS."""
 
@@ -834,9 +974,15 @@ async def async_via_stream(client: bobr.AsyncClient, oa: openai.AsyncOpenAI, m: 
     return stream_json(len(parts), parts, chunks_result(response, parts, finish_reason, usage))
 
 
+async def async_via_trace(client: bobr.AsyncClient, oa: openai.AsyncOpenAI, m: Msg) -> Msg:
+    """trace: the steps inside one trace, each call through the AsyncOpenAI client."""
+    return await async_run_trace(m, lambda s: async_via_call(client, oa, s))
+
+
 ASYNC_VIA_OPENAI_OPS: dict[str, Callable[[bobr.AsyncClient, openai.AsyncOpenAI, Msg], Awaitable[Msg]]] = {
     "call": async_via_call,
     "stream": async_via_stream,
+    "trace": async_via_trace,
 }
 """The async VIA_OPENAI_OPS."""
 
@@ -871,6 +1017,7 @@ def run_sync(via_openai: bool = False) -> None:
                         old, client = client, None
                         old.close()
                     client = bobr.Client(**client_args(m))
+                    setup_tracing(client)
                     if via_openai:
                         oa = openai_client(client, m)
                     answer: Msg = {"ok": True, "features": FEATURES}
@@ -923,6 +1070,7 @@ async def run_async(via_openai: bool = False) -> None:
                         old, client = client, None
                         await old.close()
                     client = bobr.AsyncClient(**client_args(m))
+                    setup_tracing(client)
                     if via_openai:
                         oa = async_openai_client(client, m)
                     answer: Msg = {"ok": True, "features": FEATURES}

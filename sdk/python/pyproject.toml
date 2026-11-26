@@ -32,7 +32,15 @@ Documentation = "https://github.com/Ken-Technology/bobr/tree/main/docs"
 Source = "https://github.com/Ken-Technology/bobr/tree/main/sdk/python"
 
 [dependency-groups]
-dev = ["openai==3.58.0", "opentelemetry-api==1.45.2", "pytest==9.2.0", "ruff==0.17.6", "pyright[nodejs]==1.1.414"]
+dev = [
+    "openai==3.58.0",
+    "opentelemetry-api==1.45.2",
+    "opentelemetry-sdk==1.45.2",
+    "opentelemetry-exporter-otlp-proto-http==1.45.2",
+    "pytest==9.2.0",
+    "ruff==0.17.6",
+    "pyright[nodejs]==1.1.414",
+]
 
 [tool.hatch.version]
 path = "bobr/__init__.py"
